@@ -33,13 +33,13 @@ from shipmill import (
     thread_marks,
 )
 from shipmill import verdicts as verdict_marks
+from shipmill.domain import author as authors
 from shipmill.errors import ReleaseError
 from shipmill.item_facts import (
     ANY_APP,
     GHOST,
     MAINTAINER,
     ROLE_PREFIX,
-    TRUSTED,
     UTC,
     Parent,
     Person,
@@ -1403,7 +1403,7 @@ def question(comments: Sequence[Comment], bot_login: str | None) -> int | None:
             continue
         if bot_login is not None and same_login(comment.login, bot_login):
             return i
-        if comment.association in TRUSTED:
+        if authors.trusted(comment.association, comment.login):
             return None if bot_login is not None else i
     return None
 
@@ -1414,7 +1414,7 @@ def by_person(author: str, association: str, body: str, bot_login: str | None) -
     counts as an agent's) and no agent marker"""
     if same_login(author, GHOST) or (bot_login is not None and same_login(author, bot_login)):
         return False
-    return association in TRUSTED and not by_agent(body)
+    return not by_agent(body) and authors.trusted(association, author)
 
 
 def relayed(comments: Sequence[Comment], bot_login: str | None) -> tuple[int, str] | None:
@@ -2275,7 +2275,7 @@ def remark_person(remark: model.Remark, bot_login: str | None) -> bool:
     who = remark.author.login
     if same_login(who, GHOST) or (bot_login is not None and same_login(who, bot_login)):
         return False
-    return remark.author.association.value in TRUSTED and not remark.agent
+    return not remark.agent and authors.trusted(remark.author.association, who, remark.author.bot)
 
 
 def remark_reading(remark: model.Remark, read: Mapping[int, model.Marker]) -> model.Marker | None:
@@ -2298,7 +2298,7 @@ def asked_at(remarks: Sequence[model.Remark], bot_login: str | None) -> int | No
             continue
         if bot_login is not None and same_login(remark.author.login, bot_login):
             return i
-        if remark.author.association.value in TRUSTED:
+        if authors.trusted(remark.author.association, remark.author.login, remark.author.bot):
             return None if bot_login is not None else i
     return None
 

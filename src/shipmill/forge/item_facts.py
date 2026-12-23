@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from shipmill import command_marks, item_marks, readings, thread_marks
+from shipmill.domain import author as authors
 from shipmill.domain.author import Association, Author, app_of
 from shipmill.domain.codec import AGENT_LINE, CommentRef, Malformed, Marker, parse
 from shipmill.domain.errors import ShipmillError
@@ -121,7 +122,7 @@ GHOST = "ghost"  # the login GitHub gives a deleted account, and login() a null 
 
 # The author associations whose comment answers a question, and whose issue an unattended
 # session works on (D-16); CONTRIBUTOR, FIRST_TIMER, NONE, and the rest never count
-TRUSTED = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
+TRUSTED = authors.TRUSTED  # D-16; an association outside it may still be trusted by write access (D-223)
 
 
 # A person's item (spec 017): its assignees do it, a hand-off comment tells them it is
@@ -584,8 +585,11 @@ def by_agent(body: str) -> bool:
 
 
 def trusted(author: str, association: str, bot_login: str | None) -> bool:
-    """D-16: an OWNER, MEMBER, or COLLABORATOR, or the sessions' own bot"""
-    return association in TRUSTED or (bot_login is not None and same_login(author, bot_login))
+    """D-16: an OWNER, MEMBER, or COLLABORATOR, or the sessions' own bot; D-223: or a person with
+    write access whose association reads NONE or CONTRIBUTOR to the token that read it"""
+    if bot_login is not None and same_login(author, bot_login):
+        return True
+    return authors.trusted(association, author)
 
 
 def by_trusted(comment: dict[str, Any], bot_login: str | None) -> bool:

@@ -20,6 +20,7 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from typing import Protocol
 
 from shipmill import command_marks, label_registry, model, plan_marks, readings
+from shipmill.domain import author as author_rules
 from shipmill.model import (
     Detail,
     Edge,
@@ -108,10 +109,10 @@ def plan_goal(facts: ItemFacts, bot_login: str | None) -> str | None:
 
 def trusted(remark: model.Remark, bot_login: str | None) -> bool:
     """D-16, as `item_rules.holds_facts` counts a comment's holds: an OWNER, MEMBER or COLLABORATOR,
-    or the sessions' own bot"""
+    or the sessions' own bot, or a person with write access (D-223)"""
     if bot_login is not None and remark.author.login.casefold() == bot_login.casefold():
         return True
-    return remark.author.association in model.TRUSTED
+    return author_rules.trusted(remark.author.association, remark.author.login, remark.author.bot)
 
 
 def held_by_comments(facts: ItemFacts, bot_login: str | None) -> tuple[ItemRef, ...]:

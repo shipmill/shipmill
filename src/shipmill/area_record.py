@@ -23,13 +23,14 @@ from pathlib import PurePosixPath
 from typing import Protocol
 
 from shipmill.decide import CleanReleases
+from shipmill.domain import author as author_rules
 from shipmill.errors import ReleaseError
 from shipmill.github import AuthoredIssue, Deployment, DeploymentState, DeploymentStatus
 from shipmill.gitrepo import Git
 from shipmill.operate import CommitIncident, Incident, read_incident, tag_of
 from shipmill.version import Version
 
-TRUSTED = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})  # D-16, with a bot
+TRUSTED = author_rules.TRUSTED  # D-16, with a bot; trust itself is author_rules.trusted (D-223)
 NO_RECORD = "no failed release on record"
 
 
@@ -109,7 +110,7 @@ class Record:
 
 def trusted(authored: AuthoredIssue) -> bool:
     """Whether an issue's author is one whose incident counts: a bot or a trusted association"""
-    return authored.bot or authored.association in TRUSTED
+    return authored.bot or author_rules.trusted(authored.association, authored.login)
 
 
 def counted(authored: Sequence[AuthoredIssue]) -> list[Incident]:

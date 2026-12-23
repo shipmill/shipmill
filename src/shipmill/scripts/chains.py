@@ -278,7 +278,9 @@ from urllib.parse import quote
 
 from shipmill import cli_command, command_marks, item_marks, item_rules, plan_marks, readings
 from shipmill.agent_marker import marked
+from shipmill.domain import author as author_rules
 from shipmill.errors import ReleaseError
+from shipmill.forge import permission
 from shipmill.model import ItemRef, Kind, Labels
 from shipmill.scripts import gh_call
 from shipmill.state import triage as _triage
@@ -1449,6 +1451,18 @@ class Reader:
     origins: tuple[str, ...] = ()
     native: bool = True
     standings: dict[tuple[str, str], bool] = field(default_factory=dict)
+    # D-223: an origin's permission read, for an author its association reads as an outsider; each
+    # origin's made once (forge.permission), None for none (an association alone, as before)
+    permission_of: Callable[[str], author_rules.Permission] | None = None
+    permissions: dict[str, author_rules.Permission] = field(default_factory=dict)
+
+    def origin_permission(self, origin: str) -> author_rules.Permission:
+        """The origin's permission read, made once this run; `unread` without permission_of"""
+        if self.permission_of is None:
+            return author_rules.unread
+        if origin.lower() not in self.permissions:
+            self.permissions[origin.lower()] = self.permission_of(origin)
+        return self.permissions[origin.lower()]
 
     def trusts(self, ref: ItemRef, author: str, association: str) -> bool:
         """D-16 against the origins, not the item's own repo, where an outsider owns their
@@ -1460,6 +1474,10 @@ class Reader:
             return True
         home = [o for o in self.origins if in_repo(ref, o)]
         if home and association in TRUSTED:
+            return True
+        # D-223: in its own origin, an author the association reads as an outsider is asked of
+        # that origin's permission read (write, maintain or admin trusts)
+        if any(author_rules.trusted(association, author, permission=self.origin_permission(o)) for o in home):
             return True
         if author == "ghost" or author.endswith("[bot]"):
             return False
@@ -2393,7 +2411,14 @@ def main(
         origins: dict[str, str] = {}
         for owner, name in [owner_name(ref) for ref in starts] + repos:
             origins.setdefault(f"{owner}/{name}".lower(), f"{owner}/{name}")  # each repo once, as first spelled
-        reader = Reader(run, standing, args.trusted_only, args.bot_login, tuple(origins.values()))
+        reader = Reader(
+            run,
+            standing,
+            args.trusted_only,
+            args.bot_login,
+            tuple(origins.values()),
+            permission_of=lambda origin: permission.RepoPermission(origin, execute),
+        )
         moment = now if now is not None else dt.datetime.now(dt.timezone.utc)  # noqa: UP017 (dt.UTC needs 3.11)
         if args.command == "show":
             return show(reader, contents, starts, args.json, moment)

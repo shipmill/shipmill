@@ -354,6 +354,8 @@ from shipmill import (
     thread_output,
 )
 from shipmill import verdicts as verdict_marks
+from shipmill.domain import author as author_rules
+from shipmill.forge import permission
 from shipmill.plan_rule import PLAN_ANSWERS as PLAN_ANSWERS
 from shipmill.plan_rule import Answer as Answer
 from shipmill.plan_rule import keyed_line as keyed_line
@@ -1145,7 +1147,7 @@ def asked_by_name(issue: dict[str, Any], held: dict[str, Any], bot_login: str | 
         body, author = comment.get("body"), comment.get("author")
         if not isinstance(body, str) or not author or timestamp(comment["createdAt"]) <= since:
             continue
-        if str(comment.get("authorAssociation") or "NONE") not in PLANS.TRUSTED or AGENT_MARKER.search(body):
+        if AGENT_MARKER.search(body) or not trusted_author(comment):
             continue
         if bot_login is not None and PLANS.login(author).lower() == bot_login.lower():
             continue
@@ -1899,7 +1901,7 @@ def plan_rows(
             served.add(plans_of[item.plan.number])
         if PLAN_LABEL not in labels(issue) or is_plan(issue, bot_login):
             continue
-        if str(issue.get("authorAssociation") or "NONE") not in PLANS.TRUSTED:
+        if not trusted_author(issue):
             continue  # D-16: only the maintainer's side requests a plan
         named = goal_ids(issue.get("title") or "")
         if len(named) == 1 and named <= listed:
@@ -2085,12 +2087,19 @@ def readings_of(issue: dict[str, Any], bot_login: str | None) -> dict[int, model
     return found
 
 
+def trusted_author(node: dict[str, Any]) -> bool:
+    """D-16 as D-223 refines it, for an issue's or a comment's node: its author an OWNER, MEMBER
+    or COLLABORATOR, or a person with write access where the association reads NONE or
+    CONTRIBUTOR (the --bot-login is each caller's own rule)"""
+    return author_rules.trusted(str(node.get("authorAssociation") or "NONE"), PLANS.login(node.get("author")))
+
+
 def answerer(comment: dict[str, Any], bot_login: str | None, marker: str) -> bool:
     """D-16: an OWNER, MEMBER, or COLLABORATOR other than the --bot-login; a triage comment
     or a shipmill-marked comment is a session's own, never an answer"""
-    if str(comment.get("authorAssociation") or "NONE") not in PLANS.TRUSTED:
-        return False
     if bot_login is not None and PLANS.login(comment.get("author")).lower() == bot_login.lower():
+        return False
+    if not trusted_author(comment):
         return False
     body = comment.get("body") or ""
     return own_text(body, marker)
@@ -3438,7 +3447,7 @@ def is_head(head: dict[str, Any], bot_login: str | None) -> bool:
     author = PLANS.login(head.get("author"))
     if bot_login is not None and author.lower() == bot_login.lower():
         return True
-    if str(head.get("authorAssociation") or "NONE") in PLANS.TRUSTED:
+    if trusted_author(head):
         return True
     for event in (head.get("timelineItems") or {}).get("nodes") or []:
         if (event.get("label") or {}).get("name") != PROJECT_LABEL:
@@ -4794,7 +4803,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         stable = re.compile(args.stable_tag_regex)
     except re.error as exc:
         parser.error(f"--stable-tag-regex: {exc}")
+    with permission.reading(args.repo):  # D-223: an outsider by association is asked once this run
+        return intake_run(args, maintainers, stable)
 
+
+def intake_run(args: argparse.Namespace, maintainers: frozenset[str], stable: re.Pattern[str]) -> int:
+    """main's run once its arguments are read"""
     config = config_file(args.config)
     autonomy = intake_autonomy(config)
     product_gh = ProductGh(read_folder().resolve())

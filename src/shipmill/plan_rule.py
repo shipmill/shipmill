@@ -24,6 +24,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
 from shipmill import model, plan_marks, question_family, readings
+from shipmill.domain import author as author_rules
 from shipmill.errors import ReleaseError
 
 ANSWER_DAYS = 7  # a plan's answer is due this many days after its newest revision (re-check, or edit after accept)
@@ -292,7 +293,11 @@ def said_of(facts: model.ItemFacts, bot_login: str | None, maintainers: frozense
             answer = relay_answer(relay, remark.at) if relay.by.lower() in maintainers else None
             found.append(Said(remark.at, answer=answer))
             continue
-        person = not bot and not remark.agent and remark.author.association in model.TRUSTED
+        person = (
+            not bot
+            and not remark.agent
+            and author_rules.trusted(remark.author.association, remark.author.login, remark.author.bot)
+        )
         if not person:
             found.append(Said(remark.at, recheck=head is not None and head.kind == plan_marks.RECHECK))
             continue
@@ -337,7 +342,9 @@ def is_plan(facts: model.ItemFacts, bot_login: str | None, trusted_only: bool) -
     author = facts.author
     if author is None or not _planned(facts):
         return False
-    return _same(author.login, bot_login) or (not trusted_only and author.association in model.TRUSTED)
+    if _same(author.login, bot_login):
+        return True
+    return not trusted_only and author_rules.trusted(author.association, author.login, author.bot)
 
 
 def replaced(facts: model.ItemFacts, others: Iterable[model.ItemFacts]) -> bool:

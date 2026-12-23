@@ -26,7 +26,7 @@ def opportunity(number: int, *bodies: str | dict[str, Any], edited: str | None =
     return found
 
 
-def script_lines(tmp_path: Path) -> tuple[dict[int, dict[str, Any]], str, list[str]]:
+def script_lines(tmp_path: Path, asked: list[str] | None = None) -> tuple[dict[int, dict[str, Any]], str, list[str]]:
     issues = [
         opportunity(21, PROPOSED, KEPT),  # kept, its body never edited
         opportunity(22, PROPOSED, KEPT, edited=LATER),  # a request grouped in after the line
@@ -35,14 +35,15 @@ def script_lines(tmp_path: Path) -> tuple[dict[int, dict[str, Any]], str, list[s
         opportunity(25, PROPOSED, KEPT, edited="2026-11-02T09:00:00Z"),  # edited before the line
         request(26, KEPT),  # a request handed to intake, no opportunity issue: no hold of its own
     ]
-    proc, queries = run(tmp_path, issues, {})
+    proc, queries = run(tmp_path, issues, {}, asked=asked)
     assert proc.returncode == 0, proc.stderr
     rows = {int(r["number"]): r for r in map(json.loads, proc.stdout.splitlines())}
     return rows, proc.stdout, queries
 
 
 def test_2266_triage_state_notes_the_condition_of_a_kept_opportunity(tmp_path: Path) -> None:
-    rows, _, queries = script_lines(tmp_path)
+    asked: list[str] = []
+    rows, _, queries = script_lines(tmp_path, asked)
     assert {n: (r["state"], r.get("verdict"), r["note"]) for n, r in rows.items()} == {
         21: ("TRIAGED", "opportunity", f"kept open until: {CONDITION}"),
         22: ("TRIAGED", "opportunity", ""),
@@ -53,6 +54,9 @@ def test_2266_triage_state_notes_the_condition_of_a_kept_opportunity(tmp_path: P
     }
     # the body's lastEditedAt comes in the open issues' own read, no read per issue
     assert len(queries) == 1 and "lastEditedAt" in queries[0]
+    # D-223: #23's line is an outsider's by association, so its author's permission is read, once
+    # in the run, and `read` keeps the line from counting
+    assert asked == ["ana"]
 
 
 def test_2266_a_patched_read_notes_a_kept_opportunity_as_a_full_read_does(tmp_path: Path) -> None:

@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from shipmill import marker_text, thread_marks
+from shipmill.domain import author as author_rules
 from shipmill.domain.author import app_of as app_of  # S-3: a login rule, the domain's
 from shipmill.errors import ReleaseError
 from shipmill.model import (
@@ -24,7 +25,6 @@ from shipmill.model import (
     READ_KIND,
     READ_VERSION,
     READINGS_KIND,
-    TRUSTED,
     Association,
     Author,
     Commented,
@@ -220,7 +220,7 @@ def writes(author: Author, app: str | None, person: str | None) -> bool:
         return True
     if person is not None and author.login.lower() == person.lower():
         return True
-    return not author.bot and author.association in TRUSTED
+    return not author.bot and author_rules.trusted(author.association, author.login)
 
 
 def facts(texts: Sequence[Text], repo: str, app: str | None, person: str | None) -> tuple[TextFacts, ...]:
@@ -319,7 +319,7 @@ def handed_of(facts: ItemFacts, bot_login: str | None) -> Handed | None:
         for r in facts.comments
         if (o := r.opening) is not None
         and o.kind == thread_marks.HANDOFF
-        and (r.author.association in TRUSTED or r.author.login.lower() == bot)
+        and (r.author.login.lower() == bot or author_rules.trusted(r.author.association, r.author.login, r.author.bot))
     ]
     return Handed(facts.assignees, max(times)) if times else None
 

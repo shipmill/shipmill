@@ -812,6 +812,8 @@ from shipmill.config import standalone_toml as standalone_toml
 from shipmill.config import triage_home as triage_home
 from shipmill.config import upgrade_autonomy_toml as upgrade_autonomy_toml
 from shipmill.config import upgrade_level as upgrade_level
+from shipmill.domain import author as author_rules
+from shipmill.forge import permission as forge_permission
 
 # how this shipmill names itself, moved to shipmill.plugin_pin (#3132), re-exported for this module and its callers
 from shipmill.plugin_pin import PLUGIN_JSON as PLUGIN_JSON
@@ -931,7 +933,18 @@ FEEDBACK_STATES = frozenset({"NEW_FEEDBACK", "ACCEPTED"})
 FEEDBACK_KINDS = frozenset({"issue", "discussion", "opportunity"})
 INTAKE_LEVELS = ("observe", "propose")
 FEEDBACK_AFTER = dt.timedelta(hours=24)
-TRUSTED_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
+TRUSTED_ASSOCIATIONS = author_rules.TRUSTED  # D-16; trust itself is `trusted_row` (D-223)
+
+
+def trusted_row(association: object, login: object) -> bool:
+    """D-16 as D-223 refines it, for a row's or an issue's association and its author's login:
+    an OWNER, MEMBER or COLLABORATOR, or a person with write access where it reads NONE or
+    CONTRIBUTOR to the token that read it (the --bot-login is each caller's own rule)"""
+    if not isinstance(association, str):
+        return False
+    return author_rules.trusted(association, login if isinstance(login, str) else None)
+
+
 # triage_state.py's person's item under a closed parent (#1313), and what clears it
 STALE_HANDOFF = "STALE_HANDOFF"
 STALE_FIX = "close it or say why it still waits on the maintainer"
@@ -4356,7 +4369,7 @@ def trusted_plans(text: str, bot_login: str | None, trusted_only: bool) -> froze
         if row is None or row["kind"] != "plan":
             continue
         ours = bot_login is not None and row["author"].lower() == bot_login.lower()
-        if ours or (not trusted_only and row.get("association") in TRUSTED_ASSOCIATIONS):
+        if ours or (not trusted_only and trusted_row(row.get("association"), row["author"])):
             found.add(int(row["number"]))
     return frozenset(found)
 
@@ -4438,7 +4451,7 @@ def plans_waiting(text: str, repo: str, bot_login: str | None = None, trusted_on
         if row["state"] not in (PLAN_OPEN, PLAN_OVERDUE) or str(row.get("note") or "").startswith(UNCLEAR_ACCEPT_ASKED):
             continue
         ours = bot_login is not None and row["author"].lower() == bot_login.lower()
-        if ours or (not trusted_only and association in TRUSTED_ASSOCIATIONS):
+        if ours or (not trusted_only and trusted_row(association, row["author"])):
             waiting.append(f"#{row['number']}")
     return [Row(PLAN_OPEN, repo, " ".join(waiting), PLAN_OPEN_FIX)] if waiting else []
 
@@ -4465,7 +4478,7 @@ def plans_filed(text: str, repo: str, bot_login: str | None = None, trusted_only
                 raise Refused(f"error: intake_state.py printed a malformed plan row: {line[:200]!r}")
             continue
         ours = bot_login is not None and row["author"].lower() == bot_login.lower()
-        if ours or (not trusted_only and association in TRUSTED_ASSOCIATIONS):
+        if ours or (not trusted_only and trusted_row(association, row["author"])):
             filed.append(f"#{row['number']}(another parent: {found.group(1)})")
     return [Row(PLAN_FILED, repo, "; ".join(filed))] if filed else []
 
@@ -4527,7 +4540,7 @@ def item_states(text: str, repo: str, bot_login: str | None = None, trusted_only
             continue
         association = row.get("association")
         ours = bot_login is not None and row["author"].lower() == bot_login.lower()
-        if not (ours or (not trusted_only and association in TRUSTED_ASSOCIATIONS)):
+        if not (ours or (not trusted_only and trusted_row(association, row["author"]))):
             continue
         answer_by = row.get("answer_by")
         dated = row["state"] == PLAN_OVERDUE or (row["state"] == PLAN_OPEN and answer_by is not None)
@@ -4686,7 +4699,7 @@ def proposed_titles(repo: str, bot_login: str | None, read: Callable[[list[str]]
             raise Refused(f"error: gh api search/issues printed {line[:200]!r}, not an issue")
         login = issue.get("login")
         ours = bot_login is not None and isinstance(login, str) and login.lower() == bot_login.lower()
-        if not (ours or issue.get("author_association") in TRUSTED_ASSOCIATIONS):
+        if not (ours or trusted_row(issue.get("author_association"), login)):
             continue
         if issue.get("state") == "open" or issue.get("state_reason") == "not_planned":
             found.add(title_key(issue["title"]))
@@ -4819,7 +4832,7 @@ def zoned_time(text: str) -> dt.datetime | None:
 def opener_trusted(row: dict[str, Any], bot_login: str | None) -> bool:
     """D-16's trust in a feedback row's opener: an OWNER, MEMBER, or COLLABORATOR, or the
     --bot-login (logins compare in any case)"""
-    if row["association"] in TRUSTED_ASSOCIATIONS:
+    if trusted_row(row["association"], row["author"]):
         return True
     return bot_login is not None and row["author"] is not None and row["author"].lower() == bot_login.lower()
 
@@ -8513,13 +8526,14 @@ def watch_report(argv: Sequence[str] | None, home: Path | None = None, cwd: Path
                 print(line)
             return 1 if fresh.action else 0
         sys.stderr.write(f"snapshot not used: {fresh}\n")
-    if args.sweep:
-        rows = swept_rows(args, repo_dir, now)
-    elif args.tier is not None:
-        known = None if args.known is None else read_known(args.known)
-        rows = tier_rows(args.tier, args, repo_dir, known, now)
-    else:
-        rows = report_rows(args, repo_dir, now, home=home)
+    with forge_permission.reading(args.repo):  # D-223: an outsider by association is asked once this run
+        if args.sweep:
+            rows = swept_rows(args, repo_dir, now)
+        elif args.tier is not None:
+            known = None if args.known is None else read_known(args.known)
+            rows = tier_rows(args.tier, args, repo_dir, known, now)
+        else:
+            rows = report_rows(args, repo_dir, now, home=home)
     for row in ordered(rows):
         print(json.dumps(row.json(), sort_keys=True) if args.json else row.text())
     return 1 if any(r.action for r in rows) else 0
@@ -8594,7 +8608,10 @@ def gate_read(
             now = dt.datetime.now(dt.UTC) if args.now is None else args.now
             checked_config(args, repo_dir)
             given = None if known is None else known_of(dict(known), "the change check's read")
-            with triage.failing():  # #3114: input the item rules refuse exits 2, as the triage read's fail
+            # #3114: input the item rules refuse exits 2, as the triage read's fail; D-223: an
+            # outsider by association is asked of the repo's permission read once this run, as
+            # watch_report's run asks
+            with triage.failing(), forge_permission.reading(args.repo):
                 rows = (
                     swept_rows(args, repo_dir, now) if args.sweep else tier_rows(args.tier, args, repo_dir, given, now)
                 )

@@ -178,6 +178,7 @@ read.
 """
 
 import argparse
+import contextlib
 import dataclasses
 import datetime as dt
 import functools
@@ -465,7 +466,9 @@ from shipmill.doctor import (
     read_plugin_rows,
     repo_visibility,
     session_app_on_host,
+    trust_on_host,
 )
+from shipmill.domain import author as author_rules
 from shipmill.domain.grammar import RepoName
 from shipmill.downstream import (
     AppDispatcher,
@@ -482,6 +485,7 @@ from shipmill.downstream import (
     start,
 )
 from shipmill.errors import ReleaseError
+from shipmill.forge import permission as forge_permission
 from shipmill.gate import (
     NEEDS_SANDBOX,
     PRUNE,
@@ -2254,6 +2258,8 @@ def main(
             (lambda: now) if now is not None else (lambda: dt.datetime.now(dt.UTC)),
             item_graphql or _item_graphql,
             _item_login_of(reader, key, user_home),
+            # D-223: the repo's permission read where main reads GitHub itself, none for given reads
+            permission_of=forge_permission.RepoPermission if item_reads is None else _no_permission,
         )
 
     if args.command == "gh":
@@ -2458,6 +2464,7 @@ def main(
             goal_reads or _goal_reads,
             reading.graphql_of,
             reading.login_of,
+            reading.permission_of,
         )
     if args.command == "history":
         return _history(
@@ -2625,6 +2632,10 @@ def main(
             leaks=LeakProbe(private_home, gitleaks_version, lambda: repo_visibility(root, slug)),
             identity=identity_on_host(key, user_home, hub_signer, hub_api, lambda: dt.datetime.now(dt.UTC)),
             sandboxed=args.sandbox or (job is not None and SANDBOX_FLAG in job_arguments(job)),  # spec 087
+            # D-223: whether the gate's token reads a person's permission, the host's gh login's
+            trust=trust_on_host(
+                key, user_home, hub_signer, hub_api, lambda: dt.datetime.now(dt.UTC), lambda: _login_or_none(root)
+            ),
         )
         for check in checks:
             print(f"{check.status} {check.name}: {check.detail}")
@@ -6911,6 +6922,7 @@ def _items_show(
     goal_reads: _GoalReads = _goal_reads,
     graphql_of: Callable[[Path], item_list.GraphQL] = _item_graphql,
     login_of: _ItemLogin | None = None,
+    permission_of: Callable[[str], author_rules.Permission] = forge_permission.RepoPermission,
 ) -> int:
     """Spec 158, sections 5 and 6: `items show N` from the item cache in the checkout's state
     folder, for the checkout's repo or -R's; exit 1 when N can't be read or the cache can't open
@@ -6947,6 +6959,11 @@ def _items_show(
         return login_of(top, repo, cache, args.fresh)
 
     cache = item_cache.Cache(folder, reads(top, bot_login), clock, login=bot_login)  # S-158-31: as its reads extract
+    # D-223: the trust this answer reads asks the repo's permission read of an author whose
+    # association reads as an outsider to this token, once each, so a person's token and the
+    # gate's read the item alike; nothing of it goes into the cache (D-210)
+    trust = contextlib.ExitStack()
+    trust.enter_context(author_rules.permissions(permission_of(repo)))
     try:
         if cache.mode is item_cache.Mode.NONE:  # section 8: nothing to read from or write to
             print(f"shipmill: items show: cache: read-only: {cache.why}", file=sys.stderr)
@@ -7016,6 +7033,20 @@ def _items_show(
         return 0
     finally:
         cache.close()
+        trust.close()
+
+
+def _login_or_none(root: Path) -> str | None:
+    """The host's gh login, None when gh can't tell it (D-223's doctor row then checks nothing)"""
+    try:
+        return host_login(root)
+    except ReleaseError:
+        return None
+
+
+def _no_permission(repo: str) -> author_rules.Permission:
+    """No permission read for repo: an association alone decides, as before D-223"""
+    return author_rules.unread
 
 
 @dataclass(frozen=True, slots=True)
@@ -7029,6 +7060,9 @@ class _ItemReading:
     graphql_of: Callable[[Path], item_list.GraphQL] = _item_graphql
     login_of: _ItemLogin | None = None
     start_of: Callable[[model.Rules], items_show.StartOf] = _start_of
+    # D-223: the repo's permission read the answer's trust asks; none (an association alone) unless
+    # given, as main gives the real one where it reads GitHub itself
+    permission_of: Callable[[str], author_rules.Permission] = _no_permission
 
 
 def _cache_days(top: Path) -> int:

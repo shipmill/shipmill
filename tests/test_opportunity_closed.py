@@ -149,17 +149,31 @@ def test_2054_the_states_read_asks_labels_only_of_the_opportunities(ts: ModuleTy
 # -- the script, end to end over a fake gh -------------------------------------------------------
 
 
+PERMISSION_READ = re.compile(r"repos/o/r/collaborators/([^/]+)/permission")  # D-223
+
+
 def run(
-    tmp_path: Path, issues: list[dict[str, Any]], nodes: dict[str, Any], *args: str
+    tmp_path: Path,
+    issues: list[dict[str, Any]],
+    nodes: dict[str, Any],
+    *args: str,
+    asked: list[str] | None = None,
 ) -> tuple[subprocess.CompletedProcess[str], list[str]]:
     """triage_state.py --json in this process (#3141) over a stand-in gh that answers the states
     read alias by alias from nodes and every other query with the first page, and logs each
-    query so a test sees what was read"""
+    GraphQL query so a test sees what was read. D-223's permission read of an author whose
+    association reads NONE or CONTRIBUTOR answers `read`, an outsider's, its login logged in
+    asked rather than among the queries"""
     data = json.dumps({"data": {"repository": first_page(issues)}})
     given = json.loads(json.dumps(nodes))
     queries: list[str] = []
 
     def answer(args: list[str]) -> str:
+        permission = PERMISSION_READ.fullmatch(args[1]) if args[:1] == ["api"] and len(args) > 1 else None
+        if permission is not None:
+            if asked is not None:
+                asked.append(permission.group(1))
+            return json.dumps({"permission": "read"})
         query = next((a[len("query=") :] for a in args if a.startswith("query=")), "")
         queries.append(query)
         if "issueOrPullRequest" not in query:

@@ -14,6 +14,7 @@ from enum import StrEnum
 
 from shipmill import label_registry, thread_marks
 from shipmill.autonomy import HOLD_LABEL
+from shipmill.domain import author as author_rules
 from shipmill.errors import ReleaseError
 from shipmill.fragments import AtRevision
 from shipmill.github import CloseReason, GitHub, IssueClose, IssueComment, MilestoneIssues, OpenIssue
@@ -27,7 +28,7 @@ SPEC_FILE = re.compile(rf"^{_SPEC_NAME}$")
 SPEC_LINK = re.compile(rf"{SPECS}/({_SPEC_NAME})")
 STATUS = re.compile(r"^status: (\S+)$")
 ISSUE_ITEM = re.compile(r"^- (?:([\w.-]+/[\w.-]+))?#(\d+)(?![\w])")
-TRUSTED = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
+TRUSTED = author_rules.TRUSTED  # D-16; trust itself is author_rules.trusted (D-223)
 DECISION_LABEL = label_registry.NEEDS_DECISION  # github-issue-triage's needs-decision.md, as walk.py names it
 
 
@@ -231,7 +232,7 @@ def confirmed(close: IssueClose, github: GitHub, app_id: int | None) -> bool:
 
 
 def _trusted(comment: IssueComment, github: GitHub, app_id: int | None) -> bool:
-    if comment.association in TRUSTED:
+    if author_rules.trusted(comment.association, comment.author, comment.bot):
         return True
     return comment.bot and app_id is not None and github.app_id(comment.author) == app_id
 

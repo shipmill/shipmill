@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from shipmill.agent_marker import carries
+from shipmill.domain import author as author_rules
 from shipmill.errors import ReleaseError
 from shipmill.label_registry import OPPORTUNITY as OPPORTUNITY
 from shipmill.label_registry import PLANNED as PLANNED
@@ -23,7 +24,7 @@ from shipmill.model import Labels
 from shipmill.question_family import REPO, is_question, relay
 
 # The author associations a record's author is trusted by, as needs-decision reads replies
-TRUSTED = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
+TRUSTED = author_rules.TRUSTED  # D-16; trust itself is author_rules.trusted, write access included (D-223)
 _TRAILER_EMAIL = re.compile(r"^co-authored-by:.*<([^<>\s]+)>\s*$", re.IGNORECASE | re.MULTILINE)
 _NO_STATE = frozenset({"COMMENTED", "PENDING"})  # reviews that leave a person's state as it was
 _TRAILER_LINE = re.compile(r"[A-Za-z0-9-]+: .+")
@@ -388,7 +389,7 @@ def approvers(reads: CreditReads, pull: Pull, app: str) -> list[Named]:
             latest.pop(review.user.login.lower(), None)  # a later review moves them to its place
             latest[review.user.login.lower()] = (review.user, review)
     return [
-        Named(person, review.association in TRUSTED, "approved the pull request")
+        Named(person, author_rules.trusted(review.association, person.login, person.bot), "approved the pull request")
         for person, review in latest.values()
         if review.state == "APPROVED" and not review.agent
     ]
@@ -416,13 +417,18 @@ def answers(comments: Sequence[Comment], where: str, app: str) -> list[Named]:
             continue
         by_app = comment.user.login.lower() == app.lower()
         if is_question(comment.body):
-            asked = asked or by_app or (not comment.user.bot and comment.association in TRUSTED)
+            asked = (
+                asked
+                or by_app
+                or (not comment.user.bot and author_rules.trusted(comment.association, comment.user.login))
+            )
         elif comment.user.bot:
             relayed = relay(comment.body, REPO) if by_app else None  # a question's relay names no item
             if relayed is not None:
                 found.append(Named(Person(relayed.by, False), True, why))
         elif asked and not comment.agent:
-            found.append(Named(comment.user, comment.association in TRUSTED, why))
+            trusted = author_rules.trusted(comment.association, comment.user.login, comment.user.bot)
+            found.append(Named(comment.user, trusted, why))
     return found
 
 
@@ -451,7 +457,11 @@ def issue_authors(issues: Sequence[Filed]) -> list[Named]:
     filing is the decision; an issue whose body is an agent's names no one, whoever its author
     (S-050-11)"""
     return [
-        Named(issue.author, issue.association in TRUSTED, f"filed #{issue.number}")
+        Named(
+            issue.author,
+            author_rules.trusted(issue.association, issue.author.login, issue.author.bot),
+            f"filed #{issue.number}",
+        )
         for issue in issues
         if issue.author is not None and not issue.agent
     ]
