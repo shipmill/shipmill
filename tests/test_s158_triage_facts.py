@@ -15,6 +15,7 @@ import pytest
 
 from shipmill import answer, item_cache, item_rules, model, question_family, readings
 from shipmill.agent_marker import carries, marked
+from shipmill.decision_label import WITHDRAWN
 from shipmill.errors import ReleaseError
 from shipmill.item_cache import Cache
 from shipmill.state import triage
@@ -31,6 +32,8 @@ QUESTION = questions.question("which flag?", ("--x", "--y"), to="amy")
 DECIDED = questions.decided("build", T0 + dt.timedelta(days=1), "--x", to="amy")
 HANDLED = threads.veto_handled(text="Taken back")
 AGENT = "<!-- shipmill:agent -->"
+TAKEN_BACK = marked(f"{WITHDRAWN}\nAnother item decided it")
+ANSWER_RELAY = marked(question_family.relay_pair("o/r", by="amy", option=1))
 UPGRADE = configs.upgrade("lanes-v2", "0.40.0", "Move the lanes")
 MAINTAINERS = frozenset({"amy"})
 GATE_STATES = {"UNTRUSTED", "UPSTREAM", "NEEDS_DECISION", "DECIDED", "VETOED"}
@@ -145,6 +148,17 @@ NODES: dict[str, dict[str, Any]] = {
     "labelled, no question": issue(labels=("needs-decision",)),
     "asked": issue(asked(), labels=("needs-decision",)),
     "answered": issue(asked(), said("--x", "bob", "MEMBER", 1), labels=("Needs-Decision",)),
+    # #3386, D-182: a withdrawn question is gone, the question before it is the open one
+    "answered, a second question withdrawn": issue(
+        asked(), said("1", "bob", "MEMBER", 1), asked(2), said(TAKEN_BACK, minute=3), labels=("needs-decision",)
+    ),
+    "answered by a relay, a second question withdrawn": issue(
+        asked(), said(ANSWER_RELAY, minute=1), asked(2), said(TAKEN_BACK, minute=3), labels=("needs-decision",)
+    ),
+    "asked, a second question answered and withdrawn": issue(
+        asked(), asked(1), said("1", "bob", "MEMBER", 2), said(TAKEN_BACK, minute=3), labels=("needs-decision",)
+    ),
+    "the only question withdrawn": issue(asked(), said(TAKEN_BACK, minute=1), labels=("needs-decision",)),
     "answered by an outsider": issue(asked(), said("--y!", "eve", "NONE", 1), labels=("needs-decision",)),
     "answered by an agent": issue(asked(), said(f"--x\n\n{AGENT}", minute=1), labels=("needs-decision",)),
     "answered with the marker quoted inline": issue(
@@ -233,6 +247,20 @@ def test_the_gate_reads_the_facts_as_the_text_reads_the_node(tmp_path: Path, nam
             said = triage.gated(node, bot, only, None, maintainers)
             assert gate(facts, bot, only, maintainers) == said, (bot, only, maintainers)
             assert gate(kept, bot, only, maintainers) == said, (bot, only, maintainers)
+
+
+@pytest.mark.parametrize(
+    ("name", "found"),
+    [
+        ("answered, a second question withdrawn", ("DECIDED", "answered by @bob")),
+        ("answered by a relay, a second question withdrawn", ("DECIDED", "answered by @amy")),
+        ("asked, a second question answered and withdrawn", ("NEEDS_DECISION", "waits on a reply")),
+        ("the only question withdrawn", ("NEEDS_DECISION", "labelled, no question")),
+    ],
+)
+def test_3386_a_withdrawn_question_is_gone_for_the_gate(name: str, found: tuple[str, str]) -> None:
+    assert gate(triage.issue_facts(NODES[name], REPO), BOT, False) == found
+    assert triage.gated(NODES[name], BOT, False, None, MAINTAINERS) == found
 
 
 def test_the_fixtures_reach_every_state_of_the_gate() -> None:
