@@ -539,7 +539,8 @@ class Pull:
     never read idle (D-168). branch: its head branch, from the same query's headRefName (spec
     130), which a stack on it branches from; None from a source that reads none. fork: its head
     is in another repo (isCrossRepository), so no stack branches from it: its branch is neither
-    on origin nor a name the gate trusts (D-16)"""
+    on origin nor a name the gate trusts (D-16). answered: when the needs-decision label last came
+    off it, from the same query's newest unlabelled events; None when none of them took it off"""
 
     head: Head
     updated: dt.datetime
@@ -547,6 +548,7 @@ class Pull:
     conflicting: bool = False
     branch: str | None = None
     fork: bool = False
+    answered: dt.datetime | None = None
 
 
 # ends that drop their hand and count no attempt: the wait is the credential's pause (S-089-4), the
@@ -631,16 +633,22 @@ class Handed:
         """#1447: an ended session's hands of pull request subjects the change check reads
         labelled needs-decision and updated since the hand come off: it asked there, so the next
         walk meets the pull request as waiting, or, the answer already in, hands it at once
-        instead of after retry_hours. Every other hand stays as it is (D-87): one whose pull
-        request nobody wrote on since the hand (a labelled one the session left untouched would
-        otherwise be handed after every session), an idle one, another session's, an issue
-        subject's, and an item's fingerprint"""
+        instead of after retry_hours. So does the hand of one whose label came off since the
+        hand: the question was answered while the session ran, and the answer's relay took the
+        label off; the hand that follows is later than that, so it drops once. Every other hand
+        stays as it is (D-87): one whose pull request nobody wrote on since the hand (a labelled
+        one the session left untouched would otherwise be handed after every session), an idle
+        one, another session's, an issue subject's, and an item's fingerprint"""
 
         def asked(key: str, hand: Hand) -> bool:
             if hand.session != session or hand.idle or SUBJECT_KEY.fullmatch(key) is None:
                 return False
             pull = pulls.get(int(key.rsplit("#", 1)[1]))
-            return pull is not None and pull.asked and not untouched(hand, pull.updated)
+            if pull is None:
+                return False
+            if pull.answered is not None and pull.answered >= hand.at:
+                return True
+            return pull.asked and not untouched(hand, pull.updated)
 
         return Handed({k: h for k, h in self.hands.items() if not asked(k, h)})
 
@@ -832,6 +840,11 @@ def watched(root: Path) -> tuple[str, ...]:
 
 
 LABELS = "labels(first: 50) { nodes { name } }"
+# the newest labels taken off a pull request: when its needs-decision question was answered (#1447)
+UNLABELLED = (
+    "unlabelled: timelineItems(itemTypes: [UNLABELED_EVENT], last: 20) "
+    "{ nodes { ... on UnlabeledEvent { createdAt label { name } } } }"
+)
 ASSIGNEES = "assignees(first: 10) { nodes { login } }"  # GitHub allows 10 per item
 CONNECTIONS = {
     "updated": (
@@ -841,6 +854,7 @@ CONNECTIONS = {
     "pulls": (
         "pullRequests(states: OPEN, first: {page}{after}, orderBy: {{field: CREATED_AT, direction: DESC}})",
         f"number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName {LABELS} {ASSIGNEES}"
+        f" {UNLABELLED}"
         f" {triage.PULL_DEPENDS}"
         " commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }",
     ),
@@ -1161,6 +1175,7 @@ def changes_of(
             conflicts(p),  # D-168: a conflicting pull request is never read idle
             head_branch(p),  # spec 130: the branch a stack on it branches from
             p["isCrossRepository"] is True,  # spec 130: a fork's head is never a stack's base
+            answered_at(p),  # #1447: a question asked and answered while its session ran
         )
         for p in pulls
     }
@@ -1381,6 +1396,18 @@ def conflicts(node: Mapping[str, Any]) -> bool:
     if state not in MERGEABLE_STATES:
         raise ReleaseError(f"gh api graphql printed mergeable state {state!r} for #{node['number']}")
     return bool(state == CONFLICTING)
+
+
+def answered_at(node: Mapping[str, Any]) -> dt.datetime | None:
+    """#1447: when needs-decision last came off a pull request, among its newest unlabelled
+    events; None when none took it off, or from an answer without the key (a source that asks
+    for none)"""
+    if "unlabelled" not in node:
+        return None
+    what = f"#{node['number']}'s unlabelled event's createdAt"
+    # a deleted label's event answers a null label
+    events = [e for e in node["unlabelled"]["nodes"] if (e["label"] or {}).get("name") == DECISION_LABEL]
+    return max((moment(e["createdAt"], what) for e in events), default=None)
 
 
 def head_branch(node: Mapping[str, Any]) -> str | None:
