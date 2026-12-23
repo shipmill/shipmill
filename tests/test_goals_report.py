@@ -121,4 +121,4 @@ def test_a_checkout_that_is_no_folder_exits_before_any_run(tmp_path: Path, comma
 
 
 def test_product_plans_leaves_the_other_product_commands() -> None:
-    assert _parser().parse_args(["product", "ids"]).product == "ids"
+    assert _parser().parse_args(["product", "check"]).product == "check"

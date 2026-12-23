@@ -24,7 +24,6 @@ OTHER_RECORDS = {
     ("answer", "Item"),  # an item as the answer reader reads its comments
     ("intake", "Item"),  # an issue or a discussion as intake counts it
     ("pool", "Item"),  # an item as the pool review's full read gives it
-    ("product", "Item"),  # a goal, non-goal or quality bar line of docs/product.md
     ("chains", "Item"),  # an item of a chain as chains.py show reads it
     ("fleet", "Item"),  # one row of fleet.py queue, moved as it is (S-148-9)
     ("review_history", "Item"),  # an entry of a pull request's review history

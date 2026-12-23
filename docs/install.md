@@ -475,8 +475,8 @@ modes](design/agent-modes.md) has the details.
    opportunity, and a request handed to product intake. Each is an integer from 0 to 90; a
    config without them loads with the defaults.
 
-   `shipmill roles` prints each role resolved (`--json`, or `--flags` for triage_state.py's
-   `--role` arguments); a malformed `[agents.roles]` exits 2 from every command that reads
+   `shipmill roles` prints each role resolved (`--text`, `--json`, or `--flags` for
+   triage_state.py's `--role` arguments); a malformed `[agents.roles]` exits 2 from every command that reads
    the config, `doctor` included.
 
    Agents that implement work toward the product's direction, `docs/product.md`, which

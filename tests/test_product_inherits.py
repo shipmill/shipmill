@@ -18,17 +18,20 @@ from shipmill.app import Answer
 from shipmill.cli import main
 from shipmill.doctor import Check, direction_check
 from shipmill.errors import ReleaseError
-from shipmill.product import DIRECTION, Section, read
+from shipmill.forge.product_home import HomeReach
+from shipmill.product import DIRECTION, read
 
+from .moved_commands import Ran, asked, refused_by
+from .moved_commands import product as product_command
 from .test_app import APP_ID, FakeSigner, key_file
 from .test_app_gh import WITH_APP, checkout
 from .test_component_read import READ
-from .test_product_serves import PLAIN, SERVED
+from .test_product_serves import PLAIN, SERVED, TOP
 
 ROOT = Path(__file__).resolve().parents[1]
 HOME = "romamo/product"
 COMPONENT = "romamo/demo"  # checkout()'s origin
-CONFIG = WITH_APP + f'\n[product]\nhome = "{HOME}"\n'
+CONFIG = TOP + WITH_APP + f'\n[product]\nhome = "{HOME}"\n'
 HOME_CONFIG = WITH_APP + f'\n[product]\nrepos = ["{COMPONENT}", "romamo/web"]\n'
 HOME_DIRECTION = """\
 # Acme
@@ -134,6 +137,11 @@ def run(root: Path, tmp_path: Path, api: object, *args: str, key: bool = True) -
     home = tmp_path / "home"
     home.mkdir(exist_ok=True)
     environ = {"SHIPMILL_APP_KEY": str(key_file(tmp_path))} if key else {}
+    if args[0] == "show":
+        reach = HomeReach(environ, home, api, FakeSigner())  # type: ignore[arg-type]
+        return product_command(root, *args, reach=reach)
+    if args[0] == "ids":
+        return product_command(root, *args)
     return main(
         ["--repo", str(root), "product", *args],
         api=api,  # type: ignore[arg-type]
@@ -141,6 +149,11 @@ def run(root: Path, tmp_path: Path, api: object, *args: str, key: bool = True) -
         environ=environ,
         home=home,
     )
+
+
+def part(text: str, heading: str) -> str:
+    """A section of a direction as `product show --section` prints it"""
+    return re.split(r"(?m)^(?=## )", text[text.index(f"## {heading}\n") :])[1].rstrip("\n") + "\n"
 
 
 def out(capsys: pytest.CaptureFixture[str]) -> str:
@@ -232,7 +245,7 @@ def test_s071_5_show_goals_prints_the_products_goals_the_same_way(
     assert run(root, tmp_path, HomeApi(), "show", "--section", "goals", "--section", "non-goals") == 0
     assert out(capsys).endswith(f"\n{PRODUCT_GOALS}\n{PRODUCT_NON_GOALS}")
     assert run(root, tmp_path, HomeApi(), "show") == 0  # the whole direction: both, after it
-    assert out(capsys) == f"{read(root).render()}\n{PRODUCT_GOALS}\n{PRODUCT_NON_GOALS}"
+    assert out(capsys) == f"{SERVED}\n{PRODUCT_GOALS}\n{PRODUCT_NON_GOALS}"
 
 
 def test_s071_5_show_of_sections_the_product_has_no_part_of_reads_nothing(
@@ -240,7 +253,7 @@ def test_s071_5_show_of_sections_the_product_has_no_part_of_reads_nothing(
 ) -> None:
     root = component(tmp_path)
     assert run(root, tmp_path, NoNetwork(), "show", "--section", "quality", "--section", "users") == 0
-    assert out(capsys) == read(root).render([Section.USERS, Section.QUALITY])
+    assert out(capsys) == f"{part(SERVED, 'Users')}\n{part(SERVED, 'Quality bar')}"
 
 
 @pytest.mark.parametrize(
@@ -261,8 +274,9 @@ def test_s071_5_show_json_adds_one_product_key_and_leaves_the_components_keys(
     assert run(root, tmp_path, HomeApi(), "show", "--json", *sections) == 0
     shown = json.loads(out(capsys))
     product = shown.pop("product")
+    assert own.pop("product") is None
     assert shown == own
-    assert list(product) == ["home", "name", *keys]
+    assert list(asked(product)) == ["home", "name", *keys]
     assert (product["home"], product["name"]) == (HOME, "Acme")
     if "goals" in keys:
         assert [(g["id"], g["text"]) for g in product["goals"]] == [
@@ -317,7 +331,7 @@ def test_s071_6_the_home_is_read_with_gets_on_its_default_branch_through_a_read_
 
 
 def no_app_id(tmp_path: Path) -> tuple[Path, HomeApi, bool]:
-    return component(tmp_path, config=f'[product]\nhome = "{HOME}"\n'), HomeApi(), True
+    return component(tmp_path, config=TOP + f'[product]\nhome = "{HOME}"\n'), HomeApi(), True
 
 
 def no_key(tmp_path: Path) -> tuple[Path, HomeApi, bool]:
@@ -377,7 +391,7 @@ CANT_READ = [
     ),
     pytest.param(
         broken_grammar,
-        "breaks the grammar of spec 024; fix: ask the maintainer to fix it (`",
+        "fix: ask the maintainer to fix it (`",
         f"\n  {HOME}:docs/product.md:15: `## Goals` holds G-n items; got X-2",
         id="grammar",
     ),
@@ -398,13 +412,17 @@ def test_s071_7_show_and_check_exit_2_naming_the_home_and_the_fix_printing_nothi
     command: list[str],
 ) -> None:
     root, api, key = setup(tmp_path)
-    with pytest.raises(ReleaseError) as refused:  # shipmill's run() exits 2 on it
-        run(root, tmp_path, api, *command, key=key)
-    message = str(refused.value)
+    if command[0] == "show":
+        assert run(root, tmp_path, api, *command, key=key) == 2
+        message = refused_by(Ran(2, out(capsys), ""))  # the refusal alone: nothing of the component's direction
+    else:
+        with pytest.raises(ReleaseError) as refused:  # shipmill's run() exits 2 on it
+            run(root, tmp_path, api, *command, key=key)
+        message = str(refused.value)
+        assert out(capsys) == ""
     assert message.startswith(HOME), message
     assert why in message and fix in message, message
     assert "or pass --local to read only this checkout's docs/product.md" in message
-    assert out(capsys) == ""  # nothing of the component's direction either
 
 
 # -- S-071-8 ---------------------------------------------------------------------------------
@@ -419,11 +437,13 @@ def test_s071_8_local_reads_nothing_of_the_home_and_gives_the_prior_output(
     assert run(root, tmp_path, NoNetwork(), "check", "--local", key=False) == 0  # ids aren't checked: G-9 passes
     assert out(capsys) == f"{DIRECTION}: well formed, 6 items\n"
     assert run(root, tmp_path, NoNetwork(), "show", "--local", key=False) == 0
-    assert out(capsys) == direction.render()
+    assert out(capsys) == text
     assert run(root, tmp_path, NoNetwork(), "show", "--local", "--section", "non-goals", key=False) == 0
     assert out(capsys) == OWN_NON_GOALS
     assert run(root, tmp_path, NoNetwork(), "show", "--local", "--json", key=False) == 0
-    assert json.loads(out(capsys)) == direction.record(today=dt.datetime.now(dt.UTC).date())
+    shown = json.loads(out(capsys))
+    assert shown["product"] is None
+    assert [g["id"] for g in shown["goals"]] == [str(g.id) for g in direction.goals]
     assert run(root, tmp_path, NoNetwork(), "ids", key=False) == 0  # ids never reads the home
     assert out(capsys).splitlines() == [str(item) for item in direction.all_items()]
 
@@ -438,9 +458,9 @@ def test_s071_8_local_still_checks_a_serves_lines_form(tmp_path: Path, capsys: p
     "config",
     [
         None,
-        WITH_APP,
-        "[product]\nstandalone = true\n",
-        WITH_APP + '\n[product]\nrepos = ["romamo/api"]\n',  # the home itself
+        TOP + WITH_APP,
+        TOP + "[product]\nstandalone = true\n",
+        TOP + WITH_APP + '\n[product]\nrepos = ["romamo/api"]\n',  # the home itself
     ],
     ids=["no config", "no [product]", "standalone", "the home"],
 )
@@ -448,16 +468,15 @@ def test_s071_8_a_repo_without_product_home_reads_no_other_repo_and_prints_as_be
     tmp_path: Path, capsys: pytest.CaptureFixture[str], config: str | None
 ) -> None:
     root = component(tmp_path, PLAIN, config)
-    direction = read(root)
     for local in ([], ["--local"]):
         assert run(root, tmp_path, NoNetwork(), "check", *local) == 0
         assert out(capsys) == f"{DIRECTION}: well formed, 6 items\n"
         assert run(root, tmp_path, NoNetwork(), "show", *local) == 0
-        assert out(capsys) == direction.render()
+        assert out(capsys) == PLAIN
         assert run(root, tmp_path, NoNetwork(), "show", *local, "--section", "goals", "--section", "non-goals") == 0
-        assert out(capsys) == direction.render([Section.GOALS, Section.NON_GOALS])
+        assert out(capsys) == f"{part(PLAIN, 'Goals')}\n{part(PLAIN, 'Non-goals')}"
         assert run(root, tmp_path, NoNetwork(), "show", *local, "--json") == 0
-        assert json.loads(out(capsys)) == direction.record(today=dt.datetime.now(dt.UTC).date())
+        assert json.loads(out(capsys))["product"] is None
     assert run(root, tmp_path, NoNetwork(), "ids") == 0
     assert out(capsys).splitlines()[0] == "U-1: A partner's developer"
 
@@ -467,9 +486,9 @@ def test_s071_8_this_repo_reads_only_its_own_direction(capsys: pytest.CaptureFix
     for args in (["--section", "goals"], ["--section", "non-goals"], ["--section", "goals", "--json"]):
         assert run(ROOT, tmp_path, NoNetwork(), "show", *args) == 0
         shown = out(capsys)
-        assert "## Product" not in shown and '"product"' not in shown
+        assert "## Product" not in shown and '"product": {' not in shown
     assert run(ROOT, tmp_path, NoNetwork(), "show", "--section", "goals") == 0
-    assert out(capsys) == read(ROOT).render([Section.GOALS])
+    assert out(capsys).startswith("## Goals\n\n- G-1: ")
 
 
 # -- S-071-13 --------------------------------------------------------------------------------
@@ -498,7 +517,7 @@ def test_s071_13_setup_shows_the_homes_goals_asks_which_each_serves_and_never_ch
     skill = folded(ROOT / "skills" / "shipmill-setup" / "SKILL.md")
     step = skill.split("**In a component, the product goals each goal serves (spec 071).**", 1)[1]
     step = step.split(" - **", 1)[0].split(" Then tell the maintainer", 1)[0]
-    assert "run `$CR product show --section goals` and show the maintainer the home's goals" in step
+    assert "run `$CR product show --section goals --text` and show the maintainer the home's goals" in step
     assert "For each component goal, ask which of those goals it serves" in step
     assert "Write each answer with `$CR product serves G-n <the home's G-n ids>`, never by hand" in step
     assert "Never choose a product goal for a component goal yourself" in step

@@ -666,7 +666,7 @@ on whom, from GitHub, with one `factory` line summing up those checks.
    rollback = "act"
    ```
 
-   Once that PR merges, run `$CR autonomy` and show the user its table. The prompt holds
+   Once that PR merges, run `$CR autonomy --text` and show the user its table. The prompt holds
    the task only, never the scope: `/shipmill:github-issue-triage {repo} triage the new
    issues`. Its words can lower a stage ("do not merge") but never raise one, so "merge
    when green" under `land = "propose"` merges nothing. Open PRs count as work unless
@@ -813,11 +813,11 @@ on whom, from GitHub, with one `factory` line summing up those checks.
      `{ agent = "..." }` too: agent-filled roles aren't supported yet), a filler that is
      neither a login nor `@org/team`, a login ending `[bot]`, a filler listed twice in one
      role, or a `maintainer` that lists only teams
-   - `$CR roles` prints each role resolved, `maintainer` first, with `(fallback)` on one
-     that resolved to the maintainer; `--json` prints them as one object, and `--flags`
+   - `$CR roles --text` prints each role resolved, `maintainer` first, with `(fallback)` on
+     one that resolved to the maintainer; `--json` prints them as one object, and `--flags`
      as the `--role` flags `triage_state.py` takes. The gate, `shipmill status`, and
-     `watch_state.py` pass those flags on every state read. Show the user `$CR roles`
-     before you call the section done
+     `watch_state.py` pass those flags on every state read. Show the user `$CR roles
+     --text` before you call the section done
    - Labels: `setup_state.py --fix` creates `role:maintainer` and a `role:<name>` label
      for each role the table defines; a role added later needs `--fix` again. Existing
      `human` items keep their label and read as `role:maintainer`
@@ -924,7 +924,7 @@ on whom, from GitHub, with one `factory` line summing up those checks.
    - **In a component, the product goals each goal serves (spec 071).** Once the
      component's goals are written (the direction above), its `docs/product.md` passes `$CR
      product check --local`, and its `[product] home` is set, run `$CR product show
-     --section goals` and show the maintainer the home's goals, which it prints under `##
+     --section goals --text` and show the maintainer the home's goals, which it prints under `##
      Product goals (<owner/home>)`. For each component goal, ask which
      of those goals it serves: one or several, or none. Write each answer with `$CR product
      serves G-n <the home's G-n ids>`, never by hand, and a goal they link to none gets no

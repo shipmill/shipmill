@@ -3,7 +3,7 @@
 import json
 import shutil
 import subprocess
-from pathlib import Path
+from pathlib import Path, PurePath
 
 import pytest
 
@@ -12,6 +12,8 @@ from shipmill.errors import ReleaseError
 from shipmill.product import DIRECTION, GitRef, ItemId, Prefix, Problem, Section, check, read
 
 from .in_process import cli_run
+from .moved_commands import asked
+from .moved_commands import product as product_command
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -41,7 +43,7 @@ It ships them fast.
 """
 
 
-def write(root: Path, text: str, path: Path = DIRECTION) -> Path:
+def write(root: Path, text: str, path: PurePath = DIRECTION) -> Path:
     target = root / path
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(text, encoding="utf-8")
@@ -53,7 +55,7 @@ def problems(root: Path) -> list[str]:
 
 
 def run(root: Path, *args: str) -> int:
-    return main(["--repo", str(root), "product", *args])
+    return product_command(root, *args)
 
 
 def test_s024_1_the_repos_own_direction_is_well_formed(capsys: pytest.CaptureFixture[str]) -> None:
@@ -201,11 +203,11 @@ def test_s024_1_a_missing_direction_fails_check(tmp_path: Path, capsys: pytest.C
     assert "docs/product.md:1: no such file" in capsys.readouterr().out
 
 
-def test_s024_1_show_and_ids_refuse_a_broken_direction(tmp_path: Path) -> None:
+def test_s024_1_show_and_ids_refuse_a_broken_direction(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     root = write(tmp_path, WELL_FORMED.replace("- G-3:", "- G-1:"))
     for action in ("show", "ids"):
-        with pytest.raises(ReleaseError, match=r"docs/product.md:16: G-1 again"):
-            run(root, action)
+        assert run(root, action) == 2
+        assert "docs/product.md:16: G-1 again" in capsys.readouterr().out
 
 
 def test_s024_1_repo_may_follow_the_action(tmp_path: Path) -> None:
@@ -215,10 +217,10 @@ def test_s024_1_repo_may_follow_the_action(tmp_path: Path) -> None:
 
 def test_s024_1_bad_cli_input_exits_2(tmp_path: Path) -> None:
     root = write(tmp_path, WELL_FORMED)
-    for argv in (["show", "--section", "risks"], ["lint"], ["ids", "--json"]):
-        with pytest.raises(SystemExit) as exc:
-            run(root, *argv)
-        assert exc.value.code == 2
+    assert run(root, "show", "--section", "risks") == 2
+    with pytest.raises(SystemExit) as exc:
+        run(root, "lint")
+    assert exc.value.code == 2
 
 
 # a goal of neither kind's fields (spec 105), each null
@@ -228,6 +230,8 @@ NO_KIND = dict.fromkeys(("kind", "outcome", "check", "by", "past", "held", "thre
 def test_s024_2_show_json_prints_name_mission_and_items(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert run(write(tmp_path, WELL_FORMED), "show", "--json") == 0
     assert json.loads(capsys.readouterr().out) == {
+        "ok": True,
+        "command": "product show",
         "name": "Acme",
         "mission": "Acme ships widgets.\n\nIt ships them fast.",
         "users": [{"id": "U-1", "text": "A widget buyer"}],
@@ -237,20 +241,21 @@ def test_s024_2_show_json_prints_name_mission_and_items(tmp_path: Path, capsys: 
         ],
         "non_goals": [],
         "quality": [{"id": "Q-1", "text": "Every widget is tested"}],
+        "product": None,
     }
 
 
 def test_s024_2_section_prints_only_that_section(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     root = write(tmp_path, WELL_FORMED)
     assert run(root, "show", "--section", "goals", "--json") == 0
-    assert json.loads(capsys.readouterr().out) == {
+    assert asked(json.loads(capsys.readouterr().out)) == {
         "goals": [
             {"id": "G-1", "text": "Widgets reach buyers in a day", "measure": None, "serves": []} | NO_KIND,
             {"id": "G-3", "text": "Buyers can track a widget", "measure": None, "serves": []} | NO_KIND,
         ]
     }
     assert run(root, "show", "--section", "quality", "--section", "non-goals", "--json") == 0
-    assert list(json.loads(capsys.readouterr().out)) == ["non_goals", "quality"]
+    assert list(asked(json.loads(capsys.readouterr().out))) == ["non_goals", "quality"]
     assert run(root, "show", "--section", "goals") == 0
     assert capsys.readouterr().out == (
         "## Goals\n\n- G-1: Widgets reach buyers in a day\n- G-3: Buyers can track a widget\n"
@@ -268,7 +273,7 @@ def test_s024_2_the_repos_own_direction_shows_as_json(capsys: pytest.CaptureFixt
     assert run(ROOT, "show", "--json") == 0
     record = json.loads(capsys.readouterr().out)
     assert record["name"] == "shipmill"
-    assert list(record) == ["name", "mission", "users", "goals", "non_goals", "quality"]
+    assert list(asked(record)) == ["name", "mission", "users", "goals", "non_goals", "quality"]
     assert record["goals"][0]["id"] == "G-1"
 
 

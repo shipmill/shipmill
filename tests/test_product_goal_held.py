@@ -2,16 +2,16 @@
 or the measure form, and `product add goals` and `product edit` refuse a malformed goal's text"""
 
 import re
-from pathlib import Path
+from pathlib import Path, PurePath
 
 import pytest
 
 from shipmill import product
-from shipmill.cli import main
 from shipmill.errors import ReleaseError
 from shipmill.lineedit import LineText
 from shipmill.product import DIRECTION, Horizon, ItemId, check
 
+from .moved_commands import product as product_command
 from .test_direction_edit import repo
 
 GOALS = """\
@@ -34,7 +34,7 @@ MOVED = WELL_FORMED.replace(f"## Goals\n\n{GOALS}", "## Goals\n\nSee [Goals](pro
 MOVED_GOALS = f"## Goals\n\n{GOALS}"  # docs/product/goals.md
 
 
-def write(root: Path, text: str = WELL_FORMED, path: Path = DIRECTION) -> Path:
+def write(root: Path, text: str = WELL_FORMED, path: PurePath = DIRECTION) -> Path:
     target = root / path
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(text, encoding="utf-8")
@@ -42,7 +42,7 @@ def write(root: Path, text: str = WELL_FORMED, path: Path = DIRECTION) -> Path:
 
 
 def run(root: Path, *args: str) -> int:
-    return main(["--repo", str(root), "product", *args])
+    return product_command(root, *args)
 
 
 @pytest.mark.parametrize(

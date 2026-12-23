@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.cli import main
+from shipmill.commands.product_show import goal_of, home_of
 from shipmill.errors import ReleaseError
 from shipmill.product import (
     DIRECTION,
@@ -22,6 +22,9 @@ from shipmill.product import (
     read_goal,
     read_home,
 )
+
+from .moved_commands import asked
+from .moved_commands import product as product_command
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -48,7 +51,7 @@ def write(root: Path, text: str) -> Path:
 
 
 def run(root: Path, *args: str) -> int:
-    return main(["--repo", str(root), "product", *args])
+    return product_command(root, *args)
 
 
 def test_s105_1_check_passes_each_kind_with_and_without_a_measure_line(
@@ -196,10 +199,10 @@ def test_s105_2_only_goals_are_read_for_kinds(tmp_path: Path) -> None:
     assert check(write(tmp_path, text)) == ()
 
 
-def test_s105_2_show_refuses_a_malformed_goal(tmp_path: Path) -> None:
+def test_s105_2_show_refuses_a_malformed_goal(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     root = write(tmp_path, direction("- G-1: Fast. Check: p90. By: Q4\n"))
-    with pytest.raises(ReleaseError, match=r"docs/product.md:13: G-1: a horizon is a date"):
-        run(root, "show", "--json")
+    assert run(root, "show", "--json") == 2
+    assert "docs/product.md:13: G-1: a horizon is a date" in capsys.readouterr().out
 
 
 def test_s105_3_a_period_and_a_space_inside_the_outcome_or_check_reads_whole() -> None:
@@ -300,7 +303,7 @@ def test_s105_4_other_items_and_the_text_output_are_as_before(
 ) -> None:
     root = write(tmp_path, direction(GOALS))
     assert run(root, "show", "--json", "--section", "users") == 0
-    assert json.loads(capsys.readouterr().out) == {"users": [{"id": "U-1", "text": "A buyer"}]}
+    assert asked(json.loads(capsys.readouterr().out)) == {"users": [{"id": "U-1", "text": "A buyer"}]}
     assert run(root, "show", "--section", "goals") == 0
     assert capsys.readouterr().out == f"## Goals\n\n{GOALS}"
 
@@ -308,9 +311,10 @@ def test_s105_4_other_items_and_the_text_output_are_as_before(
 def test_s105_4_a_components_product_goals_read_the_same_way() -> None:
     """Spec 071: the home's direction is read by the same grammar, its goals' kinds included"""
     home = read_home("acme/home", lambda path: direction(GOALS) if path == str(DIRECTION) else None)
-    record = home.record([Section.GOALS], today=dt.date(2027, 1, 1))
-    assert [goal["kind"] for goal in record["goals"]] == ["goal", "goal", "measure", "measure", None]
-    assert record["goals"][0]["past"] is True
+    shown = home_of("acme/home", home.direction, [Section.GOALS], dt.date(2027, 1, 1))
+    assert shown.goals is not None and shown.non_goals is None
+    assert [goal.kind for goal in shown.goals] == ["goal", "goal", "measure", "measure", None]
+    assert shown.goals[0].past is True
     with pytest.raises(ReleaseError, match=r"acme/home:docs/product.md:13: G-1: a horizon is a date"):
         read_home("acme/home", lambda path: direction("- G-1: Fast. Check: p90. By: Q4\n"))
 
@@ -322,11 +326,11 @@ def test_s105_4_a_components_product_goals_read_the_same_way() -> None:
 def test_s105_5_a_date_horizon_is_past_once_the_date_has_ended(tmp_path: Path, today: dt.date, past: bool) -> None:
     assert Horizon.parse("2026-12-31").past(today) is past
     goal = read(write(tmp_path, direction(GOALS))).goals[0]
-    assert goal.record(today=today)["past"] is past
+    assert goal_of(goal, today).past is past
 
 
 def test_s105_5_past_is_null_for_a_release_a_measure_and_a_goal_of_no_kind(tmp_path: Path) -> None:
     assert Horizon.parse("v1.2.0").past(dt.date(2099, 1, 1)) is None
     goals = read(write(tmp_path, direction(GOALS))).goals
     later = dt.date(2099, 1, 1)
-    assert [goal.record(today=later)["past"] for goal in goals] == [True, None, None, None, None]
+    assert [goal_of(goal, later).past for goal in goals] == [True, None, None, None, None]

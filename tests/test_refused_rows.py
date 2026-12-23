@@ -136,24 +136,9 @@ def printed(capsys: pytest.CaptureFixture[str]) -> dict[str, Any]:
     return found
 
 
-def decide_levels(repo: Repo, capsys: pytest.CaptureFixture[str], tmp_path: Path) -> dict[str, Any]:
-    assert main(["--repo", str(repo.root), "decide", "levels", "--json"]) == 0
-    return printed(capsys)
-
-
 def decide_classify(repo: Repo, capsys: pytest.CaptureFixture[str], tmp_path: Path) -> dict[str, Any]:
     argv = ["--repo", str(repo.root), "decide", "classify", "--files", "src/x.py", "--json"]
     assert main(argv, pulls=FakePulls()) == 0  # the levels, and the refusals, of the config at origin/HEAD
-    return printed(capsys)
-
-
-def autonomy(repo: Repo, capsys: pytest.CaptureFixture[str], tmp_path: Path) -> dict[str, Any]:
-    assert main(["--repo", str(repo.root), "autonomy", "--json"], github=repo.github) == 0
-    return printed(capsys)
-
-
-def roles(repo: Repo, capsys: pytest.CaptureFixture[str], tmp_path: Path) -> dict[str, Any]:
-    assert main(["--repo", str(repo.root), "roles", "--json"], login=host) == 0
     return printed(capsys)
 
 
@@ -173,7 +158,7 @@ def app_install(repo: Repo, capsys: pytest.CaptureFixture[str], tmp_path: Path) 
     return printed(capsys)
 
 
-COMMANDS: list[Runner] = [decide_levels, decide_classify, autonomy, roles, milestones, app_install]
+COMMANDS: list[Runner] = [decide_classify, milestones, app_install]
 
 
 @pytest.mark.parametrize("command", COMMANDS, ids=lambda c: c.__name__)
@@ -188,7 +173,7 @@ def test_s052_11_each_json_object_lists_the_refused_keys_and_none_without_one(
     refusals: tuple[Refusal, ...],
 ) -> None:
     on_github(repo)  # milestones reads a GitHub origin; the others don't mind
-    commit(repo, without)  # decide classify and autonomy read the config at origin/HEAD
+    commit(repo, without)  # decide classify reads the config at origin/HEAD
     plain = command(repo, capsys, tmp_path)
     assert plain["refused"] == []
     commit(repo, config)

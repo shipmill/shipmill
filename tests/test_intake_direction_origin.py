@@ -127,7 +127,9 @@ def test_2270_a_components_serves_lines_read_at_origin_head(ist: ModuleType, tmp
     (root / "docs").mkdir(parents=True)
     (root / ".github").mkdir()
     (root / "docs" / "product.md").write_text(direction("- G-1: Ship\n  serves: G-4\n"), encoding="utf-8")
-    (root / ".github" / "shipmill.toml").write_text('[product]\nhome = "acme/product"\n', encoding="utf-8")
+    (root / ".github" / "shipmill.toml").write_text(
+        'name = "api"\nmode = "off"\n\n[product]\nhome = "acme/product"\n', encoding="utf-8"
+    )
     git(root, "init", "-q")
     git(root, "add", ".")
     git(root, "commit", "-q", "-m", "a component")

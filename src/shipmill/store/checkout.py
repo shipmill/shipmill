@@ -1,10 +1,22 @@
-"""What a read takes from a checkout: the direction's files in the working tree. It reads files, never
-GitHub"""
+"""What a read takes from a checkout: its settings, from the working tree or at a ref, its GitHub
+repo, and the direction's files in the working tree. It runs git and reads files, never GitHub"""
 
+import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
+from shipmill import cli_command, policy
 from shipmill.domain.errors import ShipmillError
-from shipmill.policy.direction import OutsideRepo, Text
+from shipmill.domain.grammar import GITHUB_ORIGIN
+from shipmill.policy import direction
+from shipmill.policy.agents import ProductConfig
+from shipmill.policy.direction import DIRECTION, Direction, OutsideRepo, Text
+from shipmill.policy.table import CONFIG_PATH
+
+
+def git(root: Path, *args: str) -> subprocess.CompletedProcess[bytes]:
+    """git run on the checkout at root"""
+    return subprocess.run(["git", "-C", str(root), *args], capture_output=True, check=False)
 
 
 def _utf8(data: bytes, where: str) -> str:
@@ -12,6 +24,40 @@ def _utf8(data: bytes, where: str) -> str:
         return data.decode("utf-8")
     except UnicodeDecodeError as exc:
         raise ShipmillError(f"{where} is not UTF-8 text: {exc}") from None
+
+
+def settings(root: Path) -> policy.Settings | None:
+    """The working tree's settings; None when it has no config file"""
+    path = root / CONFIG_PATH
+    return policy.load(_utf8(path.read_bytes(), str(path))) if path.is_file() else None
+
+
+def required(root: Path) -> policy.Settings:
+    """The working tree's settings; refused when it has no config file"""
+    found = settings(root)
+    if found is None:
+        raise ShipmillError(
+            f"no settings at {root / CONFIG_PATH}", "run it in the repo's checkout, or pass --repo PATH"
+        )
+    return found
+
+
+def settings_at(root: Path, ref: str) -> policy.Settings:
+    """The settings committed at ref, never the working tree's, so a change to a level is read by
+    the level it would replace. A ref the checkout lacks, or one with no config, is refused"""
+    if git(root, "rev-parse", "--verify", "--quiet", "--end-of-options", f"{ref}^{{commit}}").returncode != 0:
+        raise ShipmillError(f"{ref} is not in {root}", f"run `git -C {root} fetch origin`, or pass --ref")
+    shown = git(root, "show", "--end-of-options", f"{ref}:{CONFIG_PATH.as_posix()}")
+    if shown.returncode != 0:
+        raise ShipmillError(f"no {CONFIG_PATH} at {ref}, so no settings to read")
+    return policy.load(_utf8(shown.stdout, f"{CONFIG_PATH} at {ref}"), f"{CONFIG_PATH} at {ref}")
+
+
+def origin(root: Path) -> str | None:
+    """The checkout's GitHub origin as owner/name; None without an origin, or with one elsewhere"""
+    asked = git(root, "remote", "get-url", "origin")
+    found = GITHUB_ORIGIN.search(asked.stdout.decode().strip()) if asked.returncode == 0 else None
+    return None if found is None else found[1]
 
 
 def working_tree(root: Path) -> Text:
@@ -28,3 +74,17 @@ def working_tree(root: Path) -> Text:
         return _utf8(path.read_bytes(), str(path))
 
     return text
+
+
+def own_direction(root: Path, product: Callable[[], ProductConfig | None]) -> Direction:
+    """The working tree's direction, moved sections followed; refused with every rule it breaks when it
+    isn't well formed. product, the config's [product] section, is read only when a goal carries a
+    serves line"""
+    reading = direction.read(working_tree(root))
+    problems = (*reading.problems, *direction.misplaced(reading, product))
+    if problems or reading.direction is None:
+        listed = "\n".join(f"  {problem}" for problem in problems)
+        raise ShipmillError(
+            f"{DIRECTION} is not well formed:\n{listed}", f"fix it, then run `{cli_command()} product check`"
+        )
+    return reading.direction

@@ -3,18 +3,19 @@ product's home direction it serves, read by `shipmill product check|show|ids` an
 `shipmill product serves`"""
 
 import json
-from pathlib import Path
+from pathlib import Path, PurePath
 
 import pytest
 
-from shipmill.cli import main
 from shipmill.errors import ReleaseError
 from shipmill.product import DIRECTION, Serves, check, read
 
+from .moved_commands import product as product_command
 from .test_direction_edit import repo
 
-COMPONENT = '[product]\nhome = "acme/product"\n'
-HOME = '[agents]\nprompt = "/t"\napp_id = 1234\n\n[product]\nrepos = ["acme/api"]\n'
+TOP = 'name = "demo"\nmode = "off"\n\n'  # what every config names (spec 166, R-2)
+COMPONENT = TOP + '[product]\nhome = "acme/product"\n'
+HOME = TOP + '[agents]\nprompt = "/t"\napp_id = 1234\n\n[product]\nrepos = ["acme/api"]\n'
 CONFIG = Path(".github/shipmill.toml")
 
 SERVED = """\
@@ -48,7 +49,7 @@ The API partners build on.
 PLAIN = SERVED.replace("  serves: G-2, G-4\n", "").replace("  serves: G-1\n", "")
 
 
-def write(root: Path, text: str, config: str | None = COMPONENT, path: Path = DIRECTION) -> Path:
+def write(root: Path, text: str, config: str | None = COMPONENT, path: PurePath = DIRECTION) -> Path:
     target = root / path
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(text, encoding="utf-8")
@@ -59,7 +60,7 @@ def write(root: Path, text: str, config: str | None = COMPONENT, path: Path = DI
 
 
 def run(root: Path, *args: str) -> int:
-    return main(["--repo", str(root), "product", *args])
+    return product_command(root, *args)
 
 
 def test_s071_1_check_accepts_serves_lines_under_the_item_or_the_measure_line(
@@ -163,12 +164,12 @@ def test_s071_1_check_refuses_a_misplaced_or_malformed_serves_line_naming_file_l
     [
         pytest.param(None, ".github/shipmill.toml sets no [product] home, so this repo is in no product", id="no file"),
         pytest.param(
-            '[agents]\nprompt = "/t"\n',
+            TOP + '[agents]\nprompt = "/t"\n',
             ".github/shipmill.toml sets no [product] home, so this repo is in no product",
             id="no [product]",
         ),
         pytest.param(
-            "[product]\nstandalone = true\n",
+            TOP + "[product]\nstandalone = true\n",
             ".github/shipmill.toml sets no [product] home, so this repo is in no product",
             id="standalone",
         ),
@@ -188,8 +189,8 @@ def test_s071_2_check_refuses_any_serves_line_outside_a_component(
     rule = f"a serves line names the product goals a component's goal serves; {why}; delete the line"
     assert run(root, "check", *local) == 1
     assert capsys.readouterr().out == f"{DIRECTION}:15: {rule}\n{DIRECTION}:17: {rule}\n"
-    with pytest.raises(ReleaseError, match="is not well formed"):  # show refuses what check refuses
-        run(root, "show")
+    assert run(root, "show") == 2  # show refuses what check refuses
+    assert "is not well formed" in capsys.readouterr().out
     plain = write(tmp_path / "plain", PLAIN, config)  # without a serves line the config isn't read
     assert check(plain) == ()
 

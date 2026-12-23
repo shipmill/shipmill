@@ -1,20 +1,18 @@
 """Spec 057: [decisions.paths.<zone>], a level for part of a zone, and `decide levels` listing it"""
 
-import json
-import subprocess
-import sys
 import tomllib
 from pathlib import Path
 
 import pytest
 
-from shipmill.cli import main
+from shipmill.commands import decide_levels
 from shipmill.decide import DecisionPolicy, Level, Part, Zone
 from shipmill.errors import ReleaseError
 from shipmill.policy import Policy
 
 from .conftest import POLICY, Repo
-from .test_decide_cli import commit
+from .moved_commands import command, refused_by, text
+from .test_decide_cli import commit, zone_levels
 
 WHERE = "shipmill.toml [decisions]"
 LEVELS = "['act', 'notify', 'ask', 'never']"
@@ -55,11 +53,10 @@ def test_s057_1_a_config_without_parts_parses_as_before() -> None:
 
 
 def test_s057_1_levels_json_lists_the_part_under_its_zone_and_no_paths_elsewhere(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
+    repo: Repo,
 ) -> None:
     commit(repo, POLICY + "\n" + WORKFLOWS)
-    assert main(["--repo", str(repo.root), "decide", "levels", "--json"]) == 0
-    rows = {r["zone"]: r for r in json.loads(capsys.readouterr().out)["zones"]}
+    rows = {r["zone"]: r for r in zone_levels(repo)["zones"]}
     assert rows["security"] == {
         "zone": "security",
         "level": "ask",
@@ -72,10 +69,9 @@ def test_s057_1_levels_json_lists_the_part_under_its_zone_and_no_paths_elsewhere
     assert len(rows) == 24
 
 
-def test_s057_1_levels_text_prints_a_part_line_under_its_zone(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s057_1_levels_text_prints_a_part_line_under_its_zone(repo: Repo) -> None:
     commit(repo, POLICY + "\n" + WORKFLOWS)
-    assert main(["--repo", str(repo.root), "decide", "levels"]) == 0
-    out = capsys.readouterr().out.splitlines()
+    out = text(command(decide_levels, "--repo", str(repo.root), "--text")).splitlines()
     at = next(i for i, line in enumerate(out) if line.startswith("security "))
     assert out[at + 1].split() == ["part", '".github/workflows/**"', "notify", "config", "[decisions.paths.security]"]
     assert out[at + 2].startswith("deploy-step ")  # the next zone, spec 063
@@ -209,11 +205,5 @@ def test_s067_3_accepted_spec_under_paths_exits_2_saying_it_takes_no_paths(tmp_p
     path = tmp_path / ".github" / "shipmill.toml"
     path.parent.mkdir()
     path.write_text(POLICY + "\n" + part("accepted-spec", "docs/specs/**", "notify"), encoding="utf-8")
-    done = subprocess.run(
-        [sys.executable, "-c", "from shipmill.cli import run; run()", "--repo", str(tmp_path), "decide", "levels"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert done.returncode == 2
-    assert done.stderr == f"shipmill: {WHERE}: [decisions.paths] accepted-spec takes no paths: {TAKES}\n"
+    said = refused_by(command(decide_levels, "--repo", str(tmp_path)))
+    assert f"{WHERE}: [decisions.paths] accepted-spec takes no paths: {TAKES}" in said

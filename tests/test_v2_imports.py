@@ -54,6 +54,19 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         " form moves with setup's commands, 4.5",
     ),
     (
+        "shipmill.forge.product_home",
+        "shipmill.cli_command",
+        (),
+        "the CLI's form a broken direction's refusal names (#223), the package root's; removed when the hint's"
+        " form moves with setup's commands, 4.5",
+    ),
+    (
+        "shipmill.store.checkout",
+        "shipmill.cli_command",
+        (),
+        "the same, for the checkout's own direction. Removed by 4.5",
+    ),
+    (
         "shipmill.policy.legacy",
         "shipmill.refused",
         (),
@@ -103,6 +116,55 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         (),
         "the entry point hands a command that hasn't moved to `cli.run`, imported inside the function so a moved"
         " command never loads it (D-224 (5)). Removed by 4.6, with the old CLI",
+    ),
+    (
+        "shipmill.commands.decide_levels",
+        "shipmill.decide",
+        ("ZoneLevel", "levels"),
+        "the zone table joined with the release zones, which `decide ask` reads too. Removed by 4.2, asking and"
+        " deciding",
+    ),
+    (
+        "shipmill.commands.window",
+        "shipmill.land_window",
+        ("Graphql", "last_held_merge"),
+        "the last held merge's read, which the merge gate's verdict and its store make too. Removed by 4.2, the"
+        " merge gate",
+    ),
+    (
+        "shipmill.commands.usage",
+        "shipmill.claude_auth",
+        ("EnvAuthRunner", "run_auth_in"),
+        "the runner of `claude` with a chosen environment, the gate's. Removed by 4.4, the gate's pass",
+    ),
+    (
+        "shipmill.commands.usage",
+        "shipmill.claude_pause",
+        ("Fanout", "Window", "usage_text", "usage_windows"),
+        "the `/usage` probe and its windows, which the gate's credential pause reads (spec 089). Removed by 4.4,"
+        " the gate's pass",
+    ),
+    (
+        "shipmill.forge.product_home",
+        "shipmill.app",
+        (
+            "APP_KEY",
+            "Api",
+            "NotInstalled",
+            "Openssl",
+            "Signer",
+            "UrllibApi",
+            "cached_read_token",
+            "contents",
+            "install_fix",
+            "mint_read",
+            "read_cache",
+            "require_key",
+            "save_product_token",
+            "session_key",
+        ),
+        "the App's token over the product's home, minted and cached by the App's reader (spec 065). Removed by"
+        " 4.5, setup and the rest",
     ),
 )
 """`(v2 module, old module, names, reason)`: an old flat module a v2 module still imports, each

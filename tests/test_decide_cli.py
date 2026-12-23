@@ -10,6 +10,7 @@ import pytest
 from shipmill.agent_marker import MARKER
 from shipmill.classify import Pulls, RepoPath
 from shipmill.cli import main
+from shipmill.commands import decide_levels
 from shipmill.config import CONFIG_PATH
 from shipmill.errors import ReleaseError
 from shipmill.github import (
@@ -27,6 +28,7 @@ from shipmill.model import Kind, Labels
 from . import items
 from .conftest import POLICY, Repo
 from .gh_fakes import SH_DROP
+from .moved_commands import answer, command, text
 
 CONFIG = CONFIG_PATH.as_posix()
 BASE = "b" * 40
@@ -121,8 +123,8 @@ class FakePulls:
 def commit(repo: Repo, config: str = POLICY, **files: str) -> None:
     """Commit the config and files on main, push, and point origin/HEAD at it"""
     repo.write(CONFIG, config)
-    for path, text in files.items():
-        repo.write(path, text)
+    for path, body in files.items():
+        repo.write(path, body)
     repo.git.run("add", "-A")
     repo.git.run("commit", "-q", "--allow-empty", "-m", "base")
     repo.git.run("push", "-q", "origin", "main")
@@ -133,6 +135,10 @@ def run(repo: Repo, capsys: pytest.CaptureFixture[str], *args: str, pulls: Pulls
     assert main(["--repo", str(repo.root), "decide", *args, "--json"], pulls=pulls or FakePulls()) == 0
     found: dict[str, Any] = json.loads(capsys.readouterr().out)
     return found
+
+
+def zone_levels(repo: Repo, *args: str) -> dict[str, Any]:
+    return answer(command(decide_levels, "--repo", str(repo.root), *args, "--json"))
 
 
 def zones_of(found: dict[str, Any]) -> dict[str, str]:
@@ -157,14 +163,14 @@ def patch(*added: str, removed: tuple[str, ...] = (), start: int = 1) -> str:
 
 
 def test_s030_5_levels_json_names_every_zone_with_its_level_floor_and_source(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
+    repo: Repo,
 ) -> None:
     config = POLICY + (
         '\n[autonomy]\nrelease = "propose"\nrollback = "observe"\nupgrade = "act"\n'
         '\n[decisions]\nveto_hours = 48\ncontract-addition = "act"\ndirection = "ask"\n'
     )
     commit(repo, config)
-    found = run(repo, capsys, "levels")
+    found = zone_levels(repo)
     assert found["veto_hours"] == 48
     rows = {r["zone"]: r for r in found["zones"]}
     assert list(rows) == [
@@ -190,18 +196,18 @@ def test_s030_5_levels_json_names_every_zone_with_its_level_floor_and_source(
     assert (rows["intake"]["level"], rows["intake"]["source"]) == ("ask", "autonomy")  # propose by default
 
 
-def test_s030_5_levels_read_the_working_tree_or_the_ref(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s030_5_levels_read_the_working_tree_or_the_ref(repo: Repo) -> None:
     commit(repo)
     repo.write(CONFIG, POLICY + '\n[decisions]\ntriage-verdict = "ask"\n')  # not committed
-    tree = {r["zone"]: r for r in run(repo, capsys, "levels")["zones"]}
+    tree = {r["zone"]: r for r in zone_levels(repo)["zones"]}
     assert (tree["triage-verdict"]["level"], tree["triage-verdict"]["source"]) == ("ask", "config")
-    at_ref = {r["zone"]: r for r in run(repo, capsys, "levels", "--ref", "origin/HEAD")["zones"]}
+    at_ref = {r["zone"]: r for r in zone_levels(repo, "--ref", "origin/HEAD")["zones"]}
     assert (at_ref["triage-verdict"]["level"], at_ref["triage-verdict"]["source"]) == ("notify", "default")
-    assert run(repo, capsys, "levels")["veto_hours"] == 24
+    assert zone_levels(repo)["veto_hours"] == 24
 
 
 def test_s030_5_the_deploy_row_shows_its_most_held_back_environment(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
+    repo: Repo,
 ) -> None:
     environments = (
         '\n[environments.staging]\nlane = "rc"\nworkflow = "deploy.yml"\n'
@@ -209,14 +215,13 @@ def test_s030_5_the_deploy_row_shows_its_most_held_back_environment(
         '\n[autonomy.deploy]\nstaging = "act"\nproduction = "propose"\n'
     )
     commit(repo, POLICY + environments)
-    rows = {r["zone"]: r for r in run(repo, capsys, "levels")["zones"]}
+    rows = {r["zone"]: r for r in zone_levels(repo)["zones"]}
     assert rows["deploy"]["level"] == "ask"
 
 
-def test_s030_5_levels_text_form(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s030_5_levels_text_form(repo: Repo) -> None:
     commit(repo)
-    assert main(["--repo", str(repo.root), "decide", "levels"]) == 0
-    out = capsys.readouterr().out.splitlines()
+    out = text(command(decide_levels, "--repo", str(repo.root), "--text")).splitlines()
     assert out[0] == "veto_hours: 24"
     assert out[1].split() == ["direction", "never", "floor", "ask", "default"]
     assert len(out) == 1 + 24
@@ -225,11 +230,11 @@ def test_s030_5_levels_text_form(repo: Repo, capsys: pytest.CaptureFixture[str])
 
 
 def test_s083_1_levels_json_gives_each_zone_its_earned_bound_or_null(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
+    repo: Repo,
 ) -> None:
     config = POLICY + '\n[decisions]\nclean_releases = 2\n\n[decisions.earned]\nprotected = "act"\nmax_lines = 200\n'
     commit(repo, config)
-    found = run(repo, capsys, "levels")
+    found = zone_levels(repo)
     assert set(found) == {"veto_hours", "zones", "refused"}  # only the rows gain a key
     earned = {r["zone"]: r["earned"] for r in found["zones"]}
     assert earned["protected"] == "act"
@@ -237,13 +242,12 @@ def test_s083_1_levels_json_gives_each_zone_its_earned_bound_or_null(
     rows = {r["zone"]: r for r in found["zones"]}
     assert (rows["protected"]["level"], rows["protected"]["source"]) == ("ask", "default")  # the level stays
     commit(repo)  # no [decisions.earned]: every row null
-    assert all(r["earned"] is None for r in run(repo, capsys, "levels")["zones"])
+    assert all(r["earned"] is None for r in zone_levels(repo)["zones"])
 
 
-def test_s083_1_levels_text_shows_a_bound_under_its_zone(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s083_1_levels_text_shows_a_bound_under_its_zone(repo: Repo) -> None:
     commit(repo, POLICY + '\n[decisions.earned]\nprotected = "act"\nsecurity = "notify"\n')
-    assert main(["--repo", str(repo.root), "decide", "levels"]) == 0
-    out = capsys.readouterr().out.splitlines()
+    out = text(command(decide_levels, "--repo", str(repo.root), "--text")).splitlines()
     assert len(out) == 1 + 24 + 2
     security = out.index(next(line for line in out if line.startswith("security ")))
     assert out[security + 1] == "  earned notify  config [decisions.earned]"
@@ -251,22 +255,22 @@ def test_s083_1_levels_text_shows_a_bound_under_its_zone(repo: Repo, capsys: pyt
     assert out[protected + 1] == "  earned act  config [decisions.earned]"
 
 
-def test_s083_3_levels_list_area_record_after_protected_at_act(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s083_3_levels_list_area_record_after_protected_at_act(repo: Repo) -> None:
     commit(repo)
-    names = [r["zone"] for r in run(repo, capsys, "levels")["zones"]]
+    names = [r["zone"] for r in zone_levels(repo)["zones"]]
     assert names[names.index("protected") + 1] == "area-record"
-    row = {r["zone"]: r for r in run(repo, capsys, "levels")["zones"]}["area-record"]
+    row = {r["zone"]: r for r in zone_levels(repo)["zones"]}["area-record"]
     assert (row["level"], row["floor"], row["source"], row["earned"]) == ("act", None, "default", None)
     commit(repo, POLICY + '\n[decisions]\narea-record = "ask"\n')
-    row = {r["zone"]: r for r in run(repo, capsys, "levels")["zones"]}["area-record"]
+    row = {r["zone"]: r for r in zone_levels(repo)["zones"]}["area-record"]
     assert (row["level"], row["source"]) == ("ask", "config")
 
 
 def test_s067_1_levels_json_lists_accepted_spec_right_after_scope_at_ask_with_floor_notify(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
+    repo: Repo,
 ) -> None:
     commit(repo)  # a config without accepted-spec
-    zones = [{k: v for k, v in r.items() if k != "paths"} for r in run(repo, capsys, "levels")["zones"]]
+    zones = [{k: v for k, v in r.items() if k != "paths"} for r in zone_levels(repo)["zones"]]
     names = [z["zone"] for z in zones]
     assert names[names.index("scope") + 1] == "accepted-spec"
     assert zones[names.index("accepted-spec")] == {
@@ -279,17 +283,17 @@ def test_s067_1_levels_json_lists_accepted_spec_right_after_scope_at_ask_with_fl
 
 
 def test_s040_12_levels_list_triage_fix_and_land_from_autonomy_mapped_as_release_is(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
+    repo: Repo,
 ) -> None:
     commit(repo)  # no [autonomy]: act, act, propose
-    rows = {r["zone"]: r for r in run(repo, capsys, "levels")["zones"]}
+    rows = {r["zone"]: r for r in zone_levels(repo)["zones"]}
     assert [rows[z] for z in ("triage", "fix", "land")] == [
         {"zone": "triage", "level": "act", "floor": None, "source": "autonomy", "paths": [], "earned": None},
         {"zone": "fix", "level": "act", "floor": None, "source": "autonomy", "paths": [], "earned": None},
         {"zone": "land", "level": "ask", "floor": None, "source": "autonomy", "paths": [], "earned": None},
     ]
     commit(repo, POLICY + '\n[autonomy]\ntriage = "observe"\nfix = "propose"\nland = "act"\nrelease = "propose"\n')
-    rows = {r["zone"]: r for r in run(repo, capsys, "levels")["zones"]}
+    rows = {r["zone"]: r for r in zone_levels(repo)["zones"]}
     levels = {z: (rows[z]["level"], rows[z]["source"]) for z in ("triage", "fix", "land", "release")}
     assert levels == {
         "triage": (None, "autonomy"),  # observe: no level, as release under observe

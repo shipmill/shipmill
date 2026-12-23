@@ -18,6 +18,7 @@ from shipmill import cli, lanes, model, present, product, version, views
 from shipmill.domain import goal, goal_state, graph, graph_filter, lane
 from shipmill.domain import version as domain_version
 from shipmill.errors import ReleaseError
+from shipmill.policy import direction
 from shipmill.store import codec
 
 from .test_s163_views import GOAL, GRAPHS, goal_root
@@ -87,14 +88,14 @@ def test_s166_8_goal_facts_hold_the_end_as_typed_fields() -> None:
     assert typing.get_type_hints(goal.GoalFacts)["end"] == goal.GoalEnd | None
     assert typing.get_type_hints(goal.GoalEnd) == {"on": dt.date, "reason": str | None}
     assert product.GoalEnd is goal.GoalEnd is model.GoalEnd
-    assert product.parse_end(". Met: 2026-10-01") == MET
-    assert product.parse_end(". Dropped: 2026-10-01: no demand") == DROPPED
+    assert direction.parse_end(". Met: 2026-10-01") == MET
+    assert direction.parse_end(". Dropped: 2026-10-01: no demand") == DROPPED
     assert (MET.state, DROPPED.state) == ("met", "dropped")
     assert model.GoalFacts(GOAL, "x", MET).state == "met" and model.GoalFacts(GOAL, "x").state is None
     with pytest.raises(ValueError, match="end is None or a"):
         model.GoalFacts(GOAL, "x", "Met: 2026-10-01")  # type: ignore[arg-type]
     with pytest.raises(ReleaseError, match="a dropped goal names its reason"):
-        product.parse_end(". Dropped: 2026-10-01")
+        direction.parse_end(". Dropped: 2026-10-01")
 
 
 def test_s166_8_the_cache_keeps_a_goals_end_as_its_typed_fields() -> None:

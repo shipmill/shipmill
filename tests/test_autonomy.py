@@ -21,6 +21,8 @@ from shipmill.propose import Outcome, close_released, marker, propose, run_url
 from shipmill.version import Version
 
 from .conftest import POLICY, Repo, at_day
+from .moved_commands import answer, refused_by, text
+from .test_autonomy_cli import ran
 from .test_decide_cli import commit
 from .test_lanes import plan
 
@@ -214,24 +216,20 @@ def test_s079_1_revert_outside_the_three_levels_exits_2(repo: Repo, value: str) 
     levels = r"\['observe', 'propose', 'act'\]"
     with pytest.raises(ReleaseError, match=rf"^shipmill\.toml \[autonomy\]: revert must be one of {levels}, got "):
         autonomy(f"revert = {value}\n")
-    # the CLI's run() turns the ReleaseError into exit 2, naming the key and the levels
+    # the command exits 2, naming the key and the levels
     commit(repo, POLICY + f"\n[autonomy]\nrevert = {value}\n")
-    with pytest.raises(ReleaseError, match=rf"revert must be one of {levels}, got "):
-        main(["--repo", str(repo.root), "autonomy"], github=repo.github)
+    assert "revert must be one of ['observe', 'propose', 'act'], got " in refused_by(ran(repo))
 
 
 def test_s079_1_shipmill_autonomy_prints_the_revert_level_and_propose_under_the_hold(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
+    repo: Repo,
 ) -> None:
     commit(repo, POLICY + '\n[autonomy]\nrevert = "act"\n')
-    assert main(["--repo", str(repo.root), "autonomy"], github=repo.github) == 0
-    assert capsys.readouterr().out.splitlines()[-1].split() == ["revert", "act", "act", "config"]
-    assert main(["--repo", str(repo.root), "autonomy", "--json"], github=repo.github) == 0
-    [row] = [s for s in json.loads(capsys.readouterr().out)["stages"] if s["stage"] == "revert"]
+    assert text(ran(repo, "--text")).splitlines()[-1].split() == ["revert", "act", "act", "config"]
+    [row] = [s for s in answer(ran(repo, "--json"))["stages"] if s["stage"] == "revert"]
     assert row == {"stage": "revert", "configured": "act", "effective": "act", "source": "config"}
     repo.github.holds = ["#88 deploy broke login"]
-    assert main(["--repo", str(repo.root), "autonomy"], github=repo.github) == 0
-    assert capsys.readouterr().out.splitlines()[-1].split() == ["revert", "act", "propose", "hold"]
+    assert text(ran(repo, "--text")).splitlines()[-1].split() == ["revert", "act", "propose", "hold"]
     found = checks(repo, repo.github)["autonomy"][1]
     assert found.endswith("; revert propose for a red default branch")  # doctor prints it under the hold too
 

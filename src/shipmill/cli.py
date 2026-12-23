@@ -15,22 +15,11 @@
   notes           print a release's notes
   operate         check environment health, promote after the bake, roll back; approve a proposal
   doctor          check that the repository is ready for the bot
-  decide          the decision policy (spec 030): levels prints every zone with its level, its floor,
-                  and where the level comes from (default, config, autonomy, or fixed), from the working
-                  tree's config or --ref's; classify prints the zones code detects for --pr N or --files
+  decide          the decision policy (spec 030): classify prints the zones code detects for --pr N or --files
                   PATH..., each with its level and reason, the strictest level, and the D-n candidates,
                   the levels read at --ref (default origin/HEAD), never from the change; record prints
                   each area a failed release touched, RAISED or CLEARED, with the clean releases since
                   (spec 083); --json for each
-  autonomy        every stage's [autonomy] level (spec 040): triage, fix, land, release, each deploy
-                  environment, rollback, intake, and upgrade, each configured, under the shipmill-hold
-                  stop switch, and its source (default, config, prompt, or hold), from the config at --ref
-                  (default origin/HEAD); --json for one JSON object with the open hold issues
-  window          read-only: the land window, [land.window] (spec 056), from the config at --ref (default
-                  origin/HEAD): open or closed now, opens or closes next, the held, bypass, and queued
-                  labels, the spacing, last_held_merge (the newest merge into the default branch of a
-                  held pull request, read from GitHub) and next_merge; configured: false without the
-                  section; --json for one JSON object
   review          REVIEW.md, the review rubric (spec 024): check exits 1 naming the file, line, and rule
                   a structured section breaks; show prints the rubric for the files given with --path,
                   the root's and their directories' merged, as Markdown or --json; add-rule, protect,
@@ -56,11 +45,6 @@
   upgrade         list the config upgrades this repo hasn't decided or declined (spec 014); --apply <id>
                   makes one's edit in the checkout and commits nothing; --propose opens or updates
                   one shipmill-upgrade issue per pending upgrade, as land.yml runs it after a release
-  roles           print who receives each step an agent can't do (spec 036): [agents.roles] resolved,
-                  maintainer first (its listed users and teams, else in a gate session its
-                  SHIPMILL_MAINTAINER, else the host's gh login), a role
-                  nobody fills marked fallback with the maintainer's; --json for one JSON object,
-                  --flags for triage_state.py's --role arguments
   init            write a starting policy, the calling workflow, and changelog.d/README.md for changelog
                   fragments (--no-fragments: no fragments; --operate: only the operate workflow,
                   adding rollback and each deploy.<env> to the existing policy's [autonomy];
@@ -100,10 +84,6 @@
                   (or --minutes) as --holder, else $SHIPMILL_CLAIM_HOLDER, else a new id, and exits 1
                   naming the holder of another live claim; --release ends the holder's claim; --list
                   prints the live and unreadable claims (--json for a list); writes as gh does
-  usage           read-only: each Claude usage window's percent used, from `claude -p "/usage"`, and
-                  whether a session may dispatch several agents at once: fanout no once a window
-                  is at [agents] fanout_usage or above, yes without the key or with no window read
-                  (spec 157); --json for one JSON object; exits 2 when claude isn't on PATH
   app-create      create the gate's GitHub App in one click: owner and visibility planned from the
                   repos holding .github/shipmill.toml, the key saved with mode 0600
   app-install     guide installing the App on more repos: the App's Install App page and what to pick
@@ -112,11 +92,10 @@
                   ~/.config/shipmill/user-<app_id>-<login>.json with mode 0600; prints the login
   app-logout      delete a login's stored user token and revoke it (with SHIPMILL_APP_CLIENT_SECRET
                   set), else say where to revoke the App in GitHub's settings; exit 1 unrevoked
-  product         read the product's direction, docs/product.md (spec 024): check its grammar, show it
-                  or one section (--section, --json), list its ids; add, edit, and retire an item,
-                  printing its line, an added one with an id its history never held; write,
-                  replace, or clear a goal's measure line (measure, spec 027); plans prints the goals'
-                  plan rows (spec 112)
+  product         read the product's direction, docs/product.md (spec 024): check its grammar; add,
+                  edit, and retire an item, printing its line, an added one with an id its history
+                  never held; write, replace, or clear a goal's measure line (measure, spec 027);
+                  plans prints the goals' plan rows (spec 112)
   goals           read the goals' report (spec 112); the list of goals, the product's included for a
                   component, is `product show --section goals`
   goal-plan       relay the maintainer's answer to a goal's plan issue (spec 107); not a release's plan
@@ -358,7 +337,7 @@ from shipmill.app_gh import (
 from shipmill.app_install import WAIT_SECONDS, guide
 from shipmill.app_install import check as app_install_check
 from shipmill.app_login import AsApp, UrllibWeb, UserLogin, Web, Writer, decider_token, remove_login, store_login
-from shipmill.autonomy import HOLD_LABEL, Autonomy, AutonomyPolicy, EnvironmentName, Hold, Stage, StageKind
+from shipmill.autonomy import HOLD_LABEL, Autonomy, AutonomyPolicy, Stage, StageKind
 from shipmill.bundle import skills_dir
 from shipmill.claims import (
     CLAIM_MINUTES,
@@ -382,8 +361,8 @@ from shipmill.classify import (
     classify_paths,
     policy_at,
 )
-from shipmill.claude_auth import ClaudeAuth, EnvAuthRunner, preflight_auth, run_auth_in
-from shipmill.claude_pause import Fanout, pauses_dir, usage_probe, usage_text, usage_windows
+from shipmill.claude_auth import ClaudeAuth, preflight_auth
+from shipmill.claude_pause import pauses_dir, usage_probe
 from shipmill.claude_token import FLAG as TOKEN_FLAG
 from shipmill.claude_token import HOST as TOKEN_FS
 from shipmill.claude_token import (
@@ -398,7 +377,7 @@ from shipmill.claude_token import (
     read_key,
     read_token,
 )
-from shipmill.commands import entry
+from shipmill.commands import entry, product_show
 from shipmill.config import CONFIG_PATH, Table, config_path
 from shipmill.config import read as read_config
 from shipmill.credit import (
@@ -813,10 +792,6 @@ def _parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("decide", help="the decision policy's zones and levels, and the zones of a change (spec 030)")
     deciding = p.add_subparsers(dest="decide", required=True)
-    q = deciding.add_parser("levels", help="print every zone with its level, its floor, and where the level comes from")
-    q.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
-    q.add_argument("--ref", help="read the config at this git ref (default: the working tree's)")
-    q.add_argument("--json", action="store_true", help="print the levels as one JSON object")
     q = deciding.add_parser(
         "classify", help="print the zones code detects for a change, their strictest level, and the D-n candidates"
     )
@@ -839,33 +814,6 @@ def _parser() -> argparse.ArgumentParser:
     )
     q.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
     q.add_argument("--json", action="store_true", help="print the record as one JSON object")
-
-    p = sub.add_parser(
-        "autonomy",
-        help="print every stage's [autonomy] level: configured, under the hold, and where it comes from (spec 040)",
-    )
-    p.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
-    p.add_argument(
-        "--ref",
-        default=DEFAULT_REF,
-        help=f"read the config at this git ref, never from a change (default: {DEFAULT_REF}); exit 2 when the checkout"
-        " lacks it",
-    )
-    p.add_argument("--json", action="store_true", help="print the hold and the stages as one JSON object")
-
-    p = sub.add_parser(
-        "window",
-        help="print the land window, [land.window]: open or closed now, when that changes, and when the spacing"
-        " allows the next held merge (spec 056)",
-    )
-    p.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
-    p.add_argument(
-        "--ref",
-        default=DEFAULT_REF,
-        help=f"read the config at this git ref, never from a change (default: {DEFAULT_REF}); exit 2 when the checkout"
-        " lacks it",
-    )
-    p.add_argument("--json", action="store_true", help="print the window as one JSON object")
 
     p = sub.add_parser(
         "merge-checks",
@@ -1060,13 +1008,6 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--host", action="store_true", help="read this host's gate jobs' repos too, with --repo or --fleet")
     p.add_argument("--json", action="store_true", help="print the report as one JSON object")
 
-    p = sub.add_parser(
-        "usage",
-        help="print each Claude usage window's percent used and whether a session may fan out (spec 157)",
-    )
-    p.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
-    p.add_argument("--json", action="store_true", help="print windows, threshold, and fanout as one JSON object")
-
     for verb, about in (
         (
             "link",
@@ -1091,11 +1032,6 @@ def _parser() -> argparse.ArgumentParser:
                 "(spec 126)",
             )
             p.add_argument("--no-text", action="store_true", help="the native relation alone, no record of the wait")
-
-    p = sub.add_parser("roles", help="print who receives each step an agent can't do, [agents.roles] (spec 036)")
-    shown = p.add_mutually_exclusive_group()
-    shown.add_argument("--json", action="store_true", help="print the roles as one JSON object")
-    shown.add_argument("--flags", action="store_true", help="print the --role arguments triage_state.py takes")
 
     p = sub.add_parser("upgrade", help=f"list the config upgrades {CONFIG_PATH} hasn't decided (spec 014)")
     acts = p.add_mutually_exclusive_group()
@@ -1512,16 +1448,6 @@ def _parser() -> argparse.ArgumentParser:
         help=f"read {DIRECTION} and its moved sections' files as committed at this git ref, not the working tree "
         "(spec 034); exit 2 when git can't resolve it",
     )
-    showing = acting.add_parser("show", help="print the direction, or some sections, moved ones resolved")
-    showing.add_argument(
-        "--section",
-        action="append",
-        default=[],
-        choices=[s.option for s in Section],
-        help="print only this section (repeatable)",
-    )
-    showing.add_argument("--json", action="store_true", help="print it as one JSON object")
-    listing = acting.add_parser("ids", help="list every item's id with its text, one per line")
     adding = acting.add_parser(
         "add", help="append an item with the next id, one above any the direction's history held; print it"
     )
@@ -1577,16 +1503,13 @@ def _parser() -> argparse.ArgumentParser:
     )
     dropping.add_argument("id", help="the goal's id, such as G-3")
     dropping.add_argument("--reason", required=True, help="why it was dropped, one line")
-    for each in (checking, showing):
-        each.add_argument(
-            "--local",
-            action="store_true",
-            help=f"read only this checkout's {DIRECTION}, never the product home's (spec 071)",
-        )
+    checking.add_argument(
+        "--local",
+        action="store_true",
+        help=f"read only this checkout's {DIRECTION}, never the product home's (spec 071)",
+    )
     for each in (
         checking,
-        showing,
-        listing,
         adding,
         editing,
         retiring,
@@ -2002,7 +1925,6 @@ def main(
     spec_checkout: spec_open.Checkout | None = None,
     deprecation_reads: deprecations_report.Reads | None = None,
     today: dt.date | None = None,
-    graphql: Callable[[], land_window.Graphql] | None = None,
     now: dt.datetime | None = None,
     rules_reader: RulesReader | None = None,
     merge_gate: GateRun | None = None,
@@ -2017,7 +1939,6 @@ def main(
     item_reads: _ItemReads | None = None,
     item_rules: _ItemRules | None = None,
     goal_reads: _GoalReads | None = None,
-    usage_run: EnvAuthRunner | None = None,
     item_graphql: Callable[[Path], item_list.GraphQL] | None = None,
     git_env: Mapping[str, str] | None = None,
 ) -> int:
@@ -2031,13 +1952,13 @@ def main(
     what doctor reads of the secrets and the downstream workflows, pulls for the pull
     request `decide classify --pr` reads, merge_reader for the pull request a `shipmill
     gh` merge reads, credit_reader for what its credit reads (spec 049), login for the
-    host's gh login `roles` reads, claude for the `claude plugin` and `gh api` commands
+    host's gh login, claude for the `claude plugin` and `gh api` commands
     plugin-clean runs, gh_capture for the gh that reads an edit's current body (spec 050), and
     web for github.com's device flow and the token revoke app-login and app-logout send (spec
     051), and spec_checkout for the checkout and origin `spec open` commits to and pushes (spec
     053), deprecation_reads for what `deprecations` reads of each repo and today for the date its
-    report names (spec 047), graphql for the GitHub `window` reads the last held merge from and
-    now for the moment it reads the window at (spec 056), and rules_reader for the branch rules
+    report names (spec 047), now for the moment a command reads
+    the clock at, and rules_reader for the branch rules
     doctor's landing row reads (spec 054), and merge_gate for the pr_gate.py a `shipmill gh` merge
     runs (spec 055), and history_reads for what `review history` reads of GitHub in a checkout
     (spec 073), and gh_feed for running `shipmill gh`'s gh with the stdin the leak check read
@@ -2047,8 +1968,7 @@ def main(
     and chains for the chains.py `link` and `unlink` run (spec 041), and read_runner for each
     gh read and script of the read commands spec 112 runs as the App, with its environment,
     and claims for the claim refs `claim` reads and writes, given the checkout, its repo, and
-    whether the call writes (spec 102), and usage_run for the `claude -p "/usage"` `usage` runs
-    (spec 157), and git_env for the variables `status` runs its checkout's git with over this
+    whether the call writes (spec 102), and git_env for the variables `status` runs its checkout's git with over this
     process's environment, apart from environ (D-208), as tests pass fakes; stdin is also a
     `shipmill gh` merge's --body-file -, and gh_capture also the gh whose output `spec open` reads"""
     refused.begin()  # each refused key is said once per command, however often it loads the config
@@ -2242,8 +2162,6 @@ def main(
         hub_of = claims or functools.partial(_claims_gh, environ=env, home=user_home, hub=reach)
         live = functools.partial(_live_graph, item_reading())
         return _claim(root, args, env, now or dt.datetime.now(dt.UTC), hub_of, live)
-    if args.command == "usage":  # spec 157: the /usage probe and [agents] fanout_usage, no GitHub read
-        return _usage(root, args.json, env, usage_run or run_auth_in)
     # spec 112: a person's read commands read as the App, with the read token in their reads alone
     person = _person_reads(state, read_runner, env, user_home, api or UrllibApi(), signer or Openssl())
     if args.command == "goals" or (args.command == "product" and args.product == "plans"):
@@ -2303,13 +2221,6 @@ def main(
     if args.command == "deprecations":  # reads GitHub only, never the checkout's config (spec 047)
         reads = deprecation_reads or deprecations_report.GhReads(state or run_state)
         return _deprecations(args, reads, user_home, today or dt.datetime.now(dt.UTC).date())
-    if args.command == "roles":
-        resolved = roles.resolve(roles.configured(root), login or (lambda: host_login(root)), maintainer)
-        if args.json:
-            sys.stdout.write(roles.as_json(resolved, refused.in_checkout(root)))
-        else:
-            sys.stdout.write(roles.flags(resolved) if args.flags else roles.text(resolved))
-        return 0
     if args.command == "upgrade":
         written = _write_through(root, _settle_login(env, user_home, signer or Openssl(), api or UrllibApi()))
         return _upgrade(root, args, github or GhCli(root, through=written))
@@ -2325,10 +2236,6 @@ def main(
     if args.command == "decide":
         rules = rules_reader or (GhRules(root) if shutil.which("gh") is not None else None)
         return _decide(root, args, pulls or GhCli(root), record_reads or GhCli(root), rules)
-    if args.command == "autonomy":
-        return _autonomy(root, args.ref, args.json, github or GhCli(root))
-    if args.command == "window":
-        return _window(root, args.ref, args.json, graphql or (lambda: GhCli(root)), now or dt.datetime.now(dt.UTC))
     if args.command == "merge-checks":
         return _merge_checks(root, args, rules_reader or (GhRules(root) if shutil.which("gh") is not None else None))
     if args.command == "downstream":
@@ -6418,7 +6325,7 @@ def _checkout_direction(top: Path) -> str:
     in-process at top's origin/HEAD by this shipmill, not by a uvx run in the current folder;
     a failed read is a ReleaseError naming it. Never kept: a read of the checkout (D-196)"""
     found = product.read_checkout(top)
-    return json.dumps(found.record(today=dt.datetime.now(dt.UTC).date()), ensure_ascii=False)
+    return json.dumps(present.json_of(product_show.read(found, dt.datetime.now(dt.UTC).date())), ensure_ascii=False)
 
 
 def _item_login_of(signer: Signer, api: Api, home: Path) -> _ItemLogin:
@@ -7696,25 +7603,6 @@ def _deprecations(args: argparse.Namespace, reads: deprecations_report.Reads, ho
     return found.code
 
 
-def _usage(root: Path, as_json: bool, environ: Mapping[str, str], run: EnvAuthRunner) -> int:
-    """Spec 157: `claude -p "/usage"` in this process's env, the one a session's tools get, read
-    by the gate's own parser (spec 089), against [agents] fanout_usage, read before the probe so a
-    refused value stops it. Exit 2 only when claude isn't on PATH; a probe that fails or names no
-    window, as with an API key, reads as no window and exits 0 (S-157-9)"""
-    threshold = gh_identity_of(root).fanout_usage
-    program = shutil.which("claude", path=environ.get("PATH", ""))
-    if program is None:
-        print(
-            "shipmill: usage runs `claude -p /usage`, and claude isn't on PATH; fix: put claude on PATH",
-            file=sys.stderr,
-        )
-        return 2
-    text = usage_text(environ, program, None, run)
-    found = Fanout(usage_windows(text or ""), threshold)
-    print(json.dumps(found.record()) if as_json else "\n".join(found.lines()))
-    return 0
-
-
 def _refused_or_none(root: Path) -> tuple[refused.Refusal, ...]:
     """S-052-11: the checkout config's refused keys, for the --json of a command that reports a
     config it can't read in its own record (factory's gate check, the gate's tick): none then,
@@ -8001,26 +7889,10 @@ def _user_logout(root: Path, args: argparse.Namespace, web: Web, environ: Mappin
 def _decide(
     root: Path, args: argparse.Namespace, pulls: Pulls, reads: area_record.Reads, rules: RulesReader | None
 ) -> int:
-    """Spec 030: `decide levels` from the working tree's config or --ref's; `decide classify`
-    by the levels at --ref, never the change's own, with the production record when the
+    """Spec 030: `decide classify` by the levels at --ref, never the change's own, with the production record when the
     levels there ask for it (spec 083); a pull request's with its landing level and evidence,
     the required checks read through rules only when --ref has [decisions.earned]"""
     git = Git(root)
-    if args.decide == "levels":
-        policy = Policy.load(config_path(root)) if args.ref is None else policy_at(git, args.ref)
-        rows = decide.levels(policy.decisions, policy.autonomy)
-        if args.json:
-            record = {
-                "veto_hours": int(policy.decisions.veto_hours),
-                "zones": [r.record() for r in rows],
-                "refused": refused.records(policy.refused),  # S-052-11
-            }
-            print(json.dumps(record, indent=2))
-        else:
-            print(f"veto_hours: {int(policy.decisions.veto_hours)}")
-            for row in rows:
-                print(row.text())
-        return 0
     if args.pr is not None and args.pr < 1:
         raise ReleaseError(f"--pr is a pull request's number, got {args.pr}")
     landed: earned.Landing | None = None  # a change given as --files has no evidence, and earns nothing
@@ -8083,44 +7955,6 @@ def _decide_record(root: Path, as_json: bool, reads: area_record.Reads) -> int:
         print(json.dumps(found.record(), indent=2))
     else:
         sys.stdout.write(found.text())
-    return 0
-
-
-def _autonomy(root: Path, ref: str, as_json: bool, github: GitHub) -> int:
-    """Spec 040: every stage's level at ref, never the working tree's, so a change that raises
-    a level is read by the level it would replace; the hold read through gh, which stops it
-    when it can't be read, as a level under an unknown hold is unknown"""
-    policy = policy_at(Git(root), ref)
-    hold = Hold.read(github)
-    rows = policy.autonomy.levels(hold, [EnvironmentName(name) for name in policy.environments])
-    if as_json:
-        record = {
-            "hold": list(hold.issues),
-            "stages": [row.record() for row in rows],
-            "refused": refused.records(policy.refused),  # S-052-11: the config's at ref
-        }
-        print(json.dumps(record, indent=2))
-        return 0
-    for issue in hold.issues:
-        print(f"hold: {issue}")
-    width = max(18, *(len(row.stage) for row in rows))
-    for row in rows:
-        print(row.text(width))
-    return 0
-
-
-def _window(root: Path, ref: str, as_json: bool, graphql: Callable[[], land_window.Graphql], now: dt.datetime) -> int:
-    """Spec 056: the land window at ref, never the working tree's, as `autonomy` reads its
-    levels; GitHub is asked for the last held merge only when the config has the section"""
-    window = policy_at(Git(root), ref).land_window
-    last = None if window is None else land_window.last_held_merge(graphql(), window.labels)
-    record = land_window.record(window, now, last)
-    if as_json:
-        print(json.dumps(record, indent=2))
-        return 0
-    for key, value in record.items():
-        shown = ", ".join(value) if isinstance(value, list) else json.dumps(value).strip('"')
-        print(f"{key}: {shown}")
     return 0
 
 
@@ -8383,10 +8217,9 @@ def _home_of(root: Path, args: argparse.Namespace, reach: HomeReach) -> Callable
 
 
 def _product(root: Path, args: argparse.Namespace, reach: HomeReach) -> int:
-    """Spec 024: check exits 1 naming each broken rule; show and ids refuse a broken direction.
+    """Spec 024: check exits 1 naming each broken rule, and the edits refuse a broken direction.
     Spec 071: in a component, check reads its product's direction for its serves lines' ids, and
-    show adds the product's goals and non-goals; either exits 2, printing nothing, when the
-    product's direction can't be read"""
+    exits 2, printing nothing, when it can't be read"""
     if args.product == "check":
         at = None if args.ref is None else GitRef.resolve(root, args.ref)  # S-034-1: an unknown ref exits 2
         problems = check_product(root, at, _home_of(root, args, reach))
@@ -8427,30 +8260,10 @@ def _product(root: Path, args: argparse.Namespace, reach: HomeReach) -> int:
         reason = str(LineText(args.reason)) if args.product == "drop" else None
         print(product.end(root, ItemId.parse(args.id), GoalEnd(on, reason)).text)
         return 0
-    if args.product == "serves":
-        goal = ItemId.parse(args.id)
-        serving = None if args.clear else Serves.of(args.goals)
-        served = product.serves(root, goal, serving)
-        print(f"{goal} has no serves line; nothing written" if served is None else served.text)
-        return 0
-    direction = read_product(root)
-    if args.product == "ids":
-        for item in direction.all_items():
-            print(item)
-        return 0
-    sections = [Section.named(option) for option in args.section]
-    home = _home_of(root, args, reach) if Inherited.wanted(sections) else None
-    product_part = None if home is None else home()  # read whole before a line is printed (S-071-7)
-    if args.json:
-        today = dt.datetime.now(dt.UTC).date()  # a date horizon's `past` reads in UTC (S-105-5)
-        record = direction.record(sections, today=today)
-        if product_part is not None:
-            record["product"] = product_part.record(sections, today=today)
-        print(json.dumps(record, indent=2, ensure_ascii=False))
-    elif product_part is None:
-        sys.stdout.write(direction.render(sections))
-    else:
-        sys.stdout.write(direction.render(sections) + "\n" + product_part.render(sections))
+    goal = ItemId.parse(args.id)  # serves, the last of them
+    serving = None if args.clear else Serves.of(args.goals)
+    served = product.serves(root, goal, serving)
+    print(f"{goal} has no serves line; nothing written" if served is None else served.text)
     return 0
 
 
