@@ -14,11 +14,10 @@ from pathlib import Path
 import pytest
 
 from shipmill import history
-from shipmill import history_chart as chart
-from shipmill.cli import main
-from shipmill.errors import ReleaseError
+from shipmill.domain import gate_chart as chart
 from shipmill.launchd import gate_repos, label
 
+from .host_commands import main, refused
 from .test_gate_prune import GATE, REPO, repo
 from .test_history import gate_state, own_state
 from .test_worktrees import Checkout
@@ -143,8 +142,9 @@ def test_s115_1_journal_text_is_escaped_and_a_control_character_kept_out_of_the_
 
 def test_s115_1_chart_and_json_together_are_refused(repo: Checkout, tmp_path: Path) -> None:
     args = ["--repo", str(repo.root / GATE), "history", "--chart", str(tmp_path / "x.svg"), "--json"]
-    with pytest.raises(ReleaseError, match="--chart writes an SVG and --json prints JSON"):
-        main(args, now=at(120), environ=own_state(repo.root))
+    assert re.search(
+        "--chart writes an SVG and --json prints JSON", refused(args, now=at(120), environ=own_state(repo.root))
+    )
     assert not (tmp_path / "x.svg").exists()
 
 
@@ -319,7 +319,7 @@ def test_s115_7_fleet_draws_a_row_per_gate_and_a_stopped_one_reads_stopped(
         (agents / f"{label(name)}.plist").write_bytes(plistlib.dumps(job))
     out = tmp_path / "fleet.svg"
     args = ["history", "--fleet", "--chart", str(out), "--since", T0.isoformat()]
-    assert main(args, home=home, now=at(60), environ=own_state(repo.root), job_loaded=lambda r: r != other) == 0
+    assert main(args, home=home, now=at(60), environ=own_state(repo.root), loaded=lambda r: r != other) == 0
     assert capsys.readouterr().out == f"wrote {out}\n"
     text = out.read_text(encoding="utf-8")
     names = [t.text for t in root(text).iter(f"{SVG}text")]

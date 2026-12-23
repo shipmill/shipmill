@@ -288,3 +288,29 @@ def test_s169_2_a_script_runs_a_moved_command_as_the_cli_does(tmp_path: Path) ->
     assert code == 0 and said.endswith("buckets: none\nrows: none\n")
     code, said = ran("-c", f"import sys; sys.path.insert(0, {str(tmp_path)!r}); import spend")
     assert code == 1 and "only runs `shipmill budget spend`: it holds no names" in said
+
+
+# -- slice 11: what `history` and `states` need of the frame
+
+
+def test_s169_5_a_stream_may_print_its_exceptions_lines() -> None:
+    """S-169-5: a result of a stream that declares `exception` prints those lines on a terminal,
+    and one JSON line off one"""
+
+    def two(rest: Sequence[str]) -> Iterator[Result]:
+        yield Check("check", count=1)
+        yield Check("check", count=2)
+
+    view = View(Check, ("count",), lambda answer, asked: [f"n {answer.count}", "\x1b"], stream=True)
+    assert moved({("check",): two}, ["check"], view, tty=True).out == "n 1\n\\u001b\nn 2\n\\u001b\n"
+    out = moved({("check",): two}, ["check"], view).out
+    assert [json.loads(line)["count"] for line in out.splitlines()] == [1, 2]
+
+
+def test_s169_2_a_command_that_reads_no_checkout_takes_no_repo_path() -> None:
+    """Its own `--repo` can then name a repo, as `states` does"""
+    parser = commands.arguments("check", "Check.", checkout=False)
+    parser.add_argument("--repo", action="append")
+    assert parser.parse_args(["--repo", "a/b", "--repo", "c/d", "--json"]).repo == ["a/b", "c/d"]
+    with pytest.raises(ops.Refused, match="unrecognized arguments: --repo"):
+        commands.arguments("check", "Check.", checkout=False).parse_args(["--repo", "."])

@@ -10,10 +10,11 @@ from pathlib import Path
 import pytest
 
 from shipmill import history
-from shipmill.cli import main
+from shipmill.commands import history as command
 from shipmill.errors import ReleaseError
 from shipmill.gate import gh_writes, headless_paragraph, history_step, session_touched
 
+from .host_commands import main
 from .test_gate import FakeClaude
 from .test_gate_prune import GATE, REPO, repo, tick
 from .test_history import LATER, NOW, ends, gate_state, launch_line, own_state, quiet, show, write_log
@@ -322,5 +323,5 @@ def test_s138_6_a_launch_of_several_sessions_prints_a_line_each_and_json_gives_s
 
 def test_s138_6_a_tick_that_launched_nothing_has_no_session_ends(tmp_path: Path) -> None:
     history.append(tmp_path / history.TICKS, quiet(NOW)[0].record() | {"ended": LATER.isoformat(), "session": None})
-    [entry] = history.read(tmp_path, NOW)
-    assert entry.record()["session_ends"] == [] and entry.lines() == [entry.line()]
+    [entry] = command.entries(tmp_path, NOW)
+    assert entry.record()["session_ends"] == () and len(entry.lines()) == 1

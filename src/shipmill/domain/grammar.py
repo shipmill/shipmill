@@ -83,6 +83,14 @@ WAITED_REPO = r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/[A-Za-z0-9._-]+"
 WAITED = re.compile(rf"({WAITED_REPO})#([1-9]\d*)")
 FULL_OID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 REFUSAL_KEY = re.compile(r"(\[[^\]\s]+\]) (\S+)")
+# A GitHub budget's bucket (spec 114, `domain.bucket`), and the reads of the gate's journals (specs 113
+# and 129): a span back from now, an origin on GitHub, a host's name (no space and no slash, so never a
+# path), and a row's name in `states`, a triage state or a tier 6 kind, never an item's text
+BUCKET = re.compile(r"host|app-[1-9][0-9]*-[a-z0-9](?:[a-z0-9_-]*[a-z0-9])?")  # EMU owners carry `_`
+SPAN = re.compile(r"([1-9][0-9]*)([hd])")  # ASCII digits alone: \d takes `1\u0660d` as 10 days
+GITHUB_ORIGIN = re.compile(r"github\.com[:/]([^/]+/[^/]+?)(?:\.git)?/?$")
+HOST_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,252}")
+KIND_NAME = re.compile(r"[A-Z][A-Z0-9_]*")
 # owner/name, as github-ship-watch's fleet.py checks it: a name isn't only dots (R-7)
 OWNER_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]*/(?!\.+$)[A-Za-z0-9._-]+$")
 

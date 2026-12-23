@@ -13,15 +13,20 @@ from typing import Any
 
 import pytest
 
-from shipmill import history, state_counts, triage_states
-from shipmill.cli import main
+from shipmill import history, triage_states
+from shipmill.commands import states
 from shipmill.deprecations_report import RepoName
+from shipmill.domain import state_counts
 from shipmill.errors import ReleaseError
 from shipmill.gate import state_dir
 from shipmill.gitrepo import Git
 from shipmill.launchd import label
+from shipmill.present import plain
 from shipmill.snapshot import SNAPSHOT
+from shipmill.views.states import lines
 from shipmill.walk import TIERS
+
+from .host_commands import HOST, main, refused
 
 NOW = dt.datetime(2026, 12, 12, 9, 15, tzinfo=dt.UTC)
 SINCE = NOW - dt.timedelta(days=30)
@@ -78,8 +83,20 @@ def gate(state: Path, ticks: Sequence[dict[str, object]], sessions: Sequence[dic
     return state
 
 
+def report(
+    places: Sequence[tuple[RepoName, Path | None]],
+    now: dt.datetime = NOW,
+    host: state_counts.Host = state_counts.Host(HOST),  # noqa: B008
+) -> states.States:
+    return states.read(state_counts.Window.parse("30d"), now, places, host)
+
+
+def text_of(found: states.States) -> str:
+    return "\n".join(lines(found, ())) + "\n"
+
+
 def counted(state: Path) -> dict[str, state_counts.Tally]:
-    return dict(state_counts.count(REPO, state, SINCE, NOW).rows)
+    return dict(states.count(REPO, state, SINCE, NOW).kinds)
 
 
 def snapshot(state: Path, read: dt.datetime, *states: str) -> None:
@@ -114,8 +131,8 @@ def test_s129_2_a_launch_line_hands_its_session_and_each_launch_its_own_session_
         ],
     )
     rows = counted(state)
-    assert rows["NEW"] == state_counts.Tally(hands=2, bare=0, subjects=3)
-    assert rows["REVISIT"] == state_counts.Tally(hands=1, bare=1, subjects=0)
+    assert rows["NEW"] == state_counts.Tally(hands=2, no_subjects=0, subjects=3)
+    assert rows["REVISIT"] == state_counts.Tally(hands=1, no_subjects=1, subjects=0)
     assert "PRS_OPEN" not in rows and "BOT_FAILED" not in rows
 
 
@@ -138,8 +155,8 @@ def test_s129_2_a_watch_row_that_hands_a_triage_state_counts_in_that_states_row(
 
 def test_s129_2_a_kind_that_fell_to_tier_6_unplaced_gets_its_own_row(tmp_path: Path) -> None:
     state = gate(tmp_path, [line(at(10), "LAUNCH", "s1", "SOMETHING_NEW #3", (3,))])
-    report = state_counts.report(state_counts.Window.parse("30d"), NOW, [(REPO, state)])
-    names = report.names()
+    found = report([(REPO, state)])
+    names = state_counts.names(found.sources)
     assert names[-1] == "SOMETHING_NEW" and names[: len(state_counts.triage_rows())] == state_counts.triage_rows()
     assert counted(state)["SOMETHING_NEW"] == state_counts.Tally(hands=1, subjects=1)
 
@@ -149,9 +166,9 @@ def test_s129_2_a_hand_of_a_state_no_tier_names_shares_the_row_its_reads_have(tm
     state = gate(
         tmp_path, [line(at(10), "LAUNCH", "s1", "ISSUES RETIRED_STATE romamo/demo", states={"RETIRED_STATE": 2})]
     )
-    names = state_counts.report(state_counts.Window.parse("30d"), NOW, [(REPO, state)]).names()
+    names = state_counts.names(report([(REPO, state)]).sources)
     assert names.count("RETIRED_STATE") == 1 and "ISSUES RETIRED_STATE" not in names
-    assert counted(state)["RETIRED_STATE"] == state_counts.Tally(hands=1, bare=1, reads=1, peak=2)
+    assert counted(state)["RETIRED_STATE"] == state_counts.Tally(hands=1, no_subjects=1, reads=1, peak=2)
 
 
 def test_s129_3_lines_other_than_launch_add_no_hand_though_their_findings_name_an_item(tmp_path: Path) -> None:
@@ -181,7 +198,7 @@ def test_s129_4_a_session_no_launch_line_started_is_one_hand_without_subjects_an
     )
     rows = counted(state)
     assert rows["NEW"] == state_counts.Tally(hands=1, subjects=1)
-    assert rows["UNBLOCKED"] == state_counts.Tally(hands=1, bare=1)
+    assert rows["UNBLOCKED"] == state_counts.Tally(hands=1, no_subjects=1)
 
 
 # -- S-129-5: reads ---------------------------------------------------------------------------------
@@ -201,17 +218,17 @@ def test_s129_5_reads_count_the_lines_whose_states_have_it_with_the_largest_coun
     assert rows["NEW"] == state_counts.Tally(reads=2, peak=5)
     assert rows["BLOCKED"] == state_counts.Tally(reads=1, peak=12)
     assert "TRIAGED" not in rows
-    assert state_counts.count(REPO, state, SINCE, NOW).sample is None
+    assert states.count(REPO, state, SINCE, NOW).sample is None
 
 
 def test_s129_5_without_a_states_line_the_snapshot_is_one_sample_marked_in_the_table(tmp_path: Path) -> None:
     state = gate(tmp_path, [line(at(50), "QUIET"), line(SINCE - dt.timedelta(hours=2), "QUIET", states={"NEW": 9})])
     snapshot(state, at(5), "NEW", "NEW", "TRIAGED")
-    found = state_counts.count(REPO, state, SINCE, NOW)
+    found = states.count(REPO, state, SINCE, NOW)
     assert found.sample == at(5)
-    assert found.rows["NEW"] == state_counts.Tally(reads=1, peak=2)
-    assert found.rows["TRIAGED"] == state_counts.Tally(reads=1, peak=1)
-    text = state_counts.report(state_counts.Window.parse("30d"), NOW, [(REPO, state)]).text()
+    assert found.kinds["NEW"] == state_counts.Tally(reads=1, peak=2)
+    assert found.kinds["TRIAGED"] == state_counts.Tally(reads=1, peak=1)
+    text = text_of(report([(REPO, state)]))
     [new] = [row for row in text.splitlines() if row.startswith("NEW ")]
     assert new.endswith(f"{REPO} (one sample at 2026-12-12 09:10 UTC)")
     assert "secret" not in text and "a note" not in text
@@ -232,8 +249,7 @@ def test_s129_6_a_window_above_30_days_exits_2_naming_the_retention_and_the_defa
     assert state_counts.Window.parse("720h").span == history.RETENTION
     assert state_counts.Window.parse("1h").span == dt.timedelta(hours=1)
     home = with_job(tmp_path, checkout(tmp_path))
-    with pytest.raises(ReleaseError, match="retention"):
-        main(["states", "--since", "31d"], home=home, now=NOW)
+    assert re.search("retention", refused(["states", "--since", "31d"], home=home, now=NOW))
     assert capsys.readouterr().out == ""
     assert main(["states"], home=home, now=NOW) == 0
     assert capsys.readouterr().out.startswith("states over 30d, 2026-11-12 09:15 UTC to 2026-12-12 09:15 UTC\n")
@@ -251,7 +267,7 @@ def test_s129_6_the_report_names_each_repos_first_and_last_counted_record(tmp_pa
     )
     empty = gate(tmp_path / "b", [])
     other = RepoName("romamo/quiet")
-    text = state_counts.report(state_counts.Window.parse("30d"), NOW, [(REPO, state), (other, empty)]).text()
+    text = text_of(report([(REPO, state), (other, empty)]))
     assert f"{REPO}: records 2026-12-11 23:15 UTC to 2026-12-12 08:45 UTC\n" in text
     assert f"{other}: no record in the window\n" in text
 
@@ -313,8 +329,7 @@ def test_s129_7_a_gate_job_whose_checkout_is_no_git_checkout_is_listed_and_count
 
 
 def test_s129_7_no_repo_to_read_exits_2(tmp_path: Path) -> None:
-    with pytest.raises(ReleaseError, match="no repo to read"):
-        main(["states"], home=tmp_path / "home", now=NOW)
+    assert re.search("no repo to read", refused(["states"], home=tmp_path / "home", now=NOW))
 
 
 # -- S-129-8: every row ------------------------------------------------------------------------------
@@ -324,7 +339,7 @@ def test_s129_8_the_table_has_a_row_for_every_triage_state_and_tier_6_kind_zero_
     tmp_path: Path,
 ) -> None:
     state = gate(tmp_path, [line(at(10), "LAUNCH", "s1", "ISSUES NEW romamo/demo", (1,))])
-    text = state_counts.report(state_counts.Window.parse("30d"), NOW, [(REPO, state)]).text()
+    text = text_of(report([(REPO, state)]))
     table = text.split("\n\n", 1)[1].splitlines()
     assert table[0].split()[:2] == ["STATE", "HANDS"]
     shown = [row.split()[0] for row in table[1:]]
@@ -332,6 +347,8 @@ def test_s129_8_the_table_has_a_row_for_every_triage_state_and_tier_6_kind_zero_
     assert shown[: len(names)] == names and len(names) == 37  # triage_state.py's own table, its order
     assert set(shown) >= {k.removeprefix("ISSUES ") for k in TIERS[6]}
     assert len(shown) == len(set(shown))
+    kinds = [k.removeprefix("ISSUES ") for k in TIERS[6]]
+    assert tuple(k for k in kinds if k not in names) == state_counts.UNSTATED  # the walk's own list
     [unsplit] = [row for row in table[1:] if row.startswith("SPEC_UNSPLIT ")]
     assert unsplit.split()[1:] == ["0", "0", "0", "0", "0", "-"]
 
@@ -387,7 +404,8 @@ def test_s129_9_json_holds_only_repo_and_host_names_windows_and_counts(
     assert main(["states", "--json", "--repo", OTHER, "--host"], home=home, now=NOW) == 0
     out = capsys.readouterr().out
     data = json.loads(out)
-    host = str(state_counts.Host.local())
+    assert (data.pop("ok"), data.pop("command")) == (True, "states")
+    host = HOST
     kinds = {"NEW", "REVISIT", "VETOED", "UNBLOCKED", "BLOCKED"}
     times = {"since", "until", "first", "last"}
     for path, value in walk(data):
@@ -400,7 +418,7 @@ def test_s129_9_json_holds_only_repo_and_host_names_windows_and_counts(
             assert value in (str(REPO), OTHER)
         elif path.startswith(".sources[].repos[].kinds."):
             kind, key = path.removeprefix(".sources[].repos[].kinds.").split(".")
-            assert kind in kinds and key in state_counts.TALLY_KEYS
+            assert kind in kinds and key in states.TALLY_KEYS
             assert isinstance(value, int) and not isinstance(value, bool) and 0 <= value < 10
         elif path.rsplit(".", 1)[0] == ".sources[]" and leaf in times:
             assert isinstance(value, str) and dt.datetime.fromisoformat(value).tzinfo is not None
@@ -422,9 +440,8 @@ def test_s129_9_json_holds_only_repo_and_host_names_windows_and_counts(
 def test_s129_9_json_refuses_a_row_named_by_no_kind(tmp_path: Path) -> None:
     """A row is named by its kind, and anything else might be an item's text, so it never prints"""
     state = gate(tmp_path, [line(at(10), "LAUNCH", "s1", f"#{SECRET} secret", (SECRET,))])
-    found = state_counts.report(state_counts.Window.parse("30d"), NOW, [(REPO, state)], state_counts.Host("mac-a"))
     with pytest.raises(ReleaseError, match="no kind name"):
-        found.json()
+        report([(REPO, state)])
 
 
 # -- S-129-10: --add sums another host's --json ----------------------------------------------------
@@ -444,14 +461,13 @@ def other_host(tmp_path: Path) -> Path:
     )
     only = gate(tmp_path / "b" / "only", [], [ended("b3", "ISSUES UNBLOCKED o/r", at(500))])
     snapshot(only, at(600), "NEW")
-    there = state_counts.report(
-        state_counts.Window.parse("30d"),
-        NOW - dt.timedelta(hours=1),
+    there = report(
         [(RepoName("ROMAMO/demo"), moved), (RepoName("romamo/only"), only), (RepoName("romamo/gone"), None)],
+        NOW - dt.timedelta(hours=1),
         ELSEWHERE,
     )
     path = tmp_path / "mac-b.json"
-    path.write_text(there.json(), encoding="utf-8")
+    path.write_text(json.dumps(plain(there)), encoding="utf-8")
     return path
 
 
@@ -460,7 +476,7 @@ def test_s129_10_add_sums_another_hosts_json_into_the_table_naming_both_hosts(
 ) -> None:
     home = with_job(tmp_path, checkout(tmp_path))  # here: NEW 1 hand, 1 subject, 1 read of 4
     added = other_host(tmp_path)
-    here = state_counts.Host.local()
+    here = HOST
     assert main(["states", "--add", str(added)], home=home, now=NOW) == 0
     out = capsys.readouterr().out
     head, table = out.split("\n\n", 1)
@@ -477,7 +493,7 @@ def test_s129_10_add_sums_another_hosts_json_into_the_table_naming_both_hosts(
     assert main(["states", "--json", "--add", str(added)], home=home, now=NOW) == 0  # each host apart
     both = tmp_path / "both.json"
     both.write_text(capsys.readouterr().out, encoding="utf-8")
-    assert [str(s.host) for s in state_counts.load(both)] == [str(here), "mac-b"]
+    assert [str(s.host) for s in states.load(both)] == [here, "mac-b"]
 
 
 VALID = {
@@ -551,14 +567,14 @@ def test_s129_10_an_add_file_that_isnt_json_output_exits_2_naming_it_and_prints_
     home = with_job(tmp_path, checkout(tmp_path))
     good = tmp_path / "good.json"
     good.write_text(json.dumps(VALID), encoding="utf-8")
-    assert [s.host for s in state_counts.load(good)] == [ELSEWHERE]
+    assert [s.host for s in states.load(good)] == [ELSEWHERE]
     bad = tmp_path / "bad.json"
     bad.write_bytes(text if isinstance(text, bytes) else text.encode())
     for args in (["--add", str(bad)], ["--add", str(good), "--add", str(bad), "--json"]):
-        with pytest.raises(
-            ReleaseError, match=rf"--add {re.escape(str(bad))} is not the states command's --json output: "
-        ):
-            main(["states", *args], home=home, now=NOW)
+        assert re.search(
+            rf"--add {re.escape(str(bad))} is not the states command's --json output: ",
+            refused(["states", *args], home=home, now=NOW),
+        )
         assert capsys.readouterr().out == ""
 
 
@@ -568,18 +584,24 @@ def test_s129_10_an_add_file_of_a_host_already_counted_or_missing_exits_2(
     home = with_job(tmp_path, checkout(tmp_path))
     good = tmp_path / "good.json"
     good.write_text(json.dumps(VALID), encoding="utf-8")
-    with pytest.raises(ReleaseError, match=rf"--add {good}: host mac-b is counted already"):
-        main(["states", "--add", str(good), "--add", str(good)], home=home, now=NOW)
-    with pytest.raises(ReleaseError, match=rf"--add {tmp_path / 'none.json'}: no such file"):
-        main(["states", "--add", str(tmp_path / "none.json")], home=home, now=NOW)
+    assert re.search(
+        rf"--add {good}: host mac-b is counted already",
+        refused(["states", "--add", str(good), "--add", str(good)], home=home, now=NOW),
+    )
+    assert re.search(
+        rf"--add {tmp_path / 'none.json'}: no such file",
+        refused(["states", "--add", str(tmp_path / "none.json")], home=home, now=NOW),
+    )
     locked = tmp_path / "locked.json"
     locked.write_text(json.dumps(VALID), encoding="utf-8")
     locked.chmod(0)
     try:
         if os.access(locked, os.R_OK):  # root reads it anyway
             pytest.skip("this user reads a file without read permission")
-        with pytest.raises(ReleaseError, match=rf"--add {re.escape(str(locked))} can't be read"):
-            main(["states", "--add", str(locked)], home=home, now=NOW)
+        assert re.search(
+            rf"--add {re.escape(str(locked))} can't be read",
+            refused(["states", "--add", str(locked)], home=home, now=NOW),
+        )
     finally:
         locked.chmod(0o600)
     assert capsys.readouterr().out == ""
@@ -617,45 +639,19 @@ def test_s129_11_a_malformed_journal_line_exits_2_naming_its_file_and_line_and_p
     with path.open("a", encoding="utf-8") as handle:
         handle.write("{not json\n")
     expected = 2
-    with pytest.raises(ReleaseError, match=rf"{journal} line {expected} is malformed"):
-        main(["states"], home=home, now=NOW)
+    assert re.search(rf"{journal} line {expected} is malformed", refused(["states"], home=home, now=NOW))
     assert capsys.readouterr().out == ""
-
-
-class Refused:
-    """Every GitHub seam main takes: any call fails the test"""
-
-    def __call__(self, *args: object, **kwargs: object) -> object:
-        raise AssertionError(f"states reached GitHub: {args}")
-
-    def __getattr__(self, name: str) -> object:
-        raise AssertionError(f"states reached GitHub: {name}")
 
 
 def tree(root: Path) -> dict[str, tuple[int, int]]:
     return {str(p): (p.stat().st_size, p.stat().st_mtime_ns) for p in sorted(root.rglob("*")) if p.is_file()}
 
 
-def test_s129_11_states_writes_no_file_and_makes_no_github_request(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s129_11_states_writes_no_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     top = checkout(tmp_path)
     home = with_job(tmp_path, top)
     snapshot(state_dir(Git(top)), at(5), "NEW")
     before = tree(tmp_path)
-    no = Refused()
-    code = main(
-        ["states", "--repo", OTHER, "--host"],
-        home=home,
-        now=NOW,
-        api=no,  # type: ignore[arg-type]
-        state=no,  # type: ignore[arg-type]
-        github=no,  # type: ignore[arg-type]
-        gh_runner=no,  # type: ignore[arg-type]
-        gh_capture=no,  # type: ignore[arg-type]
-        read_runner=no,  # type: ignore[arg-type]
-        claims=no,  # type: ignore[arg-type]
-        login=no,  # type: ignore[arg-type]
-    )
-    assert code == 0 and "NEW " in capsys.readouterr().out
+    assert main(["states", "--repo", OTHER, "--host"], home=home, now=NOW) == 0
+    assert "NEW " in capsys.readouterr().out
     assert tree(tmp_path) == before

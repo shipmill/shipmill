@@ -16,6 +16,7 @@ import pytest
 from shipmill import history, model
 from shipmill.claims import Until
 from shipmill.claude_token import Credential
+from shipmill.commands import history as command
 from shipmill.errors import ReleaseError
 from shipmill.gate import Action, limit_status, state_dir
 from shipmill.gitrepo import Git
@@ -199,7 +200,7 @@ def test_s157_5_history_prints_a_limit_ends_unpushed_worktrees_on_its_end_line(t
     end = history.SessionEnd("abc", "ISSUES NEW #842", LAUNCHED, LOG_END, 540, None, None, "limit", None, None, ())
     history.append(tmp_path / history.SESSIONS_JOURNAL, end.record() | {history.UNPUSHED: [t.record() for t in TREES]})
 
-    [entry] = history.read(tmp_path, LAUNCHED)
+    [entry] = command.entries(tmp_path, LAUNCHED)
 
     assert entry.lines()[0].endswith(
         "session abc, ended 11:59 after 9 min, limit; unpushed: feat/842-limit-report @ aaaaaaa (3 commits),"

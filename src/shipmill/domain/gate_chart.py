@@ -1,28 +1,28 @@
 """Spec 115: `shipmill history --chart FILE`, a gate's load as one SVG from the journals spec 113
-keeps. Every mark is coloured by its state (reading, session, error, paused), never by the item a
-session works on; the call picks the view: A, three lanes for one gate up to 2 days; B, one row
-per gate with --fleet; C, a heatmap of days by hours over 2 days. Times are in the zone the
-caller passes, or with None the host's local one at each instant, so a window across a change of
-the clock shows each time at its own offset; the axis names the zone. No script, no external reference: a
-`<title>` on every mark is its tooltip, and CSS in the file sets the light and dark fills. A span
-no journal covers, before the first tick or in a gap over an hour between ticks, reads no data,
-never idle, and counts in no share (S-115-12, S-115-13)."""
+keeps, lifted from `history_chart.py`. Every mark is coloured by its state (reading, session,
+error, paused), never by the item a session works on; the call picks the view: A, three lanes for
+one gate up to 2 days; B, one row per gate with --fleet; C, a heatmap of days by hours over 2 days.
+Times are in the zone the caller passes, or with None the host's local one at each instant, so a
+window across a change of the clock shows each time at its own offset; the axis names the zone. No
+script, no external reference: a `<title>` on every mark is its tooltip, and CSS in the file sets
+the light and dark fills. A span no journal covers, before the first tick or in a gap over an hour
+between ticks, reads no data, never idle, and counts in no share (S-115-12, S-115-13)."""
 
 import dataclasses
 import datetime as dt
 import enum
 import math
-import re
 from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from xml.sax.saxutils import escape, quoteattr
 
-from shipmill.history import Launched, PauseSpan, SessionEnd, TickLine, uncovered
+from shipmill.domain.gate_history import RUNNING, Span, uncovered
+from shipmill.domain.gate_records import Launched, SessionEnd, TickLine
+from shipmill.domain.host_pauses import PauseSpan
 
 CHART_SPAN = dt.timedelta(days=2)  # up to this, lanes (A) or rows (B); over it, the heatmap (C)
 ERRORS = ("ERROR", "SESSION_DEAD")  # a tick that reads error (S-115-4)
-RUNNING = "RUNNING"  # a tick that only found a session running: a thin mark (S-115-2)
 PAUSED = "PAUSED"
 HEAT_STEPS = 5  # the heatmap's fills, one hue light to dark (S-115-8)
 LEFT = 110  # the row labels' column at its narrowest; svg widens it to the longest gate's name
@@ -33,7 +33,13 @@ GAP = 6
 CELL = 18
 LABEL_MIN = 80  # a session bar this wide or wider carries its item as a label
 CHAR = 6.5  # the width of a label's character at 11px, to fit a label to its bar
-NOT_XML = re.compile("[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")  # no XML 1.0 character
+XML = (
+    ("\t", "\n"),
+    ("\r", "\r"),
+    (" ", "\ud7ff"),
+    ("\ue000", "\ufffd"),
+    ("\U00010000", "\U0010ffff"),
+)  # XML 1.0's characters
 
 
 class State(enum.Enum):
@@ -255,11 +261,8 @@ def _stopped_from(gate: Gate, window: Window) -> dt.datetime | None:
     return min(max(last, window.since), window.now)
 
 
-Span = tuple[dt.datetime, dt.datetime]
-
-
 def missing(gate: Gate, window: Window) -> list[Span]:
-    """S-115-12: the spans of the window no journal covers, as history.uncovered reads them, the
+    """S-115-12: the spans of the window no journal covers, as gate_history.uncovered reads them, the
     rule spec 136's sessions at once count by too"""
     return uncovered(gate.ticks, window.since, window.now)
 
@@ -458,7 +461,7 @@ text{fill:#e8eaed}.dim{fill:#9aa0a6}
 def _xml(words: str) -> str:
     """A journal's text as XML character data: escaped, and a character XML 1.0 can't hold (a
     terminal escape in a tick's reason) replaced, so the file still parses"""
-    return escape(NOT_XML.sub("\ufffd", words))
+    return escape("".join(c if any(lo <= c <= hi for lo, hi in XML) else "\ufffd" for c in words))
 
 
 def _text(x: float, y: float, words: str, cls: str = "", anchor: str = "start") -> str:

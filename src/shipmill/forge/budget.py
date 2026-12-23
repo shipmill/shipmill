@@ -37,6 +37,8 @@ from enum import StrEnum
 from pathlib import Path
 from typing import TextIO
 
+from shipmill.domain.bucket import HOST as HOST
+from shipmill.domain.bucket import Bucket as Bucket
 from shipmill.domain.errors import ShipmillError
 from shipmill.forge import gh_call
 from shipmill.forge.call_ledger import CallLedger, CallLine, CostFrom, Result, Wait, Why, caller_of, command_words
@@ -52,7 +54,7 @@ from shipmill.forge.gh_kind import (
     retried,
 )
 from shipmill.forge.gh_kind import reads_stdin as reads_stdin
-from shipmill.forge.gh_output import BUCKET, MERGE, status_named
+from shipmill.forge.gh_output import MERGE, status_named
 from shipmill.forge.gh_output import PRIMARY as PRIMARY
 from shipmill.forge.gh_output import RATE_LIMITED as RATE_LIMITED
 from shipmill.forge.gh_output import SECONDARY as SECONDARY
@@ -115,32 +117,6 @@ class Priority(StrEnum):
 
 ORDER = (Priority.WRITE, Priority.SESSION, Priority.TICK, Priority.REPORT)
 RESERVES = {Priority.WRITE: 0.0, Priority.SESSION: 0.05, Priority.TICK: 0.10, Priority.REPORT: 0.20}
-
-
-@dataclass(frozen=True, slots=True)
-class Bucket:
-    """S-114-1: `host`, or `app-<app id>-<owner>` with the owner in lower case"""
-
-    name: str
-
-    def __post_init__(self) -> None:
-        if not BUCKET.fullmatch(self.name):
-            raise ShipmillError(f"a GitHub budget's bucket is host or app-<app id>-<owner>, got {self.name!r}")
-
-    def __str__(self) -> str:
-        return self.name
-
-    @classmethod
-    def app(cls, app_id: int, owner: str) -> Bucket:
-        return cls(f"app-{app_id}-{owner.lower()}")
-
-    @classmethod
-    def of_gate(cls, app_id: int | None, repo: str) -> Bucket:
-        """A gate's bucket: its App's on its repo's owner, else the host's login"""
-        return HOST if app_id is None else cls.app(app_id, repo.partition("/")[0])
-
-
-HOST = Bucket("host")
 
 
 def _moment(value: object, what: str) -> dt.datetime:

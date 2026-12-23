@@ -1267,7 +1267,13 @@ class Unpushed:
 
 UNPUSHED = "unpushed"  # S-157-4: on a limit end's line alone
 STOPPED = "stopped"  # #2484: a session a STALLED tick stopped, whatever its log says
+RETENTION = dt.timedelta(days=30)  # how long the journals keep a record and a session log stays (S-113-5)
 SESSION_ENDS = frozenset({*(e.value for e in End), STOPPED})
+
+
+def within(at: dt.datetime, since: dt.datetime, until: dt.datetime | None) -> bool:
+    """at falls at since or later and, with until, before it (S-136-10)"""
+    return at >= since and (until is None or at < until)
 
 
 def utc(when: dt.datetime) -> str:
