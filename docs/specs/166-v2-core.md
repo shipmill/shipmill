@@ -93,19 +93,21 @@ included, with an AST walk (standard library only, no new dependency), type-only
 
 `ALLOWED`'s first entries are the old modules 4.0 cannot cut without moving a command or lifting
 a rule module a command owns, each named in the pull request that adds it, with the phase that
-removes it. Expected:
+removes it. As built:
 
 | v2 module | Old module | Why it stays | Removed by |
 |---|---|---|---|
 | `domain` (`triage_states`) | `item_rules` (`STATES`) | `item_rules` holds the state table and the triage rules (#3114), 3,473 lines importing a dozen old modules; lifting it is the state readers' move | 4.1, the state readers |
 | `domain` (`triage_states`) | `state.triage` | the triage read's script module, which `triage_states` imports today; cut when the state readers move | 4.1, the state readers |
-| `domain` (`label_registry`) | `label_docs` (inside a function) | the labels page's writer, a command of the old tree | 4.5, `label_docs`' command |
-| `forge` (`item_facts`) | `command_marks`, `item_marks`, `thread_marks`, `question_family`, `readings` | the per-kind readers of the marks an item's facts carry; each moves with the family that writes its kind | 4.1 (`readings`), 4.2 (the rest) |
-| `policy` (`DownstreamConfig`) | `app` | the App's id type the downstream table names | 4.5, setup's App commands |
+| `forge` (`item_facts`) | `command_marks`, `item_marks`, `thread_marks`, `readings` | the per-kind readers of the marks an item's facts carry; each moves with the family that writes its kind | 4.1 (`readings`), 4.2 (the rest) |
+| `forge` (`gh_call`) | `gh_call` (inside a function) | a gh call handed no runner of its own runs through the shim, which passes the host's state folder to `forge.call` (F-5) | 4.1 to 4.5, as the shim's callers call `forge.call` with the folder (F-8) |
 | `policy` (`[decisions]`) | `scripts.decisions` | `decide.py` reads the decision zones through it; R-13 merges the two parsers | 4.2, asking and deciding |
+| `policy` (`agents`) | `cli_command` | the CLI's form a `[product]` refusal names (#236) | 4.5, setup's commands |
+| `policy` (`legacy`) | `refused` (inside functions) | the old reader's wrapper, so `policy/` holds no catalogued key (section 6) | 4.6, with the old reader |
 
 A build pull request that needs another entry adds it with its reason; one that removes the need
-deletes the entry in the same pull request.
+deletes the entry in the same pull request. `domain.label_registry` needs none: the flat
+`label_registry.py` keeps `python -m shipmill.label_registry docs`, which runs `label_docs`.
 
 `RE_ALLOWED`'s first entries, by module (the choice in section 11.2):
 
@@ -122,15 +124,26 @@ deletes the entry in the same pull request.
 ### 4. `domain/`
 
 `model.py` is split by concept into modules of `domain/` (item, reference and kind, holder,
-state, step, link, decision, plan, goal, label, the graph, lane, version, changelog, environment,
-claim), and `domain/__init__.py` exports what `model` exports today; `model.py` imports it all
-back. It adds no concept the Foundation's inventory doesn't list (section 2). The findings 4.0
-fixes here, by id:
+state, step, link, goal, label, the graph, lane, version, claim, the land window's one rule in
+`domain.window`), and `model.py` imports it all back. A v2 module imports a concept from its own
+module; `domain/__init__.py` exports the protocols below, `Clause` and `ShipmillError`. It adds no
+concept the Foundation's inventory doesn't list (section 2).
+
+Four concepts this section and section 12's row 4 first listed are not in `domain/` after 4.0, as
+the answer on #3329 accepted: decision and plan move with their family in 4.2 (row 11 of the table
+below), the environments' settings are `policy.environments`, and `changelog.py` stays in the old
+tree, since it reads `policy.Style`, which `domain` can't import; the spec of the phase that moves
+its commands places it.
+
+The list read's types (`Listing`, `Listed`, `Blocker`, `Source`) are `domain.listing`, since `store`
+keeps a listing and `forge` reads one, and neither imports the other (#3289).
+
+The findings 4.0 fixes here, by id:
 
 - **A-1**: the error base is declared in `domain/` (`ShipmillError`); `errors.ReleaseError` is
   that class under its old name, so every `except ReleaseError` still catches it
 - **M-1**: `GoalFacts` holds its end as typed fields (met or dropped, the date, the reason),
-  parsed once by the direction reader that builds it (`product.GoalEnd.parse`); `domain` reads no
+  parsed once by the direction reader that builds it (`product.parse_end`); `domain` reads no
   `Met:` or `Dropped:` line
 - **M-2**: the ref, id, login, SHA, stamp and date patterns move into `domain.grammar`, the one
   `domain` module on `RE_ALLOWED` besides the codec
@@ -154,8 +167,9 @@ fixes here, by id:
 - **S-3**: `readings.app_of` (a login rule) and the `text-wait` label's name move into `domain/`
 - **S-5**: `domain.RepoReads` declares the rules' repo reads (tags, compares, direction history,
   decided pull requests, the direction, both logins) as a protocol, freshness a parameter;
-  `store` implements it over the answers table. Moving `triage.rules_of`'s callers onto it is
-  4.1's
+  4.0 declares it alone. Implementing it in `store` over the answers table and moving
+  `triage.rules_of`'s callers onto it are 4.1's (#3289); until then the triage rules read through
+  `item_rules.RepoReads`, another protocol of the same name
 - **C-8**: the claim message is a git object, not GitHub text: `domain.claim` keeps its grammar
   and is on `RE_ALLOWED` by name
 
@@ -225,8 +239,9 @@ the fix (Q-1). A reader of one table reads its field of the settings (R-2). By f
   `domain.ShipmillError` naming the key and the fix, and the command that loads the settings
   turns it into an `ops.Refused` with `BAD_ARGUMENTS`; `config.Refused` stays for the watch's
   callers until they move. A departure from O-5's wording, which had `policy` raise `ops.Refused`
-  itself and so made `ops` and `policy` import each other. `land_window`'s window rule, which
-  names `Code`, stays in the old tree; only `LandWindow`'s settings and parser move
+  itself and so made `ops` and `policy` import each other. `land_window.py`'s
+  code that names `Code` stays in the old tree; only `LandWindow`'s settings and parser move
+  here, and `model.py`'s window rule, which names none, is `domain.window` (section 4)
 - **O-10**: `refused.Refusal` becomes `policy.RefusedKey`, each with its code
 
 **The old tree keeps D-63's path until its commands move.** No command reads `policy.load` in
@@ -372,7 +387,7 @@ spec states above.
    `budget spend` to the reads (4.1), since building either on the old code now would start new
    work on a command whose move is scheduled (section 4, "How shipmill keeps releasing itself").
    S-155-8's marker spelling changes to the one grammar (D-197), an amendment of spec 155
-5. **The import test's allowlist.** Recommended: section 3's seven entries and seven `re` entries,
+5. **The import test's allowlist.** Recommended: section 3's entries and seven `re` entries,
    kept in the test itself, failing on an unused entry so the list only shrinks
 6. **The pull request split.** Recommended: section 12's eleven pull requests, one session at a
    time on the core (section 5)

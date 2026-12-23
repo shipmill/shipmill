@@ -117,22 +117,40 @@ def text_tests(path: Path) -> list[str]:
 def text_tests_of(source: str) -> list[int]:
     """The lines of each pattern or prefix test in source whose text names `Met:` or `Dropped:`: a
     call of `re` or of a string's `startswith`, `removeprefix`, `partition` and the like, or a
-    membership or equality test, given such a constant"""
+    membership or equality test, given such a constant, a tuple of them, or the name of a module
+    constant holding one (#3331)"""
     found = []
     words = ("Met:", "Dropped:")
-    for node in ast.walk(ast.parse(source)):
-        constants = []
+    tree = ast.parse(source)
+    named: dict[str, ast.expr] = {}
+    for top in tree.body:
+        if isinstance(top, ast.Assign):
+            named |= {t.id: top.value for t in top.targets if isinstance(t, ast.Name)}
+        elif isinstance(top, ast.AnnAssign) and isinstance(top.target, ast.Name) and top.value is not None:
+            named[top.target.id] = top.value
+
+    def held(value: ast.expr, seen: frozenset[str] = frozenset()) -> bool:
+        """Whether a string in value, or in a constant it names, holds one of the words"""
+        for part in ast.walk(value):
+            if isinstance(part, ast.Constant) and isinstance(part.value, str) and any(w in part.value for w in words):
+                return True
+            if not isinstance(part, ast.Name) or part.id not in named or part.id in seen:
+                continue
+            if held(named[part.id], seen | {part.id}):
+                return True
+        return False
+
+    for node in ast.walk(tree):
+        given: list[ast.expr] = []
         if isinstance(node, ast.Call):
             func = node.func
             name = func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else ""
             reads = ("startswith", "endswith", "removeprefix", "removesuffix", "partition", "split", "index", "find")
             if name in (*reads, "match", "fullmatch", "search", "compile", "sub", "findall"):
-                constants = [a for a in node.args if isinstance(a, ast.Constant)]
+                given = list(node.args)
         elif isinstance(node, ast.Compare) and any(isinstance(op, (ast.In, ast.NotIn, ast.Eq)) for op in node.ops):
-            constants = [c for c in (node.left, *node.comparators) if isinstance(c, ast.Constant)]
-        for constant in constants:
-            if isinstance(constant.value, str) and any(w in constant.value for w in words):
-                found.append(constant.lineno)
+            given = [node.left, *node.comparators]
+        found += [value.lineno for value in given if held(value)]
     return found
 
 
@@ -144,6 +162,10 @@ def test_s166_8_domain_holds_no_met_or_dropped_pattern_or_prefix_test() -> None:
     # the scan sees such a test: the two the old GoalFacts held
     old = 're.fullmatch(r"(?:Met: \\d{4}-\\d{2}-\\d{2}|Dropped: .*)", end)\nend.startswith("Met: ")\n'
     assert text_tests_of(old) == [1, 2]
+    # and one whose text a module constant holds, by itself or in a tuple (#3331)
+    named = 'MET = "Met: "\nENDS = (MET, "Dropped: ")\nend.startswith(MET)\nend.startswith(ENDS)\nMET in end\n'
+    assert text_tests_of(named) == [3, 4, 5]
+    assert text_tests_of('MET = "Met: "\nprint(f"{MET}{day}")\n') == []  # writing the sentence is no test
 
 
 @pytest.mark.parametrize("module", list(MOVED))
