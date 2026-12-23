@@ -150,7 +150,8 @@ def test_s166_10_triage_states_reads_the_table_as_before() -> None:
 
 def test_s166_10_only_triage_states_reads_an_old_module_from_domain() -> None:
     """S-166-10, spec 166 section 3: of `domain`, only `triage_states` imports the old tree, and
-    only `item_rules` and `state.triage`, the two `ALLOWED` entries 4.1 removes"""
+    only `item_rules` and `state.triage`, the two `ALLOWED` entries 4.1 removes; and, since
+    S-169-28, the watch's row imports the start record's types, until they move too"""
     found = set()
     for path in v2_files(SRC):
         for imp in imports(SRC, path):
@@ -160,6 +161,7 @@ def test_s166_10_only_triage_states_reads_an_old_module_from_domain() -> None:
     assert found == {
         ("shipmill.domain.triage_states", "shipmill.item_rules"),
         ("shipmill.domain.triage_states", "shipmill.state"),
+        ("shipmill.domain.watch_row", "shipmill.start"),
     }
 
 

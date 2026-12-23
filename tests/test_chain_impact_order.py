@@ -154,7 +154,8 @@ def test_s086_9_only_an_issues_row_has_impact(ws: ModuleType) -> None:
 
 def test_s086_10_impact_joins_no_fingerprint_or_item_key(ws: ModuleType) -> None:
     row = ws.Row("ISSUES", "o/r", "NEW #4 #2", FIX)
-    lines = [json.dumps(r.json(), sort_keys=True) for r in (row, ws.replace(row, impact=()))]
+    lines = [json.dumps(r.json(), sort_keys=True) for r in (row, ws.replace(row, impact=(), weighed=True))]
+    assert '"impact": []' in lines[1]  # a read that ran the walk and found none prints it empty
     lines.append(json.dumps(ws.replace(row, impact=((2, 5), (4, 1))).json(), sort_keys=True))
     lines.append(json.dumps(ws.replace(row, impact=((4, 7),)).json(), sort_keys=True))
     found = [f for line in lines for f in parse_findings(line)]

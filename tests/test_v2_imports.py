@@ -37,6 +37,13 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         "the triage read's script module, which triage_states registers for the skill scripts; cut when"
         " the state readers move. Removed by 4.1, the state readers",
     ),
+    (
+        "shipmill.domain.watch_row",
+        "shipmill.start",
+        ("Start", "start_json"),
+        "a watch row's start records (S-130-11), whose type and JSON are the start predicate's; removed when those"
+        " two move into `domain`, 4.1",
+    ),
     *(
         (
             "shipmill.forge.item_facts",
@@ -76,13 +83,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         "the old reader's wrapper (spec 166 section 6): `Settings.load` and `.parse`, `AgentsConfig.parse` and"
         " `.load`, `read_prompt` and `SOAK_REMOVED` hand to it inside functions, so `policy/` holds no catalogued"
         " key. Removed by 4.6, with the old reader",
-    ),
-    (
-        "shipmill.commands.states",
-        "shipmill.findings",
-        ("ISSUES", "TRIAGE_STATE"),
-        "the watch row's vocabulary, by which `states` names an item's row; slice 17 moves it to"
-        " `domain.watch_row` (S-169-28). Removed by 4.1, the watch",
     ),
     (
         "shipmill.commands.states",

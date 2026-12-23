@@ -15,6 +15,8 @@ from .test_status_picture import facts, lines
 
 # watch_state.py's logic, the package module since spec 148 (S-148-7)
 WATCH = Path(__file__).resolve().parents[1] / "src" / "shipmill" / "state" / "watch.py"
+# the row's own module, which holds the states the watch imports back (S-169-28)
+ROW = WATCH.parents[1] / "domain" / "watch_row.py"
 # the Row calls whose state is neither a string nor a module constant naming one, by their
 # source, each with the states it can carry, as literals or the module constants holding them
 VARIABLE = {
@@ -54,7 +56,7 @@ def emitted() -> frozenset[str]:
     """Every state a Row(...) call in watch_state.py can print; a call whose state this can't
     read, and VARIABLE doesn't name, fails"""
     tree = ast.parse(WATCH.read_text(encoding="utf-8"))
-    known = constants(tree)
+    known = constants(ast.parse(ROW.read_text(encoding="utf-8"))) | constants(tree)
     found: set[str] = set()
     variable: set[str] = set()
     for node in ast.walk(tree):

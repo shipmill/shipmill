@@ -1,78 +1,25 @@
-"""watch_state.py's rows as the gate reads them: a finding, and its fingerprint"""
+"""What the gate makes of the watch's rows: their fingerprint, the items they name, and
+`parse_findings`, watch_state.py --json's lines read back. The row's type is the watch's own,
+`domain.watch_row.WatchRow` (S-169-28); old code imports it from here as `Finding`"""
 
 import hashlib
 import json
 import re
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
 
+from shipmill.domain.grammar import TRIAGE_STATE as TRIAGE_STATE
+from shipmill.domain.watch_row import HELD_ISSUES as HELD_ISSUES
+from shipmill.domain.watch_row import IN_PROGRESS_ISSUES as IN_PROGRESS_ISSUES
+from shipmill.domain.watch_row import ISSUES as ISSUES
+from shipmill.domain.watch_row import NEEDS_DECISION as NEEDS_DECISION
+from shipmill.domain.watch_row import PRS_OPEN as PRS_OPEN
+from shipmill.domain.watch_row import WatchRow
 from shipmill.errors import ReleaseError
-from shipmill.start import Start, parse_start
+from shipmill.start import parse_start
 
-NEEDS_DECISION = "NEEDS_DECISION"  # watch_state.py's items waiting on a reply, `#N` only (S-005-9)
-PRS_OPEN = "PRS_OPEN"  # watch_state.py's open pull requests: work unless [autonomy] land is observe (S-040-9)
+Finding = WatchRow  # the gate's name for the row, which its callers and the walk still use
 HEAD_SHA = re.compile(r"[0-9a-f]{40}")  # a PRS_OPEN row's head SHA, as --json prints it (#546)
-ISSUES = "ISSUES"  # triage's work; in a tier read, one row per triage state, `STATE #N ...` (spec 046)
-HELD_ISSUES = "ISSUES_OPEN"  # S-130-11: tier 6's row of the candidates triage reads BLOCKED, no action
-# S-130-9: tier 6's row of the agents' issues in progress under [agents] wip, `#N ...` or empty, no action
-IN_PROGRESS_ISSUES = "ISSUES_IN_PROGRESS"
-TRIAGE_STATE = re.compile(r"[A-Z][A-Z_]*")
 LISTED = re.compile(r"(?:#[1-9][0-9]*(?: #[1-9][0-9]*)*)?")
-
-
-@dataclass(frozen=True, slots=True)
-class Finding:
-    """One watch_state.py row; agent is its own verdict that the row needs an agent. heads,
-    on a PRS_OPEN row only, is each listed pull request's head SHA by number (#546), so a
-    push to one is new work; () for every other row and for a watch_state.py before it. fix
-    is the one line that clears it (spec 011), built from trusted values only, None without.
-    expedite marks a row of tier 3 or 6 naming an expedite outcome's issues or the pull
-    requests closing one (S-070-3), which the walk takes before the tier's standard rows; it
-    joins no fingerprint, so a row hashes as it did before spec 070. impact is (number, held)
-    for each of the row's issues that holds open issues (spec 086), most held first, which
-    orders tiers 4 and 6; () without, and it joins no fingerprint either (S-046-13, D-87).
-    start is (number, Start) for each of a tier 6 ISSUES or ISSUES_OPEN row's issues that is a
-    candidate for build work (spec 130, S-130-11), which the start predicate reads; () without,
-    and it joins no fingerprint"""
-
-    state: str
-    subject: str
-    detail: str
-    agent: bool
-    heads: tuple[tuple[int, str], ...] = ()
-    fix: str | None = None
-    expedite: bool = False
-    impact: tuple[tuple[int, int], ...] = ()
-    start: tuple[tuple[int, Start], ...] = ()
-
-    def started(self, number: int) -> Start | None:
-        """The start record of one of its issues, None without one (S-130-11)"""
-        return next((record for n, record in self.start if n == number), None)
-
-    @property
-    def held(self) -> int:
-        """The most open issues one of the row's issues holds, 0 without impact (spec 086)"""
-        return max((held for _, held in self.impact), default=0)
-
-    @property
-    def first_by_impact(self) -> tuple[int, int] | None:
-        """The row's issue that holds the most, and its count, the lower number on a tie; None
-        without impact (spec 086)"""
-        return min(self.impact, key=lambda pair: (-pair[1], pair[0]), default=None)
-
-    @property
-    def kind(self) -> str:
-        """The state, and for an ISSUES row its triage state, the first word of its detail
-        (spec 046): what places it in a tier"""
-        first = self.detail.split(" ", 1)[0]
-        return f"{ISSUES} {first}" if self.state == ISSUES and TRIAGE_STATE.fullmatch(first) else self.state
-
-    def line(self) -> str:
-        return f"{self.state} {self.subject}: {self.detail}" if self.detail else f"{self.state} {self.subject}"
-
-    def brief(self) -> str:
-        """Kind and subject only: a detail can carry text anyone who edits an issue controls"""
-        return f"{self.kind} {self.subject}"
 
 
 def fingerprint(work: Iterable[Finding]) -> str:
@@ -119,8 +66,8 @@ def parse_findings(text: str) -> list[Finding]:
             raise ReleaseError(
                 f"watch_state.py printed {line[:200]!r}: an {IN_PROGRESS_ISSUES} row lists #N only and needs no agent"
             )
-        found = Finding(row["state"], row["subject"], row["detail"], row["agent"], heads, fix, expedite, impact, start)
-        findings.append(found)
+        state, subject, detail, weighed = row["state"], row["subject"], row["detail"], "impact" in row
+        findings.append(Finding(state, subject, detail, row["agent"], heads, fix, expedite, impact, start, weighed))
     return findings
 
 

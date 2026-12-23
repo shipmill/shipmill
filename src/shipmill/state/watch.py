@@ -814,6 +814,16 @@ from shipmill.config import triage_home as triage_home
 from shipmill.config import upgrade_autonomy_toml as upgrade_autonomy_toml
 from shipmill.config import upgrade_level as upgrade_level
 from shipmill.domain import author as author_rules
+from shipmill.domain import watch_row
+from shipmill.domain.gate_records import End, Hand
+from shipmill.domain.grammar import SUBJECT_KEY
+from shipmill.domain.watch_row import ACTION as ACTION
+from shipmill.domain.watch_row import AGENT as AGENT
+from shipmill.domain.watch_row import BASE_RED as BASE_RED
+from shipmill.domain.watch_row import EXPEDITABLE, HELD_ISSUES, IN_PROGRESS_ISSUES, WatchRow, row_text
+from shipmill.domain.watch_row import FIX_INDENT as FIX_INDENT
+from shipmill.domain.watch_row import FIXED as FIXED
+from shipmill.errors import ReleaseError
 from shipmill.forge import permission as forge_permission
 
 # how this shipmill names itself, moved to shipmill.plugin_pin (#3132), re-exported for this module and its callers
@@ -824,7 +834,9 @@ from shipmill.plugin_pin import package_command as package_command
 from shipmill.plugin_pin import plugin_version as plugin_version
 from shipmill.plugin_pin import shipmill_cli as shipmill_cli
 from shipmill.scripts import precheck
+from shipmill.start import Start, hold_of
 from shipmill.state import triage
+from shipmill.store.gate_records import HANDED, hand_of
 
 SKILLS = skills_dir()
 # the scripts the watch's reads name as their commands' programs, from the command table: each
@@ -950,7 +962,6 @@ def trusted_row(association: object, login: object) -> bool:
 STALE_HANDOFF = "STALE_HANDOFF"
 STALE_FIX = "close it or say why it still waits on the maintainer"
 VETOED = "VETOED"  # triage_state.py's state and this script's row for an unanswered veto (spec 030)
-BASE_RED = "BASE_RED"  # spec 079: the default branch read anything but GREEN by base_red.py
 POLICY = Path(".github/shipmill.toml")
 # a GitHub login, as a WITH_PERSON line's assignees name them: the row shows nothing else (D-16)
 LOGIN = model.LOGIN  # read whole (fullmatch)
@@ -978,12 +989,7 @@ TRIAGE = triage
 ISSUE_ROW: str = item_rules.ISSUES_ROW
 TRIAGE_ACTION = frozenset(r.name for r in item_rules.STATES if r.tier is not None)
 BY_PULL_REQUEST = frozenset(r.name for r in item_rules.STATES if r.tier is not None and r.row != ISSUE_ROW)
-# S-130-11: the open issues no row hands; tier 6 prints its BLOCKED candidates in one, no action
-HELD_ISSUES = "ISSUES_OPEN"
-# S-130-9: tier 6's row of the agents' issues in progress under [agents] wip, `#N ...`, no action
-IN_PROGRESS_ISSUES = "ISSUES_IN_PROGRESS"
-START_KINDS = frozenset({"blocker", "spec", "revert", "veto"})
-HOLD_STATES = frozenset({"open", "closed", "merged"})
+Row = watch_row.made  # the watch's way to make a row; its type is WatchRow
 GATE_SESSION = "shipmill "  # shipmill gate names its sessions "shipmill <owner/repo> ..."
 LAUNCH_AGENTS = Path("Library") / "LaunchAgents"  # the gate jobs' folder, under the home folder
 SHIPMILL_REPO = "shipmill/shipmill"  # where shipmill releases
@@ -1014,84 +1020,6 @@ NO_GITHUB_WORDS = (
 )
 NO_GITHUB_FIX = re.compile(re.escape(NO_GITHUB_WORDS) + r"\S+\.log")
 VERSION_TAG = re.compile(r"^v\d+\.\d+")  # skips moving major tags such as v0
-ACTION = {
-    "BOT_FAILED",
-    "BOT_STALLED",
-    "BOT_PLAN_FAILED",
-    "WORK_BRANCH_STALE",
-    "NOT_PUBLISHED",
-    "ISSUES",
-    "PLANS",
-    "OPERATE_FAILED",
-    "UNHEALTHY",
-    "PROMOTION_DUE",
-    "INCIDENT_OPEN",
-    "POSTMORTEM_DUE",
-    "NEEDS_DECISION",
-    "BRANCH_DELETE_OFF",
-    "SHIPMILL_OUTDATED",
-    "GATE_NO_APP",
-    "DIRECTION_MISSING",
-    "GATE_SESSIONS_DEAD",
-    "GATE_CHECKOUT_MISSING",  # #1155: a gate job's WorkingDirectory is gone, a person adds it back
-    "SKILL_SHADOWED",
-    "PLUGIN_SHADOWING",
-    "UPGRADE_PENDING",
-    "DIRECTION_PENDING",
-    "CHAIN_NO_GATE",
-    "CHAIN_CYCLE",
-    "CHAIN_UNREADABLE",
-    "MILESTONE_OVERTAKEN",
-    "MILESTONE_RELEASED",  # spec 068: a watch pass closes it, as it renames an overtaken one
-    "UPSTREAM_DUE",
-    "UPSTREAM_ASKED",
-    "UPSTREAM_UNREADABLE",
-    VETOED,
-    "AGENT_DRAFT",  # D-67: the App's own draft with nothing open on it, a session marks it ready (#914)
-    "LAND_DUE",  # spec 056: the land window's queue head, landed where [autonomy] land isn't observe
-    # spec 070: an accepted opportunity's class waits on the maintainer's choice, never an agent's
-    "CLASS_CONFLICT",
-    "FIXED_DATE_AT_RISK",
-    "FIXED_DATE_NO_DATE",
-    "SPEC_DUE",  # spec 074: accepted opportunities the spec gate hasn't taken
-    "FEEDBACK_DUE",  # spec 074: handed-over requests, report-only under [autonomy] intake = "observe"
-    "DIRECTION_DUE",  # spec 110: a goal met for 4 weeks or stalled, its Direction proposal not yet open
-    BASE_RED,  # spec 079: a red default branch, an agent's row by its reading and [autonomy] revert
-}
-# the states whose row needs an agent: --json marks each row's "agent" from this, and
-# shipmill gate starts a session on those rows (SKILL.md's repair table says what it does)
-AGENT = {
-    "BOT_FAILED",
-    "BOT_STALLED",
-    "WORK_BRANCH_STALE",
-    "NOT_PUBLISHED",
-    "ISSUES",
-    VETOED,
-    "PLANS",
-    "OPERATE_FAILED",
-    "INCIDENT_OPEN",
-    "UPGRADE_PENDING",
-    "DIRECTION_PENDING",
-    "UPSTREAM_DUE",
-    "AGENT_DRAFT",
-    "SPEC_DUE",
-    "FEEDBACK_DUE",
-    "DIRECTION_DUE",  # spec 110: a session opens each due goal's Direction proposal
-}
-# the states whose every row carries a fix, the one line that clears it (spec 011): every
-# action, and the report-only rows a person still has to act on. PRS_OPEN carries one unless
-# a gate lands pull requests ([autonomy] land act, land_fix); every other state's fix is None
-# (MILESTONE_MISSING: spec 068's create, the maintainer's step, D-32)
-FIXED = ACTION | {
-    "HOLD",
-    "UNTRUSTED",
-    "UPSTREAM_UNTRUSTED",
-    "PYPI_WAIT",
-    "DEPLOYMENTS_FORBIDDEN",
-    "MILESTONE_MISSING",
-    "DRIFT",  # spec 078: the trends.py command that prints the whole drift report
-}
-FIX_INDENT = " " * 15  # the table's fix line starts under the subject column
 RUN_ID = re.compile(r"/actions/runs/(\d+)(?:/|$)")  # a workflow run's URL names its id
 HEAD_SHA = re.compile(r"[0-9a-f]{40}")  # a pull request's headRefOid (#546)
 LEAD = ("INCIDENT_OPEN", "HOLD")  # the report starts with these, in this order
@@ -1147,126 +1075,6 @@ OPERATE_USES = re.compile(
     r"^\s*(?:-\s*)?uses:\s*[\"']?(?:[\w.-]+/[\w.-]+/\.github/workflows/operate\.ya?ml@|\./\.github/workflows/operate\.ya?ml)",
     re.MULTILINE,
 )
-
-
-@dataclass(frozen=True)
-class Hold:
-    """One hold of a start record (spec 130, S-130-11), as triage_state.py --json gives it"""
-
-    kind: str
-    on: str
-    state: str
-    until: str | None
-    vetoed: str | None
-    pr: str | None
-
-    def json(self) -> dict[str, Any]:
-        return {
-            "kind": self.kind,
-            "on": self.on,
-            "state": self.state,
-            "until": self.until,
-            "vetoed": self.vetoed,
-            "pr": self.pr,
-        }
-
-
-@dataclass(frozen=True)
-class Start:
-    """A candidate's start record (spec 130, S-130-11): the state it reads without its holds, and
-    each hold"""
-
-    unheld: str
-    holds: tuple[Hold, ...]
-
-    def json(self) -> dict[str, Any]:
-        return {"unheld": self.unheld, "holds": [h.json() for h in self.holds]}
-
-
-@dataclass(frozen=True)
-class Row:
-    """One finding. fix is the one line that clears it, built from trusted values only (the
-    repo, numbers, run ids, tags, paths, config keys), never an issue's or a pull request's
-    text (D-16); a FIXED state without one is a programming error. heads, on a PRS_OPEN row
-    only, is each listed pull request's head SHA by number: in --json only, so the gate sees
-    a push to one (#546). report_only, on a FEEDBACK_DUE row only, marks one read under
-    [autonomy] intake = "observe" (spec 074): no action and no agent's, and in no --tier or
-    --sweep read. expedite marks a row of tier 3 or 6 naming only an expedite outcome's
-    issues or the pull requests closing one (S-070-3): in --json only, as "expedite": true, so
-    the gate's walk takes it before the tier's standard rows; a row without it prints no key.
-    needs_agent, on a BASE_RED row only, is its own verdict that it needs an agent (S-079-6):
-    the state alone doesn't say, so BASE_RED is in no AGENT set. impact, on an ISSUES row of a
-    read that ran the chain walk only (spec 086), is (number, held) for each of its issues
-    that holds 1 or more, most held first: in --json only, as "impact"; None prints no key.
-    start, on a tier 6 ISSUES or ISSUES_OPEN row only, is (number, Start) for each of its
-    issues that is a candidate for build work (spec 130, S-130-11): in --json only, as "start"
-    by number; () prints no key"""
-
-    state: str
-    subject: str
-    detail: str
-    fix: str | None = None
-    heads: tuple[tuple[int, str], ...] = ()
-    report_only: bool = False
-    expedite: bool = False
-    needs_agent: bool = False
-    impact: tuple[tuple[int, int], ...] | None = None
-    start: tuple[tuple[int, Start], ...] = ()
-
-    def __post_init__(self) -> None:
-        if self.impact is not None and self.state != "ISSUES":
-            raise ValueError(f"only an ISSUES row has impact, not {self.state}")
-        if self.start and self.state not in ("ISSUES", HELD_ISSUES):
-            raise ValueError(f"only an ISSUES or {HELD_ISSUES} row has start records, not {self.state}")
-        if self.state in FIXED and not self.fix:
-            raise ValueError(f"a {self.state} row needs a fix: {self.subject} {self.detail}")
-        if self.needs_agent and self.state != BASE_RED:
-            raise ValueError(f"only a {BASE_RED} row says itself whether it needs an agent, not {self.state}")
-        if self.heads and self.state != "PRS_OPEN":
-            raise ValueError(f"only a PRS_OPEN row has heads, not {self.state}")
-        if self.report_only and self.state != "FEEDBACK_DUE":
-            raise ValueError(f"only a FEEDBACK_DUE row is report-only by its level, not {self.state}")
-        if self.expedite and self.state not in EXPEDITABLE:
-            raise ValueError(f"a {self.state} row is never expedite")
-
-    @property
-    def action(self) -> bool:
-        """Whether the row needs action, so the watch exits 1"""
-        return self.state in ACTION and not self.report_only
-
-    @property
-    def agent(self) -> bool:
-        """Whether the row needs an agent: --json's "agent", and the gate's Finding.agent"""
-        return (self.state in AGENT and not self.report_only) or self.needs_agent
-
-    def text(self) -> str:
-        return row_text(self.state, self.subject, self.detail, self.fix)
-
-    def json(self) -> dict[str, Any]:
-        found: dict[str, Any] = {
-            "state": self.state,
-            "subject": self.subject,
-            "detail": self.detail,
-            "agent": self.agent,
-            "fix": self.fix,
-        }
-        if self.heads:
-            found["heads"] = {str(number): sha for number, sha in self.heads}
-        if self.expedite:
-            found["expedite"] = True
-        if self.impact is not None:
-            found["impact"] = [[number, held] for number, held in self.impact]
-        if self.start:
-            found["start"] = {str(number): record.json() for number, record in self.start}
-        return found
-
-
-def row_text(state: str, subject: str, detail: str, fix: str | None) -> str:
-    """A row as the table prints it: its fix on a line of its own, unless the detail ends with it"""
-    line = f"{state:<14} {subject:<16} {detail}"
-    if fix is None or detail.endswith(fix):
-        return line
-    return f"{line}\n{FIX_INDENT}fix: {fix}"
 
 
 def marketplace_release(text: str) -> str:
@@ -1521,7 +1329,7 @@ def pinned_run(cmd: list[str], execute: Callable[[list[str]], subprocess.Complet
     return checked(cmd, proc)
 
 
-def pypi_wait_row(version: str, what: str) -> Row:
+def pypi_wait_row(version: str, what: str) -> WatchRow:
     """PYPI_WAIT: the reads the pinned CLI owed this pass, in place of their rows (#597). Report
     only, never an agent's: the next pass reads them once PyPI serves the release. The fix is
     doctor's and status's for a version PyPI doesn't serve, the release's publish.yml run"""
@@ -1533,7 +1341,7 @@ def pypi_wait_row(version: str, what: str) -> Row:
     return Row("PYPI_WAIT", f"shipmill=={version}", f"waits for PyPI; not read: {what}", fix)
 
 
-def merged_waits(rows: list[Row]) -> list[Row]:
+def merged_waits(rows: list[WatchRow]) -> list[WatchRow]:
     """The rows with one PYPI_WAIT row per version, where its first stood, naming every read"""
     waits: dict[str, list[str]] = {}
     for row in rows:
@@ -1627,7 +1435,7 @@ def failed_run(runs: list[Run]) -> Run | None:
 
 def bot_rows(
     runs: list[Run], due: Due | None, now: dt.datetime, grace: dt.timedelta, name: str, repo: str
-) -> list[Row]:
+) -> list[WatchRow]:
     """Classify the bot from its recent runs, newest first, and a planned due release"""
     rows = []
     failed = failed_run(runs)
@@ -1642,7 +1450,7 @@ def bot_rows(
     return rows or [Row("BOT_OK", name, "")]
 
 
-def work_branch_rows(branches: dict[str, str], runs: list[Run], workflow: str, repo: str) -> list[Row]:
+def work_branch_rows(branches: dict[str, str], runs: list[Run], workflow: str, repo: str) -> list[WatchRow]:
     """Each work branch on origin (name to commit) while none of the workflow's unfinished
     runs (fetch_unfinished) is queued or in progress: no run owns it, so it stops every
     later run. Its fix is the watch's repair, which checks the owners again before it
@@ -1743,7 +1551,7 @@ def planned_release(
     return Due(str(decision["reason"]), lane)
 
 
-def plan_failed_row(failed: PlanFailed, workflow: str, repo_dir: Path, branch: str, tool: str | None) -> Row:
+def plan_failed_row(failed: PlanFailed, workflow: str, repo_dir: Path, branch: str, tool: str | None) -> WatchRow:
     """The plan's failure as the bot's row: its error line, and the same plan run in the
     checkout, which shows the error once the checkout is at origin's default branch"""
     checkout = shlex.quote(str(repo_dir))
@@ -1753,7 +1561,7 @@ def plan_failed_row(failed: PlanFailed, workflow: str, repo_dir: Path, branch: s
 
 def bot_plan(
     repo: str, repo_dir: Path, policy: Path, branch: str, tool: str | None, workflow: str, execute: Spawn = spawn
-) -> tuple[Due | None, list[Row]]:
+) -> tuple[Due | None, list[WatchRow]]:
     """The planned release, or the plan's failure as a row read as no release due, so the
     watch goes on to the issues and pull requests (#276); PyPI's wait for the pinned shipmill is
     its PYPI_WAIT row, read the same way (#597)"""
@@ -1787,7 +1595,7 @@ def milestone_lanes(text: str, policy: Path) -> bool:
 MILESTONE_STATES = ("MILESTONE_WAITING", "MILESTONE_OVERTAKEN", "MILESTONE_RELEASED", "MILESTONE_MISSING")
 
 
-def milestone_rows(text: str) -> list[Row]:
+def milestone_rows(text: str) -> list[WatchRow]:
     """`shipmill milestones --json`'s rows (#475, spec 022): MILESTONE_WAITING, report only,
     and MILESTONE_OVERTAKEN, an action whose fix is the rename; spec 068's MILESTONE_RELEASED,
     an action whose fix is the close, and MILESTONE_MISSING, reported with the create, the
@@ -1839,7 +1647,7 @@ def milestone_item(item: dict[str, Any]) -> bool:
 
 def milestones(
     repo_dir: Path, policy: Path, tool: str | None, execute: Callable[[list[str]], str] = pinned_run
-) -> list[Row]:
+) -> list[WatchRow]:
     """Spec 022's milestone rows of the checkout's repository, from `shipmill milestones`, run
     only when a lane of its config sets milestone = true; none and nothing run otherwise. The
     PYPI_WAIT row stands in their place while PyPI doesn't serve the pinned shipmill (#597)"""
@@ -1931,7 +1739,7 @@ def publish_row(
     *,
     repo: str,
     runs_on: Callable[[str], list[Run]],
-) -> Row:
+) -> WatchRow:
     """A version tag against PyPI; first is the package's earliest upload there, and a tag
     created before it was cut before the repo published, so its absence needs no repair.
     runs_on reads the runs on a tag, newest first, only for a NOT_PUBLISHED row's fix"""
@@ -2283,7 +2091,7 @@ def current_deployment(deployments: list[Deployment], statuses_of: Callable[[int
     return None
 
 
-def operate_rows(runs: list[Run], caller: str, repo: str) -> list[Row]:
+def operate_rows(runs: list[Run], caller: str, repo: str) -> list[WatchRow]:
     failed = failed_run(runs)
     if failed is not None:
         return [Row("OPERATE_FAILED", caller, f"{failed.conclusion}: {failed.url}", rerun_fix(repo, failed.url))]
@@ -2304,7 +2112,7 @@ def operate_idle(caller: tuple[str, bool] | None, runs: list[Run], now: dt.datet
     return None
 
 
-def unhealthy_row(env: str, current: Current | None, now: dt.datetime) -> Row | None:
+def unhealthy_row(env: str, current: Current | None, now: dt.datetime) -> WatchRow | None:
     ours = [s for s in current.statuses if s.description.startswith(HEALTH_PREFIX)] if current else []
     if current is None or not ours or ours[-1].state != "failure":
         return None
@@ -2320,7 +2128,7 @@ def proposal_issues(labelled: list[Issue], search: Callable[[], list[Issue]]) ->
     return labelled + [i for i in search() if i.number not in seen]
 
 
-def proposal_rows(issues: list[Issue], caller: str, held: bool, repo: str) -> list[Row]:
+def proposal_rows(issues: list[Issue], caller: str, held: bool, repo: str) -> list[WatchRow]:
     """The open proposal issues shipmill operate opens for a deploy that waits on approval,
     read from the `propose deploy=` and `tag` pairs their bodies open with (spec 160); the fix is
     the detail's approve command, naming the repo. The environment comes from the issue's body,
@@ -2380,7 +2188,7 @@ def unpromoted_row(
     command: str,
     now: dt.datetime,
     fix: str,
-) -> Row | None:
+) -> WatchRow | None:
     """A `from` environment that operate would promote, or propose promoting, now if it ran:
     its source baked a release, the environment is behind it and never tried it, and its
     deploy autonomy isn't observe. With operate running, its proposal issue or its deploy is
@@ -2409,7 +2217,7 @@ def unpromoted_row(
     return Row("PROMOTION_DUE", env.name, f"{would}, but {idle}; {command}", fix)
 
 
-def incident_rows(issues: list[Issue], label: str, now: dt.datetime, repo: str) -> list[Row]:
+def incident_rows(issues: list[Issue], label: str, now: dt.datetime, repo: str) -> list[WatchRow]:
     """INCIDENT_OPEN per open issue with the label. One whose body opens with no `incident` pair
     is noted so (spec 160 D3): shipmill operate doesn't read it, so an incident it opened before
     spec 160 neither stops a second incident nor a second rollback; close it once resolved"""
@@ -2442,7 +2250,7 @@ def postmortem_named(texts: list[str], repo: str) -> set[int]:
     return named
 
 
-def postmortem_rows(issues: list[Issue], label: str, texts: list[str], repo: str, now: dt.datetime) -> list[Row]:
+def postmortem_rows(issues: list[Issue], label: str, texts: list[str], repo: str, now: dt.datetime) -> list[WatchRow]:
     """A closed incident that no postmortem names; an open one isn't due yet, and one closed
     as not planned or as a duplicate was no incident"""
     named = postmortem_named(texts, repo)
@@ -2496,7 +2304,7 @@ def postmortem_texts(repo: str, branch: str, read: Callable[[list[str]], str] = 
     return texts
 
 
-def hold_rows(issues: list[Issue], now: dt.datetime, repo: str) -> list[Row]:
+def hold_rows(issues: list[Issue], now: dt.datetime, repo: str) -> list[WatchRow]:
     """The open holds; the fix is the person's decision to lift one (D-15), never an agent's"""
     return [
         Row(
@@ -2639,12 +2447,12 @@ def opportunity(repo: str, number: int, item: object, bot_login: str | None) -> 
     return Opportunity(number, counted, milestone is not None, due, len(states), states.count("OPEN"), outcome)
 
 
-def class_rows(opportunities: list[Opportunity], now: dt.datetime) -> list[Row]:
+def class_rows(opportunities: list[Opportunity], now: dt.datetime) -> list[WatchRow]:
     """S-070-2, S-070-11, S-070-12: the classes that wait on the maintainer's choice, each an
     action but never an agent's, since no session makes that choice: CLASS_CONFLICT for both
     labels, and for a fixed date FIXED_DATE_NO_DATE without a due date, FIXED_DATE_AT_RISK when it
     is AT_RISK_DAYS away or fewer, or past, while a sub-issue is open or none was filed"""
-    rows: list[Row] = []
+    rows: list[WatchRow] = []
     today = now.astimezone(dt.UTC).date()
     for o in sorted(opportunities, key=lambda o: o.number):
         subject = f"#{o.number}"
@@ -2664,7 +2472,7 @@ def class_rows(opportunities: list[Opportunity], now: dt.datetime) -> list[Row]:
     return rows
 
 
-def service_rows(repo: str, bot_login: str | None, now: dt.datetime) -> list[Row]:
+def service_rows(repo: str, bot_login: str | None, now: dt.datetime) -> list[WatchRow]:
     """The class rows of the open accepted opportunities; the label events, milestones, and
     sub-issues are read only for those carrying a class label"""
     numbers = classed(fetch_issues(repo, "--label", OPPORTUNITY_LABEL, "--label", PLANNED_LABEL))
@@ -2672,7 +2480,6 @@ def service_rows(repo: str, bot_login: str | None, now: dt.datetime) -> list[Row
 
 
 # the rows of tiers 3 and 6 an expedite outcome's issue or pull request can be in (S-070-3)
-EXPEDITABLE = frozenset({"LAND_DUE", "PRS_OPEN", "AGENT_DRAFT", "ISSUES"})
 BY_PULL = frozenset({"LAND_DUE", "PRS_OPEN", "AGENT_DRAFT"})  # rows naming pull requests, not issues
 CLOSING_FIRST = 50  # the issues a pull request closes, read for whether one is an expedite outcome's
 
@@ -2722,7 +2529,7 @@ def closing_issues(
     return found
 
 
-def listed_numbers(row: Row) -> tuple[str, list[int]] | None:
+def listed_numbers(row: WatchRow) -> tuple[str, list[int]] | None:
     """An expeditable row's issues or pull requests, with the prefix its detail keeps: an ISSUES
     row's `STATE ` and its `#N ...`, PRS_OPEN's and AGENT_DRAFT's `#N ...`, LAND_DUE's subject.
     None for a row of any other shape, as SPEC_UNSPLIT's, which names a spec"""
@@ -2736,11 +2543,13 @@ def listed_numbers(row: Row) -> tuple[str, list[int]] | None:
     return (f"{head} " if head else "", [int(w[1:]) for w in words])
 
 
-def expedite_marked(rows: list[Row], issues: frozenset[int], closing: Mapping[int, frozenset[int]]) -> list[Row]:
+def expedite_marked(
+    rows: list[WatchRow], issues: frozenset[int], closing: Mapping[int, frozenset[int]]
+) -> list[WatchRow]:
     """S-070-3: each row of tier 3 or 6 cut in two, an expedite row naming the issues of an
     expedite outcome (issues) or the pull requests closing one (closing), and the row of the
     others, which stays as it was; a row naming none stays whole, and every other row as it is"""
-    marked: list[Row] = []
+    marked: list[WatchRow] = []
     for row in rows:
         listed = listed_numbers(row) if row.state in EXPEDITABLE else None
         if listed is None:
@@ -2767,8 +2576,8 @@ def expedite_marked(rows: list[Row], issues: frozenset[int], closing: Mapping[in
 
 
 def tier_expedite(
-    args: argparse.Namespace, text: str | None, rows: list[Row], read: Callable[[list[str]], str] = run
-) -> list[Row]:
+    args: argparse.Namespace, text: str | None, rows: list[WatchRow], read: Callable[[list[str]], str] = run
+) -> list[WatchRow]:
     """A tier 3 or 6 read's rows with S-070-3's expedite rows marked, for a config with [agents]
     (spec 070's classes need one); the closing issues are read only with an expedite outcome and
     a pull request row"""
@@ -2784,7 +2593,7 @@ def tier_expedite(
     return expedite_marked(rows, issues, closing)
 
 
-def ordered(rows: list[Row]) -> list[Row]:
+def ordered(rows: list[WatchRow]) -> list[WatchRow]:
     """Incidents and holds first, the rest in the order found"""
     return sorted(rows, key=lambda r: LEAD.index(r.state) if r.state in LEAD else len(LEAD))
 
@@ -2858,7 +2667,7 @@ def operate_start(caller: tuple[str, bool] | None, repo: str, repo_dir: Path) ->
     return "write one with `shipmill init --operate`, then run it once", fix
 
 
-def deployments_forbidden_row(repo: str, unread: list[str]) -> Row:
+def deployments_forbidden_row(repo: str, unread: list[str]) -> WatchRow:
     """DEPLOYMENTS_FORBIDDEN (#973): one notice per repo naming the environments whose
     deployments GitHub refused the token's App (no deployments: read), so their UNHEALTHY and
     PROMOTION_DUE rows weren't read this pass; never an action nor an agent's"""
@@ -2873,7 +2682,7 @@ def deployments_forbidden_row(repo: str, unread: list[str]) -> Row:
 
 def operations_rows(
     repo: str, repo_dir: Path, envs: list[Environment], held: bool, label: str, now: dt.datetime
-) -> list[Row]:
+) -> list[WatchRow]:
     caller = operate_caller(repo_dir)
     runs = fetch_runs(repo, caller[0]) if caller else []
     rows = operate_rows(runs, caller[0], repo) if caller else []
@@ -2956,7 +2765,7 @@ def reply_time(comments: Comments, bot_login: str | None) -> dt.datetime | None:
 class Upgrades:
     """What the open shipmill-upgrade issues add to the report (spec 014)"""
 
-    rows: list[Row]  # UPGRADE_PENDING, one per issue an agent session takes up now
+    rows: list[WatchRow]  # UPGRADE_PENDING, one per issue an agent session takes up now
     waiting: list[int]  # labelled needs-decision, the question with no trusted reply yet
     owned: frozenset[int]  # every upgrade issue: the watch reads it here, never as triage's work
 
@@ -3015,7 +2824,7 @@ def upgrade_rows(
     "relay not counted: <reason>; ask again"), open the pull request (act), or ask. The id comes from the
     pair only; the fix never holds issue text (D-16). An unread one (unread_upgrade) is owned and
     has no row, since nothing says which upgrade it proposes"""
-    rows: list[Row] = []
+    rows: list[WatchRow] = []
     waiting: list[int] = []
     owned: set[int] = set()
     fix = skill_fix("github-ship-watch", repo)
@@ -3086,7 +2895,7 @@ def triage_directions(triage: str) -> frozenset[int]:
 class Direction:
     """What a repo's direction adds to the report (spec 034)"""
 
-    rows: list[Row]  # DIRECTION_MISSING and DIRECTION_PENDING
+    rows: list[WatchRow]  # DIRECTION_MISSING and DIRECTION_PENDING
     declined: int | None = None  # the newest closed direction issue, a decline, when none is open
 
 
@@ -3489,7 +3298,7 @@ def land_queue(
     tool: str | None = None,
     execute: Callable[[list[str]], str] = pinned_run,
     read: Callable[[list[str]], str] = run,
-) -> tuple[Queue | None, list[Row]]:
+) -> tuple[Queue | None, list[WatchRow]]:
     """The queue, for a config with [land.window] and an open non-draft pull request carrying
     its queued_label; `shipmill window` and the label events are read only then. The PYPI_WAIT
     row stands in its place while PyPI doesn't serve the pinned shipmill (#597)"""
@@ -3512,7 +3321,7 @@ def utc_stamp(moment: dt.datetime) -> str:
     return moment.astimezone(dt.UTC).strftime("%Y-%m-%d %H:%M UTC")
 
 
-def land_rows(queue: Queue, numbers: Sequence[int], repo: str) -> list[Row]:
+def land_rows(queue: Queue, numbers: Sequence[int], repo: str) -> list[WatchRow]:
     """S-056-9, S-056-10: the queued pull requests, oldest first by when queued_label was last
     added; while the window is open and next_merge is now or earlier, the oldest is LAND_DUE (an
     action, the landing session's), and each other one LAND_QUEUED, report only, with why it waits.
@@ -3557,7 +3366,7 @@ def intake(
     hold_states: HoldStates | None = None,
     queue: Queue | None = None,
     maintainers: Container[str] = frozenset(),
-) -> list[Row]:
+) -> list[WatchRow]:
     """The intake rows from triage_state.py's exit code and --json lines, and the open pull
     requests (number, isDraft, isCrossRepository, labels, headRefOid, assignees, author). Each pull
     request is UNTRUSTED (with trusted_only, a head in a fork), else waiting on a decision
@@ -3992,10 +3801,10 @@ def intake_rows(
     now: dt.datetime,
     directions: frozenset[int] = frozenset(),
     read: Callable[[list[str]], str] = run,
-    queue_of: Callable[[list[dict[str, Any]]], tuple[Queue | None, list[Row]]] | None = None,
+    queue_of: Callable[[list[dict[str, Any]]], tuple[Queue | None, list[WatchRow]]] | None = None,
     reads: IntakeReads | None = None,
     maintainers: Container[str] = frozenset(),
-) -> list[Row]:
+) -> list[WatchRow]:
     """The intake rows from triage_run's exit code and lines, the open pull requests, and the
     closed and merged ones labelled decided and updated in the veto window (spec 030);
     land is the effective [autonomy] land level, None without [agents]; directions are the
@@ -4029,7 +3838,7 @@ class IntakeReads:
     closed: list[dict[str, Any]]
     comments: dict[int, Comments]
     queue: Queue | None
-    waits: list[Row]
+    waits: list[WatchRow]
 
 
 def intake_reads(
@@ -4038,7 +3847,7 @@ def intake_reads(
     trusted_only: bool,
     now: dt.datetime,
     read: Callable[[list[str]], str] = run,
-    queue_of: Callable[[list[dict[str, Any]]], tuple[Queue | None, list[Row]]] | None = None,
+    queue_of: Callable[[list[dict[str, Any]]], tuple[Queue | None, list[WatchRow]]] | None = None,
 ) -> IntakeReads:
     """The open pull requests, the closed and merged ones labelled decided in the veto window,
     and the comments of every pull request intake may ask about, a labelled open one or a
@@ -4183,7 +3992,9 @@ def held_on(lines: list[dict[str, Any]], repo: str, pulls: list[int]) -> bool:
     )
 
 
-def spec_rows(repo: str, repo_dir: Path, branch: str, triage: str, read: Callable[[list[str]], str] = run) -> list[Row]:
+def spec_rows(
+    repo: str, repo_dir: Path, branch: str, triage: str, read: Callable[[list[str]], str] = run
+) -> list[WatchRow]:
     """SPEC_UNSPLIT (spec 053): one ISSUES row per spec at origin/<branch> that is approved,
     lists no build issue, and that no open issue follows: none links its file in its body, and
     none reads BLOCKED or UNBLOCKED on the pull request that added it. The pull request is read
@@ -4194,7 +4005,7 @@ def spec_rows(repo: str, repo_dir: Path, branch: str, triage: str, read: Callabl
         return []
     lines = [json.loads(line) for line in triage.splitlines()]
     linked = linked_specs(lines)
-    rows: list[Row] = []
+    rows: list[WatchRow] = []
     for path, spec in candidates:
         if path in linked:
             continue
@@ -4214,7 +4025,7 @@ def spec_rows(repo: str, repo_dir: Path, branch: str, triage: str, read: Callabl
 class Plans:
     """What intake_state.py --plans's plan rows add to the report"""
 
-    rows: list[Row]  # PLANS, one row for every plan state that needs a session
+    rows: list[WatchRow]  # PLANS, one row for every plan state that needs a session
     untrusted: frozenset[int]  # with trusted_only, the open plan issues the --bot-login didn't open
 
 
@@ -4451,7 +4262,7 @@ def plans_rows(text: str, repo: str, bot_login: str | None = None, trusted_only:
     return Plans(rows, frozenset(untrusted))
 
 
-def plans_waiting(text: str, repo: str, bot_login: str | None = None, trusted_only: bool = False) -> list[Row]:
+def plans_waiting(text: str, repo: str, bot_login: str | None = None, trusted_only: bool = False) -> list[WatchRow]:
     """#1680: PLAN_OPEN from intake_state.py --plans --json's lines, the plan issues it reads
     PLAN_OPEN, as #N, whose answer is the maintainer's: fleet.py queue's PLAN items. Report-only:
     no action and no agent's, so no session starts for a plan only the maintainer answers; the sweep
@@ -4479,7 +4290,7 @@ def plans_waiting(text: str, repo: str, bot_login: str | None = None, trusted_on
     return [Row(PLAN_OPEN, repo, " ".join(waiting), PLAN_OPEN_FIX)] if waiting else []
 
 
-def plans_filed(text: str, repo: str, bot_login: str | None = None, trusted_only: bool = False) -> list[Row]:
+def plans_filed(text: str, repo: str, bot_login: str | None = None, trusted_only: bool = False) -> list[WatchRow]:
     """#1724: PLAN_FILED from intake_state.py --plans --json's lines, the accepted plans it reads
     PLAN_FILED whose note names kept items of this repo with another parent (D-114: named, never
     the plan's sub-issues), each `#N(another parent: #a, #b)`, trusted as plans_waiting trusts a
@@ -4506,7 +4317,7 @@ def plans_filed(text: str, repo: str, bot_login: str | None = None, trusted_only
     return [Row(PLAN_FILED, repo, "; ".join(filed))] if filed else []
 
 
-def item_states(text: str, repo: str, bot_login: str | None = None, trusted_only: bool = False) -> list[Row]:
+def item_states(text: str, repo: str, bot_login: str | None = None, trusted_only: bool = False) -> list[WatchRow]:
     """S-106-25: from intake_state.py --plans --goals --projects --json's lines, the rows a
     goal's, a plan's, and a project head's condition is read from (plans_open reads PLAN_STATE's
     waiting plans, S-149-8; the --item and --open-items reads went with D-205), each part a
@@ -4648,7 +4459,7 @@ def goal_reports(text: str) -> list[dict[str, Any]]:
     return [row for row in map(goal_report_line, text.splitlines()) if row is not None]
 
 
-def goals_row(text: str, repo: str) -> list[Row]:
+def goals_row(text: str, repo: str) -> list[WatchRow]:
     """S-110-3: GOALS from intake_state.py --plans --goals --json's lines, one `; `-separated
     entry per goal in the direction's order: `G-n <status>`, ` (<value_text>)` when it has one,
     `, <K> weeks` when met_weeks is above 0, `, <state>` from the goal's spec 106 row in the
@@ -4731,7 +4542,7 @@ def proposed_titles(repo: str, bot_login: str | None, read: Callable[[list[str]]
 
 def direction_due_rows(
     text: str, repo: str, bot_login: str | None = None, read: Callable[[list[str]], str] = run
-) -> list[Row]:
+) -> list[WatchRow]:
     """S-110-6, S-110-7: DIRECTION_DUE, `G-1 met for 4 weeks; G-6 stalled for 3 weeks`, each due
     goal (due_goals) but one already proposed: either of its two titles (direction_titles)
     among proposed_titles, read once and only when a goal is due. An action and an agent's: the
@@ -4749,7 +4560,7 @@ def direction_due_rows(
 
 def measure_rows(
     text: str, repo: str, bot_login: str | None, host: bool, read: Callable[[list[str]], str] = run
-) -> list[Row]:
+) -> list[WatchRow]:
     """Spec 110's rows from the one intake_state.py --plans --goals run of a checkout with
     docs/product.md: GOALS in the full report alone (host), never in a --tier or --sweep read
     (S-110-4), then DIRECTION_DUE from the lines given. A --tier or --sweep read runs intake
@@ -4765,7 +4576,7 @@ def measure_rows(
 class Feedback:
     """What intake_state.py --json's feedback lines add to the report (spec 074)"""
 
-    rows: list[Row]  # SPEC_DUE and FEEDBACK_DUE, at most one of each per repo
+    rows: list[WatchRow]  # SPEC_DUE and FEEDBACK_DUE, at most one of each per repo
     untrusted: frozenset[int]  # with trusted_only, the outsiders' requests and opportunities
 
 
@@ -4917,7 +4728,7 @@ def chain_starts(repo: str, triage: str) -> list[str]:
     return [f"{repo}#{n}" for n in sorted(numbers)]
 
 
-def chain_no_gate_rows(shown: object) -> list[Row]:
+def chain_no_gate_rows(shown: object) -> list[WatchRow]:
     """CHAIN_NO_GATE, one row per item `chains.py show --json` marks NO_GATE that is linked to
     another item: one that waits on nothing and that nothing waits on is in no chain. The
     reference is GitHub's own spelling of the item (chains.py reads it from the forge), checked
@@ -4941,7 +4752,7 @@ def chain_no_gate_rows(shown: object) -> list[Row]:
     return rows
 
 
-def chain_cycle_rows(repo: str, shown: object) -> list[Row]:
+def chain_cycle_rows(repo: str, shown: object) -> list[WatchRow]:
     """CHAIN_CYCLE (spec 041), one row per distinct loop `chains.py show --json` gives a row
     in "cycle" with an item outside the repo: triage_state.py reads only the repo's own
     issues, so it never sees that cycle. A loop wholly in the repo gets none, since its
@@ -5001,7 +4812,7 @@ def whole(item: dict[str, Any], key: str, ref: str, nullable: bool = False) -> i
     return value
 
 
-def chain_stalled_rows(shown: object) -> list[Row]:
+def chain_stalled_rows(shown: object) -> list[WatchRow]:
     """CHAIN_STALLED (spec 086), one report-only row per head `chains.py show --json` gives
     idle STALL_DAYS or more: an open issue (its idle_days not null) holding one or more,
     whose waiting_for is neither items nor cycle. The row is built from the checked
@@ -5028,7 +4839,7 @@ def chain_stalled_rows(shown: object) -> list[Row]:
     return rows
 
 
-def chain_unreadable_row(repo: str, starts: list[str], error: str) -> Row:
+def chain_unreadable_row(repo: str, starts: list[str], error: str) -> WatchRow:
     """CHAIN_UNREADABLE: the chain walk failed (a gh error, an issue past a page of labels or
     relations, a config it can't parse), so the chains weren't checked; the rest of the
     watch stands. The subject is the item the error's first line names, checked as
@@ -5049,7 +4860,7 @@ def chain_rows(
     bot_login: str | None = None,
     execute: Callable[[list[str]], subprocess.CompletedProcess[str]] = capture,
     stalled: bool = False,
-) -> list[Row]:
+) -> list[WatchRow]:
     """The CHAIN_NO_GATE and CHAIN_CYCLE rows of the chains the repo's open issues belong to,
     and with stalled (the full report only, spec 086) the CHAIN_STALLED rows: one chains.py
     show over all of them, which reads each item once and each repo's config once, and never
@@ -5081,7 +4892,7 @@ UPSTREAM_ACTION = ("ROUTE_DUE", "ANSWERED", "CLOSE_DUE", "VERIFY_DUE", "CHECK_FA
 UPSTREAM_STATES = frozenset({*UPSTREAM_ACTION, "ASKED", "ROUTED", "UNTRUSTED"})
 
 
-def upstream_unreadable_row(repo: str, repo_dir: Path, error: str) -> Row:
+def upstream_unreadable_row(repo: str, repo_dir: Path, error: str) -> WatchRow:
     """UPSTREAM_UNREADABLE: upstream_state.py failed (a gh error, a `shipmill gh --product`
     refusal, a config it refuses), so the reports weren't read; the rest of the watch stands,
     as for CHAIN_UNREADABLE. The detail is the error's first line; the fix reruns the script in
@@ -5092,7 +4903,7 @@ def upstream_unreadable_row(repo: str, repo_dir: Path, error: str) -> Row:
     return Row("UPSTREAM_UNREADABLE", repo, first, fix)
 
 
-def upstream_report_rows(repo: str, code: int, text: str) -> list[Row]:
+def upstream_report_rows(repo: str, code: int, text: str) -> list[WatchRow]:
     """UPSTREAM_DUE (the reports the coordinator routes, takes the answer of, closes, or
     runs or follows up the ## Check of, spec 042),
     UPSTREAM_ASKED (a question the maintainer owes), and UPSTREAM_UNTRUSTED (reports by an
@@ -5126,7 +4937,7 @@ def upstream_report_rows(repo: str, code: int, text: str) -> list[Row]:
     return rows
 
 
-def upstream_rows(repo: str, repo_dir: Path, bot_login: str | None = None, execute: Spawn = spawn) -> list[Row]:
+def upstream_rows(repo: str, repo_dir: Path, bot_login: str | None = None, execute: Spawn = spawn) -> list[WatchRow]:
     """The upstream report rows of a home repo, a checkout whose config has [product] repos:
     one upstream_state.py run in the checkout, where it reads the config and the product's
     token. A run that fails is one UPSTREAM_UNREADABLE row instead, never the watch's exit 2;
@@ -5153,7 +4964,7 @@ def coordinator_rows(
     repo_dir: Path,
     bot_login: str | None = None,
     execute: Spawn = spawn,
-) -> list[Row]:
+) -> list[WatchRow]:
     """The upstream report rows when the config (its text, None without one) has [product]
     repos, the home repo's coordinator (spec 038); none, and no upstream_state.py run, without"""
     if text is None or policy is None or product_repos(text, policy) is None:
@@ -5164,7 +4975,7 @@ def coordinator_rows(
 # -- agents --------------------------------------------------------------------------------
 
 
-def triage_mode_row(text: str, policy: Path, declined: int | None = None, held: bool = False) -> Row:
+def triage_mode_row(text: str, policy: Path, declined: int | None = None, held: bool = False) -> WatchRow:
     """The agent stages' effective levels under the hold (held), each with its source as
     `shipmill autonomy` reads it (spec 040), then the config's other [agents] keys as the
     config sets them, less the prompt, whose words are not the levels, and the deprecated prs,
@@ -5181,7 +4992,7 @@ def triage_mode_row(text: str, policy: Path, declined: int | None = None, held: 
     return Row("TRIAGE_MODE", "[agents]", "; ".join(said))
 
 
-def gate_app_rows(table: dict[str, str] | None) -> list[Row]:
+def gate_app_rows(table: dict[str, str] | None) -> list[WatchRow]:
     """D-98 (superseding D-19): the [agents] table (agents_table's) configures a gate without an
     App, which only a person connects, unless identity records the owner's choice: "host" reads
     no row, and "none" says the gate's sessions stop at their first write, as setup's
@@ -5355,7 +5166,7 @@ def gh_writer(repo_dir: Path) -> list[str]:
     return [*shipmill_cli(), "--repo", str(top), "gh"]
 
 
-def session_rows(text: str, repo: str, repo_dir: Path, now: dt.datetime) -> list[Row]:
+def session_rows(text: str, repo: str, repo_dir: Path, now: dt.datetime) -> list[WatchRow]:
     """`claude agents --json`'s sessions working the repo: the gate's, by name, and any whose
     folder is in the checkout"""
     try:
@@ -5388,7 +5199,7 @@ def gate_label(repo: str) -> str:
 
 def loop_row(
     label: str, plist: dict[str, object] | None, printed: str | None, log: str | None, now: dt.datetime
-) -> Row:
+) -> WatchRow:
     """The gate's launchd job: from its plist, `launchctl print` (None when not loaded), and
     its log's text (None without a log)"""
     if plist is None:
@@ -5423,7 +5234,7 @@ def gate_plist(repo: str, home: Path | None = None) -> dict[str, object] | None:
     return found
 
 
-def live_rows(repo: str, repo_dir: Path, now: dt.datetime) -> list[Row]:
+def live_rows(repo: str, repo_dir: Path, now: dt.datetime) -> list[WatchRow]:
     """The sessions working the repo on this host, or HOST_UNKNOWN without claude on PATH"""
     claude = on_path("claude")
     if claude is None:
@@ -5431,7 +5242,7 @@ def live_rows(repo: str, repo_dir: Path, now: dt.datetime) -> list[Row]:
     return session_rows(run([claude, "agents", "--json"]), repo, repo_dir, now)
 
 
-def agent_rows(repo: str, repo_dir: Path, now: dt.datetime, home: Path | None = None) -> list[Row]:
+def agent_rows(repo: str, repo_dir: Path, now: dt.datetime, home: Path | None = None) -> list[WatchRow]:
     """The sessions and, on a Mac, the gate's launchd job and the host's gate jobs whose
     checkout is gone; what this host can see, its jobs under home (default: the home folder)"""
     return [*live_rows(repo, repo_dir, now), *launchd_rows(repo, now, home), *gate_checkout_rows(home)]
@@ -5445,7 +5256,7 @@ def launchctl_print(label: str) -> str | None:
     return proc.stdout if proc.returncode == 0 else None
 
 
-def launchd_rows(repo: str, now: dt.datetime, home: Path | None = None) -> list[Row]:
+def launchd_rows(repo: str, now: dt.datetime, home: Path | None = None) -> list[WatchRow]:
     """On a Mac, the gate's launchd job and whether its sessions die; nothing elsewhere. home:
     gate_plist's"""
     if sys.platform != "darwin":
@@ -5467,7 +5278,7 @@ def gate_decisions(log: str) -> list[str]:
     return [line for line in lines if GATE_DECISION.match(line)]
 
 
-def dead_rows(label: str, log: str | None, log_path: str | None) -> list[Row]:
+def dead_rows(label: str, log: str | None, log_path: str | None) -> list[WatchRow]:
     """#500: GATE_SESSIONS_DEAD when the gate log's last decision is SESSION_DEAD, the gate's
     sessions ending right after they start (a run of them in a row when it says so). The fix is
     the one the gate wrote last on the line when it is `claude auth login`, a token file's
@@ -5493,18 +5304,6 @@ def dead_rows(label: str, log: str | None, log_path: str | None) -> list[Row]:
     else:
         fix = f"launchctl print gui/{os.getuid()}/{label}"
     return [Row("GATE_SESSIONS_DEAD", label, line[len(SESSION_DEAD) :], fix)]
-
-
-HANDED = "handed.json"  # shipmill's walk.HANDED: the gate's hands, in its state directory (spec 046, 061)
-# shipmill's walk.HAND_KEYS, PULL_KEYS, and SUBJECT_KEY: a hand's fields, and a subject's key `<kind> #<N>`
-HAND_KEYS = frozenset({"session", "at"})
-PULL_KEYS = frozenset({"head", "rollup"})
-SUBJECT_KEY = re.compile(r"[A-Z][A-Z_]*(?: [A-Z][A-Z_]*)? #\d+")
-# shipmill's walk.End: how a hand's session ended (spec 089, spec 095, #2493)
-ENDS = ("ok", "limit", "auth", "error", "github_limit", "disk", "no_github", "network")
-HAND_EXTRA = frozenset({"idle", "waits", "wake", "ended", "errors", "until"})  # walk.HAND_EXTRA; errors, until: backoff
-# shipmill's walk.WAITED: the item an idle hand waits on, `<owner/repo>#<N>` (spec 092)
-WAITED_ITEM = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/[A-Za-z0-9._-]+#[1-9]\d*")
 
 
 def gate_state(folder: Path) -> Path | None:
@@ -5533,75 +5332,18 @@ def moment_of(value: object) -> dt.datetime | None:
     return when if when is not None and when.tzinfo is not None else None
 
 
-@dataclass(frozen=True)
-class IdleHand:
-    """An idle hand of handed.json as GATE_IDLE reads it: its session, its at in UTC, the item
-    its waits names (`<owner/repo>#<N>`, None without), and whether it carries wake (spec 092)"""
-
-    session: str
-    at: dt.datetime
-    waits: str | None
-    wake: bool
-
-    def ending(self, idle_days: int) -> str:
-        """Spec 092 (S-092-14): what the row says after its `<age> ago): `. A hand with waits
-        waits on that item; one with wake was handed after idle_days and wrote nothing; one
-        that will be due is handed again idle_days after its at. With idle_days 0 and no waits,
-        spec 061's words (S-061-20)"""
-        waits = "waits for a change" if self.waits is None else f"waits on {self.waits}"
-        if idle_days and self.wake:
-            return f"session {self.session}, handed it after {idle_days} d idle, wrote nothing on it; {waits}"
-        if idle_days and self.waits is None:
-            again = self.at + dt.timedelta(days=idle_days)
-            waits += f", or is handed again {again:%Y-%m-%d %H:%M} UTC to name what it waits on"
-        return f"session {self.session} wrote nothing on it; {waits}"
-
-
-def idle_hand(path: Path, key: object, entry: object) -> IdleHand | None:
-    """A hand of handed.json, checked as shipmill's walk.hand_of reads it: its session, at,
-    waits, and wake when it is marked idle, None when it isn't; anything else the gate never
-    writes is refused"""
-    where = f"error: {path}: {key}"
-    if not isinstance(entry, dict) or not HAND_KEYS <= set(entry) <= HAND_KEYS | PULL_KEYS | HAND_EXTRA:
-        raise Refused(
-            f"{where}: expected session and at, head and rollup or neither,"
-            " and idle, waits, wake, ended, errors, until or not"
-        )
-    if "ended" in entry and entry["ended"] not in ENDS:
-        raise Refused(f"{where}: ended must be one of {', '.join(ENDS)}, got {entry['ended']!r}")
-    errors = entry.get("errors", 0)
-    if isinstance(errors, bool) or not isinstance(errors, int) or ("errors" in entry and errors < 1):
-        raise Refused(f"{where}: errors must be a positive count, got {errors!r}")
-    if "until" in entry and (entry.get("ended") != "error" or errors < 1 or moment_of(entry["until"]) is None):
-        raise Refused(f"{where}: until is an ISO 8601 time with its offset, on a hand that ended error with errors")
-    session, at, idle = entry["session"], entry["at"], entry.get("idle", False)
-    if not isinstance(session, str) or not session:
-        raise Refused(f"{where}: session must be a non-empty string")
-    if set(entry) & PULL_KEYS:
-        if not set(entry) >= PULL_KEYS or not isinstance(entry["head"], str) or not entry["head"]:
-            raise Refused(f"{where}: a pull request's hand needs a head SHA and its rollup")
-        if entry["rollup"] is not None and not isinstance(entry["rollup"], str):
-            raise Refused(f"{where}: rollup must be a string or null")
-    if not isinstance(idle, bool):
-        raise Refused(f"{where}: idle must be true or false")
-    if "waits" in entry and (not isinstance(entry["waits"], str) or WAITED_ITEM.fullmatch(entry["waits"]) is None):
-        raise Refused(f"{where}: waits must be <owner/repo>#<N>, got {entry['waits']!r}")
-    if "waits" in entry and not idle:
-        raise Refused(f"{where}: only an idle hand has waits")
-    if "wake" in entry and entry["wake"] != "idle":  # shipmill's walk.WAKE (spec 092)
-        raise Refused(f"{where}: wake must be 'idle', got {entry['wake']!r}")
-    try:
-        when = dt.datetime.fromisoformat(at) if isinstance(at, str) else None
-    except ValueError:
-        when = None
-    if when is None or when.tzinfo is None:
-        raise Refused(f"{where}: at must be an ISO 8601 time with its offset")
-    if not idle:
-        return None
-    if not isinstance(key, str) or SUBJECT_KEY.fullmatch(key) is None:
-        raise Refused(f"{where}: only a subject's hand, `<kind> #<N>`, is idle")
-    at_utc = when.astimezone(dt.UTC)
-    return IdleHand(session, at_utc, entry.get("waits"), "wake" in entry)
+def idle_ending(hand: Hand, idle_days: int) -> str:
+    """Spec 092 (S-092-14): what a GATE_IDLE row says after its `<age> ago): `. A hand with waits
+    waits on that item; one with wake was handed after idle_days and wrote nothing; one that will
+    be due is handed again idle_days after its at. With idle_days 0 and no waits, spec 061's words
+    (S-061-20)"""
+    waits = "waits for a change" if hand.waits is None else f"waits on {hand.waits}"
+    if idle_days and hand.wake:
+        return f"session {hand.session}, handed it after {idle_days} d idle, wrote nothing on it; {waits}"
+    if idle_days and hand.waits is None:
+        again = hand.at.astimezone(dt.UTC) + dt.timedelta(days=idle_days)
+        waits += f", or is handed again {again:%Y-%m-%d %H:%M} UTC to name what it waits on"
+    return f"session {hand.session} wrote nothing on it; {waits}"
 
 
 CURSOR_OVERLAP = dt.timedelta(minutes=5)  # shipmill's walk.CURSOR_OVERLAP: an update GitHub indexed late
@@ -5618,9 +5360,10 @@ class Subject:
     rollup: str | None = None
 
 
-def hands_of(path: Path) -> dict[str, Any]:
-    """handed.json's JSON object of hands, each checked as the gate writes it; {} without the
-    file. A file that isn't the JSON object of hands the gate writes is refused, naming its path"""
+def hands_of(path: Path) -> dict[str, Hand]:
+    """handed.json's hands by key, each read as the gate reads it (store.gate_records.hand_of); {}
+    without the file. A file that isn't the JSON object of hands the gate writes is refused, naming
+    its path and the hand"""
     if not path.is_file():
         return {}
     try:
@@ -5629,22 +5372,27 @@ def hands_of(path: Path) -> dict[str, Any]:
         raise Refused(f"error: {path}: not JSON: {exc}") from None
     if not isinstance(data, dict):
         raise Refused(f"error: {path}: expected a JSON object of hands, as shipmill gate writes it")
+    found = {}
     for key, entry in data.items():
-        idle_hand(path, key, entry)
-    return data
+        try:
+            found[key] = hand_of(key, entry)
+        except ValueError as exc:
+            said = str(exc)
+            raise Refused(f"error: {path}: {said if said.startswith(key) else f'{key}: {said}'}") from None
+    return found
 
 
-def ended_hand(key: str, entry: dict[str, Any]) -> bool:
+def ended_hand(key: str, hand: Hand) -> bool:
     """#2085: a subject's hand, `<kind> #<N>`, not marked idle, whose session ended ok (#2093
     records it on the tick that finds the session gone): it may be idle before a walk past
     retry_hours marks it so; one still running, or ended any other way, is not"""
-    return SUBJECT_KEY.fullmatch(key) is not None and entry.get("ended") == "ok" and not entry.get("idle", False)
+    return SUBJECT_KEY.fullmatch(key) is not None and hand.ended is End.OK and not hand.idle
 
 
 def ended_subjects(path: Path) -> list[int]:
     """#2085: the numbers of handed.json's ended hands (ended_hand), each once, ascending: the
     subjects whose updatedAt idle_rows reads"""
-    return sorted({int(key.rsplit("#", 1)[1]) for key, entry in hands_of(path).items() if ended_hand(key, entry)})
+    return sorted({int(key.rsplit("#", 1)[1]) for key, hand in hands_of(path).items() if ended_hand(key, hand)})
 
 
 def subject_answer(cmd: list[str]) -> str:
@@ -5732,44 +5480,38 @@ def subject_of(repo: str, number: int, item: object) -> Subject:
     return Subject(updated, head, None if status is None else status["state"])
 
 
-def unchanged(entry: dict[str, Any], subject: Subject | None) -> bool:
+def unchanged(hand: Hand, subject: Subject | None) -> bool:
     """#2085: nothing changed on a hand's subject since the hand, as shipmill's walk.idle reads
     it (D-87): its updatedAt earlier than the hand's at less CURSOR_OVERLAP, and a pull
     request's head and check rollup the hand's. One GitHub didn't answer for reads changed"""
-    if subject is None:
+    if subject is None or subject.updated >= hand.at - CURSOR_OVERLAP:
         return False
-    if subject.updated >= dt.datetime.fromisoformat(entry["at"]) - CURSOR_OVERLAP:  # hands_of checked at
-        return False
-    if "head" not in entry:
+    if hand.head is None:
         return subject.head is None
-    return bool(subject.head == entry["head"] and subject.rollup == entry["rollup"])
+    return subject.head == hand.head.sha and subject.rollup == hand.head.rollup
 
 
 def idle_rows(
     path: Path, now: dt.datetime, idle_days: int = 0, *, reads: Mapping[int, Subject] | None = None
-) -> list[Row]:
+) -> list[WatchRow]:
     """Spec 061: one GATE_IDLE row per hand in the gate's handed.json marked idle, oldest first;
     none without the file. #2085: with reads, the subjects of its ended hands (ended_subjects,
     read by subject_reads), also one per ended hand whose subject is unchanged since the hand,
     before a walk past retry_hours marks it idle: its session ended ok and wrote nothing on it.
     Reported, never an action: the subject waits on someone or something outside the gate. Its
-    end is spec 092's for the config's [agents] idle_days (IdleHand.ending). A file that isn't
+    end is spec 092's for the config's [agents] idle_days (idle_ending). A file that isn't
     the JSON object of hands the gate writes is refused, naming its path"""
     found = reads or {}
-    idle = []
-    for key, entry in hands_of(path).items():
-        hand = idle_hand(path, key, entry)
-        if hand is None and ended_hand(key, entry) and unchanged(entry, found.get(int(key.rsplit("#", 1)[1]))):
-            at = dt.datetime.fromisoformat(entry["at"])  # hands_of checked it
-            # no waits on a hand not marked idle (idle_hand); wake on the one idle_days handed (spec 092)
-            hand = IdleHand(entry["session"], at.astimezone(dt.UTC), None, "wake" in entry)
-        if hand is not None:
-            idle.append((hand.at, key, hand))
+    idle = [
+        (hand.at.astimezone(dt.UTC), key, hand)
+        for key, hand in hands_of(path).items()
+        if hand.idle or (ended_hand(key, hand) and unchanged(hand, found.get(int(key.rsplit("#", 1)[1]))))
+    ]
     return [
         Row(
             "GATE_IDLE",
             key,
-            f"idle since {at:%Y-%m-%d %H:%M} UTC ({ago(now - at)} ago): {hand.ending(idle_days)}",
+            f"idle since {at:%Y-%m-%d %H:%M} UTC ({ago(now - at)} ago): {idle_ending(hand, idle_days)}",
         )
         for at, key, hand in sorted(idle, key=lambda found: (found[0], found[1]))
     ]
@@ -5939,7 +5681,7 @@ def idle_days(repo_dir: Path, given: Path | None = None) -> int:
 
 def paused_rows(
     pauses: Path, token: Path, retry: int, now: dt.datetime, named: bool = False, key: bool = False
-) -> list[Row]:
+) -> list[WatchRow]:
     """Spec 089 (S-089-13): GATE_PAUSED while a pause holds for the credential the gate's
     sessions use, its subject the cause and its detail `until <when>`: a limit's resetsAt, or
     retry_hours after it began without one, or sooner once /usage shows room; an auth pause
@@ -6011,7 +5753,7 @@ def host_record(path: Path, cause: str) -> dict[str, object] | None:
     return found
 
 
-def host_paused_rows(folder: Path) -> list[Row]:
+def host_paused_rows(folder: Path) -> list[WatchRow]:
     """Spec 095 (S-095-8): GATE_PAUSED while the host's pause holds, its subject the cause:
     github_limit until gh api rate_limit shows room, or by the clock at its reset or GitHub's
     hour after it began, one row per bucket whose pause holds, naming it (spec 114, S-114-10);
@@ -6042,28 +5784,21 @@ def host_paused_rows(folder: Path) -> list[Row]:
     return rows
 
 
-def retry_rows(path: Path, record: Path, now: dt.datetime) -> list[Row]:
+def retry_rows(path: Path, record: Path, now: dt.datetime) -> list[WatchRow]:
     """Spec 089 (S-089-13): one GATE_RETRY row per hand in handed.json its backoff holds, its
     until still ahead, soonest first: the subject the hand's key (an item's fingerprint named
     by gate.json's item when it is the last launch's), the detail `after <time> UTC: <n> error
     ends in a row`. Reported, never an agent's: the gate hands it again by itself"""
     if not path.is_file():
         return []
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
-        raise Refused(f"error: {path}: not JSON: {exc}") from None
-    if not isinstance(data, dict):
-        raise Refused(f"error: {path}: expected a JSON object of hands, as shipmill gate writes it")
+    hands = hands_of(path)
     last = launch_record(record)
     held = []
-    for key, entry in data.items():
-        idle_hand(path, key, entry)  # checked as the gate writes it
-        until = moment_of(entry.get("until")) if isinstance(entry, dict) else None
-        if until is None or until <= now:
+    for key, hand in hands.items():
+        if hand.until is None or hand.until <= now:
             continue
         named = last.get("item") if last.get("fingerprint") == key and isinstance(last.get("item"), str) else key
-        held.append((until.astimezone(dt.UTC), str(named), entry["errors"]))
+        held.append((hand.until.astimezone(dt.UTC), str(named), hand.errors))
     return [
         Row("GATE_RETRY", named, f"after {until:%Y-%m-%d %H:%M} UTC: {errors} error ends in a row")
         for until, named, errors in sorted(held)
@@ -6083,7 +5818,7 @@ def launch_record(record: Path) -> dict[str, object]:
     return loaded
 
 
-def no_github_rows(path: Path, record: Path) -> list[Row]:
+def no_github_rows(path: Path, record: Path) -> list[WatchRow]:
     """S-095-9 (D-147): one GATE_NO_GITHUB row per hand in handed.json whose session ended
     no_github, oldest first: the subject named as retry_rows names it, the detail naming the
     session, and the fix shipmill's gate.no_github_fix gives, with the session's log in the
@@ -6091,11 +5826,11 @@ def no_github_rows(path: Path, record: Path) -> list[Row]:
     or token, and the gate hands the item again after retry_hours"""
     last = launch_record(record)
     found = []
-    for key, entry in hands_of(path).items():  # each checked as the gate writes it
-        if entry.get("ended") != "no_github":
+    for key, hand in hands_of(path).items():
+        if hand.ended is not End.NO_GITHUB:
             continue
         named = last.get("item") if last.get("fingerprint") == key and isinstance(last.get("item"), str) else key
-        found.append((moment_of(entry["at"]), str(named), entry["session"]))
+        found.append((hand.at, str(named), hand.session))
     log = path.parent / "sessions"  # shipmill's gate.session_log
     return [
         Row(
@@ -6108,7 +5843,7 @@ def no_github_rows(path: Path, record: Path) -> list[Row]:
     ]
 
 
-def gate_idle_rows(repo: str, repo_dir: Path, now: dt.datetime, home: Path | None = None) -> list[Row]:
+def gate_idle_rows(repo: str, repo_dir: Path, now: dt.datetime, home: Path | None = None) -> list[WatchRow]:
     """The GATE_IDLE rows of the gate's folder (gate_folder: launchd's working directory, else
     where shipmill-setup puts it, else tmp/shipmill-gate beside the main checkout, else the
     checkout), read from its state directory's handed.json; home: the home folder (default: this
@@ -6134,7 +5869,7 @@ def gate_environ(plist: dict[str, object] | None, environ: Mapping[str, str]) ->
 
 def gate_wait_rows(
     repo: str, repo_dir: Path, now: dt.datetime, given: Path | None = None, home: Path | None = None
-) -> list[Row]:
+) -> list[WatchRow]:
     """GATE_IDLE, with the ended hands whose subjects GitHub shows unchanged (#2085), then spec
     089's GATE_PAUSED for the credential the gate's sessions use, spec 095's for the host,
     GATE_RETRY for its hands in backoff, and GATE_NO_GITHUB for its hands whose session never
@@ -6211,7 +5946,9 @@ def relaunch_fix(repo: str, job: dict[str, object], args: list[str]) -> str:
     return f"clone {repo}, then write its job again from that checkout: {shown}"
 
 
-def checkout_missing_rows(agents: Path, platform: str, uid: int, printed: Callable[[str], str | None]) -> list[Row]:
+def checkout_missing_rows(
+    agents: Path, platform: str, uid: int, printed: Callable[[str], str | None]
+) -> list[WatchRow]:
     """#1155: on a Mac, GATE_CHECKOUT_MISSING for each gate job on the host, this repo's or
     another's, whose WorkingDirectory is not a folder: launchd exits 78 before shipmill gate
     runs, so the gate never reports it. agents is the LaunchAgents folder, printed `launchctl
@@ -6256,7 +5993,7 @@ def checkout_missing_rows(agents: Path, platform: str, uid: int, printed: Callab
     return rows
 
 
-def gate_checkout_rows(home: Path | None = None) -> list[Row]:
+def gate_checkout_rows(home: Path | None = None) -> list[WatchRow]:
     """This host's gate jobs whose checkout is gone (#1155), read host-wide on every watch from
     home's LaunchAgents (default: the home folder's)"""
     if sys.platform != "darwin":  # no launchd, and no os.getuid on every platform
@@ -6291,7 +6028,7 @@ def plural(count: int, one: str, many: str) -> str:
     return f"{count} {one if count == 1 else many}"
 
 
-def shadowing_row(keyed: list[tuple[str, Path]], versions: dict[tuple[str, Path], str], user: bool) -> Row | None:
+def shadowing_row(keyed: list[tuple[str, Path]], versions: dict[tuple[str, Path], str], user: bool) -> WatchRow | None:
     """S-039-4: the project- and local-scope installs of the plugin given, the repo's or every
     one on the host (#764), at any version, as one row: their count, lowest and highest
     versions, folders, and how many of those are missing, with plugin-clean's fix. None without"""
@@ -6457,7 +6194,7 @@ def path_cli(
     return PathCli(program, found.group(1))
 
 
-def path_cli_row(cli: PathCli, plugin: str, update: str) -> Row | None:
+def path_cli_row(cli: PathCli, plugin: str, update: str) -> WatchRow | None:
     """S-031-26, S-031-27: the person's shipmill against the plugin a session loads (plugin, its
     version), one SHIPMILL_OUTDATED row when they differ. Older, or from before --version: uv's
     upgrade. Newer: the plugin is behind, so update, S-031-15's update of that install. None
@@ -6490,7 +6227,7 @@ def plugin_rows(
     session: Path | None = None,
     cli: Callable[[], PathCli | None] | None = None,
     counted: Sequence[Path] | None = None,
-) -> list[Row]:
+) -> list[WatchRow]:
     """The plugin's installs that apply to the repo, against the latest release: from `claude
     plugin list --json` and `claude plugin marketplace list --json`, parsed (None when claude
     isn't on PATH). An install applies at user scope, or at local or project scope in one of
@@ -6670,7 +6407,7 @@ def repo_folders(folders: Sequence[Path], gates: Sequence[Path]) -> list[Path]:
     return found
 
 
-def shipmill_rows(repo: str, repo_dir: Path, *, host_wide: bool, home: Path | None = None) -> list[Row]:
+def shipmill_rows(repo: str, repo_dir: Path, *, host_wide: bool, home: Path | None = None) -> list[WatchRow]:
     """The host's shipmill plugin against shipmill's latest release, the marketplace's (S-031-2).
     host_wide counts every keyed install on the host in PLUGIN_SHADOWING, as shipmill factory
     reports it; a repo's report (doctor, setup_state.py, status, the watch) counts only those
@@ -6709,7 +6446,7 @@ def skill_names() -> list[str]:
     return sorted(path.parent.name for path in SKILLS.glob("*/SKILL.md"))
 
 
-def shadow_rows(home: Path, names: list[str]) -> list[Row]:
+def shadow_rows(home: Path, names: list[str]) -> list[WatchRow]:
     """The links and copies of shipmill's skills, named in names, in the home folder's user
     skills (~/.claude/skills, ~/.agents/skills): a prompt's /<name> loads one of them in place
     of the plugin's (#236). A link into the plugin's cache is the plugin's own. A person's fix
@@ -6736,7 +6473,7 @@ def shadow_rows(home: Path, names: list[str]) -> list[Row]:
 # -- repository settings -------------------------------------------------------------------
 
 
-def settings_rows(repo: str, delete_on_merge: object) -> list[Row]:
+def settings_rows(repo: str, delete_on_merge: object) -> list[WatchRow]:
     """The repo settings the pipeline relies on, from `gh repo view`; a value that isn't a
     boolean is refused, never guessed"""
     if not isinstance(delete_on_merge, bool):
@@ -6750,7 +6487,9 @@ def settings_rows(repo: str, delete_on_merge: object) -> list[Row]:
 # -- workflows -----------------------------------------------------------------------------
 
 
-def active_rows(runs: list[ActiveRun], now: dt.datetime, jobs: Callable[[ActiveRun], list[Job] | None]) -> list[Row]:
+def active_rows(
+    runs: list[ActiveRun], now: dt.datetime, jobs: Callable[[ActiveRun], list[Job] | None]
+) -> list[WatchRow]:
     """The queued and running workflow runs, oldest first, each with what its jobs do (#1014):
     a run queued behind another's job on the one runner reads no job started, not a stall"""
     return [
@@ -6834,7 +6573,7 @@ HOST_SECTIONS = ("sessions", "shipmill")
 
 def host_rows(
     section: str, repo: str, repo_dir: Path, now: dt.datetime, *, host_wide: bool, home: Path | None = None
-) -> list[Row]:
+) -> list[WatchRow]:
     """host_wide: shipmill factory's read of the shipmill section, whose PLUGIN_SHADOWING counts
     every keyed install on the host; shipmill status reads the repo's (#764). home: the home
     folder (default: this process's)"""
@@ -6931,7 +6670,7 @@ def numbered(numbers: Sequence[int]) -> str:
     return " ".join(f"#{n}" for n in numbers)
 
 
-def base_row(reading: BaseReading, level: str, repo: str) -> Row | None:
+def base_row(reading: BaseReading, level: str, repo: str) -> WatchRow | None:
     """The BASE_RED row of a reading (S-079-6): for every state but GREEN, its detail the state
     in words and the numbers it names, then the repair or question open; for GREEN with the
     question issue still open, `green again, close #Q`; else none. An agent's row only under
@@ -6973,7 +6712,7 @@ def base_row(reading: BaseReading, level: str, repo: str) -> Row | None:
 
 def base_red_rows(
     repo: str, repo_dir: Path, branch: str, bot_login: str | None, level: str, execute: Spawn = spawn
-) -> list[Row]:
+) -> list[WatchRow]:
     """The BASE_RED row of base_red.py's reading of the default branch (spec 079), run once in
     the checkout with the --bot-login; a run that fails stops the watch (exit 2), like any
     other read, and it writes nothing"""
@@ -7153,10 +6892,10 @@ def known_runs(known: Known | None, workflow: str, repo: str) -> list[Run]:
     return sorted(found, key=lambda r: r.created, reverse=True)[:10] if found else fetch_runs(repo, workflow)
 
 
-def split_issues(rows: list[Row], decided: bool) -> list[Row]:
+def split_issues(rows: list[WatchRow], decided: bool) -> list[WatchRow]:
     """The ISSUES row as one row per triage state, `STATE #N ...`, tier 4's states with
     decided and every other without; any other row as it is"""
-    split: list[Row] = []
+    split: list[WatchRow] = []
     for row in rows:
         if row.state != "ISSUES":
             split.append(row)
@@ -7297,7 +7036,7 @@ def plan_trust(
 
 def production_rows(
     args: argparse.Namespace, repo_dir: Path, text: str | None, known: Known | None, now: dt.datetime
-) -> list[Row]:
+) -> list[WatchRow]:
     """Tier 1: OPERATE_FAILED and INCIDENT_OPEN, for a config with environments, as the full
     report reads them, from the change check's runs and incidents"""
     if text is None:
@@ -7313,7 +7052,7 @@ def production_rows(
 
 def lane_rows(
     args: argparse.Namespace, repo_dir: Path, text: str | None, known: Known | None, now: dt.datetime
-) -> list[Row]:
+) -> list[WatchRow]:
     """Tier 2 but BOT_STALLED (the sweep's): BASE_RED from base_red.py when the change check
     asks for it (spec 079), BOT_FAILED from the change check's runs, the work branches, and
     NOT_PUBLISHED for the newest tag alone"""
@@ -7348,7 +7087,7 @@ def lane_rows(
 
 def tier_base_rows(
     args: argparse.Namespace, repo_dir: Path, text: str | None, known: Known | None, execute: Spawn = spawn
-) -> list[Row]:
+) -> list[WatchRow]:
     """Tier 2's BASE_RED (spec 079): base_red.py's reading of GitHub's default branch, run only
     when --known asks for it (base_read) or there is no --known, with [autonomy] revert"""
     if known is not None and not known.base_read:
@@ -7377,7 +7116,7 @@ def named_maintainers(args: argparse.Namespace) -> frozenset[str]:
 
 def landing_rows(
     args: argparse.Namespace, repo_dir: Path, text: str | None, known: Known | None, now: dt.datetime
-) -> list[Row]:
+) -> list[WatchRow]:
     """Tier 3: LAND_DUE (spec 056), PRS_OPEN, and AGENT_DRAFT from the change check's pull
     requests, and the ones waiting on a decision, whose comments, with those labelled decided
     and the --bot-login's drafts (D-67), are one batched read. The land window and its queue's
@@ -7424,7 +7163,7 @@ def asked_upgrades(upgrades: list[Issue], level: str) -> list[int]:
 
 def asked_rows(
     args: argparse.Namespace, repo_dir: Path, text: str | None, known: Known | None, now: dt.datetime
-) -> list[Row]:
+) -> list[WatchRow]:
     """Tier 4: VETOED and triage's DECIDED, from the open items labelled needs-decision or
     decided and the closed pull requests labelled decided, with their comments; the items still
     waiting on a reply are NEEDS_DECISION, an upgrade issue's too"""
@@ -7468,12 +7207,12 @@ def asked_rows(
     return tier_impact(args, found, lambda: open_starts(args.repo))
 
 
-def asked_issues(rows: list[Row], triage: str) -> list[Row]:
+def asked_issues(rows: list[WatchRow], triage: str) -> list[WatchRow]:
     """Tier 4's rows less a DECIDED read from a relay (an issue labelled decided with the
     needs-decision label off reads one too), which tier 6 alone gives, so no tick hands it from
     both tiers (D-58)"""
     relays = relayed_numbers(triage)
-    kept: list[Row] = []
+    kept: list[WatchRow] = []
     for row in rows:
         state, *numbers = row.detail.split(" ")
         if row.state != "ISSUES" or state not in DECIDED_STATES:
@@ -7496,7 +7235,7 @@ def relayed_numbers(triage: str) -> frozenset[str]:
     return frozenset(found)
 
 
-def issue_rows(args: argparse.Namespace, repo_dir: Path, text: str | None, known: Known | None) -> list[Row]:
+def issue_rows(args: argparse.Namespace, repo_dir: Path, text: str | None, known: Known | None) -> list[WatchRow]:
     """Tier 6: triage_state.py's every other action state, one ISSUES row each, and an
     ISSUES row SPEC_UNSPLIT for each approved spec nobody split, read at origin/<branch> once
     the landing branch is fetched (spec 053)"""
@@ -7584,23 +7323,16 @@ def start_of(value: object, number: int) -> Start:
     for hold in value["holds"]:
         if not isinstance(hold, dict) or set(hold) != {"kind", "on", "state", "until", "vetoed", "pr"}:
             raise Refused(f"{shown}: a hold needs exactly kind, on, state, until, vetoed, and pr")
-        texts = [hold[k] for k in ("until", "vetoed", "pr")]
-        if (
-            hold["kind"] not in START_KINDS
-            or hold["state"] not in HOLD_STATES
-            or not isinstance(hold["on"], str)
-            or re.fullmatch(r"[\w.-]+/[\w.-]+#[1-9]\d*", hold["on"]) is None
-            or not all(t is None or isinstance(t, str) for t in texts)
-            or (hold["pr"] is not None and re.fullmatch(r"#[1-9]\d*", hold["pr"]) is None)
-        ):
-            raise Refused(f"{shown}: a hold is malformed")
-        holds.append(Hold(hold["kind"], hold["on"], hold["state"], hold["until"], hold["vetoed"], hold["pr"]))
+        try:
+            holds.append(hold_of(str(number), hold))
+        except ReleaseError:
+            raise Refused(f"{shown}: a hold is malformed") from None
     return Start(value["unheld"], tuple(holds))
 
 
 def with_start(
-    rows: list[Row], records: Mapping[int, tuple[str, Start]], skipped: frozenset[int], repo: str
-) -> list[Row]:
+    rows: list[WatchRow], records: Mapping[int, tuple[str, Start]], skipped: frozenset[int], repo: str
+) -> list[WatchRow]:
     """S-130-11: each ISSUES row with the start record of each of its issues that has one, and
     the candidates triage_state.py reads BLOCKED, less those no issue row may list (skipped: an
     untrusted plan, an upgrade or a direction issue), in one HELD_ISSUES row `BLOCKED #N ...`
@@ -7617,12 +7349,12 @@ def with_start(
     return marked
 
 
-def relayed_rows(rows: list[Row], triage: str) -> list[Row]:
+def relayed_rows(rows: list[WatchRow], triage: str) -> list[WatchRow]:
     """Tier 6's DECIDED: the issues triage_state.py reads DECIDED from an answer relayed from a
     session (its note ends "relayed"), whose label is off, so tier 4 never reads them, as an
     ISSUES row `DECIDED #N ...`; an issue the intake left out of ISSUES stays out"""
     relays = relayed_numbers(triage)
-    found: list[Row] = []
+    found: list[WatchRow] = []
     for row in rows:
         for part in row.detail.split("; ") if row.state == "ISSUES" else []:
             state, *numbers = part.split(" ")
@@ -7661,7 +7393,7 @@ class ChainRead:
     and the held of each of the repo's own issues that holds 1 or more (spec 086), empty when
     the walk failed"""
 
-    rows: list[Row]
+    rows: list[WatchRow]
     held: dict[int, int]
 
 
@@ -7694,7 +7426,7 @@ def chain_read(
         return ChainRead([chain_unreadable_row(repo, starts, str(refused))], {})
 
 
-def issue_numbers(row: Row) -> list[int] | None:
+def issue_numbers(row: WatchRow) -> list[int] | None:
     """An ISSUES row's issues, each `STATE #N ...` part's numbers (the full report joins the
     parts with "; "); None for a part with any other word, as SPEC_UNSPLIT's"""
     found: list[int] = []
@@ -7706,7 +7438,7 @@ def issue_numbers(row: Row) -> list[int] | None:
     return found
 
 
-def with_impact(rows: list[Row], held: Mapping[int, int]) -> list[Row]:
+def with_impact(rows: list[WatchRow], held: Mapping[int, int]) -> list[WatchRow]:
     """spec 086: each ISSUES row with its impact, (number, held) for each of its issues that
     holds 1 or more, most held first, then the number; () for none, and for a row naming no
     issue. Every other row as it is"""
@@ -7717,16 +7449,16 @@ def with_impact(rows: list[Row], held: Mapping[int, int]) -> list[Row]:
             continue
         numbers = dict.fromkeys(issue_numbers(row) or ())
         impact = sorted(((n, held[n]) for n in numbers if held.get(n, 0) >= 1), key=lambda p: (-p[1], p[0]))
-        marked.append(replace(row, impact=tuple(impact)))
+        marked.append(replace(row, impact=tuple(impact), weighed=True))
     return marked
 
 
 def tier_impact(
     args: argparse.Namespace,
-    rows: list[Row],
+    rows: list[WatchRow],
     starts: Callable[[], list[str]],
     execute: Callable[[list[str]], subprocess.CompletedProcess[str]] = capture,
-) -> list[Row]:
+) -> list[WatchRow]:
     """A tier 4 or 6 read's rows with each ISSUES row's impact (spec 086), from one chains.py
     show over the repo's open issues (starts); a walk that fails adds its CHAIN_UNREADABLE row
     and leaves every impact empty, so the tier keeps its order. With no ISSUES row naming an
@@ -7832,7 +7564,7 @@ def drift_diagnosis(series: str, found: object) -> str:
     return ("; " if series in RUN_TRENDS else ", ").join(parts)
 
 
-def drift_row(item: object, days: int, fix: str) -> Row | None:
+def drift_row(item: object, days: int, fix: str) -> WatchRow | None:
     """One series of trends.py --json: a DRIFT row at the report tier, none at log, ok, or no data"""
     if not isinstance(item, dict) or item.get("series") not in TREND_SERIES or item.get("tier") not in TREND_TIERS:
         raise Refused(f"error: trends.py printed a series without a known name and tier: {json.dumps(item)[:200]}")
@@ -7856,7 +7588,7 @@ def drift_row(item: object, days: int, fix: str) -> Row | None:
     return Row("DRIFT", series, f"{detail}: {diagnosis}" if diagnosis else detail, fix)
 
 
-def drift_rows(repo: str, repo_dir: Path, text: str) -> list[Row]:
+def drift_rows(repo: str, repo_dir: Path, text: str) -> list[WatchRow]:
     """The DRIFT rows from trends.py --json's object, one per series at the report tier"""
     try:
         data = json.loads(text)
@@ -7870,7 +7602,7 @@ def drift_rows(repo: str, repo_dir: Path, text: str) -> list[Row]:
     return [row for row in found if row is not None]
 
 
-def trends_rows(repo: str, repo_dir: Path, execute: Spawn = spawn) -> list[Row]:
+def trends_rows(repo: str, repo_dir: Path, execute: Spawn = spawn) -> list[WatchRow]:
     """The full report's DRIFT rows: one trends.py --json run in the checkout, where it reads
     [trends]; a run that fails stops the watch (exit 2), like any other read"""
     proc = execute([*TRENDS_COMMAND, repo, "--repo-dir", str(repo_dir), "--json"], repo_dir, None)
@@ -7879,7 +7611,9 @@ def trends_rows(repo: str, repo_dir: Path, execute: Spawn = spawn) -> list[Row]:
     return drift_rows(repo, repo_dir, proc.stdout)
 
 
-def tier_rows(tier: int, args: argparse.Namespace, repo_dir: Path, known: Known | None, now: dt.datetime) -> list[Row]:
+def tier_rows(
+    tier: int, args: argparse.Namespace, repo_dir: Path, known: Known | None, now: dt.datetime
+) -> list[WatchRow]:
     """One tier's rows (spec 046); tiers 5 and 7 are the sweep's sections, read by its own reads
     (swept_rows, #2494)"""
     if tier in (5, 7):
@@ -8139,7 +7873,7 @@ def arguments() -> argparse.ArgumentParser:
 
 def report_rows(
     args: argparse.Namespace, repo_dir: Path, now: dt.datetime, host: bool = True, *, home: Path | None = None
-) -> list[Row]:
+) -> list[WatchRow]:
     """Every section's rows, the full report; without host, none of the host's rows. #2256:
     triage_state.py and intake_state.py, the report's longest reads (intake_state.py's runs
     spec 027's goal report), run beside the other sections: triage_state.py from the start,
@@ -8158,7 +7892,7 @@ def report_read(
     host: bool,
     pool: ThreadPoolExecutor,
     user_home: Path | None = None,
-) -> list[Row]:
+) -> list[WatchRow]:
     """report_rows' rows, triage_state.py and intake_state.py run on pool; user_home, report_rows'
     home (the config's [product] home is home here)"""
     grace = dt.timedelta(minutes=args.grace)
@@ -8201,7 +7935,7 @@ def report_read(
     fetch_landing(repo_dir, branch, args.fetched)
     intake_read = pool.submit(intake_started)
 
-    rows: list[Row] = settings_rows(args.repo, view["deleteBranchOnMerge"])
+    rows: list[WatchRow] = settings_rows(args.repo, view["deleteBranchOnMerge"])
     bot = bot_workflow(repo_dir, args.config)
     if policy is None:
         rows.append(Row("BOT_NONE", args.repo, 'no release policy: releases by "tag X"'))
@@ -8293,8 +8027,8 @@ def report_read(
     plans = Plans([], frozenset())
     feedback = Feedback([], frozenset())
     # #1680: the plans waiting on the maintainer's answer, and #1724's unlinked filed plans, report-only
-    waiting: list[Row] = []
-    goals: list[Row] = []  # spec 110: GOALS, report-only, and DIRECTION_DUE, from the same run
+    waiting: list[WatchRow] = []
+    goals: list[WatchRow] = []  # spec 110: GOALS, report-only, and DIRECTION_DUE, from the same run
     unplanned = None  # PyPI's wait for the plans' pinned shipmill (#597)
     try:  # one intake_state.py run per repo, its plans only with goals (spec 074), started above (#2256)
         lines = intake_result(intake_read.result(), planned, args.tool)
@@ -8394,7 +8128,7 @@ class Sweep:
         return None if self.policy is None or self.text is None else agents_table(self.text, self.policy)
 
 
-def swept_release(sweep: Sweep) -> list[Row]:
+def swept_release(sweep: Sweep) -> list[WatchRow]:
     """BOT_STALLED: the release workflow's last runs beside shipmill plan's due release, as the
     full report reads them; no work branch, milestone, tag, or PyPI read"""
     bot = bot_workflow(sweep.repo_dir, sweep.args.config)
@@ -8433,7 +8167,7 @@ def upgrade_untrusted(
     return frozenset(found)
 
 
-def swept_upgrades(sweep: Sweep) -> list[Row]:
+def swept_upgrades(sweep: Sweep) -> list[WatchRow]:
     """UPGRADE_PENDING: the open shipmill-upgrade issues, as the full report reads them; with
     --trusted-only, one an untrusted author opened is left out (upgrade_untrusted). No hold is
     read: the gate walks only without one (D-15)"""
@@ -8456,12 +8190,12 @@ def swept_upgrades(sweep: Sweep) -> list[Row]:
     return [r for r in rows if int(r.subject[1:]) not in untrusted]
 
 
-def swept_upstream(sweep: Sweep) -> list[Row]:
+def swept_upstream(sweep: Sweep) -> list[WatchRow]:
     """UPSTREAM_DUE: upstream_state.py, only in a home repo with [product] repos (spec 038)"""
     return coordinator_rows(sweep.text, sweep.policy, sweep.args.repo, sweep.repo_dir, sweep.args.bot_login)
 
 
-def swept_direction(sweep: Sweep) -> list[Row]:
+def swept_direction(sweep: Sweep) -> list[WatchRow]:
     """DIRECTION_PENDING: the direction's state, only with [agents] (spec 034)"""
     args = sweep.args
     return direction_state(sweep.table, args.repo, sweep.repo_dir, sweep.branch, args.tool, args.bot_login).rows
@@ -8473,7 +8207,7 @@ SWEPT_PLANS = (PLAN_OPEN, PLAN_STATE)
 PLAN_WAITING = re.compile(r"#(?P<number>[1-9]\d*) (?:PLAN_OPEN|PLAN_OVERDUE) ")
 
 
-def plans_open(text: str, repo: str, bot_login: str | None = None, trusted_only: bool = False) -> list[Row]:
+def plans_open(text: str, repo: str, bot_login: str | None = None, trusted_only: bool = False) -> list[WatchRow]:
     """S-149-8: the goal plans waiting on the maintainer's accept, as the full report's PLAN_OPEN row
     names them (plans_waiting: intake_state.py reads them PLAN_OPEN or PLAN_OVERDUE, trusted as
     PLAN_OPEN's), then a PLAN_STATE row with those plans' parts alone, each `#N PLAN_OPEN
@@ -8491,7 +8225,7 @@ def plans_open(text: str, repo: str, bot_login: str | None = None, trusted_only:
     return waiting + ([Row(PLAN_STATE, repo, "; ".join(parts))] if parts else [])
 
 
-def swept_intake(sweep: Sweep) -> list[Row]:
+def swept_intake(sweep: Sweep) -> list[WatchRow]:
     """PLANS, SPEC_DUE and FEEDBACK_DUE: one intake_state.py run, with --plans --projects but no
     goal trigger in a checkout with docs/product.md (report_goals, D-165), so a plan and an
     accepted opportunity read as the full report reads them, PLANS with no goal's PLAN_DUE; none
@@ -8512,7 +8246,7 @@ def swept_intake(sweep: Sweep) -> list[Row]:
     return plans + [r for r in found.rows if not r.report_only] + waiting  # FEEDBACK_DUE under intake = "observe"
 
 
-SWEEP_READERS: dict[str, Callable[[Sweep], list[Row]]] = {
+SWEEP_READERS: dict[str, Callable[[Sweep], list[WatchRow]]] = {
     "release": swept_release,
     "upgrades": swept_upgrades,
     "upstream": swept_upstream,
@@ -8521,7 +8255,7 @@ SWEEP_READERS: dict[str, Callable[[Sweep], list[Row]]] = {
 }
 
 
-def swept_rows(args: argparse.Namespace, repo_dir: Path, now: dt.datetime) -> list[Row]:
+def swept_rows(args: argparse.Namespace, repo_dir: Path, now: dt.datetime) -> list[WatchRow]:
     """--sweep's rows (#2494): the rows of SWEPT, each from its read in SWEPT_READS, run once
     each, and no other read; the same rows the full report gives in those states (D-58)"""
     missing = sorted(s for s in SWEPT if SWEPT_READS.get(s) not in SWEEP_READERS)
@@ -8533,7 +8267,7 @@ def swept_rows(args: argparse.Namespace, repo_dir: Path, now: dt.datetime) -> li
     branch = landing_branch(text, POLICY, view["defaultBranchRef"]["name"])
     fetch_landing(repo_dir, branch, args.fetched)
     sweep = Sweep(args, repo_dir, now, policy, text, branch)
-    rows: list[Row] = []
+    rows: list[WatchRow] = []
     for name in dict.fromkeys(SWEPT_READS[s] for s in SWEPT):  # each read once, in SWEPT's order
         rows += SWEEP_READERS[name](sweep)
     return [r for r in rows if r.state in SWEPT or r.state in SWEPT_PLANS]  # S-149-8: the plans, in no tier
@@ -8648,7 +8382,7 @@ class GateRead:
     --json prints them, and what the read wrote to stderr on the reading thread, tier 6's patch
     drift lines among it (S-103-21)"""
 
-    rows: list[Row]
+    rows: list[WatchRow]
     stderr: str
 
 
