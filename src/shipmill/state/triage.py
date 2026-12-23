@@ -4690,9 +4690,12 @@ class Patch:
         reread: set[int] | None,
         closed: set[int],
         now: dt.datetime,
+        accepted: Mapping[int, Mapping[str, Any]] | None = None,
     ) -> None:
         self.path, self.data, self.stored, self.flags, self.inputs = path, data, stored, flags, inputs
         self.reread, self.closed, self.now = reread, closed, now
+        # S-165-14: the kept held self-found readings' `+1` reactions, as the changed query gave them
+        self.accepted: Mapping[int, Mapping[str, Any]] = accepted or {}
         self.bases: dict[int, int] = {}  # rows' readings' stack_base by number (S-130-11), once rows ran
         self.flight: set[int] = set()  # the readings --wip counts in progress (S-130-9), once rows ran
         self.patched = stored is not None and reread is not None and now - stored.reconciled < RECONCILE
@@ -4750,25 +4753,23 @@ class Patch:
             fail(f"--patch can't write {self.path}: {exc.strerror or exc}; make it a writable file or remove it")
 
 
-def accepted_again(
-    patch: Patch, args: argparse.Namespace, repo: tuple[str, str], maintainers: frozenset[str], run: Runner
-) -> None:
-    """S-165-14: a +1 leaves an issue's updatedAt as it was, so a patched read would keep its held
-    self-found reading: the kept ones held so are asked their +1 reactions in one query of their
-    own, and each a maintainer accepted is read again with the issues that changed. Nothing is
-    asked without --self-found-since or a patched read, or with no such kept reading"""
-    stored, reread = patch.stored, patch.reread
-    if args.self_found_since is None or not patch.patched or stored is None or reread is None:
-        return
-    held = sorted(
-        n
-        for n, row in stored.triage.items()
-        if n not in reread and n not in patch.closed and SELF_FOUND_NOTE in str(row.get("note") or "")
-    )
+def held_self_found(stored: Stored, args: argparse.Namespace) -> list[int]:
+    """S-165-14: the kept readings the self-found hold holds, by number; none without
+    --self-found-since"""
+    if getattr(args, "self_found_since", None) is None:
+        return []
+    return sorted(n for n, row in stored.triage.items() if SELF_FOUND_NOTE in str(row.get("note") or ""))
+
+
+def changed_query(held: Sequence[int]) -> str:
+    """CHANGED_QUERY, with each of held's `+1` reactions beside it as an alias a<N> (S-165-14): a
+    +1 leaves an issue's updatedAt as it was, so the patched read asks it in the query it sends
+    anyway, and sends no query of its own for it. Without held, CHANGED_QUERY as it is (S-165-8)"""
     if not held:
-        return
-    read = accepted_reads(run, repo, held, native=False)
-    reread.update(n for n in held if accepted_by_maintainer(read.get(n, {}), maintainers, args.bot_login))
+        return CHANGED_QUERY
+    tail = "\n  }\n}\n"
+    aliases = "".join(f"\n    a{n}: issue(number: {n}) {{ {accepted_fields(False)} }}" for n in held)
+    return CHANGED_QUERY.removesuffix(tail) + aliases + tail
 
 
 def begin_patch(
@@ -4778,31 +4779,43 @@ def begin_patch(
     stable_pattern: re.Pattern[str],
     direction: DirectionHistory | None,
     now: dt.datetime,
+    maintainers: frozenset[str] = frozenset(),
 ) -> Patch:
     """S-103-17, S-103-20: what a --patch read reads. With a triage read with this run's flags,
     one query reads the inputs and what changed since its last read; else one reads the inputs
     alone. The read is patched when that triage was read in full under RECONCILE ago, with the
-    same inputs, and no more changed than one query reads"""
+    same inputs, and no more changed than one query reads. S-165-14: the same query asks the
+    kept held self-found readings' `+1` reactions, and each one a maintainer (of ``maintainers``)
+    accepted is read again with the issues that changed"""
     owner, _, name = args.repo.partition("/")
     base: Variables = {"owner": owner, "name": name}
     data, stored = load_stored(path)
     flags = run_flags(args)
     usable = stored if stored is not None and stored.flags == flags else None
+    held: list[int] = []
     if usable is None:
         answer = repository(run, INPUTS_QUERY, base)
     else:
         since = (usable.read - PATCH_OVERLAP).astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-        answer = repository(run, CHANGED_QUERY, {**base, "since": since})
+        held = held_self_found(usable, args)
+        read = numbered_repository if held else repository  # a held issue since gone reads as null
+        answer = read(run, changed_query(held), {**base, "since": since})
     page_tags(run, base, dict(SIZES), answer["tags"], stable_pattern)
     newest = None if direction is None else direction.newest()
     inputs = inputs_of(answer, stable_pattern, args, None if newest is None else newest[1])
+    folded = {n: node for n in held if isinstance(node := answer.get(f"a{n}"), dict)}
     reread: set[int] | None = None
     closed: set[int] = set()
     if usable is not None and usable.inputs == inputs:
         changed = changed_of(answer, usable.read - PATCH_OVERLAP)
         if changed is not None:
             reread, closed = plan_reread(usable, changed, now)
-    return Patch(path, data, usable, flags, inputs, reread, closed, now)
+            reread.update(
+                n
+                for n, node in folded.items()
+                if n not in closed and accepted_by_maintainer(node, maintainers, args.bot_login)
+            )
+    return Patch(path, data, usable, flags, inputs, reread, closed, now, folded)
 
 
 # #2924, S-158-6: the triage read's state rule as one function over an issue's facts and its read's
@@ -5210,9 +5223,13 @@ def command_line(argv: Sequence[str] | None, here: Path, run: contextlib.ExitSta
     # are read by number, with the ones their readings read whole beside them; --parked-days
     # is counted back from now too (spec 092)
     now = dt.datetime.now(UTC)
-    patch = None if args.patch is None else begin_patch(args.patch, args, ahead.graphql, stable_pattern, direction, now)
-    if patch is not None:  # S-165-14: a held self-found issue a +1 accepted is read again
-        accepted_again(patch, args, (owner, name), maintainers_of(roles), ahead.graphql)
+    # S-165-14: a held self-found issue a maintainer's +1 accepted is read again, its +1 asked in the changed query
+    maintainers = maintainers_of(roles)
+    patch = (
+        None
+        if args.patch is None
+        else begin_patch(args.patch, args, ahead.graphql, stable_pattern, direction, now, maintainers)
+    )
     numbers = None if patch is None else patch.numbers()
     more = None
     if patch is not None and patch.stored is not None and numbers is not None:
@@ -5239,11 +5256,21 @@ def command_line(argv: Sequence[str] | None, here: Path, run: contextlib.ExitSta
     )
     # the issues whose readings print: every open one, or those a patched read reads again
     printed = [i for i in data["open"]["nodes"] if numbers is None or i["number"] in set(numbers)]
-    # S-165-5, S-165-8: the self-found candidates' +1 reactions and what they block, in a query of their own
+    # S-165-5, S-165-8: the self-found candidates' +1 reactions and what they block, in a query of their
+    # own; S-165-14: none for one the patched read's changed query already gave all the rule needs, its
+    # +1s, where a maintainer's frees it or the forge reads no blocking
+    folded = {} if patch is None else patch.accepted
+    with_accepted(data["open"]["nodes"], folded)
     candidates = self_found_candidates(data["open"]["nodes"], args.bot_login, args.self_found_since)
     if candidates:
         forge_native = all(f in i for i in data["open"]["nodes"] for f in NATIVE_SCHEMA)
-        with_accepted(data["open"]["nodes"], accepted_reads(ahead.graphql, (owner, name), candidates, forge_native))
+        asked = [
+            n
+            for n in candidates
+            if n not in folded or (forge_native and not accepted_by_maintainer(folded[n], maintainers, args.bot_login))
+        ]
+        if asked:
+            with_accepted(data["open"]["nodes"], accepted_reads(ahead.graphql, (owner, name), asked, forge_native))
     if not args.no_cache:  # Spec 158: the facts of each issue this run read in full, for the item cache
         record_facts(printed, (owner, name), args.marker, now, args.bot_login, here)
     issues: list[dict[str, Any]] = data["open"]["nodes"]
@@ -5304,7 +5331,7 @@ def command_line(argv: Sequence[str] | None, here: Path, run: contextlib.ExitSta
     stable = latest_stable(data["tags"]["nodes"], stable_pattern)
     people: set[int] = set()
     busy: set[int] = set()  # OFF_MILESTONE over an open PR: still in progress under --wip
-    maintainers = maintainers_of(roles)  # whom a relayed veto may name (D-103)
+    # maintainers, read above, are whom a relayed veto may name (D-103)
 
     def gate_of(issue: dict[str, Any]) -> tuple[str, str] | None:
         """#2915, S-158-6: the gate reads each issue's facts, never its node's text; an issue whose

@@ -409,17 +409,19 @@ class Hub:
         query = next((a.split("=", 1)[1] for a in args if a.startswith("query=")), "")
         self.queries.append(query)
         asked = [int(n) for n in re.findall(r"a(\d+): issue\(number: \d+\)", query)]
-        if asked:
-            self.kinds.append({"kind": "accepted", "numbers": asked})
-            data = {
-                f"a{n}": {
-                    "reactions": {"nodes": [{"user": {"login": login}} for login in self.reactions.get(n, [])]},
-                    **({"blocking": {"nodes": self.blocking.get(n, [])}} if "blocking(" in query else {}),
-                }
-                for n in asked
+        data = {
+            f"a{n}": {
+                "reactions": {"nodes": [{"user": {"login": login}} for login in self.reactions.get(n, [])]},
+                **({"blocking": {"nodes": self.blocking.get(n, [])}} if "blocking(" in query else {}),
             }
+            for n in asked
+        }
+        if asked and "changed: issues" not in query:  # the candidates' query of their own
+            self.kinds.append({"kind": "accepted", "numbers": asked})
             return json.dumps({"data": {"repository": data}})
-        return gh_answer(json.loads(json.dumps(self.forge())), self.kinds, args)
+        found = json.loads(gh_answer(json.loads(json.dumps(self.forge())), self.kinds, args))
+        found["data"]["repository"].update(data)  # the +1s the changed query folds in (S-165-14)
+        return json.dumps(found)
 
     def run(self, *flags: str, since: bool = True, patch: bool = False) -> dict[int, dict[str, Any]]:
         self.queries, self.kinds = [], []
@@ -479,15 +481,22 @@ def test_s165_14_a_patched_read_notices_a_plus_one_that_left_updated_at_as_it_wa
     hub = Hub(tmp_path, node(filed(), IMPLEMENT, number=7))
     first = hub.run(patch=True)  # the first tier 6 read is in full
     assert (first[7]["state"], first[7]["note"]) == ("BLOCKED", NOTE)
-    again = hub.run(patch=True)  # nothing changed: the kept held reading is asked its +1s alone
+    # nothing changed: the patched read sends its usual queries alone, its changed query asking
+    # the kept held reading's +1s, and no query of its own for them
+    again = hub.run(patch=True)
     assert again[7]["state"] == "BLOCKED"
-    assert [k["kind"] for k in hub.kinds] == ["changed", "accepted", "numbered"]
-    assert {"kind": "numbered", "numbers": []} in hub.kinds  # #7 itself is not read again
-    hub.reactions[7] = ["amy"]  # updatedAt stays as it was
-    freed = hub.run(patch=True)
+    assert hub.kinds == [{"kind": "changed", "numbers": []}, {"kind": "numbered", "numbers": []}]
+    changed = next(q for q in hub.queries if "changed: issues" in q)
+    assert re.findall(r"a(\d+): issue\(number: \d+\)", changed) == ["7"]
+    hub.reactions[7] = ["amy"]  # the maintainer's +1; updatedAt stays as it was
+    freed = hub.run(patch=True)  # the next patched tier 6 read frees it, with no added query
     assert freed[7]["state"] == "NEEDS_PR"
-    assert [k["kind"] for k in hub.kinds] == ["changed", "accepted", "numbered", "accepted"]
-    assert {"kind": "numbered", "numbers": [7]} in hub.kinds  # read again, as a change would
+    assert hub.kinds == [{"kind": "changed", "numbers": []}, {"kind": "numbered", "numbers": [7]}]
+    assert not any("reactions(" in q for q in hub.queries if "changed: issues" not in q)
+    # no kept held reading left: the changed query is the base's again (S-165-8)
+    after = hub.run(patch=True)
+    assert after[7]["state"] == "NEEDS_PR"
+    assert triage.CHANGED_QUERY in hub.queries
 
 
 # -- the gate passes the config's date --------------------------------------------------------------
