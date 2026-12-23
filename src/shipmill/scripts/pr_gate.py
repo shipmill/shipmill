@@ -2771,9 +2771,11 @@ def commit_closes(ts: ModuleType, message: str) -> list[tuple[str | None, int]]:
     commit reaches the default branch (D-79, #988): any of triage_state.py's KEYWORDS as a whole
     word, in any case, an optional colon, whitespace, then #N, owner/repo#N, or an issue's URL
     https://github.com/owner/repo/issues/N (#993; a /pull/N URL names nothing), anywhere in the
-    message, mid-line, in backticks, and in a fence too. Each with its owner/repo, None for #N"""
+    message, mid-line, in backticks, and in a fence too. Each with its owner/repo, None for #N; a
+    number past 18 digits (`domain.grammar`'s NUMBER) names nothing"""
     closer = re.compile(
-        rf"\b{ts.KEYWORDS}:?\s+(?:([\w.-]+/[\w.-]+)?#([0-9]+)|https://github\.com/([\w.-]+/[\w.-]+)/issues/([0-9]+))\b",
+        rf"\b{ts.KEYWORDS}:?\s+(?:([\w.-]+/[\w.-]+)?#([0-9]{{1,18}})"
+        r"|https://github\.com/([\w.-]+/[\w.-]+)/issues/([0-9]{1,18}))\b",
         re.IGNORECASE,
     )
     return [(owner or url_owner or None, int(n or url_n)) for owner, n, url_owner, url_n in closer.findall(message)]

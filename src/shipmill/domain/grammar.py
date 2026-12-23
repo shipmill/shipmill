@@ -11,7 +11,10 @@ from dataclasses import dataclass
 
 from shipmill.domain.errors import ShipmillError
 
-REF = re.compile(r"(?P<repo>[\w.-]+/[\w.-]+)#(?P<number>[1-9]\d*)")
+# A number of a person's text, 18 digits at most, so it reads as an int (Python refuses one past
+# 4,300 digits) and fits SQLite's 64-bit INTEGER; a longer one is off the grammar
+NUMBER = r"[1-9]\d{0,17}"
+REF = re.compile(rf"(?P<repo>[\w.-]+/[\w.-]+)#(?P<number>{NUMBER})")
 
 REPO = re.compile(r"[\w.-]+/[\w.-]+")  # S-153-1: an owner/name in REF's grammar
 _SEGMENT = re.compile(r"[A-Za-z0-9._-]+")  # the characters GitHub allows in an owner or a repo name
@@ -29,12 +32,12 @@ def is_plain_repo(repo: str) -> bool:
     return bool(owner and slash and name) and "/" not in name and plain_part(owner) and plain_part(name)
 
 
-HOME_REF = re.compile(r"#(?P<number>[1-9]\d*)")
+HOME_REF = re.compile(rf"#(?P<number>{NUMBER})")
 # S-161-27: a goal of a repo's direction as an item, `owner/name G-n`, or with a home `G-n`
-GOAL_REF = re.compile(r"(?P<repo>[\w.-]+/[\w.-]+) (?P<goal>G-[1-9]\d*)")
-HOME_GOAL = re.compile(r"G-[1-9]\d*")
-GOAL_ID = re.compile(r"G-[1-9]\d*")
-NON_GOAL_ID = re.compile(r"N-[1-9]\d*")  # #2924: a non-goal of the direction, as a Won't fix names it
+GOAL_REF = re.compile(rf"(?P<repo>[\w.-]+/[\w.-]+) (?P<goal>G-{NUMBER})")
+HOME_GOAL = re.compile(rf"G-{NUMBER}")
+GOAL_ID = re.compile(rf"G-{NUMBER}")
+NON_GOAL_ID = re.compile(rf"N-{NUMBER}")  # #2924: a non-goal of the direction, as a Won't fix names it
 # A login is GitHub's fact, so its shape is checked loosely: today's sign-up grammar refuses
 # what GitHub still serves (a legacy login's trailing hyphen or `--`, an Enterprise Managed
 # User's `<handle>_<shortcode>`, #2926). 1 to 39 characters, a Bot's with `[bot]`, and none
@@ -49,9 +52,9 @@ SHA = re.compile(r"[0-9a-f]{40}")
 COMMIT_OID = re.compile(r"[0-9a-f]{4,40}")  # a commit's object id, abbreviated or whole
 UPGRADE_ID = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")  # a config upgrade's id (D-30)
 STAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|\+00:00)")
-COMMENT_ID = re.compile(r"[1-9]\d*")  # a comment's databaseId
+COMMENT_ID = re.compile(NUMBER)  # a comment's databaseId
 # A marker key's whole number, time to the second in UTC, and date (spec 160, `domain.codec`)
-WHOLE = re.compile(r"0|[1-9]\d*")
+WHOLE = re.compile(rf"0|{NUMBER}")
 TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 # owner/name, as github-ship-watch's fleet.py checks it: a name isn't only dots (R-7)
