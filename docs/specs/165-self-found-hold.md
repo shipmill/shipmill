@@ -215,4 +215,9 @@ the maintainer role resolves; `shipmill gh issue create` writes its `filed origi
 
 ## Issues
 
+- shipmill/shipmill#3322: S-165-1, S-165-2
+- shipmill/shipmill#3323: S-165-3, S-165-4, S-165-5, S-165-6, S-165-7, S-165-8, S-165-14
+- shipmill/shipmill#3324: S-165-9, S-165-10, S-165-13
+- shipmill/shipmill#3325: S-165-11, S-165-12
+
 ## Verification
