@@ -298,9 +298,10 @@ config, the tick's line ends with `; refused: <key> (spec NNN)` (spec 052); sinc
 reads `[agents]` alone, `[agents] plugin_update` is the key a tick names. The refusal is an entry in `src/shipmill/refused.py`,
 which names the key, the spec that removed it, what it turns off, and the fix, not a load
 that raises. The commands that load the config strictly (spec 166, R-4) exit 2 on it instead,
-and on a deprecated key, naming the key and its upgrade: `autonomy`,
-`decide levels`, `window`, `roles`, `usage` and, for goals and non-goals without `--local`,
-`product show`. The keys refused today:
+and on a deprecated key, as on a key shipmill never knew: the refusal names the key and says to
+take it out, and `shipmill upgrade`, which still runs there, lists the upgrade that removes it.
+They are `autonomy`, `decide levels`, `window`, `roles`, `usage` and, for goals and non-goals
+without `--local`, `product show`. The keys refused today:
 
 | Key | Spec | Turns off | Fix |
 |---|---|---|---|
