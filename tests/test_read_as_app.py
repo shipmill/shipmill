@@ -1,5 +1,5 @@
 """Spec 112, A person's read commands read as the App: with [agents] app_id, `status` (every
-form), `goals report`, and `product plans` give each gh read and script
+form) and `product plans` give each gh read and script (`goals report` is test_goals_report.py's)
 they run spec 093's read token in that one command's environment, and say whose reads they
 were on stderr (S-112-17 to S-112-21), and the docs name them (S-112-24). No test reaches the
 network: GitHub is TickApi, each read a recorded fake"""
@@ -41,7 +41,6 @@ FORMS: tuple[tuple[str, ...], ...] = (
     ("status",),
     ("status", "--rows"),
     ("status", "--json"),
-    ("goals", "report", REPO, "--checkout", "{root}"),
     ("product", "plans", REPO, "--checkout", "{root}"),
 )
 
@@ -83,7 +82,7 @@ class Reads:
         self, cmd: list[str], cwd: Path | None, env: Mapping[str, str] | None
     ) -> subprocess.CompletedProcess[str]:
         self.runs.append((list(cmd), None if env is None else dict(env)))
-        if len(cmd) > 1 and (cmd[1].endswith("intake_state.py") or "shipmill.scripts.retro" in cmd):
+        if len(cmd) > 1 and cmd[1].endswith("intake_state.py"):
             return subprocess.CompletedProcess(cmd, 0, REPORT, "")
         return self.fake(cmd)
 
@@ -286,7 +285,7 @@ def test_s112_20_one_reads_as_line_and_the_same_stdout_as_app_as_host_and_withou
     plain_said = capsys.readouterr()
     assert reads_lines(plain_said.err) == []
     assert github.posts == [] and all(env is None for _, env in plain.runs)
-    if form[0] in ("goals", "product"):  # the config is the scripts' to read, not the report's
+    if form[0] == "product":  # the config is the scripts' to read, not the report's
         assert (without, plain_said.out) == (as_app, app_said.out)
 
 
@@ -317,21 +316,6 @@ def test_s112_21_a_component_whose_product_lists_another_owner_reads_as_the_host
     reads = Reads()
     cli(root, ("status",), reads, api(), home(tmp_path))
     assert reads_lines(capsys.readouterr().err) == ["reads as host: the product lists elsewhere/web of another owner"]
-    assert all(env is None for _, env in reads.runs)
-
-
-def test_s112_20_goals_report_outside_git_with_an_app_reads_as_the_host(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    folder = tmp_path / "plain"
-    (folder / ".github").mkdir(parents=True)
-    (folder / ".github" / "shipmill.toml").write_text(WITH_APP, encoding="utf-8")
-    reads = Reads()
-    assert cli(folder, ("goals", "report", REPO, "--checkout", "{root}"), reads, api(), home(tmp_path)) == 0
-    said = capsys.readouterr()
-    assert said.out == REPORT
-    why = f"{folder.resolve()} is not a git checkout, so it has no state folder for the read token"
-    assert reads_lines(said.err) == [f"reads as host: {why}"]
     assert all(env is None for _, env in reads.runs)
 
 

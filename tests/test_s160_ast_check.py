@@ -35,6 +35,10 @@ READERS = (
     "state/intake.py",
     "veto.py",
     "scripts/retro.py",
+    "domain/thread_answers.py",  # spec 169: the retro's counts and reads, moved out of it
+    "domain/goal_work.py",
+    "domain/decision_tally.py",
+    "domain/review_tally.py",
 )
 
 # Spec 160 section 4's "Retired from them" lists: the regexes (and the string patterns beside
@@ -126,6 +130,7 @@ NO_WORD = frozenset({"isinstance", "len", "bool", "id", "any", "all"})
 # The agent marker on a line of its own (spec 050, D-62), the check the codec makes of a signed text
 AGENT_LINE = frozenset(
     {("triage", "by_agent"), ("item_facts", "by_agent"), ("item_text", "by_agent"), ("retro", "by_agent")}
+    | {("thread_answers", "by_agent")}
 )
 # A value carried whole into a record, a container or a function's result is read where it's taken
 # out, by the `.body` and the names the check follows there
@@ -154,10 +159,10 @@ KEPT = {
     ("scripts/pr_gate.py", "allowing_line"): "the `Files:` comment's first line (D-177), kept until #2983",
     ("scripts/pr_gate.py", "plan_problems"): "a pull request's `## Plan` (spec 024), kept until #2983",
     ("scripts/pr_gate.py", "plan_serves"): "a pull request's `Serves:` line (spec 024), kept until #2983",
-    ("scripts/retro.py", "plan_serves"): "a pull request's `Serves:` line (spec 024), kept until #2983",
+    ("domain/goal_work.py", "plan_serves"): "a pull request's `Serves:` line (spec 024), kept until #2983",
     ("state/intake.py", "plan_serves"): "a pull request's `Serves:` line (spec 024), kept until #2983",
     ("scripts/pr_gate.py", "is_revert"): "a revert's `Reverts #N` line, kept until #2983",
-    ("scripts/retro.py", "reverted"): "a revert's `Reverts #N` line, kept until #2983",
+    ("domain/decision_tally.py", "reverted"): "a revert's `Reverts #N` line, kept until #2983",
     ("domain/triage_text.py", "spec_files"): "the spec paths a body names (spec_files), kept until #2983",
     ("state/intake.py", "dropped_items"): "a dropped Work item's words, read as their writer reads them",
     # plan_rule.Answer.body is the line plan_rule renders from a relay's or reading's keys, no text
@@ -169,7 +174,7 @@ KEPT = {
     ("state/intake.py", "option_texts"): "its own question's options, a question is_question finds by the App",
     ("state/intake.py", "cleanup_note"): "its own check issue's `## Cleanup`, through cleanup_of's App check",
     ("state/intake.py", "still_missing"): "its own outcome's `Still missing:`, a comment plan_outcome finds by the App",
-    ("scripts/retro.py", "asked_for"): "its own question's `Asked for:` lines (D-182), through own_question",
+    ("domain/thread_answers.py", "asked_for"): "its own question's `Asked for:` lines (D-182), through own_question",
     # the retro's review report shows a review's words under its author's login and decides no state
     ("scripts/retro.py", "cleaned"): "a review's words shown in the retro's report, deciding no state",
     # spec 158 section 11: a write's text goes to the codec the cache hands in (Cache.extract,

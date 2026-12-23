@@ -246,7 +246,7 @@ def test_s110_2_a_report_that_cant_be_read_exits_2_and_prints_no_no_data_line(
         run_plans(ist, ist.retro_report("o/r", BOT, tmp_path, stub), direction=direction, readings=readings)
     assert caught.value.code == 2
     err = capsys.readouterr().err
-    assert "retro.py gather --goals failed with exit 2" in err
+    assert "retro gather --goals failed with exit 2" in err
     assert "not at origin/HEAD" in err
     assert readings == []
 

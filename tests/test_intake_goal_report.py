@@ -3,6 +3,7 @@ gets a `stalled` plan, and a goal whose measure it reads met gets no `no-work` p
 
 import importlib.util
 import json
+import re
 import subprocess
 import sys
 from collections.abc import Sequence
@@ -185,11 +186,11 @@ def test_a_report_that_cant_be_read_exits_2(ist: ModuleType, printed: str) -> No
 
 
 def test_the_report_is_retro_gathers(ist: ModuleType, tmp_path: Path) -> None:
-    """The default reader runs retro.py gather --goals --json on the checkout, with the --bot-login
+    """The default reader runs `retro gather --goals --json` on the checkout, with the --bot-login
     as --bot, and reads its output; a gather that fails exits 2 naming it"""
     stub = tmp_path / "retro.py"
     printed = json.dumps(gathered(goal_entry("G-1", "met"), goal_entry("G-2", stalled=True)))
-    expected = ["gather", "o/r", "--goals", "--checkout", str(tmp_path), "--json", "--bot", "b[bot]"]
+    expected = ["o/r", "--goals", "--checkout", str(tmp_path), "--json", "--bot", "b[bot]"]
     stub.write_text(f"import sys\nassert sys.argv[1:] == {expected!r}, sys.argv\nprint({printed!r})\n")
     found = ist.retro_report("o/r", "b[bot]", tmp_path, stub)()
     assert {g: (r.met, r.stalled) for g, r in found.items()} == {"G-1": (True, False), "G-2": (False, True)}
@@ -199,18 +200,28 @@ def test_the_report_is_retro_gathers(ist: ModuleType, tmp_path: Path) -> None:
     assert caught.value.code == 2
 
 
-def test_the_reader_runs_ship_watchs_retro(ist: ModuleType) -> None:
-    """retro.py's logic moved into shipmill.scripts.retro (S-148-9): the reader runs that module,
-    in a child that imports the package intake runs from"""
-    python, isolated, flag, code, folder = ist.RETRO
+def test_3415_a_refused_gathers_reason_is_the_commands_message(
+    ist: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """#3415: a moved command refuses with JSON on stdout and nothing on stderr; the reason is its
+    message, never empty"""
+    with pytest.raises(SystemExit):
+        ist.retro_report("no-slash", None, tmp_path)()
+    assert re.search(r"retro gather --goals failed with exit 2: \S.*owner/name", capsys.readouterr().err)
+
+
+def test_the_reader_runs_the_retros_gather(ist: ModuleType) -> None:
+    """The reader runs `shipmill script retro gather` (S-169-24), in a child that imports the
+    package intake runs from"""
+    python, isolated, flag, code, folder, *words = ist.RETRO
     assert (python, isolated, flag) == (sys.executable, "-P", "-c")
-    assert "runpy.run_module('shipmill.scripts.retro'" in code
-    assert (Path(folder) / "shipmill" / "scripts" / "retro.py").is_file()
+    assert "sys.path" in code and words == ["script", "retro", "gather"]
+    assert (Path(folder) / "shipmill" / "commands" / "script_retro_gather.py").is_file()
 
 
-def test_the_default_reader_runs_the_retro_module(ist: ModuleType) -> None:
-    """The default command reaches shipmill.scripts.retro's own parser: an unknown flag exits 2
-    with retro.py's usage, so the child imported the package and ran the module"""
+def test_the_default_reader_runs_the_command(ist: ModuleType) -> None:
+    """The default command reaches the gather's own parser: an unknown flag exits 2 with its
+    refusal, so the child imported the package and ran the command"""
     proc = subprocess.run([*ist.RETRO, "--no-such-flag"], capture_output=True, text=True, check=False)
     assert proc.returncode == 2
-    assert "usage: retro.py" in proc.stderr
+    assert json.loads(proc.stdout)["command"] == "script retro gather"

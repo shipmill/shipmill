@@ -18,7 +18,7 @@ from types import ModuleType
 import pytest
 
 from shipmill import doctor, gate, script_commands, thread_output
-from shipmill.scripts import chains, precheck, retro
+from shipmill.scripts import chains, precheck
 from shipmill.state import intake, setup, triage, watch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -154,7 +154,6 @@ def test_s148_7_doctor_gate_and_the_moved_modules_import_the_package() -> None:
     assert watch.precheck_module() is precheck
     for loader in (setup.watch_module, intake.watch_module, triage.watch_module, chains.watch_module):
         assert loader() is watch, loader.__module__
-    assert retro.watch_state_module() is watch
 
 
 def test_s148_7_no_package_module_loads_either_script_from_a_file() -> None:

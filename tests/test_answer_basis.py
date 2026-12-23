@@ -14,6 +14,7 @@ from shipmill import answer, item_rules, question_family
 from shipmill.agent_marker import marked
 from shipmill.answer import Basis, Kind, Request
 from shipmill.cli import main
+from shipmill.domain import thread_answers
 from shipmill.errors import ReleaseError
 
 from .conftest import guarded_home
@@ -22,7 +23,6 @@ from .test_app import FakeSigner
 from .test_app_gh import Host, checkout
 from .test_app_token import FAKE_GH, MintApi, executable
 from .test_plans import POSTED as PLAN
-from .test_pr_gate import load as load_pr_gate
 
 
 def relayed(body: str) -> question_family.Relay:
@@ -61,11 +61,7 @@ def test_1920_the_relay_marker_carries_the_basis_and_every_reader_counts_the_rel
     assert counted is not None
     index, _ = counted
     assert item_rules.relay_refused(comments, BOT, index) is None
-    reply = (
-        load_pr_gate()
-        .retro()
-        .relayed_answer({"author": {"login": BOT}, "body": marked(body)}, frozenset({BOT}), {"amy"})
-    )
+    reply = thread_answers.relayed_answer({"author": {"login": BOT}, "body": marked(body)}, frozenset({BOT}), {"amy"})
     assert reply == ("" if own else line)
 
 

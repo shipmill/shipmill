@@ -354,7 +354,7 @@ REGISTRY = Registry(
                 "decision_label.py",
                 "triage_state.py",
                 "pr_gate.py",
-                "retro.py",
+                "script retro gather",
                 "queue",
                 "status",
             ),

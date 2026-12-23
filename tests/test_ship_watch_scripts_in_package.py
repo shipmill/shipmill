@@ -3,8 +3,6 @@ shipmill.scripts.retro; the script holds the guard and the shim alone, and no pa
 or runs it. metrics.py and trends.py run their moved commands (spec 169, slice 12)"""
 
 import ast
-import datetime as dt
-import hashlib
 import importlib
 import importlib.util
 import inspect
@@ -12,12 +10,10 @@ import subprocess
 import sys
 from pathlib import Path
 from types import ModuleType
-from typing import Any
 
 import pytest
 
 from shipmill import script_commands
-from shipmill.scripts import retro as retro_module
 
 from . import source_tree
 
@@ -137,60 +133,3 @@ def test_s169_23_the_moved_scripts_hold_the_guard_and_the_command_alone(name: st
     ran = subprocess.run([sys.executable, str(script), "--help"], capture_output=True, text=True, cwd=tmp_path)
     assert ran.returncode == 0, ran.stderr
     assert ran.stdout.startswith(f"usage: shipmill script {name} ")
-
-
-def test_s148_9_retro_runs_the_metrics_command_and_its_key_hashes_the_files_it_works_in() -> None:
-    """The metrics cache key (spec 112) hashes the modules `script metrics` works its numbers out in,
-    so it changes when the logic does, the command's own module and the measures' and reads' among them"""
-    files = {path.relative_to(SRC).as_posix() for path in retro_module.METRICS}
-    assert len(files) == len(retro_module.METRICS) and all(path.is_file() for path in retro_module.METRICS)
-    assert {"commands/script_metrics.py", "domain/measures.py", "forge/measure_reads.py"} <= files
-    ran: list[list[str]] = []
-
-    def run(cmd: list[str]) -> dict[str, Any]:
-        ran.append(cmd)
-        return {"start": "", "end": "", "measures": []}
-
-    now = dt.datetime(2026, 12, 1, tzinfo=dt.UTC)
-    reader = retro_module.MetricsReader("o/r", ("--bot=b",), None, now, run=run)
-    window = retro_module.Window(now - dt.timedelta(days=7), now)
-    assert (
-        reader.key(window)["metrics"]
-        == hashlib.sha256(b"".join(path.read_bytes() for path in retro_module.METRICS)).hexdigest()
-    )
-    reader(window)
-    assert ran[0][: len(retro_module.METRICS_COMMAND)] == list(retro_module.METRICS_COMMAND)
-    assert ran[0][len(retro_module.METRICS_COMMAND) :] == [
-        "o/r",
-        "--since",
-        "2026-11-24T00:00:00Z",
-        "--until",
-        "2026-12-01T00:00:00Z",
-        "--json",
-        "--bot=b",
-    ]
-    usage = subprocess.run([*retro_module.METRICS_COMMAND, "--help"], capture_output=True, text=True)
-    assert usage.returncode == 0, usage.stderr
-    assert usage.stdout.startswith("usage: shipmill script metrics ")
-
-
-def test_s148_9_retro_runs_metrics_where_shipmill_is_only_on_the_guards_path(tmp_path: Path) -> None:
-    """Run through its skill script with shipmill not installed, retro imports the package only by
-    the guard's sys.path entry, which its metrics child doesn't inherit: the child still imports
-    the package the parent runs. The interpreter under the virtualenv, which has no shipmill,
-    stands in for such a run"""
-    base = str(Path(sys.base_prefix) / "bin" / f"python{sys.version_info.major}.{sys.version_info.minor}")
-    bare = subprocess.run([base, "-P", "-c", "import shipmill"], capture_output=True, text=True, cwd=tmp_path)
-    assert bare.returncode != 0 and "No module named 'shipmill'" in bare.stderr
-    _, *rest = retro_module.METRICS_COMMAND
-    usage = subprocess.run([base, *rest, "--help"], capture_output=True, text=True, cwd=tmp_path)
-    assert usage.returncode == 0, usage.stderr
-    assert usage.stdout.startswith("usage: shipmill script metrics ")
-
-
-def test_s169_23_a_failed_metrics_window_names_the_commands_refusal() -> None:
-    """The moved command's failure is JSON on stdout: retro's error names its message and fix"""
-    window = [*retro_module.METRICS_COMMAND, "no-slash", "--json"]
-    with pytest.raises(SystemExit) as refused:
-        retro_module.run_metrics(window)
-    assert refused.value.code == 2

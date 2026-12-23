@@ -138,13 +138,13 @@ def _called(name: str, *skip: str) -> list[str]:
 def test_s160_24_s160_31_no_state_reader_reads_a_relays_line() -> None:
     """The relaying commands (answer.py, moves.py) read back what they wrote; no reader calls
     relayed_answer, and relay_text and parse_relay are called by nothing"""
-    assert {spot.split(":")[0] for spot in _called("relayed_answer")} <= {"answer.py", "moves.py", "retro.py"}
+    assert {spot.split(":")[0] for spot in _called("relayed_answer")} <= {"answer.py", "moves.py", "thread_answers.py"}
     assert _called("relay_text") == [] and _called("parse_relay") == []
     assert not hasattr(intake, "relay_text")
 
 
 def test_s160_32_the_retros_relayed_answer_is_its_option_key() -> None:
-    from shipmill.scripts import retro as rt
+    from shipmill.domain import thread_answers as rt
 
     body = marked(qf.relay_pair(qf.REPO, by="amy", question=CommentRef(5), option=2))
     reply = {"body": body, "author": {"__typename": "Bot", "login": BOT.removesuffix("[bot]")}}

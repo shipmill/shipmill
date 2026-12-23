@@ -11,6 +11,7 @@ from types import ModuleType
 import pytest
 
 from shipmill.agent_marker import marked
+from shipmill.domain import thread_answers
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILL = ROOT / "skills" / "github-ship-watch" / "SKILL.md"
@@ -35,16 +36,6 @@ def ts() -> ModuleType:
 @pytest.fixture(scope="module")
 def dm() -> ModuleType:
     return load("shipmill_decisions", ROOT / "skills" / "github-issue-triage" / "scripts" / "decisions.py")
-
-
-@pytest.fixture(scope="module")
-def rt() -> ModuleType:
-    scripts = ROOT / "skills" / "github-ship-watch" / "scripts"
-    sys.path.insert(0, str(scripts))  # retro imports metrics, as when run from its folder
-    try:
-        return load("retro", scripts / "retro.py")
-    finally:
-        sys.path.remove(str(scripts))
 
 
 def raw_section() -> str:
@@ -105,12 +96,12 @@ def test_s034_8_the_question_is_the_specs_word_for_word() -> None:
     assert GUIDE in asked
 
 
-def test_s034_8_the_question_carries_the_direction_zone_line(rt: ModuleType, dm: ModuleType) -> None:
+def test_s034_8_the_question_carries_the_direction_zone_line(dm: ModuleType) -> None:
     # #672: the retro counts asks per zone from the needs-decision marker's zone (spec 160)
     asked = question(raw_section(), "The question, word for word:")
     assert asked.splitlines()[1] == "<!-- shipmill:needs-decision zone=direction to=<login> -->"
     assert "direction" in dm.ZONES
-    assert rt.marker(marked(asked.replace("<login>", "amy"))) == ("asks", "direction", False)
+    assert thread_answers.marker(marked(asked.replace("<login>", "amy"))) == ("asks", "direction", False)
 
 
 def test_s034_8_the_question_goes_through_the_protocol_under_watch_only() -> None:

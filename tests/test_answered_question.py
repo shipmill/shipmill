@@ -12,6 +12,7 @@ from shipmill import answer, question_family
 from shipmill.agent_marker import marked
 from shipmill.answer import Comment, Item, Kind, Request
 from shipmill.asking import Row, repeat_of
+from shipmill.domain import thread_answers
 from shipmill.errors import ReleaseError
 from shipmill.model import Kind as ItemKind
 from shipmill.model import Labels
@@ -173,7 +174,7 @@ ISSUE_ASK = (
     ids=["no ask", "same ask", "a new ask", "another zone", "no zone", "another head", "asks at another head", "issue"],
 )
 def test_2737_repeats_compares_zone_and_asks(newer: str, older: str, same: bool) -> None:
-    assert gate.retro().repeats(newer, older) is same
+    assert thread_answers.repeats(newer, older) is same
 
 
 # decision answer reads the open question from the comments, with or without the label (#2737)
@@ -275,13 +276,12 @@ def test_2737_decision_ask_posts_a_question_the_gate_may_still_need(repeat: str,
 def test_3038_f9_without_the_app_an_outsiders_pasted_question_stands_for_no_earlier_ask() -> None:
     """S-160-21, D-62: with no --bot-login, an outsider's copy of shipmill's question is not the
     earlier ask a repeat takes its answer from; a trusted author's is (#3038 review F-9)"""
-    from shipmill.scripts import retro
 
     body = zoned(asks=(ASK,))
     outsider = pr_comment(body, at(11), login="mallory", association="NONE")
     owner = pr_comment(body, at(11), login="amy", association="OWNER")
     app = pr_comment(body, at(11), login=BOT_LOGIN, association="NONE", bot=True)
-    assert not retro.own_question(outsider, frozenset())
-    assert retro.own_question(owner, frozenset())
-    assert retro.own_question(app, frozenset({BOT_LOGIN}))
-    assert not retro.own_question(owner, frozenset({BOT_LOGIN}))
+    assert not thread_answers.own_question(outsider, frozenset())
+    assert thread_answers.own_question(owner, frozenset())
+    assert thread_answers.own_question(app, frozenset({BOT_LOGIN}))
+    assert not thread_answers.own_question(owner, frozenset({BOT_LOGIN}))

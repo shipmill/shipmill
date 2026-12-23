@@ -25,6 +25,7 @@ from shipmill import question_family
 from shipmill.agent_marker import MARKER, marked
 from shipmill.classify import Base, RepoPath, classify_change, classify_paths
 from shipmill.config import loads
+from shipmill.domain import thread_answers
 from shipmill.github import FileChange, SpecIssue
 from shipmill.model import CommentRef, ItemRef
 from shipmill.policy import Policy
@@ -3436,7 +3437,8 @@ def test_s055_5_the_gate_reads_the_newest_answer_and_the_retro_the_first() -> No
     node = typed_read(thread(*later, asked(at(13)), comment("2", at(13, 10))), BOT)
     read = rt.readings_of(node["comments"]["nodes"], bots)
     later = node["comments"]["nodes"][1:5]  # less the readings comment
-    assert rt.answer_at(later, bots, {"romamo"}, read=read) == (0, "")  # a relay its marker refuses takes nothing
+    # a relay its marker refuses takes nothing
+    assert thread_answers.answer_at(later, bots, {"romamo"}, read=read) == (0, "")
     assert rt.newest_answer_at(later, bots, {"romamo"}, read=read) == (2, "1")
     every = node["comments"]["nodes"][1:]
     assert rt.newest_answer_at(every, bots, {"romamo"}, read=read) == (2, "1")
@@ -3465,7 +3467,7 @@ def test_s055_8_an_answer_before_a_newer_question_still_answers_nothing(tmp_path
 def test_s055_8_a_relay_is_read_by_its_marker(reply: dict[str, Any], said: str | None) -> None:
     """a relay is read by its marker alone (S-160-24), the prose under it no words of the person's;
     only option=1 takes the recommended option"""
-    assert gate.retro().relayed_answer(reply, frozenset({BOT}), {"romamo"}) == said
+    assert thread_answers.relayed_answer(reply, frozenset({BOT}), {"romamo"}) == said
     assert gate.takes_recommended_reply(said or "") is (said == "1")
 
 
@@ -3483,7 +3485,7 @@ def test_s160_21_a_persons_answer_is_read_by_its_reading(keys: dict[str, Any] | 
     node = thread_texts.with_readings(thread(reply), BOT, repo="demo/app")
     rt = gate.retro()
     read = rt.readings_of(node["comments"]["nodes"], frozenset({BOT}))
-    assert rt.person_answer(node["comments"]["nodes"][-1], read, None) == said
+    assert thread_answers.person_answer(node["comments"]["nodes"][-1], read, None) == said
 
 
 @pytest.mark.parametrize(

@@ -17,12 +17,12 @@ from shipmill.agent_marker import BODY_LIMIT, marked
 from shipmill.asking import AskRequest, Checks, DecideRequest, Facts, RelayRefused, Row, Verdict, VerdictRequest
 from shipmill.cli import main
 from shipmill.decide import Level
+from shipmill.domain import thread_answers
 from shipmill.errors import ReleaseError
 from shipmill.item_marks import HOME
 from shipmill.model import Commented, CommentRef, Created, Kind, Labelled
 from shipmill.operations import Code, Refusal, Refused, Written
 from shipmill.pr_plan import _gate
-from shipmill.state import triage
 
 from . import threads
 from . import writes as wt
@@ -311,7 +311,7 @@ def test_s150_6_the_decided_comment_reads_as_every_reader_reads_it() -> None:
     assert question_family.decided(marked(body)) == question_family.Decided(
         "interpretation", dt.datetime(2026, 12, 14, 12, 0, tzinfo=dt.UTC), None
     )
-    assert triage.retro_module().marker(marked(body)) == ("decided", "interpretation", False)
+    assert thread_answers.marker(marked(body)) == ("decided", "interpretation", False)
     assert label == ("label", "5", "decided")
     assert done.as_dict()["until"] == "2026-12-14T12:00:00Z"
 

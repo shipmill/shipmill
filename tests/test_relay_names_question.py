@@ -11,6 +11,9 @@ import pytest
 from shipmill import answer, question_family
 from shipmill.agent_marker import marked
 from shipmill.answer import Comment, Item, Kind, Request
+from shipmill.domain import thread_answers
+from shipmill.domain.decision_tally import Talk, tally
+from shipmill.domain.retro_weeks import weeks
 from shipmill.model import CommentRef, Labels
 from shipmill.model import Kind as ItemKind
 
@@ -30,13 +33,14 @@ from .test_pr_gate import (
 )
 from .test_pr_gate import asked as pr_asked
 from .test_pr_gate import comment as pr_comment
-from .test_retro import ASKED, END, after
-from .test_retro import BOT as RETRO_BOT
-from .test_retro import bot as retro_bot
-from .test_retro import comment as retro_comment
-from .test_retro import question as retro_question
-from .test_retro import read as retro_read
-from .test_retro import relayed as retro_relayed
+from .test_retro_gather import ASKED, END, after
+from .test_retro_gather import BOT as RETRO_BOT
+from .test_retro_gather import bot as retro_bot
+from .test_retro_gather import comment as retro_comment
+from .test_retro_gather import question as retro_question
+from .test_retro_gather import read as retro_read
+from .test_retro_gather import relayed as retro_relayed
+from .test_retro_gather import thread as retro_thread
 
 QUESTION_ID = "7619865470"
 OTHER_ID = "7619863372"
@@ -154,21 +158,20 @@ def test_2625_newest_answer_at_skips_a_relay_naming_another_question() -> None:
     assert rt_.newest_answer_at(later, bots, {"romamo"}, QUESTION_ID, read={}) == (0, "1")
     assert rt_.newest_answer_at(later, bots, {"romamo"}, OTHER_ID, read={}) == (1, "")  # own=yes: no option
     assert rt_.newest_answer_at(later, bots, {"romamo"}, read={}) == (1, "")  # as before
-    assert rt_.answer_at(later[1:], bots, {"romamo"}, QUESTION_ID, read={}) is None
+    assert thread_answers.answer_at(later[1:], bots, {"romamo"}, QUESTION_ID, read={}) is None
 
 
 def test_2625_the_retro_counts_the_answer_the_gate_counts() -> None:
     """S-030-18: the first answer to a question, a relay naming another comment skipped as the gate skips it"""
-    rt = gate.retro()
     question = {**retro_bot(retro_question(), ASKED), "url": url("5", "issues")}
     for named, recommended in (("6", 1), ("5", 0)):
         relayed = retro_bot(retro_relayed(option=2, question=named), after(1))
         reply = {**retro_comment("1", after(2)), thread_texts.READ: {"question": CommentRef(5), "option": 1}}
-        threads = [retro_read({"kind": "issue", "number": 7, "comments": [question, relayed, reply]})]
+        talks = [Talk("issue", 7, retro_read(retro_thread(7, question, relayed, reply))["comments"]["nodes"])]
         bots, maintainers = frozenset({f"{RETRO_BOT}[bot]"}), frozenset({"amy"})
-        counts = rt.decision_counts(threads, rt.weeks(END, 7, 1), ["contract-change"], bots, maintainers).counts
-        assert counts[0]["contract-change"]["answered"] == 1
-        assert counts[0]["contract-change"]["recommended"] == recommended
+        [zones] = tally(talks, weeks(END, 7, 1), ["contract-change"], bots, maintainers).zones
+        asked = zones["contract-change"].asked
+        assert (asked.answered, asked.recommended) == (1, recommended)
 
 
 # decision answer writes the line naming the open question

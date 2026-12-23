@@ -20,11 +20,11 @@ from shipmill.app_gh import (
     hold_malformed_markers,
     hold_writer_by_operation,
 )
+from shipmill.domain import thread_answers
 from shipmill.marker_render import render
 from shipmill.model import ItemRef, Malformed, Marker
 from shipmill.operations import Code, Refused
 from shipmill.permission_notice import verified
-from shipmill.scripts import retro
 from shipmill.state import triage
 from shipmill.thread_marks import CheckKind, CheckMark, HandOffMark
 
@@ -96,7 +96,7 @@ def test_s160_7_the_readers_read_each_pairs_keys() -> None:
     assert thread_marks.check(marked(render("check", ["state=failed"], REPO))) == CheckMark(CheckKind.FAILED)
     handled = marked(render("veto-handled", ["zone=security"], REPO))
     assert thread_marks.veto_handled(handled) == "security"
-    assert retro.marker(handled) == ("vetoes", "security", False)  # the retro counts vetoes by its zone (D6)
+    assert thread_answers.marker(handled) == ("vetoes", "security", False)  # the retro counts vetoes by its zone (D6)
 
 
 def test_s160_7_the_apps_verified_close_opens_with_the_pair() -> None:
@@ -174,7 +174,7 @@ def test_s160_7_a_legacy_spelling_is_read_as_no_thread_kind(text: str) -> None:
     body = marked(text)
     assert thread_marks.kind(body) is None
     assert thread_marks.check(body) is None and thread_marks.handoff(body, REPO) is None
-    assert thread_marks.veto_handled(body) is None and retro.marker(body) is None
+    assert thread_marks.veto_handled(body) is None and thread_answers.marker(body) is None
 
 
 def test_s160_7_a_legacy_hand_off_veto_or_check_reads_as_never_written() -> None:

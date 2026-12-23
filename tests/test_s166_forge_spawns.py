@@ -173,7 +173,6 @@ SITES = {
     ("scripts/pr_gate.py", "same_approval"): "specs.py",
     ("scripts/pr_gate.py", "approved_edits"): "specs.py",
     ("scripts/pr_gate.py", "own_merge"): "git",
-    ("scripts/retro.py", "run_metrics"): "metrics.py, whose gh calls go through gh_call",
     ("scripts/suite_lock.py", "run"): "the test suite",
     ("scripts/test_proof.py", "run_on"): "the test command",
     ("state/intake.py", "run_uvx"): "uvx shipmill",
