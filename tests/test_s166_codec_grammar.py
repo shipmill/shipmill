@@ -166,3 +166,35 @@ def test_s166_11_the_codecs_parse_signal_is_not_named_refused() -> None:
     text = "Waits on #12.\n<!-- shipmill:waits-on  item=#12 -->\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
     found = codec.parse(text, SHIPMILL, AT, HOME)
     assert found[0] == codec.Malformed(2, "more than one space between parts")
+
+
+LONGEST = "9" * 18  # a number of the grammar has 18 digits at most
+
+
+@pytest.mark.parametrize(
+    ("type", "text"),
+    [
+        (codec.KeyType.INT, "{}"),
+        (codec.KeyType.REF, "#{}"),
+        (codec.KeyType.REF, "acme/app#{}"),
+        (codec.KeyType.COMMENT, "{}"),
+        (codec.KeyType.GOAL, "G-{}"),
+        (codec.KeyType.NONGOAL, "N-{}"),
+        (codec.KeyType.WORK, "W-{}"),
+    ],
+)
+def test_a_key_refuses_a_number_past_the_grammars_length(type: codec.KeyType, text: str) -> None:
+    """A number reads up to 18 digits, and a longer one is off the grammar, as any other value is"""
+    key = codec.MarkKey("k", type)
+    key.read(text.format(LONGEST), HOME)
+    for digits in ("9" * 19, "9" * 5000):
+        with pytest.raises(ReleaseError):
+            key.read(text.format(digits), HOME)
+
+
+def test_a_marker_with_a_number_past_the_grammars_length_is_malformed() -> None:
+    """The marker reads Malformed, so the text's other markers and the item's reader go on"""
+    text = f"Waits on it.\n<!-- shipmill:waits-on item=#{'9' * 5000} -->\n<!-- shipmill:agent -->"
+    found = codec.parse(text, SHIPMILL, AT, HOME, app="shipmill[bot]")
+    assert isinstance(found[0], codec.Malformed)
+    assert isinstance(codec.opening(text, HOME)[0], codec.Malformed)
