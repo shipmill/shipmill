@@ -42,7 +42,7 @@ through `gh_call.run`, a shim over `forge.call`, and the budget's `call_ran`, wh
 
 - **read**: as above
 - **idempotent**: a write whose second landing changes nothing: `gh issue edit`, `gh pr edit`,
-  a close, reopen, or ready without `--comment`, `gh pr merge --match-head-commit` or `--auto`,
+  a close, reopen, or ready without a comment (`--comment`, `-c`), `gh pr merge --match-head-commit` or `--auto`,
   `gh api` with `-X PUT`, `PATCH`, or `DELETE` and no `--paginate`, and a `POST` to an issue's
   `labels` (spec 155's kinds table lists every one)
 - **marked**: a write that adds a comment, an issue, or a pull request with its body in one of

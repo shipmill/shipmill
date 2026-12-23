@@ -73,9 +73,9 @@ class GitHubReads:
         return self._facts(ref, node)
 
     def _facts(self, ref: ItemRef, node: dict[str, Any]) -> ItemFacts:
-        """An item's node as facts: its older comments paged back and an issue's later blockers
-        and sub-issues paged forward where it shows more (#3173), then the triage read's
-        extraction (item_facts)"""
+        """An item's node as facts: its older comments paged back and an issue's later blockers,
+        sub-issues and timeline events paged forward where it shows more (#3173, #3344), then the
+        triage read's extraction (item_facts)"""
         owner, _, name = ref.repo.partition("/")
         repo = (owner, name)
         item_facts.complete_thread(node, repo, self._graphql)

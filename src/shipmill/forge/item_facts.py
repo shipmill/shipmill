@@ -343,27 +343,31 @@ def thread_cursor(cursor: str | None, seen: set[str], ref: str, what: str = "old
     return cursor
 
 
-RELATION_PAGE = 100  # GitHub's largest page, for the later blockers and sub-issues complete_relations reads
-RELATION_WORDS = {"blockedBy": "blocking issues", "subIssues": "sub-issues"}
+RELATION_PAGE = 100  # GitHub's largest page, for the later pages complete_relations reads
+RELATION_WORDS = {"blockedBy": "blocking issues", "subIssues": "sub-issues", "timelineItems": "timeline events"}
+TIMELINE_TYPES = "itemTypes: [CROSS_REFERENCED_EVENT, CONNECTED_EVENT]"
 
 
 def later_page(number: int, field: str, cursor: str) -> str:
-    """The query of an issue's next RELATION_PAGE blockedBy or subIssues after cursor, its number and
-    cursor written into it, as older_page writes its own"""
+    """The query of an issue's next RELATION_PAGE blockedBy, subIssues or timelineItems after cursor,
+    its number and cursor written into it, as older_page writes its own"""
+    timeline = field == "timelineItems"
+    types = f"{TIMELINE_TYPES}, " if timeline else ""
+    nodes = f"pageInfo {{ hasNextPage endCursor }}{OPEN_TIMELINE}" if timeline else FIELD_NODES[field]
     return (
         "query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {"
-        f" issue(number: {number}) {{ {field}(first: {RELATION_PAGE}, after: {json.dumps(cursor)})"
-        f" {{ {FIELD_NODES[field]} }} }} }} }}"
+        f" issue(number: {number}) {{ {field}({types}first: {RELATION_PAGE}, after: {json.dumps(cursor)})"
+        f" {{ {nodes} }} }} }} }}"
     )
 
 
 def complete_relations(item: dict[str, Any], repo: tuple[str, str], graphql: ThreadRead) -> None:
-    """#3173: an issue's blockedBy and subIssues, read as their first page with its pageInfo,
-    paged forward through graphql until none is left out, as the triage read's complete_refs
-    pages them, so a parent past 50 children or an issue past 50 blockers keeps every one. A page
+    """#3173, #3344: an issue's blockedBy, subIssues and timelineItems, read as their first page with
+    its pageInfo, paged forward through graphql until none is left out, as the triage read's
+    complete_refs pages them, so an issue past 50 of any keeps every one. A page
     GitHub refuses, or a cursor that doesn't advance, fails the read, as complete_thread's does"""
     ref = f"{'/'.join(repo)}#{item.get('number')}"
-    for field in NATIVE_FIELDS:
+    for field in RELATION_WORDS:
         items = item.get(field)
         if not isinstance(items, dict) or dig(items, "pageInfo", "hasNextPage") is not True:
             continue

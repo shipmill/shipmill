@@ -231,7 +231,7 @@ start), written with `O_APPEND` in one write, so concurrent writers never interl
 | `kind` | `read`, `idempotent`, `marked`, `once` |
 | `command` | gh's words up to the first flag, and for `gh api` its endpoint; never a field value, a body, a query's text, or a token |
 | `caller` | `SHIPMILL_GH_CALLER` when set, else the skill script's file name or `shipmill <subcommand>`; `gh_call.run`'s `caller=` sets it |
-| `cost`, `cost_from` | GraphQL points: the answer's `rateLimit.cost` (`rateLimit`), else the drop in `X-RateLimit-Remaining` from the bucket's record in the same window (`remaining`, an upper bound, since other callers share the bucket), else null; a REST call's requests, 1 a page when known |
+| `cost`, `cost_from` | GraphQL points: the answer's `rateLimit.cost` (`rateLimit`), else the drop in `X-RateLimit-Remaining` from the bucket's record just before gh ran, in the same window and only when no other call changed that record while it ran (`remaining`, an upper bound, since other callers share the bucket; #3347), else null; a REST call's requests, 1 a page when known |
 | `remaining`, `reset` | the resource's after the call, null when unknown |
 | `result` | `ok`, `failed`, `spent`, `refused` (admission), `unsure`, `landed` (a marker read back) |
 | `exit` | gh's last exit code, or 75 |
