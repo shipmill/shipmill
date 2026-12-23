@@ -817,10 +817,11 @@ from shipmill.domain import author as author_rules
 from shipmill.domain import watch_row
 from shipmill.domain.gate_records import End, Hand
 from shipmill.domain.grammar import SUBJECT_KEY
+from shipmill.domain.start_record import Start, hold_of, parse_start
 from shipmill.domain.watch_row import ACTION as ACTION
 from shipmill.domain.watch_row import AGENT as AGENT
 from shipmill.domain.watch_row import BASE_RED as BASE_RED
-from shipmill.domain.watch_row import EXPEDITABLE, HELD_ISSUES, IN_PROGRESS_ISSUES, WatchRow, row_text
+from shipmill.domain.watch_row import EXPEDITABLE, HELD_ISSUES, IN_PROGRESS_ISSUES, ISSUES, WatchRow, row_text
 from shipmill.domain.watch_row import FIX_INDENT as FIX_INDENT
 from shipmill.domain.watch_row import FIXED as FIXED
 from shipmill.errors import ReleaseError
@@ -834,7 +835,6 @@ from shipmill.plugin_pin import package_command as package_command
 from shipmill.plugin_pin import plugin_version as plugin_version
 from shipmill.plugin_pin import shipmill_cli as shipmill_cli
 from shipmill.scripts import precheck
-from shipmill.start import Start, hold_of
 from shipmill.state import triage
 from shipmill.store.gate_records import HANDED, hand_of
 
@@ -7644,7 +7644,7 @@ SNAPSHOT_KEYS = frozenset({"at", "flags", "precheck", "tiers", "rows"})
 PATCH_KEYS = frozenset(TRIAGE.PATCH_KEYS)
 PATCHED_TIER = 6  # the tier whose read --patch makes
 SNAPSHOT_ROW = frozenset({"state", "subject", "detail", "agent", "fix"})
-SNAPSHOT_ROW_EXTRA = frozenset({"heads", "expedite", "impact"})  # as Row.json prints them, when it does
+SNAPSHOT_ROW_EXTRA = frozenset({"heads", "expedite", "impact", "start"})  # as Row.json prints them, when it does
 
 
 def precheck_module() -> ModuleType:
@@ -7700,6 +7700,13 @@ def snapshot_row(data: object) -> dict[str, Any]:
         raise ValueError(f"a row's fix must be a string or null: {str(data)[:200]}")
     if data["state"] in FIXED and not data["fix"]:
         raise ValueError(f"a {data['state']} row needs a fix: {str(data)[:200]}")
+    if "start" in data:  # S-130-11: its start records, read as the gate reads them (#3035)
+        if data["state"] not in (ISSUES, HELD_ISSUES):
+            raise ValueError(f"only an {ISSUES} or {HELD_ISSUES} row has start: {str(data)[:200]}")
+        try:
+            parse_start(data["start"])
+        except ReleaseError as exc:
+            raise ValueError(str(exc)) from None
     return data
 
 

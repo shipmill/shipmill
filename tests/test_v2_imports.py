@@ -24,13 +24,6 @@ LAYERS = ("domain", "ops", "policy", "forge", "store", "present", "commands", "v
 
 ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
     (
-        "shipmill.domain.watch_row",
-        "shipmill.start",
-        ("Start", "start_json"),
-        "a watch row's start records (S-130-11), whose type and JSON are the start predicate's; removed when those"
-        " two move into `domain`, 4.1",
-    ),
-    (
         "shipmill.forge.gh_call",
         "shipmill.gh_call",
         (),
