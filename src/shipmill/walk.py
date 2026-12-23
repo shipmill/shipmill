@@ -485,6 +485,24 @@ def subjects(item: Finding) -> tuple[int, ...] | None:
     return tuple(dict.fromkeys(int(m.group(1)) for m in found if m is not None))
 
 
+def landing_number(item: Finding) -> int | None:
+    """The pull request a LAND_DUE row names by its subject, `#N` (spec 056), None for any other
+    row: a whole item, handed by its fingerprint so one queued again is handed again, but one a
+    live session or another holder's claim holds as it holds a PRS_OPEN row's subject (#3383)"""
+    own = NUMBERED.fullmatch(item.subject) if item.state == LAND_DUE else None
+    return None if own is None else int(own[1])
+
+
+def claimable(item: Finding) -> tuple[int, ...]:
+    """The issues and pull requests a launch of the item claims (S-102-8): its subjects, or the
+    pull request a LAND_DUE row names; none for any other whole item"""
+    numbers = subjects(item)
+    if numbers is not None:
+        return numbers
+    landing = landing_number(item)
+    return () if landing is None else (landing,)
+
+
 STACK_NOTE = ["stack", "on"]  # spec 130: an ISSUES row's ` stack on #P` note, after its subjects
 
 
@@ -2201,7 +2219,8 @@ def walk(
     the cut item keeps every untaken subject (spec 061). live, the gate's live sessions: a
     subject or an item one of them was handed, or a subject one of their claims holds, is
     taken in whichever tier names it, whatever retry_hours says, never idle, and no change
-    (S-116-7). A subject an earlier item of the same walk holds is met and skipped.
+    (S-116-7). A subject an earlier item of the same walk holds is met and skipped. A LAND_DUE
+    row, which has no subjects, is taken and skipped by the pull request it names (landing_number).
     Spec 137: a PRS_OPEN subject's hand that released reads ends, by cleared (each open pull
     request's latest close of the items it depends on, when every one closed) or by a
     push whose checks finished after its session ended ok, holds it neither within retry nor
@@ -2477,6 +2496,20 @@ def walk(
             if numbers is None:
                 if any(p.item == item for p in picks):  # spec 116: a row two tiers print, held once
                     continue
+                if (landing := landing_number(item)) is not None:  # #3383: held as a PRS_OPEN row's subject is
+                    if landing in picked:
+                        continue
+                    if (busy := live_subjects.get(landing)) is not None:  # S-116-7
+                        taken = taken or (item, busy, None, None)
+                        meet(landing, model.Walk.RUNNING, item, number, hand=busy)
+                        continue
+                    if (claimed_by := claim_on(landing)) is not None:  # S-102-4
+                        key = subject_key(item, landing)
+                        holding[key] = claimed_by
+                        taken = taken or (item, None, key, claimed_by)
+                        meet(landing, model.Walk.CLAIMED, item, number, claim=claimed_by)
+                        continue
+                    picked.add(landing)
                 picks.append(Picked(item, number))
                 for n in whole_number(item):  # S-141-2: a whole item named by its subject, as #N
                     meet(n, model.Walk.HAND, item, number)

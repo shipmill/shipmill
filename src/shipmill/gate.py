@@ -228,6 +228,7 @@ from shipmill.walk import (
     base_read,
     base_reading,
     check,
+    claimable,
     cut,
     hand_subject,
     issue_updates,
@@ -8619,7 +8620,7 @@ def decided(
         # session is stopped or started; an interactive session's id is claude's, so its claims'
         # holder is an id of the gate's own, which gate.json keeps
         claimed_now: Claimed | None = None
-        numbers = subjects_of(one.work[0]) if hub is not None and len(one.work) == 1 else None
+        numbers = claimable(one.work[0]) if hub is not None and len(one.work) == 1 else ()
         if hub is not None and numbers and hub.ready():
             holder = gate_holder(str(session_id if session_id is not None else new_session()))
             until = Until.at(now + dt.timedelta(minutes=agents.claim_minutes))
