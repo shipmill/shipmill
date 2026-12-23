@@ -91,6 +91,8 @@ named with the phase that removes it (spec 166 section 3)"""
 RE_ALLOWED: tuple[tuple[str, str], ...] = (
     ("shipmill.domain.codec", "the marker codec: keys' value shapes and the visible lines' templates (M-3)"),
     ("shipmill.domain.grammar", "refs, ids, logins, SHAs, times, dates, owner/name (M-2, R-7)"),
+    ("shipmill.domain.closing", "a closing keyword in a commit message or a title (D-79, D-224)"),
+    ("shipmill.domain.plan_section", "the `## Plan` heading and the fences of a pull request's body (D-224)"),
     ("shipmill.domain.claim", "the claim ref's commit message, a git object and not GitHub text (C-8)"),
     ("shipmill.domain.version", "version strings (spec 166 section 3)"),
     ("shipmill.store.files", "the cache's file name, its folder's path, `mount`'s lines (S-9)"),
@@ -107,6 +109,7 @@ RE_ALLOWED: tuple[tuple[str, str], ...] = (
         for module, kind in (
             ("agents", "a role's name, a team"),
             ("autonomy", "an environment's name"),
+            ("direction", "a line of `docs/product.md`, a file of its own (spec 024, D-224)"),
             ("downstream", "a downstream's name, its owner/name"),
             ("environments", "an environment's name, a probe's name and path, a health URL, a JSON pointer"),
             ("land_window", "a land window's entry"),
