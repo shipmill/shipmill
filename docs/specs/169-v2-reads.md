@@ -69,8 +69,8 @@ code and reads no config:
 
 - **A command is found by its file.** `commands/<words joined by _>.py`, such as
   `commands/state_triage.py`, holds `read(...)`, which returns the typed result, and
-  `run(argv)`, which parses the arguments and calls it. `commands.MOVED` is derived from the file
-  names, so no two moves edit one table
+  `run(argv)`, which parses the arguments and calls it. `commands.MOVED` is derived from the names
+  of these files, `commands/entry.py` left out, so no two moves edit one table
 - **The runner prints, a command never does.** It takes the result `run` returns, finds its view
   and writes the output
 - **`views.py` becomes the package `views/`**, one module per command (`views/state_triage.py`)
@@ -137,13 +137,14 @@ Run on the same texts, today's copies give different answers:
 
 | Text | Copies | Where they disagree | Reader | Rule taken |
 |---|---|---|---|---|
-| Closing keywords | `credit.py`, `scripts/pr_gate.py`, `state/triage.py`, `scripts/shipped.py` | `owner/repo#9` and a URL: read by `credit` and the gate's commit reader, not by `shipped` or the title reader. A keyword in backticks: read by the commit reader alone. `#0`: refused by `credit` alone | `domain/closing.py` | Two readings in one module, each with all three reference forms and no `#0`: a commit message, where GitHub reads a keyword anywhere, in backticks too (D-79), and a title or body, where nothing in code counts |
+| Closing keywords | `credit.py`, `scripts/pr_gate.py`, `state/triage.py`, `scripts/shipped.py` | `owner/repo#9` and a URL: read by `credit` and the gate's commit reader, not by `shipped` or the title reader. A keyword in backticks: read by the commit reader alone. A keyword in the middle of a commit message's line: read by the gate's commit reader, not by `state triage`, `shipped` or `credit`, which read one at the start of a line. `#0`: refused by `credit` alone | `domain/closing.py` | Three readings in one module, none taking `#0` and each else as D-79 leaves it: a commit message as GitHub closes by it, a keyword anywhere, in backticks too, with all three reference forms (the gate's); a commit message by a keyword at the start of a line, after a list bullet or none, with `#N` alone (`state triage` and `script shipped`); a title, a keyword anywhere outside code, with `#N` alone |
 | `## Plan` section | `scripts/pr_gate.py`, `scripts/metrics.py`, `scripts/retro.py`, `state/intake.py`, `scripts/test_proof.py` | `## Plan ##`: `metrics` finds no plan. Two plans: `intake` and `test_proof` read both, the rest none. A fence inside a longer fence: `metrics` reads a quoted plan | `domain/plan_section.py` | the gate's: CommonMark's headings and fences, and two plans are none |
 | `docs/product.md` | `product.py`, `scripts/plans.py`, `scripts/pr_gate.py`, `scripts/specs.py` | A stray line under Goals: refused by `plans` and the gate, passed by `specs`. A wrong prefix: `specs` drops the item. An id used twice: only `product check` refuses | `policy/direction.py` | `product check`'s: strict, every break named |
 
 In 4.1 the readers that belong to a moved command switch: `state triage`, `script shipped`,
 `script metrics`, `script retro`, `state intake`, `script plans`, `product show` and `product ids`.
-`credit.py`, `scripts/pr_gate.py` and `scripts/chains.py` switch in 4.2, `scripts/specs.py` and
+`credit.py`, `scripts/pr_gate.py` and `scripts/chains.py` switch in 4.2, whose spec says which reading
+`credit.py` takes, `scripts/specs.py` and
 `scripts/test_proof.py` in 4.5. A repo's text read differently because of the rule taken is a
 changed case, named in the slice's case list.
 
@@ -218,6 +219,11 @@ function that parses it. A new `domain` module is imported by its own name and n
 What spec 166 left to 4.1 goes to: S-4, S-5, R-7 and R-11, and Part 5 steps 3 to 6 and 8, to the slice
 of the state reader they name (5, 8, 15, 17); S-7 and step 4 to 6; step 7 to 17 and 20; step 10 to
 20; C-5 to 13; R-12 to 12; O-6 to 21; R-16 to 20, 22 and 23. C-3 goes to 4.5, with `doctor`.
+The `ALLOWED` entry from `forge.item_facts` to `readings` goes with 7, which lifts the readers
+`item_facts` calls into `domain`; `readings show` itself waits for 4.2. The watch's use of R-1's
+readers goes with 18 and 19, and so do R-10's regex readers in `state/watch.py`: those that
+`state/setup.py` and `scripts/pr_gate.py` still call move to `config.py` until 4.5 and 4.2. R-10's
+in `scripts/trends.py` go with 12, and in `scripts/changelog_guard.py` in 4.4.
 
 The `text-wait` label (D-149): a v2 read takes an item's waits from `ItemSource` and never reads the
 label. The label and its writer stay for the old readers until 4.2 and 4.3.
@@ -286,8 +292,9 @@ states above.
   S-155-15 says
 - S-169-10: for each of the six keys section 4 names, an upgrade takes it out of a config that sets
   it, and `policy.load` reads the result
-- S-169-11: `domain.closing` reads the three reference forms and no `#0`; its reading of a commit
-  message takes a keyword in backticks (D-79), and its reading of a title or body doesn't
+- S-169-11: `domain.closing` has three readings, none taking `#0`: a commit message's keyword
+  anywhere, in backticks too, with the three reference forms; a commit message's keyword at the
+  start of a line, with `#N` alone; and a title's keyword outside code, with `#N` alone (D-79)
 - S-169-12: `domain.plan_section` reads `## Plan ##`, reads no plan quoted in a fence, and returns
   none for a body with two plans
 - S-169-13: `policy.direction` refuses a stray line, a wrong prefix and an id used twice, naming
@@ -304,9 +311,11 @@ states above.
 - S-169-18: the triage read derives its states in `domain` and reads GitHub in `forge`, and
   `state triage` prints what it printed
 - S-169-19: `state triage` runs from `commands/`; for one set of facts its rows equal the old
-  reader's in item, state and note, and its programs and skill lines read the new shape
+  reader's in item, state and note, and its programs and skill lines read the new shape; a commit that names an issue
+  only mid-line still reads `SUSPECT_CLOSE`
 - S-169-20: `state upstream` and `script shipped` run from `commands/`, and `script shipped` reads
-  closing keywords through `domain.closing`
+  a commit message through `domain.closing`'s line-start reading, so a keyword mid-line counts for
+  nothing there, as today
 - S-169-21: the types of the gate's records (the tick, the ticks, the sessions, the handed list) are in
   `domain/gate_records.py`, their codec is in `store`, and files the previous release wrote read
   the same
