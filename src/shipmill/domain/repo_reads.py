@@ -2,8 +2,11 @@
 their own beside `ItemSource`: the tags, a compare's files, the direction's history, the decided
 pull requests, the direction, and the two logins shipmill writes as. Each read takes its
 freshness, `max_age`: an answer read longer ago than that is read again, and `AS_IS` serves one
-of any age (D-211). `store` implements it over the item cache's answers table (D-196); moving
-`triage.rules_of`'s callers onto it is phase 4.1's.
+of any age (D-211).
+
+Nothing implements or reads it yet: phase 4.1 implements it in `store`, over the item cache's
+answers table (D-196), and moves `triage.rules_of`'s callers onto it (#3289). Until then the triage
+rules read through `item_rules.RepoReads`, another protocol of the same name in the old tree.
 """
 
 import datetime as dt

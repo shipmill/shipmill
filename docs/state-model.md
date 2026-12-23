@@ -230,7 +230,7 @@ Workflow labels:
 
 <!-- shipmill:labels end -->
 
-The table is written from `src/shipmill/label_registry.py` by
+The table is written from `src/shipmill/domain/label_registry.py` by
 `uv run python -m shipmill.label_registry docs` (spec 128); edit the registry, not the table.
 "Public" says whether `docs/install.md` names the label to users. `rollout:high` and `full-ci`
 are no shipmill labels: they are the examples the skills give of a repo's own, such as one

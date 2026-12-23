@@ -870,7 +870,7 @@ the issue that splits it.
 | `item_list` | Model | the open items and their blockers in one list read (spec 123) |
 | `item_status` | Model | the watch rows' plan and opportunity parts an item's state reads (spec 088); its explanations went with `status --item` (spec 161) |
 | `label_docs` | Adapter | the docs' label tables, generated from the registry |
-| `label_registry` | Model | every label shipmill reads or writes (spec 128) |
+| `label_registry` | Model | every label shipmill reads or writes (spec 128); declared in `domain/label_registry.py` since spec 166, which the flat module imports back |
 | `label_waits` | Model | the waits of `text-wait` and `blocked` items, as doctor reads them (spec 126) |
 | `land` | Operations | tags a release commit, puts it on its lane, publishes it |
 | `land_job` | Adapter | setup: the generated local land workflow (spec 121) |
