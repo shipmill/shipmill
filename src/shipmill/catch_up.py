@@ -10,9 +10,10 @@ and stays reported by `shipmill status`.
 It never switches, stashes, resets, or rebases a checkout, and never forces a ref.
 """
 
-import enum
 from dataclasses import dataclass
 
+from shipmill.domain.gate_records import CatchUp as CatchUp
+from shipmill.domain.gate_records import How as How
 from shipmill.gitrepo import REMOTE, Git
 from shipmill.worktrees import HEADS, parse_worktrees
 
@@ -42,40 +43,6 @@ def read_main(git: Git, branch: str) -> Main:
         git.ok("symbolic-ref", "-q", "HEAD") and git.run("symbolic-ref", "-q", "HEAD").strip() == f"refs/heads/{branch}"
     )
     return Main(branch, local, remote, int(ahead), int(behind), on)
-
-
-class How(enum.StrEnum):
-    """How a catch-up moves the branch"""
-
-    # the values stay what tick.json has recorded since #886
-    FETCH = "fetch"  # checked out nowhere: `git update-ref` moves the ref alone
-    PULL = "pull"  # checked out in the main checkout, clean: `git -C <checkout> merge --ff-only`
-
-
-@dataclass(frozen=True, slots=True)
-class CatchUp:
-    """What a tick's catch-up did: the branch, how many commits it was behind origin's, and how
-    it moved (None: it moved nothing, being up to date, ahead, diverged, dirty, or checked out
-    elsewhere); error, a git failure's first line, which changes nothing else in the tick. On a
-    dry run, how is what a real tick would do, and nothing moved"""
-
-    branch: str | None
-    behind: int = 0
-    how: How | None = None
-    error: str | None = None
-
-    def line(self, dry_run: bool) -> str | None:
-        if self.error is not None:
-            return f"catch-up failed: {self.error}"
-        if self.how is None or self.branch is None:
-            return None
-        commits = f"{self.behind} commit{'' if self.behind == 1 else 's'}"
-        verb = "would catch up" if dry_run else "catch-up"
-        return f"{verb}: {self.branch} {commits} → {REMOTE}/{self.branch}"
-
-    def record(self) -> dict[str, object]:
-        how = None if self.how is None else self.how.value
-        return {"branch": self.branch, "behind": self.behind, "how": how, "error": self.error}
 
 
 def catch_up(git: Git, dry_run: bool) -> CatchUp:

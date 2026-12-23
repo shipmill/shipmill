@@ -14,7 +14,6 @@ import hashlib
 import json
 import os
 import re
-from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
@@ -23,6 +22,20 @@ from typing import Any, Protocol
 
 from shipmill import command_marks, item_rules, label_registry, model, triage_states
 from shipmill.claims import Claim
+from shipmill.domain import gate_records
+
+# S-169-21: the gate's records are the core's, their types in `domain.gate_records` and their codec in
+# `store.gate_records`; kept here under their old names for the gate and every reader of the walk's
+from shipmill.domain.gate_records import CAUSED as CAUSED
+from shipmill.domain.gate_records import LANDED as LANDED
+from shipmill.domain.gate_records import NOT_TAKEN as NOT_TAKEN
+from shipmill.domain.gate_records import NOT_TAKEN_JOURNAL as NOT_TAKEN_JOURNAL
+from shipmill.domain.gate_records import NOT_TAKEN_NAMED as NOT_TAKEN_NAMED
+from shipmill.domain.gate_records import Backoff as Backoff
+from shipmill.domain.gate_records import Flight as Flight
+from shipmill.domain.gate_records import Landed as Landed
+from shipmill.domain.gate_records import NotTaken as NotTaken
+from shipmill.domain.gate_records import Waits as Waits
 from shipmill.errors import ReleaseError
 from shipmill.findings import HELD_ISSUES, ISSUES, PRS_OPEN, Finding, fingerprint, in_progress, waiting_items
 
@@ -69,6 +82,8 @@ from shipmill.start import (
 )
 from shipmill.start import safe_branch as safe_branch  # spec 130's, which the gate's Stack on: lines read
 from shipmill.state import triage
+from shipmill.store.gate_records import save_hands
+from shipmill.store.gate_records import write as write
 from shipmill.upgrades import Proposals
 
 CURSOR = "cursor.json"  # the last walk's cursor and the change check's signature
@@ -83,7 +98,6 @@ PAGE = 100  # issue_updates' subjects per aliased query (S-061-7)
 # cost 6 points a tick and a page of 20 costs 1
 CHANGE_PAGE = 20
 RUNS = 10  # the newest runs of each watched workflow the change check reads
-LANDED = 10  # the default branch's newest commits whose merged pull requests the change check reads (spec 048)
 SEQUENTIAL = 2  # at most this many watched workflows are read one after the other
 # #853: a person's item, as triage_state.py's HUMAN_LABEL and ROLE_PREFIX read it (spec 017, spec 036)
 HUMAN_LABEL = label_registry.HUMAN
@@ -254,14 +268,6 @@ def span(tiers: Sequence[int]) -> str:
     return ", ".join(str(run[0]) if len(run) == 1 else f"{run[0]}-{run[-1]}" for run in runs)
 
 
-def write(path: Path, data: object) -> None:
-    """Written to a temporary file and moved into place, so a tick never leaves half a file"""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.with_name(f".{path.name}.tmp")
-    temp.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    os.replace(temp, path)
-
-
 # -- the records ------------------------------------------------------------------------------
 
 
@@ -420,20 +426,6 @@ class SweepFailed:
         return self.at + min(wait, dt.timedelta(hours=hours))
 
 
-@dataclass(frozen=True, slots=True)
-class Backoff:
-    """A due sweep a tick skipped for the back-off (S-112-16): until when, after how many failures"""
-
-    until: dt.datetime
-    count: int
-
-    def record(self) -> dict[str, object]:
-        return {"until": self.until.isoformat(), "count": self.count}
-
-    def line(self) -> str:
-        return f"sweep backs off until {self.until.astimezone(dt.UTC):%H:%M} UTC after {self.count} failures"
-
-
 def sweep_due(
     known: Swept | None, failed: SweepFailed | None, now: dt.datetime, hours: int, repo: str
 ) -> tuple[bool, Backoff | None]:
@@ -569,68 +561,25 @@ class Pull:
     answered: dt.datetime | None = None
 
 
-# ends that drop their hand and count no attempt: the wait is the credential's pause (S-089-4), the
-# host's (S-095-4), or the host's network pause (#2493)
-CAUSED = frozenset({End.LIMIT, End.AUTH, End.GITHUB_LIMIT, End.DISK, End.NETWORK})
+# -- the change check --------------------------------------------------------------------------
 
 
 @dataclass(frozen=True, slots=True)
-class Handed:
-    """handed.json, in the gate's state directory beside cursor.json (D-58, N-2): a JSON object
-    of hands, each a key and an object.
-
-    The key is an item's fingerprint (S-046-13) for an item of tier 1, 2, 5, or 7, or one with
-    no subjects; for an item of tier 3, 4, or 6 it is one subject, `<kind> #<N>`, such as
-    `ISSUES VERIFY_DUE #842` or `PRS_OPEN #12` (spec 061). The object holds `session` (the id of
-    the session handed it) and `at` (when, an ISO 8601 time with its offset); a pull request
-    subject's also `head` (its head SHA) and `rollup` (its head's check rollup state, or null
-    with no checks) from the change check; `"idle": true` once a walk past retry_hours found
-    its subject unchanged since `at` (absent otherwise), with `waits`, `<owner/repo>#<N>`, when
-    its subject's newest waits-on marker by the bot named an item then (spec 092; absent
-    otherwise, and on every hand without idle); `"wake": "idle"` on a subject's hand when the
-    gate handed it because its idle hand was due after [agents] idle_days (spec 092; absent
-    otherwise, and kept when it turns idle); and `ended`, how its session ended (ok,
-    limit, auth, error, github_limit, disk, no_github, or network), once a tick found the session gone
-    (absent while it runs, spec 089, spec 095).
-    It is a cache of the gate's own launches: deleted, every subject reads not taken and is
-    handed once more"""
-
-    hands: Mapping[str, Hand] = field(default_factory=dict)
+class Handed(gate_records.Handed):
+    """handed.json's hands (`domain.gate_records.Handed`, which says what it holds) with what
+    judges the walk's items by them"""
 
     @classmethod
     def load(cls, path: Path) -> Handed:
         return cls(load_hands(path))
 
     def save(self, path: Path) -> None:
-        write(path, {k: h.record() for k, h in sorted(self.hands.items())})
+        save_hands(path, self.hands)
 
     def taken(self, item: Finding, now: dt.datetime, retry: dt.timedelta) -> Hand | None:
         """The hand of an item handed within retry with the same fingerprint, or None"""
         hand = self.hands.get(item_key(item))
         return hand if hand is not None and hand.within(now, retry) else None
-
-    def expired(self, now: dt.datetime, retry: dt.timedelta) -> bool:
-        """An entry whose retry_hours ran out: a change on the gate's side (S-046-2); an idle
-        hand is none, as a change to its subject shows in the change check itself (spec 061)"""
-        return any(not h.within(now, retry) and not h.idle for h in self.hands.values())
-
-    def kept(self, now: dt.datetime, retry: dt.timedelta) -> Handed:
-        """After a walk that read every tier and handed nothing: the hands within retry, and the
-        idle ones, which stay past it (spec 061). A hand whose session ended error drops past its
-        hold too: the walk met its key and didn't hand it, so it is no item's now (a pull request
-        under observe), and kept, its expiry would make every tick walk (S-089-11)"""
-        return Handed({k: h for k, h in self.hands.items() if h.within(now, retry) or h.idle})
-
-    def stopped(self, now: dt.datetime, retry: dt.timedelta) -> Handed:
-        """After a walk that stopped at an item: as kept, and every subject's hand, since the
-        walk didn't meet the items after it to find them idle or changed"""
-        return Handed(
-            {
-                k: h
-                for k, h in self.hands.items()
-                if h.within(now, retry) or SUBJECT_KEY.fullmatch(k) is not None or h.ended is End.ERROR
-            }
-        )
 
     def found(self, rows: Iterable[Finding]) -> Handed:
         """The hands of items a walk that read every tier still found (#926): one gone, as a
@@ -642,10 +591,6 @@ class Handed:
             keys.add(item_key(row))
             keys.update(subject_key(row, n) for n in subjects(row) or ())
         return Handed({k: h for k, h in self.hands.items() if k in keys})
-
-    def without(self, session: str) -> Handed:
-        """A dead session's handing doesn't count (S-046-15)"""
-        return Handed({k: h for k, h in self.hands.items() if h.session != session})
 
     def unasked(self, session: str, pulls: Mapping[int, Pull]) -> Handed:
         """#1447: an ended session's hands of pull request subjects the change check reads
@@ -694,118 +639,6 @@ class Handed:
             head = None if pull is None else pull.head
             new[key] = Hand(session, now, head, errors=self.errors(key), wake=n in woke)
         return Handed({**self.hands, **new})
-
-    def due(self, now: dt.datetime, idle_days: int, read: Mapping[ItemRef, WaitedItem]) -> bool:
-        """Spec 092 (S-092-5): an idle hand due after idle_days, a change on the gate's side"""
-        return any(h.due(now, idle_days, read) for h in self.hands.values())
-
-    def carrying(self, session: str, errors: int) -> Handed:
-        """The hands of session whose end isn't recorded yet carry at least errors error ends
-        before it: the run gate.json's launch held, as a launch recorded it before spec 089 kept
-        the run on the hands (S-089-11)"""
-        return Handed(
-            {
-                k: replace(h, errors=max(h.errors, errors)) if h.session == session and h.ended is None else h
-                for k, h in self.hands.items()
-            }
-        )
-
-    def errors(self, key: str) -> int:
-        """The run of error ends a new hand of key carries from the one it replaces (S-089-11)"""
-        hand = self.hands.get(key)
-        return 0 if hand is None else hand.errors
-
-    def ending(self, end: Callable[[str], End | None]) -> Handed:
-        """Spec 089 (S-089-2): once no session of the gate runs, each hand without an end
-        records its session's, read once per session by end; a hand with one keeps it, and one
-        whose session end can't read (None, an interactive one's) stays without"""
-        ends: dict[str, End | None] = {}
-        for hand in self.hands.values():
-            if hand.ended is None and hand.session not in ends:
-                ends[hand.session] = end(hand.session)
-        return Handed(
-            {k: h if h.ended is not None else replace(h, ended=ends[h.session]) for k, h in self.hands.items()}
-        )
-
-    def settled(self, recorded: Iterable[str], died: Callable[[Hand], dt.datetime], retry: dt.timedelta) -> Handed:
-        """Spec 089: a hand whose session ended limit or auth drops, as one that ended github_limit
-        or disk does (S-095-2), whichever session gate.json
-        names by then (S-089-4), and whichever tick recorded its end: one saved with it, as
-        0.167.0's capped run of limit ends did, drops on the next (#1602). On the tick that
-        records the ends of these keys, one that ended error is held for its backoff, the next
-        delay of its run after its session's end (died, S-089-11), and one that ended ok ends its
-        run; an error or ok hand whose end an earlier tick recorded stays as that tick left it"""
-        fresh = set(recorded)
-        found: dict[str, Hand] = {}
-        for k, h in self.hands.items():
-            if h.ended in CAUSED:
-                continue
-            if k not in fresh or h.ended is None:
-                found[k] = h
-            elif h.ended is End.ERROR:
-                found[k] = h.backed_off(died(h), retry)
-            else:
-                found[k] = replace(h, errors=0)
-        return Handed(found)
-
-    def marked(self, found: Mapping[str, ItemRef | None]) -> Handed:
-        """These hands marked idle, each with the item its subject waits on, if any (spec 092)"""
-        return Handed({k: replace(h, idle=True, waits=found[k]) if k in found else h for k, h in self.hands.items()})
-
-    def unmarked(self, keys: Iterable[str]) -> Handed:
-        """These hands no longer marked idle, nor waiting on an item"""
-        busy = set(keys)
-        return Handed({k: replace(h, idle=False, waits=None) if k in busy else h for k, h in self.hands.items()})
-
-    def waiting(self) -> list[ItemRef]:
-        """Spec 092: the items the idle hands' waits name, each once, for the change check"""
-        return sorted({h.waits for h in self.hands.values() if h.waits is not None}, key=lambda w: (w.repo, w.number))
-
-    def stirred(self, read: Mapping[ItemRef, WaitedItem]) -> list[str]:
-        """Spec 092 (S-092-3): the idle hands whose waits names an item updated after the hand's
-        at, as the change check read it; an item it read no answer for (null) stirs none"""
-        return [
-            k
-            for k, h in self.hands.items()
-            if h.waits is not None and (item := read.get(h.waits)) is not None and item.updated > h.at
-        ]
-
-
-# -- the change check --------------------------------------------------------------------------
-
-
-@dataclass(frozen=True, slots=True)
-class Landed:
-    """A pull request merged into the default branch, and when"""
-
-    number: int
-    at: dt.datetime
-
-    def record(self) -> dict[str, object]:
-        return {"number": self.number, "at": self.at.isoformat()}
-
-
-@dataclass(frozen=True, slots=True)
-class Flight:
-    """What the change check read of the work in flight (spec 048): the open non-draft pull
-    requests whose head is in the repo, by their head's check rollup (waiting on CI, waiting to
-    land, failing CI), and the newest merged among the default branch's last LANDED commits.
-    with_person: the ones that are a person's item with an assignee, each with its assignees'
-    logins (#853): they wait on that person, not on CI or a session. drafts: the open drafts
-    whose head is in the repo, whoever opened them (#914), so a tick never reads "no open pull
-    request" while one is open. decision: the ones labelled needs-decision, and conflicting: the
-    ones that conflict with default_branch, the default branch's name (#2131): they wait on an
-    answer or a rebase, whatever their rollup says"""
-
-    ci: tuple[int, ...] = ()
-    landing: tuple[int, ...] = ()
-    failing: tuple[int, ...] = ()
-    landed: Landed | None = None
-    with_person: tuple[tuple[int, tuple[str, ...]], ...] = ()
-    drafts: tuple[int, ...] = ()
-    decision: tuple[int, ...] = ()
-    conflicting: tuple[int, ...] = ()
-    default_branch: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1823,115 +1656,6 @@ class StartHeld:
 
 
 # -- the open issues a walk can't take (#2486) ---------------------------------------------------
-
-NOT_TAKEN = "not_taken"  # tick.json's, `shipmill gate --json`'s, and a walk's ticks.jsonl line's key
-NOT_TAKEN_NAMED = 5  # the issues on the maintainer a decision line names before it counts the rest
-NOT_TAKEN_JOURNAL = 50  # the not-taken issues a ticks.jsonl line keeps, so a walk's line stays near 2 KB
-NOT_TAKEN_ISSUE = frozenset({"number", "state", "holder", "step"})
-NOT_TAKEN_KEYS = frozenset({"at", "count", "issues"})
-
-
-@dataclass(frozen=True, slots=True)
-class Waits:
-    """#2486: one open issue a walk can't take: its number, its triage state, one the state
-    table places in no tier, so no tier's read prints a row the walk may hand, the holder
-    triage_state.py's one rule gives it (#2485, S-094-4), and its state's step"""
-
-    number: int
-    state: str
-    holder: model.Holder
-    step: model.Step | None
-
-    def record(self) -> dict[str, object]:
-        step = None if self.step is None else str(self.step)
-        return {"number": self.number, "state": self.state, "holder": str(self.holder), "step": step}
-
-    @classmethod
-    def of(cls, data: object) -> Waits | None:
-        """One issue as record writes it; ValueError on any other shape. None for one whose
-        state, holder, or step this shipmill no longer reads as a not-taken issue's (a state
-        renamed or given a tier since, a holder or step value changed): the list is a report no
-        walk reads back, so a tick.json written before an upgrade never fails every later tick"""
-        if not isinstance(data, dict) or set(data) != NOT_TAKEN_ISSUE:
-            raise ValueError(f"each issue holds exactly {', '.join(sorted(NOT_TAKEN_ISSUE))}")
-        number, state, holder, step = data["number"], data["state"], data["holder"], data["step"]
-        if isinstance(number, bool) or not isinstance(number, int) or number < 1:
-            raise ValueError("an issue's number must be a positive whole number")
-        if not all(isinstance(v, str) for v in (state, holder)) or (step is not None and not isinstance(step, str)):
-            raise ValueError(f"#{number}'s state and holder must be strings and its step a string or null")
-        holders = {h.value: h for h in model.Holder}
-        steps = {s.value: s for s in model.Step}
-        if not waiting_state(state) or holder not in holders or (step is not None and step not in steps):
-            return None
-        return cls(number, state, holders[holder], None if step is None else steps[step])
-
-
-def waiting_state(state: str) -> bool:
-    """A state of the table that places it in no tier: no tier's read prints a row of it"""
-    found = triage_states.states().get(state)
-    return found is not None and found.tier is None
-
-
-def ago(span: dt.timedelta) -> str:
-    """How long ago, as a decision line says it: `15 min`, `3 h`, `2 d`"""
-    minutes = max(0, int(span.total_seconds() // 60))
-    if minutes < 120:
-        return f"{minutes} min"
-    hours = minutes // 60
-    return f"{hours} h" if hours < 48 else f"{hours // 24} d"
-
-
-@dataclass(frozen=True, slots=True)
-class NotTaken:
-    """#2486: the open issues a walk can't take, from the newest tier 6 read's readings
-    (snapshot.json, spec 103 Part 3), each with its state, holder, and step, by number, and at,
-    when that read was made. A report: no walk reads it, so it never decides a hand (D-154)"""
-
-    at: dt.datetime
-    issues: tuple[Waits, ...]
-
-    def record(self) -> dict[str, object]:
-        """tick.json's and `--json`'s not_taken: every issue, count saying how many"""
-        return {"at": self.at.isoformat(), "count": len(self.issues), "issues": [w.record() for w in self.issues]}
-
-    def journal(self) -> dict[str, object]:
-        """A walk's ticks.jsonl line's not_taken: record with the first NOT_TAKEN_JOURNAL issues
-        alone, count saying how many there are, so a line stays bounded"""
-        shown = self.issues[:NOT_TAKEN_JOURNAL]
-        return {"at": self.at.isoformat(), "count": len(self.issues), "issues": [w.record() for w in shown]}
-
-    def line(self, now: dt.datetime) -> str | None:
-        """What a decision line ends with: `waiting: 2 on you (#12, #15), 1 blocked`, the issues
-        the maintainer holds named, up to NOT_TAKEN_NAMED, and the rest counted by state; with
-        `, read <age> ago` after `waiting` when the read is older than the tick (now). None
-        when no issue waits"""
-        if not self.issues:
-            return None
-        yours = [w.number for w in self.issues if w.holder is model.Holder.MAINTAINER]
-        parts = []
-        if yours:
-            named = ", ".join(f"#{n}" for n in yours[:NOT_TAKEN_NAMED])
-            more = f", and {len(yours) - NOT_TAKEN_NAMED} more" if len(yours) > NOT_TAKEN_NAMED else ""
-            parts.append(f"{len(yours)} on you ({named}{more})")
-        rest = Counter(w.state for w in self.issues if w.holder is not model.Holder.MAINTAINER)
-        parts += [f"{count} {state.lower().replace('_', ' ')}" for state, count in sorted(rest.items())]
-        read = "" if self.at >= now else f", read {ago(now - self.at)} ago"
-        return f"waiting{read}: {', '.join(parts)}"
-
-    @classmethod
-    def of(cls, data: object) -> NotTaken:
-        """tick.json's not_taken, as record writes it with every issue, less those Waits.of no
-        longer reads; ValueError on any other shape"""
-        if not isinstance(data, dict) or set(data) != NOT_TAKEN_KEYS:
-            raise ValueError(f"{NOT_TAKEN}: expected exactly {', '.join(sorted(NOT_TAKEN_KEYS))}")
-        issues = data["issues"]
-        if not isinstance(issues, list) or data["count"] != len(issues):
-            raise ValueError(f"{NOT_TAKEN}: issues must be a list of count issues")
-        try:
-            read = [Waits.of(w) for w in issues]
-            return cls(moment(data["at"], f"{NOT_TAKEN}.at"), tuple(w for w in read if w is not None))
-        except ValueError as exc:
-            raise ValueError(f"{NOT_TAKEN}: {exc}") from None
 
 
 def role_values(flags: Sequence[str]) -> list[str]:

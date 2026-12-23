@@ -1,0 +1,189 @@
+{
+  "at": "2026-12-23T09:15:00+00:00",
+  "action": "CLAUDE_AUTH",
+  "reason": "claude can't authenticate; run claude setup-token",
+  "fix": "claude setup-token",
+  "failing": {
+    "since": "2026-12-23T08:45:00+00:00",
+    "count": 3
+  },
+  "running": {
+    "session": "0b5f7c1e-1111-4111-8111-111111111111",
+    "item": "ISSUES NEW #12 #14",
+    "minutes": 12,
+    "log_grew": null
+  },
+  "in_flight": {
+    "ci": [
+      771,
+      773
+    ],
+    "landing": [
+      772
+    ],
+    "failing": [
+      774
+    ],
+    "landed": {
+      "number": 770,
+      "at": "2026-12-23T06:15:00+00:00"
+    },
+    "result": {
+      "session": "0b5f7c1e-2222-4222-8222-222222222222",
+      "item": "PRS_OPEN #8",
+      "at": "2026-12-23T08:15:00+00:00"
+    },
+    "with_person": [
+      {
+        "number": 775,
+        "assignees": [
+          "amy",
+          "bob_acme"
+        ]
+      }
+    ],
+    "drafts": [
+      776
+    ],
+    "decision": [
+      777
+    ],
+    "conflicting": [
+      778
+    ],
+    "default_branch": "main",
+    "handed": [
+      {
+        "number": 772,
+        "until": "2026-12-23T10:45:00+00:00",
+        "why": "retry"
+      },
+      {
+        "number": 774,
+        "until": null,
+        "why": "running"
+      },
+      {
+        "number": 778,
+        "until": null,
+        "why": "idle"
+      }
+    ]
+  },
+  "reads_as": {
+    "identity": "app",
+    "why": null
+  },
+  "refused": [
+    {
+      "key": "[lanes.stable] min_soak_days",
+      "spec": "029",
+      "off": "the stable lane",
+      "fix": "delete it, or run shipmill upgrade --apply stable-every-batch"
+    },
+    {
+      "key": "[agents] plugin_update",
+      "spec": "031",
+      "off": "nothing: gate sessions load the installed plugin",
+      "fix": "delete it"
+    },
+    {
+      "key": "[agents.sandbox] hosts",
+      "spec": "087",
+      "off": "the host",
+      "fix": "fix it",
+      "why": "is bad"
+    }
+  ],
+  "precheck": {
+    "moved": [
+      "repos/octo/demo/issues"
+    ],
+    "requests": 5,
+    "not_modified": 4,
+    "why": [
+      "moved",
+      "retry_hours"
+    ]
+  },
+  "sandbox_refused": {
+    "session": "0b5f7c1e-2222-4222-8222-222222222222",
+    "count": 2,
+    "command": "curl https://\u2026",
+    "target": "example.org:443",
+    "fix": "hosts = [\"example.org\"]"
+  },
+  "sandbox_grant": [
+    "sandbox grant: host example.org"
+  ],
+  "patch_drift": [
+    31,
+    32
+  ],
+  "not_taken": {
+    "at": "2026-12-23T08:55:00+00:00",
+    "count": 1,
+    "issues": [
+      {
+        "number": 15,
+        "state": "NEEDS_DECISION",
+        "holder": "maintainer",
+        "step": "decide"
+      }
+    ]
+  },
+  "items": [
+    {
+      "number": 12,
+      "state": "NEW",
+      "reason": "no walk this tick"
+    }
+  ],
+  "next": {
+    "takes": [
+      12
+    ],
+    "frees": []
+  },
+  "sweep": {
+    "until": "2026-12-23T10:15:00+00:00",
+    "count": 2
+  },
+  "phases": {
+    "precheck": 0.5,
+    "change_check": 1.25,
+    "tier3": 10.0
+  },
+  "prune": {
+    "ran": true,
+    "error": "git worktree list failed"
+  },
+  "catch_up": {
+    "branch": "main",
+    "behind": 2,
+    "how": "pull",
+    "error": null
+  },
+  "switched": {
+    "from": "0.384.0",
+    "to": "0.385.0",
+    "error": null
+  },
+  "live": [
+    {
+      "session": "0b5f7c1e-1111-4111-8111-111111111111",
+      "item": "ISSUES NEW #12",
+      "minutes": 12,
+      "log_grew": 3,
+      "worktree": "/work/demo/tmp/wt-12"
+    },
+    {
+      "session": "0b5f7c1e-3333-4333-8333-333333333333",
+      "item": null,
+      "minutes": null,
+      "log_grew": null,
+      "worktree": null
+    }
+  ],
+  "max_sessions": 3
+}

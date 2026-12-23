@@ -31,6 +31,11 @@ How to read the tables:
   `triage_state.py`, `watch_state.py` and `intake_state.py` in `state/` as `triage`, `watch` and
   `intake`, the triage read's rules and state table in `item_rules`, #3114), or a dict shape,
   named by the JSON it is
+- The gate's records (the tick, the ticks, the sessions and the handed list) have their types in
+  `domain/gate_records.py` and their codec in `store/gate_records.py` since spec 169 (S-169-21):
+  `gate`, `gate_files`, `history`, `walk`, `plugin`, `catch_up`, `tick_read` and `worktrees` keep
+  the names old code imports, so `gate.InFlight` and `history.SessionEnd` below are those types.
+  `walk.Handed` is a subclass, the domain's list with what judges the walk's items
 - **Carries** lists the fields that make it this concept, not every field
 - **Written by** is the modules that construct it; **Read by** the modules that import it or
   name it, besides its own module. Both come from a scan of `src/shipmill/` (the check in Part 6
@@ -63,7 +68,7 @@ The item as read:
 | `answer.Item` | `number`, `kind: Kind`, `open`, `labels`, `body`, `comments` | `cli` | `cli`, `moves` |
 | `triage_line.Issue` | `number`, `state` (a triage state name), `note`, `assignees`, `verdict`, `parent`, `holder`; moved from `status.Issue` by #3178, which re-exports it | `status`, parsing `triage_state.py`'s JSON line | `item_records`, `item_status`, `status` |
 | `item_list.Listing` | the list read's `items` | `item_list` | `gate`, `walk` |
-| `walk.Marker`, `walk.Picked`, `walk.Walked`, `walk.NotTaken` | the item a walk read, picked, handed or left, with its tier | `walk` | `gate` |
+| `walk.Marker`, `walk.Picked`, `walk.Walked`, `domain/gate_records.NotTaken` | the item a walk read, picked, handed or left, with its tier | `walk` | `gate` |
 | `walk.Listed` | the walk's listing: `repo`, `checkout`, `readings`, `places`, `placed`, `next` (S-141-1) | `walk` | `gate` |
 | `walk.TickItems` | a tick's records of the open items: `readings`, each `model.Placement` by number, `read_at`, `next` (S-149-10) | `walk` | `gate` |
 | `asking.Facts` | `number`, `kind: Kind`, `open`, `body`, a pull request's `head` and `checks`, as `decision ask` and `triage verdict` read it | `cli` | `asking`, `cli` |
@@ -120,8 +125,8 @@ Writes to an item:
 
 | Declaration | Carries | Written by | Read by |
 |---|---|---|---|
-| `walk.Pull` | `head` (a `gate_files.Head`: SHA and check rollup, moved from `walk.Head` by #3178), `updated`, `asked` (labelled `needs-decision`), `conflicting` (GitHub's `mergeable`) | `walk` | `gate`, `history` |
-| `walk.Landed` | `number`, `at` of a merge into the default branch | `gate`, `walk` | `gate` |
+| `walk.Pull` | `head` (a `gate_files.Head`: SHA and check rollup), `updated`, `asked` (labelled `needs-decision`), `conflicting` (GitHub's `mergeable`) | `walk` | `gate`, `history` |
+| `domain/gate_records.Landed` | `number`, `at` of a merge into the default branch | `gate`, `walk` | `gate` |
 | `status.Pull` | `number`, `draft`, `merge` (`mergeStateStatus`), `base`, `ready`, `maintainer` | `status` | `cli` |
 | `github.PullRequest` | `number`, `head` | `github` | `deprecations_report`, `worktrees` |
 | `github.MergedPull` | `number`, `head`, `heads`, `base`, `commits`, `merged` | `github` | `worktrees` |
@@ -138,10 +143,10 @@ Writes to an item:
 | `cli._Held` | `repo`, `number`, the `[land.window]` queued label | `cli` | `cli` |
 | `cli._MergeRecord`, `cli._MergeCredit` | `number`, the `credit.Pull` record, its deciders | `cli` | `cli` |
 | `classify.Pulls` | Protocol: what classify reads of a pull request | none | `app_gh`, `cli` |
-| `walk.Flight` | the open pull requests in flight by number: `ci`, `landing`, `failing`, `with_person`, `drafts`, `decision`, `conflicting`, and `landed` (spec 048) | `walk` | `gate` |
-| `gate.InFlight` | the same fields as `tick.json` keeps them, plus `result` and `handed` | `gate` | `gate` |
+| `domain/gate_records.Flight` | the open pull requests in flight by number: `ci`, `landing`, `failing`, `with_person`, `drafts`, `decision`, `conflicting`, and `landed` (spec 048) | `walk` | `gate` |
+| `domain/gate_records.InFlight` | the same fields as `tick.json` keeps them, plus `result` and `handed` | `gate` | `gate` |
 | `status.Parked` | the parked pull requests, the people each waits on, and the merges | `status` | `status` |
-| `gate.HandedPull` | `number`, `until`, `why`, `waits` of a handed pull request (spec 138) | `gate` | `gate` |
+| `domain/gate_records.HandedPull` | `number`, `until`, `why`, `waits` of a handed pull request (spec 138) | `gate` | `gate` |
 | `github-pr-triage/pr_gate.Gate` | `number`, `state`, `mergeable`, `base`, `head`, `checks`, `draft`, `own`, `files`, `questions`, `parked` | `pr_gate.py` | `pr_gate.py` |
 | `github-pr-triage/pr_gate.PullCommit` | `sha`, `sessions` (lowercase), `parents` | `pr_gate.py` | `pr_gate.py` |
 | `github-pr-triage/base_red.Candidate` | `sha`, `pull`, `merged_by` of a merge that may have turned the base red | `base_red.py` | `base_red.py`, `watch_state.py` (its JSON) |
@@ -179,7 +184,7 @@ The triage state of an open issue:
 | `triage_states.State` | the same row, with `holder` and `step` typed | `triage_states` (from `item_rules.STATES`) | `triage_states` |
 | `str` state name | `NEEDS_PR`, `BLOCKED`, ... | `item_rules` | `triage_line.Issue.state`, `walk.Waits.state`, `model.Triaged.state`, `model.Node.state` |
 | `model.Triaged` | an open issue's reading by the state rule from its facts: `state` (text), `note`, `held_by: Holder`, `row`, `tier`, `answer_by` (spec 158, S-160-25) | `item_rules`, `model` | `item_rules`, `readings` |
-| `walk.Waits` | `number`, `state`, `holder`, `step` of an open issue no tier takes (#2486) | `walk` | `walk` |
+| `domain/gate_records.Waits` | `number`, `state`, `holder`, `step` of an open issue no tier takes (#2486) | `walk` | `walk` |
 
 A watch row, the state of one finding of `watch_state.py`:
 
@@ -222,7 +227,7 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 | `item_list.Blocker` | `repo`, `number` (None for an unknown line), `closed`, `closed_at`, `source` (`relation` W4 or `line` W1 marked `text-wait`) | `item_list` | `walk`, `start` |
 | `model.Waiter` | `ref`, `bucket`, `waits_on`, `title` of an issue that waits on the item | `item_links` | `walk` (the gate's listing, through `model.Item`) |
 | `label_waits.TextWait.recorded` | W4 relations of a `text-wait` issue | `label_waits` | `label_waits` |
-| `gate_files.WaitedItem` | what GitHub says of a W13 marker's item, a `model.ItemRef` (spec 153); moved from `walk` by #3178, which re-exports it | `walk` | `walk`, `gate` |
+| `domain/gate_records.WaitedItem` | what GitHub says of a W13 marker's item, a `model.ItemRef` (spec 153) | `walk` | `walk`, `gate` |
 | `command_marks.WaitMark` | a waits-on pair: the `item: ItemRef` waited on, and `turn` (a turn behind it in the merge order, which holds nothing) | `command_marks`, `scripts/chains`, `wait` | `item_facts`, `scripts/chains`, `wait` |
 | `wait.WaitRequest`, `wait.WaitHub`, `cli._WaitHub` | `shipmill wait`'s request (`number`, `on` as text, `why`, `turn`, `linked`, spec 147), the GitHub calls it needs, and their `shipmill gh` implementation | `cli`, `spec_open` | `cli`, `spec_open`, `wait` |
 | `start.Candidate` | an issue the start predicate is asked about: `number` and its start record | `items_show`, `walk` | `items_show`, `walk` |
@@ -237,15 +242,15 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 
 | Declaration | Carries | Written by | Read by |
 |---|---|---|---|
-| `gate_files.Hand` | `session`, `at`, `head`, `idle`, `ended`, `errors`, `until`, `waits: ItemRef`, `wake`; moved from `walk` by #3178, which re-exports it | `gate_files`, `walk` | `walk`, `gate`, `items_show` |
+| `domain/gate_records.Hand` | `session`, `at`, `head`, `idle`, `ended`, `errors`, `until`, `waits: ItemRef`, `wake` | `gate_files`, `walk` | `walk`, `gate`, `items_show` |
 | `walk.Handed` | `handed.json`: hands by key | `gate`, `walk` | `gate` |
-| `gate_files.End` | how a handed session ended: `ok`, `limit`, `auth`, `error`, ... (spec 089); moved from `walk` by #3178, its readers importing it from `walk` | `walk`, `claude_pause` | `claude_pause`, `gate`, `history`, `host_pause` |
-| `history.Ready` | when a handed subject became ready, and the read that says so (spec 136) | `history` | `history` |
+| `domain/gate_records.End` | how a handed session ended: `ok`, `limit`, `auth`, `error`, ... (spec 089) | `walk`, `claude_pause` | `claude_pause`, `gate`, `history`, `host_pause` |
+| `domain/gate_records.Ready` | when a handed subject became ready, and the read that says so (spec 136) | `history` | `history` |
 | `github-ship-watch/watch_state.IdleHand` | `session`, `at`, `waits: str`, `wake` of an idle hand of `handed.json` (GATE_IDLE) | `watch_state.py` | `watch_state.py` |
-| `gate.HandWhy` | why a handed pull request waits: `retry`, `running`, `idle` (S-138-11) | `gate` | `gate` |
+| `domain/gate_records.HandWhy` | why a handed pull request waits: `retry`, `running`, `idle` (S-138-11) | `gate` | `gate` |
 | `start.Hand` | the last tick's hand of an issue its walk reads HANDED or RUNNING: `session` (text), `retry`; a third reading of a hand (2.5) | `items_show` | `items_show` |
-| `history.Wait` | `session`, `subject`, `ready`, `source`, `seconds` from ready to start (spec 136) | `history` | `history` |
-| `history.WaitFrom` | which read gave the ready time | `history` | `history` |
+| `domain/gate_records.Wait` | `session`, `subject`, `ready`, `source`, `seconds` from ready to start (spec 136) | `history` | `history` |
+| `domain/gate_records.WaitFrom` | which read gave the ready time | `history` | `history` |
 | `history.TimedWait`, `history.WaitReport` | the waits of a window | `history` | `history` |
 | `walk.ListedMark` | `listed.json`: the last walk that handed nothing from tiers 4 and 6 | `gate`, `walk` | `gate` |
 
@@ -276,8 +281,8 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 | `gate.LiveSessions` | the sessions that count toward `max_sessions` | `gate` | `gate` |
 | `gate.Dead` | a session that ended dead: `session`, `log`, `end`, `credential` | `gate` | `gate` |
 | `gate.Wait`, `gate.Waiting` | a blocked session in `waiting.json`, and what a tick did for it | `gate` | `gate` |
-| `history.SessionEnd` | a line of `sessions.jsonl`: `session`, `item`, `launched`, `ended`, `cost_usd`, `touched` | `history` | `gate`, `history_chart` |
-| `history.Launched` | `session`, `item`, `at`, `start` of a launch | `history` | `history_chart` |
+| `domain/gate_records.SessionEnd` | a line of `sessions.jsonl`: `session`, `item`, `launched`, `ended`, `cost_usd`, `touched` | `history` | `gate`, `history_chart` |
+| `domain/gate_records.Launched` | `session`, `item`, `at`, `start` of a launch | `history` | `history_chart` |
 | `credit.Provenance` | the `session` a merge's commits name and its `origin` (`gate`, `steered`, `hand`) | `credit` | `cli` |
 | `str` session id | `gate_files.Hand.session`, `start.Hand.session`, `model.Detail.session`, `history.Wait.session`, `claim_lease.Holder` | their modules | their modules |
 | `github-pr-triage/pr_gate.PullCommit.sessions` | the `Shipmill-Session` trailers, lowercase | `pr_gate.py` | `pr_gate.py` |
@@ -456,8 +461,8 @@ Run its migration on production" prints `step:    Merge #97; ... (handoff, <date
 
 ### 2.5 An idle hand read twice
 
-**Status: open.** `gate_files.Hand.waits` is a `model.ItemRef` (`gate_files.py:120`, moved from
-`walk.py` by #3178), and `Hand.due` reads the waited item's state; `watch.IdleHand.waits` is still
+**Status: open.** `gate_files.Hand.waits` is a `model.ItemRef` (in `domain/gate_records.py`
+since spec 169), and `Hand.due` reads the waited item's state; `watch.IdleHand.waits` is still
 text (`state/watch.py:5486`), and its `ending` prints it without reading the item
 (`state/watch.py:5494`). The case below reproduces as written.
 
@@ -475,8 +480,8 @@ it; waits on owner/repo#N`.
 **Status: closed in the package** by spec 153 and shipmill/shipmill#2835: `model.ItemRef`
 (`model.py:256` its `key`, the repo `casefold()`ed). **Open** for the text forms the type never
 reached: the launch's brief line (`gate.Launch.item`, `gate.Running.item`, `gate.LastResult.item`,
-`gate.py:728`, `:778`, `:829`; `history.Launched.item`, `history.TickLine.item`,
-`history.SessionEnd.item`, `history.py:221`, `:379`, `:513`), `veto.Window.item`
+`history.Launched.item`, `history.TickLine.item`, `history.SessionEnd.item`, all but
+`gate.Launch` in `domain/gate_records.py`), `veto.Window.item`
 (`veto.py:36`), `watch.IdleHand.waits` (2.5) and `triage_line.Issue.note`
 (`triage_line.py:24`, moved from `status.Issue` by #3178). The chain walk's row order lowercases a
 repo's owner and name with `lower()` (`scripts/chains.py:502`) where `ItemRef` uses
@@ -515,8 +520,8 @@ that item closes.
 
 **Status: open.** `status.Row` (`status.py:293`), `findings.Finding` (`findings.py:24`) and
 `fleet.Row` (`scripts/fleet.py:366`) still each parse their subset of `watch.Row`'s line
-(`state/watch.py:1172`), and `walk.Flight` (`walk.py:762`) and `gate.InFlight` (`gate.py:942`)
-still carry the same flight facts. The project head's pair closed with spec 161: `moves.Head`
+(`state/watch.py:1172`), and `walk.Flight` and `gate.InFlight` (both in
+`domain/gate_records.py`) still carry the same flight facts. The project head's pair closed with spec 161: `moves.Head`
 (`moves.py:83`) is its one reader.
 
 `watch_state.Row.json()` writes a row; `status.Row`, `findings.Finding` and `fleet.Row` each

@@ -1,9 +1,10 @@
 """Spec 166, M-2 and R-7: the grammar of the short texts `domain` reads, each a pattern matched
 whole: an item's reference, an owner/name, a goal's and a non-goal's id, a login, a commit's SHA,
 GitHub's time stamp, a marker key's whole number, time and date, a config upgrade's id, and the
-label registry's color, config section and key, spec number and placeholder. The one
-`domain` module besides the marker codec (`domain.codec`) and the claim message (`domain.claim`)
-that imports `re` (`tests/test_v2_imports.py`, RE_ALLOWED); `model.py` imports each back.
+label registry's color, config section and key, spec number and placeholder, and the texts the gate's
+records key by. The one `domain` module besides the marker codec (`domain.codec`) and the claim
+message (`domain.claim`) that imports `re` (`tests/test_v2_imports.py`, RE_ALLOWED); `model.py`
+imports each of the older ones back.
 """
 
 import datetime as dt
@@ -65,8 +66,23 @@ CONFIG_SECTION = re.compile(r"[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*")
 CONFIG_KEY = re.compile(r"[a-z][a-z0-9_]*")
 SPEC_NUMBER = re.compile(r"[0-9]{3}")
 LABEL_PLACEHOLDER = re.compile(r"\{[^}]*\}")
+# The gate's records (spec 169, `domain.gate_records`): a subject's hand in handed.json, `<kind> #<N>`; a
+# waited item as its waits names it, stricter than REF (S-153-8: it keeps refusing what it refused, and
+# its owner/name is safe inside a query); a worktree's head, a SHA-1 or a SHA-256 in full; a refused
+# key as tick.json names it, `[agents] plugin_update`
+SUBJECT_KEY = re.compile(r"[A-Z][A-Z_]*(?: [A-Z][A-Z_]*)? #\d+")
+WAITED_REPO = r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/[A-Za-z0-9._-]+"
+WAITED = re.compile(rf"({WAITED_REPO})#([1-9]\d*)")
+FULL_OID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+REFUSAL_KEY = re.compile(r"(\[[^\]\s]+\]) (\S+)")
 # owner/name, as github-ship-watch's fleet.py checks it: a name isn't only dots (R-7)
 OWNER_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]*/(?!\.+$)[A-Za-z0-9._-]+$")
+
+
+def names_number(branch: str, number: int) -> bool:
+    """Whether a branch names an item's number as a whole number, `#<n>` or `<n>` between its
+    separators (`-`, `/`, `_`, `.`) or its ends: `feat/2882-x` names 2882, never 28 (S-157-6)"""
+    return re.search(rf"(?:^|[#/_.\-]){number}(?:$|[/_.\-])", branch) is not None
 
 
 def moment(value: object, what: str) -> None:
