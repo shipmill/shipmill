@@ -7,6 +7,20 @@ bot.
 
 ## [Unreleased]
 
+## [0.383.0] - 2026-12-23
+
+### Changed
+
+- v2's core, build 4 (spec 166): the goal, the direction's reads, the goal's state and the item graph are `domain/` modules, with the graph's filters and their walk (`items show --view`), the release lane and the version; a goal's end is typed fields, its date and reason, which the item cache keeps as such (its schema moves to 26, so the cache is read again once); `views.GraphView` is `ItemGraphFilter`; the old modules import each name back, and no command's output changes (#3270)
+
+### Fixed
+
+- An organization member whose membership is private is no longer an outsider to the gate: where GitHub's author association reads NONE or CONTRIBUTOR to the token that asks, the repo's permission read decides, and write, maintain or admin access trusts the author (D-223, refining D-16), read once per author per run and failing closed, so the gate, `items show` and the scripts give one answer whichever token reads; `doctor` names a person whose permission the App's token can't read, with the workaround (#3299)
+
+### Added
+
+- `[agents] self_found_held_since`, a TOML date that will turn on spec 165's self-found hold; without `[agents] app_id` the key is refused, naming it and why, and the rest of the config still loads. `shipmill gh issue create` now opens every issue body it files with a `filed origin=gate|steered` pair, placed under any `item` pair the body opens with. A body that already holds a `filed` pair is refused with `WRITER_BY_OPERATION` before gh runs (#3322)
+
 ## [0.382.0] - 2026-12-23
 
 ### Changed
@@ -5603,7 +5617,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.382.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.383.0...HEAD
+[0.383.0]: https://github.com/shipmill/shipmill/compare/v0.382.0...v0.383.0
 [0.382.0]: https://github.com/shipmill/shipmill/compare/v0.381.0...v0.382.0
 [0.381.0]: https://github.com/shipmill/shipmill/compare/v0.380.0...v0.381.0
 [0.380.0]: https://github.com/shipmill/shipmill/compare/v0.379.0...v0.380.0
