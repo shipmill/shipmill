@@ -26,7 +26,6 @@ OTHER_RECORDS = {
     ("pool", "Item"),  # an item as the pool review's full read gives it
     ("chains", "Item"),  # an item of a chain as chains.py show reads it
     ("fleet", "Item"),  # one row of fleet.py queue, moved as it is (S-148-9)
-    ("review_history", "Item"),  # an entry of a pull request's review history
     ("base_red", "Reading"),  # a default branch's CI runs as the base-red check reads them
     ("merge_checks", "Reading"),  # a CI job's commands as read from its workflow
 }
