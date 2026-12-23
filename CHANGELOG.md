@@ -7,6 +7,22 @@ bot.
 
 ## [Unreleased]
 
+## [0.388.0] - 2026-12-23
+
+### Changed
+
+- Spec 169 lists its 26 build issues, and spec 155 gives `budget spend` and the retry policy page to the first of them (#3341)
+- v2's reads (spec 169, slice 4a): the nine modules that read shipmill's marks (`agent_marker`, `command_marks`, `item_marks`, `plan_marks`, `plan_rule`, `question_family`, `readings`, `thread_marks` and `verdicts`) are declared in `domain/`; each old module imports its names back, `readings.py` keeps `readings record` and `readings show`, and no command's output changes (#3403)
+
+### Added
+
+- Six config upgrades take out the old keys that had none: `drop-notices` (`[notices]`) and, under `[agents]`, `drop-agents-plugin-update`, `drop-agents-credit`, `drop-agents-notify`, `drop-agents-remind-hours` and `drop-agents-state-labels`. A repo that sets one of the keys gets an upgrade issue for it, as for any upgrade; accept it, since a coming release's commands refuse a config that still sets one. None changes what shipmill does in the repo: `credit = "decider"` becomes `author = "app"` where it names the decider of a merge, and the other keys go with no line in their place (#3356)
+
+### Fixed
+
+- A veto relayed with `shipmill decision veto` on a pull request now reads as the maintainer's own in the watch and in `items show`, open or merged, as `pr_gate.py` already read it (D-103) (#3382)
+- A maintainer's comment on a pull request that answers its question in their own words now goes to a session to read, instead of the pull request still waiting on the maintainer; one on a merged pull request after its decision, which may be a veto, reads `VETOED` as on a closed issue (#3384)
+
 ## [0.387.0] - 2026-12-23
 
 ### Changed
@@ -5673,7 +5689,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.387.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.388.0...HEAD
+[0.388.0]: https://github.com/shipmill/shipmill/compare/v0.387.0...v0.388.0
 [0.387.0]: https://github.com/shipmill/shipmill/compare/v0.386.1...v0.387.0
 [0.386.1]: https://github.com/shipmill/shipmill/compare/v0.386.0...v0.386.1
 [0.386.0]: https://github.com/shipmill/shipmill/compare/v0.385.0...v0.386.0
