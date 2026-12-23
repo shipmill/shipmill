@@ -193,7 +193,7 @@ def test_s162_17_text_is_graph_text_of_the_graph(
     found = answer(cache, ISSUE)
     assert run(checkout, forge, str(ISSUE), "--text") == 0
     printed = capsys.readouterr().out
-    assert printed == present.graph_text(found)  # D-216: no cache line, so nothing differs
+    assert printed == present.render(found, present.Format.TEXT)  # D-216: no cache line, so nothing differs
     assert printed.startswith(f"{REPO}#{ISSUE} issue BLOCKED maintainer take=no/none issue 4")
 
 

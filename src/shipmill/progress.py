@@ -14,8 +14,9 @@ from dataclasses import dataclass, replace
 from typing import Protocol
 
 from shipmill.app_gh import own_status, status_body, status_refusals
-from shipmill.model import Commented, CommentEdited, ItemRef
+from shipmill.model import Commented, CommentEdited, EdgeType, ItemGraph, ItemRef
 from shipmill.operations import Done, Refusal, collect
+from shipmill.present import escaped, shown
 
 
 @dataclass(frozen=True, slots=True)
@@ -25,10 +26,41 @@ class ProgressRequest:
     dry_run: bool = False
 
 
+# spec 161 section 10 (D-217): the line `progress N --holds` writes before the still-open list.
+# It and the list's text stay here, in the old tree, out of the generic renderer, until 4.2 moves
+# them into the operation (spec 166 section 9, P-5)
+STILL_OPEN = "Still open, as shipmill read them when it wrote this comment:"
+
+
+def still_open(graph: ItemGraph) -> list[ItemRef]:
+    """Spec 161 section 10: each open or unread node at the end of a blocking edge out of the
+    root, then each direct member of the root over `part_of`, once each, in the graph's order"""
+    ends = [e.dst for e in graph.edges if e.src == graph.root and e.type.blocking]
+    ends += [e.src for e in graph.edges if e.dst == graph.root and e.type is EdgeType.PART_OF]
+    return [r for r in dict.fromkeys(ends) if r in graph.nodes and graph.nodes[r].open is not False]
+
+
+def holds_text(graph: ItemGraph) -> str:
+    """Spec 161 section 10: the still-open list `progress N --holds` appends to a status
+    comment: `STILL_OPEN` and one line per node `still_open` names, with its state (`unread` and
+    why for a node that couldn't be read), its holder in a code span, so a login never mentions
+    anyone (D-61), and its needs; empty when none is open"""
+    found = still_open(graph)
+    if not found:
+        return ""
+    lines = [STILL_OPEN]
+    for ref in found:
+        node = graph.nodes[ref]
+        state = f"unread: {escaped(node.unread)}" if node.unread is not None else shown(node.state)
+        holder = "none" if node.holder is None else node.holder.value
+        needs = "; ".join(escaped(n) for n in node.needs) or "nothing named"
+        lines.append(f"- {ref.shown(graph.root)}: {state}, holder `{holder}`, needs {needs}")
+    return "\n".join(lines)
+
+
 def with_holds(request: ProgressRequest, holds: str) -> ProgressRequest:
     """Spec 161 section 10 (D-217): `--holds` appends the still-open list read live at the write
-    (`present.holds_text`) to the agent's text, after a blank line; with none open, the text as
-    given"""
+    (`holds_text`) to the agent's text, after a blank line; with none open, the text as given"""
     return request if not holds else replace(request, text=f"{request.text.rstrip()}\n\n{holds}")
 
 

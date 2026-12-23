@@ -1,0 +1,219 @@
+"""Spec 166 build 11 (#3277): `views.View`, one view per result type, `views.GRAPH` holding the
+graph's text trees as a declared exception (P-1, P-3), and `present/` the package `present.py`
+became, generic: it imports only its own `Result` and `views.View` (P-2) and no `re` (P-6). The
+still-open list `progress N --holds` writes stays in the old tree, in `progress` (P-5)"""
+
+import dataclasses
+import datetime as dt
+import importlib
+import json
+import pkgutil
+import re
+from collections.abc import Iterable
+from pathlib import Path
+
+import pytest
+
+from shipmill import cli, ops, present, progress, views
+from shipmill.domain import graph_filter
+from shipmill.domain.graph import Action, Answer, Because, ItemGraph, Take
+from shipmill.domain.holder import Holder
+from shipmill.domain.reference import ItemRef
+from shipmill.ops import Code, Done, Refusal
+
+from .test_s163_views import GRAPHS
+from .test_s166_domain_concepts_two import GOLDEN, dropped, met
+from .test_v2_imports import SRC, imports, under
+
+REPO = "acme/app"
+V2_PACKAGES = ("domain", "ops", "policy", "forge", "store", "commands")
+
+
+def result_types() -> set[type]:
+    """Every result type v2 declares: `ops.Result`, `ops.Done` and each subclass a v2 module
+    declares, and the item graph, `items show`'s answer, which the old tree renders through
+    `present`"""
+    for package in V2_PACKAGES:
+        root = importlib.import_module(f"shipmill.{package}")
+        for module in pkgutil.walk_packages(root.__path__, f"shipmill.{package}."):
+            importlib.import_module(module.name)
+    found: set[type] = {ItemGraph}
+    pending: list[type] = [ops.Result, Done]
+    while pending:
+        kind = pending.pop()
+        top, _, rest = kind.__module__.partition(".")
+        if top == "shipmill" and rest.split(".")[0] in V2_PACKAGES:
+            found.add(kind)
+        pending += kind.__subclasses__()
+    return found
+
+
+def missing(types: Iterable[type]) -> list[type]:
+    """The result types among types that have no view"""
+    return [t for t in types if t not in views.VIEWS]
+
+
+# -- S-166-1, the part of build 11: `present` is a package exporting what old code imported
+
+
+def test_s166_1_the_packages_and_views_exist_and_no_flat_module_shadows_them() -> None:
+    """S-166-1: `src/shipmill/` holds the packages `domain`, `ops`, `policy`, `forge`, `store`,
+    `present` and `commands`, and the module `views.py`; no flat `present.py` or `policy.py` is
+    left beside its package"""
+    for package in ("domain", "ops", "policy", "forge", "store", "present", "commands"):
+        assert (SRC / package / "__init__.py").is_file(), package
+        assert not (SRC / f"{package}.py").exists(), package
+    assert (SRC / "views.py").is_file()
+    assert Path(present.__file__) == SRC / "present" / "__init__.py"
+
+
+def test_s166_1_present_exports_what_old_code_imported_from_present_py() -> None:
+    """S-166-1: the package exports each generic name the old tree imported from `present.py`
+    before 4.0 (`cli.py`: `chosen`, `render`, `plain`; `Format`, `json_of`, `shown`, `escaped`
+    and `key_of` beside them), as `present.py` defined them; the names spec 166 section 9 takes
+    out of `present` are each at their new place: the filters in `domain.graph_filter` (P-4), the
+    graph's text in `views` (P-3), the still-open list in `progress` (P-5)"""
+    for name in ("Format", "chosen", "render", "plain", "json_of", "key_of", "shown", "escaped", "Result"):
+        assert getattr(present, name).__module__.startswith("shipmill.present"), name
+    for name in ("view_tree", "view_take", "view_waits", "view_waited_by", "view_members", "kept", "named_edge"):
+        assert callable(getattr(graph_filter, name)), name
+        assert not hasattr(present, name), name
+    for name in ("graph_text", "take_lines", "tree_line", "taken", "status"):
+        assert not hasattr(present, name), name
+    assert callable(views.take_lines) and callable(views.graph_lines)
+    for name in ("STILL_OPEN", "still_open", "holds_text"):
+        assert hasattr(progress, name) and not hasattr(present, name), name
+
+
+# -- S-166-30: one view per result type (P-1)
+
+
+def test_s166_30_every_result_type_has_one_view() -> None:
+    """S-166-30: `views.View` exists, every result type v2 declares (and the graph) has exactly
+    one view, and no view names a type that is no result type"""
+    types = result_types()
+    assert {ops.Result, Done, ItemGraph} <= types
+    assert missing(types) == []
+    assert set(views.VIEWS) == types
+    assert len({id(v) for v in views.VIEWS.values()}) == len(views.VIEWS)
+    assert all(isinstance(v, views.View) and views.VIEWS[v.model] is v for v in views.VIEWS.values())
+    assert views.View.of(ops.Result("x")) is views.RESULT
+    assert views.GRAPH.model is ItemGraph and views.GRAPH.exception is views.graph_lines
+
+
+def test_s166_30_a_result_type_with_no_view_fails() -> None:
+    """S-166-30: a result type declared with no view is found missing, and the renderer refuses
+    its text naming it"""
+
+    @dataclasses.dataclass(frozen=True, slots=True)
+    class Unviewed(ops.Result):
+        found: int = 0
+
+    assert missing([*result_types(), Unviewed]) == [Unviewed]
+    with pytest.raises(TypeError, match="a Unviewed has no view"):
+        present.render(Unviewed("x"), present.Format.TEXT)
+    with pytest.raises(TypeError, match="none of its fields"):
+        views.View(Unviewed, text=("command", "lost"))
+    with pytest.raises(TypeError, match="each field its text shows once"):
+        views.View(Unviewed, text=())
+
+
+def test_s166_30_views_declares_no_graph_filter_names() -> None:
+    """S-166-30 (P-1): `views.py` declares and imports none of `items show --view`'s filter
+    names; they are `domain.graph_filter.ItemGraphFilter`'s"""
+    assert not hasattr(views, "GraphView") and not hasattr(views, "ItemGraphFilter")
+    text = (SRC / "views.py").read_text(encoding="utf-8")
+    assert "ItemGraphFilter(" not in text and "StrEnum" not in text
+    taken = {name for imp in imports(SRC, SRC / "views.py") for name in imp.names}
+    assert not taken & {"ItemGraphFilter", "view_tree", "view_take", "view_waits", "view_waited_by", "view_members"}
+
+
+# -- S-166-31: present is generic (P-2, P-3, P-6)
+
+
+def test_s166_31_present_imports_no_domain_type_and_no_re() -> None:
+    """S-166-31 (P-2, P-6): no module of `present` imports `re`, a `domain` or `ops` type or an
+    old module; from `views` it takes `View` alone"""
+    files = sorted((SRC / "present").glob("*.py"))
+    assert files
+    found = [imp for path in files for imp in imports(SRC, path)]
+    assert not [imp for imp in found if under(imp.target, ("re", "shipmill.domain", "shipmill.ops", "shipmill.model"))]
+    shipmill = {imp.target for imp in found if under(imp.target, ("shipmill",))}
+    assert shipmill <= {"shipmill.present.render", "shipmill.present.result", "shipmill.views"}
+    assert {name for imp in found if imp.target == "shipmill.views" for name in imp.names} == {"View"}
+
+
+def test_s166_31_any_result_renders_as_json_and_one_labelled_line_per_view_field() -> None:
+    """S-166-31: JSON is every field of the result; text is one `<field>: <value>` line per field
+    the result's view names, in its order, from that field's value alone"""
+    refusal = Refusal(Code.BAD_ARGUMENTS, "no such item", "name an open issue")
+    for result, text in (
+        (ops.Result("items show"), "command: items show\nrefusals: none\n"),
+        (Done(touched=(ItemRef(REPO, 3), ItemRef(REPO, 5))), f"touched: {REPO}#3, {REPO}#5\nwrote: none\n"),
+        (
+            ops.Result("link", refusals=(refusal,)),
+            "command: link\nrefusals: " + json.dumps(present.plain((refusal,)), separators=(", ", ": ")) + "\n",
+        ),
+    ):
+        assert present.render(result, present.Format.TEXT) == text
+        record = present.json_of(result)
+        assert present.render(result, present.Format.JSON) == json.dumps(record) + "\n"
+        assert list(record) == [f.name for f in dataclasses.fields(result)]
+        assert [line.split(":")[0] for line in text.splitlines()] == list(views.View.of(result).text)
+
+
+def test_s166_31_a_text_exception_prints_its_lines_escaped() -> None:
+    """S-166-31 (P-3): the graph's view declares a text exception; `present` prints its lines,
+    each escaped on a line of its own, and knows no field of the graph"""
+    for make in GRAPHS:
+        graph = make()
+        assert present.render(graph, present.Format.TEXT) == present.printed(views.graph_lines(graph))
+    assert present.printed(["a\nb", "‮c"]) == "a\\nb\n\\u202ec\n"
+
+
+OLD_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f؜​-‏ -‮⁦-⁩﻿]")
+OLD_SHORT = {"\n": "\\n", "\r": "\\r", "\t": "\\t"}
+
+
+def test_s166_31_escaping_by_a_table_equals_the_old_regex() -> None:
+    """S-166-31 (P-6): `escaped`, now a `str.translate` table, escapes every character of the
+    basic plane as `present.py`'s `CONTROL` regex did"""
+    every = "".join(chr(code) for code in range(0x10000) if not 0xD800 <= code <= 0xDFFF)
+    old = OLD_CONTROL.sub(lambda m: OLD_SHORT.get(m.group(), f"\\u{ord(m.group()):04x}"), every)
+    assert present.escaped(every) == old
+    assert present.escaped("title\x1b[31m\U0001f600") == "title\\u001b[31m\U0001f600"
+
+
+# -- S-166-32: items show's output is as before (P-3, P-4, D-213, D-214)
+
+
+def test_s166_32_items_show_prints_each_view_as_before_4_0() -> None:
+    """S-166-32: `items show`'s JSON and text for each `--view`, on the same graphs, equal the
+    output captured before 4.0 (the golden file build 4 wrote), now that the trees are the graph
+    view's and `present` is generic"""
+    golden = json.loads(GOLDEN.read_text(encoding="utf-8"))
+    found = {}
+    for make in (*GRAPHS, met, dropped):
+        whole = make()
+        for name, view in cli.GRAPH_VIEWS.items():
+            picked = view(whole)
+            asked = cli.GRAPH_ASKED.get(name, ())
+            found[f"{make.__name__} {name.value} json"] = present.render(picked, present.Format.JSON)
+            found[f"{make.__name__} {name.value} text"] = present.render(picked, present.Format.TEXT, asked)
+    assert found == golden
+
+
+def test_s166_32_claim_build_prints_a_take_as_before() -> None:
+    """S-166-32's take lines, which `claim N --build` prints (S-161-37): the take's line and one
+    line per `because`, each escaped, as `present.take_lines` printed them"""
+    when = dt.datetime(2026, 12, 22, 9, tzinfo=dt.UTC)
+    because = (
+        Because("blocker", ItemRef(REPO, 3), "waits on\n#3", "#3 closing", Holder.AGENT),
+        Because("hold", None, "the hold", "x", Holder.MAINTAINER),
+    )
+    take = Take(Answer.NO, Action.BUILD, when, because)
+    assert present.printed(views.take_lines(take, ItemRef(REPO, 7))) == (
+        f"take: no build when={when.isoformat()}\n"
+        "  blocker #3: waits on\\n#3; clears #3 closing; who agent\n"
+        "  hold: the hold; clears x; who maintainer\n"
+    )

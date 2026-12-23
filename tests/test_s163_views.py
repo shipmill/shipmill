@@ -1,6 +1,6 @@
-"""Spec 163 (D-214): `items show --view`, one pure function of `present.py` per question, from the
-item graph to a graph that spec 162's two formats print. The graphs here are built by hand, as
-section 1 says a test may"""
+"""Spec 163 (D-214): `items show --view`, one pure function per question, from the item graph to
+a graph that spec 162's two formats print; `domain.graph_filter`'s since spec 166 build 4 (P-4).
+The graphs here are built by hand, as section 1 says a test may"""
 
 import ast
 import dataclasses
@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from shipmill import cli, present
+from shipmill.domain import graph_filter
 from shipmill.domain.graph_filter import ItemGraphFilter as GraphView  # spec 166 build 4 renamed it (P-1)
 from shipmill.item_cache import Cache
 from shipmill.model import Action, Answer, Because, Detail, Edge, EdgeType, Holder, ItemGraph, ItemRef, Kind, Node, Take
@@ -25,15 +26,15 @@ from .test_s161_goal_show import Direction, plan, project
 from .test_s161_goal_show import direction as direction  # noqa: F401  (a fixture)
 from .test_s161_goal_show import run as run_goal
 from .test_s161_items_show import answer, run
-from .test_s162_output import ROOT, at, node, sample
+from .test_s162_output import ROOT, at, graph_text, node, sample
 
 View = Callable[[ItemGraph], ItemGraph]
 VIEWS: dict[str, View] = {
-    "tree": present.view_tree,
-    "take": present.view_take,
-    "waits": present.view_waits,
-    "waited-by": present.view_waited_by,
-    "members": present.view_members,
+    "tree": graph_filter.view_tree,
+    "take": graph_filter.view_take,
+    "waits": graph_filter.view_waits,
+    "waited-by": graph_filter.view_waited_by,
+    "members": graph_filter.view_members,
 }
 HEADINGS = ("waits on:", "members:", "waited by:")
 
@@ -156,7 +157,7 @@ def test_s163_1_graph_view_names_the_five_views_in_order() -> None:
     assert [v.value for v in GraphView] == ["tree", "take", "waits", "waited-by", "members"]
     assert {v: f for v, f in cli.GRAPH_VIEWS.items()} == {GraphView(n): f for n, f in VIEWS.items()}
     for name, view in VIEWS.items():
-        assert view is getattr(present, "view_" + name.replace("-", "_"))
+        assert view is getattr(graph_filter, "view_" + name.replace("-", "_"))
 
 
 def test_s163_1_each_view_prints_its_graph_as_json_and_text(
@@ -180,7 +181,7 @@ def test_s163_1_each_view_prints_its_graph_as_json_and_text(
         assert printed == present.json_of(view(found)), name  # D-216: no cache, so nothing differs
         assert run(checkout, forge, str(ISSUE), "--view", name, "--text") == 0
         asked = cli.GRAPH_ASKED.get(GraphView(name), ())
-        assert capsys.readouterr().out == present.graph_text(view(found), asked), name
+        assert capsys.readouterr().out == graph_text(view(found), asked), name
 
 
 def test_s163_1_items_show_g_n_takes_each_view(
@@ -216,35 +217,35 @@ def test_s163_1_an_unknown_view_exits_2(checkout: Path, forge: Forge, capsys: py
 
 def test_s163_2_tree_is_the_whole_graph() -> None:
     for make in GRAPHS:
-        assert present.view_tree(make()) == make()
+        assert graph_filter.view_tree(make()) == make()
 
 
 def test_s163_2_each_view_keeps_what_it_names_on_hand_built_graphs() -> None:
     graph = sample()
-    assert set(present.view_take(graph).nodes) == {ROOT, at(3), ItemRef("acme/lib", 4), at(77)}
-    assert {(str(e.src), str(e.dst), e.type.value) for e in present.view_take(graph).edges} == {
+    assert set(graph_filter.view_take(graph).nodes) == {ROOT, at(3), ItemRef("acme/lib", 4), at(77)}
+    assert {(str(e.src), str(e.dst), e.type.value) for e in graph_filter.view_take(graph).edges} == {
         (f"{REPO}#7", f"{REPO}#3", "waits_on"),
         (f"{REPO}#7", "acme/lib#4", "waits_on"),
         (f"{REPO}#7", f"{REPO}#77", "hold"),
     }
-    waits = present.view_waits(graph)
+    waits = graph_filter.view_waits(graph)
     assert set(waits.nodes) == {ROOT, at(3), ItemRef("acme/lib", 4), at(77)}
     assert len(waits.edges) == 5 and all(e.type.blocking for e in waits.edges)
-    assert edges_of(present.view_waited_by(graph)) == {(3, 7, "waits_on"), (7, 3, "waits_on"), (9, 7, "waits_on")}
-    assert edges_of(present.view_members(graph)) == {(5, 7, "part_of"), (8, 7, "closes")}
-    assert set(present.view_members(graph).nodes) == {ROOT, at(5), at(8)}
+    assert edges_of(graph_filter.view_waited_by(graph)) == {(3, 7, "waits_on"), (7, 3, "waits_on"), (9, 7, "waits_on")}
+    assert edges_of(graph_filter.view_members(graph)) == {(5, 7, "part_of"), (8, 7, "closes")}
+    assert set(graph_filter.view_members(graph).nodes) == {ROOT, at(5), at(8)}
     graph = full()
-    assert edges_of(present.view_take(graph)) == {
+    assert edges_of(graph_filter.view_take(graph)) == {
         (7, 3, "waits_on"),
         (7, 20, "spec"),
         (5, 7, "part_of"),
         (7, 2, "part_of"),
         (8, 7, "closes"),
     }
-    assert edges_of(present.view_waits(graph)) == {(7, 3, "waits_on"), (3, 4, "waits_on"), (7, 20, "spec")}
-    assert edges_of(present.view_waited_by(graph)) == {(9, 7, "waits_on")}
-    assert edges_of(present.view_members(graph)) == {(5, 7, "part_of"), (8, 7, "closes"), (15, 5, "closes")}
-    goal = present.view_members(goal_root())
+    assert edges_of(graph_filter.view_waits(graph)) == {(7, 3, "waits_on"), (3, 4, "waits_on"), (7, 20, "spec")}
+    assert edges_of(graph_filter.view_waited_by(graph)) == {(9, 7, "waits_on")}
+    assert edges_of(graph_filter.view_members(graph)) == {(5, 7, "part_of"), (8, 7, "closes"), (15, 5, "closes")}
+    goal = graph_filter.view_members(goal_root())
     assert set(goal.nodes) == set(goal_root().nodes) and goal.nodes[at(6)].labels == ("project",)
 
 
@@ -270,42 +271,44 @@ def test_s163_2_a_view_keeps_the_graphs_shape_and_gives_itself_again(capsys: pyt
 
 
 def test_s163_2_present_imports_nothing_that_reads() -> None:
-    tree = ast.parse(Path(present.__file__).read_text(encoding="utf-8"))
+    package = Path(present.__file__).parent
+    trees = [ast.parse(path.read_text(encoding="utf-8")) for path in sorted(package.glob("*.py"))]
     imported = {
-        *(a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names),
-        *(n.module or "" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)),
+        *(a.name for tree in trees for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names),
+        *(n.module or "" for tree in trees for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)),
     }
-    # spec 166 build 4 (P-4): the filters are `domain.graph_filter`'s, which present imports back
+    # spec 166 build 11 (P-2): the filters are `domain.graph_filter`'s, and present imports no domain type
     assert imported <= {
         "dataclasses",
         "json",
-        "re",
         "collections.abc",
         "enum",
-        "shipmill.model",
-        "shipmill.domain.graph_filter",
+        "typing",
+        "shipmill.present.render",
+        "shipmill.present.result",
+        "shipmill.views",
     }
-    views = ast.parse((Path(present.__file__).parent / "views.py").read_text(encoding="utf-8"))
-    assert not [n for n in ast.walk(views) if isinstance(n, ast.Import)]
-    assert [n.module for n in ast.walk(views) if isinstance(n, ast.ImportFrom)] == []  # its filters moved (P-1)
+    views = ast.parse((package.parent / "views.py").read_text(encoding="utf-8"))
+    names = {a.name for n in ast.walk(views) if isinstance(n, ast.ImportFrom) for a in n.names}
+    assert not names & {"ItemGraphFilter", *(f"view_{f.name.lower()}" for f in GraphView)}  # its filters moved (P-1)
 
 
 # -- S-163-3: the text of a view's graph prints the parts its edges give
 
 
 def test_s163_3_each_view_of_an_issue_root_prints_its_parts_alone() -> None:
-    whole = sections(present.graph_text(full()))
+    whole = sections(graph_text(full()))
     assert set(whole) == {"root", "waits on", "members", "waited by", "part of", "closed by"}
 
     def text(view: View) -> dict[str, list[str]]:
-        return sections(present.graph_text(view(full())))
+        return sections(graph_text(view(full())))
 
-    assert text(present.view_tree) == whole
-    assert text(present.view_waits) == {k: whole[k] for k in ("root", "waits on")}
-    assert text(present.view_waited_by) == {k: whole[k] for k in ("root", "waited by")}
-    assert text(present.view_members) == {k: whole[k] for k in ("root", "members", "closed by")}
+    assert text(graph_filter.view_tree) == whole
+    assert text(graph_filter.view_waits) == {k: whole[k] for k in ("root", "waits on")}
+    assert text(graph_filter.view_waited_by) == {k: whole[k] for k in ("root", "waited by")}
+    assert text(graph_filter.view_members) == {k: whole[k] for k in ("root", "members", "closed by")}
     assert any(line.startswith("    closes #15 ") for line in whole["members"])  # under its member
-    took = text(present.view_take)
+    took = text(graph_filter.view_take)
     assert set(took) == {"root", "waits on", "members", "part of", "closed by"}
     assert {k: took[k] for k in ("root", "part of", "closed by")} == {
         k: whole[k] for k in ("root", "part of", "closed by")
@@ -317,26 +320,26 @@ def test_s163_3_each_view_of_an_issue_root_prints_its_parts_alone() -> None:
 
 def test_s163_3_a_pull_request_roots_closes_line_prints_in_tree_alone() -> None:
     for name, view in VIEWS.items():
-        printed = "closes: #7\n" in present.graph_text(view(pull_root()))
+        printed = "closes: #7\n" in graph_text(view(pull_root()))
         assert printed is (name == "tree"), name
 
 
 def test_s163_3_a_goal_root_prints_its_by_line_in_each_view() -> None:
     for name, view in VIEWS.items():
-        assert "by: 2027-06-30\n" in present.graph_text(view(goal_root())), name
-    members = present.graph_text(present.view_members(goal_root()))
+        assert "by: 2027-06-30\n" in graph_text(view(goal_root())), name
+    members = graph_text(graph_filter.view_members(goal_root()))
     assert "    part_of #6 TRIAGED agent take=yes/build [project] the project\n" in members
 
 
 def test_s163_3_the_members_view_of_an_issue_closed_by_one_pull_prints_its_closed_by_line() -> None:
     nodes = {at(7): node(taken()), at(8): node(None, kind=Kind.PULL)}
     graph = ItemGraph(at(7), T0, nodes, (Edge(at(8), at(7), EdgeType.CLOSES),), Detail())
-    assert "closed by: #8\n" in present.graph_text(present.view_members(graph))
+    assert "closed by: #8\n" in graph_text(graph_filter.view_members(graph))
 
 
 def test_s163_3_a_cycle_through_the_root_prints_both_trees_in_waits_and_waited_by() -> None:
-    for view in (present.view_waits, present.view_waited_by):
-        parts = sections(present.graph_text(view(cycle())))
+    for view in (graph_filter.view_waits, graph_filter.view_waited_by):
+        parts = sections(graph_text(view(cycle())))
         assert set(parts) == {"root", "waits on", "waited by"}
         for heading in ("waits on", "waited by"):
             lines = parts[heading]
@@ -350,8 +353,8 @@ def test_3177_the_members_view_of_a_root_with_no_member_says_members_none(
     """#3177: the `members` view of a root with no member prints `members: none` after the root's
     lines, as the command asks for its tree; no other view, and the whole graph, prints it"""
     lone = ItemGraph(ROOT, T0, {ROOT: node(taken())}, (), Detail())
-    assert present.graph_text(present.view_members(lone), ("members",)).endswith("take: yes build\nmembers: none\n")
-    assert "members: none" not in present.graph_text(present.view_members(lone))
+    assert graph_text(graph_filter.view_members(lone), ("members",)).endswith("take: yes build\nmembers: none\n")
+    assert "members: none" not in graph_text(graph_filter.view_members(lone))
     assert run(checkout, forge, str(ISSUE), "--view", "members", "--text") == 0
     members = capsys.readouterr().out
     for name in VIEWS:

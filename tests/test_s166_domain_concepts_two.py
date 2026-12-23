@@ -154,10 +154,11 @@ def test_model_imports_each_moved_name_back(module: object) -> None:
 
 
 def test_present_imports_the_filters_back_and_views_declares_none() -> None:
-    """P-4, P-1: the filters and their walk are `domain.graph_filter`'s, `present` imports each
-    back, and `views` holds no graph filter name"""
+    """P-4, P-1: the filters and their walk are `domain.graph_filter`'s, which `present` imported
+    back until build 11 made it generic (P-2), and `views` holds no graph filter name"""
     for name in FILTERS:
-        assert getattr(present, name) is getattr(graph_filter, name), name
+        assert callable(getattr(graph_filter, name)) or name == "NAMED_BY", name
+        assert not hasattr(present, name), name
     assert [f.value for f in graph_filter.ItemGraphFilter] == ["tree", "take", "waits", "waited-by", "members"]
     assert set(cli.GRAPH_VIEWS) == set(graph_filter.ItemGraphFilter)
     assert not hasattr(views, "GraphView") and not hasattr(views, "ItemGraphFilter")

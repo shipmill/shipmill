@@ -1,8 +1,8 @@
 """Spec 163 (D-214), D-220 (7): the graph's filters, `items show --view`'s parts of the item graph,
 each a pure function from the graph to a graph of the same shape that either format then prints.
 Lifted beside `ItemGraph` from `present.py` (P-4), with the walk they share with the graph's text
-trees, and `views.GraphView` renamed `ItemGraphFilter` (P-1), so "view" names one thing;
-`present.py` imports each name back (spec 166 build 4)"""
+trees, and `views.GraphView` renamed `ItemGraphFilter` (P-1), so "view" names one thing (spec
+166 build 4); the trees themselves are the graph's view's, `views.GRAPH` (P-3)"""
 
 from collections.abc import Callable, Iterable, Mapping
 from enum import StrEnum
@@ -39,7 +39,7 @@ def walked(graph: ItemGraph, step: TreeStep, under: bool = False) -> list[tuple[
     """Section 5: one tree from the root along step, through open expanded nodes, as its lines'
     depth, edge, node and mark; a node seen before in the tree comes again with `(seen)` and
     nothing under it; with under, each member's closing pull requests come under it. The tree
-    `present.graph_text` prints and the part of the graph a filter keeps (spec 163)"""
+    `views.graph_lines` prints and the part of the graph a filter keeps (spec 163)"""
     found: list[tuple[int, Edge, ItemRef, str]] = []
     seen = {graph.root}
 
