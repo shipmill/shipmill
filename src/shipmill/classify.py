@@ -55,6 +55,7 @@ from shipmill import agent_marker, area_record, cli_command, item_marks, label_r
 from shipmill.autonomy import AutonomyPolicy, EnvironmentName, Hold
 from shipmill.config import CONFIG_PATH, Table, loads
 from shipmill.decide import EARNED_KEY, Candidate, Level, Part, Zone, candidates
+from shipmill.domain import author as author_rules
 from shipmill.errors import ReleaseError
 from shipmill.github import FileChange, IssueParent, Missing, PullChange, RunAttempt, RunJob, SpecIssue
 from shipmill.gitrepo import Git
@@ -100,7 +101,7 @@ SETTLED = ("built", "stopped")  # with approved: a spec past its approval, as sp
 _SPEC_NAME = re.compile(r"[0-9]{3,}-[a-z0-9]+(?:-[a-z0-9]+)*\.md")  # specs.py's NAME, so never TEMPLATE.md
 OPEN = "open"
 OPPORTUNITY = (label_registry.OPPORTUNITY, label_registry.PLANNED)  # an accepted opportunity carries both (spec 067)
-TRUSTED = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})  # D-16
+TRUSTED = author_rules.TRUSTED  # D-16; trust itself is author_rules.trusted (D-223)
 GOAL_PLAN = label_registry.GOAL_PLAN  # a plan issue's label (spec 028)
 PLAN_ACCEPTED = ("PLAN_ACCEPTED", "PLAN_FILED")  # an accepted plan's states, as intake_state.py reads them
 
@@ -720,7 +721,7 @@ def accepted_issue(issue: SpecIssue) -> tuple[bool, str]:
     author = f"{issue.login} ({issue.association})"
     if issue.bot:
         why = f"was filed by {issue.login}, a bot"
-    elif issue.association not in TRUSTED:
+    elif not author_rules.trusted(issue.association, issue.login):
         why = f"was filed by {author}, not an OWNER, MEMBER, or COLLABORATOR"
     elif issue.body is None:
         why = "has a body that can't be read"
@@ -740,7 +741,7 @@ def agents_issue(issue: SpecIssue) -> bool:
         return False
     if issue.bot is None or issue.association is None:
         return False
-    if not issue.bot and issue.association not in TRUSTED:
+    if not issue.bot and not author_rules.trusted(issue.association, issue.login):
         return False
     return issue.body is not None and agent_marker.carries(issue.body)
 

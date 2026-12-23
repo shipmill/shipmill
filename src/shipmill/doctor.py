@@ -56,6 +56,7 @@ from shipmill.app import (
     default_key,
     installation,
     jwt,
+    mint_tick,
     product_token,
     with_home,
 )
@@ -310,6 +311,7 @@ def doctor(
     launchd_every: int | None = None,
     registry: Registry | None = None,
     mounts: str | None = None,
+    trust: TrustProbe | None = None,
 ) -> list[Check]:
     """github reads the open hold and the shipmill-upgrade issues; None (no gh) reports that
     it can't. plugins reads the shipmill plugin's installs on this host; None checks none.
@@ -346,7 +348,8 @@ def doctor(
     it can confine (S-087-17), None asking it of this host. launchd_every is the minutes the
     repo's launchd job passes the gate as --every (None: no job), which a claim's lease must
     outlast (S-102-15). registry is the label registry the labels block reads (spec 128); None
-    takes shipmill's"""
+    takes shipmill's. trust reads, with [agents] app_id, whether the gate's token reads a person's
+    permission on repo (D-223); None, or a probe without the key, checks none"""
     checks: list[Check] = []
 
     def add(ok: bool, name: str, detail: str, warn: bool = False) -> None:
@@ -395,6 +398,10 @@ def doctor(
             checks.append(cap)
         if session_app is not None and policy.agents.app_id is not None and repo is not None:
             checks.extend(optional_permission_checks(session_app, policy.agents.app_id, repo))
+        trusts = None
+        if trust is not None and policy.agents.app_id is not None and repo is not None:  # D-223
+            trusts = trust_check(policy.agents.app_id, repo, trust)
+        checks.extend([] if trusts is None else [trusts])
         uses = None if credential is None else for_mode(credential(), policy.agents.mode)  # S-100-18
         if uses is not None:
             folder, record = None, None
@@ -1823,6 +1830,74 @@ def identity_check(agents: AgentsConfig | None, repo: str | None, probe: Identit
         f" then run `{cli_command()} app-install {repo}`"
     )
     return Check("FAIL", IDENTITY_ROW, detail)
+
+
+TRUST_ROW = "trust"  # D-223: whether the gate's token reads an author's permission on the repo
+
+
+@dataclass(frozen=True, slots=True)
+class TrustRead:
+    """D-223: what `GET /repos/<repo>/collaborators/<login>/permission` answered the gate's read
+    token for login, a person with write access, such as the host's gh login"""
+
+    login: str
+    status: int
+
+
+TrustProbe = Callable[[int, str], TrustRead | None]
+"""The read for [agents] app_id and repo; None when the key isn't on the host or no login is known"""
+
+
+def trust_on_host(
+    key: Path | None, home: Path, signer: Signer, api: Api, clock: Clock, login: Callable[[], str | None]
+) -> TrustProbe:
+    """D-223: mint the token the gate's tick reads with (mint_tick) and read login's permission on
+    the repo with it, the read every trust read makes for an author whose association reads NONE
+    or CONTRIBUTOR; the token goes nowhere else. None when the key isn't on the host (no key passed
+    and none at the default path) or login names nobody"""
+
+    def probe(app_id: int, repo: str) -> TrustRead | None:
+        path = key if key is not None else default_key(app_id, home)
+        if key is None and not path.exists():
+            return None
+        who = login()
+        if who is None:
+            return None
+        token = mint_tick(app_id, (repo,), path, clock(), signer, api)
+        answer = api.get(f"/repos/{repo}/collaborators/{who}/permission", token.value)
+        return TrustRead(who, answer.status)
+
+    return probe
+
+
+def trust_check(app_id: int, repo: str, probe: TrustProbe) -> Check | None:
+    """D-223: a PASS when the gate's token reads a person's permission on the repo, so an author
+    with write access whose organization membership is private, whom the App's association reads
+    as NONE, is trusted; a WARN naming that person and the workaround when the read is refused
+    (403 or 404), as the gate then takes them for an outsider and never reads their comments or
+    issues; a WARN when it can't be checked; no row without the key on the host"""
+    try:
+        read = probe(app_id, repo)
+    except ReleaseError as exc:
+        return Check("WARN", TRUST_ROW, f"can't check the App {app_id}'s read of a permission on {repo}: {exc}")
+    if read is None:
+        return None
+    path = f"GET /repos/{repo}/collaborators/{read.login}/permission"
+    if read.status == 200:
+        return Check(
+            "PASS",
+            TRUST_ROW,
+            f"the App {app_id} reads @{read.login}'s permission on {repo}: an author with write access is"
+            " trusted whichever token reads (D-223)",
+        )
+    return Check(
+        "WARN",
+        TRUST_ROW,
+        f"the App {app_id} can't read @{read.login}'s permission on {repo} ({path} answered {read.status}):"
+        f" an author with write access whose organization membership is private, such as @{read.login}"
+        f" may be, reads as an outsider to the gate, so their comments and issues are never read; add"
+        f" them as a direct collaborator on {repo}, or make their organization membership public",
+    )
 
 
 MERGE_ROW = "merge"  # doctor's row for [agents] merge (spec 072)

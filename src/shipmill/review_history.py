@@ -16,6 +16,7 @@ from typing import Any, Protocol
 
 from shipmill import veto
 from shipmill.config import CONFIG_PATH, Table, read
+from shipmill.domain import author as author_rules
 from shipmill.environments import OperateConfig
 from shipmill.errors import ReleaseError
 from shipmill.github import IssueComment, Missing
@@ -29,7 +30,7 @@ NAMES = {
     "incidents": "incidents",
     "open_pull_requests": "open pull requests",
 }
-TRUSTED = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})  # D-16, with the App
+TRUSTED = author_rules.TRUSTED  # D-16, with the App; trust itself is author_rules.trusted (D-223)
 UNTRUSTED = "(untrusted author, text left out)"
 DAYS = 180
 LIMIT = 10
@@ -285,7 +286,7 @@ class Trust:
     def __call__(self, author: Author) -> bool:
         if author.login is None:
             return False
-        if author.association in TRUSTED:
+        if author_rules.trusted(author.association, author.login, author.bot):
             return True
         if not author.bot or self._app_id is None:
             return False

@@ -18,6 +18,7 @@ from collections.abc import Callable, Container, Sequence
 from dataclasses import dataclass, field
 
 from shipmill import agent_marker, item_marks, marker_text, model, question_family, readings, thread_marks
+from shipmill.domain import author as author_rules
 from shipmill.errors import ReleaseError
 from shipmill.github import GitHub, IssueComment, ShippedPull
 from shipmill.gitrepo import Git, Tag
@@ -25,7 +26,7 @@ from shipmill.label_registry import DECIDED
 
 LONGEST = dt.timedelta(hours=168)  # the longest veto window, veto_hours' ceiling
 SLACK = dt.timedelta(hours=1)  # read pull requests updated this much before the range's oldest commit
-TRUSTED = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
+TRUSTED = author_rules.TRUSTED  # D-16; trust itself is author_rules.trusted (D-223)
 GHOST = "ghost"  # the login a deleted account's comment reads with
 
 
@@ -59,7 +60,7 @@ class Trust:
     _apps: dict[str, int] = field(default_factory=dict)
 
     def __call__(self, comment: IssueComment) -> bool:
-        if comment.association in TRUSTED:
+        if author_rules.trusted(comment.association, comment.author, comment.bot):
             return True
         if not comment.bot or self.app_id is None:
             return False
@@ -73,7 +74,7 @@ def by_person(comment: IssueComment) -> bool:
     or a deleted account's, and not carrying the agent marker (D-16, D-62)"""
     if comment.bot or comment.author.lower() == GHOST:
         return False
-    return comment.association in TRUSTED and not agent_marker.carries(comment.body)
+    return not agent_marker.carries(comment.body) and author_rules.trusted(comment.association, comment.author)
 
 
 def _texts(

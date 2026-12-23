@@ -3345,7 +3345,8 @@ NOT_COUNTED = "  needs-decision: relay not counted: format"
     [
         ((), []),  # no question
         ((asked(),), []),  # no answer
-        ((asked(), comment("1", at(12), association="CONTRIBUTOR")), []),
+        # D-223: a contributor without write access; romamo, who has admin, would be trusted
+        ((asked(), comment("1", at(12), login="eve", association="CONTRIBUTOR")), []),
         ((asked(), comment("1", at(12), login="dependabot", association="NONE", bot=True)), []),
         ((asked(), comment("1\n\n<!-- shipmill:agent -->", at(12))), []),
         ((asked(), comment("2", at(12))), [NOT_TAKEN]),
@@ -3382,7 +3383,8 @@ def test_s055_8_anything_but_a_trusted_recommended_answer_keeps_the_question(
         ((asked(), comment("1", at(12)), comment("1\nbut rename the tag first", at(12, 20))), False),
         ((asked(), comment("1", at(12)), relayed(at(12, 20), own=True)), False),
         # only a trusted answer counts as the newest
-        ((asked(), comment("1", at(12)), comment("2", at(12, 20), association="CONTRIBUTOR")), True),
+        # D-223: a contributor without write access; romamo, who has admin, would be trusted
+        ((asked(), comment("1", at(12)), comment("2", at(12, 20), login="eve", association="CONTRIBUTOR")), True),
         ((asked(), comment("1", at(12)), comment("2\n\n<!-- shipmill:agent -->", at(12, 20))), True),
         (
             (asked(), comment("1", at(12)), comment("2", at(12, 20), login="dependabot", association="NONE", bot=True)),
@@ -3425,7 +3427,9 @@ def test_s055_5_the_gate_reads_the_newest_answer_and_the_retro_the_first() -> No
 
 def test_s055_8_an_answer_before_a_newer_question_still_answers_nothing(tmp_path: Path, directed: Path) -> None:
     """the newest answer is read after the newest question only: a 1 before it doesn't stand in"""
-    comments = (asked(at(11)), comment("1", at(12)), asked(at(13)), comment("2", at(13, 30), association="CONTRIBUTOR"))
+    # D-223: the contributor has no write access; romamo, who has admin, would be trusted
+    late = comment("2", at(13, 30), login="eve", association="CONTRIBUTOR")
+    comments = (asked(at(11)), comment("1", at(12)), asked(at(13)), late)
     proc = protected(tmp_path, directed, headed(files=("src/land.py",)), thread(*comments))
     assert proc.returncode == 5 and proc.stdout.splitlines()[1:] == [PROTECTED_ASK], proc.stdout
 

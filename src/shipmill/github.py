@@ -591,11 +591,13 @@ class Issue:
 @dataclass(frozen=True, slots=True)
 class AuthoredIssue:
     """An issue with who opened it: whether the account is a Bot, and its author_association
-    (OWNER, MEMBER, COLLABORATOR, CONTRIBUTOR, NONE, ...), as the issues REST endpoint gives them"""
+    (OWNER, MEMBER, COLLABORATOR, CONTRIBUTOR, NONE, ...), as the issues REST endpoint gives them;
+    login is the author's, which the trust read asks write access of (D-223), None unread"""
 
     issue: Issue
     bot: bool
     association: str
+    login: str | None = None
 
 
 def authored_of(entries: Sequence[Any]) -> list[AuthoredIssue]:
@@ -624,7 +626,8 @@ def authored_of(entries: Sequence[Any]) -> list[AuthoredIssue]:
                 f"GitHub listed an issue without a number, title, body, author, and association: {str(entry)[:300]}"
             )
         issue = Issue(number, title, body or "", None if closed is None else _time(closed))
-        found.append(AuthoredIssue(issue, kind == "Bot", association))
+        name = user.get("login") if isinstance(user, dict) else None
+        found.append(AuthoredIssue(issue, kind == "Bot", association, name if isinstance(name, str) else None))
     return sorted(found, key=lambda a: a.issue.number, reverse=True)
 
 

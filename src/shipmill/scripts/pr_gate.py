@@ -469,7 +469,9 @@ from shipmill import (
     thread_marks,
     verdicts,
 )
+from shipmill.domain import author as author_rules
 from shipmill.errors import ReleaseError
+from shipmill.forge import permission
 from shipmill.operations import Code, Next, Refusal
 from shipmill.question_family import is_question
 from shipmill.script_commands import SCRIPT, child
@@ -1382,6 +1384,25 @@ class Maintainers:
         if not isinstance(answer, dict) or not isinstance(answer.get("permission"), str):
             return None
         return bool(answer["permission"] == "admin")
+
+
+def gate_permission(repo: str | None) -> author_rules.Permission:
+    """D-223: the run's permission read, for an author whose association reads NONE or CONTRIBUTOR
+    to the gate's token: once per login (forge.permission), through gh_run as every gate read, on
+    -R's repo, else the checkout's. Each judgment that consults it read an input no verdict key
+    names, so it records nothing (S-159-3)"""
+
+    def read(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+        words, env = api(cmd[2:], repo)
+        return gh_run(words, env)
+
+    lookup = permission.RepoPermission("{owner}/{repo}", read)
+
+    def asked(login: str) -> str | None:
+        unkeyed(f"@{login}'s permission on the repo")
+        return lookup(login)
+
+    return asked
 
 
 class Vetoing:
@@ -3054,7 +3075,10 @@ def recorded_at(number: int, repo: str | None, bot_login: str | None) -> tuple[d
         body = str(review.get("body") or "")
         # without the App, a session writes as a trusted person (D-16, D-62): an outsider's or a
         # Bot's marked review is no record of shipmill's own, as record_of reads it
-        person = (review.get("user") or {}).get("type") != "Bot" and review.get("author_association") in TRUSTED
+        user = review.get("user") or {}
+        person = user.get("type") != "Bot" and author_rules.trusted(
+            str(review.get("author_association")), user.get("login")
+        )
         own = (person and agent_marker.carries(body)) if bot is None else login == bot
         if not own or review_marks.verdict(body) is None:
             continue
@@ -4438,7 +4462,7 @@ def undecided(why: str) -> Reason:
 
 # a review of the merging head (spec 055): the records the App writes with `shipmill review record`,
 # read from their opening pairs (`review_marks`, spec 160 part 3d)
-TRUSTED = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})  # D-16, D-29: whose approval is a record
+TRUSTED = author_rules.TRUSTED  # D-16, D-29: whose approval is a record; with write access too (D-223)
 DOC_SUFFIXES = (".md", ".mdx", ".rst")  # outside docs/: a .txt there is code (#2406)
 TEST_FOLDERS = frozenset({"tests", "test", "fixtures", "fixture"})  # their markdown is what a test reads (#2406)
 INSTRUCTION_DIRS = ("skills/", ".claude/", ".claude-plugin/")  # the agents' instructions: code to review
@@ -4622,7 +4646,9 @@ def record_of(review: dict[str, Any], bot: str | None, ts: ModuleType) -> str | 
         if state in ("PENDING", "DISMISSED"):
             return None
         return review_marks.verdict(body)  # the `review` pair that opens it (spec 160 part 3d)
-    if state != "APPROVED" or user.get("type") == "Bot" or str(review.get("author_association")) not in TRUSTED:
+    if state != "APPROVED" or user.get("type") == "Bot":
+        return None
+    if not author_rules.trusted(str(review.get("author_association")), user.get("login")):
         return None
     return None if ts.by_agent(body) else "approved"
 
@@ -5346,6 +5372,14 @@ def gate_main(
         parser.error("--interval and --timeout must be positive")
     if args.bot_login is not None and not args.bot_login.strip():
         parser.error("--bot-login names a login, such as <slug>[bot]")
+    with author_rules.permissions(gate_permission(args.repo)):  # D-223: once per author this run
+        return judge_all(args, cwd, out, err, store)
+
+
+def judge_all(
+    args: argparse.Namespace, cwd: str | None, out: TextIO, err: TextIO | None, store: model.VerdictStore | None
+) -> int:
+    """gate_main's run once its arguments are read"""
     deadline = time.monotonic() + args.timeout
     try:
         # with --json nothing goes to stderr, its note neither (S-154-7)

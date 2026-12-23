@@ -169,6 +169,7 @@ from shipmill import (
     verdicts,
 )
 from shipmill.agent_marker import unsigned
+from shipmill.forge import permission
 from shipmill.question_family import AGENT_LINE, is_question
 from shipmill.question_family import first_line as first_line
 from shipmill.scripts import gh_call as _gh_call
@@ -691,7 +692,7 @@ DIRECTION = "docs/product.md"
 DIRECTION_DIR = "docs/product"
 SPECS_DIR = "docs/specs"
 QUALITY_BAR = "quality bar"
-TRUSTED = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})  # D-16, D-29
+TRUSTED = _metrics.TRUSTED  # D-16, D-29; trust itself is metrics.trusted_by, write access included (D-223)
 _NAME = r"(?:G-[1-9][0-9]*|quality bar)"
 # A pull request's plan, read as pr_gate.py reads it: the one `## Plan` section's `Serves:`
 _HEADING = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$")
@@ -881,10 +882,11 @@ def login_names(author: dict[str, Any] | None) -> set[str]:
 
 
 def trusted(comment: dict[str, Any], bots: frozenset[str]) -> bool:
-    """D-29's rule: an OWNER, MEMBER, or COLLABORATOR, or a --bot login"""
-    if str(comment.get("authorAssociation") or "NONE") in TRUSTED:
+    """D-29's rule: an OWNER, MEMBER, or COLLABORATOR, or a --bot login; D-223: or a person with
+    write access whose association reads NONE or CONTRIBUTOR"""
+    if login_names(comment.get("author")) & {b.lower() for b in bots}:
         return True
-    return bool(login_names(comment.get("author")) & {b.lower() for b in bots})
+    return _metrics.trusted_by(comment.get("authorAssociation"), comment.get("author"))
 
 
 def latest_verdict(comments: list[dict[str, Any]], bots: frozenset[str]) -> dict[str, Any] | None:
@@ -1619,7 +1621,11 @@ def answers_at(
             continue
         logins = login_names(comment.get("author"))
         person = bool(logins) and not logins & {b.lower() for b in bots}
-        if person and str(comment.get("authorAssociation") or "NONE") in TRUSTED and not by_agent(body):
+        if (
+            person
+            and not by_agent(body)
+            and _metrics.trusted_by(comment.get("authorAssociation"), comment.get("author"))
+        ):
             said = person_answer(comment, read, question)
             if said is not None:
                 yield i, said
@@ -2180,9 +2186,9 @@ def persons(node: dict[str, Any], bots: frozenset[str]) -> bool:
     login, without the agent marker (D-62); anyone else's is left out whole (D-16)"""
     return (
         bool((node.get("author") or {}).get("login"))
-        and str(node.get("authorAssociation") or "NONE") in TRUSTED
         and not bot_login(node, bots)
         and not by_agent(str(node.get("body") or ""))
+        and _metrics.trusted_by(node.get("authorAssociation"), node.get("author"))
     )
 
 
@@ -2867,7 +2873,7 @@ def parse(argv: Sequence[str] | None = None) -> argparse.Namespace:
 def main(argv: Sequence[str] | None = None) -> int:
     args = parse(argv)
     if args.command == "gather":
-        with report_lock(args.repo, report_lock_path()):
+        with report_lock(args.repo, report_lock_path()), permission.reading(args.repo):  # D-223
             return gather(args, sources_for(args))
     if args.command == "findings":
         return findings(args, gh_read, dt.datetime.now(dt.timezone.utc))  # noqa: UP017 (runs under 3.10 too)

@@ -36,6 +36,7 @@ from shipmill import (
     readings,
     thread_marks,
 )
+from shipmill.domain import author as author_rules
 from shipmill.errors import ReleaseError
 from shipmill.item_records import note_waits
 from shipmill.model import GateRecord, Holder, ItemFacts, ItemRef, Kind, Known, Unread, Walk, WalkReading
@@ -634,7 +635,9 @@ def step_of(facts: ItemFacts, bot_login: str | None) -> str | None:
         for r in facts.comments
         if r.opening is not None
         and r.opening.kind == thread_marks.HANDOFF
-        and (r.author.association in model.TRUSTED or r.author.login.casefold() == bot)
+        and (
+            r.author.login.casefold() == bot or author_rules.trusted(r.author.association, r.author.login, r.author.bot)
+        )
     ]
     if not found:
         return None

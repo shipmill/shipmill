@@ -9,7 +9,8 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Protocol
 
-from shipmill.domain.author import Association, Author
+from shipmill.domain import author as author_rules
+from shipmill.domain.author import Author
 from shipmill.domain.codec import READ_KIND, READ_VERSION, READINGS_KIND, Marker
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import LOGIN, moment
@@ -130,7 +131,7 @@ class Rules(Protocol):
 UNREAD = "UNREAD"
 MARKER_MALFORMED = "MARKER_MALFORMED"
 LEGACY = "LEGACY"  # D-199: an open item with a legacy text, until triage reads it afresh
-TRUSTED = frozenset({Association.OWNER, Association.MEMBER, Association.COLLABORATOR})  # D-16
+TRUSTED = author_rules.TRUSTED  # D-16; trust itself is author_rules.trusted, which D-223 refines
 
 
 HANDOFF_KIND = "handoff"  # spec 017: the pair that hands a person's item to its assignees
@@ -177,10 +178,11 @@ def handed(texts: Sequence[TextFacts], people: Sequence[str]) -> Handed | None:
 def trusts(author: Author, bot_login: str | None) -> bool:
     """D-16: whether a person's text speaks with trust: by the --bot-login without the agent
     marker (the maintainer's own account where no App is set), or by an OWNER, MEMBER or
-    COLLABORATOR who is no bot"""
+    COLLABORATOR who is no bot, or a person with write access whose association reads NONE or
+    CONTRIBUTOR to the token that read it (D-223)"""
     if bot_login is not None and author.login.lower() == bot_login.lower():
         return True
-    return not author.bot and author.association in TRUSTED
+    return not author.bot and author_rules.trusted(author.association, author.login)
 
 
 def owed(text: TextFacts, bot_login: str | None, handed: Handed | None = None) -> bool:

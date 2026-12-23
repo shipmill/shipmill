@@ -7,6 +7,7 @@ author per run, failing closed"""
 import datetime as dt
 import json
 import subprocess
+from pathlib import Path
 
 from shipmill import item_facts, veto
 from shipmill.doctor import TRUST_ROW, TrustRead, trust_check
@@ -16,6 +17,10 @@ from shipmill.domain.state import trusts
 from shipmill.errors import ReleaseError
 from shipmill.forge import permission
 from shipmill.github import IssueComment
+
+from .test_pr_gate import asked, at, comment, directed, headed, permission_reads, protected, thread
+
+__all__ = ["directed"]  # the fixture test_pr_gate's gate reads its checkout from
 
 AT = dt.datetime(2026, 12, 22, tzinfo=dt.UTC)
 
@@ -168,3 +173,35 @@ def test_3299_doctor_names_a_writer_the_apps_token_cant_read_with_the_workaround
 
     unchecked = trust_check(7, "o/r", failing)
     assert unchecked is not None and unchecked.status == "WARN" and "out of reach" in unchecked.detail
+
+
+def test_3299_pr_gate_takes_the_answer_of_a_contributor_with_write_access(tmp_path: Path, directed: Path) -> None:
+    """The gate's token reads romamo as CONTRIBUTOR; his admin access makes his recommended answer
+    count, as it does read as OWNER, and with read access alone the question still waits"""
+    answered = thread(asked(), comment("1", at(12), association="CONTRIBUTOR"))
+    proc = protected(tmp_path, directed, headed(files=("src/land.py",)), answered, permissions={"romamo": "admin"})
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "romamo" in permission_reads(tmp_path)
+
+
+def test_3299_pr_gate_keeps_the_question_for_a_contributor_with_read_access(tmp_path: Path, directed: Path) -> None:
+    answered = thread(asked(), comment("1", at(12), association="CONTRIBUTOR"))
+    proc = protected(tmp_path, directed, headed(files=("src/land.py",)), answered, permissions={"romamo": "read"})
+    assert proc.returncode == 5, proc.stdout + proc.stderr
+
+
+def test_3299_runs_leave_in_any_order_and_none_is_left_behind() -> None:
+    """A moved script's main runs in the watch's process, on another thread: its run enters and
+    leaves inside the watch's, in whatever order, and every read is gone once both left"""
+    outer, inner = Repo({"amy": granted("admin")}), Repo({"amy": granted("read")})
+    first, second = permission.reading("o/r", outer), permission.reading("o/r", inner)
+    first.__enter__()
+    second.__enter__()
+    assert not author.trusted("NONE", "amy")  # the newest run answers
+    first.__exit__(None, None, None)
+    assert not author.trusted("NONE", "amy")
+    second.__exit__(None, None, None)
+    assert not author.trusted("NONE", "amy")
+    assert len(outer.ran) == 0 and len(inner.ran) == 1
+    with permission.reading("o/r", outer):
+        assert author.trusted("NONE", "amy")

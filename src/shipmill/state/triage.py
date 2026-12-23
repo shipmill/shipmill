@@ -621,6 +621,7 @@ from shipmill import (
 from shipmill import gh_call as gh_call_bridge
 from shipmill import verdicts as verdict_marks
 from shipmill.errors import ReleaseError
+from shipmill.forge import permission
 
 # #3113: the item codec moved to item_facts; each name re-exported for the triage read's callers
 from shipmill.item_facts import AGENT_MARKER as AGENT_MARKER
@@ -1492,7 +1493,7 @@ def shipmills_reading(node: object) -> bool:
         return False
     author = node.get("author")
     bot = isinstance(author, dict) and author.get("__typename") == "Bot"
-    return bot or node.get("authorAssociation") in TRUSTED
+    return bot or trusted(login(author if isinstance(author, dict) else None), str(node.get("authorAssociation")), None)
 
 
 def reading_due(issue: dict[str, Any]) -> bool:
@@ -4809,8 +4810,12 @@ def main(argv: Sequence[str] | None = None, cwd: Path | None = None, execute: Ex
     working folder when None; execute runs its gh and `uvx shipmill` calls, each as a process when
     None (gh_call.executing, #3141). #3114: input the item rules refuse fails the read as fail
     does (failing)"""
-    with contextlib.nullcontext() if execute is None else gh_call.executing(execute), failing():
-        return command_line(argv, Path.cwd() if cwd is None else cwd)
+    with (
+        contextlib.nullcontext() if execute is None else gh_call.executing(execute),
+        failing(),
+        contextlib.ExitStack() as run,
+    ):
+        return command_line(argv, Path.cwd() if cwd is None else cwd, run)
 
 
 @contextlib.contextmanager
@@ -4823,8 +4828,9 @@ def failing() -> Iterator[None]:
         fail(str(failed))
 
 
-def command_line(argv: Sequence[str] | None, here: Path) -> int:
-    """main's run, reading the checkout here"""
+def command_line(argv: Sequence[str] | None, here: Path, run: contextlib.ExitStack) -> int:
+    """main's run, reading the checkout here; run holds what lasts the run, the repo's permission
+    read among it (D-223)"""
     parser = argparse.ArgumentParser(
         prog="triage_state.py",  # the usage and errors name the script, as when it ran as one
         description=__doc__.splitlines()[0],
@@ -4968,6 +4974,9 @@ def command_line(argv: Sequence[str] | None, here: Path) -> int:
     owner, _, name = args.repo.partition("/")
     if not owner or not name or "/" in name:
         fail(f"repo must be owner/name, got {args.repo!r}")
+    # D-223: an author whose association reads as an outsider to this token is asked of the
+    # repo's permission read, once each this run
+    run.enter_context(permission.reading(args.repo))
     # Spec 111: a checkout with the direction reads a postpone's direction paths by time, the
     # ids a verdict names against the direction itself, and the closed requests declined on one
     steered = (here / "docs" / "product.md").is_file()

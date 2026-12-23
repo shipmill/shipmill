@@ -78,11 +78,12 @@ from typing import Any, NoReturn
 
 from shipmill import cli_command, item_marks, plan_marks
 from shipmill.agent_marker import marked, stripped
+from shipmill.domain import author as author_rules
 
 HEADINGS = ("Goal", "Work", "Order", "Milestone", "Notes")
 OPTIONAL = {"Notes"}
 KINDS = ("feature", "fix", "existing")
-TRUSTED = {"OWNER", "MEMBER", "COLLABORATOR"}
+TRUSTED = author_rules.TRUSTED  # D-16; trust itself is `trusted`, write access included (D-223)
 
 PAIR_FORM = "marker render plan goal=G-<n> rev=<k> work=W-1,..."  # after cli_command(), as printed
 ITEM = re.compile(r"^- W-([1-9][0-9]*) (feature|fix|existing): (\S.*)$")
@@ -603,10 +604,12 @@ def login(author: dict[str, Any] | None) -> str:
 
 
 def trusted(node: dict[str, Any], bot_login: str | None) -> bool:
-    """D-29: a marker counts from an OWNER, MEMBER, or COLLABORATOR, or the --bot-login"""
-    if str(node.get("authorAssociation") or "NONE") in TRUSTED:
+    """D-29: a marker counts from an OWNER, MEMBER, or COLLABORATOR, or the --bot-login; D-223: or
+    a person with write access whose association reads NONE or CONTRIBUTOR"""
+    who = login(node.get("author"))
+    if bot_login is not None and who.lower() == bot_login.lower():
         return True
-    return bot_login is not None and login(node.get("author")).lower() == bot_login.lower()
+    return author_rules.trusted(str(node.get("authorAssociation") or "NONE"), who)
 
 
 def first_line(body: str) -> str:

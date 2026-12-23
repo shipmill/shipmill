@@ -131,6 +131,8 @@ from types import ModuleType
 from typing import Any, NoReturn
 
 from shipmill import model, question_family, review_marks
+from shipmill.domain import author as author_rules
+from shipmill.forge import permission as forge_permission
 from shipmill.question_family import AGENT_LINE
 from shipmill.scripts import gh_call as _gh_call
 
@@ -1331,8 +1333,16 @@ def agent_share(data: Data, window: Window) -> Measure:
 
 # -- the agent quality measures (spec 078) -------------------------------------------------------
 
-TRUSTED = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})  # D-16: whose review is a verdict
+TRUSTED = author_rules.TRUSTED  # D-16: whose review is a verdict; trust itself is `trusted_by` (D-223)
 NO_AGENT_PR = "no agent PR merged in the window"
+
+
+def trusted_by(association: object, who: Node | None) -> bool:
+    """D-16 as D-223 refines it, for a GraphQL author node and its association: an OWNER,
+    MEMBER or COLLABORATOR, or a person with write access where it reads NONE or CONTRIBUTOR"""
+    login = who.get("login") if isinstance(who, dict) else None
+    bot = isinstance(who, dict) and who.get("__typename") == "Bot"
+    return author_rules.trusted(str(association or "NONE"), login if isinstance(login, str) else None, bot)
 
 
 def verdict(review: Node, bots: frozenset[str]) -> bool:
@@ -1345,8 +1355,8 @@ def verdict(review: Node, bots: frozenset[str]) -> bool:
         return True
     return (
         review["state"] in ("APPROVED", "CHANGES_REQUESTED")
-        and review["authorAssociation"] in TRUSTED
         and person(review["author"], bots)
+        and trusted_by(review["authorAssociation"], review["author"])
     )
 
 
@@ -1536,7 +1546,7 @@ def approvals(reviews: Sequence[Node]) -> list[Named]:
         if review["author"] is not None and review["state"] not in NO_STATE:
             latest[review["author"]["login"].lower()] = review
     return [
-        (r["author"], r["authorAssociation"] in TRUSTED)
+        (r["author"], trusted_by(r["authorAssociation"], r["author"]))
         for r in latest.values()
         if r["state"] == "APPROVED" and not marked(r["body"])
     ]
@@ -1555,13 +1565,13 @@ def answers(comments: Sequence[Node], bots: frozenset[str]) -> list[Named]:
             continue
         bot = bot_author(who, bots)
         if question_family.is_question(comment["body"] or ""):
-            asked = asked or bot or comment["authorAssociation"] in TRUSTED
+            asked = asked or bot or trusted_by(comment["authorAssociation"], who)
         elif bot:
             relayed = relay(comment["body"])
             if relayed is not None:
                 found.append((relayed, True))
         elif asked and not marked(comment["body"]):
-            found.append((who, comment["authorAssociation"] in TRUSTED))
+            found.append((who, trusted_by(comment["authorAssociation"], who)))
     return found
 
 
@@ -1596,7 +1606,9 @@ def deciders(decision: Decision, bots: frozenset[str]) -> list[str]:
     named = approvals(decision.reviews) + answers(decision.comments, bots)
     for issue in decision.issues:
         named += answers(issue.comments, bots)
-    named += [(i.author, i.association in TRUSTED) for i in decision.issues if i.author and not marked(i.body)]
+    named += [
+        (i.author, trusted_by(i.association, i.author)) for i in decision.issues if i.author and not marked(i.body)
+    ]
     for issue in decision.issues:
         who = accepter(issue, bots)
         if who is not None:
@@ -1902,9 +1914,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     window = bounds(args, now)
     bots = frozenset(args.bot)
     environments = frozenset(args.environment)
-    data = fetch(args.repo, window, environments, args.incident_label, args.blocker_label, bots=bots, decided=True)
     form_name = "json" if args.json else "markdown" if args.markdown else "table"
-    print(render(args.repo, window_days(window), window, measures(data, window), form_name))
+    with forge_permission.reading(args.repo):  # D-223: an outsider by association is asked once this run
+        data = fetch(args.repo, window, environments, args.incident_label, args.blocker_label, bots=bots, decided=True)
+        shown = render(args.repo, window_days(window), window, measures(data, window), form_name)
+    print(shown)
     return 0
 
 
