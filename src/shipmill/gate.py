@@ -18,7 +18,6 @@ tick either (#886, D-66).
 
 import contextlib
 import datetime as dt
-import enum
 import functools
 import hashlib
 import json
@@ -47,7 +46,7 @@ from shipmill.agents import AgentsConfig, Mode, ProductConfig, RolesConfig, app_
 from shipmill.app import APP_KEY, BOT_IDS, HELPERS, AppCheck, Identity
 from shipmill.autonomy import AGENT_STAGES, Autonomy, AutonomyPolicy, Hold, Stage, StageKind
 from shipmill.bundle import skills_dir as skills_dir
-from shipmill.catch_up import CatchUp, How
+from shipmill.catch_up import CatchUp
 from shipmill.catch_up import catch_up as fast_forward  # gate's own catch_up names the [agents] key's reader
 from shipmill.claims import (
     HOLDER_ENV,
@@ -93,6 +92,41 @@ from shipmill.claude_token import (
     session_env,
 )
 from shipmill.config import CONFIG_PATH, Table, config_path, loads, read
+
+# S-169-21: the gate's records are the core's, kept here under their old names
+from shipmill.domain.gate_records import ERROR as ERROR
+from shipmill.domain.gate_records import LIVE as LIVE
+from shipmill.domain.gate_records import MAX_SESSIONS as MAX_SESSIONS
+from shipmill.domain.gate_records import PATCH_DRIFTED as PATCH_DRIFTED
+from shipmill.domain.gate_records import PHASES_KEY as PHASES_KEY
+from shipmill.domain.gate_records import PRECHECK_WHY as PRECHECK_WHY
+from shipmill.domain.gate_records import PRECHECKED as PRECHECKED
+from shipmill.domain.gate_records import READS_AS as READS_AS
+from shipmill.domain.gate_records import REFUSED as REFUSED
+from shipmill.domain.gate_records import SANDBOX_GRANT as SANDBOX_GRANT
+from shipmill.domain.gate_records import SANDBOX_REFUSALS as SANDBOX_REFUSALS
+from shipmill.domain.gate_records import SWEPT_KEY as SWEPT_KEY
+from shipmill.domain.gate_records import SWITCHED_KEY as SWITCHED_KEY
+from shipmill.domain.gate_records import Action as Action
+from shipmill.domain.gate_records import After as After
+from shipmill.domain.gate_records import Failing as Failing
+from shipmill.domain.gate_records import HandedPull as HandedPull
+from shipmill.domain.gate_records import HandWhy as HandWhy
+from shipmill.domain.gate_records import InFlight as InFlight
+from shipmill.domain.gate_records import LastResult as LastResult
+from shipmill.domain.gate_records import LiveRecord as LiveRecord
+from shipmill.domain.gate_records import LiveRunning as LiveRunning
+from shipmill.domain.gate_records import PrecheckRun as PrecheckRun
+from shipmill.domain.gate_records import PruneDue as PruneDue
+from shipmill.domain.gate_records import PruneRun as PruneRun
+from shipmill.domain.gate_records import Refused as Refused
+from shipmill.domain.gate_records import Running as Running
+from shipmill.domain.gate_records import SandboxRefused as SandboxRefused
+from shipmill.domain.gate_records import SweepMark as SweepMark
+from shipmill.domain.gate_records import TickRecord as TickRecord
+from shipmill.domain.gate_records import ago as ago
+from shipmill.domain.gate_records import handed_pulls as handed_pulls
+from shipmill.domain.gate_records import live_keys as live_keys
 from shipmill.environments import OperateConfig
 from shipmill.errors import ReleaseError
 from shipmill.findings import HEAD_SHA as HEAD_SHA
@@ -167,6 +201,14 @@ from shipmill.sandbox_grant import Grant, GrantReads, granted
 from shipmill.scripts import precheck
 from shipmill.snapshot import SNAPSHOT, kept_links, save_snapshot, state_counts
 from shipmill.start import Room, parse_start
+from shipmill.store import gate_records
+from shipmill.store.gate_records import AFTER_KEYS as AFTER_KEYS
+from shipmill.store.gate_records import LAST_RESULT_KEYS as LAST_RESULT_KEYS
+from shipmill.store.gate_records import LIVE_KEYS as LIVE_KEYS
+from shipmill.store.gate_records import in_flight_of as in_flight_of
+from shipmill.store.gate_records import last_result_of as last_result_of
+from shipmill.store.gate_records import save_tick as save_tick
+from shipmill.store.gate_records import text as _text
 from shipmill.tick_read import ReadsAs, TickReads
 from shipmill.upgrades import Proposals, offers, propose
 from shipmill.upgrades import pending as pending_upgrades
@@ -182,7 +224,6 @@ from shipmill.walk import (
     HUMAN_LABEL,
     ITEMS,
     KNOWN,
-    LANDED,
     LISTED,
     LISTED_TIERS,
     LISTING_ROOM,
@@ -190,7 +231,6 @@ from shipmill.walk import (
     NOT_TAKEN,
     QUESTIONS,
     ROLE_PREFIX,
-    SUBJECT_KEY,
     SWEEP,
     SWEEP_FAILED,
     VIEWS,
@@ -200,11 +240,9 @@ from shipmill.walk import (
     Changes,
     Cursor,
     End,
-    Flight,
     GateVerdict,
     Hand,
     Handed,
-    Landed,
     Listed,
     ListedMark,
     ListingReads,
@@ -279,7 +317,6 @@ GOAL_REPORT = "goal-report.json"  # an older sweep's kept goal report (D-125); n
 METRICS = "metrics"  # the metrics windows the sweep's goal report caches, retro.py's CACHE_DIR (spec 112)
 CONFIG_COPY = "config.toml"  # #2502: the config the tick read at its landing branch, for watch_state.py --config
 PROPOSED = "proposed.json"  # #2503: the version and config the last upgrade proposal and permission notice ran at
-ERROR = "ERROR"  # tick.json's action for a tick a ReleaseError ended (S-048-9)
 DRY_RUN_FIX = "shipmill gate --dry-run"  # an error's fix when it names none: the same tick, printing it again
 # an interactive session `claude agents` lists done this soon after its launch ran no work
 # (#500); a headless session's end is read from its log instead (spec 089, session_end)
@@ -769,308 +806,6 @@ def minutes_between(start: dt.datetime, end: dt.datetime) -> int:
 
 
 @dataclass(frozen=True, slots=True)
-class Running:
-    """The session a RUNNING or STALLED tick waits on, as `shipmill gate --json` prints it
-    (S-048-16): item and minutes are None for a session the gate didn't launch, item for a
-    gate.json written before spec 048, and log_grew, the minutes since its log's last write,
-    for an interactive session, which has no log the gate writes"""
-
-    session: str
-    item: str | None
-    minutes: int | None
-    log_grew: int | None
-
-    def record(self) -> dict[str, object]:
-        return {"session": self.session, "item": self.item, "minutes": self.minutes, "log_grew": self.log_grew}
-
-
-@dataclass(frozen=True, slots=True)
-class LiveRunning:
-    """Spec 116 (S-116-16): one live session as tick.json's and `shipmill gate --json`'s live
-    list holds it: running's own keys (S-048-16) and worktree, the session's own worktree, None
-    for a launch that started in the gate's checkout, as one at max_sessions 1 did"""
-
-    running: Running
-    worktree: str | None
-
-    def record(self) -> dict[str, object]:
-        return self.running.record() | {"worktree": self.worktree}
-
-
-@dataclass(frozen=True, slots=True)
-class LiveRecord:
-    """Spec 116 (S-116-16): the gate's live sessions, the newest first, and [agents]
-    max_sessions as the tick read it; tick.json and `shipmill gate --json` carry them only for a
-    gate.json written above max_sessions 1 (its live key)"""
-
-    sessions: tuple[LiveRunning, ...]
-    cap: int
-
-    def __post_init__(self) -> None:
-        if isinstance(self.cap, bool) or not isinstance(self.cap, int) or self.cap < 1:
-            raise ValueError(f"max_sessions must be a positive integer, got {self.cap!r}")
-
-
-def ago(span: dt.timedelta) -> str:
-    """How long ago, as `shipmill status` says it: minutes, then hours, then days"""
-    minutes = int(span.total_seconds() // 60)
-    if minutes < 60:
-        return f"{max(minutes, 0)} min"
-    if minutes < 48 * 60:
-        return f"{minutes // 60} h"
-    return f"{minutes // (24 * 60)} days"
-
-
-@dataclass(frozen=True, slots=True)
-class LastResult:
-    """last-result.json (spec 048): the last session that ended with a result, the item it was
-    handed (its brief() line), and when it ended"""
-
-    session: str
-    item: str
-    at: dt.datetime
-
-    def record(self) -> dict[str, object]:
-        return {"session": self.session, "item": self.item, "at": self.at.isoformat()}
-
-
-def counted_pulls(numbers: Sequence[int], one: str, many: str) -> str:
-    """`2 wait on CI (#771, #773)`, its verb agreeing with how many"""
-    return f"{len(numbers)} {one if len(numbers) == 1 else many} ({', '.join(f'#{n}' for n in numbers)})"
-
-
-class HandWhy(enum.StrEnum):
-    """S-138-11: why a handed pull request waits: its hand's retry_hours or backoff (retry), its
-    session still runs (running), or its hand is idle (idle, D-111)"""
-
-    RETRY = "retry"
-    RUNNING = "running"
-    IDLE = "idle"
-
-
-@dataclass(frozen=True, slots=True)
-class HandedPull:
-    """Spec 138 (S-138-10, S-138-11): an open pull request a QUIET line lists that handed.json
-    holds a hand for, and when that hand falls due: until, its backoff's until or its at plus
-    retry_hours (retry), its at plus idle_days for an idle hand not handed on time yet (idle),
-    None while its session runs or for an idle hand that waits for a change. waits: the item an
-    idle hand waits on, which the line names; tick.json keeps number, until and why alone"""
-
-    number: int
-    until: dt.datetime | None
-    why: HandWhy
-    waits: ItemRef | None = None
-
-    def __post_init__(self) -> None:
-        if isinstance(self.number, bool) or not isinstance(self.number, int) or self.number < 1:
-            raise ValueError(f"a handed pull request's number must be positive, got {self.number!r}")
-        if self.until is not None and self.until.tzinfo is None:
-            raise ValueError("a handed pull request's until must carry its offset")
-        if self.why is HandWhy.RETRY and self.until is None:
-            raise ValueError("a hand held for retry falls due at a time")
-        if self.why is HandWhy.RUNNING and self.until is not None:
-            raise ValueError("a hand whose session runs falls due at no time")
-        if self.waits is not None and (self.why is not HandWhy.IDLE or self.until is not None):
-            raise ValueError("only an idle hand with no time waits on an item")
-
-    @property
-    def due(self) -> str:
-        """`until 06:08 UTC`, `while its session runs`, `until <owner/repo>#<N> changes`, `until it changes`"""
-        if self.until is not None:
-            return f"until {self.until.astimezone(dt.UTC):%H:%M} UTC"
-        if self.why is HandWhy.RUNNING:
-            return "while its session runs"
-        return "until it changes" if self.waits is None else f"until {self.waits} changes"
-
-    def order(self) -> tuple[int, dt.datetime, str]:
-        """Timed hands first, by when they fall due; then running ones, those that wait on an
-        item by its name, and those that wait for a change"""
-        far = dt.datetime.max.replace(tzinfo=dt.UTC)
-        if self.until is not None:
-            return 0, self.until.astimezone(dt.UTC).replace(second=0, microsecond=0), ""
-        if self.why is HandWhy.RUNNING:
-            return 1, far, ""
-        return (2, far, str(self.waits)) if self.waits is not None else (3, far, "")
-
-    def record(self) -> dict[str, object]:
-        until = None if self.until is None else self.until.isoformat()
-        return {"number": self.number, "until": until, "why": self.why.value}
-
-
-def hand_held(
-    number: int, hand: Hand, live: Collection[str], now: dt.datetime, retry: dt.timedelta, idle_days: int
-) -> HandedPull | None:
-    """S-138-10: when the hand of pull request number falls due: while its session runs, when
-    live names it; for an idle hand (D-111), until the item its waits names changes, else its at
-    plus idle_days (not 0) until it was handed on time (wake, S-092-5), and until it changes
-    after; else its backoff's until (D-100) or its at plus retry_hours, as Hand.retried reads
-    it. None for a hand that no longer holds its pull request, its time passed"""
-    if hand.session in live:
-        return HandedPull(number, None, HandWhy.RUNNING)
-    if hand.idle:
-        if hand.waits is not None:
-            return HandedPull(number, None, HandWhy.IDLE, hand.waits)
-        if hand.wake or idle_days == 0:
-            return HandedPull(number, None, HandWhy.IDLE)
-        return HandedPull(number, hand.at + dt.timedelta(days=idle_days), HandWhy.IDLE)
-    due = hand.retried(retry)
-    return HandedPull(number, due, HandWhy.RETRY) if now < due else None
-
-
-def handed_pulls(
-    numbers: Iterable[int],
-    handed: Handed,
-    live: Collection[str],
-    now: dt.datetime,
-    retry: dt.timedelta,
-    idle_days: int,
-) -> tuple[HandedPull, ...]:
-    """S-138-10: the pull requests of numbers that a subject's hand in handed holds, ascending,
-    each with when it falls due (hand_held); of several hands on one, the newest. Read from
-    handed.json and the config alone: no GitHub read"""
-    hands: dict[int, Hand] = {}
-    for key, hand in handed.hands.items():
-        if SUBJECT_KEY.fullmatch(key) is None:
-            continue
-        number = int(key.rsplit("#", 1)[1])
-        if number not in hands or hand.at > hands[number].at:
-            hands[number] = hand
-    found = (hand_held(n, hands[n], live, now, retry, idle_days) for n in sorted(set(numbers)) if n in hands)
-    return tuple(h for h in found if h is not None)
-
-
-@dataclass(frozen=True, slots=True)
-class InFlight:
-    """What a QUIET tick says is in flight (spec 048), from the change check and the state
-    directory alone: the open pull requests waiting on CI, waiting to land, and failing CI, the
-    last landed pull request, and the last session that ended with a result. with_person: a
-    person's pull requests, each with the logins it waits on (#853). drafts: the open drafts
-    (#914). decision: those labelled needs-decision, conflicting: those that conflict with
-    default_branch, the default branch's name, which a tick.json written before #2131 lacks.
-    handed: those failing CI, conflicting, or waiting to land that handed.json holds a hand for,
-    with when each falls due (spec 138, S-138-10), which a tick.json written before it lacks"""
-
-    ci: tuple[int, ...]
-    landing: tuple[int, ...]
-    failing: tuple[int, ...]
-    landed: Landed | None
-    result: LastResult | None
-    with_person: tuple[tuple[int, tuple[str, ...]], ...] = ()
-    drafts: tuple[int, ...] = ()
-    decision: tuple[int, ...] = ()
-    conflicting: tuple[int, ...] = ()
-    default_branch: str | None = None
-    handed: tuple[HandedPull, ...] = ()
-
-    def __post_init__(self) -> None:
-        if self.conflicting and self.default_branch is None:
-            raise ValueError("in_flight.conflicting needs default_branch, the branch they conflict with")
-        numbers = [h.number for h in self.handed]
-        if len(set(numbers)) < len(numbers):
-            raise ValueError("in_flight.handed names a pull request twice")
-
-    def holding(
-        self, handed: Handed, live: Collection[str], now: dt.datetime, retry: dt.timedelta, idle_days: int
-    ) -> InFlight:
-        """S-138-10: with the hands handed.json holds on the pull requests failing CI,
-        conflicting, or waiting to land; live, the ids of the gate's sessions still running"""
-        numbers = (*self.failing, *self.conflicting, *self.landing)
-        return replace(self, handed=handed_pulls(numbers, handed, live, now, retry, idle_days))
-
-    def held(self) -> str | None:
-        """`handed: #2521, #2523 until 06:08 UTC; #2540 until 09:12 UTC`, grouped by when each
-        hand falls due and ordered by it; None with no hand"""
-        groups: dict[str, list[HandedPull]] = {}
-        for found in sorted(self.handed, key=lambda h: (h.order(), h.number)):
-            groups.setdefault(found.due, []).append(found)
-        if not groups:
-            return None
-        return "handed: " + "; ".join(f"{', '.join(f'#{h.number}' for h in hs)} {due}" for due, hs in groups.items())
-
-    @classmethod
-    def of(cls, flight: Flight, result: LastResult | None) -> InFlight:
-        return cls(
-            flight.ci,
-            flight.landing,
-            flight.failing,
-            flight.landed,
-            result,
-            flight.with_person,
-            flight.drafts,
-            flight.decision,
-            flight.conflicting,
-            flight.default_branch,
-        )
-
-    def line(self, now: dt.datetime) -> str:
-        """`in flight: 2 wait on CI (#771, #773), 1 waits to land (#772), 1 waits on @amy
-        (#775), 1 waits on a decision (#776), 1 conflicts with main (#777); last landed #770 3 h
-        ago; last result: ...`, each part with its own wording when there is none (S-048-22)"""
-        people: dict[str, list[int]] = {}
-        for number, logins in self.with_person:
-            people.setdefault(" ".join(f"@{login}" for login in logins), []).append(number)
-        base = self.default_branch
-        groups = [
-            counted_pulls(numbers, one, many)
-            for numbers, one, many in (
-                (self.ci, "waits on CI", "wait on CI"),
-                (self.landing, "waits to land", "wait to land"),
-                (self.failing, "fails CI", "fail CI"),
-                *((tuple(n), f"waits on {who}", f"wait on {who}") for who, n in people.items()),
-                (self.decision, "waits on a decision", "wait on a decision"),  # #2131
-                (self.conflicting, f"conflicts with {base}", f"conflict with {base}"),  # #2131
-                (self.drafts, "is a draft", "are drafts"),  # #914: a draft is open too
-            )
-            if numbers
-        ]
-        held = self.held()  # S-138-10: after the pull-request groups
-        pulls = ", ".join([*groups, *(() if held is None else (held,))]) or "no open pull request"
-        landed = (
-            f"no landed pull request in the last {LANDED} commits"
-            if self.landed is None
-            else f"last landed #{self.landed.number} {ago(now - self.landed.at)} ago"
-        )
-        found = self.result
-        result = (
-            "no session has ended with a result yet"
-            if found is None
-            else f"last result: session {found.session} on {found.item}, ended {ago(now - found.at)} ago"
-        )
-        return f"in flight: {pulls}; {landed}; {result}"
-
-    def record(self) -> dict[str, object]:
-        """`shipmill gate --json`'s in_flight, and tick.json's (S-048-25)"""
-        return {
-            "ci": list(self.ci),
-            "landing": list(self.landing),
-            "failing": list(self.failing),
-            "landed": None if self.landed is None else self.landed.record(),
-            "result": None if self.result is None else self.result.record(),
-            "with_person": [{"number": n, "assignees": list(logins)} for n, logins in self.with_person],
-            "drafts": list(self.drafts),
-            "decision": list(self.decision),
-            "conflicting": list(self.conflicting),
-            "default_branch": self.default_branch,
-            "handed": [h.record() for h in self.handed],  # S-138-11
-        }
-
-
-class Action(enum.Enum):
-    HELD = "HELD"  # an open shipmill-hold issue stops every launch (D-15)
-    QUIET = "QUIET"  # nothing needs an agent
-    RUNNING = "RUNNING"  # a session is still working
-    STALLED = "STALLED"  # a headless session's log was silent for stall_minutes: the gate stops it (spec 048)
-    WAITING = "WAITING"  # a session waits on the user
-    UNCHANGED = "UNCHANGED"  # the same findings already got a session
-    HOOKS_FAILED = "HOOKS_FAILED"  # headless: the delivery hooks' self-test failed (spec 026, S-026-16)
-    CLAUDE_AUTH = "CLAUDE_AUTH"  # Claude Code can't authenticate on this host: no session starts (#500)
-    GITHUB_AUTH = "GITHUB_AUTH"  # the identity sessions write as can't reach the repo: no session starts (spec 048)
-    SESSION_DEAD = "SESSION_DEAD"  # the last session ended dead, and another starts (#500)
-    PAUSED = "PAUSED"  # a usage limit or a refused credential pauses the sessions' credential (spec 089)
-    LAUNCH = "LAUNCH"
-
-
-@dataclass(frozen=True, slots=True)
 class Detached:
     """A --refresh tick found the gate's linked worktree on a branch, left there by a session,
     and detached it (#247); the branch and its commits stay"""
@@ -1246,7 +981,7 @@ def tick_waits(
     return [r.wait(start(r.session)).record() for r in ready]
 
 
-def refused_suffix(refusals: Iterable[Refusal]) -> str:
+def refused_suffix(refusals: Iterable[Refused]) -> str:
     """What a tick's decision line ends with, one `; refused: <key> (spec NNN)` per refusal (S-052-10)"""
     return "".join(f"; refused: {r.named}" for r in refusals)
 
@@ -2469,9 +2204,6 @@ class TimedSource:
 def state_dir(git: Git) -> Path:
     """Shared by every worktree of the checkout, and never committed"""
     return git.common_dir() / "shipmill"
-
-
-LIVE = "live"  # gate.json's list of the launches besides the newest whose end isn't recorded (spec 116)
 
 
 @dataclass(frozen=True, slots=True)
@@ -4068,37 +3800,6 @@ def unrecorded_end(
 
 
 FIRST_WORDS = 4  # how many words of a refused command the tick names (S-087-14)
-SANDBOX_REFUSED_KEYS = {"session", "count", "command", "target", "fix"}
-
-
-@dataclass(frozen=True, slots=True)
-class SandboxRefused:
-    """S-087-14: what the sandbox refused in a sandboxed session, read from its log on the
-    first tick after it ended: how many of its Bash calls the sandbox refused, and the first
-    one's first words, the host or path, and the [agents.sandbox] entry that would allow it"""
-
-    session: str
-    count: int
-    command: str
-    target: str
-    fix: str
-
-    def __post_init__(self) -> None:
-        if isinstance(self.count, bool) or not isinstance(self.count, int) or self.count < 1:
-            raise ValueError(f"sandbox_refused.count must be a positive integer, got {self.count!r}")
-
-    def line(self) -> str:
-        """The tick's `; sandbox refused ...` part, without its `; `"""
-        return f"sandbox refused {self.count}: {self.command} ({self.target}); fix: {self.fix}"
-
-    def record(self) -> dict[str, object]:
-        return {
-            "session": self.session,
-            "count": self.count,
-            "command": self.command,
-            "target": self.target,
-            "fix": self.fix,
-        }
 
 
 def first_words(command: str) -> str:
@@ -4170,9 +3871,6 @@ def unread_sandboxed(state: Path, started: StartTime) -> Launch | None:
     return None if load_sandbox_read(state / SANDBOX_READ) == last.session else last
 
 
-LAST_RESULT_KEYS = {"session", "item", "at"}
-
-
 def load_last_result(path: Path) -> LastResult | None:
     """last-result.json; None before a session ended with a result. A malformed file fails, as
     the gate's other state files do, and stays for a person to read"""
@@ -4182,16 +3880,9 @@ def load_last_result(path: Path) -> LastResult | None:
         data = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(data, dict) or set(data) != LAST_RESULT_KEYS:
             raise ValueError(f"expected exactly {', '.join(sorted(LAST_RESULT_KEYS))}")
-        return _last_result(data)
+        return last_result_of(data)
     except ValueError as exc:  # json.JSONDecodeError is one
         raise malformed(path, exc) from None
-
-
-def _last_result(data: Mapping[str, object]) -> LastResult:
-    session, item = _text(data["session"], "session"), _text(data["item"], "item")
-    if not session or not item:
-        raise ValueError("session and item must be non-empty")
-    return LastResult(session, item, _moment(data["at"], "at"))
 
 
 @dataclass(frozen=True, slots=True)
@@ -4508,32 +4199,6 @@ def pruner(git: Git, github: GitHub, sessions: Sessions) -> Pruner:
         return prune(git, judge(git, github, sessions, now), dry_run)
 
     return run
-
-
-@dataclass(frozen=True, slots=True)
-class PruneDue:
-    """Whether a prune is due (spec 045, #763), and when: prune_hours after prune.json's last
-    attempt, or None before a prune wrote one, when it is due at once"""
-
-    due: bool
-    at: dt.datetime | None
-
-
-@dataclass(frozen=True, slots=True)
-class PruneRun:
-    """What a tick's prune did (spec 045): whether it ran, and its error's first line when it
-    failed with a shipmill error, which leaves the tick as it would be without it. A dry run
-    also carries whether the prune is due, and when (S-045-9); a tick, None"""
-
-    ran: bool
-    error: str | None = None
-    due: PruneDue | None = None
-
-    def record(self) -> dict[str, object]:
-        record: dict[str, object] = {"ran": self.ran, "error": self.error}
-        if self.due is not None:
-            record |= {"due": self.due.due, "at": None if self.due.at is None else self.due.at.isoformat()}
-        return record
 
 
 @dataclass(frozen=True, slots=True)
@@ -5622,465 +5287,14 @@ def decision_fix(decision: Decision) -> str | None:
     return None
 
 
-@dataclass(frozen=True, slots=True)
-class Failing:
-    """A run of failing ticks in a row (spec 048): the first one's start, and how many"""
-
-    since: dt.datetime
-    count: int
-
-    def __post_init__(self) -> None:
-        if isinstance(self.count, bool) or not isinstance(self.count, int) or self.count < 1:
-            raise ValueError(f"failing count must be a positive integer, got {self.count!r}")
-
-    def record(self) -> dict[str, object]:
-        return {"since": self.since.isoformat(), "count": self.count}
-
-
-# S-052-10: written only when the config sets a refused key, so a tick.json without a refusal
-# reads as before in a shipmill that predates the key
-REFUSED = "refused"
-READS_AS = "reads_as"  # spec 093: a tick.json written before it lacks the key, read as null (S-093-12)
-PRECHECKED = "precheck"  # spec 103: written only by a tick that ran the pre-check (S-103-11)
-# S-087-14: written only on the first tick after a sandboxed session the sandbox refused something in
-SANDBOX_REFUSALS = "sandbox_refused"
-# S-087-22 to S-087-24: written only by a launch whose item carries a sandbox:<kind> label
-SANDBOX_GRANT = "sandbox_grant"
-PATCH_DRIFTED = "patch_drift"  # spec 103: written only by a tick whose tier 6 reconciliation found one (S-103-21)
-# S-116-16: written only for a gate.json written above max_sessions 1 (its live key), both or neither
-MAX_SESSIONS = "max_sessions"
-LIVE_KEYS = {LIVE, MAX_SESSIONS}
-# PYPI_WAIT: no tick decides it since D-164, but a tick.json a release before it wrote still reads
-TICK_ACTIONS = frozenset({a.value for a in Action} | {ERROR, "PYPI_WAIT"})
-SWITCHED_KEY = "switched"  # tick.json's re-exec on the plugin's version (D-164), only on a tick that had one
-# #2484: whether the tick swept, and the seconds of its phases, written by every real tick that
-# reached its decision; its prune and catch-up, both or neither, once they ran after it
-SWEPT_KEY, PHASES_KEY, PRUNE_KEY, CATCH_UP_KEY = "sweep", "phases", "prune", "catch_up"
-AFTER_KEYS = {PRUNE_KEY, CATCH_UP_KEY}
-PRUNE_RUN_KEYS = {"ran", "error"}
-CATCH_UP_KEYS = {"branch", "behind", "how", "error"}
-
-
-@dataclass(frozen=True, slots=True)
-class SweepMark:
-    """#2484: whether a tick swept, as tick.json and ticks.jsonl say it: true, false, or the
-    back-off a due sweep waited for (S-112-16)"""
-
-    swept: bool
-    backoff: Backoff | None = None
-
-    def __post_init__(self) -> None:
-        if self.swept and self.backoff is not None:
-            raise ValueError("a tick that swept waited for no back-off")
-
-    @classmethod
-    def of_walk(cls, walk: WalkRun | None) -> SweepMark:
-        """A decision's walk's: false for a tick that walked nothing"""
-        return cls(False) if walk is None else cls(walk.sweep, walk.backoff)
-
-    def record(self) -> bool | dict[str, object]:
-        return self.swept if self.backoff is None else self.backoff.record()
-
-    @classmethod
-    def of(cls, value: object) -> SweepMark:
-        """tick.json's sweep, as record writes it"""
-        if isinstance(value, bool):
-            return cls(value)
-        if not isinstance(value, dict) or set(value) != {"until", "count"}:
-            raise ValueError(f"{SWEPT_KEY} must be true, false, or the back-off's until and count")
-        count = value["count"]
-        if isinstance(count, bool) or not isinstance(count, int) or count < 1:
-            raise ValueError(f"{SWEPT_KEY}.count must be a positive count")
-        return cls(False, Backoff(_moment(value["until"], f"{SWEPT_KEY}.until"), count))
-
-
-def _prune_run(value: object) -> PruneRun:
-    """tick.json's prune, as PruneRun.record writes it on a real tick (#2484)"""
-    if not isinstance(value, dict) or set(value) != PRUNE_RUN_KEYS:
-        raise ValueError(f"{PRUNE_KEY}: expected exactly {', '.join(sorted(PRUNE_RUN_KEYS))}")
-    ran, error = value["ran"], value["error"]
-    if not isinstance(ran, bool):
-        raise ValueError(f"{PRUNE_KEY}.ran must be true or false")
-    return PruneRun(ran, None if error is None else _text(error, f"{PRUNE_KEY}.error"))
-
-
-def _catch_up(value: object) -> CatchUp | None:
-    """tick.json's catch_up, as CatchUp.record writes it, or null when off (#2484)"""
-    if value is None:
-        return None
-    if not isinstance(value, dict) or set(value) != CATCH_UP_KEYS:
-        raise ValueError(f"{CATCH_UP_KEY}: expected exactly {', '.join(sorted(CATCH_UP_KEYS))}, or null")
-    branch, behind, how, error = value["branch"], value["behind"], value["how"], value["error"]
-    if isinstance(behind, bool) or not isinstance(behind, int) or behind < 0:
-        raise ValueError(f"{CATCH_UP_KEY}.behind must be a count")
-    return CatchUp(
-        None if branch is None else _text(branch, f"{CATCH_UP_KEY}.branch"),
-        behind,
-        None if how is None else How(_text(how, f"{CATCH_UP_KEY}.how")),
-        None if error is None else _text(error, f"{CATCH_UP_KEY}.error"),
-    )
-
-
-@dataclass(frozen=True, slots=True)
-class After:
-    """#2484: what ran after a tick's decision, as tick.json and ticks.jsonl keep it: its prune,
-    and its catch-up, None when it is off"""
-
-    prune: PruneRun
-    catch_up: CatchUp | None
-
-    def record(self) -> dict[str, object]:
-        return {PRUNE_KEY: self.prune.record(), CATCH_UP_KEY: None if self.catch_up is None else self.catch_up.record()}
-
-
-@dataclass(frozen=True, slots=True)
-class TickRecord:
-    """tick.json (spec 048): when the tick started, its decision or ERROR, the reason or the
-    error's first line, the fix, the run of failing ticks it belongs to (None on a tick that
-    doesn't fail), the session a RUNNING or STALLED tick waits on, what a QUIET tick says is
-    in flight, the refused keys the tick ran without (S-052-10), whose budget its reads drew
-    on (spec 093, None when it read nothing), what the sandbox refused in the session that
-    ended before it (S-087-14), as `shipmill gate --json` prints them, and what the launch's
-    item granted or was refused (S-087-22 to S-087-24), each as the tick's line names it;
-    the issues its tier 6 reconciliation found patched wrong (spec 103, S-103-21); and the
-    gate's live sessions with max_sessions, for a gate.json written above max_sessions 1 (S-116-16).
-    #2484: whether it swept and the seconds of each phase it ran, None in a tick.json written
-    before, and what ran after its decision, None until it ran"""
-
-    at: dt.datetime
-    action: str
-    reason: str
-    fix: str | None
-    failing: Failing | None
-    running: Running | None = None
-    in_flight: InFlight | None = None
-    refused: tuple[Refusal, ...] = ()
-    reads_as: ReadsAs | None = None
-    precheck: PrecheckRun | None = None
-    sandbox_refused: SandboxRefused | None = None
-    sandbox_grant: tuple[str, ...] = ()
-    patch_drift: tuple[int, ...] = ()
-    live: LiveRecord | None = None
-    sweep: SweepMark | None = None
-    phases: journal.Phases | None = None
-    after: After | None = None
-    switched: Switch | None = None  # D-164: the tick's re-exec on the plugin's version, or its failure
-    not_taken: NotTaken | None = None  # #2486: written only when snapshot.json keeps tier 6's readings
-    # S-149-10: the open items' records as TickItems.record writes them, items and, after a walk, next;
-    # None when the tick built none. Nothing reads them back to decide anything
-    items: Mapping[str, object] | None = None
-
-    def __post_init__(self) -> None:
-        if self.action not in TICK_ACTIONS:
-            raise ValueError(f"action must be a decision or {ERROR}, got {self.action!r}")
-
-    def record(self) -> dict[str, object]:
-        found: dict[str, object] = {
-            "at": self.at.isoformat(),
-            "action": self.action,
-            "reason": self.reason,
-            "fix": self.fix,
-            "failing": None if self.failing is None else self.failing.record(),
-            "running": None if self.running is None else self.running.record(),
-            "in_flight": None if self.in_flight is None else self.in_flight.record(),
-            READS_AS: None if self.reads_as is None else self.reads_as.record(),
-        }
-        if self.refused:
-            found[REFUSED] = [r.record() for r in self.refused]
-        if self.precheck is not None:
-            found[PRECHECKED] = self.precheck.record()
-        if self.sandbox_refused is not None:
-            found[SANDBOX_REFUSALS] = self.sandbox_refused.record()
-        if self.sandbox_grant:
-            found[SANDBOX_GRANT] = list(self.sandbox_grant)
-        if self.patch_drift:
-            found[PATCH_DRIFTED] = list(self.patch_drift)
-        if self.not_taken is not None:
-            found[NOT_TAKEN] = self.not_taken.record()
-        if self.items is not None:
-            found |= self.items
-        if self.sweep is not None:
-            found[SWEPT_KEY] = self.sweep.record()
-        if self.phases is not None and self.phases.seconds:  # a tick that timed no phase writes none
-            found[PHASES_KEY] = self.phases.record()
-        if self.after is not None:
-            found |= self.after.record()
-        if self.switched is not None:
-            found[SWITCHED_KEY] = self.switched.record()
-        return found | live_keys(self.live)
-
-
-def live_keys(live: LiveRecord | None) -> dict[str, object]:
-    """S-116-16: tick.json's and `shipmill gate --json`'s live and max_sessions; none without live"""
-    if live is None:
-        return {}
-    return {LIVE: [s.record() for s in live.sessions], MAX_SESSIONS: live.cap}
-
-
-REFUSAL_KEYS = {"key", "spec", "off", "fix"}
-REFUSAL_WHY = "why"  # a malformed key's fault (spec 087); a removed key's entry has none
-REFUSAL_KEY = re.compile(r"(\[[^\]\s]+\]) (\S+)")  # [agents] plugin_update
-
-
-def _refused(value: object) -> tuple[Refusal, ...]:
-    """tick.json's refused: a list of {key, spec, off, fix}, a malformed key's with its why, as
-    Refusal.record writes each; an entry of the catalogue reads as that entry, one a later
-    shipmill refuses as written"""
-    if not isinstance(value, list):
-        raise ValueError("refused must be a list of refusals")
-    found = []
-    for entry in value:
-        if not isinstance(entry, dict) or set(entry) - {REFUSAL_WHY} != REFUSAL_KEYS:
-            raise ValueError(f"refused: expected exactly {', '.join(sorted(REFUSAL_KEYS))}, and optionally why")
-        key = REFUSAL_KEY.fullmatch(_text(entry["key"], "refused.key"))
-        if key is None:
-            raise ValueError(f"refused.key must read [table] key, got {entry['key']!r}")
-        spec, off, fix = (_text(entry[k], f"refused.{k}") for k in ("spec", "off", "fix"))
-        why = _text(entry[REFUSAL_WHY], "refused.why") if REFUSAL_WHY in entry else ""
-        if REFUSAL_WHY in entry and not why:
-            raise ValueError("refused.why must not be empty")
-        written = Refusal(key.group(1), key.group(2), spec, off, fix, why=why)
-        same = (r for r in CATALOGUE if r.record() == written.record())
-        found.append(next(same, written))
-    return tuple(found)
-
-
-def _text(value: object, what: str) -> str:
-    if not isinstance(value, str):
-        raise ValueError(f"{what} must be a string")
-    return value
-
-
-def _minutes(value: object, what: str) -> int | None:
-    if value is not None and (isinstance(value, bool) or not isinstance(value, int) or value < 0):
-        raise ValueError(f"{what} must be a whole number of minutes or null")
-    return value
-
-
-RUNNING_KEYS = {"session", "item", "minutes", "log_grew"}
-
-
-def _running(value: object) -> Running | None:
-    """tick.json's running: --json's own (S-048-16), or null"""
-    if value is None:
-        return None
-    if not isinstance(value, dict) or set(value) != RUNNING_KEYS:
-        raise ValueError(f"running: expected exactly {', '.join(sorted(RUNNING_KEYS))}, or null")
-    item = value["item"]
-    return Running(
-        _text(value["session"], "running.session"),
-        None if item is None else _text(item, "running.item"),
-        _minutes(value["minutes"], "running.minutes"),
-        _minutes(value["log_grew"], "running.log_grew"),
-    )
-
-
-LIVE_ENTRY_KEYS = RUNNING_KEYS | {"worktree"}
-
-
-def _live(value: object, cap: object) -> LiveRecord:
-    """tick.json's live and max_sessions, as live_keys writes them (S-116-16): a list of
-    running's objects, each with its worktree, a path or null"""
-    if not isinstance(value, list):
-        raise ValueError(f"{LIVE} must be a list of sessions")
-    found = []
-    for entry in value:
-        if not isinstance(entry, dict) or set(entry) != LIVE_ENTRY_KEYS:
-            raise ValueError(f"{LIVE}: expected exactly {', '.join(sorted(LIVE_ENTRY_KEYS))}")
-        running = _running({k: entry[k] for k in RUNNING_KEYS})
-        if running is None:
-            raise ValueError(f"{LIVE}: a session can't be null")
-        tree = entry["worktree"]
-        if tree is not None and (not isinstance(tree, str) or not tree):
-            raise ValueError(f"{LIVE}.worktree must be a non-empty path or null")
-        found.append(LiveRunning(running, tree))
-    if isinstance(cap, bool) or not isinstance(cap, int):
-        raise ValueError(f"{MAX_SESSIONS} must be an integer")
-    return LiveRecord(tuple(found), cap)
-
-
-IN_FLIGHT_KEYS = {"ci", "landing", "failing", "landed", "result"}
-WITH_PERSON = "with_person"  # #853: in_flight's key a tick.json written before it lacks
-DRAFTS = "drafts"  # #914: another such key
-DECISION_KEY, CONFLICTING_KEY, DEFAULT_BRANCH = "decision", "conflicting", "default_branch"  # #2131: three more
-HANDED_KEY = "handed"  # S-138-11: one more
-IN_FLIGHT_LATER = {WITH_PERSON, DRAFTS, DECISION_KEY, CONFLICTING_KEY, DEFAULT_BRANCH, HANDED_KEY}
-HANDED_PULL_KEYS = {"number", "until", "why"}
-HAND_WHYS = ", ".join(w.value for w in HandWhy)
-
-
-def _number(value: object, what: str) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
-        raise ValueError(f"{what} must be a pull request number")
-    return value
-
-
-def _numbers(value: object, what: str) -> tuple[int, ...]:
-    if not isinstance(value, list):
-        raise ValueError(f"{what} must be a list of pull request numbers")
-    return tuple(_number(n, what) for n in value)
-
-
-def _landed(value: object) -> Landed | None:
-    if value is None:
-        return None
-    if not isinstance(value, dict) or set(value) != {"number", "at"}:
-        raise ValueError("in_flight.landed: expected exactly number and at, or null")
-    return Landed(_number(value["number"], "in_flight.landed.number"), _moment(value["at"], "in_flight.landed.at"))
-
-
-def _in_flight(value: object) -> InFlight | None:
-    """tick.json's in_flight: --json's own (S-048-25), or null"""
-    if value is None:
-        return None
-    if not isinstance(value, dict) or set(value) - IN_FLIGHT_LATER != IN_FLIGHT_KEYS:
-        raise ValueError(f"in_flight: expected exactly {', '.join(sorted(IN_FLIGHT_KEYS))}, or null")
-    result = value["result"]
-    if result is not None and (not isinstance(result, dict) or set(result) != LAST_RESULT_KEYS):
-        raise ValueError("in_flight.result: expected exactly session, item, and at, or null")
-    base = value.get(DEFAULT_BRANCH)
-    return InFlight(
-        _numbers(value["ci"], "in_flight.ci"),
-        _numbers(value["landing"], "in_flight.landing"),
-        _numbers(value["failing"], "in_flight.failing"),
-        _landed(value["landed"]),
-        None if result is None else _last_result(result),
-        _with_person(value.get(WITH_PERSON, [])),
-        _numbers(value.get(DRAFTS, []), "in_flight.drafts"),
-        _numbers(value.get(DECISION_KEY, []), "in_flight.decision"),
-        _numbers(value.get(CONFLICTING_KEY, []), "in_flight.conflicting"),
-        None if base is None else _text(base, "in_flight.default_branch"),
-        _handed_pulls(value.get(HANDED_KEY, [])),
-    )
-
-
-def _handed_pulls(value: object) -> tuple[HandedPull, ...]:
-    """in_flight.handed (S-138-11): each pull request's number, until (an ISO time or null) and why"""
-    what = "in_flight.handed"
-    if not isinstance(value, list):
-        raise ValueError(f"{what} must be a list of handed pull requests")
-    found = []
-    for entry in value:
-        if not isinstance(entry, dict) or set(entry) != HANDED_PULL_KEYS:
-            raise ValueError(f"{what}: expected exactly number, until, and why")
-        why = entry["why"]
-        if not isinstance(why, str) or why not in HandWhy:
-            raise ValueError(f"{what}.why must be one of {HAND_WHYS}, got {why!r}")
-        until = None if entry["until"] is None else _moment(entry["until"], f"{what}.until")
-        found.append(HandedPull(_number(entry["number"], f"{what}.number"), until, HandWhy(why)))
-    return tuple(found)
-
-
-def _with_person(value: object) -> tuple[tuple[int, tuple[str, ...]], ...]:
-    """in_flight.with_person (#853): each pull request's number and assignees' logins"""
-    what = "in_flight.with_person"
-    if not isinstance(value, list):
-        raise ValueError(f"{what} must be a list of pull requests with their assignees")
-    found = []
-    for entry in value:
-        if not isinstance(entry, dict) or set(entry) != {"number", "assignees"}:
-            raise ValueError(f"{what}: expected exactly number and assignees")
-        logins = entry["assignees"]
-        if (
-            not isinstance(logins, list)
-            or not logins
-            or not all(isinstance(x, str) and LOGIN.fullmatch(x) for x in logins)
-        ):
-            raise ValueError(f"{what}.assignees must be a list of logins")
-        found.append((_number(entry["number"], f"{what}.number"), tuple(logins)))
-    return tuple(found)
-
-
-def _sandbox_refused(value: object) -> SandboxRefused:
-    """tick.json's sandbox_refused, as SandboxRefused.record writes it (S-087-14)"""
-    if not isinstance(value, dict) or set(value) != SANDBOX_REFUSED_KEYS:
-        raise ValueError(f"{SANDBOX_REFUSALS}: expected exactly {', '.join(sorted(SANDBOX_REFUSED_KEYS))}")
-    session, command, target, fix = (
-        _text(value[k], f"{SANDBOX_REFUSALS}.{k}") for k in ("session", "command", "target", "fix")
-    )
-    return SandboxRefused(session, value["count"], command, target, fix)
-
-
-def _sandbox_grant(value: object) -> tuple[str, ...]:
-    """tick.json's sandbox_grant: a non-empty list of the tick's grant line parts (S-087-22)"""
-    if not isinstance(value, list) or not value or not all(isinstance(x, str) and x for x in value):
-        raise ValueError(f"{SANDBOX_GRANT} must be a non-empty list of non-empty strings")
-    return tuple(value)
-
-
 def load_tick(path: Path) -> TickRecord | None:
-    """tick.json; None before a real tick wrote one. A malformed file fails, as the gate's other
-    state files do, and stays for a person to read. A key it doesn't know is ignored: the gate
-    may run on an older release than the one that wrote the file (D-164), while a known key's
-    malformed value or a missing required key still fails"""
-    if not path.is_file():
-        return None
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        # D-164: a key this release doesn't know, from a newer one, is ignored
-        if not isinstance(data, dict) or not set(data) >= TICK_KEYS:
-            raise ValueError(
-                f"expected an object with {', '.join(sorted(TICK_KEYS))}, and {READS_AS}, {REFUSED} with a"
-                f" refusal, {PRECHECKED} after a pre-check, {SANDBOX_REFUSALS} with a sandbox refusal,"
-                f" {SANDBOX_GRANT} with a sandbox grant, {PATCH_DRIFTED} after a patch drift,"
-                f" {SWITCHED_KEY} after a re-exec on the plugin's version,"
-                f" {LIVE} with {MAX_SESSIONS} above max_sessions 1, {SWEPT_KEY} and {PHASES_KEY},"
-                f" {PRUNE_KEY} with {CATCH_UP_KEY} once they ran, and {NOT_TAKEN} with tier 6's readings"
-            )
-        if len(LIVE_KEYS & set(data)) == 1:
-            raise ValueError(f"{LIVE} and {MAX_SESSIONS} go together")
-        if len(AFTER_KEYS & set(data)) == 1:
-            raise ValueError(f"{PRUNE_KEY} and {CATCH_UP_KEY} go together")
-        after = After(_prune_run(data[PRUNE_KEY]), _catch_up(data[CATCH_UP_KEY])) if PRUNE_KEY in data else None
-        drift = data.get(PATCH_DRIFTED, [])
-        if not isinstance(drift, list) or (not drift and PATCH_DRIFTED in data):
-            raise ValueError(f"{PATCH_DRIFTED} must be a list of issue numbers, written only with one")
-        if not all(isinstance(n, int) and not isinstance(n, bool) and n > 0 for n in drift):
-            raise ValueError(f"{PATCH_DRIFTED} must be a list of issue numbers")
-        run = data["failing"]
-        if run is not None and (not isinstance(run, dict) or set(run) != {"since", "count"}):
-            raise ValueError("failing: expected exactly since and count, or null")
-        found = None if run is None else Failing(_moment(run["since"], "failing.since"), run["count"])
-        fix = data["fix"]
-        return TickRecord(
-            _moment(data["at"], "at"),
-            _text(data["action"], "action"),
-            _text(data["reason"], "reason"),
-            None if fix is None else _text(fix, "fix"),
-            found,
-            _running(data["running"]),
-            _in_flight(data["in_flight"]),
-            _refused(data.get(REFUSED, [])),
-            ReadsAs.of(data.get(READS_AS)),  # S-093-12: absent in one written before spec 093
-            PrecheckRun.of(data.get(PRECHECKED)),  # spec 103: absent unless the tick ran the pre-check
-            _sandbox_refused(data[SANDBOX_REFUSALS]) if SANDBOX_REFUSALS in data else None,
-            _sandbox_grant(data[SANDBOX_GRANT]) if SANDBOX_GRANT in data else (),
-            tuple(drift),  # spec 103: absent unless the tick's tier 6 read found a patch drift
-            _live(data[LIVE], data[MAX_SESSIONS]) if LIVE in data else None,  # S-116-16: absent at max_sessions 1
-            SweepMark.of(data[SWEPT_KEY]) if SWEPT_KEY in data else None,
-            journal.Phases.of(data[PHASES_KEY]) if PHASES_KEY in data else None,
-            after,
-            Switch.of(data[SWITCHED_KEY]) if SWITCHED_KEY in data else None,  # D-164: absent with no re-exec
-            not_taken=NotTaken.of(data[NOT_TAKEN]) if NOT_TAKEN in data else None,  # #2486: absent without them
-            items=items_of(data),  # S-149-10: absent without them
-        )
-    except ValueError as exc:  # json.JSONDecodeError is one
-        raise malformed(path, exc) from None
+    """tick.json as `store.gate_records.load_tick` reads it, a refused key as this release's own"""
+    return gate_records.load_tick(path, CATALOGUE)
 
 
-def save_tick(path: Path, record: TickRecord) -> None:
-    """Written to a temporary file and moved into place, so a reader never sees half of one. A
-    switch refused for the floor stays out of it (D-164): the older plugin's strict load_tick, in
-    its status or a later tick on it, would refuse the key; the journal line and --json keep it.
-    S-149-10's items and next stay out too, keys that load_tick refuses as well"""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    found = record.record()
-    if record.switched is not None and record.switched.below_floor:
-        for key in (SWITCHED_KEY, ITEMS, NEXT):
-            found.pop(key, None)
-    temp = path.with_name(f".{path.name}.tmp")
-    temp.write_text(json.dumps(found, indent=2) + "\n", encoding="utf-8")
-    os.replace(temp, path)
+def sweep_mark(walk: WalkRun | None) -> SweepMark:
+    """#2484: whether a decision's walk swept: false for a tick that walked nothing"""
+    return SweepMark(False) if walk is None else SweepMark(walk.sweep, walk.backoff)
 
 
 def record_tick(
@@ -6799,9 +6013,6 @@ PRECHECK_KEYS = {"reads", "checked", "hold", "flight", "default"}
 PRECHECK_LATER = frozenset({"outside"})
 # S-138-14: keys a precheck.json written before spec 138 may hold, ignored on load and dropped by the next save
 PRECHECK_GONE = frozenset({"tried", "pending", "writer"})
-PRECHECK_RUN_KEYS = {"moved", "requests", "not_modified"}
-PRECHECK_RUN_GONE = "due"  # S-138-14: a tick.json or journal line written before spec 138 may hold it, ignored
-PRECHECK_WHY = "why"  # #2484: written only by a tick whose change check ran
 # #2484: why a change check ran, as precheck.why and the decision line's `; checked:` name each
 WHY_MOVED = "moved"  # a pre-check read moved
 WHY_NO_PRECHECK = "no precheck.json"  # the first tick, or one after precheck.json was deleted
@@ -6940,7 +6151,7 @@ class Prechecks:
                 tuple(kept),
                 checked,
                 Hold(tuple(_text(issue, "hold") for issue in hold)),
-                _in_flight(data["flight"]),
+                in_flight_of(data["flight"]),
                 None if default is None else _text(default, "default"),
                 outside,
             )
@@ -6959,58 +6170,6 @@ class Prechecks:
                 "outside": self.outside,
             },
         )
-
-
-@dataclass(frozen=True, slots=True)
-class PrecheckRun:
-    """What a tick's pre-check did (S-103-11): the reads that moved, the reads made, and how many
-    answered 304; why, each reason the change check ran, in WHY's words (#2484), () when it ran
-    none, which record leaves out. No change check waits for a later tick, so it has no due
-    (S-138-14)"""
-
-    moved: tuple[str, ...]
-    requests: int
-    not_modified: int
-    why: tuple[str, ...] = ()
-
-    def record(self) -> dict[str, object]:
-        found: dict[str, object] = {
-            "moved": list(self.moved),
-            "requests": self.requests,
-            "not_modified": self.not_modified,
-        }
-        if self.why:
-            found[PRECHECK_WHY] = list(self.why)
-        return found
-
-    def line(self) -> str:
-        """#2484: what the decision line ends with when the change check ran, else nothing"""
-        return f"; checked: {', '.join(self.why)}" if self.why else ""
-
-    @classmethod
-    def of(cls, value: object) -> PrecheckRun | None:
-        """tick.json's precheck, as record writes it, or null; why only when the check ran. A
-        line written before spec 138 may hold due, read as before and dropped (S-138-14)"""
-        if value is None:
-            return None
-        if not isinstance(value, dict) or set(value) - {PRECHECK_WHY, PRECHECK_RUN_GONE} != PRECHECK_RUN_KEYS:
-            raise ValueError(
-                f"precheck: expected exactly {', '.join(sorted(PRECHECK_RUN_KEYS))}, and {PRECHECK_WHY}"
-                " when the change check ran, or null"
-            )
-        if value.get(PRECHECK_RUN_GONE) is not None:
-            _moment(value[PRECHECK_RUN_GONE], f"precheck.{PRECHECK_RUN_GONE}")  # read as before, then dropped
-        moved, requests, not_modified = value["moved"], value["requests"], value["not_modified"]
-        if not isinstance(moved, list):
-            raise ValueError("precheck.moved must be a list of reads")
-        counts = (requests, not_modified)
-        if any(isinstance(n, bool) or not isinstance(n, int) or n < 0 for n in counts):
-            raise ValueError("precheck.requests and precheck.not_modified must be counts")
-        why = value.get(PRECHECK_WHY, [])
-        if not isinstance(why, list) or (PRECHECK_WHY in value and not why):
-            raise ValueError(f"precheck.{PRECHECK_WHY} must be a list of reasons, written only with one")
-        reasons = tuple(_text(w, f"precheck.{PRECHECK_WHY}") for w in why)
-        return cls(tuple(_text(m, "precheck.moved") for m in moved), requests, not_modified, reasons)
 
 
 @dataclass(frozen=True, slots=True)
@@ -7733,7 +6892,7 @@ def gate(
             decision.sandbox_grant,
             drift,
             decision.live,
-            SweepMark.of_walk(decision.walk),  # #2484
+            sweep_mark(decision.walk),  # #2484
             timing.phases(),
             switched,
             not_taken=decision.not_taken,

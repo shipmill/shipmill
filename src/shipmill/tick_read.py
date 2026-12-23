@@ -25,7 +25,6 @@ import os
 import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from enum import StrEnum
 from pathlib import Path
 
 from shipmill.agents import ProductConfig, app_id_of
@@ -43,57 +42,15 @@ from shipmill.app import (
     save_product_token,
 )
 from shipmill.config import CONFIG_PATH
+from shipmill.domain.gate_records import NO_APP as NO_APP
+from shipmill.domain.gate_records import Reader as Reader
+from shipmill.domain.gate_records import ReadsAs as ReadsAs
 from shipmill.errors import ReleaseError
 from shipmill.forge.call_path import BUCKET_ENV
 
 # #2482: a tick reuses the cached read token while it has at least this long left: an hour's
 # token serves the ticks of its first half, and no tick starts on one that may expire under it
 TICK_REUSE_FOR = dt.timedelta(minutes=30)
-NO_APP = "no [agents] app_id"  # the why of a tick that reads as the host because no App is configured
-READS_AS_KEYS = {"identity", "why"}
-
-
-class Reader(StrEnum):
-    """Whose budget a tick's reads draw on"""
-
-    APP = "app"
-    HOST = "host"
-
-
-@dataclass(frozen=True, slots=True)
-class ReadsAs:
-    """Whose budget a tick's reads drew on (spec 093, What the tick records): the App's, with no
-    why, or the host's, with why: no [agents] app_id, a product repo of another owner, or the
-    mint's error's first line"""
-
-    identity: Reader
-    why: str | None = None
-
-    def __post_init__(self) -> None:
-        if self.identity is Reader.APP and self.why is not None:
-            raise ValueError("reads_as app has no why")
-        if self.identity is Reader.HOST and not self.why:
-            raise ValueError("reads_as host must say why")
-
-    @property
-    def fell_back(self) -> bool:
-        """S-093-9: an App is configured, yet the reads went as the host"""
-        return self.identity is Reader.HOST and self.why != NO_APP
-
-    def record(self) -> dict[str, object]:
-        return {"identity": self.identity.value, "why": self.why}
-
-    @classmethod
-    def of(cls, value: object) -> ReadsAs | None:
-        """tick.json's reads_as, as record writes it, or null; a malformed one raises ValueError"""
-        if value is None:
-            return None
-        if not isinstance(value, dict) or set(value) != READS_AS_KEYS:
-            raise ValueError("reads_as: expected exactly identity and why, or null")
-        identity, why = value["identity"], value["why"]
-        if not isinstance(identity, str) or (why is not None and not isinstance(why, str)):
-            raise ValueError("reads_as: identity must be a string, why a string or null")
-        return cls(Reader(identity), why)  # Reader refuses anything but app or host
 
 
 AS_APP = ReadsAs(Reader.APP)

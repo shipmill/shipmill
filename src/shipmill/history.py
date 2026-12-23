@@ -26,7 +26,6 @@ tick and session end appended to the journals, each once, until SIGINT or SIGTER
 --waits print every time in UTC, and only the chart keeps the host's local zone."""
 
 import datetime as dt
-import enum
 import json
 import os
 import re
@@ -35,20 +34,45 @@ import time
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from itertools import pairwise
 from pathlib import Path
 from types import FrameType
 
+# S-169-21: the journals' types and codec are the core's, kept here under their old names
+from shipmill.domain.gate_records import PHASES as PHASES
+from shipmill.domain.gate_records import SESSION_ENDS as SESSION_ENDS
+from shipmill.domain.gate_records import STOPPED as STOPPED
+from shipmill.domain.gate_records import UNPUSHED as UNPUSHED
+from shipmill.domain.gate_records import Launched as Launched
+from shipmill.domain.gate_records import Phases as Phases
+from shipmill.domain.gate_records import Ready as Ready
+from shipmill.domain.gate_records import SessionEnd as SessionEnd
+from shipmill.domain.gate_records import TickLine as TickLine
+from shipmill.domain.gate_records import Wait as Wait
+from shipmill.domain.gate_records import WaitFrom as WaitFrom
+from shipmill.domain.gate_records import utc as utc
 from shipmill.errors import ReleaseError
 from shipmill.findings import ISSUES, Finding
 from shipmill.github_budget import HOST, Bucket
 from shipmill.item_list import Listed
-from shipmill.walk import End, Pull
-from shipmill.worktrees import Unpushed
+from shipmill.store.gate_records import LAUNCHES as LAUNCHES
+from shipmill.store.gate_records import SESSIONS_JOURNAL as SESSIONS_JOURNAL
+from shipmill.store.gate_records import STARTS as STARTS
+from shipmill.store.gate_records import STATES as STATES
+from shipmill.store.gate_records import TICKS as TICKS
+from shipmill.store.gate_records import WAITS as WAITS
+from shipmill.store.gate_records import append as append
+from shipmill.store.gate_records import journal_moment
+from shipmill.store.gate_records import launched_numbers as launched_numbers
+from shipmill.store.gate_records import lines_of as _lines
+from shipmill.store.gate_records import load_sessions as load_sessions
+from shipmill.store.gate_records import load_ticks as load_ticks
+from shipmill.store.gate_records import malformed_line as _malformed
+from shipmill.walk import Pull
 
-TICKS = "ticks.jsonl"  # one line per real tick (S-113-1)
-SESSIONS_JOURNAL = "sessions.jsonl"  # one line per ended session (S-113-3)
+moment = journal_moment  # a journal's time, under the name old code reads it by
+
 PAUSES = "pauses.jsonl"  # the host's pauses, a start and a lift line each, in the host folder (S-115-9)
 PAUSE_KEYS = ("at", "event", "cause", "bucket", "reason")
 PAUSE_EVENTS = ("start", "lift")
@@ -57,34 +81,10 @@ PAUSE_CAUSES = ("github_limit", "disk", "hooks_failed", "claude_auth", "github_a
 BUCKETED = ("github_limit", "github_auth", "network")  # the causes whose pause names its bucket
 APP_BUCKET = re.compile(r"app-[1-9]\d*-(.+)")  # an App bucket's owner (S-114-1)
 RETENTION = dt.timedelta(days=30)  # how long the journals keep a record and a session log stays (S-113-5)
-TICK_REQUIRED = ("at", "ended", "action", "reason")
-SESSION_KEYS = ("session", "item", "launched", "ended", "seconds", "subtype", "cost_usd")
-SESSION_LATER = ("end", "is_error")  # #2484: both on a line written since, neither on one before
-SESSION_DID = ("summary", "touched")  # spec 138: both on a line written since, neither on one before
-UNPUSHED = "unpushed"  # S-157-4: on a limit end's line alone
 SUMMARY_CUT = 200  # the characters a summary keeps, its last `…` when cut (S-138-2)
 SUMMARY_MARKER = re.compile(r"(?:#+|[>*-]) ")  # one leading markdown marker, dropped
 CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
-STOPPED = "stopped"  # #2484: a session a STALLED tick stopped, whatever its log says
 STALLED = "STALLED"  # the decision of a tick that stopped its session as stalled (spec 048)
-SESSION_ENDS = frozenset({*(e.value for e in End), STOPPED})
-STARTS = "starts"  # #2484: a LAUNCH tick's line, when each session it started began
-PHASES = (  # #2484: a tick's phases, in the order a tick runs them
-    "token",
-    "precheck",
-    "change_check",
-    *(f"tier{n}" for n in range(1, 8)),
-    "sweep",
-    "preflights",
-    "verify",
-    "claims",
-    "session_start",
-    "prune",
-    "catch_up",
-)
-WAITS = "waits"  # spec 136: a LAUNCH tick's line, when each subject it handed became ready
-WAIT_KEYS = frozenset({"session", "subject", "ready", "from", "seconds"})
-STATES = "states"  # S-129-1: a tier 6 walk's line, the open issues each triage state held
 NUMBER = re.compile(r"#([1-9]\d*)")
 ONLY_NUMBERS = re.compile(r"#[1-9]\d*(?: #[1-9]\d*)*")  # a detail that is only `#N` tokens, as PRS_OPEN's (#1972)
 SINCE_SPAN = re.compile(r"([1-9]\d*)([hd])")
@@ -103,31 +103,6 @@ def numbers(row: Finding) -> list[int]:
     listed = row.state == ISSUES or ONLY_NUMBERS.fullmatch(row.detail) is not None
     named = f"{row.subject} {row.detail}" if listed else row.subject
     return [int(n) for n in NUMBER.findall(named)]
-
-
-@dataclass(frozen=True, slots=True)
-class Phases:
-    """#2484: the seconds of each phase a tick ran, in PHASES order; a phase that didn't run is
-    left out"""
-
-    seconds: tuple[tuple[str, float], ...] = ()
-
-    def __post_init__(self) -> None:
-        names = [name for name, _ in self.seconds]
-        if any(name not in PHASES for name in names) or len(set(names)) != len(names):
-            raise ValueError(f"phases must name each of {', '.join(PHASES)} at most once")
-        if any(isinstance(s, bool) or not isinstance(s, int | float) or s < 0 for _, s in self.seconds):
-            raise ValueError("a phase's seconds must be a number, 0 or more")
-
-    def record(self) -> dict[str, float]:
-        return {name: round(seconds, 2) for name, seconds in self.seconds}
-
-    @classmethod
-    def of(cls, value: object) -> Phases:
-        """tick.json's phases, as record writes it"""
-        if not isinstance(value, dict):
-            raise ValueError("phases must be an object of seconds by phase")
-        return cls(tuple((str(name), seconds) for name, seconds in value.items()))
 
 
 class PhaseClock:
@@ -154,143 +129,6 @@ class PhaseClock:
 
     def phases(self) -> Phases:
         return Phases(tuple((name, self._seconds[name]) for name in PHASES if name in self._seconds))
-
-
-def launched_numbers(record: Mapping[str, object]) -> list[int]:
-    """The numbers a tick's journalled findings name, each once in their order; none for a line
-    without findings. A findings field of another shape fails, so a line is never guessed"""
-    findings = record.get("findings", [])
-    if not isinstance(findings, list):
-        raise ValueError("findings must be a list")
-    found: list[int] = []
-    for f in findings:
-        listed = f.get("numbers") if isinstance(f, dict) else None
-        if not isinstance(listed, list) or not all(isinstance(n, int) and not isinstance(n, bool) for n in listed):
-            raise ValueError("each finding must hold a list of whole numbers")
-        found.extend(n for n in listed if n not in found)
-    return found
-
-
-def append(path: Path, record: Mapping[str, object]) -> None:
-    """One JSON object on its own line, appended: a reader never sees a rewritten file"""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as handle:
-        handle.write(json.dumps(record, separators=(",", ":")) + "\n")
-
-
-def moment(value: object, what: str) -> dt.datetime:
-    if not isinstance(value, str):
-        raise ValueError(f"{what} must be an ISO time")
-    found = dt.datetime.fromisoformat(value)
-    if found.tzinfo is None:
-        raise ValueError(f"{what} must carry its offset")
-    return found
-
-
-def _lines(path: Path, complete: bool = False) -> Iterator[tuple[int, dict[str, object]]]:
-    """Each line's object, numbered from 1; a line that isn't a JSON object fails, naming it. With
-    complete, as --follow reads a journal a tick may be appending to, a last line with no newline
-    yet is left for the next read (S-138-7)"""
-    if not path.is_file():
-        return
-    with path.open(encoding="utf-8") as handle:
-        for number, line in enumerate(handle, 1):
-            if complete and not line.endswith("\n"):
-                return
-            if not line.strip():
-                continue
-            try:
-                found = json.loads(line)
-            except json.JSONDecodeError as exc:
-                raise _malformed(path, number, str(exc)) from None
-            if not isinstance(found, dict):
-                raise _malformed(path, number, "not a JSON object")
-            yield number, found
-
-
-def _malformed(path: Path, number: int, why: str) -> ReleaseError:
-    return ReleaseError(f"{path} line {number} is malformed ({why}); delete it to start over", f"rm {path}")
-
-
-@dataclass(frozen=True, slots=True)
-class Launched:
-    """One session a LAUNCH tick started: its id, the item it was handed, and the tick's start;
-    start, when the session's own process began, None on a line written before #2484"""
-
-    session: str
-    item: str | None
-    at: dt.datetime
-    start: dt.datetime | None = None
-
-
-class WaitFrom(enum.StrEnum):
-    """Spec 136: which of the tick's reads gave a subject's ready time: its updatedAt, its closed
-    blockers' newest closedAt, the last write of the log of the session its replaced hand went
-    to, the time that hand fell due by the clock, or, with none of them, when the gate first saw
-    the move its change check read"""
-
-    UPDATED = "updated"
-    BLOCKER = "blocker"
-    SESSION_END = "session_end"
-    DUE = "due"
-    SEEN = "seen"
-
-
-def _aware(at: dt.datetime, what: str) -> None:
-    if at.tzinfo is None:
-        raise ValueError(f"{what} must carry its offset")
-
-
-@dataclass(frozen=True, slots=True)
-class Ready:
-    """Spec 136: when a subject a session was handed became ready (subject None: an item handed
-    without subjects), and which read gave that time"""
-
-    session: str
-    subject: int | None
-    at: dt.datetime
-    source: WaitFrom
-
-    def __post_init__(self) -> None:
-        if not self.session:
-            raise ValueError("a ready time names its session")
-        if self.subject is not None and (isinstance(self.subject, bool) or self.subject < 1):
-            raise ValueError(f"a subject is an issue or pull request number, got {self.subject!r}")
-        _aware(self.at, "a ready time")
-
-    def wait(self, start: dt.datetime) -> Wait:
-        """S-136-6: the wait to start, the session's start, in whole seconds; a ready time after
-        it reads as the start, so no wait is negative"""
-        _aware(start, "a session's start")
-        ready = min(self.at, start)
-        return Wait(self.session, self.subject, ready, self.source, (start - ready) // dt.timedelta(seconds=1))
-
-
-@dataclass(frozen=True, slots=True)
-class Wait:
-    """Spec 136: one object of a LAUNCH tick's waits: the session, the subject (None: an item
-    without subjects), when it became ready, which read gave that, and the whole seconds from
-    then to the session's start"""
-
-    session: str
-    subject: int | None
-    ready: dt.datetime
-    source: WaitFrom
-    seconds: int
-
-    def __post_init__(self) -> None:
-        Ready(self.session, self.subject, self.ready, self.source)  # the same checks
-        if isinstance(self.seconds, bool) or not isinstance(self.seconds, int) or self.seconds < 0:
-            raise ValueError(f"a wait's seconds must be a whole number, 0 or more, got {self.seconds!r}")
-
-    def record(self) -> dict[str, object]:
-        return {
-            "session": self.session,
-            "subject": self.subject,
-            "ready": self.ready.isoformat(),
-            "from": self.source.value,
-            "seconds": self.seconds,
-        }
 
 
 def latest(session: str, subject: int | None, found: Sequence[tuple[WaitFrom, dt.datetime | None]]) -> Ready | None:
@@ -339,309 +177,6 @@ def subject_ready(
     if found is None:  # an updatedAt is always read: never here
         raise ValueError(f"#{number} has no ready time")
     return found
-
-
-def _waits(data: Mapping[str, object], started: Iterable[str]) -> tuple[Wait, ...]:
-    """S-136-7: a line's waits, strictly: a list of objects holding exactly session, subject,
-    ready, from, and seconds, each of a session the line started; none without the key"""
-    if WAITS not in data:
-        return ()
-    listed = data[WAITS]
-    if not isinstance(listed, list):
-        raise ValueError("waits must be a list")
-    sessions = set(started)
-    found = []
-    for entry in listed:
-        if not isinstance(entry, dict) or set(entry) != WAIT_KEYS:
-            raise ValueError(f"each wait must hold exactly {', '.join(sorted(WAIT_KEYS))}")
-        session, subject, source, seconds = entry["session"], entry["subject"], entry["from"], entry["seconds"]
-        if not isinstance(session, str) or session not in sessions:
-            raise ValueError(f"a wait names session {session!r}, which the line didn't start")
-        if subject is not None and (isinstance(subject, bool) or not isinstance(subject, int)):
-            raise ValueError("a wait's subject must be a number or null")
-        if not isinstance(source, str) or source not in {w.value for w in WaitFrom}:
-            raise ValueError(f"a wait's from must be one of {', '.join(WaitFrom)}, got {source!r}")
-        found.append(Wait(session, subject, moment(entry["ready"], "a wait's ready"), WaitFrom(source), seconds))
-    return tuple(found)
-
-
-@dataclass(frozen=True, slots=True)
-class TickLine:
-    """One line of ticks.jsonl as history reads it. launches is the line's launches key (S-116-18),
-    each session a LAUNCH tick started above max_sessions 1 with its item, in launch order; None
-    for a line without it, written at max_sessions 1 or before the key was (#2340)"""
-
-    at: dt.datetime
-    ended: dt.datetime
-    action: str
-    reason: str
-    session: str | None
-    item: str | None
-    record: Mapping[str, object]
-    numbers: tuple[int, ...] = ()  # what its findings name, each once (#1972)
-    launches: tuple[Launched, ...] | None = None
-    starts: Mapping[str, dt.datetime] | None = None  # #2484: when each session it started began
-    why: tuple[str, ...] = ()  # #2484: why its change check ran; (): it ran none, or the line predates the key
-    waits: tuple[Wait, ...] = ()  # spec 136: a LAUNCH tick's waits; (): none, or the line predates the key
-    states: Mapping[str, int] | None = None  # S-129-1: None: its walk read no tier 6, or the line predates the key
-
-    def started(self) -> tuple[Launched, ...]:
-        """Every session the tick launched, each once: its session first, then those its launches
-        names besides, each with its own start when the line keeps one; none for a tick that
-        launched none"""
-        first = () if self.session is None else (Launched(self.session, self.item, self.at),)
-        rest = tuple(o for o in self.launches or () if o.session != self.session)
-        begun = self.starts or {}
-        return tuple(Launched(o.session, o.item, o.at, begun.get(o.session)) for o in first + rest)
-
-
-def _why(data: Mapping[str, object]) -> tuple[str, ...]:
-    """#2484: why a line's change check ran, its precheck's why; none on a tick that ran none,
-    ran no pre-check, or was written before the key"""
-    pre = data.get("precheck")
-    why = pre.get("why", []) if isinstance(pre, dict) else []
-    if not isinstance(why, list) or not all(isinstance(w, str) and w for w in why):
-        raise ValueError("precheck.why must be a list of reasons")
-    return tuple(why)
-
-
-LAUNCHES = "launches"  # a LAUNCH tick's line above max_sessions 1 (S-116-18)
-LAUNCH_KEYS = frozenset({"session", "item"})
-
-
-def _launches(data: Mapping[str, object], at: dt.datetime) -> tuple[Launched, ...] | None:
-    """A line's launches key, strictly: a list of objects holding exactly a non-empty session,
-    each named once, and its item, a string or null; None without the key"""
-    if LAUNCHES not in data:
-        return None
-    listed = data[LAUNCHES]
-    if not isinstance(listed, list):
-        raise ValueError("launches must be a list")
-    found: list[Launched] = []
-    for entry in listed:
-        if not isinstance(entry, dict) or set(entry) != LAUNCH_KEYS:
-            raise ValueError("each launch must hold exactly session and item")
-        session, item = entry["session"], entry["item"]
-        if not isinstance(session, str) or not session:
-            raise ValueError("a launch's session must be a non-empty string")
-        if item is not None and not isinstance(item, str):
-            raise ValueError("a launch's item must be a string or null")
-        if any(o.session == session for o in found):
-            raise ValueError(f"launches names session {session} twice")
-        found.append(Launched(session, item, at))
-    return tuple(found)
-
-
-def _starts(data: Mapping[str, object]) -> dict[str, dt.datetime] | None:
-    """A line's starts key, strictly: an object of ISO times by session; None without the key"""
-    if STARTS not in data:
-        return None
-    found = data[STARTS]
-    if not isinstance(found, dict) or not all(isinstance(k, str) and k for k in found):
-        raise ValueError("starts must be an object of times by session")
-    return {k: moment(v, f"starts.{k}") for k, v in found.items()}
-
-
-def _states(data: Mapping[str, object]) -> dict[str, int] | None:
-    """S-129-1: a line's states key, strictly: an object of positive whole counts by state
-    name; None without the key, on a line whose walk read no tier 6 or written before it"""
-    if STATES not in data:
-        return None
-    found = data[STATES]
-    if not isinstance(found, dict) or not all(isinstance(k, str) and k for k in found):
-        raise ValueError("states must be an object of counts by triage state")
-    if not all(type(v) is int and v > 0 for v in found.values()):
-        raise ValueError("each state's count must be a positive whole number")
-    return dict(found)
-
-
-def load_ticks(path: Path, complete: bool = False) -> list[TickLine]:
-    """ticks.jsonl, in the order the ticks wrote it; with complete, its whole lines alone (_lines)"""
-    found = []
-    for number, data in _lines(path, complete):
-        try:
-            missing = [k for k in TICK_REQUIRED if k not in data]
-            if missing:
-                raise ValueError(f"no {missing[0]}")
-            session, item = data.get("session"), data.get("item")
-            if session is not None and not isinstance(session, str):
-                raise ValueError("session must be a string or null")
-            if item is not None and not isinstance(item, str):
-                raise ValueError("item must be a string or null")
-            action, reason = data["action"], data["reason"]
-            if not isinstance(action, str) or not isinstance(reason, str):
-                raise ValueError("action and reason must be strings")
-            at = moment(data["at"], "at")
-            line = TickLine(
-                at,
-                moment(data["ended"], "ended"),
-                action,
-                reason,
-                session,
-                item,
-                data,
-                tuple(launched_numbers(data)),
-                _launches(data, at),
-                _starts(data),
-                _why(data),
-            )
-            line = replace(line, waits=_waits(data, (o.session for o in line.started())), states=_states(data))
-        except ValueError as exc:
-            raise _malformed(path, number, str(exc)) from None
-        found.append(line)
-    return found
-
-
-@dataclass(frozen=True, slots=True)
-class SessionEnd:
-    """One line of sessions.jsonl (S-113-3): a session the gate launched, the item it was
-    handed, when it was launched and when it ended, how long it ran, and its `result` event's
-    subtype (Claude Code's field) and total_cost_usd. ended is None for a session that left no
-    log, an interactive one's; seconds, subtype, and cost_usd are None when the log holds no
-    result saying so. #2484: on a line written since, launched is the session's own start and
-    seconds its own run; end is how the session ended as the gate reads it (walk.End's value,
-    or stopped for one a STALLED tick stopped) and is_error its last result's, each None on a
-    line written before, for a session with no log, and is_error for a log with no result.
-    Spec 138: summary, the first line of its last result's text (summary_of), None with no
-    result or no text; touched, the numbers of the gate repo's items its `shipmill gh` writes
-    named, ascending, None for a session with no log; both None on a line written before.
-    Spec 157: unpushed, for a session the usage limit ended, its worktrees with commits not on
-    origin (S-157-4), empty when there are none; None, and no key on the line, for any other end
-    and on a line written before"""
-
-    session: str
-    item: str | None
-    launched: dt.datetime
-    ended: dt.datetime | None
-    seconds: int | None
-    subtype: str | None
-    cost_usd: float | None
-    end: str | None = None
-    is_error: bool | None = None
-    summary: str | None = None
-    touched: tuple[int, ...] | None = None
-    unpushed: tuple[Unpushed, ...] | None = None
-
-    def __post_init__(self) -> None:
-        if self.end is not None and self.end not in SESSION_ENDS:
-            raise ValueError(f"end must be one of {', '.join(sorted(SESSION_ENDS))}, got {self.end!r}")
-        if self.touched is not None and (
-            any(isinstance(n, bool) or not isinstance(n, int) or n < 1 for n in self.touched)
-            or list(self.touched) != sorted(set(self.touched))
-        ):
-            raise ValueError("touched must be whole numbers, each once, ascending")
-        if self.unpushed is not None and self.end != End.LIMIT.value:  # S-157-7
-            raise ValueError("unpushed is kept for a limit end alone")
-
-    def record(self) -> dict[str, object]:
-        return {
-            "session": self.session,
-            "item": self.item,
-            "launched": self.launched.isoformat(),
-            "ended": None if self.ended is None else self.ended.isoformat(),
-            "seconds": self.seconds,
-            "subtype": self.subtype,
-            "cost_usd": self.cost_usd,
-            "end": self.end,
-            "is_error": self.is_error,
-            "summary": self.summary,
-            "touched": None if self.touched is None else list(self.touched),
-        } | ({} if self.unpushed is None else {UNPUSHED: [u.record() for u in self.unpushed]})
-
-    def how(self) -> str:
-        """How it ended: the gate's reading, else, on a line written before #2484, its subtype"""
-        return self.end or self.subtype or "no result"
-
-    def line(self) -> str:
-        """`ended 10:42 after 28 min, ok, $1.23: Landed #12`, in UTC (S-138-9), with its summary
-        when it has one (S-138-5)"""
-        if self.ended is None:
-            return "its end is unknown: it left no log"
-        return f"ended {utc(self.ended)}{self._after()}"
-
-    def followed(self) -> str:
-        """S-138-7: its own line as --follow prints it once it is appended, `07:45 session 2de3451e
-        ended after 22 min, ok, $15.70: Landed #2522`; one with no log at its launch"""
-        who = f"session {self.session[:8]}"
-        if self.ended is None:
-            return f"{utc(self.launched)} {who} {self.line()}"
-        return f"{utc(self.ended)} {who} ended{self._after()}"
-
-    def _after(self) -> str:
-        """` after 28 min, ok, $1.23: Landed #12`: its run, how it ended, its cost, its summary, and
-        a limit end's unpushed worktrees, `; unpushed: <branch> @ <sha7> (<n> commits)` (S-157-5)"""
-        parts = ["" if self.seconds is None else f" after {self.seconds // 60} min", self.how()]
-        if self.cost_usd is not None:
-            parts.append(f"${self.cost_usd:.2f}")
-        said = "" if self.summary is None else f": {self.summary}"
-        left = f"; unpushed: {', '.join(u.line() for u in self.unpushed)}" if self.unpushed else ""
-        return ", ".join(parts) + said + left
-
-
-def load_sessions(path: Path, complete: bool = False) -> dict[str, SessionEnd]:
-    """sessions.jsonl by session; a session recorded twice keeps its first line. Each pair of
-    later keys, SESSION_LATER and SESSION_DID, is on a line whole or not at all, and unpushed on
-    a limit end's line alone (S-157-4). With complete, its whole lines alone (_lines)"""
-    found: dict[str, SessionEnd] = {}
-    pairs = (set(SESSION_LATER), set(SESSION_DID))
-    later = set().union(*pairs, {UNPUSHED})
-    for number, data in _lines(path, complete):
-        try:
-            keys = set(data)
-            if keys - later != set(SESSION_KEYS) or any(len(pair & keys) == 1 for pair in pairs):
-                raise ValueError(
-                    f"expected exactly {', '.join(SESSION_KEYS)}, and {' and '.join(SESSION_LATER)},"
-                    f" and {' and '.join(SESSION_DID)}"
-                )
-            end = _session(data)
-        except ValueError as exc:
-            raise _malformed(path, number, str(exc)) from None
-        found.setdefault(end.session, end)
-    return found
-
-
-def _session(data: Mapping[str, object]) -> SessionEnd:
-    session, item, subtype = data["session"], data["item"], data["subtype"]
-    seconds, cost = data["seconds"], data["cost_usd"]
-    if not isinstance(session, str) or not session:
-        raise ValueError("session must be a non-empty string")
-    if item is not None and not isinstance(item, str):
-        raise ValueError("item must be a string or null")
-    if subtype is not None and not isinstance(subtype, str):
-        raise ValueError("subtype must be a string or null")
-    if seconds is not None and (isinstance(seconds, bool) or not isinstance(seconds, int) or seconds < 0):
-        raise ValueError("seconds must be a whole number or null")
-    if cost is not None and (isinstance(cost, bool) or not isinstance(cost, int | float) or cost < 0):
-        raise ValueError("cost_usd must be a number or null")
-    how, is_error = data.get("end"), data.get("is_error")
-    if how is not None and not isinstance(how, str):
-        raise ValueError("end must be a string or null")
-    if is_error is not None and not isinstance(is_error, bool):
-        raise ValueError("is_error must be true, false, or null")
-    summary, touched = data.get("summary"), data.get("touched")
-    if summary is not None and not isinstance(summary, str):
-        raise ValueError("summary must be a string or null")
-    if touched is not None and not isinstance(touched, list):
-        raise ValueError("touched must be a list of numbers or null")
-    left = data.get(UNPUSHED)
-    if UNPUSHED in data and (how != End.LIMIT.value or not isinstance(left, list)):
-        raise ValueError("unpushed must be a list, on a limit end's line alone")
-    unpushed = None if not isinstance(left, list) else tuple(Unpushed.of(u) for u in left)
-    ended = data["ended"]
-    return SessionEnd(
-        session,
-        item,
-        moment(data["launched"], "launched"),
-        None if ended is None else moment(ended, "ended"),
-        seconds,
-        subtype,
-        None if cost is None else float(cost),
-        how,
-        is_error,
-        summary,
-        None if touched is None else tuple(touched),
-        unpushed,
-    )
 
 
 def stopped(ticks: Sequence[TickLine]) -> set[str]:
@@ -871,11 +406,6 @@ def prune_logs(folder: Path, now: dt.datetime, named: Iterable[str], keep: dt.ti
 
 
 # -- shipmill history --------------------------------------------------------------------------
-
-
-def utc(when: dt.datetime) -> str:
-    """A time as history prints it, `HH:MM` in UTC, as the gate's text log and decision text (S-138-9)"""
-    return when.astimezone(dt.UTC).strftime("%H:%M")
 
 
 def since_of(text: str, now: dt.datetime, flag: str = "--since", local: bool = False) -> dt.datetime:

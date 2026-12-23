@@ -27,6 +27,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
+from shipmill.domain.gate_records import Unpushed as Unpushed
 from shipmill.errors import ReleaseError
 from shipmill.github import GitHub, MergedPull, PullRequest
 from shipmill.gitrepo import REMOTE, Git
@@ -354,47 +355,6 @@ def upstreams(git: Git) -> dict[str, str]:
         if remote == REMOTE and ref.startswith(HEADS):
             found[name] = ref[len(HEADS) :]
     return found
-
-
-UNPUSHED_KEYS = ("path", "branch", "head", "ahead")
-
-
-@dataclass(frozen=True, slots=True)
-class Unpushed:
-    """S-157-4: a worktree whose branch holds commits not on origin, as sessions.jsonl's unpushed
-    keeps it: its path relative to the main checkout, its branch, its head (the full SHA), and
-    ahead, how many of its commits no origin branch holds"""
-
-    path: str
-    branch: str
-    head: str
-    ahead: int
-
-    def __post_init__(self) -> None:
-        if not all(isinstance(v, str) and v for v in (self.path, self.branch, self.head)):
-            raise ValueError("an unpushed worktree's path, branch, and head must be non-empty strings")
-        if re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", self.head) is None:
-            raise ValueError(f"an unpushed worktree's head must be a full commit SHA, got {self.head!r}")
-        if isinstance(self.ahead, bool) or not isinstance(self.ahead, int) or self.ahead < 1:
-            raise ValueError(f"an unpushed worktree's ahead must be a whole number, 1 or more, got {self.ahead!r}")
-
-    def record(self) -> dict[str, object]:
-        return {"path": self.path, "branch": self.branch, "head": self.head, "ahead": self.ahead}
-
-    @classmethod
-    def of(cls, data: object) -> Unpushed:
-        if not isinstance(data, dict) or set(data) != set(UNPUSHED_KEYS):
-            raise ValueError(f"an unpushed worktree has exactly {', '.join(UNPUSHED_KEYS)}")
-        return cls(data["path"], data["branch"], data["head"], data["ahead"])
-
-    def line(self) -> str:
-        """S-157-5: `<branch> @ <sha7> (<n> commits)`"""
-        return f"{self.branch} @ {self.head[:7]} ({self.ahead} commits)"
-
-    def names(self, number: int) -> bool:
-        """S-157-6: whether the branch names item number as a whole number, `#<n>` or `<n>` between
-        the branch's separators (`-`, `/`, `_`, `.`) or its ends: `feat/2882-x` names 2882, never 28"""
-        return re.search(rf"(?:^|[#/_.\-]){number}(?:$|[/_.\-])", self.branch) is not None
 
 
 CreatedTimes = Callable[[Path], Mapping[Path, dt.datetime]]  # the git common dir -> each linked worktree's creation

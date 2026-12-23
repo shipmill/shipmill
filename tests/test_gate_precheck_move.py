@@ -15,6 +15,7 @@ from shipmill.agents import WriteAs
 from shipmill.errors import ReleaseError
 from shipmill.gate import PRECHECK, TICK, WHY_MOVED, Action, PrecheckRun, load_tick, state_dir
 from shipmill.gitrepo import Git
+from shipmill.store.gate_records import precheck_run_of
 from shipmill.walk import CURSOR_OVERLAP
 
 from .test_gate import HOST, checkout
@@ -152,10 +153,10 @@ def test_s138_14_tick_json_has_no_due_and_why_never_names_pending(checkout: Git)
 
 def test_s138_14_a_tick_line_written_with_due_reads_as_before() -> None:
     old = {"moved": ["a"], "requests": 5, "not_modified": 4, "due": NOW.isoformat()}
-    assert PrecheckRun.of(old) == PrecheckRun(("a",), 5, 4)
-    assert PrecheckRun.of(old | {"due": None}) == PrecheckRun(("a",), 5, 4)
+    assert precheck_run_of(old) == PrecheckRun(("a",), 5, 4)
+    assert precheck_run_of(old | {"due": None}) == PrecheckRun(("a",), 5, 4)
     with pytest.raises(ValueError, match="soon"):  # malformed as before
-        PrecheckRun.of(old | {"due": "soon"})
+        precheck_run_of(old | {"due": "soon"})
     assert PrecheckRun(("a",), 5, 4, ("moved",)).record() == {
         "moved": ["a"],
         "requests": 5,

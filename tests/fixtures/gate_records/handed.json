@@ -1,0 +1,39 @@
+{
+  "0123456789abcdef": {
+    "at": "2026-12-23T09:15:00+00:00",
+    "session": "0b5f7c1e-1111-4111-8111-111111111111"
+  },
+  "ISSUES NEW #12": {
+    "at": "2026-12-23T09:15:00+00:00",
+    "ended": "ok",
+    "idle": true,
+    "session": "0b5f7c1e-1111-4111-8111-111111111111",
+    "waits": "octo/other#5"
+  },
+  "ISSUES NEW #15": {
+    "at": "2026-12-23T09:15:00+00:00",
+    "idle": true,
+    "session": "0b5f7c1e-2222-4222-8222-222222222222",
+    "wake": "idle"
+  },
+  "ISSUES VERIFY_DUE #14": {
+    "at": "2026-12-23T09:15:00+00:00",
+    "ended": "error",
+    "errors": 2,
+    "session": "0b5f7c1e-1111-4111-8111-111111111111",
+    "until": "2026-12-23T10:15:00+00:00"
+  },
+  "PRS_OPEN #8": {
+    "at": "2026-12-23T09:15:00+00:00",
+    "ended": "no_github",
+    "head": "5f3c5f3c5f3c5f3c5f3c5f3c5f3c5f3c5f3c5f3c",
+    "rollup": "SUCCESS",
+    "session": "0b5f7c1e-2222-4222-8222-222222222222"
+  },
+  "PRS_OPEN #9": {
+    "at": "2026-12-23T09:15:00+00:00",
+    "head": "5f3c5f3c5f3c5f3c5f3c5f3c5f3c5f3c5f3c5f3c",
+    "rollup": null,
+    "session": "0b5f7c1e-3333-4333-8333-333333333333"
+  }
+}

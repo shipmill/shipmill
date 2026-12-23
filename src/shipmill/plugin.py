@@ -18,6 +18,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from shipmill.domain.gate_records import SWITCH_FLOOR as SWITCH_FLOOR
+from shipmill.domain.gate_records import Switch as Switch
 from shipmill.errors import ReleaseError
 from shipmill.requires import FILE as CONFIG_FILE
 from shipmill.requires import Requires, running
@@ -471,56 +473,8 @@ class PluginHost:
 # starts with it set never re-executes again, so a release that reads another plugin version
 # can't loop
 SWITCHED = "SHIPMILL_GATE_SWITCHED"
-SWITCH_KEYS = {"from", "to", "error"}  # tick.json's switched, as Switch.record writes it
-# The oldest release the gate re-executes into: the first whose load_tick ignores a tick.json key
-# it doesn't know. Every release before it refuses one (switched, and sweep and phases up to
-# 0.277.x), so a re-exec into it would fail every tick after the first that wrote such a key
-SWITCH_FLOOR = Version(0, 286, 0)
 
 Exec = Callable[[list[str], dict[str, str]], None]  # replaces the process with argv and env; never returns
-
-
-@dataclass(frozen=True, slots=True)
-class Switch:
-    """A tick's switch to the plugin's version: the version the gate started as (source), the
-    one a session in its checkout loads (target), and why the re-exec didn't happen, the tick
-    then running on source (error); with no error, the tick runs on target"""
-
-    source: Version
-    target: Version
-    error: str | None = None
-
-    @property
-    def below_floor(self) -> bool:
-        """The re-exec refused because the plugin's version is below SWITCH_FLOOR: a release that
-        refuses a tick.json key it doesn't know reads that tick.json, so tick.json leaves it out"""
-        return self.error is not None and self.target < SWITCH_FLOOR
-
-    def line(self) -> str:
-        if self.error is not None:
-            return (
-                f"plugin version: the gate couldn't re-execute from {self.source} to {self.target}, the plugin's;"
-                f" this tick runs on {self.source}: {self.error}"
-            )
-        return f"plugin version: the gate re-executed from {self.source} to {self.target}, the plugin's"
-
-    def record(self) -> dict[str, object]:
-        return {"from": str(self.source), "to": str(self.target), "error": self.error}
-
-    @classmethod
-    def of(cls, value: object) -> Switch:
-        """tick.json's switched, as record writes it; ValueError otherwise"""
-        if not isinstance(value, dict) or set(value) != SWITCH_KEYS:
-            raise ValueError(f"switched: expected exactly {', '.join(sorted(SWITCH_KEYS))}")
-        source, target, error = value["from"], value["to"], value["error"]
-        if not isinstance(source, str) or not isinstance(target, str):
-            raise ValueError("switched.from and switched.to must be versions")
-        if error is not None and (not isinstance(error, str) or not error):
-            raise ValueError("switched.error must be a non-empty string or null")
-        try:
-            return cls(Version.parse(source), Version.parse(target), error)
-        except ReleaseError as exc:
-            raise ValueError(f"switched: {exc}") from None
 
 
 def plugin_version(checkout: Path, project: Path, run: Runner) -> Version | None:
