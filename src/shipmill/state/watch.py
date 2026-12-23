@@ -244,7 +244,8 @@ Intake (github-issue-triage's triage_state.py):
   NEEDS_DECISION  issues and pull requests labelled needs-decision whose question has no
                   reply, as #N only (triage_state.py's rule, applied to pull requests'
                   comments too): a person owes the answer, so an action, but never an
-                  agent's
+                  agent's. A pull request with a trusted comment after its question that no
+                  reading covers yet is not in it: a session reads that first (S-160-13)
   VETOED          issues and pull requests, open, closed, or merged, whose decision taken at
                   notify (spec 030, labelled decided) holds an unanswered trusted veto, as #N
                   only: the issues triage_state.py reads as VETOED (a closed one's line says
@@ -766,7 +767,7 @@ import tomllib
 import traceback
 import urllib.error
 import urllib.request
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Container, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -3554,12 +3555,15 @@ def intake(
     directions: frozenset[int] = frozenset(),
     hold_states: HoldStates | None = None,
     queue: Queue | None = None,
+    maintainers: Container[str] = frozenset(),
 ) -> list[Row]:
     """The intake rows from triage_state.py's exit code and --json lines, and the open pull
     requests (number, isDraft, isCrossRepository, labels, headRefOid, assignees, author). Each pull
     request is UNTRUSTED (with trusted_only, a head in a fork), else waiting on a decision
-    (labelled, no reply; its comments are read only then), else VETOED (labelled decided with
-    an unanswered trusted veto, triage_state.py's rule; its comments are read only then), else,
+    (labelled, no reply, and no trusted comment after its question that no reading covers yet,
+    which a session reads first, S-160-13; its comments are read only then), else VETOED (labelled
+    decided with an unanswered trusted veto, triage_state.py's rule, a relayed one naming one of
+    maintainers too, D-103; its comments are read only then), else,
     a draft the bot_login authored (D-67, #914; its author and comments are read only for a draft),
     AGENT_DRAFT, or AGENT_DRAFT_HELD while a hold comment names an item still open (hold_states,
     triage_state.py's upstream_states by default, reads their states) or its question waits too,
@@ -3569,7 +3573,8 @@ def intake(
     merge (S-061-11), else in PRS_OPEN, the answered needs-decision ones first by their reply's
     time, oldest first, from the comments already read (S-122-4). closed_prs are the closed and
     merged pull requests labelled decided in the veto window (number, isCrossRepository):
-    each with such a veto is VETOED too, save a fork's with trusted_only. VETOED issues and
+    each with such a veto, or a trusted comment after its decided marker no reading covers yet,
+    which may be one (unread_decided), is VETOED too, save a fork's with trusted_only. VETOED issues and
     pull requests share one row, an agent's (spec 030), and an issue in it is in no other
     row. land is the effective [autonomy] land level, None without [agents]: PRS_OPEN's fix
     (land_fix) follows it. upgrades are the shipmill-upgrade issues: their UPGRADE_PENDING
@@ -3644,13 +3649,18 @@ def intake(
         mine = own_draft(pr, bot_login)
         if trusted_only and pr["isCrossRepository"]:
             untrusted.append(number)
-        elif item_rules.DECISION_LABEL in labels and TRIAGE.waits_on_decision(
-            asked_in := comments_of(number), bot_login
+        elif (
+            item_rules.DECISION_LABEL in labels
+            and TRIAGE.waits_on_decision(asked_in := comments_of(number), bot_login)
+            and not item_rules.unread_reply(asked_in, bot_login)
         ):
             waiting.append(number)
             if mine:
                 held.append((number, "question"))
-        elif item_rules.DECIDED_LABEL in labels and item_rules.vetoed(comments_of(number), bot_login) is not None:
+        elif (
+            item_rules.DECIDED_LABEL in labels
+            and item_rules.vetoed(comments_of(number), bot_login, maintainers) is not None
+        ):
             vetoed.append(number)
         elif mine:
             hold = (
@@ -3674,13 +3684,18 @@ def intake(
             to_merge.append(number)  # S-061-11: reviewed and labelled, it waits on a person's merge
         else:
             ready.append((number, head_sha(pr)))
-            if item_rules.DECISION_LABEL in labels:  # S-122-4: its question has a trusted reply, so it is not waiting
+            if item_rules.DECISION_LABEL in labels:  # S-122-4: its question has a reply, so it is not waiting
                 answers[number] = reply_time(asked_in, bot_login)
     for pr in closed_prs:
         number = int(pr["number"])
         if trusted_only and pr["isCrossRepository"]:
             continue  # a fork's closed pull request starts no unattended session (D-16)
-        if item_rules.vetoed(comments_of(number), bot_login) is not None:
+        said = comments_of(number)
+        if (
+            item_rules.vetoed(said, bot_login, maintainers) is not None
+            or item_rules.unread_decided(said, bot_login, [item_rules.reading_owed(c, bot_login) for c in said])
+            is not None
+        ):
             vetoed.append(number)
     if queue is not None and queued:
         rows += land_rows(queue, queued, repo)
@@ -3974,12 +3989,14 @@ def intake_rows(
     read: Callable[[list[str]], str] = run,
     queue_of: Callable[[list[dict[str, Any]]], tuple[Queue | None, list[Row]]] | None = None,
     reads: IntakeReads | None = None,
+    maintainers: Container[str] = frozenset(),
 ) -> list[Row]:
     """The intake rows from triage_run's exit code and lines, the open pull requests, and the
     closed and merged ones labelled decided and updated in the veto window (spec 030);
     land is the effective [autonomy] land level, None without [agents]; directions are the
     open direction issues, never in the issue rows (spec 034). The pull requests' reads are
-    intake_reads' with read and queue_of, or reads when given, read before (#1469)"""
+    intake_reads' with read and queue_of, or reads when given, read before (#1469); maintainers
+    are those whose relayed veto counts (D-103, #3382)"""
     found = reads if reads is not None else intake_reads(repo, bot_login, trusted_only, now, read, queue_of)
     return found.waits + intake(
         repo,
@@ -3995,6 +4012,7 @@ def intake_rows(
         found.closed,
         directions,
         queue=found.queue,
+        maintainers=maintainers,
     )
 
 
@@ -7329,6 +7347,12 @@ def land_level(args: argparse.Namespace, text: str | None, known: Known | None, 
     return held_land(config(text, POLICY, args.incident_label).land, held)
 
 
+def named_maintainers(args: argparse.Namespace) -> frozenset[str]:
+    """The maintainer's users the --role flags give, whose relayed veto counts (D-103), as
+    triage_state.py reads them"""
+    return item_rules.maintainers_of(TRIAGE.parse_roles(args.role) if args.role else None)
+
+
 def landing_rows(
     args: argparse.Namespace, repo_dir: Path, text: str | None, known: Known | None, now: dt.datetime
 ) -> list[Row]:
@@ -7341,7 +7365,18 @@ def landing_rows(
     comments = batched_comments(args.repo, wanted, args.bot_login)
     land = land_level(args, text, known, now)
     queue, _ = land_queue(args.repo, repo_dir, text, default_branch(args.repo, known), prs, now, args.tool)
-    rows = intake(args.repo, 0, "", prs, comments.__getitem__, args.bot_login, args.trusted_only, land, queue=queue)
+    rows = intake(
+        args.repo,
+        0,
+        "",
+        prs,
+        comments.__getitem__,
+        args.bot_login,
+        args.trusted_only,
+        land,
+        queue=queue,
+        maintainers=named_maintainers(args),
+    )
     return tier_expedite(args, text, [r for r in rows if r.state in TIERS[3]])
 
 
@@ -7404,6 +7439,7 @@ def asked_rows(
         untrusted,
         closed,
         directions,
+        maintainers=named_maintainers(args),
     )
     found = [r for r in asked_issues(split_issues(rows, decided=True), triage) if r.state in TIERS[4]]
     # spec 086: each ISSUES row's impact, from one chain walk over the repo's open issues
@@ -8270,6 +8306,7 @@ def report_read(
             now,
             directions,
             queue_of=lambda prs: land_queue(args.repo, repo_dir, text, default, prs, now, args.tool),
+            maintainers=named_maintainers(args),
         )
         # spec 086: CHAIN_STALLED from the same walk, in the full report only, never a tier's or the sweep's
         rows += chain_rows(args.repo, triage, args.bot_login, stalled=host)
