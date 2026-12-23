@@ -90,11 +90,13 @@ class Arguments(argparse.ArgumentParser):
         raise ops.refuse(ops.Code.BAD_ARGUMENTS, message, " ".join(self.format_usage().split()))
 
 
-def arguments(command: str, about: str) -> Arguments:
+def arguments(command: str, about: str, *, checkout: bool = True) -> Arguments:
     """A moved command's parser, with the options every one takes: `--repo`, and `--json` or
-    `--text`, which the runner reads. No option is read by its first letters"""
+    `--text`, which the runner reads. No option is read by its first letters. With checkout False
+    it takes no `--repo PATH`, for a command that reads none and whose own `--repo` names a repo"""
     parser = Arguments(prog=f"shipmill {command}", description=about, allow_abbrev=False)
-    parser.add_argument("--repo", type=Path, default=Path("."), help="the repository checkout (default: .)")
+    if checkout:
+        parser.add_argument("--repo", type=Path, default=Path("."), help="the repository checkout (default: .)")
     how = parser.add_mutually_exclusive_group()
     how.add_argument("--json", action="store_true", help="print JSON, the default when stdout is not a terminal")
     how.add_argument("--text", action="store_true", help="print text, the default on a terminal")

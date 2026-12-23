@@ -48,15 +48,15 @@ def plain(value: object) -> object:
         return plain(value.value)
     if value is None or isinstance(value, (bool, int, float, str)):
         return value
-    if dataclasses.is_dataclass(value) and not isinstance(value, type):
-        if "__str__" in type(value).__dict__:
-            return str(value)
-        return {f.name: plain(getattr(value, f.name)) for f in dataclasses.fields(value)}
-    if isinstance(value, Mapping):
+    if isinstance(value, Mapping):  # before the dataclasses: one that is a mapping too prints its keys
         found = {key_of(k): plain(v) for k, v in value.items()}
         if len(found) != len(value):
             raise TypeError("an answer's mapping prints each key as its own text, so no two keys print as one")
         return found
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        if "__str__" in type(value).__dict__:
+            return str(value)
+        return {f.name: plain(getattr(value, f.name)) for f in dataclasses.fields(value)}
     if isinstance(value, (tuple, list)):
         return [plain(v) for v in value]
     isoformat = getattr(value, "isoformat", None)

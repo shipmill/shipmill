@@ -3,20 +3,23 @@ history that reads it"""
 
 import datetime as dt
 import json
+import re
 import threading
 from pathlib import Path
 
 import pytest
 
 from shipmill import history
-from shipmill import history_chart as chart
-from shipmill.cli import main
+from shipmill.domain import gate_chart as chart
+from shipmill.domain import host_pauses
 from shipmill.errors import ReleaseError
 from shipmill.github_budget import HOST, Bucket
 from shipmill.gitrepo import Git
 from shipmill.host_pause import DISK_FLOOR, HostPause, Rate, journal_pause
+from shipmill.store import host_pauses as pause_store
 from shipmill.walk import End
 
+from .host_commands import main, refused
 from .test_gate import checkout
 from .test_gate_ends import INIT, OK
 from .test_gate_outside_ends import DISK_FULL, GH_LIMIT, HostGate, folder
@@ -98,12 +101,12 @@ def test_s115_9_a_disk_pause_journals_its_start_and_its_lift_with_no_bucket(chec
     gate.tick(NOW + dt.timedelta(minutes=10))
     gate.free = DISK_FLOOR
     gate.tick(NOW + dt.timedelta(minutes=20))
-    found = history.load_pauses(folder / history.PAUSES)
+    found = pause_store.load_pauses(folder / history.PAUSES)
     assert [(p.event, p.cause, p.bucket) for p in found] == [("start", "disk", None), ("lift", "disk", None)]
     assert found[0].reason == f"no space left on device stopped session {LAUNCHED}"
     assert found[1].reason == "the checkout's file system has 2.0 GiB free"
     for record in journalled(folder):  # the keys the spec names and nothing else: no token, no path
-        assert set(record) == set(history.PAUSE_KEYS)
+        assert set(record) == set(pause_store.PAUSE_KEYS)
 
 
 def test_s115_9_lines_older_than_30_days_are_dropped(folder: Path) -> None:
@@ -111,7 +114,7 @@ def test_s115_9_lines_older_than_30_days_are_dropped(folder: Path) -> None:
     kept = history.PauseLine(NOW - dt.timedelta(days=29), "lift", "disk", None, "a recent one")
     write(folder, old, kept)
     journal_pause(folder, HostPause(End.DISK, "s1", NOW), "start", NOW, "no space left on device stopped session s1")
-    assert [p.reason for p in history.load_pauses(folder / history.PAUSES)] == [
+    assert [p.reason for p in pause_store.load_pauses(folder / history.PAUSES)] == [
         "a recent one",
         "no space left on device stopped session s1",
     ]
@@ -133,7 +136,7 @@ def test_s115_9_gates_writing_at_once_lose_no_line(folder: Path) -> None:
         t.start()
     for t in threads:
         t.join()
-    found = history.load_pauses(folder / history.PAUSES)
+    found = pause_store.load_pauses(folder / history.PAUSES)
     assert sorted(p.reason for p in found) == sorted(f"gate {n} write {k}" for n in range(8) for k in range(25))
 
 
@@ -153,7 +156,7 @@ def test_s115_9_a_malformed_line_fails_naming_it(folder: Path, bad: str) -> None
     with (folder / history.PAUSES).open("a", encoding="utf-8") as handle:
         handle.write(bad + "\n")
     with pytest.raises(ReleaseError, match=r"pauses\.jsonl line 2 is malformed"):
-        history.load_pauses(folder / history.PAUSES)
+        pause_store.load_pauses(folder / history.PAUSES)
 
 
 # -- S-115-10: the chart reads it ----------------------------------------------------------------
@@ -169,7 +172,7 @@ def test_s115_10_a_pause_holds_a_gate_by_cause_bucket_and_owner() -> None:
 
 
 def test_s115_10_a_journalled_pause_is_a_mark_on_the_pause_lane_an_unlifted_one_to_now() -> None:
-    spans = history.pause_spans([line(10, "start"), line(20, "lift"), line(50, "start", "disk", None)])
+    spans = host_pauses.pause_spans([line(10, "start"), line(20, "lift"), line(50, "start", "disk", None)])
     gate = chart.Gate("o/r", [tick(0, 1), tick(40, 41)], {}, True, spans)
     found = [m for m in chart.marks(gate, chart.Window(at(0), at(60), None)) if m.lane is chart.Lane.PAUSE]
     assert [(m.start, m.end, m.state) for m in found] == [
@@ -183,7 +186,7 @@ def test_s115_10_a_journalled_pause_is_a_mark_on_the_pause_lane_an_unlifted_one_
 def test_s115_10_a_pause_over_a_paused_tick_counts_once_in_the_paused_share() -> None:
     # a PAUSED tick from 30 to the next tick at 45, and a journalled pause from 20 to 40
     ticks = [tick(0, 1), tick(30, 31, "PAUSED", "github_limit"), tick(45, 46)]
-    spans = history.pause_spans([line(20, "start"), line(40, "lift")])
+    spans = host_pauses.pause_spans([line(20, "start"), line(40, "lift")])
     window = chart.Window(at(0), at(100), None)
     found = chart.totals(chart.Gate("o/r", ticks, {}, True, spans), window)
     assert found.shares["paused"] == 25  # 20 to 45, not 15 + 20
@@ -193,7 +196,7 @@ def test_s115_10_a_pause_over_a_paused_tick_counts_once_in_the_paused_share() ->
 
 
 def test_s115_10_a_pause_counts_in_the_fleet_rows_and_the_heatmap_totals() -> None:
-    spans = history.pause_spans([line(10, "start"), line(40, "lift")])
+    spans = host_pauses.pause_spans([line(10, "start"), line(40, "lift")])
     gate = chart.Gate("o/r", [tick(0, 1)], {}, True, spans)
     assert chart.totals(gate, chart.Window(at(0), at(100), None)).shares["paused"] == 30
     heatmap = chart.Window(at(0), at(3 * 24 * 60), None)
@@ -288,5 +291,6 @@ def test_s115_11_a_malformed_journal_fails_the_history(repo: Checkout, tmp_path:
     host, environ = _journal_for(tmp_path)
     host.mkdir(parents=True)
     (host / history.PAUSES).write_text("{}\n", encoding="utf-8")
-    with pytest.raises(ReleaseError, match="line 1 is malformed"):
-        main(["--repo", str(repo.root / GATE), "history"], now=at(60), environ=environ)
+    assert re.search(
+        "line 1 is malformed", refused(["--repo", str(repo.root / GATE), "history"], now=at(60), environ=environ)
+    )

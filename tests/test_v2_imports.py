@@ -78,6 +78,33 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         " key. Removed by 4.6, with the old reader",
     ),
     (
+        "shipmill.commands.states",
+        "shipmill.findings",
+        ("ISSUES", "TRIAGE_STATE"),
+        "the watch row's vocabulary, by which `states` names an item's row; slice 17 moves it to"
+        " `domain.watch_row` (S-169-28). Removed by 4.1, the watch",
+    ),
+    (
+        "shipmill.commands.states",
+        "shipmill.walk",
+        ("TIERS",),
+        "the walk's tiers, whose sixth lists the kinds `states` prints a row for (S-129-8). Removed by 4.3, the gate",
+    ),
+    (
+        "shipmill.store.gates",
+        "shipmill.launchd",
+        ("gate_repos", "loaded", "read_job"),
+        "the host's gate jobs, read from their plists as `launchd install` writes them; it imports no gate."
+        " Removed by 4.5, with setup's `launchd`",
+    ),
+    (
+        "shipmill.commands.states",
+        "shipmill.snapshot",
+        ("SNAPSHOT", "TIER_6_KEYS", "state_counts"),
+        "the readings the gate's snapshot.json keeps, one sample for a gate whose ticks kept no states (S-129-5),"
+        " imported inside the function that needs it. Removed by 4.3, with the gate's snapshot",
+    ),
+    (
         "shipmill.commands.entry",
         "shipmill.cli",
         (),
@@ -99,7 +126,7 @@ RE_ALLOWED: tuple[tuple[str, str], ...] = (
     (
         "shipmill.forge.gh_output",
         "gh's and GitHub's text: a rate limit, a transient failure, a status line, and the words of a gh"
-        " call the budget and the kinds read, an endpoint and a bucket's name (F-9)",
+        " call the budget and the kinds read, an endpoint (F-9)",
     ),
     *(
         (

@@ -47,7 +47,7 @@ class View[T]:
     - `exits`: the exit code of each outcome, 0 when none is declared
     - `bare`: the one field printed as it is, a shell value or a document, unless `--json` is given
     - `stream`: the command returns results one after another: a JSON line each off a terminal, a
-      text line each on one
+      text line each on one, or the lines of its `exception`
     - `rows`: a list printed one line per row, after `text`'s lines"""
 
     model: type[T]
@@ -62,7 +62,7 @@ class View[T]:
         if not dataclasses.is_dataclass(self.model):
             raise TypeError(f"a view's model is a dataclass of fields, not {self.model!r}")
         forms = [name for name in ("exception", "bare", "rows") if getattr(self, name) is not None]
-        forms += ["stream"] if self.stream else []
+        forms += ["stream"] if self.stream and self.exception is None else []
         if len(forms) > 1:
             raise TypeError(f"{self._name}'s view declares one text form, not {forms}")
         if self.bare is not None and self.text:

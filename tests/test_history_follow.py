@@ -3,6 +3,7 @@ the journals gain, each once, until SIGINT or SIGTERM; `history` and `--waits` p
 
 import datetime as dt
 import json
+import re
 import signal
 from collections.abc import Callable
 from pathlib import Path
@@ -10,9 +11,9 @@ from pathlib import Path
 import pytest
 
 from shipmill import history
-from shipmill.cli import main
-from shipmill.errors import ReleaseError
+from shipmill.commands import history as command
 
+from .host_commands import main, refused
 from .test_gate_prune import GATE, REPO, repo
 from .test_history import gate_state, launch_line, own_state, quiet
 from .test_history_waits import fleet_home, seed_waits, waits_args
@@ -37,10 +38,10 @@ def session_end(session: str = SESSION, launched: dt.datetime = NOW + 5 * MINUTE
     )
 
 
-def paced(*steps: Step) -> tuple[history.Pace, list[float]]:
+def paced(*steps: Step) -> tuple[command.Pace, list[float]]:
     """A pace whose sleep runs the next step at once instead of waiting, and once the steps are
     done calls the SIGTERM handler --follow installed, as the signal would"""
-    stop = history.Stop()
+    stop = command.Stop()
     left = list(steps)
     slept: list[float] = []
 
@@ -53,7 +54,7 @@ def paced(*steps: Step) -> tuple[history.Pace, list[float]]:
         assert callable(handler)
         handler(signal.SIGTERM, None)
 
-    return history.Pace(sleep, stop), slept
+    return command.Pace(sleep, stop), slept
 
 
 def follow_args(c: Checkout, *more: str) -> list[str]:
@@ -94,7 +95,7 @@ def test_s138_7_follow_prints_the_history_then_each_new_tick_and_session_end_onc
         "09:42 session abcdef01 ended after 22 min, ok, $15.70: Landed #2522",
         "09:35-09:35 QUIET no change",
     ]
-    assert set(slept) == {history.POLL}  # one look a second
+    assert set(slept) == {command.POLL}  # one look a second
     assert (signal.getsignal(signal.SIGINT), signal.getsignal(signal.SIGTERM)) == handlers  # put back
     assert sorted(p.name for p in state.iterdir()) == before  # it wrote nothing of its own
 
@@ -116,7 +117,7 @@ def test_s138_7_sigint_stops_it_with_exit_0(repo: Checkout, capsys: pytest.Captu
 
     pace, slept = paced(interrupt, lambda: pytest.fail("it looked again after SIGINT"))
     assert main(follow_args(repo), now=NOW + MINUTE, environ=own_state(repo.root), pace=pace) == 0
-    assert slept == [history.POLL]
+    assert slept == [command.POLL]
     assert capsys.readouterr().out == "no tick recorded in that time\n"
 
 
@@ -131,10 +132,10 @@ def test_s138_7_json_prints_one_object_per_line(repo: Checkout, capsys: pytest.C
     pace, _ = paced(launch)
     assert main(follow_args(repo, "--json"), now=NOW + MINUTE, environ=own_state(repo.root), pace=pace) == 0
     found = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
-    assert [list(o) for o in found] == [["tick"], ["tick"], ["session_end"]]
+    assert [list(o) for o in found] == [["ok", "command", "repo", key] for key in ("tick", "tick", "session_end")]
     assert found[0]["tick"]["at"] == NOW.isoformat()
     assert found[1]["tick"]["session"] == SESSION and found[1]["tick"]["session_end"]["summary"] == "Landed #2522"
-    assert found[2]["session_end"] == session_end().record()
+    assert found[2]["session_end"] == session_end().record() | {"unpushed": None}
 
 
 def test_s138_7_fleet_starts_each_line_with_its_repo(
@@ -163,8 +164,10 @@ def test_s138_7_fleet_with_no_gate_job_fails_instead_of_following_nothing(tmp_pa
     home = tmp_path / "home"
     (home / "Library" / "LaunchAgents").mkdir(parents=True)
     pace, slept = paced(lambda: pytest.fail("it followed no journal"))
-    with pytest.raises(ReleaseError, match="--fleet found no gate job on this host to follow"):
-        main(["history", "--follow", "--fleet"], home=home, now=NOW, environ=own_state(tmp_path), pace=pace)
+    assert re.search(
+        "--fleet found no gate job on this host to follow",
+        refused(["history", "--follow", "--fleet"], home=home, now=NOW, environ=own_state(tmp_path), pace=pace),
+    )
     assert slept == []
 
 
@@ -177,8 +180,9 @@ def test_s138_7_a_malformed_line_while_following_fails_naming_it(repo: Checkout)
             handle.write("not json\n")
 
     pace, _ = paced(garble)
-    with pytest.raises(ReleaseError, match="line 2 is malformed"):
-        main(follow_args(repo), now=NOW + MINUTE, environ=own_state(repo.root), pace=pace)
+    assert re.search(
+        "line 2 is malformed", refused(follow_args(repo), now=NOW + MINUTE, environ=own_state(repo.root), pace=pace)
+    )
 
 
 # -- S-138-8: --follow takes no --chart, --waits or --until ---------------------------------------
@@ -192,8 +196,10 @@ def test_s138_8_follow_refuses_chart_waits_and_until_naming_both(
 ) -> None:
     pace, slept = paced()
     args = [part if part != "x.svg" else str(tmp_path / "x.svg") for part in more]
-    with pytest.raises(ReleaseError, match=f"--follow .* {flag}:"):
-        main(follow_args(repo, *args), now=NOW + MINUTE, environ=own_state(repo.root), pace=pace)
+    assert re.search(
+        f"--follow .* {flag}:",
+        refused(follow_args(repo, *args), now=NOW + MINUTE, environ=own_state(repo.root), pace=pace),
+    )
     assert slept == [] and not (tmp_path / "x.svg").exists()
 
 
@@ -229,13 +235,13 @@ def test_s138_9_waits_prints_utc(repo: Checkout, capsys: pytest.CaptureFixture[s
 def test_s138_9_since_reads_today_and_a_date_as_utc_midnight_and_the_chart_as_local() -> None:
     midnight = dt.datetime(2026, 12, 1, tzinfo=dt.UTC)
     late = dt.datetime(2026, 12, 1, 23, 30, tzinfo=dt.timezone(dt.timedelta(hours=-5)))  # 04:30 UTC on the 2nd
-    assert history.since_of("today", NOW) == midnight
-    assert history.since_of("today", late) == midnight + dt.timedelta(days=1)
-    assert history.since_of("2026-12-01", late, "--until") == midnight
+    assert command.since_of("today", NOW) == midnight
+    assert command.since_of("today", late) == midnight + dt.timedelta(days=1)
+    assert command.since_of("2026-12-01", late, "--until") == midnight
     here = NOW.astimezone()
     local = here.replace(hour=0, minute=0, second=0, microsecond=0)
-    assert history.since_of("today", NOW, local=True) == local
-    assert history.since_of("2026-12-01", NOW, local=True) == dt.datetime(2026, 12, 1, tzinfo=here.tzinfo)
+    assert command.since_of("today", NOW, local=True) == local
+    assert command.since_of("2026-12-01", NOW, local=True) == dt.datetime(2026, 12, 1, tzinfo=here.tzinfo)
 
 
 def test_s138_9_the_chart_keeps_the_local_midnight(repo: Checkout, tmp_path: Path) -> None:

@@ -1,7 +1,7 @@
 """Spec 166, F-9: forge's reading of gh's and GitHub's text with `re`, the one forge module on
 `RE_ALLOWED`: gh's error text (a transient failure, a client error, a rate limit), the status
 line `gh api --include` prints, the lines shipmill's own budget says, and the words of a gh call
-the budget and the kinds read (an endpoint, a bucket's name). Each pattern is lifted as it was
+the budget and the kinds read (an endpoint). Each pattern is lifted as it was
 from `scripts/gh_call.py`, `github_budget.py`, `gh_kind.py` and `app_gh.py`"""
 
 import re
@@ -29,9 +29,8 @@ PRIMARY = re.compile(r"API rate limit (?:already )?exceeded", re.IGNORECASE)
 SECONDARY = re.compile(r"secondary rate limit", re.IGNORECASE)
 HTTP_STATUS = re.compile(r"\bHTTP (\d{3})\b")  # the status gh names in its error
 
-# -- a gh call's words: a bucket's name, and the endpoints the kinds read ------------------------
+# -- a gh call's words: the endpoints the kinds read -----------------------------------------------
 
-BUCKET = re.compile(r"host|app-[1-9][0-9]*-[a-z0-9](?:[a-z0-9_-]*[a-z0-9])?")  # EMU owners carry `_`
 MERGE = re.compile(r"repos/([^/]+/[^/]+)/pulls/(\d+)/merge")
 API_HOST = re.compile(r"^https?://api\.github\.com/", re.IGNORECASE)
 # `gh api` POST endpoints that create a comment, an issue, or a pull request, and the one POST

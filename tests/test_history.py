@@ -12,7 +12,8 @@ from pathlib import Path
 import pytest
 
 from shipmill import history
-from shipmill.cli import main, stamped
+from shipmill.cli import stamped
+from shipmill.commands import history as command
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
 from shipmill.gate import (
@@ -31,6 +32,7 @@ from shipmill.launchd import label
 from shipmill.status import parse_job
 from shipmill.walk import HANDED
 
+from .host_commands import main
 from .test_gate import ISSUES, FakeClaude
 from .test_gate_prune import GATE, REPO, repo, tick
 from .test_ship_watch import SCRIPT
@@ -384,7 +386,7 @@ def test_s113_6_a_journal_line_with_malformed_findings_fails_naming_it(tmp_path:
     bad = launch_line("abc", NOW) | {"findings": [{"kind": "PRS_OPEN", "numbers": ["8"]}]}
     history.append(tmp_path / history.TICKS, bad)
     with pytest.raises(ReleaseError, match="line 1 is malformed"):
-        history.read(tmp_path, NOW)
+        command.entries(tmp_path, NOW)
 
 
 def test_s113_6_since_leaves_out_older_ticks_and_json_is_one_object(
@@ -423,16 +425,16 @@ def test_s113_6_fleet_reads_every_gate_jobs_journal(
 
 def test_s113_6_an_unknown_since_is_refused() -> None:
     with pytest.raises(ReleaseError, match="today, <N>h, <N>d"):
-        history.since_of("yesterday", NOW)
-    assert history.since_of("2h", NOW) == NOW - dt.timedelta(hours=2)
-    assert history.since_of("7d", NOW) == NOW - dt.timedelta(days=7)
-    assert history.since_of("today", NOW) <= NOW
+        command.since_of("yesterday", NOW)
+    assert command.since_of("2h", NOW) == NOW - dt.timedelta(hours=2)
+    assert command.since_of("7d", NOW) == NOW - dt.timedelta(days=7)
+    assert command.since_of("today", NOW) <= NOW
 
 
 def test_s113_6_a_malformed_journal_line_fails_naming_it(tmp_path: Path) -> None:
     (tmp_path / history.TICKS).write_text('{"at": "2026-12-01T09:00:00+00:00"}\n', encoding="utf-8")
     with pytest.raises(ReleaseError, match="line 1 is malformed"):
-        history.read(tmp_path, NOW)
+        command.entries(tmp_path, NOW)
 
 
 # -- S-113-7: the text log ----------------------------------------------------------------------

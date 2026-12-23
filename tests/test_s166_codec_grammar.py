@@ -79,13 +79,13 @@ def test_s166_9_model_names_each_pattern_from_the_grammar(name: str) -> None:
 
 def test_s166_9_repo_name_is_the_grammars() -> None:
     """S-166-9 (R-7): `RepoName` is `domain.grammar`'s; `deprecations_report` imports it back and
-    `state_counts` and `cli` import it from there, and it reads owner/name as before"""
+    `commands.states` and `cli` import it from there, and it reads owner/name as before"""
     assert deprecations_report.RepoName is grammar.RepoName
     assert grammar.RepoName("Acme/App").key == "acme/app"
     for bad in ("acme", "acme/..", "-acme/app", "acme/app\n", "acme/app/x"):
         with pytest.raises(ReleaseError, match="a repo is owner/name"):
             grammar.RepoName(bad)
-    for module in ("cli.py", "state_counts.py"):
+    for module in ("cli.py", "commands/states.py"):
         found = {imp.target for imp in imports(SRC, SRC / module) if "RepoName" in imp.names}
         assert found == {"shipmill.domain.grammar"}, module
     assert "deprecations_report.RepoName" not in (SRC / "cli.py").read_text(encoding="utf-8")

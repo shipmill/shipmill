@@ -4,7 +4,7 @@ section 1.2 with its window, hosts and repo set, and a verdict for every row no 
 import re
 from pathlib import Path
 
-from shipmill import state_counts
+from shipmill.domain import state_counts
 
 DOC = Path(__file__).resolve().parents[1] / "docs" / "state-model.md"
 HEADING = "#### How often each state is read and handed (spec 129)"

@@ -55,7 +55,7 @@ The reference to an item:
 | `model.ItemRef` | the one reference (spec 153): `repo`, `number`, refused outside `owner/name` and below 1; equality, hash and order by `key`, the repo `casefold()`ed; `parse(text, home)` | `chains`, `cli`, `doctor`, `gate`, `item_links`, `item_status`, `link`, `milestones`, `pool`, `status`, `walk` | the same |
 | `model.Kind` | the one item kind (spec 153): `issue`, `pull`, and `goal` for a goal of the direction (S-161-27) | `answer`, `app_gh`, `asking`, `chains`, `github`, `item_list`, `item_status`, `pool`, `spec_open`, `wait` | the same, and `classify`, `moves` |
 | `str` `owner/repo#N` | the same, as text | `watch_state.IdleHand.waits`, `triage_line.Issue.note`, `start.Hold.on`, `wait.WaitRequest.on` | their own modules |
-| `str` brief line or ref | the item a launch was handed, as its brief names it (`NEW #774`), or `#196`, `owner/repo#12` | `gate.Launch.item`, `gate.Running.item`, `gate.LastResult.item`, `history.Launched.item`, `history.TickLine.item`, `history.SessionEnd.item`, `veto.Window.item` | `doctor`, `history_chart`, `planner` |
+| `str` brief line or ref | the item a launch was handed, as its brief names it (`NEW #774`), or `#196`, `owner/repo#12` | `gate.Launch.item`, `gate.Running.item`, `gate.LastResult.item`, `history.Launched.item`, `history.TickLine.item`, `history.SessionEnd.item`, `veto.Window.item` | `doctor`, `domain/gate_chart`, `planner` |
 
 The item as read:
 
@@ -251,7 +251,7 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 | `start.Hand` | the last tick's hand of an issue its walk reads HANDED or RUNNING: `session` (text), `retry`; a third reading of a hand (2.5) | `items_show` | `items_show` |
 | `domain/gate_records.Wait` | `session`, `subject`, `ready`, `source`, `seconds` from ready to start (spec 136) | `history` | `history` |
 | `domain/gate_records.WaitFrom` | which read gave the ready time | `history` | `history` |
-| `history.TimedWait`, `history.WaitReport` | the waits of a window | `history` | `history` |
+| `domain/gate_history.TimedWait`, `domain/gate_history.WaitReport` | the waits of a window | `commands/history` | `views/history` |
 | `walk.ListedMark` | `listed.json`: the last walk that handed nothing from tiers 4 and 6 | `gate`, `walk` | `gate` |
 
 ### 1.8 Claim
@@ -281,8 +281,8 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 | `gate.LiveSessions` | the sessions that count toward `max_sessions` | `gate` | `gate` |
 | `gate.Dead` | a session that ended dead: `session`, `log`, `end`, `credential` | `gate` | `gate` |
 | `gate.Wait`, `gate.Waiting` | a blocked session in `waiting.json`, and what a tick did for it | `gate` | `gate` |
-| `domain/gate_records.SessionEnd` | a line of `sessions.jsonl`: `session`, `item`, `launched`, `ended`, `cost_usd`, `touched` | `history` | `gate`, `history_chart` |
-| `domain/gate_records.Launched` | `session`, `item`, `at`, `start` of a launch | `history` | `history_chart` |
+| `domain/gate_records.SessionEnd` | a line of `sessions.jsonl`: `session`, `item`, `launched`, `ended`, `cost_usd`, `touched` | `history` | `commands/history`, `domain/gate_chart`, `gate` |
+| `domain/gate_records.Launched` | `session`, `item`, `at`, `start` of a launch | `history` | `domain/gate_chart` |
 | `credit.Provenance` | the `session` a merge's commits name and its `origin` (`gate`, `steered`, `hand`) | `credit` | `cli` |
 | `str` session id | `gate_files.Hand.session`, `start.Hand.session`, `model.Detail.session`, `history.Wait.session`, `claim_lease.Holder` | their modules | their modules |
 | `github-pr-triage/pr_gate.PullCommit.sessions` | the `Shipmill-Session` trailers, lowercase | `pr_gate.py` | `pr_gate.py` |
@@ -592,7 +592,7 @@ forms disagree on the type, not on a session's id.
 | `Step` | `plugin_clean.Step` | one install `plugin-clean` removes |
 | `Step` | `gate.PrecheckStep` | what the pre-check needs |
 | `State` | `area_record.State` | an area record's `raised` or `cleared` |
-| `State` | `history_chart.State`, `history_chart.Mark`, `history_chart.Segment` | the gate's activity on the history chart |
+| `State` | `domain/gate_chart.State`, `domain/gate_chart.Mark`, `domain/gate_chart.Segment` | the gate's activity on the history chart |
 | `State` | `gate.StateScripts`, `gate.StateRead`, `gate.WatchState` | how the gate runs and reads the state scripts |
 | `GateState` | `status.GateState` (an enum: `on`, `off`, ...) | the gate's own health, not an item's state |
 | `State` | `github.DeploymentState`, `github.DeploymentStatus`, `github.RunState` | a deployment's and a workflow run's state |
@@ -864,8 +864,7 @@ the issue that splits it.
 | `github_budget` | Adapter | the host's budget per GitHub rate limit (spec 114); `forge.budget` since spec 166, this module its entry point and the state folder's reader |
 | `gitrepo` | Adapter | the git operations on a checkout |
 | `handoff_close` | Guardrails | refuses `shipmill gh issue close` over a person's open sub-issue (#1313) |
-| `history` | Reconciler | the gate's journals of ticks and sessions (spec 113) |
-| `history_chart` | Adapter | a report: the gate's load as an SVG (spec 115) |
+| `history` | Reconciler | the gate's side of its journals of ticks and sessions (spec 113); `commands/history` reads them |
 | `hooks` | Guardrails | the delivery hooks' self-test (spec 026) |
 | `host_pause` | Reconciler | the host's pause on a rate limit or a full disk (spec 095) |
 | `init` | Adapter | setup: writes a starting policy and workflow |
@@ -923,7 +922,6 @@ the issue that splits it.
 | `snapshot` | Reconciler | what the launching walk read, handed to its session (spec 103) |
 | `spec_open` | Operations | `spec open`: every check before the first write (spec 053) |
 | `stamp` | Operations | writes a release into a checkout |
-| `state_counts` | Adapter | a report: how often each triage state is read and handed (spec 129) |
 | `status` | Mixed: Adapter and Model, #2648 | `shipmill status`'s report, with its own item and pull request records (`status.Issue`, `status.Pull`) |
 | `tick_read` | Adapter | the tick's read-only token (spec 093) |
 | `ticks` | Adapter | the release workflow's scheduled ticks, from the policy (spec 015) |

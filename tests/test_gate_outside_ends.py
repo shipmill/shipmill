@@ -11,8 +11,8 @@ from typing import Any
 
 import pytest
 
-from shipmill import history
 from shipmill.agents import Mode
+from shipmill.commands import history as command
 from shipmill.errors import ReleaseError
 from shipmill.gate import (
     DEAD_STREAK,
@@ -712,8 +712,8 @@ def test_s095_9_the_tick_and_history_name_a_no_github_end_as_a_dead_end_with_its
     assert hand["ended"] == "no_github" and "idle" not in hand  # recorded, and never idle
     state = state_dir(checkout)
     history_step(state, TickRecord(at, decision.action.value, decision.reason, None, None), at, decision, None)
-    (entry,) = [e for e in history.read(state, at) if e.tick.action == "SESSION_DEAD"]
-    assert "never reached GitHub" in entry.line() and entry.line().endswith(f"; fix: {fix}")
+    (entry,) = [e for e in command.entries(state, at) if e.tick.action == "SESSION_DEAD"]
+    assert "never reached GitHub" in entry.lines()[0] and entry.lines()[0].endswith(f"; fix: {fix}")
 
 
 NO_GITHUB_FIX = (
