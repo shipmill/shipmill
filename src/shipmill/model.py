@@ -12,15 +12,10 @@ is compared, case-blind as GitHub compares it.
 Spec 166 section 4: phase 4.0 splits it by concept into `domain/` (build 2: the codec, the grammar,
 the references and the author; build 3: the item, its facts and changes, kind, label, holder,
 state, step, link, the walk, the read path and the verdicts; build 4: the goal and its typed end,
-the direction's reads, the goal's state and the item graph), and it imports each moved name back
-as the same object, so no importer changes. The land window's one rule stays here, the one place
-that builds its `queued:` line (S-159-17), until spec 166 places it.
+the direction's reads, the goal's state and the item graph; #3336: the land window's one rule,
+S-159-17), and it imports each moved name back as the same object, so no importer changes. It
+declares nothing of its own.
 """
-
-import datetime as dt
-from collections.abc import Sequence
-from dataclasses import dataclass
-from enum import StrEnum
 
 from shipmill.domain.author import Association as Association
 from shipmill.domain.author import Author as Author
@@ -173,44 +168,7 @@ from shipmill.domain.walk import derive as derive
 from shipmill.domain.walk import lapsed as lapsed
 from shipmill.domain.walk import links as links
 from shipmill.domain.walk import next_of as next_of
-
-
-@dataclass(frozen=True, slots=True)
-class WindowNow:
-    """Spec 056: the land window as one reader sees it at its clock: its zone, open or not, the
-    next opening when closed, and when the spacing lets the next held merge through, each in the
-    window's zone"""
-
-    timezone: str
-    open: bool
-    opens: dt.datetime | None
-    next_merge: dt.datetime
-
-
-class Hold(StrEnum):
-    """Why the land window holds a READY pull request"""
-
-    CLOSED = "closed"  # S-056-4
-    SPACING = "spacing"  # S-056-5
-
-
-@dataclass(frozen=True, slots=True)
-class QueuedLine:
-    hold: Hold
-    text: str
-
-
-def queued(window: WindowNow, held: Sequence[str], now: dt.datetime) -> tuple[QueuedLine, ...]:
-    """S-159-17, spec 056: the one window rule. The `queued:` line of a READY pull request with
-    held labels at now, which makes it QUEUED: while the window is closed, and while it is open
-    and the spacing's next held merge is later than now; none when nothing holds it, and it reads
-    READY. `pr_gate.py`'s window step and every reader of a stored verdict apply it"""
-    if not held:
-        return ()
-    if not window.open:
-        opens = "doesn't open within a week" if window.opens is None else f"opens {window.opens:%Y-%m-%d %H:%M}"
-        return (QueuedLine(Hold.CLOSED, f"held by the land window ({', '.join(held)}); {opens} {window.timezone}"),)
-    if window.next_merge > now:
-        spacing = f"spacing: the next held merge after {window.next_merge:%H:%M} {window.timezone}"
-        return (QueuedLine(Hold.SPACING, spacing),)
-    return ()
+from shipmill.domain.window import Hold as Hold
+from shipmill.domain.window import QueuedLine as QueuedLine
+from shipmill.domain.window import WindowNow as WindowNow
+from shipmill.domain.window import queued as queued

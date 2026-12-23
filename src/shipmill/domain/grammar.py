@@ -1,6 +1,7 @@
 """Spec 166, M-2 and R-7: the grammar of the short texts `domain` reads, each a pattern matched
 whole: an item's reference, an owner/name, a goal's and a non-goal's id, a login, a commit's SHA,
-GitHub's time stamp, a marker key's whole number, time and date, a config upgrade's id. The one
+GitHub's time stamp, a marker key's whole number, time and date, a config upgrade's id, and the
+label registry's color, config section and key, spec number and placeholder. The one
 `domain` module besides the marker codec (`domain.codec`) and the claim message (`domain.claim`)
 that imports `re` (`tests/test_v2_imports.py`, RE_ALLOWED); `model.py` imports each back.
 """
@@ -57,6 +58,13 @@ COMMENT_ID = re.compile(NUMBER)  # a comment's databaseId
 WHOLE = re.compile(rf"0|{NUMBER}")
 TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+# The label registry's (spec 128, `domain.label_registry`): a label's color, the config section and
+# key that name a label, a spec's number, and the one placeholder of a prefix's description
+LABEL_COLOR = re.compile(r"[0-9a-f]{6}")
+CONFIG_SECTION = re.compile(r"[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*")
+CONFIG_KEY = re.compile(r"[a-z][a-z0-9_]*")
+SPEC_NUMBER = re.compile(r"[0-9]{3}")
+LABEL_PLACEHOLDER = re.compile(r"\{[^}]*\}")
 # owner/name, as github-ship-watch's fleet.py checks it: a name isn't only dots (R-7)
 OWNER_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]*/(?!\.+$)[A-Za-z0-9._-]+$")
 

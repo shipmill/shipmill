@@ -20,7 +20,7 @@ With one declaration per concept, a reader can't disagree with another about wha
 only fail to read it. A rebuild from a new architecture was declined (#2646, "Considered and
 declined"): shipmill ships almost daily on many repos, and much of the code's shape records
 real incidents (D-35, D-56). So the Foundation grows one concept at a time, the way spec 127
-(one state table) and spec 128 (one label registry, `label_registry.py`) moved theirs.
+(one state table) and spec 128 (one label registry, `domain/label_registry.py`) moved theirs.
 
 ## The layers
 

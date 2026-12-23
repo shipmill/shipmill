@@ -877,10 +877,10 @@ def test_s159_17_model_queued_is_the_one_window_rule() -> None:
     )
     calls = {ast.unparse(c.func) for c in ast.walk(method) if isinstance(c, ast.Call)}
     assert "model.queued" in calls
-    for path in source_tree.files():  # the queued: line is built in model.py alone
+    for path in source_tree.files():  # the queued: line is built in domain/window.py alone (spec 166)
         built = [
             n
             for n in source_tree.nodes(path)
             if isinstance(n, ast.JoinedStr) and "held by the land window (" in ast.unparse(n)
         ]
-        assert bool(built) == (path.name == "model.py"), path.name
+        assert bool(built) == (path == SRC / "domain" / "window.py"), path.name
