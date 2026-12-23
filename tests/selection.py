@@ -17,8 +17,12 @@ commit against the checked-out commit, and keeps a test when one of six rules ho
 The full suite runs instead, naming its cause, for the harness, the dependencies and the CI
 workflows, a .py file outside the measured folders and tests/, and a map that is missing,
 of another format, unparsable, or not at an ancestor of the checked-out commit. --shard then
-splits the kept tests as before. Git runs on the checkout given (D-208: a test passes its own)"""
+splits the kept tests as before. Git runs on the checkout given (D-208: a test passes its own).
 
+On a push to main whose pytest step failed, `python -m tests.selection miss` reads the map saved
+for the commit's parent and names each failed test the selection would have left out (section 3)"""
+
+import argparse
 import ast
 import bisect
 import gc
@@ -29,6 +33,7 @@ import posixpath
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import zlib
 from collections import defaultdict
@@ -1005,6 +1010,61 @@ def module_level(source: str | None, changed_lines: set[int]) -> tuple[set[str],
     return names, nameless
 
 
+# --- a selection miss (spec 164 section 3)
+
+MISS = "selection miss"
+NO_MISS = "no selection miss"
+LAST_FAILED = Path(".pytest_cache/v/cache/lastfailed")  # where pytest's cache keeps the run's failures
+
+
+def misses(
+    map_path: Path, parent: str, failed: Sequence[str], checkout: Checkout, layout: Layout = SHIPMILL
+) -> list[str]:
+    """What a failed run on main prints (S-164-17): `selection miss: <test id>` for each failed test
+    the selection from parent's map to the checked-out commit would have left out, else `no
+    selection miss`; `selection miss: unknown, ...` when parent has no usable map. A diff that runs
+    the full suite leaves nothing out"""
+    if not map_path.is_file():
+        return [f"{MISS}: unknown, no map for {parent}"]
+    try:
+        found = load(map_path)
+        if found.commit != parent:
+            raise Unusable(f"the map restored is of {found.commit}, not of {parent}")
+        try:
+            chosen = Selector(found, changes(checkout, found.commit), failed, checkout, layout).run(1)
+        except (KeyError, IndexError, TypeError, AttributeError, ValueError) as e:
+            raise Unusable(f"the map doesn't parse: {e!r}") from e
+    except Unusable as e:
+        return [f"{MISS}: unknown, {e}"]
+    left = [nodeid for nodeid in dict.fromkeys(failed) if nodeid not in chosen.kept]
+    return [f"{MISS}: {nodeid}" for nodeid in left] or [NO_MISS]
+
+
+def last_failed(path: Path) -> list[str]:
+    """The test ids pytest's cache recorded as failed, in its order; none when it recorded none"""
+    try:
+        recorded = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return []
+    return [str(nodeid) for nodeid in recorded] if isinstance(recorded, dict) else []
+
+
+def main(argv: Sequence[str] | None = None, root: Path = testmap.ROOT) -> int:
+    parser = argparse.ArgumentParser(prog="python -m tests.selection", description="Test selection (spec 164)")
+    commands = parser.add_subparsers(dest="command", required=True)
+    missed = commands.add_parser("miss", help="name each failed test the selection from the parent's map left out")
+    missed.add_argument("--parent", required=True, help="the checked-out commit's parent, the map's commit")
+    missed.add_argument(
+        "--failed", type=Path, default=None, help=f"pytest's record of the failed tests (default: {LAST_FAILED})"
+    )
+    missed.add_argument("map", type=Path, help="the map restored for the parent")
+    args = parser.parse_args(argv)
+    failed = last_failed(args.failed if args.failed is not None else root / LAST_FAILED)
+    for line in misses(args.map, args.parent, failed, Checkout(root)):
+        print(line)
+    return 0
+
+
 # --- the pytest plugin
 
 
@@ -1121,3 +1181,7 @@ class Plugin:
     def pytest_unconfigure(self, config: pytest.Config) -> None:
         if self.folder is not None:
             shutil.rmtree(self.folder, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
