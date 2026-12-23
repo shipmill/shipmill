@@ -8608,7 +8608,10 @@ def gate_read(
             now = dt.datetime.now(dt.UTC) if args.now is None else args.now
             checked_config(args, repo_dir)
             given = None if known is None else known_of(dict(known), "the change check's read")
-            with triage.failing():  # #3114: input the item rules refuse exits 2, as the triage read's fail
+            # #3114: input the item rules refuse exits 2, as the triage read's fail; D-223: an
+            # outsider by association is asked of the repo's permission read once this run, as
+            # watch_report's run asks
+            with triage.failing(), forge_permission.reading(args.repo):
                 rows = (
                     swept_rows(args, repo_dir, now) if args.sweep else tier_rows(args.tier, args, repo_dir, given, now)
                 )

@@ -7,6 +7,7 @@ author per run, failing closed"""
 import datetime as dt
 import json
 import subprocess
+import sys
 from pathlib import Path
 
 from shipmill import item_facts, veto
@@ -17,8 +18,10 @@ from shipmill.domain.state import trusts
 from shipmill.errors import ReleaseError
 from shipmill.forge import permission
 from shipmill.github import IssueComment
+from shipmill.state import watch
 
 from .test_pr_gate import asked, at, comment, directed, headed, permission_reads, protected, thread
+from .test_sweep_reads import BOT, UPGRADE_GH, opener, upgrade_host
 
 __all__ = ["directed"]  # the fixture test_pr_gate's gate reads its checkout from
 
@@ -205,6 +208,26 @@ def test_3299_runs_leave_in_any_order_and_none_is_left_behind() -> None:
     assert len(outer.ran) == 0 and len(inner.ran) == 1
     with permission.reading("o/r", outer):
         assert author.trusted("NONE", "amy")
+
+
+def test_3299_the_gates_in_process_sweep_trusts_an_opener_with_write_access(tmp_path: Path) -> None:
+    """The gate reads the watch in its process (watch.gate_read, S-148-10), not through the
+    watch's command line: its --trusted-only sweep asks the repo's permission read too, so an
+    upgrade issue opened by a writer whose association reads NONE is pending, as it is to an
+    owner's token"""
+    host = upgrade_host(tmp_path)
+    fakes = host.tmp / "fakes"
+    granting = UPGRADE_GH.replace(
+        "else:\n    sys.exit",
+        'elif "repos/o/r/collaborators/amy/permission" in joined:\n'
+        '    print(json.dumps({"permission": "write"}))\n'
+        "else:\n    sys.exit",
+    )
+    (fakes / "gh").write_text(granting.replace("{python}", sys.executable), encoding="utf-8")
+    host.env["FAKE_OPENERS"] = json.dumps({"50": opener("NONE", "amy")})
+    words = ["o/r", "--repo-dir", str(host.work), "--json", "--sweep", "--trusted-only", "--bot-login", BOT]
+    read = watch.gate_read(words, host.env)
+    assert "UPGRADE_PENDING" in {r.state for r in read.rows}, read
 
 
 def test_3299_a_run_entered_inside_a_run_of_the_same_repo_asks_no_login_again() -> None:
