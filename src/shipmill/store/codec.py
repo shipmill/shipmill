@@ -61,8 +61,9 @@ SCHEMA = 26
 # S-158-31: the version of how a read's facts are extracted (the triage read's issue_facts and
 # pull_facts, the markers they keep), raised by a change to it SCHEMA's fingerprint can't see; a
 # row of another version is read again, the file kept for the version that wrote it; 2 pages an
-# issue's blockedBy and subIssues past 50 and counts its children from totalCount (#3173)
-EXTRACTION = 2
+# issue's blockedBy and subIssues past 50 and counts its children from totalCount (#3173);
+# 3 pages an issue's timelineItems past 50 (#3344)
+EXTRACTION = 3
 
 
 LISTING_VERSION = 1  # D-211: the shape of a kept listing's record, part of its key

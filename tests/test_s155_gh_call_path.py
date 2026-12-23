@@ -360,6 +360,47 @@ def test_s155_7_an_idempotent_write_runs_again_after_a_limit_and_after_each_ambi
     assert (len(gh.calls), gh_waits) == (3, [(5.0, Why.AMBIGUOUS), (15.0, Why.AMBIGUOUS)])
 
 
+@pytest.mark.parametrize("command", [("issue", "close"), ("issue", "reopen"), ("pr", "close"), ("pr", "reopen")])
+@pytest.mark.parametrize(
+    ("flags", "found"),
+    [
+        (["-c", "text"], Kind.ONCE),
+        (["-ctext"], Kind.ONCE),
+        (["-c=text"], Kind.ONCE),
+        (["--comment", "text"], Kind.ONCE),
+        (["--comment=text"], Kind.ONCE),
+        (["-R", "o/r", "-c", "text"], Kind.ONCE),
+        ([], Kind.IDEMPOTENT),
+        (["-R", "o/r"], Kind.IDEMPOTENT),
+        (["-R", "acme/cli"], Kind.IDEMPOTENT),
+        (["-Racme/cli"], Kind.IDEMPOTENT),
+    ],
+)
+def test_3343_a_close_or_reopen_with_a_comment_in_any_form_is_a_once_write(
+    command: tuple[str, str], flags: list[str], found: Kind
+) -> None:
+    assert kind([*command, "5", *flags]) is found
+    assert kind([*command, *flags, "5"]) is found
+
+
+def test_3343_a_comment_behind_another_short_flag_is_read_and_a_reason_is_not_one() -> None:
+    assert kind(["pr", "close", "5", "-dc", "text"]) is Kind.ONCE
+    assert kind(["pr", "close", "5", "-d"]) is Kind.IDEMPOTENT
+    assert kind(["issue", "close", "5", "-r", "completed"]) is Kind.IDEMPOTENT
+    assert kind(["issue", "close", "5", "-rcompleted"]) is Kind.IDEMPOTENT
+
+
+def test_3343_an_edits_short_c_flag_or_value_is_no_comment() -> None:
+    assert kind(["label", "edit", "bug", "-c", "ff0000"]) is Kind.IDEMPOTENT
+    assert kind(["issue", "edit", "5", "--title", "-cool"]) is Kind.IDEMPOTENT
+
+
+def test_3343_a_close_with_a_short_comment_flag_that_fails_ambiguously_runs_once(tmp_path: Path) -> None:
+    gh = Gh([Ran(1, BAD_GATEWAY, "")])
+    through(seeded(tmp_path), gh, ["gh", "issue", "close", "5", "-c", "text"], FakeClock(), Priority.WRITE)
+    assert len(gh.calls) == 1
+
+
 def test_s155_7_a_merge_rerun_answered_405_for_a_pull_merged_at_the_pinned_head_is_done(tmp_path: Path) -> None:
     found, fake = seeded(tmp_path), FakeClock()
     merge = ["gh", "api", "-X", "PUT", "repos/o/r/pulls/7/merge", "-f", "sha=abc"]
@@ -470,6 +511,39 @@ def test_s155_10_a_graphql_cost_without_ratelimit_is_the_drop_in_remaining(tmp_p
     through(found, Gh([Ran(0, "", "{}", 200, headers)]), GRAPHQL_READ, FakeClock())
     (line,) = lines(found)
     assert (line.cost, line.cost_from) == (5, CostFrom.REMAINING)
+
+
+def graphql_headers(remaining: int) -> dict[str, str]:
+    found = {"remaining": str(remaining), "limit": str(LIMIT), "reset": stamp(AN_HOUR), "resource": "graphql"}
+    return {f"x-ratelimit-{name}": value for name, value in found.items()}
+
+
+def test_3347_calls_that_overlap_are_never_charged_the_same_points(tmp_path: Path) -> None:
+    """#3347: a call starts and ends while another's gh runs; the drop is the two calls' own, so
+    the one whose record moved under it has no cost"""
+    found, fake = seeded(tmp_path), FakeClock()
+    inner = Gh([Ran(0, "", "{}", 200, graphql_headers(3997))])
+
+    @dataclass
+    class Outer(Gh):
+        def run(self, argv: Sequence[str], env: Mapping[str, str]) -> Ran:
+            through(found, inner, GRAPHQL_READ, fake)
+            return super().run(argv, env)
+
+    through(found, Outer([Ran(0, "", "{}", 200, graphql_headers(3990))]), GRAPHQL_READ, fake)
+    first, second = lines(found)
+    assert (first.remaining, first.cost, first.cost_from) == (3997, 3, CostFrom.REMAINING)
+    assert (second.remaining, second.cost, second.cost_from) == (3990, None, None)
+
+
+def test_3347_a_stale_record_read_again_is_the_one_the_drop_is_taken_from(tmp_path: Path) -> None:
+    """#3347: what others spent before admission read the record again is not this call's"""
+    found = seeded(tmp_path, read_at=NOW - 2 * STALE)
+    gh = Gh([Ran(0, "", "{}", 200, graphql_headers(2998))])
+    gh.graphql_budget = Budget(3000, LIMIT, AN_HOUR, NOW)
+    through(found, gh, GRAPHQL_READ, FakeClock())
+    (line,) = lines(found)
+    assert (line.cost, line.cost_from) == (2, CostFrom.REMAINING)
 
 
 def test_s155_10_two_threads_leave_whole_lines_and_a_days_first_line_prunes_old_days(tmp_path: Path) -> None:

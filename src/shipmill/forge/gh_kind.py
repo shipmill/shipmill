@@ -28,8 +28,8 @@ class Kind(StrEnum):
         return self is not Kind.READ
 
 
-# gh commands whose every run sets a target state; with --comment they also post one, so they
-# are idempotent only without it
+# gh commands whose every run sets a target state; a close or reopen given a comment also posts
+# it, so it is idempotent only without one (`comments`)
 _SETS = frozenset(
     {
         ("issue", "edit"),
@@ -54,6 +54,19 @@ def has_flag(args: Sequence[str], flag: str) -> bool:
     return any(arg == flag or arg.startswith(f"{flag}=") for arg in head)
 
 
+# The flags of gh's close and reopen that take a value; any other is a switch
+_CLOSE_LONG = frozenset({"--comment", "--duplicate-of", "--reason", "--repo"})
+_CLOSE_SHORT = frozenset("crR")
+
+
+def comments(args: Sequence[str]) -> bool:
+    """#3343: whether a close's or reopen's args (those after the subcommand) give a comment, as
+    `--comment` or `-c` in any form gh reads: its value joined, after `=`, or next, behind other
+    short switches too (`-dc text`)"""
+    _, flags = scan(args, _CLOSE_LONG, _CLOSE_SHORT)
+    return any(name in ("-c", "--comment") for name, _ in flags)
+
+
 def kind(args: Sequence[str]) -> Kind:
     """S-155: the kind of gh's args (those after gh), by spec 155's table"""
     if is_read(args):
@@ -66,8 +79,9 @@ def kind(args: Sequence[str]) -> Kind:
         if pair[1] == "comment" and has_flag(words, "--edit-last"):
             return Kind.IDEMPOTENT
         return Kind.MARKED
-    if pair in _SETS:
-        return Kind.ONCE if has_flag(words, "--comment") else Kind.IDEMPOTENT
+    if pair in _SETS:  # an edit's -c is no comment (`gh label edit -c` is its color)
+        closes = pair[1] in ("close", "reopen")
+        return Kind.ONCE if closes and comments(words[2:]) else Kind.IDEMPOTENT
     if pair == ("label", "create"):
         return Kind.IDEMPOTENT if has_flag(words, "--force") or has_flag(words, "-f") else Kind.ONCE
     if pair == ("pr", "merge"):
