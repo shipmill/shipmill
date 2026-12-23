@@ -7,6 +7,19 @@ bot.
 
 ## [Unreleased]
 
+## [0.386.0] - 2026-12-23
+
+### Changed
+
+- Spec 166's text says what phase 4.0 built: the import test's `ALLOWED` entries, where decision, plan, changelog, environment, the land window's rule and the listing's types are, that `domain.RepoReads` is implemented in phase 4.1, and `product.parse_end`; no criterion changes (#3340)
+- Write the spec for v2 phase 4.1, the reads: which commands move to the core, the pieces they share, and 25 slices that mostly run in parallel (spec 169, D-224) (#3341)
+
+### Fixed
+
+- `[publish] tag_message` and `release_title` are checked when the config is read: a template that can't be formatted with `{name}` and `{version}`, such as `{nme}` or an unclosed `{name`, is refused naming the key, where it failed only after the release commit was pushed (#3345)
+- An `after_stamp` command with an unclosed quote and a `schedule` window whose zone is a path, such as `/UTC` or `../UTC`, are refused as config errors that say what was given and exit 2, where each ended in a bare `ValueError` (#3346)
+- shipmill's own tests no longer read or write the host's real state: each `shipmill history` run takes a state folder of its own, so a host with a real gate pause passes them; the tests that ran gh on the host's budget and call ledger (the decider's `pr create`, the stdin feed, the chain views' permission read and three `doctor` runs) take their own state folder or a stand-in for GitHub; and the factory test no longer pins `CalledProcessError`'s wording, which Python 3.15 changed (#3348)
+
 ## [0.385.0] - 2026-12-23
 
 ### Fixed
@@ -5634,7 +5647,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.385.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.386.0...HEAD
+[0.386.0]: https://github.com/shipmill/shipmill/compare/v0.385.0...v0.386.0
 [0.385.0]: https://github.com/shipmill/shipmill/compare/v0.384.0...v0.385.0
 [0.384.0]: https://github.com/shipmill/shipmill/compare/v0.383.0...v0.384.0
 [0.383.0]: https://github.com/shipmill/shipmill/compare/v0.382.0...v0.383.0
