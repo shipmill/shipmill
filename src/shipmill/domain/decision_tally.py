@@ -90,7 +90,7 @@ class Outcomes:
 
 
 @dataclass(frozen=True, slots=True, order=True)
-class Item:
+class UnzonedItem:
     number: int
     kind: str
 
@@ -113,7 +113,7 @@ class Tally:
     unknown: tuple[UnknownZone, ...]
     unzoned: list[Asked]
     every: list[Asked]
-    unzoned_items: tuple[Item, ...]
+    unzoned_items: tuple[UnzonedItem, ...]
 
 
 def tally(
@@ -130,7 +130,7 @@ def tally(
     unzoned = [Asked() for _ in windows]
     every = [Asked() for _ in windows]
     unknown: list[UnknownZone] = []
-    items: list[Item] = []
+    items: list[UnzonedItem] = []
     for thread in threads:
         read = readings_of(thread.comments, bots)
         for i, comment in enumerate(thread.comments):
@@ -155,7 +155,7 @@ def tally(
                 if zone is None:
                     unzoned[k].add(answered, recommended)
                     if k == 0:
-                        items.append(Item(thread.number, thread.kind))
+                        items.append(UnzonedItem(thread.number, thread.kind))
                 elif zone not in counts[k]:
                     unknown.append(UnknownZone(thread.number, zone, thread.kind))
                 elif kind == "asks":
@@ -316,7 +316,7 @@ class Questions:
 class UnzonedQuestions(Questions):
     """The questions whose marker names no zone, with this week's items"""
 
-    items: tuple[Item, ...]
+    items: tuple[UnzonedItem, ...]
 
 
 @dataclass(frozen=True, slots=True)

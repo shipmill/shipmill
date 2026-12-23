@@ -93,7 +93,7 @@ HOLDS: Mapping[Comparison, Callable[[float, float], bool]] = MappingProxyType(
 
 
 @dataclass(frozen=True, slots=True)
-class Reading:
+class MeasureReading:
     """A goal's status, its value in its metric's unit, and the value as `script metrics` words it"""
 
     status: Status
@@ -109,11 +109,11 @@ def _number(found: Measured, statistic: Statistic) -> float | None:
     return found.p90
 
 
-def reading(measure: Measure | None, report: WeekReport) -> Reading:
+def reading(measure: Measure | None, report: WeekReport) -> MeasureReading:
     """The measure's status in the report's window; a median's or a p90's text is its own part of
     `median 2.4 d, p90 3.0 d`"""
     if measure is None:
-        return Reading(Status.NO_MEASURE, None, None)
+        return MeasureReading(Status.NO_MEASURE, None, None)
     source = SOURCES[measure.metric]
     found = report.measure(source.measure)
     if found.unit.value != measure.unit.value:
@@ -122,13 +122,13 @@ def reading(measure: Measure | None, report: WeekReport) -> Reading:
         )
     value = _number(found, source.statistic)
     if value is None:
-        return Reading(Status.NO_DATA, None, found.text)
+        return MeasureReading(Status.NO_DATA, None, found.text)
     text = found.text
     if measure.unit is Unit.HOURS:
         prefix = "p90 " if source.statistic is Statistic.P90 else "median "
         text = next((part for part in text.split(", ") if part.startswith(prefix)), text)
     met = HOLDS[measure.comparison](value, measure.target)
-    return Reading(Status.MET if met else Status.NOT_MET, value, text)
+    return MeasureReading(Status.MET if met else Status.NOT_MET, value, text)
 
 
 def stage_value(name: str, statistic: Statistic, report: WeekReport) -> float | None:
