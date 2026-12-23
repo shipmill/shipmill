@@ -1,63 +1,16 @@
-"""v2's output model (spec 166 section 9, `docs/v2-architecture.md` section 2's output rule): one
-`View(model, text=(...))` per result type, naming the fields its text shows, one labelled line per
-field, which the generic renderer `present` prints knowing no field (P-1). A result type with no
-view is a test failure.
-
-The graph's view, `GRAPH`, declares a text exception beside section 2's three (P-3, the choice in
-section 11.1, D-220 (7)): the graph prints as the trees of its edges from the root (D-213,
-D-214), lifted here from `present.py`. Its lines are the graph's words as they are; `present`
-escapes each line's control characters as it prints it, as it escapes a field's text.
+"""The item graph's view (spec 166 section 9), `items show`'s: a declared text exception (P-3,
+D-220 (7)). The graph prints as the trees of its edges from the root (D-213, D-214). Its lines are
+the graph's words as they are; `present` escapes each line's control characters as it prints it,
+as it escapes a field's text.
 
 The names of `items show --view`'s graph filters are `domain.graph_filter.ItemGraphFilter`, beside
 `ItemGraph`, so "view" names one thing; this module declares none"""
-
-import dataclasses
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass
-from typing import Any
 
 from shipmill.domain.graph import EdgeType, ItemGraph, Node, Take
 from shipmill.domain.graph_filter import TreeStep, ahead, behind, members, walked
 from shipmill.domain.kind import Kind
 from shipmill.domain.reference import ItemRef
-from shipmill.ops.done import Done
-from shipmill.ops.result import Result
-
-type Lines[T] = Callable[[T, tuple[str, ...]], list[str]]
-"""A text exception: the result and the tree headings the reader asked for, to its text's lines,
-each without its line end and unescaped"""
-
-
-@dataclass(frozen=True)
-class View[T]:
-    """What a person reads of a result type: `text`, the fields its text shows, one labelled line
-    each in this order; or, for a view declaring a text exception, its `exception`'s lines, which
-    read the fields `text` names"""
-
-    model: type[T]
-    text: tuple[str, ...]
-    exception: Lines[T] | None = None
-
-    def __post_init__(self) -> None:
-        if not dataclasses.is_dataclass(self.model):
-            raise TypeError(f"a view's model is a result type, a dataclass, not {self.model!r}")
-        names = [f.name for f in dataclasses.fields(self.model)]
-        if not self.text or len(set(self.text)) != len(self.text):
-            raise TypeError(f"{self.model.__name__}'s view names each field its text shows once, not {self.text!r}")
-        unknown = [name for name in self.text if name not in names]
-        if unknown:
-            raise TypeError(f"{self.model.__name__}'s view names {unknown}, which are none of its fields {names}")
-
-    @staticmethod
-    def of(answer: object) -> View[Any]:
-        """The view of answer's own type; a TypeError naming the type when it has none"""
-        found = VIEWS.get(type(answer))
-        if found is None:
-            raise TypeError(f"a {type(answer).__name__} has no view: views.py declares one per result type")
-        return found
-
-
-# -- spec 162 section 5: the graph as text, the graph view's declared exception (P-3)
+from shipmill.views.base import View
 
 
 def none_or(value: str | None) -> str:
@@ -160,16 +113,7 @@ def take_lines(take: Take, root: ItemRef) -> list[str]:
     return printed
 
 
-# -- one view per result type
-
 GRAPH = View(ItemGraph, text=("root", "nodes", "edges", "detail"), exception=graph_lines)
 """`items show`'s answer: the trees of the graph's edges, a declared text exception (P-3)"""
 
-RESULT = View(Result, text=("command", "refusals"))
-"""v2's base result (O-1): its command and the refusals that stopped it"""
-
-DONE = View(Done, text=("touched", "wrote"))
-"""An operation's result (O-3): what it wrote on and its writes"""
-
-VIEWS: Mapping[type, View[Any]] = {view.model: view for view in (GRAPH, RESULT, DONE)}
-"""Each result type's one view"""
+VIEWS = (GRAPH,)

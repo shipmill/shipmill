@@ -4,16 +4,18 @@ reader of a stored refusal, lifted from `operations.py`, which imports each back
 
 import dataclasses
 import datetime as dt
-import io
 import json
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 import pytest
 
-from shipmill import cli, commands, items_show, operations, ops
+from shipmill import items_show, operations, ops
 from shipmill.domain import ShipmillError
 from shipmill.model import ItemRef, StoredRefusal, StoredVerdict
 from shipmill.ops import stored
+from shipmill.ops.result import internal, refused
+
+from .moved_commands import moved
 
 T0 = dt.datetime(2026, 12, 15, 9, 0, tzinfo=dt.UTC)
 
@@ -21,17 +23,12 @@ REPO = "demo/app"
 
 
 def routed(
-    command: commands.Command, argv: Sequence[str] = ("ship", "it", "--now")
+    run: Callable[[Sequence[str]], ops.Result], argv: Sequence[str] = ("ship", "it", "--now")
 ) -> tuple[int, dict[str, object], str]:
-    """Run command as the moved command `ship it` through `cli.route`: its exit code, the JSON it
+    """run as the moved command `ship it` through `entry.route`: its exit code, the JSON it
     printed on stdout and what it printed on stderr; the old parser must not run"""
-    out, err = io.StringIO(), io.StringIO()
-
-    def old(given: list[str]) -> int:
-        raise AssertionError(f"the old parser ran on {given}")
-
-    code = cli.route(list(argv), {("ship", "it"): command}, old, out, err)
-    return code, json.loads(out.getvalue()), err.getvalue()
+    ran = moved({("ship", "it"): run}, argv)
+    return ran.code, json.loads(ran.out), ran.err
 
 
 def test_s166_12_code_has_internal_and_failed_and_the_old_names_are_ops_names() -> None:
@@ -62,7 +59,7 @@ def test_s166_12_an_unexpected_exception_renders_internal_and_exits_1() -> None:
     """S-166-12: a moved command that raises anything but a `ShipmillError` prints the refusal
     object with the one refusal `INTERNAL`, its traceback on stderr, and exits 1"""
 
-    def broken(rest: Sequence[str]) -> int:
+    def broken(rest: Sequence[str]) -> ops.Result:
         raise KeyError("missing")
 
     code, printed, err = routed(broken)
@@ -94,7 +91,7 @@ def test_s166_12_a_failed_read_is_a_refusal_and_exits_2(
     """S-166-12: `FAILED`, raised as a `Refused` or read from a plain `ShipmillError` as
     `operations.failure` reads it, exits 2"""
 
-    def failing(rest: Sequence[str]) -> int:
+    def failing(rest: Sequence[str]) -> ops.Result:
         raise raised
 
     found, printed, _ = routed(failing)
@@ -107,14 +104,14 @@ def test_s166_13_a_refusal_of_a_moved_command_renders_the_refusal_object_and_exi
     `{"ok": false, "command": ..., "refusals": [{"code", "rule", "message", "fix"}]}` and exits
     2, every refusal in order with its rule source, a narrower one when it names one"""
 
-    def refusing(rest: Sequence[str]) -> int:
+    def refusing(rest: Sequence[str]) -> ops.Result:
         assert list(rest) == ["--now"]
         ops.collect(
             ops.Refusal(ops.Code.MENTION, "the text mentions `@amy`", "write it in a code span"),
             None,
             ops.Refusal(ops.Code.ZONE_ASK, "the zone asks", None, ops.Next.MAINTAINER, rule="S-048-2"),
         )
-        return 0
+        return ops.Result("ship it")
 
     code, printed, _ = routed(refusing)
     assert code == 2
@@ -133,28 +130,28 @@ def test_s166_13_a_refusal_of_a_moved_command_renders_the_refusal_object_and_exi
     }
 
 
-def test_s166_13_a_moved_command_that_returns_prints_nothing_of_its_own_here() -> None:
-    """S-166-13: a moved command that returns keeps its exit code; the route adds no output"""
-    out, err = io.StringIO(), io.StringIO()
-    assert cli.route(["ship", "it"], {("ship", "it"): lambda rest: 0}, lambda given: 9, out, err) == 0
-    assert (out.getvalue(), err.getvalue()) == ("", "")
-
-
-def test_s166_13_result_names_its_command_and_its_exit() -> None:
-    """S-166-13: `ops.Result` is ok with no refusals and exits 0, refused exits 2, an unexpected
-    failure is its one refusal and exits 1; a result that is ok has no refusal object"""
+# proves: S-169-6
+def test_s166_13_a_result_and_a_failure_name_their_command_and_say_which_they_are() -> None:
+    """S-166-13, reworded by D-224 (3): `ops.Result` is ok and names its command; a refusal or an
+    unexpected failure is an `ops.Failure`, not ok, exiting 2 or 1, an unexpected one alone"""
     done = ops.Result("items show")
-    assert (done.ok, done.exit_code) == (True, 0)
+    assert (done.ok, done.command) == (True, "items show")
+    refusal = ops.refuse(ops.Code.MENTION, "m")
+    failed = refused("items show", refusal)
+    assert (failed.ok, failed.command, failed.exit_code) == (False, "items show", 2)
+    broken = internal("items show", KeyError("x"))
+    assert (broken.ok, broken.exit_code) == (False, 1)
     with pytest.raises(ShipmillError):
-        done.refusal()
-    refusal = ops.Refusal(ops.Code.MENTION, "m")
-    assert ops.Result("items show", refusals=(refusal,)).exit_code == 2
-    internal = ops.Refusal(ops.Code.INTERNAL, "boom")
-    assert ops.Result("items show", refusals=(internal,)).exit_code == 1
+        ops.Failure("items show", broken.refusals + failed.refusals)
     with pytest.raises(ShipmillError):
-        ops.Result("items show", refusals=(internal, refusal))
+        ops.Failure("items show", ())
     with pytest.raises(ShipmillError):
-        ops.Result("", refusals=(refusal,))
+        ops.Failure("items show", refusal.refusals)  # type: ignore[arg-type]
+    for name in ("", " items show"):
+        with pytest.raises(ShipmillError):
+            ops.Result(name)
+        with pytest.raises(ShipmillError):
+            ops.Failure(name, failed.refusals)
 
 
 def test_s166_14_done_holds_touched_and_wrote_alone() -> None:

@@ -1,56 +1,161 @@
-"""Spec 166 section 2 (S-166-2): `cli.run` routes a command `commands.MOVED` names to
-`commands/` and any other to the old parser"""
+"""Spec 166 section 2 (S-166-2) and spec 169 section 2 (S-169-1, S-169-2, S-169-7, D-224): the
+entry point runs a moved command from `commands/` and hands any other to the old parser"""
 
+import subprocess
+import sys
+import tomllib
 from collections.abc import Sequence
+from pathlib import Path
 
 import pytest
 
-from shipmill import cli, commands
+from shipmill import cli, commands, ops, script_commands
+from shipmill.commands import Words, entry
+
+from .in_process import cli_run
+from .moved_commands import Run, moved
+
+ROOT = Path(__file__).resolve().parent.parent
+FOLDER = ROOT / "src" / "shipmill" / "commands"
+
+# the console script's own call, then the modules it loaded, on stderr's last line
+CONSOLE = """
+import sys
+from shipmill.commands.entry import run
+sys.argv = ["shipmill", *sys.argv[1:]]
+try:
+    run()
+finally:
+    print("\\nLOADED", *sorted(m for m in sys.modules if m.startswith("shipmill.")), file=sys.stderr)
+"""
 
 
-def test_s166_2_moved_is_empty() -> None:
-    """S-166-2: no command has moved through 4.0, and `MOVED` can't be changed in place"""
-    assert dict(commands.MOVED) == {}
-    with pytest.raises(TypeError):
-        commands.MOVED[("status",)] = lambda rest: 0  # type: ignore[index]
+def console(*argv: str, home: Path) -> tuple[subprocess.CompletedProcess[str], set[str]]:
+    """The console script's `run` on argv in a process of its own, and the shipmill modules it loaded"""
+    ran = subprocess.run(
+        [sys.executable, "-c", CONSOLE, *argv],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        env={"HOME": str(home), "PATH": "/usr/bin:/bin", "COLUMNS": "100"},
+        check=False,
+    )
+    said, _, loaded = ran.stderr.rpartition("\nLOADED")
+    return subprocess.CompletedProcess(ran.args, ran.returncode, ran.stdout, said), set(loaded.split())
 
 
-@pytest.mark.parametrize("argv", [[], ["status"], ["items", "show", "12", "--json"], ["--version"]])
+def result_of(words: Words, seen: list[tuple[str, Sequence[str]]]) -> Run:
+    def run(rest: Sequence[str]) -> ops.Result:
+        seen.append((" ".join(words), list(rest)))
+        return ops.Result(" ".join(words))
+
+    return run
+
+
+# -- S-169-1: a moved command never loads the old CLI; any other runs as before
+
+
+def test_s169_1_the_console_script_is_the_entry() -> None:
+    """S-169-1, D-224 (5): `pyproject.toml` names `shipmill.commands.entry:run`"""
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    assert project["scripts"] == {"shipmill": "shipmill.commands.entry:run"}
+
+
+@pytest.mark.parametrize("words", commands.MOVED, ids=" ".join)
+def test_s169_1_a_moved_command_loads_neither_cli_nor_gate(words: Words, tmp_path: Path) -> None:
+    """S-169-1, S-169-3: each moved command, with its view, leaves `shipmill.cli` and
+    `shipmill.gate` out of `sys.modules`"""
+    name = commands.MOVED[words]
+    ran, loaded = console(*words, "--help", home=tmp_path)
+    assert ran.returncode == 0 and ran.stdout.startswith(f"usage: shipmill {' '.join(words)}"), ran.stderr
+    assert f"shipmill.commands.{name}" in loaded
+    assert not loaded & {"shipmill.cli", "shipmill.gate"}
+
+
+def test_s169_1_s169_3_a_run_loads_its_own_view_alone(tmp_path: Path) -> None:
+    """S-169-1, S-169-3: `budget spend` printed through the console script loads no `cli`, no
+    `gate` and no other command's view"""
+    for how in ("--json", "--text"):
+        ran, loaded = console("budget", "spend", how, home=tmp_path)
+        assert ran.returncode == 0, ran.stderr
+        assert not loaded & {"shipmill.cli", "shipmill.gate"}
+        views = {name for name in loaded if name.startswith("shipmill.views.")}
+        assert views == {"shipmill.views.base", "shipmill.views.budget_spend"}
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ("product", "ids"),
+        ("--repo", ".", "settle-minutes"),
+        ("state", "triage", "--states"),
+        ("--version",),
+        ("product", "--help"),
+        ("no-such-command",),
+        ("--repo",),
+        ("--repo", ".", "state", "triage"),
+        ("--repo", "no-such-folder", "settle-minutes"),
+    ],
+    ids=" ".join,
+)
+def test_s169_1_a_command_not_moved_prints_and_exits_as_the_old_cli(argv: tuple[str, ...], tmp_path: Path) -> None:
+    """S-169-1: a command that hasn't moved, and an argument list the old parser refuses, give the
+    output and the exit code `cli.main` gives alone, `cli.run`'s error line included"""
+    ran, loaded = console(*argv, home=tmp_path)
+    want = subprocess.run(
+        [sys.executable, "-c", OLD, *argv],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        env={"HOME": str(tmp_path), "PATH": "/usr/bin:/bin", "COLUMNS": "100"},
+        check=False,
+    )
+    assert (ran.returncode, ran.stdout, ran.stderr) == (want.returncode, want.stdout, want.stderr)
+    assert "shipmill.cli" in loaded
+
+
+# `cli.main` alone, its ReleaseError read as `cli.run` read it before the entry point changed
+OLD = """
+import sys
+from shipmill import cli
+from shipmill.errors import ReleaseError
+sys.argv = ["shipmill", *sys.argv[1:]]
+try:
+    code = cli.main(sys.argv[1:])
+except ReleaseError as exc:
+    print(f"shipmill: {exc}", file=sys.stderr)
+    code = 2
+sys.exit(code)
+"""
+
+
+@pytest.mark.parametrize("argv", [[], ["status"], ["items", "show", "12", "--json"], ["--repo", "x", "gh", "pr"]])
 def test_s166_2_any_command_not_moved_runs_the_old_parser(argv: list[str]) -> None:
-    """S-166-2: with `MOVED` empty, the old parser gets the very arguments and its exit code is
-    the code"""
+    """S-166-2: the old parser gets the very arguments, and its exit code is the code"""
     seen: list[list[str]] = []
 
     def old(given: list[str]) -> int:
         seen.append(given)
         return 7
 
-    assert cli.route(argv, old=old) == 7
+    assert entry.route(argv, old, lambda words: False) == 7
     assert seen == [argv]
 
 
 def test_s166_2_a_moved_command_runs_from_commands_and_not_the_old_parser() -> None:
-    """S-166-2: a command `MOVED` names runs with the arguments after its words, the longest
-    words winning, and the old parser never runs; another command still reaches the old one"""
+    """S-166-2: a moved command runs with the arguments after its words, the longest words
+    winning, and the old parser never runs; another command still reaches the old one"""
     ran: list[tuple[str, Sequence[str]]] = []
-
-    def items(rest: Sequence[str]) -> int:
-        ran.append(("items", rest))
-        return 3
-
-    def show(rest: Sequence[str]) -> int:
-        ran.append(("items show", rest))
-        return 4
 
     def old(given: list[str]) -> int:
         ran.append(("old", given))
-        return 0
+        return 5
 
-    moved: dict[tuple[str, ...], commands.Command] = {("items",): items, ("items", "show"): show}
-    assert cli.route(["items", "show", "12", "--json"], moved, old) == 4
-    assert cli.route(["items", "list"], moved, old) == 3
-    assert cli.route(["itemsx"], moved, old) == 0
-    assert cli.route(["status", "items"], moved, old) == 0
+    here: dict[Words, Run] = {words: result_of(words, ran) for words in (("items",), ("items", "show"))}
+    assert moved(here, ["items", "show", "12", "--json"]).code == 0
+    assert moved(here, ["items", "list"]).code == 0
+    assert moved(here, ["itemsx"], old=old).code == 5
+    assert moved(here, ["status", "items"], old=old).code == 5
     assert ran == [
         ("items show", ["12", "--json"]),
         ("items", ["list"]),
@@ -59,12 +164,113 @@ def test_s166_2_a_moved_command_runs_from_commands_and_not_the_old_parser() -> N
     ]
 
 
-def test_s166_2_route_runs_the_real_old_parser_unchanged(capsys: pytest.CaptureFixture[str]) -> None:
-    """S-166-2: through `route`, the old parser prints what it printed and exits as it exited"""
-    with pytest.raises(SystemExit) as via_route:
-        cli.route(["--help"])
-    routed = capsys.readouterr()
-    with pytest.raises(SystemExit) as via_main:
-        cli.main(["--help"])
-    direct = capsys.readouterr()
-    assert (via_route.value.code, routed) == (via_main.value.code, direct)
+def test_s169_1_python_m_shipmill_runs_a_moved_command_too(tmp_path: Path) -> None:
+    """S-169-1: `python -m shipmill`, as the gate's helper scripts run it, reaches a moved command
+    through `cli.run`"""
+    ran = subprocess.run(
+        [sys.executable, "-m", "shipmill", "budget", "spend", "--since", "nope"],
+        capture_output=True,
+        text=True,
+        env={"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"},
+        check=False,
+    )
+    assert ran.returncode == 2 and '"command": "budget spend"' in ran.stdout, ran.stderr
+
+
+# -- S-169-2: MOVED is the files, and no word of it is left in the old CLI
+
+
+def test_s169_2_moved_names_exactly_the_command_modules() -> None:
+    """S-169-2: `MOVED` is `commands/`'s files by their names' words, the entry point left out,
+    and can't be changed in place"""
+    files = {path.stem for path in FOLDER.glob("*.py")} - {"__init__", "entry"}
+    assert set(commands.MOVED.values()) == files
+    assert all("_".join(words) == name for words, name in commands.MOVED.items())
+    assert ("budget", "spend") in commands.MOVED
+    with pytest.raises(TypeError):
+        commands.MOVED[("status",)] = "status"  # type: ignore[index]
+    for name in files:
+        module = entry.load_module(name)
+        assert module.HELP and callable(module.run), name
+
+
+def test_s169_2_a_new_file_is_a_moved_command(tmp_path: Path) -> None:
+    """S-169-2: a command is found by its file, so adding one edits no table"""
+    for name in ("__init__", "entry", "state_triage", "status"):
+        (tmp_path / f"{name}.py").touch()
+    assert dict(commands.modules(tmp_path)) == {("state", "triage"): "state_triage", ("status",): "status"}
+
+
+@pytest.mark.parametrize("words", commands.MOVED, ids=" ".join)
+def test_s169_2_the_old_cli_accepts_no_moved_words(words: Words) -> None:
+    """S-169-2: neither the old parser nor `script_commands` has a moved command's words"""
+    assert not cli.knows(words)
+    assert " ".join(words[1:]) not in script_commands.COMMANDS.get(words[0], {})
+    assert cli_run(*words).returncode == 2
+
+
+def test_s169_2_knows_reads_the_old_parser() -> None:
+    for words in ((), ("status",), ("product",), ("product", "ids"), ("state",)):
+        assert cli.knows(words), words
+    for words in (("nope",), ("product", "nope"), ("status", "nope")):
+        assert not cli.knows(words), words
+
+
+# -- S-169-7: `--repo` before a moved command, and help
+
+
+@pytest.mark.parametrize(
+    ("argv", "rest"),
+    [
+        (["--repo", "a", "items", "show", "1"], ["--repo", "a", "1"]),
+        (["--repo=a", "items", "show"], ["--repo", "a"]),
+        (["--rep", "a", "--repo", "b", "items", "show", "--repo", "c"], ["--repo", "b", "--repo", "c"]),
+    ],
+)
+def test_s169_7_repo_before_a_moved_command_reaches_it(argv: list[str], rest: list[str]) -> None:
+    """S-169-7: a `--repo PATH` before a moved command is its own, one after its words winning, in
+    each spelling the old parser reads"""
+    seen: list[tuple[str, Sequence[str]]] = []
+    assert moved({("items", "show"): result_of(("items", "show"), seen)}, argv).code == 0
+    assert seen == [("items show", rest)]
+    parsed = commands.arguments("items show", "x").parse_args([word for word in rest if word != "1"])
+    assert str(parsed.repo) == rest[-1 if rest[-1] != "1" else 1]
+
+
+def test_s169_7_help_lists_moved_and_unmoved_commands(tmp_path: Path) -> None:
+    """S-169-7: `shipmill --help` prints the old CLI's help, then each moved command"""
+    for flags in (["--help"], ["--repo", ".", "-h"]):
+        ran, _ = console(*flags, home=tmp_path)
+        assert ran.returncode == 0
+        old, _, more = ran.stdout.partition("\nmore commands, each with its own --help:\n")
+        assert "\n    status " in old and "\n    product " in old
+        assert [line.split("  ")[1] for line in more.splitlines()] == [" ".join(words) for words in commands.MOVED]
+
+
+def test_s169_7_a_half_moved_groups_help_lists_both() -> None:
+    """S-169-7: a group with commands on both sides prints the old help and its moved commands,
+    of its own alone; the old help's exit is kept when it isn't 0"""
+    here: dict[Words, Run] = {words: result_of(words, []) for words in (("state", "triage"), ("status",))}
+
+    def old(given: list[str]) -> int:
+        assert given == ["state", "--help"]
+        raise SystemExit(0)
+
+    ran = moved(here, ["state", "--help"], old=old, knows=lambda words: words == ("state",))
+    assert (ran.code, ran.out) == (
+        0,
+        "\nmore commands, each with its own --help:\n  state triage  help of state triage\n",
+    )
+    refused = moved(here, ["state", "--help"], old=lambda given: 2, knows=lambda words: True)
+    assert (refused.code, refused.out) == (2, "")
+
+
+def test_s169_7_a_wholly_moved_group_is_answered_without_the_old_parser(tmp_path: Path) -> None:
+    """S-169-7: a group the old parser doesn't know lists its commands under `--help`, and is a
+    refusal naming them with no command or an unknown one"""
+    ran, _ = console("budget", "--help", home=tmp_path)
+    assert ran.returncode == 0 and ran.stdout.startswith("usage: shipmill budget <command>")
+    assert "\n  budget spend  " in ran.stdout
+    for argv in (["budget"], ["budget", "spent"]):
+        ran, _ = console(*argv, home=tmp_path)
+        assert ran.returncode == 2 and "shipmill budget takes a command: budget spend" in ran.stdout, ran.stderr

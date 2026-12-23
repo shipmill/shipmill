@@ -2,7 +2,6 @@
 `load`, the raw read, `RefusedKey`, and the old reader's wrapper in `refused.py`"""
 
 import ast
-import io
 import json
 import subprocess
 import sys
@@ -12,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import cli, ops, policy, refused
+from shipmill import ops, policy, refused
 from shipmill.agents import AgentsConfig, Credit, MergeMethod
 from shipmill.autonomy import Autonomy
 from shipmill.config import CONFIG_PATH, Table
@@ -21,6 +20,8 @@ from shipmill.lanes import Lane
 from shipmill.policy import KeyCode, Policy, RefusedKey, Settings
 from shipmill.policy.release import NoticesConfig
 from shipmill.policy.roadmap import RoadmapConfig
+
+from .moved_commands import moved
 
 ROOT = Path(__file__).resolve().parent.parent
 WHERE = "shipmill.toml"
@@ -162,16 +163,13 @@ def test_s166_16_a_command_loading_settings_it_cant_read_exits_2_with_bad_argume
     """S-166-16, O-5: `policy` can't import `ops`, so `Invalid` reaches the moved command's
     runner, which prints it as the refusal `BAD_ARGUMENTS` and exits 2"""
 
-    def reads(rest: Sequence[str]) -> int:
+    def reads(rest: Sequence[str]) -> ops.Result:
         policy.load(config(agents="prs = true"), WHERE)
-        return 0
+        return ops.Result("ship it")
 
-    def old(given: list[str]) -> int:
-        raise AssertionError(f"the old parser ran on {given}")
-
-    out, err = io.StringIO(), io.StringIO()
-    assert cli.route(["ship", "it"], {("ship", "it"): reads}, old, out, err) == 2
-    (refusal,) = json.loads(out.getvalue())["refusals"]
+    ran = moved({("ship", "it"): reads}, ["ship", "it"])
+    assert ran.code == 2
+    (refusal,) = json.loads(ran.out)["refusals"]
     assert refusal["code"] == ops.Code.BAD_ARGUMENTS.value and "prs" in refusal["message"]
     assert refusal["fix"] and "prs" in refusal["fix"]
 

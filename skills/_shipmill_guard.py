@@ -9,7 +9,8 @@ command> <its arguments>`, and one loaded as a module raises ImportError naming 
 
 A script whose logic moved into the package keeps only that check and shim(): run as a program it
 calls the package module's main, and loaded as a module it is that module's namespace, every name
-as the same object (S-148-4).
+as the same object (S-148-4). A script whose command moved to shipmill.commands keeps the check and
+command(), which runs that command as the CLI does (spec 169).
 
 This file and the few lines in each script stay Python 3.10 compatible and standard library only.
 """
@@ -96,6 +97,18 @@ def check(script, command, main):
     sys.stdout.flush()
     sys.stderr.flush()
     os.execvp(uvx, [*pinned, *sys.argv[1:]])
+
+
+def command(namespace, words):
+    """S-169-2: the script whose globals are namespace runs the CLI command words name, such as
+    ("state", "triage"), with its arguments, through the CLI's own entry point: so a command that
+    moved to shipmill.commands runs from the script as from the CLI, and exits with its code. Such
+    a script holds no name to read, so one loaded as a module raises ImportError naming the
+    command"""
+    if namespace["__name__"] != "__main__":
+        raise ImportError(f"{namespace.get('__file__')} only runs `shipmill {shlex.join(words)}`: it holds no names")
+    entry = importlib.import_module("shipmill.commands.entry")
+    entry.run([*words, *sys.argv[1:]])
 
 
 def dunder(name):

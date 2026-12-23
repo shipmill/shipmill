@@ -33,7 +33,7 @@ classifiers = [
 ]
 
 [project.scripts]
-shipmill = "shipmill.cli:run"
+shipmill = "shipmill.commands.entry:run"
 
 [project.urls]
 Homepage = "https://shipmill.dev/"

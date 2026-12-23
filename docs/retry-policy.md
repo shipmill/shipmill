@@ -84,6 +84,13 @@ text), caller (`SHIPMILL_GH_CALLER`, else the script or command), cost, result, 
 wait with its reason. Each answer's `X-RateLimit-*` headers update the bucket's record, and a
 missing record is seeded by them with no probe run (S-155-10, S-155-11).
 
+`shipmill budget spend` sums those lines for the host: calls, GraphQL points, REST requests,
+refusals by a limit and the seconds waited, by default over the last hour on every bucket, a row
+per caller. `--bucket B` keeps one bucket's, `--since <n>m|<n>h|<n>d` goes further back, at most the
+7 days the ledger keeps, and `--by caller|command|bucket` picks the rows (S-155-13). `points` counts
+what each line knows; `unpriced` is how many calls may have spent points their line doesn't know. A
+refusal is a wait on GitHub's primary or secondary limit, or a call that ended `spent` or `refused`.
+
 **What a tick does when its retries run out.** A failure a tick can't get past ends it `ERROR`
 (`tick.json`'s action), naming the failure; the next tick starts over, save for a failed sweep.
 A sweep whose read fails ends the tick `ERROR` too (`gate.SweepError`, S-112-13) and leaves
@@ -150,6 +157,7 @@ rebuild with the release's error).
 | the session's gh helper and a tick's gh shim run gh one run at a time, a read captured with `--include` on a single-page `gh api` call and its last run's output written once, so a read run again prints once; a `--paginate` or `--watch` read, a read of stdin, a command run from a terminal, and a call inside another budget call keep their stdio | `forge/budget.py` `run_by_policy`, `spawn`, `main`, run by `github_budget.py` `main` (#2670, spec 155) | bare `gh` in a session, a tick's gh shim |
 | the kinds, what runs again by kind and failure, the primary reset from headers or GraphQL's probe, the reserve, its wait up to 5 min (a session's 90 s) and exit 75, the secondary limit's waits, one write at a time | `forge/gh_kind.py` `kind`; `forge/budget.py` `call_ran`, `admit`, `_attempts`, `_refused`, `_primary_wait`, `failure_of`, `graphql_probe`, `write_turn` (spec 114, spec 155) | `gh_call.run`, a session's gh helper, a tick's gh shim, the reports |
 | one line a call in the call ledger; the record kept by each answer's headers | `forge/call_ledger.py` `CallLedger`; `forge/budget.py` `BudgetRecord.note`, `_line`, `_costed` (spec 155) | the same |
+| what the ledger's calls spent, summed by caller, command or bucket | `commands/budget_spend.py` `read` (S-155-13) | `shipmill budget spend` |
 | a conditional write read back, never run twice | `claims.py` `take`, `_move` (spec 102) | `shipmill claim`, the gate's claims |
 | a release's tag push run again after 2, 5, then 10 s, each only once origin shows no tag; a sync commit's push run up to 5 times, each from a fresh fetch | `land.py` `_push_tag`, `_TAG_RETRY_WAITS`, `_sync_main`, `_SYNC_ATTEMPTS` | `shipmill land` |
 | a publish run GitHub named but answers 404 for (#1467), and PyPI's no answer or any answer but 200 for the release, read again every 15 s until 30 min after the publish wait began, then the release's error | `land.py` `_await_run`, `_await_pypi`, `PUBLISH_POLL`, `PUBLISH_TIMEOUT` (D-50) | `shipmill land` |
@@ -174,5 +182,5 @@ rebuild with the release's error).
   `forge.budget.run_relayed`), admitted on the bucket and run outside `forge.call`; each other
   module that spawns gh itself moves to `forge.call` with its command (spec 166, F-8: 4.1 to
   4.5, #3254), and `tests/test_s166_forge_spawns.py` lists each until then
-- a tick refused by the limit ending `PAUSED` with the bucket's reset, the secondary limit's
-  10 min hold, and `shipmill budget spend` (#2819)
+- a tick refused by the limit ending `PAUSED` with the bucket's reset, and the secondary limit's
+  10 min hold (`SECONDARY_HOLD`): neither is built yet (#2819)

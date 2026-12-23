@@ -1,66 +1,81 @@
-"""The base result of `docs/v2-architecture.md` section 2's output rule (spec 166 section 5, O-1):
-every command's result names its command, and a refusal or an unexpected failure is a result
-too, `{"ok": false, "command": ..., "refusals": [{"code", "rule", "message", "fix"}]}`. A refusal
-exits 2; an unexpected failure exits 1 with the one refusal `INTERNAL` (O-2). The old tree's
-operations keep `operations.as_json`'s `operation` and `item` keys until each moves in 4.2"""
+"""The base result of `docs/v2-architecture.md` section 2's output rule (spec 166 section 5, O-1,
+spec 169 section 2): every command's result has `ok`, true, and names its command. A refusal or an
+unexpected failure is a type of its own, `Failure`, which prints as `{"ok": false, "command": ...,
+"refusals": [{"code", "rule", "message", "fix"}]}`. A refusal exits 2; an unexpected failure exits
+1 with the one refusal `INTERNAL` (O-2). The old tree's operations keep `operations.as_json`'s
+`operation` and `item` keys until each moves in 4.2"""
 
 from dataclasses import dataclass, field
+from typing import Literal
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.ops.refusal import Code, Refusal, Refused
 
-OK = 0
 REFUSED = 2
 INTERNAL = 1
 
 
+def _named(command: str) -> None:
+    if not command or command != command.strip():
+        raise ShipmillError(f"a result names its command, got {command!r}")
+
+
 @dataclass(frozen=True, slots=True)
 class Result:
-    """A command's result: its command, as its words read (`items show`), and the refusals that
-    stopped it, none for a result. A result type of a moved command derives from it and adds its
-    own fields"""
+    """A command's result: `ok`, always true, and its command as its words read (`items show`). A
+    result type of a moved command derives from it and adds its own fields"""
 
+    ok: Literal[True] = field(default=True, init=False)
     command: str
-    refusals: tuple[Refusal, ...] = field(default=(), kw_only=True)
 
     def __post_init__(self) -> None:
-        if not self.command or self.command != self.command.strip():
-            raise ShipmillError(f"a result names its command, got {self.command!r}")
-        if not isinstance(self.refusals, tuple) or not all(isinstance(r, Refusal) for r in self.refusals):
-            raise ShipmillError(f"a result's refusals are Refusals alone, not {self.refusals!r}")
-        internal = [r for r in self.refusals if r.code is Code.INTERNAL]
-        if internal and len(self.refusals) != 1:
-            raise ShipmillError(f"an unexpected failure is the result's one refusal, not {self.refusals!r}")
+        _named(self.command)
 
-    @property
-    def ok(self) -> bool:
-        return not self.refusals
+
+@dataclass(frozen=True, slots=True)
+class Reported:
+    """One refusal as a command prints it: its code, the rule's source, the reason, and the
+    command that clears it"""
+
+    code: Code
+    rule: str | None
+    message: str
+    fix: str | None
+
+    @classmethod
+    def of(cls, refusal: Refusal) -> Reported:
+        return cls(refusal.code, refusal.source, refusal.message, refusal.fix)
+
+
+@dataclass(frozen=True, slots=True)
+class Failure:
+    """A command that gave no result: `ok`, always false, its command, and what stopped it, each
+    refusal or the one unexpected failure"""
+
+    ok: Literal[False] = field(default=False, init=False)
+    command: str
+    refusals: tuple[Reported, ...]
+
+    def __post_init__(self) -> None:
+        _named(self.command)
+        if not isinstance(self.refusals, tuple) or not all(isinstance(r, Reported) for r in self.refusals):
+            raise ShipmillError(f"a failure's refusals are Reported alone, not {self.refusals!r}")
+        if not self.refusals:
+            raise ShipmillError(f"{self.command}'s failure names at least one refusal")
+        if len(self.refusals) != 1 and any(r.code is Code.INTERNAL for r in self.refusals):
+            raise ShipmillError(f"an unexpected failure is its result's one refusal, not {self.refusals!r}")
 
     @property
     def exit_code(self) -> int:
-        """0 for a result, 2 for a refusal, 1 for an unexpected failure"""
-        if self.ok:
-            return OK
+        """2 for a refusal, 1 for an unexpected failure"""
         return INTERNAL if self.refusals[0].code is Code.INTERNAL else REFUSED
 
-    def refusal(self) -> dict[str, object]:
-        """The refusal object a failed result prints; a ShipmillError on a result that is ok"""
-        if self.ok:
-            raise ShipmillError(f"{self.command} returned a result, not a refusal")
-        return {
-            "ok": False,
-            "command": self.command,
-            "refusals": [
-                {"code": r.code.value, "rule": r.source, "message": r.message, "fix": r.fix} for r in self.refusals
-            ],
-        }
+
+def refused(command: str, error: Refused) -> Failure:
+    """A `Refused` a command raised, as what it prints"""
+    return Failure(command, tuple(Reported.of(r) for r in error.refusals))
 
 
-def refused(command: str, error: Refused) -> Result:
-    """A `Refused` a command raised, as its result"""
-    return Result(command, refusals=error.refusals)
-
-
-def internal(command: str, error: BaseException) -> Result:
-    """An unexpected failure as its result: the one refusal `INTERNAL`, naming the exception"""
-    return Result(command, refusals=(Refusal(Code.INTERNAL, f"{type(error).__name__}: {error}"),))
+def internal(command: str, error: BaseException) -> Failure:
+    """An unexpected failure as what it prints: the one refusal `INTERNAL`, naming the exception"""
+    return Failure(command, (Reported.of(Refusal(Code.INTERNAL, f"{type(error).__name__}: {error}")),))
