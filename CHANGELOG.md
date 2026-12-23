@@ -7,6 +7,16 @@ bot.
 
 ## [Unreleased]
 
+## [0.389.0] - 2026-12-23
+
+### Changed
+
+- v2's reads (spec 169, slice 3): one reader each for a closing keyword, in the three readings D-79 keeps (`domain.closing`), a pull request's `## Plan` section (`domain.plan_section`) and the direction (`policy.direction`), each held to today's readers on the same texts, with the texts it reads differently in `docs/v2-cases/text-readers.md`; no command uses them yet, so nothing it prints changes (#3357)
+
+### Fixed
+
+- The watch, the triage read and `items show` no longer wait on the maintainer for a question that was withdrawn: they read the item by the question before it, as `pr_gate.py` and `shipmill decision answer` do (D-182) (#3386)
+
 ## [0.388.0] - 2026-12-23
 
 ### Changed
@@ -5689,7 +5699,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.388.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.389.0...HEAD
+[0.389.0]: https://github.com/shipmill/shipmill/compare/v0.388.0...v0.389.0
 [0.388.0]: https://github.com/shipmill/shipmill/compare/v0.387.0...v0.388.0
 [0.387.0]: https://github.com/shipmill/shipmill/compare/v0.386.1...v0.387.0
 [0.386.1]: https://github.com/shipmill/shipmill/compare/v0.386.0...v0.386.1
