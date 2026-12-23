@@ -455,6 +455,7 @@ from shipmill.downstream import (
 )
 from shipmill.errors import ReleaseError
 from shipmill.forge import permission as forge_permission
+from shipmill.forge.repo_reads import GitHubRepoReads
 from shipmill.forge.vet import Vet
 from shipmill.forge.visibility import visibility_of
 from shipmill.gate import (
@@ -610,6 +611,7 @@ from shipmill.ruleset import ruleset as branch_ruleset
 from shipmill.sandbox import EXPERIMENTAL as SANDBOX_EXPERIMENTAL
 from shipmill.sandbox_grant import Deferred
 from shipmill.stamp import notes, sync
+from shipmill.store.answers import KeptRepoReads
 from shipmill.tick_read import Reader as ReadIdentity
 from shipmill.tick_read import ReadsAs, TickReads, no_state, reads_line
 from shipmill.tick_read import settle as tick_settle
@@ -6360,11 +6362,12 @@ def _item_login_of(signer: Signer, api: Api, home: Path) -> _ItemLogin:
     before the rules are set"""
 
     def login_of(top: Path, repo: str, cache: item_cache.Cache, fresh: bool) -> str | None:
-        stored = item_cache.StoredReads(cache, dt.timedelta(0) if fresh else model.AS_IS)
+        max_age = dt.timedelta(0) if fresh else model.AS_IS
 
         def bot_login(app_id: int, key: Path) -> str | None:
+            live = GitHubRepoReads(app=lambda: app_login(signer, api)(app_id, key))
             try:
-                return stored.kept(f"app-login {app_id}", lambda: app_login(signer, api)(app_id, key))
+                return KeptRepoReads(cache, live, app_id).app(max_age=max_age)
             except ReleaseError as exc:  # its questions then read unanswered, as status says
                 unknown = f"shipmill: the App's bot login is unknown, so its questions read unanswered: {exc}"
                 print(unknown, file=sys.stderr)
@@ -6401,8 +6404,9 @@ def _item_rules_of(
         # D-196, D-211: the rules' repo reads (tags, decided pull requests, direction history) and
         # the host's and the App's logins go through the cache's answers, served as they are, none
         # kept under --fresh (#2913)
-        stored = item_cache.StoredReads(cache, dt.timedelta(0) if fresh else model.AS_IS)
-        resolved = roles.resolve(roles.configured(top), lambda: stored.kept("host-login", login), maintainer)
+        max_age = dt.timedelta(0) if fresh else model.AS_IS
+        reads = KeptRepoReads(cache, triage.repo_reads(direction=lambda: direction(top), viewer=login))
+        resolved = roles.resolve(roles.configured(top), lambda: reads.viewer(max_age=max_age), maintainer)
         try:
             table = triage.roles_table((str(r.name), [str(f) for f in r.fillers]) for r in resolved)
         except ValueError as error:
@@ -6425,9 +6429,8 @@ def _item_rules_of(
                 held = _held(live_execute, repo) if kept is None else bool(kept)
                 land = reader.held_land(reader.config(text, policy).land, held)
         setup = Setup(bot_login=bot, home=home_repo, roles=table, parked_days=parked)
-        return triage.rules_of(
-            setup, top, retry, run=stored.run, execute=stored.execute, land=land, direction=lambda: direction(top)
-        )
+        work = item_cache.StoredReads(cache, max_age).run  # spec 165: accepted work's reads
+        return triage.rules_of(setup, top, retry, run=work, land=land, reads=reads, max_age=max_age)
 
     return rules_of
 

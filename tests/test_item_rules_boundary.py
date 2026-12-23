@@ -27,10 +27,10 @@ def test_3114_the_item_rules_load_no_subprocess_argparse_or_triage_script() -> N
     assert json.loads(proc.stdout) == []
 
 
-def test_3114_the_triage_reads_readers_fit_the_rules_protocols(tmp_path: Path) -> None:
+def test_3114_the_triage_reads_readers_fit_the_rules_protocols() -> None:
     # typed so mypy strict checks each reader against its protocol (D-208: passed in by the caller)
-    reads: item_rules.RepoReads = triage.LiveReads(tmp_path, None)
-    held: item_rules.RepoReads = triage.Releases()
+    reads: item_rules.RuleAnswers = item_rules.RuleReads(triage.repo_reads(), triage.LiveWork(), lambda name: True)
+    held: item_rules.RuleAnswers = triage.Releases()
     live = triage.DirectionHistory("o", "r")
     history: item_rules.DirectionHistoryReads = live
     revisits: item_rules.RevisitReads = triage.Revisits("o", "r", {"nodes": []}, direction=live)

@@ -4,9 +4,11 @@ pull requests, the direction, and the two logins shipmill writes as. Each read t
 freshness, `max_age`: an answer read longer ago than that is read again, and `AS_IS` serves one
 of any age (D-211).
 
-Nothing implements or reads it yet: phase 4.1 implements it in `store`, over the item cache's
-answers table (D-196), and moves `triage.rules_of`'s callers onto it (#3289). Until then the triage
-rules read through `item_rules.RepoReads`, another protocol of the same name in the old tree.
+`forge.repo_reads.GitHubRepoReads` reads each of GitHub's answers live, and
+`store.answers.KeptRepoReads` keeps it in the item cache's answers table (D-196). What the triage
+rules derive from the answers is `item_rules.RuleReads`' (spec 169, S-169-15). An answer is what
+GitHub said and names no rule: which tag is stable, whose comment is trusted and which window holds
+are the caller's to read from it.
 """
 
 import datetime as dt
@@ -16,12 +18,17 @@ from typing import Protocol
 type Answer = Mapping[str, object]
 """One of GitHub's answers, as its JSON gives it"""
 
+DECIDED_WINDOW = dt.timedelta(days=14)
+"""How far back a merged decided pull request's last update is read: one whose veto window is still
+open was updated in its last 168 hours (spec 067)"""
+
 
 class RepoReads(Protocol):
     """S-5: the triage rules' repo reads, each no older than `max_age`"""
 
-    def tags(self, repo: str, *, max_age: dt.timedelta) -> Answer:
-        """The repo's tags, newest first, paged back to its newest stable tag"""
+    def tags(self, repo: str, before: str | None = None, *, max_age: dt.timedelta) -> Answer:
+        """One page of the repo's tags as GitHub's connection gives it (`nodes`, `pageInfo`): the
+        newest, or with before, an earlier page's `startCursor`, the ones older than that page"""
         ...
 
     def compare(self, repo: str, base: str, head: str, *, max_age: dt.timedelta) -> tuple[str, ...] | None:
@@ -35,12 +42,14 @@ class RepoReads(Protocol):
         ...
 
     def decided(self, repo: str, now: dt.datetime, *, max_age: dt.timedelta) -> Sequence[Answer]:
-        """The merged decided pull requests whose veto window holds at now (spec 067)"""
+        """The merged pull requests labelled decided and updated in the DECIDED_WINDOW before now, each
+        with every comment, and with every file when a comment opens a veto window (spec 067). A kept
+        answer may hold ones that have left those days since"""
         ...
 
     def direction(self, repo: str, *, max_age: dt.timedelta) -> Answer | None:
         """The direction's record, as `product show --json` gives it; None in a repo with no
-        direction"""
+        direction. A read of the checkout, so it is read each time whatever max_age says (D-196)"""
         ...
 
     def viewer(self, *, max_age: dt.timedelta) -> str:

@@ -6,12 +6,13 @@ request's waiting row (pull_row), an item's holder (held_by), the state table (S
 Spec 169 slice 4 lifted it into `domain/` as it was, and `shipmill.item_rules` imports each name
 back. It runs no process, reads no GitHub, no clock and parses no command line: a rule that
 needs the time takes ``now`` from its caller. What the rules read of a repo beyond an item's
-facts comes through a reader its caller passes in (D-208): RepoReads, and RevisitReads,
+facts comes through a reader its caller passes in (D-208): RuleAnswers, and RevisitReads,
 DirectionIdReads and DirectionHistoryReads for the Revisit on reader, the direction's ids and
-its history. shipmill.state.triage, the triage read's script module, holds the readers that run
-gh (its LiveReads, Revisits, DirectionIds and DirectionHistory) and its command line. Input a
-rule refuses raises RulesFailed, which the triage read's main writes as `error: <message>` and
-exits 2 on, as it did when the rules lived there.
+its history. RuleReads derives them from `domain.RepoReads`, whose answers `forge` reads and
+`store` keeps (S-169-15). shipmill.state.triage, the triage read's script module, still holds the
+run's own readers (its Revisits and DirectionHistory) and its command line. Input a rule refuses
+raises RulesFailed, which the triage read's main writes as `error: <message>` and exits 2 on, as it
+did when the rules lived there.
 """
 
 import datetime as dt
@@ -38,7 +39,7 @@ from shipmill.domain import verdicts as verdict_marks
 from shipmill.domain.author import Association, Author
 from shipmill.domain.codec import FILED_KIND, READINGS_KIND, CommentRef, Marker, Token
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.grammar import SEGMENT, glob_regex
+from shipmill.domain.grammar import GOAL_ID, NON_GOAL_ID, SEGMENT, glob_regex
 from shipmill.domain.holder import Holder
 from shipmill.domain.item import Closed, ItemFacts, PullLink, PullState, Remark, TextFacts
 from shipmill.domain.item_text import (
@@ -76,6 +77,7 @@ from shipmill.domain.kind import Kind
 from shipmill.domain.label import TEXT_WAIT, LabelName, Labels
 from shipmill.domain.question_family import is_decided, is_question, is_relay
 from shipmill.domain.reference import ItemRef
+from shipmill.domain.repo_reads import DECIDED_WINDOW, Answer, RepoReads
 from shipmill.domain.source import ItemSource, Known, Unread
 from shipmill.domain.state import PLAN_ROW, UNREAD, PullRow, Triaged
 
@@ -3282,7 +3284,7 @@ class KnownItems:
         return None
 
 
-class RepoReads(WorkReads, Protocol):
+class RuleAnswers(WorkReads, Protocol):
     """#2924: what the triage state rule reads of a repo that is no item's facts, each read only
     when an issue needs it: its newest stable tag (a postponed issue), the Revisit on reader
     over its tags, the merged decided pull requests (a build issue's veto window, spec 067) and
@@ -3296,6 +3298,204 @@ class RepoReads(WorkReads, Protocol):
     def decided(self, repo: str, now: dt.datetime) -> Sequence[dict[str, Any]]: ...
 
     def direction(self, repo: str) -> DirectionIdReads | None: ...
+
+
+GOAL_STATES = ("met", "dropped")
+DROPPED = "dropped"
+
+type DirectionRecord = tuple[dict[str, str | None], frozenset[str]]
+"""The direction's goals, each id with its state (spec 106), and its non-goal ids"""
+
+
+def direction_record(record: Mapping[str, object]) -> DirectionRecord:
+    """`shipmill product show --json`'s goals, each id with its state (spec 106: met, dropped,
+    or null, absent read as null), and its non-goal ids, strictly"""
+    listed: dict[str, list[object]] = {}
+    for key in ("goals", "non_goals"):
+        entries = record.get(key)
+        if not isinstance(entries, list):
+            fail(f"shipmill product show --json printed no `{key}` list")
+        listed[key] = entries
+    goals: dict[str, str | None] = {}
+    for entry in listed["goals"]:
+        ident = entry.get("id") if isinstance(entry, dict) else None
+        if not isinstance(entry, dict) or not isinstance(ident, str) or GOAL_ID.fullmatch(ident) is None:
+            fail(f"shipmill product show --json listed a goal without a G-n id: {entry!r}")
+        state = entry.get("state")
+        if state is not None and state not in GOAL_STATES:
+            fail(f"shipmill product show --json listed a goal whose state isn't met, dropped, or null: {entry!r}")
+        goals[ident] = state
+    non_goals: set[str] = set()
+    for entry in listed["non_goals"]:
+        ident = entry.get("id") if isinstance(entry, dict) else None
+        if not isinstance(ident, str) or NON_GOAL_ID.fullmatch(ident) is None:
+            fail(f"shipmill product show --json listed a non-goal without an N-n id: {entry!r}")
+        non_goals.add(ident)
+    return goals, frozenset(non_goals)
+
+
+class DirectionIds:
+    """DirectionIdReads: the direction's goal and non-goal ids (spec 111), read with ``read`` the
+    first time a verdict names one and never again"""
+
+    def __init__(self, read: Callable[[], DirectionRecord]) -> None:
+        self.read = read
+        self.found: DirectionRecord | None = None
+
+    def ids(self) -> DirectionRecord:
+        if self.found is None:
+            self.found = self.read()
+        return self.found
+
+    def goal_gone(self, goal: str) -> str | None:
+        """The note of a verdict serving ``goal`` when the direction no longer lists it or
+        records it as dropped; None while it is listed, met included"""
+        goals = self.ids()[0]
+        if goal not in goals:
+            return f"serves {goal}, which the direction no longer lists"
+        if goals[goal] == DROPPED:
+            return f"serves {goal}, which the direction records as dropped"
+        return None
+
+    def non_goal_gone(self, non_goal: str) -> bool:
+        return non_goal not in self.ids()[1]
+
+
+def answered[Found](read: Callable[[], Found]) -> Found:
+    """A repo read's answer; one GitHub refused is a rule's refusal (RulesFailed), reported and
+    exited on as the triage read's fail is"""
+    try:
+        return read()
+    except ShipmillError as error:
+        fail(str(error))
+
+
+class RepoRevisits:
+    """RevisitReads of one repo over `domain.RepoReads` (spec 061): its tags, paged back only until
+    the stable tag asked for is in hand, and one compare per base tag, whatever the number of
+    issues that share it; `newest` is the direction's history (DirectionHistoryReads)"""
+
+    def __init__(
+        self, repo: str, reads: RepoReads, stable_tag: Callable[[str], bool], steered: bool, max_age: dt.timedelta
+    ) -> None:
+        self._repo, self._reads, self._stable_tag, self._steered = repo, reads, stable_tag, steered
+        self._max_age = max_age
+        self._stable: list[tuple[dt.datetime, str]] = []
+        self._older: str | None = None
+        self._begun = False
+        self._seen: set[str] = set()
+        self._compares: dict[tuple[str, str], list[str] | None] = {}
+        self._history: tuple[tuple[dt.datetime, str] | None] | None = None
+
+    @property
+    def direction(self) -> DirectionHistoryReads | None:
+        return self if self._steered else None
+
+    def newest(self) -> tuple[dt.datetime, str] | None:
+        """The newest direction commit's time and oid, or None when no commit changed either path"""
+        if self._history is None:
+            self._history = (answered(lambda: self._reads.direction_history(self._repo, max_age=self._max_age)),)
+        return self._history[0]
+
+    def tagged(self, paths: list[str]) -> list[str]:
+        """The paths read against the tags: all of them, or in a checkout holding the direction
+        those other than the direction's (spec 111)"""
+        return [p for p in paths if p not in DIRECTION_PATHS] if self._steered else paths
+
+    def _page(self) -> None:
+        """Take in the newest tags, or the ones older than those in hand"""
+        found = answered(lambda: self._reads.tags(self._repo, self._older, max_age=self._max_age))
+        nodes, info = found.get("nodes"), found.get("pageInfo")
+        if not isinstance(nodes, list) or not isinstance(info, dict):
+            fail(f"{self._repo}: the tags answered no page")
+        for tag in nodes:
+            target = tag["target"] or {}
+            date = (target.get("tagger") or {}).get("date") or target.get("committedDate")
+            if date and self._stable_tag(tag["name"]):
+                self._stable.append((timestamp(date), tag["name"]))
+        self._begun, self._older = True, None
+        if info["hasPreviousPage"]:
+            cursor = info["startCursor"]
+            if not cursor or cursor in self._seen:
+                fail(f"GitHub reported more tags, but the page cursor did not advance ({cursor!r})")
+            self._seen.add(cursor)
+            self._older = cursor
+
+    def stable(self, before: dt.datetime | None = None) -> tuple[dt.datetime, str] | None:
+        """The newest stable tag, or with ``before`` the newest created before it; None for none"""
+        while True:
+            found = [t for t in self._stable if before is None or t[0] < before]
+            if found or (self._begun and self._older is None):
+                return max(found) if found else None
+            self._page()
+
+    def base(self, moment: dt.datetime) -> str | None:
+        """The newest stable tag created before ``moment``, or None when there is none"""
+        found = self.stable(moment)
+        return None if found is None else found[1]
+
+    def changed(self, base: str, newest: str) -> list[str] | None:
+        key = (base, newest)
+        if key not in self._compares:
+            files = answered(lambda: self._reads.compare(self._repo, base, newest, max_age=self._max_age))
+            self._compares[key] = None if files is None else list(files)
+        return self._compares[key]
+
+
+class RuleReads:
+    """S-169-15: RuleAnswers derived from `domain.RepoReads`, each read once per repo and only when
+    an issue needs it, its answers no older than ``max_age``: which tag is stable (``stable_tag``)
+    and which decided pull requests are recent enough at ``now`` are the rules' to say, so a kept
+    answer reads as a live one. ``steered`` is whether the checkout holds the direction; ``work``
+    answers what tells accepted work"""
+
+    def __init__(
+        self,
+        reads: RepoReads,
+        work: WorkReads,
+        stable_tag: Callable[[str], bool],
+        steered: bool = False,
+        max_age: dt.timedelta = dt.timedelta(0),
+    ) -> None:
+        self.reads, self.work, self.stable_tag, self.steered, self.max_age = reads, work, stable_tag, steered, max_age
+        self._revisits: dict[str, RepoRevisits] = {}
+        self._decided: dict[str, list[dict[str, Any]]] = {}
+        self._ids: dict[str, DirectionIds] = {}
+
+    def spec_status(self, repo: str, path: str) -> str | None:
+        return self.work.spec_status(repo, path)
+
+    def plan_state(self, repo: str, number: int, maintainers: frozenset[str]) -> str | None:
+        return self.work.plan_state(repo, number, maintainers)
+
+    def stable(self, repo: str) -> tuple[dt.datetime, str] | None:
+        return self.revisits(repo).stable()
+
+    def revisits(self, repo: str) -> RepoRevisits:
+        if repo not in self._revisits:
+            self._revisits[repo] = RepoRevisits(repo, self.reads, self.stable_tag, self.steered, self.max_age)
+        return self._revisits[repo]
+
+    def decided(self, repo: str, now: dt.datetime) -> Sequence[dict[str, Any]]:
+        if repo not in self._decided:
+            pulls = answered(lambda: self.reads.decided(repo, now, max_age=self.max_age))
+            # a kept answer may hold one whose last update has left the window since it was read
+            recent = [p for p in pulls if timestamp(str(p["updatedAt"])) >= now - DECIDED_WINDOW]
+            self._decided[repo] = [dict(p) for p in recent]
+        return self._decided[repo]
+
+    def direction(self, repo: str) -> DirectionIds | None:
+        if not self.steered:
+            return None
+        if repo not in self._ids:
+            self._ids[repo] = DirectionIds(lambda: self._record(repo))
+        return self._ids[repo]
+
+    def _record(self, repo: str) -> DirectionRecord:
+        found: Answer | None = self.reads.direction(repo, max_age=self.max_age)
+        if found is None:
+            fail(f"{repo}: the checkout holds docs/product.md, but its direction wasn't read")
+        return direction_record(found)
 
 
 def decided_holds(
@@ -3326,7 +3526,7 @@ def named_refs(facts: ItemFacts, bot_login: str | None) -> set[Ref]:
 
 
 def facts_context(
-    known: Mapping[ItemRef, ItemFacts], repo: str, setup: Setup, reads: RepoReads, now: dt.datetime
+    known: Mapping[ItemRef, ItemFacts], repo: str, setup: Setup, reads: RuleAnswers, now: dt.datetime
 ) -> tuple[ReadContext, dict[int, ItemFacts]]:
     """#2924: the context the triage read's run gives its open issues, from the facts a reader
     holds instead of its reads: the open issues of ``repo`` among them, and every other item's
@@ -3486,7 +3686,7 @@ class TriageRules:
     ``land``; and the gate's retry_hours. S-160-25: an open goal plan that waits on the
     maintainer's answer reads its plan row instead (plan_rule.open_plan, intake's rule)"""
 
-    def __init__(self, setup: Setup, reads: RepoReads, retry: dt.timedelta, land: str | None = None) -> None:
+    def __init__(self, setup: Setup, reads: RuleAnswers, retry: dt.timedelta, land: str | None = None) -> None:
         if land is not None and land not in LANDS:
             raise ValueError(f"land must be None or one of {list(LANDS)}, got {land!r}")
         self.setup = setup

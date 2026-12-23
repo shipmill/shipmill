@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from shipmill import cli
+from shipmill import cli, item_rules
 from shipmill.errors import ReleaseError
 from shipmill.state import triage
 
@@ -46,11 +46,11 @@ def test_rules_of_reads_a_setup_as_it_is(tmp_path: Path) -> None:
     rules = triage.rules_of(setup, tmp_path, RETRY, no_run, no_execute, land="propose")
     assert rules.setup is setup and rules.retry == RETRY and rules.land == "propose"
     reads = rules.reads
-    assert isinstance(reads, triage.LiveReads)
-    assert reads.bot_login == BOT and reads.pattern is triage.STABLE and reads.top == tmp_path
+    assert isinstance(reads, item_rules.RuleReads) and not reads.steered  # no docs/product.md in tmp_path
+    assert reads.stable_tag("v1.2.0") and not reads.stable_tag("2026.10")
     calver = re.compile(r"^\d{4}\.\d{2}")
     dated = triage.rules_of(setup, tmp_path, RETRY, no_run, no_execute, pattern=calver).reads
-    assert isinstance(dated, triage.LiveReads) and dated.pattern is calver
+    assert isinstance(dated, item_rules.RuleReads) and dated.stable_tag("2026.10") and not dated.stable_tag("v1.2.0")
 
 
 def test_the_flags_give_the_setup_a_caller_builds() -> None:

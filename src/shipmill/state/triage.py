@@ -618,7 +618,6 @@ from functools import partial
 from pathlib import Path
 from types import ModuleType
 from typing import Any, NoReturn
-from urllib.parse import quote
 
 from shipmill import command_marks as command_marks  # #3114: read by the item rules; readers find it here
 from shipmill import (
@@ -634,8 +633,18 @@ from shipmill import (
 )
 from shipmill import gh_call as gh_call_bridge
 from shipmill import verdicts as verdict_marks
+from shipmill.domain.item_rules import DirectionIds as RuleDirectionIds
+from shipmill.domain.item_rules import DirectionRecord, direction_record
+from shipmill.domain.repo_reads import RepoReads
 from shipmill.errors import ReleaseError
 from shipmill.forge import permission
+from shipmill.forge.repo_reads import COMPARE_FILES_CAP, COMPARE_PAGE, GitHubRepoReads, compare_url
+from shipmill.forge.repo_reads import DECIDED_PRS_PAGE as DECIDED_PRS_PAGE
+from shipmill.forge.repo_reads import DIRECTION_HISTORY as DIRECTION_HISTORY
+from shipmill.forge.repo_reads import PR_COMMENTS_PAGE as PR_COMMENTS_PAGE
+from shipmill.forge.repo_reads import PR_FILES_PAGE as PR_FILES_PAGE
+from shipmill.forge.repo_reads import TAG_NODES as TAG_NODES
+from shipmill.forge.repo_reads import TAGS_PAGE as TAGS_PAGE
 
 # #3113: the item codec moved to item_facts; each name re-exported for the triage read's callers
 from shipmill.item_facts import AGENT_MARKER as AGENT_MARKER
@@ -748,7 +757,7 @@ from shipmill.item_rules import Project as Project
 from shipmill.item_rules import Pulls as Pulls
 from shipmill.item_rules import ReadContext as ReadContext
 from shipmill.item_rules import Roles as Roles
-from shipmill.item_rules import RulesFailed
+from shipmill.item_rules import RuleReads, RulesFailed
 from shipmill.item_rules import Setup as Setup
 from shipmill.item_rules import Started as Started
 from shipmill.item_rules import TriageRules as TriageRules
@@ -834,7 +843,6 @@ CLOSED_REFS = """
             }
           }
 """
-TAG_NODES = "nodes { name target { ... on Tag { tagger { date } } ... on Commit { committedDate } } }"
 # The fields only a forge with sub-issues and dependencies has: refusing one falls back
 NATIVE_SCHEMA = (*NATIVE_FIELDS, "parent")
 # A closed issue labelled decided (item_rules.DECIDED_LABEL) is read back over this window, in the
@@ -1052,69 +1060,7 @@ query($owner: String!, $name: String!, $size: Int!, $cursor: String!, $since: Da
 }
 """
 )
-TAGS_PAGE = (
-    """
-query($owner: String!, $name: String!, $size: Int!, $cursor: String!) {
-  repository(owner: $owner, name: $name) {
-    tags: refs(refPrefix: "refs/tags/", last: $size, before: $cursor,
-               orderBy: {field: TAG_COMMIT_DATE, direction: ASC}) {
-      pageInfo { hasPreviousPage startCursor }
-      """
-    + TAG_NODES
-    + """
-    }
-  }
-}
-"""
-)
-
-# Spec 067: the merged pull requests labelled decided, most recently updated first, with the
-# files each changed and its comments, read only when an open issue is a spec's build issue:
-# one query for them all, never a call per issue
-DECIDED_PRS_PAGE = (
-    """
-query($owner: String!, $name: String!, $size: Int!, $cursor: String) {
-  repository(owner: $owner, name: $name) {
-    decided: pullRequests(states: MERGED, labels: [\""""
-    + DECIDED_LABEL
-    + """\"], first: $size, after: $cursor,
-                          orderBy: {field: UPDATED_AT, direction: DESC}) {
-      pageInfo { hasNextPage endCursor }
-      nodes {
-        number mergedAt updatedAt
-        files(first: 100) { pageInfo { hasNextPage endCursor } nodes { path } }
-        comments(last: 50) { nodes { """
-    + COMMENT
-    + """ } }
-      }
-    }
-  }
-}
-"""
-)
-PR_FILES_PAGE = """
-query($owner: String!, $name: String!, $size: Int!, $number: Int!, $cursor: String!) {
-  repository(owner: $owner, name: $name) {
-    pullRequest(number: $number) {
-      files(first: $size, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { path } }
-    }
-  }
-}
-"""
-PR_COMMENTS_PAGE = (
-    """
-query($owner: String!, $name: String!, $size: Int!, $number: Int!, $cursor: String) {
-  repository(owner: $owner, name: $name) {
-    pullRequest(number: $number) {
-      comments(last: $size, before: $cursor) { pageInfo { hasPreviousPage startCursor } nodes { """
-    + COMMENT
-    + """ } }
-    }
-  }
-}
-"""
-)
-
+LIVE = dt.timedelta(0)  # the max_age of a read this run makes: none is kept between runs
 CLOSED_COMMENTS_CAP = 5  # comments(last: 5) of a closed issue in CLOSED_AND_TAGS
 # Each query's first page size, and what a page holds, for the error line. GitHub's rate limit
 # charges a query by its worst case, not what it returns: a request for each connection per
@@ -1134,8 +1080,6 @@ SIZES = {
     TAGS_PAGE: 100,
     VETOABLE_PAGE: VETOABLE_LATER,
     DECIDED_PRS_PAGE: 50,
-    PR_FILES_PAGE: 100,
-    PR_COMMENTS_PAGE: 100,
     **{query: 100 for query in NATIVE_PAGES.values()},
 }
 # A rejected page halves down to this floor; one that fails at the floor ends the run.
@@ -1974,64 +1918,6 @@ def build_spec(issue: dict[str, Any]) -> str | None:
     return None if found is None else found.builds
 
 
-def pr_page(
-    run: Runner, query: str, base: Variables, sizes: Sizes, number: int, field: str, cursor: str | None
-) -> dict[str, Any]:
-    """One page of a pull request's files or comments; with no cursor, its first (for comments,
-    the newest)"""
-    variables: Variables = {**base, "number": number}
-    if cursor is not None:
-        variables["cursor"] = cursor
-    pull = sized(run, query, variables, sizes, f"the {field} of pull request #{number}").get("pullRequest")
-    if pull is None:
-        fail(f"pull request #{number} vanished while paging its {field}")
-    page: dict[str, Any] = pull[field]
-    return page
-
-
-def fetch_decided_prs(
-    repo: str, bot_login: str | None, now: dt.datetime, run: Runner = gh_graphql
-) -> list[dict[str, Any]]:
-    """Spec 067: the merged pull requests labelled decided and updated in the last VETO_WINDOW
-    (a merged pull request whose window is still open was updated in its last 168 hours), with
-    every comment, and every file of one that carries an accepted-spec decided comment"""
-    owner, _, name = repo.partition("/")
-    base: Variables = {"owner": owner, "name": name}
-    sizes = dict(SIZES)
-    since = now - VETO_WINDOW
-    pulls: list[dict[str, Any]] = []
-    seen: set[str] = set()
-    variables: Variables = dict(base)
-    while True:
-        page = sized(run, DECIDED_PRS_PAGE, variables, sizes, "the merged decided pull requests")["decided"]
-        recent = [p for p in page["nodes"] if timestamp(p["updatedAt"]) >= since]
-        pulls += recent
-        if len(recent) < len(page["nodes"]) or not page["pageInfo"]["hasNextPage"]:
-            break
-        variables = {**base, "cursor": advance(page["pageInfo"]["endCursor"], seen, "merged decided pull requests")}
-    for pull in pulls:
-        number = pull["number"]
-        if len(pull["comments"]["nodes"]) >= COMMENTS_CAP:
-            comments = pr_page(run, PR_COMMENTS_PAGE, base, sizes, number, "comments", None)
-            seen = set()
-            while comments["pageInfo"]["hasPreviousPage"]:
-                cursor = advance(comments["pageInfo"]["startCursor"], seen, f"comments on pull request #{number}")
-                page = pr_page(run, PR_COMMENTS_PAGE, base, sizes, number, "comments", cursor)
-                comments["nodes"] = page["nodes"] + comments["nodes"]
-                comments["pageInfo"] = page["pageInfo"]
-            pull["comments"] = comments
-        if not accepted_spec_marks(pull, bot_login):
-            continue
-        files = pull["files"]
-        seen = set()
-        while files["pageInfo"]["hasNextPage"]:
-            cursor = advance(files["pageInfo"]["endCursor"], seen, f"files of pull request #{number}")
-            page = pr_page(run, PR_FILES_PAGE, base, sizes, number, "files", cursor)
-            files["nodes"] = files["nodes"] + page["nodes"]
-            files["pageInfo"] = page["pageInfo"]
-    return pulls
-
-
 def veto_holds(
     repo: str,
     issues: list[dict[str, Any]],
@@ -2062,7 +1948,8 @@ def spec_holds(
         return {}
     moment = now if now is not None else dt.datetime.now(UTC)
     holds: dict[str, list[Veto]] = {}
-    pulls = fetch_decided_prs(repo, bot_login, moment, run)
+    answers = read_or_fail(lambda: GitHubRepoReads(run).decided(repo, moment, max_age=LIVE))
+    pulls: list[dict[str, Any]] = [dict(p) for p in answers]
     for pull in sorted(pulls, key=lambda p: (p["mergedAt"], p["number"])):
         with failing():
             hold = veto_hold(pull, bot_login, moment, maintainers)
@@ -2639,28 +2526,6 @@ def latest_stable(tags: list[dict[str, Any]], pattern: re.Pattern[str] = STABLE)
     return max(stable) if stable else None
 
 
-COMPARE_PAGE = 100  # per_page of GitHub's compare
-COMPARE_FILES_CAP = 300  # GitHub's compare lists at most this many changed files
-
-
-# The default branch's newest commit changing each direction path; GitHub's history path
-# takes a directory, so "docs/product" is any file under it
-DIRECTION_HISTORY = """
-query($owner: String!, $name: String!) {
-  repository(owner: $owner, name: $name) {
-    defaultBranchRef {
-      target {
-        ... on Commit {
-          file: history(first: 1, path: "docs/product.md") { nodes { oid committedDate } }
-          folder: history(first: 1, path: "docs/product") { nodes { oid committedDate } }
-        }
-      }
-    }
-  }
-}
-"""
-
-
 class DirectionHistory:
     """The default branch's newest commit changing docs/product.md or a file under
     docs/product/ (spec 111), read with one GraphQL query the first time it is asked for and
@@ -2686,28 +2551,8 @@ class DirectionHistory:
         return self.commit
 
     def query(self) -> tuple[dt.datetime, str] | None:
-        variables: Variables = {"owner": self.owner, "name": self.name}
-        try:
-            data = repository(self.run, DIRECTION_HISTORY, variables)
-        except ResourceLimitsExceeded:
-            fail(f"{self.owner}/{self.name}: GitHub's resource limits rejected the direction's history")
-        if "defaultBranchRef" not in data:
-            fail(f"{self.owner}/{self.name}: the direction's history answered no defaultBranchRef")
-        ref = data["defaultBranchRef"]
-        if ref is None:  # a repository with no default branch has no direction commit
-            return None
-        target = dig(ref, "target")
-        found: list[tuple[dt.datetime, str]] = []
-        for alias in ("file", "folder"):
-            nodes = dig(target, alias, "nodes")
-            if not isinstance(nodes, list):
-                fail(f"{self.owner}/{self.name}: the direction's history answered no {alias} history")
-            for node in nodes:
-                oid, date = dig(node, "oid"), dig(node, "committedDate")
-                if not isinstance(oid, str) or not oid or not isinstance(date, str):
-                    fail(f"{self.owner}/{self.name}: the direction's history answered a commit without oid or date")
-                found.append((timestamp(date), oid))
-        return max(found) if found else None
+        repo = f"{self.owner}/{self.name}"
+        return read_or_fail(lambda: GitHubRepoReads(self.run).direction_history(repo, max_age=LIVE))
 
 
 def direction_changed(triaged: list[dict[str, Any]], direction: DirectionHistory, bot_login: str | None) -> str | None:
@@ -2717,10 +2562,6 @@ def direction_changed(triaged: list[dict[str, Any]], direction: DirectionHistory
     return direction_rule(verdicts_seen(triaged, bot_login), direction)
 
 
-GOAL_IDS = re.compile(r"G-[1-9][0-9]*")
-NON_GOAL_ID = re.compile(r"N-[1-9][0-9]*")
-GOAL_STATES = ("met", "dropped")  # spec 106: a goal's state in `product show --json`, or null
-DROPPED = "dropped"
 # Spec 111: the closed requests a Won't fix (non-goal) declined, one search per run
 DECLINED_SEARCH = 'repo:{repo} is:issue is:closed reason:"not planned" "it hits"'
 DECLINED_FIRST = 100
@@ -2763,61 +2604,30 @@ def product_show(execute: Execute = capture) -> Callable[[], str]:
     return read
 
 
-def direction_ids(text: str) -> tuple[dict[str, str | None], frozenset[str]]:
-    """`shipmill product show --json`'s goals, each id with its state (spec 106: met, dropped,
-    or null, absent read as null), and its non-goal ids, strictly"""
+def direction_ids(text: str) -> DirectionRecord:
+    """`shipmill product show --json`'s goals and non-goal ids, as the rules read its record
+    (item_rules.direction_record); one they refuse fails the read, exit 2"""
+    with failing():
+        return direction_record(json_record(text))
+
+
+def json_record(text: str) -> dict[str, object]:
+    """The record `shipmill product show --json` printed"""
     try:
         record = json.loads(text)
     except json.JSONDecodeError as exc:
         fail(f"shipmill product show printed no JSON: {exc}")
     if not isinstance(record, dict):
         fail("shipmill product show --json printed no object")
-    for key in ("goals", "non_goals"):
-        if not isinstance(record.get(key), list):
-            fail(f"shipmill product show --json printed no `{key}` list")
-    goals: dict[str, str | None] = {}
-    for entry in record["goals"]:
-        ident = entry.get("id") if isinstance(entry, dict) else None
-        if not isinstance(ident, str) or GOAL_IDS.fullmatch(ident) is None:
-            fail(f"shipmill product show --json listed a goal without a G-n id: {entry!r}")
-        state = entry.get("state")
-        if state is not None and state not in GOAL_STATES:
-            fail(f"shipmill product show --json listed a goal whose state isn't met, dropped, or null: {entry!r}")
-        goals[ident] = state
-    non_goals: set[str] = set()
-    for entry in record["non_goals"]:
-        ident = entry.get("id") if isinstance(entry, dict) else None
-        if not isinstance(ident, str) or NON_GOAL_ID.fullmatch(ident) is None:
-            fail(f"shipmill product show --json listed a non-goal without an N-n id: {entry!r}")
-        non_goals.add(ident)
-    return goals, frozenset(non_goals)
+    return record
 
 
-class DirectionIds:
-    """The direction's goal and non-goal ids (spec 111), read with ``read`` (product_show) the
-    first time a verdict names one and never again in the run"""
+class DirectionIds(RuleDirectionIds):
+    """The direction's goal and non-goal ids (spec 111) from the text ``read`` (product_show) gives,
+    read the first time a verdict names one and never again in the run"""
 
     def __init__(self, read: Callable[[], str]) -> None:
-        self.read = read
-        self.found: tuple[dict[str, str | None], frozenset[str]] | None = None
-
-    def ids(self) -> tuple[dict[str, str | None], frozenset[str]]:
-        if self.found is None:
-            self.found = direction_ids(self.read())
-        return self.found
-
-    def goal_gone(self, goal: str) -> str | None:
-        """The note of a verdict serving ``goal`` when the direction no longer lists it or
-        records it as dropped; None while it is listed, met included"""
-        goals = self.ids()[0]
-        if goal not in goals:
-            return f"serves {goal}, which the direction no longer lists"
-        if goals[goal] == DROPPED:
-            return f"serves {goal}, which the direction records as dropped"
-        return None
-
-    def non_goal_gone(self, non_goal: str) -> bool:
-        return non_goal not in self.ids()[1]
+        super().__init__(lambda: direction_ids(read()))
 
 
 def declined_rows(
@@ -2916,36 +2726,11 @@ class Revisits:
             self.compares[key] = self.compare(base, newest)
         return self.compares[key]
 
-    def compare_url(self, base: str, newest: str, page: int) -> str:
-        where = f"{quote(base, safe='')}...{quote(newest, safe='')}"
-        return f"repos/{self.owner}/{self.name}/compare/{where}?per_page={COMPARE_PAGE}&page={page}"
-
     def compare(self, base: str, newest: str) -> list[str] | None:
-        files: list[str] = []
-        listed = 0
-        page = 1
-        while True:
-            url = self.compare_url(base, newest, page)
-            proc = self.execute(["gh", "api", url])
-            if proc.returncode != 0:
-                sys.stderr.write(proc.stderr)
-                fail(f"gh api {url} exited {proc.returncode}")
-            try:
-                answer = json.loads(proc.stdout)
-            except ValueError:
-                answer = None
-            nodes = answer.get("files", []) if isinstance(answer, dict) else None
-            if not isinstance(nodes, list) or not all(isinstance(f, dict) and f.get("filename") for f in nodes):
-                fail(f"gh api {url} answered no compare with a list of files")
-            listed += len(nodes)
-            for f in nodes:
-                files += [str(f["filename"])] + ([str(f["previous_filename"])] if f.get("previous_filename") else [])
-            if listed >= COMPARE_FILES_CAP:
-                return None
-            # GitHub lists the files on the first page; a full page may still have more after it
-            if len(nodes) < COMPARE_PAGE:
-                return files
-            page += 1
+        repo = f"{self.owner}/{self.name}"
+        live = GitHubRepoReads(self.run, loud(self.execute))
+        files = read_or_fail(lambda: live.compare(repo, base, newest, max_age=LIVE))
+        return None if files is None else list(files)
 
     def start(
         self, ahead: Ahead, issues: list[dict[str, Any]], marker: str, postponed: str, bot_login: str | None = None
@@ -3058,7 +2843,7 @@ class Revisits:
             if isinstance(nodes, list) and len(nodes) >= COMPARE_PAGE and page * COMPARE_PAGE < COMPARE_FILES_CAP:
                 self.start_compare(ahead, base, newest, page + 1)
 
-        ahead.start(["gh", "api", self.compare_url(base, newest, page)], then=more)
+        ahead.start(["gh", "api", compare_url(f"{self.owner}/{self.name}", base, newest, page)], then=more)
 
 
 def tag_moment(tag: Any) -> dt.datetime | None:
@@ -4831,12 +4616,12 @@ def begin_patch(
 # #2924, S-158-6: the triage read's state rule as one function over an issue's facts and its read's
 # context, which the run calls with the context its reads give and model.derive calls, through
 # TriageRules, with the context the facts it holds give. Nothing below reads GitHub but the repo
-# reads a reader hands in (RepoReads: tags, decided spec pull requests, the direction)
+# reads a reader hands in (RuleAnswers: tags, decided spec pull requests, the direction)
 
 
 @dataclass(frozen=True)
 class Releases:
-    """#2924: RepoReads over what a read already holds: the run's own reads, or a test's"""
+    """#2924: RuleAnswers over what a read already holds: the run's own reads, or a test's"""
 
     tag: tuple[dt.datetime, str] | None = None
     reader: Revisits | None = None
@@ -4864,31 +4649,11 @@ class Releases:
         return self.ids
 
 
-TAGS_FIRST = TAGS_PAGE.replace(", $cursor: String!", "").replace(", before: $cursor", "")
+class LiveWork:
+    """Spec 165: item_rules.WorkReads from GitHub, each spec file and plan read once"""
 
-
-class LiveReads:
-    """#2924: RepoReads from GitHub, each read once per repo and only when asked: the tags as
-    the triage read's first query reads them (paged back to the newest stable one), the decided
-    pull requests as fetch_decided_prs reads them, and in a checkout holding the direction
-    (``top``'s docs/product.md) its ids from `shipmill product show` and its history. #3096:
-    ``direction``, when given, reads the ids' `product show --json` record in its place"""
-
-    def __init__(
-        self,
-        top: Path,
-        bot_login: str | None,
-        pattern: re.Pattern[str] = STABLE,
-        run: Runner = gh_graphql,
-        execute: Execute = capture,
-        direction: Callable[[], str] | None = None,
-    ) -> None:
-        self.top, self.bot_login, self.pattern, self.run, self.execute = top, bot_login, pattern, run, execute
-        self.read_direction = direction
-        self._tags: dict[str, dict[str, Any]] = {}
-        self._revisits: dict[str, Revisits] = {}
-        self._decided: dict[str, list[dict[str, Any]]] = {}
-        self._ids: DirectionIds | None = None
+    def __init__(self, run: Runner = gh_graphql) -> None:
+        self.run = run
         self._specs: dict[tuple[str, str], str | None] = {}
         self._plans: dict[tuple[str, int], str | None] = {}
 
@@ -4917,42 +4682,16 @@ class LiveReads:
                 self._plans[key] = None
         return self._plans[key]
 
-    def steered(self) -> bool:
-        return (self.top / "docs" / "product.md").is_file()
 
-    def tags(self, repo: str) -> dict[str, Any]:
-        if repo not in self._tags:
-            owner, _, name = repo.partition("/")
-            base: Variables = {"owner": owner, "name": name}
-            sizes = {**SIZES, TAGS_FIRST: SIZES[TAGS_PAGE]}
-            tags: dict[str, Any] = sized(self.run, TAGS_FIRST, base, sizes, "the tags")["tags"]
-            page_tags(self.run, base, sizes, tags, self.pattern)
-            self._tags[repo] = tags
-        return self._tags[repo]
-
-    def stable(self, repo: str) -> tuple[dt.datetime, str] | None:
-        return latest_stable(self.tags(repo)["nodes"], self.pattern)
-
-    def revisits(self, repo: str) -> Revisits | None:
-        if repo not in self._revisits:
-            owner, _, name = repo.partition("/")
-            history = DirectionHistory(owner, name, self.run) if self.steered() else None
-            self._revisits[repo] = Revisits(
-                owner, name, self.tags(repo), self.pattern, run=self.run, execute=self.execute, direction=history
-            )
-        return self._revisits[repo]
-
-    def decided(self, repo: str, now: dt.datetime) -> Sequence[dict[str, Any]]:
-        if repo not in self._decided:
-            self._decided[repo] = fetch_decided_prs(repo, self.bot_login, now, self.run)
-        return self._decided[repo]
-
-    def direction(self, repo: str) -> DirectionIds | None:
-        if not self.steered():
-            return None
-        if self._ids is None:
-            self._ids = DirectionIds(self.read_direction or product_show(self.execute))
-        return self._ids
+def repo_reads(
+    run: Runner = gh_graphql,
+    execute: Execute = capture,
+    direction: Callable[[], str] | None = None,
+    viewer: Callable[[], str] | None = None,
+) -> GitHubRepoReads:
+    """S-169-15: the live repo reads through this read's runners. The direction is ``direction``'s
+    `product show --json` record, or product_show's uvx run in the current folder (#3096)"""
+    return GitHubRepoReads(run, loud(execute), lambda: json_record((direction or product_show(execute))()), viewer)
 
 
 def rules_of(
@@ -4965,14 +4704,17 @@ def rules_of(
     direction: Callable[[], str] | None = None,
     pattern: re.Pattern[str] = STABLE,
     self_found: Callable[[Path], dt.date | None] | None = None,
+    reads: RepoReads | None = None,
+    max_age: dt.timedelta = LIVE,
 ) -> TriageRules:
     """#2924: this version's model.Rules for a reader of facts such as `items show`, set as the
     triage read is: by ``setup`` (#3114: a Setup its caller built from typed values, read as it
     is, with no flag parsed; or the triage read's flags, which setup_of parses), the gate's
-    retry_hours, and LiveReads in the checkout ``top``: the tags, decided pull requests and
-    direction it reads only when an issue needs them, through ``run`` and ``execute`` (a reader
-    of the item cache passes item_cache.StoredReads', so a warm one reads no GitHub, #2939, D-196),
-    a stable tag being one ``pattern`` matches (or the flags' --stable-tag-regex).
+    retry_hours, and RuleReads in the checkout ``top``: the tags, decided pull requests and
+    direction it reads only when an issue needs them, live through ``run`` and ``execute``, or
+    through ``reads``, none older than ``max_age`` (a reader of the item cache passes
+    store.answers.KeptRepoReads, so a warm one reads no GitHub, #2939, D-196), a stable tag
+    being one ``pattern`` matches (or the flags' --stable-tag-regex).
     ``land`` is the effective [autonomy] land level a pull request's waiting row reads (pull_row).
     ``direction``, when given, reads the direction's `product show --json` record in place of
     product_show's uvx run in the current folder (#3096). Spec 165: a setup with no self-found
@@ -4984,8 +4726,15 @@ def rules_of(
     since = None if setup.self_found_since is not None else (self_found or configured_self_found)(top)
     if since is not None:  # spec 165: the checkout's [agents] self_found_held_since; else the setup as it is
         setup = replace(setup, self_found_since=since)
-    reads = LiveReads(top, setup.bot_login, pattern, run, execute, direction)
-    return TriageRules(setup, reads, retry, land)
+    steered = (top / "docs" / "product.md").is_file()
+    answers = RuleReads(
+        reads or repo_reads(run, execute, direction),
+        LiveWork(run),
+        lambda name: pattern.match(name) is not None,
+        steered,
+        max_age,
+    )
+    return TriageRules(setup, answers, retry, land)
 
 
 def configured_self_found(top: Path) -> dt.date | None:
@@ -5054,6 +4803,27 @@ def main(argv: Sequence[str] | None = None, cwd: Path | None = None, execute: Ex
         contextlib.ExitStack() as run,
     ):
         return command_line(argv, Path.cwd() if cwd is None else cwd, run)
+
+
+def loud(execute: Execute) -> Execute:
+    """execute, with a failed command's stderr written as it came, above this read's own line"""
+
+    def run(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+        proc = execute(cmd)
+        if proc.returncode == 0:
+            return proc
+        sys.stderr.write(proc.stderr)
+        return subprocess.CompletedProcess(cmd, proc.returncode, proc.stdout, "")
+
+    return run
+
+
+def read_or_fail[Found](read: Callable[[], Found]) -> Found:
+    """A repo read forge makes, whose refusal fails this read: `error: <message>`, exit 2"""
+    try:
+        return read()
+    except ReleaseError as error:
+        fail(str(error))
 
 
 @contextlib.contextmanager
@@ -5406,7 +5176,7 @@ def command_line(argv: Sequence[str] | None, here: Path, run: contextlib.ExitSta
         revisits,
         ids,
         items,
-        LiveReads(here, args.bot_login, stable_pattern, ahead.graphql),  # spec 165: accepted work's reads
+        LiveWork(ahead.graphql),  # spec 165: accepted work's reads
     )
 
     def person_of(issue: dict[str, Any]) -> Person | None:
