@@ -10,10 +10,10 @@ from enum import StrEnum
 from pathlib import PurePosixPath
 
 from shipmill.domain import ShipmillError
-from shipmill.lanes import Lane as Lane  # re-exported: most modules name a lane through the policy
+from shipmill.domain.lane import Lane as Lane  # re-exported: most modules name a lane through the policy
+from shipmill.domain.version import Part
 from shipmill.policy.schedule import Window
 from shipmill.policy.table import Table
-from shipmill.version import Part
 
 _MAX_QUIET = 300  # a GitHub job runs at most 6 hours; leave room for the rest of the run
 

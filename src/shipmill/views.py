@@ -1,16 +1,4 @@
-"""Spec 163 (D-214): the views of `items show`'s graph. Each is a pure function of
-`src/shipmill/present.py`, `present.view_<name>`, from a `model.ItemGraph` to a `model.ItemGraph`;
-this module declares which exist, and nothing else"""
-
-from enum import StrEnum
-
-
-class GraphView(StrEnum):
-    """S-163-1: the `--view` names of `items show N` and `items show G-n`, in this order; `tree`,
-    the whole graph, is the default"""
-
-    TREE = "tree"
-    TAKE = "take"
-    WAITS = "waits"
-    WAITED_BY = "waited-by"
-    MEMBERS = "members"
+"""v2's views (spec 166 section 9): `views.View`, one per result type, is 4.0's eleventh pull
+request's (P-1). The names of `items show --view`'s graph filters it held as `GraphView` are
+`domain.graph_filter.ItemGraphFilter` since build 4, beside `ItemGraph`, so "view" names one
+thing; this module declares nothing yet"""

@@ -470,6 +470,7 @@ from shipmill.doctor import (
 )
 from shipmill.domain import author as author_rules
 from shipmill.domain.grammar import RepoName
+from shipmill.domain.graph_filter import ItemGraphFilter
 from shipmill.downstream import (
     AppDispatcher,
     AppRuns,
@@ -658,21 +659,31 @@ from shipmill.tick_read import settle as tick_settle
 from shipmill.upgrades import UpgradeId, apply, find, offers, pending
 from shipmill.upgrades import propose as propose_upgrades
 from shipmill.version import Version
-from shipmill.views import GraphView
 from shipmill.walk import DECISION_LABEL, SWEEP, VIEWS, Swept
 from shipmill.worktrees import ClaudeSessions, Sessions, judge, prune, table
 from shipmill.worktrees import report as worktrees_report
 
-# spec 163 (D-214): each `items show --view`, the pure function of present.py that gives its graph
-GRAPH_VIEWS: Mapping[GraphView, Callable[[model.ItemGraph], model.ItemGraph]] = {
-    GraphView.TREE: present.view_tree,
-    GraphView.TAKE: present.view_take,
-    GraphView.WAITS: present.view_waits,
-    GraphView.WAITED_BY: present.view_waited_by,
-    GraphView.MEMBERS: present.view_members,
+# spec 163 (D-214): each `items show --view`, the pure function of the graph that gives its graph
+# (`domain.graph_filter`, P-4, imported back by present.py)
+GRAPH_VIEWS: Mapping[ItemGraphFilter, Callable[[model.ItemGraph], model.ItemGraph]] = {
+    ItemGraphFilter.TREE: present.view_tree,
+    ItemGraphFilter.TAKE: present.view_take,
+    ItemGraphFilter.WAITS: present.view_waits,
+    ItemGraphFilter.WAITED_BY: present.view_waited_by,
+    ItemGraphFilter.MEMBERS: present.view_members,
 }
 # #3177: the tree a view asks for, which its text prints as `<heading>: none` when empty
-GRAPH_ASKED: Mapping[GraphView, tuple[str, ...]] = {GraphView.MEMBERS: ("members",)}
+GRAPH_ASKED: Mapping[ItemGraphFilter, tuple[str, ...]] = {ItemGraphFilter.MEMBERS: ("members",)}
+
+
+def _graph_filter(text: str) -> ItemGraphFilter:
+    """`--view`'s value as its filter"""
+    return ItemGraphFilter(text)
+
+
+# argparse names its type in a refusal (`invalid GraphView value: 'x'`): the name it printed before
+# P-1 renamed `views.GraphView` to `ItemGraphFilter`, so the refusal reads as before (S-166-2)
+_graph_filter.__name__ = "GraphView"
 
 
 def _outputs(path: Path | None, values: Mapping[str, str]) -> None:
@@ -1035,9 +1046,9 @@ def _parser() -> argparse.ArgumentParser:
     )
     q.add_argument(
         "--view",
-        type=GraphView,
-        choices=tuple(GraphView),
-        default=GraphView.TREE,
+        type=_graph_filter,
+        choices=tuple(ItemGraphFilter),
+        default=ItemGraphFilter.TREE,
         help=(
             "print the part of the graph that answers one question: tree, the whole graph (the default); take,"
             " will the gate take it; waits, what it waits on; waited-by, what waits on it; members, what belongs"
@@ -8972,7 +8983,7 @@ def _product(root: Path, args: argparse.Namespace, reach: HomeReach) -> int:
         return 0
     if args.product in ("met", "drop"):  # S-106-2: the maintainer's record that a goal ended
         today = dt.datetime.now(dt.UTC).date()
-        on = today if getattr(args, "on", None) is None else GoalEnd.day(args.on)
+        on = today if getattr(args, "on", None) is None else product.end_day(args.on)
         reason = str(LineText(args.reason)) if args.product == "drop" else None
         print(product.end(root, ItemId.parse(args.id), GoalEnd(on, reason)).text)
         return 0

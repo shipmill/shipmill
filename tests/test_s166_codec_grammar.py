@@ -41,23 +41,27 @@ def re_users() -> set[str]:
 def test_s166_9_only_the_grammar_the_codec_and_the_claim_read_text_in_domain() -> None:
     """S-166-9 (M-2, M-3): `re` is imported in `domain` only by `domain.grammar` (refs, ids,
     logins, SHAs, stamps, dates, owner/name), `domain.codec` (the keys' value shapes and the
-    visible lines' templates) and `domain.claim` (the claim message, C-8)"""
-    assert re_users() == {"shipmill.domain.grammar", "shipmill.domain.codec", "shipmill.domain.claim"}
+    visible lines' templates), `domain.claim` (the claim message, C-8) and, since build 4,
+    `domain.version` (version strings, spec 166 section 3)"""
+    assert re_users() == {
+        "shipmill.domain.grammar",
+        "shipmill.domain.codec",
+        "shipmill.domain.claim",
+        "shipmill.domain.version",
+    }
 
 
 def test_s166_9_model_compiles_no_ref_id_login_sha_stamp_or_date_pattern() -> None:
-    """S-166-9 (M-2): `model.py`'s one pattern left is `GoalFacts`' end, which M-1 replaces with
-    typed fields in build 4; every other pattern it names is `domain.grammar`'s"""
+    """S-166-9 (M-2): `model.py` compiles no pattern: its last, `GoalFacts`' end, became typed
+    fields in build 4 (M-1); every other pattern it names is `domain.grammar`'s"""
     tree = ast.parse((SRC / "model.py").read_text(encoding="utf-8"))
     uses = [
         node
         for node in ast.walk(tree)
         if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "re"
     ]
-    assert len(uses) == 1 and uses[0].attr == "fullmatch"
-    calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and n.func is uses[0]]
-    pattern = calls[0].args[0]
-    assert isinstance(pattern, ast.Constant) and str(pattern.value).startswith("(?:Met: ")
+    assert uses == []
+    assert not [imp for imp in imports(SRC, SRC / "model.py") if under(imp.target, ("re",))]
 
 
 @pytest.mark.parametrize(

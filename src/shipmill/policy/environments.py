@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 from shipmill.domain import ShipmillError
 from shipmill.domain.label import INCIDENT
-from shipmill.lanes import Lane
+from shipmill.domain.lane import Lane
 from shipmill.policy.table import Table
 
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")

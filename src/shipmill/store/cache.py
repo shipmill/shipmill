@@ -32,13 +32,13 @@ from shipmill.domain.author import Author, app_of
 from shipmill.domain.change import CHANGES, Change, Created, apply_change, changed, created_facts
 from shipmill.domain.codec import Malformed, Marker
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.goal import GoalFacts, KeptDirection
 from shipmill.domain.item import ItemFacts
 from shipmill.domain.label import TEXT_WAIT, LabelName
 from shipmill.domain.listing import Listing
 from shipmill.domain.reference import ItemRef
 from shipmill.domain.source import AS_IS, Known, Unread
 from shipmill.domain.verdict import BaseHead, StoredVerdict, VerdictKey, VerdictStore
-from shipmill.model import GoalFacts, KeptDirection
 from shipmill.store import verdict_row
 from shipmill.store.codec import (
     BODY_SEQ,
