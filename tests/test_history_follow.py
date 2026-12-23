@@ -14,7 +14,7 @@ from shipmill.cli import main
 from shipmill.errors import ReleaseError
 
 from .test_gate_prune import GATE, REPO, repo
-from .test_history import gate_state, launch_line, quiet
+from .test_history import gate_state, launch_line, own_state, quiet
 from .test_history_waits import fleet_home, seed_waits, waits_args
 from .test_worktrees import Checkout
 
@@ -87,7 +87,7 @@ def test_s138_7_follow_prints_the_history_then_each_new_tick_and_session_end_onc
     before = sorted(p.name for p in state.iterdir())
     pace, slept = paced(launch, finish, retain, lambda: quiet_at(state, NOW + 20 * MINUTE), lambda: None)
     handlers = signal.getsignal(signal.SIGINT), signal.getsignal(signal.SIGTERM)
-    assert main(follow_args(repo), now=NOW + MINUTE, pace=pace) == 0
+    assert main(follow_args(repo), now=NOW + MINUTE, environ=own_state(repo.root), pace=pace) == 0
     assert capsys.readouterr().out.splitlines() == [
         "09:15-09:15 QUIET no change",
         f"09:20-09:20 LAUNCH ISSUES NEW romamo/demo: session {SESSION}, still running or not read yet",
@@ -104,7 +104,7 @@ def test_s138_7_follow_waits_for_a_journal_that_does_not_exist_yet(
 ) -> None:
     state = gate_state(repo)
     pace, _ = paced(lambda: None, lambda: quiet_at(state, NOW + MINUTE))
-    assert main(follow_args(repo), now=NOW + MINUTE, pace=pace) == 0
+    assert main(follow_args(repo), now=NOW + MINUTE, environ=own_state(repo.root), pace=pace) == 0
     assert capsys.readouterr().out.splitlines() == ["no tick recorded in that time", "09:16-09:16 QUIET no change"]
 
 
@@ -115,7 +115,7 @@ def test_s138_7_sigint_stops_it_with_exit_0(repo: Checkout, capsys: pytest.Captu
         handler(signal.SIGINT, None)
 
     pace, slept = paced(interrupt, lambda: pytest.fail("it looked again after SIGINT"))
-    assert main(follow_args(repo), now=NOW + MINUTE, pace=pace) == 0
+    assert main(follow_args(repo), now=NOW + MINUTE, environ=own_state(repo.root), pace=pace) == 0
     assert slept == [history.POLL]
     assert capsys.readouterr().out == "no tick recorded in that time\n"
 
@@ -129,7 +129,7 @@ def test_s138_7_json_prints_one_object_per_line(repo: Checkout, capsys: pytest.C
         history.append(state / history.SESSIONS_JOURNAL, session_end().record())
 
     pace, _ = paced(launch)
-    assert main(follow_args(repo, "--json"), now=NOW + MINUTE, pace=pace) == 0
+    assert main(follow_args(repo, "--json"), now=NOW + MINUTE, environ=own_state(repo.root), pace=pace) == 0
     found = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert [list(o) for o in found] == [["tick"], ["tick"], ["session_end"]]
     assert found[0]["tick"]["at"] == NOW.isoformat()
@@ -145,13 +145,13 @@ def test_s138_7_fleet_starts_each_line_with_its_repo(
     home = fleet_home(repo, tmp_path)
     args = ["history", "--follow", "--fleet", "--since", NOW.isoformat()]
     pace, _ = paced(lambda: history.append(state / history.SESSIONS_JOURNAL, session_end().record()))
-    assert main(args, home=home, now=NOW + MINUTE, pace=pace) == 0
+    assert main(args, home=home, now=NOW + MINUTE, environ=own_state(repo.root), pace=pace) == 0
     assert capsys.readouterr().out.splitlines() == [
         f"{REPO} 09:15-09:15 QUIET no change",
         f"{REPO} 09:42 session abcdef01 ended after 22 min, ok, $15.70: Landed #2522",
     ]
     pace, _ = paced(lambda: quiet_at(state, NOW + MINUTE))
-    assert main([*args, "--json"], home=home, now=NOW + MINUTE, pace=pace) == 0
+    assert main([*args, "--json"], home=home, now=NOW + MINUTE, environ=own_state(repo.root), pace=pace) == 0
     found = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert [(o["repo"], o["tick"]["at"]) for o in found] == [
         (REPO, NOW.isoformat()),
@@ -164,7 +164,7 @@ def test_s138_7_fleet_with_no_gate_job_fails_instead_of_following_nothing(tmp_pa
     (home / "Library" / "LaunchAgents").mkdir(parents=True)
     pace, slept = paced(lambda: pytest.fail("it followed no journal"))
     with pytest.raises(ReleaseError, match="--fleet found no gate job on this host to follow"):
-        main(["history", "--follow", "--fleet"], home=home, now=NOW, pace=pace)
+        main(["history", "--follow", "--fleet"], home=home, now=NOW, environ=own_state(tmp_path), pace=pace)
     assert slept == []
 
 
@@ -178,7 +178,7 @@ def test_s138_7_a_malformed_line_while_following_fails_naming_it(repo: Checkout)
 
     pace, _ = paced(garble)
     with pytest.raises(ReleaseError, match="line 2 is malformed"):
-        main(follow_args(repo), now=NOW + MINUTE, pace=pace)
+        main(follow_args(repo), now=NOW + MINUTE, environ=own_state(repo.root), pace=pace)
 
 
 # -- S-138-8: --follow takes no --chart, --waits or --until ---------------------------------------
@@ -193,7 +193,7 @@ def test_s138_8_follow_refuses_chart_waits_and_until_naming_both(
     pace, slept = paced()
     args = [part if part != "x.svg" else str(tmp_path / "x.svg") for part in more]
     with pytest.raises(ReleaseError, match=f"--follow .* {flag}:"):
-        main(follow_args(repo, *args), now=NOW + MINUTE, pace=pace)
+        main(follow_args(repo, *args), now=NOW + MINUTE, environ=own_state(repo.root), pace=pace)
     assert slept == [] and not (tmp_path / "x.svg").exists()
 
 
@@ -209,10 +209,10 @@ def test_s138_9_history_prints_utc_and_json_keeps_the_offset(
     history.append(state / history.TICKS, launch_line(SESSION, at))
     history.append(state / history.SESSIONS_JOURNAL, session_end(launched=at).record())
     gate = ["--repo", str(repo.root / GATE), "history", "--since", NOW.isoformat()]
-    assert main(gate, now=NOW + 30 * MINUTE) == 0
+    assert main(gate, now=NOW + 30 * MINUTE, environ=own_state(repo.root)) == 0
     [printed] = capsys.readouterr().out.splitlines()
     assert printed.startswith("09:15-09:15 LAUNCH ") and ", ended 09:37 after 22 min" in printed
-    assert main([*gate, "--json"], now=NOW + 30 * MINUTE) == 0
+    assert main([*gate, "--json"], now=NOW + 30 * MINUTE, environ=own_state(repo.root)) == 0
     [tick] = json.loads(capsys.readouterr().out)["ticks"]
     assert tick["at"] == "2026-12-01T11:15:00+02:00" and tick["session_end"]["ended"] == "2026-12-01T11:37:00+02:00"
     pause = history.PauseLine(at, "start", "disk", None, "the disk is full")
@@ -221,7 +221,7 @@ def test_s138_9_history_prints_utc_and_json_keeps_the_offset(
 
 def test_s138_9_waits_prints_utc(repo: Checkout, capsys: pytest.CaptureFixture[str]) -> None:
     seed_waits(gate_state(repo))
-    assert main(waits_args(repo)) == 0
+    assert main(waits_args(repo), environ=own_state(repo.root)) == 0
     _, first, *_ = capsys.readouterr().out.splitlines()
     assert first == "  12-01 09:15 #12 waited 3 min 5 s (updated), session aaaaaaaa"
 
@@ -242,5 +242,5 @@ def test_s138_9_the_chart_keeps_the_local_midnight(repo: Checkout, tmp_path: Pat
     quiet_at(gate_state(repo), NOW)
     chart = tmp_path / "load.svg"
     args = ["--repo", str(repo.root / GATE), "history", "--chart", str(chart), "--since", "2026-12-01"]
-    assert main(args, now=NOW + dt.timedelta(days=1)) == 0
+    assert main(args, now=NOW + dt.timedelta(days=1), environ=own_state(repo.root)) == 0
     assert "shipmill history 12-01 00:00-" in chart.read_text(encoding="utf-8")  # the host's own midnight

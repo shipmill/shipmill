@@ -201,7 +201,11 @@ def gh(
         api=api if api is not None else UserApi(),
         signer=FakeSigner(),
         stdin=io.StringIO(""),
-        environ={"PATH": f"{fakes}:/usr/bin:/bin", **(environ or {})},
+        environ={
+            "PATH": f"{fakes}:/usr/bin:/bin",
+            "XDG_STATE_HOME": str(tmp_path / "host-state"),  # spec 155: the test's own host state (#3348)
+            **(environ or {}),
+        },
         home=guarded_home(tmp_path / "home"),
         gh_runner=runner,
         merge_reader=Reader(FakeReads((CODE,), labels=labels)),

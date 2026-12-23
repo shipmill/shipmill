@@ -22,7 +22,7 @@ from . import threads
 from .test_chain_impact import NOW
 from .test_chain_views import MID, OLD, RECENT
 from .test_chain_views import Forge as ViewsForge
-from .test_chains_show import GATED, UNGATED
+from .test_chains_show import GATED, UNGATED, no_permission
 
 # S-153-7: what each scenario printed on main before this change, the rows without kind and trusted
 GOLDEN = Path(__file__).resolve().parent / "fixtures" / "chains-153-main.json"
@@ -218,7 +218,9 @@ def ran(forge: Forge, argv: list[str]) -> dict[str, Any]:
     out, err = io.StringIO(), io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
         try:
-            code = chains.main(argv, run=forge, contents=forge.config, standing=forge.standing, now=NOW)
+            code = chains.main(
+                argv, run=forge, contents=forge.config, standing=forge.standing, execute=no_permission, now=NOW
+            )
         except SystemExit as exited:
             code = int(exited.code or 0)
     printed: Any = out.getvalue()

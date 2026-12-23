@@ -24,6 +24,7 @@ from . import questions, threads, verdicts
 from .test_chain_integrity import triaged
 from .test_chains import Forge, link
 from .test_chains import ch as ch  # noqa: F401  (the fixture)
+from .test_chains_show import no_permission
 from .test_status_comment_readers import BOT, HOLDS, by_bot, day, issue, said
 from .test_status_comment_readers import ts as ts  # noqa: F401  (the fixture)
 from .test_status_comment_readers import ws as ws  # noqa: F401  (the fixture)
@@ -275,6 +276,7 @@ def test_s041_20_show_reads_an_open_pull_requests_depends_on_lines_as_holds(
         run=forge,
         contents=lambda repo: None,
         standing=no_one,
+        execute=no_permission,
     )
     rows = {r["ref"]: r for r in json.loads(capsys.readouterr().out)["rows"]}
     assert rows["o/r#115"]["holds"] == [] and rows["o/r#115"]["waits_on"] == []
