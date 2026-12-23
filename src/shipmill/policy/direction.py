@@ -54,7 +54,7 @@ _MET, _DROPPED = ". Met: ", ". Dropped: "  # a goal's end, the maintainer's reco
 
 
 class Unit(StrEnum):
-    """The unit a measure's target is held in, the one metrics.py reports its value in"""
+    """The unit a measure's target is held in, the one `script metrics` reports its value in"""
 
     HOURS = "hours"
     RATIO = "ratio"
@@ -71,8 +71,8 @@ _SUFFIX_UNITS = {"h": Unit.HOURS, "d": Unit.HOURS, "%": Unit.RATIO, "/week": Uni
 
 
 class Metric(StrEnum):
-    """The fixed registry of spec 027: each a value skills/github-ship-watch/scripts/metrics.py
-    computes. A metric joins only together with the metrics.py code that computes it"""
+    """The fixed registry of spec 027: each a value `script metrics` prints and
+    `domain/measures.py` computes. A metric joins only together with the code there that computes it"""
 
     DEPLOY_FREQUENCY = "deploy_frequency"  # Deploy frequency
     LEAD_TIME_MEDIAN = "lead_time_median"  # Lead time for changes, median
