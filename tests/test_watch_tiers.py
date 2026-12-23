@@ -732,6 +732,39 @@ def test_s056_10_a_closed_window_or_its_spacing_queues_each_and_hands_none(
     ]
 
 
+@pytest.mark.parametrize(
+    ("window", "queued_as"),
+    [
+        (OPENED, "LAND_DUE"),
+        ({**OPENED, "open": False, "opens": "2026-10-28T10:00:00+02:00"}, "LAND_QUEUED"),
+    ],
+)
+def test_3417_under_propose_a_ready_pull_request_in_the_queue_waits_on_a_person(
+    ws: ModuleType, window: dict[str, object], queued_as: str
+) -> None:
+    """S-061-11 before spec 056's queue: labelled shipmill-ready under land = "propose", it is a
+    person's to merge, as the triage read's `pull_row` has it, so no landing session is handed it
+    and the next in the queue is its head. Under act the queue has both"""
+    held = queue(ws, ws.parse_window(json.dumps(window)), (5, "Five", 90), (6, "Six", 60))
+    prs = [pr(5, QUEUED_LABEL, "shipmill-ready"), pr(6, QUEUED_LABEL)]
+
+    def found(land: str) -> list[tuple[str, str]]:
+        rows = ws.intake("o/r", 0, "", prs, lambda n: [], land=land, queue=held)
+        return [(r.state, r.detail if r.state == "PRS_PARKED" else r.subject) for r in rows]
+
+    assert found("propose") == [(queued_as, "#6"), ("PRS_PARKED", "TO_MERGE #5")]
+    assert found("act") == [(queued_as, "#5"), ("LAND_QUEUED", "#6")]
+
+
+def test_3417_tier_3_hands_no_session_a_ready_pull_request_in_the_queue(tmp_path: Path) -> None:
+    prs = [pr(5, QUEUED_LABEL, "shipmill-ready")]
+    queued = {"5": {"title": "Five", "events": [["2026-10-27T08:00:00Z", QUEUED_LABEL]]}}
+    rows, _ = tier(
+        tmp_path, 3, known(prs=prs), config=CONFIG + LAND, window=OPENED, queued=queued
+    )  # propose by default
+    assert [(r["state"], r["detail"], r["agent"]) for r in rows] == [("PRS_PARKED", "TO_MERGE #5", False)]
+
+
 LATE_NOW = NOW.replace(microsecond=250000)  # the watch's clock, taken before `shipmill window` runs
 LATE_STAMP = "2026-10-27T14:00:01+02:00"  # that run's own now, a second later, to whole seconds
 
