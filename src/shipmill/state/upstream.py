@@ -78,6 +78,7 @@ from typing import Any, NoReturn
 # Holds and trust as triage_state.py reads them: one rule for a report and for its waiting issue.
 # Its logic is shipmill.state.triage since spec 148 (S-148-5), its rules shipmill.item_rules (#3114)
 from shipmill import item_rules
+from shipmill.domain import author as author_rules
 
 # The coordinator's runner and config reader, as chains.py link writes through them
 from shipmill.scripts.chains import Execute, Runner, Variables, capture, checkout_top, gh_runner, watch_module
@@ -394,7 +395,9 @@ def upstream_rows(product: Product, bot_login: str | None) -> list[dict[str, str
             number = int(item["number"])
             order.append((repo, number))
             author, association = login(item.get("author")), str(item.get("authorAssociation") or "NONE")
-            if not trusted(author, association, bot_login):
+            with author_rules.judging(repo):  # D-223: by repo's own permission, never the home repo's
+                trusts = trusted(author, association, bot_login)
+            if not trusts:
                 rows[(repo, number)] = {
                     "ref": f"{repo}#{number}",
                     "state": "UNTRUSTED",
@@ -405,14 +408,16 @@ def upstream_rows(product: Product, bot_login: str | None) -> list[dict[str, str
     pending: dict[Ref, None] = {}
     known: dict[tuple[str, int], tuple[dict[Ref, Child], list[Ref]]] = {}
     for repo, issue in found:
-        kids, rest = children(issue, repo, bot_login)
+        with author_rules.judging(repo):  # the report's comments, as its author, by repo's permission
+            kids, rest = children(issue, repo, bot_login)
         known[(repo, int(issue["number"]))] = (kids, rest)
         pending.update(dict.fromkeys(rest))
     states = child_states(product, list(pending))
     for repo, issue in found:
         number = int(issue["number"])
         kids, rest = known[(repo, number)]
-        state, note = classify(issue, {**kids, **{ref: states[ref] for ref in rest}}, bot_login, f"{repo}#{number}")
+        with author_rules.judging(repo):
+            state, note = classify(issue, {**kids, **{ref: states[ref] for ref in rest}}, bot_login, f"{repo}#{number}")
         rows[(repo, number)] = {"ref": f"{repo}#{number}", "state": state, "note": note}
     return [rows[key] for key in order]
 

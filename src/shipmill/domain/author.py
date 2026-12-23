@@ -4,6 +4,7 @@ since a parsed marker's spot names its text's author. `model.py` imports both ba
 """
 
 import contextlib
+import contextvars
 import threading
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -102,6 +103,36 @@ def permissions(permission: Permission) -> Iterator[None]:
             _Run.entered.remove(mine)
 
 
+_JUDGED: contextvars.ContextVar[str | None] = contextvars.ContextVar("judged", default=None)
+"""The repo whose items this thread's reader judges, where it names one (`judging`)"""
+
+
+@contextlib.contextmanager
+def judging(repo: str) -> Iterator[None]:
+    """D-223: while the block runs, this thread's trust reads judge repo's items: the run's read
+    answers only when it reads repo, and any other repo's read is `unread`, so an author is never
+    trusted by another repo's permission and the association alone decides (upstream.py reading
+    a listed repo inside the home repo's run). A context variable, so the triage and intake reads
+    on other threads go on reading the run's own repo; a pool started inside the block starts
+    without it and must not judge another repo's items"""
+    token = _JUDGED.set(repo)
+    try:
+        yield
+    finally:
+        _JUDGED.reset(token)
+
+
+def run_read() -> Permission:
+    """The read a trust read given no permission asks: the run's, unless this thread judges
+    another repo's items (`judging`) than the run's read reads, or a read that names no repo"""
+    read = _Run.current()
+    judged = _JUDGED.get()
+    if judged is None:
+        return read
+    reads = getattr(read, "repo", None)
+    return read if isinstance(reads, str) and reads.casefold() == judged.casefold() else unread
+
+
 def trusted(association: str, login: str | None, bot: bool = False, permission: Permission | None = None) -> bool:
     """D-16 as D-223 refines it: an OWNER, MEMBER or COLLABORATOR, or, only where the association
     reads NONE or CONTRIBUTOR, a person the repo gives write, maintain or admin, so one author
@@ -114,7 +145,7 @@ def trusted(association: str, login: str | None, bot: bool = False, permission: 
         return False
     if login.casefold() == "ghost" or login.casefold().endswith("[bot]"):
         return False
-    read = _Run.current() if permission is None else permission
+    read = run_read() if permission is None else permission
     return read(login) in WRITE
 
 
