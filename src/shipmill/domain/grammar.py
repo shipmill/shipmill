@@ -50,6 +50,15 @@ LOGIN = re.compile(PERSON.pattern + r"(?:\[bot\])?")
 # characters, a legacy login's trailing or doubled '-' and a managed user's '_' included (#2926),
 # since LOGIN's loose class would take the punctuation after it (#2934)
 MENTIONED = r"[A-Za-z0-9][A-Za-z0-9_-]{0,38}"
+
+# The legacy relay's first line (needs-decision.md before spec 160), the login bare or in a code
+# span (D-61), its groups named `bare` and `span`: app_gh's write guard refuses a comment opening
+# with it, never a reader
+DECISION_BY_NAMED = re.compile(
+    r"Decision by (?:@(?P<bare>" + MENTIONED + r")(?=$|\s|[,;:)]|[.!?](?:\s|$))"
+    r"|`@(?P<span>" + LOGIN.pattern + r")`(?![\w`-]))"
+)
+
 SHA = re.compile(r"[0-9a-f]{40}")
 COMMIT_OID = re.compile(r"[0-9a-f]{4,40}")  # a commit's object id, abbreviated or whole
 UPGRADE_ID = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")  # a config upgrade's id (D-30)

@@ -818,7 +818,7 @@ the issue that splits it.
 | `__init__` | Adapter | the package's entry |
 | `__main__` | Adapter | `python -m shipmill` |
 | `agent_as_person` | Adapter | a report: writes under a person's login that carry the agent marker (spec 012) |
-| `agent_marker` | Model | the agent marker that tells an agent's text from a person's (spec 050) |
+| `agent_marker` | Model | the agent marker that tells an agent's text from a person's (spec 050); declared in `domain/agent_marker.py` since spec 169, which the flat module imports back |
 | `agents` | Policy | `[agents]`: what the gate starts a session for, and the scope its prompt grants |
 | `answer` | Operations | the relay family: `decision answer`, `goal-plan answer`, `project`, `opportunity accept` (spec 107, spec 143) |
 | `app` | Adapter | the App's key, JWT and installation checks |
@@ -871,7 +871,7 @@ the issue that splits it.
 | `init` | Adapter | setup: writes a starting policy and workflow |
 | `item_cache` | Adapter | the item cache (spec 158): `model.ItemSource` over SQLite, `items-v<N>.db` in the gate's state folder, and its codec between `model.ItemFacts` and its rows: `items`, `links`, and spec 160's `texts` (a body's or comment's native facts) and `marks` (a marker's kind and keys as its line spells them, typed on read through `model.MARKS` by `marker_text.typed`); and spec 159's `model.VerdictStore` over its `verdicts` table, whose columns `verdict_row` alone writes and reads |
 | `item_links` | Model | what waits on an item (spec 088) |
-| `item_marks` | Model | the `item` marker of a body shipmill files (spec 160): the one reader of the pair that opens it (builds, spec_for, serves, evidence, check, repairs), and its writers' pair |
+| `item_marks` | Model | the `item` marker of a body shipmill files (spec 160): the one reader of the pair that opens it (builds, spec_for, serves, evidence, check, repairs), and its writers' pair; declared in `domain/item_marks.py` since spec 169, which the flat module imports back |
 | `item_list` | Model | the open items and their blockers in one list read (spec 123) |
 | `item_status` | Model | the watch rows' plan and opportunity parts an item's state reads (spec 088); its explanations went with `status --item` (spec 161) |
 | `label_docs` | Adapter | the docs' label tables, generated from the registry |
@@ -896,8 +896,8 @@ the issue that splits it.
 | `moves` | Operations | a project head's add, focus, unfocus, resume, and hold (spec 108) |
 | `operate` | Reconciler | environments: promotes, records health, rolls back |
 | `permission_notice` | Operations | files the notice for a missing App permission, from the sweep (spec 060) |
-| `plan_marks` | Model | a goal plan's markers (spec 160): the one reader of the `plan`, `plan-item`, `plan-revised`, `plan-replaced`, `plan-recheck`, `plan-outcome` and `goal-overdue` pairs, and its writers' pair |
-| `plan_rule` | Model | a goal plan's open rule (S-160-25): its revision, answer, re-check and answer date, PLAN_OPEN or PLAN_OVERDUE; intake reads it over a plan's text, `model.derive` over its cached facts |
+| `plan_marks` | Model | a goal plan's markers (spec 160): the one reader of the `plan`, `plan-item`, `plan-revised`, `plan-replaced`, `plan-recheck`, `plan-outcome` and `goal-overdue` pairs, and its writers' pair; declared in `domain/plan_marks.py` since spec 169, which the flat module imports back |
+| `plan_rule` | Model | a goal plan's open rule (S-160-25): its revision, answer, re-check and answer date, PLAN_OPEN or PLAN_OVERDUE; intake reads it over a plan's text, `model.derive` over its cached facts; declared in `domain/plan_rule.py` since spec 169, which the flat module imports back |
 | `planner` | Reconciler | whether a lane releases now: its candidate, triggers and gates |
 | `plugin` | Adapter | a report: the plugin install a session would load (spec 031) |
 | `plugin_clean` | Adapter | setup: removes shadowing plugin installs (spec 039) |
@@ -906,7 +906,7 @@ the issue that splits it.
 | `product` | Model | `docs/product.md`'s direction, with its edits |
 | `product_home` | Adapter | reads the home's direction through the read token (spec 071) |
 | `propose` | Operations | opens or updates the release proposal issue of a lane |
-| `readings` | Operations | `shipmill readings record` and `show` (spec 160): a person's prose read once, its reading recorded in the item's one readings comment |
+| `readings` | Operations | `shipmill readings record` and `show` (spec 160): a person's prose read once, its reading recorded in the item's one readings comment; its readers are declared in `domain/readings.py` since spec 169, which the flat module imports back |
 | `refused` | Adapter | the catalogue of refused config keys (D-64) |
 | `release_marks` | Model | the release and intake kinds' markers (spec 160): the one reader of the `propose`, `tag`, `incident`, `project-stopped` and `intake-held` pairs, and their writers' pairs |
 | `requires` | Adapter | the config's oldest shipmill (spec 031) |
@@ -930,7 +930,7 @@ the issue that splits it.
 | `triage_states` | Model | the state table, typed (spec 127) |
 | `upgrades` | Operations | proposes and applies config upgrades (spec 014) |
 | `verdict_row` | Model | the codec between a `model.StoredVerdict` with its `model.VerdictKey` and a row of the item cache's `verdicts` table (spec 159), as `item_cache`'s codec is for facts; it imports neither `item_cache` nor `sqlite3` |
-| `verdicts` | Model | the triage verdict's `verdict` marker (spec 160): the one reader of the pair that opens a verdict comment, and its writers' pair |
+| `verdicts` | Model | the triage verdict's `verdict` marker (spec 160): the one reader of the pair that opens a verdict comment, and its writers' pair; declared in `domain/verdicts.py` since spec 169, which the flat module imports back |
 | `verify` | Adapter | checks `[agents] verify` as a headless session would run it (spec 064) |
 | `version` | Model | the versions shipmill reads and cuts |
 | `veto` | Guardrails | the open veto windows, a gate the planner holds a lane on (spec 059) |
