@@ -1,3 +1,0 @@
-### Changed
-
-- shipmill's own gh calls that ran outside the call path now go through it: `shipmill gh`'s reads before a write, its writes fed the stdin it read, its `issue create`, a component's `--product` read, the gate's login read and the pre-check's conditional reads each run by spec 155's rules and leave a line in the host's call ledger, the skill scripts' lines name the script, and each App token carries its bucket beside it, so its calls count against the App's budget. A comment, an issue or a pull request shipmill creates this way ends with a `call` marker under the line `Sent as write <id>.`, and a write that failed on a cut connection or a 5xx is read back by that marker before it is sent again, so it is never posted twice (#3276)

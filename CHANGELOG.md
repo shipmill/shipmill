@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.380.0] - 2026-12-23
+
+### Changed
+
+- shipmill's own gh calls that ran outside the call path now go through it: `shipmill gh`'s reads before a write, its writes fed the stdin it read, its `issue create`, a component's `--product` read, the gate's login read and the pre-check's conditional reads each run by spec 155's rules and leave a line in the host's call ledger, the skill scripts' lines name the script, and each App token carries its bucket beside it, so its calls count against the App's budget. A comment, an issue or a pull request shipmill creates this way ends with a `call` marker under the line `Sent as write <id>.`, and a write that failed on a cut connection or a 5xx is read back by that marker before it is sent again, so it is never posted twice (#3276)
+
 ## [0.379.0] - 2026-12-22
 
 ### Changed
@@ -5585,7 +5591,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.379.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.380.0...HEAD
+[0.380.0]: https://github.com/shipmill/shipmill/compare/v0.379.0...v0.380.0
 [0.379.0]: https://github.com/shipmill/shipmill/compare/v0.378.0...v0.379.0
 [0.378.0]: https://github.com/shipmill/shipmill/compare/v0.377.0...v0.378.0
 [0.377.0]: https://github.com/shipmill/shipmill/compare/v0.376.0...v0.377.0
