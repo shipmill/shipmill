@@ -54,7 +54,7 @@ The reference to an item:
 |---|---|---|---|
 | `model.ItemRef` | the one reference (spec 153): `repo`, `number`, refused outside `owner/name` and below 1; equality, hash and order by `key`, the repo `casefold()`ed; `parse(text, home)` | `chains`, `cli`, `doctor`, `gate`, `item_links`, `item_status`, `link`, `milestones`, `pool`, `status`, `walk` | the same |
 | `model.Kind` | the one item kind (spec 153): `issue`, `pull`, and `goal` for a goal of the direction (S-161-27) | `answer`, `app_gh`, `asking`, `chains`, `github`, `item_list`, `item_status`, `pool`, `spec_open`, `wait` | the same, and `classify`, `moves` |
-| `str` `owner/repo#N` | the same, as text | `watch_state.IdleHand.waits`, `triage_line.Issue.note`, `start.Hold.on`, `wait.WaitRequest.on` | their own modules |
+| `str` `owner/repo#N` | the same, as text | `triage_line.Issue.note`, `start.Hold.on`, `wait.WaitRequest.on` | their own modules |
 | `str` brief line or ref | the item a launch was handed, as its brief names it (`NEW #774`), or `#196`, `owner/repo#12` | `gate.Launch.item`, `gate.Running.item`, `gate.LastResult.item`, `history.Launched.item`, `history.TickLine.item`, `history.SessionEnd.item`, `veto.Window.item` | `doctor`, `domain/gate_chart`, `planner` |
 
 The item as read:
@@ -190,9 +190,8 @@ A watch row, the state of one finding of `watch_state.py`:
 
 | Declaration | Carries | Written by | Read by |
 |---|---|---|---|
-| `github-ship-watch/watch_state.Row` | `state`, `subject`, `detail`, `fix`, `heads`, `report_only`, `expedite`, `needs_agent`, `impact`; `json()` folds `report_only` and `needs_agent` into `agent` and prints `expedite` as its own key | `watch_state.py` | `watch_state.py` |
+| `domain/watch_row.WatchRow` | `state`, `subject`, `detail`, `agent`, `heads`, `fix`, `expedite`, `impact`, `start`, `weighed` (the chain walk ran); `made` builds one from `report_only` and `needs_agent`, `json()` prints it (S-169-28) | `state/watch`, `findings` (`parse_findings`) | `state/watch`, `cli`, `gate`, `history`, `snapshot`, `walk` |
 | `status.Row` | `state`, `subject`, `detail`, `agent`, `fix` | `status` (`parse_rows`) | `factory`, `item_status` |
-| `findings.Finding` | `state`, `subject`, `detail`, `agent`, `heads`, `fix`, `expedite`, `impact` | `findings`, `gate`, `walk` | `cli`, `gate`, `history`, `snapshot`, `walk` |
 | `github-ship-watch/fleet.Row` | `state`, `subject`, `detail`, `report_only` (from `agent`) | `fleet.py` | `fleet.py` |
 | `status.MilestoneRow` | a `MILESTONE_*` row: `state`, `milestone`, `number`, `fix` | `status` | `cli` |
 | `doctor.PluginRow` | a `SHIPMILL_VERSION` or `SHIPMILL_OUTDATED` row | `doctor` | `doctor` |
@@ -232,8 +231,7 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 | `wait.WaitRequest`, `wait.WaitHub`, `cli._WaitHub` | `shipmill wait`'s request (`number`, `on` as text, `why`, `turn`, `linked`, spec 147), the GitHub calls it needs, and their `shipmill gh` implementation | `cli`, `spec_open` | `cli`, `spec_open`, `wait` |
 | `start.Candidate` | an issue the start predicate is asked about: `number` and its start record | `items_show`, `walk` | `items_show`, `walk` |
 | `start.Hold`, `start.HoldState` | one hold of a start record: `kind: start.Kind` (blocker, spec, revert, veto), `on` (`owner/repo#N` text), `state: HoldState` (open, closed, merged), `until`, `vetoed`, `pr: int` (S-130-11) | `start` (`hold_of`) | `start` |
-| `start.Start`, `state/watch.Start` | a candidate's start record, `unheld` (the state it reads without its holds) and its `holds`, as the start predicate and the watch each read it (2.9) | `start`, `state/watch` | `start`, `state/watch` |
-| `state/watch.Hold` | the same hold as the watch reads it, every field text, with its own `START_KINDS` and `HOLD_STATES` (2.9) | `state/watch` | `state/watch` |
+| `start.Start` | a candidate's start record, `unheld` (the state it reads without its holds) and its `holds`, one type for the start predicate and the watch (2.9) | `start`, `state/watch` | `start`, `state/watch`, `domain/watch_row` |
 | `start.Held` | a clause that holds a candidate: `clause`, `reason`, `clears`, `holder` (text, 2.10), `on: ItemRef` (spec 162 section 3) | `start` | `walk` |
 | `github-issue-triage/chains.Item.holds` | the items it waits on, each with its state | `chains.py` | `chains.py` |
 | Dict: `triage_state.py`'s note | `owner/repo#5:open` on a BLOCKED line | `triage_state.py` | `triage_line.Issue.note` |
@@ -242,11 +240,10 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 
 | Declaration | Carries | Written by | Read by |
 |---|---|---|---|
-| `domain/gate_records.Hand` | `session`, `at`, `head`, `idle`, `ended`, `errors`, `until`, `waits: ItemRef`, `wake` | `gate_files`, `walk` | `walk`, `gate`, `items_show` |
+| `domain/gate_records.Hand` | `session`, `at`, `head`, `idle`, `ended`, `errors`, `until`, `waits: ItemRef`, `wake` | `gate_files`, `walk` | `walk`, `gate`, `items_show`, `state/watch` |
 | `walk.Handed` | `handed.json`: hands by key | `gate`, `walk` | `gate` |
 | `domain/gate_records.End` | how a handed session ended: `ok`, `limit`, `auth`, `error`, ... (spec 089) | `walk`, `claude_pause` | `claude_pause`, `gate`, `history`, `host_pause` |
 | `domain/gate_records.Ready` | when a handed subject became ready, and the read that says so (spec 136) | `history` | `history` |
-| `github-ship-watch/watch_state.IdleHand` | `session`, `at`, `waits: str`, `wake` of an idle hand of `handed.json` (GATE_IDLE) | `watch_state.py` | `watch_state.py` |
 | `domain/gate_records.HandWhy` | why a handed pull request waits: `retry`, `running`, `idle` (S-138-11) | `gate` | `gate` |
 | `start.Hand` | the last tick's hand of an issue its walk reads HANDED or RUNNING: `session` (text), `retry`; a third reading of a hand (2.5) | `items_show` | `items_show` |
 | `domain/gate_records.Wait` | `session`, `subject`, `ready`, `source`, `seconds` from ready to start (spec 136) | `history` | `history` |
@@ -461,15 +458,11 @@ Run its migration on production" prints `step:    Merge #97; ... (handoff, <date
 
 ### 2.5 An idle hand read twice
 
-**Status: open.** `gate_files.Hand.waits` is a `model.ItemRef` (in `domain/gate_records.py`
-since spec 169), and `Hand.due` reads the waited item's state; `watch.IdleHand.waits` is still
-text (`state/watch.py:5486`), and its `ending` prints it without reading the item
-(`state/watch.py:5494`). The case below reproduces as written.
-
-`gate_files.Hand` and `watch_state.IdleHand` both parse an idle hand of `handed.json`. `Hand.waits`
-is a `model.ItemRef` (spec 153), and `Hand.due` treats a hand whose waited item closed as one without waits,
-due `idle_days` after `at` (S-092-6). `IdleHand.waits` is the item's text, and its GATE_IDLE row
-reads no item's state.
+**Status: partly closed.** The watch reads `handed.json` into the gate's `Hand` through the gate's
+reader, `store/gate_records.hand_of`, and `watch.IdleHand` is gone (S-169-28). `Hand.waits` is a
+`model.ItemRef` (spec 153), and `Hand.due` treats a hand whose waited item closed as one without
+waits, due `idle_days` after `at` (S-092-6); the watch's GATE_IDLE row still reads no item's
+state. The case below reproduces as written.
 
 Case: an idle hand with `waits` naming an issue that closed: the walk reads it due as one
 without waits, while `watch_state.py`'s GATE_IDLE row still says `session <id> wrote nothing on
@@ -482,7 +475,7 @@ it; waits on owner/repo#N`.
 reached: the launch's brief line (`gate.Launch.item`, `gate.Running.item`, `gate.LastResult.item`,
 `history.Launched.item`, `history.TickLine.item`, `history.SessionEnd.item`, all but
 `gate.Launch` in `domain/gate_records.py`), `veto.Window.item`
-(`veto.py:36`), `watch.IdleHand.waits` (2.5) and `triage_line.Issue.note`
+(`veto.py:36`) and `triage_line.Issue.note`
 (`triage_line.py:24`, moved from `status.Issue` by #3178). The chain walk's row order lowercases a
 repo's owner and name with `lower()` (`scripts/chains.py:502`) where `ItemRef` uses
 `casefold()`; they agree on every name GitHub allows, as below.
@@ -495,10 +488,10 @@ reference, with one comparison (`key`, the repo `casefold()`ed); `link.LinkRef`,
 before:
 
 `item_links.ItemRef` compares a repo with `casefold()`, `link.LinkRef` and `chains.Ref` with
-`lower()`, `milestones.IssueRef` writes None for this repo, and `queue.Item`, `IdleHand` and
+`lower()`, `milestones.IssueRef` writes None for this repo, and `queue.Item` and
 `status.Issue.note` keep `owner/repo#N` as text. GitHub's repo names are ASCII, so the two
 comparisons agree on every name GitHub allows: no case shows them disagreeing. The disagreement
-is in the type: a `str` reference reaches `queue`'s JSON and the GATE_IDLE row unparsed, and
+is in the type: a `str` reference reaches `queue`'s JSON unparsed, and
 `milestones.IssueRef` needs the repo it was read in (`here()`) before it compares with the others.
 The launch's brief line (`NEW #774`) is a fourth text form, kept by `gate.Launch` and the history.
 
@@ -518,13 +511,13 @@ that item closes.
 
 ### 2.8 One JSON line, three readers
 
-**Status: open.** `status.Row` (`status.py:293`), `findings.Finding` (`findings.py:24`) and
-`fleet.Row` (`scripts/fleet.py:366`) still each parse their subset of `watch.Row`'s line
-(`state/watch.py:1172`), and `walk.Flight` and `gate.InFlight` (both in
-`domain/gate_records.py`) still carry the same flight facts. The project head's pair closed with spec 161: `moves.Head`
+**Status: partly closed.** The gate's `findings.Finding` is gone: it walks the watch's own row,
+`domain/watch_row.WatchRow` (S-169-28). `status.Row` (`status.py:293`) and `fleet.Row`
+(`scripts/fleet.py:366`) still each parse their subset of its line, and `walk.Flight` and
+`gate.InFlight` (both in `domain/gate_records.py`) still carry the same flight facts. The project head's pair closed with spec 161: `moves.Head`
 (`moves.py:83`) is its one reader.
 
-`watch_state.Row.json()` writes a row; `status.Row`, `findings.Finding` and `fleet.Row` each
+`WatchRow.json()` writes a row; `status.Row` and `fleet.Row` each
 parse a different subset of it, and `fleet.Row` derives `report_only` from `agent`, since the
 JSON doesn't carry it. They agree today: no case shows a disagreement. A field added to the row
 reaches a reader only when that reader changes. The same held for `moves.Head` and
@@ -535,17 +528,16 @@ keeps them: `walk.Pull.asked` and `.conflicting` carry the same two facts per pu
 
 ### 2.9 A start record's hold, parsed twice
 
-**Status: open** (new in #3246). The `start` part of the triage read's JSON line, which
+**Status: partly closed** (new in #3246): the watch reads the part into `start.Start` and
+`start.Hold` too, with no types or vocabularies of its own (S-169-28). The `start` part of the triage read's JSON line, which
 `item_rules.start_hold` and `start_record` write (`item_rules.py:450`, `:466`), is read twice. The
 start predicate reads it, from the triage line through `status.start_of` (`status.py:512`) or from
 the watch's `--json` (`start.parse_start`, `start.py:179`), into `start.Start` (`start.py:100`)
 and its `start.Hold`s through `start.hold_of` (`start.py:72`: `kind:
-start.Kind`, `state: start.HoldState`, `until` a time, `pr` an `int`), and the watch reads it into
-`watch.Start` (`state/watch.py:1160`) and `watch.Hold` (`state/watch.py:1138`: every field
-text), with its own copies of the two vocabularies, `START_KINDS` and `HOLD_STATES` (`state/watch.py:970`, `:971`), beside
-`start.Kind` (`start.py:38`) and `start.HoldState` (`start.py:47`); `item_rules` writes from a
-third pair, `CANDIDATES` and `HOLD_STATES` (`item_rules.py:170`, `:171`), the first the same set
-as `start.UNHELD` (`start.py:55`). They agree today: no case
+start.Kind`, `state: start.HoldState`, `until` a time, `pr` an `int`), and the watch builds the
+same types from the triage line in its own `start_of`, which words its refusals for a person.
+`item_rules` writes from a second pair of vocabularies, `CANDIDATES` and `HOLD_STATES`
+(`item_rules.py:170`, `:171`), the first the same set as `start.UNHELD` (`start.py:55`). They agree today: no case
 shows a disagreement. A kind or state added to one reaches the other only by hand, as in 2.8, and
 both are package code, so no script boundary keeps the second.
 
@@ -634,7 +626,7 @@ The declarations in 1.1 and 1.2 repeat a few fields, each with its own type:
 | The reference | `model.ItemRef` (spec 153); what remains: the brief line text of `gate.Launch` and the history, and the records that carry a `repo` and a `number` among other fields (`app_gh`'s writes, `github.IssueParent`, `permission_notice.Filed`), `int` alone |
 | The kind | `model.Kind` (spec 153); what remains: `intake_state.Item.kind`, another concept |
 | Labels | `model.Labels` (`model.Labels \| None` where they can't be read), compared through `model.LabelName` (2.1, spec 151); `github.PullChange.labels` stays `tuple[str, ...]` (S-030-23), and so does `model.Node.labels`, the item graph's (spec 162), which nothing compares |
-| A head | `gate_files.Head`, `str` (`github.PullRequest.head`, `downstream.Pull.head_sha`), `(int, str)` pairs (`findings.Finding.heads`) |
+| A head | `gate_files.Head`, `str` (`github.PullRequest.head`, `downstream.Pull.head_sha`), `(int, str)` pairs (`WatchRow.heads`) |
 | A state | a triage state name, a watch row state, a `GOAL_*`, `PLAN_*` or project state, all `str` outside `triage_states.State` |
 | A session | `review_record.SessionId`, `app_gh.SessionId` (2.11), `str` |
 
@@ -663,21 +655,23 @@ nothing.
    `Waited` and the `owner/repo#N` strings in JSON. **Partly done**: `model.ItemRef` and
    `model.Kind` (spec 153, #2835) replaced every type named here; left are the text forms of 2.6
    (the brief line in `gate.Launch`, `gate.Running`, `gate.LastResult` and the history,
-   `veto.Window.item`, `watch.IdleHand.waits`, `triage_line.Issue.note`)
+   `veto.Window.item`, `triage_line.Issue.note`)
 4. **Step** (2.4): the kind keeps the name `Step`; the hand-off's sentence gets its own name.
    **Partly done**: the kind is `model.Step` and `items show` keeps the two apart (specs 161,
    162); the sentence is still a field named `step` (`model.Detail.step`,
    `thread_marks.HandOffMark.step`)
 5. **Hand** (2.5): one reading of `handed.json`, which GATE_IDLE takes from the gate rather than
-   parsing it again. **Not started** (2.5 open: `watch.IdleHand` still parses `handed.json`)
+   parsing it again. **Partly done**: `watch.IdleHand` is gone, and the watch
+   reads the file through the gate's own reader, `store/gate_records.hand_of` (S-169-28); its
+   GATE_IDLE row still reads no waited item's state (2.5)
 6. **Wait** (2.7): follows `docs/state-model.md` Part 3, whose sources decide what a blocker
    carries. Its first part landed with spec 158: `model.LinkKind`, the relations an item's
    facts carry, whatever form filled them. **Partly done**: the facts' relation is one
    (`LinkKind.WAITS_ON`); the list read's `item_list.Blocker` still carries W4 and a `text-wait`
    record alone (2.7)
 7. **Watch row** (2.8), **project head**: one parser per JSON line. **Partly done**: the project
-   head has one reader, `moves.Head` (spec 161); the watch row still has three (`status.Row`,
-   `findings.Finding`, `fleet.Row`), and `walk.Flight` and `gate.InFlight` still carry the same
+   head has one reader, `moves.Head` (spec 161); the gate walks the watch's own
+   row (S-169-28); two still parse its line (`status.Row`, `fleet.Row`), and `walk.Flight` and `gate.InFlight` still carry the same
    flight facts
 8. **State name**: the triage state as the `triage_states.State` it already is, in place of `str`
    in `status.Issue` and `walk.Waits`. **Not started**: `triage_line.Issue.state` (moved from
@@ -695,8 +689,8 @@ nothing.
     `claim_lease` (#3178); the decision's, opportunity's and plan's are where Part 1 finds them
 12. **Start record** (2.9): one start record and one parse of it, read by the start predicate
     and the watch alike, with one copy of its vocabularies (today `start.Kind`, `start.HoldState`,
-    `start.UNHELD`, the watch's `START_KINDS` and `HOLD_STATES`, and `item_rules.CANDIDATES` and
-    `HOLD_STATES`). **Not started** (new in #3246)
+    `start.UNHELD`, and `item_rules.CANDIDATES` and `HOLD_STATES`). **Partly done**: the watch
+    has no copy left (S-169-28); `item_rules` has its own
 
 ## Part 6: How the class list was checked
 

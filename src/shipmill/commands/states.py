@@ -12,10 +12,10 @@ from pathlib import Path
 from shipmill import ops
 from shipmill.commands import arguments
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.grammar import KIND_NAME, RepoName
+from shipmill.domain.grammar import KIND_NAME, TRIAGE_STATE, RepoName
 from shipmill.domain.state_counts import Host, RepoCount, Source, Tally, Window
 from shipmill.domain.triage_states import states
-from shipmill.findings import ISSUES, TRIAGE_STATE
+from shipmill.domain.watch_row import ISSUES
 from shipmill.policy.fleet import fleet_repos, unique
 from shipmill.store.gate_records import SESSIONS_JOURNAL, TICKS, journal_moment, load_sessions, load_ticks
 from shipmill.store.gates import gate_job, job_repos

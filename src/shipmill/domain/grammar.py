@@ -91,6 +91,8 @@ SPAN = re.compile(r"([1-9][0-9]*)([hd])")  # ASCII digits alone: \d takes `1\u06
 GITHUB_ORIGIN = re.compile(r"github\.com[:/]([^/]+/[^/]+?)(?:\.git)?/?$")
 HOST_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,252}")
 KIND_NAME = re.compile(r"[A-Z][A-Z0-9_]*")
+# The watch's row (spec 169, `domain.watch_row`): the triage state an ISSUES row's detail starts with
+TRIAGE_STATE = re.compile(r"[A-Z][A-Z_]*")
 # owner/name, as github-ship-watch's fleet.py checks it: a name isn't only dots (R-7)
 OWNER_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]*/(?!\.+$)[A-Za-z0-9._-]+$")
 # The weekly measures' texts (specs 078, 109 and 119): a stable release's tag, `shipmill operate`'s

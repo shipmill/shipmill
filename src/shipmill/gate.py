@@ -200,7 +200,7 @@ from shipmill.sandbox import launch as sandbox_launch
 from shipmill.sandbox_grant import Grant, GrantReads, granted
 from shipmill.scripts import precheck
 from shipmill.snapshot import SNAPSHOT, kept_links, save_snapshot, state_counts
-from shipmill.start import Room, parse_start
+from shipmill.start import Room
 from shipmill.store import gate_records
 from shipmill.store.gate_records import AFTER_KEYS as AFTER_KEYS
 from shipmill.store.gate_records import LAST_RESULT_KEYS as LAST_RESULT_KEYS
@@ -1922,14 +1922,6 @@ def read_in_process(words: list[str], env: Mapping[str, str] | None, known: Mapp
     return watch.gate_read(words, env, known if "--tier" in words else None)
 
 
-def finding_of(row: watch.Row) -> Finding:
-    """S-148-10: a watch row as the gate's Finding, a typed value read from the row itself rather
-    than from its --json line"""
-    starts = parse_start({str(number): record.json() for number, record in row.start}) if row.start else ()
-    impact = () if row.impact is None else row.impact
-    return Finding(row.state, row.subject, row.detail, row.agent, row.heads, row.fix, row.expedite, impact, starts)
-
-
 GhRunner = Callable[[list[str], Path], str]  # (command, cwd) -> its stdout
 ReadRunner = Callable[[list[str], Path, Mapping[str, str] | None], str]  # (command, cwd, env) -> its stdout
 
@@ -2049,11 +2041,11 @@ class WatchState:
         read = self._gate_read(words, changes.known, f"--tier {number}")
         if patch is not None:
             self.drift += drifted(read.stderr)
-        return [finding_of(row) for row in read.rows]
+        return read.rows
 
     def sweep(self, changes: Changes) -> list[Finding]:
         words = watch_command(self._repo, self._workspace, self._read, sweep=True)[2:]
-        return [finding_of(row) for row in self._gate_read(words, {}, "--sweep").rows]
+        return self._gate_read(words, {}, "--sweep").rows
 
     def _gate_read(self, words: list[str], known: Mapping[str, object], what: str) -> watch.GateRead:
         """S-148-11: a read that raised fails the tick as a failed child did, a ReleaseError naming

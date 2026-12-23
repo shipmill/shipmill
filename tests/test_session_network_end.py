@@ -273,7 +273,7 @@ def test_a_network_hand_drops_and_keeps_no_backoff() -> None:
 
 
 def test_the_watch_and_history_read_the_network_end(ws: ModuleType) -> None:
-    assert set(ws.ENDS) == {e.value for e in End}
+    assert ws.End is End
     assert "network" in history.SESSION_ENDS
     PauseLine(NOW, "start", "network", HOST, "a network failure stopped session s")
     PauseLine(NOW, "start", "claude_refused", None, "Claude's API refused session s")

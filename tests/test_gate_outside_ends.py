@@ -172,7 +172,7 @@ def test_s095_2_handed_json_and_the_watch_read_the_new_ends(ws: ModuleType, tmp_
     hands = {f"ISSUES VERIFY_DUE #{n}": Hand("s", NOW, ended=e) for n, e in enumerate(End, start=1)}
     Handed(hands).save(path)
     assert Handed.load(path) == Handed(hands)
-    assert set(ws.ENDS) == {e.value for e in End}
+    assert ws.End is End
     assert ws.idle_rows(path, NOW + dt.timedelta(days=2)) == []
 
 

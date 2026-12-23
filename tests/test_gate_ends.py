@@ -173,7 +173,7 @@ def test_s089_2_the_watch_reads_a_hand_with_its_end_as_the_gate_writes_it(ws: Mo
     }
     Handed(hands).save(path)
     assert [r.subject for r in ws.idle_rows(path, LATER)] == ["ISSUES VERIFY_DUE #842"]
-    assert set(ws.ENDS) == {e.value for e in End}
+    assert ws.End is End
     for bad in ("dead", None):
         path.write_text(json.dumps({"PRS_OPEN #12": {"session": "s", "at": NOW.isoformat(), "ended": bad}}))
         with pytest.raises(ws.Refused, match="ended must be one of"):
