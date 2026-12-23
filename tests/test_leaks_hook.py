@@ -14,6 +14,7 @@ import pytest
 
 from shipmill import leak_push
 from shipmill.cli import main
+from shipmill.domain.leaks import LISTED, WARNED
 from shipmill.errors import ReleaseError
 from shipmill.gitrepo import Git
 from shipmill.leaks import Destination, LeakRefused, refusal
@@ -57,18 +58,19 @@ FINDINGS = (
 
 @dataclass
 class Check:
-    """Stands in for `uvx shipmill==<pinned> leaks push`: answers code with stderr, or raises"""
+    """Stands in for `uvx shipmill==<pinned> leaks push`: answers code with stderr and out, or raises"""
 
     code: int = 0
     stderr: str = ""
     raises: BaseException | None = None
     calls: list[tuple[list[str], Path, float]] = field(default_factory=list)
+    out: str = ""
 
     def __call__(self, cmd: Sequence[str], cwd: Path, timeout: float) -> subprocess.CompletedProcess[str]:
         self.calls.append((list(cmd), cwd, timeout))
         if self.raises is not None:
             raise self.raises
-        return subprocess.CompletedProcess(list(cmd), self.code, "", self.stderr)
+        return subprocess.CompletedProcess(list(cmd), self.code, self.out, self.stderr)
 
 
 def pre(command: str, where: Path, check: Callable[[Sequence[str], Path, float], Done]) -> tuple[int, list[str]]:
@@ -210,12 +212,76 @@ def test_a_check_that_cant_read_the_push_says_so_and_claims_no_leak(box: Sandbox
     assert lines[3:] == said.strip().splitlines()
 
 
+def answered(**fields: object) -> str:
+    """`leaks push`'s JSON as the CLI prints it on stdout"""
+    return json.dumps({"ok": True, "command": "leaks push", "findings": [], "warnings": [], **fields}) + "\n"
+
+
+def row(said: str) -> dict[str, object]:
+    return {"detector": "term", "where": "commit 1a2b3c4, notes.md", "line": 3, "said": said}
+
+
+def test_s169_36_the_hook_reads_the_findings_of_the_commands_json(box: Sandbox) -> None:
+    """S-169-36, spec 169 section 3: findings are `ok` true with exit 2, printed as before"""
+    found = [row(f"term: commit 1a2b3c4, notes.md, line {n}, names it") for n in range(1, 13)]
+    out = answered(outcome="found", destination="acme/widgets is public", findings=found, fix="Instead: rewrite\nthem")
+    code, lines = pre("git push origin feat/x", box.agents, Check(2, "Installed 15 packages\n", out=out))
+    assert code == 2
+    assert lines[2].startswith("Instead: rewrite the unpushed commits without what the check names below")
+    assert lines[3:5] == ["Installed 15 packages", f"{DELIVERY.LEAKS_FOUND}acme/widgets is public)"]
+    assert lines[5] == "  term: commit 1a2b3c4, notes.md, line 1, names it"
+    assert lines[14:] == [
+        "  term: commit 1a2b3c4, notes.md, line 10, names it",
+        "  and 2 more",
+        "Instead: rewrite",
+        "them",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("message", "why"),
+    [
+        ("git rev-list failed: fatal: bad object", "couldn't read the push (git rev-list failed: fatal: bad object)"),
+        (
+            "the push's source `new` doesn't exist in this checkout yet: it names no object",
+            "before any part of it runs",
+        ),
+    ],
+)
+def test_s169_36_the_hook_tells_a_failed_check_from_a_finding_by_ok(box: Sandbox, message: str, why: str) -> None:
+    refusals = [{"code": "FAILED", "rule": None, "message": message, "fix": None}]
+    out = json.dumps({"ok": False, "command": "leaks push", "refusals": refusals})
+    code, lines = pre("git push origin feat/x", box.agents, Check(2, out=out))
+    assert code == 2
+    assert why in lines[2] and "rewrite" not in lines[2]
+    assert lines[3:] == [f"shipmill: {message}"]
+
+
+@pytest.mark.parametrize("code", [1, 2])
+@pytest.mark.parametrize(
+    "out", ["", "{", "[]", "{}", '{"ok": "yes"}', '{"ok": false}', '{"ok": false, "refusals": [1]}']
+)
+def test_s169_36_an_answer_the_hook_cant_read_still_refuses(box: Sandbox, code: int, out: str) -> None:
+    assert pre("git push origin feat/x", box.agents, Check(code, out=out))[0] == 2
+
+
+def test_s169_36_the_warnings_of_the_commands_json_are_passed_on(box: Sandbox) -> None:
+    warned = answered(outcome="clean", warnings=[row(f"high-entropy: line {n}") for n in range(1, 8)])
+    code, lines = pre("git push origin feat/x", box.agents, Check(0, out=warned))
+    assert code == 0
+    assert lines == [
+        *(f"shipmill leaks: warning: high-entropy: line {n}" for n in range(1, 6)),
+        "shipmill leaks: warning: and 2 more",
+    ]
+
+
 def test_the_hooks_phrases_are_the_clis() -> None:
     """The hook tells findings from a ref that doesn't exist yet by the phrases the CLI writes;
     both ship in the same pinned release"""
     assert DELIVERY.LEAKS_MISSING_REF == leak_push.MISSING_REF
     found = str(refusal(leak_push.COMMAND, Destination(None, None), []))
     assert found.startswith(DELIVERY.LEAKS_FOUND)
+    assert (DELIVERY.LEAKS_LISTED, DELIVERY.LEAKS_WARNED) == (LISTED, WARNED)
 
 
 def test_s081_11_a_push_that_goes_on_passes_on_its_warnings(box: Sandbox) -> None:

@@ -2256,12 +2256,14 @@ LEAKS_TIMEOUT = 45  # seconds `shipmill leaks push` may take; past them the push
 LEAKS_FLAGS = ("--all", "--branches", "--tags", "--mirror")  # the push's flags that pick its refs
 LEAKS_WARNING = "shipmill leaks: warning:"
 # How the check's exit 2 says why (#1542), as the pinned CLI writes it; a test keeps each equal to
-# the package's: findings open with the refusal line of shipmill.leaks.refusal for
-# shipmill.leak_push.COMMAND, and a source ref that names no commit says
-# shipmill.leak_push.MISSING_REF. Any other exit 2 is a check that couldn't read the push
+# the package's: findings open with the refusal line of shipmill.domain.leaks.refusal for
+# shipmill.forge.push.COMMAND, and a source ref that names no commit says
+# shipmill.forge.push.MISSING_REF. Any other exit 2 is a check that couldn't read the push
 LEAKS_FOUND = "shipmill leaks push: refused, nothing was sent ("
 LEAKS_MISSING_REF = "doesn't exist in this checkout yet"
 LEAKS_ERROR = "shipmill: "  # the CLI's prefix for an error that isn't a finding
+LEAKS_LISTED = 10  # the findings printed before `and N more`
+LEAKS_WARNED = 5  # the warnings printed before `and N more`
 
 
 def run_timed(cmd: Sequence[str], cwd: Path, timeout: float) -> subprocess.CompletedProcess[str]:
@@ -2290,6 +2292,39 @@ def leaks_args(cmd: Simple, call: GitCall) -> list[str]:
     return [*flags, "--", *words] if words else flags
 
 
+def said_of(rows: object, listed: int, prefix: str) -> list[str]:
+    """`leaks push`'s rows of findings or warnings, each one's `said` after prefix: at most
+    listed, then `and N more`"""
+    said = [str(row.get("said")) for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
+    lines = [f"{prefix}{line}" for line in said[:listed]]
+    return [*lines, f"{prefix}and {len(said) - listed} more"] if len(said) > listed else lines
+
+
+def leaks_said(result: subprocess.CompletedProcess[str]) -> list[str]:
+    """What `shipmill leaks push` said, as lines: its stderr's, then its JSON's. `ok` true is a
+    check that ran: its findings under LEAKS_FOUND with the fix, or its warnings; `ok` false is
+    one that couldn't, each refusal after LEAKS_ERROR (spec 169 section 3). A stdout that isn't
+    that object is kept as it is: the exit code alone decides whether the push goes"""
+    lines = result.stderr.strip().splitlines()
+    try:
+        answer = json.loads(result.stdout)
+    except ValueError:
+        answer = None
+    if not isinstance(answer, dict) or not isinstance(answer.get("ok"), bool):
+        return [*lines, *result.stdout.strip().splitlines()]
+    if not answer["ok"]:
+        refusals = answer.get("refusals")
+        for row in refusals if isinstance(refusals, list) else []:
+            if isinstance(row, dict):
+                lines += f"{LEAKS_ERROR}{row.get('message')}".splitlines()
+        return lines
+    if answer.get("outcome") == "found":
+        lines.append(f"{LEAKS_FOUND}{answer.get('destination')})")
+        lines += said_of(answer.get("findings"), LEAKS_LISTED, "  ")
+        lines += str(answer.get("fix")).splitlines()
+    return [*lines, *said_of(answer.get("warnings"), LEAKS_WARNED, f"{LEAKS_WARNING} ")]
+
+
 def leaks_refusal(cmd: Simple, ctx: Context, stderr: TextIO) -> Refusal | None:
     """S-081-11: a git push in a repo with [agents] runs `uvx shipmill==<pinned> leaks push`
     with the push's remote and refspecs, and is refused with the command's findings when it
@@ -2315,7 +2350,7 @@ def leaks_refusal(cmd: Simple, ctx: Context, stderr: TextIO) -> Refusal | None:
         why = f"`{shown}` didn't start: {exc}"
         details = ()
     else:
-        said = f"{result.stderr}{result.stdout}".strip().splitlines()
+        said = leaks_said(result)
         if result.returncode == 0:
             stderr.write("".join(f"{line}\n" for line in said if line.startswith(LEAKS_WARNING)))
             return None
