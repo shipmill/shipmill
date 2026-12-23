@@ -26,8 +26,9 @@ from typing import Any
 import pytest
 
 from shipmill.agent_marker import MARKER, PAIR, carries
-from shipmill.app_gh import named_repo, product_refusal
+from shipmill.app_gh import filed_body, named_repo, product_refusal
 from shipmill.cli import main
+from shipmill.credit import Origin
 
 from . import writes as wt
 from .conftest import guarded_home
@@ -681,7 +682,9 @@ def test_s038_26_a_fault_in_one_component_is_routed_to_another_and_closed_back(
     assert not carries(forge.tickets[waiting].body)
     assert forge.tickets[waiting].body == ""
     edited_report = forge.tickets[report].body
-    assert edited_report.startswith(REPORT.rstrip()) and edited_report.endswith(PAIR)
+    # S-165-2: the report a session filed opens with its filed pair, its text right under it
+    assert edited_report.startswith(f"{filed_body('', Origin.STEERED)}\n\n{REPORT.rstrip()}")
+    assert edited_report.endswith(PAIR)
     assert "Depends on" not in edited_report and edited_report.count(MARKER) == 1
     issue_writes = [c.args[:2] for c in product_calls if c.args[0] == "issue"]
     assert issue_writes == [("issue", "create"), ("issue", "comment"), ("issue", "close")]

@@ -58,6 +58,7 @@ from shipmill.label_registry import NEEDS_DECISION
 from shipmill.leaks import Text
 from shipmill.model import (
     AGENT_KIND,
+    FILED_KIND,
     LOGIN,
     MARKS,
     MENTIONED,
@@ -903,11 +904,17 @@ def _sized(body: str, what: str) -> str:
     return text
 
 
-def marked_args(args: Sequence[str], read: BodyRead) -> list[str]:
+def marked_args(
+    args: Sequence[str], read: BodyRead, environ: Mapping[str, str] = os.environ, *, operation: bool = False
+) -> list[str]:
     """Spec 050: gh's args with the agent marker ending every body they create: `issue create`,
     `issue comment`, `pr create`, `pr comment`, `pr review`, `issue|pr close|reopen --comment`,
     and the `gh api` creates; every other command's args as given (S-050-6). A create whose body
-    can't be marked exits 2 before gh runs. read gives a body file's text"""
+    can't be marked exits 2 before gh runs. read gives a body file's text. S-165-2: an `issue
+    create`'s body, inline or from a file or stdin, gets the `filed` pair by environ's GATE_ENV
+    under the pairs it opens with (`filed_body`), save on an operation's own record route
+    (operation: the pool review's issue, a question's), and one that holds a `filed` pair exits
+    2 with WRITER_BY_OPERATION before gh runs, on every route"""
     if not args or args[0] == "--":
         return list(args)
     if args[0] == "api":
@@ -950,7 +957,34 @@ def marked_args(args: Sequence[str], read: BodyRead) -> list[str]:
         )
     name, value = taken[-1]
     body = value if name in ("--body", "-b") else read(name, value)
+    if command in _FILES_ISSUE:  # S-165-2: every body it files says where it came from
+        _hold_hand_pairs(what, body, _ALL_BUT_FILED, None)
+        if not operation:
+            body = filed_body(body, Origin.GATE if environ.get(GATE_ENV) == "1" else Origin.STEERED)
     return [*kept, "--body", _sized(body, what), *tail]
+
+
+_FILES_ISSUE = frozenset({("issue", "create"), ("issue", "new")})  # gh's `issue new` is create's alias
+
+
+def filed_body(body: str, origin: Origin) -> str:
+    """S-165-2: body with the `filed origin=<origin>` pair right under the pairs it opens with,
+    so an `item` pair that opens it stays first, its other lines byte for byte; above the body,
+    a blank line between, when no pair opens it. Each line it adds ends as the line above it"""
+    if origin not in (Origin.GATE, Origin.STEERED):
+        raise ReleaseError(f"an issue is filed from a gate session or a steered one, not {origin}")
+    visible, line = marker_text.render(Marker.of(FILED_KIND, verdicts.REPO, origin=origin.value))
+    lines = body.splitlines(keepends=True)
+    opening = marker_text.opening_lines(body)
+    if not opening:
+        end = "\r\n" if lines and lines[0].endswith("\r\n") else "\n"
+        return f"{visible}{end}{line}{end}{end}{body}" if body.strip() else f"{visible}{end}{line}"
+    under = max(opening)  # the last opening pair's marker line, counted from 1: the index of the line under it
+    last = lines[under - 1]
+    text = last.rstrip("\r\n")
+    end = last[len(text) :] or "\n"
+    after = end if under < len(lines) or last != text else ""
+    return "".join([*lines[: under - 1], text + end, visible + end, line + after, *lines[under:]])
 
 
 def _refuse_unmarkable(what: str, flags: Sequence[tuple[str, str]]) -> None:
@@ -1554,6 +1588,7 @@ OPERATION_WRITES: Mapping[str, str] = MappingProxyType(
         "permission": "gate",
         "readings": "readings record",
         "read": "readings record",
+        FILED_KIND: "gh issue create",  # S-165-2: from the session's environment, never the body
     }
 )
 _UNGUARDED = sorted(
@@ -1590,6 +1625,10 @@ class ComposedPairs:
 
 NO_PAIRS = ComposedPairs()
 STATUS_PAIRS = ComposedPairs.of("status")  # spec 090: `--status` and `progress` compose the status comment's pair
+FILED_PAIRS = ComposedPairs.of(FILED_KIND)  # S-165-2: `issue create`'s own pair, which `marked_args` composed
+# S-165-2: what `marked_args` checks an issue's body for before it writes the `filed` pair: that kind alone, the
+# rest left to `hold_writer_by_operation`, which knows the kinds the write's route composed
+_ALL_BUT_FILED = ComposedPairs(frozenset(OPERATION_WRITES) - {FILED_KIND})
 
 
 def _operation_pairs(text: str) -> list[tuple[int, str, frozenset[tuple[str, str]], bool]]:
@@ -1667,10 +1706,12 @@ def hold_writer_by_operation(args: Sequence[str], composed: ComposedPairs, read:
     submission, whose body becomes the review's) holding a well-formed pair, opening or further
     down, of a kind whose `model.MARKS` writers lack the session, save the kinds its operation's
     route composed. An edit is checked against the body it replaces once that is read
-    (`hold_edit_by_operation`)"""
+    (`hold_edit_by_operation`). An `issue create`'s `filed` pair passes: `marked_args` refused
+    one in the body it was given and composed its own (S-165-2)"""
     written = written_body(args) or _submitted_review(args, read)
     if written is not None:
-        _hold_hand_pairs(written.what, written.body, composed, None)
+        files = route_command(args) in _FILES_ISSUE
+        _hold_hand_pairs(written.what, written.body, composed | FILED_PAIRS if files else composed, None)
 
 
 def edited_args(

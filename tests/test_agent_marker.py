@@ -13,8 +13,9 @@ from pathlib import Path
 import pytest
 
 from shipmill.agent_marker import BODY_LIMIT, PAIR, carries, marked, stripped, unmarked
-from shipmill.app_gh import BodyEdit, BodyRead, body_edit, body_reader, current_body, marked_args
+from shipmill.app_gh import BodyEdit, BodyRead, body_edit, body_reader, current_body, filed_body, marked_args
 from shipmill.cli import main
+from shipmill.credit import Origin
 from shipmill.errors import ReleaseError
 from shipmill.github import CUT_MARK, PROPOSAL_LABEL
 from shipmill.policy import Lane
@@ -32,11 +33,17 @@ AGENTS_NO_APP = '[agents]\nprompt = "/t"\n'
 
 def sent(args: list[str]) -> list[str]:
     """args as `shipmill gh` hands them to gh: the last --body/-b moved to the end, before any
-    `--`, as one --body holding its text marked"""
+    `--`, as one --body holding its text marked, an issue's opened with the steered `filed` pair
+    outside a gate session (S-165-2)"""
     end = args.index("--") if "--" in args else len(args)
     head = args[:end]
     at = max(i for i, arg in enumerate(head) if arg in ("--body", "-b"))
-    return [*head[:at], *head[at + 2 :], "--body", marked(head[at + 1]), *args[end:]]
+    text = (
+        filed_body(head[at + 1], Origin.STEERED)
+        if head[:2] in (["issue", "create"], ["issue", "new"])
+        else head[at + 1]
+    )
+    return [*head[:at], *head[at + 2 :], "--body", marked(text), *args[end:]]
 
 
 @pytest.fixture
@@ -131,8 +138,9 @@ def test_marking_keeps_the_first_line_and_ends_with_the_marker() -> None:
     ],
 )
 def test_s050_1_a_create_hands_gh_one_marked_body(args: list[str], body: str) -> None:
-    out = marked_args(args, no_read)
-    assert out[-2:] == ["--body", f"{body}\n\n{PAIR}"]
+    out = marked_args(args, no_read, {})
+    filed = filed_body(body, Origin.STEERED) if args[0] == "issue" and args[1] != "comment" else body  # S-165-2
+    assert out[-2:] == ["--body", f"{filed}\n\n{PAIR}"]
     assert [a for a in out if a in ("--body", "-b") or a.startswith(("--body=", "-bb"))] == ["--body"]
 
 
@@ -767,4 +775,4 @@ def test_s050_6_a_merge_body_stays_a_commit_message_as_the_host(tmp_path: Path, 
 
 def test_sent_is_what_shipmill_gh_hands_gh() -> None:
     args = ["issue", "create", "-b", "b", "-t", "t", "--", "x"]
-    assert marked_args(args, no_read) == sent(args)
+    assert marked_args(args, no_read, {}) == sent(args)

@@ -9,6 +9,7 @@ is the strict parser `policy.load` uses: it knows no key spec 052 removed or D-6
 (R-4, R-6). `AgentsConfig.parse` and `AgentsConfig.load` are the old reader's, which keeps
 those keys' path (`refused.py`) until 4.6."""
 
+import datetime as dt
 import re
 import sys
 from collections.abc import Mapping
@@ -23,7 +24,7 @@ from shipmill.domain.claim import CLAIM_MINUTES, MINUTES_MAX, MINUTES_MIN
 from shipmill.domain.grammar import LOGIN, is_plain_repo
 from shipmill.policy import legacy
 from shipmill.policy.autonomy import AutonomyPolicy
-from shipmill.policy.refused_key import RefusedKey
+from shipmill.policy.refused_key import KeyCode, RefusedKey
 from shipmill.policy.sandbox import SandboxConfig
 from shipmill.policy.table import CONFIG_PATH, Table, raw
 
@@ -122,6 +123,34 @@ def author_of(table: Table, app_id: int | None) -> Author | None:
             "how the App writes (spec 051); set app_id, or delete author"
         )
     return Author(value)
+
+
+SELF_FOUND = "self_found_held_since"  # [agents]' key that turns spec 165's self-found hold on
+
+
+def self_found_of(table: Table, app_id: int | None) -> tuple[dt.date | None, tuple[RefusedKey, ...]]:
+    """S-165-1: [agents] self_found_held_since, a TOML date: None and no refusal without the key;
+    a value that is no date (a date and time included) exits 2 naming the key. Without app_id the
+    key is dropped with a refusal naming it and why, and the rest of the config loads, so only
+    the hold stops (D-64)"""
+    if SELF_FOUND not in table.raw:
+        return None, ()
+    value = table.raw[SELF_FOUND]
+    if not isinstance(value, dt.date) or isinstance(value, dt.datetime):
+        raise ShipmillError(f"{table.where}: {SELF_FOUND} must be a date, such as 2026-12-12, got {value!r}")
+    if app_id is None:
+        return None, (
+            RefusedKey(
+                "[agents]",
+                SELF_FOUND,
+                "165",
+                "the self-found hold",
+                f"set [agents] app_id, or delete {SELF_FOUND}",
+                why='needs [agents] app_id: the hold reads "an issue the App filed", which only an App\'s author tells',
+                code=KeyCode.MALFORMED,
+            ),
+        )
+    return value, ()
 
 
 def trailer_setting(author: Author | None, credit: Credit | None) -> str | None:
@@ -370,6 +399,9 @@ class AgentsConfig:
     # [agents] fanout_usage: a session dispatches one agent at a time once a usage window is this
     # percent used, 1 to 100 (spec 157); no default (D-63), None: no threshold
     fanout_usage: int | None = None
+    # [agents] self_found_held_since: an issue the App filed on or after it waits until the
+    # maintainer accepts it (spec 165); no default (D-63), None: no hold, and none without app_id
+    self_found_held_since: dt.date | None = None
     # [autonomy] with spec 040's legacy reading of the prompt, as `shipmill autonomy` reads it;
     # load and Policy.parse set it, parse alone can't, as it sees [agents] only
     autonomy: AutonomyPolicy = AutonomyPolicy()
@@ -442,6 +474,7 @@ def read_agents(table: Table, platform: str = sys.platform) -> AgentsConfig:
         "claim_minutes",
         "max_sessions",
         "fanout_usage",
+        SELF_FOUND,
         "sandbox",
     )
     sandbox, malformed = (
@@ -479,6 +512,7 @@ def read_agents(table: Table, platform: str = sys.platform) -> AgentsConfig:
     assert idle_days is not None and parked_days is not None and claim_minutes is not None
     assert cache_days is not None
     assert max_sessions is not None
+    self_found, unheld = self_found_of(table, app_id)  # S-165-1
     return AgentsConfig(
         prompt=prompt,
         prs=None,
@@ -507,8 +541,9 @@ def read_agents(table: Table, platform: str = sys.platform) -> AgentsConfig:
         max_sessions=max_sessions,
         # S-157-10: a whole percent, a bool or a float refused by the read, naming the key
         fanout_usage=table.integer("fanout_usage", default=None, low=1, high=100),
+        self_found_held_since=self_found,
         sandbox=sandbox,
-        refused=(*malformed, *off_host),
+        refused=(*malformed, *off_host, *unheld),
     )
 
 

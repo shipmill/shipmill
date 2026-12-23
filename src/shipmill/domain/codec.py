@@ -452,6 +452,7 @@ READINGS_KIND = "readings"  # S-160-10: the kind that opens an item's readings c
 READ_KIND = "read"  # S-160-10: one reading of a person's text
 READ_VERSION = 1  # S-160-12: the readings' version; a reading of an older v is owed again
 CALL_KIND = "call"  # S-155-8: the pair that ends a marked write's body, read back by its id
+FILED_KIND = "filed"  # S-165-2: where an issue `shipmill gh issue create` filed came from
 
 _KINDS = (
     MarkKind(AGENT_KIND, (), _ANY, "The text is shipmill's own, written by an agent (D-62)", "Written by shipmill."),
@@ -734,6 +735,15 @@ _KINDS = (
         "What the body of an item shipmill files says",
         "Filed by shipmill[; builds {builds}][; spec for {spec_for}][; serves {serves}][; evidence {evidence}]"
         "[; has a check{check}][; repairs {repairs}][; part of {part_of}][; depends on {depends}].",
+    ),
+    # Spec 165: `shipmill gh issue create` writes it under any item pair, from the environment alone,
+    # so no session writes it by hand (WRITER_BY_OPERATION)
+    MarkKind(
+        FILED_KIND,
+        (_key("origin", _K.WORD, _R, words="gate steered"),),
+        _APP,
+        "Where the issue shipmill gh filed came from: a gate session or a session started by hand",
+        "Filed from a {origin} session.",
     ),
     # Spec 160 part 2: a person's prose is read once (D-198). The readings comment, one per item by
     # the App, holds a `read` pair per text it read, bound to the text by its id and edited time

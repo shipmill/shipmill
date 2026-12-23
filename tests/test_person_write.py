@@ -13,8 +13,8 @@ import pytest
 from shipmill import cli_command
 from shipmill.agent_marker import MARKER, PAIR, carries, closed_with, decided_by, marked, unmarked
 from shipmill.app import Answer
-from shipmill.app_gh import person_args, without_author_email
-from shipmill.credit import Comment, Person, answers, issue_deciders, issue_of
+from shipmill.app_gh import filed_body, person_args, without_author_email
+from shipmill.credit import Comment, Origin, Person, answers, issue_deciders, issue_of
 from shipmill.errors import ReleaseError
 
 from . import threads
@@ -112,7 +112,7 @@ def test_s051_10_a_body_that_has_the_marker_or_the_line_gets_neither_twice(
     repo: Repo, tmp_path: Path, capsys: pytest.CaptureFixture[str], given: str
 ) -> None:
     body = written(repo, tmp_path, capsys, ["issue", "create", "--title", "t", "--body", given, "--decided-in", "9"])
-    assert body == f"x\n\n{LINE}\n\n{PAIR}"
+    assert body == f"{filed_body('', Origin.STEERED)}\n\nx\n\n{LINE}\n\n{PAIR}"  # S-165-2: the filed pair opens it
 
 
 def test_s051_10_the_line_goes_before_a_last_marker_and_after_any_other_text() -> None:

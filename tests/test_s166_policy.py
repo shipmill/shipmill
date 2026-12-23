@@ -301,7 +301,7 @@ MAIN_AGENTS = (
     "['app_id', 'author', 'cache_days', 'catch_up', 'claim_minutes', 'credit', 'fanout_usage', 'identity',"
     " 'idle_days', 'max_sessions', 'max_wait_minutes', 'merge', 'mode', 'notify', 'outcomes', 'parked_days',"
     " 'plugin', 'projects', 'prompt', 'prs', 'prune_hours', 'questions', 'remind_hours', 'retry_hours', 'roles',"
-    " 'sandbox', 'stall_minutes', 'state_labels', 'sweep_hours', 'verify', 'wip']"
+    " 'sandbox', 'self_found_held_since', 'stall_minutes', 'state_labels', 'sweep_hours', 'verify', 'wip']"
 )
 
 

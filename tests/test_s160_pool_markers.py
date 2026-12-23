@@ -204,7 +204,7 @@ class GuardedHub(Hub):
         file.write_text(text, encoding="utf-8")
         args = [part.replace("{file}", str(file)) for part in argv]
         edit = body_edit(args, read_file)
-        args = marked_args(args, read_file) if edit is None else args
+        args = marked_args(args, read_file, {}, operation=True) if edit is None else args  # S-165-2: no filed pair
         hold_record_by_operation(args, True, edit)
         hold_writer_by_operation(args, self.composed, read_file)
         hold_malformed_markers(args, edit)

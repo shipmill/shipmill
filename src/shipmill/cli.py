@@ -3571,7 +3571,8 @@ def _gh(
             login = functools.partial(status_login, readers.current, binary, env, status)
             gh_args = _status_args(status, _gh_default(environ, origin), binary, env, readers.current, login)
         edit = body_edit(gh_args, read)
-        gh_args = marked_args(gh_args, read) if edit is None else gh_args
+        # S-165-2: a session's issue gets the filed pair, an operation's record none
+        gh_args = marked_args(gh_args, read, environ, operation=composed_record) if edit is None else gh_args
         hold_relay_by_operation(gh_args, composed_relay, edit)  # S-143-8, S-150-13: a relay goes through its operation
         hold_wait_by_operation(gh_args, composed_wait, edit)  # S-147-10: a wait goes through `shipmill wait`
         hold_record_by_operation(gh_args, composed_record, edit)  # S-150-12: a question, decided, or verdict too
@@ -3643,7 +3644,8 @@ def _gh(
         )
     # spec 050: before any token; a merge's args pass as given, and an edit's wait for its record
     edit = body_edit(gh_args, read)
-    gh_args = marked_args(gh_args, read) if edit is None else gh_args
+    # S-165-2: a session's issue gets the filed pair, an operation's record none
+    gh_args = marked_args(gh_args, read, environ, operation=composed_record) if edit is None else gh_args
     hold_relay_by_operation(gh_args, composed_relay, edit)  # S-143-8, S-150-13: a relay goes through its operation
     hold_wait_by_operation(gh_args, composed_wait, edit)  # S-147-10: a wait goes through `shipmill wait`
     hold_record_by_operation(gh_args, composed_record, edit)  # S-150-12: a question, decided, or verdict too
@@ -4339,7 +4341,8 @@ def _gh_product(
     if app_id is None:
         raise ReleaseError(f"{what} needs [agents] app_id in {CONFIG_PATH}; the product's token comes from that App")
     edit = body_edit(gh_args, read)  # spec 050: before any token
-    gh_args = marked_args(gh_args, read) if edit is None else gh_args
+    # S-165-2: a session's issue gets the filed pair, an operation's record none
+    gh_args = marked_args(gh_args, read, environ, operation=composed_record) if edit is None else gh_args
     hold_relay_by_operation(gh_args, False, edit)  # S-143-8, S-150-13: a relay goes through its operation
     hold_wait_by_operation(gh_args, False, edit)  # S-147-10: a wait goes through `shipmill wait`
     # S-150-12: a question, decided, or verdict too; `decision ask -R` on a listed repo's item composes its own
