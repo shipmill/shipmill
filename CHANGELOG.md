@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.381.0] - 2026-12-23
+
+### Added
+
+- The test-map workflow, `.github/workflows/test-map.yml`, builds the test map on every push to main and by hand: the full suite in 4 shards under `--test-map-build` with `COVERAGE_CORE=ctrace`, its parts combined by `python -m tests.testmap combine` into `test-map.json.gz` and saved to the actions cache under `test-map-v<format>-<sha>`; a shard passes on pytest's exit 0 or 1 and fails on any other, and the combine fails on a missing or mismatched part, spec 164 (#3156)
+
 ## [0.380.0] - 2026-12-23
 
 ### Changed
@@ -5591,7 +5597,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.380.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.381.0...HEAD
+[0.381.0]: https://github.com/shipmill/shipmill/compare/v0.380.0...v0.381.0
 [0.380.0]: https://github.com/shipmill/shipmill/compare/v0.379.0...v0.380.0
 [0.379.0]: https://github.com/shipmill/shipmill/compare/v0.378.0...v0.379.0
 [0.378.0]: https://github.com/shipmill/shipmill/compare/v0.377.0...v0.378.0
