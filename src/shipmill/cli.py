@@ -134,14 +134,6 @@
                   no tag, no open Repairs: line naming the run, the reverts apply) and writes nothing on
                   a failure; then pushes revert/<N>-<sha7>, opens its pull request labelled revert,
                   reopens each issue a reverted pull request closed, and prints the URL and each issue
-  evals           the agents' eval suite, evals/ (spec 025): check exits 1 naming each case and the
-                  rule it breaks, without a model; a repository with no case under evals/ passes;
-                  check --gate also exits 1 while the suite is short of 8 verdict, 4 decision,
-                  4 finding, and 4 fix cases, the counts the gate turns on at; compare judges
-                  a pull request's run against the default branch's (D-37); explain prints a
-                  Markdown section with one entry per case that did not pass, each failed run's
-                  error, failed graders, turns, cost, last message, and a harness or agent
-                  verdict, read from the run's own files with no model call (D-72)
   downstream      the downstream repositories' tests on a pull request (spec 032): start writes a
                   check per [downstream] repository on the head and dispatches each one's workflow
                   as the App; a fork's pull request waits for a person's workflow_dispatch,
@@ -152,13 +144,9 @@ Exit codes: 0 done (a plan may skip); 1 doctor found a failure, status found a r
 action, factory found a problem or a check that failed to run, app-create or app-install left
 a repo without the App, app-logout deleted a token it couldn't revoke, deprecations found a
 repo relying on a deprecation, product check found a
-broken rule, review check found a malformed REVIEW.md, evals check found a malformed case (or,
-with --gate, a suite short of the gate's counts), evals compare found a regression or a run
-stopped at its budget, or downstream start's --sha is no longer the pull request's head; 2 bad
-input or a refused state, such as an edit of a file its check refuses, a malformed
-evals/cases.toml, a missing or malformed aggregate-result.json (compare and explain), or a
-repo deprecations can't
-read.
+broken rule, review check found a malformed REVIEW.md, or downstream start's --sha is no longer
+the pull request's head; 2 bad input or a refused state, such as an edit of a file its check
+refuses, or a repo deprecations can't read.
 """
 
 import argparse
@@ -183,9 +171,8 @@ import uuid
 import webbrowser
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from fractions import Fraction
 from functools import partial
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Any, TextIO
 
 from shipmill import (
@@ -201,7 +188,6 @@ from shipmill import (
     deprecations,
     deprecations_report,
     earned,
-    evals,
     factory,
     fragments,
     gh_call,
@@ -1934,51 +1920,6 @@ def _parser() -> argparse.ArgumentParser:
     q.add_argument("--field", metavar="NAME", help="what a finding calls the text, as `the NAME` (such as body)")
     q.add_argument("file", nargs="?", metavar="FILE", help="the text to check (default, or `-`: stdin)")
 
-    p = sub.add_parser("evals", help="check the agents' eval suite, evals/, and compare its runs (spec 025)")
-    evaluating = p.add_subparsers(dest="evals", required=True)
-    q = evaluating.add_parser("check", help="exit 1 naming each case of evals/ and the rule it breaks; no case passes")
-    q.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
-    q.add_argument(
-        "--gate",
-        action="store_true",
-        help="also exit 1 naming each kind short of the first suite's counts (8 verdict, 4 decision, 4 finding, 4 fix)",
-    )
-    q = evaluating.add_parser(
-        "compare", help="exit 1 when the head's eval results regress against the base's (D-37), naming the cases"
-    )
-    q.add_argument("--base", type=Path, required=True, help="the default branch run's aggregate-result.json")
-    q.add_argument("--head", type=Path, required=True, help="the pull request run's aggregate-result.json")
-    q.add_argument(
-        "--tolerance",
-        type=_tolerance,
-        default=evals.TOLERANCE,
-        help="how far the suite's pass rate may drop, from 0 to 1 (default: 0.05); a dispatched run's only",
-    )
-    q.add_argument(
-        "--changed",
-        type=_case_path,
-        action="append",
-        default=[],
-        metavar="CASE",
-        help="a case whose directory the pull request changed, relative to evals/; judged on its own (repeatable)",
-    )
-    q = evaluating.add_parser(
-        "explain", help="print one Markdown entry per case of a run that did not pass, with why (D-72); no model call"
-    )
-    q.add_argument(
-        "--repo",
-        type=Path,
-        default=argparse.SUPPRESS,
-        help="the checkout whose evals/ ran, read for each failed case's max_turns and graders (default: .)",
-    )
-    q.add_argument("--result", type=Path, required=True, help="the run's aggregate-result.json")
-    q.add_argument(
-        "--traces",
-        type=Path,
-        help="the run's traces as the evals workflow copies them, <case>/run-<n>.jsonl and <case>/gh-*.jsonl"
-        " (default: each run's tracePath, and no gh.jsonl)",
-    )
-
     p = sub.add_parser("downstream", help="run the downstream repositories' tests on a pull request (spec 032)")
     acting = p.add_subparsers(dest="downstream", required=True)
     q = acting.add_parser(
@@ -2412,15 +2353,6 @@ def main(
         return _window(root, args.ref, args.json, graphql or (lambda: GhCli(root)), now or dt.datetime.now(dt.UTC))
     if args.command == "merge-checks":
         return _merge_checks(root, args, rules_reader or (GhRules(root) if shutil.which("gh") is not None else None))
-    if args.command == "evals":
-        if args.evals == "compare":
-            return _evals_compare(args.base, args.head, frozenset(args.changed), args.tolerance)
-        if args.evals == "explain":
-            if args.traces is not None and not args.traces.is_dir():
-                raise ReleaseError(f"--traces {args.traces}: no such directory")
-            sys.stdout.write(evals.explain(evals.read_runs(args.result), args.traces, root))
-            return 0
-        return _evals(root, gate=args.gate)
     if args.command == "downstream":
         if args.downstream == "collect":
             return _downstream_collect(root, args, library or GhLibrary(root), api or UrllibApi(), signer or Openssl())
@@ -8367,35 +8299,6 @@ def _review(root: Path, args: argparse.Namespace) -> int:
     return 0
 
 
-def _evals(root: Path, resolves: evals.Resolves | None = None, gate: bool = False) -> int:
-    """Spec 025: one line per violation, exit 1 when any; a repository without evals/ passes,
-    so CI runs the check before the suite exists. With gate, also exit 1 naming each kind
-    short of the first suite's counts (S-025-16), an empty suite short of all"""
-    report = evals.check(root, resolves)
-    if report is None:
-        print(f"no case under {evals.SUITE}/: nothing to check")
-    else:
-        for violation in report.violations:
-            print(violation)
-        if report.violations:
-            return 1
-        print(f"{evals.MANIFEST}: well formed, {report.cases} cases")
-    if not gate:
-        return 0
-    short = evals.gate_short(report.entries if report is not None else ())
-    if short:
-        print(f"gate off: short of the first suite's counts, {', '.join(str(s) for s in short)}")
-        return 1
-    print("gate on: " + ", ".join(f"{need} {kind}" for kind, need in evals.GATE.items()) + " cases at least")
-    return 0
-
-
-def _tolerance(text: str) -> Fraction:
-    if not re.fullmatch(r"0(\.[0-9]+)?|1(\.0+)?", text):
-        raise argparse.ArgumentTypeError(f"a decimal from 0 to 1, such as 0.05; got {text!r}")
-    return Fraction(text)
-
-
 def _every(text: str) -> Every:
     """S-103-9: `shipmill gate --every`, whole minutes within 5..1440"""
     if not re.fullmatch(r"[0-9]+", text):
@@ -8489,37 +8392,6 @@ def _claim_minutes(text: str) -> int:
     if not re.fullmatch(r"[0-9]+", text, re.ASCII) or not MINUTES_MIN <= int(text) <= MINUTES_MAX:
         raise argparse.ArgumentTypeError(f"whole minutes, {MINUTES_MIN}..{MINUTES_MAX}; got {text!r}")
     return int(text)
-
-
-def _case_path(text: str) -> PurePosixPath:
-    if not evals.case_path_ok(text):
-        raise argparse.ArgumentTypeError(f"a case's path relative to evals/, such as <skill>/<case>; got {text!r}")
-    return PurePosixPath(text)
-
-
-def _evals_compare(base_file: Path, head_file: Path, changed: frozenset[PurePosixPath], tolerance: Fraction) -> int:
-    """Spec 025, D-37: one line per case that moved, then both pass rates; exit 1 on a
-    regression or on a run stopped at its budget, 2 on a missing or malformed result"""
-    base, head = evals.read_result(base_file), evals.read_result(head_file)
-    # the budget first: a run it stopped compares nothing, and a changed case it never
-    # reached holds no runs, so naming that case would hide the budget line (S-025-14)
-    stopped = evals.budget_reached(base, head)
-    if stopped is not None:
-        print(stopped)
-        return 1
-    unknown = sorted(changed - set(head.cases))
-    if unknown:
-        named = ", ".join(str(p) for p in unknown)
-        raise ReleaseError(f"--changed {named}: {head_file} holds no such case")
-    result = evals.compare(base, head, changed, tolerance)
-    for moved in result.moved:
-        print(moved)
-    if result.suite_worse:
-        print(f"suite got worse: the head's pass rate is more than {float(tolerance):g} below the base's")
-    for side, rate in (("base", result.base), ("head", result.head)):
-        shown = f"{float(rate.value):.3f}" if rate.runs else "none"
-        print(f"{side} pass rate: {shown} ({rate} runs)")
-    return 1 if result.failed else 0
 
 
 def _upgrade(root: Path, args: argparse.Namespace, github: GitHub) -> int:

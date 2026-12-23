@@ -8,18 +8,20 @@ import json
 import os
 import re
 import subprocess
+import sys
 import textwrap
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from shipmill import evals
+from shipmill.domain.eval_suite import Yaml
 
 ROOT = Path(__file__).resolve().parents[1]
+FIXTURES = ROOT / "tests" / "fixtures" / "evals"
 WORKFLOW = ROOT / ".github" / "workflows" / "evals.yml"
 TEXT = WORKFLOW.read_text(encoding="utf-8")
-DOC: Any = evals._Yaml(TEXT, "evals.yml").mapping()
+DOC: Any = Yaml(TEXT, "evals.yml").mapping()
 JOB = DOC["jobs"]["evals"]
 STEPS: list[dict[str, Any]] = JOB["steps"]
 FORK_LINE = "evals: a fork's pull request runs only by hand: gh workflow run evals.yml -f pr={pr} -f sha={sha}"
@@ -595,9 +597,86 @@ def test_s025_22_meta_json_holds_the_pr_and_the_head(tmp_path: Path) -> None:
 def test_s025_16_the_gate_is_read_before_the_run() -> None:
     gate = _script("Check the suite, and whether the gate is on (S-025-16)")
     assert "uv run shipmill evals check --gate" in gate
-    assert 'echo "on=true"' in gate and 'echo "on=false"' in gate
     assert _index("Check the suite, and whether the gate is on (S-025-16)") < _index(MINT)
     assert _index(MINT) < _index("Run the suite")
+
+
+SHIPMILL = f"""#!/bin/sh
+[ "$1 $2" = "run shipmill" ] || exit 9
+shift 2
+exec {sys.executable} -c 'from shipmill.commands.entry import run; run()' "$@"
+"""
+
+
+def _real_shipmill(tmp_path: Path) -> str:
+    """A PATH whose `uv run shipmill` is this checkout's"""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "uv").write_text(SHIPMILL)
+    (bin_dir / "uv").chmod(0o755)
+    return f"{bin_dir}:{os.environ['PATH']}"
+
+
+# proves: S-169-35, S-025-16
+def test_s169_35_the_gate_step_reads_the_checks_json(tmp_path: Path) -> None:
+    """The gate is on or off by the outcome's exit code, and a check that failed is neither"""
+    step = "Check the suite, and whether the gate is on (S-025-16)"
+    env = {"PATH": _real_shipmill(tmp_path), "RUNNER_TEMP": str(tmp_path)}
+    code, said, outputs = _bash_in(ROOT, step, tmp_path, env)
+    assert (code, outputs) == (0, {"on": "true"})
+    assert said.splitlines()[-1].startswith("gate on: verdict 8 of 8, decision ")
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    code, said, outputs = _bash_in(empty, step, tmp_path, env)
+    assert (code, outputs) == (0, {"on": "false"})
+    short = "gate off: verdict 0 of 8, decision 0 of 4, finding 0 of 4, fix 0 of 4"
+    assert said.splitlines()[-1] == short and (tmp_path / "summary").read_text() == f"{short}\n"
+    fails = '#!/bin/sh\ncase "$*" in *--gate*) echo \'{"ok": false, "refusals": []}\'; exit 1;; esac\n'
+    (tmp_path / "bin" / "uv").write_text(fails)
+    code, said, outputs = _bash_in(empty, step, tmp_path, env)
+    assert (code, outputs) == (1, {}) and '"ok": false' in said
+
+
+@pytest.mark.parametrize(
+    ("head", "gate", "code", "lines"),
+    [
+        (
+            "head.json",
+            "true",
+            1,
+            [
+                "regressed github-issue-triage/breaks: 3/3 -> 1/3",
+                "new failing github-issue-resolve/added: none -> 1/3",
+                "improved github-pr-triage/heals: 1/3 -> 3/3",
+                "removed github-pr-triage/dropped: 3/3 -> none",
+                "base pass rate: 0.778 (7/9 runs)",
+                "head pass rate: 0.778 (7/9 runs)",
+            ],
+        ),
+        ("head-budget.json", "false", 0, ["budget reached after 5 of 12 runs"]),
+        ("base.json", "true", 0, ["base pass rate: 0.833 (10/12 runs)", "head pass rate: 0.833 (10/12 runs)"]),
+        ("malformed.json", "true", 2, ["no comparison:", "FAILED: "]),
+    ],
+)
+def test_s169_35_the_compare_step_reads_its_json(
+    tmp_path: Path, head: str, gate: str, code: int, lines: list[str]
+) -> None:
+    """The summary holds each moved case and both rates, the budget, or why nothing is compared"""
+    repo = tmp_path / "repo"
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t"]
+    subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "init"], check=True)
+    subprocess.run([*git, "update-ref", "refs/remotes/origin/main", "HEAD"], check=True)
+    for side, name in (("base", "base.json"), ("head", head)):
+        folder = tmp_path / "evals" / side
+        folder.mkdir(parents=True)
+        (folder / "aggregate-result.json").write_text((FIXTURES / name).read_text())
+    env = {"PATH": _real_shipmill(tmp_path), "RUNNER_TEMP": str(tmp_path), "DEFAULT": "main", "GATE_ON": gate}
+    found, _, _ = _bash_in(repo, "Compare against the default branch (D-37)", tmp_path, env)
+    assert found == code
+    shown = (tmp_path / "summary").read_text().split("```\n")[1].splitlines()
+    assert len(shown) == len(lines)
+    assert all(line.startswith(start) for line, start in zip(shown, lines, strict=True)), shown
 
 
 def test_s025_16_while_the_gate_is_off_the_pull_request_job_reports_and_exits_0() -> None:

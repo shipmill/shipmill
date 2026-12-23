@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from shipmill.autonomy import EnvironmentName, Hold
-from shipmill.evals import _Yaml
+from shipmill.domain.eval_suite import Yaml
 from shipmill.policy import Policy
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -140,7 +140,7 @@ def manifest() -> dict[str, dict[str, str]]:
 
 
 def graders(case: Path) -> dict[str, dict[str, object]]:
-    found = _Yaml(text(case / "case.yaml"), "case.yaml").mapping()["graders"]
+    found = Yaml(text(case / "case.yaml"), "case.yaml").mapping()["graders"]
     assert isinstance(found, list)
     return {str(g["name"]): g for g in found}
 

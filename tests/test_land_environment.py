@@ -15,9 +15,9 @@ from typing import Any
 
 import pytest
 
-from shipmill import evals
 from shipmill.cli import main
 from shipmill.doctor import CALLER, OPERATE_CALLER, doctor
+from shipmill.domain.eval_suite import Yaml
 from shipmill.errors import ReleaseError
 from shipmill.landing import land_environment
 
@@ -27,7 +27,7 @@ from .test_runs_on import _jobs, _unscheduled
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "land.yml"
 TEXT = WORKFLOW.read_text(encoding="utf-8")
-DOC: Any = evals._Yaml(TEXT, "land.yml").mapping()
+DOC: Any = Yaml(TEXT, "land.yml").mapping()
 JOB: dict[str, Any] = DOC["jobs"]["land"]
 STEPS: list[dict[str, Any]] = JOB["steps"]
 KEY_STEP = "Write the App's key"
@@ -120,7 +120,7 @@ def test_s054_3_shipmills_own_release_workflow_passes_its_land_job_the_secrets()
     an empty SHIPMILL_LAND_KEY and no release lands (#1180)"""
     caller = (ROOT / CALLER).read_text(encoding="utf-8")
     assert land_environment(caller) == "shipmill-land"
-    doc: Any = evals._Yaml(caller, "release.yml").mapping()
+    doc: Any = Yaml(caller, "release.yml").mapping()
     assert doc["jobs"]["land"]["secrets"] == "inherit"
 
 

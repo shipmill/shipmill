@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from shipmill import evals
+from shipmill.domain.eval_suite import Yaml
 
 from . import testmap
 from .testmap import FORMAT, MAP, CombineError, built, combine, main
@@ -20,8 +20,8 @@ from .testmap import FORMAT, MAP, CombineError, built, combine, main
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "test-map.yml"
 TEXT = WORKFLOW.read_text(encoding="utf-8")
-DOC: Any = evals._Yaml(TEXT, "test-map.yml").mapping()
-CI: Any = evals._Yaml((ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"), "ci.yml").mapping()
+DOC: Any = Yaml(TEXT, "test-map.yml").mapping()
+CI: Any = Yaml((ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"), "ci.yml").mapping()
 SHA = "0123456789abcdef0123456789abcdef01234567"
 OTHER = "fedcba9876543210fedcba9876543210fedcba98"
 

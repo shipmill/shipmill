@@ -1,4 +1,4 @@
-"""Spec 025, D-72: `shipmill evals explain` says why each case of a run did not pass (#950)"""
+"""Specs 025 and 169 (S-169-35), D-72: `shipmill evals explain` says why each case of a run did not pass (#950)"""
 
 import json
 import re
@@ -7,18 +7,18 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.cli import main
-from shipmill.errors import ReleaseError
+from .moved_commands import ran, refusal
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "evals" / "explain"
 RESULT = FIXTURE / "aggregate-result.json"
 TRACES = FIXTURE / "traces"
 
 
-def _explain(capsys: pytest.CaptureFixture[str], *args: str, repo: Path = FIXTURE) -> str:
+def _explain(*args: str, repo: Path = FIXTURE) -> str:
     """explain's output; the suite the cases' max_turns and graders are read from is repo's"""
-    assert main(["evals", "explain", "--repo", str(repo), *args]) == 0
-    return capsys.readouterr().out
+    done = ran("evals", "explain", "--repo", str(repo), *args)
+    assert done.code == 0, done
+    return done.out
 
 
 def _case(root: Path, case: str, max_turns: int = 30, graders: str | None = None) -> None:
@@ -44,8 +44,8 @@ def _entry(out: str, case: str) -> str:
     return out[start : end if end != -1 else len(out)]
 
 
-def test_s025_31_one_entry_per_case_that_did_not_pass_with_its_verdict(capsys: pytest.CaptureFixture[str]) -> None:
-    out = _explain(capsys, "--result", str(RESULT), "--traces", str(TRACES))
+def test_s025_31_one_entry_per_case_that_did_not_pass_with_its_verdict() -> None:
+    out = _explain("--result", str(RESULT), "--traces", str(TRACES))
     assert out.startswith("### evals: why 4 of 5 cases did not pass\n")
     assert "product-intake/steady" not in out  # it passed every run
     headings = [line for line in out.splitlines() if line.startswith("#### ")]
@@ -57,16 +57,16 @@ def test_s025_31_one_entry_per_case_that_did_not_pass_with_its_verdict(capsys: p
     ]
 
 
-def test_s025_31_an_api_error_is_the_harness(capsys: pytest.CaptureFixture[str]) -> None:
-    entry = _entry(_explain(capsys, "--result", str(RESULT), "--traces", str(TRACES)), "github-issue-triage/overloaded")
+def test_s025_31_an_api_error_is_the_harness() -> None:
+    entry = _entry(_explain("--result", str(RESULT), "--traces", str(TRACES)), "github-issue-triage/overloaded")
     assert "- Run 1: **harness**, an API error. 0 turns, 0.00 USD, 2 s\n" in entry
     assert "  - error: API error: 529 overloaded_error\n" in entry
     assert "  - trace: none in --traces for this run\n" in entry  # a missing trace is a line, not a failure
     assert "Run 2" not in entry and "Run 3" not in entry  # passing runs are not listed
 
 
-def test_s025_31_a_miss_in_gh_jsonl_is_the_harness(capsys: pytest.CaptureFixture[str]) -> None:
-    entry = _entry(_explain(capsys, "--result", str(RESULT), "--traces", str(TRACES)), "github-pr-triage/fixture-drift")
+def test_s025_31_a_miss_in_gh_jsonl_is_the_harness() -> None:
+    entry = _entry(_explain("--result", str(RESULT), "--traces", str(TRACES)), "github-pr-triage/fixture-drift")
     assert "- Run 1: **harness**, a gh read with no recording (a miss in .eval/gh.jsonl). 14 turns, 1.12 USD" in entry
     assert '  - grader no-miss failed: found "kind": "miss" in .eval/gh.jsonl\n' in entry
     assert "grader merged" not in entry  # a grader that passed is not listed
@@ -74,10 +74,8 @@ def test_s025_31_a_miss_in_gh_jsonl_is_the_harness(capsys: pytest.CaptureFixture
     assert "- gh.jsonl: 1 miss in 1 log, the first `gh pr checks 41 --json name,state`\n" in entry
 
 
-def test_s025_31_a_session_that_ran_and_did_the_wrong_thing_is_the_agent(capsys: pytest.CaptureFixture[str]) -> None:
-    entry = _entry(
-        _explain(capsys, "--result", str(RESULT), "--traces", str(TRACES)), "github-issue-resolve/wrong-verdict"
-    )
+def test_s025_31_a_session_that_ran_and_did_the_wrong_thing_is_the_agent() -> None:
+    entry = _entry(_explain("--result", str(RESULT), "--traces", str(TRACES)), "github-issue-resolve/wrong-verdict")
     assert "- Run 1: **agent**, the session ran and graders failed: verdict. 12 turns, 0.93 USD, 214 s\n" in entry
     assert "  - grader verdict failed: no match for Triage: \\*\\*feature\\*\\*\n" in entry
     assert "  - grader tone failed (not scored): judge votes: FAIL FAIL PASS\n" in entry
@@ -88,14 +86,10 @@ def test_s025_31_a_session_that_ran_and_did_the_wrong_thing_is_the_agent(capsys:
     assert "- gh.jsonl: no log in --traces\n" in entry
 
 
-def test_s025_31_a_session_that_stopped_early_with_no_gh_write_is_the_harness(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
+def test_s025_31_a_session_that_stopped_early_with_no_gh_write_is_the_harness() -> None:
     # #954: 4 and 3 of the case's 30 turns, its gh logs hold reads only, and its graders
     # read only .eval/gh.jsonl: the session stopped on something at the start
-    entry = _entry(
-        _explain(capsys, "--result", str(RESULT), "--traces", str(TRACES)), "github-issue-triage/stopped-early"
-    )
+    entry = _entry(_explain("--result", str(RESULT), "--traces", str(TRACES)), "github-issue-triage/stopped-early")
     assert "- Run 1: **harness**, the session stopped early after 4 turns. 4 turns, 0.15 USD, 21 s\n" in entry
     assert "  - grader posts-the-verdict failed: pattern not found in file .eval/gh.jsonl\n" in entry
     assert "  - last message: I can't run uvx here: the tool call was denied, so I stop.\n" in entry
@@ -131,23 +125,21 @@ def _stopped(tmp_path: Path, turns: int, log: str, graders: str | None = None, t
     ],
 )
 def test_s025_31_a_run_that_used_its_turns_or_wrote_to_gh_is_the_agent(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], turns: int, log: str, verdict: str
+    tmp_path: Path, turns: int, log: str, verdict: str
 ) -> None:
     result = _stopped(tmp_path, turns, log)
-    out = _explain(capsys, "--result", result, "--traces", str(tmp_path / "traces"), repo=tmp_path)
+    out = _explain("--result", result, "--traces", str(tmp_path / "traces"), repo=tmp_path)
     assert f"- Run 1: {verdict}" in out
 
 
-def test_s025_31_an_early_stop_needs_the_gh_logs(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s025_31_an_early_stop_needs_the_gh_logs(tmp_path: Path) -> None:
     # without --traces, or with no log of the case, a write can't be ruled out
     _case(tmp_path, "s/c")
     grader = {"name": "posts", "passed": False, "explanation": "pattern not found in file .eval/gh.jsonl"}
     result = _result(tmp_path, {"error": None, "turns": 3, "graders": [grader]})
-    assert "- Run 1: **agent**, the session ran and graders failed" in _explain(
-        capsys, "--result", str(result), repo=tmp_path
-    )
+    assert "- Run 1: **agent**, the session ran and graders failed" in _explain("--result", str(result), repo=tmp_path)
     (tmp_path / "traces").mkdir()
-    out = _explain(capsys, "--result", str(result), "--traces", str(tmp_path / "traces"), repo=tmp_path)
+    out = _explain("--result", str(result), "--traces", str(tmp_path / "traces"), repo=tmp_path)
     assert "- Run 1: **agent**, the session ran and graders failed" in out
 
 
@@ -175,10 +167,10 @@ SAYS = '{"type": "assistant", "message": {"content": [{"type": "text", "text": "
     ],
 )
 def test_s025_31_an_early_stop_wrote_none_of_its_graders_targets(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], trace: str | None, verdict: str
+    tmp_path: Path, trace: str | None, verdict: str
 ) -> None:
     result = _stopped(tmp_path, 3, "", graders=TOML_GRADER, trace=trace)
-    out = _explain(capsys, "--result", result, "--traces", str(tmp_path / "traces"), repo=tmp_path)
+    out = _explain("--result", result, "--traces", str(tmp_path / "traces"), repo=tmp_path)
     assert f"- Run 1: {verdict}" in out
 
 
@@ -188,19 +180,17 @@ def test_s025_31_an_early_stop_wrote_none_of_its_graders_targets(
 def test_s025_31_a_grader_target_it_cannot_read_is_bad_input(tmp_path: Path, target: str) -> None:
     _case(tmp_path, "s/c", graders=f"  - type: regex\n    name: g\n    target: {target}\n    pattern: x\n")
     result = _result(tmp_path, {"error": None, "turns": 3, "graders": [{"name": "g", "passed": False}]})
-    with pytest.raises(ReleaseError, match=r"evals/s/c: case\.yaml: grader 1: .*target"):
-        main(["evals", "explain", "--repo", str(tmp_path), "--result", str(result)])
+    said = refusal("evals", "explain", "--repo", str(tmp_path), "--result", str(result))
+    assert re.search(r"evals/s/c: case\.yaml: grader 1: .*target", said)
 
 
 def test_s025_31_a_failed_case_missing_from_the_suite_is_bad_input(tmp_path: Path) -> None:
     result = _result(tmp_path, {"error": None, "turns": 3, "graders": [{"name": "v", "passed": False}]})
-    with pytest.raises(ReleaseError, match=r"evals/s/c: no case in the suite at "):
-        main(["evals", "explain", "--repo", str(tmp_path), "--result", str(result)])
+    said = refusal("evals", "explain", "--repo", str(tmp_path), "--result", str(result))
+    assert "evals/s/c: no case in the suite at " in said
 
 
-def test_s025_31_without_traces_it_reads_each_runs_trace_path(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s025_31_without_traces_it_reads_each_runs_trace_path(tmp_path: Path) -> None:
     raw = json.loads(RESULT.read_text(encoding="utf-8"))
     trace = tmp_path / "c1" / "trace.jsonl"
     trace.parent.mkdir()
@@ -210,42 +200,38 @@ def test_s025_31_without_traces_it_reads_each_runs_trace_path(
     runs[1]["tracePath"] = str(tmp_path / "gone" / "trace.jsonl")
     result = tmp_path / "aggregate-result.json"
     result.write_text(json.dumps(raw), encoding="utf-8")
-    entry = _entry(_explain(capsys, "--result", str(result)), "github-issue-resolve/wrong-verdict")
+    entry = _entry(_explain("--result", str(result)), "github-issue-resolve/wrong-verdict")
     assert "  - last message: Triage: **implement**. The fix is small, so I implement it.\n" in entry
     assert f"  - trace: {tmp_path / 'gone' / 'trace.jsonl'} is missing\n" in entry
     assert "gh.jsonl" not in entry  # only --traces holds the case's logs
 
 
-def test_s025_31_a_case_it_cannot_place_reads_agent_with_the_reason(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s025_31_a_case_it_cannot_place_reads_agent_with_the_reason(tmp_path: Path) -> None:
     _case(tmp_path, "s/c")
     result = _result(tmp_path, {"error": None, "aborted": True, "turns": 3, "graders": []})
-    out = _explain(capsys, "--result", str(result), repo=tmp_path)
+    out = _explain("--result", str(result), repo=tmp_path)
     assert "- Run 1: **agent**, it fell through every harness rule: aborted, with no error and no failed grader." in out
     assert "  - trace: the run names no tracePath\n" in out
 
 
-def test_s025_31_a_pattern_the_grader_read_and_did_not_find_is_the_agent(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s025_31_a_pattern_the_grader_read_and_did_not_find_is_the_agent(tmp_path: Path) -> None:
     # the runner's regex grader on a file it read: the session never wrote what it looks for
     grader = {"name": "posts-the-verdict", "passed": False, "explanation": "pattern not found in file .eval/gh.jsonl"}
     _case(tmp_path, "s/c")
     result = _result(tmp_path, {"error": None, "turns": 8, "graders": [grader]})
-    out = _explain(capsys, "--result", str(result), repo=tmp_path)
+    out = _explain("--result", str(result), repo=tmp_path)
     assert "- Run 1: **agent**, the session ran and graders failed: posts-the-verdict." in out
 
 
-def test_s025_31_every_case_passed(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s025_31_every_case_passed(tmp_path: Path) -> None:
     run = {"error": None, "graders": [{"name": "v", "passed": True}]}
     case = {"name": "c", "dir": "evals/s/c", "runsPerCase": 1, "arms": {"with": [run]}}
     result = tmp_path / "aggregate-result.json"
     result.write_text(json.dumps({"schemaVersion": 1, "partial": False, "cases": [case]}), encoding="utf-8")
-    assert _explain(capsys, "--result", str(result)) == "### evals: every case passed (1 of 1)\n"
+    assert _explain("--result", str(result)) == "### evals: every case passed (1 of 1)\n"
 
 
-def test_s025_31_a_case_the_budget_stopped_before_is_named(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s025_31_a_case_the_budget_stopped_before_is_named(tmp_path: Path) -> None:
     run = {"error": None, "graders": [{"name": "v", "passed": True}]}
     cases = [
         {"name": "c", "dir": "evals/s/c", "runsPerCase": 1, "arms": {"with": [run]}},
@@ -254,7 +240,7 @@ def test_s025_31_a_case_the_budget_stopped_before_is_named(tmp_path: Path, capsy
     raw = {"schemaVersion": 1, "partial": True, "partialReason": "cost_ceiling", "cases": cases}
     result = tmp_path / "aggregate-result.json"
     result.write_text(json.dumps(raw), encoding="utf-8")
-    out = _explain(capsys, "--result", str(result))
+    out = _explain("--result", str(result))
     assert out.splitlines()[-1] == "Not run, the run stopped first (cost_ceiling): s/d"
 
 
@@ -274,13 +260,27 @@ def test_s025_31_a_case_the_budget_stopped_before_is_named(tmp_path: Path, capsy
 def test_s025_31_a_malformed_result_is_bad_input_naming_the_file_and_the_fault(
     tmp_path: Path, text: str, named: str
 ) -> None:
-    # ReleaseError: shipmill exits 2 with it
     result = tmp_path / "aggregate-result.json"
     result.write_text(text, encoding="utf-8")
-    with pytest.raises(ReleaseError, match=f"aggregate-result.json: .*{re.escape(named)}"):
-        main(["evals", "explain", "--result", str(result)])
+    said = refusal("evals", "explain", "--result", str(result))
+    assert re.search(f"aggregate-result.json: .*{re.escape(named)}", said)
+
+
+def test_s025_31_a_missing_traces_directory_is_bad_input(tmp_path: Path) -> None:
+    said = refusal("evals", "explain", "--result", str(RESULT), "--traces", str(tmp_path / "none"))
+    assert said == f"--traces {tmp_path / 'none'}: no such directory"
 
 
 def test_s025_31_a_missing_result_is_bad_input(tmp_path: Path) -> None:
-    with pytest.raises(ReleaseError, match=r"missing\.json: no such file"):
-        main(["evals", "explain", "--result", str(tmp_path / "missing.json")])
+    assert "missing.json: no such file" in refusal("evals", "explain", "--result", str(tmp_path / "missing.json"))
+
+
+def test_s169_35_explain_prints_its_markdown_unless_json_is_given() -> None:
+    """S-169-35: the document as it is, on a terminal and off one; `--json` gives the result"""
+    argv = ("evals", "explain", "--repo", str(FIXTURE), "--result", str(RESULT), "--traces", str(TRACES))
+    markdown = ran(*argv).out
+    assert markdown.startswith("### evals: why 4 of 5 cases did not pass\n")
+    assert ran(*argv, tty=True).out == ran(*argv, "--text").out == markdown
+    done = ran(*argv, "--json")
+    assert done.code == 0
+    assert json.loads(done.out) == {"ok": True, "command": "evals explain", "markdown": markdown}

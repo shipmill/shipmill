@@ -20,15 +20,15 @@ from typing import Any
 
 import pytest
 
-from shipmill import evals
 from shipmill.app import Access, Narrowing, Permission
 from shipmill.cli import _parser
+from shipmill.domain.eval_suite import Yaml
 from shipmill.landing import land_environment
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "move-major-tag.yml"
 TEXT = WORKFLOW.read_text(encoding="utf-8")
-DOC: Any = evals._Yaml(TEXT, "move-major-tag.yml").mapping()
+DOC: Any = Yaml(TEXT, "move-major-tag.yml").mapping()
 JOB: dict[str, Any] = DOC["jobs"]["move"]
 STEPS: list[dict[str, Any]] = JOB["steps"]
 KEY_STEP = "Write the App's key"

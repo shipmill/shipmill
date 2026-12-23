@@ -20,13 +20,13 @@ from typing import Any
 
 import pytest
 
-from shipmill import evals
 from shipmill.cli import DISPATCH_TOKEN, PROPOSAL_TOKEN, _app_gh
+from shipmill.domain.eval_suite import Yaml
 from shipmill.github import GhCli
 
 ROOT = Path(__file__).resolve().parents[1]
 TEXT = (ROOT / ".github" / "workflows" / "operate.yml").read_text(encoding="utf-8")
-DOC: Any = evals._Yaml(TEXT, "operate.yml").mapping()
+DOC: Any = Yaml(TEXT, "operate.yml").mapping()
 STEPS: list[dict[str, Any]] = DOC["jobs"]["operate"]["steps"]
 TOKEN_STEP = "Mint the App's token for the proposals and dispatches"
 OPERATE_STEP = "Operate"
