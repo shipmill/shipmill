@@ -22,6 +22,7 @@ from shipmill.autonomy import Autonomy
 from shipmill.gate import Action, decide, parse_findings
 from tests import questions
 from tests import test_pr_gate as pg
+from tests import test_watch_tiers as tiers
 
 from . import threads, verdicts
 
@@ -527,3 +528,52 @@ def test_s030_16_the_closed_pull_requests_read_are_the_decided_ones_of_the_last_
         "-L",
         "1000",
     ]
+
+
+# -- #3382, #3384: a pull request's relayed veto, and a text after its decision nobody read yet
+
+
+@pytest.mark.parametrize(
+    ("roles", "state"), [(("maintainer=amy",), "VETOED"), (("maintainer=zed",), "PRS_OPEN"), ((), "PRS_OPEN")]
+)
+def test_3382_the_watch_reads_an_open_pull_requests_relayed_veto(
+    tmp_path: Path, roles: tuple[str, ...], state: str
+) -> None:
+    said = {"7": [[tiers.BOT, "NONE", DECIDED], [tiers.BOT, "NONE", vetoed()["body"]]]}
+    flags = [item for role in roles for item in ("--role", role)]
+    data = tiers.known(prs=[tiers.pr(7, "decided")])
+    rows, _ = tiers.tier(tmp_path, 3, data, "--bot-login", tiers.BOT, *flags, comments=said)
+    # D-103: tier 4 hands a VETOED one, so tier 3 lists it for landing no more
+    assert [(r["state"], r["detail"]) for r in rows] == ([] if state == "VETOED" else [(state, "#7")])
+
+
+def test_3382_a_relayed_veto_gives_the_row_a_typed_one_gives_open_and_merged(ws: ModuleType) -> None:
+    relayed = [*threads.rows(*DECIDED_PR), threads.row(BOT, "NONE", vetoed()["body"])]
+    found = ws.intake(
+        "o/r",
+        0,
+        "",
+        [pr(3, labels=("decided",))],
+        lambda number: relayed,
+        BOT,
+        closed_prs=[{"number": 5, "isCrossRepository": False}],
+        maintainers=MAINTAINERS,
+    )
+    assert [(r.state, r.detail) for r in found] == [("VETOED", "#3 #5")]
+
+
+@pytest.mark.parametrize(
+    ("said", "rows"),
+    [
+        (comment("Keep it out of the release"), [("VETOED", "#5")]),
+        (comment("Keep it out", by="eve", association="NONE"), []),  # an outsider's is owed no reading (D-16)
+        (comment(verdicts.verdict("implement"), by=BOT, association="NONE"), []),
+    ],
+)
+def test_3384_an_unread_comment_after_a_merged_pull_requests_decision_may_be_a_veto(
+    ws: ModuleType, said: dict[str, Any], rows: list[tuple[str, str]]
+) -> None:
+    history = item_rules.comment_tuples({"comments": {"nodes": [decided(), said]}}, BOT)
+    closed_prs = [{"number": 5, "isCrossRepository": False}]
+    found = ws.intake("o/r", 0, "", [], lambda number: history, BOT, closed_prs=closed_prs)
+    assert [(r.state, r.detail) for r in found] == rows
