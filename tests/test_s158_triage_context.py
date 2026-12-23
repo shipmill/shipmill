@@ -136,6 +136,13 @@ CYCLES: dict[str, tuple[list[dict[str, Any]], set[int]]] = {
     ),
     "an issue naming itself": ([triaged(3, blocked=(related(3),))], set()),
     "a closed hold is no open issue": ([triaged(3, blocked=(related(5),))], set()),
+    "a waits-on comment with no label closes it": (  # #3388, S-160-23
+        [
+            node(3, said(TRIAGED, minute=0), said(threads.waits_on("o/r#5", "it lands first", repo="o/r"), minute=1)),
+            triaged(5, blocked=(related(3),)),
+        ],
+        set(),
+    ),
     "a refused issue on the loop": (
         [triaged(3, blocked=(related(5),)), triaged(5, blocked=(related(3),), refused=True)],
         set(),
@@ -310,6 +317,76 @@ def test_projects_read_from_the_facts_as_from_the_text(tmp_path: Path, name: str
             for states in STATES:
                 text = triage.started_projects(issues, REPO, bot, states)
                 assert started_shown(triage.started_rule(projects, REPO, states)) == started_shown(text)
+
+
+def started_check(*comments: dict[str, Any], labels: tuple[str, ...] = ()) -> tuple[dict[str, Any], triage.Started]:
+    """A started project's check issue, its parts closed, with ``comments`` and ``labels``"""
+    issues = project(parts=(), inner=(), foreign=False)
+    check = issues[1]
+    waiting = issue(*comments, labels=labels, number=50)
+    check["comments"], check["labels"] = waiting["comments"], waiting["labels"]
+    return check, triage.started_projects(issues, REPO, BOT, {})[50]
+
+
+@pytest.mark.parametrize("labels", [(), ("text-wait",)])
+@pytest.mark.parametrize(
+    ("wait", "state", "found"),
+    [
+        (threads.waits_on("o/r#5", "it lands first", repo="o/r"), "OPEN", ("BLOCKED", "o/r#5:open project #7")),
+        (
+            threads.waits_on("o/r#5", "it lands first", repo="o/r"),
+            "CLOSED",
+            ("VERIFY_DUE", "project #7: run its ## Check"),
+        ),
+        (threads.waits_on("o/r#5", turn=True, repo="o/r"), "OPEN", ("VERIFY_DUE", "project #7: run its ## Check")),
+    ],
+)
+def test_3388_a_project_checks_wait_holds_it_with_and_without_the_label(
+    labels: tuple[str, ...], wait: str, state: str, found: tuple[str, str]
+) -> None:
+    """S-160-23: the App's waits-on comment alone is the wait, from the text and from the facts"""
+    check, started = started_check(said(wait, minute=1), labels=labels)
+    states = {("o", "r", 5): state}
+    facts = triage.issue_facts(check, REPO, bot_login=BOT)
+    children = {ref: ("CLOSED", CLOSED_AT) for ref in facts.children}
+    seen = item_rules.holds_facts(facts, BOT, children)
+    assert item_rules.project_check(check, started, states, REPO, BOT, T0) == found
+    assert item_rules.project_check_rule(facts, started, states, seen, BOT, T0) == found
+
+
+@pytest.mark.parametrize("labels", [("upstream",), ("upstream", "text-wait")])
+def test_3388_an_upstream_reports_wait_on_another_repo_owns_it_with_and_without_the_label(
+    labels: tuple[str, ...],
+) -> None:
+    wait = said(threads.waits_on("x/y#5", "it lands first", repo="o/r"), minute=1)
+    for comments, unowned in (((wait,), False), ((), True)):
+        report = node(3, *comments, labels=labels) | {"assignees": {"nodes": []}}
+        facts = triage.issue_facts(report, REPO, bot_login=BOT)
+        assert triage.unowned(report, REPO, None, BOT) is unowned
+        assert item_rules.unowned_facts(facts, None, BOT) is unowned
+
+
+def test_3387_a_part_no_reader_could_read_is_open() -> None:
+    """A project's check waits on a part whose facts aren't held, as a plain parent's does"""
+    issues = project(parts=(8,), inner=(), foreign=False)
+    known = {}
+    for item in (issues[0], issues[1]):
+        facts = triage.issue_facts(item, REPO, bot_login=BOT)
+        known[facts.ref] = facts
+    for number in (9, 61):  # closed parts the reader holds; #8 it doesn't
+        ref = model.ItemRef("o/r", number)
+        known[ref] = model.ItemFacts(
+            ref,
+            model.Kind.ISSUE,
+            open=False,
+            updated_at=CLOSED_AT,
+            closed_at=CLOSED_AT,
+            closed_as=model.Closed.COMPLETED,
+        )
+    source = item_rules.KnownItems(known, T0)
+    heads = {n: item_rules.project_facts(known[model.ItemRef("o/r", n)], {}, BOT, source) for n in (7, 50)}
+    started = triage.started_rule(heads, REPO)
+    assert (started[50].done, started[50].progress) == (False, "(1 of 3 parts open)")
 
 
 def test_the_project_fixtures_reach_every_reading() -> None:
