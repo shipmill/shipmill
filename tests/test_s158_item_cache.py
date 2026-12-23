@@ -727,7 +727,7 @@ def test_s158_19_cache_days_loads_from_1_to_the_day_bound_7_by_default() -> None
 ALIASED = re.compile(r"(\w+): issueOrPullRequest\(number: (\d+)\)")
 SINGLE = re.compile(r"issueOrPullRequest\(number: (\d+)\)")
 BEFORE = re.compile(r'before: "([^"]+)"')
-AFTER = re.compile(r'(blockedBy|subIssues)\(first: \d+, after: "([^"]+)"')
+AFTER = re.compile(r'(blockedBy|subIssues|timelineItems)\((?:itemTypes: \[[A-Z_, ]+\], )?first: \d+, after: "([^"]+)"')
 
 
 def open_node(number: int, *comments: dict[str, Any]) -> dict[str, Any]:
@@ -739,8 +739,8 @@ def open_node(number: int, *comments: dict[str, Any]) -> dict[str, Any]:
 class Runner:
     """A stand-in GraphQL runner for GitHubReads: each item's node by (repo, number), None for one
     GitHub has not; an alias it answers with an error; numbers whose query fails whole; and the
-    older comments each cursor names, and the next blockedBy or subIssues page each cursor names
-    (#3173). It keeps every query with its repo"""
+    older comments each cursor names, and the next blockedBy, subIssues (#3173) or timelineItems
+    (#3344) page each cursor names. It keeps every query with its repo"""
 
     def __init__(
         self,
@@ -906,6 +906,48 @@ def test_3173_a_relation_cursor_that_does_not_advance_fails_the_item() -> None:
 def test_3173_the_extraction_version_moved_past_the_capped_read() -> None:
     """D-210: rows a read that kept the first 50 sub-issues and blockers extracted are read again"""
     assert item_cache.EXTRACTION >= 2
+
+
+def linking(numbers: range, cursor: str | None, closes: bool = False) -> dict[str, Any]:
+    """A timelineItems page: a cross-reference from each pull request, which closes the issue or not"""
+    events = [
+        {
+            "willCloseTarget": closes,
+            "isCrossRepository": False,
+            "source": {"number": n, "state": "OPEN", "title": "", "body": "", "mergedAt": None, "closedAt": None}
+            | {"isDraft": False, "labels": {"nodes": []}, "author": None, "authorAssociation": "NONE"},
+        }
+        for n in numbers
+    ]
+    return {"pageInfo": {"hasNextPage": cursor is not None, "endCursor": cursor}, "nodes": events}
+
+
+@pytest.mark.parametrize("batched", [False, True])
+def test_3344_a_pull_request_linked_past_the_first_fifty_events_is_read(batched: bool) -> None:
+    """#3344: an issue with 151 timeline events keeps every pull request, the closer at its last"""
+    capped = {**open_node(7), "timelineItems": linking(range(100, 150), "t50")}
+    later = {"t50": linking(range(150, 250), "t150"), "t150": linking(range(250, 251), None, closes=True)}
+    runner = Runner({("o/r", 7): capped}, later=later)
+    if batched:
+        facts = github_reads(runner).items([ItemRef("o/r", 7)])[ItemRef("o/r", 7)]
+        assert isinstance(facts, ItemFacts)
+    else:
+        facts = github_reads(runner).item(ItemRef("o/r", 7))
+    assert [p.number for p in facts.pulls] == list(range(100, 251))
+    assert facts.closes == (ItemRef("o/r", 250),)
+    assert len(runner.queries) == 3
+
+
+def test_3344_a_timeline_cursor_that_does_not_advance_fails_the_item() -> None:
+    capped = {**open_node(7), "timelineItems": linking(range(100, 150), "t50")}
+    runner = Runner({("o/r", 7): capped}, later={"t50": linking(range(150, 151), "t50")})
+    with pytest.raises(ReleaseError, match=r"o/r#7.*timeline events.*did not advance"):
+        github_reads(runner).item(ItemRef("o/r", 7))
+
+
+def test_3344_the_extraction_version_moved_past_the_capped_timeline() -> None:
+    """D-210: rows a read that kept the first 50 timeline events extracted are read again"""
+    assert item_cache.EXTRACTION >= 3
 
 
 def test_3095_refs_of_two_repos_go_in_separate_queries_and_no_refs_make_no_call() -> None:
