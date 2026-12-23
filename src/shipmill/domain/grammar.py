@@ -170,6 +170,7 @@ def private_term(text: str) -> Pattern:
     body = r"\s+".join(re.escape(word) for word in text.split())
     return re.compile(rf"(?<!{_EDGE}){body}(?!{_EDGE})", re.IGNORECASE)
 
+
 # A goal's horizon (spec 105, `domain.goal`): a date in ASCII digits, or a release with an optional `v`
 HORIZON_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 HORIZON_RELEASE = re.compile(r"v?(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)")
