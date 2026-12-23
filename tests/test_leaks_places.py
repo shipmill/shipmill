@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from shipmill.commands.leaks_check import LeaksCheck
 from shipmill.domain.leaks import (
     Destination,
     Detector,
@@ -18,7 +19,7 @@ from shipmill.domain.leaks import (
     warning_lines,
 )
 from shipmill.forge.visibility import HostVisibility, visibility_of
-from shipmill.ops.leak_check import Leaks, Outcome
+from shipmill.ops.leak_check import Outcome
 
 TOKEN = "ghp" + "_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
 VALUE = "acme-example-0123456789"
@@ -105,7 +106,7 @@ def test_s169_36_the_answers_text_is_the_refusal_and_its_json_lists_every_findin
     """S-169-36: one text for the commands and `shipmill gh`'s refusal"""
     findings = [at(f"line {n}") for n in range(12)]
     destination = Destination("acme/widgets", Visibility.PUBLIC)
-    answer = Leaks.of("leaks push", destination, findings, [], "fix it\nnow")
+    answer = LeaksCheck.of("leaks push", destination, findings, [], "fix it\nnow")
     assert "\n".join(answer.lines()) == str(refusal("shipmill leaks push", destination, findings, "fix it\nnow"))
     assert answer.outcome is Outcome.FOUND and len(answer.findings) == 12
 
@@ -113,7 +114,7 @@ def test_s169_36_the_answers_text_is_the_refusal_and_its_json_lists_every_findin
 def test_s169_36_a_clean_answer_shows_its_warnings_and_what_gh_said() -> None:
     destination = Destination("acme/widgets", None)
     warned = [at(f"line {n}") for n in range(7)]
-    answer = Leaks.of("leaks check", destination, [], warned, "fix it", ["gh: HTTP 401"])
+    answer = LeaksCheck.of("leaks check", destination, [], warned, "fix it", ["gh: HTTP 401"])
     assert answer.lines() == ["gh: HTTP 401", *warning_lines(warned)]
     assert answer.outcome is Outcome.CLEAN and answer.fix is None and len(answer.warnings) == 7
-    assert Leaks.of("leaks check", destination, [], [], "fix it").lines() == []
+    assert LeaksCheck.of("leaks check", destination, [], [], "fix it").lines() == []

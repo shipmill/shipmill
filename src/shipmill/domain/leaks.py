@@ -21,7 +21,6 @@ It reads nothing: `policy.private_file` reads the machine's file and the dotenv 
 callers gather the texts and the destination."""
 
 import math
-import re
 from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
@@ -30,6 +29,18 @@ from pathlib import Path, PurePosixPath
 from typing import Protocol
 
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.grammar import (
+    BARE_REFERENCE,
+    DOTENV_LINE,
+    HEX,
+    LISTED_REPO,
+    LONG_RUN,
+    TOKEN_FORMATS,
+    URL_PASSWORD,
+    URL_REFERENCE,
+    Pattern,
+    private_term,
+)
 
 SECRET_MIN = 8  # a secret value's least length, and a URL password's
 SHOWN_PREFIX = 4  # a format's characters a finding may name
@@ -48,13 +59,10 @@ _SECRET_WORDS = (
     "SESSION",
     "DSN",
 )
-_DOTENV_LINE = re.compile(r"(?:export\s+)?([A-Za-z_][A-Za-z0-9_.-]*)\s*=\s*(.*)")
-_URL_PASSWORD = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://[^\s/:@]*:([^\s/@]+)@")
 _TEMPLATED = frozenset("${<*")  # a password holding one is a placeholder, such as ${TOKEN}
 # a password that is, ignoring case, exactly one of these, or only x characters, is a placeholder
 # too (D-128); one that only contains one, such as password1, is not
 _PLACEHOLDERS = frozenset({"password", "passwd", "changeme", "secret", "example"})
-_EDGE = r"[^\W_]"  # a letter or a digit, in any script
 
 
 class Detector(StrEnum):
@@ -71,13 +79,11 @@ class Term:
     word boundaries, any run of whitespace matching a space in it"""
 
     text: str
-    pattern: re.Pattern[str]
+    pattern: Pattern
 
     @classmethod
     def of(cls, text: str) -> Term:
-        words = text.split()
-        body = r"\s+".join(re.escape(word) for word in words)
-        return cls(text, re.compile(rf"(?<!{_EDGE}){body}(?!{_EDGE})", re.IGNORECASE))
+        return cls(text, private_term(text))
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,39 +117,19 @@ def dotenv_secrets(text: str, source: str) -> list[Secret]:
     found: list[Secret] = []
     for line in text.splitlines():
         stripped = line.strip()
-        matched = _DOTENV_LINE.fullmatch(stripped) if stripped and not stripped.startswith("#") else None
+        matched = DOTENV_LINE.fullmatch(stripped) if stripped and not stripped.startswith("#") else None
         if matched is None:
             continue
         name, value = matched.group(1), _unquoted(matched.group(2))
         if len(value) >= SECRET_MIN and _secret_name(name):
             found.append(Secret(name, source, value))
-        url = _URL_PASSWORD.search(value)
+        url = URL_PASSWORD.search(value)
         if url is not None and len(url.group(1)) >= SECRET_MIN:
             found.append(Secret(name, source, url.group(1)))
     return found
 
 
-@dataclass(frozen=True, slots=True)
-class _Format:
-    name: str  # as a finding names it, such as `a GitHub token`
-    pattern: re.Pattern[str]
-
-
-_NOT_TOKEN = r"(?<![A-Za-z0-9_])"
-_FORMATS = (
-    _Format(
-        "a GitHub token", re.compile(rf"{_NOT_TOKEN}(?:gh[pousr]_[A-Za-z0-9]{{36,}}|github_pat_[A-Za-z0-9_]{{22,}})")
-    ),
-    _Format("an Anthropic key", re.compile(rf"{_NOT_TOKEN}sk-ant-[A-Za-z0-9_-]{{20,}}")),
-    _Format("an AWS access key id", re.compile(r"(?<![A-Z0-9])(?:AKIA|ASIA)[A-Z0-9]{16}(?![A-Z0-9])")),
-    _Format("a Slack token", re.compile(rf"{_NOT_TOKEN}xox[a-z]-[A-Za-z0-9-]{{10,}}")),
-    # a block: its BEGIN line, any headers, then key material, not a mention of the header alone
-    _Format(
-        "a PEM private key",
-        re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----\s+(?:[A-Za-z-]+:[^\n]*\n\s*)*[A-Za-z0-9+/=]{20,}"),
-    ),
-)
-URL_PASSWORD = "a URL with a password"
+URL_HELD = "a URL with a password"  # as a finding names it
 
 
 @dataclass(frozen=True, slots=True)
@@ -196,11 +182,11 @@ class _Held:
 
 def _held(text: str) -> list[_Held]:
     """The known formats in text, in order"""
-    found = [_Held(m.start(), m.end(), f.name) for f in _FORMATS for m in f.pattern.finditer(text)]
-    for m in _URL_PASSWORD.finditer(text):
+    found = [_Held(m.start(), m.end(), name) for name, pattern in TOKEN_FORMATS for m in pattern.finditer(text)]
+    for m in URL_PASSWORD.finditer(text):
         password = m.group(1)
         if len(password) >= SECRET_MIN and not _placeholder(password):
-            found.append(_Held(m.start(), m.end(), URL_PASSWORD))
+            found.append(_Held(m.start(), m.end(), URL_HELD))
     return sorted(found, key=lambda held: (held.start, held.name))
 
 
@@ -227,12 +213,9 @@ def blanked(text: str, known: Sequence[Secret] = ()) -> str:
     return out + text[done:]
 
 
-ENTROPY_RUN = 32  # a high-entropy string's least length
 ENTROPY_BITS = 4.0  # its least Shannon entropy, in bits per character
 WARNED = 5  # the high-entropy warnings printed before `and N more`
 WARNING = "shipmill leaks: warning:"
-_RUN = re.compile(rf"[A-Za-z0-9+/=_-]{{{ENTROPY_RUN},}}")
-_HEX = re.compile(r"[0-9A-Fa-f]+")
 _LOCK_FILES = frozenset({"package-lock.json"})  # beside every `*.lock`, such as uv.lock
 
 
@@ -254,7 +237,7 @@ def _random_looking(run: str) -> bool:
     4.0 bits per character or more"""
     letter = any(char.isalpha() for char in run)
     digit = any(char.isdigit() for char in run)
-    return letter and digit and _HEX.fullmatch(run) is None and _entropy(run) >= ENTROPY_BITS
+    return letter and digit and HEX.fullmatch(run) is None and _entropy(run) >= ENTROPY_BITS
 
 
 def high_entropy(texts: Sequence[Text]) -> list[Finding]:
@@ -264,7 +247,7 @@ def high_entropy(texts: Sequence[Text]) -> list[Finding]:
     for item in texts:
         if _lock_file(item.path):
             continue
-        for m in _RUN.finditer(item.text):
+        for m in LONG_RUN.finditer(item.text):
             run = m.group(0)
             if _random_looking(run):
                 what = f"a high-entropy string of {len(run)} characters ({run[:SHOWN_PREFIX]}…)"
@@ -325,14 +308,16 @@ def scan(
 def masked(findings: Sequence[Finding], known: Sequence[Secret], scanner: Scanner | None = None) -> list[Finding]:
     """S-081-14: findings with no secret in the place each names, which holds one when a file's
     path or the name given to the text does: `blanked`, or, where scanner finds one, cut at the
-    first secret, since a scanner gives no end"""
+    first secret, since a scanner gives no end. A place of short words alone, such as `the body`,
+    can hold none, so the scanner isn't run for it"""
     places = list(dict.fromkeys(finding.where for finding in findings))
     if not places:
         return []
-    scanned = scanner.findings(places) if scanner is not None else [[] for _ in places]
+    long = [place for place in places if any(len(word) >= SECRET_MIN for word in place.split())]
+    scanned = dict(zip(long, scanner.findings(long), strict=True)) if scanner is not None and long else {}
     shown: dict[str, str] = {}
-    for place, found in zip(places, scanned, strict=True):
-        starts = [at for at, _ in found]
+    for place in places:
+        starts = [at for at, _ in scanned.get(place, [])]
         if starts:
             starts += [held.start for held in _held(place)]
             starts += [at for at in (place.find(secret.value) for secret in known) if at >= 0]
@@ -412,16 +397,8 @@ def missing_private(command: str, destination: Destination, path: Path) -> LeakR
     return LeakRefused("\n".join(lines), ["private-file"])
 
 
-# An owner/name reference (S-081-18): a GitHub login (letters, digits, single inner hyphens, 39
-# at most) and a repo name. In a github.com URL, https or ssh, the two parts after the host; else
-# a bare pair standing alone: no letter, digit, `.`, `_`, `-`, `/`, `@`, `:`, or `~` before it
-# (so no path's inner pair, other host's URL, npm scope, or `~/` path) and no `/` after it (so no
-# path's leading pair). A pair whose either part holds no letter (a date, a fraction) is none,
-# and so is a bare pair whose owner is a branch's prefix or a remote
-_OWNER = r"[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}"
-_NAME = r"[A-Za-z0-9._-]{1,100}"
-_URL_REFERENCE = re.compile(rf"(?<![\w.-])(?:www\.)?github\.com[/:]({_OWNER})/({_NAME})", re.IGNORECASE)
-_BARE_REFERENCE = re.compile(rf"(?<![\w.@:/~-])({_OWNER})/({_NAME})(?![\w.-])(?!/)")
+# A pair whose either part holds no letter (a date, a fraction) is no reference, and so is a bare
+# pair whose owner is a branch's prefix or a remote
 _SITE_PATHS = frozenset(  # github.com's own pages, whose first part is no owner
     {"orgs", "settings", "apps", "marketplace", "sponsors", "topics", "users", "features", "notifications"}
 )
@@ -437,10 +414,10 @@ def _references(text: str) -> list[tuple[int, str]]:
     """The owner/name references in text, each where it starts, a trailing `.` (a sentence's
     end) and `.git` dropped from its name"""
     found: list[tuple[int, str]] = []
-    for pattern in (_URL_REFERENCE, _BARE_REFERENCE):
+    for pattern in (URL_REFERENCE, BARE_REFERENCE):
         for m in pattern.finditer(text):
             owner, name = m.group(1), m.group(2).rstrip(".").removesuffix(".git")
-            if owner.lower() in (_SITE_PATHS if pattern is _URL_REFERENCE else _REF_PREFIXES):
+            if owner.lower() in (_SITE_PATHS if pattern is URL_REFERENCE else _REF_PREFIXES):
                 continue
             if name in ("", ".", "..") or not (_lettered(owner) and _lettered(name)):
                 continue
@@ -465,9 +442,6 @@ def references(texts: Sequence[Text], own: str | None) -> list[str]:
     return found
 
 
-_LISTED_REPO = re.compile(rf"({_OWNER})/(\*|{_NAME})")
-
-
 @dataclass(frozen=True, slots=True)
 class ListedRepo:
     """A repo the private file's repos key lists as private (S-081-20, D-107): an owner and a
@@ -482,7 +456,7 @@ class ListedRepo:
         """text as an `owner/name` or `owner/*` entry; None when it is neither. The name is read as
         `_references` reads a reference's, a trailing `.` and `.git` dropped, so an entry written
         `owner/name.git` still matches"""
-        matched = _LISTED_REPO.fullmatch(text)
+        matched = LISTED_REPO.fullmatch(text)
         if matched is None:
             return None
         given = matched.group(2)

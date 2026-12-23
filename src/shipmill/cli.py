@@ -455,6 +455,8 @@ from shipmill.downstream import (
 )
 from shipmill.errors import ReleaseError
 from shipmill.forge import permission as forge_permission
+from shipmill.forge.vet import Vet
+from shipmill.forge.visibility import visibility_of
 from shipmill.gate import (
     NEEDS_SANDBOX,
     PRUNE,
@@ -558,26 +560,14 @@ from shipmill.launchd import (
     read_job,
     remove,
 )
-from shipmill.leak_push import COMMAND as LEAK_PUSH
-from shipmill.leak_push import PUSH_FIX, Push, outgoing
+from shipmill.leak_push import Push, outgoing
 from shipmill.leaks import (
-    FIX,
-    Destination,
     Finding,
-    Gitleaks,
     LeakRefused,
     Private,
     Text,
     Visibility,
     account_home,
-    high_entropy,
-    missing_private,
-    private_repos,
-    references,
-    refusal,
-    scan,
-    secrets,
-    warning_lines,
 )
 from shipmill.lineedit import LineText
 from shipmill.merge_gate import GateRun, Queued, hold_gate, label_args, run_gate, unlabel_args
@@ -1897,29 +1887,6 @@ def _parser() -> argparse.ArgumentParser:
         "Shipmill-Origin: steered, none writes hand; required there, refused in a gate session",
     )
 
-    p = sub.add_parser("leaks", help="check what would leave the machine for private terms and secrets (spec 081)")
-    leaking = p.add_subparsers(dest="leaks", required=True)
-    q = leaking.add_parser(
-        "push", help="exit 2 naming each finding in what a `git push` would send: its new commits and ref names"
-    )
-    q.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the checkout the push runs in (default: .)")
-    q.add_argument("--all", "--branches", dest="all_branches", action="store_true", help="the push pushes all branches")
-    q.add_argument("--tags", action="store_true", help="the push pushes all tags")
-    q.add_argument("--mirror", action="store_true", help="the push mirrors every ref")
-    q.add_argument("remote", nargs="?", help="the push's remote or URL (default: git's for the current branch)")
-    q.add_argument("refspec", nargs="*", help="the push's refspecs (default: the current branch)")
-    q = leaking.add_parser(
-        "check", help="exit 2 naming each finding a write of a file or stdin to a repo would be refused for"
-    )
-    q.add_argument(
-        "--repo", type=Path, default=argparse.SUPPRESS, help="the checkout whose .env files hold secrets (default: .)"
-    )
-    q.add_argument(
-        "--to", metavar="owner/name", help="the GitHub repo the text goes to (default: the checkout's origin, if any)"
-    )
-    q.add_argument("--field", metavar="NAME", help="what a finding calls the text, as `the NAME` (such as body)")
-    q.add_argument("file", nargs="?", metavar="FILE", help="the text to check (default, or `-`: stdin)")
-
     p = sub.add_parser("downstream", help="run the downstream repositories' tests on a pull request (spec 032)")
     acting = p.add_subparsers(dest="downstream", required=True)
     q = acting.add_parser(
@@ -2215,10 +2182,6 @@ def main(
             raise ReleaseError(f"{root} has no GitHub origin to read refs against; name the item's repo with -R")
         print(marker_render.render(args.kind, args.keys, repo))
         return 0
-    if args.command == "leaks":  # reads no config: the private file and what is checked alone (spec 081)
-        if args.leaks == "check":
-            return _leaks_check(root, args, env, gh_capture or capture_gh, private_home, stdin or sys.stdin)
-        return _leaks_push(root, args, env, gh_capture or capture_gh, private_home)
     if args.command in ("link", "unlink"):  # chains.py reads the checkout's config for its writes
         origin = _origin_repo(root)
         request = link.LinkRequest(
@@ -4394,7 +4357,7 @@ def _leak_check(sent: _Sent, reach: _Reach, private_home: Path) -> bytes | None:
     texts = sent_texts(sent.gh_args, read)
     visibility = functools.cache(functools.partial(_visibility, reach=reach))  # each repo read once
     referenced = functools.cache(functools.partial(_referenced_visibility, reach=reach))
-    vet = _Vet(private, sent.top, visibility, reach.env, referenced=referenced, agents=has_agents(sent.top))
+    vet = Vet(private, sent.top, visibility, reach.env, referenced=referenced, agents=has_agents(sent.top))
     vet.check("shipmill gh", texts, write_repo(sent.gh_args, sent.default))
     return taken[0] if taken else None
 
@@ -4450,145 +4413,10 @@ def _run_checked(
     return runner(argv, env) if stdin is None else feed(argv, env, stdin)
 
 
-def _tracked_dotenvs(top: Path | None) -> list[str]:
-    """The `.env` and `.env.*` files in top's root that git tracks, whose values are no secrets"""
-    if top is None:
-        return []
-    names = [entry.name for entry in top.iterdir() if entry.name == ".env" or entry.name.startswith(".env.")]
-    if not names:
-        return []
-    out = Git(top).run("ls-files", "-z", "--", *(f":(literal){name}" for name in names))
-    return [name for name in out.split("\0") if name]
-
-
-def _leaks_push(
-    root: Path, args: argparse.Namespace, environ: Mapping[str, str], capture: GhCapture, private_home: Path
-) -> int:
-    """S-081-9, S-081-10: `leaks push` exits 2 naming each finding in what the push would send,
-    its new commits each read by itself and its destination ref names; a term only when the
-    remote's repo is public. A check that can't finish exits 2 too, so no push goes unchecked.
-    A push that goes on prints its high-entropy warnings (S-081-8)"""
-    git = Git(root)
-    private = Private.load(private_home)
-    sent = outgoing(
-        git, Push(args.remote, tuple(args.refspec), all_branches=args.all_branches, tags=args.tags, mirror=args.mirror)
-    )
-    top = Path(git.run("rev-parse", "--show-toplevel").strip())
-    vet = _Vet(private, top, _host_visibility(environ, capture), environ)
-    vet.check(LEAK_PUSH, sent.texts, sent.repo, PUSH_FIX, sent.placed)
-    return 0
-
-
-_FIELD = re.compile(r"[A-Za-z0-9_.-]+(?: [A-Za-z0-9_.-]+)*")  # `leaks check --field`'s words
-
-
-def _leaks_check(
-    root: Path,
-    args: argparse.Namespace,
-    environ: Mapping[str, str],
-    capture: GhCapture,
-    private_home: Path,
-    stdin: TextIO,
-) -> int:
-    """S-081-13: `leaks check` exits 2 naming each finding a write of FILE's text, or stdin's, to
-    --to (else the checkout's origin; a write to no repo without one) would be refused for, as
-    `shipmill gh` refuses it; 0 otherwise, after its high-entropy warnings. A malformed --to or
-    --field exits 2 before anything is read"""
-    if args.to is not None and not is_plain_repo(args.to):
-        raise ReleaseError(f"--to needs owner/name of letters, digits, '.', '-', or '_'; got {args.to!r}")
-    if args.field is not None and _FIELD.fullmatch(args.field) is None:
-        raise ReleaseError(
-            f"--field names the text in words of letters, digits, '.', '-', or '_', one space apart; got {args.field!r}"
-        )
-    if not root.is_dir():
-        raise ReleaseError(f"--repo {root} is not a folder")
-    private = Private.load(private_home)
-    git = Git(root)
-    top = Path(git.run("rev-parse", "--show-toplevel").strip()) if git.ok("rev-parse", "--show-toplevel") else None
-    repo = args.to if args.to is not None else (_known_origin(top) if top is not None else None)
-    source: str | None = args.file
-    if source is None or source == "-":
-        source, where, raw = None, "the text on stdin", stdin_bytes(stdin)
-    else:
-        try:
-            raw = Path(source).read_bytes()
-        except OSError as exc:
-            raise ReleaseError(f"{source} can't be read: {exc.strerror}") from None
-        where = f"the file {source}"
-    if args.field is not None:
-        where = f"the {args.field}"
-    # as `shipmill gh` reads stdin: a byte that doesn't decode is U+FFFD, the text around it still read
-    text = Text(where, raw.decode("utf-8", errors="replace"), source)
-    _Vet(private, top, _host_visibility(environ, capture), environ).check("shipmill leaks check", [text], repo)
-    return 0
-
-
-@dataclass(frozen=True, slots=True)
-class _Vet:
-    """What the leak check reads besides the texts (spec 081): the private file as loaded, the
-    checkout whose untracked .env files hold secrets (None outside one), the reader of a repo's
-    visibility, and the env gitleaks is looked up in; for `shipmill gh` (D-102), the reader of a
-    referenced owner/name's visibility (S-081-18; None: no reference is read) and whether the
-    checkout has [agents] (S-081-19)"""
-
-    private: Private
-    top: Path | None
-    visibility: Callable[[str], Visibility | None]
-    environ: Mapping[str, str]
-    referenced: Callable[[str], Visibility | None] | None = None
-    agents: bool = False
-
-    def check(
-        self,
-        command: str,
-        texts: Sequence[Text],
-        repo: str | None,
-        fix: str = FIX,
-        placed: Callable[[Sequence[Finding]], list[Finding]] = list,
-    ) -> None:
-        """Exits 2 with command's refusal when texts, sent to repo (None: to no repo), hold a
-        private term and the repo is public, or a secret's exact value or a known token format
-        in any repo; else prints their high-entropy warnings (S-081-8). The repo's visibility is
-        read only when a term is listed, the texts name another repo, or the private file is
-        missing in a checkout with [agents] (S-081-3, S-081-4); to a public repo, the latter is
-        refused (S-081-19) and each repo named is read once (S-081-18). placed puts each
-        finding where its text came from"""
-        known = secrets(self.top, _tracked_dotenvs(self.top), self.private)
-        referenced = self.referenced
-        named = [] if referenced is None else references(texts, repo)
-        unguarded = self.agents and not self.private.present
-        read = bool(self.private.terms or named or unguarded) and repo is not None
-        destination = Destination(repo, self.visibility(repo) if read and repo is not None else None)
-        if unguarded and destination.public:
-            raise missing_private(command, destination, self.private.path)
-        terms = self.private.terms if destination.public else ()
-        findings = placed(scan(texts, terms, known, Gitleaks.find(self.environ)))
-        if referenced is not None and named and destination.public:
-            findings.extend(private_repos(texts, named, referenced, self.private.repos))
-        if findings:
-            raise refusal(command, destination, findings, fix)
-        for line in warning_lines(placed(high_entropy(texts))):
-            print(line, file=sys.stderr)
-
-
-def _host_visibility(environ: Mapping[str, str], capture: GhCapture) -> Callable[[str], Visibility | None]:
-    """A repo's visibility as the host's gh reads it; None without gh on PATH (S-081-3)"""
-
-    def read(repo: str) -> Visibility | None:
-        binary = shutil.which("gh", path=environ.get("PATH", ""))
-        return (
-            _visibility(repo, _Reach(Path(binary), as_host(environ), capture, probe_through(capture)))
-            if binary
-            else None
-        )
-
-    return read
-
-
 def _visibility(repo: str, reach: _Reach) -> Visibility | None:
     """S-081-3: the repo's visibility as `gh api repos/<repo>` reads it; None when the read
     fails or says something else, which the check reads as public"""
-    return _visibility_of(*reach.capture([str(reach.binary), "api", f"repos/{repo}", "--jq", ".visibility"], reach.env))
+    return visibility_of(*reach.capture([str(reach.binary), "api", f"repos/{repo}", "--jq", ".visibility"], reach.env))
 
 
 _NOT_FOUND = re.compile(r"\(HTTP 404\)")  # gh api's error for a repo that doesn't exist or the token can't see
@@ -4605,17 +4433,7 @@ def _referenced_visibility(repo: str, reach: _Reach) -> Visibility | None:
         sys.stderr.flush()
         with open(2, "w", encoding="utf-8", closefd=False) as terminal:
             terminal.write(err)
-    return _visibility_of(code, out)
-
-
-def _visibility_of(code: int, out: str) -> Visibility | None:
-    """The visibility a `gh api repos/<repo> --jq .visibility` that exited code printed out"""
-    if code != 0:
-        return None
-    try:
-        return Visibility(out.strip())
-    except ValueError:
-        return None
+    return visibility_of(code, out)
 
 
 @dataclass(frozen=True, slots=True)
@@ -4662,14 +4480,14 @@ SPEC_PUSH_FIX = (
 )
 
 
-def _through_vet(top: Path, path: _GhPath) -> _Vet:
+def _through_vet(top: Path, path: _GhPath) -> Vet:
     """The leak check of a command of shipmill's own whose GitHub calls go through `shipmill gh`
     (spec 053): the repo's visibility read through it too"""
 
     def visibility(repo: str) -> Visibility | None:
-        return _visibility_of(*_through_gh(top, path, ["api", f"repos/{repo}", "--jq", ".visibility"]))
+        return visibility_of(*_through_gh(top, path, ["api", f"repos/{repo}", "--jq", ".visibility"]))
 
-    return _Vet(Private.load(path.readers.private_home), top, visibility, path.environ)
+    return Vet(Private.load(path.readers.private_home), top, visibility, path.environ)
 
 
 @dataclass(frozen=True, slots=True)
@@ -4680,7 +4498,7 @@ class _SpecLeaks:
 
     top: Path
     repo: str
-    vet: _Vet
+    vet: Vet
 
     def body(self, text: str) -> None:
         self.vet.check("shipmill spec open", [Text("the body", text)], self.repo)
@@ -5806,7 +5624,7 @@ class _RevertLeaks:
 
     top: Path
     repo: str
-    vet: _Vet
+    vet: Vet
 
     def body(self, text: str) -> None:
         self.vet.check("shipmill revert open", [Text("the body", text)], self.repo)
@@ -6246,7 +6064,7 @@ class _PrOpenHub:
     def leaks(self, texts: Sequence[tuple[str, str]]) -> list[pr_open_mod.Leak]:
         readers = self._path.readers
         reach = _Reach(find_gh(self._path.environ), as_host(self._path.environ), readers.current, readers.probe)
-        vet = _Vet(
+        vet = Vet(
             Private.load(readers.private_home),
             self._top,
             functools.cache(functools.partial(_visibility, reach=reach)),

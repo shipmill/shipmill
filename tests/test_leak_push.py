@@ -10,13 +10,14 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.cli import main
 from shipmill.errors import ReleaseError
+from shipmill.forge.push import PUSH_FIX, Push, outgoing
 from shipmill.gitrepo import Git
-from shipmill.leak_push import PUSH_FIX, Push, outgoing
 from shipmill.leaks import PRIVATE_FILE, LeakRefused
 
 from .conftest import TEMPLATES, no_auto_maintenance
+from .leak_commands import failed, found, public, ran
+from .moved_commands import Ran
 
 REPO = "acme/widgets"
 TERMS = 'terms = ["Acme Rocket", "acmerocket"]\n'
@@ -101,22 +102,20 @@ def private(box: Box, text: str = TERMS) -> None:
     (box.home / PRIVATE_FILE).write_text(text, encoding="utf-8")
 
 
+def push(box: Box, *args: str, capture: Visibility | None = None) -> Ran:
+    """`leaks push args` in box's checkout, on a terminal"""
+    return ran(["push", "--repo", str(box.root), *args], box.home, box.env(), capture or public)
+
+
 def leaks_push(box: Box, *args: str, capture: Visibility | None = None) -> int:
-    return main(
-        ["leaks", "push", "--repo", str(box.root), *args],
-        environ=box.env(),
-        home=box.home,
-        gh_capture=capture or Visibility(),
-    )
+    return push(box, *args, capture=capture).code
 
 
 def refused(box: Box, *args: str, capture: Visibility | None = None) -> list[str]:
     """`leaks push args` refused; its refusal's lines"""
-    with pytest.raises(LeakRefused) as caught:
-        leaks_push(box, *args, capture=capture)
-    said = str(caught.value)
-    assert said.endswith(PUSH_FIX)
-    return said.splitlines()
+    lines = found(push(box, *args, capture=capture))
+    assert "\n".join(lines).endswith(PUSH_FIX)
+    return lines
 
 
 # -- S-081-9 -------------------------------------------------------------------------------------
@@ -273,10 +272,7 @@ def test_a_source_that_names_no_commit_is_refused_naming_it_and_claims_no_leak(b
     """#1542: a ref the push names that doesn't exist yet, such as one an earlier part of the same
     Bash command creates, is a check that can't read the push, never a finding"""
     for source in ("new", "new:new", "refs/heads/new"):
-        with pytest.raises(ReleaseError) as caught:
-            leaks_push(box, "origin", source)
-        assert not isinstance(caught.value, LeakRefused)
-        said = str(caught.value)
+        said = failed(push(box, "origin", source))
         assert "`new`" in said or "`refs/heads/new`" in said
         assert "doesn't exist in this checkout yet" in said
         assert "unknown revision" not in said
@@ -335,18 +331,17 @@ def test_s081_10_a_term_in_a_private_repo_passes(box: Box) -> None:
 def test_s081_10_a_malformed_private_file_refuses_every_push(box: Box) -> None:
     private(box, "terms = [3]\n")
     box.commit({"notes.md": "plain\n"})
-    with pytest.raises(ReleaseError, match="terms must be a list of strings") as caught:
-        leaks_push(box, "origin", "main")
-    assert not isinstance(caught.value, LeakRefused)
+    assert "terms must be a list of strings" in failed(push(box, "origin", "main"))
 
 
 # -- S-081-8 on a push ---------------------------------------------------------------------------
 
 
-def test_s081_8_a_high_entropy_line_warns_and_the_push_goes_on(box: Box, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s081_8_a_high_entropy_line_warns_and_the_push_goes_on(box: Box) -> None:
     sha = box.commit({"keys.txt": f"one\nvalue {RANDOM}\n", "uv.lock": f"hash = {RANDOM[::-1]}\n"})
-    assert leaks_push(box, "origin", "main") == 0
-    assert capsys.readouterr().err.splitlines() == [
+    done = push(box, "origin", "main")
+    assert done.code == 0
+    assert done.out.splitlines() == [
         f"shipmill leaks: warning: high-entropy: commit {sha[:7]}, keys.txt, line 2, holds a high-entropy string"
         f" of 40 characters ({RANDOM[:4]}…)"
     ]

@@ -13,12 +13,11 @@ from pathlib import Path
 import pytest
 
 from shipmill import leak_push
-from shipmill.cli import main
 from shipmill.domain.leaks import LISTED, WARNED
-from shipmill.errors import ReleaseError
 from shipmill.gitrepo import Git
-from shipmill.leaks import Destination, LeakRefused, refusal
+from shipmill.leaks import Destination, refusal
 
+from .leak_commands import ran
 from .test_delivery_hooks import (
     AGENTS,
     APP,
@@ -157,20 +156,16 @@ def test_s081_11_a_check_that_cant_run_or_finish_refuses_the_push(box: Sandbox, 
 @dataclass
 class Real:
     """Runs the real `shipmill leaks push` in process for `uvx shipmill==<pinned> leaks push`,
-    its exit and stderr as `shipmill.cli.run` gives them; no gh on PATH, so a repo off
-    github.com is checked as public"""
+    its exit and JSON as the runner gives them; no gh on PATH, so a repo off github.com is
+    checked as public"""
 
     home: Path
 
     def __call__(self, cmd: Sequence[str], cwd: Path, timeout: float) -> subprocess.CompletedProcess[str]:
         assert list(cmd[:2]) == ["uvx", PINNED]
-        try:
-            code, said = main(list(cmd[2:]), environ={"PATH": ""}, home=self.home), ""
-        except LeakRefused as exc:
-            code, said = 2, f"{exc}\n"
-        except ReleaseError as exc:
-            code, said = 2, f"shipmill: {exc}\n"
-        return subprocess.CompletedProcess(list(cmd), code, "", said)
+        assert cmd[2] == "leaks"
+        done = ran(cmd[3:], self.home, {"PATH": ""}, tty=False)
+        return subprocess.CompletedProcess(list(cmd), done.code, done.out, done.err)
 
 
 def test_a_push_of_a_branch_the_same_command_creates_claims_no_leak(tmp_path: Path) -> None:

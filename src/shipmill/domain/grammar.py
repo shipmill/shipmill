@@ -13,6 +13,8 @@ from dataclasses import dataclass
 
 from shipmill.domain.errors import ShipmillError
 
+type Pattern = re.Pattern[str]
+
 # A number of a person's text, 18 digits at most, so it reads as an int (Python refuses one past
 # 4,300 digits) and fits SQLite's 64-bit INTEGER; a longer one is off the grammar
 NUMBER = r"[1-9]\d{0,17}"
@@ -120,6 +122,48 @@ PARAGRAPH_BREAK = re.compile(r"\n(?:[ \t]*\n)+")
 # A `Files:` line of a verdict (spec 085), and a path it or a plan names in backticks
 FILES_LINE = re.compile(r"^[ \t]*(?:[-*+][ \t]+)?Files:(?P<paths>.*)$")
 BACKTICKED = re.compile(r"`([^`]+)`")
+# The leak check's (spec 081, `domain.leaks`): a dotenv line, a URL's password, each known token
+# format with the name a finding gives it, a run long enough to look random, and one of hex alone
+DOTENV_LINE = re.compile(r"(?:export\s+)?([A-Za-z_][A-Za-z0-9_.-]*)\s*=\s*(.*)")
+URL_PASSWORD = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://[^\s/:@]*:([^\s/@]+)@")
+_NOT_TOKEN = r"(?<![A-Za-z0-9_])"
+TOKEN_FORMATS: tuple[tuple[str, Pattern], ...] = (
+    (
+        "a GitHub token",
+        re.compile(rf"{_NOT_TOKEN}(?:gh[pousr]_[A-Za-z0-9]{{36,}}|github_pat_[A-Za-z0-9_]{{22,}})"),
+    ),
+    ("an Anthropic key", re.compile(rf"{_NOT_TOKEN}sk-ant-[A-Za-z0-9_-]{{20,}}")),
+    ("an AWS access key id", re.compile(r"(?<![A-Z0-9])(?:AKIA|ASIA)[A-Z0-9]{16}(?![A-Z0-9])")),
+    ("a Slack token", re.compile(rf"{_NOT_TOKEN}xox[a-z]-[A-Za-z0-9-]{{10,}}")),
+    # a block: its BEGIN line, any headers, then key material, not a mention of the header alone
+    (
+        "a PEM private key",
+        re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----\s+(?:[A-Za-z-]+:[^\n]*\n\s*)*[A-Za-z0-9+/=]{20,}"),
+    ),
+)
+LONG_RUN = re.compile(r"[A-Za-z0-9+/=_-]{32,}")
+HEX = re.compile(r"[0-9A-Fa-f]+")
+# An owner/name reference (S-081-18): a GitHub login (letters, digits, single inner hyphens, 39
+# at most) and a repo name. In a github.com URL, https or ssh, the two parts after the host; else
+# a bare pair standing alone: no letter, digit, `.`, `_`, `-`, `/`, `@`, `:`, or `~` before it
+# (so no path's inner pair, other host's URL, npm scope, or `~/` path) and no `/` after it (so no
+# path's leading pair). LISTED_REPO is an entry of the private file's `repos`, `owner/*` for every
+# repo of the owner (S-081-20)
+_LOGIN = r"[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}"
+_REPO = r"[A-Za-z0-9._-]{1,100}"
+URL_REFERENCE = re.compile(rf"(?<![\w.-])(?:www\.)?github\.com[/:]({_LOGIN})/({_REPO})", re.IGNORECASE)
+BARE_REFERENCE = re.compile(rf"(?<![\w.@:/~-])({_LOGIN})/({_REPO})(?![\w.-])(?!/)")
+LISTED_REPO = re.compile(rf"({_LOGIN})/(\*|{_REPO})")
+# What `leaks check --field` calls its text: words of plain characters, one space apart (S-081-13)
+FIELD_WORDS = re.compile(r"[A-Za-z0-9_.-]+(?: [A-Za-z0-9_.-]+)*")
+_EDGE = r"[^\W_]"  # a letter or a digit, in any script
+
+
+def private_term(text: str) -> Pattern:
+    """A private term's pattern (S-081-2): it finds text case-insensitively at word boundaries, any
+    run of whitespace matching a space in it"""
+    body = r"\s+".join(re.escape(word) for word in text.split())
+    return re.compile(rf"(?<!{_EDGE}){body}(?!{_EDGE})", re.IGNORECASE)
 
 
 def path_glob(path: str) -> re.Pattern[str]:

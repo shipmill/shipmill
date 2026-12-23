@@ -17,6 +17,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.grammar import GITHUB_ORIGIN
 from shipmill.domain.leaks import Finding, Text
 from shipmill.gitrepo import Git
 
@@ -31,7 +32,6 @@ PUSH_FIX = (
     "came from, and take the secret out. A person can push it from their own terminal"
 )
 _HUNK = re.compile(r"@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
-_GITHUB = re.compile(r"github\.com[:/]([^/\s]+/[^/\s]+?)(?:\.git)?/?$")
 # `git show`'s options for a commit against its first parent, set whatever the git config says;
 # --text, so no attributes file (`-diff`, `binary`) hides a text file's lines: a file is binary
 # only by its content, a NUL byte in its added lines (D-94)
@@ -222,15 +222,7 @@ def _remote_repo(git: Git, remote: str) -> str | None:
     """remote's GitHub repo as owner/name: a configured remote's push URL, else remote as a URL"""
     names = git.run("remote").split()
     url = git.run("remote", "get-url", "--push", remote).strip() if remote in names else remote
-    found = _GITHUB.search(url)
-    return found.group(1) if found else None
-
-
-def origin_repo(git: Git) -> str | None:
-    """The checkout's origin on GitHub as owner/name; None without an origin, or with one elsewhere"""
-    if "origin" not in git.run("remote").split():
-        return None
-    found = _GITHUB.search(git.run("remote", "get-url", "origin").strip())
+    found = GITHUB_ORIGIN.search(url)
     return found.group(1) if found else None
 
 
