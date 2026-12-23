@@ -28,7 +28,7 @@ What changes for a reader is the output's shape: one JSON object with `ok` and `
 command printed a bare list or text of its own (D-201), and each skill line or program that reads
 it changes in the same pull request.
 
-Adds: `src/shipmill/commands/entry.py`, `commands/entry.py`, `src/shipmill/views/`, `views/`, `views/base.py`, `domain/closing.py`, `domain/plan_section.py`, `domain/item_rules.py`, `domain/gate_records.py`, `policy/direction.py`, `src/shipmill/domain/closing.py`, `src/shipmill/domain/plan_section.py`, `src/shipmill/domain/item_rules.py`, `src/shipmill/domain/gate_records.py`, `src/shipmill/policy/direction.py`, `docs/v2-cases/`, `tests/test_v2_cases.py`, `View.exits`, `View.bare`, `View.stream`, `View.rows`, `ops.Failure`, `shipmill.commands.entry:run`, `_shipmill_guard.command`, `shipmill budget spend`, `budget spend`, `commands/state_triage.py`, `commands/state_watch.py`, `commands/budget_spend.py`, `views/state_triage.py`, D-224
+Adds: `src/shipmill/commands/entry.py`, `commands/entry.py`, `src/shipmill/views/`, `views/`, `views/base.py`, `domain/closing.py`, `domain/plan_section.py`, `domain/item_rules.py`, `domain/gate_records.py`, `policy/direction.py`, `src/shipmill/domain/closing.py`, `src/shipmill/domain/plan_section.py`, `src/shipmill/domain/item_rules.py`, `src/shipmill/domain/gate_records.py`, `src/shipmill/policy/direction.py`, `docs/v2-cases/`, `tests/test_v2_cases.py`, `View.exits`, `View.bare`, `View.stream`, `View.rows`, `ops.Failure`, `RuleReads`, `shipmill.commands.entry:run`, `_shipmill_guard.command`, `shipmill budget spend`, `budget spend`, `commands/state_triage.py`, `commands/state_watch.py`, `commands/budget_spend.py`, `views/state_triage.py`, D-224
 
 ### 1. What moves, and what waits
 
@@ -159,7 +159,8 @@ they share no source file but the exceptions below the table.
 | 1 | The frame and `budget spend` | `src/shipmill/commands/`, `src/shipmill/views/`, `ops/result.py`, `present/`, `pyproject.toml`, `skills/_shipmill_guard.py` | S-169-1 to S-169-9 | 100 | 1,100 | this spec |
 | 2 | The six upgrades | `upgrades.py` | S-169-10 | 0 | 350 | this spec |
 | 3 | The three text readers | `domain/closing.py`, `domain/plan_section.py`, `policy/direction.py` | S-169-11 to S-169-13 | 400 | 500 | this spec |
-| 4 | `item_rules` into `domain` | `item_rules.py`, `domain/triage_states.py` | S-169-14 | 3,400 | 300 | #3336, #3333 |
+| 4a | The mark readers into `domain` | `command_marks.py`, `item_marks.py`, `thread_marks.py`, `readings.py`, `verdicts.py`, `question_family.py`, `agent_marker.py`, `plan_marks.py`, `plan_rule.py` | S-169-37 | 2,350 | 200 | this spec |
+| 4 | `item_rules` into `domain` | `item_rules.py`, `domain/triage_states.py`, `forge/item_facts.py` | S-169-14 | 3,800 | 300 | 4a, #3336, #3333 |
 | 5 | `RepoReads` implemented | `domain/repo_reads.py`, `forge/`, `store/answers.py`, `state/triage.py` | S-169-15 | 250 | 500 | 4 |
 | 6 | `items show` | `items_show.py` | S-169-16, S-169-17 | 800 | 500 | 1, 2, 5 |
 | 7 | The triage read's rules into `domain` and `forge` | `state/triage.py` | S-169-18 | 2,000 | 300 | 3, 5 |
@@ -182,12 +183,17 @@ they share no source file but the exceptions below the table.
 | 24 | `evals` | `evals.py` | S-169-35 | 800 | 250 | 1 |
 | 25 | `leaks` | `leaks.py`, `leak_push.py` | S-169-36 | 800 | 250 | 1 |
 
-- **At once from the start:** 1, 2, 3, 4 (once #3336 and #3333 merge) and 10
-- **At once after those:** 5, then 6 and 7; 11, 12, 16, 17, 23, 24 and 25 beside them
+- **At once from the start:** 1, 2, 3, 4a and 10
+- **At once after those:** 4 (once 4a, #3336 and #3333 merge), then 5, then 6 and 7; 11, 12, 16, 17, 23, 24 and 25 beside them
 - **Sequential, and why:** 4, 5, 7 and 8 all rewrite the triage read and its rules. 17, 18 and 19
   share `state/watch.py`, one file of 8,662 lines. 13 and 14 share `scripts/retro.py`. 15 reads the
   output of 8 and 13 and imports 16's plan reader, and 19 that of 8, 9, 12 and 15, so each waits for the shape it reads
-- **The longest chain** is 4, 5, 7, 8, 15, 19, 20, 22: eight pull requests
+- **Why 4a is apart:** the rules import nine modules that read shipmill's marks, about 2,600 lines
+  still outside `domain`, and `domain` may import none of them there. 4a moves them and touches no
+  file of #3333, so it runs while 4 waits for that one. 4 then takes from `forge/item_facts.py` only
+  the types and helpers the rules use, about 400 lines that read no GitHub
+- **The longest chain** is 4a, 4, 5, 7, 8, 15, 19, 20, 22: nine pull requests, the first of which
+  runs while #3333 is open
 
 Three places are shared, each with one narrow edit, and a conflict there is settled by a rebase. In
 `cli.py` a slice only deletes its own parser and dispatch blocks. In `tests/test_v2_imports.py` it
@@ -219,14 +225,26 @@ function that parses it. A new `domain` module is imported by its own name and n
 What spec 166 left to 4.1 goes to: S-4, S-5, R-7 and R-11, and Part 5 steps 3 to 6 and 8, to the slice
 of the state reader they name (5, 8, 15, 17); S-7 and step 4 to 6; step 7 to 17 and 20; step 10 to
 20; C-5 to 13; R-12 to 12; O-6 to 21; R-16 to 20, 22 and 23. C-3 goes to 4.5, with `doctor`.
-The `ALLOWED` entry from `forge.item_facts` to `readings` goes with 7, which lifts the readers
-`item_facts` calls into `domain`; `readings show` itself waits for 4.2. The watch's use of R-1's
+The `ALLOWED` entries from `forge.item_facts` to `readings` and the other mark readers go with 4,
+once 4a has moved those readers into `domain`; `readings show` and `readings record` wait for 4.2. The watch's use of R-1's
 readers goes with 18 and 19, and so do R-10's regex readers in `state/watch.py`: those that
 `state/setup.py` and `scripts/pr_gate.py` still call move to `config.py` until 4.5 and 4.2. R-10's
 in `scripts/trends.py` go with 12, and in `scripts/changelog_guard.py` in 4.4.
 
 The `text-wait` label (D-149): a v2 read takes an item's waits from `ItemSource` and never reads the
-label. The label and its writer stay for the old readers until 4.2 and 4.3.
+label. The label and its writer stay for the old readers until 4.2 and 4.3. Where the two answers
+differ, the one without the label wins (S-160-23): a `waits-on` comment the readers trust holds its
+issue, labelled or not. So from slice 7 on, an issue such a comment holds with no label reads as it
+would with the label today. That changes four rows: `HOLD_UNLINKED` becomes BLOCKED (amends
+S-041-23, since the comment is itself the record of the wait), each issue on a loop that such a
+comment closes reads CYCLE, a project's check issue is BLOCKED where the facts gave `VERIFY_DUE`,
+and an upstream issue that waits on another repo's item is `UPSTREAM`, not `UPSTREAM_UNOWNED`.
+
+Of the repo reads (S-5), the store keeps GitHub's answers alone. The direction is a read of the
+checkout, so it is read each time and never kept (D-196). What the rules derive from the answers
+(the newest stable tag, the `Revisit on:` reader, the decided pull requests and the direction's ids)
+belongs to `RuleReads` in `domain/item_rules.py`, which slice 5 builds over `domain.RepoReads` in
+place of the rules' own protocol of that name.
 
 ### 8. Start time
 
@@ -249,7 +267,7 @@ imports, not a time, which would fail on a slow machine.
 Each is the maintainer's to confirm with the spec's approval; the recommendation is what the spec
 states above.
 
-1. **The size.** Recommended: 25 pull requests, about 23,000 lines lifted and 12,500 new, instead
+1. **The size.** Recommended: 26 pull requests, about 26,000 lines lifted and 12,700 new, instead
    of the page's 12 to 16 and 6,000 to 9,000. The page counted commands; the state readers and their
    rules are most of the code, already typed and tested, so they are lifted, and only arguments,
    output and calls between commands are written fresh. 4.0 landed 11 pull requests and 20,800
@@ -301,17 +319,22 @@ states above.
   the line and the rule
 - S-169-14: `domain/item_rules.py` holds the triage rules and the state table, and `ALLOWED` has no
   entry for `domain.triage_states`
-- S-169-15: `domain.RepoReads` is the one protocol of that name, `forge` reads each of its answers
-  live and `store` keeps it for the `max_age` asked for
+- S-169-15: `domain.RepoReads` is the one protocol of that name, `forge` reads each of GitHub's
+  answers live and `store` keeps it for the `max_age` asked for; the direction is read from the
+  checkout each time and never kept (D-196); `RuleReads` derives what the rules ask from them, each
+  only when an issue needs it
 - S-169-16: `items show` runs from `commands/`, its JSON is today's graph with `ok` and `command`
-  added (amends S-162-16), its text is unchanged, and its help and docs say the hold is read live
+  added (amends S-162-16), its text is unchanged, save the states section 7 changes for a wait with
+  no `text-wait` label, and its help and docs say the hold is read live
   only before a write and with `--fresh` (S-7, S-161-40)
 - S-169-17: section 5 of `docs/v2-architecture.md` states the pull requests and lines 4.0 and the
   first two reads took, with the later phases' estimates revised from them
 - S-169-18: the triage read derives its states in `domain` and reads GitHub in `forge`, and
-  `state triage` prints what it printed
+  `state triage` prints what it printed, save the rows section 7 changes for a wait with no
+  `text-wait` label
 - S-169-19: `state triage` runs from `commands/`; for one set of facts its rows equal the old
-  reader's in item, state and note, and its programs and skill lines read the new shape;
+  reader's in item, state and note, save the rows section 7 changes for a wait with no `text-wait`
+  label, and its programs and skill lines read the new shape;
   an issue closed by a commit that names it only mid-line, with no merged pull request closing it,
   still reads `SUSPECT_CLOSE`
 - S-169-20: `state upstream` and `script shipped` run from `commands/`, and `script shipped` reads
@@ -347,6 +370,9 @@ states above.
   `evals explain` prints its Markdown unless `--json` is given
 - S-169-36: `leaks check` and `leaks push` run from `commands/`, exit 2 on a finding, and print no
   found secret
+- S-169-37: the mark readers slice 4a names are in `domain`, each old module holds import lines
+  alone, save the part of `readings.py` that records and shows, and every command prints what it
+  printed
 
 ## Out of scope
 
@@ -365,6 +391,7 @@ states above.
 - D-149
 - D-185
 - D-195
+- D-196
 - D-201
 - D-205
 - D-216
