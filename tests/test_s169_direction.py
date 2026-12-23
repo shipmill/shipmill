@@ -9,7 +9,7 @@ import pytest
 
 from shipmill import product
 from shipmill.errors import ReleaseError
-from shipmill.policy.direction import GoalKind, ItemId, Metric, OutsideRepo, Prefix, Reading, Section, read
+from shipmill.policy.direction import DirectionReading, GoalKind, ItemId, Metric, OutsideRepo, Prefix, Section, read
 from shipmill.scripts import plans, pr_gate, specs
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -191,7 +191,7 @@ def test_s169_13_a_missing_file_and_a_link_out_of_the_repo() -> None:
             return replaced("- U-1: A widget buyer", "See [Users](product/users.md).")
         raise OutsideRepo(path)
 
-    def said(found: Reading) -> list[str]:
+    def said(found: DirectionReading) -> list[str]:
         assert found.direction is None
         return [str(problem) for problem in found.problems]
 

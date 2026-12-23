@@ -12,9 +12,9 @@ names nothing, and neither does `#0`. A number's leading zeros are dropped, as b
 A pull request's body has no reading here: GitHub's closing references give it (spec 160)"""
 
 import re
-from dataclasses import dataclass
 
 from shipmill.domain.grammar import NUMBER
+from shipmill.domain.reference import ItemRef
 
 _KEYWORD = r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+"
 # An issue's number, 18 ASCII digits at most with its leading zeros, whole and not zero
@@ -31,22 +31,14 @@ _IN_TITLE = re.compile(rf"{_KEYWORD}#(?P<number>{_NUMBER})", re.IGNORECASE)
 _CODE_SPAN = re.compile(r"`+[^`]*`+")
 
 
-@dataclass(frozen=True, slots=True)
-class Closes:
-    """An issue a commit message closes: its number, and the owner/name written before it, as
-    written, None for a plain `#N`"""
-
-    repo: str | None
-    number: int
-
-
-def commit_closes(message: str) -> tuple[Closes, ...]:
+def commit_closes(message: str, home: str) -> tuple[ItemRef, ...]:
     """Each issue the message's keywords name, in order and as often as named, as GitHub closes by
     them once the commit is on the default branch (D-79, #988): a keyword as a whole word in any
     case, an optional colon, whitespace, then `#N`, `owner/name#N` or an issue's URL (#993),
-    anywhere, in backticks and in a fence too. A pull request's URL names nothing"""
+    anywhere, in backticks and in a fence too. A plain `#N` is an issue of `home`, the commit's
+    repo. A pull request's URL names nothing"""
     return tuple(
-        Closes(found["repo"] or found["url_repo"], int(found["number"] or found["url_number"]))
+        ItemRef(found["repo"] or found["url_repo"] or home, int(found["number"] or found["url_number"]))
         for found in _ANYWHERE.finditer(message)
     )
 

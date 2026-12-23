@@ -9,7 +9,7 @@ measure line right under it (spec 027) and one serves line under that (spec 071)
 goal, a standing measure or of neither kind (spec 105); a goal may have ended (spec 106).
 
 The caller gives the files' texts, from a checkout, a commit or GitHub, so this module reads no file
-and runs no git. What needs more than the texts stays with the caller, over `Reading.served`:
+and runs no git. What needs more than the texts stays with the caller, over `DirectionReading.served`:
 whether this repo may carry a serves line, and whether the product's home lists the goal it names.
 
 `product.py` holds the old reader of the same grammar until its commands move (spec 169, slice 23);
@@ -525,7 +525,7 @@ class Serves:
 
 
 @dataclass(frozen=True, slots=True)
-class Item:
+class DirectionItem:
     id: ItemId
     text: str
     measure: Measure | None = None  # only a goal carries one (spec 027)
@@ -558,12 +558,12 @@ class Problem:
 class Direction:
     name: str
     mission: str  # the prose as written, its line breaks kept
-    users: tuple[Item, ...]
-    goals: tuple[Item, ...]
-    non_goals: tuple[Item, ...]
-    quality: tuple[Item, ...]
+    users: tuple[DirectionItem, ...]
+    goals: tuple[DirectionItem, ...]
+    non_goals: tuple[DirectionItem, ...]
+    quality: tuple[DirectionItem, ...]
 
-    def items(self, section: Section) -> tuple[Item, ...]:
+    def items(self, section: Section) -> tuple[DirectionItem, ...]:
         match section:
             case Section.MISSION:
                 raise ShipmillError("Mission is prose; it holds no items")
@@ -576,7 +576,7 @@ class Direction:
             case Section.QUALITY:
                 return self.quality
 
-    def all_items(self) -> tuple[Item, ...]:
+    def all_items(self) -> tuple[DirectionItem, ...]:
         return self.users + self.goals + self.non_goals + self.quality
 
 
@@ -601,7 +601,7 @@ class Served:
 
 
 @dataclass(frozen=True, slots=True)
-class Reading:
+class DirectionReading:
     """What `read` found: the direction, None when it breaks a rule, every break in the order
     read, and the serves lines"""
 
@@ -610,13 +610,13 @@ class Reading:
     served: tuple[Served, ...]
 
 
-def read(text: Text, at: str | None = None) -> Reading:
+def read(text: Text, at: str | None = None) -> DirectionReading:
     """The direction whose files `text` gives, moved sections followed, with every rule it breaks;
     a break never raises. `at` names the commit or ref the files are from, for the refusal of a
     missing one; None for a working tree"""
     parser = _Parser(text, at)
     direction = parser.direction()
-    return Reading(None if parser.problems else direction, tuple(parser.problems), tuple(parser.served))
+    return DirectionReading(None if parser.problems else direction, tuple(parser.problems), tuple(parser.served))
 
 
 Line = tuple[int, str]  # a line number from 1 and the line, trailing whitespace stripped
@@ -656,7 +656,7 @@ class _Parser:
                 self.fail(DIRECTION, 1, f"no {DIRECTION} at {self.at}")
             return None
         name, bodies = self._sections(_split(text))
-        parts: dict[Section, str | tuple[Item, ...]] = {}
+        parts: dict[Section, str | tuple[DirectionItem, ...]] = {}
         for section in Section:
             body = self._resolve(section, bodies[section]) if section in bodies else None
             if body is not None:
@@ -811,7 +811,7 @@ class _Parser:
             return None
         return body
 
-    def _section(self, section: Section, body: _Body) -> str | tuple[Item, ...]:
+    def _section(self, section: Section, body: _Body) -> str | tuple[DirectionItem, ...]:
         prefix = section.prefix
         if prefix is None:
             if not body.filled():
@@ -819,7 +819,7 @@ class _Parser:
                     body.path, body.heading, f"`## {section.value}` holds no text; it says what the product is for"
                 )
             return "\n".join(line for _, line in body.lines).strip("\n")
-        items: list[Item] = []
+        items: list[DirectionItem] = []
         broken = False  # a line failed, so an empty section says nothing more
         previous = _Previous.START
         for number, line in body.lines:
@@ -845,7 +845,7 @@ class _Parser:
                     f"`## {section.value}` holds {prefix}-n items; got {m['prefix']}-{m['number']}",
                 )
                 continue
-            item = Item(ItemId(prefix, int(m["number"])), m["text"])
+            item = DirectionItem(ItemId(prefix, int(m["number"])), m["text"])
             first = self.seen.get(item.id)
             if first is not None:
                 self.fail(body.path, number, f"{item.id} again; it is already on {first}")
@@ -865,7 +865,7 @@ class _Parser:
         return tuple(items)
 
     def _measure(
-        self, section: Section, body: _Body, number: int, line: str, previous: _Previous, items: list[Item]
+        self, section: Section, body: _Body, number: int, line: str, previous: _Previous, items: list[DirectionItem]
     ) -> _Previous:
         """A measure line (spec 027): only right under a goal's item line, one per goal; the
         goal it measures gets it. Returns what the next line follows"""
@@ -912,7 +912,7 @@ class _Parser:
         return _Previous.MEASURED
 
     def _serves(
-        self, section: Section, body: _Body, number: int, line: str, previous: _Previous, items: list[Item]
+        self, section: Section, body: _Body, number: int, line: str, previous: _Previous, items: list[DirectionItem]
     ) -> _Previous:
         """A serves line (spec 071): only right under a goal's item line or its measure line,
         one per goal; the goal gets it. Returns what the next line follows"""

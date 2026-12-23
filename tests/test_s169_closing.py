@@ -7,11 +7,13 @@ import itertools
 
 import pytest
 
-from shipmill.domain.closing import Closes, commit_closes, line_closes, title_closes
+from shipmill.domain.closing import commit_closes, line_closes, title_closes
+from shipmill.domain.reference import ItemRef
 from shipmill.scripts import pr_gate, shipped
 from shipmill.state import triage
 
 E18 = "9" * 18
+HOME = "home/repo"
 
 
 def old_commit(text: str) -> list[tuple[str | None, int]]:
@@ -23,7 +25,8 @@ def old_line(text: str) -> set[int]:
 
 
 def new_commit(text: str) -> list[tuple[str | None, int]]:
-    return [(found.repo, found.number) for found in commit_closes(text)]
+    """The references as the old reader gives them: no repo for a plain `#N`"""
+    return [(None if ref.repo == HOME else ref.repo, ref.number) for ref in commit_closes(text, HOME)]
 
 
 @pytest.mark.parametrize(
@@ -68,7 +71,8 @@ def test_s169_11_each_reading_of_a_text(
 
 
 def test_s169_11_a_commit_names_each_issue_in_order_and_as_often_as_written() -> None:
-    assert commit_closes("Fixes #9, fixes o/r#8, and fixes #9") == (Closes(None, 9), Closes("o/r", 8), Closes(None, 9))
+    found = commit_closes("Fixes #9, fixes o/r#8, and fixes #9", HOME)
+    assert found == (ItemRef(HOME, 9), ItemRef("o/r", 8), ItemRef(HOME, 9))
 
 
 PARTS = ("Fixes", "closed:", "prefix", " ", "\n", "- ", "`", "#9", "#09", "#12x", "o/r#9", "\r", "and ")
