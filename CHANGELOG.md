@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.382.0] - 2026-12-23
+
+### Changed
+
+- Spec 165's Issues section names its build issues #3322, #3323, #3324 and #3325
+
 ## [0.381.0] - 2026-12-23
 
 ### Added
@@ -5597,7 +5603,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.381.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.382.0...HEAD
+[0.382.0]: https://github.com/shipmill/shipmill/compare/v0.381.0...v0.382.0
 [0.381.0]: https://github.com/shipmill/shipmill/compare/v0.380.0...v0.381.0
 [0.380.0]: https://github.com/shipmill/shipmill/compare/v0.379.0...v0.380.0
 [0.379.0]: https://github.com/shipmill/shipmill/compare/v0.378.0...v0.379.0
