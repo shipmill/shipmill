@@ -79,17 +79,56 @@ def broken(text: str, root: Path) -> list[str]:
     return found
 
 
+def untested(text: str, root: Path) -> list[str]:
+    """Every break of a page of a shared reader's changed cases: no row, a row whose last column
+    names no test, or a test named anywhere on the page that doesn't exist"""
+    lines = [line.strip() for line in text.splitlines()]
+    rows = [
+        line
+        for before, line in zip(["", *lines], lines, strict=False)
+        if line.startswith("|") and before.startswith("|") and not line.startswith("|--")
+    ]
+    found = [] if rows else ["no row"]
+    found += [f"a row names no test: {row}" for row in rows if not TEST.search(row.strip("|").rpartition("|")[2])]
+    for path, test in TEST.findall(text):
+        if not (root / path).is_file() or test not in declared_in(root / path):
+            found.append(f"{path}::{test} doesn't exist")
+    return found
+
+
+PAGES = sorted(path for path in CASES.glob("*.md") if path.stem != "README")
+
+
 def test_s169_8_each_moved_command_has_a_case_list() -> None:
-    """S-169-8, spec 169 section 7: one list per moved command, named as its module"""
-    lists = {path.stem for path in CASES.glob("*.md")} - {"README"}
-    assert lists == set(commands.MOVED.values())
+    """S-169-8, spec 169 section 7: one list per moved command, named as its module; a page with a
+    hyphen in its name, which no module has, is a shared reader's"""
+    assert {path.stem for path in PAGES if "-" not in path.stem} == set(commands.MOVED.values())
 
 
-@pytest.mark.parametrize("path", sorted(CASES.glob("*.md")), ids=lambda path: path.stem)
+@pytest.mark.parametrize("path", PAGES, ids=lambda path: path.stem)
 def test_s169_8_each_case_names_a_test_that_exists_or_a_reason(path: Path) -> None:
     """S-169-8: the lists on disk break no rule"""
-    if path.stem != "README":
-        assert broken(path.read_text(encoding="utf-8"), ROOT) == []
+    check = untested if "-" in path.stem else broken
+    assert check(path.read_text(encoding="utf-8"), ROOT) == []
+
+
+@pytest.mark.parametrize(
+    ("rows", "reason"),
+    [
+        ("| a | `tests/test_new.py::test_a` |", None),
+        ("| a | `tests/test_new.py::test_gone` |", "test_gone doesn't exist"),
+        ("| `tests/test_new.py::test_a` | prose |", "names no test"),
+        ("", "no row"),
+    ],
+)
+def test_s169_8_a_shared_readers_page_names_a_test_in_each_row(tmp_path: Path, rows: str, reason: str | None) -> None:
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_new.py").write_text("def test_a(): ...\n", encoding="utf-8")
+    found = untested(f"# Readers\n\n| Text | Test |\n|---|---|\n{rows}\n", tmp_path)
+    if reason is None:
+        assert found == []
+    else:
+        assert len(found) == 1 and reason in found[0]
 
 
 LIST = """# `x`
