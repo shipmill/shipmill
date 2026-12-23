@@ -1,52 +1,101 @@
-"""v2's commands (spec 166 section 2): `MOVED` names each command that runs on the core, by its
-words, and `cli.run` runs a command it names from here and any other through the old parser.
-It is empty through 4.0; 4.1 moves the first command"""
+"""v2's commands (spec 166 section 2, spec 169 section 2, D-224): one module per command, named by
+its words joined by `_`, such as `commands/state_triage.py` for `state triage`. A command module
+holds:
 
-import json
-import traceback
-from collections.abc import Callable, Mapping, Sequence
+- `HELP`: its one line in `shipmill --help` and its group's
+- `read(...)`: the typed result, which another command may call
+- `run(argv)`: parses the arguments with `arguments` and returns `read`'s result
+
+It prints nothing: the runner, `commands.entry`, finds the result's view and prints it. `MOVED`
+is read from the files' names, so adding a command edits no table"""
+
+import argparse
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
 from types import MappingProxyType
-from typing import TextIO
+from typing import NoReturn, Protocol
 
-from shipmill import ops, policy
-from shipmill.domain.errors import ShipmillError
-from shipmill.ops.result import internal, refused
+from shipmill import ops
 
-type Command = Callable[[Sequence[str]], int]
-"""A moved command: it takes the arguments after its words and returns the exit code"""
+type Words = tuple[str, ...]
+"""A command's words, such as `("state", "triage")`"""
 
-MOVED: Mapping[tuple[str, ...], Command] = MappingProxyType({})
-"""The moved commands, each under its words (`("items", "show")`); empty after 4.0"""
+NOT_COMMANDS = frozenset({"__init__", "entry"})
 
 
-def find(argv: Sequence[str], moved: Mapping[tuple[str, ...], Command]) -> tuple[Command, Sequence[str]] | None:
-    """The moved command `argv` starts with, the one with the most words when two match, and the
-    arguments after its words; None when `argv` names no moved command"""
-    matches = [words for words in moved if words and tuple(argv[: len(words)]) == words]
+class Command(Protocol):
+    """What a command module holds"""
+
+    HELP: str
+
+    def run(self, argv: Sequence[str], /) -> ops.Result | Iterable[ops.Result]:
+        """The result of the command given the arguments after its words, or a stream's results"""
+
+
+def modules(folder: Path) -> Mapping[Words, str]:
+    """Each command of the folder by its words, with its module's name in the package"""
+    names = sorted(path.stem for path in folder.glob("*.py") if path.stem not in NOT_COMMANDS)
+    return MappingProxyType({tuple(name.split("_")): name for name in names})
+
+
+MOVED: Mapping[Words, str] = modules(Path(__file__).parent)
+"""The moved commands, each under its words, with its module's name"""
+
+
+@dataclass(frozen=True, slots=True)
+class Found:
+    """A moved command an argument list names: its words, its module's name, and the arguments it
+    gets, a `--repo` given before its words first, so one given after them wins"""
+
+    words: Words
+    module: str
+    rest: tuple[str, ...]
+
+
+def ahead(argv: Sequence[str]) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """The `--repo PATH` before a command, as `("--repo", PATH)` or nothing, and what follows it.
+    argparse's spellings are read: `--repo=PATH`, an abbreviation, the last of several. One with
+    no value is left in place for the old parser to refuse"""
+    repo: tuple[str, ...] = ()
+    rest = tuple(argv)
+    while rest:
+        flag, joined, value = rest[0].partition("=")
+        if len(flag) <= 2 or not "--repo".startswith(flag):
+            break
+        if joined:
+            repo, rest = ("--repo", value), rest[1:]
+        elif len(rest) > 1:
+            repo, rest = ("--repo", rest[1]), rest[2:]
+        else:
+            break
+    return repo, rest
+
+
+def find(argv: Sequence[str], moved: Mapping[Words, str] = MOVED) -> Found | None:
+    """The moved command `argv` names, the one with the most words when two match; None when it
+    names none"""
+    repo, rest = ahead(argv)
+    matches = [words for words in moved if words and rest[: len(words)] == words]
     if not matches:
         return None
     words = max(matches, key=len)
-    return moved[words], argv[len(words) :]
+    return Found(words, moved[words], (*repo, *rest[len(words) :]))
 
 
-def run(words: Sequence[str], command: Command, rest: Sequence[str], out: TextIO, err: TextIO) -> int:
-    """A moved command run as the output rule says (spec 166 section 5, O-1, O-2): its exit code
-    when it returns; a `Refused` it raises prints the refusal object, `ops.Result`'s, on `out`
-    and exits 2; any other exception prints the same shape with the one refusal `INTERNAL` and
-    its traceback on `err`, and exits 1. Settings `policy.load` can't read (`policy.Invalid`) are
-    the refusal `BAD_ARGUMENTS` (O-5), and any other `ShipmillError` that isn't a refusal is the
-    refusal `FAILED` (S-143-5), each keeping the fix it names"""
-    name = " ".join(words)
-    try:
-        return command(rest)
-    except ops.Refused as exc:
-        result = refused(name, exc)
-    except policy.Invalid as exc:
-        result = refused(name, ops.Refused([ops.Refusal(ops.Code.BAD_ARGUMENTS, str(exc), exc.fix)]))
-    except ShipmillError as exc:
-        result = refused(name, ops.Refused([ops.Refusal(ops.Code.FAILED, str(exc), exc.fix)]))
-    except Exception as exc:  # noqa: BLE001 - an unexpected failure is a result too: INTERNAL, its traceback, exit 1
-        traceback.print_exception(exc, file=err)
-        result = internal(name, exc)
-    print(json.dumps(result.refusal()), file=out)
-    return result.exit_code
+class Arguments(argparse.ArgumentParser):
+    """An argument parser whose error is a refusal, `BAD_ARGUMENTS`, printed as every other one"""
+
+    def error(self, message: str) -> NoReturn:
+        raise ops.refuse(ops.Code.BAD_ARGUMENTS, message, " ".join(self.format_usage().split()))
+
+
+def arguments(command: str, about: str) -> Arguments:
+    """A moved command's parser, with the options every one takes: `--repo`, and `--json` or
+    `--text`, which the runner reads. No option is read by its first letters"""
+    parser = Arguments(prog=f"shipmill {command}", description=about, allow_abbrev=False)
+    parser.add_argument("--repo", type=Path, default=Path("."), help="the repository checkout (default: .)")
+    how = parser.add_mutually_exclusive_group()
+    how.add_argument("--json", action="store_true", help="print JSON, the default when stdout is not a terminal")
+    how.add_argument("--text", action="store_true", help="print text, the default on a terminal")
+    return parser

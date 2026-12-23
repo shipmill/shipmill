@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.forge.gh_kind import api_endpoint
 
 CALLS_DAYS = 7  # a bucket's day files older than this are removed by the first line of a day
@@ -284,3 +285,16 @@ class CallLedger:
                         raise ValueError(f"{path}:{number}: {exc}") from None
                     if found.at >= since:
                         yield found
+
+
+def host_ledger(environ: Mapping[str, str], home: Path) -> CallLedger:
+    """The host's call ledger, `$XDG_STATE_HOME/shipmill/host/github/calls`, `~/.local/state` when
+    the variable is unset or empty; a relative one is refused, as the XDG spec says. The old
+    tree's `github_budget.ledger_dir` names the same host folder until its callers move"""
+    base = environ.get("XDG_STATE_HOME", "")
+    folder = Path(base) if base else home / ".local" / "state"
+    if not folder.is_absolute():
+        raise ShipmillError(
+            f"XDG_STATE_HOME must be an absolute path, got {base!r}", "unset XDG_STATE_HOME, or make it absolute"
+        )
+    return CallLedger(folder / "shipmill" / "host" / "github" / "calls")

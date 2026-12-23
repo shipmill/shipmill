@@ -70,9 +70,9 @@ src/shipmill/
   store/       the item cache and the verdict store over SQLite (an adapter)
   reconcile/   the gate's tick, the release planner, operate
   commands/    one module per command: arguments in, a typed result out
-  views.py     the output model: one View(model, text=(...)) per result type, beside the data model (spec 161)
+  views/       the output model: one module per command, one View(model, text=(...)) per result type (D-224)
   present/     the generic renderer: JSON, text, NDJSON; knows no field, computes nothing
-  cli.py       the entry: routes a moved command to commands/, any other to the old cli
+  cli.py       the old CLI; commands/entry.py is the entry: it runs a moved command, and hands any other to cli.run (D-224)
 ```
 
 ### The import rule
@@ -168,7 +168,7 @@ it every command's rule:
   prints is computed. The data model stays flat: its fields are the answer, not its layout. An
   operation's result wraps its `Done`
 - **One view per result type.** Which fields a person reads is declared apart from the data, in
-  the output model `src/shipmill/views.py`: one `View(model, text=(...))` per result type, beside
+  the output model `src/shipmill/views/`, one module per command (D-224): one `View(model, text=(...))` per result type, beside
   the data model, naming the fields its text shows by default (for an item: what it is, who holds
   it, what is needed by when). A result type with no view is a test failure
 - **The renderer is generic.** `present` knows no field of any result. JSON is the data model's

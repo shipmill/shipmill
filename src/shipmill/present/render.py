@@ -1,8 +1,9 @@
 """Spec 161, D-201, spec 166 section 9: the generic renderer. It knows no field of any result:
 `json_of` serializes every field of a result, named as the result names it, nothing added,
 dropped or renamed; the text is the result's view's fields, one labelled line per field from that
-field's value alone, save a view declaring a text exception (the graph's trees, `views.GRAPH`,
-P-3), whose lines it prints escaped. It imports only its own `Result` and `views.View` (P-2), and
+field's value alone, save a view declaring another text form (spec 169 section 2): an exception
+(the graph's trees, P-3), whose lines it prints escaped, one bare value, a stream's one line per
+result, or a list's rows. It imports only its own `Result` and `views.View` (P-2), and
 no `re` (P-6).
 
 It reads nothing: no GitHub, no cache, no clock (S-161-16). A command builds its result, picks
@@ -13,6 +14,7 @@ import dataclasses
 import json
 from collections.abc import Iterable, Mapping
 from enum import Enum, StrEnum
+from typing import Any
 
 from shipmill.present.result import Result
 from shipmill.views import View
@@ -25,16 +27,17 @@ class Format(StrEnum):
     TEXT = "text"
 
 
-def chosen(*, as_json: bool, as_text: bool, tty: bool) -> Format:
+def chosen(*, as_json: bool, as_text: bool, tty: bool, bare: bool = False) -> Format:
     """S-161-22: `--json` or `--text` when given, else JSON when stdout is not a terminal (an
-    agent, a script, a pipe) and text when it is. The CLI refuses the two flags together"""
+    agent, a script, a pipe) and text when it is; a bare value is text unless `--json` is given
+    (S-169-5). The CLI refuses the two flags together"""
     if as_json and as_text:
         raise ValueError("--json and --text are refused together")
     if as_json:
         return Format.JSON
     if as_text:
         return Format.TEXT
-    return Format.TEXT if tty else Format.JSON
+    return Format.TEXT if tty or bare else Format.JSON
 
 
 def plain(value: object) -> object:
@@ -127,20 +130,52 @@ def printed(lines: Iterable[str]) -> str:
     return "".join(f"{escaped(line)}\n" for line in lines)
 
 
-def labelled(answer: Result, asked: Iterable[str] = ()) -> str:
-    """The result's text by its view: one `<field>: <value>` line per field the view names, or
-    the lines of the view's text exception, asked naming the tree headings it prints even when
-    empty"""
-    view = View.of(answer)
+def pair(record: Mapping[str, object], name: str) -> str:
+    """`<field>: <value>`"""
+    return f"{name}: {shown(record[name])}"
+
+
+def one_line(record: Mapping[str, object], names: Iterable[str]) -> str:
+    """A row, or a stream's result, on one line: each named field's pair, two spaces between"""
+    return "  ".join(pair(record, name) for name in names) + "\n"
+
+
+def bare_text(value: object) -> str:
+    """A bare value as the shell or a file takes it: its text as it is, ending in a line end"""
+    if isinstance(value, bool) or not isinstance(value, (str, int, float)):
+        raise TypeError(f"a bare value is text or a number, not {value!r}")
+    text = str(value)
+    return text if text.endswith("\n") else f"{text}\n"
+
+
+def rows_of(record: Mapping[str, object], name: str, columns: tuple[str, ...]) -> str:
+    """A list field's text: one line per row with its columns, or `<field>: none`"""
+    rows = record[name]
+    if not isinstance(rows, list):
+        raise TypeError(f"{name} is shown as rows and holds {rows!r}, not a list")
+    return "".join(one_line(row, columns) for row in rows) if rows else f"{pair(record, name)}\n"
+
+
+def labelled(answer: Result, asked: Iterable[str] = (), view: View[Any] | None = None) -> str:
+    """The result's text by its view: one `<field>: <value>` line per field the view names, then
+    its rows; or the lines of the view's text exception, asked naming the tree headings it prints
+    even when empty; or its one bare value; or a stream's one line"""
+    view = view or View.of(answer)
     if view.exception is not None:
         return printed(view.exception(answer, tuple(asked)))
     record = json_of(answer)
-    return "".join(f"{name}: {shown(record[name])}\n" for name in view.text)
+    if view.bare is not None:
+        return bare_text(record[view.bare])
+    if view.stream:
+        return one_line(record, view.text)
+    text = "".join(f"{pair(record, name)}\n" for name in view.text)
+    return text if view.rows is None else text + rows_of(record, view.rows.field, view.rows.columns)
 
 
-def render(answer: Result, how: Format, asked: Iterable[str] = ()) -> str:
-    """The result as the command prints it: its JSON on one line, or its text by its view, asked
-    naming the tree headings the graph's text prints even when empty"""
+def render(answer: Result, how: Format, asked: Iterable[str] = (), view: View[Any] | None = None) -> str:
+    """The result as the command prints it: its JSON on one line, or its text by its view (its
+    type's own when none is given), asked naming the tree headings the graph's text prints even
+    when empty"""
     if how is Format.JSON:
         return json.dumps(json_of(answer), allow_nan=False) + "\n"
-    return labelled(answer, asked)
+    return labelled(answer, asked, view)

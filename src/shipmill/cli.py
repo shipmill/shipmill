@@ -210,7 +210,6 @@ from shipmill import (
     area_record,
     asking,
     cli_command,
-    commands,
     decide,
     decision_label,
     decision_note,
@@ -248,7 +247,6 @@ from shipmill import (
     spec_open,
     state_counts,
     status,
-    views,
 )
 from shipmill import claims as claims_mod
 from shipmill import history as history_mod
@@ -432,6 +430,7 @@ from shipmill.claude_token import (
     read_key,
     read_token,
 )
+from shipmill.commands import entry
 from shipmill.config import CONFIG_PATH, Table, config_path
 from shipmill.config import read as read_config
 from shipmill.credit import (
@@ -661,6 +660,7 @@ from shipmill.tick_read import settle as tick_settle
 from shipmill.upgrades import UpgradeId, apply, find, offers, pending
 from shipmill.upgrades import propose as propose_upgrades
 from shipmill.version import Version
+from shipmill.views import items_show as graph_view
 from shipmill.walk import DECISION_LABEL, SWEEP, VIEWS, Swept
 from shipmill.worktrees import ClaudeSessions, Sessions, judge, prune, table
 from shipmill.worktrees import report as worktrees_report
@@ -6994,7 +6994,7 @@ def _items_show(
         verdicts = _verdict_inputs(top, cache, rules, own, graphql_of(top))
         if cache.mode is item_cache.Mode.READ_ONLY:  # D-216: said on stderr, as the answer names no cache
             print(f"shipmill: items show: cache: read-only: {cache.why or 'it opened read-only'}", file=sys.stderr)
-        # spec 162: the item graph alone, printed by present by its view, views.GRAPH (D-201, D-220)
+        # spec 162: the item graph alone, printed by present by its view, GRAPH (D-201, D-220)
         how = present.chosen(as_json=args.json, as_text=args.text, tty=sys.stdout.isatty())
         if goal:
             read = goal_reads(top)
@@ -7501,7 +7501,7 @@ def _print_take(item: model.ItemRef, take: model.Take, answer: claims_mod.Answer
         print(json.dumps({"item": str(item), "take": present.plain(take), "claim": claimed}, indent=2))
         return
     print(f"{item} is not claimed to build: its start's take is {take.answer.value}/{take.action.value}")
-    sys.stdout.write(present.printed(views.take_lines(take, item)))
+    sys.stdout.write(present.printed(graph_view.take_lines(take, item)))
 
 
 def _claim_checkout(root: Path) -> tuple[Path, str]:
@@ -9083,27 +9083,23 @@ def _launchd(root: Path, args: argparse.Namespace) -> int:
     return 0
 
 
-def route(
-    argv: list[str],
-    moved: Mapping[tuple[str, ...], commands.Command] = commands.MOVED,
-    old: Callable[[list[str]], int] = main,
-    out: TextIO | None = None,
-    err: TextIO | None = None,
-) -> int:
-    """Spec 166 (S-166-2): a command `commands.MOVED` names runs from `commands/`, any other
-    through the old parser, as before; `MOVED` is empty through 4.0. A moved command's refusal or
-    unexpected failure is its result, printed on out (S-166-12, S-166-13)"""
-    found = commands.find(argv, moved)
-    if found is None:
-        return old(argv)
-    command, rest = found
-    words = argv[: len(argv) - len(rest)]
-    return commands.run(words, command, rest, out or sys.stdout, err or sys.stderr)
+def knows(words: Sequence[str]) -> bool:
+    """Whether the old parser has the command or the group words name (spec 169 section 2)"""
+    node = _parser()
+    for word in words:
+        named = [action.choices for action in node._actions if isinstance(action, argparse._SubParsersAction)]
+        if not named or word not in named[0]:
+            return False
+        node = named[0][word]
+    return True
 
 
-def run() -> None:
+def run(argv: Sequence[str] | None = None) -> None:
+    """argv, else the process's arguments: a moved command run by `commands.entry`, any other by
+    `main` (S-166-2, S-169-1). The console script comes here for a command that hasn't moved, and
+    `python -m shipmill` for every one"""
     try:
-        code = route(sys.argv[1:])
+        code = entry.route(sys.argv[1:] if argv is None else argv, main, knows)
     except LeakRefused as exc:  # spec 081: the refusal block names its own command
         print(exc, file=sys.stderr)
         code = 2

@@ -1,7 +1,7 @@
 """Spec 162 part 2 (#3121), sections 5 and 6: the graph's text prints any `model.ItemGraph`
 from the graph alone (S-162-18), and the answer types, views and fields spec 161 had are gone
 (S-162-20). The graph here is built by hand, as section 5 says a test may. Spec 166 build 11
-(P-3) moved `present.graph_text`'s trees into the graph's view, `views.GRAPH`, whose lines
+(P-3) moved `present.graph_text`'s trees into the graph's view, `GRAPH`, whose lines
 `present` prints escaped"""
 
 import ast
@@ -12,7 +12,7 @@ import re
 from collections.abc import Iterable
 from pathlib import Path
 
-from shipmill import items_show, model, present, views
+from shipmill import items_show, model, present
 from shipmill.model import (
     Action,
     Answer,
@@ -27,6 +27,7 @@ from shipmill.model import (
     Node,
     Take,
 )
+from shipmill.views import items_show as graph_view
 
 from .test_s158_item_cache import REPO, T0
 from .test_s162_take import invariants
@@ -37,7 +38,7 @@ SRC = Path(present.__file__).parent.parent
 def graph_text(graph: ItemGraph, asked: Iterable[str] = ()) -> str:
     """The graph's text as `present.graph_text` printed it before spec 166 build 11: its view's
     lines, each escaped on its own line"""
-    return present.printed(views.graph_lines(graph, tuple(asked)))
+    return present.printed(graph_view.graph_lines(graph, tuple(asked)))
 
 
 def at(number: int) -> ItemRef:
@@ -235,7 +236,12 @@ def test_s162_20_the_old_answer_its_views_and_its_text_are_gone() -> None:
         assert not hasattr(items_show, name), name
     for name in ("text_of", "lines_of"):
         assert not hasattr(present, name), name
-    assert list(inspect.signature(present.render).parameters) == ["answer", "how", "asked"]
+    assert list(inspect.signature(present.render).parameters) == [
+        "answer",
+        "how",
+        "asked",
+        "view",
+    ]  # its view given, spec 169
     assert callable(items_show.goal_root)  # the goal's own reads stay (S-161-28's tests run them)
 
 

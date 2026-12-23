@@ -288,7 +288,7 @@ def test_s163_2_present_imports_nothing_that_reads() -> None:
         "shipmill.present.result",
         "shipmill.views",
     }
-    views = ast.parse((package.parent / "views.py").read_text(encoding="utf-8"))
+    views = ast.parse((package.parent / "views" / "items_show.py").read_text(encoding="utf-8"))
     names = {a.name for n in ast.walk(views) if isinstance(n, ast.ImportFrom) for a in n.names}
     assert not names & {"ItemGraphFilter", *(f"view_{f.name.lower()}" for f in GraphView)}  # its filters moved (P-1)
 
