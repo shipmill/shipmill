@@ -207,12 +207,15 @@ jobs:
         run: |
           unset ACTIONS_ID_TOKEN_REQUEST_URL ACTIONS_ID_TOKEN_REQUEST_TOKEN
           uv run shipmill evals check
-          if uv run shipmill evals check --gate >"$RUNNER_TEMP/gate.txt"; then
-            echo "on=true" >>"$GITHUB_OUTPUT"
-          else
-            echo "on=false" >>"$GITHUB_OUTPUT"
-          fi
-          tail -n 1 "$RUNNER_TEMP/gate.txt" | tee -a "$GITHUB_STEP_SUMMARY"
+          code=0
+          uv run shipmill evals check --gate --json >"$RUNNER_TEMP/gate.json" || code=$?
+          # Exit 1 is a short suite or a failure; `ok` tells them apart, and a failure stops here
+          jq -e .ok "$RUNNER_TEMP/gate.json" >/dev/null || { cat "$RUNNER_TEMP/gate.json"; exit 1; }
+          if [ "$code" -eq 0 ]; then gate=on on=true; else gate=off on=false; fi
+          echo "on=$on" >>"$GITHUB_OUTPUT"
+          jq -r --arg gate "$gate" \
+            '"gate \($gate): " + ([.gate[] | "\(.kind) \(.has) of \(.needs)"] | join(", "))' \
+            "$RUNNER_TEMP/gate.json" | tee -a "$GITHUB_STEP_SUMMARY"
 
       # After the S-025-20 and S-025-21 checks: exchange one GitHub OIDC token now, so a rule
       # that doesn't match shows before any case runs. No API key, not even as a fallback
@@ -549,9 +552,22 @@ jobs:
             git diff --quiet "$merge_base" HEAD -- "evals/$case_path" || changed+=(--changed "$case_path")
           done
           code=0
-          uv run shipmill evals compare --base "$base" --head "$head" "${changed[@]}" \
-            >"$RUNNER_TEMP/compare.txt" || code=$?
-          # The moved cases, then both pass rates, as compare prints them
+          uv run shipmill evals compare --base "$base" --head "$head" "${changed[@]}" --json \
+            >"$RUNNER_TEMP/compare.json" || code=$?
+          # The moved cases, then both pass rates; or the budget a run stopped at; or, with `ok`
+          # false, why there is no comparison
+          jq -r '
+            def rate: if . == null then "none" else "\(.passed)/\(.runs)" end;
+            # three decimals, or none with no run
+            def share: if . == null then "none" else (. * 1000 | round)
+              | "\(. / 1000 | floor).\(1000 + . % 1000 | tostring | .[1:])" end;
+            if .ok | not then "no comparison:", (.refusals[] | "\(.code): \(.message)")
+            elif .budget then "budget reached after \(.budget.done) of \(.budget.planned) runs"
+            else (.moved[] | "\(.move) \(.case): \(.base | rate) -> \(.head | rate)"),
+              (if .suite_worse then "suite got worse by more than \(.tolerance)" else empty end),
+              "base pass rate: \(.base.share | share) (\(.base | rate) runs)",
+              "head pass rate: \(.head.share | share) (\(.head | rate) runs)"
+            end' "$RUNNER_TEMP/compare.json" >"$RUNNER_TEMP/compare.txt"
           {
             echo "### evals: compared against the default branch"
             echo

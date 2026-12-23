@@ -1,12 +1,14 @@
-"""Spec 025: `shipmill evals compare` gates a pull request's eval run against the default branch's"""
+"""Specs 025 and 169 (S-169-35): `shipmill evals compare` judges a pull request's eval run against
+the default branch's"""
 
 import json
+import re
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from shipmill.cli import main
-from shipmill.errors import ReleaseError
+from .moved_commands import ran, refusal
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "evals"
 BASE = FIXTURES / "base.json"
@@ -36,46 +38,73 @@ def _result(tmp_path: Path, name: str, cases: dict[str, tuple[int, int]]) -> Pat
     )
 
 
-def _compare(base: Path, head: Path, *extra: str) -> int:
-    return main(["evals", "compare", "--base", str(base), "--head", str(head), *extra])
+def _argv(base: Path, head: Path, *extra: str) -> list[str]:
+    return ["evals", "compare", "--base", str(base), "--head", str(head), *extra]
 
 
-def test_s025_8_prints_each_moved_case_and_both_rates(capsys: pytest.CaptureFixture[str]) -> None:
-    assert _compare(BASE, HEAD) == 1
-    assert capsys.readouterr().out.splitlines() == [
+def _record(base: Path, head: Path, *extra: str) -> tuple[int, dict[str, Any]]:
+    done = ran(*_argv(base, head, *extra))
+    return done.code, json.loads(done.out)
+
+
+def _rate(rate: dict[str, Any] | None) -> str:
+    return "none" if rate is None else f"{rate['passed']}/{rate['runs']}"
+
+
+def _compare(base: Path, head: Path, *extra: str) -> tuple[int, list[str]]:
+    """The exit code, and what the record says: each moved case, a worse suite, both pass rates,
+    or the budget a run stopped at"""
+    code, record = _record(base, head, *extra)
+    if record["budget"] is not None:
+        assert record["outcome"] == "budget reached"
+        assert (record["moved"], record["base"], record["head"]) == ([], None, None)
+        return code, [f"budget: {record['budget']['done']} of {record['budget']['planned']}"]
+    assert record["outcome"] == ("worse" if code else "passed")
+    lines = [f"{m['move']} {m['case']}: {_rate(m['base'])} -> {_rate(m['head'])}" for m in record["moved"]]
+    lines += ["suite worse"] if record["suite_worse"] else []
+    return code, [*lines, f"base {_rate(record['base'])}", f"head {_rate(record['head'])}"]
+
+
+def _refused(base: Path, head: Path, *extra: str) -> str:
+    return refusal(*_argv(base, head, *extra))
+
+
+def test_s025_8_prints_each_moved_case_and_both_rates() -> None:
+    code, lines = _compare(BASE, HEAD)
+    assert code == 1
+    assert lines == [
         "regressed github-issue-triage/breaks: 3/3 -> 1/3",
-        "new failing github-issue-resolve/added: 1/3",
+        "new failing github-issue-resolve/added: none -> 1/3",
         "improved github-pr-triage/heals: 1/3 -> 3/3",
-        "removed github-pr-triage/dropped",
-        "base pass rate: 0.778 (7/9 runs)",
-        "head pass rate: 0.778 (7/9 runs)",
+        "removed github-pr-triage/dropped: 3/3 -> none",
+        "base 7/9",
+        "head 7/9",
     ]
 
 
-def test_s025_8_same_results_pass(capsys: pytest.CaptureFixture[str]) -> None:
-    assert _compare(BASE, BASE) == 0
-    assert capsys.readouterr().out.splitlines() == [
-        "base pass rate: 0.833 (10/12 runs)",
-        "head pass rate: 0.833 (10/12 runs)",
+def test_s025_8_same_results_pass() -> None:
+    code, lines = _compare(BASE, BASE)
+    assert code == 0
+    assert lines == [
+        "base 10/12",
+        "head 10/12",
     ]
 
 
 @pytest.mark.parametrize(("head_passed", "code"), [(19, 0), (18, 1)])
-def test_s025_8_suite_drop_of_exactly_the_tolerance_passes(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], head_passed: int, code: int
-) -> None:
+def test_s025_8_suite_drop_of_exactly_the_tolerance_passes(tmp_path: Path, head_passed: int, code: int) -> None:
     base = _result(tmp_path, "base", {PAD: (20, 20)})
     head = _result(tmp_path, "head", {PAD: (head_passed, 20)})
-    assert _compare(base, head) == code
-    worse = "suite got worse: the head's pass rate is more than 0.05 below the base's"
-    rates = ["base pass rate: 1.000 (20/20 runs)", f"head pass rate: {head_passed / 20:.3f} ({head_passed}/20 runs)"]
-    assert capsys.readouterr().out.splitlines() == ([worse] if code else []) + rates  # the verdict, then both rates
+    found, lines = _compare(base, head)
+    assert found == code
+    rates = ["base 20/20", f"head {head_passed}/20"]
+    assert lines == (["suite worse"] if code else []) + rates
 
 
 def test_s025_8_tolerance_flag_changes_the_suite_rule(tmp_path: Path) -> None:
     base = _result(tmp_path, "base", {PAD: (20, 20)})
     head = _result(tmp_path, "head", {PAD: (18, 20)})
-    assert _compare(base, head, "--tolerance", "0.1") == 0
+    assert _compare(base, head, "--tolerance", "0.1")[0] == 0
 
 
 @pytest.mark.parametrize(
@@ -88,76 +117,76 @@ def test_s025_8_case_regresses_from_three_to_at_most_one(
     case = "github-pr-triage/case"
     base = _result(tmp_path, "base", {PAD: (60, 60), case: (base_passed, 3)})
     head = _result(tmp_path, "head", {PAD: (60, 60), case: (head_passed, 3)})
-    assert _compare(base, head) == code
+    assert _compare(base, head)[0] == code
 
 
 @pytest.mark.parametrize(("head_passed", "code"), [(2, 0), (1, 1), (0, 1)])
-def test_s025_8_new_case_passes_two_of_three_on_its_own(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], head_passed: int, code: int
-) -> None:
+def test_s025_8_new_case_passes_two_of_three_on_its_own(tmp_path: Path, head_passed: int, code: int) -> None:
     case = "github-issue-resolve/new"
     base = _result(tmp_path, "base", {PAD: (60, 60)})
     head = _result(tmp_path, "head", {PAD: (60, 60), case: (head_passed, 3)})
-    assert _compare(base, head) == code
-    lines = capsys.readouterr().out.splitlines()
-    assert (f"new failing {case}: {head_passed}/3" in lines) is bool(code)
-    assert "head pass rate: 1.000 (60/60 runs)" in lines  # a new case is judged against itself only
+    found, lines = _compare(base, head)
+    assert found == code
+    assert (f"new failing {case}: none -> {head_passed}/3" in lines) is bool(code)
+    assert "head 60/60" in lines  # a new case is judged against itself only
 
 
-def test_s025_8_changed_case_is_judged_against_itself(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s025_8_changed_case_is_judged_against_itself(tmp_path: Path) -> None:
     case = "github-pr-triage/case"
     base = _result(tmp_path, "base", {PAD: (60, 60), case: (0, 3)})
     head = _result(tmp_path, "head", {PAD: (60, 60), case: (2, 3)})
-    assert _compare(base, head, "--changed", case) == 0
-    assert f"improved {case}" not in capsys.readouterr().out
+    code, lines = _compare(base, head, "--changed", case)
+    assert code == 0
+    assert not [line for line in lines if line.startswith("improved")]
     head = _result(tmp_path, "head", {PAD: (60, 60), case: (1, 3)})
-    assert _compare(base, head, "--changed", case) == 1
-    assert f"new failing {case}: 1/3" in capsys.readouterr().out.splitlines()
+    code, lines = _compare(base, head, "--changed", case)
+    assert code == 1
+    assert f"new failing {case}: 0/3 -> 1/3" in lines
 
 
-def test_s025_8_removed_case_never_fails(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s025_8_removed_case_never_fails(tmp_path: Path) -> None:
     case = "github-pr-triage/gone"
     base = _result(tmp_path, "base", {PAD: (60, 60), case: (0, 3)})
     head = _result(tmp_path, "head", {PAD: (60, 60)})
-    assert _compare(base, head) == 0
-    assert capsys.readouterr().out.splitlines()[0] == f"removed {case}"
+    code, lines = _compare(base, head)
+    assert code == 0
+    assert lines[0] == f"removed {case}: 0/3 -> none"
 
 
 def test_s025_8_changed_names_a_case_the_head_holds(tmp_path: Path) -> None:
-    with pytest.raises(ReleaseError, match="--changed github-pr-triage/nowhere: .*holds no such case"):
-        _compare(BASE, HEAD, "--changed", "github-pr-triage/nowhere")
+    said = _refused(BASE, HEAD, "--changed", "github-pr-triage/nowhere")
+    assert re.search("--changed github-pr-triage/nowhere: .*holds no such case", said)
 
 
 @pytest.mark.parametrize("flag", [["--tolerance", "1.5"], ["--tolerance", "-0.1"], ["--changed", "../escape"]])
 def test_s025_8_malformed_flags_exit_2(flag: list[str]) -> None:
-    with pytest.raises(SystemExit) as exc:
-        _compare(BASE, HEAD, *flag)
-    assert exc.value.code == 2
+    assert flag[0] in _refused(BASE, HEAD, *flag)
 
 
-def test_s025_9_a_run_passes_only_when_every_scored_grader_passed(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s025_9_a_run_passes_only_when_every_scored_grader_passed(tmp_path: Path) -> None:
     """base.json's steady case passes 3 of 3 despite a failing unscored grader; its heals case
     passes 1 of 3: one run had a scored grader fail, one ended on an API error"""
-    assert _compare(BASE, BASE) == 0
-    assert "base pass rate: 0.833 (10/12 runs)" in capsys.readouterr().out.splitlines()
+    code, lines = _compare(BASE, BASE)
+    assert code == 0
+    assert "base 10/12" in lines
     verdict = {"name": "verdict", "passed": True, "weight": 1, "scored": True}
     unscored = {"name": "note", "passed": False, "weight": 1, "scored": False}
     run = _run(True, graders=[verdict, unscored])
     file = _write(tmp_path, "one", [_case(PAD, [run])])
-    assert _compare(file, file) == 0
-    assert "head pass rate: 1.000 (1/1 runs)" in capsys.readouterr().out.splitlines()
+    code, lines = _compare(file, file)
+    assert code == 0
+    assert "head 1/1" in lines
 
 
-def test_s025_9_a_real_runner_result_compares_against_itself(capsys: pytest.CaptureFixture[str]) -> None:
+def test_s025_9_a_real_runner_result_compares_against_itself() -> None:
     """A result one `claude plugin eval` run wrote (shipmill/shipmill#443), whose runsPerCase
     says 3 though it ran one: the runs present are the runs made"""
     real = FIXTURES / "runner-result.json"
-    assert _compare(real, real) == 0
-    assert capsys.readouterr().out.splitlines() == [
-        "base pass rate: 1.000 (1/1 runs)",
-        "head pass rate: 1.000 (1/1 runs)",
+    code, lines = _compare(real, real)
+    assert code == 0
+    assert lines == [
+        "base 1/1",
+        "head 1/1",
     ]
 
 
@@ -171,28 +200,27 @@ def test_s025_9_a_real_runner_result_compares_against_itself(capsys: pytest.Capt
     ],
     ids=["error", "error-without-graders", "aborted", "skipped-paid-graders"],
 )
-def test_s025_9_an_errored_aborted_or_half_graded_run_fails(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], failed: dict[str, object]
-) -> None:
+def test_s025_9_an_errored_aborted_or_half_graded_run_fails(tmp_path: Path, failed: dict[str, object]) -> None:
     base = _result(tmp_path, "base", {PAD: (3, 3)})
     head = _write(tmp_path, "head", [_case(PAD, [_run(True), failed, failed])])
-    assert _compare(base, head) == 1
-    assert f"regressed {PAD}: 3/3 -> 1/3" in capsys.readouterr().out.splitlines()
+    code, lines = _compare(base, head)
+    assert code == 1
+    assert f"regressed {PAD}: 3/3 -> 1/3" in lines
 
 
-def test_s025_9_cases_of_one_name_in_two_skills_stay_apart(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s025_9_cases_of_one_name_in_two_skills_stay_apart(tmp_path: Path) -> None:
     one, two = "github-issue-triage/same", "github-pr-triage/same"
     base = _result(tmp_path, "base", {one: (3, 3), two: (3, 3)})
     head = _result(tmp_path, "head", {one: (3, 3), two: (0, 3)})
-    assert _compare(base, head) == 1
-    assert capsys.readouterr().out.splitlines()[0] == f"regressed {two}: 3/3 -> 0/3"
+    code, lines = _compare(base, head)
+    assert code == 1
+    assert lines[0] == f"regressed {two}: 3/3 -> 0/3"
 
 
 def test_s025_9_a_run_without_a_scored_grader_is_malformed(tmp_path: Path) -> None:
     run = _run(True, graders=[{"name": "note", "passed": True, "scored": False}])
     file = _write(tmp_path, "unscored", [_case(PAD, [run])])
-    with pytest.raises(ReleaseError, match="unscored.json: github-issue-triage/pad: run 1: no scored grader"):
-        _compare(file, file)
+    assert "unscored.json: github-issue-triage/pad: run 1: no scored grader" in _refused(file, file)
 
 
 _CASE = '{"name": "b", "dir": "evals/a/b", "runsPerCase": 3, "arms": {"with": %s}}'
@@ -223,38 +251,33 @@ _TOP = '{"schemaVersion": 1, "partial": false, "cases": [%s]}'
 def test_s025_9_malformed_result_names_the_file_and_the_fault(tmp_path: Path, body: str, fault: str) -> None:
     file = tmp_path / "aggregate-result.json"
     file.write_text(body, encoding="utf-8")
-    with pytest.raises(ReleaseError, match=f"aggregate-result.json: .*{fault}"):
-        _compare(file, HEAD)
+    assert re.search(f"aggregate-result.json: .*{fault}", _refused(file, HEAD))
 
 
 def test_s025_9_a_case_listed_twice_is_malformed(tmp_path: Path) -> None:
     file = _write(tmp_path, "twice", [_case(PAD, [_run(True)]), _case(PAD, [_run(True)])])
-    with pytest.raises(
-        ReleaseError, match="twice.json: case 'pad': dir 'evals/github-issue-triage/pad' is listed twice"
-    ):
-        _compare(file, file)
+    assert "twice.json: case 'pad': dir 'evals/github-issue-triage/pad' is listed twice" in _refused(file, file)
 
 
 def test_s025_9_missing_or_malformed_fixture_exits_2(tmp_path: Path) -> None:
-    with pytest.raises(ReleaseError, match=r"missing\.json: no such file"):
-        _compare(BASE, tmp_path / "missing.json")
-    with pytest.raises(ReleaseError, match=r"malformed\.json: .*passed is true or false; got 'yes'"):
-        _compare(BASE, FIXTURES / "malformed.json")
+    assert "missing.json: no such file" in _refused(BASE, tmp_path / "missing.json")
+    said = _refused(BASE, FIXTURES / "malformed.json")
+    assert re.search(r"malformed\.json: .*passed is true or false; got 'yes'", said)
 
 
-def test_s025_14_budget_reached_fails_and_compares_nothing(capsys: pytest.CaptureFixture[str]) -> None:
-    assert _compare(BASE, FIXTURES / "head-budget.json") == 1
-    assert capsys.readouterr().out.splitlines() == ["evals: budget reached after 5 of 12 runs"]
+def test_s025_14_budget_reached_fails_and_compares_nothing() -> None:
+    code, lines = _compare(BASE, FIXTURES / "head-budget.json")
+    assert code == 1
+    assert lines == ["budget: 5 of 12"]
 
 
-def test_s025_14_a_base_stopped_at_its_budget_is_never_compared(capsys: pytest.CaptureFixture[str]) -> None:
-    assert _compare(FIXTURES / "head-budget.json", BASE) == 1
-    assert capsys.readouterr().out.splitlines() == ["evals: budget reached after 5 of 12 runs"]
+def test_s025_14_a_base_stopped_at_its_budget_is_never_compared() -> None:
+    code, lines = _compare(FIXTURES / "head-budget.json", BASE)
+    assert code == 1
+    assert lines == ["budget: 5 of 12"]
 
 
-def test_s025_14_the_planned_runs_are_each_cases_runs_per_case(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s025_14_the_planned_runs_are_each_cases_runs_per_case(tmp_path: Path) -> None:
     """The result names no planned run count; a case not reached yet still counts its runsPerCase"""
     head = _write(
         tmp_path,
@@ -263,13 +286,12 @@ def test_s025_14_the_planned_runs_are_each_cases_runs_per_case(
         partial=True,
         partialReason="cost_ceiling",
     )
-    assert _compare(BASE, head) == 1
-    assert capsys.readouterr().out.splitlines() == ["evals: budget reached after 1 of 8 runs"]
+    code, lines = _compare(BASE, head)
+    assert code == 1
+    assert lines == ["budget: 1 of 8"]
 
 
-def test_s025_14_a_changed_case_the_budget_left_unrun_still_names_the_budget(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s025_14_a_changed_case_the_budget_left_unrun_still_names_the_budget(tmp_path: Path) -> None:
     """evals.yml passes --changed for every case the head lists; one stopped before its first run
     holds no runs, and the budget line, not a bad-input error, is what fails the gate"""
     head = _write(
@@ -279,14 +301,34 @@ def test_s025_14_a_changed_case_the_budget_left_unrun_still_names_the_budget(
         partial=True,
         partialReason="cost_ceiling",
     )
-    assert _compare(BASE, head, "--changed", "a/b") == 1
-    assert capsys.readouterr().out.splitlines() == ["evals: budget reached after 1 of 8 runs"]
+    code, lines = _compare(BASE, head, "--changed", "a/b")
+    assert code == 1
+    assert lines == ["budget: 1 of 8"]
 
 
 @pytest.mark.parametrize("reason", [None, "interrupted"])
 def test_s025_14_a_run_stopped_for_another_reason_is_never_compared(tmp_path: Path, reason: str | None) -> None:
     head = _write(tmp_path, "head", [_case(PAD, [_run(True)])], partial=True, partialReason=reason)
-    with pytest.raises(
-        ReleaseError, match=f"head.json: partial: the run stopped early \\({reason!r}\\), not at its budget"
-    ):
-        _compare(BASE, head)
+    why = f"({reason or 'no partialReason'}), not at its budget"
+    assert f"head.json: partial: the run stopped early {why}" in _refused(BASE, head)
+
+
+def test_s169_35_compare_prints_one_object_and_a_text_line_per_moved_case() -> None:
+    """S-169-35: the rates with their share, each moved case with both rates; exit 1 as declared"""
+    code, record = _record(BASE, HEAD)
+    assert (code, record["ok"], record["command"], record["outcome"]) == (1, True, "evals compare", "worse")
+    assert (record["base"], record["tolerance"]) == ({"passed": 7, "runs": 9, "share": 0.778}, 0.05)
+    assert record["moved"][0] == {
+        "move": "regressed",
+        "case": "github-issue-triage/breaks",
+        "base": {"passed": 3, "runs": 3, "share": 1.0},
+        "head": {"passed": 1, "runs": 3, "share": 0.333},
+    }
+    done = ran(*_argv(BASE, HEAD), tty=True)
+    assert done.code == 1
+    assert [line.partition("  base: ")[0] for line in done.out.splitlines()[6:]] == [
+        "move: regressed  case: github-issue-triage/breaks",
+        "move: new failing  case: github-issue-resolve/added",
+        "move: improved  case: github-pr-triage/heals",
+        "move: removed  case: github-pr-triage/dropped",
+    ]

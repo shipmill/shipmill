@@ -2,6 +2,7 @@
 function from its arguments to its result, its view given or found as the runner finds it"""
 
 import io
+import json
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -55,3 +56,20 @@ def moved(
     view_of = View.of if view is None else lambda answer: view
     code = entry.route(argv, old, knows, names, out, err, by_name.__getitem__, view_of)
     return Ran(code, out.getvalue(), err.getvalue())
+
+
+def ran(*argv: str, tty: bool = False) -> Ran:
+    """argv through `entry.route` as the CLI runs it, a command of `commands/` it must name"""
+    out, err = Terminal() if tty else io.StringIO(), io.StringIO()
+    code = entry.route(argv, no_old, lambda words: False, out=out, err=err)
+    return Ran(code, out.getvalue(), err.getvalue())
+
+
+def refusal(*argv: str) -> str:
+    """The one refusal's message of a command that exits 2"""
+    done = ran(*argv)
+    assert done.code == 2, done
+    (found,) = json.loads(done.out)["refusals"]
+    message = found["message"]
+    assert isinstance(message, str)
+    return message

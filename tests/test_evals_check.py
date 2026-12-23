@@ -1,4 +1,4 @@
-"""Spec 025: `shipmill evals check` validates the eval suite without a model"""
+"""Specs 025 and 169 (S-169-35): `shipmill evals check` validates the eval suite without a model"""
 
 import json
 import os
@@ -6,12 +6,13 @@ import re
 import subprocess
 import tomllib
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from shipmill import evals
-from shipmill.cli import main
-from shipmill.errors import ReleaseError
+from shipmill.commands import evals_check
+
+from .moved_commands import ran, refusal
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILL = "github-issue-triage"
@@ -87,33 +88,65 @@ def _sha(root: Path) -> str:
     return _git(root, "rev-parse", "--short", "HEAD").strip()
 
 
-def _check(root: Path, capsys: pytest.CaptureFixture[str]) -> tuple[int, list[str]]:
-    code = main(["evals", "check", "--repo", str(root)])
-    return code, capsys.readouterr().out.splitlines()
+def _record(root: Path, *flags: str) -> tuple[int, dict[str, Any]]:
+    done = ran("evals", "check", "--repo", str(root), *flags)
+    return done.code, json.loads(done.out)
 
 
-def _fails(root: Path, capsys: pytest.CaptureFixture[str], rule: str) -> None:
-    code, lines = _check(root, capsys)
+def _check(root: Path, *flags: str) -> tuple[int, list[str]]:
+    """The exit code and each violation, `<path>: <rule>`"""
+    code, record = _record(root, *flags)
+    return code, [f"{found['path']}: {found['rule']}" for found in record["violations"]]
+
+
+def _fails(root: Path, rule: str) -> None:
+    code, lines = _check(root)
     assert code == 1
     assert len(lines) == 1, lines
     assert lines[0].startswith(f"evals/{CASE}: "), lines
     assert re.search(rule, lines[0]), lines[0]
 
 
-def test_s025_1_well_formed_suite_exits_0(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    assert _check(repo, capsys) == (0, ["evals/cases.toml: well formed, 1 cases"])
+def test_s025_1_well_formed_suite_exits_0(repo: Path) -> None:
+    """S-169-35: the suite's outcome, its cases and no violation, as one JSON object"""
+    assert _record(repo) == (
+        0,
+        {
+            "ok": True,
+            "command": "evals check",
+            "outcome": "well formed",
+            "cases": 1,
+            "gate": None,
+            "violations": [],
+        },
+    )
 
 
-def test_s025_1_graders_in_files_and_block_lists_are_read(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s169_35_check_in_text_prints_a_line_per_violation(repo: Path) -> None:
+    _write(repo, "evals/cases.toml", _manifest(_sha(repo), kind="nope"))
+    done = ran("evals", "check", "--repo", str(repo), tty=True)
+    assert (done.code, done.out.splitlines()) == (
+        1,
+        [
+            "outcome: broken",
+            "cases: 1",
+            "gate: none",
+            f"path: evals/{CASE}  rule: kind 'nope' is not one of verdict, decision, finding, fix",
+        ],
+    )
+
+
+def test_s025_1_graders_in_files_and_block_lists_are_read(repo: Path) -> None:
     # the runner's other layout: tags as a block list, graders as graders/*.md, no case.yaml
     (repo / f"evals/{CASE}/case.yaml").unlink()
     _write(repo, f"evals/{CASE}/prompt.md", f"---\ntags:\n  - {SKILL}\n---\n\nTriage it.\n")
     _write(repo, f"evals/{CASE}/graders/fired.md", "---\ntype: tool_used\ntool: Skill\nmin: 1\n---\n")
-    assert _check(repo, capsys)[0] == 0
+    assert _check(repo)[0] == 0
 
 
-def test_s025_1_no_evals_directory_is_an_empty_suite(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    assert _check(tmp_path, capsys) == (0, ["no case under evals/: nothing to check"])
+def test_s025_1_no_evals_directory_is_an_empty_suite(tmp_path: Path) -> None:
+    code, record = _record(tmp_path)
+    assert (code, record["outcome"], record["cases"], record["violations"]) == (0, "empty", 0, [])
 
 
 def _shared_tools(root: Path) -> None:
@@ -123,17 +156,16 @@ def _shared_tools(root: Path) -> None:
     _write(root, "evals/scaffold.sh", "#!/bin/sh\n")
 
 
-def test_s025_1_shared_tools_without_cases_are_an_empty_suite(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s025_1_shared_tools_without_cases_are_an_empty_suite(tmp_path: Path) -> None:
     _shared_tools(tmp_path)
-    assert _check(tmp_path, capsys) == (0, ["no case under evals/: nothing to check"])
+    code, record = _record(tmp_path)
+    assert (code, record["outcome"], record["cases"], record["violations"]) == (0, "empty", 0, [])
 
 
-def test_s025_1_a_case_without_the_manifest_still_fails(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s025_1_a_case_without_the_manifest_still_fails(tmp_path: Path) -> None:
     _shared_tools(tmp_path)
     _write(tmp_path, f"evals/{CASE}/prompt.md", PROMPT)
-    code, lines = _check(tmp_path, capsys)
+    code, lines = _check(tmp_path)
     assert code == 1
     assert lines == [
         "evals/cases.toml: missing; it lists every case under evals/",
@@ -141,33 +173,33 @@ def test_s025_1_a_case_without_the_manifest_still_fails(tmp_path: Path, capsys: 
     ]
 
 
-def test_s025_1_a_graders_directory_is_never_a_case(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s025_1_a_graders_directory_is_never_a_case(repo: Path) -> None:
     _shared_tools(repo)
     _write(repo, "evals/graders/shared/prompt.md", PROMPT)
     _write(repo, f"evals/{SKILL}/graders/shared/prompt.md", PROMPT)
-    assert _check(repo, capsys)[0] == 0
+    assert _check(repo)[0] == 0
 
 
-def test_s025_1_case_directory_missing_from_manifest(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s025_1_case_directory_missing_from_manifest(repo: Path) -> None:
     _write(repo, f"evals/{SKILL}/unlisted/prompt.md", PROMPT)
-    code, lines = _check(repo, capsys)
+    code, lines = _check(repo)
     assert code == 1
     assert lines == [f"evals/{SKILL}/unlisted: a case directory not listed in evals/cases.toml"]
 
 
-def test_s025_1_manifest_entry_without_directory(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s025_1_manifest_entry_without_directory(repo: Path) -> None:
     text = (repo / "evals/cases.toml").read_text() + _manifest(_sha(repo), path=f"{SKILL}/gone")
     _write(repo, "evals/cases.toml", text)
-    code, lines = _check(repo, capsys)
+    code, lines = _check(repo)
     assert code == 1
     assert lines == [
         f"evals/{SKILL}/gone: listed in evals/cases.toml, but no directory there holds a prompt.md or a case.yaml"
     ]
 
 
-def test_s025_1_skill_not_under_skills(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s025_1_skill_not_under_skills(repo: Path) -> None:
     _write(repo, "evals/cases.toml", _manifest(_sha(repo), skill="no-such-skill"))
-    code, lines = _check(repo, capsys)
+    code, lines = _check(repo)
     assert code == 1
     # the tags then don't name it either: each rule a line
     assert lines == [
@@ -176,76 +208,76 @@ def test_s025_1_skill_not_under_skills(repo: Path, capsys: pytest.CaptureFixture
     ]
 
 
-def test_s025_1_tags_not_naming_the_skill(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s025_1_tags_not_naming_the_skill(repo: Path) -> None:
     _write(repo, f"evals/{CASE}/prompt.md", PROMPT.replace(f"[{SKILL}, smoke]", "[smoke]"))
-    _fails(repo, capsys, rf"tags \['smoke'\] do not name the skill '{SKILL}'")
+    _fails(repo, rf"tags \['smoke'\] do not name the skill '{SKILL}'")
 
 
-def test_s025_1_tags_from_case_yaml_when_prompt_has_none(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s025_1_tags_from_case_yaml_when_prompt_has_none(repo: Path) -> None:
     _write(repo, f"evals/{CASE}/prompt.md", PROMPT.replace(f"tags: [{SKILL}, smoke]\n", ""))
     _write(repo, f"evals/{CASE}/case.yaml", CASE_YAML.replace("context:", f"tags: [{SKILL}]\ncontext:"))
-    assert _check(repo, capsys)[0] == 0
+    assert _check(repo)[0] == 0
 
 
 @pytest.mark.parametrize("source", ["shipmill#380", "shipmill/shipmill#0", "docs/specs/025-agent-evals.md", "#380"])
-def test_s025_1_malformed_source(repo: Path, capsys: pytest.CaptureFixture[str], source: str) -> None:
+def test_s025_1_malformed_source(repo: Path, source: str) -> None:
     _write(repo, "evals/cases.toml", _manifest(_sha(repo), source=source))
-    _fails(repo, capsys, rf"source '{re.escape(source)}' is neither owner/repo#N nor the path of a file")
+    _fails(repo, rf"source '{re.escape(source)}' is neither owner/repo#N nor the path of a file")
 
 
-def test_s025_1_postmortem_source(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s025_1_postmortem_source(repo: Path) -> None:
     _write(repo, "docs/postmortems/2026-10-01-merge.md", "# Postmortem\n")
     _write(repo, "evals/cases.toml", _manifest(_sha(repo), source="docs/postmortems/2026-10-01-merge.md"))
-    assert _check(repo, capsys)[0] == 0
+    assert _check(repo)[0] == 0
     _write(repo, "evals/cases.toml", _manifest(_sha(repo), source="docs/postmortems/missing.md"))
-    _fails(repo, capsys, "source 'docs/postmortems/missing.md' is neither")
+    _fails(repo, "source 'docs/postmortems/missing.md' is neither")
 
 
-def test_s025_1_unknown_kind(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s025_1_unknown_kind(repo: Path) -> None:
     _write(repo, "evals/cases.toml", _manifest(_sha(repo), kind="opinion"))
-    _fails(repo, capsys, "kind 'opinion' is not one of verdict, decision, finding, fix")
+    _fails(repo, "kind 'opinion' is not one of verdict, decision, finding, fix")
 
 
 @pytest.mark.parametrize("commit", ["0123abc", "deadbeef" * 5, "main", "HEAD"])  # a branch moves: a sha only
-def test_s025_1_commit_that_does_not_resolve(repo: Path, capsys: pytest.CaptureFixture[str], commit: str) -> None:
+def test_s025_1_commit_that_does_not_resolve(repo: Path, commit: str) -> None:
     _write(repo, "evals/cases.toml", _manifest(commit))
-    _fails(repo, capsys, rf"commit '{commit}' does not resolve to a commit in this repository")
+    _fails(repo, rf"commit '{commit}' does not resolve to a commit in this repository")
 
 
-def test_s025_1_no_deterministic_grader(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s025_1_no_deterministic_grader(repo: Path) -> None:
     only_llm = (
         CASE_YAML.split("  - name: verdict")[0] + "  - name: substance" + CASE_YAML.split("  - name: substance")[1]
     )
     _write(repo, f"evals/{CASE}/case.yaml", only_llm)
-    _fails(repo, capsys, r"no deterministic grader \(file_exists, regex, tool_order, tool_used\)")
+    _fails(repo, r"no deterministic grader \(file_exists, regex, tool_order, tool_used\)")
     for kind in ("decision", "fix"):
         _write(repo, "evals/cases.toml", _manifest(_sha(repo), kind=kind))
-        _fails(repo, capsys, "no deterministic grader")
+        _fails(repo, "no deterministic grader")
     _write(repo, "evals/cases.toml", _manifest(_sha(repo), kind="finding"))  # a judge alone may grade a finding
-    assert _check(repo, capsys)[0] == 0
+    assert _check(repo)[0] == 0
 
 
-def test_s025_1_no_grader_at_all(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s025_1_no_grader_at_all(repo: Path) -> None:
     (repo / f"evals/{CASE}/case.yaml").unlink()
     _write(repo, "evals/cases.toml", _manifest(_sha(repo), kind="finding"))
-    _fails(repo, capsys, r"no grader, in graders/\*\.md or in case\.yaml")
+    _fails(repo, r"no grader, in graders/\*\.md or in case\.yaml")
 
 
 SKILL_GRADER = "  - type: tool_used\n    name: skill-loaded\n    tool: Skill\n    min: 1\n"
 SLASH = "prompt\\.md opens with a slash command, which loads the skill inline with no Skill call"
 
 
-def test_s025_30_a_slash_command_prompt_with_a_skill_grader(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s025_30_a_slash_command_prompt_with_a_skill_grader(repo: Path) -> None:
     # the runner expands a leading /plugin:skill inline, so Skill is never called (#933)
     _write(repo, f"evals/{CASE}/prompt.md", PROMPT.replace("Triage shipmill", f"\n/shipmill:{SKILL} triage shipmill"))
     _write(repo, f"evals/{CASE}/case.yaml", CASE_YAML + SKILL_GRADER)
-    _fails(repo, capsys, SLASH)
+    _fails(repo, SLASH)
 
 
-def test_s025_30_a_skill_grader_file_counts_too(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s025_30_a_skill_grader_file_counts_too(repo: Path) -> None:
     _write(repo, f"evals/{CASE}/prompt.md", PROMPT.replace("Triage shipmill", f"/shipmill:{SKILL} triage shipmill"))
     _write(repo, f"evals/{CASE}/graders/fired.md", "---\ntype: tool_used\ntool: Skill\nmin: 1\n---\n")
-    _fails(repo, capsys, SLASH)
+    _fails(repo, SLASH)
 
 
 @pytest.mark.parametrize(
@@ -256,12 +288,10 @@ def test_s025_30_a_skill_grader_file_counts_too(repo: Path, capsys: pytest.Captu
         ("Triage shipmill, as /shipmill:x says", SKILL_GRADER),  # a slash command not at the start
     ],
 )
-def test_s025_30_a_skill_grader_on_a_plain_prompt_passes(
-    repo: Path, capsys: pytest.CaptureFixture[str], body: str, graders: str
-) -> None:
+def test_s025_30_a_skill_grader_on_a_plain_prompt_passes(repo: Path, body: str, graders: str) -> None:
     _write(repo, f"evals/{CASE}/prompt.md", PROMPT.replace("Triage shipmill", body))
     _write(repo, f"evals/{CASE}/case.yaml", CASE_YAML + graders)
-    assert _check(repo, capsys)[0] == 0
+    assert _check(repo)[0] == 0
 
 
 @pytest.mark.parametrize(
@@ -273,35 +303,33 @@ def test_s025_30_a_skill_grader_on_a_plain_prompt_passes(
         ("setup.sh", r"context\.scaffold_script 'setup\.sh' is not a file in the case directory"),
     ],
 )
-def test_s025_27_scaffold_script_outside_the_case_directory(
-    repo: Path, capsys: pytest.CaptureFixture[str], scaffold: str, rule: str
-) -> None:
+def test_s025_27_scaffold_script_outside_the_case_directory(repo: Path, scaffold: str, rule: str) -> None:
     # the runner refuses such a path in every run, before the first turn (#929)
     text = CASE_YAML.replace("scaffold_script: scaffold.sh", f"scaffold_script: {scaffold}")
     _write(repo, f"evals/{CASE}/case.yaml", text)
-    _fails(repo, capsys, rule)
+    _fails(repo, rule)
 
 
-def test_s025_1_max_turns_above_40(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s025_1_max_turns_above_40(repo: Path) -> None:
     _write(repo, f"evals/{CASE}/prompt.md", PROMPT.replace("max_turns: 40", "max_turns: 41"))
-    _fails(repo, capsys, "max_turns is 41, above the ceiling of 40")
+    _fails(repo, "max_turns is 41, above the ceiling of 40")
 
 
-def test_s025_1_timeout_seconds_above_900(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s025_1_timeout_seconds_above_900(repo: Path) -> None:
     _write(repo, f"evals/{CASE}/prompt.md", PROMPT.replace("timeout_seconds: 900", "timeout_seconds: 901"))
-    _fails(repo, capsys, "timeout_seconds is 901, above the ceiling of 900")
+    _fails(repo, "timeout_seconds is 901, above the ceiling of 900")
 
 
-def test_s025_1_limits_from_case_yaml_execution(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s025_1_limits_from_case_yaml_execution(repo: Path) -> None:
     _write(repo, f"evals/{CASE}/prompt.md", PROMPT.replace("max_turns: 40\n", ""))
     _write(repo, f"evals/{CASE}/case.yaml", CASE_YAML + "execution:\n  max_turns: 200\n")
-    _fails(repo, capsys, "max_turns is 200, above the ceiling of 40")
+    _fails(repo, "max_turns is 200, above the ceiling of 40")
 
 
-def test_s025_1_without_limits_the_runner_defaults_pass(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s025_1_without_limits_the_runner_defaults_pass(repo: Path) -> None:
     text = PROMPT.replace("max_turns: 40\n", "").replace("timeout_seconds: 900\n", "")
     _write(repo, f"evals/{CASE}/prompt.md", text)
-    assert _check(repo, capsys)[0] == 0
+    assert _check(repo)[0] == 0
 
 
 @pytest.mark.parametrize(
@@ -317,23 +345,19 @@ def test_s025_1_without_limits_the_runner_defaults_pass(repo: Path, capsys: pyte
         ("graders/x.md", "---\nweight: 2\n---\n", "graders/x.md: type is one of .*; got None"),
     ],
 )
-def test_s025_1_unreadable_case_file_names_the_rule(
-    repo: Path, capsys: pytest.CaptureFixture[str], file: str, text: str, rule: str
-) -> None:
+def test_s025_1_unreadable_case_file_names_the_rule(repo: Path, file: str, text: str, rule: str) -> None:
     _write(repo, f"evals/{CASE}/{file}", text)
-    _fails(repo, capsys, rule)
+    _fails(repo, rule)
 
 
-def test_s025_1_a_grader_that_is_not_a_regular_file_is_refused_unread(
-    repo: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s025_1_a_grader_that_is_not_a_regular_file_is_refused_unread(repo: Path) -> None:
     # a FIFO or a symlink to /dev/zero would block or never end a read: refused, never opened
     (repo / f"evals/{CASE}/graders").mkdir()
     os.mkfifo(repo / f"evals/{CASE}/graders/pipe.md")
-    _fails(repo, capsys, r"graders/pipe\.md is not a regular file")
+    _fails(repo, r"graders/pipe\.md is not a regular file")
     (repo / f"evals/{CASE}/graders/pipe.md").unlink()
     (repo / f"evals/{CASE}/graders/zero.md").symlink_to("/dev/zero")
-    _fails(repo, capsys, r"graders/zero\.md is not a regular file")
+    _fails(repo, r"graders/zero\.md is not a regular file")
 
 
 def test_s025_1_a_commit_that_is_not_a_sha_never_reaches_git(repo: Path) -> None:
@@ -345,20 +369,19 @@ def test_s025_1_a_commit_that_is_not_a_sha_never_reaches_git(repo: Path) -> None
 
     for commit in ("--output=/tmp/x", "-c", "HEAD"):
         _write(repo, "evals/cases.toml", _manifest(commit))
-        report = evals.check(repo, resolves)
-        assert report is not None
+        report = evals_check.read(repo, resolves=resolves)
         assert [v.rule for v in report.violations] == [
             f"commit {commit!r} does not resolve to a commit in this repository (a 7 to 40 digit sha)"
         ]
     assert asked == []
 
 
-def test_s025_1_violations_name_each_case(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s025_1_violations_name_each_case(repo: Path) -> None:
     _write(repo, f"evals/{SKILL}/second/prompt.md", PROMPT.replace("max_turns: 40", "max_turns: 50"))
     _case_yaml(repo, f"{SKILL}/second")
     text = (repo / "evals/cases.toml").read_text() + _manifest(_sha(repo), path=f"{SKILL}/second", kind="nope")
     _write(repo, "evals/cases.toml", text)
-    code, lines = _check(repo, capsys)
+    code, lines = _check(repo)
     assert code == 1
     assert lines == [
         f"evals/{SKILL}/second: kind 'nope' is not one of verdict, decision, finding, fix",
@@ -366,17 +389,17 @@ def test_s025_1_violations_name_each_case(repo: Path, capsys: pytest.CaptureFixt
     ]
 
 
-def test_s025_1_results_mocks_and_bin_are_not_cases(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s025_1_results_mocks_and_bin_are_not_cases(repo: Path) -> None:
     _write(repo, "evals/results/2026/case/prompt.md", PROMPT)
     _write(repo, "evals/mocks/tracker/prompt.md", PROMPT)
     _write(repo, "evals/bin/gh", "#!/usr/bin/env python3\n")
     _write(repo, f"evals/{CASE}/fixture/nested/prompt.md", PROMPT)  # inside a case: the case's own
-    assert _check(repo, capsys)[0] == 0
+    assert _check(repo)[0] == 0
 
 
-def test_s025_1_missing_manifest_names_it(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s025_1_missing_manifest_names_it(repo: Path) -> None:
     (repo / "evals/cases.toml").unlink()
-    code, lines = _check(repo, capsys)
+    code, lines = _check(repo)
     assert code == 1
     assert lines == [
         "evals/cases.toml: missing; it lists every case under evals/",
@@ -387,7 +410,7 @@ def test_s025_1_missing_manifest_names_it(repo: Path, capsys: pytest.CaptureFixt
 @pytest.mark.parametrize(
     ("text", "message"),
     [
-        ("[[case]\n", "is not valid TOML"),
+        ("[[case]\n", "evals/cases.toml: "),
         ('title = "x"\n', r"holds only \[\[case\]\] entries; got title"),
         ('[[case]]\npath = "a/b"\n', "has exactly the keys path, skill, kind, source, commit; missing skill"),
         (_manifest("abc1234", extra="1"), "unknown extra"),
@@ -397,14 +420,13 @@ def test_s025_1_missing_manifest_names_it(repo: Path, capsys: pytest.CaptureFixt
         (_manifest("abc1234") * 2, "is listed twice"),
     ],
 )
-def test_malformed_manifest_exits_2(repo: Path, text: str, message: str) -> None:
+def test_s025_1_a_malformed_manifest_exits_2(repo: Path, text: str, message: str) -> None:
     _write(repo, "evals/cases.toml", text)
-    with pytest.raises(ReleaseError, match=message):
-        main(["evals", "check", "--repo", str(repo)])
+    assert re.search(message, refusal("evals", "check", "--repo", str(repo)))
 
 
-def test_s025_1_this_repository_suite_is_well_formed(capsys: pytest.CaptureFixture[str]) -> None:
-    assert main(["evals", "check", "--repo", str(ROOT)]) == 0
+def test_s025_1_this_repository_suite_is_well_formed() -> None:
+    assert _check(ROOT) == (0, [])
 
 
 def test_933_skill_grader_only_where_the_prompt_names_no_skill() -> None:
@@ -446,18 +468,17 @@ def test_s025_7_the_suite_holds_the_first_cases_from_shipmills_history() -> None
     """At least 20 cases, 8 verdict, 4 decision, 4 finding, and 4 fix, each taken from one of
     shipmill's own issues, pull requests, or postmortems; that each passes 2 of 3 runs is the
     evals workflow's run, not this test's"""
-    report = evals.check(ROOT)
-    assert report is not None
+    report = evals_check.read(ROOT, gate=True)
     assert report.violations == ()
+    assert report.outcome is evals_check.Outcome.WELL_FORMED
     assert report.cases >= 20
-    kinds = [entry.kind for entry in report.entries]
-    counts = {kind: kinds.count(kind) for kind in ("verdict", "decision", "finding", "fix")}
+    assert report.gate is not None
+    counts = {count.kind.value: count.has for count in report.gate}
     assert counts["verdict"] >= 8, counts
     assert counts["decision"] >= 4, counts
     assert counts["finding"] >= 4, counts
     assert counts["fix"] >= 4, counts
-    assert evals.gate_short(report.entries) == ()
-    for entry in report.entries:
+    for entry in evals_check.manifest_of(ROOT / "evals" / "cases.toml"):
         own = re.fullmatch(r"shipmill/shipmill#[1-9]\d*", entry.source) or entry.source.startswith("docs/postmortems/")
         assert own, f"{entry.path}: {entry.source} is not from shipmill's own history"
 
@@ -486,44 +507,36 @@ def _suite(repo: Path, kinds: dict[str, int]) -> None:
     _write(repo, "evals/cases.toml", manifest)
 
 
-def _gate(root: Path, capsys: pytest.CaptureFixture[str]) -> tuple[int, list[str]]:
-    code = main(["evals", "check", "--gate", "--repo", str(root)])
-    return code, capsys.readouterr().out.splitlines()
+def _gate(root: Path) -> tuple[int, str, dict[str, tuple[int, int]]]:
+    """The exit code, the outcome, and each kind's cases and the gate's need"""
+    code, record = _record(root, "--gate")
+    return code, record["outcome"], {count["kind"]: (count["has"], count["needs"]) for count in record["gate"]}
 
 
-def test_s025_16_gate_names_the_kinds_short_of_the_first_suite(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s025_16_gate_names_the_kinds_short_of_the_first_suite(repo: Path) -> None:
     _suite(repo, {"verdict": 8, "decision": 2, "fix": 5})
-    assert _gate(repo, capsys) == (
-        1,
-        [
-            "evals/cases.toml: well formed, 15 cases",
-            "gate off: short of the first suite's counts, decision: 2 of 4, finding: 0 of 4",
-        ],
-    )
+    counts = {"verdict": (8, 8), "decision": (2, 4), "finding": (0, 4), "fix": (5, 4)}
+    assert _gate(repo) == (1, "short", counts)
 
 
-def test_s025_16_gate_is_on_at_the_first_suite_counts(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s025_16_gate_is_on_at_the_first_suite_counts(repo: Path) -> None:
     _suite(repo, {"verdict": 8, "decision": 4, "finding": 4, "fix": 4})
-    assert _gate(repo, capsys) == (
-        0,
-        ["evals/cases.toml: well formed, 20 cases", "gate on: 8 verdict, 4 decision, 4 finding, 4 fix cases at least"],
-    )
+    counts = {"verdict": (8, 8), "decision": (4, 4), "finding": (4, 4), "fix": (4, 4)}
+    assert _gate(repo) == (0, "well formed", counts)
 
 
-def test_s025_16_gate_off_without_a_suite(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    code, lines = _gate(tmp_path, capsys)
-    assert code == 1
-    assert lines[-1] == (
-        "gate off: short of the first suite's counts, verdict: 0 of 8, decision: 0 of 4, finding: 0 of 4, fix: 0 of 4"
-    )
+def test_s025_16_gate_off_without_a_suite(tmp_path: Path) -> None:
+    code, outcome, counts = _gate(tmp_path)
+    assert (code, outcome) == (1, "short")
+    assert counts == {"verdict": (0, 8), "decision": (0, 4), "finding": (0, 4), "fix": (0, 4)}
 
 
-def test_s025_16_gate_reports_violations_before_counts(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s025_16_gate_reports_violations_before_counts(repo: Path) -> None:
     _write(repo, "evals/cases.toml", _manifest(_sha(repo), kind="nope"))
-    code, lines = _gate(repo, capsys)
-    assert code == 1
-    assert lines == [f"evals/{CASE}: kind 'nope' is not one of verdict, decision, finding, fix"]
+    assert _gate(repo)[:2] == (1, "broken")
+    assert _check(repo, "--gate")[1] == [f"evals/{CASE}: kind 'nope' is not one of verdict, decision, finding, fix"]
 
 
-def test_s025_16_check_without_gate_ignores_the_counts(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    assert _check(repo, capsys) == (0, ["evals/cases.toml: well formed, 1 cases"])
+def test_s025_16_check_without_gate_ignores_the_counts(repo: Path) -> None:
+    code, record = _record(repo)
+    assert (code, record["outcome"], record["gate"]) == (0, "well formed", None)

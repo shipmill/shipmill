@@ -600,7 +600,7 @@ forms disagree on the type, not on a session's id.
 | `Plan` | `app_create.Plan` | the App to create |
 | `Plan` | `planner.Planner`, `verify.Planned` | a release plan, and a planned verification |
 | `Check` | `status.Check` | one check of the host's machinery |
-| `Run` | `evals.Run` | one run of an eval case |
+| `Run` | `commands.evals_explain.Run` | one run of an eval case |
 | `Request` | `moves.CheckRequest`, `moves.CheckIssue` | a project's check issue to file |
 | Session-shaped | `sandbox.Where`, `sandbox_grant.Grant` | a sandboxed launch's paths, and its item's grant |
 | Number-shaped | `milestones.SpecId`, `spec_open.SpecPath`, `review.RuleId`, `github.OpenMilestone` | a spec, a review rule, a milestone |
