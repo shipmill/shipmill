@@ -1592,8 +1592,19 @@ def comment_tuples(issue: Mapping[str, Any], bot_login: str | None) -> list[Comm
 
 
 def unread_after_decided(issue: Mapping[str, Any], bot_login: str | None) -> str | None:
-    """unread_decided over a closed issue's or a merged pull request's node"""
-    return unread_decided(comment_tuples(issue, bot_login), bot_login)
+    """unread_decided over an issue's or pull request's node, each comment owed a reading as
+    readings.node_unread reads it. One read without its databaseId can bind no reading, so a
+    person's (by_person) is owed one"""
+    comments = comment_tuples(issue, bot_login)
+    owing = readings.node_unread(issue["comments"]["nodes"], item_marks.HOME, bot_login)
+    return unread_decided(
+        comments,
+        bot_login,
+        [
+            by_person(c.login, c.association, c.body, bot_login) if owed is None else owed
+            for c, owed in zip(comments, owing, strict=True)
+        ],
+    )
 
 
 def reading_owed(comment: Comment, bot_login: str | None) -> bool:
@@ -1611,23 +1622,22 @@ def reading_owed(comment: Comment, bot_login: str | None) -> bool:
     return owed[0] is True
 
 
-def unread_decided(comments: Sequence[Comment], bot_login: str | None) -> str | None:
+def unread_decided(comments: Sequence[Comment], bot_login: str | None, owing: Sequence[bool]) -> str | None:
     """Spec 160 section 1: the author of the newest comment after a decided item's first decided
     marker, and after its newest trusted veto-handled marker, that is owed a reading none binds
-    (reading_owed), or None. Such a comment may be a veto that no session has read yet, so a
-    merged or closed item, which no UNREAD reads, holds on it: it fails closed. One read without
-    its databaseId can bind no reading, so a person's holds too"""
+    (owing, one for each comment), or None. Such a comment may be a veto that no session has read yet, so a
+    merged or closed item, which no UNREAD reads, holds on it: it fails closed"""
     marks = (i for i, c in enumerate(comments) if is_decided(c.body) and trusted(c.login, c.association, bot_login))
     decided = next(marks, None)
     if decided is None:
         return None
     who = None
-    for comment in comments[decided + 1 :]:
+    for comment, owed in zip(comments[decided + 1 :], owing[decided + 1 :], strict=True):
         if thread_marks.opens(comment.body, thread_marks.VETO_HANDLED) and trusted(
             comment.login, comment.association, bot_login
         ):
             who = None
-        elif reading_owed(comment, bot_login):
+        elif owed:
             who = comment.login
     return who
 

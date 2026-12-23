@@ -3693,7 +3693,8 @@ def intake(
         said = comments_of(number)
         if (
             item_rules.vetoed(said, bot_login, maintainers) is not None
-            or item_rules.unread_decided(said, bot_login) is not None
+            or item_rules.unread_decided(said, bot_login, [item_rules.reading_owed(c, bot_login) for c in said])
+            is not None
         ):
             vetoed.append(number)
     if queue is not None and queued:
