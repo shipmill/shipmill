@@ -117,7 +117,61 @@ def test_s164_14_pytest_gets_the_map_on_a_pull_request_and_nothing_otherwise(
     done = run_bash(script, tmp_path, tmp_path, TEST_MAP=MAP if selects else "")
     assert done.returncode == 0, done.stderr
     whole = ["-q", "-n", "auto", "--dist", "worksteal", "--shard", f"{shard}/4"]
-    assert done.stdout.splitlines() == whole + (["--test-map-select", MAP] if selects else [])
+    assert done.stdout.splitlines() == whole + ([f"--test-map-select={MAP}"] if selects else [])
+
+
+PROJECT_CONFTEST = """\
+import json
+import os
+
+
+def pytest_addoption(parser):  # as tests/conftest.py registers them, found through testpaths alone
+    parser.addoption("--shard", default=None)
+    parser.addoption("--test-map-select", default=None)
+
+
+def pytest_configure(config):
+    if not hasattr(config, "workerinput"):
+        options = {"shard": config.getoption("--shard"), "select": config.getoption("--test-map-select")}
+        with open(os.environ["OPTIONS_OUT"], "w") as out:
+            json.dump(options, out)
+"""
+
+
+@pytest.mark.parametrize(("job", "shard"), PYTEST_JOBS.items())
+@pytest.mark.parametrize("selects", [True, False])
+def test_s164_14_real_pytest_reads_the_steps_options_with_the_map_restored(
+    job: str, shard: int, selects: bool, tmp_path: Path
+) -> None:
+    # pytest preparses its arguments before tests/conftest.py registers --shard and
+    # --test-map-select: a map file that exists, passed as a separate word, reads as a path to
+    # test, so testpaths and its conftest.py are skipped and both options are unrecognized
+    # (#3327's first CI run). The step runs real pytest here, with the map restored beside it
+    root = tmp_path / "checkout"
+    (root / "tests").mkdir(parents=True)
+    (root / "pyproject.toml").write_text('[tool.pytest.ini_options]\ntestpaths = ["tests"]\n', encoding="utf-8")
+    (root / "tests" / "conftest.py").write_text(PROJECT_CONFTEST, encoding="utf-8")
+    (root / "tests" / "test_x.py").write_text("def test_x():\n    pass\n", encoding="utf-8")
+    (root / MAP).write_bytes(b"restored")
+    stub = tmp_path / "bin"
+    stub.mkdir()
+    (stub / "uv").write_text('#!/bin/sh\nshift\nexec "$PYTHON" -m "$@"\n')  # uv run pytest: python -m pytest
+    (stub / "uv").chmod(0o755)
+    out = tmp_path / "options.json"
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("PYTEST_", "COVERAGE_"))}
+    env |= {
+        "PATH": f"{stub}{os.pathsep}{os.environ['PATH']}",
+        "PYTHON": sys.executable,
+        "PYTEST_XDIST_AUTO_NUM_WORKERS": "1",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "OPTIONS_OUT": str(out),
+        "TEST_MAP": MAP if selects else "",
+    }
+    script = step(job, "Run this group of the suite")["run"]
+    done = subprocess.run(["bash", "-e", "-c", script], cwd=root, env=env, capture_output=True, text=True, check=False)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "1 passed" in done.stdout
+    assert json.loads(out.read_text(encoding="utf-8")) == {"shard": f"{shard}/4", "select": MAP if selects else None}
 
 
 def test_s164_14_a_pull_request_without_a_map_runs_the_full_suite_not_none(tmp_path: Path) -> None:

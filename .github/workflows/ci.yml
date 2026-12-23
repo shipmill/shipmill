@@ -32,7 +32,9 @@ jobs:
   # suite when no usable map is restored; a push to main, a run by hand and a release's call (whose
   # event is its caller's, so `inputs.ref` tells it apart) run the full suite. On a push to main, a
   # job whose pytest step failed names each failed test the selection would have left out, from
-  # the map saved for the commit's parent; that step can't change the job's result
+  # the map saved for the commit's parent; that step can't change the job's result. The map goes
+  # in as one word, --test-map-select=<map>: as a word of its own, a restored map reads as a path to
+  # test while pytest preparses, before tests/conftest.py registers the option
   check:
     runs-on: ubuntu-latest
     env:
@@ -73,7 +75,7 @@ jobs:
         id: pytest
         env:
           TEST_MAP: ${{ env.SELECT_TESTS == 'true' && 'test-map.json.gz' || '' }}
-        run: uv run pytest -q -n auto --dist worksteal --shard 1/4 ${TEST_MAP:+--test-map-select "$TEST_MAP"}
+        run: uv run pytest -q -n auto --dist worksteal --shard 1/4 ${TEST_MAP:+--test-map-select="$TEST_MAP"}
       - name: Restore the parent's test map
         if: failure() && steps.pytest.outcome == 'failure' && github.event_name == 'push' && !inputs.ref
         continue-on-error: true
@@ -193,7 +195,7 @@ jobs:
         id: pytest
         env:
           TEST_MAP: ${{ env.SELECT_TESTS == 'true' && 'test-map.json.gz' || '' }}
-        run: uv run pytest -q -n auto --dist worksteal --shard 2/4 ${TEST_MAP:+--test-map-select "$TEST_MAP"}
+        run: uv run pytest -q -n auto --dist worksteal --shard 2/4 ${TEST_MAP:+--test-map-select="$TEST_MAP"}
       - name: Restore the parent's test map
         if: failure() && steps.pytest.outcome == 'failure' && github.event_name == 'push' && !inputs.ref
         continue-on-error: true
@@ -239,7 +241,7 @@ jobs:
         id: pytest
         env:
           TEST_MAP: ${{ env.SELECT_TESTS == 'true' && 'test-map.json.gz' || '' }}
-        run: uv run pytest -q -n auto --dist worksteal --shard 3/4 ${TEST_MAP:+--test-map-select "$TEST_MAP"}
+        run: uv run pytest -q -n auto --dist worksteal --shard 3/4 ${TEST_MAP:+--test-map-select="$TEST_MAP"}
       - name: Restore the parent's test map
         if: failure() && steps.pytest.outcome == 'failure' && github.event_name == 'push' && !inputs.ref
         continue-on-error: true
@@ -285,7 +287,7 @@ jobs:
         id: pytest
         env:
           TEST_MAP: ${{ env.SELECT_TESTS == 'true' && 'test-map.json.gz' || '' }}
-        run: uv run pytest -q -n auto --dist worksteal --shard 4/4 ${TEST_MAP:+--test-map-select "$TEST_MAP"}
+        run: uv run pytest -q -n auto --dist worksteal --shard 4/4 ${TEST_MAP:+--test-map-select="$TEST_MAP"}
       - name: Restore the parent's test map
         if: failure() && steps.pytest.outcome == 'failure' && github.event_name == 'push' && !inputs.ref
         continue-on-error: true
