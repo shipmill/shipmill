@@ -1,9 +1,10 @@
 """Spec 166, M-2 and R-7: the grammar of the short texts `domain` reads, each a pattern matched
 whole: an item's reference, an owner/name, a goal's and a non-goal's id, a login, a commit's SHA,
 GitHub's time stamp, a marker key's whole number, time and date, a config upgrade's id, and the
-label registry's color, config section and key, spec number and placeholder, and the texts the gate's
-records key by. The few other `domain` modules that import `re` each read one kind of text
-(`tests/test_v2_imports.py`, RE_ALLOWED); `model.py` imports each of the older ones back.
+label registry's color, config section and key, spec number and placeholder, the texts the gate's
+records key by, and the eval suite's source, commit and case-file lines. The few other `domain`
+modules that import `re` each read one kind of text (`tests/test_v2_imports.py`, RE_ALLOWED);
+`model.py` imports each of the older ones back.
 """
 
 import datetime as dt
@@ -95,6 +96,16 @@ KIND_NAME = re.compile(r"[A-Z][A-Z0-9_]*")
 TRIAGE_STATE = re.compile(r"[A-Z][A-Z_]*")
 # owner/name, as github-ship-watch's fleet.py checks it: a name isn't only dots (R-7)
 OWNER_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]*/(?!\.+$)[A-Za-z0-9._-]+$")
+# The eval suite's (spec 025, `domain.eval_suite`): a case's source issue, `owner/repo#N`, and its
+# commit, 7 to 40 digits, as cases.toml writes them; and the lines of the block YAML subset its case
+# files use: a `key: value` line, a block scalar's indicator, a comment after a plain scalar, and a
+# limit's whole number from 1
+EVAL_SOURCE = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+#[1-9][0-9]*")
+EVAL_COMMIT = re.compile(r"[0-9a-f]{7,40}")
+YAML_KEY = re.compile(r"([A-Za-z_][A-Za-z0-9_-]*):(?:[ \t]+(.*))?")
+YAML_BLOCK_SCALAR = re.compile(r"[|>][-+]?")
+YAML_COMMENT = re.compile(r"\s#")
+YAML_LIMIT = re.compile(r"[1-9][0-9]*")
 # The weekly measures' texts (specs 078, 109 and 119): a stable release's tag, `shipmill operate`'s
 # comment on a restored incident, the marks of a pull request Claude Code made (its body's footer, a
 # commit's trailers), a co-author's email, one git trailer, and the blank lines between paragraphs

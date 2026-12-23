@@ -2,14 +2,23 @@
 reads of its files as the runner, `claude plugin eval`, would take them. A case is a directory
 holding a `prompt.md` or a `case.yaml`, with more graders in `graders/*.md`. The case files are
 YAML; the package has no YAML library, so `Yaml` reads the block subset the runner's cases use and
-refuses anything outside it. It reads no file: a command hands it the texts"""
+refuses anything outside it. It reads no file: a command hands it the texts, and its patterns are
+`domain.grammar`'s (S-166-9)"""
 
-import re
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.grammar import (
+    EVAL_COMMIT,
+    EVAL_SOURCE,
+    YAML_BLOCK_SCALAR,
+    YAML_COMMENT,
+    YAML_KEY,
+    YAML_LIMIT,
+    plain_part,
+)
 
 SUITE = PurePosixPath("evals")
 PROMPT = "prompt.md"
@@ -20,25 +29,20 @@ RUNNER_TIMEOUT_SECONDS = 300
 DETERMINISTIC = frozenset({"regex", "tool_used", "tool_order", "file_exists"})
 JUDGED = frozenset({"llm", "baseline"})  # a judge model votes
 
-_NAME = re.compile(r"[A-Za-z0-9._-]+")
-_ISSUE = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+#[1-9][0-9]*")
-_SHA = re.compile(r"[0-9a-f]{7,40}")
-_KEY = re.compile(r"([A-Za-z_][A-Za-z0-9_-]*):(?:[ \t]+(.*))?")
-
 
 def is_name(text: str) -> bool:
     """Whether text names one folder: no separator, and not `.` or `..`"""
-    return text not in (".", "..") and _NAME.fullmatch(text) is not None
+    return plain_part(text)
 
 
 def is_issue(text: str) -> bool:
     """Whether text is `owner/repo#N`"""
-    return _ISSUE.fullmatch(text) is not None
+    return EVAL_SOURCE.fullmatch(text) is not None
 
 
 def is_sha(text: str) -> bool:
     """Whether text is a commit's sha, 7 to 40 digits"""
-    return _SHA.fullmatch(text) is not None
+    return EVAL_COMMIT.fullmatch(text) is not None
 
 
 @dataclass(frozen=True, slots=True)
@@ -142,7 +146,7 @@ def _target(grader: dict[str, object], where: str) -> tuple[PurePosixPath, ...]:
     elif isinstance(raw, str) and raw.startswith("{") and raw.endswith("}"):
         fields = {}
         for item in (i.strip() for i in raw[1:-1].split(",")):
-            found = _KEY.fullmatch(item)
+            found = YAML_KEY.fullmatch(item)
             if found is None or found.group(2) is None or found.group(1) in fields:
                 raise Unread(f"{where}: target is a mapping such as {{source: file, path: <file>}}; got {raw}")
             fields[found.group(1)] = _unquote(found.group(2).strip(), lambda why: Unread(f"{where}: target: {why}"))
@@ -188,7 +192,7 @@ def _list(value: object, key: str) -> tuple[str, ...]:
 def _int(value: object, key: str, default: int) -> int:
     if value is None:
         return default
-    if not isinstance(value, str) or not re.fullmatch(r"[1-9][0-9]*", value):
+    if not isinstance(value, str) or not YAML_LIMIT.fullmatch(value):
         raise Unread(f"{key} is a whole number from 1; got {value!r}")
     return int(value)
 
@@ -253,7 +257,7 @@ class Yaml:
                 raise self.error(number, "indented deeper than its mapping's keys")
             if content == "-" or content.startswith("- "):
                 break
-            found = _KEY.fullmatch(content)
+            found = YAML_KEY.fullmatch(content)
             if found is None:
                 raise self.error(number, "not a `key: value` line")
             key, raw = found.group(1), (found.group(2) or "").strip()
@@ -272,7 +276,7 @@ class Yaml:
                     raise self.error(number, "indented deeper than its list's items")
                 break
             rest = content[1:].lstrip(" ")
-            if rest and _KEY.fullmatch(rest):  # `- key: value` opens a mapping at the key's column
+            if rest and YAML_KEY.fullmatch(rest):  # `- key: value` opens a mapping at the key's column
                 self.lines[self.at] = (number, at + len(content) - len(rest), rest)
                 node.append(self._mapping(self.lines[self.at][1]))
                 continue
@@ -287,7 +291,7 @@ class Yaml:
         )
         if raw == "":
             return self._block(self.lines[self.at][1]) if nested else None
-        if re.fullmatch(r"[|>][-+]?", raw):
+        if YAML_BLOCK_SCALAR.fullmatch(raw):
             return "\n".join(self._deeper(indent))
 
         def fail(why: str) -> Unread:
@@ -324,7 +328,7 @@ def _strip_comment(raw: str, error: Callable[[str], Unread]) -> str:
         if rest and not rest.startswith("#"):
             raise error("text after a quoted scalar")
         return raw[: close + 1]
-    found = re.search(r"\s#", raw)
+    found = YAML_COMMENT.search(raw)
     return raw if found is None else raw[: found.start()].rstrip()
 
 

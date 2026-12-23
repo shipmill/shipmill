@@ -121,7 +121,6 @@ RE_ALLOWED: tuple[tuple[str, str], ...] = (
     ("shipmill.domain.closing", "a closing keyword in a commit message or a title (D-79, D-224)"),
     ("shipmill.domain.plan_section", "the `## Plan` heading and the fences of a pull request's body (D-224)"),
     ("shipmill.domain.claim", "the claim ref's commit message, a git object and not GitHub text (C-8)"),
-    ("shipmill.domain.eval_suite", "an eval case's path, its commit, and its files' YAML, which no library here reads"),
     ("shipmill.commands.evals_explain", "the eval runner's and its graders' error texts"),
     ("shipmill.domain.version", "version strings (spec 166 section 3)"),
     ("shipmill.store.files", "the cache's file name, its folder's path, `mount`'s lines (S-9)"),
