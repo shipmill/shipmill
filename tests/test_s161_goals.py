@@ -1,5 +1,6 @@
 """Spec 161 section 8: a goal of the direction as an item, its ref, facts and derived state"""
 
+import datetime as dt
 import sqlite3
 from pathlib import Path
 
@@ -12,6 +13,7 @@ from shipmill.model import (
     Action,
     Answer,
     Because,
+    GoalEnd,
     GoalFacts,
     GoalState,
     Holder,
@@ -27,6 +29,8 @@ from shipmill.state.intake import Goal, PlanRow, ProjectRow
 
 REPO = "acme/app"
 GOAL = ItemRef(REPO, goal="G-3")
+MET = GoalEnd(dt.date(2026, 10, 1), None)
+DROPPED = GoalEnd(dt.date(2026, 10, 1), "no demand")
 
 # -- S-161-27: the goal form of an item's ref, the goal kind, the cache's goal tables
 
@@ -81,7 +85,7 @@ def test_s161_27_the_goal_kind_and_the_caches_goal_tables(tmp_path: Path) -> Non
     assert Kind("goal") is Kind.GOAL
     assert item_cache.SCHEMA >= 22 and f"items-v{item_cache.SCHEMA}.db" == item_cache.NAME  # 22 added goals
     assert "Kind: ['goal', 'issue', 'pull']" in item_cache.fingerprint()
-    assert "GoalFacts.end: str | None" in item_cache.fingerprint()
+    assert "GoalFacts.end: GoalEnd | None" in item_cache.fingerprint()  # typed since spec 166 build 4 (M-1)
     db = sqlite3.connect(tmp_path / item_cache.NAME)
     for statement in item_cache.TABLES:
         db.execute(statement)
@@ -91,14 +95,18 @@ def test_s161_27_the_goal_kind_and_the_caches_goal_tables(tmp_path: Path) -> Non
 
 
 def test_s161_27_a_goals_facts_carry_a_goal_ref_and_a_well_formed_end() -> None:
-    assert GoalFacts(GOAL, "ship it", "Met: 2026-10-01", "2026-09-30", True).state == "met"
-    assert GoalFacts(GOAL, "ship it", "Dropped: 2026-10-01: no demand").state == "dropped"
+    assert GoalFacts(GOAL, "ship it", MET, "2026-09-30", True).state == "met"
+    assert GoalFacts(GOAL, "ship it", DROPPED).state == "dropped"
     assert GoalFacts(GOAL, "ship it").state is None
     with pytest.raises(ValueError, match="is no goal"):
         GoalFacts(ItemRef(REPO, 3), "ship it")
-    for end in ("Met: soon", "Dropped: 2026-10-01", "met: 2026-10-01", "Met: 2026-10-01\nMet: 2026-10-02"):
-        with pytest.raises(ValueError, match="a goal ends"):
-            GoalFacts(GOAL, "ship it", end)
+    # spec 166 build 4 (M-1): the end is typed fields, parsed once by the direction's reader
+    for end in ("Met: 2026-10-01", "Dropped: 2026-10-01: no demand"):
+        with pytest.raises(ValueError, match="end is None or a"):
+            GoalFacts(GOAL, "ship it", end)  # type: ignore[arg-type]
+    for reason in ("", " ", "two\nlines"):
+        with pytest.raises(ReleaseError, match="a dropped goal's reason is one non-empty line"):
+            GoalEnd(dt.date(2026, 10, 1), reason)
     with pytest.raises(ValueError, match="only a goal with a horizon"):
         GoalFacts(GOAL, "ship it", past=True)
 
@@ -161,9 +169,9 @@ PROJECT = (line(80, "IN_PROGRESS", Holder.AGENT),)
 UNDER_CLOSED = {"projects": PROJECT, "plan_rows": (plan_row(70, "PLAN_DONE"),), "heads": (head(80, 70),)}
 
 FIXTURES = {
-    "met": (Fixture(GoalFacts(GOAL, "ship it", "Met: 2026-10-01")), ("GOAL_MET", None, "met")),
+    "met": (Fixture(GoalFacts(GOAL, "ship it", MET)), ("GOAL_MET", None, "met")),
     "dropped": (
-        Fixture(GoalFacts(GOAL, "ship it", "Dropped: 2026-10-01: no demand")),
+        Fixture(GoalFacts(GOAL, "ship it", DROPPED)),
         ("GOAL_DROPPED", None, "dropped"),
     ),
     "open project": (
@@ -212,4 +220,4 @@ def test_s161_29_a_date_not_yet_passed_or_a_release_not_tagged_is_not_overdue() 
 
     assert state(GoalFacts(GOAL, "x", by="2027-01-01", past=False)) == "GOAL_WRITTEN"
     assert state(GoalFacts(GOAL, "x", by="v2.0")) == "GOAL_WRITTEN"
-    assert state(GoalFacts(GOAL, "x", "Met: 2026-10-01", by="2026-09-30", past=True)) == "GOAL_MET"  # never overdue
+    assert state(GoalFacts(GOAL, "x", MET, by="2026-09-30", past=True)) == "GOAL_MET"  # never overdue

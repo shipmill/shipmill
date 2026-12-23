@@ -58,47 +58,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         " tree's callers of gh_call.run call forge.call with the folder, 4.1 to 4.5 (F-8)",
     ),
     (
-        "shipmill.forge.reads",
-        "shipmill.model",
-        ("DirectionTree",),
-        "the direction's tree, which the direction read returns (S-161-28); the direction is a domain"
-        " concept of part two. Removed by 4.0's fourth pull request, domain concepts part two",
-    ),
-    (
-        "shipmill.store.codec",
-        "shipmill.model",
-        ("GoalFacts",),
-        "a goal of the direction, which the goals table's codec keeps (spec 161 section 8); goal is a"
-        " domain concept of part two. Removed by 4.0's fourth pull request, domain concepts part two",
-    ),
-    (
-        "shipmill.store.cache",
-        "shipmill.model",
-        ("GoalFacts", "KeptDirection"),
-        "a goal and the kept direction, which the cache keeps and serves (spec 161 section 8); the"
-        " direction is a domain concept of part two. Removed by 4.0's fourth pull request, domain concepts part two",
-    ),
-    *(
-        (
-            f"shipmill.policy.{module}",
-            "shipmill.lanes",
-            ("Lane",),
-            "a release lane, which the lanes, the gates, the environments and a refused key name; lane is a"
-            " domain concept of part two. Removed by 4.0's fourth pull request, domain concepts part two",
-        )
-        for module in ("environments", "refused_key", "release", "settings")
-    ),
-    *(
-        (
-            f"shipmill.policy.{module}",
-            "shipmill.version",
-            (name,),
-            "a version and its part, which `requires` and [bump] read; version is a domain concept of part"
-            " two. Removed by 4.0's fourth pull request, domain concepts part two",
-        )
-        for module, name in (("requires", "Version"), ("release", "Part"), ("settings", "Part"))
-    ),
-    (
         "shipmill.policy.decide",
         "shipmill.scripts",
         ("decisions",),
@@ -128,6 +87,7 @@ RE_ALLOWED: tuple[tuple[str, str], ...] = (
     ("shipmill.domain.codec", "the marker codec: keys' value shapes and the visible lines' templates (M-3)"),
     ("shipmill.domain.grammar", "refs, ids, logins, SHAs, times, dates, owner/name (M-2, R-7)"),
     ("shipmill.domain.claim", "the claim ref's commit message, a git object and not GitHub text (C-8)"),
+    ("shipmill.domain.version", "version strings (spec 166 section 3)"),
     ("shipmill.store.files", "the cache's file name, its folder's path, `mount`'s lines (S-9)"),
     (
         "shipmill.forge.gh_output",

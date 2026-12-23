@@ -175,7 +175,16 @@ def test_s162_18_present_imports_nothing_that_reads() -> None:
         *(a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names),
         *(n.module or "" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)),
     }
-    assert imported <= {"dataclasses", "json", "re", "collections.abc", "enum", "shipmill.model"}
+    # spec 166 build 4 (P-4): the filters are `domain.graph_filter`'s, which reads nothing and present imports back
+    assert imported <= {
+        "dataclasses",
+        "json",
+        "re",
+        "collections.abc",
+        "enum",
+        "shipmill.model",
+        "shipmill.domain.graph_filter",
+    }
     model_tree = ast.parse((SRC / "model.py").read_text(encoding="utf-8"))
     model_imports = {n.module or "" for n in ast.walk(model_tree) if isinstance(n, ast.ImportFrom)}
     # spec 166: domain/, which reads nothing (tests/test_v2_imports.py), holds what model lifted into it

@@ -26,6 +26,8 @@ from typing import Any, Protocol
 from shipmill import cli_command
 from shipmill.agents import ProductConfig
 from shipmill.config import CONFIG_PATH
+from shipmill.domain.goal import END_FORM as _END_FORM
+from shipmill.domain.goal import GoalEnd as GoalEnd
 from shipmill.errors import ReleaseError
 from shipmill.gitrepo import Git
 from shipmill.lineedit import Document, LineText, history_numbers
@@ -273,57 +275,31 @@ class Horizon:
         return self.text
 
 
-_END_FORM = "`. Met: <YYYY-MM-DD>` or `. Dropped: <YYYY-MM-DD>: <reason>`, after its horizon"
+def parse_end(text: str) -> GoalEnd:
+    """A goal's end sentence, `. Met: <date>` or `. Dropped: <date>: <reason>`, the date a valid
+    calendar date: the one reader of its grammar, which builds `domain.goal.GoalEnd` (M-1)"""
+    label = _MET if text.startswith(_MET) else _DROPPED
+    rest = text[len(label) :]
+    written, reason = rest, ""
+    if label == _MET and _DROPPED in rest:
+        raise ReleaseError(f"a goal ends met or dropped, not both; a goal ends {_END_FORM}")
+    if label == _DROPPED:  # `<date>: <reason>`; a date with no reason, colon or not, names none
+        written, _, reason = rest.partition(": ")
+        written = written.removesuffix(":")
+    day = end_day(written)
+    if label == _DROPPED and not reason.strip():
+        raise ReleaseError(f"a dropped goal names its reason; a goal ends {_END_FORM}")
+    return GoalEnd(day, reason if label == _DROPPED else None)
 
 
-@dataclass(frozen=True, slots=True)
-class GoalEnd:
-    """How a goal of kind goal ended (spec 106): met on a date, or dropped on a date for a
-    reason; the maintainer's record in the direction (D-34). Built by `parse`, or by
-    `product met` and `product drop`"""
-
-    on: dt.date
-    reason: str | None  # None for met; a dropped goal's, one non-empty line
-
-    def __post_init__(self) -> None:
-        if self.reason is not None and (not self.reason.strip() or "\n" in self.reason):
-            raise ReleaseError(f"a dropped goal's reason is one non-empty line; a goal ends {_END_FORM}")
-
-    @property
-    def state(self) -> str:
-        """`met` or `dropped`, as `product show --json` gives it"""
-        return "met" if self.reason is None else "dropped"
-
-    @classmethod
-    def parse(cls, text: str) -> GoalEnd:
-        """`. Met: <date>` or `. Dropped: <date>: <reason>`, the date a valid calendar date"""
-        label = _MET if text.startswith(_MET) else _DROPPED
-        rest = text[len(label) :]
-        written, reason = rest, ""
-        if label == _MET and _DROPPED in rest:
-            raise ReleaseError(f"a goal ends met or dropped, not both; a goal ends {_END_FORM}")
-        if label == _DROPPED:  # `<date>: <reason>`; a date with no reason, colon or not, names none
-            written, _, reason = rest.partition(": ")
-            written = written.removesuffix(":")
-        day = cls.day(written)
-        if label == _DROPPED and not reason.strip():
-            raise ReleaseError(f"a dropped goal names its reason; a goal ends {_END_FORM}")
-        return cls(day, reason if label == _DROPPED else None)
-
-    @staticmethod
-    def day(written: str) -> dt.date:
-        """An end's date, `YYYY-MM-DD` and a valid calendar date"""
-        if _DATE.fullmatch(written) is None:
-            raise ReleaseError(f"`{written}` is no date `YYYY-MM-DD`; a goal ends {_END_FORM}")
-        try:
-            return dt.date.fromisoformat(written)
-        except ValueError:
-            raise ReleaseError(f"`{written}` is not a calendar date; a goal ends {_END_FORM}") from None
-
-    def __str__(self) -> str:
-        if self.reason is None:
-            return f"{_MET}{self.on.isoformat()}"
-        return f"{_DROPPED}{self.on.isoformat()}: {self.reason}"
+def end_day(written: str) -> dt.date:
+    """An end's date, `YYYY-MM-DD` and a valid calendar date"""
+    if _DATE.fullmatch(written) is None:
+        raise ReleaseError(f"`{written}` is no date `YYYY-MM-DD`; a goal ends {_END_FORM}")
+    try:
+        return dt.date.fromisoformat(written)
+    except ValueError:
+        raise ReleaseError(f"`{written}` is not a calendar date; a goal ends {_END_FORM}") from None
 
 
 # Where a goal's end starts: the first `. Met: ` or `. Dropped: ` right after `. By: <horizon>`,
@@ -339,7 +315,7 @@ def _split_end(text: str) -> tuple[str, GoalEnd | None]:
     found = _ENDS_AT.search(text)
     if found is None:
         return text, None
-    return text[: found.end()], GoalEnd.parse(text[found.end() :])
+    return text[: found.end()], parse_end(text[found.end() :])
 
 
 @dataclass(frozen=True, slots=True)
@@ -365,7 +341,7 @@ class GoalForm:
         return GoalKind.GOAL
 
     def __str__(self) -> str:
-        return f"{self.outcome}{_CHECK}{self.check}{_BY}{self.by}{'' if self.end is None else self.end}"
+        return f"{self.outcome}{_CHECK}{self.check}{_BY}{self.by}{'' if self.end is None else f'. {self.end}'}"
 
 
 @dataclass(frozen=True, slots=True)

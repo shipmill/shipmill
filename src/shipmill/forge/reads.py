@@ -1,10 +1,9 @@
 """Spec 158, S-161-28: GitHub's reads the item cache reads through, an item's full read
 (`GitHubReads`, `store.cache.Reads`) and the direction's (`GitHubDirection`,
-`model.DirectionReads`), over GitHub's GraphQL API through the runner the caller passes in.
+`domain.goal.DirectionReads`), over GitHub's GraphQL API through the runner the caller passes in.
 
 Spec 166 (S-1, build 8) lifted them from `item_cache.py` as they were; `item_cache.py` imports
-each name back. `DirectionTree` is still `model`'s, read through `ALLOWED` until the direction
-moves into `domain/` (4.0's fourth pull request).
+each name back. `DirectionTree` is `domain.goal`'s since build 4.
 """
 
 import json
@@ -12,12 +11,12 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.goal import DirectionTree
 from shipmill.domain.item import ItemFacts
 from shipmill.domain.listing import Listing
 from shipmill.domain.reference import ItemRef
 from shipmill.domain.source import Unread
 from shipmill.forge import item_facts, item_list
-from shipmill.model import DirectionTree
 
 REPOSITORY = "query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {"
 # #3095: items per batched query. An item's selection asks at most about 1,600 connection nodes (an

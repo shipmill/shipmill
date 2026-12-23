@@ -1,15 +1,4 @@
-"""The release lanes. A module of its own so that every section parser can name a lane
-without importing the policy that assembles them"""
+"""The release lanes. `Lane` moved into `domain.lane` (spec 166 build 4); this module imports it
+back, so its importers keep working"""
 
-from enum import StrEnum
-
-
-class Lane(StrEnum):
-    DEV = "dev"
-    RC = "rc"
-    STABLE = "stable"
-    HOTFIX = "hotfix"
-
-    @property
-    def is_pre(self) -> bool:
-        return self in (Lane.DEV, Lane.RC)
+from shipmill.domain.lane import Lane as Lane

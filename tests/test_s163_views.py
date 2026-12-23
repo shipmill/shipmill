@@ -11,9 +11,9 @@ from pathlib import Path
 import pytest
 
 from shipmill import cli, present
+from shipmill.domain.graph_filter import ItemGraphFilter as GraphView  # spec 166 build 4 renamed it (P-1)
 from shipmill.item_cache import Cache
 from shipmill.model import Action, Answer, Because, Detail, Edge, EdgeType, Holder, ItemGraph, ItemRef, Kind, Node, Take
-from shipmill.views import GraphView
 
 from .test_s158_item_cache import REPO, T0, Forge
 from .test_s158_items_show import ISSUE
@@ -275,10 +275,19 @@ def test_s163_2_present_imports_nothing_that_reads() -> None:
         *(a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names),
         *(n.module or "" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)),
     }
-    assert imported <= {"dataclasses", "json", "re", "collections.abc", "enum", "shipmill.model"}
+    # spec 166 build 4 (P-4): the filters are `domain.graph_filter`'s, which present imports back
+    assert imported <= {
+        "dataclasses",
+        "json",
+        "re",
+        "collections.abc",
+        "enum",
+        "shipmill.model",
+        "shipmill.domain.graph_filter",
+    }
     views = ast.parse((Path(present.__file__).parent / "views.py").read_text(encoding="utf-8"))
     assert not [n for n in ast.walk(views) if isinstance(n, ast.Import)]
-    assert [n.module for n in ast.walk(views) if isinstance(n, ast.ImportFrom)] == ["enum"]
+    assert [n.module for n in ast.walk(views) if isinstance(n, ast.ImportFrom)] == []  # its filters moved (P-1)
 
 
 # -- S-163-3: the text of a view's graph prints the parts its edges give

@@ -30,6 +30,7 @@ from shipmill.domain.change import (
 )
 from shipmill.domain.codec import BODY, CommentRef, Malformed, Marker, MarkSpot, spelled, typed
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.goal import GoalEnd, GoalFacts
 from shipmill.domain.item import (
     Closed,
     CloseEvent,
@@ -50,13 +51,13 @@ from shipmill.domain.listing import Blocker, Listed, Listing, Source
 from shipmill.domain.reference import ItemRef
 from shipmill.domain.source import Known
 from shipmill.domain.verdict import BaseHead
-from shipmill.model import GoalFacts
 from shipmill.store import verdict_row
 
 # S-158-4: raised by any change to model.ItemFacts', model.Remark's or model.GoalFacts' fields, or a table's columns;
 # 23 adds spec 159's verdicts table (S-159-7); 24 the item's comment count in its facts (#3041); 25 the
-# login and extraction version an items row's facts were extracted with (#3098, S-158-31)
-SCHEMA = 25
+# login and extraction version an items row's facts were extracted with (#3098, S-158-31); 26 a goal
+# row's end as its typed fields, its date and reason (spec 166 build 4, M-1)
+SCHEMA = 26
 # S-158-31: the version of how a read's facts are extracted (the triage read's issue_facts and
 # pull_facts, the markers they keep), raised by a change to it SCHEMA's fingerprint can't see; a
 # row of another version is read again, the file kept for the version that wrote it; 2 pages an
@@ -641,7 +642,21 @@ def goal_key(ref: ItemRef) -> str:
 
 
 def goal_record(goal: GoalFacts) -> dict[str, object]:
-    return {"ref": str(goal.ref), "text": goal.text, "end": goal.end, "by": goal.by, "past": goal.past}
+    end = None if goal.end is None else {"on": goal.end.on.isoformat(), "reason": goal.end.reason}
+    return {"ref": str(goal.ref), "text": goal.text, "end": end, "by": goal.by, "past": goal.past}
+
+
+def goal_end_of(record: object) -> GoalEnd | None:
+    """A goal row's end, its typed fields as `goal_record` wrote them: its date and its reason
+    (null for met)"""
+    if record is None:
+        return None
+    if not isinstance(record, dict) or set(record) != {"on", "reason"}:
+        raise ValueError(f"a goal's end is its on and reason, got {record!r}")
+    on, reason = record["on"], record["reason"]
+    if not isinstance(on, str) or not (reason is None or isinstance(reason, str)):
+        raise ValueError(f"a goal's end is a date and a reason or null, got {record!r}")
+    return GoalEnd(dt.date.fromisoformat(on), reason)
 
 
 def goal_of(text: str) -> GoalFacts:
@@ -650,10 +665,9 @@ def goal_of(text: str) -> GoalFacts:
     if not isinstance(record, dict) or set(record) != {"ref", "text", "end", "by", "past"}:
         raise ShipmillError(f"a goal row's facts are its ref, text, end, by and past, got {text[:80]!r}")
     try:
-        return GoalFacts(
-            ItemRef.parse(str(record["ref"]), goals=True), record["text"], record["end"], record["by"], record["past"]
-        )
-    except ValueError as exc:
+        ref, end = ItemRef.parse(str(record["ref"]), goals=True), goal_end_of(record["end"])
+        return GoalFacts(ref, record["text"], end, record["by"], record["past"])
+    except (ValueError, ShipmillError) as exc:
         raise ShipmillError(f"a goal row's facts are malformed: {exc}") from None
 
 

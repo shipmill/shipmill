@@ -15,7 +15,8 @@ from typing import Any
 
 from shipmill.domain import ShipmillError
 from shipmill.domain.label import BLOCKER
-from shipmill.lanes import Lane
+from shipmill.domain.lane import Lane
+from shipmill.domain.version import Part
 from shipmill.policy import environments, land_window, legacy, requires
 from shipmill.policy.agents import AgentsConfig, ProductConfig, read_agents
 from shipmill.policy.autonomy import AutonomyPolicy
@@ -45,7 +46,6 @@ from shipmill.policy.roadmap import RoadmapConfig
 from shipmill.policy.schedule import Freeze
 from shipmill.policy.table import Invalid, Table, UnknownKeys, branch_name, raw
 from shipmill.policy.trends import TrendsConfig
-from shipmill.version import Part
 
 KEYS = (
     requires.KEY,

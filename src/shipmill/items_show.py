@@ -683,9 +683,8 @@ def goal_facts(direction: product.Direction, repo: str, today: dt.date) -> tuple
     for item in direction.goals:
         form = item.form
         if isinstance(form, product.GoalForm):
-            end = None if form.end is None else str(form.end).removeprefix(". ")
             ref = ItemRef(repo, goal=str(item.id))
-            goals.append(model.GoalFacts(ref, item.text, end, form.by.text, form.by.past(today)))
+            goals.append(model.GoalFacts(ref, item.text, form.end, form.by.text, form.by.past(today)))
         elif isinstance(form, product.MeasureForm):
             measures.add(str(item.id))
     return tuple(goals), measures
