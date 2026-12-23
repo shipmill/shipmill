@@ -1,0 +1,170 @@
+"""#3299, D-223: an author's trust reads alike whichever token asks. GitHub computes
+`authorAssociation` for the token that reads it: an organization member whose membership is
+private reads MEMBER to an owner's token and NONE to the App's. Where the association reads NONE
+or CONTRIBUTOR, the repo's permission read decides (write, maintain or admin trusts), once per
+author per run, failing closed"""
+
+import datetime as dt
+import json
+import subprocess
+
+from shipmill import item_facts, veto
+from shipmill.doctor import TRUST_ROW, TrustRead, trust_check
+from shipmill.domain import author
+from shipmill.domain.author import Association, Author
+from shipmill.domain.state import trusts
+from shipmill.errors import ReleaseError
+from shipmill.forge import permission
+from shipmill.github import IssueComment
+
+AT = dt.datetime(2026, 12, 22, tzinfo=dt.UTC)
+
+
+class Repo:
+    """A stand-in gh for the permission read: each login's answer, and every command it ran"""
+
+    def __init__(self, answers: dict[str, subprocess.CompletedProcess[str]]) -> None:
+        self.answers = answers
+        self.ran: list[list[str]] = []
+
+    def __call__(self, cmd: list[str]) -> subprocess.CompletedProcess[str]:
+        self.ran.append(cmd)
+        login = cmd[2].split("/")[-2]
+        return self.answers.get(login.casefold(), refused(cmd, 404))
+
+
+def granted(level: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.CompletedProcess([], 0, json.dumps({"permission": level, "role_name": level}), "")
+
+
+def refused(cmd: list[str], status: int) -> subprocess.CompletedProcess[str]:
+    return subprocess.CompletedProcess(cmd, 1, "", f"gh: Forbidden (HTTP {status})")
+
+
+def test_3299_one_author_read_member_by_one_token_and_none_by_another_is_trusted_alike() -> None:
+    """The owner's token reads amy as MEMBER, the App's as NONE; with write access on the repo,
+    every reader trusts her alike: the domain rule, the triage read's, and the prose rule's"""
+    repo = Repo({"amy": granted("admin")})
+    with permission.reading("o/r", repo):
+        assert author.trusted("MEMBER", "amy")
+        assert author.trusted("NONE", "amy")
+        assert item_facts.trusted("amy", "MEMBER", None) == item_facts.trusted("amy", "NONE", None) is True
+        assert trusts(Author("amy", Association.MEMBER), None) == trusts(Author("amy", Association.NONE), None)
+        assert trusts(Author("amy", Association.NONE), None)
+        member = IssueComment("amy", False, "MEMBER", AT, "veto")
+        assert veto.by_person(member) == veto.by_person(IssueComment("amy", False, "NONE", AT, "veto")) is True
+    assert repo.ran == [["gh", "api", "repos/o/r/collaborators/amy/permission"]]
+
+
+def test_3299_write_and_maintain_trust_and_a_contributor_is_asked_too() -> None:
+    repo = Repo({"wes": granted("write"), "mia": granted("maintain")})
+    with permission.reading("o/r", repo):
+        assert author.trusted("NONE", "wes")
+        assert author.trusted("CONTRIBUTOR", "mia")
+
+
+def test_3299_an_outsider_with_read_or_none_stays_untrusted() -> None:
+    repo = Repo({"rita": granted("read"), "nora": granted("none"), "tess": granted("triage")})
+    with permission.reading("o/r", repo):
+        assert not author.trusted("NONE", "rita")
+        assert not author.trusted("CONTRIBUTOR", "nora")
+        assert not author.trusted("NONE", "tess")
+        assert not item_facts.trusted("rita", "NONE", None)
+        assert not trusts(Author("nora", Association.NONE), None)
+
+
+def test_3299_only_none_and_contributor_are_asked() -> None:
+    """A first-time contributor, a first timer and a mannequin are never asked: only an
+    association GitHub gives a hidden member is lifted"""
+    repo = Repo({"fay": granted("admin")})
+    with permission.reading("o/r", repo):
+        for association in ("FIRST_TIME_CONTRIBUTOR", "FIRST_TIMER", "MANNEQUIN"):
+            assert not author.trusted(association, "fay")
+    assert repo.ran == []
+
+
+def test_3299_the_permission_is_read_once_per_author_per_run() -> None:
+    repo = Repo({"amy": granted("admin"), "rita": granted("read")})
+    with permission.reading("o/r", repo) as read:
+        for _ in range(3):
+            assert author.trusted("NONE", "amy")
+            assert author.trusted("NONE", "AMY")  # GitHub logins ignore case
+            assert not author.trusted("NONE", "rita")
+        assert read.asked() == 2
+    assert len(repo.ran) == 2
+    with permission.reading("o/r", repo):  # the next run reads again
+        assert author.trusted("NONE", "amy")
+    assert len(repo.ran) == 3
+
+
+def test_3299_a_bot_a_deleted_account_and_no_login_are_never_asked() -> None:
+    repo = Repo({"dependabot[bot]": granted("admin"), "ghost": granted("admin"), "app": granted("admin")})
+    with permission.reading("o/r", repo):
+        assert not author.trusted("NONE", "dependabot[bot]")
+        assert not author.trusted("CONTRIBUTOR", "app", bot=True)
+        assert not author.trusted("NONE", "ghost")
+        assert not author.trusted("NONE", None)
+        assert not author.trusted("NONE", "not a login")
+        assert not veto.by_person(IssueComment("app", True, "NONE", AT, "veto"))
+    assert repo.ran == []
+
+
+def test_3299_a_refused_permission_read_falls_back_to_untrusted() -> None:
+    """403, 404, an error running gh, an answer that isn't JSON, and a value GitHub doesn't
+    document: each is untrusted, never trusted, and a refusal is named for doctor"""
+
+    def broken(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+        raise OSError("gh: not found")
+
+    answers = {
+        "fay": refused([], 403),
+        "gus": subprocess.CompletedProcess([], 0, "<html>", ""),
+        "hal": subprocess.CompletedProcess([], 0, json.dumps({"permission": "superuser"}), ""),
+        "ida": subprocess.CompletedProcess([], 0, json.dumps(["admin"]), ""),
+    }
+    repo = Repo(answers)
+    with permission.reading("o/r", repo) as read:
+        for login in ("fay", "gus", "hal", "ida", "jon"):  # jon: 404
+            assert not author.trusted("NONE", login)
+        assert set(read.refused) == {"fay", "jon"}
+    with permission.reading("o/r", broken) as read:
+        assert not author.trusted("NONE", "amy")
+        assert read.refused == {"amy": None}
+
+
+def test_3299_a_reader_with_no_run_reads_the_association_alone() -> None:
+    """Where no run entered a permission read (a test, a read from the cache alone), nothing is
+    asked and an outsider by association stays untrusted, as before"""
+    assert author.trusted("OWNER", "amy")
+    assert not author.trusted("NONE", "amy")
+    assert not item_facts.trusted("amy", "NONE", None)
+    assert author.trusted("NONE", "amy", permission=lambda login: "admin")
+
+
+def test_3299_the_app_and_the_bot_login_keep_their_rule() -> None:
+    """The --bot-login is trusted by its login, never by the permission read (D-62)"""
+    repo = Repo({})
+    with permission.reading("o/r", repo):
+        assert item_facts.trusted("shipmill-app[bot]", "NONE", "shipmill-app[bot]")
+        assert not item_facts.trusted("other-app[bot]", "NONE", "shipmill-app[bot]")
+    assert repo.ran == []
+
+
+def test_3299_doctor_names_a_writer_the_apps_token_cant_read_with_the_workaround() -> None:
+    def refusing(app_id: int, repo: str) -> TrustRead:
+        return TrustRead("amy", 403)
+
+    found = trust_check(7, "o/r", refusing)
+    assert found is not None and found.status == "WARN" and found.name == TRUST_ROW
+    assert "@amy" in found.detail and "o/r" in found.detail and "403" in found.detail
+    assert "direct collaborator" in found.detail and "membership public" in found.detail
+
+    passed = trust_check(7, "o/r", lambda app_id, repo: TrustRead("amy", 200))
+    assert passed is not None and passed.status == "PASS"
+    assert trust_check(7, "o/r", lambda app_id, repo: None) is None
+
+    def failing(app_id: int, repo: str) -> TrustRead:
+        raise ReleaseError("GitHub is out of reach")
+
+    unchecked = trust_check(7, "o/r", failing)
+    assert unchecked is not None and unchecked.status == "WARN" and "out of reach" in unchecked.detail
