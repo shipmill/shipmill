@@ -31,7 +31,7 @@ from .test_gate import NO_PRUNE, FakeClaude, bg, host
 from .test_gate_headless import STARTED
 from .test_gate_live_launches import MINUTE, NEWEST, OTHER, holder, launch, running, until
 from .test_gate_precheck import Forge, prechecker
-from .test_gate_walk import DECIDED, INCIDENT, NEEDS_PR, NOW, PRS, REPO, Source, cfg
+from .test_gate_walk import DECIDED, INCIDENT, LAND_DUE, NEEDS_PR, NOW, PRS, REPO, Source, cfg
 from .test_sandbox_launch import checkout
 
 # the fixture, imported for the tests below: a clone with a commit, since each launch above
@@ -279,6 +279,60 @@ def test_s116_7_the_live_sessions_hand_records_no_end_while_it_runs(checkout: Gi
     tick(checkout, Source({6: [NEEDS_PR]}), headless(2), started=running(NEWEST))
 
     assert hands(checkout)["ISSUES NEW #842"] == Hand(str(NEWEST), NOW - 20 * MINUTE)  # no end: its log has none yet
+
+
+# #3383: LAND_DUE names its pull request by its subject, `#5`, and is held as a PRS_OPEN row's is
+PRS_FIVE = Finding("PRS_OPEN", REPO, "#5", True, (), "land")
+
+
+@pytest.mark.parametrize("by", ["hand", "claim"])
+def test_s116_7_the_queues_head_a_live_session_holds_is_never_handed_as_land_due(checkout: Git, by: str) -> None:
+    claims = Claimed(holder(NEWEST), (5,), until(30).value) if by == "claim" else None
+    one_live(checkout, checkout.root.absolute(), claims=claims)
+    if by == "hand":
+        Handed({"PRS_OPEN #5": Hand(str(NEWEST), NOW - 20 * MINUTE)}).save(state_of(checkout) / HANDED)
+    claude = FakeClaude()
+
+    decision, launched = tick(checkout, Source({3: [LAND_DUE]}), headless(2), started=running(NEWEST), claude=claude)
+
+    assert (decision.action, launched) == (Action.UNCHANGED, None) and not claude.started
+    first = f"every item was handed; the first, {LAND_DUE.brief()} (tier 3), went to session {NEWEST};"
+    assert decision.reason.startswith(first)
+
+
+def test_s116_7_the_pull_request_a_live_land_due_session_lands_is_never_handed_as_prs_open(checkout: Git) -> None:
+    hub, claude = FakeHub(), FakeClaude()
+
+    def alive(pid: int) -> str:
+        return STARTED
+
+    _, launched = tick(checkout, Source({3: [LAND_DUE]}), headless(2), started=alive, claude=claude, hub=hub)
+    assert launched == str(FIRST)
+
+    source = Source({3: [PRS_FIVE]}, signature="its queued label came off")
+    decision, again = tick(
+        checkout,
+        source,
+        headless(2),
+        started=alive,
+        claude=claude,
+        hub=hub,
+        now=NOW + 5 * MINUTE,
+        new_session=ids(SECOND),
+    )
+
+    assert (decision.action, again) == (Action.UNCHANGED, None) and len(claude.started) == 1
+    assert f"went to session {FIRST}" in decision.reason
+
+
+def test_s116_8_one_walk_hands_a_pull_request_once_as_land_due_or_prs_open(checkout: Git) -> None:
+    claude = FakeClaude()
+    source = Source({3: [LAND_DUE, PRS_FIVE]})
+
+    decision, _ = tick(checkout, source, headless(3), started=lambda pid: STARTED, claude=claude)
+
+    assert decision.action is Action.LAUNCH and decision.work == (LAND_DUE,)
+    assert len(claude.started) == 1
 
 
 # -- S-116-8: the walk holds room items; one session each, in walk order, claimed and recorded first
