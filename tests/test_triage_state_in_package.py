@@ -14,7 +14,8 @@ from types import ModuleType
 
 import pytest
 
-from shipmill import answer, asking, decision_label, item_rules, pool, script_commands, triage_states, walk
+from shipmill import answer, asking, decision_label, pool, script_commands, triage_states, walk
+from shipmill.domain import item_rules
 from shipmill.state import triage as package
 
 from . import source_tree
@@ -49,7 +50,7 @@ def test_s148_5_the_logic_is_in_the_package_and_the_script_is_the_guard_and_the_
     assert Path(inspect.getfile(package.main)) == SRC
     for name in ("main", "print_states", "fetch", "retro_module"):
         assert inspect.isfunction(getattr(package, name)) and getattr(package, name).__module__ == package.__name__
-    for name in ("classify_open", "held_by", "question"):  # #3114: the rules, a model module the read imports
+    for name in ("held_by", "question"):  # #3114: the rules, a model module the read imports
         assert inspect.isfunction(getattr(package, name)) and getattr(package, name).__module__ == item_rules.__name__
     text = SCRIPT.read_text(encoding="utf-8")
     tree = ast.parse(text, feature_version=(3, 10))

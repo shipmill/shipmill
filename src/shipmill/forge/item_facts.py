@@ -9,22 +9,18 @@ and exits nothing: a read it can't take raises a ShipmillError, and a page of ol
 read through the GraphQL runner its caller passes in (complete_thread's graphql).
 
 Spec 166 (S-1, build 8) lifted it into `forge/` as it was; `item_facts.py` imports each name
-back. Its domain names come from `domain/`, and the per-kind readers of the marks an item's facts
-carry (`command_marks`, `item_marks`, `thread_marks`, `readings`) are old modules it reads
-through `ALLOWED`, until each moves with its family (4.1, 4.2). S-8 dropped `issue_facts`' and
+back. Spec 169 slice 4 moved what the triage rules read of an item's text and people to
+`domain/item_text.py`, whose names it imports back. S-8 dropped `issue_facts`' and
 `pull_facts`' unused `marker` parameter.
 """
 
-import datetime as dt
 import json
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
 from typing import Any
 
-from shipmill import command_marks, item_marks, readings, thread_marks
 from shipmill.domain import author as authors
-from shipmill.domain.author import Association, Author, app_of
-from shipmill.domain.codec import AGENT_LINE, CommentRef, Malformed, Marker, parse
+from shipmill.domain.author import app_of
+from shipmill.domain.codec import CommentRef
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import LOGIN
 from shipmill.domain.item import (
@@ -39,8 +35,54 @@ from shipmill.domain.item import (
     Rollup,
     TextFacts,
 )
+from shipmill.domain.item_text import AGENT_MARKER as AGENT_MARKER
+from shipmill.domain.item_text import ANY_APP as ANY_APP
+from shipmill.domain.item_text import GHOST as GHOST
+from shipmill.domain.item_text import HUMAN_LABEL as HUMAN_LABEL
+from shipmill.domain.item_text import MAINTAINER as MAINTAINER
+from shipmill.domain.item_text import ROLE_PREFIX as ROLE_PREFIX
+from shipmill.domain.item_text import UTC as UTC
+from shipmill.domain.item_text import Parent as Parent
+from shipmill.domain.item_text import Person as Person
+from shipmill.domain.item_text import Ref as Ref
+from shipmill.domain.item_text import _by_bot as _by_bot
+from shipmill.domain.item_text import app_texts as app_texts
+from shipmill.domain.item_text import author_of as author_of
+from shipmill.domain.item_text import body_depends as body_depends
+from shipmill.domain.item_text import by_agent as by_agent
+from shipmill.domain.item_text import by_trusted as by_trusted
+from shipmill.domain.item_text import comment_id as comment_id
+from shipmill.domain.item_text import covers_part as covers_part
+from shipmill.domain.item_text import dig as dig
+from shipmill.domain.item_text import edited_at as edited_at
+from shipmill.domain.item_text import fold as fold
+from shipmill.domain.item_text import held_items as held_items
+from shipmill.domain.item_text import holding_waits as holding_waits
+from shipmill.domain.item_text import issue_labels as issue_labels
+from shipmill.domain.item_text import issue_waits as issue_waits
+from shipmill.domain.item_text import item_depends as item_depends
+from shipmill.domain.item_text import label_roles as label_roles
+from shipmill.domain.item_text import labels_assignee_note as labels_assignee_note
+from shipmill.domain.item_text import login as login
+from shipmill.domain.item_text import loose_labels as loose_labels
+from shipmill.domain.item_text import opening_kind as opening_kind
+from shipmill.domain.item_text import opens_as as opens_as
+from shipmill.domain.item_text import own_body as own_body
+from shipmill.domain.item_text import own_text as own_text
+from shipmill.domain.item_text import own_waits as own_waits
+from shipmill.domain.item_text import person_facts as person_facts
+from shipmill.domain.item_text import recorded_depends as recorded_depends
+from shipmill.domain.item_text import ref_of as ref_of
+from shipmill.domain.item_text import remark as remark
+from shipmill.domain.item_text import said as said
+from shipmill.domain.item_text import same_login as same_login
+from shipmill.domain.item_text import spec_for as spec_for
+from shipmill.domain.item_text import text_marks as text_marks
+from shipmill.domain.item_text import timeline_pulls as timeline_pulls
+from shipmill.domain.item_text import timestamp as timestamp
+from shipmill.domain.item_text import trusted as trusted
+from shipmill.domain.item_text import whole_thread as whole_thread
 from shipmill.domain.kind import Kind
-from shipmill.domain.label import HUMAN, ROLE, TEXT_WAIT, LabelName, Labels
 from shipmill.domain.reference import ItemRef
 
 # An open PR's isDraft, author, and labels tell the App's own draft (D-67, #914) from other work;
@@ -100,9 +142,6 @@ def accepted_fields(native: bool) -> str:
     return ACCEPTED + (" " + BLOCKING if native else "")
 
 
-UTC = dt.UTC
-
-
 def issue_fields(native: bool, accepted: bool = True) -> str:
     """An open issue's own fields, as open_issue_fields' nodes and a numbered read (spec 103)
     ask for them; updatedAt is what the patched tier 6 read keeps of it, and lastEditedAt when
@@ -133,103 +172,9 @@ def issue_fields(native: bool, accepted: bool = True) -> str:
 COMMENTS_CAP = 50  # comments(last: 50) in OPEN_ISSUE
 
 
-# An agent's record (spec 050, D-62): `shipmill gh` adds this line to every body it writes, so
-# a body carrying it on any line, stripped, is never a person's reply or veto
-AGENT_MARKER = AGENT_LINE
-GHOST = "ghost"  # the login GitHub gives a deleted account, and login() a null author
-
-
 # The author associations whose comment answers a question, and whose issue an unattended
 # session works on (D-16); CONTRIBUTOR, FIRST_TIMER, NONE, and the rest never count
 TRUSTED = authors.TRUSTED  # D-16; an association outside it may still be trusted by write access (D-223)
-
-
-# A person's item (spec 017): its assignees do it, a hand-off comment tells them it is
-# their turn, and a verified comment records that a session checked a close by hand
-HUMAN_LABEL = HUMAN
-# A role's item (spec 036): labelled role:<name>, a person's item exactly as a human one,
-# which counts as role:maintainer. --role NAME=FILLER,... gives each role's fillers, already
-# resolved: a role name, a GitHub user login, or a team as @<org>/<team-slug>
-ROLE_PREFIX = ROLE
-MAINTAINER = "maintainer"
-
-
-def issue_labels(node: Mapping[str, Any]) -> Labels:
-    """Spec 151: an issue's or pull request's labels as GitHub spells them, each compared by
-    `LabelName`, case-blind, as GitHub compares a label's name"""
-    return Labels.of(str(n["name"]) for n in node["labels"]["nodes"])
-
-
-def loose_labels(nodes: object) -> Labels:
-    """issue_labels read without failing: the label nodes' names that are non-empty strings,
-    none from an answer of another shape"""
-    if not isinstance(nodes, list):
-        return Labels()
-    return Labels.of(n["name"] for n in nodes if isinstance(n, dict) and isinstance(n.get("name"), str) and n["name"])
-
-
-def label_roles(labels: Labels) -> list[str]:
-    """item_roles over an item's labels (#2922)"""
-    found: list[str] = []
-    for label in labels:
-        if label == LabelName(HUMAN_LABEL):
-            role = MAINTAINER
-        elif label.starts(ROLE_PREFIX):
-            role = label.key[len(ROLE_PREFIX) :]
-        else:
-            continue
-        if role not in found:
-            found.append(role)
-    return found
-
-
-def own_body(node: Mapping[str, Any], bot_login: str | None) -> bool:
-    """D-62: whether an item's body is shipmill's own: it carries the agent marker, and where the
-    --bot-login names the App, the App wrote it (a node read without its author by the marker
-    alone)"""
-    body = str(node.get("body") or "")
-    if "authorAssociation" not in node and node.get("author") is None:
-        return by_agent(body)
-    return own_text(body, author_of(node), app_of(bot_login))
-
-
-def covers_part(pr: Mapping[str, Any], number: int, bot_login: str | None) -> bool:
-    """Whether a pull request covers part of the issue (#1678, spec 160 E1): shipmill's own body
-    (own_body) by the `item part_of=` pair opening it, as `shipmill pr open --part-of` writes it; a
-    person's by the `read part_of=` reading bound to it (readings.node_reading). A `Part of #N` line
-    counts for nothing in either. A timeline read gives a linked pull request's body without its
-    comments, so a person's binds none there"""
-    if own_body(pr, bot_login):
-        return item_marks.part_of(str(pr.get("body") or "")) == number
-    reading = readings.node_reading(pr, item_marks.HOME, bot_login)
-    named = None if reading is None else reading.values.get("part_of")
-    return isinstance(named, ItemRef) and named.repo == item_marks.HOME and named.number == number
-
-
-def spec_for(body: str) -> tuple[str | None, int] | None:
-    """The issue a pull request's body is the spec for, its owner/repo (None for a plain #N) and
-    number: shipmill's own body (D-62) by the `item spec_for=` pair that opens it, as spec open
-    writes it; a person's `Spec for #N` line counts for nothing (spec 160). A person's spec pull
-    request is one by its `read spec_for=` reading, which pr_gate.py reads from its thread; the
-    timeline read gives a linked pull request's body without its comments, so none here"""
-    return item_marks.spec_for(body) if item_marks.signed(body) else None
-
-
-def timeline_pulls(issue: Mapping[str, Any]) -> list[tuple[dict[str, Any], bool, bool]]:
-    """The pull requests of the repo an issue's timeline links, each node's with whether a
-    cross-reference gave it (a ConnectedEvent's subject, linked by hand, is none) and whether
-    GitHub says it will close the issue (willCloseTarget)"""
-    found = []
-    for node in issue["timelineItems"]["nodes"]:
-        if "subject" in node:
-            pr, cross = node["subject"] or {}, False
-        elif "source" in node and not node.get("isCrossRepository"):
-            pr, cross = node["source"] or {}, True
-        else:
-            continue
-        if "number" in pr:
-            found.append((pr, cross, bool(node.get("willCloseTarget"))))
-    return found
 
 
 def linked_pulls(issue: Mapping[str, Any], repo: tuple[str, str], bot_login: str | None) -> tuple[LinkedPull, ...]:
@@ -264,40 +209,6 @@ def linked_pulls(issue: Mapping[str, Any], repo: tuple[str, str], bot_login: str
             if pr.get(field):
                 was[key] = str(pr[field])
     return tuple(LinkedPull(n, **seen[n]) for n in sorted(seen))
-
-
-def said(node: Mapping[str, Any]) -> command_marks.Said:
-    """One comment node as the hold read takes it: its text, and the databaseId, author and times
-    a reading binds to, where the read gave them"""
-    created = node.get("createdAt")
-    return command_marks.Said(
-        str(node.get("body") or ""),
-        author_of(node) if node.get("author") is not None or "authorAssociation" in node else None,
-        comment_id(node),
-        None if not created else timestamp(str(created)).astimezone(UTC),
-        edited_at(node),
-    )
-
-
-def body_depends(node: Mapping[str, Any], repo: tuple[str, str], bot_login: str | None) -> list[Ref]:
-    """S-160-23: the items an item's body says it depends on beyond what the forge holds: shipmill's
-    own body (own_body, D-62) by the `item depends=` pair that opens it, which `chains.py link`
-    writes where the forge can't hold the blocked-by relation; a person's body by the
-    `read depends=` reading bound to it (readings.node_reading). A plain #N is one of repo's own,
-    each once in order. A `Depends on` line counts for nothing, and a pair pasted into a person's
-    body holds nothing. A node read without its comments binds no reading, so a person's body
-    names none then, and neither does a body whose author the model refuses (#2915:
-    readable_facts, the issue gated by its text)"""
-    if own_body(node, bot_login):
-        return list(dict.fromkeys(ref_of(r) for r in item_marks.depends(str(node.get("body") or ""), "/".join(repo))))
-    whole_thread(node, repo)  # the readings comment may be among the comments the read left out
-    try:
-        reading = readings.node_reading(node, "/".join(repo), bot_login)
-    except ShipmillError:
-        return []
-    named = () if reading is None else reading.values.get("depends", ())
-    refs = named if isinstance(named, tuple) else ()
-    return list(dict.fromkeys(ref_of(r) for r in refs if isinstance(r, ItemRef)))
 
 
 # S-160-23: an item's fields item_depends reads: what tells shipmill's own body from a person's and
@@ -407,41 +318,6 @@ def complete_relations(item: dict[str, Any], repo: tuple[str, str], graphql: Thr
             items["pageInfo"] = info
 
 
-def whole_thread(item: Mapping[str, Any], repo: tuple[str, str]) -> None:
-    """Spec 160 (#2960): an item whose read left older comments out (`pageInfo.hasPreviousPage`)
-    is no input to a state reader: each read that asks for WINDOW_INFO completes the thread first
-    (complete_thread), so this guard fails only a read that forgot to, never a long thread"""
-    if dig(item, "comments", "pageInfo", "hasPreviousPage") is True:
-        raise ShipmillError(
-            f"{'/'.join(repo)}#{item.get('number')}: its read holds only its newest comments, and its"
-            " state is read from its whole thread (its readings comment, its waits-on pairs);"
-            " complete_thread pages them back first"
-        )
-
-
-def own_waits(
-    item: Mapping[str, Any], repo: tuple[str, str], bot_login: str | None, trusted_only: bool = False
-) -> list[tuple[Mapping[str, Any], command_marks.WaitMark]]:
-    """S-160-23: each comment of shipmill's own (D-62) on an item that a `waits-on` pair opens,
-    oldest first, with its pair; with trusted_only, a trusted author's alone (D-16, #2478),
-    filtered before the newest is taken, so an outsider's pasted pair can't displace the wait. On
-    a pull request the newest is its wait (pull_depends), and `chains.py unlink` deletes them all
-    to take it up; on an issue each one without `turn` holds its item (item_depends), and unlink
-    deletes those naming the item it takes off"""
-    whole_thread(item, repo)
-    app = app_of(bot_login)
-    found: list[tuple[Mapping[str, Any], command_marks.WaitMark]] = []
-    for node in item["comments"]["nodes"]:
-        # the pair first: a comment that opens with none is no wait, whoever wrote it, so an
-        # author the model refuses on it (#2915) leaves the issue read by its text
-        wait = command_marks.waits_on(str(node.get("body") or ""), "/".join(repo))
-        if wait is None or not said(node).own(app):
-            continue
-        if not trusted_only or by_trusted(dict(node), bot_login):
-            found.append((node, wait))
-    return found
-
-
 def pull_depends(
     pull: Mapping[str, Any], repo: tuple[str, str], bot_login: str | None, trusted_only: bool = False
 ) -> list[Ref]:
@@ -461,242 +337,6 @@ def pull_depends(
         found.append(ref_of(waits[-1][1].item))
     own = fold((*repo, int(pull["number"])))
     return list(dict.fromkeys(r for r in found if fold(r) != own))
-
-
-# D-62 where the App is set but the reader doesn't know its login (doctor, or `chains.py link`
-# without --bot-login): a login no account has, so no text matches it by login; app_texts reads it
-ANY_APP = "(the App)[bot]"
-
-
-def _by_bot(node: Mapping[str, Any]) -> bool:
-    author = node.get("author")
-    return isinstance(author, Mapping) and author.get("__typename") == "Bot"
-
-
-def app_texts(node: Mapping[str, Any], bot_login: str | None) -> tuple[Mapping[str, Any], str | None]:
-    """D-62, failing closed: with bot_login ANY_APP, the node with a Bot's texts alone, its other
-    comments dropped and a body a Bot didn't write emptied, read then as without an App (the agent
-    marker alone), so a person's pasted pair or waits-on comment holds nothing, since no person
-    writes as a Bot; any other bot_login, the node and the login as they are"""
-    if bot_login != ANY_APP:
-        return node, bot_login
-    found = dict(node)
-    comments = node.get("comments")
-    if isinstance(comments, Mapping):
-        found["comments"] = {**comments, "nodes": [c for c in comments.get("nodes") or [] if _by_bot(c)]}
-    if not _by_bot(node):
-        found["body"] = ""
-    return found, None
-
-
-def issue_waits(
-    issue: Mapping[str, Any], repo: tuple[str, str], bot_login: str | None
-) -> list[tuple[Mapping[str, Any], command_marks.WaitMark]]:
-    """S-160-23, D-62, D-16: the waits-on comments that record an issue's waits, oldest first, as
-    every reader and `chains.py link` count them: shipmill's own (own_waits: the App's where
-    bot_login names it; ANY_APP a Bot's, app_texts; with no login the agent marker) and by a
-    trusted author (by_trusted: the --bot-login, or an OWNER, MEMBER or COLLABORATOR) or, read
-    with no login, a Bot, since no person writes as one; so an outsider's pasted pair records
-    nothing, and where a login is given it alone, not any Bot, is the App"""
-    texts, login = app_texts(issue, bot_login)
-    unknown = login is None  # no login given, or ANY_APP, whose texts app_texts kept are a Bot's
-    return [(c, w) for c, w in own_waits(texts, repo, login) if by_trusted(dict(c), login) or (unknown and _by_bot(c))]
-
-
-def item_depends(issue: Mapping[str, Any], repo: tuple[str, str], bot_login: str | None) -> list[Ref]:
-    """S-160-23: the items an issue depends on beyond what its blocked-by relations hold, where the
-    forge refused one or the issue waits on a pull request: the `item depends=` pair that opens
-    shipmill's own body (D-62, read with bot_login; ANY_APP a Bot's body, app_texts), or a
-    person's reading's `depends=` (body_depends), and each item whose newest `waits-on` pair among
-    the comments that record a wait (issue_waits) holds it (holding_waits), as `chains.py link`
-    posts one per item through `shipmill wait` on a person's issue. A `Depends on #N` line, an
-    outsider's pasted pair, and, with the App set, a pair pasted into a person's body count for
-    nothing. A plain #N is one of repo's own, each item once in order, the issue itself none. The
-    node carries its body's author, createdAt and lastEditedAt and its comments (PULL_DEPENDS)"""
-    texts, login = app_texts(issue, bot_login)
-    found = body_depends(texts, repo, login)
-    found.extend(ref_of(item) for item in holding_waits(issue_waits(issue, repo, bot_login)))
-    own = fold((*repo, int(issue["number"])))
-    return list(dict.fromkeys(r for r in found if fold(r) != own))
-
-
-def holding_waits(waits: Sequence[tuple[Mapping[str, Any], command_marks.WaitMark]]) -> list[ItemRef]:
-    """S-160-23: the items an issue's waits-on pairs (own_waits, oldest first) hold it on: each
-    item's newest pair, where it has no `turn`, as pull_depends judges a pull request's one wait;
-    in the order each item was first named"""
-    return held_items([wait for _, wait in waits])
-
-
-def held_items(waits: Sequence[command_marks.WaitMark]) -> list[ItemRef]:
-    """holding_waits over the pairs alone, as an issue's facts hold them (recorded_facts)"""
-    newest: dict[tuple[str, str, int], command_marks.WaitMark] = {}
-    for wait in waits:
-        newest[fold(ref_of(wait.item))] = wait  # a later pair on the item replaces an earlier one
-    order = list(dict.fromkeys(fold(ref_of(w.item)) for w in waits))
-    return [newest[key].item for key in order if newest[key].holds]
-
-
-def recorded_depends(issue: Mapping[str, Any], repo: tuple[str, str], bot_login: str | None) -> list[Ref]:
-    """S-160-23, S-041-23: what records an issue's wait beyond its relations, for HOLD_UNLINKED and
-    the issue's facts: its body's (body_depends), and its own waits-on comments (item_depends)
-    only while it carries `text-wait`, which `chains.py link` adds with the comment it posts where
-    the forge refused the relation (spec 126). A `shipmill wait` hold whose link never ran is the
-    same comment with no label: it is the hold to link, not its record. A node read without its
-    labels reads by its body alone"""
-    labels = (issue.get("labels") or {}).get("nodes")
-    if isinstance(labels, list) and TEXT_WAIT in loose_labels(labels):
-        return item_depends(issue, repo, bot_login)
-    own = fold((*repo, int(issue["number"])))
-    return [r for r in body_depends(issue, repo, bot_login) if fold(r) != own]
-
-
-def dig(value: Any, *keys: str) -> Any:
-    """``value[k1][k2]...``, or None where a step isn't a dict holding the key"""
-    for key in keys:
-        if not isinstance(value, dict) or key not in value:
-            return None
-        value = value[key]
-    return value
-
-
-Ref = tuple[str, str, int]
-
-
-def ref_of(ref: ItemRef) -> Ref:
-    """An item reference as the triage read spells one, (owner, name, number)"""
-    owner, name = ref.repo.split("/")
-    return owner, name, ref.number
-
-
-def fold(ref: Ref) -> Ref:
-    """GitHub owner and repo names ignore case: O/R#3 and o/r#3 are one issue"""
-    return (ref[0].lower(), ref[1].lower(), ref[2])
-
-
-def timestamp(text: str) -> dt.datetime:
-    """A GitHub ISO 8601 time; tagger dates carry an offset, comment dates a "Z", which
-    fromisoformat rejects before Python 3.11; one without a timezone or not ISO 8601 raises a
-    ShipmillError (the triage read's own timestamp turns it into its exit 2)"""
-    try:
-        moment = dt.datetime.fromisoformat(text.replace("Z", "+00:00"))
-    except ValueError:
-        moment = None
-    if moment is None or moment.tzinfo is None:
-        raise ShipmillError(f"gh returned a time without a timezone or not ISO 8601: {text!r}")
-    return moment
-
-
-def login(author: dict[str, Any] | None) -> str:
-    """An author's login as REST and --bot-login spell it: a Bot's with "[bot]", a deleted
-    account's as ghost"""
-    if not author:
-        return GHOST
-    name = str(author.get("login") or GHOST)
-    if author.get("__typename") == "Bot" and not name.endswith("[bot]"):
-        name += "[bot]"
-    return name
-
-
-def same_login(a: str, b: str) -> bool:
-    return a.lower() == b.lower()  # GitHub logins ignore case
-
-
-def by_agent(body: str) -> bool:
-    """Whether a body carries the agent marker (spec 050): any line, stripped, is
-    <!-- shipmill:agent --> or the marker with attributes after a space"""
-    return any(AGENT_MARKER.fullmatch(line.strip()) for line in body.splitlines())
-
-
-def trusted(author: str, association: str, bot_login: str | None) -> bool:
-    """D-16: an OWNER, MEMBER, or COLLABORATOR, or the sessions' own bot; D-223: or a person with
-    write access whose association reads NONE or CONTRIBUTOR to the token that read it"""
-    if bot_login is not None and same_login(author, bot_login):
-        return True
-    return authors.trusted(association, author)
-
-
-def by_trusted(comment: dict[str, Any], bot_login: str | None) -> bool:
-    """A comment by an OWNER, MEMBER, or COLLABORATOR, or by the --bot-login (D-16): the
-    only authors whose hand-off or verified marker counts"""
-    return trusted(login(comment.get("author")), str(comment.get("authorAssociation") or "NONE"), bot_login)
-
-
-def opening_kind(remark: Remark) -> str | None:
-    """The kind of the marker whose pair opens a comment, which says what the comment is; None
-    for a person's comment, a plain one, or one whose opening pair is malformed"""
-    found = remark.opening
-    return None if found is None else found.kind
-
-
-def opens_as(remark: Remark, kind: str) -> bool:
-    """Whether a comment's opening pair is a well-formed marker of kind"""
-    return opening_kind(remark) == kind
-
-
-def author_of(node: Mapping[str, Any]) -> Author:
-    """Spec 158: who wrote a node, its login as login() spells it, its association, and whether
-    GitHub gave it as a Bot; an association GitHub doesn't give is refused"""
-    association = str(node.get("authorAssociation") or "NONE")
-    author = node.get("author") or {}
-    try:
-        return Author(login(author), Association(association), author.get("__typename") == "Bot")
-    except ValueError as error:
-        raise ShipmillError(f"an author association GitHub doesn't give: {association!r}") from error
-
-
-def remark(comment: Mapping[str, Any], repo: tuple[str, str], app: str | None = None) -> Remark:
-    """Spec 158, S-160-18: one comment as this read gives it: its native facts, whether it is
-    shipmill's own and its markers, as the codec parses them, never its text. D-62: where the App
-    is set (``app``, its login), a comment carrying the agent marker by anyone else is a person's,
-    its pairs none, so a person who pastes the agent line counts for nothing as shipmill"""
-    body = str(comment.get("body") or "")
-    author = author_of(comment)
-    at = timestamp(str(comment.get("createdAt"))).astimezone(UTC)
-    marks, malformed = text_marks(body, author, at, repo, app)
-    return Remark(
-        author,
-        at,
-        own_text(body, author, app),  # #2915: the marker on a line of its own, by the App where set (D-62)
-        comment_id(comment),
-        edited_at(comment),
-        marks,
-        malformed,
-    )
-
-
-def own_text(body: str, author: Author, app: str | None) -> bool:
-    """D-62: whether a text is shipmill's own: it carries the agent marker on a line of its own,
-    and where the App is set (``app``, its login), the App wrote it"""
-    return by_agent(body) and (app is None or author.login.lower() == app.lower())
-
-
-def text_marks(
-    body: str, author: Author, at: dt.datetime, repo: tuple[str, str], app: str | None = None
-) -> tuple[tuple[Marker, ...], tuple[Malformed, ...]]:
-    """Spec 160 part 3: a text's markers and malformed lines, as the codec parses them (S-160-6:
-    a text without the agent marker holds none; D-62: where the App is set, ``app``, a text by
-    anyone else holds none either)"""
-    found = parse(body, author, at, "/".join(repo), app=app)
-    return (
-        tuple(m for m in found if isinstance(m, Marker)),
-        tuple(m for m in found if isinstance(m, Malformed)),
-    )
-
-
-def comment_id(node: Mapping[str, Any]) -> int | None:
-    """A comment's databaseId; None where the read didn't ask for it"""
-    found = node.get("databaseId")
-    if found is None:
-        return None
-    if type(found) is not int or found < 1:
-        raise ShipmillError(f"a comment's databaseId is a whole number from 1, got {found!r}")
-    return found
-
-
-def edited_at(node: Mapping[str, Any]) -> dt.datetime | None:
-    """A text's lastEditedAt in UTC; None when never edited or not read"""
-    found = node.get("lastEditedAt")
-    return None if not found else timestamp(str(found)).astimezone(UTC)
 
 
 def body_facts(node: Mapping[str, Any], repo: tuple[str, str], app: str | None = None) -> TextFacts | None:
@@ -861,99 +501,4 @@ def pull_facts(pull: dict[str, Any], repo: tuple[str, str], bot_login: str | Non
         assignees=tuple(str(a["login"]) for a in pull["assignees"]["nodes"]),
         closed_as=None if open_ else Closed.MERGED if pull["state"] == "MERGED" else Closed.UNMERGED,
         body=body_facts(pull, repo, app_of(bot_login)),
-    )
-
-
-def labels_assignee_note(labels: Labels) -> str:
-    """no_assignee_note over an item's labels (#2922)"""
-    if HUMAN_LABEL in labels:
-        return "labelled human, no assignee"
-    shown = " ".join(label.key for label in labels.prefixed(ROLE_PREFIX))
-    return f"labelled {shown}, no assignee"
-
-
-@dataclass(frozen=True)
-class Parent:
-    """#2922: what the triage read gives of an issue's sub-issue parent beside its reference: its
-    state, when it closed, and its milestone's title, the parent's own facts, which the person
-    readings take as context (parent_read), as holds_facts takes its relations' states"""
-
-    state: str | None
-    closed_at: str | None
-    milestone: str | None
-
-
-@dataclass(frozen=True)
-class Person:
-    """#2922: what classify_open reads of a person's item (spec 017, spec 036) and of a build
-    issue's milestone (spec 022): its roles (item_roles), its assignees (a person's item's), NO_ASSIGNEE's note, the
-    OFF_MILESTONE note (off_milestone), STALE_HANDOFF's for a closed parent (stale_handoff), and
-    its comments' trusted hand-offs (each with its index and time), done reports (index and
-    author, done_report) and counted still-waits comments' times (still_waits). person_text reads
-    them from an issue's text, person_facts from its facts; tests/test_s158_triage_person.py
-    holds the two equal"""
-
-    roles: tuple[str, ...]
-    people: tuple[str, ...]
-    unassigned: str
-    missed: str | None
-    stale: str | None
-    handoffs: tuple[tuple[int, dt.datetime], ...]
-    done: tuple[tuple[int, str], ...]
-    still: tuple[dt.datetime, ...]
-
-    def waits_after(self, since: dt.datetime) -> bool:
-        """still_waits: a counted still-waits comment created after ``since``"""
-        return any(at > since for at in self.still)
-
-
-def person_facts(facts: ItemFacts, bot_login: str | None, parent: Parent | None) -> Person:
-    """#2922, S-158-6: Person from an issue's facts, reading no text; ``parent``, its parent's
-    state, close and milestone as the read gave them (parent_read), is None exactly when the
-    facts name no parent"""
-    if (parent is None) != (facts.parent is None):
-        given = "none" if parent is None else f"a parent ({parent.state or 'no state'})"
-        named = "none" if facts.parent is None else str(facts.parent)
-        raise ShipmillError(
-            f"{facts.ref}: its parent's read and its facts' parent disagree: "
-            f"the read gives {given}, the facts name {named}"
-        )
-    roles = label_roles(facts.labels)
-    people = facts.assignees if roles else ()
-    still = tuple(
-        r.at
-        for r in facts.comments
-        if opens_as(r, thread_marks.STILL_WAITS) and trusted(r.author.login, r.author.association.value, bot_login)
-    )
-    missed = stale = None
-    if facts.parent is not None and parent is not None:
-        if facts.parent.repo.lower() == facts.ref.repo.lower() and parent.milestone not in (None, facts.milestone):
-            where = f"milestone {facts.milestone}" if facts.milestone is not None else "no milestone"
-            missed = f"parent #{facts.parent.number} is in milestone {parent.milestone}, this is in {where}"
-        closed = parent.closed_at
-        waits = closed is not None and any(at > timestamp(closed) for at in still)
-        if parent.state == "CLOSED" and roles and not waits:
-            stale = f"parent {facts.parent} closed"
-
-    def counts(r: Remark) -> bool:
-        return trusted(r.author.login, r.author.association.value, bot_login)
-
-    read = readings.remark_readings(facts.comments, bot_login)
-
-    def done(r: Remark) -> bool:  # done_report over a remark: its reading's done=yes
-        return r.id is not None and readings.says(read.get(r.id), "done")
-
-    return Person(
-        tuple(roles),
-        people,
-        labels_assignee_note(facts.labels) if roles else "",
-        missed,
-        stale,
-        tuple((i, r.at) for i, r in enumerate(facts.comments) if opens_as(r, thread_marks.HANDOFF) and counts(r)),
-        tuple(
-            (i, r.author.login)
-            for i, r in enumerate(facts.comments)
-            if done(r) and (any(same_login(r.author.login, p) for p in people) or counts(r))
-        ),
-        still,
     )

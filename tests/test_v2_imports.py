@@ -24,35 +24,11 @@ LAYERS = ("domain", "ops", "policy", "forge", "store", "present", "commands", "v
 
 ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
     (
-        "shipmill.domain.triage_states",
-        "shipmill.item_rules",
-        (),
-        "the state table STATES with the triage rules (#3114), 3,473 lines importing a dozen old modules;"
-        " lifting it is the state readers' move. Removed by 4.1, the state readers",
-    ),
-    (
-        "shipmill.domain.triage_states",
-        "shipmill.state",
-        ("triage",),
-        "the triage read's script module, which triage_states registers for the skill scripts; cut when"
-        " the state readers move. Removed by 4.1, the state readers",
-    ),
-    (
         "shipmill.domain.watch_row",
         "shipmill.start",
         ("Start", "start_json"),
         "a watch row's start records (S-130-11), whose type and JSON are the start predicate's; removed when those"
         " two move into `domain`, 4.1",
-    ),
-    *(
-        (
-            "shipmill.forge.item_facts",
-            f"shipmill.{old}",
-            (),
-            "the per-kind readers of the marks an item's facts carry; each moves with the family that"
-            " writes its kind. Removed by 4.1 (readings) and 4.2 (the rest)",
-        )
-        for old in ("command_marks", "item_marks", "thread_marks", "readings")
     ),
     (
         "shipmill.forge.gh_call",
