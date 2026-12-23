@@ -762,6 +762,7 @@ from shipmill.item_rules import home_repo as home_repo
 from shipmill.item_rules import is_check as is_check
 from shipmill.item_rules import item_roles as item_roles
 from shipmill.item_rules import linked_prs as linked_prs
+from shipmill.item_rules import live as live
 from shipmill.item_rules import loops_of as loops_of
 from shipmill.item_rules import maintainers_of as maintainers_of
 from shipmill.item_rules import native_holds as native_holds
@@ -782,6 +783,8 @@ from shipmill.item_rules import read_state as read_state
 from shipmill.item_rules import recorded_facts as recorded_facts
 from shipmill.item_rules import ref_state as ref_state
 from shipmill.item_rules import relation_reads as relation_reads
+from shipmill.item_rules import relay_refused_to as relay_refused_to
+from shipmill.item_rules import relayed_after as relayed_after
 from shipmill.item_rules import resolve_roles as resolve_roles
 from shipmill.item_rules import reverts as reverts
 from shipmill.item_rules import settle as settle
@@ -3108,14 +3111,29 @@ def replies(comment: Comment, bot_login: str | None) -> bool:
     return by and not is_question(comment.body) and readings.answers(comment.read)
 
 
-def waits_on_decision(comments: Sequence[Comment], bot_login: str | None) -> bool:
-    """Whether a needs-decision item still waits; comments are oldest first. It waits until a
-    reply comes after its question; with no question at all, a person parked it, so it waits
-    too"""
-    asked = question(comments, bot_login)
+def answered(comments: Sequence[Comment], bot_login: str | None) -> str | None:
+    """Who answered an item's open question, or None while it waits; comments are oldest first,
+    each withdrawn question left out (live, D-182): the newest reply's author. After a
+    withdrawal, a counted relay answers too (D-93): the session that posted it took the label off,
+    so the label is back for the withdrawn question alone"""
+    kept = live(comments, bot_login)
+    asked = question(kept, bot_login)
     if asked is None:
-        return True
-    return not any(replies(c, bot_login) for c in comments[asked + 1 :])
+        return None
+    reply = next((c for c in reversed(kept[asked + 1 :]) if replies(c, bot_login)), None)
+    if reply is not None:
+        return reply.login
+    if bot_login is None or len(kept) == len(comments):
+        return None
+    relay = relayed_after(kept, bot_login, asked)
+    return relay[1] if relay is not None and relay_refused_to(kept, asked, relay[0]) is None else None
+
+
+def waits_on_decision(comments: Sequence[Comment], bot_login: str | None) -> bool:
+    """Whether a needs-decision item still waits; comments are oldest first. It waits until its
+    open question is answered (answered); with no question at all, a person parked it, so it
+    waits too"""
+    return answered(comments, bot_login) is None
 
 
 # every page of an item's comments through REST, one JSON array a line: its login, association, text,
@@ -3749,12 +3767,11 @@ def gated(
 def decision(comments: Sequence[Comment], bot_login: str | None) -> tuple[str, str]:
     """An item labelled needs-decision, open or closed (#2455): NEEDS_DECISION while its
     question waits on a reply (or it has no question), else DECIDED, by the newest reply"""
-    asked = question(comments, bot_login)
-    if waits_on_decision(comments, bot_login):
-        return "NEEDS_DECISION", "waits on a reply" if asked is not None else "labelled, no question"
-    # it no longer waits, so it has a question and a reply after it: the newest reply
-    reply = next(c for c in reversed(comments) if replies(c, bot_login))
-    return "DECIDED", f"answered by @{reply.login}"
+    by = answered(comments, bot_login)
+    if by is not None:
+        return "DECIDED", f"answered by @{by}"
+    asked = question(live(comments, bot_login), bot_login)
+    return "NEEDS_DECISION", "waits on a reply" if asked is not None else "labelled, no question"
 
 
 def closed_decision(

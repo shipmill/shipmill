@@ -2942,6 +2942,7 @@ def reply_time(comments: Comments, bot_login: str | None) -> dt.datetime | None:
     """S-122-4: the time of the first trusted reply (a person's, as triage_state.py's replies
     reads one) to a needs-decision item's newest question, from the comments NEEDS_DECISION
     already read; None when it has no such reply or its read gave no time"""
+    comments = item_rules.live(comments, bot_login)  # D-182: a withdrawn question is no question
     asked = item_rules.question(comments, bot_login)
     if asked is None:
         return None
