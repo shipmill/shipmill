@@ -28,21 +28,21 @@ What changes for a reader is the output's shape: one JSON object with `ok` and `
 command printed a bare list or text of its own (D-201), and each skill line or program that reads
 it changes in the same pull request.
 
-Adds: `src/shipmill/commands/entry.py`, `commands/entry.py`, `src/shipmill/views/`, `views/`, `views/base.py`, `domain/closing.py`, `domain/plan_section.py`, `domain/item_rules.py`, `domain/gate_records.py`, `policy/direction.py`, `src/shipmill/domain/closing.py`, `src/shipmill/domain/plan_section.py`, `src/shipmill/domain/item_rules.py`, `src/shipmill/domain/gate_records.py`, `src/shipmill/policy/direction.py`, `docs/v2-cases/`, `tests/test_v2_cases.py`, `View.exits`, `View.bare`, `View.stream`, `View.rows`, `ops.Failure`, `RuleReads`, `shipmill.commands.entry:run`, `_shipmill_guard.command`, `shipmill budget spend`, `budget spend`, `commands/state_triage.py`, `commands/state_watch.py`, `commands/budget_spend.py`, `views/state_triage.py`, D-224
+Adds: `src/shipmill/commands/entry.py`, `commands/entry.py`, `src/shipmill/views/`, `views/`, `views/base.py`, `domain/closing.py`, `domain/plan_section.py`, `domain/goal_plan.py`, `domain/item_rules.py`, `domain/gate_records.py`, `policy/direction.py`, `src/shipmill/domain/closing.py`, `src/shipmill/domain/plan_section.py`, `src/shipmill/domain/goal_plan.py`, `src/shipmill/domain/item_rules.py`, `src/shipmill/domain/gate_records.py`, `src/shipmill/policy/direction.py`, `docs/v2-cases/`, `tests/test_v2_cases.py`, `View.exits`, `View.bare`, `View.stream`, `View.rows`, `ops.Failure`, `RuleReads`, `shipmill.commands.entry:run`, `_shipmill_guard.command`, `shipmill budget spend`, `budget spend`, `commands/state_triage.py`, `commands/state_watch.py`, `commands/budget_spend.py`, `views/state_triage.py`, D-224
 
 ### 1. What moves, and what waits
 
 | Command | Old code, deleted by its move |
 |---|---|
 | `budget spend` | none: spec 155's S-155-13 and S-155-15, unbuilt |
-| `items show` | `items_show.py`, its blocks in `cli.py` |
+| `items show` | `items_show.py`, `item_graph.py`, its blocks in `cli.py` |
 | `state triage`, `state upstream`, `script shipped` | `state/triage.py`, `state/upstream.py`, `scripts/shipped.py` |
 | `state watch` | `state/watch.py` |
 | `state intake`, `script plans`, `product plans` | `state/intake.py`, `scripts/plans.py` |
 | `product show`, `product ids`, `decide levels`, `autonomy`, `window`, `roles`, `usage` | their blocks in `cli.py`, `roles.py` |
 | `status`, `script fleet`, `factory` | `status.py`, `triage_line.py`, `scripts/fleet.py`, `factory.py` |
 | `history`, `states` | `history.py`, `history_chart.py`, `state_counts.py` |
-| `script metrics`, `script trends`, `script retro`, `goals report` | `scripts/metrics.py`, `scripts/trends.py`, `scripts/retro.py`, `review_history.py` |
+| `script metrics`, `script trends`, `script retro`, `goals report`, `review history` | `scripts/metrics.py`, `scripts/trends.py`, `scripts/retro.py`, `review_history.py` |
 | `evals check`, `evals compare`, `evals explain` | `evals.py` |
 | `leaks check`, `leaks push` | `leaks.py`, `leak_push.py` |
 
@@ -162,17 +162,18 @@ they share no source file but the exceptions below the table.
 | 4a | The mark readers into `domain` | `command_marks.py`, `item_marks.py`, `thread_marks.py`, `readings.py`, `verdicts.py`, `question_family.py`, `agent_marker.py`, `plan_marks.py`, `plan_rule.py` | S-169-37 | 2,350 | 200 | this spec |
 | 4 | `item_rules` into `domain` | `item_rules.py`, `domain/triage_states.py`, `forge/item_facts.py` | S-169-14 | 3,800 | 300 | 4a, #3336, #3333 |
 | 5 | `RepoReads` implemented | `domain/repo_reads.py`, `forge/`, `store/answers.py`, `state/triage.py` | S-169-15 | 250 | 500 | 4 |
-| 6 | `items show` | `items_show.py` | S-169-16, S-169-17 | 800 | 500 | 1, 2, 5 |
+| 6 | `items show` | `items_show.py`, `item_graph.py` | S-169-16, S-169-17 | 800 | 500 | 1, 2, 5 |
 | 7 | The triage read's rules into `domain` and `forge` | `state/triage.py` | S-169-18 | 2,000 | 300 | 3, 5 |
 | 8 | `state triage` | `state/triage.py`, `commands/state_triage.py` | S-169-19 | 700 | 900 | 1, 2, 7 |
 | 9 | `state upstream`, `script shipped` | `state/upstream.py`, `scripts/shipped.py` | S-169-20 | 350 | 350 | 8 |
 | 10 | The gate's records | `domain/gate_records.py`, `gate_files.py`, `gate.py`, `store/` | S-169-21 | 700 | 250 | this spec |
 | 11 | `history`, `states` | `history.py`, `history_chart.py`, `state_counts.py` | S-169-22 | 1,500 | 450 | 1, 2, 10 |
-| 12 | `script metrics`, `script trends` | `scripts/metrics.py`, `scripts/trends.py` | S-169-23 | 1,100 | 600 | 1, 2, 3 |
-| 13 | `script retro gather`, `goals report` | `scripts/retro.py`, `review_history.py` | S-169-24 | 1,400 | 700 | 12 |
+| 12 | `script metrics`, `script trends` | `scripts/metrics.py`, `scripts/trends.py` | S-169-23 | 1,100 | 600 | 1, 2, 3, 4a |
+| 13 | `script retro gather`, `goals report` | `scripts/retro.py` | S-169-24 | 1,400 | 700 | 12 |
+| 13a | `review history` | `review_history.py` | S-169-38 | 850 | 250 | 1, 2, 4a |
 | 14 | The rest of `script retro` | `scripts/retro.py` | S-169-25 | 600 | 400 | 13 |
 | 15 | `state intake`, `product plans` | `state/intake.py` | S-169-26 | 1,900 | 900 | 8, 13, 16 |
-| 16 | `script plans` | `scripts/plans.py` | S-169-27 | 350 | 250 | 1, 3 |
+| 16 | `script plans` | `scripts/plans.py`, `domain/goal_plan.py` | S-169-27 | 350 | 250 | 1, 3, 4a |
 | 17 | The watch's row and the gate's read of it | `state/watch.py`, `gate.py` | S-169-28 | 1,200 | 500 | 10 |
 | 18 | The watch's tiers 1 to 3 | `state/watch.py` | S-169-29 | 1,600 | 700 | 2, 5, 17 |
 | 19 | The watch's other tiers and `state watch` | `state/watch.py`, `commands/state_watch.py` | S-169-30 | 1,500 | 900 | 9, 12, 15, 18 |
@@ -184,7 +185,7 @@ they share no source file but the exceptions below the table.
 | 25 | `leaks` | `leaks.py`, `leak_push.py` | S-169-36 | 800 | 250 | 1 |
 
 - **At once from the start:** 1, 2, 3, 4a and 10
-- **At once after those:** 4 (once 4a, #3336 and #3333 merge), then 5, then 6 and 7; 11, 12, 16, 17, 23, 24 and 25 beside them
+- **At once after those:** 4 (once 4a, #3336 and #3333 merge), then 5, then 6 and 7; 11, 12, 13a, 16, 17, 23, 24 and 25 beside them
 - **Sequential, and why:** 4, 5, 7 and 8 all rewrite the triage read and its rules. 17, 18 and 19
   share `state/watch.py`, one file of 8,662 lines. 13 and 14 share `scripts/retro.py`. 15 reads the
   output of 8 and 13 and imports 16's plan reader, and 19 that of 8, 9, 12 and 15, so each waits for the shape it reads
@@ -224,7 +225,7 @@ function that parses it. A new `domain` module is imported by its own name and n
 
 What spec 166 left to 4.1 goes to: S-4, S-5, R-7 and R-11, and Part 5 steps 3 to 6 and 8, to the slice
 of the state reader they name (5, 8, 15, 17); S-7 and step 4 to 6; step 7 to 17 and 20; step 10 to
-20; C-5 to 13; R-12 to 12; O-6 to 21; R-16 to 20, 22 and 23. C-3 goes to 4.5, with `doctor`.
+20; C-5 to 13a; R-12 to 12; O-6 to 21; R-16 to 20, 22 and 23. C-3 goes to 4.5, with `doctor`.
 The `ALLOWED` entries from `forge.item_facts` to `readings` and the other mark readers go with 4,
 once 4a has moved those readers into `domain`; `readings show` and `readings record` wait for 4.2. The watch's use of R-1's
 readers goes with 18 and 19, and so do R-10's regex readers in `state/watch.py`: those that
@@ -267,7 +268,7 @@ imports, not a time, which would fail on a slow machine.
 Each is the maintainer's to confirm with the spec's approval; the recommendation is what the spec
 states above.
 
-1. **The size.** Recommended: 26 pull requests, about 26,000 lines lifted and 12,700 new, instead
+1. **The size.** Recommended: 27 pull requests, about 27,000 lines lifted and 13,000 new, instead
    of the page's 12 to 16 and 6,000 to 9,000. The page counted commands; the state readers and their
    rules are most of the code, already typed and tested, so they are lifted, and only arguments,
    output and calls between commands are written fresh. 4.0 landed 11 pull requests and 20,800
@@ -346,14 +347,15 @@ states above.
 - S-169-22: `history` and `states` run from `commands/` and import nothing of `gate`
 - S-169-23: `script metrics` and `script trends` run from `commands/`, and `script metrics` reads a
   plan through `domain.plan_section`
-- S-169-24: `script retro gather` and `goals report` run from `commands/` on one `read`, and a
-  question's sentence is read past its opening pairs with no pattern of its own (C-5)
+- S-169-24: `script retro gather` and `goals report` run from `commands/` on one `read`
 - S-169-25: the other subcommands of `script retro` run from `commands/`, and `scripts/retro.py` is
   left with import lines alone until `scripts/pr_gate.py` moves in 4.2
 - S-169-26: `state intake` and `product plans` run from `commands/` on one `read` (S-112-23), which
-  calls the triage and retro reads in process
-- S-169-27: `script plans` runs from `commands/`, and reads a plan through `domain.plan_section` and
-  the direction through `policy.direction`
+  calls the triage and retro reads in process, reads a pull request's plan through
+  `domain.plan_section` and a goal's plan through `domain.goal_plan`
+- S-169-27: `script plans` runs from `commands/`, reads a goal's plan, the body of its plan issue,
+  through `domain.goal_plan`, the one reader of that text, and the direction through
+  `policy.direction`
 - S-169-28: the watch's row is one type, which the gate reads from its new place with the rows it
   had
 - S-169-29: tiers 1 to 3 give the rows they gave for the same facts, with settings read once
@@ -373,6 +375,8 @@ states above.
 - S-169-37: the mark readers slice 4a names are in `domain`, each old module holds import lines
   alone, save the part of `readings.py` that records and shows, and every command prints what it
   printed
+- S-169-38: `review history` runs from `commands/` and lists the items it listed, and a question's
+  sentence is read past its opening pairs with no pattern of its own (C-5)
 
 ## Out of scope
 
@@ -414,6 +418,7 @@ states above.
 - shipmill/shipmill#3365: S-169-22
 - shipmill/shipmill#3366: S-169-23
 - shipmill/shipmill#3367: S-169-24
+- shipmill/shipmill#3418: S-169-38
 - shipmill/shipmill#3368: S-169-25
 - shipmill/shipmill#3370: S-169-26
 - shipmill/shipmill#3369: S-169-27
