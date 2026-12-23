@@ -26,7 +26,7 @@ from shipmill.agent_marker import MARKER, marked
 from shipmill.classify import Base, RepoPath, classify_change, classify_paths
 from shipmill.config import loads
 from shipmill.github import FileChange, SpecIssue
-from shipmill.model import CommentRef
+from shipmill.model import CommentRef, ItemRef
 from shipmill.policy import Policy
 from shipmill.review import parse as parse_review
 from shipmill.workflows import events
@@ -175,6 +175,20 @@ def answer_gh(fake: dict[str, Any], args: list[str], sys: Any, print: Any) -> No
         query = [a for a in args if a.startswith("query=")][0]
         found: dict[str, Any] = {"nameWithOwner": fake["repo"]}
         errors: list[dict[str, Any]] = []
+        states = re.findall(  # the states of the items a fork waits on, each in its own repo (#3385)
+            r'(r[0-9]+): repository[(]owner: "([^"]+)", name: "([^"]+)"[)] [{] issueOrPullRequest[(]number: ([0-9]+)',
+            query,
+        )
+        if states:
+            given = fake.get("states", {})
+            if "refused" in given:
+                print(json.dumps({"data": None, "errors": [{"type": "INTERNAL"}]}))
+                sys.exit("gh: Something went wrong")
+            nodes = {alias: given.get(f"{owner}/{name}#{n}") for alias, owner, name, n in states}
+            print(json.dumps({"data": {alias: {"issueOrPullRequest": node} for alias, node in nodes.items()}}))
+            if None in nodes.values():  # the rest is answered beside the error, as GitHub does
+                sys.exit("gh: Could not resolve to an issue or pull request")
+            return
         named = re.search(r"pullRequest[(]number: ([0-9]+)[)]", query)
         if named:
             pull = fake["threads"][named.group(1)]
@@ -418,6 +432,7 @@ def run_gate(
     others: dict[int, dict[str, Any]] | None = None,
     head_runs: dict[str, Any] | None = None,
     issue_labels: dict[str, list[dict[str, str]]] | None = None,
+    states: dict[str, dict[str, Any]] | None = None,
     process: bool = False,
 ) -> subprocess.CompletedProcess[str]:
     """The gate with --checkout work, or, for None, run in a folder outside any checkout; issues
@@ -466,6 +481,8 @@ def run_gate(
         # and each closing issue's labels by its URL (default none)
         "head_runs": head_runs or {},
         "issue_labels": issue_labels or {},
+        # the state of each item a fork waits on, by owner/repo#N (default: GitHub gives no node, #3385)
+        "states": states or {},
     }
     text = json.dumps(fake)
     data.write_text(text, encoding="utf-8")
@@ -5698,6 +5715,106 @@ def test_3166_a_fork_held_on_its_own_holds_nothing(
     fakes = {7: pr(body="Fixes #7", login="amy"), 5: fork}
     proc = run_gate_with(tmp_path, fakes, open_prs=[listed(5), listed(7, fork=False)], reviews=reviews, work=where)
     assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stderr
+
+
+OPEN_PULL: dict[str, Any] = {"__typename": "PullRequest", "state": "OPEN", "closedAt": None}
+MERGED_PULL: dict[str, Any] = {"__typename": "PullRequest", "state": "MERGED", "closedAt": at(12)}
+CLOSED_ISSUE: dict[str, Any] = {
+    "__typename": "Issue",
+    "state": "CLOSED",
+    "stateReason": "COMPLETED",
+    "closedAt": at(12),
+}
+
+
+def waiting_on(item: str, *, turn: bool = False, when: str | None = None) -> dict[str, Any]:
+    """The comment `shipmill wait 5 --on <item>` posts on fork #5, as the App"""
+    body = thread_texts.waits_on(item, None if turn else "it lands first", turn=turn, repo="demo/app")
+    return comment(body, when or at(11), "shipmill-demo", "NONE", True)
+
+
+def fork_waits(tmp_path: Path, *comments: dict[str, Any], **kw: Any) -> subprocess.CompletedProcess[str]:
+    """run_with_fork with these comments on fork #5, read by the App"""
+    by = {"login": "techka", "__typename": "User"}
+    fork = {**thread(body_read(), *comments, author=by), "number": 5, "body": "Fixes #9"}
+    fakes = {7: pr(body="Fixes #7", login="amy"), 5: fork_pr()}
+    threads = {5: fork, 7: thread(body_read())}
+    opened = [listed(5), listed(7, fork=False)]
+    return run_gate(
+        tmp_path, None, {7: fakes[7]}, "--bot-login", BOT, others=fakes, threads=threads, open_prs=opened, **kw
+    )
+
+
+@pytest.mark.parametrize(
+    ("comments", "states", "held"),
+    [
+        pytest.param([], {}, True, id="no-wait"),
+        pytest.param([waiting_on("demo/app#7")], {"demo/app#7": OPEN_PULL}, False, id="on-the-pr-it-would-hold"),
+        pytest.param([waiting_on("demo/app#8")], {"demo/app#8": OPEN_PULL}, False, id="on-another-pr"),
+        pytest.param([waiting_on("demo/app#12")], {"demo/app#12": OPEN_ISSUE}, False, id="on-an-issue"),
+        pytest.param([waiting_on("demo/lib#3")], {"demo/lib#3": OPEN_ISSUE}, False, id="on-another-repos-item"),
+        pytest.param([waiting_on("demo/app#8")], {}, False, id="on-an-item-github-gives-no-state-for"),
+        pytest.param([waiting_on("demo/app#8")], {"demo/app#8": MERGED_PULL}, True, id="on-a-merged-pr"),
+        pytest.param([waiting_on("demo/app#12")], {"demo/app#12": CLOSED_ISSUE}, True, id="on-a-closed-issue"),
+        pytest.param([waiting_on("demo/app#8", turn=True)], {"demo/app#8": OPEN_PULL}, True, id="a-turn-holds-nothing"),
+        pytest.param(
+            [waiting_on("demo/app#8"), waiting_on("demo/app#12", when=at(12))],
+            {"demo/app#8": OPEN_PULL, "demo/app#12": CLOSED_ISSUE},
+            True,
+            id="the-newest-wait-counts",
+        ),
+    ],
+)
+def test_3385_a_fork_that_waits_on_an_open_item_holds_nothing(
+    tmp_path: Path, comments: list[dict[str, Any]], states: dict[str, dict[str, Any]], held: bool
+) -> None:
+    """the watch parks such a fork as WAITS_ON, so nobody lands it: it can't hold its base meanwhile"""
+    proc = fork_waits(tmp_path, *comments, states=states)
+    found = (gate.QUEUED, MAIN_QUEUED + fork_line(5)) if held else (0, MAIN_READY)
+    assert (proc.returncode, proc.stdout) == found, proc.stderr
+
+
+def test_3385_an_outsiders_pasted_wait_leaves_the_fork_holding_its_base(tmp_path: Path) -> None:
+    pasted = {**waiting_on("demo/app#8"), "author": {"login": "mallory", "__typename": "User"}}
+    proc = fork_waits(tmp_path, pasted, states={"demo/app#8": OPEN_PULL})
+    assert (proc.returncode, proc.stdout) == (gate.QUEUED, MAIN_QUEUED + fork_line(5)), proc.stderr
+
+
+def test_3385_a_fork_whose_body_reads_as_depending_on_an_open_item_holds_nothing(tmp_path: Path) -> None:
+    """S-160-23: the `depends=` of the reading bound to a person's body, as the watch reads it"""
+    by = {"login": "techka", "__typename": "User"}
+    fork = {**thread(body_read(depends=(ItemRef("demo/app", 8),)), author=by), "number": 5, "body": "Fixes #9"}
+    fakes = {7: pr(body="Fixes #7", login="amy"), 5: fork_pr()}
+    proc = run_gate(
+        *(tmp_path, None, {7: fakes[7]}, "--bot-login", BOT),
+        others=fakes,
+        threads={5: fork, 7: thread(body_read())},
+        open_prs=[listed(5), listed(7, fork=False)],
+        states={"demo/app#8": OPEN_PULL},
+    )
+    assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stderr
+
+
+def test_3385_a_states_read_github_refuses_whole_stops_the_gate(tmp_path: Path) -> None:
+    """an answer with no data says nothing about the item, so the gate stops rather than guess"""
+    proc = fork_waits(tmp_path, waiting_on("demo/app#8"), states={"refused": {}})
+    assert proc.returncode == 2 and proc.stdout == "", proc.stdout + proc.stderr
+    assert "the states of what fork #5 waits on" in proc.stderr
+
+
+def test_3385_a_later_fork_holds_the_base_while_the_first_waits(tmp_path: Path) -> None:
+    by = {"login": "techka", "__typename": "User"}
+    fakes = {7: pr(body="Fixes #7", login="amy"), 5: fork_pr(), 6: fork_pr(headRefOid="e" * 40)}
+    threads = {n: {**thread(body_read(), author=by), "number": n, "body": "Fixes #9"} for n in (5, 6)}
+    threads[5]["comments"]["nodes"].append(waiting_on("demo/app#6"))
+    proc = run_gate(
+        *(tmp_path, None, {7: fakes[7]}, "--bot-login", BOT),
+        others=fakes,
+        threads={**threads, 7: thread(body_read())},
+        open_prs=[listed(5), listed(6), listed(7, fork=False)],
+        states={"demo/app#6": OPEN_PULL},
+    )
+    assert (proc.returncode, proc.stdout) == (gate.QUEUED, MAIN_QUEUED + fork_line(6, "e" * 40)), proc.stderr
 
 
 def test_3166_agent_names_only_the_prs_judged_so_a_persons_fork_still_holds(tmp_path: Path) -> None:
