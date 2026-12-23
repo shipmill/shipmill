@@ -93,6 +93,36 @@ HOST_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,252}")
 KIND_NAME = re.compile(r"[A-Z][A-Z0-9_]*")
 # owner/name, as github-ship-watch's fleet.py checks it: a name isn't only dots (R-7)
 OWNER_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]*/(?!\.+$)[A-Za-z0-9._-]+$")
+# The weekly measures' texts (specs 078, 109 and 119): a stable release's tag, `shipmill operate`'s
+# comment on a restored incident, the marks of a pull request Claude Code made (its body's footer, a
+# commit's trailers), a co-author's email, one git trailer, and the blank lines between paragraphs
+STABLE_TAG = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
+HEALTHY_AGAIN = re.compile(r"^\S+ is healthy again on ")
+CLAUDE_FOOTER = re.compile(r"Generated with \[Claude Code\]", re.IGNORECASE)
+CLAUDE_CO_AUTHOR = re.compile(r"^Co-Authored-By: Claude\b", re.IGNORECASE | re.MULTILINE)
+CLAUDE_SESSION = re.compile(r"^Claude-Session:", re.IGNORECASE | re.MULTILINE)
+CO_AUTHOR_EMAIL = re.compile(r"^co-authored-by:.*<([^<>\s]+)>\s*$", re.IGNORECASE | re.MULTILINE)
+TRAILER_LINE = re.compile(r"^([A-Za-z0-9][A-Za-z0-9-]*):[ \t]*(.*?)\s*$")
+PARAGRAPH_BREAK = re.compile(r"\n(?:[ \t]*\n)+")
+# A `Files:` line of a verdict (spec 085), and a path it or a plan names in backticks
+FILES_LINE = re.compile(r"^[ \t]*(?:[-*+][ \t]+)?Files:(?P<paths>.*)$")
+BACKTICKED = re.compile(r"`([^`]+)`")
+
+
+def path_glob(path: str) -> re.Pattern[str]:
+    """A path as spec 061 reads a ``Revisit on:`` path: ``**`` any run of characters, ``/``
+    included, ``*`` any run without ``/``, ``?`` one character other than ``/``, anything else
+    itself"""
+    parts = []
+    i = 0
+    while i < len(path):
+        if path.startswith("**", i):
+            parts.append(".*")
+            i += 2
+            continue
+        parts.append({"*": "[^/]*", "?": "[^/]"}.get(path[i]) or re.escape(path[i]))
+        i += 1
+    return re.compile("".join(parts), re.DOTALL)
 
 
 def names_number(branch: str, number: int) -> bool:

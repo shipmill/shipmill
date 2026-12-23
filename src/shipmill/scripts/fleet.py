@@ -157,7 +157,7 @@ from types import ModuleType
 from typing import Any, Protocol, TypeVar
 
 from shipmill import plan_marks, question_family
-from shipmill.script_commands import SCRIPT, STATE, child
+from shipmill.script_commands import SCRIPT, STATE, child, child_failure
 from shipmill.scripts import gh_call as _gh_call
 from shipmill.scripts import pr_gate
 from shipmill.state import watch
@@ -399,8 +399,8 @@ class RepoReport:
 
 
 def error_row(step: str, proc: subprocess.CompletedProcess[str]) -> Row:
-    """REPO_ERROR for a failed step: the first line of what it wrote to stderr"""
-    lines = [line.strip() for line in (proc.stderr or "").splitlines() if line.strip()]
+    """REPO_ERROR for a failed step: the first line of why it failed"""
+    lines = [line.strip() for line in child_failure(proc).splitlines() if line.strip()]
     return Row(REPO_ERROR, step, lines[0] if lines else f"{step} exited {proc.returncode}")
 
 

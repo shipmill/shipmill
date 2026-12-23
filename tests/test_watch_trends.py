@@ -16,16 +16,19 @@ from typing import Any
 
 import pytest
 
+from shipmill import present
+from shipmill.commands.script_trends import Trends
+from shipmill.domain.drift import Drift, Series, SlowPull, Tier, WorkflowRuns
+
 from .test_watch_gate_idle import Host
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "skills" / "github-ship-watch" / "scripts"
 SCRIPT = SCRIPTS / "watch_state.py"
 SKILL = ROOT / "skills" / "github-ship-watch" / "SKILL.md"
-UTC = dt.timezone.utc  # noqa: UP017 (the script runs under 3.10 too)
 RUN_URL = "https://github.com/o/r/actions/runs/{}"
 CI = ".github/workflows/ci.yml"
-TRENDS = 'mode = "off"\n\n[trends]\nseries = ["ci_pass_rate"]\nbucket_days = 1\nbaseline = 4\n'
+TRENDS = 'name = "demo"\nmode = "off"\n\n[trends]\nseries = ["ci_pass_rate"]\nbucket_days = 1\nbaseline = 4\n'
 
 # answers trends.py's reads (its repository query and the Actions runs), logs every call, and
 # hands the rest to the full report's fake. The runs are made per bucket from its created
@@ -80,20 +83,6 @@ def ws() -> ModuleType:
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module  # dataclasses look their module up by name
     spec.loader.exec_module(module)
-    return module
-
-
-@pytest.fixture(scope="module")
-def tr() -> ModuleType:
-    sys.path.insert(0, str(SCRIPTS))  # trends imports metrics, as when run from its folder
-    try:
-        spec = importlib.util.spec_from_file_location("trends_watch", SCRIPTS / "trends.py")
-        assert spec is not None and spec.loader is not None
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[spec.name] = module
-        spec.loader.exec_module(module)
-    finally:
-        sys.path.remove(str(SCRIPTS))
     return module
 
 
@@ -180,16 +169,21 @@ def test_s078_16_one_drift_row_per_series_at_the_report_tier_and_none_below(ws: 
     assert row.text().splitlines()[0].startswith("DRIFT          ci_pass_rate     50.0% against mean")
 
 
-def test_s078_16_every_series_reads_as_trends_py_prints_it(ws: ModuleType, tr: ModuleType, tmp_path: Path) -> None:
-    """The DRIFT detail from trends.py's own as_json, for a flat baseline and the pull series"""
-    trends = tr.Trends(("ci_pass_rate", "flaky_reruns", "review_time", "lead_time"), 7, 4)
-    window = tr.Window(dt.datetime(2026, 11, 1, tzinfo=UTC), dt.datetime(2026, 11, 8, tzinfo=UTC))
-    flat = tr.Report("flaky_reruns", "report", [tr.Bucket(window, 3.0)], mean=0.0, sigma=0.0, flat=True, counted=4)
-    flat.diagnosis = [{"workflow": CI, "count": 3, "url": RUN_URL.format(5)}]
-    slow = tr.Report("review_time", "report", [tr.Bucket(window, 60.0)], 10.0, 2.0, 25.0, counted=4)
-    slow.diagnosis = [{"number": 12, "hours": 80.0}, {"number": 7, "hours": 40.5}]
-    lead = tr.Report("lead_time", "report", [tr.Bucket(window, 30.0)], 10.0, 5.0, 4.0, counted=4)
-    text = tr.as_json("o/r", window.end, trends, [flat, slow, lead])
+def test_s078_16_every_series_reads_as_script_trends_prints_it(ws: ModuleType, tmp_path: Path) -> None:
+    """The DRIFT detail from the command's own JSON, for a flat baseline and the pull series"""
+
+    def reported(series: Series, newest: float, mean: float, sigma: float, deviation: float | None, *why: Any) -> Drift:
+        flat = deviation is None
+        return Drift(series, Tier.REPORT, "", newest, mean, sigma, deviation, flat, 4, (), why)
+
+    found_series = (
+        reported(Series.FLAKY_RERUNS, 3.0, 0.0, 0.0, None, WorkflowRuns(CI, 3, RUN_URL.format(5))),
+        reported(Series.REVIEW_TIME, 60.0, 10.0, 2.0, 25.0, SlowPull(12, 80.0), SlowPull(7, 40.5)),
+        reported(Series.LEAD_TIME, 30.0, 10.0, 5.0, 4.0),
+    )
+    until = dt.datetime(2026, 11, 8, tzinfo=dt.UTC)
+    given = Trends("script trends", "o/r", until, 7, 4, 1.0, 2.0, found_series)
+    text = present.render(given, present.Format.JSON)
     found = {r.subject: r.detail for r in ws.drift_rows("o/r", tmp_path, text)}
     assert found == {
         "flaky_reruns": (
@@ -227,8 +221,9 @@ def test_s078_16_trends_py_runs_in_the_checkout_and_its_failure_exits_2(ws: Modu
 
     assert ws.trends_rows("o/r", tmp_path, execute) == []
     assert asked == [([*ws.TRENDS_COMMAND, "o/r", "--repo-dir", str(tmp_path), "--json"], tmp_path)]
-    failing = subprocess.CompletedProcess([], 2, "", "error: gh api repos/o/r/actions/runs: boom")
-    with pytest.raises(ws.Refused, match="trends.py failed with exit 2: error: gh api") as refused:
+    said = {"message": "gh api repos/o/r/actions/runs: boom", "fix": "check it"}
+    failing = subprocess.CompletedProcess([], 2, json.dumps({"ok": False, "refusals": [said]}), "")
+    with pytest.raises(ws.Refused, match="trends.py failed with exit 2: gh api .*: boom; check it") as refused:
         ws.trends_rows("o/r", tmp_path, lambda cmd, cwd, env: failing)
     assert refused.value.code == 2
 

@@ -1,6 +1,6 @@
-"""Spec 148, slice 7 (S-148-9) for github-ship-watch's retro.py, metrics.py and trends.py: each
-one's logic is the package's shipmill.scripts.<stem>; the script holds the guard and the shim
-alone, and no package module loads or runs it"""
+"""Spec 148, slice 7 (S-148-9) for github-ship-watch's retro.py: its logic is the package's
+shipmill.scripts.retro; the script holds the guard and the shim alone, and no package module loads
+or runs it. metrics.py and trends.py run their moved commands (spec 169, slice 12)"""
 
 import ast
 import datetime as dt
@@ -17,7 +17,6 @@ from typing import Any
 import pytest
 
 from shipmill import script_commands
-from shipmill.scripts import metrics as metrics_module
 from shipmill.scripts import retro as retro_module
 
 from . import source_tree
@@ -25,7 +24,8 @@ from . import source_tree
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "skills" / "github-ship-watch" / "scripts"
 SRC = ROOT / "src" / "shipmill"
-MOVED = ("retro", "metrics", "trends")
+MOVED = ("retro",)
+COMMANDS = ("metrics", "trends")  # moved to shipmill.commands: their scripts run the command
 
 
 def package(stem: str) -> ModuleType:
@@ -77,7 +77,7 @@ def test_s148_9_no_package_module_loads_or_runs_the_moved_scripts() -> None:
     """No module under src/shipmill/ builds the path of one of the scripts' files, so none loads
     it by spec_from_file_location or runs it; the command table names each, and runs its module
     instead of the file"""
-    names = {f"{stem}.py" for stem in MOVED}
+    names = {f"{stem}.py" for stem in (*MOVED, *COMMANDS)}
     found = {
         str(path.relative_to(ROOT)): hits
         for path in source_tree.files()
@@ -125,12 +125,26 @@ def test_s148_9_the_command_and_the_script_print_the_scripts_usage(
     assert ran.stdout.startswith(f"usage: {stem}.py ")
 
 
-def test_s148_9_retro_runs_metrics_as_the_package_module_and_its_key_hashes_that_file() -> None:
-    """The metrics cache key (spec 112) hashes src/shipmill/scripts/metrics.py, so it changes when
-    metrics' logic does, not the shim's few lines; the window runs that module"""
-    source = Path(inspect.getfile(metrics_module))
-    assert source == SRC / "scripts" / "metrics.py"
-    assert source == retro_module.METRICS
+@pytest.mark.parametrize("name", COMMANDS)
+def test_s169_23_the_moved_scripts_hold_the_guard_and_the_command_alone(name: str, tmp_path: Path) -> None:
+    """S-169-23: metrics.py and trends.py run `shipmill script <name>` with their arguments"""
+    script = SCRIPTS / f"{name}.py"
+    text = script.read_text(encoding="utf-8")
+    *_, check, command = ast.parse(text, filename=str(script), feature_version=(3, 10)).body
+    assert len(text.splitlines()) < 40
+    assert f"_shipmill_guard.check(__file__, ('script', '{name}')" in ast.unparse(check)
+    assert ast.unparse(command) == f"_shipmill_guard.command(globals(), ('script', '{name}'))"
+    ran = subprocess.run([sys.executable, str(script), "--help"], capture_output=True, text=True, cwd=tmp_path)
+    assert ran.returncode == 0, ran.stderr
+    assert ran.stdout.startswith(f"usage: shipmill script {name} ")
+
+
+def test_s148_9_retro_runs_the_metrics_command_and_its_key_hashes_the_files_it_works_in() -> None:
+    """The metrics cache key (spec 112) hashes the modules `script metrics` works its numbers out in,
+    so it changes when the logic does, the command's own module and the measures' and reads' among them"""
+    files = {path.relative_to(SRC).as_posix() for path in retro_module.METRICS}
+    assert len(files) == len(retro_module.METRICS) and all(path.is_file() for path in retro_module.METRICS)
+    assert {"commands/script_metrics.py", "domain/measures.py", "forge/measure_reads.py"} <= files
     ran: list[list[str]] = []
 
     def run(cmd: list[str]) -> dict[str, Any]:
@@ -140,8 +154,10 @@ def test_s148_9_retro_runs_metrics_as_the_package_module_and_its_key_hashes_that
     now = dt.datetime(2026, 12, 1, tzinfo=dt.UTC)
     reader = retro_module.MetricsReader("o/r", ("--bot=b",), None, now, run=run)
     window = retro_module.Window(now - dt.timedelta(days=7), now)
-    assert reader.key(window)["metrics"] == hashlib.sha256(source.read_bytes()).hexdigest()
-    assert reader.key(window)["metrics"] != hashlib.sha256((SCRIPTS / "metrics.py").read_bytes()).hexdigest()
+    assert (
+        reader.key(window)["metrics"]
+        == hashlib.sha256(b"".join(path.read_bytes() for path in retro_module.METRICS)).hexdigest()
+    )
     reader(window)
     assert ran[0][: len(retro_module.METRICS_COMMAND)] == list(retro_module.METRICS_COMMAND)
     assert ran[0][len(retro_module.METRICS_COMMAND) :] == [
@@ -155,7 +171,7 @@ def test_s148_9_retro_runs_metrics_as_the_package_module_and_its_key_hashes_that
     ]
     usage = subprocess.run([*retro_module.METRICS_COMMAND, "--help"], capture_output=True, text=True)
     assert usage.returncode == 0, usage.stderr
-    assert usage.stdout.startswith("usage: metrics.py ")
+    assert usage.stdout.startswith("usage: shipmill script metrics ")
 
 
 def test_s148_9_retro_runs_metrics_where_shipmill_is_only_on_the_guards_path(tmp_path: Path) -> None:
@@ -169,4 +185,12 @@ def test_s148_9_retro_runs_metrics_where_shipmill_is_only_on_the_guards_path(tmp
     _, *rest = retro_module.METRICS_COMMAND
     usage = subprocess.run([base, *rest, "--help"], capture_output=True, text=True, cwd=tmp_path)
     assert usage.returncode == 0, usage.stderr
-    assert usage.stdout.startswith("usage: metrics.py ")
+    assert usage.stdout.startswith("usage: shipmill script metrics ")
+
+
+def test_s169_23_a_failed_metrics_window_names_the_commands_refusal() -> None:
+    """The moved command's failure is JSON on stdout: retro's error names its message and fix"""
+    window = [*retro_module.METRICS_COMMAND, "no-slash", "--json"]
+    with pytest.raises(SystemExit) as refused:
+        retro_module.run_metrics(window)
+    assert refused.value.code == 2

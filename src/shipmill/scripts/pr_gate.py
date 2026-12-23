@@ -470,6 +470,8 @@ from shipmill import (
     verdicts,
 )
 from shipmill.domain import author as author_rules
+from shipmill.domain.grammar import BACKTICKED, FILES_LINE
+from shipmill.domain.measures import covered
 from shipmill.errors import ReleaseError
 from shipmill.forge import permission
 from shipmill.operations import Code, Next, Refusal
@@ -3117,11 +3119,6 @@ def comments_of(node: dict[str, Any], where: str) -> tuple[list[dict[str, Any]],
     return nodes, info.get("hasPreviousPage") is False
 
 
-def metrics() -> ModuleType:
-    """metrics.py's logic, imported on first use: no load from a file (S-148-9)"""
-    return importlib.import_module("shipmill.scripts.metrics")
-
-
 # spec 085: the comments whose first line gives an issue's allowed files, and the gate's lines for them
 ALLOWING = ("Triage: **implement**", "Proposed plan:")
 FILES_SHOWN = 20  # the outside paths printed one a line; the rest are counted
@@ -3185,15 +3182,14 @@ def files_lines(body: str) -> tuple[tuple[str, ...] | None, str]:
     bullet (metrics.py's FILES_LINE), adds its backticked paths (BACKTICKED); the first such line
     files_problem refuses gives the why. None with no `Files:` line. shipmill gh's write-side check
     reads a verdict by it too, before it is posted (#2708)"""
-    mt = metrics()
     paths: list[str] = []
     count = 0
     for line in unfenced(body):
-        found = mt.FILES_LINE.match(line)
+        found = FILES_LINE.match(line)
         if found is None:
             continue
         count += 1
-        named = mt.BACKTICKED.findall(found.group("paths"))
+        named = BACKTICKED.findall(found.group("paths"))
         why = files_problem(named)
         if why:
             return None, why
@@ -3340,7 +3336,6 @@ def outside_of(allowances: Iterable[Allowance], changed: Iterable[str], fragment
     if not declared:
         return None
     union = [p for a in declared for p in a.paths or ()]
-    covered = metrics().covered
 
     def fragment(path: str) -> bool:
         return fragments is not None and PurePosixPath(path).parent.as_posix() == fragments
@@ -3467,7 +3462,6 @@ def spec_allowed(
                     criteria.add(f"{spec_id}-{int(found.group(2))}")
     if not named and not criteria:
         return outside
-    covered = metrics().covered
     own: list[dict[bytes, LineChange] | None] = []
 
     def proves(path: str) -> bool:

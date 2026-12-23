@@ -755,17 +755,17 @@ def goal_rows(
 def test_s066_8_metric_measures_maps_each_registry_metric_and_reads_metrics_py_json(
     rt: ModuleType, tmp_path: Path
 ) -> None:
+    from shipmill.domain.measures import measures as measured
     from shipmill.product import Metric, Unit
 
-    from .test_metrics import data, staged, window
+    from .test_metrics import as_json, data, staged, window
 
     assert set(rt.METRIC_MEASURES) == {m.value for m in Metric}
     stage_metrics = [m for m in Metric if m.value.startswith(("issue_to_agent_", "issue_to_pr", "pr_to_", "merge_to_"))]
     assert len(stage_metrics) == 12 and all(m.unit is Unit.HOURS for m in stage_metrics)
-    mx = importlib.import_module("shipmill.scripts.metrics")  # the module retro imports
-    w = window(mx)
-    full = json.loads(mx.render("o/r", 30, w, mx.measures(staged(mx), w), "json"))
-    empty = json.loads(mx.render("o/r", 30, w, mx.measures(data(mx), w), "json"))
+    w = window()
+    full = as_json(measured(staged(), w))
+    empty = as_json(measured(data(), w))
     for metric in stage_metrics:
         name, key = rt.METRIC_MEASURES[metric.value]
         assert key == ("p90" if metric.value.endswith("_p90") else "value")
@@ -777,6 +777,7 @@ def test_s066_8_metric_measures_maps_each_registry_metric_and_reads_metrics_py_j
 
 
 def test_s078_7_metric_measures_maps_each_quality_metric_and_setup_offers_it(rt: ModuleType) -> None:
+    from shipmill.domain.measures import measures as measured
     from shipmill.product import Metric
 
     from . import test_metrics as tm
@@ -790,16 +791,15 @@ def test_s078_7_metric_measures_maps_each_quality_metric_and_setup_offers_it(rt:
     assert {m: rt.METRIC_MEASURES[m] for m in quality} == {m: (n, k) for m, (n, k, _) in quality.items()}
     assert {m: Metric(m).unit.value for m in quality} == {m: u for m, (_, _, u) in quality.items()}
     assert "rework_cycles" not in rt.METRIC_MEASURES and "rework_cycles" not in {m.value for m in Metric}
-    mx = importlib.import_module("shipmill.scripts.metrics")  # the module retro imports
     approved, files = tm.review("APPROVED", tm.day(2)), tm.plan("- Files: `src/a.py`")
     pulls = [
         tm.agent(1, reviews=(approved,), files=("src/a.py",), body=files),
         tm.agent(2, reviews=(tm.review("APPROVED", tm.day(1.5)),), files=("src/b.py",), body=files),
         tm.pull(3, tm.day(2)),  # a person's PR: not measured
     ]
-    w = tm.window(mx)
-    full = json.loads(mx.render("o/r", 30, w, mx.measures(tm.data(mx, pulls=pulls), w), "json"))
-    empty = json.loads(mx.render("o/r", 30, w, mx.measures(tm.data(mx), w), "json"))
+    w = tm.window()
+    full = tm.as_json(measured(tm.data(pulls=pulls), w))
+    empty = tm.as_json(measured(tm.data(), w))
     for metric, (name, key, unit) in quality.items():
         value = float(next(m for m in full["measures"] if m["measure"] == name)[key])
         assert rt.status(measure(metric, "<=", value, unit, "x"), full)[:2] == ("met", value), metric
@@ -820,24 +820,23 @@ DECIDED_METRICS = {
 
 
 def test_s109_9_metric_measures_maps_each_decided_metric_to_its_measures_value(rt: ModuleType) -> None:
+    from shipmill.domain.measures import measures as measured
     from shipmill.product import Metric, Unit
 
     from . import test_metrics as tm
 
     assert {m: rt.METRIC_MEASURES[m] for m in DECIDED_METRICS} == {m: (n, "value") for m, n in DECIDED_METRICS.items()}
     assert all(Metric(m).unit is Unit.RATIO for m in DECIDED_METRICS)
-    mx = importlib.import_module("shipmill.scripts.metrics")  # the module retro imports
     bob = (tm.approved("bob"),)
     full = tm.decided_data(
-        mx,
-        tm.decision(mx, bob, merge=tm.merge_commit("bob", "bob", message=f"Fix\n\n{tm.BOT_TRAILER}")),  # both
-        tm.decision(mx, bob, merge=tm.merge_commit("alice", "alice")),  # neither
-        tm.decision(mx, bob, merge=tm.merge_commit("alice", "alice")),  # neither
-        tm.decision(mx, bob, merge=tm.merge_commit("bob", "bob")),  # credited, bob's own merge
+        tm.decision(bob, merge=tm.merge_commit("bob", "bob", message=f"Fix\n\n{tm.BOT_TRAILER}")),  # both
+        tm.decision(bob, merge=tm.merge_commit("alice", "alice")),  # neither
+        tm.decision(bob, merge=tm.merge_commit("alice", "alice")),  # neither
+        tm.decision(bob, merge=tm.merge_commit("bob", "bob")),  # credited, bob's own merge
     )
-    w = tm.window(mx)
-    found = json.loads(mx.render("o/r", 30, w, mx.measures(full, w), "json"))
-    empty = json.loads(mx.render("o/r", 30, w, mx.measures(tm.data(mx), w), "json"))
+    w = tm.window()
+    found = tm.as_json(measured(full, w))
+    empty = tm.as_json(measured(tm.data(), w))
     expected = {"decided_credited": 0.5, "decided_written_as_decider": 0.25}
     for metric, value in expected.items():
         assert rt.status(measure(metric, ">=", value, "ratio", "x"), found)[:2] == ("met", value), metric
@@ -852,7 +851,7 @@ def test_s109_10_setup_offers_both_decided_metrics_and_ship_watch_names_both_mea
     offered = (
         text("shipmill-setup").split("offer a measure from the registry", 1)[1].split("Write only the measures", 1)[0]
     )
-    listed = text("github-ship-watch").split("`scripts/metrics.py <owner/repo>", 1)[1].split("## Trends", 1)[0]
+    listed = text("github-ship-watch").split("`shipmill script metrics <owner/repo>", 1)[1].split("## Trends", 1)[0]
     for metric, name in DECIDED_METRICS.items():
         assert f"`{metric}`" in offered, metric
         assert name.lower() in listed.lower(), name
@@ -2489,7 +2488,7 @@ def test_s112_3_a_closed_week_runs_metrics_once_and_the_next_gather_reads_its_fi
         "start": previous[0],
         "end": previous[1],
         "arguments": ["--bot=b", "--incident-label=incident"],
-        "metrics": hashlib.sha256(rt.METRICS.read_bytes()).hexdigest(),
+        "metrics": hashlib.sha256(b"".join(path.read_bytes() for path in rt.METRICS)).hexdigest(),
     }
     assert (
         files[0].stem
@@ -2503,12 +2502,14 @@ def test_s112_4_the_key_changes_with_the_repo_bounds_arguments_and_metrics_conte
 ) -> None:
     script = tmp_path / "metrics.py"
     script.write_text("# one\n", encoding="utf-8")
+    other = tmp_path / "measures.py"
+    other.write_text("# one\n", encoding="utf-8")
     folder = tmp_path / "cache"
     week = rt.Window(MIDNIGHT - dt.timedelta(days=14), MIDNIGHT - dt.timedelta(days=7))
     run = FakeMetrics()
-    reader(rt, folder, run, script=script)(week)
+    reader(rt, folder, run, scripts=(script, other))(week)
     assert len(run.ran) == 1
-    reader(rt, folder, run, script=script)(week)
+    reader(rt, folder, run, scripts=(script, other))(week)
     assert len(run.ran) == 1  # the same key: read from its file
     changed: list[dict[str, Any]] = [
         {"repo": "o/other"},
@@ -2516,15 +2517,18 @@ def test_s112_4_the_key_changes_with_the_repo_bounds_arguments_and_metrics_conte
         {"extra": ("--bot=b", "--incident-label=incident", "--environment=prod")},
     ]
     for k, change in enumerate(changed, start=2):
-        reader(rt, folder, run, script=script, **change)(week)
+        reader(rt, folder, run, scripts=(script, other), **change)(week)
         assert len(run.ran) == k, change
-    reader(rt, folder, run, script=script)(rt.Window(week.start - dt.timedelta(days=1), week.end))
+    reader(rt, folder, run, scripts=(script, other))(rt.Window(week.start - dt.timedelta(days=1), week.end))
     assert len(run.ran) == 5  # other bounds
-    reader(rt, folder, run, script=script, repo="O/R")(week)
+    reader(rt, folder, run, scripts=(script, other), repo="O/R")(week)
     assert len(run.ran) == 5  # the repo is lowercased
     script.write_text("# two\n", encoding="utf-8")
-    reader(rt, folder, run, script=script)(week)
-    assert len(run.ran) == 6  # metrics.py changed
+    reader(rt, folder, run, scripts=(script, other))(week)
+    assert len(run.ran) == 6  # one of its files changed
+    other.write_text("# two\n", encoding="utf-8")
+    reader(rt, folder, run, scripts=(script, other))(week)
+    assert len(run.ran) == 7
     # --json, --since, and --until are not in the key: the window's bounds stand for the last two
     names = [json.loads(p.read_text(encoding="utf-8"))["key"]["arguments"] for p in folder.glob("*.json")]
     assert not any(a.startswith(("--json", "--since", "--until")) for arguments in names for a in arguments)

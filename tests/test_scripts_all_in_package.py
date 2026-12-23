@@ -15,7 +15,7 @@ from types import ModuleType
 import pytest
 
 from shipmill import script_commands
-from shipmill.script_commands import COMMANDS, MOVED, SCRIPT, STATE, child
+from shipmill.script_commands import COMMANDS, MOVED, SCRIPT, STATE, child, child_failure
 from shipmill.scripts import fleet, pr_gate
 from shipmill.state import intake
 
@@ -45,7 +45,13 @@ def words(path: Path) -> tuple[str, str]:
     return next((group, name) for group, named in COMMANDS.items() for name, p in named.items() if p == relative)
 
 
-@pytest.mark.parametrize("path", SCRIPTS, ids=lambda p: p.name)
+COMMANDED = {Path("github-ship-watch", "scripts", f"{name}.py") for name in ("metrics", "trends")}
+"""The scripts of commands that moved to shipmill.commands (spec 169), which run the command"""
+
+
+@pytest.mark.parametrize(
+    "path", [path for path in SCRIPTS if path.relative_to(SKILLS) not in COMMANDED], ids=lambda p: p.name
+)
 def test_s148_9_every_script_is_the_guard_and_the_shim(path: Path) -> None:
     text = path.read_text(encoding="utf-8")
     assert len(text.splitlines()) < 40
@@ -164,3 +170,26 @@ def test_s148_9_fleets_command_and_script_print_its_usage_and_refusal(
         [sys.executable, str(FLEET), "report", "--fleet", str(missing)], capture_output=True, text=True
     )
     assert (ran.returncode, ran.stdout, ran.stderr) == (2, "", f"error: {missing}: no such file\n")
+
+
+def test_s169_23_a_child_of_a_moved_command_runs_it_and_its_failure_is_read_from_its_json(tmp_path: Path) -> None:
+    """`child` starts a command that moved to shipmill.commands as it does any other, in any folder,
+    and `child_failure` gives the refusal such a command prints on stdout"""
+    shown = subprocess.run([*child(SCRIPT, "metrics"), "--help"], capture_output=True, text=True, cwd=tmp_path)
+    assert shown.returncode == 0, shown.stderr
+    assert shown.stdout.startswith("usage: shipmill script metrics ")
+    refused = subprocess.run([*child(SCRIPT, "trends"), "o/r"], capture_output=True, text=True, cwd=tmp_path)
+    assert (refused.returncode, refused.stderr) == (2, "")
+    assert child_failure(refused).startswith("no .github/shipmill.toml; add a [trends] section")
+
+
+@pytest.mark.parametrize(
+    ("stdout", "stderr", "said"),
+    [
+        ("", "error: gh: 502\n", "error: gh: 502"),  # a command not moved yet
+        ('{"rows": []}', "error: later\n", "error: later"),  # JSON that is no refusal
+        ('{"refusals": [{"message": "a", "fix": null}, {"message": "b", "fix": "c"}]}', "", "a; b; c"),
+    ],
+)
+def test_s169_23_a_childs_failure_is_its_refusals_or_its_stderr(stdout: str, stderr: str, said: str) -> None:
+    assert child_failure(subprocess.CompletedProcess([], 2, stdout, stderr)) == said

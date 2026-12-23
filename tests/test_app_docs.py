@@ -1,12 +1,11 @@
 """Spec 004, Docs: the setup docs, the design doc, and github-ship-watch document the App"""
 
-import importlib.util
 import re
-import sys
 import tomllib
 from pathlib import Path
 
 from shipmill.app import CACHE, CREDENTIAL_HELPER, GH_HELPER, HELPERS, OPTIONAL_PERMISSIONS, PERMISSIONS
+from shipmill.domain.measured import person
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -80,12 +79,6 @@ def test_s004_14_the_docs_document_the_app() -> None:
 
 
 def test_s004_14_the_metrics_count_the_apps_bot_as_a_bot() -> None:
-    script = ROOT / "skills" / "github-ship-watch" / "scripts" / "metrics.py"
-    spec = importlib.util.spec_from_file_location("metrics_app_docs", script)
-    assert spec is not None and spec.loader is not None
-    metrics = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = metrics
-    spec.loader.exec_module(metrics)
     none: frozenset[str] = frozenset()
-    assert not metrics.person({"__typename": "Bot", "login": "shipmill-agent[bot]"}, none)
-    assert metrics.person({"__typename": "User", "login": "romamo"}, none)
+    assert not person({"__typename": "Bot", "login": "shipmill-agent[bot]"}, none)
+    assert person({"__typename": "User", "login": "romamo"}, none)

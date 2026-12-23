@@ -1,5 +1,5 @@
 """Spec 169 (S-169-12): `domain.plan_section`, the one reader of a pull request's `## Plan`, held to
-the five readers it replaces. The texts they read differently are the `changed` tests, listed in
+the readers it replaces. The texts they read differently are the `changed` tests, listed in
 docs/v2-cases/text-readers.md. Each comparison goes with the old reader it names"""
 
 import itertools
@@ -7,7 +7,7 @@ import itertools
 import pytest
 
 from shipmill.domain.plan_section import PlanField, PlanSection, plan, plans
-from shipmill.scripts import metrics, pr_gate, retro, test_proof
+from shipmill.scripts import pr_gate, retro, test_proof
 from shipmill.state import intake
 
 PLAN = "- Serves: G-1\n- Files: `a.py`\n- Order: one\n- Proof: S-001-1"
@@ -105,27 +105,6 @@ def test_s169_12_changed_a_fence_is_commonmarks(body: str, read: bool) -> None:
     info string, so it misses a plan GitHub shows as one, and reads one GitHub shows as quoted"""
     assert (old_fields(body) is not None) is not read
     assert (plan(body) is not None) is read
-
-
-def test_s169_12_changed_metrics() -> None:
-    """The changed cases of `script metrics`"""
-    for heading in ("## Plan ##", "##  Plan"):
-        assert metrics.plan_paths(f"{heading}\n{PLAN}") is None
-        assert plan(f"{heading}\n{PLAN}") is not None
-    assert metrics.plan_paths(f"    ## Plan\n{PLAN}") == ["a.py"]
-    assert plan(f"    ## Plan\n{PLAN}") is None
-    nested = f"````\n```\n## Plan\n{PLAN}\n```\n````"
-    assert metrics.plan_paths(nested) == ["a.py"]
-    assert plan(nested) is None
-    longer = f"````\n```\n````\n## Plan\n{PLAN}"
-    assert metrics.plan_paths(longer) is None
-    assert plan(longer) is not None
-    inside = "## Plan\n```\nFiles: `a.py`\n```"
-    assert metrics.plan_paths(inside) is None
-    assert fields(inside) == old_fields(inside) == {"Files": ["`a.py`"]}
-    plus = "## Plan\n+ Files: `a.py`"
-    assert metrics.plan_paths(plus) == ["a.py"]
-    assert fields(plus) == old_fields(plus) == {}
 
 
 def test_s169_12_changed_two_plans_for_intake_and_test_proof() -> None:

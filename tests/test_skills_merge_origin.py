@@ -1,6 +1,6 @@
 """Spec 119 in the skills (#2206): the skills that open a pull request name its origin lines (with
 `pr open --session` where spec 156 moved the opening to `shipmill pr open`), and github-ship-watch
-names Merges by origin among metrics.py's measures"""
+names Merges by origin among script metrics' measures"""
 
 from pathlib import Path
 
@@ -67,7 +67,7 @@ def test_s119_14_implementer_brief_names_the_origin_lines_in_the_pr_body() -> No
 def test_s119_14_ship_watch_names_merges_by_origin_among_the_measures() -> None:
     text = folded(WATCH)
     metrics = text[text.index("## Metrics") : text.index("The weekly metrics post")]
-    summary = metrics[: metrics.index("The script's docstring defines each measure")]
+    summary = metrics[: metrics.index("What each measure counts")]
     assert summary.index("decided work written as the decider") < summary.index("merges by origin")
     assert summary.index("merges by origin") < summary.index("four measures of how")
     bullet = metrics[metrics.index("- **Merges by origin**") : metrics.index("- Four measures follow")]

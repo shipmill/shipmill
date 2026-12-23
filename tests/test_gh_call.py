@@ -14,10 +14,11 @@ from types import ModuleType
 
 import pytest
 
+from shipmill import commands, status
 from shipmill import gh_call as bridge
-from shipmill import status
+from shipmill.commands import entry
 from shipmill.github import GhCli, Missing
-from shipmill.scripts import failed_tests, metrics
+from shipmill.scripts import failed_tests
 from shipmill.scripts import gh_call as gc_module
 from shipmill.state import intake, setup, triage
 
@@ -213,8 +214,16 @@ def family_run(family: str, checkout: Path) -> subprocess.CompletedProcess[str]:
         return intake.in_process(args, cwd=checkout)
     if family == "shipmill-setup":  # the checkout its process ran in, which --repo-dir defaults to
         return script_run(Path(script).name, setup.main, *args, "--repo-dir", str(checkout))
-    main = {"github-ship-watch": metrics.main, "github-pr-triage": failed_tests.main}[family]
-    return script_run(Path(script).name, main, *args)
+    if family == "github-ship-watch":  # moved to shipmill.commands: a failure is JSON on stdout
+        return script_run(Path(script).name, metrics, *args)
+    return script_run(Path(script).name, failed_tests.main, *args)
+
+
+def metrics(args: list[str]) -> int:
+    """`shipmill script metrics`, as the CLI's runner runs it"""
+    found = commands.find(["script", "metrics", *args])
+    assert found is not None
+    return entry.execute(found, sys.stdout, sys.stderr)
 
 
 @pytest.mark.parametrize("family", sorted(FAMILIES))
@@ -233,7 +242,7 @@ def test_2117_each_script_family_runs_a_502_read_once_more(tmp_path: Path, famil
     assert proc.returncode != 0, proc.stdout  # the rerun failed too, on a 404
     counts = Counter(tuple(call) for call in logged(log))
     assert set(counts.values()) == {2}, counts  # every read it made, run once more after its 502
-    assert "gh: Not Found (HTTP 404)" in proc.stderr
+    assert "gh: Not Found (HTTP 404)" in proc.stderr + proc.stdout
 
 
 def test_2117_the_package_runs_a_502_read_once_more(tmp_path: Path) -> None:

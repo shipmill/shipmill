@@ -15,6 +15,7 @@ import pytest
 
 from shipmill import gh_call as bridge
 from shipmill import github_budget
+from shipmill.forge.graphql_pages import gh_graphql
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "skills" / "github-ship-watch" / "scripts"
@@ -316,7 +317,7 @@ def test_s011_22_a_malformed_wait_fails(gc: ModuleType, headers: dict[str, str])
 
 
 def load(name: str) -> ModuleType:
-    sys.path.insert(0, str(SCRIPTS))  # retro imports metrics, as when run from its folder
+    sys.path.insert(0, str(SCRIPTS))  # as when run from its folder
     try:
         spec = importlib.util.spec_from_file_location(f"{name}_for_2119", SCRIPTS / f"{name}.py")
         assert spec is not None and spec.loader is not None
@@ -332,14 +333,14 @@ def test_s011_23_the_reads_metrics_and_retro_make_never_wait_in_gh_call(gc: Modu
     """metrics.py's and retro.py's graphql, --paginate and list reads run with no --include, so
     gh_call adds no wait of its own even when an answer carries a Retry-After; the budget their
     gh_call.run goes through waits (spec 155)"""
-    metrics, retro = load("metrics"), load("retro")
+    retro = load("retro")
     seen: list[list[str]] = []
 
     def record(cmd: list[str]) -> subprocess.CompletedProcess[str]:
         seen.append(cmd)
         return subprocess.CompletedProcess(cmd, 0, '{"data": {}}', "")
 
-    metrics.gh_graphql("query { x }", {"n": 1, "c": "a"}, run=record)
+    gh_graphql("query { x }", {"n": 1, "c": "a"}, run=record)
     retro.findings_graphql("query { x }", {"n": 1}, run=record)
     retro.gh_output(retro.api_list("o/r", "pulls/4/comments"), run=record)
     retro.gh_output(["pr", "list", "-R", "o/r", "--json", "number"], run=record)
