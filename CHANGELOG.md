@@ -7,6 +7,20 @@ bot.
 
 ## [Unreleased]
 
+## [0.390.0] - 2026-12-23
+
+### Changed
+
+- `shipmill history` and `shipmill states` run from v2's `commands/` (spec 169, slice 11), start without the gate or the old CLI, and print JSON when stdout is not a terminal, `--text` for the lines. Their JSON has a new shape: each answer is one object with `ok` and `command` first; `history` gains `until`, a limit end's `unpushed` is null on every other session's end, `--chart` answers with `wrote`, and `--follow` prints one object per line with `repo`, null without `--fleet`, and one with `since` alone for a gate with no tick yet. No key was removed. A refusal is `{"ok": false, "command": ..., "refusals": [...]}` on stdout with exit 2. `states --add` reads a file with or without `ok` and `command`, so it takes an older release's; an older release refuses a new one's, so update the host that sums first (#3365)
+- `shipmill states` refuses a row named by no triage state or kind in its table too, as `--json` did, since it might be an item's text (#3365)
+- `script metrics` and `script trends` print JSON when stdout is not a terminal, or a line per measure or series with `--text`, and a failure is JSON on stdout with its refusals, still exit 2. Each measure's JSON gains `detail`, and always holds its own counts, zero or null with no data; `--markdown` stays. `metrics.py` and `trends.py` run the commands with the same arguments, but no script can load them for their names (#3366)
+- `script trends` reads the whole config strictly, as every moved command does: a key a release took out, such as `[notices]` or `[agents] notify`, is refused by name until `shipmill upgrade` removes it, and with `[trends]` set the watch's full report stops on it too (#3366)
+
+### Fixed
+
+- `shipmill history` prints the ticks in a row that only waited on one session as one line, from the first's start to the last's end, instead of a `RUNNING` line per tick; a line of its own begins where another tick comes between them or the session's log stops growing. `--json` and `--follow` keep one record per tick (#2861)
+- `script metrics` counts only a pull request merged into the repo's default branch as a merge, so a stacked pull request merged into the branch below it no longer counts twice (#2750)
+
 ## [0.389.0] - 2026-12-23
 
 ### Changed
@@ -5699,7 +5713,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.389.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.390.0...HEAD
+[0.390.0]: https://github.com/shipmill/shipmill/compare/v0.389.0...v0.390.0
 [0.389.0]: https://github.com/shipmill/shipmill/compare/v0.388.0...v0.389.0
 [0.388.0]: https://github.com/shipmill/shipmill/compare/v0.387.0...v0.388.0
 [0.387.0]: https://github.com/shipmill/shipmill/compare/v0.386.1...v0.387.0
