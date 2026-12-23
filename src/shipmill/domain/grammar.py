@@ -2,9 +2,8 @@
 whole: an item's reference, an owner/name, a goal's and a non-goal's id, a login, a commit's SHA,
 GitHub's time stamp, a marker key's whole number, time and date, a config upgrade's id, and the
 label registry's color, config section and key, spec number and placeholder, and the texts the gate's
-records key by. The one `domain` module besides the marker codec (`domain.codec`) and the claim
-message (`domain.claim`) that imports `re` (`tests/test_v2_imports.py`, RE_ALLOWED); `model.py`
-imports each of the older ones back.
+records key by. The few other `domain` modules that import `re` each read one kind of text
+(`tests/test_v2_imports.py`, RE_ALLOWED); `model.py` imports each of the older ones back.
 """
 
 import datetime as dt

@@ -41,13 +41,16 @@ def re_users() -> set[str]:
 def test_s166_9_only_the_grammar_the_codec_and_the_claim_read_text_in_domain() -> None:
     """S-166-9 (M-2, M-3): `re` is imported in `domain` only by `domain.grammar` (refs, ids,
     logins, SHAs, stamps, dates, owner/name), `domain.codec` (the keys' value shapes and the
-    visible lines' templates), `domain.claim` (the claim message, C-8) and, since build 4,
-    `domain.version` (version strings, spec 166 section 3)"""
+    visible lines' templates), `domain.claim` (the claim message, C-8), since build 4
+    `domain.version` (version strings, spec 166 section 3) and, since spec 169 (D-224),
+    `domain.closing` (closing keywords) and `domain.plan_section` (a body's `## Plan`)"""
     assert re_users() == {
         "shipmill.domain.grammar",
         "shipmill.domain.codec",
         "shipmill.domain.claim",
         "shipmill.domain.version",
+        "shipmill.domain.closing",
+        "shipmill.domain.plan_section",
     }
 
 
