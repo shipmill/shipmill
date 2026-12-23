@@ -56,6 +56,7 @@ from shipmill.forge.gh_output import BUCKET, MERGE, status_named
 from shipmill.forge.gh_output import PRIMARY as PRIMARY
 from shipmill.forge.gh_output import RATE_LIMITED as RATE_LIMITED
 from shipmill.forge.gh_output import SECONDARY as SECONDARY
+from shipmill.forge.marked import Marked
 
 StateFolder = Callable[[Mapping[str, str]], Path]  # the host's budget folder for an environment (F-5)
 
@@ -569,6 +570,7 @@ def call_ran(
     graphql: GraphqlProbe | None = None,
     caller: str | None = None,
     calls: CallLedger | None = None,
+    mark: Marked | None = None,
 ) -> Ran:
     """Spec 114, spec 155: argv (gh and its args) run through bucket's budget, its last run. With
     BUDGET_ENV already set, gh runs as given, once, and writes no ledger line: the enclosing
@@ -577,7 +579,9 @@ def call_ran(
     runs (S-114-5). `_attempts` then runs it by its kind (S-155), and a call that failed on a
     limit reads the bucket again. One line goes to the call ledger, whatever the end (S-155-10). A call whose
     priority before the write override is `session` waits SESSION_WAIT in all; probe runs `gh
-    api rate_limit` and graphql GraphQL's rateLimit, both with BUDGET_ENV set"""
+    api rate_limit` and graphql GraphQL's rateLimit, both with BUDGET_ENV set. mark is argv as a
+    marked write (`forge.marked`, S-155-8): argv is its argv, run reads it back by its call pair;
+    a marked write given none is a once write"""
     if environ.get(BUDGET_ENV):
         return run(argv, environ)
     clock = clock or Clock()
@@ -592,14 +596,14 @@ def call_ran(
         outcome = Outcome(Ran(refused, "".join(f"{line}\n" for line in said)), 0, Result.REFUSED)
     else:
         env = {**environ, BUDGET_ENV: bucket.name}
-        outcome = _attempts(ledger, bucket, priority, argv, env, run, clock, waits, graphql, probe)
+        outcome = _attempts(ledger, bucket, priority, argv, env, run, clock, waits, graphql, probe, mark)
         limited = failure_of(outcome.ran) in (Failure.PRIMARY, Failure.SECONDARY)
         if outcome.ran.code != 0 and outcome.result is not Result.SPENT and limited:
             ledger.refresh(bucket, probe, clock.now(), graphql)
         if outcome.result is Result.UNSURE:
             outcome = Outcome(_said(outcome.ran, unsure_line(argv)), outcome.runs, outcome.result)
     who = caller or caller_of(environ, sys.argv)
-    line = _line(started, clock.now(), bucket, priority, argv, who, outcome, tuple(waits.taken))
+    line = _line(started, clock.now(), bucket, priority, argv, who, outcome, tuple(waits.taken), _kind(argv, mark))
     (calls or CallLedger(ledger.folder / "calls")).append(_costed(line, outcome.ran, before))
     return outcome.ran
 
@@ -659,6 +663,7 @@ def _attempts(
     waits: Waits,
     graphql: GraphqlProbe | None,
     probe: Probe,
+    mark: Marked | None = None,
 ) -> Outcome:
     """S-155, What runs again: gh run at most LIMIT_TRIES times by its kind. A refusal by either
     limit was not performed, so a read, an idempotent write, and a one-request write wait and run
@@ -666,11 +671,15 @@ def _attempts(
     s when that is past, and exits REFUSED_EXIT with GH_SPENT, the reset saved, when it is beyond
     the bound; a secondary one waits SECONDARY_WAITS (a report's REPORT_SECONDARY_WAITS). An
     ambiguous failure runs a read once more after GH_PAUSE and an idempotent write after each of
-    AMBIGUOUS_WAITS; any other write ends `unsure`. A call that read its stdin never runs twice"""
+    AMBIGUOUS_WAITS; a marked write (mark) is read back after GH_PAUSE, or after a limit's wait,
+    and ends `landed` when its call pair is there, `unsure` when the read fails, and runs once
+    more when it isn't (S-155-8); any other write ends `unsure`. A call that read its stdin never
+    runs twice, save a marked write, whose stdin is held and fed again"""
     args = argv[1:]
-    found = kind(args)
-    again_on_limit = found in (Kind.READ, Kind.IDEMPOTENT) or one_request(args)
-    fed = not reads_stdin(args)
+    found = _kind(argv, mark)
+    again_on_limit = found in (Kind.READ, Kind.IDEMPOTENT, Kind.MARKED) or one_request(args)
+    fed = not reads_stdin(args) or found is Kind.MARKED
+    started = clock.now()
     runs = secondary = ambiguous = 0
     while True:
         if priority is Priority.WRITE:
@@ -720,9 +729,38 @@ def _attempts(
                 return Outcome(ran, runs, Result.UNSURE)
             seconds, why = float(AMBIGUOUS_WAITS[ambiguous]), Why.AMBIGUOUS
             ambiguous += 1
+        elif found is Kind.MARKED:  # its read back waits GH_PAUSE, as GitHub's lists trail a write
+            if ambiguous >= 1 or not waits.fits(float(gh_call.GH_PAUSE)):
+                return Outcome(ran, runs, Result.UNSURE)
+            seconds, why = float(gh_call.GH_PAUSE), Why.AMBIGUOUS
+            ambiguous += 1
         else:
             return Outcome(ran, runs, Result.UNSURE)
         waits.take(seconds, why)
+        if mark is not None and found is Kind.MARKED:
+            back = _read_back(mark, run, env, argv[0], started)
+            if back is None:  # the read back failed: the write may have landed
+                return Outcome(ran, runs, Result.UNSURE)
+            if back:
+                return Outcome(Ran(0, "", back, None, {}), runs, Result.LANDED)
+
+
+def _kind(argv: Sequence[str], mark: Marked | None) -> Kind:
+    """argv's kind, a marked write given no mark a once write (S-155-8)"""
+    found = kind(argv[1:])
+    return Kind.ONCE if found is Kind.MARKED and mark is None else found
+
+
+def _read_back(mark: Marked, run: GhRun, env: Mapping[str, str], gh: str, started: dt.datetime) -> str | None:
+    """S-155-8: what gh would have printed for a marked write its read back finds landed, "" when
+    the read back finds no pair of its id, None when the read back fails"""
+    read = run([gh, *mark.read_back(started)], env)
+    if read.code != 0 or read.stdout is None:
+        return None
+    try:
+        return mark.landed(read.stdout) or ""
+    except ValueError:
+        return None
 
 
 def _rerun_named(ran: Ran) -> Ran:
@@ -838,8 +876,10 @@ def _line(
     caller: str,
     outcome: Outcome,
     waits: tuple[Wait, ...],
+    found: Kind | None = None,
 ) -> CallLine:
-    """S-155-10: the call's ledger line, its cost filled in by `_costed`"""
+    """S-155-10: the call's ledger line, its cost filled in by `_costed`; found is the kind the
+    call ran as, argv's own when not given"""
     args = argv[1:]
     resources = spends(args)
     ran = outcome.ran
@@ -851,7 +891,7 @@ def _line(
         bucket=bucket.name,
         priority=priority.value,
         resource=resources[0] if len(resources) == 1 else "both",
-        kind=kind(args).value,
+        kind=(found or kind(args)).value,
         command=command_words(args),
         caller=caller,
         result=outcome.result,

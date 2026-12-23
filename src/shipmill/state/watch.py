@@ -1350,8 +1350,11 @@ def spawn(
     )
 
 
+CALLER = "watch_state.py"  # S-155-2: the caller its gh calls' ledger lines name
+
+
 def run(cmd: list[str], cwd: Path | None = None, env: dict[str, str] | None = None) -> str:
-    return checked(cmd, gh_call.run(cmd, cwd, env))
+    return checked(cmd, gh_call.run(cmd, cwd, env, caller=gh_call.script_caller(CALLER, env)))
 
 
 def working_folder(cwd: Path | None = None) -> Path | None:
@@ -1371,7 +1374,7 @@ def capture(cmd: list[str]) -> subprocess.CompletedProcess[str]:
     called = in_process_read(cmd, working_folder(), gh_call.placed(None))
     if called is not None:
         return called
-    proc: subprocess.CompletedProcess[str] = gh_call.run(cmd)
+    proc: subprocess.CompletedProcess[str] = gh_call.run(cmd, caller=gh_call.script_caller(CALLER))
     return proc
 
 

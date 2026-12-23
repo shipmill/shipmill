@@ -451,6 +451,7 @@ AGENT_KIND = "agent"  # D-62: the kind whose marker tells shipmill's own text fr
 READINGS_KIND = "readings"  # S-160-10: the kind that opens an item's readings comment
 READ_KIND = "read"  # S-160-10: one reading of a person's text
 READ_VERSION = 1  # S-160-12: the readings' version; a reading of an older v is owed again
+CALL_KIND = "call"  # S-155-8: the pair that ends a marked write's body, read back by its id
 
 _KINDS = (
     MarkKind(AGENT_KIND, (), _ANY, "The text is shipmill's own, written by an agent (D-62)", "Written by shipmill."),
@@ -787,6 +788,15 @@ _KINDS = (
         none="nothing shipmill acts on",
         # part 3e (#2960): an opportunity's accept names its goal, and only an accept does
         rules=(KeyRule("answer", "accept", only=("goal", "new_goal")),),
+    ),
+    # S-155-8 as spec 166 section 8 amends it: the last pair of a marked write's body, which forge's
+    # call path adds whoever writes, so a write that failed ambiguously is read back before it runs again
+    MarkKind(
+        CALL_KIND,
+        (_key("id", _K.NAME, _R),),
+        _ANY,
+        "One gh write shipmill's call path sent, read back by its id before it is sent again",
+        "Sent as write {id}.",
     ),
 )
 

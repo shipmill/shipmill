@@ -313,6 +313,8 @@ def run(
     execute: Execute | None = None,
     pause: Callable[[float], None] | None = None,
     clock: Callable[[], float] = time.time,
+    *,
+    caller: str | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """The command's result; a gh read that failed on a transient error run once more after
     GH_PAUSE seconds, and a second transient failure's stderr on one line ending GH_RERUN. A
@@ -322,13 +324,15 @@ def run(
     placed; `pause` waits, else the one `executing` placed, the real sleep outside it; `clock`
     is the epoch time. Spec 155: a gh call with neither execute goes to shipmill.gh_call.run,
     which passes the host's state folder to `forge.call` (F-5), which runs it through spec 114's
-    budget once; these rules are for a caller's own runner"""
+    budget once, its ledger line naming caller when given; these rules are for a caller's own
+    runner"""
     words = list(cmd)
     pause = _Place.pause if pause is None else pause
     if execute is None and _Place.execute is None and words and is_gh(words[0]):
         from shipmill import gh_call as package  # here: shipmill.gh_call imports this module (ALLOWED)
 
-        return package.run(words, None if cwd is None else Path(cwd), env, stdin, timeout, pause=pause)
+        where = None if cwd is None else Path(cwd)
+        return package.run(words, where, env, stdin, timeout, pause=pause, caller=caller)
     once: Execute = execute or _Place.execute or (lambda c: spawn(c, cwd, env, stdin, timeout))
     proc = once(words)
     wait = limit_wait(words, proc, clock())
@@ -346,6 +350,17 @@ def run(
     if transient(words, proc):
         proc.stderr = f"{' '.join(proc.stderr.split())}; {GH_RERUN}"
     return proc
+
+
+def script_caller(script: str, env: Mapping[str, str] | None = None) -> str:
+    """S-155-2, S-155-10: who a skill script's gh call names as its caller: SHIPMILL_GH_CALLER
+    when the call's environment (the place's, else this process's) sets it, else the script's
+    file name, however the script was started (`python <script>.py` or `shipmill script`)"""
+    from shipmill.forge.call_ledger import CALLER_ENV  # here: call_ledger imports this module through gh_kind
+
+    given = placed(env)
+    named = (os.environ if given is None else given).get(CALLER_ENV, "").strip()
+    return named or script
 
 
 def main(argv: Sequence[str] | None = None) -> int:

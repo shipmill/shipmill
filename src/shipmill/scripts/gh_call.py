@@ -36,6 +36,7 @@ from shipmill.forge.gh_call import named as named
 from shipmill.forge.gh_call import placed as placed
 from shipmill.forge.gh_call import placed_cwd as placed_cwd
 from shipmill.forge.gh_call import run as run
+from shipmill.forge.gh_call import script_caller as script_caller
 from shipmill.forge.gh_call import seconds_until as seconds_until
 from shipmill.forge.gh_call import spawn as spawn
 from shipmill.forge.gh_call import split_response as split_response

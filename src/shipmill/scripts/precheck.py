@@ -23,7 +23,7 @@ the attribution read (spec 103, amended in #2209), never part of this command li
       the newest comment's item, updated_at, author's login, and author_association
 
 The digest rules live here alone: the gate and watch_state.py import this module. The standard
-library and `gh api -i`.
+library and `gh api -i`, run through gh_call.run.
 
 The logic of skills/github-ship-watch/scripts/precheck.py, moved into the package as it was
 (spec 148, S-148-7): that file keeps the guard and a shim, and `shipmill script precheck` calls
@@ -34,11 +34,14 @@ import argparse
 import hashlib
 import json
 import re
-import subprocess
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
+from shipmill.scripts import gh_call
+
+CALLER = "precheck.py"  # S-155-2: the caller its gh calls' ledger lines name
 RUNS = 10  # the newest runs each runs read asks for
 NOT_MODIFIED = 304
 OK = 200
@@ -233,14 +236,16 @@ def parse_include(text: str) -> tuple[int, str | None, str]:
 
 def gh_transport(cwd: str | None = None, env: dict[str, str] | None = None) -> Transport:
     """`gh api -i`, with If-None-Match when an ETag was kept; gh exits 1 on a 304 or a 404, so
-    the status comes from its output, not its exit code"""
+    the status comes from its output, not its exit code. gh runs through gh_call.run, so
+    `forge.call` (S-155-2, S-166-28), its ledger line naming this script as its caller"""
 
     def transport(path: str, etag: str | None) -> tuple[int, str | None, str]:
         cmd = ["gh", "api", "-i"]
         if etag is not None:
             cmd += ["-H", f"If-None-Match: {etag}"]
+        where = None if cwd is None else Path(cwd)
         try:
-            proc = subprocess.run(cmd + [path], capture_output=True, text=True, check=False, cwd=cwd, env=env)
+            proc = gh_call.run(cmd + [path], where, env, caller=gh_call.script_caller(CALLER, env))
         except OSError as exc:  # gh missing: a failed read, so a move
             return 0, None, str(exc)
         return parse_include(proc.stdout)

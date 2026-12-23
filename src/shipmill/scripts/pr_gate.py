@@ -978,10 +978,11 @@ PAUSE: contextvars.ContextVar[Callable[[float], None]] = contextvars.ContextVar(
 
 
 def gh_run(cmd: list[str], env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
-    """A gh call through gh_call.run, its rerun rules kept, by main's execute when given"""
+    """A gh call through gh_call.run, its rerun rules kept, by main's execute when given; its
+    ledger line names this script as its caller (S-155-2)"""
     execute = EXECUTE.get()
     if execute is None:
-        return gh_call.run(cmd, env=env, pause=PAUSE.get())
+        return gh_call.run(cmd, env=env, pause=PAUSE.get(), caller=gh_call.script_caller("pr_gate.py", env))
     return gh_call.run(cmd, env=env, execute=lambda words: execute(words, env), pause=PAUSE.get())
 
 
