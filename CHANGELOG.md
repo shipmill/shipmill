@@ -7,6 +7,14 @@ bot.
 
 ## [Unreleased]
 
+## [0.386.1] - 2026-12-23
+
+### Fixed
+
+- GitHub calls: `gh issue close`, `issue reopen`, `pr close` and `pr reopen` with a comment given as `-c` never run again after an ambiguous failure, so the comment is posted once (#3343)
+- Item reads: an issue's full read keeps every pull request its timeline links, past the first 50 events (#3344)
+- Call ledger: a GraphQL call is charged the drop in remaining points only when no other call moved the bucket's record while it ran, so overlapping calls are no longer charged the same points; otherwise its cost is unknown (#3347)
+
 ## [0.386.0] - 2026-12-23
 
 ### Changed
@@ -5647,7 +5655,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.386.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.386.1...HEAD
+[0.386.1]: https://github.com/shipmill/shipmill/compare/v0.386.0...v0.386.1
 [0.386.0]: https://github.com/shipmill/shipmill/compare/v0.385.0...v0.386.0
 [0.385.0]: https://github.com/shipmill/shipmill/compare/v0.384.0...v0.385.0
 [0.384.0]: https://github.com/shipmill/shipmill/compare/v0.383.0...v0.384.0
