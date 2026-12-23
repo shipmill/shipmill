@@ -7,6 +7,27 @@ bot.
 
 ## [Unreleased]
 
+## [0.391.0] - 2026-12-23
+
+### Added
+
+- The self-found hold's read side (spec 165): with `[agents] self_found_held_since` set, the gate passes it to the triage read as `--self-found-since`, and an open issue the App filed itself in a gate session on or after that date, outside accepted work, reads BLOCKED `self-found, held until the maintainer accepts it` until a `+1` on its body by the maintainer; its start record carries a `found` hold, which `shipmill items show` names with the maintainer as its holder. The triage read asks for the `+1` reactions only of those issues, in a query of its own, and its other queries are unchanged without the key; the item cache keeps the reacting logins (#3323)
+
+### Changed
+
+- Spec 169 moves `review history` in a slice of its own, reads a goal's plan through `domain.goal_plan`, has slices 12 and 16 wait for the mark readers, and deletes `item_graph.py` with `items show` (#3341)
+- v2's reads (spec 169, slice 4): the triage rules and the state table are declared in `domain/item_rules.py`, and what they read of an item's text in `domain/item_text.py`; `item_rules.py` and `forge/item_facts.py` import the names back, `domain.triage_states` no longer reaches the old tree, and no command's output changes (#3359)
+- The watch's row is one type, `domain/watch_row.py`, which `shipmill gate` walks as the watch made it; every row reads and prints as before. A `handed.json` the gate never writes is refused in the gate's own words (spec 169) (#3371)
+- `shipmill evals check` and `shipmill evals compare` print one JSON object with `ok`, `command` and `outcome` when stdout is not a terminal, or with `--json`, and labelled text on one, or with `--text`, instead of their own lines; `evals explain` still prints its Markdown, or an object holding it with `--json`. Exit codes are the same: 1 when a case breaks a rule or a run is worse, 2 on a malformed input, now printed as a refusal object on stdout (spec 169, S-169-35) (#3378)
+- `leaks check` and `leaks push` print JSON on stdout when it is not a terminal, and a check that couldn't run is JSON there too. A finding is `ok: true` with `outcome: found`, still exit 2; `--text` prints the refusal or the warnings as before, now on stdout. The delivery hook reads the JSON, and still reads an older version's text (#3379)
+- Decisions: D-225 records that a fork's approved pull request holds no base while an item it waits on is open, refining D-218 and D-219 (#3400)
+
+### Fixed
+
+- The leak check prints `…` for a secret in the place a finding names, such as a file's path or the name `--field` gives, and `leaks check` and `leaks push` do the same in the text of an error, such as a ref that doesn't exist (#3379)
+- pr_gate: a fork's approved pull request that waits on an item still open no longer holds its base, so the pull request it waits on, and every other one, can land first (#3385)
+- Under `land = "propose"`, a pull request labelled `shipmill-ready` that is also in the land window's queue waits on a person's merge (`TO_MERGE`) instead of reading `LAND_DUE`, which handed it to an agent's session (#3417)
+
 ## [0.390.0] - 2026-12-23
 
 ### Changed
@@ -5713,7 +5734,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.390.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.391.0...HEAD
+[0.391.0]: https://github.com/shipmill/shipmill/compare/v0.390.0...v0.391.0
 [0.390.0]: https://github.com/shipmill/shipmill/compare/v0.389.0...v0.390.0
 [0.389.0]: https://github.com/shipmill/shipmill/compare/v0.388.0...v0.389.0
 [0.388.0]: https://github.com/shipmill/shipmill/compare/v0.387.0...v0.388.0
