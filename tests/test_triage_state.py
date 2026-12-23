@@ -1761,7 +1761,11 @@ def run_as_process(tmp_path: Path, nodes: list[dict[str, Any]], *args: str) -> s
     (fakes / "gh").chmod(0o700)
     data = tmp_path / "gh.json"
     data.write_text(json.dumps({"data": {"repository": first_page(nodes)}}), encoding="utf-8")
-    env = {"PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]), "FAKE_GH_DATA": str(data)}
+    env = {
+        "XDG_STATE_HOME": str(tmp_path / "host-state"),  # the test's own host state (spec 155)
+        "PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]),
+        "FAKE_GH_DATA": str(data),
+    }
     cmd = [sys.executable, str(SCRIPT), "o/r", "--json", *args]
     return subprocess.run(cmd, capture_output=True, text=True, check=False, env=env, cwd=tmp_path)
 

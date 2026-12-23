@@ -41,6 +41,7 @@ from shipmill.app import (
     utc_now,
 )
 from shipmill.errors import ReleaseError
+from shipmill.github_budget import TIMED_OUT
 
 HOST_FIX = "gh auth login"
 # with gh missing, logging in can't help: the gate's PATH needs it (launchd builds that PATH)
@@ -163,7 +164,10 @@ def host_reach(repo: str, cwd: Path, run: HostRunner = run_host) -> GitHubAuth:
     lines = proc.stderr.strip().splitlines()
     said = f": {lines[0][:200]}" if lines else ""
     problem = f"{who} can't read {repo} (gh api repos/{repo} exited {proc.returncode}{said})"
-    return GitHubAuth(problem, HOST_FIX, outage=bool(lines) and GH_UNAVAILABLE.search(lines[0]) is not None)
+    # spec 155: gh_call.run's budget ends a run its timeout killed with TIMED_OUT, not TimeoutExpired
+    killed = proc.returncode == TIMED_OUT
+    outage = killed or (bool(lines) and GH_UNAVAILABLE.search(lines[0]) is not None)
+    return GitHubAuth(problem, HOST_FIX, outage=outage)
 
 
 def github_auth(

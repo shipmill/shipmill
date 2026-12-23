@@ -328,10 +328,10 @@ def load(name: str) -> ModuleType:
     return module
 
 
-def test_s011_23_the_reads_metrics_and_retro_back_off_never_wait_in_gh_call(gc: ModuleType) -> None:
-    """metrics.py and retro.py wait 60, 120, 240 s on a secondary limit (S-112-10) around
-    graphql, --paginate and list reads: none runs with --include, so gh_call adds no wait of
-    its own even when an answer carries a Retry-After"""
+def test_s011_23_the_reads_metrics_and_retro_make_never_wait_in_gh_call(gc: ModuleType) -> None:
+    """metrics.py's and retro.py's graphql, --paginate and list reads run with no --include, so
+    gh_call adds no wait of its own even when an answer carries a Retry-After; the budget their
+    gh_call.run goes through waits (spec 155)"""
     metrics, retro = load("metrics"), load("retro")
     seen: list[list[str]] = []
 
@@ -339,19 +339,11 @@ def test_s011_23_the_reads_metrics_and_retro_back_off_never_wait_in_gh_call(gc: 
         seen.append(cmd)
         return subprocess.CompletedProcess(cmd, 0, '{"data": {}}', "")
 
-    metrics.gh_graphql("query { x }", {"n": 1, "c": "a"}, run=record, sleep=lambda _: None)
-    retro.findings_graphql("query { x }", {"n": 1}, run=record, sleep=lambda _: None)
-    retro.gh_output(retro.api_list("o/r", "pulls/4/comments"), run=record, sleep=lambda _: None)
-    retro.gh_output(["pr", "list", "-R", "o/r", "--json", "number"], run=record, sleep=lambda _: None)
+    metrics.gh_graphql("query { x }", {"n": 1, "c": "a"}, run=record)
+    retro.findings_graphql("query { x }", {"n": 1}, run=record)
+    retro.gh_output(retro.api_list("o/r", "pulls/4/comments"), run=record)
+    retro.gh_output(["pr", "list", "-R", "o/r", "--json", "number"], run=record)
     assert len(seen) == 4 and not any(gc.includes(cmd) for cmd in seen)
-
-    graphql = seen[0]
-    refused: Answer = (1, 403, {"retry-after": "60"}, SECONDARY)
-    answers = Answers(gc, refused, refused, refused, refused)
-    slept: list[float] = []
-    proc = metrics.patient(lambda: run(gc, graphql, answers), slept.append)
-    assert proc.returncode == 1 and len(answers.ran) == 4
-    assert (slept, answers.paused) == ([60, 120, 240], [])  # metrics' waits alone
 
 
 def shim_stderr(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> str:
@@ -368,7 +360,7 @@ def shim_stderr(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> str:
     clock = github_budget.Clock(sleep=slept.append)
     ledger = github_budget.Ledger(tmp_path / "host" / "github")
     code = github_budget.call(
-        ledger, github_budget.HOST, github_budget.Priority.SESSION, READ, {}, refused, lambda: None, clock
+        ledger, github_budget.HOST, github_budget.Priority.TICK, READ, {}, refused, lambda: None, clock
     )
     assert code == 1 and slept == list(github_budget.SECONDARY_WAITS)  # the shim waited, and ran it again
     return capsys.readouterr().err

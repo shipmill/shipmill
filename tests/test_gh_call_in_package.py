@@ -19,7 +19,7 @@ from shipmill.scripts import gh_call as package
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "skills" / "github-ship-watch" / "scripts" / "gh_call.py"
-SRC = ROOT / "src" / "shipmill" / "scripts" / "gh_call.py"
+SRC = ROOT / "src" / "shipmill" / "forge" / "gh_call.py"  # shipmill.scripts.gh_call is it (spec 166, F-6)
 
 
 def own_names(module: ModuleType) -> list[str]:
@@ -60,7 +60,7 @@ def test_s148_4_a_script_loaded_by_its_path_gets_the_package_modules_names_as_th
 ) -> None:
     loaded = by_path(f"shipmill_test_gh_call_{register}", register)
     names = own_names(package)
-    assert {"run", "GH_PAUSE", "Response", "Execute", "re", "subprocess"} <= set(names)
+    assert {"run", "GH_PAUSE", "GH_TRANSIENT", "Response", "Execute", "subprocess"} <= set(names)
     for name in names:
         assert getattr(loaded, name) is getattr(package, name), name
     assert own_names(loaded) == []  # the script's own names (sys, Path, the guard) went

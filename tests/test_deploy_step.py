@@ -289,7 +289,9 @@ def test_s063_5_every_request_classify_makes_is_a_get(
         encoding="utf-8",
     )
     script.chmod(0o755)
-    found = run(repo, capsys, "classify", "--pr", "7", pulls=GhCli(repo.root, gh=str(script)))
+    found = run(
+        repo, capsys, "classify", "--pr", "7", pulls=GhCli(repo.root, gh=str(script), ledger=tmp_path / "host-ledger")
+    )
     assert zones_of(found) == {"security": "ask"}  # the run covers build
     calls = (tmp_path / "args").read_text(encoding="utf-8").splitlines()
     assert any("actions/runs/55/attempts/2/jobs" in c for c in calls)

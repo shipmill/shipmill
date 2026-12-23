@@ -235,7 +235,7 @@ CONSTANT = re.compile(r"(?:[A-Z0-9_]*_)?LABELS?")
 COLLECTIONS = ("frozenset", "set", "tuple", "list")
 # constants named like a label's that hold no label name, each with what it holds
 NOT_LABELS = {
-    ("src/shipmill/sandbox.py", "_LABEL"): "a pattern of a DNS name's label",
+    ("src/shipmill/policy/sandbox.py", "_LABEL"): "a pattern of a DNS name's label",
     ("src/shipmill/walk.py", "LABELS"): "the GraphQL selection of an item's labels",
 }
 FLAGS = ("--label", "--add-label", "--remove-label")

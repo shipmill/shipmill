@@ -159,6 +159,7 @@ ELSEWHERE = {
     ),
     Code.RELAY_BY_OPERATION: "tests/test_app_gh_relay_question.py::test_s143_8_a_relay_by_hand_exits_2_before_any_read",
     Code.FAILED: "tests/test_operations.py::test_s143_5_a_failed_read_is_refused_as_failed",
+    Code.INTERNAL: "tests/test_s166_ops.py::test_s166_12_an_unexpected_exception_renders_internal_and_exits_1",
     # spec 145: the pool's operations, each triggered by its test in tests/test_pool.py
     Code.NOT_OPEN: "tests/test_pool.py::test_s145_5_each_rule_refuses_with_nothing_written",
     Code.ALREADY_LINKED: "tests/test_pool.py::test_s145_5_each_rule_refuses_with_nothing_written",

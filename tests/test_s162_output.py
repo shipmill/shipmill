@@ -178,7 +178,9 @@ def test_s162_18_present_imports_nothing_that_reads() -> None:
     assert imported <= {"dataclasses", "json", "re", "collections.abc", "enum", "shipmill.model"}
     model_tree = ast.parse((SRC / "model.py").read_text(encoding="utf-8"))
     model_imports = {n.module or "" for n in ast.walk(model_tree) if isinstance(n, ast.ImportFrom)}
-    assert not {m for m in model_imports if m.startswith("shipmill.")} - {"shipmill.errors", "shipmill.start"}
+    # spec 166: domain/, which reads nothing (tests/test_v2_imports.py), holds what model lifted into it
+    shipmill_imports = {m for m in model_imports if m.startswith("shipmill.") and not m.startswith("shipmill.domain.")}
+    assert not shipmill_imports - {"shipmill.errors", "shipmill.start"}
 
 
 # proves: S-161-19 (amended by S-162-16)

@@ -45,7 +45,6 @@ zone's level; the zone's level is the strictest among its paths'. A part never a
 
 import fnmatch
 import re
-import tomllib
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
@@ -60,7 +59,8 @@ from shipmill.errors import ReleaseError
 from shipmill.github import FileChange, IssueParent, Missing, PullChange, RunAttempt, RunJob, SpecIssue
 from shipmill.gitrepo import Git
 from shipmill.model import Kind
-from shipmill.policy import Policy
+from shipmill.policy import Policy, Unparsed
+from shipmill.policy import raw as raw_config  # R-14: a key strict parsing refuses is still compared
 from shipmill.review import REVIEW, Protected
 from shipmill.review import parse as parse_review
 from shipmill.sandbox import GRANT as GRANT_KEY
@@ -480,9 +480,9 @@ def _config(found: _Found, pulls: Pulls, change: PullChange, file: FileChange) -
             sides.append({})
             continue
         try:
-            sides.append(tomllib.loads(pulls.text_at(side, CONFIG)))
-        except tomllib.TOMLDecodeError as exc:
-            reason = f"{CONFIG} at {side[:7]} doesn't parse ({exc}), so its tables can't be compared"
+            sides.append(raw_config(pulls.text_at(side, CONFIG), CONFIG))
+        except Unparsed as exc:
+            reason = f"{CONFIG} at {side[:7]} doesn't parse ({exc.syntax}), so its tables can't be compared"
             found.add(Zone.DECISION_POLICY, reason)
             found.add(Zone.SECURITY, reason, CONFIG)
             found.at_least(Zone.SECURITY, SANDBOX_LEVEL)  # a widening of [agents.sandbox] can't be ruled out

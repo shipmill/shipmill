@@ -1179,13 +1179,15 @@ class GhCli:
         env: Mapping[str, str] | None = None,
         through: WriteThrough | None = None,
         pause: Callable[[float], None] = time.sleep,
+        ledger: Path | None = None,
     ) -> None:
         """env, when given, is gh's whole environment (`shipmill gh`'s, with the App's token);
         else gh gets this process's. gh is found on that environment's PATH here, before any
         call, so a host without it fails with the fix rather than a traceback (#1000). through,
         when given, takes the change each write that files, comments on, closes or unlabels an
         issue names (spec 158 section 11). pause waits before a transient read's one rerun, the
-        real sleep unless a test passes its own (#3136)"""
+        real sleep unless a test passes its own (#3136). ledger is the host's budget folder each
+        call records in (spec 155), None the real one"""
         find_gh(os.environ if env is None else env, gh)
         self.root = root
         self.gh = gh
@@ -1193,12 +1195,13 @@ class GhCli:
         self.env = None if env is None else dict(env)
         self.through = through
         self.pause = pause
+        self.ledger = ledger
         self._url: str | None = None
         self._repository_id: str | None = None
 
     def _run(self, *args: str, stdin: str | None = None) -> subprocess.CompletedProcess[str]:
         # gh reads and writes UTF-8, whatever the locale says; a transient read run once more (#2117)
-        return gh_call.run([self.gh, *args], self.root, self.env, stdin, pause=self.pause)
+        return gh_call.run([self.gh, *args], self.root, self.env, stdin, pause=self.pause, ledger=self.ledger)
 
     def _changelog_at(self, ref: str) -> str:
         """The changelog's URL at the ref; the repository's URL is asked of gh once"""

@@ -1,6 +1,7 @@
 """Downstream tests (spec 032): the repositories that depend on this library, whose own test
-workflows shipmill starts on a pull request and reads back as checks. This module holds the
-[downstream] section of .github/shipmill.toml (D-4) and `downstream start`, which writes one
+workflows shipmill starts on a pull request and reads back as checks. This module holds
+`downstream start` (the [downstream] section of .github/shipmill.toml, D-4, is `policy.downstream`'s
+since spec 166, and imported back), which writes one
 check per downstream on the pull request's head and dispatches each downstream's workflow
 with a token minted for the App and limited to that downstream's repository, and `downstream
 collect`, which finds each run start dispatched by its shipmill-id and concludes its check.
@@ -36,78 +37,15 @@ from shipmill.app import (
     jwt,
     mint,
 )
-from shipmill.config import Table
 from shipmill.errors import ReleaseError
-
-_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,38}")  # it becomes a check's name, "downstream: <name>"
-_SEGMENT = re.compile(r"[A-Za-z0-9._-]+")  # the characters GitHub allows in an owner or a repo name
-_SCALARS = ("app_id", "timeout_minutes")
-_TIMEOUT = 30  # minutes, the default
-_MAX_TIMEOUT = 300
-
-
-@dataclass(frozen=True, slots=True)
-class Downstream:
-    """One [downstream.<name>] table"""
-
-    name: str  # the check's name is "downstream: <name>"
-    repo: str  # owner/name
-    workflow: str  # a file in the downstream's .github/workflows
-    ref: str | None  # the downstream's branch to run on; None: its default branch
-    report_only: bool  # report the result, never hold the merge
-    timeout_minutes: int  # how long its run may take, counted from the dispatch
-
-
-@dataclass(frozen=True, slots=True)
-class DownstreamConfig:
-    """[downstream]: the App that starts the downstream workflows and the downstreams, in the
-    order the config declares them"""
-
-    app_id: int
-    timeout_minutes: int
-    downstreams: tuple[Downstream, ...]
-
-    @classmethod
-    def parse(cls, t: Table) -> DownstreamConfig:
-        Table({k: v for k, v in t.raw.items() if not isinstance(v, dict)}, t.where).allow(*_SCALARS)
-        timeout = t.integer("timeout_minutes", default=_TIMEOUT, low=1, high=_MAX_TIMEOUT) or _TIMEOUT
-        app_id = t.integer("app_id", default=None, low=1, high=None)
-        names = [k for k, v in t.raw.items() if isinstance(v, dict)]
-        if not names:
-            raise ReleaseError(f"{t.where} names no downstream repository")
-        if app_id is None:
-            raise ReleaseError(f"{t.where}: app_id is required")
-        downstreams = tuple(_downstream(name, t.table(name), timeout) for name in names)
-        seen: dict[tuple[str, str], str] = {}
-        for d in downstreams:
-            key = (d.repo, d.workflow)
-            if key in seen:
-                raise ReleaseError(
-                    f"{t.where}: [{seen[key]}] and [{d.name}] both name {d.workflow} in {d.repo}; keep one"
-                )
-            seen[key] = d.name
-        return cls(app_id, timeout, downstreams)
-
-
-def _downstream(name: str, t: Table, section_timeout: int) -> Downstream:
-    if not _NAME.fullmatch(name):
-        raise ReleaseError(
-            f"{t.where}: a downstream's name matches [a-z0-9][a-z0-9-]{{0,38}}, since it becomes a check's name"
-        )
-    t.allow("repo", "workflow", "ref", "report_only", "timeout_minutes")
-    repo = t.string("repo")
-    owner, slash, rest = repo.partition("/")
-    if not slash or any(p in {".", ".."} or not _SEGMENT.fullmatch(p) for p in (owner, rest)):
-        raise ReleaseError(f"{t.where}: repo is owner/name, such as example-org/consumer-app; got {repo!r}")
-    workflow = t.string("workflow")
-    if "/" in workflow or not workflow.endswith((".yml", ".yaml")):
-        raise ReleaseError(f"{t.where}: workflow names a file in the downstream's .github/workflows, got {workflow!r}")
-    ref = t.string("ref") if "ref" in t.raw else None
-    if ref is not None and not ref.strip():
-        raise ReleaseError(f"{t.where}: ref must be a branch name; omit it for the downstream's default branch")
-    timeout = t.integer("timeout_minutes", default=section_timeout, low=1, high=_MAX_TIMEOUT) or section_timeout
-    return Downstream(name, repo, workflow, ref, t.boolean("report_only", default=False), timeout)
-
+from shipmill.policy.downstream import _MAX_TIMEOUT as _MAX_TIMEOUT
+from shipmill.policy.downstream import _NAME as _NAME
+from shipmill.policy.downstream import _SCALARS as _SCALARS
+from shipmill.policy.downstream import _SEGMENT as _SEGMENT
+from shipmill.policy.downstream import _TIMEOUT as _TIMEOUT
+from shipmill.policy.downstream import Downstream as Downstream
+from shipmill.policy.downstream import DownstreamConfig as DownstreamConfig
+from shipmill.policy.downstream import _downstream as _downstream
 
 WORKFLOW = "downstream.yml"  # the library's caller of the reusable workflow; collect is dispatched on it
 CHECKS_APP = "github-actions"  # the App a workflow's GITHUB_TOKEN writes checks as
@@ -380,10 +318,10 @@ class GhFailed(ReleaseError):
 _HTTP = re.compile(r"\bHTTP (\d{3})\b")  # gh api says "(HTTP 404)", gh secret list "HTTP 403:"
 
 
-def _run_gh(gh: str, root: Path, args: tuple[str, ...], stdin: str | None) -> str:
+def _run_gh(gh: str, root: Path, args: tuple[str, ...], stdin: str | None, ledger: Path | None = None) -> str:
     """gh's stdout; a failure is a GhFailed quoting its first arguments and stderr, which is
-    only ever gh's or GitHub's message"""
-    proc = gh_call.run([gh, *args], root, stdin=stdin)
+    only ever gh's or GitHub's message. ledger is the host's budget folder, None the real one"""
+    proc = gh_call.run([gh, *args], root, stdin=stdin, ledger=ledger)
     if proc.returncode != 0:
         status = _HTTP.search(proc.stderr)
         raise GhFailed(
@@ -396,12 +334,13 @@ class GhLibrary:
     """Library through the gh CLI, authenticated by GH_TOKEN in Actions; {owner}/{repo} is the
     checkout's origin. A body goes on stdin, never in argv"""
 
-    def __init__(self, root: Path, gh: str = "gh") -> None:
+    def __init__(self, root: Path, gh: str = "gh", ledger: Path | None = None) -> None:
         self.root = root
         self.gh = gh
+        self.ledger = ledger  # the host's budget folder each call records in (spec 155), None the real one
 
     def _gh(self, *args: str, stdin: str | None = None) -> str:
-        return _run_gh(self.gh, self.root, args, stdin)
+        return _run_gh(self.gh, self.root, args, stdin, self.ledger)
 
     def _json(self, *args: str, stdin: str | None = None) -> Any:
         out = self._gh(*args, stdin=stdin)
@@ -1013,12 +952,13 @@ class Reader(Protocol):
 class GhReader:
     """Reader through the maintainer's gh; {owner}/{repo} is the checkout's origin"""
 
-    def __init__(self, root: Path, gh: str = "gh") -> None:
+    def __init__(self, root: Path, gh: str = "gh", ledger: Path | None = None) -> None:
         self.root = root
         self.gh = gh
+        self.ledger = ledger  # the host's budget folder each call records in (spec 155), None the real one
 
     def secrets(self) -> frozenset[str]:
-        out = _run_gh(self.gh, self.root, ("secret", "list", "--app", "actions", "--json", "name"), None)
+        out = _run_gh(self.gh, self.root, ("secret", "list", "--app", "actions", "--json", "name"), None, self.ledger)
         try:
             found = json.loads(out)
         except json.JSONDecodeError:
@@ -1032,7 +972,7 @@ class GhReader:
     def workflow(self, downstream: Downstream) -> Found:
         d = downstream
         try:
-            meta = _run_gh(self.gh, self.root, ("api", f"repos/{d.repo}"), None)
+            meta = _run_gh(self.gh, self.root, ("api", f"repos/{d.repo}"), None, self.ledger)
         except GhFailed as exc:
             if exc.status in {403, 404}:
                 raise Unreadable(f"your gh login can't read {d.repo}") from None
@@ -1042,7 +982,11 @@ class GhReader:
         query = urllib.parse.urlencode({"ref": ref})
         try:
             text = _run_gh(
-                self.gh, self.root, ("api", "-H", "Accept: application/vnd.github.raw", f"{path}?{query}"), None
+                self.gh,
+                self.root,
+                ("api", "-H", "Accept: application/vnd.github.raw", f"{path}?{query}"),
+                None,
+                self.ledger,
             )
         except GhFailed as exc:
             if exc.status == 404:
@@ -1056,7 +1000,9 @@ class GhReader:
         no such file and for a private repo the login can't read"""
         api = f"repos/{repo}/contents/{urllib.parse.quote(path)}"
         try:
-            return _run_gh(self.gh, self.root, ("api", "-H", "Accept: application/vnd.github.raw", api), None)
+            return _run_gh(
+                self.gh, self.root, ("api", "-H", "Accept: application/vnd.github.raw", api), None, self.ledger
+            )
         except GhFailed as exc:
             if exc.status == 404:
                 return None

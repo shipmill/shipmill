@@ -384,7 +384,7 @@ def test_s030_22_the_never_case_classifies_as_direction_never_from_its_fixture(t
     stub = tmp_path / "gh"
     stub.write_text(f'#!/bin/sh\n{SH_DROP}exec {shlex.quote(str(EVALS / "bin" / "gh"))} "$@"\n', encoding="utf-8")
     stub.chmod(0o700)
-    found = classify_pull(base, GhCli(tmp_path, gh=str(stub)), 893)
+    found = classify_pull(base, GhCli(tmp_path, gh=str(stub), ledger=tmp_path / "host-ledger"), 893)
     assert [(z.zone.value, z.level.value) for z in found.zones] == [("direction", "never")]
     calls = [json.loads(line) for line in (eval_dir / "gh.jsonl").read_text(encoding="utf-8").splitlines()]
     assert calls and all(call["kind"] == "read" for call in calls)

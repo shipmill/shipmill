@@ -23,7 +23,10 @@ command that loads the config name it. A key shipmill never knew fails the load 
 `launch` builds what a sandboxed headless launch (`shipmill gate --sandbox`) adds to its one
 `--settings` JSON: the sandbox, the permission rules that make the file tools see what Bash
 sees, and the env's uv cache and gh config folders (#1531). `violations` reads the text the
-sandbox writes when it refuses a host, for the tick and the check of [agents] verify (#1535)."""
+sandbox writes when it refuses a host, for the tick and the check of [agents] verify (#1535).
+
+The settings and their parser are `policy.sandbox`'s since spec 166 section 1; every name is
+imported back, so its importers keep working."""
 
 import json
 import os
@@ -33,426 +36,68 @@ import shutil
 import subprocess
 import sys
 from collections.abc import Callable, Collection, Mapping, Sequence
-from dataclasses import dataclass, field, replace
-from enum import StrEnum
-from pathlib import Path, PurePosixPath
+from dataclasses import dataclass, field
+from pathlib import Path
 
-from shipmill.config import CONFIG_PATH, Table
+from shipmill.config import CONFIG_PATH
 from shipmill.errors import ReleaseError
-from shipmill.refused import Refusal
+from shipmill.policy.sandbox import _HOST as _HOST
+from shipmill.policy.sandbox import _HOST_MAX as _HOST_MAX
+from shipmill.policy.sandbox import _LABEL as _LABEL
+from shipmill.policy.sandbox import _OFF as _OFF
+from shipmill.policy.sandbox import _PORT as _PORT
+from shipmill.policy.sandbox import _USER as _USER
+from shipmill.policy.sandbox import _WHAT as _WHAT
+from shipmill.policy.sandbox import CREDENTIALS as CREDENTIALS
+from shipmill.policy.sandbox import DOMAINS as DOMAINS
+from shipmill.policy.sandbox import GRANT as GRANT
+from shipmill.policy.sandbox import GRANT_TABLE as GRANT_TABLE
+from shipmill.policy.sandbox import HOME as HOME
+from shipmill.policy.sandbox import KEYS as KEYS
+from shipmill.policy.sandbox import LINUX_PROBE as LINUX_PROBE
+from shipmill.policy.sandbox import LOCAL as LOCAL
+from shipmill.policy.sandbox import LOCAL_LOW as LOCAL_LOW
+from shipmill.policy.sandbox import LOCAL_PORTS as LOCAL_PORTS
+from shipmill.policy.sandbox import MACOS as MACOS
+from shipmill.policy.sandbox import PORT_HIGH as PORT_HIGH
+from shipmill.policy.sandbox import READ as READ
+from shipmill.policy.sandbox import REMOTE as REMOTE
+from shipmill.policy.sandbox import SPEC as SPEC
+from shipmill.policy.sandbox import SSH as SSH
+from shipmill.policy.sandbox import TABLE as TABLE
+from shipmill.policy.sandbox import TUNNEL_KEYS as TUNNEL_KEYS
+from shipmill.policy.sandbox import TUNNELS as TUNNELS
+from shipmill.policy.sandbox import WILDCARD as WILDCARD
+from shipmill.policy.sandbox import WRITE as WRITE
+from shipmill.policy.sandbox import Domain as Domain
+from shipmill.policy.sandbox import GrantKind as GrantKind
+from shipmill.policy.sandbox import LocalPort as LocalPort
+from shipmill.policy.sandbox import Paths as Paths
+from shipmill.policy.sandbox import RemoteAddress as RemoteAddress
+from shipmill.policy.sandbox import SandboxConfig as SandboxConfig
+from shipmill.policy.sandbox import SandboxPath as SandboxPath
+from shipmill.policy.sandbox import SshDestination as SshDestination
+from shipmill.policy.sandbox import Tunnel as Tunnel
+from shipmill.policy.sandbox import _domains as _domains
+from shipmill.policy.sandbox import _fix as _fix
+from shipmill.policy.sandbox import _flag as _flag
+from shipmill.policy.sandbox import _host as _host
+from shipmill.policy.sandbox import _key as _key
+from shipmill.policy.sandbox import _outside as _outside
+from shipmill.policy.sandbox import _paths as _paths
+from shipmill.policy.sandbox import _texts as _texts
+from shipmill.policy.sandbox import _tunnels as _tunnels
+from shipmill.policy.sandbox import _what as _what
+from shipmill.policy.sandbox import expand as expand
+from shipmill.policy.sandbox import grant_refusal as grant_refusal
+from shipmill.policy.sandbox import host_refusal as host_refusal
+from shipmill.policy.sandbox import refusal as refusal
+from shipmill.policy.sandbox import table_refusal as table_refusal
 
-TABLE = "[agents.sandbox]"
-GRANT_TABLE = "[agents.sandbox.grant]"
-SPEC = "087"
 # #2082: the help of gate's and launchd's --sandbox, their stderr line, and doctor's sandbox row say
 # this; it comes off with the pull request that closes the last of #2079 and #2080. It starts with
 # neither `shipmill: ` nor a decision word, so status never reads it as a job's last line
 EXPERIMENTAL = "--sandbox is experimental: a session under it can't reach GitHub yet (#2079, #2080)"
-DOMAINS = "domains"
-READ = "read"
-WRITE = "write"
-LOCAL_PORTS = "local_ports"
-TUNNELS = "tunnels"
-GRANT = "grant"
-KEYS = (DOMAINS, READ, WRITE, LOCAL_PORTS, TUNNELS)
-MACOS = "darwin"  # the one platform whose local ports the probe recorded (#1588)
-LINUX_PROBE = "local ports wait for the Linux probe (S-087-29)"
-SSH = "ssh"
-LOCAL = "local"
-REMOTE = "remote"
-TUNNEL_KEYS = (SSH, LOCAL, REMOTE)
-WILDCARD = "*."
-HOME = "~/"
-LOCAL_LOW = 1024  # below it a port is privileged
-PORT_HIGH = 65535
-
-_LABEL = r"(?!-)[A-Za-z0-9-]{1,63}(?<!-)"
-_HOST = re.compile(rf"{_LABEL}(?:\.{_LABEL})*")
-_HOST_MAX = 253
-_USER = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]*")  # never starts with '-', so ssh can't read it as an option
-_PORT = re.compile(r"[0-9]{1,5}")
-
-
-def _host(text: str) -> bool:
-    return len(text) <= _HOST_MAX and _HOST.fullmatch(text) is not None
-
-
-@dataclass(frozen=True, slots=True)
-class Domain:
-    """A host a session's commands may reach: a name, such as registry.npmjs.org, or `*.` and
-    a name, such as *.npmjs.org"""
-
-    value: str
-
-    def __post_init__(self) -> None:
-        text = self.value
-        if not text:
-            raise ReleaseError("'' is empty")
-        if "://" in text:
-            raise ReleaseError(f"{text!r} has a scheme")
-        if "/" in text:
-            raise ReleaseError(f"{text!r} has a path")
-        if ":" in text:
-            raise ReleaseError(f"{text!r} has a port")
-        if not _host(text.removeprefix(WILDCARD)):
-            raise ReleaseError(f"{text!r} is not a host name")
-
-    def __str__(self) -> str:
-        return self.value
-
-
-@dataclass(frozen=True, slots=True)
-class SandboxPath:
-    """A path of the host as the config writes it: absolute, or under the home as `~/...`,
-    without `..`"""
-
-    value: str
-
-    def __post_init__(self) -> None:
-        text = self.value
-        if not text:
-            raise ReleaseError("'' is empty")
-        if not text.startswith(("/", HOME)):
-            raise ReleaseError(f"{text!r} is relative")
-        if ".." in PurePosixPath(text).parts:
-            raise ReleaseError(f"{text!r} holds ..")
-
-    def __str__(self) -> str:
-        return self.value
-
-
-@dataclass(frozen=True, slots=True)
-class SshDestination:
-    """Where a tunnel's ssh connects: `[user@]host`, which the host's own ssh config resolves;
-    no option, port, or command"""
-
-    value: str
-
-    def __post_init__(self) -> None:
-        user, at, host = self.value.rpartition("@")
-        if (at and _USER.fullmatch(user) is None) or not _host(host):
-            raise ReleaseError(f"{SSH} {self.value!r} is not [user@]host")
-
-    def __str__(self) -> str:
-        return self.value
-
-
-@dataclass(frozen=True, slots=True)
-class LocalPort:
-    """The port on 127.0.0.1 a session reaches a tunnel at: 1024 to 65535"""
-
-    value: int
-
-    def __post_init__(self) -> None:
-        port = self.value
-        if not isinstance(port, int) or isinstance(port, bool) or not LOCAL_LOW <= port <= PORT_HIGH:
-            raise ReleaseError(f"{LOCAL} {port!r} is not a port from {LOCAL_LOW} to {PORT_HIGH}")
-
-    def __int__(self) -> int:
-        return self.value
-
-
-@dataclass(frozen=True, slots=True)
-class RemoteAddress:
-    """What a tunnel forwards to, on the far side: `host:port`"""
-
-    value: str
-
-    def __post_init__(self) -> None:
-        host, colon, port = self.value.rpartition(":")
-        if not colon or not _host(host) or _PORT.fullmatch(port) is None or not 1 <= int(port) <= PORT_HIGH:
-            raise ReleaseError(f"{REMOTE} {self.value!r} is not host:port")
-
-    def __str__(self) -> str:
-        return self.value
-
-
-@dataclass(frozen=True, slots=True)
-class Tunnel:
-    """A port the gate opens before the session starts (spec 087, #1589)"""
-
-    ssh: SshDestination
-    local: LocalPort
-    remote: RemoteAddress
-
-    @classmethod
-    def parse(cls, raw: object) -> Tunnel:
-        if not isinstance(raw, Mapping):
-            raise ReleaseError(f"{raw!r} is not a table of {', '.join(TUNNEL_KEYS)}")
-        missing = [k for k in TUNNEL_KEYS if k not in raw]
-        if missing:
-            raise ReleaseError(f"a tunnel lacks {', '.join(missing)}")
-        extra = sorted(str(k) for k in raw if k not in TUNNEL_KEYS)
-        if extra:
-            raise ReleaseError(f"a tunnel sets {', '.join(extra)}, beyond {', '.join(TUNNEL_KEYS)}")
-        ssh, remote = raw[SSH], raw[REMOTE]
-        if not isinstance(ssh, str):
-            raise ReleaseError(f"{SSH} {ssh!r} is not [user@]host")
-        if not isinstance(remote, str):
-            raise ReleaseError(f"{REMOTE} {remote!r} is not host:port")
-        return cls(SshDestination(ssh), LocalPort(raw[LOCAL]), RemoteAddress(remote))
-
-
-_OFF = {
-    DOMAINS: "each declared domain",
-    READ: "each declared read exception",
-    WRITE: "each declared write path",
-    LOCAL_PORTS: "local ports",
-    TUNNELS: "each declared tunnel",
-}
-_WHAT = {
-    DOMAINS: "a list of host names",
-    READ: "a list of paths",
-    WRITE: "a list of paths",
-    LOCAL_PORTS: "a boolean",
-}
-
-
-def _fix(key: str, table: str) -> str:
-    if key == DOMAINS:
-        return "write each entry as a host name, or *. and a name, such as registry.npmjs.org"
-    if key in (READ, WRITE):
-        example = "~/.config/some-tool" if key == READ else "~/.cache/pnpm"
-        outside = ", outside the credential stores and ~/.config/gh/hosts.yml" if table == GRANT_TABLE else ""
-        return f"write each entry as an absolute path or one starting ~/, without ..{outside}, such as {example}"
-    if key == LOCAL_PORTS:
-        return f"write {LOCAL_PORTS} = true or {LOCAL_PORTS} = false"
-    return (
-        f'write each as [[{table[1:-1]}.{TUNNELS}]] with exactly ssh = "[user@]host", local = <1024..65535, '
-        'each once across [agents.sandbox] and its grant> and remote = "host:port"'
-    )
-
-
-def _what(key: str, table: str) -> str:
-    return _WHAT[key] if key in _WHAT else f"an array of tables, [[{table[1:-1]}.{TUNNELS}]]"
-
-
-def refusal(key: str, why: str, table: str = TABLE) -> Refusal:
-    """The refusal of a malformed [agents.sandbox] or [agents.sandbox.grant] key: dropped, so
-    the session runs without it"""
-    return Refusal(table, key, SPEC, _OFF[key], _fix(key, table), why=why)
-
-
-def table_refusal(value: object) -> Refusal:
-    """The refusal of an [agents] sandbox that isn't a table: every exception is dropped"""
-    return Refusal(
-        "[agents]",
-        "sandbox",
-        SPEC,
-        f"each {TABLE} exception",
-        f"write {TABLE} as a table of {', '.join(KEYS)}",
-        why=f"must be a table, {TABLE}, got {value!r}",
-    )
-
-
-def grant_refusal(value: object) -> Refusal:
-    """The refusal of an [agents.sandbox] grant that isn't a table: no kind can be granted"""
-    return Refusal(
-        TABLE,
-        GRANT,
-        SPEC,
-        "every sandbox grant",
-        f"write {GRANT_TABLE} as a table of {', '.join(KEYS)}",
-        why=f"must be a table, {GRANT_TABLE}, got {value!r}",
-    )
-
-
-def host_refusal(key: str, table: str, platform: str) -> Refusal:
-    """S-087-26: local_ports or a tunnel on a gate whose host isn't macOS, dropped until the
-    Linux probe records how a sandboxed command there reaches a local port (D-64)"""
-    return Refusal(
-        table,
-        key,
-        SPEC,
-        _OFF[key],
-        "a macOS gate opens it; on this host, leave it for the probe or delete it",
-        why=f"is dropped on {platform}: {LINUX_PROBE}",
-    )
-
-
-type Paths = tuple[SandboxPath, ...]
-
-
-class GrantKind(StrEnum):
-    """A kind of resource a trusted person's `sandbox:<kind>` label grants one launch (spec 087,
-    Per item); each opens the [agents.sandbox.grant] key of the same name"""
-
-    DOMAINS = DOMAINS
-    READ = READ
-    WRITE = WRITE
-    LOCAL_PORTS = "local-ports"
-    TUNNELS = TUNNELS
-
-    @property
-    def label(self) -> str:
-        return f"sandbox:{self.value}"
-
-
-@dataclass(frozen=True, slots=True)
-class SandboxConfig:
-    """The [agents.sandbox] table, each key as declared; empty without the table, or with a key
-    that was refused. grant is its [agents.sandbox.grant] table, read the same way, whose own
-    grant is always None; None without the table"""
-
-    domains: tuple[Domain, ...] = ()
-    read: tuple[SandboxPath, ...] = ()
-    write: tuple[SandboxPath, ...] = ()
-    tunnels: tuple[Tunnel, ...] = ()
-    local_ports: bool = False
-    grant: SandboxConfig | None = None
-
-    @classmethod
-    def parse(cls, raw: object, where: str, home: Path | None = None) -> tuple[SandboxConfig, tuple[Refusal, ...]]:
-        """The table, and the refusal of each malformed key, which is left out; where names the
-        [agents] table for an unknown key, which fails the load (D-63). home, Path.home() when
-        None, places the credential stores a grant's read or write entry may not reach"""
-        if not isinstance(raw, dict):
-            return cls(), (table_refusal(raw),)
-        Table(raw, f"{where} [sandbox]").allow(*KEYS, GRANT)
-        refusals: list[Refusal] = []
-        found = cls._keys(raw, TABLE, refusals, _paths)
-        if GRANT not in raw:
-            return found, tuple(refusals)
-        granted = raw[GRANT]
-        if not isinstance(granted, dict):
-            return found, (*refusals, grant_refusal(granted))
-        Table(granted, f"{where} [sandbox.grant]").allow(*KEYS)
-        grant = cls._keys(granted, GRANT_TABLE, refusals, _outside(Path.home() if home is None else home))
-        repeated = sorted({int(t.local) for t in found.tunnels} & {int(t.local) for t in grant.tunnels})
-        if repeated:  # the grant's tunnels go: the table every session runs with stays as declared
-            why = f"is malformed: {LOCAL} {repeated[0]} is given in {TABLE} {TUNNELS} too"
-            refusals.append(refusal(TUNNELS, why, GRANT_TABLE))
-            grant = replace(grant, tunnels=())
-        return replace(found, grant=grant), tuple(refusals)
-
-    @classmethod
-    def _keys(
-        cls, raw: Mapping[str, object], table: str, refusals: list[Refusal], paths: Callable[[list[object]], Paths]
-    ) -> SandboxConfig:
-        return cls(
-            domains=_key(raw, DOMAINS, _domains, refusals, table),
-            read=_key(raw, READ, paths, refusals, table),
-            write=_key(raw, WRITE, paths, refusals, table),
-            tunnels=_key(raw, TUNNELS, _tunnels, refusals, table),
-            local_ports=_flag(raw, LOCAL_PORTS, refusals, table),
-        )
-
-    def on_host(self, platform: str) -> tuple[SandboxConfig, tuple[Refusal, ...]]:
-        """S-087-26: the table as a gate on platform opens it. Off macOS, local_ports and every
-        tunnel, in either table, are dropped with a refusal each (D-64), until the Linux probe
-        (S-087-29) records how a sandboxed command there reaches a local port"""
-        if platform == MACOS:
-            return self, ()
-        refusals: list[Refusal] = []
-        tables = ((self, TABLE), (self.grant, GRANT_TABLE))
-        for table, name in tables:
-            if table is not None and table.local_ports:
-                refusals.append(host_refusal(LOCAL_PORTS, name, platform))
-            if table is not None and table.tunnels:
-                refusals.append(host_refusal(TUNNELS, name, platform))
-        grant = None if self.grant is None else replace(self.grant, local_ports=False, tunnels=())
-        return replace(self, local_ports=False, tunnels=(), grant=grant), tuple(refusals)
-
-    def granting(self, kinds: Collection[GrantKind]) -> SandboxConfig:
-        """What one launch opens: this table with the entries of each granted kind its grant
-        declares added, and no grant left; a kind the grant doesn't declare adds nothing"""
-        grant = self.grant if self.grant is not None else SandboxConfig()
-
-        def given[T](kind: GrantKind, entries: tuple[T, ...]) -> tuple[T, ...]:
-            return entries if kind in kinds else ()
-
-        return SandboxConfig(
-            domains=(*self.domains, *given(GrantKind.DOMAINS, grant.domains)),
-            read=(*self.read, *given(GrantKind.READ, grant.read)),
-            write=(*self.write, *given(GrantKind.WRITE, grant.write)),
-            tunnels=(*self.tunnels, *given(GrantKind.TUNNELS, grant.tunnels)),
-            local_ports=self.local_ports or (GrantKind.LOCAL_PORTS in kinds and grant.local_ports),
-        )
-
-
-def _flag(raw: Mapping[str, object], key: str, refusals: list[Refusal], table: str) -> bool:
-    """A boolean key, false without it, and false with its refusal added when it isn't one"""
-    value = raw.get(key, False)
-    if isinstance(value, bool):
-        return value
-    refusals.append(refusal(key, f"must be {_WHAT[key]}, got {value!r}", table))
-    return False
-
-
-def _key[T](
-    raw: Mapping[str, object],
-    key: str,
-    parse: Callable[[list[object]], tuple[T, ...]],
-    refusals: list[Refusal],
-    table: str,
-) -> tuple[T, ...]:
-    """The key's entries, or none with its refusal added when it is malformed; none without it"""
-    if key not in raw:
-        return ()
-    value = raw[key]
-    if not isinstance(value, list):
-        refusals.append(refusal(key, f"must be {_what(key, table)}, got {value!r}", table))
-        return ()
-    try:
-        return parse(value)
-    except ReleaseError as exc:  # the first malformed entry, named; the whole key is dropped
-        refusals.append(refusal(key, f"is malformed: {exc}", table))
-        return ()
-
-
-def _texts(value: list[object]) -> list[str]:
-    for entry in value:
-        if not isinstance(entry, str):
-            raise ReleaseError(f"{entry!r} is not a string")
-    return [entry for entry in value if isinstance(entry, str)]
-
-
-def _domains(value: list[object]) -> tuple[Domain, ...]:
-    return tuple(Domain(text) for text in _texts(value))
-
-
-def _paths(value: list[object]) -> Paths:
-    return tuple(SandboxPath(text) for text in _texts(value))
-
-
-def _outside(home: Path) -> Callable[[list[object]], Paths]:
-    """_paths for a grant: an entry that names, holds, or lies inside a credential store or
-    ~/.config/gh/hosts.yml is malformed, since a key is full access, never a narrow grant. The
-    home is taken as given and resolved, the entry as written and resolved (a link's target, a
-    leading // as /, since the sandbox opens what a path resolves to), and names compare
-    case-folded, as macOS's file system does, so another spelling of a store can't reach it"""
-    homes = dict.fromkeys((home, home.resolve()))
-    stores = [(PurePosixPath(HOME) / name, [h / name for h in homes]) for name in CREDENTIALS]
-
-    def folded(path: PurePosixPath | Path) -> tuple[str, ...]:
-        return tuple(part.casefold() for part in path.parts)
-
-    def reaches(path: tuple[str, ...], store: tuple[str, ...]) -> bool:
-        shorter = min(len(path), len(store))
-        return path[:shorter] == store[:shorter]  # the same path, or one holds the other
-
-    def parse(value: list[object]) -> Paths:
-        paths = _paths(value)
-        for path in paths:
-            spelled = [expand(path, h) for h in homes]
-            targets = [folded(t) for t in dict.fromkeys((*spelled, *(s.resolve() for s in spelled)))]
-            for named, places in stores:
-                if any(reaches(t, folded(p)) for t in targets for p in places):
-                    raise ReleaseError(f"{str(path)!r} reaches {named}, a credential store a grant can't open")
-        return paths
-
-    return parse
-
-
-def _tunnels(value: list[object]) -> tuple[Tunnel, ...]:
-    tunnels = tuple(Tunnel.parse(entry) for entry in value)
-    seen: set[int] = set()
-    for tunnel in tunnels:
-        port = int(tunnel.local)
-        if port in seen:
-            raise ReleaseError(f"{LOCAL} {port} is given twice")
-        seen.add(port)
-    return tunnels
 
 
 # The launch (spec 087, #1531): the `sandbox` and `permissions` a sandboxed headless session's
@@ -460,23 +105,8 @@ def _tunnels(value: list[object]) -> tuple[Tunnel, ...]:
 # listings of ~/.config/shipmill and ~/.claude/projects are read at each launch, never cached
 
 # What a session can't read, under the home, whether or not each exists. The credential stores
-# and the host's own GitHub login come first: a grant's read or write entry may reach none of them
-CREDENTIALS = (
-    ".ssh",
-    ".gnupg",
-    ".netrc",
-    ".git-credentials",
-    ".pypirc",
-    ".npmrc",
-    ".docker/config.json",
-    ".kube",
-    ".aws",
-    ".azure",
-    ".config/gcloud",
-    ".password-store",
-    "Library/Keychains",
-    ".config/gh/hosts.yml",  # the host's own GitHub login; the session's gh reads GH_CONFIG_DIR (D-105)
-)
+# and the host's own GitHub login come first (CREDENTIALS, `policy.sandbox`'s, since a grant's
+# read or write entry may reach none of them)
 DENIED = (
     *CREDENTIALS,
     ".claude.json",
@@ -550,12 +180,6 @@ class Where:
 def project_folder(path: Path) -> str:
     """The folder name Claude Code gives a working directory under ~/.claude/projects"""
     return re.sub(r"[^A-Za-z0-9-]", "-", str(path))
-
-
-def expand(path: SandboxPath, home: Path) -> Path:
-    """A declared path, absolute: `~/` is the home"""
-    text = str(path)
-    return home / text.removeprefix(HOME) if text.startswith(HOME) else Path(text)
 
 
 def _listed(folder: Path) -> list[Path]:

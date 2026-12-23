@@ -240,7 +240,8 @@ def test_2117_the_package_runs_a_502_read_once_more(tmp_path: Path) -> None:
     gh = fake_gh(tmp_path / "bin")
     log = tmp_path / "log"
     paused: list[float] = []
-    cli = GhCli(tmp_path, gh=str(gh), env={**os.environ, "FAKE_GH_LOG": str(log)}, pause=paused.append)
+    env = {**os.environ, "FAKE_GH_LOG": str(log)}
+    cli = GhCli(tmp_path, gh=str(gh), env=env, pause=paused.append, ledger=tmp_path / "host-ledger")
     with pytest.raises(Missing, match=r"HTTP 404"):
         cli.open_issues("bug")
     calls = logged(log)

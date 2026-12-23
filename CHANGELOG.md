@@ -7,6 +7,90 @@ bot.
 
 ## [Unreleased]
 
+## [0.380.0] - 2026-12-23
+
+### Changed
+
+- shipmill's own gh calls that ran outside the call path now go through it: `shipmill gh`'s reads before a write, its writes fed the stdin it read, its `issue create`, a component's `--product` read, the gate's login read and the pre-check's conditional reads each run by spec 155's rules and leave a line in the host's call ledger, the skill scripts' lines name the script, and each App token carries its bucket beside it, so its calls count against the App's budget. A comment, an issue or a pull request shipmill creates this way ends with a `call` marker under the line `Sent as write <id>.`, and a write that failed on a cut connection or a 5xx is read back by that marker before it is sent again, so it is never posted twice (#3276)
+
+## [0.379.0] - 2026-12-22
+
+### Changed
+
+- A session that leaves a handed build issue unstarted for an ordering rule of a merged spec the start predicate doesn't read now records the wait with `shipmill wait <left> --on <the build issue in progress>`, as the spec gate's "Dispatch the build" and both triage skills say, and the gate's walk ends an issue's hand once every item it depends on closed after the hand, so the left build is handed on the first walk after the build it waited on merges instead of a day later (spec 168) (#3304)
+
+## [0.378.0] - 2026-12-22
+
+### Added
+
+- shipmill's own test suite runs only the tests a diff can reach under `pytest --test-map-select <map>`: it diffs the map's commit against the checked-out commit and keeps a test whose function changed, that loads a name changed at module level (followed through imports, re-exports, derived names and classes), whose test module or helper changed, that opened the changed path, or that always runs (it spawned Python or ran `git` on the checkout, has no data, or failed in the map's run); the harness, the dependencies, the CI workflows, a `.py` file outside the measured folders, and a missing, mismatched, unparsable or non-ancestor map run the full suite, naming why; one summary line comes before the tests, each kept test's rule under `-v`, `--shard` splits the kept tests as before, and a shard keeping none passes (spec 164) (#3157)
+
+## [0.377.0] - 2026-12-22
+
+### Changed
+
+- v2's core, build 6 (spec 166): `policy` is a package holding the config's settings types and their parsers, lifted from `policy.py`, `config.py`, `agents.py`, `autonomy.py`, `decide.py`, `environments.py`, `sandbox.py`, `land_window.py`, `downstream.py`, `requires.py`, `schedule.py` and `roadmap.py`, each of which imports its names back; `policy.load` reads the whole config strictly into one `policy.Settings`, refusing a key no parser declares, the removed and deprecated keys included, with `policy.Invalid` naming the key and the fix, and reads `[autonomy]` alone for the levels, `policy.raw` reads a config's TOML with no check, and a malformed `[agents.sandbox]` key is a coded `policy.RefusedKey` in the settings. No command reads `policy.load` yet: the old reader keeps its deprecation path through `refused.py`, so every config loads as before, with the same refusals and messages, and no command's output changes (#3272)
+
+## [0.376.0] - 2026-12-22
+
+### Changed
+
+- Landing: an accepted `scope` answer is no longer asked again after a review fix or a conflict-resolving merge of main that touches only files the answered head already changed. Until the new head's independent review is recorded the pull request reads UNREVIEWED instead of NEEDS_DECISION, so nothing is asked; once the review passes it reads `answer carried over from <sha7>: no file beyond the answered ones, and the review of <sha7> passed`, and a refusing review asks again (#3292)
+
+## [0.375.0] - 2026-12-22
+
+### Changed
+
+- v2's core, build 5 (spec 166): the operations' base types are `ops/` modules: `ops.Code` with its rule sources and a new `INTERNAL`, an unexpected failure's code that no `Refused` carries, `Refusal`, `Refused`, `Next`, `Done` holding `touched` and `wrote` alone, with `operations.Done` a subclass keeping the old fields, the base result `ops.Result` naming its command, and the verdict store's reader of a stored refusal, which refuses a stored code `Code` doesn't hold; a moved command's refusal prints the refusal object with exit 2 and an unexpected failure the same shape with `INTERNAL` and exit 1, `operations` imports each name back, and no command's output changes (#3271)
+
+## [0.374.0] - 2026-12-21
+
+### Changed
+
+- v2's core, build 9 (spec 166): the gh call path is `forge/` modules: `forge.call` runs every gh call and `gh_call.run` is its shim, the budget is `forge.budget` with its per-bucket record `BudgetRecord` and a held call `BudgetHold`, the call ledger, the kinds with `is_read`, `api_endpoint` and the retry rules (`forge.gh_kind`, which `app_gh` imports), gh_call.py's rules (`forge.gh_call`) and the reading of gh's output (`forge.gh_output`), and `forge.RelationFailed` is named; forge imports no `app_gh` and no `claude_pause`, the host's state folder passed in, the old modules import each name back, and no command's output changes (#3275)
+
+## [0.373.0] - 2026-12-21
+
+### Changed
+
+- Every gh call shipmill's own code makes now runs through one function, `shipmill.gh_call.run`, and spec 114's budget exactly once: retried by its kind (a read, an idempotent write, or a once write), waited for GitHub's primary limit from the answer's headers or GraphQL's own `rateLimit` (never REST `/rate_limit`'s `graphql`), a `session` call's waits capped at 90 s, a reset beyond the bound ending `GitHub's <resource> limit of <bucket> is spent until <time>` with exit 75, and one line per call written to the host's call ledger under `host/github/calls/`; a report's secondary-limit waits (60, 120, 240 s) move from `metrics.py` into the budget, and a `github_limit` pause lifts on GraphQL's own probe; a call whose App token names no bucket yet runs outside the budget, as before, rather than on `host` (spec 155, #2816)
+
+## [0.372.0] - 2026-12-21
+
+### Changed
+
+- v2's core, build 8 (spec 166): GitHub's reads are `forge/` modules: `GitHubReads` and `GitHubDirection` (`forge.reads`), the list read (`forge.item_list`) and the extraction of an item's facts (`forge.item_facts`), whose `issue_facts` and `pull_facts` drop their unused `marker` parameter; the listing's types are `domain.listing`'s, so `store` imports no old module for them, the old modules import each name back, and no command's output changes (#3274)
+
+## [0.371.0] - 2026-12-21
+
+### Changed
+
+- v2's core, build 7 (spec 166): the item cache's tables and codec, the cache, its file and mount checks (`store.files`), the kept answers and the verdict rows are `store/` modules, with `Kept`, the interface of a kept judgment; the store keeps an answer under the key its caller gives and imports no triage read, `GitHubReads` drops its unused `marker` parameter, the old modules import each name back, and no command's output changes (#3273)
+
+## [0.370.0] - 2026-12-21
+
+### Changed
+
+- v2's core, build 3 (spec 166): the item, its facts and changes, kind, label, holder, state, step, link, the walk, the read path and the verdicts are `domain/` modules, with `triage_states`, the start predicate's `Clause`, the `app_of` login rule and the `text-wait` label's name; `domain` declares the `Hub` base and `RepoReads`; the old modules import each name back, and no command's output changes (#3269)
+
+## [0.369.0] - 2026-12-21
+
+### Changed
+
+- v2's core, build 2 (spec 166): the marker registry and its codec are one module, `domain.codec`, with `config_marks`' kinds beside it; the ref, id, login, SHA, stamp, date and owner/name patterns and `RepoName` are `domain.grammar`'s, and the claim message's grammar is `domain.claim`'s; the old modules import each name back, and no command's output changes (#3268)
+
+## [0.368.0] - 2026-12-21
+
+### Changed
+
+- v2's core starts (spec 166, build 1): the packages `domain`, `ops`, `forge`, `store` and `commands`, `cli.run` routing a command `commands.MOVED` names to the core (none yet), `errors.ReleaseError` as `domain.ShipmillError`, and an import test holding the layer rules; no command's output changes (#3267)
+
+## [0.367.0] - 2026-12-21
+
+### Changed
+
+- Spec 166 plans v2's core (phase 4.0): `domain`, the `ops` base, `policy`, `forge`, `store`, `views` and `present` lifted from today's modules with an import test holding the layer rules, in eleven pull requests that change no command's output (D-220, #3254)
+
 ## [0.366.0] - 2026-12-21
 
 ### Added
@@ -5507,7 +5591,21 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.366.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.380.0...HEAD
+[0.380.0]: https://github.com/shipmill/shipmill/compare/v0.379.0...v0.380.0
+[0.379.0]: https://github.com/shipmill/shipmill/compare/v0.378.0...v0.379.0
+[0.378.0]: https://github.com/shipmill/shipmill/compare/v0.377.0...v0.378.0
+[0.377.0]: https://github.com/shipmill/shipmill/compare/v0.376.0...v0.377.0
+[0.376.0]: https://github.com/shipmill/shipmill/compare/v0.375.0...v0.376.0
+[0.375.0]: https://github.com/shipmill/shipmill/compare/v0.374.0...v0.375.0
+[0.374.0]: https://github.com/shipmill/shipmill/compare/v0.373.0...v0.374.0
+[0.373.0]: https://github.com/shipmill/shipmill/compare/v0.372.0...v0.373.0
+[0.372.0]: https://github.com/shipmill/shipmill/compare/v0.371.0...v0.372.0
+[0.371.0]: https://github.com/shipmill/shipmill/compare/v0.370.0...v0.371.0
+[0.370.0]: https://github.com/shipmill/shipmill/compare/v0.369.0...v0.370.0
+[0.369.0]: https://github.com/shipmill/shipmill/compare/v0.368.0...v0.369.0
+[0.368.0]: https://github.com/shipmill/shipmill/compare/v0.367.0...v0.368.0
+[0.367.0]: https://github.com/shipmill/shipmill/compare/v0.366.0...v0.367.0
 [0.366.0]: https://github.com/shipmill/shipmill/compare/v0.365.0...v0.366.0
 [0.365.0]: https://github.com/shipmill/shipmill/compare/v0.364.3...v0.365.0
 [0.364.3]: https://github.com/shipmill/shipmill/compare/v0.364.2...v0.364.3

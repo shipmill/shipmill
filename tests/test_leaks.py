@@ -1339,6 +1339,7 @@ def answering_gh(host: Host, destination: str) -> None:
     executable(
         host.fakes / "gh",
         "#!/bin/sh\n"
+        'if [ "$2" = "--include" ]; then shift; fi\n'  # #3276: the read runs through forge.call, with --include
         'case "$2" in\n'
         f"  repos/{REPO}) {answer} ;;\n"
         f'  repos/acme/flaky) echo "{SERVER_ERROR}" >&2; exit 1 ;;\n'

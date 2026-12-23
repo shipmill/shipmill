@@ -472,6 +472,7 @@ def run_gate(
     env = {
         **os.environ,
         "PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]),
+        "XDG_STATE_HOME": str(tmp_path / "host-state"),  # the test's own host state (spec 155)
         "FAKE_GH_DATA": str(data),
         "FAKE_GH_CALLS": str(tmp_path / "gh-calls"),
         "GIT_CEILING_DIRECTORIES": str(tmp_path),  # so no checkout above tmp_path counts
@@ -1956,7 +1957,8 @@ def test_s053_9_a_failing_issue_read_exits_1(tmp_path: Path, directed: Path) -> 
 
     fakes = tmp_path / "fakes"
     fakes.mkdir()
-    env = {**os.environ, "PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"])}
+    path = os.pathsep.join([str(fakes), "/usr/bin", "/bin"])
+    env = {**os.environ, "PATH": path, "XDG_STATE_HOME": str(tmp_path / "host-state")}  # spec 155: its own
     paused: list[float] = []
     execute = in_process({}, tmp_path / "gh-calls", env, directed, answer)
     failed = gate_in_process(["7", "--checkout", str(directed)], execute, env, directed, paused.append)

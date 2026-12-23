@@ -253,7 +253,7 @@ def test_s083_9_gh_reads_each_files_lines_and_the_pull_requests_file_count(tmp_p
         encoding="utf-8",
     )
     script.chmod(0o755)
-    change = GhCli(tmp_path, gh=str(script)).pull_change(5)
+    change = GhCli(tmp_path, gh=str(script), ledger=tmp_path / "host-ledger").pull_change(5)
     assert [f.lines for f in change.files] == [40, None]
     assert change.changed == 3
 

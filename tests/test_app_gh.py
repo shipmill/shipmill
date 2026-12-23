@@ -60,7 +60,10 @@ class Host:
         return str(self.fakes / "gh")
 
     def env(self, **extra: str) -> dict[str, str]:
-        return {"PATH": os.pathsep.join([str(self.fakes), "/usr/bin", "/bin"]), "RECORD": str(self.record), **extra}
+        path = os.pathsep.join([str(self.fakes), "/usr/bin", "/bin"])
+        # spec 155: gh's calls record in the test's own host state, never the host's
+        state = str(self.record.parent / "host-state")
+        return {"PATH": path, "RECORD": str(self.record), "XDG_STATE_HOME": state, **extra}
 
 
 @pytest.fixture

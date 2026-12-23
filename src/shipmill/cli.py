@@ -209,6 +209,7 @@ from shipmill import (
     area_record,
     asking,
     cli_command,
+    commands,
     decide,
     decision_label,
     decision_note,
@@ -337,6 +338,7 @@ from shipmill.app_gh import (
     StatusWrite,
     as_app,
     as_host,
+    as_person,
     body_edit,
     body_reader,
     bundled_repo_flag,
@@ -371,6 +373,7 @@ from shipmill.app_gh import (
     repo_value,
     route_write,
     run_gh,
+    run_routed,
     sent_texts,
     status_args,
     status_body,
@@ -463,6 +466,7 @@ from shipmill.doctor import (
     repo_visibility,
     session_app_on_host,
 )
+from shipmill.domain.grammar import RepoName
 from shipmill.downstream import (
     AppDispatcher,
     AppRuns,
@@ -2265,6 +2269,7 @@ def main(
             feed,
             probe,
             tee,
+            gh_runner or run_routed,  # S-166-28: a runner given alone runs a component's read too
         )
         reach = _GhHub(api or UrllibApi(), signer or Openssl(), web or UrllibWeb())
         return _gh(root, passed, reach, env, user_home, gh_runner or run_gh, readers)
@@ -2281,6 +2286,7 @@ def main(
             feed,
             probe,
             tee,
+            gh_runner or run_routed,
         )
         reach = _GhHub(api or UrllibApi(), signer or Openssl(), web or UrllibWeb())
         through = _GhPath(reach, env, user_home, readers)
@@ -2960,7 +2966,8 @@ def _gate(
             state_dir(git) / CACHE, args.slug, identity.app_id, identity.key, when, Openssl(), UrllibApi()
         )
         # spec 158 section 11: the issues an upgrade or a permission notice files follow in the item cache
-        return GhCli(root, env=as_app(os.environ, token), through=_write_through(root, through.settle_login()))
+        bucket = Bucket.app(identity.app_id, args.slug.partition("/")[0]).name  # S-155-3
+        return GhCli(root, env=as_app(os.environ, token, bucket), through=_write_through(root, through.settle_login()))
 
     now = dt.datetime.now(dt.UTC)
     # spec 114: the real gh, past any budget shim on PATH, so a shim never runs itself
@@ -2996,6 +3003,7 @@ def _gate(
             write=not args.dry_run,
         ),
         shim=tick_shim,
+        bucket=lambda found: tick_bucket(found).name,  # S-155-3
     )
 
     def bucket_env(bucket: Bucket) -> Mapping[str, str] | None:
@@ -3483,7 +3491,7 @@ def _gh(
     if leading.product is not None:
         component = _component_checkout(root)
         if component is not None:  # spec 065: a component's read token; the home's path below is spec 038's
-            reach = _ReadReach(api, signer, environ, home, runner)
+            reach = _ReadReach(api, signer, environ, home, readers.read)
             return _gh_component_read(component, leading.product, key, gh_args, reach)
         return _gh_product(
             root,
@@ -3594,6 +3602,7 @@ def _gh(
         repo = status.repo
     if repo is None:
         raise ReleaseError(f"{top}'s origin isn't a GitHub repo; name the repo with gh's -R owner/name")
+    app_bucket = Bucket.app(app_id, repo.partition("/")[0])  # S-155-3: named beside the App's token
     merge = merge_of(gh_args)
     trailer = identity.trailer  # S-051-3, S-051-4: author, else the deprecated credit; None: as before (S-051-2)
     if merge is not None and gh_args[0] == "api":  # S-049-10, S-119-9: before any token
@@ -3618,7 +3627,9 @@ def _gh(
     if status is not None:  # S-090-3: as the App, its bot's status comment, found with the App's token
         token = _gh_token(cache, repo, app_id, path, hub)
         default = _gh_default(environ, _known_origin(top))
-        gh_args = _status_args(status, default, binary, as_app(environ, token), readers.current, bot_login)
+        gh_args = _status_args(
+            status, default, binary, as_app(environ, token, app_bucket.name), readers.current, bot_login
+        )
     # spec 050: before any token; a merge's args pass as given, and an edit's wait for its record
     edit = body_edit(gh_args, read)
     gh_args = marked_args(gh_args, read) if edit is None else gh_args
@@ -3639,7 +3650,7 @@ def _gh(
             edit,
             default,
             binary,
-            as_app(environ, token),
+            as_app(environ, token, app_bucket.name),
             readers.current,
             composed_record=composed_record,
             composed=pairs,
@@ -3647,8 +3658,14 @@ def _gh(
         )
     closing = issue_close(gh_args)
     if closing is not None:  # #1313: as the App, no parent closes over a person's open sub-issue
-        hold_close(closing, _gh_default(environ, _known_origin(top)), binary, as_app(environ, token), readers.current)
-    env = as_app(environ, token)
+        hold_close(
+            closing,
+            _gh_default(environ, _known_origin(top)),
+            binary,
+            as_app(environ, token, app_bucket.name),
+            readers.current,
+        )
+    env = as_app(environ, token, app_bucket.name)
     if labelled is not None:  # #1312: as the App, before gh runs, by triage_state.py's readers
         hold_label(labelled, _gh_default(environ, _known_origin(top)), binary, env, readers.current, bot_login)
     app = functools.partial(_app_login, bot_login, trailer) if trailer else None
@@ -3704,7 +3721,9 @@ def _gh(
     fed = _status_leak(
         status,
         lambda: _leak_check(
-            sent, _Reach(binary, as_app(environ, token), readers.current, readers.probe), readers.private_home
+            sent,
+            _Reach(binary, as_app(environ, token, app_bucket.name), readers.current, readers.probe),
+            readers.private_home,
         ),
     )
     # S-051-12: every other command as the App
@@ -3716,7 +3735,7 @@ def _gh(
     teed = routed and creates_issue(route_args)
     code, printed = _run_route(runner, readers, argv, env, fed, budget if as_the_app else None, teed=teed)
     if held is not None and code == 0:  # S-056-8: as the App, whoever the merge went out as
-        _unqueue(held, binary, as_app(environ, token), readers.current)
+        _unqueue(held, binary, as_app(environ, token, app_bucket.name), readers.current)
     if settles and status is not None and code == 0:  # S-158-23: progress's other adapter
         _status_settled(top, status, repo, _settle_login(environ, home, signer, api))
     if routed:
@@ -3958,7 +3977,7 @@ def _as_decider(
         writer = decider_token(app_id, login, home, hub.api, hub.web, dt.datetime.now(dt.UTC))
     except AsApp as exc:
         return _AsApp(dict(env), None, f"author: the App; {exc}")
-    return _AsApp({**env, "GH_TOKEN": writer.token.access_token}, writer, f"author: `@{login}`, who {first.why}")
+    return _AsApp(as_person(env, writer.token.access_token), writer, f"author: `@{login}`, who {first.why}")
 
 
 def _bot_account(login: str, app_id: int, api: Api, token: str, decider: UserLogin) -> Account:
@@ -3992,6 +4011,7 @@ class _GhReaders:
     feed: GhFeed
     probe: GhProbe
     tee: GhTee = tee_gh  # S-158-37: a create's gh, whose printed URL names the item it filed
+    read: GhRunner = run_routed  # S-166-28: a component's --product read, through forge.call
 
 
 def _credit_reader(top: Path, binary: Path, env: Mapping[str, str]) -> CreditReads:
@@ -4325,13 +4345,14 @@ def _gh_product(
         token = product_token(cache, covered, app_id, path, now, signer, api)
     except NotInstalled as exc:
         raise ReleaseError(f"{exc}; install it with `{cli_command()} app-install {' '.join(covered)}`") from None
-    env = {**as_app(environ, token), "GH_REPO": target}
+    product_bucket = Bucket.app(app_id, target.partition("/")[0])  # spec 114, S-155-3
+    env = {**as_app(environ, token, product_bucket.name), "GH_REPO": target}
     if edit is not None:
         gh_args = edited_args(
             edit, target, binary, env, current, composed_record=composed_record, composed=composed_pairs
         )
     fed = _leak_check(_Sent(gh_args, read, stdin, top, target), _Reach(binary, env, current, probe), private_home)
-    budget = _gh_budget(environ, home, Bucket.app(app_id, target.partition("/")[0]))  # spec 114
+    budget = _gh_budget(environ, home, product_bucket)  # spec 114
     return _run_checked(runner, feed, [str(binary), *gh_args], env, fed, budget)
 
 
@@ -4462,8 +4483,9 @@ def _gh_component_read(
         save_product_token(cache, cached)
     # the session's gh helper comes first on PATH and would put the session's token on gh: skip it
     binary = resolve_gh(state_dir(Git(top)) / HELPERS, reach.environ.get("PATH", ""))
-    env = {**as_app(reach.environ, cached.value), "GH_REPO": target}
-    return reach.runner([str(binary), *gh_args], env)
+    bucket = Bucket.app(app_id, owner).name  # S-155-3: the read token's, the App's on wanted's owner
+    env = {**as_app(reach.environ, cached.value, bucket), "GH_REPO": target}
+    return reach.runner([str(binary), *gh_args], env)  # `run_gh`: a read through forge.call (S-166-28)
 
 
 def _gh_default(environ: Mapping[str, str], origin: str | None) -> str | None:
@@ -5567,7 +5589,7 @@ class _PersonReads:
         else:
             settled = no_state(top, f"{top} is not a git checkout, so it has no state folder for the read token")
             shim = None
-        reads = TickReads(settled, self.environ, shim)
+        reads = TickReads(settled, self.environ, shim, partial(_person_bucket, top, repo))  # S-155-3
         env = reads.env()
         found = reads.reads_as
         if found is None:
@@ -5585,6 +5607,13 @@ class _PersonReads:
     def state_runner(self, top: Path, repo: str) -> StateRunner:
         found = self.runner(top, repo)
         return lambda cmd: found(cmd, None)
+
+
+def _person_bucket(top: Path, repo: str, found: ReadsAs) -> str:
+    """S-155-3: the bucket of a person's read command's App read token, the App's installation on
+    the repo's owner, as `_report_shim`'s; the host's when the reads aren't the App's"""
+    app_id = app_id_of(top) if found.identity is ReadIdentity.APP else None
+    return Bucket.of_gate(app_id, repo).name
 
 
 def _report_shim(top: Path, repo: str, environ: Mapping[str, str], found: ReadsAs) -> Path | None:
@@ -5635,7 +5664,7 @@ def _report_read(args: argparse.Namespace, reads: Callable[[Path, str], _CwdRunn
     script's stdout unchanged, passes its stderr through, and exits with its code. A malformed
     owner/name or a --checkout that isn't a folder exits 2 before the script runs; then reads,
     given the checkout and the repo, settles whose reads the script's are (S-112-17)"""
-    repo = deprecations_report.RepoName(args.slug).value
+    repo = RepoName(args.slug).value
     checkout: Path = args.checkout
     if not checkout.is_dir():
         raise ReleaseError(f"--checkout {checkout} is not a folder")
@@ -7452,7 +7481,8 @@ def _claims_gh(top: Path, repo: str, writes: bool, *, environ: Mapping[str, str]
         return GhCli(top, env={**as_host(environ), "GH_REPO": repo})
     key = require_key(session_key(identity.app_id, environ, home))
     token = _gh_token(state_dir(Git(top)) / CACHE, repo, identity.app_id, key, hub)
-    return GhCli(top, env={**as_app(environ, token), "GH_REPO": repo})
+    bucket = Bucket.app(identity.app_id, repo.partition("/")[0])  # S-155-3: named beside the App's token
+    return GhCli(top, env={**as_app(environ, token, bucket.name), "GH_REPO": repo})
 
 
 # What `decide classify --pr` reads in a checkout: the pull request, the production record, and
@@ -8064,11 +8094,11 @@ def _deprecations(args: argparse.Namespace, reads: deprecations_report.Reads, ho
     asked = deprecations_report.asked_about(
         None if args.id is None else deprecations.find(deprecations.DeprecationId(args.id))
     )
-    named = [deprecations_report.RepoName(r) for r in args.repos]
+    named = [RepoName(r) for r in args.repos]
     if args.fleet is not None:
         named += deprecations_report.fleet_repos(args.fleet)
     if args.host or not named:
-        named += [deprecations_report.RepoName(r) for r in gate_repos(home)]
+        named += [RepoName(r) for r in gate_repos(home)]
     found = deprecations_report.report(named, asked, reads)
     sys.stdout.write(found.json() if args.json else found.text(today))
     return found.code
@@ -8103,11 +8133,11 @@ def _states(args: argparse.Namespace, home: Path, now: dt.datetime) -> int:
     (exit 2) before any table prints"""
     window = state_counts.Window.parse(args.since)
     added = [(path, state_counts.load(path)) for path in args.added]
-    named = [deprecations_report.RepoName(r) for r in args.repos]
+    named = [RepoName(r) for r in args.repos]
     if args.fleet is not None:
         named += deprecations_report.fleet_repos(args.fleet)
     if args.host or not named:
-        named += [deprecations_report.RepoName(r) for r in gate_repos(home)]
+        named += [RepoName(r) for r in gate_repos(home)]
     repos = deprecations_report.unique(named)
     if not repos and not added:
         raise ReleaseError(
@@ -8120,7 +8150,7 @@ def _states(args: argparse.Namespace, home: Path, now: dt.datetime) -> int:
     return 0
 
 
-def _gate_state(repo: deprecations_report.RepoName, home: Path) -> Path | None:
+def _gate_state(repo: RepoName, home: Path) -> Path | None:
     """S-129-7: the state directory of repo's gate on this host, from its launchd job's
     WorkingDirectory; None when this host has no gate job for it, its checkout is gone or is no
     git checkout, or its state directory is gone"""
@@ -9003,9 +9033,27 @@ def _launchd(root: Path, args: argparse.Namespace) -> int:
     return 0
 
 
+def route(
+    argv: list[str],
+    moved: Mapping[tuple[str, ...], commands.Command] = commands.MOVED,
+    old: Callable[[list[str]], int] = main,
+    out: TextIO | None = None,
+    err: TextIO | None = None,
+) -> int:
+    """Spec 166 (S-166-2): a command `commands.MOVED` names runs from `commands/`, any other
+    through the old parser, as before; `MOVED` is empty through 4.0. A moved command's refusal or
+    unexpected failure is its result, printed on out (S-166-12, S-166-13)"""
+    found = commands.find(argv, moved)
+    if found is None:
+        return old(argv)
+    command, rest = found
+    words = argv[: len(argv) - len(rest)]
+    return commands.run(words, command, rest, out or sys.stdout, err or sys.stderr)
+
+
 def run() -> None:
     try:
-        code = main(sys.argv[1:])
+        code = route(sys.argv[1:])
     except LeakRefused as exc:  # spec 081: the refusal block names its own command
         print(exc, file=sys.stderr)
         code = 2

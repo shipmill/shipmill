@@ -44,6 +44,7 @@ from shipmill.app import (
 )
 from shipmill.config import CONFIG_PATH
 from shipmill.errors import ReleaseError
+from shipmill.forge.call_path import BUCKET_ENV
 
 # #2482: a tick reuses the cached read token while it has at least this long left: an hour's
 # token serves the ticks of its first half, and no tick starts on one that may expire under it
@@ -101,6 +102,7 @@ WITHOUT_APP = ReadsAs(Reader.HOST, NO_APP)
 
 Settle = Callable[[], tuple[ReadsAs, str | None]]  # whose the reads are, and the token as the App
 Shim = Callable[[ReadsAs], Path | None]  # spec 114: the folder of the `gh` shim for whose the reads are
+Named = Callable[[ReadsAs], str]  # S-155-3: the bucket of the App's read token, for whose the reads are
 
 
 class TickReads:
@@ -108,15 +110,24 @@ class TickReads:
     and the environment each read command runs with: as the App, the gate's own environment
     with GH_TOKEN the tick's read token; as the host, None, the gate's own as it is. With shim
     given, its folder goes first on PATH, so every gh a read runs is spec 114's budget's
-    (S-114-3), as the host too. The token lives here alone: no repr, record, or message shows
-    it, and os.environ is never changed. Reads that run at once settle it once (#2482)"""
+    (S-114-3), as the host too. With bucket given, the App's token goes with SHIPMILL_GH_BUCKET
+    naming its bucket (S-155-3), so `forge.call` charges a read run in process to it. The token
+    lives here alone: no repr, record, or message shows it, and os.environ is never changed.
+    Reads that run at once settle it once (#2482)"""
 
-    __slots__ = ("_environ", "_lock", "_reads_as", "_settle", "_shim", "_token")
+    __slots__ = ("_bucket", "_environ", "_lock", "_reads_as", "_settle", "_shim", "_token")
 
-    def __init__(self, settle: Settle, environ: Mapping[str, str] = os.environ, shim: Shim | None = None) -> None:
+    def __init__(
+        self,
+        settle: Settle,
+        environ: Mapping[str, str] = os.environ,
+        shim: Shim | None = None,
+        bucket: Named | None = None,
+    ) -> None:
         self._settle = settle
         self._environ = environ
         self._shim = shim
+        self._bucket = bucket
         self._lock = threading.Lock()
         self._reads_as: ReadsAs | None = None
         self._token: str | None = None
@@ -138,6 +149,9 @@ class TickReads:
         if token is None and folder is None:
             return None
         env = dict(self._environ) if token is None else {**self._environ, "GH_TOKEN": token}
+        if token is not None and self._bucket is not None:
+            env[BUCKET_ENV] = self._bucket(reads_as)  # S-155-3: beside the App's token
+        env["SHIPMILL_GH_PRIORITY"] = "tick"  # S-155-14: a call run in process takes the tick's priority too
         if folder is not None:
             env["PATH"] = os.pathsep.join(p for p in (str(folder), env.get("PATH", "")) if p)
         return env

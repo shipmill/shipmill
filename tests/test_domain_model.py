@@ -25,6 +25,13 @@ def tree(name: str) -> ast.Module:
 
 def test_s146_1_model_declares_the_concepts_and_no_former_module_does() -> None:
     declared = {n.name for n in tree("model").body if isinstance(n, ast.ClassDef)}
+    # spec 166: a concept lifted into domain/ (ItemRef, with the marker codec) model imports back
+    declared |= {
+        a.name
+        for n in tree("model").body
+        if isinstance(n, ast.ImportFrom) and (n.module or "").startswith("shipmill.domain.")
+        for a in n.names
+    }
     assert declared >= MOVED
     for name in FORMER:
         body = tree(name).body

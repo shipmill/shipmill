@@ -164,11 +164,16 @@ itself reads the state first and exits 0 on a pull request already merged, so it
 read back; with `--delete-branch` its rerun deletes a branch already gone, which gh reports and
 which is done too.
 
-**The marker.** A marked write carries `<!-- shipmill:call <id> -->` (`CALL_MARKER`) as the last
-line of its body, `<id>` 16 random hex digits, added by `_attempts` before the first run and after
-every check `shipmill gh` makes of the body (D-187's markers are first lines, untouched). This
-refines D-187: the runner finds the body to add the marker, and reads nothing else in it. By the
-body's form:
+**The marker.** A marked write carries the `call` pair as the last lines of its body: a kind
+registered in `domain.codec`'s `MARKS` with one key, `id`, 16 random hex digits, written through
+the codec's `render` in spec 160's grammar (D-197), so its marker line
+`<!-- shipmill:call id=<id> -->` stands under its visible line, `Sent as write <id>.` (amended by
+spec 166 section 8: the positional `<!-- shipmill:call <id> -->` this spec first named predates
+D-197, and the codec would read it as malformed). `forge.call` adds it (`forge.marked`) before the
+first run and after every check `shipmill gh` makes of the body (D-187's markers are first lines,
+untouched), and a body that already ends with a call pair keeps it, so a retried write never
+carries two. This refines D-187: the runner finds the body to add the marker, and reads nothing
+else in it. By the body's form:
 
 | Body given as | The marker goes |
 |---|---|
@@ -186,7 +191,9 @@ reads through `gh_call.run`:
 - a comment: `gh api --paginate "repos/<o>/<r>/issues/<n>/comments?since=<the first run's start less 60 s>&per_page=100"`
 - an issue: `gh api "repos/<o>/<r>/issues?state=all&sort=created&direction=desc&per_page=100&since=<same>"`,
   pull requests in the list skipped
-- a pull request: `gh pr list --head <branch> --state all --json url,body`
+- a pull request: `gh pr list --head <branch> --state all --json url,body`; a create that names
+  no `--head` (gh takes the checkout's branch), and `gh api`'s create, read
+  `gh api "repos/<o>/<r>/pulls?state=all&sort=created&direction=desc&per_page=100"`
 
 The marker found means the write landed: the call succeeds, its result `landed`, printing the URL
 gh would have printed. Absent, the write runs once more with the same marker. A read back that
@@ -209,7 +216,8 @@ The bucket's record (`host/github/<bucket>.json`, S-114-2) is updated from every
 spent, at no cost; its `graphql` budget is read from GraphQL's `rateLimit` when probed, never from
 REST `/rate_limit`'s `graphql`. A missing record is no longer probed before a call: the call runs,
 and its answer's headers seed the record; a stale record is probed as before, and so is the
-bucket after a failed call.
+bucket after a call that failed on a limit (another failure says nothing of the budget, and its
+answer's headers are already saved).
 
 Each call `gh_call.run` makes, whichever path, appends one JSON line to
 `host/github/calls/<bucket>/<YYYY-MM-DD>.jsonl` (`src/shipmill/call_ledger.py`, the UTC day of its
@@ -257,7 +265,7 @@ the page and the code change together).
 - S-112-10: `metrics.patient`'s waits move into the budget as `REPORT_SECONDARY_WAITS`
 - S-112-13: a sweep that fails on a GitHub limit ends the tick `PAUSED`, not `ERROR`; any other
   failed sweep read still ends it `ERROR`
-- D-187, refined: the runner adds `CALL_MARKER` to a marked write's body
+- D-187, refined: the runner adds the `call` pair to a marked write's body
 
 ## Acceptance criteria
 
@@ -293,12 +301,14 @@ the page and the code change together).
   again after 5 s and then 15 s; a `gh api -X PUT .../pulls/<n>/merge` rerun answered 405 for a
   pull request read merged at the pinned head is done, and a `gh pr merge --match-head-commit
   --delete-branch` rerun that exits 0 on an already merged pull request is done
-- S-155-8: a marked write carries `<!-- shipmill:call <id> -->` as its last body line in each
-  body form the spec's table lists (`--body`, `--body-file <path>`, `--body-file -` with held
-  stdin, `-f body=`, `-F body=@<path>`, `--input <path>`), and a write with none of them is a
-  once write; after an ambiguous failure its read back finding the marker ends the call `landed`
-  with exit 0 and gh run once, and not finding it runs the write once more with the same marker;
-  a read back that fails ends it with `WRITE_UNSURE`
+- S-155-8: a marked write carries the `call` pair `domain.codec` registers and renders, its
+  marker line `<!-- shipmill:call id=<id> -->` (spec 160's grammar, D-197; amended by spec 166
+  section 8), as its last body lines in each body form the spec's table lists (`--body`,
+  `--body-file <path>`, `--body-file -` with held stdin, `-f body=`, `-F body=@<path>`,
+  `--input <path>`), and a write with none of them is a once write; after an ambiguous failure
+  its read back finding the marker ends the call `landed` with exit 0 and gh run once, and not
+  finding it runs the write once more with the same marker; a read back that fails ends it with
+  `WRITE_UNSURE`
 - S-155-9: a once write (`gh release create`, a GraphQL mutation) that fails ambiguously runs
   once and ends with `WRITE_UNSURE`; refused on the secondary limit it runs again only when it is
   a one-request `gh api` call

@@ -1022,7 +1022,7 @@ def test_s049_3_gh_reads_the_pull_request_its_reviews_commits_accounts_and_setti
         encoding="utf-8",
     )
     script.chmod(0o755)
-    hub = GhCli(tmp_path, gh=str(script))
+    hub = GhCli(tmp_path, gh=str(script), ledger=tmp_path / "host-ledger")
     assert hub.credit_pull(7) == Pull(7, APP, "Add it", "", "Bot")
     assert hub.credit_reviews(7) == [approved("octocat"), Review(None, "APPROVED", "NONE", False)]  # no draft
     assert hub.credit_commits(7) == [Commit("Add it", "A", "a@x", None)]
@@ -1058,7 +1058,7 @@ def test_s049_4_gh_reads_the_comments_closing_issues_label_events_and_permission
         encoding="utf-8",
     )
     script.chmod(0o755)
-    hub = GhCli(tmp_path, gh=str(script))
+    hub = GhCli(tmp_path, gh=str(script), ledger=tmp_path / "host-ledger")
     assert hub.credit_comments(7) == [Comment(OCTO, "OWNER", "", True)]  # a null body can't be read: an agent's
     assert hub.credit_closes(7) == [Filed(9, OCTO, "OWNER", Labels(), None, False)]
     assert hub.credit_labelers(9, "planned") == [OCTO, None]

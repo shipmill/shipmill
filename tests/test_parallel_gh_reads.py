@@ -78,6 +78,7 @@ def base_red(tmp_path: Path, github: GitHubAnswers, *args: str) -> tuple[subproc
     env = {
         **os.environ,
         "PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]),
+        "XDG_STATE_HOME": str(tmp_path / "host-state"),  # the test's own host state (spec 155)
         "FAKE_GH_DATA": str(data),
         "FAKE_GH_CALLS": str(log),
         "FAKE_GH_DELAY": str(DELAY),
@@ -232,9 +233,11 @@ def run_intake(
     (fakes / "gh.json").write_text(json.dumps(gh), encoding="utf-8")
     (fakes / "gh").write_text(INTAKE_GH.format(python=sys.executable), encoding="utf-8")
     (fakes / "gh").chmod(0o755)
-    env = {"PATH": f"{fakes}:/usr/bin:/bin"}
+    # the test's own host state (spec 155): the call ledger goes under it, never the host's
+    env = {"PATH": f"{fakes}:/usr/bin:/bin", "XDG_STATE_HOME": str(tmp_path / "host-state")}
     # #3136: intake_state.py's run in this process (S-148-6), reading checkout, its gh started with env
     proc = intake.in_process(["o/r", "--bot-login", BOT, "--json"], checkout, env)
+    assert (tmp_path / "host-state" / "shipmill" / "host" / "github" / "calls").is_dir()  # not the host's ledger
     return proc, spans(fakes / "calls.log")
 
 

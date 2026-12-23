@@ -75,7 +75,7 @@ def test_s043_7_product_listed_writes_home_with_no_question() -> None:
 
 def test_s043_7_the_keys_are_the_ones_the_config_parser_accepts() -> None:
     # ProductConfig allows exactly home, repos, and standalone (S-038-1, S-043-1)
-    agents = (ROOT / "src" / "shipmill" / "agents.py").read_text(encoding="utf-8")
+    agents = (ROOT / "src" / "shipmill" / "policy" / "agents.py").read_text(encoding="utf-8")
     assert 'table.allow("home", "repos", "standalone")' in agents
     written = set(re.findall(r"`\[product\] (\w+) =", product_step()))
     assert written == {"home", "repos", "standalone"}

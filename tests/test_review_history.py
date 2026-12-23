@@ -835,7 +835,7 @@ def fake_gh(tmp_path: Path, out: str, err: str, code: int) -> GhCli:
     (tmp_path / "err").write_text(err, encoding="utf-8")
     script.write_text(f'#!/bin/sh\ncat "{tmp_path}/out"\ncat "{tmp_path}/err" >&2\nexit {code}\n', encoding="utf-8")
     script.chmod(0o755)
-    return GhCli(tmp_path, gh=str(script))
+    return GhCli(tmp_path, gh=str(script), ledger=tmp_path / "host-ledger")
 
 
 def test_a_number_with_no_pull_request_reads_as_none(tmp_path: Path) -> None:

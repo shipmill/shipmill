@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from shipmill import marker_text, thread_marks
+from shipmill.domain.author import app_of as app_of  # S-3: a login rule, the domain's
 from shipmill.errors import ReleaseError
 from shipmill.model import (
     AGENT_KIND,
@@ -234,12 +235,6 @@ def facts(texts: Sequence[Text], repo: str, app: str | None, person: str | None)
         malformed = tuple(one for one in parsed if not isinstance(one, Marker))
         found.append(TextFacts(text.of, text.author, text.at, text.edited, own, marks, malformed))
     return tuple(found)
-
-
-def app_of(bot_login: str | None) -> str | None:
-    """The App's login where the --bot-login names one (`<slug>[bot]`, D-62); None where shipmill
-    writes as a person, the maintainer's own account"""
-    return bot_login if bot_login is not None and bot_login.lower().endswith("[bot]") else None
 
 
 def person_of(bot_login: str | None) -> str | None:
