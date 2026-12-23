@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.384.0] - 2026-12-23
+
+### Changed
+
+- v2's core, build 11, the last (spec 166, now built): `views.View` declares one view per result type, and `present` is a package and a generic renderer that imports only its own `Result` and `views.View`, escaping text with a table, not a regex; the item graph's text trees are its view's, `views.GRAPH`, and the still-open list `progress N --holds` writes is `progress`'s; no command's output changes (#3277)
+
 ## [0.383.0] - 2026-12-23
 
 ### Changed
@@ -5617,7 +5623,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.383.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.384.0...HEAD
+[0.384.0]: https://github.com/shipmill/shipmill/compare/v0.383.0...v0.384.0
 [0.383.0]: https://github.com/shipmill/shipmill/compare/v0.382.0...v0.383.0
 [0.382.0]: https://github.com/shipmill/shipmill/compare/v0.381.0...v0.382.0
 [0.381.0]: https://github.com/shipmill/shipmill/compare/v0.380.0...v0.381.0
