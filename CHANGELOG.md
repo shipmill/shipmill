@@ -7,6 +7,24 @@ bot.
 
 ## [Unreleased]
 
+## [0.387.0] - 2026-12-23
+
+### Changed
+
+- Spec 169 moves the mark readers in a slice of their own before `item_rules`, never keeps the direction, and lets a wait hold an issue with no `text-wait` label (#3341)
+- The `shipmill` console script starts at `shipmill.commands.entry`, which runs a command moved to v2's core without loading the old CLI; every other command runs as before, and `shipmill --help` lists both (spec 169, D-224) (#3355)
+- The types of the gate's records (the tick, the ticks, the sessions, the handed list) are in `domain/gate_records.py` and their codec in `store/gate_records.py`; the files a running gate keeps read and write as before (spec 169) (#3358)
+
+### Added
+
+- `shipmill budget spend` sums what shipmill's own gh calls spent of GitHub's limits on this host: calls, GraphQL points, REST requests, refusals and time waited, by caller, command or bucket, over up to the 7 days its call ledger keeps (spec 155) (#3355)
+
+### Fixed
+
+- Gate: a pull request due to land from the land window's queue (LAND_DUE) is no longer handed to a second session while a live session or another holder's claim holds it, and the session that lands it claims it (#3383)
+- A project's check issue no longer reads as due while a part of the project couldn't be read: the part counts as open, as a parent's unread child does (#3387)
+- `items show` and the gate's check count the App's `waits-on` comment on a project's check issue, on an upstream report and in a loop of issues without the `text-wait` label too, as the triage read's text does (S-160-23) (#3388)
+
 ## [0.386.1] - 2026-12-23
 
 ### Fixed
@@ -5655,7 +5673,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.386.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.387.0...HEAD
+[0.387.0]: https://github.com/shipmill/shipmill/compare/v0.386.1...v0.387.0
 [0.386.1]: https://github.com/shipmill/shipmill/compare/v0.386.0...v0.386.1
 [0.386.0]: https://github.com/shipmill/shipmill/compare/v0.385.0...v0.386.0
 [0.385.0]: https://github.com/shipmill/shipmill/compare/v0.384.0...v0.385.0
