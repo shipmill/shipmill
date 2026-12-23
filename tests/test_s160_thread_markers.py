@@ -162,8 +162,8 @@ def test_s160_6_a_hand_typed_veto_handled_leaves_the_veto_open() -> None:
     typed = triage.Comment(BOT, "NONE", threads.veto_handled("triage-verdict", "Reopened it.", signed=False))
     signed = triage.Comment(BOT, "NONE", threads.veto_handled("triage-verdict", "Reopened it."))
     asked = triage.Comment(BOT, "NONE", decided)
-    assert item_rules.unhandled_veto([asked, veto, typed], BOT) == 1
-    assert item_rules.unhandled_veto([asked, veto, signed], BOT) is None
+    assert item_rules.unhandled_veto([asked, veto, typed], BOT, frozenset()) == 1
+    assert item_rules.unhandled_veto([asked, veto, signed], BOT, frozenset()) is None
 
 
 # -- D-199: a legacy spelling is unread ------------------------------------------------------------
@@ -187,7 +187,7 @@ def test_s160_7_a_legacy_hand_off_veto_or_check_reads_as_never_written() -> None
     decided = questions.decided("triage-verdict", dt.datetime(2026, 10, 21, 10, tzinfo=dt.UTC), to="amy")
     veto = triage.Comment("amy", "COLLABORATOR", "Veto: keep it open", threads.read_of(veto=True))
     legacy = triage.Comment(BOT, "NONE", marked(LEGACY[7]))
-    assert item_rules.unhandled_veto([triage.Comment(BOT, "NONE", decided), veto, legacy], BOT) == 1
+    assert item_rules.unhandled_veto([triage.Comment(BOT, "NONE", decided), veto, legacy], BOT, frozenset()) == 1
 
 
 # -- the guard: each kind passes `shipmill gh` on create and on a later edit (S-160-3) ---------

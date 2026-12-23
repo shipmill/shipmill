@@ -1535,7 +1535,7 @@ def maintainers_of(roles: Roles | None) -> frozenset[str]:
     return frozenset() if roles is None else frozenset(u.lower() for u in roles[MAINTAINER][0])
 
 
-def vetoed(comments: Sequence[Comment], bot_login: str | None, maintainers: Container[str] = frozenset()) -> str | None:
+def vetoed(comments: Sequence[Comment], bot_login: str | None, maintainers: Container[str]) -> str | None:
     """Who vetoed a decided item and is still unanswered, or None; comments are oldest first, as
     unhandled_veto reads them. A relayed veto's is the
     maintainer it names, not the bot (D-103)"""
@@ -1550,9 +1550,7 @@ def vetoes_or_relays(comment: Comment, bot_login: str | None, maintainers: Conta
     return vetoes(comment, bot_login) or relayed_veto(comment, bot_login, maintainers) is not None
 
 
-def unhandled_veto(
-    comments: Sequence[Comment], bot_login: str | None, maintainers: Container[str] = frozenset()
-) -> int | None:
+def unhandled_veto(comments: Sequence[Comment], bot_login: str | None, maintainers: Container[str]) -> int | None:
     """The index of the newest veto of a decided item still unanswered, or None; comments are
     oldest first. A veto counts after the first decided marker
     (its first line, by the --bot-login or an OWNER, MEMBER, or COLLABORATOR, as D-29's markers),
@@ -1594,31 +1592,52 @@ def comment_tuples(issue: Mapping[str, Any], bot_login: str | None) -> list[Comm
 
 
 def unread_after_decided(issue: Mapping[str, Any], bot_login: str | None) -> str | None:
+    """unread_decided over a closed issue's or a merged pull request's node"""
+    return unread_decided(comment_tuples(issue, bot_login), bot_login)
+
+
+def reading_owed(comment: Comment, bot_login: str | None) -> bool:
+    """readings.unread_each over one comment as the decision rules read it: whether it is owed a
+    reading none binds (S-160-11, D-16's owed rule: a trusted person's, never an outsider's or
+    shipmill's own)"""
+    if comment.read is not None:
+        return False
+    who = model.Author(comment.login, model.Association(comment.association), comment.login.endswith("[bot]"))
+    # the comment alone, whatever its id and time: its reading, had one bound, is comment.read
+    text = readings.Text(
+        model.CommentRef(1), who, comment.at or dt.datetime.min.replace(tzinfo=UTC), None, comment.body
+    )
+    owed = readings.unread_each([text], item_marks.HOME, readings.app_of(bot_login), readings.person_of(bot_login))
+    return owed[0] is True
+
+
+def unread_decided(comments: Sequence[Comment], bot_login: str | None) -> str | None:
     """Spec 160 section 1: the author of the newest comment after a decided item's first decided
     marker, and after its newest trusted veto-handled marker, that is owed a reading none binds
-    (readings.node_unread, D-16's owed rule: a trusted person's, never an outsider's or
-    shipmill's own), or None. Such a comment may be a veto that no session has read yet, so a
+    (reading_owed), or None. Such a comment may be a veto that no session has read yet, so a
     merged or closed item, which no UNREAD reads, holds on it: it fails closed. One read without
-    its databaseId can bind no reading, so a person's (by_person) holds too"""
-    nodes = issue["comments"]["nodes"]
-    comments = comment_tuples(issue, bot_login)
+    its databaseId can bind no reading, so a person's holds too"""
     marks = (i for i, c in enumerate(comments) if is_decided(c.body) and trusted(c.login, c.association, bot_login))
     decided = next(marks, None)
     if decided is None:
         return None
-    owing = readings.node_unread(nodes, item_marks.HOME, bot_login)
     who = None
-    for i in range(decided + 1, len(comments)):
-        comment = comments[i]
+    for comment in comments[decided + 1 :]:
         if thread_marks.opens(comment.body, thread_marks.VETO_HANDLED) and trusted(
             comment.login, comment.association, bot_login
         ):
             who = None
-            continue
-        owed = owing[i]
-        if by_person(comment.login, comment.association, comment.body, bot_login) if owed is None else owed:
+        elif reading_owed(comment, bot_login):
             who = comment.login
     return who
+
+
+def unread_reply(comments: Sequence[Comment], bot_login: str | None) -> bool:
+    """answer_unread over a pull request's comments (S-160-13, S-160-21, #3384): whether a comment
+    after its question is owed a reading none binds, so it may be the answer and a session reads
+    it before the maintainer is waited on"""
+    asked = question(comments, bot_login)
+    return asked is not None and any(reading_owed(c, bot_login) for c in comments[asked + 1 :])
 
 
 def assignees(issue: dict[str, Any]) -> list[str]:
@@ -2356,9 +2375,7 @@ def remark_relayed_veto(remark: model.Remark, bot_login: str | None, maintainers
     return relay.by if relay.by.lower() in maintainers else None
 
 
-def remarks_vetoed(
-    remarks: Sequence[model.Remark], bot_login: str | None, maintainers: Container[str] = frozenset()
-) -> str | None:
+def remarks_vetoed(remarks: Sequence[model.Remark], bot_login: str | None, maintainers: Container[str]) -> str | None:
     """vetoed over remarks: who vetoed a decided item and is still unanswered, or None. A veto
     counts after the first trusted decided marker until a newer trusted veto-handled marker"""
     decided = next(
@@ -3223,7 +3240,8 @@ def pull_row(
     """#2939, S-141-4: an open pull request's waiting row from its facts, as watch_state.py's
     intake rows place it and `status --item` reads the row that names it (walk's pull_row):
     UNTRUSTED (with --trusted-only, a fork's), NEEDS_DECISION (labelled, its question
-    unanswered), none when vetoed (VETOED is no waiting row), an agent's draft AGENT_DRAFT_HELD
+    unanswered and no trusted comment after it unread, S-160-21), none when vetoed, a maintainer's
+    relayed veto too (D-103; VETOED is no waiting row), an agent's draft AGENT_DRAFT_HELD
     while a trusted hold or an `item depends=` pair names an item still open (else AGENT_DRAFT, no
     waiting row), none for a person's draft, PRS_PARKED WAITS_ON while its `item depends=` pair names
     an item still open, PRS_PARKED WITH_PERSON when a person's item with an assignee, PRS_PARKED
@@ -3246,9 +3264,10 @@ def pull_row(
 
     if setup.trusted_only and facts.pull is not None and facts.pull.fork:
         return model.PullRow("UNTRUSTED")
-    if DECISION_LABEL in labels and remarks_wait(facts.comments, bot):
+    waiting = ("NEEDS_DECISION", "")
+    if DECISION_LABEL in labels and remarks_wait(facts.comments, bot) and not answer_unread(waiting, facts, bot):
         return model.PullRow("NEEDS_DECISION")
-    if DECIDED_LABEL in labels and remarks_vetoed(facts.comments, bot) is not None:
+    if DECIDED_LABEL in labels and remarks_vetoed(facts.comments, bot, setup.maintainers()) is not None:
         return model.PullRow(None)
     if bot is not None and draft and same_login(author.login, bot):  # D-67: the App's own draft
         holds = facts_holds(facts)

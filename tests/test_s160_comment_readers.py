@@ -185,10 +185,10 @@ def asked(*comments: dict[str, Any]) -> dict[str, Any]:
 
 def test_s160_21_a_typed_veto_vetoes_only_through_its_reading() -> None:
     typed = decided(said("veto: keep it open", 11))
-    assert triage.vetoed(triage.comment_tuples(typed, BOT), BOT) is None
+    assert triage.vetoed(triage.comment_tuples(typed, BOT), BOT, frozenset()) is None
     assert triage.gated(typed, BOT, False) is None
     vetoed = read(typed, 1, veto="yes")
-    assert triage.vetoed(triage.comment_tuples(vetoed, BOT), BOT) == "amy"
+    assert triage.vetoed(triage.comment_tuples(vetoed, BOT), BOT, frozenset()) == "amy"
     assert triage.gated(vetoed, BOT, False) == ("VETOED", "vetoed by @amy")
     # the reading decides, whatever the text says
     quiet = read(decided(said("I am fine with it", 11)), 1, veto="yes")
@@ -335,7 +335,7 @@ def test_s160_11_an_untrusted_assignees_reading_counts_for_no_veto_hold_or_answe
     vetoing = read({**decided(said("veto", 11, **eve)), **assignee}, 1, veto="yes", done="yes")
     bound = triage.comment_tuples(vetoing, BOT)[-1].read
     assert bound is not None and set(bound.values) == {"of", "edited", "v", "done"}
-    assert triage.vetoed(triage.comment_tuples(vetoing, BOT), BOT) is None
+    assert triage.vetoed(triage.comment_tuples(vetoing, BOT), BOT, frozenset()) is None
     assert triage.closed_vetoed(vetoing, BOT) is None
     thread = {**vetoing, "closingIssuesReferences": {"nodes": []}, "repository": {"nameWithOwner": REPO}}
     assert pr_gate.vetoes_of({"title": ""}, 5, thread, {}, BOT, frozenset()) == ()

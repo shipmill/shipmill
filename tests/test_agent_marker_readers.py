@@ -231,7 +231,7 @@ def test_s050_9_a_deleted_authors_comment_is_neither_a_reply_nor_a_veto(
     assert not ts.replies(threads.row("ghost", association, "1"), bot_login)
     assert not ts.vetoes(threads.row("Ghost", association, VETO), bot_login)
     assert ts.waits_on_decision(threads.rows(("amy", "OWNER", QUESTION), ("ghost", association, "1")), None)
-    assert ts.vetoed(threads.rows(("amy", "OWNER", DECIDED), ("ghost", association, VETO)), None) is None
+    assert ts.vetoed(threads.rows(("amy", "OWNER", DECIDED), ("ghost", association, VETO)), None, frozenset()) is None
 
 
 def test_s050_9_a_closed_decided_issue_reports_no_marked_or_deleted_authors_veto(ts: ModuleType) -> None:
