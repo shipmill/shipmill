@@ -575,7 +575,7 @@ forms disagree on the type, not on a session's id.
 | `Holder` | `claim_lease.Holder` (moved from `claims.Holder`) | the writer of a claim (`gate <session id>`), not `model.Holder`, who takes an item's next step (1.3) |
 | `Listed` | `plugin.Listed` | an install of the plugin, not an open item |
 | `Listed` | `permission_notice.Listed` | a repo of the installation |
-| `ListedRepo` | `leaks.ListedRepo` | a repo the private file lists |
+| `ListedRepo` | `domain.leaks.ListedRepo` | a repo the private file lists |
 | `Item` | `review_history.Item` | one history item a reviewer reads |
 | `Item` | `plans.Item` | an item of a goal's plan (1.12), not an issue until it is filed |
 | `Step` | `moves.Step`, `moves.StepFailed` | what a maintainer's move writes, and its failure |
@@ -876,8 +876,8 @@ the issue that splits it.
 | `landing` | Adapter | a doctor row: whether the rules refuse land's pushes (spec 054) |
 | `lanes` | Model | the release lanes |
 | `launchd` | Adapter | setup: the host's launchd job for the gate |
-| `leak_push` | Guardrails | what a push would send, for the leak check (spec 081) |
-| `leaks` | Guardrails | the leak check, run inside `shipmill gh`'s, `spec open`'s and `revert open`'s writes (spec 081) |
+| `leak_push` | Guardrails | `forge.push`'s names for `spec open` and `revert open`: what a push would send, for the leak check (spec 081) |
+| `leaks` | Guardrails | the leak check's names for the old tree; the rules are `domain.leaks` and the one check, run by the two commands and inside every write, `forge.vet` (spec 081) |
 | `lineedit` | Operations | the line edits of `docs/product.md` and `REVIEW.md` (spec 024) |
 | `link` | Operations | `shipmill link` and `unlink`, over `chains.py`'s link (spec 041) |
 | `marker_render` | Operations | `shipmill marker render <kind> key=value...` (spec 160): the pair a session puts in a text it posts, refusing what the registry refuses |

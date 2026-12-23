@@ -97,11 +97,12 @@ can't switch the check off for itself.
   needs no private file; the App's installation token reads no other installation's private
   repo, so list yours under `repos`
 - **`high-entropy`.** A run of 32 or more characters that looks random (not a commit SHA or
-  a checksum, and not in a lock file) prints a `shipmill leaks: warning:` line on stderr and
-  changes nothing else
+  a checksum, and not in a lock file) prints a `shipmill leaks: warning:` line and changes
+  nothing else
 
 A finding names a term, so the agent can take it out, but a secret only by its variable and
-file, or by its format and at most its first 4 characters.
+file, or by its format and at most its first 4 characters. A secret in the place a finding
+names, such as a file's path, reads `…` there.
 
 ## The two refusals
 
@@ -139,12 +140,28 @@ finding you judge harmless.
 `shipmill leaks check [--repo DIR] [--to <owner/name>] [--field NAME] [FILE]` runs the
 detectors over a file, or stdin without one, as a write of it to `--to` would be checked
 (without `--to`, the repo of the checkout's origin; outside a checkout, no repo, checked as
-public). It exits 2 with the findings, as a refusal lists them, and 0 otherwise, after any
-warnings; `--field body` names the text `the body` in a finding:
+public). It exits 2 with the findings and 0 without one; `--field body` names the text `the
+body` in a finding:
 
 ```bash
 shipmill leaks check --to acme/widgets --field body tmp/pr-body.md
 ```
+
+It prints to stdout: on a terminal, or with `--text`, the refusal or the warnings as above;
+elsewhere, or with `--json`, one JSON object. `shipmill leaks push`, which the hook runs, prints
+the same one:
+
+| Field | What it holds |
+|---|---|
+| `ok` | true for a check that ran, findings or not |
+| `outcome` | `found`, exit 2, or `clean`, exit 0 |
+| `repo`, `visibility`, `destination` | where the text goes, its visibility when it was read, and how the check took them |
+| `findings`, `warnings` | every one, each with its `detector`, `where`, `line` and `said`, its line in words |
+| `fix` | what to do about the findings; null without one |
+| `unread` | what `gh` said when it couldn't read the visibility |
+
+A check that couldn't run, such as on a private file that doesn't load, exits 2 too, with `ok`
+false and its reason under `refusals`.
 
 ## Check the setup
 

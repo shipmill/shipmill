@@ -81,6 +81,22 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         " imported inside the function that needs it. Removed by 4.3, with the gate's snapshot",
     ),
     (
+        "shipmill.forge.push",
+        "shipmill.gitrepo",
+        ("Git",),
+        "git on the checkout, which v2 has no module for yet; the release code is `Git`'s main caller. Removed by"
+        " 4.4, the releases",
+    ),
+    *(
+        (
+            module,
+            "shipmill.gitrepo",
+            ("Git",),
+            "git on the checkout, as `forge.push` reads it. Removed by 4.4, the releases",
+        )
+        for module in ("shipmill.forge.vet", "shipmill.commands.leaks_check", "shipmill.commands.leaks_push")
+    ),
+    (
         "shipmill.commands.entry",
         "shipmill.cli",
         (),
@@ -99,6 +115,9 @@ RE_ALLOWED: tuple[tuple[str, str], ...] = (
     ("shipmill.domain.claim", "the claim ref's commit message, a git object and not GitHub text (C-8)"),
     ("shipmill.commands.evals_explain", "the eval runner's and its graders' error texts"),
     ("shipmill.domain.version", "version strings (spec 166 section 3)"),
+    ("shipmill.forge.gitleaks", "gitleaks' version line (S-081-7)"),
+    ("shipmill.forge.push", "git's patch hunks and remote URLs (S-081-9)"),
+    ("shipmill.policy.private_file", "a TOML key's first part, to name an unknown key's line (S-081-4)"),
     ("shipmill.store.files", "the cache's file name, its folder's path, `mount`'s lines (S-9)"),
     (
         "shipmill.forge.gh_output",
