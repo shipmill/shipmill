@@ -904,7 +904,8 @@ def test_s081_1_the_real_feed_hands_gh_the_text_on_its_stdin_and_the_args_as_giv
     gh_path = tmp_path / "gh"
     executable(gh_path, '#!/bin/sh\nprintf \'%s\\n\' "$@" > "$RECORD/args"\ncat > "$RECORD/stdin"\nexit 7\n')
     args = ["pr", "merge", "7", "--squash", "--body-file", "-"]
-    assert feed_gh([str(gh_path), *args], {"RECORD": str(tmp_path), "PATH": "/usr/bin:/bin"}, BINARY) == 7
+    env = {"RECORD": str(tmp_path), "PATH": "/usr/bin:/bin", "XDG_STATE_HOME": str(tmp_path / "host-state")}
+    assert feed_gh([str(gh_path), *args], env, BINARY) == 7
     assert (tmp_path / "args").read_text(encoding="utf-8").splitlines() == args
     assert (tmp_path / "stdin").read_bytes() == BINARY  # byte for byte, as a real gh reads it
 

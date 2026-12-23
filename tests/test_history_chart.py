@@ -20,7 +20,7 @@ from shipmill.errors import ReleaseError
 from shipmill.launchd import gate_repos, label
 
 from .test_gate_prune import GATE, REPO, repo
-from .test_history import gate_state
+from .test_history import gate_state, own_state
 from .test_worktrees import Checkout
 
 __all__ = ["repo"]  # the fixture, imported for the tests below
@@ -119,7 +119,7 @@ def test_s115_1_history_chart_writes_one_svg_with_no_script_or_reference(
     history.append(state / history.SESSIONS_JOURNAL, ended("s1", 15, 55).record())
     out = tmp_path / "load.svg"
     args = ["--repo", str(repo.root / GATE), "history", "--chart", str(out), "--since", T0.isoformat()]
-    assert main(args, now=at(120)) == 0
+    assert main(args, now=at(120), environ=own_state(repo.root)) == 0
     assert capsys.readouterr().out == f"wrote {out}\n"
     text = out.read_text(encoding="utf-8")
     svg = root(text)
@@ -144,7 +144,7 @@ def test_s115_1_journal_text_is_escaped_and_a_control_character_kept_out_of_the_
 def test_s115_1_chart_and_json_together_are_refused(repo: Checkout, tmp_path: Path) -> None:
     args = ["--repo", str(repo.root / GATE), "history", "--chart", str(tmp_path / "x.svg"), "--json"]
     with pytest.raises(ReleaseError, match="--chart writes an SVG and --json prints JSON"):
-        main(args, now=at(120))
+        main(args, now=at(120), environ=own_state(repo.root))
     assert not (tmp_path / "x.svg").exists()
 
 
@@ -319,7 +319,7 @@ def test_s115_7_fleet_draws_a_row_per_gate_and_a_stopped_one_reads_stopped(
         (agents / f"{label(name)}.plist").write_bytes(plistlib.dumps(job))
     out = tmp_path / "fleet.svg"
     args = ["history", "--fleet", "--chart", str(out), "--since", T0.isoformat()]
-    assert main(args, home=home, now=at(60), job_loaded=lambda r: r != other) == 0
+    assert main(args, home=home, now=at(60), environ=own_state(repo.root), job_loaded=lambda r: r != other) == 0
     assert capsys.readouterr().out == f"wrote {out}\n"
     text = out.read_text(encoding="utf-8")
     names = [t.text for t in root(text).iter(f"{SVG}text")]
@@ -398,7 +398,7 @@ def test_s115_5_the_cli_charts_in_the_hosts_zone_at_each_instant(repo: Checkout,
     run = subprocess.run(
         [sys.executable, "-m", "shipmill", "--repo", str(repo.root / GATE), "history", "--chart", str(out)]
         + ["--since", since.isoformat()],
-        env=os.environ | {"TZ": "Europe/Helsinki"},
+        env=os.environ | own_state(repo.root) | {"TZ": "Europe/Helsinki"},
         capture_output=True,
         text=True,
         check=False,

@@ -16,7 +16,7 @@ from shipmill.gate import gh_writes, headless_paragraph, history_step, session_t
 
 from .test_gate import FakeClaude
 from .test_gate_prune import GATE, REPO, repo, tick
-from .test_history import LATER, NOW, ends, gate_state, launch_line, quiet, write_log
+from .test_history import LATER, NOW, ends, gate_state, launch_line, own_state, quiet, show, write_log
 from .test_worktrees import Checkout
 
 __all__ = ["repo"]  # the fixture, imported for the tests below
@@ -271,7 +271,7 @@ def test_s138_5_history_ends_a_session_with_its_summary_and_the_numbers_it_wasnt
     findings = [{"kind": "PRS_OPEN", "numbers": [2507, 2517, 2522]}]
     history.append(state / history.TICKS, launch_line("abc", NOW, f"PRS_OPEN {REPO}") | {"findings": findings})
     end_line(state, "abc", f"PRS_OPEN {REPO}", "Landed #2522; fixed #2540", (2522, 2526, 2540))
-    assert main(["--repo", str(repo.root / GATE), "history", "--since", NOW.isoformat()]) == 0
+    assert show(repo, "--since", NOW.isoformat()) == 0
     [printed] = capsys.readouterr().out.splitlines()
     assert printed.endswith(
         f"LAUNCH PRS_OPEN {REPO} #2507 #2517 #2522: session abc, ended {history.utc(NOW + dt.timedelta(minutes=22))}"
@@ -285,7 +285,7 @@ def test_s138_5_a_session_with_no_summary_and_nothing_more_touched_reads_as_befo
     state = gate_state(repo)
     history.append(state / history.TICKS, launch_line("abc", NOW, "LAND_DUE #12"))
     end_line(state, "abc", "LAND_DUE #12", None, (12,))
-    assert main(["--repo", str(repo.root / GATE), "history", "--since", NOW.isoformat()]) == 0
+    assert show(repo, "--since", NOW.isoformat()) == 0
     [printed] = capsys.readouterr().out.splitlines()
     assert printed.endswith("after 22 min, ok, $15.70")
 
@@ -305,7 +305,7 @@ def test_s138_6_a_launch_of_several_sessions_prints_a_line_each_and_json_gives_s
     end_line(state, "abc", "ISSUES NEW #5", "Triaged #5 and #8", (5, 8))
     end_line(state, "def", "PRS_OPEN #6", "Landed #6", (6, 11))
     gate = ["--repo", str(repo.root / GATE), "history", "--since", NOW.isoformat()]
-    assert main(gate) == 0
+    assert main(gate, environ=own_state(repo.root)) == 0
     first, second, third = capsys.readouterr().out.splitlines()
     span = f"{history.utc(NOW)}-{history.utc(NOW)}"
     said = f"ended {history.utc(NOW + dt.timedelta(minutes=22))} after 22 min, ok, $15.70"
@@ -314,7 +314,7 @@ def test_s138_6_a_launch_of_several_sessions_prints_a_line_each_and_json_gives_s
     assert second == f"{indent}PRS_OPEN #6: session def, {said}: Landed #6; also #11"
     assert third == f"{indent}ISSUES DECIDED #7: session ghi, still running or not read yet"
 
-    assert main([*gate, "--json"]) == 0
+    assert main([*gate, "--json"], environ=own_state(repo.root)) == 0
     [tick_] = json.loads(capsys.readouterr().out)["ticks"]
     assert [e and e["session"] for e in tick_["session_ends"]] == ["abc", "def", None]
     assert tick_["session_end"] == tick_["session_ends"][0]

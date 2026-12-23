@@ -2,6 +2,7 @@
 written into a stable release's section and deleted by its release commit, untouched by dev
 and rc releases"""
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -59,9 +60,10 @@ def folder_files(repo: Repo, rev: str) -> list[str]:
 
 def test_s013_2_a_missing_folder_fails_plan_and_doctor_with_exit_2(repos: Repos, tmp_path: Path) -> None:
     repo, _ = repos.after(tmp_path, use_fragments, readme=False)
+    env = os.environ | {"XDG_STATE_HOME": str(tmp_path / "host-state")}  # its gh runs on the test's own ledger
     for argv in (["plan", "--event", "workflow_dispatch"], ["doctor"]):
         done = subprocess.run(
-            [sys.executable, "-m", "shipmill", "--repo", str(repo.root), *argv], capture_output=True, text=True
+            [sys.executable, "-m", "shipmill", "--repo", str(repo.root), *argv], capture_output=True, text=True, env=env
         )
         assert done.returncode == 2, (argv, done.stdout, done.stderr)
         assert f"[changelog] fragments names {FOLDER}, which is not a folder" in done.stderr

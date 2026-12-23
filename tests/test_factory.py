@@ -301,12 +301,14 @@ def test_s044_12_the_worktrees_line_counts_kept_shipmill_ones_with_one_fix() -> 
 
 
 def test_s044_8_a_check_that_fails_to_run_prints_its_error_and_the_rest_still_run() -> None:
+    refused = subprocess.CalledProcessError(2, ["claude"])
+
     def broken() -> Gate:
         raise ReleaseError("launchctl print failed (exit 113): Could not find service\nmore detail")
 
     def unreadable(section: str) -> Sequence[Row]:
         if section == "shipmill":
-            raise subprocess.CalledProcessError(2, ["claude"])
+            raise refused
         return [SESSION]
 
     found = run_checks(dataclasses.replace(fake_host(), gate=broken, rows=unreadable))
@@ -322,7 +324,8 @@ def test_s044_8_a_check_that_fails_to_run_prints_its_error_and_the_rest_still_ru
     text = factory.text(found).splitlines()
     assert text[0] == "  gate           ERROR: launchctl print failed (exit 113): Could not find service"
     assert text[2] == "  github app     ERROR: launchctl print failed (exit 113): Could not find service"
-    assert text[3].startswith("  shipmill       ERROR: Command '['claude']' returned non-zero exit status 2")
+    assert "claude" in str(refused)  # its own text, whose wording changed in Python 3.15 (#3348)
+    assert text[3] == f"  shipmill       ERROR: {refused}"
     assert text[4:] == [
         "  checkout       in sync",
         "  worktrees      0 removable, 1 kept",

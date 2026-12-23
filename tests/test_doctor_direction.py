@@ -38,7 +38,8 @@ def test_s024_5_agents_without_a_direction_fail_naming_the_file_and_the_check(
     assert f"write docs/product.md as {guide} describes" in found.detail
     assert (ROOT / "docs/direction.md").is_file()  # the guide the line links to
     assert found.detail.endswith(f"then run `{cli_command()} product check`")
-    assert main(["--repo", str(repo.root), "doctor"], environ={"PATH": ""}) == 1  # no claude: no hook self-test
+    args = ["--repo", str(repo.root), "doctor"]
+    assert main(args, github=repo.github, environ={"PATH": ""}) == 1  # no claude: no hook self-test
     assert "FAIL direction: [agents] is set" in capsys.readouterr().out
 
 

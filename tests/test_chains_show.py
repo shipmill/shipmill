@@ -206,8 +206,17 @@ def forge(ch: ModuleType) -> Forge:
     return Forge(ch)
 
 
+def no_permission(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+    """The gh behind the permission read of an outsider's item (D-223): it has none. Without it
+    the read runs the host's gh, on the host's budget and call ledger (#3348)"""
+    assert cmd[:2] == ["gh", "api"] and cmd[2].endswith("/permission"), cmd
+    return subprocess.CompletedProcess(cmd, 0, '{"permission": "none"}', "")
+
+
 def show(ch: ModuleType, forge: Forge, *argv: str) -> int:
-    result: int = ch.main(["show", *argv], run=forge, contents=forge.config, standing=forge.standing)
+    result: int = ch.main(
+        ["show", *argv], run=forge, contents=forge.config, standing=forge.standing, execute=no_permission
+    )
     return result
 
 

@@ -296,7 +296,7 @@ def test_s026_15_doctor_prints_the_block_and_warns_without_claude(
     agents_repo: Repo, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Through the CLI: no claude on PATH skips the test (WARN), and the rule lines print"""
-    main(["--repo", str(agents_repo.root), "doctor"], environ={"PATH": ""})
+    main(["--repo", str(agents_repo.root), "doctor"], github=agents_repo.github, environ={"PATH": ""})
     out = capsys.readouterr().out
     assert "PASS hooks: rebase-merge on: always" in out
     assert "WARN hooks: claude isn't on PATH, so no session can start here and its hooks can't be tested" in out

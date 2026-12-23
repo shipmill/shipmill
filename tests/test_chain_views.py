@@ -386,7 +386,7 @@ def test_s086_7_the_views_make_only_reads_through_gh(
         return found
 
     runner = ch.gh_runner(["gh"], execute)
-    ch.main(argv, run=runner, contents=contents, standing=standing, now=NOW)
+    ch.main(argv, run=runner, contents=contents, standing=standing, execute=execute, now=NOW)
     capsys.readouterr()
     assert commands, "the view read through gh"
     for cmd in commands:
