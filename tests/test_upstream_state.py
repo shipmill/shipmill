@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 
 from shipmill.commands import Words, state_upstream
-from shipmill.domain.upstream_reports import ACTION, State
+from shipmill.domain.upstream_reports import ACTION, ReportState
 from shipmill.forge import upstream_reads
 from shipmill.forge.upstream_reads import product_readers
 from shipmill.gate import Action, decide, parse_findings
@@ -738,7 +738,7 @@ def test_s042_7_a_report_with_a_check_whose_children_landed_reads_verify_due(tmp
     forge = checked_forge()
     code, rows = run_state(forge, checkout(tmp_path), "--bot-login", BOT)
     assert (code, states(rows)) == (1, {f"{HOME}#1": ("VERIFY_DUE", f"{CHILDREN}: run its ## Check")})
-    assert {State.VERIFY_DUE, State.CHECK_FAILED} <= set(ACTION)
+    assert {ReportState.VERIFY_DUE, ReportState.CHECK_FAILED} <= set(ACTION)
     # the same report without a check reads CLOSE_DUE as before
     forge = checked_forge(body="The index warns on a new key.\n\nCheck it in production.\n")
     code, rows = run_state(forge, checkout(tmp_path / "plain"), "--bot-login", BOT)
@@ -891,7 +891,7 @@ def test_s042_8_the_upstream_due_row_names_verify_due_and_check_failed_reports(w
         printed = "\n".join(json.dumps(r.json(), sort_keys=True) for r in found)
         assert decide(parse_findings(printed), [], None, NOW, dt.timedelta(hours=1)).action == Action.LAUNCH
     # the command's exit-1 states are the watch's, in one order
-    assert ws.UPSTREAM_ACTION == ACTION and frozenset(State) == ws.UPSTREAM_STATES
+    assert ws.UPSTREAM_ACTION == ACTION and frozenset(ReportState) == ws.UPSTREAM_STATES
 
 
 def test_s042_8_the_watch_counts_check_failed_as_a_triage_action(ws: ModuleType) -> None:
@@ -910,7 +910,7 @@ def test_s169_20_state_upstream_refuses_its_arguments_before_any_read(tmp_path: 
     assert "--bot-login must not be empty" in refusal(*WORDS, HOME, "--bot-login", " ")
     assert "required: owner/name" in refusal(*WORDS)
     shown = help_of(*WORDS)
-    assert "Exit 1 when a report needs the coordinator" in shown and all(state in shown for state in State)
+    assert "Exit 1 when a report needs the coordinator" in shown and all(state in shown for state in ReportState)
 
 
 def test_s169_20_state_upstream_outside_a_home_checkout_is_refused(tmp_path: Path) -> None:

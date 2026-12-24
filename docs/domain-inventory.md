@@ -956,7 +956,7 @@ from the package; #2645 moves the state scripts' logic into the package:
 | `github-pr-triage/landed.py` | Adapter | whether commits landed on a ref, by patch id; its logic is `src/shipmill/scripts/landed.py` since spec 148, the script a guard and a shim |
 | `github-pr-triage/pr_gate.py` | Guardrails | the merge gate: CI, review, plan, allowed files, approved specs, questions; its logic is `src/shipmill/scripts/pr_gate.py` since spec 148, the script a guard and a shim |
 | `github-pr-triage/release_ready.py` | Guardrails | whether a release commit is ready to tag; its logic is `src/shipmill/scripts/release_ready.py` since spec 148, the script a guard and a shim |
-| `github-pr-triage/shipped.py` | Adapter | a report: the closed issues a release fixed; it runs `script shipped`, `commands/script_shipped.py` since spec 169, over `domain/shipped.py` and `forge/shipped_reads.py` |
+| `github-pr-triage/shipped.py` | Adapter | a report: the closed issues a release fixed; it runs `script shipped`, `commands/script_shipped.py` since spec 169, over `domain/shipped.py`, `domain/closing.py` and `forge/shipped_reads.py` |
 | `github-pr-triage/test_proof.py` | Guardrails | whether a change's tests prove it, from its history (spec 076); its logic is `src/shipmill/scripts/test_proof.py` since spec 148, the script a guard and a shim |
 | `github-ship-watch/fleet.py` | Adapter | a report over many repos, with its own copies of rows and items; its logic is `src/shipmill/scripts/fleet.py` since spec 148, the script a guard and a shim |
 | `github-ship-watch/gh_call.py` | Adapter | the one way every script runs `gh` (D-174); its logic is `src/shipmill/forge/gh_call.py` since spec 166 (`src/shipmill/scripts/gh_call.py` from spec 148), the script a guard and a shim |

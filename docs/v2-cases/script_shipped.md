@@ -1,7 +1,8 @@
 # `script shipped`
 
 Moved in spec 169's slice 9 (S-169-20) to `commands/script_shipped.py`, its rules to
-`domain/shipped.py` and its reads to `forge/shipped_reads.py`. Two cases changed: `--json` prints one
+`domain/shipped.py` (a tag's stage and range) and `domain/closing.py` (the issues its commits close), and
+its reads to `forge/shipped_reads.py`. Two cases changed: `--json` prints one
 object whose `fixed` holds the record per closed issue the script printed a line for, and a commit
 message is read by `domain.closing.line_closes`, which takes no `#0` and no number past 18 digits.
 
@@ -41,8 +42,11 @@ message is read by `domain.closing.line_closes`, which takes no `#0` and no numb
 | #392, a stage per tag | `tests/test_shipped.py::test_s021_9_json_prints_one_record_per_closed_issue_with_its_stage` |
 | #393, a deployment's own stage | `tests/test_shipped.py::test_s021_9_a_deployment_s_records_carry_the_environment_as_their_stage` |
 | #416, a keyword at a line's start alone | `tests/test_shipped.py::test_s169_20_script_shipped_reads_a_commits_keyword_at_a_lines_start_alone` |
+| #548, the CLI pinned to the plugin's release | struck: the pin served the notice's write, gone since #921 |
 | #754, the reads batched | `tests/test_shipped.py::test_754_120_commits_are_read_in_ceil_120_over_the_batch_queries` |
 | #799, a write through `shipmill gh` | struck: the command writes nothing since #921 |
 | #921, no notice on a fixed issue (D-69) | `tests/test_shipped.py::test_s021_9_the_flags_that_posted_a_notice_are_gone` |
 | #2117, a read that met a transient error run once more | `tests/test_gh_call.py::test_2117_each_script_family_runs_a_502_read_once_more` |
 | Spec 160, a body's keyword counts only as GitHub links it | `tests/test_shipped.py::test_s160_23_a_bodys_keyword_names_nothing_and_the_titles_does` |
+| #2765, the script guarded to run with the package | `tests/test_scripts_all_in_package.py::test_s148_9_every_script_is_the_guard_and_the_shim` |
+| #2771, no skill script loaded from its file | `tests/test_scripts_all_in_package.py::test_s148_9_no_package_module_loads_a_skill_script_from_its_file` |

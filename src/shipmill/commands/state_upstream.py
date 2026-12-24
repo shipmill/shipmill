@@ -1,6 +1,6 @@
 """`shipmill state upstream` (spec 038, D-47, S-169-20): every open `upstream` report of a product, each
 in the state that says whether its coordinator, the home repo's gate, routes, closes, checks or fixes it
-now (`domain.upstream_reports.State`).
+now (`domain.upstream_reports.ReportState`).
 
 It runs in the home repo's checkout, whose settings' [product] repos lists the product's component
 repos. It reads the open issues labelled `upstream` of the home repo through plain gh, the session's,
@@ -20,7 +20,7 @@ from shipmill.domain import author, upstream_reports
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.item_rules import RulesFailed, home_repo
 from shipmill.domain.item_text import Ref
-from shipmill.domain.upstream_reports import Child, ReportRow, State
+from shipmill.domain.upstream_reports import Child, ReportRow, ReportState
 from shipmill.forge import gh_call, pinned_cli
 from shipmill.forge.repo_reads import Execute
 from shipmill.forge.upstream_reads import Product, Readers, product_readers, report, reports
@@ -96,7 +96,7 @@ def rows_of(product: Product, bot_login: str | None) -> tuple[ReportRow, ...]:
             with author.judging(repo):
                 note = upstream_reports.untrusted(item, bot_login)
             if note is not None:
-                found.append(ReportRow(f"{repo}#{number}", State.UNTRUSTED, note))
+                found.append(ReportRow(f"{repo}#{number}", ReportState.UNTRUSTED, note))
                 continue
             issue = report(run, repo, number)
             with author.judging(repo):
@@ -131,7 +131,9 @@ def read(
 
 
 def run(argv: Sequence[str], readers: Readers | None = None, execute: Execute = gh_call.run) -> UpstreamReports:
-    parser = arguments(NAME, f"Print {HELP}. Exit 1 when a report needs the coordinator. States: {' '.join(State)}.")
+    parser = arguments(
+        NAME, f"Print {HELP}. Exit 1 when a report needs the coordinator. States: {' '.join(ReportState)}."
+    )
     parser.add_argument("home", metavar="owner/name", help="the product's home repo, this checkout's")
     parser.add_argument("--bot-login", metavar="LOGIN", help="the login shipmill's sessions write as, <slug>[bot]")
     args = parser.parse_args(argv)

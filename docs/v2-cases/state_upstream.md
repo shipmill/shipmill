@@ -61,6 +61,7 @@ config, where the script read `[product]` alone.
 
 | Fix | Held by |
 |---|---|
+| #588, a product's reports read for its coordinator | `tests/test_upstream_state.py::test_s038_18_one_line_per_open_report_of_the_home_and_every_listed_repo` |
 | #597, a pinned shipmill uv's index doesn't list yet, run once more | `tests/test_pypi_window.py::test_the_intake_and_upstream_scripts_retry_the_pinned_cli_once` |
 | #718, a report's `## Check` run before it closes (spec 042) | `tests/test_upstream_state.py::test_s042_7_a_report_with_a_check_whose_children_landed_reads_verify_due` |
 | #740, a check a person runs by hand waits on them | `tests/test_upstream_state.py::test_s042_14_a_trusted_check_waiting_comment_reads_asked` |
@@ -69,3 +70,5 @@ config, where the script read `[product]` alone.
 | Spec 160, a check read from a pair or a reading | `tests/test_s160_body_readers.py::test_s160_an_upstream_reports_check_is_its_reading` |
 | #3299, an author judged by the write access of the report's own repo (D-223) | `tests/test_3299_trust_by_write_access.py::test_3299_an_author_is_never_trusted_by_another_repos_permission` |
 | #2879, read in the watch's process, in its checkout | `tests/test_s148_reads_in_process.py::test_the_watch_reads_upstream_in_process` |
+| #2765, the script guarded to run with the package | `tests/test_scripts_all_in_package.py::test_s148_9_every_script_is_the_guard_and_the_shim` |
+| #3114, the item rules in one module | struck: a move with no change of behaviour; the rules are `domain.item_rules`' |

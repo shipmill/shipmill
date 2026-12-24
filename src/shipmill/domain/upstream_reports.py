@@ -1,6 +1,6 @@
 """An upstream report as the product's coordinator reads one (spec 038, D-47): its children, and the
 state that says what the coordinator owes it. The coordinator, the home repo's gate, routes each report
-to the repos that own it and closes it once they are done. `State` says what each state is read from.
+to the repos that own it and closes it once they are done. `ReportState` says what each state is read from.
 
 `needs-decision` is read first, then the children, then the check. The check and the check-failed
 comment are read as `state triage` reads a parent's (`has_check`, `parent_check`), the newest child
@@ -25,7 +25,7 @@ from shipmill.domain.item_text import Ref, fold, issue_labels, item_depends, log
 from shipmill.domain.triage_text import replies, waits_on_decision
 
 
-class State(StrEnum):
+class ReportState(StrEnum):
     """What a report owes the coordinator"""
 
     ROUTE_DUE = "ROUTE_DUE"
@@ -63,7 +63,13 @@ class State(StrEnum):
     and comments are never read"""
 
 
-ACTION = (State.ROUTE_DUE, State.ANSWERED, State.CLOSE_DUE, State.VERIFY_DUE, State.CHECK_FAILED)
+ACTION = (
+    ReportState.ROUTE_DUE,
+    ReportState.ANSWERED,
+    ReportState.CLOSE_DUE,
+    ReportState.VERIFY_DUE,
+    ReportState.CHECK_FAILED,
+)
 """The states the coordinator acts on"""
 
 CLOSED = frozenset({"CLOSED", "NOT_PLANNED", "MERGED", "CLOSED_UNMERGED"})
@@ -86,7 +92,7 @@ class ReportRow:
     """One open report: its `owner/repo#N`, its state and what that was read from"""
 
     ref: str
-    state: State
+    state: ReportState
     note: str
 
 
@@ -131,21 +137,21 @@ def children(issue: dict[str, Any], repo: str, bot_login: str | None) -> tuple[d
     return known, pending
 
 
-def decision(issue: dict[str, Any], bot_login: str | None) -> tuple[State, str] | None:
+def decision(issue: dict[str, Any], bot_login: str | None) -> tuple[ReportState, str] | None:
     """ASKED or ANSWERED for a report labelled needs-decision, by the triage read's rule"""
     if DECISION_LABEL not in issue_labels(issue):  # spec 151: case-blind, as GitHub compares names
         return None
     comments = comment_tuples(issue, bot_login)
     if waits_on_decision(comments, bot_login):
         asked = question(comments, bot_login) is not None
-        return State.ASKED, "waits on a reply" if asked else "labelled, no question"
+        return ReportState.ASKED, "waits on a reply" if asked else "labelled, no question"
     reply = next(c for c in reversed(comments) if replies(c, bot_login))
-    return State.ANSWERED, f"answered by @{reply.login}"
+    return ReportState.ANSWERED, f"answered by @{reply.login}"
 
 
 def classify(
     issue: dict[str, Any], kids: Mapping[Ref, Child], bot_login: str | None, ref: str = "the report"
-) -> tuple[State, str]:
+) -> tuple[ReportState, str]:
     """A trusted report's state and note from its labels, comments, and children with their states and
     close times"""
     asked = decision(issue, bot_login)
@@ -153,19 +159,19 @@ def classify(
         return asked
     if not kids:
         links = " ".join(f"link {link}" for link in stand_ins(str(issue.get("body") or "")))
-        return State.ROUTE_DUE, links or "no children"
+        return ReportState.ROUTE_DUE, links or "no children"
     shown = " ".join(f"{named(at)}:{kids[at].state.lower()}" for at in sorted(kids, key=fold))
     closed = sum(1 for kid in kids.values() if kid.state in CLOSED)
     progress = f"children {closed}/{len(kids)} closed {shown}"
     if closed < len(kids):
-        return State.ROUTED, progress
+        return ReportState.ROUTED, progress
     if any(kid.state in NOT_LANDED for kid in kids.values()):
-        return State.CLOSE_DUE, f"not_planned, {progress}"
+        return ReportState.CLOSE_DUE, f"not_planned, {progress}"
     if not has_check(issue, bot_login):  # spec 160: its item pair, or a person's `read check=yes`
-        return State.CLOSE_DUE, f"completed, {progress}"
+        return ReportState.CLOSE_DUE, f"completed, {progress}"
     state, note = parent_check(issue["comments"]["nodes"], bot_login, close_times(kids, ref), progress)
     # a check a person runs by hand waits on them as a question does (#740)
-    return (State.ASKED if state == "WITH_PERSON" else State(state)), note
+    return (ReportState.ASKED if state == "WITH_PERSON" else ReportState(state)), note
 
 
 def close_times(kids: Mapping[Ref, Child], ref: str) -> list[str]:

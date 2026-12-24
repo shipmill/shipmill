@@ -9,9 +9,15 @@ section 5). D-79 gives it three readings, so there are three functions and no de
 
 Each takes any text, an outsider's included, and never raises: a number of more than 18 digits
 names nothing, and neither does `#0`. A number's leading zeros are dropped, as before (`#09` is 9).
-A pull request's body has no reading here: GitHub's closing references give it (spec 160)"""
+A pull request's body has no reading here: GitHub's closing references give it (spec 160).
+
+`named_issues` puts the last two together for a release: the issues its commits and their merged pull
+requests close (spec 021, D-25)"""
 
 import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any
 
 from shipmill.domain.grammar import NUMBER
 from shipmill.domain.reference import ItemRef
@@ -53,3 +59,43 @@ def title_closes(title: str) -> frozenset[int]:
     """The issues a pull request's title names, its code spans left out, as `#N` alone: the
     subject of the squash commit it becomes, which closes them once merged (D-96, #987)"""
     return frozenset(int(found["number"]) for found in _IN_TITLE.finditer(_CODE_SPAN.sub("", title)))
+
+
+@dataclass(frozen=True, slots=True)
+class Commit:
+    """A commit and its whole message"""
+
+    sha: str
+    message: str
+
+
+def pull_closes(repo: str, pull: Mapping[str, Any]) -> frozenset[int]:
+    """The issues a merged pull request closes: GitHub's links in the repo, or a closing keyword in the
+    title, the squash commit's subject (D-96); a body's keyword only as GitHub links it (spec 160)"""
+    linked = {
+        int(node["number"])
+        for node in pull["closingIssuesReferences"]["nodes"]
+        if node["repository"]["nameWithOwner"].lower() == repo.lower()
+    }
+    return title_closes(pull.get("title") or "") | linked
+
+
+def named_issues(
+    repo: str, commits: Sequence[Commit], pulls: Mapping[str, Sequence[Mapping[str, Any]]]
+) -> dict[int, tuple[str, ...]]:
+    """Each issue the commits close, by a keyword at the start of a message's line or by a merged pull
+    request a commit belongs to, with where it was named: "abc1234" and "PR #12", sorted. pulls gives
+    each commit's pull requests"""
+    issues: dict[int, set[str]] = {}
+    seen: set[int] = set()
+    for commit in commits:
+        for number in line_closes(commit.message):
+            issues.setdefault(number, set()).add(commit.sha[:7])
+        for pull in pulls[commit.sha]:
+            own = int(pull["number"])
+            if own in seen or not pull.get("mergedAt"):
+                continue
+            seen.add(own)
+            for number in pull_closes(repo, pull):
+                issues.setdefault(number, set()).add(f"PR #{own}")
+    return {number: tuple(sorted(issues[number])) for number in sorted(issues)}

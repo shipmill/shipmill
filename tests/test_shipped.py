@@ -11,9 +11,10 @@ from typing import Any
 import pytest
 
 from shipmill.commands import script_shipped
+from shipmill.domain.closing import Commit, named_issues, pull_closes
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import RepoName
-from shipmill.domain.shipped import Commit, named_issues, own_range, pull_closes, stage_of
+from shipmill.domain.shipped import own_range, stage_of
 from shipmill.forge import shipped_reads as reads
 from shipmill.gitrepo import Git
 
@@ -373,9 +374,9 @@ def test_s021_9_a_first_stable_reports_the_fixes_its_oldest_rc_held(tmp_path: Pa
         assert collect(reads.release_commits(Git(repo), prev, "v1.0.0"), Forge()) == {5: (rc1_base[:7],)}
 
 
-@pytest.mark.parametrize("name", ["stable", "pre-release", "", "a b", "prod/eu"])
+@pytest.mark.parametrize("name", ["stable", "pre-release", "", "-x", "a b", "prod/eu"])
 def test_s021_9_environment_must_be_an_environment_s_name(name: str) -> None:
-    assert "not an environment's name" in refusal(*WORDS, "me/demo", "v1.0.0", "v1.1.0", "--environment", name)
+    assert "not an environment's name" in refusal(*WORDS, "me/demo", "v1.0.0", "v1.1.0", f"--environment={name}")
 
 
 @pytest.mark.parametrize("flag", [["--post"], ["--install", "uv add demo"]])

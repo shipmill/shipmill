@@ -15,9 +15,10 @@ from pathlib import Path
 
 from shipmill import ops
 from shipmill.commands import arguments
+from shipmill.domain.closing import named_issues
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import RepoName
-from shipmill.domain.shipped import STAGES, named_issues, stage_of
+from shipmill.domain.shipped import STAGES, stage_of
 from shipmill.forge import gh_call
 from shipmill.forge.shipped_reads import Gh, commits, fetched, issues_of, pulls_of, release_commits
 from shipmill.policy.environments import environment_name
