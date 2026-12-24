@@ -32,4 +32,4 @@ def test_the_moved_names_keep_their_old_homes() -> None:
         assert getattr(walk, name) is getattr(gate_files, name)
     for name in ("TICK", "TICK_KEYS", "items_of"):
         assert getattr(gate, name) is getattr(gate_files, name)
-    assert status.Issue is triage_line.Issue
+    assert status.Issue is triage_line.TriageIssue

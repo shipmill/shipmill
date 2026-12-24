@@ -463,7 +463,6 @@ RE_ALLOWED: tuple[tuple[str, str], ...] = (
         "shipmill.commands.status",
         "a gate log's lines and launchd's, a row's `#N` and parked parts, a dropped flag's item (spec 009)",
     ),
-    ("shipmill.domain.gate.triage_line", "a triage note's kept-open part (#2266)"),
     ("shipmill.forge.pinned_cli", "uv's error for a version its index doesn't list (#597)"),
     ("shipmill.commands.evals_explain", "the eval runner's and its graders' error texts"),
     ("shipmill.domain.release.version", "version strings (spec 166 section 3)"),
