@@ -13,11 +13,13 @@ from typing import Any
 
 import pytest
 
+from shipmill.forge import triage_reads
 from shipmill.model import ItemRef
+from shipmill.state import triage as triage_state
 
 from . import threads, verdicts
 from .test_triage_state import comment, first_page, forward, open_issue
-from .test_triage_upstream import COORDINATOR, HOME, REPO, TRIAGE, load
+from .test_triage_upstream import COORDINATOR, HOME, REPO, TRIAGE
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
@@ -51,7 +53,7 @@ print(json.dumps({{"data": data}}))
 
 @pytest.fixture(scope="module")
 def ts() -> ModuleType:
-    return load("triage_state_product_reads", TRIAGE)
+    return triage_state
 
 
 def issue_node(state: str = "OPEN", reason: str | None = None) -> dict[str, Any]:
@@ -95,6 +97,7 @@ def run(
     }
     cmd = [sys.executable, str(TRIAGE), "o/r", "--json", *args]
     proc = subprocess.run(cmd, capture_output=True, text=True, check=False, env=env, cwd=tmp_path)
+    proc = triage_state.answered(proc)
     calls = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
     return proc, calls
 
@@ -158,12 +161,13 @@ def test_s065_8_a_partial_answer_reads_the_nodes_that_came_back(ts: ModuleType) 
         "errors": [{"type": "NOT_FOUND", "message": "Could not resolve to a Repository"}],
     }
     seen: list[list[str]] = []
+    notes: list[str] = []
 
     def execute(cmd: list[str]) -> subprocess.CompletedProcess[str]:
         seen.append(cmd)
         return subprocess.CompletedProcess(cmd, 1, json.dumps(answer), "")
 
-    states, closes = ts.product_states(refs, HOME, ["shipmill", "gh"], execute)
+    states, closes = triage_reads.product_states(refs, HOME, ["shipmill", "gh"], execute, notes.append)
     assert states == {refs[0]: "UNKNOWN", refs[1]: "NOT_PLANNED"}
     assert closes == {refs[1]: "2026-11-10T10:00:00Z"}
     assert [cmd[:4] for cmd in seen] == [["shipmill", "gh", "--product", HOME]]
@@ -200,8 +204,9 @@ def test_s065_9_a_shipmill_gh_that_prints_no_graphql_answer_is_a_failed_read(ts:
     def execute(cmd: list[str]) -> subprocess.CompletedProcess[str]:
         return subprocess.CompletedProcess(cmd, 1, "not json", "boom")
 
-    ref = ("acme", "product", 11)
-    assert ts.product_states([ref], HOME, ["shipmill", "gh"], execute) == ({}, {})
+    ref, notes = ("acme", "product", 11), list[str]()
+    assert triage_reads.product_states([ref], HOME, ["shipmill", "gh"], execute, notes.append) == ({}, {})
+    assert len(notes) == 1
 
 
 # -- S-065-10 ------------------------------------------------------------------------------

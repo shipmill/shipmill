@@ -14,6 +14,7 @@ import pytest
 
 from shipmill import plan_marks, question_family
 from shipmill.agent_marker import marked, stripped
+from shipmill.state import triage
 
 from . import items, plans, questions, threads, verdicts
 
@@ -380,13 +381,13 @@ def test_s028_4_no_work_waits_for_room_and_a_request_never_does(ist: ModuleType)
 
 
 def test_s028_4_the_room_is_triage_states(ist: ModuleType, tmp_path: Path) -> None:
-    """The default room reader passes --wip to triage_state.py and reads its last JSON line"""
+    """The default room reader passes --wip to triage_state.py and reads its room"""
     stub = tmp_path / "triage_state.py"
     stub.write_text(
         "import json, sys\n"
         "assert sys.argv[1:] == ['o/r', '--wip', '3', '--json', '--bot-login', 'b[bot]'], sys.argv\n"
-        "print(json.dumps({'number': 1, 'state': 'IN_PROGRESS'}))\n"
-        "print(json.dumps({'wip': 3, 'in_progress': 3, 'room': 0, 'ready': []}))\n"
+        "room = {'wip': 3, 'in_progress': 3, 'room': 0, 'ready': []}\n"
+        "print(json.dumps({'ok': True, 'rows': [{'number': 1, 'state': 'IN_PROGRESS'}], 'room': room}))\n"
         "sys.exit(1)\n"
     )
     assert ist.triage_room("o/r", "b[bot]", (sys.executable, str(stub)))(3) == 0
@@ -870,12 +871,6 @@ def test_s028_18_any_other_app_comment_is_still_never_an_answer(ist: ModuleType,
 
 
 def test_s028_18_the_maintainer_roles_are_triage_states(ist: ModuleType) -> None:
-    path = SCRIPT.parents[2] / "github-issue-triage" / "scripts" / "triage_state.py"
-    spec = importlib.util.spec_from_file_location("triage_state_relay", path)
-    assert spec is not None and spec.loader is not None
-    triage = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = triage
-    spec.loader.exec_module(triage)
     for values in (["maintainer=alice,@o/t", "dev=bob"], ["maintainer=Alice,alice"]):
         assert ist.maintainer_logins(values) == frozenset(
             u.lower() for u in triage.parse_roles(values)["maintainer"][0]

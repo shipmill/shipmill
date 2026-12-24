@@ -10,6 +10,8 @@ from typing import Any
 
 import pytest
 
+from shipmill.state import triage as triage_state
+
 from . import threads, verdicts
 from .test_chains import Forge, link
 from .test_triage_human import run_script
@@ -34,12 +36,7 @@ PROSE_LINES = [
 
 @pytest.fixture(scope="module")
 def ts() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("triage_state_chain_integrity", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
+    return triage_state
 
 
 def triaged(body: str, number: int = 7) -> dict[str, Any]:

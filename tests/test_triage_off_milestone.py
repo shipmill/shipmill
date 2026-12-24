@@ -1,13 +1,13 @@
 """Spec 022, #400: triage_state.py reports a build issue outside its feature issue's milestone"""
 
-import importlib.util
 import json
-import sys
 from pathlib import Path
 from types import ModuleType
 from typing import Any
 
 import pytest
+
+from shipmill.state import triage as triage_state
 
 from . import verdicts
 from .in_process import gh_answering, triage_run
@@ -20,12 +20,7 @@ TRIAGED = comment(verdicts.verdict("implement"))
 
 @pytest.fixture(scope="module")
 def ts() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("triage_state_milestone", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
+    return triage_state
 
 
 def build(own: str | None, goal: str | None, parent_repo: str = "o/r", parent: bool = True) -> dict[str, Any]:

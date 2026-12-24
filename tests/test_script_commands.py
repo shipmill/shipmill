@@ -26,6 +26,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
 GUARD = SKILLS / "_shipmill_guard.py"
 VERSION = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
+TRIAGE_SCRIPT = Path("github-issue-triage", "scripts", "triage_state.py")  # runs the moved command (spec 169)
 EVERY = [(group, name, path) for group, named in COMMANDS.items() for name, path in named.items()]
 IDS = [f"{group} {name}" for group, name, _ in EVERY]
 
@@ -57,11 +58,12 @@ def script_help(script: Path) -> subprocess.CompletedProcess[str]:
 def test_s148_1_the_table_names_every_script_and_only_scripts_that_exist() -> None:
     on_disk = {p.relative_to(SKILLS) for p in SKILLS.glob("*/scripts/*.py")}
     named = [path for _, _, path in EVERY]
-    assert len(named) == len(set(named)) == 21
+    assert len(named) == len(set(named)) == 20
     moved = {Path("github-ship-watch", "scripts", f"{name}.py") for name in ("metrics", "trends")}  # spec 169, slice 12
     moved |= {Path("product-intake", "scripts", "plans.py")}  # slice 16
+    moved |= {TRIAGE_SCRIPT}  # slice 8
     assert set(named) | moved == on_disk
-    assert set(COMMANDS[STATE]) == {"triage", "upstream", "watch", "intake", "setup"}
+    assert set(COMMANDS[STATE]) == {"upstream", "watch", "intake", "setup"}
     for name, path in COMMANDS[STATE].items():
         assert path.name == f"{name}_state.py"
     for name, path in COMMANDS[SCRIPT].items():
@@ -78,8 +80,6 @@ def test_s148_1_a_commands_help_is_its_scripts(group: str, name: str, path: Path
 @pytest.mark.parametrize(
     "words",
     [
-        ("state", "triage", "--states"),
-        ("state", "triage", "--states", "--json"),
         ("script", "specs", "check"),
         ("script", "decisions", "check"),
         ("script", "specs", "coverage", "--spec", "148"),
@@ -125,7 +125,7 @@ def test_s148_1_a_group_without_a_known_name_lists_its_commands() -> None:
     # cli.run() prints a ReleaseError as `shipmill: <message>` and exits 2 (test_downstream_policy's
     # process case covers that wrapper); in process the refusal is the error main raises
     with pytest.raises(ReleaseError, match="state comes first"):
-        shipmill_cli.main(["--repo", ".", "state", "triage"])
+        shipmill_cli.main(["--repo", ".", "state", "upstream"])
 
 
 def test_s148_1_shipmill_help_shows_both_groups() -> None:
@@ -220,7 +220,7 @@ def test_s148_2_with_no_package_beside_it_a_script_runs_the_pinned_command(
 def test_s148_2_on_python_310_a_script_beside_the_package_runs_the_pinned_command(tmp_path: Path) -> None:
     uv = shutil.which("uv")
     assert uv is not None, "uv runs Python 3.10"
-    script = SKILLS / COMMANDS[STATE]["triage"]
+    script = SKILLS / TRIAGE_SCRIPT
     command = [uv, "run", "--no-project", "--python", "3.10", "python", str(script), "--states"]
     ran = subprocess.run(command, env=on_path(fake_uvx(tmp_path)), capture_output=True, text=True)
     assert ran.returncode == 7, ran.stderr
@@ -266,7 +266,7 @@ def test_s148_2_a_missing_or_broken_plugin_json_exits_2_naming_it(
         path.unlink()
     else:
         path.write_text(text, encoding="utf-8")
-    script = plugin / "skills" / COMMANDS[STATE]["triage"]
+    script = plugin / "skills" / TRIAGE_SCRIPT
     ran = subprocess.run([sys.executable, str(script)], env=on_path(fake_uvx(tmp_path)), capture_output=True, text=True)
     assert (ran.returncode, ran.stdout) == (2, "")  # uvx never ran
     assert f"{path.resolve()}: {said}" in ran.stderr and "Traceback" not in ran.stderr
@@ -290,7 +290,7 @@ def test_s148_2_the_package_is_found_after_the_standard_library_never_ahead_of_i
 
 def test_s148_2_beside_the_checkouts_package_a_script_runs_as_it_did(tmp_path: Path) -> None:
     """A script the gate and the tests run with sys.executable keeps running itself, with no uvx"""
-    script = SKILLS / COMMANDS[STATE]["triage"]
+    script = SKILLS / TRIAGE_SCRIPT
     ran = subprocess.run(
         [sys.executable, str(script), "--states", "--json"], env=on_path(fake_uvx(tmp_path)), capture_output=True
     )

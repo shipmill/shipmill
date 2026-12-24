@@ -1,13 +1,13 @@
 """Spec 097: a goal plan whose work has closed is product intake's to close with its outcome,
 never triage's with the parent's close comment"""
 
-import importlib.util
-import sys
 from pathlib import Path
 from types import ModuleType
 from typing import Any
 
 import pytest
+
+from shipmill.state import triage as triage_state
 
 from . import verdicts
 
@@ -23,12 +23,7 @@ FILED = verdicts.filed("W-1 #13, W-2 #14")
 
 @pytest.fixture(scope="module")
 def ts() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("triage_state", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
+    return triage_state
 
 
 def comment(body: str, author: str = BOT, association: str = "NONE") -> dict[str, Any]:

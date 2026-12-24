@@ -311,7 +311,7 @@ def test_1377_only_the_reads_with_the_host_rows_read_the_classes(ws: ModuleType,
     (fakes / "gh-full").write_text(FAKE_GH.replace("{python}", sys.executable), encoding="utf-8")
     (fakes / "gh").write_text(LOGGING_GH.replace("{python}", sys.executable), encoding="utf-8")
     host.env |= {"FAKE_LOG": str(host.tmp / "gh.log"), "FAKE_GH": str(fakes / "gh-full")}
-    config = 'mode = "off"\n\n[agents]\nprompt = "/triage {repo}"\n'
+    config = 'name = "demo"\nmode = "off"\n\n[agents]\nprompt = "/triage {repo}"\n'
     (host.work / ".github" / "shipmill.toml").write_text(config, encoding="utf-8")
     known = host.tmp / "known.json"
     empty = {"default_branch": "main", "held": False, "prs": [], "incidents": [], "runs": []}

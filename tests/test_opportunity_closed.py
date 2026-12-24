@@ -2,11 +2,9 @@
 OPPORTUNITY_CLOSED in triage_state.py, an action whose triage closes it, and `shipmill status
 --item` says it waits on that triage pass, not on a product intake pass that never runs"""
 
-import importlib.util
 import json
 import re
 import subprocess
-import sys
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -14,11 +12,13 @@ from typing import Any
 import pytest
 
 from shipmill import item_rules
-from shipmill.state import triage
+from shipmill.commands import state_triage
+from shipmill.state import triage as triage_state
 
 from . import items, verdicts
-from .in_process import gh_answering, script_run, triage_run
-from .test_triage_state import SCRIPT, first_page, open_issue
+from .in_process import gh_answering, triage_run
+from .moved_commands import help_of
+from .test_triage_state import first_page, open_issue
 
 REPO = ("o", "r")
 
@@ -33,12 +33,7 @@ HANDED = verdicts.verdict("opportunity", ". A new capability: it goes to product
 
 @pytest.fixture(scope="module")
 def ts() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("triage_state_opportunity_closed", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
+    return triage_state
 
 
 def said(body: str, by: str = "MEMBER", at: str = "2026-11-03T09:00:00Z") -> dict[str, Any]:
@@ -132,10 +127,8 @@ def test_2054_a_request_never_grouped_reads_as_before(ts: ModuleType) -> None:
 
 def test_2054_it_is_an_action_named_in_the_help_and_the_docstring(ts: ModuleType) -> None:
     assert "OPPORTUNITY_CLOSED" in ts.ACTION
-    assert "OPPORTUNITY_CLOSED" in str(ts.__doc__)
-    proc = script_run(SCRIPT.name, triage.main, "--help")  # in process (#3141)
-    assert proc.returncode == 0, proc.stderr
-    assert "OPPORTUNITY_CLOSED" in proc.stdout
+    assert "OPPORTUNITY_CLOSED" in str(state_triage.__doc__)
+    assert "OPPORTUNITY_CLOSED" in help_of("state", "triage")
 
 
 def test_2054_the_states_read_asks_labels_only_of_the_opportunities(ts: ModuleType) -> None:

@@ -16,6 +16,7 @@ import pytest
 from shipmill.app_gh import IssueClose, issue_close
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
+from shipmill.state import triage as triage_state
 from shipmill.walk import TIERS
 
 from . import threads, verdicts
@@ -34,7 +35,7 @@ CLOSED_AT = "2026-11-17T09:00:00Z"
 
 @pytest.fixture(scope="module")
 def ts() -> ModuleType:
-    return load("triage_state_stale", SKILLS / "github-issue-triage" / "scripts" / "triage_state.py")
+    return triage_state
 
 
 @pytest.fixture(scope="module")

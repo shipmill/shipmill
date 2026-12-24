@@ -268,7 +268,7 @@ def test_s078_16_a_failing_trends_read_stops_the_watch_with_exit_2(tmp_path: Pat
 
 
 def test_s078_8_a_config_without_trends_makes_no_trends_read(tmp_path: Path) -> None:
-    host = trends_host(tmp_path, config='mode = "off"\n')
+    host = trends_host(tmp_path, config='name = "demo"\nmode = "off"\n')
     found = rows(host.watch("--no-host"))
     assert found and not [r for r in found if r["state"] == "DRIFT"]
     assert calls(host) and trends_reads(host) == []

@@ -2,13 +2,13 @@
 merged (a linked PR of its own); with none, its holds all closed (merged PRs among them), it is
 work to build and reads UNBLOCKED (#1027). Parents read as spec 042 says, unchanged"""
 
-import importlib.util
-import sys
 from pathlib import Path
 from types import ModuleType
 from typing import Any
 
 import pytest
+
+from shipmill.state import triage as triage_state
 
 from . import threads
 from .test_parent_check import CHECK, CLOSED_2, both_closed, parent, part, parted, waiting
@@ -24,12 +24,7 @@ CLOSES = {("o", "r", 30): CLOSED_2}
 
 @pytest.fixture(scope="module")
 def ts() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("triage_state_check_own_work", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
+    return triage_state
 
 
 def read(ts: ModuleType, item: dict[str, Any], states: dict[Any, str] = STATES) -> tuple[str, str]:

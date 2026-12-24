@@ -49,8 +49,9 @@ HOME = REPO  # romamo/demo: the product's home repo, whose gate is the coordinat
 A, B = "romamo/api", "romamo/web"  # the two components, under the App's one romamo installation
 SLUG = "demo-agent"  # the App's bot, as GraphQL spells its login
 BOT = f"{SLUG}[bot]"
-COMPONENT = WITH_APP + f'\n[product]\nhome = "{HOME}"\n'
-COORDINATOR = WITH_APP + f'\n[product]\nrepos = ["{A}", "{B}"]\n'
+TOP = 'name = "demo"\nmode = "off"\n\n'  # what every config names (spec 166, R-2)
+COMPONENT = TOP + WITH_APP + f'\n[product]\nhome = "{HOME}"\n'
+COORDINATOR = TOP + WITH_APP + f'\n[product]\nrepos = ["{A}", "{B}"]\n'
 SESSION = dict(GRANTED)  # a session's one-repo token asks these
 
 

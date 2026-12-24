@@ -1,7 +1,7 @@
 """The github-issue-triage skill's classification, without gh or the network"""
 
 import datetime as dt
-import importlib.util
+import functools
 import json
 import os
 import re
@@ -14,10 +14,15 @@ from typing import Any
 import pytest
 
 from shipmill import item_rules
+from shipmill.commands import state_triage
+from shipmill.domain import triage_patch
 from shipmill.model import ItemRef
+from shipmill.state import triage as triage_state
+from shipmill.store import triage_snapshot
 
 from . import items, questions, threads, verdicts
 from .in_process import gh_answering, triage_run
+from .moved_commands import help_of
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
 REPO = ("o", "r")
@@ -27,12 +32,7 @@ APP = {"author": {"__typename": "Bot", "login": "shipmill-app"}, "authorAssociat
 
 @pytest.fixture(scope="module")
 def ts() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("triage_state", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
+    return triage_state
 
 
 def waits(ref: str) -> str:
@@ -1623,11 +1623,9 @@ def test_1487_an_unowned_reports_open_question_still_asks_the_maintainer(tmp_pat
     assert read_rows(proc) == [(5, "UPSTREAM_UNOWNED", f"{UNOWNED}, asks the maintainer")]
 
 
-def test_1487_the_help_and_docstring_name_the_state(ts: ModuleType) -> None:
-    assert "UPSTREAM_UNOWNED" in str(ts.__doc__)
-    proc = triage_run(Path(), gh_answering(lambda args: ""), "--help")
-    assert proc.returncode == 0, proc.stderr
-    assert "UPSTREAM_UNOWNED" in proc.stdout
+def test_1487_the_help_and_docstring_name_the_state() -> None:
+    assert "UPSTREAM_UNOWNED" in str(state_triage.__doc__)
+    assert "UPSTREAM_UNOWNED" in help_of("state", "triage")
 
 
 # -- #1871: a person's hand-off whose steps merged pull requests did -------------------------
@@ -1767,7 +1765,9 @@ def run_as_process(tmp_path: Path, nodes: list[dict[str, Any]], *args: str) -> s
         "FAKE_GH_DATA": str(data),
     }
     cmd = [sys.executable, str(SCRIPT), "o/r", "--json", *args]
-    return subprocess.run(cmd, capture_output=True, text=True, check=False, env=env, cwd=tmp_path)
+    return triage_state.answered(
+        subprocess.run(cmd, capture_output=True, text=True, check=False, env=env, cwd=tmp_path)
+    )
 
 
 @pytest.mark.parametrize("case", ["upstream", "handed off", "malformed home"])
@@ -2048,7 +2048,8 @@ def test_s130_11_a_patched_read_names_the_stack_base_of_a_kept_reading(ts: Modul
     with pytest.raises(ValueError, match="base"):
         ts.stored_row("9", {**kept, "base": "#20"})
     stored = ts.Stored([], {9: kept}, "abc", now, now)
-    patch = ts.Patch(tmp_path / "snapshot.json", {}, stored, [], "abc", {7}, set(), now)
+    replace = functools.partial(triage_snapshot.replace, tmp_path / "snapshot.json")
+    patch = triage_patch.Patch(replace, {}, stored, [], "abc", {7}, set(), now)
     start = {"unheld": "NEEDS_PR", "holds": [hold("blocker", "o/r#9", "open")]}
     fresh = {"number": 7, "state": "BLOCKED", "title": "issue 7", "note": "o/r#9:open", "start": start}
     rows = patch.rows({7: {**fresh, "links": [9], "due": None, "updated": "2026-12-12T09:30:00Z"}}, print)
@@ -2056,5 +2057,7 @@ def test_s130_11_a_patched_read_names_the_stack_base_of_a_kept_reading(ts: Modul
     assert all("base" not in r for r in rows)  # kept beside the row, never printed
     (row,) = [ts.stacked(r, patch.bases, REPO) for r in rows if r["number"] == 7]
     assert row["start"]["holds"][0]["pr"] == "#20"
-    saved = ts.load_stored(tmp_path / "snapshot.json")[1]
-    assert saved.triage[9]["base"] == 20 and saved.triage[7]["start"] == start  # kept as read, its pr unfilled
+    saved = triage_snapshot.load(tmp_path / "snapshot.json")[1]
+    assert (
+        saved is not None and saved.triage[9]["base"] == 20 and saved.triage[7]["start"] == start
+    )  # kept as read, its pr unfilled

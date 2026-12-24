@@ -20,6 +20,7 @@ import pytest
 from shipmill import item_rules, question_family
 from shipmill.autonomy import Autonomy
 from shipmill.gate import Action, decide, parse_findings
+from shipmill.state import triage as triage_state
 from tests import questions
 from tests import test_pr_gate as pg
 from tests import test_watch_tiers as tiers
@@ -50,7 +51,7 @@ def load(name: str, path: Path) -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ts() -> ModuleType:
-    return load("vetoed_triage_state", SKILLS / "github-issue-triage" / "scripts" / "triage_state.py")
+    return triage_state
 
 
 @pytest.fixture(scope="module")

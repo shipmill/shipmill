@@ -1148,7 +1148,7 @@ def queue_read(e: Entry, runner: Runner, checkout: Path, bot_login: str | None, 
     watched = runner(queue_watch_command(e, checkout, bot_login))
     if watched.returncode not in (0, 1):
         return RepoError(e.repo, "watch_state.py", first_line(watched, "watch_state.py"))
-    triaged = runner(triage_command(e, bot_login, roles, clone_home(checkout, e.repo)))
+    triaged = WS.TRIAGE.answered(runner(triage_command(e, bot_login, roles, clone_home(checkout, e.repo))))
     if triaged.returncode not in (0, 1):
         return RepoError(e.repo, "triage_state.py", first_line(triaged, "triage_state.py"))
     intake = runner(intake_command(e, bot_login, (checkout / WS.DIRECTION).is_file(), roles), cwd=checkout)

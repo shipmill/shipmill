@@ -16,6 +16,7 @@ import pytest
 from shipmill import walk
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
+from shipmill.state import triage as triage_state
 
 ROOT = Path(__file__).resolve().parents[1]
 TRIAGE = ROOT / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
@@ -60,7 +61,7 @@ def load(name: str, path: Path) -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ts() -> ModuleType:
-    return load("triage_state_readers", TRIAGE)
+    return triage_state
 
 
 @pytest.fixture(scope="module")

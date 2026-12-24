@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 
 from shipmill.gate import StateRead, parse_findings, watch_command
+from shipmill.state import triage
 
 from . import configs, questions, threads
 
@@ -622,11 +623,6 @@ def test_a_graphql_query_is_a_read_and_a_mutation_is_not(ws: ModuleType) -> None
 
 
 def test_triage_state_reads_only_the_labelled_open_issues_with_label() -> None:
-    spec = importlib.util.spec_from_file_location("triage_state_tiers", TRIAGE)
-    assert spec is not None and spec.loader is not None
-    triage = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = triage
-    spec.loader.exec_module(triage)
     narrowed = triage.first_query(True, ("needs-decision", 'a"b'))
     assert 'open: issues(states: OPEN, labels: ["needs-decision", "a\\"b"], first: $size' in narrowed
     assert "labels: [" not in triage.first_query(True).split("closed:")[0]

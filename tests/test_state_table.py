@@ -3,12 +3,8 @@ to print it, the four fields of its row on each --json issue line, and a test pe
 builds the row's fact and reads its state"""
 
 import dataclasses
-import importlib.util
-import inspect
 import json
-import re
 import subprocess
-import sys
 from collections.abc import Callable, Container, Sequence
 from pathlib import Path
 from types import ModuleType
@@ -19,6 +15,8 @@ import pytest
 from shipmill import item_rules, question_family
 from shipmill.agent_marker import marked
 from shipmill.model import Holder, Step
+from shipmill.scripts import gh_call
+from shipmill.state import triage as triage_state
 from tests import test_cycle_states as cycle_states
 from tests import test_direction_ids_revisit as direction_ids
 from tests import test_needs_decision as needs_decision
@@ -39,6 +37,7 @@ from tests.test_triage_patch import Forge, backlog
 
 from . import threads, verdicts
 from .in_process import GhFailed, gh_answering, triage_run
+from .moved_commands import Ran, help_of, ran
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
@@ -52,12 +51,7 @@ REFINED = frozenset({"BLOCKED", "TRIAGED", "WITH_PERSON"})  # the spec's only re
 
 @pytest.fixture(scope="module")
 def ts() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("triage_state_127", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module  # its dataclasses look their module up by name
-    spec.loader.exec_module(module)
-    return module
+    return triage_state
 
 
 # -- S-127-1: the table ---------------------------------------------------------------------
@@ -93,13 +87,10 @@ def faults(rows: Sequence[Any], returned: Sequence[str], action: Container[str])
 
 
 def returned(ts: ModuleType) -> list[str]:
-    """The states the script can return: main sorts every line it prints by ORDER.index, so a
-    state outside ORDER fails the run; its help's state list and its action and in-flight sets
-    are states it returns too"""
-    source = Path(inspect.getfile(ts.main)).read_text(encoding="utf-8")  # the package's, since S-148-5
-    epilog = source.split('"States: ', 1)[1].split("The module docstring", 1)[0]
-    named = {w for w in re.findall(r"\b[A-Z][A-Z_]{2,}\b", epilog)}
-    extra = (named | set(ts.ACTION) | set(ts.IN_FLIGHT)) - set(ts.ORDER)
+    """The states the command can return: it sorts every row by ORDER.index, so a state outside ORDER
+    fails the run; its help's state list and its action and in-flight sets are states it returns too"""
+    listed = help_of("state", "triage").split("they are handed: ", 1)[1].split(";", 1)[0]
+    extra = (set(listed.split()) | set(ts.ACTION) | set(ts.IN_FLIGHT)) - set(ts.ORDER)
     assert not extra, f"states the script returns that ORDER doesn't sort: {sorted(extra)}"
     return list(ts.ORDER)
 
@@ -164,32 +155,31 @@ def failing_gh(tmp_path: Path) -> Callable[[list[str]], subprocess.CompletedProc
     return gh_answering(answer)
 
 
-def states(tmp_path: Path, *flags: str) -> subprocess.CompletedProcess[str]:
-    """triage_state.py --states in this process (#3141), its gh logging and failing"""
-    return triage_run(tmp_path, failing_gh(tmp_path), "--states", *flags)
+def states(tmp_path: Path, *flags: str) -> Ran:
+    """`shipmill state triage --states` in this process (#3141), its gh logging and failing"""
+    with gh_call.executing(failing_gh(tmp_path)):
+        return ran("state", "triage", "--repo", str(tmp_path), "--states", *flags)
 
 
 def test_s127_2_states_prints_every_row_with_no_repo_and_no_github_read(ts: ModuleType, tmp_path: Path) -> None:
-    proc = states(tmp_path)
-    assert proc.returncode == 0, proc.stderr
-    header, *lines = proc.stdout.splitlines()
-    assert header.split()[:2] == ["STATE", "TIER"]
-    assert [line.split()[0] for line in lines] == [r.name for r in ts.STATES]
-    assert all(line.endswith(" " + r.fact) for line, r in zip(lines, ts.STATES, strict=True))
+    done = states(tmp_path, "--text")
+    assert done.code == 0, done.err
+    for r in ts.STATES:
+        assert any(r.name in line and r.fact in line for line in done.out.splitlines()), r.name
     assert not (tmp_path / "gh.log").exists()
 
 
 def test_s127_2_states_json_prints_one_object_per_row_with_every_column(ts: ModuleType, tmp_path: Path) -> None:
-    proc = states(tmp_path, "--json")
-    assert proc.returncode == 0, proc.stderr
-    found = [json.loads(line) for line in proc.stdout.splitlines()]
+    done = states(tmp_path, "--json")
+    assert done.code == 0, done.err
+    found = json.loads(done.out)["rows"]
     assert found == [dataclasses.asdict(r) for r in ts.STATES]
     assert all(sorted(f) == sorted(COLUMNS) for f in found)
     assert not (tmp_path / "gh.log").exists()
 
 
 def test_s127_2_states_takes_no_repo_and_a_read_needs_one(tmp_path: Path) -> None:
-    assert states(tmp_path, "o/r").returncode == 2
+    assert states(tmp_path, "o/r").code == 2
     proc = triage_run(tmp_path, failing_gh(tmp_path), "--json")
     assert proc.returncode == 2
     assert "required" in proc.stderr

@@ -1,7 +1,6 @@
 """#2117: every shipmill script runs gh through one module, gh_call.py, which runs a read that
 failed on a transient error once more (spec 011, S-011-11)"""
 
-import functools
 import importlib.util
 import json
 import os
@@ -209,7 +208,7 @@ def family_run(family: str, checkout: Path) -> subprocess.CompletedProcess[str]:
     """The family's script on its words, its main in this process reading the checkout (#3136)"""
     script, *args = FAMILIES[family]
     if family == "github-issue-triage":
-        return script_run(Path(script).name, functools.partial(triage.main, cwd=checkout), *args)
+        return triage.in_process(args, checkout)
     if family == "product-intake":
         return intake.in_process(args, cwd=checkout)
     if family == "shipmill-setup":  # the checkout its process ran in, which --repo-dir defaults to

@@ -20,7 +20,6 @@ SCRIPT = "script"
 # (spec 169); a test holds both to skills/*/scripts/*.py
 COMMANDS: Mapping[str, Mapping[str, Path]] = {
     STATE: {
-        "triage": Path("github-issue-triage/scripts/triage_state.py"),
         "upstream": Path("github-issue-triage/scripts/upstream_state.py"),
         "watch": Path("github-ship-watch/scripts/watch_state.py"),
         "intake": Path("product-intake/scripts/intake_state.py"),
@@ -52,7 +51,6 @@ COMMANDS: Mapping[str, Mapping[str, Path]] = {
 MOVED: Mapping[str, Mapping[str, str]] = {
     STATE: {
         "intake": "shipmill.state.intake",
-        "triage": "shipmill.state.triage",
         "upstream": "shipmill.state.upstream",
         "setup": "shipmill.state.setup",
         "watch": "shipmill.state.watch",

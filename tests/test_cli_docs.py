@@ -135,6 +135,7 @@ def test_the_cli_output_names_shipmill_through_cli_command() -> None:
 # A skill script moved into the package as it was (spec 148) keeps its hints, which name the
 # skill's own form, until a change of its output rewrites them
 MOVED_AS_THEY_WERE = {
+    "src/shipmill/commands/state_triage.py": ["shipmill gh --product", "shipmill gh --product"],
     "src/shipmill/scripts/chains.py": [
         "shipmill unlink",
         "shipmill gh --product <that repo>",
@@ -156,7 +157,7 @@ MOVED_AS_THEY_WERE = {
     ],
     "src/shipmill/state/intake.py": ["shipmill roles --flags", "shipmill gh --product", "shipmill product show"],
     "src/shipmill/state/setup.py": ["shipmill app-create", "shipmill gate", "shipmill prepare"],
-    "src/shipmill/state/triage.py": ["shipmill gh --product", "shipmill gh --product", "shipmill product show"],
+    "src/shipmill/state/triage.py": ["shipmill product show"],
     "src/shipmill/state/watch.py": ["shipmill operate --approve {}", "shipmill init --operate"],
 }
 

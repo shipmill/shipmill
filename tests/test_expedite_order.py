@@ -16,6 +16,8 @@ import pytest
 
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding, fingerprint, parse_findings
+from shipmill.forge import triage_reads
+from shipmill.state import triage as triage_state
 from shipmill.walk import Changes, Handed, Rows, Swept, order, walk
 
 from .test_watch_tiers import HEAD, checkout, known, pr
@@ -45,7 +47,7 @@ def ws() -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ts() -> ModuleType:
-    return load(TRIAGE, "triage_state_expedite")
+    return triage_state
 
 
 def person(login: str) -> dict[str, str]:
@@ -364,9 +366,9 @@ def test_s070_6_the_expedite_outcomes_are_read_by_the_label_events(ts: ModuleTyp
         repository = {k: {"timelineItems": {"nodes": v}} for k, v in events.items()}
         return {"data": {"repository": repository}}
 
-    outcomes = ts.expedite_outcomes("o/r", issues, BOT, run)
+    outcomes = triage_reads.expedite_outcomes("o/r", issues, BOT, run)
     assert outcomes == frozenset({5})
     assert len(queries) == 1 and "n5: issue(number: 5)" in queries[0] and "n8:" not in queries[0]
     assert ts.expedite_issues(issues, outcomes, "o/r") == frozenset({5, 101})
     # no open issue labelled opportunity, planned, and expedite: no read at all
-    assert ts.expedite_outcomes("o/r", issues[4:], BOT, run) == frozenset() and len(queries) == 1
+    assert triage_reads.expedite_outcomes("o/r", issues[4:], BOT, run) == frozenset() and len(queries) == 1

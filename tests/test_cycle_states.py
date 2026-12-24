@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from shipmill.state import triage as triage_state
 from shipmill.status import Row, Verdict, parse_issues, report
 
 from . import questions, threads, verdicts
@@ -43,7 +44,7 @@ def load(name: str, path: Path) -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ts() -> ModuleType:
-    return load("triage_state_cycle_states", TRIAGE / "scripts" / "triage_state.py")
+    return triage_state
 
 
 @pytest.fixture(scope="module")

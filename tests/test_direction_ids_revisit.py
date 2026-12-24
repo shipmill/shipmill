@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 
 from shipmill import item_rules
+from shipmill.state import triage as triage_state
 
 from . import verdicts
 from .test_triage_state import SCRIPT, depends_read, first_page, forward, open_issue
@@ -19,12 +20,7 @@ from .test_triage_state import SCRIPT, depends_read, first_page, forward, open_i
 
 @pytest.fixture(scope="module")
 def ts() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("triage_state", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
+    return triage_state
 
 
 REPO = ("o", "r")
@@ -381,7 +377,30 @@ FAKE_UVX = """#!{python}
 import os, sys
 with open(os.environ["FAKE_LOG"], "a") as log:
     log.write("uvx " + " ".join(sys.argv[2:]) + "\\n")
-print(open(os.environ["FAKE_DIRECTION"]).read())
+sys.exit(99)
+"""
+DIRECTION = """\
+# Demo
+
+## Mission
+
+Ship it.
+
+## Users
+
+- U-1: a maintainer
+
+## Goals
+
+- G-1: Requests are answered in a day
+
+## Non-goals
+
+- N-1: A hosted service
+
+## Quality bar
+
+- Q-1: Tested
 """
 
 
@@ -415,18 +434,16 @@ def run_script(tmp_path: Path, cwd: Path, *flags: str) -> tuple[subprocess.Compl
     for key, value in files.items():
         (tmp_path / f"{key}.json").write_text(json.dumps(value), encoding="utf-8")
         env[key] = str(tmp_path / f"{key}.json")
-    (tmp_path / "direction.json").write_text(direction_text(), encoding="utf-8")
-    env["FAKE_DIRECTION"] = str(tmp_path / "direction.json")
     (tmp_path / "calls.log").write_text("", encoding="utf-8")
     cmd = [sys.executable, str(SCRIPT), "o/r", "--json", "--bot-login", BOT, *flags]
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=False, env=env, cwd=cwd)
+    proc = triage_state.answered(subprocess.run(cmd, capture_output=True, text=True, check=False, env=env, cwd=cwd))
     return proc, (tmp_path / "calls.log").read_text(encoding="utf-8").splitlines()
 
 
 def test_s111_7_the_script_reads_decline_recheck_and_revisit_and_exits_1(tmp_path: Path) -> None:
     checkout = tmp_path / "checkout"
     (checkout / "docs").mkdir(parents=True)
-    (checkout / "docs" / "product.md").write_text("# Demo\n", encoding="utf-8")
+    (checkout / "docs" / "product.md").write_text(DIRECTION, encoding="utf-8")
     proc, calls = run_script(tmp_path, checkout)
     assert proc.returncode == 1, proc.stderr
     rows = [(r["number"], r["state"], r["note"]) for r in map(json.loads, proc.stdout.splitlines())]
@@ -436,14 +453,14 @@ def test_s111_7_the_script_reads_decline_recheck_and_revisit_and_exits_1(tmp_pat
         (8, "NEEDS_PR", ""),
     ]
     assert calls.count("search") == 1
-    assert [c for c in calls if c.startswith("uvx")] == ["uvx product show --json --local"]
+    assert not any(c.startswith("uvx") for c in calls)  # the direction is read here, with no child (#3415)
 
 
 def test_s111_7_a_label_run_makes_no_search(tmp_path: Path) -> None:
     # --label reads only the open issues carrying one (the gate's tier 4): no closed request's line
     checkout = tmp_path / "checkout"
     (checkout / "docs").mkdir(parents=True)
-    (checkout / "docs" / "product.md").write_text("# Demo\n", encoding="utf-8")
+    (checkout / "docs" / "product.md").write_text(DIRECTION, encoding="utf-8")
     proc, calls = run_script(tmp_path, checkout, "--label", "needs-decision")
     assert proc.returncode == 1, proc.stderr
     rows = [(r["number"], r["state"]) for r in map(json.loads, proc.stdout.splitlines())]

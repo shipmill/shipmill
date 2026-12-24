@@ -1,8 +1,6 @@
 """Spec 036, #639: triage_state.py's --role flags and role:<name> items, without gh or the network"""
 
-import importlib.util
 import json
-import sys
 from collections.abc import Mapping
 from pathlib import Path
 from types import ModuleType
@@ -10,7 +8,9 @@ from typing import Any
 
 import pytest
 
-from .test_triage_human import BOT, REPO, SCRIPT, closed_by_hand, handoff, node, person, run_script, said
+from shipmill.state import triage as triage_state
+
+from .test_triage_human import BOT, REPO, closed_by_hand, handoff, node, person, run_script, said
 from .test_triage_state import first_page, forward
 
 MAINTAINER = {"maintainer": (("maria",), ())}
@@ -18,12 +18,7 @@ MAINTAINER = {"maintainer": (("maria",), ())}
 
 @pytest.fixture(scope="module")
 def ts() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("triage_state_roles", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
+    return triage_state
 
 
 def classify(

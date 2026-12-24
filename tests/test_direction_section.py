@@ -12,6 +12,7 @@ import pytest
 
 from shipmill.agent_marker import marked
 from shipmill.domain import thread_answers
+from shipmill.state import triage as triage_state
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILL = ROOT / "skills" / "github-ship-watch" / "SKILL.md"
@@ -30,7 +31,7 @@ def load(name: str, path: Path) -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ts() -> ModuleType:
-    return load("triage_state", ROOT / "skills" / "github-issue-triage" / "scripts" / "triage_state.py")
+    return triage_state
 
 
 @pytest.fixture(scope="module")

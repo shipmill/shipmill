@@ -3,7 +3,6 @@ on a local bare origin or a recording fake, GitHub is a recording fake or `shipm
 with the App faked (MintApi, FakeSigner), and nothing reaches the network"""
 
 import datetime as dt
-import importlib.util
 import json
 import subprocess
 import sys
@@ -22,6 +21,7 @@ from shipmill.errors import ReleaseError
 from shipmill.gitrepo import Git
 from shipmill.model import ItemRef, Kind
 from shipmill.spec_open import GitCheckout, Record, Request, SessionFlag, lowered, open_spec
+from shipmill.state import triage as triage_state
 
 from . import items
 from .conftest import guarded_home
@@ -736,12 +736,7 @@ def test_s119_5_through_the_cli_without_session_outside_the_gate_nothing_is_writ
 
 @pytest.fixture(scope="module")
 def ts() -> ModuleType:
-    found = importlib.util.spec_from_file_location("triage_state", TRIAGE_STATE)
-    assert found is not None and found.loader is not None
-    module = importlib.util.module_from_spec(found)
-    sys.modules[found.name] = module
-    found.loader.exec_module(module)
-    return module
+    return triage_state
 
 
 def test_s053_8_the_feature_issue_reads_blocked_until_the_spec_pull_request_merges(

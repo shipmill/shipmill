@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 
 from shipmill.gate import Action, decide, parse_findings
+from shipmill.state import triage as triage_state
 
 from . import questions, threads, verdicts
 from .in_process import gh_answering, triage_run
@@ -40,7 +41,7 @@ def load(name: str, path: Path) -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ts() -> ModuleType:
-    return load("triage_state_upstream", TRIAGE)
+    return triage_state
 
 
 @pytest.fixture(scope="module")

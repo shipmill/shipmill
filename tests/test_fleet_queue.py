@@ -19,6 +19,7 @@ from shipmill.scripts import chains
 from shipmill.scripts import fleet as package_fleet
 
 from . import items, plans, questions, threads
+from .triage_out import answering
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "skills" / "github-ship-watch" / "scripts"
 NOW = dt.datetime(2026, 11, 19, 12, 0, tzinfo=dt.timezone.utc)  # noqa: UP017 (runs under 3.10 too)
@@ -192,7 +193,8 @@ class FakeGh:
                 # D-68: a relayed answer counts only when the --role flags name the maintainer
                 accepted = self.relayed.get(repo, set())
                 rows = [{**r, "state": "PLAN_ACCEPTED"} if r.get("number") in accepted else r for r in rows]
-            return proc(0, "".join(json.dumps(r) + "\n" for r in rows))
+            said = proc(0, "".join(json.dumps(r) + "\n" for r in rows))
+            return answering(said) if step == "triage_state.py" else said
         if "pullRequests(" in fields["query"]:
             pulls = self.pulls.get(repo, [])
             start = int(fields.get("cursor", "0"))

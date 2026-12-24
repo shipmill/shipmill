@@ -1,14 +1,14 @@
 """Spec 111: a postpone's direction paths read by time against the default branch"""
 
-import importlib.util
 import json
 import subprocess
-import sys
 from pathlib import Path
 from types import ModuleType
 from typing import Any
 
 import pytest
+
+from shipmill.state import triage as triage_state
 
 from . import tag_reads, verdicts
 from .in_process import gh_answering, triage_run
@@ -25,12 +25,7 @@ WAITS = ("POSTPONED", "waits on docs/product.md, docs/product/**")
 
 @pytest.fixture(scope="module")
 def ts() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("triage_state", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
+    return triage_state
 
 
 def tags() -> dict[str, Any]:

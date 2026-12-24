@@ -439,4 +439,4 @@ def test_s103_16_no_other_state_script_takes_snapshot() -> None:
 def test_s103_16_pr_gate_and_triage_state_refuse_snapshot(script: Path, given: list[str]) -> None:
     cmd = [sys.executable, str(script), *given, "--snapshot", "x.json"]
     proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
-    assert proc.returncode == 2 and "unrecognized arguments: --snapshot x.json" in proc.stderr
+    assert proc.returncode == 2 and "unrecognized arguments: --snapshot x.json" in proc.stdout + proc.stderr

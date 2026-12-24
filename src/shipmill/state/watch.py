@@ -878,6 +878,11 @@ from shipmill.domain.watch_tiers import work_branch_rows as work_branch_rows
 from shipmill.errors import ReleaseError
 from shipmill.forge import permission as forge_permission
 from shipmill.forge import watch_reads
+from shipmill.forge.pinned_cli import NO_VERSION as NO_VERSION
+from shipmill.forge.pinned_cli import PINNED as PINNED
+from shipmill.forge.pinned_cli import no_version as no_version
+from shipmill.forge.pinned_cli import pinned as pinned
+from shipmill.forge.pinned_cli import unserved as unserved
 from shipmill.forge.watch_reads import COMMENTS_CHUNK as COMMENTS_CHUNK
 from shipmill.forge.watch_reads import ISSUE_LIMIT as ISSUE_LIMIT
 from shipmill.forge.watch_reads import pypi_json as read_pypi
@@ -901,7 +906,7 @@ from shipmill.store.gate_records import HANDED, hand_of
 SKILLS = skills_dir()
 # the scripts the watch's reads name as their commands' programs, from the command table: each
 # read runs its module in this process (in_process_read), starting no child (spec 148, #2879)
-TRIAGE_STATE = SKILLS / script_commands.COMMANDS[script_commands.STATE]["triage"]
+TRIAGE_STATE = SKILLS / "github-issue-triage" / "scripts" / "triage_state.py"
 CHAINS = SKILLS / script_commands.COMMANDS[script_commands.SCRIPT]["chains"]
 UPSTREAM_STATE = SKILLS / script_commands.COMMANDS[script_commands.STATE]["upstream"]
 INTAKE_STATE = SKILLS / script_commands.COMMANDS[script_commands.STATE]["intake"]
@@ -1094,15 +1099,6 @@ POSTMORTEM_REASONS = {None, "", "COMPLETED"}  # closed as done; "" or None on is
 PROPOSAL_LABEL = "shipmill-proposal"  # shipmill's github.PROPOSAL_LABEL
 PROPOSAL_SEARCH = 'in:title "Ready to"'  # proposals opened before the label; the marker in the body decides
 ENV_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")  # shipmill's environments._NAME
-# uv's resolution error for a pinned shipmill its index doesn't list: PyPI doesn't serve the
-# release yet, or uv's cached index (kept up to 10 minutes) predates the upload (#597). Read
-# with the stderr's whitespace collapsed, since uv wraps it; any other failure never matches
-NO_VERSION = re.compile(
-    r"No solution found when resolving tool dependencies: \S+ Because there is no version of"
-    r" shipmill==(\d+\.\d+\.\d+) and you require shipmill==\1, we can conclude that your requirements"
-    r" are unsatisfiable"
-)
-PINNED = re.compile(r"shipmill==(\d+\.\d+\.\d+)")  # the second word of the pinned uvx form, whole
 # a config upgrade's issue (spec 014): triage_state.py's label and upgrade pair, one definition
 # for the watch and for the trust filter that lets the release workflow's in (D-30)
 UPGRADE_LABEL: str = item_rules.UPGRADE_LABEL
@@ -1310,32 +1306,6 @@ class PypiWait(Exception):
     def __init__(self, version: str) -> None:
         super().__init__(version)
         self.version = version
-
-
-def no_version(text: str) -> str | None:
-    """The version uv's "no version of shipmill==<v>" resolution error names in text, else None"""
-    found = NO_VERSION.search(" ".join(text.split()))
-    return found.group(1) if found else None
-
-
-def unserved(cmd: Sequence[str], proc: subprocess.CompletedProcess[str]) -> str | None:
-    """The version when cmd runs the pinned CLI, `uvx shipmill==<v> ...` (never --tool's `uvx
-    --from`), and failed on uv's "no version" error for that very version; None otherwise"""
-    pinned = PINNED.fullmatch(cmd[1]) if proc.returncode != 0 and len(cmd) > 1 and cmd[0] == "uvx" else None
-    if pinned is None or no_version(proc.stderr) != pinned.group(1):
-        return None
-    return pinned.group(1)
-
-
-def pinned(
-    cmd: list[str], execute: Callable[[list[str]], subprocess.CompletedProcess[str]]
-) -> subprocess.CompletedProcess[str]:
-    """The pinned CLI's result, run once more as `uvx --refresh-package shipmill ...` when uv
-    found no such version, since its cached index may predate the upload (#597)"""
-    proc = execute(cmd)
-    if unserved(cmd, proc) is None:
-        return proc
-    return execute([cmd[0], "--refresh-package", "shipmill", *cmd[1:]])
 
 
 def pinned_run(cmd: list[str], execute: Callable[[list[str]], subprocess.CompletedProcess[str]] = capture) -> str:
@@ -2928,17 +2898,16 @@ def triage_run(
     return triage_result(triage_in_process(cmd), patch)
 
 
-def triage_in_process(cmd: Sequence[str], main: Callable[..., int] = triage.main) -> subprocess.CompletedProcess[str]:
-    """S-148-7: triage_command's run, triage_state.py's main called in this process on the words
-    after its program, starting no process: its stdout, stderr and exit code returned as its
-    process returned them, a SystemExit's code as the interpreter exits with it, and any other
-    exception as its traceback on stderr with exit 1, as the child died with them. Only this
-    thread's output is taken (thread_output.captured), so a read on another of the watch's threads
-    still writes to the watch's own streams. main stands in for triage's; it reads the folder
-    gh_call.working placed as its cwd (#3136), else this process's working folder"""
-    folder = working_folder()
-    read = main if folder is None else functools.partial(main, cwd=folder)
-    return main_in_process(TRIAGE_STATE.name, read, list(cmd[2:]))
+def triage_in_process(
+    cmd: Sequence[str],
+    run: Callable[[Sequence[str], Path | None], subprocess.CompletedProcess[str]] = triage.in_process,
+) -> subprocess.CompletedProcess[str]:
+    """S-148-7: triage_command's run, `shipmill state triage` in this process on the words after its
+    program, starting no process: a JSON line per issue, its notes on stderr and its exit code, 2
+    for a run that gave no result (triage.answered). It writes to none of the watch's own streams, so
+    a read on another of the watch's threads keeps its. run stands in for triage's; it reads the
+    checkout gh_call.working placed (#3136), else this process's working folder"""
+    return run(list(cmd[2:]), working_folder())
 
 
 def main_in_process(

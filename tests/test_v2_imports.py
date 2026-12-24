@@ -261,6 +261,20 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         "the App's token over the product's home, minted and cached by the App's reader (spec 065). Removed by"
         " 4.5, setup and the rest",
     ),
+    (
+        "shipmill.commands.state_triage",
+        "shipmill.github",
+        ("read_plan_state",),
+        "the state intake reads a goal's plan in, for an issue that is part of one, imported inside the"
+        " function that needs it. Removed by 4.3, with the intake read",
+    ),
+    (
+        "shipmill.commands.state_triage",
+        "shipmill.plugin_pin",
+        ("plugin_version",),
+        "the release the plugin pins, whose `gh --product` reads a component's holds on the product's other"
+        " repos (spec 065). Removed by 4.5, setup and the rest",
+    ),
 )
 """`(v2 module, old module, names, reason)`: an old flat module a v2 module still imports, each
 named with the phase that removes it (spec 166 section 3)"""
@@ -274,6 +288,8 @@ RE_ALLOWED: tuple[tuple[str, str], ...] = (
         "a body's `## ` headings and fences: a pull request's `## Plan`, a goal's plan (D-224)",
     ),
     ("shipmill.domain.claim", "the claim ref's commit message, a git object and not GitHub text (C-8)"),
+    ("shipmill.commands.state_triage", "the pattern `--stable-tag-regex` gives"),
+    ("shipmill.forge.pinned_cli", "uv's error for a version its index doesn't list (#597)"),
     ("shipmill.commands.evals_explain", "the eval runner's and its graders' error texts"),
     ("shipmill.domain.version", "version strings (spec 166 section 3)"),
     ("shipmill.forge.gitleaks", "gitleaks' version line (S-081-7)"),

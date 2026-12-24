@@ -181,7 +181,7 @@ def feedback_host(tmp_path: Path, level: str = "propose", *, outsider: bool = Fa
     (fakes / "gh-full").write_bytes((fakes / "gh").read_bytes())
     (fakes / "gh-full").chmod(0o700)
     (fakes / "gh").write_text(FEEDBACK_GH.replace("{python}", sys.executable), encoding="utf-8")
-    config = f'mode = "off"\n\n[autonomy]\nintake = "{level}"\n'
+    config = f'name = "demo"\nmode = "off"\n\n[autonomy]\nintake = "{level}"\n'
     (host.work / ".github" / "shipmill.toml").write_text(config, encoding="utf-8")
     opportunity = node(30, "opportunity", "planned")
     open_issues = [

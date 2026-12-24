@@ -3,14 +3,14 @@ names the command that opens an interactive session on it, and the gate hands it
 headless session to work it: triage_state.py reads it only in a person's states, which a
 session answers with a comment, never in a state a session builds or lands"""
 
-import importlib.util
-import sys
 from pathlib import Path
 from types import ModuleType
 
 import pytest
 
-from .test_triage_human import SCRIPT, classify, handoff, person, said
+from shipmill.state import triage as triage_state
+
+from .test_triage_human import classify, handoff, person, said
 
 ROOT = Path(__file__).resolve().parents[1]
 COMMENTS = ROOT / "skills" / "github-issue-triage" / "references" / "comments.md"
@@ -25,12 +25,7 @@ MAINTAINER_LABELS = ("role:maintainer", "human", "Role:Maintainer", "HUMAN")
 
 @pytest.fixture(scope="module")
 def ts() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("triage_state_s087", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
+    return triage_state
 
 
 def test_s087_28_the_hand_off_of_a_maintainer_item_names_the_interactive_command() -> None:

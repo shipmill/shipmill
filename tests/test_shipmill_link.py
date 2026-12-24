@@ -486,9 +486,10 @@ def test_s041_23_the_script_reads_a_hold_comment_on_an_issue_and_on_a_pull_reque
     cmd = [sys.executable, str(script), "o/r", "--json", "--bot-login", BOT]
     # a checkout without docs/product.md: spec 111's reads stay off
     proc = subprocess.run(cmd, capture_output=True, text=True, check=False, env=env, cwd=tmp_path)
-    assert proc.returncode == 0, proc.stderr
-    rows = [json.loads(line) for line in proc.stdout.splitlines()]
-    assert [(r["state"], r["note"]) for r in rows] == [("BLOCKED", "o/r#12:open o/r#20:open")]
+    assert proc.returncode == 0, proc.stdout
+    assert [(r["state"], r["note"]) for r in json.loads(proc.stdout)["rows"]] == [
+        ("BLOCKED", "o/r#12:open o/r#20:open")
+    ]
 
 
 def test_s041_23_the_watch_status_and_gate_count_it_as_a_triage_action(ws: ModuleType) -> None:

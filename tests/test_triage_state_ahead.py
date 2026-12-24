@@ -1,7 +1,6 @@
 """#1469: triage_state.py starts its follow-up calls on threads and reads every answer in its own
 order, so its output, stderr, and exit code are the same whichever call answers first"""
 
-import importlib.util
 import json
 import os
 import subprocess
@@ -15,6 +14,7 @@ from typing import Any
 import pytest
 
 from shipmill.forge.triage_ahead import RevisitsAhead
+from shipmill.state import triage as triage_state
 
 from . import items, tag_reads, threads, verdicts
 from .gh_fakes import ARGS
@@ -82,12 +82,7 @@ NOBODY = {"author": {"__typename": "User", "login": "amy"}, "authorAssociation":
 
 @pytest.fixture(scope="module")
 def ts() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("triage_state", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
+    return triage_state
 
 
 def comment(body: str, at: str = "2026-09-10T10:00:00Z") -> dict[str, Any]:
@@ -201,13 +196,9 @@ def run_script(fakes: Path, answers_file: Path, log: Path, seed: str) -> subproc
         "FAKE_GH_SEED": seed,
     }
     # a checkout without docs/product.md: spec 111's reads stay off
-    return subprocess.run(
-        [sys.executable, str(SCRIPT), "o/r", "--json"],
-        capture_output=True,
-        text=True,
-        check=False,
-        env=env,
-        cwd=fakes.parent,
+    cmd = [sys.executable, str(SCRIPT), "o/r", "--json"]
+    return triage_state.answered(
+        subprocess.run(cmd, capture_output=True, text=True, check=False, env=env, cwd=fakes.parent)
     )
 
 

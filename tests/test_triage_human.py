@@ -16,6 +16,7 @@ import pytest
 from shipmill import item_rules
 from shipmill.gate import Action, decide, parse_findings
 from shipmill.model import ItemRef
+from shipmill.state import triage as triage_state
 
 from . import threads
 from .in_process import gh_answering, triage_run
@@ -44,12 +45,7 @@ def read(item: dict[str, Any], by: str = BOT) -> dict[str, Any]:
 
 @pytest.fixture(scope="module")
 def ts() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("triage_state_human", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
+    return triage_state
 
 
 def said(body: str, at: str, by: str = "shipmill-gate", association: str = "NONE", bot: bool = True) -> dict[str, Any]:

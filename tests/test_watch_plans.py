@@ -13,6 +13,7 @@ import pytest
 
 from shipmill import walk as gate_walk
 from shipmill.gate import Action, decide, parse_findings
+from shipmill.state import triage as triage_state
 
 from . import plans, verdicts
 from .test_intake_plans import Fake, issue, plan
@@ -46,7 +47,7 @@ def ist() -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ts() -> ModuleType:
-    return load(TRIAGE_STATE, "triage_state_plans")
+    return triage_state
 
 
 def goal_row(goal: str, state: str, note: str = "no-work", number: int | None = None) -> str:
