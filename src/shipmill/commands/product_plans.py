@@ -23,8 +23,8 @@ from shipmill.store.origin_head import state_folder
 
 NAME = "product plans"
 HELP = (
-    "the goals' plans and states, with the repo's opportunities; not a release's plan (`plan`) nor a plan's answer"
-    " (`goal-plan`)"
+    "the rows of the goals' plans and states, with the repo's opportunities; not a release's plan (`plan`) nor a plan's"
+    " answer (`goal-plan`)"
 )
 
 

@@ -22,6 +22,13 @@ def listed_help(parser: argparse.ArgumentParser, name: str) -> str:
     return pseudo.help or ""
 
 
+def top_line(name: str) -> str:
+    """The help on a moved command's line at the top of `shipmill --help` (spec 169)"""
+    found = subprocess.run([sys.executable, "-m", "shipmill", "--help"], capture_output=True, text=True)
+    (entry,) = [line for line in found.stdout.splitlines() if line.startswith(f"  {name} ")]
+    return entry.removeprefix(f"  {name}").strip()
+
+
 def folded(text: str) -> str:
     return " ".join(text.split())
 
@@ -44,11 +51,10 @@ def test_the_top_of_shipmill_help_has_a_goals_and_a_goal_plan_line() -> None:
 
 def test_each_plan_command_says_which_plan_and_names_the_other_two() -> None:
     parser = _parser()
-    product = commands(parser).choices["product"]
     helps = {
         "plan": listed_help(parser, "plan"),
         "goal-plan": listed_help(parser, "goal-plan"),
-        "product plans": listed_help(product, "plans"),
+        "product plans": top_line("product plans"),
     }
     for name, text in helps.items():
         for other in helps.keys() - {name}:

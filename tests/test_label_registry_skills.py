@@ -23,13 +23,21 @@ SKILLS = ROOT / "skills"
 MOVED_MODULES = [
     ROOT / "src" / Path(*module.split(".")).with_suffix(".py") for group in MOVED.values() for module in group.values()
 ]
-# Spec 169: the triage read's rules and reads, moved out of state/triage.py with their constants
+# Spec 169: the triage read's rules and reads, moved out of state/triage.py with their constants, and
+# the intake read's, moved out of state/intake.py with its command, whose flags have label defaults
 LIFTED = [
     path
     for layer, pattern in (
         ("domain/items", "triage_*.py"),
         ("domain/items", "closed_rules.py"),
         ("forge", "triage_*.py"),
+        ("commands", "state_intake.py"),
+        ("domain/items", "intake_*.py"),
+        ("domain/items", "plan_answers.py"),
+        ("domain/items", "plan_rows.py"),
+        ("domain/items", "project_rows.py"),
+        ("domain/items", "goal_state_rows.py"),
+        ("forge", "intake_*.py"),
     )
     for path in (ROOT / "src" / "shipmill" / layer).glob(pattern)
 ]
