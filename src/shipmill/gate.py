@@ -39,7 +39,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
-from shipmill import gh_call, item_list, land_window
+from shipmill import gh_call, item_list, land_window, script_commands
 from shipmill import history as journal
 from shipmill.agents import MAINTAINER as MAINTAINER_ROLE
 from shipmill.agents import AgentsConfig, Mode, ProductConfig, RolesConfig, app_id_of
@@ -1909,8 +1909,10 @@ def watch_command(
 
 def state_failed(proc: subprocess.CompletedProcess[str]) -> bool:
     """watch_state.py prints its rows only once all are read, so exit 1 with none is an
-    uncaught exception, not a report (S-008-11); 0 and 1 with rows are its answers"""
-    return proc.returncode not in (0, 1) or (proc.returncode == 1 and not proc.stdout.strip())
+    uncaught exception, not a report (S-008-11); 0 and 1 with rows are its answers. `state watch` in
+    `commands/` prints one there too, exit 1 with an object whose `ok` is false (S-169-30)"""
+    unread = proc.returncode == 1 and not proc.stdout.strip()
+    return proc.returncode not in (0, 1) or unread or script_commands.gave_no_result(proc)
 
 
 def run_state(cmd: list[str], env: Mapping[str, str] | None = None) -> subprocess.CompletedProcess[str]:

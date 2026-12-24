@@ -6716,6 +6716,8 @@ def _status(
     proc = run(watch_command(slug, top, read, json=not args.rows, host=gate is None))
     sys.stderr.write(proc.stderr)  # S-008-10: warnings on 0 and 1, the whole traceback on a failure
     if state_failed(proc):
+        if script_commands.gave_no_result(proc):  # S-169-30: a moved command's failure is on stdout
+            print(f"error: {script_commands.child_failure(proc)}", file=sys.stderr)
         print(f"shipmill: watch_state.py failed (exit {proc.returncode})", file=sys.stderr)
         return 2
     if gate is None:

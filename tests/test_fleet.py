@@ -378,6 +378,15 @@ def test_s001_5_a_failed_watch_or_metrics_is_a_repo_error_too(
     assert other["rows"][-1] == row("REPO_ERROR", "metrics.py", "error: gh api graphql: rate limited")
 
 
+def test_s169_30_a_watch_that_crashed_is_a_repo_error(fl: ModuleType, tmp_path: Path) -> None:
+    # exit 1 is a report's too, so `ok` tells them apart, and the row names why rather than "not JSON"
+    refusal = {"code": "INTERNAL", "rule": None, "message": "KeyError: 'number'", "fix": None}
+    crash = json.dumps({"ok": False, "command": "state watch", "refusals": [refusal]}, indent=2)
+    entry = fl.Entry("owner/other", None)
+    found = fl.check_clone(entry, lambda cmd, cwd=None: subprocess.CompletedProcess(cmd, 1, crash, ""), tmp_path, None)
+    assert found.rows == (fl.Row("REPO_ERROR", "watch_state.py", "KeyError: 'number'"),)
+
+
 def test_s001_5_a_failure_with_nothing_on_stderr_names_its_exit(fl: ModuleType) -> None:
     assert fl.error_row("watch_state.py", proc(-9)) == fl.Row(
         "REPO_ERROR", "watch_state.py", "watch_state.py exited -9"

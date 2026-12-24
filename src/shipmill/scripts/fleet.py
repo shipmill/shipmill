@@ -162,7 +162,7 @@ from typing import Any, Protocol, TypeVar
 from shipmill import plan_marks, question_family
 from shipmill.domain import ShipmillError
 from shipmill.domain.items import item_text
-from shipmill.script_commands import SCRIPT, STATE, child, child_failure
+from shipmill.script_commands import SCRIPT, STATE, child, child_failure, gave_no_result
 from shipmill.scripts import gh_call as _gh_call
 from shipmill.scripts import pr_gate
 from shipmill.state import intake as intake_state
@@ -489,7 +489,7 @@ def check_clone(e: Entry, runner: Runner, checkout: Path, until: str | None) -> 
     """check's read of the repo's clone: the full watch, and with until the metrics; output it
     can't read is the repo's REPO_ERROR row, after the watch's rows when the metrics' (#3446)"""
     watched = runner(watch_command(e, checkout))
-    if watched.returncode not in (0, 1):
+    if watched.returncode not in (0, 1) or gave_no_result(watched):
         return RepoReport(e.repo, (error_row("watch_state.py", watched),), None)
     try:
         rows = watch_rows(e.repo, watched.stdout)
@@ -1152,7 +1152,7 @@ def queue_read(e: Entry, runner: Runner, checkout: Path, bot_login: str | None, 
         return RepoError(e.repo, "shipmill roles --flags", first_line(read_roles, "shipmill roles --flags"))
     roles = role_values(read_roles.stdout, e.repo)
     watched = runner(queue_watch_command(e, checkout, bot_login))
-    if watched.returncode not in (0, 1):
+    if watched.returncode not in (0, 1) or gave_no_result(watched):
         return RepoError(e.repo, "watch_state.py", first_line(watched, "watch_state.py"))
     asked = triage_command(e, bot_login, roles, clone_home(checkout, e.repo), WS.triage_config(checkout, None))
     triaged = WS.TRIAGE.answered(runner(asked))

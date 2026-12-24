@@ -343,6 +343,16 @@ def test_s044_8_watch_states_host_rows_that_fail_are_the_checks_error() -> None:
     assert factory.host_command(REPO, CHECKOUT, "shipmill", wide=True)[0] == sys.executable
 
 
+def test_s169_30_a_host_section_that_crashed_is_the_checks_error() -> None:
+    def crashed(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+        refusal = {"code": "INTERNAL", "rule": None, "message": "KeyError: 'version'", "fix": None}
+        said = json.dumps({"ok": False, "command": "state watch", "refusals": [refusal]}, indent=2)
+        return subprocess.CompletedProcess(cmd, 1, said, "")
+
+    with pytest.raises(ReleaseError, match="--host shipmill failed \\(exit 1\\): KeyError: 'version'"):
+        factory.read_rows(REPO, CHECKOUT, "shipmill", crashed, wide=True)
+
+
 def test_s039_4_factory_shows_the_host_wide_shadowing_row() -> None:
     # #764: the repo's report narrowed its row to its own folders; factory is where a stray
     # install keyed on any other folder of the host is reported, once

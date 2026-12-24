@@ -146,6 +146,17 @@ def child_failure(ran: subprocess.CompletedProcess[str]) -> str:
     return "; ".join(str(text) for refusal in refusals for text in (refusal["message"], refusal.get("fix")) if text)
 
 
+def gave_no_result(ran: subprocess.CompletedProcess[str]) -> bool:
+    """Whether a child printed a moved command's failure, one object whose `ok` is false (O-1): an
+    unexpected failure exits 1, as a report with an action row does, so its stdout is no answer.
+    Any other output, a script's JSON line per row among it, says nothing of the kind"""
+    try:
+        answer = json.loads(ran.stdout)
+    except ValueError:
+        return False
+    return isinstance(answer, dict) and answer.get("ok") is False
+
+
 def moved(module: str, passed: Sequence[str]) -> int:
     """A moved script's command: its module's main called with the words, and its exit code as
     run() returns a script's"""

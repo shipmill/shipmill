@@ -15,7 +15,7 @@ import shipmill.cli
 from shipmill.app import INSTEAD_OF, SSH_REMOTES
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
-from shipmill.gate import StateRead, WatchState, skills_dir, watch_command
+from shipmill.gate import StateRead, WatchState, skills_dir, state_failed, watch_command
 from shipmill.roles import GATE_MAINTAINER
 from shipmill.state.watch import GateRead, GateReadFailed, Row
 from shipmill.walk import Changes
@@ -194,6 +194,35 @@ def test_s008_6_a_failed_script_exits_2_with_its_stderr(
     out, err = capsys.readouterr()
     assert out == ""
     assert err == f"error: gh repo view...: auth\nshipmill: watch_state.py failed (exit {code})\n"
+
+
+def test_s169_30_a_moved_watchs_crash_is_a_failure_not_a_report(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # a moved command prints its unexpected failure on stdout and exits 1, the code of a report with an action row
+    refusal = {"code": "INTERNAL", "rule": None, "message": "KeyError: 'number'", "fix": None}
+    crash = json.dumps({"ok": False, "command": "state watch", "refusals": [refusal]}, indent=2) + "\n"
+    root = checkout(tmp_path / "repo")
+    assert status(root, Script(code=1, stdout=crash)) == 2
+    out, err = capsys.readouterr()
+    assert out == ""
+    assert err == "error: KeyError: 'number'\nshipmill: watch_state.py failed (exit 1)\n"
+
+
+@pytest.mark.parametrize(
+    ("code", "stdout", "failed"),
+    [
+        (1, '{"ok": false, "command": "state watch", "refusals": []}\n', True),
+        (1, '{"ok": true, "command": "state watch", "action": true, "rows": []}\n', False),
+        (1, '{"state": "LAND_DUE", "subject": "#1", "detail": "ok", "agent": true}\n', False),  # today's line per row
+        (1, TABLE, False),
+        (0, "", False),
+        (1, "", True),
+        (2, '{"ok": true}\n', True),
+    ],
+)
+def test_s169_30_state_failed_reads_ok(code: int, stdout: str, failed: bool) -> None:
+    assert state_failed(subprocess.CompletedProcess(["watch"], code, stdout, "")) is failed
 
 
 def test_s008_7_the_gate_and_status_share_watch_command(tmp_path: Path) -> None:
