@@ -299,7 +299,6 @@ RE_ALLOWED: tuple[tuple[str, str], ...] = (
         "shipmill.domain.items.plan_section",
         "a body's `## ` headings and fences: a pull request's `## Plan`, a goal's plan (D-224)",
     ),
-    ("shipmill.domain.upstream_reports", 'a stand-in\'s "Stands in for owner/repo#N" line, prose (spec 038)'),
     ("shipmill.domain.gate.claim", "the claim ref's commit message, a git object and not GitHub text (C-8)"),
     ("shipmill.commands.state_triage", "the pattern `--stable-tag-regex` gives"),
     ("shipmill.forge.pinned_cli", "uv's error for a version its index doesn't list (#597)"),

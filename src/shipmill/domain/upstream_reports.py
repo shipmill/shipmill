@@ -6,13 +6,13 @@ to the repos that own it and closes it once they are done. `State` says what eac
 comment are read as `state triage` reads a parent's (`has_check`, `parent_check`), the newest child
 close the latest `closedAt` among its children."""
 
-import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.grammar import STANDS_IN, STANDS_IN_REF
 from shipmill.domain.item_rules import (
     DECISION_LABEL,
     comment_tuples,
@@ -71,13 +71,6 @@ CLOSED = frozenset({"CLOSED", "NOT_PLANNED", "MERGED", "CLOSED_UNMERGED"})
 
 NOT_LANDED = frozenset({"NOT_PLANNED", "CLOSED_UNMERGED"})
 """A child whose work never landed: the report closes as not planned, so the agent decides again"""
-
-# A stand-in's "Stands in for owner/repo#N" line: the other repo's issue it waits on
-STANDS_IN = re.compile(r"^[ \t]*(?:[-*][ \t]+)?stands in for\b:?(?P<refs>.*)$", re.IGNORECASE | re.MULTILINE)
-# The references such a line names: owner/repo#N or the issue's or pull request's URL
-STANDS_IN_REF = re.compile(
-    r"(?:https://github\.com/)?(?P<owner>[\w.-]+)/(?P<name>[\w.-]+)(?:#|/issues/|/pull/)(?P<num>\d+)"
-)
 
 
 @dataclass(frozen=True, slots=True)
