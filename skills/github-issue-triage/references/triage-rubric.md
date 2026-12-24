@@ -18,8 +18,8 @@ When the default branch has `docs/product.md` (D-34, spec 024), new behaviour is
 
 | Step | Sections | Read them with |
 |---|---|---|
-| Verdicts | Goals, Non-goals | `shipmill product show --section goals` and `--section non-goals` |
-| The spec gate | Users, Goals | `shipmill product show --section users` and `--section goals` |
+| Verdicts | Goals, Non-goals | `shipmill product show --section goals --section non-goals --text` |
+| The spec gate | Users, Goals | `shipmill product show --section users --section goals --text` |
 
 Every verdict on an issue that asks for new behaviour (a small additive feature under **implement**, a **feature**, an **opportunity**) names the goal it serves in the comment's verdict line, `Serves: G-n` ([comments.md](comments.md)), or the non-goal it hits:
 
@@ -29,7 +29,7 @@ Every verdict on an issue that asks for new behaviour (a small additive feature 
 - **A user's request that serves no goal** still gets **opportunity** and goes to product intake: its verdict line says it serves no goal, the opportunity issue says so too, and the maintainer accepts or declines it there (D-10)
 - **A bug fix or a contract tweak** serves the quality bar and needs no goal: its verdict names none, and nothing here holds it
 
-A repo without `docs/product.md` keeps the verdicts above as they are, with no `Serves:` line. `shipmill product show` exits 2 on a direction that breaks its grammar: give no verdict on new behaviour until the maintainer fixes it, name the problem in the report, and go on with the bug fixes. In a component it also exits 2 when it can't read the home's direction (the read token, the read, a missing `docs/product.md`, or the home's own grammar), naming the home and the fix: the same holds, no verdict on new behaviour until the maintainer fixes it, and never `--local` to get one, which leaves the product's non-goals out.
+A repo without `docs/product.md` keeps the verdicts above as they are, with no `Serves:` line. `shipmill product show` exits 2 on a direction that breaks its grammar, its `refusals` naming each line: give no verdict on new behaviour until the maintainer fixes it, name the problem in the report, and go on with the bug fixes. In a component it also exits 2 when it can't read the home's direction (the read token, the read, a missing `docs/product.md`, or the home's own grammar), naming the home and the fix: the same holds, no verdict on new behaviour until the maintainer fixes it, and never `--local` to get one, which leaves the product's non-goals out.
 
 A reporter's open questions get answers in the comment. If the code can settle one, investigate: "does a library WARNING bypass redaction via `logging.lastResort`?" was answerable with a probe, and the answer was yes.
 
@@ -84,7 +84,7 @@ Label an issue `role:<name>` when only a person can do it: a server change, a ke
 
 An issue labelled `human`, the label before roles (spec 017), is a person's item too and counts as `role:maintainer`. Nothing relabels it; a session reads `human` and never writes it on a new item. Label names are compared case-insensitively.
 
-**Roles.** `[agents.roles]` in `.github/shipmill.toml` lists who fills each role: GitHub logins, and teams as `@<org>/<team-slug>` (shipmill-setup's SKILL.md). `shipmill roles`, run through the CLI the skill pins, prints them resolved, `maintainer` first, and `roles --flags` prints them as the `--role NAME=FILLER[,FILLER...]` flags `triage_state.py` takes, one per role. The gate passes those flags on every state read, and its prompt tells the session to pass the same flags when it reads the state again: do so, every read.
+**Roles.** `[agents.roles]` in `.github/shipmill.toml` lists who fills each role: GitHub logins, and teams as `@<org>/<team-slug>` (shipmill-setup's SKILL.md). `shipmill roles --text`, run through the CLI the skill pins, prints them resolved, `maintainer` first, and `roles --flags` prints them as the `--role NAME=FILLER[,FILLER...]` flags `triage_state.py` takes, one per role. The gate passes those flags on every state read, and its prompt tells the session to pass the same flags when it reads the state again: do so, every read.
 
 - **The maintainer fallback:** the maintainer is the users and teams `[agents.roles] maintainer` lists, or with nobody listed the host's `gh` login (`gh api user`), the person a needs-decision question mentions. A role set to `[]` resolves to the maintainer's fillers, and `shipmill roles` marks it `fallback`
 - **An item's roles:** its `role:<name>` labels, `human` as `role:maintainer`. A label naming a role no `--role` flag gives resolves to the maintainer's fillers, and the note says `role:<name> undefined`. Several role labels resolve to the union of their fillers

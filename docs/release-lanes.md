@@ -297,7 +297,11 @@ agent runs as it would, each command that loads the config prints
 config, the tick's line ends with `; refused: <key> (spec NNN)` (spec 052); since the gate
 reads `[agents]` alone, `[agents] plugin_update` is the key a tick names. The refusal is an entry in `src/shipmill/refused.py`,
 which names the key, the spec that removed it, what it turns off, and the fix, not a load
-that raises. The keys refused today:
+that raises. The commands that load the config strictly (spec 166, R-4) exit 2 on it instead,
+and on a deprecated key, as on a key shipmill never knew: the refusal names the key and says to
+take it out, and points to `shipmill upgrade`, which still runs there and lists the edit.
+They are `autonomy`, `decide levels`, `window`, `roles`, `usage` and, for goals and non-goals
+without `--local`, `product show`. The keys refused today:
 
 | Key | Spec | Turns off | Fix |
 |---|---|---|---|
@@ -872,7 +876,7 @@ too; `doctor` warns until it has it. `doctor`
 prints the effective autonomy per stage, the agent stages (`triage`, `fix`, `land`) too, and
 warns while a hold is open, and when an agent stage is set in a config without `[agents]`,
 since nothing reads it then. `shipmill autonomy` prints every stage with its configured
-level, its level under the hold, and where it comes from (`default`, `config`, `prompt`, or
+level, its level under the hold, and where it comes from (`default`, `config`, or
 `hold`, which wins over the others for a stage the hold lowers),
 read from the config at `origin/HEAD` (or `--ref`), so a pull request that raises a level
 is read by the level it would replace; `--json` lists the open hold issues too.
@@ -880,7 +884,9 @@ is read by the level it would replace; `--json` lists the open hold issues too.
 A config with `[agents]` that sets none of `triage`, `fix`, and
 `land` reads `land` from `[agents] prompt`: "merge when green", or "land" as a word, in any
 case, reads `land = "act"` with source `prompt`, so no repo changes behaviour on upgrade;
-otherwise each stage takes its default. A config that sets any of the three keys reads
+otherwise each stage takes its default. `shipmill autonomy` and `shipmill decide levels` read
+no level from the prompt (spec 166, R-9): there such a config's `land` is its default,
+`propose`, until the keys are set. A config that sets any of the three keys reads
 nothing from the prompt. `doctor` warns for a stage read from the prompt, naming the line
 to add, and `shipmill upgrade --apply agent-autonomy` writes the three keys with the levels
 the prompt gives today, at the end of `[autonomy]` (or as a new `[autonomy]` table at the
@@ -1101,7 +1107,7 @@ now, `opens` (the next opening, when closed) or `closes` (when open), the labels
 spacing, `last_held_merge` (the newest merge into the default branch of a pull request
 carrying one of `labels`, read from GitHub), and `next_merge` (that time plus
 `spacing_minutes`, or now when it has passed or the spacing is 0). Times are in `timezone`.
-Without the section it prints `{"configured": false}` and reads nothing on GitHub.
+Without the section its `configured` is false and it reads nothing on GitHub.
 
 ## Downstream tests
 
@@ -1436,8 +1442,8 @@ The workflows call these; you can run them locally too.
 | `sync` | Bring a stable release made off main into main, to recover a failed sync |
 | `notes` | Print a release's notes |
 | `settle-minutes` | Print how long to wait after a push: the longest `quiet_minutes`, 0 when `mode = "off"` |
-| `autonomy` | Print every stage's `[autonomy]` level, configured and under the hold, with its source (`default`, `config`, `prompt`, or `hold`) and the open hold issues, from the config at `--ref` (default `origin/HEAD`); `--json` |
-| `window` | Print the land window, `[land.window]`, at `--ref` (default `origin/HEAD`): open or closed now, when that changes, the last held merge and when the spacing allows the next; `--json` |
+| `autonomy` | Print every stage's `[autonomy]` level, configured and under the hold, with its source (`default`, `config`, or `hold`) and the open hold issues, from the config at `--ref` (default `origin/HEAD`); JSON off a terminal, `--text` for the table |
+| `window` | Print the land window, `[land.window]`, at `--ref` (default `origin/HEAD`): open or closed now, when that changes, the last held merge and when the spacing allows the next; JSON off a terminal, `--text` for lines |
 | `upgrade` | List the config upgrades this repo hasn't decided; `--apply <id>` makes one's edit in the checkout, `--json` |
 | `gate` | Start a Claude Code session for a repo only when its state needs one, with the config's `[agents]` prompt ([agent modes](design/agent-modes.md)) |
 | `launchd` | Run `gate` for a dedicated checkout every few minutes on a Mac |

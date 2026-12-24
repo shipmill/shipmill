@@ -1,7 +1,6 @@
 """Spec 056: the land window's config, `[land.window]`, and `shipmill window`"""
 
 import datetime as dt
-import json
 import re
 import tomllib
 from collections.abc import Mapping, Sequence
@@ -10,13 +9,14 @@ from typing import Any
 import pytest
 
 from shipmill import land_window
-from shipmill.cli import main
+from shipmill.commands import window as window_command
 from shipmill.config import Table
 from shipmill.doctor import doctor
 from shipmill.errors import ReleaseError
 from shipmill.land_window import LandWindow
 
 from .conftest import POLICY, Repo
+from .moved_commands import Ran, answer, command, refused_by, text
 from .test_decide_cli import commit
 
 WINDOW = """
@@ -61,19 +61,19 @@ def pr(merged: str, updated: str | None = None, base: str = "main") -> dict[str,
     return {"mergedAt": merged, "updatedAt": updated or merged, "baseRefName": base}
 
 
-def window(text: str) -> LandWindow:
+def window(body: str) -> LandWindow:
     """The section's body parsed as the config reads it"""
-    found = land_window.read(Table(tomllib.loads(text), "shipmill.toml"))
+    found = land_window.read(Table(tomllib.loads(body), "shipmill.toml"))
     assert found is not None
     return found
 
 
-def run_window(
-    repo: Repo, capsys: pytest.CaptureFixture[str], now: dt.datetime, github: FakeGraphql | None = None
-) -> dict[str, Any]:
-    assert main(["--repo", str(repo.root), "window", "--json"], graphql=lambda: github or FakeGraphql(), now=now) == 0
-    found: dict[str, Any] = json.loads(capsys.readouterr().out)
-    return found
+def ran(repo: Repo, github: object, *args: str, now: dt.datetime = MONDAY) -> Ran:
+    return command(window_command, "--repo", str(repo.root), *args, github=lambda _root: github, now=now)
+
+
+def run_window(repo: Repo, now: dt.datetime, github: FakeGraphql | None = None) -> dict[str, Any]:
+    return answer(ran(repo, github or FakeGraphql(), "--json", now=now))
 
 
 # -- S-056-1: the section is read strictly --------------------------------------------------
@@ -95,17 +95,16 @@ def run_window(
     ],
 )
 def test_s056_1_a_malformed_section_exits_2_naming_the_key_and_doctor_fails_with_it(
-    repo: Repo, capsys: pytest.CaptureFixture[str], body: str, named: str
+    repo: Repo, body: str, named: str
 ) -> None:
     commit(repo, POLICY + body)
-    with pytest.raises(ReleaseError, match=named) as refused:
-        main(["--repo", str(repo.root), "window", "--json"], graphql=FakeGraphql, now=MONDAY)
-    assert capsys.readouterr().out == ""
-    message = str(refused.value)
+    message = refused_by(ran(repo, FakeGraphql(), "--json"))
+    assert re.search(named, message)
     [policy] = [c for c in doctor(repo.root, repo.github) if c.name == "policy"]
     assert policy.status == "FAIL"
     # the same message, after where each read the config: the ref, or the checkout's file
-    assert policy.detail.partition("[land.window]")[1:] == message.partition("[land.window]")[1:]
+    said = message.partition("; fix: ")[0]
+    assert policy.detail.partition("[land.window]")[1:] == said.partition("[land.window]")[1:]
 
 
 def test_s056_1_a_well_formed_section_passes_doctor(repo: Repo) -> None:
@@ -118,10 +117,10 @@ def test_s056_1_a_well_formed_section_passes_doctor(repo: Repo) -> None:
 
 
 def test_s056_2_window_json_reads_open_inside_an_open_entry_and_prints_closes(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
+    repo: Repo,
 ) -> None:
     commit(repo, POLICY + WINDOW)
-    found = run_window(repo, capsys, MONDAY)
+    found = run_window(repo, MONDAY)
     assert found == {
         "configured": True,
         "timezone": "Asia/Nicosia",
@@ -146,11 +145,9 @@ def test_s056_2_window_json_reads_open_inside_an_open_entry_and_prints_closes(
         (dt.datetime(2026, 11, 16, 16, 0, tzinfo=dt.UTC), "2026-11-17T10:00:00+02:00"),  # the end is not inside
     ],
 )
-def test_s056_2_window_json_reads_closed_outside_and_prints_opens(
-    repo: Repo, capsys: pytest.CaptureFixture[str], now: dt.datetime, opens: str
-) -> None:
+def test_s056_2_window_json_reads_closed_outside_and_prints_opens(repo: Repo, now: dt.datetime, opens: str) -> None:
     commit(repo, POLICY + WINDOW)
-    found = run_window(repo, capsys, now)
+    found = run_window(repo, now)
     assert (found["open"], found["opens"], found["closes"]) == (False, opens, None)
 
 
@@ -214,38 +211,35 @@ def test_s056_2_fall_back_reads_the_repeated_hour_on_the_wall_clock() -> None:
 
 
 def test_s056_2_without_the_section_window_prints_configured_false_and_reads_no_github(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
+    repo: Repo,
 ) -> None:
     commit(repo)
 
-    def unread() -> FakeGraphql:
-        raise AssertionError("GitHub should not be read without [land.window]")
-
-    assert main(["--repo", str(repo.root), "window", "--json"], graphql=unread, now=MONDAY) == 0
-    assert json.loads(capsys.readouterr().out) == {"configured": False}
+    github = FakeGraphql()
+    assert run_window(repo, MONDAY, github) == {"configured": False}
+    assert github.queries == []
 
 
 def test_s056_2_window_reads_the_config_at_the_ref_never_the_working_tree(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
+    repo: Repo,
 ) -> None:
     commit(repo)
     repo.write(repo.policy_file, POLICY + WINDOW)  # uncommitted: a change's own section isn't read
-    assert run_window(repo, capsys, MONDAY) == {"configured": False}
+    assert run_window(repo, MONDAY) == {"configured": False}
 
 
-def test_s056_2_the_text_form_prints_a_line_per_key(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s056_2_the_text_form_prints_a_line_per_key(repo: Repo) -> None:
     commit(repo, POLICY + WINDOW)
-    assert main(["--repo", str(repo.root), "window"], graphql=FakeGraphql, now=MONDAY) == 0
-    out = capsys.readouterr().out.splitlines()
+    out = text(ran(repo, FakeGraphql(), "--text")).splitlines()
     assert out[:3] == ["configured: true", "timezone: Asia/Nicosia", "open: true"]
-    assert "labels: rollout:normal, rollout:high" in out and "opens: null" in out
+    assert "labels: rollout:normal, rollout:high" in out and "opens: none" in out
 
 
 # -- S-056-3: last_held_merge and next_merge ----------------------------------------------
 
 
 def test_s056_3_next_merge_is_the_last_held_merge_plus_the_spacing(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
+    repo: Repo,
 ) -> None:
     commit(repo, POLICY + WINDOW)
     github = FakeGraphql(
@@ -254,22 +248,22 @@ def test_s056_3_next_merge_is_the_last_held_merge_plus_the_spacing(
             "rollout:high": [pr("2026-11-16T08:50:00Z", base="release/1.x"), pr("2026-11-15T08:00:00Z")],
         }
     )
-    found = run_window(repo, capsys, MONDAY, github)
+    found = run_window(repo, MONDAY, github)
     assert found["last_held_merge"] == "2026-11-16T10:40:00+02:00"  # another base's merge isn't counted
     assert found["next_merge"] == "2026-11-16T11:10:00+02:00"
     assert len(github.queries) == 1  # every label in one read
 
 
 def test_s056_3_next_merge_is_now_once_the_spacing_passed_or_is_0(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
+    repo: Repo,
 ) -> None:
     github = FakeGraphql({"rollout:high": [pr("2026-11-16T08:00:00Z")]})
     commit(repo, POLICY + WINDOW)
-    found = run_window(repo, capsys, MONDAY, github)
+    found = run_window(repo, MONDAY, github)
     assert (found["last_held_merge"], found["next_merge"]) == ("2026-11-16T10:00:00+02:00", "2026-11-16T11:00:00+02:00")
     commit(repo, POLICY + WINDOW.replace("spacing_minutes = 30", "spacing_minutes = 0"))
     github = FakeGraphql({"rollout:high": [pr("2026-11-16T08:59:00Z")]})
-    found = run_window(repo, capsys, MONDAY, github)
+    found = run_window(repo, MONDAY, github)
     assert (found["last_held_merge"], found["next_merge"]) == ("2026-11-16T10:59:00+02:00", "2026-11-16T11:00:00+02:00")
 
 

@@ -132,8 +132,8 @@ still lands through a pull request:
 | Command | Does |
 |---|---|
 | `shipmill product check [--ref REF] [--local]` | Exits 1 naming the file, line, and rule broken; 0 when well formed. `--ref` reads the files as committed at a git ref, such as `origin/main`, instead of the working tree; exits 1 with `no docs/product.md at <ref>` when the file is absent there, and 2 for a ref git can't resolve. `--local` reads only this checkout's direction, never the product home's (spec 071) |
-| `shipmill product show [--section NAME] [--json] [--local]` | Prints the direction, or some sections (`mission`, `users`, `goals`, `non-goals`, `quality`), moved ones resolved |
-| `shipmill product ids` | Lists every id with its text, one per line |
+| `shipmill product show [--section NAME] [--local] [--json \| --text]` | Prints the direction, or some sections (`mission`, `users`, `goals`, `non-goals`, `quality`), moved ones resolved: as Markdown on a terminal or with `--text`, else as JSON, a section not asked null |
+| `shipmill product ids [--json]` | Lists every id with its text, one per line |
 | `shipmill product add <users\|goals\|non-goals\|quality> "<text>"` | Appends an item with the next id, one above any the file's history held, and prints it |
 | `shipmill product edit <id> "<text>"` | Rewrites one item's text; its id stays |
 | `shipmill product retire <id>` | Removes one item; its id is never handed out again |

@@ -12,7 +12,7 @@ Title: `Plan for G-n: <the goal's text>`, label `goal-plan`. `plans.py check` en
 {plan pair: goal=G-{n} rev={k} work=W-1,W-2,W-3}
 ## Goal
 
-G-{n}: {the goal's text, as `shipmill product show` prints it}
+G-{n}: {the goal's text, as `shipmill product show --text` prints it}
 
 Trigger: {no-work | stalled | requested in #N}
 Measure: {the goal's measure from spec 027, or "none yet"}

@@ -20,7 +20,8 @@ from shipmill.policy import Policy
 from shipmill.upgrades import UpgradeId, body, find, propose, title
 
 from .conftest import POLICY, FakeGitHub, Repo
-from .test_decide_cli import commit
+from .test_autonomy_cli import levels
+from .test_decide_cli import commit, zone_levels
 
 LAND = Stage(StageKind.LAND)
 HELD = Hold(("#88 deploy broke login",))
@@ -106,16 +107,14 @@ def test_s040_6_the_hold_lowers_a_prompt_read_act_and_shows_source_hold() -> Non
     assert (row.configured, row.effective, row.source.value) == ("act", "propose", "hold")
 
 
-def test_s040_6_autonomy_command_and_decide_levels_read_the_prompt(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
+def test_s169_8_autonomy_and_decide_levels_read_no_level_from_the_prompt(
+    repo: Repo,
 ) -> None:
     commit(repo, POLICY + agents("/shipmill:github-issue-triage {repo} merge when green"))
-    assert main(["--repo", str(repo.root), "autonomy", "--json"], github=repo.github) == 0
-    stages = {s["stage"]: s for s in json.loads(capsys.readouterr().out)["stages"]}
-    assert stages["land"] == {"stage": "land", "configured": "act", "effective": "act", "source": "prompt"}
-    assert main(["--repo", str(repo.root), "decide", "levels", "--json"]) == 0
-    zones = {z["zone"]: z for z in json.loads(capsys.readouterr().out)["zones"]}
-    assert (zones["land"]["level"], zones["land"]["source"]) == ("act", "autonomy")
+    stages = {s["stage"]: s for s in levels(repo)["stages"]}
+    assert stages["land"] == {"stage": "land", "configured": "propose", "effective": "propose", "source": "default"}
+    zones = {z["zone"]: z for z in zone_levels(repo)["zones"]}
+    assert (zones["land"]["level"], zones["land"]["source"]) == ("ask", "autonomy")
 
 
 def test_s040_6_doctor_warns_for_a_stage_read_from_the_prompt_naming_the_line(repo: Repo) -> None:

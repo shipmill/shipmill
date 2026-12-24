@@ -12,12 +12,11 @@ The caller gives the files' texts, from a checkout, a commit or GitHub, so this 
 and runs no git. What needs more than the texts stays with the caller, over `DirectionReading.served`:
 whether this repo may carry a serves line, and whether the product's home lists the goal it names.
 
-`product.py` holds the old reader of the same grammar until its commands move (spec 169, slice 23);
-`tests/test_s169_direction.py` holds the two to the same answers"""
+`product.py`, which holds `product check` and the edits until they move, reads through this module"""
 
 import datetime as dt
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from pathlib import PurePosixPath
@@ -27,6 +26,8 @@ from shipmill.domain.goal import END_FORM, GoalEnd
 from shipmill.domain.goal import GoalKind as GoalKind
 from shipmill.domain.goal import Horizon as Horizon
 from shipmill.domain.grammar import NUMBER
+from shipmill.policy.agents import ProductConfig
+from shipmill.policy.table import CONFIG_PATH
 
 DIRECTION = PurePosixPath("docs/product.md")
 _MOVED_DIR = "product"  # moved sections live in docs/product/, linked relative to docs/
@@ -53,7 +54,7 @@ _MET, _DROPPED = ". Met: ", ". Dropped: "  # a goal's end, the maintainer's reco
 
 
 class Unit(StrEnum):
-    """The unit a measure's target is held in, the one metrics.py reports its value in"""
+    """The unit a measure's target is held in, the one `script metrics` reports its value in"""
 
     HOURS = "hours"
     RATIO = "ratio"
@@ -70,8 +71,8 @@ _SUFFIX_UNITS = {"h": Unit.HOURS, "d": Unit.HOURS, "%": Unit.RATIO, "/week": Uni
 
 
 class Metric(StrEnum):
-    """The fixed registry of spec 027: each a value skills/github-ship-watch/scripts/metrics.py
-    computes. A metric joins only together with the metrics.py code that computes it"""
+    """The fixed registry of spec 027: each a value `script metrics` prints and
+    `domain/measures.py` computes. A metric joins only together with the code there that computes it"""
 
     DEPLOY_FREQUENCY = "deploy_frequency"  # Deploy frequency
     LEAD_TIME_MEDIAN = "lead_time_median"  # Lead time for changes, median
@@ -388,6 +389,24 @@ class Section(StrEnum):
         return _PREFIXES.get(self)
 
     @property
+    def key(self) -> str:
+        """Its key in the JSON of `product show`"""
+        return _KEYS[self]
+
+    @property
+    def option(self) -> str:
+        """How `--section` names it"""
+        return _KEYS[self].replace("_", "-")
+
+    @classmethod
+    def named(cls, option: str) -> Section:
+        for section in cls:
+            if section.option == option:
+                return section
+        names = ", ".join(s.option for s in cls)
+        raise ShipmillError(f"a direction section is one of {names}; got {option!r}")
+
+    @property
     def required(self) -> bool:
         """Users, Goals, and Quality bar hold at least one item; Non-goals may be empty"""
         return self in (Section.USERS, Section.GOALS, Section.QUALITY)
@@ -398,6 +417,13 @@ _PREFIXES = {
     Section.GOALS: Prefix.GOAL,
     Section.NON_GOALS: Prefix.NON_GOAL,
     Section.QUALITY: Prefix.QUALITY,
+}
+_KEYS = {
+    Section.MISSION: "mission",
+    Section.USERS: "users",
+    Section.GOALS: "goals",
+    Section.NON_GOALS: "non_goals",
+    Section.QUALITY: "quality",
 }
 _ORDER = ", ".join(s.value for s in Section)
 
@@ -542,14 +568,38 @@ class Served:
     serves: Serves
 
 
+Line = tuple[int, str]  # a line number from 1 and the line, trailing whitespace stripped
+
+
+@dataclass(slots=True)
+class Body:
+    """A section's lines, in the file a moved one moved to"""
+
+    path: PurePosixPath
+    heading: int  # the line of its level-two heading
+    lines: list[Line]  # blank ones included
+
+    def filled(self) -> list[Line]:
+        return [(n, line) for n, line in self.lines if line]
+
+    def line_of(self, id: ItemId) -> int | None:
+        """The number of the item's line in its file; None when the section doesn't hold it"""
+        for number, line in self.filled():
+            m = _ITEM.match(line)
+            if m is not None and int(m["number"]) == id.number:
+                return number
+        return None
+
+
 @dataclass(frozen=True, slots=True)
 class DirectionReading:
     """What `read` found: the direction, None when it breaks a rule, every break in the order
-    read, and the serves lines"""
+    read, the serves lines, and each section's lines, for an edit"""
 
     direction: Direction | None
     problems: tuple[Problem, ...]
     served: tuple[Served, ...]
+    bodies: Mapping[Section, Body]
 
 
 def read(text: Text, at: str | None = None) -> DirectionReading:
@@ -558,20 +608,34 @@ def read(text: Text, at: str | None = None) -> DirectionReading:
     missing one; None for a working tree"""
     parser = _Parser(text, at)
     direction = parser.direction()
-    return DirectionReading(None if parser.problems else direction, tuple(parser.problems), tuple(parser.served))
+    return DirectionReading(
+        None if parser.problems else direction, tuple(parser.problems), tuple(parser.served), parser.bodies
+    )
 
 
-Line = tuple[int, str]  # a line number from 1 and the line, trailing whitespace stripped
+def unserved(product: ProductConfig | None) -> str | None:
+    """Why this repo's goals can't carry a serves line, by its [product] section (S-071-2); None in a
+    component, which names its product's home (spec 038)"""
+    if product is not None and product.component:
+        return None
+    if product is not None:  # [product] repos: the home itself
+        return (
+            "a serves line names the product goals a component's goal serves; this repo is the product's home "
+            f"([product] repos in {CONFIG_PATH}), which serves no product above it"
+        )
+    return (
+        f"a serves line names the product goals a component's goal serves; {CONFIG_PATH} sets no "
+        "[product] home, so this repo is in no product"
+    )
 
 
-@dataclass(slots=True)
-class _Body:
-    path: PurePosixPath
-    heading: int  # the line of its level-two heading
-    lines: list[Line]  # blank ones included
-
-    def filled(self) -> list[Line]:
-        return [(n, line) for n, line in self.lines if line]
+def misplaced(reading: DirectionReading, product: Callable[[], ProductConfig | None]) -> tuple[Problem, ...]:
+    """S-071-2: each serves line of a repo that may carry none; product, the config's [product], is
+    read only when a goal carries one"""
+    reason = unserved(product()) if reading.served else None
+    return (
+        () if reason is None else tuple(Problem(s.path, s.line, f"{reason}; delete the line") for s in reading.served)
+    )
 
 
 class _Parser:
@@ -580,6 +644,7 @@ class _Parser:
         self.at = at
         self.problems: list[Problem] = []
         self.seen: dict[ItemId, str] = {}  # the file:line each id first appears on, for a duplicate's message
+        self.bodies: dict[Section, Body] = {}  # each section's lines, in the file a moved one moved to
         self.served: list[Served] = []  # each well-formed serves line and where (spec 071)
 
     def fail(self, path: PurePosixPath, line: int, rule: str) -> None:
@@ -602,6 +667,7 @@ class _Parser:
         for section in Section:
             body = self._resolve(section, bodies[section]) if section in bodies else None
             if body is not None:
+                self.bodies[section] = body
                 parts[section] = self._section(section, body)
         if self.problems or name is None:
             return None
@@ -617,12 +683,12 @@ class _Parser:
             quality=items[Section.QUALITY],
         )
 
-    def _sections(self, lines: list[Line]) -> tuple[str | None, dict[Section, _Body]]:
+    def _sections(self, lines: list[Line]) -> tuple[str | None, dict[Section, Body]]:
         """The product's name and each section's lines; headings out of the grammar are problems"""
         name: str | None = None
-        bodies: dict[Section, _Body] = {}
+        bodies: dict[Section, Body] = {}
         order: list[tuple[int, Section]] = []
-        current: _Body | None = None
+        current: Body | None = None
         skipping = False  # under a heading already reported, whose lines say nothing more
         unnamed = False  # the missing `# <product name>` is reported
         for number, line in lines:
@@ -653,7 +719,7 @@ class _Parser:
                     self.fail(DIRECTION, number, f"`## {section.value}` again; it is already on line {first}")
                     current, skipping = None, True
                     continue
-                current, skipping = _Body(DIRECTION, number, []), False
+                current, skipping = Body(DIRECTION, number, []), False
                 bodies[section] = current
                 order.append((number, section))
                 continue
@@ -674,7 +740,7 @@ class _Parser:
         self._order(order, bodies, lines)
         return name, bodies
 
-    def _order(self, order: list[tuple[int, Section]], bodies: dict[Section, _Body], lines: list[Line]) -> None:
+    def _order(self, order: list[tuple[int, Section]], bodies: dict[Section, Body], lines: list[Line]) -> None:
         sections = list(Section)
         latest: Section | None = None
         for number, section in order:
@@ -693,7 +759,7 @@ class _Parser:
             later = [bodies[s].heading for s in sections[index + 1 :] if s in bodies]
             self.fail(DIRECTION, later[0] if later else end, f"missing `## {section.value}`; the sections go {_ORDER}")
 
-    def _resolve(self, section: Section, body: _Body) -> _Body | None:
+    def _resolve(self, section: Section, body: Body) -> Body | None:
         """The section's own lines, or those of the file it moved to; None when the link is broken"""
         filled = body.filled()
         if not any(_SEE.match(line) for _, line in filled):
@@ -729,8 +795,8 @@ class _Parser:
             return None
         return self._moved(section, relative, _split(text))
 
-    def _moved(self, section: Section, path: PurePosixPath, lines: list[Line]) -> _Body | None:
-        body: _Body | None = None
+    def _moved(self, section: Section, path: PurePosixPath, lines: list[Line]) -> Body | None:
+        body: Body | None = None
         for number, line in lines:
             if not line:
                 if body is not None:
@@ -741,7 +807,7 @@ class _Parser:
                 if heading is None or len(heading["hashes"]) != 2 or _section_named(heading["title"]) is not section:
                     self.fail(path, number, f"a file `## {section.value}` moved to starts with it; got {_quote(line)}")
                     return None
-                body = _Body(path, number, [])
+                body = Body(path, number, [])
             elif heading is not None:
                 self.fail(path, number, f"{_quote(line)}: a moved section's file holds only its own heading")
             elif _SEE.match(line):
@@ -753,7 +819,7 @@ class _Parser:
             return None
         return body
 
-    def _section(self, section: Section, body: _Body) -> str | tuple[DirectionItem, ...]:
+    def _section(self, section: Section, body: Body) -> str | tuple[DirectionItem, ...]:
         prefix = section.prefix
         if prefix is None:
             if not body.filled():
@@ -807,7 +873,7 @@ class _Parser:
         return tuple(items)
 
     def _measure(
-        self, section: Section, body: _Body, number: int, line: str, previous: _Previous, items: list[DirectionItem]
+        self, section: Section, body: Body, number: int, line: str, previous: _Previous, items: list[DirectionItem]
     ) -> _Previous:
         """A measure line (spec 027): only right under a goal's item line, one per goal; the
         goal it measures gets it. Returns what the next line follows"""
@@ -854,7 +920,7 @@ class _Parser:
         return _Previous.MEASURED
 
     def _serves(
-        self, section: Section, body: _Body, number: int, line: str, previous: _Previous, items: list[DirectionItem]
+        self, section: Section, body: Body, number: int, line: str, previous: _Previous, items: list[DirectionItem]
     ) -> _Previous:
         """A serves line (spec 071): only right under a goal's item line or its measure line,
         one per goal; the goal gets it. Returns what the next line follows"""

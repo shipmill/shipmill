@@ -1,9 +1,8 @@
 """Spec 157 (S-157-8 to S-157-11): `shipmill usage` reads the `/usage` probe the gate runs for a
 paused credential, against [agents] fanout_usage, and the triage skills read it before they fan
-out. claude is a file on a PATH the test names, and its output is faked through main's
-usage_run seam: no real claude runs"""
+out. claude is a file on a PATH the test names, and its output is faked through the
+command's `claude` parameter: no real claude runs"""
 
-import json
 import re
 import subprocess
 import tomllib
@@ -14,9 +13,13 @@ import pytest
 
 from shipmill.agents import AgentsConfig, gh_identity_of
 from shipmill.claude_pause import Fanout, Window, usage_room, usage_windows
-from shipmill.cli import _parser, main
+from shipmill.commands import MOVED
+from shipmill.commands import usage as usage_command
 from shipmill.config import Table
 from shipmill.errors import ReleaseError
+
+from .conftest import POLICY
+from .moved_commands import Ran, answer, command, refused_by, text
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -48,7 +51,9 @@ def checkout(tmp_path: Path, agents: str | None) -> Path:
     root = tmp_path / "repo"
     (root / ".github").mkdir(parents=True)
     if agents is not None:
-        (root / ".github" / "shipmill.toml").write_text(f'[agents]\nprompt = "/t"\n{agents}', encoding="utf-8")
+        (root / ".github" / "shipmill.toml").write_text(
+            f'{POLICY}\n[agents]\nprompt = "/t"\nmode = "headless"\n{agents}', encoding="utf-8"
+        )
     return root
 
 
@@ -56,29 +61,20 @@ def path_with_claude(tmp_path: Path) -> str:
     folder = tmp_path / "bin"
     folder.mkdir()
     program = folder / "claude"
-    program.write_text("#!/bin/sh\nexit 99\n", encoding="utf-8")  # never run: usage_run stands in
+    program.write_text("#!/bin/sh\nexit 99\n", encoding="utf-8")  # never run: Claude stands in
     program.chmod(0o755)
     return str(folder)
 
 
-def usage(
-    tmp_path: Path, agents: str | None, claude: Claude, *flags: str, path: str | None = None
-) -> tuple[int, Claude]:
+def usage(tmp_path: Path, agents: str | None, claude: Claude, *flags: str, path: str | None = None) -> Ran:
     root = checkout(tmp_path, agents)
     found = path_with_claude(tmp_path) if path is None else path
-    code = main(["usage", "--repo", str(root), *flags], environ={"PATH": found}, usage_run=claude)
-    return code, claude
+    return command(usage_command, "--repo", str(root), *flags, environ={"PATH": found}, claude=claude)
 
 
-def printed(capsys: pytest.CaptureFixture[str]) -> dict[str, object]:
-    out: dict[str, object] = json.loads(capsys.readouterr().out)
-    return out
-
-
-def test_s157_8_a_window_at_the_threshold_says_no_fanout(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    code, claude = usage(tmp_path, "fanout_usage = 81\n", Claude(USAGE), "--json")
-    assert code == 0
-    assert printed(capsys) == {
+def test_s157_8_a_window_at_the_threshold_says_no_fanout(tmp_path: Path) -> None:
+    claude = Claude(USAGE)
+    assert answer(usage(tmp_path, "fanout_usage = 81\n", claude, "--json")) == {
         "windows": [
             {"name": "session", "used": 24},
             {"name": "week (all models)", "used": 81},
@@ -91,10 +87,8 @@ def test_s157_8_a_window_at_the_threshold_says_no_fanout(tmp_path: Path, capsys:
     assert cmd == [str(tmp_path / "bin" / "claude"), "-p", "/usage"]  # the gate's own probe (spec 089)
 
 
-def test_s157_8_every_window_below_the_threshold_fans_out(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    code, _ = usage(tmp_path, "fanout_usage = 80\n", Claude(LOW), "--json")
-    assert code == 0
-    assert printed(capsys) == {
+def test_s157_8_every_window_below_the_threshold_fans_out(tmp_path: Path) -> None:
+    assert answer(usage(tmp_path, "fanout_usage = 80\n", Claude(LOW), "--json")) == {
         "windows": [{"name": "session", "used": 10}, {"name": "week (all models)", "used": 40}],
         "threshold": 80,
         "fanout": True,
@@ -102,24 +96,18 @@ def test_s157_8_every_window_below_the_threshold_fans_out(tmp_path: Path, capsys
 
 
 @pytest.mark.parametrize("agents", ["", None], ids=["no key", "no config"])
-def test_s157_8_without_fanout_usage_there_is_no_threshold_and_it_fans_out(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], agents: str | None
-) -> None:
+def test_s157_8_without_fanout_usage_there_is_no_threshold_and_it_fans_out(tmp_path: Path, agents: str | None) -> None:
     full = "Current session: 100% used\nCurrent week (all models): 99% used\n"
-    code, _ = usage(tmp_path, agents, Claude(full), "--json")
-    assert code == 0
-    found = printed(capsys)
+    found = answer(usage(tmp_path, agents, Claude(full), "--json"))
     assert found["threshold"] is None
     assert found["fanout"] is True
     assert found["windows"] == [{"name": "session", "used": 100}, {"name": "week (all models)", "used": 99}]
 
 
 def test_s157_8_the_text_prints_a_line_per_window_then_fanout(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path,
 ) -> None:
-    code, _ = usage(tmp_path, "fanout_usage = 80\n", Claude(USAGE))
-    assert code == 0
-    assert capsys.readouterr().out.splitlines() == [
+    assert text(usage(tmp_path, "fanout_usage = 80\n", Claude(USAGE), "--text")).splitlines() == [
         "session: 24% used",
         "week (all models): 81% used",
         "week (Opus): 12.5% used",
@@ -132,27 +120,19 @@ def test_s157_8_the_text_prints_a_line_per_window_then_fanout(
     [Claude(API_KEY), Claude("garbled \x1b[0m output\n"), Claude(""), Claude(USAGE, code=1)],
     ids=["api key", "unreadable", "empty", "claude failed"],
 )
-def test_s157_9_no_window_read_fans_out_and_exits_0(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], claude: Claude
-) -> None:
-    code, _ = usage(tmp_path, "fanout_usage = 80\n", claude)
-    assert code == 0
-    assert capsys.readouterr().out == "fanout: yes (no window read)\n"
-    code, _ = usage(tmp_path / "json", "fanout_usage = 80\n", claude, "--json")
-    assert code == 0
-    assert printed(capsys) == {"windows": [], "threshold": 80, "fanout": True}
+def test_s157_9_no_window_read_fans_out_and_exits_0(tmp_path: Path, claude: Claude) -> None:
+    assert text(usage(tmp_path, "fanout_usage = 80\n", claude, "--text")) == "fanout: yes (no window read)\n"
+    found = answer(usage(tmp_path / "json", "fanout_usage = 80\n", claude, "--json"))
+    assert found == {"windows": [], "threshold": 80, "fanout": True}
 
 
-def test_s157_9_no_claude_on_path_exits_2(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s157_9_no_claude_on_path_exits_2(tmp_path: Path) -> None:
     empty = tmp_path / "nothing"
     empty.mkdir()
     claude = Claude(USAGE)
-    code, _ = usage(tmp_path, "fanout_usage = 80\n", claude, "--json", path=str(empty))
-    assert code == 2
+    said = refused_by(usage(tmp_path, "fanout_usage = 80\n", claude, "--json", path=str(empty)))
     assert claude.calls == []
-    said = capsys.readouterr()
-    assert said.out == ""
-    assert "claude isn't on PATH; fix: put claude on PATH" in said.err  # Q-1: exit 2 names the fix
+    assert "claude isn't on PATH; fix: put claude on PATH" in said  # Q-1: exit 2 names the fix
 
 
 def agents(text: str) -> AgentsConfig:
@@ -185,18 +165,18 @@ def test_s157_10_a_value_not_a_whole_number_from_1_to_100_is_refused_naming_the_
 
 
 def test_s157_10_shipmill_gh_and_usage_read_the_key_and_a_bad_one_stops_usage(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path,
 ) -> None:
     assert gh_identity_of(checkout(tmp_path / "set", "fanout_usage = 80\n")).fanout_usage == 80
     assert gh_identity_of(checkout(tmp_path / "unset", "")).fanout_usage is None
     claude = Claude(USAGE)
-    with pytest.raises(ReleaseError, match=r"\[agents\]: fanout_usage must be in 1\.\.100, got 0"):
-        usage(tmp_path / "bad", "fanout_usage = 0\n", claude, "--json")
+    said = refused_by(usage(tmp_path / "bad", "fanout_usage = 0\n", claude, "--json"))
+    assert "[agents]: fanout_usage must be in 1..100, got 0" in said
     assert claude.calls == []  # the config is read before the probe runs
 
 
 def test_s157_10_a_config_without_the_key_loads_as_before(tmp_path: Path) -> None:
-    root = checkout(tmp_path, 'mode = "headless"\nclaim_minutes = 90\n')
+    root = checkout(tmp_path, "claim_minutes = 90\n")
     loaded = AgentsConfig.load(root)
     assert loaded.fanout_usage is None
     assert loaded.claim_minutes == 90
@@ -229,6 +209,5 @@ def test_the_windows_parser_is_the_gates_probe_parser() -> None:
     assert Fanout((Window("session", 79.9),), 80).fanout is True
 
 
-def test_usage_is_a_subcommand_in_the_help() -> None:
-    assert "usage" in _parser().format_help()
-    assert "\n  usage " in (_parser().description or "")
+def test_usage_is_a_moved_command() -> None:
+    assert MOVED[("usage",)] == "usage"

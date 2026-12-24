@@ -39,9 +39,9 @@ level-two heading, and two plans are none. A field in a fence inside the plan is
 
 ## The direction: `policy.direction`
 
-The rule is `product check`'s, every break named by its file, its line and the rule. On every other
-text the two give the same breaks
-(`tests/test_s169_direction.py::test_s169_13_the_breaks_are_product_checks_on_the_same_texts`)
+The rule is `product check`'s, every break named by its file, its line and the rule. Slice 3 held the
+two readers to the same breaks on every other text, line by line; since slice 23 `product check`
+reads with this one too, so there is no second reader to compare
 
 | Text | Today | New | Switches in | Test |
 |---|---|---|---|---|

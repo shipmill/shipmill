@@ -1,14 +1,17 @@
 """Stand-in moved commands run through `commands.entry` (spec 169 section 2): each its words and a
-function from its arguments to its result, its view given or found as the runner finds it"""
+function from its arguments to its result, its view given or found as the runner finds it. And the
+shipped ones, `command`, run the same way with stand-ins for what they read outside the checkout"""
 
 import io
 import json
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from functools import partial
+from pathlib import Path
 from typing import Any
 
-from shipmill import ops
-from shipmill.commands import Words, entry
+from shipmill import cli, ops
+from shipmill.commands import Words, entry, product_ids, product_show
 from shipmill.views import View
 
 type Run = Callable[[Sequence[str]], ops.Result | Iterable[ops.Result]]
@@ -73,3 +76,53 @@ def refusal(*argv: str) -> str:
     message = found["message"]
     assert isinstance(message, str)
     return message
+
+
+def command(module: Any, *argv: str, tty: bool = False, **given: Any) -> Ran:
+    """A shipped command's module run as the runner runs it, given passed to its `run`"""
+    words = tuple(module.NAME.split())
+    return moved({words: partial(module.run, **given)}, [*words, *argv], tty=tty)
+
+
+def answer(ran: Ran) -> dict[str, Any]:
+    """The JSON object a command answered with, without the two keys every result has"""
+    assert (ran.code, ran.err) == (0, ""), ran
+    found: dict[str, Any] = json.loads(ran.out)
+    assert found.pop("ok") is True
+    assert isinstance(found.pop("command"), str)
+    return found
+
+
+def text(ran: Ran) -> str:
+    """What a command printed as text"""
+    assert (ran.code, ran.err) == (0, ""), ran
+    return ran.out
+
+
+def refused_by(ran: Ran) -> str:
+    """The one refusal a command stopped with, exit 2, as its message and its fix"""
+    assert (ran.code, ran.err) == (2, ""), ran
+    found = json.loads(ran.out)
+    assert found["ok"] is False
+    [only] = found["refusals"]
+    return str(only["message"]) if only["fix"] is None else f"{only['message']}; fix: {only['fix']}"
+
+
+def product(root: Path, *argv: str, **given: Any) -> int:
+    """`product <argv>` with what it prints on stdout: `show` and `ids`, moved, by their modules, as
+    text without `--json`, and every other by the old CLI. given goes to `show`'s `run`"""
+    match argv[0]:
+        case "show":
+            how = () if "--json" in argv else ("--text",)
+            found = command(product_show, "--repo", str(root), *argv[1:], *how, **given)
+        case "ids":
+            found = command(product_ids, "--repo", str(root), *argv[1:])
+        case _:
+            return cli.main(["--repo", str(root), "product", *argv])
+    print(found.out, end="")
+    return found.code
+
+
+def asked(shown: dict[str, Any]) -> dict[str, Any]:
+    """A `product show` object without the sections it leaves null, those not asked"""
+    return {key: value for key, value in shown.items() if value is not None and key not in ("ok", "command")}

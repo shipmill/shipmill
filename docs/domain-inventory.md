@@ -207,7 +207,7 @@ The state of a goal, a project head and a plan (product intake):
 | `product-intake/intake_state.ProjectRow` | `number`, `state`, `holder`, `check`, parts open and closed | `intake_state.py` | `moves.Head` |
 | `moves.Head` | `number`, `state`, `check`, `holder: Holder` | `moves` | `moves` |
 | `item_rules.Project`, `item_rules.Part` | an open issue as a project's head or check issue (`number`, `labels`, `parts`, `pulls`), and one of its sub-issues (`number`, `own`, `open`, `check`, `closed_at`), #2923 | `item_rules`, `state/triage` | `item_rules`, `state/triage` |
-| `product.Item`, `product.ItemId` | an entry of `docs/product.md`; with prefix G a goal: `id` (G-n), `text`, `measure`, `serves` | `product` | `product` (`product show --json`) |
+| `policy.direction.DirectionItem`, `ItemId` | an entry of `docs/product.md`; with prefix G a goal: `id` (G-n), `text`, `measure`, `serves` | `product` | `policy.direction`, for `product show`, `product ids` and `product check` |
 | `product-intake/intake_state.Goal` | `id`, `text`, `kind`, `state`, `by`, read from `shipmill product show --json`: the script's copy of a goal | `intake_state.py` | `intake_state.py` |
 
 ### 1.5 Step

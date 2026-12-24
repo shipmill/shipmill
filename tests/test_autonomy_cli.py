@@ -1,17 +1,15 @@
 """Spec 040: `shipmill autonomy`, and doctor's report of the agent stages"""
 
-import json
 import re
 from typing import Any
 
-import pytest
-
 import shipmill.cli
-from shipmill.cli import main
+from shipmill.commands import autonomy
 from shipmill.doctor import doctor
 from shipmill.errors import ReleaseError
 
 from .conftest import POLICY, Repo
+from .moved_commands import Ran, answer, command, refused_by, text
 from .test_decide_cli import CONFIG, commit
 
 ENVIRONMENTS = """
@@ -26,22 +24,22 @@ workflow = "deploy.yml"
 AGENTS = '\n[agents]\nprompt = "/shipmill:github-issue-triage {repo} triage the new issues"\n'
 
 
-def autonomy(repo: Repo, capsys: pytest.CaptureFixture[str], *args: str) -> dict[str, Any]:
-    assert main(["--repo", str(repo.root), "autonomy", *args, "--json"], github=repo.github) == 0
-    found: dict[str, Any] = json.loads(capsys.readouterr().out)
-    return found
+def ran(repo: Repo, *args: str) -> Ran:
+    return command(autonomy, "--repo", str(repo.root), *args, issues=lambda _root: repo.github)
+
+
+def levels(repo: Repo, *args: str) -> dict[str, Any]:
+    return answer(ran(repo, *args, "--json"))
 
 
 def stages(found: dict[str, Any]) -> dict[str, tuple[str, str, str]]:
     return {s["stage"]: (s["configured"], s["effective"], s["source"]) for s in found["stages"]}
 
 
-def test_s040_4_autonomy_json_lists_every_stage_with_configured_effective_and_source(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s040_4_autonomy_json_lists_every_stage_with_configured_effective_and_source(repo: Repo) -> None:
     config = POLICY + ENVIRONMENTS + '\n[autonomy]\nland = "act"\nrollback = "observe"\ndeploy.production = "propose"\n'
     commit(repo, config)
-    found = autonomy(repo, capsys)
+    found = levels(repo)
     assert found["hold"] == []
     assert all(set(s) == {"stage", "configured", "effective", "source"} for s in found["stages"])
     assert stages(found) == {
@@ -62,10 +60,10 @@ def test_s040_4_autonomy_json_lists_every_stage_with_configured_effective_and_so
     ]  # fmt: skip
 
 
-def test_s040_4_the_hold_lowers_each_act_and_names_its_issues(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s040_4_the_hold_lowers_each_act_and_names_its_issues(repo: Repo) -> None:
     commit(repo, POLICY + '\n[autonomy]\nfix = "observe"\nland = "act"\nupgrade = "act"\n')
     repo.github.holds = ["#88 deploy broke login", "#89 also"]
-    found = autonomy(repo, capsys)
+    found = levels(repo)
     assert found["hold"] == ["#88 deploy broke login", "#89 also"]
     assert stages(found) == {
         "triage": ("act", "propose", "hold"),
@@ -79,21 +77,17 @@ def test_s040_4_the_hold_lowers_each_act_and_names_its_issues(repo: Repo, capsys
     }
 
 
-def test_s040_4_the_text_form_prints_the_hold_then_a_row_per_stage(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s040_4_the_text_form_prints_the_hold_then_a_row_per_stage(repo: Repo) -> None:
     commit(repo)
     repo.github.holds = ["#88 deploy broke login"]
-    assert main(["--repo", str(repo.root), "autonomy"], github=repo.github) == 0
-    out = capsys.readouterr().out.splitlines()
+    out = text(ran(repo, "--text")).splitlines()
     assert out[0] == "hold: #88 deploy broke login"
     assert out[1].split() == ["triage", "act", "propose", "hold"]
     assert out[3].split() == ["land", "propose", "propose", "default"]
     assert len(out) == 1 + 8
     long = POLICY + "\n[environments.github-pages-preview]\nlane = 'rc'\nworkflow = 'd.yml'\n"
     commit(repo, long)
-    assert main(["--repo", str(repo.root), "autonomy"], github=repo.github) == 0
-    out = capsys.readouterr().out.splitlines()
+    out = text(ran(repo, "--text")).splitlines()
     assert len({line.index(" act ") for line in out if " act " in line}) == 1  # a long name keeps the columns
 
 
@@ -104,42 +98,37 @@ def test_s040_4_a_hold_that_cannot_be_read_stops_it(repo: Repo) -> None:
         def open_issues(self, label: str) -> list[str]:
             raise ReleaseError(f"gh issue list --label {label}: HTTP 502")
 
-    with pytest.raises(ReleaseError, match="HTTP 502"):
-        main(["--repo", str(repo.root), "autonomy"], github=Unreadable())  # type: ignore[arg-type]
+    found = command(autonomy, "--repo", str(repo.root), issues=lambda _root: Unreadable())
+    assert "HTTP 502" in refused_by(found)
 
 
-def test_s040_5_autonomy_reads_the_config_at_the_ref_default_origin_head(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s040_5_autonomy_reads_the_config_at_the_ref_default_origin_head(repo: Repo) -> None:
     commit(repo)
     raised = POLICY + '\n[autonomy]\nland = "act"\n'
     repo.write(CONFIG, raised)  # a change's checkout raises land; origin/HEAD doesn't
-    assert stages(autonomy(repo, capsys))["land"] == ("propose", "propose", "default")
-    assert stages(autonomy(repo, capsys, "--ref", "origin/HEAD"))["land"] == ("propose", "propose", "default")
+    assert stages(levels(repo))["land"] == ("propose", "propose", "default")
+    assert stages(levels(repo, "--ref", "origin/HEAD"))["land"] == ("propose", "propose", "default")
     repo.git.run("add", "-A")
     repo.git.run("commit", "-q", "-m", "raise land")
     branch = repo.git.sha()
-    assert stages(autonomy(repo, capsys, "--ref", branch))["land"] == ("act", "act", "config")
-    assert stages(autonomy(repo, capsys))["land"] == ("propose", "propose", "default")
+    assert stages(levels(repo, "--ref", branch))["land"] == ("act", "act", "config")
+    assert stages(levels(repo))["land"] == ("propose", "propose", "default")
 
 
 def test_s040_5_a_ref_the_checkout_lacks_exits_2(repo: Repo) -> None:
     commit(repo)
-    # run() turns a ReleaseError into exit 2
-    with pytest.raises(ReleaseError, match="nope is not in"):
-        main(["--repo", str(repo.root), "autonomy", "--ref", "nope"], github=repo.github)
+    assert refused_by(ran(repo, "--ref", "nope")).startswith("nope is not in")
 
 
 def test_s040_5_a_malformed_config_at_the_ref_exits_2(repo: Repo) -> None:
     commit(repo, POLICY + '\n[autonomy]\nland = "merge"\n')
-    with pytest.raises(ReleaseError, match=r"land must be one of \['observe', 'propose', 'act'\], got 'merge'"):
-        main(["--repo", str(repo.root), "autonomy"], github=repo.github)
+    assert "land must be one of ['observe', 'propose', 'act'], got 'merge'" in refused_by(ran(repo))
 
 
 def test_the_cli_help_keeps_every_commands_description_in_one_column() -> None:
     doc = shipmill.cli.__doc__ or ""
     named = [line for line in doc.splitlines() if re.match(r"^  \S", line)]
-    assert "autonomy" in {line.split()[0] for line in named}
+    assert "operate" in {line.split()[0] for line in named}
     misaligned = [
         line
         for line in named

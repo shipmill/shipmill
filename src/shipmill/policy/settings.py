@@ -13,6 +13,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
+from shipmill import cli_command
 from shipmill.domain import ShipmillError
 from shipmill.domain.label import BLOCKER
 from shipmill.domain.lane import Lane
@@ -320,7 +321,7 @@ def load(text: str, where: str = requires.FILE, platform: str = sys.platform) ->
         return read_settings(raw(text, where), where, platform)
     except UnknownKeys as exc:
         named = ", ".join(exc.unknown)
-        fix = f"take {named} out of {exc.where}, which declares {', '.join(exc.allowed)}"
+        fix = f"take {named} out of {exc.where}; for a key shipmill once read, `{cli_command()} upgrade` lists the edit"
         raise Invalid(str(exc), fix) from None
     except ShipmillError as exc:
         raise Invalid(str(exc), exc.fix or f"correct the value the message names in {where}") from None

@@ -7,7 +7,7 @@
 Before its first write to GitHub (a comment, a label, a branch, a push, a pull request, a merge), a session reads its stage's effective level with the CLI its skill pins, `uvx shipmill==<version> autonomy --json`, from the repo's checkout:
 
 ```json
-{"hold": ["#88 deploy broke login"], "stages": [{"stage": "land", "configured": "act", "effective": "propose", "source": "hold"}]}
+{"ok": true, "command": "autonomy", "hold": ["#88 deploy broke login"], "stages": [{"stage": "land", "configured": "act", "effective": "propose", "source": "hold"}], "refused": []}
 ```
 
 - Follow `effective`, never `configured`: an open `shipmill-hold` issue turns every `act` into `propose`, and `source` reads `hold` then

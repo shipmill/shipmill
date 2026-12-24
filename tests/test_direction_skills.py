@@ -40,9 +40,9 @@ def triage_comments(text: str) -> list[str]:
 def test_s024_8_the_rubric_reads_the_sections_the_table_names() -> None:
     rubric = section(read(TRIAGE / "references" / "triage-rubric.md"), "## The direction: the goal it serves")
     assert (
-        "| Verdicts | Goals, Non-goals | `shipmill product show --section goals` and `--section non-goals` |" in rubric
+        "| Verdicts | Goals, Non-goals | `shipmill product show --section goals --section non-goals --text` |" in rubric
     )
-    assert "| The spec gate | Users, Goals | `shipmill product show --section users` and `--section goals` |" in rubric
+    assert "| The spec gate | Users, Goals | `shipmill product show --section users --section goals --text` |" in rubric
 
 
 def test_s024_8_the_rubric_gives_each_case_its_verdict() -> None:
@@ -124,7 +124,7 @@ def test_s024_10_the_reviewer_brief_holds_the_rubric_direction_and_plan() -> Non
     brief = read(PR_TRIAGE / "references" / "reviewer-brief.md")
     prose = flat(brief)
     assert "merges the root `REVIEW.md` with those of the directories the diff touches" in prose
-    assert "`shipmill product show --section goals --section non-goals --section quality`" in prose
+    assert "`shipmill product show --section goals --section non-goals --section quality --text`" in prose
     assert "never on the PR's branch" in prose
     open_pr = section(brief, "## Open PR")
     for field in ("{review_rubric}", "{direction}", "{plan}"):

@@ -4,7 +4,7 @@ leave every other line byte for byte as it was"""
 
 import difflib
 import subprocess
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import pytest
 
@@ -196,7 +196,7 @@ def test_s024_16_product_add_writes_into_an_empty_section(tmp_path: Path, capsys
 def test_s024_16_product_edits_change_the_file_a_moved_section_points_to(tmp_path: Path) -> None:
     root = repo(tmp_path, {DIRECTION: MOVED, "docs/product/goals.md": GOALS})
     edited = product.add(root, product.Section.GOALS, LineText("Widgets ship worldwide"))
-    assert (edited.path, edited.line) == (Path("docs/product/goals.md"), 5)
+    assert (edited.path, edited.line) == (PurePosixPath("docs/product/goals.md"), 5)
     assert read(root, DIRECTION) == MOVED.encode()
     assert (root / "docs/product/goals.md").read_text() == GOALS + "- G-4: Widgets ship worldwide\n"
     product.edit(root, product.ItemId.parse("G-1"), LineText("Widgets reach buyers in an hour"))
