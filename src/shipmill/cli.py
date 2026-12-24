@@ -1811,7 +1811,8 @@ def main(
     and claims for the claim refs `claim` reads and writes, given the checkout, its repo, and
     whether the call writes (spec 102), and git_env for the variables `queue`'s refusal runs its
     checkout's git with over this process's environment, apart from environ (D-208), as tests pass
-    fakes; stdin is also a `shipmill gh` merge's --body-file -, and gh_capture also the gh whose output `spec open` reads"""
+    fakes; stdin is also a `shipmill gh` merge's --body-file -, and gh_capture also the gh whose
+    output `spec open` reads"""
     refused.begin()  # each refused key is said once per command, however often it loads the config
     direct = script_commands.split(argv)
     if direct is not None:  # spec 148: every word after `state` or `script` is the script's, unparsed

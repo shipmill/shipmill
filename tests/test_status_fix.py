@@ -195,7 +195,8 @@ def test_s031_15_a_lagging_install_is_a_row_with_its_fix_and_no_gate_pause() -> 
     # spec 031: the install a session loads lags, which the gate reports and starts sessions on
     outdated = Row("SHIPMILL_OUTDATED", "plugin user", f"0.25.0, latest v0.26.0; {USER_FIX}", False, fix=USER_FIX)
     found = facts(outdated)
-    assert [(r.text, r.fix) for r in report(found).reasons] == [(outdated.text(), USER_FIX)]
+    said = f"{outdated.state} {outdated.subject}: {outdated.detail}"
+    assert [(r.text, r.fix) for r in report(found).reasons] == [(said, USER_FIX)]
     text = lines(found)
     assert shipmill_line(found) == f"  shipmill       0.26.0, update available: {USER_FIX}"
     assert not any("no session" in line or "paused" in line for line in text)

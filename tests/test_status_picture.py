@@ -486,7 +486,6 @@ def test_s009_27_a_failed_app_check_still_reads_with_the_bot_login(tmp_path: Pat
     assert "needs decision" not in ran.out
 
 
-
 URL = f"https://github.com/{REPO}"
 
 
