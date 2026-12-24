@@ -7,6 +7,14 @@ bot.
 
 ## [Unreleased]
 
+## [0.402.0] - 2026-12-24
+
+### Changed
+
+- `script retro findings`, `proposal` and `dedupe` print one JSON object with `ok` and `command` when stdout is not a terminal, or their lines with `--text`; a refusal is JSON on stdout with `ok` false and its `refusals`, exit 2. `findings` adds `repo` beside `window`, `findings` and `proposed`, its window's times with their UTC offset; `proposal` gives `outcome` (`new`, `duplicate` or `full`), `title`, `duplicate` and `waiting`, still exit 1 for a duplicate or a full pool; `dedupe` gives `outcome` and `verdicts` in place of a JSON line per title, still exit 1 when a title is filed or declined, and refuses an empty or repeated title before any read. `findings` and `proposal` trust an author GitHub shows as NONE who has write access (D-223). `retro.py` runs `shipmill script retro` with its arguments and holds no names (#3368)
+- `shipmill state intake` and `shipmill product plans` print one JSON object when stdout is not a terminal, or with `--json`, instead of a JSON line per row (`product plans` printed text), and the lines on one, or with `--text`: `rows` holds the requests and opportunities, `plans`, `heads`, `goals` and `reports` what `--plans`, `--projects` and `--goals` add, null when not asked; `outcomes` and `projects` hold the product's counts under their limits; `notes` holds the lines that went to stderr; and `action` says whether a row needs one, as exit 1 does. A refusal is a JSON object with exit 2. In a checkout, a `.github/shipmill.toml` or `docs/product.md` that shipmill can't read refuses the run before any call to GitHub, and a direction's file that is a link in git is refused, not followed. `--tool` is gone, since the direction is read with no other shipmill, and `--stale-report`, which nothing has passed since D-165: either exits 2. `intake_state.py` loaded as a module holds no names (spec 169, S-169-26) (#3370)
+- The rules of the watch's other tiers, its host rows and its direction, upgrade and operate rows (`shipmill.state.watch`) stand in `domain`, and the reads they need in `forge` and `store`. Every row reads and prints as before. The regular-expression readers of `.github/shipmill.toml` for Python 3.10 that only the watch held are gone: nothing ran them, since the package needs Python 3.14 (spec 169) (#3373)
+
 ## [0.401.1] - 2026-12-24
 
 ### Fixed
@@ -5842,7 +5850,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.401.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.402.0...HEAD
+[0.402.0]: https://github.com/shipmill/shipmill/compare/v0.401.1...v0.402.0
 [0.401.1]: https://github.com/shipmill/shipmill/compare/v0.401.0...v0.401.1
 [0.401.0]: https://github.com/shipmill/shipmill/compare/v0.400.0...v0.401.0
 [0.400.0]: https://github.com/shipmill/shipmill/compare/v0.399.0...v0.400.0
