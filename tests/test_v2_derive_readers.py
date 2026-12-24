@@ -71,7 +71,7 @@ DERIVES_ALONE: tuple[tuple[str, str], ...] = (
     (
         "shipmill.state.triage",
         "its `classify_open` wraps `domain.item_rules.classify_open` with the clock for the old triage"
-        " read's callers; removed by spec 169 slice 8, `state triage`, which deletes `state/triage.py`",
+        " read's callers, such as `chains` and the gate; removed by v2 phase 4.6, with the old tree",
     ),
     (
         "shipmill.walk",
@@ -82,6 +82,12 @@ DERIVES_ALONE: tuple[tuple[str, str], ...] = (
 """`(module, reason)`: a module that derives an item's state or holder without `derive`"""
 
 READS_FORGE_ALONE: tuple[tuple[str, str], ...] = (
+    (
+        "shipmill.commands.state_triage",
+        "the triage read, moved from `state/triage.py` by spec 169 slice 8 with its reads as they were: one"
+        " read of the whole backlog that writes the item cache and patches the gate's snapshot; removed by"
+        " v2 phase 4.3, the gate and its tick",
+    ),
     (
         "shipmill.cli",
         "the old CLI reads an item with `item_list`'s `GraphQL` for its commands; removed by v2 phase 4.6,"
@@ -99,8 +105,8 @@ READS_FORGE_ALONE: tuple[tuple[str, str], ...] = (
     ),
     (
         "shipmill.state.triage",
-        "the old triage read takes its facts from `forge.triage_facts` and `forge.triage_reads` over one"
-        " read; removed by spec 169 slice 8, `state triage`, which deletes `state/triage.py`",
+        "the old names of the triage read's facts and reads, which `chains`, `pr_gate`, the watch and the old"
+        " CLI take from here; removed by v2 phase 4.6, with the old tree",
     ),
     (
         "shipmill.state.watch",
