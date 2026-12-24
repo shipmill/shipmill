@@ -4,7 +4,7 @@ section 1.2 with its window, hosts and repo set, and a verdict for every row no 
 import re
 from pathlib import Path
 
-from shipmill.domain import state_counts
+from shipmill.views import states as state_counts  # the table's rows are the text's (spec 170 section 4)
 
 DOC = Path(__file__).resolve().parents[1] / "docs" / "state-model.md"
 HEADING = "#### How often each state is read and handed (spec 129)"

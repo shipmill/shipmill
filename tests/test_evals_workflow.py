@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from shipmill.domain.eval_suite import Yaml
+from shipmill.commands._evals.suite import Yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "tests" / "fixtures" / "evals"

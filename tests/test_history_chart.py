@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from shipmill import history
-from shipmill.domain import gate_chart as chart
+from shipmill.commands._history import chart
 from shipmill.launchd import gate_repos, label
 
 from .host_commands import main, refused

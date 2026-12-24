@@ -1,19 +1,16 @@
-"""Spec 129: how often each triage state was handed and read: a host's counts per repo and kind over a
-window, and their sum over hosts. Lifted from `state_counts.py`; `commands.states` reads the
-journals and the `--add` files, `views.states` prints the table. A `Source` is what `--json`
-prints: repo names, host names, windows and counts alone, no number, title, note, item text,
-session id or path (S-129-9)"""
+"""Spec 129: how often each triage state was handed and read: the types of a host's counts per repo
+and kind over a window, and of their sum over hosts. Lifted from `state_counts.py`;
+`commands.states` reads the journals and the `--add` files, `views.states` sums them and prints
+the table (spec 170 section 4). A `Source` is what `--json` prints: repo names, host names,
+windows and counts alone, no number, title, note, item text, session id or path (S-129-9)"""
 
 import datetime as dt
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate_records import RETENTION
 from shipmill.domain.grammar import HOST_NAME, KIND_NAME, SPAN, RepoName
-from shipmill.domain.triage_states import states
-
-UNSTATED = ("SPEC_UNSPLIT",)  # the walk's tier 6 kinds that are no triage state, by name
 
 
 @dataclass(frozen=True, slots=True)
@@ -109,16 +106,6 @@ class Tally:
         return self.hands > 0 or self.reads > 0
 
 
-def utc(when: dt.datetime) -> str:
-    return when.astimezone(dt.UTC).strftime("%Y-%m-%d %H:%M UTC")
-
-
-def triage_rows() -> tuple[str, ...]:
-    """S-129-8: every triage state of triage_state.py, in its table's order, then every kind of the
-    walk's tier 6 that is no triage state"""
-    return tuple(states()) + UNSTATED
-
-
 @dataclass(frozen=True, slots=True)
 class RepoCount:
     """One repo's counts over the window, by row: the first and last record it counted (ticks.jsonl
@@ -160,69 +147,3 @@ class Summed:
     last: dt.datetime | None
     samples: tuple[tuple[Host, dt.datetime], ...]
     rows: Mapping[str, Tally]
-
-
-def earliest(a: dt.datetime | None, b: dt.datetime | None) -> dt.datetime | None:
-    return b if a is None else a if b is None else min(a, b)
-
-
-def latest(a: dt.datetime | None, b: dt.datetime | None) -> dt.datetime | None:
-    return b if a is None else a if b is None else max(a, b)
-
-
-def summed(sources: Sequence[Source]) -> tuple[Summed, ...]:
-    """Each repo once, in the order the sources name them, its counts summed over them"""
-    found: dict[str, Summed] = {}
-    for source in sources:
-        for r in source.repos:
-            was = found.get(r.repo.key, Summed(r.repo, (), None, None, (), {}))
-            rows = dict(was.rows)
-            for name, tally in r.kinds.items():
-                rows[name] = rows.get(name, Tally()).plus(tally)
-            found[r.repo.key] = Summed(
-                was.repo,
-                (*was.hosts, source.host),
-                earliest(was.first, r.first),
-                latest(was.last, r.last),
-                was.samples if r.sample is None else (*was.samples, (source.host, r.sample)),
-                rows,
-            )
-    return tuple(found.values())
-
-
-def names(sources: Sequence[Source]) -> tuple[str, ...]:
-    """S-129-8: the table's rows, every triage state and tier 6 kind first, then any other the
-    records named, sorted"""
-    fixed = triage_rows()
-    more = sorted({name for s in sources for r in s.repos for name in r.kinds} - set(fixed))
-    return fixed + tuple(more)
-
-
-def label(r: Summed, across: bool) -> str:
-    """A repo's name, with the hosts it was counted on when an --add file brought another host"""
-    return f"{r.repo} (on {', '.join(str(h) for h in r.hosts)})" if across else str(r.repo)
-
-
-def sampled(r: Summed, across: bool) -> str:
-    where = (f" on {host}" if across else "" for host, _ in r.samples)
-    return ("; " if across else ", ").join(
-        f"one sample{on} at {utc(at)}" for on, (_, at) in zip(where, r.samples, strict=True)
-    )
-
-
-def rows(sources: Sequence[Source]) -> list[tuple[str, Tally, tuple[str, ...]]]:
-    """Each row's counts summed over the repos, with the repos that had it, a sampled repo's
-    read marked with its sample's time"""
-    across, repos = len(sources) > 1, summed(sources)
-    found = []
-    for name in names(sources):
-        total, had = Tally(), []
-        for r in repos:
-            tally = r.rows.get(name, Tally())
-            total = total.plus(tally)
-            if not tally.seen:
-                continue
-            mark = f" ({sampled(r, across)})" if r.samples and tally.reads else ""
-            had.append(f"{label(r, across)}{mark}")
-        found.append((name, total, tuple(had)))
-    return found

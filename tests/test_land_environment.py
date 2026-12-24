@@ -16,8 +16,8 @@ from typing import Any
 import pytest
 
 from shipmill.cli import main
+from shipmill.commands._evals.suite import Yaml
 from shipmill.doctor import CALLER, OPERATE_CALLER, doctor
-from shipmill.domain.eval_suite import Yaml
 from shipmill.errors import ReleaseError
 from shipmill.landing import land_environment
 

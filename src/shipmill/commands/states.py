@@ -11,9 +11,12 @@ from pathlib import Path
 
 from shipmill import ops
 from shipmill.commands import arguments
+from shipmill.commands._states.counts import Host, RepoCount, Window
+from shipmill.commands._states.counts import Source as Source  # the result's types, which its view reads (D-226 (3))
+from shipmill.commands._states.counts import Summed as Summed
+from shipmill.commands._states.counts import Tally as Tally
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import KIND_NAME, TRIAGE_STATE, RepoName
-from shipmill.domain.state_counts import Host, RepoCount, Source, Tally, Window
 from shipmill.domain.triage_states import states
 from shipmill.domain.watch_row import ISSUES
 from shipmill.policy.fleet import fleet_repos, unique

@@ -19,8 +19,8 @@ import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
+from shipmill.commands._evals.suite import CasePath
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.eval_suite import CasePath
 
 type Fail = Callable[[str], ShipmillError]
 """The error that names the file and the fault"""

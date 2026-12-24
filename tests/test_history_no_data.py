@@ -1,7 +1,7 @@
 """Spec 115 (S-115-12 to S-115-14): a span no journal covers reads no data, the shares are of the
 journalled span, and view B's quick no-op ticks are faint"""
 
-from shipmill.domain import gate_chart as chart
+from shipmill.commands._history import chart
 
 from .test_history_chart import SVG, at, ended, gate, root, tick, titled, window
 
