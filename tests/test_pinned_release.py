@@ -351,17 +351,6 @@ def test_s031_4_watch_state_runs_every_command_pinned_and_keeps_tool(ws: ModuleT
     assert row.fix == f"on an up-to-date main: uvx shipmill=={version()} --repo /r plan --event schedule --dry-run"
 
 
-def test_s031_4_intake_runs_the_pinned_cli_too(tmp_path: Path) -> None:
-    intake = load("intake_state", ROOT / "skills" / "product-intake" / "scripts" / "intake_state.py")
-    assert intake.shipmill_command(None) == ["uvx", f"shipmill=={version()}"]
-    assert intake.shipmill_command("x") == ["uvx", "--from", "x", "shipmill"]
-    broken = tmp_path / "plugin.json"
-    broken.write_text('{"version": "next"}', encoding="utf-8")
-    with pytest.raises(SystemExit) as refused:
-        intake.shipmill_command(None, broken)
-    assert refused.value.code == 2
-
-
 AGENTS_CONFIGS: list[str | None] = [
     APP,  # with app_id: the App's writes
     '[agents]\nprompt = "/t"\nidentity = "host"\n',  # the host's login, marked (spec 050)

@@ -70,16 +70,16 @@ Moved in spec 169's slice 13 (S-169-24); `goals report` runs the same `read` ([g
 | `tests/test_ship_watch_scripts_in_package.py::test_s148_9_retro_runs_the_metrics_command_and_its_key_hashes_the_files_it_works_in` | `tests/test_retro_gather.py::test_s112_4_the_key_hashes_the_files_the_measures_are_worked_out_in` |
 | `tests/test_ship_watch_scripts_in_package.py::test_s148_9_retro_runs_metrics_where_shipmill_is_only_on_the_guards_path` | struck: the weeks' measures are read in the same process, by the `read` of `script metrics`; there is no child to start or to fail |
 | `tests/test_ship_watch_scripts_in_package.py::test_s169_23_a_failed_metrics_window_names_the_commands_refusal` | struck: the weeks' measures are read in the same process, by the `read` of `script metrics`; there is no child to start or to fail |
-| `tests/test_pinned_release.py::test_s031_4_retro_and_intake_run_the_pinned_cli_too` | `tests/test_pinned_release.py::test_s031_4_intake_runs_the_pinned_cli_too` |
-| `tests/test_intake_goal_report.py::test_the_reader_runs_ship_watchs_retro` | `tests/test_intake_goal_report.py::test_the_reader_runs_the_retros_gather` |
-| `tests/test_intake_goal_report.py::test_the_default_reader_runs_the_retro_module` | `tests/test_intake_goal_report.py::test_the_default_reader_runs_the_command` |
+| `tests/test_pinned_release.py::test_s031_4_retro_and_intake_run_the_pinned_cli_too` | struck: `state intake` reads the direction and the goal report in process, with no pinned CLI |
+| `tests/test_intake_goal_report.py::test_the_reader_runs_ship_watchs_retro` | `tests/test_state_intake.py::test_s169_26_a_report_of_no_direction_is_a_refusal` |
+| `tests/test_intake_goal_report.py::test_the_default_reader_runs_the_retro_module` | `tests/test_state_intake.py::test_s169_26_triages_room_and_the_goals_report_are_read_only_for_the_goals_triggers` |
 
 ## Lost fixes
 
 | Fix | Held by |
 |---|---|
 | #3299, an author whose association reads NONE or CONTRIBUTOR trusted by write access (D-223) | `tests/test_retro_gather.py::test_s169_24_a_verdicts_author_is_trusted_by_write_access` |
-| #3415, an empty reason where a child command refuses on stdout; open until this move for intake's report reader | `tests/test_intake_goal_report.py::test_3415_a_refused_gathers_reason_is_the_commands_message` |
+| #3415, an empty reason where a child command refuses on stdout; open until this move for intake's report reader | `tests/test_state_intake.py::test_s169_26_a_report_of_no_direction_is_a_refusal` |
 | #2828, every `gh` call on the one path, at the report's priority (spec 155) | `tests/test_s166_forge_spawns.py::test_s166_28_no_gh_subprocess_outside_gh_call_and_the_named_exceptions` |
 | #3042, #3038 and #3033, a legacy spelling and a typed reply no reading covers count for nothing | `tests/test_retro_gather.py::test_s030_18_a_question_without_answer_reads_the_first_answer_after_it`, `tests/test_retro_gather.py::test_s075_8_gather_reviews_counts_the_bots_records_of_the_window`, `tests/test_s160_ast_check.py::test_s160_21_every_body_read_flows_only_into_the_codec` |
 | #3013, a handled veto read as its `veto-handled` pair | `tests/test_s160_thread_markers.py::test_s160_7_the_readers_read_each_pairs_keys` |

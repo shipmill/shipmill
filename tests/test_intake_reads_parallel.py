@@ -1,8 +1,8 @@
 """#1979: intake_state.py --plans --projects --no-goal-triggers, what `status --summary` and
 `queue` read through watch_state.py --open-items, starts the reads that take no other read's
 result at once, beside each other, and joins them in the order the rows are built: the output,
-the exit code, and a failed read's message are the serial run's. Run as a session runs it, with
-a fake gh and a fake uvx on PATH that record their calls"""
+the exit code, and a failed read's message are the serial run's. Run with
+a fake gh on PATH that records its calls"""
 
 import json
 import subprocess
@@ -12,11 +12,12 @@ from typing import Any
 
 import pytest
 
+from .intake_out import intake_run, intake_text
 from .test_intake_plans import plan
 from .test_intake_projects import head
 from .test_intake_state import issue, opportunity
+from .test_product_kinds import direction as product_doc
 
-SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "product-intake" / "scripts" / "intake_state.py"
 BOT = "shipmill-app[bot]"
 FLAGS = ("--plans", "--projects", "--no-goal-triggers")
 
@@ -57,22 +58,6 @@ if read in data["fail"]:
     sys.exit(data["fail"][read])
 print(json.dumps({"data": {"repository": repo}}))
 """
-FAKE_UVX = """
-import json, sys, time
-from pathlib import Path
-
-here = Path(__file__).parent
-log = here / "calls.log"
-with log.open("a") as out:
-    out.write(json.dumps(["direction", "start", time.time()]) + "\\n")
-data = json.loads((here / "gh.json").read_text())
-time.sleep(data["delay"])
-with log.open("a") as out:
-    out.write(json.dumps(["direction", "end", time.time()]) + "\\n")
-if "direction" in data["fail"]:
-    sys.exit(data["fail"]["direction"])
-print((here / "direction.json").read_text())
-"""
 # As intake_state.py printed them when it read one query after another, for the same data: plan
 # #20's pair reads it (spec 160), overdue, so no held head starts (S-106-14)
 SERIAL_TEXT = (
@@ -100,7 +85,6 @@ SERIAL_JSON = (
 EVERY_READ = [
     "accepted",
     "closed heads",
-    "direction",
     "open heads",
     "open issues",
     "open plans",
@@ -108,13 +92,11 @@ EVERY_READ = [
     "plans",
     "pulls",
 ]
-NO_GOAL_READS = ["closed heads", "direction", "open heads", "open issues", "open plans", "opportunities"]
 
 
 def direction(*goals: str) -> str:
-    """`shipmill product show --json --local` for a direction with these goals"""
-    listed = [{"id": g, "text": f"goal {g}", "kind": "goal", "state": None} for g in goals]
-    return json.dumps({"name": "Demo", "goals": listed, "non_goals": []})
+    """A `docs/product.md` with these goals"""
+    return product_doc("".join(f"- {g}: goal {g}. Check: it holds. By: 2099-12-31\n" for g in goals))
 
 
 def run_intake(
@@ -123,9 +105,11 @@ def run_intake(
     goals: tuple[str, ...] = ("G-1",),
     fail: dict[str, str] | None = None,
     delay: float = 0.0,
+    text: str | None = None,
 ) -> tuple[subprocess.CompletedProcess[str], list[list[Any]]]:
     checkout = tmp_path / "checkout"
-    checkout.mkdir(parents=True)
+    (checkout / "docs").mkdir(parents=True)
+    (checkout / "docs" / "product.md").write_text(text or direction(*goals), encoding="utf-8")
     fakes = tmp_path / "bin"
     fakes.mkdir()
     gh = {
@@ -142,13 +126,11 @@ def run_intake(
         "delay": delay,
     }
     (fakes / "gh.json").write_text(json.dumps(gh), encoding="utf-8")
-    (fakes / "direction.json").write_text(direction(*goals), encoding="utf-8")
-    for name, body in (("gh", FAKE_GH), ("uvx", FAKE_UVX)):
-        (fakes / name).write_text(f"#!{sys.executable}\n{body}", encoding="utf-8")
-        (fakes / name).chmod(0o755)
+    (fakes / "gh").write_text(f"#!{sys.executable}\n{FAKE_GH}", encoding="utf-8")
+    (fakes / "gh").chmod(0o755)
     env = {"XDG_STATE_HOME": str(tmp_path / "host-state"), "PATH": f"{fakes}:/usr/bin:/bin"}
-    cmd = [sys.executable, str(SCRIPT), "o/r", "--bot-login", BOT, *flags]
-    proc = subprocess.run(cmd, cwd=checkout, env=env, capture_output=True, text=True, check=False)
+    read = intake_run if "--json" in flags else intake_text
+    proc = read(checkout, env, "o/r", "--bot-login", BOT, *flags)
     log = fakes / "calls.log"
     calls = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
     return proc, calls
@@ -183,15 +165,8 @@ def test_1979_the_reads_run_beside_each_other(tmp_path: Path) -> None:
     first = min(at for _, edge, at in calls if edge == "start")
     # one after another, the second read would start a whole delay after the first
     early = {read for read, edge, at in calls if edge == "start" and at - first < 0.8}
-    # every read that takes no other's result starts at once; the direction's read decides the plans'
-    assert {"open issues", "opportunities", "direction", "open heads", "closed heads", "open plans"} <= early
-
-
-def test_1979_without_a_goal_the_plans_reads_are_not_made(tmp_path: Path) -> None:
-    proc, calls = run_intake(tmp_path, *FLAGS, goals=())
-    no_plans = "".join(line + "\n" for line in SERIAL_TEXT.splitlines() if not line.startswith("#20 "))
-    assert (proc.returncode, proc.stdout, proc.stderr) == (1, no_plans, "")
-    assert started(calls) == NO_GOAL_READS
+    # every read that takes no other's result starts at once
+    assert {"open issues", "opportunities", "open heads", "closed heads", "open plans"} <= early
 
 
 @pytest.mark.parametrize(
@@ -202,16 +177,18 @@ def test_1979_without_a_goal_the_plans_reads_are_not_made(tmp_path: Path) -> Non
         ({"open plans": "boom: open plans", "closed heads": "boom: closed heads"}, "boom: closed heads\n"),
         ({"accepted": "boom: accepted", "pulls": "boom: pulls", "plans": "boom: plans"}, "boom: accepted\n"),
         ({"pulls": "boom: pulls", "open heads": "boom: heads"}, "boom: pulls\n"),
-        (
-            {"direction": "no product", "open heads": "boom: heads"},
-            "error: shipmill product show failed with exit 1: no product\n",
-        ),
-        ({"open issues": "boom: open issues", "direction": "no product"}, "boom: open issues\n"),
     ],
-    ids=["first two", "opportunities", "closed heads", "accepted", "pulls", "direction", "before the direction"],
+    ids=["first two", "opportunities", "closed heads", "accepted", "pulls"],
 )
 def test_1979_a_failed_read_stops_the_run_with_the_serial_runs_message(
     tmp_path: Path, fail: dict[str, str], message: str
 ) -> None:
     proc, _ = run_intake(tmp_path, *FLAGS, fail=fail)
     assert (proc.returncode, proc.stdout, proc.stderr) == (2, "", message)
+
+
+def test_s169_26_a_direction_it_cant_read_refuses_the_run_before_any_call(tmp_path: Path) -> None:
+    """Strictly, naming the file, where the script once made its first reads beside `product show`'s"""
+    proc, calls = run_intake(tmp_path, *FLAGS, text="# Acme\n\n## Goals\n\n- G-1\n")
+    assert (proc.returncode, proc.stdout, calls) == (2, "", [])
+    assert "docs/product.md is not well formed" in proc.stderr

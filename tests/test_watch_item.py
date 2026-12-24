@@ -225,8 +225,8 @@ def test_1831_an_item_read_of_the_heads_alone_runs_intake_state_with_projects(ws
         asked.append(cmd)
         return subprocess.CompletedProcess(cmd, 0, "", "")
 
-    ws.intake_run("o/r", tmp_path, True, "t", BOT, 3, execute, roles=["maintainer=amy"], projects_only=True)
-    want = [str(ws.INTAKE_STATE), "o/r", "--projects", "--json", "--tool", "t", "--bot-login", BOT]
+    ws.intake_run("o/r", tmp_path, True, BOT, 3, execute, roles=["maintainer=amy"], projects_only=True)
+    want = [str(ws.INTAKE_STATE), "o/r", "--projects", "--json", "--bot-login", BOT]
     assert asked[-1][1:] == [*want, "--role", "maintainer=amy"]  # no --wip: it goes with --plans
-    ws.intake_run("o/r", tmp_path, False, "t", BOT, 3, execute, projects_only=True)  # no direction: no flag
+    ws.intake_run("o/r", tmp_path, False, BOT, 3, execute, projects_only=True)  # no direction: no flag
     assert asked[-1][1:] == [str(ws.INTAKE_STATE), "o/r", "--json", "--bot-login", BOT]

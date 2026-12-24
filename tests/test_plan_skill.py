@@ -99,8 +99,10 @@ def test_s028_15_the_commands_the_skill_names_exist(capsys: pytest.CaptureFixtur
     assert "chains.py link <owner/repo#N> --blocked-by <owner/repo#M>" in chains
     assert "chains.py link <owner/repo#P> --child <owner/repo#C> [--no-text]" in chains
     assert '"--no-text"' in chains
-    intake = read(ROOT / "src" / "shipmill" / "state" / "intake.py")  # intake_state.py's logic (S-148-6)
-    for flag in ("--plans", "--wip N", "--bot-login LOGIN"):
+    with pytest.raises(SystemExit):
+        ran("state", "intake", "--help")
+    intake = flat(capsys.readouterr().out)  # intake_state.py's, which runs `state intake` (S-169-26)
+    for flag in ("--plans", "--wip WIP", "--bot-login BOT_LOGIN"):
         assert flag in intake, flag
     # every plan state the skill's table lists is one the script prints, and the reverse
     skill = read(SKILL)

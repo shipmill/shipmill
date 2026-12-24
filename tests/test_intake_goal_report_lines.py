@@ -1,28 +1,25 @@
 """intake_state.py --plans --goals --json prints a `goal-report` line per goal of the direction,
 read from the one spec 027 report its triggers read (spec 110, S-110-1 and S-110-2)"""
 
-import importlib.util
 import json
-import sys
 from collections.abc import Sequence
-from pathlib import Path
 from types import ModuleType
 from typing import Any
 
 import pytest
 
+from shipmill.domain.items import intake_rows
+from shipmill.state import intake as intake_module
+from shipmill.state import watch as ws
+
+from . import intake_out
 from .test_intake_goal_report import gathered, goal_entry
-from .test_intake_plans import BOT, PLANS_NOW, SCRIPT, Fake
+from .test_intake_plans import BOT, PLANS_NOW, Fake
 
 
 @pytest.fixture(scope="module")
 def ist() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("intake_state_goal_report_lines", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
+    return intake_module
 
 
 # The direction: a goal of kind goal, a standing measure, a goal of no kind, and two ended goals
@@ -56,7 +53,7 @@ def run_plans(
         label="opportunity",
         accepted="planned",
         marker="Triage:",
-        skip=set(ist.SKIP_LABELS),
+        skip=set(intake_rows.SKIP_LABELS),
         categories=None,
         autonomy="propose",
         run=Fake(),
@@ -82,14 +79,13 @@ def counting(ist: ModuleType, printed: str, calls: list[int]) -> Any:
 
     def read() -> Any:
         calls.append(1)
-        return ist.parse_goal_report(printed)
+        return intake_out.reported(json.loads(printed))
 
     return read
 
 
 def json_lines(ist: ModuleType, readings: list[Any]) -> list[dict[str, Any]]:
-    shown = ist.Shown("propose", None, None, (), [], [], [], [], readings)
-    return [json.loads(line) for line in ist.output(shown, True)]
+    return intake_out.lines(intake_out.answer(readings=readings))
 
 
 def test_s110_1_a_goal_report_line_per_goal_in_the_directions_order(ist: ModuleType) -> None:
@@ -188,9 +184,8 @@ def test_s110_1_no_lines_without_docs_product_md(ist: ModuleType) -> None:
 def test_s110_1_the_text_output_prints_no_goal_report_line(ist: ModuleType) -> None:
     readings: list[Any] = []
     run_plans(ist, counting(ist, json.dumps(REPORT), []), readings=readings)
-    shown = ist.Shown("propose", None, None, (), [], [], [], [], readings)
-    assert ist.output(shown, False) == ["intake autonomy: propose"]
-    assert len(ist.output(shown, True)) == 1 + len(DIRECTION)
+    assert intake_out.text(intake_out.answer(readings=readings)) == ["intake autonomy: propose"]
+    assert len(json_lines(ist, readings)) == 1 + len(DIRECTION)
 
 
 def test_s110_1_without_readings_the_lines_ask_nothing_of_the_run(ist: ModuleType) -> None:
@@ -207,48 +202,10 @@ def test_the_watch_reads_past_a_goal_report_line(ist: ModuleType) -> None:
     """watch_state.py's readers of intake's lines leave the new kind alone until #1839 reads it"""
     readings: list[Any] = []
     run_plans(ist, counting(ist, json.dumps(REPORT), []), readings=readings)
-    ws = ist.watch_module()
-    for line in ist.output(ist.Shown("propose", None, None, (), [], [], [], [], readings), True)[1:]:
+    for line in map(json.dumps, json_lines(ist, readings)[1:]):
         assert ws.plan_line(line) is None
         assert ws.goal_line(line) is None
         assert ws.feedback_line(line) is None
-
-
-@pytest.mark.parametrize(
-    "entry",
-    [
-        {k: v for k, v in goal_entry("G-1").items() if k != "value_text"},
-        {k: v for k, v in goal_entry("G-1").items() if k != "met_weeks"},
-        {k: v for k, v in goal_entry("G-1").items() if k != "weeks_unserved"},
-        {**goal_entry("G-1"), "value_text": "7%"},  # a value for no measure
-        {**goal_entry("G-1", "met"), "value_text": 7},
-        {**goal_entry("G-1", "met"), "met_weeks": -1},
-        {**goal_entry("G-1", "met"), "met_weeks": True},
-        {**goal_entry("G-1", "met"), "weeks_unserved": "3"},
-    ],
-)
-def test_s110_2_a_line_the_report_doesnt_carry_exits_2(ist: ModuleType, entry: dict[str, Any]) -> None:
-    with pytest.raises(SystemExit) as caught:
-        ist.parse_goal_report(json.dumps(gathered(entry)))
-    assert caught.value.code == 2
-
-
-def test_s110_2_a_report_that_cant_be_read_exits_2_and_prints_no_no_data_line(
-    ist: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """The gather fails while every goal has ended, so no trigger would read it: the run still
-    exits 2 naming the gather, and no goal-report line stands in for it"""
-    stub = tmp_path / "retro.py"
-    stub.write_text("import sys\nsys.stderr.write('error: not at origin/HEAD\\n')\nsys.exit(2)\n")
-    readings: list[Any] = []
-    direction = [("G-1", "a", "measure"), ("G-5", "b", "goal", "met")]
-    with pytest.raises(SystemExit) as caught:
-        run_plans(ist, ist.retro_report("o/r", BOT, tmp_path, stub), direction=direction, readings=readings)
-    assert caught.value.code == 2
-    err = capsys.readouterr().err
-    assert "retro gather --goals failed with exit 2" in err
-    assert "not at origin/HEAD" in err
-    assert readings == []
 
 
 def test_s110_2_a_goal_the_report_leaves_out_exits_2(ist: ModuleType, capsys: pytest.CaptureFixture[str]) -> None:

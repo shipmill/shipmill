@@ -11,12 +11,14 @@ from typing import Any
 import pytest
 
 from shipmill import walk as gate_walk
+from shipmill.domain.items import goal_state_rows, plan_rows
 from shipmill.findings import Finding
 from shipmill.gate import Action, decide, parse_findings
 from shipmill.gitrepo import Git
+from shipmill.state import intake as intake_module
 
 from .test_gate_walk import NOW, PLANS, Source, cfg, checkout, tick
-from .test_status_plan_waits import BOT, INTAKE_STATE, intake_lines, load
+from .test_status_plan_waits import BOT, intake_lines, load
 from .test_watch_plans import WATCH_STATE
 
 __all__ = ["checkout"]  # the fixture, imported for the gate's test below
@@ -32,7 +34,7 @@ def ws() -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ist() -> ModuleType:
-    return load(INTAKE_STATE, "intake_state_goal_report")
+    return intake_module
 
 
 def report(
@@ -48,8 +50,8 @@ def report(
     ended: str | None = None,
 ) -> str:
     """intake_state.py's own goal-report line for a goal (S-110-1)"""
-    reading = ist.GoalReport(status, stalled, value, met, unserved)
-    return json.dumps(ist.goal_report_json(ist.Goal(goal, "SECRET goal", kind, ended), reading))
+    reading = plan_rows.GoalReport(status, stalled, value, met, unserved)
+    return json.dumps(goal_state_rows.goal_report_json(ist.Goal(goal, "SECRET goal", kind, ended), reading))
 
 
 def state(goal: str, name: str) -> str:
@@ -122,7 +124,7 @@ def test_s110_3_no_goal_report_line_gives_no_goals_row(ws: ModuleType) -> None:
 def test_s110_3_the_lines_are_intake_states_own(ws: ModuleType, ist: ModuleType) -> None:
     line = json.loads(report(ist, "G-1", "met", kind="measure", value="p90 1.2 d", met=4))
     assert set(line) == ws.GOAL_REPORT_KEYS
-    assert set(ist.REPORT_STATUSES) == ws.GOAL_REPORT_STATUSES
+    assert set(plan_rows.REPORT_STATUSES) == ws.GOAL_REPORT_STATUSES
 
 
 # -- S-110-4: report-only, in the full report alone -------------------------------------------

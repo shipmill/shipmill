@@ -13,8 +13,10 @@ from pathlib import Path
 import pytest
 
 from shipmill import thread_output
+from shipmill.forge import gh_call
 from shipmill.state import intake, watch
 
+from .intake_out import intake_run
 from .test_intake_plans_in_package import fakes
 from .test_intake_reads_parallel import BOT, FLAGS
 from .test_s148_gate_reads_in_process import a_watch_child, started
@@ -128,34 +130,35 @@ def test_intake_in_process_takes_its_own_threads_output_alone(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Another thread's prints during the run stay that thread's, never the intake read's, and
-    the run prints and exits as the script's own process did"""
+    the run prints and exits as the script's own process did, as its old readers take it"""
     checkout, folder, env = fakes(tmp_path)
     args = ["o/r", "--bot-login", BOT, *FLAGS]
     alone = subprocess.run(intake_command(*args), cwd=checkout, env=env, capture_output=True, text=True, check=False)
     assert alone.returncode == 1, alone.stderr
+    alone = intake.answered(alone)
     slowed(folder, 0.2)  # long enough for the other thread to print while the run reads
     capsys.readouterr()
-    proc = writing_beside(lambda: intake.in_process(args, checkout, env))
+    proc = writing_beside(lambda: intake_run(checkout, env, *args))
     assert (proc.returncode, proc.stdout, proc.stderr) == (alone.returncode, alone.stdout, alone.stderr)
     assert "the other thread's line" in capsys.readouterr().out
 
 
 def test_the_watch_reads_intake_in_process_in_its_checkout(tmp_path: Path) -> None:
-    """spawn, as intake_run runs it: no child, each gh the read runs a child of this process, in
-    the checkout and with the env the child would have had"""
+    """spawn, as intake_run runs it: no child, each gh the read runs a child of this process, with
+    the env the child would have had"""
     checkout, folder, env = fakes(tmp_path)
     args = ["o/r", "--bot-login", BOT, *FLAGS]
     alone = subprocess.run(intake_command(*args), cwd=checkout, env=env, capture_output=True, text=True, check=False)
+    alone = intake.answered(alone)
     (folder / "ran.log").unlink()
     cwd, environ = os.getcwd(), dict(os.environ)
-    with started() as commands:
-        proc = watch.spawn(intake_command(*args), checkout, env)
+    with started() as commands, gh_call.environment(env):
+        proc = watch.spawn(intake_command(*args), checkout)
     assert (proc.returncode, proc.stdout, proc.stderr) == (alone.returncode, alone.stdout, alone.stderr)
     assert not [c for c in commands if a_watch_child(c)]
     ran = [json.loads(line) for line in (folder / "ran.log").read_text(encoding="utf-8").splitlines()]
-    assert ran and all(row == [str(checkout.resolve()), os.getpid(), "the tick's"] for row in ran), ran
+    assert ran and all(row[1:] == [os.getpid(), "the tick's"] for row in ran), ran
     assert (os.getcwd(), dict(os.environ)) == (cwd, environ)
-    assert intake.Place() == intake.PLACE
 
 
 @pytest.mark.parametrize(

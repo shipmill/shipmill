@@ -10,13 +10,14 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import STABLE_TAG, Pattern
-from shipmill.domain.items import plan_rule
+from shipmill.domain.items import item_text, plan_rule
 from shipmill.domain.items.intake_rows import Intake
-from shipmill.domain.items.intake_text import fail, timestamp
+from shipmill.domain.items.intake_text import IntakeStopped, fail, timestamp
 from shipmill.domain.items.item_text import UTC
 from shipmill.domain.items.label_registry import GOAL_PLAN as PLAN_LABEL
-from shipmill.domain.items.plan_answers import Hold, HoldMet, HoldReader, is_plan
+from shipmill.domain.items.plan_answers import Hold, HoldMet, HoldReader, is_plan, unmet
 from shipmill.domain.items.plan_rows import (
     PLAN_ORDER,
     FilingReader,
@@ -27,9 +28,10 @@ from shipmill.domain.items.plan_rows import (
     RoomReader,
     once,
     plan_rows,
+    plan_state,
 )
 from shipmill.forge.graphql_pages import Runner, Variables
-from shipmill.forge.intake_queries import HELD_ITEM, OLDER_PLAN_COMMENTS, PLAN_ISSUES, PULLS, TAGS
+from shipmill.forge.intake_queries import HELD_ITEM, OLDER_PLAN_COMMENTS, ONE_PLAN, PLAN_ISSUES, PULLS, TAGS
 from shipmill.forge.intake_runs import paged, repository, split_repo, unreadable
 from shipmill.forge.plan_filing import Pools, gh_filing, plan_issue_rows
 
@@ -199,3 +201,31 @@ def fetch_plans(
     found = by_goal + by_issue
     found.sort(key=lambda r: PLAN_ORDER.index(r.state))
     return found
+
+
+class NoPlanIssue(ShipmillError):
+    """The issue read_plan_state was asked about isn't in the repo"""
+
+
+def read_plan_state(run: Runner, repo: str, number: int, maintainers: frozenset[str] = frozenset()) -> str | None:
+    """The state goal-plan issue repo#number reads (spec 122), by plan_state's rule and gh_filing's
+    read; None for an issue that is no plan, or a closed plan that reads no row. Read alone, not beside
+    the repo's other plans: the plan's own opener, when a Bot, is the login whose revisions and filed
+    items count (no --bot-login is known here), a relay counts when it names one of maintainers (the
+    base's [agents.roles] maintainer, as the gate passes --role), the plan pair's goal isn't checked
+    against the direction, a hold reads held, and an older plan a newer one of its goal replaces reads
+    as itself"""
+    try:
+        owner, name = split_repo(repo)
+        issue = repository(run, ONE_PLAN, {"owner": owner, "name": name, "number": number}).get("issue")
+        if issue is None:
+            raise NoPlanIssue(f"no issue {repo}#{number}, which an issue names as its parent")
+        author = issue.get("author") or {}
+        bot = item_text.login(author) if author.get("__typename") == "Bot" else None
+        if not is_plan(issue, bot):
+            return None
+        complete_plan_comments(run, owner, name, issue)
+        row = plan_state(issue, bot_login=bot, filing=gh_filing(repo, bot, run), maintainers=maintainers, holds=unmet)
+    except IntakeStopped as stopped:
+        raise ShipmillError(f"plan {repo}#{number}'s state can't be read: {str(stopped).strip()}") from stopped
+    return None if row is None else row.state

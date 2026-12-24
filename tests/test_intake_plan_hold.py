@@ -2,24 +2,25 @@
 #1729), without gh or the network"""
 
 import datetime as dt
-import importlib.util
 import json
-import subprocess
-import sys
+import re
 from types import ModuleType
 from typing import Any
 
 import pytest
 
+from shipmill.commands import state_intake
+from shipmill.domain.items import intake_rows, plan_rows
+from shipmill.state import intake as intake_module
 from shipmill.state import triage
 
-from . import plans
+from . import intake_out, plans
+from .moved_commands import refusal
 from .test_intake_plans import (
     BOT,
     BY_HAND,
     GOALS,
     MAINTAINERS,
-    SCRIPT,
     Fake,
     at,
     comment,
@@ -33,12 +34,7 @@ from .test_intake_plans import (
 
 @pytest.fixture(scope="module")
 def ist() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("intake_state_hold", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
+    return intake_module
 
 
 # the plan opens at 09:00 on 2026-10-01; comments are at that day's hours
@@ -86,7 +82,7 @@ def rows(ist: ModuleType, fake: Fake, now: dt.datetime = NOW, **kwargs: Any) -> 
         label="opportunity",
         accepted="planned",
         marker="Triage:",
-        skip=set(ist.SKIP_LABELS),
+        skip=set(intake_rows.SKIP_LABELS),
         categories=None,
         autonomy="propose",
         run=fake,
@@ -104,7 +100,7 @@ def rows(ist: ModuleType, fake: Fake, now: dt.datetime = NOW, **kwargs: Any) -> 
         now=now,
         **kwargs,
     )
-    return {r.number: undated_json(ist.plan_json(r)) for r in found if r.kind == "plan"}  # spec 106's date aside
+    return {r.number: undated_json(plan_rows.plan_json(r)) for r in found if r.kind == "plan"}  # spec 106's date aside
 
 
 def held(ist: ModuleType, *comments: str | dict[str, Any], now: dt.datetime = NOW, **kwargs: Any) -> dict[str, Any]:
@@ -209,21 +205,15 @@ def test_s098_4_a_release_hold_is_met_by_a_stable_tag_after_the_hold(ist: Module
 
 def test_s098_4_stable_is_triage_states_and_the_flag_is_too(ist: ModuleType) -> None:
     for tag in ("v1.2.3", "1.2.3", "v1.2.3-rc.1", "v1.2", "1.2.3.4", "x1.2.3", "2026.10"):
-        assert bool(ist.STABLE.match(tag)) is bool(triage.STABLE.match(tag)), tag
+        assert bool(re.match(state_intake.STABLE, tag)) is bool(triage.STABLE.match(tag)), tag
     assert ist.TAG_NODES == triage.TAG_NODES
     # --stable-tag-regex: CalVer tags count, and the default's vX.Y.Z don't
     hold = owner("hold until release", 10)
     calver = [("v1.1.0", "2026-10-01T11:00:00Z"), ("2026.10", "2026-10-01T12:00:00Z")]
     fake = Held(plans=[open_plan(20, hold)], tags=calver)
-    row = rows(ist, fake, stable=ist.re.compile(r"^\d{4}\.\d{2}"))[20]
+    row = rows(ist, fake, stable=re.compile(r"^\d{4}\.\d{2}"))[20]
     assert state(row) == ("PLAN_HOLD_MET", "hold met: 2026.10; re-check due")
-    proc = subprocess.run(
-        [sys.executable, str(SCRIPT), "o/r", "--plans", "--stable-tag-regex", "("],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert proc.returncode == 2 and "--stable-tag-regex" in proc.stderr
+    assert "--stable-tag-regex" in refusal("state", "intake", "o/r", "--plans", "--stable-tag-regex", "(")
 
 
 def test_s098_4_the_tags_are_read_once_a_run(ist: ModuleType) -> None:
@@ -375,7 +365,9 @@ def test_s098_15_the_recheck_marker_is_never_an_answer(ist: ModuleType) -> None:
 
 def test_s098_15_text_output_names_the_state(ist: ModuleType) -> None:
     row = ist.PlanRow("G-1", "PLAN_HOLD_MET", "Plan 20", "hold met: v1.2.0; re-check due", 20, "plan")
-    assert ist.show_plan(row) == "#20    PLAN_HOLD_MET    Plan 20  [G-1; hold met: v1.2.0; re-check due]"
+    assert intake_out.text(intake_out.answer(planned=[row]))[1:] == [
+        "#20    PLAN_HOLD_MET    Plan 20  [G-1; hold met: v1.2.0; re-check due]"
+    ]
 
 
 def test_a_held_plan_is_an_open_plan_so_its_goal_reads_no_plan_due(ist: ModuleType) -> None:
@@ -385,7 +377,7 @@ def test_a_held_plan_is_an_open_plan_so_its_goal_reads_no_plan_due(ist: ModuleTy
         label="opportunity",
         accepted="planned",
         marker="Triage:",
-        skip=set(ist.SKIP_LABELS),
+        skip=set(intake_rows.SKIP_LABELS),
         categories=None,
         autonomy="propose",
         run=fake,

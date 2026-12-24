@@ -1424,19 +1424,6 @@ def _parser() -> argparse.ArgumentParser:
         dropping,
     ):  # also after it: `product check --repo DIR`
         each.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
-    planning = acting.add_parser(
-        "plans",
-        help="print the goals' plan and goal rows, as the wheel's intake_state.py --plans --goals --json prints "
-        "them, and exit with its code (spec 112); not a release's plan (`plan`) nor a plan's answer (`goal-plan`)",
-    )
-    planning.add_argument("slug", metavar="owner/name", help="the GitHub repo")
-    planning.add_argument(
-        "--checkout", type=Path, default=Path("."), help="the repo's checkout intake_state.py runs in (default: .)"
-    )
-    planning.add_argument("--bot-login", help="passed to intake_state.py: the login shipmill's sessions write as")
-    planning.add_argument(
-        "--wip", type=int, help="passed to intake_state.py: no-work plans wait while N are in progress"
-    )
 
     # spec 107: one command per entity, its verb after it (#1789); --by names who decided
     def relay_args(q: argparse.ArgumentParser) -> None:
@@ -2045,8 +2032,6 @@ def main(
         return _claim(root, args, env, now or dt.datetime.now(dt.UTC), hub_of, live)
     # spec 112: a person's read commands read as the App, with the read token in their reads alone
     person = _person_reads(state, read_runner, env, user_home, api or UrllibApi(), signer or Openssl())
-    if args.command == "product" and args.product == "plans":
-        return _plans_read(args, person.runner)  # spec 112: the wheel's script, passed through
     if args.command == "plugin-clean":  # needs no --repo and no config (spec 039)
         where = stdin or sys.stdin
         return plugin_clean.clean(claude or run_command, user_home, args.apply, where.isatty(), print)
@@ -5005,27 +4990,20 @@ type _IntakeRunner = Callable[[list[str], Path], subprocess.CompletedProcess[str
 
 
 def _intake_runner(state: StateRunner | None) -> _IntakeRunner:
-    """intake_state.py run in the checkout, whose config and product it reads, in this process
-    (S-148-6); state, a test's runner, stands in for it"""
+    """`shipmill state intake`'s run in the checkout, whose config and product it reads, in this process
+    (S-169-26), as the JSON lines its old readers take; state, a test's runner, stands in for it"""
     if state is not None:
-        return lambda cmd, cwd: state(cmd)
+        return lambda words, cwd: state([sys.executable, str(_INTAKE_STATE), *words])
 
-    def run(cmd: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
-        if _runs_intake(cmd):
-            return _intake_in_process(cmd, cwd, None)
-        return subprocess.run(cmd, capture_output=True, text=True, check=False, cwd=cwd)
+    def run(words: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+        intake = importlib.import_module("shipmill.state.intake")
+        proc: subprocess.CompletedProcess[str] = intake.in_process(words, cwd)
+        return proc
 
     return run
 
 
-_INTAKE_STATE = script_commands.COMMANDS[script_commands.STATE]["intake"].parts  # its folders under skills/
-
-
-def _intake_script() -> Path:
-    """The script an intake read's command names, from the command table: _run_read and the
-    intake runner run its module in process, and a runner given in its place gets the command
-    as it was (S-148-6)"""
-    return skills_dir().joinpath(*_INTAKE_STATE)
+_INTAKE_STATE = skills_dir() / "product-intake" / "scripts" / "intake_state.py"
 
 
 # (command, cwd, env) -> its run; cwd None: this process's, env None: this process's own
@@ -5033,25 +5011,7 @@ type _ReadRun = Callable[[list[str], Path | None, Mapping[str, str] | None], sub
 type _CwdRunner = Callable[[list[str], Path | None], subprocess.CompletedProcess[str]]  # (command, cwd)
 
 
-def _runs_intake(cmd: Sequence[str]) -> bool:
-    """S-148-6: the intake_state.py command a read builds (its stand-ins read it as it was), which
-    the package runs in process rather than as a child"""
-    return len(cmd) >= 2 and cmd[0] == sys.executable and cmd[1] == str(_intake_script())
-
-
-def _intake_in_process(
-    cmd: Sequence[str], cwd: Path | None, env: Mapping[str, str] | None
-) -> subprocess.CompletedProcess[str]:
-    """S-148-6: shipmill.state.intake's run on the command's arguments, in the folder cwd and with
-    env for the children it runs, its output and exit code as the script's process gave them"""
-    intake = importlib.import_module("shipmill.state.intake")
-    proc: subprocess.CompletedProcess[str] = intake.in_process(list(cmd[2:]), cwd, env)
-    return proc
-
-
 def _run_read(cmd: list[str], cwd: Path | None, env: Mapping[str, str] | None) -> subprocess.CompletedProcess[str]:
-    if _runs_intake(cmd):
-        return _intake_in_process(cmd, cwd, env)
     return gh_call.run(cmd, cwd, env)
 
 
@@ -5115,26 +5075,6 @@ def _person_reads(
         return legacy(cmd)
 
     return _PersonReads(stand_in, environ, home, api, signer)
-
-
-def _plans_read(args: argparse.Namespace, reads: Callable[[Path, str], _CwdRunner]) -> int:
-    """Spec 112: `product plans` runs intake_state.py --plans --goals in the checkout (S-112-23): it
-    prints the script's stdout unchanged, passes its stderr through, and exits with its code. A
-    malformed owner/name or a --checkout that isn't a folder exits 2 before the script runs; then
-    reads, given the checkout and the repo, settles whose reads the script's are (S-112-17)"""
-    repo = RepoName(args.slug).value
-    checkout: Path = args.checkout
-    if not checkout.is_dir():
-        raise ReleaseError(f"--checkout {checkout} is not a folder")
-    cmd = [sys.executable, str(_intake_script()), repo, "--plans", "--goals", "--json"]
-    if args.bot_login is not None:
-        cmd += ["--bot-login", args.bot_login]
-    if args.wip is not None:
-        cmd += ["--wip", str(args.wip)]
-    proc = reads(checkout.resolve(), repo)(cmd, checkout)
-    sys.stderr.write(proc.stderr)
-    sys.stdout.write(proc.stdout)
-    return proc.returncode
 
 
 def _move(
@@ -5255,17 +5195,8 @@ class _MoveHub(_AnswerHub):
             raise ReleaseError(f"gh label create {name} exited {code}: {out.strip()[:200]}; nothing was written")
 
     def projects(self, bot_login: str) -> moves.Projects:
-        cmd = [
-            sys.executable,
-            str(_intake_script()),
-            self._repo,
-            "--projects",
-            "--json",
-            "--bot-login",
-            bot_login,
-            *roles.arguments(self._resolved),
-        ]
-        proc = self._intake(cmd, self._top)
+        words = [self._repo, "--projects", "--json", "--bot-login", bot_login, *roles.arguments(self._resolved)]
+        proc = self._intake(words, self._top)
         sys.stderr.write(proc.stderr)
         if proc.returncode not in (0, 1) or not proc.stdout.strip():  # 1: an action is due, rows printed
             raise ReleaseError(f"intake_state.py --projects exited {proc.returncode}, so the heads can't be read")

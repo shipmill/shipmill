@@ -1,7 +1,6 @@
 """intake_state.py under [agents] outcomes (spec 101): the product's outcomes in flight, run as a
 session runs it (in this process, #3136), with a fake gh and a fake uvx (for `shipmill gh --product`) on PATH"""
 
-import importlib.util
 import json
 import os
 import subprocess
@@ -12,9 +11,10 @@ from typing import Any
 
 import pytest
 
-from shipmill.state import intake
+from shipmill.state import intake as intake_module
 
 from . import releases, threads, verdicts
+from .intake_out import intake_run, intake_text
 from .test_intake_state import issue, opportunity, said
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "product-intake" / "scripts" / "intake_state.py"
@@ -70,12 +70,7 @@ print(json.dumps({"data": found}))
 
 @pytest.fixture(scope="module")
 def ist() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("intake_state_outcomes", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
+    return intake_module
 
 
 def opportunities() -> list[dict[str, Any]]:
@@ -122,7 +117,8 @@ class Checkout:
         (self.dir / ".git").mkdir(parents=True)
         if config is not None:
             (self.dir / ".github").mkdir()
-            (self.dir / ".github" / "shipmill.toml").write_text(config)
+            whole = config.replace("[agents]\n", '[agents]\nprompt = "/t"\n')  # what the strict read requires
+            (self.dir / ".github" / "shipmill.toml").write_text(f'name = "demo"\nmode = "off"\n{whole}')
         self.bin = root / "bin"
         self.bin.mkdir()
         gh = {"opened": [issue(1), held_request(), issue(3), issue(4)], "opportunities": opportunities()}
@@ -136,9 +132,10 @@ class Checkout:
     def run(self, *flags: str) -> subprocess.CompletedProcess[str]:
         env = {**os.environ, "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}"}
         env["XDG_STATE_HOME"] = str(self.bin.parent / "host-state")  # spec 155: the test's own host state
-        # #3136: intake_state.py's run in this process (S-148-6), reading the checkout, the gh and
-        # uvx it starts found on env's PATH; its gh calls' ledger reads env's XDG_STATE_HOME
-        return intake.in_process(["o/r", "--bot-login", BOT, *flags], self.dir, env)
+        # #3136: the read in this process, on the checkout, the gh and uvx it starts found on env's
+        # PATH; its gh calls' ledger reads env's XDG_STATE_HOME
+        read = intake_run if "--json" in flags else intake_text
+        return read(self.dir, env, "o/r", "--bot-login", BOT, *flags)
 
     def product_calls(self) -> list[list[str]]:
         log = self.bin / "uvx.log"
@@ -279,14 +276,15 @@ def test_s101_3_a_component_whose_homes_config_cant_be_read_prints_as_before(
     uvx = {"home_read": home_read, "home_config": None if home_read == "ok" else home}
     checkout = Checkout(tmp_path, '[product]\nhome = "o/home"\n', uvx)
     text = checkout.run()
-    assert (text.returncode, text.stdout) == (1, BEFORE_TEXT), text.stderr
-    note = text.stderr.splitlines()
-    assert len(note) == 1 and note[0].startswith("note: no [agents] outcomes limit"), text.stderr
-    assert "reading the product's limit from o/home" in note[0] or "o/home:.github/shipmill.toml" in note[0]
-    assert said in note[0]
+    note, before = text.stdout.split("\n", 1)
+    assert (text.returncode, before) == (1, BEFORE_TEXT), text.stderr
+    assert note.startswith("note: no [agents] outcomes limit")
+    assert "reading the product's limit from o/home" in note or "o/home:.github/shipmill.toml" in note
+    assert said in note
     lines = checkout.run("--json")
     assert lines.returncode == 1, lines.stderr
     assert lines.stdout.splitlines()[0] == '{"autonomy": "propose"}'
+    assert lines.stderr == f"{note}\n"  # its old readers take the note from stderr
     assert [via(c) for c in checkout.product_calls()] == ["o/home", "o/home"]  # the home's config only
 
 
@@ -300,4 +298,4 @@ def test_s101_5_a_component_never_sets_the_limit_itself(tmp_path: Path) -> None:
 def test_s101_4_a_bad_limit_is_refused_naming_the_key(tmp_path: Path, bad: str) -> None:
     found = Checkout(tmp_path, f"[agents]\noutcomes = {bad}\n").run()
     assert found.returncode == 2
-    assert "[agents] outcomes" in found.stderr
+    assert "[agents]: outcomes must be" in found.stderr

@@ -1,9 +1,7 @@
 """intake_state.py holds new requests while the product has no room under [agents] outcomes
 (spec 101): HELD at room 0, held first once room comes back, and `propose` past the limit"""
 
-import importlib.util
 import json
-import sys
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -12,6 +10,8 @@ import pytest
 
 from shipmill import release_marks
 from shipmill.agent_marker import PAIR as AGENT
+from shipmill.domain.items import intake_rows
+from shipmill.state import intake as intake_module
 
 from . import plans, releases, threads, verdicts
 from .test_intake_outcomes import BOT, HELD, Checkout
@@ -26,12 +26,7 @@ HANDED = verdicts.verdict("opportunity", ". Handed to product intake\n<!-- shipm
 
 @pytest.fixture(scope="module")
 def ist() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("intake_state_held", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
+    return intake_module
 
 
 def request(number: int, *comments: tuple[str, str, tuple[str, str, str]]) -> dict[str, Any]:
@@ -57,7 +52,7 @@ def read(ist: ModuleType, opened: list[dict[str, Any]], room: int | None) -> lis
         label="opportunity",
         accepted="planned",
         marker="Triage:",
-        skip=set(ist.SKIP_LABELS),
+        skip=set(intake_rows.SKIP_LABELS),
         categories=None,
         autonomy="propose",
         bot_login=BOT,
@@ -176,14 +171,14 @@ def test_s101_8_a_held_request_keeps_its_hand_off_time(ist: ModuleType) -> None:
         label="opportunity",
         accepted="planned",
         marker="Triage:",
-        skip=set(ist.SKIP_LABELS),
+        skip=set(intake_rows.SKIP_LABELS),
         categories=None,
         autonomy="propose",
         bot_login=BOT,
         run=Fake(opened, []),
     )
     (row,) = ist.rows(intake, 1)
-    assert (row.state, ist.json_row(row)["handed"]) == ("NEW_FEEDBACK", "2026-11-20T10:00:00Z")
+    assert (row.state, intake_rows.json_row(row)["handed"]) == ("NEW_FEEDBACK", "2026-11-20T10:00:00Z")
 
 
 @pytest.mark.parametrize("reply", ["propose", "Propose.", "PROPOSE\nthis one first, please"])

@@ -6,7 +6,7 @@ from dataclasses import replace
 from types import ModuleType
 from typing import Any
 
-import pytest
+from shipmill.domain.items import goal_state_rows
 
 from . import plans
 from .test_intake_plans import ist
@@ -116,7 +116,7 @@ def test_s106_4_a_trusted_goal_proposal_reads_proposed(ist: ModuleType) -> None:
 
 def test_s106_4_json_carries_state_holder_and_by(ist: ModuleType) -> None:
     (row,) = ist.goal_rows([goal(ist, "G-1")], [due(ist, "G-1")], [], [], BOT, set(), set())
-    assert ist.goal_json(row) == {
+    assert goal_state_rows.goal_json(row) == {
         "kind": "goal-state",
         "goal": "G-1",
         "number": None,
@@ -128,20 +128,6 @@ def test_s106_4_json_carries_state_holder_and_by(ist: ModuleType) -> None:
     }
 
 
-def test_s106_4_the_goals_horizon_is_read_strictly(ist: ModuleType) -> None:
-    text = (
-        '{"goals": [{"id": "G-1", "text": "x", "kind": "goal", "state": null, "by": {"date": "2026-12-31"}, '
-        '"past": true}, {"id": "G-2", "text": "y", "kind": "goal", "by": {"release": "0.7.0"}, "past": null}]}'
-    )
-    assert ist.parse_goals(text) == [
-        ist.Goal("G-1", "x", "goal", None, "2026-12-31", True),
-        ist.Goal("G-2", "y", "goal", None, "0.7.0", None),
-    ]
-    for bad in ('"by": "2026-12-31"', '"by": {"date": 1}', '"by": {"day": "x"}', '"past": "yes"'):
-        with pytest.raises(SystemExit):
-            ist.parse_goals('{"goals": [{"id": "G-1", "text": "x", ' + bad + "}]}")
-
-
 # -- S-106-5 --------------------------------------------------------------------------------
 
 
@@ -151,7 +137,7 @@ def test_s106_5_a_goal_past_its_horizon_reads_overdue_until_the_bots_review(ist:
     assert found["G-1"] == ("GOAL_OVERDUE", "agent", "past 2026-12-31; a plan is due")
     assert found["G-2"] == ("GOAL_OVERDUE", "agent", "release 0.7.0 tagged; a plan is due")
     assert found["G-3"][0] == "GOAL_WRITTEN"
-    assert "GOAL_OVERDUE" in ist.GOAL_ACTION
+    assert "GOAL_OVERDUE" in goal_state_rows.GOAL_ACTION
     # spec 160: a review names a date horizon, or `release=yes` for any release horizon
     reviewed = rows(ist, goals, tagged={"0.7.0"}, reviews={("G-1", "2026-12-31"), ("G-2", "release")})
     assert reviewed["G-1"][0] == reviewed["G-2"][0] == "GOAL_WRITTEN"

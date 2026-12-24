@@ -9,10 +9,12 @@ from types import ModuleType
 import pytest
 
 from shipmill import item_status
+from shipmill.domain.items import plan_rows
+from shipmill.state import intake as intake_module
 from shipmill.status import Row
 
 from .test_status_picture import REPO, facts
-from .test_status_plan_waits import BOT, INTAKE_STATE, intake_lines, load
+from .test_status_plan_waits import BOT, intake_lines, load
 from .test_watch_plans import WATCH_STATE
 
 
@@ -23,7 +25,7 @@ def ws() -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ist() -> ModuleType:
-    return load(INTAKE_STATE, "intake_state_queue_answer_by")
+    return intake_module
 
 
 def plan(
@@ -36,7 +38,7 @@ def plan(
 ) -> str:
     """intake_state.py's own --json line for a plan issue"""
     row = ist.PlanRow("G-1", state, "SECRET plan", note, number, "plan", BOT, "NONE", hold=hold, answer_by=answer_by)
-    return json.dumps(ist.plan_json(row), sort_keys=True)
+    return json.dumps(plan_rows.plan_json(row), sort_keys=True)
 
 
 def dates(ws: ModuleType, text: str) -> dict[int, str]:

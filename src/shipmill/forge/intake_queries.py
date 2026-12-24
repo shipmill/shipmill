@@ -312,3 +312,17 @@ query($owner: String!, $name: String!, $number: Int!, $cursor: String!) {
 }
 """
 )
+
+# The product home's config on its default branch (HEAD), read in a component (spec 101)
+HOME_CONFIG = (
+    "query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) "
+    '{ object(expression: "HEAD:.github/shipmill.toml") { ... on Blob { text } } } }'
+)
+
+# One plan issue with the fields PLAN_ISSUES reads of each (spec 122)
+ONE_PLAN = (
+    "query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { "
+    "issue(number: $number) { number title url state stateReason closedAt createdAt lastEditedAt body "
+    "author { __typename login } authorAssociation labels(first: 100) { pageInfo { hasNextPage } nodes { name } } "
+    f"{COMMENTS} }} }} }}"
+)

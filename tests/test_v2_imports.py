@@ -198,13 +198,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
     ),
     (
         "shipmill.commands.items_show",
-        "shipmill.state.intake",
-        ("release_tagged", "reviewed"),
-        "intake's own queries of a goal's horizon (S-106-5), imported inside the function that needs them. Removed"
-        " when `state intake` moves, spec 169's slice 15",
-    ),
-    (
-        "shipmill.commands.items_show",
         "shipmill.plugin_pin",
         ("shipmill_cli",),
         "the CLI the plugin pins, a part of a verdict's key as `pr_gate.py` builds it (spec 159). Removed by 4.2, with"
@@ -274,18 +267,11 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         " 4.5, setup and the rest",
     ),
     (
-        "shipmill.commands.state_triage",
-        "shipmill.github",
-        ("read_plan_state",),
-        "the state intake reads a goal's plan in, for an issue that is part of one, imported inside the"
-        " function that needs it. Removed by 4.3, with the intake read",
-    ),
-    (
-        "shipmill.commands.state_triage",
+        "shipmill.forge.product_gh",
         "shipmill.plugin_pin",
         ("plugin_version",),
-        "the release the plugin pins, whose `gh --product` reads a component's holds on the product's other"
-        " repos (spec 065). Removed by 4.5, setup and the rest",
+        "the release the plugin pins, whose `gh --product` reads the product's other repos (spec"
+        " 065). Removed by 4.5, setup and the rest",
     ),
     (
         "shipmill.commands.state_upstream",
@@ -308,6 +294,7 @@ RE_ALLOWED: tuple[tuple[str, str], ...] = (
     ),
     ("shipmill.domain.gate.claim", "the claim ref's commit message, a git object and not GitHub text (C-8)"),
     ("shipmill.commands.state_triage", "the pattern `--stable-tag-regex` gives"),
+    ("shipmill.commands.state_intake", "the pattern `--stable-tag-regex` gives"),
     ("shipmill.forge.pinned_cli", "uv's error for a version its index doesn't list (#597)"),
     ("shipmill.commands.evals_explain", "the eval runner's and its graders' error texts"),
     ("shipmill.domain.release.version", "version strings (spec 166 section 3)"),

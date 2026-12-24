@@ -1,8 +1,6 @@
 """The product-intake skill's state script (#69), without gh or the network"""
 
-import importlib.util
 import re
-import sys
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -11,6 +9,8 @@ import pytest
 
 from shipmill import verdicts as verdict_marks
 from shipmill.agent_marker import marked
+from shipmill.domain.items import intake_rows
+from shipmill.state import intake as intake_module
 
 from . import items, plans, threads, verdicts
 
@@ -19,12 +19,7 @@ SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "product-intake" / "sc
 
 @pytest.fixture(scope="module")
 def ist() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("intake_state", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
+    return intake_module
 
 
 def issue(
@@ -141,7 +136,7 @@ def states(ist: ModuleType, fake: Fake, **kwargs: Any) -> dict[int, tuple[str, s
         "label": "opportunity",
         "accepted": "planned",
         "marker": "Triage:",
-        "skip": set(ist.SKIP_LABELS),
+        "skip": set(intake_rows.SKIP_LABELS),
         "categories": None,
         "autonomy": "propose",
         **kwargs,
@@ -168,13 +163,6 @@ def test_evidence_reads_the_pairs_items_of_this_repo_and_never_the_section(ist: 
     assert ist.evidence(body, "o", "r") == {12, 13, 15, 16}
     assert ist.evidence(marked(section), "o", "r") == set()  # shipmill's own section counts for nothing
     assert ist.evidence("", "o", "r") == set()
-
-
-def test_the_verdict_is_the_first_bold_word_of_a_triage_comment(ist: ModuleType) -> None:
-    assert ist.verdict("Triage: **implement**, phase 3", "Triage:") == "implement"
-    assert ist.verdict("  Triage: **postponed to 1.1**. A feature later", "Triage:") == "postponed to 1.1"
-    assert ist.verdict("Triage: clarify which flag", "Triage:") == "clarify"
-    assert ist.verdict("Thanks!", "Triage:") is None
 
 
 def test_feedback_is_what_triage_left_to_intake(ist: ModuleType) -> None:
@@ -254,7 +242,7 @@ def test_1774_a_filed_plan_item_or_a_project_head_is_never_feedback(ist: ModuleT
     )
     found = states(ist, fake, bot_login="shipmill-o[bot]")
     assert {n for n, (s, _) in found.items() if s == "NEW_FEEDBACK"} == {4, 5, 6, 7}
-    assert "project" in ist.SKIP_LABELS
+    assert "project" in intake_rows.SKIP_LABELS
 
 
 def test_2047_a_goal_proposal_is_never_feedback(ist: ModuleType) -> None:
@@ -300,13 +288,13 @@ def json_lines(ist: ModuleType, fake: Fake, bot_login: str | None = None) -> dic
         label="opportunity",
         accepted="planned",
         marker="Triage:",
-        skip=set(ist.SKIP_LABELS),
+        skip=set(intake_rows.SKIP_LABELS),
         categories=None,
         autonomy="propose",
         bot_login=bot_login,
         run=fake,
     )
-    return {r.number: ist.json_row(r) for r in ist.rows(intake)}
+    return {r.number: intake_rows.json_row(r) for r in ist.rows(intake)}
 
 
 def test_1374_only_a_trusted_triage_comment_hides_or_hands_over_a_request(ist: ModuleType) -> None:
@@ -588,8 +576,8 @@ def test_a_roadmap_tracking_issue_is_not_feedback(ist: ModuleType) -> None:
     """The default skip labels include roadmap (#26 read as NEW_FEEDBACK); --skip-label adds to them"""
     fake = Fake([issue(1, labels=("roadmap",)), issue(2, labels=("epic",)), issue(3)], [])
     assert states(ist, fake) == {2: ("NEW_FEEDBACK", "issue"), 3: ("NEW_FEEDBACK", "issue")}
-    skip = ist.skip_labels(["epic"])
-    assert skip == {*ist.SKIP_LABELS, "epic"}
+    skip = intake_rows.skip_labels(["epic"])
+    assert skip == {*intake_rows.SKIP_LABELS, "epic"}
     assert states(ist, fake, skip=skip) == {3: ("NEW_FEEDBACK", "issue")}
 
 
@@ -644,19 +632,6 @@ def test_more_than_100_labels_is_refused(ist: ModuleType) -> None:
     with pytest.raises(SystemExit) as caught:
         states(ist, Fake([capped], []))
     assert caught.value.code == 2
-
-
-def test_intake_autonomy_defaults_to_propose_and_never_acts(ist: ModuleType, tmp_path: Path) -> None:
-    config = tmp_path / "shipmill.toml"
-    assert ist.intake_autonomy(None) == "propose"
-    config.write_text('name = "x"\n[autonomy]\nrelease = "act"\ndeploy.production = "act"\n')
-    assert ist.intake_autonomy(config) == "propose"
-    config.write_text('[autonomy]\nintake = "observe"  # report only\n')
-    assert ist.intake_autonomy(config) == "observe"
-    for bad in ('"act"', '"auto"', "1"):
-        config.write_text(f"[autonomy]\nintake = {bad}\n")
-        with pytest.raises(SystemExit):
-            ist.intake_autonomy(config)
 
 
 COMMENTS = SCRIPT.parents[2] / "github-issue-triage" / "references" / "comments.md"

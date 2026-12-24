@@ -82,7 +82,7 @@ A direction issue, labelled `shipmill-direction`, written by shipmill (its `dire
 
 When the config has `[product] repos`, this repo is the product's home and this session its coordinator: also run `uvx shipmill==<version> state upstream <owner/repo> --bot-login '<slug>[bot]'` from the checkout, and act on its rows as [Reports from other repos](references/upstream.md) says.
 
-When the repo runs product intake (it has an `opportunity` label), also run `uvx shipmill==<version> state intake <owner/repo>` from the checkout. It lists the opportunities a new request may fall under, and its ACCEPTED rows are features waiting for the spec gate: under "intake and triage" or when the user asks, take them into this pass.
+When the repo runs product intake (it has an `opportunity` label), also run `uvx shipmill==<version> state intake <owner/repo> --text` from the checkout. It lists the opportunities a new request may fall under, and its ACCEPTED rows are features waiting for the spec gate: under "intake and triage" or when the user asks, take them into this pass.
 
 **Read every unread text once (spec 160, D-198).** For each issue, run `shipmill readings show <n>`. Read each text it lists as `unread` once, and record what it says with `shipmill readings record <n> --of <id|body> --edited <time> [key=value ...]`, using the keys of [references/read-once.md](references/read-once.md). A text that says nothing a reader acts on still gets a reading with no key. A verdict comment carries its `verdict` marker beside its `Triage:` text, under its visible line (read-once.md, The triage verdict's marker); `shipmill triage verdict` writes it for an implement verdict.
 

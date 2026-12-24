@@ -1,6 +1,5 @@
 """Spec 111 in product intake: an opportunity naming an id the direction no longer lists"""
 
-import importlib.util
 import json
 import re
 import subprocess
@@ -12,12 +11,15 @@ from typing import Any
 
 import pytest
 
+from shipmill.domain.items import intake_rows
+from shipmill.state import intake as intake_module
+
 from . import items, questions, verdicts
-from .test_direction_ids_revisit import Reader, direction_text
+from .intake_out import intake_run, intake_text
+from .test_direction_ids_revisit import GOALS, NON_GOALS
 from .test_direction_ids_revisit import run_script as run_triage
 from .test_intake_state import Fake, decline, issue, read, said
 
-SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "product-intake" / "scripts" / "intake_state.py"
 BOT = "shipmill-app[bot]"
 CLOSED = "2026-11-20T10:00:00Z"
 REASON = "Declined: it hits N-4, not a hosted service."
@@ -25,12 +27,7 @@ REASON = "Declined: it hits N-4, not a hosted service."
 
 @pytest.fixture(scope="module")
 def ist() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("intake_state_direction_recheck", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
+    return intake_module
 
 
 def serving(number: int, serves: str, member: int, *comments: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
@@ -78,6 +75,17 @@ def rechecked(ident: str, at: str = "2026-11-21T10:00:00Z") -> dict[str, Any]:
     return said(asked(ident), at, "NONE", "shipmill-app", "Bot")
 
 
+class Reader:
+    """A stand-in for the run's read of the direction's ids, counting its reads"""
+
+    def __init__(self) -> None:
+        self.reads = 0
+
+    def __call__(self) -> tuple[dict[str, str | None], frozenset[str]]:
+        self.reads += 1
+        return GOALS, frozenset(NON_GOALS)
+
+
 def recheck(
     ist: ModuleType, opened: list[dict[str, Any]], opportunities: list[dict[str, Any]], reader: Reader | None = None
 ) -> dict[int, tuple[str, str]]:
@@ -87,13 +95,13 @@ def recheck(
         label="opportunity",
         accepted="planned",
         marker="Triage:",
-        skip=set(ist.SKIP_LABELS),
+        skip=set(intake_rows.SKIP_LABELS),
         categories=None,
         autonomy="propose",
         bot_login=BOT,
         run=Fake(opened, opportunities),
     )
-    ids = ist.DirectionIds(reader or Reader(direction_text()))
+    ids = intake_rows.DirectionIds(reader or Reader())
     return {r.number: (r.state, r.note) for r in ist.direction_recheck(ist.rows(intake), intake, ids, BOT)}
 
 
@@ -137,16 +145,16 @@ def test_s111_8_accepted_and_accepted_into_read_goal_gone_and_handed_off_stands(
         label="opportunity",
         accepted="planned",
         marker="Triage:",
-        skip=set(ist.SKIP_LABELS),
+        skip=set(intake_rows.SKIP_LABELS),
         categories=None,
         autonomy="propose",
         bot_login=BOT,
         run=Fake([], [accepted]),
     )
     rows = [replace(r, state="ACCEPTED_INTO", note="G-1") for r in ist.rows(intake)]
-    ids = ist.DirectionIds(Reader(direction_text()))
+    ids = intake_rows.DirectionIds(Reader())
     assert [(r.state, r.note) for r in ist.direction_recheck(rows, intake, ids, BOT)] == [GONE]
-    assert {"GOAL_GONE", "DECLINE_RECHECK"} <= ist.ACTION
+    assert {"GOAL_GONE", "DECLINE_RECHECK"} <= intake_rows.ACTION
 
 
 def test_s111_8_the_bot_logins_marker_settles_it_and_a_body_naming_no_gone_goal_too(ist: ModuleType) -> None:
@@ -172,51 +180,13 @@ def test_s111_8_a_legacy_recheck_line_settles_nothing(ist: ModuleType) -> None:
 
 
 def test_s111_8_the_direction_is_read_once_and_only_when_an_opportunity_names_an_id(ist: ModuleType) -> None:
-    reader = Reader(direction_text())
+    reader = Reader()
     plain = [serving(10, "Serves no goal.", 1), declined(12, 2, "Not now.")]
     assert recheck(ist, [], plain, reader) == {10: ("OPPORTUNITY_OPEN", ""), 12: ("DECLINED", "Not now.")}
     assert reader.reads == 0
     named = [serving(10, "Serves: G-9.", 1), serving(11, "Serves: G-3.", 2), declined(12, 3, REASON)]
     recheck(ist, [], named, reader)
     assert reader.reads == 1
-
-
-def test_s111_8_one_product_show_serves_the_goals_and_the_recheck(ist: ModuleType) -> None:
-    ran: list[list[str]] = []
-
-    def execute(cmd: list[str]) -> subprocess.CompletedProcess[str]:
-        ran.append(cmd)
-        return subprocess.CompletedProcess(cmd, 0, direction_text(), "")
-
-    read = ist.uvx_direction("shipmill==1.2.3", execute)
-    assert [g.id for g in ist.uvx_goals("shipmill==1.2.3", direction=read)()] == ["G-1", "G-2", "G-3"]
-    ids = ist.DirectionIds(read)
-    assert ids.goal_gone("G-9") == GONE[1] and ids.non_goal_gone("N-4")
-    assert ran == [["uvx", "--from", "shipmill==1.2.3", "shipmill", "product", "show", "--json", "--local"]]
-
-
-@pytest.mark.parametrize(
-    "printed",
-    [
-        "not json",
-        json.dumps({"goals": [{"id": "G-1", "text": "x"}]}),  # no non_goals list
-        json.dumps({"goals": [{"id": "G-1", "text": "x", "state": "paused"}], "non_goals": []}),
-        json.dumps({"goals": [], "non_goals": [{"id": "G-1"}]}),
-    ],
-)
-def test_s111_8_a_direction_out_of_shape_exits_2(ist: ModuleType, printed: str) -> None:
-    with pytest.raises(SystemExit) as stop:
-        recheck(ist, [], [serving(10, "Serves: G-9.", 1)], Reader(printed))
-    assert stop.value.code == 2
-
-
-def test_s111_8_a_failed_product_show_exits_2(ist: ModuleType) -> None:
-    def execute(cmd: list[str]) -> subprocess.CompletedProcess[str]:
-        return subprocess.CompletedProcess(cmd, 2, "", "shipmill: docs/product.md:3: a goal item is G-n: text\n")
-
-    with pytest.raises(SystemExit) as stop:
-        ist.DirectionIds(ist.uvx_direction("shipmill==1.2.3", execute)).goal_gone("G-1")
-    assert stop.value.code == 2
 
 
 # -- S-111-9: DECLINE_RECHECK ---------------------------------------------------------------
@@ -297,14 +267,31 @@ else:
     sys.exit(f"unexpected query: {query}")
 print(json.dumps({"data": {"repository": repo}}))
 """
-FAKE_UVX = """
-import sys
-from pathlib import Path
+# The rules' tests' direction, as the checkout has it: G-2 met, G-3 dropped,
+# N-4 no longer listed
+DIRECTION = """# Demo
 
-here = Path(__file__).parent
-with (here / "calls.log").open("a") as log:
-    log.write("uvx " + " ".join(sys.argv[1:]) + "\\n")
-print((here / "direction.json").read_text())
+## Mission
+
+Demo ships.
+
+## Users
+
+- U-1: A maintainer
+
+## Goals
+
+- G-1: Ship it. Check: it ships. By: 2099-12-31
+- G-2: Shipped. Check: it shipped. By: 2026-10-31. Met: 2026-10-30
+- G-3: Not this. Check: none. By: 2026-10-31. Dropped: 2026-10-30: it moved
+
+## Non-goals
+
+- N-1: A forge
+
+## Quality bar
+
+- Q-1: Tested
 """
 # As intake_state.py printed it before spec 111, for the same GitHub data
 BEFORE = (
@@ -321,7 +308,7 @@ def run_intake(tmp_path: Path, steered: bool, *flags: str) -> tuple[subprocess.C
     checkout = tmp_path / "checkout"
     (checkout / "docs").mkdir(parents=True)
     if steered:
-        (checkout / "docs" / "product.md").write_text("# Demo\n", encoding="utf-8")
+        (checkout / "docs" / "product.md").write_text(DIRECTION, encoding="utf-8")
     fakes = tmp_path / "bin"
     fakes.mkdir()
     gh = {
@@ -334,18 +321,16 @@ def run_intake(tmp_path: Path, steered: bool, *flags: str) -> tuple[subprocess.C
         ],
     }
     (fakes / "gh.json").write_text(json.dumps(gh), encoding="utf-8")
-    (fakes / "direction.json").write_text(direction_text(), encoding="utf-8")
     (fakes / "calls.log").write_text("", encoding="utf-8")
-    for name, body in (("gh", FAKE_GH), ("uvx", FAKE_UVX)):
-        (fakes / name).write_text(f"#!{sys.executable}\n{body}", encoding="utf-8")
-        (fakes / name).chmod(0o755)
+    (fakes / "gh").write_text(f"#!{sys.executable}\n{FAKE_GH}", encoding="utf-8")
+    (fakes / "gh").chmod(0o755)
     env = {"XDG_STATE_HOME": str(tmp_path / "host-state"), "PATH": f"{fakes}:/usr/bin:/bin"}
-    cmd = [sys.executable, str(SCRIPT), "o/r", "--bot-login", BOT, *flags]
-    proc = subprocess.run(cmd, cwd=checkout, env=env, capture_output=True, text=True, check=False)
+    read = intake_run if "--json" in flags else intake_text
+    proc = read(checkout, env, "o/r", "--bot-login", BOT, *flags)
     return proc, (fakes / "calls.log").read_text(encoding="utf-8").splitlines()
 
 
-def test_s111_8_the_script_reads_goal_gone_and_decline_recheck_and_exits_1(tmp_path: Path) -> None:
+def test_s111_8_the_run_reads_goal_gone_and_decline_recheck_and_exits_1(tmp_path: Path) -> None:
     proc, calls = run_intake(tmp_path, True, "--json")
     assert proc.returncode == 1, proc.stderr
     lines = [json.loads(line) for line in proc.stdout.splitlines()[1:]]
@@ -358,9 +343,7 @@ def test_s111_8_the_script_reads_goal_gone_and_decline_recheck_and_exits_1(tmp_p
     ]
     gone = next(r for r in lines if r["number"] == 10)
     assert {"author", "association", "handed"} <= set(gone)  # the watch's trust reads its opener (D-16)
-    plugin = json.loads((SCRIPT.parents[3] / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
-    pinned = f"shipmill=={plugin['version']}"
-    assert [c for c in calls if c.startswith("uvx")] == [f"uvx {pinned} product show --json --local"]  # once
+    assert set(calls) == {"gh"}  # the direction is read from the checkout, by no child
 
 
 def test_s111_11_without_docs_product_md_intake_reads_no_direction_and_prints_as_before(tmp_path: Path) -> None:

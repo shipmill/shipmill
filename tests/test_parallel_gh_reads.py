@@ -16,10 +16,10 @@ from typing import Any
 import pytest
 
 from shipmill.forge.triage_ahead import RevisitsAhead
-from shipmill.state import intake
 from shipmill.state import triage as triage_state
 
 from . import tag_reads
+from .intake_out import intake_run
 from .test_base_red import API, BOT, HEAD, SHAS, GitHubAnswers, at, in_process, job, red_head, run_url
 from .test_intake_state import issue, opportunity
 from .test_triage_state_ahead import postponed
@@ -238,7 +238,7 @@ def run_intake(
     # the test's own host state (spec 155): the call ledger goes under it, never the host's
     env = {"PATH": f"{fakes}:/usr/bin:/bin", "XDG_STATE_HOME": str(tmp_path / "host-state")}
     # #3136: intake_state.py's run in this process (S-148-6), reading checkout, its gh started with env
-    proc = intake.in_process(["o/r", "--bot-login", BOT, "--json"], checkout, env)
+    proc = intake_run(checkout, env, "o/r", "--bot-login", BOT, "--json")
     assert (tmp_path / "host-state" / "shipmill" / "host" / "github" / "calls").is_dir()  # not the host's ledger
     return proc, spans(fakes / "calls.log")
 

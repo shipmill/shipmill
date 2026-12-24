@@ -156,7 +156,6 @@ SITES = {
     ("claude_auth.py", "run_auth"): "claude",
     ("claude_auth.py", "run_auth_in"): "claude",
     ("worktrees.py", "ClaudeSessions.live"): "claude",
-    ("cli.py", "_intake_runner.run"): "intake_state.py, whose gh calls go through gh_call",
     ("doctor.py", "gitleaks_version"): "gitleaks",
     ("forge/gitleaks.py", "Gitleaks.find"): "gitleaks",
     ("forge/gitleaks.py", "Gitleaks._report"): "gitleaks",
@@ -175,9 +174,6 @@ SITES = {
     ("scripts/pr_gate.py", "own_merge"): "git",
     ("scripts/suite_lock.py", "run"): "the test suite",
     ("scripts/test_proof.py", "run_on"): "the test command",
-    ("state/intake.py", "run_uvx"): "uvx shipmill",
-    ("state/intake.py", "triage_room.read"): "triage_state.py, whose gh calls go through gh_call",
-    ("state/intake.py", "retro_report.read"): "retro.py, whose gh calls go through gh_call",
     ("state/watch.py", "spawn"): "a child script, whose gh calls go through gh_call",
     ("state/watch.py", "git_bytes"): "git",
 }

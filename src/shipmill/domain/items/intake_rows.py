@@ -27,7 +27,7 @@ from shipmill.domain.items.item_rules import is_check
 from shipmill.domain.items.item_text import AGENT_MARKER, HUMAN_LABEL, ROLE_PREFIX, UTC
 from shipmill.domain.items.label import Labels
 from shipmill.domain.items.plan_rows import Goal
-from shipmill.domain.items.triage_text import decided_note, decided_text
+from shipmill.domain.items.triage_text import decided_note
 from shipmill.domain.marks import intake_marks, question_family
 from shipmill.domain.marks import verdicts as verdict_marks
 
@@ -449,19 +449,6 @@ def direction_recheck(found: list[Item], intake: Intake, direction: DirectionIds
                 item = replace(item, state=DECLINE_RECHECK, note=note)
         rows.append(item)
     return rows
-
-
-def show(row: Item) -> str:
-    detail = []
-    if row.kind == "opportunity":
-        detail.append(f"{len(row.members)} requests, +1 {row.thumbs}")
-    else:
-        detail.append(f"+1 {row.thumbs}")
-    if row.note:
-        detail.append(row.note)
-    if row.decided is not None:  # S-144-4
-        detail.append(decided_text(row.decided))
-    return f"#{row.number:<5} {row.state:<16} {row.title[:70]}  [{'; '.join(detail)}]"
 
 
 # the lines the watch places (spec 074), and the accepted opportunities that name their goal,

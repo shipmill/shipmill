@@ -8,7 +8,11 @@ from types import ModuleType
 
 import pytest
 
-from .test_status_plan_waits import BOT, INTAKE_STATE, intake_lines, load
+from shipmill.domain.items import goal_state_rows, intake_rows, plan_rows, project_rows
+from shipmill.state import intake as intake_module
+
+from . import intake_out
+from .test_status_plan_waits import BOT, intake_lines, load
 from .test_watch_plans import WATCH_STATE
 
 REPO = "o/r"
@@ -21,36 +25,38 @@ def ws() -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ist() -> ModuleType:
-    return load(INTAKE_STATE, "intake_state_goal_states")
+    return intake_module
 
 
 def goal(ist: ModuleType, ident: str | None, state: str, note: str, holder: str | None, by: str | None = None) -> str:
     """intake_state.py's own --json line for a goal's state (or a proposal's, with no id)"""
     number = 45 if ident is None else None
-    return json.dumps(ist.goal_json(ist.GoalRow(ident, state, "SECRET text", note, holder, by, number)))
+    return json.dumps(goal_state_rows.goal_json(ist.GoalRow(ident, state, "SECRET text", note, holder, by, number)))
 
 
 def head(ist: ModuleType, number: int, state: str, note: str, check: int | None = None) -> str:
     """intake_state.py's own --json line for a project head"""
-    return json.dumps(ist.project_json(ist.ProjectRow(number, state, "SECRET title", note, check, 1, 2)))
+    return json.dumps(project_rows.project_json(ist.ProjectRow(number, state, "SECRET title", note, check, 1, 2)))
 
 
 def opportunity(
     ist: ModuleType, number: int, state: str, note: str = "", author: str = BOT, association: str = "NONE"
 ) -> str:
     """intake_state.py's own --json line for an accepted opportunity that names its goal"""
-    item = ist.Item(number, "opportunity", "SECRET", 0, state=state, note=note, author=author, association=association)
-    return json.dumps(ist.json_row(item))
+    item = intake_rows.Item(
+        number, "opportunity", "SECRET", 0, state=state, note=note, author=author, association=association
+    )
+    return json.dumps(intake_rows.json_row(item))
 
 
 def plan(ist: ModuleType, number: int, state: str, note: str, answer_by: str | None = None) -> str:
     row = ist.PlanRow("G-1", state, "SECRET plan", note, number, "plan", BOT, "NONE", answer_by=answer_by)
-    return json.dumps(ist.plan_json(row), sort_keys=True)
+    return json.dumps(plan_rows.plan_json(row), sort_keys=True)
 
 
 def first(ist: ModuleType, active: int = 2, limit: int = 2) -> str:
-    projects = ist.Projects("o/home", limit, active)
-    return json.dumps(ist.first_line("propose", None, projects))
+    projects = project_rows.Projects("o/home", limit, active)
+    return json.dumps(intake_out.lines(intake_out.answer(projects=projects))[0])
 
 
 def spec106_lines(ist: ModuleType) -> str:
@@ -94,8 +100,8 @@ def test_s106_26_the_plans_row_lists_every_spec_106_action(ws: ModuleType, ist: 
 
 def test_s106_26_the_watch_knows_every_state_intake_prints(ws: ModuleType, ist: ModuleType) -> None:
     assert set(ist.PROJECT_HOLDERS) == ws.PROJECT_STATES
-    assert set(ws.PROJECT_ACTION) == ist.PROJECT_ACTION and set(ws.GOAL_ACTION) == ist.GOAL_ACTION
-    assert ist.ACTION - {"NEW_FEEDBACK", "ACCEPTED", "NO_REASON", "OVERLAP"} <= set(ws.OPPORTUNITY_ACTION)
+    assert set(ws.PROJECT_ACTION) == project_rows.PROJECT_ACTION and set(ws.GOAL_ACTION) == goal_state_rows.GOAL_ACTION
+    assert intake_rows.ACTION - {"NEW_FEEDBACK", "ACCEPTED", "NO_REASON", "OVERLAP"} <= set(ws.OPPORTUNITY_ACTION)
     assert {"PLAN_REPLACED", "PLAN_OVERDUE"} <= ws.PLAN_STATES
 
 
@@ -135,7 +141,7 @@ def test_s106_26_an_outsiders_opportunity_or_plan_starts_no_session(ws: ModuleTy
         opportunity(ist, 40, "NEEDS_GOAL", author="drive-by"),
         opportunity(ist, 41, "GOAL_PROPOSAL_DUE", author="amy", association="OWNER"),
         plan(ist, 62, "PLAN_REPLACED", "by #64"),
-        json.dumps(ist.plan_json(ist.PlanRow("G-1", "PLAN_OPEN", "t", "n", 64, "plan", "drive-by", "NONE"))),
+        json.dumps(plan_rows.plan_json(ist.PlanRow("G-1", "PLAN_OPEN", "t", "n", 64, "plan", "drive-by", "NONE"))),
     )
     headless = ws.plans_rows(text, REPO, BOT, trusted_only=True)
     # the OWNER's opportunity is trusted, as feedback_rows trusts an ACCEPTED one (opener_trusted)
@@ -154,7 +160,7 @@ def test_s106_26_an_opportunity_row_without_its_opener_is_refused(ws: ModuleType
 
 
 def test_1743_intake_level_reads_the_autonomy_line_and_its_overdue_plans(ws: ModuleType, ist: ModuleType) -> None:
-    line = json.dumps(ist.first_line("propose", None, None, ("o/other#8",)))
+    line = json.dumps(intake_out.lines(intake_out.answer(overdue=("o/other#8",)))[0])
     text = "\n".join([line, head(ist, 53, "PROJECT_HELD", "no check issue")]) + "\n"
     assert ws.intake_level(text) == "propose"
     for bad in ([], ["o/other"], "o/other#8"):

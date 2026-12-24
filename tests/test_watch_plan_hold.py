@@ -7,11 +7,13 @@ from types import ModuleType
 
 import pytest
 
+from shipmill.domain.items import intake_rows, plan_rows
 from shipmill.gate import Action, decide, parse_findings
+from shipmill.state import intake as intake_module
 
 from .test_intake_plan_hold import Held
 from .test_intake_plans import GOALS, open_plan, owner
-from .test_watch_plans import BOT, INTAKE_STATE, NOW, WATCH_STATE, intake_lines, load, plan_row
+from .test_watch_plans import BOT, NOW, WATCH_STATE, intake_lines, load, plan_row
 
 
 @pytest.fixture(scope="module")
@@ -21,14 +23,14 @@ def ws() -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ist() -> ModuleType:
-    return load(INTAKE_STATE, "intake_state_watch_hold")
+    return intake_module
 
 
 def held_line(ist: ModuleType, number: int, state: str, note: str, met_at: str | None) -> str:
     """intake_state.py's own --json line for a held plan, as the watch reads it"""
     hold = ("release", met_at)
     row = ist.PlanRow("G-1", state, "Plan for G-1", note, number, "plan", BOT, "NONE", hold=hold)
-    return json.dumps(ist.plan_json(row), sort_keys=True)
+    return json.dumps(plan_rows.plan_json(row), sort_keys=True)
 
 
 def test_s098_15_the_plans_row_lists_plan_hold_met_as_an_action(ws: ModuleType, ist: ModuleType) -> None:
@@ -63,7 +65,7 @@ def plan_lines(ist: ModuleType, fake: Held) -> list[str]:
         label="opportunity",
         accepted="planned",
         marker="Triage:",
-        skip=set(ist.SKIP_LABELS),
+        skip=set(intake_rows.SKIP_LABELS),
         categories=None,
         autonomy="propose",
         run=fake,
@@ -80,7 +82,7 @@ def plan_lines(ist: ModuleType, fake: Held) -> list[str]:
         filing=lambda issue, kept: ("PLAN_ACCEPTED", "unfiled"),
         now=dt.datetime(2026, 10, 2, 12, tzinfo=dt.UTC),
     )
-    return [json.dumps(ist.plan_json(r), sort_keys=True) for r in found]
+    return [json.dumps(plan_rows.plan_json(r), sort_keys=True) for r in found]
 
 
 def test_s098_10_a_goal_whose_only_open_plan_is_held_reads_no_plan_due(ws: ModuleType, ist: ModuleType) -> None:

@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from shipmill.domain.items import project_rows
 from shipmill.item_links import local_holds, waiters
 from shipmill.model import ItemRef
 
@@ -116,7 +117,7 @@ def test_s106_30_a_done_head_of_another_repo_counts_nothing(ist: ModuleType) -> 
     done["prs"] = {"pageInfo": {"hasNextPage": False}, "nodes": [linked(80, "MERGED", part="#5")]}
     building = head(6, (dict(summed),))
     building["prs"] = {"pageInfo": {"hasNextPage": False}, "nodes": [linked(81, "OPEN", part="#6")]}
-    product = ist.Product("o/home", ("o/home", "o/api"), 3)
+    product = project_rows.Product("o/home", ("o/home", "o/api"), 3)
     assert ist.projects_active(product, [], Gh(ist, {"o/api": [done, building]}), BOT).active == 1
 
 

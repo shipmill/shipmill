@@ -34,14 +34,12 @@ from .test_status_picture import host, repo_with_release
 from .test_tick_read import TICK, TickApi
 
 ROOT = Path(__file__).resolve().parents[1]
-REPORT = '{"goals": []}\n'
 TOKEN = "token-1"  # TickApi's first token
 NO_APP = '[agents]\nprompt = "/t"\n'
 FORMS: tuple[tuple[str, ...], ...] = (
     ("status",),
     ("status", "--rows"),
     ("status", "--json"),
-    ("product", "plans", REPO, "--checkout", "{root}"),
 )
 
 
@@ -82,8 +80,6 @@ class Reads:
         self, cmd: list[str], cwd: Path | None, env: Mapping[str, str] | None
     ) -> subprocess.CompletedProcess[str]:
         self.runs.append((list(cmd), None if env is None else dict(env)))
-        if len(cmd) > 1 and cmd[1].endswith("intake_state.py"):
-            return subprocess.CompletedProcess(cmd, 0, REPORT, "")
         return self.fake(cmd)
 
     def github(self) -> list[dict[str, str] | None]:
@@ -281,12 +277,10 @@ def test_s112_20_one_reads_as_line_and_the_same_stdout_as_app_as_host_and_withou
     (root / ".github" / "shipmill.toml").write_text(NO_APP, encoding="utf-8")
     github = api()
     plain = Reads()
-    without = cli(root, form, plain, github, home(tmp_path / "plain"))
+    cli(root, form, plain, github, home(tmp_path / "plain"))
     plain_said = capsys.readouterr()
     assert reads_lines(plain_said.err) == []
     assert github.posts == [] and all(env is None for _, env in plain.runs)
-    if form[0] == "product":  # the config is the scripts' to read, not the report's
-        assert (without, plain_said.out) == (as_app, app_said.out)
 
 
 @pytest.mark.parametrize("form", FORMS)

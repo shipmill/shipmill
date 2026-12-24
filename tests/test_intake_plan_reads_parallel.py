@@ -12,6 +12,9 @@ from typing import Any
 
 import pytest
 
+from shipmill.commands import state_intake
+from shipmill.domain.items import intake_rows
+from shipmill.forge.intake_runs import graphql_or_unreadable
 from shipmill.scripts import gh_call
 
 from . import plans
@@ -70,7 +73,7 @@ def plan_rows(ist: ModuleType, fake: Plans, plan_reads: int) -> list[Any]:
         label="opportunity",
         accepted="planned",
         marker="Triage:",
-        skip=set(ist.SKIP_LABELS),
+        skip=set(intake_rows.SKIP_LABELS),
         categories=None,
         autonomy="propose",
         run=fake,
@@ -102,7 +105,7 @@ def test_1995_the_plan_rows_are_the_serial_reads(ist: ModuleType) -> None:
         "work closed: W-1 #214 completed, W-2 #222 completed, W-3 #223 completed",
     )
     beside = Plans()
-    assert plan_rows(ist, beside, ist.PLAN_READS) == rows
+    assert plan_rows(ist, beside, state_intake.PLAN_READS) == rows
     assert beside.most == 3  # every accepted plan's items read at once
     assert sorted(beside.asked) == sorted(serial.asked)  # each read once, none the serial run didn't make
 
@@ -117,7 +120,7 @@ def test_1995_a_failed_filing_read_stops_with_the_serial_runs_message(
     first = min(fail)
     assert f"boom {first}" in said.err and said.err.count("error: ") == 1
     with pytest.raises(SystemExit) as beside:
-        plan_rows(ist, Plans(fail), ist.PLAN_READS)  # #22 fails first in time, and is read last
+        plan_rows(ist, Plans(fail), state_intake.PLAN_READS)  # #22 fails first in time, and is read last
     assert beside.value.code == serial.value.code == 2
     assert capsys.readouterr() == said
 
@@ -125,7 +128,7 @@ def test_1995_a_failed_filing_read_stops_with_the_serial_runs_message(
 def test_1995_a_failed_hold_read_writes_ghs_stderr_and_exits_2(
     ist: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """gh_graphql_unreadable writes through errors() too: a failed gh run that isn't an
+    """graphql_or_unreadable's refusal writes through errors() too: a failed gh run that isn't an
     unreadable item still writes gh's stderr and exits 2, not a TypeError; a 401, since
     gh_call.py runs a 5xx once more and notes it (S-011-11)"""
     gh = tmp_path / "gh"
@@ -135,5 +138,5 @@ def test_1995_a_failed_hold_read_writes_ghs_stderr_and_exits_2(
     env["XDG_STATE_HOME"] = str(tmp_path / "host-state")  # spec 155: its gh runs on the test's own ledger
     # ist, the script loaded by its path, called in this process; its gh found on env's PATH (#3141)
     with gh_call.environment(env), pytest.raises(SystemExit) as exited:
-        ist.gh_graphql_unreadable("query { viewer { login } }", {})
+        ist.refusing(graphql_or_unreadable)(gh_call.run, "query { viewer { login } }", {})
     assert (exited.value.code, capsys.readouterr().err) == (2, "gh: HTTP 401\n")

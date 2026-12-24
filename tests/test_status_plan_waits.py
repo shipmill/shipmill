@@ -13,8 +13,10 @@ from typing import Any
 import pytest
 
 from shipmill import status
+from shipmill.domain.items import intake_rows, plan_rows
 from shipmill.errors import ReleaseError
 from shipmill.gate import Action, decide, parse_findings
+from shipmill.state import intake as intake_module
 from shipmill.status import Row, Verdict, report
 
 from .test_intake_plans import PLANS_NOW, Fake, full_plan, open_plan
@@ -50,7 +52,7 @@ def ws(fl: ModuleType) -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ist() -> ModuleType:
-    return load(INTAKE_STATE, "intake_state_plan_waits")
+    return intake_module
 
 
 def plan_line(number: int, state: str, author: str = BOT, association: str | None = "NONE") -> str:
@@ -121,7 +123,7 @@ def test_intake_names_a_plans_openers_association(ist: ModuleType) -> None:
         label="opportunity",
         accepted="planned",
         marker="Triage:",
-        skip=set(ist.SKIP_LABELS),
+        skip=set(intake_rows.SKIP_LABELS),
         categories=None,
         autonomy="propose",
         run=Fake(plans=[by_bot, by_hand]),
@@ -140,7 +142,7 @@ def test_intake_names_a_plans_openers_association(ist: ModuleType) -> None:
             filing=lambda issue, body: ("PLAN_FILED", ""),
             now=PLANS_NOW,  # before the plans' answer date (spec 106)
         )
-        return {r.number: ist.plan_json(r) for r in found if r.kind == "plan"}
+        return {r.number: plan_rows.plan_json(r) for r in found if r.kind == "plan"}
 
     # #3067, S-160-6: where the App is set, the maintainer's plan pair is prose, so #21 is no plan;
     # with no --bot-login, shipmill writes as the maintainer, and its plan is #21 alone

@@ -465,13 +465,6 @@ def plan_rows_read(
     return found
 
 
-def show_plan(row: PlanRow) -> str:
-    if row.kind == "plan":
-        note = "; ".join(part for part in (row.goal, row.note) if part)
-        return f"#{row.number:<5} {row.state:<16} {row.title[:70]}  [{note}]"
-    return f"{row.goal:<6} {row.state:<16} {row.title[:70]}  [{row.note}]"
-
-
 @dataclass(frozen=True)
 class ProductPlans:
     """What the product's open plans say (spec 106): the overdue ones, as owner/repo#P, and when

@@ -42,7 +42,7 @@ from shipmill.domain.items.source import AS_IS
 from shipmill.domain.items.state import Rules
 from shipmill.domain.items.verdict import BaseHead
 from shipmill.domain.reference import ItemRef
-from shipmill.forge import gh_call
+from shipmill.forge import gh_call, goal_reads
 from shipmill.forge.graphql_pages import Runner, gh_graphql
 from shipmill.forge.item_list import GraphQL, branch_head, checkout_graphql
 from shipmill.forge.permission import RepoPermission
@@ -371,16 +371,13 @@ def goal_horizons(cache: item_cache.Cache, fresh: bool, run: Runner, bot: str | 
     """S-161 section 8: whether a release horizon is tagged, and whether the App's goal review
     names a goal and horizon, through product intake's own queries, their answers served from the
     cache as they are (D-211), none under --fresh"""
-    from shipmill.state.intake import release_tagged
-    from shipmill.state.intake import reviewed as reviews
-
     stored = item_cache.StoredReads(cache, LIVE if fresh else AS_IS, run=run)
 
     def tagged(repo: str, release: str) -> bool:
-        return release in release_tagged(repo, [release], stored.run)
+        return release in goal_reads.release_tagged(repo, [release], stored.run)
 
     def reviewed(repo: str, goal: str, horizon: str) -> bool:
-        return (goal, horizon) in reviews(repo, bot, stored.run)
+        return (goal, horizon) in goal_reads.reviewed(repo, bot, stored.run)
 
     return tagged, reviewed
 
@@ -577,9 +574,8 @@ def read(
 
 @contextlib.contextmanager
 def old_failures(ref: ItemRef) -> Iterator[None]:
-    """The triage read's and intake's reads say what failed on stderr and exit the process
-    themselves; here that is a refusal, until slice 15 moves intake's
-    and 4.6 deletes `state/triage.py`"""
+    """The triage read's old functions say what failed on stderr and exit the process themselves; here
+    that is a refusal, until 4.6 deletes `state/triage.py`"""
     try:
         yield
     except SystemExit as exc:

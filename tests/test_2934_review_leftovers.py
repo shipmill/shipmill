@@ -26,7 +26,6 @@ from shipmill import (
 from shipmill.agent_marker import marked
 from shipmill.errors import ReleaseError
 from shipmill.model import ItemRef
-from shipmill.state import intake as ist
 from shipmill.state import triage
 from shipmill.state import watch as ws
 
@@ -160,7 +159,7 @@ def test_a_relay_by_any_login_github_serves_names_it(login: str, form: str) -> N
 @pytest.mark.parametrize("login", SERVED)
 def test_a_mention_of_any_login_github_serves_is_read(login: str) -> None:
     # a check-waiting's login is its pair's `who` now, no mention read from prose (spec 160 part 3d)
-    assert triage.USER.fullmatch(login) is not None and ist.USER.fullmatch(login) is not None
+    assert triage.USER.fullmatch(login) is not None
 
 
 @pytest.mark.parametrize("login", SERVED)

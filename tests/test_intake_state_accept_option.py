@@ -8,6 +8,7 @@ from typing import Any
 from shipmill import question_family
 from shipmill.agent_marker import marked
 from shipmill.answer import Basis
+from shipmill.domain.items import intake_rows
 from shipmill.model import CommentRef
 
 from . import items, questions
@@ -69,7 +70,7 @@ def classify(ist: ModuleType, issues: list[dict[str, Any]]) -> dict[int, tuple[s
         ist.Goal("G-1", "Held: x. Threshold: t. Source: s", "measure"),
         ist.Goal("G-15", "Held: y. Threshold: t. Source: each run's spend", "measure"),
     ]
-    items = [ist.Item(int(i["number"]), "opportunity", "t", 0, state="ACCEPTED") for i in issues]
+    items = [intake_rows.Item(int(i["number"]), "opportunity", "t", 0, state="ACCEPTED") for i in issues]
     intake = ist.Intake("propose", [], [], {}, opportunity_issues=issues)
     reads = {int(i["number"]): ist.Accepted(AFTER, None) for i in issues}
     found = ist.opportunity_goals(items, intake, goals, reads, "Triage:", BOT, frozenset({"maintainer"}))

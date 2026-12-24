@@ -19,7 +19,7 @@ import pytest
 
 from shipmill import doctor, gate, script_commands, thread_output
 from shipmill.scripts import chains, precheck
-from shipmill.state import intake, setup, triage, watch
+from shipmill.state import setup, triage, watch
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills" / "github-ship-watch" / "scripts"
@@ -154,7 +154,7 @@ def test_s148_7_doctor_gate_and_the_moved_modules_import_the_package() -> None:
     assert "spec_from_file_location" not in inspect.getsource(doctor.read_plugin_rows)
     assert vars(gate)["precheck"] is precheck and gate.precheck_script() is precheck
     assert watch.precheck_module() is precheck
-    for loader in (setup.watch_module, intake.watch_module, triage.watch_module, chains.watch_module):
+    for loader in (setup.watch_module, triage.watch_module, chains.watch_module):
         assert loader() is watch, loader.__module__
 
 

@@ -28,7 +28,7 @@ class Product:
 
 @dataclass(frozen=True)
 class Outcomes:
-    """The --json first line's outcomes and the text output's second line"""
+    """The product's outcomes in flight against its limit (S-101-1)"""
 
     home: str
     limit: int
@@ -40,9 +40,6 @@ class Outcomes:
 
     def json(self) -> dict[str, int]:
         return {"limit": self.limit, "in_flight": self.in_flight, "room": self.room}
-
-    def line(self) -> str:
-        return f"outcomes in flight: {self.in_flight} of {self.limit} (product {self.home})"
 
 
 PROJECT_HELD_LABEL = label_registry.HELD
@@ -104,7 +101,7 @@ class ProjectRow:
 
 @dataclass(frozen=True)
 class Projects:
-    """--json's first line's projects and the text output's projects line (S-106-28)"""
+    """The product's active projects against its limit (S-106-28)"""
 
     home: str
     limit: int
@@ -116,9 +113,6 @@ class Projects:
 
     def json(self) -> dict[str, int]:
         return {"limit": self.limit, "active": self.active, "room": self.room}
-
-    def line(self) -> str:
-        return f"projects active: {self.active} of {self.limit} (product {self.home})"
 
 
 def is_head(head: dict[str, Any], bot_login: str | None) -> bool:
@@ -379,10 +373,6 @@ def start_due(
             head = replace(head, state="PROJECT_START_DUE", note="its turn to start", base=head.state)
         found.append(head)
     return found
-
-
-def show_project(row: ProjectRow) -> str:
-    return f"{row.state:<17} #{row.number:<6} {row.note}  {row.title}"
 
 
 def project_json(row: ProjectRow) -> dict[str, Any]:
