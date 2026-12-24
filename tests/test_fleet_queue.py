@@ -945,6 +945,116 @@ def test_1487_in_a_home_repo_triage_reads_with_the_repo_itself_as_home(
     assert "--home" not in triage("o/s")  # a repo that stands alone: no coordinator
 
 
+@dataclass
+class Garbled(FakeGh):
+    """A FakeGh whose given step, for one repo, exits 0 printing what fleet can't read (#3446)"""
+
+    garbled: tuple[str, str, str] = ("", "", "")  # (step, repo, what it prints)
+
+    def __call__(self, cmd: Sequence[str], cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+        cmd = list(cmd)
+        found = super().__call__(cmd, cwd)
+        step, repo, text = self.garbled
+        return proc(0, text) if self.step_of(cmd) == (step, repo) else found
+
+    @staticmethod
+    def step_of(cmd: list[str]) -> tuple[str, str]:
+        if cmd[0] == "uvx":
+            clone = Path(cmd[cmd.index("--repo") + 1])
+            return "roles", f"{clone.parent.name}/{clone.name}"
+        if cmd[:3] == ["gh", "api", "graphql"]:
+            fields = dict(arg.split("=", 1) for arg in cmd[4::2])
+            return "graphql", f"{fields['owner']}/{fields['name']}"
+        if cmd[0] == "gh":
+            return "", ""
+        script, args = child(cmd)
+        return script, args[0]
+
+
+THREE = FLEET + '\n[[repos]]\nrepo = "o/t"\n'
+
+
+def garbled_fake(step: str, text: str) -> Garbled:
+    """Three repos, each with a question; o/s's step prints text"""
+    return Garbled(
+        watch={repo: [watch_row("NEEDS_DECISION", repo, f"#{n}")] for n, repo in enumerate(("o/r", "o/s", "o/t"), 1)},
+        github={
+            "o/r": {1: asked(1, "Pick a name", ago(hours=5))},
+            "o/s": {2: asked(2, "Pick a port", ago(hours=4))},
+            "o/t": {3: asked(3, "Pick a host", ago(hours=3))},
+        },
+        garbled=(step, "o/s", text),
+    )
+
+
+@pytest.mark.parametrize(
+    ("step", "text", "error"),
+    [
+        ("watch_state.py", "not json", "watch_state.py: error: watch_state.py for o/s printed 'not json', not JSON"),
+        ("triage_state.py", "not json", "triage_state.py: error: triage_state.py for o/s printed 'not json', not JSON"),
+        (
+            "intake_state.py",
+            "[1]\n",
+            "intake_state.py: error: intake_state.py for o/s printed '[1]', not a JSON object",
+        ),
+        ("roles", "maintainer=amy\n", "shipmill roles --flags: error: shipmill roles --flags for o/s printed"),
+        ("graphql", "not json", "gh api graphql: error: gh api graphql for o/s printed 'not json', not JSON"),
+    ],
+)
+def test_3446_a_repo_whose_check_prints_what_fleet_cant_read_is_one_repo_error_line_in_the_queue(
+    fl: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str], step: str, text: str, error: str
+) -> None:
+    path = tmp_path / "fleet.toml"
+    path.write_text(THREE, encoding="utf-8")
+    fake = garbled_fake(step, text)
+    code = fl.main(["queue", "--fleet", str(path), "--bot-login", BOT], runner=fake, clock=lambda: NOW)
+    lines = capsys.readouterr().out.splitlines()
+    assert code == 2
+    assert lines[:2] == [
+        "o/r QUESTION      #1     answer the needs-decision question: Pick a name (5h)",
+        "o/t QUESTION      #3     answer the needs-decision question: Pick a host (3h)",
+    ]
+    assert len(lines) == 3 and lines[2].startswith(f"o/s REPO_ERROR {error}")
+    assert any(runs(c, "watch_state.py", "o/t") for c in fake.calls)  # the repo after it is still read
+
+
+def test_3446_a_repo_whose_check_prints_what_fleet_cant_read_is_its_repo_error_in_the_overview(
+    fl: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "fleet.toml"
+    path.write_text(THREE, encoding="utf-8")
+    fake = garbled_fake("watch_state.py", "not json")
+    code = fl.main(["overview", "--fleet", str(path), "--bot-login", BOT], runner=fake, clock=lambda: NOW)
+    unread = "error: watch_state.py for o/s printed 'not json', not JSON"
+    assert code == 2  # report and queue each would exit 2
+    assert capsys.readouterr().out.splitlines() == [
+        "o/r NEEDS_DECISION o/r              #1",
+        f"o/s REPO_ERROR     watch_state.py   {unread}",
+        "o/t NEEDS_DECISION o/t              #3",
+        "",
+        "o/r QUESTION      #1     answer the needs-decision question: Pick a name (5h)",
+        "o/t QUESTION      #3     answer the needs-decision question: Pick a host (3h)",
+        f"o/s REPO_ERROR watch_state.py: {unread}",
+    ]
+    fl.main(["overview", "--fleet", str(path), "--bot-login", BOT, "--json"], runner=fake, clock=lambda: NOW)
+    found = json.loads(capsys.readouterr().out)
+    assert found["queue"]["errors"] == [{"repo": "o/s", "step": "watch_state.py", "error": unread}]
+    assert found["report"]["repos"][1] == {
+        "repo": "o/s",
+        "rows": [{"state": "REPO_ERROR", "subject": "watch_state.py", "detail": unread}],
+    }
+
+
+def test_3446_a_bad_login_still_stops_the_whole_run(fl: ModuleType, tmp_path: Path) -> None:
+    path = tmp_path / "fleet.toml"
+    path.write_text(THREE, encoding="utf-8")
+    fake = garbled_fake("watch_state.py", "not json")
+    with pytest.raises(SystemExit) as refused:
+        fl.main(["queue", "--fleet", str(path), "--login", "not a login"], runner=fake, clock=lambda: NOW)
+    assert refused.value.code == 2 and str(refused.value) == "error: 'not a login' is not a GitHub login"
+    assert not isinstance(refused.value, fl.Unreadable)
+
+
 def test_a_bot_login_that_isnt_a_login_is_refused(fl: ModuleType, tmp_path: Path) -> None:
     path = tmp_path / "fleet.toml"
     path.write_text(FLEET, encoding="utf-8")
