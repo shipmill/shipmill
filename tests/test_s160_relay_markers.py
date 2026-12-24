@@ -13,6 +13,7 @@ from shipmill import question_family as qf
 from shipmill.agent_marker import marked
 from shipmill.answer import Comment, Item, Kind, Request
 from shipmill.decision_label import _triage
+from shipmill.domain.items import item_text
 from shipmill.domain.measures import thread_answers
 from shipmill.domain.measures.decision_tally import Talk, tally
 from shipmill.domain.measures.retro_weeks import weeks
@@ -131,7 +132,7 @@ def test_s160_31_a_plans_answer_is_one_relay_marker_intake_reads_as_before(
     intake = answer._intake()
     node = posted(found, body).node()
     got = intake.plan_answer(node, BOT, answer.MARKER, MAINTAINERS)
-    first = intake.PLANS.first_line(got.body)
+    first = item_text.first_line(got.body)
     assert first == legacy  # the line the legacy relay carried, so the state, until and reason are the same
     if got.kind == "accept":
         kept = intake.accept_of(got, ("W-1", "W-2", "W-3", "W-4")).kept

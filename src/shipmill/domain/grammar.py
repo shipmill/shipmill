@@ -237,6 +237,27 @@ def path_named(path: str, *, directory: bool) -> re.Pattern[str]:
     return re.compile(rf"(?<![\w./-]){re.escape(path)}{slash}(?![\w/-]|\.\w)")
 
 
+# The intake read's texts (specs 022, 028, 101, 106 and 111): the goal ids a text names anywhere, an
+# issue's or a pull request's URL, an accept naming a goal or a new one, a question's `1. <text>`
+# line, the non-goal a decline's reason names, a plan's and a spec's `Serves:` and a spec's status, a
+# check issue's `## Cleanup` and its open boxes, a head's note once its check closed, and the issue
+# an `existing` or a feature Work item names
+GOAL_NAMED = re.compile(r"(?<![\w-])G-[1-9][0-9]*(?![\w-])")
+ISSUE_URL = re.compile(r"^https://[^/]+/([\w.-]+/[\w.-]+)/(?:issues|pull)/[1-9][0-9]*$")
+ACCEPT_GOAL = re.compile(r"^accept[ \t]+(G-[1-9][0-9]*)[ \t]*\.?$", re.IGNORECASE)
+ACCEPT_NEW_GOAL = re.compile(r"^accept[ \t]+new[ \t]+goal[ \t]*\.?$", re.IGNORECASE)
+OPTION_LINE = re.compile(r"^\s*([1-9][0-9]*)\.\s+(.+)$")
+REASON_NON_GOAL = re.compile(r"(?:([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)[ \t]+)?(?<![\w-])(N-[1-9][0-9]*)(?![\w-])")
+PLAN_FIELD_SERVES = re.compile(r"^\s*(?:[-*]\s+)?Serves:(.*)$")
+SPEC_STATUS_LINE = re.compile(r"^status:[ \t]*(\S+)[ \t]*$")
+CLEANUP_SECTION = re.compile(r"^##[ \t]+Cleanup[ \t]*$", re.MULTILINE)
+SECTION_START = re.compile(r"^##[ \t]", re.MULTILINE)
+UNCHECKED = re.compile(r"^[ \t]*[-*][ \t]+\[ \][ \t]+(.+?)[ \t]*$", re.MULTILINE)
+CHECKED_NOTE = re.compile(r"check #[1-9][0-9]* closed; the head is open")
+EXISTING_REF = re.compile(r"^(?:([\w.-]+)/([\w.-]+))?#([1-9][0-9]*)$")
+OPPORTUNITY_ITEM = re.compile(r"^#([1-9][0-9]*)\b")
+
+
 def path_glob(path: str) -> re.Pattern[str]:
     """A path as spec 061 reads a ``Revisit on:`` path: ``**`` any run of characters, ``/``
     included, ``*`` any run without ``/``, ``?`` one character other than ``/``, anything else

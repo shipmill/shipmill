@@ -16,6 +16,7 @@ from typing import Protocol
 
 from shipmill import answer, cli_command, item_marks, model, question_family
 from shipmill.agent_marker import marked
+from shipmill.domain.items import item_text
 from shipmill.errors import ReleaseError
 from shipmill.label_registry import FOCUS as FOCUS_LABEL
 from shipmill.label_registry import HELD as HELD_LABEL
@@ -212,7 +213,7 @@ def _read_back(
         return
     intake = answer._intake()
     read = intake.relayed_answer(answer.posted_node(posted), bot_login, answer.MARKER, maintainers, item.repo)
-    if read is None or intake.PLANS.first_line(read) != line:
+    if read is None or item_text.first_line(read) != line:
         raise refuse(
             Code.NOT_READ_BACK, f"#{item.number}'s reader doesn't read `{line}` as the move; nothing was written"
         )

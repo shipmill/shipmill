@@ -1,8 +1,8 @@
 # `script plans`
 
 Moved in spec 169's slice 16 (S-169-27): `check` and `items` are one command, a goal's plan is read by
-`domain.goal_plan` and the direction by `policy.direction`. `scripts/plans.py` imports back the names
-`state intake` still takes from it, until slice 15. The command reads no settings
+`domain.items.goal_plan` and the direction by `policy.direction`. `scripts/plans.py`, which kept the
+names `state intake` took from it, went with slice 15. The command reads no settings
 
 ## Changed
 

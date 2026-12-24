@@ -106,7 +106,8 @@ def test_s028_15_the_commands_the_skill_names_exist(capsys: pytest.CaptureFixtur
     skill = read(SKILL)
     table = between(skill, "| PLAN_DUE |", "\n\n")
     listed = re.findall(r"^\| (PLAN_[A-Z]+) \|", table, re.M)
-    printed = re.findall(r'^    "(PLAN_[A-Z]+)",$', intake, re.M)
+    rules = read(ROOT / "src" / "shipmill" / "domain" / "items" / "plan_rows.py")  # its plan states (spec 169)
+    printed = re.findall(r'^    "(PLAN_[A-Z]+)",$', rules, re.M)
     assert listed and sorted(listed) == sorted(printed)
 
 

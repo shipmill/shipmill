@@ -398,7 +398,7 @@ def test_s096_13_the_plans_row_lists_a_partial_and_an_unclear_accept_and_no_file
     )
     assert [r.detail for r in ws.plans_waiting(waiting, "o/r", BOT)] == ["#34"]
     # the note the watch skips is the one intake_state.py prints
-    moved = ROOT / "src" / "shipmill" / "state" / "intake.py"  # intake_state.py's logic (S-148-6)
+    moved = ROOT / "src" / "shipmill" / "domain" / "items" / "plan_rows.py"  # intake_state.py's rule (spec 169)
     assert f'"PLAN_OPEN", title, "{ws.UNCLEAR_ACCEPT_ASKED}"' in moved.read_text(encoding="utf-8")
 
 

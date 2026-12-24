@@ -71,7 +71,7 @@ def test_s106_27_the_documented_names_are_the_ones_intake_reads() -> None:
     found = plan_marks.replaced(marked(replaced), plans.REPO)
     assert found is not None and found.number == 12
     stopped = plans.rendered(MARKERS[2].replace("<reason>", "moved"))
-    assert release_marks.stop_reason(marked(stopped)) == "moved" and ist.release_marks is release_marks
+    assert release_marks.stop_reason(marked(stopped)) == "moved"
     for state in ("GOAL_OVERDUE", "PLAN_REPLACED", "PROJECT_START_DUE", "PROJECT_IDLE", "PROJECT_STOP_DUE"):
         assert state in WATCH, state  # the watch's PLANS row names each action it starts a session for
 
