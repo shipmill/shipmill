@@ -667,11 +667,14 @@ def read_issues(
     parked_days: int = 0,
     by_number: bool = False,
     wip: int | None = None,
+    checkout: Path | None = None,
 ) -> list[Issue]:
     """`state triage`'s rows, read as watch_state.py read them (the same --bot-login and
     --role flags, spec 036, and [agents] parked_days as --parked-days when not 0, spec 092);
     by_number reads the open issues past the first page beside each other (#1995); wip, the
-    config's [agents] wip, as --wip, so each line says whether it counts in progress (S-130-9)"""
+    config's [agents] wip, as --wip, so each line says whether it counts in progress (S-130-9);
+    checkout, the --repo one, whose config goes as --config, since the read runs in this
+    process's folder"""
     script = skills_dir() / "github-issue-triage" / "scripts" / "triage_state.py"
     login = [] if bot_login is None else ["--bot-login", bot_login]
     parked = ["--parked-days", str(parked_days)] if parked_days else []
@@ -679,7 +682,9 @@ def read_issues(
     limit = [] if wip is None else ["--wip", str(wip)]
     from shipmill.state import triage  # noqa: PLC0415 - read only when status runs the read itself
 
-    words = [repo, "--json", *arguments(roles), *parked, *login, *faster, *limit]
+    given = None if checkout is None else (checkout / CONFIG_PATH).absolute()
+    config = [] if given is None or not given.is_file() else ["--config", str(given)]
+    words = [repo, "--json", *config, *arguments(roles), *parked, *login, *faster, *limit]
     proc = triage.answered(run([sys.executable, str(script), *words]))
     if proc.returncode not in (0, 1):  # 1: an issue needs triage, an answer like 0
         raise ReleaseError(f"triage_state.py failed (exit {proc.returncode}): {proc.stderr.strip()[-500:]}")

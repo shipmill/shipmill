@@ -1158,7 +1158,10 @@ def whole(answer: dict[str, Any]) -> bool:
     return (
         answer.get("ok") is True
         and isinstance(rows, list)
-        and all(isinstance(row, dict) and row.keys() >= {"number", "state"} for row in rows)
+        and all(
+            isinstance(row, dict) and type(row.get("number")) is int and isinstance(row.get("state"), str)
+            for row in rows
+        )
         and isinstance(notes, list)
         and isinstance(answer.get("room", ""), dict | None)
     )

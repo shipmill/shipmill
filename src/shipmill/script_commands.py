@@ -141,7 +141,7 @@ def run_child(argv: Sequence[str]) -> int:
 
 def child_failure(ran: subprocess.CompletedProcess[str]) -> str:
     """Why a child failed: a moved command's refusals, which it prints as JSON on stdout (O-2), each
-    with its fix, else what the child wrote on stderr"""
+    with its fix, else what the child wrote on stderr, or for refusals of another shape its stdout"""
     try:
         answer = json.loads(ran.stdout)
     except ValueError:
@@ -149,7 +149,9 @@ def child_failure(ran: subprocess.CompletedProcess[str]) -> str:
     refusals = answer.get("refusals") if isinstance(answer, dict) else None
     if not refusals:
         return (ran.stderr or "").strip()
-    return "; ".join(text for refusal in refusals for text in (refusal["message"], refusal["fix"]) if text)
+    if not isinstance(refusals, list) or not all(isinstance(r, dict) and r.get("message") for r in refusals):
+        return ((ran.stderr or "").strip() or ran.stdout.strip())[-500:]
+    return "; ".join(str(text) for refusal in refusals for text in (refusal["message"], refusal.get("fix")) if text)
 
 
 def moved(module: str, passed: Sequence[str]) -> int:

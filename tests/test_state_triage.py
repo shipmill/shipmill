@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from shipmill.cli import main
 from shipmill.commands import state_triage
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.item_rules import STATE_ROWS
@@ -24,6 +25,8 @@ from .moved_commands import Ran, ran
 from .moved_commands import refusal as refused
 from .test_direction_ids_revisit import DIRECTION, run_script
 from .test_fleet_queue import FakeGh
+from .test_status_picture import Fake as Reads
+from .test_status_picture import host, repo_with_release
 from .test_triage_state import commit_closed, first_page, hand_closed, open_issue
 
 Execute = Callable[[list[str]], subprocess.CompletedProcess[str]]
@@ -308,3 +311,37 @@ def test_s169_19_the_fleet_queue_hands_the_clones_config_to_the_triage_read(tmp_
     (cmd,) = [c for c in fake.calls if "triage" in c]
     given = Path(cmd[cmd.index("--config") + 1])
     assert given.is_relative_to(tmp_path) and given.parts[-2:] == (".github", "shipmill.toml")
+
+
+def test_s169_19_status_has_the_triage_read_the_config_of_the_repo_it_was_given(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`shipmill --repo X status` run in Y: the read runs in Y, whose own config says nothing of X"""
+    folder, _ = two_configs(tmp_path, STALE, CLEAN)
+    root = repo_with_release(tmp_path / "repo")
+    (root / ".github").mkdir()
+    (root / ".github" / "shipmill.toml").write_text(CLEAN, encoding="utf-8")
+    fake = Reads(0)
+
+    def runner(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+        if not cmd[1].endswith("triage_state.py"):
+            return fake(cmd)
+        with gh_call.executing(answering_page([open_issue(4)])):
+            done = ran("state", "triage", "--repo", str(folder), *cmd[2:])
+        return subprocess.CompletedProcess(cmd, done.code, done.out, done.err)
+
+    assert main(["--repo", str(root), "status"], state=runner, login=host) in (0, 1)
+    assert "to triage      #4" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("row", ['{"number": "x", "state": "NEW"}', '{"number": true, "state": "NEW"}', "7"])
+def test_s169_19_a_row_whose_number_is_none_is_refused(row: str) -> None:
+    out = f'{{"ok": true, "rows": [{row}], "room": null, "notes": []}}'
+    with pytest.raises(ShipmillError, match=r"triage_state\.py failed"):
+        read_issues("o/r", printing(out), None)
+
+
+@pytest.mark.parametrize("refusals", ['["no"]', '"no"', '[{"code": "X"}]'])
+def test_s169_19_refusals_of_another_shape_are_still_a_refusal(refusals: str) -> None:
+    ended = subprocess.CompletedProcess(["x"], 2, f'{{"ok": false, "refusals": {refusals}}}', "")
+    assert triage.answered(ended).returncode == 2
