@@ -6,21 +6,27 @@ import os
 import subprocess
 import sys
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field, replace
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-import shipmill.cli
 from shipmill.app import INSTEAD_OF, SSH_REMOTES
-from shipmill.cli import main
-from shipmill.commands.state_watch import GateRead, GateReadFailed
+from shipmill.commands import status as commands_status
+from shipmill.commands.state_watch import Asked as WatchAsked
+from shipmill.commands.state_watch import Config as WatchConfig
+from shipmill.commands.state_watch import GateRead, GateReadFailed, Watched
+from shipmill.domain.gate.watch_facts import WatchRefused
 from shipmill.domain.gate.watch_row import made
 from shipmill.errors import ReleaseError
 from shipmill.gate import StateRead, WatchState, skills_dir, state_failed, watch_command
-from shipmill.roles import GATE_MAINTAINER
 from shipmill.walk import Changes
 
 from . import watch_out
+from .test_s169_status import Ran, Reads, shipmill
+from .test_s169_status import checkout as released
+from .test_s169_status import host as new_host
 
 NOW = dt.datetime(2026, 10, 27, 12, 0, tzinfo=dt.UTC)
 CHANGES = Changes("x", known={"default_branch": "main", "held": False, "prs": [], "incidents": [], "runs": []})
@@ -77,56 +83,54 @@ def checkout(root: Path, origin: str = f"git@github.com:{REPO}.git") -> Path:
 
 
 HOST = "octocat"  # the host's gh login, the maintainer of a config without [agents.roles] (spec 036)
-ROLES = ["--role", f"maintainer={HOST}"]
+FAILED_ROW = {"state": "BOT_FAILED", "subject": REPO, "detail": "release.yml failed", "agent": True, "fix": "rerun"}
+PUBLISHED_ROW = {"state": "PUBLISHED", "subject": "v1.2.0", "detail": "on PyPI", "agent": False, "fix": None}
 
 
-def status(root: Path, script: Script, *extra: str, env: Mapping[str, str] = PLAIN_GIT) -> int:
-    """Spec 008's report: --rows for its table (spec 009's picture is the default now), its git
-    run with env over this process's environment"""
-    shown = extra if "--json" in extra else ("--rows", *extra)
-    return main(["--repo", str(root), "status", *shown], state=script, login=lambda: HOST, git_env=env)
+def status(root: Path, reads: Reads, *extra: str, **host: Any) -> Ran:
+    """Spec 008's report: --rows for the watch's rows (spec 009's picture is the default now), its git run
+    with PLAIN_GIT over this process's environment"""
+    shown = extra if {"--json", "--text", "--rows"} & set(extra) else ("--rows", "--text", *extra)
+    given = new_host(root.parent, reads, **{"login": lambda: HOST, "git_env": PLAIN_GIT, **host})
+    return shipmill(given, "--repo", str(root), "status", *shown)
 
 
 def test_s008_1_the_default_repo_is_origins_with_the_checkouts_top_level(tmp_path: Path) -> None:
-    root = checkout(tmp_path / "repo")
+    root = released(tmp_path / "repo")
     (root / "src").mkdir()
-    script = Script()
-    assert status(root / "src", script) == 0
-    assert script.seen == [[sys.executable, str(SCRIPT), REPO, "--repo-dir", str(root), "--text", *ROLES]]
+    reads = Reads()
+    assert status(root / "src", reads).code == 1
+    (asked,) = reads.asked
+    assert (asked.repo, asked.role) == (REPO, (f"maintainer={HOST}",))
 
 
 def test_1314_status_passes_the_gates_maintainer_without_reading_the_host_login(tmp_path: Path) -> None:
-    root = checkout(tmp_path / "repo")
-    script = Script()
+    root = released(tmp_path / "repo")
+    reads = Reads()
 
     def unreadable() -> str:
         raise ReleaseError("gh api user -q .login exited 1: HTTP 403")
 
-    environ = {GATE_MAINTAINER: "monalisa"}
-    called = main(
-        ["--repo", str(root), "status", "--rows"], state=script, login=unreadable, environ=environ, git_env=PLAIN_GIT
-    )
-    assert called == 0
-    roles = ["--role", "maintainer=monalisa"]
-    assert script.seen == [[sys.executable, str(SCRIPT), REPO, "--repo-dir", str(root), "--text", *roles]]
+    assert status(root, reads, login=unreadable, maintainer="monalisa").code == 1
+    assert reads.asked[0].role == ("maintainer=monalisa",)
 
 
 def test_s008_2_an_origin_off_github_asks_for_the_repo(tmp_path: Path) -> None:
     root = checkout(tmp_path / "repo", "https://gitlab.com/acme/web.git")
-    script = Script()
-    with pytest.raises(ReleaseError, match=r"origin isn't a GitHub repo; name the repo"):
-        status(root, script)
-    assert script.seen == []
+    reads = Reads()
+    ran = status(root, reads)
+    assert ran.code == 2 and "origin isn't a GitHub repo; name the repo" in ran.out
+    assert reads.asked == []
 
 
 def test_s008_3_a_named_repo_must_be_the_checkouts_origin(tmp_path: Path, env: Mapping[str, str] = PLAIN_GIT) -> None:
-    root = checkout(tmp_path / "repo")
-    script = Script()
-    with pytest.raises(ReleaseError, match=r"origin is git@github\.com:acme/web\.git, not acme/api"):
-        status(root, script, "acme/api", env=env)
-    assert script.seen == []
-    assert status(root, script, REPO, env=env) == 0
-    assert script.seen[0][2] == REPO
+    root = released(tmp_path / "repo")
+    reads = Reads()
+    ran = status(root, reads, "acme/api", git_env=env)
+    assert ran.code == 2 and "origin is git@github.com:acme/web.git, not acme/api" in ran.out
+    assert reads.asked == []
+    assert status(root, reads, REPO, git_env=env).code == 1
+    assert reads.asked[0].repo == REPO
 
 
 def gate_rewrite(tmp_path: Path) -> dict[str, str]:
@@ -144,68 +148,107 @@ def global_rewrite(tmp_path: Path) -> dict[str, str]:
 @pytest.mark.parametrize("host", [gate_rewrite, global_rewrite])
 def test_s008_3_holds_under_the_hosts_url_rewrite(tmp_path: Path, host: Callable[[Path], dict[str, str]]) -> None:
     # #833: the host's rewrite really reaches git, and PLAIN_GIT over it keeps it from status
-    root = checkout(tmp_path / "repo")
+    root = released(tmp_path / "repo")
     hosts = host(tmp_path)
     rewritten = git("-C", str(root), "remote", "get-url", "origin", env=hosts)
     assert rewritten == f"https://github.com/{REPO}.git\n"
-    # the git_env main is given is status's git's: under the rewrite alone the message follows it
-    with pytest.raises(ReleaseError, match=r"origin is https://github\.com/acme/web\.git, not acme/api"):
-        status(root, Script(), "acme/api", env=hosts)
+    # the git_env status is given is its git's: under the rewrite alone the message follows it
+    ran = status(root, Reads(), "acme/api", git_env=hosts)
+    assert ran.code == 2 and "origin is https://github.com/acme/web.git, not acme/api" in ran.out
     (tmp_path / "plain").mkdir()
     test_s008_3_a_named_repo_must_be_the_checkouts_origin(tmp_path / "plain", {**hosts, **PLAIN_GIT})
 
 
-def test_s008_4_the_table_and_the_json_lines_are_printed_unchanged(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    root = checkout(tmp_path / "repo")
-    assert status(root, Script()) == 0
-    assert capsys.readouterr().out == TABLE
-    script = Script(stdout=ROW)
-    assert status(root, script, "--json") == 0
-    out = capsys.readouterr().out
-    assert out.startswith(ROW)  # spec 040 adds one line after them, the AUTONOMY one (S-040-10)
-    assert json.loads(out.removeprefix(ROW))["state"] == "AUTONOMY"
-    assert script.seen[0][-3:] == ["--json", *ROLES]
+def test_s008_4_the_rows_print_as_the_watch_prints_them(tmp_path: Path) -> None:
+    """--rows prints the watch's rows as `state watch` prints them, its text on a terminal or with --text
+    and one object off one; the picture's JSON is one object too (spec 169, slice 20)"""
+    root = released(tmp_path / "repo")
+    rows = (FAILED_ROW, PUBLISHED_ROW)
+    table = status(root, Reads(rows))
+    states = [line.split()[0] for line in table.out.splitlines() if not line.startswith(" ")]
+    assert states == ["BOT_FAILED", "PUBLISHED"]
+    answer = status(root, Reads(rows), "--rows").answer
+    assert answer["rows"] == list(rows) and answer["action"] is True
+    picture = status(root, Reads(rows), "--json").answer
+    assert picture["verdict"] == "STUCK" and picture["rows"][:2] == list(rows)
 
 
-def test_s008_5_the_scripts_answer_is_the_exit_code(tmp_path: Path) -> None:
-    root = checkout(tmp_path / "repo")
-    assert status(root, Script(code=1)) == 1
-    assert status(root, Script(code=0)) == 0
+def test_s008_5_a_row_that_needs_action_is_the_exit_code(tmp_path: Path) -> None:
+    root = released(tmp_path / "repo")
+    assert status(root, Reads((FAILED_ROW,))).code == 1
+    assert status(root, Reads((PUBLISHED_ROW,))).code == 0
 
 
 def test_a_gate_without_an_app_makes_status_exit_1(tmp_path: Path) -> None:
-    # #204, D-19: watch_state.py exits 1 on any ACTION row, GATE_NO_APP among them, and status passes it on
+    # #204, D-19: the watch's GATE_NO_APP is an action row, and status exits 1 on it
     ws = watch_out
     assert "GATE_NO_APP" in ws.ACTION
     (row,) = ws.gate_app_rows({"prompt": '"/github-issue-triage {repo}"'})
-    root = checkout(tmp_path / "repo")
-    assert status(root, Script(code=1, stdout=row.text() + "\n")) == 1
+    root = released(tmp_path / "repo")
+    assert status(root, Reads((row.json(),))).code == 1
 
 
-@pytest.mark.parametrize(("code", "stdout"), [(2, ""), (2, TABLE), (3, ""), (1, ""), (1, "\n")])
-def test_s008_6_a_failed_script_exits_2_with_its_stderr(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], code: int, stdout: str
-) -> None:
-    root = checkout(tmp_path / "repo")
-    assert status(root, Script(code=code, stdout=stdout, stderr="error: gh repo view...: auth\n")) == 2
-    out, err = capsys.readouterr()
-    assert out == ""
-    assert err == f"error: gh repo view...: auth\nshipmill: watch_state.py failed (exit {code})\n"
+@dataclass
+class Failing(Reads):
+    """The watch's read, failing as given"""
+
+    error: Exception = field(default_factory=lambda: WatchRefused("gh repo view...: auth"))
+
+    def watch(self, asked: WatchAsked, top: Path, now: dt.datetime, config: WatchConfig | None) -> Watched:
+        if asked.host is None:
+            raise self.error
+        return super().watch(asked, top, now, config)
 
 
-def test_s169_30_a_moved_watchs_crash_is_a_failure_not_a_report(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    # a moved command prints its unexpected failure on stdout and exits 1, the code of a report with an action row
-    refusal = {"code": "INTERNAL", "rule": None, "message": "KeyError: 'number'", "fix": None}
-    crash = json.dumps({"ok": False, "command": "state watch", "refusals": [refusal]}, indent=2) + "\n"
-    root = checkout(tmp_path / "repo")
-    assert status(root, Script(code=1, stdout=crash)) == 2
-    out, err = capsys.readouterr()
-    assert out == ""
-    assert err == "error: KeyError: 'number'\nshipmill: watch_state.py failed (exit 1)\n"
+def test_s008_6_a_watch_that_fails_is_a_refusal_with_exit_2(tmp_path: Path) -> None:
+    root = released(tmp_path / "repo")
+    for extra in ((), ("--json",)):
+        ran = status(root, Failing(), *extra)
+        assert ran.code == 2 and ran.answer["ok"] is False
+        assert "gh repo view...: auth" in ran.answer["refusals"][0]["message"]
+
+
+def test_s169_30_a_moved_watchs_crash_is_a_failure_not_a_report(tmp_path: Path) -> None:
+    # an unexpected failure exits 1, the code of a report with an action row, so a reader reads ok
+    root = released(tmp_path / "repo")
+    ran = status(root, Failing(error=KeyError("number")), "--json")
+    assert ran.code == 1 and ran.answer["ok"] is False
+    assert ran.answer["refusals"][0]["code"] == "INTERNAL" and "KeyError" in ran.err
+
+
+def test_s008_8_the_help_names_status_and_its_exit_1(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit):
+        commands_status.run(["--help"])
+    said = " ".join(capsys.readouterr().out.split())
+    assert "say whether the factory works or is stuck" in said.lower() and "Exit 1 when a row needs action" in said
+
+
+@pytest.mark.parametrize("extra", [(), (REPO,)])
+def test_s008_9_outside_a_checkout_status_says_to_run_it_in_one(tmp_path: Path, extra: tuple[str, ...]) -> None:
+    reads = Reads()
+    ran = status(tmp_path, reads, *extra)
+    assert ran.code == 2
+    assert "is not a git checkout; run status in a checkout of the repo, or pass --repo PATH" in ran.out
+    assert reads.asked == []
+
+
+@dataclass
+class Noted(Reads):
+    """The watch's read, with a note beside its rows"""
+
+    def watch(self, asked: WatchAsked, top: Path, now: dt.datetime, config: WatchConfig | None) -> Watched:
+        found = super().watch(asked, top, now, config)
+        return replace(found, notes=("warning: slow PyPI",)) if asked.host is None else found
+
+
+def test_s008_10_the_watchs_notes_print_with_the_report_and_a_crash_its_traceback(tmp_path: Path) -> None:
+    root = released(tmp_path / "repo")
+    for rows, code in (((PUBLISHED_ROW,), 0), ((FAILED_ROW,), 1)):
+        shown = status(root, Noted(rows), "--text")
+        assert shown.code == code and shown.out.splitlines()[0] == "warning: slow PyPI"
+        assert status(root, Noted(rows), "--json").answer["notes"] == ["warning: slow PyPI"]
+    crashed = status(root, Failing(error=OSError("urlopen error timed out")), "--json")
+    assert crashed.code == 1 and "urlopen error timed out" in crashed.err
 
 
 @pytest.mark.parametrize(
@@ -224,7 +267,8 @@ def test_s169_30_state_failed_reads_ok(code: int, stdout: str, failed: bool) -> 
     assert state_failed(subprocess.CompletedProcess(["watch"], code, stdout, "")) is failed
 
 
-def test_s008_7_the_gate_and_status_share_watch_command(tmp_path: Path) -> None:
+def test_s008_7_the_gate_reads_the_watch_by_watch_command(tmp_path: Path) -> None:
+    """status reads the watch in its process since spec 169 slice 20; the gate's words are watch_command's"""
     root = checkout(tmp_path / "repo")
     base = [sys.executable, str(SCRIPT), REPO, "--repo-dir", str(root)]
     assert watch_command(REPO, root, StateRead()) == [*base, "--json"]
@@ -240,38 +284,6 @@ def test_s008_7_the_gate_and_status_share_watch_command(tmp_path: Path) -> None:
     WatchState(REPO, root, StateRead(), tmp_path / "state", NOW, reader=script.read).sweep(Changes("x"))
     # spec 046: the gate's reads are a tier or the sweep, made in process on the words after the program
     assert script.seen == [[*base[2:], "--json", "--sweep"]]
-
-
-def test_s008_8_the_docstring_names_status_and_its_exit_1() -> None:
-    doc = shipmill.cli.__doc__ or ""
-    assert "\n  status " in doc
-    assert "status found a row that needs\naction" in doc
-
-
-@pytest.mark.parametrize("extra", [(), (REPO,)])
-def test_s008_9_outside_a_checkout_status_says_to_run_it_in_one(tmp_path: Path, extra: tuple[str, ...]) -> None:
-    script = Script()
-    with pytest.raises(
-        ReleaseError, match=r"is not a git checkout; run status in a checkout of the repo, or pass --repo PATH"
-    ):
-        status(tmp_path, script, *extra)
-    assert script.seen == []
-
-
-def test_s008_10_stderr_passes_through_on_0_and_1_and_whole_on_a_failure(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    root = checkout(tmp_path / "repo")
-    for code in (0, 1):
-        assert status(root, Script(code=code, stderr="warning: slow PyPI\n")) == code
-        assert capsys.readouterr() == (TABLE, "warning: slow PyPI\n")
-    trace = (
-        "Traceback (most recent call last):\n"
-        + "  frame\n" * 200
-        + "urllib.error.URLError: <urlopen error timed out>\n"
-    )
-    assert status(root, Script(code=1, stdout="", stderr=trace)) == 2
-    assert capsys.readouterr().err.startswith(trace)
 
 
 def test_s008_11_the_gate_fails_on_a_crashed_script_with_the_end_of_stderr(tmp_path: Path) -> None:

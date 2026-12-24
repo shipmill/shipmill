@@ -266,7 +266,7 @@ def test_s041_15_ship_watch_reports_one_chain_cycle_per_loop_through_another_rep
 
 def test_s041_15_status_and_the_fleet_count_chain_cycle_with_the_chain_rows(fl: ModuleType) -> None:
     fix = "answer which link is wrong and remove it: uv run --no-project python chains.py show o/r#3"
-    found = facts(Row("CHAIN_CYCLE", "o/x#3", "o/x#3 -> a/b#2 -> o/x#3", False, fix))
+    found = facts(Row("CHAIN_CYCLE", "o/x#3", "o/x#3 -> a/b#2 -> o/x#3", False, fix=fix))
     assert report(found).verdict is Verdict.WAITS
     text = lines(found)
     assert text[3:5] == [

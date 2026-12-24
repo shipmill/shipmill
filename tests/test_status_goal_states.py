@@ -13,12 +13,12 @@ from .test_status_picture import REPO, facts
 
 
 def test_2225_an_unreadable_plan_state_row_is_refused() -> None:
-    bad = facts(Row("PLAN_STATE", REPO, "#1 SOMETHING", False, None))
+    bad = facts(Row("PLAN_STATE", REPO, "#1 SOMETHING", False, fix=None))
     with pytest.raises(ReleaseError, match="PLAN_STATE row is unreadable"):
         item_status.answer_dates(bad)
 
 
 def test_2009_an_unreadable_opportunity_state_row_is_refused() -> None:
-    bad = facts(Row("OPPORTUNITY_STATE", REPO, "#1 ACCEPTED_INTO goal=SECRET", False, None))
+    bad = facts(Row("OPPORTUNITY_STATE", REPO, "#1 ACCEPTED_INTO goal=SECRET", False, fix=None))
     with pytest.raises(ReleaseError, match="OPPORTUNITY_STATE row is unreadable"):
         item_status.opportunity_states(bad)

@@ -15,6 +15,7 @@ import pytest
 from shipmill import commands, status
 from shipmill import gh_call as bridge
 from shipmill.commands import entry, state_watch
+from shipmill.commands import status as commands_status
 from shipmill.github import GhCli, Missing
 from shipmill.scripts import failed_tests
 from shipmill.scripts import gh_call as gc_module
@@ -275,4 +276,5 @@ def test_2117_watch_status_and_every_script_share_one_module(gc: ModuleType) -> 
     assert vars(watch)["gh_call"] is gc
     for old in ("GH_TRANSIENT", "GH_CLIENT_ERROR", "GH_PAUSE", "GH_RERUN", "transient", "retried"):
         assert not hasattr(watch, old), old
-    assert not hasattr(status, "GH_TRANSIENT") and vars(status)["gh_call"] is bridge
+    # status reads in its process through the watch's own module since spec 169 slice 20
+    assert not hasattr(status, "GH_TRANSIENT") and vars(commands_status)["gh_call"] is gc

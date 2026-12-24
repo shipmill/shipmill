@@ -13,6 +13,7 @@ import pytest
 
 from shipmill.agents import Mode
 from shipmill.commands import history as command
+from shipmill.domain.items.item import MergeState
 from shipmill.errors import ReleaseError
 from shipmill.gate import (
     DEAD_STREAK,
@@ -494,7 +495,7 @@ def test_s095_8_the_watch_prints_gate_paused_for_a_host_pause(ws: ModuleType, fo
 
 
 def test_s095_8_status_names_the_hosts_pause() -> None:
-    disk = Row("GATE_PAUSED", "disk", "until 2.0 GiB free: no space left on device", False, "free space")
+    disk = Row("GATE_PAUSED", "disk", "until 2.0 GiB free: no space left on device", False, fix="free space")
     text = "\n".join(report(facts(disk)).lines)
     assert "GATE_PAUSED disk until 2.0 GiB free" in text
 
@@ -754,5 +755,5 @@ def test_s095_9_the_watch_and_status_name_an_item_whose_session_never_reached_gi
         f" its sessions get; its calls are in {log}"
     )
     named = Row("GATE_NO_GITHUB", "PRS_OPEN #9", row.detail, False, row.fix)
-    pulls = facts(Row("PRS_OPEN", REPO, "#9", False), named, pulls=[Pull(9, False, "CLEAN", "main")])
+    pulls = facts(Row("PRS_OPEN", REPO, "#9", False), named, pulls=[Pull(9, False, MergeState.CLEAN, "main")])
     assert f"GATE_NO_GITHUB PRS_OPEN #9 {row.detail}" in "\n".join(report(pulls).lines)

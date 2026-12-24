@@ -2023,14 +2023,21 @@ def rows_of(w: Watch) -> tuple[WatchRow, ...]:
     return tuple(watch_tiers.ordered(rows))
 
 
-def read(asked: Asked, root: Path, now: dt.datetime, home: Path | None = None) -> Watched:
-    """The watch asked of the checkout at root, its config read once before any call. home is the home folder
-    the host's rows read, this process's when None (#3136)"""
+type Configured = Callable[[Path], Config | None]
+"""The config a caller read once for the checkout, None for none, in the place of the checkout's own"""
+
+
+def read(
+    asked: Asked, root: Path, now: dt.datetime, home: Path | None = None, configured: Configured | None = None
+) -> Watched:
+    """The watch asked of the checkout at root, its config read once before any call: the checkout's, or
+    --config's, or what configured gives, the config its caller read once: `status` reads it at origin/HEAD
+    (#3237). home is the home folder the host's rows read, this process's when None (#3136)"""
     top = root.resolve()
     if asked.host is not None:
         found = host_rows(asked.host, asked.repo, top, now, host_wide=asked.host_wide, home=home)
         return watched(asked.repo, found)
-    config = config_of(top, asked.config)
+    config = config_of(top, asked.config) if configured is None else configured(top)
     notes: list[str] = []
     if asked.snapshot is not None:  # spec 103: the gate's rows when nothing moved since it read them
         transport = precheck.gh_transport(str(top))

@@ -24,7 +24,7 @@ The rows are the same, each with the keys it had. What changes around them:
 
 | Old test | Held by |
 |---|---|
-| `tests/test_1995_open_by_number.py::test_1995_the_summary_and_queue_read_triage_by_number_and_the_gate_does_not` | `tests/test_1995_open_by_number.py::test_1995_the_summary_and_queue_read_triage_by_number_and_the_gate_does_not` |
+| `tests/test_1995_open_by_number.py::test_1995_the_summary_and_queue_read_triage_by_number_and_the_gate_does_not` | `tests/test_1995_open_by_number.py::test_1995_the_gates_walk_and_the_full_report_read_triage_page_by_page` |
 | `tests/test_2934_review_leftovers.py::test_the_remaining_login_checks_take_any_login_github_serves` | `tests/test_2934_review_leftovers.py::test_the_remaining_login_checks_take_any_login_github_serves` |
 | `tests/test_3076_spec_159_leftovers.py::test_s159_17_the_watchs_window_due_gives_what_it_gave` | `tests/test_3076_spec_159_leftovers.py::test_s159_17_the_watchs_window_due_gives_what_it_gave` |
 | `tests/test_3115_one_policy_reader.py::test_the_watch_reexports_the_moved_reader` | `tests/test_3115_one_policy_reader.py::test_the_watch_reexports_the_moved_reader` |
@@ -435,7 +435,7 @@ The rows are the same, each with the keys it had. What changes around them:
 | `tests/test_roles_wiring.py::test_s036_5_watch_state_passes_its_role_flags_to_triage_state` | `tests/test_roles_wiring.py::test_s036_5_the_watch_has_triage_read_by_its_role_flags` |
 | `tests/test_roles_wiring.py::test_s036_5_watch_state_refuses_role_flags_triage_state_would_refuse` | `tests/test_roles_wiring.py::test_s036_5_watch_state_refuses_role_flags_triage_state_would_refuse` |
 | `tests/test_roles_wiring.py::test_s036_5_status_passes_the_role_flags_to_both_reads` | `tests/test_roles_wiring.py::test_s036_5_status_passes_the_role_flags_to_both_reads` |
-| `tests/test_roles_wiring.py::test_s036_5_read_issues_passes_the_flags_before_the_bot_login` | `tests/test_roles_wiring.py::test_s036_5_read_issues_passes_the_flags_before_the_bot_login` |
+| `tests/test_roles_wiring.py::test_s036_5_read_issues_passes_the_flags_before_the_bot_login` | `tests/test_roles_wiring.py::test_s036_5_status_passes_the_roles_and_the_bot_login_to_the_triage_read` |
 | `tests/test_roles_wiring.py::test_s036_5_status_with_an_unreadable_login_exits_2_before_any_read` | `tests/test_roles_wiring.py::test_s036_5_status_with_an_unreadable_login_exits_2_before_any_read` |
 | `tests/test_roles_wiring.py::test_s036_13_the_watch_counts_assign_due_as_a_triage_action` | `tests/test_roles_wiring.py::test_s036_13_the_watch_counts_assign_due_as_a_triage_action` |
 | `tests/test_roles_wiring.py::test_s036_13_the_watch_lists_a_with_person_items_teams` | `tests/test_roles_wiring.py::test_s036_13_the_watch_lists_a_with_person_items_teams` |
@@ -668,16 +668,16 @@ The rows are the same, each with the keys it had. What changes around them:
 | `tests/test_status.py::test_s008_2_an_origin_off_github_asks_for_the_repo` | `tests/test_status.py::test_s008_2_an_origin_off_github_asks_for_the_repo` |
 | `tests/test_status.py::test_s008_3_a_named_repo_must_be_the_checkouts_origin` | `tests/test_status.py::test_s008_3_a_named_repo_must_be_the_checkouts_origin` |
 | `tests/test_status.py::test_s008_3_holds_under_the_hosts_url_rewrite` | `tests/test_status.py::test_s008_3_holds_under_the_hosts_url_rewrite` |
-| `tests/test_status.py::test_s008_4_the_table_and_the_json_lines_are_printed_unchanged` | `tests/test_status.py::test_s008_4_the_table_and_the_json_lines_are_printed_unchanged` |
-| `tests/test_status.py::test_s008_5_the_scripts_answer_is_the_exit_code` | `tests/test_status.py::test_s008_5_the_scripts_answer_is_the_exit_code` |
+| `tests/test_status.py::test_s008_4_the_table_and_the_json_lines_are_printed_unchanged` | `tests/test_status.py::test_s008_4_the_rows_print_as_the_watch_prints_them` |
+| `tests/test_status.py::test_s008_5_the_scripts_answer_is_the_exit_code` | `tests/test_status.py::test_s008_5_a_row_that_needs_action_is_the_exit_code` |
 | `tests/test_status.py::test_a_gate_without_an_app_makes_status_exit_1` | `tests/test_status.py::test_a_gate_without_an_app_makes_status_exit_1` |
-| `tests/test_status.py::test_s008_6_a_failed_script_exits_2_with_its_stderr` | `tests/test_status.py::test_s008_6_a_failed_script_exits_2_with_its_stderr` |
-| `tests/test_status.py::test_s008_7_the_gate_and_status_share_watch_command` | `tests/test_status.py::test_s008_7_the_gate_and_status_share_watch_command` |
+| `tests/test_status.py::test_s008_6_a_failed_script_exits_2_with_its_stderr` | `tests/test_status.py::test_s008_6_a_watch_that_fails_is_a_refusal_with_exit_2` |
+| `tests/test_status.py::test_s008_7_the_gate_and_status_share_watch_command` | `tests/test_status.py::test_s008_7_the_gate_reads_the_watch_by_watch_command` |
 | `tests/test_status.py::test_s008_9_outside_a_checkout_status_says_to_run_it_in_one` | `tests/test_status.py::test_s008_9_outside_a_checkout_status_says_to_run_it_in_one` |
-| `tests/test_status.py::test_s008_10_stderr_passes_through_on_0_and_1_and_whole_on_a_failure` | `tests/test_status.py::test_s008_10_stderr_passes_through_on_0_and_1_and_whole_on_a_failure` |
+| `tests/test_status.py::test_s008_10_stderr_passes_through_on_0_and_1_and_whole_on_a_failure` | `tests/test_status.py::test_s008_10_the_watchs_notes_print_with_the_report_and_a_crash_its_traceback` |
 | `tests/test_status.py::test_s008_11_the_gate_fails_on_a_crashed_script_with_the_end_of_stderr` | `tests/test_status.py::test_s008_11_the_gate_fails_on_a_crashed_script_with_the_end_of_stderr` |
 | `tests/test_status_autonomy.py::test_s040_10_status_refuses_environments_shipmill_autonomy_refuses` | `tests/test_status_autonomy.py::test_s040_10_status_refuses_environments_shipmill_autonomy_refuses` |
-| `tests/test_status_autonomy.py::test_s040_10_json_carries_the_same_stages_after_watch_states_lines` | `tests/test_status_autonomy.py::test_s040_10_json_carries_the_same_stages_after_watch_states_lines` |
+| `tests/test_status_autonomy.py::test_s040_10_json_carries_the_same_stages_after_watch_states_lines` | `tests/test_status_autonomy.py::test_s040_10_json_carries_every_stage_under_the_hold_its_rows_show` |
 | `tests/test_status_comment_readers.py::test_s090_6_open_hold_on_an_agents_draft_reads_the_same_with_a_status_comment` | `tests/test_status_comment_readers.py::test_s090_6_open_hold_on_an_agents_draft_reads_the_same_with_a_status_comment` |
 | `tests/test_status_comment_readers.py::test_s090_6_watch_states_intake_rows_read_the_same_with_a_status_comment` | `tests/test_status_comment_readers.py::test_s090_6_watch_states_intake_rows_read_the_same_with_a_status_comment` |
 | `tests/test_status_comment_readers.py::test_s090_6_watch_state_reads_a_pull_requests_question_the_same_with_a_status_comment` | `tests/test_status_comment_readers.py::test_s090_6_watch_state_reads_a_pull_requests_question_the_same_with_a_status_comment` |
@@ -691,9 +691,9 @@ The rows are the same, each with the keys it had. What changes around them:
 | `tests/test_status_json_time.py::test_2256_metrics_reads_the_releases_at_once_and_measures_the_same` | `tests/test_status_json_time.py::test_2256_metrics_reads_the_releases_at_once_and_measures_the_same` |
 | `tests/test_status_picture.py::test_s009_14_rows_json_and_the_exit_code_stay_spec_008s` | `tests/test_status_picture.py::test_s009_14_rows_json_and_the_exit_code_stay_spec_008s` |
 | `tests/test_status_picture.py::test_s009_15_with_the_app_the_reads_pass_its_bot_login` | `tests/test_status_picture.py::test_s009_15_with_the_app_the_reads_pass_its_bot_login` |
-| `tests/test_status_picture.py::test_s009_27_rows_and_json_read_the_apps_question_as_answered` | `tests/test_status_picture.py::test_s009_27_rows_and_json_read_the_apps_question_as_answered` |
+| `tests/test_status_picture.py::test_s009_27_rows_and_json_read_the_apps_question_as_answered` | `tests/test_status_picture.py::test_s009_27_rows_reads_with_the_apps_bot_login` |
 | `tests/test_status_picture.py::test_s009_27_without_an_app_id_or_its_key_rows_and_json_read_as_before` | `tests/test_status_picture.py::test_s009_27_without_an_app_id_or_its_key_rows_and_json_read_as_before` |
-| `tests/test_status_picture.py::test_s009_27_a_refused_login_read_warns_and_reads_as_before` | `tests/test_status_picture.py::test_s009_27_a_refused_login_read_warns_and_reads_as_before` |
+| `tests/test_status_picture.py::test_s009_27_a_refused_login_read_warns_and_reads_as_before` | `tests/test_status_picture.py::test_s009_27_a_refused_login_read_says_so_and_reads_as_before` |
 | `tests/test_status_picture.py::test_s009_27_a_failed_app_check_still_reads_with_the_bot_login` | `tests/test_status_picture.py::test_s009_27_a_failed_app_check_still_reads_with_the_bot_login` |
 | `tests/test_status_plan_filed.py::test_1724_the_watch_carries_an_unlinked_filed_plan_report_only` | `tests/test_status_plan_filed.py::test_1724_the_watch_carries_an_unlinked_filed_plan_report_only` |
 | `tests/test_status_plan_filed.py::test_1724_the_plan_filed_row_trusts_a_plan_as_plan_open_does` | `tests/test_status_plan_filed.py::test_1724_the_plan_filed_row_trusts_a_plan_as_plan_open_does` |

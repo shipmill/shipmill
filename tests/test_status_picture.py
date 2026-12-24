@@ -6,18 +6,18 @@ import datetime as dt
 import json
 import plistlib
 import subprocess
-import sys
+from collections.abc import Callable
 from pathlib import Path
-from types import ModuleType
 
 import pytest
 
 from shipmill.agents import AgentsConfig, Mode
-from shipmill.app import Answer, Identity, default_key
+from shipmill.app import Identity, default_key
 from shipmill.autonomy import Autonomy, AutonomyPolicy
-from shipmill.cli import _parser, _status, main
+from shipmill.commands.status import Host, LoginOf
+from shipmill.domain.items.item import MergeState
+from shipmill.domain.items.triage_shown import TriageRow
 from shipmill.errors import ReleaseError
-from shipmill.gate import skills_dir
 from shipmill.launchd import label
 from shipmill.state import triage as triage_names
 from shipmill.status import (
@@ -43,7 +43,9 @@ from shipmill.status import (
 )
 from shipmill.triage_states import ISSUE_BUCKETS, issue_bucket
 from shipmill.triage_states import states as table
-from tests import questions, test_app, threads
+from tests import test_app
+from tests.test_s169_status import Reads, checkout, shipmill
+from tests.test_s169_status import host as new_host
 from tests.triage_out import answering
 
 from . import watch_out
@@ -211,7 +213,7 @@ def test_s009_4_an_app_key_missing_on_this_host_is_not_a_failure(tmp_path: Path)
     "found",
     [
         facts(issues=[Issue(6, "NEEDS_DECISION")]),
-        facts(Row("NEEDS_DECISION", REPO, "#9", False), pulls=[Pull(9, False, "CLEAN", "main")]),
+        facts(Row("NEEDS_DECISION", REPO, "#9", False), pulls=[Pull(9, False, MergeState.CLEAN, "main")]),
         facts(gate=gate(job=job(last="WAITING: session s waits on you: claude attach s"))),
         *(facts(Row(s, "x", "y", False)) for s in ("HOLD", "PROMOTION_DUE", "POSTMORTEM_DUE", "UNTRUSTED")),
         facts(Row("SHIPMILL_OUTDATED", "plugin user", "0.25.0, latest v0.26.0; claude plugin update x", False)),
@@ -310,107 +312,34 @@ def repo_with_release(root: Path, repo: str = REPO) -> Path:
     return root.resolve()
 
 
+FAILED = {"state": "BOT_FAILED", "subject": REPO, "detail": "failed", "agent": True, "fix": "rerun it"}
+PASSED = {"state": "PRS_OPEN", "subject": REPO, "detail": "#8", "agent": False, "fix": None}
+VERSION_ROW = {**VERSION_JSON, "fix": None}  # as the watch's result holds it
+NEW = TriageRow(4, "NEW", "t", "", 2, 1, "agent", "triage")
+
+
 @pytest.mark.parametrize("code", [0, 1])
-def test_s009_14_rows_json_and_the_exit_code_stay_spec_008s(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], code: int
-) -> None:
-    root = repo_with_release(tmp_path / "repo")
-    fake = Fake(code)
-    assert main(["--repo", str(root), "status"], state=fake, login=host) == code
-    out = capsys.readouterr().out
-    assert out.startswith(
-        f"{REPO} (https://github.com/{REPO}): STUCK\n  repo           in sync at v1.0.0, BOT_FAILED {REPO}\n"
-    )
-    assert f"  to triage      #4 https://github.com/{REPO}/issues/4" in out
-    assert main(["--repo", str(root), "status", "--rows"], state=Fake(code), login=host) == code
-    assert capsys.readouterr().out == "BOT_FAILED table\n"
-    rows = Fake(code)
-    assert main(["--repo", str(root), "status", "--json"], state=rows, login=host) == code
-    assert capsys.readouterr().out.startswith('{"state": "BOT_FAILED"')
-    assert len(rows.seen) == 1 and rows.seen[0][1].endswith("watch_state.py")
-    assert any(c[0] == sys.executable and c[1].endswith("triage_state.py") for c in fake.seen)
+def test_s009_14_rows_json_and_the_exit_code_stay_spec_008s(tmp_path: Path, code: int) -> None:
+    """S-169-31: the picture, --rows and --json exit 1 exactly when a row needs action, whatever the verdict"""
+    root = checkout(tmp_path / "repo")
+    rows = (FAILED if code else PASSED, VERSION_ROW)
+    picture = shipmill(new_host(tmp_path, Reads(rows, issues=(NEW,))), "--repo", str(root), "status", "--text")
+    assert picture.code == code
+    heading = "STUCK" if code else "WAITS ON YOU"  # a pull request no gate lands: yours, no action row
+    assert picture.out.startswith(f"{REPO} (https://github.com/{REPO}): {heading}\n  repo           in sync at v1.0.0")
+    assert f"  to triage      #4 https://github.com/{REPO}/issues/4" in picture.out
+    listed = Reads(rows)
+    shown = shipmill(new_host(tmp_path, listed), "--repo", str(root), "status", "--rows", "--text")
+    assert shown.code == code and shown.out.split()[0] == str(rows[0]["state"])
+    assert len(listed.asked) == 1 and listed.triaged == []  # the watch alone
+    read = shipmill(new_host(tmp_path, Reads(rows, issues=(NEW,))), "--repo", str(root), "status", "--json")
+    assert read.code == code and read.answer["rows"][0]["state"] == rows[0]["state"]
 
 
-def test_s009_15_with_the_app_the_reads_pass_its_bot_login(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    repo = test_app.REPO
-    root = repo_with_release(tmp_path / "repo", repo)
-    (root / ".github").mkdir()
-    config = f'[agents]\nprompt = "/t"\napp_id = {test_app.APP_ID}\nmode = "headless"\n'
-    (root / ".github" / "shipmill.toml").write_text(config, encoding="utf-8")
-    home = tmp_path / "home"
-    key = default_key(test_app.APP_ID, home)
-    key.parent.mkdir(parents=True)
-    key.write_text("not a real key\n", encoding="utf-8")
-    key.chmod(0o600)
-    fake = Fake(0)
-    args = _parser().parse_args(["--repo", str(root), "status"])
-    api, signer = test_app.FakeApi(), test_app.FakeSigner()
-    assert _status(root, args, fake, api, signer, home=home, platform="linux", now=NOW, login=host) == 0
-    # the host sections' reads (#745) read no issue, so they pass no bot login
-    reads = [c for c in fake.seen if c[1].endswith(("watch_state.py", "triage_state.py")) and "--host" not in c]
-    assert len(reads) == 2
-    for cmd in reads:
-        assert cmd[-2:] == ["--bot-login", test_app.BOT]
-        assert "--trusted-only" not in cmd
-    assert "  factory        can't check here: no launchd\n" in capsys.readouterr().out
-
-
-TRIAGE_STATE = skills_dir() / "github-issue-triage" / "scripts" / "triage_state.py"
-
-
-def triage_state() -> ModuleType:
-    return triage_names
-
-
-class Asked(Fake):
-    """The reads of one issue the App's bot asked about and the owner answered, classified
-    by triage_state.py as the command's --bot-login has it"""
-
-    def __init__(self) -> None:
-        super().__init__(1)
-        self.ts = triage_state()
-
-    def state(self, cmd: list[str]) -> str:
-        login = cmd[cmd.index("--bot-login") + 1] if "--bot-login" in cmd else None
-        comments = [
-            {"author": {"login": "demo-agent", "__typename": "Bot"}, "authorAssociation": "CONTRIBUTOR"},
-            {"author": {"login": "owner", "__typename": "User"}, "authorAssociation": "OWNER"},
-        ]
-        comments[0]["body"], comments[1]["body"] = questions.question("Which one?", to="owner"), "The first."
-        for comment in comments:
-            comment["createdAt"] = "2026-11-01T10:00:00Z"
-        issue = {
-            "author": {"login": "owner"},
-            "authorAssociation": "OWNER",
-            "labels": {"nodes": [{"name": self.ts.DECISION_LABEL}]},
-            "comments": {"nodes": comments},
-        }
-        # the owner's reply read by the App as a session reads it (spec 160 section 3): it counts
-        # only where the read runs as the App
-        found = self.ts.gated(threads.read_typed(issue, test_app.BOT), login, False)
-        assert found is not None
-        return str(found[0])
-
-    def __call__(self, cmd: list[str]) -> subprocess.CompletedProcess[str]:
-        if "--host" in cmd:  # #745: no issue among the host's sections
-            return super().__call__(cmd)
-        self.seen.append(cmd)
-        if cmd[1].endswith("watch_state.py"):
-            row = {"state": self.state(cmd), "subject": test_app.REPO, "detail": "#6", "agent": False}
-            out = json.dumps(row) + "\n" if "--json" in cmd else f"{row['state']} {test_app.REPO} #6\n"
-            done = subprocess.CompletedProcess(cmd, 1, out, "")
-            return watch_out.answering(done) if "--json" in cmd else done
-        if cmd[1].endswith("triage_state.py"):
-            out = json.dumps({"number": 6, "state": self.state(cmd), "title": "t", "note": ""}) + "\n"
-            return answering(subprocess.CompletedProcess(cmd, 1, out, ""))
-        return super().__call__(cmd)
-
-
-def app_repo(tmp_path: Path, app_id: bool = True, key: bool = True) -> tuple[Path, Path]:
-    root = repo_with_release(tmp_path / "repo", test_app.REPO)
-    (root / ".github").mkdir()
-    config = '[agents]\nprompt = "/t"\nmode = "headless"\n' + (f"app_id = {test_app.APP_ID}\n" if app_id else "")
-    (root / ".github" / "shipmill.toml").write_text(config, encoding="utf-8")
+def app_checkout(tmp_path: Path, app_id: bool = True, key: bool = True) -> tuple[Path, Path]:
+    """A checkout of the App's repo whose config at origin/HEAD names its app_id, and a home with its key"""
+    config = 'name = "demo"\nmode = "off"\n\n[agents]\nprompt = "/t"\nmode = "headless"\n'
+    root = checkout(tmp_path / "repo", config + (f"app_id = {test_app.APP_ID}\n" if app_id else ""), repo=test_app.REPO)
     home = tmp_path / "home"
     if key:
         path = default_key(test_app.APP_ID, home)
@@ -420,52 +349,35 @@ def app_repo(tmp_path: Path, app_id: bool = True, key: bool = True) -> tuple[Pat
     return root, home
 
 
-@pytest.mark.parametrize("flag", ["--rows", "--json"])
-def test_s009_27_rows_and_json_read_the_apps_question_as_answered(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], flag: str
-) -> None:
-    # #311: an App's question and the owner's reply read DECIDED, not NEEDS_DECISION, with one GitHub call
-    root, home = app_repo(tmp_path)
-    api, signer = test_app.FakeApi(), test_app.FakeSigner()
-    reads = Asked()
-    args = _parser().parse_args(["--repo", str(root), "status", flag])
-    assert _status(root, args, reads, api, signer, home=home, platform="linux", now=NOW, login=host) == 1
-    assert reads.seen[0][-2:] == ["--bot-login", test_app.BOT]
-    out = capsys.readouterr().out
-    assert "DECIDED" in out and "NEEDS_DECISION" not in out
-    assert [path for path, _ in api.calls] == ["/app"]
+def app_host(tmp_path: Path, home: Path, reads: Reads, check: Check, login: LoginOf) -> Host:
+    def apps(repo: str, state: Path | None, given: Path) -> tuple[Check, LoginOf]:
+        assert given == home
+        return check, login
+
+    return new_host(tmp_path, reads, home=home, apps=apps)
 
 
-@pytest.mark.parametrize("flag", ["--rows", "--json"])
-@pytest.mark.parametrize(("app_id", "key"), [(False, True), (True, False)])
-def test_s009_27_without_an_app_id_or_its_key_rows_and_json_read_as_before(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], flag: str, app_id: bool, key: bool
-) -> None:
-    root, home = app_repo(tmp_path, app_id=app_id, key=key)
-    api, reads = test_app.FakeApi(), Asked()
-    args = _parser().parse_args(["--repo", str(root), "status", flag])
-    assert _status(root, args, reads, api, test_app.FakeSigner(), home=home, platform="linux", now=NOW, login=host) == 1
-    assert "--bot-login" not in reads.seen[0]
-    assert "NEEDS_DECISION" in capsys.readouterr().out
-    assert api.calls == []
+type Check = Callable[[int, Path], Identity]
 
 
-def test_s009_27_a_refused_login_read_warns_and_reads_as_before(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    root, home = app_repo(tmp_path)
-    reads = Asked()
-    args = _parser().parse_args(["--repo", str(root), "status", "--json"])
-    refused = Refused()
-    assert (
-        _status(root, args, reads, refused, test_app.FakeSigner(), home=home, platform="linux", now=NOW, login=host)
-        == 1
-    )
-    assert "--bot-login" not in reads.seen[0]
-    out, err = capsys.readouterr()
-    assert "NEEDS_DECISION" in out
-    assert err.startswith("shipmill: the App's bot login is unknown, so its questions read unanswered: ")
-    assert "GitHub refused the JWT" in err
+def no_login(app_id: int, key: Path) -> str | None:
+    raise AssertionError("the App check gave the login")
+
+
+def identity(app_id: int, key: Path) -> Identity:
+    return Identity(app_id, test_app.BOT.removesuffix("[bot]"), 99, key)
+
+
+def test_s009_15_with_the_app_the_reads_pass_its_bot_login(tmp_path: Path) -> None:
+    root, home = app_checkout(tmp_path)
+    reads = Reads((PASSED, VERSION_ROW))
+    ran = shipmill(app_host(tmp_path, home, reads, identity, no_login), "--repo", str(root), "status", "--text")
+    assert ran.code == 0
+    report_read, *sections = reads.asked
+    assert report_read.bot_login == test_app.BOT and not report_read.trusted_only
+    assert [s.bot_login for s in sections] == [None, None]  # the host sections read no issue (#745)
+    assert reads.triaged[0].setup.bot_login == test_app.BOT
+    assert "  factory        can't check here: no launchd" in ran.out.splitlines()
 
 
 @pytest.mark.parametrize("job_key", [True, False])
@@ -489,33 +401,89 @@ def test_s009_27_the_login_reads_with_the_key_the_app_check_would_use(tmp_path: 
     assert seen == [passed if job_key else default_key(test_app.APP_ID, home)]
 
 
-class Refused(test_app.FakeApi):
-    """GitHub refusing the App's JWT"""
+def app_repo(tmp_path: Path, app_id: bool = True, key: bool = True) -> tuple[Path, Path]:
+    """The App's repo with its config in the working tree, as factory reads it, and a home with its key"""
+    root = repo_with_release(tmp_path / "repo", test_app.REPO)
+    (root / ".github").mkdir()
+    config = '[agents]\nprompt = "/t"\nmode = "headless"\n' + (f"app_id = {test_app.APP_ID}\n" if app_id else "")
+    (root / ".github" / "shipmill.toml").write_text(config, encoding="utf-8")
+    home = tmp_path / "home"
+    if key:
+        path = default_key(test_app.APP_ID, home)
+        path.parent.mkdir(parents=True)
+        path.write_text("not a real key\n", encoding="utf-8")
+        path.chmod(0o600)
+    return root, home
 
-    def get(self, path: str, token: str | None) -> Answer:
-        self.calls.append((path, token))
-        return Answer(401, '{"message": "Bad credentials"}')
+
+def no_check(app_id: int, key: Path) -> Identity:
+    raise AssertionError("--rows reads no App check")
 
 
-def test_s009_27_a_failed_app_check_still_reads_with_the_bot_login(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+def test_s009_27_rows_reads_with_the_apps_bot_login(tmp_path: Path) -> None:
+    """#311: --rows reads no App check, and still passes the bot's login, read with the App's key, so its
+    questions read answered; the picture and --json take it from the App check"""
+    root, home = app_checkout(tmp_path)
+    reads = Reads()
+    seen: list[Path] = []
+
+    def login(app_id: int, key: Path) -> str:
+        seen.append(key)
+        return test_app.BOT
+
+    host = app_host(tmp_path, home, reads, no_check, login)
+    assert shipmill(host, "--repo", str(root), "status", "--rows").code == 1
+    assert [a.bot_login for a in reads.asked] == [test_app.BOT]
+    assert seen == [default_key(test_app.APP_ID, home)]
+
+
+@pytest.mark.parametrize("flag", ["--rows", "--json"])
+@pytest.mark.parametrize(("app_id", "key"), [(False, True), (True, False)])
+def test_s009_27_without_an_app_id_or_its_key_rows_and_json_read_as_before(
+    tmp_path: Path, flag: str, app_id: bool, key: bool
 ) -> None:
-    # the App isn't installed: the picture shows the failure, and its question still reads answered
-    root, home = app_repo(tmp_path)
-    api, reads = test_app.FakeApi(installed=False), Asked()
-    args = _parser().parse_args(["--repo", str(root), "status"])
-    assert _status(root, args, reads, api, test_app.FakeSigner(), home=home, platform="linux", now=NOW, login=host) == 1
-    # the host sections' reads (#745) read no issue, so they pass no bot login
-    states = [c for c in reads.seen if c[1].endswith(("watch_state.py", "triage_state.py")) and "--host" not in c]
-    assert len(states) == 2
-    for cmd in states:
-        assert cmd[-2:] == ["--bot-login", test_app.BOT]
-    out, err = capsys.readouterr()
-    assert (
-        "  factory        1 problem(s): github app not connected: app demo-agent is not installed on romamo/demo" in out
-    )
-    assert "needs decision" not in out
-    assert err == ""
+    root, home = app_checkout(tmp_path, app_id=app_id, key=key)
+    reads = Reads()
+
+    def login(app_id: int, key: Path) -> str:
+        raise AssertionError("no login read without an app_id or its key")
+
+    host = app_host(tmp_path, home, reads, no_check, login)
+    assert shipmill(host, "--repo", str(root), "status", flag).code == 1
+    assert reads.asked[0].bot_login is None
+
+
+def test_s009_27_a_refused_login_read_says_so_and_reads_as_before(tmp_path: Path) -> None:
+    root, home = app_checkout(tmp_path)
+    reads = Reads()
+
+    def login(app_id: int, key: Path) -> str:
+        raise ReleaseError("GitHub refused the JWT: Bad credentials")
+
+    ran = shipmill(app_host(tmp_path, home, reads, no_check, login), "--repo", str(root), "status", "--rows")
+    assert ran.code == 1
+    assert reads.asked[0].bot_login is None
+    (note,) = ran.answer["notes"]
+    assert note.startswith("the App's bot login is unknown, so its questions read unanswered: ")
+    assert "GitHub refused the JWT" in note
+
+
+def test_s009_27_a_failed_app_check_still_reads_with_the_bot_login(tmp_path: Path) -> None:
+    """The App isn't installed: the picture shows the failure, and its questions still read answered"""
+    root, home = app_checkout(tmp_path)
+    reads = Reads((PASSED, VERSION_ROW))
+
+    def check(app_id: int, key: Path) -> Identity:
+        raise ReleaseError(f"app demo-agent is not installed on {test_app.REPO}")
+
+    host = app_host(tmp_path, home, reads, check, lambda app_id, key: test_app.BOT)
+    ran = shipmill(host, "--repo", str(root), "status", "--text")
+    assert ran.code == 0
+    assert reads.asked[0].bot_login == test_app.BOT and reads.triaged[0].setup.bot_login == test_app.BOT
+    assert [s.bot_login for s in reads.asked[1:]] == [None, None]  # the host sections read no issue (#745)
+    factory = "  factory        1 problem(s): github app not connected: app demo-agent is not installed on romamo/demo"
+    assert factory in ran.out
+    assert "needs decision" not in ran.out
 
 
 URL = f"https://github.com/{REPO}"
@@ -633,7 +601,7 @@ def test_s009_17_the_repo_line_names_the_version_and_the_release_problem() -> No
 def test_a_failing_plan_is_stuck_and_named_on_the_repo_line() -> None:
     # #276: watch_state.py reports a failing `shipmill plan` as BOT_PLAN_FAILED and reads on
     fix = "on an up-to-date main: uvx --from t shipmill --repo /work/r plan --event schedule --dry-run"
-    found = facts(Row("BOT_PLAN_FAILED", "release.yml", "shipmill plan failed: shipmill: bad line", False, fix))
+    found = facts(Row("BOT_PLAN_FAILED", "release.yml", "shipmill plan failed: shipmill: bad line", False, fix=fix))
     assert report(found).verdict is Verdict.STUCK
     assert lines(found)[1] == "  repo           in sync at v0.26.0, BOT_PLAN_FAILED release.yml"
     assert lines(found)[2].strip() == f"fix: {fix}"
@@ -656,7 +624,11 @@ def test_s009_18_each_item_has_its_own_link_never_a_search() -> None:
         Issue(11, "BLOCKED"),
         Issue(1, "SUSPECT_CLOSE"),
     ]
-    pulls = [Pull(9, False, "CLEAN", "main"), Pull(8, False, "UNKNOWN", "main"), Pull(7, True, "DRAFT", "main")]
+    pulls = [
+        Pull(9, False, MergeState.CLEAN, "main"),
+        Pull(8, False, MergeState.UNKNOWN, "main"),
+        Pull(7, True, MergeState.DRAFT, "main"),
+    ]
     found = facts(*rows, issues=issues, pulls=pulls)
     text = lines(found)
     assert text[1:14] == [
@@ -679,14 +651,14 @@ def test_s009_18_each_item_has_its_own_link_never_a_search() -> None:
 
 
 def test_s009_18_an_untrusted_pull_request_links_to_the_pull() -> None:
-    found = facts(Row("UNTRUSTED", REPO, "#9", False), pulls=[Pull(9, False, "CLEAN", "main")])
+    found = facts(Row("UNTRUSTED", REPO, "#9", False), pulls=[Pull(9, False, MergeState.CLEAN, "main")])
     assert f"  untrusted      #9 {URL}/pull/9" in lines(found)
 
 
 def test_s009_19_open_issues_and_pull_requests_are_counted_with_the_list_link() -> None:
     found = facts(
         issues=[Issue(5, "NEW"), Issue(4, "TRIAGED"), Issue(1, "SUSPECT_CLOSE")],
-        pulls=[Pull(9, False, "CLEAN", "main")],
+        pulls=[Pull(9, False, MergeState.CLEAN, "main")],
     )
     text = lines(found)
     assert f"  open issues    2 {URL}/issues" in text
@@ -904,7 +876,7 @@ def test_a_person_items_close_to_check_is_listed_with_suspect_close_and_not_open
 def test_a_chain_item_without_a_gate_waits_on_you_with_its_fix() -> None:
     detail = "ready in o/x, whose .github/shipmill.toml has no [agents] table: no gate takes it up, so its chain stalls"
     fix = "set up a gate on o/x (/shipmill:shipmill-setup o/x), or do o/x#3 by hand"
-    found = facts(Row("CHAIN_NO_GATE", "o/x#3", detail, False, fix))
+    found = facts(Row("CHAIN_NO_GATE", "o/x#3", detail, False, fix=fix))
     assert report(found).verdict is Verdict.WAITS
     assert texts(report(found)) == [f"CHAIN_NO_GATE o/x#3: {detail}"]
     text = lines(found)
@@ -917,7 +889,7 @@ def test_a_chain_item_without_a_gate_waits_on_you_with_its_fix() -> None:
 
 def test_a_chain_walk_that_fails_waits_on_you_with_its_fix() -> None:
     fix = f"see why: uv run --no-project python chains.py show --trusted-only {REPO}#4"
-    found = facts(Row("CHAIN_UNREADABLE", REPO, "error: gh api graphql failed", False, fix))
+    found = facts(Row("CHAIN_UNREADABLE", REPO, "error: gh api graphql failed", False, fix=fix))
     assert report(found).verdict is Verdict.WAITS
     text = lines(found)
     assert text[3:5] == [
@@ -950,5 +922,5 @@ def test_s030_15_a_closed_vetoed_issue_says_closed_and_is_not_counted_open() -> 
 
 def test_status_places_every_state_triage_state_acts_on() -> None:
     placed = {s for s in table() if issue_bucket(s) in ISSUE_BUCKETS} | CLOSED_STATES
-    assert placed >= triage_state().ACTION
+    assert placed >= triage_names.ACTION
     assert "WITH_PERSON" in placed

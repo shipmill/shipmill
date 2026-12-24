@@ -3,12 +3,15 @@ call exits 2 naming what to run instead, before any read; no command prints a hi
 dropped command; and `gate --dry-run --walk` is the gate's alone"""
 
 import ast
+import json
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
-from shipmill import cli, cli_command
+from shipmill import cli, cli_command, commands
+from shipmill.commands import entry
 
 from . import source_tree
 
@@ -33,10 +36,14 @@ def test_s161_17_a_dropped_command_exits_2_naming_what_to_run_instead(
     argv: list[str], named: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     # tmp_path is no checkout: the refusal comes before any read, git's included
-    assert cli.main(["--repo", str(tmp_path), *argv]) == 2
+    words = ["--repo", str(tmp_path), *argv]
+    found = commands.find(words)
+    assert (entry.execute(found, sys.stdout, sys.stderr) if found is not None else cli.main(words)) == 2
     out, err = capsys.readouterr()
-    assert out == ""
-    assert f"is dropped (spec 161): run `{cli_command()} {named}" in err
+    # `status` moved (spec 169 slice 20): its refusal is the object on stdout; `queue`'s is the old CLI's line
+    said = json.loads(out)["refusals"][0]["message"] if argv[0] == "status" else err
+    assert (out == "") is (argv[0] != "status")
+    assert f"is dropped (spec 161): run `{cli_command()} {named}" in said
 
 
 @pytest.mark.parametrize("given", [["--repo", "{clone}"], ["--repo={clone}"]])
@@ -54,8 +61,9 @@ def test_3086_queue_names_the_checkouts_own_slug(
 
 def test_s161_17_the_dropped_flags_are_in_no_help(capsys: pytest.CaptureFixture[str]) -> None:
     for argv in (["--help"], ["status", "--help"], ["items", "show", "--help"]):
+        found = commands.find(argv)
         with pytest.raises(SystemExit):
-            cli.main(argv)
+            entry.execute(found, sys.stdout, sys.stderr) if found is not None else cli.main(argv)
         shown = capsys.readouterr().out
         assert not any(name in shown for name in ("--item", "--summary", "--compare", "queue "))
 

@@ -373,8 +373,8 @@ def replace_agent(finding: Finding) -> Finding:
 
 def test_s074_8_shipmill_status_lists_both_rows_with_their_fix() -> None:
     rows = (
-        StatusRow("SPEC_DUE", STATUS_REPO, "ACCEPTED #5 #9", True, TRIAGE_FIX),
-        StatusRow("FEEDBACK_DUE", STATUS_REPO, "NEW_FEEDBACK #7", True, INTAKE_FIX),
+        StatusRow("SPEC_DUE", STATUS_REPO, "ACCEPTED #5 #9", True, fix=TRIAGE_FIX),
+        StatusRow("FEEDBACK_DUE", STATUS_REPO, "NEW_FEEDBACK #7", True, fix=INTAKE_FIX),
     )
     text = report(facts(*rows)).text(STATUS_REPO).splitlines()
     spec = next(i for i, t in enumerate(text) if re.match(r"\s+spec due\s+", t))

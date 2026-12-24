@@ -1,6 +1,6 @@
 """Spec 169 section 6 (S-169-21): the codec of the gate's records, whose types are
-`domain.gate.gate_records`: `tick.json`, `ticks.jsonl`, `sessions.jsonl` and `handed.json` in a gate's
-state folder, their names, the keys each holds, and reading and writing them. Lifted from
+`domain.gate.gate_records`: `tick.json`, `ticks.jsonl`, `sessions.jsonl`, `handed.json` and `prune.json`
+in a gate's state folder, their names, the keys each holds, and reading and writing them. Lifted from
 `gate.py`, `gate_files.py`, `walk.py` and `history.py`, which import each name back.
 
 A file keeps the form it had: a gate may run on an older release than the one that wrote the file
@@ -54,6 +54,7 @@ from shipmill.domain.gate.gate_records import (
     NotTaken,
     Phases,
     PrecheckRun,
+    PruneRecord,
     PruneRun,
     Reader,
     ReadsAs,
@@ -107,6 +108,44 @@ def text(value: object, what: str) -> str:
     if not isinstance(value, str):
         raise ValueError(f"{what} must be a string")
     return value
+
+
+# -- prune.json -------------------------------------------------------------------------------------
+
+
+PRUNE = "prune.json"  # the last prune's attempt: when, whether it worked, and since when it fails (spec 045)
+PRUNE_KEYS = {"at", "ok", "error", "failing_since", "removed"}
+
+
+def load_prune(path: Path) -> PruneRecord | None:
+    """prune.json; None before a prune wrote one. A malformed file fails"""
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict) or set(data) != PRUNE_KEYS:
+            raise ValueError(f"expected exactly {', '.join(sorted(PRUNE_KEYS))}")
+        ok, error, since, removed = data["ok"], data["error"], data["failing_since"], data["removed"]
+        if not isinstance(ok, bool):
+            raise ValueError("ok must be true or false")
+        if error is not None and not isinstance(error, str):
+            raise ValueError("error must be a string or null")
+        if not isinstance(removed, int) or isinstance(removed, bool):
+            raise ValueError("removed must be an integer")
+        at = moment(data["at"], "at")
+        return PruneRecord(at, ok, error, None if since is None else moment(since, "failing_since"), removed)
+    except ValueError as exc:  # json.JSONDecodeError is one
+        raise malformed(path, exc) from None
+
+
+def save_prune(path: Path, record: PruneRecord) -> None:
+    """Written to a temporary file and moved into place, so a tick never leaves half a file"""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    since = None if record.failing_since is None else record.failing_since.isoformat()
+    data = {"at": record.at.isoformat(), "ok": record.ok, "error": record.error, "failing_since": since}
+    temp = path.with_name(f".{path.name}.tmp")
+    temp.write_text(json.dumps(data | {"removed": record.removed}, indent=2) + "\n", encoding="utf-8")
+    os.replace(temp, path)
 
 
 # -- handed.json ------------------------------------------------------------------------------------

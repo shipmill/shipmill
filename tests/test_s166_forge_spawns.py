@@ -34,9 +34,8 @@ from .test_app_gh import Host, Runner, checkout
 from .test_app_token import FAKE_GH, executable
 from .test_component_read import COMPONENT, ReadApi
 from .test_github_budget import APP, FakeClock
-from .test_read_as_app import Reads, api, argv, home, repo
+from .test_read_as_app import Reads, api, cli, home, repo
 from .test_s155_gh_call_path import BAD_GATEWAY, SECONDARY, Gh, calls_env, fake_gh, lines, seeded
-from .test_status_picture import host as person
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src" / "shipmill"
@@ -175,6 +174,7 @@ SITES = {
     ("scripts/suite_lock.py", "run"): "the test suite",
     ("scripts/test_proof.py", "run_on"): "the test command",
     ("commands/state_watch.py", "spawn"): "a child script, whose gh calls go through gh_call",
+    ("commands/status.py", "host_run"): "launchctl and sysctl, with this process's own environment (S-112-17)",
     ("store/watch_checkout.py", "git_bytes"): "git",
 }
 
@@ -277,7 +277,7 @@ def test_s155_3_a_persons_read_command_names_the_apps_bucket_and_its_lines_are_t
     read token, so a read forge.call runs in process writes its line on the App's bucket"""
     root = repo(tmp_path)
     reads = Reads()
-    main(argv(root, ("status",)), read_runner=reads, api=api(), signer=FakeSigner(), home=home(tmp_path), login=person)
+    cli(root, ("status",), reads, api(), home(tmp_path))
     bucket = Bucket.app(APP_ID, "romamo").name
     found = [env for env in reads.github() if env is not None and "GH_TOKEN" in env]
     assert found and all(env[BUCKET_ENV] == bucket for env in found)

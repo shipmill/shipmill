@@ -11,17 +11,30 @@ import re
 import stat
 import subprocess
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
+from shipmill import commands
 from shipmill.agent_marker import marked
-from shipmill.app import TICK_CACHE, Answer
+from shipmill.app import TICK_CACHE, Answer, Identity
 from shipmill.cli import main
+from shipmill.commands import entry, status
+from shipmill.commands.state_triage import Asked as TriageAsked
+from shipmill.commands.state_triage import Triage
+from shipmill.commands.state_watch import Asked as WatchAsked
+from shipmill.commands.state_watch import Config as WatchConfig
+from shipmill.commands.state_watch import Watched
+from shipmill.commands.status import LoginOf
+from shipmill.forge import gh_call, person_reads
+from shipmill.forge.person_reads import PersonReads
 from shipmill.gate import state_dir
 from shipmill.gitrepo import Git
+from shipmill.store.origin_head import state_folder
 
 from . import writes as wt
 from .conftest import guarded_home
@@ -29,8 +42,10 @@ from .test_answer import QUESTION, at
 from .test_app import APP_ID, BOT, BOT_PATH, REPO, FakeSigner
 from .test_app_gh import WITH_APP, Host, checkout
 from .test_app_token import FAKE_GH, MintApi, executable
-from .test_status_item import Fake
-from .test_status_picture import host, repo_with_release
+from .test_s169_status import NEEDED
+from .test_s169_status import Reads as StatusReads
+from .test_s169_status import checkout as status_checkout
+from .test_s169_status import host as status_host
 from .test_tick_read import TICK, TickApi
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -41,18 +56,6 @@ FORMS: tuple[tuple[str, ...], ...] = (
     ("status", "--rows"),
     ("status", "--json"),
 )
-
-
-class SummaryFake(Fake):
-    """Fake's picture, plus the default branch's history, whose newest commit came in by #8"""
-
-    def __call__(self, cmd: list[str]) -> subprocess.CompletedProcess[str]:
-        if cmd[:3] == ["gh", "api", "graphql"] and "defaultBranchRef" in cmd[4]:
-            nodes = [{"associatedPullRequests": {"nodes": [{"number": 8, "mergedAt": "2026-11-25T11:00:00Z"}]}}]
-            data = {"data": {"repository": {"defaultBranchRef": {"target": {"history": {"nodes": nodes}}}}}}
-            self.seen.append(cmd)
-            return subprocess.CompletedProcess(cmd, 0, json.dumps(data), "")
-        return super().__call__(cmd)
 
 
 class ReadApi(TickApi):
@@ -70,30 +73,40 @@ def api(**changes: object) -> ReadApi:
 
 
 @dataclass
-class Reads:
-    """Each command a read command runs, with its environment, answered by the picture's fakes"""
+class Reads(StatusReads):
+    """Each read status makes in its process (the watch, its host sections, triage) and each gh call,
+    with the environment its children run with: the read token's, or None for this process's own"""
 
     runs: list[tuple[list[str], dict[str, str] | None]] = field(default_factory=list)
-    fake: SummaryFake = field(default_factory=SummaryFake)
 
-    def __call__(
-        self, cmd: list[str], cwd: Path | None, env: Mapping[str, str] | None
-    ) -> subprocess.CompletedProcess[str]:
-        self.runs.append((list(cmd), None if env is None else dict(env)))
-        return self.fake(cmd)
+    def placed(self, cmd: list[str]) -> None:
+        env = gh_call.placed(None)
+        self.runs.append((cmd, None if env is None else dict(env)))
+
+    def watch(self, asked: WatchAsked, top: Path, now: dt.datetime, config: WatchConfig | None) -> Watched:
+        self.placed(["state", "watch"])
+        return super().watch(asked, top, now, config)
+
+    def triage(self, asked: TriageAsked, top: Path, now: dt.datetime) -> Triage:
+        self.placed(["state", "triage"])
+        return super().triage(asked, top, now)
+
+    def answer(self, cmd: list[str]) -> subprocess.CompletedProcess[str]:
+        self.placed(list(cmd))
+        return super().answer(cmd)
 
     def github(self) -> list[dict[str, str] | None]:
-        """The environment of each gh read and script run"""
-        return [env for cmd, env in self.runs if cmd[0] in ("gh", sys.executable)]
+        """The environment of each GitHub read"""
+        return [env for _, env in self.runs]
 
 
 def repo(tmp_path: Path, config: str | None = WITH_APP) -> Path:
     tmp_path.mkdir(parents=True, exist_ok=True)
-    root = repo_with_release(tmp_path / "repo", REPO)
-    if config is not None:
-        (root / ".github").mkdir()
-        (root / ".github" / "shipmill.toml").write_text(config, encoding="utf-8")
-    return root
+    return status_checkout(tmp_path / "repo", None if config is None else NEEDED + config, repo=REPO)
+
+
+def as_app(app_id: int, key: Path) -> Identity:
+    return Identity(app_id, BOT.removesuffix("[bot]"), 99, key)
 
 
 def home(tmp_path: Path, key: bool = True) -> Path:
@@ -112,16 +125,39 @@ def argv(root: Path, form: Sequence[str]) -> list[str]:
     return ["--repo", str(root), *(str(root) if part == "{root}" else part for part in form)]
 
 
-def cli(root: Path, form: Sequence[str], reads: Reads, github: ReadApi, at_home: Path) -> int:
-    return main(
-        argv(root, form),
-        read_runner=reads,
-        api=github,
-        signer=FakeSigner(),
-        home=at_home,
-        environ={"PATH": os.environ.get("PATH", "")},
-        login=host,
-    )
+def cli(
+    root: Path,
+    form: Sequence[str],
+    reads: Reads,
+    github: ReadApi,
+    at_home: Path,
+    environ: Mapping[str, str] | None = None,
+) -> int:
+    """status in form, its reads settled as a person's are (spec 112) with this App, home and environment,
+    its stdout and stderr written to this process's, and its exit code"""
+
+    def settle(top: Path, repo: str) -> PersonReads:
+        given = environ if environ is not None else {"PATH": os.environ.get("PATH", "")}
+        return person_reads.settled(top, repo, state_folder(top), given, at_home, github, FakeSigner())
+
+    def apps(repo: str, state: Path | None, home: Path) -> tuple[Callable[[int, Path], Identity], LoginOf]:
+        return as_app, lambda app_id, key: BOT
+
+    host = status_host(at_home.parent, reads, home=at_home, settle=settle, apps=apps)
+    found = commands.find(argv(root, form))
+    assert found is not None
+    module = SimpleNamespace(HELP=status.HELP, run=lambda words: status.run(words, host))
+    return entry.execute(found, sys.stdout, sys.stderr, load=lambda name: cast(commands.Command, module))
+
+
+def beside_checks(out: str) -> object:
+    """status's answer but this host's checks, whose github app check reads the App's key where the host has
+    it; its text, or its JSON without them"""
+    if not out.startswith("{"):
+        return out
+    found = json.loads(out)
+    found.pop("checks", None)
+    return found
 
 
 def reads_lines(err: str) -> list[str]:
@@ -138,8 +174,8 @@ def test_s112_17_every_gh_read_and_script_gets_the_read_token(
     found = reads.github()
     assert found, "the command ran no read"
     assert all(env is not None and env["GH_TOKEN"] == TOKEN for env in found)
-    # any other process (launchctl, sysctl) never sees it
-    assert all(env is None for cmd, env in reads.runs if cmd[0] not in ("gh", sys.executable))
+    # any other process (launchctl, sysctl) never sees it: each runs with this process's own environment
+    assert status.Host().run is status.host_run
     assert reads_lines(capsys.readouterr().err) == [f"reads as app {APP_ID}"]
 
 
@@ -272,9 +308,9 @@ def test_s112_20_one_reads_as_line_and_the_same_stdout_as_app_as_host_and_withou
     [line] = reads_lines(host_said.err)
     assert line.startswith("reads as host: ") and str(key) in line
     assert all(env is None for _, env in fell_back.runs)
-    assert (as_host, host_said.out) == (as_app, app_said.out)
+    assert (as_host, beside_checks(host_said.out)) == (as_app, beside_checks(app_said.out))
     # the same config without app_id: no reads as line, and no mint
-    (root / ".github" / "shipmill.toml").write_text(NO_APP, encoding="utf-8")
+    root = repo(tmp_path / "plain", NO_APP)  # status reads the config committed at origin/HEAD (#3237)
     github = api()
     plain = Reads()
     cli(root, form, plain, github, home(tmp_path / "plain"))

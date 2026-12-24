@@ -341,7 +341,7 @@ def test_s053_13_the_session_is_handed_the_spec_and_github_issue_triage() -> Non
 def test_s053_13_shipmill_status_lists_it_to_split() -> None:
     # D-55: shipmill status reports the pipeline, so the row has a line of its own there
     path = "docs/specs/001-unsplit.md"
-    row = Row("ISSUES", path, f"{SPEC_UNSPLIT} S-001 Spec 1 ({path}): {SAID}", True, FIX)
+    row = Row("ISSUES", path, f"{SPEC_UNSPLIT} S-001 Spec 1 ({path}): {SAID}", True, fix=FIX)
     shown = report(facts(row)).text(REPO).splitlines()
     at = next(i for i, text in enumerate(shown) if re.fullmatch(rf"\s+to split\s+S-001 {re.escape(path)}", text))
     assert shown[at + 1].split() == ["fix:", *FIX.split()]

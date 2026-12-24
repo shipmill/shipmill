@@ -149,7 +149,7 @@ def test_intake_names_a_plans_openers_association(ist: ModuleType) -> None:
 
 
 def plan_row(detail: str = "#23") -> Row:
-    return Row("PLAN_OPEN", REPO, detail, False, "answer the goal plan")
+    return Row("PLAN_OPEN", REPO, detail, False, fix="answer the goal plan")
 
 
 def test_status_waits_on_you_for_an_open_plan() -> None:

@@ -101,7 +101,7 @@ def test_1824_the_collector_reads_every_kind_of_call() -> None:
 
 @pytest.mark.parametrize("state", sorted(OTHER_ROWS))
 def test_1824_a_row_left_to_other_shows_there(state: str) -> None:
-    text = lines(facts(Row(state, "x", "y", False, "the fix")))
+    text = lines(facts(Row(state, "x", "y", False, fix="the fix")))
     assert any(line.startswith("  other") and f"{state} x y" in line for line in text)
 
 

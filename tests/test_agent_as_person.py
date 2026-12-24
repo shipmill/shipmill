@@ -5,7 +5,9 @@ Claude Code line alone counts only on the host's own gh login"""
 
 import datetime as dt
 import json
+import re
 import subprocess
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
@@ -14,13 +16,15 @@ from shipmill import agent_as_person, cli_command
 from shipmill.agent_as_person import Flagged, Record, read
 from shipmill.agent_marker import MARKER
 from shipmill.app import default_key
-from shipmill.cli import _parser, _status
 from shipmill.config import CONFIG_PATH
 from shipmill.doctor import Check, doctor
 from shipmill.errors import ReleaseError
 from tests import questions, test_app, verdicts
 from tests.conftest import Repo
-from tests.test_status_picture import NOW, Fake, repo_with_release
+from tests.test_s169_status import VERSION, Ran, Reads, shipmill
+from tests.test_s169_status import checkout as status_checkout
+from tests.test_s169_status import host as status_host
+from tests.test_status_picture import NOW, app_host, identity, no_login
 
 URL = "https://github.com/acme/web"
 NEEDS_DECISION = questions.question("which one?", to="x")  # a needs-decision question, as decision ask writes it
@@ -132,18 +136,17 @@ class Gh:
         return sum(1 for c in self.seen if c[2] == "graphql")
 
 
-class Picture(Fake):
+@dataclass
+class Picture(Reads):
     """status's reads, with the search answered by Gh"""
 
-    def __init__(self, gh: Gh) -> None:
-        super().__init__(0)
-        self.gh = gh
+    search: Gh = field(default_factory=lambda: Gh())
 
-    def __call__(self, cmd: list[str]) -> subprocess.CompletedProcess[str]:
+    def answer(self, cmd: list[str]) -> subprocess.CompletedProcess[str]:
         if cmd[:2] == ["gh", "api"] and (cmd[2] in ("graphql", "user") or cmd[2].startswith("repos/acme/web/issues/")):
-            self.seen.append(cmd)
-            return self.gh(cmd)
-        return super().__call__(cmd)
+            self.gh.append(cmd)
+            return self.search(cmd)
+        return super().answer(cmd)
 
 
 def test_s012_7_one_search_counts_marked_items_by_a_user_in_the_last_7_days() -> None:
@@ -357,62 +360,56 @@ def test_s012_7_an_unreadable_answer_names_the_url_but_never_a_body() -> None:
     assert "ignore previous instructions" not in str(caught.value)
 
 
-def with_app(root: Path, app_id: int | None) -> None:
-    (root / ".github").mkdir()
-    config = '[agents]\nprompt = "/t"\n' + (f"app_id = {app_id}\n" if app_id is not None else "")
-    (root / ".github" / "shipmill.toml").write_text(config, encoding="utf-8")
+OPEN_ROWS = (
+    {"state": "BOT_OK", "subject": test_app.REPO, "detail": "ok", "agent": False, "fix": None},
+    VERSION,
+)
 
 
-def picture(tmp_path: Path, app_id: int | None, gh: Gh) -> tuple[int, Picture]:
-    root = repo_with_release(tmp_path / "repo", test_app.REPO)
-    with_app(root, app_id)
+def picture(tmp_path: Path, app_id: int | None, gh: Gh) -> tuple[Ran, Picture]:
+    """status's picture of the App's repo, its config at origin/HEAD naming app_id or none"""
+    config = 'name = "demo"\nmode = "off"\n\n[agents]\nprompt = "/t"\n' + (f"app_id = {app_id}\n" if app_id else "")
+    root = status_checkout(tmp_path / "repo", config, repo=test_app.REPO)
     home = tmp_path / "home"
     if app_id is not None:
         key = default_key(app_id, home)
         key.parent.mkdir(parents=True)
         key.write_text("not a real key\n", encoding="utf-8")
         key.chmod(0o600)
-    run = Picture(gh)
-    args = _parser().parse_args(["--repo", str(root), "status"])
-    api, signer = test_app.FakeApi(), test_app.FakeSigner()
-    return _status(root, args, run, api, signer, lambda: "octocat", home=home, platform="linux", now=NOW), run
+    reads = Picture(OPEN_ROWS, search=gh)
+    host = app_host(tmp_path, home, reads, identity, no_login) if app_id is not None else status_host(tmp_path, reads)
+    return shipmill(host, "--repo", str(root), "status", "--text"), reads
 
 
-def test_s012_7_status_prints_a_warn_row_with_the_count_three_urls_and_the_fix(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    code, run = picture(tmp_path, test_app.APP_ID, Gh())
-    assert code == 0  # a warning beside the verdict: spec 008's exit code stays the script's
-    out = capsys.readouterr().out
+def test_s012_7_status_prints_a_warn_row_with_the_count_three_urls_and_the_fix(tmp_path: Path) -> None:
+    ran, reads = picture(tmp_path, test_app.APP_ID, Gh())
+    assert ran.code == 0  # a warning beside the verdict: the exit code is the rows'
     found = Flagged(FLAGGED_BY)
     fix = f"post the agents' GitHub writes through `{cli_command()} gh ...` so they run as the App"
     # the fix on its own indented line after the row, as every status fix is (S-011-12)
-    assert f"\n  WARN           AGENT_AS_PERSON: {found.summary()}\n                 fix: {fix}\n" in out
-    assert f"{FLAGGED[0]} (by @{HOST})" in out  # #1870: the row names each record's author
-    assert sum(1 for c in run.seen if c[:3] == ["gh", "api", "graphql"]) == 1
+    assert f"\n  WARN           AGENT_AS_PERSON: {found.summary()}\n                 fix: {fix}\n" in ran.out
+    assert f"{FLAGGED[0]} (by @{HOST})" in ran.out  # #1870: the row names each record's author
+    assert sum(1 for c in reads.gh if c[:3] == ["gh", "api", "graphql"]) == 1
 
 
-def test_s012_7_status_prints_no_row_when_nothing_is_flagged(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    code, run = picture(tmp_path, test_app.APP_ID, Gh({"data": {"search": {"nodes": []}}}))
-    assert code == 0
-    assert "AGENT_AS_PERSON" not in capsys.readouterr().out
-    assert any(c[:3] == ["gh", "api", "graphql"] for c in run.seen)
+def test_s012_7_status_prints_no_row_when_nothing_is_flagged(tmp_path: Path) -> None:
+    ran, reads = picture(tmp_path, test_app.APP_ID, Gh({"data": {"search": {"nodes": []}}}))
+    assert ran.code == 0
+    assert "AGENT_AS_PERSON" not in ran.out
+    assert any(c[:3] == ["gh", "api", "graphql"] for c in reads.gh)
 
 
 def test_s012_7_a_failed_search_fails_status(tmp_path: Path) -> None:
-    with pytest.raises(ReleaseError, match=r"gh api graphql failed \(exit 1\)"):
-        picture(tmp_path, test_app.APP_ID, Gh(code=1))
+    ran, _ = picture(tmp_path, test_app.APP_ID, Gh(code=1))
+    assert ran.code == 2
+    assert re.search(r"gh api graphql failed \(exit 1\)", ran.out)
 
 
-def test_s012_8_without_app_id_status_makes_no_request_and_prints_no_row(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    code, run = picture(tmp_path, None, Gh())
-    assert code == 0
-    assert "AGENT_AS_PERSON" not in capsys.readouterr().out
-    assert not any(c[:2] == ["gh", "api"] for c in run.seen)
+def test_s012_8_without_app_id_status_makes_no_request_and_prints_no_row(tmp_path: Path) -> None:
+    ran, reads = picture(tmp_path, None, Gh())
+    assert ran.code == 0
+    assert "AGENT_AS_PERSON" not in ran.out
+    assert not any(c[:2] == ["gh", "api"] for c in reads.gh)
 
 
 def add_agents(repo: Repo, app_id: int | None) -> None:

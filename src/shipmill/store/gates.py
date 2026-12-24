@@ -2,13 +2,25 @@
 same for each gate job launchd runs here. It reads git and the jobs' plists, and imports no gate"""
 
 import subprocess
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from shipmill.claude_token import HOST as TOKEN_FS
+from shipmill.claude_token import (
+    KEY_FLAG,
+    ApiKey,
+    Credential,
+    KeySource,
+    TokenFs,
+    TokenRefused,
+    inspect,
+    job_source,
+)
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import GITHUB_ORIGIN, RepoName
-from shipmill.launchd import gate_repos, loaded, read_job
+from shipmill.launchd import SANDBOX_FLAG, gate_repos, loaded, read_job
+from shipmill.policy.agents import Mode
 from shipmill.store.files import state_folder
 
 type Loaded = Callable[[str], bool]
@@ -81,3 +93,44 @@ def app_login(
 def job_repos(home: Path) -> tuple[RepoName, ...]:
     """The repos of this host's gate jobs, in plist order"""
     return tuple(RepoName(repo) for repo in gate_repos(home))
+
+
+# -- the credential a gate job's sessions read (specs 035 and 100), lifted from `gate` (spec 169, slice 20)
+
+HEADLESS_ONLY = "an API key file bills headless sessions only"
+HEADLESS_ONLY_FIX = f'set [agents] mode = "headless", or drop {KEY_FLAG}'
+NEEDS_SANDBOX = "an API key file needs the sandbox: an unsandboxed session's Bash can read it"
+
+
+def needs_sandbox_fix(repo: str, path: Path) -> str:
+    """S-100-21: the reinstall that gives a key gate's job the sandbox"""
+    return f"reinstall the job with shipmill launchd {repo} {SANDBOX_FLAG} {KEY_FLAG} {path}"
+
+
+def unsandboxed(source: KeySource, repo: str) -> Credential:
+    """Spec 100 (S-100-21, D-144): the key file of a gate run without --sandbox, refused before
+    it is looked at: an unsandboxed session's Bash allowlist (git diff --no-index, gh
+    --body-file, uv run python) can read any file its user can, so only the sandbox's denyRead
+    keeps the key from it. The tick then starts no session and stops none, as for any refused
+    key file"""
+    return Credential(source, None, TokenRefused(source.path, NEEDS_SANDBOX, needs_sandbox_fix(repo, source.path)))
+
+
+def job_credential(
+    args: Sequence[str] | None, home: Path, repo: str, fs: TokenFs = TOKEN_FS, uid: int | None = None
+) -> Credential:
+    """The credential the gate's launchd job reads, as status and doctor show it: its key file
+    refused unopened when the job doesn't pass --sandbox (S-100-23), else inspect's answer for
+    the source the job's arguments name"""
+    source = job_source(args, home)
+    if isinstance(source, KeySource) and (args is None or SANDBOX_FLAG not in args):
+        return unsandboxed(source, repo)
+    return inspect(source, fs, uid)
+
+
+def for_mode(found: Credential, mode: Mode) -> Credential:
+    """S-100-8 as status and doctor read it: a key file the gate reads, on a gate whose [agents]
+    mode is interactive, is refused with the reason and fix headless_only gives the tick"""
+    if isinstance(found.token, ApiKey) and mode is Mode.INTERACTIVE:
+        return Credential(found.source, None, TokenRefused(found.source.path, HEADLESS_ONLY, HEADLESS_ONLY_FIX))
+    return found

@@ -245,7 +245,7 @@ def test_s100_14_gate_paused_reads_until_the_key_changes(ws: ModuleType, tmp_pat
 
 def test_s100_14_status_names_the_keys_pause_as_waiting_on_you() -> None:
     fix = key_rejected_fix(Path("/u/keys/console-key"))
-    paused = Row("GATE_PAUSED", "auth", "until the key changes: its key was refused for session s0", False, fix)
+    paused = Row("GATE_PAUSED", "auth", "until the key changes: its key was refused for session s0", False, fix=fix)
     text = "\n".join(report(facts(paused)).lines)
     assert "GATE_PAUSED auth until the key changes" in text and fix in text
 

@@ -8,6 +8,7 @@ one of another release reads as that release said, and is never refused for a ru
 Its `json()` is the line `state watch --json` prints.
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from shipmill.domain.gate.start_record import Start, start_json
@@ -175,6 +176,17 @@ class WatchRow:
 
     def text(self) -> str:
         return row_text(self.state, self.subject, self.detail, self.fix)
+
+    @classmethod
+    def of(cls, found: Mapping[str, object]) -> WatchRow:
+        """The row a result's `json()` gave, read back in the process that made it (`status` reads
+        `state watch`'s result so, spec 169 slice 20): its state, subject, detail, agent, fix and
+        heads; expedite, impact and start, which only the gate's walk reads, are left out"""
+        fix, heads = found.get("fix"), found.get("heads") or {}
+        if (fix is not None and not isinstance(fix, str)) or not isinstance(heads, Mapping):
+            raise ValueError(f"no row as json() gives one: {dict(found)!r}")
+        shas = tuple((int(number), str(sha)) for number, sha in heads.items())
+        return cls(str(found["state"]), str(found["subject"]), str(found["detail"]), found["agent"] is True, shas, fix)
 
     def json(self) -> dict[str, object]:
         """Its line as `state watch --json` prints it: heads, expedite, impact and start only on a

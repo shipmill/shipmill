@@ -4,13 +4,13 @@ walk and by `items show`. Spec 094's records went with `status --item`, `status 
 
 import re
 
+from shipmill.domain.gate.triage_line import TriageIssue as Issue
 from shipmill.item_status import (
     WAIT,
 )
 from shipmill.model import (
     ItemRef,
 )
-from shipmill.triage_line import Issue
 
 LINKED_STATES = frozenset({"IN_PROGRESS", "AGENT_DRAFT", "AGENT_DRAFT_HELD"})  # its open pull requests, as --item reads
 OPEN_PULL = re.compile(r"(?<![\w/])#(\d+):(?:open|draft)\b")

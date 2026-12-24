@@ -283,7 +283,7 @@ def test_s039_6_doctor_warns_under_plugin_and_keeps_its_exit_code(ws: ModuleType
 def test_s039_6_status_lists_it_as_waiting_on_you_with_its_fix(ws: ModuleType) -> None:
     plugins = [install("user", "0.82.0"), install("project", "0.25.0", REPO)]
     (row,) = [r for r in ws.plugin_rows(plugins, None, "v0.82.0", [REPO], [GATE]) if r.state == "PLUGIN_SHADOWING"]
-    found = facts(status.Row(row.state, row.subject, row.detail, False, row.fix))
+    found = facts(status.Row(row.state, row.subject, row.detail, False, fix=row.fix))
     done = status.report(found)
     assert done.verdict is status.Verdict.WAITS
     assert any(r.fix == clean(ws) for r in done.reasons)

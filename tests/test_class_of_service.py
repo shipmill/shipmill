@@ -248,10 +248,10 @@ def class_rows(ws: ModuleType) -> list[Any]:
 
 
 def test_s070_13_the_class_rows_wait_on_the_maintainer_in_shipmill_status(ws: ModuleType) -> None:
-    rows = [Row(r.state, r.subject, r.detail, r.json()["agent"], r.fix) for r in class_rows(ws)]
+    rows = [Row(r.state, r.subject, r.detail, r.json()["agent"] is True, fix=r.fix) for r in class_rows(ws)]
     found = report(facts(*rows))
     assert found.verdict is Verdict.WAITS
-    assert [(r.text, r.fix) for r in found.reasons] == [(r.text(), r.fix) for r in rows]
+    assert [(r.text, r.fix) for r in found.reasons] == [(f"{r.state} {r.subject}: {r.detail}", r.fix) for r in rows]
     text = lines(facts(*rows))
     assert text[0].endswith(": WAITS ON YOU")
     assert (

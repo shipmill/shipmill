@@ -11,13 +11,10 @@ from typing import Any
 
 import pytest
 
-from shipmill.cli import main
 from shipmill.commands import script_fleet_queue, state_triage
-from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items.item_rules import STATE_ROWS
 from shipmill.scripts import gh_call
 from shipmill.state import triage
-from shipmill.status import read_issues
 
 from . import verdicts
 from .in_process import GhFailed, gh_answering, triage_run
@@ -25,8 +22,10 @@ from .moved_commands import Ran, command, ran
 from .moved_commands import refusal as refused
 from .test_direction_ids_revisit import DIRECTION, run_script
 from .test_fleet_queue import FakeGh
-from .test_status_picture import Fake as Reads
-from .test_status_picture import host, repo_with_release
+from .test_s169_status import Reads as StatusReads
+from .test_s169_status import checkout as status_checkout
+from .test_s169_status import host as status_host
+from .test_s169_status import shipmill
 from .test_triage_state import commit_closed, first_page, hand_closed, open_issue
 
 Execute = Callable[[list[str]], subprocess.CompletedProcess[str]]
@@ -185,12 +184,6 @@ def printing(out: str) -> Callable[..., subprocess.CompletedProcess[str]]:
     return lambda cmd, *rest, **how: subprocess.CompletedProcess(list(cmd), 0, out, "")
 
 
-@pytest.mark.parametrize("out", UNREADABLE.values(), ids=UNREADABLE)
-def test_s169_19_status_refuses_an_answer_it_cant_read(out: str) -> None:
-    with pytest.raises(ShipmillError, match=r"triage_state\.py failed"):
-        read_issues("o/r", printing(out), None)
-
-
 def fleet_queue(tmp_path: Path, runner: Callable[..., subprocess.CompletedProcess[str]]) -> tuple[int, dict[str, Any]]:
     """`script fleet queue` over o/r alone: its exit and its object"""
     path = tmp_path / "fleet.toml"
@@ -219,8 +212,7 @@ def test_s169_19_no_other_module_runs_the_command() -> None:
     assert found - {"commands/__init__.py"} == {
         "forge/fleet_reads.py",
         "state/triage.py",
-        "status.py",
-    }
+    }  # status reads it in its process since spec 169 slice 20
 
 
 CLEAN = 'name = "demo"\nmode = "off"\n'
@@ -292,32 +284,15 @@ def test_s169_19_the_fleet_queue_hands_the_clones_config_to_the_triage_read(tmp_
     assert given == Path(clone[4], ".github", "shipmill.toml")
 
 
-def test_s169_19_status_has_the_triage_read_the_config_of_the_repo_it_was_given(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """`shipmill --repo X status` run in Y: the read runs in Y, whose own config says nothing of X"""
+def test_s169_19_status_has_the_triage_read_the_config_of_the_repo_it_was_given(tmp_path: Path) -> None:
+    """`shipmill --repo X status` run in Y: the read is of X, in this process (spec 169 slice 20), whose
+    config is X's at origin/HEAD, whatever Y's says"""
     folder, _ = two_configs(tmp_path, STALE, CLEAN)
-    root = repo_with_release(tmp_path / "repo")
-    (root / ".github").mkdir()
-    (root / ".github" / "shipmill.toml").write_text(CLEAN, encoding="utf-8")
-    fake = Reads(0)
-
-    def runner(cmd: list[str]) -> subprocess.CompletedProcess[str]:
-        if not cmd[1].endswith("triage_state.py"):
-            return fake(cmd)
-        with gh_call.executing(answering_page([open_issue(4)])):
-            done = ran("state", "triage", "--repo", str(folder), *cmd[2:])
-        return subprocess.CompletedProcess(cmd, done.code, done.out, done.err)
-
-    assert main(["--repo", str(root), "status"], state=runner, login=host) in (0, 1)
-    assert "to triage      #4" in capsys.readouterr().out
-
-
-@pytest.mark.parametrize("row", ['{"number": "x", "state": "NEW"}', '{"number": true, "state": "NEW"}', "7"])
-def test_s169_19_a_row_whose_number_is_none_is_refused(row: str) -> None:
-    out = f'{{"ok": true, "rows": [{row}], "room": null, "notes": []}}'
-    with pytest.raises(ShipmillError, match=r"triage_state\.py failed"):
-        read_issues("o/r", printing(out), None)
+    root = status_checkout(tmp_path / "repo", config=CLEAN)
+    reads = StatusReads()
+    ran_ = shipmill(status_host(tmp_path, reads), "--repo", str(root), "status", "--json")
+    assert ran_.code in (0, 1)
+    assert [top for top, _ in reads.roots] == [root] and folder != root
 
 
 @pytest.mark.parametrize("refusals", ['["no"]', '"no"', '[{"code": "X"}]'])

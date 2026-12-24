@@ -846,6 +846,44 @@ class PruneRun:
 
 
 @dataclass(frozen=True, slots=True)
+class PruneRecord:
+    """prune.json: the last attempt, when it started, whether it worked and its error, since
+    when the current run of failures fails (None after a success), and how many it removed.
+    Lifted from `gate` (spec 169, slice 20), so `status` reads it without the gate"""
+
+    at: dt.datetime
+    ok: bool
+    error: str | None
+    failing_since: dt.datetime | None
+    removed: int
+
+    def __post_init__(self) -> None:
+        if self.ok != (self.error is None) or self.ok != (self.failing_since is None):
+            raise ValueError("ok must go with no error and no failing_since, a failure with both")
+        if self.removed < 0:
+            raise ValueError("removed must not be negative")
+
+
+def minutes_between(start: dt.datetime, end: dt.datetime) -> int:
+    """Whole minutes from start to end, never below 0"""
+    return max(0, int((end - start).total_seconds() // 60))
+
+
+def upgrade_fix(repo: str) -> str:
+    """What to do when GitHub refused the App's upgrade issue, as upgrades._named gives it"""
+    return f"grant the gate's GitHub App `issues: write` on {repo} in its settings, then accept it on its installation"
+
+
+HOLDS_ON_MAINTAINER = "every handed item waits on the maintainer"  # #2602: status reads this part
+# S-095-9: the fix of a dead session that never reached GitHub, as the gate writes it and status reads
+# it back, a pattern's text, which each of them compiles
+NO_GITHUB_SHAPE = (
+    r"allow gh and uvx shipmill gh in the gate's allowlist and \[agents\.sandbox\], or fix the GitHub token"
+    r" its sessions get; its calls are in \S+\.log"
+)
+
+
+@dataclass(frozen=True, slots=True)
 class SandboxRefused:
     """S-087-14: what the sandbox refused in a sandboxed session, read from its log on the
     first tick after it ended: how many of its Bash calls the sandbox refused, and the first
@@ -960,6 +998,11 @@ class Refused(Protocol):
     @property
     def named(self) -> str: ...
     def record(self) -> dict[str, str]: ...
+
+
+def refused_suffix(refusals: Iterable[Refused]) -> str:
+    """What a tick's decision line ends with, one `; refused: <key> (spec NNN)` per refusal (S-052-10)"""
+    return "".join(f"; refused: {r.named}" for r in refusals)
 
 
 @dataclass(frozen=True, slots=True)

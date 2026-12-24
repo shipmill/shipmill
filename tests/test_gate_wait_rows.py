@@ -113,7 +113,7 @@ def test_s089_13_each_hand_in_backoff_is_a_gate_retry_row_soonest_first(ws: Modu
 
 
 def test_s089_13_shipmill_status_prints_both_rows_with_the_pauses_fix() -> None:
-    paused = Row("GATE_PAUSED", "auth", "until the token changes: its token was refused for session s0", False, "x")
+    paused = Row("GATE_PAUSED", "auth", "until the token changes: its token was refused for session s0", False, fix="x")
     retry = Row("GATE_RETRY", "PRS_OPEN #3", "after 2026-11-25 07:00 UTC: 2 error ends in a row", False)
     text = "\n".join(report(facts(paused, retry)).lines)
     assert "GATE_PAUSED auth until the token changes" in text and "x" in text
@@ -129,7 +129,7 @@ def test_s089_13_an_auth_pause_waits_on_you_in_shipmill_status(fix: str) -> None
     last = (
         f"PAUSED: auth: a refused credential stopped session s0; no session starts until the token changes; fix: {fix}"
     )
-    paused = Row("GATE_PAUSED", "auth", "until the token changes: its token was refused for session s0", False, fix)
+    paused = Row("GATE_PAUSED", "auth", "until the token changes: its token was refused for session s0", False, fix=fix)
     found = report(facts(paused, gate=gate(job=job(last=last))))
     assert found.verdict is Verdict.WAITS
     assert [(r.text, r.fix) for r in found.reasons] == [(f"the gate: {last}", fix)]

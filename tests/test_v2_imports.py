@@ -111,9 +111,112 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
     (
         "shipmill.store.gates",
         "shipmill.launchd",
-        ("gate_repos", "loaded", "read_job"),
-        "the host's gate jobs, read from their plists as `launchd install` writes them; it imports no gate."
-        " Removed by 4.5, with setup's `launchd`",
+        ("SANDBOX_FLAG", "gate_repos", "loaded", "read_job"),
+        "the host's gate jobs, read from their plists as `launchd install` writes them, and the flag that"
+        " gives a job the sandbox; it imports no gate. Removed by 4.5, with setup's `launchd`",
+    ),
+    *(
+        (
+            "shipmill.store.gates",
+            "shipmill.claude_token",
+            names,
+            "the credential a gate job's sessions read (specs 035 and 100), which status and doctor show and the"
+            " tick reads; lifted from `gate` (spec 169, slice 20). Removed by 4.4, the gate's pass",
+        )
+        for names in (
+            ("HOST",),
+            ("KEY_FLAG", "ApiKey", "Credential", "KeySource", "TokenFs", "TokenRefused", "inspect", "job_source"),
+        )
+    ),
+    *(
+        (
+            "shipmill.forge.milestone_reads",
+            f"shipmill.{old}",
+            names,
+            "the release planner's milestone findings at the branch releases land on, which `milestones` prints"
+            " (spec 022), some imported inside the function that needs them; moved out of `status` (spec 169,"
+            " slice 20). Removed by 4.4, the releases",
+        )
+        for old, names in (
+            ("github", ("GitHub",)),
+            ("planner", ("MilestoneFinding",)),
+            ("planner", ("MilestoneMissing", "MilestoneOvertaken", "MilestoneReleased", "MilestoneWaiting")),
+            ("planner", ("Planner",)),
+            ("agents", ("app_id_of",)),
+            ("gitrepo", ("Git",)),
+        )
+    ),
+    *(
+        (
+            "shipmill.commands.status",
+            f"shipmill.{old}",
+            names,
+            f"{why}. Removed by {phase}",
+        )
+        for old, names, why, phase in (
+            ("cli_command", (), "the CLI's form a fix names (#236), the package root's", "4.5"),
+            ("agent_as_person", ("NAME",), "spec 012's check of agent-marked items under a person's login", "4.5"),
+            ("agent_as_person", ("Flagged",), "spec 012's check of agent-marked items under a person's login", "4.5"),
+            ("agent_as_person", ("read",), "spec 012's check of agent-marked items under a person's login", "4.5"),
+            (
+                "app",
+                ("Identity", "default_key"),
+                "the App check's identity and the key it reads, the App reader's (spec 005)",
+                "4.5, with setup's App commands",
+            ),
+            (
+                "app",
+                ("BOT_IDS", "BotIds", "Openssl", "UrllibApi", "app_check", "app_login"),
+                "the App check and the bot's login, signed at the call (#694) with the gate's cached bot ids"
+                " (#1034), imported inside the function that needs them",
+                "4.5, with setup's App commands",
+            ),
+            ("catch_up", ("Main",), "the landing branch against GitHub's, as the gate's catch-up reads it", "4.3"),
+            ("catch_up", ("read_main",), "the same", "4.3"),
+            ("claude_auth", ("FIX",), "the fix a gate log's CLAUDE_AUTH line names", "4.4, the gate's pass"),
+            ("claude_auth", ("MISSING_FIX",), "the same", "4.4, the gate's pass"),
+            ("claude_token", ("FIX_SHAPE",), "the fixes a gate log's token lines name", "4.4, the gate's pass"),
+            (
+                "claude_token",
+                ("HOST", "Credential", "KeySource", "TokenFs", "shown"),
+                "the credential the gate's sessions read, which the gate check shows",
+                "4.4, the gate's pass",
+            ),
+            ("claude_token", ("REJECTED",), "the fixes a gate log's token lines name", "4.4, the gate's pass"),
+            ("gitrepo", ("Git",), "git on the checkout, as `forge.push` reads it", "4.4, the releases"),
+            ("launchd", ("label",), "the gate job's launchd label, which a fix names", "4.5, with setup's `launchd`"),
+            (
+                "launchd",
+                ("gate_cli", "read_job"),
+                "the gate's own CLI's install, read from its job (S-031-17), imported inside the function",
+                "4.5, with setup's `launchd`",
+            ),
+            ("plugin", ("GateCli",), "the version the gate last ran as, with its fix (S-031-17)", "4.4, the gate"),
+            (
+                "plugin",
+                ("CLI_RECORD", "load_cli"),
+                "the gate's record of that version, imported inside the function that reads it",
+                "4.4, the gate's pass",
+            ),
+            (
+                "upgrades",
+                ("Offer", "Proposals", "offers", "pending"),
+                "spec 014's pending config upgrades and the last sweep's proposal",
+                "4.5, with `upgrade`",
+            ),
+            (
+                "github",
+                ("UPGRADE_LABEL", "labelled_command", "parse_labelled"),
+                "the shipmill-upgrade issues' read, imported inside the function",
+                "4.5, with `upgrade`",
+            ),
+            (
+                "walk",
+                ("SWEEP", "Swept"),
+                "sweep.json's reader, the walk's, imported inside the function that reads it",
+                "4.3, the gate",
+            ),
+        )
     ),
     (
         "shipmill.store.gates",
@@ -356,6 +459,10 @@ RE_ALLOWED: tuple[tuple[str, str], ...] = (
     ("shipmill.commands.state_triage", "the pattern `--stable-tag-regex` gives"),
     ("shipmill.commands.state_intake", "the pattern `--stable-tag-regex` gives"),
     ("shipmill.commands._script_fleet.waiting", "the watch's and the triage read's own printed details (S-069-1)"),
+    (
+        "shipmill.commands.status",
+        "a gate log's lines and launchd's, a row's `#N` and parked parts, a dropped flag's item (spec 009)",
+    ),
     ("shipmill.forge.pinned_cli", "uv's error for a version its index doesn't list (#597)"),
     ("shipmill.commands.evals_explain", "the eval runner's and its graders' error texts"),
     ("shipmill.domain.release.version", "version strings (spec 166 section 3)"),

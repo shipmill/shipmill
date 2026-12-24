@@ -24,10 +24,6 @@
                   a structured section breaks; show prints the rubric for the files given with --path,
                   the root's and their directories' merged, as Markdown or --json; add-rule, protect,
                   set-cap, and retire edit one line (--dir DIR: DIR/REVIEW.md) and print it
-  status          say whether the factory works or is stuck: a verdict, then a short summary with
-                  a line per reason and a direct link per item, this host's machinery summed up
-                  on one factory line; --rows for github-ship-watch's table, --json for its JSON
-                  lines and an AUTONOMY line with every stage's level
   factory         read-only: this host's machinery for the repo, one line per check (gate,
                   sessions, github app, shipmill, checkout, worktrees), each run on its own;
                   --json for one JSON object (spec 044)
@@ -166,7 +162,6 @@ from shipmill import (
     earned,
     factory,
     fragments,
-    gh_call,
     item_cache,
     item_list,
     link,
@@ -424,7 +419,6 @@ from shipmill.downstream import (
     start,
 )
 from shipmill.errors import ReleaseError
-from shipmill.forge import person_reads
 from shipmill.forge.vet import Vet
 from shipmill.forge.visibility import visibility_of
 from shipmill.gate import (
@@ -435,7 +429,6 @@ from shipmill.gate import (
     Decision,
     Every,
     Sandboxer,
-    StateRead,
     StateRunner,
     Upgrader,
     check_checkout,
@@ -454,14 +447,12 @@ from shipmill.gate import (
     run_state,
     sandbox_for,
     state_dir,
-    state_failed,
     stop_group,
     tick_hold,
     tick_lines,
     tick_record,
     tick_state,
     unsandboxed,
-    watch_command,
 )
 from shipmill.github import (
     UPGRADE_LABEL,
@@ -852,22 +843,6 @@ def _parser() -> argparse.ArgumentParser:
         metavar="SESSION",
         help="the recording session's id; a session that pushed a commit to the pull request can't record (spec 118)",
     )
-
-    p = sub.add_parser("status", help="say whether the factory works or is stuck (specs 008, 009)")
-    p.add_argument(
-        "slug", nargs="?", metavar="owner/name", help="the GitHub repo (default: origin's); --repo is its checkout"
-    )
-    shown = p.add_mutually_exclusive_group()
-    shown.add_argument("--rows", action="store_true", help="print github-ship-watch's table instead")
-    shown.add_argument(
-        "--json",
-        action="store_true",
-        help=("print github-ship-watch's JSON lines instead, then an AUTONOMY line with every stage's level"),
-    )
-    # S-161-17: dropped (D-205), each exits 2 naming what to run instead
-    p.add_argument("--item", metavar="REF", help=argparse.SUPPRESS)
-    p.add_argument("--summary", action="store_true", help=argparse.SUPPRESS)
-    p.add_argument("--full", action="store_true", help=argparse.SUPPRESS)
 
     p = sub.add_parser("factory", help="print this host's machinery for the repo, one line per check (spec 044)")
     p.add_argument(
@@ -1803,7 +1778,6 @@ def main(
     gh_tee: GhTee | None = None,
     record_reads: area_record.Reads | None = None,
     chains: link.ChainsRunner | None = None,
-    read_runner: _ReadRun | None = None,
     claims: _ClaimsOf | None = None,
     execute: Exec | None = None,
     item_reads: items_show.ReadsOf | None = None,
@@ -1833,12 +1807,12 @@ def main(
     (spec 081), gh_tee for its `issue create`'s gh, whose printed URL names the item (S-158-37),
     and record_reads for the issues and deployments `decide record` reads, and
     `decide classify` when the base's levels ask for the production record (spec 083),
-    and chains for the chains.py `link` and `unlink` run (spec 041), and read_runner for each
-    gh read and script of the read commands spec 112 runs as the App, with its environment,
+    and chains for the chains.py `link` and `unlink` run (spec 041),
     and claims for the claim refs `claim` reads and writes, given the checkout, its repo, and
-    whether the call writes (spec 102), and git_env for the variables `status` runs its checkout's git with over this
-    process's environment, apart from environ (D-208), as tests pass fakes; stdin is also a
-    `shipmill gh` merge's --body-file -, and gh_capture also the gh whose output `spec open` reads"""
+    whether the call writes (spec 102), and git_env for the variables `queue`'s refusal runs its
+    checkout's git with over this process's environment, apart from environ (D-208), as tests pass
+    fakes; stdin is also a `shipmill gh` merge's --body-file -, and gh_capture also the gh whose
+    output `spec open` reads"""
     refused.begin()  # each refused key is said once per command, however often it loads the config
     direct = script_commands.split(argv)
     if direct is not None:  # spec 148: every word after `state` or `script` is the script's, unparsed
@@ -1852,10 +1826,6 @@ def main(
     if args.command in script_commands.COMMANDS:  # after an option, such as `--repo PATH state ...`
         raise ReleaseError(f"{args.command} comes first, as in `shipmill {args.command} <name> <its arguments>`")
     root: Path = args.repo.resolve()
-    dropped = _dropped(args)
-    if dropped is not None:  # S-161-17: before any read
-        print(f"shipmill: {dropped}", file=sys.stderr)
-        return 2
     env = environ if environ is not None else os.environ
     user_home = home if home is not None else Path.home()
     # S-081-16: the private file's home is the account's, never $HOME, which a session can set
@@ -2030,8 +2000,6 @@ def main(
         hub_of = claims or functools.partial(_claims_gh, environ=env, home=user_home, hub=reach)
         live = functools.partial(_live_graph, item_reading())
         return _claim(root, args, env, now or dt.datetime.now(dt.UTC), hub_of, live)
-    # spec 112: a person's read commands read as the App, with the read token in their reads alone
-    person = _person_reads(state, read_runner, env, user_home, api or UrllibApi(), signer or Openssl())
     if args.command == "plugin-clean":  # needs no --repo and no config (spec 039)
         where = stdin or sys.stdin
         return plugin_clean.clean(claude or run_command, user_home, args.apply, where.isatty(), print)
@@ -2046,26 +2014,6 @@ def main(
     if args.command == "app-create":
         ask = input if sys.stdin.isatty() and not args.owner else None
         return _app_create(root, args, api or UrllibApi(), signer or Openssl(), ask=ask)
-    # #1314: in a gate session the maintainer is the gate's SHIPMILL_MAINTAINER, since `gh api
-    # user` answers 403 under the App's token; a test that fakes the login without an environment
-    # never reads the one it runs in
-    maintainer = "" if login is not None and environ is None else env.get(roles.GATE_MAINTAINER, "")
-    if args.command == "status":
-        host = login or (lambda: host_login(root))
-        hub_api, hub_signer = api or UrllibApi(), signer or Openssl()
-
-        return _status(
-            root,
-            args,
-            state or run_state,
-            hub_api,
-            hub_signer,
-            host,
-            home,
-            gate_maintainer=maintainer,
-            reads=person.state_runner,
-            git_env=git_env,
-        )
     if args.command == "factory":
         hub_api, hub_signer = api or UrllibApi(), signer or Openssl()
         return _factory(root, args, state or run_state, hub_api, hub_signer, github, sessions, user_home)
@@ -5006,77 +4954,6 @@ def _intake_runner(state: StateRunner | None) -> _IntakeRunner:
 _INTAKE_STATE = skills_dir() / "product-intake" / "scripts" / "intake_state.py"
 
 
-# (command, cwd, env) -> its run; cwd None: this process's, env None: this process's own
-type _ReadRun = Callable[[list[str], Path | None, Mapping[str, str] | None], subprocess.CompletedProcess[str]]
-type _CwdRunner = Callable[[list[str], Path | None], subprocess.CompletedProcess[str]]  # (command, cwd)
-
-
-def _run_read(cmd: list[str], cwd: Path | None, env: Mapping[str, str] | None) -> subprocess.CompletedProcess[str]:
-    return gh_call.run(cmd, cwd, env)
-
-
-def _reads_github(cmd: Sequence[str]) -> bool:
-    """S-112-17: a gh read, or a script the read command runs (each one sys.executable runs),
-    takes the read token; any other process (launchctl, sysctl) never sees it"""
-    return bool(cmd) and cmd[0] in ("gh", sys.executable)
-
-
-@dataclasses.dataclass(frozen=True, slots=True)
-class _PersonReads:
-    """Spec 112, A person's read commands read as the App: with the checkout's [agents] app_id,
-    `status`, `queue` without --fleet, and `product plans` give each gh read and
-    script they run the App's read token (spec 093's, through tick_read.settle, with the key a
-    session uses: SHIPMILL_APP_KEY, else the default path) in that one command's environment,
-    never in os.environ; a mint that fails with a shipmill error reads as the host. Settled once
-    per command, before any read, with its one `reads as` line on stderr (S-112-20)"""
-
-    run: _ReadRun
-    environ: Mapping[str, str]
-    home: Path
-    api: Api
-    signer: Signer
-
-    def env(self, top: Path, repo: str) -> dict[str, str] | None:
-        """The read token's environment as the App, None as the host"""
-        git = Git(top)
-        state = state_dir(git) if git.ok("rev-parse", "--git-common-dir") else None
-        reads = person_reads.settled(top, repo, state, self.environ, self.home, self.api, self.signer)
-        if reads.line is not None:
-            print(reads.line, file=sys.stderr)
-        return None if reads.env is None else dict(reads.env)
-
-    def runner(self, top: Path, repo: str) -> _CwdRunner:
-        """Each command run in cwd, a GitHub read with the settled environment (S-112-17)"""
-        env = self.env(top, repo)
-        return lambda cmd, cwd: self.run(cmd, cwd, env if _reads_github(cmd) else None)
-
-    def state_runner(self, top: Path, repo: str) -> StateRunner:
-        found = self.runner(top, repo)
-        return lambda cmd: found(cmd, None)
-
-
-def _person_reads(
-    state: StateRunner | None,
-    read_runner: _ReadRun | None,
-    environ: Mapping[str, str],
-    home: Path,
-    api: Api,
-    signer: Signer,
-) -> _PersonReads:
-    """read_runner, a test's, sees each read's environment; state, a test's runner without
-    one, stands in for every run as before"""
-    if read_runner is not None:
-        return _PersonReads(read_runner, environ, home, api, signer)
-    if state is None:
-        return _PersonReads(_run_read, environ, home, api, signer)
-    legacy = state
-
-    def stand_in(cmd: list[str], cwd: Path | None, env: Mapping[str, str] | None) -> subprocess.CompletedProcess[str]:
-        return legacy(cmd)
-
-    return _PersonReads(stand_in, environ, home, api, signer)
-
-
 def _move(
     root: Path,
     args: argparse.Namespace,
@@ -6636,137 +6513,6 @@ def _app_create(
     return 1 if missing else 0
 
 
-def _status(
-    root: Path,
-    args: argparse.Namespace,
-    run: StateRunner,
-    api: Api,
-    signer: Signer,
-    login: LoginReader,
-    home: Path | None = None,
-    platform: str = sys.platform,
-    now: dt.datetime | None = None,
-    gate_maintainer: str = "",
-    reads: Callable[[Path, str], StateRunner] | None = None,
-    git_env: Mapping[str, str] | None = None,
-) -> int:
-    """Specs 008 and 009: the factory's picture for the checkout's repo, or with --rows or
-    --json github-ship-watch's report passed through; exit 1 when a row needs action, 2 when
-    the script failed rather than reported. Both reads pass the resolved roles as the gate's
-    do (S-036-5), the maintainer, when the config lists nobody, the gate's SHIPMILL_MAINTAINER
-    (gate_maintainer) when non-empty, else the host's login (login, #1314); a malformed
-    [agents.roles], a malformed gate_maintainer, or an unreadable login needed for it exits 2
-    before any read. reads, given the checkout and the repo, settles whose reads every form's
-    are and replaces run (spec 112); the host's login is read apart, never with its token.
-    git_env is the environment the checkout's git runs with over this process's, such as a
-    test's GIT_CONFIG_* that keep the host's URL rewrite out (#833, D-208)"""
-    git = _git(root, git_env)
-    if not git.ok("rev-parse", "--show-toplevel"):  # S-008-9: first, before any other git call
-        raise ReleaseError(f"{root} is not a git checkout; run status in a checkout of the repo, or pass --repo PATH")
-    top = Path(git.run("rev-parse", "--show-toplevel").strip())
-    slug: str | None = args.slug
-    if slug is None:
-        slug = _origin_repo(top, git_env)
-        if slug is None:
-            raise ReleaseError(f"{top}'s origin isn't a GitHub repo; name the repo, such as owner/name")
-    else:
-        check_checkout(_git(top, git_env), slug)
-    picture = not (args.rows or args.json)
-    resolved = roles.resolve(roles.configured(top), login, gate_maintainer)
-    # S-040-10: the picture and --json show the levels; a malformed [autonomy] exits 2 first
-    autonomy, environments = status.read_autonomy(top) if not args.rows else (AutonomyPolicy(), ())
-    if reads is not None:  # S-112-17: after every check that exits before a read
-        run = reads(top, slug)
-    home = home if home is not None else Path.home()
-    when = now if now is not None else dt.datetime.now(dt.UTC)
-
-    def check(app_id: int, key: Path) -> Identity:
-        bots = BotIds(state_dir(_git(top, git_env)) / BOT_IDS, write=False)  # #1034: status reads the gate's cache
-        return app_check(slug, key, home, signer, api, bots=bots)(app_id)  # signed at the call (#694)
-
-    def bot_login(app_id: int, key: Path) -> str | None:
-        try:
-            return app_login(signer, api)(app_id, key)
-        except ReleaseError as exc:  # the picture shows the App check's own failure instead
-            if not picture:
-                print(
-                    f"shipmill: the App's bot login is unknown, so its questions read unanswered: {exc}",
-                    file=sys.stderr,
-                )
-            return None
-
-    # the picture reads as the gate's App, whose needs-decision questions are its own (spec 005)
-    gate = status.read_gate(slug, top, home, platform, run, check, os.getuid()) if picture else None
-    if gate is not None:  # S-031-17: the gate's own CLI against the latest release
-        try:
-            gate = dataclasses.replace(gate, cli=_gate_cli(top, slug, home))
-        except status.CHECK_FAILURES as exc:  # S-044-4: the shipmill check's error, not the report's end
-            gate = dataclasses.replace(gate, cli_error=status.first_line(exc))
-        try:  # S-045-11: the gate's last prune, counted on the factory line
-            gate = dataclasses.replace(gate, prune=load_prune(state_dir(_git(top, git_env)) / PRUNE))
-        except status.CHECK_FAILURES as exc:
-            gate = dataclasses.replace(gate, prune_error=status.first_line(exc))
-        gate = _with_tick(gate, _git(top, git_env))  # S-048-13: the gate check's record, as factory reads it
-    bot = None if gate is None else gate.login
-    if bot is None:  # #311: --rows, --json, or a failed check still count the App's questions
-        bot = status.read_login(slug, top, home, platform, bot_login)
-    read = StateRead(bot_login=bot, roles=resolved)
-    # #745: the picture reads the host's sections on their own, as factory does, so a failing
-    # claude or marketplace read is its check's error; --rows and --json keep the full run
-    ran = run(watch_command(slug, top, read, json=not args.rows, host=gate is None))
-    # S-169-30: the picture and --json read its rows, a line each; a failure is an object under --rows too
-    proc = ran if args.rows and not state_failed(ran) else script_commands.watched(ran)
-    sys.stderr.write(proc.stderr)  # S-008-10: warnings on 0 and 1, the whole traceback on a failure
-    if state_failed(proc):
-        print(f"shipmill: watch_state.py failed (exit {ran.returncode})", file=sys.stderr)
-        return 2
-    if gate is None:
-        sys.stdout.write(proc.stdout)
-        if args.json:  # S-040-10: one more line, after watch_state.py's, its hold from their HOLD rows
-            rows = status.parse_rows(proc.stdout)
-            record = status.autonomy_record(slug, autonomy, environments, rows, cli_command())
-            sys.stdout.write(json.dumps(record) + "\n")
-        return proc.returncode
-    rows = status.parse_rows(proc.stdout)  # spec 022's milestone rows among them (#475)
-    code = proc.returncode
-    failed: dict[str, str] = {}
-    for section in ("sessions", "shipmill"):  # S-044-4: a section that fails to run is its check's error
-        try:
-            found = factory.read_section(slug, top, section, run, wide=False)  # the repo's shadowing row (#764)
-        except status.CHECK_FAILURES as exc:
-            failed[section] = status.first_line(exc)
-            continue
-        rows += found.rows
-        code = max(code, found.code)  # spec 008: 1 when a row needs action, theirs as before
-    gate = dataclasses.replace(gate, sessions_error=failed.get("sessions"), shipmill_error=failed.get("shipmill"))
-    # S-012-7, S-012-8: read only when agents write as an App
-    app_id = None if gate.agents is None else gate.agents.app_id
-    people = None if app_id is None else agent_as_person.read(slug, run, when, app_id)
-    git = _git(top, git_env)
-    main = status.read_main(git, status.landing_branch(slug, top, run))
-    facts = status.Facts(
-        repo=slug,
-        rows=rows,
-        issues=status.read_issues(slug, run, bot, resolved, checkout=top),
-        pulls=status.read_pulls(slug, run),
-        main=main,
-        version=status.describe(git, main.remote),
-        gate=gate,
-        cli=importlib.metadata.version("shipmill"),
-        now=when,
-        checkout=top,
-        command=cli_command(),
-        agent_as_person=people,
-        upgrades=status.read_upgrades(slug, top, run),
-        autonomy=autonomy,
-        environments=environments,
-        refused=refused.in_checkout(top),  # S-052-9
-        maintainer=status.maintainer_of(resolved),
-    )
-    sys.stdout.write(status.report(facts).text(slug))
-    return code  # S-009-14: spec 008's code, whatever the verdict
-
-
 def _listed_labels(out: str) -> model.Labels:
     """The labels a `--jq '.[].name'` read printed, one name a line (spec 151)"""
     return model.Labels.of(line.strip() for line in out.splitlines() if line.strip())
@@ -7325,23 +7071,6 @@ def _item_number(text: str) -> int:
     if not re.fullmatch(r"[1-9][0-9]*", text, re.ASCII):
         raise argparse.ArgumentTypeError(f"an issue or pull request number, such as 12; got {text!r}")
     return int(text)
-
-
-def _dropped(args: argparse.Namespace) -> str | None:
-    """S-161-17, D-205: the refusal of a dropped command, naming what to run instead; None for any
-    other command"""
-    cmd = cli_command()
-    if args.command != "status":
-        return None
-    named = "" if args.slug is None else f" -R {args.slug}"
-    if args.item is not None:
-        goal = re.fullmatch(r"G-[1-9][0-9]*", args.item.strip(), re.ASCII)
-        number = re.search(r"([1-9][0-9]*)/?$", args.item.strip(), re.ASCII)
-        item = args.item.strip() if goal else (number.group(1) if number else "N")
-        return f"status --item is dropped (spec 161): run `{cmd} items show {item}{named}`"
-    if args.summary or args.full:
-        return f"status --summary is dropped (spec 161): run `{cmd} status`, whose verdict and summary say it"
-    return None
 
 
 PLAIN_SLUG = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")

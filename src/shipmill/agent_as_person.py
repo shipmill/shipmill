@@ -22,7 +22,7 @@ from typing import Any
 
 from shipmill import agent_marker, cli_command, marker_text, verdicts
 from shipmill.errors import ReleaseError
-from shipmill.gate import StateRunner
+from shipmill.forge.gh_call import Execute as StateRunner
 from shipmill.question_family import is_question
 
 NAME = "AGENT_AS_PERSON"
