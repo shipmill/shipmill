@@ -7,6 +7,18 @@ bot.
 
 ## [Unreleased]
 
+## [0.394.0] - 2026-12-24
+
+### Changed
+
+- `state triage` reads an issue that shipmill's own `waits-on` comment holds as BLOCKED, with or without the `text-wait` label. It read HOLD_UNLINKED without the label, and NEEDS_PR or NEW in a read with no `--bot-login`. A project's check issue held that way reads VERIFY_DUE, CHECK_FAILED or WITH_PERSON once the item it waits on closes; it stayed BLOCKED (#3362)
+- `state triage` takes a commit line that starts `Fixes #09` as closing issue 9, as the merge gate does (#3362)
+- The triage read's rules live in `domain` and its reads of GitHub in `forge`; `state/triage.py` imports each name back (spec 169) (#3362)
+
+### Fixed
+
+- A comment whose id GitHub gives in a shape the model refuses holds its own issue UNREAD and no longer ends the whole triage read (#3108)
+
 ## [0.393.0] - 2026-12-24
 
 ### Changed
@@ -5751,7 +5763,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.393.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.394.0...HEAD
+[0.394.0]: https://github.com/shipmill/shipmill/compare/v0.393.0...v0.394.0
 [0.393.0]: https://github.com/shipmill/shipmill/compare/v0.392.0...v0.393.0
 [0.392.0]: https://github.com/shipmill/shipmill/compare/v0.391.0...v0.392.0
 [0.391.0]: https://github.com/shipmill/shipmill/compare/v0.390.0...v0.391.0
