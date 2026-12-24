@@ -10,17 +10,19 @@ from typing import Any
 import pytest
 
 from shipmill import factory, refused
-from shipmill.cli import _app_install, _parser, _refused_or_none, _status, main
+from shipmill.cli import _app_install, _refused_or_none, main
 from shipmill.doctor import REFUSED, Check, doctor
 from shipmill.refused import MIN_SOAK_DAYS, PLUGIN_UPDATE, Refusal
 from shipmill.status import Verdict, report
 
-from . import test_app, test_app_install
+from . import test_app_install
 from .conftest import POLICY, Repo, at_day
 from .test_decide_cli import FakePulls, commit
 from .test_milestone_status import on_github
 from .test_refused import AGENTS, soaked
-from .test_status_picture import NOW, Fake, facts, host, lines, repo_with_release
+from .test_s169_status import Reads, checkout, shipmill
+from .test_s169_status import host as new_host
+from .test_status_picture import facts, lines
 
 PLUGIN = "plugin_update = true\n"
 BOTH = (MIN_SOAK_DAYS, PLUGIN_UPDATE)
@@ -103,27 +105,20 @@ def test_s052_9_the_rows_read_as_the_catalogue_says() -> None:
 
 
 @pytest.mark.parametrize(("config", "without", "refusals"), CASES)
-def test_s052_9_status_reads_the_refused_keys_of_the_checkouts_config(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], config: str, without: str, refusals: tuple[Refusal, ...]
+def test_s052_9_status_refuses_a_removed_key_of_its_config_with_exit_2(
+    tmp_path: Path, config: str, without: str, refusals: tuple[Refusal, ...]
 ) -> None:
-    root = repo_with_release(tmp_path / "repo")
-    (root / ".github").mkdir()
-
-    def picture(text: str) -> tuple[int, str]:
-        (root / ".github" / "shipmill.toml").write_text(text, encoding="utf-8")
-        args = _parser().parse_args(["--repo", str(root), "status"])
-        api, signer = test_app.FakeApi(), test_app.FakeSigner()
-        code = _status(root, args, Fake(0), api, signer, host, home=tmp_path / "home", platform="linux", now=NOW)
-        return code, capsys.readouterr().out
-
-    code, plain = picture(without)
-    assert "  FAIL " not in plain
-    found, shown = picture(config)
-    assert found == code
-    rows = fail_rows(refusals)
-    printed = shown.splitlines()
-    at = printed.index(rows[0])
-    assert printed[at : at + len(rows)] == rows
+    """Spec 169 slice 20: status reads its settings once through `policy.load`, which refuses a key it
+    doesn't know, the catalogue's removed keys among them, before any read (D-224); a config without one
+    prints no FAIL row"""
+    plain = shipmill(new_host(tmp_path, Reads()), "--repo", str(checkout(tmp_path / "plain", without)), "status")
+    assert plain.code in (0, 1) and all(line != "  FAIL" for line in plain.out.splitlines())
+    reads = Reads()
+    refused = shipmill(new_host(tmp_path, reads), "--repo", str(checkout(tmp_path / "set", config)), "status")
+    assert refused.code == 2 and refused.answer["ok"] is False
+    message = json.dumps(refused.answer["refusals"])
+    assert any(r.key in message for r in refusals)
+    assert reads.asked == [] and reads.gh == []
 
 
 # -- S-052-11: the "refused" list of each --json object ------------------------------------------

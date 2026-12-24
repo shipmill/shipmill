@@ -18,11 +18,9 @@ from typing import Any
 
 import pytest
 
-from shipmill import status
 from shipmill.state import triage as triage_state
 
 from . import watch_out
-from .triage_out import answering
 
 ROOT = Path(__file__).resolve().parents[1]
 TRIAGE = ROOT / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
@@ -240,18 +238,11 @@ def test_1995_a_numbered_read_that_fails_keeps_its_own_error(
     assert err.startswith("gh: refused numbered:") and err.count("\n") == 1  # gh's own line, once
 
 
-def test_1995_the_summary_and_queue_read_triage_by_number_and_the_gate_does_not() -> None:
+def test_1995_the_gates_walk_and_the_full_report_read_triage_page_by_page() -> None:
+    """`queue` read by number, and went with D-205; `status` reads triage in its process as it did, page by
+    page (spec 169, slice 20)"""
     ws = watch_out
     assert not ws.triage_asked(ws.watch()).by_number  # the gate's walk and the full report page as before
-    seen: list[list[str]] = []
-
-    def run(cmd: list[str]) -> subprocess.CompletedProcess[str]:
-        seen.append(cmd)
-        return answering(subprocess.CompletedProcess(cmd, 0, "", ""))
-
-    status.read_issues("o/r", run, None, by_number=True)
-    status.read_issues("o/r", run, None)
-    assert seen[0][-1] == "--open-by-number" and "--open-by-number" not in seen[1]
 
 
 def test_1995_the_script_prints_the_same_lines_by_number(tmp_path: Path) -> None:

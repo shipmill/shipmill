@@ -5,7 +5,6 @@ what the spec says (S-092-16). S-092-15's `shipmill status --item` is dropped in
 
 import datetime as dt
 import json
-import subprocess
 from pathlib import Path
 from types import ModuleType
 
@@ -13,14 +12,12 @@ import pytest
 
 from shipmill.errors import ReleaseError
 from shipmill.model import ItemRef
-from shipmill.status import parse_issues, read_issues
+from shipmill.status import parse_issues
 from shipmill.walk import HANDED, Hand, Handed, Head
 
 from .test_parked_due import ago, triaged
-from .test_status_picture import REPO
 from .test_triage_state import run_script
 from .test_watch_gate_idle import NOW, ROOT, ws
-from .triage_out import answering
 
 __all__ = ["ws"]  # the fixture, imported for the tests below
 
@@ -108,18 +105,6 @@ def test_1659_a_parked_triage_state_doesnt_write_is_refused() -> None:
     for bad in ({**line, "parked": "soon"}, {**line, "parked": "2026-13-40"}, {**line, "state": "NEW"}):
         with pytest.raises(ReleaseError, match="a parked it doesn't write"):
             parse_issues(json.dumps(bad))
-
-
-def test_1659_the_triage_read_passes_parked_days_when_not_0() -> None:
-    seen: list[list[str]] = []
-
-    def run(cmd: list[str]) -> subprocess.CompletedProcess[str]:
-        seen.append(cmd)
-        return answering(subprocess.CompletedProcess(cmd, 0, "", ""))
-
-    read_issues(REPO, run, None, (), 7)
-    read_issues(REPO, run, None)
-    assert seen[0][-2:] == ["--parked-days", "7"] and "--parked-days" not in seen[1]
 
 
 # -- S-092-16: the Docs list

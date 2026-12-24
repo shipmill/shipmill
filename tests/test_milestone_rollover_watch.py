@@ -83,8 +83,8 @@ def test_s068_9_status_says_the_close_waits_and_lists_the_create_on_its_mileston
     rows = ws.milestone_rows(printed(RELEASED_ITEM | {"fix": CLOSE}, MISSING_ITEM | {"fix": CREATE}))
     parsed = shipmill_status.parse_rows("\n".join(json.dumps(r.json()) for r in rows))
     assert parsed == [
-        Row("MILESTONE_RELEASED", "1.1.0", "d", False, CLOSE),
-        Row("MILESTONE_MISSING", "1.1.1", "d", False, CREATE),
+        Row("MILESTONE_RELEASED", "1.1.0", "d", False, fix=CLOSE),
+        Row("MILESTONE_MISSING", "1.1.1", "d", False, fix=CREATE),
     ]
     assert "MILESTONE_RELEASED" in shipmill_status.YOURS_ROWS  # the verdict waits on the close
     assert "MILESTONE_MISSING" not in shipmill_status.YOURS_ROWS  # the create is no reason for it

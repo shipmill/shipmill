@@ -11,7 +11,6 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.cli import main
 from shipmill.github_budget import (
     REFUSED_EXIT,
     STALE,
@@ -24,10 +23,9 @@ from shipmill.github_budget import (
     write_shim,
 )
 
-from .test_app import APP_ID, FakeSigner
+from .test_app import APP_ID
 from .test_github_budget import APP, FAKE_GH, rate_text
-from .test_read_as_app import Reads, api, argv, home, repo
-from .test_status_picture import host
+from .test_read_as_app import Reads, api, cli, home, repo
 
 FORMS = [("status",), ("status", "--json")]
 
@@ -48,15 +46,7 @@ def test_2801_an_app_read_command_runs_gh_through_the_report_budget(
     real = fake_gh(tmp_path / "bin")
     reads = Reads()
     environ = {"PATH": os.pathsep.join([str(real.parent), "/usr/bin", "/bin"])}
-    main(
-        argv(root, form),
-        read_runner=reads,
-        api=api(),
-        signer=FakeSigner(),
-        home=home(tmp_path),
-        environ=environ,
-        login=host,
-    )
+    cli(root, form, reads, api(), home(tmp_path), environ)
     assert "reads as app" in capsys.readouterr().err
     found = reads.github()
     assert found and all(env is not None for env in found)
@@ -72,15 +62,7 @@ def test_2801_no_gh_on_path_runs_the_reads_without_a_shim(tmp_path: Path, capsys
     root = repo(tmp_path)
     reads = Reads()
     environ = {"PATH": str(tmp_path / "empty")}
-    main(
-        argv(root, ("status",)),
-        read_runner=reads,
-        api=api(),
-        signer=FakeSigner(),
-        home=home(tmp_path),
-        environ=environ,
-        login=host,
-    )
+    cli(root, ("status",), reads, api(), home(tmp_path), environ)
     capsys.readouterr()
     assert all(env is not None and env["PATH"] == environ["PATH"] for env in reads.github())
 

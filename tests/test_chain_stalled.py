@@ -112,9 +112,9 @@ def test_s086_8_a_malformed_field_is_chain_unreadable(ws: ModuleType, bad: dict[
 def test_s086_8_status_lists_it_on_stalled_chains_with_the_same_verdict() -> None:
     fix = "see its chain: uv run --no-project python chains.py show o/x#3"
     stalled = StatusRow(
-        "CHAIN_STALLED", "o/x#3", "holds 2 open issue(s), no event for 9 day(s), waits for agent", False, fix
+        "CHAIN_STALLED", "o/x#3", "holds 2 open issue(s), no event for 9 day(s), waits for agent", False, fix=fix
     )
-    for others in [(), (StatusRow("HOLD", "#3", "freeze", False, "close #3"),)]:
+    for others in [(), (StatusRow("HOLD", "#3", "freeze", False, fix="close #3"),)]:
         assert report(facts(stalled, *others)).verdict is report(facts(*others)).verdict
     text = lines(facts(stalled))
     at = text.index(

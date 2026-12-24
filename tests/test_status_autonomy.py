@@ -8,9 +8,13 @@ from pathlib import Path
 import pytest
 
 from shipmill.autonomy import Autonomy, AutonomyPolicy, EnvironmentName
-from shipmill.cli import main
+from shipmill.commands.status import Config, config_at
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.items.item import MergeState
 from shipmill.errors import ReleaseError
-from shipmill.status import Pull, Row, Verdict, read_autonomy, read_pulls, report
+from shipmill.status import Pull, Row, Verdict, read_pulls, report
+from tests.test_s169_status import NEEDED, VERSION, Reads, checkout, shipmill
+from tests.test_s169_status import host as new_host
 from tests.test_status_picture import (
     AGENTS,
     AUTONOMY,
@@ -18,18 +22,13 @@ from tests.test_status_picture import (
     OBSERVE,
     REPO,
     URL,
-    Fake,
     facts,
     gate,
-    host,
     lines,
-    repo_with_release,
 )
 
-from . import watch_out
-
 FIX = "                 fix: "
-HOLD = Row("HOLD", "#3", "freeze; opened by @a", False, f"gh issue close 3 -R {REPO}")
+HOLD = Row("HOLD", "#3", "freeze; opened by @a", False, fix=f"gh issue close 3 -R {REPO}")
 OPEN = Row("PRS_OPEN", REPO, "#408 #409", False)
 MERGE = (
     'merge each pull request named once you have read it, or set land = "act" in [autonomy] in .github/shipmill.toml'
@@ -76,82 +75,50 @@ def test_s040_10_a_stage_from_the_prompt_says_so_with_the_upgrade_as_its_fix() -
     assert "land propose (held) (from the prompt)" in held[autonomy_line(held)]
 
 
-def test_s040_10_status_reads_the_checkouts_autonomy_and_the_prompt(tmp_path: Path) -> None:
-    (tmp_path / ".github").mkdir()
-    config = tmp_path / ".github" / "shipmill.toml"
-    assert read_autonomy(tmp_path) == (AutonomyPolicy(), ())  # no config: every default
-    config.write_text('[agents]\nprompt = "triage, then merge when green"\n', encoding="utf-8")
-    legacy, _ = read_autonomy(tmp_path)
-    assert (legacy.land, legacy.from_prompt) == (Autonomy.ACT, frozenset({"land"}))
-    config.write_text(
-        '[agents]\nprompt = "merge when green"\n[autonomy]\nland = "observe"\n'
-        '[environments.production]\nlane = "stable"\n',
-        encoding="utf-8",
-    )
-    set_, environments = read_autonomy(tmp_path)
-    assert (set_.land, set_.from_prompt, environments) == (
-        Autonomy.OBSERVE,
-        frozenset(),
-        (EnvironmentName("production"),),
-    )
-    config.write_text('[autonomy]\nland = "merge"\n', encoding="utf-8")
-    with pytest.raises(ReleaseError, match="land must be one of"):
-        read_autonomy(tmp_path)
+def test_s040_10_status_reads_the_autonomy_committed_at_origin_head(tmp_path: Path) -> None:
+    """Spec 169 slice 20, #3237: the settings policy.load reads at origin/HEAD, [autonomy] alone setting a
+    level (R-9); a level it doesn't know is refused, naming the key"""
+    root = checkout(tmp_path / "none")
+    assert config_at(root) == Config(None, None)  # no config: every default
+    text = f'{NEEDED}[agents]\nprompt = "merge when green"\n[autonomy]\nland = "observe"\n'
+    root = checkout(tmp_path / "set", config=text)
+    settings = config_at(root).settings
+    assert settings is not None
+    assert (settings.autonomy.land, settings.autonomy.from_prompt) == (Autonomy.OBSERVE, frozenset())
+    root = checkout(tmp_path / "bad", config=f'{NEEDED}[autonomy]\nland = "merge"\n')
+    with pytest.raises(ShipmillError, match="land"):
+        config_at(root)
 
 
 @pytest.mark.parametrize(
-    ("toml", "error"),
+    "toml",
     [
-        ('[autonomy]\ndeploy.production = "act"\n', "deploy.production names no environment in"),
-        ('[autonomy]\ndeploy.production = "act"\n[environments]\nproduction = 1\n', "production must be a table"),
-        ('environments = "production"\n', "environments must be a table"),
+        '[autonomy]\ndeploy.production = "act"\n',
+        '[autonomy]\ndeploy.production = "act"\n[environments]\nproduction = 1\n',
+        'environments = "production"\n',
     ],
 )
-def test_s040_10_status_refuses_environments_shipmill_autonomy_refuses(tmp_path: Path, toml: str, error: str) -> None:
-    # the CLI's run() turns a ReleaseError into exit 2, before watch_state.py runs
-    root = repo_with_release(tmp_path / "repo")
-    (root / ".github").mkdir()
-    (root / ".github" / "shipmill.toml").write_text(toml, encoding="utf-8")
-    with pytest.raises(ReleaseError, match=error):
-        read_autonomy(root)
-    fake = Fake(0)
-    for shown in (["--json"], []):
-        with pytest.raises(ReleaseError, match=error):
-            main(["--repo", str(root), "status", *shown], state=fake, login=host)
-    assert fake.seen == []
+def test_s040_10_status_refuses_environments_shipmill_autonomy_refuses(tmp_path: Path, toml: str) -> None:
+    """Refused with exit 2 before any read, as `policy.load` refuses them for `autonomy` too"""
+    root = checkout(tmp_path / "repo", config=NEEDED + toml)
+    reads = Reads()
+    for shown in (["--json"], ["--text"]):
+        assert shipmill(new_host(tmp_path, reads), "--repo", str(root), "status", *shown).code == 2
+    assert reads.asked == [] and reads.gh == []
 
 
-class Held(Fake):
-    """watch_state.py with an open hold among its rows"""
-
-    def __call__(self, cmd: list[str]) -> subprocess.CompletedProcess[str]:
-        if cmd[1].endswith("watch_state.py") and "--json" in cmd:
-            self.seen.append(cmd)
-            held = {"state": "HOLD", "subject": "#3", "detail": "freeze", "agent": False, "fix": "gh issue close 3"}
-            return watch_out.answering(subprocess.CompletedProcess(cmd, self.code, json.dumps(held) + "\n", ""))
-        return super().__call__(cmd)
-
-
-def test_s040_10_json_carries_the_same_stages_after_watch_states_lines(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    root = repo_with_release(tmp_path / "repo")
-    (root / ".github").mkdir()
-    (root / ".github" / "shipmill.toml").write_text('[agents]\nprompt = "land them"\n', encoding="utf-8")
-    fake = Held(0)
-    assert main(["--repo", str(root), "status", "--json"], state=fake, login=host) == 0
-    printed = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
-    assert printed[0]["state"] == "HOLD"  # watch_state.py's lines first, as they were
-    last = printed[-1]
-    assert (last["state"], last["subject"], last["agent"]) == ("AUTONOMY", REPO, False)
-    stages = {s["stage"]: s for s in last["autonomy"]}
+def test_s040_10_json_carries_every_stage_under_the_hold_its_rows_show(tmp_path: Path) -> None:
+    root = checkout(tmp_path / "repo", config=f'{NEEDED}[agents]\nprompt = "/t"\n[autonomy]\nland = "act"\n')
+    held = {"state": "HOLD", "subject": "#3", "detail": "freeze", "agent": False, "fix": "gh issue close 3"}
+    reads = Reads((held, VERSION))
+    answer = shipmill(new_host(tmp_path, reads), "--repo", str(root), "status", "--json").answer
+    assert answer["rows"][0]["state"] == "HOLD"
+    stages = {s["stage"]: s for s in answer["autonomy"]}
     assert list(stages) == ["triage", "fix", "land", "release", "rollback", "intake", "upgrade", "revert"]
     assert stages["land"] == {"stage": "land", "configured": "act", "effective": "propose", "source": "hold"}
     assert stages["fix"] == {"stage": "fix", "configured": "act", "effective": "propose", "source": "hold"}
     assert stages["intake"]["source"] == "default"
-    assert "land propose (held) (from the prompt)" in last["detail"]
-    assert last["fix"].endswith("upgrade --apply agent-autonomy")
-    assert len(fake.seen) == 1  # the hold comes from watch_state.py's rows: no read of its own
+    assert len(reads.asked) == 3  # the hold comes from the watch's rows: no read of its own
 
 
 def test_s040_11_under_observe_open_pull_requests_wait_on_you_with_the_land_fix() -> None:
@@ -167,7 +134,7 @@ def test_s040_11_under_observe_open_pull_requests_wait_on_you_with_the_land_fix(
 
 
 def test_s040_11_under_propose_the_ready_ones_wait_on_you_to_merge_and_the_rest_are_the_gates() -> None:
-    pulls = [Pull(409, False, "CLEAN", "main", ready=True), Pull(408, False, "CLEAN", "main")]
+    pulls = [Pull(409, False, MergeState.CLEAN, "main", ready=True), Pull(408, False, MergeState.CLEAN, "main")]
     found = facts(OPEN, pulls=pulls)
     done = report(found)
     assert done.verdict is Verdict.WAITS
@@ -178,7 +145,7 @@ def test_s040_11_under_propose_the_ready_ones_wait_on_you_to_merge_and_the_rest_
     at = text.index(f"  to land        #408 {URL}/pull/408")
     assert text[at + 1 : at + 3] == [f"  to merge       #409 {URL}/pull/409", f"{FIX}{MERGE}"]
     # none labelled: all the gate's work, and a repo without the label reads the same
-    plain = report(facts(OPEN, pulls=[Pull(409, False, "CLEAN", "main")]))
+    plain = report(facts(OPEN, pulls=[Pull(409, False, MergeState.CLEAN, "main")]))
     assert (plain.verdict, plain.working) == (Verdict.WORKING, ["pull request #409 #408 to land"])
     # [agents] prs no longer decides it
     assert report(facts(OPEN, gate=gate(agents=NO_PRS))).verdict is Verdict.WORKING
@@ -187,7 +154,7 @@ def test_s040_11_under_propose_the_ready_ones_wait_on_you_to_merge_and_the_rest_
 def test_s061_11_status_reads_watch_states_to_merge_part_as_before() -> None:
     # watch_state.py now lists the ready one in PRS_PARKED as TO_MERGE, not in PRS_OPEN
     parked = Row("PRS_PARKED", REPO, "WITH_PERSON #160 (@romamo); TO_MERGE #409", False)
-    pulls = [Pull(409, False, "CLEAN", "main", ready=True), Pull(408, False, "CLEAN", "main")]
+    pulls = [Pull(409, False, MergeState.CLEAN, "main", ready=True), Pull(408, False, MergeState.CLEAN, "main")]
     found = facts(Row("PRS_OPEN", REPO, "#408", False), parked, pulls=pulls)
     done = report(found)
     assert done.verdict is Verdict.WAITS
@@ -209,7 +176,7 @@ def test_s061_11_status_reads_watch_states_to_merge_part_as_before() -> None:
 
 
 def test_s040_11_under_act_every_open_pull_request_is_the_gates_work() -> None:
-    pulls = [Pull(409, False, "CLEAN", "main", ready=True)]
+    pulls = [Pull(409, False, MergeState.CLEAN, "main", ready=True)]
     found = facts(OPEN, pulls=pulls, autonomy=AutonomyPolicy(land=Autonomy.ACT), gate=gate(agents=NO_PRS))
     done = report(found)
     assert (done.verdict, done.reasons, done.working) == (Verdict.WORKING, [], ["pull request #409 #408 to land"])

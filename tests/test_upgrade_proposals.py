@@ -13,6 +13,7 @@ import pytest
 from shipmill import UVX, config_marks
 from shipmill.agent_marker import marked
 from shipmill.cli import main
+from shipmill.commands.status import Config, read_upgrades
 from shipmill.config import CONFIG_PATH
 from shipmill.doctor import CALLER, Check, doctor
 from shipmill.errors import ReleaseError
@@ -21,7 +22,6 @@ from shipmill.init import Detected, caller_text
 from shipmill.model import Labels
 from shipmill.policy import Style, VersionFiles
 from shipmill.status import Issue as StatusIssue
-from shipmill.status import read_upgrades
 from shipmill.upgrades import Offer, UpgradeId, asked, body, find, marker, renewed
 from shipmill.version import Version
 
@@ -482,18 +482,24 @@ class Gh:
         return subprocess.CompletedProcess(cmd, 0, json.dumps(self.answer), "")
 
 
+def committed(root: Path) -> Config:
+    """The config as status reads it, its text at origin/HEAD (#3237): here the file's"""
+    path = root / CONFIG_PATH
+    return Config(path.read_text(encoding="utf-8") if path.is_file() else None, None)
+
+
 def test_s014_15_status_reads_the_issues_and_leaves_out_a_declined_upgrade(tmp_path: Path) -> None:
     write_config(tmp_path, POLICY + AGENTS)
     opened = {"number": 5, "title": "t", "body": marked(marker(FRAGMENTS)), "state": "OPEN", "closedAt": None}
     opened["labels"] = [{"name": UPGRADE_LABEL}]
     gh = Gh([opened])
-    assert read_upgrades(REPO, tmp_path, gh) == (Offer(FRAGMENTS, 5),)
+    assert read_upgrades(REPO, committed(tmp_path), gh) == (Offer(FRAGMENTS, 5),)
     (cmd,) = gh.seen
     assert cmd[:3] == ["gh", "issue", "list"] and cmd[-2:] == ["-R", REPO] and UPGRADE_LABEL in cmd
     closed = {"number": 3, "title": "t", "body": marked(marker(FRAGMENTS)), "state": "CLOSED", "labels": []}
     closed["closedAt"] = "2026-10-01T00:00:00Z"
     declined = Gh([closed])
-    assert read_upgrades(REPO, tmp_path, declined) == ()  # closed without the key: declined
+    assert read_upgrades(REPO, committed(tmp_path), declined) == ()  # closed without the key: declined
     write_config(tmp_path, DECIDED)  # nothing pending: GitHub isn't asked
-    assert read_upgrades(REPO, tmp_path, gh) == () and len(gh.seen) == 1
-    assert read_upgrades(REPO, tmp_path / "none", gh) == ()  # no config
+    assert read_upgrades(REPO, committed(tmp_path), gh) == () and len(gh.seen) == 1
+    assert read_upgrades(REPO, committed(tmp_path / "none"), gh) == ()  # no config

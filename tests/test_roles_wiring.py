@@ -12,7 +12,6 @@ import pytest
 
 from shipmill.agents import AgentsConfig, RolesConfig
 from shipmill.autonomy import Autonomy, AutonomyPolicy, Hold
-from shipmill.cli import main
 from shipmill.errors import ReleaseError
 from shipmill.gate import (
     Action,
@@ -31,12 +30,16 @@ from shipmill.gitrepo import Git
 from shipmill.requires import running
 from shipmill.roles import resolve
 from shipmill.state import triage as triage_state
-from shipmill.status import TEAM, Issue, parse_issues, read_issues, report
+from shipmill.status import TEAM, Issue, parse_issues, report
 
 from . import watch_out
 from .test_gate import DAY, ISSUES, NO_PRUNE, NOW, QUIET_ROWS, FakeClaude, bg
 from .test_gate import checkout as checkout  # the fixture
-from .test_status_picture import URL, Fake, facts, lines, repo_with_release
+from .test_s169_status import NEEDED, shipmill
+from .test_s169_status import Reads as StatusReads
+from .test_s169_status import checkout as status_checkout
+from .test_s169_status import host as status_host
+from .test_status_picture import URL, facts, lines
 from .test_triage_human import handoff, person, run_script
 from .test_triage_state import first_page
 
@@ -209,36 +212,37 @@ def test_s036_5_watch_state_refuses_role_flags_triage_state_would_refuse(flags: 
 
 
 def status_repo(tmp_path: Path, roles: str = "") -> Path:
-    root = repo_with_release(tmp_path / "repo")
-    (root / ".github").mkdir()
-    (root / ".github" / "shipmill.toml").write_text(f'[agents]\nprompt = "/t"\n{roles}', encoding="utf-8")
-    return root
+    """A checkout whose config at origin/HEAD sets [agents], and roles"""
+    return status_checkout(tmp_path / "repo", f'{NEEDED}[agents]\nprompt = "/t"\n{roles}')
 
 
 def test_s036_5_status_passes_the_role_flags_to_both_reads(tmp_path: Path) -> None:
     root = status_repo(tmp_path, '[agents.roles]\ninfra = ["ann"]\n')
-    fake = Fake(0)
-    assert main(["--repo", str(root), "status"], state=fake, login=lambda: HOST) == 0
-    # the host sections' reads (#745) read no issue, so they pass no role flags
-    reads = [c for c in fake.seen if c[1].endswith(("watch_state.py", "triage_state.py")) and "--host" not in c]
-    assert len(reads) == 2
-    for cmd in reads:
-        assert cmd[-4:] == ["--role", f"maintainer={HOST}", "--role", "infra=ann"]
+    reads = StatusReads()
+    ran = shipmill(status_host(tmp_path, reads, login=lambda: HOST), "--repo", str(root), "status", "--json")
+    assert ran.code in (0, 1)
+    report_read, *sections = reads.asked
+    assert report_read.role == (f"maintainer={HOST}", "infra=ann")
+    assert [s.role for s in sections] == [(), ()]  # the host sections (#745) read no issue, so no role flags
+    (triaged,) = reads.triaged
+    assert triaged.roles == (f"maintainer={HOST}", "infra=ann")
 
 
-def test_s036_5_read_issues_passes_the_flags_before_the_bot_login() -> None:
-    fake = Fake(0)
-    roles = resolve(RolesConfig(), lambda: HOST)
-    read_issues("acme/web", fake, "x[bot]", roles)
-    assert fake.seen[0][-4:] == ["--role", f"maintainer={HOST}", "--bot-login", "x[bot]"]
+def test_s036_5_status_passes_the_roles_and_the_bot_login_to_the_triage_read(tmp_path: Path) -> None:
+    root = status_repo(tmp_path)
+    reads = StatusReads()
+    shipmill(status_host(tmp_path, reads, login=lambda: HOST), "--repo", str(root), "status", "--json")
+    (triaged,) = reads.triaged
+    assert triaged.roles == (f"maintainer={HOST}",) and triaged.setup.roles is not None
+    assert triaged.setup.bot_login is None  # no App: no bot login
 
 
 def test_s036_5_status_with_an_unreadable_login_exits_2_before_any_read(tmp_path: Path) -> None:
     root = status_repo(tmp_path)
-    fake = Fake(0)
-    with pytest.raises(ReleaseError, match=r"maintainer lists nobody"):
-        main(["--repo", str(root), "status", "--rows"], state=fake, login=Logins(unreadable=True))
-    assert fake.seen == []
+    reads = StatusReads()
+    ran = shipmill(status_host(tmp_path, reads, login=Logins(unreadable=True)), "--repo", str(root), "status", "--rows")
+    assert ran.code == 2 and "maintainer lists nobody" in ran.out
+    assert reads.asked == [] and reads.gh == []
 
 
 # -- S-036-13: the watch and status read ASSIGN_DUE and teams ------------------------------

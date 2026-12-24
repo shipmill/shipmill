@@ -15,13 +15,13 @@ import pytest
 
 from shipmill.app import Identity
 from shipmill.cli import _with_tick
+from shipmill.commands.status import Config, read_upgrades
 from shipmill.config import CONFIG_PATH
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
 from shipmill.gate import Action, Decision, Upgrader, head_config, state_dir, tick_lines, upgrade_fix
 from shipmill.github import UPGRADE_LABEL, Forbidden
 from shipmill.gitrepo import Git
-from shipmill.status import read_upgrades
 from shipmill.upgrades import Offer, Outcome, Proposals, Proposed, UpgradeId, find, marker, title
 from shipmill.walk import SWEEP, Changes, Swept
 
@@ -197,14 +197,15 @@ def test_s047_4_without_app_id_the_sweep_writes_nothing_and_status_lists_the_app
     assert found[at + 1] == "                 fix: shipmill upgrade --apply changelog-fragments"
 
 
-def test_s047_4_status_reads_the_pending_upgrade_from_the_checkout(tmp_path: Path) -> None:
+def test_s047_4_status_reads_the_pending_upgrade_from_the_config(tmp_path: Path) -> None:
     (tmp_path / CONFIG_PATH).parent.mkdir()
     (tmp_path / CONFIG_PATH).write_text(PENDING, encoding="utf-8")
 
     def gh(cmd: list[str]) -> subprocess.CompletedProcess[str]:
         return subprocess.CompletedProcess(cmd, 0, "[]", "")
 
-    assert read_upgrades(REPO, tmp_path, gh) == (Offer(FRAGMENTS, None),)
+    committed = Config((tmp_path / CONFIG_PATH).read_text(encoding="utf-8"), None)  # #3237: origin/HEAD's text
+    assert read_upgrades(REPO, committed, gh) == (Offer(FRAGMENTS, None),)
 
 
 def test_s047_21_a_tick_with_the_same_version_and_config_runs_no_proposal(checkout: Git) -> None:

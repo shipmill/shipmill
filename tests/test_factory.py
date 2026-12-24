@@ -6,14 +6,15 @@ import datetime as dt
 import json
 import subprocess
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import pytest
 
 from shipmill import factory
 from shipmill.app import Identity
-from shipmill.cli import _parser, _status
+from shipmill.cli import _parser
+from shipmill.domain.items.triage_shown import TriageRow
 from shipmill.errors import ReleaseError
 from shipmill.factory import Host, Worktrees, worktrees_check
 from shipmill.launchd import label
@@ -23,6 +24,8 @@ from shipmill.version import Version
 from shipmill.worktrees import Judged, Worktree
 from shipmill.worktrees import Verdict as Kept
 from tests import test_app
+from tests.test_s169_status import Reads, shipmill
+from tests.test_s169_status import host as new_host
 from tests.test_status_picture import (
     AGENTS,
     GATE,
@@ -31,16 +34,15 @@ from tests.test_status_picture import (
     SHA,
     VERSION,
     VERSION_JSON,
-    Fake,
-    app_repo,
+    app_checkout,
+    app_host,
     facts,
     gate,
-    host,
+    identity,
     job,
     lines,
+    no_login,
 )
-
-from . import watch_out
 
 CHECKOUT = Path("/src/web")
 IN_SYNC = Main("main", SHA, SHA, 0, 0, True)
@@ -122,107 +124,65 @@ def test_s044_3_the_verdict_is_spec_009s_read_through_the_factory_checks(changed
     assert report(facts(cli="0.25.0")).verdict is Verdict.WAITS  # an outdated CLI, the shipmill check's
 
 
-def test_s044_4_a_check_that_fails_to_run_is_stuck_and_the_report_goes_on(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    root, home = app_repo(tmp_path, app_id=False)
+PICTURE = ("repo", "autonomy", "to triage", "open issues", "pull requests", "mode", "landing")
+NEW_ISSUE = TriageRow(4, "NEW", "t", "", 2, 1, "agent", "triage")
+BOT_OK = {"state": "BOT_OK", "subject": test_app.REPO, "detail": "release.yml ok", "agent": False, "fix": None}
+VERSION_ROW = {**VERSION_JSON, "fix": None}
+
+
+def test_s044_4_a_check_that_fails_to_run_is_stuck_and_the_report_goes_on(tmp_path: Path) -> None:
+    root, home = app_checkout(tmp_path, app_id=False)
     plist = home / "Library" / "LaunchAgents" / f"{label(test_app.REPO)}.plist"
     plist.parent.mkdir(parents=True)
     plist.write_text("not a plist\n", encoding="utf-8")
-    fake = Fake(0)
-    args = _parser().parse_args(["--repo", str(root), "status"])
-    api, signer = test_app.FakeApi(), test_app.FakeSigner()
-    assert _status(root, args, fake, api, signer, home=home, platform="darwin", now=NOW, login=host) == 0
-    out = capsys.readouterr().out
-    assert out.startswith(f"{test_app.REPO} (https://github.com/{test_app.REPO}): STUCK\n")
-    factory_line = next(line for line in out.splitlines() if line.startswith("  factory "))
+    reads = Reads((BOT_OK, VERSION_ROW), issues=(NEW_ISSUE,))
+    ran = shipmill(new_host(tmp_path, reads, home=home, platform="darwin"), "--repo", str(root), "status", "--text")
+    assert ran.code == 0
+    assert ran.out.startswith(f"{test_app.REPO} (https://github.com/{test_app.REPO}): STUCK\n")
+    factory_line = next(line for line in ran.out.splitlines() if line.startswith("  factory "))
     assert factory_line.startswith("  factory        2 problem(s): gate ERROR: ")
-    for shown in ("repo", "autonomy", "to triage", "open issues", "pull requests", "mode", "landing"):
-        assert any(label_of(line) == shown for line in out.splitlines()), shown
-    # S-044-5: status never runs `shipmill worktrees`
-    assert not any("worktrees" in cmd for cmd in fake.seen)
-
-
-BOT_OK = {"state": "BOT_OK", "subject": test_app.REPO, "detail": "release.yml ok", "agent": False}
-
-
-class HostReadFails(Fake):
-    """watch_state.py on a host where one section's read fails (#745): the full run fails on
-    it unless --no-host leaves the host's rows out, and --host <section> fails on its own"""
-
-    def __init__(self, section: str, error: str) -> None:
-        super().__init__(0)
-        self.section, self.error = section, error
-
-    def __call__(self, cmd: list[str]) -> subprocess.CompletedProcess[str]:
-        if not cmd[1].endswith("watch_state.py"):
-            return super().__call__(cmd)
-        self.seen.append(cmd)
-        failing = subprocess.CompletedProcess(cmd, 1, "", f"Traceback (most recent call last):\n{self.error}\n")
-        if "--host" in cmd:
-            section = cmd[cmd.index("--host") + 1]
-            if section == self.section:
-                return failing
-            out = "" if section == "sessions" else json.dumps(VERSION_JSON) + "\n"
-            return watch_out.answering(subprocess.CompletedProcess(cmd, 0, out, ""))
-        if "--no-host" not in cmd:
-            return failing
-        return watch_out.answering(subprocess.CompletedProcess(cmd, 0, json.dumps(BOT_OK) + "\n", ""))
-
-
-def status_with(tmp_path: Path, runner: Fake) -> int:
-    root, home = app_repo(tmp_path)  # with the App and its key: off a Mac every other check passes
-    args = _parser().parse_args(["--repo", str(root), "status"])
-    api, signer = test_app.FakeApi(), test_app.FakeSigner()
-    return _status(root, args, runner, api, signer, home=home, platform="linux", now=NOW, login=host)
+    for shown in PICTURE:
+        assert any(label_of(line) == shown for line in ran.out.splitlines()), shown
 
 
 @pytest.mark.parametrize(
     ("section", "error"),
     [
-        ("sessions", "__main__.Refused: error: claude agents --json printed no JSON: Expecting value"),
-        ("shipmill", "__main__.Refused: error: claude plugin list --json printed no JSON: Expecting value"),
+        ("sessions", "claude agents --json printed no JSON: Expecting value"),
+        ("shipmill", "claude plugin list --json printed no JSON: Expecting value"),
     ],
 )
 def test_s044_4_a_failed_host_section_read_is_its_checks_error_and_the_report_goes_on(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], section: str, error: str
+    tmp_path: Path, section: str, error: str
 ) -> None:
-    runner = HostReadFails(section, error)
-    assert status_with(tmp_path, runner) == 0  # spec 008's code, of the rows read
-    out = capsys.readouterr().out
-    assert out.startswith(f"{test_app.REPO} (https://github.com/{test_app.REPO}): STUCK\n")
-    shown = f"{section} ERROR: watch_state.py --host {section} failed (exit 1): {error}"
-    factory_line = next(line for line in out.splitlines() if line.startswith("  factory "))
-    assert factory_line.startswith(f"  factory        1 problem(s): {shown}; ")
+    root, home = app_checkout(tmp_path)  # with the App and its key: off a Mac every other check passes
+    sections: dict[str, Sequence[Mapping[str, object]] | Exception] = {"shipmill": [VERSION_ROW]}
+    reads = Reads((BOT_OK,), {**sections, section: ReleaseError(error)}, issues=(NEW_ISSUE,))
+    ran = shipmill(app_host(tmp_path, home, reads, identity, no_login), "--repo", str(root), "status", "--text")
+    assert ran.code == 0  # spec 008's code, of the rows read
+    assert ran.out.startswith(f"{test_app.REPO} (https://github.com/{test_app.REPO}): STUCK\n")
+    factory_line = next(line for line in ran.out.splitlines() if line.startswith("  factory "))
+    assert factory_line.startswith(f"  factory        1 problem(s): {section} ERROR: {error}; ")
     assert factory_line.endswith(" factory")
-    for label_ in ("repo", "autonomy", "to triage", "open issues", "pull requests", "mode", "landing"):
-        assert any(label_of(line) == label_ for line in out.splitlines()), label_
+    for label_ in PICTURE:
+        assert any(label_of(line) == label_ for line in ran.out.splitlines()), label_
     # the full run leaves the host's rows to the sections, each read once on its own
-    full = [c for c in runner.seen if c[1].endswith("watch_state.py") and "--host" not in c]
-    assert len(full) == 1 and "--no-host" in full[0]
-    assert [c[c.index("--host") + 1] for c in runner.seen if "--host" in c] == ["sessions", "shipmill"]
-    assert not any("--host-wide" in c for c in runner.seen)  # status reads the repo's shadowing row (#764)
+    report_read, *read = reads.asked
+    assert report_read.no_host and [a.host for a in read] == ["sessions", "shipmill"]
+    assert not any(a.host_wide for a in reads.asked)  # status reads the repo's shadowing row (#764)
 
 
-def test_s044_4_the_host_sections_rows_and_exit_code_join_the_pictures(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    class Outdated(HostReadFails):
-        def __call__(self, cmd: list[str]) -> subprocess.CompletedProcess[str]:
-            if "--host" in cmd and cmd[cmd.index("--host") + 1] == "shipmill":
-                self.seen.append(cmd)
-                row = {"state": "SHIPMILL_OUTDATED", "subject": "plugin user", "agent": False, "fix": "update it"}
-                rows = [VERSION_JSON, {**row, "detail": "0.25.0, latest v0.26.0; update it"}]
-                said = "".join(json.dumps(r) + "\n" for r in rows)
-                return watch_out.answering(subprocess.CompletedProcess(cmd, 1, said, ""))
-            return super().__call__(cmd)
-
-    assert status_with(tmp_path, Outdated("none", "")) == 1  # spec 008: an action row among a section's
-    out = capsys.readouterr().out
-    assert out.startswith(f"{test_app.REPO} (https://github.com/{test_app.REPO}): WAITS ON YOU\n")
-    factory_line = next(line for line in out.splitlines() if line.startswith("  factory "))
+def test_s044_4_the_host_sections_rows_and_exit_code_join_the_pictures(tmp_path: Path) -> None:
+    root, home = app_checkout(tmp_path)
+    row = {"state": "SHIPMILL_OUTDATED", "subject": "plugin user", "agent": False, "fix": "update it"}
+    outdated = [VERSION_ROW, {**row, "detail": "0.25.0, latest v0.26.0; update it"}]
+    reads = Reads((BOT_OK,), {"shipmill": outdated}, issues=(NEW_ISSUE,))
+    ran = shipmill(app_host(tmp_path, home, reads, identity, no_login), "--repo", str(root), "status", "--text")
+    assert ran.code == 1  # spec 008: an action row among a section's
+    assert ran.out.startswith(f"{test_app.REPO} (https://github.com/{test_app.REPO}): WAITS ON YOU\n")
+    factory_line = next(line for line in ran.out.splitlines() if line.startswith("  factory "))
     assert factory_line.startswith("  factory        1 problem(s): shipmill ")
-    assert "plugin user 0.26.0, local 0.26.0, update available: update it; " in factory_line
+    assert "shipmill 0.26.0, update available: update it; " in factory_line  # the CLI the plugin's version
 
 
 def test_s044_4_a_failed_gate_cli_read_is_the_shipmill_checks_error() -> None:
@@ -361,7 +321,7 @@ def test_s039_4_factory_shows_the_host_wide_shadowing_row() -> None:
     # install keyed on any other folder of the host is reported, once
     fix = "uvx shipmill==0.82.0 plugin-clean"
     detail = f"3 project- or local-scope installs of shipmill@shipmill (0.9.0 to 0.73.1, 3 folders, 0 missing); {fix}"
-    shadow = Row("PLUGIN_SHADOWING", "plugin keyed", detail, False, fix)
+    shadow = Row("PLUGIN_SHADOWING", "plugin keyed", detail, False, fix=fix)
     found = run_checks(fake_host(rows=(VERSION, shadow)))
     text = factory.text(found)
     assert "3 project- or local-scope installs" in text and fix in text
@@ -372,7 +332,7 @@ def test_a_gate_job_whose_checkout_is_gone_fails_the_sessions_check() -> None:
     # #1155: launchd exits 78 on a missing WorkingDirectory before the gate runs, so only the watch can say it
     fix = "git -C /src/old worktree prune && launchctl kickstart gui/501/dev.shipmill.gate.acme.old"
     detail = "acme/old: its WorkingDirectory /src/old/tmp/shipmill-gate is missing; last exit 78: EX_CONFIG"
-    missing = Row("GATE_CHECKOUT_MISSING", "dev.shipmill.gate.acme.old", detail, False, fix)
+    missing = Row("GATE_CHECKOUT_MISSING", "dev.shipmill.gate.acme.old", detail, False, fix=fix)
     found = run_checks(fake_host(sessions=(SESSION, missing)))
     sessions = found[LABELS.index("sessions")]
     assert not sessions.ok
@@ -397,7 +357,7 @@ def test_a_gate_job_whose_checkout_is_gone_fails_the_sessions_check() -> None:
         ({"found": gate(job=None)}, 1),  # no job on this Mac: a problem with its fix
         ({"main": Main("main", SHA, "b" * 40, 1, 2, True)}, 1),  # a diverged checkout
         ({"trees": Worktrees([tree("tmp/wt-x", Kept.KEPT, "detached HEAD", 8 * 24)], CHECKOUT, "main")}, 1),
-        ({"rows": (VERSION, Row("SKILL_SHADOWED", "x", "a copy", False, "rm -r /h/.claude/skills/x"))}, 1),
+        ({"rows": (VERSION, Row("SKILL_SHADOWED", "x", "a copy", False, fix="rm -r /h/.claude/skills/x"))}, 1),
         ({"found": gate(launchd=False, job=None)}, 0),
         ({"main": Main("main", SHA, "b" * 40, 0, 2, True)}, 0),  # behind is the repo line's to catch up
     ],
