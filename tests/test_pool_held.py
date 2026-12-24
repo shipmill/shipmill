@@ -1,0 +1,241 @@
+"""Spec 165, build 3: the pool review lists the held pool (the self-found issues the triage read
+holds) under `held`, proposes `held-stale` for one not updated for 30 days within S-145-11's caps,
+and `pool take` closes a `held-stale` issue as not planned at the level D-184 sets.
+
+The forge and the hub are test_pool's fakes; the forge here also answers the self-found
+candidates' `+1` reactions query, as the triage read asks it (triage_reads.accepted_reads)"""
+
+import dataclasses
+import datetime as dt
+from collections.abc import Mapping
+from typing import Any
+
+from shipmill import pool
+from shipmill.agent_marker import marked
+from shipmill.operations import Refused
+from tests.test_pool import NOW, RECORD, REPO, Forge, Hub, codes, gnode, reader, settings
+
+SINCE = dt.date(2026, 10, 1)
+CREATED = "2026-10-02T00:00:00Z"
+APP = {"login": "app", "__typename": "Bot"}  # test_pool's BOT, app[bot], as GitHub gives a Bot
+PERSON = {"login": "romamo", "__typename": "User"}
+
+
+class NoWork:
+    """item_rules.WorkReads with no accepted spec or plan"""
+
+    def spec_status(self, repo: str, path: str) -> str | None:
+        return None
+
+    def plan_state(self, repo: str, number: int, maintainers: frozenset[str]) -> str | None:
+        return None
+
+
+class HeldForge(Forge):
+    """test_pool's forge, its issues carrying their authors, which also answers the self-found
+    candidates' `+1` reactions and what each blocks"""
+
+    def __init__(self, issues: list[dict[str, Any]], plus: Mapping[int, tuple[str, ...]] | None = None) -> None:
+        super().__init__(REPO, issues, [])
+        self.plus = dict(plus or {})
+
+    def graphql(self, query: str, variables: Mapping[str, str]) -> dict[str, Any]:
+        if "reactions(content: THUMBS_UP" not in query:
+            return super().graphql(query, variables)
+        found = {
+            f"a{n}": {
+                "reactions": {"nodes": [{"user": {"login": login}} for login in self.plus.get(n, ())]},
+                "blocking": {"nodes": []},
+            }
+            for n in self.issues
+            if f"a{n}: issue(number: {n})" in query
+        }
+        return self.answer("accepted", 1, {"repository": found})
+
+
+def ago(days: float) -> str:
+    return (NOW - dt.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def found(number: int, days: float, *, author: dict[str, str] = APP, created: str = CREATED) -> dict[str, Any]:
+    """An issue the App filed itself, not updated for days"""
+    node = gnode(number, marked(f"Found while working: issue {number} words of its own."), created=created)
+    return node | {"author": author, "updatedAt": ago(days)}
+
+
+def held_settings(**more: Any) -> pool.Settings:
+    s = settings(**more)
+    return dataclasses.replace(s, self_found_since=SINCE, maintainers=("romamo", "amy"), work=NoWork)
+
+
+def review(forge: Forge, hub: Hub, s: pool.Settings | None = None) -> dict[str, Any]:
+    return pool.review(dataclasses.replace(s or held_settings(), now=forge.clock), reader(forge), hub, False)
+
+
+def stale_ids(result: Mapping[str, Any]) -> list[str]:
+    return [p["items"][0] for p in result["proposals"] if p["kind"] == "held-stale"]
+
+
+# -- S-165-9: the held pool and its held-stale proposals --------------------------------------------
+
+
+def test_s165_9_review_lists_every_self_found_issue_under_held_and_proposes_ten_least_recently_updated() -> None:
+    stale = [found(100 + k, 40 + k) for k in range(25)]  # #124, not updated for 64 days, the least recently
+    fresh = [found(200, 5), found(201, 29)]
+    others = [
+        found(300, 90, author=PERSON),  # a person's
+        found(301, 90),  # accepted by a maintainer's +1
+        found(302, 90, created="2026-09-30T00:00:00Z"),  # filed before the date
+        gnode(303, "Found by the App with no marker.") | {"author": APP, "updatedAt": ago(90), "createdAt": CREATED},
+    ]
+    forge = HeldForge([*stale, *fresh, *others], plus={301: ("Amy",), 200: ("someone",)})
+    result = review(forge, Hub(forge))
+    held = result["held"]
+    assert {h["number"] for h in held} == {f"#{100 + k}" for k in range(25)} | {"#200", "#201"}
+    assert held[0] == {"number": "#124", "title": "issue 124", "created": CREATED, "days": 64}
+    assert [h["days"] for h in held] == sorted((h["days"] for h in held), reverse=True)
+    assert stale_ids(result) == [f"#{n}" for n in range(124, 114, -1)]  # 10, the least recently updated first
+    assert all(p["evidence"]["days"] >= 30 for p in result["proposals"])
+    assert any(e.startswith("proposed P-") and "close #124 as not planned" in e for e in result["events"])
+
+
+def test_s165_9_without_the_key_held_is_empty_and_nothing_is_proposed() -> None:
+    forge = HeldForge([found(100, 90)])
+    result = review(forge, Hub(forge), settings())
+    assert result["held"] == [] and result["proposals"] == [] and "accepted" not in forge.calls
+
+
+def test_s165_9_held_stale_shares_the_caps_so_the_record_never_holds_more_than_thirty() -> None:
+    forge = HeldForge([found(100 + k, 40 + k) for k in range(45)] + [found(900, 1)])
+    hub = Hub(forge)
+    counts = []
+    for _ in range(4):
+        counts.append(len(review(forge, hub)["proposals"]))
+        forge.later(5)
+        forge.issues[900]["updatedAt"] = forge.stamp()  # a change, so the next run reads in full
+    assert counts == [10, 20, 30, 30]
+    assert forge.record is not None and forge.record["body"].count("- **P-") == 30
+
+
+# -- S-165-10: the take ------------------------------------------------------------------------------
+
+
+def take_stale(verdict: str | None, triage: str = "act") -> tuple[Hub, HeldForge, str, dict[str, Any] | Refused]:
+    forge = HeldForge([found(100, 45), found(101, 3)])
+    hub = Hub(forge)
+    pid = review(forge, hub)["proposals"][0]["id"]
+    hub.writes.clear()
+    s = dataclasses.replace(held_settings(verdict=verdict, triage=triage), now=forge.clock)
+    try:
+        return hub, forge, pid, pool.take(s, reader(forge), hub, pid, False)
+    except Refused as exc:
+        return hub, forge, pid, exc
+
+
+def item_writes(hub: Hub) -> list[tuple[Any, ...]]:
+    kinds = ("comment", "label", "close not planned", "create-label")
+    return [w for w in hub.writes if w[0] in kinds and w[1] != RECORD]
+
+
+def test_s165_10_at_act_it_closes_as_not_planned_with_a_comment_naming_the_proposal() -> None:
+    hub, forge, pid, outcome = take_stale("act")
+    assert isinstance(outcome, dict) and outcome["proposal"]["state"] == "taken"
+    assert outcome["zone"] == {"zone": "triage-verdict", "level": "act"}
+    writes = item_writes(hub)
+    assert [w[0] for w in writes] == ["close not planned", "comment"] and writes[0] == ("close not planned", 100)
+    assert writes[1][2].startswith(f"Pool review {pid}: closed as not planned.")
+    assert 100 not in forge.issues and ("body", RECORD) in hub.writes
+    assert forge.record is not None and pid not in forge.record["body"]
+    assert any(f"taken {pid}" in c["body"] and "by the App" in c["body"] for c in forge.record_comments)
+
+
+def test_s165_10_at_notify_and_at_ask_it_adds_the_decided_comment_and_label() -> None:
+    for at in ("notify", "ask"):
+        hub, _, pid, _ = take_stale(at)
+        writes = item_writes(hub)
+        assert [w[0] for w in writes] == ["close not planned", "comment", "comment", "create-label", "label"], at
+        decided = writes[2][2]
+        assert decided.startswith("Decided in zone triage-verdict, open to a veto until 2026-12-14 10:00."), at
+        assert f"closed #100 as not planned ({pid})" in decided
+        assert writes[4] == ("label", 100, "decided")
+        assert all("needs-decision" not in str(w) for w in hub.writes), at
+
+
+def test_s165_10_at_never_it_writes_nothing() -> None:
+    hub, forge, _, outcome = take_stale("never")
+    assert isinstance(outcome, Refused) and codes(outcome) == ["LEVEL_PROPOSES"]
+    assert hub.writes == [] and 100 in forge.issues
+
+
+def test_s165_10_after_a_reopen_the_next_run_records_it_declined_undone_and_it_still_reads_held() -> None:
+    hub, forge, pid, _ = take_stale("act")
+    forge.later(10)
+    forge.issues[100] = forge.closed.pop(100) | {"updatedAt": forge.stamp()}  # the reopen moves updatedAt
+    result = review(forge, hub)
+    assert any(e.startswith(f"declined (undone) {pid}") for e in result["events"])
+    assert "#100" in [h["number"] for h in result["held"]] and stale_ids(result) == []
+    forge.later(STALE_MINUTES)  # 30 days on with no update: the undone close still declines it
+    forge.issues[101]["updatedAt"] = forge.stamp()
+    again = review(forge, hub)
+    assert stale_ids(again) == [] and "#100" in [h["number"] for h in again["held"]]
+
+
+STALE_MINUTES = pool.STALE_DAYS * 24 * 60 + 60
+
+
+def test_s165_10_take_refuses_one_a_maintainers_plus_one_accepted_since() -> None:
+    forge = HeldForge([found(100, 45)])
+    hub = Hub(forge)
+    pid = review(forge, hub)["proposals"][0]["id"]
+    forge.plus[100] = ("romamo",)  # a reaction moves no updatedAt
+    hub.writes.clear()
+    s = dataclasses.replace(held_settings(), now=forge.clock)
+    try:
+        pool.take(s, reader(forge), hub, pid, False)
+    except Refused as exc:
+        assert codes(exc) == ["PROPOSAL_STALE"] and hub.writes == []
+    else:
+        raise AssertionError("an accepted issue was closed")
+
+
+# -- S-165-13: the unchanged short-cut notices a 30-day crossing --------------------------------------
+
+
+def test_s165_13_a_crossing_since_the_newest_run_is_no_unchanged_run_and_proposes_held_stale() -> None:
+    forge = HeldForge([found(100, 29.5), found(101, 2)])
+    hub = Hub(forge)
+    first = review(forge, hub)
+    assert stale_ids(first) == [] and [h["number"] for h in first["held"]] == ["#100", "#101"]
+    assert "Held: 2 self-found issues" in forge.record_comments[-1]["body"]
+    forge.later(24 * 60)  # nothing on GitHub changes; #100 crosses 30 days without an update
+    forge.calls.clear()
+    result = review(forge, hub)
+    assert forge.calls[:2] == ["record", "list"] and forge.calls[2] in ("issues", "pullRequests")
+    assert result["unchanged"] is False and stale_ids(result) == ["#100"]
+
+
+def test_s165_13_with_no_crossing_it_prints_unchanged_and_reads_only_the_record_and_the_list() -> None:
+    forge = HeldForge([found(100, 10), found(101, 2)])
+    hub = Hub(forge)
+    review(forge, hub)
+    forge.later(24 * 60)  # a day on: neither crosses 30 days
+    forge.calls.clear()
+    before = len(hub.writes)
+    result = review(forge, hub)
+    assert forge.calls == ["record", "list"] and hub.writes[before:] == []
+    assert result["unchanged"] is True and [h["number"] for h in result["held"]] == ["#100", "#101"]
+    printed = pool.as_json("pool review", REPO, result)
+    assert '"unchanged": true' in printed
+
+
+def test_s165_13_after_a_crossing_was_proposed_the_next_quiet_run_is_unchanged() -> None:
+    forge = HeldForge([found(100, 29.5)])
+    hub = Hub(forge)
+    review(forge, hub)
+    forge.later(24 * 60)
+    assert stale_ids(review(forge, hub)) == ["#100"]
+    forge.later(60)
+    forge.calls.clear()
+    result = review(forge, hub)
+    assert result["unchanged"] is True and forge.calls == ["record", "list"]
+    assert stale_ids(result) == ["#100"]

@@ -4318,6 +4318,8 @@ def _pool(
             _plan_gate().plan_serves,
             now or dt.datetime.now(dt.UTC),
             product_repos,
+            self_found_since=None if policy.agents is None else policy.agents.self_found_held_since,  # spec 165
+            maintainers=tuple(maintainers),  # S-165-5: any maintainer's +1 accepts a self-found issue
         )
         hub = _PoolHub(top, repo, path, chains)
 
@@ -4449,6 +4451,11 @@ class _PoolHub:
     def close_duplicate(self, number: int) -> None:
         route = f"repos/{self._repo}/issues/{number}"
         argv = ["api", "--silent", "-X", "PATCH", route, "-f", "state=closed", "-f", "state_reason=duplicate"]
+        self._run(argv, f"api PATCH {route}")
+
+    def close_not_planned(self, number: int) -> None:
+        route = f"repos/{self._repo}/issues/{number}"
+        argv = ["api", "--silent", "-X", "PATCH", route, "-f", "state=closed", "-f", "state_reason=not_planned"]
         self._run(argv, f"api PATCH {route}")
 
     def add_label(self, number: int, label: str) -> None:
