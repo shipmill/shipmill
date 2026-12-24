@@ -12,9 +12,9 @@ from types import ModuleType
 
 import pytest
 
+from shipmill.domain import triage_rows
 from shipmill.errors import ReleaseError
 from shipmill.gate import skills_dir
-from shipmill.state import triage
 from shipmill.status import TRIAGE_VERDICTS, Issue, parse_issues, report
 from tests.test_status_picture import REPO, VERSION_JSON, facts
 from tests.triage_out import answer_triage_out
@@ -154,7 +154,7 @@ def test_s088_7_triage_state_prints_the_verdict_on_a_triaged_line_only() -> None
     ts = triage_state()
     issue = {"comments": {"nodes": [said(verdicts.verdict("opportunity", ". x"))]}}
     assert ts.triage_verdict(issue, "Triage:") == "opportunity"
-    source = Path(str(triage.__file__)).read_text(encoding="utf-8")  # triage_state.py's logic (S-148-5)
+    source = Path(str(triage_rows.__file__)).read_text(encoding="utf-8")  # the read's lines (S-169-18)
     assert 'if state == "TRIAGED":  # spec 088' in source
 
 

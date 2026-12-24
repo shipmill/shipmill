@@ -217,7 +217,7 @@ def test_s041_19_unlinks_comment_takes_the_hold_up_so_triage_asks_no_link_again(
     assert ts.hold_refs({"number": 7, "comments": {"nodes": [{"body": note}]}}, ("o", "r")) == {}
     hold_line = by_bot(HOLD, day(2))
     before = issue(by_bot(IMPLEMENT, day(1)), hold_line)
-    assert unlinked(ts, before, HOLDS)[0] == "HOLD_UNLINKED"  # without unlink's comment it asks again
+    assert unlinked(ts, before, HOLDS)[0] == "BLOCKED"  # the comment records the hold (S-169-18)
     after = issue(by_bot(IMPLEMENT, day(1)), hold_line, by_bot(note, day(3)))
     assert unlinked(ts, after, HOLDS)[0] == "BLOCKED"
 
@@ -372,14 +372,15 @@ def unlinked(
     return found
 
 
-def test_s041_23_an_agents_hold_comment_with_no_link_reads_hold_unlinked(ts: ModuleType) -> None:
+def test_s041_23_an_agents_hold_comment_with_no_link_reads_blocked(ts: ModuleType) -> None:
+    """S-169-18 (D-149): the comment is itself the record of its hold, so none asks for a link"""
     held = issue(by_bot(verdicts.verdict("implement"), day(1)), by_bot(waits("o/r#13"), day(2)))
-    assert unlinked(ts, held, HOLDS) == ("HOLD_UNLINKED", "unlinked o/r#13 | o/r#13:open")
+    assert unlinked(ts, held, HOLDS) == ("BLOCKED", "o/r#13:open")
     assert "HOLD_UNLINKED" in ts.ACTION
 
-    # a depends reading or a native relation records it; a Depends on line alone no longer (spec 160)
+    # beside a depends reading, a native relation or a Depends on line it reads the same
     line = issue(by_bot(IMPLEMENT, day(1)), by_bot(HOLD, day(2)), body="Depends on #12")
-    assert unlinked(ts, line, HOLDS)[0] == "HOLD_UNLINKED"
+    assert unlinked(ts, line, HOLDS)[0] == "BLOCKED"
     read = threads.read_body(line, BOT, repo="o/r", depends=(ItemRef("o/r", 12),))
     assert unlinked(ts, read, HOLDS)[0] == "BLOCKED"
     node = {"number": 12, "state": "OPEN", "stateReason": None, "repository": {"nameWithOwner": "o/r"}}
@@ -416,11 +417,11 @@ def test_s041_23_an_agents_hold_comment_with_no_link_reads_hold_unlinked(ts: Mod
     other = {("x", "home", 12): "OPEN"}
     elsewhere = issue(by_bot(verdicts.verdict("implement"), day(1)), by_bot(waits("x/home#12"), day(2)))
     assert unlinked(ts, elsewhere, other, home="x/home")[0] == "BLOCKED"
-    assert unlinked(ts, elsewhere, other)[0] == "HOLD_UNLINKED"
+    assert unlinked(ts, elsewhere, other)[0] == "BLOCKED"
 
     # a malformed line is prose since spec 160 (#2960): no MALFORMED_DEPENDS comes first
     malformed = issue(by_bot(IMPLEMENT, day(1)), by_bot(HOLD, day(2)), body="Depends on the thing and #13")
-    assert unlinked(ts, malformed, HOLDS)[0] == "HOLD_UNLINKED"
+    assert unlinked(ts, malformed, HOLDS)[0] == "BLOCKED"
 
 
 ASKED = questions.question("which flag?", ("--x", "--y"), to="amy")
@@ -438,9 +439,9 @@ def test_1976_a_relay_is_no_agents_hold_and_its_note_holds_nothing(ts: ModuleTyp
     relayed = issue(by_bot(verdicts.verdict("implement"), day(2)), by_bot(ASKED, day(3)), by_bot(NOTED, day(4)))
     assert unlinked(ts, relayed, HOLDS) == ("DECIDED", "answered by @amy, relayed")
 
-    # the agent's own hold before the relay is still its newest word: it still asks for the link
+    # the agent's own hold before the relay is still its newest word: it still holds
     held = issue(by_bot(IMPLEMENT, day(1)), by_bot(HOLD, day(2)), by_bot(ASKED, day(3)), by_bot(NOTED, day(4)))
-    assert unlinked(ts, held, HOLDS)[0] == "HOLD_UNLINKED"
+    assert unlinked(ts, held, HOLDS)[0] == "BLOCKED"
 
     # spec 160: a relay is its marker alone, so its own answer's prose holds nothing; a hold comes
     # from a reading's holds= (section 3), never from a relay's words
@@ -464,7 +465,7 @@ else:
 """
 
 
-def test_s041_23_the_script_reads_hold_unlinked_for_an_issue_and_not_a_pull_request(tmp_path: Path) -> None:
+def test_s041_23_the_script_reads_a_hold_comment_on_an_issue_and_on_a_pull_request_as_blocked(tmp_path: Path) -> None:
     item = triaged("Build the reader.")
     verdict = item["comments"]["nodes"][0]  # D-62: by the App this run's --bot-login names
     item["comments"]["nodes"][0] = by_bot(verdict["body"], verdict["createdAt"])
@@ -485,9 +486,9 @@ def test_s041_23_the_script_reads_hold_unlinked_for_an_issue_and_not_a_pull_requ
     cmd = [sys.executable, str(script), "o/r", "--json", "--bot-login", BOT]
     # a checkout without docs/product.md: spec 111's reads stay off
     proc = subprocess.run(cmd, capture_output=True, text=True, check=False, env=env, cwd=tmp_path)
-    assert proc.returncode == 1, proc.stderr
+    assert proc.returncode == 0, proc.stderr
     rows = [json.loads(line) for line in proc.stdout.splitlines()]
-    assert [(r["state"], r["note"]) for r in rows] == [("HOLD_UNLINKED", "unlinked o/r#12 | o/r#12:open o/r#20:open")]
+    assert [(r["state"], r["note"]) for r in rows] == [("BLOCKED", "o/r#12:open o/r#20:open")]
 
 
 def test_s041_23_the_watch_status_and_gate_count_it_as_a_triage_action(ws: ModuleType) -> None:

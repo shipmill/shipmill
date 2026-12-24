@@ -96,6 +96,18 @@ HOST_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,252}")
 KIND_NAME = re.compile(r"[A-Z][A-Z0-9_]*")
 # The watch's row (spec 169, `domain.watch_row`): the triage state an ISSUES row's detail starts with
 TRIAGE_STATE = re.compile(r"[A-Z][A-Z_]*")
+# The triage read's (spec 169, `domain.triage_text` and `domain.triage_patch`): a spec file an
+# issue's body names (spec 053), a link to it too, a longer word around it not; a spec's title and
+# status lines, as specs.py reads them; and the notes of the read's own states, whose times and
+# numbers --patch keeps: a check that waits (spec 133), a veto window's end, an item's number, and
+# a held project's head
+SPEC_FILE = re.compile(r"(?<![\w.-])docs/specs/\d{3,}-[a-z0-9]+(?:-[a-z0-9]+)*\.md(?![\w-]|\.\w)")
+SPEC_TITLE = re.compile(r"^# S-\d{3,}: \S")
+SPEC_STATUS = re.compile(r"^status: (\S+)$")
+CHECK_WAITS_UNTIL = re.compile(r"check waits until (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)(?: |$)")
+WINDOW_UNTIL = re.compile(r"veto window of #\d+ until (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)")
+NAMED_NUMBER = re.compile(r"#(\d+)")
+HELD_HEAD = re.compile(r"\Aproject #(\d+) held\Z")
 # A start record (spec 130, `domain.start_record`): the item a hold is on, the pull request of a stack's
 # base, and the number of the issue the record is of
 HOLD_ITEM = re.compile(r"(?P<repo>[\w.-]+/[\w.-]+)#(?P<number>[1-9]\d*)")

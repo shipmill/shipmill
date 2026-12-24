@@ -15,6 +15,12 @@ SRC = Path(__file__).resolve().parents[1] / "src" / "shipmill"
 # the check finds is listed in KEPT with why it stays
 READERS = (
     "state/triage.py",
+    "domain/triage_text.py",  # spec 169: the triage read's rules and facts, moved out of it into domain/ and forge/
+    "domain/closed_rules.py",
+    "domain/triage_context.py",
+    "domain/triage_patch.py",
+    "domain/triage_rows.py",
+    "forge/triage_facts.py",
     "forge/item_facts.py",  # #3113: the triage read's item codec, moved out of it (into forge/, spec 166)
     "domain/item_rules.py",  # #3114: the triage read's rules, moved out of it (into domain/, spec 169)
     "domain/item_text.py",  # spec 169: what those rules read of an item's text, moved out of forge/item_facts.py
@@ -87,7 +93,7 @@ RETIRED = frozenset(
 
 # Retired names a reader still defines, each with why (none may be added without a reason)
 STILL_DEFINED = {
-    ("state/triage.py", "SPEC_FILE"): "spec 160 section 4 keeps spec_files until #2983",
+    ("domain/grammar.py", "SPEC_FILE"): "spec 160 section 4 keeps spec_files until #2983",
 }
 
 # The codec: the modules that read a text as its marker pairs alone, each through marker_text
@@ -152,7 +158,7 @@ KEPT = {
     ("state/intake.py", "plan_serves"): "a pull request's `Serves:` line (spec 024), kept until #2983",
     ("scripts/pr_gate.py", "is_revert"): "a revert's `Reverts #N` line, kept until #2983",
     ("scripts/retro.py", "reverted"): "a revert's `Reverts #N` line, kept until #2983",
-    ("state/triage.py", "spec_files"): "the spec paths a body names (spec_files), kept until #2983",
+    ("domain/triage_text.py", "spec_files"): "the spec paths a body names (spec_files), kept until #2983",
     ("state/intake.py", "dropped_items"): "a dropped Work item's words, read as their writer reads them",
     # plan_rule.Answer.body is the line plan_rule renders from a relay's or reading's keys, no text
     # on GitHub

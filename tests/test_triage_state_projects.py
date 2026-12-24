@@ -215,7 +215,7 @@ def test_s106_29_a_head_is_never_held_on_its_check_named_on_a_depends_on_line(ts
 
 def test_s106_29_an_agents_hold_sentence_on_the_heads_check_asks_for_no_link(ts: ModuleType) -> None:
     """#2162: the check is the head's sub-issue already, so an agent's comment naming it as a hold
-    reads neither as a hold nor as HOLD_UNLINKED; another issue it names still asks for its link"""
+    reads neither as a hold nor as HOLD_UNLINKED; another issue it names holds the head"""
     states = {(*REPO, 50): "OPEN", (*REPO, 9): "OPEN"}
     issues = frozenset({(*REPO, 50), (*REPO, 9)})
 
@@ -233,7 +233,7 @@ def test_s106_29_an_agents_hold_sentence_on_the_heads_check_asks_for_no_link(ts:
 
     assert head_reads(wait("o/r#50")) == ("NEEDS_PR", "")
     assert head_reads(wait("O/R#50")) == ("NEEDS_PR", "")
-    assert head_reads(wait("o/r#9")) == ("HOLD_UNLINKED", "unlinked o/r#9 | o/r#9:open")
+    assert head_reads(wait("o/r#9")) == ("BLOCKED", "o/r#9:open")
     # a URL on the Depends on line is the check too
     assert head_reads("Done.", "Depends on https://github.com/o/r/issues/50\n") == ("NEEDS_PR", "")
 

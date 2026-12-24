@@ -11,6 +11,7 @@ from shipmill.domain import command_marks, item_marks, readings, thread_marks
 from shipmill.domain.author import Association, Author, app_of
 from shipmill.domain.codec import AGENT_LINE, Malformed, Marker, parse
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.grammar import LOGIN
 from shipmill.domain.item import (
     ItemFacts,
     Remark,
@@ -258,12 +259,11 @@ def held_items(waits: Sequence[command_marks.WaitMark]) -> list[ItemRef]:
 
 
 def recorded_depends(issue: Mapping[str, Any], repo: tuple[str, str], bot_login: str | None) -> list[Ref]:
-    """S-160-23, S-041-23: what records an issue's wait beyond its relations, for HOLD_UNLINKED and
-    the issue's facts: its body's (body_depends), and its own waits-on comments (item_depends)
-    only while it carries `text-wait`, which `chains.py link` adds with the comment it posts where
-    the forge refused the relation (spec 126). A `shipmill wait` hold whose link never ran is the
-    same comment with no label: it is the hold to link, not its record. A node read without its
-    labels reads by its body alone"""
+    """S-160-23: the lines of an issue's facts' `waits_on`, as the item store keeps and moves them
+    until its writers change (spec 169 section 7); the triage rules read item_depends. They are its
+    body's (body_depends), and its own waits-on comments (item_depends) only while it carries
+    `text-wait`, which `chains.py link` adds with the comment it posts where the forge refused the
+    relation (spec 126). A node read without its labels reads by its body alone"""
     labels = (issue.get("labels") or {}).get("nodes")
     if isinstance(labels, list) and TEXT_WAIT in loose_labels(labels):
         return item_depends(issue, repo, bot_login)
@@ -420,6 +420,34 @@ def comment_id(node: Mapping[str, Any]) -> int | None:
     if type(found) is not int or found < 1:
         raise ShipmillError(f"a comment's databaseId is a whole number from 1, got {found!r}")
     return found
+
+
+def refused_id(node: Mapping[str, Any]) -> bool:
+    """#3108: whether a comment's databaseId is one the model refuses (comment_id)"""
+    try:
+        comment_id(node)
+    except ShipmillError:
+        return True
+    return False
+
+
+def without_refused_ids(node: dict[str, Any]) -> dict[str, Any]:
+    """#3108: a closed issue or a merged pull request with each refused databaseId of its comments
+    left out, as one the read didn't ask for: no reading binds to such a comment, so a person's
+    after a decision still holds the item as an unread one (unread_after_decided)"""
+    comments = node.get("comments")
+    if not isinstance(comments, dict) or not any(refused_id(c) for c in comments["nodes"]):
+        return node
+    nodes = [{**c, "databaseId": None} if refused_id(c) else c for c in comments["nodes"]]
+    return {**node, "comments": {**comments, "nodes": nodes}}
+
+
+def accepted_logins(issue: Mapping[str, Any]) -> tuple[str, ...]:
+    """S-165-5: the logins of the `+1` reactions on an issue's body, each once, in GitHub's order;
+    a reaction whose user GitHub gives none (a deleted account) names nobody. None asked, none"""
+    nodes = (issue.get("reactions") or {}).get("nodes") or []
+    found = (dig(n, "user", "login") for n in nodes if isinstance(n, dict))
+    return tuple(dict.fromkeys(str(login) for login in found if isinstance(login, str) and LOGIN.fullmatch(login)))
 
 
 def edited_at(node: Mapping[str, Any]) -> dt.datetime | None:

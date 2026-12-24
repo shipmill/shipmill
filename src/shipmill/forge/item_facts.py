@@ -22,7 +22,6 @@ from shipmill.domain import author as authors
 from shipmill.domain.author import app_of
 from shipmill.domain.codec import CommentRef
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.grammar import LOGIN
 from shipmill.domain.item import (
     Closed,
     ItemFacts,
@@ -46,6 +45,7 @@ from shipmill.domain.item_text import Parent as Parent
 from shipmill.domain.item_text import Person as Person
 from shipmill.domain.item_text import Ref as Ref
 from shipmill.domain.item_text import _by_bot as _by_bot
+from shipmill.domain.item_text import accepted_logins as accepted_logins
 from shipmill.domain.item_text import app_texts as app_texts
 from shipmill.domain.item_text import author_of as author_of
 from shipmill.domain.item_text import body_depends as body_depends
@@ -74,6 +74,7 @@ from shipmill.domain.item_text import own_waits as own_waits
 from shipmill.domain.item_text import person_facts as person_facts
 from shipmill.domain.item_text import recorded_depends as recorded_depends
 from shipmill.domain.item_text import ref_of as ref_of
+from shipmill.domain.item_text import refused_id as refused_id
 from shipmill.domain.item_text import remark as remark
 from shipmill.domain.item_text import said as said
 from shipmill.domain.item_text import same_login as same_login
@@ -83,6 +84,7 @@ from shipmill.domain.item_text import timeline_pulls as timeline_pulls
 from shipmill.domain.item_text import timestamp as timestamp
 from shipmill.domain.item_text import trusted as trusted
 from shipmill.domain.item_text import whole_thread as whole_thread
+from shipmill.domain.item_text import without_refused_ids as without_refused_ids
 from shipmill.domain.kind import Kind
 from shipmill.domain.reference import ItemRef
 
@@ -419,14 +421,6 @@ def issue_facts(issue: dict[str, Any], repo: tuple[str, str], bot_login: str | N
         accepted_by=accepted_logins(issue),
         blocking=tuple(r for r in open_blocking(issue) if r != ref),
     )
-
-
-def accepted_logins(issue: Mapping[str, Any]) -> tuple[str, ...]:
-    """S-165-5: the logins of the `+1` reactions on an issue's body, each once, in GitHub's order;
-    a reaction whose user GitHub gives none (a deleted account) names nobody. None asked, none"""
-    nodes = (issue.get("reactions") or {}).get("nodes") or []
-    found = (dig(n, "user", "login") for n in nodes if isinstance(n, dict))
-    return tuple(dict.fromkeys(str(login) for login in found if isinstance(login, str) and LOGIN.fullmatch(login)))
 
 
 def open_blocking(issue: Mapping[str, Any]) -> tuple[ItemRef, ...]:

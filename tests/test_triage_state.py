@@ -798,10 +798,10 @@ def test_2478_a_hold_sentence_counts_only_from_a_trusted_author(
     [
         pytest.param(OUTSIDER, ("NEEDS_PR", ""), id="outsider"),
         pytest.param(MAINTAINER, ("NEEDS_PR", ""), id="member"),  # D-62: a person's pasted pair holds nothing
-        pytest.param(APP, ("HOLD_UNLINKED", "unlinked o/r#50 | o/r#50:open"), id="the App"),
+        pytest.param(APP, ("BLOCKED", "o/r#50:open"), id="the App"),
     ],
 )
-def test_2478_an_agent_marked_hold_asks_for_a_link_only_from_a_trusted_author(
+def test_2478_an_agent_marked_hold_counts_only_from_a_trusted_author(
     ts: ModuleType, author: dict[str, Any], expected: tuple[str, str]
 ) -> None:
     item = issue(IMPLEMENT)

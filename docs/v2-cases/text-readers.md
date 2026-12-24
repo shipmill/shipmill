@@ -16,7 +16,7 @@ D-79 stands: `commit_closes` is the merge gate's reading, `line_closes` that of 
 | `Fixes #0`, `Fixes #00`, in any reference form | The gate, `script shipped` and the title read issue 0 | Names nothing | 4.1 slices 7 to 9; the gate in 4.2 | `tests/test_s169_closing.py::test_s169_11_changed_zero_names_nothing` |
 | `Fixes #` and more than 18 digits, or digits of another script | `script shipped` and the title read the number; the gate reads none | Names nothing | 4.1 slices 7 to 9 | `tests/test_s169_closing.py::test_s169_11_changed_a_number_off_the_grammar_names_nothing` |
 | `Fixes #` and more than 4,300 digits | `script shipped` and the title raise `ValueError` | Names nothing | 4.1 slices 7 to 9 | `tests/test_s169_closing.py::test_s169_11_changed_a_number_int_refuses_no_longer_raises` |
-| `Fixes #09` at the start of a line | `state triage` looks for `#9` as written and finds none, so an issue 9 closed by that commit reads `SUSPECT_CLOSE`; the gate, `script shipped` and the title read 9 | All read 9 | 4.1 slice 7 or 8 | `tests/test_s169_closing.py::test_s169_11_changed_a_leading_zero_for_state_triage` |
+| `Fixes #09` at the start of a line | Until slice 7 `state triage` looked for `#9` as written and found none, so an issue 9 closed by that commit read `SUSPECT_CLOSE`; the gate, `script shipped` and the title read 9 | All read 9 | 4.1 slice 7 | `tests/test_s169_closing.py::test_s169_11_changed_a_leading_zero_for_state_triage` |
 
 `credit.py` reads a body its own way, with all three reference forms at the start of a line. Phase
 4.2's spec says which reading it takes, so it has no row here
