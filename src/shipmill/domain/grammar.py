@@ -214,6 +214,20 @@ STANDS_IN = re.compile(r"^[ \t]*(?:[-*][ \t]+)?stands in for\b:?(?P<refs>.*)$", 
 STANDS_IN_REF = re.compile(
     r"(?:https://github\.com/)?(?P<owner>[\w.-]+)/(?P<name>[\w.-]+)(?:#|/issues/|/pull/)(?P<num>\d+)"
 )
+# The weekly retro's findings and rule proposals (spec 077): a question's numbered option and the mark of
+# its recommended one, the I-n, N-n, Q-n and D-n ids a finding cites, a title's punctuation and spacing,
+# and a proposal body's fences, its `## ` sections, its `- #N` lines and its Shown failing lines
+OPTION = re.compile(r"^\s*([1-9][0-9]*)\.\s+(.+)$")
+RECOMMENDED = " (recommended)"
+CITED = re.compile(r"(?<![\w-])([DINQ]-[1-9][0-9]*)(?![\w-])")
+TITLE_NOISE = re.compile(r"[\W_]+")
+BODY_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+SECTION_HEADING = re.compile(r"^##[ \t]+(.*?)[ \t]*$")
+ENDS_SECTION = re.compile(r"^#{1,2}(?:[ \t]|$)")  # a level 1 or 2 heading ends a section
+RAISED_LINE = re.compile(r"^- #([1-9][0-9]*)\b")
+COMMAND_LINE = re.compile(r"^Command:[ \t]*(\S.*)$")
+HEAD_LINE = re.compile(r"^Head:[ \t]*([0-9a-f]{40})[ \t]*$")
+EXIT_LINE = re.compile(r"^Exit:[ \t]*(-?[0-9]+)[ \t]*$")
 # The leak check's (spec 081, `domain.leaks`): a dotenv line, a URL's password, each known token
 # format with the name a finding gives it, a run long enough to look random, and one of hex alone
 DOTENV_LINE = re.compile(r"(?:export\s+)?([A-Za-z_][A-Za-z0-9_.-]*)\s*=\s*(.*)")

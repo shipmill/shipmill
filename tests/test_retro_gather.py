@@ -337,14 +337,12 @@ def test_s169_24_both_run_from_commands_and_refuse_a_bad_argument_before_any_rea
 
 
 def test_s169_24_the_old_parser_and_the_script_table_know_neither() -> None:
-    """S-169-2: the command is the moved one's alone; the rest of `script retro` stays the script's"""
-    from shipmill.scripts import retro as old
+    """S-169-2: the command is the moved one's alone; the rest of `script retro` moved in slice 14"""
+    from shipmill import script_commands
 
-    with pytest.raises(SystemExit) as stopped:
-        old.parse(["gather", "o/r"])
-    assert stopped.value.code == 2
+    assert "retro" not in script_commands.COMMANDS[script_commands.SCRIPT]
     gather = commands.find(["script", "retro", "gather", "o/r"])
-    assert gather is not None and commands.find(["script", "retro", "dedupe", "o/r"]) is None
+    assert gather is not None and gather.module == "script_retro_gather"
 
 
 # -- the report per goal (spec 027) -------------------------------------------------------------
@@ -667,7 +665,7 @@ def test_s027_12_the_weekly_retro_reports_goals_and_proposes_but_never_edits_the
     assert "Without a direction it says so in one line" in skill
     assert "`met_weeks` reached `--met-weeks`: `Direction: G-n met for N weeks`" in skill
     assert "`stalled` is true: `Direction: G-n stalled for N weeks`" in skill
-    assert "`scripts/retro.py dedupe <owner/repo> --title" in skill
+    assert "`shipmill script retro dedupe <owner/repo> --title" in skill
     assert "At most one is open per goal: dedupe passes both of the goal's titles" in skill
     assert (
         "It never edits `docs/product.md` or `docs/product/`, never runs a `shipmill product` edit command"

@@ -61,6 +61,7 @@ def test_s148_1_the_table_names_every_script_and_only_scripts_that_exist() -> No
     named = [path for _, _, path in EVERY]
     assert len(named) == len(set(named)) == 18
     moved = {Path("github-ship-watch", "scripts", f"{name}.py") for name in ("metrics", "trends")}  # spec 169, slice 12
+    moved |= {Path("github-ship-watch", "scripts", "retro.py")}  # slices 13 and 14
     moved |= {Path("product-intake", "scripts", "plans.py")}  # slice 16
     moved |= {TRIAGE_SCRIPT}  # slice 8
     moved |= {UPSTREAM_SCRIPT, Path("github-pr-triage", "scripts", "shipped.py")}  # slice 9

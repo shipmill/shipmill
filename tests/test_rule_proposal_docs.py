@@ -1,6 +1,6 @@
 """Spec 077's documents: rule-proposal.md, the weekly retro, needs-decision.md's taking up of a
 rule-proposal issue, and shipmill-setup's labels, read as text, and the template checked with
-retro.py's own proposal check"""
+`script retro proposal`'s own check"""
 
 from __future__ import annotations
 
@@ -11,6 +11,8 @@ from pathlib import Path
 from types import ModuleType
 
 import pytest
+
+from shipmill.domain import rule_proposal
 
 from . import asks
 
@@ -30,16 +32,6 @@ def load(path: Path, name: str) -> ModuleType:
     sys.modules[spec.name] = module  # dataclasses look their module up by name
     spec.loader.exec_module(module)
     return module
-
-
-@pytest.fixture(scope="module")
-def retro() -> ModuleType:
-    scripts = str(WATCH / "scripts")
-    sys.path.insert(0, scripts)  # retro imports metrics, as when run from its folder
-    try:
-        return load(WATCH / "scripts" / "retro.py", "retro_rule_proposal_docs")
-    finally:
-        sys.path.remove(scripts)
 
 
 @pytest.fixture(scope="module")
@@ -74,17 +66,17 @@ def template() -> str:
 # -- S-077-10: the template, the places, and filing -------------------------------------------
 
 
-def test_s077_10_the_template_has_the_six_sections_and_no_check(retro: ModuleType) -> None:
+def test_s077_10_the_template_has_the_six_sections_and_no_check() -> None:
     body = template()
     headings = re.findall(r"^## (.+)$", body, re.MULTILINE)
     assert headings == ["Rule", "Raised in", "Place", "Enforced by", "Shown failing", "On the default branch"]
     assert body.startswith(asks.rule_proposal("41,57", "lint") + "\n")  # the pair `marker render` prints
     assert "## Check" not in body
-    # filled in, the template is a body retro.py proposal takes
+    # filled in, the template is a body `script retro proposal` takes
     filled = body.replace("<the full 40-character SHA, a head #41 was reviewed on>", SHA)
     filled = filled.replace("<its non-zero exit code>", "1")
-    assert retro.proposal_fault(filled) is None
-    assert retro.proposal_title(filled) == "Rule: In apps/api the dev script is start:dev, not dev"
+    assert rule_proposal.fault(filled, "the pair") is None
+    assert rule_proposal.title(filled) == "Rule: In apps/api the dev script is start:dev, not dev"
     # and the prose form names Why prose in their place
     doc = flat(text(RULE_PROPOSAL))
     assert "`place=prose`" in doc and "a `## Why prose` section" in doc
@@ -100,13 +92,14 @@ def test_s077_10_the_place_is_the_first_one_the_repos_ci_can_hold() -> None:
 
 def test_s077_10_only_a_body_proposal_exits_0_on_is_filed_as_the_app_with_both_labels() -> None:
     filing = flat(section(text(RULE_PROPOSAL), "Filing it"))
-    assert "scripts/retro.py proposal <file> --repo <owner/repo>" in filing
+    assert "shipmill script retro proposal <file> --repo <owner/repo>" in filing
     assert (
-        "File only a body `retro.py proposal` exits 0 on, as the App, with the labels `rule-proposal` and"
+        "File only a body `script retro proposal` reads `new` on, as the App, with the labels `rule-proposal` and"
         " `needs-decision`" in filing
     )
     assert "`shipmill gh issue create" in filing and "--label rule-proposal --label needs-decision" in filing
     assert "`DUPLICATE #N (<state>): <title>`" in filing and "`FULL: K proposals wait on an answer`" in filing
+    assert "An exit 1 whose `ok` is false is a failure of the check, not an outcome" in filing  # spec 169 section 3
 
 
 # -- S-077-11: shown failing in a throwaway worktree -----------------------------------------
@@ -134,7 +127,7 @@ def test_s077_12_the_weekly_retro_proposes_recurring_findings_and_never_edits_th
     assert steps[1].startswith("Gather:")
     found = steps[2]
     assert found.startswith("Recurring findings") and "(references/rule-proposal.md)" in found
-    assert "`scripts/retro.py findings <owner/repo>" in found
+    assert "`shipmill script retro findings <owner/repo>" in found
     assert "a group spanning two or more pull requests is a recurring finding" in found
     assert "Drop a group for one of three reasons: an earlier proposal in any state states the same rule" in found
     assert "a check the default branch already runs refuses it" in found
