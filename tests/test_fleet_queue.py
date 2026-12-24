@@ -927,7 +927,8 @@ def test_1487_in_a_component_triage_reads_with_the_clones_home(
     def triage(repo: str) -> list[str]:
         return next(c for c in fake.calls if runs(c, "triage_state.py", repo))
 
-    assert triage("o/r")[-2:] == ["--home", "acme/product"]  # the coordinator's ROUTE_DUE takes its reports up
+    cmd = triage("o/r")
+    assert cmd[cmd.index("--home") + 1] == "acme/product"  # the coordinator's ROUTE_DUE takes its reports up
     assert "--home" not in triage("o/s")  # no [product] home: none
 
 
@@ -943,7 +944,8 @@ def test_1487_in_a_home_repo_triage_reads_with_the_repo_itself_as_home(
     def triage(repo: str) -> list[str]:
         return next(c for c in fake.calls if runs(c, "triage_state.py", repo))
 
-    assert triage("o/r")[-2:] == ["--home", "o/r"]
+    cmd = triage("o/r")
+    assert cmd[cmd.index("--home") + 1] == "o/r"
     assert "--home" not in triage("o/s")  # a repo that stands alone: no coordinator
 
 

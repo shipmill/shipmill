@@ -199,7 +199,9 @@ def tier_6(tmp_path: Path, agents: str, nodes: list[dict[str, Any]]) -> tuple[in
     table is ``agents`` and whose origin/main holds no spec: its exit code and rows"""
     work, _ = origin(tmp_path, {"docs/specs/README.md": "status: approved\n"})
     (work / ".github").mkdir()
-    (work / ".github" / "shipmill.toml").write_text(f"[agents]\n{agents}", encoding="utf-8")
+    (work / ".github" / "shipmill.toml").write_text(
+        f'name = "demo"\nmode = "off"\n[agents]\n{agents}', encoding="utf-8"
+    )
     fakes = tmp_path / "fakes"
     fakes.mkdir()
     (fakes / "gh").write_text(FAKE_GH.format(python=sys.executable), encoding="utf-8")
