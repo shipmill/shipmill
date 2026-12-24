@@ -54,6 +54,13 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         " form moves with setup's commands, 4.5",
     ),
     (
+        "shipmill.policy.settings",
+        "shipmill.cli_command",
+        (),
+        "the CLI's form of `upgrade`, which an unknown key's refusal names; removed when the hint's form moves"
+        " with setup's commands, 4.5",
+    ),
+    (
         "shipmill.forge.product_home",
         "shipmill.cli_command",
         (),

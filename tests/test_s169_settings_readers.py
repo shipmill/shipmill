@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from shipmill import cli
+from shipmill import cli, cli_command
 from shipmill.commands import (
     MOVED,
     autonomy,
@@ -22,6 +22,8 @@ from shipmill.commands import (
     usage,
     window,
 )
+from shipmill.policy.table import raw
+from shipmill.upgrades import pending
 
 from .conftest import POLICY, Repo
 from .moved_commands import Ran, answer, command, refused_by, text
@@ -34,6 +36,9 @@ OLD_KEYS = {
     "min_soak_days": POLICY.replace("[lanes.stable]\n", "[lanes.stable]\nmin_soak_days = 3\n"),
     "plugin_update": POLICY + AGENTS + "plugin_update = true\n",
     "credit": POLICY + AGENTS + 'credit = "off"\n',
+    "notify": POLICY + AGENTS + "notify = true\n",
+    "remind_hours": POLICY + AGENTS + "remind_hours = 24\n",
+    "state_labels": POLICY + AGENTS + "state_labels = true\n",
     "notices": POLICY + "\n[notices]\n",
     "roadmap": POLICY + "\n[roadmap]\n",
 }
@@ -127,6 +132,16 @@ def test_s169_34_a_config_with_a_removed_key_is_refused(repo: Repo, path: str, k
     for name, found in ran.items():
         said = refused_by(found)
         assert key in said and "; fix: " in said, name
+        assert f"`{cli_command()} upgrade` lists the edit" in said, name
+
+
+def test_s169_34_the_upgrade_a_refusal_names_lists_an_edit_for_each_removed_key() -> None:
+    without = {upgrade.id for upgrade in pending(raw(POLICY + AGENTS))}
+    for key, config in OLD_KEYS.items():
+        assert {upgrade.id for upgrade in pending(raw(config))} - without, key
+    both = POLICY + AGENTS + "notify = true\nremind_hours = 24\n"
+    listed = {str(upgrade.id) for upgrade in pending(raw(both))}
+    assert {"drop-agents-notify", "drop-agents-remind-hours"} <= listed
 
 
 @pytest.mark.parametrize("case", sorted(BROKEN))
