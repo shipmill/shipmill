@@ -11,13 +11,13 @@ import pytest
 
 from shipmill.state import triage
 
-from . import plans
-from .test_fleet_queue import BOT, FakeGh, ago, comment, intake_line, item, load_script, run_queue
+from . import fleet_out, plans
+from .test_fleet_queue import BOT, FakeGh, ago, comment, intake_line, item, run_queue
 
 
 @pytest.fixture(scope="module")
 def fl() -> ModuleType:
-    return load_script("fleet")
+    return fleet_out
 
 
 def held_line(number: int, state: str, note: str, met_at: str | None) -> dict[str, Any]:

@@ -25,7 +25,7 @@ OTHER_RECORDS = {
     ("intake_rows", "Item"),  # an issue or a discussion as intake counts it
     ("pool", "Item"),  # an item as the pool review's full read gives it
     ("chains", "Item"),  # an item of a chain as chains.py show reads it
-    ("fleet", "Item"),  # one row of fleet.py queue, moved as it is (S-148-9)
+    ("waiting", "Item"),  # one row of `script fleet queue`
     ("base_red", "Reading"),  # a default branch's CI runs as the base-red check reads them
     ("merge_checks", "Reading"),  # a CI job's commands as read from its workflow
 }

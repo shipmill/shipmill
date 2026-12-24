@@ -2,14 +2,11 @@
 each with its migrating upgrade's state, read from GitHub alone (D-63's evidence)"""
 
 import datetime as dt
-import importlib.util
 import json
 import subprocess
-import sys
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from types import ModuleType
 
 import pytest
 
@@ -266,16 +263,6 @@ def test_s047_15_a_gate_job_that_isnt_a_plist_is_refused(tmp_path: Path, text: b
         gate_repos(tmp_path)
 
 
-def fleet_script() -> ModuleType:
-    path = ROOT / "skills" / "github-ship-watch" / "scripts" / "fleet.py"
-    spec = importlib.util.spec_from_file_location("deprecations_fleet", path)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module  # dataclasses look their module up by name
-    spec.loader.exec_module(module)
-    return module
-
-
 FLEET = """\
 # the maintainer's gates, on two hosts
 [[repos]]
@@ -292,8 +279,7 @@ def test_s047_15_fleet_reads_github_ship_watchs_fleet_file_as_fleet_py_does(
 ) -> None:
     path = tmp_path / "fleet.toml"
     path.write_text(FLEET, encoding="utf-8")
-    script = fleet_script()
-    assert [e.repo for e in script.load(path)] == [str(r) for r in fleet_repos(path)] == ["acme/web", "acme/api"]
+    assert [str(r) for r in fleet_repos(path)] == ["acme/web", "acme/api"]
     gate_job(tmp_path, "acme/docs")  # --fleet replaces the host's repos too
     fake = Fake({"acme/web": PLAIN, "acme/api": PLAIN, "acme/docs": PLAIN})
     assert run(["--fleet", str(path)], fake, tmp_path, capsys)[1].splitlines()[0].endswith(": acme/web, acme/api")
@@ -314,9 +300,6 @@ def test_s047_15_fleet_reads_github_ship_watchs_fleet_file_as_fleet_py_does(
 def test_s047_15_a_fleet_file_fleet_py_refuses_is_refused(tmp_path: Path, text: str) -> None:
     path = tmp_path / "fleet.toml"
     path.write_text(text, encoding="utf-8")
-    script = fleet_script()
-    with pytest.raises(script.Refused):
-        script.load(path)
     with pytest.raises(ReleaseError, match=str(path)):
         fleet_repos(path)
 

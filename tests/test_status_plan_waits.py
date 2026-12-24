@@ -19,7 +19,7 @@ from shipmill.gate import Action, decide, parse_findings
 from shipmill.state import intake as intake_module
 from shipmill.status import Row, Verdict, report
 
-from . import watch_out
+from . import fleet_out, watch_out
 from .test_intake_plans import PLANS_NOW, Fake, full_plan, open_plan
 from .test_status_picture import REPO, facts, lines
 
@@ -42,7 +42,7 @@ def load(path: Path, name: str) -> ModuleType:
 
 @pytest.fixture(scope="module")
 def fl() -> ModuleType:
-    return load(SCRIPTS / "fleet.py", "fleet_plan_waits")
+    return fleet_out
 
 
 @pytest.fixture(scope="module")

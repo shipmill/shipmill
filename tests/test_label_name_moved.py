@@ -17,7 +17,6 @@ NAMED_SCRIPTS = (
     "github-issue-triage/scripts/upstream_state.py",
     "github-pr-triage/scripts/pr_gate.py",
     "github-ship-watch/scripts/watch_state.py",
-    "github-ship-watch/scripts/fleet.py",
     "github-ship-watch/scripts/metrics.py",
     "github-ship-watch/scripts/retro.py",
     "product-intake/scripts/intake_state.py",

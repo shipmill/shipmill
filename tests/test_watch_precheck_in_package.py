@@ -165,7 +165,8 @@ def test_s148_7_no_package_module_loads_either_script_from_a_file() -> None:
         for name in ("watch_state.py", "precheck.py"):
             if re.search(rf'"{re.escape(name)}"\)?$', text, re.MULTILINE) or f'"scripts", "{name}"' in text:
                 naming.setdefault(name, []).append(path.relative_to(SRC).as_posix())
-    assert naming == {"watch_state.py": ["factory.py", "gate.py"]}
+    # the fleet's steps name one in a REPO_ERROR, which is no path
+    assert naming == {"watch_state.py": ["commands/_script_fleet/steps.py", "factory.py", "gate.py"]}
     assert not [p for p in SRC.rglob("*.py") if 'spec_from_file_location("shipmill_watch_state"' in p.read_text()]
 
 

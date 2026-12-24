@@ -34,7 +34,6 @@ COMMANDS: Mapping[str, Mapping[str, Path]] = {
         "pr-gate": Path("github-pr-triage/scripts/pr_gate.py"),
         "release-ready": Path("github-pr-triage/scripts/release_ready.py"),
         "test-proof": Path("github-pr-triage/scripts/test_proof.py"),
-        "fleet": Path("github-ship-watch/scripts/fleet.py"),
         "gh-call": Path("github-ship-watch/scripts/gh_call.py"),
         "precheck": Path("github-ship-watch/scripts/precheck.py"),
     },
@@ -50,7 +49,6 @@ MOVED: Mapping[str, Mapping[str, str]] = {
     SCRIPT: {
         "decisions": "shipmill.scripts.decisions",
         "gh-call": "shipmill.scripts.gh_call",
-        "fleet": "shipmill.scripts.fleet",
         "chains": "shipmill.scripts.chains",
         "precheck": "shipmill.scripts.precheck",
         "suite-lock": "shipmill.scripts.suite_lock",

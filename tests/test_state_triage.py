@@ -12,16 +12,16 @@ from typing import Any
 import pytest
 
 from shipmill.cli import main
-from shipmill.commands import state_triage
+from shipmill.commands import script_fleet_queue, state_triage
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items.item_rules import STATE_ROWS
-from shipmill.scripts import fleet, gh_call
+from shipmill.scripts import gh_call
 from shipmill.state import triage
 from shipmill.status import read_issues
 
 from . import verdicts
 from .in_process import GhFailed, gh_answering, triage_run
-from .moved_commands import Ran, ran
+from .moved_commands import Ran, command, ran
 from .moved_commands import refusal as refused
 from .test_direction_ids_revisit import DIRECTION, run_script
 from .test_fleet_queue import FakeGh
@@ -191,6 +191,14 @@ def test_s169_19_status_refuses_an_answer_it_cant_read(out: str) -> None:
         read_issues("o/r", printing(out), None)
 
 
+def fleet_queue(tmp_path: Path, runner: Callable[..., subprocess.CompletedProcess[str]]) -> tuple[int, dict[str, Any]]:
+    """`script fleet queue` over o/r alone: its exit and its object"""
+    path = tmp_path / "fleet.toml"
+    path.write_text('[[repos]]\nrepo = "o/r"\nincident_label = "incident"\n', encoding="utf-8")
+    done = command(script_fleet_queue, "--fleet", str(path), "--login", "maint", execute=runner)
+    return done.code, json.loads(done.out)
+
+
 @pytest.mark.parametrize("out", UNREADABLE.values(), ids=UNREADABLE)
 def test_s169_19_the_fleet_queue_reads_an_answer_it_cant_read_as_the_repos_error(out: str, tmp_path: Path) -> None:
     fake = FakeGh()
@@ -198,8 +206,8 @@ def test_s169_19_the_fleet_queue_reads_an_answer_it_cant_read_as_the_repos_error
     def runner(cmd: Sequence[str], cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
         return printing(out)(cmd) if "triage" in cmd else fake(cmd, cwd)
 
-    found = fleet.queue_repo(fleet.Entry("o/r", "incident"), runner, tmp_path, None, "maint")
-    assert isinstance(found, fleet.RepoError) and found.step == "triage_state.py"
+    code, found = fleet_queue(tmp_path, runner)
+    assert code == 2 and [error["step"] for error in found["errors"]] == ["triage_state.py"]
 
 
 def test_s169_19_no_other_module_runs_the_command() -> None:
@@ -209,7 +217,7 @@ def test_s169_19_no_other_module_runs_the_command() -> None:
     runs = re.compile(r'child\(STATE, "triage"\)|/ "triage_state\.py"|"state", "triage"')
     found = {str(p.relative_to(package)) for p in package.rglob("*.py") if runs.search(p.read_text(encoding="utf-8"))}
     assert found - {"commands/__init__.py"} == {
-        "scripts/fleet.py",
+        "forge/fleet_reads.py",
         "state/triage.py",
         "status.py",
     }
@@ -276,11 +284,12 @@ def test_s169_19_the_direction_and_its_product_stay_the_checkouts(tmp_path: Path
 def test_s169_19_the_fleet_queue_hands_the_clones_config_to_the_triage_read(tmp_path: Path) -> None:
     """The read runs in the host's folder, whose own config says nothing of the clone's repo"""
     fake = FakeGh(configs={"o/r": CLEAN})
-    found = fleet.queue_repo(fleet.Entry("o/r", "incident"), fake, tmp_path, None, "maint")
-    assert not isinstance(found, fleet.RepoError), found
+    code, found = fleet_queue(tmp_path, fake)
+    assert (code, found["errors"]) == (0, [])
     (cmd,) = [c for c in fake.calls if "triage" in c]
     given = Path(cmd[cmd.index("--config") + 1])
-    assert given.is_relative_to(tmp_path) and given.parts[-2:] == (".github", "shipmill.toml")
+    (clone,) = [c for c in fake.calls if c[:3] == ["gh", "repo", "clone"]]
+    assert given == Path(clone[4], ".github", "shipmill.toml")
 
 
 def test_s169_19_status_has_the_triage_read_the_config_of_the_repo_it_was_given(

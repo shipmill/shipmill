@@ -14,7 +14,7 @@ import pytest
 from shipmill.state import triage as triage_state
 from shipmill.status import Row, Verdict, parse_issues, report
 
-from . import questions, threads, verdicts, watch_out
+from . import fleet_out, questions, threads, verdicts, watch_out
 from .test_chains_show import GATED, proc, triage_lines, trusted_only
 from .test_chains_show import Forge as ShowForge
 from .test_status_picture import URL, facts, lines
@@ -59,7 +59,7 @@ def ws() -> ModuleType:
 
 @pytest.fixture(scope="module")
 def fl() -> ModuleType:
-    return load("fleet_cycle_states", WATCH / "scripts" / "fleet.py")
+    return fleet_out
 
 
 def issue(
@@ -229,8 +229,8 @@ def test_s041_14_cycle_and_malformed_depends_are_triage_actions_in_the_watch_sta
         ("ISSUES_OPEN", "BLOCKED #5"),
     ]
     # The fleet counts the watch's ISSUES row as an action
-    issues = fl.Row("ISSUES", "o/r", rows[0].detail)
-    assert fl.exit_code([fl.RepoReport("o/r", (issues,), None)]) == 1
+    [issues] = fl.watch_rows("o/r", json.dumps(rows[0].json()))
+    assert issues.action
     # Status lists both on its "to triage" line, never "parked"
     listed = "".join(f"{json.dumps({'number': n, 'state': s, 'title': 't', 'note': ''})}\n" for n, s in rows_of)
     text = lines(facts(issues=parse_issues(listed)))
@@ -273,8 +273,9 @@ def test_s041_15_status_and_the_fleet_count_chain_cycle_with_the_chain_rows(fl: 
         "  chain          CHAIN_CYCLE o/x#3 https://github.com/o/x/issues/3: o/x#3 -> a/b#2 -> o/x#3",
         f"                 fix: {fix}",
     ]
-    cycle = fl.Row("CHAIN_CYCLE", "o/x#3", "o/x#3 -> a/b#2 -> o/x#3")
-    assert fl.leads(cycle) and fl.exit_code([fl.RepoReport("o/x", (cycle,), None)]) == 1
+    cycle = {"state": "CHAIN_CYCLE", "subject": "o/x#3", "detail": "o/x#3 -> a/b#2 -> o/x#3", "agent": False}
+    [counted] = fl.watch_rows("o/x", json.dumps(cycle))
+    assert counted.action
 
 
 def test_s041_16_the_docs_say_the_strict_shape_cycle_and_chain_cycle() -> None:

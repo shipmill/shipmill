@@ -3,12 +3,22 @@
 
 import tomllib
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import OWNER_NAME, RepoName
 
-FLEET_KEYS = ("repo", "incident_label")  # the keys of a [[repos]] entry, as fleet.py reads it
+FLEET_KEYS = ("repo", "incident_label")  # the keys of a [[repos]] entry
+
+
+@dataclass(frozen=True, slots=True)
+class FleetRepo:
+    """One repo of the fleet; incident_label is the label its incidents carry, None where the repo's own
+    config decides"""
+
+    repo: RepoName
+    incident_label: str | None = None
 
 
 def unique(repos: Sequence[RepoName]) -> tuple[RepoName, ...]:
@@ -20,8 +30,13 @@ def unique(repos: Sequence[RepoName]) -> tuple[RepoName, ...]:
 
 
 def fleet_repos(path: Path) -> tuple[RepoName, ...]:
-    """The repos of github-ship-watch's fleet file, in order, read as fleet.py reads it:
-    [[repos]] tables of repo and an optional incident_label, nothing else, no repo twice"""
+    """The repos of github-ship-watch's fleet file, in order"""
+    return tuple(entry.repo for entry in fleet(path))
+
+
+def fleet(path: Path) -> tuple[FleetRepo, ...]:
+    """The entries of github-ship-watch's fleet file, in order: [[repos]] tables of repo and an optional
+    incident_label, nothing else, no repo twice"""
     if not path.is_file():
         raise ShipmillError(f"{path}: no such fleet file")
     try:
@@ -34,7 +49,7 @@ def fleet_repos(path: Path) -> tuple[RepoName, ...]:
     tables = raw.get("repos")
     if not isinstance(tables, list) or not tables:
         raise ShipmillError(f"{path}: no [[repos]]")
-    repos = []
+    found: list[FleetRepo] = []
     for index, table in enumerate(tables):
         where = f"{path}: repos[{index}]"
         if not isinstance(table, dict):
@@ -50,8 +65,9 @@ def fleet_repos(path: Path) -> tuple[RepoName, ...]:
         label = table.get("incident_label")
         if label is not None and (not isinstance(label, str) or not label.strip()):
             raise ShipmillError(f"{where}: incident_label must be a non-empty string")
-        repos.append(RepoName(repo))
+        found.append(FleetRepo(RepoName(repo), label))
+    repos = [entry.repo for entry in found]
     if len(unique(repos)) != len(repos):
         twice = next(r for i, r in enumerate(repos) if r.key in {s.key for s in repos[:i]})
         raise ShipmillError(f"{path}: lists {twice} twice")
-    return tuple(repos)
+    return tuple(found)
