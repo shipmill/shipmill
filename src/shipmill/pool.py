@@ -1512,12 +1512,18 @@ def held_of(text: str) -> dict[int, tuple[dt.datetime, dt.datetime]] | None:
     return None
 
 
-def crossed(record: Record, listing: item_list.Listing, now: dt.datetime) -> list[int]:
+def crossed(
+    record: Record, listing: item_list.Listing, now: dt.datetime, since: dt.date | None = None
+) -> list[int] | None:
     """S-165-13: the held issues the newest run comment lists, open in the list read, that crossed
-    STALE_DAYS without an update since that run, by number; read from the list read alone"""
+    STALE_DAYS without an update since that run, by number; read from the list read alone. None
+    when the newest run read the held pool under another setting of the key (a `Held:` line with
+    since None, or none with since set), so the key's change reads in full"""
     if not record.runs:
         return []
     run = record.runs[-1]
+    if (run.held is None) != (since is None):
+        return None
     found = []
     for number in sorted(run.held or {}):
         listed = listing.items.get(number)
@@ -1797,7 +1803,10 @@ def review(settings: Settings, reader: Reader, hub: Hub, dry_run: bool) -> dict[
     stage = level(settings, listings[settings.repo])
     common = {"record": record.number, "level": stage.value, "dry_run": dry_run or stage is Autonomy.OBSERVE}
     home = listings[settings.repo]
-    if unchanged(record, listings, *digests, settings.home) and not crossed(record, home, settings.now):
+    if (
+        unchanged(record, listings, *digests, settings.home)
+        and crossed(record, home, settings.now, settings.self_found_since) == []
+    ):
         return _result(
             settings,
             record.proposals,

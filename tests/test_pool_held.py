@@ -228,6 +228,20 @@ def test_s165_13_with_no_crossing_it_prints_unchanged_and_reads_only_the_record_
     assert '"unchanged": true' in printed
 
 
+def test_s165_13_setting_or_unsetting_the_key_is_no_unchanged_run() -> None:
+    forge = HeldForge([found(100, 90)])
+    hub = Hub(forge)
+    review(forge, hub, settings())  # the run before the key: its comment has no `Held:` line
+    forge.later(60)
+    forge.calls.clear()
+    result = review(forge, hub)  # nothing on GitHub changed, but the key is set now
+    assert forge.calls[:2] == ["record", "list"]
+    assert result["unchanged"] is False and stale_ids(result) == ["#100"]
+    forge.later(60)
+    again = review(forge, hub, settings())  # the key unset again: nothing is held
+    assert again["unchanged"] is False and again["held"] == []
+
+
 def test_s165_13_after_a_crossing_was_proposed_the_next_quiet_run_is_unchanged() -> None:
     forge = HeldForge([found(100, 29.5)])
     hub = Hub(forge)
