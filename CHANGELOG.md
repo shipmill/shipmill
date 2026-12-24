@@ -7,6 +7,13 @@ bot.
 
 ## [Unreleased]
 
+## [0.393.0] - 2026-12-24
+
+### Changed
+
+- v2's reads (spec 169, slice 5): the triage rules' reads of a repo, its tags, compares, direction history, decided pull requests and the two logins, have one protocol, `domain.RepoReads`: `forge/repo_reads.py` reads them live, `store/answers.py` keeps each for the `max_age` asked for, and `RuleReads` in `domain/item_rules.py` derives what the rules ask. `items show` reads through them; its first run after the upgrade reads those answers from GitHub once more, and its answers don't change (#3360)
+- `shipmill script plans check` and `items` print one JSON object when stdout is not a terminal, or with `--json`, and labelled text on one, or with `--text`: `check` an `outcome` (`well formed`, or `broken` with exit 2) and its `problems`, each a `file`, `line` and `rule`, instead of lines on stderr; `items` the `plan` and its `items`, which hold the fields each JSON line had. A check needs a direction that `shipmill product check` passes, and `items` counts an author with write access whose association reads NONE (D-223) (spec 169, S-169-27) (#3369)
+
 ## [0.392.0] - 2026-12-24
 
 ### Fixed
@@ -5744,7 +5751,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.392.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.393.0...HEAD
+[0.393.0]: https://github.com/shipmill/shipmill/compare/v0.392.0...v0.393.0
 [0.392.0]: https://github.com/shipmill/shipmill/compare/v0.391.0...v0.392.0
 [0.391.0]: https://github.com/shipmill/shipmill/compare/v0.390.0...v0.391.0
 [0.390.0]: https://github.com/shipmill/shipmill/compare/v0.389.0...v0.390.0
