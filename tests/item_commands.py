@@ -13,10 +13,10 @@ from shipmill.commands.items_show import (
     GoalReads,
     Host,
     LoginOf,
-    Reading,
     ReadSettings,
     ReadsOf,
     RulesOf,
+    Sources,
     app_login_of,
     checkout_direction,
     no_permission,
@@ -52,7 +52,7 @@ def main(
     permission_of: Callable[[str], Permission] = no_permission,
 ) -> int:
     """`shipmill <argv>`, which names `items show`, printed on this process's stdout and stderr"""
-    reading = Reading(
+    reading = Sources(
         item_reads,
         item_rules,
         lambda: now,

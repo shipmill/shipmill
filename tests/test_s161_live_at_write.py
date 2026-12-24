@@ -49,9 +49,9 @@ def no_graphql(top: Path) -> item_list.GraphQL:
     return graphql
 
 
-def reading(forge: Forge, rules: model.Rules = WIP) -> items_show.Reading:
+def reading(forge: Forge, rules: model.Rules = WIP) -> items_show.Sources:
     """What the CLI reads an item's graph through, the start record `candidate`'s"""
-    return items_show.Reading(
+    return items_show.Sources(
         lambda top, bot_login: forge,
         lambda settings, top, repo, cache, fresh: rules,
         lambda: NOW,

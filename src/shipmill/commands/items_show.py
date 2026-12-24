@@ -233,7 +233,7 @@ def start_of(rules: Rules) -> StartOf:
 
 
 @dataclass(frozen=True, slots=True)
-class Reading:
+class Sources:
     """What an item's graph is read through: GitHub's reads, the rules, the clock, a GraphQL read
     of a branch's head, the App's login while the rules are being set (#3172), each issue's start
     record, a goal's reads and the repo's permission read (D-223)"""
@@ -455,7 +455,7 @@ class Opened:
 
 
 @contextlib.contextmanager
-def opened(reading: Reading, settings: ReadSettings, top: Path, ref: ItemRef, fresh: bool) -> Iterator[Opened]:
+def opened(reading: Sources, settings: ReadSettings, top: Path, ref: ItemRef, fresh: bool) -> Iterator[Opened]:
     """The item cache in the checkout's state folder, whose texts are read by the login the rules
     are set with. A cache that can't open at all is refused; one opened read-only is said on stderr,
     as the answer names no cache (D-216)"""
@@ -499,7 +499,7 @@ def checkout_top(root: Path) -> Path:
 def read(
     root: Path,
     number: int | str,
-    reading: Reading,
+    reading: Sources,
     repo: str | None = None,
     fresh: bool = False,
     view: ItemGraphFilter = ItemGraphFilter.TREE,
@@ -581,7 +581,7 @@ def old_failures(ref: ItemRef) -> Iterator[None]:
         raise ShipmillError(f"{ref} can't be read: a read of GitHub failed, as stderr says") from exc
 
 
-def live(reading: Reading, settings: ReadSettings, top: Path, ref: ItemRef, claim: Claim | None) -> ItemGraph:
+def live(reading: Sources, settings: ReadSettings, top: Path, ref: ItemRef, claim: Claim | None) -> ItemGraph:
     """Spec 161 section 10 (D-217): ref's graph read live at a write: ref's repo's list read, ref
     and its drill read again, the open set within `cache_days` and the hold live, through the
     checkout's item cache, so the rows and the listing it read are written to it. It lists no other
@@ -617,7 +617,7 @@ def item_or_goal(text: str) -> int | str:
     return int(text) if digits == text else text
 
 
-def run(argv: Sequence[str], reading: Reading | None = None) -> ItemsShown:
+def run(argv: Sequence[str], reading: Sources | None = None) -> ItemsShown:
     parser = arguments(NAME, f"{HELP[0].upper()}{HELP[1:]}.")
     parser.add_argument(
         "number", type=item_or_goal, help="the issue or pull request number, or a goal of the direction, G-n"
@@ -640,5 +640,5 @@ def run(argv: Sequence[str], reading: Reading | None = None) -> ItemsShown:
         " to it (spec 163)",
     )
     args = parser.parse_args(argv)
-    through = Reading.of(Host.now()) if reading is None else reading
+    through = Sources.of(Host.now()) if reading is None else reading
     return read(args.repo, args.number, through, args.item_repo, args.fresh, ItemGraphFilter(args.view))

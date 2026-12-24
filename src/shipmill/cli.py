@@ -1881,14 +1881,14 @@ def main(
     # #2067: a read whose 404 is an expected answer, by the gh a capture given alone stands in for
     probe = probe_gh if gh_capture is None else probe_through(gh_capture)
 
-    def item_reading() -> items_show.Reading:
+    def item_reading() -> items_show.Sources:
         """What `claim --build` and `progress --holds` read an item's graph through, live (spec 161
         section 10); the maintainer as #1314 reads it below"""
         boss = "" if login is not None and environ is None else env.get(roles.GATE_MAINTAINER, "")
         reader = host_login if login is None else lambda top: login()
         app = app_login(signer or Openssl(), api or UrllibApi())
         host = items_show.Host(reader, boss, app, user_home)
-        through = items_show.Reading.of(host, lambda: now or dt.datetime.now(dt.UTC))
+        through = items_show.Sources.of(host, lambda: now or dt.datetime.now(dt.UTC))
         return replace(
             through,
             reads=item_reads or through.reads,
@@ -6094,7 +6094,7 @@ def _checkout_top(root: Path, command: str) -> Path:
     return Path(git.run("rev-parse", "--show-toplevel").strip())
 
 
-def _live_graph(reading: items_show.Reading, top: Path, ref: model.ItemRef, claim: Claim | None) -> model.ItemGraph:
+def _live_graph(reading: items_show.Sources, top: Path, ref: model.ItemRef, claim: Claim | None) -> model.ItemGraph:
     """`items show`'s graph read live at a write, with the settings this CLI's reader gives, which
     takes the keys `policy.load` refuses until `claim` and `progress` move in 4.2"""
     return items_show.live(reading, _read_settings(top), top, ref, claim)
