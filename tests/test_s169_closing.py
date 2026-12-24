@@ -147,6 +147,6 @@ def test_s169_11_state_triage_takes_the_line_reading(message: str) -> None:
 
 
 def test_s169_11_changed_a_leading_zero_for_state_triage() -> None:
-    """A changed case: `state triage` looks for `#9` as written, so `Fixes #09` is no closer to it"""
-    assert suspect("Fixes #09")
+    """A changed case: `state triage` looked for `#9` as written, so `Fixes #09` was no closer to it"""
+    assert not suspect("Fixes #09")
     assert old_line("Fixes #09") == line_closes("Fixes #09") == {9}

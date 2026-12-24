@@ -119,6 +119,7 @@ RE_ALLOWED: tuple[tuple[str, str], ...] = (
     ("shipmill.commands.evals_explain", "the eval runner's and its graders' error texts"),
     ("shipmill.domain.version", "version strings (spec 166 section 3)"),
     ("shipmill.forge.gitleaks", "gitleaks' version line (S-081-7)"),
+    ("shipmill.forge.triage_answers", "GitHub's GraphQL errors: a field its schema lacks, an alias that is gone"),
     ("shipmill.forge.push", "git's patch hunks and remote URLs (S-081-9)"),
     ("shipmill.policy.private_file", "a TOML key's first part, to name an unknown key's line (S-081-4)"),
     ("shipmill.store.files", "the cache's file name, its folder's path, `mount`'s lines (S-9)"),

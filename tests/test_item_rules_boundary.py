@@ -31,9 +31,9 @@ def test_3114_the_triage_reads_readers_fit_the_rules_protocols() -> None:
     # typed so mypy strict checks each reader against its protocol (D-208: passed in by the caller)
     reads: item_rules.RuleAnswers = item_rules.RuleReads(triage.repo_reads(), triage.LiveWork(), lambda name: True)
     held: item_rules.RuleAnswers = triage.Releases()
-    live = triage.DirectionHistory("o", "r")
+    live = item_rules.RepoRevisits("o/r", triage.repo_reads(), lambda name: True, True, dt.timedelta(0))
     history: item_rules.DirectionHistoryReads = live
-    revisits: item_rules.RevisitReads = triage.Revisits("o", "r", {"nodes": []}, direction=live)
+    revisits: item_rules.RevisitReads = live
     ids: item_rules.DirectionIdReads = triage.DirectionIds(lambda: '{"goals": [], "non_goals": []}')
     assert reads.direction("o/r") is None  # no docs/product.md in the checkout
     assert held.stable("o/r") is None

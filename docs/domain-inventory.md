@@ -79,7 +79,8 @@ The item as read:
 | `model.Detail` | the graph root's own fields: `own: Holder`, `step` (the hand-off's sentence, text), `walk`, `until`, `session` (text), `tier`, `verdict`, a goal's `by`, `facts` | `item_graph`, `items_show` | `item_graph`, `items_show` |
 | `model.ItemGraph` | `items show`'s answer (S-162-2, D-213): `root: ItemRef`, `as_of`, `nodes` by ref, `edges`, `detail` | `item_graph`, `present` | `cli`, `item_graph`, `items_show`, `present` |
 | `model.ItemWrites`, `items_show.ItemStore`, `item_graph.ListedRow` | Protocols: a `model.ItemSource` that follows shipmill's own writes (spec 158 section 11), one that drills an item's stored links (spec 161), one row of a kept listing | none (`item_cache` fits the first two) | `operations`, `items_show`, `cli`, `item_graph` |
-| `item_rules.KnownItems`, `state/triage.StateReads`, `state/triage.ReadItems`, `items_show.ListedOnce` | `model.ItemSource`s over facts a reader holds (#2924), over the states of the items holds name and over one triage read (#2923), and the one `items show --fresh` reads through (S-161-40, D-217) | their modules, `cli` | their modules, `cli` |
+| `item_rules.KnownItems`, `forge.triage_facts.StateReads`, `forge.triage_facts.ReadItems`, `items_show.ListedOnce` | `model.ItemSource`s over facts a reader holds (#2924), over the states of the items holds name and over one triage read (#2923), and the one `items show --fresh` reads through (S-161-40, D-217) | their modules, `cli` | their modules, `cli` |
+| `domain.triage_rows.OpenRead`, `States`, `RepoFacts`, `OpenRows` | one triage read of the open issues: their nodes and facts, the states their holds name, what the rules read of the repo, and the lines they give (S-169-18) | `state/triage` | `domain.triage_rows.OpenRules`, `state/triage` |
 | `domain.RepoReads` | a repo's reads that are no item's facts: tags, compares, the direction's history, the decided pull requests, the direction and the two logins, each with its `max_age` (S-169-15) | `forge.repo_reads.GitHubRepoReads`, `store.answers.KeptRepoReads` | `domain.item_rules.RuleReads` |
 | `cli._ItemReading` | the readers `items show`, `claim N --build` and `progress N --holds` read an item's graph through | `cli` | `cli` |
 | `scripts/pr_gate.Incident` | an incident issue: `number`, `text`, `opened`, beside `review_history.Incident` | `scripts/pr_gate` | `scripts/pr_gate` |
@@ -110,7 +111,7 @@ The item as read:
 | `github-ship-watch/precheck.Newest` | `number`, `updated_at` | `precheck.py` | `precheck.py` |
 | `domain.measured.Thread` | `number`, author, `body`, `labels`, `comments` | `script metrics` | `script metrics` |
 | `product-intake/intake_state.Item` | `number`, `kind` (`issue`, `discussion`, `opportunity`), `state`, `handed`, `held` | `intake_state.py` | `intake_state.py` |
-| Dict: `triage_state.py --json` line | `number`, `state`, `note`, `assignees`, `closed`, `teams`, `verdict`, `parent`, `proposal`, `grouped`, `title`, `parked`, `holder`, `start` | `state/triage`, from `item_rules` | `triage_line.Issue`; its `start` part `start.hold_of` and `state/watch` (2.9) |
+| Dict: `triage_state.py --json` line | `number`, `state`, `note`, `assignees`, `closed`, `teams`, `verdict`, `parent`, `proposal`, `grouped`, `title`, `parked`, `holder`, `start` | `domain.triage_rows.OpenRules`, from `item_rules`; `domain.closed_rules` for a closed issue | `triage_line.Issue`; its `start` part `start.hold_of` and `state/watch` (2.9) |
 
 Writes to an item:
 
@@ -940,7 +941,7 @@ from the package; #2645 moves the state scripts' logic into the package:
 | `github-issue-triage/decisions.py` | Model | the decisions log: check, find, add; its logic is `src/shipmill/scripts/decisions.py` since spec 148, the script a guard and a shim |
 | `github-issue-triage/specs.py` | Model | the specs: new, check, find, criteria, coverage; its logic is `src/shipmill/scripts/specs.py` since spec 148, the script a guard and a shim |
 | `github-issue-triage/suite_lock.py` | Adapter | a machine-wide slot for a full test suite; its logic is `src/shipmill/scripts/suite_lock.py` since spec 148, the script a guard and a shim |
-| `github-issue-triage/triage_state.py` | Model | each issue's triage state, the state table and the holder rule; #2645, #2648; its logic is `src/shipmill/state/triage.py` since spec 148, the script a guard and a shim |
+| `github-issue-triage/triage_state.py` | Model | each issue's triage state, the state table and the holder rule; #2645, #2648; its command is `src/shipmill/state/triage.py` since spec 148, its rules `domain/triage_*.py` and `domain/closed_rules.py` and its reads `forge/triage_*.py` since spec 169, the script a guard and a shim |
 | `github-issue-triage/upstream_state.py` | Model | a product's open upstream reports (spec 038); #2645; its logic is `src/shipmill/state/upstream.py` since spec 148, the script a guard and a shim |
 | `github-pr-triage/base_red.py` | Model | a red default branch and the merges that may have turned it red (spec 079); its logic is `src/shipmill/scripts/base_red.py` since spec 148, the script a guard and a shim |
 | `github-pr-triage/changelog_guard.py` | Guardrails | a CI and rebase check of the CHANGELOG and its fragments; its logic is `src/shipmill/scripts/changelog_guard.py` since spec 148, the script a guard and a shim |

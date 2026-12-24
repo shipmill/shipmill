@@ -569,6 +569,7 @@ def test_s090_7_no_reader_asks_github_for_a_comments_edit_time(name: str) -> Non
     if name == "triage_state.py":  # #3113: the triage read's item codec (issue_fields, edited_at) moved there
         text += (ROOT / "src" / "shipmill" / "forge" / "item_facts.py").read_text(encoding="utf-8")
         text += (ROOT / "src" / "shipmill" / "domain" / "item_text.py").read_text(encoding="utf-8")
+        text += (ROOT / "src" / "shipmill" / "domain" / "triage_text.py").read_text(encoding="utf-8")  # spec 169
     if name == "pr_gate.py":
         # save S-085-13 (D-106): edited_since reads lastEditedAt once, and only an allowance's
         # comments call it; the spec an issue builds is its pair or bound reading since #3039

@@ -94,7 +94,7 @@ RETIRED_REGEXES = frozenset(
     | {"HOLD_DATE", "ANSWER_BY", "PROPOSE", "GOAL_CHECK", "APPROVAL_ASK", "_VERDICT_GOALS", "SHIPMILL_LINE"}
 )
 NOT_SECTION_4 = {
-    ("state/triage.py", "SPEC_FILE"): "spec 160 section 4 keeps spec_files until #2983",
+    ("domain/grammar.py", "SPEC_FILE"): "spec 160 section 4 keeps spec_files until #2983",
     ("milestones.py", "SPEC_FILE"): "a spec file's name, matched against a path, not a comment",
     ("review_history.py", "SENTENCE"): "the first sentence of a review finding, not a marker",
     ("scripts/fleet.py", "ANSWER_BY"): "a date in the fleet's own answer-by column, not a comment",

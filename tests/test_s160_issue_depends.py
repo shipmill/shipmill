@@ -110,14 +110,13 @@ def test_s160_23_the_apps_waits_on_comment_holds_a_persons_issue() -> None:
     assert depends(issue("Needs the parser.", comments=(pasted,))) == []  # D-62: a person's pair holds nothing
 
 
-def test_s160_23_s041_23_with_text_wait_the_apps_comment_records_the_hold() -> None:
-    """HOLD_UNLINKED reads the agent's newest hold against what records it: the App's waits-on
-    comment is the record where `chains.py link` added text-wait with it (the forge refused the
-    relation); with no label it is a `shipmill wait` hold whose link never ran, still to link"""
+def test_s160_23_s041_23_the_apps_comment_records_the_hold_with_and_without_text_wait() -> None:
+    """S-169-18: HOLD_UNLINKED reads the agent's newest hold against what records it, and the App's
+    waits-on comment is itself the record, whether or not the issue carries the label"""
     labelled = {**issue("Needs the parser.", comments=(refused_wait("o/r#12"),)), "labels": {"nodes": []}}
     holds = item_rules.holds_text(labelled, ("o", "r"), BOT)
-    assert holds.spoken == [("o", "r", 12)] and holds.body == []
-    assert triage.unlinked_of(holds.spoken, ("o", "r"), holds.body, {}, {}, {("o", "r", 12)}) == [("o", "r", 12)]
+    assert holds.spoken == [("o", "r", 12)] and holds.body == [("o", "r", 12)]
+    assert triage.unlinked_of(holds.spoken, ("o", "r"), holds.body, {}, {}, {("o", "r", 12)}) == []
     labelled["labels"] = {"nodes": [{"name": TEXT_WAIT}]}
     holds = item_rules.holds_text(labelled, ("o", "r"), BOT)
     assert holds.body == [("o", "r", 12)]

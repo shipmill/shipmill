@@ -176,7 +176,8 @@ def test_the_triage_rule_reads_the_facts_holds_as_the_texts(tmp_path: Path, name
 
 def test_the_fixtures_reach_every_state_the_holds_decide() -> None:
     found = {classify(node, bot)[0] for node in NODES.values() for bot in BOTS}
-    assert found >= {"BLOCKED", "UNBLOCKED", "HOLD_UNLINKED", "NEEDS_PR", "NEW"}
+    assert found >= {"BLOCKED", "UNBLOCKED", "NEEDS_PR", "NEW"}
+    assert "HOLD_UNLINKED" not in found  # S-169-18: the comment that holds an issue records its hold
     assert not found & {"MALFORMED_DEPENDS", "UNFILLED"}  # spec 160 (#2960): a line is prose, no state reads it
 
 

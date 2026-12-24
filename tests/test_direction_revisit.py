@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from . import verdicts
+from . import tag_reads, verdicts
 from .in_process import gh_answering, triage_run
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
@@ -88,13 +88,12 @@ def no_graphql(query: str, variables: dict[str, str | int]) -> dict[str, Any]:
     raise AssertionError("no older tags were due")
 
 
-def revisits(ts: ModuleType, direction: Direction | None, gh: Compare) -> Any:
-    reader = None if direction is None else ts.DirectionHistory("o", "r", direction)
-    return ts.Revisits("o", "r", tags(), run=no_graphql, execute=gh, direction=reader)
+def revisits(direction: Direction | None, gh: Compare) -> Any:
+    return tag_reads.revisits(tags(), direction or no_graphql, gh, steered=direction is not None)
 
 
 def read(ts: ModuleType, item: dict[str, Any], direction: Direction | None, gh: Compare | None = None) -> Any:
-    found = revisits(ts, direction, gh or Compare([]))
+    found = revisits(direction, gh or Compare([]))
     stable = ts.latest_stable(tags()["nodes"])
     return ts.classify_open(item, "Triage:", "postponed", {}, stable, REPO, revisits=found)
 
@@ -149,7 +148,7 @@ def test_s111_2_another_path_on_the_line_reads_by_spec_061(ts: ModuleType) -> No
 
 def test_s111_3_one_query_per_run_for_both_paths(ts: ModuleType) -> None:
     direction = Direction(history([(OID, "2026-10-10T10:00:00Z")]))
-    found = revisits(ts, direction, Compare([]))
+    found = revisits(direction, Compare([]))
     stable = ts.latest_stable(tags()["nodes"])
     for number in (7, 8):
         state = ts.classify_open(postponed(number=number), "Triage:", "postponed", {}, stable, REPO, revisits=found)

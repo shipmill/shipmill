@@ -65,16 +65,16 @@ from shipmill.domain.item_text import (
     opens_as,
     own_body,
     person_facts,
-    recorded_depends,
     ref_of,
     said,
     same_login,
     spec_for,
     timeline_pulls,
     trusted,
+    without_refused_ids,
 )
 from shipmill.domain.kind import Kind
-from shipmill.domain.label import TEXT_WAIT, LabelName, Labels
+from shipmill.domain.label import LabelName, Labels
 from shipmill.domain.question_family import is_decided, is_question, is_relay
 from shipmill.domain.reference import ItemRef
 from shipmill.domain.repo_reads import DECIDED_WINDOW, Answer, RepoReads
@@ -669,11 +669,11 @@ def relation_reads(
 
 @dataclass(frozen=True)
 class Holds:
-    """#2921: an issue's holds as classify_open reads them: the items its body's `item depends=`
-    pair or reading names, and its own waits-on comments while it carries `text-wait` (body,
-    recorded_depends), those a trusted comment's waits-on pair or reading holds names with its
-    index (named), the forge's relations with each one's kind, state and close time (native),
-    and the holds the agent's newest word names (spoken), which HOLD_UNLINKED reads"""
+    """#2921: an issue's holds as classify_open reads them: the items its body's `item depends=` pair
+    or reading names and its own waits-on comments hold it on (body, item_depends), those a trusted
+    comment's waits-on pair or reading holds names with its index (named), the forge's relations
+    with each one's kind, state and close time (native), and the holds the agent's newest word
+    names (spoken), which HOLD_UNLINKED reads"""
 
     body: list[Ref]
     named: dict[Ref, int]
@@ -685,7 +685,7 @@ def holds_text(issue: dict[str, Any], repo: tuple[str, str], bot_login: str | No
     """Holds from an issue's node, its body's and comments' text: holds_facts' reading of the
     issue's facts gives the same (tests/test_s158_triage_holds.py)"""
     return Holds(
-        recorded_depends(issue, repo, bot_login),
+        item_depends(issue, repo, bot_login),
         trusted_holds(issue, repo, bot_login),
         native_holds(issue),
         agent_holds(issue, repo, bot_login),
@@ -1675,11 +1675,10 @@ def facts_holds(facts: ItemFacts) -> dict[int, tuple[ItemRef, ...]]:
 
 
 def recorded_facts(facts: ItemFacts, bot_login: str | None) -> list[ItemRef]:
-    """recorded_depends over an issue's facts, for HOLD_UNLINKED (S-041-23): what it depends on
-    (depends_facts) while it carries `text-wait`, else its body's record alone"""
-    if LabelName(TEXT_WAIT) in facts.labels:
-        return depends_facts(facts, bot_login)
-    return list(dict.fromkeys(r for r in item_marks.depends_of(facts, bot_login) if r != facts.ref))
+    """What records an issue's wait beyond its relations, for HOLD_UNLINKED (S-041-23): all it
+    depends on (depends_facts), since a waits-on comment is itself the record, with or without the
+    `text-wait` label, which no rule reads (spec 169 section 7)"""
+    return depends_facts(facts, bot_login)
 
 
 def depends_facts(facts: ItemFacts, bot_login: str | None) -> list[ItemRef]:
@@ -3508,7 +3507,7 @@ def decided_holds(
     """spec_holds over the merged decided pull requests already read"""
     holds: dict[str, list[Veto]] = {}
     for pull in sorted(pulls, key=lambda p: (p["mergedAt"], p["number"])):
-        hold = veto_hold(pull, bot_login, now, maintainers)
+        hold = veto_hold(without_refused_ids(pull), bot_login, now, maintainers)
         if hold is None:
             continue
         for path in dict.fromkeys(str(f["path"]) for f in pull["files"]["nodes"]):

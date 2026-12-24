@@ -14,7 +14,9 @@ from typing import Any
 
 import pytest
 
-from . import items, threads, verdicts
+from shipmill.forge.triage_ahead import RevisitsAhead
+
+from . import items, tag_reads, threads, verdicts
 from .gh_fakes import ARGS
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
@@ -278,11 +280,12 @@ def test_1469_compares_started_ahead_fail_in_the_order_the_run_reads_them(
     gh = Gh(data, "a", delays={first: 0.3})  # the one read first answers last
     ahead = ts.Ahead(gh)
     connection = data["first"][1]["data"]["repository"]["tags"]
-    revisits = ts.Revisits("o", "r", connection, execute=ahead)
+    revisits = tag_reads.revisits(connection, ahead.graphql, ahead)
     items = [postponed(13, "2026-08-10T10:00:00Z", "docs/**"), postponed(12, "2026-09-10T10:00:00Z", "src/a/**")]
-    revisits.start(ahead, items, "Triage:", "postponed")
+    started = RevisitsAhead(ahead, "o/r", connection, tag_reads.stable_tag, steered=False)
+    started.start(items, "postponed", None, history_read=False)
     stable = ts.latest_stable(connection["nodes"])
-    with pytest.raises(SystemExit) as exc:
+    with pytest.raises(SystemExit) as exc, ts.failing():
         ts.classify_open(items[0], "Triage:", "postponed", {}, stable, REPO, revisits=revisits)
     assert exc.value.code == 2
     assert capsys.readouterr().err == f"gh: refused {first}\nerror: gh api {first} exited 1\n"

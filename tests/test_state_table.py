@@ -347,12 +347,11 @@ def test_s127_12_state_unblocked(ts: ModuleType) -> None:
 
 
 def test_s127_12_state_hold_unlinked(ts: ModuleType) -> None:
-    # an agent's hold comment that no link records
-    held = readers.issue(
-        readers.by_bot(verdicts.verdict("implement"), readers.day(1)),
-        readers.by_bot(threads.waits_on("o/r#13", "it lands first", repo="o/r", signed=False), readers.day(2)),
-    )
-    found = read_open(ts, held, readers.BOT, states=readers.HOLDS, issues=frozenset(readers.HOLDS))
+    # an agent's hold that nothing records: no comment gives one since the comment is the record (S-169-18)
+    held = readers.issue(readers.by_bot(verdicts.verdict("implement"), readers.day(1)))
+    spoken = ts.Holds([], {("o", "r", 13): 0}, {}, [("o", "r", 13)])
+    states = readers.HOLDS
+    found = read_open(ts, held, readers.BOT, states=states, issues=frozenset(states), held_by=spoken)
     assert found[0] == "HOLD_UNLINKED"
 
 

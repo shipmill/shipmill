@@ -12,7 +12,7 @@ import pytest
 
 from shipmill import item_rules
 
-from . import verdicts
+from . import tag_reads, verdicts
 from .in_process import gh_answering, triage_run
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
@@ -82,7 +82,7 @@ def read(
     ts: ModuleType, item: dict[str, Any], gh: Compare, connection: dict[str, Any] | None = None
 ) -> tuple[str, str]:
     connection = connection or tags()
-    revisits = ts.Revisits("o", "r", connection, run=no_graphql, execute=gh)
+    revisits = tag_reads.revisits(connection, no_graphql, gh)
     stable = ts.latest_stable(connection["nodes"])
     state: tuple[str, str] = ts.classify_open(item, "Triage:", "postponed", {}, stable, REPO, revisits=revisits)
     return state
@@ -105,7 +105,7 @@ def test_s061_14_a_renamed_file_matches_by_its_old_name(ts: ModuleType) -> None:
         out = json.dumps({"files": [{"filename": "lib/c.py", "previous_filename": "src/a/c.py"}]})
         return subprocess.CompletedProcess(cmd, 0, out, "")
 
-    revisits = ts.Revisits("o", "r", tags(), run=no_graphql, execute=renamed)
+    revisits = tag_reads.revisits(tags(), no_graphql, renamed)
     stable = ts.latest_stable(tags()["nodes"])
     assert ts.classify_open(postponed(), "Triage:", "postponed", {}, stable, REPO, revisits=revisits) == (
         "REVISIT",
@@ -121,7 +121,7 @@ def test_s061_14_a_re_decision_after_the_newest_tag_waits_without_a_compare(ts: 
 
 def test_s061_15_the_compare_is_read_once_per_base_tag(ts: ModuleType) -> None:
     gh = Compare(["docs/a.md"])
-    revisits = ts.Revisits("o", "r", tags(), run=no_graphql, execute=gh)
+    revisits = tag_reads.revisits(tags(), no_graphql, gh)
     stable = ts.latest_stable(tags()["nodes"])
     for number, at in ((7, "2026-09-10T10:00:00Z"), (8, "2026-09-20T10:00:00Z")):
         item = postponed(at=at, number=number)
@@ -159,7 +159,7 @@ def test_s061_15_older_tags_are_paged_back_to_the_base(ts: ModuleType) -> None:
 
     connection = tags("t1", [("v1.3.0", "2026-10-01T10:00:00Z")])
     gh = Compare(["docs/a.md"])
-    revisits = ts.Revisits("o", "r", connection, run=older, execute=gh)
+    revisits = tag_reads.revisits(connection, older, gh)
     stable = ts.latest_stable(connection["nodes"])
     item = postponed(at="2026-07-01T10:00:00Z")
     state = ts.classify_open(item, "Triage:", "postponed", {}, stable, REPO, revisits=revisits)
@@ -169,7 +169,7 @@ def test_s061_15_older_tags_are_paged_back_to_the_base(ts: ModuleType) -> None:
 
 
 def test_s061_15_a_compare_gh_refuses_exits_2(ts: ModuleType, capsys: pytest.CaptureFixture[str]) -> None:
-    with pytest.raises(SystemExit) as exc:
+    with pytest.raises(SystemExit) as exc, ts.failing():
         read(ts, postponed(), Compare(code=1))
     assert exc.value.code == 2
     assert "compare/v1.2.0...v1.3.0" in capsys.readouterr().err
