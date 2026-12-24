@@ -223,7 +223,7 @@ def test_s169_19_intake_stops_on_a_room_it_cant_read(out: str, tmp_path: Path) -
 
 
 def test_s169_19_no_other_module_runs_the_command() -> None:
-    """The readers above are all there are: retro, shipped, chains and pr_gate import the item rules and
+    """The readers above are all there are: shipped, chains and pr_gate import the item rules and
     run no triage read"""
     package = Path(state_triage.__file__).parents[1]
     runs = re.compile(r'child\(STATE, "triage"\)|/ "triage_state\.py"|"state", "triage"')
