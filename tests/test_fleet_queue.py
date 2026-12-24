@@ -995,7 +995,7 @@ def garbled_fake(step: str, text: str) -> Garbled:
     ("step", "text", "error"),
     [
         ("watch_state.py", "not json", "watch_state.py: error: watch_state.py for o/s printed 'not json', not JSON"),
-        ("triage_state.py", "not json", "triage_state.py: error: triage_state.py for o/s printed 'not json', not JSON"),
+        ("triage_state.py", "not json", "triage_state.py: it printed no result"),
         (
             "intake_state.py",
             "[1]\n",
@@ -1042,7 +1042,8 @@ def test_3446_a_time_a_repos_check_prints_that_fleet_cant_read_is_its_repo_error
 ) -> None:
     path = tmp_path / "fleet.toml"
     path.write_text(THREE, encoding="utf-8")
-    fake = garbled_fake(step, json.dumps(line) + "\n")
+    text = json.dumps(line) + "\n"
+    fake = garbled_fake(step, answering(proc(0, text)).stdout if step == "triage_state.py" else text)
     code = fl.main(["queue", "--fleet", str(path), "--bot-login", BOT], runner=fake, clock=lambda: NOW)
     lines = capsys.readouterr().out.splitlines()
     assert code == 2
