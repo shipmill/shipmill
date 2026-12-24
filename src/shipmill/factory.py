@@ -11,10 +11,34 @@ import enum
 import functools
 import json
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from shipmill.agents import AgentsConfig
+from shipmill.app import Identity
+from shipmill.claude_token import HOST, TokenFs
+from shipmill.commands.status import (
+    CHECK_FAILURES,
+    Check,
+    Detail,
+    Gate,
+    Main,
+    Row,
+    checkout_check,
+    failed_check,
+    first_line,
+    gate_check,
+    gate_of,
+    github_app_check,
+    guarded,
+    prune_check,
+    read_branch,
+    row_fix,
+    sessions_check,
+    shipmill_check,
+)
+from shipmill.config import CONFIG_PATH, config_path, policy_branch, read
 from shipmill.errors import ReleaseError
 from shipmill.gate import (
     RECORD,
@@ -34,25 +58,7 @@ from shipmill.gitrepo import Git
 from shipmill.plugin import GateCli
 from shipmill.refused import Refusal, records
 from shipmill.script_commands import child_failure, watched
-from shipmill.status import (
-    CHECK_FAILURES,
-    Check,
-    Detail,
-    Gate,
-    Main,
-    Row,
-    checkout_check,
-    failed_check,
-    first_line,
-    gate_check,
-    github_app_check,
-    guarded,
-    parse_rows,
-    prune_check,
-    row_fix,
-    sessions_check,
-    shipmill_check,
-)
+from shipmill.store.gates import app_login
 from shipmill.worktrees import Judged, Verdict
 
 STALE = dt.timedelta(days=7)  # a kept shipmill worktree older than this is a problem
@@ -133,6 +139,60 @@ def read_section(repo: str, workspace: Path, section: str, run: StateRunner, *, 
 
 def read_rows(repo: str, workspace: Path, section: str, run: StateRunner, *, wide: bool) -> list[Row]:
     return read_section(repo, workspace, section, run, wide=wide).rows
+
+
+def parse_rows(text: str) -> list[Row]:
+    """`state watch --host`'s rows as `script_commands.watched` gives them, a JSON line each; a row
+    whose fix is no string is refused. Factory's own reader until it moves (spec 169, slice 22):
+    status reads the watch's rows in its process"""
+    rows = []
+    for line in text.splitlines():
+        if line.strip():
+            raw = json.loads(line)
+            fix = raw.get("fix")  # spec 011's field; a watch_state.py before it prints none
+            if fix is not None and not isinstance(fix, str):
+                raise ReleaseError(f"watch_state.py printed a fix that isn't a string: {line}")
+            agent = bool(raw["agent"])
+            rows.append(Row(str(raw["state"]), str(raw["subject"]), str(raw["detail"]), agent, fix=fix or None))
+    return rows
+
+
+def landing_branch(repo: str, root: Path, run: StateRunner, pause: Callable[[float], None] | None = None) -> str:
+    """The branch releases land on, as factory's checkout check reads it: the checkout config's
+    `branch`, else GitHub's default branch, read only then (#694)"""
+    branch = policy_branch(root)
+    return branch if branch is not None else read_branch(repo, run, pause)
+
+
+def _raw(root: Path) -> Mapping[str, object]:
+    return read(config_path(root)) if (root / CONFIG_PATH).is_file() else {}
+
+
+def read_gate(
+    repo: str,
+    root: Path,
+    home: Path,
+    platform: str,
+    run: StateRunner,
+    app: Callable[[int, Path], Identity] | None,
+    uid: int,
+    fs: TokenFs = HOST,
+) -> Gate:
+    """The gate of the checkout's own config, read as the old reader reads it, for factory until it
+    moves (spec 169, slice 22): status reads its settings at origin/HEAD (#3237)"""
+    raw = _raw(root)
+    agents = AgentsConfig.load(root) if "agents" in raw else None
+    table = raw.get("agents")
+    mode_set = isinstance(table, dict) and "mode" in table
+    return gate_of(repo, agents, mode_set, home, platform, run, app, uid, fs)
+
+
+def read_login(
+    repo: str, root: Path, home: Path, platform: str, login: Callable[[int, Path], str | None]
+) -> str | None:
+    """#311: the App bot's login by the checkout config's app_id, as `store.gates.app_login` reads it"""
+    agents = AgentsConfig.load(root) if "agents" in _raw(root) else None
+    return app_login(repo, None if agents is None else agents.app_id, home, platform, login)
 
 
 def sessions_kept(found: Worktrees, now: dt.datetime, started: StartTime = start_time) -> tuple[Detail, ...]:

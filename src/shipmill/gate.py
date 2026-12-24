@@ -75,18 +75,11 @@ from shipmill.claude_pause import (
 )
 from shipmill.claude_pause import LOGIN as LOGIN_CREDENTIAL
 from shipmill.claude_pause import NAMED as CREDENTIAL_NAMED
-from shipmill.claude_token import HOST as TOKEN_FS
 from shipmill.claude_token import (
-    KEY_FLAG,
     ApiKey,
     Credential,
-    KeySource,
     Kind,
     Token,
-    TokenFs,
-    TokenRefused,
-    inspect,
-    job_source,
     key_rejected_fix,
     rejected_fix,
     session_env,
@@ -95,8 +88,10 @@ from shipmill.config import CONFIG_PATH, Table, config_path, loads, read
 
 # S-169-21: the gate's records are the core's, kept here under their old names
 from shipmill.domain.gate.gate_records import ERROR as ERROR
+from shipmill.domain.gate.gate_records import HOLDS_ON_MAINTAINER as HOLDS_ON_MAINTAINER
 from shipmill.domain.gate.gate_records import LIVE as LIVE
 from shipmill.domain.gate.gate_records import MAX_SESSIONS as MAX_SESSIONS
+from shipmill.domain.gate.gate_records import NO_GITHUB_SHAPE
 from shipmill.domain.gate.gate_records import PATCH_DRIFTED as PATCH_DRIFTED
 from shipmill.domain.gate.gate_records import PHASES_KEY as PHASES_KEY
 from shipmill.domain.gate.gate_records import PRECHECK_WHY as PRECHECK_WHY
@@ -118,6 +113,7 @@ from shipmill.domain.gate.gate_records import LiveRecord as LiveRecord
 from shipmill.domain.gate.gate_records import LiveRunning as LiveRunning
 from shipmill.domain.gate.gate_records import PrecheckRun as PrecheckRun
 from shipmill.domain.gate.gate_records import PruneDue as PruneDue
+from shipmill.domain.gate.gate_records import PruneRecord as PruneRecord
 from shipmill.domain.gate.gate_records import PruneRun as PruneRun
 from shipmill.domain.gate.gate_records import Refused as Refused
 from shipmill.domain.gate.gate_records import Running as Running
@@ -127,6 +123,9 @@ from shipmill.domain.gate.gate_records import TickRecord as TickRecord
 from shipmill.domain.gate.gate_records import ago as ago
 from shipmill.domain.gate.gate_records import handed_pulls as handed_pulls
 from shipmill.domain.gate.gate_records import live_keys as live_keys
+from shipmill.domain.gate.gate_records import minutes_between as minutes_between
+from shipmill.domain.gate.gate_records import refused_suffix as refused_suffix
+from shipmill.domain.gate.gate_records import upgrade_fix as upgrade_fix
 from shipmill.environments import OperateConfig
 from shipmill.errors import ReleaseError
 from shipmill.findings import HEAD_SHA as HEAD_SHA
@@ -166,7 +165,7 @@ from shipmill.host_pause import (
     start_preflight,
 )
 from shipmill.land_window import LandWindow
-from shipmill.launchd import EVERY_MAX, EVERY_MIN, SANDBOX_FLAG
+from shipmill.launchd import EVERY_MAX, EVERY_MIN
 from shipmill.model import LOGIN, ItemRef, Labels
 from shipmill.permission_notice import Seams, SweptPermissions, sweep_permissions
 from shipmill.plugin import (
@@ -205,10 +204,21 @@ from shipmill.store import gate_records
 from shipmill.store.gate_records import AFTER_KEYS as AFTER_KEYS
 from shipmill.store.gate_records import LAST_RESULT_KEYS as LAST_RESULT_KEYS
 from shipmill.store.gate_records import LIVE_KEYS as LIVE_KEYS
+from shipmill.store.gate_records import PRUNE as PRUNE
+from shipmill.store.gate_records import PRUNE_KEYS as PRUNE_KEYS
 from shipmill.store.gate_records import in_flight_of as in_flight_of
 from shipmill.store.gate_records import last_result_of as last_result_of
+from shipmill.store.gate_records import load_prune as load_prune
+from shipmill.store.gate_records import save_prune as save_prune
 from shipmill.store.gate_records import save_tick as save_tick
 from shipmill.store.gate_records import text as _text
+from shipmill.store.gates import HEADLESS_ONLY as HEADLESS_ONLY
+from shipmill.store.gates import HEADLESS_ONLY_FIX as HEADLESS_ONLY_FIX
+from shipmill.store.gates import NEEDS_SANDBOX as NEEDS_SANDBOX
+from shipmill.store.gates import for_mode as for_mode
+from shipmill.store.gates import job_credential as job_credential
+from shipmill.store.gates import needs_sandbox_fix as needs_sandbox_fix
+from shipmill.store.gates import unsandboxed as unsandboxed
 from shipmill.tick_read import ReadsAs, TickReads
 from shipmill.upgrades import Proposals, offers, propose
 from shipmill.upgrades import pending as pending_upgrades
@@ -308,7 +318,6 @@ WAITING = "waiting.json"  # one entry per blocked gate session (spec 003)
 DECISIONS = "needs-decision.json"  # one entry per item that waits on a decision (spec 005)
 SESSIONS = "sessions"  # a headless session's log, <uuid>.log, under the state directory (D-17)
 AUTH = "claude-auth.json"  # the failing Claude Code login's episode: since, and its one notification (#500)
-PRUNE = "prune.json"  # the last prune's attempt: when, whether it worked, and since when it fails (spec 045)
 LAST_RESULT = "last-result.json"  # the last session that ended with a result: its id, item, and end (spec 048)
 VERIFY = "verify.json"  # the last check of [agents] verify: its fingerprint, time, and entries (spec 064)
 SANDBOX_READ = "sandbox-read.json"  # the last sandboxed session whose log a tick read for refusals (S-087-14)
@@ -800,11 +809,6 @@ class Launch:
         return minutes_between(self.at, now)
 
 
-def minutes_between(start: dt.datetime, end: dt.datetime) -> int:
-    """Whole minutes from start to end, never below 0"""
-    return max(0, int((end - start).total_seconds() // 60))
-
-
 @dataclass(frozen=True, slots=True)
 class Detached:
     """A --refresh tick found the gate's linked worktree on a branch, left there by a session,
@@ -981,11 +985,6 @@ def tick_waits(
     return [r.wait(start(r.session)).record() for r in ready]
 
 
-def refused_suffix(refusals: Iterable[Refused]) -> str:
-    """What a tick's decision line ends with, one `; refused: <key> (spec NNN)` per refusal (S-052-10)"""
-    return "".join(f"; refused: {r.named}" for r in refusals)
-
-
 def held(hold: Hold, sessions: Sequence[Session]) -> Decision | None:
     """D-15: a hold starts nothing. A session already running finishes; the reason names it
     so a person can stop it. A session the waiting step stopped is no longer passed in"""
@@ -1130,7 +1129,6 @@ def newest_idle(item: Finding, handed: Handed, subject: str, hand: Hand) -> tupl
 
 
 MAINTAINER_LABELS = frozenset({HUMAN_LABEL, f"{ROLE_PREFIX}{MAINTAINER_ROLE}"})  # D-153: human counts as it
-HOLDS_ON_MAINTAINER = "every handed item waits on the maintainer"  # #2602: status reads this part
 
 
 def maintainer_holds(handed: Handed, changes: Changes, maintainers: Sequence[str]) -> str | None:
@@ -2886,10 +2884,7 @@ def no_github_fix(log: Path) -> str:
     )
 
 
-NO_GITHUB_FIX = re.compile(
-    r"allow gh and uvx shipmill gh in the gate's allowlist and \[agents\.sandbox\], or fix the GitHub token"
-    r" its sessions get; its calls are in \S+\.log"
-)
+NO_GITHUB_FIX = re.compile(NO_GITHUB_SHAPE)
 
 
 @dataclass(frozen=True, slots=True)
@@ -4220,11 +4215,6 @@ class Upgrader:
     reader: Callable[[], GitHub]
 
 
-def upgrade_fix(repo: str) -> str:
-    """What to do when GitHub refused the App's upgrade issue, as upgrades._named gives it"""
-    return f"grant the gate's GitHub App `issues: write` on {repo} in its settings, then accept it on its installation"
-
-
 def head_config(git: Git) -> Mapping[str, Any]:
     """S-047-2: the config at the head of the branch releases land on (Git.landing_branch, the
     branch the gate's refresh moves to), fetched first and read from git at that ref, never
@@ -5172,58 +5162,6 @@ def waiting_rows(ticked: Ticked, source: Source, path: Path, repo: str) -> list[
     return [Finding(NEEDS_DECISION, repo, " ".join(f"#{n}" for n in stored), False)] if stored else []
 
 
-@dataclass(frozen=True, slots=True)
-class PruneRecord:
-    """prune.json: the last attempt, when it started, whether it worked and its error, since
-    when the current run of failures fails (None after a success), and how many it removed"""
-
-    at: dt.datetime
-    ok: bool
-    error: str | None
-    failing_since: dt.datetime | None
-    removed: int
-
-    def __post_init__(self) -> None:
-        if self.ok != (self.error is None) or self.ok != (self.failing_since is None):
-            raise ValueError("ok must go with no error and no failing_since, a failure with both")
-        if self.removed < 0:
-            raise ValueError("removed must not be negative")
-
-
-PRUNE_KEYS = {"at", "ok", "error", "failing_since", "removed"}
-
-
-def load_prune(path: Path) -> PruneRecord | None:
-    """prune.json; None before a prune wrote one. A malformed file fails"""
-    if not path.is_file():
-        return None
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(data, dict) or set(data) != PRUNE_KEYS:
-            raise ValueError(f"expected exactly {', '.join(sorted(PRUNE_KEYS))}")
-        ok, error, since, removed = data["ok"], data["error"], data["failing_since"], data["removed"]
-        if not isinstance(ok, bool):
-            raise ValueError("ok must be true or false")
-        if error is not None and not isinstance(error, str):
-            raise ValueError("error must be a string or null")
-        if not isinstance(removed, int) or isinstance(removed, bool):
-            raise ValueError("removed must be an integer")
-        at = _moment(data["at"], "at")
-        return PruneRecord(at, ok, error, None if since is None else _moment(since, "failing_since"), removed)
-    except ValueError as exc:  # json.JSONDecodeError is one
-        raise malformed(path, exc) from None
-
-
-def save_prune(path: Path, record: PruneRecord) -> None:
-    """Written to a temporary file and moved into place, so a tick never leaves half a file"""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    since = None if record.failing_since is None else record.failing_since.isoformat()
-    data = {"at": record.at.isoformat(), "ok": record.ok, "error": record.error, "failing_since": since}
-    temp = path.with_name(f".{path.name}.tmp")
-    temp.write_text(json.dumps(data | {"removed": record.removed}, indent=2) + "\n", encoding="utf-8")
-    os.replace(temp, path)
-
-
 def error_line(exc: ReleaseError) -> str:
     lines = str(exc).strip().splitlines()
     return lines[0] if lines else type(exc).__name__
@@ -5423,52 +5361,11 @@ def self_tested(decision: Decision, hooks: Callable[[], HookTest] | None, headle
     )
 
 
-HEADLESS_ONLY = "an API key file bills headless sessions only"
-HEADLESS_ONLY_FIX = f'set [agents] mode = "headless", or drop {KEY_FLAG}'
-
-
 def headless_only(key: ApiKey) -> Decision:
     """Spec 100 (S-100-8): an interactive gate given a key file starts no session: the credit
     covers `claude -p` only, and `claude --bg` stops to ask whether to use the key"""
     found = ClaudeAuth(HEADLESS_ONLY, token=key.path, remedy=HEADLESS_ONLY_FIX)
     return Decision(Action.CLAUDE_AUTH, found.reason(), (), mode=Mode.INTERACTIVE, auth=found, credential=Kind.API_KEY)
-
-
-NEEDS_SANDBOX = "an API key file needs the sandbox: an unsandboxed session's Bash can read it"
-
-
-def needs_sandbox_fix(repo: str, path: Path) -> str:
-    """S-100-21: the reinstall that gives a key gate's job the sandbox"""
-    return f"reinstall the job with shipmill launchd {repo} {SANDBOX_FLAG} {KEY_FLAG} {path}"
-
-
-def unsandboxed(source: KeySource, repo: str) -> Credential:
-    """Spec 100 (S-100-21, D-144): the key file of a gate run without --sandbox, refused before
-    it is looked at: an unsandboxed session's Bash allowlist (git diff --no-index, gh
-    --body-file, uv run python) can read any file its user can, so only the sandbox's denyRead
-    keeps the key from it. The tick then starts no session and stops none, as for any refused
-    key file"""
-    return Credential(source, None, TokenRefused(source.path, NEEDS_SANDBOX, needs_sandbox_fix(repo, source.path)))
-
-
-def job_credential(
-    args: Sequence[str] | None, home: Path, repo: str, fs: TokenFs = TOKEN_FS, uid: int | None = None
-) -> Credential:
-    """The credential the gate's launchd job reads, as status and doctor show it: its key file
-    refused unopened when the job doesn't pass --sandbox (S-100-23), else inspect's answer for
-    the source the job's arguments name"""
-    source = job_source(args, home)
-    if isinstance(source, KeySource) and (args is None or SANDBOX_FLAG not in args):
-        return unsandboxed(source, repo)
-    return inspect(source, fs, uid)
-
-
-def for_mode(found: Credential, mode: Mode) -> Credential:
-    """S-100-8 as status and doctor read it: a key file the gate reads, on a gate whose [agents]
-    mode is interactive, is refused with the reason and fix headless_only gives the tick"""
-    if isinstance(found.token, ApiKey) and mode is Mode.INTERACTIVE:
-        return Credential(found.source, None, TokenRefused(found.source.path, HEADLESS_ONLY, HEADLESS_ONLY_FIX))
-    return found
 
 
 def preflight(
