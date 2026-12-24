@@ -159,7 +159,7 @@ def test_the_checks_read_from_the_facts_as_from_the_text(tmp_path: Path, name: s
         facts = facts_of(node, bot)
         kept = round_trip(tmp_path / "shipmill" / str(bot), facts)
         assert kept == facts
-        text = item_rules.checks_text(node, "Triage:", bot)
+        text = item_rules.checks_text(node, bot)
         assert triage.checks_facts(facts, bot) == text, bot
         assert triage.checks_facts(kept, bot) == text, bot
 

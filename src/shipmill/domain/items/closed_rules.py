@@ -425,7 +425,7 @@ def declined_rows(
         author, association = login(issue.get("author")), str(issue.get("authorAssociation") or "NONE")
         if trusted_only and not trusted(author, association, bot_login):
             continue
-        body = trusted_verdict(issue["comments"]["nodes"], "Triage:", bot_login)
+        body = trusted_verdict(issue["comments"]["nodes"], bot_login)
         verdict = None if body is None else verdict_marks.read(body, verdict_marks.REPO)
         hit = None if verdict is None else verdict.hits
         if hit is not None and direction.non_goal_gone(hit):
