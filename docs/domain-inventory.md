@@ -83,7 +83,7 @@ The item as read:
 | `domain.triage_rows.OpenRead`, `States`, `RepoFacts`, `OpenRows` | one triage read of the open issues: their nodes and facts, the states their holds name, what the rules read of the repo, and the lines they give (S-169-18) | `state/triage` | `domain.triage_rows.OpenRules`, `state/triage` |
 | `domain.RepoReads` | a repo's reads that are no item's facts: tags, compares, the direction's history, the decided pull requests, the direction and the two logins, each with its `max_age` (S-169-15) | `forge.repo_reads.GitHubRepoReads`, `store.answers.KeptRepoReads` | `domain.item_rules.RuleReads` |
 | `cli._ItemReading` | the readers `items show`, `claim N --build` and `progress N --holds` read an item's graph through | `cli` | `cli` |
-| `scripts/pr_gate.Incident` | an incident issue: `number`, `text`, `opened`, beside `review_history.Incident` | `scripts/pr_gate` | `scripts/pr_gate` |
+| `scripts/pr_gate.Incident` | an incident issue: `number`, `text`, `opened`, beside `domain.area_history.IncidentIssue` | `scripts/pr_gate` | `scripts/pr_gate` |
 | `scripts/precheck.Comment` | the attribution read's newest issue comment: `number`, `updated_at`, author, `association` (#2209) | `scripts/precheck` | `scripts/precheck` |
 | `scripts/specs.BuildIssue` | a spec's build issue: `ref` (text), the `criteria` it builds, its `line` | `scripts/specs` | `scripts/specs` |
 | `model.GoalRef` | a goal named by `items show G-n` or an issue's `Serves:` line (moved from `item_status` by spec 158) | `items_show`, `item_cache` | `cli`, `items_show`, `item_cache` |
@@ -96,8 +96,8 @@ The item as read:
 | `github.IssueClose` | `number`, close `reason`, `closed_at`, `fixes`, `comments` | `github` | `milestones` |
 | `github.ShippedIssue` | `number`, `repo`, `comments` of an issue a release ships | `github` | `github` |
 | `github.Closing` | `number`, `here`, `closed_at`, `merge` of an expedite outcome's issue | `github` | `github` |
-| `github.IssueComment` | `author`, `bot`, `association`, `created_at`, `body` | `github`, `review_history` | `agent_as_person`, `app_gh`, `milestones`, `review_history`, `veto` |
-| `review_history.Incident` | `number`, `title`, `body`, `closed`, `author` of an issue labelled as an incident | `review_history` | `review_history` |
+| `github.IssueComment` | `author`, `bot`, `association`, `created_at`, `body` | `github` | `agent_as_person`, `app_gh`, `milestones`, `veto` |
+| `domain.area_history.IncidentIssue` | `number`, `title`, `body`, `created`, `closed`, `author` of an issue labelled as an incident | `forge.area_reads` | `domain.area_history` |
 | `github.LabelledItems` | the `numbers` and `total` carrying a label | `github` | `github` |
 | `credit.Filed` | `number`, author, `labels` (lowercased), `parent` of an issue a merge closes | `credit` | `github` |
 | `label_waits.TextWait` | `number`, `body`, `recorded` blocked-by items of a `text-wait` issue | `label_waits` | `label_waits` |
@@ -138,8 +138,8 @@ Writes to an item:
 | `credit.Review` | a review's `user`, `state`, `association`, `agent` | `github` | `github` |
 | `downstream.Pull` | `number`, `head_sha`, `head_repo`, `repo`, `default_branch` | `downstream` | `downstream` |
 | `revert.Reverted` | `number`, `title`, `body`, merge `sha`, `index` on the first-parent path | `revert` | `revert` |
-| `review_history.PullText` | `number`, `title`, `body`, `merged`, `author`, `comments` | `review_history` | `review_history` |
-| `review_history.OpenPull` | `number`, `title`, `head`, `created`, `author`, `files` | `review_history` | `review_history` |
+| `domain.area_history.PullText` | `number`, `title`, `body`, `merged`, `author`, `comments` | `forge.area_reads` | `domain.area_history` |
+| `domain.area_history.OpenPull` | `number`, `title`, `head`, `created`, `author`, `files` | `forge.area_reads` | `domain.area_history` |
 | `review_record.Request` | the pull request `number`, `head`, `verdict`, `writer` | `cli` | `cli` |
 | `app_gh.Merge` | `number` or `selector`, `repo` a merge names | `app_gh` | `cli`, `merge_gate` |
 | `cli._Held` | `repo`, `number`, the `[land.window]` queued label | `cli` | `cli` |
@@ -578,7 +578,7 @@ forms disagree on the type, not on a session's id.
 | `Listed` | `plugin.Listed` | an install of the plugin, not an open item |
 | `Listed` | `permission_notice.Listed` | a repo of the installation |
 | `ListedRepo` | `domain.leaks.ListedRepo` | a repo the private file lists |
-| `Item` | `review_history.Item` | one history item a reviewer reads |
+| `Item` | `domain.area_history`'s `Revert`, `SettledDecision`, `Incident`, `OpenPullRequest` | one history item a reviewer reads |
 | `PlanItem` | `goal_plan.PlanItem` | an item of a goal's plan (1.12), not an issue until it is filed |
 | `Step` | `moves.Step`, `moves.StepFailed` | what a maintainer's move writes, and its failure |
 | `Step` | `workflows.Step` | a step of a GitHub Actions job |
@@ -606,7 +606,7 @@ forms disagree on the type, not on a session's id.
 | `Request` | `moves.CheckRequest`, `moves.CheckIssue` | a project's check issue to file |
 | Session-shaped | `sandbox.Where`, `sandbox_grant.Grant` | a sandboxed launch's paths, and its item's grant |
 | Number-shaped | `milestones.SpecId`, `spec_open.SpecPath`, `review.RuleId`, `github.OpenMilestone` | a spec, a review rule, a milestone |
-| Item-shaped | `review_history.Pack` | a reviewer's pack of history for one pull request |
+| Item-shaped | `commands.review_history.ReviewHistory` | a reviewer's pack of history for one pull request |
 | Flow | `app_create._Flow`, `app_create.Handler` | the App creation's callback server |
 | `holds` | `github-ship-watch/fleet.Item.holds` | a count of items waiting on it, the opposite direction of `chains.Item.holds` |
 | `Handed` | `model.Handed` | an issue handed to its assignees (spec 017): `people`, `at`; not `walk.Handed` (`handed.json`) |
@@ -907,7 +907,7 @@ the issue that splits it.
 | `requires` | Adapter | the config's oldest shipmill (spec 031) |
 | `revert` | Operations | `revert open`: every check before the first write (spec 079) |
 | `review` | Model | `REVIEW.md`'s rubric, with its edits (spec 024) |
-| `review_history` | Adapter | a report: the history of the files a pull request touches (spec 073) |
+| `commands.review_history` | Adapter | a report: the history of the files a pull request touches (spec 073) |
 | `review_record` | Operations | records a review of a pull request's head as the App (spec 055) |
 | `roadmap` | Adapter | the deprecated `[roadmap]` section (D-32) |
 | `roles` | Policy | `[agents.roles]`: who receives each step an agent can't do (spec 036) |

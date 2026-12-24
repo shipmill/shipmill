@@ -96,7 +96,6 @@ RETIRED_REGEXES = frozenset(
 NOT_SECTION_4 = {
     ("domain/grammar.py", "SPEC_FILE"): "spec 160 section 4 keeps spec_files until #2983",
     ("milestones.py", "SPEC_FILE"): "a spec file's name, matched against a path, not a comment",
-    ("review_history.py", "SENTENCE"): "the first sentence of a review finding, not a marker",
     ("scripts/fleet.py", "ANSWER_BY"): "a date in the fleet's own answer-by column, not a comment",
 }
 RETIRED_FUNCTIONS = frozenset({"parse_relay", "item_marker", "migrate"})

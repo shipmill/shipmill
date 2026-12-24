@@ -202,6 +202,24 @@ PLAN_AFTER = re.compile(rf"\(after (?P<ids>{_WORK_ID}(?:, {_WORK_ID})*)\)$")
 PLAN_AFTER_LIKE = re.compile(r"\(after\b[^()]*\)$")
 PLAN_FOLLOWS = re.compile(rf"Follows: #(?P<number>(?a:{NUMBER}))")
 
+# The commits and texts `review history` reads (spec 073, `domain.area_history`): a commit as `--before`
+# names it; git's revert message, and the line GitHub's Revert button writes in a pull request's body; the
+# pull request a squash or a merge commit's subject names; and one a revert's title names
+SHORT_OID = re.compile(r"[0-9a-f]{7,40}")
+REVERTS_COMMIT = re.compile(r"^This reverts commit ([0-9a-f]{7,40})\b", re.MULTILINE)
+REVERTS_PULL = re.compile(r"^\s*Reverts (?:([\w.-]+/[\w.-]+))?#([1-9][0-9]*)\s*$")
+SQUASHED_PULL = re.compile(r" \(#([1-9][0-9]*)\)$")
+MERGED_PULL = re.compile(r"^Merge pull request #([1-9][0-9]*) from ")
+NAMED_PULL = re.compile(r"#([1-9][0-9]*)\b")
+
+
+def path_named(path: str, *, directory: bool) -> re.Pattern[str]:
+    """S-073-3: a path named in text as a whole path, not part of a longer one; a directory with or
+    without its trailing slash, not a path inside it. A top-level directory needs its slash: bare,
+    `tests` or `docs` is a word of prose, not a path"""
+    slash = "" if not directory else "/?" if "/" in path else "/"
+    return re.compile(rf"(?<![\w./-]){re.escape(path)}{slash}(?![\w/-]|\.\w)")
+
 
 def path_glob(path: str) -> re.Pattern[str]:
     """A path as spec 061 reads a ``Revisit on:`` path: ``**`` any run of characters, ``/``

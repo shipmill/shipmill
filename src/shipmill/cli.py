@@ -187,7 +187,6 @@ from shipmill import (
     requires,
     revert,
     review,
-    review_history,
     review_marks,
     review_record,
     roles,
@@ -885,28 +884,6 @@ def _parser() -> argparse.ArgumentParser:
         metavar="SESSION",
         help="the recording session's id; a session that pushed a commit to the pull request can't record (spec 118)",
     )
-    q = reviews.add_parser(
-        "history",
-        help="print the history of the files a pull request touches: reverts and open pull requests (spec 073)",
-    )
-    q.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
-    q.add_argument("number", type=int, metavar="N", help="the pull request")
-    q.add_argument(
-        "--days",
-        type=int,
-        default=review_history.DAYS,
-        help=f"the days of history read (default {review_history.DAYS})",
-    )
-    q.add_argument(
-        "--limit",
-        type=int,
-        default=review_history.LIMIT,
-        help=f"the most items per kind (default {review_history.LIMIT})",
-    )
-    q.add_argument(
-        "--before", metavar="SHA", help="read the history as it stood at this commit: only items dated before it count"
-    )
-    q.add_argument("--json", action="store_true", help="print the pack as one JSON object")
 
     p = sub.add_parser("status", help="say whether the factory works or is stuck (specs 008, 009)")
     p.add_argument(
@@ -1928,7 +1905,6 @@ def main(
     now: dt.datetime | None = None,
     rules_reader: RulesReader | None = None,
     merge_gate: GateRun | None = None,
-    history_reads: Callable[[Path], review_history.Reads] | None = None,
     gh_feed: GhFeed | None = None,
     gh_tee: GhTee | None = None,
     record_reads: area_record.Reads | None = None,
@@ -1960,8 +1936,7 @@ def main(
     report names (spec 047), now for the moment a command reads
     the clock at, and rules_reader for the branch rules
     doctor's landing row reads (spec 054), and merge_gate for the pr_gate.py a `shipmill gh` merge
-    runs (spec 055), and history_reads for what `review history` reads of GitHub in a checkout
-    (spec 073), and gh_feed for running `shipmill gh`'s gh with the stdin the leak check read
+    runs (spec 055), and gh_feed for running `shipmill gh`'s gh with the stdin the leak check read
     (spec 081), gh_tee for its `issue create`'s gh, whose printed URL names the item (S-158-37),
     and record_reads for the issues and deployments `decide record` reads, and
     `decide classify` when the base's levels ask for the production record (spec 083),
@@ -2226,9 +2201,6 @@ def main(
         return _upgrade(root, args, github or GhCli(root, through=written))
     if args.command == "product":
         return _product(root, args, HomeReach(api or UrllibApi(), signer or Openssl(), env, user_home))
-    if args.command == "review" and args.review_command == "history":
-        history_of = history_reads or (lambda top: review_history.GhReads(GhCli(top)))
-        return _review_history(root, args, history_of, now or dt.datetime.now(dt.UTC))
     if args.command == "review":
         return _review(root, args)
     if args.command == "decide" and args.decide == "record":
@@ -7971,29 +7943,6 @@ def _merge_checks(root: Path, args: argparse.Namespace, reader: RulesReader | No
         return 0
     for verdict, detail in found.lines():
         print(f"{verdict} {merge_checks.ROW}: {detail}")
-    return 0
-
-
-def _review_history(
-    root: Path, args: argparse.Namespace, reads: Callable[[Path], review_history.Reads], now: dt.datetime
-) -> int:
-    """Spec 073: the history pack of the files pull request N touches, in the checkout's repo;
-    printed only once every read is done, so a failure prints nothing (S-073-8)"""
-    if not root.is_dir():
-        raise ReleaseError(f"--repo {root} is not a folder")
-    git = Git(root)
-    if not git.ok("rev-parse", "--show-toplevel"):
-        raise ReleaseError(
-            f"review history runs in the repo's checkout, and git can't read {root}: `git -C {root} status`"
-        )
-    top = Path(git.run("rev-parse", "--show-toplevel").strip())
-    checkout = Git(top)
-    app_id = gh_identity_of(top).app_id
-    label = review_history.incident_label(top)
-    text = review_history.history(
-        checkout, lambda: reads(top), args.number, args.days, args.limit, args.before, app_id, label, now, args.json
-    )
-    sys.stdout.write(text)
     return 0
 
 
