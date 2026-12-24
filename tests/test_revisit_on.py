@@ -1,9 +1,7 @@
 """Spec 061's Revisit on: line: a postponed issue comes back when what it waits on changed"""
 
-import importlib.util
 import json
 import subprocess
-import sys
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -11,6 +9,7 @@ from typing import Any
 import pytest
 
 from shipmill import item_rules
+from shipmill.state import triage as triage_state
 
 from . import tag_reads, verdicts
 from .in_process import gh_answering, triage_run
@@ -30,12 +29,7 @@ TAGS = [
 
 @pytest.fixture(scope="module")
 def ts() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("triage_state", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
+    return triage_state
 
 
 def tag(name: str, date: str) -> dict[str, Any]:

@@ -1596,22 +1596,26 @@ def uvx_goals(
     return lambda: parse_goals(read())
 
 
-def triage_room(repo: str, bot_login: str | None, command: Sequence[str] = TRIAGE_STATE) -> RoomReader:
-    """The default room reader: `triage_state.py <repo> --wip N --json`'s last line"""
+def triage_room(
+    repo: str, bot_login: str | None, command: Sequence[str] = TRIAGE_STATE, config: Path | None = None
+) -> RoomReader:
+    """The default room reader: `shipmill state triage <repo> --wip N`'s room; config, this run's
+    --config, goes on to it (#2502)"""
 
     def read(wip: int) -> int:
         cmd = [*command, repo, "--wip", str(wip), "--json"]
         cmd += ["--bot-login", bot_login] if bot_login else []
+        cmd += ["--config", str(config.absolute())] if config is not None else []
         proc = subprocess.run(cmd, capture_output=True, text=True, check=False, cwd=PLACE.cwd, env=PLACE.env)
-        if proc.returncode not in (0, 1):  # 1 is "an issue needs action", not a failure
-            fail(f"triage_state.py --wip failed with exit {proc.returncode}: {proc.stderr.strip()}")
-        lines = proc.stdout.strip().splitlines()
         try:
-            room = json.loads(lines[-1])["room"] if lines else None
-        except (json.JSONDecodeError, KeyError, TypeError) as exc:
-            fail(f"triage_state.py --wip --json printed no room line: {exc}")
+            answer = json.loads(proc.stdout)
+        except json.JSONDecodeError:
+            answer = None
+        if not isinstance(answer, dict) or answer.get("ok") is not True:  # exit 1 with one is "a row needs action"
+            fail(f"shipmill state triage --wip failed with exit {proc.returncode}: {child_failure(proc)}")
+        room = answer["room"]["room"] if isinstance(answer.get("room"), dict) else None
         if not isinstance(room, int):
-            fail(f"triage_state.py --wip --json printed no room line: {lines[-1:]!r}")
+            fail(f"shipmill state triage --wip printed no room: {answer.get('room')!r}")
         return room
 
     return read
@@ -4876,7 +4880,7 @@ def intake_run(args: argparse.Namespace, maintainers: frozenset[str], stable: re
             marker=args.marker,
             bot_login=args.bot_login,
             wip=args.wip,
-            room=triage_room(args.repo, args.bot_login),
+            room=triage_room(args.repo, args.bot_login, config=args.config),
             report=retro_report(args.repo, args.bot_login, read_folder().resolve(), stale=args.stale_report)
             if triggers
             else None,

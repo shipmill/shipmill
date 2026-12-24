@@ -30,6 +30,7 @@ from shipmill.gate import (
 from shipmill.gitrepo import Git
 from shipmill.requires import running
 from shipmill.roles import resolve
+from shipmill.state import triage as triage_state
 from shipmill.status import TEAM, Issue, parse_issues, read_issues, report
 
 from .test_gate import DAY, ISSUES, NO_PRUNE, NOW, QUIET_ROWS, FakeClaude, bg
@@ -70,7 +71,7 @@ def ws() -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ts() -> ModuleType:
-    return load("triage_state_roles_wiring", TRIAGE)
+    return triage_state
 
 
 class Logins:

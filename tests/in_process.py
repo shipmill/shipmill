@@ -1,13 +1,20 @@
 """A moved script's main, or the CLI's, called in this process and read as its process's run (#3141)"""
 
+import datetime as dt
 import functools
+import re
 import subprocess
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Any
 
 from shipmill import cli, operations, script_commands, thread_output
+from shipmill.commands import state_triage
+from shipmill.domain import item_rules
 from shipmill.errors import ReleaseError
+from shipmill.forge import triage_ahead, triage_facts
 from shipmill.leaks import LeakRefused
 from shipmill.scripts import gh_call
 from shipmill.state import triage, watch
@@ -75,8 +82,39 @@ def watch_run(cwd: Path, env: Mapping[str, str], *words: str) -> subprocess.Comp
 
 
 def triage_run(
-    cwd: Path, execute: Callable[[list[str]], subprocess.CompletedProcess[str]], *words: str
+    cwd: Path | None, execute: Callable[[list[str]], subprocess.CompletedProcess[str]] | None, *words: str
 ) -> subprocess.CompletedProcess[str]:
-    """`triage_state.py <words>` reading the checkout cwd, its gh and uvx run by execute: its main
-    in this process (#3141); test_script_commands runs the script as a process"""
-    return script_run("triage_state.py", functools.partial(triage.main, cwd=cwd, execute=execute), *words)
+    """`shipmill state triage <words>` reading the checkout cwd, its gh and uvx run by execute, in this
+    process (#3141), as its old readers take it: a JSON line per row and the notes on stderr;
+    test_script_commands runs the script as a process"""
+    with gh_call.executing(execute):
+        return triage.in_process(words, cwd)
+
+
+def triage_main(
+    words: Sequence[str],
+    cwd: Path | None = None,
+    execute: Callable[[list[str]], subprocess.CompletedProcess[str]] | None = None,
+) -> int:
+    """triage_run with its output printed, for a test that captures it: its exit code"""
+    ran = triage_run(cwd, execute, *words)
+    sys.stdout.write(ran.stdout)
+    sys.stderr.write(ran.stderr)
+    return ran.returncode
+
+
+def keep_facts(
+    nodes: Sequence[dict[str, Any]],
+    repo: tuple[str, str],
+    now: dt.datetime,
+    checkout: Path,
+    bot_login: str | None = None,
+) -> None:
+    """The issues' facts written to the checkout's item cache at now, as the triage read writes those
+    of the issues it read in full"""
+    asked = state_triage.Asked("/".join(repo), item_rules.Setup("Triage:", "postponed", bot_login), re.compile("v"))
+    facts = {n["number"]: triage_facts.readable_facts(n, repo, bot_login) for n in nodes}
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        run = state_triage.Run(asked, checkout, now, triage_ahead.Ahead(gh_call.run, pool))
+        run.keep_facts(nodes, facts)
+    assert run.notes == []

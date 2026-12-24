@@ -5,17 +5,17 @@ one fake forge and logs which issues each call read"""
 
 import datetime as dt
 import functools
-import importlib.util
 import json
 import re
 import subprocess
-import sys
 from collections.abc import Callable, Iterable
 from pathlib import Path
 from types import ModuleType
 from typing import Any
 
 import pytest
+
+from shipmill.state import triage as triage_state
 
 from . import items, questions, threads, verdicts
 from .in_process import GhFailed, gh_answering, triage_run
@@ -514,12 +514,7 @@ def test_s103_17_the_session_snapshot_beside_the_readings_stays(forge: Forge) ->
 
 @pytest.fixture(scope="module")
 def ts() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("triage_state_patch", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
+    return triage_state
 
 
 def test_s103_17_a_number_github_cant_resolve_drops_out(ts: ModuleType) -> None:
@@ -537,14 +532,10 @@ def test_s103_patch_an_unwritable_snapshot_exits_2_naming_it(tmp_path: Path) -> 
     forge.snapshot.mkdir()  # a folder where the file goes: read as missing, unwritable
     proc = forge.run_raw("--json", "--patch", str(forge.snapshot))
     assert proc.returncode == 2 and proc.stdout == ""
-    assert proc.stderr.startswith(f"error: --patch can't write {forge.snapshot}")
+    assert proc.stderr.startswith(f"--patch can't write {forge.snapshot}")
 
 
-def test_s103_patch_goes_with_json_alone(tmp_path: Path) -> None:
-    forge = Forge(tmp_path, backlog())
-    for flags in (
-        ["--patch", "x"],
-        ["--json", "--patch", "x", "--label", "y"],
-    ):
-        proc = forge.run_raw(*flags)
-        assert proc.returncode == 2 and "--patch goes with --json" in proc.stderr
+def test_s103_patch_goes_without_a_label(tmp_path: Path) -> None:
+    """Its rows are JSON whatever is asked, so --patch needs no --json (spec 169)"""
+    proc = Forge(tmp_path, backlog()).run_raw("--patch", "x", "--label", "y")
+    assert proc.returncode == 2 and "--patch goes without --label" in proc.stderr

@@ -20,9 +20,14 @@ SCRIPT = ROOT / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
 BOT = "shipmill-app[bot]"
 # #2023: every run reads this time, so runs compared row for row read the same ages
 NOW = "2026-12-02T08:59:59Z"
-CONFIG = """mode = "off"
+CONFIG = """name = "demo"
+mode = "off"
+
+[lanes.stable]
 
 [environments.staging]
+lane = "stable"
+workflow = "deploy.yml"
 
 [agents]
 prompt = "/triage {repo}"

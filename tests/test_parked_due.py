@@ -15,13 +15,15 @@ from typing import Any
 import pytest
 
 from shipmill import item_rules
-from shipmill.state import triage
+from shipmill.commands import state_triage
+from shipmill.state import triage as triage_state
 from shipmill.triage_states import issue_bucket
 
 from . import items, verdicts
-from .in_process import script_run
+from .moved_commands import help_of
+from .moved_commands import refusal as refused
 from .test_spec_unsplit import native, origin
-from .test_triage_state import SCRIPT, comment, first_page, open_issue, read_rows, run_script
+from .test_triage_state import comment, first_page, open_issue, read_rows, run_script
 
 WATCH = Path(__file__).resolve().parents[1] / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
 NOW = dt.datetime(2026, 11, 20, 12, 0, tzinfo=dt.UTC)
@@ -41,7 +43,7 @@ def load(name: str, path: Path) -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ts() -> ModuleType:
-    return load("triage_state_parked", SCRIPT)
+    return triage_state
 
 
 @pytest.fixture(scope="module")
@@ -144,16 +146,14 @@ def test_s092_12_the_script_keeps_a_grouped_request_triaged(tmp_path: Path) -> N
 
 @pytest.mark.parametrize("value", ["-1", "x", "7.5", "91", "", " 7"])
 def test_s092_11_a_bad_parked_days_exits_2_with_argparses_error(value: str) -> None:
-    proc = script_run(SCRIPT.name, triage.main, "o/r", "--parked-days", value)  # in process (#3141)
-    assert proc.returncode == 2
-    assert "argument --parked-days: must be a whole number of days from 0 to 90" in proc.stderr
+    said = refused("state", "triage", "o/r", "--parked-days", value)
+    assert "argument --parked-days: must be a whole number of days from 0 to 90" in said
 
 
 def test_s092_11_the_help_and_docstring_name_the_state(ts: ModuleType) -> None:
-    assert "PARKED_DUE" in str(ts.__doc__)
-    proc = script_run(SCRIPT.name, triage.main, "--help")  # in process (#3141)
-    assert proc.returncode == 0, proc.stderr
-    assert "PARKED_DUE" in proc.stdout and "--parked-days" in proc.stdout
+    assert "PARKED_DUE" in str(state_triage.__doc__)
+    shown = help_of("state", "triage")
+    assert "PARKED_DUE" in shown and "--parked-days" in shown
 
 
 def test_s092_13_parked_due_is_an_action_of_triage_the_watch_and_the_status_picture(
@@ -199,7 +199,9 @@ def tier_6(tmp_path: Path, agents: str, nodes: list[dict[str, Any]]) -> tuple[in
     table is ``agents`` and whose origin/main holds no spec: its exit code and rows"""
     work, _ = origin(tmp_path, {"docs/specs/README.md": "status: approved\n"})
     (work / ".github").mkdir()
-    (work / ".github" / "shipmill.toml").write_text(f"[agents]\n{agents}", encoding="utf-8")
+    (work / ".github" / "shipmill.toml").write_text(
+        f'name = "demo"\nmode = "off"\n[agents]\nprompt = "/t"\n{agents}', encoding="utf-8"
+    )
     fakes = tmp_path / "fakes"
     fakes.mkdir()
     (fakes / "gh").write_text(FAKE_GH.format(python=sys.executable), encoding="utf-8")

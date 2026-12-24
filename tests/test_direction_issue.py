@@ -11,6 +11,8 @@ from typing import Any
 
 import pytest
 
+from shipmill.state import triage as triage_state
+
 from . import configs
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -31,7 +33,7 @@ def load(name: str, path: Path) -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ts() -> ModuleType:
-    return load("triage_state", SKILLS / "github-issue-triage" / "scripts" / "triage_state.py")
+    return triage_state
 
 
 @pytest.fixture(scope="module")

@@ -10,6 +10,8 @@ from typing import Any
 
 import pytest
 
+from shipmill.state import triage as triage_state
+
 from . import verdicts
 from .test_intake_state import Fake, states
 from .test_intake_state import issue as request
@@ -36,7 +38,7 @@ def load(name: str, path: Path) -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ts() -> ModuleType:
-    return load("triage_state_postponed_needs_reason", TRIAGE)
+    return triage_state
 
 
 @pytest.fixture(scope="module")

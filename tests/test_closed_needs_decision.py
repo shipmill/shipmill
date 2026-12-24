@@ -5,13 +5,13 @@ maintainer, so no session takes it up every tick"""
 from __future__ import annotations
 
 import datetime as dt
-import importlib.util
-import sys
 from pathlib import Path
 from types import ModuleType
 from typing import Any
 
 import pytest
+
+from shipmill.state import triage as triage_state
 
 from . import questions, threads
 
@@ -25,12 +25,7 @@ DECIDED = questions.decided("triage-verdict", dt.datetime(2026, 12, 1, 10, 0, tz
 
 @pytest.fixture(scope="module")
 def ts() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("closed_needs_decision_triage_state", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module  # dataclasses look their module up by name
-    spec.loader.exec_module(module)
-    return module
+    return triage_state
 
 
 def author(login: str) -> dict[str, str]:

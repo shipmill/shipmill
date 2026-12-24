@@ -15,12 +15,18 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
-CONFIG = """mode = "off"
+CONFIG = """name = "demo"
+mode = "off"
+
+[lanes.stable]
 
 [environments.staging]
+lane = "stable"
+workflow = "deploy.yml"
 
 [environments.production]
 from = "staging"
+workflow = "deploy.yml"
 """
 FORBIDDEN = "gh: Resource not accessible by integration (HTTP 403)"
 # answers each read the full report makes of a repo with environments and no workflows: one

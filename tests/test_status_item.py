@@ -2,11 +2,9 @@
 triaged line's verdict, as triage_state.py writes it and the picture lists it; and the picture's
 Fake, which other tests read through"""
 
-import importlib.util
 import json
 import re
 import subprocess
-import sys
 from pathlib import Path
 from types import ModuleType
 
@@ -14,10 +12,10 @@ import pytest
 
 from shipmill.domain import triage_rows
 from shipmill.errors import ReleaseError
-from shipmill.gate import skills_dir
+from shipmill.state import triage as triage_names
 from shipmill.status import TRIAGE_VERDICTS, Issue, parse_issues, report
 from tests.test_status_picture import REPO, VERSION_JSON, facts
-from tests.triage_out import answer_triage_out
+from tests.triage_out import answer_triage_out, answering
 
 from . import threads, verdicts
 
@@ -48,13 +46,7 @@ def spec_thread(*comments: dict[str, object], files: list[str] | None = None) ->
 
 
 def triage_state() -> ModuleType:
-    path = skills_dir() / "github-issue-triage" / "scripts" / "triage_state.py"
-    spec = importlib.util.spec_from_file_location("triage_state_088", path)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module  # its dataclasses look their module up by name
-    spec.loader.exec_module(module)
-    return module
+    return triage_names
 
 
 class Fake:
@@ -98,7 +90,7 @@ class Fake:
                 "verdict": "opportunity",
                 "proposal": True,
             }
-            return subprocess.CompletedProcess(cmd, 0, json.dumps(line) + "\n", "")
+            return answering(subprocess.CompletedProcess(cmd, 0, json.dumps(line) + "\n", ""))
         if cmd[:3] == ["gh", "pr", "list"]:
             pull = {"number": 9, "isDraft": False, "mergeStateStatus": "UNSTABLE", "baseRefName": "main", "labels": []}
             if "statusCheckRollup" in cmd[cmd.index("--json") + 1]:  # S-094-10: the checks of every pull request

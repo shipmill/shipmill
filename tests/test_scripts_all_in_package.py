@@ -35,6 +35,7 @@ SCRIPT_NAMES = {path.name for path in SCRIPTS}
 LEFT_FOR_S148_10 = {
     "factory.py": {"watch_state.py"},
     "gate.py": {"watch_state.py"},
+    "state/watch.py": {"triage_state.py"},
     "status.py": {"triage_state.py"},
 }
 
@@ -46,7 +47,7 @@ def words(path: Path) -> tuple[str, str]:
 
 
 COMMANDED = {Path("github-ship-watch", "scripts", f"{name}.py") for name in ("metrics", "trends")}
-COMMANDED |= {Path("product-intake", "scripts", "plans.py")}
+COMMANDED |= {Path("product-intake", "scripts", "plans.py"), Path("github-issue-triage", "scripts", "triage_state.py")}
 """The scripts of commands that moved to shipmill.commands (spec 169), which run the command"""
 
 

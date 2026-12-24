@@ -19,6 +19,7 @@ from typing import Any
 import pytest
 
 from shipmill import agent_marker, item_rules
+from shipmill.state import triage as triage_state
 
 from . import questions, threads, verdicts
 from .test_pr_gate import (
@@ -100,7 +101,7 @@ def load(name: str, path: Path) -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ts() -> ModuleType:
-    return load("status_comment_triage_state", READERS["triage_state.py"])
+    return triage_state
 
 
 @pytest.fixture(scope="module")

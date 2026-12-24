@@ -578,7 +578,8 @@ def read(
 @contextlib.contextmanager
 def old_failures(ref: ItemRef) -> Iterator[None]:
     """The triage read's and intake's reads say what failed on stderr and exit the process
-    themselves; here that is a refusal, until slices 8 and 15 move them"""
+    themselves; here that is a refusal, until slice 15 moves intake's
+    and 4.6 deletes `state/triage.py`"""
     try:
         yield
     except SystemExit as exc:

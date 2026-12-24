@@ -11,6 +11,8 @@ from typing import Any
 
 import pytest
 
+from shipmill.state import triage as triage_state
+
 from . import threads
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -164,7 +166,7 @@ def test_771_the_decision_by_readers_read_the_relay_marker(path: Path) -> None:
 
 @pytest.fixture(scope="module")
 def ts() -> ModuleType:
-    return load("triage_state_mention", TRIAGE)
+    return triage_state
 
 
 def waiting_comment(body: str, who: str | None = None) -> dict[str, Any]:

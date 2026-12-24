@@ -6814,7 +6814,7 @@ def _status(
     facts = status.Facts(
         repo=slug,
         rows=rows,
-        issues=status.read_issues(slug, run, bot, resolved),
+        issues=status.read_issues(slug, run, bot, resolved, checkout=top),
         pulls=status.read_pulls(slug, run),
         main=main,
         version=status.describe(git, main.remote),

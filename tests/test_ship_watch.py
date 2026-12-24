@@ -925,12 +925,7 @@ def test_892_the_landing_fetch_passes_the_branch_inside_a_refspec(ws: ModuleType
 
 
 def test_the_issue_states_reported_are_the_ones_triage_state_acts_on(ws: ModuleType) -> None:
-    spec = importlib.util.spec_from_file_location("triage_state", ws.TRIAGE_STATE)
-    assert spec is not None and spec.loader is not None
-    triage_state = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = triage_state  # its dataclasses look their module up by name
-    spec.loader.exec_module(triage_state)
-    assert ws.TRIAGE_ACTION == triage_state.ACTION
+    assert ws.TRIAGE_ACTION == ws.TRIAGE.ACTION
 
 
 AGENT_ROWS = [

@@ -21,6 +21,7 @@ from shipmill.item_cache import Cache
 from shipmill.state import triage
 
 from . import configs, questions, threads
+from .in_process import keep_facts
 from .test_triage_state import comment, first_page, forward, open_issue
 from .test_triage_upstream import FAKE_GH, FAKE_UVX, TRIAGE
 
@@ -340,7 +341,7 @@ def run_in_checkout(top: Path, nodes: list[dict[str, Any]], *args: str) -> subpr
     path = os.pathsep.join([str(fakes), "/usr/bin", "/bin", "/usr/sbin", "/sbin"])
     env = {"PATH": path, "FAKE_GH_DATA": str(data)}
     cmd = [sys.executable, str(TRIAGE), "o/r", "--json", *args]
-    return subprocess.run(cmd, capture_output=True, text=True, check=False, env=env, cwd=top)
+    return triage.answered(subprocess.run(cmd, capture_output=True, text=True, check=False, env=env, cwd=top))
 
 
 def test_the_triage_read_prints_the_gate_its_rows_facts_give(tmp_path: Path) -> None:
@@ -387,7 +388,7 @@ def test_a_refused_issue_leaves_no_row_an_earlier_read_wrote(tmp_path: Path) -> 
     reader of the cache is served its stale facts"""
     top = checkout(tmp_path / "clone")
     earlier = issue(said("Looks right"), number=1)
-    triage.record_facts([earlier], REPO, "Triage:", T0, here=top)
+    keep_facts([earlier], REPO, T0, top)
     folder = item_cache.state_folder(top)
     assert folder is not None
     cache = Cache(folder, item_cache.NoReads(), lambda: T0, listed_mounts=LOCAL)
@@ -398,7 +399,7 @@ def test_a_refused_issue_leaves_no_row_an_earlier_read_wrote(tmp_path: Path) -> 
     refused = {**earlier, "updatedAt": "2026-12-15T10:00:00Z"}
     refused["comments"] = {"nodes": [*earlier["comments"]["nodes"], said("+1", REFUSED_LOGIN, "NONE", 5)]}
     assert triage.readable_facts(refused, REPO) is None
-    triage.record_facts([refused], REPO, "Triage:", T0 + dt.timedelta(hours=1), here=top)
+    keep_facts([refused], REPO, T0 + dt.timedelta(hours=1), top)
     cache = Cache(folder, item_cache.NoReads(), lambda: T0 + dt.timedelta(hours=1), listed_mounts=LOCAL)
     try:
         assert cache.known(model.ItemRef("o/r", 1)) is None

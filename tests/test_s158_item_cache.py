@@ -24,6 +24,7 @@ from shipmill.question_family import relay_pair
 
 from . import items, questions, threads, verdicts
 from . import test_s158_triage_facts as nodes
+from .in_process import keep_facts
 
 REPO = "acme/widget"
 OTHER = "acme/lib"
@@ -1084,10 +1085,8 @@ def test_s158_31_an_outsiders_depends_pair_gives_the_app_reader_no_waits_on(
 
 
 def test_s158_31_the_writers_record_the_login_they_extracted_with(tmp_path: Path, forge: Forge, clock: Clock) -> None:
-    """#3098: item_cache.record and the triage read's record_facts write each row with the login
+    """#3098: item_cache.record and the triage read's keep_facts write each row with the login
     they extracted with, so a reader of that login serves it and a reader of none reads it again"""
-    from shipmill.state import triage
-
     clone = tmp_path / "clone"
     subprocess.run(["git", "init", "-q", str(clone)], check=True)
     folder = item_cache.state_folder(clone)
@@ -1095,7 +1094,7 @@ def test_s158_31_the_writers_record_the_login_they_extracted_with(tmp_path: Path
     forge.put(issue(1))
     forge.put(issue(7))
     assert item_cache.record(folder, [issue(1)], T0, login=APP.login) is None
-    triage.record_facts([outsider_node()], ("acme", "widget"), "Triage:", T0, bot_login=APP.login, here=clone)
+    keep_facts([outsider_node()], ("acme", "widget"), T0, clone, APP.login)
     app = with_login(folder, forge, clock, APP.login)
     found = app.read([ref(1), ref(7)], max_age=DAY)[ref(7)]
     assert forge.item_reads == [] and isinstance(found, Known) and found.facts.waits_on == ()

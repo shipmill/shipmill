@@ -14,6 +14,7 @@ import pytest
 from shipmill import question_family
 from shipmill.asking import RelayRefused
 from shipmill.findings import Finding
+from shipmill.state import triage as triage_state
 from shipmill.walk import Changes, Handed, Swept, walk
 
 from . import questions, threads, verdicts
@@ -48,7 +49,7 @@ NOW = dt.datetime(2026, 10, 31, 12, 0, tzinfo=dt.UTC)
 
 @pytest.fixture(scope="module")
 def ts() -> ModuleType:
-    return load_module("triage_state_relayed", SKILLS / "github-issue-triage" / "scripts" / "triage_state.py")
+    return triage_state
 
 
 @pytest.fixture(scope="module")

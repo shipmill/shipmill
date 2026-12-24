@@ -77,37 +77,39 @@ def test_s148_7_a_script_loaded_by_its_path_gets_the_package_modules_names_as_th
 
 def test_s148_7_the_watch_runs_triage_in_process_starting_no_child() -> None:
     """The command names a program and a file that don't exist, so a child could not start; the
-    in-process run prints triage's state table all the same"""
-    ran = watch.triage_in_process(["/nonexistent/python", NOWHERE, "--states", "--json"])
-    assert ran.returncode == 0, ran.stderr
-    assert [json.loads(line)["name"] for line in ran.stdout.splitlines()] == [r.name for r in triage.STATES]
-    assert ran.args == ["triage_state.py", "--states", "--json"]
+    in-process run gets the words after them, in the watch's working folder"""
+    seen: list[tuple[list[str], Path | None]] = []
+
+    def triage_run(words: Sequence[str], here: Path | None) -> subprocess.CompletedProcess[str]:
+        seen.append((list(words), here))
+        return subprocess.CompletedProcess(["shipmill"], 0, "", "")
+
+    ran = watch.triage_in_process(["/nonexistent/python", NOWHERE, "o/r", "--json"], triage_run)
+    assert ran.returncode == 0 and seen == [(["o/r", "--json"], watch.working_folder())]
     assert watch.TRIAGE is triage
 
 
 def test_s148_7_a_refused_triage_read_exits_as_its_process_did() -> None:
-    """argparse's refusal is SystemExit(2) with the usage on stderr, as the child exited, and
-    triage_result stops the watch with it"""
+    """The command's refusal is exit 2 with its text on stderr, and triage_result stops the watch
+    with it"""
     ran = watch.triage_in_process([sys.executable, NOWHERE, "o/r", "--closed", "101"])
-    assert ran.returncode == 2 and ran.stdout == ""
-    assert ran.stderr.startswith("usage: triage_state.py ")
+    assert (ran.returncode, ran.stdout) == (2, "")
+    assert ran.stderr.startswith("--closed must be 0..100")
     with pytest.raises(SystemExit) as stopped:
         watch.triage_result(ran)
     assert stopped.value.code == 2
 
 
-def test_s148_7_a_triage_read_that_crashes_exits_1_with_its_traceback_as_the_child_did() -> None:
-    """The child died with a traceback on stderr and exit 1, which triage_result read as a run
-    with rows; in process it is the same CompletedProcess, never the exception"""
-
-    def crashing(words: Sequence[str]) -> int:
-        print("partial")
-        raise KeyError("labels")
-
-    ran = watch.triage_in_process([sys.executable, NOWHERE, "o/r", "--json"], crashing)
-    assert (ran.returncode, ran.stdout) == (1, "partial\n")
-    assert ran.stderr.startswith("Traceback (most recent call last):") and "KeyError: 'labels'" in ran.stderr
-    assert watch.triage_result(ran) == (1, "partial\n")
+def test_s148_7_a_triage_read_that_crashes_stops_the_watch() -> None:
+    """An unexpected failure is INTERNAL with exit 1 (spec 169), which is no read with an action:
+    its old readers get exit 2, its rows none"""
+    internal = {"code": "INTERNAL", "rule": None, "message": "KeyError: 'labels'", "fix": None}
+    answer = json.dumps({"ok": False, "command": "state triage", "refusals": [internal]})
+    ran = triage.answered(subprocess.CompletedProcess(["shipmill"], 1, answer, "Traceback ..."))
+    assert (ran.returncode, ran.stdout) == (2, "") and "KeyError: 'labels'" in ran.stderr
+    with pytest.raises(SystemExit) as stopped:
+        watch.triage_result(ran)
+    assert stopped.value.code == 2
 
 
 def test_s148_7_capture_takes_only_the_calling_threads_output(capsys: pytest.CaptureFixture[str]) -> None:

@@ -3,7 +3,6 @@ together and take each answer where the serial run read it, so the output is the
 byte for byte, and a failed read stops the run with the message and exit code the serial run
 gave it. Run against a stand-in gh on PATH that logs when each call started and ended"""
 
-import importlib.util
 import json
 import os
 import subprocess
@@ -18,6 +17,7 @@ import pytest
 
 from shipmill.forge.triage_ahead import RevisitsAhead
 from shipmill.state import intake
+from shipmill.state import triage as triage_state
 
 from . import tag_reads
 from .test_base_red import API, BOT, HEAD, SHAS, GitHubAnswers, at, in_process, job, red_head, run_url
@@ -294,12 +294,7 @@ PAGE = "?per_page=100&page=1"
 
 @pytest.fixture(scope="module")
 def ts() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("triage_state_2287", TRIAGE)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
+    return triage_state
 
 
 class Gh:

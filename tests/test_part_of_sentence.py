@@ -2,13 +2,13 @@
 shipmill's own body, never a "Part of #N" line or sentence, so #1631's build links by its pair and
 #1675's "its build #1631 saying Part of #1620" does not, wherever such a sentence stands"""
 
-import importlib.util
-import sys
 from pathlib import Path
 from types import ModuleType
 from typing import Any
 
 import pytest
+
+from shipmill.state import triage as triage_state
 
 from . import items
 from .test_parent_check import WAITED, classify, parted, waiting
@@ -18,12 +18,7 @@ SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" 
 
 @pytest.fixture(scope="module")
 def ts() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("triage_state_part_of_sentence", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
+    return triage_state
 
 
 @pytest.mark.parametrize(

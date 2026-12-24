@@ -19,6 +19,9 @@ from typing import Any
 import pytest
 
 from shipmill import status
+from shipmill.state import triage as triage_state
+
+from .triage_out import answering
 
 ROOT = Path(__file__).resolve().parents[1]
 TRIAGE = ROOT / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
@@ -37,7 +40,7 @@ def load(path: Path, name: str) -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ts() -> ModuleType:
-    return load(TRIAGE, "triage_state_1995")
+    return triage_state
 
 
 def issue(number: int) -> dict[str, Any]:
@@ -244,7 +247,7 @@ def test_1995_the_summary_and_queue_read_triage_by_number_and_the_gate_does_not(
 
     def run(cmd: list[str]) -> subprocess.CompletedProcess[str]:
         seen.append(cmd)
-        return subprocess.CompletedProcess(cmd, 0, "", "")
+        return answering(subprocess.CompletedProcess(cmd, 0, "", ""))
 
     status.read_issues("o/r", run, None, by_number=True)
     status.read_issues("o/r", run, None)
@@ -279,7 +282,7 @@ def test_1995_the_script_prints_the_same_lines_by_number(tmp_path: Path) -> None
         )
         outputs.append((proc.returncode, proc.stdout, proc.stderr))
     assert outputs[0] == outputs[1]
-    assert outputs[0][0] in (0, 1) and len(outputs[0][1].splitlines()) == 47
+    assert outputs[0][0] in (0, 1) and len(json.loads(outputs[0][1])["rows"]) == 47
 
 
 def test_1995_the_list_narrows_by_label_as_the_open_issues_pages_do(ts: ModuleType) -> None:

@@ -10,6 +10,8 @@ from typing import Any
 
 import pytest
 
+from shipmill.state import triage as triage_state
+
 from . import items, threads, verdicts
 from .test_chains_e2e import World
 from .test_triage_human import by, node, person, read, run_script, said
@@ -27,12 +29,7 @@ CLOSED_2, CLOSED_3 = "2026-09-03T10:00:00Z", "2026-09-04T10:00:00Z"
 
 @pytest.fixture(scope="module")
 def ts() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("triage_state_parent_check", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
+    return triage_state
 
 
 def parent(

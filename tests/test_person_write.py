@@ -16,6 +16,7 @@ from shipmill.app import Answer
 from shipmill.app_gh import filed_body, person_args, without_author_email
 from shipmill.credit import Comment, Origin, Person, answers, issue_deciders, issue_of
 from shipmill.errors import ReleaseError
+from shipmill.state import triage as triage_state
 
 from . import threads
 from .conftest import POLICY, Repo
@@ -332,7 +333,7 @@ def test_s051_11_a_bot_id_that_cant_be_read_merges_as_the_app_with_autonomous_mo
 
 @pytest.fixture(scope="module")
 def ts() -> ModuleType:
-    return load("person_write_triage_state", SKILLS / "github-issue-triage" / "scripts" / "triage_state.py")
+    return triage_state
 
 
 @pytest.fixture(scope="module")

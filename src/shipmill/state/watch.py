@@ -878,6 +878,11 @@ from shipmill.domain.watch_tiers import work_branch_rows as work_branch_rows
 from shipmill.errors import ReleaseError
 from shipmill.forge import permission as forge_permission
 from shipmill.forge import watch_reads
+from shipmill.forge.pinned_cli import NO_VERSION as NO_VERSION
+from shipmill.forge.pinned_cli import PINNED as PINNED
+from shipmill.forge.pinned_cli import no_version as no_version
+from shipmill.forge.pinned_cli import pinned as pinned
+from shipmill.forge.pinned_cli import unserved as unserved
 from shipmill.forge.watch_reads import COMMENTS_CHUNK as COMMENTS_CHUNK
 from shipmill.forge.watch_reads import ISSUE_LIMIT as ISSUE_LIMIT
 from shipmill.forge.watch_reads import pypi_json as read_pypi
@@ -901,7 +906,7 @@ from shipmill.store.gate_records import HANDED, hand_of
 SKILLS = skills_dir()
 # the scripts the watch's reads name as their commands' programs, from the command table: each
 # read runs its module in this process (in_process_read), starting no child (spec 148, #2879)
-TRIAGE_STATE = SKILLS / script_commands.COMMANDS[script_commands.STATE]["triage"]
+TRIAGE_STATE = SKILLS / "github-issue-triage" / "scripts" / "triage_state.py"
 CHAINS = SKILLS / script_commands.COMMANDS[script_commands.SCRIPT]["chains"]
 UPSTREAM_STATE = SKILLS / script_commands.COMMANDS[script_commands.STATE]["upstream"]
 INTAKE_STATE = SKILLS / script_commands.COMMANDS[script_commands.STATE]["intake"]
@@ -1094,15 +1099,6 @@ POSTMORTEM_REASONS = {None, "", "COMPLETED"}  # closed as done; "" or None on is
 PROPOSAL_LABEL = "shipmill-proposal"  # shipmill's github.PROPOSAL_LABEL
 PROPOSAL_SEARCH = 'in:title "Ready to"'  # proposals opened before the label; the marker in the body decides
 ENV_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")  # shipmill's environments._NAME
-# uv's resolution error for a pinned shipmill its index doesn't list: PyPI doesn't serve the
-# release yet, or uv's cached index (kept up to 10 minutes) predates the upload (#597). Read
-# with the stderr's whitespace collapsed, since uv wraps it; any other failure never matches
-NO_VERSION = re.compile(
-    r"No solution found when resolving tool dependencies: \S+ Because there is no version of"
-    r" shipmill==(\d+\.\d+\.\d+) and you require shipmill==\1, we can conclude that your requirements"
-    r" are unsatisfiable"
-)
-PINNED = re.compile(r"shipmill==(\d+\.\d+\.\d+)")  # the second word of the pinned uvx form, whole
 # a config upgrade's issue (spec 014): triage_state.py's label and upgrade pair, one definition
 # for the watch and for the trust filter that lets the release workflow's in (D-30)
 UPGRADE_LABEL: str = item_rules.UPGRADE_LABEL
@@ -1310,32 +1306,6 @@ class PypiWait(Exception):
     def __init__(self, version: str) -> None:
         super().__init__(version)
         self.version = version
-
-
-def no_version(text: str) -> str | None:
-    """The version uv's "no version of shipmill==<v>" resolution error names in text, else None"""
-    found = NO_VERSION.search(" ".join(text.split()))
-    return found.group(1) if found else None
-
-
-def unserved(cmd: Sequence[str], proc: subprocess.CompletedProcess[str]) -> str | None:
-    """The version when cmd runs the pinned CLI, `uvx shipmill==<v> ...` (never --tool's `uvx
-    --from`), and failed on uv's "no version" error for that very version; None otherwise"""
-    pinned = PINNED.fullmatch(cmd[1]) if proc.returncode != 0 and len(cmd) > 1 and cmd[0] == "uvx" else None
-    if pinned is None or no_version(proc.stderr) != pinned.group(1):
-        return None
-    return pinned.group(1)
-
-
-def pinned(
-    cmd: list[str], execute: Callable[[list[str]], subprocess.CompletedProcess[str]]
-) -> subprocess.CompletedProcess[str]:
-    """The pinned CLI's result, run once more as `uvx --refresh-package shipmill ...` when uv
-    found no such version, since its cached index may predate the upload (#597)"""
-    proc = execute(cmd)
-    if unserved(cmd, proc) is None:
-        return proc
-    return execute([cmd[0], "--refresh-package", "shipmill", *cmd[1:]])
 
 
 def pinned_run(cmd: list[str], execute: Callable[[list[str]], subprocess.CompletedProcess[str]] = capture) -> str:
@@ -2882,6 +2852,7 @@ def triage_command(
     by_number: bool = False,
     wip: int | None = None,
     self_found: dt.date | None = None,
+    config: Path | None = None,
 ) -> list[str]:
     """triage_state.py's command line: with the config's [product] home as --home (spec 038),
     each of roles, a --role flag's NAME=FILLER[,FILLER...] value, as its own --role (spec
@@ -2889,8 +2860,9 @@ def triage_command(
     (spec 046), parked, the config's [agents] parked_days, as --parked-days when not 0
     (spec 092), patch, the gate's snapshot.json, as --patch (spec 103), by_number as
     --open-by-number, which reads the same open issues beside each other (#1995), wip, the
-    config's [agents] wip, as --wip (spec 130, S-130-9), and self_found, the config's [agents]
-    self_found_held_since, as --self-found-since when set (spec 165)"""
+    config's [agents] wip, as --wip (spec 130, S-130-9), self_found, the config's [agents]
+    self_found_held_since, as --self-found-since when set (spec 165), and config, the file the
+    watch read (triage_config), as --config, so the read checks no other"""
     cmd = [sys.executable, str(TRIAGE_STATE), repo, "--json", "--no-cache"]  # S-158-8: the tick writes no row
     cmd += ["--bot-login", bot_login] if bot_login is not None else []
     cmd += ["--trusted-only"] if trusted_only else []
@@ -2902,7 +2874,15 @@ def triage_command(
     cmd += ["--open-by-number"] if by_number else []
     cmd += ["--wip", str(wip)] if wip is not None else []
     cmd += ["--self-found-since", self_found.isoformat()] if self_found is not None else []
+    cmd += ["--config", str(config)] if config is not None else []
     return cmd
+
+
+def triage_config(repo_dir: Path, given: Path | None) -> Path | None:
+    """The --config of the triage read: the file the watch reads its own config from (policy_file),
+    the gate's copy or the --repo-dir's, since the read runs in the working folder; None without one"""
+    policy = policy_file(repo_dir, given)
+    return None if policy is None else (repo_dir / policy).absolute()
 
 
 PATCH_DRIFT = "tier 6 patch drift: "  # triage_state.py's stderr line for a patched reading a full read differs from
@@ -2920,25 +2900,27 @@ def triage_run(
     by_number: bool = False,
     wip: int | None = None,
     self_found: dt.date | None = None,
+    config: Path | None = None,
 ) -> tuple[int, str]:
     """triage_state.py's exit code (0 or 1) and its --json lines; with patch, each of its
     patch drift lines goes on to stderr (spec 103, S-103-21); with wip, its last line is the
     room under it (S-130-9), which the caller takes off"""
-    cmd = triage_command(repo, bot_login, trusted_only, home, roles, labels, parked, patch, by_number, wip, self_found)
+    cmd = triage_command(
+        repo, bot_login, trusted_only, home, roles, labels, parked, patch, by_number, wip, self_found, config
+    )
     return triage_result(triage_in_process(cmd), patch)
 
 
-def triage_in_process(cmd: Sequence[str], main: Callable[..., int] = triage.main) -> subprocess.CompletedProcess[str]:
-    """S-148-7: triage_command's run, triage_state.py's main called in this process on the words
-    after its program, starting no process: its stdout, stderr and exit code returned as its
-    process returned them, a SystemExit's code as the interpreter exits with it, and any other
-    exception as its traceback on stderr with exit 1, as the child died with them. Only this
-    thread's output is taken (thread_output.captured), so a read on another of the watch's threads
-    still writes to the watch's own streams. main stands in for triage's; it reads the folder
-    gh_call.working placed as its cwd (#3136), else this process's working folder"""
-    folder = working_folder()
-    read = main if folder is None else functools.partial(main, cwd=folder)
-    return main_in_process(TRIAGE_STATE.name, read, list(cmd[2:]))
+def triage_in_process(
+    cmd: Sequence[str],
+    run: Callable[[Sequence[str], Path | None], subprocess.CompletedProcess[str]] = triage.in_process,
+) -> subprocess.CompletedProcess[str]:
+    """S-148-7: triage_command's run, `shipmill state triage` in this process on the words after its
+    program, starting no process: a JSON line per issue, its notes on stderr and its exit code, 2
+    for a run that gave no result (triage.answered). It writes to none of the watch's own streams, so
+    a read on another of the watch's threads keeps its. run stands in for triage's; it reads the
+    checkout gh_call.working placed (#3136), else this process's working folder"""
+    return run(list(cmd[2:]), working_folder())
 
 
 def main_in_process(
@@ -6108,7 +6090,8 @@ def asked_rows(
     if untrusted is None:
         return []
     home = None if text is None else triage_home(text, POLICY, args.repo)
-    code, triage = triage_run(args.repo, args.bot_login, args.trusted_only, home, args.role, ASKED)
+    checked = triage_config(repo_dir, args.config)
+    code, triage = triage_run(args.repo, args.bot_login, args.trusted_only, home, args.role, ASKED, config=checked)
     upgrades = upgrade_issues(args.repo, text)
     level = "observe" if text is None else config(text, POLICY, args.incident_label).upgrade
     waiting = asked_upgrades(upgrades, level)
@@ -6193,6 +6176,7 @@ def issue_rows(args: argparse.Namespace, repo_dir: Path, text: str | None, known
         patch=args.patch,
         wip=wip,
         self_found=self_found_since(table),  # spec 165: the self-found hold, where the config sets it
+        config=triage_config(repo_dir, args.config),
     )
     triage, flying = in_flight(triage, wip)
     owned = Upgrades([], [], frozenset(i.number for i in upgrade_issues(args.repo, text)))
@@ -6861,6 +6845,7 @@ def report_read(
             args.role,
             parked=parked,
             self_found=self_found_since(table),
+            config=triage_config(repo_dir, args.config),
         )
         return triage_in_process(cmd)
 
@@ -7007,6 +6992,7 @@ def report_read(
                 args.role,
                 parked=parked,
                 self_found=self_found_since(table),
+                config=triage_config(repo_dir, args.config),
             )
         # the open direction issues, from triage_state.py's lines: no gh call of their own (spec 034)
         directions = triage_directions(triage) if table is not None else frozenset()

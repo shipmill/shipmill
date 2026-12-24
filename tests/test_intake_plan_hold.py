@@ -11,6 +11,8 @@ from typing import Any
 
 import pytest
 
+from shipmill.state import triage
+
 from . import plans
 from .test_intake_plans import (
     BOT,
@@ -206,12 +208,6 @@ def test_s098_4_a_release_hold_is_met_by_a_stable_tag_after_the_hold(ist: Module
 
 
 def test_s098_4_stable_is_triage_states_and_the_flag_is_too(ist: ModuleType) -> None:
-    path = SCRIPT.parents[2] / "github-issue-triage" / "scripts" / "triage_state.py"
-    spec = importlib.util.spec_from_file_location("triage_state_hold", path)
-    assert spec is not None and spec.loader is not None
-    triage = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = triage
-    spec.loader.exec_module(triage)
     assert ist.STABLE.pattern == triage.STABLE.pattern
     assert ist.TAG_NODES == triage.TAG_NODES
     # --stable-tag-regex: CalVer tags count, and the default's vX.Y.Z don't

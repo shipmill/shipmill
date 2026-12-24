@@ -5,10 +5,13 @@ shipped ones, `command`, run the same way with stand-ins for what they read outs
 import io
 import json
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from contextlib import redirect_stdout
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 from typing import Any
+
+import pytest
 
 from shipmill import cli, ops
 from shipmill.commands import Words, entry, product_ids, product_show
@@ -126,3 +129,12 @@ def product(root: Path, *argv: str, **given: Any) -> int:
 def asked(shown: dict[str, Any]) -> dict[str, Any]:
     """A `product show` object without the sections it leaves null, those not asked"""
     return {key: value for key, value in shown.items() if value is not None and key not in ("ok", "command")}
+
+
+def help_of(*words: str) -> str:
+    """What `shipmill <words> --help` prints, on one line"""
+    out = io.StringIO()
+    with redirect_stdout(out), pytest.raises(SystemExit) as stopped:
+        ran(*words, "--help")
+    assert stopped.value.code in (0, None)
+    return " ".join(out.getvalue().split())

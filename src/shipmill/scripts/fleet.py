@@ -702,13 +702,17 @@ def role_flags(roles: Sequence[str]) -> list[str]:
     return [item for value in roles for item in ("--role", value)]
 
 
-def triage_command(e: Entry, bot_login: str | None, roles: Sequence[str] = (), home: str | None = None) -> list[str]:
+def triage_command(
+    e: Entry, bot_login: str | None, roles: Sequence[str] = (), home: str | None = None, config: Path | None = None
+) -> list[str]:
     """triage_state.py for one repo's person's items and unowned upstream reports, with the
     watch's trust (D-16), the clone's roles (spec 036), and the --home the watch passes (spec
-    038): with one, the coordinator routes the reports (#1487)"""
+    038): with one, the coordinator routes the reports (#1487); config is the clone's, since the read
+    runs in this host's folder"""
     cmd = [*TRIAGE_STATE, e.repo, "--json", "--trusted-only"]
     cmd += ["--bot-login", bot_login] if bot_login is not None else []
-    return cmd + role_flags(roles) + (["--home", home] if home is not None else [])
+    cmd += role_flags(roles) + (["--home", home] if home is not None else [])
+    return cmd + (["--config", str(config)] if config is not None else [])
 
 
 def clone_home(checkout: Path, repo: str) -> str | None:
@@ -1148,7 +1152,8 @@ def queue_read(e: Entry, runner: Runner, checkout: Path, bot_login: str | None, 
     watched = runner(queue_watch_command(e, checkout, bot_login))
     if watched.returncode not in (0, 1):
         return RepoError(e.repo, "watch_state.py", first_line(watched, "watch_state.py"))
-    triaged = runner(triage_command(e, bot_login, roles, clone_home(checkout, e.repo)))
+    asked = triage_command(e, bot_login, roles, clone_home(checkout, e.repo), WS.triage_config(checkout, None))
+    triaged = WS.TRIAGE.answered(runner(asked))
     if triaged.returncode not in (0, 1):
         return RepoError(e.repo, "triage_state.py", first_line(triaged, "triage_state.py"))
     intake = runner(intake_command(e, bot_login, (checkout / WS.DIRECTION).is_file(), roles), cwd=checkout)

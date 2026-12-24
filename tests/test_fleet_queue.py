@@ -19,6 +19,7 @@ from shipmill.scripts import chains
 from shipmill.scripts import fleet as package_fleet
 
 from . import items, plans, questions, threads
+from .triage_out import answering
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "skills" / "github-ship-watch" / "scripts"
 NOW = dt.datetime(2026, 11, 19, 12, 0, tzinfo=dt.timezone.utc)  # noqa: UP017 (runs under 3.10 too)
@@ -192,7 +193,8 @@ class FakeGh:
                 # D-68: a relayed answer counts only when the --role flags name the maintainer
                 accepted = self.relayed.get(repo, set())
                 rows = [{**r, "state": "PLAN_ACCEPTED"} if r.get("number") in accepted else r for r in rows]
-            return proc(0, "".join(json.dumps(r) + "\n" for r in rows))
+            said = proc(0, "".join(json.dumps(r) + "\n" for r in rows))
+            return answering(said) if step == "triage_state.py" else said
         if "pullRequests(" in fields["query"]:
             pulls = self.pulls.get(repo, [])
             start = int(fields.get("cursor", "0"))
@@ -925,7 +927,8 @@ def test_1487_in_a_component_triage_reads_with_the_clones_home(
     def triage(repo: str) -> list[str]:
         return next(c for c in fake.calls if runs(c, "triage_state.py", repo))
 
-    assert triage("o/r")[-2:] == ["--home", "acme/product"]  # the coordinator's ROUTE_DUE takes its reports up
+    cmd = triage("o/r")
+    assert cmd[cmd.index("--home") + 1] == "acme/product"  # the coordinator's ROUTE_DUE takes its reports up
     assert "--home" not in triage("o/s")  # no [product] home: none
 
 
@@ -941,7 +944,8 @@ def test_1487_in_a_home_repo_triage_reads_with_the_repo_itself_as_home(
     def triage(repo: str) -> list[str]:
         return next(c for c in fake.calls if runs(c, "triage_state.py", repo))
 
-    assert triage("o/r")[-2:] == ["--home", "o/r"]
+    cmd = triage("o/r")
+    assert cmd[cmd.index("--home") + 1] == "o/r"
     assert "--home" not in triage("o/s")  # a repo that stands alone: no coordinator
 
 
@@ -991,7 +995,7 @@ def garbled_fake(step: str, text: str) -> Garbled:
     ("step", "text", "error"),
     [
         ("watch_state.py", "not json", "watch_state.py: error: watch_state.py for o/s printed 'not json', not JSON"),
-        ("triage_state.py", "not json", "triage_state.py: error: triage_state.py for o/s printed 'not json', not JSON"),
+        ("triage_state.py", "not json", "triage_state.py: it printed no result"),
         (
             "intake_state.py",
             "[1]\n",
@@ -1038,7 +1042,8 @@ def test_3446_a_time_a_repos_check_prints_that_fleet_cant_read_is_its_repo_error
 ) -> None:
     path = tmp_path / "fleet.toml"
     path.write_text(THREE, encoding="utf-8")
-    fake = garbled_fake(step, json.dumps(line) + "\n")
+    text = json.dumps(line) + "\n"
+    fake = garbled_fake(step, answering(proc(0, text)).stdout if step == "triage_state.py" else text)
     code = fl.main(["queue", "--fleet", str(path), "--bot-login", BOT], runner=fake, clock=lambda: NOW)
     lines = capsys.readouterr().out.splitlines()
     assert code == 2

@@ -3,7 +3,6 @@ summary"""
 
 import dataclasses
 import datetime as dt
-import importlib.util
 import json
 import plistlib
 import subprocess
@@ -20,6 +19,7 @@ from shipmill.cli import _parser, _status, main
 from shipmill.errors import ReleaseError
 from shipmill.gate import skills_dir
 from shipmill.launchd import label
+from shipmill.state import triage as triage_names
 from shipmill.status import (
     CLOSED_STATES,
     Described,
@@ -44,6 +44,7 @@ from shipmill.status import (
 from shipmill.triage_states import ISSUE_BUCKETS, issue_bucket
 from shipmill.triage_states import states as table
 from tests import questions, test_app, threads
+from tests.triage_out import answering
 
 REPO = "acme/web"
 NOW = dt.datetime(2026, 10, 7, 12, 0, tzinfo=dt.UTC)
@@ -276,7 +277,8 @@ class Fake:
             out = "".join(json.dumps(r) + "\n" for r in rows) if "--json" in cmd else "BOT_FAILED table\n"
             return subprocess.CompletedProcess(cmd, self.code, out, "")
         if cmd[1].endswith("triage_state.py"):
-            return subprocess.CompletedProcess(cmd, 0, '{"number": 4, "state": "NEW", "title": "t", "note": ""}\n', "")
+            line = '{"number": 4, "state": "NEW", "title": "t", "note": ""}\n'
+            return answering(subprocess.CompletedProcess(cmd, 0, line, ""))
         answers = {
             ("gh", "pr"): "[]",
             ("gh", "repo"): "main\n",
@@ -354,12 +356,7 @@ TRIAGE_STATE = skills_dir() / "github-issue-triage" / "scripts" / "triage_state.
 
 
 def triage_state() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("triage_state_status", TRIAGE_STATE)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
+    return triage_names
 
 
 class Asked(Fake):
@@ -401,7 +398,7 @@ class Asked(Fake):
             return subprocess.CompletedProcess(cmd, 1, out, "")
         if cmd[1].endswith("triage_state.py"):
             out = json.dumps({"number": 6, "state": self.state(cmd), "title": "t", "note": ""}) + "\n"
-            return subprocess.CompletedProcess(cmd, 1, out, "")
+            return answering(subprocess.CompletedProcess(cmd, 1, out, ""))
         return super().__call__(cmd)
 
 

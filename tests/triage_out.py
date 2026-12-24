@@ -5,12 +5,14 @@ triage_state.py's command on its own is wrapped in Triaged, which answers a watc
 command naming --triage-out by writing the fake's triage_state.py answer there first, so the
 fake's answers stay as they were"""
 
+import json
 import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path
 
 from shipmill.gate import skills_dir
+from shipmill.state import triage
 
 TRIAGE_OUT = "--triage-out"
 TRIAGE_STATE = skills_dir() / "github-issue-triage" / "scripts" / "triage_state.py"
@@ -36,6 +38,26 @@ def triage_command(watch: list[str]) -> list[str]:
     return [sys.executable, str(TRIAGE_STATE), watch[2], "--json", *flags, *by_number]
 
 
+def answering(proc: subprocess.CompletedProcess[str]) -> subprocess.CompletedProcess[str]:
+    """A fake's JSON lines as `shipmill state triage` prints them (spec 169): one object with the rows
+    and, from a last line without a number, the room; a run that failed as its refusal"""
+    if proc.returncode not in (0, 1):
+        refusal = {"code": "FAILED", "rule": None, "message": proc.stderr.strip(), "fix": None}
+        failed = {"ok": False, "command": "state triage", "refusals": [refusal]}
+        return subprocess.CompletedProcess(proc.args, proc.returncode, json.dumps(failed) + "\n", "")
+    lines = [json.loads(line) for line in proc.stdout.splitlines() if line.strip()]
+    answer = {
+        "ok": True,
+        "command": "state triage",
+        "repo": "o/r",
+        "action": proc.returncode == 1,
+        "rows": [line for line in lines if "number" in line],
+        "room": next((line for line in lines if "number" not in line), None),
+        "notes": proc.stderr.splitlines(),
+    }
+    return subprocess.CompletedProcess(proc.args, proc.returncode, json.dumps(answer) + "\n", "")
+
+
 class Triaged:
     """fake, with each watch_state.py command naming --triage-out answered as watch_state.py
     does: fake's answer to its triage_state.py command written to the file first"""
@@ -46,7 +68,7 @@ class Triaged:
     def __call__(self, cmd: list[str]) -> subprocess.CompletedProcess[str]:
         out = triage_out(cmd)
         if out is not None:
-            out.write_text(self.fake(triage_command(cmd)).stdout, encoding="utf-8")
+            out.write_text(triage.answered(self.fake(triage_command(cmd))).stdout, encoding="utf-8")
         return self.fake(cmd)
 
 
@@ -55,4 +77,4 @@ def answer_triage_out(fake: Runner, cmd: list[str]) -> None:
     the fake's own triage_state.py answer written there, as watch_state.py writes its read"""
     out = triage_out(cmd)
     if out is not None:
-        out.write_text(fake(triage_command(cmd)).stdout, encoding="utf-8")
+        out.write_text(triage.answered(fake(triage_command(cmd))).stdout, encoding="utf-8")

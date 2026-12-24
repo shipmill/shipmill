@@ -106,7 +106,7 @@ def test_s041_7_the_loop_search_stays_fast_on_a_dense_backlog() -> None:
     # finished, while triage_state.py's cycles reads every open issue each gate tick. A child
     # process with a timeout fails here instead of hanging the suite
     code = (
-        "import sys; sys.path.insert(0, sys.argv[1]); import triage_state; from shipmill import item_rules as t; "
+        "import sys; sys.path.insert(0, sys.argv[1]); from shipmill import item_rules as t; "
         "g = {('o', 'r', 1 + 10 * d + i): [('o', 'r', 1 + 10 * ((d + 1) % 10) + j) for j in range(10)] "
         "for d in range(10) for i in range(10)}; "
         "print([r[2] for r in t.shortest_loop(g, ('o', 'r', 100))], len([k for k in g if t.shortest_loop(g, k)]))"
