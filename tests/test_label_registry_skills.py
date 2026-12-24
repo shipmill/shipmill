@@ -23,7 +23,17 @@ SKILLS = ROOT / "skills"
 MOVED_MODULES = [
     ROOT / "src" / Path(*module.split(".")).with_suffix(".py") for group in MOVED.values() for module in group.values()
 ]
-SCRIPTS = sorted([*SKILLS.glob("*/scripts/*.py"), *MOVED_MODULES])
+# Spec 169: the triage read's rules and reads, moved out of state/triage.py with their constants
+LIFTED = [
+    path
+    for layer, pattern in (
+        ("domain", "triage_*.py"),
+        ("domain", "closed_rules.py"),
+        ("forge", "triage_*.py"),
+    )
+    for path in (ROOT / "src" / "shipmill" / layer).glob(pattern)
+]
+SCRIPTS = sorted([*SKILLS.glob("*/scripts/*.py"), *MOVED_MODULES, *LIFTED])
 CONSTANT = re.compile(r"(?:[A-Z0-9_]*_)?LABELS?")  # setup_state.py's LABELS too
 FLAG = re.compile(r"--[a-z0-9-]+-label")
 COLLECTIONS = ("frozenset", "set", "tuple", "list")

@@ -1977,7 +1977,7 @@ def command_line(argv: Sequence[str] | None, here: Path, run: contextlib.ExitSta
     )
     parser.add_argument(
         "--incident-label",
-        default=INCIDENT_LABEL,
+        default=closed_rules.INCIDENT_LABEL,
         help="the repo's [operate] incident_label: an incident closed by hand is not SUSPECT_CLOSE",
     )
     parser.add_argument("--closed", type=int, default=20, help="recently closed issues to check")
