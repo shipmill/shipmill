@@ -139,12 +139,13 @@ def test_s061_2_an_item_is_cut_to_its_subjects_not_taken(checkout: Git) -> None:
     assert found["ISSUES VERIFY_DUE #842"]["session"] == "s0"  # its own hand, untouched
 
 
-def test_s061_2_an_item_with_no_subject_taken_is_handed_whole_and_named_as_before(checkout: Git) -> None:
+def test_s061_2_an_item_with_no_subject_taken_is_handed_whole_naming_every_subject(checkout: Git) -> None:
+    """#3447: the whole item names each of its subjects, without CUT_LINE"""
     claude = FakeClaude()
     decision = tick(checkout, Source({6: [VERIFY]}), claude=claude)
     assert (decision.work, decision.subjects) == ((VERIFY,), ())
     _, text = claude.launched[0]
-    assert f"\n- ISSUES VERIFY_DUE {REPO} (tier 6)\n" in text and CUT_LINE not in text
+    assert f"\n- ISSUES VERIFY_DUE {REPO}: #842 #900 (tier 6)\n" in text and CUT_LINE not in text
 
 
 def test_s061_3_an_item_whose_every_subject_is_taken_is_no_item(checkout: Git) -> None:
