@@ -1074,9 +1074,7 @@ def product_gh(root: Path) -> list[str]:
     product's other repos with the read token"""
     from shipmill.plugin_pin import plugin_version  # noqa: PLC0415 - read only in a component with a hold unread
 
-    here = root.resolve()
-    top = next((folder for folder in (here, *here.parents) if (folder / ".git").exists()), here)
-    return ["uvx", f"shipmill=={plugin_version()}", "--repo", str(top), "gh"]
+    return pinned_cli.product_gh(plugin_version(), checkout.top(root))
 
 
 def pinned(cmd: list[str]) -> subprocess.CompletedProcess[str]:

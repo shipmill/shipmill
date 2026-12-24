@@ -6,6 +6,7 @@ Lifted from `state/watch.py` (spec 169, slice 8), which imports each name back""
 import re
 import subprocess
 from collections.abc import Sequence
+from pathlib import Path
 
 from shipmill.forge.repo_reads import Execute
 
@@ -42,3 +43,9 @@ def pinned(cmd: list[str], execute: Execute) -> subprocess.CompletedProcess[str]
     if unserved(cmd, proc) is None:
         return proc
     return execute([cmd[0], "--refresh-package", "shipmill", *cmd[1:]])
+
+
+def product_gh(version: str, top: Path) -> list[str]:
+    """`uvx shipmill==<version> --repo <the checkout's top> gh` (spec 031), which reads a product's other
+    repos with the read token once `--product <repo>` follows it"""
+    return ["uvx", f"shipmill=={version}", "--repo", str(top), "gh"]

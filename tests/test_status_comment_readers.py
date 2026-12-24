@@ -19,6 +19,8 @@ from typing import Any
 import pytest
 
 from shipmill import agent_marker, item_rules
+from shipmill.domain.items import upstream_reports
+from shipmill.domain.items.upstream_reports import Child
 from shipmill.state import triage as triage_state
 
 from . import questions, threads, verdicts
@@ -42,7 +44,7 @@ SKILLS = ROOT / "skills"
 SCRIPTS = SKILLS / "github-issue-triage" / "scripts"
 READERS = {
     "triage_state.py": SCRIPTS / "triage_state.py",
-    "upstream_state.py": SCRIPTS / "upstream_state.py",
+    "upstream_reports.py": ROOT / "src" / "shipmill" / "domain" / "items" / "upstream_reports.py",
     "watch_state.py": SKILLS / "github-ship-watch" / "scripts" / "watch_state.py",
     "pr_gate.py": ROOT / "src" / "shipmill" / "scripts" / "pr_gate.py",  # its logic (S-148-9)
 }
@@ -107,15 +109,6 @@ def ts() -> ModuleType:
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
     return load("status_comment_watch_state", READERS["watch_state.py"])
-
-
-@pytest.fixture(scope="module")
-def us() -> ModuleType:
-    sys.path.insert(0, str(SCRIPTS))  # it imports chains and triage_state, as when run from its folder
-    try:
-        return load("status_comment_upstream_state", READERS["upstream_state.py"])
-    finally:
-        sys.path.remove(str(SCRIPTS))
 
 
 def author(login: str | None) -> dict[str, str] | None:
@@ -306,7 +299,7 @@ def test_s090_6_a_parents_check_reads_the_same_with_a_status_comment(
     ) == (expected)
 
 
-# -- upstream_state.py
+# -- state upstream
 
 
 def report(*comments: dict[str, Any], labels: tuple[str, ...] = ("upstream",), body: str = "") -> dict[str, Any]:
@@ -337,29 +330,33 @@ CHILD = ("acme", "api", 9)
             {},
             ("ANSWERED", "answered by @amy"),
         ),
-        (report(), {CHILD: ("OPEN", None)}, ("ROUTED", "children 0/1 closed acme/api#9:open")),
-        (report(), {CHILD: ("CLOSED", day(20))}, ("CLOSE_DUE", "completed, children 1/1 closed acme/api#9:closed")),
+        (report(), {CHILD: Child("OPEN", None)}, ("ROUTED", "children 0/1 closed acme/api#9:open")),
+        (
+            report(),
+            {CHILD: Child("CLOSED", day(20))},
+            ("CLOSE_DUE", "completed, children 1/1 closed acme/api#9:closed"),
+        ),
         (
             threads.read_body(report(body="Fix it\n\n## Check\n\n`curl` shows it\n"), BOT, check="yes"),
-            {CHILD: ("CLOSED", day(20))},
+            {CHILD: Child("CLOSED", day(20))},
             ("VERIFY_DUE", "children 1/1 closed acme/api#9:closed: run its ## Check"),
         ),
         (
             threads.read_body(
                 report(by_bot(threads.check_failed("blank"), day(21)), body="## Check\n\n`curl`\n"), BOT, check="yes"
             ),
-            {CHILD: ("CLOSED", day(20))},
+            {CHILD: Child("CLOSED", day(20))},
             ("CHECK_FAILED", f"check failed {day(21)} children 1/1 closed acme/api#9:closed"),
         ),
     ],
 )
 def test_s090_6_upstream_state_reads_the_same_with_a_status_comment(
-    us: ModuleType, item: dict[str, Any], kids: dict[Any, Any], expected: tuple[str, str]
+    item: dict[str, Any], kids: dict[Any, Any], expected: tuple[str, str]
 ) -> None:
-    assert us.classify(item, kids, BOT) == expected
+    assert upstream_reports.classify(item, kids, BOT) == expected
     for nodes in placed(item["comments"]["nodes"], by_bot(STATUS.removesuffix(f"\n\n{AGENT}"), day(1))):
-        assert us.classify({**item, "comments": {"nodes": nodes}}, kids, BOT) == expected
-    assert us.decision(item, BOT) == (expected if expected[0] in ("ASKED", "ANSWERED") else None)
+        assert upstream_reports.classify({**item, "comments": {"nodes": nodes}}, kids, BOT) == expected
+    assert upstream_reports.decision(item, BOT) == (expected if expected[0] in ("ASKED", "ANSWERED") else None)
 
 
 # -- watch_state.py
@@ -534,16 +531,16 @@ def test_s090_7_a_hold_closed_before_the_verdict_stays_taken_up_when_the_verdict
         assert state(ts, issue(*nodes), BOT, **kw) == ("NEEDS_PR", "")
 
 
-def test_s090_7_upstream_and_watch_readers_ignore_a_later_edit(ts: ModuleType, us: ModuleType, ws: ModuleType) -> None:
+def test_s090_7_upstream_and_watch_readers_ignore_a_later_edit(ts: ModuleType, ws: ModuleType) -> None:
     status = by_bot(STATUS.removesuffix(f"\n\n{AGENT}"), day(5))
     asked_ = by_bot(QUESTION, day(3))
     answer = said("1", day(4))
     item = report(edited(asked_), answer, edited(status), labels=("upstream", "needs-decision"))
-    assert us.classify(item, {}, BOT) == ("ANSWERED", "answered by @amy")
+    assert upstream_reports.classify(item, {}, BOT) == ("ANSWERED", "answered by @amy")
     checked = report(edited(by_bot(threads.check_failed("blank"), day(19))), body="## Check\n\n`x`\n")
     checked = threads.read_body(checked, BOT, check="yes")  # its body read (spec 160)
     # a check-failed comment written before the child closed stays before it, whenever it was edited
-    assert us.classify(checked, {CHILD: ("CLOSED", day(20))}, BOT)[0] == "VERIFY_DUE"
+    assert upstream_reports.classify(checked, {CHILD: Child("CLOSED", day(20))}, BOT)[0] == "VERIFY_DUE"
     pr = {"number": 4, "isDraft": False, "isCrossRepository": False, "labels": [{"name": "needs-decision"}]}
     pr |= {"headRefOid": f"{4:040x}", "depends": []}
     nodes = tuples([edited(asked_), answer, edited(status)], ts)

@@ -12,15 +12,17 @@ from pathlib import Path
 from typing import Any
 
 from shipmill import item_facts, veto
+from shipmill.commands import state_upstream
 from shipmill.doctor import TRUST_ROW, TrustRead, trust_check
 from shipmill.domain import author
 from shipmill.domain.author import Association, Author
 from shipmill.domain.items.state import trusts
 from shipmill.errors import ReleaseError
 from shipmill.forge import permission
+from shipmill.forge.upstream_reads import Product
 from shipmill.github import IssueComment
 from shipmill.scripts.chains import Runner, Variables
-from shipmill.state import upstream, watch
+from shipmill.state import watch
 
 from .test_pr_gate import asked, at, comment, directed, headed, permission_reads, protected, thread
 from .test_sweep_reads import BOT, UPGRADE_GH, opener, upgrade_host
@@ -233,7 +235,7 @@ def test_3299_the_gates_in_process_sweep_trusts_an_opener_with_write_access(tmp_
 
 
 def reporting(number: int, login: str) -> Runner:
-    """A repo's runner for upstream.py: one open upstream report, numbered number, opened by
+    """A repo's runner for `state upstream`: one open upstream report, numbered number, opened by
     login with the association NONE, and that report's own read"""
     who = {"__typename": "User", "login": login}
 
@@ -258,16 +260,16 @@ def reporting(number: int, login: str) -> Runner:
 
 
 def test_3299_an_author_is_never_trusted_by_another_repos_permission() -> None:
-    """The watch enters the home repo's read and runs upstream.py in its process: a listed
+    """The watch enters the home repo's read and runs `state upstream` in its process: a listed
     repo's report is judged by that repo's permission, never the home repo's, so alice, who
     can write to home/repo and reads NONE on comp/lib, stays an outsider there; with no read
     of comp/lib's entered, the association alone decides. bob's report on home/repo is still
     trusted by his write access there"""
     repo = Repo({"alice": granted("write"), "bob": granted("write")})
     runners = {"home/repo": reporting(3, "bob"), "comp/lib": reporting(7, "alice")}
-    product = upstream.Product("home/repo", ["comp/lib"], lambda name: runners[name])
+    product = Product("home/repo", ["comp/lib"], lambda name: runners[name])
     with permission.reading("home/repo", repo):
-        rows = {r["ref"]: r["state"] for r in upstream.upstream_rows(product, None)}
+        rows = {r.ref: r.state for r in state_upstream.rows_of(product, None)}
     assert rows["comp/lib#7"] == "UNTRUSTED"
     assert rows["home/repo#3"] != "UNTRUSTED"
     assert repo.ran == [["gh", "api", "repos/home/repo/collaborators/bob/permission"]]

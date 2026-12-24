@@ -1397,8 +1397,8 @@ the issue's subscription, which tells its close and the fixing pull request, Wat
 Releases, a dependency bot for the package, and the release notes.
 
 `github-pr-triage`'s `shipped.py <repo> <prev-tag> <tag>` reports which closed issues a
-release fixed, and `--json` prints one object per issue, `number`, `tag`, `stage`, and
-`source`, so a layer outside shipmill's core can connect a request to its release and tell
+release fixed, and `--json` prints one object whose `fixed` lists each with its `number`, `tag`,
+`stage`, and `source`, so a layer outside shipmill's core can connect a request to its release and tell
 whoever asked, by whatever channel it chooses. The stage is `pre-release` for a dev or rc
 tag and `stable` for any other; a stable release that promotes an rc reports every issue
 that rc fixed, even when the newest tag before it is a later rc. With `--environment

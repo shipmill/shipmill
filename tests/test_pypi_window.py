@@ -9,13 +9,16 @@ import json
 import os
 import subprocess
 import sys
+from functools import partial
 from pathlib import Path
 from types import ModuleType
 
 import pytest
 
 from shipmill import status as shipmill_status
+from shipmill.commands import state_upstream
 from shipmill.doctor import Check, PluginRow, plugin_checks
+from shipmill.forge.upstream_reads import product_readers
 from shipmill.gate import parse_findings
 from shipmill.launchd import DEFAULT_TOOL, OLD_TOOL, build, gate_cli, read_job
 from shipmill.plugin import GateCli, publish_fix
@@ -26,7 +29,6 @@ from tests.test_status_picture import facts, lines
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
 INTAKE = ROOT / "skills" / "product-intake" / "scripts" / "intake_state.py"
-UPSTREAM = ROOT / "skills" / "github-issue-triage" / "scripts" / "upstream_state.py"
 REPO = "o/r"
 
 
@@ -257,17 +259,23 @@ def test_plans_whose_goals_pypi_doesnt_serve_raise_the_wait(ws: ModuleType, vers
         ws.intake_run(REPO, tmp_path, True, "shipmill==1.2.3", None, None, execute)
 
 
+def refused(message: str) -> str:
+    """What `state upstream` prints for a refusal"""
+    refusals = [{"code": "FAILED", "rule": None, "message": message, "fix": None}]
+    return json.dumps({"ok": False, "command": "state upstream", "refusals": refusals})
+
+
 def test_upstream_reports_pypi_doesnt_serve_are_the_row_not_unreadable(
     ws: ModuleType, version: str, tmp_path: Path
 ) -> None:
     def execute(cmd: list[str], cwd: Path | None, env: dict[str, str] | None) -> subprocess.CompletedProcess[str]:
-        return proc(cmd, 2, err=no_version(version))
+        return proc(cmd, 2, refused(no_version(version)))
 
     rows = ws.upstream_rows(REPO, tmp_path, None, execute)
     assert [(r.state, r.detail) for r in rows] == [("PYPI_WAIT", "waits for PyPI; not read: upstream reports")]
 
     def broken(cmd: list[str], cwd: Path | None, env: dict[str, str] | None) -> subprocess.CompletedProcess[str]:
-        return proc(cmd, 2, err=NETWORK)
+        return proc(cmd, 2, refused(NETWORK))
 
     assert [r.state for r in ws.upstream_rows(REPO, tmp_path, None, broken)] == ["UPSTREAM_UNREADABLE"]
 
@@ -278,9 +286,9 @@ def test_the_intake_and_upstream_scripts_retry_the_pinned_cli_once(version: str,
     uvx = Uvx((1, "", no_version(version)), (0, goals, ""))
     assert [g.id for g in intake.uvx_goals(None, uvx)()] == ["G-1"]
     assert uvx.calls[1][:4] == ["uvx", "--refresh-package", "shipmill", f"shipmill=={version}"]
-    upstream = load(UPSTREAM, "upstream_state_597")
     uvx = Uvx((1, "", no_version(version)), (0, json.dumps({"data": {}}), ""))
-    assert upstream.default_readers(REPO, tmp_path, uvx)("o/other")("query", {}) == {"data": {}}
+    readers = product_readers(REPO, partial(state_upstream.product_gh, tmp_path), uvx)
+    assert readers("o/other")("query", {}) == {"data": {}}
     assert uvx.calls[1][:4] == ["uvx", "--refresh-package", "shipmill", f"shipmill=={version}"]
 
 

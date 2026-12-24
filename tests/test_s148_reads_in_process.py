@@ -161,12 +161,11 @@ def test_the_watch_reads_intake_in_process_in_its_checkout(tmp_path: Path) -> No
 @pytest.mark.parametrize(
     ("script", "words"),
     [
-        (watch.UPSTREAM_STATE, ["o/home", "--json"]),
         (watch.CHAINS, ["show", "not-a-ref", "--json", "--trusted-only"]),
     ],
-    ids=["upstream", "chains"],
+    ids=["chains"],
 )
-def test_the_watch_reads_upstream_and_chains_in_process(script: Path, words: list[str], tmp_path: Path) -> None:
+def test_the_watch_reads_chains_in_process(script: Path, words: list[str], tmp_path: Path) -> None:
     """Each prints and exits as its child did in the folder it was given, which it reads rather
     than this process's own; no child starts for it"""
     cmd = [sys.executable, str(script), *words]
@@ -179,6 +178,18 @@ def test_the_watch_reads_upstream_and_chains_in_process(script: Path, words: lis
     assert not [c for c in commands if a_watch_child(c)]
 
 
+def test_the_watch_reads_upstream_in_process(tmp_path: Path) -> None:
+    """The command answers and exits as its process does in the folder it was given; no child starts"""
+    cmd = [sys.executable, str(watch.UPSTREAM_STATE), "o/home", "--json"]
+    alone = subprocess.run(cmd, cwd=tmp_path, capture_output=True, text=True, check=False)
+    assert alone.returncode == 2 and json.loads(alone.stdout)["refusals"], alone.stderr
+    with started() as commands:
+        proc = watch.spawn(cmd, tmp_path)
+    assert (proc.returncode, proc.stdout, proc.stderr) == (alone.returncode, alone.stdout, alone.stderr)
+    assert proc.args[:3] == ["shipmill", "state", "upstream"]
+    assert not [c for c in commands if a_watch_child(c)]
+
+
 def test_upstream_reads_the_rows_of_the_folder_it_was_given(tmp_path: Path) -> None:
     """upstream_rows' read in a checkout without the config names that checkout's top, as the
     child run in it did"""
@@ -187,7 +198,7 @@ def test_upstream_reads_the_rows_of_the_folder_it_was_given(tmp_path: Path) -> N
     assert [(r.state, r.detail) for r in rows] == [
         (
             "UPSTREAM_UNREADABLE",
-            f"error: no .github/shipmill.toml in {tmp_path.resolve()}: run upstream_state.py in the home "
+            f"error: no .github/shipmill.toml in {tmp_path.resolve()}: run `state upstream` in the home "
             "repo's checkout, whose [product] repos lists them",
         )
     ]

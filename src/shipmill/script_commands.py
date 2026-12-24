@@ -20,7 +20,6 @@ SCRIPT = "script"
 # (spec 169); a test holds both to skills/*/scripts/*.py
 COMMANDS: Mapping[str, Mapping[str, Path]] = {
     STATE: {
-        "upstream": Path("github-issue-triage/scripts/upstream_state.py"),
         "watch": Path("github-ship-watch/scripts/watch_state.py"),
         "intake": Path("product-intake/scripts/intake_state.py"),
         "setup": Path("shipmill-setup/scripts/setup_state.py"),
@@ -36,7 +35,6 @@ COMMANDS: Mapping[str, Mapping[str, Path]] = {
         "landed": Path("github-pr-triage/scripts/landed.py"),
         "pr-gate": Path("github-pr-triage/scripts/pr_gate.py"),
         "release-ready": Path("github-pr-triage/scripts/release_ready.py"),
-        "shipped": Path("github-pr-triage/scripts/shipped.py"),
         "test-proof": Path("github-pr-triage/scripts/test_proof.py"),
         "fleet": Path("github-ship-watch/scripts/fleet.py"),
         "gh-call": Path("github-ship-watch/scripts/gh_call.py"),
@@ -51,7 +49,6 @@ COMMANDS: Mapping[str, Mapping[str, Path]] = {
 MOVED: Mapping[str, Mapping[str, str]] = {
     STATE: {
         "intake": "shipmill.state.intake",
-        "upstream": "shipmill.state.upstream",
         "setup": "shipmill.state.setup",
         "watch": "shipmill.state.watch",
     },
@@ -71,7 +68,6 @@ MOVED: Mapping[str, Mapping[str, str]] = {
         "landed": "shipmill.scripts.landed",
         "pr-gate": "shipmill.scripts.pr_gate",
         "release-ready": "shipmill.scripts.release_ready",
-        "shipped": "shipmill.scripts.shipped",
         "test-proof": "shipmill.scripts.test_proof",
     },
 }

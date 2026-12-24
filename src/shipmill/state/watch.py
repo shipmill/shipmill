@@ -374,7 +374,7 @@ Intake (github-issue-triage's triage_state.py):
                   it was
 
 Upstream reports (spec 038; only in a home repo's checkout, whose config has [product] repos,
-from github-issue-triage's `upstream_state.py <repo> --json`, run in the checkout with the
+from github-issue-triage's `upstream_state.py <repo>`, run in the checkout with the
 --bot-login; never run without [product] repos, and then none of these rows appear):
   UPSTREAM_DUE    the reports the coordinator acts on, as owner/repo#N by state: ROUTE_DUE
                   (route it to the owning repos), ANSWERED (route it by the maintainer's
@@ -754,6 +754,7 @@ import datetime as dt
 import functools
 import hashlib
 import importlib.util
+import io
 import json
 import os
 import plistlib
@@ -909,7 +910,7 @@ SKILLS = skills_dir()
 # read runs its module in this process (in_process_read), starting no child (spec 148, #2879)
 TRIAGE_STATE = SKILLS / "github-issue-triage" / "scripts" / "triage_state.py"
 CHAINS = SKILLS / script_commands.COMMANDS[script_commands.SCRIPT]["chains"]
-UPSTREAM_STATE = SKILLS / script_commands.COMMANDS[script_commands.STATE]["upstream"]
+UPSTREAM_STATE = SKILLS / "github-issue-triage" / "scripts" / "upstream_state.py"
 INTAKE_STATE = SKILLS / script_commands.COMMANDS[script_commands.STATE]["intake"]
 
 
@@ -1237,13 +1238,24 @@ def in_process_read(
         chains = importlib.import_module("shipmill.scripts.chains")
         return main_in_process(CHAINS.name, functools.partial(chains.main, checkout=cwd), rest)
     if program == [sys.executable, str(UPSTREAM_STATE)]:
-        upstream = importlib.import_module("shipmill.state.upstream")
-        return main_in_process(UPSTREAM_STATE.name, functools.partial(upstream.main, here=cwd), rest)
+        return moved_in_process(("state", "upstream"), rest, cwd)
     if program == [sys.executable, str(INTAKE_STATE)]:
         intake = importlib.import_module("shipmill.state.intake")
         proc: subprocess.CompletedProcess[str] = intake.in_process(rest, cwd, env)
         return proc
     return None
+
+
+def moved_in_process(words: tuple[str, ...], rest: Sequence[str], cwd: Path | None) -> subprocess.CompletedProcess[str]:
+    """A command that moved to shipmill.commands run in this process on the checkout cwd, the working
+    folder when None: the run its process would have returned, its output its own (spec 169)"""
+    from shipmill import commands  # noqa: PLC0415 - the runner loads the views, which few reads need
+    from shipmill.commands import entry  # noqa: PLC0415
+
+    out, err = io.StringIO(), io.StringIO()
+    found = commands.Found(words, commands.MOVED[words], (*(() if cwd is None else ("--repo", str(cwd))), *rest))
+    code = entry.execute(found, out, err)
+    return subprocess.CompletedProcess(["shipmill", *words, *rest], code, out.getvalue(), err.getvalue())
 
 
 def checked(cmd: list[str], proc: subprocess.CompletedProcess[str]) -> str:
@@ -4072,28 +4084,33 @@ def upstream_unreadable_row(repo: str, repo_dir: Path, error: str) -> WatchRow:
     return Row("UPSTREAM_UNREADABLE", repo, first, fix)
 
 
-def upstream_report_rows(repo: str, code: int, text: str) -> list[WatchRow]:
+def upstream_report_rows(repo: str, proc: subprocess.CompletedProcess[str]) -> list[WatchRow]:
     """UPSTREAM_DUE (the reports the coordinator routes, takes the answer of, closes, or
     runs or follows up the ## Check of, spec 042),
     UPSTREAM_ASKED (a question the maintainer owes), and UPSTREAM_UNTRUSTED (reports by an
-    author the coordinator doesn't trust, D-16), from upstream_state.py's exit code and --json
-    lines. Each names its reports as owner/repo#N, checked, never a report's text or note.
-    A line it can't read, or an exit code its lines don't explain, is refused"""
+    author the coordinator doesn't trust, D-16), from `state upstream`'s result and exit code.
+    Each names its reports as owner/repo#N, checked, never a report's text or note.
+    A run that gave no result, a row it can't read, or an exit code its rows don't explain, is refused"""
+    try:
+        answer = json.loads(proc.stdout)
+    except json.JSONDecodeError:
+        answer = None
+    found = answer.get("rows") if isinstance(answer, dict) and answer.get("ok") is True else None
+    code = proc.returncode
+    if code not in (0, 1) or not isinstance(found, list):
+        why = script_commands.child_failure(proc) or f"state upstream printed no result (exit {code})"
+        raise Refused(why if why.startswith("error:") else f"error: {why}")
     listed: dict[str, list[str]] = {}
-    for line in text.splitlines():
-        try:
-            row = json.loads(line)
-        except json.JSONDecodeError as exc:
-            raise Refused(f"error: upstream_state.py printed {line[:200]!r}, not JSON: {exc}") from None
+    for row in found:
         if not isinstance(row, dict) or row.get("state") not in UPSTREAM_STATES:
-            raise Refused(f"error: upstream_state.py printed a row without a known state: {line[:200]!r}")
+            raise Refused(f"error: state upstream printed a row without a known state: {str(row)[:200]!r}")
         ref = row.get("ref")
         if not isinstance(ref, str) or CHAIN_REF.match(ref) is None:
-            raise Refused(f"error: upstream_state.py printed a malformed reference {ref!r}")
+            raise Refused(f"error: state upstream printed a malformed reference {ref!r}")
         listed.setdefault(row["state"], []).append(ref)
     due = "; ".join(f"{s} {' '.join(listed[s])}" for s in UPSTREAM_ACTION if s in listed)
     if (code == 1) != bool(due):
-        raise Refused(f"error: upstream_state.py exited {code}, which its rows don't explain")
+        raise Refused(f"error: state upstream exited {code}, which its rows don't explain")
     rows = []
     if due:
         rows.append(Row("UPSTREAM_DUE", repo, due, skill_fix("github-issue-triage", repo)))
@@ -4115,13 +4132,10 @@ def upstream_rows(repo: str, repo_dir: Path, bot_login: str | None = None, execu
     cmd = [sys.executable, str(UPSTREAM_STATE), repo, "--json"]
     cmd += ["--bot-login", bot_login] if bot_login is not None else []
     proc = execute(cmd, repo_dir, None)
-    if proc.returncode == 2 and no_version(proc.stderr) == plugin_version():
+    if proc.returncode == 2 and no_version(script_commands.child_failure(proc)) == plugin_version():
         return [pypi_wait_row(plugin_version(), "upstream reports")]
-    if proc.returncode not in (0, 1):
-        why = proc.stderr or f"error: upstream_state.py exited {proc.returncode}"
-        return [upstream_unreadable_row(repo, repo_dir, why)]
     try:
-        return upstream_report_rows(repo, proc.returncode, proc.stdout)
+        return upstream_report_rows(repo, proc)
     except Refused as refused:
         return [upstream_unreadable_row(repo, repo_dir, str(refused))]
 

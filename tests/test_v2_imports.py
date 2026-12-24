@@ -136,7 +136,12 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
             ("Git",),
             "git on the checkout, as `forge.push` reads it. Removed by 4.4, the releases",
         )
-        for module in ("shipmill.forge.vet", "shipmill.commands.leaks_check", "shipmill.commands.leaks_push")
+        for module in (
+            "shipmill.forge.vet",
+            "shipmill.forge.shipped_reads",
+            "shipmill.commands.leaks_check",
+            "shipmill.commands.leaks_push",
+        )
     ),
     (
         "shipmill.ops.item_answer",
@@ -274,6 +279,13 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         ("plugin_version",),
         "the release the plugin pins, whose `gh --product` reads a component's holds on the product's other"
         " repos (spec 065). Removed by 4.5, setup and the rest",
+    ),
+    (
+        "shipmill.commands.state_upstream",
+        "shipmill.plugin_pin",
+        ("plugin_version",),
+        "the release the plugin pins, whose `gh --product` reads the product's listed repos (spec 038), imported"
+        " inside the function that needs it. Removed by 4.5, setup and the rest",
     ),
 )
 """`(v2 module, old module, names, reason)`: an old flat module a v2 module still imports, each

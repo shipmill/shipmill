@@ -11,8 +11,9 @@ from typing import Any
 import pytest
 
 from shipmill import item_rules, model
+from shipmill.domain.items import upstream_reports
 from shipmill.scripts import pr_gate
-from shipmill.state import setup, triage, upstream
+from shipmill.state import setup, triage
 
 from . import questions, threads, verdicts
 
@@ -132,9 +133,9 @@ def test_s151_11_a_person_items_role_label_reads_in_any_case(label: str) -> None
 def test_s151_11_upstream_reads_a_report_labelled_needs_decision_in_another_case(
     comments: tuple[dict[str, Any], ...], state: str, spelling: str
 ) -> None:
-    lower = upstream.decision(issue(*comments, labels=("upstream", "needs-decision")), None)
+    lower = upstream_reports.decision(issue(*comments, labels=("upstream", "needs-decision")), None)
     assert lower is not None and lower[0] == state
-    assert upstream.decision(issue(*comments, labels=("Upstream", spelling)), None) == lower
+    assert upstream_reports.decision(issue(*comments, labels=("Upstream", spelling)), None) == lower
 
 
 def window(labels: tuple[str, ...], bypass: tuple[str, ...] = ()) -> pr_gate.Window:
