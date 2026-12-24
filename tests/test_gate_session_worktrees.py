@@ -10,8 +10,8 @@ from typing import Any
 
 import pytest
 
+from shipmill.commands.factory import Worktrees, sessions_kept, worktrees_check
 from shipmill.errors import ReleaseError
-from shipmill.factory import Worktrees, sessions_kept, worktrees_check
 from shipmill.gate import (
     PRUNE,
     RECORD,

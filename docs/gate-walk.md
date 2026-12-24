@@ -352,7 +352,9 @@ missing or isn't UTF-8 TOML exits 2; it never falls back to the checkout's. A dr
 | `shipmill items show N` | one item's graph from the item cache (spec 162, D-213): the root node's `state`, `holder` and what clears it (`needs`), whether the gate takes it (`take`, each hold in `take.because`), what keeps it open (the `dst` of its blocking edges and its direct members over `part_of`), its hand-off step (`detail.step`), the items that wait on it (the `src` of the blocking edges into it), and its open sub-issues (its open members over `part_of`); `items show G-n` answers for a goal, its plans and projects its members. A `shipmill-hold` issue holds it as the kept listing has it; the hold is read live only with `--fresh` and before a write, by `claim N --build` and `progress N --holds` (D-217) |
 | `shipmill factory --only gate --json` | the gate check alone, read from the launchd job, its log, and tick.json, with nothing read from GitHub (#2592); `--only` takes any one factory check: `gate`, `sessions`, `github app`, `shipmill`, `checkout`, `worktrees`, or `prune` |
 
-The `gate` entry of `shipmill factory --json` carries `state` beside `check`, `ok`, `value`,
+`shipmill factory --json` prints one object, as it does when stdout is not a terminal (spec 169):
+`ok` says the command answered, `passed` that every check did, and each entry of `checks` has its
+own `ok`. The `gate` entry carries `state` beside `check`, `ok`, `value`,
 and `fixes`, which stay as they were. It is present only when the check read a launchd job
 (the config has `[agents]`, the host is a Mac, and nothing failed to read), and no other
 check's entry has it. Its values:

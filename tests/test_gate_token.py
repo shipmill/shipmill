@@ -63,7 +63,7 @@ from shipmill.launchd import build, cli_fix
 from shipmill.walk import HANDED, End
 from tests.conftest import Repo
 from tests.test_agent_as_person import add_agents
-from tests.test_status_picture import checked, facts, job, lines
+from tests.test_status_picture import checked, facts, gate_at, job, lines
 from tests.test_status_picture import gate as status_gate
 
 from .test_app import REPO
@@ -622,7 +622,9 @@ def test_s035_15_status_reads_the_token_file_the_launchd_job_names(tmp_path: Pat
     other = token_file(tmp_path / "other")
     root = tmp_path / "repo"
     (root / ".github").mkdir(parents=True)
-    (root / ".github" / "shipmill.toml").write_text('[agents]\nprompt = "/t"\n', encoding="utf-8")
+    (root / ".github" / "shipmill.toml").write_text(
+        'name = "web"\nmode = "off"\n[agents]\nprompt = "/t"\n', encoding="utf-8"
+    )
 
     def no_run(cmd: list[str]) -> subprocess.CompletedProcess[str]:
         raise AssertionError("off a Mac status runs no launchctl")
@@ -630,7 +632,7 @@ def test_s035_15_status_reads_the_token_file_the_launchd_job_names(tmp_path: Pat
     def no_app(app_id: int, key: Path) -> Identity:
         raise AssertionError("no app_id: no App check")
 
-    read = status.read_gate(REPO, root, home, "linux", no_run, no_app, os.getuid())
+    read = gate_at(REPO, root, home, "linux", no_run, no_app, os.getuid())
     assert read.credential is not None and read.credential.kind is Kind.LOGIN
     found = TokenSource.of_job(["uvx", "gate", REPO, "--claude-token", str(other), "--refresh"], home)
     assert found == TokenSource(other, named=True)

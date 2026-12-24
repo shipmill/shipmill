@@ -22,7 +22,7 @@ from shipmill.gate import HEADLESS_ONLY, HEADLESS_ONLY_FIX
 from shipmill.launchd import SANDBOX_FLAG, label
 from tests.conftest import Repo
 from tests.test_agent_as_person import add_agents
-from tests.test_status_picture import checked, facts, job, lines
+from tests.test_status_picture import checked, facts, gate_at, job, lines
 from tests.test_status_picture import gate as status_gate
 
 from .test_app import REPO
@@ -47,7 +47,7 @@ def gate_job(home: Path, args: list[str]) -> None:
 
 def config(root: Path, mode: str) -> None:
     (root / ".github").mkdir(parents=True, exist_ok=True)
-    text = f'[agents]\nprompt = "/t"\nmode = "{mode}"\n'
+    text = f'name = "web"\nmode = "off"\n[agents]\nprompt = "/t"\nmode = "{mode}"\n'
     (root / ".github" / "shipmill.toml").write_text(text, encoding="utf-8")
 
 
@@ -63,7 +63,7 @@ def no_app(app_id: int, key: Path) -> Identity:
 
 
 def read_gate(root: Path, home: Path) -> status.Gate:
-    return status.read_gate(REPO, root, home, "darwin", unloaded, no_app, os.getuid())
+    return gate_at(REPO, root, home, "darwin", unloaded, no_app, os.getuid())
 
 
 # S-100-17
@@ -202,7 +202,7 @@ def test_s100_23_status_prints_the_sandbox_refusal_for_a_job_naming_the_key_with
     path = key_file(home / ".config" / "shipmill")
     gate_job(home, ["--refresh", KEY_FLAG, str(path)])
     config(root, "headless")
-    read = status.read_gate(REPO, root, home, "darwin", unloaded, no_app, os.getuid(), Untouched())
+    read = gate_at(REPO, root, home, "darwin", unloaded, no_app, os.getuid(), Untouched())
     assert read.credential is not None and read.credential.kind is Kind.API_KEY
     assert read.credential.token is None and read.credential.refused is not None
     shown = checked(facts(gate=read))

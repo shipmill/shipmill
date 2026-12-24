@@ -11,8 +11,11 @@ from pathlib import Path
 import pytest
 
 from shipmill import UVX, status
+from shipmill.commands.factory import config_of
+from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.domain.items.item import MergeState
 from shipmill.errors import ReleaseError
+from shipmill.forge.landing_branch import landing_branch
 from shipmill.gh_call import pause_seconds
 from shipmill.gitrepo import Git
 from shipmill.launchd import label
@@ -29,7 +32,6 @@ from shipmill.status import (
     Verdict,
     cli_update,
     parse_issues,
-    parse_rows,
     read_branch,
     read_main,
     read_pulls,
@@ -129,10 +131,9 @@ def test_s011_12_a_row_under_other_shows_its_fix_and_rows_read_the_fix_field() -
     printed = [
         {"state": "WORKTREE_STALE", "subject": "/w", "detail": "kept 9 days", "agent": False, "fix": "git -C /w log"},
         {"state": "BOT_OK", "subject": "rc", "detail": "", "agent": False, "fix": None},
-        {"state": "BOT_OK", "subject": "dev", "detail": "", "agent": False},
     ]
-    rows = parse_rows("".join(json.dumps(r) + "\n" for r in printed))
-    assert [r.fix for r in rows] == ["git -C /w log", None, None]
+    rows = [WatchRow.of(r) for r in printed]
+    assert [r.fix for r in rows] == ["git -C /w log", None]
     text = lines(facts(*rows))
     at = text.index("  other          WORKTREE_STALE /w kept 9 days")
     assert text[at + 1] == f"{FIX}git -C /w log"
@@ -357,7 +358,7 @@ def test_s009_17_694_the_repo_line_reads_the_policys_branch_not_an_older_github_
     _git("push", "-q", "origin", "master", cwd=work)
     _git("switch", "-q", "-c", "v1", cwd=work)
     (work / ".github").mkdir()
-    (work / ".github" / "shipmill.toml").write_text('branch = "v1"\n', encoding="utf-8")
+    (work / ".github" / "shipmill.toml").write_text('name = "demo"\nmode = "off"\nbranch = "v1"\n', encoding="utf-8")
     _git("add", ".github", cwd=work)
     _git("commit", "-q", "-m", "config", cwd=work)
     _git("push", "-q", "-u", "origin", "v1", cwd=work)
@@ -367,13 +368,15 @@ def test_s009_17_694_the_repo_line_reads_the_policys_branch_not_an_older_github_
     _git("reset", "-q", "--hard", "HEAD~1", cwd=work)  # local master behind origin's
     _git("switch", "-q", "v1", cwd=work)
     never = GhAnswers()
-    branch = status.landing_branch(REPO, work, never, never.pause)
+    branch = landing_branch(REPO, config_of(work).settings, never)
     assert (branch, never.ran) == ("v1", [])
     line = lines(facts(main=read_main(Git(work), branch), checkout=work))[1]
     assert line.startswith("  repo           in sync ") and "master" not in line
     gh = GhAnswers((0, "master\n", ""))
-    (work / ".github" / "shipmill.toml").write_text('name = "demo"\n', encoding="utf-8")  # no branch: GitHub's
-    assert status.landing_branch(REPO, work, gh, gh.pause) == "master"
+    (work / ".github" / "shipmill.toml").write_text(
+        'name = "demo"\nmode = "off"\n', encoding="utf-8"
+    )  # no branch: GitHub's
+    assert landing_branch(REPO, config_of(work).settings, gh) == "master"
     assert "fetch origin master:master" in lines(facts(main=read_main(Git(work), "master"), checkout=work))[1]
 
 

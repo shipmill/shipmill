@@ -12,14 +12,10 @@ watch's rows alone. It imports nothing of the gate, and reads no worktree (D-55,
 import argparse
 import dataclasses
 import datetime as dt
-import enum
 import importlib.metadata
 import json
 import os
-import plistlib
 import re
-import shlex
-import subprocess
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -30,14 +26,9 @@ from shipmill import cli_command, ops, policy
 from shipmill.agent_as_person import NAME as AGENT_AS_PERSON
 from shipmill.agent_as_person import Flagged
 from shipmill.agent_as_person import read as read_agent_as_person
-from shipmill.app import Identity, default_key
+from shipmill.app import Identity
 from shipmill.catch_up import Main as Main  # the gate's catch-up reads the branch the same way (#886)
 from shipmill.catch_up import read_main as read_main
-from shipmill.claude_auth import FIX as AUTH_FIX
-from shipmill.claude_auth import MISSING_FIX
-from shipmill.claude_token import FIX_SHAPE as TOKEN_FIX
-from shipmill.claude_token import HOST, Credential, KeySource, TokenFs, shown
-from shipmill.claude_token import REJECTED as TOKEN_REJECTED
 from shipmill.commands import arguments
 from shipmill.commands.state_triage import Asked as TriageAsked
 from shipmill.commands.state_triage import Triage
@@ -47,22 +38,10 @@ from shipmill.commands.state_watch import Config as WatchConfig
 from shipmill.commands.state_watch import Watched
 from shipmill.commands.state_watch import read as read_watch
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.gate.gate_records import (
-    ERROR,
-    NO_GITHUB_SHAPE,
-    Action,
-    LiveRunning,
-    PruneRecord,
-    TickRecord,
-    minutes_between,
-    refused_suffix,
-    upgrade_fix,
-)
-from shipmill.domain.gate.gate_records import HOLDS_ON_MAINTAINER as MAINTAINER_PART
 from shipmill.domain.gate.start_record import parse_start
 from shipmill.domain.gate.triage_line import TriageIssue, kept_of
 from shipmill.domain.gate.watch_row import WatchRow
-from shipmill.domain.grammar import LOGIN, RepoName
+from shipmill.domain.grammar import LOGIN
 from shipmill.domain.items import label as label_names
 from shipmill.domain.items import label_registry
 from shipmill.domain.items.holder import Holder
@@ -72,23 +51,68 @@ from shipmill.domain.items.label import Labels
 from shipmill.domain.items.triage_shown import TriageRow
 from shipmill.domain.items.triage_states import ISSUE_BUCKETS, issue_bucket
 from shipmill.domain.reference import ItemRef
-from shipmill.domain.release.version import Version
 from shipmill.forge import gh_call, person_reads
+from shipmill.forge.landing_branch import gh_read as gh_read
+from shipmill.forge.landing_branch import landing_branch
+from shipmill.forge.landing_branch import read_branch as read_branch
 from shipmill.forge.repo_gh import RepoGh
 from shipmill.gitrepo import Git
-from shipmill.launchd import label
+from shipmill.ops.host_checks import (
+    CANT,
+    CHECKOUT_MISSING,
+    checkout_state,
+    github,
+    headless_running,
+    item,
+    line_of,
+    said,
+    session_values,
+    with_fixes,
+)
+from shipmill.ops.host_checks import HOST_PREFLIGHT as HOST_PREFLIGHT
+from shipmill.ops.host_checks import Check as Check
+from shipmill.ops.host_checks import Detail as Detail
+from shipmill.ops.host_checks import GateState as GateState
+from shipmill.ops.host_checks import Reason as Reason
+from shipmill.ops.host_checks import Verdict as Verdict
+from shipmill.ops.host_checks import checkout_check as checkout_check
+from shipmill.ops.host_checks import cli_update as cli_update
+from shipmill.ops.host_checks import failed_check as failed_check
+from shipmill.ops.host_checks import gate_check as gate_check
+from shipmill.ops.host_checks import github_app_check as github_app_check
+from shipmill.ops.host_checks import guarded as guarded
+from shipmill.ops.host_checks import load_fix as load_fix
+from shipmill.ops.host_checks import prune_check as prune_check
+from shipmill.ops.host_checks import row_fix as row_fix
+from shipmill.ops.host_checks import sessions_check as sessions_check
+from shipmill.ops.host_checks import shipmill_check as shipmill_check
 from shipmill.plugin import GateCli
 from shipmill.policy import role_table
 from shipmill.policy.agents import MAINTAINER, AgentsConfig, Filler, Mode, RolesConfig
 from shipmill.policy.autonomy import Autonomy, AutonomyPolicy, EnvironmentName, Hold, Source, StageKind, StageLevel
+from shipmill.policy.gate_job import CHECK_FAILURES as CHECK_FAILURES
+from shipmill.policy.gate_job import Gate as Gate
+from shipmill.policy.gate_job import Job as Job
+from shipmill.policy.gate_job import JobFiles as JobFiles
+from shipmill.policy.gate_job import first_line as first_line
 from shipmill.policy.refused_key import RefusedKey
 from shipmill.policy.roles import GATE_MAINTAINER, LoginReader, ResolvedRole, resolve
 from shipmill.policy.table import CONFIG_PATH, raw
 from shipmill.store import checkout
-from shipmill.store.gate_records import PRUNE, TICK, load_prune, load_tick
-from shipmill.store.gates import app_login, for_mode, job_credential, job_key
+from shipmill.store.gate_job import DECISION as DECISION
+from shipmill.store.gate_job import (
+    gate_cli_of,
+    gate_of,
+    host_run,
+    with_tick,
+)
+from shipmill.store.gate_job import parse_job as parse_job
+from shipmill.store.gate_job import parse_waketime as parse_waketime
+from shipmill.store.gate_records import PRUNE, load_prune
+from shipmill.store.gates import app_login
 from shipmill.store.origin_head import state_folder
-from shipmill.upgrades import Offer, Proposals, offers, pending
+from shipmill.store.repo_checkout import repo_of, top_of
+from shipmill.upgrades import Offer, offers, pending
 
 NAME = "status"
 HELP = "say whether the factory works or is stuck, with a line per thing worth knowing (specs 008, 009)"
@@ -98,34 +122,7 @@ type Runner = gh_call.Execute
 
 Row = WatchRow  # the watch's row (spec 166 Part 5 step 7): status reads it in this process, never a line
 Issue = TriageIssue  # the triage line, under status's old name for it (#3178)
-NO_GITHUB_FIX = re.compile(NO_GITHUB_SHAPE)
 
-# the gate log's decision lines (QUIET, LAUNCH, ...), and the lines a failed tick leaves:
-# cli.run's "shipmill: <error>", uvx's "error: ...", or a traceback
-DECISION = re.compile(r"^[A-Z][A-Z_]*: ")
-FAILURE = re.compile(r"^(?:shipmill: |error: |Traceback )")
-# spec 113 (S-113-7): the UTC time `shipmill gate` starts each of its text lines with
-STAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00 ")
-UV_CAUSE = re.compile(r"^\s+Caused by: (.*)$")  # the chain uv prints under its `error:` line
-# #848: uv couldn't reach the index: its fetch failed on DNS or on the connection itself
-UV_OFFLINE = re.compile(r"^(?:dns error\b|client error \(Connect\)$)")
-# #2492: a PAUSED line of a preflight's pause of the host, as host_pause.PreflightPause.reason writes it
-# #2492's preflight pauses, and #2493's that a session's end writes
-HOST_PREFLIGHT = re.compile(
-    r"^PAUSED: (hooks_failed|claude_auth|github_auth|network|claude_refused): .*? reads GitHub until (.*)$"
-)
-# spec 100: the fixes the gate writes after "; fix: " for an API key file, as claude_token
-# writes them: KEY_REJECTED a key's authentication failure (key_rejected_fix: the preflight's,
-# a dead session's, an auth pause's), and KEY_FIX every CLAUDE_AUTH fix a key file brings
-KEY_REJECTED_SHAPE = r"the key in (?P<path>.+) was not accepted; create a Console API key and save it to (?P=path)"
-KEY_REJECTED = re.compile(KEY_REJECTED_SHAPE)
-KEY_FIX = re.compile(
-    rf"(?:{KEY_REJECTED_SHAPE}|create a Console API key and save it to .+"
-    r"|chown \d+ .+, or save a new Console API key there|create .+, or drop --anthropic-api-key"
-    r"|pass that file with --claude-token instead, or create a Console API key and save it to .+"
-    r'|set \[agents\] mode = "headless", or drop --anthropic-api-key'
-    r"|reinstall the job with shipmill launchd \S+ --sandbox --anthropic-api-key .+)"  # S-100-21
-)
 NEVER_EXITED = "(never exited)"  # launchctl's last exit code before a job's first run
 
 # watch_state.py's rows by the verdict they bring (S-009-2, S-009-5)
@@ -156,8 +153,6 @@ MILESTONE_OVERTAKEN = "MILESTONE_OVERTAKEN"
 MILESTONE_RELEASED = "MILESTONE_RELEASED"
 MILESTONE_MISSING = "MILESTONE_MISSING"
 PRS_PARKED = "PRS_PARKED"  # #853: a person's open pull requests, each waiting on its assignees
-# #1155: a gate job on this host whose WorkingDirectory is gone, from watch_state.py's sessions section
-CHECKOUT_MISSING = "GATE_CHECKOUT_MISSING"
 # spec 070: an accepted opportunity's class of service that waits on the maintainer's choice
 CLASS_ROWS = ("CLASS_CONFLICT", "FIXED_DATE_AT_RISK", "FIXED_DATE_NO_DATE")
 # spec 074: the accepted opportunities the spec gate owes, and the requests triage handed to
@@ -274,37 +269,6 @@ MAINTAINER_LABELS = frozenset({label_names.HUMAN, label_names.ROLE + MAINTAINER}
 MERGE_FIX = f'merge each pull request named once you have read it, or set land = "act" in [autonomy] in {CONFIG_PATH}'
 
 
-def said(r: Row) -> str:
-    """A row in its own words, `<state> <subject>: <detail>`, as a reason and a line name it"""
-    return f"{r.state} {r.subject}: {r.detail}"
-
-
-class Verdict(enum.IntEnum):
-    """Ordered from best to worst; the report shows the worst that applies"""
-
-    IDLE = 0
-    WORKING = 1
-    WAITS = 2
-    STUCK = 3
-
-    @property
-    def text(self) -> str:
-        return "WAITS ON YOU" if self is Verdict.WAITS else self.name
-
-
-@dataclass(frozen=True, slots=True)
-class Reason:
-    """A STUCK or WAITS ON YOU reason: what is wrong, and the fix that clears it, an exact
-    command or the decision to make, built from trusted values only (S-011-12)"""
-
-    text: str
-    fix: str
-
-    def __post_init__(self) -> None:
-        if not self.fix.strip():
-            raise ValueError(f"a reason without a fix: {self.text}")
-
-
 @dataclass(frozen=True, slots=True)
 class Pull:
     """An open pull request; merge is GitHub's mergeStateStatus (spec 166 Part 5 step 10: the
@@ -337,63 +301,6 @@ class Described:
         if self.tag is None:
             return "no release yet"
         return f"at {self.tag}" if not self.past else f"at {self.tag} +{self.past}"
-
-
-@dataclass(frozen=True, slots=True)
-class JobFiles:
-    """Where the gate's launchd job lives, for the fixes that name it: its plist, its log
-    (None without a StandardOutPath), and the uid whose gui domain runs it"""
-
-    plist: Path
-    log: Path | None
-    uid: int
-
-
-@dataclass(frozen=True, slots=True)
-class Job:
-    """The gate's launchd job, as its plist, `launchctl print`, and its log show it"""
-
-    interval: dt.timedelta | None
-    loaded: bool
-    running: bool
-    last_exit: str | None
-    last_run: dt.datetime | None  # the log's modification time; None without a log
-    last: str | None  # the log's last decision line, or the failure after it
-    failed: bool  # last is a failed tick's line
-    files: JobFiles
-    offline: bool = False  # #848: last is uv's `error:` line for a fetch the network refused
-
-
-@dataclass(frozen=True, slots=True)
-class Gate:
-    """What drives the agents: [agents], the job on this host, and the App check's answer"""
-
-    agents: AgentsConfig | None  # None: the config has no [agents]
-    mode_set: bool  # [agents] names mode (D-20)
-    launchd: bool  # this host runs launchd (a Mac)
-    job: Job | None  # None: no launchd job for the repo (or no launchd)
-    woke: dt.datetime | None  # when this host last woke from sleep; launchd skips the ticks it slept through
-    app: Identity | None  # the App check's identity, with [agents] app_id
-    app_error: str | None  # the App check's error, when it failed
-    app_key: Path | None  # the key the App check would use, when it isn't on this host
-    cli: GateCli | None = None  # the version the gate last ran as, with its fix (S-031-17); None: none recorded
-    credential: Credential | None = None  # what its sessions authenticate with (spec 035); None: not read
-    home: Path | None = None  # the user's home, where status shortens a path to ~/...
-    job_error: str | None = None  # spec 044: the launchd job's read failed, the gate check's error
-    cli_error: str | None = None  # spec 044: the gate's own CLI's read failed, the shipmill check's error
-    prune: PruneRecord | None = None  # the gate's last prune, from prune.json (spec 045); None: none recorded
-    prune_error: str | None = None  # spec 045: prune.json's read failed, the prune check's error
-    sessions_error: str | None = None  # #745: watch_state.py --host sessions failed, the sessions check's error
-    shipmill_error: str | None = None  # #745: watch_state.py --host shipmill failed, the shipmill check's error
-    tick: TickRecord | None = None  # the gate's last real tick, from tick.json (spec 048); None: none recorded
-    tick_error: str | None = None  # spec 048: tick.json's read failed, the gate check's error
-    upgrades: Proposals | None = None  # the last sweep's config-upgrade proposal, from sweep.json (spec 047)
-    sweep_error: str | None = None  # spec 047: sweep.json's read failed, the gate check's error
-
-    @property
-    def login(self) -> str | None:
-        """The App bot's login: whose needs-decision questions are the gate's (spec 005)"""
-        return None if self.app is None else self.app.login
 
 
 @dataclass(frozen=True, slots=True)
@@ -438,61 +345,6 @@ class Report:
 # -- reading -------------------------------------------------------------------------------
 
 
-def parse_job(
-    plist: dict[str, object], printed: str | None, log: str | None, written: dt.datetime | None, files: JobFiles
-) -> Job:
-    """printed is `launchctl print`'s output (None when the job isn't loaded); log is the log's
-    text and written its modification time (both None without a log)"""
-    interval = plist.get("StartInterval")
-    state = re.search(r"^\tstate = (.+)$", printed or "", re.MULTILINE)
-    code = re.search(r"^\tlast exit code = (.+)$", printed or "", re.MULTILINE)
-    last, traceback = None, False
-    causes: list[str] | None = None  # an `error:` line's `Caused by:` chain, as uv prints it
-    for stamped in (log or "").splitlines():
-        line = STAMP.sub("", stamped, count=1)  # spec 113: a gate line's time, which no reader matches on
-        if DECISION.match(line) or FAILURE.match(line):
-            last, traceback = line, line.startswith("Traceback ")
-            causes = [line.removeprefix("error: ")] if line.startswith("error: ") else None
-        elif causes is not None and (cause := UV_CAUSE.match(line)):
-            causes.append(cause.group(1))
-        elif traceback and line.strip() and not line[0].isspace():
-            last = line  # a traceback's last unindented line is its error
-        elif line.strip() and not line[0].isspace():
-            causes = None  # the chain ended: whatever printed this line came after uv
-    return Job(
-        interval=dt.timedelta(seconds=interval) if isinstance(interval, int) else None,
-        loaded=printed is not None,
-        running=state is not None and state.group(1).strip() == "running",
-        last_exit=code.group(1).strip() if code else None,
-        last_run=written,
-        last=last,
-        failed=traceback or (last is not None and FAILURE.match(last) is not None),
-        files=files,
-        offline=causes is not None and uv_offline(causes),
-    )
-
-
-def uv_offline(causes: Sequence[str]) -> bool:
-    """#848: uv's error chain says it couldn't fetch from the index for want of a network:
-    `Failed to fetch: <url>` caused by a DNS or a connect error, never an HTTP status"""
-    return any(c.startswith("Failed to fetch: ") for c in causes) and any(UV_OFFLINE.match(c) for c in causes)
-
-
-def parse_waketime(text: str) -> dt.datetime | None:
-    """`sysctl -n kern.waketime`: "{ sec = N, usec = M } <date>"; sec 0 before any sleep"""
-    found = re.match(r"^\{ sec = (\d+), usec = \d+ \}", text.strip())
-    if found is None:
-        raise ShipmillError(f"sysctl kern.waketime printed {text.strip()!r}")
-    sec = int(found.group(1))
-    return dt.datetime.fromtimestamp(sec, tz=dt.UTC) if sec else None
-
-
-def _checked(proc: subprocess.CompletedProcess[str], what: str) -> str:
-    if proc.returncode != 0:
-        raise ShipmillError(f"{what} failed (exit {proc.returncode}): {proc.stderr.strip()[-500:]}")
-    return proc.stdout
-
-
 def maintainer_of(roles: Sequence[ResolvedRole]) -> tuple[Filler, ...]:
     """S-094-4: who fills spec 036's maintainer role among the resolved roles, which
     roles.resolve always gives first; none when the roles name no maintainer"""
@@ -514,12 +366,6 @@ def cross_repo(raw: Mapping[str, Any]) -> bool:
     if not isinstance(found, bool):
         raise ShipmillError(f"gh pr list gave #{raw['number']} an isCrossRepository that is no boolean: {found!r}")
     return found
-
-
-def gh_read(cmd: list[str], run: Runner | None, what: str, pause: Callable[[float], None] | None = None) -> str:
-    """A gh read's output through gh_call, which runs it once more when it fails on a transient
-    error (S-011-11), a failure named with its stderr; run stands in for the call (a test's)"""
-    return _checked(gh_call.run(cmd, execute=run, pause=pause), what)
 
 
 def merge_state(raw: Mapping[str, Any]) -> MergeState:
@@ -557,21 +403,6 @@ def read_pulls(repo: str, run: Runner | None = None, pause: Callable[[float], No
             )
         )
     return pulls
-
-
-def read_branch(repo: str, run: Runner | None = None, pause: Callable[[float], None] | None = None) -> str:
-    cmd = ["gh", "repo", "view", repo, "--json", "defaultBranchRef", "-q", ".defaultBranchRef.name"]
-    branch = gh_read(cmd, run, "gh repo view", pause).strip()
-    if not branch:
-        raise ShipmillError(f"gh repo view {repo} named no default branch")
-    return branch
-
-
-def landing_branch(repo: str, settings: policy.Settings | None, run: Runner | None = None) -> str:
-    """The branch releases land on, which the repo line reads: the config's `branch`, as the
-    watch fetches it, else GitHub's default branch, read only then (#694)"""
-    branch = None if settings is None else settings.set_branch
-    return branch if branch is not None else read_branch(repo, run)
 
 
 @dataclass(frozen=True, slots=True)
@@ -710,122 +541,11 @@ def describe(git: Git, rev: str) -> Described:
     return Described(tag, int(past))
 
 
-def _plist_path(repo: str, home: Path) -> Path:
-    return home / "Library" / "LaunchAgents" / f"{label(repo)}.plist"
-
-
-def launchctl_printed(repo: str, uid: int, run: Runner) -> str | None:
-    """`launchctl print` of the repo's gate job: its output, or None when the job isn't loaded"""
-    proc = run(["launchctl", "print", f"gui/{uid}/{label(repo)}"])
-    return proc.stdout if proc.returncode == 0 else None
-
-
-def load_fix(uid: int, plist: Path) -> str:
-    """The command that loads an installed gate job"""
-    return f"launchctl bootstrap gui/{uid} {shlex.quote(str(plist))}"
-
-
-def _plist(path: Path) -> dict[str, object]:
-    with path.open("rb") as handle:
-        plist = plistlib.load(handle)
-    if not isinstance(plist, dict):
-        raise ShipmillError(f"{path} is not a launchd job")
-    return plist
-
-
-def gate_of(
-    repo: str,
-    agents: AgentsConfig | None,
-    mode_set: bool,
-    home: Path,
-    platform: str,
-    run: Runner,
-    app: Callable[[int, Path], Identity] | None,
-    uid: int,
-    fs: TokenFs = HOST,
-) -> Gate:
-    """The gate of [agents] (None: the config has none), mode_set whether it names mode (D-20); on a
-    Mac, the gate's launchd job, its log, and the last wake; with an app_id, the App check, with the
-    key the job passes the gate (`--app-key`), else the App's default key, unless that key isn't on
-    this host; app None runs no App check, as `shipmill factory --only gate` reads nothing of GitHub
-    (#2592). With [agents], the credential file the gate would read: the job's --anthropic-api-key
-    (spec 100), refused as the tick refuses it on an interactive gate or, unopened, on a job without
-    --sandbox (S-100-23), else its --claude-token, else the default token file (spec 035), read with
-    fs as the gate's user, uid"""
-    launchd = platform == "darwin"
-    job, key, woke = None, None, None
-    job_args: list[str] | None = None
-    job_error = None
-    plist_path = _plist_path(repo, home)
-    if agents is not None and launchd and plist_path.is_file():
-        try:  # spec 044: a job that can't be read is the gate check's error, never the report's end
-            plist = _plist(plist_path)
-            key = job_key(plist)
-            found_args = plist.get("ProgramArguments")
-            job_args = [str(a) for a in found_args] if isinstance(found_args, list) else None
-            printed = launchctl_printed(repo, uid, run)
-            log_path = plist.get("StandardOutPath")
-            log = Path(log_path) if isinstance(log_path, str) else None
-            files = JobFiles(plist_path, log, uid)
-            if log is not None and log.is_file():
-                written = dt.datetime.fromtimestamp(log.stat().st_mtime, tz=dt.UTC)
-                job = parse_job(plist, printed, log.read_text(errors="replace"), written, files)
-            else:
-                job = parse_job(plist, printed, None, None, files)
-            woke = parse_waketime(_checked(run(["sysctl", "-n", "kern.waketime"]), "sysctl kern.waketime"))
-        except CHECK_FAILURES as exc:
-            job, key, job_args, woke, job_error = None, None, None, None, first_line(exc)
-    identity, error, absent = None, None, None
-    if app is not None and agents is not None and agents.app_id is not None:
-        path = key if key is not None else default_key(agents.app_id, home)
-        if not path.is_file():
-            absent = path
-        else:
-            try:
-                identity = app(agents.app_id, path)
-            except ShipmillError as exc:  # the check's failure is the report's finding (S-009-4)
-                error = str(exc)
-    credential = None if agents is None else for_mode(job_credential(job_args, home, repo, fs, uid), agents.mode)
-    return Gate(
-        agents,
-        mode_set,
-        launchd,
-        job,
-        woke,
-        identity,
-        error,
-        absent,
-        credential=credential,
-        home=home,
-        job_error=job_error,
-    )
-
-
 # -- the report ----------------------------------------------------------------------------
-
-WIDTH = 14  # the widest label, "needs decision"
-
-
-def ago(span: dt.timedelta) -> str:
-    minutes = int(span.total_seconds() // 60)
-    if minutes < 60:
-        return f"{max(minutes, 0)} min"
-    if minutes < 48 * 60:
-        return f"{minutes // 60} h"
-    return f"{minutes // (24 * 60)} days"
 
 
 def numbers(found: Sequence[int]) -> str:
     return " ".join(f"#{n}" for n in found) or "none"
-
-
-def github(repo: str) -> str:
-    return f"https://github.com/{repo}"
-
-
-def item(repo: str, number: int, pull: bool) -> str:
-    """An issue or pull request as its number and its own link, never a search (S-009-18)"""
-    return f"#{number} {github(repo)}/{'pull' if pull else 'issues'}/{number}"
 
 
 def _row_numbers(rows: Sequence[Row], state: str) -> list[int]:
@@ -1014,301 +734,6 @@ def questions_room(facts: Facts) -> QuestionsRoom | None:
     return QuestionsRoom(agents.questions, len(set(_row_numbers(facts.rows, "NEEDS_DECISION"))))
 
 
-@dataclass(frozen=True, slots=True)
-class JobProblem:
-    """Something wrong with, or waiting at, the gate's launchd job: the verdict it brings
-    (None: the row behind it brings its own), its reason, and how the gate line shows it in
-    place of OK (S-009-20), with the fix for it (S-011-14), None on a HELD line"""
-
-    verdict: Verdict | None
-    reason: str
-    shown: str
-    fix: str | None
-    stalled: bool = False  # #2592: the gate isn't moving (a STALLED tick, a stale job), its state's `stalled`
-
-
-class GateState(enum.StrEnum):
-    """#2592: the gate check's `state` in factory's --json, from the facts job_problems reads"""
-
-    ON = "on"  # a loaded job none of whose problems brings a verdict
-    OFF = "off"  # a job installed but not loaded
-    MISSING = "missing"  # no launchd job for the repo on this Mac
-    FAILING = "failing"  # a loaded job whose first problem with a verdict isn't a stall
-    STALLED = "stalled"  # a loaded job whose first problem with a verdict is a stall
-
-
-def job_state(job: Job, problems: Sequence[JobProblem]) -> GateState:
-    """#2592: the job's state; the first problem with a verdict decides, in the gate line's order
-    (the tick's own cause first, S-048-13)"""
-    if not job.loaded:
-        return GateState.OFF
-    for p in problems:
-        if p.verdict is not None:
-            return GateState.STALLED if p.stalled else GateState.FAILING
-    return GateState.ON
-
-
-def _log_fix(job: Job, repo: str) -> str:
-    """Where a failed run or tick left its error: the log, else launchd's own record"""
-    if job.files.log is None:
-        return f"launchctl print gui/{job.files.uid}/{label(repo)}"
-    return f"tail -n 50 {shlex.quote(str(job.files.log))}"
-
-
-FAILING_EXIT = 2  # a failing tick's exit code (spec 048, cli._gate_exit)
-# spec 048: a failing tick's decisions that wait on the maintainer; ERROR, a ReleaseError, is STUCK
-TICK_WAITS = frozenset({Action.CLAUDE_AUTH.value, Action.GITHUB_AUTH.value, Action.HOOKS_FAILED.value})
-# #2602: an UNCHANGED walk's part naming what each hand waits on when every one holds on the maintainer
-HOLDS_ON_MAINTAINER = re.compile(rf"; ({re.escape(MAINTAINER_PART)}: [^;]+)")
-
-
-def current_tick(record: TickRecord | None, job: Job) -> TickRecord | None:
-    """S-048-12: tick.json when it is the tick behind the log's last decision or failure line,
-    else None. parse_job drops the UTC time a line starts with (spec 113), so the record is
-    current when that line is its own: `<action>: <reason>` for a decision, `shipmill: <reason>`
-    for ERROR. A later tick that
-    wrote none (a shipmill before spec 048, or a crash, S-048-10) left another line, so the
-    record is older than it and the log reads as spec 009 does. A reason with a newline in it
-    (GitHub's answer body in GITHUB_AUTH's) is printed over several lines, the first of which is
-    the log's decision line. A decision line ends with the record's refused keys (S-052-10)"""
-    if record is None or job.last is None:
-        return None
-    own = f"shipmill: {record.reason}" if record.action == ERROR else f"{record.action}: {record.reason}"
-    first, newline, _ = own.partition("\n")
-    if newline:
-        return record if job.last == first else None
-    last = job.last.removesuffix(refused_suffix(record.refused)) if record.refused else job.last
-    return record if last == own or last.startswith(f"{own} as ") else None
-
-
-def _without_fix(reason: str, fix: str | None) -> str:
-    """A decision's reason without the `; fix: <fix>` it ends with, which the line shows after it"""
-    end = f"; fix: {fix}"
-    return reason.removesuffix(end) if fix is not None else reason
-
-
-def running_shown(record: TickRecord, now: dt.datetime) -> str | None:
-    """Spec 048: a RUNNING tick's session as the gate line names it, `running: <item>, <ran
-    for>, log grew <ago>` (headless) or without the log (interactive), aged from the tick to
-    now; a session the gate didn't launch by its id. None without the record's session"""
-    found = record.running
-    if found is None:
-        return None
-    if found.minutes is None:
-        return f"running: session {found.session}"
-    since = minutes_between(record.at, now)
-    parts = [found.item or "item not recorded", f"{found.minutes + since} min"]
-    if found.log_grew is not None:
-        parts.append(f"log grew {found.log_grew + since} min ago")
-    return f"running: {', '.join(parts)}"
-
-
-def tick_problem(record: TickRecord, job: Job, repo: str, now: dt.datetime) -> JobProblem | None:
-    """Spec 048: the current tick.json's own line on the gate line. A failing tick's cause, `failing
-    since <since> (<count> ticks): <action>: <reason>` with the record's fix (S-048-11),
-    waiting on the maintainer for CLAUDE_AUTH, GITHUB_AUTH, and HOOKS_FAILED and STUCK for
-    ERROR (S-048-13); STALLED's line, STUCK, its fix the one its reason ends with; RUNNING's
-    session, no problem; QUIET's in-flight part, the gate's own line for it aged to now, no
-    problem (S-048-26). None for any other tick"""
-    if record.failing is not None:
-        since = record.failing.since.isoformat(timespec="minutes")
-        reason = _without_fix(record.reason, record.fix).partition("\n")[0]  # the line the log holds
-        cause = f"{record.action}: {reason}"
-        shown = f"failing since {since} ({record.failing.count} ticks): {cause}"
-        verdict = Verdict.WAITS if record.action in TICK_WAITS else Verdict.STUCK
-        return JobProblem(verdict, f"the gate: {shown}", shown, record.fix or _log_fix(job, repo))
-    if record.action == Action.STALLED.value:
-        line, _, fix = record.reason.rpartition("; fix: ")
-        shown = f"stalled: {line or record.reason}"
-        fix = fix if line else _log_fix(job, repo)
-        return JobProblem(Verdict.STUCK, f"the gate: {shown}", shown, fix, stalled=True)
-    if record.action == Action.RUNNING.value and (running := running_shown(record, now)) is not None:
-        return JobProblem(None, "", running, None)
-    if record.action == Action.QUIET.value and record.in_flight is not None:
-        return JobProblem(None, "", f"quiet: {record.in_flight.line(now)}", None)
-    return None
-
-
-def offline_shown(job: Job, now: dt.datetime) -> str:
-    """#848: the gate line for a run whose uvx couldn't reach the index, with when launchd runs
-    it next, as far as the job's interval and the log's last write tell"""
-    if job.interval is None or job.last_run is None:
-        return "offline at last tick"
-    due = job.last_run + job.interval
-    return f"offline at last tick, next in {ago(due - now)}" if due > now else "offline at last tick, next run due now"
-
-
-def job_problems(gate: Gate, job: Job, repo: str, now: dt.datetime) -> list[JobProblem]:
-    if not job.loaded:
-        load = load_fix(job.files.uid, job.files.plist)
-        return [JobProblem(Verdict.STUCK, "the gate's launchd job is installed but not loaded", "not loaded", load)]
-    found = []
-    record = current_tick(gate.tick, job)
-    ticked = None if record is None else tick_problem(record, job, repo, now)
-    if ticked is not None:  # S-048-13: the tick's own cause comes first
-        found.append(ticked)
-    failing = record is not None and record.failing is not None
-    code = re.match(r"^-?\d+", job.last_exit or "")  # launchctl may add a name: "78: EX_CONFIG"
-    exited = code is not None and int(code.group()) != 0
-    offline = exited and job.offline  # #848: uvx found no network, so shipmill never started
-    # S-048-11: a failing tick's exit 2 is the cause above, shown once
-    if exited and code is not None and not offline and not (failing and int(code.group()) == FAILING_EXIT):
-        reason = f"the gate's last run exited {job.last_exit}"
-        found.append(JobProblem(Verdict.STUCK, reason, f"failed: exit {job.last_exit}", _log_fix(job, repo)))
-    if job.interval is not None and job.last_run is not None and not job.running:
-        since = max(job.last_run, gate.woke) if gate.woke is not None else job.last_run
-        if now - since > 2 * job.interval:
-            age = ago(now - job.last_run)
-            reason = f"the gate last ran {age} ago, every {ago(job.interval)}"
-            kick = f"launchctl kickstart gui/{job.files.uid}/{label(repo)}"
-            found.append(JobProblem(Verdict.STUCK, reason, f"stale: last run {age} ago", kick, stalled=True))
-    if ticked is not None:  # the record shows the log's last line, its own, with its cause and fix
-        return found
-    last = job.last or ""
-    if offline:  # transient: the next run retries by itself, and stale fires if it never comes
-        kick = f"launchctl kickstart gui/{job.files.uid}/{label(repo)}"
-        found.append(JobProblem(None, "", offline_shown(job, now), kick))
-    elif job.failed:
-        found.append(
-            JobProblem(Verdict.STUCK, f"the gate's last tick failed: {last}", f"failed: {last}", _log_fix(job, repo))
-        )
-    elif last.startswith("UNCHANGED") and (holds := HOLDS_ON_MAINTAINER.search(last)) is not None:
-        found.append(JobProblem(None, "", holds.group(1), None))  # #2602: read as a QUIET tick, no session to read
-    elif last.startswith("UNCHANGED"):
-        when = re.search(r"retried after (\S+)", last)
-        retry = when.group(1) if when else last
-        shown = f"cooldown: same findings, retry {retry}"
-        session = re.search(r"session ([\w-]+)", last)
-        read = f"claude --resume {session.group(1)}" if session else _log_fix(job, repo)
-        after = f"after session {session.group(1)}" if session else "after the last session"
-        fix = f"the same findings came back {after}: read it ({read}), or wait for the retry"
-        reason = f"the gate found the same work and won't retry yet: {last}"
-        found.append(JobProblem(Verdict.STUCK, reason, shown, fix))
-    elif last.startswith("WAITING"):
-        attach = re.search(r"claude attach [\w-]+", last)
-        shown = f"waiting on you: {attach.group() if attach else last}"
-        found.append(
-            JobProblem(Verdict.WAITS, f"the gate: {last}", shown, attach.group() if attach else _log_fix(job, repo))
-        )
-    elif last.startswith("HOOKS_FAILED"):  # spec 026: no headless session starts until the hooks' self-test passes
-        fix = last.partition("until the self-test passes: ")[2] or _log_fix(job, repo)
-        found.append(JobProblem(Verdict.WAITS, f"the gate: {last}", "paused: the hooks' self-test failed", fix))
-    elif last.startswith("CLAUDE_AUTH"):  # #500: no session starts until Claude Code can authenticate
-        shown = "paused: Claude Code can't authenticate"
-        named = last.rpartition("; fix: ")[2]  # spec 035, spec 100: a token or key file's fix names the file
-        passed = named == MISSING_FIX or TOKEN_FIX.fullmatch(named) or KEY_FIX.fullmatch(named)
-        fix = named if passed else AUTH_FIX
-        found.append(JobProblem(Verdict.WAITS, f"the gate: {last}", shown, fix))
-    elif last.startswith("PAUSED: auth"):  # spec 089: a refused credential starts no session until a person acts
-        named = last.rpartition("; fix: ")[2]  # the gate writes its fix last
-        passed = named == AUTH_FIX or TOKEN_REJECTED.fullmatch(named) or KEY_REJECTED.fullmatch(named)
-        fix = named if passed else AUTH_FIX
-        found.append(
-            JobProblem(Verdict.WAITS, f"the gate: {last}", "paused: Claude Code's credential was refused", fix)
-        )
-    elif last.startswith("PAUSED: disk"):  # spec 095: a full disk starts no session until space is back
-        named = last.rpartition("; fix: ")[2]  # the gate writes its fix last
-        found.append(
-            JobProblem(Verdict.WAITS, f"the gate: {last}", "paused: the disk is full", named or _log_fix(job, repo))
-        )
-    elif shown_preflight := HOST_PREFLIGHT.match(last):  # #2492: a preflight's pause of the host
-        lifts = shown_preflight.group(2).rpartition("; fix: ")[0] or shown_preflight.group(2)
-        named = last.rpartition("; fix: ")[2]  # the gate writes its fix last
-        shown = f"paused on this host by {shown_preflight.group(1)} until {lifts}"
-        found.append(JobProblem(Verdict.WAITS, f"the gate: {last}", shown, named or _log_fix(job, repo)))
-    elif last.startswith("SESSION_DEAD"):  # #500: the gate's sessions end right after they start
-        named = last.rpartition("; fix: ")[2]  # the gate writes its fix last, after the log's line
-        gates = (
-            named == AUTH_FIX
-            or TOKEN_REJECTED.fullmatch(named)  # spec 035: a token's authentication failure
-            or KEY_REJECTED.fullmatch(named)  # S-100-12: a key's
-            or re.fullmatch(r"tail -n 20 \S+\.log|claude logs [\w-]+", named)
-            or NO_GITHUB_FIX.fullmatch(named)  # S-095-9: the gate's allowlist, sandbox, or token
-        )
-        fix = named if gates else _log_fix(job, repo)  # claude logs: an interactive session leaves no log
-        shown = "sessions never reach GitHub" if NO_GITHUB_FIX.fullmatch(named) else "sessions end dead"
-        found.append(JobProblem(Verdict.STUCK, f"the gate: {last}", shown, fix))
-    elif last.startswith("HELD"):  # the HOLD row brings the verdict, its own line, and the fix
-        held = [item(repo, int(n), False) for n in re.findall(r"#(\d+)", last.partition(": no session")[0])]
-        found.append(JobProblem(None, "", f"held by {', '.join(held) or last}", None))
-    return found
-
-
-def app_fix(gate: Gate, repo: str, command: str) -> str | None:
-    """S-011-14: a failed App check's fix checks the App's install; with no App, D-19's
-    setup step; None when the App is fine, or can't be checked here"""
-    if gate.agents is None:
-        return None
-    if gate.agents.app_id is None:
-        return f"{command} app-create, then set app_id under [agents] in {CONFIG_PATH} (shipmill-setup's App step)"
-    if gate.app_error is not None:
-        return f"{command} app-install {repo}"
-    return None
-
-
-def no_job_fix(repo: str, command: str) -> str:
-    return f"{command} launchd {repo}"
-
-
-def launchd_reasons(gate: Gate, repo: str, now: dt.datetime, command: str) -> tuple[list[Reason], list[Reason]]:
-    """The gate's launchd job's stuck reasons and its waits-on-you reasons (S-009-3, S-009-5)"""
-    stuck: list[Reason] = []
-    yours: list[Reason] = []
-    if gate.agents is None or not gate.launchd:
-        return stuck, yours
-    if gate.job is None:  # another host may run it: the report reads only this one
-        launch = no_job_fix(repo, command)
-        yours.append(Reason(f"no launchd job runs the gate on this host: {launch}", launch))
-        return stuck, yours
-    for p in job_problems(gate, gate.job, repo, now):
-        if p.verdict is None:
-            continue
-        if p.fix is None:
-            raise ValueError(f"the gate problem {p.reason!r} has no fix")
-        (stuck if p.verdict is Verdict.STUCK else yours).append(Reason(p.reason, p.fix))
-    return stuck, yours
-
-
-def latest_shipmill(rows: Sequence[Row]) -> tuple[str | None, str]:
-    """shipmill's latest release and the plugin installs, from the SHIPMILL_VERSION row"""
-    for r in rows:
-        if r.state == "SHIPMILL_VERSION":
-            found = re.match(r"^latest (\S+); plugin: (.*)$", r.detail)
-            if found is None:
-                raise ShipmillError(f"watch_state.py's SHIPMILL_VERSION row is unreadable: {r.detail!r}")
-            plugin = re.sub(r" \([^)]*\)", "", found.group(2))  # the project folders, for one line
-            return found.group(1), plugin
-    return None, "not read"
-
-
-def cli_outdated(cli: str, latest: str | None) -> bool:
-    return latest is not None and Version.parse(cli) < Version.of_tag(latest)
-
-
-def cli_update(command: str) -> str:
-    """S-011-15: the update for the form installed (#238): a `uv tool install` puts a bare
-    `shipmill` on PATH (cli_command()); without one, the uvx form runs, so install it"""
-    return "uv tool upgrade shipmill" if command == "shipmill" else "uv tool install shipmill"
-
-
-def row_fix(repo: str, r: Row) -> str:
-    """The fix of a row that is a reason: watch_state.py's own (spec 011's `fix`), or from a
-    watch_state.py without the field, the fix a SHIPMILL_OUTDATED detail carries, else the
-    watch, whose report gives each row's repair"""
-    if r.fix is not None:
-        return r.fix
-    if r.state == "SHIPMILL_OUTDATED" and "; " in r.detail:
-        return r.detail.partition("; ")[2]
-    return f"/shipmill:github-ship-watch {repo}"
-
-
-def headless_running(gate: Gate) -> str | None:
-    """The gate's last decision when it says its session runs: a headless one isn't in
-    `claude agents` (D-17)"""
-    last = None if gate.job is None else gate.job.last
-    return last if last is not None and last.startswith(("RUNNING", "LAUNCH")) else None
-
-
 def verdict(facts: Facts) -> tuple[Verdict, list[Reason], list[str]]:
     """The worst verdict that applies with every reason for it, worst first, each with its
     fix (S-011-12); for WORKING or IDLE, what is going on instead"""
@@ -1348,13 +773,9 @@ def verdict(facts: Facts) -> tuple[Verdict, list[Reason], list[str]]:
     return Verdict.IDLE, [], ["nothing to do"]
 
 
-def _line(label_: str, value: str) -> str:
-    return f"  {label_:<{WIDTH}} {value}"
-
-
 def _group(label_: str, values: Sequence[str]) -> list[str]:
     """One value per line, the label on the first; nothing when there are none (S-009-23)"""
-    return [_line(label_ if i == 0 else "", v) for i, v in enumerate(values)]
+    return [line_of(label_ if i == 0 else "", v) for i, v in enumerate(values)]
 
 
 def _fixed(label_: str, values: Sequence[tuple[str, str | None]]) -> list[str]:
@@ -1363,16 +784,11 @@ def _fixed(label_: str, values: Sequence[tuple[str, str | None]]) -> list[str]:
     already says it (S-011-12)"""
     lines = []
     for i, (value, fix) in enumerate(values):
-        lines.append(_line(label_ if i == 0 else "", value))
+        lines.append(line_of(label_ if i == 0 else "", value))
         shared = i + 1 < len(values) and values[i + 1][1] == fix
         if fix is not None and not shared and fix not in lines[-1]:
-            lines.append(_line("", f"fix: {fix}"))
+            lines.append(line_of("", f"fix: {fix}"))
     return lines
-
-
-def _after(line: str, fixes: Sequence[str]) -> list[str]:
-    """A line and the fixes of what it clears, each once, but none the line already says"""
-    return [line, *(_line("", f"fix: {f}") for f in dict.fromkeys(fixes) if f not in line)]
 
 
 def reason_fix(repo: str, r: Row) -> str | None:
@@ -1385,22 +801,7 @@ def repo_lines(facts: Facts) -> list[str]:
     """S-009-17: the default branch against GitHub's, its version, and the release's state,
     then the fix of each release problem that is a reason"""
     fixes = [f for r in facts.rows if r.state in RELEASE_PROBLEMS if (f := reason_fix(facts.repo, r)) is not None]
-    return _after(repo_line(facts), fixes)
-
-
-def checkout_state(m: Main, checkout: Path) -> str:
-    """The local branch releases land on against GitHub's, as the repo line and the checkout
-    check read it"""
-    if m.local is None:
-        return f"no local {m.branch}"
-    if m.ahead and m.behind:
-        return f"diverged ({m.ahead} ahead, {m.behind} behind)"
-    if m.behind:  # S-011-16: the pull names the checkout, so it works from any folder (D-23)
-        at = shlex.quote(str(checkout))
-        # off the branch, a pull would pull the branch checked out: fast-forward the default one
-        catch_up = "pull --ff-only" if m.checked_out else f"fetch origin {shlex.quote(f'{m.branch}:{m.branch}')}"
-        return f"{m.behind} behind: git -C {at} {catch_up}"
-    return f"{m.ahead} ahead" if m.ahead else "in sync"
+    return with_fixes(repo_line(facts), fixes)
 
 
 def repo_line(facts: Facts) -> str:
@@ -1412,7 +813,7 @@ def repo_line(facts: Facts) -> str:
             run = re.search(r"https://\S+", r.detail) if r.state == "BOT_FAILED" else None
             problems.append(f"{r.state} {run.group() if run else r.subject}")
     at = f" {facts.version.text()}" if facts.version.tag is not None else f", {facts.version.text()}"
-    return _line("repo", f"{state}{at}, {'; '.join(problems) or 'release ok'}")
+    return line_of("repo", f"{state}{at}, {'; '.join(problems) or 'release ok'}")
 
 
 def _subject_item(repo: str, r: Row) -> str:
@@ -1425,36 +826,6 @@ def _promotion(repo: str, r: Row) -> str:
     """The environment, and the proposal issue's link when operate opened one"""
     proposal = re.match(r"#(\d+) ", r.detail)
     return f"{r.subject} {item(repo, int(proposal.group(1)), False)}" if proposal else f"{r.subject}: {r.detail}"
-
-
-def session_values(rows: Sequence[Row], gate: Gate | None, now: dt.datetime) -> list[str]:
-    """The gate's sessions, counted: those `claude agents` lists, and each live one tick.json
-    names above max_sessions 1 (S-116-17), else the headless one the gate's log says runs; or
-    why the sessions weren't read"""
-    unknown = [f"not read: {r.detail}" for r in rows if r.state == "HOST_UNKNOWN"]
-    gates = [r for r in rows if r.state == "AGENT_SESSION" and r.detail.startswith("gate ")]
-    shown = [f"{r.detail.split(',')[0]} ({r.subject})" for r in gates]
-    tick = None if gate is None else gate.tick
-    if tick is not None and tick.live is not None:
-        shown += [live_session_shown(s, minutes_between(tick.at, now)) for s in tick.live.sessions]
-    else:
-        running = None if gate is None else headless_running(gate)
-        if not gates and running is not None:
-            shown.append(f"gate log {running}")
-    return [*unknown, *([f"{len(shown)}: {'; '.join(shown)}"] if shown else [])]
-
-
-def live_session_shown(live: LiveRunning, since: int) -> str:
-    """S-116-17: a live gate session, `gate session <id8> on <item>, running <m> min, worktree
-    <path>`, its minutes aged by since, the minutes from its tick to now, as running_shown ages
-    them; a session that started in the gate's checkout names no worktree"""
-    found = live.running
-    parts = [f"gate session {found.session[:8]} on {found.item or 'item not recorded'}"]
-    if found.minutes is not None:
-        parts.append(f"running {found.minutes + since} min")
-    if live.worktree is not None:
-        parts.append(f"worktree {live.worktree}")
-    return ", ".join(parts)
 
 
 def issue_value(repo: str, issue: Issue) -> str:
@@ -1549,7 +920,7 @@ def item_lines(facts: Facts) -> list[str]:
     decide = [*(item(repo, n, False) for n in wait.issues), *(item(repo, n, True) for n in wait.pulls)]
     lines = _fixed("needs decision", [(v, DECISION_FIX) for v in decide])
     room = questions_room(facts)  # S-120-9: only with [agents] questions
-    lines += [] if room is None else [_line("questions", room.text())]
+    lines += [] if room is None else [line_of("questions", room.text())]
     lines += _fixed("goal plan", [(item(repo, n, False), f) for n, f in open_plans(facts)])  # #1680
     lines += _fixed("hold", [(_subject_item(repo, r), fixed(r)) for r in of("HOLD")])
     lines += _fixed("incident", [(_subject_item(repo, r), fixed(r)) for r in of("INCIDENT_OPEN")])
@@ -1621,7 +992,7 @@ def item_lines(facts: Facts) -> list[str]:
 
 def count_line(label_: str, count: int, link: str) -> str:
     """S-009-19: the count and the list's link, or none"""
-    return _line(label_, f"{count} {link}" if count else "none")
+    return line_of(label_, f"{count} {link}" if count else "none")
 
 
 def landing_value(land: StageLevel) -> str:
@@ -1640,7 +1011,7 @@ def autonomy_lines(facts: Facts) -> list[str]:
     read from the prompt brings the upgrade that writes it into [autonomy]"""
     levels = stage_levels(facts.autonomy, facts.environments, facts.rows)
     fix = autonomy_fix(facts.autonomy, facts.command)
-    return _after(_line("autonomy", autonomy_value(facts.autonomy, levels)), [] if fix is None else [fix])
+    return with_fixes(line_of("autonomy", autonomy_value(facts.autonomy, levels)), [] if fix is None else [fix])
 
 
 def agents_lines(facts: Facts) -> list[str]:
@@ -1650,222 +1021,13 @@ def agents_lines(facts: Facts) -> list[str]:
         return []
     mode = str(agents.mode) if facts.gate.mode_set else f"{Mode.INTERACTIVE} (not set)"
     land = landing_fix(facts)
-    landing = _line("landing", landing_value(land_stage(facts)))
-    return [_line("mode", mode), *_after(landing, [] if land is None else [land])]
+    landing = line_of("landing", landing_value(land_stage(facts)))
+    return [line_of("mode", mode), *with_fixes(landing, [] if land is None else [land])]
 
 
 # -- the factory's checks (spec 044) -------------------------------------------------------
 
-# a check that fails to run: a gh, git, launchctl, or claude failure, a file it can't read,
-# or a malformed answer
-CHECK_FAILURES = (
-    ShipmillError,
-    OSError,
-    subprocess.SubprocessError,
-    json.JSONDecodeError,
-    plistlib.InvalidFileException,
-)
-CANT = "can't check here"
 GATE_CHECKS = ("gate", "sessions", "github app")  # their waits-on-you reasons come before the rows'
-
-
-def first_line(error: BaseException) -> str:
-    lines = str(error).strip().splitlines()
-    return lines[0] if lines else type(error).__name__
-
-
-@dataclass(frozen=True, slots=True)
-class Detail:
-    """A line printed after a check's own, such as a stale worktree or the claude auth line,
-    with its fix"""
-
-    label: str
-    value: str
-    fix: str | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class Check:
-    """One check of this host's machinery for the repo (spec 044): its line's value, whether
-    it finds no problem, the fixes after its line, the lines after those, and the STUCK and
-    WAITS ON YOU reasons it gives `shipmill status`'s verdict (S-044-3)"""
-
-    check: str
-    ok: bool
-    value: str
-    fixes: tuple[str, ...] = ()
-    details: tuple[Detail, ...] = ()
-    stuck: tuple[Reason, ...] = ()
-    yours: tuple[Reason, ...] = ()
-    state: GateState | None = None  # #2592: the gate check's, when it read a launchd job's facts
-
-    def lines(self) -> list[str]:
-        found = _after(_line(self.check, self.value), self.fixes)
-        for d in self.details:
-            found += _after(_line(d.label, d.value), [] if d.fix is None else [d.fix])
-        return found
-
-    def record(self) -> dict[str, object]:
-        """S-044-10: --json's entry, every fix the check prints among its fixes; `state` only on a
-        check that has one (#2592), so every other entry keeps its four keys"""
-        fixes = [*self.fixes, *(d.fix for d in self.details if d.fix is not None)]
-        found: dict[str, object] = {
-            "check": self.check,
-            "ok": self.ok,
-            "value": self.value,
-            "fixes": list(dict.fromkeys(fixes)),
-        }
-        if self.state is not None:
-            found["state"] = self.state.value
-        return found
-
-
-def failed_check(check: str, error: str, command: str) -> Check:
-    """S-044-4, S-044-8: a check that failed to run, `ERROR: <the error's first line>`, which
-    makes the status verdict STUCK; `shipmill factory` prints the check's lines"""
-    reason = Reason(f"the factory check {check} failed to run: {error}", f"{command} factory")
-    return Check(check, False, f"ERROR: {error}", stuck=(reason,))
-
-
-def guarded(check: str, command: str, build: Callable[[], Check]) -> Check:
-    """A check built on its own: one that fails to run is its error, and the next still runs"""
-    try:
-        return build()
-    except CHECK_FAILURES as exc:
-        return failed_check(check, first_line(exc), command)
-
-
-def gate_check(gate: Gate, repo: str, now: dt.datetime, command: str) -> Check:
-    """S-009-20 as the gate line, with what the gate's sessions authenticate with (S-035-15);
-    off a Mac `can't check here: no launchd`, no problem (S-044-11). The job's tick.json, when
-    current, names a failing tick's cause and fix, STALLED, RUNNING's session, or what QUIET
-    says is in flight (spec 048); a
-    tick.json that can't be read is the check's error. A failed config-upgrade proposal that
-    sweep.json records is a problem, with its error and fix, that changes no verdict (S-047-9,
-    D-56); a sweep.json that can't be read is the check's error"""
-    if gate.agents is None:
-        return Check("gate", True, "none: no [agents] in the config")
-    if gate.job_error is not None:
-        return failed_check("gate", gate.job_error, command)
-    if gate.tick_error is not None and gate.job is not None:  # spec 048: read beside the job, only for it
-        return failed_check("gate", gate.tick_error, command)
-    if gate.sweep_error is not None:
-        return failed_check("gate", gate.sweep_error, command)
-    stuck, yours = launchd_reasons(gate, repo, now, command)
-    fixes: list[str] = []
-    state = None
-    if not gate.launchd:
-        value = f"{CANT}: no launchd"
-    elif gate.job is None:
-        value = "no launchd job on this Mac"
-        fixes.append(no_job_fix(repo, command))
-        state = GateState.MISSING
-    else:
-        job = gate.job
-        problems = job_problems(gate, job, repo, now)
-        state = job_state(job, problems)
-        fixes += [p.fix for p in problems if p.fix is not None]
-        schedule = f"launchd every {ago(job.interval)}" if job.interval else "launchd"
-        value = f"{'; '.join(p.shown for p in problems) or 'OK'}, {schedule}"
-    auth = auth_detail(gate)
-    details = [] if auth is None else [auth]
-    failed = None if gate.upgrades is None else gate.upgrades.error
-    if failed is not None:  # S-047-9: the last sweep's proposal failed
-        value += "; upgrade proposal failed"
-        details.append(Detail("upgrades", f"proposal failed: {failed}", upgrade_fix(repo)))
-    refused = gate.credential is not None and gate.credential.refused is not None
-    ok = not stuck and not yours and not refused and failed is None
-    return Check("gate", ok, value, tuple(fixes), tuple(details), tuple(stuck), tuple(yours), state)
-
-
-def sessions_check(rows: Sequence[Row], gate: Gate | None, now: dt.datetime) -> Check:
-    """The gate's live sessions, counted, or none; or why they weren't read; above max_sessions
-    1 each with its item, minutes, and worktree, aged to now (S-116-17). A gate job on
-    this host whose checkout is gone (#1155), this repo's or another's, is a problem that waits
-    on you, with the row's fix: launchd stops it before the gate runs, so nothing else says it"""
-    values = session_values(rows, gate, now)
-    missing = [r for r in rows if r.state == CHECKOUT_MISSING and r.fix is not None]
-    if missing:
-        jobs = "gate job without its checkout" if len(missing) == 1 else "gate jobs without their checkout"
-        values.append(f"{len(missing)} {jobs}")
-    details = tuple(Detail("checkout gone", f"{r.subject}: {r.detail}", r.fix) for r in missing)
-    yours = tuple(Reason(f"gate job {r.subject}: {r.detail}", r.fix) for r in missing if r.fix is not None)
-    return Check("sessions", not missing, "; ".join(values) or "none", details=details, yours=yours)
-
-
-def github_app_check(gate: Gate, repo: str, command: str) -> Check:
-    """S-009-21, S-009-4: the App check; a key missing on this host is no problem"""
-    agents = gate.agents
-    if agents is None:
-        return Check("github app", True, "none: no [agents] in the config")
-    fix = app_fix(gate, repo, command)
-    fixes = () if fix is None else (fix,)
-    if agents.app_id is None and fix is not None:
-        no_app = Reason("the gate has no App: sessions write as your gh login", fix)
-        return Check("github app", False, "not active", fixes, yours=(no_app,))
-    if gate.app_key is not None:
-        return Check("github app", True, f"{CANT}: no key at {gate.app_key}")
-    if gate.app is not None:
-        return Check("github app", True, "active")
-    if gate.app_error is not None and fix is not None:
-        fails = Reason(f"the App check fails: {gate.app_error}", fix)
-        return Check("github app", False, f"not connected: {gate.app_error}", fixes, stuck=(fails,))
-    raise ShipmillError("the App check gave neither an identity nor an error")
-
-
-def shipmill_check(
-    rows: Sequence[Row], cli: str, gate_cli: GateCli | None, cli_error: str | None, repo: str, command: str
-) -> Check:
-    """S-009-22: the CLI's version, the plugin's when it differs, and the updates, each the
-    fix for its install (S-011-15): each SHIPMILL_OUTDATED row's (S-031-15, S-031-16), this
-    CLI's, and the gate's own CLI's when it lags (S-031-17); then each SKILL_SHADOWED row's
-    fix (spec 044). gate_cli is the version the gate last ran as, cli_error why it wasn't read"""
-    if cli_error is not None:
-        return failed_check("shipmill", cli_error, command)
-    latest, plugin = latest_shipmill(rows)
-    parts = [cli]
-    if any(v != cli for v in re.findall(r"\d+\.\d+\.\d+[^\s,;]*", plugin)):
-        parts.append(f"plugin {plugin}")
-    outdated = [r for r in rows if r.state == "SHIPMILL_OUTDATED"]
-    yours = [Reason(said(r), row_fix(repo, r)) for r in outdated]
-    fixes = list(dict.fromkeys(r.detail.partition("; ")[2] for r in outdated))
-    # S-031-29: the shipmill on PATH row and this CLI's own lag may name the same upgrade, once
-    if cli_outdated(cli, latest):
-        yours.append(Reason(f"the shipmill CLI {cli} is older than {latest}", cli_update(command)))
-        if cli_update(command) not in fixes:
-            fixes.append(cli_update(command))
-    after = [row_fix(repo, r) for r in outdated]
-    if latest is not None and gate_cli is not None and gate_cli.owes(Version.of_tag(latest)):  # S-031-17, #597
-        yours.append(Reason(gate_cli.line(Version.of_tag(latest)), gate_cli.fix))
-        parts.append(f"gate {gate_cli.version}" + ("" if gate_cli.floating is None else " on @v0"))
-        if gate_cli.fix not in fixes:
-            fixes.append(gate_cli.fix)
-            after.append(gate_cli.fix)
-    if fixes:
-        parts.append(f"update available: {'; '.join(fixes)}")
-    else:
-        parts.append("up to date" if latest is not None else "latest not read")
-    shadowed = [row_fix(repo, r) for r in rows if r.state == "SKILL_SHADOWED"]
-    value = ", ".join(parts)
-    shown = tuple(f for f in dict.fromkeys([*after, *shadowed]) if f not in _line("shipmill", value))
-    return Check("shipmill", not fixes and not shadowed, value, shown, yours=tuple(yours))
-
-
-def checkout_check(main: Main, checkout: Path) -> Check:
-    """The local branch releases land on against GitHub's, as the repo line reads it; a
-    diverged branch is a person's to sort out"""
-    return Check("checkout", not (main.ahead and main.behind), checkout_state(main, checkout))
-
-
-def prune_check(record: PruneRecord | None, command: str) -> Check:
-    """S-045-10: the gate's last prune; one failing is a problem whose fix is the prune run by
-    hand, and changes no verdict, as the gate still works (S-045-11)"""
-    if record is None:
-        return Check("prune", True, "never ran here")
-    if record.failing_since is None:
-        return Check("prune", True, f"last ran {record.at.isoformat(timespec='minutes')}, removed {record.removed}")
-    since = record.failing_since.isoformat(timespec="minutes")
-    return Check("prune", False, f"failing since {since}: {record.error}", (f"{command} worktrees --prune",))
 
 
 def gate_prune_check(gate: Gate, command: str) -> Check:
@@ -1915,21 +1077,7 @@ def factory_lines(facts: Facts) -> list[str]:
     """S-044-1: the one factory line, after landing, then the fix of each reason it gives"""
     checks = host_checks(facts)
     fixes = [r.fix for c in checks for r in (*c.stuck, *c.yours)]
-    return _after(_line("factory", factory_value(checks, facts.command)), fixes)
-
-
-def auth_detail(gate: Gate) -> Detail | None:
-    """S-035-15: what the gate's sessions authenticate with, `token file <path>`, `login`, or
-    the refused file with its fix; S-100-17: `API key file <path>` for a key file its launchd
-    job names, or its refusal with its fix; never the token or the key"""
-    found = gate.credential
-    if found is None:
-        return None
-    path = found.source.path if gate.home is None else shown(found.source.path, gate.home)
-    kind = "API key file" if isinstance(found.source, KeySource) else "token file"
-    if found.refused is not None:
-        return Detail("claude auth", f"{kind} {path}: {found.refused.reason}", found.refused.fix)
-    return Detail("claude auth", "login" if found.token is None else f"{kind} {path}")
+    return with_fixes(line_of("factory", factory_value(checks, facts.command)), fixes)
 
 
 def agent_as_person_lines(facts: Facts) -> list[str]:
@@ -1938,13 +1086,13 @@ def agent_as_person_lines(facts: Facts) -> list[str]:
     found = facts.agent_as_person
     if found is None or not found.urls:
         return []
-    return _after(_line("WARN", f"{AGENT_AS_PERSON}: {found.summary()}"), [found.fix(facts.command)])
+    return with_fixes(line_of("WARN", f"{AGENT_AS_PERSON}: {found.summary()}"), [found.fix(facts.command)])
 
 
 def refused_lines(facts: Facts) -> list[str]:
     """S-052-9: a FAIL row for each refused key the config sets, its catalogue entry's fix on
     an indented `fix:` line (S-011-12); beside the verdict, as the key stops only its feature"""
-    return [line for r in facts.refused for line in _after(_line("FAIL", f"refused: {r.what}"), [r.fix])]
+    return [line for r in facts.refused for line in with_fixes(line_of("FAIL", f"refused: {r.what}"), [r.fix])]
 
 
 def report(facts: Facts) -> Report:
@@ -1965,37 +1113,6 @@ def report(facts: Facts) -> Report:
 
 
 # -- this host's gate records ---------------------------------------------------------------
-
-
-def with_tick(gate: Gate, state: Path | None) -> Gate:
-    """Spec 048: the gate's last real tick, tick.json in its state folder, and spec 047: its last
-    sweep's config-upgrade proposal, from sweep.json, for the gate check; one that can't be read is
-    that check's error, never the report's end (D-55). A folder outside git keeps neither"""
-    if state is None:
-        return gate
-    from shipmill.walk import SWEEP, Swept  # sweep.json's reader, the walk's; removed by 4.3, the gate
-
-    try:
-        gate = dataclasses.replace(gate, tick=load_tick(state / TICK))
-    except CHECK_FAILURES as exc:
-        gate = dataclasses.replace(gate, tick_error=first_line(exc))
-    try:
-        swept = Swept.load(state / SWEEP)
-    except CHECK_FAILURES as exc:
-        return dataclasses.replace(gate, sweep_error=first_line(exc))
-    return dataclasses.replace(gate, upgrades=None if swept is None else swept.upgrades)
-
-
-def gate_cli_of(repo: str, state: Path | None, home: Path) -> GateCli | None:
-    """S-031-17: the version the repo's gate last ran as (None before one recorded it), with the
-    fix for its install: its launchd job's, else uv's"""
-    from shipmill.launchd import gate_cli, read_job
-    from shipmill.plugin import CLI_RECORD, load_cli
-
-    if state is None:
-        return None
-    version = load_cli(state / CLI_RECORD)
-    return None if version is None else gate_cli(version, read_job(repo, home), repo)
 
 
 def host_gate(
@@ -2021,11 +1138,6 @@ def host_gate(
 
 type Settle = Callable[[Path, str], person_reads.PersonReads]
 """Whose the GitHub reads of a checkout's command are (spec 112)"""
-
-
-def host_run(cmd: list[str]) -> subprocess.CompletedProcess[str]:
-    """launchctl and sysctl, run with this process's own environment, never a read token (S-112-17)"""
-    return subprocess.run(cmd, capture_output=True, text=True, check=False)
 
 
 def settle(top: Path, repo: str) -> person_reads.PersonReads:
@@ -2130,32 +1242,6 @@ class Asked:
     rows: bool = False
 
 
-def top_of(root: Path, env: Mapping[str, str]) -> tuple[Path, Git]:
-    """S-008-9: the checkout's top folder, before any other read"""
-    git = Git(root)
-    git.env.update(env)
-    if not git.ok("rev-parse", "--show-toplevel"):
-        raise ShipmillError(f"{root} is not a git checkout; run status in a checkout of the repo, or pass --repo PATH")
-    top = Path(git.run("rev-parse", "--show-toplevel").strip())
-    found = Git(top)
-    found.env.update(env)
-    return top, found
-
-
-def repo_of(top: Path, git: Git, given: str | None) -> str:
-    """The repo the checkout's origin names, or given, checked against it"""
-    if given is None:
-        found = checkout.origin(top)
-        if found is None:
-            raise ShipmillError(f"{top}'s origin isn't a GitHub repo; name the repo, such as owner/name")
-        return found
-    repo = str(RepoName(given))
-    origin = git.run("remote", "get-url", "origin").strip()
-    if not re.search(rf"[:/]{re.escape(repo)}(\.git)?/?$", origin, re.IGNORECASE):
-        raise ShipmillError(f"{git.root}'s origin is {origin}, not {repo}", f"run status in a checkout of {repo}")
-    return repo
-
-
 def bot_login(repo: str, agents: AgentsConfig | None, host: Host, login: LoginOf, notes: list[str]) -> str | None:
     """#311: the App bot's login for a read the App check gave none (`--rows`, or a failed check),
     as `store.gates.app_login` reads it by the config's app_id; one that can't be read is a note, and
@@ -2177,8 +1263,8 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusR
     (S-036-5); every GitHub read is run as `host.settle` says (spec 112). Each part of this host's
     machinery that can't be read is its check's error, never the report's end (D-55)"""
     host = host or Host()
-    top, git = top_of(root, host.git_env)
-    repo = repo_of(top, git, asked.repo)
+    top, git = top_of(root, host.git_env, NAME)
+    repo = repo_of(top, git, asked.repo, NAME)
     config = config_at(top)
     login = host.login or RepoGh(top).login
     agents = config.agents

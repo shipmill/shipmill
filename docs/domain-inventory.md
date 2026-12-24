@@ -201,7 +201,7 @@ A watch row, the state of one finding of `watch_state.py`:
 | Declaration | Carries | Written by | Read by |
 |---|---|---|---|
 | `domain/gate/watch_row.WatchRow` | `state`, `subject`, `detail`, `agent`, `heads`, `fix`, `expedite`, `impact`, `start`, `weighed` (the chain walk ran); `made` builds one from `report_only` and `needs_agent`, `json()` prints it (S-169-28) | `state/watch`, `findings` (`parse_findings`) | `state/watch`, `cli`, `gate`, `history`, `snapshot`, `walk` |
-| `status.Row` | `domain/gate/watch_row.WatchRow` under status's name since spec 169 slice 20, read in status's process | `state watch` | `factory` (`parse_rows`, until slice 22) |
+| `status.Row` | `domain/gate/watch_row.WatchRow` under status's name since spec 169 slice 20, read in status's process | `state watch` | `factory`, in its process too since slice 22 |
 | `commands/_script_fleet/rows.Row` | `state`, `subject`, `detail`, `action` (`WatchRow.action`) | `script fleet report` | `script fleet report` |
 | `status.MilestoneRow` | a `MILESTONE_*` row: `state`, `milestone`, `number`, `fix` | `status` | `cli` |
 | `doctor.PluginRow` | a `SHIPMILL_VERSION` or `SHIPMILL_OUTDATED` row | `doctor` | `doctor` |
@@ -271,7 +271,7 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 | `claims.ClaimRead` | `number`, `tip`, `claim` of a claim ref | `claims` | `gate` |
 | `claims.Answer` | `outcome`, `number`, `claim` of `shipmill claim` | `claims` | `claims` |
 | `claims.ClaimsHub` | Protocol: the git reads and writes claims need | none | `cli`, `gate` |
-| `gate.Claimed` | `holder`, `numbers`, `until` a launch wrote (`gate.json`) | `gate` | `gate` |
+| `store/launches.Claimed` | `holder`, `numbers`, `until` a launch wrote (`gate.json`) | `gate` | `gate` |
 | `gate.ClaimsOnce` | a tick's claims, read at most once | `gate` | `gate` |
 
 ### 1.9 Session
@@ -596,7 +596,7 @@ forms disagree on the type, not on a session's id.
 | `State` | `area_record.State` | an area record's `raised` or `cleared` |
 | `State` | `commands/_history/chart.State`, `commands/_history/chart.Mark`, `commands/_history/chart.Segment` | the gate's activity on the history chart |
 | `State` | `gate.StateScripts`, `gate.StateRead`, `gate.WatchState` | how the gate runs and reads the state scripts |
-| `GateState` | `status.GateState` (an enum: `on`, `off`, ...) | the gate's own health, not an item's state |
+| `GateState` | `ops/host_checks.GateState` (an enum: `on`, `off`, ...) | the gate's own health, not an item's state |
 | `State` | `github.DeploymentState`, `github.DeploymentStatus`, `github.RunState` | a deployment's and a workflow run's state |
 | `State` | `deprecations_report.StateKind`, `deprecations_report.UpgradeState`, `deprecations_report.Relying` | where a repo stands with an upgrade |
 | `State` | `release_marks.IncidentState`, `release_marks.IncidentMark` (the state moved from `operate` with spec 160), `operate.Incident`, `operate.CommitIncident`, `operate.Rollback`, `operate.CommitRollback`, `operate.Compared` | an environment's incident and rollback |
@@ -609,7 +609,7 @@ forms disagree on the type, not on a session's id.
 | `Decision` | `domain.measures.measured.Decision` | what spec 109 reads of a merged pull request (its reviews, comments, permissions), not a question to the maintainer |
 | `Plan` | `app_create.Plan` | the App to create |
 | `Plan` | `planner.Planner`, `verify.Planned` | a release plan, and a planned verification |
-| `Check` | `status.Check` | one check of the host's machinery |
+| `Check` | `ops/host_checks.Check` | one check of the host's machinery |
 | `Run` | `commands.evals_explain.Run` | one run of an eval case |
 | `Request` | `moves.CheckRequest`, `moves.CheckIssue` | a project's check issue to file |
 | Session-shaped | `sandbox.Where`, `sandbox_grant.Grant` | a sandboxed launch's paths, and its item's grant |
@@ -682,8 +682,8 @@ nothing.
 7. **Watch row** (2.8), **project head**: one parser per JSON line. **Partly done**: the project
    head has one reader, `moves.Head` (spec 161); the gate walks the watch's own
    row (S-169-28), and `status` reads it in its process (spec 169 slice 20; `status.Row` is
-   `WatchRow`); `factory.parse_rows` still parses its line, until slice 22, and `walk.Flight` and
-   `gate.InFlight` still carry the same flight facts
+   `WatchRow`), as `factory` does (slice 22); `walk.Flight` and `gate.InFlight` still carry the same
+   flight facts
 8. **State name**: the triage state as the `triage_states.State` it already is, in place of `str`
    in `status.Issue` and `walk.Waits`. **Not started**: `triage_line.Issue.state` (moved from
    `status.Issue`), `walk.Waits.state`, `item_rules.StateRow.holder` and `model.Node.state` are
@@ -860,7 +860,7 @@ the issue that splits it.
 | `environments` | Model | `[environments]`: where a lane's releases are wanted to run |
 | `errors` | Adapter | `ReleaseError`, raised by every layer |
 | `evals` | Guardrails | CI's check that `evals/` is well formed (spec 025) |
-| `factory` | Adapter | a report: the host's machinery for a repo (spec 044) |
+| `commands/factory` | Adapter | a report: the host's machinery for a repo (spec 044), over the checks of `ops/host_checks`, which `status` sums up too |
 | `findings` | Model | a watch row as the gate reads it, and its fingerprint |
 | `fragments` | Model | the changelog fragments pending a stable release (spec 013) |
 | `gate` | Reconciler | the tick: reads the state, launches a session when there is work, sweeps |

@@ -3,24 +3,25 @@
 
 import dataclasses
 import datetime as dt
-import json
 import subprocess
-import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from shipmill import factory
 from shipmill.app import Identity
-from shipmill.cli import _parser
+from shipmill.commands import factory
+from shipmill.commands.factory import Factory, Worktrees, worktrees_check
+from shipmill.commands.factory import Reads as FactoryReads
 from shipmill.domain.items.triage_shown import TriageRow
 from shipmill.errors import ReleaseError
-from shipmill.factory import Host, Worktrees, worktrees_check
 from shipmill.launchd import label
 from shipmill.plugin import GateCli
-from shipmill.status import Check, Gate, Main, Row, Verdict, host_checks, read_gate, report
+from shipmill.present.render import json_of
+from shipmill.status import Check, Gate, Main, Row, Verdict, host_checks, report
 from shipmill.version import Version
+from shipmill.views.base import View
 from shipmill.worktrees import Judged, Worktree
 from shipmill.worktrees import Verdict as Kept
 from tests import test_app
@@ -38,6 +39,7 @@ from tests.test_status_picture import (
     app_host,
     facts,
     gate,
+    gate_at,
     identity,
     job,
     lines,
@@ -64,8 +66,8 @@ def fake_host(
     sessions: Sequence[Row] = (SESSION,),
     main: Main = IN_SYNC,
     trees: Worktrees = CLEAN,
-) -> Host:
-    return Host(
+) -> FactoryReads:
+    return FactoryReads(
         gate=lambda: found,
         gate_cli=lambda: None,
         rows=lambda section: sessions if section == "sessions" else rows,
@@ -75,8 +77,21 @@ def fake_host(
     )
 
 
-def run_checks(found: Host) -> list[Check]:
+def run_checks(found: FactoryReads) -> list[Check]:
     return factory.checks(REPO, found, "0.26.0", CHECKOUT, NOW, "shipmill")
+
+
+def answer(found: Sequence[Check]) -> Factory:
+    return factory.answered(REPO, found, ())
+
+
+def text_of(found: Sequence[Check]) -> str:
+    """What the view prints on a terminal"""
+    return "\n".join(answer(found).lines)
+
+
+def exit_code(found: Sequence[Check]) -> int:
+    return View.of(answer(found)).exit_code(answer(found))
 
 
 def label_of(line: str) -> str:
@@ -200,7 +215,7 @@ def test_s044_5_status_reads_no_worktree_row() -> None:
 def test_s044_6_factory_prints_its_checks_in_order_with_spec_009s_values() -> None:
     found = run_checks(fake_host())
     assert [c.check for c in found] == LABELS
-    text = factory.text(found).splitlines()
+    text = text_of(found).splitlines()
     assert [label_of(line) for line in text] == [
         "gate",
         "sessions",
@@ -219,7 +234,7 @@ def test_s044_6_factory_prints_its_checks_in_order_with_spec_009s_values() -> No
         "  worktrees      0 removable, 1 kept",
         "  prune          never ran here",
     ]
-    assert factory.exit_code(found) == 0
+    assert exit_code(found) == 0
 
 
 def test_s044_12_the_worktrees_line_counts_kept_shipmill_ones_with_one_fix() -> None:
@@ -284,7 +299,7 @@ def test_s044_8_a_check_that_fails_to_run_prints_its_error_and_the_rest_still_ru
         ("worktrees", True),
         ("prune", True),
     ]
-    text = factory.text(found).splitlines()
+    text = text_of(found).splitlines()
     assert text[0] == "  gate           ERROR: launchctl print failed (exit 113): Could not find service"
     assert text[2] == "  github app     ERROR: launchctl print failed (exit 113): Could not find service"
     assert "claude" in str(refused)  # its own text, whose wording changed in Python 3.15 (#3348)
@@ -296,26 +311,6 @@ def test_s044_8_a_check_that_fails_to_run_prints_its_error_and_the_rest_still_ru
     ]
 
 
-def test_s044_8_watch_states_host_rows_that_fail_are_the_checks_error() -> None:
-    def failing(cmd: list[str]) -> subprocess.CompletedProcess[str]:
-        assert cmd[-3:] == ["--host", "sessions", "--json"]
-        return subprocess.CompletedProcess(cmd, 2, "", "Traceback\nerror: claude agents --json printed no JSON\n")
-
-    with pytest.raises(ReleaseError, match="--host sessions failed \\(exit 2\\): error: claude agents"):
-        factory.read_rows(REPO, CHECKOUT, "sessions", failing, wide=True)
-    assert factory.host_command(REPO, CHECKOUT, "shipmill", wide=True)[0] == sys.executable
-
-
-def test_s169_30_a_host_section_that_crashed_is_the_checks_error() -> None:
-    def crashed(cmd: list[str]) -> subprocess.CompletedProcess[str]:
-        refusal = {"code": "INTERNAL", "rule": None, "message": "KeyError: 'version'", "fix": None}
-        said = json.dumps({"ok": False, "command": "state watch", "refusals": [refusal]}, indent=2)
-        return subprocess.CompletedProcess(cmd, 1, said, "")
-
-    with pytest.raises(ReleaseError, match="--host shipmill failed \\(exit 1\\): error: KeyError: 'version'"):
-        factory.read_rows(REPO, CHECKOUT, "shipmill", crashed, wide=True)
-
-
 def test_s039_4_factory_shows_the_host_wide_shadowing_row() -> None:
     # #764: the repo's report narrowed its row to its own folders; factory is where a stray
     # install keyed on any other folder of the host is reported, once
@@ -323,9 +318,9 @@ def test_s039_4_factory_shows_the_host_wide_shadowing_row() -> None:
     detail = f"3 project- or local-scope installs of shipmill@shipmill (0.9.0 to 0.73.1, 3 folders, 0 missing); {fix}"
     shadow = Row("PLUGIN_SHADOWING", "plugin keyed", detail, False, fix=fix)
     found = run_checks(fake_host(rows=(VERSION, shadow)))
-    text = factory.text(found)
+    text = text_of(found)
     assert "3 project- or local-scope installs" in text and fix in text
-    assert factory.exit_code(found) == 1
+    assert exit_code(found) == 1
 
 
 def test_a_gate_job_whose_checkout_is_gone_fails_the_sessions_check() -> None:
@@ -342,7 +337,7 @@ def test_a_gate_job_whose_checkout_is_gone_fails_the_sessions_check() -> None:
         f"                 fix: {fix}",
     ]
     assert [(r.text, r.fix) for r in sessions.yours] == [(f"gate job dev.shipmill.gate.acme.old: {detail}", fix)]
-    assert factory.exit_code(found) == 1
+    assert exit_code(found) == 1
     # status's verdict waits on you for it, and its summary places the row on no "other" line
     picture = facts(missing)
     assert report(picture).verdict is Verdict.WAITS
@@ -364,18 +359,18 @@ def test_a_gate_job_whose_checkout_is_gone_fails_the_sessions_check() -> None:
 )
 def test_s044_9_factory_exits_1_on_a_problem_or_a_failed_check(changed: dict[str, object], code: int) -> None:
     found = run_checks(fake_host(**changed))  # type: ignore[arg-type]
-    assert factory.exit_code(found) == code
+    assert exit_code(found) == code
 
     def broken() -> Main:
         raise ReleaseError("git fetch failed")
 
-    assert factory.exit_code(run_checks(dataclasses.replace(fake_host(), main=broken))) == 1
+    assert exit_code(run_checks(dataclasses.replace(fake_host(), main=broken))) == 1
 
 
 def test_s044_10_json_prints_each_check_with_ok_value_and_fixes_in_order() -> None:
     found = run_checks(fake_host(found=gate(job=job(last_exit="2"))))
-    printed = json.loads(factory.as_json(found, ()))
-    assert list(printed) == ["checks", "refused"]  # S-052-11: the config's refused keys, none here
+    printed: dict[str, Any] = json_of(answer(found))
+    assert {"checks", "refused"} <= set(printed)  # S-052-11: the config's refused keys, none here
     assert printed["refused"] == []
     assert [c["check"] for c in printed["checks"]] == LABELS
     assert all(set(c) == {"check", "ok", "value", "fixes"} for c in printed["checks"][1:])
@@ -387,9 +382,7 @@ def test_s044_10_json_prints_each_check_with_ok_value_and_fixes_in_order() -> No
         "state": "failing",  # #2592: the gate check's alone
     }
     stale = Worktrees([tree("tmp/wt-x", Kept.KEPT, "detached HEAD", 8 * 24)], CHECKOUT, "main")
-    (record,) = [
-        c for c in json.loads(factory.as_json(run_checks(fake_host(trees=stale)), ()))["checks"] if not c["ok"]
-    ]
+    (record,) = [c for c in answer(run_checks(fake_host(trees=stale))).checks if not c["ok"]]
     # S-044-12: the counts in its value, the one fix in its fixes
     assert record == {
         "check": "worktrees",
@@ -398,12 +391,13 @@ def test_s044_10_json_prints_each_check_with_ok_value_and_fixes_in_order() -> No
         " 1 over 7 days old",
         "fixes": ["see each kept worktree and why it is kept: shipmill worktrees"],
     }
-    assert _parser().parse_args(["factory", "--json"]).json
 
 
 def test_s044_11_off_a_mac_the_launchd_checks_cant_check_here_and_are_no_problem(tmp_path: Path) -> None:
     (tmp_path / ".github").mkdir()
-    (tmp_path / ".github" / "shipmill.toml").write_text('[agents]\nprompt = "/t"\n', encoding="utf-8")
+    (tmp_path / ".github" / "shipmill.toml").write_text(
+        'name = "web"\nmode = "off"\n[agents]\nprompt = "/t"\n', encoding="utf-8"
+    )
 
     def no_command(cmd: list[str]) -> subprocess.CompletedProcess[str]:
         raise AssertionError(f"off a Mac no launchd command runs: {cmd}")
@@ -411,7 +405,7 @@ def test_s044_11_off_a_mac_the_launchd_checks_cant_check_here_and_are_no_problem
     def no_app(app_id: int, key: Path) -> Identity:
         raise AssertionError("no app_id: the App check isn't run")
 
-    off_mac = read_gate(REPO, tmp_path, tmp_path / "home", "linux", no_command, no_app, 501)
+    off_mac = gate_at(REPO, tmp_path, tmp_path / "home", "linux", no_command, no_app, 501)
     assert (off_mac.launchd, off_mac.job, off_mac.job_error) == (False, None, None)
     found = run_checks(fake_host(found=off_mac))
     assert found[0].lines()[0] == "  gate           can't check here: no launchd"

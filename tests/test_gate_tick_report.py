@@ -10,13 +10,12 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.cli import _with_tick
-from shipmill.factory import as_json
 from shipmill.gate import DRY_RUN_FIX, ERROR, TICK, Failing, InFlight, LastResult, Running, TickRecord, state_dir
 from shipmill.gitrepo import Git
 from shipmill.status import Check, Gate, Verdict, host_checks, parse_job, report
+from shipmill.store.gate_job import with_tick
 from shipmill.walk import Landed
-from tests.test_factory import fake_host, run_checks
+from tests.test_factory import answer, fake_host, run_checks
 from tests.test_status_picture import FILES, NOW, facts, gate, job, lines
 
 SINCE = NOW - dt.timedelta(minutes=45)
@@ -46,7 +45,7 @@ def test_s048_11_a_failing_tick_is_the_gate_line_with_its_fix_and_no_exit_2() ->
     assert check.fixes == (AUTH_FIX,)
     assert not check.ok
     assert "failed" not in check.value  # neither `failed: exit 2` nor the log's line again
-    (entry,) = [c for c in json.loads(as_json([check], ()))["checks"]]
+    (entry,) = [c for c in answer([check]).checks]
     assert entry == {"check": "gate", "ok": False, "value": check.value, "fixes": [AUTH_FIX], "state": "failing"}
 
 
@@ -230,7 +229,7 @@ def test_a_malformed_tick_json_is_the_gate_checks_error_and_the_rest_still_run(t
     path = state_dir(git) / TICK
     path.parent.mkdir(parents=True)
     path.write_text("{not json", encoding="utf-8")
-    broken = _with_tick(gate(), git)
+    broken = with_tick(gate(), state_dir(git))
     assert broken.tick is None and broken.tick_error is not None and TICK in broken.tick_error
     found = run_checks(fake_host(broken))
     (check,) = [c for c in found if c.check == "gate"]
@@ -242,10 +241,10 @@ def test_a_malformed_tick_json_is_the_gate_checks_error_and_the_rest_still_run(t
 
 def test_the_record_is_read_beside_the_job(tmp_path: Path) -> None:
     git = checkout(tmp_path)
-    assert _with_tick(gate(), git).tick is None  # before a real tick wrote one
+    assert with_tick(gate(), state_dir(git)).tick is None  # before a real tick wrote one
     path = state_dir(git) / TICK
     path.parent.mkdir(parents=True)
     path.write_text(json.dumps(AUTH.record()), encoding="utf-8")
-    assert _with_tick(gate(), git).tick == AUTH
-    off_job = dataclasses.replace(_with_tick(gate(job=None), git), tick_error="broken")
+    assert with_tick(gate(), state_dir(git)).tick == AUTH
+    off_job = dataclasses.replace(with_tick(gate(job=None), state_dir(git)), tick_error="broken")
     assert not gate_line(off_job).value.startswith("ERROR")  # no job on this Mac: the record is no one's

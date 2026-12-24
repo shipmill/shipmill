@@ -129,7 +129,7 @@ sys.exit(code)
 """
 
 
-@pytest.mark.parametrize("argv", [[], ["factory"], ["claim", "12", "--json"], ["--repo", "x", "gh", "pr"]])
+@pytest.mark.parametrize("argv", [[], ["milestones"], ["claim", "12", "--json"], ["--repo", "x", "gh", "pr"]])
 def test_s166_2_any_command_not_moved_runs_the_old_parser(argv: list[str]) -> None:
     """S-166-2: the old parser gets the very arguments, and its exit code is the code"""
     seen: list[list[str]] = []
@@ -210,7 +210,7 @@ def test_s169_2_the_old_cli_accepts_no_moved_words(words: Words) -> None:
 
 
 def test_s169_2_knows_reads_the_old_parser() -> None:
-    for words in ((), ("factory",), ("product",), ("product", "check"), ("state",)):
+    for words in ((), ("milestones",), ("product",), ("product", "check"), ("state",)):
         assert cli.knows(words), words
     for words in (("nope",), ("product", "nope"), ("status", "nope")):
         assert not cli.knows(words), words
@@ -243,7 +243,7 @@ def test_s169_7_help_lists_moved_and_unmoved_commands(tmp_path: Path) -> None:
         ran, _ = console(*flags, home=tmp_path)
         assert ran.returncode == 0
         old, _, more = ran.stdout.partition("\nmore commands, each with its own --help:\n")
-        assert "\n    factory " in old and "\n    product " in old
+        assert "\n    milestones " in old and "\n    product " in old
         assert [line.split("  ")[1] for line in more.splitlines()] == [" ".join(words) for words in commands.MOVED]
 
 

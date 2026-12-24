@@ -174,7 +174,7 @@ SITES = {
     ("scripts/suite_lock.py", "run"): "the test suite",
     ("scripts/test_proof.py", "run_on"): "the test command",
     ("commands/state_watch.py", "spawn"): "a child script, whose gh calls go through gh_call",
-    ("commands/status.py", "host_run"): "launchctl and sysctl, with this process's own environment (S-112-17)",
+    ("store/gate_job.py", "host_run"): "launchctl and sysctl, with this process's own environment (S-112-17)",
     ("store/watch_checkout.py", "git_bytes"): "git",
 }
 

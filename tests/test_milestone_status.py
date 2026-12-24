@@ -11,9 +11,9 @@ from types import ModuleType
 
 import pytest
 
-from shipmill import status as shipmill_status
 from shipmill.cli import main
 from shipmill.domain.gate import watch_release
+from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.errors import ReleaseError
 from shipmill.github import Milestone, OpenMilestone, parse_open_milestones
 from shipmill.policy import Lane
@@ -271,7 +271,7 @@ def test_s022_8_the_watch_reads_a_waiting_milestone_from_shipmill_milestones(
         "fix": None,
     }
     assert "MILESTONE_WAITING" not in ws.ACTION | ws.AGENT  # report only
-    status_row = shipmill_status.parse_rows(json.dumps(found.json()))
+    status_row = [WatchRow.of(found.json())]
     assert status_row == [Row("MILESTONE_WAITING", "1.1.0", reason, False)]  # the summary reads it as before
 
 

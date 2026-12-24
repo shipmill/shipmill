@@ -3,27 +3,33 @@ launchd job and tick.json and nothing of GitHub; the gate check's --json carries
 `state` (on, off, missing, failing, stalled) beside its unchanged ok, value, and fixes"""
 
 import datetime as dt
-import json
 import os
 import subprocess
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Sequence
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
-from shipmill import factory
-from shipmill.app import Answer
-from shipmill.cli import _factory, _parser
-from shipmill.factory import CheckName, Host
+from shipmill.app import Identity
+from shipmill.commands import factory
+from shipmill.commands.factory import CheckName, Reads
+from shipmill.commands.state_watch import Asked as WatchAsked
+from shipmill.commands.state_watch import Config as WatchConfig
+from shipmill.commands.state_watch import Watched
+from shipmill.commands.status import LoginOf
 from shipmill.gate import PruneRecord
+from shipmill.gitrepo import Git
 from shipmill.launchd import label
 from shipmill.plugin import GateCli
 from shipmill.status import Gate, GateState, Main, Row, gate_check, load_fix
-from shipmill.worktrees import LiveSession
+from shipmill.worktrees import Judged
 from tests import test_app
-from tests.test_factory import LABELS, fake_host
+from tests.test_factory import LABELS, exit_code, fake_host
 from tests.test_gate_api_key_report import gate_job
 from tests.test_gate_tick_report import AUTH, AUTH_REASON, STALL_REASON, STALLED, ticked
+from tests.test_s169_factory import host, shipmill
+from tests.test_s169_status import Reads as Reads169
 from tests.test_status_picture import FILES, NOW, REPO, app_repo, gate, job
 
 LOADED = "\tstate = not running\n\tlast exit code = 0\n"  # `launchctl print` of a loaded, healthy job
@@ -69,8 +75,8 @@ def test_an_unloaded_job_keeps_its_ok_value_and_fix_and_reads_off() -> None:
     assert check.stuck and not check.yours
 
 
-def unread_host(found: Gate) -> Host:
-    """A Host whose every read but the gate's fails the test"""
+def unread_host(found: Gate) -> Reads:
+    """Reads whose every read but the gate's fails the test"""
 
     def gate_cli() -> GateCli | None:
         raise AssertionError("--only gate reads no gate CLI")
@@ -87,7 +93,7 @@ def unread_host(found: Gate) -> Host:
     def prune() -> PruneRecord | None:
         raise AssertionError("--only gate reads no prune.json")
 
-    return Host(lambda: found, gate_cli, rows, main, worktrees, prune)
+    return Reads(lambda: found, gate_cli, rows, main, worktrees, prune)
 
 
 def test_only_gate_runs_the_gate_check_alone() -> None:
@@ -95,10 +101,8 @@ def test_only_gate_runs_the_gate_check_alone() -> None:
         REPO, unread_host(gate(job=job(loaded=False))), "0.26.0", Path("/src/web"), NOW, "x", CheckName.GATE
     )
     assert [(c.check, c.ok, c.state) for c in found] == [("gate", False, GateState.OFF)]
-    assert factory.exit_code(found) == 1
-    assert (
-        factory.exit_code(factory.checks(REPO, unread_host(gate()), "0.26.0", Path("/"), NOW, "x", CheckName.GATE)) == 0
-    )
+    assert exit_code(found) == 1
+    assert exit_code(factory.checks(REPO, unread_host(gate()), "0.26.0", Path("/"), NOW, "x", CheckName.GATE)) == 0
 
 
 @pytest.mark.parametrize("name", list(CheckName))
@@ -107,22 +111,6 @@ def test_only_runs_the_named_check_as_the_full_run_does(name: CheckName) -> None
     assert [c.check for c in full] == LABELS == [c.value for c in CheckName]
     (alone,) = factory.checks(REPO, fake_host(), "0.26.0", Path("/src/web"), NOW, "shipmill", name)
     assert alone == full[LABELS.index(name.value)]
-
-
-class NoNetwork:
-    """The App check's Api, Signer, and the worktrees' Sessions: any call fails the test"""
-
-    def get(self, path: str, token: str | None) -> Answer:
-        raise AssertionError(f"--only gate asks GitHub nothing: GET {path}")
-
-    def post(self, path: str, token: str, body: Mapping[str, object]) -> Answer:
-        raise AssertionError(f"--only gate asks GitHub nothing: POST {path}")
-
-    def sign(self, key: Path, data: bytes) -> bytes:
-        raise AssertionError("--only gate signs no App token")
-
-    def live(self) -> list[LiveSession]:
-        raise AssertionError("--only gate lists no session")
 
 
 class LaunchdOnly:
@@ -143,16 +131,38 @@ class LaunchdOnly:
         raise AssertionError(f"--only gate runs no {cmd}")
 
 
+class Unread(Reads169):
+    """The watch's sections and gh, which --only gate never reads"""
+
+    def watch(self, asked: WatchAsked, top: Path, now: dt.datetime, config: WatchConfig | None) -> Watched:
+        raise AssertionError(f"--only gate reads no section: {asked}")
+
+    def answer(self, cmd: list[str]) -> subprocess.CompletedProcess[str]:
+        raise AssertionError(f"--only gate asks GitHub nothing: {cmd}")
+
+
+def no_judge(git: Git, now: dt.datetime) -> Sequence[Judged]:
+    raise AssertionError("--only gate judges no worktree")
+
+
+def no_apps(repo: str, state: Path | None, home: Path) -> tuple[Callable[[int, Path], Identity], LoginOf]:
+    raise AssertionError("--only gate asks for no App check")
+
+
+def no_gate_cli(repo: str, state: Path | None, home: Path) -> GateCli | None:
+    raise AssertionError("--only gate reads no gate CLI")
+
+
 @pytest.mark.parametrize(("loaded", "state"), [(False, "off"), (True, "on")])
-def test_only_gate_json_reads_the_launchd_job_and_nothing_of_github(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], loaded: bool, state: str
-) -> None:
+def test_only_gate_json_reads_the_launchd_job_and_nothing_of_github(tmp_path: Path, loaded: bool, state: str) -> None:
     root, home = app_repo(tmp_path)  # with app_id and its key: a full run would run the App check
     gate_job(home, [])
-    runner, offline = LaunchdOnly(loaded), NoNetwork()
-    args = _parser().parse_args(["--repo", str(root), "factory", "--only", "gate", "--json"])
-    code = _factory(root, args, runner, offline, offline, None, offline, home, platform="darwin", now=NOW)
-    printed = json.loads(capsys.readouterr().out)
+    runner = LaunchdOnly(loaded)
+    given = host(
+        tmp_path, Unread(), home=home, platform="darwin", run=runner, uid=os.getuid(), now=lambda: NOW, judge=no_judge
+    )
+    ran = shipmill(replace(given, apps=no_apps, gate_cli=no_gate_cli), "factory", "--repo", str(root), "--only", "gate")
+    code, printed = ran.code, ran.answer
     (entry,) = printed["checks"]
     assert (entry["check"], entry["state"]) == ("gate", state)
     assert code == (0 if loaded else 1)
@@ -162,10 +172,8 @@ def test_only_gate_json_reads_the_launchd_job_and_nothing_of_github(
     assert [c[0] for c in runner.seen] == ["launchctl", "sysctl"]
 
 
-def test_only_takes_a_factory_check_name_and_refuses_any_other(capsys: pytest.CaptureFixture[str]) -> None:
-    assert _parser().parse_args(["factory", "--only", "github app"]).only == "github app"
-    assert _parser().parse_args(["factory"]).only is None
-    with pytest.raises(SystemExit) as refused:
-        _parser().parse_args(["factory", "--only", "gates"])
-    assert refused.value.code == 2
-    assert "invalid choice: 'gates'" in capsys.readouterr().err
+def test_only_takes_a_factory_check_name_and_refuses_any_other(tmp_path: Path) -> None:
+    ran = shipmill(host(tmp_path, Unread(), judge=no_judge), "factory", "--only", "gates")
+    assert ran.code == 2
+    (refusal,) = ran.answer["refusals"]
+    assert refusal["code"] == "BAD_ARGUMENTS" and "invalid choice: 'gates'" in refusal["message"]

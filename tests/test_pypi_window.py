@@ -21,6 +21,7 @@ from shipmill.commands import state_upstream
 from shipmill.commands.state_watch import Watch
 from shipmill.doctor import Check, PluginRow, plugin_checks
 from shipmill.domain import ShipmillError
+from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.forge import gh_call
 from shipmill.forge.product_gh import ProductGh
 from shipmill.forge.upstream_reads import product_readers
@@ -180,7 +181,7 @@ def test_the_waits_of_one_pass_merge_into_one_row_per_version(ws: ModuleType, ve
 def test_status_reads_the_row_under_other_with_its_fix_and_no_verdict(ws: ModuleType, version: str) -> None:
     """Report only: the tick's own PYPI_WAIT already makes status wait on you while PyPI 404s"""
     row = ws.pypi_wait_row(version, "worktrees")
-    parsed = shipmill_status.parse_rows(json.dumps(row.json()))
+    parsed = [WatchRow.of(row.json())]
     assert (parsed[0].state, parsed[0].agent, parsed[0].fix) == ("PYPI_WAIT", False, row.fix)
     assert "PYPI_WAIT" not in {*shipmill_status.STUCK_ROWS, *shipmill_status.YOURS_ROWS, *shipmill_status.PLACED}
     found = facts(parsed[0])

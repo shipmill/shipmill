@@ -34,6 +34,7 @@ from shipmill.forge import gh_call, person_reads
 from shipmill.forge.person_reads import PersonReads
 from shipmill.gate import state_dir
 from shipmill.gitrepo import Git
+from shipmill.store.gate_job import host_run
 from shipmill.store.origin_head import state_folder
 
 from . import writes as wt
@@ -175,7 +176,7 @@ def test_s112_17_every_gh_read_and_script_gets_the_read_token(
     assert found, "the command ran no read"
     assert all(env is not None and env["GH_TOKEN"] == TOKEN for env in found)
     # any other process (launchctl, sysctl) never sees it: each runs with this process's own environment
-    assert status.Host().run is status.host_run
+    assert status.Host().run is host_run
     assert reads_lines(capsys.readouterr().err) == [f"reads as app {APP_ID}"]
 
 

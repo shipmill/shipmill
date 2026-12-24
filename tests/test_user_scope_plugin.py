@@ -235,14 +235,8 @@ def test_s039_4_a_repos_folders_are_its_main_checkout_worktrees_and_gates(ws: Mo
 
 
 def test_s039_4_only_shipmill_factory_reads_the_host_wide_row(ws: ModuleType) -> None:
-    from shipmill import factory
-
     parsed = ws.arguments().parse_args(["o/r", "--host", "shipmill", "--host-wide"])
     assert parsed.host_wide and not ws.arguments().parse_args(["o/r", "--host", "shipmill"]).host_wide
-    wide = factory.host_command("o/r", REPO, "shipmill", wide=True)
-    assert "--host-wide" in wide and wide[-3:] == ["--host", "shipmill", "--json"]
-    assert "--host-wide" not in factory.host_command("o/r", REPO, "shipmill", wide=False)  # status's read
-    assert "--host-wide" not in factory.host_command("o/r", REPO, "sessions", wide=True)
     script = SKILLS / "github-ship-watch" / "scripts" / "watch_state.py"
     for alone in (["o/r", "--host-wide"], ["o/r", "--host", "sessions", "--host-wide"]):
         proc = subprocess.run([sys.executable, str(script), *alone], capture_output=True, text=True, check=False)
