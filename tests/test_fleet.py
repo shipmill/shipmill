@@ -525,10 +525,11 @@ def test_s001_6_no_data_stays_no_data_in_json(
     assert (first["value"], first["text"]) == (None, "no data")
 
 
-def test_a_watch_line_that_isnt_a_row_stops_the_report(fl: ModuleType) -> None:
-    with pytest.raises(SystemExit) as refused:
+def test_3446_a_watch_line_that_isnt_a_row_is_unreadable_output_of_the_watch(fl: ModuleType) -> None:
+    with pytest.raises(fl.Unreadable) as unread:
         fl.watch_rows("o/r", '{"state": "BOT_OK"}\n')
-    assert "not a row" in str(refused.value)
+    assert "not a row" in str(unread.value)
+    assert unread.value.step == "watch_state.py"
 
 
 @pytest.mark.parametrize("agent", ["", ', "agent": "false"', ', "agent": null'])
@@ -625,22 +626,68 @@ class Breaking(Fake):
         return proc(1, "Traceback (most recent call last):\n")
 
 
-def test_a_watch_that_prints_no_json_stops_the_report_with_exit_2(
-    fl: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+@dataclass
+class Garbled(Fake):
+    """A fake whose given step, for one repo, exits 0 printing what fleet can't read (#3446)"""
+
+    garbled: dict[tuple[str, str], str] = field(default_factory=dict)  # (script, repo): what it prints
+
+    def __call__(self, cmd: Sequence[str]) -> subprocess.CompletedProcess[str]:
+        done = super().__call__(cmd)
+        step, args = child(cmd)
+        text = self.garbled.get((step, args[0] if args else ""))
+        return done if text is None else proc(0, text)
+
+
+@pytest.mark.parametrize(
+    ("printed", "detail"),
+    [
+        ("not json", "error: watch_state.py for owner/gone printed 'not json', not JSON"),
+        ("Traceback (most recent call last):\n", "error: watch_state.py for owner/gone printed 'Traceback"),
+        ('{"state": "BOT_OK"}\n', 'error: watch_state.py for owner/gone printed \'{"state": "BOT_OK"}\', not a row'),
+    ],
+)
+def test_3446_a_watch_that_prints_what_fleet_cant_read_is_one_repo_error_row_and_the_rest_is_reported(
+    fl: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str], printed: str, detail: str
 ) -> None:
-    fake = Breaking(watch=quiet_fake().watch)
-    with pytest.raises(SystemExit) as refused:
-        fleet_run(fl, tmp_path, capsys, fake, FLEET)
-    assert refused.value.code == 2  # not a traceback's exit 1, which reads as an action row
-    assert "watch_state.py for romamo/shipmill printed 'Traceback" in str(refused.value)
+    fake = Garbled(watch={**quiet_fake().watch, "owner/gone": []}, garbled={("watch_state.py", "owner/gone"): printed})
+    code, out = fleet_run(fl, tmp_path, capsys, fake, THREE)
+    assert code == 2  # not a traceback's exit 1, which reads as an action row
+    lines = out.splitlines()
+    assert lines[0].startswith(f"owner/gone      REPO_ERROR     watch_state.py   {detail}")
+    assert [line.split()[0] for line in lines[1:]] == ["romamo/shipmill"] * 2 + ["owner/other"] * 2
+    assert any(runs(c, "watch_state.py", "owner/other") for c in fake.calls)  # the repo after it is still read
     assert not workdirs(fake)[0].exists()
 
 
-def test_metrics_that_print_no_json_stop_the_report_with_exit_2(fl: ModuleType) -> None:
-    with pytest.raises(SystemExit) as refused:
+def test_3446_metrics_that_print_what_fleet_cant_read_are_that_repos_repo_error_row(
+    fl: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake = Garbled(watch=quiet_fake().watch, garbled={("metrics.py", "owner/other"): ""})
+    fake.metrics = {"romamo/shipmill": measures("no data", "no data"), "owner/other": measures("no data", "no data")}
+    code, out = fleet_run(fl, tmp_path, capsys, fake, FLEET, "--metrics", "--json")
+    assert code == 2
+    shipmill, other = json.loads(out)["repos"]
+    assert shipmill["metrics"] == fake.metrics["romamo/shipmill"]
+    assert other["metrics"] is None
+    assert other["rows"] == [
+        *fake.watch["owner/other"],
+        row("REPO_ERROR", "metrics.py", "error: metrics.py for owner/other printed '', not JSON"),
+    ]
+
+
+def test_3446_metrics_that_print_no_json_are_unreadable_output_of_metrics(fl: ModuleType) -> None:
+    with pytest.raises(fl.Unreadable) as unread:
         fl.decoded("", "metrics.py for o/r")
+    assert unread.value.step == "metrics.py"
+    assert str(unread.value) == "error: metrics.py for o/r printed '', not JSON"
+
+
+def test_3446_a_malformed_fleet_file_still_stops_the_whole_run(fl: ModuleType, tmp_path: Path) -> None:
+    with pytest.raises(SystemExit) as refused:
+        fl.load(write(tmp_path, '[[repos]]\nrepo = "shipmill"\n'))
     assert refused.value.code == 2
-    assert str(refused.value) == "error: metrics.py for o/r printed '', not JSON"
+    assert not isinstance(refused.value, fl.Unreadable)  # a refusal of the run, never a repo's row
 
 
 def test_an_interrupted_run_removes_its_clones(

@@ -41,9 +41,10 @@ reader, so a config the watch refuses is refused for the metrics too.
               when its check failed)
 
 A repo whose check fails (the clone, watch_state.py, or metrics.py exits 2: not found, no
-access, a gh error; or, with --metrics, its config's incident label can't be read) gets one
-REPO_ERROR row, its subject the step that failed and its detail the error's first line; the
-other repos are still reported.
+access, a gh error; or, with --metrics, its config's incident label can't be read), or whose
+watch_state.py or metrics.py prints what fleet can't read (#3446), gets one REPO_ERROR row, its
+subject the step that failed and its detail the error's first line; the other repos are still
+reported.
 
 Exit 0 when no repo has an action row, 1 when any has, 2 after printing everything when a
 repo's check failed, and 2 on a malformed fleet file. Reads only: the repairs stay with
@@ -112,8 +113,10 @@ long it has waited (3d 4h, 5h, 12m), oldest first across repos, a tie to the fle
 order, then the number. --login names the reader (default: `gh api user`'s login). --json
 prints {"login", "items": [{"repo", "kind", "number", "url", "asked", "title", "since",
 "waited_minutes"}], "errors": [{"repo", "step", "error"}]}. A repo whose clone, roles read,
-watch, triage_state.py, intake_state.py, or GitHub read fails gets one REPO_ERROR line after
-the queue, naming the step and the error's first line; a repo is never read without its roles.
+watch, triage_state.py, intake_state.py, or GitHub read fails, or prints what fleet can't read
+(#3446), gets one REPO_ERROR line after the queue, naming the step and the error's first line; a
+repo is never read without its roles. A malformed fleet file, a bad argument, or a login that
+can't be read still stops the whole run.
 Exit 0 on an empty queue, 1 with a row, 2 after printing everything when a repo's read
 failed, and 2 on a malformed fleet file. Reads only.
 
@@ -157,6 +160,7 @@ from types import ModuleType
 from typing import Any, Protocol, TypeVar
 
 from shipmill import plan_marks, question_family
+from shipmill.domain import ShipmillError, item_text
 from shipmill.script_commands import SCRIPT, STATE, child, child_failure
 from shipmill.scripts import gh_call as _gh_call
 from shipmill.scripts import pr_gate
@@ -241,6 +245,22 @@ class Refused(SystemExit):
 
     def __str__(self) -> str:
         return self.message
+
+
+class Unreadable(Refused):
+    """What one repo's check printed that fleet can't read (#3446): caught where that repo's
+    rows are built and turned into its REPO_ERROR, its step and this message, so the other repos
+    are still reported. A refusal of the whole run (the fleet file, an argument, the login) stays
+    a plain Refused. what is the reader's "<step> for <repo>...", which names the step"""
+
+    def __init__(self, what: str, message: str) -> None:
+        super().__init__(message)
+        self.step = what.split(" for ", 1)[0]
+
+    @property
+    def first_line(self) -> str:
+        lines = self.message.splitlines()
+        return lines[0] if lines else self.step
 
 
 @dataclass(frozen=True)
@@ -404,19 +424,35 @@ def error_row(step: str, proc: subprocess.CompletedProcess[str]) -> Row:
     return Row(REPO_ERROR, step, lines[0] if lines else f"{step} exited {proc.returncode}")
 
 
+def unread_row(unread: Unreadable) -> Row:
+    """REPO_ERROR for a step whose output fleet can't read (#3446)"""
+    return Row(REPO_ERROR, unread.step, unread.first_line)
+
+
 def decoded(text: str, what: str) -> object:
-    """A script's JSON output; Refused when it isn't JSON (exit 2: a traceback's 1 reads as an action)"""
+    """A script's JSON output; Unreadable when it isn't JSON (a REPO_ERROR, so exit 2: a
+    traceback's 1 would read as an action)"""
     try:
         return json.loads(text)
     except json.JSONDecodeError:
-        raise Refused(f"error: {what} printed {text[:200]!r}, not JSON") from None
+        raise Unreadable(what, f"error: {what} printed {text[:200]!r}, not JSON") from None
+
+
+def printed_time(text: str, what: str) -> dt.datetime:
+    """A time a script printed; Unreadable when it isn't ISO 8601 with a timezone (#3446): the
+    triage read's own timestamp would exit 2 and stop every repo's report"""
+    try:
+        return item_text.timestamp(text)
+    except ShipmillError:
+        raise Unreadable(what, f"error: {what} printed a time that isn't ISO 8601: {text[:200]!r}") from None
 
 
 def watch_rows(repo: str, out: str) -> list[Row]:
     """watch_state.py --json's lines, one row each"""
     rows = []
+    what = f"watch_state.py for {repo}"
     for line in out.splitlines():
-        found = decoded(line, f"watch_state.py for {repo}")
+        found = decoded(line, what)
         if (
             not isinstance(found, dict)
             or set(found) - {FIX_KEY, HEADS_KEY} != ROW_KEYS
@@ -424,7 +460,7 @@ def watch_rows(repo: str, out: str) -> list[Row]:
             or not isinstance(found.get(FIX_KEY), (str, type(None)))
             or not isinstance(found.get(HEADS_KEY, {}), dict)
         ):
-            raise Refused(f"error: watch_state.py for {repo} printed {line!r}, not a row")
+            raise Unreadable(what, f"error: {what} printed {line!r}, not a row")
         state = str(found["state"])
         # spec 074: watch_state.py's report-only FEEDBACK_DUE is the one it prints as no agent's
         report_only = state == REPORT_ONLY_BY_LEVEL and not found["agent"]
@@ -448,11 +484,15 @@ def check(e: Entry, runner: Runner, workdir: Path, until: str | None) -> RepoRep
 
 
 def check_clone(e: Entry, runner: Runner, checkout: Path, until: str | None) -> RepoReport:
-    """check's read of the repo's clone: the full watch, and with until the metrics"""
+    """check's read of the repo's clone: the full watch, and with until the metrics; output it
+    can't read is the repo's REPO_ERROR row, after the watch's rows when the metrics' (#3446)"""
     watched = runner(watch_command(e, checkout))
     if watched.returncode not in (0, 1):
         return RepoReport(e.repo, (error_row("watch_state.py", watched),), None)
-    rows = watch_rows(e.repo, watched.stdout)
+    try:
+        rows = watch_rows(e.repo, watched.stdout)
+    except Unreadable as unread:
+        return RepoReport(e.repo, (unread_row(unread),), None)
     if until is None:
         return RepoReport(e.repo, tuple(rows), None)
     try:
@@ -462,10 +502,19 @@ def check_clone(e: Entry, runner: Runner, checkout: Path, until: str | None) -> 
     measured = runner(metrics_command(e, until, label))
     if measured.returncode != 0:
         return RepoReport(e.repo, (*rows, error_row("metrics.py", measured)), None)
-    found = decoded(measured.stdout, f"metrics.py for {e.repo}")
-    if not isinstance(found, dict) or not isinstance(found.get("measures"), list):
-        raise Refused(f"error: metrics.py for {e.repo} printed no measures")
+    try:
+        found = measures_of(measured.stdout, f"metrics.py for {e.repo}")
+    except Unreadable as unread:
+        return RepoReport(e.repo, (*rows, unread_row(unread)), None)
     return RepoReport(e.repo, tuple(rows), found)
+
+
+def measures_of(text: str, what: str) -> dict[str, Any]:
+    """metrics.py --json's object; Unreadable when it holds no measures"""
+    found = decoded(text, what)
+    if not isinstance(found, dict) or not isinstance(found.get("measures"), list):
+        raise Unreadable(what, f"error: {what} printed no measures")
+    return found
 
 
 def report(entries: list[Entry], runner: Runner, workdir: Path, until: str | None) -> list[RepoReport]:
@@ -637,12 +686,14 @@ def roles_command(checkout: Path) -> list[str]:
 
 def role_values(text: str, repo: str) -> list[str]:
     """The NAME=FILLER[,FILLER...] values of `shipmill roles --flags`' one line, `--role VALUE`
-    pairs; Refused when it prints anything else (exit 2: never a queue read without its roles)"""
+    pairs; Unreadable when it prints anything else (the repo's REPO_ERROR: never a queue read
+    without its roles)"""
     words = text.split()
     words = words if len(words) % 2 == 0 else []  # an odd count is malformed, refused below
     pairs = list(zip(words[::2], words[1::2], strict=True))
     if not pairs or any(flag != "--role" or value.startswith("-") for flag, value in pairs):
-        raise Refused(f"error: shipmill roles --flags for {repo} printed {text[:200]!r}, not --role NAME=FILLER flags")
+        what = f"shipmill roles --flags for {repo}"
+        raise Unreadable(what, f"error: {what} printed {text[:200]!r}, not --role NAME=FILLER flags")
     return [value for _, value in pairs]
 
 
@@ -683,14 +734,14 @@ def intake_command(e: Entry, bot_login: str | None, plans: bool, roles: Sequence
 
 
 def json_lines(text: str, what: str) -> list[dict[str, Any]]:
-    """A script's --json lines, each an object; Refused when one isn't"""
+    """A script's --json lines, each an object; Unreadable when one isn't"""
     found: list[dict[str, Any]] = []
     for line in text.splitlines():
         if not line.strip():
             continue
         row = decoded(line, what)
         if not isinstance(row, dict):
-            raise Refused(f"error: {what} printed {line[:200]!r}, not a JSON object")
+            raise Unreadable(what, f"error: {what} printed {line[:200]!r}, not a JSON object")
         found.append(row)
     return found
 
@@ -698,7 +749,7 @@ def json_lines(text: str, what: str) -> list[dict[str, Any]]:
 def number_of(line: dict[str, Any], what: str) -> int:
     number = line.get("number")
     if not isinstance(number, int) or isinstance(number, bool) or number < 1:
-        raise Refused(f"error: {what} printed {line!r} without an item's number")
+        raise Unreadable(what, f"error: {what} printed {line!r} without an item's number")
     return number
 
 
@@ -712,13 +763,13 @@ def person_items(text: str, repo: str, login: str) -> dict[int, dt.datetime]:
             continue
         people = line.get("assignees")
         if not isinstance(people, list) or not all(isinstance(p, str) for p in people):
-            raise Refused(f"error: {what} printed a WITH_PERSON line without its assignees: {line!r}")
+            raise Unreadable(what, f"error: {what} printed a WITH_PERSON line without its assignees: {line!r}")
         if not any(WS.TRIAGE.same_login(p, login) for p in people):
             continue
         since = WITH_PERSON_SINCE.search(str(line.get("note") or ""))
         if since is None:
-            raise Refused(f"error: {what} printed a WITH_PERSON line without its since: {line!r}")
-        found[number_of(line, what)] = WS.TRIAGE.timestamp(since.group(1))
+            raise Unreadable(what, f"error: {what} printed a WITH_PERSON line without its since: {line!r}")
+        found[number_of(line, what)] = printed_time(since.group(1), what)
     return found
 
 
@@ -751,7 +802,7 @@ def intake_notes(text: str, repo: str) -> dict[int, str]:
         if (kind, state) == ("plan", "PLAN_OVERDUE"):
             answer_by = line.get("answer_by")
             if not isinstance(answer_by, str) or ANSWER_BY.fullmatch(answer_by) is None:
-                raise Refused(f"error: {what} printed an overdue plan without its answer_by: {line!r}")
+                raise Unreadable(what, f"error: {what} printed an overdue plan without its answer_by: {line!r}")
             found[number_of(line, what)] = f"answer due {answer_by}, overdue"
         elif (kind, state) == ("opportunity", "NEEDS_GOAL"):
             found[number_of(line, what)] = NEEDS_GOAL_NOTE
@@ -769,13 +820,13 @@ def plan_holds_met(text: str, repo: str) -> dict[int, dt.datetime]:
             continue
         hold = line["hold"]
         if not isinstance(hold, dict) or not isinstance(hold.get("until"), str) or "met_at" not in hold:
-            raise Refused(f"error: {what} printed a plan whose hold has no until and met_at: {line!r}")
+            raise Unreadable(what, f"error: {what} printed a plan whose hold has no until and met_at: {line!r}")
         met_at = hold["met_at"]
         if met_at is None:
             continue
         if not isinstance(met_at, str):
-            raise Refused(f"error: {what} printed a plan whose hold's met_at is no time: {line!r}")
-        found[number_of(line, what)] = WS.TRIAGE.timestamp(met_at)
+            raise Unreadable(what, f"error: {what} printed a plan whose hold's met_at is no time: {line!r}")
+        found[number_of(line, what)] = printed_time(met_at, what)
     return found
 
 
@@ -812,12 +863,12 @@ def items_command(repo: str, numbers: Sequence[int]) -> list[str]:
 
 
 def nodes(found: object, key: str, where: str) -> list[dict[str, Any]]:
-    """A connection's nodes, checked"""
+    """A connection's nodes, checked; Unreadable when they aren't there"""
     if not isinstance(found, dict) or not isinstance(found.get(key), dict):
-        raise Refused(f"error: {where}: no {key}")
+        raise Unreadable(where, f"error: {where}: no {key}")
     listed = found[key].get("nodes")
     if not isinstance(listed, list) or not all(isinstance(n, dict) for n in listed):
-        raise Refused(f"error: {where}: {key} has no nodes")
+        raise Unreadable(where, f"error: {where}: {key} has no nodes")
     return listed
 
 
@@ -875,14 +926,14 @@ def queue_item(
     where = f"gh api graphql for {repo}#{node.get('number')}"
     missing = [k for k in ITEM_KEYS if k not in node]
     if missing or node.get("__typename") not in ("Issue", "PullRequest"):
-        raise Refused(f"error: {where}: not an issue or pull request with {missing or ITEM_KEYS}")
+        raise Unreadable(where, f"error: {where}: not an issue or pull request with {missing or ITEM_KEYS}")
     labels = {str(label["name"]) for label in nodes(node, "labels", where)}
     if node["state"] != ("CLOSED" if kind == NO_REASON else "OPEN") or not trusted_item(node, bot_login):
         return None
     opened = WS.TRIAGE.timestamp(str(node["createdAt"]))
     if kind == NO_REASON:
         if not node.get("closedAt"):
-            raise Refused(f"error: {where}: closed with no closedAt")
+            raise Unreadable(where, f"error: {where}: closed with no closedAt")
         since = WS.TRIAGE.timestamp(str(node["closedAt"]))
     elif kind == PLAN:
         revised = revised_since(nodes(node, "comments", where), bot_login, opened)
@@ -925,11 +976,12 @@ def read_items(
         proc = runner(items_command(repo, chunk))
         if proc.returncode != 0:
             return RepoError(repo, "gh api graphql", first_line(proc, "gh api graphql"))
-        data = decoded(proc.stdout, f"gh api graphql for {repo}")
+        what = f"gh api graphql for {repo}"
+        data = decoded(proc.stdout, what)
         inner = data.get("data") if isinstance(data, dict) else None
         repository = inner.get("repository") if isinstance(inner, dict) else None
         if not isinstance(repository, dict):
-            raise Refused(f"error: gh api graphql for {repo} printed no repository")
+            raise Unreadable(what, f"error: {what} printed no repository")
         for n in chunk:
             node = repository.get(f"i{n}")
             if not isinstance(node, dict):
@@ -977,7 +1029,7 @@ def open_pulls(repo: str, runner: Runner) -> list[dict[str, Any]] | RepoError:
         found += nodes(repository, "pullRequests", where)
         page = repository["pullRequests"].get("pageInfo") if isinstance(repository, dict) else None
         if not isinstance(page, dict) or not isinstance(page.get("hasNextPage"), bool):
-            raise Refused(f"error: {where}: no pageInfo")
+            raise Unreadable(where, f"error: {where}: no pageInfo")
         if not page["hasNextPage"]:
             return found
         cursor = str(page["endCursor"])
@@ -1028,7 +1080,7 @@ def spec_item(repo: str, node: dict[str, Any], bot_login: str | None, maintainer
     where = f"gh api graphql for {repo}#{node.get('number')}"
     missing = [k for k in (*ITEM_KEYS, "isDraft") if k != "labels" and k not in node]
     if missing or node.get("__typename") != "PullRequest":
-        raise Refused(f"error: {where}: not a pull request with {missing or ITEM_KEYS}")
+        raise Unreadable(where, f"error: {where}: not a pull request with {missing or ITEM_KEYS}")
     if (
         node["state"] != "OPEN"
         or node["isDraft"]
@@ -1039,7 +1091,7 @@ def spec_item(repo: str, node: dict[str, Any], bot_login: str | None, maintainer
     try:
         comments, _ = PG.comments_of(node, where)
     except PG.GateError as error:
-        raise Refused(f"error: {error}") from None
+        raise Unreadable(where, f"error: {error}") from None
     lands = lands_itself(comments, bot_login, maintainers)
     if lands is None:
         return None
@@ -1079,7 +1131,16 @@ def queue_repo(e: Entry, runner: Runner, workdir: Path, bot_login: str | None, l
 
 def queue_clone(e: Entry, runner: Runner, checkout: Path, bot_login: str | None, login: str) -> list[Item] | RepoError:
     """queue_repo's read of the repo's clone: its roles, the trusted watch, the state scripts,
-    and GitHub's items and spec pull requests"""
+    and GitHub's items and spec pull requests; a step whose output it can't read is the repo's
+    REPO_ERROR, naming the step (#3446)"""
+    try:
+        return queue_read(e, runner, checkout, bot_login, login)
+    except Unreadable as unread:
+        return RepoError(e.repo, unread.step, unread.first_line)
+
+
+def queue_read(e: Entry, runner: Runner, checkout: Path, bot_login: str | None, login: str) -> list[Item] | RepoError:
+    """queue_clone's reads, raising Unreadable on output it can't read"""
     read_roles = WS.pinned(roles_command(checkout), lambda cmd: runner(cmd, cwd=checkout))
     if read_roles.returncode != 0:
         return RepoError(e.repo, "shipmill roles --flags", first_line(read_roles, "shipmill roles --flags"))
