@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from shipmill import item_rules, model
-from shipmill.domain import upstream_reports
+from shipmill.domain.items import upstream_reports
 from shipmill.scripts import pr_gate
 from shipmill.state import setup, triage
 

@@ -9,10 +9,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from shipmill.domain.closing import Commit
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import RepoName
-from shipmill.domain.shipped import own_range
+from shipmill.domain.items.closing import Commit
+from shipmill.domain.release.shipped import own_range
 from shipmill.forge import gh_call
 from shipmill.gitrepo import Git
 

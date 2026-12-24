@@ -1,7 +1,7 @@
 # `state upstream`
 
 Moved in spec 169's slice 9 (S-169-20) to `commands/state_upstream.py`, its rules to
-`domain/upstream_reports.py` and its reads to `forge/upstream_reads.py`. Two cases changed: the
+`domain/items/upstream_reports.py` and its reads to `forge/upstream_reads.py`. Two cases changed: the
 command prints one object, where the script printed a JSON line per report, and it reads the whole
 config, where the script read `[product]` alone.
 
@@ -71,4 +71,4 @@ config, where the script read `[product]` alone.
 | #3299, an author judged by the write access of the report's own repo (D-223) | `tests/test_3299_trust_by_write_access.py::test_3299_an_author_is_never_trusted_by_another_repos_permission` |
 | #2879, read in the watch's process, in its checkout | `tests/test_s148_reads_in_process.py::test_the_watch_reads_upstream_in_process` |
 | #2765, the script guarded to run with the package | `tests/test_scripts_all_in_package.py::test_s148_9_every_script_is_the_guard_and_the_shim` |
-| #3114, the item rules in one module | struck: a move with no change of behaviour; the rules are `domain.item_rules`' |
+| #3114, the item rules in one module | struck: a move with no change of behaviour; the rules are `domain.items.item_rules`' |

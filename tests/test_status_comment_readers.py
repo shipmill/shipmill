@@ -19,8 +19,8 @@ from typing import Any
 import pytest
 
 from shipmill import agent_marker, item_rules
-from shipmill.domain import upstream_reports
-from shipmill.domain.upstream_reports import Child
+from shipmill.domain.items import upstream_reports
+from shipmill.domain.items.upstream_reports import Child
 from shipmill.state import triage as triage_state
 
 from . import questions, threads, verdicts
@@ -44,7 +44,7 @@ SKILLS = ROOT / "skills"
 SCRIPTS = SKILLS / "github-issue-triage" / "scripts"
 READERS = {
     "triage_state.py": SCRIPTS / "triage_state.py",
-    "upstream_reports.py": ROOT / "src" / "shipmill" / "domain" / "upstream_reports.py",
+    "upstream_reports.py": ROOT / "src" / "shipmill" / "domain" / "items" / "upstream_reports.py",
     "watch_state.py": SKILLS / "github-ship-watch" / "scripts" / "watch_state.py",
     "pr_gate.py": ROOT / "src" / "shipmill" / "scripts" / "pr_gate.py",  # its logic (S-148-9)
 }

@@ -1,6 +1,6 @@
 """`shipmill state upstream` (spec 038, D-47, S-169-20): every open `upstream` report of a product, each
 in the state that says whether its coordinator, the home repo's gate, routes, closes, checks or fixes it
-now (`domain.upstream_reports.ReportState`).
+now (`domain.items.upstream_reports.ReportState`).
 
 It runs in the home repo's checkout, whose settings' [product] repos lists the product's component
 repos. It reads the open issues labelled `upstream` of the home repo through plain gh, the session's,
@@ -16,11 +16,12 @@ from typing import Any
 
 from shipmill import ops
 from shipmill.commands import arguments
-from shipmill.domain import author, upstream_reports
+from shipmill.domain import author
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.item_rules import RulesFailed, home_repo
-from shipmill.domain.item_text import Ref
-from shipmill.domain.upstream_reports import Child, ReportRow, ReportState
+from shipmill.domain.items import upstream_reports
+from shipmill.domain.items.item_rules import RulesFailed, home_repo
+from shipmill.domain.items.item_text import Ref
+from shipmill.domain.items.upstream_reports import Child, ReportRow, ReportState
 from shipmill.forge import gh_call, pinned_cli
 from shipmill.forge.repo_reads import Execute
 from shipmill.forge.upstream_reads import Product, Readers, product_readers, report, reports

@@ -1,10 +1,10 @@
 """The stage a release's tag is, and the range of commits a stable tag covers (spec 021, D-25). Which issues
-those commits close is `domain.closing`'s to read."""
+those commits close is `domain.items.closing`'s to read."""
 
 from collections.abc import Iterable
 
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.version import TAG_PREFIX, Version
+from shipmill.domain.release.version import TAG_PREFIX, Version
 
 PRE_RELEASE, STABLE = "pre-release", "stable"
 STAGES = frozenset({PRE_RELEASE, STABLE})

@@ -8,9 +8,9 @@ from collections.abc import Callable, Sequence
 from typing import Any
 
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.item_rules import UPSTREAM_LABEL, ref_state
-from shipmill.domain.item_text import Ref
-from shipmill.domain.upstream_reports import Child, named
+from shipmill.domain.items.item_rules import UPSTREAM_LABEL, ref_state
+from shipmill.domain.items.item_text import Ref
+from shipmill.domain.items.upstream_reports import Child, named
 from shipmill.forge import pinned_cli
 from shipmill.forge.graphql_pages import Runner, Variables
 from shipmill.forge.repo_reads import Execute

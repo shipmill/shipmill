@@ -3,7 +3,7 @@ a layer outside shipmill's core. It writes nothing and reads no settings: shipmi
 fixed issue (#921).
 
 It walks `git log <prev-tag>..<tag>` in the checkout, and for a stable tag its own range too, and takes
-each issue a commit message names by a closing keyword at the start of a line (`domain.closing`,
+each issue a commit message names by a closing keyword at the start of a line (`domain.items.closing`,
 S-169-20), or a merged pull request of those commits closes: GitHub's links in the repo, or a keyword in
 its title outside code (D-96). With --environment the tag succeeded deploying there and prev-tag is what
 the environment ran before, so only that range is read and the stage is the environment's name."""
@@ -15,10 +15,10 @@ from pathlib import Path
 
 from shipmill import ops
 from shipmill.commands import arguments
-from shipmill.domain.closing import named_issues
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import RepoName
-from shipmill.domain.shipped import STAGES, stage_of
+from shipmill.domain.items.closing import named_issues
+from shipmill.domain.release.shipped import STAGES, stage_of
 from shipmill.forge import gh_call
 from shipmill.forge.shipped_reads import Gh, commits, fetched, issues_of, pulls_of, release_commits
 from shipmill.policy.environments import environment_name

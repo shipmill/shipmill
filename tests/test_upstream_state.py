@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 
 from shipmill.commands import Words, state_upstream
-from shipmill.domain.upstream_reports import ACTION, ReportState
+from shipmill.domain.items.upstream_reports import ACTION, ReportState
 from shipmill.forge import upstream_reads
 from shipmill.forge.upstream_reads import product_readers
 from shipmill.gate import Action, decide, parse_findings

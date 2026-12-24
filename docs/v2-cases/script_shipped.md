@@ -1,10 +1,10 @@
 # `script shipped`
 
 Moved in spec 169's slice 9 (S-169-20) to `commands/script_shipped.py`, its rules to
-`domain/shipped.py` (a tag's stage and range) and `domain/closing.py` (the issues its commits close), and
+`domain/release/shipped.py` (a tag's stage and range) and `domain/items/closing.py` (the issues its commits close), and
 its reads to `forge/shipped_reads.py`. Two cases changed: `--json` prints one
 object whose `fixed` holds the record per closed issue the script printed a line for, and a commit
-message is read by `domain.closing.line_closes`, which takes no `#0` and no number past 18 digits.
+message is read by `domain.items.closing.line_closes`, which takes no `#0` and no number past 18 digits.
 
 ## Cases
 

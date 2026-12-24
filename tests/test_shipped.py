@@ -11,10 +11,10 @@ from typing import Any
 import pytest
 
 from shipmill.commands import script_shipped
-from shipmill.domain.closing import Commit, named_issues, pull_closes
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import RepoName
-from shipmill.domain.shipped import own_range, stage_of
+from shipmill.domain.items.closing import Commit, named_issues, pull_closes
+from shipmill.domain.release.shipped import own_range, stage_of
 from shipmill.forge import shipped_reads as reads
 from shipmill.gitrepo import Git
 
@@ -389,7 +389,7 @@ def test_s021_9_the_flags_that_posted_a_notice_are_gone(flag: list[str]) -> None
 
 
 def test_s169_20_script_shipped_reads_a_commits_keyword_at_a_lines_start_alone() -> None:
-    """domain.closing's line-start reading: mid-line it names nothing, and neither does #0"""
+    """domain.items.closing's line-start reading: mid-line it names nothing, and neither does #0"""
     said = "Trim it and fixes #3\n\nFixes #0\n  - Resolves: #4\nsee `fixes #5`"
     assert collect([Commit("a" * 40, said)], Forge()) == {4: ("aaaaaaa",)}
 

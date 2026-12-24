@@ -158,7 +158,7 @@ SPEC_NAMED = re.compile(r"^\d{3,}-[a-z0-9]+(?:-[a-z0-9]+)*\.md$")
 SPEC_SERVES = re.compile(r"^serves:(.*)$")
 SPEC_ISSUE = re.compile(r"^- (?:([\w.-]+/[\w.-]+))?#(\d+)\b")
 # An upstream stand-in's "Stands in for owner/repo#N" line (spec 038), and each reference it names:
-# owner/repo#N or the issue's or pull request's URL (`domain.upstream_reports`)
+# owner/repo#N or the issue's or pull request's URL (`domain.items.upstream_reports`)
 STANDS_IN = re.compile(r"^[ \t]*(?:[-*][ \t]+)?stands in for\b:?(?P<refs>.*)$", re.IGNORECASE | re.MULTILINE)
 STANDS_IN_REF = re.compile(
     r"(?:https://github\.com/)?(?P<owner>[\w.-]+)/(?P<name>[\w.-]+)(?:#|/issues/|/pull/)(?P<num>\d+)"

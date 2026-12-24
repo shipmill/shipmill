@@ -6,8 +6,8 @@ do, as shipmill's own body counts by its `item` pair"""
 from typing import Any
 
 from shipmill import classify, item_marks
-from shipmill.domain import upstream_reports
-from shipmill.domain.upstream_reports import Child
+from shipmill.domain.items import upstream_reports
+from shipmill.domain.items.upstream_reports import Child
 from shipmill.model import GoalRef
 from shipmill.pr_plan import _gate
 from shipmill.state import intake, triage

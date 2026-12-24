@@ -13,7 +13,7 @@ from typing import Any
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import STANDS_IN, STANDS_IN_REF
-from shipmill.domain.item_rules import (
+from shipmill.domain.items.item_rules import (
     DECISION_LABEL,
     comment_tuples,
     has_check,
@@ -21,8 +21,8 @@ from shipmill.domain.item_rules import (
     parent_check,
     question,
 )
-from shipmill.domain.item_text import Ref, fold, issue_labels, item_depends, login, trusted
-from shipmill.domain.triage_text import replies, waits_on_decision
+from shipmill.domain.items.item_text import Ref, fold, issue_labels, item_depends, login, trusted
+from shipmill.domain.items.triage_text import replies, waits_on_decision
 
 
 class ReportState(StrEnum):
