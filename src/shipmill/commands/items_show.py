@@ -44,10 +44,10 @@ from shipmill.domain.state import Rules
 from shipmill.domain.verdict import BaseHead
 from shipmill.forge import gh_call
 from shipmill.forge.graphql_pages import Runner, gh_graphql
-from shipmill.forge.host_login import host_login
 from shipmill.forge.item_list import GraphQL, branch_head, checkout_graphql
 from shipmill.forge.permission import RepoPermission
 from shipmill.forge.reads import GitHubDirection, GitHubReads
+from shipmill.forge.repo_gh import RepoGh
 from shipmill.forge.repo_reads import Execute, GitHubRepoReads
 from shipmill.gitrepo import Git
 from shipmill.ops.item_answer import (
@@ -69,6 +69,7 @@ from shipmill.policy.autonomy import Autonomy
 from shipmill.policy.direction import DIRECTION, GoalForm
 from shipmill.policy.land_window import LandWindow
 from shipmill.policy.land_window import read as land_window
+from shipmill.policy.roles import GATE_MAINTAINER, resolve
 from shipmill.policy.table import CONFIG_PATH, Table, loads
 from shipmill.store.answers import ANSWER_AGE, KeptRepoReads
 from shipmill.store.cache import Mode, Reads
@@ -198,9 +199,13 @@ class Host:
     def now(cls) -> Self:
         from shipmill.app import Openssl, UrllibApi
         from shipmill.app import app_login as login_of
-        from shipmill.roles import GATE_MAINTAINER
 
-        return cls(host_login, os.environ.get(GATE_MAINTAINER, ""), login_of(Openssl(), UrllibApi()), Path.home())
+        return cls(
+            lambda top: RepoGh(top).login(),
+            os.environ.get(GATE_MAINTAINER, ""),
+            login_of(Openssl(), UrllibApi()),
+            Path.home(),
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -320,13 +325,12 @@ def triage_rules(
     login_of = login_of or app_login_of(host)
 
     def rules_of(settings: ReadSettings, top: Path, repo: str, cache: item_cache.Cache, fresh: bool) -> Rules:
-        from shipmill import roles
         from shipmill.state.triage import LiveWork, roles_table
 
         max_age = LIVE if fresh else AS_IS
         live = GitHubRepoReads(run, execute, lambda: direction(top), lambda: host.login(top))
         reads = KeptRepoReads(cache, live)
-        resolved = roles.resolve(settings.roles, lambda: reads.viewer(max_age=max_age), host.maintainer)
+        resolved = resolve(settings.roles, lambda: reads.viewer(max_age=max_age), host.maintainer)
         try:
             table = roles_table((str(r.name), [str(f) for f in r.fillers]) for r in resolved)
         except ValueError as error:

@@ -14,7 +14,7 @@ from shipmill.commands import MOVED, items_show
 from shipmill.commands.items_show import ReadSettings
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.reference import ItemRef
-from shipmill.forge.host_login import host_login
+from shipmill.forge.repo_gh import RepoGh
 from shipmill.launchd import label
 from shipmill.ops.item_answer import Limits
 from shipmill.policy import Invalid
@@ -180,7 +180,7 @@ def test_an_old_reads_own_exit_is_a_refusal() -> None:
     ("code", "out", "why"),
     [
         (0, "amy\n", None),
-        (1, "", "exited 1: HTTP 401"),
+        (1, "", "failed: HTTP 401"),
         (0, "shipmill-app[bot]\n", "not a GitHub login"),
         (0, "\n", "not a GitHub login"),
     ],
@@ -191,10 +191,10 @@ def test_the_hosts_login_is_a_persons(tmp_path: Path, code: int, out: str, why: 
         return subprocess.CompletedProcess(cmd, code, out, "HTTP 401" if code else "")
 
     if why is None:
-        assert host_login(tmp_path, gh) == "amy"
+        assert RepoGh(tmp_path, gh).login() == "amy"
     else:
         with pytest.raises(ShipmillError, match=re.escape(why)):
-            host_login(tmp_path, gh)
+            RepoGh(tmp_path, gh).login()
 
 
 # -- S-169-17

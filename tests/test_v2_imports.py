@@ -193,19 +193,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
     ),
     (
         "shipmill.commands.items_show",
-        "shipmill.roles",
-        (),
-        "who fills each role (spec 036), imported inside the function that sets the rules. Removed when `roles` moves,"
-        " spec 169's slice 23",
-    ),
-    (
-        "shipmill.commands.items_show",
-        "shipmill.roles",
-        ("GATE_MAINTAINER",),
-        "the variable the gate names the maintainer in (#1314). Removed when `roles` moves, spec 169's slice 23",
-    ),
-    (
-        "shipmill.commands.items_show",
         "shipmill.plugin_pin",
         ("shipmill_cli",),
         "the CLI the plugin pins, a part of a verdict's key as `pr_gate.py` builds it (spec 159). Removed by 4.2, with"
