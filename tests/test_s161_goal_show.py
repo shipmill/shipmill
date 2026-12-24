@@ -11,10 +11,13 @@ from typing import Any
 
 import pytest
 
-from shipmill import cli, item_cache, items_show, marker_text, model, plan_marks
+from shipmill import item_cache, marker_text, model, plan_marks
+from shipmill.commands.items_show import GoalReads
 from shipmill.item_cache import ANSWER_AGE, Cache
 from shipmill.model import EdgeType, Holder, ItemFacts, ItemGraph, ItemRef, Node, Triaged
+from shipmill.ops import item_answer
 
+from . import item_commands
 from .test_s158_item_cache import LOCAL, REPO, T0, Clock, Forge, issue, ref
 from .test_s158_items_show import DAY, NOW, Rules
 from .test_s158_items_show import cache as cache  # noqa: F401  (a fixture)
@@ -120,10 +123,10 @@ def show(
     max_age: dt.timedelta = DAY,
     tagged: bool = False,
     reviewed: bool = False,
-    asked: items_show.Reviewed | None = None,
+    asked: item_answer.Reviewed | None = None,
     **more: Any,  # the --bot-login, as `bot_login=`
 ) -> ItemGraph:
-    return items_show.goal_graph(
+    return item_answer.goal_graph(
         cache,
         cache,
         direction,
@@ -199,7 +202,7 @@ def test_s161_28_a_push_reads_the_direction_again_and_drops_a_goal_it_no_longer_
 ) -> None:
     show(cache, direction, "G-4")
     direction.push("docs/product.md", DIRECTION.replace("- G-4: Plans page ships", "- G-6: Plans page ships"))
-    with pytest.raises(items_show.NoGoal, match="no goal of kind goal"):
+    with pytest.raises(item_answer.NoGoal, match="no goal of kind goal"):
         show(cache, direction, "G-4")
     assert direction.texts.count("docs/product.md") == 2
     kept = cache.direction(REPO)
@@ -213,7 +216,7 @@ def test_s161_28_as_it_is_the_kept_goal_rows_answer_with_no_tree_read(cache: Cac
     first = show(cache, direction)
     again = show(cache, direction, max_age=model.AS_IS)
     assert direction.trees == 1 and direction.texts == ["docs/product.md"] and again.detail == first.detail
-    with pytest.raises(items_show.NoGoal, match="is a measure"):
+    with pytest.raises(item_answer.NoGoal, match="is a measure"):
         show(cache, direction, "G-3", max_age=model.AS_IS)
     assert direction.trees == 2
 
@@ -238,14 +241,14 @@ def test_s161_28_a_measure_exits_2_naming_goals_report(
     checkout: Path, forge: Forge, direction: Direction, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert run(checkout, forge, direction, "G-3") == 2
-    assert "is a measure, no item: `" in (err := capsys.readouterr().err) and " goals report` reads it" in err
+    assert "is a measure, no item: `" in (said := capsys.readouterr().out) and " goals report` reads it" in said
     assert run(checkout, forge, direction, "G-3") == 2  # from the kept rows: the direction tells it again
     assert run(checkout, forge, direction, "G-9") == 2
-    assert "no goal of kind goal" in capsys.readouterr().err
+    assert "no goal of kind goal" in capsys.readouterr().out
 
 
 def test_s161_28_a_repo_without_a_direction_has_no_goal(cache: Cache) -> None:
-    with pytest.raises(items_show.NoGoal, match="has no docs/product.md"):
+    with pytest.raises(item_answer.NoGoal, match="has no docs/product.md"):
         show(cache, Direction({}))
 
 
@@ -320,7 +323,7 @@ def test_s162_10_a_goals_member_is_held_by_the_wip_clause_as_items_show_n_holds_
     def start_of(facts: ItemFacts, known: Mapping[ItemRef, ItemFacts], now: dt.datetime) -> Mapping[str, object] | None:
         return record if facts.number == 70 else None
 
-    found = show(cache, direction, start_of=start_of, limits=items_show.Limits(wip=1))
+    found = show(cache, direction, start_of=start_of, limits=item_answer.Limits(wip=1))
     take = found.nodes[ref(70)].take
     assert take is not None and (take.answer.value, take.action.value) == ("no", "build")
     assert [b.clause for b in take.because] == ["wip"]
@@ -332,7 +335,7 @@ def test_s162_17_items_show_g_n_prints_the_goals_graph_as_json_and_text(
     forge.put(plan(40))
     assert run(checkout, forge, direction, "G-1", "--json") == 0
     record = json.loads(capsys.readouterr().out)
-    assert list(record) == ["root", "as_of", "nodes", "edges", "detail"]
+    assert list(record) == ["ok", "command", "root", "as_of", "nodes", "edges", "detail"]
     assert record["root"] == f"{REPO} G-1" and record["detail"]["by"] == "2027-06-30"
     goal = record["nodes"][f"{REPO} G-1"]
     assert (goal["state"], goal["holder"], goal["needs"]) == (
@@ -370,11 +373,11 @@ def test_3174_a_goals_fresh_on_a_warm_cache_reads_each_open_row_again(
 
 
 def run(checkout: Path, forge: Forge, direction: Direction, *words: str) -> int:
-    return cli.main(
+    return item_commands.main(
         ["items", "show", *words, "--repo", str(checkout)],
         item_reads=lambda top, bot_login: forge,
-        item_rules=lambda top, repo, cache, fresh: RULES,
-        goal_reads=lambda top: cli._GoalRead(direction),
+        item_rules=lambda settings, top, repo, cache, fresh: RULES,
+        goal_reads=lambda top: GoalReads(direction),
         now=NOW,
     )
 
@@ -449,10 +452,10 @@ def test_the_goal_review_is_asked_only_of_a_passed_date_or_a_tagged_release(cach
 def test_s161_28_a_direction_gone_entirely_clears_its_kept_rows(cache: Cache, direction: Direction) -> None:
     """F-3: no docs/product.md and no docs/product/ left: G-n is no goal, and no goal row stays"""
     assert top(show(cache, direction)).state == "GOAL_WRITTEN"
-    with pytest.raises(items_show.NoGoal, match="has no docs/product.md"):
+    with pytest.raises(item_answer.NoGoal, match="has no docs/product.md"):
         show(cache, Direction({}))
     assert cache.direction(REPO) is None
-    with pytest.raises(items_show.NoGoal, match="has no docs/product.md"):
+    with pytest.raises(item_answer.NoGoal, match="has no docs/product.md"):
         show(cache, Direction({}))  # again, with nothing kept
 
 

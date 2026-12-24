@@ -9,12 +9,14 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import cli, item_cache, item_list, items_show, model
+from shipmill import item_cache, item_list, model
 from shipmill.app import Openssl, UrllibApi
 from shipmill.errors import ReleaseError
 from shipmill.item_cache import Cache
 from shipmill.model import AS_IS, GateRecord
+from shipmill.ops import item_answer
 
+from . import item_commands
 from .test_s158_item_cache import LOCAL, REPO, Clock, Forge, issue, pull, ref
 from .test_s158_items_show import BLOCKER, ISSUE, NOW, PULL, S149_3
 from .test_s158_items_show import cache as cache  # noqa: F401  (a fixture)
@@ -29,17 +31,17 @@ HOLD = model.Labels.of(["shipmill-hold"])
 
 
 def show(checkout: Path, forge: Forge, *words: str, now: dt.datetime = NOW) -> int:
-    return cli.main(
+    return item_commands.main(
         ["items", "show", *words, "--repo", str(checkout)],
         item_reads=lambda top, bot_login: forge,
-        item_rules=lambda top, repo, cache, fresh: S149_3,
+        item_rules=lambda settings, top, repo, cache, fresh: S149_3,
         now=now,
     )
 
 
 def as_is(cache: Cache, number: int, **fields: object) -> model.ItemGraph:
     """N's answer as the CLI asks for it by default: every bound `AS_IS`, the listing kept"""
-    return items_show.answer(
+    return item_answer.answer(
         cache,
         ref(number),
         GateRecord(),
@@ -55,7 +57,7 @@ def as_is(cache: Cache, number: int, **fields: object) -> model.ItemGraph:
 
 def fresh(cache: Cache, number: int, **fields: object) -> model.ItemGraph:
     """N's answer as the CLI asks for it under --fresh"""
-    return items_show.answer(
+    return item_answer.answer(
         cache,
         ref(number),
         GateRecord(),
@@ -88,7 +90,7 @@ def test_s161_32_a_warm_default_call_makes_no_read_of_github(
 def test_s161_32_the_start_predicate_counts_the_kept_open_set_with_no_read(cache: Cache, lone: Forge) -> None:
     for n in (31, 32):
         lone.put(issue(n))
-    limits = items_show.Limits(wip=5, questions=5)
+    limits = item_answer.Limits(wip=5, questions=5)
     as_is(cache, ISSUE, rules=WIP, start_of=candidate, limits=limits)
     lists, items = list(lone.list_reads), list(lone.item_reads)
     as_is(cache, ISSUE, rules=WIP, start_of=candidate, limits=limits)
@@ -100,7 +102,7 @@ def test_s161_32_the_rules_kept_answers_and_hold_are_served_as_they_are(checkout
     from the kept listing: no `gh` runs"""
     (checkout / ".github").mkdir()
     (checkout / ".github" / "shipmill.toml").write_text(
-        '[agents]\nprompt = "/t"\n\n[autonomy]\nland = "act"\n', encoding="utf-8"
+        'name = "demo"\nmode = "off"\n\n[agents]\nprompt = "/t"\n\n[autonomy]\nland = "act"\n', encoding="utf-8"
     )
     cache.listing(REPO, AS_IS)  # an empty open set, kept
     old = NOW - MONTH
@@ -113,7 +115,7 @@ def test_s161_32_the_rules_kept_answers_and_hold_are_served_as_they_are(checkout
         asked.append(cmd)
         return subprocess.CompletedProcess(cmd, 0, "[]", "")
 
-    rules_of = cli._item_rules_of(lambda: "maint", "", Openssl(), UrllibApi(), checkout, execute=execute)
+    rules_of = item_commands.rules_on(lambda: "maint", "", Openssl(), UrllibApi(), checkout, execute=execute)
     assert rules_of(checkout, REPO, cache, False).land == "act"  # type: ignore[attr-defined]
     assert not [c for c in asked if c[:1] == ["gh"]]
 
@@ -121,7 +123,7 @@ def test_s161_32_the_rules_kept_answers_and_hold_are_served_as_they_are(checkout
 def test_s161_34_the_rules_hold_and_the_answer_share_one_list_read(checkout: Path, cache: Cache, forge: Forge) -> None:
     (checkout / ".github").mkdir()
     (checkout / ".github" / "shipmill.toml").write_text(
-        '[agents]\nprompt = "/t"\n\n[autonomy]\nland = "act"\n', encoding="utf-8"
+        'name = "demo"\nmode = "off"\n\n[agents]\nprompt = "/t"\n\n[autonomy]\nland = "act"\n', encoding="utf-8"
     )
     forge.put(issue(77, labels=HOLD))
 
@@ -129,7 +131,7 @@ def test_s161_34_the_rules_hold_and_the_answer_share_one_list_read(checkout: Pat
         assert cmd[:1] != ["gh"], cmd
         return subprocess.CompletedProcess(cmd, 0, "[]", "")
 
-    rules_of = cli._item_rules_of(lambda: "maint", "", Openssl(), UrllibApi(), checkout, execute=execute)
+    rules_of = item_commands.rules_on(lambda: "maint", "", Openssl(), UrllibApi(), checkout, execute=execute)
     assert rules_of(checkout, REPO, cache, False).land == "propose"  # type: ignore[attr-defined]
     as_is(cache, ISSUE)
     assert forge.list_reads == [REPO]
@@ -260,7 +262,7 @@ def test_s161_36_json_and_text_name_no_cache_age(
     for words in ((), ("--fresh",)):
         assert show(checkout, forge, str(ISSUE), *words, "--json") == 0
         printed = json.loads(capsys.readouterr().out)
-        assert list(printed) == ["root", "as_of", "nodes", "edges", "detail"], words
+        assert list(printed) == ["ok", "command", "root", "as_of", "nodes", "edges", "detail"], words
         assert show(checkout, forge, str(ISSUE), *words, "--text") == 0
         text = capsys.readouterr().out
         assert text.startswith(f"{REPO}#{ISSUE} ") and "cache" not in text, words
@@ -275,7 +277,7 @@ def test_3172_an_empty_cache_with_agents_set_answers_n(
     never the rules themselves, so `items show N` answers instead of exiting 2"""
     (checkout / ".github").mkdir()
     (checkout / ".github" / "shipmill.toml").write_text(
-        '[agents]\nprompt = "/t"\n\n[autonomy]\nland = "act"\n', encoding="utf-8"
+        'name = "demo"\nmode = "off"\n\n[agents]\nprompt = "/t"\n\n[autonomy]\nland = "act"\n', encoding="utf-8"
     )
     forge.put(issue(ISSUE))
     logins: list[str | None] = []
@@ -293,10 +295,11 @@ def test_3172_an_empty_cache_with_agents_set_answers_n(
             logins.append(self._bot_login())
             return forge.listing(repo)
 
-    code = cli.main(
+    code = item_commands.main(
         ["items", "show", str(ISSUE), "--repo", str(checkout)],
         item_reads=lambda top, bot_login: Logged(bot_login),
-        login=lambda: "maint",
+        item_rules=item_commands.on_this_host(lambda: "maint"),
+        login_of=item_commands.login_on_this_host(),
         now=NOW,
     )
     err = capsys.readouterr().err
@@ -316,7 +319,7 @@ def test_3195_a_fresh_list_read_before_the_rules_asks_the_app_login_of_no_one_el
 
     (checkout / ".github").mkdir()
     (checkout / ".github" / "shipmill.toml").write_text(
-        f'[agents]\nprompt = "/t"\napp_id = {APP_ID}\n', encoding="utf-8"
+        f'name = "demo"\nmode = "off"\n\n[agents]\nprompt = "/t"\napp_id = {APP_ID}\n', encoding="utf-8"
     )
     home = tmp_path / "home"
     key = default_key(APP_ID, home)
@@ -324,7 +327,7 @@ def test_3195_a_fresh_list_read_before_the_rules_asks_the_app_login_of_no_one_el
     key.write_text("not a real key\n", encoding="utf-8")
     key.chmod(0o600)
     api = FakeApi()
-    login_of = cli._item_login_of(FakeSigner(), api, home)
+    login_of = item_commands.login_on(FakeSigner(), api, home)
     ticks = iter(NOW + dt.timedelta(milliseconds=n) for n in range(1000))  # a clock that moves, as a real one does
     forge = Forge()
     forge.put(issue(ISSUE))

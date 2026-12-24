@@ -14,10 +14,12 @@ from typing import Any
 
 import pytest
 
-from shipmill import cli, item_cache, items_show, model, verdict_row
+from shipmill import item_cache, model, verdict_row
+from shipmill.commands.items_show import verdict_inputs
 from shipmill.errors import ReleaseError
 from shipmill.item_cache import Cache
 from shipmill.model import BaseHead, GateRecord, Rollup
+from shipmill.ops import item_answer
 from shipmill.state import watch
 
 from . import test_pr_gate as pg
@@ -143,7 +145,7 @@ def test_3076_f5_a_corrupt_row_names_what_failed_in_verdict_error(tmp_path: Path
         db.execute("UPDATE verdicts SET key = ?", ("{not json",))
         db.commit()
         db.close()
-        shown = items_show.show(
+        shown = item_answer.show(
             cache, PULL_REF, GateRecord(), S149_3, NOW, dt.timedelta(days=1), verdicts=inputs(cache)
         )
     finally:
@@ -153,7 +155,7 @@ def test_3076_f5_a_corrupt_row_names_what_failed_in_verdict_error(tmp_path: Path
 
 
 def test_3076_f5_a_base_read_that_failed_says_so(clone: Path, tmp_path: Path) -> None:
-    """cli._verdict_inputs' base read refuses with GitHub's failure, and the answer's verdict_error
+    """`verdict_inputs`' base read refuses with GitHub's failure, and the answer's verdict_error
     names it rather than the gate not having judged it"""
 
     def graphql(query: str, variables: Any) -> dict[str, Any]:
@@ -164,13 +166,13 @@ def test_3076_f5_a_base_read_that_failed_says_so(clone: Path, tmp_path: Path) ->
     unlisted = Cache(tmp_path / "unlisted", Forge(), Clock(NOW), listed_mounts=LOCAL)  # no list read: one base read
     cache = Cache(tmp_path / "shipmill", forge, Clock(NOW), listed_mounts=LOCAL)
     try:
-        built = cli._verdict_inputs(clone, unlisted, S149_3, True, graphql, source=lambda: False)
+        built = verdict_inputs(clone, unlisted, None, True, graphql, source=lambda: False)
         with pytest.raises(ReleaseError, match="HTTP 502"):
             built.base(PULL_REF, "main")
         store = Kept()
         store.put(PULL_REF, pull_key(), stored_ready())
-        failing = items_show.VerdictInputs(store, built.base, built.policy, RULES, (), built.window)
-        found = items_show.answer(
+        failing = item_answer.VerdictInputs(store, built.base, built.policy, RULES, (), built.window)
+        found = item_answer.answer(
             cache,
             PULL_REF,
             GateRecord(),
@@ -193,10 +195,10 @@ def test_3076_f5_a_base_read_that_failed_says_so(clone: Path, tmp_path: Path) ->
 
 
 def test_3076_f5_a_time_that_doesnt_parse_is_refused() -> None:
-    assert items_show.moment_of(None) is None
-    assert items_show.moment_of("2026-12-15T09:00:00+00:00") == dt.datetime(2026, 12, 15, 9, tzinfo=dt.UTC)
+    assert item_answer.moment_of(None) is None
+    assert item_answer.moment_of("2026-12-15T09:00:00+00:00") == dt.datetime(2026, 12, 15, 9, tzinfo=dt.UTC)
     with pytest.raises(ReleaseError, match="'yesterday'"):
-        items_show.moment_of("yesterday")
+        item_answer.moment_of("yesterday")
 
 
 @pytest.fixture
@@ -216,8 +218,8 @@ def clone(tmp_path: Path) -> Path:
 
 
 def test_3076_f6_no_none_stored_line_beside_spec_159s() -> None:
-    assert not hasattr(items_show, "NONE_STORED")
-    shown = items_show.show(
+    assert not hasattr(item_answer, "NONE_STORED")
+    shown = item_answer.show(
         Store([pull(9)]), PULL_REF, GateRecord(), S149_3, NOW, dt.timedelta(days=1), verdicts=inputs(Kept())
     )
     assert shown.verdict is None and shown.verdict_error == f"not judged at {SHA7}: the gate hasn't judged it yet"

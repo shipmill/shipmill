@@ -1,5 +1,5 @@
 """#3114: `triage.rules_of` takes a typed `triage.Setup` and reads it as it is, with no flag
-strings parsed between; `cli._item_rules_of` builds that Setup from the policy directly. The
+strings parsed between; `items show`'s `triage_rules` builds that Setup from the policy directly. The
 Setup refuses what the flags were refused for: an empty bot login, a home that isn't
 owner/name, parked days out of range; and `triage.roles_table` checks typed roles as
 `triage.parse_roles` checks the --role flags"""
@@ -15,7 +15,8 @@ from typing import Any
 
 import pytest
 
-from shipmill import cli, item_rules
+from shipmill import item_rules
+from shipmill.commands import items_show
 from shipmill.errors import ReleaseError
 from shipmill.state import triage
 
@@ -67,7 +68,7 @@ def test_no_argparse_runs_on_the_typed_path() -> None:
     Setup and write no --flag string, nor the roles' --role arguments"""
     assert "argparse" not in names_in(tree_of(triage.rules_of))
     assert "argparse" in names_in(tree_of(triage.setup_of))
-    built = tree_of(cli._item_rules_of)
+    built = tree_of(items_show.triage_rules)
     flags = [n.value for n in ast.walk(built) if isinstance(n, ast.Constant) and str(n.value).startswith("--")]
     assert flags == []
     assert "arguments" not in names_in(built) and "Setup" in names_in(built)

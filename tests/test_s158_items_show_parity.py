@@ -11,10 +11,11 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import items_show, model, status
+from shipmill import model, status
 from shipmill.item_cache import Cache
 from shipmill.item_records import note_waits, waits_on
 from shipmill.model import GateRecord, ItemFacts, ItemRef
+from shipmill.ops import item_answer
 from shipmill.state import triage
 
 from . import threads, verdicts
@@ -39,7 +40,7 @@ def rules() -> triage.TriageRules:
 def shown(tmp_path: Path, forge: Forge, number: int) -> dict[str, object]:
     cache = Cache(tmp_path / "shipmill", forge, Clock(), listed_mounts=LOCAL)
     try:
-        answer = items_show.show(cache, ref(number), GateRecord(), rules(), NOW, DAY)
+        answer = item_answer.show(cache, ref(number), GateRecord(), rules(), NOW, DAY)
     finally:
         cache.close()
     reading, placed = answer.reading, answer.placement
@@ -123,7 +124,7 @@ def test_s158_14_an_umbrella_whose_holds_closed_waits_on_its_check(tmp_path: Pat
 
 def test_the_drill_reaches_the_items_a_comments_hold_names() -> None:
     facts = issue(5, waits_on=(ref(8),), comments=hold(ref(7), ref(8), ref(5)))
-    assert items_show.reached(facts) == (ref(8), ref(7))  # each once, never the item itself
+    assert item_answer.reached(facts) == (ref(8), ref(7))  # each once, never the item itself
 
 
 @pytest.mark.parametrize(

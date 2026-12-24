@@ -465,6 +465,7 @@ views, builds after part 2. No part needs a hold of its own.
   relation of the parent, whose start record holds a `blocker` on each, the graph has a `part_of`
   edge from each sub-issue to the parent and no blocking edge between them in either direction;
   an AST check finds that no module but `src/shipmill/item_graph.py` builds a `model.Edge`
+  - Amended by spec 169 (slice 6): that module is `src/shipmill/domain/graph_build.py`, where `item_graph.py` moved
 - S-162-5: on a fixture of #3114 waiting on #3113 (a blocked-by relation), both sub-issues of
   #2889 with a sibling #3115, the graph of #3113 has #3114 as its only waited-by node, #2889 as a
   truncated ancestor over `part_of`, and no #3115; the graph of #2889 has #3113, #3114 and #3115
@@ -522,6 +523,7 @@ views, builds after part 2. No part needs a hold of its own.
   - Amended in #3177 (D-216): the keys are `root`, `as_of`, `nodes`, `edges` and `detail` and nothing else, no
     `cache`; a cache that opened read-only is said on stderr as
     `shipmill: items show: cache: read-only: <why>` and the answer still prints
+  - Amended by spec 169 (S-169-16): the JSON starts with `ok` and `command`, the keys every moved command's result has
 - S-162-17: `items show N` and `items show G-n` print `present.json_of` of the whole graph with
   `--json` and `present.graph_text` of it with `--text`; with neither, stdout picks as S-161-22
   says; `--json` with `--text` exits 2; `-v` is refused as an unknown argument

@@ -13,10 +13,11 @@ from typing import Any
 
 import pytest
 
-from shipmill import items_show, model, plan_rule, question_family, readings
+from shipmill import model, plan_rule, question_family, readings
 from shipmill.agent_marker import marked
 from shipmill.item_cache import Cache
 from shipmill.model import GateRecord, Holder, Marker, Walk, WalkReading
+from shipmill.ops import item_answer
 from shipmill.state import intake, triage
 
 from . import plans, verdicts
@@ -182,7 +183,7 @@ def test_s160_25_items_show_reads_the_plan_on_its_row(tmp_path: Path, number: in
     row = intake_row(FIXTURE[number])
     cache = Cache(tmp_path / "shipmill", forge, Clock(), listed_mounts=LOCAL)
     try:
-        shown = items_show.show(cache, ref(number), ticked(number, row), rules(), NOW, DAY)
+        shown = item_answer.show(cache, ref(number), ticked(number, row), rules(), NOW, DAY)
     finally:
         cache.close()
     assert shown.reading is not None

@@ -16,6 +16,7 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 
+from shipmill.domain.clause import Clause
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate_records import (
     CATCH_UP_KEY,
@@ -75,6 +76,7 @@ from shipmill.domain.holder import Holder
 from shipmill.domain.reference import ItemRef
 from shipmill.domain.step import Step
 from shipmill.domain.version import Version
+from shipmill.domain.walk import ClauseHold, GateRecord, Walk, WalkReading
 from shipmill.policy.refused_key import RefusedKey
 
 
@@ -922,3 +924,71 @@ def session_of(data: Mapping[str, object]) -> SessionEnd:
         None if touched is None else tuple(touched),
         unpushed,
     )
+
+
+# -- the gate's own state of a repo, as `items show` combines it with the facts ----------------------
+
+
+def walk_reading(record: Mapping[str, object]) -> WalkReading | None:
+    """A tick record's walk reading of one item (spec 149's `items`), None for one that tick didn't
+    walk; a record this release can't read is refused"""
+    walk = record.get("walk")
+    if walk is None:
+        return None
+    if not isinstance(walk, str) or walk not in set(Walk):
+        raise ShipmillError(f"tick.json: an item's walk is one of the walk's statuses, got {walk!r}")
+    own, reason, until, session = (record.get(k) for k in ("own", "reason", "until", "session"))
+    if not isinstance(own, str) or own not in set(Holder):
+        raise ShipmillError(f"tick.json: an item's own holder is a holder, got {own!r}")
+    for name, value in (("reason", reason), ("until", until), ("session", session)):
+        if value is not None and not isinstance(value, str):
+            raise ShipmillError(f"tick.json: an item's {name} is text or null, got {value!r}")
+    clause = None
+    if Walk(walk) is Walk.HELD:
+        said = record.get("clause")
+        if not isinstance(said, str) or said not in set(Clause):
+            raise ShipmillError(f"tick.json: a held item names its clause, got {said!r}")
+        clause = ClauseHold(Clause(said))
+    try:
+        at = None if until is None else dt.datetime.fromisoformat(str(until))
+    except ValueError:
+        raise ShipmillError(f"tick.json: an item's until is an ISO time, got {until!r}") from None
+    if at is not None and at.tzinfo is None:
+        raise ShipmillError(f"tick.json: an item's until carries its offset, got {until!r}")
+    at = None if at is None else at.astimezone(dt.UTC)
+    return WalkReading(
+        Walk(walk),
+        reason if isinstance(reason, str) else None,
+        Holder(own),
+        at,
+        session if isinstance(session, str) else None,
+        clause,
+    )
+
+
+def gate_record(state: Path, repo: str, own_repo: bool) -> GateRecord:
+    """S-158-8: the gate's own state of repo from its state folder: the last tick's time and walk
+    readings (tick.json's `items`) and its hands (handed.json's subjects); empty for a repo the
+    folder's gate doesn't tick (own_repo false) and before any tick"""
+    if not own_repo:
+        return GateRecord()
+
+    tick = load_tick_seen(state / TICK)
+    walked: dict[ItemRef, WalkReading] = {}
+    if tick is not None and tick.items is not None:
+        records = tick.items.get(ITEMS)
+        if not isinstance(records, list):
+            raise ShipmillError(f"{state / TICK}: items is a list of records")
+        for record in records:
+            number = record.get("number") if isinstance(record, dict) else None
+            if isinstance(number, bool) or not isinstance(number, int) or number < 1:
+                raise ShipmillError(f"{state / TICK}: an item record names its number, got {record!r}")
+            found = walk_reading(record)
+            if found is not None:
+                walked[ItemRef(repo, number)] = found
+    handed: dict[ItemRef, dt.datetime] = {}
+    for key, hand in load_hands(state / HANDED).items():
+        if SUBJECT_KEY.fullmatch(key) is not None:
+            number = ItemRef(repo, int(key.rsplit("#", 1)[1]))
+            handed[number] = max(handed.get(number, hand.at), hand.at).astimezone(dt.UTC)
+    return GateRecord(None if tick is None else tick.at.astimezone(dt.UTC), walked, handed)

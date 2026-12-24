@@ -16,13 +16,15 @@ from typing import Any
 
 import pytest
 
-from shipmill import cli, item_cache, item_list, items_show, land_window, merge_gate, model, verdict_row
+from shipmill import item_cache, item_list, land_window, merge_gate, model, verdict_row
+from shipmill.commands.items_show import verdict_inputs
 from shipmill.config import Table, loads
 from shipmill.errors import ReleaseError
 from shipmill.item_cache import Cache
 from shipmill.model import BaseHead, GateRecord, ItemRef, Rollup, StoredRefusal, StoredVerdict, VerdictKey
+from shipmill.ops import item_answer
 
-from . import source_tree
+from . import item_commands, source_tree
 from . import test_pr_gate as pg
 from .conftest import Repo
 from .test_app import REPO as APP_REPO
@@ -522,7 +524,7 @@ def test_s159_8_a_reader_applies_the_window_with_its_own_clock(now: dt.datetime,
     assert window is not None
     last = MONDAY.replace(minute=0) - dt.timedelta(minutes=10) if now == MONDAY else SUNDAY - dt.timedelta(days=3)
     stored = verdict(held=("rollout:high",), last_held_merge=last)
-    shown = items_show.applied(stored, window, now)
+    shown = item_answer.applied(stored, window, now)
     assert shown.word == word
     # what pr_gate.py prints at now, from `shipmill window --json` at now
     printed = gate.parse_window(json.dumps(land_window.record(window, now, last)), "origin/main")
@@ -567,8 +569,8 @@ def pull_key(**parts: Any) -> VerdictKey:
     return VerdictKey(**(found | parts))
 
 
-def inputs(store: model.VerdictStore | None, bases: Bases | None = None) -> items_show.VerdictInputs:
-    return items_show.VerdictInputs(store, bases or Bases(), lambda branch: POLICY40, RULES, (), lambda commit: None)
+def inputs(store: model.VerdictStore | None, bases: Bases | None = None) -> item_answer.VerdictInputs:
+    return item_answer.VerdictInputs(store, bases or Bases(), lambda branch: POLICY40, RULES, (), lambda commit: None)
 
 
 READY_LINES = (f"#9 READY state=OPEN mergeable=MERGEABLE base=main head={'a' * 40}", "  notify: x")
@@ -583,7 +585,7 @@ def test_s159_9_a_matching_stored_verdict_is_printed_with_its_age(tmp_path: Path
     store.put(PULL_REF, pull_key(), stored_ready())
     facts = Store([pull(9)])
     bases = Bases()
-    shown = items_show.show(
+    shown = item_answer.show(
         facts, PULL_REF, GateRecord(), S149_3, NOW, dt.timedelta(days=1), verdicts=inputs(store, bases)
     )
     # the text and --json are spec 161's answer's (test_s159_9_items_show_answer_carries_...)
@@ -600,9 +602,11 @@ def test_s159_9_a_warm_cache_reads_nothing_beyond_the_list_read_and_the_base_hea
     try:
         cache.put(PULL_REF, pull_key(), stored_ready())
         bases = Bases()
-        items_show.show(cache, PULL_REF, GateRecord(), S149_3, NOW, dt.timedelta(days=1), verdicts=inputs(cache, bases))
+        item_answer.show(
+            cache, PULL_REF, GateRecord(), S149_3, NOW, dt.timedelta(days=1), verdicts=inputs(cache, bases)
+        )
         lists, reads = list(forge.list_reads), list(forge.item_reads)
-        shown = items_show.show(
+        shown = item_answer.show(
             cache, PULL_REF, GateRecord(), S149_3, NOW, dt.timedelta(days=1), verdicts=inputs(cache, bases)
         )
     finally:
@@ -629,7 +633,7 @@ def test_s159_10_a_key_differing_in_any_part_prints_not_judged(part: str) -> Non
     store = Kept()
     store.put(PULL_REF, pull_key(**S159_10_CHANGES[part]), stored_ready())
     facts = Store([pull(9), items_show_issue(4)])
-    shown = items_show.show(facts, PULL_REF, GateRecord(), S149_3, NOW, dt.timedelta(days=1), verdicts=inputs(store))
+    shown = item_answer.show(facts, PULL_REF, GateRecord(), S149_3, NOW, dt.timedelta(days=1), verdicts=inputs(store))
     assert shown.verdicts and shown.verdict is None
     assert shown.verdict_error == f"not judged at {'a' * 7}: the gate hasn't judged it yet"  # #3076 F-6
 
@@ -642,7 +646,7 @@ def test_s159_11_json_gives_the_verdict_or_null() -> None:
     store = Kept()
     store.put(PULL_REF, pull_key(), stored_ready())
     facts = Store([pull(9)])
-    shown = items_show.show(facts, PULL_REF, GateRecord(), S149_3, NOW, dt.timedelta(days=1), verdicts=inputs(store))
+    shown = item_answer.show(facts, PULL_REF, GateRecord(), S149_3, NOW, dt.timedelta(days=1), verdicts=inputs(store))
     assert shown.verdict is not None
     assert shown.verdict.record() == {
         "word": "READY",
@@ -650,7 +654,7 @@ def test_s159_11_json_gives_the_verdict_or_null() -> None:
         "refusals": [],
         "judged_at": (NOW - dt.timedelta(minutes=4)).isoformat(),
     }
-    none = items_show.show(facts, PULL_REF, GateRecord(), S149_3, NOW, dt.timedelta(days=1), verdicts=inputs(Kept()))
+    none = item_answer.show(facts, PULL_REF, GateRecord(), S149_3, NOW, dt.timedelta(days=1), verdicts=inputs(Kept()))
     assert none.verdict is None
 
 
@@ -663,7 +667,7 @@ def test_s159_9_items_show_answer_carries_the_stored_verdict_whose_key_matches(t
     cache = Cache(tmp_path / "shipmill", forge, Clock(NOW), listed_mounts=LOCAL)
 
     def answered(store: model.VerdictStore) -> model.Detail:
-        return items_show.answer(
+        return item_answer.answer(
             cache,
             PULL_REF,
             GateRecord(),
@@ -723,10 +727,10 @@ def test_s159_11_items_show_starts_no_pr_gate_and_writes_no_verdict(
         return asked
 
     words = ["items", "show", "9", "--json", "--repo", str(clone), *(["--fresh"] if fresh else [])]
-    code = cli.main(
+    code = item_commands.main(
         words,
         item_reads=lambda top, login: forge,
-        item_rules=lambda top, repo, c, f: S149_3,
+        item_rules=lambda settings, top, repo, c, f: S149_3,
         now=NOW,
         item_graphql=no_graphql,
     )
@@ -755,9 +759,9 @@ def test_s159_11_the_cli_builds_its_key_as_pr_gate_does(clone: Path, tmp_path: P
         return {"data": {"repository": {"defaultBranchRef": {"name": "main", "target": target}}}}
 
     try:
-        built = cli._verdict_inputs(clone, cache, S149_3, True, graphql, source=lambda: False)
+        built = verdict_inputs(clone, cache, None, True, graphql, source=lambda: False)
         cache.put(PULL_REF, pull_key(policy=policy.strip(), rules=built.rules), stored_ready())
-        shown = items_show.show(cache, PULL_REF, GateRecord(), S149_3, NOW, dt.timedelta(days=1), verdicts=built)
+        shown = item_answer.show(cache, PULL_REF, GateRecord(), S149_3, NOW, dt.timedelta(days=1), verdicts=built)
     finally:
         cache.close()
     assert shown.verdict is not None and shown.verdict.word == "READY"
@@ -837,7 +841,7 @@ def imports(path: Path, skip: frozenset[str] = frozenset()) -> set[str]:
 def test_s159_15_the_store_is_a_protocol_and_the_logic_imports_no_cache() -> None:
     assert getattr(model.VerdictStore, "_is_protocol", False)
     banned = {"sqlite3", "shipmill.item_cache"}
-    for path in (SRC / "model.py", SRC / "verdict_row.py", SRC / "items_show.py"):
+    for path in (SRC / "model.py", SRC / "verdict_row.py", SRC / "ops" / "item_answer.py"):
         assert not imports(path) & banned, path.name
     # pr_gate.py's judgment: everything but its entry point's adapter (`stored`) and spec 158's
     # facts write (`record_pull`)

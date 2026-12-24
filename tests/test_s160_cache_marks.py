@@ -7,8 +7,9 @@ import json
 import sqlite3
 from pathlib import Path
 
-from shipmill import item_cache, items_show, marker_text, model
+from shipmill import item_cache, marker_text, model
 from shipmill.model import Association, Author, ItemRef, Known, Marker
+from shipmill.ops import item_answer
 from shipmill.state import triage
 
 from . import test_s158_item_cache as cached
@@ -170,7 +171,7 @@ def test_s160_20_the_cache_schema_reads_no_kind_of_the_registry() -> None:
 
 def test_s160_2_items_show_names_a_marker_a_newer_shipmill_wrote() -> None:
     facts = triage.issue_facts(node(), REPO)
-    assert items_show.unknown(facts) == (
+    assert item_answer.unknown(facts) == (
         "comment 3141592700 line 5: unknown marker kind future-kind",
         "comment 3141592700 line 7: Waits on #12. (unknown keys: since)",
     )

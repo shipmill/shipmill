@@ -1,6 +1,6 @@
 """Spec 162 part 1 (#3120): the item graph from the cache's facts. `model.EdgeType`, `model.Edge`,
-`model.Node` and `model.ItemGraph` refuse what doesn't fit (S-162-1, S-162-2); `item_graph.edges_of`
-gives one edge per source row (S-162-3, S-162-4); `item_graph.graph` walks them from a root to
+`model.Node` and `model.ItemGraph` refuse what doesn't fit (S-162-1, S-162-2); `graph_build.edges_of`
+gives one edge per source row (S-162-3, S-162-4); `graph_build.graph` walks them from a root to
 `DEPTH`, marks cycles and orders everything (S-162-5 to S-162-8, S-162-24). The takes are
 hand-built here: `start.take` is part 2's (#3121)"""
 
@@ -8,14 +8,15 @@ import ast
 import datetime as dt
 import importlib.util
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from shipmill import item_graph, item_list, items_show, marker_text, model, present, start
-from shipmill.item_graph import DEPTH
+from shipmill import item_list, marker_text, model, present, start
+from shipmill.domain import graph_build
+from shipmill.domain.graph_build import DEPTH
 from shipmill.model import (
     Action,
     Answer,
@@ -32,13 +33,13 @@ from shipmill.model import (
     Take,
     Unread,
 )
+from shipmill.ops import item_answer
 from shipmill.state import triage
 
 from . import items, source_tree, threads
 from .test_s158_item_cache import REPO, T0, issue, pull, ref
 from .test_s161_goal_show import AMY, APP, body, plan
 
-SRC = Path(item_graph.__file__).parent
 BOT = APP.login  # the App, whose own plan pair counts where the --bot-login names it (D-62)
 YES = Take(Answer.YES, Action.BUILD, None, ())
 G1 = ItemRef(REPO, goal="G-1")
@@ -50,17 +51,17 @@ def yes(_: ItemRef) -> Take:
 
 
 def build(
-    facts: Mapping[ItemRef, item_graph.Facts],
+    facts: Mapping[ItemRef, graph_build.Facts],
     root: ItemRef,
     take_of: Callable[[ItemRef], Take] = yes,
-    starts: Mapping[ItemRef, item_graph.StartRecord] | None = None,
+    starts: Mapping[ItemRef, graph_build.StartRecord] | None = None,
 ) -> ItemGraph:
     rows = {r: f for r, f in facts.items() if isinstance(f, ItemFacts)}
-    edges = item_graph.edges_of(rows, starts or {}, {}, T0)
-    return item_graph.graph(facts, edges, root, take_of, as_of=T0)
+    edges = graph_build.edges_of(rows, starts or {}, {}, T0)
+    return graph_build.graph(facts, edges, root, take_of, as_of=T0)
 
 
-def keyed(*found: ItemFacts | GoalFacts) -> dict[ItemRef, item_graph.Facts]:
+def keyed(*found: ItemFacts | GoalFacts) -> dict[ItemRef, graph_build.Facts]:
     return {f.ref: f for f in found}
 
 
@@ -271,7 +272,7 @@ def test_s162_3_edges_of_gives_one_edge_per_source_row() -> None:
         issue(52, labels=model.Labels.of(["goal-plan"]), body=body("\n".join(marker_text.render(relay)))),
         issue(60, closes=(ref(61),)),
     ]
-    found = item_graph.edges_of(
+    found = graph_build.edges_of(
         {f.ref: f for f in rows}, {ref(10): candidate}, {REPO: listing}, T0, stacks=bases, bot_login=BOT
     )
     assert [(e.src.item, e.dst.item, e.type.value) for e in found] == [
@@ -295,7 +296,7 @@ def test_s162_3_edges_of_gives_one_edge_per_source_row() -> None:
 
 def test_s162_3_comment_holds_count_only_from_a_trusted_author() -> None:
     root = triage.issue_facts(root_node(), tuple(REPO.split("/")), bot_login=BOT)  # type: ignore[arg-type]
-    assert item_graph.held_by_comments(root, BOT) == (ref(13), ref(14))  # not the outsider's #15
+    assert graph_build.held_by_comments(root, BOT) == (ref(13), ref(14))  # not the outsider's #15
 
 
 # -- S-162-4: membership is never dependency
@@ -305,36 +306,55 @@ def test_s162_4_a_sub_issue_is_part_of_alone_even_when_its_parent_waits_on_it() 
     parent = issue(1, children=(ref(2), ref(3)), waits_on=(ref(2),), blocked_by=(ref(2),))
     rows = keyed(parent, issue(2, parent=ref(1)), issue(3, parent=ref(1)))
     starts = {ref(1): record(hold("blocker", 2), hold("blocker", 3))}
-    found = item_graph.edges_of(rows, starts, {}, T0)  # type: ignore[arg-type]
+    found = graph_build.edges_of(rows, starts, {}, T0)  # type: ignore[arg-type]
     assert [(e.src.item, e.dst.item, e.type.value) for e in found] == [(2, 1, "part_of"), (3, 1, "part_of")]
     graph = build(rows, ref(1), starts=starts)
     assert not any(e.type.blocking for e in graph.edges)
     assert {(e.src, e.dst) for e in graph.edges} == {(ref(2), ref(1)), (ref(3), ref(1))}
 
 
-def test_s162_4_no_module_but_item_graph_builds_an_edge() -> None:
-    builders = []
-    for path in source_tree.files():
-        if path.name == "item_graph.py":
-            continue
-        walked = source_tree.nodes(path)
-        named = any(
-            isinstance(n, ast.ImportFrom) and n.module == "shipmill.model" and any(a.name == "Edge" for a in n.names)
-            for n in walked
-        )
-        for call in (n for n in walked if isinstance(n, ast.Call)):
-            func = call.func
-            if (isinstance(func, ast.Attribute) and func.attr == "Edge") or (
-                named and isinstance(func, ast.Name) and func.id == "Edge"
-            ):
-                builders.append(path.name)
-    assert builders == []
+def edge_built(nodes: Iterable[ast.AST]) -> bool:
+    """Whether a module's nodes build an `Edge`: called on a module, or by the name, or the other
+    name, it is imported under from any module of the package"""
+    walked = tuple(nodes)
+    names = {
+        a.asname or a.name
+        for n in walked
+        if isinstance(n, ast.ImportFrom) and (n.module or "").startswith("shipmill")
+        for a in n.names
+        if a.name == "Edge"
+    }
+    return any(
+        (isinstance(n.func, ast.Attribute) and n.func.attr == "Edge")
+        or (isinstance(n.func, ast.Name) and n.func.id in names)
+        for n in walked
+        if isinstance(n, ast.Call)
+    )
+
+
+def test_s162_4_no_module_but_graph_build_builds_an_edge() -> None:
+    builders = [str(p.relative_to(source_tree.SRC)) for p in source_tree.files() if edge_built(source_tree.nodes(p))]
+    assert builders == ["domain/graph_build.py"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "from shipmill.model import Edge\nEdge(a, b, c)",
+        "from shipmill.domain.graph import Edge\nEdge(a, b, c)",
+        "from shipmill.domain.graph import Edge as Link\nLink(a, b, c)",
+        "from shipmill.domain import graph\ngraph.Edge(a, b, c)",
+    ],
+)
+def test_s162_4_an_edge_is_found_whichever_module_it_comes_from(text: str) -> None:
+    assert edge_built(ast.walk(ast.parse(text)))
+    assert not edge_built(ast.walk(ast.parse(text.rsplit("\n", 1)[0])))  # importing it builds none
 
 
 # -- S-162-5: the walks
 
 
-def project_family() -> dict[ItemRef, item_graph.Facts]:
+def project_family() -> dict[ItemRef, graph_build.Facts]:
     """#3114 waits on #3113 (a blocked-by relation), both sub-issues of #2889 beside #3115"""
     return keyed(
         issue(2889, children=(ref(3113), ref(3114), ref(3115)), labels=model.Labels.of(["project"])),
@@ -443,7 +463,7 @@ def test_s162_7_a_cycle_beside_the_root_carries_one_cycle_edge() -> None:
 def test_s162_7_two_builds_print_the_same_bytes() -> None:
     rows = list({**project_family(), **keyed(issue(3116, waits_on=(ref(3114), ref(3113)), parent=ref(2889)))}.values())
 
-    def printed(order: list[item_graph.Facts]) -> str:
+    def printed(order: list[graph_build.Facts]) -> str:
         found = build({f.ref: f for f in order if isinstance(f, ItemFacts)}, ref(2889))
         return json.dumps(present.json_of(found), allow_nan=False)
 
@@ -454,7 +474,7 @@ def test_s162_7_two_builds_print_the_same_bytes() -> None:
 
 
 def test_s162_8_an_unread_item_is_a_node_with_why_and_its_edges_are_kept() -> None:
-    rows: dict[ItemRef, item_graph.Facts] = {**keyed(issue(1, waits_on=(ref(9),))), ref(9): Unread(ref(9), "HTTP 502")}
+    rows: dict[ItemRef, graph_build.Facts] = {**keyed(issue(1, waits_on=(ref(9),))), ref(9): Unread(ref(9), "HTTP 502")}
     unknown = Take(Answer.UNKNOWN, Action.NONE, None, (Because("unread", None, "HTTP 502", "a read", Holder.NOBODY),))
     graph = build(rows, ref(1), lambda r: unknown if r == ref(9) else YES)
     found = graph.nodes[ref(9)]
@@ -536,10 +556,10 @@ def imported(start_at: str) -> set[str]:
     return seen
 
 
-def test_s162_8_item_graph_imports_nothing_that_reads_github_the_cache_or_the_clock() -> None:
-    found = imported("shipmill.item_graph")
-    assert "shipmill.model" in found and not (found & FORBIDDEN)
-    tree = ast.parse((SRC / "item_graph.py").read_text(encoding="utf-8"))
+def test_s162_8_graph_build_imports_nothing_that_reads_github_the_cache_or_the_clock() -> None:
+    found = imported("shipmill.domain.graph_build")
+    assert "shipmill.domain.graph" in found and not (found & FORBIDDEN)
+    tree = ast.parse(Path(graph_build.__file__).read_text(encoding="utf-8"))
     called = {n.func.attr for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)}
     assert not called & {"now", "today", "utcnow", "time", "monotonic"}
 
@@ -549,7 +569,7 @@ def test_s162_8_item_graph_imports_nothing_that_reads_github_the_cache_or_the_cl
 
 def test_s162_24_labels_are_sorted_on_every_node_and_none_on_a_goal_or_an_unread_one() -> None:
     labels = model.Labels.of(["zeta", "Alpha", "bug"])
-    rows: dict[ItemRef, item_graph.Facts] = {
+    rows: dict[ItemRef, graph_build.Facts] = {
         **keyed(issue(1, waits_on=(ref(9),), parent=ref(2), labels=labels), issue(2, labels=labels)),
         ref(9): Unread(ref(9), "gone"),
     }
@@ -576,16 +596,16 @@ def test_s162_24_a_goals_plan_carries_both_sub_issues_and_project_on_one_alone()
 
 
 def test_s162_the_depth_cap_is_the_drills_bound_and_plan_goal_one_rule() -> None:
-    assert DEPTH == items_show.DEPTH == 20
-    assert items_show.plan_goal(plan(40, "G-1", author=AMY), None) == "G-1"
-    assert item_graph.plan_goal(plan(40, "G-1", labelled=False), None) is None
+    assert DEPTH == item_answer.DEPTH == 20
+    assert item_answer.plan_goal(plan(40, "G-1", author=AMY), None) == "G-1"
+    assert graph_build.plan_goal(plan(40, "G-1", labelled=False), None) is None
 
 
 def test_s162_placed_state_and_holder_fill_the_nodes() -> None:
     rows = keyed(issue(1, waits_on=(ref(2),)), issue(2))
-    edges_found = item_graph.edges_of({r: f for r, f in rows.items() if isinstance(f, ItemFacts)}, {}, {}, T0)
+    edges_found = graph_build.edges_of({r: f for r, f in rows.items() if isinstance(f, ItemFacts)}, {}, {}, T0)
     placed = {ref(1): ("BLOCKED", Holder.AGENT), ref(2): ("NEEDS_PR", Holder.AGENT)}
-    graph = item_graph.graph(rows, edges_found, ref(1), yes, as_of=T0, placed=placed)
+    graph = graph_build.graph(rows, edges_found, ref(1), yes, as_of=T0, placed=placed)
     assert [(n.state, n.holder) for n in graph.nodes.values()] == [
         ("BLOCKED", Holder.AGENT),
         ("NEEDS_PR", Holder.AGENT),

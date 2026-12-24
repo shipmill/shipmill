@@ -6,9 +6,10 @@ import datetime as dt
 from collections import Counter
 from collections.abc import Mapping
 
-from shipmill import items_show, model
+from shipmill import model
 from shipmill.item_cache import ANSWER_AGE, Cache
 from shipmill.model import GateRecord, ItemFacts, ItemRef, PullRow, Triaged
+from shipmill.ops import item_answer
 from shipmill.state import triage
 
 from .test_s158_item_cache import ref
@@ -35,7 +36,7 @@ class Counting(triage.TriageRules):
 
 
 def shown(cache: Cache, number: int, rules: Counting) -> model.ItemGraph:
-    return items_show.answer(
+    return item_answer.answer(
         cache,
         ref(number),
         GateRecord(),

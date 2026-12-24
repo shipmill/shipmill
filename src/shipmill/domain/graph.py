@@ -1,5 +1,5 @@
 """Spec 162 (D-213): the item graph, `items show`'s one answer: nodes that carry the gate's take and
-typed, directed edges between them. `item_graph` builds it, and alone builds an `Edge`. Lifted
+typed, directed edges between them. `graph_build` builds it, and alone builds an `Edge`. Lifted
 from `model.py` (spec 166 build 4), which imports each name back.
 
 Spec 161, D-201, D-205: it is the domain's (D-195): the reader builds it, and the presenter and
@@ -205,7 +205,7 @@ class ItemGraph:
     """S-162-2, D-213: `items show`'s answer: the root's ref, the clock it was derived at, its
     nodes keyed by ref in `ItemRef` order, its edges in `EdgeType` order then `src` then `dst`,
     and the root's detail (D-216: no cache ages). It refuses a graph whose parts don't fit: section 4's
-    invariants of `needs` and `clears` are `item_graph.graph`'s, since a view may drop a node a
+    invariants of `needs` and `clears` are `graph_build.graph`'s, since a view may drop a node a
     take names"""
 
     root: ItemRef

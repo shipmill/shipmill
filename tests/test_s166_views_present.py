@@ -16,9 +16,10 @@ from typing import Any
 
 import pytest
 
-from shipmill import cli, ops, present, progress, views
+from shipmill import ops, present, progress, views
+from shipmill.commands.items_show import ItemsShown, MembersShown, shown
 from shipmill.domain import graph_filter
-from shipmill.domain.graph import Action, Answer, Because, ItemGraph, Take
+from shipmill.domain.graph import Action, Answer, Because, Take
 from shipmill.domain.holder import Holder
 from shipmill.domain.reference import ItemRef
 from shipmill.ops import Code, Done
@@ -27,7 +28,7 @@ from shipmill.views import base
 from shipmill.views import items_show as graph_view
 
 from .test_s163_views import GRAPHS
-from .test_s166_domain_concepts_two import GOLDEN, dropped, met
+from .test_s166_domain_concepts_two import GOLDEN, dropped, graph_json, met
 from .test_v2_imports import SRC, imports, under
 
 REPO = "acme/app"
@@ -36,13 +37,12 @@ V2_PACKAGES = ("domain", "ops", "policy", "forge", "store", "commands")
 
 def result_types() -> set[type]:
     """Every result type v2 declares: `ops.Result`, `ops.Failure`, `ops.Done` and each subclass a
-    v2 module declares, and the item graph, `items show`'s answer, which the old tree renders through
-    `present`"""
+    v2 module declares"""
     for package in V2_PACKAGES:
         root = importlib.import_module(f"shipmill.{package}")
         for module in pkgutil.walk_packages(root.__path__, f"shipmill.{package}."):
             importlib.import_module(module.name)
-    found: set[type] = {ItemGraph}
+    found: set[type] = set()
     pending: list[type] = [ops.Result, Failure, Done]
     while pending:
         kind = pending.pop()
@@ -103,16 +103,17 @@ def test_s166_1_present_exports_what_old_code_imported_from_present_py() -> None
 
 
 def test_s166_30_every_result_type_has_one_view() -> None:
-    """S-166-30: `views.View` exists, every result type v2 declares (and the graph) has exactly
+    """S-166-30: `views.View` exists, every result type v2 declares has exactly
     one view, and no view names a type that is no result type"""
     types = result_types()
-    assert {ops.Result, Failure, Done, ItemGraph} <= types
+    assert {ops.Result, Failure, Done, ItemsShown, MembersShown} <= types
     assert missing(types) == []
     models = [view.model for view in all_views()]
     assert set(models) == types and len(models) == len(types)
     assert views.View.of(ops.Result("x")) is views.RESULT
-    assert views.View.of(GRAPHS[0]()) is graph_view.GRAPH
-    assert graph_view.GRAPH.model is ItemGraph and graph_view.GRAPH.exception is graph_view.graph_lines
+    assert views.View.of(ItemsShown.of(GRAPHS[0]())) is graph_view.GRAPH
+    assert views.View.of(MembersShown.of(GRAPHS[0]())) is graph_view.MEMBERS
+    assert graph_view.GRAPH.model is ItemsShown and graph_view.GRAPH.exception is graph_view.shown_lines
 
 
 def test_s166_30_a_result_type_with_no_view_fails() -> None:
@@ -182,7 +183,9 @@ def test_s166_31_a_text_exception_prints_its_lines_escaped() -> None:
     each escaped on a line of its own, and knows no field of the graph"""
     for make in GRAPHS:
         graph = make()
-        assert present.render(graph, present.Format.TEXT) == present.printed(graph_view.graph_lines(graph))
+        assert present.render(ItemsShown.of(graph), present.Format.TEXT) == present.printed(
+            graph_view.graph_lines(graph)
+        )
     assert present.printed(["a\nb", "‮c"]) == "a\\nb\n\\u202ec\n"
 
 
@@ -210,11 +213,10 @@ def test_s166_32_items_show_prints_each_view_as_before_4_0() -> None:
     found = {}
     for make in (*GRAPHS, met, dropped):
         whole = make()
-        for name, view in cli.GRAPH_VIEWS.items():
-            picked = view(whole)
-            asked = cli.GRAPH_ASKED.get(name, ())
-            found[f"{make.__name__} {name.value} json"] = present.render(picked, present.Format.JSON)
-            found[f"{make.__name__} {name.value} text"] = present.render(picked, present.Format.TEXT, asked)
+        for name in graph_filter.ItemGraphFilter:
+            picked = shown(whole, name)
+            found[f"{make.__name__} {name.value} json"] = graph_json(picked)
+            found[f"{make.__name__} {name.value} text"] = present.render(picked, present.Format.TEXT)
     assert found == golden
 
 

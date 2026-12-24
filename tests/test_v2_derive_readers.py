@@ -7,7 +7,8 @@ don't yet, the way `tests/test_v2_imports.py` holds the import rule:
   uses one of the old derivations, `DERIVATIONS`, rather than `derive`. Inside `domain/` they are
   what `derive` is built from, so a use there is none
 - `READS_FORGE_ALONE`: each module outside `forge/`, `store/` and `domain/` that uses the forge's
-  item reads, `FORGE_ITEM_READS`, and never names `ItemSource` (or `ItemWrites`, an `ItemSource`)
+  item reads, `FORGE_ITEM_READS`, and never names `ItemSource` (or `ItemWrites` or `ItemStore`, each
+  an `ItemSource`)
 
 An AST walk finds a use: a name or an attribute that resolves, through the module's imports at any
 depth (inside functions and `TYPE_CHECKING` too), their aliases and a plain `x = y` rebinding, to a
@@ -46,11 +47,17 @@ DERIVATIONS = frozenset(
         "shipmill.state.triage.classify_open",
     }
 )
-"""The old derivations of an item's state or holder, by full name; `item_graph.held_by`, an edge's
+"""The old derivations of an item's state or holder, by full name; `graph_build.held_by`, an edge's
 lookup, is another function"""
 
-ITEM_SOURCE = frozenset({"shipmill.domain.source.ItemSource", "shipmill.domain.source.ItemWrites"})
-"""The read path of items' facts (spec 158)"""
+ITEM_SOURCE = frozenset(
+    {
+        "shipmill.domain.source.ItemSource",
+        "shipmill.domain.source.ItemWrites",
+        "shipmill.ops.item_answer.ItemStore",
+    }
+)
+"""The read path of items' facts (spec 158), and the protocols that extend it"""
 
 FORGE_ITEM_READS = (
     "shipmill.forge.triage_facts",
@@ -77,9 +84,8 @@ DERIVES_ALONE: tuple[tuple[str, str], ...] = (
 READS_FORGE_ALONE: tuple[tuple[str, str], ...] = (
     (
         "shipmill.cli",
-        "the old CLI builds the read path itself: `GitHubReads` and `GitHubDirection` for the item cache"
-        " and `item_list`'s `GraphQL` and `branch_head` for its commands; removed by v2 phase 4.6, with the"
-        " old CLI",
+        "the old CLI reads an item with `item_list`'s `GraphQL` for its commands; removed by v2 phase 4.6,"
+        " with the old CLI",
     ),
     (
         "shipmill.gate",

@@ -21,6 +21,7 @@ import datetime as dt
 import json
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 from shipmill.domain.errors import ShipmillError
@@ -32,7 +33,7 @@ from shipmill.domain.label import Labels
 from shipmill.domain.listing import DECISION_LABEL as DECISION_LABEL
 from shipmill.domain.listing import Blocker, Listed, Listing, Source
 from shipmill.domain.verdict import BaseHead
-from shipmill.forge import item_facts
+from shipmill.forge import gh_call, item_facts
 
 PAGE = 100  # items of each kind a page asks for, and the items a body or state query reads
 LABELS = 50  # an item's labels read, as the change check reads them
@@ -55,6 +56,27 @@ CONNECTIONS = {
 }
 
 GraphQL = Callable[[str, Mapping[str, str]], dict[str, Any]]  # (query, variables) -> its data
+
+
+def checkout_graphql(top: Path) -> GraphQL:
+    """Spec 158: a GraphQL read through gh in the checkout, a transient failure run once more
+    (gh_call); an answer with errors is the caller's to read, any other failure stops it"""
+
+    def graphql(query: str, variables: Mapping[str, str]) -> dict[str, Any]:
+        argv = ["gh", "api", "graphql", "-f", f"query={query}"]
+        for name, value in variables.items():
+            argv += ["-f", f"{name}={value}"]
+        proc = gh_call.run(argv, top)
+        try:
+            answer: object = json.loads(proc.stdout)
+        except ValueError:
+            answer = None
+        if isinstance(answer, dict) and (proc.returncode == 0 or answer.get("errors")):
+            return answer
+        said = (proc.stderr or proc.stdout).strip().splitlines()
+        raise ShipmillError(f"gh api graphql exited {proc.returncode}: {said[-1] if said else 'no output'}")
+
+    return graphql
 
 
 # S-159-13: the default branch's head commit and its check rollup, read in the list's own query

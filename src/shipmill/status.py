@@ -68,6 +68,7 @@ from shipmill.policy import Policy
 from shipmill.refused import Refusal
 from shipmill.roles import ResolvedRole, arguments
 from shipmill.start import Start, parse_start
+from shipmill.store.gates import app_login, job_key
 from shipmill.triage_line import Issue as Issue  # #3178: moved, so its readers skip the gate
 from shipmill.triage_states import HOLDERS, ISSUE_BUCKETS, issue_bucket
 from shipmill.upgrades import Offer, Proposals, offers, pending
@@ -956,32 +957,13 @@ def _plist(path: Path) -> dict[str, object]:
     return plist
 
 
-def _job_key(plist: dict[str, object]) -> Path | None:
-    """The key the gate's launchd job passes it (`--app-key`), or None for the default key"""
-    args = plist.get("ProgramArguments")
-    if isinstance(args, list) and "--app-key" in args[:-1]:
-        return Path(str(args[args.index("--app-key") + 1]))
-    return None
-
-
 def read_login(
     repo: str, root: Path, home: Path, platform: str, login: Callable[[int, Path], str | None]
 ) -> str | None:
     """#311: the App bot's login for the reads the App check didn't give one (`--rows`,
-    `--json`, or a failed check), from the key read_gate's check would use: None without
-    [agents] app_id, or when that key isn't on this host"""
+    `--json`, or a failed check), as `store.gates.app_login` reads it by the config's app_id"""
     agents = AgentsConfig.load(root) if "agents" in _raw(root) else None
-    if agents is None or agents.app_id is None:
-        return None
-    key = None
-    plist_path = _plist_path(repo, home)
-    if platform == "darwin" and plist_path.is_file():
-        try:
-            key = _job_key(_plist(plist_path))
-        except CHECK_FAILURES:  # S-044-4: the gate check reports the job it can't read; no key is known
-            return None
-    path = key if key is not None else default_key(agents.app_id, home)
-    return login(agents.app_id, path) if path.is_file() else None
+    return app_login(repo, None if agents is None else agents.app_id, home, platform, login)
 
 
 def read_gate(
@@ -1014,7 +996,7 @@ def read_gate(
     if agents is not None and launchd and plist_path.is_file():
         try:  # spec 044: a job that can't be read is the gate check's error, never the report's end
             plist = _plist(plist_path)
-            key = _job_key(plist)
+            key = job_key(plist)
             found_args = plist.get("ProgramArguments")
             job_args = [str(a) for a in found_args] if isinstance(found_args, list) else None
             printed = launchctl_printed(repo, uid, run)

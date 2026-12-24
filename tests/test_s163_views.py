@@ -10,7 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import cli, present
+from shipmill import present
+from shipmill.commands.items_show import FILTERS, shown
 from shipmill.domain import graph_filter
 from shipmill.domain.graph_filter import ItemGraphFilter as GraphView  # spec 166 build 4 renamed it (P-1)
 from shipmill.item_cache import Cache
@@ -155,7 +156,7 @@ def edges_of(graph: ItemGraph) -> set[tuple[int, int, str]]:
 
 def test_s163_1_graph_view_names_the_five_views_in_order() -> None:
     assert [v.value for v in GraphView] == ["tree", "take", "waits", "waited-by", "members"]
-    assert {v: f for v, f in cli.GRAPH_VIEWS.items()} == {GraphView(n): f for n, f in VIEWS.items()}
+    assert {v: f for v, f in FILTERS.items()} == {GraphView(n): f for n, f in VIEWS.items()}
     for name, view in VIEWS.items():
         assert view is getattr(graph_filter, "view_" + name.replace("-", "_"))
 
@@ -178,9 +179,9 @@ def test_s163_1_each_view_prints_its_graph_as_json_and_text(
     for name, view in VIEWS.items():
         assert run(checkout, forge, str(ISSUE), "--view", name, "--json") == 0
         printed = json.loads(capsys.readouterr().out)
-        assert printed == present.json_of(view(found)), name  # D-216: no cache, so nothing differs
+        assert printed == present.json_of(shown(found, GraphView(name))), name  # D-216: no cache, so nothing differs
         assert run(checkout, forge, str(ISSUE), "--view", name, "--text") == 0
-        asked = cli.GRAPH_ASKED.get(GraphView(name), ())
+        asked = ("members",) if name == "members" else ()
         assert capsys.readouterr().out == graph_text(view(found), asked), name
 
 
@@ -207,9 +208,9 @@ def test_s163_1_items_show_g_n_takes_each_view(
 
 def test_s163_1_an_unknown_view_exits_2(checkout: Path, forge: Forge, capsys: pytest.CaptureFixture[str]) -> None:
     for name in ("tress", "waited_by", ""):
-        with pytest.raises(SystemExit) as raised:
-            run(checkout, forge, str(ISSUE), "--view", name)
-        assert raised.value.code == 2 and "--view" in capsys.readouterr().err
+        assert run(checkout, forge, str(ISSUE), "--view", name) == 2
+        refusal = json.loads(capsys.readouterr().out)["refusals"][0]
+        assert refusal["code"] == "BAD_ARGUMENTS" and "--view" in refusal["message"]
 
 
 # -- S-163-2: each view a pure function from graph to graph
