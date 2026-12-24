@@ -1,6 +1,6 @@
 # S-164: A pull request's CI runs the tests its change can reach
 
-status: approved
+status: built
 serves: G-24
 
 ## Problem
@@ -327,3 +327,65 @@ measure the real saving once it runs.
 - shipmill/shipmill#3158: S-164-14, S-164-17, S-164-18
 
 ## Verification
+
+- S-164-1: built in #3155, `tests/test_s164_testmap.py` runs a build over a fixture project and
+  checks a test listed under `f` and not `g`, a `functools.cache` function listed for every
+  caller, collection and shared fixtures given to the tests they serve, one part per xdist
+  worker, and a function owning its body and not its def line; holds
+- S-164-2: built in #3155, `tests/test_s164_testmap.py` checks the reads with their modes, the
+  listings, the Python spawns and `git` on the checkout, a shell script read for each command, a
+  glob listing the folder before its wildcards, and an import's read left out; holds
+- S-164-3: built in #3155, `tests/test_s164_testmap.py` checks a run without `--test-map-build`
+  imports no `coverage` module and that the plugin assigns no attribute but its own and no
+  environment variable; `tests/test_no_monkeypatch.py` passes over it; holds
+- S-164-4: built in #3156, `tests/test_s164_testmap_workflow.py` checks `test-map.yml`'s
+  triggers, its 4 shards with the C tracer, the combine and its refusals, the save under
+  `test-map-v<format>-<sha>`, and the shard step's exit for pytest's 0, 1 and other exits run
+  under bash; holds
+- S-164-5: built in #3157, `tests/test_s164_selection.py` runs `selection.select` on a git
+  repository and a map built for it: a change in a function's body keeps its tests and no other,
+  and a line inserted inside a body is a change to that function; holds
+- S-164-6: built in #3157, `tests/test_s164_selection.py` checks a changed constant keeping the
+  tests of every function loading it, a changed def line keeping the functions it decorates,
+  the `from a import X` example, and a conftest fixture loading a changed name; holds
+- S-164-7: built in #3157, `tests/test_s164_selection.py` checks a deleted, renamed or nameless
+  change and a bare call loading a changed name keeping every test depending on the file; holds
+- S-164-8: built in #3157, `tests/test_s164_selection.py` checks a changed test module keeping
+  all its tests, and a changed helper, a test module another imports included, keeping the
+  tests of the modules importing it; holds
+- S-164-9: built in #3157, `tests/test_s164_selection.py` checks a changed path keeping the
+  tests that opened it, and an added or deleted path, in a new folder too, keeping the tests
+  that listed or read in its folder; holds
+- S-164-10: built in #3157, `tests/test_s164_selection.py` checks the always-run set kept for an
+  empty diff; holds
+- S-164-11: built in #3157, `tests/test_s164_selection.py` checks each harness, dependency and
+  CI path, and a `.py` file outside the measured folders, running the full suite naming it;
+  holds
+- S-164-12: built in #3157, `tests/test_s164_selection.py` checks a missing map, another format,
+  one that doesn't parse, and one not at an ancestor running the full suite naming why; holds
+- S-164-13: built in #3157, `tests/test_s164_selection.py` checks the diff runs from the map's
+  commit, not the merge base; holds
+- S-164-15: built in #3157, `tests/test_s164_selection.py` checks the summary line's map, age,
+  changes, rules and share, and through a nested pytest the summary printed before the tests and
+  each rule under `-v`; holds
+- S-164-16: built in #3157, `tests/test_s164_selection.py` runs the plugin through a nested
+  pytest: a shard splits the kept tests by crc32 and an empty one passes printing
+  `no test of this shard is affected`, under xdist too; holds
+- S-164-14: built in #3158, `tests/test_s164_ci.py` reads `ci.yml`: `check` and `pytest-2` to
+  `pytest-4` keep their ids with no `name:`, each sets `SELECT_TESTS` from
+  `github.event_name == 'pull_request' && !inputs.ref` (a release's call is the only run with
+  `inputs.ref`), restores the newest map under `test-map.yml`'s path and restore key before
+  pytest, and its pytest step run under bash passes `--test-map-select test-map.json.gz` only
+  when selecting; a missing map runs the full suite; holds. The run on GitHub itself is CI's to
+  show
+- S-164-17: built in #3158, `tests/test_s164_ci.py` runs `selection.misses` and
+  `python -m tests.selection miss` on a git repository: a failed test the parent-to-commit
+  selection left out prints `selection miss: <test id>`, kept ones print `no selection miss`, a
+  missing map prints `selection miss: unknown, no map for <parent sha>`, and a full-suite diff
+  leaves no miss; it reads `ci.yml`'s two steps after each pytest step, run on a push's failed
+  pytest step alone, under `continue-on-error`, restoring `test-map-v<format>-<parent sha>` with
+  no restore key; holds
+- S-164-18: built in #3158, `tests/test_s164_ci.py` reads `ci.yml`'s `check` job with
+  `merge_checks.read`: `tests, type check, lint`, its pytest command carrying
+  `--test-map-select`, the miss step `unknown`; `tests/test_merge_checks.py`'s S-080-7 test
+  still passes; holds

@@ -26,6 +26,15 @@ jobs:
   # context the ruleset requires, runs group 1 beside the lint, type check and repo checks, so
   # merge-checks (spec 080) still reads it as proving; `pytest-2` to `pytest-4` run the other
   # groups, as plain jobs rather than a matrix so `shipmill ruleset` can name their checks (spec 054)
+  #
+  # Test selection (spec 164, D-215): on a pull request alone, each pytest job restores the newest
+  # test map test-map.yml saved and runs the tests its diff can reach (--test-map-select), the full
+  # suite when no usable map is restored; a push to main, a run by hand and a release's call (whose
+  # event is its caller's, so `inputs.ref` tells it apart) run the full suite. On a push to main, a
+  # job whose pytest step failed names each failed test the selection would have left out, from
+  # the map saved for the commit's parent; that step can't change the job's result. The map goes
+  # in as one word, --test-map-select=<map>: as a word of its own, a restored map reads as a path to
+  # test while pytest preparses, before tests/conftest.py registers the option
   check:
     runs-on: ubuntu-latest
     env:
@@ -33,6 +42,7 @@ jobs:
       # from GitHub releases unpinned (#977): take the official release, checked by sha256
       ACTIONLINT_VERSION: "1.7.12"
       ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8 # linux_amd64
+      SELECT_TESTS: ${{ github.event_name == 'pull_request' && !inputs.ref }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -48,7 +58,37 @@ jobs:
       - run: uv run ruff check src tests skills hooks
       - run: uv run ruff format --check src tests skills hooks
       - run: uv run mypy
-      - run: uv run pytest -q -n auto --dist worksteal --shard 1/4
+      - name: Read the test map's format and the commit's parent
+        id: map
+        run: |
+          echo "format=$(uv run python -m tests.testmap format)" >> "$GITHUB_OUTPUT"
+          echo "parent=$(git rev-parse HEAD^)" >> "$GITHUB_OUTPUT"
+      - name: Restore the newest test map
+        if: env.SELECT_TESTS == 'true'
+        continue-on-error: true # no map restored: the selection runs the full suite
+        uses: actions/cache/restore@v6
+        with:
+          path: test-map.json.gz
+          key: test-map-v${{ steps.map.outputs.format }}-${{ github.sha }}
+          restore-keys: test-map-v${{ steps.map.outputs.format }}-
+      - name: Run this group of the suite
+        id: pytest
+        env:
+          TEST_MAP: ${{ env.SELECT_TESTS == 'true' && 'test-map.json.gz' || '' }}
+        run: uv run pytest -q -n auto --dist worksteal --shard 1/4 ${TEST_MAP:+--test-map-select="$TEST_MAP"}
+      - name: Restore the parent's test map
+        if: failure() && steps.pytest.outcome == 'failure' && github.event_name == 'push' && !inputs.ref
+        continue-on-error: true
+        uses: actions/cache/restore@v6
+        with:
+          path: test-map.json.gz
+          key: test-map-v${{ steps.map.outputs.format }}-${{ steps.map.outputs.parent }}
+      - name: Name each failed test the selection would have left out
+        if: failure() && steps.pytest.outcome == 'failure' && github.event_name == 'push' && !inputs.ref
+        continue-on-error: true
+        env:
+          PARENT: ${{ steps.map.outputs.parent }}
+        run: uv run python -m tests.selection miss --parent "$PARENT" test-map.json.gz
       - name: Check the specs, and that a test proves each criterion of a built one
         run: |
           uv run shipmill script specs check
@@ -126,6 +166,8 @@ jobs:
 
   pytest-2:
     runs-on: ubuntu-latest
+    env:
+      SELECT_TESTS: ${{ github.event_name == 'pull_request' && !inputs.ref }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -136,10 +178,42 @@ jobs:
           version: "0.13.7"
           python-version: "3.14"
       - run: uv sync --locked
-      - run: uv run pytest -q -n auto --dist worksteal --shard 2/4
+      - name: Read the test map's format and the commit's parent
+        id: map
+        run: |
+          echo "format=$(uv run python -m tests.testmap format)" >> "$GITHUB_OUTPUT"
+          echo "parent=$(git rev-parse HEAD^)" >> "$GITHUB_OUTPUT"
+      - name: Restore the newest test map
+        if: env.SELECT_TESTS == 'true'
+        continue-on-error: true # no map restored: the selection runs the full suite
+        uses: actions/cache/restore@v6
+        with:
+          path: test-map.json.gz
+          key: test-map-v${{ steps.map.outputs.format }}-${{ github.sha }}
+          restore-keys: test-map-v${{ steps.map.outputs.format }}-
+      - name: Run this group of the suite
+        id: pytest
+        env:
+          TEST_MAP: ${{ env.SELECT_TESTS == 'true' && 'test-map.json.gz' || '' }}
+        run: uv run pytest -q -n auto --dist worksteal --shard 2/4 ${TEST_MAP:+--test-map-select="$TEST_MAP"}
+      - name: Restore the parent's test map
+        if: failure() && steps.pytest.outcome == 'failure' && github.event_name == 'push' && !inputs.ref
+        continue-on-error: true
+        uses: actions/cache/restore@v6
+        with:
+          path: test-map.json.gz
+          key: test-map-v${{ steps.map.outputs.format }}-${{ steps.map.outputs.parent }}
+      - name: Name each failed test the selection would have left out
+        if: failure() && steps.pytest.outcome == 'failure' && github.event_name == 'push' && !inputs.ref
+        continue-on-error: true
+        env:
+          PARENT: ${{ steps.map.outputs.parent }}
+        run: uv run python -m tests.selection miss --parent "$PARENT" test-map.json.gz
 
   pytest-3:
     runs-on: ubuntu-latest
+    env:
+      SELECT_TESTS: ${{ github.event_name == 'pull_request' && !inputs.ref }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -150,10 +224,42 @@ jobs:
           version: "0.13.7"
           python-version: "3.14"
       - run: uv sync --locked
-      - run: uv run pytest -q -n auto --dist worksteal --shard 3/4
+      - name: Read the test map's format and the commit's parent
+        id: map
+        run: |
+          echo "format=$(uv run python -m tests.testmap format)" >> "$GITHUB_OUTPUT"
+          echo "parent=$(git rev-parse HEAD^)" >> "$GITHUB_OUTPUT"
+      - name: Restore the newest test map
+        if: env.SELECT_TESTS == 'true'
+        continue-on-error: true # no map restored: the selection runs the full suite
+        uses: actions/cache/restore@v6
+        with:
+          path: test-map.json.gz
+          key: test-map-v${{ steps.map.outputs.format }}-${{ github.sha }}
+          restore-keys: test-map-v${{ steps.map.outputs.format }}-
+      - name: Run this group of the suite
+        id: pytest
+        env:
+          TEST_MAP: ${{ env.SELECT_TESTS == 'true' && 'test-map.json.gz' || '' }}
+        run: uv run pytest -q -n auto --dist worksteal --shard 3/4 ${TEST_MAP:+--test-map-select="$TEST_MAP"}
+      - name: Restore the parent's test map
+        if: failure() && steps.pytest.outcome == 'failure' && github.event_name == 'push' && !inputs.ref
+        continue-on-error: true
+        uses: actions/cache/restore@v6
+        with:
+          path: test-map.json.gz
+          key: test-map-v${{ steps.map.outputs.format }}-${{ steps.map.outputs.parent }}
+      - name: Name each failed test the selection would have left out
+        if: failure() && steps.pytest.outcome == 'failure' && github.event_name == 'push' && !inputs.ref
+        continue-on-error: true
+        env:
+          PARENT: ${{ steps.map.outputs.parent }}
+        run: uv run python -m tests.selection miss --parent "$PARENT" test-map.json.gz
 
   pytest-4:
     runs-on: ubuntu-latest
+    env:
+      SELECT_TESTS: ${{ github.event_name == 'pull_request' && !inputs.ref }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -164,4 +270,34 @@ jobs:
           version: "0.13.7"
           python-version: "3.14"
       - run: uv sync --locked
-      - run: uv run pytest -q -n auto --dist worksteal --shard 4/4
+      - name: Read the test map's format and the commit's parent
+        id: map
+        run: |
+          echo "format=$(uv run python -m tests.testmap format)" >> "$GITHUB_OUTPUT"
+          echo "parent=$(git rev-parse HEAD^)" >> "$GITHUB_OUTPUT"
+      - name: Restore the newest test map
+        if: env.SELECT_TESTS == 'true'
+        continue-on-error: true # no map restored: the selection runs the full suite
+        uses: actions/cache/restore@v6
+        with:
+          path: test-map.json.gz
+          key: test-map-v${{ steps.map.outputs.format }}-${{ github.sha }}
+          restore-keys: test-map-v${{ steps.map.outputs.format }}-
+      - name: Run this group of the suite
+        id: pytest
+        env:
+          TEST_MAP: ${{ env.SELECT_TESTS == 'true' && 'test-map.json.gz' || '' }}
+        run: uv run pytest -q -n auto --dist worksteal --shard 4/4 ${TEST_MAP:+--test-map-select="$TEST_MAP"}
+      - name: Restore the parent's test map
+        if: failure() && steps.pytest.outcome == 'failure' && github.event_name == 'push' && !inputs.ref
+        continue-on-error: true
+        uses: actions/cache/restore@v6
+        with:
+          path: test-map.json.gz
+          key: test-map-v${{ steps.map.outputs.format }}-${{ steps.map.outputs.parent }}
+      - name: Name each failed test the selection would have left out
+        if: failure() && steps.pytest.outcome == 'failure' && github.event_name == 'push' && !inputs.ref
+        continue-on-error: true
+        env:
+          PARENT: ${{ steps.map.outputs.parent }}
+        run: uv run python -m tests.selection miss --parent "$PARENT" test-map.json.gz
