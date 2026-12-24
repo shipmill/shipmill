@@ -1248,7 +1248,7 @@ def in_process_read(
 def checked(cmd: list[str], proc: subprocess.CompletedProcess[str]) -> str:
     """The command's output; a failed command stops the watch (exit 2)"""
     if proc.returncode != 0:
-        sys.stderr.write(f"error: {shown_command(cmd)}: {proc.stderr.strip()}\n")
+        sys.stderr.write(f"error: {shown_command(cmd)}: {script_commands.child_failure(proc)}\n")
         raise SystemExit(2)
     return proc.stdout
 

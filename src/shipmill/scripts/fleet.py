@@ -666,8 +666,8 @@ class RepoError:
 
 
 def first_line(proc: subprocess.CompletedProcess[str], step: str) -> str:
-    """A failed step's first line on stderr, or its exit when it wrote none"""
-    lines = [line.strip() for line in (proc.stderr or "").splitlines() if line.strip()]
+    """The first line of why a step failed, or its exit when it gave no reason"""
+    lines = [line.strip() for line in child_failure(proc).splitlines() if line.strip()]
     return lines[0] if lines else f"{step} exited {proc.returncode}"
 
 
