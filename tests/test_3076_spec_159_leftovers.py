@@ -271,10 +271,10 @@ def test_3076_f7_a_row_keyed_by_the_old_spelling_just_misses(tmp_path: Path) -> 
 
 
 def test_s159_17_the_watchs_window_due_calls_model_queued() -> None:
-    tree = ast.parse((SRC / "state" / "watch.py").read_text(encoding="utf-8"))
+    tree = ast.parse((SRC / "domain" / "watch_landing.py").read_text(encoding="utf-8"))
     window = next(n for n in ast.walk(tree) if isinstance(n, ast.ClassDef) and n.name == "Window")
     due = next(n for n in window.body if isinstance(n, ast.FunctionDef) and n.name == "due")
-    assert "model.queued" in {ast.unparse(c.func) for c in ast.walk(due) if isinstance(c, ast.Call)}
+    assert "queued" in {ast.unparse(c.func) for c in ast.walk(due) if isinstance(c, ast.Call)}
 
 
 AT = dt.datetime(2026, 10, 27, 12, 0, tzinfo=dt.UTC)

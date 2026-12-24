@@ -25,7 +25,18 @@ NOW = dt.datetime(2026, 10, 27, 12, 0, tzinfo=dt.timezone.utc)  # noqa: UP017 (t
 HEAD = "a" * 40
 BOT = "shipmill-app[bot]"
 QUESTION = questions.question("merge it?", to="alice")
-CONFIG = """mode = "release"
+CONFIG = """name = "app"
+mode = "release"
+version_files = "none"
+
+[changelog]
+style = "keep-a-changelog"
+
+[bump]
+from = "headings"
+major = ["Breaking"]
+minor = ["Added"]
+patch = ["Fixed"]
 
 [lanes.rc]
 schedule = ["Mon 07:00 UTC"]

@@ -118,6 +118,9 @@ class Settings:
     # the keys dropped with a coded refusal (R-5): the malformed [agents.sandbox] keys; the old
     # reader puts the catalogued keys the config sets before them, [agents]'s included (spec 052)
     refused: tuple[RefusedKey, ...] = ()
+    # the top-level branch as the config sets it, None without the key: the watch then reads GitHub's
+    # default branch (#694), where `branch` reads main
+    set_branch: str | None = None
 
     def lane_off(self, lane: Lane) -> RefusedKey | None:
         """The refusal that turns the lane off, configured as it is (S-052-6), or None"""
@@ -309,6 +312,7 @@ def read_settings(raw: Mapping[str, Any], where: str, platform: str = sys.platfo
         land_window=window,
         trends=TrendsConfig.parse(top.table("trends")) if "trends" in raw else None,
         refused=() if agents is None else agents.refused,
+        set_branch=top.string("branch") if "branch" in raw else None,
     )
 
 

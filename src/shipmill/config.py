@@ -420,3 +420,114 @@ def checked_repos(has_home: bool, repos: list[str] | None, policy: Path) -> tupl
             raise Refused(f"error: {policy}: [product] repos lists {repo} twice")
         seen.add(repo.lower())
     return tuple(repos)
+
+
+# -- the Python 3.10 fallback: no tomllib, so the plain forms are read with regexes, and any other form
+# is refused rather than misread. Moved here from the watch (spec 169 section 7, R-10) for the two that
+# still read the config through it, shipmill.state.setup and pr_gate.py, until 4.5 and 4.2
+
+
+TOML_HEADER = re.compile(r"^\s*(\[\[?)\s*([^\[\]]+?)\s*\]\]?\s*(?:#.*)?$")  # a [table] or [[array]] header
+
+
+def toml_tables(text: str) -> dict[str, str]:
+    """Each [table] header of a TOML file, its dotted parts unquoted, mapped to its body; the
+    keys before the first header are under "". Arrays of tables ([[x]]) are skipped"""
+    tables: dict[str, str] = {}
+    name: str | None = ""
+    body: list[str] = []
+    for line in [*text.splitlines(), "[[end]]"]:
+        header = TOML_HEADER.match(line)
+        if header is None:
+            body.append(line)
+            continue
+        if name is not None:
+            tables[name] = "\n".join(body)
+        body = []
+        parts = [p.strip().strip("\"'") for p in header.group(2).split(".")]
+        name = None if header.group(1) == "[[" else ".".join(parts)
+    return tables
+
+
+def toml_string(body: str, key: str) -> str | None:
+    found = re.search(rf"^\s*[\"']?{re.escape(key)}[\"']?\s*=\s*(?:\"([^\"]*)\"|'([^']*)')", body, re.MULTILINE)
+    return None if found is None else found.group(1) if found.group(1) is not None else found.group(2)
+
+
+def blank(body: str) -> bool:
+    """Only whitespace and comments"""
+    return all(not line.strip() or line.strip().startswith("#") for line in body.splitlines())
+
+
+def autonomy_string_310(text: str, policy: Path, name: str) -> str | None:
+    """[autonomy] <name> on Python 3.10, a plain string key of a plain [autonomy] table, or
+    None without it; any other form is refused rather than misread"""
+    tables = toml_tables(text)
+    if re.search(r"^\s*[\"']?autonomy[\"']?\s*[.=]", tables.get("", ""), re.MULTILINE):
+        raise Refused(f"error: {policy}: can't read [autonomy] on Python 3.10: use 3.11+ or a plain [autonomy] table")
+    found = None
+    for line in tables.get("autonomy", "").splitlines():
+        if not re.match(rf"^\s*[\"']?{name}[\"']?\s*=", line):
+            continue
+        key = re.match(rf"^\s*[\"']?{name}[\"']?\s*=\s*(?:\"([^\"]*)\"|'([^']*)')\s*(?:#.*)?$", line)
+        if key is None or found is not None:
+            raise Refused(f"error: {policy}: can't read [autonomy] {name} on Python 3.10: use 3.11+")
+        found = key.group(1) if key.group(1) is not None else key.group(2)
+    return found
+
+
+def environments_310(text: str, policy: Path) -> list[Environment]:
+    """The [environments.<name>] tables of the config, in order; an empty list without any"""
+    unreadable = Refused(
+        f"error: {policy}: can't read [environments] on Python 3.10: use 3.11+ or plain [environments.<name>] tables"
+    )
+    tables = toml_tables(text)
+    if not blank(tables.get("environments", "")) or re.search(
+        r"^\s*[\"']?environments[\"']?\s*[.=]", tables.get("", ""), re.MULTILINE
+    ):
+        raise unreadable
+    found = []
+    for name, body in tables.items():
+        parts = name.split(".")
+        if parts[0] != "environments" or len(parts) == 1:
+            continue
+        if len(parts) != 2:
+            raise unreadable
+        bake = re.search(r"^\s*[\"']?bake_minutes[\"']?\s*=\s*(\d+)\s*(?:#.*)?$", body, re.MULTILINE)
+        if bake is None and re.search(r"^\s*[\"']?bake_minutes[\"']?\s*=", body, re.MULTILINE):
+            raise unreadable
+        found.append(Environment(parts[1], toml_string(body, "from") or None, int(bake.group(1)) if bake else 0))
+    return found
+
+
+def incident_label_310(text: str, policy: Path) -> str:
+    """[operate] incident_label, or the default"""
+    tables = toml_tables(text)
+    if re.search(r"^\s*[\"']?operate[\"']?\s*[.=]", tables.get("", ""), re.MULTILINE):
+        raise Refused(f"error: {policy}: can't read [operate] on Python 3.10: use 3.11+ or a plain [operate] table")
+    body = tables.get("operate", "")
+    label = toml_string(body, "incident_label")
+    if label is None and re.search(r"^\s*[\"']?incident_label[\"']?\s*=", body, re.MULTILINE):
+        raise Refused(f"error: {policy}: can't read [operate] incident_label on Python 3.10: use 3.11+")
+    if label == "":
+        raise Refused(f"error: {policy}: [operate] incident_label must be a non-empty string")
+    return label or INCIDENT_LABEL
+
+
+PRODUCT_HEADER = re.compile(r"^\s*\[+\s*[\"']?product\b")  # a line that opens a [product] header, well formed or not
+
+
+def product_table_310(text: str, policy: Path) -> str | None:
+    """The body of a plain [product] table on Python 3.10; None without one. Any other form
+    of the table (an array of tables, a dotted key, a malformed header) is refused"""
+    for line in text.splitlines():
+        header = TOML_HEADER.match(line)
+        if PRODUCT_HEADER.match(line) and (header is None or header.group(1) == "[["):
+            # toml_tables skips an array of tables, which tomllib reads as no table: refused
+            raise Refused(f"error: {policy}: can't read [product] on Python 3.10: a malformed header {line.strip()!r}")
+    tables = toml_tables(text)
+    if re.search(r"^\s*[\"']?product[\"']?\s*[.=]", tables.get("", ""), re.MULTILINE) or any(
+        name.startswith("product.") for name in tables
+    ):
+        raise Refused(f"error: {policy}: can't read [product] on Python 3.10: use 3.11+ or a plain [product] table")
+    return tables.get("product")

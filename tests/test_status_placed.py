@@ -17,6 +17,8 @@ from .test_status_picture import facts, lines
 WATCH = Path(__file__).resolve().parents[1] / "src" / "shipmill" / "state" / "watch.py"
 # the row's own module, which holds the states the watch imports back (S-169-28)
 ROW = WATCH.parents[1] / "domain" / "watch_row.py"
+# tiers 1 to 3's rules, lifted out of the watch (S-169-29), which build a row with `made`
+RULES = [ROW.with_name(name) for name in ("watch_tiers.py", "watch_landing.py")]
 # the Row calls whose state is neither a string nor a module constant naming one, by their
 # source, each with the states it can carry, as literals or the module constants holding them
 VARIABLE = {
@@ -55,12 +57,14 @@ def resolved(name: str, known: dict[str, tuple[str, ...]]) -> tuple[str, ...]:
 def emitted() -> frozenset[str]:
     """Every state a Row(...) call in watch_state.py can print; a call whose state this can't
     read, and VARIABLE doesn't name, fails"""
-    tree = ast.parse(WATCH.read_text(encoding="utf-8"))
-    known = constants(ast.parse(ROW.read_text(encoding="utf-8"))) | constants(tree)
+    trees = [ast.parse(path.read_text(encoding="utf-8")) for path in (WATCH, *RULES)]
+    known = constants(ast.parse(ROW.read_text(encoding="utf-8")))
+    for tree in trees:
+        known |= constants(tree)
     found: set[str] = set()
     variable: set[str] = set()
-    for node in ast.walk(tree):
-        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "Row"):
+    for node in (node for tree in trees for node in ast.walk(tree)):
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in ("Row", "made")):
             continue
         arg = node.args[0] if node.args else next(k.value for k in node.keywords if k.arg == "state")
         if isinstance(arg, ast.Constant) and isinstance(arg.value, str):

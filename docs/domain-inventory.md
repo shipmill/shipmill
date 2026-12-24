@@ -107,7 +107,7 @@ The item as read:
 | `github-issue-triage/chains.Issue` | `ref` (`ItemRef`), `body`, `kind: Kind`, `plan`, `labels` | `chains.py` | `chains.py` |
 | `github-issue-triage/chains.Item` | `ref` (`ItemRef`), `kind` (`Kind`, None when unreadable), `trusted` (the read's trust, spec 153), `state`, `holds` | `chains.py` | `chains.py` (`show`) |
 | `github-ship-watch/fleet.Item` | `repo`, `kind`, `number`, `holds` (a count) | `fleet.py` | `fleet.py` |
-| `github-ship-watch/watch_state.Issue` | `number`, `title`, `body`, `labels`, `closing_prs`, `state_reason` | `watch_state.py` | `watch_state.py` |
+| `domain/watch_facts.Issue` | `number`, `title`, `body`, `labels`, `closing_prs`, `state_reason` (S-169-29) | `forge/watch_reads`, `domain/watch_facts` | `watch_state.py` |
 | `github-ship-watch/precheck.Newest` | `number`, `updated_at` | `precheck.py` | `precheck.py` |
 | `domain.measured.Thread` | `number`, author, `body`, `labels`, `comments` | `script metrics` | `script metrics` |
 | `product-intake/intake_state.Item` | `number`, `kind` (`issue`, `discussion`, `opportunity`), `state`, `handed`, `held` | `intake_state.py` | `intake_state.py` |
@@ -157,7 +157,7 @@ Writes to an item:
 | `model.LinkedPull` | one pull request an issue's timeline links: `number`, `state: PullState`, `link`, `spec`, `author`, `draft`, `labels`, `merged_at`, `closed_at` (#2920) | `item_cache`, `item_facts` | `item_cache`, `item_facts` |
 | `item_rules.Pulls` | what the state rule reads of an issue's pull requests: `linked`, `reverts`, `specs`, `drafts`, `own_drafts`, `merged` (#2920) | `item_rules` | `state/triage` |
 | `start.OpenPull` | an open pull request as the start clauses read it: `number`, head `branch`, `fork`, `asked` | `items_show`, `walk` | `items_show`, `walk` |
-| `state/watch.Queued` | a pull request carrying the land window's queued label: `number`, `title`, `since` | `state/watch` | `state/watch` |
+| `domain/watch_landing.Queued` | a pull request carrying the land window's queued label: `number`, `title`, `since` | `forge/watch_reads` | `state/watch` |
 | `domain.measures.Rework` | one agent pull request's review `rounds`, `fixes`, `created`, `first_verdict` | `script metrics` | `script metrics` |
 | `scripts/retro.PullItems` | a pull request's reviews, review comments and conversation, as GraphQL nodes | `scripts/retro` | `scripts/retro` |
 
@@ -311,7 +311,7 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 | `moves.OpportunityRequest` | `verb` (accept or decline), `number`, `by`, `goal`, `reason` | `cli` | `cli` |
 | `product-intake/intake_state.Item` (kind `opportunity`) | `number`, `thumbs`, `members`, `state` | `intake_state.py` | `intake_state.py` |
 | `github.Outcome` | an issue labelled `expedite` (spec 070), its class labels and how it and each sub-issue closed | `github` | `github` |
-| `github-ship-watch/watch_state.Opportunity` | `number`, `counted`, `milestone`, `due`, `subs`, `outcome` | `watch_state.py` | `watch_state.py` |
+| `domain/watch_expedite.Opportunity` | `number`, `counted`, `milestone`, `due`, `subs`, `outcome` (S-169-29) | `domain/watch_expedite` | `watch_state.py` |
 
 ### 1.12 Plan
 

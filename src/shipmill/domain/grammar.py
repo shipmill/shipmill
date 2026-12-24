@@ -113,6 +113,14 @@ HELD_HEAD = re.compile(r"\Aproject #(\d+) held\Z")
 HOLD_ITEM = re.compile(r"(?P<repo>[\w.-]+/[\w.-]+)#(?P<number>[1-9]\d*)")
 HOLD_PULL = re.compile(r"#(?P<number>[1-9]\d*)")
 START_NUMBER = re.compile(r"[1-9]\d*")
+# The watch's tiers 1 to 3 (spec 169, `domain.watch_tiers`): the run a workflow run's URL names, a version
+# tag (never a moving major one such as v0), a release's work branch, land.WORK_PREFIX and a version tag, a
+# commit as base_red.py prints it, and a pull request or an issue as a row lists it
+RUN_ID = re.compile(r"/actions/runs/(\d+)(?:/|$)")
+VERSION_TAG = re.compile(r"^v\d+\.\d+")
+WORK_BRANCH = re.compile(r"^refs/heads/(shipmill/v\d+\.\d+\S*)$")
+SHORT_OID = re.compile(r"[0-9a-f]{7,64}")
+LISTED_NUMBER = re.compile(r"#(\d+)")
 # owner/name, as github-ship-watch's fleet.py checks it: a name isn't only dots (R-7)
 OWNER_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]*/(?!\.+$)[A-Za-z0-9._-]+$")
 # The eval suite's (spec 025, `domain.eval_suite`): a case's source issue, `owner/repo#N`, and its
