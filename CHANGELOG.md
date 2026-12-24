@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.404.0] - 2026-12-24
+
+### Changed
+
+- `tests/test_v2_names.py` holds one class name per area of `domain`: a name declared twice in one area, the base counting as one, fails unless `REPEATED` lists it with its modules and why, and an entry whose name its area declares once fails, so the list only shrinks (spec 170, slice 3) (#3454)
+
 ## [0.403.0] - 2026-12-24
 
 ### Changed
@@ -5856,7 +5862,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.403.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.404.0...HEAD
+[0.404.0]: https://github.com/shipmill/shipmill/compare/v0.403.0...v0.404.0
 [0.403.0]: https://github.com/shipmill/shipmill/compare/v0.402.0...v0.403.0
 [0.402.0]: https://github.com/shipmill/shipmill/compare/v0.401.1...v0.402.0
 [0.401.1]: https://github.com/shipmill/shipmill/compare/v0.401.0...v0.401.1
