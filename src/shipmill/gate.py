@@ -1291,8 +1291,11 @@ def prompt(
     (#114), with its tier and its fix line, built from trusted values only (spec 046); bot,
     the App's <slug>[bot] when [agents] app_id is set, adds bot_line; roles, the resolved
     roles the state read passed (spec 036), add role_line; levels, the agent stages' levels
-    (spec 040), add their Autonomy: line after it, in every prompt. subjects, a cut item's
-    numbers (spec 061), digits the gate parsed, follow its brief, with CUT_LINE under the list;
+    (spec 040), add their Autonomy: line after it, in every prompt. Each finding names its
+    subjects after its brief (subjects_of, digits the gate parsed), a whole item's every one, so
+    the session knows which issues and pull requests it was handed (#3447); one with none names
+    nothing. subjects, a cut item's numbers (spec 061), digits the gate parsed, name that item
+    (cut_owner) in their place, with CUT_LINE under the list;
     a finding with impact (spec 086) adds impact_line under it. idle, the subjects handed because
     their idle hand was due and its whole days (spec 092): the item names its subjects, a due one
     followed by `, idle <n> d`, and each due one adds idle_line under the list. snapshot, the
@@ -1307,9 +1310,10 @@ def prompt(
     prompt_head's line: the repo's prompt, or the rows' own fix line when another skill owns
     them (D-202), levels still the configured prompt's (D-63)"""
     days = {int(n): int(d) for n, d in idle}
+    owner = cut_owner(work, subjects)
 
     def named(f: Finding) -> str:
-        numbers = subjects or ((subjects_of(f) or ()) if days else ())
+        numbers = subjects if f is owner else (subjects_of(f) or ())
         tokens = [f"#{int(n)}" + (f", idle {days[n]} d" if n in days else "") for n in numbers]
         return f": {' '.join(tokens)}" if tokens else ""
 
@@ -1332,6 +1336,15 @@ def prompt(
         + ("" if questions is None else f"\n\n{questions.prompt_line()}")
         + ("" if wip is None else f"\n\n{wip.prompt_line()}")
     )
+
+
+def cut_owner(work: Sequence[Finding], subjects: Sequence[int]) -> Finding | None:
+    """#3447: the finding a cut's subjects belong to, the first whose own subjects hold every one
+    of them, else the first finding (a launch hands one item); None without a cut"""
+    if not subjects or not work:
+        return None
+    cut = set(subjects)
+    return next((f for f in work if cut <= set(subjects_of(f) or ())), work[0])
 
 
 # #2877: a command's leading skill, `/plugin:skill` or `/skill`, followed by a space or its end
