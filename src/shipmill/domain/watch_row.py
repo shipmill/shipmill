@@ -11,7 +11,7 @@ Its `json()` is the line `state watch --json` prints.
 from dataclasses import dataclass, field
 
 from shipmill.domain.grammar import TRIAGE_STATE
-from shipmill.start import Start, start_json
+from shipmill.domain.start_record import Start, start_json
 
 ISSUES = "ISSUES"  # triage's work; in a tier read, one row per triage state, `STATE #N ...` (spec 046)
 HELD_ISSUES = "ISSUES_OPEN"  # S-130-11: tier 6's row of the candidates triage reads BLOCKED, no action

@@ -18,7 +18,8 @@ import pytest
 
 from shipmill import script_commands
 from shipmill.findings import parse_findings
-from shipmill.snapshot import snapshot_rows
+from shipmill.snapshot import save_snapshot, snapshot_rows
+from shipmill.start import Hold, HoldState, Kind, Start
 
 from .test_watch_tiers import BOT, QUESTION, checkout, known, pr, tier
 
@@ -204,6 +205,65 @@ def test_s103_14_a_fresh_snapshot_prints_the_tiers_rows_and_reads_nothing_but_th
     # no GraphQL request, and no REST request but the pre-check's, each answered 304
     assert [c[-1] for c in calls] == list(forge(ws))
     assert all(c[:4] == ["api", "-i", "-H", f"If-None-Match: {forge(ws)[c[-1]]['etag']}"] for c in calls)
+
+
+def every_key(ws: ModuleType) -> list[Any]:
+    """Rows that carry, between them, every key a row prints: heads, expedite, impact and start"""
+    until = dt.datetime(2026, 10, 28, 9, 0, tzinfo=dt.timezone.utc)  # noqa: UP017
+    blocked = Start("NEEDS_PR", (Hold(Kind.BLOCKER, "o/r#5", HoldState.CLOSED, pr=8),))
+    vetoed = Start("UNBLOCKED", (Hold(Kind.VETO, "o/r#7", HoldState.OPEN, until, "alice"),))
+    return [
+        ws.Row("PRS_OPEN", "o/r", "#3", "/shipmill:github-pr-triage o/r", ((3, "a" * 40),)),
+        ws.Row("ISSUES", "o/r", "NEW #1", "triage it", expedite=True, impact=((1, 2),)),
+        ws.Row("ISSUES", "o/r", "UNBLOCKED #6 #7", "build it", impact=(), start=((6, Start("UNBLOCKED")), (7, vetoed))),
+        ws.Row("ISSUES_OPEN", "o/r", "BLOCKED #4", start=((4, blocked),)),
+    ]
+
+
+def test_3035_the_snapshot_the_gate_writes_is_read_back_with_every_key_a_row_has(
+    tmp_path: Path, ws: ModuleType
+) -> None:
+    """The round trip: the gate parses the rows its tiers printed and writes snapshot.json, and
+    the session's `state watch --snapshot` prints them as the tiers did, start records included"""
+    rows = [r.json() for r in every_key(ws)]
+    assert set().union(*rows) == {
+        "state",
+        "subject",
+        "detail",
+        "agent",
+        "fix",
+        "heads",
+        "expedite",
+        "impact",
+        "start",
+    }  # a key added to the row is added here, so the snapshot reads it too
+    path, taken = tmp_path / "snapshot.json", now() - dt.timedelta(minutes=1)
+    walked = parse_findings("\n".join(json.dumps(r) for r in rows))
+    save_snapshot(path, taken, FLAGS, kept(ws, forge(ws)), [3, 4, 6], walked, [])
+    proc, _ = session(tmp_path / "s", forge(ws), "--json", "--snapshot", str(path), *FLAGS)
+    assert proc.stderr == f"read from the gate's snapshot of {taken.isoformat()} (tiers 3-6)\n"
+    assert sorted(proc.stdout.splitlines()) == sorted(json.dumps(r, sort_keys=True) for r in rows)
+
+
+@pytest.mark.parametrize(
+    ("state", "start", "why"),
+    [
+        ("ISSUES", {"6": {"unheld": "NEW", "holds": []}}, "unheld must be NEEDS_PR or UNBLOCKED"),
+        ("ISSUES", ["6"], "not an object of numbers to records"),
+        ("PLANS", {"6": {"unheld": "UNBLOCKED", "holds": []}}, "only an ISSUES or ISSUES_OPEN row has start"),
+    ],
+)
+def test_3035_a_start_the_gate_never_writes_leaves_the_snapshot_unused(
+    tmp_path: Path, ws: ModuleType, state: str, start: object, why: str
+) -> None:
+    row = {"state": state, "subject": "o/r", "detail": "UNBLOCKED #6", "agent": False, "fix": "f", "start": start}
+    path = written(tmp_path, snapshot(ws, [row], NOW - dt.timedelta(minutes=1)))
+
+    def transport(path: str, etag: str | None) -> tuple[int, str | None, str]:
+        raise AssertionError("a snapshot refused on its own reads nothing")
+
+    found = ws.fresh_snapshot(path, "o/r", FLAGS, NOW, transport)
+    assert isinstance(found, str) and "is not the snapshot the gate writes" in found and why in found
 
 
 def test_s103_14_a_200_with_the_same_digest_is_no_move(tmp_path: Path, ws: ModuleType) -> None:

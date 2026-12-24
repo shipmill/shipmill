@@ -96,6 +96,11 @@ HOST_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,252}")
 KIND_NAME = re.compile(r"[A-Z][A-Z0-9_]*")
 # The watch's row (spec 169, `domain.watch_row`): the triage state an ISSUES row's detail starts with
 TRIAGE_STATE = re.compile(r"[A-Z][A-Z_]*")
+# A start record (spec 130, `domain.start_record`): the item a hold is on, the pull request of a stack's
+# base, and the number of the issue the record is of
+HOLD_ITEM = re.compile(r"(?P<repo>[\w.-]+/[\w.-]+)#(?P<number>[1-9]\d*)")
+HOLD_PULL = re.compile(r"#(?P<number>[1-9]\d*)")
+START_NUMBER = re.compile(r"[1-9]\d*")
 # owner/name, as github-ship-watch's fleet.py checks it: a name isn't only dots (R-7)
 OWNER_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]*/(?!\.+$)[A-Za-z0-9._-]+$")
 # The eval suite's (spec 025, `domain.eval_suite`): a case's source issue, `owner/repo#N`, and its
