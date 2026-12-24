@@ -8,6 +8,7 @@ from typing import Any
 
 from shipmill import question_family
 from shipmill.agent_marker import marked
+from shipmill.domain.items import project_rows
 
 from . import plans, questions, releases, threads
 from .test_intake_outcomes import ist
@@ -65,7 +66,7 @@ def test_s106_17_a_tree_with_no_update_for_14_days_reads_idle(ist: ModuleType) -
     held = tree(OLD, labels=("project", "held"))
     assert action(ist, held)[0] == "PROJECT_HELD"  # a held head waits for its start, never idle
     row = ist.project_action(tree(OLD), ist.project_row(tree(OLD), BOT), BOT, NOW, "Triage:", frozenset())
-    assert (row.holder, row.base, row.counted, "PROJECT_IDLE" in ist.PROJECT_ACTION) == (
+    assert (row.holder, row.base, row.counted, "PROJECT_IDLE" in project_rows.PROJECT_ACTION) == (
         "agent",
         "PROJECT_ACTIVE",
         True,
@@ -108,7 +109,7 @@ def test_s106_18_a_trusted_stop_reply_reads_stop_due(ist: ModuleType) -> None:
     assert action(ist, stop) == ("PROJECT_STOP_DUE", "stop: the outcome moved to #9")
     stop = threads.with_readings(stop, BOT, repo="o/r")
     row = ist.project_action(stop, ist.project_row(stop, BOT), BOT, NOW, "Triage:", frozenset())
-    assert (row.holder, row.counted, "PROJECT_STOP_DUE" in ist.PROJECT_ACTION) == ("agent", True, True)
+    assert (row.holder, row.counted, "PROJECT_STOP_DUE" in project_rows.PROJECT_ACTION) == ("agent", True, True)
     # any state, a held one too
     held = tree(DAYS_13, labels=("project", "held"))
     held["comments"]["nodes"] = [said("maintainer", "Stop: not now", DAYS_13)]

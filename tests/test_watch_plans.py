@@ -12,7 +12,9 @@ from typing import Any
 import pytest
 
 from shipmill import walk as gate_walk
+from shipmill.domain.items import intake_rows, plan_rows
 from shipmill.gate import Action, decide, parse_findings
+from shipmill.state import intake as intake_module
 from shipmill.state import triage as triage_state
 
 from . import plans, verdicts
@@ -42,7 +44,7 @@ def ws() -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ist() -> ModuleType:
-    return load(INTAKE_STATE, "intake_state_watch")
+    return intake_module
 
 
 @pytest.fixture(scope="module")
@@ -118,7 +120,7 @@ def test_s028_13_the_sweeps_plans_row_carries_no_plan_due(ws: ModuleType) -> Non
     which the weekly retro's full report hands"""
     assert "PLANS" in ws.TIERS[7] and ws.TIERS[7] == gate_walk.TIERS[7]
     assert "PLANS" in ws.SWEPT and "PLANS" in gate_walk.SWEPT
-    swept = ws.intake_command("o/r", True, None, BOT, None, goals=ws.report_goals(False))
+    swept = ws.intake_command("o/r", True, BOT, None, goals=ws.report_goals(False))
     assert "--no-goal-triggers" in swept and "--goals" not in swept
     # intake_state.py --no-goal-triggers prints no goal row (#1866): the plan issues' rows alone
     text = intake_lines(plan_row(21, "PLAN_ANSWERED", note="edit"), plan_row(22, "PLAN_ACCEPTED", note="W-2"))
@@ -200,7 +202,7 @@ def test_s028_13_the_watch_runs_intake_state_in_the_checkout(ws: ModuleType, tmp
         asked.append((cmd, cwd))
         return completed(1, intake_lines(goal_row("G-1", "PLAN_DUE")))
 
-    text = ws.intake_run("o/r", tmp_path, True, "shipmill==1.2.3", BOT, 3, execute)
+    text = ws.intake_run("o/r", tmp_path, True, BOT, 3, execute)
     assert ws.plans_rows(text, "o/r").rows[0].detail == "PLAN_DUE G-1"
     ((cmd, cwd),) = asked
     assert cwd == tmp_path
@@ -211,20 +213,15 @@ def test_s028_13_the_watch_runs_intake_state_in_the_checkout(ws: ModuleType, tmp
         "--goals",  # S-106-26: each goal's state and the project heads, whose actions are PLANS'
         "--projects",
         "--json",
-        "--tool",
-        "shipmill==1.2.3",
         "--wip",
         "3",
         "--bot-login",
         BOT,
     ]
-    ws.intake_run("o/r", tmp_path, True, "t", None, None, execute)
-    assert "--wip" not in asked[-1][0] and "--bot-login" not in asked[-1][0]
-    # without --tool (the watch's default since spec 031) intake_state.py runs the plugin's pin
-    ws.intake_run("o/r", tmp_path, True, None, None, None, execute)
+    ws.intake_run("o/r", tmp_path, True, None, None, execute)
     assert asked[-1][0][1:] == [str(ws.INTAKE_STATE), "o/r", "--plans", "--goals", "--projects", "--json"]
     with pytest.raises(ws.Refused, match="exit 2: boom"):
-        ws.intake_run("o/r", tmp_path, True, "t", execute=lambda cmd, cwd, env: completed(2, err="boom"))
+        ws.intake_run("o/r", tmp_path, True, execute=lambda cmd, cwd, env: completed(2, err="boom"))
 
 
 def test_s028_18_the_watch_passes_the_role_flags_to_intake_state(ws: ModuleType, tmp_path: Path) -> None:
@@ -234,7 +231,7 @@ def test_s028_18_the_watch_passes_the_role_flags_to_intake_state(ws: ModuleType,
         asked.append(cmd)
         return completed(0, intake_lines())
 
-    ws.intake_run("o/r", tmp_path, True, None, BOT, None, execute, roles=["maintainer=alice", "dev=@o/devs"])
+    ws.intake_run("o/r", tmp_path, True, BOT, None, execute, roles=["maintainer=alice", "dev=@o/devs"])
     assert asked[-1][1:] == [
         str(ws.INTAKE_STATE),
         "o/r",
@@ -268,7 +265,7 @@ def test_s028_13_a_plan_row_names_its_opener(ist: ModuleType) -> None:
         label="opportunity",
         accepted="planned",
         marker="Triage:",
-        skip=set(ist.SKIP_LABELS),
+        skip=set(intake_rows.SKIP_LABELS),
         categories=None,
         autonomy="propose",
         run=Fake(plans=[by_bot, by_hand]),
@@ -298,13 +295,13 @@ def test_s028_14_intake_never_reads_a_goal_plan_issue_as_feedback(ist: ModuleTyp
         label="opportunity",
         accepted="planned",
         marker="Triage:",
-        skip=ist.skip_labels([]),
+        skip=intake_rows.skip_labels([]),
         categories=None,
         autonomy="propose",
         run=Fake([request, open_plan, other], plans=[open_plan]),
     )
     assert [i.number for i in intake.feedback] == [26]
-    assert "goal-plan" in ist.SKIP_LABELS
+    assert "goal-plan" in intake_rows.SKIP_LABELS
 
 
 def triage_item(*comments: str, labels: tuple[str, ...] = ("goal-plan",)) -> dict[str, Any]:
@@ -364,7 +361,7 @@ def test_s097_9_shipmill_gate_starts_a_session_for_plan_done(ws: ModuleType) -> 
 def test_s097_9_intakes_plan_done_row_reads_as_a_plan_line(ws: ModuleType, ist: ModuleType) -> None:
     """intake_state.py's own PLAN_DONE --json line, as the watch reads it"""
     row = ist.PlanRow("G-1", "PLAN_DONE", "Plan for G-1", "closed without an outcome", 27, "plan", BOT, "NONE")
-    line = json.dumps(ist.plan_json(row), sort_keys=True)
+    line = json.dumps(plan_rows.plan_json(row), sort_keys=True)
     assert ws.plan_line(line)["state"] == "PLAN_DONE"
     assert ws.plans_rows(intake_lines(line), "o/r", BOT).rows[0].detail == "PLAN_DONE #27"
     assert set(ws.PLAN_ACTION) == ist.PLAN_ACTION  # the watch's actions are intake's
@@ -376,7 +373,7 @@ def test_s097_9_intakes_plan_done_row_reads_as_a_plan_line(ws: ModuleType, ist: 
 def intake_plan(ist: ModuleType, number: int, state: str, note: str, **kw: Any) -> str:
     """intake_state.py's own --json line for a plan issue, as the watch reads it"""
     row = ist.PlanRow("G-1", state, "Plan for G-1", note, number, "plan", BOT, "NONE", **kw)
-    return json.dumps(ist.plan_json(row), sort_keys=True)
+    return json.dumps(plan_rows.plan_json(row), sort_keys=True)
 
 
 def test_s096_13_the_plans_row_lists_a_partial_and_an_unclear_accept_and_no_filed_or_asked_plan(

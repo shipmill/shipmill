@@ -9,11 +9,13 @@ from types import ModuleType
 
 import pytest
 
+from shipmill.domain.items import plan_rows
 from shipmill.gate import Action, decide, parse_findings
+from shipmill.state import intake as intake_module
 from shipmill.status import Row
 
 from .test_status_picture import REPO
-from .test_status_plan_waits import BOT, INTAKE_STATE, intake_lines, load
+from .test_status_plan_waits import BOT, intake_lines, load
 from .test_watch_plans import WATCH_STATE
 
 NOW = dt.datetime(2026, 10, 20, 12, tzinfo=dt.UTC)
@@ -29,13 +31,13 @@ def ws() -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ist() -> ModuleType:
-    return load(INTAKE_STATE, "intake_state_status_plan_filed")
+    return intake_module
 
 
 def plan_line(ist: ModuleType, number: int, state: str, note: str, author: str = BOT, **kw: object) -> str:
     """intake_state.py's own --json line for a plan issue, as the watch reads it"""
     row = ist.PlanRow("G-1", state, "Plan for G-1", note, number, "plan", author, "NONE", **kw)
-    return json.dumps(ist.plan_json(row), sort_keys=True)
+    return json.dumps(plan_rows.plan_json(row), sort_keys=True)
 
 
 def filed_line(ist: ModuleType, number: int = 40, note: str = ELSEWHERE, author: str = BOT) -> str:

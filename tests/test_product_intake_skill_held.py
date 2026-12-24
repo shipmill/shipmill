@@ -1,9 +1,7 @@
 """product-intake's skill holds new outcomes at the [agents] outcomes limit (spec 101, #1733):
 the skill text and opportunity.md's held comment"""
 
-import importlib.util
 import re
-import sys
 from pathlib import Path
 from types import ModuleType
 
@@ -11,6 +9,7 @@ import pytest
 
 from shipmill import marker_render, release_marks
 from shipmill.agent_marker import marked
+from shipmill.state import intake as intake_module
 
 ROOT = Path(__file__).resolve().parents[1]
 INTAKE = ROOT / "skills" / "product-intake"
@@ -35,12 +34,7 @@ def between(text: str, start: str, end: str) -> str:
 
 @pytest.fixture(scope="module")
 def ist() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("intake_state_held_skill", INTAKE / "scripts" / "intake_state.py")
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
+    return intake_module
 
 
 def held_comment() -> str:
@@ -79,5 +73,4 @@ def test_s101_11_opportunity_md_holds_the_held_comment(ist: ModuleType) -> None:
     assert release_marks.held(posted)
     assert "Triage:" not in body
     assert "implement" not in body.lower()
-    assert ist.verdict(body, "Triage:") is None  # triage's hand-off stays the request's verdict
     assert "`[agents] outcomes`" in body and "`propose`" in body

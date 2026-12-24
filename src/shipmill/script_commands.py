@@ -21,7 +21,6 @@ SCRIPT = "script"
 COMMANDS: Mapping[str, Mapping[str, Path]] = {
     STATE: {
         "watch": Path("github-ship-watch/scripts/watch_state.py"),
-        "intake": Path("product-intake/scripts/intake_state.py"),
         "setup": Path("shipmill-setup/scripts/setup_state.py"),
     },
     SCRIPT: {
@@ -47,7 +46,6 @@ COMMANDS: Mapping[str, Mapping[str, Path]] = {
 # file; a test holds its names to COMMANDS' (S-148-9)
 MOVED: Mapping[str, Mapping[str, str]] = {
     STATE: {
-        "intake": "shipmill.state.intake",
         "setup": "shipmill.state.setup",
         "watch": "shipmill.state.watch",
     },

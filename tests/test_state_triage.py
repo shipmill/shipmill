@@ -16,7 +16,7 @@ from shipmill.commands import state_triage
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items.item_rules import STATE_ROWS
 from shipmill.scripts import fleet, gh_call
-from shipmill.state import intake, triage, watch
+from shipmill.state import triage, watch
 from shipmill.status import read_issues
 
 from . import verdicts
@@ -213,15 +213,6 @@ def test_s169_19_the_fleet_queue_reads_an_answer_it_cant_read_as_the_repos_error
     assert isinstance(found, fleet.RepoError) and found.step == "triage_state.py"
 
 
-@pytest.mark.parametrize("out", UNREADABLE.values(), ids=UNREADABLE)
-def test_s169_19_intake_stops_on_a_room_it_cant_read(out: str, tmp_path: Path) -> None:
-    stub = tmp_path / "stub.py"
-    stub.write_text(f"print({out!r}, end='')\n", encoding="utf-8")
-    with pytest.raises(SystemExit) as stopped:
-        intake.triage_room("o/r", None, (sys.executable, str(stub)))(3)
-    assert stopped.value.code == 2
-
-
 def test_s169_19_no_other_module_runs_the_command() -> None:
     """The readers above are all there are: shipped, chains and pr_gate import the item rules and
     run no triage read"""
@@ -230,7 +221,6 @@ def test_s169_19_no_other_module_runs_the_command() -> None:
     found = {str(p.relative_to(package)) for p in package.rglob("*.py") if runs.search(p.read_text(encoding="utf-8"))}
     assert found - {"commands/__init__.py"} == {
         "scripts/fleet.py",
-        "state/intake.py",
         "state/triage.py",
         "state/watch.py",
         "status.py",
@@ -293,14 +283,6 @@ def test_s169_19_the_direction_and_its_product_stay_the_checkouts(tmp_path: Path
     assert proc.returncode == 1, proc.stderr
     notes = [json.loads(line)["note"] for line in proc.stdout.splitlines()]
     assert "serves G-9, which the direction no longer lists" in notes
-
-
-def test_s169_19_intake_hands_its_config_to_the_room_read(tmp_path: Path) -> None:
-    stub, given = tmp_path / "stub.py", tmp_path / "given.toml"
-    room = {"ok": True, "rows": [], "room": {"room": 2}, "notes": []}
-    asks = f"import sys\nassert sys.argv[-2:] == ['--config', {str(given)!r}], sys.argv\nprint({json.dumps(room)!r})\n"
-    stub.write_text(asks, encoding="utf-8")
-    assert intake.triage_room("o/r", None, (sys.executable, str(stub)), config=given)(3) == 2
 
 
 def test_s169_19_the_fleet_queue_hands_the_clones_config_to_the_triage_read(tmp_path: Path) -> None:

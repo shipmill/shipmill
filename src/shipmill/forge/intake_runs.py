@@ -35,6 +35,21 @@ def graphql_answer(proc: subprocess.CompletedProcess[str]) -> dict[str, Any]:
     return response
 
 
+def graphql_or_unreadable(execute: Execute, query: str, variables: Variables) -> dict[str, Any]:
+    """A held plan's item read (spec 098): a failed run whose answer is data with only NOT_FOUND or
+    FORBIDDEN errors, as GitHub gives for an item or repository the token can't read, is that answer"""
+    proc = execute(graphql_cmd(query, variables))
+    if proc.returncode != 0:
+        try:
+            answer = json.loads(proc.stdout)
+        except ValueError:
+            answer = None
+        problems = answer.get("errors") if isinstance(answer, dict) else None
+        if isinstance(answer, dict) and isinstance(problems, list) and problems and unreadable(problems):
+            return answer
+    return graphql_answer(proc)
+
+
 class Ahead:
     """A runner whose reads started ahead run beside each other on a pool (#1979). ahead(query,
     variables) starts gh's run at once, in a worker that only runs it; the call that later asks

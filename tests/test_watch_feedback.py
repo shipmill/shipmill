@@ -97,15 +97,15 @@ def test_s074_3_intake_state_runs_without_plans_and_with_them(ws: ModuleType, tm
         return completed(1, lines(line(4)))
 
     # no docs/product.md: no --plans, and none of the flags only --plans takes
-    ws.intake_run("o/r", tmp_path, False, "shipmill==1.2.3", BOT, 3, execute, roles=["maintainer=amy"])
+    ws.intake_run("o/r", tmp_path, False, BOT, 3, execute, roles=["maintainer=amy"])
     assert asked[-1][1:] == [str(ws.INTAKE_STATE), "o/r", "--json", "--bot-login", BOT]
-    ws.intake_run("o/r", tmp_path, True, None, BOT, 3, execute, roles=["maintainer=amy"])
+    ws.intake_run("o/r", tmp_path, True, BOT, 3, execute, roles=["maintainer=amy"])
     want = [str(ws.INTAKE_STATE), "o/r", "--plans", "--goals", "--projects", "--json", "--wip", "3", "--bot-login", BOT]
     assert asked[-1][1:] == [*want, "--role", "maintainer=amy"]
     # a run that exits 2 stops the watch
     for plans in (False, True):
         with pytest.raises(ws.Refused, match="exit 2: boom"):
-            ws.intake_run("o/r", tmp_path, plans, "t", execute=lambda cmd, cwd, env: completed(2, err="boom"))
+            ws.intake_run("o/r", tmp_path, plans, execute=lambda cmd, cwd, env: completed(2, err="boom"))
 
 
 # -- the full report, --sweep, and --tier 7, as the gate reads them ------------------------
@@ -230,15 +230,13 @@ def test_s074_3_a_failing_intake_state_run_stops_the_watch_with_exit_2(tmp_path:
     host.env |= {"FAKE_INTAKE_FAIL": "1"}
     proc = host.watch("--no-host")
     assert proc.returncode == 2 and "error: intake_state.py failed with exit 2" in proc.stderr
-    # with docs/product.md the run takes --plans, and its goals read failing stops the watch too
+    # with docs/product.md the run takes --plans, and a direction it can't read stops the watch too
     host.env.pop("FAKE_INTAKE_FAIL")
     (host.work / "docs").mkdir()
     (host.work / "docs" / "product.md").write_text("# r\n", encoding="utf-8")
-    (host.tmp / "fakes" / "uvx").write_text(FAILING_UVX.replace("{python}", sys.executable), encoding="utf-8")
-    (host.tmp / "fakes" / "uvx").chmod(0o700)
     proc = host.watch("--no-host")
     assert proc.returncode == 2 and "error: intake_state.py --plans failed with exit 2" in proc.stderr
-    assert any(c[0] == "uvx" and "product" in c and "show" in c for c in calls(host))
+    assert "docs/product.md" in proc.stderr
 
 
 # -- S-074-4: SPEC_DUE --------------------------------------------------------------------

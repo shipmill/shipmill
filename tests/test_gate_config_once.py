@@ -4,7 +4,6 @@ scripts its walk runs read that copy (--config) instead of reading the config ag
 import datetime as dt
 import subprocess
 import sys
-from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
 
@@ -13,6 +12,8 @@ import pytest
 from shipmill.autonomy import Hold
 from shipmill.gate import CONFIG_COPY, Action, Finding, Prechecker, StateRead, gate, state_dir, watch_command
 
+from .intake_out import intake_with
+from .moved_commands import refused_by
 from .test_gate import ISSUES, FakeClaude, cfg, host
 from .test_gate_catch_up import GATE, REPO, Repo, no_prune
 from .test_gate_catch_up import repo as repo  # the fixture, used by the tests below
@@ -166,15 +167,6 @@ def test_2502_a_missing_or_malformed_config_exits_2_and_reads_nothing_else(
     assert said in proc.stderr and str(path) in proc.stderr
 
 
-def git_log(calls: list[tuple[str, ...]]) -> Callable[..., subprocess.CompletedProcess[str]]:
-    def run(where: Path, *args: str) -> subprocess.CompletedProcess[str]:
-        calls.append(args)
-        cmd = ["git", "-C", str(where), *args]
-        return subprocess.run(cmd, capture_output=True, text=True, check=False, encoding="utf-8")
-
-    return run
-
-
 def component(tmp_path: Path) -> Path:
     """A checkout whose origin/HEAD has a direction and a config"""
     root = tmp_path / "component"
@@ -193,19 +185,21 @@ def component(tmp_path: Path) -> Path:
     return root
 
 
-def test_2502_intake_state_with_config_reads_no_config_from_git(ist: ModuleType, tmp_path: Path) -> None:
+def test_2502_intake_with_config_reads_that_config_and_never_the_checkouts(tmp_path: Path) -> None:
+    """The checkout's own config, here one the strict read refuses, is never read: the home whose
+    limit the run asks for is the given config's"""
     root = component(tmp_path)
-    path = given(tmp_path, '[product]\nhome = "acme/product"\n')
-    calls: list[tuple[str, ...]] = []
-    folder = tmp_path / "at"
-    folder.mkdir()
-    assert ist.direction_at_origin(root, folder, git_log(calls), config=path) == folder
-    assert not any(ist.DIRECTION_CONFIG in arg for args in calls for arg in args)
-    assert (folder / ist.DIRECTION_CONFIG).read_text(encoding="utf-8") == path.read_text(encoding="utf-8")
-    assert (folder / "docs" / "product.md").is_file()
-    unread: list[tuple[str, ...]] = []
-    again = tmp_path / "again"
-    again.mkdir()
-    ist.direction_at_origin(root, again, git_log(unread))  # without --config, as a session runs it by hand
-    assert any(ist.DIRECTION_CONFIG in arg for args in unread for arg in args)
-    assert "acme/old" in (again / ist.DIRECTION_CONFIG).read_text(encoding="utf-8")
+    path = given(tmp_path, 'name = "api"\nmode = "off"\n[product]\nhome = "acme/product"\n')
+    asked: list[list[str]] = []
+
+    def execute(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+        asked.append(cmd)
+        return subprocess.CompletedProcess(cmd, 1, "", "no such read")
+
+    words = ("o/r", "--plans", "--no-goal-triggers")
+    assert refused_by(intake_with(root, execute, *words, "--config", str(path))) == "no such read"
+    [home] = [cmd[cmd.index("--product") + 1] for cmd in asked if "--product" in cmd]
+    assert home == "acme/product"
+    asked.clear()
+    assert "mode is required" in refused_by(intake_with(root, execute, *words))
+    assert asked == []

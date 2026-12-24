@@ -10,10 +10,11 @@ import pytest
 from shipmill import model, moves
 from shipmill.errors import ReleaseError
 from shipmill.model import GOAL_HOLDER, HEAD_HOLDER, Holder
+from shipmill.state import intake as intake_module
 
 from . import source_tree
 from .test_goal_holder_outputs import HEADS
-from .test_status_plan_waits import INTAKE_STATE, intake_lines, load
+from .test_status_plan_waits import intake_lines, load
 from .test_watch_goal_states import first, head
 from .test_watch_plans import WATCH_STATE
 
@@ -25,7 +26,7 @@ def ws() -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ist() -> ModuleType:
-    return load(INTAKE_STATE, "intake_state_goal_holder")
+    return intake_module
 
 
 def test_s152_1_the_tables_map_each_word_to_a_holder() -> None:

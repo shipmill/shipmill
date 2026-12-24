@@ -17,7 +17,6 @@ import pytest
 from shipmill import script_commands
 from shipmill.script_commands import COMMANDS, MOVED, SCRIPT, STATE, child, child_failure
 from shipmill.scripts import fleet, pr_gate
-from shipmill.state import intake
 
 from . import source_tree
 
@@ -33,9 +32,10 @@ SCRIPT_NAMES = {path.name for path in SCRIPTS}
 # process (#2879); cli.py's intake reads and link.py's chains run their module. Factory's and
 # status's reads still start a child; the item walk went with `status --item` (#3048)
 LEFT_FOR_S148_10 = {
+    "cli.py": {"intake_state.py"},  # the command shape a test's runner stands in for
     "factory.py": {"watch_state.py"},
     "gate.py": {"watch_state.py"},
-    "state/watch.py": {"triage_state.py", "upstream_state.py"},
+    "state/watch.py": {"intake_state.py", "triage_state.py", "upstream_state.py"},
     "status.py": {"triage_state.py"},
 }
 
@@ -49,6 +49,7 @@ def words(path: Path) -> tuple[str, str]:
 COMMANDED = {Path("github-ship-watch", "scripts", f"{name}.py") for name in ("metrics", "trends", "retro")}
 COMMANDED |= {Path("product-intake", "scripts", "plans.py"), Path("github-pr-triage", "scripts", "shipped.py")}
 COMMANDED |= {Path("github-issue-triage", "scripts", f"{name}_state.py") for name in ("triage", "upstream")}
+COMMANDED |= {Path("product-intake", "scripts", "intake_state.py")}
 """The scripts of commands that moved to shipmill.commands (spec 169), which run the command"""
 
 
@@ -116,11 +117,10 @@ def test_s148_9_fleet_runs_each_child_as_its_package_command() -> None:
     assert fleet.PG is pr_gate
 
 
-def test_s148_9_the_merge_gate_and_intake_read_their_siblings_by_import() -> None:
+def test_s148_9_the_merge_gate_reads_its_siblings_by_import() -> None:
     assert child(SCRIPT, "specs") == pr_gate.SPECS_COMMAND
     assert pr_gate.specs_script() is importlib.import_module("shipmill.scripts.specs")
     assert pr_gate.triage_state() is importlib.import_module("shipmill.state.triage")
-    assert child(STATE, "triage") == intake.TRIAGE_STATE
 
 
 def test_s148_9_a_child_command_prints_and_exits_as_the_cli_in_any_folder(tmp_path: Path) -> None:

@@ -111,11 +111,6 @@ def goal_rows(
     return found
 
 
-def show_goal(row: GoalRow) -> str:
-    where = row.goal if row.goal is not None else f"#{row.number}"
-    return f"{row.state:<16} {where:<7} {row.note}  {row.title}"
-
-
 def goal_json(row: GoalRow) -> dict[str, Any]:
     """A goal row's --json line (S-106-4): state, holder, and by (the horizon, or null)"""
     return {

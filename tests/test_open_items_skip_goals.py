@@ -13,8 +13,10 @@ from typing import Any
 
 import pytest
 
+from shipmill.domain.items import intake_rows
+from shipmill.state import intake as intake_module
+from tests import intake_out
 from tests.test_intake_plans import BOT, GOALS, PLANS_NOW, Fake, issue, plan
-from tests.test_intake_plans import SCRIPT as INTAKE_STATE
 
 WATCH_STATE = Path(__file__).resolve().parents[1] / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
 
@@ -30,7 +32,7 @@ def load(path: Path, name: str) -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ist() -> ModuleType:
-    return load(INTAKE_STATE, "intake_state_1866")
+    return intake_module
 
 
 @pytest.fixture(scope="module")
@@ -49,7 +51,7 @@ def plan_rows(ist: ModuleType, fake: Fake, *, triggers: bool, report: Any, room:
         label="opportunity",
         accepted="planned",
         marker="Triage:",
-        skip=set(ist.SKIP_LABELS),
+        skip=set(intake_rows.SKIP_LABELS),
         categories=None,
         autonomy="propose",
         run=fake,
@@ -88,7 +90,7 @@ def test_1866_without_the_goal_triggers_no_goal_row_is_read_and_the_plans_rows_s
 
     def report() -> Any:
         reads.append(1)
-        return ist.parse_goal_report(every_goal())
+        return intake_out.reported(json.loads(every_goal()))
 
     whole = plan_rows(ist, Fake([opened, request], plans=[opened]), triggers=True, report=report, room=lambda n: 1)
     assert {r.goal for r in whole if r.kind == "goal"} == {"G-1", "G-3"} and reads == [1]
@@ -110,12 +112,6 @@ def test_1866_without_the_goal_triggers_the_goal_states_are_the_proposals_alone(
     assert [(g.goal, g.state, g.number) for g in found] == [(None, "GOAL_PROPOSED", 31)]
 
 
-def test_1866_no_goal_triggers_goes_with_plans() -> None:
-    cmd = [sys.executable, str(INTAKE_STATE), "o/r", "--projects", "--no-goal-triggers"]
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
-    assert proc.returncode == 2 and "--no-goal-triggers goes with --plans" in proc.stderr
-
-
 def intake_flags(ws: ModuleType, goals: str, *, projects_only: bool = False) -> list[str]:
     asked: list[list[str]] = []
 
@@ -123,7 +119,7 @@ def intake_flags(ws: ModuleType, goals: str, *, projects_only: bool = False) -> 
         asked.append(cmd)
         return subprocess.CompletedProcess(cmd, 0, "", "")
 
-    ws.intake_run("o/r", Path("."), True, None, BOT, None, execute, projects_only=projects_only, goals=goals)
+    ws.intake_run("o/r", Path("."), True, BOT, None, execute, projects_only=projects_only, goals=goals)
     (cmd,) = asked
     return cmd[3:-3]  # after the script and the repo, before --json and --bot-login
 

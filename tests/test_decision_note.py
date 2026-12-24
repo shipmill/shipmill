@@ -11,13 +11,14 @@ import pytest
 
 from shipmill import decision_note, question_family
 from shipmill.agent_marker import marked
-from shipmill.answer import Comment, _intake
+from shipmill.answer import Comment
 from shipmill.decision_label import _triage
 from shipmill.decision_note import NoteRequest
+from shipmill.domain.items import intake_rows
 from shipmill.errors import ReleaseError
 from shipmill.operations import Refused
 
-from . import questions
+from . import intake_out, questions
 from . import writes as wt
 from .test_answer import BOT, MAINTAINERS, FakeHub, asked, at, item, read_reply
 from .test_app_gh import Host, ItemReads, Runner, as_app_1484, checkout, host
@@ -214,15 +215,15 @@ def test_s144_4_the_text_output_appends_the_choice_and_its_condition() -> None:
 
 
 def test_s144_4_intake_rows_carry_the_newest_note() -> None:
-    intake = _intake()
     issue = {"number": 9, "comments": {"nodes": [said(NOTE)]}}
-    rows = [intake.Item(9, "opportunity", "an opportunity", 0), intake.Item(10, "issue", "a request", 0)]
-    found = intake.with_decided(rows, [issue, {"number": 10, "comments": {"nodes": []}}], BOT)
-    assert intake.json_row(found[0])["decided"]["choice"] == "keep the incremental way"
-    assert "decided" not in intake.json_row(found[1])
-    assert "decided: keep the incremental way; until the module's steps have landed" in intake.show(found[0])
-    request = intake.with_decided([intake.Item(10, "issue", "a request", 0)], [{**issue, "number": 10}], BOT)
-    assert intake.json_row(request[0])["decided"]["by"] == "amy"
+    rows = [intake_rows.Item(9, "opportunity", "an opportunity", 0), intake_rows.Item(10, "issue", "a request", 0)]
+    found = intake_rows.with_decided(rows, [issue, {"number": 10, "comments": {"nodes": []}}], BOT)
+    assert intake_rows.json_row(found[0])["decided"]["choice"] == "keep the incremental way"
+    assert "decided" not in intake_rows.json_row(found[1])
+    shown = intake_out.text(intake_out.answer(found[:1]))[1]
+    assert "decided: keep the incremental way; until the module's steps have landed" in shown
+    request = intake_rows.with_decided([intake_rows.Item(10, "issue", "a request", 0)], [{**issue, "number": 10}], BOT)
+    assert intake_rows.json_row(request[0])["decided"]["by"] == "amy"
 
 
 # -- S-144-5 ---------------------------------------------------------------------------------

@@ -581,8 +581,7 @@ authenticated"""
 import argparse
 import datetime as dt
 import re
-import subprocess
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from dataclasses import dataclass, fields
@@ -631,7 +630,8 @@ from shipmill.domain.items.triage_rows import (
 )
 from shipmill.domain.items.triage_text import drop_refused, drop_refused_author
 from shipmill.domain.reference import ItemRef
-from shipmill.forge import gh_call, permission, pinned_cli, triage_ahead, triage_facts, triage_reads
+from shipmill.forge import gh_call, permission, product_gh, triage_ahead, triage_facts, triage_reads
+from shipmill.forge.plan_reads import read_plan_state
 from shipmill.forge.repo_reads import DECIDED_PRS_PAGE, PAGE_SIZES, Execute, GitHubRepoReads
 from shipmill.forge.triage_queries import DECLINED_QUERY, DECLINED_SEARCH, NATIVE_SCHEMA
 from shipmill.forge.work_reads import LiveWork
@@ -931,7 +931,9 @@ class Run:
         home = read.setup.home
         unread = triage_context.product_reads(states, read.repo, home)
         if home is not None and unread:
-            again, read_closes = triage_reads.product_states(unread, home, product_gh(self.root), pinned, self.say)
+            again, read_closes = triage_reads.product_states(
+                unread, home, product_gh.command(self.root), product_gh.pinned, self.say
+            )
             states.update(again)
             closes.update(read_closes)
         # with each one's close time too: a person's hand-off is dated against it
@@ -1029,7 +1031,7 @@ class Run:
         for issue in issues:
             drop_refused_author(issue)
         repo_facts = RepoFacts(
-            self.revisits.stable(), self.revisits, self.ids, LiveWork(ahead.graphql, plan_state, self.say)
+            self.revisits.stable(), self.revisits, self.ids, LiveWork(ahead.graphql, read_plan_state, self.say)
         )
         opened = OpenRules(read, gates, found, repo_facts, self.vetoes(builds), opportunities).rows(
             printed, keep=patch is not None
@@ -1060,31 +1062,6 @@ class Run:
             room=room,
             notes=tuple(self.notes),
         )
-
-
-def plan_state(run: Callable[..., dict[str, Any]], repo: str, number: int, trusted: frozenset[str]) -> str | None:
-    """The state intake reads a plan in (`github.read_plan_state`)"""
-    from shipmill.github import read_plan_state  # noqa: PLC0415 - read only when an issue is part of a plan
-
-    return read_plan_state(run, repo, number, trusted)
-
-
-def product_gh(root: Path) -> list[str]:
-    """`uvx shipmill==<the plugin's version> --repo <the clone's top> gh` (spec 031), which reads a
-    product's other repos with the read token"""
-    from shipmill.plugin_pin import plugin_version  # noqa: PLC0415 - read only in a component with a hold unread
-
-    return pinned_cli.product_gh(plugin_version(), checkout.top(root))
-
-
-def pinned(cmd: list[str]) -> subprocess.CompletedProcess[str]:
-    """The pinned CLI run, once more with uv's index refreshed when uv found no such version (#597)"""
-    try:
-        return pinned_cli.pinned(cmd, gh_call.run)
-    except FileNotFoundError:
-        raise ShipmillError(
-            "uvx is not on PATH: --home in a component reads its product's holds with `shipmill gh --product`"
-        ) from None
 
 
 def read(

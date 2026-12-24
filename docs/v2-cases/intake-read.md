@@ -3,8 +3,8 @@
 Spec 169 slice 15 (#3370), part 1, moves the intake read's rules to `domain/marks/` (`intake_marks`) and
 `domain/items/` (`intake_text`, `intake_answers`, `intake_rows`, `plan_answers`, `plan_rows`, `project_rows`,
 `goal_state_rows`), and its reads of GitHub to `forge` (`intake_queries`, `intake_runs`, `intake_reads`, `plan_reads`, `plan_filing`,
-`project_reads`, `product_counts`, `goal_reads`). `state/intake.py` keeps the command, so there is no old
-test to strike: part 2 moves it to `commands/` and writes its case list
+`project_reads`, `product_counts`, `goal_reads`). Part 2 moves the command to
+`commands/`: its case list is `state_intake.md`
 
 ## Cases
 

@@ -330,8 +330,8 @@ them fetches as before.
 
 A tick reads `.github/shipmill.toml` once, from git at that `origin/<branch>` (#2502), and
 writes the text to `config.toml` in its state directory. The walk's `watch_state.py` runs read
-that file (`--config <file>`) in place of the checkout's, and hand it on to `intake_state.py
---config`, whose copy of the direction then takes it instead of the config at `origin/HEAD`.
+that file (`--config <file>`) in place of the checkout's, and hand it on to `state intake
+--config`, which reads the direction at `origin/HEAD` with it.
 They hand it to `state triage --config` too, which checks it in the checkout's place and still
 reads `docs/product.md` from the working tree.
 Like `--fetched`, `--config` is never one of the flags a session's prompt names: a session's

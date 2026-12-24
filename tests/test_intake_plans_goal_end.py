@@ -3,8 +3,6 @@
 
 from types import ModuleType
 
-import pytest
-
 from .test_intake_plans import Fake, due, issue, ist
 
 __all__ = ["ist"]  # the module fixture
@@ -22,11 +20,3 @@ def test_s106_3_a_met_or_dropped_goal_reads_no_trigger(ist: ModuleType) -> None:
     # not even a request's
     requests = [issue(25 + i, title=f"Plan G-{i}", labels=("goal-plan",), association="OWNER") for i in (1, 2)]
     assert due(ist, Fake(requests), goals=ENDED) == {"G-3": ("PLAN_DUE", "no-work")}
-
-
-def test_s106_3_the_goals_state_is_read_strictly(ist: ModuleType) -> None:
-    text = '{"goals": [{"id": "G-1", "text": "Ship", "kind": "goal", "state": "met"}, {"id": "G-2", "text": "x"}]}'
-    assert ist.parse_goals(text) == [ist.Goal("G-1", "Ship", "goal", "met"), ist.Goal("G-2", "x", None, None)]
-    for bad in ('"done"', '"Met"', "1", "[]"):
-        with pytest.raises(SystemExit):
-            ist.parse_goals('{"goals": [{"id": "G-1", "text": "Ship", "kind": "goal", "state": ' + bad + "}]}")

@@ -28,6 +28,7 @@ GUARD = SKILLS / "_shipmill_guard.py"
 VERSION = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
 TRIAGE_SCRIPT = Path("github-issue-triage", "scripts", "triage_state.py")  # runs the moved command (spec 169)
 UPSTREAM_SCRIPT = TRIAGE_SCRIPT.with_name("upstream_state.py")
+INTAKE_SCRIPT = Path("product-intake", "scripts", "intake_state.py")  # as does this one
 EVERY = [(group, name, path) for group, named in COMMANDS.items() for name, path in named.items()]
 IDS = [f"{group} {name}" for group, name, _ in EVERY]
 
@@ -59,14 +60,14 @@ def script_help(script: Path) -> subprocess.CompletedProcess[str]:
 def test_s148_1_the_table_names_every_script_and_only_scripts_that_exist() -> None:
     on_disk = {p.relative_to(SKILLS) for p in SKILLS.glob("*/scripts/*.py")}
     named = [path for _, _, path in EVERY]
-    assert len(named) == len(set(named)) == 17
+    assert len(named) == len(set(named)) == 16
     moved = {Path("github-ship-watch", "scripts", f"{name}.py") for name in ("metrics", "trends")}  # spec 169, slice 12
     moved |= {Path("github-ship-watch", "scripts", "retro.py")}  # slices 13 and 14
     moved |= {Path("product-intake", "scripts", "plans.py")}  # slice 16
-    moved |= {TRIAGE_SCRIPT}  # slice 8
+    moved |= {TRIAGE_SCRIPT, INTAKE_SCRIPT}  # slices 8 and 15
     moved |= {UPSTREAM_SCRIPT, Path("github-pr-triage", "scripts", "shipped.py")}  # slice 9
     assert set(named) | moved == on_disk
-    assert set(COMMANDS[STATE]) == {"watch", "intake", "setup"}
+    assert set(COMMANDS[STATE]) == {"watch", "setup"}
     for name, path in COMMANDS[STATE].items():
         assert path.name == f"{name}_state.py"
     for name, path in COMMANDS[SCRIPT].items():

@@ -32,8 +32,8 @@ from shipmill.credit import (
     closes_of,
     issue_of,
 )
-from shipmill.domain.items import item_text
 from shipmill.errors import ReleaseError
+from shipmill.forge import plan_reads
 from shipmill.label_registry import (
     EXPEDITE,
     FIXED_DATE,
@@ -342,52 +342,15 @@ GH_PLACEHOLDERS = ("{owner}", "{repo}")  # gh api fills these in from the checko
 GraphqlRunner = Callable[[str, dict[str, Any]], dict[str, Any]]
 
 
-def plan_query(comments: str) -> str:
-    """One plan issue with the fields intake_state.py's PLAN_ISSUES reads of each, comments its COMMENTS"""
-    return (
-        "query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { "
-        "issue(number: $number) { number title url state stateReason closedAt createdAt lastEditedAt body "
-        "author { __typename login } authorAssociation labels(first: 100) { pageInfo { hasNextPage } nodes { name } } "
-        f"{comments} }} }} }}"
-    )
-
-
 def read_plan_state(
     run: GraphqlRunner, repo: str, number: int, maintainers: frozenset[str] = frozenset()
 ) -> str | None:
-    """The state product-intake's intake_state.py reads goal-plan issue repo#number in (spec 122):
-    its plan_state rule, the plan's filing read by its gh_filing; None for an issue that is no
-    plan, or a plan closed that reads no row. Read alone, not beside the repo's other plans: the
-    plan's own opener, when a Bot, is the login whose revisions and filed items count (no
-    --bot-login is known here), a relay counts when it names one of maintainers (the base's
-    [agents.roles] maintainer, as the gate passes --role), the plan pair's goal isn't checked
-    against the direction, a hold reads held, and an older plan a newer one of its goal replaces
-    reads as itself. A read intake_state.py stops on stops it"""
-    from shipmill.answer import MARKER, _intake  # answer's imports reach back to this module
-
-    intake = _intake()
-    owner, _, name = repo.partition("/")
+    """The state goal-plan issue repo#number reads (spec 122), None for no plan (`forge.plan_reads`);
+    Missing for an issue the repo doesn't have"""
     try:
-        data = intake.repository(run, plan_query(intake.COMMENTS), {"owner": owner, "name": name, "number": number})
-        issue = data.get("issue")
-        if issue is None:
-            raise Missing(f"no issue {repo}#{number}, which an issue names as its parent")
-        author = issue.get("author") or {}
-        bot = item_text.login(author) if author.get("__typename") == "Bot" else None
-        if not intake.is_plan(issue, bot):
-            return None
-        intake.complete_plan_comments(run, owner, name, issue)
-        row = intake.plan_state(
-            issue,
-            marker=MARKER,
-            bot_login=bot,
-            filing=intake.gh_filing(repo, bot, run),
-            maintainers=maintainers,
-            holds=intake.unmet,
-        )
-    except SystemExit as exc:  # intake_state.py's fail(), its message already on stderr
-        raise ReleaseError(f"intake_state.py couldn't read plan {repo}#{number}'s state") from exc
-    return None if row is None else str(row.state)
+        return plan_reads.read_plan_state(run, repo, number, maintainers)
+    except plan_reads.NoPlanIssue as exc:
+        raise Missing(str(exc)) from exc
 
 
 @dataclass(frozen=True, slots=True)

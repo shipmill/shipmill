@@ -41,7 +41,7 @@ Bugs, contract tweaks, and small additive features keep their verdicts. For a re
 2. **The issue is an accepted opportunity**, or the maintainer filed it (`gh api repos/<owner>/<repo>/issues/<n> -q .author_association` says OWNER, MEMBER, or COLLABORATOR): **feature**, through the spec gate. The maintainer's own issue is already their decision. An issue whose body carries the agent marker (`<!-- shipmill:agent -->` on any line, which `shipmill gh` adds) is not the maintainer's filing, whatever its author association: an agent wrote it, so unless it is an accepted opportunity it goes to step 3
 3. **Anything else**, an open or declined opportunity's outcome included: **opportunity**. Intake adds it to the matching opportunity or opens a new one, and records a decline's reason on it; the maintainer's accept is what makes it a feature
 
-`intake_state.py <owner/repo>` (product-intake's script) lists the opportunities and which are ACCEPTED; read the open and planned ones before deciding.
+`uvx shipmill==<version> state intake <owner/repo>` (product-intake's read) lists the opportunities and which are ACCEPTED; read the open and planned ones before deciding.
 
 ## The release phase sets the bar
 

@@ -10,6 +10,8 @@ from typing import Any
 
 import pytest
 
+from shipmill.domain.items import plan_rows
+
 from . import plans
 from .test_fleet_queue import FakeGh, intake_line, load_script, run_queue
 from .test_fleet_queue_plan_hold import plan_item
@@ -51,7 +53,7 @@ def on(day: str, hour: int = 12) -> dt.datetime:
 def test_s106_7_an_open_plans_answer_is_due_seven_days_after_its_revision(ist: ModuleType) -> None:
     row = read(ist, open_plan(20), on("2026-10-02"))
     assert (row.state, row.note, row.answer_by) == ("PLAN_OPEN", f"answer by {DUE}", DUE)
-    assert ist.plan_json(row)["answer_by"] == DUE
+    assert plan_rows.plan_json(row)["answer_by"] == DUE
     # a revision moves it: seven days after the App's plan-revised comment
     revised = comment(plans.revised(2, "Revised."), 0, author="shipmill-app", bot=True)
     revised["createdAt"] = "2026-10-05T10:00:00Z"
@@ -59,7 +61,7 @@ def test_s106_7_an_open_plans_answer_is_due_seven_days_after_its_revision(ist: M
     # rows that wait on no answer carry no date
     accepted = read(ist, open_plan(20, owner("accept", 10)), on("2026-10-02"))
     assert accepted.state == "PLAN_FILED" and accepted.answer_by is None
-    assert "answer_by" not in ist.plan_json(accepted)
+    assert "answer_by" not in plan_rows.plan_json(accepted)
 
 
 def test_s106_7_a_trusted_answer_by_reply_sets_the_date_and_answers_nothing(ist: ModuleType) -> None:

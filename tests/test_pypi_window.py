@@ -18,6 +18,8 @@ import pytest
 from shipmill import status as shipmill_status
 from shipmill.commands import state_upstream
 from shipmill.doctor import Check, PluginRow, plugin_checks
+from shipmill.forge import gh_call
+from shipmill.forge.product_gh import ProductGh
 from shipmill.forge.upstream_reads import product_readers
 from shipmill.gate import parse_findings
 from shipmill.launchd import DEFAULT_TOOL, OLD_TOOL, build, gate_cli, read_job
@@ -28,7 +30,6 @@ from tests.test_status_picture import facts, lines
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
-INTAKE = ROOT / "skills" / "product-intake" / "scripts" / "intake_state.py"
 REPO = "o/r"
 
 
@@ -247,16 +248,14 @@ def test_milestones_pypi_doesnt_serve_are_the_row(ws: ModuleType, version: str, 
     assert [(r.state, r.detail) for r in rows] == [("PYPI_WAIT", "waits for PyPI; not read: milestones")]
 
 
-def test_plans_whose_goals_pypi_doesnt_serve_raise_the_wait(ws: ModuleType, version: str, tmp_path: Path) -> None:
-    failed = f"error: shipmill product show failed with exit 1: {no_version(version).strip()}"
+def test_plans_whose_read_pypi_doesnt_serve_raises_the_wait(ws: ModuleType, version: str, tmp_path: Path) -> None:
+    failed = f"error: shipmill gh --product failed with exit 1: {no_version(version).strip()}"
 
     def execute(cmd: list[str], cwd: Path | None, env: dict[str, str] | None) -> subprocess.CompletedProcess[str]:
         return proc(cmd, 2, err=failed + "\n")
 
     with pytest.raises(ws.PypiWait):
-        ws.intake_run(REPO, tmp_path, True, None, None, None, execute)
-    with pytest.raises(SystemExit, match="2"):  # --tool's form: as before
-        ws.intake_run(REPO, tmp_path, True, "shipmill==1.2.3", None, None, execute)
+        ws.intake_run(REPO, tmp_path, True, None, None, execute)
 
 
 def refused(message: str) -> str:
@@ -281,10 +280,9 @@ def test_upstream_reports_pypi_doesnt_serve_are_the_row_not_unreadable(
 
 
 def test_the_intake_and_upstream_scripts_retry_the_pinned_cli_once(version: str, tmp_path: Path) -> None:
-    intake = load(INTAKE, "intake_state_597")
-    goals = json.dumps({"goals": [{"id": "G-1", "text": "ship"}]})
-    uvx = Uvx((1, "", no_version(version)), (0, goals, ""))
-    assert [g.id for g in intake.uvx_goals(None, uvx)()] == ["G-1"]
+    uvx = Uvx((1, "", no_version(version)), (0, json.dumps({"data": {"viewer": 1}}), ""))
+    with gh_call.executing(uvx):
+        assert ProductGh(tmp_path).graphql("o/other", "query", {}, "reading") == {"viewer": 1}
     assert uvx.calls[1][:4] == ["uvx", "--refresh-package", "shipmill", f"shipmill=={version}"]
     uvx = Uvx((1, "", no_version(version)), (0, json.dumps({"data": {}}), ""))
     readers = product_readers(REPO, partial(state_upstream.product_gh, tmp_path), uvx)

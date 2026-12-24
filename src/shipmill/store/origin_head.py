@@ -86,15 +86,33 @@ class OriginHead:
 
 def origin_head(checkout: Path, paths: Sequence[str], git: Git = run_git) -> OriginHead:
     """The checkout's origin/HEAD with its files under paths, refused when it names no commit"""
-    proc = git(checkout, ["rev-parse", "--verify", "--quiet", "origin/HEAD^{commit}"])
-    commit = proc.stdout.strip()
-    if proc.returncode != 0 or not FULL_OID.fullmatch(commit):
-        why = proc.stderr.strip() or "origin/HEAD names no commit"
+    commit, why = _head(checkout, git)
+    if commit is None:
         raise ShipmillError(
             f"{checkout}: {why}",
             f"run `git -C {checkout} fetch origin` and `git -C {checkout} remote set-head origin --auto`,"
             " then gather again",
         )
+    return _files(checkout, commit, paths, git)
+
+
+def fetched_head(checkout: Path, paths: Sequence[str], git: Git = run_git) -> OriginHead | None:
+    """origin_head for a caller that reads the working tree without one: None when origin/HEAD names no
+    commit, as outside git or in a clone that never set it"""
+    commit, _ = _head(checkout, git)
+    return None if commit is None else _files(checkout, commit, paths, git)
+
+
+def _head(checkout: Path, git: Git) -> tuple[str | None, str]:
+    """The commit origin/HEAD names, else None and why"""
+    proc = git(checkout, ["rev-parse", "--verify", "--quiet", "origin/HEAD^{commit}"])
+    commit = proc.stdout.strip()
+    if proc.returncode != 0 or not FULL_OID.fullmatch(commit):
+        return None, proc.stderr.strip() or "origin/HEAD names no commit"
+    return commit, ""
+
+
+def _files(checkout: Path, commit: str, paths: Sequence[str], git: Git) -> OriginHead:
     listed = git(checkout, ["ls-tree", "-r", "-z", "--full-tree", commit, "--", *paths])
     if listed.returncode != 0:
         raise ShipmillError(f"git ls-tree in {checkout}: {listed.stderr.strip()}")

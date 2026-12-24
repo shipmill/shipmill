@@ -1,12 +1,12 @@
 """product-intake's skill re-checks a held plan once its hold is met (spec 098, #1729)"""
 
-import importlib.util
 import re
-import sys
 from pathlib import Path
 from types import ModuleType
 
 import pytest
+
+from shipmill.state import intake as intake_module
 
 ROOT = Path(__file__).resolve().parents[1]
 INTAKE = ROOT / "skills" / "product-intake"
@@ -25,12 +25,7 @@ def between(text: str, start: str, end: str) -> str:
 
 @pytest.fixture(scope="module")
 def ist() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("intake_state_hold_skill", INTAKE / "scripts" / "intake_state.py")
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
+    return intake_module
 
 
 def test_s098_14_product_intake_gives_the_hold_answer_and_never_acts_on_a_held_plan() -> None:

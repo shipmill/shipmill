@@ -1,10 +1,7 @@
 """intake_state.py --plans: the goals a plan is due for (spec 028, #510), without gh or the network"""
 
 import datetime as dt
-import importlib.util
 import re
-import subprocess
-import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import ModuleType
@@ -14,9 +11,10 @@ import pytest
 
 from shipmill import plan_marks, question_family
 from shipmill.agent_marker import marked, stripped
-from shipmill.state import triage
+from shipmill.domain.items import intake_rows, plan_rows
+from shipmill.state import intake as intake_module
 
-from . import items, plans, questions, threads, verdicts
+from . import intake_out, items, plans, questions, threads, verdicts
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "product-intake" / "scripts" / "intake_state.py"
 BOT = "shipmill-app[bot]"
@@ -27,12 +25,7 @@ BY_HAND: dict[str, Any] = {"author": "maintainer", "bot": False, "association": 
 
 @pytest.fixture(scope="module")
 def ist() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("intake_state_plans", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
+    return intake_module
 
 
 def at(hour: int) -> str:
@@ -230,7 +223,7 @@ def due(
         label="opportunity",
         accepted="planned",
         marker="Triage:",
-        skip=set(ist.SKIP_LABELS),
+        skip=set(intake_rows.SKIP_LABELS),
         categories=None,
         autonomy="propose",
         run=fake,
@@ -380,23 +373,6 @@ def test_s028_4_no_work_waits_for_room_and_a_request_never_does(ist: ModuleType)
     assert due(ist, fake, room=0) == due(ist, fake, wip=2, room=1)  # no --wip, no limit
 
 
-def test_s028_4_the_room_is_triage_states(ist: ModuleType, tmp_path: Path) -> None:
-    """The default room reader passes --wip to triage_state.py and reads its room"""
-    stub = tmp_path / "triage_state.py"
-    stub.write_text(
-        "import json, sys\n"
-        "assert sys.argv[1:] == ['o/r', '--wip', '3', '--json', '--bot-login', 'b[bot]'], sys.argv\n"
-        "room = {'wip': 3, 'in_progress': 3, 'room': 0, 'ready': []}\n"
-        "print(json.dumps({'ok': True, 'rows': [{'number': 1, 'state': 'IN_PROGRESS'}], 'room': room}))\n"
-        "sys.exit(1)\n"
-    )
-    assert ist.triage_room("o/r", "b[bot]", (sys.executable, str(stub)))(3) == 0
-    stub.write_text("import sys\nsys.exit(2)\n")
-    with pytest.raises(SystemExit) as caught:
-        ist.triage_room("o/r", None, (sys.executable, str(stub)))(3)
-    assert caught.value.code == 2
-
-
 def test_s028_4_the_room_is_read_only_when_a_goal_waits_on_it(ist: ModuleType) -> None:
     served = issue(5, triaged(verdicts.verdict("feature", serves=("G-1", "G-2", "G-3"))))
 
@@ -470,96 +446,15 @@ def test_s105_10_a_measure_reads_its_request_as_before(ist: ModuleType) -> None:
     assert "G-2" not in due(ist, Fake([open_plan, request], plans=[open_plan]), goals=KINDED)
 
 
-def test_s105_10_the_goals_kind_is_read_strictly(ist: ModuleType) -> None:
-    text = '{"goals": [{"id": "G-1", "text": "Ship", "kind": "measure"}, {"id": "G-2", "text": "x", "kind": null}]}'
-    assert ist.parse_goals(text) == [ist.Goal("G-1", "Ship", "measure"), ist.Goal("G-2", "x", None)]
-    goal = '{"goals": [{"id": "G-1", "text": "Ship", "kind": "goal"}]}'
-    assert ist.parse_goals(goal) == [ist.Goal("G-1", "Ship", "goal")]
-    for bad in ('"standing"', '"Measure"', "1", "[]"):
-        with pytest.raises(SystemExit):
-            ist.parse_goals('{"goals": [{"id": "G-1", "text": "Ship", "kind": ' + bad + "}]}")
-
-
-def test_the_goals_are_read_strictly(ist: ModuleType) -> None:
-    text = '{"goals": [{"id": "G-1", "text": "Ship", "measure": null}]}'
-    assert ist.parse_goals(text) == [ist.Goal("G-1", "Ship")]
-    for bad in ("not json", "[]", '{"goals": {}}', '{"goals": [{"id": "Q-1", "text": "x"}]}', '{"goals": [{}]}'):
-        with pytest.raises(SystemExit):
-            ist.parse_goals(bad)
-
-
-HOME_REFUSED = (
-    "shipmill: acme/home's product direction can't be read, so nothing of this component's is given either: "
-    "the read token can't be minted: no key; fix: put the App's key at ~/.shipmill/app.pem, "
-    "or pass --local to read only this checkout's docs/product.md (spec 071)\n"
-)
-OWN_GOALS = '{"goals": [{"id": "G-1", "text": "Ship", "measure": null, "serves": []}]}'
-
-
-def component_uvx(ran: list[list[str]]) -> Any:
-    """A stub uvx in a component whose product home can't be read: `shipmill product show`
-    exits 2 with spec 071's refusal (S-071-7) unless --local is passed"""
-
-    def execute(cmd: list[str]) -> subprocess.CompletedProcess[str]:
-        ran.append(cmd)
-        if "--local" not in cmd:
-            return subprocess.CompletedProcess(cmd, 2, "", HOME_REFUSED)
-        return subprocess.CompletedProcess(cmd, 0, OWN_GOALS, "")
-
-    return execute
-
-
-def test_plans_read_the_components_own_goals_so_an_unreadable_home_never_stops_them(ist: ModuleType) -> None:
-    """#1417: parse_goals reads only the direction's own goals, so --plans runs `product show`
-    with --local (S-071-8) and a product home it can't read no longer stops the script"""
-    ran: list[list[str]] = []
-    intake = ist.fetch(
-        "o/r",
-        label="opportunity",
-        accepted="planned",
-        marker="Triage:",
-        skip=set(ist.SKIP_LABELS),
-        categories=None,
-        autonomy="propose",
-        run=Fake(),
-    )
-    found = ist.fetch_plans(
-        "o/r",
-        intake,
-        now=PLANS_NOW,
-        goals=ist.uvx_goals("shipmill==1.2.3", component_uvx(ran)),
-        marker="Triage:",
-        bot_login=BOT,
-        wip=None,
-        room=lambda limit: 1,
-        run=Fake(),
-    )
-    assert [(r.goal, r.state, r.note) for r in found] == [("G-1", "PLAN_DUE", "no-work")]
-    assert ran == [["uvx", "--from", "shipmill==1.2.3", "shipmill", "product", "show", "--json", "--local"]]
-
-
-@pytest.mark.parametrize(
-    ("code", "out", "err"),
-    [
-        (2, "", "shipmill: docs/product.md:3: a goal item is G-n: text\n"),  # this repo's own direction
-        (1, "", "shipmill: something else\n"),
-        (0, "not json", ""),
-    ],
-)
-def test_any_product_show_failure_still_exits_2(ist: ModuleType, code: int, out: str, err: str) -> None:
-    def execute(cmd: list[str]) -> subprocess.CompletedProcess[str]:
-        return subprocess.CompletedProcess(cmd, code, out, err)
-
-    with pytest.raises(SystemExit) as stopped:
-        ist.uvx_goals("shipmill==1.2.3", execute)()
-    assert stopped.value.code == 2
-
-
 def test_the_plan_rows_print_after_the_opportunity_rows(ist: ModuleType) -> None:
     row = ist.PlanRow("G-1", "PLAN_DUE", "Releases go out on their own", "requested in #25", 25)
-    assert ist.show_plan(row) == "G-1    PLAN_DUE         Releases go out on their own  [requested in #25]"
+    assert intake_out.text(intake_out.answer(planned=[row]))[1:] == [
+        "G-1    PLAN_DUE         Releases go out on their own  [requested in #25]"
+    ]
     plan_row = ist.PlanRow("G-1", "PLAN_ANSWERED", "Plan for G-1", "edit", 20, "plan")
-    assert ist.show_plan(plan_row) == "#20    PLAN_ANSWERED    Plan for G-1  [G-1; edit]"
+    assert intake_out.text(intake_out.answer(planned=[plan_row]))[1:] == [
+        "#20    PLAN_ANSWERED    Plan for G-1  [G-1; edit]"
+    ]
 
 
 # -- a plan issue's states (#514)
@@ -610,7 +505,7 @@ def plan_states(
         label="opportunity",
         accepted="planned",
         marker="Triage:",
-        skip=set(ist.SKIP_LABELS),
+        skip=set(intake_rows.SKIP_LABELS),
         categories=None,
         autonomy="propose",
         run=fake,
@@ -868,28 +763,6 @@ def test_s028_18_only_the_bot_logins_relay_is_one(ist: ModuleType) -> None:
 def test_s028_18_any_other_app_comment_is_still_never_an_answer(ist: ModuleType, body: str) -> None:
     app = open_plan(20, comment(body, 10, author="shipmill-app", bot=True))
     assert state_of(ist, app, maintainers=MAINTAINERS) == ("PLAN_OPEN", "")
-
-
-def test_s028_18_the_maintainer_roles_are_triage_states(ist: ModuleType) -> None:
-    for values in (["maintainer=alice,@o/t", "dev=bob"], ["maintainer=Alice,alice"]):
-        assert ist.maintainer_logins(values) == frozenset(
-            u.lower() for u in triage.parse_roles(values)["maintainer"][0]
-        )
-    for bad in (["dev=bob"], ["maintainer="], ["maintainer=a", "maintainer=b"], ["Maintainer=a"], ["maintainer=a b"]):
-        with pytest.raises(ValueError):
-            triage.parse_roles(bad)
-        with pytest.raises(ValueError):
-            ist.maintainer_logins(bad)
-    assert ist.maintainer_logins([]) == frozenset()
-
-
-@pytest.mark.parametrize(
-    "args",
-    [["--role", "maintainer=alice"], ["--plans", "--role", "dev=bob"], ["--plans", "--role", "maintainer=a b"]],
-)
-def test_s028_18_a_bad_role_flag_exits_2_before_any_read(args: list[str]) -> None:
-    proc = subprocess.run([sys.executable, str(SCRIPT), "o/r", *args], capture_output=True, text=True, check=False)
-    assert proc.returncode == 2 and "--role" in proc.stderr
 
 
 def carrier(number: int, item: str, *, milestone: str | None = None, trusted: bool = True) -> dict[str, Any]:
@@ -1156,7 +1029,7 @@ def plan_rows_of(ist: ModuleType, fake: Fake, *, filing: Any = None, **kwargs: A
         label="opportunity",
         accepted="planned",
         marker="Triage:",
-        skip=set(ist.SKIP_LABELS),
+        skip=set(intake_rows.SKIP_LABELS),
         categories=None,
         autonomy="propose",
         run=fake,
@@ -1174,7 +1047,7 @@ def plan_rows_of(ist: ModuleType, fake: Fake, *, filing: Any = None, **kwargs: A
         filing=filing if filing is not None else (lambda issue, kept: ("PLAN_ACCEPTED", "unfiled")),
         maintainers=kwargs.get("maintainers", frozenset()),
     )
-    return {(r.number if r.kind == "plan" else r.goal): undated_json(ist.plan_json(r)) for r in found}
+    return {(r.number if r.kind == "plan" else r.goal): undated_json(plan_rows.plan_json(r)) for r in found}
 
 
 def answered(ist: ModuleType, *comments: str | dict[str, Any], **kwargs: Any) -> dict[str, Any]:
@@ -1378,7 +1251,7 @@ def goal_rows(ist: ModuleType, fake: Fake, *, wip: int | None = None, room: int 
         label="opportunity",
         accepted="planned",
         marker="Triage:",
-        skip=set(ist.SKIP_LABELS),
+        skip=set(intake_rows.SKIP_LABELS),
         categories=None,
         autonomy="propose",
         run=fake,
@@ -1394,7 +1267,7 @@ def goal_rows(ist: ModuleType, fake: Fake, *, wip: int | None = None, room: int 
         room=lambda limit: room,
         run=fake,
     )
-    return {r.goal: ist.plan_json(r) for r in found if r.kind == "goal"}
+    return {r.goal: plan_rows.plan_json(r) for r in found if r.kind == "goal"}
 
 
 def test_s097_7_the_next_plan_follows_the_finished_one(ist: ModuleType) -> None:

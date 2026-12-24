@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from shipmill.scripts import fleet
-from shipmill.state import intake, triage, watch
+from shipmill.state import triage, watch
 
 MESSAGE = ".github/shipmill.toml [agents]: unknown keys ['notify']"
 FIX = "take notify out of .github/shipmill.toml [agents]"
@@ -25,13 +25,6 @@ def refusing(cmd: list[str]) -> subprocess.CompletedProcess[str]:
 def test_3415_triage_names_why_product_show_refused(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as stopped:
         triage.product_show(refusing)()
-    assert stopped.value.code == 2
-    assert f"shipmill product show failed with exit 2: {MESSAGE}; {FIX}" in capsys.readouterr().err
-
-
-def test_3415_intake_names_why_product_show_refused(capsys: pytest.CaptureFixture[str]) -> None:
-    with pytest.raises(SystemExit) as stopped:
-        intake.uvx_direction(None, refusing)()
     assert stopped.value.code == 2
     assert f"shipmill product show failed with exit 2: {MESSAGE}; {FIX}" in capsys.readouterr().err
 

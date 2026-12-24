@@ -12,6 +12,8 @@ from typing import Any
 
 import pytest
 
+from shipmill.domain.items import intake_rows, project_rows
+
 from .test_intake_plans import BOT, Fake, ist, open_plan
 from .test_intake_plans_opportunity import AFTER, goal_rows, opened, opp
 from .test_intake_projects import check, head, sub
@@ -38,12 +40,12 @@ def read(
 ) -> dict[int, Any]:
     """Each opportunity's row, the heads read as fetch_projects reads them"""
     goals = [ist.Goal("G-1", "a. Check: c. By: 2026-12-31", "goal")]
-    items = [ist.Item(int(i["number"]), "opportunity", "t", 0, state=base) for i in issues]
+    items = [intake_rows.Item(int(i["number"]), "opportunity", "t", 0, state=base) for i in issues]
     intake = ist.Intake("propose", [], [], {}, opportunity_issues=issues)
     reads = {int(i["number"]): ist.Accepted(AFTER, 20) for i in issues}
     rows = [r for r in (ist.project_row(h, BOT) for h in heads) if r is not None]
     found = ist.opportunity_goals(
-        items, intake, goals, reads, "Triage:", BOT, frozenset(), lambda: ist.started_heads(rows)
+        items, intake, goals, reads, "Triage:", BOT, frozenset(), lambda: project_rows.started_heads(rows)
     )
     return {i.number: i for i in found}
 
@@ -88,13 +90,13 @@ def test_s106_32_the_heads_are_read_only_for_an_opportunity_into_a_goal(ist: Mod
 
     goals = [ist.Goal("G-1", "a. Check: c. By: 2026-12-31", "goal")]
     issues = [opp(40, "accept new goal"), opp(41)]
-    items = [ist.Item(int(i["number"]), "opportunity", "t", 0, state="ACCEPTED") for i in issues]
+    items = [intake_rows.Item(int(i["number"]), "opportunity", "t", 0, state="ACCEPTED") for i in issues]
     intake = ist.Intake("propose", [], [], {}, opportunity_issues=issues)
     reads = {int(i["number"]): ist.Accepted(AFTER, None) for i in issues}
     ist.opportunity_goals(items, intake, goals, reads, "Triage:", BOT, frozenset(), heads)
     assert asked == []
     issues = [opp(42, "accept G-1"), opp(43, "accept G-1")]
-    items = [ist.Item(int(i["number"]), "opportunity", "t", 0, state="ACCEPTED") for i in issues]
+    items = [intake_rows.Item(int(i["number"]), "opportunity", "t", 0, state="ACCEPTED") for i in issues]
     intake = ist.Intake("propose", [], [], {}, opportunity_issues=issues)
     reads = {int(i["number"]): ist.Accepted(AFTER, None) for i in issues}
     ist.opportunity_goals(items, intake, goals, reads, "Triage:", BOT, frozenset(), heads)
@@ -103,7 +105,7 @@ def test_s106_32_the_heads_are_read_only_for_an_opportunity_into_a_goal(ist: Mod
 
 def test_s106_32_the_watch_makes_the_started_heads_spec_due_row(ist: ModuleType, ws: ModuleType) -> None:
     found = read(ist, [opp(40, "accept G-1"), opp(41, "accept G-1")], [head(40, subs=(check(),))])
-    lines = [json.dumps({"autonomy": "propose"})] + [json.dumps(ist.json_row(r)) for r in found.values()]
+    lines = [json.dumps({"autonomy": "propose"})] + [json.dumps(intake_rows.json_row(r)) for r in found.values()]
     rows = ws.feedback_rows("\n".join(lines), "o/r", NOW).rows
     assert [(r.state, r.detail) for r in rows] == [("SPEC_DUE", "ACCEPTED #40")]
 
@@ -114,10 +116,10 @@ def test_s106_32_the_goals_plan_is_not_asked_again_for_its_started_head(ist: Mod
     plan = opened(open_plan(20), "2026-10-01T09:00:00Z")
     late = dt.datetime(2026, 10, 2, tzinfo=dt.UTC)  # the accept read after the plan opened
     started = read(ist, [opp(40, "accept G-1")], [head(40, subs=(check(),))])
-    into = ist.accepted_into(list(started.values()), {40: ist.Accepted(late, 20)})
+    into = intake_rows.accepted_into(list(started.values()), {40: ist.Accepted(late, 20)})
     assert into == {}
     assert "G-1" not in goal_rows(ist, Fake(plans=[plan]), into)
     waiting = read(ist, [opp(40, "accept G-1")], [head(40, subs=(check(),), labels=("project", "held"))])
-    into = ist.accepted_into(list(waiting.values()), {40: ist.Accepted(late, 20)})
+    into = intake_rows.accepted_into(list(waiting.values()), {40: ist.Accepted(late, 20)})
     assert into == {"G-1": (40, late)}
     assert goal_rows(ist, Fake(plans=[plan]), into)["G-1"] == ("PLAN_DUE", "opportunity #40 accepted")

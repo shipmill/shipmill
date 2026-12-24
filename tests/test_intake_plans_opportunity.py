@@ -9,6 +9,8 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
+from shipmill.domain.items import intake_rows
+
 from . import items, plans
 from .test_intake_plans import (
     BOT,
@@ -50,7 +52,7 @@ def classify(
         ist.Goal("G-3", "b. Check: c. By: 2026-12-31. Met: 2026-11-01", "goal", "met"),
         ist.Goal("G-4", "People hear"),
     ]
-    items = [ist.Item(int(i["number"]), "opportunity", "t", 0, state="ACCEPTED") for i in issues]
+    items = [intake_rows.Item(int(i["number"]), "opportunity", "t", 0, state="ACCEPTED") for i in issues]
     intake = ist.Intake("propose", [], [], {}, open_issues=list(open_issues), opportunity_issues=issues)
     found = ist.opportunity_goals(items, intake, goals, reads, "Triage:", BOT, frozenset())
     return {i.number: (i.state, i.note) for i in found}
@@ -83,7 +85,7 @@ def test_s106_24_a_new_goal_waits_on_its_proposal_and_no_goal_needs_one(ist: Mod
             "NEEDS_GOAL",
             f"{goal} is no goal still open: answer `accept G-<n>` or `accept new goal`",
         )
-    assert "GOAL_PROPOSAL_DUE" in ist.ACTION and "NEEDS_GOAL" not in ist.ACTION
+    assert "GOAL_PROPOSAL_DUE" in intake_rows.ACTION and "NEEDS_GOAL" not in intake_rows.ACTION
 
 
 def test_s106_24_an_accept_naming_a_measure_is_its_plan_request(ist: ModuleType) -> None:
@@ -104,7 +106,7 @@ def measure_rows(ist: ModuleType, fake: Fake, into: dict[str, Any] | None, room:
         label="opportunity",
         accepted="planned",
         marker="Triage:",
-        skip=set(ist.SKIP_LABELS),
+        skip=set(intake_rows.SKIP_LABELS),
         categories=None,
         autonomy="propose",
         run=fake,
@@ -145,7 +147,7 @@ def test_s106_24_an_accepted_opportunitys_measure_reaches_its_plan(ist: ModuleTy
     """#2324: the opportunity read ACCEPTED_INTO a measure becomes that measure's plan trigger"""
     issues = [opp(53, "accept G-2")]
     rows = ist.opportunity_goals(
-        [ist.Item(53, "opportunity", "t", 0, state="ACCEPTED")],
+        [intake_rows.Item(53, "opportunity", "t", 0, state="ACCEPTED")],
         ist.Intake("propose", [], [], {}, opportunity_issues=issues),
         [ist.Goal("G-2", "Held: a. Threshold: t. Source: s", "measure")],
         {53: ist.Accepted(AFTER, None)},
@@ -153,7 +155,7 @@ def test_s106_24_an_accepted_opportunitys_measure_reaches_its_plan(ist: ModuleTy
         BOT,
         frozenset(),
     )
-    assert ist.accepted_into(rows, {53: ist.Accepted(AFTER, None)}) == {"G-2": (53, AFTER)}
+    assert intake_rows.accepted_into(rows, {53: ist.Accepted(AFTER, None)}) == {"G-2": (53, AFTER)}
 
 
 def test_s106_24_the_skill_reads_a_measures_accept_as_its_request() -> None:
@@ -275,7 +277,7 @@ def goal_rows(ist: ModuleType, fake: Fake, into: dict[str, Any] | None = None) -
         label="opportunity",
         accepted="planned",
         marker="Triage:",
-        skip=set(ist.SKIP_LABELS),
+        skip=set(intake_rows.SKIP_LABELS),
         categories=None,
         autonomy="propose",
         run=fake,
@@ -376,6 +378,6 @@ def test_s106_24_a_goal_naming_opportunity_line_carries_its_opener(ist: ModuleTy
     """D-16: the watch trusts an accepted opportunity by its opener before a session starts
     for it, so each state that names a goal prints author and association, as ACCEPTED does"""
     for state in ("ACCEPTED_INTO", "GOAL_PROPOSAL_DUE", "GOAL_PROPOSED", "NEEDS_GOAL"):
-        item = ist.Item(12, "opportunity", "t", 0, state=state, author="drive-by", association="NONE")
-        line = ist.json_row(item)
+        item = intake_rows.Item(12, "opportunity", "t", 0, state=state, author="drive-by", association="NONE")
+        line = intake_rows.json_row(item)
         assert (line["author"], line["association"], line["handed"]) == ("drive-by", "NONE", None), state

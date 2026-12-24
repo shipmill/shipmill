@@ -1,24 +1,19 @@
-"""Spec 112: `shipmill product plans` runs the wheel's script; `goals report` (spec 169, slice 13)
-is `script retro gather --goals` with its GitHub reads the App's"""
+"""Spec 112: `goals report` (spec 169, slice 13) is `script retro gather --goals` with its GitHub reads the App's"""
 
 import os
 import re
-import subprocess
-import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
 
-from shipmill.bundle import skills_dir
-from shipmill.cli import _INTAKE_STATE, _parser, _plans_read
+from shipmill.cli import _parser
 from shipmill.commands import goals_report, script_retro_gather
 from shipmill.commands.script_metrics import Counted
 from shipmill.commands.script_retro_gather import Asked
 from shipmill.domain.grammar import RepoName
 from shipmill.domain.measures.measured import Window
 from shipmill.domain.measures.retro_weeks import WeekReport
-from shipmill.errors import ReleaseError
 from shipmill.forge import gh_call, person_reads
 from shipmill.forge.person_reads import PersonReads
 from shipmill.policy import goal_report
@@ -43,64 +38,6 @@ from .test_retro_gather import (
     sources,
 )
 from .test_tick_read import TICK
-
-REPORT = '{"goals": []}\n{"goal": "G-1"}\n'
-
-
-class Runner:
-    """The script's run: records each command and the folder it ran in, answers code"""
-
-    def __init__(self, code: int = 0, out: str = REPORT, err: str = "") -> None:
-        self.code, self.out, self.err = code, out, err
-        self.runs: list[tuple[list[str], Path | None]] = []
-
-    def __call__(self, cmd: list[str], cwd: Path | None) -> subprocess.CompletedProcess[str]:
-        self.runs.append((cmd, cwd))
-        return subprocess.CompletedProcess(cmd, self.code, self.out, self.err)
-
-
-def _read(argv: list[str], runner: Runner) -> int:
-    return _plans_read(_parser().parse_args(argv), lambda checkout, repo: runner)
-
-
-def test_s112_23_product_plans_runs_intake_state_in_the_checkout(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    runner = Runner(code=1)
-    assert _read(["product", "plans", "acme/widget", "--checkout", str(tmp_path)], runner) == 1
-    [(cmd, cwd)] = runner.runs
-    script = str(skills_dir().joinpath(*_INTAKE_STATE))
-    assert cmd == [sys.executable, script, "acme/widget", "--plans", "--goals", "--json"]
-    assert cwd == tmp_path
-    assert capsys.readouterr().out == REPORT
-
-
-def test_s112_23_product_plans_passes_bot_login_and_wip(capsys: pytest.CaptureFixture[str]) -> None:
-    runner = Runner(code=2, out="", err="intake_state.py: error\n")
-    assert _read(["product", "plans", "acme/widget", "--bot-login", "app[bot]", "--wip", "3"], runner) == 2
-    [(cmd, cwd)] = runner.runs
-    assert cmd[2:] == ["acme/widget", "--plans", "--goals", "--json", "--bot-login", "app[bot]", "--wip", "3"]
-    assert cwd == Path(".")
-    assert capsys.readouterr().err == "intake_state.py: error\n"
-
-
-def test_the_scripts_ship_in_the_wheel_skills() -> None:
-    assert skills_dir().joinpath(*_INTAKE_STATE).is_file()
-
-
-@pytest.mark.parametrize("slug", ["widget", "acme/widget/extra", "acme/", "/widget", "acme/.."])
-def test_a_malformed_repo_exits_before_any_run(slug: str) -> None:
-    runner = Runner()
-    with pytest.raises(ReleaseError, match="owner/name"):
-        _read(["product", "plans", slug], runner)
-    assert runner.runs == []
-
-
-def test_a_checkout_that_is_no_folder_exits_before_any_run(tmp_path: Path) -> None:
-    runner = Runner()
-    with pytest.raises(ReleaseError, match="is not a folder"):
-        _read(["product", "plans", "acme/widget", "--checkout", str(tmp_path / "missing")], runner)
-    assert runner.runs == []
 
 
 def test_product_plans_leaves_the_other_product_commands() -> None:

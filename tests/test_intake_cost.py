@@ -1,25 +1,22 @@
 """What intake_state.py's GraphQL queries cost GitHub's rate limit (#1459), without gh or the network"""
 
-import importlib.util
 import re
-import sys
 from pathlib import Path
 from types import ModuleType
 from typing import Any
 
 import pytest
 
+from shipmill.domain.items import intake_rows
+from shipmill.forge import intake_queries
+from shipmill.state import intake as intake_module
+
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "product-intake" / "scripts" / "intake_state.py"
 
 
 @pytest.fixture(scope="module")
 def ist() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("intake_state", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
+    return intake_module
 
 
 def worst_case_nodes(query: str) -> int:
@@ -77,18 +74,18 @@ PINNED = {
 
 
 @pytest.mark.parametrize("name", sorted(PINNED))
-def test_1459_each_query_costs_1_point_and_its_pinned_nodes(ist: ModuleType, name: str) -> None:
-    query = getattr(ist, name)
+def test_1459_each_query_costs_1_point_and_its_pinned_nodes(name: str) -> None:
+    query = getattr(intake_queries, name)
     assert worst_case_nodes(query) == PINNED[name]
     assert worst_case_points(query) == 1
 
 
 @pytest.mark.parametrize("name", ["OPEN_ISSUES", "OPPORTUNITIES", "PLAN_ISSUES"])
-def test_1459_a_bigger_page_of_issues_would_cost_2_points(ist: ModuleType, name: str) -> None:
+def test_1459_a_bigger_page_of_issues_would_cost_2_points(name: str) -> None:
     # 1 + 2 x 75 requests is 151: the page of issues with labels and comments nested is as
     # big as 1 point allows, within a margin
-    query = getattr(ist, name)
-    page = f"first: {ist.ISSUE_PAGE}, after: $cursor"
+    query = getattr(intake_queries, name)
+    page = f"first: {intake_queries.ISSUE_PAGE}, after: $cursor"
     assert query.count(page) == 1
     assert worst_case_points(query.replace(page, "first: 75, after: $cursor")) == 2
 
@@ -161,7 +158,7 @@ def test_1459_every_issue_and_discussion_past_a_page_is_still_read(ist: ModuleTy
         label="opportunity",
         accepted="planned",
         marker="Triage:",
-        skip=set(ist.SKIP_LABELS),
+        skip=set(intake_rows.SKIP_LABELS),
         categories=None,
         autonomy="propose",
         run=run,

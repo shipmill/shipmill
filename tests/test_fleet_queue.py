@@ -18,7 +18,7 @@ import pytest
 from shipmill.scripts import chains
 from shipmill.scripts import fleet as package_fleet
 
-from . import items, plans, questions, threads
+from . import intake_out, items, plans, questions, threads
 from .triage_out import answering
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "skills" / "github-ship-watch" / "scripts"
@@ -185,7 +185,7 @@ class FakeGh:
                 (Path(cmd[4]) / ".github" / "shipmill.toml").write_text(self.configs[repo], encoding="utf-8")
             return proc(0)
         if step == "intake_state.py" and "--plans" in cmd and not (cwd and (cwd / "docs" / "product.md").is_file()):
-            return proc(2, err="error: shipmill product show failed with exit 2: docs/product.md:1: no such file")
+            return intake_out.answering(proc(2, err="docs/product.md: no such file"))
         scripted = {"watch_state.py": self.watch, "triage_state.py": self.triage, "intake_state.py": self.intake}
         if step in scripted:
             rows = scripted[step].get(repo, [])
@@ -194,7 +194,7 @@ class FakeGh:
                 accepted = self.relayed.get(repo, set())
                 rows = [{**r, "state": "PLAN_ACCEPTED"} if r.get("number") in accepted else r for r in rows]
             said = proc(0, "".join(json.dumps(r) + "\n" for r in rows))
-            return answering(said) if step == "triage_state.py" else said
+            return {"triage_state.py": answering, "intake_state.py": intake_out.answering}.get(step, lambda s: s)(said)
         if "pullRequests(" in fields["query"]:
             pulls = self.pulls.get(repo, [])
             start = int(fields.get("cursor", "0"))
@@ -999,7 +999,7 @@ def garbled_fake(step: str, text: str) -> Garbled:
         (
             "intake_state.py",
             "[1]\n",
-            "intake_state.py: error: intake_state.py for o/s printed '[1]', not a JSON object",
+            "intake_state.py: it printed no result",
         ),
         ("roles", "maintainer=amy\n", "shipmill roles --flags: error: shipmill roles --flags for o/s printed"),
         ("graphql", "not json", "gh api graphql: error: gh api graphql for o/s printed 'not json', not JSON"),
@@ -1043,7 +1043,8 @@ def test_3446_a_time_a_repos_check_prints_that_fleet_cant_read_is_its_repo_error
     path = tmp_path / "fleet.toml"
     path.write_text(THREE, encoding="utf-8")
     text = json.dumps(line) + "\n"
-    fake = garbled_fake(step, answering(proc(0, text)).stdout if step == "triage_state.py" else text)
+    printed = answering if step == "triage_state.py" else intake_out.answering
+    fake = garbled_fake(step, printed(proc(0, text)).stdout)
     code = fl.main(["queue", "--fleet", str(path), "--bot-login", BOT], runner=fake, clock=lambda: NOW)
     lines = capsys.readouterr().out.splitlines()
     assert code == 2

@@ -11,7 +11,15 @@ from typing import Any
 
 import pytest
 
-from . import items, releases
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.items import project_rows
+from shipmill.forge.product_counts import Unreadable
+from shipmill.policy import product_limits
+from shipmill.policy.product_limits import Limit
+from shipmill.policy.settings import Settings
+from shipmill.store import checkout
+
+from . import intake_out, items, releases
 from .test_intake_outcomes import FAKE_GH, FAKE_UVX, Checkout, ist, via
 from .test_triage_state import worst_case
 
@@ -110,7 +118,7 @@ def test_s106_12_a_head_with_no_check_issue_or_labelled_held_reads_held(ist: Mod
         "no check issue",
     )
     row = ist.project_row(head(), BOT)
-    assert (row.holder, row.check, ist.project_json(row)["parts"]) == ("start", None, {"open": 0, "closed": 0})
+    assert (row.holder, row.check, project_rows.project_json(row)["parts"]) == ("start", None, {"open": 0, "closed": 0})
 
 
 def test_s106_12_an_open_check_and_an_open_or_no_part_reads_active_or_focus(ist: ModuleType) -> None:
@@ -120,7 +128,7 @@ def test_s106_12_an_open_check_and_an_open_or_no_part_reads_active_or_focus(ist:
     assert read(ist, head(subs=(check(parts=("OPEN",)), sub(8, "CLOSED")))) == ("PROJECT_ACTIVE", "1 of 2 parts open")
     focus = ist.project_row(head(subs=(check(), sub(8)), labels=("project", "focus")), BOT)
     assert (focus.state, focus.holder) == ("PROJECT_FOCUS", "maintainer")
-    assert ist.project_json(focus) == {
+    assert project_rows.project_json(focus) == {
         "kind": "project",
         "number": 7,
         "state": "PROJECT_FOCUS",
@@ -155,7 +163,7 @@ def test_s106_31_a_closing_head_whose_check_closed_is_an_agents(ist: ModuleType)
         "check #50 closed; the head is open",
         "agent",
     )
-    assert ist.project_json(checked)["holder"] == "agent"
+    assert project_rows.project_json(checked)["holder"] == "agent"
     # with the check issue open, the check is still someone else's to run
     assert ist.project_row(head(subs=(check(), *done)), BOT).holder == "checker"
 
@@ -258,7 +266,7 @@ class Gh:
         for alias, owner, name in re.findall(r'(r\d+): repository\(owner: "([^"]+)", name: "([^"]+)"\)', query):
             repo = f"{owner}/{name}"
             if repo in self.fail:
-                raise self.ist.Unreadable(f"{step}: shipmill gh --product {via} exited 1")
+                raise Unreadable(f"{step}: shipmill gh --product {via} exited 1")
             nodes = self.heads.get(repo, [])
             found[alias] = {"issues": {"totalCount": len(nodes), "nodes": nodes}}
         return found
@@ -270,7 +278,7 @@ def active(number: int, focus: bool = False) -> dict[str, Any]:
 
 
 def test_s106_28_the_product_counts_active_and_focus_heads_one_call_per_owner(ist: ModuleType) -> None:
-    product = ist.Product("o/home", ("o/home", "o/api", "p/web"), 3)
+    product = project_rows.Product("o/home", ("o/home", "o/api", "p/web"), 3)
     local = [ist.project_row(active(1), BOT), ist.project_row(head(2), BOT)]  # one active, one held
     gh = Gh(
         ist, {"o/api": [active(5, focus=True), head(6)], "p/web": [active(9), head(10, (check(), sub(11, "CLOSED")))]}
@@ -279,13 +287,13 @@ def test_s106_28_the_product_counts_active_and_focus_heads_one_call_per_owner(is
     assert (projects.active, projects.room) == (3, 0)  # #1, o/api#5 in focus, p/web#9; held and closing count nothing
     assert [v for v, _ in gh.calls] == ["o/api", "p/web"]  # one call per owner, through the owner's repo
     assert projects.json() == {"limit": 3, "active": 3, "room": 0}
-    assert projects.line() == "projects active: 3 of 3 (product o/home)"
-    assert ist.Projects("o/home", 2, 5).room == 0  # never below 0
+    assert intake_out.text(intake_out.answer(projects=projects))[1] == "projects active: 3 of 3 (product o/home)"
+    assert project_rows.Projects("o/home", 2, 5).room == 0  # never below 0
     # an untrusted head of another repo counts nothing
     outsider = head(12, (check(), sub(13)), association="NONE", author="drive-by")
     assert (
         ist.projects_active(
-            ist.Product("o/home", ("o/home", "o/api"), 3), [], Gh(ist, {"o/api": [outsider]}), BOT
+            project_rows.Product("o/home", ("o/home", "o/api"), 3), [], Gh(ist, {"o/api": [outsider]}), BOT
         ).active
         == 0
     )
@@ -305,7 +313,7 @@ def test_s106_28_a_product_count_reads_a_check_issues_parts_as_counts(ist: Modul
 
 
 def test_s106_28_a_failed_read_exits_2_naming_the_repo(ist: ModuleType, capsys: pytest.CaptureFixture[str]) -> None:
-    product = ist.Product("o/home", ("o/home", "o/api"), 2)
+    product = project_rows.Product("o/home", ("o/home", "o/api"), 2)
     with pytest.raises(SystemExit) as exited:
         ist.projects_active(product, [], Gh(ist, {}, fail=("o/api",)), BOT)
     assert exited.value.code == 2 and "counting the active projects of o/api" in capsys.readouterr().err
@@ -313,29 +321,33 @@ def test_s106_28_a_failed_read_exits_2_naming_the_repo(ist: ModuleType, capsys: 
 
 def test_s106_28_without_the_key_nothing_is_read(ist: ModuleType) -> None:
     gh = Gh(ist, {})
-    assert ist.projects_active(ist.Product("o/r", ("o/r", "o/api"), None), [], gh, BOT) is None
+    assert ist.projects_active(project_rows.Product("o/r", ("o/r", "o/api"), None), [], gh, BOT) is None
     assert gh.calls == []
 
 
+def settings_of(root: Path, config: str) -> Settings | None:
+    path = root / ".github" / "shipmill.toml"
+    path.parent.mkdir()
+    path.write_text(f'name = "demo"\nmode = "off"\n{config}', encoding="utf-8")
+    return checkout.settings(root)
+
+
 def test_s106_28_a_component_reads_the_limit_from_its_home(ist: ModuleType, tmp_path: Path) -> None:
-    config = tmp_path / "shipmill.toml"
-    config.write_text('[product]\nhome = "o/home"\n')
+    settings = settings_of(tmp_path, '[product]\nhome = "o/home"\n')
+    assert product_limits.home_of(settings) == "o/home"
     home = '[agents]\napp_id = 1\nprojects = 2\n[product]\nrepos = ["o/r", "o/api"]\n'
-    product = ist.product_of("o/r", config, lambda _: home, "projects")
+    product = product_limits.of_home("o/r", "o/home", home, "o/home:c", Limit.PROJECTS)
     assert (product.home, product.repos, product.limit) == ("o/home", ("o/r", "o/home", "o/api"), 2)
     # the outcomes limit is read apart: a home setting only projects sets no outcomes limit
-    assert ist.product_of("o/r", config, lambda _: home).limit is None
+    assert product_limits.of_home("o/r", "o/home", home, "o/home:c", Limit.OUTCOMES).limit is None
 
 
 def test_s106_28_a_component_that_sets_projects_is_refused_naming_the_home(
     ist: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    config = tmp_path / "shipmill.toml"
-    config.write_text('[agents]\nprojects = 2\n[product]\nhome = "o/home"\n')
-    with pytest.raises(SystemExit) as exited:
-        ist.product_of("o/r", config, lambda _: None, "projects")
-    assert exited.value.code == 2
-    assert "[agents] projects is the product's, set in its home o/home's" in capsys.readouterr().err
+    config = '[agents]\nprompt = "/t"\nprojects = 2\n[product]\nhome = "o/home"\n'
+    with pytest.raises(ShipmillError, match=r"projects.*o/home"):
+        settings_of(tmp_path, config)
 
 
 # -- the run, as a session runs it ----------------------------------------------------------

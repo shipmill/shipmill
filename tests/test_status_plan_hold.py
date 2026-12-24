@@ -7,10 +7,12 @@ from types import ModuleType
 
 import pytest
 
+from shipmill.domain.items import plan_rows
+from shipmill.state import intake as intake_module
 from shipmill.status import Row, Verdict, report
 
 from .test_status_picture import REPO, facts
-from .test_status_plan_waits import BOT, INTAKE_STATE, intake_lines, load
+from .test_status_plan_waits import BOT, intake_lines, load
 from .test_watch_plans import WATCH_STATE
 
 URL = f"https://github.com/{REPO}"
@@ -26,13 +28,13 @@ def ws() -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ist() -> ModuleType:
-    return load(INTAKE_STATE, "intake_state_status_plan_hold")
+    return intake_module
 
 
 def held_line(ist: ModuleType, number: int, state: str, note: str, until: str, met_at: str | None) -> str:
     """intake_state.py's own --json line for a held plan, as the watch reads it"""
     row = ist.PlanRow("G-1", state, "Plan for G-1", note, number, "plan", BOT, "NONE", hold=(until, met_at))
-    return json.dumps(ist.plan_json(row), sort_keys=True)
+    return json.dumps(plan_rows.plan_json(row), sort_keys=True)
 
 
 def lines_for(ist: ModuleType) -> str:

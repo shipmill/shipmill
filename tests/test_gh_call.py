@@ -199,7 +199,7 @@ FAMILIES = {
     "github-ship-watch": ["github-ship-watch/scripts/metrics.py", "o/r", "--json"],
     "github-issue-triage": ["github-issue-triage/scripts/triage_state.py", "o/r", "--json"],
     "github-pr-triage": ["github-pr-triage/scripts/failed_tests.py", "123", "-R", "o/r"],
-    "product-intake": ["product-intake/scripts/intake_state.py", "o/r", "--plans", "--json"],
+    "product-intake": ["product-intake/scripts/intake_state.py", "o/r", "--json"],
     "shipmill-setup": ["shipmill-setup/scripts/setup_state.py", "o/r", "--json"],
 }
 
@@ -210,7 +210,7 @@ def family_run(family: str, checkout: Path) -> subprocess.CompletedProcess[str]:
     if family == "github-issue-triage":
         return triage.in_process(args, checkout)
     if family == "product-intake":
-        return intake.in_process(args, cwd=checkout)
+        return intake.in_process(args, checkout)
     if family == "shipmill-setup":  # the checkout its process ran in, which --repo-dir defaults to
         return script_run(Path(script).name, setup.main, *args, "--repo-dir", str(checkout))
     if family == "github-ship-watch":  # moved to shipmill.commands: a failure is JSON on stdout

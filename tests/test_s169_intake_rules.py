@@ -2,7 +2,6 @@
 and `state/intake.py` imports them back. A rule or a read refuses by raising `IntakeStopped`, which
 the command turns into the line on stderr and the exit code it always gave"""
 
-import json
 import subprocess
 from typing import Any
 
@@ -26,7 +25,7 @@ BOT = "shipmill-app"
         ("ProjectRow", project_rows),
         ("read_hold", plan_answers),
         ("is_check", item_rules),
-        ("paged", intake_runs),
+        ("graphql_answer", intake_runs),
     ],
 )
 def test_s169_intake_names_the_moved_rules_and_reads_as_the_same_objects(name: str, module: object) -> None:
@@ -81,12 +80,11 @@ def test_s169_the_triage_prefix_a_caller_still_passes_changes_nothing() -> None:
 def test_s169_the_direction_is_read_once_and_only_when_an_id_is_asked_for() -> None:
     reads: list[int] = []
 
-    def shown() -> str:
+    def shown() -> tuple[dict[str, str | None], frozenset[str]]:
         reads.append(1)
-        goals = [{"id": "G-1", "text": "x", "state": "dropped", "kind": "goal", "horizon": None}]
-        return json.dumps({"goals": goals, "non_goals": []})
+        return {"G-1": "dropped"}, frozenset()
 
-    ids = intake.DirectionIds(shown)
+    ids = intake_rows.DirectionIds(shown)
     assert reads == []
     assert ids.goal_gone("G-1") == "serves G-1, which the direction records as dropped"
     assert ids.non_goal_gone("N-1") and reads == [1]

@@ -261,8 +261,8 @@ Intake (github-issue-triage's triage_state.py):
                   requests whose head is in a fork, as #N only (reported, never an
                   action: an interactive session takes them up, D-16)
   PLANS           goals' plans that need a session (spec 028), from product-intake's
-                  `intake_state.py --json`, run once per repo in the checkout with the
-                  --bot-login, and with --plans (with --tool when given, [agents] wip as
+                  `state intake`, run once per repo in the checkout with the
+                  --bot-login, and with --plans (with [agents] wip as
                   --wip, and the --role flags) only when the checkout has docs/product.md:
                   PLAN_DUE with its goals (G-n),
                   PLAN_ANSWERED, PLAN_ACCEPTED, PLAN_DONE (a finished plan whose
@@ -976,7 +976,7 @@ SKILLS = skills_dir()
 TRIAGE_STATE = SKILLS / "github-issue-triage" / "scripts" / "triage_state.py"
 CHAINS = SKILLS / script_commands.COMMANDS[script_commands.SCRIPT]["chains"]
 UPSTREAM_STATE = SKILLS / "github-issue-triage" / "scripts" / "upstream_state.py"
-INTAKE_STATE = SKILLS / script_commands.COMMANDS[script_commands.STATE]["intake"]
+INTAKE_STATE = SKILLS / "product-intake" / "scripts" / "intake_state.py"
 
 
 # intake_state.py's plan states (spec 028): the ones that make it exit 1, in its order, and the rest
@@ -1126,10 +1126,10 @@ def spawn(
 ) -> subprocess.CompletedProcess[str]:
     """A child script run once; the script runs its own gh calls through gh_call. Without an env
     of its own it gets the place's, the gate's read token in an in-process read (S-148-12). The
-    reads in_process_read knows run in this process instead, in cwd and with that env"""
+    reads in_process_read knows run in this process instead, in cwd and with the place's env"""
     given = gh_call.placed(env)
     where = working_folder(cwd)
-    called = in_process_read(cmd, where, given)
+    called = in_process_read(cmd, where)
     if called is not None:
         return called
     return subprocess.run(
@@ -1158,23 +1158,21 @@ def on_path(name: str) -> str | None:
 
 
 def capture(cmd: list[str]) -> subprocess.CompletedProcess[str]:
-    called = in_process_read(cmd, working_folder(), gh_call.placed(None))
+    called = in_process_read(cmd, working_folder())
     if called is not None:
         return called
     proc: subprocess.CompletedProcess[str] = gh_call.run(cmd, caller=gh_call.script_caller(CALLER))
     return proc
 
 
-def in_process_read(
-    cmd: Sequence[str], cwd: Path | None, env: Mapping[str, str] | None = None
-) -> subprocess.CompletedProcess[str] | None:
-    """Spec 148 (The gate reads in process): the reads of chains.py, base_red.py, intake_state.py
+def in_process_read(cmd: Sequence[str], cwd: Path | None) -> subprocess.CompletedProcess[str] | None:
+    """Spec 148 (The gate reads in process): the reads of chains.py, base_red.py, `state intake`
     and upstream_state.py, which only read, called in this process as triage's is
     (triage_in_process) rather than started as a child: the run their process would have
     returned, or None for any other command, which spawn and capture start. Each reads the folder
     cwd as its child read the folder it ran in, None this process's own: chains as its checkout,
-    upstream as its here, intake as its place, whose children start with env, the environment the
-    child would have had (#2879)"""
+    upstream and intake as their here. Each read's own children start with the place's env
+    (gh_call.placed, #2879)"""
     words = list(cmd)
     if words[: len(BASE_RED_COMMAND)] == list(BASE_RED_COMMAND):
         base_red = importlib.import_module("shipmill.scripts.base_red")
@@ -1189,7 +1187,7 @@ def in_process_read(
         return moved_in_process(("state", "upstream"), rest, cwd)
     if program == [sys.executable, str(INTAKE_STATE)]:
         intake = importlib.import_module("shipmill.state.intake")
-        proc: subprocess.CompletedProcess[str] = intake.in_process(rest, cwd, env)
+        proc: subprocess.CompletedProcess[str] = intake.in_process(rest, cwd)
         return proc
     return None
 
@@ -2668,7 +2666,6 @@ def intake_run(
     repo: str,
     repo_dir: Path,
     plans: bool,
-    tool: str | None = None,
     bot_login: str | None = None,
     wip: int | None = None,
     execute: Spawn = spawn,
@@ -2680,23 +2677,21 @@ def intake_run(
     """intake_state.py --json's lines, run once per repo in the checkout, where it reads the
     config (spec 074). With plans (a checkout with docs/product.md, spec 028) it runs with
     --plans, --goals, and --projects (spec 106: each goal's state and the project heads, whose
-    actions are the PLANS row's too) and reads the direction with `shipmill product show` (the plugin's pinned version,
-    or --tool's when a person passed one), with wip as --wip and each of roles as a --role, so
+    actions are the PLANS row's too), with wip as --wip and each of roles as a --role, so
     a relayed answer naming a maintainer counts (D-68); without, none of those flags. With
-    projects_only beside plans, --projects alone, still with --tool and the roles: an --item
+    projects_only beside plans, --projects alone, still with the roles: an --item
     read of an item no plan or goal row can name (#1831). With goals GOAL_PROPOSALS, also
     --no-goal-triggers, and with NO_GOALS, --plans --projects --no-goal-triggers (#1866; the
     sweep's read, D-165). With config, this watch's --config, also --config config,
     so it reads no config of its own (#2502). A failure (exit 2) stops the watch, save the pinned
     shipmill's "no version" error, which it has retried already: that raises PypiWait (#597)"""
-    cmd = intake_command(repo, plans, tool, bot_login, wip, roles, projects_only, goals, config)
-    return intake_result(execute(cmd, repo_dir, None), plans, tool)
+    cmd = intake_command(repo, plans, bot_login, wip, roles, projects_only, goals, config)
+    return intake_result(execute(cmd, repo_dir, None), plans)
 
 
 def intake_command(
     repo: str,
     plans: bool,
-    tool: str | None = None,
     bot_login: str | None = None,
     wip: int | None = None,
     roles: Sequence[str] = (),
@@ -2715,7 +2710,6 @@ def intake_command(
     flags = (["--projects"] if projects_only else read) if plans else []
     cmd = [sys.executable, str(INTAKE_STATE), repo, *flags, "--json"]
     if plans:
-        cmd += ["--tool", tool] if tool is not None else []
         cmd += ["--wip", str(wip)] if wip is not None and not projects_only else []
     cmd += ["--bot-login", bot_login] if bot_login is not None else []
     cmd += [item for value in roles for item in ("--role", value)] if plans else []
@@ -2723,10 +2717,10 @@ def intake_command(
     return cmd
 
 
-def intake_result(proc: subprocess.CompletedProcess[str], plans: bool, tool: str | None = None) -> str:
+def intake_result(proc: subprocess.CompletedProcess[str], plans: bool) -> str:
     """intake_run's reading of an intake_state.py run that ended: its lines, PypiWait for the
     pinned shipmill's "no version", a failure stopping the watch"""
-    if proc.returncode == 2 and plans and tool is None and no_version(proc.stderr) == plugin_version():
+    if proc.returncode == 2 and plans and no_version(proc.stderr) == plugin_version():
         raise PypiWait(plugin_version())
     if proc.returncode not in (0, 1):  # 1 is "something needs action", not a failure
         ran = "intake_state.py --plans" if plans else "intake_state.py"
@@ -3981,7 +3975,6 @@ def plan_trust(
             args.repo,
             repo_dir,
             True,
-            args.tool,
             args.bot_login,
             wip,
             roles=args.role,
@@ -4913,7 +4906,7 @@ def report_read(
         wip = plan_wip(table, POLICY) if planned else None
         roles = args.role if planned else ()
         goals = report_goals(host)
-        cmd = intake_command(args.repo, planned, args.tool, args.bot_login, wip, roles, goals=goals, config=args.config)
+        cmd = intake_command(args.repo, planned, args.bot_login, wip, roles, goals=goals, config=args.config)
         return spawn(cmd, repo_dir)
 
     # with --trusted-only, PyPI's wait for the plans' shipmill leaves the issues unread (D-16),
@@ -5019,7 +5012,7 @@ def report_read(
     goals: list[WatchRow] = []  # spec 110: GOALS, report-only, and DIRECTION_DUE, from the same run
     unplanned = None  # PyPI's wait for the plans' pinned shipmill (#597)
     try:  # one intake_state.py run per repo, its plans only with goals (spec 074), started above (#2256)
-        lines = intake_result(intake_read.result(), planned, args.tool)
+        lines = intake_result(intake_read.result(), planned)
         plans = plans_rows(lines, args.repo, args.bot_login, args.trusted_only) if planned else plans
         waiting = plans_waiting(lines, args.repo, args.bot_login, args.trusted_only) if planned else []
         waiting += plans_filed(lines, args.repo, args.bot_login, args.trusted_only) if planned else []  # #1724
@@ -5224,9 +5217,9 @@ def swept_intake(sweep: Sweep) -> list[WatchRow]:
     wip = plan_wip(sweep.table, POLICY) if planned else None
     roles = args.role if planned else ()
     goals = report_goals(False)
-    cmd = intake_command(args.repo, planned, args.tool, args.bot_login, wip, roles, goals=goals, config=args.config)
+    cmd = intake_command(args.repo, planned, args.bot_login, wip, roles, goals=goals, config=args.config)
     try:
-        lines = intake_result(spawn(cmd, sweep.repo_dir), planned, args.tool)
+        lines = intake_result(spawn(cmd, sweep.repo_dir), planned)
     except PypiWait:
         return []
     plans = plans_rows(lines, args.repo, args.bot_login, args.trusted_only).rows if planned else []

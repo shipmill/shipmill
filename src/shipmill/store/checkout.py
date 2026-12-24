@@ -12,6 +12,7 @@ from shipmill.policy import direction
 from shipmill.policy.agents import ProductConfig
 from shipmill.policy.direction import DIRECTION, Direction, OutsideRepo, Text
 from shipmill.policy.table import CONFIG_PATH
+from shipmill.store.origin_head import OriginHead, fetched_head
 
 
 def git(root: Path, *args: str) -> subprocess.CompletedProcess[bytes]:
@@ -90,15 +91,23 @@ def working_tree(root: Path) -> Text:
     return text
 
 
-def own_direction(root: Path, product: Callable[[], ProductConfig | None]) -> Direction:
-    """The working tree's direction, moved sections followed; refused with every rule it breaks when it
-    isn't well formed. product, the config's [product] section, is read only when a goal carries a
-    serves line"""
-    reading = direction.read(working_tree(root))
+def own_direction(root: Path, product: Callable[[], ProductConfig | None], head: OriginHead | None = None) -> Direction:
+    """The working tree's direction, or head's, moved sections followed; refused with every rule it
+    breaks when it isn't well formed. product, the config's [product] section, is read only when a goal
+    carries a serves line"""
+    reading = direction.read(working_tree(root)) if head is None else direction.read(head.text, "origin/HEAD")
     problems = (*reading.problems, *direction.misplaced(reading, product))
     if problems or reading.direction is None:
         listed = "\n".join(f"  {problem}" for problem in problems)
+        where = "" if head is None else " at origin/HEAD"
         raise ShipmillError(
-            f"{DIRECTION} is not well formed:\n{listed}", f"fix it, then run `{cli_command()} product check`"
+            f"{DIRECTION}{where} is not well formed:\n{listed}", f"fix it, then run `{cli_command()} product check`"
         )
     return reading.direction
+
+
+def newest_direction(root: Path, product: Callable[[], ProductConfig | None]) -> Direction:
+    """The direction as the default branch has it (#2270), so a checkout whose working tree lags a fetch
+    never reads an older one; the working tree's where origin/HEAD names no commit or has no direction"""
+    head = fetched_head(root, (DIRECTION.as_posix(), DIRECTION.with_suffix("").as_posix()))
+    return own_direction(root, product, head if head is not None and DIRECTION.as_posix() in head.files else None)

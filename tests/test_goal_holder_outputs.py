@@ -11,8 +11,10 @@ from types import ModuleType
 
 import pytest
 
+from shipmill.state import intake as intake_module
+
 from .test_status_picture import REPO
-from .test_status_plan_waits import BOT, INTAKE_STATE, intake_lines, load
+from .test_status_plan_waits import BOT, intake_lines, load
 from .test_watch_goal_states import first, goal, head
 from .test_watch_goal_states import plan as planned
 from .test_watch_plans import WATCH_STATE
@@ -56,7 +58,7 @@ def ws() -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ist() -> ModuleType:
-    return load(INTAKE_STATE, "intake_state_goal_holder_outputs")
+    return intake_module
 
 
 def every_output(ws: ModuleType, ist: ModuleType) -> str:

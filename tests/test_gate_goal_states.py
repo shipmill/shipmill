@@ -7,9 +7,10 @@ from types import ModuleType
 import pytest
 
 from shipmill.gate import Action, decide, parse_findings
+from shipmill.state import intake as intake_module
 
 from .test_gate import DAY, NOW, OBSERVE
-from .test_status_plan_waits import BOT, INTAKE_STATE, load
+from .test_status_plan_waits import BOT, load
 from .test_watch_goal_states import spec106_lines
 from .test_watch_plans import WATCH_STATE
 
@@ -31,7 +32,7 @@ def ws() -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ist() -> ModuleType:
-    return load(INTAKE_STATE, "intake_state_gate_goal_states")
+    return intake_module
 
 
 def test_s106_26_the_gate_starts_a_session_for_each_spec_106_action(ws: ModuleType, ist: ModuleType) -> None:

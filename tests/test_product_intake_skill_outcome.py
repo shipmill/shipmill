@@ -12,6 +12,7 @@ import pytest
 from shipmill import plan_marks
 from shipmill.agent_marker import marked
 from shipmill.domain.items import goal_plan
+from shipmill.state import intake as intake_module
 
 from . import plans as plans_texts
 
@@ -47,7 +48,7 @@ def load(name: str, file: str) -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ist() -> ModuleType:
-    return load("intake_state_outcome_skill", "intake_state.py")
+    return intake_module
 
 
 def done_step() -> str:

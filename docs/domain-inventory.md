@@ -116,7 +116,9 @@ The item as read:
 | `domain/gate/watch_facts.Issue` | `number`, `title`, `body`, `labels`, `closing_prs`, `state_reason` (S-169-29) | `forge/watch_reads`, `domain/gate/watch_facts` | `watch_state.py` |
 | `github-ship-watch/precheck.Newest` | `number`, `updated_at` | `precheck.py` | `precheck.py` |
 | `domain.measures.measured.Thread` | `number`, author, `body`, `labels`, `comments` | `script metrics` | `script metrics` |
-| `product-intake/intake_state.Item` | `number`, `kind` (`issue`, `discussion`, `opportunity`), `state`, `handed`, `held` | `intake_state.py` | `intake_state.py` |
+| `domain.items.intake_rows.Item` | `number`, `kind` (`issue`, `discussion`, `opportunity`), `state`, `handed`, `held` | `domain.items.intake_rows` | `commands.state_intake` |
+| `commands.state_intake.Intake`, `IntakeRow`, `PlanShown`, `HeadShown`, `GoalStateShown`, `GoalReportShown`, `InFlight`, `Active`, `Asked`; `commands.product_plans.Plans` | `state intake`'s result: its `rows`, the `plans`, `heads`, `goals` and `reports` asked for, the product's `outcomes` and `projects` in flight, the `overdue` plans, its `notes`, and whether a row needs `action`; what one read is asked; and `product plans`' result, the same with the plans and goals (S-169-26) | `commands.state_intake`, `commands.product_plans` | `views.state_intake`, `views.product_plans`; `state.intake.answered` for the old readers |
+| `commands.state_intake.Sources` | the reads of `state intake` that GitHub's intake queries don't answer: triage's room and the retro's goal report | `commands.state_intake` | `commands.state_intake`, `commands.product_plans` |
 | Dict: one of `state triage`'s rows as `state.triage.answered` gives it to the old readers | `number`, `state`, `note`, `assignees`, `closed`, `teams`, `verdict`, `parent`, `proposal`, `grouped`, `title`, `parked`, `holder`, `start` | `domain.items.triage_rows.OpenRules`, from `item_rules`; `domain.items.closed_rules` for a closed issue | `triage_line.Issue`; its `start` part `start.hold_of` and `state/watch` (2.9) |
 
 Writes to an item:
@@ -174,8 +176,8 @@ Writes to an item:
 | `model.Holder` | the one holder (spec 146): `maintainer`, `agent`, `attention`, `people`, `elsewhere`, `postponed`, `nobody` (spec 094), spec 091's fold as `line`; moved from `triage_states`, which imports it | `triage_states` (from `item_rules.STATES`), `item_rules`, `ops/item_answer`, `start`, `status`, `walk` | `domain/items/graph_build`, `item_rules`, `ops/item_answer`, `moves`, `start`, `status`, `triage_line`, `triage_states`, `walk` |
 | `model.Who` | `maintainer`, `agent`, `person`, `event`: who clears a condition, mapped to a `Holder` | `model` | `walk` (the gate's listing, through `model.Item`) |
 | `model.Condition` | `reason`, `who`, `clears`, `held`, `where: Holder`, `step: Step` of one condition that places an item | `model` | `walk` (the gate's listing, through `model.Item`) |
-| holder word of a goal | `maintainer`, `agent`, `projects`, `none`, mapped to a `Holder` by `model.GOAL_HOLDER` (spec 152) | `intake_state.GoalRow` (None for none), `watch_state.py` (GOAL_STATE text, `none`) | `model.GoalState` (`holder: Holder \| None`) |
-| holder word of a project head | its own words, `maintainer`, `agent`, `start`, `agents`, `checker`, `none` (spec 106's table), mapped to a `Holder` by `model.HEAD_HOLDER` (spec 152) | `intake_state.ProjectRow` (None for none), `watch_state.py` (PROJECT_STATE text, `none`) | `moves.Head` (`holder: Holder`) |
+| holder word of a goal | `maintainer`, `agent`, `projects`, `none`, mapped to a `Holder` by `model.GOAL_HOLDER` (spec 152) | `goal_state_rows.GoalRow` (None for none), `watch_state.py` (GOAL_STATE text, `none`) | `model.GoalState` (`holder: Holder \| None`) |
+| holder word of a project head | its own words, `maintainer`, `agent`, `start`, `agents`, `checker`, `none` (spec 106's table), mapped to a `Holder` by `model.HEAD_HOLDER` (spec 152) | `project_rows.ProjectRow` (None for none), `watch_state.py` (PROJECT_STATE text, `none`) | `moves.Head` (`holder: Holder`) |
 | `item_rules.StateRow.holder` | a `model.Holder` value, as text (moved from `triage_state.StateRow` by #3114) | `item_rules` | `triage_states` (checked at load, S-127-11) |
 | `model.Placement` | a reading placed through its chain: `holder: Holder`, `chain`, `root`, `clears`, `blocks` (S-149-3) | `model` | `ops/item_answer`, `walk` |
 | `model.PullRow` | what decides a waiting pull request's holder: its watch `row`, `draft`, `maintainers`, `elsewhere` (S-141-4) | `item_rules`, `walk` | `item_rules`, `walk` |
@@ -208,13 +210,13 @@ The state of a goal, a project head and a plan (product intake):
 
 | Declaration | Carries | Written by | Read by |
 |---|---|---|---|
-| `product-intake/intake_state.GoalRow` | `goal`, `state` (`GOAL_*`), `holder`, `by`, `number` | `intake_state.py` | `watch_state.py` (GOAL_STATE) |
+| `domain.items.goal_state_rows.GoalRow` | `goal`, `state` (`GOAL_*`), `holder`, `by`, `number` | `domain.items.goal_state_rows` | `watch_state.py` (GOAL_STATE) |
 | `model.GoalState` | `state`, `holder: Holder \| None`, `needs` of a goal, derived from its cached facts (spec 161) | `model` (`goal_state`) | `ops/item_answer` |
-| `product-intake/intake_state.ProjectRow` | `number`, `state`, `holder`, `check`, parts open and closed | `intake_state.py` | `moves.Head` |
+| `domain.items.project_rows.ProjectRow` | `number`, `state`, `holder`, `check`, parts open and closed | `domain.items.project_rows` | `moves.Head` |
 | `moves.Head` | `number`, `state`, `check`, `holder: Holder` | `moves` | `moves` |
 | `item_rules.Project`, `item_rules.Part` | an open issue as a project's head or check issue (`number`, `labels`, `parts`, `pulls`), and one of its sub-issues (`number`, `own`, `open`, `check`, `closed_at`), #2923 | `item_rules`, `state/triage` | `item_rules`, `state/triage` |
 | `policy.direction.DirectionItem`, `ItemId` | an entry of `docs/product.md`; with prefix G a goal: `id` (G-n), `text`, `measure`, `serves` | `product` | `policy.direction`, for `product show`, `product ids` and `product check` |
-| `product-intake/intake_state.Goal` | `id`, `text`, `kind`, `state`, `by`, read from `shipmill product show --json`: the script's copy of a goal | `intake_state.py` | `intake_state.py` |
+| `domain.items.plan_rows.Goal` | `id`, `text`, `kind`, `state`, `by`, taken from the direction: the intake read's copy of a goal | `commands.state_intake` | `domain.items.plan_rows`, `domain.items.goal_state_rows` |
 
 ### 1.5 Step
 
@@ -315,7 +317,7 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 | Declaration | Carries | Written by | Read by |
 |---|---|---|---|
 | `moves.OpportunityRequest` | `verb` (accept or decline), `number`, `by`, `goal`, `reason` | `cli` | `cli` |
-| `product-intake/intake_state.Item` (kind `opportunity`) | `number`, `thumbs`, `members`, `state` | `intake_state.py` | `intake_state.py` |
+| `domain.items.intake_rows.Item` (kind `opportunity`) | `number`, `thumbs`, `members`, `state` | `domain.items.intake_rows` | `commands.state_intake` |
 | `github.Outcome` | an issue labelled `expedite` (spec 070), its class labels and how it and each sub-issue closed | `github` | `github` |
 | `domain/gate/watch_expedite.Opportunity` | `number`, `counted`, `milestone`, `due`, `subs`, `outcome` (S-169-29) | `domain/gate/watch_expedite` | `watch_state.py` |
 
@@ -323,12 +325,12 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 
 | Declaration | Carries | Written by | Read by |
 |---|---|---|---|
-| `domain/items/goal_plan.GoalPlan`, `goal_plan.PlanItem` | a goal's plan: `goal`, `rev`, `items` (`id`, `kind`, `text`, `after`), `milestone`, `follows` | `domain/items/goal_plan` | `script plans`, `state/intake` |
-| `product-intake/intake_state.PlanRow` | `goal`, `state` (`PLAN_*`), `number`, `answer_by` | `intake_state.py` | `watch_state.py` (PLAN_STATE), `item_status` (`PLAN_PART`) |
+| `domain/items/goal_plan.GoalPlan`, `goal_plan.PlanItem` | a goal's plan: `goal`, `rev`, `items` (`id`, `kind`, `text`, `after`), `milestone`, `follows` | `domain/items/goal_plan` | `script plans`, `commands.state_intake` |
+| `domain.items.plan_rows.PlanRow` | `goal`, `state` (`PLAN_*`), `number`, `answer_by` | `domain.items.plan_rows` | `watch_state.py` (PLAN_STATE), `item_status` (`PLAN_PART`) |
 | `github-ship-watch/watch_state.Plans` | the PLAN rows and their untrusted ones | `watch_state.py` | `watch_state.py` |
 | A pull request's `## Plan` section | `Serves:`, `Files:`, `Order:`, `Proof:` (D-34, spec 024) | sessions | `pr_gate.py` |
 | `plan_rule.Open` | an open plan's row, `PLAN_OPEN` or `PLAN_OVERDUE` (`state`), and its answer `day` (S-160-25) | `plan_rule` | `plan_rule` |
-| `forge/goal_plan.Carrier` | the issue carrying a plan item's pair: `number`, `milestone`, `linked` | `forge/goal_plan` | `script plans`, `state/intake` |
+| `forge/goal_plan.Carrier` | the issue carrying a plan item's pair: `number`, `milestone`, `linked` | `forge/goal_plan` | `script plans`, `commands.state_intake` |
 
 ### 1.13 Marker (a fact shipmill writes on GitHub for a reader)
 
@@ -378,8 +380,8 @@ moves into the package (spec 148, S-151-10 to S-151-13).
 
 **Status: closed** by spec 153 (shipmill/shipmill#2757) and shipmill/shipmill#2835:
 `model.Kind` (`model.py:86`) is the one kind, which gained `goal` with spec 161 (S-161-27), and
-`chains.Item` carries `kind` and `trusted` apart. `intake_state.Item.kind`
-(`state/intake.py:1097`) and `fleet.Item.kind` name other concepts (a feedback item's kind, a
+`chains.Item` carries `kind` and `trusted` apart. `intake_rows.Item.kind`
+(`domain/items/intake_rows.py`) and `fleet.Item.kind` name other concepts (a feedback item's kind, a
 fleet row's), not an item's kind.
 
 Resolved by spec 153 (shipmill/shipmill#2757) in the package: `model.Kind` is the one item kind,
@@ -425,7 +427,7 @@ Three vocabularies name who holds an item, and a fourth names who holds a goal:
 - `status_summary.Holder`, four values, folded from the seven by `FOLD` (S-094-13)
 - `item_status.Who`, four values (`person`, `event` in place of `people`, `nobody`), mapped to a
   `Holder` by a table in `item_status`
-- a goal's holder, a `str`: `intake_state.py` writes `maintainer`, `agent`, `projects` or None,
+- a goal's holder, a `str`: `state intake` writes `maintainer`, `agent`, `projects` or None,
   `watch_state.py` turns None into `none` in the GOAL_STATE row, and `item_status.GoalState`
   keeps the text and compares it with `"none"` and `"maintainer"`
 
@@ -434,7 +436,7 @@ Cases:
 - An issue that waits on an assigned person: `shipmill queue --json` prints `"holder": "people"`, and
   `shipmill status --summary` counts it under "waits on nobody" (the fold is specified, S-094-13,
   but the item has two holders depending on the command)
-- A goal with no plan due: `intake_state.py --goals --json` prints `"holder": null`,
+- A goal with no plan due: `state intake --goals` prints `"holder": null`,
   `watch_state.py`'s GOAL_STATE part reads `holder=none`, and `item_status` maps that string to
   `Holder.NOBODY` (#1905); a goal with an accepted plan reads `holder=projects`, a value no
   `Holder` has, and `item_status.GoalState` holds it as text no type checks. Done by spec 152:
@@ -530,7 +532,7 @@ parse a different subset of it, and `fleet.Row` derives `report_only` from `agen
 JSON doesn't carry it. They agree today: no case shows a disagreement. A field added to the row
 reaches a reader only when that reader changes. The same held for `moves.Head` and
 `item_status.HeadState` (gone with `status --item`, spec 161), which both read
-`intake_state.py --projects`, and holds for `walk.Flight` and
+`state intake --projects`, and holds for `walk.Flight` and
 `gate.InFlight`, the pull requests in flight as the change check reads them and as `tick.json`
 keeps them: `walk.Pull.asked` and `.conflicting` carry the same two facts per pull request.
 
@@ -632,7 +634,7 @@ The declarations in 1.1 and 1.2 repeat a few fields, each with its own type:
 | Field | Types today |
 |---|---|
 | The reference | `model.ItemRef` (spec 153); what remains: the brief line text of `gate.Launch` and the history, and the records that carry a `repo` and a `number` among other fields (`app_gh`'s writes, `github.IssueParent`, `permission_notice.Filed`), `int` alone |
-| The kind | `model.Kind` (spec 153); what remains: `intake_state.Item.kind`, another concept |
+| The kind | `model.Kind` (spec 153); what remains: `intake_rows.Item.kind`, another concept |
 | Labels | `model.Labels` (`model.Labels \| None` where they can't be read), compared through `model.LabelName` (2.1, spec 151); `github.PullChange.labels` stays `tuple[str, ...]` (S-030-23), and so does `model.Node.labels`, the item graph's (spec 162), which nothing compares |
 | A head | `gate_files.Head`, `str` (`github.PullRequest.head`, `downstream.Pull.head_sha`), `(int, str)` pairs (`WatchRow.heads`) |
 | A state | a triage state name, a watch row state, a `GOAL_*`, `PLAN_*` or project state, all `str` outside `triage_states.State` |
@@ -965,7 +967,7 @@ from the package; #2645 moves the state scripts' logic into the package:
 | `github-ship-watch/retro.py` | Adapter | a report: the weekly retro's gather, findings, proposal and dedupe, the script a guard running `shipmill script retro`. Since spec 169 its gather is `commands/script_retro_gather.py`, over `domain/measures/decision_tally.py`, `domain/measures/goal_work.py`, `domain/measures/review_tally.py`, `policy/goal_report.py` and `forge/retro_reads.py`, and `goals report` runs the same read; its findings, proposal and dedupe are `commands/script_retro_findings.py`, `commands/script_retro_proposal.py` and `commands/script_retro_dedupe.py`, over their helper package `commands/_script_retro/` (`review_findings.py`, `proposals.py`, `proposal_titles.py`), `domain/marks/rule_proposal.py` (the `rule-proposal` pair's reader, which `pool_marks.py` imports back) and `forge/finding_reads.py`. `src/shipmill/scripts/retro.py` keeps import lines alone for `pr_gate.py` and the others until 4.2 |
 | `github-ship-watch/trends.py` | Adapter | a report: CI and review drift (spec 078); it runs `script trends`, `commands/script_trends.py` since spec 169, over `domain/measures/drift.py` and `forge/run_reads.py` |
 | `github-ship-watch/watch_state.py` | Model | what a repo's pipeline still owes, as rows the gate reads; #2645; its logic is `src/shipmill/state/watch.py` since spec 148, the script a guard and a shim |
-| `product-intake/intake_state.py` | Model | the state of feedback, opportunities, goals, plans and projects; #2645; its command is `src/shipmill/state/intake.py` since spec 148, the script a guard and a shim; since spec 169 its rules are `domain/` `intake_marks`, `intake_text`, `intake_answers`, `intake_rows`, `plan_answers`, `plan_rows`, `project_rows` and `goal_state_rows`, and its reads `forge/` `intake_queries`, `intake_runs`, `intake_reads`, `plan_reads`, `plan_filing`, `project_reads`, `product_counts` and `goal_reads` |
+| `product-intake/intake_state.py` | Model | the state of feedback, opportunities, goals, plans and projects; #2645; its command is `src/shipmill/commands/state_intake.py`, its rules `domain/` `intake_marks`, `intake_text`, `intake_answers`, `intake_rows`, `plan_answers`, `plan_rows`, `project_rows` and `goal_state_rows`, and its reads `forge/` `intake_queries`, `intake_runs`, `intake_reads`, `plan_reads`, `plan_filing`, `project_reads`, `product_counts`, `product_gh`, `intake_ahead` and `goal_reads` since spec 169; `src/shipmill/state/intake.py` keeps the names and the JSON lines the old readers take; the script runs the command |
 | `product-intake/plans.py` | Model | a goal plan's grammar and its items (spec 028); it runs `script plans`, whose grammar is `domain/items/goal_plan.py` and reads `forge/goal_plan.py` since spec 169 |
 | `shipmill-setup/setup_state.py` | Adapter | setup: what a repo still needs, and the fixes that need no decision; its logic is `src/shipmill/state/setup.py` since spec 148, the script a guard and a shim |
 

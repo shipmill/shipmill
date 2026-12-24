@@ -8,11 +8,12 @@ from types import ModuleType
 import pytest
 
 from shipmill import status
+from shipmill.state import intake as intake_module
 from shipmill.status import Issue, Verdict, report
 
 from .test_status_picture import facts, lines
 from .test_status_plan_filed import filed_line, rows_for
-from .test_status_plan_waits import INTAKE_STATE, intake_lines, load
+from .test_status_plan_waits import intake_lines, load
 from .test_watch_plans import WATCH_STATE
 
 
@@ -23,7 +24,7 @@ def ws() -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ist() -> ModuleType:
-    return load(INTAKE_STATE, "intake_state_status_plan_filed_summary")
+    return intake_module
 
 
 def test_1787_a_plan_filed_row_lists_nothing_under_other(ws: ModuleType, ist: ModuleType) -> None:
