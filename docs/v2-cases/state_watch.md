@@ -281,6 +281,7 @@ The rows are the same, each with the keys it had. What changes around them:
 | `tests/test_gate_goal_states.py::test_s106_26_the_gate_starts_a_session_for_each_spec_106_action` | `tests/test_gate_goal_states.py::test_s106_26_the_gate_starts_a_session_for_each_spec_106_action` |
 | `tests/test_gate_headless.py::test_s005_2_interactive_reads_the_state_without_the_trust_filter` | `tests/test_gate_headless.py::test_s005_2_interactive_reads_the_state_without_the_trust_filter` |
 | `tests/test_gate_headless.py::test_s005_11_watch_state_takes_the_flags_the_gate_passes` | `tests/test_gate_headless.py::test_s005_11_watch_state_takes_the_flags_the_gate_passes` |
+| `tests/test_gate_outside_ends.py::test_s095_8_the_watch_prints_gate_paused_for_a_host_pause` | `tests/test_gate_outside_ends.py::test_s095_8_the_watch_prints_gate_paused_for_a_host_pause` |
 | `tests/test_gate_patch.py::test_s103_21_a_walks_tier_6_read_is_patched_and_keeps_its_drift` | `tests/test_gate_patch.py::test_s103_21_a_walks_tier_6_read_is_patched_and_keeps_its_drift` |
 | `tests/test_gate_patch.py::test_s103_17_watch_state_passes_the_patch_to_triage_state` | `tests/test_gate_patch.py::test_s103_17_watch_state_passes_the_patch_to_triage` |
 | `tests/test_gate_patch.py::test_s103_17_a_session_snapshot_beside_tier_6s_readings_still_reads` | `tests/test_gate_patch.py::test_s103_17_a_session_snapshot_beside_tier_6s_readings_still_reads` |
@@ -314,6 +315,7 @@ The rows are the same, each with the keys it had. What changes around them:
 | `tests/test_gate_walk.py::test_s046_6_tiers_1_and_3_get_the_change_checks_data` | `tests/test_gate_walk.py::test_s046_6_tiers_1_and_3_get_the_change_checks_data` |
 | `tests/test_gh_call.py::test_2117_each_script_family_runs_a_502_read_once_more` | `tests/test_gh_call.py::test_2117_each_script_family_runs_a_502_read_once_more` |
 | `tests/test_gh_call.py::test_2117_watch_status_and_every_script_share_one_module` | `tests/test_gh_call.py::test_2117_watch_status_and_every_script_share_one_module` |
+| `tests/test_github_budget.py::test_s114_10_the_watch_prints_one_row_per_paused_bucket` | `tests/test_github_budget.py::test_s114_10_the_watch_prints_one_row_per_paused_bucket` |
 | `tests/test_goal_holder.py::test_s152_2_the_tables_keys_are_the_scripts_words` | `tests/test_goal_holder.py::test_s152_2_the_tables_keys_are_the_scripts_words` |
 | `tests/test_goal_holder_outputs.py::test_s152_8_every_output_is_as_before` | `tests/test_goal_holder_outputs.py::test_s152_8_every_output_is_as_before` |
 | `tests/test_goal_report_sweep.py::test_2021_tier_4_and_6_plan_trust_reads_no_goal_report` | `tests/test_goal_report_sweep.py::test_2021_tier_4_and_6_plan_trust_reads_no_goal_report` |
@@ -363,6 +365,7 @@ The rows are the same, each with the keys it had. What changes around them:
 | `tests/test_parked_reports.py::test_s092_14_with_idle_days_0_and_no_waits_the_row_reads_as_s061_20_says` | `tests/test_parked_reports.py::test_s092_14_with_idle_days_0_and_no_waits_the_row_reads_as_s061_20_says` |
 | `tests/test_parked_reports.py::test_s092_14_the_watch_reads_agents_idle_days` | `tests/test_parked_reports.py::test_s092_14_the_watch_reads_agents_idle_days` |
 | `tests/test_parked_reports.py::test_s092_16_the_docs_say_what_spec_092s_docs_list_says` | `tests/test_parked_reports.py::test_s092_16_the_docs_say_what_spec_092s_docs_list_says` |
+| `tests/test_parked_wakes.py::test_s092_2_the_watch_reads_a_hand_with_waits_and_refuses_a_malformed_one` | `tests/test_parked_wakes.py::test_s092_2_the_watch_reads_a_hand_with_waits_and_refuses_a_malformed_one` |
 | `tests/test_path_cli.py::test_s031_26_an_older_shipmill_on_path_is_a_row_with_uvs_upgrade` | `tests/test_path_cli.py::test_s031_26_an_older_shipmill_on_path_is_a_row_with_uvs_upgrade` |
 | `tests/test_path_cli.py::test_s031_26_a_newer_shipmill_on_path_names_the_loaded_installs_update` | `tests/test_path_cli.py::test_s031_26_a_newer_shipmill_on_path_names_the_loaded_installs_update` |
 | `tests/test_path_cli.py::test_s031_26_the_same_version_gives_no_row_and_versions_compare_as_numbers` | `tests/test_path_cli.py::test_s031_26_the_same_version_gives_no_row_and_versions_compare_as_numbers` |

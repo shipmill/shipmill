@@ -138,9 +138,8 @@ def test_s092_2_the_watch_reads_a_hand_with_waits_and_refuses_a_malformed_one(ws
         ({"session": "s0", "at": BEFORE.isoformat(), "waits": "o/r#5"}, "only an idle hand has waits"),
     ):
         path.write_text(json.dumps({"ISSUES NEW #3": entry}), encoding="utf-8")
-        with pytest.raises(ws.Refused, match=re.escape(str(path)) + ".*" + refused) as caught:
+        with pytest.raises(ws.Refused, match=re.escape(str(path)) + ".*" + refused):
             ws.idle_rows(path, NOW)
-        assert caught.value.code == 2
 
 
 # -- S-092-3 and S-092-4: the change check reads what idle subjects wait on

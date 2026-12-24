@@ -57,6 +57,7 @@ from shipmill.host_pause import (
     save_host_pause,
 )
 from shipmill.sandbox import SandboxConfig, Where, write_scope
+from shipmill.store.watch_host import host_pauses
 from shipmill.tick_read import AS_APP, WITHOUT_APP, TickReads
 from shipmill.walk import End
 
@@ -615,7 +616,7 @@ def test_s114_10_the_watch_prints_one_row_per_paused_bucket(ws: ModuleType, tmp_
     folder, resets = tmp_path / "host", NOW + dt.timedelta(minutes=40)
     save_host_pause(folder, HostPause(End.GITHUB_LIMIT, "s1", NOW, resets, bucket=APP))
     save_host_pause(folder, HostPause(End.GITHUB_LIMIT, "s2", NOW, None, NOW, bucket=HOST))  # lifted: no row
-    rows = ws.host_paused_rows(folder)
+    rows = ws.host_paused_rows(host_pauses(folder))
     assert [(r.state, r.subject) for r in rows] == [("GATE_PAUSED", "github_limit")]
     assert rows[0].detail == (
         f"until gh api rate_limit shows room, {resets:%Y-%m-%d %H:%M} UTC by the clock: "
@@ -623,7 +624,7 @@ def test_s114_10_the_watch_prints_one_row_per_paused_bucket(ws: ModuleType, tmp_
     )
     (folder / "github_limit" / "host.json").write_text((folder / "github_limit" / f"{APP}.json").read_text())
     with pytest.raises(ws.Refused):
-        ws.host_paused_rows(folder)
+        ws.host_paused_rows(host_pauses(folder))
 
 
 def test_s114_3_a_sandboxed_session_may_write_the_ledger_and_no_other_host_state(tmp_path: Path) -> None:

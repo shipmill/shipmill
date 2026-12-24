@@ -4,6 +4,7 @@ start it as a process, its host sections, and what is left of the watch's old mo
 import ast
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -13,6 +14,8 @@ import pytest
 from shipmill import script_commands
 from shipmill.commands import state_watch
 from shipmill.commands.state_watch import gate_read
+from shipmill.domain.errors import ShipmillError
+from shipmill.forge import product_gh
 
 from .test_app_token import executable
 
@@ -148,3 +151,17 @@ def test_s169_30_no_moved_read_is_started_as_a_child() -> None:
     words = [[e.value for e in n.elts if isinstance(e, ast.Constant)] for n in lists]
     assert not [w for w in words if w[:2] in (["state", "triage"], ["state", "intake"], ["state", "upstream"])]
     assert not [w for w in words if w[:1] == ["script"]]
+
+
+@pytest.mark.parametrize("text", [None, "{", '{"version": "next"}'])
+def test_s148_11_a_plugin_that_names_no_version_fails_the_read_and_never_ends_the_gates_process(
+    tmp_path: Path, text: str | None
+) -> None:
+    """The read of a product's other repo (spec 065) runs the CLI the plugin pins. The plugin's own refusal is a
+    SystemExit, which gate_read lets through: the read raises ShipmillError, which it takes for GateReadFailed"""
+    plugin = tmp_path / "plugin.json"
+    if text is not None:
+        plugin.write_text(text, encoding="utf-8")
+    with pytest.raises(ShipmillError, match=re.escape(str(plugin))) as caught:
+        product_gh.command(tmp_path, plugin)
+    assert not str(caught.value).startswith("error: ")
