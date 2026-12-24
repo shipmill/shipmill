@@ -421,15 +421,15 @@ now, so a title can't start a line of its own
 | `tests/test_watch_deployments.py::test_973_a_forbidden_deployments_read_is_one_notice_row_and_the_report_stands` | `tests/test_watch_deployments.py::test_973_a_forbidden_deployments_read_is_one_notice_row_and_the_report_stands` |
 | `tests/test_watch_deployments.py::test_973_any_other_deployments_failure_still_stops_the_watch` | `tests/test_watch_deployments.py::test_973_any_other_deployments_failure_still_stops_the_watch` |
 | `tests/test_watch_deployments.py::test_973_readable_deployments_give_no_forbidden_row` | `tests/test_watch_deployments.py::test_973_readable_deployments_give_no_forbidden_row` |
-| `tests/test_watch_feedback.py::test_s074_3_intake_state_runs_without_plans_and_with_them` | `tests/test_watch_feedback.py::test_s074_3_intake_state_runs_without_plans_and_with_them` |
+| `tests/test_watch_feedback.py::test_s074_3_intake_state_runs_without_plans_and_with_them` | `tests/test_watch_feedback.py::test_s074_3_intake_is_read_without_plans_and_with_them` |
 | `tests/test_watch_feedback.py::test_s074_3_the_watch_runs_intake_state_on_a_checkout_without_a_direction` | `tests/test_watch_feedback.py::test_s074_3_the_watch_runs_intake_state_on_a_checkout_without_a_direction` |
 | `tests/test_watch_feedback.py::test_s074_3_a_failing_intake_state_run_stops_the_watch_with_exit_2` | `tests/test_watch_feedback.py::test_s074_3_a_failing_intake_state_run_stops_the_watch_with_exit_2` |
 | `tests/test_watch_feedback.py::test_s074_4_spec_due_names_every_accepted_opportunity_oldest_first` | `tests/test_watch_feedback.py::test_s074_4_spec_due_names_every_accepted_opportunity_oldest_first` |
 | `tests/test_watch_feedback.py::test_s074_4_the_full_report_lists_spec_due` | `tests/test_watch_feedback.py::test_s074_4_the_full_report_lists_spec_due` |
 | `tests/test_watch_feedback.py::test_s074_5_feedback_due_names_the_requests_handed_over_a_day_ago_oldest_hand_off_first` | `tests/test_watch_feedback.py::test_s074_5_feedback_due_names_the_requests_handed_over_a_day_ago_oldest_hand_off_first` |
 | `tests/test_watch_feedback.py::test_s074_5_the_full_report_lists_only_the_request_handed_over_two_days_ago` | `tests/test_watch_feedback.py::test_s074_5_the_full_report_lists_only_the_request_handed_over_two_days_ago` |
-| `tests/test_watch_feedback.py::test_s074_5_a_malformed_feedback_line_is_refused` | `tests/test_watch_feedback.py::test_s074_5_a_malformed_feedback_line_is_refused` |
-| `tests/test_watch_feedback.py::test_s074_5_intake_states_first_line_must_be_its_autonomy_line` | `tests/test_watch_feedback.py::test_s074_5_intake_states_first_line_must_be_its_autonomy_line` |
+| `tests/test_watch_feedback.py::test_s074_5_a_malformed_feedback_line_is_refused` | struck: the watch takes the read's typed rows in this process, so no printed line can come out malformed |
+| `tests/test_watch_feedback.py::test_s074_5_intake_states_first_line_must_be_its_autonomy_line` | struck: the watch takes the read's typed rows in this process, so no printed line can come out malformed |
 | `tests/test_watch_feedback.py::test_s074_6_feedback_due_is_report_only_under_observe` | `tests/test_watch_feedback.py::test_s074_6_feedback_due_is_report_only_under_observe` |
 | `tests/test_watch_feedback.py::test_s074_6_spec_due_prints_in_every_read_and_feedback_due_only_where_its_level_lets_it` | `tests/test_watch_feedback.py::test_s074_6_spec_due_prints_in_every_read_and_feedback_due_only_where_its_level_lets_it` |
 | `tests/test_watch_feedback.py::test_s074_6_an_observe_feedback_due_alone_changes_no_exit_code` | `tests/test_watch_feedback.py::test_s074_6_an_observe_feedback_due_alone_changes_no_exit_code` |
@@ -451,8 +451,8 @@ now, so a title can't start a line of its own
 | `tests/test_watch_goal_report.py::test_s110_3_the_lines_are_intake_states_own` | `tests/test_watch_goal_report.py::test_s110_3_the_lines_are_intake_states_own` |
 | `tests/test_watch_goal_report.py::test_s110_4_goals_adds_nothing_to_the_exit_code_and_is_no_agents` | `tests/test_watch_goal_report.py::test_s110_4_goals_adds_nothing_to_the_exit_code_and_is_no_agents` |
 | `tests/test_watch_goal_report.py::test_s110_4_a_tier_or_sweep_read_prints_no_goals_row` | `tests/test_watch_goal_report.py::test_s110_4_a_tier_or_sweep_read_prints_no_goals_row` |
-| `tests/test_watch_goal_report.py::test_s110_5_a_malformed_goal_report_line_stops_the_watch` | `tests/test_watch_goal_report.py::test_s110_5_a_malformed_goal_report_line_stops_the_watch` |
-| `tests/test_watch_goal_report.py::test_s110_5_a_goal_report_line_missing_a_key_stops_the_watch` | `tests/test_watch_goal_report.py::test_s110_5_a_goal_report_line_missing_a_key_stops_the_watch` |
+| `tests/test_watch_goal_report.py::test_s110_5_a_malformed_goal_report_line_stops_the_watch` | struck: the watch takes the read's typed rows in this process, so no printed line can come out malformed |
+| `tests/test_watch_goal_report.py::test_s110_5_a_goal_report_line_missing_a_key_stops_the_watch` | struck: the watch takes the read's typed rows in this process, so no printed line can come out malformed |
 | `tests/test_watch_goal_report.py::test_s110_5_a_well_formed_line_reads` | `tests/test_watch_goal_report.py::test_s110_5_a_well_formed_line_reads` |
 | `tests/test_watch_goal_report.py::test_s110_6_a_met_and_a_stalled_goal_are_due` | `tests/test_watch_goal_report.py::test_s110_6_a_met_and_a_stalled_goal_are_due` |
 | `tests/test_watch_goal_report.py::test_s110_6_who_is_never_due` | `tests/test_watch_goal_report.py::test_s110_6_who_is_never_due` |
@@ -464,10 +464,10 @@ now, so a title can't start a line of its own
 | `tests/test_watch_goal_states.py::test_s106_26_the_plans_row_lists_every_spec_106_action` | `tests/test_watch_goal_states.py::test_s106_26_the_plans_row_lists_every_spec_106_action` |
 | `tests/test_watch_goal_states.py::test_s106_26_the_watch_knows_every_state_intake_prints` | `tests/test_watch_goal_states.py::test_s106_26_the_watch_knows_every_state_intake_prints` |
 | `tests/test_watch_goal_states.py::test_s106_26_an_outsiders_opportunity_or_plan_starts_no_session` | `tests/test_watch_goal_states.py::test_s106_26_an_outsiders_opportunity_or_plan_starts_no_session` |
-| `tests/test_watch_goal_states.py::test_s106_26_an_opportunity_row_without_its_opener_is_refused` | `tests/test_watch_goal_states.py::test_s106_26_an_opportunity_row_without_its_opener_is_refused` |
-| `tests/test_watch_goal_states.py::test_1743_intake_level_reads_the_autonomy_line_and_its_overdue_plans` | `tests/test_watch_goal_states.py::test_1743_intake_level_reads_the_autonomy_line_and_its_overdue_plans` |
+| `tests/test_watch_goal_states.py::test_s106_26_an_opportunity_row_without_its_opener_is_refused` | struck: the watch takes the read's typed rows in this process, so no printed line can come out malformed |
+| `tests/test_watch_goal_states.py::test_1743_intake_level_reads_the_autonomy_line_and_its_overdue_plans` | struck: the read's typed rows carry the level, so no autonomy line crosses a process to be read or refused |
 | `tests/test_watch_item.py::test_the_fixture_has_a_row_of_each_kind_the_gate_reads` | `tests/test_watch_item.py::test_the_fixture_has_a_row_of_each_kind_the_gate_reads` |
-| `tests/test_watch_item.py::test_1831_an_item_read_of_the_heads_alone_runs_intake_state_with_projects` | `tests/test_watch_item.py::test_1831_an_item_read_of_the_heads_alone_runs_intake_state_with_projects` |
+| `tests/test_watch_item.py::test_1831_an_item_read_of_the_heads_alone_runs_intake_state_with_projects` | `tests/test_watch_item.py::test_1831_without_a_direction_intake_reads_no_plan_and_no_project` |
 | `tests/test_watch_plan_hold.py::test_s098_15_the_plans_row_lists_plan_hold_met_as_an_action` | `tests/test_watch_plan_hold.py::test_s098_15_the_plans_row_lists_plan_hold_met_as_an_action` |
 | `tests/test_watch_plan_hold.py::test_s098_15_a_held_plan_alone_makes_no_plans_row` | `tests/test_watch_plan_hold.py::test_s098_15_a_held_plan_alone_makes_no_plans_row` |
 | `tests/test_watch_plan_hold.py::test_s098_15_shipmill_gate_starts_a_session_for_plan_hold_met` | `tests/test_watch_plan_hold.py::test_s098_15_shipmill_gate_starts_a_session_for_plan_hold_met` |
@@ -475,8 +475,8 @@ now, so a title can't start a line of its own
 | `tests/test_watch_plan_hold.py::test_s098_10_shipmill_gate_starts_no_session_for_a_held_plan` | `tests/test_watch_plan_hold.py::test_s098_10_shipmill_gate_starts_no_session_for_a_held_plan` |
 | `tests/test_watch_plan_hold.py::test_s098_15_a_rechecked_plan_waits_on_the_maintainer_again` | `tests/test_watch_plan_hold.py::test_s098_15_a_rechecked_plan_waits_on_the_maintainer_again` |
 | `tests/test_watch_plans.py::test_s028_13_the_sweeps_plans_row_carries_no_plan_due` | `tests/test_watch_plans.py::test_s028_13_the_sweeps_plans_row_carries_no_plan_due` |
-| `tests/test_watch_plans.py::test_s028_13_the_watch_runs_intake_state_in_the_checkout` | `tests/test_watch_plans.py::test_s028_13_the_watch_runs_intake_state_in_the_checkout` |
-| `tests/test_watch_plans.py::test_s028_18_the_watch_passes_the_role_flags_to_intake_state` | `tests/test_watch_plans.py::test_s028_18_the_watch_passes_the_role_flags_to_intake_state` |
+| `tests/test_watch_plans.py::test_s028_13_the_watch_runs_intake_state_in_the_checkout` | `tests/test_watch_plans.py::test_s028_13_the_watch_has_intake_read_the_checkout` |
+| `tests/test_watch_plans.py::test_s028_18_the_watch_passes_the_role_flags_to_intake_state` | `tests/test_watch_plans.py::test_s028_18_the_watch_has_intake_count_the_role_flags_maintainers` |
 | `tests/test_watch_plans.py::test_s028_13_a_plan_row_names_its_opener` | `tests/test_watch_plans.py::test_s028_13_a_plan_row_names_its_opener` |
 | `tests/test_watch_plans.py::test_s028_14_intake_never_reads_a_goal_plan_issue_as_feedback` | `tests/test_watch_plans.py::test_s028_14_intake_never_reads_a_goal_plan_issue_as_feedback` |
 | `tests/test_watch_plans.py::test_s097_9_intakes_plan_done_row_reads_as_a_plan_line` | `tests/test_watch_plans.py::test_s097_9_intakes_plan_done_row_reads_as_a_plan_line` |
