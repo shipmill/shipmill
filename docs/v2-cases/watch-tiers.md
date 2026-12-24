@@ -1,9 +1,9 @@
 # The watch's tiers 1 to 3: what the lift keeps
 
 Spec 169 slice 18 (#3372) moves the rules of tiers 1 to 3 out of `state/watch.py`: to
-`domain/watch_tiers.py` (incidents, a failed operate, the red default branch, the release bot, the work
-branches, PyPI), `domain/watch_landing.py` (the land window's queue and the open pull requests),
-`domain/watch_expedite.py` and `domain/watch_facts.py`, and their reads to `forge/watch_reads.py`. The three tiers read
+`domain/gate/watch_tiers.py` (incidents, a failed operate, the red default branch, the release bot, the work
+branches, PyPI), `domain/gate/watch_landing.py` (the land window's queue and the open pull requests),
+`domain/gate/watch_expedite.py` and `domain/gate/watch_facts.py`, and their reads to `forge/watch_reads.py`. The three tiers read
 the config once, whole, through `policy.load`. It moves no command, so there is no old test to strike
 
 ## Changed cases
