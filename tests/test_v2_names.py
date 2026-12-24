@@ -93,6 +93,8 @@ def area_of(folder: Path, path: Path) -> tuple[str, str]:
 def declared(root: Path) -> Iterator[Declared]:
     """Every `class` statement at any depth of each module of `<root>/domain`"""
     folder = root / "domain"
+    if not folder.is_dir():
+        raise FileNotFoundError(f"no domain folder at {folder}")
     for path in sorted(folder.rglob("*.py")):
         area, module = area_of(folder, path)
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"), str(path))):
@@ -202,6 +204,13 @@ def test_s170_9_a_stale_repeated_entry_fails(tmp_path: Path) -> None:
         "REPEATED entry (items, Answer) lists the modules ('graph', 'plan_rule'), and items declares it in"
         " ('graph', 'walk')"
     ]
+
+
+def test_s170_9_a_tree_without_domain_fails_rather_than_passing_empty(tmp_path: Path) -> None:
+    """S-170-9: a root with no `domain` folder raises, so a moved or misspelled root can't pass
+    once `REPEATED` is empty (Q-1)"""
+    with pytest.raises(FileNotFoundError, match="domain"):
+        name_faults(tmp_path / "shipmill", ())
 
 
 def test_s170_9_the_same_name_in_two_areas_passes(tmp_path: Path) -> None:
