@@ -165,6 +165,13 @@ CHAIN_REF = re.compile(r"^(?P<repo>[\w.-]+/[\w.-]+)#[1-9]\d*$")
 NAMED_REF = re.compile(r"(?<![\w.-])[\w.-]+/[\w.-]+#[1-9]\d*\b")
 # The alias of a subject in the watch's GraphQL read of the handed subjects (#2085)
 SUBJECT_ALIAS = re.compile(r"h\d+")
+
+# What the watch reads of an intake row's note (D-114, spec 106): the plan's items with
+# another parent, the plan that replaced one, and the issue a note names
+ANOTHER_PARENT = re.compile(r"(?:^|; )another parent: (#[1-9]\d*(?:, #[1-9]\d*)*)(?:; |$)")
+REPLACED_BY = re.compile(r"by #([1-9]\d*)")
+# git cat-file -e's error for a path its ref lacks (LC_ALL=C); any other failure is a failure
+GIT_ABSENT = re.compile(r"^fatal: path '[^']*' (?:does not exist|exists on disk, but not) in '")
 # A checkout's workflow files: one that calls shipmill's operate, one with a schedule, a release caller,
 # and pyproject.toml's [project] table and name
 OPERATE_USES = re.compile(
@@ -295,6 +302,11 @@ REVERTS_PULL = re.compile(r"^\s*Reverts (?:([\w.-]+/[\w.-]+))?#([1-9][0-9]*)\s*$
 SQUASHED_PULL = re.compile(r" \(#([1-9][0-9]*)\)$")
 MERGED_PULL = re.compile(r"^Merge pull request #([1-9][0-9]*) from ")
 NAMED_PULL = re.compile(r"#([1-9][0-9]*)\b")
+
+
+def noted_state(repo: str, number: int) -> re.Pattern[str]:
+    """An item as state triage's note names a hold on it, `owner/repo#N:<state>`, in any case"""
+    return re.compile(rf"(?<![\w.-]){re.escape(repo)}#{number}:", re.IGNORECASE)
 
 
 def path_named(path: str, *, directory: bool) -> re.Pattern[str]:

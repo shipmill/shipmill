@@ -584,7 +584,7 @@ import re
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Any
 
@@ -628,6 +628,7 @@ from shipmill.domain.items.triage_rows import (
     wip_room,
     with_stacks,
 )
+from shipmill.domain.items.triage_shown import Room, TriageRow
 from shipmill.domain.items.triage_text import drop_refused, drop_refused_author
 from shipmill.domain.reference import ItemRef
 from shipmill.forge import gh_call, permission, product_gh, triage_ahead, triage_facts, triage_reads
@@ -651,58 +652,11 @@ STABLE = r"^v?\d+\.\d+\.\d+$"
 """The tags that count as stable releases, unless --stable-tag-regex says otherwise"""
 
 
-@dataclass(frozen=True, slots=True)
-class TriageRow:
-    """One issue as triage reads it: its state with the state's tier, place, holder and step (spec
-    127), and what the state or the issue adds, each null, or false for a flag, where it doesn't
-    apply. An empty list is an answer: `assignees` empty is a hand-off to nobody yet"""
-
-    number: int
-    state: str
-    title: str
-    note: str
-    tier: int | None
-    place: int | None
-    holder: str
-    step: str | None
-    start: Mapping[str, object] | None = None
-    verdict: str | None = None
-    proposal: bool = False
-    grouped: tuple[int, ...] | None = None
-    parked: str | None = None
-    direction: bool = False
-    decided: Mapping[str, object] | None = None
-    parent: str | None = None
-    specs: tuple[str, ...] | None = None
-    assignees: tuple[str, ...] | None = None
-    assign: tuple[str, ...] | None = None
-    teams: tuple[str, ...] | None = None
-    closed: bool = False
-    in_flight: bool = False
-
-    @classmethod
-    def of(cls, row: Mapping[str, Any]) -> TriageRow:
-        """The row of a rule's line; a key no field holds is a TypeError"""
-        given: dict[str, Any] = {k: tuple(v) if isinstance(v, list) else v for k, v in row.items()}
-        return cls(**given)
-
-
 ALWAYS = frozenset(("number", "state", "title", "note", "tier", "place", "holder", "step"))
 """The fields every row has, null or not"""
 
 OPTIONAL = tuple(f.name for f in fields(TriageRow) if f.name not in ALWAYS)
 """The fields a row leaves null, or false, where they don't apply"""
-
-
-@dataclass(frozen=True, slots=True)
-class Room:
-    """With --wip: the limit, how many issues are in progress, the room left, and the issues ready to
-    start in the order to start them"""
-
-    wip: int
-    in_progress: int
-    room: int
-    ready: tuple[int, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -731,7 +685,7 @@ class Asked:
 
     repo: str
     setup: Setup
-    stable: re.Pattern[str]
+    stable: re.Pattern[str] = field(default_factory=lambda: re.compile(STABLE))
     roles: tuple[str, ...] = ()
     hold_label: str = "release-blocker"
     incident_label: str = closed_rules.INCIDENT_LABEL

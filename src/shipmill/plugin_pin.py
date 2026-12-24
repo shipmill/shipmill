@@ -1,7 +1,7 @@
 """How this shipmill names itself and runs its moved scripts (#3132): the plugin's pin, the CLI a
 skill script runs, a moved script's child command, the command a writing gh call starts with, and gh_call.py's logic.
 
-Moved out of the watch script (`shipmill.state.watch`), which re-exports them, so a reader that
+Moved out of the watch (#3132; `shipmill.state.watch` re-exports them for the scripts), so a reader that
 needs one of them, as `items show`'s verdict key (spec 159), runs without importing the watch.
 """
 

@@ -33,7 +33,7 @@ from shipmill.gate import (
 from shipmill.gitrepo import Git
 from shipmill.plugin import GateCli
 from shipmill.refused import Refusal, records
-from shipmill.script_commands import child_failure
+from shipmill.script_commands import child_failure, watched
 from shipmill.status import (
     CHECK_FAILURES,
     Check,
@@ -122,11 +122,12 @@ class Section:
 
 
 def read_section(repo: str, workspace: Path, section: str, run: StateRunner, *, wide: bool) -> Section:
-    proc = run(host_command(repo, workspace, section, wide=wide))
+    ran = run(host_command(repo, workspace, section, wide=wide))
+    proc = watched(ran)
     if state_failed(proc):
         said = child_failure(proc).splitlines()
         error = said[-1] if said else "no error printed"
-        raise ReleaseError(f"watch_state.py --host {section} failed (exit {proc.returncode}): {error}")
+        raise ReleaseError(f"watch_state.py --host {section} failed (exit {ran.returncode}): {error}")
     return Section(parse_rows(proc.stdout), proc.returncode)
 
 

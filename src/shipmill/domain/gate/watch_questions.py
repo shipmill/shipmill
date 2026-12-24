@@ -1,12 +1,11 @@
 """Spec 169 slice 19 (S-169-30): the watch's rows of the questions shipmill asks a repo's maintainer on
 an issue of its own: a config upgrade (spec 014) and a missing or refused direction (spec 034). Lifted
-from `state/watch.py`, which imports each name back. The rules `state/triage.py` still holds, whether a
+from `state/watch.py`. The rules `state/triage.py` still holds, whether a
 question waits and whether an issue is the direction's, come in from the caller.
 """
 
 import datetime as dt
-import json
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -17,6 +16,7 @@ from shipmill.domain.gate.watch_row import WatchRow, made
 from shipmill.domain.gate.watch_tiers import skill_fix
 from shipmill.domain.items import item_rules, triage_text
 from shipmill.domain.items.label import HOLD
+from shipmill.domain.items.triage_shown import TriageRow
 
 DIRECTION = Path("docs/product.md")  # the product's direction (spec 024), whose goals a plan serves
 # a config upgrade's issue (spec 014): triage_state.py's label and upgrade pair, one definition
@@ -150,15 +150,10 @@ def direction_numbers(found: list[dict[str, Any]], bot_login: str | None, questi
     return frozenset(int(issue["number"]) for issue in found if is_direction(issue, bot_login, question))
 
 
-def triage_directions(triage: str) -> frozenset[int]:
-    """The open direction issues triage_state.py marks on its --json lines ("direction": true),
-    read from the one triage run, so keeping them out of the issue rows costs no gh call"""
-    found = set()
-    for line in triage.splitlines():
-        row = json.loads(line)
-        if row.get("direction") is True:
-            found.add(int(row["number"]))
-    return frozenset(found)
+def triage_directions(issues: Sequence[TriageRow]) -> frozenset[int]:
+    """The open direction issues state triage marks, read from the one triage run, so keeping them out
+    of the issue rows costs no gh call"""
+    return frozenset(issue.number for issue in issues if issue.direction)
 
 
 @dataclass(frozen=True)

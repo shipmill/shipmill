@@ -1,7 +1,7 @@
 """Spec 169 slice 19 (S-169-30): the watch's rows of what the gate waits for on this host: a hand
 marked idle or unchanged since (specs 061 and 092), a credential's or the host's pause (specs 089, 095 and
-100), a hand in backoff, and a session that never reached GitHub. Lifted from `state/watch.py`, which
-imports each name back. `store.watch_host` reads the gate's files and `forge.watch_reads` the subjects.
+100), a hand in backoff, and a session that never reached GitHub. Lifted from `state/watch.py`.
+`store.watch_host` reads the gate's files and `forge.watch_reads` the subjects.
 """
 
 import datetime as dt

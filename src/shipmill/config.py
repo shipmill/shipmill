@@ -76,7 +76,7 @@ def branch_in(text: str, where: str) -> str | None:
 
 
 # -- the watch's reader (#3115): the environments, the autonomy levels, [agents], and [product]
-# home and repos as shipmill.state.watch reads them, moved here as they were, so a reader such
+# home and repos as the scripts not moved yet read them, so a reader such
 # as `items show` reads them without importing the watch. Its refusals are Refused, the watch's
 # exit 2, as before; watch re-exports every name for its own callers
 

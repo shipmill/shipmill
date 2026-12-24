@@ -1,6 +1,6 @@
 """Spec 169 slice 18 (S-169-29): the watch's tier 3: the land window's queue (spec 056), and where each
 open pull request is placed: waiting on a decision, with a person, in the queue, to merge, or ready for
-the landing session. Lifted from `state/watch.py`, which imports each name back; `placed`, `pull_rows`
+the landing session. Lifted from `state/watch.py`; `placed`, `pull_rows`
 and `shared_rows` are its `intake`, cut so that tier 3 needs no triage read. The comments, the held-on
 items' states and the two reply rules `state/triage.py` still holds come in from the caller.
 """

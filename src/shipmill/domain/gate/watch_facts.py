@@ -1,6 +1,6 @@
 """Spec 169 slice 18 (S-169-29): what the watch's tiers 1 to 3 are read from: a workflow's run, a
 version tag, an issue, and `Known`, what the gate's change check read already. Lifted from
-`state/watch.py`, which imports each name back. `WatchRefused` is their refusal of an answer of
+`state/watch.py`. `WatchRefused` is their refusal of an answer of
 another shape, which the watch reports as `error: <message>` and exits 2 on.
 """
 
@@ -8,6 +8,7 @@ import datetime as dt
 from dataclasses import dataclass
 from typing import Any
 
+from shipmill.domain import author
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import REF
 
@@ -41,6 +42,20 @@ class Issue:
     closing_prs: tuple[int, ...]  # pull requests linked to close it
     closed: dt.datetime | None = None
     state_reason: str | None = None  # a closed issue's: COMPLETED, NOT_PLANNED, or DUPLICATE
+
+
+def trusted_row(association: object, login: object) -> bool:
+    """D-16 as D-223 refines it, for a row's or an issue's association and its author's login:
+    an OWNER, MEMBER or COLLABORATOR, or a person with write access where it reads NONE or
+    CONTRIBUTOR to the token that read it (the --bot-login is each caller's own rule)"""
+    if not isinstance(association, str):
+        return False
+    return author.trusted(association, login if isinstance(login, str) else None)
+
+
+def by_bot(login: str | None, bot_login: str | None) -> bool:
+    """Whether the --bot-login wrote it; logins compare in any case"""
+    return bot_login is not None and login is not None and login.lower() == bot_login.lower()
 
 
 def parse_time(text: str) -> dt.datetime:

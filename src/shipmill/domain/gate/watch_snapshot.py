@@ -4,13 +4,12 @@ file and asks the forge whether anything moved since.
 """
 
 import datetime as dt
-import json
 from dataclasses import dataclass
 from typing import Any
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.start_record import parse_start
-from shipmill.domain.gate.watch_row import ACTION, FIXED, HELD_ISSUES, ISSUES, row_text
+from shipmill.domain.gate.watch_row import ACTION, FIXED, HELD_ISSUES, ISSUES
 from shipmill.domain.gate.watch_tiers import LEAD
 
 SNAPSHOT_FRESH = dt.timedelta(minutes=15)  # a snapshot this old or older is read again
@@ -33,13 +32,10 @@ class Snapshot:
     tiers: tuple[int, ...]
     rows: tuple[dict[str, Any], ...]
 
-    def printed(self, as_json: bool) -> list[str]:
-        """Its rows as --json or the table prints them, incidents and holds first as ordered() puts them"""
+    def ordered(self) -> tuple[dict[str, Any], ...]:
+        """Its rows as the report prints them, incidents and holds first"""
         lead = len(LEAD)
-        shown = sorted(self.rows, key=lambda r: LEAD.index(r["state"]) if r["state"] in LEAD else lead)
-        if as_json:
-            return [json.dumps(r, sort_keys=True) for r in shown]
-        return [row_text(r["state"], r["subject"], r["detail"], r["fix"]) for r in shown]
+        return tuple(sorted(self.rows, key=lambda r: LEAD.index(r["state"]) if r["state"] in LEAD else lead))
 
     @property
     def action(self) -> bool:

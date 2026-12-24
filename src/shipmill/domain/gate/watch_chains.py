@@ -3,8 +3,7 @@
 `state/watch.py`, which runs the walk and gives `program`, the script a fix names.
 """
 
-import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -14,19 +13,15 @@ from shipmill.domain.gate.watch_landing import CONFIG
 from shipmill.domain.gate.watch_row import WatchRow, made
 from shipmill.domain.gate.watch_tiers import skill_fix
 from shipmill.domain.grammar import CHAIN_REF, LISTED_NUMBER, NAMED_REF
+from shipmill.domain.items.triage_shown import TriageRow
 
 NOT_CHAIN_STARTS = frozenset({"SUSPECT_CLOSE", "VERIFY_CLOSED", "DECLINE_RECHECK", "UNTRUSTED"})
 
 
-def chain_starts(repo: str, triage: str) -> list[str]:
-    """The repo's open issues, as owner/repo#N, from triage_state.py's --json lines; none it
-    reads as UNTRUSTED, whose holds an outsider wrote, and no closed one (a
-    closed VETOED issue's line says "closed": true)"""
-    numbers = set()
-    for line in triage.splitlines():
-        row = json.loads(line)
-        if row["state"] not in NOT_CHAIN_STARTS and row.get("closed") is not True:
-            numbers.add(int(row["number"]))
+def chain_starts(repo: str, issues: Sequence[TriageRow]) -> list[str]:
+    """The repo's open issues, as owner/repo#N, from state triage's rows; none it reads as UNTRUSTED,
+    whose holds an outsider wrote, and no closed one (a closed VETOED issue)"""
+    numbers = {issue.number for issue in issues if issue.state not in NOT_CHAIN_STARTS and not issue.closed}
     return [f"{repo}#{n}" for n in sorted(numbers)]
 
 

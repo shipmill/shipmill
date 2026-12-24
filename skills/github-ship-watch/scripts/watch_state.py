@@ -1,11 +1,8 @@
-"""Report what a repo's issue-to-release pipeline still owes: its logic is the package's
-shipmill.state.watch (src/shipmill/state/watch.py, spec 148, S-148-7), whose docstring defines
-each row.
+"""What a repo's issue-to-release pipeline needs now: `shipmill state watch`, run with this script's arguments
+(spec 169). Its `--help` is the usage.
 
-This file keeps the guard and the shim alone. A skill script that loads it by path, registered as
-`shipmill_watch_state`, gets the package module's names, private ones too, as the same objects;
-a rebinding through it is the package module's. Run as a program, or as `shipmill state watch`,
-it calls that module's main. Python 3.10, standard library only.
+This file keeps the guard and the command alone, and holds no name to read. Python 3.10, standard
+library only.
 """
 
 from __future__ import annotations
@@ -18,4 +15,4 @@ if str(Path(__file__).resolve().parents[2]) not in sys.path:  # the skills folde
 import _shipmill_guard
 
 _shipmill_guard.check(__file__, ("state", "watch"), __name__ == "__main__")  # spec 148
-_shipmill_guard.shim(globals(), "shipmill.state.watch")
+_shipmill_guard.command(globals(), ("state", "watch"))
