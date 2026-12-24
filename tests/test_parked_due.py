@@ -200,7 +200,7 @@ def tier_6(tmp_path: Path, agents: str, nodes: list[dict[str, Any]]) -> tuple[in
     work, _ = origin(tmp_path, {"docs/specs/README.md": "status: approved\n"})
     (work / ".github").mkdir()
     (work / ".github" / "shipmill.toml").write_text(
-        f'name = "demo"\nmode = "off"\n[agents]\n{agents}', encoding="utf-8"
+        f'name = "demo"\nmode = "off"\n[agents]\nprompt = "/t"\n{agents}', encoding="utf-8"
     )
     fakes = tmp_path / "fakes"
     fakes.mkdir()
