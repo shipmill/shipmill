@@ -1406,16 +1406,20 @@ def held(
     (item_rules.self_found): those the App filed on or after `[agents] self_found_held_since`,
     whose `+1` reactions and what they block are read in a query of their own, as the triage read
     reads them, and whose accepted work Settings.work reads; none without the key. With ``only``,
-    of those issues alone (a take's check). The least recently updated first"""
+    of those issues alone (a take's check). One an open pull request closes is no held one: the
+    triage read reads it as having its pull request, not held (S-165-3 keeps that state). The
+    least recently updated first"""
     since = settings.self_found_since
     if since is None:
         return []
     wanted = None if only is None else set(only)
+    pulled = {r for p in pool.pulls() for r in p.closes}
     candidates = [
         i
         for i in pool.issues()
         if i.ref.repo == settings.home
         and (wanted is None or i.ref in wanted)
+        and i.ref not in pulled
         and triage.same_login(i.author, bot)
         and i.created.astimezone(dt.UTC).date() >= since
     ]

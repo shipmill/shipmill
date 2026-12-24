@@ -13,7 +13,7 @@ from typing import Any
 from shipmill import pool
 from shipmill.agent_marker import marked
 from shipmill.operations import Refused
-from tests.test_pool import NOW, RECORD, REPO, Forge, Hub, codes, gnode, reader, settings
+from tests.test_pool import NOW, RECORD, REPO, Forge, Hub, codes, gnode, pnode, reader, settings
 
 SINCE = dt.date(2026, 10, 1)
 CREATED = "2026-10-02T00:00:00Z"
@@ -103,6 +103,23 @@ def test_s165_9_without_the_key_held_is_empty_and_nothing_is_proposed() -> None:
     forge = HeldForge([found(100, 90)])
     result = review(forge, Hub(forge), settings())
     assert result["held"] == [] and result["proposals"] == [] and "accepted" not in forge.calls
+
+
+def test_s165_9_one_an_open_pull_request_closes_is_not_held_and_its_take_refuses() -> None:
+    forge = HeldForge([found(100, 45)])
+    hub = Hub(forge)
+    pid = review(forge, hub)["proposals"][0]["id"]
+    forge.pulls[7] = pnode(7, "Fixes #100", closes=(100,))  # the triage read reads #100 as having its pull
+    forge.later(60)
+    hub.writes.clear()
+    try:
+        pool.take(dataclasses.replace(held_settings(), now=forge.clock), reader(forge), hub, pid, False)
+    except Refused as exc:
+        assert codes(exc) == ["PROPOSAL_STALE"] and hub.writes == []
+    else:
+        raise AssertionError("an issue an open pull request closes was closed as not planned")
+    result = review(forge, hub)
+    assert result["held"] == [] and stale_ids(result) == []
 
 
 def test_s165_9_held_stale_shares_the_caps_so_the_record_never_holds_more_than_thirty() -> None:
