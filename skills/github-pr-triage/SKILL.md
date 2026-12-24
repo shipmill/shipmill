@@ -91,6 +91,8 @@ A reviewer's report is a claim. For each fix commit, read the diff yourself (`gi
 - Does it change behavior beyond that? Name any change in the PR body (for example, a retry window going from 1 s to 2 s).
 - Is it a cleanup rather than a fix? Offer it as optional.
 
+Each reviewer's report ends with a "Found, not done" section: the problems it noticed outside what the PR changes, or real ones that don't block and that it left. Give each line exactly one outcome: a link to the open issue that already covers it, a new issue, or dropped with a one-line reason in the pass's report. The reviewer that found it never files it, so parallel reviewers don't open duplicates. A report without the section is asked for again (SendMessage to the same agent); no code refuses it.
+
 A PR that departs from a settled decision (`D-n`) without a superseding entry the user approved is held, not merged: the departure is the user's call (hard rule 3). When the user answers a held PR's question in a way that sets a rule for later work, record it with `decisions.py add` in a docs PR, or in an open one that already edits the log (see github-issue-triage's [design-gate.md](../github-issue-triage/references/design-gate.md#recording-a-decision)). When two PRs in a landing batch both add an entry, the second's ids collide: renumber it after the first merges and rerun `decisions.py check`.
 
 Verdicts: **MERGE**, **MERGE AFTER SMALL FIX**, or **REFUSE** (with the reason, and what would change the verdict). Security findings, such as secrets reaching envelopes, logs, or another caller's output, rank first in the report.
