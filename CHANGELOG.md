@@ -7,6 +7,16 @@ bot.
 
 ## [Unreleased]
 
+## [0.396.0] - 2026-12-24
+
+### Added
+
+- CLI: `shipmill spec adopt <PR> [--dry-run]` names the feature issue of a spec pull request the App opened before the `item spec_for=` pair existed. It checks the pull request, its spec and the issue, then writes the pair into the body, so the thread, the approval and the reviews stay (#3441)
+
+### Fixed
+
+- Merge gate: `SPEC_NO_ISSUE` on shipmill's own pull request body names `shipmill spec adopt`, not `readings record`, which always refuses that body, so an approved spec pull request from before the pair can land (#3441)
+
 ## [0.395.0] - 2026-12-24
 
 ### Changed
@@ -5769,7 +5779,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.395.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.396.0...HEAD
+[0.396.0]: https://github.com/shipmill/shipmill/compare/v0.395.0...v0.396.0
 [0.395.0]: https://github.com/shipmill/shipmill/compare/v0.394.0...v0.395.0
 [0.394.0]: https://github.com/shipmill/shipmill/compare/v0.393.0...v0.394.0
 [0.393.0]: https://github.com/shipmill/shipmill/compare/v0.392.0...v0.393.0
