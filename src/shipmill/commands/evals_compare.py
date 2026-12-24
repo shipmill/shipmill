@@ -10,9 +10,9 @@ from pathlib import Path
 
 from shipmill import ops
 from shipmill.commands import arguments
+from shipmill.commands._evals.run import failing, parse, run_passed
+from shipmill.commands._evals.suite import CasePath
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.eval_run import failing, parse, run_passed
-from shipmill.domain.eval_suite import CasePath
 
 NAME = "evals compare"
 HELP = "a pull request's eval run judged against the default branch's (spec 025)"

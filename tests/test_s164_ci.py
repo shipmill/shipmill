@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from shipmill.domain.eval_suite import Yaml
+from shipmill.commands._evals.suite import Yaml
 from shipmill.merge_checks import Kind, coverage, read
 from shipmill.workflows import jobs
 

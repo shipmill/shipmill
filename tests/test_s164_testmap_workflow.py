@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from shipmill.domain.eval_suite import Yaml
+from shipmill.commands._evals.suite import Yaml
 
 from . import testmap
 from .testmap import FORMAT, MAP, CombineError, built, combine, main

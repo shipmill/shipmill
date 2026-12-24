@@ -20,8 +20,7 @@ from pathlib import Path, PurePosixPath
 
 from shipmill import ops, policy
 from shipmill.commands import arguments
-from shipmill.domain.errors import ShipmillError
-from shipmill.domain.eval_suite import (
+from shipmill.commands._evals.suite import (
     CASE,
     DETERMINISTIC,
     GRADERS,
@@ -35,6 +34,7 @@ from shipmill.domain.eval_suite import (
     is_sha,
     settings,
 )
+from shipmill.domain.errors import ShipmillError
 
 NAME = "evals check"
 HELP = "whether the agents' eval suite, evals/, is well formed, without a model (spec 025)"

@@ -19,11 +19,11 @@ from pathlib import Path, PurePosixPath
 
 from shipmill import ops
 from shipmill.commands import arguments
+from shipmill.commands._evals.run import Fail, failing, parse, run_passed
+from shipmill.commands._evals.suite import CasePath, Settings, Unread
 from shipmill.commands.evals_check import CaseFolder
 from shipmill.commands.evals_compare import ResultFile
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.eval_run import Fail, failing, parse, run_passed
-from shipmill.domain.eval_suite import CasePath, Settings, Unread
 
 NAME = "evals explain"
 HELP = "why each case of an eval run did not pass, as Markdown, with no model call (D-72)"

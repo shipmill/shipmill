@@ -15,8 +15,8 @@ from types import FrameType
 
 from shipmill import ops
 from shipmill.commands import arguments
+from shipmill.commands._history.chart import Gate, Window, svg
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.gate_chart import Gate, Window, svg
 from shipmill.domain.gate_history import AtOnce, Entry, TimedWait, entry_of, history, waits_report
 from shipmill.domain.gate_records import SessionEnd, TickLine
 from shipmill.domain.grammar import DATE, SPAN

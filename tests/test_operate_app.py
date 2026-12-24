@@ -21,7 +21,7 @@ from typing import Any
 import pytest
 
 from shipmill.cli import DISPATCH_TOKEN, PROPOSAL_TOKEN, _app_gh
-from shipmill.domain.eval_suite import Yaml
+from shipmill.commands._evals.suite import Yaml
 from shipmill.github import GhCli
 
 ROOT = Path(__file__).resolve().parents[1]

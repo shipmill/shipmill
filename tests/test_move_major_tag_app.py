@@ -22,7 +22,7 @@ import pytest
 
 from shipmill.app import Access, Narrowing, Permission
 from shipmill.cli import _parser
-from shipmill.domain.eval_suite import Yaml
+from shipmill.commands._evals.suite import Yaml
 from shipmill.landing import land_environment
 
 ROOT = Path(__file__).resolve().parents[1]

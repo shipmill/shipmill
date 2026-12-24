@@ -15,14 +15,15 @@ import pytest
 
 from shipmill import history, triage_states
 from shipmill.commands import states
+from shipmill.commands._states import counts as state_counts
 from shipmill.deprecations_report import RepoName
-from shipmill.domain import state_counts
 from shipmill.errors import ReleaseError
 from shipmill.gate import state_dir
 from shipmill.gitrepo import Git
 from shipmill.launchd import label
 from shipmill.present import plain
 from shipmill.snapshot import SNAPSHOT
+from shipmill.views import states as states_view
 from shipmill.views.states import lines
 from shipmill.walk import TIERS
 
@@ -156,8 +157,8 @@ def test_s129_2_a_watch_row_that_hands_a_triage_state_counts_in_that_states_row(
 def test_s129_2_a_kind_that_fell_to_tier_6_unplaced_gets_its_own_row(tmp_path: Path) -> None:
     state = gate(tmp_path, [line(at(10), "LAUNCH", "s1", "SOMETHING_NEW #3", (3,))])
     found = report([(REPO, state)])
-    names = state_counts.names(found.sources)
-    assert names[-1] == "SOMETHING_NEW" and names[: len(state_counts.triage_rows())] == state_counts.triage_rows()
+    names = states_view.names(found.sources)
+    assert names[-1] == "SOMETHING_NEW" and names[: len(states_view.triage_rows())] == states_view.triage_rows()
     assert counted(state)["SOMETHING_NEW"] == state_counts.Tally(hands=1, subjects=1)
 
 
@@ -166,7 +167,7 @@ def test_s129_2_a_hand_of_a_state_no_tier_names_shares_the_row_its_reads_have(tm
     state = gate(
         tmp_path, [line(at(10), "LAUNCH", "s1", "ISSUES RETIRED_STATE romamo/demo", states={"RETIRED_STATE": 2})]
     )
-    names = state_counts.names(report([(REPO, state)]).sources)
+    names = states_view.names(report([(REPO, state)]).sources)
     assert names.count("RETIRED_STATE") == 1 and "ISSUES RETIRED_STATE" not in names
     assert counted(state)["RETIRED_STATE"] == state_counts.Tally(hands=1, no_subjects=1, reads=1, peak=2)
 
@@ -348,7 +349,7 @@ def test_s129_8_the_table_has_a_row_for_every_triage_state_and_tier_6_kind_zero_
     assert set(shown) >= {k.removeprefix("ISSUES ") for k in TIERS[6]}
     assert len(shown) == len(set(shown))
     kinds = [k.removeprefix("ISSUES ") for k in TIERS[6]]
-    assert tuple(k for k in kinds if k not in names) == state_counts.UNSTATED  # the walk's own list
+    assert tuple(k for k in kinds if k not in names) == states_view.UNSTATED  # the walk's own list
     [unsplit] = [row for row in table[1:] if row.startswith("SPEC_UNSPLIT ")]
     assert unsplit.split()[1:] == ["0", "0", "0", "0", "0", "-"]
 

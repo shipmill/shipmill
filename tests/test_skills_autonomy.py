@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from shipmill.autonomy import EnvironmentName, Hold
-from shipmill.domain.eval_suite import Yaml
+from shipmill.commands._evals.suite import Yaml
 from shipmill.policy import Policy
 
 ROOT = Path(__file__).resolve().parents[1]

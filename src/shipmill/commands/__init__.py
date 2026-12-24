@@ -7,7 +7,10 @@ holds:
 - `run(argv)`: parses the arguments with `arguments` and returns `read`'s result
 
 It prints nothing: the runner, `commands.entry`, finds the result's view and prints it. `MOVED`
-is read from the files' names, so adding a command edits no table"""
+is read from the names of the folder's own files, so adding a command edits no table.
+
+A command's own pure logic lives in a helper package `commands/_<owner>/` (spec 170 section 3,
+D-226 (3)), such as `commands/_history/` for `history`: a subpackage, so `MOVED` never reads it"""
 
 import argparse
 from collections.abc import Iterable, Mapping, Sequence
