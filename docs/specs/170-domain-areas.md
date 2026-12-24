@@ -286,4 +286,8 @@ recommendation is what the spec states above.
 
 ## Issues
 
+- shipmill/shipmill#3452: S-170-5, S-170-6, S-170-7
+- shipmill/shipmill#3453: S-170-1, S-170-2, S-170-3, S-170-4, S-170-8
+- shipmill/shipmill#3454: S-170-9
+
 ## Verification
