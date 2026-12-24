@@ -160,6 +160,7 @@ from types import ModuleType
 from typing import Any, Protocol, TypeVar
 
 from shipmill import plan_marks, question_family
+from shipmill.domain import ShipmillError, item_text
 from shipmill.script_commands import SCRIPT, STATE, child, child_failure
 from shipmill.scripts import gh_call as _gh_call
 from shipmill.scripts import pr_gate
@@ -435,6 +436,15 @@ def decoded(text: str, what: str) -> object:
         return json.loads(text)
     except json.JSONDecodeError:
         raise Unreadable(what, f"error: {what} printed {text[:200]!r}, not JSON") from None
+
+
+def printed_time(text: str, what: str) -> dt.datetime:
+    """A time a script printed; Unreadable when it isn't ISO 8601 with a timezone (#3446): the
+    triage read's own timestamp would exit 2 and stop every repo's report"""
+    try:
+        return item_text.timestamp(text)
+    except ShipmillError:
+        raise Unreadable(what, f"error: {what} printed a time that isn't ISO 8601: {text[:200]!r}") from None
 
 
 def watch_rows(repo: str, out: str) -> list[Row]:
@@ -759,7 +769,7 @@ def person_items(text: str, repo: str, login: str) -> dict[int, dt.datetime]:
         since = WITH_PERSON_SINCE.search(str(line.get("note") or ""))
         if since is None:
             raise Unreadable(what, f"error: {what} printed a WITH_PERSON line without its since: {line!r}")
-        found[number_of(line, what)] = WS.TRIAGE.timestamp(since.group(1))
+        found[number_of(line, what)] = printed_time(since.group(1), what)
     return found
 
 
@@ -816,7 +826,7 @@ def plan_holds_met(text: str, repo: str) -> dict[int, dt.datetime]:
             continue
         if not isinstance(met_at, str):
             raise Unreadable(what, f"error: {what} printed a plan whose hold's met_at is no time: {line!r}")
-        found[number_of(line, what)] = WS.TRIAGE.timestamp(met_at)
+        found[number_of(line, what)] = printed_time(met_at, what)
     return found
 
 

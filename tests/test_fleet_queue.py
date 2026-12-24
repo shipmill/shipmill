@@ -1018,6 +1018,34 @@ def test_3446_a_repo_whose_check_prints_what_fleet_cant_read_is_one_repo_error_l
     assert any(runs(c, "watch_state.py", "o/t") for c in fake.calls)  # the repo after it is still read
 
 
+@pytest.mark.parametrize(
+    ("step", "line", "error"),
+    [
+        (
+            "triage_state.py",
+            person(7, "WITH_PERSON", ["maint"], "soon"),
+            "triage_state.py: error: triage_state.py for o/s printed a time that isn't ISO 8601: 'soon'",
+        ),
+        (
+            "intake_state.py",
+            {**intake_line(9, "PLAN_OPEN", "plan"), "hold": {"until": "release", "met_at": "soon"}},
+            "intake_state.py: error: intake_state.py for o/s printed a time that isn't ISO 8601: 'soon'",
+        ),
+    ],
+)
+def test_3446_a_time_a_repos_check_prints_that_fleet_cant_read_is_its_repo_error_line(
+    fl: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str], step: str, line: dict[str, Any], error: str
+) -> None:
+    path = tmp_path / "fleet.toml"
+    path.write_text(THREE, encoding="utf-8")
+    fake = garbled_fake(step, json.dumps(line) + "\n")
+    code = fl.main(["queue", "--fleet", str(path), "--bot-login", BOT], runner=fake, clock=lambda: NOW)
+    lines = capsys.readouterr().out.splitlines()
+    assert code == 2
+    assert [line.split()[:2] for line in lines[:2]] == [["o/r", "QUESTION"], ["o/t", "QUESTION"]]
+    assert len(lines) == 3 and lines[2].startswith(f"o/s REPO_ERROR {error}")
+
+
 def test_3446_a_repo_whose_check_prints_what_fleet_cant_read_is_its_repo_error_in_the_overview(
     fl: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
