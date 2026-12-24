@@ -12,6 +12,7 @@ from shipmill.domain.gate.watch_facts import WatchRefused, by_bot, trusted_row
 from shipmill.domain.gate.watch_row import WatchRow, made
 from shipmill.domain.gate.watch_tiers import skill_fix
 from shipmill.domain.grammar import ANOTHER_PARENT, DATE, REPLACED_BY, TITLE_NOISE
+from shipmill.domain.items.intake_answers import GOAL_ASKED
 from shipmill.domain.items.intake_shown import GoalReportShown, GoalStateShown, HeadShown, IntakeRow, PlanShown
 
 # state intake's plan states that need a session, in its order
@@ -110,7 +111,8 @@ def replaced_by(plan: PlanShown) -> int:
 def plans_rows(shown: IntakeShown, repo: str, bot_login: str | None = None, trusted_only: bool = False) -> Plans:
     """PLANS: each plan state that needs a session (PLAN_ACTION) with its goals (G-n) and plan issues
     (#N), then spec 106's (S-106-26): GOAL_OVERDUE with its goals, GOAL_PROPOSAL_DUE and NEEDS_GOAL with
-    their opportunities, and PROJECT_START_DUE, PROJECT_IDLE, and PROJECT_STOP_DUE with their heads. With
+    their opportunities (one whose goal question waits on the maintainer is in none, #3170), and
+    PROJECT_START_DUE, PROJECT_IDLE, and PROJECT_STOP_DUE with their heads. With
     trusted_only, an open plan issue the --bot-login didn't open is in none and in untrusted instead
     (D-16): an unattended session never starts for it. A goal's row (no-work, or a request state intake
     read from a trusted author only) is the direction's, as a goal's state is; an opportunity carries the
@@ -128,6 +130,8 @@ def plans_rows(shown: IntakeShown, repo: str, bot_login: str | None = None, trus
             continue
         if trusted_only and not opener_trusted(row, bot_login):
             untrusted.add(row.number)  # D-16: an outsider's accepted opportunity starts no session
+        elif row.state == "NEEDS_GOAL" and row.note.startswith(GOAL_ASKED):
+            continue  # #3170: its question waits on the maintainer, and `queue` lists it
         else:
             add(row.state, f"#{row.number}")
     for plan in shown.plans:

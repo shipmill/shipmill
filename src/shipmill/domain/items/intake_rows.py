@@ -12,7 +12,15 @@ from typing import Any
 from shipmill.domain.grammar import REASON_NON_GOAL
 from shipmill.domain.items import item_marks, item_text, label_registry, plan_rule
 from shipmill.domain.items.goal_state_rows import GOAL_PROPOSAL_LABEL
-from shipmill.domain.items.intake_answers import NEW_GOAL, accept_goal, accept_named, decline_reason, served_goals
+from shipmill.domain.items.intake_answers import (
+    GOAL_ASKED,
+    NEW_GOAL,
+    accept_goal,
+    accept_named,
+    decline_reason,
+    goal_asked,
+    served_goals,
+)
 from shipmill.domain.items.intake_text import (
     filed_item,
     labels,
@@ -307,7 +315,8 @@ def opportunity_goals(
     measure's plan request (#2324, D-152); for `accept new goal`, GOAL_PROPOSAL_DUE until the
     App's open `goal-proposal` issue is its sub-issue parent, then GOAL_PROPOSED; NEEDS_GOAL for
     no goal, a measure only its `Serves:` line names, or a goal of no kind, met, dropped, or not
-    listed. Any other opportunity reads as before.
+    listed, its note opening with GOAL_ASKED while its question waits (goal_asked, #3170). Any
+    other opportunity reads as before.
     S-106-32: one that would read ACCEPTED_INTO but is a started head (heads, the started heads'
     numbers, called at most once and only for such an opportunity) reads ACCEPTED, noted
     STARTED_NOTE, until triage's newer verdict reads it HANDED_OFF"""
@@ -350,7 +359,10 @@ def opportunity_goals(
                 why = f"{goal} is a measure no accept names"
             else:
                 why = f"{goal} is no goal still open"
-            item = replace(item, state="NEEDS_GOAL", note=f"{why}: answer `accept G-<n>` or `accept new goal`")
+            note = f"{why}: answer `accept G-<n>` or `accept new goal`"
+            if goal_asked(issue, bot_login, read.at):
+                note = f"{GOAL_ASKED}; {note}"
+            item = replace(item, state="NEEDS_GOAL", note=note)
         rows.append(item)
     return rows
 
