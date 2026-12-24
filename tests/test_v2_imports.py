@@ -356,7 +356,6 @@ RE_ALLOWED: tuple[tuple[str, str], ...] = (
     ("shipmill.commands.state_triage", "the pattern `--stable-tag-regex` gives"),
     ("shipmill.commands.state_intake", "the pattern `--stable-tag-regex` gives"),
     ("shipmill.commands._script_fleet.waiting", "the watch's and the triage read's own printed details (S-069-1)"),
-    ("shipmill.commands._script_fleet.waiting", "the watch's and the triage read's own printed details (S-069-1)"),
     ("shipmill.forge.pinned_cli", "uv's error for a version its index doesn't list (#597)"),
     ("shipmill.commands.evals_explain", "the eval runner's and its graders' error texts"),
     ("shipmill.domain.release.version", "version strings (spec 166 section 3)"),
