@@ -1759,7 +1759,8 @@ def hold_edit_by_operation(
             Code.SPEC_FOR_BY_OPERATION,
             f"{edit.what} is refused: it writes an `item spec_for=` pair the body doesn't open with, which names the "
             f"issue a spec pull request is for, and `{cli} spec open` writes it, after checking the spec and the "
-            "issue (spec 053), never by hand",
+            "issue (spec 053), never by hand; into a pull request the App opened before the pair, "
+            f"`{cli} spec adopt <PR>` writes it",
             f"{cli} spec open docs/specs/NNN-<slug>.md --issue <n>",
         )
     if (

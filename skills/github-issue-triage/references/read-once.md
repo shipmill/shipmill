@@ -80,4 +80,4 @@ The keys, each optional:
 - `evidence=#N,#M`: the requests an opportunity's Evidence section links
 - `repairs=<run URL>`: the failed run a pull request repairs ([ci-failures.md](../../github-pr-triage/references/ci-failures.md))
 
-`builds` and `spec_for` are written by commands: `specs.py split` prints a build issue's body with its pair, and `shipmill spec open` writes the spec pull request's, so `shipmill marker render` and `shipmill gh` refuse `spec_for` by hand (`SPEC_FOR_BY_OPERATION`). The table above is for a person's body, which carries no pair.
+`builds` and `spec_for` are written by commands: `specs.py split` prints a build issue's body with its pair, and `shipmill spec open` writes the spec pull request's (`shipmill spec adopt <PR>` writes it into one the App opened before the pair), so `shipmill marker render` and `shipmill gh` refuse `spec_for` by hand (`SPEC_FOR_BY_OPERATION`). The table above is for a person's body, which carries no pair.

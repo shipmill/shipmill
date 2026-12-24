@@ -916,6 +916,7 @@ the issue that splits it.
 | `sandbox_grant` | Policy | the sandbox grants a trusted person gave one item (spec 087) |
 | `schedule` | Policy | release windows: when a lane's schedule is due |
 | `snapshot` | Reconciler | what the launching walk read, handed to its session (spec 103) |
+| `spec_adopt` | Operations | `spec adopt`: writes the `item spec_for=` pair into the body of a spec pull request the App opened before the pair (#3441) |
 | `spec_open` | Operations | `spec open`: every check before the first write (spec 053) |
 | `stamp` | Operations | writes a release into a checkout |
 | `status` | Mixed: Adapter and Model, #2648 | `shipmill status`'s report, with its own item and pull request records (`status.Issue`, `status.Pull`) |

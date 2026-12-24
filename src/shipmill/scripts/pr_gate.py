@@ -168,7 +168,8 @@ and record it with `shipmill readings record`.
 
 A spec pull request (spec 053), one that adds a file docs/specs/NNN-<slug>.md (the files API's
 `status: added`; an edit, a rename, or a copy is not checked), names its feature issue (spec 160):
-the `item spec_for=` pair that opens shipmill's body (`shipmill spec open` writes it), or the
+the `item spec_for=` pair that opens shipmill's body (`shipmill spec open` writes it, and
+`shipmill spec adopt` into a body from before the pair, #3441), or the
 `read spec_for=` of the reading bound to a person's body, from its thread's read; `owner/repo#N`
 of the same repo reads the same, and N is an open issue of the repo, not a pull request. A `Spec
 for #N` line counts for nothing. Without one it is REFUSED, `  spec: names no feature issue: ...`,
@@ -547,6 +548,20 @@ NO_ISSUE = (
     "names no feature issue: open it with the `spec open` command, or record the reading of a person's body "
     "(`readings record <PR> --of body ... spec_for=#N`) for the open issue it specifies"
 )
+# shipmill's own body (D-62), which holds no prose to record a reading of (#3441): what clears it
+# depends on whether `spec adopt` can write the pair into it
+ADOPT = (
+    "names no feature issue: no `item spec_for=` pair opens its body; run `spec adopt`, which checks the spec and the "
+    "issue its `Spec for #N` line names and writes the pair"
+)
+NOT_OPEN = (
+    "names no feature issue: the `item spec_for=` pair that opens its body names no open issue of the repo; reopen "
+    "that issue, or open the spec's pull request for another with `spec open`"
+)
+NOT_THE_APPS = (
+    "names no feature issue: its body carries the agent marker with no `item spec_for=` pair, and shipmill's App "
+    "didn't open it, so no command writes the pair; open the spec's pull request with `spec open`"
+)
 GRAPHQL_INT = 2**31 - 1  # an issue number past it is no issue, and GraphQL refuses the query
 # a base check that finished so is not red: the PR's green, and a run cancelled or gone stale (D-75)
 NOT_RED = GREEN | {"CANCELLED", "STALE"}
@@ -561,13 +576,16 @@ class GateError(Exception):
 
 class Reason(str):
     """A reason line's text with the code --json gives it (spec 154): a str, so the line prints
-    as it always has, and the code rides beside it from where the reason is found"""
+    as it always has, and the code rides beside it from where the reason is found; so does the
+    command that clears it when that isn't the code's own, "" for none (refusals)"""
 
     code: Code
+    fix: str | None
 
-    def __new__(cls, code: Code, text: str) -> Self:
+    def __new__(cls, code: Code, text: str, fix: str | None = None) -> Self:
         made = super().__new__(cls, text)
         made.code = code
+        made.fix = fix
         return made
 
 
@@ -2085,7 +2103,11 @@ def repository_of(
 
 
 def spec_problems(
-    data: dict[str, Any], number: int, repo: str | None, reading: Callable[[], model.Marker | None] = lambda: None
+    data: dict[str, Any],
+    number: int,
+    repo: str | None,
+    reading: Callable[[], model.Marker | None] = lambda: None,
+    bot_login: str | None = None,
 ) -> list[str]:
     """Why a spec PR is refused (spec 053): it adds a spec file, and its body names no open issue
     of the repo it is the spec for (spec_refs: its `item spec_for=` pair, or a person's `read
@@ -2094,10 +2116,12 @@ def spec_problems(
     if not added_specs(data, number, repo):
         return []
     body = str(data.get("body") or "")
-    refs = spec_refs(body, None if item_marks.signed(body) else reading())
+    own = item_marks.signed(body)
+    refs = spec_refs(body, None if own else reading())
+    refused = [own_refusal(data, body, number, bot_login) if own else NO_ISSUE]
     numbers = sorted({n for _, n in refs if 0 < n <= GRAPHQL_INT})
     if not numbers:
-        return [NO_ISSUE]
+        return refused
     name, nodes = issues_of(numbers, number, repo, SPEC_STATE)
     for owner_repo, n in refs:
         if owner_repo is not None and owner_repo.lower() != name.lower():
@@ -2105,7 +2129,19 @@ def spec_problems(
         node = nodes.get(n)
         if isinstance(node, dict) and node.get("__typename") == "Issue" and node.get("state") == "OPEN":
             return []
-    return [NO_ISSUE]
+    return refused
+
+
+def own_refusal(data: dict[str, Any], body: str, number: int, bot_login: str | None) -> Reason:
+    """Why shipmill's own spec pull request names no open issue, with the command that clears it
+    (#3441), "" when none does: `spec adopt` only on a body with no pair, in a pull request the App
+    opened. Its `Spec for` line is prose, which `spec adopt` reads and this doesn't (S-160-21)"""
+    if item_marks.spec_for(body) is not None:
+        return Reason(Code.SPEC_NO_ISSUE, NOT_OPEN, "")
+    author = author_of(data.get("author") or {})
+    if author != bot_login if bot_login is not None else not author.endswith("[bot]"):
+        return Reason(Code.SPEC_NO_ISSUE, NOT_THE_APPS, "")
+    return Reason(Code.SPEC_NO_ISSUE, ADOPT, f"{shipmill.UVX} spec adopt {number}")
 
 
 @dataclass(frozen=True)
@@ -4932,7 +4968,7 @@ def refusals(gate: Gate) -> list[Refusal]:
     found += [(Code.BASE_CHECK_FAILED, line) for line in gate.base_red]
     found += [(Code.BASE_CHECK_RERUNNING, line) for line in gate.base_pending]
     found += coded(gate.refused, Code.PLAN_REFUSED)
-    found += [(Code.SPEC_NO_ISSUE, reason) for reason in gate.spec]
+    found += coded(gate.spec, Code.SPEC_NO_ISSUE)
     found += [(Code.APPROVED_SPEC_CHANGED, reason) for reason in gate.spec_asks]
     found += [(Code.ZONE_NEVER, reason) for reason in gate.never]
     found += coded(gate.asks, Code.ZONE_ASK)
@@ -4951,7 +4987,7 @@ def refusals(gate: Gate) -> list[Refusal]:
         Refusal(
             code,
             str(message),
-            fixes.get(code),
+            (message.fix or None) if isinstance(message, Reason) and message.fix is not None else fixes.get(code),
             Next.MAINTAINER if code is Code.NO_CHECKS and parked else nexts.get(code, Next.GATE),
         )
         for code, message in found
@@ -5462,7 +5498,7 @@ def judge_all(
                 key = (number, str(data["headRefOid"]), str(data.get("body") or ""))
                 if key not in specs:
                     reading_of = functools.partial(thread_reading, read_threads, args.bot_login)
-                    specs[key] = tuple(spec_problems(data, number, args.repo, reading_of))
+                    specs[key] = tuple(spec_problems(data, number, args.repo, reading_of, args.bot_login))
                 spec = specs[key]
                 pulled, _ = read_threads()  # its closing references and part_of (spec 160 E1, E5)
                 links = (tuple(closing_refs(pulled, number)), tuple(parts_of(data, pulled, args.bot_login)))

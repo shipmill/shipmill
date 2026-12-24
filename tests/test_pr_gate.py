@@ -1758,6 +1758,7 @@ ISSUES = {
 }
 NO_ISSUE = "  spec: " + gate.NO_ISSUE
 MAIN_REFUSED = MAIN_READY.replace("READY", "REFUSED") + NO_ISSUE + "\n"
+NOT_OPEN_REFUSED = MAIN_REFUSED.replace(gate.NO_ISSUE, gate.NOT_OPEN)  # a pair of no open issue (#3441)
 
 
 def spec_pr(body: str = SPEC_BODY, files: tuple[str, ...] = (SPEC,), **kw: Any) -> dict[str, Any]:
@@ -1827,7 +1828,7 @@ def test_s053_9_a_spec_pair_naming_no_open_issue_of_the_repo_is_refused(
     tmp_path: Path, directed: Path, body: str, reads: bool
 ) -> None:
     proc = run_gate(tmp_path, directed, {7: spec_pr(body=body)}, "--bot-login", BOT, issues=ISSUES)
-    assert (proc.returncode, proc.stdout) == (6, MAIN_REFUSED), proc.stderr
+    assert (proc.returncode, proc.stdout) == (6, NOT_OPEN_REFUSED), proc.stderr
     assert calls_of(tmp_path) == ["pr view", "files", *(["graphql"] if reads else []), *THREAD_READ, *BASE_READS]
 
 

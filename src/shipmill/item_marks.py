@@ -20,3 +20,4 @@ from shipmill.domain.item_marks import read as read
 from shipmill.domain.item_marks import signed as signed
 from shipmill.domain.item_marks import spec_for as spec_for
 from shipmill.domain.item_marks import with_depends as with_depends
+from shipmill.domain.item_marks import with_spec_for as with_spec_for
