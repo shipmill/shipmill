@@ -36,6 +36,13 @@ def test_s169_27_a_number_past_18_digits_is_a_broken_line(digits: int) -> None:
     assert plan is None and any("a Work line is an item" in problem.rule for problem in problems)
 
 
+@pytest.mark.parametrize("ref", ["#1٣", "o/r#١", "o/r#1٣"])
+def test_s169_27_an_existing_items_reference_is_in_ascii_digits(ref: str) -> None:
+    """The old reader, and `state intake`'s filing, which skips the item, read only ASCII digits"""
+    plan, problems = goal_plan.read(PLAN.replace("existing: #212", f"existing: {ref}"))
+    assert plan is None and any("is `existing`: its text is one issue reference" in p.rule for p in problems)
+
+
 def test_s169_27_a_long_heading_is_read_at_once() -> None:
     """A heading of many spaces, which the old pattern read in cubic time, is any other"""
     plan, _ = goal_plan.read(PLAN.replace("## Work", "## " + " " * 50_000 + "Work" + " " * 50_000 + "x"))

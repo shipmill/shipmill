@@ -301,7 +301,7 @@ class _Parser:
             kind = WorkKind(written["kind"])
             if not text.strip():
                 self.fail(number, f"{ident} has no text before its `(after ...)`")
-            elif kind is WorkKind.EXISTING and REF.fullmatch(text) is None and HOME_REF.fullmatch(text) is None:
+            elif kind is WorkKind.EXISTING and not _issue_ref(text):
                 self.fail(number, f"{ident} is `existing`: its text is one issue reference, #N or owner/repo#N")
             items.append(PlanItem(ident, kind, text, after, number))
         if not items and not malformed:
@@ -330,6 +330,13 @@ class _Parser:
             self.fail(where, f"Milestone holds one line, `none` or a milestone title, not {len(filled)}")
             return None
         return None if filled[0][1] == "none" else filled[0][1]
+
+
+def _issue_ref(text: str) -> bool:
+    """An `existing` item's text: one issue reference, #N or owner/repo#N, N in ASCII digits as
+    `state intake`'s filing reads it"""
+    written = REF.fullmatch(text) or HOME_REF.fullmatch(text)
+    return written is not None and written["number"].isascii()
 
 
 def shown_kind(body: Lines) -> GoalKind | None:
