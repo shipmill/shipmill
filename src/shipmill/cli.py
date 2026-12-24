@@ -24,7 +24,7 @@
                   a structured section breaks; show prints the rubric for the files given with --path,
                   the root's and their directories' merged, as Markdown or --json; add-rule, protect,
                   set-cap, and retire edit one line (--dir DIR: DIR/REVIEW.md) and print it
-  factory        read-only: this host's machinery for the repo, one line per check (gate,
+  factory         read-only: this host's machinery for the repo, one line per check (gate,
                   sessions, github app, shipmill, checkout, worktrees), each run on its own;
                   --json for one JSON object (spec 044)
   milestones      read-only: with a lane that sets milestone = true, print MILESTONE_WAITING for a goal's

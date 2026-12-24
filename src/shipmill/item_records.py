@@ -4,7 +4,7 @@ walk and by `items show`. Spec 094's records went with `status --item`, `status 
 
 import re
 
-from shipmill.domain.gate.triage_line import Issue
+from shipmill.domain.gate.triage_line import TriageIssue as Issue
 from shipmill.item_status import (
     WAIT,
 )

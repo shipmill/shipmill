@@ -60,7 +60,7 @@ from shipmill.domain.gate.gate_records import (
 )
 from shipmill.domain.gate.gate_records import HOLDS_ON_MAINTAINER as MAINTAINER_PART
 from shipmill.domain.gate.start_record import parse_start
-from shipmill.domain.gate.triage_line import Issue as Issue
+from shipmill.domain.gate.triage_line import TriageIssue as Issue
 from shipmill.domain.gate.triage_line import kept_of
 from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.domain.grammar import LOGIN, RepoName
@@ -2091,7 +2091,7 @@ class Status(ops.Result):
     """The picture (spec 009, D-201): the verdict, STUCK, WAITS ON YOU, WORKING or IDLE, with its
     reasons and their fixes or what is going on instead, the summary's lines, whether a row needs
     action, which sets exit 1 (S-169-31, S-009-14), the watch's rows and this host's, every stage's
-    level, this host's checks, and what the reads had to say beside them"""
+    level, this host's checks, what the reads had to say beside them, and the config's refused keys"""
 
     repo: str
     verdict: str
@@ -2103,6 +2103,7 @@ class Status(ops.Result):
     autonomy: tuple[Mapping[str, object], ...]
     checks: tuple[Mapping[str, object], ...]
     notes: tuple[str, ...]
+    refused: tuple[Mapping[str, str], ...] = ()  # S-052-11: the config's refused keys, as autonomy gives them
 
     @property
     def heading(self) -> str:
@@ -2243,6 +2244,7 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusR
         tuple(level.record() for level in levels),
         tuple(c.record() for c in host_checks(facts)),
         tuple(notes),
+        tuple(key.record() for key in facts.refused),
     )
 
 

@@ -11,7 +11,8 @@ from collections.abc import Mapping, Sequence
 from typing import Any, Protocol
 
 from shipmill.domain.gate.start_record import Start, parse_start
-from shipmill.domain.gate.triage_line import Issue, kept_of
+from shipmill.domain.gate.triage_line import TriageIssue as Issue
+from shipmill.domain.gate.triage_line import kept_of
 from shipmill.domain.grammar import LOGIN, REF
 from shipmill.domain.items.holder import Holder
 from shipmill.domain.items.triage_states import HOLDERS

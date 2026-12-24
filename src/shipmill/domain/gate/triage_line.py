@@ -6,17 +6,17 @@ parses.
 """
 
 import datetime as dt
-import re
 from dataclasses import dataclass, field
 
 from shipmill.domain.gate.start_record import Start
 from shipmill.domain.items.holder import Holder
+from shipmill.domain.items.triage_text import KEPT_NOTE
 from shipmill.domain.reference import ItemRef
 
 
 @dataclass(frozen=True, slots=True)
-class Issue:
-    """One issue as triage reads it; note is its note, such as the pull requests that cover it
+class TriageIssue:
+    """One issue as triage reads it (`status.Issue`, a name `watch_facts.Issue` holds in this area); note is its note, such as the pull requests that cover it
     (`#409:open`) or what a blocked issue waits on (`owner/repo#5:open`); assignees the logins a
     WITH_PERSON issue waits on (spec 017), empty for any other; teams the @org/team entries its
     roles resolve to (spec 036), which may stand without assignees; closed a closed issue's
@@ -52,15 +52,21 @@ class Issue:
     flight: bool = False
 
 
-# #2266: the triage read's KEPT_NOTE, the last part of a kept opportunity issue's note
-KEPT_NOTE = re.compile(r"(?:^|; )kept open until: (?P<condition>\S.*)\Z", re.DOTALL)
-
-
 def kept_of(state: str, verdict: str | None, proposal: bool, note: str) -> str | None:
     """#2266: the condition a TRIAGED opportunity issue (a proposal) is kept open on, from its
-    note's last part, which the triage read writes only from a trusted triage comment's line;
-    None for any other issue, or a note without it"""
+    note's last part, which the triage read writes only from a trusted triage comment's line:
+    the rest of the note after the first `kept open until: ` that starts it or follows `; `, when
+    that rest starts with a visible character; None for any other issue, or a note without it.
+    Read without `re`, which `domain` leaves to the grammar and the codec (S-166-9)"""
     if state != "TRIAGED" or verdict != "opportunity" or not proposal:
         return None
-    found = KEPT_NOTE.search(note)
-    return None if found is None else found["condition"]
+    starts = [len(KEPT_NOTE)] if note.startswith(KEPT_NOTE) else []
+    after = f"; {KEPT_NOTE}"
+    at = note.find(after)
+    while at != -1:
+        starts.append(at + len(after))
+        at = note.find(after, at + 1)
+    for start in starts:
+        if note[start:start + 1] and not note[start].isspace():
+            return note[start:]
+    return None
