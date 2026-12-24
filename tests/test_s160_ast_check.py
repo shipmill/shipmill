@@ -35,6 +35,20 @@ READERS = (
     "gate.py",
     "scripts/pr_gate.py",
     "state/intake.py",
+    "domain/items/intake_text.py",  # spec 169: the intake read's rules, moved out of it into domain
+    "domain/items/intake_answers.py",
+    "domain/items/intake_rows.py",
+    "domain/items/plan_answers.py",
+    "domain/items/plan_rows.py",
+    "domain/items/project_rows.py",
+    "domain/items/goal_state_rows.py",
+    "forge/intake_runs.py",
+    "forge/intake_reads.py",
+    "forge/plan_filing.py",
+    "forge/plan_reads.py",
+    "forge/project_reads.py",
+    "forge/product_counts.py",
+    "forge/goal_reads.py",
     "veto.py",
     "scripts/retro.py",
     "domain/measures/thread_answers.py",  # spec 169: the retro's counts and reads, moved out of it
@@ -118,6 +132,7 @@ CODEC_MODULES = frozenset(
         "review_marks",
         "config_marks",
         "release_marks",
+        "intake_marks",  # spec 169: its two intake kinds, read in domain
         "pool_marks",
         "readings",
     }
@@ -164,20 +179,29 @@ KEPT = {
     ("scripts/pr_gate.py", "plan_problems"): "a pull request's `## Plan` (spec 024), kept until #2983",
     ("scripts/pr_gate.py", "plan_serves"): "a pull request's `Serves:` line (spec 024), kept until #2983",
     ("domain/measures/goal_work.py", "plan_serves"): "a pull request's `Serves:` line (spec 024), kept until #2983",
-    ("state/intake.py", "plan_serves"): "a pull request's `Serves:` line (spec 024), kept until #2983",
+    ("domain/items/plan_rows.py", "plan_serves"): "a pull request's `Serves:` line (spec 024), kept until #2983",
     ("scripts/pr_gate.py", "is_revert"): "a revert's `Reverts #N` line, kept until #2983",
     ("domain/measures/decision_tally.py", "reverted"): "a revert's `Reverts #N` line, kept until #2983",
     ("domain/items/triage_text.py", "spec_files"): "the spec paths a body names (spec_files), kept until #2983",
-    ("state/intake.py", "dropped_items"): "a dropped Work item's words, read as their writer reads them",
+    ("domain/items/plan_rows.py", "dropped_items"): "a dropped Work item's words, read as their writer reads them",
     # plan_rule.Answer.body is the line plan_rule renders from a relay's or reading's keys, no text
     # on GitHub
-    ("state/intake.py", "read_hold"): "an answer's rendered line, made from its keys",
-    ("state/intake.py", "held_row"): "an answer's rendered line, made from its keys",
+    ("domain/items/plan_answers.py", "read_hold"): "an answer's rendered line, made from its keys",
+    ("domain/items/plan_answers.py", "held_row"): "an answer's rendered line, made from its keys",
     # shipmill's own words, read only where D-62 says shipmill wrote them: the pair on a signed text
     # (the codec's check) and the App as author where a --bot-login names it (spec 160 section 4)
-    ("state/intake.py", "option_texts"): "its own question's options, a question is_question finds by the App",
-    ("state/intake.py", "cleanup_note"): "its own check issue's `## Cleanup`, through cleanup_of's App check",
-    ("state/intake.py", "still_missing"): "its own outcome's `Still missing:`, a comment plan_outcome finds by the App",
+    (
+        "domain/items/intake_answers.py",
+        "option_texts",
+    ): "its own question's options, a question is_question finds by the App",
+    (
+        "domain/items/project_rows.py",
+        "cleanup_note",
+    ): "its own check issue's `## Cleanup`, through cleanup_of's App check",
+    (
+        "domain/items/plan_answers.py",
+        "still_missing",
+    ): "its own outcome's `Still missing:`, found by the App",
     (
         "domain/measures/thread_answers.py",
         "asked_for",

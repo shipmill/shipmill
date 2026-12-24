@@ -17,8 +17,7 @@ from types import ModuleType
 import pytest
 
 from shipmill import answer, cli, script_commands
-from shipmill.domain.items import goal_plan
-from shipmill.scripts import plans as plans_package
+from shipmill.domain.items import goal_plan, plan_rows
 from shipmill.state import intake as intake_package
 
 from .test_intake_plans import plan
@@ -72,17 +71,11 @@ def test_s148_6_a_script_loaded_by_its_path_gets_the_package_modules_names_as_th
 ) -> None:
     loaded = by_path(script, f"shipmill_test_{script.stem}_by_path")
     names = own_names(package)
-    assert {"main", "fail"} <= set(names) and [name for name in names if name.startswith("_")]
+    assert {"main", "fail"} <= set(names)
     for name in names:
         assert getattr(loaded, name) is getattr(package, name), name
     assert own_names(loaded) == []
     assert loaded.__file__ == str(script)
-
-
-def test_s148_6_intake_uses_the_package_plans_and_gh_call() -> None:
-    assert intake_package.load_plans() is plans_package
-    assert sys.modules["shipmill_plans"] is plans_package
-    assert vars(intake_package)["PLANS"] is plans_package
 
 
 def test_s148_6_answer_imports_the_package_module_and_loads_no_file() -> None:
@@ -180,11 +173,10 @@ def test_s169_27_plans_py_holds_the_guard_and_the_command_alone(tmp_path: Path) 
 
 
 def test_s169_27_the_old_module_holds_no_plan_reader_of_its_own() -> None:
-    """`domain.items.goal_plan` is the one reader of a goal's plan: what intake takes from
-    `scripts/plans.py` until slice 15 is that reader and the trust read, imported back"""
-    assert plans_package.parse is goal_plan.read
-    source = Path(inspect.getfile(plans_package)).read_text(encoding="utf-8")
-    assert not [n for n in ast.walk(ast.parse(source)) if isinstance(n, ast.FunctionDef | ast.ClassDef)]
+    """`domain.items.goal_plan` is the one reader of a goal's plan: `scripts/plans.py`, which held it
+    until intake's rules moved (slice 15), is gone, and intake's rules read plans through it"""
+    assert importlib.util.find_spec("shipmill.scripts.plans") is None
+    assert vars(plan_rows)["goal_plan"] is goal_plan and not hasattr(intake_package, "PLANS")
 
 
 def test_s148_6_the_command_calls_the_modules_main_loading_no_file(capsys: pytest.CaptureFixture[str]) -> None:

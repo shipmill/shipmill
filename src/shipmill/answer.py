@@ -24,6 +24,7 @@ from typing import Any, Protocol
 from shipmill import cli_command, item_rules, marker_text, model, question_family
 from shipmill.agent_marker import marked
 from shipmill.decision_label import _asked, _settled_by, live_indexes
+from shipmill.domain.items import item_text
 from shipmill.errors import ReleaseError
 from shipmill.label_registry import GOAL_PLAN, NEEDS_DECISION, OPPORTUNITY, PLANNED, PROJECT
 from shipmill.model import ItemRef
@@ -658,7 +659,7 @@ def read_back(item: Item, composed: Composed, request: Request, bot_login: str, 
             )
         return
     answered = intake.relayed_answer(posted_node(posted), bot_login, MARKER, maintainers, item.repo)
-    if answered is None or intake.PLANS.first_line(answered) != line:
+    if answered is None or item_text.first_line(answered) != line:
         raise refuse(
             Code.NOT_READ_BACK, f"#{item.number}'s reader doesn't read `{line}` as the answer; nothing was written"
         )

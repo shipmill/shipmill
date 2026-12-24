@@ -2,6 +2,7 @@
 its projects, GOAL_OVERDUE past its horizon, and the goal proposals; without the network"""
 
 from collections.abc import Sequence
+from dataclasses import replace
 from types import ModuleType
 from typing import Any
 
@@ -68,7 +69,7 @@ def test_s106_4_each_goal_of_kind_goal_reads_its_state(ist: ModuleType) -> None:
     plans = [plan(ist, "G-2", 20, "PLAN_FILED"), plan(ist, "G-3", 21, "PLAN_OPEN"), plan(ist, "G-6", 22, "PLAN_DONE")]
     plans.append(due(ist, "G-1"))
     head_row = ist.project_row(head(30, (check(), sub(31))), BOT)
-    found = rows(ist, goals, plans, [ist.replace(head_row, parent=22)])
+    found = rows(ist, goals, plans, [replace(head_row, parent=22)])
     assert found == {
         "G-1": ("GOAL_WRITTEN", "agent", "a plan is due"),
         "G-2": ("GOAL_PLANNED", "projects", "plan #20 accepted"),

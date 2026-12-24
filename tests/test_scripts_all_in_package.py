@@ -121,7 +121,6 @@ def test_s148_9_the_merge_gate_and_intake_read_their_siblings_by_import() -> Non
     assert pr_gate.specs_script() is importlib.import_module("shipmill.scripts.specs")
     assert pr_gate.triage_state() is importlib.import_module("shipmill.state.triage")
     assert child(STATE, "triage") == intake.TRIAGE_STATE
-    assert intake.triage_module() is importlib.import_module("shipmill.state.triage")
 
 
 def test_s148_9_a_child_command_prints_and_exits_as_the_cli_in_any_folder(tmp_path: Path) -> None:

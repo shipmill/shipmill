@@ -344,6 +344,7 @@ def test_s106_23_a_plan_item_naming_an_accepted_opportunity_files_no_issue(ist: 
     labelled = {401: {"opportunity", "planned", "project"}}
     fake = Fake(plans=[accepted], carriers=carriers, parents={401: ("o/r", 20)})
     assert plan_states(ist, fake, filing=ist.gh_filing("o/r", BOT, fake, labelled))[20] == ("PLAN_FILED", "filed: #302")
+    assert not any("filedItems" in q for q in fake.asked)  # G-15: the opportunity's item is never looked for
     unlinked = Fake(plans=[accepted], carriers=carriers, parents={401: None})
     note = plan_states(ist, unlinked, filing=ist.gh_filing("o/r", BOT, unlinked, labelled))[20][1]
     assert "not linked: #401" in note

@@ -22,7 +22,7 @@ QUESTION = "NEEDS_DECISION: waits on the maintainer's answer"
 # its read, which the domain project folds in concept by concept (#2646)
 OTHER_RECORDS = {
     ("answer", "Item"),  # an item as the answer reader reads its comments
-    ("intake", "Item"),  # an issue or a discussion as intake counts it
+    ("intake_rows", "Item"),  # an issue or a discussion as intake counts it
     ("pool", "Item"),  # an item as the pool review's full read gives it
     ("chains", "Item"),  # an item of a chain as chains.py show reads it
     ("fleet", "Item"),  # one row of fleet.py queue, moved as it is (S-148-9)

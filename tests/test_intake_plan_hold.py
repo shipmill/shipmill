@@ -208,7 +208,8 @@ def test_s098_4_a_release_hold_is_met_by_a_stable_tag_after_the_hold(ist: Module
 
 
 def test_s098_4_stable_is_triage_states_and_the_flag_is_too(ist: ModuleType) -> None:
-    assert ist.STABLE.pattern == triage.STABLE.pattern
+    for tag in ("v1.2.3", "1.2.3", "v1.2.3-rc.1", "v1.2", "1.2.3.4", "x1.2.3", "2026.10"):
+        assert bool(ist.STABLE.match(tag)) is bool(triage.STABLE.match(tag)), tag
     assert ist.TAG_NODES == triage.TAG_NODES
     # --stable-tag-regex: CalVer tags count, and the default's vX.Y.Z don't
     hold = owner("hold until release", 10)

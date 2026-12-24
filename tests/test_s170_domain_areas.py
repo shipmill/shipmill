@@ -75,11 +75,22 @@ SECTION_1: dict[str, tuple[str, ...]] = {
 and its name there (`measures.py` as `weekly`)"""
 
 SINCE: dict[str, tuple[str, ...]] = {
-    "items": ("graph_build", "area_history"),
+    "marks": ("intake_marks",),
+    "items": (
+        "graph_build",
+        "area_history",
+        "intake_text",
+        "intake_answers",
+        "intake_rows",
+        "plan_answers",
+        "plan_rows",
+        "project_rows",
+        "goal_state_rows",
+    ),
     "measures": ("thread_answers", "decision_tally", "goal_work", "goal_rows", "retro_weeks", "review_tally"),
 }
 """The modules spec 169's slices 6, 13 and 13a added flat after the spec's table was read, each in
-the area slice 2 moved it to (spec 170 section 6)"""
+the area slice 2 moved it to (spec 170 section 6), and slice 15's, which were made in their areas"""
 
 MOVED = {area: names + SINCE.get(area, ()) for area, names in SECTION_1.items()}
 

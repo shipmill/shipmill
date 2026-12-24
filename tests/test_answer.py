@@ -16,6 +16,7 @@ from shipmill.answer import Comment, Item, Kind, Request
 from shipmill.app_gh import LabelEdit
 from shipmill.cli import main
 from shipmill.decision_label import removing_refusal
+from shipmill.domain.items import item_text
 from shipmill.domain.measures import thread_answers
 from shipmill.errors import ReleaseError
 from shipmill.item_marks import HOME
@@ -267,7 +268,7 @@ def plan_read(body: str) -> tuple[object, ...]:
     intake = answer._intake()
     node = posted(item(["goal-plan"], body=PLAN), body).node()
     found = intake.plan_answer(node, BOT, answer.MARKER, MAINTAINERS)
-    first = intake.PLANS.first_line(found.body)
+    first = item_text.first_line(found.body)
     if found.kind == "accept":
         return ("accept", intake.accept_of(found, ("W-1", "W-2", "W-3", "W-4")).kept)
     if found.kind == "hold":

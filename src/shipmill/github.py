@@ -32,6 +32,7 @@ from shipmill.credit import (
     closes_of,
     issue_of,
 )
+from shipmill.domain.items import item_text
 from shipmill.errors import ReleaseError
 from shipmill.label_registry import (
     EXPEDITE,
@@ -372,7 +373,7 @@ def read_plan_state(
         if issue is None:
             raise Missing(f"no issue {repo}#{number}, which an issue names as its parent")
         author = issue.get("author") or {}
-        bot = intake.PLANS.login(author) if author.get("__typename") == "Bot" else None
+        bot = item_text.login(author) if author.get("__typename") == "Bot" else None
         if not intake.is_plan(issue, bot):
             return None
         intake.complete_plan_comments(run, owner, name, issue)

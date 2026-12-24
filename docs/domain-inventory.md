@@ -27,7 +27,7 @@ How to read the tables:
   `folder/module.Class` for a module under `src/shipmill/scripts/` or `src/shipmill/state/`, or
   `skill/script.Class` for a skill script's class as first inventoried, whose logic now lives
   in the package (spec 148: `chains.py`, `pr_gate.py`, `base_red.py`, `decisions.py`,
-  `fleet.py`, `precheck.py`, `metrics.py`, `retro.py` and `plans.py` in `scripts/`;
+  `fleet.py`, `precheck.py`, `metrics.py` and `retro.py` in `scripts/`;
   `triage_state.py`, `watch_state.py` and `intake_state.py` in `state/` as `triage`, `watch` and
   `intake`, the triage read's rules and state table in `item_rules`, #3114), or a dict shape,
   named by the JSON it is
@@ -965,7 +965,7 @@ from the package; #2645 moves the state scripts' logic into the package:
 | `github-ship-watch/retro.py` | Adapter | a report: the weekly retro's findings, proposal and dedupe; its logic is `src/shipmill/scripts/retro.py` since spec 148, the script a guard and a shim. Its gather is `commands/script_retro_gather.py` since spec 169, over `domain/measures/decision_tally.py`, `domain/measures/goal_work.py`, `domain/measures/review_tally.py`, `policy/goal_report.py` and `forge/retro_reads.py`; `goals report` runs the same read |
 | `github-ship-watch/trends.py` | Adapter | a report: CI and review drift (spec 078); it runs `script trends`, `commands/script_trends.py` since spec 169, over `domain/measures/drift.py` and `forge/run_reads.py` |
 | `github-ship-watch/watch_state.py` | Model | what a repo's pipeline still owes, as rows the gate reads; #2645; its logic is `src/shipmill/state/watch.py` since spec 148, the script a guard and a shim |
-| `product-intake/intake_state.py` | Model | the state of feedback, opportunities, goals, plans and projects; #2645; its logic is `src/shipmill/state/intake.py` since spec 148, the script a guard and a shim |
+| `product-intake/intake_state.py` | Model | the state of feedback, opportunities, goals, plans and projects; #2645; its command is `src/shipmill/state/intake.py` since spec 148, the script a guard and a shim; since spec 169 its rules are `domain/` `intake_marks`, `intake_text`, `intake_answers`, `intake_rows`, `plan_answers`, `plan_rows`, `project_rows` and `goal_state_rows`, and its reads `forge/` `intake_queries`, `intake_runs`, `intake_reads`, `plan_reads`, `plan_filing`, `project_reads`, `product_counts` and `goal_reads` |
 | `product-intake/plans.py` | Model | a goal plan's grammar and its items (spec 028); it runs `script plans`, whose grammar is `domain/items/goal_plan.py` and reads `forge/goal_plan.py` since spec 169 |
 | `shipmill-setup/setup_state.py` | Adapter | setup: what a repo still needs, and the fixes that need no decision; its logic is `src/shipmill/state/setup.py` since spec 148, the script a guard and a shim |
 

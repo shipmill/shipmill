@@ -1500,3 +1500,13 @@ def test_1706_a_partial_accept_links_its_kept_existing_items_alone(ist: ModuleTy
     assert not any("p213:" in q for q in fake.asked)  # a dropped existing item is never read
     kept = linked(ist, {213: None}, answer="accept W-1, W-3")[0]
     assert kept == ("PLAN_FILED", "nothing to file; dropped: W-2")
+
+
+def test_s097_1_a_dropped_item_never_costs_the_filed_but_unlinked_read(ist: ModuleType) -> None:
+    """#2991, G-15: a dropped item is never filed, so looking for it among the `project` issues
+    would cost each pass of a partly accepted plan a paged read for nothing"""
+    accepted = open_plan(20, owner("accept except W-3", 10))
+    fake = Fake(plans=[accepted], carriers=[carrier(301, "W-2")])
+    row = plan_states(ist, fake, filing=ist.gh_filing("o/r", BOT, fake))[20]
+    assert row == ("PLAN_FILED", "filed: #301; dropped: W-3")
+    assert not any("filedItems" in q for q in fake.asked)

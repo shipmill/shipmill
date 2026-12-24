@@ -4,7 +4,7 @@ relation, never a search (D10). A feature or fix item no sub-issue carries is th
 the repo's issues labelled `project`: one opened by a trusted author after the plan and carrying the
 pair was filed and not linked"""
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from functools import partial
 
@@ -71,10 +71,14 @@ class FiledPlan:
     items: tuple[tuple[PlanItem, Carrier | None], ...]
 
 
-def filed_plan(ref: ItemRef, bot_login: str | None, run: Runner = ask) -> FiledPlan:
+def filed_plan(
+    ref: ItemRef, bot_login: str | None, run: Runner = ask, wanted: Callable[[PlanItem], bool] | None = None
+) -> FiledPlan:
     """The plan of issue ref with each item's carrier. The goal isn't checked against the direction
     here. A pair counts only on an issue by an author D-16 trusts or the bot_login (D-29); of two
-    issues carrying one item, the older is the item's, a linked one before any unlinked"""
+    issues carrying one item, the older is the item's, a linked one before any unlinked. With wanted, an item it refuses
+    (one a partial accept dropped, or one an opportunity carries) is never looked for among the
+    `project` issues, so a plan with no item left to find reads none of them (#2991)"""
     owner, name = ref.repo.split("/")
     try:
         issue = repository(run, PLAN_QUERY, {"owner": owner, "name": name, "number": ref.number}).get("issue")
@@ -90,7 +94,11 @@ def filed_plan(ref: ItemRef, bot_login: str | None, run: Runner = ask) -> FiledP
         raise ShipmillError(f"{ref} has more than 100 sub-issues, which this read does not page")
     here = [n for n in subs["nodes"] if n and _repo_of(n).casefold() == ref.repo.casefold()]
     carriers = _carriers(ref, here, bot_login, linked=True)
-    unfiled = {item.id for item in plan.items if item.kind is not WorkKind.EXISTING and item.id not in carriers}
+    unfiled = {
+        item.id
+        for item in plan.items
+        if item.kind is not WorkKind.EXISTING and item.id not in carriers and (wanted is None or wanted(item))
+    }
     if unfiled:
         unlinked = _carriers(ref, _labelled(ref, run), bot_login, linked=False)
         carriers |= {work: carrier for work, carrier in unlinked.items() if work in unfiled}
