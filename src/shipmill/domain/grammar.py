@@ -2,7 +2,7 @@
 whole: an item's reference, an owner/name, a goal's and a non-goal's id, a login, a commit's SHA,
 GitHub's time stamp, a marker key's whole number, time and date, a config upgrade's id, and the
 label registry's color, config section and key, spec number and placeholder, the texts the gate's
-records key by, and the eval suite's source, commit and case-file lines. The few other `domain`
+records key by, the eval suite's source, commit and case-file lines, and a goal plan's lines. The few other `domain`
 modules that import `re` each read one kind of text (`tests/test_v2_imports.py`, RE_ALLOWED);
 `model.py` imports each of the older ones back.
 """
@@ -169,6 +169,18 @@ def private_term(text: str) -> Pattern:
     run of whitespace matching a space in it"""
     body = r"\s+".join(re.escape(word) for word in text.split())
     return re.compile(rf"(?<!{_EDGE}){body}(?!{_EDGE})", re.IGNORECASE)
+
+
+# A goal's horizon (spec 105, `domain.goal`): a date in ASCII digits, or a release with an optional `v`
+HORIZON_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+HORIZON_RELEASE = re.compile(r"v?(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)")
+# A goal plan's lines (specs 028 and 097, `domain.goal_plan`): a Work item, the earlier items it
+# names at its end, that end written another way, and the plan a goal's next plan follows
+_WORK_ID = rf"W-(?a:{NUMBER})"
+PLAN_ITEM = re.compile(rf"- (?P<id>{_WORK_ID}) (?P<kind>feature|fix|existing): (?P<text>\S.*)")
+PLAN_AFTER = re.compile(rf"\(after (?P<ids>{_WORK_ID}(?:, {_WORK_ID})*)\)$")
+PLAN_AFTER_LIKE = re.compile(r"\(after\b[^()]*\)$")
+PLAN_FOLLOWS = re.compile(rf"Follows: #(?P<number>(?a:{NUMBER}))")
 
 
 def path_glob(path: str) -> re.Pattern[str]:

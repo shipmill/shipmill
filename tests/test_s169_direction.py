@@ -7,10 +7,12 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import product
+from shipmill import ops, product
+from shipmill.commands import script_plans
 from shipmill.errors import ReleaseError
 from shipmill.policy.direction import DirectionReading, GoalKind, ItemId, Metric, OutsideRepo, Prefix, Section, read
-from shipmill.scripts import plans, pr_gate, specs
+from shipmill.scripts import pr_gate, specs
+from shipmill.store.checkout import working_tree
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -221,7 +223,7 @@ def test_s169_13_changed_an_id_past_18_digits_is_no_item() -> None:
 
 
 @pytest.mark.parametrize(
-    ("text", "plans_reads"),
+    ("text", "gate_reads"),
     [
         (replaced("- U-1: A widget", "stray\n- U-1: A widget"), False),
         (replaced("- U-1: A widget", "- G-9: A widget"), False),
@@ -231,20 +233,19 @@ def test_s169_13_changed_an_id_past_18_digits_is_no_item() -> None:
         (replaced("It ships them fast.", "```\n## Example\n```"), True),
     ],
 )
-def test_s169_13_changed_the_looser_readers_pass_what_is_refused(tmp_path: Path, text: str, plans_reads: bool) -> None:
-    """The changed cases of `script plans`, the merge gate and `script specs`: `specs` passes each of
-    these breaks, and the other two all but the first two; the one reader refuses each, as
-    `product check` does"""
+def test_s169_13_changed_the_looser_readers_pass_what_is_refused(tmp_path: Path, text: str, gate_reads: bool) -> None:
+    """The changed cases of the merge gate and `script specs`: `specs` passes each of these breaks, and
+    the gate all but the first two; the one reader refuses each, as `product check` does, and so
+    does `script plans`, which reads through it (S-169-27)"""
     (tmp_path / "docs").mkdir()
     (tmp_path / "docs/product.md").write_text(text, encoding="utf-8")
     assert problems(text) != []
     assert problems(text) == old_problems(text)
     assert specs.direction_ids(tmp_path)
-    if plans_reads:
-        assert "G-1" in plans.goal_ids(tmp_path)
+    with pytest.raises(ops.Refused, match="a plan's goal is one the direction lists"):
+        script_plans.goals_of(working_tree(tmp_path))
+    if gate_reads:
         assert "G-1" in pr_gate.direction_ids(files(text, None).get)
     else:
-        with pytest.raises(plans.PlanError):
-            plans.goal_ids(tmp_path)
         with pytest.raises(pr_gate.GateError):
             pr_gate.direction_ids(files(text, None).get)

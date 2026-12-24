@@ -57,8 +57,9 @@ def script_help(script: Path) -> subprocess.CompletedProcess[str]:
 def test_s148_1_the_table_names_every_script_and_only_scripts_that_exist() -> None:
     on_disk = {p.relative_to(SKILLS) for p in SKILLS.glob("*/scripts/*.py")}
     named = [path for _, _, path in EVERY]
-    assert len(named) == len(set(named)) == 22
+    assert len(named) == len(set(named)) == 21
     moved = {Path("github-ship-watch", "scripts", f"{name}.py") for name in ("metrics", "trends")}  # spec 169, slice 12
+    moved |= {Path("product-intake", "scripts", "plans.py")}  # slice 16
     assert set(named) | moved == on_disk
     assert set(COMMANDS[STATE]) == {"triage", "upstream", "watch", "intake", "setup"}
     for name, path in COMMANDS[STATE].items():

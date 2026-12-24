@@ -23,7 +23,6 @@ QUESTION = "NEEDS_DECISION: waits on the maintainer's answer"
 OTHER_RECORDS = {
     ("answer", "Item"),  # an item as the answer reader reads its comments
     ("intake", "Item"),  # an issue or a discussion as intake counts it
-    ("plans", "Item"),  # a work item of a goal's plan
     ("pool", "Item"),  # an item as the pool review's full read gives it
     ("product", "Item"),  # a goal, non-goal or quality bar line of docs/product.md
     ("chains", "Item"),  # an item of a chain as chains.py show reads it

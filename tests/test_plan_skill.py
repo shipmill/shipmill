@@ -1,19 +1,19 @@
 """product-intake's skill files an accepted goal plan, and the spec gate takes its features
 (spec 028, #517): the skill text, its template, and the commands it names"""
 
-import importlib.util
 import re
-import sys
 from pathlib import Path
-from types import ModuleType
 
 import pytest
 
 from shipmill import plan_marks
 from shipmill.agent_marker import marked
+from shipmill.domain import goal_plan
+from shipmill.domain.goal import GoalKind
 
 from . import items, verdicts
 from . import plans as plan_texts
+from .moved_commands import ran
 
 ROOT = Path(__file__).resolve().parents[1]
 INTAKE = ROOT / "skills" / "product-intake"
@@ -39,16 +39,6 @@ def between(text: str, start: str, end: str) -> str:
 
 def fenced(text: str, language: str = "markdown") -> list[str]:
     return re.findall(rf"```{language}\n(.*?)```", text, re.S)
-
-
-@pytest.fixture(scope="module")
-def plans() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("plans_skill", INTAKE / "scripts" / "plans.py")
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
 
 
 def plan_step() -> str:
@@ -81,7 +71,7 @@ def test_s028_15_the_skill_files_each_feature_and_fix_item_in_work_order() -> No
     assert "Filing starts no work: dispatch no implementer and write no spec" in step
 
 
-def test_s028_15_the_filed_item_template_carries_the_marker_plans_py_reads(plans: ModuleType) -> None:
+def test_s028_15_the_filed_item_template_carries_the_marker_plans_py_reads() -> None:
     text = read(PLAN)
     item = between(text, "## A filed item", "\n## Intake's line")
     body = fenced(item)[0]
@@ -100,10 +90,11 @@ def test_s028_15_the_filed_item_template_carries_the_marker_plans_py_reads(plans
     assert "`chains.py link {owner/repo}#{plan} --child {owner/repo}#{item} --no-text`" in item
 
 
-def test_s028_15_the_commands_the_skill_names_exist() -> None:
-    plans_doc = read(ROOT / "src" / "shipmill" / "scripts" / "plans.py")  # plans.py's logic (S-148-6)
-    assert "plans.py items <owner/repo>#N [--bot-login LOGIN] [--json]" in plans_doc
-    assert "plans.py check FILE [--root DIR]" in plans_doc
+def test_s028_15_the_commands_the_skill_names_exist(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit):
+        ran("script", "plans", "--help")
+    usage = flat(capsys.readouterr().out)  # plans.py's, which runs `script plans` (S-169-27)
+    assert "{check,items} FILE | owner/repo#N" in usage and "[--root ROOT] [--bot-login LOGIN]" in usage
     chains = read(ROOT / "src" / "shipmill" / "scripts" / "chains.py")  # chains.py's logic (spec 148)
     assert "chains.py link <owner/repo#N> --blocked-by <owner/repo#M>" in chains
     assert "chains.py link <owner/repo#P> --child <owner/repo#C> [--no-text]" in chains
@@ -125,12 +116,12 @@ def filled_plan(body: str) -> str:
     return plan_texts.rendered(head) + "\n" + re.sub(r"\{[^}]*\}", "text", rest)
 
 
-def test_s028_15_the_plan_template_passes_plans_py_check(plans: ModuleType) -> None:
+def test_s028_15_the_plan_template_passes_plans_py_check() -> None:
     body = fenced(between(read(PLAN), "## The plan issue", "\n## Intake's triage"))[0]
     assert body.startswith("{plan pair: goal=G-{n} rev={k} work=W-1,W-2,W-3}\n")  # spec 160
     filled = filled_plan(body)
-    plan, problems = plans.parse(filled, frozenset({"G-3"}))
-    assert problems == [] and plan is not None
+    plan, problems = goal_plan.read(filled, {"G-3": None})
+    assert problems == () and plan is not None
     assert [(i.id, i.kind, i.after) for i in plan.items] == [
         ("W-1", "existing", ()),
         ("W-2", "feature", ()),
@@ -179,7 +170,7 @@ def test_s028_17_observe_reports_a_due_plan_s_text_and_opens_nothing() -> None:
     assert "under `observe` each due plan's proposed text" in between(skill, "## Report", "## Improve the skill")
 
 
-def test_s105_11_the_skill_gives_the_goal_sections_lines_for_each_kind(plans: ModuleType) -> None:
+def test_s105_11_the_skill_gives_the_goal_sections_lines_for_each_kind() -> None:
     step = between(plan_step(), "**The Goal section follows the goal's kind (spec 105).**", "**A row with")
     assert (
         "| goal | `<outcome>. Check: <check>. By: <date or release>` | `Check: <check>`, then `By: <horizon>` |" in step
@@ -206,13 +197,14 @@ def test_s105_11_the_skill_gives_the_goal_sections_lines_for_each_kind(plans: Mo
     template = fenced(between(read(PLAN), "## The plan issue", "\n## Intake's"))[0]
     body = filled_plan(template)
     lines = {
-        "goal": "Check: text\nBy: 2026-12-31\n",
-        "measure": "Threshold: text\nSource: text\nMeasure: none\n",
+        GoalKind.GOAL: "Check: text\nBy: 2026-12-31\n",
+        GoalKind.MEASURE: "Threshold: text\nSource: text\nMeasure: none\n",
         None: "Measure: text\n",
     }
     for kind, written in lines.items():
         kinded = re.sub(r"Measure: text\n", written, body)
-        assert plans.parse(kinded, frozenset({"G-3"}), {"G-3": kind}) == (plans.parse(kinded, None)[0], []), kind
+        assert goal_plan.read(kinded, {"G-3": kind}) == (goal_plan.read(kinded)[0], ()), kind
+        assert goal_plan.read(kinded)[0] is not None, kind
         for other, wrong in lines.items():
             if other != kind:
-                assert plans.parse(re.sub(r"Measure: text\n", wrong, body), None, {"G-3": kind})[1], (kind, other)
+                assert goal_plan.read(re.sub(r"Measure: text\n", wrong, body), {"G-3": kind})[1], (kind, other)

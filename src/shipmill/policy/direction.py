@@ -24,6 +24,8 @@ from pathlib import PurePosixPath
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.goal import END_FORM, GoalEnd
+from shipmill.domain.goal import GoalKind as GoalKind
+from shipmill.domain.goal import Horizon as Horizon
 from shipmill.domain.grammar import NUMBER
 
 DIRECTION = PurePosixPath("docs/product.md")
@@ -45,7 +47,6 @@ _SERVES_LINE = re.compile(r"^  serves: (?P<text>\S.*)$")
 _SERVES_FORM = "`  serves: G-n[, G-n ...]`"
 _GOAL_ID = re.compile(rf"G-{_N}")
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
-_RELEASE = re.compile(r"v?(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)")
 _CHECK, _BY = ". Check: ", ". By: "  # a goal's labels, case-sensitive and spaced as written
 _HELD, _THRESHOLD, _SOURCE = "Held: ", ". Threshold: ", ". Source: "  # a measure's
 _MET, _DROPPED = ". Met: ", ". Dropped: "  # a goal's end, the maintainer's record (spec 106)
@@ -197,65 +198,6 @@ def _in_unit(number: float, suffix: str) -> float:
             return number / 100
         case _:
             return number
-
-
-class GoalKind(StrEnum):
-    """What a goal of the direction is (spec 105): a goal, which ends when its check passes, or a
-    standing measure, held at its threshold for good. A goal written in neither form has none"""
-
-    GOAL = "goal"
-    MEASURE = "measure"
-
-    @property
-    def form(self) -> str:
-        """How a goal of this kind is written, as the refusals name it"""
-        return _KIND_FORMS[self]
-
-
-_KIND_FORMS = {
-    GoalKind.GOAL: "`<outcome>. Check: <check>. By: <YYYY-MM-DD or X.Y.Z>`",
-    GoalKind.MEASURE: "`Held: <statement>. Threshold: <threshold>. Source: <source>`",
-}
-_HORIZON_FORM = "a date, `YYYY-MM-DD`, or a release, `X.Y.Z` with an optional `v`, with nothing after it"
-
-
-@dataclass(frozen=True, slots=True)
-class Horizon:
-    """When a goal is due (spec 105): a calendar date, or a release; `text` is as written, a
-    release's `v` included. Built by `parse`"""
-
-    text: str
-    date: dt.date | None  # None for a release
-
-    def __post_init__(self) -> None:
-        if self.date is None and _RELEASE.fullmatch(self.text) is None:
-            raise ShipmillError(f"a horizon is {_HORIZON_FORM}; got `{self.text}`")
-        if self.date is not None and self.text != self.date.isoformat():
-            raise ShipmillError(f"a date horizon is written `{self.date.isoformat()}`; got `{self.text}`")
-
-    @classmethod
-    def parse(cls, text: str) -> Horizon:
-        """`YYYY-MM-DD`, a valid calendar date, or `X.Y.Z` with an optional `v`; refused naming the form"""
-        if _DATE.fullmatch(text) is None:
-            return cls(text, None)
-        try:
-            day = dt.date.fromisoformat(text)
-        except ValueError:
-            raise ShipmillError(f"a horizon is {_HORIZON_FORM}; `{text}` is not a calendar date") from None
-        return cls(text, day)
-
-    @property
-    def release(self) -> str | None:
-        """The release, as written; None for a date"""
-        return self.text if self.date is None else None
-
-    def past(self, today: dt.date) -> bool | None:
-        """For a date, whether it has ended by `today` in UTC, so false on the date itself; None
-        for a release, whose passing the consumer reads from the forge's tags"""
-        return None if self.date is None else today > self.date
-
-    def __str__(self) -> str:
-        return self.text
 
 
 def parse_end(text: str) -> GoalEnd:

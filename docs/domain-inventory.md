@@ -316,12 +316,12 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 
 | Declaration | Carries | Written by | Read by |
 |---|---|---|---|
-| `product-intake/plans.Plan`, `plans.Item` | a goal's plan: `goal`, `rev`, `items` (`id`, `kind`, `text`, `after`), `milestone` | `plans.py` | `plans.py`, `intake_state.py` |
+| `domain/goal_plan.GoalPlan`, `goal_plan.PlanItem` | a goal's plan: `goal`, `rev`, `items` (`id`, `kind`, `text`, `after`), `milestone`, `follows` | `domain/goal_plan` | `script plans`, `state/intake` |
 | `product-intake/intake_state.PlanRow` | `goal`, `state` (`PLAN_*`), `number`, `answer_by` | `intake_state.py` | `watch_state.py` (PLAN_STATE), `item_status` (`PLAN_PART`) |
 | `github-ship-watch/watch_state.Plans` | the PLAN rows and their untrusted ones | `watch_state.py` | `watch_state.py` |
 | A pull request's `## Plan` section | `Serves:`, `Files:`, `Order:`, `Proof:` (D-34, spec 024) | sessions | `pr_gate.py` |
 | `plan_rule.Open` | an open plan's row, `PLAN_OPEN` or `PLAN_OVERDUE` (`state`), and its answer `day` (S-160-25) | `plan_rule` | `plan_rule` |
-| `scripts/plans.Carrier` | the issue carrying a plan item's pair: `number`, `milestone`, `linked` | `scripts/plans` | `scripts/plans` |
+| `forge/goal_plan.Carrier` | the issue carrying a plan item's pair: `number`, `milestone`, `linked` | `forge/goal_plan` | `script plans`, `state/intake` |
 
 ### 1.13 Marker (a fact shipmill writes on GitHub for a reader)
 
@@ -578,7 +578,7 @@ forms disagree on the type, not on a session's id.
 | `Listed` | `permission_notice.Listed` | a repo of the installation |
 | `ListedRepo` | `domain.leaks.ListedRepo` | a repo the private file lists |
 | `Item` | `review_history.Item` | one history item a reviewer reads |
-| `Item` | `plans.Item` | an item of a goal's plan (1.12), not an issue until it is filed |
+| `PlanItem` | `goal_plan.PlanItem` | an item of a goal's plan (1.12), not an issue until it is filed |
 | `Step` | `moves.Step`, `moves.StepFailed` | what a maintainer's move writes, and its failure |
 | `Step` | `workflows.Step` | a step of a GitHub Actions job |
 | `Step` | `app_install.Step` | what one account needs to install the App |
@@ -958,7 +958,7 @@ from the package; #2645 moves the state scripts' logic into the package:
 | `github-ship-watch/trends.py` | Adapter | a report: CI and review drift (spec 078); it runs `script trends`, `commands/script_trends.py` since spec 169, over `domain/drift.py` and `forge/run_reads.py` |
 | `github-ship-watch/watch_state.py` | Model | what a repo's pipeline still owes, as rows the gate reads; #2645; its logic is `src/shipmill/state/watch.py` since spec 148, the script a guard and a shim |
 | `product-intake/intake_state.py` | Model | the state of feedback, opportunities, goals, plans and projects; #2645; its logic is `src/shipmill/state/intake.py` since spec 148, the script a guard and a shim |
-| `product-intake/plans.py` | Model | a goal plan's grammar and its items (spec 028); its logic is `src/shipmill/scripts/plans.py` since spec 148, the script a guard and a shim |
+| `product-intake/plans.py` | Model | a goal plan's grammar and its items (spec 028); it runs `script plans`, whose grammar is `domain/goal_plan.py` and reads `forge/goal_plan.py` since spec 169 |
 | `shipmill-setup/setup_state.py` | Adapter | setup: what a repo still needs, and the fixes that need no decision; its logic is `src/shipmill/state/setup.py` since spec 148, the script a guard and a shim |
 
 ### Where the rule breaks today

@@ -140,7 +140,6 @@ MOVED_AS_THEY_WERE = {
         "shipmill gh --product <the child's repo>",
         "shipmill gh",
     ],
-    "src/shipmill/scripts/plans.py": ["shipmill product check"] * 6,
     "src/shipmill/scripts/pr_gate.py": [
         "shipmill window --json --ref {}",
         "shipmill roles --json",

@@ -336,6 +336,14 @@ def trusted(author: str, association: str, bot_login: str | None) -> bool:
     return authors.trusted(association, author)
 
 
+def first_line(body: str) -> str:
+    """A body's first line, past the `item` pair that opens a filed item's body: the line a reader
+    of a text spec 160 has not moved yet finds there"""
+    if item_marks.read(body, item_marks.HOME) is not None:
+        body = "\n".join(body.lstrip().split("\n", 2)[2:])
+    return body.split("\n", 1)[0].strip()
+
+
 def by_trusted(comment: dict[str, Any], bot_login: str | None) -> bool:
     """A comment by an OWNER, MEMBER, or COLLABORATOR, or by the --bot-login (D-16): the
     only authors whose hand-off or verified marker counts"""
