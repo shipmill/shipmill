@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.403.0] - 2026-12-24
+
+### Changed
+
+- The implementer's and the reviewer's final reports end with a "Found, not done" section, one line per problem the agent noticed and did not fix, and github-issue-triage and github-pr-triage give each line one outcome: a link to the open issue that covers it, a new issue, or dropped with a reason. The agent that found it never files it (#3470)
+
 ## [0.402.0] - 2026-12-24
 
 ### Changed
@@ -5850,7 +5856,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.402.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.403.0...HEAD
+[0.403.0]: https://github.com/shipmill/shipmill/compare/v0.402.0...v0.403.0
 [0.402.0]: https://github.com/shipmill/shipmill/compare/v0.401.1...v0.402.0
 [0.401.1]: https://github.com/shipmill/shipmill/compare/v0.401.0...v0.401.1
 [0.401.0]: https://github.com/shipmill/shipmill/compare/v0.400.0...v0.401.0
