@@ -3,6 +3,7 @@
 
 import ast
 import json
+import pkgutil
 import subprocess
 import sys
 from collections.abc import Sequence
@@ -96,13 +97,14 @@ def imported_names(roots: Sequence[Path]) -> set[str]:
 
 def test_s166_1_policy_is_a_package_exporting_every_name_the_old_tree_imports() -> None:
     """S-166-1, `policy`'s part: `policy.py` became the package `policy/`, whose `__init__.py`
-    exports every name a module of src, tests or skills imports from it"""
+    exports every name a module of src, tests or skills imports from it. A module of the package is
+    imported by its file and exported by none, and is an attribute only once some test imported it"""
     src = ROOT / "src" / "shipmill"
     assert (src / "policy" / "__init__.py").is_file() and not (src / "policy.py").exists()
     names = imported_names([src, ROOT / "tests", ROOT / "skills"])
     before = {"Policy", "Style", "Lane", "BumpFrom", "Mode", "VersionFiles", "PRIORITY", "HooksConfig"}
     assert before | {"NoticesConfig", "SOAK_REMOVED"} <= names
-    for name in names:
+    for name in names - {module.name for module in pkgutil.iter_modules(policy.__path__)}:
         assert hasattr(policy, name), name
     assert policy.Policy is policy.Settings
     assert refused.MIN_SOAK_DAYS.removed == policy.SOAK_REMOVED
