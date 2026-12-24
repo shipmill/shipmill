@@ -37,8 +37,8 @@ def test_3415_the_fleets_queue_names_why_roles_refused(tmp_path: Path) -> None:
     assert found == fleet.RepoError("acme/api", "shipmill roles --flags", f"{MESSAGE}; {FIX}")
 
 
-def test_3415_the_watch_names_why_window_refused(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_3415_the_watch_names_why_a_pinned_command_refused(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as stopped:
-        watch.window_run(tmp_path, "main", None, lambda cmd: watch.pinned_run(cmd, refusing))
+        watch.pinned_run(["uvx", "shipmill==1.2.3", "product", "check"], refusing)
     assert stopped.value.code == 2
-    assert f"window --json --ref origin/main: {MESSAGE}; {FIX}" in capsys.readouterr().err
+    assert f"product check: {MESSAGE}; {FIX}" in capsys.readouterr().err

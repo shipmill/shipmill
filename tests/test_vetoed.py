@@ -567,7 +567,7 @@ def test_3382_the_full_reports_intake_reads_a_relayed_veto_with_the_maintainers(
     # the full report's intake_rows, as report_rows calls it with the --role flags' maintainers
     relayed = [*threads.rows(*DECIDED_PR), threads.row(BOT, "NONE", vetoed()["body"])]
     closed_prs = [{"number": 5, "isCrossRepository": False}]
-    reads = ws.IntakeReads([pr(3, labels=("decided",))], closed_prs, {3: relayed, 5: relayed}, None, [])
+    reads = ws.IntakeReads([pr(3, labels=("decided",))], closed_prs, {3: relayed, 5: relayed}, None)
     found = ws.intake_rows(
         "o/r", 0, "", BOT, False, "act", None, frozenset(), NOW, reads=reads, maintainers=MAINTAINERS
     )

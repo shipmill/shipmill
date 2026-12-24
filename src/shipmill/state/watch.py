@@ -771,7 +771,7 @@ from typing import Any
 
 from shipmill import item_rules, model, release_marks, script_commands, thread_output
 from shipmill.bundle import skills_dir
-from shipmill.commands import script_trends
+from shipmill.commands import script_trends, window
 
 # the config reader, moved to shipmill.config (#3115), re-exported for this module and its callers
 from shipmill.config import AGENT_DEFAULTS as AGENT_DEFAULTS
@@ -938,6 +938,7 @@ from shipmill.forge.pinned_cli import PINNED as PINNED
 from shipmill.forge.pinned_cli import no_version as no_version
 from shipmill.forge.pinned_cli import pinned as pinned
 from shipmill.forge.pinned_cli import unserved as unserved
+from shipmill.forge.repo_gh import RepoGh
 from shipmill.forge.watch_reads import COMMENTS_CHUNK as COMMENTS_CHUNK
 from shipmill.forge.watch_reads import ISSUE_LIMIT as ISSUE_LIMIT
 from shipmill.forge.watch_reads import SYMLINK_MODE as SYMLINK_MODE
@@ -961,6 +962,7 @@ from shipmill.policy.table import Invalid
 from shipmill.policy.trends import TrendsConfig
 from shipmill.scripts import precheck
 from shipmill.state import triage
+from shipmill.store import checkout
 from shipmill.store import watch_checkout as checkout_reads
 from shipmill.store import watch_host as host_reads
 from shipmill.store.gate_records import HANDED
@@ -2095,12 +2097,23 @@ def queued_label(text: str, policy: Path) -> str | None:
     return label
 
 
-def window_run(
-    repo_dir: Path, branch: str, tool: str | None, execute: Callable[[list[str]], str] = pinned_run
-) -> Window | None:
-    """`shipmill window --json` at the default branch; PypiWait passes through"""
+type WindowRead = Callable[[Path, str, dt.datetime], Window | None]
+
+
+def window_read(repo_dir: Path, branch: str, now: dt.datetime) -> Window | None:
+    """`shipmill window` at the landing branch, read in this process with the place's environment, the
+    gate's read token in its tick (S-148-12); None without the section, and a read that fails stops the watch"""
     ref = f"origin/{branch}"
-    return parse_window(execute([*shipmill_cli(tool), "--repo", str(repo_dir), "window", "--json", "--ref", ref]))
+    try:
+        found = window.read(checkout.settings_at(repo_dir, ref), RepoGh(repo_dir, environ=gh_call.environ()), now)
+    except ShipmillError as exc:
+        why = f"{exc}; {exc.fix}" if exc.fix else str(exc)
+        raise Refused(f"error: shipmill window --ref {ref}: {why}") from None
+    if isinstance(found, window.NoWindow):
+        return None
+    return Window(
+        found.timezone, found.open, found.opens, found.next_merge, found.last_held_merge, found.spacing_minutes
+    )
 
 
 def land_queue(
@@ -2110,13 +2123,12 @@ def land_queue(
     branch: str,
     prs: Sequence[dict[str, Any]],
     now: dt.datetime,
-    tool: str | None = None,
-    execute: Callable[[list[str]], str] = pinned_run,
     read: Callable[[list[str]], str] = run,
-) -> tuple[Queue | None, list[WatchRow]]:
+    windowed: WindowRead = window_read,
+) -> Queue | None:
     """labelled_queue for a config's text, its queued_label read alone"""
     label = None if text is None else queued_label(text, POLICY)
-    return labelled_queue(repo, repo_dir, label, branch, prs, now, tool, execute, read)
+    return labelled_queue(repo, repo_dir, label, branch, prs, now, read, windowed)
 
 
 def labelled_queue(
@@ -2126,25 +2138,16 @@ def labelled_queue(
     branch: str,
     prs: Sequence[dict[str, Any]],
     now: dt.datetime,
-    tool: str | None = None,
-    execute: Callable[[list[str]], str] = pinned_run,
     read: Callable[[list[str]], str] = run,
-) -> tuple[Queue | None, list[WatchRow]]:
+    windowed: WindowRead = window_read,
+) -> Queue | None:
     """The queue, for a config whose [land.window] sets label, its queued_label, and an open
-    non-draft pull request carrying it; `shipmill window` and the label events are read only then.
-    The PYPI_WAIT row stands in its place while PyPI doesn't serve the pinned shipmill (#597)"""
+    non-draft pull request carrying it; the window and the label events are read only then"""
     if label is None:
-        return None, []
+        return None
     carrying = [int(p["number"]) for p in prs if not p["isDraft"] and any(x["name"] == label for x in p["labels"])]
-    if not carrying:
-        return None, []
-    try:
-        window = window_run(repo_dir, branch, tool, execute)
-    except PypiWait as wait:
-        return None, [pypi_wait_row(wait.version, "the land window")]
-    if window is None:
-        return None, []
-    return Queue(window, now, queued_since(repo, carrying, label, read)), []
+    found = windowed(repo_dir, branch, now) if carrying else None
+    return None if found is None else Queue(found, now, queued_since(repo, carrying, label, read))
 
 
 def intake(
@@ -2420,7 +2423,7 @@ def intake_rows(
     now: dt.datetime,
     directions: frozenset[int] = frozenset(),
     read: Callable[[list[str]], str] = run,
-    queue_of: Callable[[list[dict[str, Any]]], tuple[Queue | None, list[WatchRow]]] | None = None,
+    queue_of: Callable[[list[dict[str, Any]]], Queue | None] | None = None,
     reads: IntakeReads | None = None,
     maintainers: Container[str] = frozenset(),
 ) -> list[WatchRow]:
@@ -2431,7 +2434,7 @@ def intake_rows(
     intake_reads' with read and queue_of, or reads when given, read before (#1469); maintainers
     are those whose relayed veto counts (D-103, #3382)"""
     found = reads if reads is not None else intake_reads(repo, bot_login, trusted_only, now, read, queue_of)
-    return found.waits + intake(
+    return intake(
         repo,
         code,
         triage,
@@ -2457,7 +2460,6 @@ class IntakeReads:
     closed: list[dict[str, Any]]
     comments: dict[int, Comments]
     queue: Queue | None
-    waits: list[WatchRow]
 
 
 def intake_reads(
@@ -2466,20 +2468,18 @@ def intake_reads(
     trusted_only: bool,
     now: dt.datetime,
     read: Callable[[list[str]], str] = run,
-    queue_of: Callable[[list[dict[str, Any]]], tuple[Queue | None, list[WatchRow]]] | None = None,
+    queue_of: Callable[[list[dict[str, Any]]], Queue | None] | None = None,
 ) -> IntakeReads:
     """The open pull requests, the closed and merged ones labelled decided in the veto window,
     and the comments of every pull request intake may ask about, a labelled open one or a
     closed one, save a fork's with trusted_only: one batched read, not one read each (#842).
-    queue_of reads the land window's queue from the open pull requests (spec 056, land_queue),
-    with its PYPI_WAIT row"""
+    queue_of reads the land window's queue from the open pull requests (spec 056, land_queue)"""
     prs = listed_prs(repo, bot_login, trusted_only, read)
     closed = decided_prs(repo, now, read)
     wanted = [pr for pr in prs if asked(pr) or own_draft(pr, bot_login)] + list(closed)
     numbers = [int(pr["number"]) for pr in wanted if not (trusted_only and pr["isCrossRepository"])]
     comments = batched_comments(repo, numbers, bot_login, read)
-    queue, waits = (None, []) if queue_of is None else queue_of(prs)
-    return IntakeReads(prs, closed, comments, queue, waits)
+    return IntakeReads(prs, closed, comments, None if queue_of is None else queue_of(prs))
 
 
 def decided_prs_command(repo: str, now: dt.datetime) -> list[str]:
@@ -3984,7 +3984,7 @@ def landing_rows(
     comments = batched_comments(args.repo, wanted, args.bot_login)
     land = land_level(args, settings, known, now)
     label = None if settings is None or settings.land_window is None else settings.land_window.queued_label
-    queue, _ = labelled_queue(args.repo, repo_dir, label, default_branch(args.repo, known), prs, now, args.tool)
+    queue = labelled_queue(args.repo, repo_dir, label, default_branch(args.repo, known), prs, now)
     pulls = refusing(watch_landing.placed)(
         args.repo,
         prs,
@@ -4781,7 +4781,7 @@ def report_read(
             plans.untrusted | (feedback.untrusted - (upgrades.owned if upgrades is not None else frozenset())),
             now,
             directions,
-            queue_of=lambda prs: land_queue(args.repo, repo_dir, text, default, prs, now, args.tool),
+            queue_of=lambda prs: land_queue(args.repo, repo_dir, text, default, prs, now),
             maintainers=named_maintainers(args),
         )
         # spec 086: CHAIN_STALLED from the same walk, in the full report only, never a tier's or the sweep's
