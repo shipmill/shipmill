@@ -461,11 +461,12 @@ or the tags are wrong; fix those, not the version.
    person agrees
 
    The checklist reads the setup, not the factory. When checking an existing setup, also
-   run `$CR status <owner/repo>` in the repo's checkout and report the verdict on its first
-   line (`IDLE`, `WORKING`, `WAITS ON YOU`, or `STUCK`) and every line behind a waits-on-you
-   or stuck verdict. Call the setup healthy only when the checklist exits 0 and the
-   verdict is `IDLE` or `WORKING`. Use the plain report: `status --json` passes
-   github-ship-watch's rows through and has no verdict
+   run `$CR status <owner/repo> --json` in the repo's checkout and report its `verdict`
+   (`IDLE`, `WORKING`, `WAITS ON YOU`, or `STUCK`) and each of its `reasons`, a waits-on-you
+   or stuck verdict's, with its fix; `--text` prints the same report a person reads. Call the
+   setup healthy only when the checklist exits 0 and the verdict is `IDLE` or `WORKING`.
+   status's exit 1 says a row needs action and an unexpected failure exits 1 too, so read
+   `ok`: false is a refusal or a crash, never a verdict
 4. Ask the user to switch `mode = "release"` once the dry run looks right
 5. Ask where the agents will run: releasing needs none of them, but triage and landing
    do. Recommend on demand to start, and offer the other two:

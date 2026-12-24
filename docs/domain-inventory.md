@@ -71,7 +71,7 @@ The item as read:
 | `model.VerdictKey`, `model.StoredVerdict` | a `pr_gate.py` verdict kept for reuse (spec 159): every input its judgment read (`pull`, `head`, `checks`, `updated`, `threads`, `base`, `policy`, `rules`, `args`, `schema`), and the verdict as printed before the land window's step, with its held labels, `last_held_merge` and `judged_at`; kept through `model.VerdictStore`, the window applied on read by `model.queued` | `pr_gate`, `item_cache` (`verdicts` rows through `verdict_row`) | `ops/item_answer` |
 | `item_list.Listed` | `number`, `kind: Kind`, `title`, `updated`, `labels`, `blockers` (spec 123's list read) | `item_list` | `history`, and `walk` through `item_list` |
 | `answer.Item` | `number`, `kind: Kind`, `open`, `labels`, `body`, `comments` | `cli` | `cli`, `moves` |
-| `triage_line.Issue` | `number`, `state` (a triage state name), `note`, `assignees`, `verdict`, `parent`, `holder`; moved from `status.Issue` by #3178, which re-exports it | `status`, parsing a line `state.triage.answered` gives of `state triage`'s rows | `item_records`, `item_status`, `status` |
+| `triage_line.Issue` | `number`, `state` (a triage state name), `note`, `assignees`, `verdict`, `parent`, `holder`; moved from `status.Issue` by #3178, and into `domain/gate/triage_line.py` by spec 169 slice 20 | `status` from `state triage`'s rows in its process; `item_status.parse_issues`, a line `state.triage.answered` gives | `item_records`, `item_status`, `status` |
 | `item_list.Listing` | the list read's `items` | `item_list` | `gate`, `walk` |
 | `walk.Marker`, `walk.Picked`, `walk.Walked`, `domain/gate/gate_records.NotTaken` | the item a walk read, picked, handed or left, with its tier | `walk` | `gate` |
 | `walk.Listed` | the walk's listing: `repo`, `checkout`, `readings`, `places`, `placed`, `next` (S-141-1) | `walk` | `gate` |
@@ -201,7 +201,7 @@ A watch row, the state of one finding of `watch_state.py`:
 | Declaration | Carries | Written by | Read by |
 |---|---|---|---|
 | `domain/gate/watch_row.WatchRow` | `state`, `subject`, `detail`, `agent`, `heads`, `fix`, `expedite`, `impact`, `start`, `weighed` (the chain walk ran); `made` builds one from `report_only` and `needs_agent`, `json()` prints it (S-169-28) | `state/watch`, `findings` (`parse_findings`) | `state/watch`, `cli`, `gate`, `history`, `snapshot`, `walk` |
-| `status.Row` | `state`, `subject`, `detail`, `agent`, `fix` | `status` (`parse_rows`) | `factory`, `item_status` |
+| `status.Row` | `domain/gate/watch_row.WatchRow` under status's name since spec 169 slice 20, read in status's process | `state watch` | `factory` (`parse_rows`, until slice 22) |
 | `commands/_script_fleet/rows.Row` | `state`, `subject`, `detail`, `action` (`WatchRow.action`) | `script fleet report` | `script fleet report` |
 | `status.MilestoneRow` | a `MILESTONE_*` row: `state`, `milestone`, `number`, `fix` | `status` | `cli` |
 | `doctor.PluginRow` | a `SHIPMILL_VERSION` or `SHIPMILL_OUTDATED` row | `doctor` | `doctor` |
@@ -681,8 +681,9 @@ nothing.
    record alone (2.7)
 7. **Watch row** (2.8), **project head**: one parser per JSON line. **Partly done**: the project
    head has one reader, `moves.Head` (spec 161); the gate walks the watch's own
-   row (S-169-28); one still parses its line (`status.Row`), and `walk.Flight` and `gate.InFlight` still carry the same
-   flight facts
+   row (S-169-28), and `status` reads it in its process (spec 169 slice 20; `status.Row` is
+   `WatchRow`); `factory.parse_rows` still parses its line, until slice 22, and `walk.Flight` and
+   `gate.InFlight` still carry the same flight facts
 8. **State name**: the triage state as the `triage_states.State` it already is, in place of `str`
    in `status.Issue` and `walk.Waits`. **Not started**: `triage_line.Issue.state` (moved from
    `status.Issue`), `walk.Waits.state`, `item_rules.StateRow.holder` and `model.Node.state` are
@@ -693,7 +694,8 @@ nothing.
 10. **Pull request**: one read of an open pull request's draft, merge state and conflict, in place
     of `walk.Pull`'s and `status.Pull`'s two. **Partly done**: spec 158's `model.PullFacts`
     holds a pull request's draft, merge state (`model.MergeState`) and check rollup as the cache
-    reads them; `walk.Pull` and `status.Pull` (its `merge` still `str`) keep their own reads
+    reads them; `status.Pull` takes the same `MergeState` (spec 169 slice 20), and `walk.Pull` and
+    `status.Pull` keep their own reads
 11. **Claim, decision, opportunity, plan**: one declaration each today (or one per side of a
     script boundary); moved as they are. **Partly done**: the claim's types moved into
     `claim_lease` (#3178); the decision's, opportunity's and plan's are where Part 1 finds them
