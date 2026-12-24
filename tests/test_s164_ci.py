@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from shipmill import evals
+from shipmill.domain.eval_suite import Yaml
 from shipmill.merge_checks import Kind, coverage, read
 from shipmill.workflows import jobs
 
@@ -23,8 +23,8 @@ from .testmap import FORMAT, MAP
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
 CI_TEXT = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
-CI: Any = evals._Yaml(CI_TEXT, "ci.yml").mapping()
-TEST_MAP: Any = evals._Yaml((WORKFLOWS / "test-map.yml").read_text(encoding="utf-8"), "test-map.yml").mapping()
+CI: Any = Yaml(CI_TEXT, "ci.yml").mapping()
+TEST_MAP: Any = Yaml((WORKFLOWS / "test-map.yml").read_text(encoding="utf-8"), "test-map.yml").mapping()
 UV = '#!/bin/sh\nshift\nif [ "$1" = pytest ]; then shift; printf "%s\\n" "$@"; exit 0; fi\nshift\nexec "$PYTHON" "$@"\n'
 PYTEST_JOBS = {"check": 1, "pytest-2": 2, "pytest-3": 3, "pytest-4": 4}
 SELECTS = "github.event_name == 'pull_request' && !inputs.ref"
