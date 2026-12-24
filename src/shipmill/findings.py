@@ -1,19 +1,19 @@
 """What the gate makes of the watch's rows: their fingerprint, the items they name, and
 `parse_findings`, watch_state.py --json's lines read back. The row's type is the watch's own,
-`domain.watch_row.WatchRow` (S-169-28); old code imports it from here as `Finding`"""
+`domain.gate.watch_row.WatchRow` (S-169-28); old code imports it from here as `Finding`"""
 
 import hashlib
 import json
 import re
 from collections.abc import Iterable, Mapping
 
+from shipmill.domain.gate.watch_row import HELD_ISSUES as HELD_ISSUES
+from shipmill.domain.gate.watch_row import IN_PROGRESS_ISSUES as IN_PROGRESS_ISSUES
+from shipmill.domain.gate.watch_row import ISSUES as ISSUES
+from shipmill.domain.gate.watch_row import NEEDS_DECISION as NEEDS_DECISION
+from shipmill.domain.gate.watch_row import PRS_OPEN as PRS_OPEN
+from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.domain.grammar import TRIAGE_STATE as TRIAGE_STATE
-from shipmill.domain.watch_row import HELD_ISSUES as HELD_ISSUES
-from shipmill.domain.watch_row import IN_PROGRESS_ISSUES as IN_PROGRESS_ISSUES
-from shipmill.domain.watch_row import ISSUES as ISSUES
-from shipmill.domain.watch_row import NEEDS_DECISION as NEEDS_DECISION
-from shipmill.domain.watch_row import PRS_OPEN as PRS_OPEN
-from shipmill.domain.watch_row import WatchRow
 from shipmill.errors import ReleaseError
 from shipmill.start import parse_start
 

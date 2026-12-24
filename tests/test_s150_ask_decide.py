@@ -17,7 +17,7 @@ from shipmill.agent_marker import BODY_LIMIT, marked
 from shipmill.asking import AskRequest, Checks, DecideRequest, Facts, RelayRefused, Row, Verdict, VerdictRequest
 from shipmill.cli import main
 from shipmill.decide import Level
-from shipmill.domain import thread_answers
+from shipmill.domain.measures import thread_answers
 from shipmill.errors import ReleaseError
 from shipmill.item_marks import HOME
 from shipmill.model import Commented, CommentRef, Created, Kind, Labelled

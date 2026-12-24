@@ -16,9 +16,9 @@ from shipmill.agent_marker import marked
 from shipmill.commands import entry
 from shipmill.commands.script_metrics import Metrics, MetricsTable, bounds, days_of
 from shipmill.domain import ShipmillError, author, grammar
-from shipmill.domain.deciders import NO_STATE, deciders
 from shipmill.domain.grammar import RepoName
-from shipmill.domain.measured import (
+from shipmill.domain.measures.deciders import NO_STATE, deciders
+from shipmill.domain.measures.measured import (
     Data,
     Decision,
     Thread,
@@ -29,7 +29,7 @@ from shipmill.domain.measured import (
     stable_releases,
     until,
 )
-from shipmill.domain.measures import (
+from shipmill.domain.measures.weekly import (
     Measure,
     decided_merges,
     deploy_frequency,

@@ -8,12 +8,12 @@ from pathlib import Path
 
 from shipmill import ops, policy
 from shipmill.commands import arguments
-from shipmill.domain import drift
-from shipmill.domain.drift import RUN_SERIES, Bucket, Drift, Series
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import RepoName
-from shipmill.domain.measured import Window, ending, lead_times
-from shipmill.domain.measures import review_times
+from shipmill.domain.measures import drift
+from shipmill.domain.measures.drift import RUN_SERIES, Bucket, Drift, Series
+from shipmill.domain.measures.measured import Window, ending, lead_times
+from shipmill.domain.measures.weekly import review_times
 from shipmill.forge.graphql_pages import Runner, gh_graphql
 from shipmill.forge.measure_reads import fetch
 from shipmill.forge.run_reads import Command, bucket_runs, default_branch, run_command

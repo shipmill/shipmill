@@ -1,16 +1,16 @@
 """Spec 123: the open items' state in one list query.
 
 Spec 166 (S-1, build 8) lifted the list read into `forge.item_list` and its listing's types into
-`domain.listing`; this module imports each name back, so its importers keep working until each
+`domain.items.listing`; this module imports each name back, so its importers keep working until each
 moves. It keeps pool's reference and fence patterns, which read a body's prose and no list read.
 """
 
 import re
 
-from shipmill.domain.listing import Blocker as Blocker
-from shipmill.domain.listing import Listed as Listed
-from shipmill.domain.listing import Listing as Listing
-from shipmill.domain.listing import Source as Source
+from shipmill.domain.items.listing import Blocker as Blocker
+from shipmill.domain.items.listing import Listed as Listed
+from shipmill.domain.items.listing import Listing as Listing
+from shipmill.domain.items.listing import Source as Source
 from shipmill.forge.item_list import BLOCKERS as BLOCKERS
 from shipmill.forge.item_list import CONNECTIONS as CONNECTIONS
 from shipmill.forge.item_list import DECISION_LABEL as DECISION_LABEL

@@ -71,9 +71,9 @@ def spelled(name: str, tree: ast.Module) -> list[str]:
 
 
 def test_s160_5_no_module_but_marker_text_spells_a_marker_line() -> None:
-    # spec 166 amends S-160-5: the one module that spells a marker line is domain.codec, which
+    # spec 166 amends S-160-5: the one module that spells a marker line is domain.marks.codec, which
     # marker_text.py imports back (M-3)
-    assert [f for name, tree in files() if name != "domain/codec.py" for f in spelled(name, tree)] == []
+    assert [f for name, tree in files() if name != "domain/marks/codec.py" for f in spelled(name, tree)] == []
 
 
 def test_s160_5_the_check_finds_a_planted_marker_string() -> None:

@@ -37,9 +37,9 @@ from enum import StrEnum
 from pathlib import Path
 from typing import TextIO
 
-from shipmill.domain.bucket import HOST as HOST
-from shipmill.domain.bucket import Bucket as Bucket
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.bucket import HOST as HOST
+from shipmill.domain.gate.bucket import Bucket as Bucket
 from shipmill.forge import gh_call
 from shipmill.forge.call_ledger import CallLedger, CallLine, CostFrom, Result, Wait, Why, caller_of, command_words
 from shipmill.forge.gh_kind import (

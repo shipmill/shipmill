@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from shipmill.domain.measures import measures
+from shipmill.domain.measures.weekly import measures
 from shipmill.forge.graphql_pages import each
 from shipmill.forge.measure_reads import fetch
 from tests.test_metrics import REPO, FakeGitHub, by_name, commit, day, extra, ok, page, pull, release, window

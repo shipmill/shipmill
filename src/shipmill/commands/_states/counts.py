@@ -9,7 +9,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.gate_records import RETENTION
+from shipmill.domain.gate.gate_records import RETENTION
 from shipmill.domain.grammar import HOST_NAME, KIND_NAME, SPAN, RepoName
 
 

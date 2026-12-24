@@ -12,7 +12,7 @@ from typing import Any
 
 from shipmill import cli, operations, script_commands, thread_output
 from shipmill.commands import state_triage
-from shipmill.domain import item_rules
+from shipmill.domain.items import item_rules
 from shipmill.errors import ReleaseError
 from shipmill.forge import triage_ahead, triage_facts
 from shipmill.leaks import LeakRefused

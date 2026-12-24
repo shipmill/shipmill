@@ -13,8 +13,8 @@ import datetime as dt
 import json
 from collections.abc import Callable, Sequence
 
-from shipmill.domain.repo_reads import Answer, RepoReads
-from shipmill.domain.source import AS_IS
+from shipmill.domain.items.repo_reads import Answer, RepoReads
+from shipmill.domain.items.source import AS_IS
 from shipmill.store.cache import Cache
 from shipmill.store.codec import moment
 

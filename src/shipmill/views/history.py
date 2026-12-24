@@ -15,8 +15,8 @@ from shipmill.commands.history import (
     NoTick,
     Waits,
 )
-from shipmill.domain.gate_history import Entry, WaitReport, run_lines, runs
-from shipmill.domain.host_pauses import PauseLine
+from shipmill.domain.gate.gate_history import Entry, WaitReport, run_lines, runs
+from shipmill.domain.gate.host_pauses import PauseLine
 from shipmill.views.base import View
 
 

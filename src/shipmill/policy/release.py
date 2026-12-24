@@ -10,8 +10,8 @@ from enum import StrEnum
 from pathlib import PurePosixPath
 
 from shipmill.domain import ShipmillError
-from shipmill.domain.lane import Lane as Lane  # re-exported: most modules name a lane through the policy
-from shipmill.domain.version import Part, Version
+from shipmill.domain.release.lane import Lane as Lane  # re-exported: most modules name a lane through the policy
+from shipmill.domain.release.version import Part, Version
 from shipmill.policy.schedule import Window
 from shipmill.policy.table import Table
 

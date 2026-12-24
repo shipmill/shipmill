@@ -591,11 +591,11 @@ from typing import Any
 
 from shipmill import ops
 from shipmill.commands import arguments
-from shipmill.domain import closed_rules, item_rules, triage_context
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import RepoName
-from shipmill.domain.item import ItemFacts
-from shipmill.domain.item_rules import (
+from shipmill.domain.items import closed_rules, item_rules, triage_context
+from shipmill.domain.items.item import ItemFacts
+from shipmill.domain.items.item_rules import (
     MAX_PARKED_DAYS,
     STATES,
     DirectionIds,
@@ -605,9 +605,8 @@ from shipmill.domain.item_rules import (
     StateRow,
     maintainers_of,
 )
-from shipmill.domain.item_text import Ref
-from shipmill.domain.reference import ItemRef
-from shipmill.domain.triage_patch import (
+from shipmill.domain.items.item_text import Ref
+from shipmill.domain.items.triage_patch import (
     PATCH_OVERLAP,
     Given,
     Patch,
@@ -617,7 +616,7 @@ from shipmill.domain.triage_patch import (
     inputs_of,
     plan_reread,
 )
-from shipmill.domain.triage_rows import (
+from shipmill.domain.items.triage_rows import (
     ACTION,
     IN_FLIGHT,
     ORDER,
@@ -630,7 +629,8 @@ from shipmill.domain.triage_rows import (
     wip_room,
     with_stacks,
 )
-from shipmill.domain.triage_text import drop_refused, drop_refused_author
+from shipmill.domain.items.triage_text import drop_refused, drop_refused_author
+from shipmill.domain.reference import ItemRef
 from shipmill.forge import gh_call, permission, pinned_cli, triage_ahead, triage_facts, triage_reads
 from shipmill.forge.repo_reads import DECIDED_PRS_PAGE, PAGE_SIZES, Execute, GitHubRepoReads
 from shipmill.forge.triage_queries import DECLINED_QUERY, DECLINED_SEARCH, NATIVE_SCHEMA

@@ -14,7 +14,7 @@ from shipmill import answer, item_rules, question_family
 from shipmill.agent_marker import marked
 from shipmill.answer import Basis, Kind, Request
 from shipmill.cli import main
-from shipmill.domain import thread_answers
+from shipmill.domain.measures import thread_answers
 from shipmill.errors import ReleaseError
 
 from .conftest import guarded_home

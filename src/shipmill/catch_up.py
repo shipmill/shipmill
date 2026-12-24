@@ -12,8 +12,8 @@ It never switches, stashes, resets, or rebases a checkout, and never forces a re
 
 from dataclasses import dataclass
 
-from shipmill.domain.gate_records import CatchUp as CatchUp
-from shipmill.domain.gate_records import How as How
+from shipmill.domain.gate.gate_records import CatchUp as CatchUp
+from shipmill.domain.gate.gate_records import How as How
 from shipmill.gitrepo import REMOTE, Git
 from shipmill.worktrees import HEADS, parse_worktrees
 

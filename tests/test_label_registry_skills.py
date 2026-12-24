@@ -27,8 +27,8 @@ MOVED_MODULES = [
 LIFTED = [
     path
     for layer, pattern in (
-        ("domain", "triage_*.py"),
-        ("domain", "closed_rules.py"),
+        ("domain/items", "triage_*.py"),
+        ("domain/items", "closed_rules.py"),
         ("forge", "triage_*.py"),
     )
     for path in (ROOT / "src" / "shipmill" / layer).glob(pattern)

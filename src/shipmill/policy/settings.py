@@ -15,9 +15,9 @@ from typing import Any
 
 from shipmill import cli_command
 from shipmill.domain import ShipmillError
-from shipmill.domain.label import BLOCKER
-from shipmill.domain.lane import Lane
-from shipmill.domain.version import Part
+from shipmill.domain.items.label import BLOCKER
+from shipmill.domain.release.lane import Lane
+from shipmill.domain.release.version import Part
 from shipmill.policy import environments, land_window, legacy, requires
 from shipmill.policy.agents import AgentsConfig, ProductConfig, read_agents
 from shipmill.policy.autonomy import AutonomyPolicy

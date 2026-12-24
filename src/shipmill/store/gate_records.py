@@ -1,5 +1,5 @@
 """Spec 169 section 6 (S-169-21): the codec of the gate's records, whose types are
-`domain.gate_records`: `tick.json`, `ticks.jsonl`, `sessions.jsonl` and `handed.json` in a gate's
+`domain.gate.gate_records`: `tick.json`, `ticks.jsonl`, `sessions.jsonl` and `handed.json` in a gate's
 state folder, their names, the keys each holds, and reading and writing them. Lifted from
 `gate.py`, `gate_files.py`, `walk.py` and `history.py`, which import each name back.
 
@@ -16,9 +16,8 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 
-from shipmill.domain.clause import Clause
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.gate_records import (
+from shipmill.domain.gate.gate_records import (
     CATCH_UP_KEY,
     LIVE,
     MAX_SESSIONS,
@@ -72,11 +71,12 @@ from shipmill.domain.gate_records import (
     Waits,
 )
 from shipmill.domain.grammar import LOGIN, REFUSAL_KEY, SUBJECT_KEY, WAITED
-from shipmill.domain.holder import Holder
+from shipmill.domain.items.clause import Clause
+from shipmill.domain.items.holder import Holder
+from shipmill.domain.items.step import Step
+from shipmill.domain.items.walk import ClauseHold, GateRecord, Walk, WalkReading
 from shipmill.domain.reference import ItemRef
-from shipmill.domain.step import Step
-from shipmill.domain.version import Version
-from shipmill.domain.walk import ClauseHold, GateRecord, Walk, WalkReading
+from shipmill.domain.release.version import Version
 from shipmill.policy.refused_key import RefusedKey
 
 
@@ -506,7 +506,7 @@ NOT_TAKEN_KEYS = frozenset({"at", "count", "issues"})
 def waiting_state(state: str) -> bool:
     """A state of the table that places it in no tier: no tier's read prints a row of it"""
     # read here alone: the table loads the triage read, which no other read of a record needs
-    from shipmill.domain import triage_states
+    from shipmill.domain.items import triage_states
 
     found = triage_states.states().get(state)
     return found is not None and found.tier is None

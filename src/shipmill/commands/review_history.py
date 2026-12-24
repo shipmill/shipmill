@@ -9,10 +9,10 @@ from pathlib import Path
 
 from shipmill import ops, policy
 from shipmill.commands import arguments
-from shipmill.domain import area_history
-from shipmill.domain.area_history import Incident, OpenPullRequest, Revert, SettledDecision, Span, Trust, numbered
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.label import INCIDENT
+from shipmill.domain.items import area_history
+from shipmill.domain.items.area_history import Incident, OpenPullRequest, Revert, SettledDecision, Span, Trust, numbered
+from shipmill.domain.items.label import INCIDENT
 from shipmill.forge.area_reads import Gh, GhReads, Reads
 from shipmill.policy import requires
 from shipmill.store.area_log import AreaLog

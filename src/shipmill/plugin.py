@@ -18,8 +18,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from shipmill.domain.gate_records import SWITCH_FLOOR as SWITCH_FLOOR
-from shipmill.domain.gate_records import Switch as Switch
+from shipmill.domain.gate.gate_records import SWITCH_FLOOR as SWITCH_FLOOR
+from shipmill.domain.gate.gate_records import Switch as Switch
 from shipmill.errors import ReleaseError
 from shipmill.requires import FILE as CONFIG_FILE
 from shipmill.requires import Requires, running

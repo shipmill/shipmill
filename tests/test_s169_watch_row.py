@@ -1,4 +1,4 @@
-"""S-169-28: the watch's row is one type, `domain.watch_row.WatchRow`, which the gate reads from
+"""S-169-28: the watch's row is one type, `domain.gate.watch_row.WatchRow`, which the gate reads from
 there with the rows it had. `tests/fixtures/watch_rows/expected.json` holds what the release before
 it, 0.386.1, printed and what its gate made of each row (its `write.py` says how)"""
 
@@ -10,7 +10,7 @@ import pytest
 
 from shipmill import findings, gate, walk
 from shipmill.config import Refused
-from shipmill.domain.watch_row import WatchRow
+from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.state import watch
 from shipmill.walk import Changes
 

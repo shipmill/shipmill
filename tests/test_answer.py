@@ -16,7 +16,7 @@ from shipmill.answer import Comment, Item, Kind, Request
 from shipmill.app_gh import LabelEdit
 from shipmill.cli import main
 from shipmill.decision_label import removing_refusal
-from shipmill.domain import thread_answers
+from shipmill.domain.measures import thread_answers
 from shipmill.errors import ReleaseError
 from shipmill.item_marks import HOME
 from shipmill.model import Commented, CommentRef, Labelled, Labels

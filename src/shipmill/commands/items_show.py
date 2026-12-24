@@ -22,13 +22,13 @@ from typing import Self
 from shipmill import item_cache, ops, policy
 from shipmill.commands import arguments
 from shipmill.domain import author as author_rules
-from shipmill.domain import label
-from shipmill.domain.claim import Claim
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.goal import DirectionReads
+from shipmill.domain.gate.claim import Claim
 from shipmill.domain.grammar import STABLE_TAG
-from shipmill.domain.graph import Detail, Edge, ItemGraph, Node
-from shipmill.domain.graph_filter import (
+from shipmill.domain.items import label
+from shipmill.domain.items.goal import DirectionReads
+from shipmill.domain.items.graph import Detail, Edge, ItemGraph, Node
+from shipmill.domain.items.graph_filter import (
     ItemGraphFilter,
     view_members,
     view_take,
@@ -36,12 +36,12 @@ from shipmill.domain.graph_filter import (
     view_waited_by,
     view_waits,
 )
-from shipmill.domain.item_rules import RuleReads, Setup, TriageRules
+from shipmill.domain.items.item_rules import RuleReads, Setup, TriageRules
+from shipmill.domain.items.repo_reads import Answer
+from shipmill.domain.items.source import AS_IS
+from shipmill.domain.items.state import Rules
+from shipmill.domain.items.verdict import BaseHead
 from shipmill.domain.reference import ItemRef
-from shipmill.domain.repo_reads import Answer
-from shipmill.domain.source import AS_IS
-from shipmill.domain.state import Rules
-from shipmill.domain.verdict import BaseHead
 from shipmill.forge import gh_call
 from shipmill.forge.graphql_pages import Runner, gh_graphql
 from shipmill.forge.item_list import GraphQL, branch_head, checkout_graphql

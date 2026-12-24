@@ -17,12 +17,12 @@ from shipmill import ops, policy, present
 from shipmill.asking import RelayRefused
 from shipmill.commands.review_history import ReviewHistory
 from shipmill.commands.review_history import run as command
-from shipmill.domain.area_history import ANSWER_CHARS, UNTRUSTED, IncidentIssue, OpenPull, PullText, sentence
 from shipmill.domain.author import Association, Author
-from shipmill.domain.codec import CommentRef
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.item_marks import HOME
-from shipmill.domain.readings import Text
+from shipmill.domain.items.area_history import ANSWER_CHARS, UNTRUSTED, IncidentIssue, OpenPull, PullText, sentence
+from shipmill.domain.items.item_marks import HOME
+from shipmill.domain.items.readings import Text
+from shipmill.domain.marks.codec import CommentRef
 from shipmill.forge.area_reads import Gh, GhReads, Repository, open_page
 
 from . import questions, threads

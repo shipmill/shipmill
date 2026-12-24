@@ -15,7 +15,7 @@ from shipmill import item_facts, veto
 from shipmill.doctor import TRUST_ROW, TrustRead, trust_check
 from shipmill.domain import author
 from shipmill.domain.author import Association, Author
-from shipmill.domain.state import trusts
+from shipmill.domain.items.state import trusts
 from shipmill.errors import ReleaseError
 from shipmill.forge import permission
 from shipmill.github import IssueComment

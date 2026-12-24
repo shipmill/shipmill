@@ -7,9 +7,9 @@ through `ALLOWED`, so this package doesn't import it.
 The protocols `ops` reaches the outside through (section 2) and the start predicate's clause are
 exported here (S-166-10)"""
 
-from shipmill.domain.clause import Clause as Clause
 from shipmill.domain.errors import ShipmillError as ShipmillError
-from shipmill.domain.hub import Hub as Hub
-from shipmill.domain.repo_reads import RepoReads as RepoReads
-from shipmill.domain.source import ItemSource as ItemSource
-from shipmill.domain.verdict import VerdictStore as VerdictStore
+from shipmill.domain.items.clause import Clause as Clause
+from shipmill.domain.items.hub import Hub as Hub
+from shipmill.domain.items.repo_reads import RepoReads as RepoReads
+from shipmill.domain.items.source import ItemSource as ItemSource
+from shipmill.domain.items.verdict import VerdictStore as VerdictStore

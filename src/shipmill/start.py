@@ -15,18 +15,18 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from shipmill.claim_lease import Claim
-from shipmill.domain.clause import Clause as Clause  # M-4: the model names it, so domain declares it
-from shipmill.domain.start_record import UNHELD as UNHELD
-from shipmill.domain.start_record import Hold as Hold
-from shipmill.domain.start_record import HoldState as HoldState
-from shipmill.domain.start_record import Kind as Kind
-from shipmill.domain.start_record import Start as Start
-from shipmill.domain.start_record import hold_json as hold_json
-from shipmill.domain.start_record import hold_of as hold_of
-from shipmill.domain.start_record import moment as moment
-from shipmill.domain.start_record import parse_start as parse_start
-from shipmill.domain.start_record import refused as refused
-from shipmill.domain.start_record import start_json as start_json
+from shipmill.domain.gate.start_record import UNHELD as UNHELD
+from shipmill.domain.gate.start_record import Hold as Hold
+from shipmill.domain.gate.start_record import HoldState as HoldState
+from shipmill.domain.gate.start_record import Kind as Kind
+from shipmill.domain.gate.start_record import Start as Start
+from shipmill.domain.gate.start_record import hold_json as hold_json
+from shipmill.domain.gate.start_record import hold_of as hold_of
+from shipmill.domain.gate.start_record import moment as moment
+from shipmill.domain.gate.start_record import parse_start as parse_start
+from shipmill.domain.gate.start_record import refused as refused
+from shipmill.domain.gate.start_record import start_json as start_json
+from shipmill.domain.items.clause import Clause as Clause  # M-4: the model names it, so domain declares it
 from shipmill.item_list import Blocker
 from shipmill.model import Action, Answer, Because, Holder, ItemRef, Take
 

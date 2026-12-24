@@ -25,7 +25,7 @@ from shipmill import question_family
 from shipmill.agent_marker import MARKER, marked
 from shipmill.classify import Base, RepoPath, classify_change, classify_paths
 from shipmill.config import loads
-from shipmill.domain import thread_answers
+from shipmill.domain.measures import thread_answers
 from shipmill.github import FileChange, SpecIssue
 from shipmill.model import CommentRef, ItemRef
 from shipmill.policy import Policy

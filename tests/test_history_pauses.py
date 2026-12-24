@@ -11,7 +11,7 @@ import pytest
 
 from shipmill import history
 from shipmill.commands._history import chart
-from shipmill.domain import host_pauses
+from shipmill.domain.gate import host_pauses
 from shipmill.errors import ReleaseError
 from shipmill.github_budget import HOST, Bucket
 from shipmill.gitrepo import Git

@@ -22,20 +22,20 @@ from typing import Any, Protocol
 
 from shipmill import command_marks, item_rules, label_registry, model, triage_states
 from shipmill.claims import Claim
-from shipmill.domain import gate_records
+from shipmill.domain.gate import gate_records
 
-# S-169-21: the gate's records are the core's, their types in `domain.gate_records` and their codec in
+# S-169-21: the gate's records are the core's, their types in `domain.gate.gate_records` and their codec in
 # `store.gate_records`; kept here under their old names for the gate and every reader of the walk's
-from shipmill.domain.gate_records import CAUSED as CAUSED
-from shipmill.domain.gate_records import LANDED as LANDED
-from shipmill.domain.gate_records import NOT_TAKEN as NOT_TAKEN
-from shipmill.domain.gate_records import NOT_TAKEN_JOURNAL as NOT_TAKEN_JOURNAL
-from shipmill.domain.gate_records import NOT_TAKEN_NAMED as NOT_TAKEN_NAMED
-from shipmill.domain.gate_records import Backoff as Backoff
-from shipmill.domain.gate_records import Flight as Flight
-from shipmill.domain.gate_records import Landed as Landed
-from shipmill.domain.gate_records import NotTaken as NotTaken
-from shipmill.domain.gate_records import Waits as Waits
+from shipmill.domain.gate.gate_records import CAUSED as CAUSED
+from shipmill.domain.gate.gate_records import LANDED as LANDED
+from shipmill.domain.gate.gate_records import NOT_TAKEN as NOT_TAKEN
+from shipmill.domain.gate.gate_records import NOT_TAKEN_JOURNAL as NOT_TAKEN_JOURNAL
+from shipmill.domain.gate.gate_records import NOT_TAKEN_NAMED as NOT_TAKEN_NAMED
+from shipmill.domain.gate.gate_records import Backoff as Backoff
+from shipmill.domain.gate.gate_records import Flight as Flight
+from shipmill.domain.gate.gate_records import Landed as Landed
+from shipmill.domain.gate.gate_records import NotTaken as NotTaken
+from shipmill.domain.gate.gate_records import Waits as Waits
 from shipmill.errors import ReleaseError
 from shipmill.findings import HELD_ISSUES, ISSUES, PRS_OPEN, Finding, fingerprint, in_progress, waiting_items
 
@@ -566,7 +566,7 @@ class Pull:
 
 @dataclass(frozen=True, slots=True)
 class Handed(gate_records.Handed):
-    """handed.json's hands (`domain.gate_records.Handed`, which says what it holds) with what
+    """handed.json's hands (`domain.gate.gate_records.Handed`, which says what it holds) with what
     judges the walk's items by them"""
 
     @classmethod

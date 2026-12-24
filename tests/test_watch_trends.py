@@ -18,7 +18,7 @@ import pytest
 
 from shipmill import present
 from shipmill.commands.script_trends import Trends
-from shipmill.domain.drift import Drift, Series, SlowPull, Tier, WorkflowRuns
+from shipmill.domain.measures.drift import Drift, Series, SlowPull, Tier, WorkflowRuns
 
 from .test_watch_gate_idle import Host
 

@@ -7,7 +7,7 @@ Usage: retro.py findings <owner/repo> [--days 28] [--bot LOGIN ...] [--json]
 
 What the retro starts from is `shipmill script retro gather` (spec 169, slice 13), in
 `shipmill.commands.script_retro_gather`; the names other scripts read an item's thread with are
-`shipmill.domain.thread_answers`'s, imported here for them.
+`shipmill.domain.measures.thread_answers`'s, imported here for them.
 
 findings what reviews raised on the pull requests closed, merged or not, in the last --days
          (spec 077), newest pull request first, each item with an F-n id: `record`, a --bot
@@ -73,16 +73,16 @@ from shipmill.agent_marker import carries, unsigned
 from shipmill.domain.author import TRUSTED as TRUSTED
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import REVERTS as REVERTS
-from shipmill.domain.measured import timestamp, trusted_by
-from shipmill.domain.thread_answers import answered_before as answered_before
-from shipmill.domain.thread_answers import comment_id as comment_id
-from shipmill.domain.thread_answers import from_bot, trusted
-from shipmill.domain.thread_answers import live as live
-from shipmill.domain.thread_answers import login_names as login_names
-from shipmill.domain.thread_answers import newest_answer_at as newest_answer_at
-from shipmill.domain.thread_answers import readings_of as readings_of
-from shipmill.domain.thread_answers import relay_refused as relay_refused
-from shipmill.domain.thread_answers import takes as takes
+from shipmill.domain.measures.measured import timestamp, trusted_by
+from shipmill.domain.measures.thread_answers import answered_before as answered_before
+from shipmill.domain.measures.thread_answers import comment_id as comment_id
+from shipmill.domain.measures.thread_answers import from_bot, trusted
+from shipmill.domain.measures.thread_answers import live as live
+from shipmill.domain.measures.thread_answers import login_names as login_names
+from shipmill.domain.measures.thread_answers import newest_answer_at as newest_answer_at
+from shipmill.domain.measures.thread_answers import readings_of as readings_of
+from shipmill.domain.measures.thread_answers import relay_refused as relay_refused
+from shipmill.domain.measures.thread_answers import takes as takes
 from shipmill.forge.graphql_pages import (
     REPORT_PRIORITY,
     Runner,

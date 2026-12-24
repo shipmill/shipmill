@@ -4,7 +4,7 @@ them into a `Code` and a `Next`, refusing one `ops` doesn't hold, so no second e
 `domain`"""
 
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.verdict import StoredRefusal, StoredVerdict
+from shipmill.domain.items.verdict import StoredRefusal, StoredVerdict
 from shipmill.ops.refusal import RULES, Code, Next, Refusal
 
 

@@ -8,9 +8,9 @@ from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from shipmill.domain.area_history import Logged, PostmortemFile, Span
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import SHORT_OID
+from shipmill.domain.items.area_history import Logged, PostmortemFile, Span
 
 POSTMORTEMS = "docs/postmortems"
 # paths matched literally and printed unquoted

@@ -10,11 +10,11 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
+from shipmill.domain.gate.watch_expedite import SUB_ISSUES_FIRST, ByPerson, Opportunity, opportunity
+from shipmill.domain.gate.watch_facts import Issue, Run, Tag, WatchRefused, parse_time
+from shipmill.domain.gate.watch_landing import Queued
+from shipmill.domain.gate.watch_tiers import UNFINISHED
 from shipmill.domain.grammar import VERSION_TAG, WORK_BRANCH
-from shipmill.domain.watch_expedite import SUB_ISSUES_FIRST, ByPerson, Opportunity, opportunity
-from shipmill.domain.watch_facts import Issue, Run, Tag, WatchRefused, parse_time
-from shipmill.domain.watch_landing import Queued
-from shipmill.domain.watch_tiers import UNFINISHED
 
 type Read = Callable[[list[str]], str]
 """A command's output"""

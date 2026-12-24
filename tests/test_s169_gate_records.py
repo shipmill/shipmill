@@ -1,5 +1,5 @@
 """S-169-21: the types of the gate's records (the tick, the ticks, the sessions, the handed list) are
-in `domain.gate_records`, their codec in `store.gate_records`, and the files the previous release
+in `domain.gate.gate_records`, their codec in `store.gate_records`, and the files the previous release
 wrote read the same. `tests/fixtures/gate_records` holds what shipmill 0.385.0 wrote and read back
 (its `write.py` says how); a file this tree writes from the same values is those bytes again, so a
 host that goes back to that release reads it as its own"""
@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from shipmill import catch_up, gate, gate_files, history, plugin, tick_read, walk, worktrees
-from shipmill.domain import gate_records as records
+from shipmill.domain.gate import gate_records as records
 from shipmill.errors import ReleaseError
 from shipmill.refused import CATALOGUE
 from shipmill.store import gate_records as codec
@@ -115,7 +115,7 @@ def names(module: object, wanted: Iterable[str]) -> dict[str, object]:
 
 
 def test_s169_21_the_types_are_in_domain_and_the_codec_in_store() -> None:
-    """Each record's type is `domain.gate_records`' and its reader `store.gate_records`', and the old
+    """Each record's type is `domain.gate.gate_records`' and its reader `store.gate_records`', and the old
     modules hold the same objects under the names old code imports"""
     for module, moved in (
         (gate, "TickRecord Running LiveRunning LiveRecord LastResult HandedPull HandWhy InFlight Action"),

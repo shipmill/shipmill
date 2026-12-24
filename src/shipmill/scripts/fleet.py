@@ -160,7 +160,8 @@ from types import ModuleType
 from typing import Any, Protocol, TypeVar
 
 from shipmill import plan_marks, question_family
-from shipmill.domain import ShipmillError, item_text
+from shipmill.domain import ShipmillError
+from shipmill.domain.items import item_text
 from shipmill.script_commands import SCRIPT, STATE, child, child_failure
 from shipmill.scripts import gh_call as _gh_call
 from shipmill.scripts import pr_gate

@@ -145,7 +145,7 @@ def test_s160_24_s160_31_no_state_reader_reads_a_relays_line() -> None:
 
 
 def test_s160_32_the_retros_relayed_answer_is_its_option_key() -> None:
-    from shipmill.domain import thread_answers as rt
+    from shipmill.domain.measures import thread_answers as rt
 
     body = marked(qf.relay_pair(qf.REPO, by="amy", question=CommentRef(5), option=2))
     reply = {"body": body, "author": {"__typename": "Bot", "login": BOT.removesuffix("[bot]")}}

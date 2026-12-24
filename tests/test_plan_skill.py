@@ -8,8 +8,8 @@ import pytest
 
 from shipmill import plan_marks
 from shipmill.agent_marker import marked
-from shipmill.domain import goal_plan
-from shipmill.domain.goal import GoalKind
+from shipmill.domain.items import goal_plan
+from shipmill.domain.items.goal import GoalKind
 
 from . import items, verdicts
 from . import plans as plan_texts

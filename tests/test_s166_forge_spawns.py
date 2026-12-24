@@ -2,7 +2,7 @@
 and `app_gh.tee_gh` run gh through `forge.call`, which records each in the call ledger, and no
 other gh process starts outside gh_call's spawn and the exceptions spec 155 names (F-7, S-155-2);
 each place that puts an App token in gh's environment names its bucket beside it (S-155-3); and a
-marked write carries the `call` pair `domain.codec` renders, read back before it runs again
+marked write carries the `call` pair `domain.marks.codec` renders, read back before it runs again
 (S-155-8 as spec 166 section 8 amends it). A stand-in gh on disk answers `[]`, as
 test_s155_gh_call_path's does, under a state folder of the test's own"""
 
@@ -19,7 +19,7 @@ import pytest
 from shipmill import agent_marker, forge, gate
 from shipmill.app_gh import as_app, as_person, capture_gh, feed_gh, probe_gh, run_routed, tee_gh
 from shipmill.cli import _GhReaders, main
-from shipmill.domain import codec
+from shipmill.domain.marks import codec
 from shipmill.forge import marked
 from shipmill.forge.budget import Priority, Ran, call_ran
 from shipmill.forge.call_ledger import CallLedger, CallLine, Result

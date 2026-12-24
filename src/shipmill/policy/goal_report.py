@@ -6,7 +6,7 @@ import datetime as dt
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
-from shipmill.domain.goal_rows import (
+from shipmill.domain.measures.goal_rows import (
     GoalRow,
     GoalsReport,
     OffDirection,
@@ -16,9 +16,9 @@ from shipmill.domain.goal_rows import (
     TurnedBefore,
     Unlinked,
 )
-from shipmill.domain.goal_work import QUALITY_BAR, Served, Turned, off_direction, plan_serves
-from shipmill.domain.measured import Node, timestamp
-from shipmill.domain.retro_weeks import Week, WeekReport
+from shipmill.domain.measures.goal_work import QUALITY_BAR, Served, Turned, off_direction, plan_serves
+from shipmill.domain.measures.measured import Node, timestamp
+from shipmill.domain.measures.retro_weeks import Week, WeekReport
 from shipmill.policy.direction import DirectionItem, Measure
 from shipmill.policy.goal_status import LEAD_TIME_STAGES, grew_most, met_streaks, reading
 

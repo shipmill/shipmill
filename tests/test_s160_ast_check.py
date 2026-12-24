@@ -15,19 +15,20 @@ SRC = Path(__file__).resolve().parents[1] / "src" / "shipmill"
 # the check finds is listed in KEPT with why it stays
 READERS = (
     "state/triage.py",
-    "domain/triage_text.py",  # spec 169: the triage read's rules and facts, moved out of it into domain/ and forge/
-    "domain/closed_rules.py",
-    "domain/triage_context.py",
-    "domain/triage_patch.py",
-    "domain/triage_rows.py",
+    # spec 169: the triage read's rules and facts, moved out of it into domain/ and forge/
+    "domain/items/triage_text.py",
+    "domain/items/closed_rules.py",
+    "domain/items/triage_context.py",
+    "domain/items/triage_patch.py",
+    "domain/items/triage_rows.py",
     "forge/triage_facts.py",
     "forge/item_facts.py",  # #3113: the triage read's item codec, moved out of it (into forge/, spec 166)
-    "domain/item_rules.py",  # #3114: the triage read's rules, moved out of it (into domain/, spec 169)
-    "domain/item_text.py",  # spec 169: what those rules read of an item's text, moved out of forge/item_facts.py
+    "domain/items/item_rules.py",  # #3114: the triage read's rules, moved out of it (into domain/, spec 169)
+    "domain/items/item_text.py",  # spec 169: what those rules read of an item's text, moved out of forge/item_facts.py
     "model.py",
-    "domain/item.py",  # spec 166: the model's facts, changes and rules lifted into domain/, read as model was
-    "domain/change.py",
-    "domain/state.py",
+    "domain/items/item.py",  # spec 166: the model's facts, changes and rules lifted into domain/, read as model was
+    "domain/items/change.py",
+    "domain/items/state.py",
     "ops/item_answer.py",  # spec 169: `items show`'s answer, moved out of items_show.py
     "commands/items_show.py",
     "walk.py",
@@ -36,10 +37,10 @@ READERS = (
     "state/intake.py",
     "veto.py",
     "scripts/retro.py",
-    "domain/thread_answers.py",  # spec 169: the retro's counts and reads, moved out of it
-    "domain/goal_work.py",
-    "domain/decision_tally.py",
-    "domain/review_tally.py",
+    "domain/measures/thread_answers.py",  # spec 169: the retro's counts and reads, moved out of it
+    "domain/measures/goal_work.py",
+    "domain/measures/decision_tally.py",
+    "domain/measures/review_tally.py",
 )
 
 # Spec 160 section 4's "Retired from them" lists: the regexes (and the string patterns beside
@@ -107,7 +108,7 @@ STILL_DEFINED = {
 CODEC_MODULES = frozenset(
     {
         "marker_text",
-        "codec",  # spec 166 (M-3): domain.codec, the codec marker_text re-exports
+        "codec",  # spec 166 (M-3): domain.marks.codec, the codec marker_text re-exports
         "agent_marker",
         "verdicts",
         "item_marks",
@@ -149,6 +150,8 @@ CARRIED = (
 SAME = frozenset({"str", "list", "tuple", "next", "reversed", "sorted", "iter"})
 # A method that stores a value whole in a container
 STORES = frozenset({"append", "add", "extend", "update", "setdefault", "fromkeys", "insert"})
+# The packages of domain's areas (spec 170), whose names a reader imports as modules
+AREA_PACKAGES = tuple(f"shipmill.domain.{area}" for area in ("marks", "items", "gate", "measures", "release"))
 # How the readers name one another: pr_gate.py loads the triage and retro scripts as modules
 LOADERS = {"triage_state": "triage", "retro": "retro"}
 ALIASES = {"ts": "triage", "rt": "retro", "triage": "triage", "intake": "intake", "PG": "pr_gate"}
@@ -160,11 +163,11 @@ KEPT = {
     ("scripts/pr_gate.py", "allowing_line"): "the `Files:` comment's first line (D-177), kept until #2983",
     ("scripts/pr_gate.py", "plan_problems"): "a pull request's `## Plan` (spec 024), kept until #2983",
     ("scripts/pr_gate.py", "plan_serves"): "a pull request's `Serves:` line (spec 024), kept until #2983",
-    ("domain/goal_work.py", "plan_serves"): "a pull request's `Serves:` line (spec 024), kept until #2983",
+    ("domain/measures/goal_work.py", "plan_serves"): "a pull request's `Serves:` line (spec 024), kept until #2983",
     ("state/intake.py", "plan_serves"): "a pull request's `Serves:` line (spec 024), kept until #2983",
     ("scripts/pr_gate.py", "is_revert"): "a revert's `Reverts #N` line, kept until #2983",
-    ("domain/decision_tally.py", "reverted"): "a revert's `Reverts #N` line, kept until #2983",
-    ("domain/triage_text.py", "spec_files"): "the spec paths a body names (spec_files), kept until #2983",
+    ("domain/measures/decision_tally.py", "reverted"): "a revert's `Reverts #N` line, kept until #2983",
+    ("domain/items/triage_text.py", "spec_files"): "the spec paths a body names (spec_files), kept until #2983",
     ("state/intake.py", "dropped_items"): "a dropped Work item's words, read as their writer reads them",
     # plan_rule.Answer.body is the line plan_rule renders from a relay's or reading's keys, no text
     # on GitHub
@@ -175,14 +178,17 @@ KEPT = {
     ("state/intake.py", "option_texts"): "its own question's options, a question is_question finds by the App",
     ("state/intake.py", "cleanup_note"): "its own check issue's `## Cleanup`, through cleanup_of's App check",
     ("state/intake.py", "still_missing"): "its own outcome's `Still missing:`, a comment plan_outcome finds by the App",
-    ("domain/thread_answers.py", "asked_for"): "its own question's `Asked for:` lines (D-182), through own_question",
+    (
+        "domain/measures/thread_answers.py",
+        "asked_for",
+    ): "its own question's `Asked for:` lines (D-182), through own_question",
     # the retro's review report shows a review's words under its author's login and decides no state
     ("scripts/retro.py", "cleaned"): "a review's words shown in the retro's report, deciding no state",
     # spec 158 section 11: a write's text goes to the codec the cache hands in (Cache.extract,
     # item_facts.text_marks), as model may not import item_facts
-    # (spec 166: lifted from model.py into domain/change.py)
-    ("domain/change.py", "apply_change"): "a written comment's body, read by the codec handed in as extract",
-    ("domain/change.py", "created_facts"): "a filed issue's body, read by the codec handed in as extract",
+    # (spec 166: lifted from model.py into domain/items/change.py)
+    ("domain/items/change.py", "apply_change"): "a written comment's body, read by the codec handed in as extract",
+    ("domain/items/change.py", "created_facts"): "a filed issue's body, read by the codec handed in as extract",
 }
 
 
@@ -219,7 +225,7 @@ class Module:
             if isinstance(node, ast.ImportFrom) and node.module is not None:
                 for alias in node.names:
                     local = alias.asname or alias.name
-                    if node.module in ("shipmill", "shipmill.domain"):
+                    if node.module in ("shipmill", "shipmill.domain", *AREA_PACKAGES):
                         self.modules[local] = alias.name
                     elif node.module.startswith("shipmill."):
                         self.names[local] = (node.module.rsplit(".", 1)[1], alias.name)

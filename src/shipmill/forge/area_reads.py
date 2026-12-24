@@ -12,10 +12,10 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Protocol
 
-from shipmill.domain.area_history import GHOST, IncidentIssue, OpenPull, PullText
 from shipmill.domain.author import Association, Author
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.readings import Text, text_of
+from shipmill.domain.items.area_history import GHOST, IncidentIssue, OpenPull, PullText
+from shipmill.domain.items.readings import Text, text_of
 from shipmill.forge import gh_call
 from shipmill.forge.gh_output import status_named
 

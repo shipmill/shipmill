@@ -17,7 +17,7 @@ from shipmill import question_family
 from shipmill.agent_marker import marked
 from shipmill.classify import Base, classify_pull
 from shipmill.decide import ReleaseZone
-from shipmill.domain import thread_answers
+from shipmill.domain.measures import thread_answers
 from shipmill.github import GhCli
 from shipmill.gitrepo import Git
 

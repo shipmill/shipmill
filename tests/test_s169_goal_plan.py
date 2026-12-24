@@ -1,10 +1,10 @@
-"""Spec 169 (S-169-27): `domain.goal_plan`, the one reader of a goal's plan, and `forge.goal_plan`, its
+"""Spec 169 (S-169-27): `domain.items.goal_plan`, the one reader of a goal's plan, and `forge.goal_plan`, its
 read from GitHub, on the texts and answers they take differently from the readers they replace; each
 is listed in docs/v2-cases/script_plans.md"""
 
 import pytest
 
-from shipmill.domain import goal_plan
+from shipmill.domain.items import goal_plan
 from shipmill.domain.reference import ItemRef
 from shipmill.forge.goal_plan import filed_plan
 

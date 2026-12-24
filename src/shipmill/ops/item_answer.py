@@ -2,9 +2,9 @@
 moves it, from the cached facts alone (a Reader, `docs/foundation.md`), as the item graph of spec
 162; `claim N --build` and `progress N --holds` read it too, live.
 
-It asks its `domain.source.ItemSource` for N and every item N's links reach, derives their readings
-with `domain.walk.derive` from those facts, the gate's own record (`tick.json`, `handed.json`) and
-the clock, and places N's holder with `domain.walk.chain`. It never runs `pr_gate.py` and never walks
+It asks its `domain.items.source.ItemSource` for N and every item N's links reach, derives their readings
+with `domain.items.walk.derive` from those facts, the gate's own record (`tick.json`, `handed.json`) and
+the clock, and places N's holder with `domain.items.walk.chain`. It never runs `pr_gate.py` and never walks
 (S-158-11): a pull request's verdict is the one `pr_gate.py` kept whose key still matches, from
 its `VerdictStore` alone, with the land window applied on read (spec 159, section 5). It opens no
 store and reads no forge (S-158-24, S-159-15): `commands/items_show.py` builds each adapter and
@@ -24,25 +24,26 @@ from typing import Protocol
 
 from shipmill import cli_command, start
 from shipmill.domain import author as author_rules
-from shipmill.domain import graph_build, label, label_registry, plan_marks, readings, thread_marks
-from shipmill.domain.claim import Claim
-from shipmill.domain.codec import CommentRef, Marker
-from shipmill.domain.command_marks import remark_holds
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.goal import DirectionReads, DirectionTree, GoalFacts, KeptDirection
-from shipmill.domain.goal_state import goal_state
-from shipmill.domain.graph import Detail, EdgeType, ItemGraph, Node, Take
-from shipmill.domain.holder import Holder
-from shipmill.domain.item import Closed, ItemFacts, TextFacts
-from shipmill.domain.item_marks import goal_of
-from shipmill.domain.kind import Kind
-from shipmill.domain.listing import Listing
+from shipmill.domain.gate.claim import Claim
+from shipmill.domain.items import graph_build, label, label_registry, readings
+from shipmill.domain.items.command_marks import remark_holds
+from shipmill.domain.items.goal import DirectionReads, DirectionTree, GoalFacts, KeptDirection
+from shipmill.domain.items.goal_state import goal_state
+from shipmill.domain.items.graph import Detail, EdgeType, ItemGraph, Node, Take
+from shipmill.domain.items.holder import Holder
+from shipmill.domain.items.item import Closed, ItemFacts, TextFacts
+from shipmill.domain.items.item_marks import goal_of
+from shipmill.domain.items.kind import Kind
+from shipmill.domain.items.listing import Listing
+from shipmill.domain.items.source import AS_IS, ItemSource, Known, Unread
+from shipmill.domain.items.state import Rules
+from shipmill.domain.items.verdict import QUEUED, BaseHead, StoredVerdict, VerdictKey, VerdictStore
+from shipmill.domain.items.walk import GateRecord, Placement, Reading, Walk, chain, derive
+from shipmill.domain.items.window import queued
+from shipmill.domain.marks import plan_marks, thread_marks
+from shipmill.domain.marks.codec import CommentRef, Marker
 from shipmill.domain.reference import ItemRef
-from shipmill.domain.source import AS_IS, ItemSource, Known, Unread
-from shipmill.domain.state import Rules
-from shipmill.domain.verdict import QUEUED, BaseHead, StoredVerdict, VerdictKey, VerdictStore
-from shipmill.domain.walk import GateRecord, Placement, Reading, Walk, chain, derive
-from shipmill.domain.window import queued
 from shipmill.item_records import note_waits
 from shipmill.land_window import HOLD_CODES
 from shipmill.land_window import at as window_at

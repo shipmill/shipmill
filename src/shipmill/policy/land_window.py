@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from shipmill.domain import ShipmillError
-from shipmill.domain.label import QUEUED, LabelName, Labels
+from shipmill.domain.items.label import QUEUED, LabelName, Labels
 from shipmill.policy.schedule import weekdays
 from shipmill.policy.table import Table
 

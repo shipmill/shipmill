@@ -11,13 +11,13 @@ from typing import Any
 
 from shipmill.domain.author import app_of
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.item import Closed, CloseEvent, ItemFacts
-from shipmill.domain.item_rules import timestamp
-from shipmill.domain.item_text import UTC, Ref, fold, issue_labels, login, ref_of
-from shipmill.domain.kind import Kind
+from shipmill.domain.items.item import Closed, CloseEvent, ItemFacts
+from shipmill.domain.items.item_rules import timestamp
+from shipmill.domain.items.item_text import UTC, Ref, fold, issue_labels, login, ref_of
+from shipmill.domain.items.kind import Kind
+from shipmill.domain.items.source import Known, Unread
+from shipmill.domain.items.triage_text import node_labels
 from shipmill.domain.reference import ItemRef
-from shipmill.domain.source import Known, Unread
-from shipmill.domain.triage_text import node_labels
 from shipmill.forge.item_facts import NATIVE_FIELDS, body_facts, issue_facts, remarks
 from shipmill.forge.repo_reads import Execute
 from shipmill.forge.triage_queries import states_query

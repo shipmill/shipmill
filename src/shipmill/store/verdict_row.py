@@ -16,9 +16,9 @@ from collections.abc import Mapping
 from typing import Any
 
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.item import Rollup
+from shipmill.domain.items.item import Rollup
+from shipmill.domain.items.verdict import VERDICT_KEY_SCHEMA, BaseHead, StoredRefusal, StoredVerdict, VerdictKey
 from shipmill.domain.reference import ItemRef
-from shipmill.domain.verdict import VERDICT_KEY_SCHEMA, BaseHead, StoredRefusal, StoredVerdict, VerdictKey
 
 COLUMNS = ("pull", "repo", "key", "word", "lines", "refusals", "held", "last_held_merge", "judged_at")
 TABLE = (

@@ -15,8 +15,8 @@ from typing import Any
 import pytest
 
 from shipmill import item_list, marker_text, model, present, start
-from shipmill.domain import graph_build
-from shipmill.domain.graph_build import DEPTH
+from shipmill.domain.items import graph_build
+from shipmill.domain.items.graph_build import DEPTH
 from shipmill.model import (
     Action,
     Answer,
@@ -334,15 +334,15 @@ def edge_built(nodes: Iterable[ast.AST]) -> bool:
 
 def test_s162_4_no_module_but_graph_build_builds_an_edge() -> None:
     builders = [str(p.relative_to(source_tree.SRC)) for p in source_tree.files() if edge_built(source_tree.nodes(p))]
-    assert builders == ["domain/graph_build.py"]
+    assert builders == ["domain/items/graph_build.py"]
 
 
 @pytest.mark.parametrize(
     "text",
     [
         "from shipmill.model import Edge\nEdge(a, b, c)",
-        "from shipmill.domain.graph import Edge\nEdge(a, b, c)",
-        "from shipmill.domain.graph import Edge as Link\nLink(a, b, c)",
+        "from shipmill.domain.items.graph import Edge\nEdge(a, b, c)",
+        "from shipmill.domain.items.graph import Edge as Link\nLink(a, b, c)",
         "from shipmill.domain import graph\ngraph.Edge(a, b, c)",
     ],
 )
@@ -557,8 +557,8 @@ def imported(start_at: str) -> set[str]:
 
 
 def test_s162_8_graph_build_imports_nothing_that_reads_github_the_cache_or_the_clock() -> None:
-    found = imported("shipmill.domain.graph_build")
-    assert "shipmill.domain.graph" in found and not (found & FORBIDDEN)
+    found = imported("shipmill.domain.items.graph_build")
+    assert "shipmill.domain.items.graph" in found and not (found & FORBIDDEN)
     tree = ast.parse(Path(graph_build.__file__).read_text(encoding="utf-8"))
     called = {n.func.attr for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)}
     assert not called & {"now", "today", "utcnow", "time", "monotonic"}

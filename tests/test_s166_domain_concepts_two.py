@@ -1,7 +1,7 @@
 """Spec 166 build 4 (#3270): `domain/` concepts, part two. The goal and its typed end (M-1), the
 direction's reads, the goal's state and the item graph move from `model.py`, the
 graph's filters and their walk from `present.py` (P-4), `views.GraphView` becomes
-`domain.graph_filter.ItemGraphFilter` (P-1), and the lane and the version move from `lanes.py`
+`domain.items.graph_filter.ItemGraphFilter` (P-1), and the lane and the version move from `lanes.py`
 and `version.py`. Each old module imports each moved name back, as the same object, and the
 graph's output stays byte for byte (S-166-32's part)"""
 
@@ -17,8 +17,9 @@ import pytest
 from shipmill import lanes, model, ops, present, product, version, views
 from shipmill.commands import items_show
 from shipmill.commands.items_show import ItemsShown, shown
-from shipmill.domain import goal, goal_state, graph, graph_filter, lane
-from shipmill.domain import version as domain_version
+from shipmill.domain.items import goal, goal_state, graph, graph_filter
+from shipmill.domain.release import lane
+from shipmill.domain.release import version as domain_version
 from shipmill.errors import ReleaseError
 from shipmill.policy import direction
 from shipmill.store import codec
@@ -185,7 +186,7 @@ def test_model_imports_each_moved_name_back(module: object) -> None:
 
 
 def test_present_imports_the_filters_back_and_views_declares_none() -> None:
-    """P-4, P-1: the filters and their walk are `domain.graph_filter`'s, which `present` imported
+    """P-4, P-1: the filters and their walk are `domain.items.graph_filter`'s, which `present` imported
     back until build 11 made it generic (P-2), and `views` holds no graph filter name"""
     for name in FILTERS:
         assert callable(getattr(graph_filter, name)) or name == "NAMED_BY", name

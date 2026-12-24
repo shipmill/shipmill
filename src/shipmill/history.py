@@ -32,20 +32,20 @@ from contextlib import contextmanager
 from pathlib import Path
 
 # S-169-21: the journals' types and codec are the core's, kept here under their old names
-from shipmill.domain.gate_records import PHASES as PHASES
-from shipmill.domain.gate_records import RETENTION as RETENTION
-from shipmill.domain.gate_records import SESSION_ENDS as SESSION_ENDS
-from shipmill.domain.gate_records import STOPPED as STOPPED
-from shipmill.domain.gate_records import UNPUSHED as UNPUSHED
-from shipmill.domain.gate_records import Launched as Launched
-from shipmill.domain.gate_records import Phases as Phases
-from shipmill.domain.gate_records import Ready as Ready
-from shipmill.domain.gate_records import SessionEnd as SessionEnd
-from shipmill.domain.gate_records import TickLine as TickLine
-from shipmill.domain.gate_records import Wait as Wait
-from shipmill.domain.gate_records import WaitFrom as WaitFrom
-from shipmill.domain.gate_records import utc as utc
-from shipmill.domain.host_pauses import PauseLine as PauseLine
+from shipmill.domain.gate.gate_records import PHASES as PHASES
+from shipmill.domain.gate.gate_records import RETENTION as RETENTION
+from shipmill.domain.gate.gate_records import SESSION_ENDS as SESSION_ENDS
+from shipmill.domain.gate.gate_records import STOPPED as STOPPED
+from shipmill.domain.gate.gate_records import UNPUSHED as UNPUSHED
+from shipmill.domain.gate.gate_records import Launched as Launched
+from shipmill.domain.gate.gate_records import Phases as Phases
+from shipmill.domain.gate.gate_records import Ready as Ready
+from shipmill.domain.gate.gate_records import SessionEnd as SessionEnd
+from shipmill.domain.gate.gate_records import TickLine as TickLine
+from shipmill.domain.gate.gate_records import Wait as Wait
+from shipmill.domain.gate.gate_records import WaitFrom as WaitFrom
+from shipmill.domain.gate.gate_records import utc as utc
+from shipmill.domain.gate.host_pauses import PauseLine as PauseLine
 from shipmill.findings import ISSUES, Finding
 from shipmill.item_list import Listed
 from shipmill.store.gate_records import LAUNCHES as LAUNCHES

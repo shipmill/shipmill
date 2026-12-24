@@ -474,7 +474,7 @@ from shipmill import (
 )
 from shipmill.domain import author as author_rules
 from shipmill.domain.grammar import BACKTICKED, FILES_LINE
-from shipmill.domain.measures import covered
+from shipmill.domain.measures.weekly import covered
 from shipmill.errors import ReleaseError
 from shipmill.forge import permission
 from shipmill.operations import Code, Next, Refusal

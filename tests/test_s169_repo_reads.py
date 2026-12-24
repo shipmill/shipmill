@@ -12,9 +12,9 @@ from typing import Any
 import pytest
 
 from shipmill import domain
-from shipmill.domain import item_rules
-from shipmill.domain.repo_reads import Answer
-from shipmill.domain.source import AS_IS
+from shipmill.domain.items import item_rules
+from shipmill.domain.items.repo_reads import Answer
+from shipmill.domain.items.source import AS_IS
 from shipmill.errors import ReleaseError
 from shipmill.forge.repo_reads import COMPARE_FILES_CAP, GitHubRepoReads
 from shipmill.store.answers import ANSWER_AGE, KeptRepoReads
@@ -158,7 +158,7 @@ def test_s169_15_one_protocol_has_the_name_and_both_readers_fit_it(cache: Cache)
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
         if isinstance(node, ast.ClassDef) and node.name == "RepoReads"
     ]
-    assert named == ["domain/repo_reads.py"]
+    assert named == ["domain/items/repo_reads.py"]
     live: domain.RepoReads = GitHub().live()  # typed, so mypy checks each against the protocol
     kept: domain.RepoReads = KeptRepoReads(cache, live)
     assert kept.compare(REPO, "a", "b", max_age=LIVE) == ("src/b.py", "src/a.py")

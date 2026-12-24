@@ -1,5 +1,5 @@
 """Spec 155's marked writes (S-155-8), as spec 166 section 8 amends them: a write that creates a
-comment, an issue or a pull request carries the `call` pair `domain.codec` registers and renders
+comment, an issue or a pull request carries the `call` pair `domain.marks.codec` registers and renders
 (D-197) as the last lines of its body, so after an ambiguous or a limit failure `forge.call` reads
 the write back before it runs it again: the pair found, the write landed; not found, it runs once
 more with the same pair. A write whose body comes in none of the forms below, or whose body the
@@ -13,8 +13,8 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from shipmill.domain.codec import CALL_KIND, Marker, render, written
-from shipmill.domain.kind import Kind as ItemKind
+from shipmill.domain.items.kind import Kind as ItemKind
+from shipmill.domain.marks.codec import CALL_KIND, Marker, render, written
 from shipmill.forge.gh_kind import API_FIELDS, API_LONG, API_SHORT, Kind, api_endpoint, kind, reads_stdin
 
 # The call kind names no ref, so no repo shows in its pair; the codec asks for one all the same
@@ -84,7 +84,7 @@ def with_call(body: str, call: str) -> str:
 class Marked:
     """A marked write's argv with its body ending in the call pair, the stdin gh is fed on each
     run, the pair's id and marker line, and what it creates, which says where it is read back:
-    the item kind it creates (`domain.kind.Kind`, an issue or a pull request), None for a comment
+    the item kind it creates (`domain.items.kind.Kind`, an issue or a pull request), None for a comment
     on the item `number` names; its repo (gh api's `{owner}/{repo}` when the write names none,
     read as gh reads it), the branch a pull request comes from when the write names it, and
     whether gh prints the created record's JSON (`gh api`) or its URL"""

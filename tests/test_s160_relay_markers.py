@@ -13,9 +13,9 @@ from shipmill import question_family as qf
 from shipmill.agent_marker import marked
 from shipmill.answer import Comment, Item, Kind, Request
 from shipmill.decision_label import _triage
-from shipmill.domain import thread_answers
-from shipmill.domain.decision_tally import Talk, tally
-from shipmill.domain.retro_weeks import weeks
+from shipmill.domain.measures import thread_answers
+from shipmill.domain.measures.decision_tally import Talk, tally
+from shipmill.domain.measures.retro_weeks import weeks
 from shipmill.model import Kind as ItemKind
 from shipmill.model import Labels, Marker
 

@@ -22,10 +22,10 @@ from enum import StrEnum
 from pathlib import PurePosixPath
 
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.goal import END_FORM, GoalEnd
-from shipmill.domain.goal import GoalKind as GoalKind
-from shipmill.domain.goal import Horizon as Horizon
 from shipmill.domain.grammar import NUMBER
+from shipmill.domain.items.goal import END_FORM, GoalEnd
+from shipmill.domain.items.goal import GoalKind as GoalKind
+from shipmill.domain.items.goal import Horizon as Horizon
 from shipmill.policy.agents import ProductConfig
 from shipmill.policy.table import CONFIG_PATH
 
@@ -72,7 +72,7 @@ _SUFFIX_UNITS = {"h": Unit.HOURS, "d": Unit.HOURS, "%": Unit.RATIO, "/week": Uni
 
 class Metric(StrEnum):
     """The fixed registry of spec 027: each a value `script metrics` prints and
-    `domain/measures.py` computes. A metric joins only together with the code there that computes it"""
+    `domain/measures/weekly.py` computes. A metric joins only together with the code there that computes it"""
 
     DEPLOY_FREQUENCY = "deploy_frequency"  # Deploy frequency
     LEAD_TIME_MEDIAN = "lead_time_median"  # Lead time for changes, median
@@ -203,7 +203,7 @@ def _in_unit(number: float, suffix: str) -> float:
 
 def parse_end(text: str) -> GoalEnd:
     """A goal's end sentence, `. Met: <date>` or `. Dropped: <date>: <reason>`, the date a valid
-    calendar date: the one reader of its grammar, which builds `domain.goal.GoalEnd` (M-1)"""
+    calendar date: the one reader of its grammar, which builds `domain.items.goal.GoalEnd` (M-1)"""
     label = _MET if text.startswith(_MET) else _DROPPED
     rest = text[len(label) :]
     written, reason = rest, ""

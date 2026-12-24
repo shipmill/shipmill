@@ -17,9 +17,9 @@ from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from xml.sax.saxutils import escape, quoteattr
 
-from shipmill.domain.gate_history import RUNNING, Span, uncovered
-from shipmill.domain.gate_records import Launched, SessionEnd, TickLine
-from shipmill.domain.host_pauses import PauseSpan
+from shipmill.domain.gate.gate_history import RUNNING, Span, uncovered
+from shipmill.domain.gate.gate_records import Launched, SessionEnd, TickLine
+from shipmill.domain.gate.host_pauses import PauseSpan
 
 CHART_SPAN = dt.timedelta(days=2)  # up to this, lanes (A) or rows (B); over it, the heatmap (C)
 ERRORS = ("ERROR", "SESSION_DEAD")  # a tick that reads error (S-115-4)

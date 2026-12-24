@@ -20,7 +20,7 @@ from shipmill.app_gh import (
     hold_malformed_markers,
     hold_writer_by_operation,
 )
-from shipmill.domain import thread_answers
+from shipmill.domain.measures import thread_answers
 from shipmill.marker_render import render
 from shipmill.model import ItemRef, Malformed, Marker
 from shipmill.operations import Code, Refused

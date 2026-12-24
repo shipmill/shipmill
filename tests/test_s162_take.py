@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from shipmill import model, start
-from shipmill.domain import graph_build
+from shipmill.domain.items import graph_build
 from shipmill.item_cache import Cache
 from shipmill.item_list import Blocker, Source
 from shipmill.model import EdgeType, Holder, ItemGraph, ItemRef

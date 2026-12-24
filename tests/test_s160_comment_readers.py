@@ -257,7 +257,7 @@ def test_s160_21_the_veto_windows_count_a_veto_only_through_its_reading() -> Non
 def test_s160_32_the_retro_counts_a_persons_answer_by_its_reading() -> None:
     """A person's direct answer counts by its reading's option: option 1 takes the recommended
     option, another option is `other`, own=yes takes none, and a typed reply alone is no answer"""
-    from shipmill.domain import thread_answers as retro
+    from shipmill.domain.measures import thread_answers as retro
 
     bots = frozenset({BOT})
     for keys, said_as in (({"option": 1}, "1"), ({"option": 2}, "2"), ({"own": "yes"}, "")):

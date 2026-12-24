@@ -15,9 +15,9 @@ from typing import Any
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import RepoName
-from shipmill.domain.measured import Window
-from shipmill.domain.measures import Durations, Measure, Unit
-from shipmill.domain.retro_weeks import WeekReport
+from shipmill.domain.measures.measured import Window
+from shipmill.domain.measures.retro_weeks import WeekReport
+from shipmill.domain.measures.weekly import Durations, Measure, Unit
 
 FOLDER = "metrics"
 """In the checkout's state folder, beside the gate's records"""

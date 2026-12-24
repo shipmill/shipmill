@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.measured import Node
+from shipmill.domain.measures.measured import Node
 from shipmill.forge import gh_call
 
 PAGE_INFO = "pageInfo { hasNextPage endCursor }"

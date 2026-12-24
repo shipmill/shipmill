@@ -107,8 +107,8 @@ def record(name: str) -> Label:
 
 def test_s151_3_the_registry_declares_no_label_name_and_its_records_hold_the_model_s() -> None:
     assert "LabelName" not in classes("label_registry")
-    # spec 166: LabelName is lifted into domain.label, and model imports it back
-    assert "LabelName" in classes("domain/label") and model.LabelName is LabelName
+    # spec 166: LabelName is lifted into domain.items.label, and model imports it back
+    assert "LabelName" in classes("domain/items/label") and model.LabelName is LabelName
     names = [label.identity for label in REGISTRY if not isinstance(label.identity, Prefix)]
     assert any(type(i) is LabelName for i in names)
     assert REGISTRY.by_name("Needs-Decision") is REGISTRY.by_name(NEEDS_DECISION)

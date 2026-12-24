@@ -7,7 +7,7 @@ ValueError what these refuse"""
 from collections.abc import Iterable, Sequence
 
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.item_rules import Roles, unique
+from shipmill.domain.items.item_rules import Roles, unique
 from shipmill.policy.agents import MAINTAINER, Login, RoleName, filler
 
 NAMED = "[a-z0-9][a-z0-9-]{0,44}"

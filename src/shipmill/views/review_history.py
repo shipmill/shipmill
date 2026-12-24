@@ -5,7 +5,7 @@ import datetime as dt
 from collections.abc import Sequence
 
 from shipmill.commands.review_history import ReviewHistory
-from shipmill.domain.area_history import Incident, OpenPullRequest, Revert, SettledDecision
+from shipmill.domain.items.area_history import Incident, OpenPullRequest, Revert, SettledDecision
 from shipmill.views.base import View
 
 FILES_SHOWN = 5  # an item's shared files its line names before `and K more`

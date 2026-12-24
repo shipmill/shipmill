@@ -10,8 +10,8 @@ from pathlib import Path
 import pytest
 
 from shipmill import commands
-from shipmill.domain.gate_history import Entry, run_lines, runs
-from shipmill.domain.gate_records import TickLine
+from shipmill.domain.gate.gate_history import Entry, run_lines, runs
+from shipmill.domain.gate.gate_records import TickLine
 from shipmill.store.gate_records import TICKS, append
 
 from .host_commands import main, ran, refused

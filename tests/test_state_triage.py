@@ -14,7 +14,7 @@ import pytest
 from shipmill.cli import main
 from shipmill.commands import state_triage
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.item_rules import STATE_ROWS
+from shipmill.domain.items.item_rules import STATE_ROWS
 from shipmill.scripts import fleet, gh_call
 from shipmill.state import intake, triage, watch
 from shipmill.status import read_issues

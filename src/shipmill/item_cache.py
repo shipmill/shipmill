@@ -122,8 +122,9 @@ def fingerprint() -> list[str]:
         hints = typing.get_type_hints(record)  # resolved, so a forward reference prints as its type
         for f in fields(record):
             # without the module's prefix, which Python versions print for an alias or not, nor the
-            # domain module a type moved into from model (spec 166), so a move changes no shape
-            shown = re.sub(r"shipmill\.(?:model|domain\.\w+)\.", "", str(hints[f.name]))
+            # domain module a type moved into from model (spec 166) or its area (spec 170), so a
+            # move changes no shape
+            shown = re.sub(r"shipmill\.(?:model|domain(?:\.[a-z_]\w*)+)\.", "", str(hints[f.name]))
             found.append(f"{record.__name__}.{f.name}: {shown}")
             for name in re.findall(r"[A-Z]\w+", str(hints[f.name])):
                 nested = getattr(model, name, None)

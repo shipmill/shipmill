@@ -142,7 +142,7 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         "shipmill.ops.item_answer",
         "shipmill.start",
         (),
-        "the start predicate, whose record is `domain.start_record`'s and whose clauses the gate's walk asks too"
+        "the start predicate, whose record is `domain.gate.start_record`'s and whose clauses the gate's walk asks too"
         " (spec 130). Removed by 4.3, the gate",
     ),
     (
@@ -280,18 +280,18 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
 named with the phase that removes it (spec 166 section 3)"""
 
 RE_ALLOWED: tuple[tuple[str, str], ...] = (
-    ("shipmill.domain.codec", "the marker codec: keys' value shapes and the visible lines' templates (M-3)"),
+    ("shipmill.domain.marks.codec", "the marker codec: keys' value shapes and the visible lines' templates (M-3)"),
     ("shipmill.domain.grammar", "refs, ids, logins, SHAs, times, dates, owner/name (M-2, R-7)"),
-    ("shipmill.domain.closing", "a closing keyword in a commit message or a title (D-79, D-224)"),
+    ("shipmill.domain.items.closing", "a closing keyword in a commit message or a title (D-79, D-224)"),
     (
-        "shipmill.domain.plan_section",
+        "shipmill.domain.items.plan_section",
         "a body's `## ` headings and fences: a pull request's `## Plan`, a goal's plan (D-224)",
     ),
-    ("shipmill.domain.claim", "the claim ref's commit message, a git object and not GitHub text (C-8)"),
+    ("shipmill.domain.gate.claim", "the claim ref's commit message, a git object and not GitHub text (C-8)"),
     ("shipmill.commands.state_triage", "the pattern `--stable-tag-regex` gives"),
     ("shipmill.forge.pinned_cli", "uv's error for a version its index doesn't list (#597)"),
     ("shipmill.commands.evals_explain", "the eval runner's and its graders' error texts"),
-    ("shipmill.domain.version", "version strings (spec 166 section 3)"),
+    ("shipmill.domain.release.version", "version strings (spec 166 section 3)"),
     ("shipmill.forge.gitleaks", "gitleaks' version line (S-081-7)"),
     ("shipmill.forge.triage_answers", "GitHub's GraphQL errors: a field its schema lacks, an alias that is gone"),
     ("shipmill.forge.push", "git's patch hunks and remote URLs (S-081-9)"),
@@ -394,6 +394,27 @@ CLOCK_AND_ENVIRONMENT_PREFIXES = ("os.exec", "os.spawn", "os.posix_spawn")
 HELPER_MAY_IMPORT = ("domain", "policy")
 """The v2 layers a helper module of `commands/_<owner>/` imports beside its own package (spec 170
 section 3, D-226 (3)); it keeps `domain`'s bans too"""
+
+BASE = frozenset({"errors", "grammar", "reference", "author", "leaks"})
+"""The modules at the top level of `domain/` beside its `__init__.py`, what every area names
+(spec 170 section 1, D-226)"""
+
+AREAS = ("items", "marks", "gate", "measures", "release")
+"""The areas of `domain/`, each a subpackage one level deep whose `__init__.py` is its docstring
+alone (spec 170 section 1)"""
+
+AREA_MAY_IMPORT: dict[str, frozenset[str]] = {
+    "marks": frozenset(),
+    "items": frozenset({"marks"}),
+    "gate": frozenset({"items", "release"}),
+    "measures": frozenset({"marks", "items"}),
+    "release": frozenset(),
+}
+"""The areas each area imports beside itself and the base (spec 170 section 2): the item's
+readers read marks; `gate_records` names a holder, a step and a version; `measured` reads
+`agent_marker`, `deciders` reads `label_registry` and `weekly` reads `plan_section`. A row grows
+only in a pull request that says why, and a row's area no import uses fails, as `ALLOWED`'s
+entries do"""
 
 
 @dataclass(frozen=True)
@@ -705,6 +726,71 @@ def violations(
     for module, _ in toml_allowed:
         if module not in toml_users:
             found.append(f"TOML_ALLOWED entry {module} imports no tomllib")
+    return found
+
+
+def areas_taken(imp: Import, areas: Sequence[str]) -> tuple[str, ...]:
+    """The areas of `domain` an import takes: `items` for `shipmill.domain.items.item` or
+    `from shipmill.domain import items`; empty for the base, the package and any other module"""
+    parts = imp.target.split(".")
+    if parts[:2] != ["shipmill", "domain"]:
+        return ()
+    if len(parts) > 2:
+        return (parts[2],) if parts[2] in areas else ()
+    return tuple(name for name in imp.names if name in areas)
+
+
+def area_faults(
+    root: Path,
+    base: frozenset[str] = BASE,
+    areas: Sequence[str] = AREAS,
+    may_import: dict[str, frozenset[str]] = AREA_MAY_IMPORT,
+) -> list[str]:
+    """Every break of spec 170's rules for `domain/` under `root`, one line each. S-170-1: a flat
+    module outside `base`, a folder that is no area, a package inside an area, an area's
+    `__init__.py` that imports. S-170-2: a base module that imports an area, an area that imports
+    one its `may_import` row doesn't name, and a row's area no import uses"""
+    folder = root / "domain"
+    if not (folder / "__init__.py").is_file():
+        return []
+    found: list[str] = []
+    for path in sorted(folder.iterdir()):
+        rel = path.relative_to(root.parent)
+        if path.is_file() and path.suffix == ".py" and path.stem != "__init__" and path.stem not in base:
+            found.append(f"{rel}: a flat module of domain/ outside BASE; it belongs in an area")
+        elif path.is_dir() and path.name != "__pycache__":
+            if path.name not in areas:
+                found.append(f"{rel}: a folder of domain/ that is no area of AREAS")
+                continue
+            for inner in sorted(path.iterdir()):
+                if inner.is_dir() and inner.name != "__pycache__":
+                    found.append(f"{inner.relative_to(root.parent)}: a package inside an area; an area is one level")
+            init = path / "__init__.py"
+            if init.is_file():
+                for imp in imports(root, init):
+                    found.append(f"{rel}/__init__.py:{imp.line}: an area's __init__.py imports {imp.target}")
+    used: set[tuple[str, str]] = set()
+    for path in sorted(folder.rglob("*.py")):
+        module = module_name(root, path)
+        parts = module.split(".")
+        if len(parts) == 2:  # domain/__init__.py may import any area
+            continue
+        own = parts[2] if parts[2] in areas and len(parts) > 3 else None
+        if own is None and parts[2] in areas:  # an area's __init__.py, held above
+            continue
+        for imp in imports(root, path):
+            where = f"{path.relative_to(root.parent)}:{imp.line}"
+            for area in areas_taken(imp, areas):
+                if own is None:
+                    found.append(f"{where}: base module {module} imports the area {area}")
+                elif area != own:
+                    if area in may_import.get(own, frozenset()):
+                        used.add((own, area))
+                    else:
+                        found.append(f"{where}: {own} module {module} imports the area {area}, beyond AREA_MAY_IMPORT")
+    for own, allowed in sorted(may_import.items()):
+        for area in sorted(allowed - {a for o, a in used if o == own}):
+            found.append(f"AREA_MAY_IMPORT row {own} names {area}, which no import of {own} uses")
     return found
 
 
@@ -1201,3 +1287,121 @@ def test_s170_6_no_import_of_or_by_a_helper_is_a_cycle_edge(tmp_path: Path) -> N
     found = violations(tree(tmp_path, files), (), (), ())
     assert len(found) == 1 and "beyond domain, policy and its own package" in found[0], found
     assert not [line for line in found if "in a cycle" in line]
+
+
+# -- S-170-1, S-170-2: the base and the five areas of domain/ ----------------------------------
+
+DOCSTRING = '"""An area"""\n'
+
+AREA_TREE = {
+    "domain/__init__.py": "from shipmill.domain.items.item import Item\n",
+    "domain/errors.py": "",
+    "domain/grammar.py": "from shipmill.domain import errors\n",
+    "domain/reference.py": "",
+    "domain/author.py": "",
+    "domain/leaks.py": "",
+    "domain/marks/__init__.py": DOCSTRING,
+    "domain/marks/codec.py": "from shipmill.domain.author import Author\nfrom . import agent_marker\n",
+    "domain/marks/agent_marker.py": "",
+    "domain/items/__init__.py": DOCSTRING,
+    "domain/items/item.py": "from shipmill.domain.marks.codec import Marker\nfrom shipmill.domain.items import step\n",
+    "domain/items/step.py": "",
+    "domain/gate/__init__.py": DOCSTRING,
+    "domain/gate/gate_records.py": (
+        "from shipmill.domain.items.step import Step\nfrom shipmill.domain.release import version\n"
+    ),
+    "domain/measures/__init__.py": DOCSTRING,
+    "domain/measures/weekly.py": "from shipmill.domain.items import item\nfrom shipmill.domain import marks\n",
+    "domain/release/__init__.py": DOCSTRING,
+    "domain/release/version.py": "from shipmill.domain.grammar import SEMVER\n",
+}
+"""A `domain/` with the base and five areas, each row of `AREA_MAY_IMPORT` used once"""
+
+
+def test_s170_1_s170_2_the_real_domain_holds_the_base_and_five_areas() -> None:
+    """S-170-1, S-170-2: the top level of `domain/` holds `__init__.py` and `BASE`'s modules alone,
+    every other module is in one of the five areas, none of which holds a package, and the real
+    tree passes section 2's table with every row used"""
+    folder = SRC / "domain"
+    assert {path.stem for path in folder.glob("*.py")} == BASE | {"__init__"}
+    assert {path.name for path in folder.iterdir() if path.is_dir() and path.name != "__pycache__"} == set(AREAS)
+    for area in AREAS:
+        assert not [p for p in (folder / area).iterdir() if p.is_dir() and p.name != "__pycache__"], area
+    assert area_faults(SRC) == []
+
+
+def test_s170_1_s170_2_a_domain_with_the_base_and_five_areas_passes(tmp_path: Path) -> None:
+    """S-170-1, S-170-2: a tree built by section 1's rules, relative imports within an area and an
+    area taken whole included, breaks no rule; `domain/__init__.py` may import any area"""
+    assert area_faults(tree(tmp_path, AREA_TREE)) == []
+
+
+@pytest.mark.parametrize(
+    ("name", "text", "fault"),
+    [
+        ("domain/item.py", "", "shipmill/domain/item.py: a flat module of domain/ outside BASE"),
+        ("domain/codec.py", "", "shipmill/domain/codec.py: a flat module of domain/ outside BASE"),
+        ("domain/model/item.py", "", "shipmill/domain/model: a folder of domain/ that is no area"),
+        ("domain/items/rules/__init__.py", "", "shipmill/domain/items/rules: a package inside an area"),
+        ("domain/gate/watch/tiers.py", "", "shipmill/domain/gate/watch: a package inside an area"),
+        (
+            "domain/items/__init__.py",
+            '"""Items"""\nfrom shipmill.domain.items.item import Item\n',
+            "shipmill/domain/items/__init__.py:2: an area's __init__.py imports shipmill.domain.items.item",
+        ),
+        (
+            "domain/marks/__init__.py",
+            "import re\n",
+            "shipmill/domain/marks/__init__.py:1: an area's __init__.py imports re",
+        ),
+    ],
+)
+def test_s170_1_a_flat_module_a_package_in_an_area_or_an_importing_init_fails(
+    tmp_path: Path, name: str, text: str, fault: str
+) -> None:
+    """S-170-1: a flat module of `domain/` outside `BASE`, a folder that is no area, a package
+    inside an area and an area's `__init__.py` that imports each fail"""
+    found = area_faults(tree(tmp_path, AREA_TREE | {name: text}))
+    assert len(found) == 1 and found[0].startswith(fault), found
+
+
+@pytest.mark.parametrize(
+    ("name", "text", "fault"),
+    [
+        ("domain/leaks.py", "from shipmill.domain.items.item import Item\n", "base module shipmill.domain.leaks"),
+        ("domain/leaks.py", "from shipmill.domain import gate\n", "base module shipmill.domain.leaks imports the area"),
+        ("domain/author.py", "def f():\n    import shipmill.domain.marks.codec\n", "imports the area marks"),
+        (
+            "domain/marks/agent_marker.py",
+            "from shipmill.domain.items.item import Item\n",
+            "marks module shipmill.domain.marks.agent_marker imports the area items, beyond AREA_MAY_IMPORT",
+        ),
+        ("domain/items/step.py", "from shipmill.domain.gate import gate_records\n", "items module"),
+        ("domain/items/step.py", "from shipmill.domain.release.version import V\n", "imports the area release"),
+        ("domain/release/version.py", "from shipmill.domain.items import step\n", "release module"),
+        ("domain/gate/claim.py", "from shipmill.domain.marks import codec\n", "gate module"),
+        ("domain/measures/drift.py", "from shipmill.domain.gate.gate_records import R\n", "measures module"),
+        (
+            "domain/measures/drift.py",
+            "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from shipmill.domain.release import version\n",
+            "imports the area release",
+        ),
+    ],
+)
+def test_s170_2_a_base_module_or_an_area_importing_beyond_its_row_fails(
+    tmp_path: Path, name: str, text: str, fault: str
+) -> None:
+    """S-170-2: a base module that imports an area, and an area that imports an area its
+    `AREA_MAY_IMPORT` row doesn't name, fail, type-only and function-level imports included"""
+    found = area_faults(tree(tmp_path, AREA_TREE | {name: text}))
+    assert len(found) == 1 and fault in found[0], found
+
+
+def test_s170_2_a_row_no_import_uses_fails(tmp_path: Path) -> None:
+    """S-170-2: a row's area no import of the row's area uses fails, as `ALLOWED`'s entries do"""
+    root = tree(tmp_path, AREA_TREE)
+    assert area_faults(root, may_import=AREA_MAY_IMPORT | {"release": frozenset({"marks"})}) == [
+        "AREA_MAY_IMPORT row release names marks, which no import of release uses"
+    ]
+    (root / "domain" / "gate" / "gate_records.py").write_text("from shipmill.domain.items.step import Step\n")
+    assert area_faults(root) == ["AREA_MAY_IMPORT row gate names release, which no import of gate uses"]

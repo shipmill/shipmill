@@ -22,7 +22,7 @@ from pathlib import Path, PurePosixPath
 
 from shipmill import cli_command
 from shipmill.agents import ProductConfig
-from shipmill.domain.goal import GoalEnd as GoalEnd
+from shipmill.domain.items.goal import GoalEnd as GoalEnd
 from shipmill.errors import ReleaseError
 from shipmill.gitrepo import Git
 from shipmill.lineedit import Document, LineText, history_numbers

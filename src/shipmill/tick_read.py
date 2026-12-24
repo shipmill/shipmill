@@ -42,9 +42,9 @@ from shipmill.app import (
     save_product_token,
 )
 from shipmill.config import CONFIG_PATH
-from shipmill.domain.gate_records import NO_APP as NO_APP
-from shipmill.domain.gate_records import Reader as Reader
-from shipmill.domain.gate_records import ReadsAs as ReadsAs
+from shipmill.domain.gate.gate_records import NO_APP as NO_APP
+from shipmill.domain.gate.gate_records import Reader as Reader
+from shipmill.domain.gate.gate_records import ReadsAs as ReadsAs
 from shipmill.errors import ReleaseError
 from shipmill.forge.call_path import BUCKET_ENV
 

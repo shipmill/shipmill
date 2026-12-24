@@ -4,12 +4,12 @@ report it was asked for, the goals', the decisions' and the review records'"""
 from collections.abc import Iterable
 
 from shipmill.commands.script_retro_gather import Gathered
-from shipmill.domain.decision_tally import DecisionsReport
-from shipmill.domain.goal_rows import GoalRow, GoalsReport, GrewMost, OffDirection, Status
-from shipmill.domain.goal_work import DIRECTION
-from shipmill.domain.measured import span
-from shipmill.domain.retro_weeks import PullWhy
-from shipmill.domain.review_tally import NO_DATA, ReviewsReport
+from shipmill.domain.measures.decision_tally import DecisionsReport
+from shipmill.domain.measures.goal_rows import GoalRow, GoalsReport, GrewMost, OffDirection, Status
+from shipmill.domain.measures.goal_work import DIRECTION
+from shipmill.domain.measures.measured import span
+from shipmill.domain.measures.retro_weeks import PullWhy
+from shipmill.domain.measures.review_tally import NO_DATA, ReviewsReport
 from shipmill.views.base import View
 
 
