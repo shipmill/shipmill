@@ -692,12 +692,10 @@ def test_s017_20_no_open_issue_runs_no_walk_and_a_malformed_reference_is_refused
     assert rows[0].fix is not None and "rm -rf" not in rows[0].fix
 
 
-def test_the_310_reader_refuses_a_malformed_agents_header_as_tomllib_does(ws: ModuleType) -> None:
+def test_a_malformed_agents_header_is_refused(ws: ModuleType) -> None:
     policy = Path("o/r:.github/shipmill.toml")
     for broken in ("[agents\n", "[changelog]\nfragments = true\n[ agents \nprompt = 'x'\n"):
-        with pytest.raises(ws.Refused, match=r"o/r:\.github/shipmill\.toml: can't read \[agents\] on Python 3\.10"):
-            ws.agents_table_310(broken, policy)
         with pytest.raises(ws.Refused):
-            ws.agents_table(broken, policy)  # tomllib, on this Python
-    assert ws.agents_table_310("[agents]\nprompt = 'x'\n", policy) == {"prompt": '"x"'}
-    assert ws.agents_table_310("[agentsmith]\nx = 1\n", policy) is None
+            ws.agents_table(broken, policy)
+    assert ws.agents_table("[agents]\nprompt = 'x'\n", policy) == {"prompt": '"x"'}
+    assert ws.agents_table("[agentsmith]\nx = 1\n", policy) is None

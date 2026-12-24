@@ -1219,12 +1219,11 @@ def shipmill_levels(text: str, held: bool) -> list[dict[str, str]]:
         '[autonomy]\nland = "act"\n',  # no [agents]
     ],
 )
-def test_s040_4_the_triage_mode_levels_are_shipmills_on_3_11_and_3_10(ws: ModuleType, text: str, held: bool) -> None:
+def test_s040_4_the_triage_mode_levels_are_shipmills(ws: ModuleType, text: str, held: bool) -> None:
     # proves: S-040-4
     policy = Path(".github/shipmill.toml")
     want = shipmill_levels(text, held)
-    for levels in (ws.agent_levels_toml(tomllib.loads(text), policy), ws.agent_levels_310(text, policy)):
-        assert [level.record(held) for level in levels] == want
+    assert [level.record(held) for level in ws.agent_levels_toml(tomllib.loads(text), policy)] == want
     if "[agents]" in text:
         detail = ", ".join(f"{r['stage']} {r['effective']} ({r['source']})" for r in want)
         assert ws.triage_mode_row(text, policy, held=held).detail.startswith(detail)
@@ -1239,22 +1238,16 @@ def test_s040_2_a_triage_or_fix_of_another_value_is_refused(ws: ModuleType, stag
     with pytest.raises(SystemExit, match=levels) as refused:
         ws.agent_levels_toml(tomllib.loads(text), policy)
     assert refused.value.code == 2
-    with pytest.raises(SystemExit, match=levels if value.startswith(("'", '"')) else "can't read") as refused:
-        ws.agent_levels_310(text, policy)
-    assert refused.value.code == 2
     with pytest.raises(SystemExit) as refused:
         ws.config(text, policy)
     assert refused.value.code == 2
 
 
-def test_the_310_fallback_reads_the_agents_table_as_tomllib_does(ws: ModuleType) -> None:
+def test_the_agents_table_is_read_as_its_values_text(ws: ModuleType) -> None:
     policy = Path("shipmill.toml")
-    want = ws.agents_table_310(AGENTS_CONFIG, policy)
-    assert ws.agents_table_toml(tomllib.loads(AGENTS_CONFIG), policy) == want
+    want = ws.agents_table_toml(tomllib.loads(AGENTS_CONFIG), policy)
     assert want is not None and want["prs"] == "true"
-    assert ws.agents_table_310('name = "demo"\n', policy) is None
-    with pytest.raises(ws.Refused):
-        ws.agents_table_310(AGENTS_CONFIG + "[agents.extra]\nx = 1\n", policy)
+    assert ws.agents_table_toml(tomllib.loads('name = "demo"\n'), policy) is None
 
 
 @pytest.mark.parametrize("mode", ["", 'mode = "interactive"\n', 'mode = "headless"\n'])
@@ -1262,19 +1255,18 @@ def test_a_gate_without_an_app_is_an_action_for_a_person(ws: ModuleType, mode: s
     # #204, D-19: a gate went live with no app_id, its sessions posting as the maintainer, and no row said so
     policy = Path("shipmill.toml")
     text = AGENTS_CONFIG + mode
-    for table in (ws.agents_table_310(text, policy), ws.agents_table_toml(tomllib.loads(text), policy)):
-        rows = ws.gate_app_rows(table)
-        assert [(r.state, r.subject) for r in rows] == [("GATE_NO_APP", "[agents]")]
-        assert rows[0].detail.startswith("no app connected: sessions write as the host's gh login")
-        assert "shipmill-setup's step 3" in rows[0].detail
-        assert rows[0].json()["agent"] is False
+    table = ws.agents_table_toml(tomllib.loads(text), policy)
+    rows = ws.gate_app_rows(table)
+    assert [(r.state, r.subject) for r in rows] == [("GATE_NO_APP", "[agents]")]
+    assert rows[0].detail.startswith("no app connected: sessions write as the host's gh login")
+    assert "shipmill-setup's step 3" in rows[0].detail
+    assert rows[0].json()["agent"] is False
     assert "GATE_NO_APP" in ws.ACTION and "GATE_NO_APP" not in ws.AGENT
 
 
 @pytest.mark.parametrize("text", ['name = "demo"\n', "[agents]\nprs = true\n", AGENTS_CONFIG + "app_id = 42\n"])
 def test_no_gate_no_app_row_without_a_prompt_or_with_an_app(ws: ModuleType, text: str) -> None:
     policy = Path("shipmill.toml")
-    assert ws.gate_app_rows(ws.agents_table_310(text, policy)) == []
     assert ws.gate_app_rows(ws.agents_table_toml(tomllib.loads(text), policy)) == []
 
 
@@ -1283,7 +1275,6 @@ def test_1429_a_gate_the_owner_chose_to_run_as_the_host_reads_no_gate_no_app(ws:
     # #1429, D-98: identity = "host" is the owner's recorded choice, so the watch stops asking for an App
     policy = Path("shipmill.toml")
     text = AGENTS_CONFIG + mode + 'identity = "host"\n'
-    assert ws.gate_app_rows(ws.agents_table_310(text, policy)) == []
     assert ws.gate_app_rows(ws.agents_table_toml(tomllib.loads(text), policy)) == []
 
 
@@ -1291,22 +1282,22 @@ def test_1429_a_gate_in_a_repo_where_agents_dont_write_says_its_sessions_cant_wr
     # #1429, D-98: identity = "none" with a gate prompt is still a person's action, as setup's AGENTS_NO_WRITE
     policy = Path("shipmill.toml")
     text = AGENTS_CONFIG + 'identity = "none"\n'
-    for table in (ws.agents_table_310(text, policy), ws.agents_table_toml(tomllib.loads(text), policy)):
-        (row,) = ws.gate_app_rows(table)
-        assert (row.state, row.subject, row.json()["agent"]) == ("GATE_NO_APP", "[agents]", False)
-        assert row.detail.startswith('identity = "none": the gate\'s sessions stop at their first write')
-        assert "sessions write as the host's gh login" not in row.detail
-        assert 'identity = "host"' in row.detail
+    table = ws.agents_table_toml(tomllib.loads(text), policy)
+    (row,) = ws.gate_app_rows(table)
+    assert (row.state, row.subject, row.json()["agent"]) == ("GATE_NO_APP", "[agents]", False)
+    assert row.detail.startswith('identity = "none": the gate\'s sessions stop at their first write')
+    assert "sessions write as the host's gh login" not in row.detail
+    assert 'identity = "host"' in row.detail
 
 
 @pytest.mark.parametrize("identity", ["", 'identity = "app"\n'])
 def test_1429_an_unchosen_or_app_identity_without_app_id_still_reads_gate_no_app(ws: ModuleType, identity: str) -> None:
     policy = Path("shipmill.toml")
     text = AGENTS_CONFIG + identity
-    for table in (ws.agents_table_310(text, policy), ws.agents_table_toml(tomllib.loads(text), policy)):
-        (row,) = ws.gate_app_rows(table)
-        assert row.state == "GATE_NO_APP"
-        assert row.detail.startswith("no app connected: sessions write as the host's gh login")
+    table = ws.agents_table_toml(tomllib.loads(text), policy)
+    (row,) = ws.gate_app_rows(table)
+    assert row.state == "GATE_NO_APP"
+    assert row.detail.startswith("no app connected: sessions write as the host's gh login")
 
 
 def test_no_agents_table_reads_no_gate(ws: ModuleType) -> None:
@@ -2244,10 +2235,9 @@ GATE_CONFIG = '[agents]\nprompt = "/github-issue-triage {repo} triage the new is
         ('prompt = "/t merge when green"\n', "propose"),  # no [agents]: no prompt to read
     ],
 )
-def test_s040_9_the_land_autonomy_reads_alike_on_3_11_and_3_10(ws: ModuleType, text: str, land: str) -> None:
+def test_s040_9_the_land_autonomy_is_read(ws: ModuleType, text: str, land: str) -> None:
     policy = Path(".github/shipmill.toml")
     assert ws.config(text, policy).land == land
-    assert ws.land_autonomy_310(text, policy) == land
     assert ws.land_autonomy_toml(tomllib.loads(text), policy) == land
 
 
@@ -2255,23 +2245,10 @@ def test_s040_9_the_land_autonomy_reads_alike_on_3_11_and_3_10(ws: ModuleType, t
 def test_s040_9_a_land_autonomy_of_another_value_is_refused(ws: ModuleType, value: str) -> None:
     text = f"{GATE_CONFIG}[autonomy]\nland = {value}\n"
     policy = Path(".github/shipmill.toml")
-    with pytest.raises(SystemExit) as refused:
-        ws.land_autonomy_310(text, policy)
-    assert refused.value.code == 2
     levels = r"\[autonomy\] land must be one of \['observe', 'propose', 'act'\], got "
     with pytest.raises(SystemExit, match=levels) as refused:
         ws.land_autonomy_toml(tomllib.loads(text), policy)
     assert refused.value.code == 2
-    if value.startswith(("'", '"')):  # a string the 3.10 path reads names the levels too
-        with pytest.raises(SystemExit, match=levels):
-            ws.land_autonomy_310(text, policy)
-
-
-def test_s040_9_the_310_path_refuses_a_land_it_cant_read(ws: ModuleType) -> None:
-    policy = Path(".github/shipmill.toml")
-    for text in ('autonomy.land = "act"\n', '[autonomy]\nland = "act"\nland = "observe"\n'):
-        with pytest.raises(SystemExit, match="can't read"):
-            ws.land_autonomy_310(text, policy)
 
 
 @pytest.mark.parametrize(
@@ -2545,10 +2522,9 @@ def test_s014_12_a_pull_request_closed_unmerged_declines_and_a_merged_one_never_
         ('[autonomy]\nrelease = "act"\ndeploy.production = "propose"\n', "propose"),
     ],
 )
-def test_s014_10_the_upgrade_autonomy_reads_alike_on_3_11_and_3_10(ws: ModuleType, text: str, level: str) -> None:
+def test_s014_10_the_upgrade_autonomy_is_read(ws: ModuleType, text: str, level: str) -> None:
     policy = Path(".github/shipmill.toml")
     assert ws.config(text, policy).upgrade == level
-    assert ws.upgrade_autonomy_310(text, policy) == level
     assert ws.upgrade_autonomy_toml(tomllib.loads(text), policy) == level
 
 
@@ -2556,9 +2532,6 @@ def test_s014_10_the_upgrade_autonomy_reads_alike_on_3_11_and_3_10(ws: ModuleTyp
 def test_s014_10_an_upgrade_autonomy_of_another_value_is_refused(ws: ModuleType, value: str) -> None:
     text = f"[autonomy]\nupgrade = {value}\n"
     policy = Path(".github/shipmill.toml")
-    with pytest.raises(SystemExit) as refused:
-        ws.upgrade_autonomy_310(text, policy)
-    assert refused.value.code == 2
     with pytest.raises(SystemExit, match=r"\[autonomy\] upgrade must be one of"):
         ws.upgrade_autonomy_toml(tomllib.loads(text), policy)
 

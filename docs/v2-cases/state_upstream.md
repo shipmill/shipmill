@@ -37,8 +37,8 @@ config, where the script read `[product]` alone.
 | `tests/test_upstream_state.py::test_s038_20_children_are_sub_issues_and_depends_readings_each_once_across_repos` | `tests/test_upstream_state.py::test_s038_20_children_are_sub_issues_and_depends_readings_each_once_across_repos` |
 | `tests/test_upstream_state.py::test_s038_21_a_failing_run_is_one_unreadable_row` | `tests/test_upstream_state.py::test_s038_21_a_failing_run_is_one_unreadable_row` |
 | `tests/test_upstream_state.py::test_s038_21_a_malformed_repos_is_refused` | `tests/test_upstream_state.py::test_s038_21_a_malformed_repos_is_refused` |
-| `tests/test_upstream_state.py::test_s038_21_product_repos_reads_the_same_on_310` | `tests/test_upstream_state.py::test_s038_21_product_repos_reads_the_same_on_310` |
-| `tests/test_upstream_state.py::test_s038_21_the_310_reader_refuses_repos_it_cant_read` | `tests/test_upstream_state.py::test_s038_21_the_310_reader_refuses_repos_it_cant_read` |
+| `tests/test_upstream_state.py::test_s038_21_product_repos_reads_the_same_on_310` | `tests/test_upstream_state.py::test_s038_21_product_repos_is_read` (changed: the Python 3.10 reader went, R-10) |
+| `tests/test_upstream_state.py::test_s038_21_the_310_reader_refuses_repos_it_cant_read` | struck: the Python 3.10 reader went (R-10), and the package needs Python 3.14 |
 | `tests/test_upstream_state.py::test_s038_21_the_gate_starts_a_session_for_due_reports_only` | `tests/test_upstream_state.py::test_s038_21_the_gate_starts_a_session_for_due_reports_only` |
 | `tests/test_upstream_state.py::test_s038_21_the_watch_reports_the_due_asked_and_untrusted_reports` | `tests/test_upstream_state.py::test_s038_21_the_watch_reports_the_due_asked_and_untrusted_reports` |
 | `tests/test_upstream_state.py::test_s038_21_without_product_repos_no_upstream_state_runs` | `tests/test_upstream_state.py::test_s038_21_without_product_repos_no_upstream_state_runs` |

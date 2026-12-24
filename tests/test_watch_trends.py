@@ -288,11 +288,9 @@ def test_s078_8_a_config_without_trends_makes_no_trends_read(tmp_path: Path) -> 
         ('trends = { series = ["ci_pass_rate"] }\n', True),
     ],
 )
-def test_s078_8_python_310_reads_a_trends_section_as_tomllib_does(ws: ModuleType, text: str, configured: bool) -> None:
-    """Every form tomllib reads as a trends key runs trends.py on 3.10 too, which refuses the
-    ones it can't read; any other config makes no trends read"""
-    assert ws.trends_configured_310(text) is configured
-    assert ws.trends_configured(text, Path("c.toml")) is configured  # tomllib, on this Python
+def test_s078_8_every_form_of_a_trends_section_is_read(ws: ModuleType, text: str, configured: bool) -> None:
+    """Every form tomllib reads as a trends key runs trends.py; any other config makes no trends read"""
+    assert ws.trends_configured(text, Path("c.toml")) is configured
 
 
 # -- S-078-17: no gate read runs trends ------------------------------------------------------

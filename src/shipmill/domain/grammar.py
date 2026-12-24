@@ -121,6 +121,57 @@ VERSION_TAG = re.compile(r"^v\d+\.\d+")
 WORK_BRANCH = re.compile(r"^refs/heads/(shipmill/v\d+\.\d+\S*)$")
 SHORT_OID = re.compile(r"[0-9a-f]{7,64}")
 LISTED_NUMBER = re.compile(r"#(\d+)")
+# The watch's other rows (spec 169 slice 19, `domain.gate.watch_release`, `watch_operate` and `watch_host`): a
+# release's tag as the marketplace names it, and any of shipmill's (version.PATTERN); an environment's
+# name; the incident a postmortem names, `owner/repo#N`, the issue's URL, or `#N` for the repo itself, one
+# a line
+RELEASE_REF = re.compile(r"^v\d+\.\d+\.\d+$")
+RELEASE_TAG = re.compile(r"v(\d+)\.(\d+)\.(\d+)(?:(a|b|rc)(\d+))?(?:\.dev(\d+))?")
+ENVIRONMENT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+POSTMORTEM_NAMES = re.compile(
+    r"^Incident:[ \t]*(?:https://github\.com/([\w.-]+/[\w.-]+)/issues/(\d+)|([\w.-]+/[\w.-]+)?#(\d+))[ \t]*$",
+    re.MULTILINE,
+)
+# The gate's log on this host: a decision's line (QUIET, LAUNCH, SESSION_DEAD, ..., or an error; PYPI_WAIT
+# too, from a release before D-164) and the UTC time it starts with since spec 113; the fixes the gate
+# writes for a refused token or key file (claude_token.rejected_fix and key_rejected_fix, specs 035 and
+# 100) and for a session's own log, and a log's path
+GATE_DECISION = re.compile(r"^(?:[A-Z][A-Z_]*|error): ")
+GATE_STAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00 ")
+TOKEN_REJECTED = re.compile(
+    r"the token in (?P<path>.+) was not accepted; run claude setup-token and save it to (?P=path)"
+)
+KEY_REJECTED = re.compile(
+    r"the key in (?P<path>.+) was not accepted; create a Console API key and save it to (?P=path)"
+)
+SESSION_LOG_FIX = re.compile(r"tail -n 20 \S+\.log|claude logs [\w-]+")
+LOG_PATH = re.compile(r"\S+\.log")
+# launchd's: `launchctl print`'s state and last exit code of a job, the characters a gate job's label
+# replaces (launchd.label), and the owner/name its arguments run the gate for
+LAUNCHD_STATE = re.compile(r"^\tstate = (.+)$", re.MULTILINE)
+LAST_EXIT = re.compile(r"^\tlast exit code = (.+)$", re.MULTILINE)
+LABEL_UNSAFE = re.compile(r"[^a-z0-9.-]")
+GATE_JOB_REPO = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+")
+# What the host answers: `shipmill --version` (S-031-25), and the folders of uv's cache that hold uvx's
+# environments
+CLI_VERSION = re.compile(r"shipmill (\d+\.\d+\.\d+)")
+UV_CACHE_ENVS = re.compile(r"archive-v\d+|environments-v\d+")
+# gh's line for a read GitHub refuses: a deployments read of an App without deployments: read (#973), only
+# that 403; and a jobs read it refuses the token (403) or doesn't show it (404)
+NO_INTEGRATION_ACCESS = re.compile(r"\bResource not accessible by integration \(HTTP 403\)")
+JOBS_UNREADABLE = re.compile(r"\(HTTP 40[34]\)")
+# The alias of a subject in the watch's GraphQL read of the handed subjects (#2085)
+SUBJECT_ALIAS = re.compile(r"h\d+")
+# A checkout's workflow files: one that calls shipmill's operate, one with a schedule, a release caller,
+# and pyproject.toml's [project] table and name
+OPERATE_USES = re.compile(
+    r"^\s*(?:-\s*)?uses:\s*[\"']?(?:[\w.-]+/[\w.-]+/\.github/workflows/operate\.ya?ml@|\./\.github/workflows/operate\.ya?ml)",
+    re.MULTILINE,
+)
+SCHEDULE_KEY = re.compile(r"^\s*schedule:", re.MULTILINE)
+CALLS_RELEASE = re.compile(r"shipmill|release-lanes|\./\.github/workflows/prepare\.yml")
+PROJECT_TABLE = re.compile(r"^\[project\]\s*$(.*?)(?=^\[|\Z)", re.MULTILINE | re.DOTALL)
+PROJECT_NAME = re.compile(r'^name\s*=\s*"([^"]+)"', re.MULTILINE)
 # owner/name, as github-ship-watch's fleet.py checks it: a name isn't only dots (R-7)
 OWNER_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]*/(?!\.+$)[A-Za-z0-9._-]+$")
 # The eval suite's (spec 025, `domain.eval_suite`): a case's source issue, `owner/repo#N`, and its

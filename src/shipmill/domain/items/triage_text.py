@@ -185,6 +185,11 @@ def upgrade_id(body: str) -> str | None:
     return None if found is None else found.id
 
 
+def unread_upgrade(body: str) -> bool:
+    """Spec 160 D3: shipmill's own upgrade issue whose body no upgrade pair opens"""
+    return config_marks.unread(body, config_marks.UPGRADE)
+
+
 def workflow_upgrade(issue: dict[str, Any]) -> bool:
     """D-30: an issue the release workflow opened for a config upgrade, which an unattended
     session takes up too: authored by the Bot github-actions[bot] (a User of a like name

@@ -1,6 +1,6 @@
 """Spec 043, S-043-1: watch_state.py's [product] reader, which chains.py, triage_state.py's
---home, and upstream_state.py read through, takes `standalone = true` alone as no table, on
-tomllib and on the Python 3.10 fallback alike, and refuses any other standalone naming the key"""
+--home, and upstream_state.py read through, takes `standalone = true` alone as no table, and
+refuses any other standalone naming the key"""
 
 import importlib.util
 import sys
@@ -26,8 +26,8 @@ def ws() -> ModuleType:
 
 
 def readers(ws: ModuleType) -> list[Callable[[str, Path], object]]:
-    """Each [product] reader: tomllib's and the 3.10 fallback's, for home and for repos"""
-    return [ws.product_home, ws.product_home_310, ws.product_repos, ws.product_repos_310]
+    """Each [product] reader, for home and for repos"""
+    return [ws.product_home, ws.product_repos]
 
 
 @pytest.mark.parametrize(
@@ -38,9 +38,9 @@ def readers(ws: ModuleType) -> list[Callable[[str, Path], object]]:
         "[product]\n# setup's answer\n\nstandalone = true\n\n[hooks]\ndefault_branch = true\n",
     ],
 )
-def test_s043_1_standalone_reads_as_no_product_table_on_311_and_310(ws: ModuleType, tmp_path: Path, text: str) -> None:
+def test_s043_1_standalone_reads_as_no_product_table(ws: ModuleType, tmp_path: Path, text: str) -> None:
     policy = tmp_path / "shipmill.toml"
-    assert [read(text, policy) for read in readers(ws)] == [None, None, None, None]
+    assert [read(text, policy) for read in readers(ws)] == [None, None]
 
 
 @pytest.mark.parametrize(
@@ -55,7 +55,7 @@ def test_s043_1_standalone_reads_as_no_product_table_on_311_and_310(ws: ModuleTy
         ('[product]\nrepos = ["acme/api"]\nstandalone = false\n', "standalone can't be set beside repos"),
     ],
 )
-def test_s043_1_a_bad_standalone_is_refused_naming_the_key_on_311_and_310(
+def test_s043_1_a_bad_standalone_is_refused_naming_the_key(
     ws: ModuleType, tmp_path: Path, text: str, message: str
 ) -> None:
     for read in readers(ws):
@@ -64,11 +64,9 @@ def test_s043_1_a_bad_standalone_is_refused_naming_the_key_on_311_and_310(
         assert refused.value.code == 2, read
 
 
-def test_s043_1_the_310_reader_refuses_a_second_standalone_or_a_key_beside_it(ws: ModuleType, tmp_path: Path) -> None:
+def test_s043_1_a_second_standalone_or_an_unknown_key_beside_it_is_refused(ws: ModuleType, tmp_path: Path) -> None:
     policy = tmp_path / "shipmill.toml"
-    with pytest.raises(ws.Refused, match="standalone is set twice"):
-        ws.product_home_310("[product]\nstandalone = true\nstandalone = true\n", policy)
-    with pytest.raises(ws.Refused, match="standalone can't be set beside owner"):
-        ws.product_repos_310("[product]\nstandalone = true\nowner = 1\n", policy)
+    with pytest.raises(ws.Refused):
+        ws.product_home("[product]\nstandalone = true\nstandalone = true\n", policy)
     with pytest.raises(ws.Refused, match="unknown key 'owner'"):
         ws.product_repos("[product]\nstandalone = true\nowner = 1\n", policy)

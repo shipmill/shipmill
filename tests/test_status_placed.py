@@ -17,8 +17,8 @@ from .test_status_picture import facts, lines
 WATCH = Path(__file__).resolve().parents[1] / "src" / "shipmill" / "state" / "watch.py"
 # the row's own module, which holds the states the watch imports back (S-169-28)
 ROW = WATCH.parents[1] / "domain" / "gate" / "watch_row.py"
-# tiers 1 to 3's rules, lifted out of the watch (S-169-29), which build a row with `made`
-RULES = [ROW.with_name(name) for name in ("watch_tiers.py", "watch_landing.py")]
+# the rules lifted out of the watch (S-169-29, S-169-30), which build a row with `made`
+RULES = sorted(path for path in ROW.parent.glob("watch_*.py") if path != ROW)
 # the Row calls whose state is neither a string nor a module constant naming one, by their
 # source, each with the states it can carry, as literals or the module constants holding them
 VARIABLE = {
