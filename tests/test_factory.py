@@ -40,6 +40,8 @@ from tests.test_status_picture import (
     lines,
 )
 
+from . import watch_out
+
 CHECKOUT = Path("/src/web")
 IN_SYNC = Main("main", SHA, SHA, 0, 0, True)
 LABELS = ["gate", "sessions", "github app", "shipmill", "checkout", "worktrees", "prune"]  # prune: spec 045
@@ -162,10 +164,10 @@ class HostReadFails(Fake):
             if section == self.section:
                 return failing
             out = "" if section == "sessions" else json.dumps(VERSION_JSON) + "\n"
-            return subprocess.CompletedProcess(cmd, 0, out, "")
+            return watch_out.answering(subprocess.CompletedProcess(cmd, 0, out, ""))
         if "--no-host" not in cmd:
             return failing
-        return subprocess.CompletedProcess(cmd, 0, json.dumps(BOT_OK) + "\n", "")
+        return watch_out.answering(subprocess.CompletedProcess(cmd, 0, json.dumps(BOT_OK) + "\n", ""))
 
 
 def status_with(tmp_path: Path, runner: Fake) -> int:
@@ -211,7 +213,8 @@ def test_s044_4_the_host_sections_rows_and_exit_code_join_the_pictures(
                 self.seen.append(cmd)
                 row = {"state": "SHIPMILL_OUTDATED", "subject": "plugin user", "agent": False, "fix": "update it"}
                 rows = [VERSION_JSON, {**row, "detail": "0.25.0, latest v0.26.0; update it"}]
-                return subprocess.CompletedProcess(cmd, 1, "".join(json.dumps(r) + "\n" for r in rows), "")
+                said = "".join(json.dumps(r) + "\n" for r in rows)
+                return watch_out.answering(subprocess.CompletedProcess(cmd, 1, said, ""))
             return super().__call__(cmd)
 
     assert status_with(tmp_path, Outdated("none", "")) == 1  # spec 008: an action row among a section's
@@ -349,7 +352,7 @@ def test_s169_30_a_host_section_that_crashed_is_the_checks_error() -> None:
         said = json.dumps({"ok": False, "command": "state watch", "refusals": [refusal]}, indent=2)
         return subprocess.CompletedProcess(cmd, 1, said, "")
 
-    with pytest.raises(ReleaseError, match="--host shipmill failed \\(exit 1\\): KeyError: 'version'"):
+    with pytest.raises(ReleaseError, match="--host shipmill failed \\(exit 1\\): error: KeyError: 'version'"):
         factory.read_rows(REPO, CHECKOUT, "shipmill", crashed, wide=True)
 
 

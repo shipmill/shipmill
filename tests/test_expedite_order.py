@@ -20,6 +20,7 @@ from shipmill.forge import triage_reads
 from shipmill.state import triage as triage_state
 from shipmill.walk import Changes, Handed, Rows, Swept, order, walk
 
+from . import watch_out
 from .test_watch_tiers import HEAD, checkout, known, pr
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -42,7 +43,7 @@ def load(path: Path, name: str) -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
-    return load(WATCH, "watch_state_expedite")
+    return watch_out
 
 
 @pytest.fixture(scope="module")
@@ -237,7 +238,7 @@ def tier_3(tmp_path: Path, expedite: list[dict[str, Any]], prs: list[dict[str, o
         "FAKE_CLOSING": json.dumps(closing),
     }
     cmd = [sys.executable, str(WATCH), "o/r", "--repo-dir", str(work), "--json", "--tier", "3", "--known", str(path)]
-    proc = subprocess.run(cmd, capture_output=True, text=True, env=env, check=False)
+    proc = watch_out.watched(subprocess.run(cmd, capture_output=True, text=True, env=env, check=False))
     assert proc.returncode in (0, 1), proc.stderr
     calls = [json.loads(line) for line in log.read_text().splitlines()]
     return parse_findings(proc.stdout), calls

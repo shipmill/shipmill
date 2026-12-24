@@ -12,16 +12,15 @@ from shipmill.errors import ReleaseError
 from shipmill.model import GOAL_HOLDER, HEAD_HOLDER, Holder
 from shipmill.state import intake as intake_module
 
-from . import source_tree
+from . import source_tree, watch_out
 from .test_goal_holder_outputs import HEADS
-from .test_status_plan_waits import intake_lines, load
+from .test_status_plan_waits import intake_lines
 from .test_watch_goal_states import first, head
-from .test_watch_plans import WATCH_STATE
 
 
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
-    return load(WATCH_STATE, "watch_state_goal_holder")
+    return watch_out
 
 
 @pytest.fixture(scope="module")
@@ -55,9 +54,7 @@ def test_s152_1_the_tables_map_each_word_to_a_holder() -> None:
     ]
 
 
-def test_s152_2_the_tables_keys_are_the_scripts_words(ws: ModuleType, ist: ModuleType) -> None:
-    assert set(GOAL_HOLDER) == {*ws.GOAL_HOLDERS, "none"}
-    assert set(HEAD_HOLDER) == {*ws.PROJECT_HOLDERS, "none"}
+def test_s152_2_the_tables_keys_are_the_scripts_words(ist: ModuleType) -> None:
     assert set(HEAD_HOLDER) == {"none" if word is None else word for word in ist.PROJECT_HOLDERS.values()}
 
 

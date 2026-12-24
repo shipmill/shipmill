@@ -2,7 +2,6 @@
 run as the gate runs them, with a fake gh on PATH that logs every call"""
 
 import datetime as dt
-import importlib.util
 import json
 import os
 import re
@@ -17,7 +16,7 @@ import pytest
 from shipmill.gate import StateRead, parse_findings, watch_command
 from shipmill.state import triage
 
-from . import configs, questions, threads
+from . import configs, questions, threads, watch_out
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
@@ -93,12 +92,7 @@ else:
 
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("watch_state_tiers", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module  # dataclasses look their module up by name
-    spec.loader.exec_module(module)
-    return module
+    return watch_out
 
 
 def checkout(tmp_path: Path) -> Path:
@@ -193,7 +187,9 @@ def tier(
         "FAKE_QUEUED": json.dumps(queued or {}),
     }
     cmd = [sys.executable, str(SCRIPT), "o/r", "--repo-dir", str(work), "--json", "--tier", str(number)]
-    proc = subprocess.run([*cmd, "--known", str(path), *flags], capture_output=True, text=True, env=env, check=False)
+    proc = watch_out.watched(
+        subprocess.run([*cmd, "--known", str(path), *flags], capture_output=True, text=True, env=env, check=False)
+    )
     assert proc.returncode in (0, 1), proc.stderr
     calls = [json.loads(line) for line in log.read_text().splitlines()]
     # S-070-3: a tier 3 or 6 read with a row an expedite outcome could be in, under [agents],
@@ -303,7 +299,7 @@ def test_853_known_needs_each_pull_requests_assignees(tmp_path: Path) -> None:
     path = tmp_path / "known.json"
     path.write_text(json.dumps(known(prs=[without])), encoding="utf-8")
     cmd = [sys.executable, str(SCRIPT), "o/r", "--repo-dir", str(checkout(tmp_path)), "--json", "--tier", "3"]
-    proc = subprocess.run([*cmd, "--known", str(path)], capture_output=True, text=True, check=False)
+    proc = watch_out.watched(subprocess.run([*cmd, "--known", str(path)], capture_output=True, text=True, check=False))
     assert proc.returncode == 2 and "gh pr list's fields" in proc.stderr
 
 
@@ -409,7 +405,9 @@ def test_914_known_needs_each_pull_requests_author(tmp_path: Path) -> None:
         path.write_text(json.dumps(known(prs=[bad])), encoding="utf-8")
         work = checkout(tmp_path / str(n))
         cmd = [sys.executable, str(SCRIPT), "o/r", "--repo-dir", str(work), "--json", "--tier", "3"]
-        proc = subprocess.run([*cmd, "--known", str(path)], capture_output=True, text=True, check=False)
+        proc = watch_out.watched(
+            subprocess.run([*cmd, "--known", str(path)], capture_output=True, text=True, check=False)
+        )
         assert proc.returncode == 2 and "--known" in proc.stderr, proc.stderr
 
 
@@ -454,19 +452,19 @@ def test_914_an_app_drafts_issue_is_in_issues_open_not_issues(ws: ModuleType) ->
     ids=["get", "graphql", "long", "git", "header"],
 )
 def test_853_the_error_line_names_the_whole_command_and_no_field_value(
-    ws: ModuleType, capsys: pytest.CaptureFixture[str], cmd: list[str], shown: str
+    ws: ModuleType, cmd: list[str], shown: str
 ) -> None:
     failed = subprocess.CompletedProcess(cmd, 1, "", "HTTP 403: Resource not accessible by integration")
-    with pytest.raises(SystemExit):
+    with pytest.raises(ws.Refused) as refused:
         ws.checked(cmd, failed)
-    err = capsys.readouterr().err
-    assert err == f"error: {shown}: HTTP 403: Resource not accessible by integration\n"
+    err = str(refused.value)
+    assert err == f"{shown}: HTTP 403: Resource not accessible by integration"
     assert "ghs_secret" not in err and "viewer" not in err and "Z2hz" not in err
 
 
 @pytest.mark.parametrize(("closed", "queries"), [(2, 1), (60, 2)])
 def test_842_the_full_report_reads_the_pull_requests_comments_in_batches(
-    ws: ModuleType, closed: int, queries: int
+    ws: ModuleType, tmp_path: Path, closed: int, queries: int
 ) -> None:
     # #842: the comments of every pull request intake may ask about are one GraphQL query per
     # COMMENTS_CHUNK items, never one REST read each; this pins the full report's intake reads
@@ -497,7 +495,16 @@ def test_842_the_full_report_reads_the_pull_requests_comments_in_batches(
         assert cmd[1:3] == ["pr", "list"], cmd
         return json.dumps(decided if "closed" in cmd else prs)
 
-    rows = ws.intake_rows("o/r", 0, "", BOT, True, None, None, frozenset(), NOW, read=read)
+    rows = ws.intake_rows(
+        ws.watch(tmp_path, NOW, bot_login=BOT, trusted_only=True),
+        ws.answered(""),
+        None,
+        None,
+        frozenset(),
+        frozenset(),
+        "main",
+        read,
+    )
     assert [(r.state, r.detail) for r in rows] == [
         ("PRS_OPEN", "#3 #7"),
         ("NEEDS_DECISION", "#5"),
@@ -539,7 +546,9 @@ def test_s046_7_no_tier_prints_a_host_or_report_only_row(ws: ModuleType) -> None
     ],
 )
 def test_s046_7_a_tier_or_sweep_read_refuses_the_host_flags(flags: list[str]) -> None:
-    proc = subprocess.run([sys.executable, str(SCRIPT), "o/r", *flags], capture_output=True, text=True, check=False)
+    proc = watch_out.watched(
+        subprocess.run([sys.executable, str(SCRIPT), "o/r", *flags], capture_output=True, text=True, check=False)
+    )
     assert proc.returncode == 2 and proc.stdout == ""
 
 
@@ -635,8 +644,8 @@ def test_s046_20_status_reads_every_section_without_a_tier_or_sweep(tmp_path: Pa
 
 
 def test_s046_20_the_full_report_still_reads_the_host_rows(ws: ModuleType) -> None:
-    # main reads report_rows unless --tier or --sweep is given, with the host's rows
-    assert ws.report_rows.__defaults__ == (True,)
+    # the full report is read unless --tier or --sweep is given, with the host's rows
+    assert not ws.watch().asked.no_host
     args = ws.arguments().parse_args(["o/r"])
     assert (args.tier, args.sweep, args.known) == (None, False, None)
 
@@ -733,9 +742,8 @@ def test_s169_30_the_window_is_read_at_the_landing_branch_as_the_place_reads(ws:
 def test_s169_30_a_window_that_cant_be_read_stops_the_watch(ws: ModuleType, tmp_path: Path) -> None:
     work = checkout(tmp_path)
     committed(work)
-    with pytest.raises(ws.Refused, match="shipmill window --ref origin/trunk: origin/trunk is not in") as refused:
+    with pytest.raises(ws.Refused, match="shipmill window --ref origin/trunk: origin/trunk is not in"):
         ws.window_read(work, "trunk", NOW)
-    assert refused.value.code == 2
     assert ws.window_read(work, "main", NOW) is None  # no [land.window]
 
 
@@ -894,7 +902,7 @@ def test_s056_10_without_the_section_or_a_queued_pull_request_nothing_more_is_re
     ],
 )
 def test_s056_10_the_queued_label_is_read_from_the_config(ws: ModuleType, config: str, label: str | None) -> None:
-    assert ws.queued_label(CONFIG + config, Path("x.toml")) == label
+    assert ws.queued_label(CONFIG + config) == label
 
 
 def test_s056_9_the_full_reports_queue_is_the_window_and_the_label_events(ws: ModuleType, tmp_path: Path) -> None:
@@ -909,7 +917,7 @@ def test_s056_9_the_full_reports_queue_is_the_window_and_the_label_events(ws: Mo
 
     def queued(*prs: dict[str, object]) -> Any:
         read = lambda cmd: json.dumps(answer)  # noqa: E731
-        return ws.land_queue("o/r", tmp_path, CONFIG + LAND, "main", list(prs), NOW, read, windowed)
+        return ws.land_queue(ws.configured(CONFIG + LAND, tmp_path, now=NOW), "main", list(prs), read, windowed)
 
     found = queued(pr(5, QUEUED_LABEL))
     assert found.entries[5].title == "Five" and found.window is opened and asked == [(tmp_path, "main", NOW)]

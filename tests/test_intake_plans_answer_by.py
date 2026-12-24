@@ -12,11 +12,10 @@ import pytest
 
 from shipmill.domain.items import plan_rows
 
-from . import plans
+from . import plans, watch_out
 from .test_fleet_queue import FakeGh, intake_line, load_script, run_queue
 from .test_fleet_queue_plan_hold import plan_item
 from .test_intake_plans import BOT, MAINTAINERS, comment, ist, open_plan, owner, relay
-from .test_watch_plans import WATCH_STATE, load
 
 __all__ = ["ist"]  # the module fixture
 
@@ -110,7 +109,7 @@ def test_s106_8_a_held_plan_has_no_date_until_it_reads_open_from_its_recheck(ist
 
 
 def test_s106_8_the_watch_reads_an_overdue_plan_as_waiting_on_the_maintainer() -> None:
-    ws = load(WATCH_STATE, "watch_state_answer_by")
+    ws = watch_out
     line = {"goal": "G-1", "kind": "plan", "number": 20, "state": "PLAN_OVERDUE", "title": "t"}
     line |= {"note": f"answer by {DUE}", "author": BOT, "association": "NONE", "answer_by": DUE}
     text = "\n".join([json.dumps({"autonomy": "propose"}), json.dumps(line)]) + "\n"

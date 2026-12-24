@@ -2,11 +2,9 @@
 the session logs, `shipmill history`, and the time on each line of the gate's text log"""
 
 import datetime as dt
-import importlib.util
 import json
 import os
 import plistlib
-import sys
 from pathlib import Path
 
 import pytest
@@ -32,10 +30,10 @@ from shipmill.launchd import label
 from shipmill.status import parse_job
 from shipmill.walk import HANDED
 
+from . import watch_out
 from .host_commands import main
 from .test_gate import ISSUES, FakeClaude
 from .test_gate_prune import GATE, REPO, repo, tick
-from .test_ship_watch import SCRIPT
 from .test_status_picture import FILES
 from .test_worktrees import Checkout
 
@@ -448,11 +446,7 @@ def test_s113_7_each_text_line_starts_with_its_utc_time() -> None:
 
 
 def test_s113_7_status_and_ship_watch_read_a_stamped_gate_log() -> None:
-    found = importlib.util.spec_from_file_location("watch_state", SCRIPT)
-    assert found is not None and found.loader is not None
-    ws = importlib.util.module_from_spec(found)
-    sys.modules[found.name] = ws  # dataclasses look their module up by name
-    found.loader.exec_module(ws)
+    ws = watch_out
     dead = "SESSION_DEAD: session x ended dead; fix: claude auth login"
     log = "QUIET: an older tick\n" + "\n".join(stamped([dead, "  pruned x"], NOW)) + "\n"
     assert parse_job({}, None, log, None, FILES).last == dead

@@ -9,8 +9,7 @@ from types import ModuleType
 
 import pytest
 
-from .test_status_plan_waits import load
-from .test_watch_plans import WATCH_STATE
+from . import watch_out
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -34,7 +33,7 @@ RETRO = section(WATCH, "## Weekly retro")
 
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
-    return load(WATCH_STATE, "watch_state_direction_proposal_docs")
+    return watch_out
 
 
 def test_s110_9_the_step_dedupes_both_titles_the_watch_reads_before_opening(ws: ModuleType) -> None:

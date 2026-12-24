@@ -11,9 +11,9 @@ from shipmill.domain.items import plan_rows
 from shipmill.state import intake as intake_module
 from shipmill.status import Row, Verdict, report
 
+from . import watch_out
 from .test_status_picture import REPO, facts
-from .test_status_plan_waits import BOT, intake_lines, load
-from .test_watch_plans import WATCH_STATE
+from .test_status_plan_waits import BOT, intake_lines
 
 URL = f"https://github.com/{REPO}"
 HELD = "held until release"
@@ -23,7 +23,7 @@ UNANSWERED = "triaged as plan: waits on the maintainer's answer to the plan"
 
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
-    return load(WATCH_STATE, "watch_state_status_plan_hold")
+    return watch_out
 
 
 @pytest.fixture(scope="module")

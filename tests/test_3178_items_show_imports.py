@@ -25,7 +25,8 @@ cache = Cache(folder, object(), lambda: dt.datetime(2026, 12, 20, 9, tzinfo=dt.U
 inputs = verdict_inputs(top, cache, None, False, lambda *a: {}, source=lambda: False)
 cache.close()
 print(json.dumps({
-    "rules": list(inputs.rules), "stored": inputs.store is cache, "watch": "shipmill.state.watch" in sys.modules
+    "rules": list(inputs.rules), "stored": inputs.store is cache, 
+    "watch": bool({"shipmill.state.watch", "shipmill.commands.state_watch"} & {*sys.modules}),
 }))
 """
 
@@ -43,8 +44,8 @@ def test_verdict_inputs_name_this_shipmill_without_the_watch(tmp_path: Path) -> 
 
 
 def test_the_watch_reexports_the_moved_names() -> None:
-    """The watch's callers (the state readers, the scripts) keep its names, the same objects"""
-    moved = ("PLUGIN_JSON", "PLUGIN_VERSION", "plugin_version", "shipmill_cli", "package_command", "gh_call_module")
+    """The scripts that take the pin from the watch's old module get the same objects"""
+    moved = ("plugin_version", "shipmill_cli", "gh_writer")
     for name in moved:
         assert getattr(watch, name) is getattr(plugin_pin, name)
 

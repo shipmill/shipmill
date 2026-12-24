@@ -2,7 +2,6 @@
 runs them, with a fake gh on PATH. A token without deployments: read (the gate's App) gets
 GitHub's 403 on them: one DEPLOYMENTS_FORBIDDEN notice row, and the rest of the report stands"""
 
-import importlib.util
 import json
 import os
 import shutil
@@ -12,6 +11,8 @@ from pathlib import Path
 from types import ModuleType
 
 import pytest
+
+from . import watch_out
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
@@ -91,12 +92,7 @@ else:
 
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("watch_state_deployments", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module  # dataclasses look their module up by name
-    spec.loader.exec_module(module)
-    return module
+    return watch_out
 
 
 def report(tmp_path: Path, deployments: str) -> tuple[subprocess.CompletedProcess[str], list[list[str]]]:
@@ -130,7 +126,7 @@ def report(tmp_path: Path, deployments: str) -> tuple[subprocess.CompletedProces
     sh("push", "-q", "origin", "main")
     cmd = [sys.executable, str(SCRIPT), "o/r", "--repo-dir", str(work), "--json", "--no-host"]
     # in the checkout, which has no docs/product.md: triage_state.py's spec 111 reads stay off
-    proc = subprocess.run(cmd, capture_output=True, text=True, env=env, check=False, cwd=work)
+    proc = watch_out.watched(subprocess.run(cmd, capture_output=True, text=True, env=env, check=False, cwd=work))
     return proc, [json.loads(line) for line in log.read_text().splitlines()]
 
 

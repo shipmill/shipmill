@@ -14,9 +14,9 @@ from shipmill.gate import Action, decide, parse_findings
 from shipmill.state import intake as intake_module
 from shipmill.status import Row
 
+from . import watch_out
 from .test_status_picture import REPO
-from .test_status_plan_waits import BOT, intake_lines, load
-from .test_watch_plans import WATCH_STATE
+from .test_status_plan_waits import BOT, intake_lines
 
 NOW = dt.datetime(2026, 10, 20, 12, tzinfo=dt.UTC)
 UNANSWERED = "triaged as plan: waits on the maintainer's answer to the plan"
@@ -26,7 +26,7 @@ ELSEWHERE = "nothing to file; another parent: #212, #213"
 
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
-    return load(WATCH_STATE, "watch_state_status_plan_filed")
+    return watch_out
 
 
 @pytest.fixture(scope="module")
@@ -71,7 +71,7 @@ def test_1724_the_watch_carries_an_unlinked_filed_plan_report_only(ws: ModuleTyp
 def test_1724_the_plan_filed_row_trusts_a_plan_as_plan_open_does(ws: ModuleType, ist: ModuleType) -> None:
     outsider = intake_lines(filed_line(ist, author="drive-by"))
     assert ws.plans_filed(outsider, REPO, BOT) == []
-    with pytest.raises(ws.Refused, match="malformed plan row"):
+    with pytest.raises(ws.Refused, match="names another parent in a form it can't have"):
         ws.plans_filed(intake_lines(filed_line(ist, note="another parent: #212, x")), REPO, BOT)
 
 

@@ -14,9 +14,9 @@ import pytest
 
 from shipmill.scripts import base_red as base_red_script
 from shipmill.scripts import gh_call
-from shipmill.state import watch
 
 from . import asks, items
+from . import watch_out as watch
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-pr-triage" / "scripts" / "base_red.py"
 BOT = "shipmill-demo[bot]"

@@ -23,7 +23,7 @@ from shipmill.domain.items import upstream_reports
 from shipmill.domain.items.upstream_reports import Child
 from shipmill.state import triage as triage_state
 
-from . import questions, threads, verdicts
+from . import questions, threads, verdicts, watch_out
 from .test_pr_gate import (
     DIRECTION,
     HEAD_SHA,
@@ -108,7 +108,7 @@ def ts() -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
-    return load("status_comment_watch_state", READERS["watch_state.py"])
+    return watch_out
 
 
 def author(login: str | None) -> dict[str, str] | None:

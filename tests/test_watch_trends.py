@@ -5,7 +5,6 @@ runs it. The reports run as subprocesses with a fake gh on PATH, the real trends
 from __future__ import annotations
 
 import datetime as dt
-import importlib.util
 import json
 import re
 import subprocess
@@ -22,6 +21,7 @@ from shipmill.domain.grammar import RepoName
 from shipmill.domain.measures.drift import Drift, Series, SlowPull, Tier, WorkflowRuns
 from shipmill.policy.trends import TrendsConfig
 
+from . import watch_out
 from .test_watch_gate_idle import Host
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -80,12 +80,7 @@ sys.exit(subprocess.run([sys.executable, os.environ["FAKE_GH"], *args]).returnco
 
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("watch_state_trends", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module  # dataclasses look their module up by name
-    spec.loader.exec_module(module)
-    return module
+    return watch_out
 
 
 def trends_host(tmp_path: Path, config: str = TRENDS, mode: str = "drift") -> Host:
@@ -172,33 +167,30 @@ def test_s078_16_one_drift_row_per_series_at_the_report_tier_and_none_below(ws: 
     assert row.text().splitlines()[0].startswith("DRIFT          ci_pass_rate     50.0% against mean")
 
 
-def test_s078_16_a_flat_baseline_and_the_pull_series_read_in_their_own_units(ws: ModuleType) -> None:
-    found = ws.drift_rows(
-        (
-            drift(
-                Series.FLAKY_RERUNS,
-                Tier.REPORT,
-                WorkflowRuns(CI, 3, RUN_URL.format(5)),
-                newest=3.0,
-                mean=0.0,
-                deviation=None,
-                buckets=4,
-            ),
-            drift(
-                Series.REVIEW_TIME,
-                Tier.REPORT,
-                SlowPull(12, 80.0),
-                SlowPull(7, 40.5),
-                newest=60.0,
-                mean=10.0,
-                deviation=25.0,
-                buckets=4,
-            ),
-            drift(Series.LEAD_TIME, Tier.REPORT, newest=30.0, mean=10.0, deviation=4.0, buckets=4),
+def test_s078_16_a_flat_baseline_and_the_pull_series_read_in_their_own_units(ws: ModuleType, tmp_path: Path) -> None:
+    given = trends(
+        drift(
+            Series.FLAKY_RERUNS,
+            Tier.REPORT,
+            WorkflowRuns(CI, 3, RUN_URL.format(5)),
+            newest=3.0,
+            mean=0.0,
+            deviation=None,
+            buckets=4,
         ),
-        7,
-        "see it",
+        drift(
+            Series.REVIEW_TIME,
+            Tier.REPORT,
+            SlowPull(12, 80.0),
+            SlowPull(7, 40.5),
+            newest=60.0,
+            mean=10.0,
+            deviation=25.0,
+            buckets=4,
+        ),
+        drift(Series.LEAD_TIME, Tier.REPORT, newest=30.0, mean=10.0, deviation=4.0, buckets=4),
     )
+    found = ws.trends_rows("o/r", configured(tmp_path), NOW, lambda repo, config, end: given)
     assert {r.subject: r.detail for r in found} == {
         "flaky_reruns": (
             f"3.0 against mean 0.0, flat baseline over 4 buckets of 7d: {CI} 3 green on a rerun,"
@@ -211,9 +203,8 @@ def test_s078_16_a_flat_baseline_and_the_pull_series_read_in_their_own_units(ws:
 
 def test_s078_16_a_report_tier_without_its_values_stops_the_watch(ws: ModuleType, tmp_path: Path) -> None:
     given = trends(drift(Series.CI_PASS_RATE, Tier.REPORT, newest=None))
-    with pytest.raises(ws.Refused, match="without its values") as refused:
+    with pytest.raises(ws.Refused, match="without its values"):
         ws.trends_rows("o/r", configured(tmp_path), NOW, lambda repo, config, end: given)
-    assert refused.value.code == 2
 
 
 def test_s169_30_trends_is_read_in_this_process_from_the_checkouts_section(ws: ModuleType, tmp_path: Path) -> None:
@@ -232,9 +223,8 @@ def test_s078_16_a_trends_read_that_fails_exits_2_with_its_fix(ws: ModuleType, t
     def failing(repo: RepoName, config: TrendsConfig, end: dt.datetime) -> Trends:
         raise ShipmillError("gh api repos/o/r/actions/runs: boom", "check it")
 
-    with pytest.raises(ws.Refused, match="trends.py failed with exit 2: gh api .*: boom; check it") as refused:
+    with pytest.raises(ws.Refused, match="script trends: gh api .*: boom; check it"):
         ws.trends_rows("o/r", configured(tmp_path), NOW, failing)
-    assert refused.value.code == 2
 
 
 # proves: S-078-14
@@ -273,7 +263,7 @@ def test_s078_16_a_failing_trends_read_stops_the_watch_with_exit_2(tmp_path: Pat
     host.env |= {"FAKE_TRENDS_FAIL": "1"}
     proc = host.watch("--no-host")
     assert proc.returncode == 2 and proc.stdout == ""
-    assert "error: trends.py failed with exit 2" in proc.stderr and "HTTP 404" in proc.stderr
+    assert "error: script trends: " in proc.stderr and "HTTP 404" in proc.stderr
 
 
 def test_s078_8_a_config_without_trends_makes_no_trends_read(tmp_path: Path) -> None:
@@ -287,19 +277,23 @@ def test_s078_8_a_config_without_trends_makes_no_trends_read(tmp_path: Path) -> 
     ("text", "configured"),
     [
         ('mode = "off"\n', False),
-        ('mode = "off"\n[agents]\ntrends = 1\n', False),  # a key named trends in another table
-        ("[trends_extra]\nx = 1\n", False),
         (TRENDS, True),
         ('[ "trends" ]\nseries = ["ci_pass_rate"]\n', True),
-        ("[trends.x]\ny = 1\n", True),
-        ("[[trends]]\ny = 1\n", True),
         ('trends.series = ["ci_pass_rate"]\n', True),
         ('trends = { series = ["ci_pass_rate"] }\n', True),
     ],
 )
-def test_s078_8_every_form_of_a_trends_section_is_read(ws: ModuleType, text: str, configured: bool) -> None:
-    """Every form tomllib reads as a trends key runs trends.py; any other config makes no trends read"""
-    assert ws.trends_configured(text, Path("c.toml")) is configured
+def test_s078_8_every_form_of_a_trends_section_is_read(
+    ws: ModuleType, tmp_path: Path, text: str, configured: bool
+) -> None:
+    """Every form TOML reads as a trends key makes the trends read; any other config makes none"""
+    assert (ws.configured(ws.whole(text), tmp_path).settings.trends is not None) is configured
+
+
+@pytest.mark.parametrize("text", ["[trends_extra]\nx = 1\n", "[trends.x]\ny = 1\n", "[[trends]]\ny = 1\n"])
+def test_s078_8_a_malformed_trends_section_is_refused(ws: ModuleType, tmp_path: Path, text: str) -> None:
+    with pytest.raises(ws.Refused, match="trends"):
+        ws.configured(ws.whole(text), tmp_path)
 
 
 # -- S-078-17: no gate read runs trends ------------------------------------------------------

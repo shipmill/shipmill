@@ -2,26 +2,27 @@
 first in tier 2, and the gate's change check reading the default head's check rollup, so a check
 failing on an unchanged head makes the tick walk"""
 
-import argparse
 import datetime as dt
 import importlib.util
 import json
 import subprocess
 import sys
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import ModuleType
 from typing import Any
 
 import pytest
 
+from shipmill.commands import state_watch
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding, parse_findings
 from shipmill.gate import Action, state_dir
 from shipmill.gitrepo import Git
 from shipmill.walk import BASE_READ, CURSOR, TIERS, Changes, Cursor, base_read, base_reading, change_query, check
 
+from . import watch_out
 from .test_gate import checkout
 from .test_gate_walk import LATER, NOW, REPO, Gh, Source, cfg, graphql_answer, runs, tick
 
@@ -46,7 +47,7 @@ def load(name: str, path: Path) -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
-    return load("watch_state_base_red", WATCH)
+    return watch_out
 
 
 @pytest.fixture(scope="module")
@@ -163,13 +164,11 @@ def test_s079_6_the_watch_reads_base_red_pys_json_as_it_prints_it(ws: ModuleType
 
     rows = ws.base_red_rows("o/r", Path("/work/r"), "main", "app[bot]", "act", execute)
     assert [(r.detail, r.json()["agent"]) for r in rows] == [("candidates #12 eeeeeee; repair open: #40", False)]
-    (cmd, cwd), *_ = calls
-    assert cmd[: len(ws.BASE_RED_COMMAND)] == list(ws.BASE_RED_COMMAND)
-    assert cmd[len(ws.BASE_RED_COMMAND) :] == ["o/r", "--branch", "main", "--limit", "30", "--bot-login"] + [
+    ((cmd, _),) = calls
+    assert cmd[2:] == ["o/r", "--branch", "main", "--limit", "30", "--bot-login"] + [
         "app[bot]",
         "--json",
     ]
-    assert cwd == Path("/work/r") and "shipmill.scripts.base_red" in ws.BASE_RED_COMMAND[3]
 
 
 @pytest.mark.parametrize(
@@ -199,14 +198,9 @@ def test_s079_6_the_level_is_the_configs_autonomy_revert(ws: ModuleType, autonom
     assert (ws.autonomy_string_310(text, POLICY, "revert") or "observe") == level
 
 
-def test_s079_6_any_other_revert_level_stops_the_watch(ws: ModuleType) -> None:
-    with pytest.raises(ws.Refused, match=r"\[autonomy\] revert must be one of \['observe', 'propose', 'act'\]"):
-        ws.config('mode = "off"\n[autonomy]\nrevert = "yes"\n', POLICY)
-
-
-def args_of(ws: ModuleType) -> argparse.Namespace:
-    found: argparse.Namespace = ws.arguments().parse_args(["o/r", "--bot-login", "app[bot]"])
-    return found
+def test_s079_6_any_other_revert_level_stops_the_watch(ws: ModuleType, tmp_path: Path) -> None:
+    with pytest.raises(ws.Refused, match=r"\[autonomy\]: revert must be one of \['observe', 'propose', 'act'\]"):
+        ws.configured(ws.whole('mode = "off"\n[autonomy]\nrevert = "yes"\n'), tmp_path)
 
 
 def test_s079_7_tier_2_reads_base_red_py_only_when_known_asks(ws: ModuleType, tmp_path: Path) -> None:
@@ -219,12 +213,22 @@ def test_s079_7_tier_2_reads_base_red_py_only_when_known_asks(ws: ModuleType, tm
             cmd, 0, json.dumps(record | {"candidates": [], "repair": [], "asked": []}), ""
         )
 
+    acts = ws.whole('[autonomy]\nrevert = "act"\n')
+
+    def tier(known: Any) -> Any:
+        w = replace(ws.configured(acts, tmp_path, bot_login="app[bot]"), known=known)
+        return state_watch.lane_rows(w, lambda words: execute(words, None, None))
+
+    git = ["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@example.com"]
+    for words in (["init", "-qb", "trunk"], ["commit", "-q", "--allow-empty", "-m", "x"]):
+        subprocess.run([*git, *words], check=True)
+    subprocess.run([*git, "remote", "add", "origin", str(tmp_path)], check=True)
     skipped = ws.Known("trunk", False, [], [], [], False)
-    assert ws.tier_base_rows(args_of(ws), tmp_path, "act", skipped, execute) == [] and ran == []
+    assert tier(skipped) == [] and ran == []
     asked = ws.Known("trunk", False, [], [], [])  # a known.json without base_read reads it
-    (row,) = ws.tier_base_rows(args_of(ws), tmp_path, "act", asked, execute)
+    (row,) = tier(asked)
     assert (row.subject, row.detail, row.json()["agent"]) == ("trunk@ccccccc", "rerun due", True)
-    assert ran[0][len(ws.BASE_RED_COMMAND) + 2] == "trunk"  # GitHub's default branch, as the change check read it
+    assert ran[0][2] == "trunk"  # GitHub's default branch, as the change check read it
 
 
 @pytest.mark.parametrize(("given", "read"), [({}, True), ({BASE_READ: True}, True), ({BASE_READ: False}, False)])

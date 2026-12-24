@@ -9,11 +9,10 @@ from pathlib import Path
 import pytest
 
 from shipmill import findings, gate, walk
-from shipmill.config import Refused
 from shipmill.domain.gate.watch_row import WatchRow
-from shipmill.state import watch
 from shipmill.walk import Changes
 
+from . import watch_out as watch
 from .fixtures.watch_rows import write as fixture
 
 EXPECTED = json.loads((Path(fixture.__file__).parent / "expected.json").read_text(encoding="utf-8"))
@@ -35,8 +34,14 @@ def test_s169_28_every_row_prints_and_reads_in_the_gate_as_the_previous_release_
     assert {k: v for k, v in found.items() if v != EXPECTED["rows"][k]} == {}
 
 
-def test_s169_28_a_start_record_prints_as_triage_gave_it_or_is_refused_in_the_same_words() -> None:
-    assert fixture.starts() == EXPECTED["starts"]
+def test_s169_28_a_start_record_prints_as_triage_gave_it_or_is_refused() -> None:
+    """The words of a refusal name the command now, `state triage` (S-169-30)"""
+    before = [said for said in EXPECTED["starts"] if not said.endswith("not {unheld, holds}")]
+    found = fixture.starts()
+    assert len(found) == len(before) and found[:2] == before[:2]
+    for said, was in zip(found[2:], before[2:], strict=True):
+        assert was.startswith("refused: error: triage_state.py's #7 has start ")
+        assert said.startswith("refused: error: state triage's #7 has ")
 
 
 def test_s169_28_the_gates_hands_give_the_rows_they_gave_and_a_broken_file_is_refused(tmp_path: Path) -> None:
@@ -53,7 +58,7 @@ def test_s169_28_the_watch_refuses_wake_on_no_subject_as_the_gate_does(tmp_path:
     """The one hand the watch's own reader took and the gate's refuses: the gate never writes it"""
     path = tmp_path / "handed.json"
     path.write_text(json.dumps({"0011aabb": {**fixture.HAND, "wake": "idle"}}), encoding="utf-8")
-    with pytest.raises(Refused, match="only a subject's hand has wake"):
+    with pytest.raises(watch.Refused, match="only a subject's hand has wake"):
         watch.idle_rows(path, NOW)
 
 

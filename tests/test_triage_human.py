@@ -2,11 +2,9 @@
 VERIFY_DUE, NO_ASSIGNEE, and, closed by hand, VERIFY_CLOSED, without gh or the network"""
 
 import datetime as dt
-import importlib.util
 import json
 import re
 import subprocess
-import sys
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -18,7 +16,7 @@ from shipmill.gate import Action, decide, parse_findings
 from shipmill.model import ItemRef
 from shipmill.state import triage as triage_state
 
-from . import threads
+from . import threads, watch_out
 from .in_process import gh_answering, triage_run
 from .test_triage_state import FakeGitHub, backward, first_page, forward, open_issue
 
@@ -355,12 +353,7 @@ DAY = dt.timedelta(hours=24)
 
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("watch_state_human", WATCH)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module  # dataclasses look their module up by name
-    spec.loader.exec_module(module)
-    return module
+    return watch_out
 
 
 def no_comments(number: int) -> list[tuple[str, str, str]]:
@@ -398,13 +391,6 @@ def test_s017_17_the_watch_lists_with_person_with_its_assignees(ws: ModuleType) 
     # report-only: no agent row, so the gate starts nothing and its fingerprint holds
     findings = parse_findings("\n".join(json.dumps(r.json()) for r in found))
     assert decide(findings, [], None, NOW, DAY).action is Action.QUIET
-
-
-@pytest.mark.parametrize("assignees", [None, [], ["ana", ""], ["@ana"], ["ana bo"], "ana"])
-def test_s017_17_a_with_person_line_without_its_assignees_is_refused(ws: ModuleType, assignees: Any) -> None:
-    extra = {} if assignees is None else {"assignees": assignees}
-    with pytest.raises(ws.Refused, match="WITH_PERSON line without its assignees"):
-        ws.intake("o/r", 0, line(7, "WITH_PERSON", **extra), [], no_comments)
 
 
 def test_s017_17_the_script_prints_the_assignees_on_a_with_person_line_only(tmp_path: Path, ws: ModuleType) -> None:

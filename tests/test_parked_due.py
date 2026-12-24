@@ -19,7 +19,7 @@ from shipmill.commands import state_triage
 from shipmill.state import triage as triage_state
 from shipmill.triage_states import issue_bucket
 
-from . import items, verdicts
+from . import items, verdicts, watch_out
 from .moved_commands import help_of
 from .moved_commands import refusal as refused
 from .test_spec_unsplit import native, origin
@@ -48,7 +48,7 @@ def ts() -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
-    return load("watch_state_parked", WATCH)
+    return watch_out
 
 
 def triaged(updated: str, labels: tuple[str, ...] = (), number: int = 7) -> dict[str, Any]:
@@ -164,19 +164,24 @@ def test_s092_13_parked_due_is_an_action_of_triage_the_watch_and_the_status_pict
 
 
 @pytest.mark.parametrize(
-    ("table", "days"),
-    [(None, 0), ({}, 7), ({"parked_days": "0"}, 0), ({"parked_days": "12"}, 12), ({"parked_days": "90"}, 90)],
+    ("config", "days"),
+    [
+        ("", 0),  # no [agents]: no gate, nothing parked is due
+        ("[agents]\n", 7),
+        ("[agents]\nparked_days = 0\n", 0),
+        ("[agents]\nparked_days = 12\n", 12),
+        ("[agents]\nparked_days = 90\n", 90),
+    ],
 )
-def test_s092_13_the_watch_reads_agents_parked_days(ws: ModuleType, table: dict[str, str] | None, days: int) -> None:
-    assert ws.parked_days(table) == days
-    command = ws.triage_command("o/r", parked=days)
-    assert command[4:] == ["--no-cache"] + (["--parked-days", str(days)] if days else [])  # 0 passes no flag, as before
+def test_s092_13_the_watch_reads_agents_parked_days(ws: ModuleType, tmp_path: Path, config: str, days: int) -> None:
+    w = ws.configured(ws.whole(config), tmp_path)
+    assert ws.triage_asked(w).setup.parked_days == days
 
 
 @pytest.mark.parametrize("value", ["-1", "91", "7.5", "true", '"7"'])
-def test_s092_13_the_watch_refuses_a_bad_parked_days_naming_the_key(ws: ModuleType, value: str) -> None:
-    with pytest.raises(ws.Refused, match=r"\[agents\] parked_days must be an integer from 0 to 90"):
-        ws.parked_days({"parked_days": value})
+def test_s092_13_the_watch_refuses_a_bad_parked_days_naming_the_key(ws: ModuleType, tmp_path: Path, value: str) -> None:
+    with pytest.raises(ws.Refused, match=r"\[agents\]:? parked_days must be"):
+        ws.configured(ws.whole(f"[agents]\nparked_days = {value}\n"), tmp_path)
 
 
 # The stand-in gh for a configured --tier 6 run: GraphQL answers triage_state.py's first page
@@ -221,7 +226,7 @@ def tier_6(tmp_path: Path, agents: str, nodes: list[dict[str, Any]]) -> tuple[in
     }
     cmd = [sys.executable, str(WATCH), "o/r", "--repo-dir", str(work), "--json", "--tier", "6", "--known", str(known)]
     # a current directory without docs/product.md: triage_state.py's spec 111 reads stay off
-    done = subprocess.run(cmd, capture_output=True, text=True, env=env, check=False, cwd=tmp_path)
+    done = watch_out.watched(subprocess.run(cmd, capture_output=True, text=True, env=env, check=False, cwd=tmp_path))
     assert done.returncode in (0, 1), done.stderr
     # the ISSUES rows: spec 086's chain walk, which the stand-in doesn't answer, adds its CHAIN_UNREADABLE
     rows = [json.loads(r) for r in done.stdout.splitlines()]

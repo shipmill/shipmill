@@ -2,7 +2,6 @@
 session's snapshot keeps tier 6's readings, and tick.json records a patch drift (S-103-21)"""
 
 import datetime as dt
-import importlib.util
 import json
 import subprocess
 import sys
@@ -13,6 +12,8 @@ from types import ModuleType
 
 import pytest
 
+from shipmill.commands import state_watch
+from shipmill.commands.state_watch import GateRead
 from shipmill.errors import ReleaseError
 from shipmill.gate import (
     Action,
@@ -27,9 +28,9 @@ from shipmill.gate import (
 )
 from shipmill.gitrepo import Git
 from shipmill.snapshot import SNAPSHOT, save_snapshot
-from shipmill.state.watch import GateRead
 from shipmill.walk import Changes
 
+from . import watch_out
 from .test_gate import checkout
 from .test_gate_precheck import Forge, tick
 from .test_gate_snapshot import OBSERVING, source
@@ -142,19 +143,14 @@ def test_s103_17_a_snapshot_over_an_unreadable_file_starts_over(tmp_path: Path) 
 
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("watch_state_patch", WATCH)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
+    return watch_out
 
 
-def test_s103_17_watch_state_passes_the_patch_to_triage_state(ws: ModuleType) -> None:
-    cmd = ws.triage_command("o/r", None, True, None, (), (), patch=Path("/s/snapshot.json"))
-    assert cmd[cmd.index("--patch") + 1] == "/s/snapshot.json"
-    assert "--patch" not in ws.triage_command("o/r")
-    assert ws.drift_lines(f"note: x\n{DRIFT}\n") == [f"{DRIFT}\n"]  # it goes on to stderr, the rest doesn't
+def test_s103_17_watch_state_passes_the_patch_to_triage(ws: ModuleType) -> None:
+    w = watch_out.watch(trusted_only=True)
+    assert ws.triage_asked(w, patch=Path("/s/snapshot.json")).patch == Path("/s/snapshot.json")
+    assert ws.triage_asked(w).patch is None
+    assert state_watch.drift_notes(("note: x", DRIFT)) == [DRIFT]  # it goes on to the notes, the rest doesn't
 
 
 def test_s103_17_a_session_snapshot_beside_tier_6s_readings_still_reads(ws: ModuleType) -> None:
@@ -169,5 +165,7 @@ def test_s103_17_a_session_snapshot_beside_tier_6s_readings_still_reads(ws: Modu
 
 @pytest.mark.parametrize("flags", [["--patch", "/s"], ["--tier", "4", "--patch", "/s"]])
 def test_s103_17_watch_state_takes_patch_with_tier_6_alone(flags: list[str]) -> None:
-    proc = subprocess.run([sys.executable, str(WATCH), "o/r", *flags], capture_output=True, text=True, check=False)
+    proc = watch_out.watched(
+        subprocess.run([sys.executable, str(WATCH), "o/r", *flags], capture_output=True, text=True, check=False)
+    )
     assert proc.returncode == 2 and "--patch goes with --tier 6" in proc.stderr

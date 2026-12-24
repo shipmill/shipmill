@@ -1,11 +1,10 @@
 """#1866: intake_state.py's --no-goal-triggers skips the goals' PLAN_DUE and PLAN_WAITS rows, and
-with them spec 027's report (`retro.py gather --goals`), and watch_state.py's intake_run passes it
-for each goals' read but the full report's. The --open-items and --item reads that passed it for
+with them spec 027's report (`retro.py gather --goals`), and watch_state.py asks intake for them
+in no goals' read but the full report's. The --open-items and --item reads that passed it for
 `status --summary`, `queue` and `status --item` are dropped in #3048, see D-205"""
 
 import importlib.util
 import json
-import subprocess
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -17,6 +16,8 @@ from shipmill.domain.items import intake_rows
 from shipmill.state import intake as intake_module
 from tests import intake_out
 from tests.test_intake_plans import BOT, GOALS, PLANS_NOW, Fake, issue, plan
+
+from . import watch_out
 
 WATCH_STATE = Path(__file__).resolve().parents[1] / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
 
@@ -37,7 +38,7 @@ def ist() -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
-    return load(WATCH_STATE, "watch_state_1866")
+    return watch_out
 
 
 def never(*_: object) -> Any:
@@ -112,20 +113,12 @@ def test_1866_without_the_goal_triggers_the_goal_states_are_the_proposals_alone(
     assert [(g.goal, g.state, g.number) for g in found] == [(None, "GOAL_PROPOSED", 31)]
 
 
-def intake_flags(ws: ModuleType, goals: str, *, projects_only: bool = False) -> list[str]:
-    asked: list[list[str]] = []
+def test_1866_each_goals_read_asks_intake_for_its_rows(ws: ModuleType) -> None:
+    """Only the full report reads the goals, with their triggers (spec 027's report)"""
 
-    def execute(cmd: list[str], cwd: Path | None, env: dict[str, str] | None) -> subprocess.CompletedProcess[str]:
-        asked.append(cmd)
-        return subprocess.CompletedProcess(cmd, 0, "", "")
+    def rows(goals: bool) -> tuple[bool, bool, bool, bool]:
+        asked = ws.intake_asked(ws.watch(), goals)
+        return asked.plans, asked.projects, asked.goals, asked.triggers
 
-    ws.intake_run("o/r", Path("."), True, BOT, None, execute, projects_only=projects_only, goals=goals)
-    (cmd,) = asked
-    return cmd[3:-3]  # after the script and the repo, before --json and --bot-login
-
-
-def test_1866_each_goals_read_runs_intake_state_with_its_flags(ws: ModuleType) -> None:
-    assert intake_flags(ws, ws.NO_GOALS) == ["--plans", "--projects", "--no-goal-triggers"]
-    assert intake_flags(ws, ws.GOAL_PROPOSALS) == ["--plans", "--goals", "--projects", "--no-goal-triggers"]
-    assert intake_flags(ws, ws.ALL_GOALS) == ["--plans", "--goals", "--projects"]  # the full report's
-    assert intake_flags(ws, ws.NO_GOALS, projects_only=True) == ["--projects"]  # #1831's, as before
+    assert rows(False) == (True, True, False, False)
+    assert rows(True) == (True, True, True, True)

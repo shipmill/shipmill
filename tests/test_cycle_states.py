@@ -14,7 +14,7 @@ import pytest
 from shipmill.state import triage as triage_state
 from shipmill.status import Row, Verdict, parse_issues, report
 
-from . import questions, threads, verdicts
+from . import questions, threads, verdicts, watch_out
 from .test_chains_show import GATED, proc, triage_lines, trusted_only
 from .test_chains_show import Forge as ShowForge
 from .test_status_picture import URL, facts, lines
@@ -54,7 +54,7 @@ def ch() -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
-    return load("watch_state_cycle_states", WATCH / "scripts" / "watch_state.py")
+    return watch_out
 
 
 @pytest.fixture(scope="module")

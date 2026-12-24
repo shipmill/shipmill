@@ -22,8 +22,8 @@ from shipmill.forge import permission
 from shipmill.forge.upstream_reads import Product
 from shipmill.github import IssueComment
 from shipmill.scripts.chains import Runner, Variables
-from shipmill.state import watch
 
+from . import watch_out as watch
 from .test_pr_gate import asked, at, comment, directed, headed, permission_reads, protected, thread
 from .test_sweep_reads import BOT, UPGRADE_GH, opener, upgrade_host
 

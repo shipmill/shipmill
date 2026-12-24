@@ -2,7 +2,6 @@
 host the watch's tests share (#1469's --item read is dropped in #3048, see D-205). The reports
 run as subprocesses with a fake gh on PATH that logs every call, and HOME in the test's folder"""
 
-import importlib.util
 import json
 import os
 import shutil
@@ -14,6 +13,8 @@ from types import ModuleType
 import pytest
 
 from tests.gh_fakes import ARGS
+
+from . import watch_out
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
@@ -141,12 +142,7 @@ else:
 
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("watch_state_item", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module  # dataclasses look their module up by name
-    spec.loader.exec_module(module)
-    return module
+    return watch_out
 
 
 class Host:
@@ -188,12 +184,14 @@ class Host:
         self.log.write_text("", encoding="utf-8")
         cmd = [sys.executable, str(SCRIPT), "o/r", "--repo-dir", str(self.work), "--json", "--no-host"]
         # in the checkout, which has no docs/product.md: triage_state.py's spec 111 reads stay off
-        proc = subprocess.run(
-            [*cmd, *flags, "--bot-login", BOT, "--now", NOW],
-            capture_output=True,
-            text=True,
-            env=self.env,
-            cwd=self.work,
+        proc = watch_out.watched(
+            subprocess.run(
+                [*cmd, *flags, "--bot-login", BOT, "--now", NOW],
+                capture_output=True,
+                text=True,
+                env=self.env,
+                cwd=self.work,
+            )
         )
         calls = [json.loads(line) for line in self.log.read_text(encoding="utf-8").splitlines()]
         return proc, calls
@@ -218,15 +216,7 @@ def test_the_fixture_has_a_row_of_each_kind_the_gate_reads(full: list[str]) -> N
     assert {"CHAIN_UNREADABLE", "TRIAGE_MODE", "BRANCH_DELETE_OFF"} - states == {"BRANCH_DELETE_OFF"}
 
 
-def test_1831_an_item_read_of_the_heads_alone_runs_intake_state_with_projects(ws: ModuleType, tmp_path: Path) -> None:
-    asked: list[list[str]] = []
-
-    def execute(cmd: list[str], cwd: Path | None, env: dict[str, str] | None) -> subprocess.CompletedProcess[str]:
-        asked.append(cmd)
-        return subprocess.CompletedProcess(cmd, 0, "", "")
-
-    ws.intake_run("o/r", tmp_path, True, BOT, 3, execute, roles=["maintainer=amy"], projects_only=True)
-    want = [str(ws.INTAKE_STATE), "o/r", "--projects", "--json", "--bot-login", BOT]
-    assert asked[-1][1:] == [*want, "--role", "maintainer=amy"]  # no --wip: it goes with --plans
-    ws.intake_run("o/r", tmp_path, False, BOT, 3, execute, projects_only=True)  # no direction: no flag
-    assert asked[-1][1:] == [str(ws.INTAKE_STATE), "o/r", "--json", "--bot-login", BOT]
+def test_1831_without_a_direction_intake_reads_no_plan_and_no_project(ws: ModuleType, tmp_path: Path) -> None:
+    asked = ws.intake_asked(ws.watch(tmp_path, bot_login=BOT, role=("maintainer=amy",)), True)
+    assert (asked.repo, asked.bot_login) == ("o/r", BOT)
+    assert not (asked.plans or asked.projects or asked.goals) and asked.wip is None

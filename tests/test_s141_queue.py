@@ -34,8 +34,8 @@ def test_s141_8_a_dry_runs_tier_reads_write_nothing_in_the_state_directory(check
     (state / SNAPSHOT).write_text(kept, encoding="utf-8")
     seen: list[list[str]] = []
 
+    from shipmill.commands.state_watch import GateRead
     from shipmill.gate import StateRead
-    from shipmill.state.watch import GateRead
     from shipmill.walk import Changes
 
     def run(cmd: list[str], env: Mapping[str, str] | None, known: Mapping[str, object]) -> GateRead:

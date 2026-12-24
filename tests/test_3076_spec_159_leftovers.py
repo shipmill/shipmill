@@ -20,9 +20,9 @@ from shipmill.errors import ReleaseError
 from shipmill.item_cache import Cache
 from shipmill.model import BaseHead, GateRecord, Rollup
 from shipmill.ops import item_answer
-from shipmill.state import watch
 
 from . import test_pr_gate as pg
+from . import watch_out as watch
 from .test_s158_item_cache import LOCAL, Clock, Forge, pull
 from .test_s158_items_show import NOW, S149_3, Store
 from .test_s159_verdict_store import (

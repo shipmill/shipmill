@@ -13,10 +13,11 @@ from typing import Any
 
 import pytest
 
+from shipmill import config
 from shipmill.gate import Action, decide, parse_findings
 from shipmill.state import triage as triage_state
 
-from . import questions, threads, verdicts
+from . import questions, threads, verdicts, watch_out
 from .in_process import gh_answering, triage_run
 from .test_triage_state import comment, depends_read, first_page, forward, open_issue
 
@@ -46,7 +47,7 @@ def ts() -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
-    return load("watch_state_upstream", WATCH)
+    return watch_out
 
 
 def said(body: str, who: str = "amy", association: str = "OWNER", bot: bool = False) -> dict[str, Any]:
@@ -199,20 +200,17 @@ def line(number: int, state: str, note: str = "") -> str:
     return json.dumps({"number": number, "state": state, "title": "t", "note": note})
 
 
-def test_s038_15_the_watch_passes_the_product_home_as_home(ws: ModuleType, tmp_path: Path) -> None:
-    policy = tmp_path / "shipmill.toml"
-    text = '[agents]\nprompt = "x"\n\n[product]\nhome = "acme/product"\n'
-    assert ws.product_home(text, policy) == HOME
-    cmd = ws.triage_command("o/r", BOT, True, ws.product_home(text, policy))
-    assert cmd[-2:] == ["--home", HOME]
-    # no [product], or a home repo's table (repos, no home): no --home, the command as before
-    for plain in ('[agents]\nprompt = "x"\n', '[product]\nrepos = [\n  "acme/api",\n  "acme/web",\n]\n'):
-        assert ws.product_home(plain, policy) is None
-    assert ws.triage_command("o/r", BOT, True) == [sys.executable, str(TRIAGE), "o/r", "--json", "--no-cache"] + [
-        "--bot-login",
-        BOT,
-        "--trusted-only",
-    ]
+def test_s038_15_the_watch_passes_the_product_home_as_home(tmp_path: Path) -> None:
+    def asked(text: str) -> Any:
+        return watch_out.triage_asked(watch_out.configured(watch_out.whole(text), tmp_path, bot_login=BOT))
+
+    assert asked('[agents]\n\n[product]\nhome = "acme/product"\n').setup.home == HOME
+    # no [product]: no home; the home repo itself is its own (#1487)
+    assert asked("[agents]\n").setup.home is None
+    home = '[agents]\napp_id = 1\n[product]\nrepos = [\n  "acme/api",\n  "acme/web",\n]\n'
+    assert asked(home).setup.home == "o/r"
+    plain = asked("[agents]\n")
+    assert (plain.repo, plain.setup.bot_login, plain.setup.trusted_only, plain.keep_facts) == ("o/r", BOT, False, False)
 
 
 @pytest.mark.parametrize(
@@ -240,15 +238,14 @@ def test_1487_triage_reads_with_the_coordinators_repo_as_home(
     ],
 )
 def test_s038_15_a_malformed_home_is_refused(ws: ModuleType, tmp_path: Path, text: str) -> None:
-    with pytest.raises(ws.Refused) as refused:
-        ws.product_home(text, tmp_path / "shipmill.toml")
-    assert refused.value.code == 2
+    with pytest.raises(config.Refused):
+        config.product_home(text, tmp_path / "shipmill.toml")
 
 
 @pytest.mark.parametrize("text", ['[[product]]\nhome = "acme/product"\n', '[product]\nhome.x = "acme/product"\n'])
 def test_s038_15_a_home_tomllib_refuses_is_refused(ws: ModuleType, tmp_path: Path, text: str) -> None:
-    with pytest.raises(ws.Refused):
-        ws.product_home(text, tmp_path / "shipmill.toml")
+    with pytest.raises(config.Refused):
+        config.product_home(text, tmp_path / "shipmill.toml")
 
 
 def test_s038_15_an_upstream_report_is_listed_in_issues_open_only(ws: ModuleType) -> None:

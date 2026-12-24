@@ -18,9 +18,11 @@ import pytest
 
 from shipmill import script_commands
 from shipmill.findings import parse_findings
+from shipmill.scripts import precheck
 from shipmill.snapshot import save_snapshot, snapshot_rows
 from shipmill.start import Hold, HoldState, Kind, Start
 
+from . import watch_out
 from .test_watch_tiers import BOT, QUESTION, checkout, known, pr, tier
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -72,19 +74,14 @@ else:
 
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("watch_state_snapshot", WATCH)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module  # dataclasses look their module up by name
-    spec.loader.exec_module(module)
-    return module
+    return watch_out
 
 
 def forge(ws: ModuleType, head: str = "h1") -> dict[str, dict[str, Any]]:
     """Each pre-check read's etag and body, the default head's SHA given"""
     runs = {"total_count": 1, "workflow_runs": [{"id": 7, "status": "completed", "conclusion": "success"}]}
     bodies: dict[str, Any] = {}
-    for path in ws.precheck_module().paths("o/r", "main", (WORKFLOW,)):
+    for path in precheck.paths("o/r", "main", (WORKFLOW,)):
         if "/issues?" in path:
             bodies[path] = [{"number": 12, "updated_at": "2026-10-27T11:00:00Z"}]
         elif "/git/ref/heads/" in path:
@@ -98,7 +95,7 @@ def forge(ws: ModuleType, head: str = "h1") -> dict[str, dict[str, Any]]:
 
 def kept(ws: ModuleType, answers: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
     """The reads the gate keeps of a forge, as precheck.json holds them"""
-    script = ws.precheck_module()
+    script = precheck
     return [{"path": p, "etag": a["etag"], "digest": script.digest(p, a["body"])} for p, a in answers.items()]
 
 
@@ -169,7 +166,8 @@ def session(
         "FAKE_FORGE": json.dumps(answers),
     }
     cmd = [sys.executable, str(WATCH), repo, "--repo-dir", str(work), *args]
-    proc = subprocess.run(cmd, capture_output=True, text=True, env=env, check=False)
+    ran = subprocess.run(cmd, capture_output=True, text=True, env=env, check=False)
+    proc = ran if "--text" in args else watch_out.watched(ran)
     return proc, [json.loads(line) for line in log.read_text().splitlines()]
 
 
@@ -279,10 +277,12 @@ def test_s103_14_a_200_with_the_same_digest_is_no_move(tmp_path: Path, ws: Modul
 def test_s103_14_the_table_prints_each_row_as_the_report_does(tmp_path: Path, ws: ModuleType) -> None:
     row = {"state": "BOT_FAILED", "subject": "release.yml", "detail": "failure", "agent": True, "fix": "gh run rerun 5"}
     path = written(tmp_path, snapshot(ws, [row], now() - dt.timedelta(minutes=1), tiers=[2]))
-    proc, _ = session(tmp_path / "s", forge(ws), "--snapshot", str(path), *FLAGS)
-    assert proc.stdout == ws.Row("BOT_FAILED", "release.yml", "failure", "gh run rerun 5").text() + "\n"
-    assert proc.stdout == "BOT_FAILED     release.yml      failure\n               fix: gh run rerun 5\n"
-    assert proc.stderr.endswith("(tiers 2)\n") and proc.returncode == 1
+    proc, _ = session(tmp_path / "s", forge(ws), "--text", "--snapshot", str(path), *FLAGS)
+    note, _, table = proc.stdout.partition("\n")
+    assert note.startswith("read from the gate's snapshot of ") and note.endswith("(tiers 2)")
+    assert table == ws.Row("BOT_FAILED", "release.yml", "failure", "gh run rerun 5").text() + "\n"
+    assert table == "BOT_FAILED     release.yml      failure\n               fix: gh run rerun 5\n"
+    assert proc.stderr == "" and proc.returncode == 1
 
 
 def test_s103_14_fresh_takes_the_injected_clock(ws: ModuleType, tmp_path: Path) -> None:
@@ -382,10 +382,8 @@ def test_s103_15_a_session_with_a_stale_snapshot_reads_as_without_it(tmp_path: P
     path = tmp_path / "missing.json" if case == "missing" else written(tmp_path, data)
     plain, plain_calls = session(tmp_path / "plain", forge(ws), "--json", *FLAGS)
     used, used_calls = session(tmp_path / "used", forge(ws), "--json", "--snapshot", str(path), *FLAGS)
-    why, _, rest = used.stderr.partition("\n")
-    assert why.startswith("snapshot not used: ")
-    # the same read as a run without --snapshot: its rows, its stderr, its exit, and its gh calls
-    assert (used.stdout, rest, used.returncode) == (plain.stdout, plain.stderr, plain.returncode)
+    # the same read as a run without --snapshot: its rows, its refusal, its exit, and its gh calls
+    assert (used.stdout, used.stderr, used.returncode) == (plain.stdout, plain.stderr, plain.returncode)
     assert plain_calls and [c for c in used_calls if c[:2] != ["api", "-i"]] == plain_calls
 
 
@@ -395,9 +393,9 @@ def test_s103_15_another_repos_snapshot_is_not_used(tmp_path: Path, ws: ModuleTy
     row = {"state": "BOT_FAILED", "subject": "release.yml", "detail": "failure", "agent": True, "fix": "gh run rerun 5"}
     path = written(tmp_path, snapshot(ws, [row], now() - dt.timedelta(minutes=1), tiers=[2]))
     proc, _ = session(tmp_path / "s", forge(ws), "--json", "--snapshot", str(path), *FLAGS, repo="x/y")
-    assert proc.stderr.startswith("snapshot not used: ")
-    assert "read another repo: repos/o/r/" in proc.stderr.splitlines()[0]
-    assert "BOT_FAILED" not in proc.stdout
+    assert proc.returncode == 2 and "BOT_FAILED" not in proc.stdout  # the fake forge answers no read of x/y
+    found = ws.fresh_snapshot(path, "x/y", FLAGS, now(), lambda p, etag: (304, etag, ""))
+    assert "read another repo: repos/o/r/" in found
 
 
 def test_s103_15_snapshot_goes_with_the_full_report_alone(tmp_path: Path) -> None:
@@ -410,12 +408,17 @@ def test_s103_15_snapshot_goes_with_the_full_report_alone(tmp_path: Path) -> Non
 
 
 def logic_of(script: Path) -> str:
-    """A skill script's logic: the package module its command calls once it moved (spec 148), else
+    """A skill script's logic: the package module its command calls once it moved (specs 148, 169), else
     the script's own text"""
-    for group, named in script_commands.COMMANDS.items():
+    commands = {
+        **script_commands.COMMANDS,
+        "state": {**script_commands.COMMANDS["state"], "watch": WATCH.relative_to(SCRIPTS)},
+    }
+    for group, named in commands.items():
         for name, path in named.items():
-            if SCRIPTS / path == script and name in script_commands.MOVED[group]:
-                module = importlib.import_module(script_commands.MOVED[group][name])
+            if SCRIPTS / path == script:
+                here = f"shipmill.commands.{group}_{name.replace('-', '_')}"
+                module = importlib.import_module(script_commands.MOVED[group].get(name, here))
                 assert module.__file__ is not None
                 return Path(module.__file__).read_text(encoding="utf-8")
     return script.read_text(encoding="utf-8")
@@ -438,5 +441,5 @@ def test_s103_16_no_other_state_script_takes_snapshot() -> None:
 )
 def test_s103_16_pr_gate_and_triage_state_refuse_snapshot(script: Path, given: list[str]) -> None:
     cmd = [sys.executable, str(script), *given, "--snapshot", "x.json"]
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    proc = watch_out.watched(subprocess.run(cmd, capture_output=True, text=True, check=False))
     assert proc.returncode == 2 and "unrecognized arguments: --snapshot x.json" in proc.stdout + proc.stderr

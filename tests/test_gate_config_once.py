@@ -10,15 +10,17 @@ from types import ModuleType
 import pytest
 
 from shipmill.autonomy import Hold
+from shipmill.commands.state_intake import Intake
 from shipmill.gate import CONFIG_COPY, Action, Finding, Prechecker, StateRead, gate, state_dir, watch_command
 
+from . import watch_out
 from .intake_out import intake_with
 from .moved_commands import refused_by
 from .test_gate import ISSUES, FakeClaude, cfg, host
 from .test_gate_catch_up import GATE, REPO, Repo, no_prune
 from .test_gate_catch_up import repo as repo  # the fixture, used by the tests below
 from .test_gate_fetch_once import CONFIG, Counting, first
-from .test_goal_report_sweep import WATCH_STATE, recorder
+from .test_goal_report_sweep import WATCH_STATE
 from .test_goal_report_sweep import ws as ws  # the fixture, used by the tests below
 from .test_intake_plans import ist as ist  # the fixture, used by the tests below
 from .test_product_kinds import direction
@@ -121,33 +123,37 @@ def given(tmp_path: Path, text: str) -> Path:
 
 def test_2502_watch_state_reads_the_given_config_not_the_checkouts(ws: ModuleType, tmp_path: Path) -> None:
     work = checkout(tmp_path)
-    path = given(tmp_path, TEXT)
-    assert ws.policy_file(work) is None and ws.retry_hours(work) != 5
-    assert ws.policy_file(work, path) == path.absolute()
-    assert ws.retry_hours(work, path) == 5
-    released = given(tmp_path, 'mode = "release"\n')  # releases on, and no workflow calls a bot
+    path = given(tmp_path, ws.whole(TEXT))
+    assert ws.watch(work).config is None
+    read = ws.watch(work, config=path)
+    assert read.config.path == path.absolute() and read.settings.agents.retry_hours == 5
+    released = given(tmp_path, ws.whole('mode = "release"\n'))  # releases on, and no workflow calls a bot
     assert ws.bot_workflow(work) is None
-    with pytest.raises(SystemExit):
+    with pytest.raises(ws.Refused):
         ws.bot_workflow(work, released)
 
 
-def test_2502_watch_state_hands_its_config_to_intake_state(ws: ModuleType, tmp_path: Path) -> None:
-    path = given(tmp_path, TEXT)
-    cmd = ws.intake_command("o/r", True, config=path)
-    assert cmd[cmd.index("--config") + 1] == str(path.absolute())
-    assert "--config" not in ws.intake_command("o/r", True)
-    (tmp_path / "docs").mkdir()
-    (tmp_path / "docs" / "product.md").write_text("# Product\n", encoding="utf-8")
-    args = ws.arguments().parse_args(["o/r", "--trusted-only", "--bot-login", "b[bot]", "--config", str(path)])
-    asked: list[list[str]] = []
-    ws.plan_trust(args, tmp_path, None, recorder(asked), given=args.config)
-    (planned,) = asked
-    assert planned[planned.index("--config") + 1] == str(path.absolute())
+def test_2502_watch_state_hands_its_config_to_intake(ws: ModuleType, tmp_path: Path) -> None:
+    path = given(tmp_path, ws.whole(TEXT))
+    work = checkout(tmp_path)
+    (work / "docs").mkdir()
+    (work / "docs" / "product.md").write_text("# Product\n", encoding="utf-8")
+    w = ws.watch(work, config=path, trusted_only=True, bot_login="b[bot]")
+    asked: list[object] = []
+
+    def read(given: object, root: Path, now: object, settings: object) -> Intake:
+        asked.append(settings)
+        return watch_out.intake_result("")
+
+    ws.plan_trust(w, read)
+    assert asked == [w.settings] and w.settings.agents.retry_hours == 5
 
 
 def watch(tmp_path: Path, config: Path) -> subprocess.CompletedProcess[str]:
     cmd = [sys.executable, str(WATCH_STATE), "o/r", "--repo-dir", str(checkout(tmp_path)), "--tier", "1"]
-    return subprocess.run([*cmd, "--config", str(config)], capture_output=True, text=True, check=False)
+    return watch_out.watched(
+        subprocess.run([*cmd, "--config", str(config)], capture_output=True, text=True, check=False)
+    )
 
 
 @pytest.mark.parametrize(

@@ -12,12 +12,13 @@ from typing import Any
 import pytest
 
 from shipmill import walk as gate_walk
+from shipmill.domain import ShipmillError
 from shipmill.domain.items import intake_rows, plan_rows
 from shipmill.gate import Action, decide, parse_findings
 from shipmill.state import intake as intake_module
 from shipmill.state import triage as triage_state
 
-from . import plans, verdicts
+from . import plans, verdicts, watch_out
 from .test_intake_plans import Fake, issue, plan
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -39,7 +40,7 @@ def load(path: Path, name: str) -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
-    return load(WATCH_STATE, "watch_state_plans")
+    return watch_out
 
 
 @pytest.fixture(scope="module")
@@ -114,14 +115,16 @@ def test_s028_13_shipmill_gate_starts_a_session_for_plans(ws: ModuleType) -> Non
     assert decision.action is Action.LAUNCH and [f.state for f in decision.work] == ["PLANS"]
 
 
-def test_s028_13_the_sweeps_plans_row_carries_no_plan_due(ws: ModuleType) -> None:
+def test_s028_13_the_sweeps_plans_row_carries_no_plan_due(ws: ModuleType, tmp_path: Path) -> None:
     """Amended by D-165 (#2488): PLANS stays in tier 7 and the sweep, which runs intake without
     the goal triggers, so its row takes up the plans' replies and carries no goal's PLAN_DUE,
     which the weekly retro's full report hands"""
     assert "PLANS" in ws.TIERS[7] and ws.TIERS[7] == gate_walk.TIERS[7]
     assert "PLANS" in ws.SWEPT and "PLANS" in gate_walk.SWEPT
-    swept = ws.intake_command("o/r", True, BOT, None, goals=ws.report_goals(False))
-    assert "--no-goal-triggers" in swept and "--goals" not in swept
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "product.md").touch()
+    swept = ws.intake_asked(ws.watch(tmp_path), False)
+    assert swept.plans and not swept.goals and not swept.triggers
     # intake_state.py --no-goal-triggers prints no goal row (#1866): the plan issues' rows alone
     text = intake_lines(plan_row(21, "PLAN_ANSWERED", note="edit"), plan_row(22, "PLAN_ACCEPTED", note="W-2"))
     (row,) = ws.plans_rows(text, "o/r", BOT, trusted_only=True).rows
@@ -175,87 +178,52 @@ def test_s028_13_issues_and_prs_open_are_unchanged_without_plans(ws: ModuleType)
     assert rows[1].json()["heads"] == {"3": "a" * 40}  # #546's heads stay
 
 
-@pytest.mark.parametrize(
-    "line",
-    [
-        "not json",
-        json.dumps({"kind": "goal", "goal": "Q-1", "state": "PLAN_DUE"}),
-        json.dumps({"kind": "goal", "goal": "G-1", "state": "PLAN_SOMETHING"}),
-        json.dumps({"kind": "plan", "number": "20", "state": "PLAN_OPEN", "author": BOT}),
-        json.dumps({"kind": "plan", "number": True, "state": "PLAN_OPEN", "author": BOT}),
-        json.dumps({"kind": "plan", "number": 20, "state": "PLAN_OPEN", "author": None}),
-    ],
-)
-def test_a_malformed_plan_line_is_refused(ws: ModuleType, line: str) -> None:
-    with pytest.raises(ws.Refused):
-        ws.plans_rows(intake_lines(line), "o/r", BOT)
+def planned(ws: ModuleType, root: Path, text: str, **asked: Any) -> Any:
+    """A run on a checkout with docs/product.md and the config text"""
+    (root / "docs").mkdir()
+    (root / "docs" / "product.md").touch()
+    return ws.configured(ws.whole(text), root, **asked)
 
 
 def completed(code: int, out: str = "", err: str = "") -> subprocess.CompletedProcess[str]:
     return subprocess.CompletedProcess([], code, out, err)
 
 
-def test_s028_13_the_watch_runs_intake_state_in_the_checkout(ws: ModuleType, tmp_path: Path) -> None:
-    asked: list[tuple[list[str], Path | None]] = []
+def test_s028_13_the_watch_has_intake_read_the_checkout(ws: ModuleType, tmp_path: Path) -> None:
+    asked: list[tuple[Any, Path, object]] = []
 
-    def execute(cmd: list[str], cwd: Path | None, env: dict[str, str] | None) -> subprocess.CompletedProcess[str]:
-        asked.append((cmd, cwd))
-        return completed(1, intake_lines(goal_row("G-1", "PLAN_DUE")))
+    def read(given: Any, root: Path, now: dt.datetime, settings: object) -> Any:
+        asked.append((given, root, settings))
+        return watch_out.intake_result(intake_lines(goal_row("G-1", "PLAN_DUE")))
 
-    text = ws.intake_run("o/r", tmp_path, True, BOT, 3, execute)
-    assert ws.plans_rows(text, "o/r").rows[0].detail == "PLAN_DUE G-1"
-    ((cmd, cwd),) = asked
-    assert cwd == tmp_path
-    assert cmd[1:] == [
-        str(ws.INTAKE_STATE),
-        "o/r",
-        "--plans",
-        "--goals",  # S-106-26: each goal's state and the project heads, whose actions are PLANS'
-        "--projects",
-        "--json",
-        "--wip",
-        "3",
-        "--bot-login",
-        BOT,
-    ]
-    ws.intake_run("o/r", tmp_path, True, None, None, execute)
-    assert asked[-1][0][1:] == [str(ws.INTAKE_STATE), "o/r", "--plans", "--goals", "--projects", "--json"]
-    with pytest.raises(ws.Refused, match="exit 2: boom"):
-        ws.intake_run("o/r", tmp_path, True, execute=lambda cmd, cwd, env: completed(2, err="boom"))
+    w = planned(ws, tmp_path, "[agents]\nwip = 3\n", bot_login=BOT)
+    shown = ws.intake_read(w, True, read)
+    assert [(p.goal, p.state) for p in shown.plans] == [("G-1", "PLAN_DUE")]
+    ((given, root, settings),) = asked
+    assert root == tmp_path and settings is w.settings
+    # S-106-26: each goal's state and the project heads, whose actions are PLANS'
+    assert (given.plans, given.goals, given.projects, given.triggers) == (True, True, True, True)
+    assert (given.wip, given.bot_login) == (3, BOT)
+
+    def failing(*_: object) -> Any:
+        raise ShipmillError("boom")
+
+    with pytest.raises(ws.Refused, match="state intake: boom"):
+        ws.intake_read(w, True, failing)
 
 
-def test_s028_18_the_watch_passes_the_role_flags_to_intake_state(ws: ModuleType, tmp_path: Path) -> None:
-    asked: list[list[str]] = []
-
-    def execute(cmd: list[str], cwd: Path | None, env: dict[str, str] | None) -> subprocess.CompletedProcess[str]:
-        asked.append(cmd)
-        return completed(0, intake_lines())
-
-    ws.intake_run("o/r", tmp_path, True, BOT, None, execute, roles=["maintainer=alice", "dev=@o/devs"])
-    assert asked[-1][1:] == [
-        str(ws.INTAKE_STATE),
-        "o/r",
-        "--plans",
-        "--goals",  # S-106-26: each goal's state and the project heads, whose actions are PLANS'
-        "--projects",
-        "--json",
-        "--bot-login",
-        BOT,
-        "--role",
-        "maintainer=alice",
-        "--role",
-        "dev=@o/devs",
-    ]
+def test_s028_18_the_watch_has_intake_count_the_role_flags_maintainers(ws: ModuleType, tmp_path: Path) -> None:
+    w = planned(ws, tmp_path, "", role=("maintainer=alice", "dev=@o/devs"))
+    assert ws.intake_asked(w, True).maintainers == {"alice"}
 
 
-def test_s028_13_the_plans_wait_under_agents_wip(ws: ModuleType) -> None:
-    policy = Path(".github/shipmill.toml")
-    assert ws.plan_wip(None, policy) is None
-    assert ws.plan_wip({"prompt": '"x"'}, policy) is None
-    assert ws.plan_wip(ws.agents_table("[agents]\nwip = 3\n", policy), policy) == 3
+def test_s028_13_the_plans_wait_under_agents_wip(ws: ModuleType, tmp_path: Path) -> None:
+    assert ws.watch(tmp_path).wip is None
+    assert ws.configured(ws.whole("[agents]\n"), tmp_path).wip is None
+    assert ws.configured(ws.whole("[agents]\nwip = 3\n"), tmp_path).wip == 3
     for bad in ('"3"', "0", "-1", "2.5"):
         with pytest.raises(ws.Refused, match="wip"):
-            ws.plan_wip({"wip": bad}, policy)
+            ws.configured(ws.whole(f"[agents]\nwip = {bad}\n"), tmp_path)
 
 
 def test_s028_13_a_plan_row_names_its_opener(ist: ModuleType) -> None:
@@ -362,7 +330,6 @@ def test_s097_9_intakes_plan_done_row_reads_as_a_plan_line(ws: ModuleType, ist: 
     """intake_state.py's own PLAN_DONE --json line, as the watch reads it"""
     row = ist.PlanRow("G-1", "PLAN_DONE", "Plan for G-1", "closed without an outcome", 27, "plan", BOT, "NONE")
     line = json.dumps(plan_rows.plan_json(row), sort_keys=True)
-    assert ws.plan_line(line)["state"] == "PLAN_DONE"
     assert ws.plans_rows(intake_lines(line), "o/r", BOT).rows[0].detail == "PLAN_DONE #27"
     assert set(ws.PLAN_ACTION) == ist.PLAN_ACTION  # the watch's actions are intake's
 

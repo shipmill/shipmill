@@ -1,7 +1,6 @@
 """Headless gate sessions (spec 005, D-17): `claude -p`, detached and tracked by its process"""
 
 import datetime as dt
-import importlib.util
 import json
 import os
 import plistlib
@@ -61,6 +60,7 @@ from shipmill.launchd import build
 from shipmill.requires import running
 from shipmill.worktrees import Judged
 
+from . import watch_out
 from .conftest import TEMPLATES
 from .test_app import APP_ID, BOT, REPO, FakeApi, FakeSigner, key_file
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, bg
@@ -721,12 +721,7 @@ def test_s005_11_headless_with_an_app_passes_its_bot_login(checkout: Git, tmp_pa
 
 
 def test_s005_11_watch_state_takes_the_flags_the_gate_passes(checkout: Git) -> None:
-    script = skills_dir() / "github-ship-watch" / "scripts" / "watch_state.py"
-    spec = importlib.util.spec_from_file_location("watch_state_flags", script)
-    assert spec is not None and spec.loader is not None
-    ws = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = ws  # dataclasses look their module up by name
-    spec.loader.exec_module(ws)
+    ws = watch_out
     args = ws.arguments().parse_args(watch_command(REPO, checkout.root, StateRead(True, BOT))[2:])
     assert (args.trusted_only, args.bot_login, args.json) == (True, BOT, True)
 

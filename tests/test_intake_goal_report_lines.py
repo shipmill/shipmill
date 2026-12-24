@@ -10,7 +10,6 @@ import pytest
 
 from shipmill.domain.items import intake_rows
 from shipmill.state import intake as intake_module
-from shipmill.state import watch as ws
 
 from . import intake_out
 from .test_intake_goal_report import gathered, goal_entry
@@ -196,16 +195,6 @@ def test_s110_1_without_readings_the_lines_ask_nothing_of_the_run(ist: ModuleTyp
     report = gathered(goal_entry("G-1"), goal_entry("G-5"))
     assert run_plans(ist, counting(ist, json.dumps(report), calls), direction=direction) == []
     assert calls == []
-
-
-def test_the_watch_reads_past_a_goal_report_line(ist: ModuleType) -> None:
-    """watch_state.py's readers of intake's lines leave the new kind alone until #1839 reads it"""
-    readings: list[Any] = []
-    run_plans(ist, counting(ist, json.dumps(REPORT), []), readings=readings)
-    for line in map(json.dumps, json_lines(ist, readings)[1:]):
-        assert ws.plan_line(line) is None
-        assert ws.goal_line(line) is None
-        assert ws.feedback_line(line) is None
 
 
 def test_s110_2_a_goal_the_report_leaves_out_exits_2(ist: ModuleType, capsys: pytest.CaptureFixture[str]) -> None:

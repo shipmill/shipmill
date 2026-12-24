@@ -16,10 +16,11 @@ from shipmill import command_marks, walk
 from shipmill.agent_marker import marked
 from shipmill.gate import cleared_pulls, held_items, pull_waits
 from shipmill.model import ItemRef
-from shipmill.state import triage, watch
+from shipmill.state import triage
 from shipmill.walk import Changes, Pull, WaitedItem
 
 from . import items, threads
+from . import watch_out as watch
 from .test_chains import Forge, link
 from .test_chains import ch as ch  # noqa: F401  (the fixture)
 from .test_gate_parked_holds import BEFORE, HEAD

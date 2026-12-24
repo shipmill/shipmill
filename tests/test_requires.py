@@ -10,16 +10,17 @@ from types import ModuleType
 
 import pytest
 
-from shipmill import requires
+from shipmill import plugin_pin, requires
 from shipmill.agents import AgentsConfig
 from shipmill.cli import main
-from shipmill.config import CONFIG_PATH, loads
+from shipmill.config import CONFIG_PATH, Refused, loads
 from shipmill.errors import ReleaseError
 from shipmill.init import init
 from shipmill.policy import Policy
 from shipmill.requires import Requires
 from shipmill.version import Version
 
+from . import watch_out
 from .conftest import POLICY, Repo
 
 SKILLS = Path(__file__).resolve().parents[1] / "skills"
@@ -41,7 +42,7 @@ def load(name: str, path: Path) -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
-    return load("shipmill_watch_state", WATCH)
+    return watch_out
 
 
 def write_config(root: Path, text: str) -> Path:
@@ -115,30 +116,18 @@ def test_s031_6_a_pre_release_meets_the_bound_of_its_release() -> None:
 # -- the scripts (S-031-6) -------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(("bound", "version"), [(">=0.56", "0.55.0"), (">=1.2.3", "1.2.2"), (">=0.058", "0.57.9")])
-def test_s031_6_the_scripts_refuse_with_the_clis_text(ws: ModuleType, bound: str, version: str) -> None:
+@pytest.mark.parametrize("value", [TOO_NEW, "0.56", ">= 0.56", ">=1", 56, True])
+def test_s031_6_the_watch_refuses_a_requires_with_the_clis_text(ws: ModuleType, tmp_path: Path, value: object) -> None:
+    text = f"requires = {json.dumps(value)}\n" + POLICY
     with pytest.raises(ws.Refused) as refused:
-        ws.check_requires(with_requires(POLICY, bound), ws.POLICY, lambda: version)
-    want = requires.unmet(str(Requires.parse(bound)), version)
+        ws.configured(text, tmp_path)
+    want = requires.unmet(TOO_NEW, str(requires.running())) if value == TOO_NEW else requires.invalid(value)
     assert str(refused.value) == want
-    assert ws.requires_unmet(str(Requires.parse(bound)), version) == want
 
 
-@pytest.mark.parametrize("value", ["0.56", ">= 0.56", ">=1", 56, True])
-def test_s031_6_the_scripts_refuse_any_other_value_as_the_cli_does(ws: ModuleType, value: object) -> None:
-    text = f"requires = {value!r}\n".replace("'", '"').replace("True", "true") + POLICY
-    with pytest.raises(ws.Refused) as refused:
-        ws.check_requires(text, ws.POLICY, lambda: "0.57.0")
-    assert str(refused.value) == f"error: {requires.invalid(value)}"
-
-
-def test_s031_6_the_scripts_read_on_as_before_when_met_or_absent(ws: ModuleType) -> None:
-    def unread() -> str:
-        raise AssertionError("the version is read only when the config sets requires")
-
-    ws.check_requires(POLICY, ws.POLICY, unread)
-    ws.check_requires(with_requires(POLICY, ">=0.57"), ws.POLICY, lambda: "0.57.0")
-    ws.check_requires(with_requires(POLICY, ">=0.57.0"), ws.POLICY, lambda: "1.0.0")
+@pytest.mark.parametrize("text", [POLICY, with_requires(POLICY, ">=0.57"), with_requires(POLICY, ">=0.57.0")])
+def test_s031_6_the_watch_reads_on_when_requires_is_met_or_absent(ws: ModuleType, tmp_path: Path, text: str) -> None:
+    assert ws.configured(text, tmp_path).settings.name
 
 
 def test_s031_6_the_scripts_compare_the_plugins_version(ws: ModuleType, tmp_path: Path) -> None:
@@ -147,10 +136,10 @@ def test_s031_6_the_scripts_compare_the_plugins_version(ws: ModuleType, tmp_path
     path = tmp_path / "plugin.json"
     for text, error in (("{", "not JSON"), ('{"version": "0.57"}', "version must be X.Y.Z")):
         path.write_text(text, encoding="utf-8")
-        with pytest.raises(ws.Refused, match=error):
-            ws.plugin_version(path)
-    with pytest.raises(ws.Refused, match="missing"):
-        ws.plugin_version(tmp_path / "none.json")
+        with pytest.raises(Refused, match=error):
+            plugin_pin.plugin_version(path)
+    with pytest.raises(Refused, match="missing"):
+        plugin_pin.plugin_version(tmp_path / "none.json")
 
 
 @pytest.mark.parametrize("script", [WATCH, SETUP])
@@ -161,8 +150,9 @@ def test_s031_6_watch_state_and_setup_state_exit_2_on_an_unmet_requires(
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     subprocess.run(["git", "-C", str(tmp_path), "remote", "add", "origin", "https://github.com/o/r.git"], check=True)
     done = run_script(script, "o/r", "--repo-dir", str(tmp_path))
+    said = watch_out.watched(done).stderr.removeprefix("error: ") if script == WATCH else done.stderr
     assert done.returncode == 2
-    assert done.stderr == requires.unmet(TOO_NEW, ws.plugin_version()) + "\n"
+    assert said.startswith(requires.unmet(TOO_NEW, ws.plugin_version()))
 
 
 # -- init and upgrades (S-031-7) -------------------------------------------------------------

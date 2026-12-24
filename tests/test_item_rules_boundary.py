@@ -62,8 +62,7 @@ def test_3114_the_gates_tier_read_fails_on_it_with_exit_2_as_before(tmp_path: Pa
     """S-148-11: a time the rules refuse in a gate tier read (a comment's createdAt, read by
     comment_tuples) fails the read with exit 2 and the `error:` line, as the triage read's fail
     did, not a traceback and exit 1"""
-    from shipmill.state import watch
-
+    from . import watch_out as watch
     from .test_s148_gate_reads_in_process import tier_env
     from .test_watch_tiers import known, pr
 

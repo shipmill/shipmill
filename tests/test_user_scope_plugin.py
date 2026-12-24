@@ -22,6 +22,8 @@ from tests.conftest import Repo
 from tests.test_gate_plugin import READS, FakeRunner, agents, plugin_host, plugin_lines, report_tick
 from tests.test_status_picture import facts, lines
 
+from . import watch_out
+
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
 USER_FIX = "claude plugin marketplace update shipmill && claude plugin update shipmill@shipmill --scope user"
@@ -40,7 +42,7 @@ def load(name: str, path: Path) -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
-    return load("watch_state", SKILLS / "github-ship-watch" / "scripts" / "watch_state.py")
+    return watch_out
 
 
 @pytest.fixture(scope="module")
@@ -130,7 +132,6 @@ def test_s039_2_a_lagging_user_installs_fix_is_the_single_command_everywhere(
 def test_s039_2_requires_names_the_user_scope(ws: ModuleType) -> None:
     said = requires.unmet(">=0.90", "0.82.0")
     assert f"update the plugin: {USER_FIX}\n" in said and "<scope>" not in said
-    assert ws.requires_unmet(">=0.90", "0.82.0") == said
     rows = ws.plugin_rows([install("project", "0.31.0", REPO)], None, "v0.32.1", [REPO], [GATE], REPO)
     checks = plugin_checks(lambda: [PluginRow(r.state, r.subject, r.detail) for r in rows], bound=Requires(0, 32))
     (warn,) = [c for c in checks if c.name == "requires"]
@@ -244,8 +245,8 @@ def test_s039_4_only_shipmill_factory_reads_the_host_wide_row(ws: ModuleType) ->
     script = SKILLS / "github-ship-watch" / "scripts" / "watch_state.py"
     for alone in (["o/r", "--host-wide"], ["o/r", "--host", "sessions", "--host-wide"]):
         proc = subprocess.run([sys.executable, str(script), *alone], capture_output=True, text=True, check=False)
-        assert proc.returncode == 2 and "--host-wide goes with --host shipmill" in proc.stderr
-    source = (ROOT / "src" / "shipmill" / "state" / "watch.py").read_text(encoding="utf-8")  # its logic (S-148-7)
+        assert proc.returncode == 2 and "--host-wide goes with --host shipmill" in proc.stdout
+    source = (ROOT / "src" / "shipmill" / "commands" / "state_watch.py").read_text(encoding="utf-8")
     calls = re.findall(r"shipmill_rows\(([^)]*)\)", source)  # its definition and every call name the scope
     assert len(calls) >= 3 and all("host_wide" in c for c in calls)
     # setup_state.py's logic is src/shipmill/state/setup.py since spec 148

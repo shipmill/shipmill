@@ -121,6 +121,5 @@ def test_s068_9_the_readable_rows_differ_from_the_malformed_ones() -> None:
     ],
 )
 def test_s068_9_a_released_or_missing_row_the_watch_cannot_read_stops_it(item: dict[str, object]) -> None:
-    with pytest.raises(SystemExit) as refused:
+    with pytest.raises(watch_state().Refused):
         watch_state().milestone_rows(printed(item))
-    assert refused.value.code == 2

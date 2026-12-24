@@ -538,8 +538,8 @@ def test_s046_6_tiers_1_and_3_get_the_change_checks_data(checkout: Git) -> None:
     # WatchState hands a tier the change check's data as a value (S-148-10), so the watch reads
     # none of it again (tests/test_watch_tiers.py runs tiers 1 and 3 against a gh that logs);
     # known.json is still written, for the next tick's pre-check
+    from shipmill.commands.state_watch import GateRead
     from shipmill.gate import StateRead, WatchState
-    from shipmill.state.watch import GateRead
 
     seen: list[tuple[list[str], Any]] = []
 

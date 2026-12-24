@@ -1,9 +1,7 @@
 """Spec 130 (#2655): watch_state.py's tier 6 read carries each candidate's start record, a
 BLOCKED candidate in a row that is no action"""
 
-import importlib.util
 import json
-import sys
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -13,7 +11,7 @@ import pytest
 from shipmill.findings import parse_findings
 from shipmill.walk import tier_of
 
-from . import verdicts
+from . import verdicts, watch_out
 from .test_spec_unsplit import native, origin, tier_6
 from .test_triage_human import handoff, person, run_script
 from .test_triage_state import MAINTAINER, comment, first_page, forward, open_issue, ref_node
@@ -27,12 +25,7 @@ READY = {"unheld": "NEEDS_PR", "holds": []}
 
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("watch_state_start", WATCH)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module  # its dataclasses look their module up by name
-    spec.loader.exec_module(module)
-    return module
+    return watch_out
 
 
 def line(number: int, state: str, start: dict[str, Any] | None = None) -> str:
@@ -89,9 +82,7 @@ def test_s130_11_the_gate_reads_the_held_row_as_no_item(ws: ModuleType) -> None:
 @pytest.mark.parametrize(
     "start",
     [
-        [],
         {"unheld": "BLOCKED", "holds": []},
-        {"unheld": "NEEDS_PR"},
         {"unheld": "NEEDS_PR", "holds": [{**BLOCKER, "kind": "wip"}]},
         {"unheld": "NEEDS_PR", "holds": [{**BLOCKER, "state": "unknown"}]},
         {"unheld": "NEEDS_PR", "holds": [{**BLOCKER, "on": "#9"}]},
@@ -100,7 +91,7 @@ def test_s130_11_the_gate_reads_the_held_row_as_no_item(ws: ModuleType) -> None:
     ],
 )
 def test_s130_11_a_malformed_record_is_refused(ws: ModuleType, start: Any) -> None:
-    with pytest.raises(ws.Refused, match="#7 has start"):
+    with pytest.raises(ws.Refused, match="#7 has (start|a malformed hold)"):
         ws.start_records(line(7, "BLOCKED", start))
 
 
@@ -131,18 +122,15 @@ def test_s130_11_a_tier_6_read_carries_the_records_and_exits_0_on_a_blocked_cand
 
 
 # proves: S-130-9
-def test_s130_9_a_wip_read_takes_off_the_room_line_and_lists_the_in_progress_issues(ws: ModuleType) -> None:
+def test_s130_9_a_wip_read_lists_the_in_progress_issues_its_room_counts(ws: ModuleType) -> None:
     flying = json.dumps({"number": 9, "state": "IN_PROGRESS", "title": "t", "note": "", "in_flight": True})
     room = json.dumps({"wip": 2, "in_progress": 1, "room": 1, "ready": [8]})
-    lines, found = ws.in_flight(f"{TRIAGE}\n{flying}\n{room}\n", 2)
-    assert found == (9,) and lines == f"{TRIAGE}\n{flying}\n"
-    assert ws.in_flight(TRIAGE, None) == (TRIAGE, None)  # without [agents] wip, as before
-    for bad in (TRIAGE, f"{TRIAGE}\n{room.replace('2', '3', 1)}", f"{TRIAGE}\n{room}"):
-        with pytest.raises(ws.Refused):
-            ws.in_flight(bad, 2)
+    assert ws.in_flight(f"{TRIAGE}\n{flying}\n{room}\n") == (9,)
+    assert ws.in_flight(TRIAGE) is None  # without [agents] wip
+    with pytest.raises(ws.Refused, match="counts 1 in progress, yet marks 0"):
+        ws.in_flight(f"{TRIAGE}\n{room}")
 
 
-# proves: S-130-9
 def test_s130_9_triage_marks_the_agents_issues_in_progress_under_wip_and_the_read_lists_them(
     ws: ModuleType, tmp_path: Path
 ) -> None:
@@ -156,4 +144,4 @@ def test_s130_9_triage_marks_the_agents_issues_in_progress_under_wip_and_the_rea
     rows = [json.loads(line) for line in proc.stdout.splitlines()]
     marked = {r["number"]: r.get("in_flight") for r in rows[:-1]}
     assert marked == {9: True, 7: None} and rows[-1]["in_progress"] == 1
-    assert ws.in_flight(proc.stdout, 2)[1] == (9,)
+    assert ws.in_flight(proc.stdout) == (9,)

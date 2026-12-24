@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from . import configs, questions, threads
+from . import configs, questions, threads, watch_out
 from .test_triage_human import run_script
 from .test_triage_state import first_page, open_issue
 
@@ -38,7 +38,7 @@ def load(name: str, path: Path) -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
-    return load("watch_state_direction", SKILLS / "github-ship-watch" / "scripts" / "watch_state.py")
+    return watch_out
 
 
 def issue(number: int, state: str = "open", labels: tuple[str, ...] = (), **kw: Any) -> dict[str, Any]:
@@ -87,6 +87,22 @@ def rows(
     )
 
 
+def agents_watch(ws: ModuleType, root: Path) -> Any:
+    """A run on a git checkout with [agents] whose origin/main has the direction"""
+    w = ws.configured(ws.whole("[agents]\n"), root)
+    (root / "docs").mkdir()
+    (root / "docs" / "product.md").touch()
+    name = ["-c", "user.name=t", "-c", "user.email=t@example.com"]
+    for words in (
+        ["init", "-q"],
+        ["add", "."],
+        [*name, "commit", "-qm", "x"],
+        ["update-ref", "refs/remotes/origin/main", "HEAD"],
+    ):
+        subprocess.run(["git", "-C", str(root), *words], check=True)
+    return w
+
+
 def seen(direction: Any) -> list[tuple[str, str, str, str, bool]]:
     return [(r.state, r.subject, r.detail, r.fix, r.json()["agent"]) for r in direction.rows]
 
@@ -127,7 +143,7 @@ def test_s034_2_a_well_formed_direction_gives_no_row_and_reads_no_issue(ws: Modu
 
 
 def test_s034_2_a_repo_without_agents_runs_no_direction_read(ws: ModuleType, tmp_path: Path) -> None:
-    direction = ws.direction_state(None, REPO, tmp_path, "main", None, BOT, execute=never, read=never)
+    direction = ws.direction_state(ws.watch(tmp_path), "main", never, never)
     assert direction.rows == [] and direction.declined is None
 
 
@@ -151,9 +167,8 @@ def test_s034_2_git_tells_whether_the_default_branch_holds_the_file(ws: ModuleTy
     git(tmp_path, "commit", "-q", "-m", "two")
     git(tmp_path, "update-ref", "refs/remotes/origin/main", "HEAD")
     assert ws.direction_present(tmp_path, "main") is True
-    with pytest.raises(SystemExit) as stopped:
+    with pytest.raises(ws.Refused):
         ws.direction_present(tmp_path, "nothere")  # a ref git can't resolve stops the watch
-    assert stopped.value.code == 2
 
 
 def test_s034_2_the_check_runs_the_pinned_cli_at_the_default_branch(ws: ModuleType, tmp_path: Path) -> None:
@@ -179,9 +194,8 @@ def test_s034_2_the_check_runs_the_pinned_cli_at_the_default_branch(ws: ModuleTy
 def test_s034_2_any_other_result_of_the_check_stops_the_watch(
     ws: ModuleType, tmp_path: Path, result: subprocess.CompletedProcess[str]
 ) -> None:
-    with pytest.raises(SystemExit) as stopped:
+    with pytest.raises(ws.Refused):
         ws.direction_problems(tmp_path, "main", None, lambda cmd, cwd, env: result)
-    assert stopped.value.code == 2
 
 
 def test_s034_2_a_pinned_cli_pypi_doesnt_serve_yet_is_pypi_wait(ws: ModuleType, tmp_path: Path) -> None:
@@ -195,7 +209,7 @@ def test_s034_2_a_pinned_cli_pypi_doesnt_serve_yet_is_pypi_wait(ws: ModuleType, 
     def execute(cmd: list[str], cwd: Path | None, env: dict[str, str] | None) -> subprocess.CompletedProcess[str]:
         return proc(0) if cmd[0] == "git" else proc(1, "", error)
 
-    direction = ws.direction_state(TABLE, REPO, tmp_path, "main", None, BOT, execute=execute, read=never)
+    direction = ws.direction_state(agents_watch(ws, tmp_path), "main", execute, never)
     assert [(r.state, r.detail) for r in direction.rows] == [("PYPI_WAIT", "waits for PyPI; not read: the direction")]
 
 
@@ -352,8 +366,8 @@ def test_s034_7_a_closed_direction_issue_is_a_decline_with_no_row(ws: ModuleType
     # neither row, and no pull request read: none is open
     direction = rows(ws, found=[issue(12, "closed", labels), issue(9, "closed")])
     assert direction.rows == [] and direction.declined == 12
-    mode = ws.triage_mode_row('[agents]\nprompt = "triage"\n', Path(".github/shipmill.toml"), direction.declined)
-    levels = "triage act (default), fix act (default), land propose (default)"
+    mode = ws.triage_mode_row('[agents]\n[autonomy]\nfix = "act"\n', direction.declined, False)
+    levels = "triage act (default), fix act (config), land propose (default)"
     assert mode.detail == f"{levels}; no direction: declined in #12"
     assert mode.state not in ws.ACTION
 
@@ -417,7 +431,7 @@ def test_s034_7_with_the_file_present_no_issue_is_read(ws: ModuleType, tmp_path:
     def execute(cmd: list[str], cwd: Path | None, env: dict[str, str] | None) -> subprocess.CompletedProcess[str]:
         return proc(0, "docs/product.md at origin/main: well formed, 9 items\n")
 
-    direction = ws.direction_state(TABLE, REPO, tmp_path, "main", None, BOT, execute=execute, read=never)
+    direction = ws.direction_state(agents_watch(ws, tmp_path), "main", execute, never)
     assert direction.rows == []
 
 

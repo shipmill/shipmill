@@ -15,11 +15,12 @@ import pytest
 
 from shipmill import decision_label, item_cache, label_waits, model
 from shipmill.errors import ReleaseError
-from shipmill.state import triage, watch
+from shipmill.state import triage
 
 from . import test_s160_issue_depends as waits
 from . import test_s160_pr_depends as pulls
 from . import threads
+from . import watch_out as watch
 from .test_s158_triage_facts import BOT, QUESTION, REPO, T0, issue, said
 
 MODEL = Path(__file__).resolve().parents[1] / "src" / "shipmill" / "model.py"

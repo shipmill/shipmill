@@ -18,10 +18,10 @@ from shipmill.credit import Comment, Origin, Person, answers, issue_deciders, is
 from shipmill.errors import ReleaseError
 from shipmill.state import triage as triage_state
 
-from . import threads
+from . import threads, watch_out
 from .conftest import POLICY, Repo
 from .test_agent_marker_readers import BOT as REPO_BOT
-from .test_agent_marker_readers import QUESTION, SKILLS, issue, load
+from .test_agent_marker_readers import QUESTION, issue
 from .test_agent_marker_readers import bot as gql_bot
 from .test_agent_marker_readers import comment as gql_comment
 from .test_app import APP_ID, BOT, BOT_ID, BOT_PATH
@@ -338,7 +338,7 @@ def ts() -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
-    return load("person_write_watch_state", SKILLS / "github-ship-watch" / "scripts" / "watch_state.py")
+    return watch_out
 
 
 @pytest.fixture

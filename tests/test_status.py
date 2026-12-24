@@ -1,7 +1,6 @@
 """Spec 008: `shipmill status`, github-ship-watch's report from the CLI"""
 
 import datetime as dt
-import importlib.util
 import json
 import os
 import subprocess
@@ -14,11 +13,14 @@ import pytest
 import shipmill.cli
 from shipmill.app import INSTEAD_OF, SSH_REMOTES
 from shipmill.cli import main
+from shipmill.commands.state_watch import GateRead, GateReadFailed
+from shipmill.domain.gate.watch_row import made
 from shipmill.errors import ReleaseError
 from shipmill.gate import StateRead, WatchState, skills_dir, state_failed, watch_command
 from shipmill.roles import GATE_MAINTAINER
-from shipmill.state.watch import GateRead, GateReadFailed, Row
 from shipmill.walk import Changes
+
+from . import watch_out
 
 NOW = dt.datetime(2026, 10, 27, 12, 0, tzinfo=dt.UTC)
 CHANGES = Changes("x", known={"default_branch": "main", "held": False, "prs": [], "incidents": [], "runs": []})
@@ -38,7 +40,8 @@ class Script:
 
     def __call__(self, cmd: list[str]) -> subprocess.CompletedProcess[str]:
         self.seen.append(cmd)
-        return subprocess.CompletedProcess(cmd, self.code, self.stdout, self.stderr)
+        ran = subprocess.CompletedProcess(cmd, self.code, self.stdout, self.stderr)
+        return watch_out.answering(ran) if "--json" in cmd and self.stdout != TABLE else ran
 
     def read(self, words: list[str], env: Mapping[str, str] | None, known: Mapping[str, object]) -> GateRead:
         """The gate's in-process read of the same answer (S-148-10): its rows, or the failure a
@@ -49,7 +52,7 @@ class Script:
         rows = [json.loads(line) for line in self.stdout.splitlines()]
         # a FIXED row needs a fix to be a row at all; ROW, the gate's line, names none
         return GateRead(
-            [Row(r["state"], r["subject"], r["detail"], r.get("fix") or "rerun") for r in rows], self.stderr
+            [made(r["state"], r["subject"], r["detail"], r.get("fix") or "rerun") for r in rows], self.stderr
         )
 
 
@@ -89,7 +92,7 @@ def test_s008_1_the_default_repo_is_origins_with_the_checkouts_top_level(tmp_pat
     (root / "src").mkdir()
     script = Script()
     assert status(root / "src", script) == 0
-    assert script.seen == [[sys.executable, str(SCRIPT), REPO, "--repo-dir", str(root), *ROLES]]
+    assert script.seen == [[sys.executable, str(SCRIPT), REPO, "--repo-dir", str(root), "--text", *ROLES]]
 
 
 def test_1314_status_passes_the_gates_maintainer_without_reading_the_host_login(tmp_path: Path) -> None:
@@ -105,7 +108,7 @@ def test_1314_status_passes_the_gates_maintainer_without_reading_the_host_login(
     )
     assert called == 0
     roles = ["--role", "maintainer=monalisa"]
-    assert script.seen == [[sys.executable, str(SCRIPT), REPO, "--repo-dir", str(root), *roles]]
+    assert script.seen == [[sys.executable, str(SCRIPT), REPO, "--repo-dir", str(root), "--text", *roles]]
 
 
 def test_s008_2_an_origin_off_github_asks_for_the_repo(tmp_path: Path) -> None:
@@ -174,11 +177,7 @@ def test_s008_5_the_scripts_answer_is_the_exit_code(tmp_path: Path) -> None:
 
 def test_a_gate_without_an_app_makes_status_exit_1(tmp_path: Path) -> None:
     # #204, D-19: watch_state.py exits 1 on any ACTION row, GATE_NO_APP among them, and status passes it on
-    spec = importlib.util.spec_from_file_location("watch_state_status", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    ws = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = ws  # dataclasses look their module up by name
-    spec.loader.exec_module(ws)
+    ws = watch_out
     assert "GATE_NO_APP" in ws.ACTION
     (row,) = ws.gate_app_rows({"prompt": '"/github-issue-triage {repo}"'})
     root = checkout(tmp_path / "repo")
@@ -229,9 +228,10 @@ def test_s008_7_the_gate_and_status_share_watch_command(tmp_path: Path) -> None:
     root = checkout(tmp_path / "repo")
     base = [sys.executable, str(SCRIPT), REPO, "--repo-dir", str(root)]
     assert watch_command(REPO, root, StateRead()) == [*base, "--json"]
-    assert watch_command(REPO, root, StateRead(), json=False) == base
+    assert watch_command(REPO, root, StateRead(), json=False) == [*base, "--text"]
     assert watch_command(REPO, root, StateRead(True, "x[bot]"), json=False) == [
         *base,
+        "--text",
         "--trusted-only",
         "--bot-login",
         "x[bot]",

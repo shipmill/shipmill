@@ -19,13 +19,14 @@ import pytest
 
 from shipmill import item_rules, question_family
 from shipmill.autonomy import Autonomy
+from shipmill.commands import state_watch
 from shipmill.gate import Action, decide, parse_findings
 from shipmill.state import triage as triage_state
 from tests import questions
 from tests import test_pr_gate as pg
 from tests import test_watch_tiers as tiers
 
-from . import threads, verdicts
+from . import threads, verdicts, watch_out
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
@@ -56,7 +57,7 @@ def ts() -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
-    return load("vetoed_watch_state", SKILLS / "github-ship-watch" / "scripts" / "watch_state.py")
+    return watch_out
 
 
 def author(login: str) -> dict[str, str]:
@@ -563,15 +564,34 @@ def test_3382_a_relayed_veto_gives_the_row_a_typed_one_gives_open_and_merged(ws:
     assert [(r.state, r.detail) for r in found] == [("VETOED", "#3 #5")]
 
 
-def test_3382_the_full_reports_intake_reads_a_relayed_veto_with_the_maintainers(ws: ModuleType) -> None:
-    # the full report's intake_rows, as report_rows calls it with the --role flags' maintainers
-    relayed = [*threads.rows(*DECIDED_PR), threads.row(BOT, "NONE", vetoed()["body"])]
-    closed_prs = [{"number": 5, "isCrossRepository": False}]
-    reads = ws.IntakeReads([pr(3, labels=("decided",))], closed_prs, {3: relayed, 5: relayed}, None)
-    found = ws.intake_rows(
-        "o/r", 0, "", BOT, False, "act", None, frozenset(), NOW, reads=reads, maintainers=MAINTAINERS
-    )
-    assert [(r.state, r.detail) for r in found] == [("VETOED", "#3 #5")]
+def test_3382_the_full_reports_intake_reads_a_relayed_veto_with_the_maintainers(ws: ModuleType, tmp_path: Path) -> None:
+    # the full report's intake_rows, with the --role flags' maintainers
+    said = [(BOT, "NONE", DECIDED), (BOT, "NONE", vetoed()["body"])]
+
+    def read(cmd: list[str]) -> str:
+        if cmd[:3] == ["gh", "pr", "list"]:
+            return json.dumps([{"number": 5, "isCrossRepository": False}] if "closed" in cmd else [])
+        nodes = [
+            {
+                "author": {"__typename": "Bot", "login": who.removesuffix("[bot]")},
+                "authorAssociation": association,
+                "body": body,
+                "createdAt": "2026-10-22T10:00:00Z",
+                "databaseId": n,
+                "lastEditedAt": None,
+            }
+            for n, (who, association, body) in enumerate(said, 1)
+        ]
+        comments = {"pageInfo": {"hasPreviousPage": False}, "nodes": nodes}
+        return json.dumps({"data": {"repository": {"n5": {"comments": comments}}}})
+
+    def found(*role: str) -> list[tuple[str, str]]:
+        w = ws.watch(tmp_path, NOW, bot_login=BOT, role=role)
+        rows = state_watch.intake_rows(w, ws.answered(""), "act", None, frozenset(), frozenset(), "main", read)
+        return [(r.state, r.detail) for r in rows]
+
+    assert found(*(f"maintainer={login}" for login in MAINTAINERS)) == [("VETOED", "#5")]
+    assert found() == []
 
 
 @pytest.mark.parametrize(

@@ -178,7 +178,7 @@ def test_2502_watch_state_fetches_no_branch_the_gate_fetched(ws: ModuleType, tmp
     work = tmp_path / "work"
     subprocess.run(["git", "init", "-q", str(work)], check=True)
     ws.fetch_landing(work, "main", "main")
-    with pytest.raises(SystemExit):
+    with pytest.raises(ws.Refused):
         ws.fetch_landing(work, "release/v1", "main")
     args = ws.arguments().parse_args([REPO, "--tier", "6", "--fetched", "main"])
     assert args.fetched == "main" and ws.arguments().parse_args([REPO]).fetched is None

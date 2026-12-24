@@ -26,9 +26,9 @@ from shipmill.forge.call_ledger import CallLedger, CallLine, Result
 from shipmill.forge.call_path import BUCKET_ENV
 from shipmill.github_budget import Bucket, ledger_dir
 from shipmill.scripts import pr_gate, precheck
-from shipmill.state import watch
 from shipmill.tick_read import AS_APP, WITHOUT_APP, TickReads
 
+from . import watch_out as watch
 from .test_app import APP_ID, FakeSigner, key_file
 from .test_app_gh import Host, Runner, checkout
 from .test_app_token import FAKE_GH, executable
@@ -174,8 +174,8 @@ SITES = {
     ("scripts/pr_gate.py", "own_merge"): "git",
     ("scripts/suite_lock.py", "run"): "the test suite",
     ("scripts/test_proof.py", "run_on"): "the test command",
-    ("state/watch.py", "spawn"): "a child script, whose gh calls go through gh_call",
-    ("state/watch.py", "git_bytes"): "git",
+    ("commands/state_watch.py", "spawn"): "a child script, whose gh calls go through gh_call",
+    ("store/watch_checkout.py", "git_bytes"): "git",
 }
 
 

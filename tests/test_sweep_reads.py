@@ -13,12 +13,12 @@ import pytest
 
 from shipmill import walk as gate_walk
 from shipmill.findings import Finding
+from shipmill.forge import watch_reads
 from shipmill.gate import parse_findings
 
-from . import configs
-from .test_watch_feedback import SCRIPT, calls, feedback_host
+from . import configs, watch_out
+from .test_watch_feedback import calls, feedback_host
 from .test_watch_gate_idle import Host
-from .test_watch_plans import load
 
 BOT = "shipmill-app[bot]"
 MARKER = configs.upgrade("land-window", "1.2.3")  # its pair, as GhCli posts it
@@ -54,7 +54,7 @@ else:
 
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
-    return load(SCRIPT, "watch_state_sweep_reads")
+    return watch_out
 
 
 def upgrade(number: int) -> dict[str, Any]:
@@ -193,9 +193,11 @@ def test_2494_upgrade_untrusted_reads_triages_trust_rule_in_one_query(ws: Module
         asked.append(cmd)
         return json.dumps({"data": {"repository": {f"n{n}": node for n, node in openers.items()}}})
 
-    assert ws.upgrade_untrusted("o/r", [6, 5, 4, 3, 2, 1], BOT, read) == frozenset({2, 5, 6})
+    assert watch_reads.upgrade_untrusted(read, "o/r", [6, 5, 4, 3, 2, 1], BOT) == frozenset({2, 5, 6})
     (cmd,) = asked
     assert cmd[:3] == ["gh", "api", "graphql"] and "owner=o" in cmd and "name=r" in cmd
-    assert ws.upgrade_untrusted("o/r", [], BOT, read) == frozenset() and len(asked) == 1  # no query without one
+    assert (
+        watch_reads.upgrade_untrusted(read, "o/r", [], BOT) == frozenset() and len(asked) == 1
+    )  # no query without one
     with pytest.raises(ws.Refused, match="o/r#7 is no issue"):
-        ws.upgrade_untrusted("o/r", [7], BOT, lambda cmd: json.dumps({"data": {"repository": {"n7": None}}}))
+        watch_reads.upgrade_untrusted(lambda cmd: json.dumps({"data": {"repository": {"n7": None}}}), "o/r", [7], BOT)

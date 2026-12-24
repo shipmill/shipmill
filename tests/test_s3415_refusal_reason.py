@@ -9,7 +9,9 @@ from pathlib import Path
 import pytest
 
 from shipmill.scripts import fleet
-from shipmill.state import triage, watch
+from shipmill.state import triage
+
+from . import watch_out as watch
 
 MESSAGE = ".github/shipmill.toml [agents]: unknown keys ['notify']"
 FIX = "take notify out of .github/shipmill.toml [agents]"
@@ -38,7 +40,6 @@ def test_3415_the_fleets_queue_names_why_roles_refused(tmp_path: Path) -> None:
 
 
 def test_3415_the_watch_names_why_a_pinned_command_refused(capsys: pytest.CaptureFixture[str]) -> None:
-    with pytest.raises(SystemExit) as stopped:
+    with pytest.raises(watch.Refused) as stopped:
         watch.pinned_run(["uvx", "shipmill==1.2.3", "product", "check"], refusing)
-    assert stopped.value.code == 2
-    assert f"product check: {MESSAGE}; {FIX}" in capsys.readouterr().err
+    assert f"product check: {MESSAGE}; {FIX}" in str(stopped.value)

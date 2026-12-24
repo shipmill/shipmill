@@ -17,14 +17,13 @@ from shipmill.findings import Finding
 from shipmill.state import triage as triage_state
 from shipmill.walk import Changes, Handed, Swept, walk
 
-from . import questions, threads, verdicts
+from . import questions, threads, verdicts, watch_out
 from .test_direction_rows import BOT as DIRECTION_BOT
 from .test_direction_rows import QUESTION as DIRECTION_QUESTION
 from .test_direction_rows import issue as direction_issue
 from .test_direction_rows import pending, rows
 from .test_gate_walk import NEW, Source
 from .test_needs_decision import QUESTION, REPO, comment, issue
-from .test_needs_decision import load as load_module
 from .test_ship_watch import BOT, Upgrades, upgrade_issue
 from .test_ship_watch import QUESTION as UPGRADE_QUESTION
 
@@ -54,7 +53,7 @@ def ts() -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
-    return load_module("watch_state_relayed", SKILLS / "github-ship-watch" / "scripts" / "watch_state.py")
+    return watch_out
 
 
 # -- upgrade issues ----------------------------------------------------------------------------

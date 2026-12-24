@@ -14,9 +14,9 @@ import pytest
 from shipmill.errors import ReleaseError
 from shipmill.gate import ERROR, TICK, Finding, StateRead, WatchState, parse_findings, state_dir
 from shipmill.gitrepo import Git
-from shipmill.state import watch
 from shipmill.walk import Changes
 
+from . import watch_out as watch
 from .test_gate import checkout
 from .test_gate_tick import tick
 from .test_sweep_reads import printed, upgrade_host

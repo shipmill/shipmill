@@ -37,7 +37,7 @@ settings = ReadSettings.read(top)
 rules = triage_rules(host, execute=held)(settings, top, repo, cache, True)
 cache.close()
 found = {"land": rules.land, "home": rules.setup.home, "asked": len(asked)}
-print(json.dumps({**found, "watch": "shipmill.state.watch" in sys.modules}))
+print(json.dumps({**found, "watch": bool({"shipmill.state.watch", "shipmill.commands.state_watch"} & {*sys.modules})}))
 """
 
 
@@ -59,16 +59,7 @@ def test_items_show_reads_the_config_without_the_watch(tmp_path: Path) -> None:
 
 
 def test_the_watch_reexports_the_moved_reader() -> None:
-    """The watch's callers (gate.py, the scripts, doctor.py) keep its names, the same objects"""
-    for name in (
-        "config",
-        "Config",
-        "Refused",
-        "held_land",
-        "triage_home",
-        "agent_levels",
-        "agents_table_toml",
-        "INCIDENT_LABEL",
-    ):
+    """The scripts that take the config's readers from the watch's old module get the same objects"""
+    for name in ("Refused", "agents_table", "product_home", "product_repos", "toml_tables"):
         assert getattr(watch, name) is getattr(config, name)
     assert config.INCIDENT_LABEL == "incident"  # the registry's default, the value the watch held

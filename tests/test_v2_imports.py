@@ -280,6 +280,47 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         "the release the plugin pins, whose `gh --product` reads the product's listed repos (spec 038), imported"
         " inside the function that needs it. Removed by 4.5, setup and the rest",
     ),
+    (
+        "shipmill.commands.state_watch",
+        "shipmill.plugin_pin",
+        ("plugin_version",),
+        "the release the plugin pins, which the watch runs its three child commands at (spec 031), imported inside"
+        " the function that needs it. Removed by 4.5, setup and the rest",
+    ),
+    (
+        "shipmill.commands.state_watch",
+        "shipmill.bundle",
+        ("skills_dir",),
+        "the shipped skills' folder, whose scripts a row's fix names and whose names a shadowing copy has. Removed"
+        " by 4.5, setup and the rest",
+    ),
+    (
+        "shipmill.commands.state_watch",
+        "shipmill.release_marks",
+        ("incident", "proposal"),
+        "the pairs an incident's and a proposal's body opens with, whose writers it holds too. Removed by 4.4, the"
+        " releases",
+    ),
+    (
+        "shipmill.commands.state_watch",
+        "shipmill.script_commands",
+        ("COMMANDS", "SCRIPT", "TRENDS_SCRIPT", "child_failure", "exit_code"),
+        "why a child command failed, and the scripts' paths a row's fix names. Removed by 4.6, with the old CLI",
+    ),
+    (
+        "shipmill.commands.state_watch",
+        "shipmill.thread_output",
+        ("Pool", "captured"),
+        "a thread's own output, for the scripts the watch still runs in this process by their main. Removed by 4.6,"
+        " with the last of them",
+    ),
+    (
+        "shipmill.commands.state_watch",
+        "shipmill.scripts",
+        ("base_red", "chains", "precheck", "specs"),
+        "`script base-red`, `script chains` and `script specs`, which have not moved, and the pre-check that tells"
+        " whether a snapshot is fresh. Removed as each moves, by 4.2 and 4.3",
+    ),
 )
 """`(v2 module, old module, names, reason)`: an old flat module a v2 module still imports, each
 named with the phase that removes it (spec 166 section 3)"""

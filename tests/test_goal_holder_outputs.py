@@ -1,7 +1,7 @@
 """S-152-8: on one fixture of goals in every state, a goal proposal, and project heads in every
-state, intake_state.py's --goals and --projects JSON and watch_state.py's GOAL_STATE and
-PROJECT_STATE rows print as before spec 152. `status --item --json`'s record of each went with
-the command (#3048, D-205), and its lines with the fixture.
+state, intake_state.py's --goals and --projects JSON prints as before spec 152. watch_state.py's GOAL_STATE and
+PROJECT_STATE rows, which no reader took, went with its move (spec 169, slice 19).
+`status --item --json`'s record of each went with the command (#3048, D-205), and its lines with the fixture.
 
 This file imports nothing spec 152 adds, so it ran unchanged on the default branch before it,
 which wrote `fixtures/goal_holder_outputs.txt`; without gh or the network"""
@@ -13,11 +13,10 @@ import pytest
 
 from shipmill.state import intake as intake_module
 
-from .test_status_picture import REPO
-from .test_status_plan_waits import BOT, intake_lines, load
+from . import watch_out
+from .test_status_plan_waits import intake_lines
 from .test_watch_goal_states import first, goal, head
 from .test_watch_goal_states import plan as planned
-from .test_watch_plans import WATCH_STATE
 
 OUTPUTS = Path(__file__).parent / "fixtures" / "goal_holder_outputs.txt"
 
@@ -53,7 +52,7 @@ HEADS = [
 
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
-    return load(WATCH_STATE, "watch_state_goal_holder_outputs")
+    return watch_out
 
 
 @pytest.fixture(scope="module")
@@ -61,17 +60,20 @@ def ist() -> ModuleType:
     return intake_module
 
 
-def every_output(ws: ModuleType, ist: ModuleType) -> str:
-    """The fixture as intake_state.py prints it and watch_state.py's rows of it"""
+def every_output(ist: ModuleType) -> str:
+    """The fixture as intake_state.py prints it"""
     goals = [goal(ist, f"G-{k}", s, note, holder, "2027-01-01") for k, (s, note, holder) in enumerate(GOAL_ROWS, 1)]
     goals.append(goal(ist, None, "GOAL_PROPOSED", "waits on your answer", "maintainer"))
     heads = [head(ist, n, state, note, check=check) for n, state, note, check in HEADS]
     plan = planned(ist, 60, "PLAN_OPEN", "waits on your answer; answer by 2026-12-01", "2026-12-01")
-    text = intake_lines(*goals, *heads, plan).replace('{"autonomy": "propose"}', first(ist, active=1, limit=3))
-    rows = ws.item_states(text, REPO, BOT)
-    return "\n".join([text, *(f"{r.state} {r.detail}" for r in rows)]) + "\n"
+    return (
+        intake_lines(*goals, *heads, plan)
+        .replace('{"autonomy": "propose"}', first(ist, active=1, limit=3))
+        .rstrip("\n")
+        + "\n"
+    )
 
 
-def test_s152_8_every_output_is_as_before(ws: ModuleType, ist: ModuleType) -> None:
+def test_s152_8_every_output_is_as_before(ist: ModuleType) -> None:
     assert len(GOAL_ROWS) == 11
-    assert every_output(ws, ist) == OUTPUTS.read_text(encoding="utf-8")
+    assert every_output(ist) == OUTPUTS.read_text(encoding="utf-8")

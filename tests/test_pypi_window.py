@@ -9,6 +9,7 @@ import json
 import os
 import subprocess
 import sys
+from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 from types import ModuleType
@@ -17,7 +18,9 @@ import pytest
 
 from shipmill import status as shipmill_status
 from shipmill.commands import state_upstream
+from shipmill.commands.state_watch import Watch
 from shipmill.doctor import Check, PluginRow, plugin_checks
+from shipmill.domain import ShipmillError
 from shipmill.forge import gh_call
 from shipmill.forge.product_gh import ProductGh
 from shipmill.forge.upstream_reads import product_readers
@@ -27,6 +30,8 @@ from shipmill.plugin import GateCli, publish_fix
 from shipmill.status import report
 from shipmill.version import Version
 from tests.test_status_picture import facts, lines
+
+from . import watch_out
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
@@ -48,7 +53,7 @@ def load(path: Path, name: str) -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
-    return load(SCRIPT, "watch_state_597")
+    return watch_out
 
 
 @pytest.fixture(scope="module")
@@ -137,9 +142,8 @@ def test_a_second_no_version_raises_the_wait_and_any_other_failure_stops_the_wat
     with pytest.raises(ws.PypiWait) as waited:
         ws.pinned_run(cmd, Uvx((1, "", no_version(version)), (1, "", no_version(version))))
     assert waited.value.version == version
-    with pytest.raises(SystemExit) as stopped:
+    with pytest.raises(ws.Refused):
         ws.pinned_run(cmd, Uvx((1, "", no_version(version)), (1, "", NETWORK)))
-    assert stopped.value.code == 2
 
 
 # -- the PYPI_WAIT row ----------------------------------------------------------------------
@@ -154,7 +158,7 @@ def test_the_row_waits_on_pypi_with_the_publish_fix_and_starts_nothing(ws: Modul
     )
     assert row.fix == publish_fix(Version.parse(version))  # doctor's and status's wording (#569)
     assert row.json()["agent"] is False and "PYPI_WAIT" not in ws.ACTION | ws.AGENT
-    assert "PYPI_WAIT" in str(ws.__doc__)
+    assert "| PYPI_WAIT |" in (SCRIPT.parents[1] / "SKILL.md").read_text(encoding="utf-8")
     found = parse_findings(json.dumps(row.json()))  # the gate reads it, and starts no session for it
     assert [(f.state, f.agent) for f in found] == [("PYPI_WAIT", False)]
 
@@ -200,17 +204,17 @@ class Spawned:
         return self.uvx(cmd) if cmd[0] == "uvx" else proc(cmd, 0)
 
 
-def plan_checkout(tmp_path: Path) -> Path:
-    (tmp_path / ".github").mkdir()
-    (tmp_path / ".github" / "shipmill.toml").write_text('mode = "release"\n')
-    return tmp_path
+def planned(ws: ModuleType, tmp_path: Path, tool: str | None = None) -> Watch:
+    """A run on a checkout whose config has releases on"""
+    w: Watch = ws.configured(ws.whole('mode = "release"\n'), tmp_path, tool=tool)
+    return w
 
 
 def test_a_plan_pypi_doesnt_serve_yet_is_the_row_in_place_of_the_plan(
     ws: ModuleType, version: str, tmp_path: Path
 ) -> None:
     spawned = Spawned((1, "", no_version(version)), (1, "", no_version(version)))
-    due, rows = ws.bot_plan(REPO, plan_checkout(tmp_path), ws.POLICY, "main", None, "release.yml", spawned)
+    due, rows = ws.bot_plan(planned(ws, tmp_path), "main", "release.yml", spawned)
     assert due is None
     assert [(r.state, r.detail) for r in rows] == [("PYPI_WAIT", "waits for PyPI; not read: the release plan")]
     assert [c[:3] for c in spawned.calls] == [
@@ -224,7 +228,7 @@ def test_a_plan_pypi_doesnt_serve_yet_is_the_row_in_place_of_the_plan(
 def test_a_plan_the_refreshed_index_lists_reads_its_release(ws: ModuleType, version: str, tmp_path: Path) -> None:
     decision = json.dumps({"action": "release", "reason": "stable 1.0.0: main quiet", "lane": "stable"})
     spawned = Spawned((1, "", no_version(version)), (0, decision, ""))
-    due, rows = ws.bot_plan(REPO, plan_checkout(tmp_path), ws.POLICY, "main", None, "release.yml", spawned)
+    due, rows = ws.bot_plan(planned(ws, tmp_path), "main", "release.yml", spawned)
     assert (due, rows) == (ws.Due("stable 1.0.0: main quiet", "stable"), [])
 
 
@@ -233,50 +237,42 @@ def test_a_plan_failing_on_anything_else_still_stops_the_watch(
     ws: ModuleType, version: str, tmp_path: Path, tool: str | None
 ) -> None:
     err = NETWORK if tool is None else no_version(version)  # --tool's form is never read as the wait
-    with pytest.raises(SystemExit):
-        ws.bot_plan(REPO, plan_checkout(tmp_path), ws.POLICY, "main", tool, "release.yml", Spawned((1, "", err)))
+    with pytest.raises(ws.Refused):
+        ws.bot_plan(planned(ws, tmp_path, tool=tool), "main", "release.yml", Spawned((1, "", err)))
 
 
 def test_milestones_pypi_doesnt_serve_are_the_row(ws: ModuleType, version: str, tmp_path: Path) -> None:
     def waiting(cmd: list[str]) -> str:
         return str(ws.pinned_run(cmd, Uvx((1, "", no_version(version)), (1, "", no_version(version)))))
 
-    (tmp_path / "m").mkdir()
-    policy = plan_checkout(tmp_path / "m") / ws.POLICY
-    policy.write_text("[lanes.stable]\nmilestone = true\n")
-    rows = ws.milestones(tmp_path / "m", ws.POLICY, None, waiting)
+    w = ws.configured(ws.whole("[lanes.stable]\nmilestone = true\n"), tmp_path)
+    rows = ws.milestones(w, waiting)
     assert [(r.state, r.detail) for r in rows] == [("PYPI_WAIT", "waits for PyPI; not read: milestones")]
 
 
 def test_plans_whose_read_pypi_doesnt_serve_raises_the_wait(ws: ModuleType, version: str, tmp_path: Path) -> None:
-    failed = f"error: shipmill gh --product failed with exit 1: {no_version(version).strip()}"
+    def read(*_: object) -> object:  # a component's plans read its home with `shipmill gh --product`
+        raise ShipmillError(f"shipmill gh --product failed with exit 1: {no_version(version).strip()}")
 
-    def execute(cmd: list[str], cwd: Path | None, env: dict[str, str] | None) -> subprocess.CompletedProcess[str]:
-        return proc(cmd, 2, err=failed + "\n")
-
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "product.md").touch()
     with pytest.raises(ws.PypiWait):
-        ws.intake_run(REPO, tmp_path, True, None, None, execute)
-
-
-def refused(message: str) -> str:
-    """What `state upstream` prints for a refusal"""
-    refusals = [{"code": "FAILED", "rule": None, "message": message, "fix": None}]
-    return json.dumps({"ok": False, "command": "state upstream", "refusals": refusals})
+        ws.intake_read(ws.watch(tmp_path), True, read)
 
 
 def test_upstream_reports_pypi_doesnt_serve_are_the_row_not_unreadable(
     ws: ModuleType, version: str, tmp_path: Path
 ) -> None:
-    def execute(cmd: list[str], cwd: Path | None, env: dict[str, str] | None) -> subprocess.CompletedProcess[str]:
-        return proc(cmd, 2, refused(no_version(version)))
+    def failing(message: str) -> Callable[..., object]:
+        def read(*_: object) -> object:
+            raise ShipmillError(message)
 
-    rows = ws.upstream_rows(REPO, tmp_path, None, execute)
+        return read
+
+    w = ws.configured(ws.whole('[agents]\napp_id = 1\n[product]\nrepos = ["o/api"]\n'), tmp_path)
+    rows = ws.upstream_rows(w, failing(no_version(version)))
     assert [(r.state, r.detail) for r in rows] == [("PYPI_WAIT", "waits for PyPI; not read: upstream reports")]
-
-    def broken(cmd: list[str], cwd: Path | None, env: dict[str, str] | None) -> subprocess.CompletedProcess[str]:
-        return proc(cmd, 2, refused(NETWORK))
-
-    assert [r.state for r in ws.upstream_rows(REPO, tmp_path, None, broken)] == ["UPSTREAM_UNREADABLE"]
+    assert [r.state for r in ws.upstream_rows(w, failing(NETWORK))] == ["UPSTREAM_UNREADABLE"]
 
 
 def test_the_intake_and_upstream_scripts_retry_the_pinned_cli_once(version: str, tmp_path: Path) -> None:

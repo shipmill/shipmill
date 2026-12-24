@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from tests import watch_out
 from tests.test_watch_item import BOT, SCRIPT, Host
 
 BEFORE = "2026-12-02T08:59:59Z"
@@ -19,8 +20,8 @@ def watch(host: Host, *flags: str) -> subprocess.CompletedProcess[str]:
     """One run in the checkout, its gh calls logged to host.log"""
     host.log.write_text("", encoding="utf-8")
     cmd = [sys.executable, str(SCRIPT), "o/r", "--repo-dir", str(host.work), "--json", "--no-host"]
-    return subprocess.run(
-        [*cmd, *flags, "--bot-login", BOT], capture_output=True, text=True, env=host.env, cwd=host.work
+    return watch_out.watched(
+        subprocess.run([*cmd, *flags, "--bot-login", BOT], capture_output=True, text=True, env=host.env, cwd=host.work)
     )
 
 

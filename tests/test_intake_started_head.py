@@ -3,9 +3,7 @@
 reads ACCEPTED_INTO and one triage took reads HANDED_OFF"""
 
 import datetime as dt
-import importlib.util
 import json
-import sys
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -14,6 +12,7 @@ import pytest
 
 from shipmill.domain.items import intake_rows, project_rows
 
+from . import watch_out
 from .test_intake_plans import BOT, Fake, ist, open_plan
 from .test_intake_plans_opportunity import AFTER, goal_rows, opened, opp
 from .test_intake_projects import check, head, sub
@@ -27,12 +26,7 @@ STARTED = "project started: hand it to triage's spec gate"
 
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("watch_state_started_head", WATCH)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module  # dataclasses look their module up by name
-    spec.loader.exec_module(module)
-    return module
+    return watch_out
 
 
 def read(

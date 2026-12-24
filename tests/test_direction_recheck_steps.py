@@ -20,7 +20,7 @@ from shipmill.findings import Finding
 from shipmill.gate import parse_findings
 from shipmill.state import intake as intake_module
 
-from . import intake_out
+from . import intake_out, watch_out
 from .test_intake_direction_recheck import GONE, REASON, declined, recheck, serving
 from .test_intake_state import issue, said
 
@@ -50,7 +50,7 @@ def load(name: str, path: Path) -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
-    return load("watch_state_direction_recheck_steps", WATCH)
+    return watch_out
 
 
 @pytest.fixture(scope="module")
