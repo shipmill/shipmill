@@ -7,6 +7,24 @@ bot.
 
 ## [Unreleased]
 
+## [0.400.0] - 2026-12-24
+
+### Changed
+
+- `items show` runs from v2's `commands/` (spec 169, slice 6). Its JSON starts with `ok` and `command`, then holds the item graph as before, and its text is unchanged. An item that can't be read, or an item cache that can't open, now exits 2 instead of 1, and every refusal prints the refusal object on stdout, as each moved command does (#3361)
+- `items show` reads `.github/shipmill.toml` strictly: a retired key such as `[agents] notify` or `remind_hours`, or a config with no `name` or `mode`, is refused by name; `shipmill upgrade` rewrites the retired ones. `claim N --build` and `progress N --holds` still take them (#3361)
+- `shipmill state triage` prints one JSON object when stdout is not a terminal, or with `--json`, instead of a JSON line per issue, and a line per issue on one, or with `--text`: `rows` holds the fields each line had, each null, or false for a flag, where the line left it out; `room` holds the last line of `--wip`, else null; `notes` holds the lines that went to stderr; and `action` says whether a row needs one, as exit 1 does. `--states` prints its table the same way. A refusal is a JSON object with exit 2. `--patch` no longer needs `--json`, and `triage_state.py` loaded as a module holds no names. In a checkout, a `.github/shipmill.toml` or `docs/product.md` that shipmill can't read refuses the read; with the new `--config FILE` that config is checked in the checkout's place, and the watch, the fleet queue, intake and `shipmill status` pass the one they read (spec 169, S-169-19) (#3363)
+- `script retro gather` and `goals report` run on one read, and print JSON when stdout is not a terminal, or lines with `--text`; a failure is JSON on stdout with its refusals, still exit 2. `goals`, `decisions` and `reviews` are always there, null when not asked for; a goal's `grew_most` is null unless it missed a lead-time target, and holds a null `measure` when no stage compares; a decision proposal's `from` and `to` are `before` and `after`. `retro.py gather` is gone: run `shipmill script retro gather` with the same arguments; `retro.py` keeps `findings`, `proposal` and `dedupe` (#3367)
+- `script retro gather --decisions` reads the whole config strictly, as every moved command does: a key a release took out is refused by name until `shipmill upgrade` removes it (#3367)
+- The watch's tiers 1 to 3 (`watch_state.py --tier 1`, `2` and `3`, which the gate runs on each tick) read `.github/shipmill.toml` once and whole, as `shipmill` itself does: a key it doesn't know, `[agents] notify` and `remind_hours` among them, or a missing required key now ends the read with exit 2, naming the key and the fix, where the tier read past it. `shipmill upgrade` drops the two old keys. Every row reads and prints as before (spec 169) (#3372)
+- `decide levels`, `autonomy`, `window`, `roles`, `usage`, `product show` and `product ids` run from `commands/` (spec 169, slice 23). Off a terminal they print one line of JSON with `ok` and `command` first, and text with `--text`; `roles --flags` and `product ids` stay bare text unless `--json` is given. A refusal is a JSON object with `ok: false` on stdout, exit 2, no longer a line on stderr. They load `.github/shipmill.toml` strictly: a removed or deprecated key, or any other break, exits 2 naming the fix, where the first was dropped with a warning; for an old key `shipmill upgrade` lists the edit that removes it; `roles`, `usage` and `product show` (goals or non-goals without `--local`, or a goal with a `serves:` line) need the whole file valid, `name` and `mode` included. `autonomy` and `decide levels` read no `land` level from `[agents] prompt`: run `shipmill upgrade --apply agent-autonomy` to keep it. `product show --json` gives null for a section not asked (#3377)
+- `shipmill review history` prints one JSON object with `ok` and `command` when stdout is not a terminal, or with `--json`; a script that reads its text adds `--text`. The items and their keys are the same. A refusal is an object on stdout, still exit 2. It reads `.github/shipmill.toml` strictly, so a key `shipmill upgrade` removes, such as `[agents] notify` or `remind_hours`, is refused (spec 169, S-169-38) (#3418)
+
+### Fixed
+
+- `script intake`'s goal report names the gather's own reason when it refuses, instead of an empty one (#3367)
+- `state triage`, `state intake`, `script fleet` and `state watch` name why `product show`, `roles` or `window` refused; since those commands moved to `commands/` the reason they printed was empty (#3415)
+
 ## [0.399.0] - 2026-12-24
 
 ### Changed
@@ -5807,7 +5825,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.399.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.400.0...HEAD
+[0.400.0]: https://github.com/shipmill/shipmill/compare/v0.399.0...v0.400.0
 [0.399.0]: https://github.com/shipmill/shipmill/compare/v0.398.0...v0.399.0
 [0.398.0]: https://github.com/shipmill/shipmill/compare/v0.397.1...v0.398.0
 [0.397.1]: https://github.com/shipmill/shipmill/compare/v0.397.0...v0.397.1
