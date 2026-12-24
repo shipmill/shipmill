@@ -11,9 +11,7 @@ from typing import Any
 
 import pytest
 
-from shipmill.cli import main
 from shipmill.commands import script_fleet_queue, state_triage
-from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items.item_rules import STATE_ROWS
 from shipmill.scripts import gh_call
 from shipmill.state import triage
