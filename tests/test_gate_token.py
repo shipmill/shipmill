@@ -77,7 +77,7 @@ __all__ = ["checkout"]  # the fixture, imported for the tests below
 SENTINEL = "sk-ant-oat01-Q7zX9wKp3Lm5Nr8Tv2Yb6Hd4Jf1Gc0Ue"
 PASSED = HookTest(None, None, "self-test: refused")
 LOGGED_IN = '{"loggedIn": true, "authMethod": "oauth_token"}'
-WATCH = Path(__file__).resolve().parents[1] / "src" / "shipmill" / "state" / "watch.py"  # its logic (S-148-7)
+GRAMMAR = Path(__file__).resolve().parents[1] / "src" / "shipmill" / "domain" / "grammar.py"
 
 
 def pieces(secret: str) -> set[str]:
@@ -575,7 +575,7 @@ def test_s035_13_a_dead_session_with_an_auth_failure_names_the_token_fix(checkou
     # status and the watch pass that fix on, as the gate wrote it last on the line
     found = facts(gate=status_gate(job=job(last=lines_[0])))
     assert [r.fix for r in status.report(found).reasons] == [rejected_fix(path)]
-    assert REJECTED_SHAPE in WATCH.read_text(encoding="utf-8")  # watch_state.py's TOKEN_FIX is this shape
+    assert REJECTED_SHAPE in GRAMMAR.read_text(encoding="utf-8")  # the shape the watch reads, TOKEN_REJECTED
 
 
 # S-035-14

@@ -141,14 +141,6 @@ def test_s031_6_the_scripts_read_on_as_before_when_met_or_absent(ws: ModuleType)
     ws.check_requires(with_requires(POLICY, ">=0.57.0"), ws.POLICY, lambda: "1.0.0")
 
 
-def test_s031_6_the_scripts_read_requires_on_python_3_10(ws: ModuleType) -> None:
-    assert ws.requires_value_310(POLICY, ws.POLICY) is None
-    assert ws.requires_value_310(with_requires(POLICY, ">=0.56"), ws.POLICY) == ">=0.56"
-    assert ws.requires_value_310("requires = '>=0.56'\n[agents]\nrequires = 1\n", ws.POLICY) == ">=0.56"
-    with pytest.raises(ws.Refused, match="can't read requires on Python 3.10"):
-        ws.requires_value_310('"requires" = ">=0.56"\n', ws.POLICY)
-
-
 def test_s031_6_the_scripts_compare_the_plugins_version(ws: ModuleType, tmp_path: Path) -> None:
     assert SKILLS.parent / ".claude-plugin" / "plugin.json" == ws.PLUGIN_JSON
     assert ws.plugin_version() == json.loads(ws.PLUGIN_JSON.read_text(encoding="utf-8"))["version"]

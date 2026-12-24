@@ -752,16 +752,12 @@ import argparse
 import contextlib
 import datetime as dt
 import functools
-import hashlib
 import importlib.util
 import io
 import json
 import os
-import plistlib
 import re
-import shlex
 import shutil
-import stat
 import subprocess
 import sys
 import tomllib
@@ -772,9 +768,8 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from types import ModuleType
 from typing import Any
-from xml.parsers.expat import ExpatError
 
-from shipmill import config_marks, item_rules, model, release_marks, script_commands, thread_output
+from shipmill import item_rules, model, release_marks, script_commands, thread_output
 from shipmill.bundle import skills_dir
 
 # the config reader, moved to shipmill.config (#3115), re-exported for this module and its callers
@@ -821,12 +816,25 @@ from shipmill.config import triage_home as triage_home
 from shipmill.config import upgrade_autonomy_toml as upgrade_autonomy_toml
 from shipmill.config import upgrade_level as upgrade_level
 from shipmill.domain import author as author_rules
-from shipmill.domain.gate import watch_expedite, watch_facts, watch_landing, watch_row, watch_tiers
-from shipmill.domain.gate.gate_records import End, Hand
+from shipmill.domain.gate import (
+    watch_expedite,
+    watch_facts,
+    watch_host,
+    watch_landing,
+    watch_operate,
+    watch_plugin,
+    watch_questions,
+    watch_release,
+    watch_row,
+    watch_tiers,
+    watch_waits,
+)
+from shipmill.domain.gate.gate_records import End as End
 from shipmill.domain.gate.start_record import Start, hold_of, parse_start
 
-# tiers 1 to 3's facts and rules, lifted into domain (spec 169, slice 18), re-exported for this module and its callers
+# the rows' rules, lifted into domain (spec 169, slices 18 and 19), re-exported for this module and its callers
 from shipmill.domain.gate.watch_expedite import CLASS_LABELS as CLASS_LABELS
+from shipmill.domain.gate.watch_expedite import CLASS_STATES as CLASS_STATES
 from shipmill.domain.gate.watch_expedite import EXPEDITE_LABEL as EXPEDITE_LABEL
 from shipmill.domain.gate.watch_expedite import FIXED_DATE as FIXED_DATE
 from shipmill.domain.gate.watch_expedite import FIXED_DATE_LABEL as FIXED_DATE_LABEL
@@ -834,6 +842,7 @@ from shipmill.domain.gate.watch_expedite import OPPORTUNITY_LABEL as OPPORTUNITY
 from shipmill.domain.gate.watch_expedite import PLANNED_LABEL as PLANNED_LABEL
 from shipmill.domain.gate.watch_expedite import STANDARD as STANDARD
 from shipmill.domain.gate.watch_expedite import Opportunity as Opportunity
+from shipmill.domain.gate.watch_expedite import class_rows as class_rows
 from shipmill.domain.gate.watch_expedite import classed as classed
 from shipmill.domain.gate.watch_expedite import expedite_marked as expedite_marked
 from shipmill.domain.gate.watch_expedite import listed_numbers as listed_numbers
@@ -846,6 +855,9 @@ from shipmill.domain.gate.watch_facts import Tag as Tag
 from shipmill.domain.gate.watch_facts import WatchRefused
 from shipmill.domain.gate.watch_facts import ago as ago
 from shipmill.domain.gate.watch_facts import parse_time as parse_time
+from shipmill.domain.gate.watch_host import gate_app_rows as gate_app_rows
+from shipmill.domain.gate.watch_host import gate_label as gate_label
+from shipmill.domain.gate.watch_host import loop_row as loop_row
 from shipmill.domain.gate.watch_landing import ASKED as ASKED
 from shipmill.domain.gate.watch_landing import Comments as Comments
 from shipmill.domain.gate.watch_landing import HoldStates as HoldStates
@@ -854,6 +866,38 @@ from shipmill.domain.gate.watch_landing import Queued as Queued
 from shipmill.domain.gate.watch_landing import Window as Window
 from shipmill.domain.gate.watch_landing import asked as asked
 from shipmill.domain.gate.watch_landing import land_rows as land_rows
+from shipmill.domain.gate.watch_operate import PROPOSAL_LABEL as PROPOSAL_LABEL
+from shipmill.domain.gate.watch_operate import PROPOSAL_SEARCH as PROPOSAL_SEARCH
+from shipmill.domain.gate.watch_operate import ActiveRun as ActiveRun
+from shipmill.domain.gate.watch_operate import Current as Current
+from shipmill.domain.gate.watch_operate import Deployment as Deployment
+from shipmill.domain.gate.watch_operate import Job as Job
+from shipmill.domain.gate.watch_operate import Status as Status
+from shipmill.domain.gate.watch_operate import bake_start as bake_start
+from shipmill.domain.gate.watch_operate import current_deployment as current_deployment
+from shipmill.domain.gate.watch_operate import deployments_forbidden_row as deployments_forbidden_row
+from shipmill.domain.gate.watch_operate import operate_idle as operate_idle
+from shipmill.domain.gate.watch_operate import operate_start as operate_start
+from shipmill.domain.gate.watch_operate import postmortem_named as postmortem_named
+from shipmill.domain.gate.watch_operate import postmortem_rows as postmortem_rows
+from shipmill.domain.gate.watch_operate import proposal_issues as proposal_issues
+from shipmill.domain.gate.watch_operate import unhealthy_row as unhealthy_row
+from shipmill.domain.gate.watch_operate import unpromoted_row as unpromoted_row
+from shipmill.domain.gate.watch_plugin import ANSWER_SHOWN as ANSWER_SHOWN
+from shipmill.domain.gate.watch_plugin import USER_UPDATE as USER_UPDATE
+from shipmill.domain.gate.watch_plugin import PathCli as PathCli
+from shipmill.domain.gate.watch_questions import DIRECTION as DIRECTION
+from shipmill.domain.gate.watch_questions import UPGRADE_LABEL as UPGRADE_LABEL
+from shipmill.domain.gate.watch_questions import Direction as Direction
+from shipmill.domain.gate.watch_questions import Upgrades as Upgrades
+from shipmill.domain.gate.watch_questions import declined as declined
+from shipmill.domain.gate.watch_questions import triage_directions as triage_directions
+from shipmill.domain.gate.watch_questions import unread_upgrade as unread_upgrade
+from shipmill.domain.gate.watch_questions import upgrade_id as upgrade_id
+from shipmill.domain.gate.watch_questions import upgrade_open as upgrade_open
+from shipmill.domain.gate.watch_release import PlanFailed as PlanFailed
+from shipmill.domain.gate.watch_release import merged_waits as merged_waits
+from shipmill.domain.gate.watch_release import pypi_wait_row as pypi_wait_row
 from shipmill.domain.gate.watch_row import ACTION as ACTION
 from shipmill.domain.gate.watch_row import AGENT as AGENT
 from shipmill.domain.gate.watch_row import BASE_RED as BASE_RED
@@ -870,9 +914,10 @@ from shipmill.domain.gate.watch_tiers import VETOED as VETOED
 from shipmill.domain.gate.watch_tiers import BaseReading as BaseReading
 from shipmill.domain.gate.watch_tiers import Due as Due
 from shipmill.domain.gate.watch_tiers import hold_rows as hold_rows
+from shipmill.domain.gate.watch_tiers import ordered as ordered
 from shipmill.domain.gate.watch_tiers import skill_fix as skill_fix
 from shipmill.domain.gate.watch_tiers import work_branch_rows as work_branch_rows
-from shipmill.domain.grammar import SUBJECT_KEY
+from shipmill.domain.gate.watch_waits import Subject as Subject
 from shipmill.domain.grammar import WORK_BRANCH as WORK_BRANCH
 from shipmill.domain.items import label_registry
 from shipmill.domain.items.item_text import Ref
@@ -887,12 +932,16 @@ from shipmill.forge.pinned_cli import pinned as pinned
 from shipmill.forge.pinned_cli import unserved as unserved
 from shipmill.forge.watch_reads import COMMENTS_CHUNK as COMMENTS_CHUNK
 from shipmill.forge.watch_reads import ISSUE_LIMIT as ISSUE_LIMIT
+from shipmill.forge.watch_reads import SYMLINK_MODE as SYMLINK_MODE
+from shipmill.forge.watch_reads import DeploymentsForbidden as DeploymentsForbidden
 from shipmill.forge.watch_reads import pypi_json as read_pypi
+from shipmill.forge.watch_reads import shown_command as shown_command
 
 # how this shipmill names itself, moved to shipmill.plugin_pin (#3132), re-exported for this module and its callers
 from shipmill.plugin_pin import PLUGIN_JSON as PLUGIN_JSON
 from shipmill.plugin_pin import PLUGIN_VERSION as PLUGIN_VERSION
 from shipmill.plugin_pin import gh_call_module as gh_call_module
+from shipmill.plugin_pin import gh_writer as gh_writer
 from shipmill.plugin_pin import package_command as package_command
 from shipmill.plugin_pin import plugin_version as plugin_version
 from shipmill.plugin_pin import shipmill_cli as shipmill_cli
@@ -903,7 +952,23 @@ from shipmill.policy.settings import load as load_settings
 from shipmill.policy.table import Invalid
 from shipmill.scripts import precheck
 from shipmill.state import triage
-from shipmill.store.gate_records import HANDED, hand_of
+from shipmill.store import watch_checkout as checkout_reads
+from shipmill.store import watch_host as host_reads
+from shipmill.store.gate_records import HANDED
+from shipmill.store.watch_checkout import gate_home as gate_home
+from shipmill.store.watch_checkout import main_checkout as main_checkout
+from shipmill.store.watch_checkout import operate_caller as operate_caller
+from shipmill.store.watch_checkout import package_name as package_name
+from shipmill.store.watch_host import HOST_PAUSES as HOST_PAUSES
+from shipmill.store.watch_host import LAUNCH_AGENTS as LAUNCH_AGENTS
+from shipmill.store.watch_host import credential_name as credential_name
+from shipmill.store.watch_host import key_file as key_file
+from shipmill.store.watch_host import launchctl_print as launchctl_print
+from shipmill.store.watch_host import own_environments as own_environments
+from shipmill.store.watch_host import path_shipmill as path_shipmill
+from shipmill.store.watch_host import shadow_rows as shadow_rows
+from shipmill.store.watch_host import token_file as token_file
+from shipmill.store.watch_host import token_named as token_named
 
 SKILLS = skills_dir()
 # the scripts the watch's reads name as their commands' programs, from the command table: each
@@ -914,7 +979,6 @@ UPSTREAM_STATE = SKILLS / "github-issue-triage" / "scripts" / "upstream_state.py
 INTAKE_STATE = SKILLS / script_commands.COMMANDS[script_commands.STATE]["intake"]
 
 
-DIRECTION = Path("docs/product.md")  # the product's direction (spec 024), whose goals a plan serves
 # intake_state.py's plan states (spec 028): the ones that make it exit 1, in its order, and the rest
 # PLAN_DONE: spec 097; PLAN_HOLD_MET (a held plan's re-check) and PLAN_HELD, no action: spec 098
 # PLAN_REPLACED (spec 106): an older open plan of a goal, its session closes it for the newer one
@@ -1031,18 +1095,6 @@ STALE_FIX = "close it or say why it still waits on the maintainer"
 POLICY = Path(".github/shipmill.toml")
 # a GitHub login, as a WITH_PERSON line's assignees name them: the row shows nothing else (D-16)
 LOGIN = model.LOGIN  # read whole (fullmatch)
-# The latest release is the marketplace's: the ref its shipmill entry names on the default branch
-MARKETPLACE_FILE = ".claude-plugin/marketplace.json"
-RELEASE_REF = re.compile(r"^v\d+\.\d+\.\d+$")
-READ_MARKETPLACE = [
-    "gh",
-    "api",
-    "-H",
-    "Accept: application/vnd.github.raw+json",
-    f"repos/shipmill/shipmill/contents/{MARKETPLACE_FILE}",
-]
-# an app_id key anywhere in the config, bare or as agents.app_id: only [agents] has one
-APP_ID_KEY = re.compile(r"^\s*(?:[\"']?agents[\"']?\s*\.\s*)?[\"']?app_id[\"']?\s*=", re.MULTILINE)
 
 
 # triage_state.py's logic, for its needs-decision rule (one rule for issues and pull requests) and
@@ -1056,116 +1108,12 @@ ISSUE_ROW: str = item_rules.ISSUES_ROW
 TRIAGE_ACTION = frozenset(r.name for r in item_rules.STATES if r.tier is not None)
 BY_PULL_REQUEST = frozenset(r.name for r in item_rules.STATES if r.tier is not None and r.row != ISSUE_ROW)
 Row = watch_row.made  # the watch's way to make a row; its type is WatchRow
-GATE_SESSION = "shipmill "  # shipmill gate names its sessions "shipmill <owner/repo> ..."
-LAUNCH_AGENTS = Path("Library") / "LaunchAgents"  # the gate jobs' folder, under the home folder
-SHIPMILL_REPO = "shipmill/shipmill"  # where shipmill releases
-PLUGIN = "shipmill@shipmill"  # the Claude Code plugin, in its marketplace
-# the home folder's user skills: one named like a shipmill skill answers a prompt's /<name>
-# in place of the plugin's /shipmill:<name> (#236)
-USER_SKILLS = (Path(".claude/skills"), Path(".agents/skills"))
-PLUGIN_CACHE = Path(".claude/plugins/cache") / PLUGIN.partition("@")[2]  # the plugin's own copies, by version
-GATE_CHECKOUT = Path("tmp/shipmill-gate")  # where shipmill-setup put the gate's checkout before #1156
-# #1156: where shipmill-setup puts it now, under the home folder, as <GATES>/<owner>/<name>:
-# outside the repo, so a cleanup of the repo's tmp/ no longer deletes it
-GATES = Path(".local/share/shipmill/gates")
-# the gate log's decision lines: QUIET, LAUNCH, RUNNING, WAITING, UNCHANGED, HELD,
-# HOOKS_FAILED, CLAUDE_AUTH, SESSION_DEAD, or an error (PYPI_WAIT too, from a release before D-164)
-GATE_DECISION = re.compile(r"^(?:[A-Z][A-Z_]*|error): ")
-# shipmill's spec 113: the UTC time `shipmill gate` starts each of its text lines with
-GATE_STAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00 ")
-SESSION_DEAD = "SESSION_DEAD: "  # the gate's last session ended dead and it starts another (#500)
-AUTH_FIX = "claude auth login"  # shipmill's claude_auth.FIX
-# shipmill's claude_token.rejected_fix: a dead session's fix when the gate uses a token file (spec 035)
-TOKEN_FIX = re.compile(r"the token in (?P<path>.+) was not accepted; run claude setup-token and save it to (?P=path)")
-# shipmill's claude_token.key_rejected_fix: and when it uses an API key file (spec 100, S-100-12)
-KEY_FIX = re.compile(r"the key in (?P<path>.+) was not accepted; create a Console API key and save it to (?P=path)")
-# shipmill's gate.no_github_fix: a dead session's fix when it never reached GitHub (S-095-9)
-NO_GITHUB_WORDS = (
-    "allow gh and uvx shipmill gh in the gate's allowlist and [agents.sandbox], or fix the GitHub token"
-    " its sessions get; its calls are in "
-)
-NO_GITHUB_FIX = re.compile(re.escape(NO_GITHUB_WORDS) + r"\S+\.log")
 READY_LABEL = label_registry.READY  # a pull request a person may merge
-HEALTH_PREFIX = "shipmill health"  # starts the description of every status shipmill operate writes
-OPERATE_SILENT = dt.timedelta(hours=1)  # a scheduled operate runs every 10 minutes
-RELEASE_TAG = re.compile(r"v(\d+)\.(\d+)\.(\d+)(?:(a|b|rc)(\d+))?(?:\.dev(\d+))?")  # shipmill's version.PATTERN
-PRE_RANK = {"a": 1, "b": 2, "rc": 3}
-POSTMORTEMS = "docs/postmortems"  # one file per incident, named in an "Incident: owner/repo#N" line
-SYMLINK_MODE = 0o120000  # a tree entry's git mode for a symlink, whose blob text is its target, not the file
-# "Incident: owner/repo#N", the issue's URL, or "#N" for the repo itself; one per line
-POSTMORTEM_NAMES = re.compile(
-    r"^Incident:[ \t]*(?:https://github\.com/([\w.-]+/[\w.-]+)/issues/(\d+)|([\w.-]+/[\w.-]+)?#(\d+))[ \t]*$",
-    re.MULTILINE,
-)
-POSTMORTEM_REASONS = {None, "", "COMPLETED"}  # closed as done; "" or None on issues closed before GitHub kept a reason
-PROPOSAL_LABEL = "shipmill-proposal"  # shipmill's github.PROPOSAL_LABEL
-PROPOSAL_SEARCH = 'in:title "Ready to"'  # proposals opened before the label; the marker in the body decides
-ENV_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")  # shipmill's environments._NAME
-# a config upgrade's issue (spec 014): triage_state.py's label and upgrade pair, one definition
-# for the watch and for the trust filter that lets the release workflow's in (D-30)
-UPGRADE_LABEL: str = item_rules.UPGRADE_LABEL
-UPGRADE_LATER_LABEL = "shipmill-upgrade-later"  # shipmill's github.UPGRADE_LATER_LABEL: answered "not now"
-UPGRADE_BRANCH = "shipmill/upgrade-"  # an upgrade pull request's head: this and the upgrade's id
 # shipmill's question for a missing direction (spec 034): triage_state.py's label and rule
 # (direction_issue), one definition for the watch and for triage
 DIRECTION_LABEL: str = TRIAGE.DIRECTION_LABEL
-DIRECTION_BRANCH = "shipmill/direction"  # the head of the pull request adding docs/product.md
-# a refused direction is the maintainer's to repair (D-34): the fix names the check, nothing else
-DIRECTION_REPAIR = f"fix {DIRECTION.as_posix()}, then run shipmill product check"
 # git cat-file -e's error for a path its ref lacks (LC_ALL=C); any other failure is a failure
 GIT_ABSENT = re.compile(r"^fatal: path '[^']*' (?:does not exist|exists on disk, but not) in '")
-OPERATE_USES = re.compile(
-    r"^\s*(?:-\s*)?uses:\s*[\"']?(?:[\w.-]+/[\w.-]+/\.github/workflows/operate\.ya?ml@|\./\.github/workflows/operate\.ya?ml)",
-    re.MULTILINE,
-)
-
-
-def marketplace_release(text: str) -> str:
-    """The latest release's tag: the ref of the marketplace entry named shipmill, from the text
-    of shipmill/shipmill's .claude-plugin/marketplace.json. An entry whose source isn't a
-    github object with a ref vX.Y.Z is refused, naming the file and the entry (S-031-2)"""
-    where = f"{SHIPMILL_REPO}:{MARKETPLACE_FILE}"
-    name = PLUGIN.partition("@")[0]
-    try:
-        data = json.loads(text)
-    except json.JSONDecodeError as exc:
-        raise Refused(f"error: {where} is not JSON: {exc}") from None
-    plugins = data.get("plugins") if isinstance(data, dict) else None
-    if not isinstance(plugins, list):
-        raise Refused(f"error: {where} has no plugins list")
-    found = [p for p in plugins if isinstance(p, dict) and p.get("name") == name]
-    if len(found) != 1:
-        raise Refused(f"error: {where} lists the plugin {name!r} {len(found)} times, want exactly 1")
-    source = found[0].get("source")
-    ref = source.get("ref") if isinstance(source, dict) and source.get("source") == "github" else None
-    if not isinstance(ref, str) or not RELEASE_REF.match(ref):
-        raise Refused(
-            f"error: {where}: the plugins entry {name!r} has source {json.dumps(source)},"
-            ' not {"source": "github", "repo": ..., "ref": "vX.Y.Z"}'
-        )
-    return ref
-
-
-@dataclass(frozen=True)
-class ActiveRun:
-    """A workflow run of any workflow, as the RUNS_ACTIVE row shows it"""
-
-    workflow: str
-    status: str
-    event: str
-    branch: str
-    created: dt.datetime
-    url: str
-    id: int
-
-
-@dataclass(frozen=True)
-class Job:
-    """A job of an active run, as its RUNS_ACTIVE row names it (#1014)"""
-
-    name: str
-    status: str
-    started: dt.datetime | None
 
 
 gh_call = gh_call_module()
@@ -1266,53 +1214,6 @@ def checked(cmd: list[str], proc: subprocess.CompletedProcess[str]) -> str:
     return proc.stdout
 
 
-SHOWN_LIMIT = 200  # characters of a failed command an error line shows, its endpoint always whole
-GH_VALUES = (*GH_FIELDS, "-H", "--header")  # gh flags whose value a body or a header carries
-
-
-def shown_command(cmd: Sequence[str]) -> str:
-    """#853: a failed command as its error line names it, shlex-joined, so a gh api read names
-    its endpoint. A gh field's or header's value is left out (`-f query=...`, `-H Accept:...`),
-    since a request body or a header can carry a token; past SHOWN_LIMIT characters the words
-    after the endpoint (gh api's first positional word, else the third word) are cut, a whole
-    word at a time, and the line ends `...`"""
-    words = [shlex.quote(w) for w in (hidden_values(cmd) if list(cmd[:1]) == ["gh"] else list(cmd))]
-    endpoint = min(2, len(words) - 1)
-    if list(cmd[:1]) == ["gh"] and list(cmd[1:2]) == ["api"]:
-        at = 2
-        while at < len(cmd) and cmd[at].startswith("-"):
-            at += 2 if cmd[at] in (*GH_VALUES, "-X", "--method", "-q", "--jq", "-t", "--template") else 1
-        endpoint = min(at, len(words) - 1)
-    kept = words[: endpoint + 1]
-    for word in words[endpoint + 1 :]:
-        if len(" ".join([*kept, word])) > SHOWN_LIMIT:
-            return f"{' '.join(kept)} ..."
-        kept.append(word)
-    return " ".join(kept)
-
-
-def hidden_values(cmd: Sequence[str]) -> list[str]:
-    """A gh command's words with each field's and header's value replaced by `...`, keeping a
-    field's key and a header's name"""
-
-    def hide(value: str) -> str:
-        # kept up to the first `=` or `:`, whichever comes first: a header's value may hold an `=`
-        cuts = [at for at in (value.find("="), value.find(":")) if at >= 0]
-        return f"{value[: min(cuts) + 1]}..." if cuts else "..."
-
-    words: list[str] = []
-    for at, word in enumerate(cmd):
-        if at and cmd[at - 1] in GH_VALUES:
-            words.append(hide(word))
-        elif word.startswith("--") and word.partition("=")[0] in GH_VALUES and "=" in word:
-            words.append(f"{word.partition('=')[0]}={hide(word.partition('=')[2])}")
-        elif word[:2] in ("-f", "-F", "-H") and len(word) > 2:
-            words.append(word[:2] + hide(word[2:]))
-        else:
-            words.append(word)
-    return words
-
-
 class PypiWait(Exception):
     """The pinned shipmill isn't on PyPI as uv sees it, even with its index refreshed (#597)"""
 
@@ -1331,34 +1232,7 @@ def pinned_run(cmd: list[str], execute: Callable[[list[str]], subprocess.Complet
     return checked(cmd, proc)
 
 
-def pypi_wait_row(version: str, what: str) -> WatchRow:
-    """PYPI_WAIT: the reads the pinned CLI owed this pass, in place of their rows (#597). Report
-    only, never an agent's: the next pass reads them once PyPI serves the release. The fix is
-    doctor's and status's for a version PyPI doesn't serve, the release's publish.yml run"""
-    tag = f"v{version}"
-    fix = (
-        f"check the publish.yml run for {tag}: gh run list --repo {SHIPMILL_REPO} --workflow publish.yml;"
-        f" if none passed, publish it: gh workflow run publish.yml --repo {SHIPMILL_REPO} -f tag={tag}"
-    )
-    return Row("PYPI_WAIT", f"shipmill=={version}", f"waits for PyPI; not read: {what}", fix)
-
-
-def merged_waits(rows: list[WatchRow]) -> list[WatchRow]:
-    """The rows with one PYPI_WAIT row per version, where its first stood, naming every read"""
-    waits: dict[str, list[str]] = {}
-    for row in rows:
-        if row.state == "PYPI_WAIT":
-            waits.setdefault(row.subject, []).append(row.detail.partition("; not read: ")[2])
-    merged = []
-    for row in rows:
-        if row.state != "PYPI_WAIT":
-            merged.append(row)
-        elif row.subject in waits:
-            merged.append(pypi_wait_row(row.subject.partition("==")[2], ", ".join(waits.pop(row.subject))))
-    return merged
-
-
-# -- the lifted rules and reads, as this module's callers name them (spec 169, slice 18) ---------
+# -- the lifted rules and reads, as this module's callers name them (spec 169, slices 18 and 19) ---------
 
 
 def refusing[**P, R](rule: Callable[P, R]) -> Callable[P, R]:
@@ -1448,6 +1322,319 @@ def open_hold(
     return watch_landing.open_hold(comments, repo, number, hold_states or held_on_states, bot_login=bot_login)
 
 
+def stopping[**P, R](read: Callable[P, R]) -> Callable[P, R]:
+    """read with its WatchRefused as a failed command stops the watch: `error: <message>` on stderr, exit 2"""
+
+    @functools.wraps(read)
+    def stopped(*args: P.args, **kwargs: P.kwargs) -> R:
+        try:
+            return read(*args, **kwargs)
+        except WatchRefused as exc:
+            sys.stderr.write(f"error: {exc}\n")
+            raise SystemExit(2) from exc
+
+    return stopped
+
+
+# -- what the release code answers, and what runs
+
+
+marketplace_release = refusing(watch_release.marketplace_release)
+active_rows = refusing(watch_operate.active_rows)
+settings_rows = refusing(watch_operate.settings_rows)
+
+
+def plan_failed_row(failed: PlanFailed, workflow: str, repo_dir: Path, branch: str, tool: str | None) -> WatchRow:
+    """watch_release.plan_failed_row, the shipmill it ran this plugin's pin or --tool's"""
+    return watch_release.plan_failed_row(failed, workflow, repo_dir, branch, shipmill_cli(tool))
+
+
+def milestone_rows(text: str) -> list[WatchRow]:
+    """watch_release.milestone_rows, its warning written to stderr"""
+    rows, warning = refusing(watch_release.milestone_rows)(text)
+    if warning is not None:
+        sys.stderr.write(f"warning: {warning}\n")
+    return rows
+
+
+def proposal_rows(issues: list[Issue], caller: str, held: bool, repo: str) -> list[WatchRow]:
+    """watch_operate.proposal_rows, a proposal's pairs read as shipmill operate reads them"""
+    return watch_operate.proposal_rows(issues, caller, held, repo, release_marks.proposal)
+
+
+def latest_release(execute: Callable[[list[str]], str] = run) -> str:
+    return refusing(watch_reads.latest_release)(execute)
+
+
+def fetch_deployments(repo: str, environment: str) -> list[Deployment]:
+    return watch_reads.fetch_deployments(capture, checked, repo, environment)
+
+
+def fetch_statuses(repo: str, deployment: int) -> list[Status]:
+    return watch_reads.fetch_statuses(capture, checked, repo, deployment)
+
+
+def fetch_active(repo: str) -> list[ActiveRun]:
+    return watch_reads.fetch_active(run, repo)
+
+
+def fetch_jobs(
+    repo: str, run_id: int, execute: Callable[[list[str]], subprocess.CompletedProcess[str]] = capture
+) -> list[Job] | None:
+    return refusing(watch_reads.fetch_jobs)(execute, checked, repo, run_id)
+
+
+def postmortem_texts(repo: str, branch: str, read: Callable[[list[str]], str] = run) -> list[str]:
+    """watch_reads.postmortem_texts; a branch GitHub doesn't have stops the watch as a failed command does"""
+    try:
+        return refusing(watch_reads.postmortem_texts)(read, repo, branch)
+    except watch_reads.NoBranch as exc:
+        sys.stderr.write(f"error: {exc}\n")
+        raise SystemExit(2) from exc
+
+
+# -- shipmill's own questions
+
+
+def upgrade_rows(
+    issues: list[Issue],
+    level: str,
+    held: bool,
+    comments_of: Callable[[int], Comments],
+    declined_of: Callable[[str], list[int]],
+    repo: str,
+    bot_login: str | None = None,
+) -> Upgrades:
+    """watch_questions.upgrade_rows, a waiting question told by the triage read's rule"""
+    return watch_questions.upgrade_rows(
+        issues, level, held, comments_of, declined_of, repo, bot_login, TRIAGE.waits_on_decision
+    )
+
+
+def is_direction(issue: dict[str, Any], bot_login: str | None = None) -> bool:
+    """watch_questions.is_direction, the question told by the triage read's rule"""
+    return watch_questions.is_direction(issue, bot_login, TRIAGE.direction_issue)
+
+
+def direction_numbers(found: list[dict[str, Any]], bot_login: str | None = None) -> frozenset[int]:
+    return watch_questions.direction_numbers(found, bot_login, TRIAGE.direction_issue)
+
+
+def direction_rows(
+    repo: str,
+    branch: str,
+    present: bool,
+    problems: Callable[[], list[str]],
+    found: Callable[[], list[dict[str, Any]]],
+    prs: Callable[[], list[dict[str, Any]]],
+    comments_of: Callable[[int], Comments],
+    bot_login: str | None,
+    reopened_of: Callable[[int], dt.datetime | None],
+) -> Direction:
+    """watch_questions.direction_rows, the question and its answer told by the triage read's rules"""
+    return watch_questions.direction_rows(
+        repo,
+        branch,
+        present,
+        problems,
+        found,
+        prs,
+        comments_of,
+        bot_login,
+        reopened_of,
+        TRIAGE.waits_on_decision,
+        TRIAGE.direction_issue,
+    )
+
+
+def direction_found(repo: str, read: Callable[[list[str]], str] = run) -> list[dict[str, Any]]:
+    return watch_reads.direction_found(read, repo)
+
+
+def direction_prs(repo: str, read: Callable[[list[str]], str] = run) -> list[dict[str, Any]]:
+    return watch_reads.direction_prs(read, repo)
+
+
+def direction_reopened(repo: str, number: int, read: Callable[[list[str]], str] = run) -> dt.datetime | None:
+    return watch_reads.direction_reopened(read, repo, number)
+
+
+def declined_prs(repo: str, name: str) -> list[int]:
+    return watch_reads.declined_prs(run, repo, name)
+
+
+# -- this host, its checkouts and its gate
+
+
+session_rows = refusing(watch_host.session_rows)
+hands_of = refusing(host_reads.hands_of)
+launch_record = refusing(host_reads.launch_record)
+pauses_folder = refusing(host_reads.pauses_folder)
+gate_environ = refusing(host_reads.gate_environ)
+called_bot = refusing(checkout_reads.called_bot)
+
+
+def home_folder(home: Path | None) -> Path:
+    """home, else this process's home folder: what a watch given no home of its own reads (#3136)"""
+    return Path.home() if home is None else home
+
+
+def gate_plist(repo: str, home: Path | None = None) -> dict[str, object] | None:
+    """host_reads.gate_plist, under home (default: the home folder)"""
+    return refusing(host_reads.gate_plist)(repo, home_folder(home))
+
+
+def dead_rows(label: str, log: str | None, log_path: str | None) -> list[WatchRow]:
+    """watch_host.dead_rows, for this process's user"""
+    return watch_host.dead_rows(label, log, log_path, os.getuid())
+
+
+def relaunch_fix(repo: str, job: dict[str, object], args: list[str]) -> str:
+    """watch_host.relaunch_fix, written with this plugin's pinned shipmill"""
+    return watch_host.relaunch_fix(repo, job, args, shipmill_cli())
+
+
+def checkout_missing_rows(
+    agents: Path, platform: str, uid: int, printed: Callable[[str], str | None]
+) -> list[WatchRow]:
+    """host_reads.checkout_missing_rows, a fix written with this plugin's pinned shipmill"""
+    return refusing(host_reads.checkout_missing_rows)(agents, platform, uid, printed, shipmill_cli)
+
+
+def project_folder(folder: Path) -> Path:
+    return stopping(checkout_reads.project_folder)(folder, gh_call.environ())
+
+
+def plugin_folders(repo_dir: Path, workdir: Path | None, outside: Path | None = None) -> tuple[list[Path], list[Path]]:
+    return stopping(checkout_reads.plugin_folders)(repo_dir, workdir, outside, gh_call.environ())
+
+
+def repo_worktrees(folder: Path) -> list[Path]:
+    return stopping(checkout_reads.repo_worktrees)(folder, gh_call.environ())
+
+
+def repo_folders(folders: Sequence[Path], gates: Sequence[Path]) -> list[Path]:
+    return stopping(checkout_reads.repo_folders)(folders, gates, gh_call.environ())
+
+
+def gate_folder(repo_dir: Path, workdir: str | None, outside: Path | None = None) -> Path:
+    return stopping(checkout_reads.gate_folder)(repo_dir, workdir, outside, gh_call.environ())
+
+
+def gate_state(folder: Path) -> Path | None:
+    return refusing(checkout_reads.gate_state)(folder, gh_call.environ())
+
+
+# -- what the gate waits for
+
+
+def ended_subjects(path: Path) -> list[int]:
+    """watch_waits.ended_subjects of handed.json's hands"""
+    return watch_waits.ended_subjects(hands_of(path))
+
+
+def subject_answer(cmd: list[str]) -> str:
+    """watch_reads.subject_answer, run as the watch runs a command"""
+    return watch_reads.subject_answer(capture, checked, cmd)
+
+
+def subject_reads(
+    repo: str, numbers: Sequence[int], read: Callable[[list[str]], str] = subject_answer
+) -> dict[int, Subject]:
+    return refusing(watch_reads.subject_reads)(read, repo, numbers)
+
+
+def idle_rows(
+    path: Path, now: dt.datetime, idle_days: int = 0, *, reads: Mapping[int, Subject] | None = None
+) -> list[WatchRow]:
+    """watch_waits.idle_rows of handed.json's hands"""
+    return watch_waits.idle_rows(hands_of(path), now, idle_days, reads or {})
+
+
+def paused_rows(
+    pauses: Path, token: Path, retry: int, now: dt.datetime, named: bool = False, key: bool = False
+) -> list[WatchRow]:
+    """watch_waits.paused_rows for the credential of the token file, its pause read in pauses; none for a
+    file the gate refuses, which stops it before it reads a pause"""
+    credential = credential_name(token, named, key)
+    if credential is None:
+        return []
+    found = refusing(host_reads.pause_record)(pauses / f"{credential}.json")
+    return watch_waits.paused_rows(credential, found, token, retry, now, key=key)
+
+
+def host_paused_rows(folder: Path) -> list[WatchRow]:
+    """watch_waits.host_paused_rows of the host's pauses in folder"""
+    return watch_waits.host_paused_rows(refusing(host_reads.host_pauses)(folder))
+
+
+def retry_rows(path: Path, record: Path, now: dt.datetime) -> list[WatchRow]:
+    """watch_waits.retry_rows of handed.json's hands, with gate.json's last launch"""
+    if not path.is_file():
+        return []
+    return watch_waits.retry_rows(hands_of(path), launch_record(record), now)
+
+
+def no_github_rows(path: Path, record: Path) -> list[WatchRow]:
+    """watch_waits.no_github_rows of handed.json's hands, with gate.json's last launch"""
+    last = launch_record(record)
+    return watch_waits.no_github_rows(hands_of(path), last, path.parent)
+
+
+# -- the plugin's installs
+
+
+def plugin_rows(
+    plugins: object,
+    marketplaces: object,
+    latest: str,
+    folders: list[Path],
+    gates: list[Path] | None = None,
+    session: Path | None = None,
+    cli: Callable[[], PathCli | None] | None = None,
+    counted: Sequence[Path] | None = None,
+) -> list[WatchRow]:
+    """watch_plugin.plugin_rows on this host's folders, a fix written with this plugin's pinned shipmill;
+    cli is the person's shipmill on PATH"""
+    return refusing(watch_plugin.plugin_rows)(
+        plugins,
+        marketplaces,
+        latest,
+        folders,
+        gates,
+        session,
+        cli,
+        counted,
+        is_dir=Path.is_dir,
+        resolve=Path.resolve,
+        pinned_cli=shipmill_cli,
+    )
+
+
+path_cli_row = refusing(watch_plugin.path_cli_row)
+
+
+def answer_version(program: Path, timeout: float = host_reads.VERSION_TIMEOUT) -> subprocess.CompletedProcess[str]:
+    """host_reads.answer_version, given the place's PATH"""
+    return host_reads.answer_version(program, gh_call.environ().get("PATH", ""), timeout)
+
+
+def path_cli(
+    path: str | None = None,
+    environments: Sequence[Path] | None = None,
+    execute: Callable[[Path], subprocess.CompletedProcess[str]] = answer_version,
+) -> PathCli | None:
+    """host_reads.path_cli on path (default: the place's PATH), outside the environments running the
+    check (default: this process's)"""
+    searched = gh_call.environ().get("PATH", "") if path is None else path
+    return host_reads.path_cli(searched, own_environments() if environments is None else environments, execute)
+
+
+def skill_names() -> list[str]:
+    """host_reads.skill_names of the skills this shipmill ships"""
+    return host_reads.skill_names(SKILLS)
+
+
 # -- release bot ---------------------------------------------------------------------------
 
 
@@ -1487,20 +1674,6 @@ def bot_workflow(repo_dir: Path, given: Path | None = None) -> tuple[str, bool] 
     return None if policy is None else called_bot(repo_dir, policy, lambda: releases_off(repo_dir, policy))
 
 
-def called_bot(repo_dir: Path, policy: Path, off: Callable[[], bool]) -> tuple[str, bool] | None:
-    """bot_workflow's answer for a repo with a config, whose mode is read, with off, only when no
-    release workflow is there"""
-    workflows = repo_dir / ".github" / "workflows"
-    caller = workflows / "release.yml"
-    if caller.is_file() and re.search(r"shipmill|release-lanes|\./\.github/workflows/prepare\.yml", caller.read_text()):
-        return "release.yml", True
-    if (workflows / "release-bot.yml").is_file():
-        return "release-bot.yml", False
-    if off():
-        return None
-    raise Refused(f"error: {policy} exists but neither release.yml nor release-bot.yml calls a bot")
-
-
 def releases_off(repo_dir: Path, policy: Path) -> bool:
     """Whether the config's top-level mode is "off", read as shipmill reads it, with tomllib"""
     text = (repo_dir / policy).read_text(encoding="utf-8")
@@ -1508,11 +1681,6 @@ def releases_off(repo_dir: Path, policy: Path) -> bool:
         return tomllib.loads(text).get("mode") == "off"
     except tomllib.TOMLDecodeError as exc:
         raise Refused(f"error: {policy}: {exc}") from None
-
-
-class PlanFailed(Exception):
-    """`shipmill plan` itself refused the default branch: its last stderr line, its `shipmill: `
-    error"""
 
 
 Spawn = Callable[[list[str], Path | None, dict[str, str] | None], subprocess.CompletedProcess[str]]
@@ -1555,14 +1723,6 @@ def planned_release(
     return Due(str(decision["reason"]), lane)
 
 
-def plan_failed_row(failed: PlanFailed, workflow: str, repo_dir: Path, branch: str, tool: str | None) -> WatchRow:
-    """The plan's failure as the bot's row: its error line, and the same plan run in the
-    checkout, which shows the error once the checkout is at origin's default branch"""
-    checkout = shlex.quote(str(repo_dir))
-    plan = f"{shlex.join(shipmill_cli(tool))} --repo {checkout} plan --event schedule --dry-run"
-    return Row("BOT_PLAN_FAILED", workflow, f"shipmill plan failed: {failed}", f"on an up-to-date {branch}: {plan}")
-
-
 def bot_plan(
     repo: str, repo_dir: Path, policy: Path, branch: str, tool: str | None, workflow: str, execute: Spawn = spawn
 ) -> tuple[Due | None, list[WatchRow]]:
@@ -1596,59 +1756,6 @@ def milestone_lanes(text: str, policy: Path) -> bool:
     return found
 
 
-MILESTONE_STATES = ("MILESTONE_WAITING", "MILESTONE_OVERTAKEN", "MILESTONE_RELEASED", "MILESTONE_MISSING")
-
-
-def milestone_rows(text: str) -> list[WatchRow]:
-    """`shipmill milestones --json`'s rows (#475, spec 022): MILESTONE_WAITING, report only,
-    and MILESTONE_OVERTAKEN, an action whose fix is the rename; spec 068's MILESTONE_RELEASED,
-    an action whose fix is the close, and MILESTONE_MISSING, reported with the create, the
-    maintainer's (D-32). Anything else it prints stops
-    the watch (exit 2); a read the planner failed goes to stderr as a warning, with no row,
-    since the release's own plan reports its errors as BOT_PLAN_FAILED"""
-    try:
-        report = json.loads(text)
-    except json.JSONDecodeError as exc:
-        raise Refused(f"error: shipmill milestones --json printed no JSON: {exc}") from None
-    if not isinstance(report, dict) or not {"milestones", "error"} <= set(report):
-        raise Refused(f"error: shipmill milestones --json printed {text[:200]!r}, not milestones and an error")
-    found, error = report["milestones"], report["error"]
-    if not isinstance(found, list) or not (error is None or isinstance(error, str) and error):
-        raise Refused(f"error: shipmill milestones --json printed {text[:200]!r}, not milestones and an error")
-    if error is not None and found:
-        raise Refused(f"error: shipmill milestones --json printed rows and an error: {text[:200]!r}")
-    if error is not None:
-        sys.stderr.write(f"warning: shipmill milestones: not read: {' '.join(error.split())}\n")
-    rows = []
-    for item in found:
-        if not isinstance(item, dict) or not milestone_item(item):
-            raise Refused(f"error: shipmill milestones --json printed a malformed row: {item!r}")
-        rows.append(Row(item["state"], item["milestone"], item["detail"], item["fix"]))
-    return rows
-
-
-def milestone_item(item: dict[str, Any]) -> bool:
-    """A well-formed row: a waiting one names no number, version, or fix; an overtaken one its
-    milestone's number, the version next, and the rename; a released one its number and the
-    close, no version; a missing one no number, and the version next, its subject, and the
-    create"""
-    texts = all(isinstance(item.get(k), str) and item[k] for k in ("milestone", "detail"))
-    state = item.get("state")
-    if not texts or state not in MILESTONE_STATES:
-        return False
-    if state == "MILESTONE_WAITING":
-        return all(item.get(k) is None for k in ("number", "next", "fix"))
-    number = item.get("number")
-    numbered = isinstance(number, int) and not isinstance(number, bool) and number > 0
-    fixed = isinstance(item.get("fix"), str) and bool(item["fix"])
-    following = isinstance(item.get("next"), str) and bool(item["next"])
-    if state == "MILESTONE_RELEASED":
-        return numbered and fixed and item.get("next") is None
-    if state == "MILESTONE_MISSING":
-        return number is None and fixed and following and item["next"] == item["milestone"]
-    return numbered and fixed and following
-
-
 def milestones(
     repo_dir: Path, policy: Path, tool: str | None, execute: Callable[[list[str]], str] = pinned_run
 ) -> list[WatchRow]:
@@ -1667,48 +1774,8 @@ def milestones(
 # -- releases ------------------------------------------------------------------------------
 
 
-def package_name(repo_dir: Path) -> str | None:
-    pyproject = repo_dir / "pyproject.toml"
-    if not pyproject.is_file():
-        return None
-    project = re.search(r"^\[project\]\s*$(.*?)(?=^\[|\Z)", pyproject.read_text(), re.MULTILINE | re.DOTALL)
-    name = re.search(r'^name\s*=\s*"([^"]+)"', project.group(1), re.MULTILINE) if project else None
-    return name.group(1) if name else None
-
-
 def on_pypi(path: str) -> bool:
     return pypi_json(path) is not None
-
-
-# -- holds and operations ------------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class Deployment:
-    id: int
-    ref: str  # a release tag, as shipmill dispatches deploys on the tag
-    sha: str
-    created: dt.datetime
-
-
-@dataclass(frozen=True)
-class Status:
-    id: int
-    state: str
-    description: str
-    created: dt.datetime
-
-
-@dataclass(frozen=True)
-class Current:
-    """An environment's newest deployment that reached success, with its statuses oldest first"""
-
-    deployment: Deployment
-    statuses: tuple[Status, ...]
-
-    @property
-    def tag(self) -> str:
-        return self.deployment.ref.removeprefix("refs/tags/")
 
 
 # -- requires (spec 031): the oldest shipmill the config is written for, checked against the
@@ -1741,18 +1808,6 @@ def requires_value(text: str, policy: Path) -> object:
     except tomllib.TOMLDecodeError as exc:
         raise Refused(f"error: {policy}: {exc}") from None
     return raw.get(REQUIRES_KEY)
-
-
-def requires_value_310(text: str, policy: Path) -> str | None:
-    """requires on Python 3.10: one plain string line before the first table, or refused"""
-    top = toml_tables(text).get("", "")
-    lines = [line for line in top.splitlines() if re.match(rf"^\s*[\"']?{REQUIRES_KEY}[\"']?\s*=", line)]
-    if not lines:
-        return None
-    found = re.match(rf"^\s*{REQUIRES_KEY}\s*=\s*(?:\"([^\"]*)\"|'([^']*)')\s*(?:#.*)?$", lines[0])
-    if found is None or len(lines) > 1:
-        raise Refused(f'error: {policy}: can\'t read {REQUIRES_KEY} on Python 3.10: write it as requires = ">=X.Y"')
-    return found.group(1) if found.group(1) is not None else found.group(2)
 
 
 def landing_branch(text: str | None, policy: Path, default: str) -> str:
@@ -1822,253 +1877,7 @@ def check_requires(text: str, policy: Path, version: Callable[[], str] = plugin_
         raise Refused(requires_unmet(">=" + ".".join(str(n) for n in parts), have))
 
 
-def upgrade_autonomy_310(text: str, policy: Path) -> str:
-    """[autonomy] upgrade, a plain string key of a plain [autonomy] table, or propose"""
-    found = autonomy_string_310(text, policy, "upgrade")
-    return upgrade_level("propose" if found is None else found, policy)
-
-
-def agent_levels_310(text: str, policy: Path) -> tuple[AgentLevel, ...]:
-    """[autonomy] triage, fix, and land, each a plain string key of a plain [autonomy] table,
-    with the legacy reading of [agents] prompt (S-040-6): a triage, fix, or land key in any
-    form ends it"""
-    found: dict[str, object] = {}
-    for stage in AGENT_STAGES:
-        value = autonomy_string_310(text, policy, stage)
-        if value is not None:
-            found[stage] = value
-    stages = "|".join(AGENT_STAGES)
-    body = toml_tables(text).get("autonomy", "")
-    sets_stage = re.search(rf"^\s*[\"']?(?:{stages})[\"']?\s*[.=]", body, re.MULTILINE) is not None
-    table = agents_table_310(text, policy)
-    prompt = table.get("prompt") if table is not None else None
-    said = json.loads(prompt) if prompt is not None and prompt.startswith('"') else None
-    return agent_levels(found, sets_stage, said, policy)
-
-
-def land_autonomy_310(text: str, policy: Path) -> str:
-    """[autonomy] land on Python 3.10, as agent_levels_310 reads it"""
-    return agent_levels_310(text, policy)[-1].configured
-
-
-# -- the Python 3.10 fallback: no tomllib, so the plain forms are read with regexes, and any
-# other form is refused rather than misread. This module runs on 3.14 alone and calls none of it
-# (spec 148); it stays for the scripts and modules that still read the config through it (pr_gate.py,
-# shipmill.state.setup), until they move
-
-
-AGENTS_HEADER = re.compile(r"^\s*\[+\s*[\"']?agents\b")  # a line that opens an [agents] header, well formed or not
-
-
-def operate_caller(repo_dir: Path) -> tuple[str, bool] | None:
-    """The workflow that calls shipmill's operate.yml and whether it runs on a schedule, or None"""
-    workflows = repo_dir / ".github" / "workflows"
-    if not workflows.is_dir():
-        return None
-    for path in sorted([*workflows.glob("*.yml"), *workflows.glob("*.yaml")]):
-        text = path.read_text()
-        if OPERATE_USES.search(text):
-            return path.name, re.search(r"^\s*schedule:", text, re.MULTILINE) is not None
-    return None
-
-
-def current_deployment(deployments: list[Deployment], statuses_of: Callable[[int], list[Status]]) -> Current | None:
-    """The newest of the deployments, newest first, that reached success, as shipmill operate reads it"""
-    for deployment in deployments:
-        statuses = tuple(statuses_of(deployment.id))
-        if any(s.state == "success" for s in statuses):
-            return Current(deployment, statuses)
-    return None
-
-
-def operate_idle(caller: tuple[str, bool] | None, runs: list[Run], now: dt.datetime) -> str | None:
-    """Why no shipmill operate runs on a schedule, or None while one does"""
-    if caller is None:
-        return "no workflow calls shipmill's operate.yml"
-    name, scheduled = caller
-    if not scheduled:
-        return f"{name} has no schedule"
-    if not runs:
-        return f"{name} has never run"
-    if now - runs[0].created >= OPERATE_SILENT:
-        return f"{name} last ran {ago(now - runs[0].created)} ago"
-    return None
-
-
-def unhealthy_row(env: str, current: Current | None, now: dt.datetime) -> WatchRow | None:
-    ours = [s for s in current.statuses if s.description.startswith(HEALTH_PREFIX)] if current else []
-    if current is None or not ours or ours[-1].state != "failure":
-        return None
-    why = ours[-1].description[len(HEALTH_PREFIX) :].lstrip(": ")
-    fix = f"operate rolls {env} back after [operate] rollback_after failures; check its health check if it persists"
-    return Row("UNHEALTHY", env, f"{current.tag}: {why}, since {ago(now - ours[-1].created)} ago", fix)
-
-
-def proposal_issues(labelled: list[Issue], search: Callable[[], list[Issue]]) -> list[Issue]:
-    """The open proposals: by their label, and always by the title search too, for one opened
-    before the label (shipmill labels each on its next update), one issue once by number"""
-    seen = {i.number for i in labelled}
-    return labelled + [i for i in search() if i.number not in seen]
-
-
-def proposal_rows(issues: list[Issue], caller: str, held: bool, repo: str) -> list[WatchRow]:
-    """The open proposal issues shipmill operate opens for a deploy that waits on approval,
-    read from the `propose deploy=` and `tag` pairs their bodies open with (spec 160); the fix is
-    the detail's approve command, naming the repo. The environment comes from the issue's body,
-    which anyone can write on an issue the title search finds, so a name no environment can have
-    never reaches the fix (D-16)"""
-    rows = []
-    for issue in issues:
-        found = release_marks.proposal(issue.body)
-        if found is None or found.deploy is None:
-            continue
-        env = found.deploy
-        approve = f"gh workflow run {caller} -f approve={env} -f dry-run=false"
-        first = f"close the {HOLD_LABEL} issues, then " if held else ""
-        detail = f"#{issue.number} {found.tag.text if found.tag else issue.title}: {first}{approve}"
-        if ENV_NAME.fullmatch(env):
-            fix = f"{first}gh workflow run {caller} -R {repo} -f approve={env} -f dry-run=false"
-        else:
-            n = issue.number
-            fix = f"check proposal #{n} by hand, it names no environment: gh issue view {n} -R {repo}"
-        rows.append(Row("PROMOTION_DUE", env, detail, fix))
-    return rows
-
-
-def version_key(tag: str) -> tuple[int, int, int, int, int, int] | None:
-    """A release tag's order, as shipmill's Version sorts it (PEP 440: X.Y.Z.devN < X.Y.ZaN <
-    X.Y.ZbN < X.Y.ZrcN < X.Y.Z); None when the tag names no release"""
-    found = RELEASE_TAG.fullmatch(tag)
-    if found is None:
-        return None
-    major, minor, patch, pre, pre_n, dev = found.groups()
-    if pre is None:
-        phase, n = (0, 0) if dev is not None else (4, 0)
-    else:
-        phase, n = PRE_RANK[pre], int(pre_n)
-    return int(major), int(minor), int(patch), phase, n, int(dev) if dev is not None else 2**62
-
-
-def bake_start(current: Current) -> dt.datetime | None:
-    """When the current healthy stretch began, as shipmill operate counts it: from the first
-    success, but after a failed health check from the first health status that followed it;
-    None while the newest check failed"""
-    ours = [s for s in current.statuses if s.description.startswith(HEALTH_PREFIX)]
-    failures = [s for s in ours if s.state == "failure"]
-    if not failures:
-        return min(s.created for s in current.statuses if s.state == "success")
-    recovered = [s for s in ours if s.id > failures[-1].id]
-    return recovered[0].created if recovered else None
-
-
-def unpromoted_row(
-    env: Environment,
-    source: Current | None,
-    target: Current | None,
-    deployments: list[Deployment],
-    idle: str | None,
-    held: bool,
-    command: str,
-    now: dt.datetime,
-    fix: str,
-) -> WatchRow | None:
-    """A `from` environment that operate would promote, or propose promoting, now if it ran:
-    its source baked a release, the environment is behind it and never tried it, and its
-    deploy autonomy isn't observe. With operate running, its proposal issue or its deploy is
-    the signal instead; with it idle, no proposal issue ever opens, so this row stands in.
-    command is the detail's way to run operate, and fix the same as one line naming the repo"""
-    if env.source is None or idle is None or source is None or env.deploy == "observe":
-        return None  # observe never promotes, nor proposes
-    wanted = version_key(source.tag)
-    if wanted is None:
-        return None  # operate promotes only a deployment whose ref names a release tag
-    on = version_key(target.tag) if target else None
-    if on is not None and on >= wanted:
-        return None
-    if any(d.ref.removeprefix("refs/tags/") == source.tag for d in deployments):
-        return None  # tried there already, in any state: operate deploys a release once
-    since = bake_start(source)
-    if since is None or now - since < dt.timedelta(minutes=env.bake_minutes):
-        return None
-    healthy = f"{source.tag} healthy on {env.source} for {ago(now - since)}"
-    if env.deploy == "act" and not held:
-        would = f"operate would promote {source.tag} to {env.name} ({healthy})"
-    else:  # propose, or act under the hold: operate opens a proposal issue
-        after = f" after the {HOLD_LABEL} issues close" if held else ""
-        approve = f"approve with `shipmill operate --approve {env.name}` once it runs{after}"
-        would = f"operate would propose promoting {source.tag} to {env.name} ({approve}; {healthy})"
-    return Row("PROMOTION_DUE", env.name, f"{would}, but {idle}; {command}", fix)
-
-
-def postmortem_named(texts: list[str], repo: str) -> set[int]:
-    """The incidents of the repo that the postmortems name, by number"""
-    named = set()
-    for text in texts:
-        for url_repo, url_number, short_repo, number in POSTMORTEM_NAMES.findall(text):
-            owner_repo = url_repo or short_repo or repo  # a plain #N is the repo's own
-            if owner_repo.lower() == repo.lower():
-                named.add(int(url_number or number))
-    return named
-
-
-def postmortem_rows(issues: list[Issue], label: str, texts: list[str], repo: str, now: dt.datetime) -> list[WatchRow]:
-    """A closed incident that no postmortem names; an open one isn't due yet, and one closed
-    as not planned or as a duplicate was no incident"""
-    named = postmortem_named(texts, repo)
-    rows = []
-    for i in issues:
-        if label not in i.labels or i.closed is None or i.state_reason not in POSTMORTEM_REASONS or i.number in named:
-            continue
-        missing = f"no {POSTMORTEMS}/*.md names it (Incident: {repo}#{i.number})"
-        line = f"Incident: {repo}#{i.number}"
-        draft = f"{skill_fix('github-ship-watch', repo)} (drafts the postmortem with its {line} line)"
-        rows.append(
-            Row("POSTMORTEM_DUE", f"#{i.number}", f"{i.title}; closed {ago(now - i.closed)} ago, {missing}", draft)
-        )
-    return rows
-
-
-def postmortem_texts(repo: str, branch: str, read: Callable[[list[str]], str] = run) -> list[str]:
-    """Every docs/postmortems/*.md on the default branch, the folder and its files' texts in
-    one GraphQL query (#842); none without the folder. A file the query holds no whole text
-    of (a symlink, binary, or truncated blob) is read through the contents API, as before. A
-    branch GitHub doesn't have stops the watch"""
-    owner, _, name = repo.partition("/")
-    entries = "entries { name path type mode object { ... on Blob { text isBinary isTruncated } } }"
-    query = (
-        "query($owner: String!, $name: String!, $ref: String!, $folder: String!) "
-        "{ repository(owner: $owner, name: $name) { ref: object(expression: $ref) { oid } "
-        f"folder: object(expression: $folder) {{ __typename ... on Tree {{ {entries} }} }} }} }}"
-    )
-    fields = ["-f", f"owner={owner}", "-f", f"name={name}", "-f", f"ref={branch}"]
-    cmd = ["gh", "api", "graphql", "-f", f"query={query}", *fields, "-f", f"folder={branch}:{POSTMORTEMS}"]
-    found = json.loads(read(cmd))["data"]["repository"]
-    if found["ref"] is None:
-        sys.stderr.write(f"error: gh api {POSTMORTEMS}: no branch {branch} on {repo}\n")
-        raise SystemExit(2)
-    folder = found["folder"]
-    if folder is None:
-        return []
-    if folder["__typename"] != "Tree":
-        raise Refused(f"error: {repo}: {POSTMORTEMS} on {branch} is not a folder")
-    raw = ["gh", "api", "-X", "GET", "-H", "Accept: application/vnd.github.raw+json"]
-    texts = []
-    for entry in folder["entries"]:
-        if entry["type"] != "blob" or not entry["name"].endswith(".md"):
-            continue
-        blob = entry["object"] or {}
-        whole = entry["mode"] != SYMLINK_MODE and not blob.get("isBinary") and not blob.get("isTruncated")
-        if whole and isinstance(blob.get("text"), str):
-            texts.append(blob["text"])
-        else:
-            texts.append(read([*raw, f"repos/{repo}/contents/{entry['path']}", "-f", f"ref={branch}"]))
-    return texts
-
-
 # -- class of service (spec 070) -------------------------------------------------------------
-
-AT_RISK_DAYS = 2  # a fixed date this many days away or fewer, or past, with work open, is at risk
-CLASS_STATES = ("CLASS_CONFLICT", "FIXED_DATE_AT_RISK", "FIXED_DATE_NO_DATE")
 
 
 def added_by_person(events: list[Any], label: str, bot_login: str | None) -> bool:
@@ -2078,31 +1887,6 @@ def added_by_person(events: list[Any], label: str, bot_login: str | None) -> boo
     triage_state.py's rule, which its --wip reads the class by too"""
     found: bool = TRIAGE.added_by_person(events, label, bot_login)
     return found
-
-
-def class_rows(opportunities: list[Opportunity], now: dt.datetime) -> list[WatchRow]:
-    """S-070-2, S-070-11, S-070-12: the classes that wait on the maintainer's choice, each an
-    action but never an agent's, since no session makes that choice: CLASS_CONFLICT for both
-    labels, and for a fixed date FIXED_DATE_NO_DATE without a due date, FIXED_DATE_AT_RISK when it
-    is AT_RISK_DAYS away or fewer, or past, while a sub-issue is open or none was filed"""
-    rows: list[WatchRow] = []
-    today = now.astimezone(dt.UTC).date()
-    for o in sorted(opportunities, key=lambda o: o.number):
-        subject = f"#{o.number}"
-        if o.conflict:
-            detail = f"labelled both {EXPEDITE_LABEL} and {FIXED_DATE_LABEL}: reads as {STANDARD}"
-            fix = f"remove one of `{EXPEDITE_LABEL}` and `{FIXED_DATE_LABEL}` from #{o.number}"
-            rows.append(Row("CLASS_CONFLICT", subject, detail, fix))
-        elif o.service == FIXED_DATE and o.due is None:
-            where = "its milestone has no due date" if o.milestone else "it is in no milestone"
-            rows.append(Row("FIXED_DATE_NO_DATE", subject, where, f"set the due date of #{o.number}'s milestone"))
-        elif o.service == FIXED_DATE and o.due is not None and (o.due - today).days <= AT_RISK_DAYS:
-            if o.open_subs or not o.subs:
-                detail = f"due {o.due:%Y-%m-%d}, {o.open_subs} build issues open"
-                rows.append(
-                    Row("FIXED_DATE_AT_RISK", subject, detail, f"expedite #{o.number} or move its milestone's due date")
-                )
-    return rows
 
 
 def service_rows(repo: str, bot_login: str | None, now: dt.datetime) -> list[WatchRow]:
@@ -2141,70 +1925,6 @@ def tier_expedite(
     pulls = [n for r in rows if r.state in watch_expedite.BY_PULL for n in (listed_numbers(r) or ("", []))[1]]
     closing = closing_issues(args.repo, pulls, read) if pulls else {}
     return expedite_marked(rows, issues, closing)
-
-
-def ordered(rows: list[WatchRow]) -> list[WatchRow]:
-    """Incidents and holds first, the rest in the order found"""
-    return sorted(rows, key=lambda r: LEAD.index(r.state) if r.state in LEAD else len(LEAD))
-
-
-# #973: gh's error line for a read the token's GitHub App may not make, as a deployments read
-# gets it from an App without deployments: read; only that 403 is a row, any other failure exits 2
-NO_INTEGRATION_ACCESS = re.compile(r"\bResource not accessible by integration \(HTTP 403\)")
-DEPLOYMENTS_FORBIDDEN = "DEPLOYMENTS_FORBIDDEN"
-
-
-class DeploymentsForbidden(Exception):
-    """A deployments or deployment-statuses read GitHub refused the token's App (#973)"""
-
-
-def deployments_read(cmd: list[str]) -> str:
-    """A deployments read's output; GitHub's integration 403 is DeploymentsForbidden, and any
-    other failure stops the watch (exit 2), as run's does"""
-    proc = capture(cmd)
-    if proc.returncode != 0 and NO_INTEGRATION_ACCESS.search(proc.stderr):
-        raise DeploymentsForbidden(shown_command(cmd))
-    return checked(cmd, proc)
-
-
-def fetch_deployments(repo: str, environment: str) -> list[Deployment]:
-    query = ["-f", f"environment={environment}", "-f", "per_page=100"]  # as shipmill operate reads them
-    out = deployments_read(["gh", "api", "-X", "GET", f"repos/{repo}/deployments", *query])
-    found = [Deployment(int(d["id"]), d["ref"], d["sha"], parse_time(d["created_at"])) for d in json.loads(out)]
-    return sorted(found, key=lambda d: d.id, reverse=True)
-
-
-def fetch_statuses(repo: str, deployment: int) -> list[Status]:
-    cmd = ["gh", "api", "-X", "GET", f"repos/{repo}/deployments/{deployment}/statuses", "-f", "per_page=100"]
-    out = deployments_read(cmd)
-    found = [
-        Status(int(s["id"]), s["state"], s["description"] or "", parse_time(s["created_at"])) for s in json.loads(out)
-    ]
-    return sorted(found, key=lambda s: s.id)
-
-
-def operate_start(caller: tuple[str, bool] | None, repo: str, repo_dir: Path) -> tuple[str, str]:
-    """How an idle operate runs once: the words a PROMOTION_DUE detail ends with, and the fix
-    as one line naming the repo and the checkout"""
-    if caller:
-        command = f"run it once: gh workflow run {caller[0]} -f dry-run=false"
-        return command, f"gh workflow run {caller[0]} -R {repo} -f dry-run=false"
-    written = f"shipmill --repo {shlex.quote(str(repo_dir))} init --operate"
-    fix = f"{written}, land it, then run it once: gh workflow run operate.yml -R {repo} -f dry-run=false"
-    return "write one with `shipmill init --operate`, then run it once", fix
-
-
-def deployments_forbidden_row(repo: str, unread: list[str]) -> WatchRow:
-    """DEPLOYMENTS_FORBIDDEN (#973): one notice per repo naming the environments whose
-    deployments GitHub refused the token's App (no deployments: read), so their UNHEALTHY and
-    PROMOTION_DUE rows weren't read this pass; never an action nor an agent's"""
-    names = ", ".join(unread)
-    detail = f"the GitHub App lacks deployments: read, so {names} went unread: no health or promotion check"
-    fix = (
-        f"the App lacks deployments: read on {repo}: grant it in the App's settings and accept it on the"
-        " installation (shipmill/shipmill#968)"
-    )
-    return Row(DEPLOYMENTS_FORBIDDEN, repo, detail, fix)
 
 
 def operations_rows(
@@ -2273,144 +1993,6 @@ def pr_comments(repo: str, number: int, bot_login: str | None, read: Callable[[l
         raise Refused(f"error: {repo}#{number}'s comments can't be read: {error}") from None
 
 
-@dataclass(frozen=True)
-class Upgrades:
-    """What the open shipmill-upgrade issues add to the report (spec 014)"""
-
-    rows: list[WatchRow]  # UPGRADE_PENDING, one per issue an agent session takes up now
-    waiting: list[int]  # labelled needs-decision, the question with no trusted reply yet
-    owned: frozenset[int]  # every upgrade issue: the watch reads it here, never as triage's work
-
-
-def upgrade_id(issue: Issue) -> str | None:
-    """The upgrade an issue proposes, from the upgrade pair that opens its body; None without one"""
-    name: str | None = TRIAGE.upgrade_id(issue.body)
-    return name
-
-
-def unread_upgrade(issue: Issue) -> bool:
-    """Spec 160 D3: an upgrade issue of shipmill's with no upgrade pair, such as one in the legacy
-    spelling: it exists, and nothing reads which upgrade it proposes"""
-    return config_marks.unread(issue.body, config_marks.UPGRADE)
-
-
-ANSWERED = "answered; take up the answer"  # an upgrade or direction issue's answer, a reply or a relay
-
-
-def relay_pending(comments: Comments, bot_login: str | None) -> str | None:
-    """What an upgrade or direction issue with the needs-decision label off owes a relay by the
-    App after its question (triage_state.py's relayed): ANSWERED, or for one out of the relay
-    grammar (D-93, triage_state.py's relay_refused) "relay not counted: <reason>; ask again"
-    (#1302); None without such a relay"""
-    relay = item_rules.relayed(comments, bot_login)
-    if relay is None:
-        return None
-    refused: str | None = item_rules.relay_refused(comments, bot_login, relay[0])
-    return ANSWERED if refused is None else f"{item_rules.RELAY_NOT_COUNTED.format(reason=refused)}; ask again"
-
-
-def upgrade_open(issue: Issue, level: str) -> bool:
-    """Whether an upgrade issue is taken up, or waits on its question, under [autonomy] upgrade
-    level: not under observe, nor once answered "not now" or closed by an open pull request"""
-    return level != "observe" and UPGRADE_LATER_LABEL not in issue.labels and not issue.closing_prs
-
-
-def upgrade_rows(
-    issues: list[Issue],
-    level: str,
-    held: bool,
-    comments_of: Callable[[int], Comments],
-    declined_of: Callable[[str], list[int]],
-    repo: str,
-    bot_login: str | None = None,
-) -> Upgrades:
-    """The open shipmill-upgrade issues (S-014-10): level is [autonomy] upgrade, held whether
-    a shipmill-hold issue is open (act then reads as propose, D-8). Under observe none is
-    taken up. One answered "not now" (shipmill-upgrade-later) or with an open pull request
-    closing it waits; one labelled needs-decision waits too until a trusted reply (by
-    triage_state.py's rule); any other is UPGRADE_PENDING. Its detail says what the session
-    does: close it as not planned when a pull request on its branch closed unmerged
-    (declined_of, read only then; a merged one closed the issue already), take up the answer
-    (a reply, or with the label off an answer relayed from a session after the question,
-    triage_state.py's relayed), ask again when that relay is out of its grammar (D-93, #1302:
-    "relay not counted: <reason>; ask again"), open the pull request (act), or ask. The id comes from the
-    pair only; the fix never holds issue text (D-16). An unread one (unread_upgrade) is owned and
-    has no row, since nothing says which upgrade it proposes"""
-    rows: list[WatchRow] = []
-    waiting: list[int] = []
-    owned: set[int] = set()
-    fix = skill_fix("github-ship-watch", repo)
-    for issue in sorted(issues, key=lambda i: i.number):
-        name = upgrade_id(issue) if UPGRADE_LABEL in issue.labels else None
-        if name is None:
-            if UPGRADE_LABEL in issue.labels and unread_upgrade(issue):  # spec 160 D3
-                owned.add(issue.number)
-            continue  # not shipmill's proposal: triage reads it as any issue
-        owned.add(issue.number)
-        if not upgrade_open(issue, level):
-            continue
-        asked = item_rules.DECISION_LABEL in issue.labels
-        if asked and TRIAGE.waits_on_decision(comments_of(issue.number), bot_login):
-            waiting.append(issue.number)
-            continue
-        declined = declined_of(name)
-        if declined:
-            pr = f"#{max(declined)}"
-            detail = f"{name}: pull request {pr} closed unmerged, a decline: close #{issue.number} as not planned"
-        elif asked:
-            detail = f"{name}: {ANSWERED}"
-        elif (taken := relay_pending(comments_of(issue.number), bot_login)) is not None:
-            detail = f"{name}: {taken}"
-        elif level == "act" and not held:
-            detail = f"{name}: open the pull request (upgrade = act)"
-        else:
-            under = f"act, held by {HOLD_LABEL}" if level == "act" else level
-            detail = f"{name}: ask the maintainer (upgrade = {under})"
-        rows.append(Row("UPGRADE_PENDING", f"#{issue.number}", detail, fix))
-    return Upgrades(rows, waiting, frozenset(owned))
-
-
-def is_direction(issue: dict[str, Any], bot_login: str | None = None) -> bool:
-    """Whether one of the REST API's issues is a direction issue (spec 034): triage_state.py's
-    direction_issue, labelled, marked, and opened by an OWNER, MEMBER, or COLLABORATOR or the
-    --bot-login (D-16); a pull request is none"""
-    if "pull_request" in issue:
-        return False
-    user = issue.get("user")
-    node = {
-        "body": issue.get("body") or "",
-        "author": {"login": user["login"], "__typename": user.get("type")} if user else None,
-        "authorAssociation": issue.get("author_association"),
-        "labels": {"nodes": [{"name": label["name"]} for label in issue["labels"]]},
-    }
-    found: bool = TRIAGE.direction_issue(node, bot_login)
-    return found
-
-
-def direction_numbers(found: list[dict[str, Any]], bot_login: str | None = None) -> frozenset[int]:
-    """The direction issues among the REST API's issues, by number"""
-    return frozenset(int(issue["number"]) for issue in found if is_direction(issue, bot_login))
-
-
-def triage_directions(triage: str) -> frozenset[int]:
-    """The open direction issues triage_state.py marks on its --json lines ("direction": true),
-    read from the one triage run, so keeping them out of the issue rows costs no gh call"""
-    found = set()
-    for line in triage.splitlines():
-        row = json.loads(line)
-        if row.get("direction") is True:
-            found.add(int(row["number"]))
-    return frozenset(found)
-
-
-@dataclass(frozen=True)
-class Direction:
-    """What a repo's direction adds to the report (spec 034)"""
-
-    rows: list[WatchRow]  # DIRECTION_MISSING and DIRECTION_PENDING
-    declined: int | None = None  # the newest closed direction issue, a decline, when none is open
-
-
 def direction_present(repo_dir: Path, branch: str, execute: Spawn = spawn) -> bool:
     """Whether origin/<branch> holds docs/product.md: `git cat-file -e`, whose exit 128 with
     git's "path ... does not exist in" (or "exists on disk, but not in") says it is absent.
@@ -2450,123 +2032,6 @@ def direction_problems(repo_dir: Path, branch: str, tool: str | None, execute: S
     raise SystemExit(2)
 
 
-def direction_found(repo: str, read: Callable[[list[str]], str] = run) -> list[dict[str, Any]]:
-    """The issues labelled shipmill-direction, open and closed, through the REST API, which
-    gives each author's association (gh issue list doesn't), every page: one read"""
-    path = f"repos/{repo}/issues?labels={DIRECTION_LABEL}&state=all&per_page=100"
-    out = read(["gh", "api", "--paginate", path, "--jq", ".[]"])
-    return [json.loads(line) for line in out.splitlines() if line]
-
-
-def direction_prs(repo: str, read: Callable[[list[str]], str] = run) -> list[dict[str, Any]]:
-    """The pull requests from shipmill/direction, open, closed, and merged"""
-    cmd = ["gh", "pr", "list", "-R", repo, "--head", DIRECTION_BRANCH, "--state", "all"]
-    fields = "number,state,isCrossRepository,closedAt"
-    found: list[dict[str, Any]] = json.loads(read([*cmd, "--json", fields, "-L", "100"]))
-    return found
-
-
-def direction_reopened(repo: str, number: int, read: Callable[[list[str]], str] = run) -> dt.datetime | None:
-    """When the direction issue was last reopened, from its events, every page; None if never"""
-    jq = '.[] | select(.event == "reopened") | .created_at'
-    out = read(["gh", "api", "--paginate", f"repos/{repo}/issues/{number}/events", "--jq", jq])
-    times = [parse_time(line) for line in out.splitlines() if line]
-    return max(times) if times else None
-
-
-def declined_while_open(
-    question: dict[str, Any], own: list[dict[str, Any]], reopened: Callable[[], dt.datetime | None]
-) -> list[int]:
-    """The repo's own shipmill/direction pull requests that closed unmerged while the question
-    was open (spec 034): after it was opened and after its last reopen, so a reopened issue,
-    or a new one, asks again (S-034-7). reopened, the issue's events, is read only when such a
-    pull request closed after the issue was opened"""
-    opened = parse_time(question["created_at"])
-    closed = [p for p in own if p["state"] == "CLOSED" and parse_time(p["closedAt"]) > opened]
-    if not closed:
-        return []
-    last = reopened()
-    return sorted(int(p["number"]) for p in closed if last is None or parse_time(p["closedAt"]) > last)
-
-
-def direction_rows(
-    repo: str,
-    branch: str,
-    present: bool,
-    problems: Callable[[], list[str]],
-    found: Callable[[], list[dict[str, Any]]],
-    prs: Callable[[], list[dict[str, Any]]],
-    comments_of: Callable[[int], Comments],
-    bot_login: str | None,
-    reopened_of: Callable[[int], dt.datetime | None],
-) -> Direction:
-    """DIRECTION_MISSING and DIRECTION_PENDING for a repo with [agents] (spec 034). present is
-    whether origin/<branch> holds docs/product.md; problems, what `shipmill product check`
-    names there, is read only then. Otherwise found, the direction issues, is read: none at
-    all asks for the question; a closed one with none open is a decline, no row; an open one
-    (the oldest) reads prs, from the repo's own shipmill/direction only (never a fork's, D-16):
-    an open one waits on the maintainer's merge, no DIRECTION_PENDING. comments_of is read for
-    an issue labelled needs-decision: with no trusted reply after its question it waits, in
-    NEEDS_DECISION, no DIRECTION_PENDING. With the label off it is read unless a pull request
-    declined the direction: an answer relayed from a session after the question
-    (triage_state.py's relayed) is the maintainer's answer too, unless it is out of its grammar
-    (D-93, #1302): then DIRECTION_PENDING says "relay not counted: <reason>; ask again". Each fix
-    is built from the repo, the numbers, and
-    the path, never from an issue's text (D-16)"""
-    subject = DIRECTION.as_posix()
-    absent = f"no {subject} on origin/{branch}"
-    session = skill_fix("github-ship-watch", repo)
-    if present:
-        named = problems()
-        if not named:
-            return Direction([])
-        more = f" (and {len(named) - 1} more)" if len(named) > 1 else ""
-        detail = f"shipmill product check refuses {subject} on origin/{branch}: {named[0]}{more}"
-        return Direction([Row("DIRECTION_MISSING", subject, detail, DIRECTION_REPAIR)])
-    issues = [issue for issue in found() if is_direction(issue, bot_login)]
-    opened = sorted(int(issue["number"]) for issue in issues if issue["state"] == "open")
-    closed = [int(issue["number"]) for issue in issues if issue["state"] == "closed"]
-    if not opened and closed:
-        return Direction([], max(closed))
-    if not opened:
-        missing = Row("DIRECTION_MISSING", subject, f"{absent}; no direction question asked yet", session)
-        return Direction([missing, Row("DIRECTION_PENDING", subject, "open the direction question", session)])
-    number = opened[0]  # with several open, the oldest is the question
-    question = next(issue for issue in issues if int(issue["number"]) == number)
-    own = [p for p in prs() if p["isCrossRepository"] is False]
-    waiting = sorted(int(p["number"]) for p in own if p["state"] == "OPEN")
-    if waiting:
-        pr = waiting[-1]
-        detail = f"{absent}; pull request #{pr} adds it, for the maintainer to merge"
-        return Direction(
-            [Row("DIRECTION_MISSING", subject, detail, f"review and merge https://github.com/{repo}/pull/{pr}")]
-        )
-    answer = f"answer the direction question: https://github.com/{repo}/issues/{number}"
-    asked = item_rules.DECISION_LABEL in {label["name"] for label in question["labels"]}
-    if asked and TRIAGE.waits_on_decision(comments_of(number), bot_login):
-        detail = f"{absent}; the direction question #{number} waits on the maintainer"
-        return Direction([Row("DIRECTION_MISSING", subject, detail, answer)])
-    declined_own = declined_while_open(question, own, lambda: reopened_of(number))
-    if declined_own:
-        pr = declined_own[-1]
-        stands = f"pull request #{pr} for #{number} closed unmerged"
-        pending = f"pull request #{pr} closed unmerged, a decline: close #{number} as not planned"
-    elif asked:
-        stands, pending = f"#{number} has the maintainer's answer", ANSWERED
-    elif (taken := relay_pending(comments_of(number), bot_login)) is not None:
-        answered = taken == ANSWERED
-        stands = f"#{number} has the maintainer's answer" if answered else f"#{number}'s relay was not counted"
-        pending = taken
-    else:
-        stands, pending = f"#{number} is open, its question not asked", "ask the maintainer"
-    return Direction(
-        [
-            Row("DIRECTION_MISSING", subject, f"{absent}; {stands}", answer),
-            Row("DIRECTION_PENDING", f"#{number}", pending, session),
-        ]
-    )
-
-
 def direction_state(
     table: dict[str, str] | None,
     repo: str,
@@ -2599,20 +2064,6 @@ def direction_state(
         return Direction([pypi_wait_row(wait.version, "the direction")])
 
 
-def declined_prs(repo: str, name: str) -> list[int]:
-    """The pull requests from the repo's own upgrade branch that closed without merging. gh's
-    closed state lists merged ones too, which GitHub tells apart as MERGED; a fork's branch of
-    the same name is anyone's, so it never declines (D-16)"""
-    cmd = ["gh", "pr", "list", "-R", repo, "--head", f"{UPGRADE_BRANCH}{name}", "--state", "closed"]
-    found = json.loads(run([*cmd, "--json", "number,state,isCrossRepository", "-L", "100"]))
-    return declined(found)
-
-
-def declined(found: list[dict[str, Any]]) -> list[int]:
-    """gh pr list's closed pull requests that closed unmerged, from the repo itself"""
-    return sorted(int(p["number"]) for p in found if p["state"] == "CLOSED" and p["isCrossRepository"] is False)
-
-
 # -- the land window (spec 056) ---------------------------------------------------------------
 
 QUEUED_DEFAULT = "land-queued"  # [land.window] queued_label's default, shipmill's land_window.DEFAULT_QUEUED_LABEL
@@ -2635,26 +2086,6 @@ def queued_label(text: str, policy: Path) -> str | None:
     if not isinstance(label, str) or not label.strip():
         raise Refused(f"error: {policy}: [land.window] queued_label must be a non-empty string, got {label!r}")
     return label
-
-
-def queued_label_310(text: str, policy: Path) -> str | None:
-    tables = toml_tables(text)
-    unreadable = Refused(
-        f"error: {policy}: can't read [land.window] on Python 3.10: use 3.11+ or a plain [land.window] table"
-    )
-    if re.search(r"^\s*[\"']?land[\"']?\s*[.=]", tables.get("", ""), re.MULTILINE):
-        raise unreadable
-    if re.search(r"^\s*[\"']?window[\"']?\s*[.=]", tables.get("land", ""), re.MULTILINE):
-        raise unreadable
-    if "land.window" not in tables:
-        return None
-    body = tables["land.window"]
-    label = toml_string(body, "queued_label")
-    if label is None and re.search(r"^\s*[\"']?queued_label[\"']?\s*=", body, re.MULTILINE):
-        raise unreadable
-    if label is not None and not label.strip():
-        raise Refused(f"error: {policy}: [land.window] queued_label must be a non-empty string, got {label!r}")
-    return QUEUED_DEFAULT if label is None else label
 
 
 def window_run(
@@ -4175,229 +3606,7 @@ def triage_mode_row(text: str, policy: Path, declined: int | None = None, held: 
     return Row("TRIAGE_MODE", "[agents]", "; ".join(said))
 
 
-def gate_app_rows(table: dict[str, str] | None) -> list[WatchRow]:
-    """D-98 (superseding D-19): the [agents] table (agents_table's) configures a gate without an
-    App, which only a person connects, unless identity records the owner's choice: "host" reads
-    no row, and "none" says the gate's sessions stop at their first write, as setup's
-    AGENTS_NO_WRITE. Never an agent's row, or every tick on an app-less repo would start a session"""
-    if table is None or "prompt" not in table or "app_id" in table:
-        return []
-    raw = table.get("identity", '"app"')
-    identity = json.loads(raw) if raw.startswith('"') else None  # shipmill validates it, not the watch
-    if identity == "host":
-        return []
-    if identity == "none":
-        fix = 'remove the [agents] prompt, or choose an App (shipmill-setup\'s step 3, app-create) or identity = "host"'
-        detail = f'identity = "none": the gate\'s sessions stop at their first write; {fix}'
-        return [Row("GATE_NO_APP", "[agents]", detail, fix)]
-    fix = "run shipmill-setup's step 3 (app-create), then set app_id in [agents]"
-    return [Row("GATE_NO_APP", "[agents]", f"no app connected: sessions write as the host's gh login; {fix}", fix)]
-
-
-def agents_table_310(text: str, policy: Path) -> dict[str, str] | None:
-    """[agents] as a plain table of one-line keys; any other form is refused, a broken
-    header such as "[agents" too, which tomllib refuses and the table reader would skip"""
-    for line in text.splitlines():
-        if AGENTS_HEADER.match(line) and TOML_HEADER.match(line) is None:
-            raise Refused(f"error: {policy}: can't read [agents] on Python 3.10: a malformed header {line.strip()!r}")
-    tables = toml_tables(text)
-    if "agents" not in tables:
-        return None
-    if any(name.startswith("agents.") for name in tables):
-        raise Refused(f"error: {policy}: can't read [agents] on Python 3.10: use 3.11+ or a plain [agents] table")
-    found = {}
-    for line in tables["agents"].splitlines():
-        if blank(line):
-            continue
-        key = re.match(r"^\s*(\w+)\s*=\s*(\"[^\"]*\"|'[^']*'|[^#\s]+)\s*(?:#.*)?$", line)
-        if key is None:
-            raise Refused(f"error: {policy}: can't read [agents] on Python 3.10: use 3.11+ ({line.strip()!r})")
-        value = key.group(2)
-        found[key.group(1)] = json.dumps(value[1:-1]) if value[0] in "\"'" else value
-    return found
-
-
 # -- product (spec 038) ----------------------------------------------------------------------
-
-
-PRODUCT_HOME = re.compile(r"^\s*[\"']?home[\"']?\s*[.=]")  # a home key's line in [product], dotted or not
-PRODUCT_HOME_VALUE = re.compile(r"^\s*[\"']?home[\"']?\s*=\s*(?:\"([^\"\\]*)\"|'([^']*)')\s*(?:#.*)?$")
-
-
-PRODUCT_KEY = re.compile(r"^\s*[\"']?([A-Za-z0-9_-]+)[\"']?\s*[.=]")  # a key's line in [product], dotted or not
-PRODUCT_STANDALONE_VALUE = re.compile(r"^\s*[\"']?standalone[\"']?\s*=\s*(.*?)\s*(?:#.*)?$")
-
-
-def standalone_310(body: str, policy: Path) -> bool:
-    """standalone_toml on Python 3.10, from the body of a plain [product] table: only a line
-    `standalone = true` alone reads as standalone; a value other than true, a second standalone,
-    or another key or line beside it is refused naming it"""
-    lines = [line for line in body.splitlines() if not blank(line)]
-    keys = [PRODUCT_KEY.match(line) for line in lines]
-    if not any(key is not None and key.group(1) == "standalone" for key in keys):
-        return False
-    for line, key in zip(lines, keys, strict=True):
-        if key is None:
-            raise Refused(f"error: {policy}: can't read [product] on Python 3.10: use 3.11+ ({line.strip()!r})")
-        if key.group(1) != "standalone":
-            raise Refused(
-                f"error: {policy}: [product] standalone can't be set beside {key.group(1)}; a repo that stands"
-                " alone sets standalone = true alone, a product's repo sets home or repos instead"
-            )
-    if len(lines) > 1:
-        raise Refused(f"error: {policy}: [product] standalone is set twice")
-    found = PRODUCT_STANDALONE_VALUE.match(lines[0])
-    value = None if found is None else found.group(1)
-    if value != "true":
-        raise Refused(f"error: {policy}: [product] standalone takes only true; got {value or lines[0].strip()!r}")
-    return True
-
-
-def product_home_310(text: str, policy: Path) -> str | None:
-    """[product] home on Python 3.10: a plain [product] table whose home is a one-line
-    string; any other form of home is refused rather than misread. repos may take any form"""
-    body = product_table_310(text, policy)
-    if body is None or standalone_310(body, policy):
-        return None
-    home = None
-    for line in body.splitlines():
-        if PRODUCT_HOME.match(line) is None:
-            continue
-        found = PRODUCT_HOME_VALUE.match(line)
-        if found is None or home is not None:
-            raise Refused(f"error: {policy}: can't read [product] home on Python 3.10: use 3.11+ ({line.strip()!r})")
-        home = found.group(1) if found.group(1) is not None else found.group(2)
-    return checked_home(home, policy)
-
-
-PRODUCT_REPOS_VALUE = re.compile(r"^\s*[\"']?repos[\"']?\s*=\s*\[(.*)\]\s*(?:#.*)?$")
-PRODUCT_LIST_ITEM = re.compile(r"\s*(?:\"([^\"\\]*)\"|'([^']*)')\s*")
-
-
-def product_repos_310(text: str, policy: Path) -> tuple[str, ...] | None:
-    """[product] repos on Python 3.10: a plain [product] table whose repos is a one-line list
-    of strings and whose other keys are home alone; any other form is refused rather than
-    misread. product_home_310 checks the headers and home"""
-    home = product_home_310(text, policy)
-    tables = toml_tables(text)
-    if "product" not in tables:
-        return None
-    headers = [TOML_HEADER.match(line) for line in text.splitlines()]
-    if sum(1 for h in headers if h is not None and h.group(1) == "[" and h.group(2).strip("\"' ") == "product") > 1:
-        # toml_tables keeps the last of two [product] tables, which tomllib refuses: refused too
-        raise Refused(f"error: {policy}: [product] is declared twice; keep one [product] table")
-    if standalone_310(tables["product"], policy):
-        return None
-    repos: list[str] | None = None
-    for line in tables["product"].splitlines():
-        if blank(line) or PRODUCT_HOME.match(line):
-            continue
-        found = PRODUCT_REPOS_VALUE.match(line)
-        if found is None or repos is not None:
-            raise Refused(f"error: {policy}: can't read [product] on Python 3.10: use 3.11+ ({line.strip()!r})")
-        inner = found.group(1).strip().rstrip(",")
-        items = [PRODUCT_LIST_ITEM.fullmatch(part) for part in inner.split(",")] if inner.strip() else []
-        if any(item is None for item in items):
-            raise Refused(f"error: {policy}: can't read [product] repos on Python 3.10: use 3.11+ ({line.strip()!r})")
-        repos = [item.group(1) if item.group(1) is not None else item.group(2) for item in items if item is not None]
-    return checked_repos(home is not None, repos, policy)
-
-
-# a root key that opens [agents] as a dotted key or an inline table, which 3.10's reader skips
-AGENTS_ROOT_KEY = re.compile(r"^\s*[\"']?agents[\"']?\s*[.=]", re.MULTILINE)
-
-
-def gh_writer(repo_dir: Path) -> list[str]:
-    """The command a skill script's writing gh call starts with (spec 012, #290, spec 050):
-    for a checkout whose config has an [agents] section, `shipmill gh` run as
-    `uvx shipmill==<the plugin's version>`, as the skills run it (spec 031), whether or not
-    it sets app_id: with app_id the write posts as the App, with `identity = "host"` as the
-    host's login with the agent marker, and with neither `shipmill gh` exits 2 (D-54). Plain
-    gh only for a checkout with no config or no [agents] section. A config this reader refuses
-    raises Refused rather than reading as no [agents], and so does an app_id or agents key the
-    reader didn't find in [agents] (Python 3.10's fallback skips a header it can't parse and a
-    root dotted key). Reads keep plain gh. The config is the checkout's, found from a
-    subfolder as `shipmill gh` finds it"""
-    here = repo_dir.resolve()
-    top = next((folder for folder in (here, *here.parents) if (folder / ".git").exists()), here)
-    path = top / POLICY
-    text = path.read_text(encoding="utf-8") if path.is_file() else ""
-    table = agents_table(text, path) if text else None
-    if table is None:
-        if APP_ID_KEY.search(text) or AGENTS_ROOT_KEY.search(toml_tables(text).get("", "")):
-            raise Refused(f"error: {path}: [agents] is set but not read as a plain [agents] table; fix the file")
-        return ["gh"]
-    if "app_id" not in table and APP_ID_KEY.search(text):
-        raise Refused(f"error: {path}: app_id is set but not read from a plain [agents] table; fix the file")
-    return [*shipmill_cli(), "--repo", str(top), "gh"]
-
-
-def session_rows(text: str, repo: str, repo_dir: Path, now: dt.datetime) -> list[WatchRow]:
-    """`claude agents --json`'s sessions working the repo: the gate's, by name, and any whose
-    folder is in the checkout"""
-    try:
-        sessions = json.loads(text)
-    except json.JSONDecodeError as exc:
-        raise Refused(f"error: claude agents --json printed no JSON: {exc}") from None
-    if not isinstance(sessions, list):
-        raise Refused("error: claude agents --json: expected a JSON array")
-    rows = []
-    for s in sessions:
-        if not isinstance(s, dict) or not isinstance(s.get("startedAt"), int):
-            raise Refused(f"error: claude agents --json printed a session without startedAt: {s!r}")
-        name, cwd = str(s.get("name") or ""), Path(str(s.get("cwd") or "/"))
-        gate = name == GATE_SESSION + repo or name.startswith(f"{GATE_SESSION}{repo} ")
-        if not gate and cwd != repo_dir and repo_dir not in cwd.parents:
-            continue
-        started = dt.datetime.fromtimestamp(s["startedAt"] / 1000, tz=dt.UTC)
-        status = "/".join(str(s[k]) for k in ("status", "state") if s.get(k))
-        who = "gate" if gate else str(s.get("kind") or "session")
-        detail = f"{who} {status}, started {ago(now - started)} ago: {name or s.get('sessionId', '')}"
-        rows.append(Row("AGENT_SESSION", str(s.get("id") or s.get("pid") or ""), detail))
-    return rows
-
-
-def gate_label(repo: str) -> str:
-    """The gate's launchd label, as shipmill's launchd.label builds it"""
-    owner, _, name = repo.partition("/")
-    return "dev.shipmill.gate." + re.sub(r"[^a-z0-9.-]", "-", f"{owner}.{name}".lower())
-
-
-def loop_row(
-    label: str, plist: dict[str, object] | None, printed: str | None, log: str | None, now: dt.datetime
-) -> WatchRow:
-    """The gate's launchd job: from its plist, `launchctl print` (None when not loaded), and
-    its log's text (None without a log)"""
-    if plist is None:
-        return Row("LOOP", "none", "no launchd job runs shipmill gate for this repo (shipmill launchd)")
-    interval = plist.get("StartInterval")
-    parts = [f"launchd every {ago(dt.timedelta(seconds=interval))}" if isinstance(interval, int) else "launchd"]
-    if printed is None:
-        parts.append("installed but not loaded")
-    else:
-        state = re.search(r"^\tstate = (.+)$", printed, re.MULTILINE)
-        code = re.search(r"^\tlast exit code = (.+)$", printed, re.MULTILINE)
-        parts.append(state.group(1) if state else "state unknown")
-        if code:
-            parts.append(f"last exit {code.group(1)}")
-    if log is not None:
-        decisions = gate_decisions(log)
-        if decisions:
-            parts.append(f"last: {decisions[-1]}")
-    return Row("LOOP", label, "; ".join(parts))
-
-
-def gate_plist(repo: str, home: Path | None = None) -> dict[str, object] | None:
-    """The gate's launchd job for the repo, on a Mac, under home's LaunchAgents (default: the
-    home folder's); None without one"""
-    path = home_folder(home) / LAUNCH_AGENTS / f"{gate_label(repo)}.plist"
-    if sys.platform != "darwin" or not path.is_file():
-        return None
-    with path.open("rb") as handle:
-        found = plistlib.load(handle)
-    if not isinstance(found, dict):
-        raise Refused(f"error: {path} is not a launchd job")
-    return found
 
 
 def live_rows(repo: str, repo_dir: Path, now: dt.datetime) -> list[WatchRow]:
@@ -4414,14 +3623,6 @@ def agent_rows(repo: str, repo_dir: Path, now: dt.datetime, home: Path | None = 
     return [*live_rows(repo, repo_dir, now), *launchd_rows(repo, now, home), *gate_checkout_rows(home)]
 
 
-def launchctl_print(label: str) -> str | None:
-    """`launchctl print` of the job in this user's GUI domain; None when it isn't loaded"""
-    proc = subprocess.run(
-        ["launchctl", "print", f"gui/{os.getuid()}/{label}"], capture_output=True, text=True, check=False
-    )
-    return proc.stdout if proc.returncode == 0 else None
-
-
 def launchd_rows(repo: str, now: dt.datetime, home: Path | None = None) -> list[WatchRow]:
     """On a Mac, the gate's launchd job and whether its sessions die; nothing elsewhere. home:
     gate_plist's"""
@@ -4432,355 +3633,11 @@ def launchd_rows(repo: str, now: dt.datetime, home: Path | None = None) -> list[
     if plist is None:
         return [loop_row(label, None, None, None, now)]
     printed = launchctl_print(label)
-    log_path = plist.get("StandardOutPath")
-    log = Path(log_path).read_text(errors="replace") if isinstance(log_path, str) and Path(log_path).is_file() else None
-    dead = dead_rows(label, log, log_path if isinstance(log_path, str) else None)
-    return [loop_row(label, plist, printed, log, now), *dead]
+    log, log_path = host_reads.gate_log(plist)
+    return [loop_row(label, plist, printed, log, now), *dead_rows(label, log, log_path)]
 
 
-def gate_decisions(log: str) -> list[str]:
-    """The gate log's decision lines, each without the UTC time a gate since spec 113 starts it with"""
-    lines = (GATE_STAMP.sub("", line, count=1) for line in log.splitlines())
-    return [line for line in lines if GATE_DECISION.match(line)]
-
-
-def dead_rows(label: str, log: str | None, log_path: str | None) -> list[WatchRow]:
-    """#500: GATE_SESSIONS_DEAD when the gate log's last decision is SESSION_DEAD, the gate's
-    sessions ending right after they start (a run of them in a row when it says so). The fix is
-    the one the gate wrote last on the line when it is `claude auth login`, a token file's
-    `claude setup-token` fix (spec 035), a key file's Console API key fix (spec 100), a `tail` of the
-    session's log, or an interactive session's `claude logs <id>`, else a tail of the gate's
-    own log"""
-    decisions = gate_decisions(log or "")
-    if not decisions or not decisions[-1].startswith(SESSION_DEAD):
-        return []
-    line = decisions[-1]
-    named = line.rpartition("; fix: ")[2]  # the gate writes its fix last, after the session log's line
-    # claude logs <id>: an interactive session's, which leaves no log of the gate's
-    if (
-        named == AUTH_FIX
-        or TOKEN_FIX.fullmatch(named)
-        or KEY_FIX.fullmatch(named)
-        or re.fullmatch(r"tail -n 20 \S+\.log|claude logs [\w-]+", named)
-        or NO_GITHUB_FIX.fullmatch(named)
-    ):
-        fix = named
-    elif log_path is not None:
-        fix = f"tail -n 50 {shlex.quote(log_path)}"
-    else:
-        fix = f"launchctl print gui/{os.getuid()}/{label}"
-    return [Row("GATE_SESSIONS_DEAD", label, line[len(SESSION_DEAD) :], fix)]
-
-
-def gate_state(folder: Path) -> Path | None:
-    """The gate's state directory for its folder, `<git rev-parse --git-common-dir>/shipmill`
-    as shipmill's gate.state_dir reads it; None for a missing folder or one outside git, where
-    no gate keeps one"""
-    if not folder.is_dir():
-        return None
-    cmd = ["git", "-C", str(folder), "rev-parse", "--path-format=absolute", "--git-common-dir"]
-    # LC_ALL=C: the "not a git repository" check reads git's message, which a localized git translates
-    env = {**gh_call.environ(), "LC_ALL": "C"}
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=False, env=env)
-    if proc.returncode != 0 and "not a git repository" in proc.stderr:
-        return None
-    if proc.returncode != 0:
-        raise Refused(f"error: git rev-parse in {folder}: {proc.stderr.strip()}")
-    return Path(proc.stdout.strip()) / "shipmill"
-
-
-def moment_of(value: object) -> dt.datetime | None:
-    """An ISO 8601 time with its offset, None for anything else"""
-    try:
-        when = dt.datetime.fromisoformat(value) if isinstance(value, str) else None
-    except ValueError:
-        return None
-    return when if when is not None and when.tzinfo is not None else None
-
-
-def idle_ending(hand: Hand, idle_days: int) -> str:
-    """Spec 092 (S-092-14): what a GATE_IDLE row says after its `<age> ago): `. A hand with waits
-    waits on that item; one with wake was handed after idle_days and wrote nothing; one that will
-    be due is handed again idle_days after its at. With idle_days 0 and no waits, spec 061's words
-    (S-061-20)"""
-    waits = "waits for a change" if hand.waits is None else f"waits on {hand.waits}"
-    if idle_days and hand.wake:
-        return f"session {hand.session}, handed it after {idle_days} d idle, wrote nothing on it; {waits}"
-    if idle_days and hand.waits is None:
-        again = hand.at.astimezone(dt.UTC) + dt.timedelta(days=idle_days)
-        waits += f", or is handed again {again:%Y-%m-%d %H:%M} UTC to name what it waits on"
-    return f"session {hand.session} wrote nothing on it; {waits}"
-
-
-CURSOR_OVERLAP = dt.timedelta(minutes=5)  # shipmill's walk.CURSOR_OVERLAP: an update GitHub indexed late
-SUBJECTS_CHUNK = 50  # subjects one query of their updatedAt reads, as shipmill's walk.PAGE
-
-
-@dataclass(frozen=True)
-class Subject:
-    """A handed subject as GitHub has it now (#2085): when it was last updated, and a pull
-    request's head SHA and its check rollup state (None with no checks); head None for an issue"""
-
-    updated: dt.datetime
-    head: str | None = None
-    rollup: str | None = None
-
-
-def hands_of(path: Path) -> dict[str, Hand]:
-    """handed.json's hands by key, each read as the gate reads it (store.gate_records.hand_of); {}
-    without the file. A file that isn't the JSON object of hands the gate writes is refused, naming
-    its path and the hand"""
-    if not path.is_file():
-        return {}
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
-        raise Refused(f"error: {path}: not JSON: {exc}") from None
-    if not isinstance(data, dict):
-        raise Refused(f"error: {path}: expected a JSON object of hands, as shipmill gate writes it")
-    found = {}
-    for key, entry in data.items():
-        try:
-            found[key] = hand_of(key, entry)
-        except ValueError as exc:
-            said = str(exc)
-            raise Refused(f"error: {path}: {said if said.startswith(key) else f'{key}: {said}'}") from None
-    return found
-
-
-def ended_hand(key: str, hand: Hand) -> bool:
-    """#2085: a subject's hand, `<kind> #<N>`, not marked idle, whose session ended ok (#2093
-    records it on the tick that finds the session gone): it may be idle before a walk past
-    retry_hours marks it so; one still running, or ended any other way, is not"""
-    return SUBJECT_KEY.fullmatch(key) is not None and hand.ended is End.OK and not hand.idle
-
-
-def ended_subjects(path: Path) -> list[int]:
-    """#2085: the numbers of handed.json's ended hands (ended_hand), each once, ascending: the
-    subjects whose updatedAt idle_rows reads"""
-    return sorted({int(key.rsplit("#", 1)[1]) for key, hand in hands_of(path).items() if ended_hand(key, hand)})
-
-
-def subject_answer(cmd: list[str]) -> str:
-    """subject_reads' gh api graphql answer. gh exits 1 on any GraphQL error, and GitHub adds a
-    NOT_FOUND error on its alias to the null it answers for a gone subject, which reads changed:
-    an answer with only such errors is read; any other failure stops the watch (exit 2)"""
-    proc = capture(cmd)
-    if proc.returncode != 0 and gone_only(proc.stdout):
-        return proc.stdout
-    return checked(cmd, proc)
-
-
-def gone_only(stdout: str) -> bool:
-    """A GraphQL answer whose errors are all NOT_FOUND on a subject's alias, `repository.h<N>`"""
-    try:
-        data = json.loads(stdout)
-    except json.JSONDecodeError:
-        return False
-    errors = data.get("errors") if isinstance(data, dict) else None
-    return (
-        isinstance(errors, list)
-        and bool(errors)
-        and all(
-            isinstance(e, dict)
-            and e.get("type") == "NOT_FOUND"
-            and isinstance(e.get("path"), list)
-            and len(e["path"]) == 2
-            and e["path"][0] == "repository"
-            and re.fullmatch(r"h\d+", str(e["path"][1])) is not None
-            for e in errors
-        )
-    )
-
-
-def subject_reads(
-    repo: str, numbers: Sequence[int], read: Callable[[list[str]], str] = subject_answer
-) -> dict[int, Subject]:
-    """#2085: each subject's updatedAt, and a pull request's head and check rollup, in one
-    GraphQL query per SUBJECTS_CHUNK of them; no query without a number. One GitHub answers
-    null for (gone) is left out, so it reads changed, as shipmill's walk reads it"""
-    owner, _, name = repo.partition("/")
-    wanted = sorted(set(numbers))
-    pull = "updatedAt headRefOid commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }"
-    found: dict[int, Subject] = {}
-    for start in range(0, len(wanted), SUBJECTS_CHUNK):
-        chunk = wanted[start : start + SUBJECTS_CHUNK]
-        parts = " ".join(
-            f"h{n}: issueOrPullRequest(number: {n}) {{ ... on Issue {{ updatedAt }} ... on PullRequest {{ {pull} }} }}"
-            for n in chunk
-        )
-        query = f"query($owner: String!, $name: String!) {{ repository(owner: $owner, name: $name) {{ {parts} }} }}"
-        data = json.loads(
-            read(["gh", "api", "graphql", "-f", f"query={query}", "-f", f"owner={owner}", "-f", f"name={name}"])
-        )
-        repository = data.get("data", {}).get("repository") if isinstance(data, dict) else None
-        if not isinstance(repository, dict):
-            raise Refused(f"error: gh api graphql printed no repository for {repo}'s handed subjects")
-        for n in chunk:
-            item = repository.get(f"h{n}")
-            if item is None:
-                continue
-            found[n] = subject_of(repo, n, item)
-    return found
-
-
-def subject_of(repo: str, number: int, item: object) -> Subject:
-    """One subject of subject_reads' answer; anything else is refused"""
-    where = f"error: gh api graphql printed {str(item)[:200]} for {repo}#{number}"
-    stamp = item.get("updatedAt") if isinstance(item, dict) else None
-    updated = moment_of(stamp.replace("Z", "+00:00")) if isinstance(stamp, str) else None
-    if not isinstance(item, dict) or updated is None:
-        raise Refused(f"{where}, not its updatedAt")
-    if "headRefOid" not in item:
-        return Subject(updated)
-    head, commits = item["headRefOid"], item.get("commits")
-    nodes = commits.get("nodes") if isinstance(commits, dict) else None
-    if not isinstance(head, str) or not head or not isinstance(nodes, list):
-        raise Refused(f"{where}, not a pull request's head and commits")
-    commit = nodes[0].get("commit") if nodes and isinstance(nodes[0], dict) else None
-    if nodes and (not isinstance(commit, dict) or "statusCheckRollup" not in commit):
-        raise Refused(f"{where}, not its head commit's check rollup")
-    status = commit["statusCheckRollup"] if isinstance(commit, dict) else None
-    if status is not None and (not isinstance(status, dict) or not isinstance(status.get("state"), str)):
-        raise Refused(f"{where}, not a check rollup state")
-    return Subject(updated, head, None if status is None else status["state"])
-
-
-def unchanged(hand: Hand, subject: Subject | None) -> bool:
-    """#2085: nothing changed on a hand's subject since the hand, as shipmill's walk.idle reads
-    it (D-87): its updatedAt earlier than the hand's at less CURSOR_OVERLAP, and a pull
-    request's head and check rollup the hand's. One GitHub didn't answer for reads changed"""
-    if subject is None or subject.updated >= hand.at - CURSOR_OVERLAP:
-        return False
-    if hand.head is None:
-        return subject.head is None
-    return subject.head == hand.head.sha and subject.rollup == hand.head.rollup
-
-
-def idle_rows(
-    path: Path, now: dt.datetime, idle_days: int = 0, *, reads: Mapping[int, Subject] | None = None
-) -> list[WatchRow]:
-    """Spec 061: one GATE_IDLE row per hand in the gate's handed.json marked idle, oldest first;
-    none without the file. #2085: with reads, the subjects of its ended hands (ended_subjects,
-    read by subject_reads), also one per ended hand whose subject is unchanged since the hand,
-    before a walk past retry_hours marks it idle: its session ended ok and wrote nothing on it.
-    Reported, never an action: the subject waits on someone or something outside the gate. Its
-    end is spec 092's for the config's [agents] idle_days (idle_ending). A file that isn't
-    the JSON object of hands the gate writes is refused, naming its path"""
-    found = reads or {}
-    idle = [
-        (hand.at.astimezone(dt.UTC), key, hand)
-        for key, hand in hands_of(path).items()
-        if hand.idle or (ended_hand(key, hand) and unchanged(hand, found.get(int(key.rsplit("#", 1)[1]))))
-    ]
-    return [
-        Row(
-            "GATE_IDLE",
-            key,
-            f"idle since {at:%Y-%m-%d %H:%M} UTC ({ago(now - at)} ago): {idle_ending(hand, idle_days)}",
-        )
-        for at, key, hand in sorted(idle, key=lambda found: (found[0], found[1]))
-    ]
-
-
-# spec 089: the credentials' pauses every gate on the host shares, shipmill's claude_pause
-PAUSES = Path("shipmill") / "claude"  # under $XDG_STATE_HOME, ~/.local/state without it
-TOKEN_DEFAULT = Path(".config") / "shipmill" / "claude-token"  # shipmill's claude_token.DEFAULT, under home
-LOGIN_CREDENTIAL = "login"  # a gate with no token file: the host's Claude Code login
-PAUSE_KEYS = frozenset({"cause", "session", "at", "resets_at", "notified", "lifted"})
 RETRY_HOURS = 24  # shipmill's [agents] retry_hours default
-
-
-def pauses_folder(environ: dict[str, str], home: Path) -> Path:
-    """shipmill's claude_pause.pauses_dir: $XDG_STATE_HOME/shipmill/claude, ~/.local/state when
-    unset or empty; a relative one is refused"""
-    base = environ.get("XDG_STATE_HOME", "")
-    folder = Path(base) if base else home / ".local" / "state"
-    if not folder.is_absolute():
-        raise Refused(f"error: XDG_STATE_HOME must be an absolute path, got {base!r}")
-    return folder / PAUSES
-
-
-TOKEN_PREFIX = "sk-ant-oat"  # shipmill's claude_token.PREFIX
-KEY_PREFIX = "sk-ant-api"  # shipmill's claude_token.API_KEY (spec 100)
-KEY_FLAG = "--anthropic-api-key"  # shipmill's claude_token.KEY_FLAG
-
-
-def key_file(args: list[str]) -> Path | None:
-    """Spec 100: the API key file the gate's sessions use, its job's --anthropic-api-key; None
-    without the flag, as it has no default"""
-    if KEY_FLAG not in args[:-1]:
-        return None
-    return Path(args[args.index(KEY_FLAG) + 1]).expanduser()
-
-
-def token_file(args: list[str], home: Path) -> Path:
-    """The token file the gate's sessions use: its job's --claude-token, else the default"""
-    if token_named(args):
-        return Path(args[args.index("--claude-token") + 1]).expanduser()
-    return home / TOKEN_DEFAULT
-
-
-def token_named(args: list[str]) -> bool:
-    """Whether the job's --claude-token names the file, so a missing one is refused, not the login"""
-    return "--claude-token" in args[:-1]
-
-
-def token_refused(content: bytes, prefix: str = TOKEN_PREFIX) -> bool:
-    """Whether shipmill's claude_token.checked refuses the content, or with KEY_PREFIX its
-    read_key; nothing of it is shown"""
-    if not content.strip() or any(b > 0x7E or (b < 0x20 and b not in b"\t\n\r") for b in content):
-        return True
-    text = content.decode("ascii")
-    value = text[:-1] if text.endswith("\n") else text
-    lines = [line for line in text.splitlines() if line.strip()]
-    return len(lines) > 1 or any(c.isspace() for c in value) or not value.startswith(prefix)
-
-
-def credential_name(token: Path, named: bool = False, key: bool = False) -> str | None:
-    """shipmill's claude_pause.credential_id: 16 hex digits of the SHA-256 of the token file's
-    content, or of the API key file's when key (spec 100, S-100-14), or login without the
-    default token file; the file is read only to hash it, never shown.
-    None for a file the gate refuses as claude_token.read_token or read_key does (a named one
-    missing, not a regular file, another user's, group or others' to read, unreadable, or not a
-    token or key): the gate stops at CLAUDE_AUTH and reads no pause"""
-    try:
-        found = token.stat()
-    except FileNotFoundError:
-        return None if named or key else LOGIN_CREDENTIAL
-    except OSError:
-        return None
-    if not stat.S_ISREG(found.st_mode) or found.st_uid != os.getuid() or found.st_mode & 0o077:
-        return None
-    try:
-        content = token.read_bytes()
-    except OSError:
-        return None
-    refused = token_refused(content, KEY_PREFIX if key else TOKEN_PREFIX)
-    return None if refused else hashlib.sha256(content).hexdigest()[:16]
-
-
-def pause_record(path: Path) -> dict[str, object] | None:
-    """A pause as shipmill's claude_pause.load_pause reads it, its times parsed; None without
-    the file; anything else the gate never writes is refused"""
-    if not path.is_file():
-        return None
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
-        raise Refused(f"error: {path}: not JSON: {exc}") from None
-    if not isinstance(data, dict) or not {"cause", "session", "at"} <= set(data) <= PAUSE_KEYS:
-        raise Refused(f"error: {path}: expected cause, session, at, and resets_at, notified, and lifted or not")
-    if data["cause"] not in ("limit", "auth") or not isinstance(data["session"], str):
-        raise Refused(f"error: {path}: cause must be limit or auth, and session a string")
-    found: dict[str, object] = {"cause": data["cause"], "session": data["session"]}
-    for key in ("at", "resets_at", "notified", "lifted"):
-        if key in data:
-            when = moment_of(data[key])
-            if when is None:
-                raise Refused(f"error: {path}: {key} must be an ISO 8601 time with its offset")
-            found[key] = when.astimezone(dt.UTC)
-    return found
 
 
 def retry_hours(repo_dir: Path, given: Path | None = None) -> int:
@@ -4845,170 +3702,6 @@ def idle_days(repo_dir: Path, given: Path | None = None) -> int:
     return agents_days(table, "idle_days", IDLE_DAYS)
 
 
-def paused_rows(
-    pauses: Path, token: Path, retry: int, now: dt.datetime, named: bool = False, key: bool = False
-) -> list[WatchRow]:
-    """Spec 089 (S-089-13): GATE_PAUSED while a pause holds for the credential the gate's
-    sessions use, its subject the cause and its detail `until <when>`: a limit's resetsAt, or
-    retry_hours after it began without one, or sooner once /usage shows room; an auth pause
-    until the token changes, or for the login until claude auth status reports one. A limit
-    whose time has passed lifts on the gate's next tick: no row. The fix is the token's for
-    auth, none for a limit. Spec 100: with key, token is the gate's API key file, whose limit
-    lifts by the clock alone (no /usage probe runs for a key) and whose auth pause holds until
-    the key changes, its fix the key's (S-100-12, S-100-14). Reported, never an agent's"""
-    credential = credential_name(token, named, key)
-    if credential is None:
-        return []
-    found = pause_record(pauses / f"{credential}.json")
-    if found is None or "lifted" in found:
-        return []
-    cause, session, at = found["cause"], found["session"], found["at"]
-    if not isinstance(at, dt.datetime):
-        raise Refused(f"error: {pauses}: the pause of {credential} has no at")
-    if cause == "limit":
-        resets = found.get("resets_at")
-        lifts = resets if isinstance(resets, dt.datetime) else at + dt.timedelta(hours=retry)
-        if lifts <= now:
-            return []
-        if key:
-            detail = f"until {lifts:%Y-%m-%d %H:%M} UTC: a usage limit or the API credit stopped session {session}"
-            return [Row("GATE_PAUSED", "limit", detail)]
-        detail = f"until {lifts:%Y-%m-%d %H:%M} UTC, or once /usage shows room: a usage limit stopped session {session}"
-        return [Row("GATE_PAUSED", "limit", detail)]
-    if key:
-        fix = f"the key in {token} was not accepted; create a Console API key and save it to {token}"
-        return [Row("GATE_PAUSED", "auth", f"until the key changes: its key was refused for session {session}", fix)]
-    if credential == LOGIN_CREDENTIAL:
-        detail = f"until claude auth status reports a login: Claude Code refused session {session}'s login"
-        return [Row("GATE_PAUSED", "auth", detail, "claude auth login")]
-    fix = f"the token in {token} was not accepted; run claude setup-token and save it to {token}"
-    return [Row("GATE_PAUSED", "auth", f"until the token changes: its token was refused for session {session}", fix)]
-
-
-HOST_PAUSES = Path("shipmill") / "host"  # shipmill's host_pause.host_dir, under $XDG_STATE_HOME
-HOST_CAUSES = ("github_limit", "disk")  # shipmill's host_pause.CAUSES
-HOST_KEYS = frozenset({"cause", "session", "at", "resets_at", "lifted", "bucket"})  # host_pause.KEYS
-GITHUB_WINDOW_HOURS = 1  # shipmill's host_pause.GITHUB_WINDOW
-DISK_FLOOR_GIB = 2  # shipmill's host_pause.DISK_FLOOR, in GiB
-
-
-def host_record(path: Path, cause: str) -> dict[str, object] | None:
-    """A host pause as shipmill's host_pause.load_host_pause reads it, its times parsed; None
-    without the file; anything else the gate never writes is refused"""
-    if not path.is_file():
-        return None
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
-        raise Refused(f"error: {path}: not JSON: {exc}") from None
-    if not isinstance(data, dict) or not {"cause", "session", "at"} <= set(data) <= HOST_KEYS:
-        raise Refused(f"error: {path}: expected cause, session, at, and resets_at and lifted or not")
-    if data["cause"] != cause or not isinstance(data["session"], str):
-        raise Refused(f"error: {path}: cause must be {cause}, and session a string")
-    bucket = path.stem if cause == "github_limit" else None  # spec 114: a github_limit pause is its bucket's
-    if data.get("bucket") != bucket:
-        wanted = f"bucket must be {bucket}" if bucket else f"a {cause} pause has no bucket"
-        raise Refused(f"error: {path}: {wanted}")
-    found: dict[str, object] = {"cause": cause, "session": data["session"], "bucket": bucket}
-    for key in ("at", "resets_at", "lifted"):
-        if key in data:
-            when = moment_of(data[key])
-            if when is None:
-                raise Refused(f"error: {path}: {key} must be an ISO 8601 time with its offset")
-            found[key] = when.astimezone(dt.UTC)
-    return found
-
-
-def host_paused_rows(folder: Path) -> list[WatchRow]:
-    """Spec 095 (S-095-8): GATE_PAUSED while the host's pause holds, its subject the cause:
-    github_limit until gh api rate_limit shows room, or by the clock at its reset or GitHub's
-    hour after it began, one row per bucket whose pause holds, naming it (spec 114, S-114-10);
-    disk until the gate's checkout has the floor free, its fix freeing space. A lifted pause, no
-    row. Reported, never an agent's"""
-    rows = []
-    limits = folder / "github_limit"
-    paths = [("github_limit", p) for p in sorted(limits.glob("*.json"))] if limits.is_dir() else []
-    for cause, path in [*paths, ("disk", folder / "disk.json")]:
-        found = host_record(path, cause)
-        if found is None or "lifted" in found:
-            continue
-        session, at = found["session"], found["at"]
-        if not isinstance(at, dt.datetime):
-            raise Refused(f"error: {folder}: the {cause} pause has no at")
-        if cause == "github_limit":
-            resets = found.get("resets_at")
-            lifts = resets if isinstance(resets, dt.datetime) else at + dt.timedelta(hours=GITHUB_WINDOW_HOURS)
-            detail = (
-                f"until gh api rate_limit shows room, {lifts:%Y-%m-%d %H:%M} UTC by the clock: "
-                f"GitHub's rate limit stopped session {session} on {found['bucket']}"
-            )
-            rows.append(Row("GATE_PAUSED", cause, detail))
-        else:
-            detail = f"until {DISK_FLOOR_GIB}.0 GiB free: no space left on device stopped session {session}"
-            fix = f"free space on the file system holding the gate's checkout, {DISK_FLOOR_GIB} GiB or more"
-            rows.append(Row("GATE_PAUSED", cause, detail, fix))
-    return rows
-
-
-def retry_rows(path: Path, record: Path, now: dt.datetime) -> list[WatchRow]:
-    """Spec 089 (S-089-13): one GATE_RETRY row per hand in handed.json its backoff holds, its
-    until still ahead, soonest first: the subject the hand's key (an item's fingerprint named
-    by gate.json's item when it is the last launch's), the detail `after <time> UTC: <n> error
-    ends in a row`. Reported, never an agent's: the gate hands it again by itself"""
-    if not path.is_file():
-        return []
-    hands = hands_of(path)
-    last = launch_record(record)
-    held = []
-    for key, hand in hands.items():
-        if hand.until is None or hand.until <= now:
-            continue
-        named = last.get("item") if last.get("fingerprint") == key and isinstance(last.get("item"), str) else key
-        held.append((hand.until.astimezone(dt.UTC), str(named), hand.errors))
-    return [
-        Row("GATE_RETRY", named, f"after {until:%Y-%m-%d %H:%M} UTC: {errors} error ends in a row")
-        for until, named, errors in sorted(held)
-    ]
-
-
-def launch_record(record: Path) -> dict[str, object]:
-    """gate.json's last launch, {} without the file; one that isn't a JSON object is refused"""
-    if not record.is_file():
-        return {}
-    try:
-        loaded = json.loads(record.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
-        raise Refused(f"error: {record}: not JSON: {exc}") from None
-    if not isinstance(loaded, dict):  # shipmill's gate.load_launch refuses it too
-        raise Refused(f"error: {record}: expected a JSON object, as shipmill gate writes it")
-    return loaded
-
-
-def no_github_rows(path: Path, record: Path) -> list[WatchRow]:
-    """S-095-9 (D-147): one GATE_NO_GITHUB row per hand in handed.json whose session ended
-    no_github, oldest first: the subject named as retry_rows names it, the detail naming the
-    session, and the fix shipmill's gate.no_github_fix gives, with the session's log in the
-    gate's state folder. Reported, never an agent's: the maintainer fixes the gate's grants
-    or token, and the gate hands the item again after retry_hours"""
-    last = launch_record(record)
-    found = []
-    for key, hand in hands_of(path).items():
-        if hand.ended is not End.NO_GITHUB:
-            continue
-        named = last.get("item") if last.get("fingerprint") == key and isinstance(last.get("item"), str) else key
-        found.append((hand.at, str(named), hand.session))
-    log = path.parent / "sessions"  # shipmill's gate.session_log
-    return [
-        Row(
-            "GATE_NO_GITHUB",
-            named,
-            f"session {session} never reached GitHub: each of its gh calls was refused or failed",
-            f"{NO_GITHUB_WORDS}{log / f'{session}.log'}",
-        )
-        for _, named, session in sorted(found)
-    ]
-
-
 def gate_idle_rows(repo: str, repo_dir: Path, now: dt.datetime, home: Path | None = None) -> list[WatchRow]:
     """The GATE_IDLE rows of the gate's folder (gate_folder: launchd's working directory, else
     where shipmill-setup puts it, else tmp/shipmill-gate beside the main checkout, else the
@@ -5019,18 +3712,6 @@ def gate_idle_rows(repo: str, repo_dir: Path, now: dt.datetime, home: Path | Non
     folder = gate_folder(repo_dir, workdir if isinstance(workdir, str) else None, gate_home(repo, home_folder(home)))
     state = gate_state(folder)
     return [] if state is None else idle_rows(state / HANDED, now, idle_days(repo_dir))
-
-
-def gate_environ(plist: dict[str, object] | None, environ: Mapping[str, str]) -> dict[str, str]:
-    """The environment the gate's tick reads XDG_STATE_HOME from: its launchd job's
-    EnvironmentVariables, since launchd hands a job none of a shell's, else this process's,
-    for a gate run by hand"""
-    if plist is None:
-        return dict(environ)
-    found = plist.get("EnvironmentVariables", {})
-    if not isinstance(found, dict):
-        raise Refused(f"error: the gate job {plist.get('Label')}: EnvironmentVariables must be a dict")
-    return {str(k): str(v) for k, v in found.items()}
 
 
 def gate_wait_rows(
@@ -5064,101 +3745,6 @@ def gate_wait_rows(
     return [*idle, *paused, *hosted, *retry, *no_github_rows(state / HANDED, state / "gate.json")]
 
 
-GATE_PREFIX = "dev.shipmill.gate."  # shipmill's launchd.LABEL_PREFIX: each gate job's label and plist name
-GATE_OPTIONS = ("--repo", "--from")  # shipmill's launchd.OPTIONS: options before gate whose value could read "gate"
-DEFAULT_CHECK_EVERY = 5  # shipmill's launchd.DEFAULT_CHECK_EVERY: the minutes `shipmill launchd` runs the gate every
-GATE_REPO = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+")  # owner/name, matched whole
-SOME_CHECKOUT = "<its checkout>"  # the checkout a person clones, named in the fix unquoted
-
-
-def gate_job(path: Path) -> tuple[str, dict[str, object], list[str]]:
-    """A gate job's plist: its repo, the owner/name after `gate` in its ProgramArguments as
-    shipmill's launchd.gate_repos reads it, the job, and its arguments. A plist that isn't one,
-    names no one repo, or another repo's job, is refused, as factory refuses it"""
-    with path.open("rb") as handle:
-        try:
-            job = plistlib.load(handle)
-        except (ValueError, ExpatError) as exc:  # InvalidFileException is a ValueError
-            raise Refused(f"error: {path} is not a plist: {exc}") from None
-    if not isinstance(job, dict):
-        raise Refused(f"error: {path} is not a launchd job")
-    args = job.get("ProgramArguments")
-    if not isinstance(args, list) or not all(isinstance(a, str) for a in args):
-        raise Refused(f"error: {path} has no ProgramArguments list of strings")
-    named = [args[i + 1] for i in range(1, len(args) - 1) if args[i] == "gate" and args[i - 1] not in GATE_OPTIONS]
-    if len(named) != 1 or GATE_REPO.fullmatch(named[0]) is None:
-        raise Refused(f"error: {path} names no one repo after gate in its ProgramArguments")
-    if f"{gate_label(named[0])}.plist" != path.name:
-        raise Refused(f"error: {path} runs the gate for {named[0]}, whose job is {gate_label(named[0])}")
-    return named[0], job, args
-
-
-def relaunch_fix(repo: str, job: dict[str, object], args: list[str]) -> str:
-    """The job written again from a checkout a person clones, as shipmill's launchd.cli_fix
-    writes it: its interval, App key, Claude token file, and Claude Code flags kept. Spec 138
-    (S-138-15): the job keeps its StartInterval as --interval (#2571; --check-every before it),
-    named only when it isn't the default, and is written without --every, which its gate no
-    longer reads, whether or not it had one"""
-    command = [*shipmill_cli(), "--repo", SOME_CHECKOUT, "launchd", repo]
-    interval = job.get("StartInterval")
-    minutes = interval // 60 if isinstance(interval, int) and not isinstance(interval, bool) else None
-    if minutes is not None and minutes != DEFAULT_CHECK_EVERY:
-        command += ["--interval", str(minutes)]
-    for option in ("--app-key", "--claude-token"):
-        if option in args[:-1]:
-            command += [option, args[args.index(option) + 1]]
-    command += [a for a in args if a.startswith("--claude-arg=")]
-    shown = " ".join(word if word == SOME_CHECKOUT else shlex.quote(word) for word in command)
-    return f"clone {repo}, then write its job again from that checkout: {shown}"
-
-
-def checkout_missing_rows(
-    agents: Path, platform: str, uid: int, printed: Callable[[str], str | None]
-) -> list[WatchRow]:
-    """#1155: on a Mac, GATE_CHECKOUT_MISSING for each gate job on the host, this repo's or
-    another's, whose WorkingDirectory is not a folder: launchd exits 78 before shipmill gate
-    runs, so the gate never reports it. agents is the LaunchAgents folder, printed `launchctl
-    print` of a label (None when not loaded). Only dev.shipmill.gate.*.plist is read. The fix
-    adds the gate's checkout back as a worktree of its main checkout when that is still a git
-    checkout; for a folder where shipmill-setup puts it outside the repo (#1156), whose path
-    names no main checkout, the same from the person's checkout of the repo; else writes the
-    job again from a fresh clone"""
-    if platform != "darwin":
-        return []
-    rows = []
-    for path in sorted(agents.glob(f"{GATE_PREFIX}*.plist")):
-        repo, job, args = gate_job(path)
-        folder = job.get("WorkingDirectory")
-        if not isinstance(folder, str) or not folder:
-            raise Refused(f"error: {path} has no WorkingDirectory")
-        if Path(folder).is_dir():
-            continue
-        label = path.stem
-        detail = f"{repo}: its WorkingDirectory {folder} is missing, so launchd stops it before shipmill gate runs"
-        code = re.search(r"^\tlast exit code = (.+)$", printed(label) or "", re.MULTILINE)
-        if code:
-            detail += f"; last exit {code.group(1)}"
-        gone = Path(folder)
-        main = gone.parent.parent
-        kickstart = f"launchctl kickstart gui/{uid}/{label}"
-        if gone.parts[-2:] == GATE_CHECKOUT.parts and (main / ".git").exists():
-            where, checkout = shlex.quote(str(main)), shlex.quote(folder)
-            fix = (
-                f"git -C {where} worktree prune && git -C {where} worktree add --detach {checkout} origin/HEAD"
-                f" && {kickstart}"
-            )
-        elif gone.parts[-len(GATES.parts) - 2 :] == (*GATES.parts, *repo.split("/")):
-            checkout = shlex.quote(folder)
-            fix = (
-                f"from your checkout of {repo}: git -C {SOME_CHECKOUT} worktree prune"
-                f" && git -C {SOME_CHECKOUT} worktree add --detach {checkout} origin/HEAD && {kickstart}"
-            )
-        else:
-            fix = relaunch_fix(repo, job, args)
-        rows.append(Row("GATE_CHECKOUT_MISSING", label, detail, fix))
-    return rows
-
-
 def gate_checkout_rows(home: Path | None = None) -> list[WatchRow]:
     """This host's gate jobs whose checkout is gone (#1155), read host-wide on every watch from
     home's LaunchAgents (default: the home folder's)"""
@@ -5167,410 +3753,12 @@ def gate_checkout_rows(home: Path | None = None) -> list[WatchRow]:
     return checkout_missing_rows(home_folder(home) / LAUNCH_AGENTS, sys.platform, os.getuid(), launchctl_print)
 
 
-# Spec 039: the one supported install is at user scope; its update refreshes the marketplace
-# first (Claude Code updates from its local copy of it, #477) and names no folder. shipmill's
-# plugin.USER_UPDATE and USER_INSTALL, the same text
-USER_UPDATE = (
-    f"claude plugin marketplace update {PLUGIN.partition('@')[2]} && claude plugin update {PLUGIN} --scope user"
-)
-USER_INSTALL = f"claude plugin install {PLUGIN} --scope user"
-KEYED_SCOPES = ("local", "project")  # the scopes Claude Code keys an install on a folder at
-
-
-def shadow_fix(user: bool) -> str:
-    """S-039-4, S-039-5: plugin-clean's dry run, run as the plugin pins the CLI (spec 031);
-    without a user install, that install first"""
-    clean = " ".join([*shipmill_cli(), "plugin-clean"])
-    return clean if user else f"{USER_INSTALL} && {clean}"
-
-
-def plugin_fix(scope: str, user: bool) -> str:
-    """The fix for one install (spec 039): the user install's single update; a project- or
-    local-scope one is removed with plugin-clean, never updated in its folder"""
-    return shadow_fix(user) if scope in KEYED_SCOPES else USER_UPDATE
-
-
-def plural(count: int, one: str, many: str) -> str:
-    return f"{count} {one if count == 1 else many}"
-
-
-def shadowing_row(keyed: list[tuple[str, Path]], versions: dict[tuple[str, Path], str], user: bool) -> WatchRow | None:
-    """S-039-4: the project- and local-scope installs of the plugin given, the repo's or every
-    one on the host (#764), at any version, as one row: their count, lowest and highest
-    versions, folders, and how many of those are missing, with plugin-clean's fix. None without"""
-    if not keyed:
-        return None
-    keys = {}
-    for k in keyed:
-        key = version_key(f"v{versions[k]}")
-        if key is None:
-            raise Refused(f"error: {PLUGIN} {k[0]} install keyed on {k[1]} has version {versions[k]!r}")
-        keys[versions[k]] = key
-    found = sorted(keys, key=lambda v: keys[v])
-    span = found[0] if len(found) == 1 else f"{found[0]} to {found[-1]}"
-    folders = {p for _, p in keyed}
-    missing = sum(1 for p in folders if not p.is_dir())
-    installs = plural(len(keyed), "project- or local-scope install", "project- or local-scope installs")
-    what = f"{installs} of {PLUGIN} ({span}, {plural(len(folders), 'folder', 'folders')}, {missing} missing)"
-    fix = shadow_fix(user)
-    verb = "shadows" if len(keyed) == 1 else "shadow"
-    said = f"{verb} the user install" if user else "with no user install to load in their place"
-    return Row("PLUGIN_SHADOWING", "plugin keyed", f"{what} {said}; {fix}", fix)
-
-
-SESSION_PRECEDENCE = ("local", "project", "user", "managed")
-
-
-def session_install(
-    keyed: list[tuple[str, Path]], unkeyed: list[tuple[str, str]], versions: dict[tuple[str, Path], str], project: Path
-) -> tuple[str, str] | None:
-    """The scope and version of the install a session in the project loads (D-35), as
-    shipmill's gate reads it (plugin.py's effective()): the most specific scope the plugin is
-    installed at for the project, local, then project, then user, then managed; None without"""
-    for scope in SESSION_PRECEDENCE:
-        found = [versions[(s, p)] for s, p in keyed if s == scope and p == project]
-        found += [v for s, v in unkeyed if s == scope]
-        if len(found) > 1:
-            raise Refused(f"error: claude plugin list --json lists {PLUGIN} twice at {scope} scope for {project}")
-        if found:
-            return scope, found[0]
-    return None
-
-
-PATH_CLI = "shipmill on PATH"  # the subject of the person's CLI's SHIPMILL_OUTDATED row (#583)
-UV_UPGRADE = "uv tool upgrade shipmill"  # the fix for a lagging `uv tool install shipmill`, shipmill's launchd.UPGRADE
-CLI_VERSION = re.compile(r"shipmill (\d+\.\d+\.\d+)")  # what `shipmill --version` prints (S-031-25), matched whole
-VERSION_TIMEOUT = 10.0  # seconds a shipmill on PATH has to answer --version
-ANSWER_SHOWN = 80  # characters of an answer that isn't `shipmill X.Y.Z` its row shows (#628)
-UV_CACHE_ENVS = re.compile(r"archive-v\d+|environments-v\d+")  # the folders of uv's cache holding uvx's environments
-
-
-@dataclass(frozen=True)
-class PathCli:
-    """The person's shipmill on PATH (#583): its path as PATH names it, and the version its
-    --version printed; None for a release from before --version, which answers it exit 2, for
-    one that never answered, whose reason is silent (a timeout, or it can't start), and for one
-    that exits 0 printing something else, whose answer is its first line, bounded (#628)"""
-
-    path: Path
-    version: str | None
-    silent: str | None = None
-    answer: str | None = None
-
-
-def shown_answer(stdout: str) -> str:
-    """What a row shows of a --version answer that isn't `shipmill X.Y.Z`: its first line,
-    cut to ANSWER_SHOWN characters; the row quotes it with control characters escaped"""
-    lines = stdout.strip().splitlines()
-    first = lines[0] if lines else ""
-    return first if len(first) <= ANSWER_SHOWN else first[:ANSWER_SHOWN] + "..."
-
-
-class NoAnswer(Exception):
-    """A shipmill on PATH that never answered --version: it timed out or couldn't start. A row,
-    never a stop: the gate reads this script every tick, and no plugin check holds a session (D-164)"""
-
-    def __init__(self, reason: str) -> None:
-        super().__init__(reason)
-        self.reason = reason
-
-
-def own_environments(prefix: str = sys.prefix, script: Path = Path(__file__)) -> tuple[Path, ...]:
-    """The environment running the check: the interpreter's, and the virtual environment that
-    holds this script, when one does (the one `uvx shipmill==<version> status` puts first on
-    PATH for its own run, #236)"""
-    found = [Path(prefix).resolve()]
-    held = next((p for p in script.resolve().parents if (p / "pyvenv.cfg").is_file()), None)
-    if held is not None and held not in found:
-        found.append(held)
-    return tuple(found)
-
-
-def uvx_environment(program: Path) -> bool:
-    """Whether a resolved program lives in an environment uv's cache made for one uvx run
-    (<cache>/archive-v0/<id>/, the folder holding pyvenv.cfg): another run's, such as the gate's
-    `uvx shipmill@latest`, whose bin its sessions inherit first on PATH, never a person's
-    install; a `uv tool install` lives in uv's tools folder instead"""
-    held = next((p for p in program.parents if (p / "pyvenv.cfg").is_file()), None)
-    return held is not None and UV_CACHE_ENVS.fullmatch(held.parent.name) is not None
-
-
-def path_shipmill(path: str, environments: Sequence[Path]) -> Path | None:
-    """The first `shipmill` on path outside the environments: a folder whose `shipmill`
-    resolves into one of them is skipped, as shipmill's cli_command() skips it (#236), and so is
-    one in an environment of uv's cache, a uvx run's own. An empty or relative entry names the
-    working folder, a checkout that may be a pull request's, so it is never searched"""
-    for folder in path.split(os.pathsep):
-        if not folder or not os.path.isabs(folder):
-            continue
-        found = shutil.which("shipmill", path=folder)
-        if found is None:
-            continue
-        resolved = Path(found).resolve()
-        if any(resolved == env or env in resolved.parents for env in environments) or uvx_environment(resolved):
-            continue
-        return Path(found)
-    return None
-
-
-def answer_version(program: Path, timeout: float = VERSION_TIMEOUT) -> subprocess.CompletedProcess[str]:
-    """`<program> --version`, given PATH and HOME only, never the watch's tokens, and timeout
-    seconds; one that doesn't answer in time or can't start raises NoAnswer with the reason"""
-    env = {"PATH": gh_call.environ().get("PATH", ""), "HOME": str(Path.home())}
-    try:
-        return subprocess.run(
-            [str(program), "--version"],
-            capture_output=True,
-            text=True,
-            errors="replace",  # an arbitrary program's bytes: never a decode error (#628)
-            check=False,
-            env=env,
-            timeout=timeout,
-            stdin=subprocess.DEVNULL,
-        )
-    except subprocess.TimeoutExpired:
-        raise NoAnswer(f"timed out after {timeout:g} s") from None
-    except OSError as exc:
-        raise NoAnswer(f"can't start: {exc.strerror or exc}") from None
-
-
-def path_cli(
-    path: str | None = None,
-    environments: Sequence[Path] | None = None,
-    execute: Callable[[Path], subprocess.CompletedProcess[str]] = answer_version,
-) -> PathCli | None:
-    """The person's shipmill (S-031-26): the first on path (default: $PATH) outside the
-    environment running the check, with the version its --version printed; None without one. A
-    non-zero exit predates --version (S-031-27), one that never answers is silent, and an exit 0
-    that isn't `shipmill X.Y.Z` keeps its answer: all rows, never a stop, since the gate reads
-    this script every tick (#628)"""
-    searched = gh_call.environ().get("PATH", "") if path is None else path
-    program = path_shipmill(searched, own_environments() if environments is None else environments)
-    if program is None:
-        return None
-    try:
-        proc = execute(program)
-    except NoAnswer as silent:
-        return PathCli(program, None, silent.reason)
-    if proc.returncode != 0:
-        return PathCli(program, None)
-    found = CLI_VERSION.fullmatch(proc.stdout.strip())
-    if found is None:
-        return PathCli(program, None, answer=shown_answer(proc.stdout))
-    return PathCli(program, found.group(1))
-
-
-def path_cli_row(cli: PathCli, plugin: str, update: str) -> WatchRow | None:
-    """S-031-26, S-031-27: the person's shipmill against the plugin a session loads (plugin, its
-    version), one SHIPMILL_OUTDATED row when they differ. Older, or from before --version: uv's
-    upgrade. Newer: the plugin is behind, so update, S-031-15's update of that install. None
-    when they match. One that never answered is the row too, with its reason and uv's upgrade,
-    and so is one whose exit 0 printed something else, with that answer quoted (#628)"""
-    if cli.silent is not None:
-        detail = f"{cli.path} doesn't answer shipmill --version: {cli.silent}, the plugin is {plugin}; {UV_UPGRADE}"
-        return Row("SHIPMILL_OUTDATED", PATH_CLI, detail, UV_UPGRADE)
-    if cli.answer is not None:
-        detail = f"{cli.path} answers shipmill --version with {cli.answer!r}, the plugin is {plugin}; {UV_UPGRADE}"
-        return Row("SHIPMILL_OUTDATED", PATH_CLI, detail, UV_UPGRADE)
-    if cli.version is None:
-        detail = f"{cli.path} predates shipmill --version, the plugin is {plugin}; {UV_UPGRADE}"
-        return Row("SHIPMILL_OUTDATED", PATH_CLI, detail, UV_UPGRADE)
-    mine, theirs = version_key(f"v{cli.version}"), version_key(f"v{plugin}")
-    if mine is None or theirs is None:
-        raise Refused(f"error: can't compare shipmill {cli.version!r} on PATH with the plugin's {plugin!r}")
-    if mine == theirs:
-        return None
-    fix = UV_UPGRADE if mine < theirs else update
-    return Row("SHIPMILL_OUTDATED", PATH_CLI, f"{cli.path} is {cli.version}, the plugin is {plugin}; {fix}", fix)
-
-
-def plugin_rows(
-    plugins: object,
-    marketplaces: object,
-    latest: str,
-    folders: list[Path],
-    gates: list[Path] | None = None,
-    session: Path | None = None,
-    cli: Callable[[], PathCli | None] | None = None,
-    counted: Sequence[Path] | None = None,
-) -> list[WatchRow]:
-    """The plugin's installs that apply to the repo, against the latest release: from `claude
-    plugin list --json` and `claude plugin marketplace list --json`, parsed (None when claude
-    isn't on PATH). An install applies at user scope, or at local or project scope in one of
-    the folders (the projects Claude Code loads) or the gates. The user install behind the
-    release is a SHIPMILL_OUTDATED row with its single update (S-039-2). The project- and
-    local-scope installs keyed on a folder of counted (repo_folders, a repo's report), or with
-    counted None on any folder of the host (shipmill factory's), at any version, are counted in
-    one PLUGIN_SHADOWING row, whose fix is plugin-clean (S-039-4, #764): none is a row of its
-    own. A folder is matched with symlinks resolved on both sides.
-    session, the project a session in the gate's folder loads as, adds the install that
-    session would load to SHIPMILL_VERSION, and says when it is behind; the gate reports it
-    and still starts sessions (spec 031). cli, read only when a session loads an install, is
-    the person's shipmill on PATH (path_cli), compared with that install's version (#583)"""
-    newest = version_key(latest)
-    if newest is None:
-        raise Refused(f"error: {SHIPMILL_REPO}'s latest release {latest!r} is not a version tag")
-    if plugins is None:
-        return [Row("SHIPMILL_VERSION", "shipmill", f"latest {latest}; plugin: claude isn't on PATH, not read")]
-    if not isinstance(plugins, list):
-        raise Refused("error: claude plugin list --json: expected a JSON array")
-    installs = []
-    keyed = []  # every scope and folder an install of the plugin is keyed on
-    unkeyed = []  # the user- and managed-scope installs: scope and version
-    versions = {}
-    for e in plugins:
-        if not isinstance(e, dict) or e.get("id") != PLUGIN:
-            continue
-        if not isinstance(e.get("scope"), str) or not isinstance(e.get("version"), str):
-            raise Refused(f"error: claude plugin list --json: {PLUGIN} install {e!r}")
-        where = e.get("projectPath")
-        if where is not None and not isinstance(where, str):
-            raise Refused(f"error: claude plugin list --json: {PLUGIN} install {e!r}")
-        if where is not None:
-            keyed.append((e["scope"], Path(where)))
-            versions[(e["scope"], Path(where))] = e["version"]
-        elif e["scope"] in ("user", "managed"):
-            unkeyed.append((e["scope"], e["version"]))
-        if e["scope"] == "user" or (where is not None and (Path(where) in folders or Path(where) in (gates or []))):
-            installs.append((e["scope"], e["version"], where))
-    user = any(scope == "user" for scope, _ in unkeyed)
-    rows = []
-    for scope, version, where in installs:
-        key = version_key(f"v{version}")
-        if key is None:
-            raise Refused(f"error: {PLUGIN} {scope} install has version {version!r}")
-        if where is None and key < newest:  # a keyed install is the shadowing row's (S-039-4)
-            rows.append(
-                Row("SHIPMILL_OUTDATED", f"plugin {scope}", f"{version}, latest {latest}; {USER_UPDATE}", USER_UPDATE)
-            )
-    found = ", ".join(f"{scope} {version}" + (f" ({where})" if where else "") for scope, version, where in installs)
-    detail = f"latest {latest}; plugin: {found or 'not installed for this repo on this host'}"
-    if session is not None:
-        loads = session_install(keyed, unkeyed, versions, session)
-        if loads is None:
-            detail += f"; a session loads none ({session})"
-        else:
-            key = version_key(f"v{loads[1]}")
-            if key is None:
-                raise Refused(f"error: {PLUGIN} {loads[0]} install has version {loads[1]!r}")
-            behind = f", older than {latest}" if key < newest else ""
-            detail += f"; a session loads {loads[0]} {loads[1]} ({session}){behind}"
-            person = None if cli is None else cli()
-            if person is not None:
-                row = path_cli_row(person, loads[1], plugin_fix(loads[0], user))
-                rows += [] if row is None else [row]
-    own = None if counted is None else {p.resolve() for p in counted}
-    shadows = [k for k in keyed if k[0] in KEYED_SCOPES and (own is None or k[1].resolve() in own)]
-    shadowing = shadowing_row(shadows, versions, user)
-    rows += [] if shadowing is None else [shadowing]
-    market = PLUGIN.partition("@")[2]
-    for m in marketplaces if isinstance(marketplaces, list) else []:
-        origin = m.get("repo") if isinstance(m, dict) and m.get("name") == market else None
-        if isinstance(origin, str) and origin.lower() != SHIPMILL_REPO:
-            detail += f"; marketplace source {origin}, now {SHIPMILL_REPO}"
-    return [Row("SHIPMILL_VERSION", "shipmill", detail), *rows]
-
-
 def claude_json(claude: str, *args: str) -> object:
     out = run([claude, *args, "--json"])
     try:
         return json.loads(out)
     except json.JSONDecodeError as exc:
         raise Refused(f"error: claude {' '.join(args)} --json printed no JSON: {exc}") from None
-
-
-def main_checkout(folder: Path, common_dir: str) -> Path:
-    """The project Claude Code keys a folder's local and project installs on: a linked git
-    worktree's main checkout, given `git rev-parse --git-common-dir` (#198); the folder itself
-    otherwise"""
-    common = Path(common_dir.strip())
-    return common.parent if common.name == ".git" else folder
-
-
-def project_folder(folder: Path) -> Path:
-    """main_checkout() of a folder on disk; a missing folder, or one outside git, is its own"""
-    if not folder.is_dir():
-        return folder
-    cmd = ["git", "-C", str(folder), "rev-parse", "--path-format=absolute", "--git-common-dir"]
-    # LC_ALL=C: the "not a git repository" check reads git's message, which a localized git translates
-    env = {**gh_call.environ(), "LC_ALL": "C"}
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=False, env=env)
-    if proc.returncode != 0 and "not a git repository" in proc.stderr:
-        return folder
-    if proc.returncode != 0:
-        sys.stderr.write(f"error: git rev-parse in {folder}: {proc.stderr.strip()}\n")
-        raise SystemExit(2)
-    return main_checkout(folder, proc.stdout)
-
-
-def home_folder(home: Path | None) -> Path:
-    """home, else this process's home folder: what a watch given no home of its own reads (#3136)"""
-    return Path.home() if home is None else home
-
-
-def gate_home(repo: str, home: Path) -> Path:
-    """The gate's checkout for owner/name where shipmill-setup puts it (#1156)"""
-    owner, _, name = repo.partition("/")
-    return home / GATES / owner / name
-
-
-def plugin_folders(repo_dir: Path, workdir: Path | None, outside: Path | None = None) -> tuple[list[Path], list[Path]]:
-    """The projects Claude Code loads for the checkout and the gate's working directory, and
-    the gate's checkouts, keyed apart from them (#233): the conventional tmp/shipmill-gate,
-    outside (gate_home, #1156) when it is a folder, the working directory, and the checkout
-    itself when either is a linked worktree. A conventional checkout that is a clone of its
-    own is a project too, whose installs its sessions load"""
-    main = project_folder(repo_dir)
-    folders, gates = [main], [main / GATE_CHECKOUT]
-    if outside is not None and outside.is_dir():
-        gates.append(outside)
-    for conventional in gates:
-        if conventional.is_dir() and project_folder(conventional) == conventional:  # a clone of its own
-            folders.append(conventional)
-    for folder in [repo_dir] if workdir is None else [repo_dir, workdir]:
-        project = project_folder(folder)
-        if project not in folders:
-            folders.append(project)
-        if folder != project and folder not in gates:
-            gates.append(folder)
-    return folders, gates
-
-
-def latest_release(execute: Callable[[list[str]], str] = run) -> str:
-    """shipmill's latest release tag: the ref of the marketplace entry on shipmill/shipmill's
-    default branch (S-031-2), never `gh release view`: an install can only be updated to what
-    the marketplace serves"""
-    return marketplace_release(execute(READ_MARKETPLACE))
-
-
-def repo_worktrees(folder: Path) -> list[Path]:
-    """The checkouts of folder's repository, as `git worktree list --porcelain` lists them: its
-    main checkout and each linked worktree, one gone from disk included until git prunes it;
-    none for a missing folder or one outside git"""
-    if not folder.is_dir():
-        return []
-    cmd = ["git", "-C", str(folder), "worktree", "list", "--porcelain"]
-    # LC_ALL=C: the "not a git repository" check reads git's message, which a localized git translates
-    env = {**gh_call.environ(), "LC_ALL": "C"}
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=False, env=env)
-    if proc.returncode != 0 and "not a git repository" in proc.stderr:
-        return []
-    if proc.returncode != 0:
-        sys.stderr.write(f"error: git worktree list in {folder}: {proc.stderr.strip()}\n")
-        raise SystemExit(2)
-    return [Path(line[len("worktree ") :]) for line in proc.stdout.splitlines() if line.startswith("worktree ")]
-
-
-def repo_folders(folders: Sequence[Path], gates: Sequence[Path]) -> list[Path]:
-    """#764: the folders a repo's report counts keyed installs on: plugin_folders' projects and
-    gate checkouts, and every checkout of their repositories (the main checkout's linked
-    worktrees among them), symlinks resolved"""
-    found: list[Path] = []
-    for folder in [*folders, *gates, *(t for f in folders for t in repo_worktrees(f))]:
-        resolved = folder.resolve()
-        if resolved not in found:
-            found.append(resolved)
-    return found
 
 
 def shipmill_rows(repo: str, repo_dir: Path, *, host_wide: bool, home: Path | None = None) -> list[WatchRow]:
@@ -5594,142 +3782,7 @@ def shipmill_rows(repo: str, repo_dir: Path, *, host_wide: bool, home: Path | No
     return plugin_rows(plugins, market, latest, folders, gates, session, path_cli, counted)
 
 
-def gate_folder(repo_dir: Path, workdir: str | None, outside: Path | None = None) -> Path:
-    """The folder the gate starts its sessions in: launchd's working directory, else outside
-    (gate_home, where shipmill-setup puts it since #1156) when it exists, else the
-    tmp/shipmill-gate beside the main checkout of a gate set up before it when that exists,
-    else the checkout"""
-    if workdir is not None:
-        return Path(workdir)
-    if outside is not None and outside.is_dir():
-        return outside
-    beside = project_folder(repo_dir) / GATE_CHECKOUT
-    return beside if beside.is_dir() else repo_dir
-
-
-def skill_names() -> list[str]:
-    """shipmill's skills: the folders beside this skill's that hold a SKILL.md"""
-    return sorted(path.parent.name for path in SKILLS.glob("*/SKILL.md"))
-
-
-def shadow_rows(home: Path, names: list[str]) -> list[WatchRow]:
-    """The links and copies of shipmill's skills, named in names, in the home folder's user
-    skills (~/.claude/skills, ~/.agents/skills): a prompt's /<name> loads one of them in place
-    of the plugin's (#236). A link into the plugin's cache is the plugin's own. A person's fix
-    in their home folder, never an agent's. Only a folder with a SKILL.md loads as a skill, so
-    a broken link or a plain file of that name shadows nothing"""
-    cache = (home / PLUGIN_CACHE).resolve()
-    rows = []
-    for folder in USER_SKILLS:
-        for name in names:
-            path = home / folder / name
-            if not (path / "SKILL.md").is_file():
-                continue
-            target = path.resolve()
-            if target == cache or cache in target.parents:
-                continue
-            what, remove = (f"a link to {target}", f"rm {path}") if path.is_symlink() else ("a copy", f"rm -r {path}")
-            fix = f"remove it ({remove}) or call the skill as /shipmill:{name}"
-            rows.append(
-                Row("SKILL_SHADOWED", name, f"{path} is {what}: /{name} loads it, not the plugin's; {fix}", fix)
-            )
-    return rows
-
-
-# -- repository settings -------------------------------------------------------------------
-
-
-def settings_rows(repo: str, delete_on_merge: object) -> list[WatchRow]:
-    """The repo settings the pipeline relies on, from `gh repo view`; a value that isn't a
-    boolean is refused, never guessed"""
-    if not isinstance(delete_on_merge, bool):
-        raise Refused(f"error: gh repo view {repo}: deleteBranchOnMerge is {delete_on_merge!r}, not a boolean")
-    if delete_on_merge:
-        return []
-    fix = f"gh repo edit {repo} --delete-branch-on-merge"
-    return [Row("BRANCH_DELETE_OFF", repo, f"merged PR branches stay on GitHub; turn it on: {fix}", fix)]
-
-
 # -- workflows -----------------------------------------------------------------------------
-
-
-def active_rows(
-    runs: list[ActiveRun], now: dt.datetime, jobs: Callable[[ActiveRun], list[Job] | None]
-) -> list[WatchRow]:
-    """The queued and running workflow runs, oldest first, each with what its jobs do (#1014):
-    a run queued behind another's job on the one runner reads no job started, not a stall"""
-    return [
-        Row(
-            "RUNS_ACTIVE",
-            r.workflow,
-            f"{r.status} {ago(now - r.created)}: {r.event} on {r.branch}, {r.url}; {jobs_note(jobs(r))}",
-        )
-        for r in sorted(runs, key=lambda r: r.created)
-        if r.status in ACTIVE
-    ]
-
-
-def jobs_note(jobs: list[Job] | None) -> str:
-    """What a run's jobs do: the running ones with their starts, else whether any started;
-    None, jobs GitHub wouldn't show, reads unreadable, never a guess"""
-    if jobs is None:
-        return "jobs unreadable"
-    running = [j for j in jobs if j.status == "in_progress"]
-    if running:
-        return "running: " + ", ".join(f"{j.name} since {clock(j.started)}" for j in running)
-    if any(j.status == "completed" for j in jobs):
-        return "no job running"
-    return "no job started"
-
-
-def clock(at: dt.datetime | None) -> str:
-    """A job's start as HH:MM UTC; a running job without one is GitHub's answer refused"""
-    if at is None:
-        raise Refused("error: gh api .../jobs listed an in_progress job with no started_at")
-    return at.astimezone(dt.UTC).strftime("%H:%M UTC")
-
-
-# a jobs read GitHub refuses the token (the App's 403) or doesn't show it (404): `jobs unreadable`
-JOBS_UNREADABLE = re.compile(r"\(HTTP 40[34]\)")
-
-
-def fetch_jobs(
-    repo: str, run_id: int, execute: Callable[[list[str]], subprocess.CompletedProcess[str]] = capture
-) -> list[Job] | None:
-    """The run's jobs of its latest attempt; None when GitHub refuses or hides them (403,
-    404), and any other failure stops the watch as a failed read does (#1014)"""
-    cmd = ["gh", "api", "--paginate", f"repos/{repo}/actions/runs/{run_id}/jobs?per_page=100", "--jq", ".jobs[]"]
-    proc = execute(cmd)
-    if proc.returncode != 0 and JOBS_UNREADABLE.search(proc.stderr):
-        return None
-    found = []
-    for line in checked(cmd, proc).splitlines():
-        if not line.strip():
-            continue
-        j = json.loads(line)
-        if not isinstance(j, dict) or not isinstance(j.get("name"), str) or not isinstance(j.get("status"), str):
-            raise Refused(f"error: {shown_command(cmd)} listed a job without a name and a status: {line}")
-        started = j.get("started_at")
-        found.append(Job(j["name"], j["status"], parse_time(started) if isinstance(started, str) else None))
-    return found
-
-
-def fetch_active(repo: str) -> list[ActiveRun]:
-    """The repo's newest runs of every workflow; a run still active is among them"""
-    fields = "workflowName,status,event,headBranch,createdAt,url,databaseId"
-    out = run(["gh", "run", "list", "-R", repo, "-L", "100", "--json", fields])
-    return [
-        ActiveRun(
-            r["workflowName"],
-            r["status"],
-            r["event"],
-            r["headBranch"],
-            parse_time(r["createdAt"]),
-            r["url"],
-            int(r["databaseId"]),
-        )
-        for r in json.loads(out)
-    ]
 
 
 # spec 044: the host's rows `shipmill factory` reads, a section at a time, so one check's
@@ -6432,8 +4485,6 @@ TREND_SERIES = ("ci_pass_rate", "flaky_reruns", "review_time", "lead_time")  # t
 RUN_TRENDS = frozenset({"ci_pass_rate", "flaky_reruns"})  # diagnosed by workflow, the others by pull request
 TREND_TIERS = frozenset({"no data", "ok", "log", "report"})
 DRIFT_TIER = "report"  # the one tier the watch reports; log is trends.py's own output alone
-TRENDS_HEADER = re.compile(r"^\s*\[+\s*[\"']?trends[\"']?\s*[\].]")  # [trends], [[trends]], [trends.x]
-TRENDS_ROOT_KEY = re.compile(r"^\s*[\"']?trends[\"']?\s*[.=]")  # a root key that sets trends inline
 
 
 def trends_configured(text: str, policy: Path) -> bool:
@@ -6443,14 +4494,6 @@ def trends_configured(text: str, policy: Path) -> bool:
         return "trends" in tomllib.loads(text)
     except tomllib.TOMLDecodeError as exc:
         raise Refused(f"error: {policy}: {exc}") from None
-
-
-def trends_configured_310(text: str) -> bool:
-    """Python 3.10's reading: a [trends] header in any form, or a root key setting trends, so
-    every form tomllib reads as the section runs trends.py, which refuses the ones it can't read"""
-    if any(TRENDS_HEADER.match(line) for line in text.splitlines()):
-        return True
-    return any(TRENDS_ROOT_KEY.match(line) for line in toml_tables(text).get("", "").splitlines())
 
 
 def trends_fix(repo: str, repo_dir: Path) -> str:

@@ -322,3 +322,8 @@ def base_row(reading: BaseReading, level: str, repo: str) -> WatchRow | None:
         fix = skill_fix(LAND_SKILL, repo)
     agent = acts and reading.state != "PENDING" and not reading.repair and not reading.asked
     return made(BASE_RED, subject, "; ".join(parts), fix, needs_agent=agent)
+
+
+def ordered(rows: list[WatchRow]) -> list[WatchRow]:
+    """Incidents and holds first, the rest in the order found"""
+    return sorted(rows, key=lambda r: LEAD.index(r.state) if r.state in LEAD else len(LEAD))

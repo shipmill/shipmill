@@ -668,9 +668,8 @@ def test_s038_21_without_product_repos_no_upstream_state_runs(
         f'[product]\nrepos = ["{API}"] # one\n[agents]\napp_id = 7\n',
     ],
 )
-def test_s038_21_product_repos_reads_the_same_on_310(ws: ModuleType, tmp_path: Path, text: str) -> None:
+def test_s038_21_product_repos_is_read(ws: ModuleType, tmp_path: Path, text: str) -> None:
     policy = tmp_path / "shipmill.toml"
-    assert ws.product_repos(text, policy) == ws.product_repos_310(text, policy)
     assert ws.product_repos(text, policy) is not None
 
 
@@ -687,23 +686,6 @@ def test_s038_21_product_repos_reads_the_same_on_310(ws: ModuleType, tmp_path: P
 def test_s038_21_a_malformed_repos_is_refused(ws: ModuleType, tmp_path: Path, text: str) -> None:
     with pytest.raises(ws.Refused):
         ws.product_repos(text, tmp_path / "shipmill.toml")
-    with pytest.raises(ws.Refused):
-        ws.product_repos_310(text, tmp_path / "shipmill.toml")
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        f'[product]\nrepos = ["{API}",\n',  # never closes
-        f'[product]\nrepos = [\n  "{API}",\n]\n',  # an array on several lines: 3.11+ reads it
-        f'[product]\nrepos = ["{API}"] x\n',
-        f'[product]\nrepos.x = ["{API}"]\n',
-        f'[product]\nrepos = ["{API}"]\nrepos = ["{SDK}"]\n',
-    ],
-)
-def test_s038_21_the_310_reader_refuses_repos_it_cant_read(ws: ModuleType, tmp_path: Path, text: str) -> None:
-    with pytest.raises(ws.Refused, match=r"can't read \[product\]"):
-        ws.product_repos_310(text, tmp_path / "shipmill.toml")
 
 
 # -- S-042-7 -------------------------------------------------------------------------------

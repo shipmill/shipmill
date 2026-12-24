@@ -1,26 +1,42 @@
-"""Spec 169 slice 18 (S-169-29): what the watch's tiers 1 to 3 read of GitHub, git and PyPI, each
+"""Spec 169 slices 18 and 19 (S-169-29, S-169-30): what the watch reads of GitHub, git and PyPI, each
 answer checked and typed. Lifted from `state/watch.py`, which gives each read the way it runs a command:
 `read` returns a command's output, or stops the watch when it fails.
 """
 
+import datetime as dt
 import json
+import shlex
+import subprocess
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.watch_expedite import SUB_ISSUES_FIRST, ByPerson, Opportunity, opportunity
 from shipmill.domain.gate.watch_facts import Issue, Run, Tag, WatchRefused, parse_time
 from shipmill.domain.gate.watch_landing import Queued
+from shipmill.domain.gate.watch_operate import POSTMORTEMS, ActiveRun, Deployment, Job, Status
+from shipmill.domain.gate.watch_questions import DIRECTION_BRANCH, UPGRADE_BRANCH, declined
+from shipmill.domain.gate.watch_release import MARKETPLACE_FILE, marketplace_release
 from shipmill.domain.gate.watch_tiers import UNFINISHED
-from shipmill.domain.grammar import VERSION_TAG, WORK_BRANCH
+from shipmill.domain.gate.watch_waits import Subject, moment_of
+from shipmill.domain.grammar import JOBS_UNREADABLE, NO_INTEGRATION_ACCESS, SUBJECT_ALIAS, VERSION_TAG, WORK_BRANCH
+from shipmill.domain.items import label_registry
+from shipmill.forge.gh_call import GH_FIELDS
 
 type Read = Callable[[list[str]], str]
 """A command's output"""
 
 type ReadIn = Callable[[list[str], Path], str]
 """A command's output, run in a folder"""
+
+type Answer = Callable[[list[str]], subprocess.CompletedProcess[str]]
+"""A command's whole answer, a failed one's too"""
+
+type Checked = Callable[[list[str], subprocess.CompletedProcess[str]], str]
+"""A command's output from its answer, or the watch stopped when it failed"""
 
 ISSUE_LIMIT = 1000  # per label or search; no repo has that many holds, incidents, or proposals
 COMMENTS_CHUNK = 50  # items one batched comment query reads, so a long list never asks too much of one query
@@ -246,3 +262,306 @@ def queued_since(read: Read, repo: str, numbers: Sequence[int], label: str) -> d
                 )
             found[n] = Queued(n, item["title"], max(added))
     return found
+
+
+# -- a failed command, shown -----------------------------------------------------------------
+
+
+SHOWN_LIMIT = 200  # characters of a failed command an error line shows, its endpoint always whole
+GH_VALUES = (*GH_FIELDS, "-H", "--header")  # gh flags whose value a body or a header carries
+
+
+def shown_command(cmd: Sequence[str]) -> str:
+    """#853: a failed command as its error line names it, shlex-joined, so a gh api read names
+    its endpoint. A gh field's or header's value is left out (`-f query=...`, `-H Accept:...`),
+    since a request body or a header can carry a token; past SHOWN_LIMIT characters the words
+    after the endpoint (gh api's first positional word, else the third word) are cut, a whole
+    word at a time, and the line ends `...`"""
+    words = [shlex.quote(w) for w in (hidden_values(cmd) if list(cmd[:1]) == ["gh"] else list(cmd))]
+    endpoint = min(2, len(words) - 1)
+    if list(cmd[:1]) == ["gh"] and list(cmd[1:2]) == ["api"]:
+        at = 2
+        while at < len(cmd) and cmd[at].startswith("-"):
+            at += 2 if cmd[at] in (*GH_VALUES, "-X", "--method", "-q", "--jq", "-t", "--template") else 1
+        endpoint = min(at, len(words) - 1)
+    kept = words[: endpoint + 1]
+    for word in words[endpoint + 1 :]:
+        if len(" ".join([*kept, word])) > SHOWN_LIMIT:
+            return f"{' '.join(kept)} ..."
+        kept.append(word)
+    return " ".join(kept)
+
+
+def hidden_values(cmd: Sequence[str]) -> list[str]:
+    """A gh command's words with each field's and header's value replaced by `...`, keeping a
+    field's key and a header's name"""
+
+    def hide(value: str) -> str:
+        # kept up to the first `=` or `:`, whichever comes first: a header's value may hold an `=`
+        cuts = [at for at in (value.find("="), value.find(":")) if at >= 0]
+        return f"{value[: min(cuts) + 1]}..." if cuts else "..."
+
+    words: list[str] = []
+    for at, word in enumerate(cmd):
+        if at and cmd[at - 1] in GH_VALUES:
+            words.append(hide(word))
+        elif word.startswith("--") and word.partition("=")[0] in GH_VALUES and "=" in word:
+            words.append(f"{word.partition('=')[0]}={hide(word.partition('=')[2])}")
+        elif word[:2] in ("-f", "-F", "-H") and len(word) > 2:
+            words.append(word[:2] + hide(word[2:]))
+        else:
+            words.append(word)
+    return words
+
+
+# -- what runs -------------------------------------------------------------------------------
+
+
+class DeploymentsForbidden(Exception):
+    """A deployments or deployment-statuses read GitHub refused the token's App (#973)"""
+
+
+def deployments_read(answer: Answer, checked: Checked, cmd: list[str]) -> str:
+    """A deployments read's output; GitHub's integration 403 is DeploymentsForbidden, and any
+    other failure stops the watch (exit 2), as run's does"""
+    proc = answer(cmd)
+    if proc.returncode != 0 and NO_INTEGRATION_ACCESS.search(proc.stderr):
+        raise DeploymentsForbidden(shown_command(cmd))
+    return checked(cmd, proc)
+
+
+def fetch_deployments(answer: Answer, checked: Checked, repo: str, environment: str) -> list[Deployment]:
+    query = ["-f", f"environment={environment}", "-f", "per_page=100"]  # as shipmill operate reads them
+    out = deployments_read(answer, checked, ["gh", "api", "-X", "GET", f"repos/{repo}/deployments", *query])
+    found = [Deployment(int(d["id"]), d["ref"], d["sha"], parse_time(d["created_at"])) for d in json.loads(out)]
+    return sorted(found, key=lambda d: d.id, reverse=True)
+
+
+def fetch_statuses(answer: Answer, checked: Checked, repo: str, deployment: int) -> list[Status]:
+    cmd = ["gh", "api", "-X", "GET", f"repos/{repo}/deployments/{deployment}/statuses", "-f", "per_page=100"]
+    out = deployments_read(answer, checked, cmd)
+    found = [
+        Status(int(s["id"]), s["state"], s["description"] or "", parse_time(s["created_at"])) for s in json.loads(out)
+    ]
+    return sorted(found, key=lambda s: s.id)
+
+
+def fetch_jobs(answer: Answer, checked: Checked, repo: str, run_id: int) -> list[Job] | None:
+    """The run's jobs of its latest attempt; None when GitHub refuses or hides them (403,
+    404), and any other failure stops the watch as a failed read does (#1014)"""
+    cmd = ["gh", "api", "--paginate", f"repos/{repo}/actions/runs/{run_id}/jobs?per_page=100", "--jq", ".jobs[]"]
+    proc = answer(cmd)
+    if proc.returncode != 0 and JOBS_UNREADABLE.search(proc.stderr):
+        return None
+    found = []
+    for line in checked(cmd, proc).splitlines():
+        if not line.strip():
+            continue
+        j = json.loads(line)
+        if not isinstance(j, dict) or not isinstance(j.get("name"), str) or not isinstance(j.get("status"), str):
+            raise WatchRefused(f"{shown_command(cmd)} listed a job without a name and a status: {line}")
+        started = j.get("started_at")
+        found.append(Job(j["name"], j["status"], parse_time(started) if isinstance(started, str) else None))
+    return found
+
+
+def fetch_active(read: Read, repo: str) -> list[ActiveRun]:
+    """The repo's newest runs of every workflow; a run still active is among them"""
+    fields = "workflowName,status,event,headBranch,createdAt,url,databaseId"
+    out = read(["gh", "run", "list", "-R", repo, "-L", "100", "--json", fields])
+    return [
+        ActiveRun(
+            r["workflowName"],
+            r["status"],
+            r["event"],
+            r["headBranch"],
+            parse_time(r["createdAt"]),
+            r["url"],
+            int(r["databaseId"]),
+        )
+        for r in json.loads(out)
+    ]
+
+
+SYMLINK_MODE = 0o120000  # a tree entry's git mode for a symlink, whose blob text is its target, not the file
+
+
+class NoBranch(ShipmillError):
+    """The branch a read names isn't on GitHub"""
+
+
+def postmortem_texts(read: Read, repo: str, branch: str) -> list[str]:
+    """Every docs/postmortems/*.md on the default branch, the folder and its files' texts in
+    one GraphQL query (#842); none without the folder. A file the query holds no whole text
+    of (a symlink, binary, or truncated blob) is read through the contents API, as before. A
+    branch GitHub doesn't have stops the watch"""
+    owner, _, name = repo.partition("/")
+    entries = "entries { name path type mode object { ... on Blob { text isBinary isTruncated } } }"
+    query = (
+        "query($owner: String!, $name: String!, $ref: String!, $folder: String!) "
+        "{ repository(owner: $owner, name: $name) { ref: object(expression: $ref) { oid } "
+        f"folder: object(expression: $folder) {{ __typename ... on Tree {{ {entries} }} }} }} }}"
+    )
+    fields = ["-f", f"owner={owner}", "-f", f"name={name}", "-f", f"ref={branch}"]
+    cmd = ["gh", "api", "graphql", "-f", f"query={query}", *fields, "-f", f"folder={branch}:{POSTMORTEMS}"]
+    found = json.loads(read(cmd))["data"]["repository"]
+    if found["ref"] is None:
+        raise NoBranch(f"gh api {POSTMORTEMS}: no branch {branch} on {repo}")
+    folder = found["folder"]
+    if folder is None:
+        return []
+    if folder["__typename"] != "Tree":
+        raise WatchRefused(f"{repo}: {POSTMORTEMS} on {branch} is not a folder")
+    raw = ["gh", "api", "-X", "GET", "-H", "Accept: application/vnd.github.raw+json"]
+    texts = []
+    for entry in folder["entries"]:
+        if entry["type"] != "blob" or not entry["name"].endswith(".md"):
+            continue
+        blob = entry["object"] or {}
+        whole = entry["mode"] != SYMLINK_MODE and not blob.get("isBinary") and not blob.get("isTruncated")
+        if whole and isinstance(blob.get("text"), str):
+            texts.append(blob["text"])
+        else:
+            texts.append(read([*raw, f"repos/{repo}/contents/{entry['path']}", "-f", f"ref={branch}"]))
+    return texts
+
+
+# -- shipmill's questions and releases -------------------------------------------------------
+
+
+READ_MARKETPLACE = [
+    "gh",
+    "api",
+    "-H",
+    "Accept: application/vnd.github.raw+json",
+    f"repos/shipmill/shipmill/contents/{MARKETPLACE_FILE}",
+]
+
+
+def latest_release(read: Read) -> str:
+    """shipmill's latest release tag: the ref of the marketplace entry on shipmill/shipmill's
+    default branch (S-031-2), never `gh release view`: an install can only be updated to what
+    the marketplace serves"""
+    return marketplace_release(read(READ_MARKETPLACE))
+
+
+def direction_found(read: Read, repo: str) -> list[dict[str, Any]]:
+    """The issues labelled shipmill-direction, open and closed, through the REST API, which
+    gives each author's association (gh issue list doesn't), every page: one read"""
+    path = f"repos/{repo}/issues?labels={label_registry.DIRECTION}&state=all&per_page=100"
+    out = read(["gh", "api", "--paginate", path, "--jq", ".[]"])
+    return [json.loads(line) for line in out.splitlines() if line]
+
+
+def direction_prs(read: Read, repo: str) -> list[dict[str, Any]]:
+    """The pull requests from shipmill/direction, open, closed, and merged"""
+    cmd = ["gh", "pr", "list", "-R", repo, "--head", DIRECTION_BRANCH, "--state", "all"]
+    fields = "number,state,isCrossRepository,closedAt"
+    found: list[dict[str, Any]] = json.loads(read([*cmd, "--json", fields, "-L", "100"]))
+    return found
+
+
+def direction_reopened(read: Read, repo: str, number: int) -> dt.datetime | None:
+    """When the direction issue was last reopened, from its events, every page; None if never"""
+    jq = '.[] | select(.event == "reopened") | .created_at'
+    out = read(["gh", "api", "--paginate", f"repos/{repo}/issues/{number}/events", "--jq", jq])
+    times = [parse_time(line) for line in out.splitlines() if line]
+    return max(times) if times else None
+
+
+def declined_prs(read: Read, repo: str, name: str) -> list[int]:
+    """The pull requests from the repo's own upgrade branch that closed without merging. gh's
+    closed state lists merged ones too, which GitHub tells apart as MERGED; a fork's branch of
+    the same name is anyone's, so it never declines (D-16)"""
+    cmd = ["gh", "pr", "list", "-R", repo, "--head", f"{UPGRADE_BRANCH}{name}", "--state", "closed"]
+    found = json.loads(read([*cmd, "--json", "number,state,isCrossRepository", "-L", "100"]))
+    return declined(found)
+
+
+# -- the gate's handed subjects --------------------------------------------------------------
+
+
+SUBJECTS_CHUNK = 50  # subjects one query of their updatedAt reads, as shipmill's walk.PAGE
+
+
+def subject_answer(answer: Answer, checked: Checked, cmd: list[str]) -> str:
+    """subject_reads' gh api graphql answer. gh exits 1 on any GraphQL error, and GitHub adds a
+    NOT_FOUND error on its alias to the null it answers for a gone subject, which reads changed:
+    an answer with only such errors is read; any other failure stops the watch (exit 2)"""
+    proc = answer(cmd)
+    if proc.returncode != 0 and gone_only(proc.stdout):
+        return proc.stdout
+    return checked(cmd, proc)
+
+
+def gone_only(stdout: str) -> bool:
+    """A GraphQL answer whose errors are all NOT_FOUND on a subject's alias, `repository.h<N>`"""
+    try:
+        data = json.loads(stdout)
+    except json.JSONDecodeError:
+        return False
+    errors = data.get("errors") if isinstance(data, dict) else None
+    return (
+        isinstance(errors, list)
+        and bool(errors)
+        and all(
+            isinstance(e, dict)
+            and e.get("type") == "NOT_FOUND"
+            and isinstance(e.get("path"), list)
+            and len(e["path"]) == 2
+            and e["path"][0] == "repository"
+            and SUBJECT_ALIAS.fullmatch(str(e["path"][1])) is not None
+            for e in errors
+        )
+    )
+
+
+def subject_reads(read: Read, repo: str, numbers: Sequence[int]) -> dict[int, Subject]:
+    """#2085: each subject's updatedAt, and a pull request's head and check rollup, in one
+    GraphQL query per SUBJECTS_CHUNK of them; no query without a number. One GitHub answers
+    null for (gone) is left out, so it reads changed, as shipmill's walk reads it"""
+    owner, _, name = repo.partition("/")
+    wanted = sorted(set(numbers))
+    pull = "updatedAt headRefOid commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }"
+    found: dict[int, Subject] = {}
+    for start in range(0, len(wanted), SUBJECTS_CHUNK):
+        chunk = wanted[start : start + SUBJECTS_CHUNK]
+        parts = " ".join(
+            f"h{n}: issueOrPullRequest(number: {n}) {{ ... on Issue {{ updatedAt }} ... on PullRequest {{ {pull} }} }}"
+            for n in chunk
+        )
+        query = f"query($owner: String!, $name: String!) {{ repository(owner: $owner, name: $name) {{ {parts} }} }}"
+        data = json.loads(
+            read(["gh", "api", "graphql", "-f", f"query={query}", "-f", f"owner={owner}", "-f", f"name={name}"])
+        )
+        repository = data.get("data", {}).get("repository") if isinstance(data, dict) else None
+        if not isinstance(repository, dict):
+            raise WatchRefused(f"gh api graphql printed no repository for {repo}'s handed subjects")
+        for n in chunk:
+            item = repository.get(f"h{n}")
+            if item is None:
+                continue
+            found[n] = subject_of(repo, n, item)
+    return found
+
+
+def subject_of(repo: str, number: int, item: object) -> Subject:
+    """One subject of subject_reads' answer; anything else is refused"""
+    where = f"gh api graphql printed {str(item)[:200]} for {repo}#{number}"
+    stamp = item.get("updatedAt") if isinstance(item, dict) else None
+    updated = moment_of(stamp.replace("Z", "+00:00")) if isinstance(stamp, str) else None
+    if not isinstance(item, dict) or updated is None:
+        raise WatchRefused(f"{where}, not its updatedAt")
+    if "headRefOid" not in item:
+        return Subject(updated)
+    head, commits = item["headRefOid"], item.get("commits")
+    nodes = commits.get("nodes") if isinstance(commits, dict) else None
+    if not isinstance(head, str) or not head or not isinstance(nodes, list):
+        raise WatchRefused(f"{where}, not a pull request's head and commits")
+    commit = nodes[0].get("commit") if nodes and isinstance(nodes[0], dict) else None
+    if nodes and (not isinstance(commit, dict) or "statusCheckRollup" not in commit):
+        raise WatchRefused(f"{where}, not its head commit's check rollup")
+    status = commit["statusCheckRollup"] if isinstance(commit, dict) else None
+    if status is not None and (not isinstance(status, dict) or not isinstance(status.get("state"), str)):
+        raise WatchRefused(f"{where}, not a check rollup state")
+    return Subject(updated, head, None if status is None else status["state"])

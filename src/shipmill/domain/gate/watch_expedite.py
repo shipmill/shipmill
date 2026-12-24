@@ -9,7 +9,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from shipmill.domain.gate.watch_facts import Issue, WatchRefused, parse_time
-from shipmill.domain.gate.watch_row import EXPEDITABLE, WatchRow
+from shipmill.domain.gate.watch_row import EXPEDITABLE, WatchRow, made
 from shipmill.domain.grammar import LISTED_NUMBER
 from shipmill.domain.items import label_registry
 
@@ -150,3 +150,33 @@ def expedite_marked(
                 detail = prefix + " ".join(f"#{n}" for n in part)
                 marked.append(replace(row, detail=detail, heads=heads, expedite=flag))
     return marked
+
+
+# -- the classes that wait on the maintainer --------------------------------------------------
+
+AT_RISK_DAYS = 2  # a fixed date this many days away or fewer, or past, with work open, is at risk
+CLASS_STATES = ("CLASS_CONFLICT", "FIXED_DATE_AT_RISK", "FIXED_DATE_NO_DATE")
+
+
+def class_rows(opportunities: list[Opportunity], now: dt.datetime) -> list[WatchRow]:
+    """S-070-2, S-070-11, S-070-12: the classes that wait on the maintainer's choice, each an
+    action but never an agent's, since no session makes that choice: CLASS_CONFLICT for both
+    labels, and for a fixed date FIXED_DATE_NO_DATE without a due date, FIXED_DATE_AT_RISK when it
+    is AT_RISK_DAYS away or fewer, or past, while a sub-issue is open or none was filed"""
+    rows: list[WatchRow] = []
+    today = now.astimezone(dt.UTC).date()
+    for o in sorted(opportunities, key=lambda o: o.number):
+        subject = f"#{o.number}"
+        if o.conflict:
+            detail = f"labelled both {EXPEDITE_LABEL} and {FIXED_DATE_LABEL}: reads as {STANDARD}"
+            fix = f"remove one of `{EXPEDITE_LABEL}` and `{FIXED_DATE_LABEL}` from #{o.number}"
+            rows.append(made("CLASS_CONFLICT", subject, detail, fix))
+        elif o.service == FIXED_DATE and o.due is None:
+            where = "its milestone has no due date" if o.milestone else "it is in no milestone"
+            rows.append(made("FIXED_DATE_NO_DATE", subject, where, f"set the due date of #{o.number}'s milestone"))
+        elif o.service == FIXED_DATE and o.due is not None and (o.due - today).days <= AT_RISK_DAYS:
+            if o.open_subs or not o.subs:
+                detail = f"due {o.due:%Y-%m-%d}, {o.open_subs} build issues open"
+                late = f"expedite #{o.number} or move its milestone's due date"
+                rows.append(made("FIXED_DATE_AT_RISK", subject, detail, late))
+    return rows

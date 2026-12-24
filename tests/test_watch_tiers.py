@@ -866,7 +866,6 @@ def test_s056_10_without_the_section_or_a_queued_pull_request_nothing_more_is_re
 )
 def test_s056_10_the_queued_label_is_read_from_the_config(ws: ModuleType, config: str, label: str | None) -> None:
     assert ws.queued_label(CONFIG + config, Path("x.toml")) == label
-    assert ws.queued_label_310(CONFIG + config, Path("x.toml")) == label
 
 
 def test_s056_9_the_full_reports_queue_waits_for_pypi_as_its_other_reads_do(ws: ModuleType, tmp_path: Path) -> None:

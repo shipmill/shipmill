@@ -1505,7 +1505,7 @@ def test_s038_29_a_product_table_shipmill_refuses_is_refused_before_any_read(
     assert forge.calls == []
 
 
-def test_s038_29_the_310_reader_reads_repos_as_tomllib_does(ch: ModuleType, tmp_path: Path) -> None:
+def test_s038_29_the_products_repos_are_read(ch: ModuleType, tmp_path: Path) -> None:
     ws = ch.watch_module()
     policy = tmp_path / "shipmill.toml"
     for text, repos in [
@@ -1515,23 +1515,18 @@ def test_s038_29_the_310_reader_reads_repos_as_tomllib_does(ch: ModuleType, tmp_
         (PRODUCT_APP, None),
     ]:
         assert ws.product_repos(text, policy) == repos
-        assert ws.product_repos_310(text, policy) == repos
     refused = ['[product]\nrepos = "acme/api"\n', "[product]\nrepos = [1]\n", '[product]\nx = "y"\n']
     for text in refused:
         with pytest.raises(ws.Refused):
             ws.product_repos(text, policy)
-        with pytest.raises(ws.Refused, match=r"\[product\]"):
-            ws.product_repos_310(text, policy)
 
 
-def test_s038_29_the_310_reader_refuses_a_product_table_declared_twice(ch: ModuleType, tmp_path: Path) -> None:
+def test_s038_29_a_product_table_declared_twice_is_refused(ch: ModuleType, tmp_path: Path) -> None:
     ws = ch.watch_module()
     policy = tmp_path / "shipmill.toml"
     text = '[product]\nrepos = ["acme/api"]\n\n[agents]\napp_id = 1\n\n[ "product" ]\nrepos = ["acme/web"]\n'
     with pytest.raises(ws.Refused):
         ws.product_repos(text, policy)  # tomllib: "Cannot declare ('product',) twice"
-    with pytest.raises(ws.Refused, match=r"\[product\] is declared twice"):
-        ws.product_repos_310(text, policy)  # never the last table's repos alone
 
 
 def test_s038_4_without_a_product_table_link_reads_no_origin_and_links_any_repo(

@@ -203,13 +203,11 @@ def test_s038_15_the_watch_passes_the_product_home_as_home(ws: ModuleType, tmp_p
     policy = tmp_path / "shipmill.toml"
     text = '[agents]\nprompt = "x"\n\n[product]\nhome = "acme/product"\n'
     assert ws.product_home(text, policy) == HOME
-    assert ws.product_home_310(text, policy) == HOME
     cmd = ws.triage_command("o/r", BOT, True, ws.product_home(text, policy))
     assert cmd[-2:] == ["--home", HOME]
     # no [product], or a home repo's table (repos, no home): no --home, the command as before
     for plain in ('[agents]\nprompt = "x"\n', '[product]\nrepos = [\n  "acme/api",\n  "acme/web",\n]\n'):
         assert ws.product_home(plain, policy) is None
-        assert ws.product_home_310(plain, policy) is None
     assert ws.triage_command("o/r", BOT, True) == [sys.executable, str(TRIAGE), "o/r", "--json", "--no-cache"] + [
         "--bot-login",
         BOT,
@@ -245,25 +243,12 @@ def test_s038_15_a_malformed_home_is_refused(ws: ModuleType, tmp_path: Path, tex
     with pytest.raises(ws.Refused) as refused:
         ws.product_home(text, tmp_path / "shipmill.toml")
     assert refused.value.code == 2
-    with pytest.raises(ws.Refused):
-        ws.product_home_310(text, tmp_path / "shipmill.toml")
 
 
 @pytest.mark.parametrize("text", ['[[product]]\nhome = "acme/product"\n', '[product]\nhome.x = "acme/product"\n'])
-def test_s038_15_a_home_tomllib_refuses_is_refused_on_310_too(ws: ModuleType, tmp_path: Path, text: str) -> None:
+def test_s038_15_a_home_tomllib_refuses_is_refused(ws: ModuleType, tmp_path: Path, text: str) -> None:
     with pytest.raises(ws.Refused):
         ws.product_home(text, tmp_path / "shipmill.toml")
-    with pytest.raises(ws.Refused, match=r"\[product\]"):
-        ws.product_home_310(text, tmp_path / "shipmill.toml")
-
-
-@pytest.mark.parametrize(
-    "text",
-    ['[product\nhome = "acme/product"\n', '[product.x]\nhome = "acme/product"\n', 'product.home = "acme/product"\n'],
-)
-def test_s038_15_the_310_reader_refuses_a_form_it_cant_read(ws: ModuleType, tmp_path: Path, text: str) -> None:
-    with pytest.raises(ws.Refused, match=r"\[product\]"):
-        ws.product_home_310(text, tmp_path / "shipmill.toml")
 
 
 def test_s038_15_an_upstream_report_is_listed_in_issues_open_only(ws: ModuleType) -> None:

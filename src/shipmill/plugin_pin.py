@@ -1,5 +1,5 @@
 """How this shipmill names itself and runs its moved scripts (#3132): the plugin's pin, the CLI a
-skill script runs, a moved script's child command, and gh_call.py's logic.
+skill script runs, a moved script's child command, the command a writing gh call starts with, and gh_call.py's logic.
 
 Moved out of the watch script (`shipmill.state.watch`), which re-exports them, so a reader that
 needs one of them, as `items show`'s verdict key (spec 159), runs without importing the watch.
@@ -13,12 +13,17 @@ from types import ModuleType
 
 from shipmill import gh_call as gh_call_bridge
 from shipmill.bundle import skills_dir
-from shipmill.config import Refused
+from shipmill.config import Refused, agents_table, toml_tables
+from shipmill.policy.table import CONFIG_PATH
 
 # The plugin's own plugin.json, three folders above scripts/: the repo's root in a checkout,
 # the package's folder in the wheel, which force-includes it there (spec 031)
 PLUGIN_JSON = skills_dir().parent / ".claude-plugin" / "plugin.json"
 PLUGIN_VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)")  # X.Y.Z, matched whole (fullmatch)
+# an app_id key anywhere in the config, bare or as agents.app_id: only [agents] has one
+APP_ID_KEY = re.compile(r"^\s*(?:[\"']?agents[\"']?\s*\.\s*)?[\"']?app_id[\"']?\s*=", re.MULTILINE)
+# a root key that opens [agents] as a dotted key or an inline table, which 3.10's reader skips
+AGENTS_ROOT_KEY = re.compile(r"^\s*[\"']?agents[\"']?\s*[.=]", re.MULTILINE)
 
 
 def package_command(module: str) -> tuple[str, ...]:
@@ -62,3 +67,28 @@ def gh_call_module() -> ModuleType:
     if loaded is not None:
         return loaded
     return gh_call_bridge.module()
+
+
+def gh_writer(repo_dir: Path) -> list[str]:
+    """The command a skill script's writing gh call starts with (spec 012, #290, spec 050):
+    for a checkout whose config has an [agents] section, `shipmill gh` run as
+    `uvx shipmill==<the plugin's version>`, as the skills run it (spec 031), whether or not
+    it sets app_id: with app_id the write posts as the App, with `identity = "host"` as the
+    host's login with the agent marker, and with neither `shipmill gh` exits 2 (D-54). Plain
+    gh only for a checkout with no config or no [agents] section. A config this reader refuses
+    raises Refused rather than reading as no [agents], and so does an app_id or agents key the
+    reader didn't find in [agents] (Python 3.10's fallback skips a header it can't parse and a
+    root dotted key). Reads keep plain gh. The config is the checkout's, found from a
+    subfolder as `shipmill gh` finds it"""
+    here = repo_dir.resolve()
+    top = next((folder for folder in (here, *here.parents) if (folder / ".git").exists()), here)
+    path = top / CONFIG_PATH
+    text = path.read_text(encoding="utf-8") if path.is_file() else ""
+    table = agents_table(text, path) if text else None
+    if table is None:
+        if APP_ID_KEY.search(text) or AGENTS_ROOT_KEY.search(toml_tables(text).get("", "")):
+            raise Refused(f"error: {path}: [agents] is set but not read as a plain [agents] table; fix the file")
+        return ["gh"]
+    if "app_id" not in table and APP_ID_KEY.search(text):
+        raise Refused(f"error: {path}: app_id is set but not read from a plain [agents] table; fix the file")
+    return [*shipmill_cli(), "--repo", str(top), "gh"]
