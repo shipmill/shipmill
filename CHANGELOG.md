@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.405.0] - 2026-12-24
+
+### Changed
+
+- `shipmill state watch` prints one JSON object when stdout is not a terminal, or with `--json`, instead of a JSON line per row, and the table on one, or with `--text`: `rows` holds the rows with the keys they had, `notes` the lines that went to stderr, and `action` says whether a row needs one, as exit 1 does. A refusal is a JSON object with exit 2 and no notes, and `status`, `factory`, `fleet` and the gate no longer take a crash of the watch, which exits 1 too, for a report with rows to act on. A `.github/shipmill.toml` that shipmill can't read refuses every read but `--host` before any call to GitHub. The land window is read in the watch's own process, so PYPI_WAIT no longer stands in for it; `[trends]`' newest bucket ends at `--now`; and a word of `[agents] prompt` sets no level in TRIAGE_MODE. `--repo` names the checkout, with `--repo-dir` kept as its second name, and an abbreviated flag is refused. `watch_state.py` loaded as a module holds no names (spec 169, S-169-30) (#3373)
+
 ## [0.404.0] - 2026-12-24
 
 ### Changed
@@ -5862,7 +5868,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.404.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.405.0...HEAD
+[0.405.0]: https://github.com/shipmill/shipmill/compare/v0.404.0...v0.405.0
 [0.404.0]: https://github.com/shipmill/shipmill/compare/v0.403.0...v0.404.0
 [0.403.0]: https://github.com/shipmill/shipmill/compare/v0.402.0...v0.403.0
 [0.402.0]: https://github.com/shipmill/shipmill/compare/v0.401.1...v0.402.0
