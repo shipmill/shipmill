@@ -14,6 +14,8 @@ import pytest
 from shipmill.agents import AgentsConfig, Mode
 from shipmill.app import Identity, default_key
 from shipmill.autonomy import Autonomy, AutonomyPolicy
+from shipmill.claude_token import HOST, TokenFs
+from shipmill.commands.factory import config_of
 from shipmill.commands.status import Host, LoginOf
 from shipmill.domain.items.item import MergeState
 from shipmill.domain.items.triage_shown import TriageRow
@@ -37,10 +39,10 @@ from shipmill.status import (
     parse_issues,
     parse_job,
     parse_waketime,
-    read_gate,
-    read_login,
     report,
 )
+from shipmill.store.gate_job import Runner, gate_of
+from shipmill.store.gates import app_login
 from shipmill.triage_states import ISSUE_BUCKETS, issue_bucket
 from shipmill.triage_states import states as table
 from tests import test_app
@@ -190,9 +192,26 @@ def test_s009_4_a_failed_app_check_is_stuck_and_shown() -> None:
     assert "  github app     active" in checked(facts())
 
 
+def gate_at(
+    repo: str,
+    root: Path,
+    home: Path,
+    platform: str,
+    run: Runner,
+    app: Callable[[int, Path], Identity] | None,
+    uid: int,
+    fs: TokenFs = HOST,
+) -> Gate:
+    """The gate as factory reads it, by the config in root's working tree"""
+    config = config_of(root)
+    return gate_of(repo, config.agents, config.mode_set, home, platform, run, app, uid, fs)
+
+
 def test_s009_4_an_app_key_missing_on_this_host_is_not_a_failure(tmp_path: Path) -> None:
     (tmp_path / ".github").mkdir()
-    (tmp_path / ".github" / "shipmill.toml").write_text('[agents]\nprompt = "/t"\napp_id = 7\n', encoding="utf-8")
+    (tmp_path / ".github" / "shipmill.toml").write_text(
+        'name = "web"\nmode = "off"\n[agents]\nprompt = "/t"\napp_id = 7\n', encoding="utf-8"
+    )
 
     def app(app_id: int, key: Path) -> Identity:
         raise AssertionError("no key: the check isn't run")
@@ -200,7 +219,7 @@ def test_s009_4_an_app_key_missing_on_this_host_is_not_a_failure(tmp_path: Path)
     def run(cmd: list[str]) -> subprocess.CompletedProcess[str]:
         raise AssertionError(cmd)
 
-    found = read_gate(REPO, tmp_path, tmp_path / "home", "linux", run, app, 501)
+    found = gate_at(REPO, tmp_path, tmp_path / "home", "linux", run, app, 501)
     assert (found.app, found.app_error, found.mode_set) == (None, None, False)
     assert found.app_key is not None
     text = lines(facts(gate=found))
@@ -382,7 +401,7 @@ def test_s009_15_with_the_app_the_reads_pass_its_bot_login(tmp_path: Path) -> No
 
 @pytest.mark.parametrize("job_key", [True, False])
 def test_s009_27_the_login_reads_with_the_key_the_app_check_would_use(tmp_path: Path, job_key: bool) -> None:
-    # the launchd job's --app-key, else the default key: read_gate's choice
+    # the launchd job's --app-key, else the default key: gate_of's choice
     root, home = app_repo(tmp_path)
     agents = home / "Library" / "LaunchAgents"
     agents.mkdir(parents=True)
@@ -397,7 +416,7 @@ def test_s009_27_the_login_reads_with_the_key_the_app_check_would_use(tmp_path: 
         seen.append(key)
         return test_app.BOT
 
-    assert read_login(test_app.REPO, root, home, "darwin", login) == test_app.BOT
+    assert app_login(test_app.REPO, test_app.APP_ID, home, "darwin", login) == test_app.BOT
     assert seen == [passed if job_key else default_key(test_app.APP_ID, home)]
 
 
@@ -405,7 +424,8 @@ def app_repo(tmp_path: Path, app_id: bool = True, key: bool = True) -> tuple[Pat
     """The App's repo with its config in the working tree, as factory reads it, and a home with its key"""
     root = repo_with_release(tmp_path / "repo", test_app.REPO)
     (root / ".github").mkdir()
-    config = '[agents]\nprompt = "/t"\nmode = "headless"\n' + (f"app_id = {test_app.APP_ID}\n" if app_id else "")
+    config = 'name = "demo"\nmode = "off"\n[agents]\nprompt = "/t"\nmode = "headless"\n'
+    config += f"app_id = {test_app.APP_ID}\n" if app_id else ""
     (root / ".github" / "shipmill.toml").write_text(config, encoding="utf-8")
     home = tmp_path / "home"
     if key:

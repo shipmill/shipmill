@@ -14,7 +14,6 @@ from typing import Any
 import pytest
 
 from shipmill.app import Identity
-from shipmill.cli import _with_tick
 from shipmill.commands.status import Config, read_upgrades
 from shipmill.config import CONFIG_PATH
 from shipmill.errors import ReleaseError
@@ -22,6 +21,7 @@ from shipmill.findings import Finding
 from shipmill.gate import Action, Decision, Upgrader, head_config, state_dir, tick_lines, upgrade_fix
 from shipmill.github import UPGRADE_LABEL, Forbidden
 from shipmill.gitrepo import Git
+from shipmill.store.gate_job import with_tick
 from shipmill.upgrades import Offer, Outcome, Proposals, Proposed, UpgradeId, find, marker, title
 from shipmill.walk import SWEEP, Changes, Swept
 
@@ -262,7 +262,7 @@ def test_s047_9_a_failed_proposal_changes_no_walk_or_launch_and_is_recorded(chec
     assert error.endswith(f"if GitHub refused it (403): {upgrade_fix(REPO)}")
     assert failed.upgrades == f"upgrades failed: {error}"
     # factory's gate check reads it from sweep.json: a problem, with its error and fix
-    read = _with_tick(gate(), checkout)
+    read = with_tick(gate(), state_dir(checkout))
     assert read.upgrades == Proposals(error=error)
     (check, *_) = run_checks(fake_host(found=read))
     assert check.check == "gate" and not check.ok and check.value.endswith("; upgrade proposal failed")
@@ -274,11 +274,11 @@ def test_s047_9_a_gate_check_reads_an_older_sweep_json_and_refuses_a_malformed_o
     path = state_dir(checkout) / SWEEP
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({"at": NOW.isoformat(), "rows": [], "tag": None}), encoding="utf-8")
-    read = _with_tick(gate(), checkout)
+    read = with_tick(gate(), state_dir(checkout))
     assert read.upgrades is None and read.sweep_error is None
     assert run_checks(fake_host(found=read))[0].ok
     path.write_text(json.dumps({"at": NOW.isoformat(), "rows": [], "tag": None, "upgrades": {}}), encoding="utf-8")
-    read = _with_tick(gate(), checkout)
+    read = with_tick(gate(), state_dir(checkout))
     assert read.sweep_error is not None and "malformed" in read.sweep_error
     assert run_checks(fake_host(found=read))[0].value.startswith("ERROR: ")
 

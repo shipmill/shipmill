@@ -1,6 +1,6 @@
 """`shipmill status` moved to `commands/status.py` (spec 169, slice 20). This module keeps the names the
-old tree still imports from it, each from its new place, and goes with its last importer: `factory`
-(slice 22), the gate's walk and `deprecations` (4.3)"""
+old tree still imports from it, each from its new place, and goes with its last importers: the gate's
+walk and `deprecations` (4.3)"""
 
 from shipmill.commands.status import CHECK_FAILURES as CHECK_FAILURES
 from shipmill.commands.status import CLOSED_STATES as CLOSED_STATES
@@ -52,10 +52,6 @@ from shipmill.commands.status import row_fix as row_fix
 from shipmill.commands.status import sessions_check as sessions_check
 from shipmill.commands.status import shipmill_check as shipmill_check
 from shipmill.domain.grammar import LOGIN as LOGIN
-from shipmill.factory import landing_branch as landing_branch
-from shipmill.factory import parse_rows as parse_rows
-from shipmill.factory import read_gate as read_gate
-from shipmill.factory import read_login as read_login
 from shipmill.forge.milestone_reads import MilestoneRow as MilestoneRow
 from shipmill.forge.milestone_reads import read_milestones as read_milestones
 from shipmill.forge.milestone_reads import wants_milestones as wants_milestones

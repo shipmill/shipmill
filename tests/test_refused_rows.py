@@ -9,9 +9,11 @@ from typing import Any
 
 import pytest
 
-from shipmill import factory, refused
+from shipmill import refused
 from shipmill.cli import _app_install, _refused_or_none, main
+from shipmill.commands.factory import config_of, refused_keys
 from shipmill.doctor import REFUSED, Check, doctor
+from shipmill.domain.errors import ShipmillError
 from shipmill.refused import MIN_SOAK_DAYS, PLUGIN_UPDATE, Refusal
 from shipmill.status import Verdict, report
 
@@ -195,22 +197,34 @@ def test_s052_11_a_refusal_is_its_key_spec_what_it_turns_off_and_fix() -> None:
 
 
 @pytest.mark.parametrize(("config", "without", "refusals"), CASES)
-def test_s052_11_factory_and_gate_json_list_the_checkouts_refused_keys(
+def test_s052_11_gate_json_lists_the_checkouts_refused_keys(
     repo: Repo, config: str, without: str, refusals: tuple[Refusal, ...]
 ) -> None:
     repo.write(repo.policy_file, without)
     assert _refused_or_none(repo.root) == ()
-    assert json.loads(factory.as_json([], _refused_or_none(repo.root))) == {"checks": [], "refused": []}
     repo.write(repo.policy_file, config)
     assert _refused_or_none(repo.root) == refusals
-    found = json.loads(factory.as_json([], _refused_or_none(repo.root)))
-    assert found == {"checks": [], "refused": [r.record() for r in refusals]}
+
+
+@pytest.mark.parametrize(("config", "without", "refusals"), CASES)
+def test_s052_11_factory_names_a_removed_key_in_the_error_of_the_checks_that_need_the_config(
+    repo: Repo, config: str, without: str, refusals: tuple[Refusal, ...]
+) -> None:
+    """A removed key is one `policy.load` doesn't know (D-220), so the config can't be read: its key is in
+    the checks' error, and `refused` holds only what the settings refused"""
+    repo.write(repo.policy_file, without)
+    assert refused_keys(lambda: config_of(repo.root)) == ()
+    repo.write(repo.policy_file, config)
+    assert refused_keys(lambda: config_of(repo.root)) == ()
+    with pytest.raises(ShipmillError, match="|".join(r.key for r in refusals)):
+        config_of(repo.root)
 
 
 def test_s052_11_factory_and_gate_json_list_none_for_a_config_they_cant_read(repo: Repo) -> None:
     # their own record names the config they can't read: the list is empty, never an exit 2 before it
     repo.write(repo.policy_file, "[lanes.stable\n")
     assert _refused_or_none(repo.root) == ()
+    assert refused_keys(lambda: config_of(repo.root)) == ()
     assert _refused_or_none(repo.root / "no-such-checkout") == ()
 
 

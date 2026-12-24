@@ -24,9 +24,6 @@
                   a structured section breaks; show prints the rubric for the files given with --path,
                   the root's and their directories' merged, as Markdown or --json; add-rule, protect,
                   set-cap, and retire edit one line (--dir DIR: DIR/REVIEW.md) and print it
-  factory         read-only: this host's machinery for the repo, one line per check (gate,
-                  sessions, github app, shipmill, checkout, worktrees), each run on its own;
-                  --json for one JSON object (spec 044)
   milestones      read-only: with a lane that sets milestone = true, print MILESTONE_WAITING for a goal's
                   milestone waiting on its specs or holds, MILESTONE_OVERTAKEN for an open milestone a
                   stable tag took, with the version to rename it to and the `gh api` rename,
@@ -160,7 +157,6 @@ from shipmill import (
     deprecations,
     deprecations_report,
     earned,
-    factory,
     fragments,
     item_cache,
     item_list,
@@ -423,8 +419,6 @@ from shipmill.forge.vet import Vet
 from shipmill.forge.visibility import visibility_of
 from shipmill.gate import (
     NEEDS_SANDBOX,
-    PRUNE,
-    TICK,
     ClaudeCli,
     Decision,
     Every,
@@ -438,8 +432,6 @@ from shipmill.gate import (
     head_config,
     host_login,
     job_credential,
-    load_prune,
-    load_tick,
     pr_gate_verdicts,
     pruner,
     refresh,
@@ -547,14 +539,11 @@ from shipmill.ops.item_answer import Limits
 from shipmill.permission_notice import Seams, api_reads
 from shipmill.planner import Actor, Event, Hotfix, Planner, Proposal
 from shipmill.plugin import (
-    CLI_RECORD,
     SWITCHED,
     Exec,
-    GateCli,
     PluginHost,
     Runner,
     Switch,
-    load_cli,
     plugin_version,
     session_project,
     switch,
@@ -572,6 +561,8 @@ from shipmill.ruleset import ruleset as branch_ruleset
 from shipmill.sandbox import EXPERIMENTAL as SANDBOX_EXPERIMENTAL
 from shipmill.sandbox_grant import Deferred
 from shipmill.stamp import notes, sync
+from shipmill.store.gate_job import gate_cli_of
+from shipmill.store.origin_head import state_folder
 from shipmill.tick_read import Reader as ReadIdentity
 from shipmill.tick_read import ReadsAs, TickReads
 from shipmill.tick_read import settle as tick_settle
@@ -579,7 +570,7 @@ from shipmill.upgrades import UpgradeId, apply, find, offers, pending
 from shipmill.upgrades import propose as propose_upgrades
 from shipmill.version import Version
 from shipmill.views import items_show as graph_view
-from shipmill.walk import DECISION_LABEL, SWEEP, VIEWS, Swept
+from shipmill.walk import DECISION_LABEL, VIEWS
 from shipmill.worktrees import ClaudeSessions, Sessions, judge, prune, table
 from shipmill.worktrees import report as worktrees_report
 
@@ -842,21 +833,6 @@ def _parser() -> argparse.ArgumentParser:
         type=_session_id,
         metavar="SESSION",
         help="the recording session's id; a session that pushed a commit to the pull request can't record (spec 118)",
-    )
-
-    p = sub.add_parser("factory", help="print this host's machinery for the repo, one line per check (spec 044)")
-    p.add_argument(
-        "slug", nargs="?", metavar="owner/name", help="the GitHub repo (default: origin's); --repo is its checkout"
-    )
-    p.add_argument("--json", action="store_true", help="print the checks as one JSON object")
-    p.add_argument(
-        "--only",
-        choices=[c.value for c in factory.CheckName],
-        metavar="CHECK",
-        help=(
-            "run this check alone, reading only what it needs: gate reads the launchd job and tick.json,"
-            " nothing of GitHub (#2592); one of %(choices)s"
-        ),
     )
 
     p = sub.add_parser(
@@ -2014,9 +1990,6 @@ def main(
     if args.command == "app-create":
         ask = input if sys.stdin.isatty() and not args.owner else None
         return _app_create(root, args, api or UrllibApi(), signer or Openssl(), ask=ask)
-    if args.command == "factory":
-        hub_api, hub_signer = api or UrllibApi(), signer or Openssl()
-        return _factory(root, args, state or run_state, hub_api, hub_signer, github, sessions, user_home)
     if args.command == "milestones":
         return _milestones(root, args, github)
     if args.command == "deprecations":  # reads GitHub only, never the checkout's config (spec 047)
@@ -2130,7 +2103,7 @@ def main(
             launchd_every=None if job is None else job_every(job),  # S-102-15
             downstream=downstream_reader or (GhReader(root) if has_gh else None),
             app=app_on_host(key, user_home, hub_signer, hub_api, lambda: dt.datetime.now(dt.UTC)),
-            gate_cli=None if slug is None else (lambda: _gate_cli(root, slug, user_home)),
+            gate_cli=None if slug is None else (lambda: gate_cli_of(slug, state_folder(root), user_home)),
             pypi=lambda url: _pypi_status(url, http),
             product=product_on_host(
                 key,
@@ -2410,16 +2383,6 @@ def _pypi_status(url: str, http: Http | None = None) -> int:
         return (http or UrllibHttp()).get(url, PYPI_TIMEOUT).status
     except Unreachable as exc:
         raise ReleaseError(f"{url}: {exc}") from None
-
-
-def _gate_cli(root: Path, repo: str, home: Path) -> GateCli | None:
-    """S-031-17: the version the repo's gate last ran as (None before one recorded it), with the
-    fix for its install: its launchd job's, else uv's"""
-    git = Git(root)
-    if not git.ok("rev-parse", "--git-common-dir"):
-        return None
-    version = load_cli(state_dir(git) / CLI_RECORD)
-    return None if version is None else gate_cli(version, read_job(repo, home), repo)
 
 
 def _execute(argv: list[str], env: dict[str, str]) -> None:
@@ -6567,84 +6530,6 @@ def _gate_progress(top: Path, repo: str, path: _GhPath) -> Callable[[], progress
     return made
 
 
-def _with_tick(gate: status.Gate, git: Git) -> status.Gate:
-    """Spec 048: the gate's last real tick, tick.json in its state directory, and spec 047:
-    its last sweep's config-upgrade proposal, from sweep.json, for the gate check; one that
-    can't be read is that check's error, never the report's end (D-55)"""
-    try:
-        gate = dataclasses.replace(gate, tick=load_tick(state_dir(git) / TICK))
-    except status.CHECK_FAILURES as exc:
-        gate = dataclasses.replace(gate, tick_error=status.first_line(exc))
-    try:
-        swept = Swept.load(state_dir(git) / SWEEP)
-    except status.CHECK_FAILURES as exc:
-        return dataclasses.replace(gate, sweep_error=status.first_line(exc))
-    return dataclasses.replace(gate, upgrades=None if swept is None else swept.upgrades)
-
-
-def _checkout(root: Path, slug: str | None, command: str) -> tuple[Path, str]:
-    """The checkout's top level and its repo: origin's, or slug checked against it (S-008-9)"""
-    git = Git(root)
-    if not git.ok("rev-parse", "--show-toplevel"):
-        where = "in a checkout of the repo, or pass --repo PATH"
-        raise ReleaseError(f"{root} is not a git checkout; run {command} {where}")
-    top = Path(git.run("rev-parse", "--show-toplevel").strip())
-    if slug is None:
-        slug = _origin_repo(top)
-        if slug is None:
-            raise ReleaseError(f"{top}'s origin isn't a GitHub repo; name the repo, such as owner/name")
-    else:
-        check_checkout(Git(top), slug)
-    return top, slug
-
-
-def _factory(
-    root: Path,
-    args: argparse.Namespace,
-    run: StateRunner,
-    api: Api,
-    signer: Signer,
-    github: GitHub | None,
-    sessions: Sessions | None,
-    home: Path,
-    platform: str = sys.platform,
-    now: dt.datetime | None = None,
-) -> int:
-    """Spec 044: this host's machinery for the checkout's repo, each check read on its own;
-    exit 0 when every check passes, 1 when one finds a problem or fails to run. --only runs one
-    check, and the App check, which asks GitHub, only for the github app check (#2592)"""
-    top, slug = _checkout(root, args.slug, "factory")
-    when = now if now is not None else dt.datetime.now(dt.UTC)
-    git = Git(top)
-    only = None if args.only is None else factory.CheckName(args.only)
-
-    def check(app_id: int, key: Path) -> Identity:
-        bots = BotIds(state_dir(git) / BOT_IDS, write=False)  # #1034: factory reads the gate's cache
-        return app_check(slug, key, home, signer, api, bots=bots)(app_id)
-
-    def main_branch() -> status.Main:
-        branch = status.landing_branch(slug, top, run)
-        git.run("fetch", "-q", "origin", f"+refs/heads/{branch}:refs/remotes/origin/{branch}")
-        return status.read_main(git, branch)
-
-    def worktrees() -> factory.Worktrees:
-        judged = judge(git, github or GhCli(top), sessions or ClaudeSessions(top), when)
-        return factory.Worktrees(judged, judged[0].worktree.path.resolve(), git.landing_branch())
-
-    app = check if only is None or only.reads_app else None
-    host = factory.Host(
-        gate=lambda: _with_tick(status.read_gate(slug, top, home, platform, run, app, os.getuid()), git),
-        gate_cli=lambda: _gate_cli(top, slug, home),
-        rows=lambda section: factory.read_rows(slug, top, section, run, wide=True),  # the host's (#764)
-        main=main_branch,
-        worktrees=worktrees,
-        prune=lambda: load_prune(state_dir(git) / PRUNE),
-    )
-    found = factory.checks(slug, host, importlib.metadata.version("shipmill"), top, when, cli_command(), only)
-    sys.stdout.write(factory.as_json(found, _refused_or_none(top)) if args.json else factory.text(found))
-    return factory.exit_code(found)
-
-
 def _deprecations(args: argparse.Namespace, reads: deprecations_report.Reads, home: Path, today: dt.date) -> int:
     """Spec 047: which repos rely on each deprecation, or on <id>'s alone. The repos are --repo's
     and --fleet's, with this host's gate jobs' under --host, else the gate jobs' alone. Exit 0
@@ -6664,7 +6549,7 @@ def _deprecations(args: argparse.Namespace, reads: deprecations_report.Reads, ho
 
 def _refused_or_none(root: Path) -> tuple[refused.Refusal, ...]:
     """S-052-11: the checkout config's refused keys, for the --json of a command that reports a
-    config it can't read in its own record (factory's gate check, the gate's tick): none then,
+    config it can't read in its own record (the gate's tick): none then,
     rather than exit 2 before that record prints"""
     try:
         return refused.in_checkout(root)

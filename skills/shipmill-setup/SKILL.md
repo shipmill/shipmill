@@ -602,7 +602,8 @@ days with its fix, for a person to finish or remove.
 
 `$CR factory` checks the gate's host for the repo, one line per check: the gate's launchd job
 and log, its live sessions, the GitHub App, the shipmill installs, the local checkout, the
-worktrees, and the gate's last prune, each run on its own (spec 044). `shipmill status` is the pipeline: what waits
+worktrees, and the gate's last prune, each run on its own (spec 044). Off a terminal it is a JSON
+object: `passed`, and `checks`, each with its `ok`, `value` and `fixes`; `--text` prints the lines. `shipmill status` is the pipeline: what waits
 on whom, from GitHub, with one `factory` line summing up those checks.
 
 1. **Autonomy.** Ask once how far shipmill goes by itself, with AskUserQuestion (in a gate

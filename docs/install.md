@@ -608,7 +608,8 @@ modes](design/agent-modes.md) has the details.
 
    `$CR factory` checks this machine's side, one line per check: the launchd job and its
    log, the gate's sessions, the App, the shipmill installs, the checkout, and the
-   worktrees, each read on its own (`--json` for a record). `$CR status` is the pipeline,
+   worktrees, each read on its own (a JSON object off a terminal or with `--json`, whose
+   `passed` says every check did; `--text` for the lines). `$CR status` is the pipeline,
    with one `factory` line summing those checks up. `$CR deprecations` reads the repos of
    this host's gate jobs (or `--repo owner/name` and `--fleet <file>`) and lists, for each
    deprecated config key, the repos still relying on it and where its upgrade stands there

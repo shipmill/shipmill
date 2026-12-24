@@ -14,8 +14,8 @@ from pathlib import Path
 import pytest
 
 from shipmill.cli import main
+from shipmill.commands.factory import Worktrees, worktrees_check
 from shipmill.errors import ReleaseError
-from shipmill.factory import Worktrees, worktrees_check
 from shipmill.github import BRANCHES_PER_QUERY, GhCli, MergedPull, PullRequest
 from shipmill.gitrepo import Git
 from shipmill.worktrees import (

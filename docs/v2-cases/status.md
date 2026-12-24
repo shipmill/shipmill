@@ -148,8 +148,8 @@ The summary's lines are the same, each with the words it had. What changes aroun
 | `tests/test_factory.py::test_s044_6_factory_prints_its_checks_in_order_with_spec_009s_values` | `tests/test_factory.py::test_s044_6_factory_prints_its_checks_in_order_with_spec_009s_values` |
 | `tests/test_factory.py::test_s044_12_the_worktrees_line_counts_kept_shipmill_ones_with_one_fix` | `tests/test_factory.py::test_s044_12_the_worktrees_line_counts_kept_shipmill_ones_with_one_fix` |
 | `tests/test_factory.py::test_s044_8_a_check_that_fails_to_run_prints_its_error_and_the_rest_still_run` | `tests/test_factory.py::test_s044_8_a_check_that_fails_to_run_prints_its_error_and_the_rest_still_run` |
-| `tests/test_factory.py::test_s044_8_watch_states_host_rows_that_fail_are_the_checks_error` | `tests/test_factory.py::test_s044_8_watch_states_host_rows_that_fail_are_the_checks_error` |
-| `tests/test_factory.py::test_s169_30_a_host_section_that_crashed_is_the_checks_error` | `tests/test_factory.py::test_s169_30_a_host_section_that_crashed_is_the_checks_error` |
+| `tests/test_factory.py::test_s044_8_watch_states_host_rows_that_fail_are_the_checks_error` | `tests/test_s169_factory.py::test_s169_33_factory_exits_1_exactly_when_a_check_fails` |
+| `tests/test_factory.py::test_s169_30_a_host_section_that_crashed_is_the_checks_error` | `tests/test_s169_factory.py::test_s169_33_an_unexpected_error_is_a_failure_not_a_report` |
 | `tests/test_factory.py::test_s039_4_factory_shows_the_host_wide_shadowing_row` | `tests/test_factory.py::test_s039_4_factory_shows_the_host_wide_shadowing_row` |
 | `tests/test_factory.py::test_a_gate_job_whose_checkout_is_gone_fails_the_sessions_check` | `tests/test_factory.py::test_a_gate_job_whose_checkout_is_gone_fails_the_sessions_check` |
 | `tests/test_factory.py::test_s044_9_factory_exits_1_on_a_problem_or_a_failed_check` | `tests/test_factory.py::test_s044_9_factory_exits_1_on_a_problem_or_a_failed_check` |
@@ -611,7 +611,7 @@ The summary's lines are the same, each with the words it had. What changes aroun
 | `tests/test_refused_rows.py::test_s052_9_status_reads_the_refused_keys_of_the_checkouts_config` | `tests/test_refused_rows.py::test_s052_9_status_refuses_a_removed_key_of_its_config_with_exit_2` |
 | `tests/test_refused_rows.py::test_s052_11_each_json_object_lists_the_refused_keys_and_none_without_one` | `tests/test_refused_rows.py::test_s052_11_each_json_object_lists_the_refused_keys_and_none_without_one` |
 | `tests/test_refused_rows.py::test_s052_11_a_refusal_is_its_key_spec_what_it_turns_off_and_fix` | `tests/test_refused_rows.py::test_s052_11_a_refusal_is_its_key_spec_what_it_turns_off_and_fix` |
-| `tests/test_refused_rows.py::test_s052_11_factory_and_gate_json_list_the_checkouts_refused_keys` | `tests/test_refused_rows.py::test_s052_11_factory_and_gate_json_list_the_checkouts_refused_keys` |
+| `tests/test_refused_rows.py::test_s052_11_factory_and_gate_json_list_the_checkouts_refused_keys` | `tests/test_refused_rows.py::test_s052_11_gate_json_lists_the_checkouts_refused_keys` |
 | `tests/test_refused_rows.py::test_s052_11_factory_and_gate_json_list_none_for_a_config_they_cant_read` | `tests/test_refused_rows.py::test_s052_11_factory_and_gate_json_list_none_for_a_config_they_cant_read` |
 | `tests/test_refused_rows.py::test_s052_11_upgrade_apply_json_lists_what_the_edited_config_still_refuses` | `tests/test_refused_rows.py::test_s052_11_upgrade_apply_json_lists_what_the_edited_config_still_refuses` |
 | `tests/test_refused_rows.py::test_s052_11_a_json_list_stays_a_list` | `tests/test_refused_rows.py::test_s052_11_a_json_list_stays_a_list` |

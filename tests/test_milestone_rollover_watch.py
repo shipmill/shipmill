@@ -2,12 +2,12 @@
 MILESTONE_RELEASED and MILESTONE_MISSING from `shipmill milestones --json`; the close is an
 action a watch pass runs, the create a person's step it never runs"""
 
-import json
 from pathlib import Path
 
 import pytest
 
 from shipmill import status as shipmill_status
+from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.github import OpenMilestone
 from shipmill.status import Row
 
@@ -81,7 +81,7 @@ def test_s068_9_the_skill_runs_the_close_under_watch_and_never_the_create() -> N
 def test_s068_9_status_says_the_close_waits_and_lists_the_create_on_its_milestone_line() -> None:
     ws = watch_state()
     rows = ws.milestone_rows(printed(RELEASED_ITEM | {"fix": CLOSE}, MISSING_ITEM | {"fix": CREATE}))
-    parsed = shipmill_status.parse_rows("\n".join(json.dumps(r.json()) for r in rows))
+    parsed = [WatchRow.of(r.json()) for r in rows]
     assert parsed == [
         Row("MILESTONE_RELEASED", "1.1.0", "d", False, fix=CLOSE),
         Row("MILESTONE_MISSING", "1.1.1", "d", False, fix=CREATE),
