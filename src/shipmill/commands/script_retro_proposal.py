@@ -11,12 +11,13 @@ from pathlib import Path
 
 from shipmill import cli_command, ops
 from shipmill.commands import arguments
-from shipmill.domain import rule_proposal
+from shipmill.commands._script_retro import proposals
+from shipmill.commands._script_retro.proposal_titles import normal
+from shipmill.commands._script_retro.proposals import Proposed as Proposed
+from shipmill.commands._script_retro.proposals import State as State
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import RepoName
-from shipmill.domain.label import NEEDS_DECISION
-from shipmill.domain.proposal_titles import normal
-from shipmill.domain.rule_proposal import Proposed, State
+from shipmill.domain.items.label import NEEDS_DECISION
 from shipmill.forge import finding_reads, gh_call, permission, retro_reads
 from shipmill.forge.run_reads import Command
 
@@ -55,10 +56,10 @@ def body_of(file: Path) -> str:
 def checked(body: str) -> str:
     """The title of a well-formed body; a malformed one refused naming its first fault"""
     render = f"`{cli_command()} marker render rule-proposal pulls=N,M place=P`"
-    fault = rule_proposal.fault(body, render)
+    fault = proposals.fault(body, render)
     if fault is not None:
         raise ops.refuse(ops.Code.BAD_ARGUMENTS, f"proposal: {fault}", FIX)
-    return rule_proposal.title(body)
+    return proposals.title(body)
 
 
 def read(
@@ -71,7 +72,7 @@ def read(
 ) -> ProposalCheck:
     """The well-formed proposal's title against the repo's rule proposals"""
     with permission.reading(repo.value, gh):  # D-223
-        found = finding_reads.proposals(command, repo, bots)
+        found = proposals.proposals(finding_reads.proposal_issues(command, repo), bots)
     waiting = sum(1 for entry, labels in found if entry.state is State.OPEN and NEEDS_DECISION in labels)
     for entry, _ in found:
         if normal(entry.title) == normal(title):

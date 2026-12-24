@@ -4,15 +4,17 @@ comment, and, for a pull request closed unmerged, the newest trusted comment at 
 else's is left out whole (D-16, as D-223 refines it), and so is a text carrying the agent marker
 where a person's is read (D-62)"""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
+from typing import Protocol
 
-from shipmill.domain import codec, grammar
-from shipmill.domain.agent_marker import carries, unsigned
-from shipmill.domain.measured import Node, timestamp, trusted_by
-from shipmill.domain.review_tally import record_of
-from shipmill.domain.thread_answers import from_bot, trusted
+from shipmill.domain import grammar
+from shipmill.domain.marks import codec
+from shipmill.domain.marks.agent_marker import carries, unsigned
+from shipmill.domain.measures.measured import Node, timestamp, trusted_by
+from shipmill.domain.measures.review_tally import record_of
+from shipmill.domain.measures.thread_answers import from_bot, trusted
 
 TEXT_LIMIT = 600
 """A finding's text is cut past this many characters"""
@@ -44,14 +46,18 @@ class Finding:
     at: str
 
 
-@dataclass(frozen=True, slots=True)
-class PullItems:
-    """What a pull request's findings are read from, as GraphQL nodes: its reviews, its review comments
-    in the order REST lists them, and its conversation"""
+class Items(Protocol):
+    """What a pull request's findings are read from, as GraphQL nodes (`forge.finding_reads.PullItems`):
+    its reviews, its review comments in the order REST lists them, and its conversation"""
 
-    reviews: Sequence[Node]
-    comments: Sequence[Node]
-    talk: Sequence[Node]
+    @property
+    def reviews(self) -> Sequence[Node]: ...
+
+    @property
+    def comments(self) -> Sequence[Node]: ...
+
+    @property
+    def talk(self) -> Sequence[Node]: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,7 +118,7 @@ def raised(kind: Kind, node: Node, head: str | None, at: str, path: str | None =
     return Finding("", kind, login, head, path, number, cited(text), cut(text), at)
 
 
-def pull_findings(pull: Node, items: PullItems, bots: frozenset[str]) -> list[Finding]:
+def pull_findings(pull: Node, items: Items, bots: frozenset[str]) -> list[Finding]:
     """A closed pull request's items, oldest first"""
     found: list[Finding] = []
     for review in items.reviews:
@@ -145,7 +151,7 @@ def pull_findings(pull: Node, items: PullItems, bots: frozenset[str]) -> list[Fi
     return sorted(found, key=lambda f: timestamp(f.at))
 
 
-def listed(pulls: Sequence[Node], items: dict[int, PullItems], bots: frozenset[str]) -> tuple[ClosedPull, ...]:
+def listed(pulls: Sequence[Node], items: Mapping[int, Items], bots: frozenset[str]) -> tuple[ClosedPull, ...]:
     """Each pull request in the order given with its findings, numbered F-1 on across them; one with no
     finding is left out"""
     found: list[ClosedPull] = []

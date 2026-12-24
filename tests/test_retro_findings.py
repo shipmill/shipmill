@@ -19,10 +19,12 @@ from shipmill.commands import entry
 from shipmill.commands import script_retro_dedupe as dedupe_command
 from shipmill.commands import script_retro_findings as findings_command
 from shipmill.commands import script_retro_proposal as proposal_command
+from shipmill.commands._script_retro import proposal_titles, proposals
 from shipmill.commands.script_retro_findings import Findings, Sources
-from shipmill.domain import grammar, proposal_titles, rule_proposal, thread_answers
+from shipmill.domain import grammar
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import RepoName
+from shipmill.domain.measures import thread_answers
 from shipmill.forge import finding_reads, gh_call
 from shipmill.forge.graphql_pages import gh_graphql
 from shipmill.ops.result import Result
@@ -900,7 +902,7 @@ def test_s077_9_three_open_proposals_waiting_on_an_answer_hold_back_another(tmp_
 
 def test_s169_25_proposals_view_prints_its_text_and_exits_by_its_outcome(tmp_path: Path) -> None:
     """S-077-8 as spec 169 section 3 declares it: exit 1 for a duplicate and for a full pool, 0 for new"""
-    earlier = rule_proposal.Proposed(12, f"Rule: {RULE}", "u", (1, 2), "lint", rule_proposal.State.DECLINED)
+    earlier = proposals.Proposed(12, f"Rule: {RULE}", "u", (1, 2), "lint", proposals.State.DECLINED)
     check = proposal_command.ProposalCheck
     duplicate = check(proposal_command.NAME, proposal_command.Outcome.DUPLICATE, f"Rule: {RULE}", earlier, 0)
     full = check(proposal_command.NAME, proposal_command.Outcome.FULL, f"Rule: {RULE}", None, 3)

@@ -8,12 +8,13 @@ from dataclasses import dataclass
 
 from shipmill import ops
 from shipmill.commands import arguments
-from shipmill.domain import review_findings
+from shipmill.commands._script_retro import proposals, review_findings
+from shipmill.commands._script_retro.proposals import Proposed as Proposed
+from shipmill.commands._script_retro.review_findings import ClosedPull as ClosedPull
+from shipmill.commands._script_retro.review_findings import Finding as Finding
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import RepoName
-from shipmill.domain.measured import timestamp
-from shipmill.domain.review_findings import ClosedPull
-from shipmill.domain.rule_proposal import Proposed
+from shipmill.domain.measures.measured import timestamp
 from shipmill.forge import finding_reads, gh_call, permission, retro_reads
 from shipmill.forge.graphql_pages import Runner, gh_graphql
 from shipmill.forge.run_reads import Command
@@ -68,7 +69,8 @@ def read(repo: RepoName, days: int, bots: frozenset[str], sources: Sources | Non
         closed.sort(key=lambda p: (timestamp(p["closedAt"]), p["number"]), reverse=True)
         items = finding_reads.pull_items(at.graphql, repo, closed)
         listed = review_findings.listed(closed, items, bots)
-        found = tuple(entry for entry, _ in finding_reads.proposals(at.command, repo, bots))
+        issues = finding_reads.proposal_issues(at.command, repo)
+        found = tuple(entry for entry, _ in proposals.proposals(issues, bots))
     return Findings(NAME, repo.value, Since(start, end, days), listed, found)
 
 

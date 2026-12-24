@@ -7,15 +7,25 @@ never cut"""
 import datetime as dt
 import json
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import RepoName
-from shipmill.domain.label_registry import RULE_PROPOSAL
-from shipmill.domain.measured import Node
-from shipmill.domain.review_findings import PullItems
-from shipmill.domain.rule_proposal import Proposed, labels_of, proposed
+from shipmill.domain.items.label_registry import RULE_PROPOSAL
+from shipmill.domain.measures.measured import Node
 from shipmill.forge.graphql_pages import Runner, Sizes, Variables, advance, dig, pages, sized
 from shipmill.forge.run_reads import GH_FIX, Command, gh_json
+
+
+@dataclass(frozen=True, slots=True)
+class PullItems:
+    """What a pull request's findings are read from, as GraphQL nodes: its reviews, its review comments
+    in the order REST lists them, and its conversation"""
+
+    reviews: Sequence[Node]
+    comments: Sequence[Node]
+    talk: Sequence[Node]
+
 
 PULL_LIMIT = 500
 """The closed pull requests of one window"""
@@ -178,16 +188,6 @@ def proposal_issues(command: Command, repo: RepoName) -> list[Node]:
         return [json.loads(line) for line in proc.stdout.splitlines() if line.strip()]
     except ValueError:
         raise ShipmillError(f"gh {' '.join(args[:2])} printed no JSON lines", GH_FIX) from None
-
-
-def proposals(command: Command, repo: RepoName, bots: frozenset[str]) -> list[tuple[Proposed, frozenset[str]]]:
-    """Every rule proposal of the repo, newest first, each with its labels' names"""
-    found = []
-    for issue in proposal_issues(command, repo):
-        entry = proposed(issue, bots)
-        if entry is not None:
-            found.append((entry, labels_of(issue)))
-    return sorted(found, key=lambda p: -p[0].number)
 
 
 def open_issues(command: Command, repo: RepoName) -> list[Node]:

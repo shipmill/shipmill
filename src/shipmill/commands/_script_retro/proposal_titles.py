@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 from shipmill.domain import grammar
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.measured import Node
+from shipmill.domain.measures.measured import Node
 
 
 @dataclass(frozen=True, slots=True)

@@ -13,7 +13,7 @@ A session writes the other two from the skills' templates, through `shipmill mar
 (D1): a base-red ask's body opens with `base-red branch=<branch>` (spec 079), a rule proposal's
 with `rule-proposal pulls=<N,M> place=<word>` (spec 077, D15). A rule proposal's body is checked
 as a file before it is filed, with no agent marker yet, so its reader marks it as `shipmill gh`
-will (`agent_marker.marked`) before reading it. That reader is `domain.rule_proposal`'s, imported
+will (`agent_marker.marked`) before reading it. That reader is `domain.marks.rule_proposal`'s, imported
 back here as the same objects.
 
 Each kind counts only as the first of a text's opening pairs, and `pool-state` only among a run
@@ -27,10 +27,10 @@ import datetime as dt
 from dataclasses import dataclass
 
 from shipmill import marker_text
-from shipmill.domain.rule_proposal import PLACES as PLACES
-from shipmill.domain.rule_proposal import RuleProposal as RuleProposal
-from shipmill.domain.rule_proposal import proposal_file as proposal_file
-from shipmill.domain.rule_proposal import rule_proposal as rule_proposal
+from shipmill.domain.marks.rule_proposal import PLACES as PLACES
+from shipmill.domain.marks.rule_proposal import RuleProposal as RuleProposal
+from shipmill.domain.marks.rule_proposal import proposal_file as proposal_file
+from shipmill.domain.marks.rule_proposal import rule_proposal as rule_proposal
 from shipmill.errors import ReleaseError
 from shipmill.model import KeyType, Malformed, Marker, Token
 
@@ -134,7 +134,7 @@ def run(body: str) -> Run | None:
     return Run(minute(at), _token(state, "open"), direction)
 
 
-# -- the asks: a red base branch (a rule proposal's reader is domain.rule_proposal's) ---------
+# -- the asks: a red base branch (a rule proposal's reader is domain.marks.rule_proposal's) ---
 
 
 def base_red(body: str) -> str | None:

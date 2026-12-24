@@ -10,10 +10,11 @@ from enum import StrEnum
 
 from shipmill import ops
 from shipmill.commands import arguments
-from shipmill.domain import proposal_titles
+from shipmill.commands._script_retro import proposal_titles
+from shipmill.commands._script_retro.proposal_titles import Verdict as Verdict
+from shipmill.commands._script_retro.proposal_titles import normal
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import RepoName
-from shipmill.domain.proposal_titles import Verdict, normal
 from shipmill.forge import finding_reads, retro_reads
 from shipmill.forge.run_reads import Command
 

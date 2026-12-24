@@ -12,7 +12,7 @@ from types import ModuleType
 
 import pytest
 
-from shipmill.domain import rule_proposal
+from shipmill.commands._script_retro import proposals
 
 from . import asks
 
@@ -75,8 +75,8 @@ def test_s077_10_the_template_has_the_six_sections_and_no_check() -> None:
     # filled in, the template is a body `script retro proposal` takes
     filled = body.replace("<the full 40-character SHA, a head #41 was reviewed on>", SHA)
     filled = filled.replace("<its non-zero exit code>", "1")
-    assert rule_proposal.fault(filled, "the pair") is None
-    assert rule_proposal.title(filled) == "Rule: In apps/api the dev script is start:dev, not dev"
+    assert proposals.fault(filled, "the pair") is None
+    assert proposals.title(filled) == "Rule: In apps/api the dev script is start:dev, not dev"
     # and the prose form names Why prose in their place
     doc = flat(text(RULE_PROPOSAL))
     assert "`place=prose`" in doc and "a `## Why prose` section" in doc
