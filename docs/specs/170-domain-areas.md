@@ -1,6 +1,6 @@
 # S-170: v2's domain in areas, and a place for a command's own logic
 
-status: approved
+status: built
 serves: G-23, G-15
 
 ## Problem
@@ -291,3 +291,13 @@ recommendation is what the spec states above.
 - shipmill/shipmill#3454: S-170-9
 
 ## Verification
+
+- S-170-1: `git ls-files src/shipmill/domain` lists `__init__.py`, `author`, `errors`, `grammar`, `leaks` and `reference` at the top level and every other module one level down in the five areas; `test_s170_1_*` in `tests/test_v2_imports.py` pass, the real tree among them; holds
+- S-170-2: `test_s170_2_*` and `test_s170_1_s170_2_the_real_domain_holds_the_base_and_five_areas` in `tests/test_v2_imports.py` pass with section 2's table as `AREA_MAY_IMPORT`; holds
+- S-170-3: `importlib.util.find_spec` finds no `shipmill.domain.codec`, `shipmill.domain.item`, `shipmill.domain.gate_chart` or `shipmill.domain.state_counts`; `marker_text.py` imports its names from `domain.marks.codec`; `domain/__init__.py` exports `Clause`, `Hub`, `ItemSource`, `RepoReads`, `ShipmillError` and `VerdictStore`; `test_s170_3_*` in `tests/test_s170_domain_areas.py` pass; holds
+- S-170-4: every module of section 1's table is in its area under its name and `measures.py` is `domain/measures/weekly.py`; section 2 of `docs/v2-architecture.md` names the base, the five areas and `commands/_<owner>/`; `test_s170_4_*` pass; holds
+- S-170-5: `test_s170_5_*` in `tests/test_v2_imports.py` pass, `MOVED` read off the real folder with its three helper packages; holds
+- S-170-6: `test_s170_6_*` in `tests/test_v2_imports.py` pass, and the real tree breaks no helper rule; holds
+- S-170-7: the four modules are absent from `domain/` and in `commands/_history/chart.py`, `commands/_states/counts.py`, `commands/_evals/suite.py` and `commands/_evals/run.py`; `test_s170_7_*` in `tests/test_s170_command_helpers.py`, `tests/test_history_chart.py` and `tests/test_evals_workflow.py` pass on the moved modules; holds
+- S-170-8: `script_metrics.py`, `script_trends.py`, `policy/trends.py` and `scripts/pr_gate.py` import `domain.measures.weekly` and `domain.measures.drift`; `test_s170_8_*` in `tests/test_s170_domain_areas.py` pass; holds
+- S-170-9: `tests/test_v2_names.py`'s `test_s170_9_*` pass: a name declared twice in one area fails, the base and `domain/__init__.py` one area, a nested class and a second statement in one module included; a `REPEATED`-listed name passes; an entry declared once, in no module, or in other modules fails; one name in two areas passes; the real tree passes with `REPEATED` holding `Answer` and `Said` in `items`, then `DirectionIds`, `Hold`, `Item` and `Listing` in `items`, which landed since the spec was read; holds
