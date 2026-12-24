@@ -105,7 +105,7 @@ class Host:
         self.git("init", "-q", "--bare", "-b", "main", str(self.origin), cwd=tmp_path)
         self.git("clone", "-q", str(self.origin), str(self.work), cwd=tmp_path)
         (self.work / ".github").mkdir()
-        (self.work / ".github" / "shipmill.toml").write_text('mode = "off"\n', encoding="utf-8")
+        (self.work / ".github" / "shipmill.toml").write_text('name = "app"\nmode = "off"\n', encoding="utf-8")
         self.git("switch", "-q", "-c", "main")
         self.git("add", ".github/shipmill.toml")
         self.git("commit", "-q", "-m", "start")

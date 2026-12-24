@@ -308,7 +308,7 @@ lag are gone; spec 127 builds `walk.py`'s tiers from the state table (`walk.tier
 `src/shipmill/walk.py:129`), whose rows carry each state's tier, place, holder and step
 (`item_rules.STATES`, `src/shipmill/item_rules.py:2526`), so PARKED_DUE, DECLINE_RECHECK and
 OPPORTUNITY_CLOSED have a place (`item_rules.py:2665` to `2678`). **Open:** `watch_state.py`
-keeps its own `TIERS` of watch rows for a `--tier` read (`src/shipmill/state/watch.py:6906`),
+keeps its own `TIERS` of watch rows for a `--tier` read (`src/shipmill/domain/watch_tiers.py:31`),
 apart from `walk.TIERS` (`walk.py:167`).
 
 The triage state is computed once, in TS. From it, separate tables map to a watch row, a tier

@@ -219,11 +219,10 @@ def test_s079_7_tier_2_reads_base_red_py_only_when_known_asks(ws: ModuleType, tm
             cmd, 0, json.dumps(record | {"candidates": [], "repair": [], "asked": []}), ""
         )
 
-    config = 'mode = "off"\n[autonomy]\nrevert = "act"\n'
     skipped = ws.Known("trunk", False, [], [], [], False)
-    assert ws.tier_base_rows(args_of(ws), tmp_path, config, skipped, execute) == [] and ran == []
+    assert ws.tier_base_rows(args_of(ws), tmp_path, "act", skipped, execute) == [] and ran == []
     asked = ws.Known("trunk", False, [], [], [])  # a known.json without base_read reads it
-    (row,) = ws.tier_base_rows(args_of(ws), tmp_path, config, asked, execute)
+    (row,) = ws.tier_base_rows(args_of(ws), tmp_path, "act", asked, execute)
     assert (row.subject, row.detail, row.json()["agent"]) == ("trunk@ccccccc", "rerun due", True)
     assert ran[0][len(ws.BASE_RED_COMMAND) + 2] == "trunk"  # GitHub's default branch, as the change check read it
 

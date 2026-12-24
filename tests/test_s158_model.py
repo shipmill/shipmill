@@ -55,7 +55,7 @@ FACT_TYPES = {
 }
 # Classes of other modules that share one of those names and are another concept
 OTHER_CONCEPT = {
-    ("watch", "Known"),  # what the gate's change check read already (spec 046), not an item's facts
+    ("watch_facts", "Known"),  # what the gate's change check read already (spec 046), not an item's facts
 }
 
 

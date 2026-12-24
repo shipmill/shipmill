@@ -765,8 +765,6 @@ import subprocess
 import sys
 import tomllib
 import traceback
-import urllib.error
-import urllib.request
 from collections.abc import Callable, Container, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
@@ -785,6 +783,7 @@ from shipmill.config import AUTONOMY as AUTONOMY
 from shipmill.config import INCIDENT_LABEL as INCIDENT_LABEL
 from shipmill.config import LANDS as LANDS
 from shipmill.config import PRODUCT_KEYS as PRODUCT_KEYS
+from shipmill.config import TOML_HEADER as TOML_HEADER
 from shipmill.config import AgentLevel as AgentLevel
 from shipmill.config import Config as Config
 from shipmill.config import Environment as Environment
@@ -795,37 +794,93 @@ from shipmill.config import agent_levels_toml as agent_levels_toml
 from shipmill.config import agents_table as agents_table
 from shipmill.config import agents_table_toml as agents_table_toml
 from shipmill.config import autonomy_level as autonomy_level
+from shipmill.config import autonomy_string_310 as autonomy_string_310
+from shipmill.config import blank as blank
 from shipmill.config import checked_home as checked_home
 from shipmill.config import checked_repos as checked_repos
 from shipmill.config import config as config
 from shipmill.config import deploy_autonomy_toml as deploy_autonomy_toml
+from shipmill.config import environments_310 as environments_310
 from shipmill.config import environments_toml as environments_toml
 from shipmill.config import held_land as held_land
 from shipmill.config import held_level as held_level
+from shipmill.config import incident_label_310 as incident_label_310
 from shipmill.config import incident_label_toml as incident_label_toml
 from shipmill.config import land_autonomy_toml as land_autonomy_toml
 from shipmill.config import product_home as product_home
 from shipmill.config import product_home_toml as product_home_toml
 from shipmill.config import product_repos as product_repos
+from shipmill.config import product_table_310 as product_table_310
 from shipmill.config import revert_autonomy_toml as revert_autonomy_toml
 from shipmill.config import revert_level as revert_level
 from shipmill.config import standalone_toml as standalone_toml
+from shipmill.config import toml_string as toml_string
+from shipmill.config import toml_tables as toml_tables
 from shipmill.config import triage_home as triage_home
 from shipmill.config import upgrade_autonomy_toml as upgrade_autonomy_toml
 from shipmill.config import upgrade_level as upgrade_level
 from shipmill.domain import author as author_rules
-from shipmill.domain import watch_row
+from shipmill.domain import label_registry, watch_expedite, watch_facts, watch_landing, watch_row, watch_tiers
 from shipmill.domain.gate_records import End, Hand
 from shipmill.domain.grammar import SUBJECT_KEY
+from shipmill.domain.grammar import WORK_BRANCH as WORK_BRANCH
+from shipmill.domain.item_text import Ref
+from shipmill.domain.label import HOLD as HOLD_LABEL
 from shipmill.domain.start_record import Start, hold_of, parse_start
+
+# tiers 1 to 3's facts and rules, lifted into domain (spec 169, slice 18), re-exported for this module and its callers
+from shipmill.domain.watch_expedite import CLASS_LABELS as CLASS_LABELS
+from shipmill.domain.watch_expedite import EXPEDITE_LABEL as EXPEDITE_LABEL
+from shipmill.domain.watch_expedite import FIXED_DATE as FIXED_DATE
+from shipmill.domain.watch_expedite import FIXED_DATE_LABEL as FIXED_DATE_LABEL
+from shipmill.domain.watch_expedite import OPPORTUNITY_LABEL as OPPORTUNITY_LABEL
+from shipmill.domain.watch_expedite import PLANNED_LABEL as PLANNED_LABEL
+from shipmill.domain.watch_expedite import STANDARD as STANDARD
+from shipmill.domain.watch_expedite import Opportunity as Opportunity
+from shipmill.domain.watch_expedite import classed as classed
+from shipmill.domain.watch_expedite import expedite_marked as expedite_marked
+from shipmill.domain.watch_expedite import listed_numbers as listed_numbers
+from shipmill.domain.watch_facts import KNOWN_PR_FIELDS as KNOWN_PR_FIELDS
+from shipmill.domain.watch_facts import PR_FIELDS as PR_FIELDS
+from shipmill.domain.watch_facts import Issue as Issue
+from shipmill.domain.watch_facts import Known as Known
+from shipmill.domain.watch_facts import Run as Run
+from shipmill.domain.watch_facts import Tag as Tag
+from shipmill.domain.watch_facts import WatchRefused
+from shipmill.domain.watch_facts import ago as ago
+from shipmill.domain.watch_facts import parse_time as parse_time
+from shipmill.domain.watch_landing import ASKED as ASKED
+from shipmill.domain.watch_landing import Comments as Comments
+from shipmill.domain.watch_landing import HoldStates as HoldStates
+from shipmill.domain.watch_landing import Queue as Queue
+from shipmill.domain.watch_landing import Queued as Queued
+from shipmill.domain.watch_landing import Window as Window
+from shipmill.domain.watch_landing import asked as asked
+from shipmill.domain.watch_landing import land_rows as land_rows
 from shipmill.domain.watch_row import ACTION as ACTION
 from shipmill.domain.watch_row import AGENT as AGENT
 from shipmill.domain.watch_row import BASE_RED as BASE_RED
 from shipmill.domain.watch_row import EXPEDITABLE, HELD_ISSUES, IN_PROGRESS_ISSUES, ISSUES, WatchRow, row_text
 from shipmill.domain.watch_row import FIX_INDENT as FIX_INDENT
 from shipmill.domain.watch_row import FIXED as FIXED
+from shipmill.domain.watch_tiers import ACTIVE as ACTIVE
+from shipmill.domain.watch_tiers import BASE_LIMIT as BASE_LIMIT
+from shipmill.domain.watch_tiers import LEAD as LEAD
+from shipmill.domain.watch_tiers import TIERS as TIERS
+from shipmill.domain.watch_tiers import UNFINISHED as UNFINISHED
+from shipmill.domain.watch_tiers import UNREAD_INCIDENT as UNREAD_INCIDENT
+from shipmill.domain.watch_tiers import VETOED as VETOED
+from shipmill.domain.watch_tiers import BaseReading as BaseReading
+from shipmill.domain.watch_tiers import Due as Due
+from shipmill.domain.watch_tiers import hold_rows as hold_rows
+from shipmill.domain.watch_tiers import skill_fix as skill_fix
+from shipmill.domain.watch_tiers import work_branch_rows as work_branch_rows
 from shipmill.errors import ReleaseError
 from shipmill.forge import permission as forge_permission
+from shipmill.forge import watch_reads
+from shipmill.forge.watch_reads import COMMENTS_CHUNK as COMMENTS_CHUNK
+from shipmill.forge.watch_reads import ISSUE_LIMIT as ISSUE_LIMIT
+from shipmill.forge.watch_reads import pypi_json as read_pypi
 
 # how this shipmill names itself, moved to shipmill.plugin_pin (#3132), re-exported for this module and its callers
 from shipmill.plugin_pin import PLUGIN_JSON as PLUGIN_JSON
@@ -834,6 +889,11 @@ from shipmill.plugin_pin import gh_call_module as gh_call_module
 from shipmill.plugin_pin import package_command as package_command
 from shipmill.plugin_pin import plugin_version as plugin_version
 from shipmill.plugin_pin import shipmill_cli as shipmill_cli
+from shipmill.policy.autonomy import Autonomy, Hold, Stage, StageKind
+from shipmill.policy.release import Mode
+from shipmill.policy.settings import Settings
+from shipmill.policy.settings import load as load_settings
+from shipmill.policy.table import Invalid
 from shipmill.scripts import precheck
 from shipmill.state import triage
 from shipmill.store.gate_records import HANDED, hand_of
@@ -961,7 +1021,6 @@ def trusted_row(association: object, login: object) -> bool:
 # triage_state.py's person's item under a closed parent (#1313), and what clears it
 STALE_HANDOFF = "STALE_HANDOFF"
 STALE_FIX = "close it or say why it still waits on the maintainer"
-VETOED = "VETOED"  # triage_state.py's state and this script's row for an unanswered veto (spec 030)
 POLICY = Path(".github/shipmill.toml")
 # a GitHub login, as a WITH_PERSON line's assignees name them: the row shows nothing else (D-16)
 LOGIN = model.LOGIN  # read whole (fullmatch)
@@ -1019,17 +1078,7 @@ NO_GITHUB_WORDS = (
     " its sessions get; its calls are in "
 )
 NO_GITHUB_FIX = re.compile(re.escape(NO_GITHUB_WORDS) + r"\S+\.log")
-VERSION_TAG = re.compile(r"^v\d+\.\d+")  # skips moving major tags such as v0
-RUN_ID = re.compile(r"/actions/runs/(\d+)(?:/|$)")  # a workflow run's URL names its id
-HEAD_SHA = re.compile(r"[0-9a-f]{40}")  # a pull request's headRefOid (#546)
-LEAD = ("INCIDENT_OPEN", "HOLD")  # the report starts with these, in this order
-# the statuses of a run that hasn't finished: shipmill's github.ACTIVE_STATUSES, in its order
-UNFINISHED = ("queued", "in_progress", "waiting", "pending", "requested")
-ACTIVE = set(UNFINISHED)
-# a release's work branch: shipmill's land.WORK_PREFIX and a version tag
-WORK_BRANCH = re.compile(r"^refs/heads/(shipmill/v\d+\.\d+\S*)$")
-HOLD_LABEL = "shipmill-hold"  # shipmill's autonomy.HOLD_LABEL
-READY_LABEL = "shipmill-ready"  # shipmill's status.READY_LABEL: a pull request a person may merge
+READY_LABEL = label_registry.READY  # a pull request a person may merge
 HEALTH_PREFIX = "shipmill health"  # starts the description of every status shipmill operate writes
 OPERATE_SILENT = dt.timedelta(hours=1)  # a scheduled operate runs every 10 minutes
 RELEASE_TAG = re.compile(r"v(\d+)\.(\d+)\.(\d+)(?:(a|b|rc)(\d+))?(?:\.dev(\d+))?")  # shipmill's version.PATTERN
@@ -1042,12 +1091,8 @@ POSTMORTEM_NAMES = re.compile(
     re.MULTILINE,
 )
 POSTMORTEM_REASONS = {None, "", "COMPLETED"}  # closed as done; "" or None on issues closed before GitHub kept a reason
-ISSUE_LIMIT = 1000  # per label or search; no repo has that many holds, incidents, or proposals
 PROPOSAL_LABEL = "shipmill-proposal"  # shipmill's github.PROPOSAL_LABEL
 PROPOSAL_SEARCH = 'in:title "Ready to"'  # proposals opened before the label; the marker in the body decides
-GHOST = "ghost"  # the login GitHub shows for every deleted account
-# spec 160 D3: an open incident whose body opens with no incident pair, as INCIDENT_OPEN notes it
-UNREAD_INCIDENT = "no incident pair: shipmill operate doesn't read it (one opened before spec 160 reads so)"
 ENV_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")  # shipmill's environments._NAME
 # uv's resolution error for a pinned shipmill its index doesn't list: PyPI doesn't serve the
 # release yet, or uv's cached index (kept up to 10 minutes) predates the upload (#597). Read
@@ -1103,26 +1148,6 @@ def marketplace_release(text: str) -> str:
     return ref
 
 
-def rerun_fix(repo: str, url: str) -> str:
-    """The rerun of a failed run's failed jobs, the id read from the run's URL"""
-    found = RUN_ID.search(url)
-    if found is None:
-        raise Refused(f"error: {url!r} is not a workflow run's URL")
-    return f"gh run rerun {found.group(1)} --failed -R {repo}"
-
-
-def skill_fix(skill: str, repo: str) -> str:
-    return f"/shipmill:{skill} {repo}"
-
-
-@dataclass(frozen=True)
-class Run:
-    status: str
-    conclusion: str
-    created: dt.datetime
-    url: str
-
-
 @dataclass(frozen=True)
 class ActiveRun:
     """A workflow run of any workflow, as the RUNS_ACTIVE row shows it"""
@@ -1143,12 +1168,6 @@ class Job:
     name: str
     status: str
     started: dt.datetime | None
-
-
-@dataclass(frozen=True)
-class Tag:
-    name: str
-    created: dt.datetime
 
 
 gh_call = gh_call_module()
@@ -1356,8 +1375,94 @@ def merged_waits(rows: list[WatchRow]) -> list[WatchRow]:
     return merged
 
 
-def parse_time(text: str) -> dt.datetime:
-    return dt.datetime.fromisoformat(text.replace("Z", "+00:00"))
+# -- the lifted rules and reads, as this module's callers name them (spec 169, slice 18) ---------
+
+
+def refusing[**P, R](rule: Callable[P, R]) -> Callable[P, R]:
+    """rule with its WatchRefused raised as this module's Refused, `error: <message>`: the watch's
+    exit 2, as when the rule stood here"""
+
+    @functools.wraps(rule)
+    def refused(*args: P.args, **kwargs: P.kwargs) -> R:
+        try:
+            return rule(*args, **kwargs)
+        except WatchRefused as exc:
+            raise Refused(f"error: {exc}") from None
+
+    return refused
+
+
+rerun_fix = refusing(watch_tiers.rerun_fix)
+bot_rows = refusing(watch_tiers.bot_rows)
+operate_rows = refusing(watch_tiers.operate_rows)
+base_row = refusing(watch_tiers.base_row)
+first_upload = refusing(watch_tiers.first_upload)
+publish_row = refusing(watch_tiers.publish_row)
+base_reading = refusing(watch_tiers.base_reading)
+own_draft = refusing(watch_landing.own_draft)
+parse_window = refusing(watch_landing.parse_window)
+known_of = refusing(watch_facts.known_of)
+pypi_json = refusing(read_pypi)
+fetch_runs = functools.partial(refusing(watch_reads.fetch_runs), run)
+fetch_tag_runs = functools.partial(refusing(watch_reads.fetch_tag_runs), run)
+fetch_issues = functools.partial(refusing(watch_reads.fetch_issues), run)
+work_branches = functools.partial(watch_reads.work_branches, run)
+version_tags = functools.partial(watch_reads.version_tags, run)
+fetch_landing = functools.partial(watch_reads.fetch_landing, run)
+
+
+def fetch_unfinished(
+    repo: str, workflow: str, execute: Callable[[list[str]], subprocess.CompletedProcess[str]] = capture
+) -> list[Run]:
+    """watch_reads.fetch_unfinished, each query run by execute"""
+    return refusing(watch_reads.fetch_unfinished)(lambda cmd: checked(cmd, execute(cmd)), repo, workflow)
+
+
+def default_branch(repo: str, known: Known | None) -> str:
+    """GitHub's default branch: the change check's, else read"""
+    return known.default_branch if known is not None else watch_reads.default_branch(run, repo)
+
+
+def incident_rows(issues: list[Issue], label: str, now: dt.datetime, repo: str) -> list[WatchRow]:
+    """watch_tiers.incident_rows, an incident's pair read as shipmill operate reads it"""
+    return watch_tiers.incident_rows(issues, label, now, repo, lambda body: release_marks.incident(body) is not None)
+
+
+def read_opportunities(
+    repo: str, numbers: Sequence[int], bot_login: str | None, read: Callable[[list[str]], str] = run
+) -> list[Opportunity]:
+    """watch_reads.read_opportunities, who added a class label told by the triage read's rule"""
+    return refusing(watch_reads.read_opportunities)(read, repo, numbers, bot_login, added_by_person)
+
+
+def closing_issues(
+    repo: str, numbers: Sequence[int], read: Callable[[list[str]], str] = run
+) -> dict[int, frozenset[int]]:
+    return refusing(watch_reads.closing_issues)(read, repo, numbers)
+
+
+def queued_since(
+    repo: str, numbers: Sequence[int], label: str, read: Callable[[list[str]], str] = run
+) -> dict[int, Queued]:
+    return refusing(watch_reads.queued_since)(read, repo, numbers, label)
+
+
+def held_on_states(refs: set[Ref]) -> dict[Ref, str]:
+    """Each held-on item's state, as triage_state.py reads it"""
+    states: dict[Ref, str] = TRIAGE.upstream_states(refs)[0]
+    return states
+
+
+def depends_holds(
+    prs: Sequence[dict[str, Any]], repo: str, hold_states: HoldStates | None = None
+) -> dict[int, list[str]]:
+    return watch_landing.depends_holds(prs, repo, hold_states or held_on_states)
+
+
+def open_hold(
+    comments: Comments, repo: str, number: int, hold_states: HoldStates | None = None, *, bot_login: str | None
+) -> str | None:
+    return watch_landing.open_hold(comments, repo, number, hold_states or held_on_states, bot_login=bot_login)
 
 
 # -- release bot ---------------------------------------------------------------------------
@@ -1396,15 +1501,19 @@ def bot_workflow(repo_dir: Path, given: Path | None = None) -> tuple[str, bool] 
     agents-only repo is (#852). A release workflow that exists is read whatever the mode.
     given: --config (policy_file)"""
     policy = policy_file(repo_dir, given)
-    if policy is None:
-        return None
+    return None if policy is None else called_bot(repo_dir, policy, lambda: releases_off(repo_dir, policy))
+
+
+def called_bot(repo_dir: Path, policy: Path, off: Callable[[], bool]) -> tuple[str, bool] | None:
+    """bot_workflow's answer for a repo with a config, whose mode is read, with off, only when no
+    release workflow is there"""
     workflows = repo_dir / ".github" / "workflows"
     caller = workflows / "release.yml"
     if caller.is_file() and re.search(r"shipmill|release-lanes|\./\.github/workflows/prepare\.yml", caller.read_text()):
         return "release.yml", True
     if (workflows / "release-bot.yml").is_file():
         return "release-bot.yml", False
-    if releases_off(repo_dir, policy):
+    if off():
         return None
     raise Refused(f"error: {policy} exists but neither release.yml nor release-bot.yml calls a bot")
 
@@ -1416,94 +1525,6 @@ def releases_off(repo_dir: Path, policy: Path) -> bool:
         return tomllib.loads(text).get("mode") == "off"
     except tomllib.TOMLDecodeError as exc:
         raise Refused(f"error: {policy}: {exc}") from None
-
-
-@dataclass(frozen=True)
-class Due:
-    """A release the shipmill planner would cut now: its reason and the lane it names"""
-
-    reason: str
-    lane: str
-
-
-def failed_run(runs: list[Run]) -> Run | None:
-    """The newest finished run, newest first, when it failed; a cancelled run is skipped: a
-    newer push cancels the settle wait on purpose"""
-    finished = [r for r in runs if r.status == "completed" and r.conclusion != "cancelled"]
-    return finished[0] if finished and finished[0].conclusion not in {"success", "skipped"} else None
-
-
-def bot_rows(
-    runs: list[Run], due: Due | None, now: dt.datetime, grace: dt.timedelta, name: str, repo: str
-) -> list[WatchRow]:
-    """Classify the bot from its recent runs, newest first, and a planned due release"""
-    rows = []
-    failed = failed_run(runs)
-    if failed is not None:
-        rows.append(Row("BOT_FAILED", name, f"{failed.conclusion}: {failed.url}", rerun_fix(repo, failed.url)))
-    if due is not None:
-        active = any(r.status in ACTIVE for r in runs)
-        recent = bool(runs) and now - runs[0].created < grace
-        if not active and not recent:
-            start = f"gh workflow run {name} -R {repo} -f lane={due.lane} -f dry-run=false"
-            rows.append(Row("BOT_STALLED", name, f"due and not running: {due.reason}", start))
-    return rows or [Row("BOT_OK", name, "")]
-
-
-def work_branch_rows(branches: dict[str, str], runs: list[Run], workflow: str, repo: str) -> list[WatchRow]:
-    """Each work branch on origin (name to commit) while none of the workflow's unfinished
-    runs (fetch_unfinished) is queued or in progress: no run owns it, so it stops every
-    later run. Its fix is the watch's repair, which checks the owners again before it
-    deletes the branch: never a bare delete"""
-    if any(r.status in ACTIVE for r in runs):
-        return []
-    return [
-        Row(
-            "WORK_BRANCH_STALE",
-            name,
-            f"at {sha[:12]}, and no run of {workflow} is queued or in progress",
-            skill_fix("github-ship-watch", repo),
-        )
-        for name, sha in sorted(branches.items())
-    ]
-
-
-def work_branches(repo_dir: Path) -> dict[str, str]:
-    """The shipmill/v* work branches on origin, asked of origin itself, with their commits"""
-    found = {}
-    for line in run(["git", "ls-remote", "--heads", "origin"], cwd=repo_dir).splitlines():
-        sha, _, ref = line.partition("\t")
-        match = WORK_BRANCH.match(ref)
-        if match:
-            found[match.group(1)] = sha
-    return found
-
-
-def fetch_runs(repo: str, workflow: str) -> list[Run]:
-    out = run(
-        ["gh", "run", "list", "-R", repo, "-w", workflow, "-L", "10", "--json", "status,conclusion,createdAt,url"]
-    )
-    return [Run(r["status"], r["conclusion"] or "", parse_time(r["createdAt"]), r["url"]) for r in json.loads(out)]
-
-
-def fetch_unfinished(
-    repo: str, workflow: str, execute: Callable[[list[str]], subprocess.CompletedProcess[str]] = capture
-) -> list[Run]:
-    """The workflow's runs that haven't finished, newest first, asked of GitHub by status as
-    prepare's active_runs does, however many newer runs have finished. A failed query stops
-    the watch: it must never read as no owner, which deletes a branch"""
-    found = {}
-    # in_progress is asked again last: a run approved after the first in_progress query and
-    # before the waiting one would otherwise be in neither list
-    for status in (*UNFINISHED, "in_progress"):
-        cmd = ["gh", "run", "list", "-R", repo, "-w", workflow, "-s", status, "-L", "100"]
-        cmd += ["--json", "status,conclusion,createdAt,url"]
-        listed = json.loads(checked(cmd, execute(cmd)))
-        if not isinstance(listed, list):
-            raise Refused(f"error: gh run list -s {status} printed {type(listed).__name__}, not a JSON array")
-        for r in listed:
-            found[r["url"]] = Run(r["status"], r["conclusion"] or "", parse_time(r["createdAt"]), r["url"])
-    return sorted(found.values(), key=lambda r: r.created, reverse=True)
 
 
 class PlanFailed(Exception):
@@ -1663,25 +1684,6 @@ def milestones(
 # -- releases ------------------------------------------------------------------------------
 
 
-def version_tags(repo_dir: Path) -> list[Tag]:
-    out = run(
-        [
-            "git",
-            "for-each-ref",
-            "--sort=-creatordate",
-            "--format=%(refname:short)%00%(creatordate:iso-strict)",
-            "refs/tags",
-        ],
-        cwd=repo_dir,
-    )
-    tags = []
-    for line in out.splitlines():
-        name, _, created = line.partition("\x00")
-        if VERSION_TAG.match(name):
-            tags.append(Tag(name, parse_time(created)))
-    return tags
-
-
 def package_name(repo_dir: Path) -> str | None:
     pyproject = repo_dir / "pyproject.toml"
     if not pyproject.is_file():
@@ -1691,85 +1693,8 @@ def package_name(repo_dir: Path) -> str | None:
     return name.group(1) if name else None
 
 
-def pypi_json(path: str) -> Any:
-    """PyPI's JSON for a project or a project/version, or None when PyPI hasn't it (404);
-    any other failure stops the watch (exit 2)"""
-    try:
-        with urllib.request.urlopen(f"https://pypi.org/pypi/{path}/json", timeout=20) as response:
-            return json.loads(response.read())
-    except urllib.error.HTTPError as exc:
-        if exc.code == 404:
-            return None
-        sys.stderr.write(f"error: PyPI {path}: HTTP {exc.code}\n")
-        raise SystemExit(2) from exc
-    except urllib.error.URLError as exc:
-        sys.stderr.write(f"error: PyPI {path}: {exc.reason}\n")
-        raise SystemExit(2) from exc
-
-
 def on_pypi(path: str) -> bool:
     return pypi_json(path) is not None
-
-
-def first_upload(project: object, package: str) -> dt.datetime | None:
-    """The earliest upload time across every file of every release in a project's PyPI
-    JSON; None when PyPI holds no file of it. A malformed answer stops the watch"""
-    releases = project.get("releases") if isinstance(project, dict) else None
-    if not isinstance(releases, dict):
-        raise Refused(f"error: PyPI {package}: the project JSON has no releases table")
-    times = []
-    for version, files in releases.items():
-        if not isinstance(files, list):
-            raise Refused(f"error: PyPI {package}: release {version} lists no files")
-        for file in files:
-            uploaded = file.get("upload_time_iso_8601") if isinstance(file, dict) else None
-            if not isinstance(uploaded, str):
-                raise Refused(f"error: PyPI {package}: a file of {version} has no upload_time_iso_8601")
-            times.append(parse_time(uploaded))
-    return min(times) if times else None
-
-
-def publish_row(
-    tag: Tag,
-    package: str | None,
-    listed: bool | None,
-    now: dt.datetime,
-    grace: dt.timedelta,
-    first: dt.datetime | None = None,
-    *,
-    repo: str,
-    runs_on: Callable[[str], list[Run]],
-) -> WatchRow:
-    """A version tag against PyPI; first is the package's earliest upload there, and a tag
-    created before it was cut before the repo published, so its absence needs no repair.
-    runs_on reads the runs on a tag, newest first, only for a NOT_PUBLISHED row's fix"""
-    if package is None or listed is None:
-        return Row("NO_REGISTRY", tag.name, "")
-    if listed:
-        return Row("PUBLISHED", tag.name, f"{package} {tag.name[1:]} on PyPI")
-    if first is not None and tag.created < first:
-        return Row("PREDATES_PUBLISH", tag.name, f"{package} {tag.name[1:]} tagged before the first PyPI upload")
-    if now - tag.created < grace:
-        return Row("PUBLISHING", tag.name, f"tagged {int((now - tag.created).total_seconds() // 60)} min ago")
-    fix = publish_fix(repo, tag.name, runs_on(tag.name))
-    return Row("NOT_PUBLISHED", tag.name, f"{package} {tag.name[1:]} missing from PyPI", fix)
-
-
-def publish_fix(repo: str, tag: str, runs: list[Run]) -> str:
-    """The rerun of the newest finished run on the tag when it failed; else where to look"""
-    failed = failed_run(runs)
-    if failed is not None:
-        return rerun_fix(repo, failed.url)
-    return f"find the publish run for {tag}: gh run list -R {repo} --branch {tag}"
-
-
-def fetch_tag_runs(repo: str, tag: str) -> list[Run]:
-    """The workflow runs a tag started, newest first"""
-    out = run(
-        ["gh", "run", "list", "-R", repo, "--branch", tag, "-L", "20", "--json", "status,conclusion,createdAt,url"]
-    )
-    found = [Run(r["status"], r["conclusion"] or "", parse_time(r["createdAt"]), r["url"]) for r in json.loads(out)]
-    return sorted(found, key=lambda r: r.created, reverse=True)
 
 
 # -- holds and operations ------------------------------------------------------------------
@@ -1801,28 +1726,6 @@ class Current:
     @property
     def tag(self) -> str:
         return self.deployment.ref.removeprefix("refs/tags/")
-
-
-@dataclass(frozen=True)
-class Issue:
-    number: int
-    title: str
-    body: str
-    created: dt.datetime
-    author: str
-    labels: tuple[str, ...]
-    closing_prs: tuple[int, ...]  # pull requests linked to close it
-    closed: dt.datetime | None = None
-    state_reason: str | None = None  # a closed issue's: COMPLETED, NOT_PLANNED, or DUPLICATE
-
-
-def ago(span: dt.timedelta) -> str:
-    minutes = int(span.total_seconds() // 60)
-    if minutes < 120:
-        return f"{minutes} min"
-    if minutes < 48 * 60:
-        return f"{minutes // 60} h"
-    return f"{minutes // (24 * 60)} d"
 
 
 # -- requires (spec 031): the oldest shipmill the config is written for, checked against the
@@ -1918,17 +1821,6 @@ def branch_refusal(name: str) -> str | None:
     return None
 
 
-def fetch_landing(repo_dir: Path, branch: str, fetched: str | None = None) -> None:
-    """Fetch the landing branch into origin/<branch>, past a rewrite, with the tags; the branch
-    reaches git only inside a refs/heads/ refspec, never as a word of its own (#892, D-66).
-    fetched, --fetched: the branch shipmill gate's tick has current already, fetched no more
-    (D-158); any other branch is fetched"""
-    if fetched is not None and fetched == branch:
-        return
-    refspec = f"+refs/heads/{branch}:refs/remotes/origin/{branch}"
-    run(["git", "fetch", "-q", "--force", "--tags", "origin", refspec], cwd=repo_dir)
-
-
 def check_requires(text: str, policy: Path, version: Callable[[], str] = plugin_version) -> None:
     """Refuse a malformed requires, and one the plugin's version doesn't meet, with shipmill's
     words; the version is read only when the config sets one"""
@@ -1951,23 +1843,6 @@ def upgrade_autonomy_310(text: str, policy: Path) -> str:
     """[autonomy] upgrade, a plain string key of a plain [autonomy] table, or propose"""
     found = autonomy_string_310(text, policy, "upgrade")
     return upgrade_level("propose" if found is None else found, policy)
-
-
-def autonomy_string_310(text: str, policy: Path, name: str) -> str | None:
-    """[autonomy] <name> on Python 3.10, a plain string key of a plain [autonomy] table, or
-    None without it; any other form is refused rather than misread"""
-    tables = toml_tables(text)
-    if re.search(r"^\s*[\"']?autonomy[\"']?\s*[.=]", tables.get("", ""), re.MULTILINE):
-        raise Refused(f"error: {policy}: can't read [autonomy] on Python 3.10: use 3.11+ or a plain [autonomy] table")
-    found = None
-    for line in tables.get("autonomy", "").splitlines():
-        if not re.match(rf"^\s*[\"']?{name}[\"']?\s*=", line):
-            continue
-        key = re.match(rf"^\s*[\"']?{name}[\"']?\s*=\s*(?:\"([^\"]*)\"|'([^']*)')\s*(?:#.*)?$", line)
-        if key is None or found is not None:
-            raise Refused(f"error: {policy}: can't read [autonomy] {name} on Python 3.10: use 3.11+")
-        found = key.group(1) if key.group(1) is not None else key.group(2)
-    return found
 
 
 def agent_levels_310(text: str, policy: Path) -> tuple[AgentLevel, ...]:
@@ -1999,75 +1874,7 @@ def land_autonomy_310(text: str, policy: Path) -> str:
 # shipmill.state.setup), until they move
 
 
-TOML_HEADER = re.compile(r"^\s*(\[\[?)\s*([^\[\]]+?)\s*\]\]?\s*(?:#.*)?$")  # a [table] or [[array]] header
 AGENTS_HEADER = re.compile(r"^\s*\[+\s*[\"']?agents\b")  # a line that opens an [agents] header, well formed or not
-
-
-def toml_tables(text: str) -> dict[str, str]:
-    """Each [table] header of a TOML file, its dotted parts unquoted, mapped to its body; the
-    keys before the first header are under "". Arrays of tables ([[x]]) are skipped"""
-    tables: dict[str, str] = {}
-    name: str | None = ""
-    body: list[str] = []
-    for line in [*text.splitlines(), "[[end]]"]:
-        header = TOML_HEADER.match(line)
-        if header is None:
-            body.append(line)
-            continue
-        if name is not None:
-            tables[name] = "\n".join(body)
-        body = []
-        parts = [p.strip().strip("\"'") for p in header.group(2).split(".")]
-        name = None if header.group(1) == "[[" else ".".join(parts)
-    return tables
-
-
-def toml_string(body: str, key: str) -> str | None:
-    found = re.search(rf"^\s*[\"']?{re.escape(key)}[\"']?\s*=\s*(?:\"([^\"]*)\"|'([^']*)')", body, re.MULTILINE)
-    return None if found is None else found.group(1) if found.group(1) is not None else found.group(2)
-
-
-def blank(body: str) -> bool:
-    """Only whitespace and comments"""
-    return all(not line.strip() or line.strip().startswith("#") for line in body.splitlines())
-
-
-def environments_310(text: str, policy: Path) -> list[Environment]:
-    """The [environments.<name>] tables of the config, in order; an empty list without any"""
-    unreadable = Refused(
-        f"error: {policy}: can't read [environments] on Python 3.10: use 3.11+ or plain [environments.<name>] tables"
-    )
-    tables = toml_tables(text)
-    if not blank(tables.get("environments", "")) or re.search(
-        r"^\s*[\"']?environments[\"']?\s*[.=]", tables.get("", ""), re.MULTILINE
-    ):
-        raise unreadable
-    found = []
-    for name, body in tables.items():
-        parts = name.split(".")
-        if parts[0] != "environments" or len(parts) == 1:
-            continue
-        if len(parts) != 2:
-            raise unreadable
-        bake = re.search(r"^\s*[\"']?bake_minutes[\"']?\s*=\s*(\d+)\s*(?:#.*)?$", body, re.MULTILINE)
-        if bake is None and re.search(r"^\s*[\"']?bake_minutes[\"']?\s*=", body, re.MULTILINE):
-            raise unreadable
-        found.append(Environment(parts[1], toml_string(body, "from") or None, int(bake.group(1)) if bake else 0))
-    return found
-
-
-def incident_label_310(text: str, policy: Path) -> str:
-    """[operate] incident_label, or the default"""
-    tables = toml_tables(text)
-    if re.search(r"^\s*[\"']?operate[\"']?\s*[.=]", tables.get("", ""), re.MULTILINE):
-        raise Refused(f"error: {policy}: can't read [operate] on Python 3.10: use 3.11+ or a plain [operate] table")
-    body = tables.get("operate", "")
-    label = toml_string(body, "incident_label")
-    if label is None and re.search(r"^\s*[\"']?incident_label[\"']?\s*=", body, re.MULTILINE):
-        raise Refused(f"error: {policy}: can't read [operate] incident_label on Python 3.10: use 3.11+")
-    if label == "":
-        raise Refused(f"error: {policy}: [operate] incident_label must be a non-empty string")
-    return label or INCIDENT_LABEL
 
 
 def operate_caller(repo_dir: Path) -> tuple[str, bool] | None:
@@ -2089,13 +1896,6 @@ def current_deployment(deployments: list[Deployment], statuses_of: Callable[[int
         if any(s.state == "success" for s in statuses):
             return Current(deployment, statuses)
     return None
-
-
-def operate_rows(runs: list[Run], caller: str, repo: str) -> list[WatchRow]:
-    failed = failed_run(runs)
-    if failed is not None:
-        return [Row("OPERATE_FAILED", caller, f"{failed.conclusion}: {failed.url}", rerun_fix(repo, failed.url))]
-    return []
 
 
 def operate_idle(caller: tuple[str, bool] | None, runs: list[Run], now: dt.datetime) -> str | None:
@@ -2217,28 +2017,6 @@ def unpromoted_row(
     return Row("PROMOTION_DUE", env.name, f"{would}, but {idle}; {command}", fix)
 
 
-def incident_rows(issues: list[Issue], label: str, now: dt.datetime, repo: str) -> list[WatchRow]:
-    """INCIDENT_OPEN per open issue with the label. One whose body opens with no `incident` pair
-    is noted so (spec 160 D3): shipmill operate doesn't read it, so an incident it opened before
-    spec 160 neither stops a second incident nor a second rollback; close it once resolved"""
-    rows = []
-    for issue in issues:
-        if label not in issue.labels:
-            continue
-        prs = " ".join(f"#{n}" for n in issue.closing_prs)
-        linked = f"PR {prs} links it" if prs else "no PR links it"
-        detail = f"{issue.title}; open {ago(now - issue.created)}, {linked}"
-        if release_marks.incident(issue.body) is None:
-            detail += f"; {UNREAD_INCIDENT}"
-        if issue.closing_prs:
-            hotfix = " or ".join(f"{repo}#{n}" for n in issue.closing_prs)
-            fix = f"land the hotfix pull request linked to it: {hotfix}"
-        else:
-            fix = f"{skill_fix('github-issue-resolve', repo)}#{issue.number}"
-        rows.append(Row("INCIDENT_OPEN", f"#{issue.number}", detail, fix))
-    return rows
-
-
 def postmortem_named(texts: list[str], repo: str) -> set[int]:
     """The incidents of the repo that the postmortems name, by number"""
     named = set()
@@ -2304,71 +2082,10 @@ def postmortem_texts(repo: str, branch: str, read: Callable[[list[str]], str] = 
     return texts
 
 
-def hold_rows(issues: list[Issue], now: dt.datetime, repo: str) -> list[WatchRow]:
-    """The open holds; the fix is the person's decision to lift one (D-15), never an agent's"""
-    return [
-        Row(
-            "HOLD",
-            f"#{i.number}",
-            f"{i.title}; opened by @{i.author} {ago(now - i.created)} ago ({i.created:%Y-%m-%d %H:%M} UTC)",
-            f"close #{i.number} when the factory may go on: gh issue close {i.number} -R {repo}",
-        )
-        for i in issues
-        if HOLD_LABEL in i.labels
-    ]
-
-
 # -- class of service (spec 070) -------------------------------------------------------------
 
-# an accepted opportunity is labelled both (D-10); its class is a label a person adds to it
-OPPORTUNITY_LABEL = "opportunity"
-PLANNED_LABEL = "planned"
-EXPEDITE_LABEL = "expedite"
-FIXED_DATE_LABEL = "fixed-date"
-CLASS_LABELS = (EXPEDITE_LABEL, FIXED_DATE_LABEL)
-STANDARD = "standard"  # no class label that counts, or both: everything works as before spec 070
-EXPEDITE = "expedite"
-FIXED_DATE = "fixed date"
 AT_RISK_DAYS = 2  # a fixed date this many days away or fewer, or past, with work open, is at risk
-SUB_ISSUES_FIRST = 100  # an opportunity's sub-issues read; one with more is refused
 CLASS_STATES = ("CLASS_CONFLICT", "FIXED_DATE_AT_RISK", "FIXED_DATE_NO_DATE")
-
-
-@dataclass(frozen=True)
-class Opportunity:
-    """An open accepted opportunity with a class label (spec 070): the class labels that count,
-    each added by a person (the newest labeled event for it names a User other than the
-    --bot-login as its actor); whether it is in a milestone, and that milestone's due date as a
-    UTC date (None in no milestone or one without); its sub-issues, and how many are open; and
-    the sub-issues' numbers, its outcome's build issues (S-070-3)"""
-
-    number: int
-    counted: frozenset[str]
-    milestone: bool
-    due: dt.date | None
-    subs: int
-    open_subs: int
-    outcome: frozenset[int] = frozenset()
-
-    @property
-    def conflict(self) -> bool:
-        """Both class labels count: the opportunity reads as standard (S-070-2)"""
-        return all(label in self.counted for label in CLASS_LABELS)
-
-    @property
-    def service(self) -> str:
-        """Its class of service: expedite, fixed date, or standard (S-070-1)"""
-        if self.conflict:
-            return STANDARD
-        if EXPEDITE_LABEL in self.counted:
-            return EXPEDITE
-        return FIXED_DATE if FIXED_DATE_LABEL in self.counted else STANDARD
-
-
-def classed(issues: list[Issue]) -> list[int]:
-    """The open accepted opportunities carrying a class label, whoever added it"""
-    accepted = [i for i in issues if OPPORTUNITY_LABEL in i.labels and PLANNED_LABEL in i.labels]
-    return sorted(i.number for i in accepted if any(label in i.labels for label in CLASS_LABELS))
 
 
 def added_by_person(events: list[Any], label: str, bot_login: str | None) -> bool:
@@ -2378,73 +2095,6 @@ def added_by_person(events: list[Any], label: str, bot_login: str | None) -> boo
     triage_state.py's rule, which its --wip reads the class by too"""
     found: bool = TRIAGE.added_by_person(events, label, bot_login)
     return found
-
-
-def read_opportunities(
-    repo: str, numbers: Sequence[int], bot_login: str | None, read: Callable[[list[str]], str] = run
-) -> list[Opportunity]:
-    """Each classed opportunity's milestone, sub-issues, and newest LABELED_LAST label events,
-    in one GraphQL query per COMMENTS_CHUNK issues; none without a number. An answer that isn't
-    the issue asked for, or an opportunity with more than SUB_ISSUES_FIRST sub-issues, is refused"""
-    owner, _, name = repo.partition("/")
-    events = (
-        f"timelineItems(itemTypes: [LABELED_EVENT], last: {LABELED_LAST})"
-        " { nodes { ... on LabeledEvent { label { name } actor { __typename login } } } }"
-    )
-    subs = (
-        f"subIssues(first: {SUB_ISSUES_FIRST})"
-        " { pageInfo { hasNextPage } nodes { number state repository { nameWithOwner } } }"
-    )
-    fields = f"labels(first: 100) {{ nodes {{ name }} }} milestone {{ dueOn }} {subs} {events}"
-    wanted = sorted(set(numbers))
-    found: list[Opportunity] = []
-    for start in range(0, len(wanted), COMMENTS_CHUNK):
-        chunk = wanted[start : start + COMMENTS_CHUNK]
-        parts = " ".join(f"n{n}: issue(number: {n}) {{ {fields} }}" for n in chunk)
-        query = f"query($owner: String!, $name: String!) {{ repository(owner: $owner, name: $name) {{ {parts} }} }}"
-        data = json.loads(
-            read(["gh", "api", "graphql", "-f", f"query={query}", "-f", f"owner={owner}", "-f", f"name={name}"])
-        )
-        repository = data.get("data", {}).get("repository") if isinstance(data, dict) else None
-        if not isinstance(repository, dict):
-            raise Refused(f"error: gh api graphql printed {str(data)[:200]} for the classed opportunities")
-        found += [opportunity(repo, n, repository.get(f"n{n}"), bot_login) for n in chunk]
-    return found
-
-
-def opportunity(repo: str, number: int, item: object, bot_login: str | None) -> Opportunity:
-    """One issue of read_opportunities' answer, refused unless it has the fields asked for"""
-    if not isinstance(item, dict):
-        raise Refused(f"error: gh api graphql printed {str(item)[:200]} for {repo}#{number}")
-    labels = (item.get("labels") or {}).get("nodes")
-    subs = item.get("subIssues")
-    events = (item.get("timelineItems") or {}).get("nodes")
-    milestone = item.get("milestone")
-    if (
-        not isinstance(labels, list)
-        or not isinstance(subs, dict)
-        or not isinstance(subs.get("nodes"), list)
-        or not isinstance(events, list)
-        or not (milestone is None or isinstance(milestone, dict))
-    ):
-        raise Refused(f"error: gh api graphql printed {str(item)[:200]} for {repo}#{number}")
-    if (subs.get("pageInfo") or {}).get("hasNextPage"):
-        raise Refused(f"error: {repo}#{number} has more than {SUB_ISSUES_FIRST} sub-issues")
-    names = {label.get("name") for label in labels if isinstance(label, dict)}
-    counted = frozenset(x for x in CLASS_LABELS if x in names and added_by_person(events, x, bot_login))
-    due_on = None if milestone is None else milestone.get("dueOn")
-    due = None if not due_on else parse_time(str(due_on)).astimezone(dt.UTC).date()
-    states = [s.get("state") for s in subs["nodes"] if isinstance(s, dict)]
-    numbers = [
-        (s.get("number"), (s.get("repository") or {}).get("nameWithOwner"))
-        for s in subs["nodes"]
-        if isinstance(s, dict)
-    ]
-    if not all(isinstance(n, int) and not isinstance(n, bool) and n > 0 and isinstance(r, str) for n, r in numbers):
-        raise Refused(f"error: gh api graphql printed a sub-issue without its number or repo for {repo}#{number}")
-    # a sub-issue in another repo is no issue of this one, whatever its number
-    outcome = frozenset(n for n, r in numbers if isinstance(n, int) and str(r).lower() == repo.lower())
-    return Opportunity(number, counted, milestone is not None, due, len(states), states.count("OPEN"), outcome)
 
 
 def class_rows(opportunities: list[Opportunity], now: dt.datetime) -> list[WatchRow]:
@@ -2479,11 +2129,6 @@ def service_rows(repo: str, bot_login: str | None, now: dt.datetime) -> list[Wat
     return class_rows(read_opportunities(repo, numbers, bot_login), now) if numbers else []
 
 
-# the rows of tiers 3 and 6 an expedite outcome's issue or pull request can be in (S-070-3)
-BY_PULL = frozenset({"LAND_DUE", "PRS_OPEN", "AGENT_DRAFT"})  # rows naming pull requests, not issues
-CLOSING_FIRST = 50  # the issues a pull request closes, read for whether one is an expedite outcome's
-
-
 def expedite_issues(repo: str, bot_login: str | None) -> frozenset[int]:
     """S-070-3: the issues of the expedite outcomes, each open accepted opportunity of class
     expedite (Opportunity.service) and its sub-issues. One gh issue list of the open accepted
@@ -2492,103 +2137,25 @@ def expedite_issues(repo: str, bot_login: str | None) -> frozenset[int]:
     numbers = classed(fetch_issues(repo, *labels))
     found: set[int] = set()
     for o in read_opportunities(repo, numbers, bot_login) if numbers else []:
-        if o.service == EXPEDITE:
+        if o.service == watch_expedite.EXPEDITE:
             found |= {o.number, *o.outcome}
     return frozenset(found)
 
 
-def closing_issues(
-    repo: str, numbers: Sequence[int], read: Callable[[list[str]], str] = run
-) -> dict[int, frozenset[int]]:
-    """The issues of this repo each pull request closes (its closingIssuesReferences), in one
-    GraphQL query per COMMENTS_CHUNK pull requests; none without a number. An answer that isn't
-    the pull request asked for is refused"""
-    owner, _, name = repo.partition("/")
-    refs = f"closingIssuesReferences(first: {CLOSING_FIRST}) {{ nodes {{ number repository {{ nameWithOwner }} }} }}"
-    wanted = sorted(set(numbers))
-    found: dict[int, frozenset[int]] = {}
-    for start in range(0, len(wanted), COMMENTS_CHUNK):
-        chunk = wanted[start : start + COMMENTS_CHUNK]
-        parts = " ".join(f"n{n}: pullRequest(number: {n}) {{ {refs} }}" for n in chunk)
-        query = f"query($owner: String!, $name: String!) {{ repository(owner: $owner, name: $name) {{ {parts} }} }}"
-        data = json.loads(
-            read(["gh", "api", "graphql", "-f", f"query={query}", "-f", f"owner={owner}", "-f", f"name={name}"])
-        )
-        repository = data.get("data", {}).get("repository") if isinstance(data, dict) else None
-        for n in chunk:
-            item = repository.get(f"n{n}") if isinstance(repository, dict) else None
-            nodes = ((item or {}).get("closingIssuesReferences") or {}).get("nodes") if isinstance(item, dict) else None
-            if not isinstance(nodes, list):
-                raise Refused(f"error: gh api graphql printed {str(item)[:200]} for {repo}#{n}'s closing issues")
-            found[n] = frozenset(
-                int(c["number"])
-                for c in nodes
-                if isinstance(c, dict)
-                and str((c.get("repository") or {}).get("nameWithOwner", "")).lower() == repo.lower()
-            )
-    return found
-
-
-def listed_numbers(row: WatchRow) -> tuple[str, list[int]] | None:
-    """An expeditable row's issues or pull requests, with the prefix its detail keeps: an ISSUES
-    row's `STATE ` and its `#N ...`, PRS_OPEN's and AGENT_DRAFT's `#N ...`, LAND_DUE's subject.
-    None for a row of any other shape, as SPEC_UNSPLIT's, which names a spec"""
-    if row.state == "LAND_DUE":
-        found = re.fullmatch(r"#(\d+)", row.subject)
-        return ("", [int(found.group(1))]) if found else None
-    head, _, rest = row.detail.partition(" ") if row.state == "ISSUES" else ("", "", row.detail)
-    words = rest.split(" ")
-    if not rest or not all(re.fullmatch(r"#\d+", w) for w in words):
-        return None
-    return (f"{head} " if head else "", [int(w[1:]) for w in words])
-
-
-def expedite_marked(
-    rows: list[WatchRow], issues: frozenset[int], closing: Mapping[int, frozenset[int]]
-) -> list[WatchRow]:
-    """S-070-3: each row of tier 3 or 6 cut in two, an expedite row naming the issues of an
-    expedite outcome (issues) or the pull requests closing one (closing), and the row of the
-    others, which stays as it was; a row naming none stays whole, and every other row as it is"""
-    marked: list[WatchRow] = []
-    for row in rows:
-        listed = listed_numbers(row) if row.state in EXPEDITABLE else None
-        if listed is None:
-            marked.append(row)
-            continue
-        prefix, numbers = listed
-        if row.state in BY_PULL:
-            fast = [n for n in numbers if closing.get(n, frozenset()) & issues]
-        else:
-            fast = [n for n in numbers if n in issues]
-        if not fast:
-            marked.append(row)
-            continue
-        if row.state == "LAND_DUE":
-            marked.append(replace(row, expedite=True))
-            continue
-        slow = [n for n in numbers if n not in fast]
-        for part, flag in ((fast, True), (slow, False)):
-            if part:
-                heads = tuple((n, sha) for n, sha in row.heads if n in part)
-                detail = prefix + " ".join(f"#{n}" for n in part)
-                marked.append(replace(row, detail=detail, heads=heads, expedite=flag))
-    return marked
-
-
 def tier_expedite(
-    args: argparse.Namespace, text: str | None, rows: list[WatchRow], read: Callable[[list[str]], str] = run
+    args: argparse.Namespace, classes: bool, rows: list[WatchRow], read: Callable[[list[str]], str] = run
 ) -> list[WatchRow]:
     """A tier 3 or 6 read's rows with S-070-3's expedite rows marked, for a config with [agents]
-    (spec 070's classes need one); the closing issues are read only with an expedite outcome and
-    a pull request row"""
-    if text is None or agents_table(text, POLICY) is None:
+    (classes: spec 070's classes need one); the closing issues are read only with an expedite outcome
+    and a pull request row"""
+    if not classes:
         return rows
     if not any(r.state in EXPEDITABLE and listed_numbers(r) is not None for r in rows):
         return rows  # no row an expedite outcome could be in: nothing more is read
     issues = expedite_issues(args.repo, args.bot_login)
     if not issues:
         return rows
-    pulls = [n for r in rows if r.state in BY_PULL for n in (listed_numbers(r) or ("", []))[1]]
+    pulls = [n for r in rows if r.state in watch_expedite.BY_PULL for n in (listed_numbers(r) or ("", []))[1]]
     closing = closing_issues(args.repo, pulls, read) if pulls else {}
     return expedite_marked(rows, issues, closing)
 
@@ -2596,29 +2163,6 @@ def tier_expedite(
 def ordered(rows: list[WatchRow]) -> list[WatchRow]:
     """Incidents and holds first, the rest in the order found"""
     return sorted(rows, key=lambda r: LEAD.index(r.state) if r.state in LEAD else len(LEAD))
-
-
-def fetch_issues(repo: str, *filters: str, state: str = "open") -> list[Issue]:
-    """The issues a filter picks: a label, or a title search, so no repo has too many"""
-    fields = "number,title,body,createdAt,closedAt,stateReason,author,labels,closedByPullRequestsReferences"
-    cmd = ["gh", "issue", "list", "-R", repo, "--state", state, *filters, "-L", str(ISSUE_LIMIT), "--json", fields]
-    found = json.loads(run(cmd))
-    if len(found) >= ISSUE_LIMIT:
-        raise Refused(f"error: {repo} has {ISSUE_LIMIT}+ {state} issues for {' '.join(filters)}")
-    return [
-        Issue(
-            int(i["number"]),
-            i["title"],
-            i["body"] or "",
-            parse_time(i["createdAt"]),
-            (i["author"] or {}).get("login", "ghost"),
-            tuple(label["name"] for label in i["labels"]),
-            tuple(int(p["number"]) for p in i["closedByPullRequestsReferences"]),
-            parse_time(i["closedAt"]) if i["closedAt"] else None,
-            i["stateReason"],
-        )
-        for i in found
-    ]
 
 
 # #973: gh's error line for a read the token's GitHub App may not make, as a deployments read
@@ -2733,7 +2277,6 @@ def operations_rows(
 # it (spec 160 section 3) and when it was posted, from the same read, so the PRS_OPEN row orders
 # the answered pull requests by their reply's time (S-122-4) with no read of its own
 Comment = item_rules.Comment
-Comments = list[Comment]  # oldest first
 
 
 def pr_comments(repo: str, number: int, bot_login: str | None, read: Callable[[list[str]], str] = run) -> Comments:
@@ -2745,20 +2288,6 @@ def pr_comments(repo: str, number: int, bot_login: str | None, read: Callable[[l
         return triage.rest_comments(out, bot_login)
     except ValueError as error:
         raise Refused(f"error: {repo}#{number}'s comments can't be read: {error}") from None
-
-
-def reply_time(comments: Comments, bot_login: str | None) -> dt.datetime | None:
-    """S-122-4: the time of the first trusted reply (a person's, as triage_state.py's replies
-    reads one) to a needs-decision item's newest question, from the comments NEEDS_DECISION
-    already read; None when it has no such reply or its read gave no time"""
-    comments = item_rules.live(comments, bot_login)  # D-182: a withdrawn question is no question
-    asked = item_rules.question(comments, bot_login)
-    if asked is None:
-        return None
-    for comment in comments[asked + 1 :]:
-        if TRIAGE.replies(comment, bot_login):
-            return comment.at
-    return None
 
 
 @dataclass(frozen=True)
@@ -3104,7 +2633,6 @@ def declined(found: list[dict[str, Any]]) -> list[int]:
 # -- the land window (spec 056) ---------------------------------------------------------------
 
 QUEUED_DEFAULT = "land-queued"  # [land.window] queued_label's default, shipmill's land_window.DEFAULT_QUEUED_LABEL
-LABELED_LAST = 100  # a queued pull request's newest label events read, for when its queued_label was added
 
 
 def queued_label(text: str, policy: Path) -> str | None:
@@ -3146,146 +2674,12 @@ def queued_label_310(text: str, policy: Path) -> str | None:
     return QUEUED_DEFAULT if label is None else label
 
 
-@dataclass(frozen=True)
-class Window:
-    """What the watch reads of `shipmill window --json`: open now, the next opening when closed,
-    when the spacing allows the next held merge, each in the window's zone, and the last held
-    merge and the spacing that time comes from"""
-
-    timezone: str
-    open: bool
-    opens: dt.datetime | None
-    next_merge: dt.datetime  # shown only: past the spacing it is that run's own now (#2089)
-    last_held_merge: dt.datetime | None
-    spacing_minutes: int
-
-    def due(self, now: dt.datetime) -> bool:
-        """Open, and the spacing lets the next held merge through at now, on the caller's clock:
-        `model.queued`, the one window rule (spec 159, S-159-17), holds nothing over the window as
-        the watch sees it at now (at)"""
-        return not model.queued(self.at(now), QUEUE_HELD, now)
-
-    def at(self, now: dt.datetime) -> model.WindowNow:
-        """The window at the caller's clock: next_merge the last held merge plus the spacing, or
-        now when that has passed, the spacing is 0, or no held merge happened, as
-        `land_window.LandWindow.next_merge` gives it; never the printed next_merge, which past the
-        spacing is `shipmill window`'s own later now (#2089)"""
-        spaced = None if self.last_held_merge is None or self.spacing_minutes == 0 else self.last_held_merge
-        merge = now if spaced is None else max(now, spaced + dt.timedelta(minutes=self.spacing_minutes))
-        return model.WindowNow(self.timezone, self.open, self.opens, merge)
-
-
-# what holds a queued pull request in the watch's queue: it carries queued_label, so model.queued
-# reads it held, whichever label the config names
-QUEUE_HELD = ("queued_label",)
-
-
-def parse_window(text: str) -> Window | None:
-    """`shipmill window --json`'s object, None for `configured: false`; anything else it prints
-    stops the watch"""
-    what = "shipmill window --json"
-    try:
-        data = json.loads(text)
-    except json.JSONDecodeError as exc:
-        raise Refused(f"error: {what} printed no JSON: {exc}") from None
-    if not isinstance(data, dict) or not isinstance(data.get("configured"), bool):
-        raise Refused(f"error: {what} printed {text[:200]!r}, not a window")
-    if not data["configured"]:
-        return None
-    if not isinstance(data.get("open"), bool) or not isinstance(data.get("timezone"), str):
-        raise Refused(f"error: {what} printed {text[:200]!r}, without open or timezone")
-
-    def moment(key: str, missing: bool) -> dt.datetime | None:
-        found = data.get(key)
-        if found is None and missing:
-            return None
-        try:
-            when = dt.datetime.fromisoformat(found) if isinstance(found, str) else None
-        except ValueError:
-            when = None
-        if when is None or when.tzinfo is None:
-            raise Refused(f"error: {what} printed {key} {found!r}, not a time with a zone")
-        return when
-
-    next_merge = moment("next_merge", False)
-    assert next_merge is not None  # moment() refuses a missing one
-    for key in ("spacing_minutes", "last_held_merge"):
-        if key not in data:
-            raise Refused(f"error: {what} printed no {key}: {text[:200]!r}")
-    spacing = data["spacing_minutes"]
-    if not isinstance(spacing, int) or isinstance(spacing, bool) or spacing < 0:
-        raise Refused(f"error: {what} printed spacing_minutes {spacing!r}, not a whole number of minutes")
-    opens, last = moment("opens", True), moment("last_held_merge", True)
-    return Window(data["timezone"], data["open"], opens, next_merge, last, spacing)
-
-
 def window_run(
     repo_dir: Path, branch: str, tool: str | None, execute: Callable[[list[str]], str] = pinned_run
 ) -> Window | None:
     """`shipmill window --json` at the default branch; PypiWait passes through"""
     ref = f"origin/{branch}"
     return parse_window(execute([*shipmill_cli(tool), "--repo", str(repo_dir), "window", "--json", "--ref", ref]))
-
-
-@dataclass(frozen=True)
-class Queued:
-    """A pull request carrying queued_label: its title, and when the label was last added"""
-
-    number: int
-    title: str
-    since: dt.datetime
-
-
-@dataclass(frozen=True)
-class Queue:
-    """The land window's queue (spec 056): the window, now, and the open pull requests carrying
-    its queued_label, by number"""
-
-    window: Window
-    now: dt.datetime
-    entries: dict[int, Queued]
-
-
-def queued_since(
-    repo: str, numbers: Sequence[int], label: str, read: Callable[[list[str]], str] = run
-) -> dict[int, Queued]:
-    """Each pull request's title and the newest LabeledEvent adding label, from its newest
-    LABELED_LAST label events, in one GraphQL query per COMMENTS_CHUNK pull requests; one whose
-    events hold none adding it is refused"""
-    owner, _, name = repo.partition("/")
-    wanted = sorted(set(numbers))
-    found: dict[int, Queued] = {}
-    events = (
-        f"timelineItems(itemTypes: [LABELED_EVENT], last: {LABELED_LAST})"
-        " { nodes { ... on LabeledEvent { createdAt label { name } } } }"
-    )
-    for start in range(0, len(wanted), COMMENTS_CHUNK):
-        chunk = wanted[start : start + COMMENTS_CHUNK]
-        parts = " ".join(f"n{n}: pullRequest(number: {n}) {{ title {events} }}" for n in chunk)
-        query = f"query($owner: String!, $name: String!) {{ repository(owner: $owner, name: $name) {{ {parts} }} }}"
-        data = json.loads(
-            read(["gh", "api", "graphql", "-f", f"query={query}", "-f", f"owner={owner}", "-f", f"name={name}"])
-        )
-        repository = data.get("data", {}).get("repository") if isinstance(data, dict) else None
-        if not isinstance(repository, dict):
-            raise Refused(f"error: gh api graphql printed {str(data)[:200]} for the queued pull requests' labels")
-        for n in chunk:
-            item = repository.get(f"n{n}")
-            nodes = item.get("timelineItems", {}).get("nodes") if isinstance(item, dict) else None
-            if not isinstance(item, dict) or not isinstance(item.get("title"), str) or not isinstance(nodes, list):
-                raise Refused(f"error: gh api graphql printed {str(item)[:200]} for {repo}#{n}")
-            added = [
-                parse_time(str(e["createdAt"]))
-                for e in nodes
-                if isinstance(e, dict) and isinstance(e.get("label"), dict) and e["label"].get("name") == label
-            ]
-            if not added:
-                raise Refused(
-                    f"error: {repo}#{n} carries {label} but none of its newest {LABELED_LAST} label events adds it;"
-                    f" remove {label} from {repo}#{n} and add it again"
-                )
-            found[n] = Queued(n, item["title"], max(added))
-    return found
 
 
 def land_queue(
@@ -3299,10 +2693,25 @@ def land_queue(
     execute: Callable[[list[str]], str] = pinned_run,
     read: Callable[[list[str]], str] = run,
 ) -> tuple[Queue | None, list[WatchRow]]:
-    """The queue, for a config with [land.window] and an open non-draft pull request carrying
-    its queued_label; `shipmill window` and the label events are read only then. The PYPI_WAIT
-    row stands in its place while PyPI doesn't serve the pinned shipmill (#597)"""
+    """labelled_queue for a config's text, its queued_label read alone"""
     label = None if text is None else queued_label(text, POLICY)
+    return labelled_queue(repo, repo_dir, label, branch, prs, now, tool, execute, read)
+
+
+def labelled_queue(
+    repo: str,
+    repo_dir: Path,
+    label: str | None,
+    branch: str,
+    prs: Sequence[dict[str, Any]],
+    now: dt.datetime,
+    tool: str | None = None,
+    execute: Callable[[list[str]], str] = pinned_run,
+    read: Callable[[list[str]], str] = run,
+) -> tuple[Queue | None, list[WatchRow]]:
+    """The queue, for a config whose [land.window] sets label, its queued_label, and an open
+    non-draft pull request carrying it; `shipmill window` and the label events are read only then.
+    The PYPI_WAIT row stands in its place while PyPI doesn't serve the pinned shipmill (#597)"""
     if label is None:
         return None, []
     carrying = [int(p["number"]) for p in prs if not p["isDraft"] and any(x["name"] == label for x in p["labels"])]
@@ -3315,39 +2724,6 @@ def land_queue(
     if window is None:
         return None, []
     return Queue(window, now, queued_since(repo, carrying, label, read)), []
-
-
-def utc_stamp(moment: dt.datetime) -> str:
-    return moment.astimezone(dt.UTC).strftime("%Y-%m-%d %H:%M UTC")
-
-
-def land_rows(queue: Queue, numbers: Sequence[int], repo: str) -> list[WatchRow]:
-    """S-056-9, S-056-10: the queued pull requests, oldest first by when queued_label was last
-    added; while the window is open and next_merge is now or earlier, the oldest is LAND_DUE (an
-    action, the landing session's), and each other one LAND_QUEUED, report only, with why it waits.
-    Whether next_merge has come is judged by Window.due on the watch's clock, never by next_merge
-    itself: `shipmill window` runs after the watch took now and, past the spacing, prints its own
-    later now as next_merge, which stays for the spacing reason only (#2089)"""
-    entries = sorted((queue.entries[n] for n in numbers), key=lambda e: (e.since, e.number))
-    window = queue.window
-    due = window.due(queue.now)
-    rows = []
-    for i, entry in enumerate(entries):
-        since = f"queued since {utc_stamp(entry.since)}"
-        if due and i == 0:
-            detail = f"{entry.title}: the land window is open; {since}"
-            rows.append(Row("LAND_DUE", f"#{entry.number}", detail, skill_fix("github-pr-triage", repo)))
-            continue
-        if due:
-            why = f"behind #{entries[0].number}"
-        elif window.open:
-            why = f"spacing: the next held merge after {window.next_merge:%H:%M} {window.timezone}"
-        elif window.opens is None:
-            why = "the land window is closed and doesn't open within a week"
-        else:
-            why = f"the land window opens {window.opens:%Y-%m-%d %H:%M} {window.timezone}"
-        rows.append(Row("LAND_QUEUED", f"#{entry.number}", f"{entry.title}: {why}; {since}"))
-    return rows
 
 
 def intake(
@@ -3444,59 +2820,20 @@ def intake(
     waiting = list(counts.get("NEEDS_DECISION", []))
     untrusted = [*counts.get("UNTRUSTED", []), *untrusted_plans]
     waiting += [n for n in (upgrades.waiting if upgrades is not None else []) if n not in untrusted_upgrades]
-    vetoed = list(counts.get(VETOED, []))
-    ready: list[tuple[int, str]] = []
-    parked: list[tuple[int, list[str]]] = []  # #853: a person's pull request, with whom it waits on
-    drafts: list[int] = []  # D-67: the App's own drafts with nothing open on them (#914)
-    held: list[tuple[int, str]] = []  # and the ones still held, with what holds each
-    queued: list[int] = []  # spec 056: the ones in the land window's queue, out of PRS_OPEN
-    to_merge: list[int] = []  # S-061-11: under land = "propose", the ones labelled shipmill-ready
-    waits: list[tuple[int, list[str]]] = []  # S-160-23: held by a dependency on an open item
-    answers: dict[int, dt.datetime | None] = {}  # S-122-4: the answered needs-decision ones, by reply time
-    linked = depends_holds([p for p in prs if not (trusted_only and p["isCrossRepository"])], repo, hold_states)
-    for pr in prs:
-        number = int(pr["number"])
-        labels = {label["name"] for label in pr["labels"]}
-        mine = own_draft(pr, bot_login)
-        if trusted_only and pr["isCrossRepository"]:
-            untrusted.append(number)
-        elif (
-            item_rules.DECISION_LABEL in labels
-            and TRIAGE.waits_on_decision(asked_in := comments_of(number), bot_login)
-            and not item_rules.unread_reply(asked_in, bot_login)
-        ):
-            waiting.append(number)
-            if mine:
-                held.append((number, "question"))
-        elif (
-            item_rules.DECIDED_LABEL in labels
-            and item_rules.vetoed(comments_of(number), bot_login, maintainers) is not None
-        ):
-            vetoed.append(number)
-        elif mine:
-            hold = (
-                linked[number][0]
-                if number in linked
-                else open_hold(comments_of(number), repo, number, hold_states, bot_login=bot_login)
-            )
-            if hold is None:
-                drafts.append(number)
-            else:
-                held.append((number, hold))
-        elif pr["isDraft"]:
-            continue  # a person's draft is theirs until marked ready: it starts no session (D-67)
-        elif number in linked:
-            waits.append((number, linked[number]))  # spec 041: never handed to land while it waits
-        elif people := pr_people(pr):
-            parked.append((number, people))
-        elif land == "propose" and READY_LABEL in labels:
-            to_merge.append(number)  # S-061-11: a person's merge, in the land window's queue or not (#3417)
-        elif queue is not None and number in queue.entries:
-            queued.append(number)
-        else:
-            ready.append((number, head_sha(pr)))
-            if item_rules.DECISION_LABEL in labels:  # S-122-4: its question has a reply, so it is not waiting
-                answers[number] = reply_time(asked_in, bot_login)
+    pulls = refusing(watch_landing.placed)(
+        repo,
+        prs,
+        comments_of,
+        states_of=hold_states or held_on_states,
+        waits_on=TRIAGE.waits_on_decision,
+        replied=TRIAGE.replies,
+        bot_login=bot_login,
+        trusted_only=trusted_only,
+        land=land,
+        queue=queue,
+        maintainers=maintainers,
+    )
+    vetoed = [*counts.get(VETOED, []), *pulls.vetoed]
     for pr in closed_prs:
         number = int(pr["number"])
         if trusted_only and pr["isCrossRepository"]:
@@ -3508,145 +2845,9 @@ def intake(
             is not None
         ):
             vetoed.append(number)
-    if queue is not None and queued:
-        rows += land_rows(queue, queued, repo)
-    if ready:
-        listed = " ".join(f"#{n}" for n in answered_first([n for n, _ in ready], answers))
-        rows.append(Row("PRS_OPEN", repo, listed, land_fix(land, repo), tuple(sorted(ready))))
-    parts = []
-    if parked:
-        parts.append("WITH_PERSON " + " ".join(f"#{n} ({' '.join(people)})" for n, people in sorted(parked)))
-    if to_merge:
-        parts.append("TO_MERGE " + " ".join(f"#{n}" for n in sorted(to_merge)))
-    if waits:
-        parts.append("WAITS_ON " + " ".join(f"#{n} ({' '.join(on)})" for n, on in sorted(waits)))
-    if parts:
-        rows.append(Row("PRS_PARKED", repo, "; ".join(parts)))
-    if drafts:
-        fix = f"mark each ready, then land it: {skill_fix('github-pr-triage', repo)}"
-        rows.append(Row("AGENT_DRAFT", repo, " ".join(f"#{n}" for n in sorted(drafts)), fix))
-    if held:
-        rows.append(Row("AGENT_DRAFT_HELD", repo, " ".join(f"#{n} ({why})" for n, why in sorted(held))))
-    if vetoed:
-        named = " ".join(f"#{n}" for n in sorted(set(vetoed)))
-        take_up = f"take up each veto (needs-decision.md): {skill_fix('github-issue-triage', repo)}"
-        rows.append(Row(VETOED, repo, named, take_up))
-    if waiting:
-        named = " ".join(f"#{n}" for n in sorted(set(waiting)))
-        rows.append(Row("NEEDS_DECISION", repo, named, f"answer the needs-decision question on {repo} {named}"))
-    if untrusted:
-        review = (
-            f"review them in an interactive session: {skill_fix('github-issue-triage', repo)} for issues,"
-            f" {skill_fix('github-pr-triage', repo)} for pull requests"
-        )
-        rows.append(Row("UNTRUSTED", repo, " ".join(f"#{n}" for n in sorted(set(untrusted))), review))
+    rows += watch_landing.pull_rows(repo, pulls, land, queue)
+    rows += watch_landing.shared_rows(repo, vetoed, [*waiting, *pulls.waiting], [*untrusted, *pulls.untrusted])
     return rows
-
-
-def head_sha(pr: dict[str, Any]) -> str:
-    """An open pull request's headRefOid, 40 lowercase hex characters, or refused (#546)"""
-    sha = pr.get("headRefOid")
-    if not isinstance(sha, str) or HEAD_SHA.fullmatch(sha) is None:
-        raise Refused(f"error: gh pr list printed #{pr['number']} with headRefOid {sha!r}, not a commit SHA")
-    return sha
-
-
-def pr_people(pr: dict[str, Any]) -> list[str]:
-    """#853: whom an open pull request waits on as a person's item, as @login: its assignees
-    when it is labelled human or role:<name> (triage_state.py's rule, compared
-    case-insensitively); empty for one without the label, or with it and no assignee yet, which
-    stays a session's to assign. Its assignees are read only then, as gh pr list prints them,
-    objects with a login; anything else is refused"""
-    if not item_rules.item_roles({"labels": {"nodes": pr["labels"]}}):
-        return []
-    found = pr.get("assignees")
-    logins = isinstance(found, list) and all(
-        isinstance(a, dict) and isinstance(a.get("login"), str) and LOGIN.fullmatch(a["login"]) for a in found
-    )
-    if not isinstance(found, list) or not logins:
-        raise Refused(f"error: gh pr list printed #{pr['number']}'s assignees as something other than a list of logins")
-    return [f"@{a['login']}" for a in found]
-
-
-Ref = tuple[str, str, int]  # owner, name, number
-HoldStates = Callable[[set[Ref]], dict[Ref, str]]  # each held-on item's state, as triage_state.py's ref_state reads it
-HOLD_CLOSED = frozenset({*item_rules.CLOSED_STATES, "CLOSED_UNMERGED"})  # a hold on one of these holds nothing
-
-
-def pr_author(pr: dict[str, Any]) -> str:
-    """An open pull request's author as REST and --bot-login spell it: gh prints an App's login
-    as app/<slug> (is_bot true), its REST login is <slug>[bot]; a deleted account's is ghost.
-    Anything but an object with a string login is refused"""
-    author = pr.get("author")
-    if author is None:
-        return GHOST
-    if not isinstance(author, dict) or not isinstance(author.get("login"), str):
-        raise Refused(f"error: gh pr list printed #{pr['number']}'s author as something other than a login")
-    login = author["login"]
-    if login.startswith("app/"):
-        return f"{login[len('app/') :]}[bot]"
-    return f"{login}[bot]" if author.get("is_bot") is True and not login.endswith("[bot]") else login
-
-
-def own_draft(pr: dict[str, Any], bot_login: str | None) -> bool:
-    """D-67 (#914): an open draft the --bot-login authored, which a gate session resumes once
-    nothing on it is open; a person's draft, or any draft without --bot-login, is its author's.
-    The author is read only for a draft"""
-    return bot_login is not None and pr["isDraft"] is True and TRIAGE.same_login(pr_author(pr), bot_login)
-
-
-def depends_holds(
-    prs: Sequence[dict[str, Any]], repo: str, hold_states: HoldStates | None = None
-) -> dict[int, list[str]]:
-    """S-160-23: each pull request that depends on an item still open (its `depends`, listed_prs':
-    its reading's depends= and its waits-on pairs), with those items as owner/repo#N, sorted; the
-    states read once for every pull request, only when one names an item. One whose state can't
-    be read holds, so a failed read never hands it to land"""
-    named: dict[int, set[Ref]] = {}
-    for pr in prs:
-        folded: dict[Ref, Ref] = {}
-        for ref in (TRIAGE.ref_of(model.ItemRef.parse(r)) for r in pr["depends"]):
-            folded.setdefault(TRIAGE.fold(ref), ref)  # one spelling per item, the first, case ignored
-        if folded:
-            named[int(pr["number"])] = set(folded.values())
-    if not named:
-        return {}
-    wanted = set().union(*named.values())
-    states = (hold_states or (lambda asked: TRIAGE.upstream_states(asked)[0]))(wanted)
-    found = {}
-    for number, refs in named.items():
-        still = sorted(r for r in refs if states.get(r) not in HOLD_CLOSED)
-        if still:
-            found[number] = [f"{o}/{n}#{k}" for o, n, k in still]
-    return found
-
-
-def answered_first(numbers: list[int], answers: dict[int, dt.datetime | None]) -> list[int]:
-    """S-122-4: PRS_OPEN's order: first the answered needs-decision pull requests, oldest reply
-    first, then the rest in their order; one whose read gave no reply time has nothing to order
-    by and stays with the rest (every read of GitHub's gives one)"""
-    timed = sorted((at, n) for n in numbers if (at := answers.get(n)) is not None)
-    first = [n for _, n in timed]
-    return first + [n for n in numbers if n not in first]
-
-
-def open_hold(
-    comments: Comments, repo: str, number: int, hold_states: HoldStates | None = None, *, bot_login: str | None
-) -> str | None:
-    """The first item a hold comment on an agent's draft (#number) names that is still open,
-    as owner/repo#N, triage_state.py's hold_refs rule (a waits-on pair without turn, S-160-23;
-    never prose, and never the draft itself), its states read only when one is named; None when
-    every one is closed or merged, or none is named. Only a comment by an OWNER, MEMBER, or
-    COLLABORATOR or the bot_login holds (D-16, #2534): an outsider's comment never keeps a draft
-    from resuming. One whose state can't be read holds, so a failed read never resumes a draft"""
-    owner, _, name = repo.partition("/")
-    nodes = [{"body": c.body} for c in comments if TRIAGE.trusted(c.login, c.association, bot_login)]
-    refs = set(item_rules.hold_refs({"number": number, "comments": {"nodes": nodes}}, (owner, name)))
-    if not refs:
-        return None
-    states = (hold_states or (lambda wanted: TRIAGE.upstream_states(wanted)[0]))(refs)
-    still = sorted(r for r in refs if states.get(r) not in HOLD_CLOSED)
-    return None if not still else f"{still[0][0]}/{still[0][1]}#{still[0][2]}"
 
 
 def person_logins(row: dict[str, Any]) -> list[str]:
@@ -3667,22 +2868,6 @@ def open_issue(number: int, waits_on: dict[int, list[str]]) -> str:
     """An ISSUES_OPEN issue as #N, a person's item with whom it waits on: #N (@a @b @org/team)"""
     people = waits_on.get(number)
     return f"#{number}" if people is None else f"#{number} ({' '.join(people)})"
-
-
-def land_fix(land: str | None, repo: str) -> str | None:
-    """PRS_OPEN's fix by the effective [autonomy] land level, as `shipmill status` words it
-    (S-040-11): without [agents] no gate lands them; under observe no session does; under
-    propose a session reviews them and a person merges the ones labelled shipmill-ready; under
-    act the gate lands them, so there is nothing to clear"""
-    by_hand = f"or land them by hand: {skill_fix('github-pr-triage', repo)}"
-    if land is None:
-        return f"add [agents] to {POLICY} for a gate to land them, {by_hand}"
-    if land == "observe":
-        return f'set land = "propose" or "act" in [autonomy], {by_hand}'
-    if land == "propose":
-        merge = f"merge each pull request labelled {READY_LABEL} once you have read it"
-        return f'{merge}, or set land = "act" in [autonomy] in {POLICY}'
-    return None
 
 
 def triage_command(
@@ -5038,7 +4223,6 @@ def agents_table_310(text: str, policy: Path) -> dict[str, str] | None:
 # -- product (spec 038) ----------------------------------------------------------------------
 
 
-PRODUCT_HEADER = re.compile(r"^\s*\[+\s*[\"']?product\b")  # a line that opens a [product] header, well formed or not
 PRODUCT_HOME = re.compile(r"^\s*[\"']?home[\"']?\s*[.=]")  # a home key's line in [product], dotted or not
 PRODUCT_HOME_VALUE = re.compile(r"^\s*[\"']?home[\"']?\s*=\s*(?:\"([^\"\\]*)\"|'([^']*)')\s*(?:#.*)?$")
 
@@ -5070,22 +4254,6 @@ def standalone_310(body: str, policy: Path) -> bool:
     if value != "true":
         raise Refused(f"error: {policy}: [product] standalone takes only true; got {value or lines[0].strip()!r}")
     return True
-
-
-def product_table_310(text: str, policy: Path) -> str | None:
-    """The body of a plain [product] table on Python 3.10; None without one. Any other form
-    of the table (an array of tables, a dotted key, a malformed header) is refused"""
-    for line in text.splitlines():
-        header = TOML_HEADER.match(line)
-        if PRODUCT_HEADER.match(line) and (header is None or header.group(1) == "[["):
-            # toml_tables skips an array of tables, which tomllib reads as no table: refused
-            raise Refused(f"error: {policy}: can't read [product] on Python 3.10: a malformed header {line.strip()!r}")
-    tables = toml_tables(text)
-    if re.search(r"^\s*[\"']?product[\"']?\s*[.=]", tables.get("", ""), re.MULTILINE) or any(
-        name.startswith("product.") for name in tables
-    ):
-        raise Refused(f"error: {policy}: can't read [product] on Python 3.10: use 3.11+ or a plain [product] table")
-    return tables.get("product")
 
 
 def product_home_310(text: str, policy: Path) -> str | None:
@@ -6590,125 +5758,6 @@ def host_rows(
 
 # shipmill.scripts.base_red (moved by S-148-9), run in a child that imports the package
 BASE_RED_COMMAND = package_command("shipmill.scripts.base_red")
-BASE_LIMIT = 30  # base_red.py's --limit, which a NO_GREEN row names
-BASE_STATES = ("GREEN", "PENDING", "RERUN_DUE", "CULPRIT", "CANDIDATES", "NO_GREEN")
-BASE_KEYS = frozenset({"state", "branch", "sha", "failed", "pending", "rerun", "candidates", "repair", "asked"})
-BASE_SHA = re.compile(r"[0-9a-f]{7,64}")
-LAND_SKILL = "github-pr-triage"  # its ci-failures.md's "A red default branch" says what a session does
-
-
-@dataclass(frozen=True)
-class BaseReading:
-    """base_red.py --json's reading, checked: what a BASE_RED row names of it. candidates are
-    each candidate's merged pull request number, or None for a commit no pull request merged,
-    with its SHA"""
-
-    state: str
-    branch: str
-    sha: str
-    pending: tuple[str, ...]
-    rerun: tuple[str, ...]
-    candidates: tuple[tuple[str, int | None], ...]
-    repair: tuple[int, ...]
-    asked: tuple[int, ...]
-
-
-def base_numbers(data: dict[str, Any], key: str) -> tuple[int, ...]:
-    found = data[key]
-    if not isinstance(found, list) or not all(isinstance(n, int) and not isinstance(n, bool) for n in found):
-        raise Refused(f"error: base_red.py printed {key} {found!r}, not a list of numbers")
-    return tuple(found)
-
-
-def base_urls(items: object, key: str) -> tuple[str, ...]:
-    if not isinstance(items, list) or not all(isinstance(u, str) and u.startswith("https://") for u in items):
-        raise Refused(f"error: base_red.py printed {key} {items!r}, not a list of URLs")
-    return tuple(items)
-
-
-def base_reading(text: str, branch: str) -> BaseReading:
-    """base_red.py --json's object, refused unless it has every key with the shape it names"""
-    try:
-        data = json.loads(text)
-    except json.JSONDecodeError as exc:
-        raise Refused(f"error: base_red.py printed {text[:200]!r}, not JSON: {exc}") from None
-    if not isinstance(data, dict) or not set(data) >= BASE_KEYS:
-        raise Refused(
-            f"error: base_red.py printed {str(data)[:200]}, not a reading with {', '.join(sorted(BASE_KEYS))}"
-        )
-    if data["state"] not in BASE_STATES or data["branch"] != branch:
-        raise Refused(f"error: base_red.py read {data['state']!r} of {data['branch']!r}, not a state of {branch}")
-    sha = data["sha"]
-    if not isinstance(sha, str) or BASE_SHA.fullmatch(sha) is None:
-        raise Refused(f"error: base_red.py printed sha {sha!r}, not a commit")
-    pending = data["pending"]
-    if not isinstance(pending, list) or not all(isinstance(p, dict) for p in pending):
-        raise Refused(f"error: base_red.py printed pending {pending!r}, not a list of checks")
-    candidates = []
-    found = data["candidates"]
-    if not isinstance(found, list):
-        raise Refused(f"error: base_red.py printed candidates {found!r}, not a list")
-    for candidate in found:
-        commit = candidate.get("sha") if isinstance(candidate, dict) else None
-        pull = candidate.get("pull") if isinstance(candidate, dict) else None
-        number = isinstance(pull, int) and not isinstance(pull, bool)
-        if not isinstance(commit, str) or BASE_SHA.fullmatch(commit) is None or not (pull is None or number):
-            raise Refused(f"error: base_red.py printed candidate {str(candidate)[:200]}, not a commit and its pull")
-        candidates.append((commit, pull))
-    return BaseReading(
-        data["state"],
-        branch,
-        sha,
-        base_urls([p.get("url") for p in pending], "pending"),
-        base_urls(data["rerun"], "rerun"),
-        tuple(candidates),
-        base_numbers(data, "repair"),
-        base_numbers(data, "asked"),
-    )
-
-
-def numbered(numbers: Sequence[int]) -> str:
-    return " ".join(f"#{n}" for n in numbers)
-
-
-def base_row(reading: BaseReading, level: str, repo: str) -> WatchRow | None:
-    """The BASE_RED row of a reading (S-079-6): for every state but GREEN, its detail the state
-    in words and the numbers it names, then the repair or question open; for GREEN with the
-    question issue still open, `green again, close #Q`; else none. An agent's row only under
-    [autonomy] revert propose or act, and then for green again, or a reading with neither a
-    repair nor a question open (with one, it is tier 3's or tier 4's), save PENDING, a rerun
-    still running, which has nothing for a session to do yet"""
-    subject = f"{reading.branch}@{reading.sha[:7]}"
-    acts = level in ("propose", "act")
-    if reading.state == "GREEN":
-        if not reading.asked:
-            return None
-        said = shlex.quote(f"{subject} is green again")
-        fix = "; ".join(f"shipmill gh issue close {n} -R {repo} --comment {said}" for n in reading.asked)
-        return Row(BASE_RED, subject, f"green again, close {numbered(reading.asked)}", fix, needs_agent=acts)
-    names = " ".join(f"#{pull}" if pull is not None else sha[:7] for sha, pull in reading.candidates)
-    words = {
-        "PENDING": "rerun running",
-        "RERUN_DUE": "rerun due",
-        "CULPRIT": f"culprit {names}",
-        "CANDIDATES": f"candidates {names}",
-        "NO_GREEN": f"no green in the last {BASE_LIMIT} commits",
-    }[reading.state]
-    parts = [words]
-    parts += [f"repair open: {numbered(reading.repair)}"] if reading.repair else []
-    parts += [f"asked in {numbered(reading.asked)}"] if reading.asked else []
-    if reading.repair:
-        fix = skill_fix(LAND_SKILL, repo)  # land the repair (D-75)
-    elif reading.asked:
-        fix = f"answer the needs-decision question on {repo} {numbered(reading.asked)}"
-    elif reading.state == "RERUN_DUE":
-        fix = "; ".join(rerun_fix(repo, url) for url in reading.rerun)
-    elif reading.state == "PENDING":
-        fix = f"wait for the rerun: {' '.join(reading.pending)}"
-    else:
-        fix = skill_fix(LAND_SKILL, repo)
-    agent = acts and reading.state != "PENDING" and not reading.repair and not reading.asked
-    return Row(BASE_RED, subject, "; ".join(parts), fix, needs_agent=agent)
 
 
 def base_red_rows(
@@ -6730,24 +5779,6 @@ def base_red_rows(
 
 # shipmill gate walks the tiers in order and stops at the first item no session has taken. A
 # --tier read prints only its tier's rows, and NEEDS_DECISION in tiers 3 and 4, which the
-# gate's headless notifications read. TIERS names watch rows only (S-127-6): its ISSUES rows
-# are one per triage state, tier 4's those triage_state.py's STATES places in tier 4
-# (DECIDED_STATES) and tier 6's every other. Tiers 5 and 7 and BOT_STALLED are the sweep's: the gate
-# reads them from its last --sweep. D-69 (#921) retired tier 8, UNANNOUNCED
-TIERS: dict[int, tuple[str, ...]] = {
-    1: ("INCIDENT_OPEN", "OPERATE_FAILED"),
-    2: (BASE_RED, "BOT_FAILED", "NOT_PUBLISHED", "WORK_BRANCH_STALE", "BOT_STALLED"),  # BASE_RED first (spec 079)
-    # LAND_DUE: the land window's queue head (spec 056); AGENT_DRAFT: the App's own draft to resume (D-67)
-    # PRS_PARKED: report only, so tier 3 shows what it left out of PRS_OPEN (S-061-11)
-    3: ("LAND_DUE", "PRS_OPEN", "AGENT_DRAFT", "NEEDS_DECISION", "PRS_PARKED"),
-    4: (VETOED, "ISSUES", "NEEDS_DECISION"),
-    5: ("UPGRADE_PENDING", "UPSTREAM_DUE"),
-    6: ("ISSUES",),
-    # PLANS: read without the goal report, so no goal's PLAN_DUE (D-165); SPEC_DUE and
-    # FEEDBACK_DUE: accepted opportunities and handed-over requests (spec 074). D-165 (#2488):
-    # DIRECTION_DUE is no gate row; the weekly retro takes it up
-    7: ("DIRECTION_PENDING", "PLANS", "SPEC_DUE", "FEEDBACK_DUE"),
-}
 SWEPT = (
     "BOT_STALLED",
     "UPGRADE_PENDING",
@@ -6772,40 +5803,7 @@ SWEPT_READS: dict[str, str] = {
 # S-127-3: triage_state.py's states tier 4's ISSUES row hands, from STATES (VETOED has its own
 # row); tier 6's ISSUES row hands every other one it lists
 DECIDED_STATES = frozenset(r.name for r in item_rules.STATES if r.tier == 4 and r.row == ISSUE_ROW)
-ASKED = (
-    item_rules.DECISION_LABEL,
-    item_rules.DECIDED_LABEL,
-)  # tier 4's items; tier 3 reads these pull requests' comments
 COMMENTS_LAST = 100  # comments a batched read takes of each item; one with more is read whole
-COMMENTS_CHUNK = 50  # items one batched comment query reads, so a long list never asks too much of one query
-# the open pull requests' fields gh pr list reads; assignees: whom a person's one waits on (#853); author:
-# whether a draft is the App's own (D-67, #914)
-PR_FIELDS = "number,isDraft,isCrossRepository,labels,headRefOid,assignees,author"
-# and what --known holds of each: those, and what it depends on (S-160-23: listed_prs, triage's pull_depends)
-KNOWN_PR_FIELDS = frozenset({*PR_FIELDS.split(","), "depends"})
-
-
-@dataclass(frozen=True)
-class Known:
-    """What shipmill gate's change check read already (--known FILE), so a tier reads none of
-    it again (spec 046): GitHub's default branch, whether a shipmill-hold is open (the gate
-    walks only without one, D-15), the open pull requests as `gh pr list --json
-    number,isDraft,isCrossRepository,labels,headRefOid,assignees,author` prints them with what each
-    depends on (listed_prs' `depends`, S-160-23), the open incidents, and
-    the newest workflow runs, each with its workflow's file name. base_read (spec 079): whether
-    tier 2 runs base_red.py, which the gate says from the default head's check rollup and its
-    last reading; a file without the key, as a gate before it writes, reads it"""
-
-    default_branch: str
-    held: bool
-    prs: list[dict[str, Any]]
-    incidents: list[Issue]
-    runs: list[tuple[str, Run]]
-    base_read: bool = True
-
-
-KNOWN_KEYS = frozenset({"default_branch", "held", "prs", "incidents", "runs"})
-BASE_READ = "base_read"  # spec 079: known.json's one optional key
 
 
 def read_known(path: Path) -> Known:
@@ -6815,75 +5813,6 @@ def read_known(path: Path) -> Known:
     except (OSError, ValueError) as exc:  # json.JSONDecodeError is a ValueError
         raise Refused(f"error: --known {path}: {exc}") from None
     return known_of(data, f"--known {path}")
-
-
-def known_of(data: object, where: str) -> Known:
-    """What the change check read, as --known's file holds it (S-148-10: the gate passes it as a
-    value), refused unless it holds exactly what Known names, base_read or not; where names it in
-    the refusal"""
-    try:
-        if not isinstance(data, dict) or set(data) - {BASE_READ} != KNOWN_KEYS:
-            raise ValueError("expected exactly default_branch, held, prs, incidents, and runs, and base_read or not")
-        if not isinstance(data["default_branch"], str) or not data["default_branch"]:
-            raise ValueError("default_branch must be a branch name")
-        if not isinstance(data["held"], bool):
-            raise ValueError("held must be true or false")
-        if not isinstance(data.get(BASE_READ, True), bool):
-            raise ValueError("base_read must be true or false")
-        for key in ("prs", "incidents", "runs"):
-            if not isinstance(data[key], list) or not all(isinstance(item, dict) for item in data[key]):
-                raise ValueError(f"{key} must be a list of objects")
-        for pr in data["prs"]:
-            if set(pr) != KNOWN_PR_FIELDS:
-                raise ValueError(f"a pull request needs exactly gh pr list's fields and depends, got {sorted(pr)}")
-            if not known_pr(pr):
-                raise ValueError(f"pull request {pr['number']!r} is not as gh pr list prints it")
-        for i in data["incidents"]:
-            if not isinstance(i.get("labels"), list) or not isinstance(i.get("closing_prs"), list):
-                raise ValueError(f"incident {i.get('number')!r}: labels and closing_prs must be lists")
-        incidents = [
-            Issue(
-                int(i["number"]),
-                str(i["title"]),
-                "",
-                parse_time(i["createdAt"]),
-                str(i["author"]),
-                tuple(str(label) for label in i["labels"]),
-                tuple(int(n) for n in i["closing_prs"]),
-            )
-            for i in data["incidents"]
-        ]
-        runs = [
-            (
-                str(r["workflow"]),
-                Run(str(r["status"]), str(r["conclusion"] or ""), parse_time(r["createdAt"]), r["url"]),
-            )
-            for r in data["runs"]
-        ]
-    except (KeyError, TypeError, ValueError) as exc:
-        raise Refused(f"error: {where}: {exc}") from None
-    return Known(data["default_branch"], data["held"], list(data["prs"]), incidents, runs, data.get(BASE_READ, True))
-
-
-def known_pr(pr: dict[str, Any]) -> bool:
-    """Whether a --known pull request's values are gh pr list's: a number, two flags, its
-    labels as objects with a name, its assignees as objects with a login, and its author as
-    one too (null for a deleted account)"""
-    number = pr["number"]
-    author = pr["author"]
-    return (
-        isinstance(number, int)
-        and not isinstance(number, bool)
-        and (author is None or (isinstance(author, dict) and isinstance(author.get("login"), str)))
-        and isinstance(pr["isDraft"], bool)
-        and isinstance(pr["isCrossRepository"], bool)
-        and isinstance(pr["depends"], list)
-        and all(isinstance(r, str) and model.REF.fullmatch(r) is not None for r in pr["depends"])
-        and isinstance(pr["labels"], list)
-        and all(isinstance(label, dict) and isinstance(label.get("name"), str) for label in pr["labels"])
-        and isinstance(pr["assignees"], list)
-        and all(isinstance(a, dict) and isinstance(a.get("login"), str) for a in pr["assignees"])
-    )
 
 
 def known_runs(known: Known | None, workflow: str, repo: str) -> list[Run]:
@@ -6949,11 +5878,6 @@ def comments_chunk(
     return found
 
 
-def asked(item: dict[str, Any]) -> bool:
-    """An open pull request labelled needs-decision or decided, as gh pr list prints it"""
-    return any(label["name"] in ASKED for label in item["labels"])
-
-
 def open_prs(repo: str, bot_login: str | None, trusted_only: bool) -> list[dict[str, Any]]:
     return listed_prs(repo, bot_login, trusted_only)
 
@@ -6985,21 +5909,6 @@ def listed_prs(
                 f"{o}/{r}#{k}" for o, r, k in TRIAGE.pull_depends(node, (owner, name), bot_login, trusted_only)
             ]
     return [{**pr, "depends": depends[int(pr["number"])]} for pr in prs]
-
-
-def default_branch(repo: str, known: Known | None) -> str:
-    if known is not None:
-        return known.default_branch
-    view = json.loads(run(["gh", "repo", "view", repo, "--json", "defaultBranchRef"]))
-    return str(view["defaultBranchRef"]["name"])
-
-
-def fetched_tags(
-    repo: str, repo_dir: Path, text: str | None, known: Known | None, fetched: str | None = None
-) -> list[Tag]:
-    """The version tags, newest first, once the landing branch and its tags are fetched"""
-    fetch_landing(repo_dir, landing_branch(text, POLICY, default_branch(repo, known)), fetched)
-    return version_tags(repo_dir)
 
 
 def plan_trust(
@@ -7035,39 +5944,59 @@ def plan_trust(
     return plans_rows(lines, args.repo, args.bot_login, True).untrusted
 
 
+def tier_settings(repo_dir: Path, given: Path | None) -> Settings | None:
+    """The config tiers 1 to 3 read, whole and once, through policy.load (S-169-29), None without
+    one: given, --config, in the checkout's place (policy_file). A key no parser declares, a bad value
+    or an unmet `requires` is refused, exit 2, naming the key and the fix"""
+    policy = policy_file(repo_dir, given)
+    if policy is None:
+        return None
+    where = str(POLICY) if given is None else f"--config {given}"
+    try:
+        return load_settings((repo_dir / policy).read_text(encoding="utf-8"), where)
+    except (OSError, UnicodeDecodeError) as exc:
+        raise Refused(f"error: {where}: {exc}") from None
+    except Invalid as exc:
+        raise Refused(f"error: {exc}" + (f"; fix: {exc.fix}" if exc.fix else "")) from None
+
+
 def production_rows(
-    args: argparse.Namespace, repo_dir: Path, text: str | None, known: Known | None, now: dt.datetime
+    args: argparse.Namespace, repo_dir: Path, settings: Settings | None, known: Known | None, now: dt.datetime
 ) -> list[WatchRow]:
     """Tier 1: OPERATE_FAILED and INCIDENT_OPEN, for a config with environments, as the full
     report reads them, from the change check's runs and incidents"""
-    if text is None:
+    if settings is None or not settings.environments:
         return []
-    read = config(text, POLICY, args.incident_label)
-    if not read.environments:
-        return []
+    label = args.incident_label or settings.operate.incident_label
     caller = operate_caller(repo_dir)
     rows = operate_rows(known_runs(known, caller[0], args.repo), caller[0], args.repo) if caller else []
-    incidents = known.incidents if known is not None else fetch_issues(args.repo, "--label", read.incident_label)
-    return rows + incident_rows(incidents, read.incident_label, now, args.repo)
+    incidents = known.incidents if known is not None else fetch_issues(args.repo, "--label", label)
+    return rows + incident_rows(incidents, label, now, args.repo)
 
 
 def lane_rows(
-    args: argparse.Namespace, repo_dir: Path, text: str | None, known: Known | None, now: dt.datetime
+    args: argparse.Namespace, repo_dir: Path, settings: Settings | None, known: Known | None, now: dt.datetime
 ) -> list[WatchRow]:
     """Tier 2 but BOT_STALLED (the sweep's): BASE_RED from base_red.py when the change check
     asks for it (spec 079), BOT_FAILED from the change check's runs, the work branches, and
-    NOT_PUBLISHED for the newest tag alone"""
+    NOT_PUBLISHED for the newest tag alone, once the landing branch and its tags are fetched"""
     grace = dt.timedelta(minutes=args.grace)
-    rows = tier_base_rows(args, repo_dir, text, known)
-    bot = bot_workflow(repo_dir, args.config)
-    if bot is not None and text is not None:
-        workflow, shipmill = bot
-        branches = work_branches(repo_dir) if shipmill else {}
-        runs = known_runs(known, workflow, args.repo)
-        rows += [r for r in bot_rows(runs, None, now, grace, workflow, args.repo) if r.state == "BOT_FAILED"]
-        owners = fetch_unfinished(args.repo, workflow) if branches else []
-        rows += work_branch_rows(branches, owners, workflow, args.repo)
-    tags = fetched_tags(args.repo, repo_dir, text, known, args.fetched)
+    revert = Autonomy.OBSERVE if settings is None else settings.autonomy.revert
+    rows = tier_base_rows(args, repo_dir, revert, known)
+    policy = policy_file(repo_dir, args.config)
+    if settings is not None and policy is not None:
+        bot = called_bot(repo_dir, policy, lambda: settings.mode is Mode.OFF)
+        if bot is not None:
+            workflow, shipmill = bot
+            branches = work_branches(repo_dir) if shipmill else {}
+            runs = known_runs(known, workflow, args.repo)
+            rows += [r for r in bot_rows(runs, None, now, grace, workflow, args.repo) if r.state == "BOT_FAILED"]
+            owners = fetch_unfinished(args.repo, workflow) if branches else []
+            rows += work_branch_rows(branches, owners, workflow, args.repo)
+    default = default_branch(args.repo, known)
+    set_branch = None if settings is None else settings.set_branch
+    fetch_landing(repo_dir, default if set_branch is None else set_branch, args.fetched)
+    tags = version_tags(repo_dir)
     package = package_name(repo_dir)
     project = pypi_json(package) if tags and package is not None else None
     if project is not None and package is not None:
@@ -7087,26 +6016,27 @@ def lane_rows(
 
 
 def tier_base_rows(
-    args: argparse.Namespace, repo_dir: Path, text: str | None, known: Known | None, execute: Spawn = spawn
+    args: argparse.Namespace, repo_dir: Path, revert: str, known: Known | None, execute: Spawn = spawn
 ) -> list[WatchRow]:
     """Tier 2's BASE_RED (spec 079): base_red.py's reading of GitHub's default branch, run only
     when --known asks for it (base_read) or there is no --known, with [autonomy] revert"""
     if known is not None and not known.base_read:
         return []
-    level = "observe" if text is None else config(text, POLICY, args.incident_label).revert
-    return base_red_rows(args.repo, repo_dir, default_branch(args.repo, known), args.bot_login, level, execute)
+    return base_red_rows(args.repo, repo_dir, default_branch(args.repo, known), args.bot_login, revert, execute)
 
 
-def land_level(args: argparse.Namespace, text: str | None, known: Known | None, now: dt.datetime) -> str | None:
+def land_level(
+    args: argparse.Namespace, settings: Settings | None, known: Known | None, now: dt.datetime
+) -> Autonomy | None:
     """The effective [autonomy] land level, None without [agents], under a hold the change
     check found or, without it, read"""
-    if text is None or agents_table(text, POLICY) is None:
+    if settings is None or settings.agents is None:
         return None
     if known is not None:
         held = known.held
     else:
         held = bool(hold_rows(fetch_issues(args.repo, "--label", HOLD_LABEL), now, args.repo))
-    return held_land(config(text, POLICY, args.incident_label).land, held)
+    return settings.autonomy.effective(Stage(StageKind.LAND), Hold((HOLD_LABEL,) if held else ()))
 
 
 def named_maintainers(args: argparse.Namespace) -> frozenset[str]:
@@ -7116,7 +6046,7 @@ def named_maintainers(args: argparse.Namespace) -> frozenset[str]:
 
 
 def landing_rows(
-    args: argparse.Namespace, repo_dir: Path, text: str | None, known: Known | None, now: dt.datetime
+    args: argparse.Namespace, repo_dir: Path, settings: Settings | None, known: Known | None, now: dt.datetime
 ) -> list[WatchRow]:
     """Tier 3: LAND_DUE (spec 056), PRS_OPEN, and AGENT_DRAFT from the change check's pull
     requests, and the ones waiting on a decision, whose comments, with those labelled decided
@@ -7125,21 +6055,26 @@ def landing_rows(
     prs = known.prs if known is not None else open_prs(args.repo, args.bot_login, args.trusted_only)
     wanted = [int(pr["number"]) for pr in prs if asked(pr) or own_draft(pr, args.bot_login)]
     comments = batched_comments(args.repo, wanted, args.bot_login)
-    land = land_level(args, text, known, now)
-    queue, _ = land_queue(args.repo, repo_dir, text, default_branch(args.repo, known), prs, now, args.tool)
-    rows = intake(
+    land = land_level(args, settings, known, now)
+    label = None if settings is None or settings.land_window is None else settings.land_window.queued_label
+    queue, _ = labelled_queue(args.repo, repo_dir, label, default_branch(args.repo, known), prs, now, args.tool)
+    pulls = refusing(watch_landing.placed)(
         args.repo,
-        0,
-        "",
         prs,
         comments.__getitem__,
-        args.bot_login,
-        args.trusted_only,
-        land,
+        states_of=held_on_states,
+        waits_on=TRIAGE.waits_on_decision,
+        replied=TRIAGE.replies,
+        bot_login=args.bot_login,
+        trusted_only=args.trusted_only,
+        land=land,
         queue=queue,
         maintainers=named_maintainers(args),
     )
-    return tier_expedite(args, text, [r for r in rows if r.state in TIERS[3]])
+    rows = watch_landing.pull_rows(args.repo, pulls, land, queue)
+    rows += watch_landing.shared_rows(args.repo, pulls.vetoed, pulls.waiting, pulls.untrusted)
+    classes = settings is not None and settings.agents is not None
+    return tier_expedite(args, classes, [r for r in rows if r.state in TIERS[3]])
 
 
 def upgrade_issues(repo: str, text: str | None) -> list[Issue]:
@@ -7272,7 +6207,8 @@ def issue_rows(args: argparse.Namespace, repo_dir: Path, text: str | None, known
     branch = landing_branch(text, POLICY, default_branch(args.repo, known))
     fetch_landing(repo_dir, branch, args.fetched)
     found = [r for r in split_issues(rows, decided=False) if r.state == "ISSUES"] + relayed_rows(rows, triage)
-    found = tier_expedite(args, text, found) + spec_rows(args.repo, repo_dir, branch, triage)
+    classes = text is not None and agents_table(text, POLICY) is not None
+    found = tier_expedite(args, classes, found) + spec_rows(args.repo, repo_dir, branch, triage)
     # spec 086: each row's impact, from one chain walk over the open issues triage read
     found = tier_impact(args, found, lambda: chain_starts(args.repo, triage))
     # S-130-11: every candidate's start record, a BLOCKED one's in a row of its own that is no action
@@ -7612,6 +6548,9 @@ def trends_rows(repo: str, repo_dir: Path, execute: Spawn = spawn) -> list[Watch
     return drift_rows(repo, repo_dir, proc.stdout)
 
 
+STRICT_TIERS = (1, 2, 3)  # the tiers that read the config through policy.load (S-169-29)
+
+
 def tier_rows(
     tier: int, args: argparse.Namespace, repo_dir: Path, known: Known | None, now: dt.datetime
 ) -> list[WatchRow]:
@@ -7623,14 +6562,12 @@ def tier_rows(
             for r in swept_rows(args, repo_dir, now)
             if r.state in TIERS[tier] or (tier == 7 and r.state in SWEPT_PLANS)
         ]
+    if tier in STRICT_TIERS:
+        settings = tier_settings(repo_dir, args.config)
+        read = {1: production_rows, 2: lane_rows, 3: landing_rows}[tier]
+        return read(args, repo_dir, settings, known, now)
     policy = policy_file(repo_dir, args.config)
     text = None if policy is None else (repo_dir / policy).read_text(encoding="utf-8")
-    if tier == 1:
-        return production_rows(args, repo_dir, text, known, now)
-    if tier == 2:
-        return lane_rows(args, repo_dir, text, known, now)
-    if tier == 3:
-        return landing_rows(args, repo_dir, text, known, now)
     if tier == 4:
         return asked_rows(args, repo_dir, text, known, now)
     return issue_rows(args, repo_dir, text, known)
@@ -8376,7 +7313,10 @@ def placed_paths(args: argparse.Namespace, cwd: Path | None) -> argparse.Namespa
 
 def checked_config(args: argparse.Namespace, repo_dir: Path) -> None:
     """The config a read reads, checked before any other read: the gate's copy (--config) refused
-    when missing or malformed, and the requires line before the config's other keys"""
+    when missing or malformed, and the requires line before the config's other keys. Tiers 1 to 3
+    read it once themselves, whole (tier_settings), which checks the same first"""
+    if args.tier in STRICT_TIERS:
+        return
     if args.config is not None:  # #2502: the gate's copy, refused when missing or malformed, never skipped
         given_config(args.config)
     policy = policy_file(repo_dir, args.config)
