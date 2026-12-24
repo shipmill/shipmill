@@ -10,7 +10,7 @@ from typing import Any
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import RepoName
-from shipmill.domain.measured import Node, Window
+from shipmill.domain.measures.measured import Node, Window
 from shipmill.forge import gh_call
 from shipmill.forge.graphql_pages import Runner, repository
 from shipmill.policy import requires

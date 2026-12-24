@@ -8,7 +8,7 @@ settings, which a command's result carries. The old reader's catalogue of remove
 from dataclasses import dataclass, field
 from enum import StrEnum
 
-from shipmill.domain.lane import Lane
+from shipmill.domain.release.lane import Lane
 
 NOTHING = "nothing"  # what an entry whose feature is gone turns off, before its reason
 

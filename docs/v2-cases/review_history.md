@@ -56,4 +56,4 @@ comments
 | #3033, a veto counts by its reading, a typed one by nothing | `tests/test_review_history.py::test_s073_2_a_decided_comment_is_listed_with_whether_a_veto_followed` |
 | #1000, a host without `gh` gets the fix, not a traceback | `tests/test_review_history.py::test_a_host_without_gh_is_told_to_install_it` |
 | #2828, every `gh` call on the one path (spec 155) | `tests/test_s166_forge_spawns.py::test_s166_28_no_gh_subprocess_outside_gh_call_and_the_named_exceptions` |
-| #3319, an author trusted by write access (D-223) | `src/shipmill/domain/area_history.py`: `Trust` asks `author_rules.trusted` |
+| #3319, an author trusted by write access (D-223) | `src/shipmill/domain/items/area_history.py`: `Trust` asks `author_rules.trusted` |

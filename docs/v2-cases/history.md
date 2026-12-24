@@ -144,8 +144,8 @@ gate records' lift, fixed nothing of their own; their tests are cases above.
 | #2340, one end for a tick that started several sessions (5e9a2593c) | `tests/test_history.py::test_s113_3_each_session_a_launch_tick_started_gets_its_end_once`, `tests/test_history_session_did.py::test_s138_6_a_launch_of_several_sessions_prints_a_line_each_and_json_gives_session_ends` |
 | #2361, the chart drew one session of several and counted one twice (57ca91e43) | `tests/test_history_chart.py::test_s116_8_a_tick_that_launched_several_draws_and_counts_each_session_once`, `tests/test_history_chart.py::test_s116_8_each_session_bar_a_tick_started_shows_above_the_longer_ones` |
 | #2484, how a session ended and why a tick checked (73d324f34) | `tests/test_gate_journal_why.py::test_s113_1_a_line_written_before_why_reads_as_before`, `tests/test_gate_journal_why.py::test_s113_3_a_session_line_written_before_end_reads_its_subtype` |
-| #2492, a launch preflight's pause under its own cause (bbe8945b6) | `src/shipmill/domain/host_pauses.py` PAUSE_CAUSES |
-| #2668, a network end, and Claude's 403 as auth (6e0760c00) | `src/shipmill/domain/host_pauses.py` PAUSE_CAUSES |
+| #2492, a launch preflight's pause under its own cause (bbe8945b6) | `src/shipmill/domain/gate/host_pauses.py` PAUSE_CAUSES |
+| #2668, a network end, and Claude's 403 as auth (6e0760c00) | `src/shipmill/domain/gate/host_pauses.py` PAUSE_CAUSES |
 | #2954, a limit end's unpushed worktrees on its line (157c059a7) | `tests/test_gate_limit_end_report.py::test_s157_5_history_prints_a_limit_ends_unpushed_worktrees_on_its_end_line` |
 | #3348, a test read this host's own pauses | `tests/test_history.py::test_s113_6_history_prints_a_line_per_tick_with_the_sessions_end` |
 | #2861, a RUNNING line on every tick of one session, open until this move | `tests/test_s169_history_states.py::test_2861_consecutive_running_ticks_of_one_session_are_one_line_and_json_keeps_each`, `tests/test_s169_history_states.py::test_2861_a_run_ends_at_another_session_another_tick_and_where_the_log_stops_growing`, `tests/test_s169_history_states.py::test_2861_running_ticks_that_name_no_one_session_stay_a_line_each` |

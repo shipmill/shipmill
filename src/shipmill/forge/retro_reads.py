@@ -7,11 +7,11 @@ import datetime as dt
 import subprocess
 from collections.abc import Callable
 
-from shipmill.domain.decision_tally import Talk
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.goal_work import latest_verdict
 from shipmill.domain.grammar import RepoName
-from shipmill.domain.measured import Node, agent_made, timestamp
+from shipmill.domain.measures.decision_tally import Talk
+from shipmill.domain.measures.goal_work import latest_verdict
+from shipmill.domain.measures.measured import Node, agent_made, timestamp
 from shipmill.forge import gh_call
 from shipmill.forge.graphql_pages import REPORT_PRIORITY, Runner, Sizes, Variables, advance, dig, pages, sized
 from shipmill.forge.measure_reads import PULL_COMMITS, pull_commits

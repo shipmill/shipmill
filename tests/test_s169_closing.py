@@ -1,4 +1,4 @@
-"""Spec 169 (S-169-11): `domain.closing`, the one reader of closing keywords, in D-79's three
+"""Spec 169 (S-169-11): `domain.items.closing`, the one reader of closing keywords, in D-79's three
 readings, each held to the reader it replaces on the same texts. The texts the two read
 differently are the `changed` tests, listed in docs/v2-cases/text-readers.md. Each comparison goes
 with the old reader it names"""
@@ -7,7 +7,7 @@ import itertools
 
 import pytest
 
-from shipmill.domain.closing import commit_closes, line_closes, title_closes
+from shipmill.domain.items.closing import commit_closes, line_closes, title_closes
 from shipmill.domain.reference import ItemRef
 from shipmill.scripts import pr_gate, shipped
 from shipmill.state import triage

@@ -17,7 +17,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from shipmill.domain.author import Association, Author
-from shipmill.domain.change import (
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.items.change import (
     Change,
     Commented,
     CommentEdited,
@@ -28,10 +29,8 @@ from shipmill.domain.change import (
     Reopened,
     Unlinked,
 )
-from shipmill.domain.codec import BODY, CommentRef, Malformed, Marker, MarkSpot, spelled, typed
-from shipmill.domain.errors import ShipmillError
-from shipmill.domain.goal import GoalEnd, GoalFacts
-from shipmill.domain.item import (
+from shipmill.domain.items.goal import GoalEnd, GoalFacts
+from shipmill.domain.items.item import (
     Closed,
     CloseEvent,
     ItemFacts,
@@ -44,13 +43,14 @@ from shipmill.domain.item import (
     Rollup,
     TextFacts,
 )
-from shipmill.domain.kind import Kind
-from shipmill.domain.label import TEXT_WAIT, LabelName, Labels
-from shipmill.domain.link import LinkKind
-from shipmill.domain.listing import Blocker, Listed, Listing, Source
+from shipmill.domain.items.kind import Kind
+from shipmill.domain.items.label import TEXT_WAIT, LabelName, Labels
+from shipmill.domain.items.link import LinkKind
+from shipmill.domain.items.listing import Blocker, Listed, Listing, Source
+from shipmill.domain.items.source import Known
+from shipmill.domain.items.verdict import BaseHead
+from shipmill.domain.marks.codec import BODY, CommentRef, Malformed, Marker, MarkSpot, spelled, typed
 from shipmill.domain.reference import ItemRef
-from shipmill.domain.source import Known
-from shipmill.domain.verdict import BaseHead
 from shipmill.store import verdict_row
 
 # S-158-4: raised by any change to model.ItemFacts', model.Remark's or model.GoalFacts' fields, or a table's columns;

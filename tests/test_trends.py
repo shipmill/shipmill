@@ -13,10 +13,19 @@ import pytest
 from shipmill import commands, upgrades
 from shipmill.commands import entry
 from shipmill.commands.script_trends import configured, read
-from shipmill.domain import drift
-from shipmill.domain.drift import Bucket, Drift, Series, SlowPull, Tier, ci_pass_rate, flaky_reruns, workflow_name
-from shipmill.domain.measured import Window
-from shipmill.domain.measures import lead_time, review_time
+from shipmill.domain.measures import drift
+from shipmill.domain.measures.drift import (
+    Bucket,
+    Drift,
+    Series,
+    SlowPull,
+    Tier,
+    ci_pass_rate,
+    flaky_reruns,
+    workflow_name,
+)
+from shipmill.domain.measures.measured import Window
+from shipmill.domain.measures.weekly import lead_time, review_time
 from shipmill.forge import gh_call, run_reads
 from shipmill.forge import measure_reads as reads
 from shipmill.forge.measure_reads import fetch

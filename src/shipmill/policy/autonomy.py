@@ -27,8 +27,8 @@ from enum import StrEnum
 from typing import Protocol
 
 from shipmill.domain import ShipmillError
-from shipmill.domain.label import HOLD
-from shipmill.domain.stage import StageKind as StageKind  # spec 166: lifted with triage_states
+from shipmill.domain.items.label import HOLD
+from shipmill.domain.items.stage import StageKind as StageKind  # spec 166: lifted with triage_states
 from shipmill.policy import legacy
 from shipmill.policy.table import Table
 

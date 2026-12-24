@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
-from shipmill.domain.gate_records import Unpushed as Unpushed
+from shipmill.domain.gate.gate_records import Unpushed as Unpushed
 from shipmill.errors import ReleaseError
 from shipmill.github import GitHub, MergedPull, PullRequest
 from shipmill.gitrepo import REMOTE, Git

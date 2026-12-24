@@ -16,8 +16,8 @@ from shipmill.commands import goals_report, script_retro_gather
 from shipmill.commands.script_metrics import Counted
 from shipmill.commands.script_retro_gather import Asked
 from shipmill.domain.grammar import RepoName
-from shipmill.domain.measured import Window
-from shipmill.domain.retro_weeks import WeekReport
+from shipmill.domain.measures.measured import Window
+from shipmill.domain.measures.retro_weeks import WeekReport
 from shipmill.errors import ReleaseError
 from shipmill.forge import gh_call, person_reads
 from shipmill.forge.person_reads import PersonReads

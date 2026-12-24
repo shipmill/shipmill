@@ -1,7 +1,7 @@
 """The gate's snapshot.json as the patched triage read keeps it (spec 103, Part 3): read, and moved into
 place, as the gate writes it.
 
-Lifted from `state/triage.py` (spec 169, slice 8); what the file holds is `domain.triage_patch`'s"""
+Lifted from `state/triage.py` (spec 169, slice 8); what the file holds is `domain.items.triage_patch`'s"""
 
 import json
 import os
@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.triage_patch import Stored, stored_of
+from shipmill.domain.items.triage_patch import Stored, stored_of
 
 
 def load(path: Path) -> tuple[dict[str, Any], Stored | None]:

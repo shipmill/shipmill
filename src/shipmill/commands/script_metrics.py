@@ -9,8 +9,8 @@ from shipmill import ops
 from shipmill.commands import arguments
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import RepoName
-from shipmill.domain.measured import Window, ending, moment_of
-from shipmill.domain.measures import Measure, measures
+from shipmill.domain.measures.measured import Window, ending, moment_of
+from shipmill.domain.measures.weekly import Measure, measures
 from shipmill.forge import permission
 from shipmill.forge.graphql_pages import Runner, gh_graphql
 from shipmill.forge.measure_reads import fetch

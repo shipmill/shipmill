@@ -355,8 +355,8 @@ from shipmill import (
 )
 from shipmill import verdicts as verdict_marks
 from shipmill.domain import author as author_rules
-from shipmill.domain import plan_section
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.items import plan_section
 from shipmill.forge import permission
 from shipmill.forge.goal_plan import filed_plan
 from shipmill.plan_rule import PLAN_ANSWERS as PLAN_ANSWERS

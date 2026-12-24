@@ -9,7 +9,7 @@ positionally, and read nothing of it.
 
 from typing import Any
 
-from shipmill.domain.item import ItemFacts
+from shipmill.domain.items.item import ItemFacts
 from shipmill.forge import item_facts as _facts
 from shipmill.forge.item_facts import ACCEPTED as ACCEPTED
 from shipmill.forge.item_facts import AGENT_MARKER as AGENT_MARKER

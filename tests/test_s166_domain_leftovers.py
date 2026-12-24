@@ -10,8 +10,9 @@ import sys
 import pytest
 
 from shipmill import label_registry, model
-from shipmill.domain import grammar, label, window
-from shipmill.domain import label_registry as domain_label_registry
+from shipmill.domain import grammar
+from shipmill.domain.items import label, window
+from shipmill.domain.items import label_registry as domain_label_registry
 
 from .test_v2_imports import SRC, imports, under
 
@@ -38,9 +39,9 @@ def test_s166_1_the_old_module_declares_nothing_of_its_own(path: str) -> None:
 
 
 def test_s166_1_the_registry_is_the_domains_and_imported_back() -> None:
-    """S-166-1: every public name `domain.label_registry` declares is the old module's, as the same
-    object, and so are the label names `domain.label` holds"""
-    tree = ast.parse((SRC / "domain" / "label_registry.py").read_text(encoding="utf-8"))
+    """S-166-1: every public name `domain.items.label_registry` declares is the old module's, as the same
+    object, and so are the label names `domain.items.label` holds"""
+    tree = ast.parse((SRC / "domain" / "items" / "label_registry.py").read_text(encoding="utf-8"))
     names = {n.name for n in tree.body if isinstance(n, ast.ClassDef | ast.FunctionDef)}
     names |= {t.id for n in tree.body if isinstance(n, ast.Assign) for t in n.targets if isinstance(t, ast.Name)}
     names = {name for name in names if not name.startswith("_")}
@@ -66,15 +67,15 @@ def test_s166_9_the_registrys_patterns_are_the_grammars(pattern: object, text: s
     `re`"""
     assert isinstance(pattern, re.Pattern)
     assert pattern.fullmatch(text) and not pattern.fullmatch(other)
-    assert not [i for i in imports(SRC, SRC / "domain" / "label_registry.py") if under(i.target, ("re",))]
+    assert not [i for i in imports(SRC, SRC / "domain" / "items" / "label_registry.py") if under(i.target, ("re",))]
 
 
 @pytest.mark.parametrize("name", ["WindowNow", "Hold", "QueuedLine", "queued"])
 def test_s166_1_the_land_windows_rule_is_the_domains(name: str) -> None:
-    """S-166-1, spec 166 section 4 (S-159-17): the window's one rule is declared in `domain.window`,
+    """S-166-1, spec 166 section 4 (S-159-17): the window's one rule is declared in `domain.items.window`,
     and `model` imports it back as the same object"""
     assert getattr(model, name) is getattr(window, name)
-    assert getattr(window, name).__module__ == "shipmill.domain.window"
+    assert getattr(window, name).__module__ == "shipmill.domain.items.window"
 
 
 def test_s166_1_the_docs_command_still_runs_through_the_old_module() -> None:

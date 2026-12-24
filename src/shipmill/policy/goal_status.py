@@ -8,10 +8,10 @@ from dataclasses import dataclass
 from types import MappingProxyType
 
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.goal_rows import GrewMost, Statistic, Status
-from shipmill.domain.measures import Durations
-from shipmill.domain.measures import Measure as Measured
-from shipmill.domain.retro_weeks import WeekReport
+from shipmill.domain.measures.goal_rows import GrewMost, Statistic, Status
+from shipmill.domain.measures.retro_weeks import WeekReport
+from shipmill.domain.measures.weekly import Durations
+from shipmill.domain.measures.weekly import Measure as Measured
 from shipmill.policy.direction import Comparison, DirectionItem, Measure, Metric, Unit
 
 

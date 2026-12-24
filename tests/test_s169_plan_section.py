@@ -1,4 +1,4 @@
-"""Spec 169 (S-169-12): `domain.plan_section`, the one reader of a pull request's `## Plan`, held to
+"""Spec 169 (S-169-12): `domain.items.plan_section`, the one reader of a pull request's `## Plan`, held to
 the readers it replaces. The texts they read differently are the `changed` tests, listed in
 docs/v2-cases/text-readers.md. Each comparison goes with the old reader it names"""
 
@@ -6,8 +6,8 @@ import itertools
 
 import pytest
 
-from shipmill.domain import goal_work
-from shipmill.domain.plan_section import PlanField, PlanSection, plan, plans
+from shipmill.domain.items.plan_section import PlanField, PlanSection, plan, plans
+from shipmill.domain.measures import goal_work
 from shipmill.scripts import pr_gate, test_proof
 from shipmill.state import intake
 

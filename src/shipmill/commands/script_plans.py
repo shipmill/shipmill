@@ -1,6 +1,6 @@
 """`shipmill script plans` (spec 028, S-169-27): a goal's plan, the body of its plan issue. `check FILE`
 checks a body in a file against the grammar of product-intake's references/plan.md
-(`domain.goal_plan`) and the checkout's direction, before it is posted; `items owner/repo#N` lists a
+(`domain.items.goal_plan`) and the checkout's direction, before it is posted; `items owner/repo#N` lists a
 plan issue's Work items with the issues filed for them. It reads no settings and writes nothing"""
 
 from collections.abc import Sequence
@@ -10,9 +10,9 @@ from pathlib import Path
 
 from shipmill import cli_command, ops
 from shipmill.commands import arguments
-from shipmill.domain import goal_plan
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.goal_plan import Goals, PlanItem, WorkKind
+from shipmill.domain.items import goal_plan
+from shipmill.domain.items.goal_plan import Goals, PlanItem, WorkKind
 from shipmill.domain.reference import ItemRef
 from shipmill.forge import gh_call, permission
 from shipmill.forge.goal_plan import Carrier, ask, filed_plan

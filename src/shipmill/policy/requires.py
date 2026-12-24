@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from shipmill.domain import ShipmillError
-from shipmill.domain.version import Version
+from shipmill.domain.release.version import Version
 
 FILE = ".github/shipmill.toml"  # config.CONFIG_PATH, which config.py builds from this
 KEY = "requires"

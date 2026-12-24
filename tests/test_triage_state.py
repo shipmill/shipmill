@@ -15,7 +15,7 @@ import pytest
 
 from shipmill import item_rules
 from shipmill.commands import state_triage
-from shipmill.domain import triage_patch
+from shipmill.domain.items import triage_patch
 from shipmill.model import ItemRef
 from shipmill.state import triage as triage_state
 from shipmill.store import triage_snapshot

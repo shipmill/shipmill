@@ -24,8 +24,8 @@ from shipmill.commands.items_show import (
     triage_rules,
 )
 from shipmill.domain.author import Permission
-from shipmill.domain.repo_reads import Answer
-from shipmill.domain.state import Rules
+from shipmill.domain.items.repo_reads import Answer
+from shipmill.domain.items.state import Rules
 from shipmill.forge import gh_call
 from shipmill.forge.item_list import GraphQL, checkout_graphql
 from shipmill.item_cache import Cache

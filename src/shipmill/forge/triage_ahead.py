@@ -13,12 +13,12 @@ from concurrent.futures import Executor, Future
 from dataclasses import dataclass
 from typing import Any
 
-from shipmill.domain import verdicts
-from shipmill.domain.closed_rules import closed_comments_due
-from shipmill.domain.item_rules import DIRECTION_PATHS
-from shipmill.domain.item_text import by_trusted, dig, loose_labels
-from shipmill.domain.triage_context import stable_in_hand, tag_moment
-from shipmill.domain.triage_text import moment_or_none
+from shipmill.domain.items.closed_rules import closed_comments_due
+from shipmill.domain.items.item_rules import DIRECTION_PATHS
+from shipmill.domain.items.item_text import by_trusted, dig, loose_labels
+from shipmill.domain.items.triage_context import stable_in_hand, tag_moment
+from shipmill.domain.items.triage_text import moment_or_none
+from shipmill.domain.marks import verdicts
 from shipmill.forge.graphql_pages import Sizes, Variables
 from shipmill.forge.item_facts import COMMENTS_CAP
 from shipmill.forge.repo_reads import (

@@ -10,8 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.domain import watch_expedite, watch_facts, watch_landing, watch_tiers
-from shipmill.domain.watch_facts import WatchRefused
+from shipmill.domain.gate import watch_expedite, watch_facts, watch_landing, watch_tiers
+from shipmill.domain.gate.watch_facts import WatchRefused
 from shipmill.forge import watch_reads
 from shipmill.policy.settings import load
 from shipmill.state import watch as ws

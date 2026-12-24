@@ -10,10 +10,11 @@ from typing import Any
 import pytest
 
 from shipmill.commands import script_plans
-from shipmill.domain import goal_plan, plan_marks
-from shipmill.domain.agent_marker import marked, stripped
-from shipmill.domain.goal import GoalKind
-from shipmill.domain.goal_plan import WorkKind
+from shipmill.domain.items import goal_plan
+from shipmill.domain.items.goal import GoalKind
+from shipmill.domain.items.goal_plan import WorkKind
+from shipmill.domain.marks import plan_marks
+from shipmill.domain.marks.agent_marker import marked, stripped
 from shipmill.domain.reference import ItemRef
 from shipmill.forge.goal_plan import filed_plan
 from shipmill.store.checkout import working_tree

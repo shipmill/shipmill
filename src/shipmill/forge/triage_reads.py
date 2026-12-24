@@ -12,14 +12,14 @@ from concurrent.futures import Future
 from functools import partial
 from typing import Any
 
-from shipmill.domain.closed_rules import CLOSED_COMMENTS_CAP, check_due, closed_at, reading_due, shipmills_reading
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.item_rules import OPPORTUNITY_LABEL, PLANNED_LABEL, ref_state, timestamp
-from shipmill.domain.item_text import UTC, Ref, dig, issue_labels, loose_labels
-from shipmill.domain.repo_reads import Answer
-from shipmill.domain.triage_context import CLASS_LABELS, EXPEDITE_LABEL, latest_stable
-from shipmill.domain.triage_patch import Context
-from shipmill.domain.triage_text import added_by_person, moment_or_none
+from shipmill.domain.items.closed_rules import CLOSED_COMMENTS_CAP, check_due, closed_at, reading_due, shipmills_reading
+from shipmill.domain.items.item_rules import OPPORTUNITY_LABEL, PLANNED_LABEL, ref_state, timestamp
+from shipmill.domain.items.item_text import UTC, Ref, dig, issue_labels, loose_labels
+from shipmill.domain.items.repo_reads import Answer
+from shipmill.domain.items.triage_context import CLASS_LABELS, EXPEDITE_LABEL, latest_stable
+from shipmill.domain.items.triage_patch import Context
+from shipmill.domain.items.triage_text import added_by_person, moment_or_none
 from shipmill.forge.graphql_pages import (
     ResourceLimitsExceeded,
     Runner,

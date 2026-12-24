@@ -8,8 +8,8 @@ Lifted from `state/triage.py` (spec 169, slice 7), which imports each name back.
 import json
 from collections.abc import Sequence
 
-from shipmill.domain.item_rules import DECIDED_LABEL
-from shipmill.domain.item_text import Ref
+from shipmill.domain.items.item_rules import DECIDED_LABEL
+from shipmill.domain.items.item_text import Ref
 from shipmill.forge.item_facts import (
     AUTHOR,
     COMMENT,

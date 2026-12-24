@@ -6,12 +6,12 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from shipmill.domain import grammar
-from shipmill.domain.deciders import accepter
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import RepoName
-from shipmill.domain.label import LabelName
-from shipmill.domain.label_registry import OPPORTUNITY, PLANNED
-from shipmill.domain.measured import (
+from shipmill.domain.items.label import LabelName
+from shipmill.domain.items.label_registry import OPPORTUNITY, PLANNED
+from shipmill.domain.measures.deciders import accepter
+from shipmill.domain.measures.measured import (
     Closed,
     Data,
     Decision,

@@ -32,85 +32,85 @@ from shipmill import (
     thread_output,
 )
 from shipmill.commands.state_triage import ALWAYS
-from shipmill.domain import closed_rules, triage_context
-from shipmill.domain import question_family as question_family
-from shipmill.domain import thread_marks as thread_marks
-from shipmill.domain.closed_rules import CLOSED_COMMENTS_CAP as CLOSED_COMMENTS_CAP
-from shipmill.domain.closed_rules import INCIDENT_LABEL as INCIDENT_LABEL
-from shipmill.domain.closed_rules import checkable as checkable
-from shipmill.domain.closed_rules import closed_comments_due as closed_comments_due
-from shipmill.domain.closed_rules import reading_due as reading_due
-from shipmill.domain.closed_rules import shipmills_reading as shipmills_reading
-from shipmill.domain.item_rules import DirectionIds as RuleDirectionIds
-from shipmill.domain.item_rules import DirectionRecord, direction_record
-from shipmill.domain.question_family import is_question as is_question
-from shipmill.domain.repo_reads import RepoReads
-from shipmill.domain.triage_context import accepted_by_maintainer as accepted_by_maintainer
-from shipmill.domain.triage_context import builds_facts as builds_facts
-from shipmill.domain.triage_context import cycles_facts as cycles_facts
-from shipmill.domain.triage_context import expedite_issues as expedite_issues
-from shipmill.domain.triage_context import grouped_in_facts as grouped_in_facts
-from shipmill.domain.triage_context import groups_of as groups_of
-from shipmill.domain.triage_context import product_reads as product_reads
-from shipmill.domain.triage_context import projects_of as projects_of
-from shipmill.domain.triage_context import self_found_candidates as self_found_candidates
-from shipmill.domain.triage_context import upstream_facts as upstream_facts
-from shipmill.domain.triage_context import with_accepted as with_accepted
-from shipmill.domain.triage_patch import PATCH_KEYS as PATCH_KEYS
-from shipmill.domain.triage_patch import PATCH_OVERLAP as PATCH_OVERLAP
-from shipmill.domain.triage_patch import Changed as Changed
-from shipmill.domain.triage_patch import Context as Context
-from shipmill.domain.triage_patch import Given as Given
-from shipmill.domain.triage_patch import Stored as Stored
-from shipmill.domain.triage_patch import changed_of as changed_of
-from shipmill.domain.triage_patch import check_after_due as check_after_due
-from shipmill.domain.triage_patch import context_of as context_of
-from shipmill.domain.triage_patch import held_self_found as held_self_found
-from shipmill.domain.triage_patch import inputs_of as inputs_of
-from shipmill.domain.triage_patch import kept_due as kept_due
-from shipmill.domain.triage_patch import plan_reread as plan_reread
-from shipmill.domain.triage_patch import stored_of as stored_of
-from shipmill.domain.triage_patch import stored_row as stored_row
-from shipmill.domain.triage_rows import ACTION as ACTION
-from shipmill.domain.triage_rows import IN_FLIGHT as IN_FLIGHT
-from shipmill.domain.triage_rows import ORDER as ORDER
-from shipmill.domain.triage_rows import OpenRead as OpenRead
-from shipmill.domain.triage_rows import OpenRules as OpenRules
-from shipmill.domain.triage_rows import RepoFacts as RepoFacts
-from shipmill.domain.triage_rows import States as States
-from shipmill.domain.triage_rows import printed_json as printed_json
-from shipmill.domain.triage_rows import wip_room as wip_room
-from shipmill.domain.triage_rows import with_stacks as with_stacks
-from shipmill.domain.triage_text import DIRECTION_LABEL as DIRECTION_LABEL
-from shipmill.domain.triage_text import TRIAGE_VERDICTS as TRIAGE_VERDICTS
-from shipmill.domain.triage_text import added_by_person as added_by_person
-from shipmill.domain.triage_text import build_spec as build_spec
-from shipmill.domain.triage_text import check_waiting as check_waiting
-from shipmill.domain.triage_text import closed_vetoed as closed_vetoed
-from shipmill.domain.triage_text import cycle_links as cycle_links
-from shipmill.domain.triage_text import decided_note as decided_note
-from shipmill.domain.triage_text import decided_text as decided_text
-from shipmill.domain.triage_text import decision_note as decision_note
-from shipmill.domain.triage_text import decision_notes as decision_notes
-from shipmill.domain.triage_text import direction_issue as direction_issue
-from shipmill.domain.triage_text import drop_refused as drop_refused
-from shipmill.domain.triage_text import drop_refused_author as drop_refused_author
-from shipmill.domain.triage_text import evidence_refs as evidence_refs
-from shipmill.domain.triage_text import gated as gated
-from shipmill.domain.triage_text import grouped_opportunity as grouped_opportunity
-from shipmill.domain.triage_text import grouped_text as grouped_text
-from shipmill.domain.triage_text import kept_open_until as kept_open_until
-from shipmill.domain.triage_text import node_labels as node_labels
-from shipmill.domain.triage_text import owned_upstream as owned_upstream
-from shipmill.domain.triage_text import remark_notes as remark_notes
-from shipmill.domain.triage_text import replies as replies
-from shipmill.domain.triage_text import spec_status_of as spec_status_of
-from shipmill.domain.triage_text import triage_verdict as triage_verdict
-from shipmill.domain.triage_text import unowned as unowned
-from shipmill.domain.triage_text import upgrade_id as upgrade_id
-from shipmill.domain.triage_text import upstream_refs as upstream_refs
-from shipmill.domain.triage_text import waits_on_decision as waits_on_decision
-from shipmill.domain.triage_text import workflow_upgrade as workflow_upgrade
+from shipmill.domain.items import closed_rules, triage_context
+from shipmill.domain.items.closed_rules import CLOSED_COMMENTS_CAP as CLOSED_COMMENTS_CAP
+from shipmill.domain.items.closed_rules import INCIDENT_LABEL as INCIDENT_LABEL
+from shipmill.domain.items.closed_rules import checkable as checkable
+from shipmill.domain.items.closed_rules import closed_comments_due as closed_comments_due
+from shipmill.domain.items.closed_rules import reading_due as reading_due
+from shipmill.domain.items.closed_rules import shipmills_reading as shipmills_reading
+from shipmill.domain.items.item_rules import DirectionIds as RuleDirectionIds
+from shipmill.domain.items.item_rules import DirectionRecord, direction_record
+from shipmill.domain.items.repo_reads import RepoReads
+from shipmill.domain.items.triage_context import accepted_by_maintainer as accepted_by_maintainer
+from shipmill.domain.items.triage_context import builds_facts as builds_facts
+from shipmill.domain.items.triage_context import cycles_facts as cycles_facts
+from shipmill.domain.items.triage_context import expedite_issues as expedite_issues
+from shipmill.domain.items.triage_context import grouped_in_facts as grouped_in_facts
+from shipmill.domain.items.triage_context import groups_of as groups_of
+from shipmill.domain.items.triage_context import product_reads as product_reads
+from shipmill.domain.items.triage_context import projects_of as projects_of
+from shipmill.domain.items.triage_context import self_found_candidates as self_found_candidates
+from shipmill.domain.items.triage_context import upstream_facts as upstream_facts
+from shipmill.domain.items.triage_context import with_accepted as with_accepted
+from shipmill.domain.items.triage_patch import PATCH_KEYS as PATCH_KEYS
+from shipmill.domain.items.triage_patch import PATCH_OVERLAP as PATCH_OVERLAP
+from shipmill.domain.items.triage_patch import Changed as Changed
+from shipmill.domain.items.triage_patch import Context as Context
+from shipmill.domain.items.triage_patch import Given as Given
+from shipmill.domain.items.triage_patch import Stored as Stored
+from shipmill.domain.items.triage_patch import changed_of as changed_of
+from shipmill.domain.items.triage_patch import check_after_due as check_after_due
+from shipmill.domain.items.triage_patch import context_of as context_of
+from shipmill.domain.items.triage_patch import held_self_found as held_self_found
+from shipmill.domain.items.triage_patch import inputs_of as inputs_of
+from shipmill.domain.items.triage_patch import kept_due as kept_due
+from shipmill.domain.items.triage_patch import plan_reread as plan_reread
+from shipmill.domain.items.triage_patch import stored_of as stored_of
+from shipmill.domain.items.triage_patch import stored_row as stored_row
+from shipmill.domain.items.triage_rows import ACTION as ACTION
+from shipmill.domain.items.triage_rows import IN_FLIGHT as IN_FLIGHT
+from shipmill.domain.items.triage_rows import ORDER as ORDER
+from shipmill.domain.items.triage_rows import OpenRead as OpenRead
+from shipmill.domain.items.triage_rows import OpenRules as OpenRules
+from shipmill.domain.items.triage_rows import RepoFacts as RepoFacts
+from shipmill.domain.items.triage_rows import States as States
+from shipmill.domain.items.triage_rows import printed_json as printed_json
+from shipmill.domain.items.triage_rows import wip_room as wip_room
+from shipmill.domain.items.triage_rows import with_stacks as with_stacks
+from shipmill.domain.items.triage_text import DIRECTION_LABEL as DIRECTION_LABEL
+from shipmill.domain.items.triage_text import TRIAGE_VERDICTS as TRIAGE_VERDICTS
+from shipmill.domain.items.triage_text import added_by_person as added_by_person
+from shipmill.domain.items.triage_text import build_spec as build_spec
+from shipmill.domain.items.triage_text import check_waiting as check_waiting
+from shipmill.domain.items.triage_text import closed_vetoed as closed_vetoed
+from shipmill.domain.items.triage_text import cycle_links as cycle_links
+from shipmill.domain.items.triage_text import decided_note as decided_note
+from shipmill.domain.items.triage_text import decided_text as decided_text
+from shipmill.domain.items.triage_text import decision_note as decision_note
+from shipmill.domain.items.triage_text import decision_notes as decision_notes
+from shipmill.domain.items.triage_text import direction_issue as direction_issue
+from shipmill.domain.items.triage_text import drop_refused as drop_refused
+from shipmill.domain.items.triage_text import drop_refused_author as drop_refused_author
+from shipmill.domain.items.triage_text import evidence_refs as evidence_refs
+from shipmill.domain.items.triage_text import gated as gated
+from shipmill.domain.items.triage_text import grouped_opportunity as grouped_opportunity
+from shipmill.domain.items.triage_text import grouped_text as grouped_text
+from shipmill.domain.items.triage_text import kept_open_until as kept_open_until
+from shipmill.domain.items.triage_text import node_labels as node_labels
+from shipmill.domain.items.triage_text import owned_upstream as owned_upstream
+from shipmill.domain.items.triage_text import remark_notes as remark_notes
+from shipmill.domain.items.triage_text import replies as replies
+from shipmill.domain.items.triage_text import spec_status_of as spec_status_of
+from shipmill.domain.items.triage_text import triage_verdict as triage_verdict
+from shipmill.domain.items.triage_text import unowned as unowned
+from shipmill.domain.items.triage_text import upgrade_id as upgrade_id
+from shipmill.domain.items.triage_text import upstream_refs as upstream_refs
+from shipmill.domain.items.triage_text import waits_on_decision as waits_on_decision
+from shipmill.domain.items.triage_text import workflow_upgrade as workflow_upgrade
+from shipmill.domain.marks import question_family as question_family
+from shipmill.domain.marks import thread_marks as thread_marks
+from shipmill.domain.marks.question_family import is_question as is_question
 from shipmill.errors import ReleaseError
 from shipmill.forge import triage_ahead, triage_answers, triage_facts, triage_reads
 from shipmill.forge.graphql_pages import MIN_PAGE as MIN_PAGE
@@ -383,7 +383,7 @@ sys.modules.setdefault("shipmill_triage_state", sys.modules[__name__])
 
 
 def classify_open(*args: Any, now: dt.datetime | None = None, **kwargs: Any) -> tuple[str, str]:
-    """`domain.item_rules.classify_open`, at the clock's time when ``now`` names none: `domain` reads
+    """`domain.items.item_rules.classify_open`, at the clock's time when ``now`` names none: `domain` reads
     no clock (spec 166 section 3)"""
     return item_rules.classify_open(*args, now=dt.datetime.now(UTC) if now is None else now, **kwargs)
 
@@ -629,7 +629,7 @@ def fetch(
 
 
 def latest_stable(tags: list[dict[str, Any]], pattern: re.Pattern[str] = STABLE) -> tuple[dt.datetime, str] | None:
-    """`domain.triage_context.latest_stable`, a stable tag being one ``pattern`` matches"""
+    """`domain.items.triage_context.latest_stable`, a stable tag being one ``pattern`` matches"""
     return exiting(triage_context.latest_stable)(tags, lambda name: pattern.match(name) is not None)
 
 
@@ -879,7 +879,7 @@ def started_projects(
     return found
 
 
-# `domain.closed_rules.classify_closed`, and what it refuses as this read's fail
+# `domain.items.closed_rules.classify_closed`, and what it refuses as this read's fail
 classify_closed = exiting(closed_rules.classify_closed)
 
 
@@ -894,7 +894,7 @@ def closed_rows(
     marker: str = "Triage:",
     trusted_only: bool = False,
 ) -> list[dict[str, Any]]:
-    """`domain.closed_rules.closed_rows`, each recent closed issue with its facts when ``repo`` is
+    """`domain.items.closed_rules.closed_rows`, each recent closed issue with its facts when ``repo`` is
     given and the model takes them (#2921)"""
     recent = data["closed"]["nodes"][:closed]
     facts = None if repo is None else [triage_facts.readable_closed(i, repo, bot_login) for i in recent]

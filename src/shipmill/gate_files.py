@@ -1,17 +1,17 @@
 """The gate's state files a reader of the gate's own record needs, read without GitHub (#3178).
 
-Spec 169 (S-169-21) moved it all to the core, the types to `domain.gate_records` and the files'
+Spec 169 (S-169-21) moved it all to the core, the types to `domain.gate.gate_records` and the files'
 names, keys and readers to `store.gate_records`; this module keeps the names old code imports.
 It goes with its last importer.
 """
 
-from shipmill.domain.gate_records import BACKOFF as BACKOFF
-from shipmill.domain.gate_records import WAKE as WAKE
-from shipmill.domain.gate_records import End as End
-from shipmill.domain.gate_records import Hand as Hand
-from shipmill.domain.gate_records import Head as Head
-from shipmill.domain.gate_records import TickSeen as TickSeen
-from shipmill.domain.gate_records import WaitedItem as WaitedItem
+from shipmill.domain.gate.gate_records import BACKOFF as BACKOFF
+from shipmill.domain.gate.gate_records import WAKE as WAKE
+from shipmill.domain.gate.gate_records import End as End
+from shipmill.domain.gate.gate_records import Hand as Hand
+from shipmill.domain.gate.gate_records import Head as Head
+from shipmill.domain.gate.gate_records import TickSeen as TickSeen
+from shipmill.domain.gate.gate_records import WaitedItem as WaitedItem
 from shipmill.domain.grammar import SUBJECT_KEY as SUBJECT_KEY
 from shipmill.domain.grammar import WAITED as WAITED
 from shipmill.domain.grammar import WAITED_REPO as WAITED_REPO

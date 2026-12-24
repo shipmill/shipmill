@@ -1,4 +1,4 @@
-"""Spec 166 section 4: the references `domain.codec`'s keys type, lifted from `model.py` with the
+"""Spec 166 section 4: the references `domain.marks.codec`'s keys type, lifted from `model.py` with the
 codec, since `domain` imports nothing outside it: `ItemRef`, an issue's, a pull request's or a
 goal's, and `GoalRef`, a goal's id as given. `model.py` imports both back.
 """

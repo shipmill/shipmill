@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from shipmill import history, triage_states
-from shipmill.domain import triage_patch
+from shipmill.domain.items import triage_patch
 from shipmill.errors import ReleaseError
 from shipmill.gate import Action, Decision, TickRecord, WalkRun, history_step
 from shipmill.snapshot import SNAPSHOT

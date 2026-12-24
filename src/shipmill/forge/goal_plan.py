@@ -8,11 +8,12 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from functools import partial
 
-from shipmill.domain import goal_plan, plan_marks
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.goal_plan import GoalPlan, PlanItem, WorkKind
-from shipmill.domain.item_text import by_trusted
-from shipmill.domain.measured import Node
+from shipmill.domain.items import goal_plan
+from shipmill.domain.items.goal_plan import GoalPlan, PlanItem, WorkKind
+from shipmill.domain.items.item_text import by_trusted
+from shipmill.domain.marks import plan_marks
+from shipmill.domain.measures.measured import Node
 from shipmill.domain.reference import ItemRef
 from shipmill.forge import gh_call
 from shipmill.forge.graphql_pages import PAGE_INFO, ResourceLimitsExceeded, Runner, gh_graphql, pages, repository

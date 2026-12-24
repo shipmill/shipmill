@@ -6,7 +6,7 @@ Lifted from `state/triage.py` (spec 169, slice 8)"""
 from collections.abc import Callable
 
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.triage_text import spec_status_of
+from shipmill.domain.items.triage_text import spec_status_of
 from shipmill.forge.graphql_pages import Runner
 from shipmill.forge.triage_reads import spec_text
 

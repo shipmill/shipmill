@@ -10,7 +10,7 @@ The operation reads the item's texts through a hub, as the other operations of s
 parses each with the codec; which texts are owed and which reading binds to each is the model's
 rule (`model.owed`, `model.bound`).
 
-The readers are `domain.readings` (spec 169, slice 4a), and this module imports each back; it
+The readers are `domain.items.readings` (spec 169, slice 4a), and this module imports each back; it
 keeps the two commands until phase 4.2."""
 
 import datetime as dt
@@ -20,34 +20,34 @@ from typing import Protocol
 
 from shipmill import marker_text
 from shipmill.domain.author import app_of as app_of
-from shipmill.domain.readings import ISSUE_LIFT as ISSUE_LIFT
-from shipmill.domain.readings import Text as Text
-from shipmill.domain.readings import answers as answers
-from shipmill.domain.readings import body_reading as body_reading
-from shipmill.domain.readings import bound_each as bound_each
-from shipmill.domain.readings import checked as checked
-from shipmill.domain.readings import facts as facts
-from shipmill.domain.readings import handed_of as handed_of
-from shipmill.domain.readings import item_rule as item_rule
-from shipmill.domain.readings import item_rule_of as item_rule_of
-from shipmill.domain.readings import item_texts as item_texts
-from shipmill.domain.readings import node_each as node_each
-from shipmill.domain.readings import node_reading as node_reading
-from shipmill.domain.readings import node_texts as node_texts
-from shipmill.domain.readings import node_unread as node_unread
-from shipmill.domain.readings import option as option
-from shipmill.domain.readings import own_body as own_body
-from shipmill.domain.readings import pair_lines as pair_lines
-from shipmill.domain.readings import person_of as person_of
-from shipmill.domain.readings import readings_comment as readings_comment
-from shipmill.domain.readings import remark_readings as remark_readings
-from shipmill.domain.readings import remark_text as remark_text
-from shipmill.domain.readings import says as says
-from shipmill.domain.readings import serves as serves
-from shipmill.domain.readings import text_of as text_of
-from shipmill.domain.readings import unread_after as unread_after
-from shipmill.domain.readings import unread_each as unread_each
-from shipmill.domain.readings import writes as writes
+from shipmill.domain.items.readings import ISSUE_LIFT as ISSUE_LIFT
+from shipmill.domain.items.readings import Text as Text
+from shipmill.domain.items.readings import answers as answers
+from shipmill.domain.items.readings import body_reading as body_reading
+from shipmill.domain.items.readings import bound_each as bound_each
+from shipmill.domain.items.readings import checked as checked
+from shipmill.domain.items.readings import facts as facts
+from shipmill.domain.items.readings import handed_of as handed_of
+from shipmill.domain.items.readings import item_rule as item_rule
+from shipmill.domain.items.readings import item_rule_of as item_rule_of
+from shipmill.domain.items.readings import item_texts as item_texts
+from shipmill.domain.items.readings import node_each as node_each
+from shipmill.domain.items.readings import node_reading as node_reading
+from shipmill.domain.items.readings import node_texts as node_texts
+from shipmill.domain.items.readings import node_unread as node_unread
+from shipmill.domain.items.readings import option as option
+from shipmill.domain.items.readings import own_body as own_body
+from shipmill.domain.items.readings import pair_lines as pair_lines
+from shipmill.domain.items.readings import person_of as person_of
+from shipmill.domain.items.readings import readings_comment as readings_comment
+from shipmill.domain.items.readings import remark_readings as remark_readings
+from shipmill.domain.items.readings import remark_text as remark_text
+from shipmill.domain.items.readings import says as says
+from shipmill.domain.items.readings import serves as serves
+from shipmill.domain.items.readings import text_of as text_of
+from shipmill.domain.items.readings import unread_after as unread_after
+from shipmill.domain.items.readings import unread_each as unread_each
+from shipmill.domain.items.readings import writes as writes
 from shipmill.errors import ReleaseError
 from shipmill.model import (
     AGENT_KIND,

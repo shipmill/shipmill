@@ -10,7 +10,7 @@ read through the GraphQL runner its caller passes in (complete_thread's graphql)
 
 Spec 166 (S-1, build 8) lifted it into `forge/` as it was; `item_facts.py` imports each name
 back. Spec 169 slice 4 moved what the triage rules read of an item's text and people to
-`domain/item_text.py`, whose names it imports back. S-8 dropped `issue_facts`' and
+`domain/items/item_text.py`, whose names it imports back. S-8 dropped `issue_facts`' and
 `pull_facts`' unused `marker` parameter.
 """
 
@@ -20,9 +20,8 @@ from typing import Any
 
 from shipmill.domain import author as authors
 from shipmill.domain.author import app_of
-from shipmill.domain.codec import CommentRef
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.item import (
+from shipmill.domain.items.item import (
     Closed,
     ItemFacts,
     LinkedPull,
@@ -34,58 +33,59 @@ from shipmill.domain.item import (
     Rollup,
     TextFacts,
 )
-from shipmill.domain.item_text import AGENT_MARKER as AGENT_MARKER
-from shipmill.domain.item_text import ANY_APP as ANY_APP
-from shipmill.domain.item_text import GHOST as GHOST
-from shipmill.domain.item_text import HUMAN_LABEL as HUMAN_LABEL
-from shipmill.domain.item_text import MAINTAINER as MAINTAINER
-from shipmill.domain.item_text import ROLE_PREFIX as ROLE_PREFIX
-from shipmill.domain.item_text import UTC as UTC
-from shipmill.domain.item_text import Parent as Parent
-from shipmill.domain.item_text import Person as Person
-from shipmill.domain.item_text import Ref as Ref
-from shipmill.domain.item_text import _by_bot as _by_bot
-from shipmill.domain.item_text import accepted_logins as accepted_logins
-from shipmill.domain.item_text import app_texts as app_texts
-from shipmill.domain.item_text import author_of as author_of
-from shipmill.domain.item_text import body_depends as body_depends
-from shipmill.domain.item_text import by_agent as by_agent
-from shipmill.domain.item_text import by_trusted as by_trusted
-from shipmill.domain.item_text import comment_id as comment_id
-from shipmill.domain.item_text import covers_part as covers_part
-from shipmill.domain.item_text import dig as dig
-from shipmill.domain.item_text import edited_at as edited_at
-from shipmill.domain.item_text import first_line as first_line
-from shipmill.domain.item_text import fold as fold
-from shipmill.domain.item_text import held_items as held_items
-from shipmill.domain.item_text import holding_waits as holding_waits
-from shipmill.domain.item_text import issue_labels as issue_labels
-from shipmill.domain.item_text import issue_waits as issue_waits
-from shipmill.domain.item_text import item_depends as item_depends
-from shipmill.domain.item_text import label_roles as label_roles
-from shipmill.domain.item_text import labels_assignee_note as labels_assignee_note
-from shipmill.domain.item_text import login as login
-from shipmill.domain.item_text import loose_labels as loose_labels
-from shipmill.domain.item_text import opening_kind as opening_kind
-from shipmill.domain.item_text import opens_as as opens_as
-from shipmill.domain.item_text import own_body as own_body
-from shipmill.domain.item_text import own_text as own_text
-from shipmill.domain.item_text import own_waits as own_waits
-from shipmill.domain.item_text import person_facts as person_facts
-from shipmill.domain.item_text import recorded_depends as recorded_depends
-from shipmill.domain.item_text import ref_of as ref_of
-from shipmill.domain.item_text import refused_id as refused_id
-from shipmill.domain.item_text import remark as remark
-from shipmill.domain.item_text import said as said
-from shipmill.domain.item_text import same_login as same_login
-from shipmill.domain.item_text import spec_for as spec_for
-from shipmill.domain.item_text import text_marks as text_marks
-from shipmill.domain.item_text import timeline_pulls as timeline_pulls
-from shipmill.domain.item_text import timestamp as timestamp
-from shipmill.domain.item_text import trusted as trusted
-from shipmill.domain.item_text import whole_thread as whole_thread
-from shipmill.domain.item_text import without_refused_ids as without_refused_ids
-from shipmill.domain.kind import Kind
+from shipmill.domain.items.item_text import AGENT_MARKER as AGENT_MARKER
+from shipmill.domain.items.item_text import ANY_APP as ANY_APP
+from shipmill.domain.items.item_text import GHOST as GHOST
+from shipmill.domain.items.item_text import HUMAN_LABEL as HUMAN_LABEL
+from shipmill.domain.items.item_text import MAINTAINER as MAINTAINER
+from shipmill.domain.items.item_text import ROLE_PREFIX as ROLE_PREFIX
+from shipmill.domain.items.item_text import UTC as UTC
+from shipmill.domain.items.item_text import Parent as Parent
+from shipmill.domain.items.item_text import Person as Person
+from shipmill.domain.items.item_text import Ref as Ref
+from shipmill.domain.items.item_text import _by_bot as _by_bot
+from shipmill.domain.items.item_text import accepted_logins as accepted_logins
+from shipmill.domain.items.item_text import app_texts as app_texts
+from shipmill.domain.items.item_text import author_of as author_of
+from shipmill.domain.items.item_text import body_depends as body_depends
+from shipmill.domain.items.item_text import by_agent as by_agent
+from shipmill.domain.items.item_text import by_trusted as by_trusted
+from shipmill.domain.items.item_text import comment_id as comment_id
+from shipmill.domain.items.item_text import covers_part as covers_part
+from shipmill.domain.items.item_text import dig as dig
+from shipmill.domain.items.item_text import edited_at as edited_at
+from shipmill.domain.items.item_text import first_line as first_line
+from shipmill.domain.items.item_text import fold as fold
+from shipmill.domain.items.item_text import held_items as held_items
+from shipmill.domain.items.item_text import holding_waits as holding_waits
+from shipmill.domain.items.item_text import issue_labels as issue_labels
+from shipmill.domain.items.item_text import issue_waits as issue_waits
+from shipmill.domain.items.item_text import item_depends as item_depends
+from shipmill.domain.items.item_text import label_roles as label_roles
+from shipmill.domain.items.item_text import labels_assignee_note as labels_assignee_note
+from shipmill.domain.items.item_text import login as login
+from shipmill.domain.items.item_text import loose_labels as loose_labels
+from shipmill.domain.items.item_text import opening_kind as opening_kind
+from shipmill.domain.items.item_text import opens_as as opens_as
+from shipmill.domain.items.item_text import own_body as own_body
+from shipmill.domain.items.item_text import own_text as own_text
+from shipmill.domain.items.item_text import own_waits as own_waits
+from shipmill.domain.items.item_text import person_facts as person_facts
+from shipmill.domain.items.item_text import recorded_depends as recorded_depends
+from shipmill.domain.items.item_text import ref_of as ref_of
+from shipmill.domain.items.item_text import refused_id as refused_id
+from shipmill.domain.items.item_text import remark as remark
+from shipmill.domain.items.item_text import said as said
+from shipmill.domain.items.item_text import same_login as same_login
+from shipmill.domain.items.item_text import spec_for as spec_for
+from shipmill.domain.items.item_text import text_marks as text_marks
+from shipmill.domain.items.item_text import timeline_pulls as timeline_pulls
+from shipmill.domain.items.item_text import timestamp as timestamp
+from shipmill.domain.items.item_text import trusted as trusted
+from shipmill.domain.items.item_text import whole_thread as whole_thread
+from shipmill.domain.items.item_text import without_refused_ids as without_refused_ids
+from shipmill.domain.items.kind import Kind
+from shipmill.domain.marks.codec import CommentRef
 from shipmill.domain.reference import ItemRef
 
 # An open PR's isDraft, author, and labels tell the App's own draft (D-67, #914) from other work;

@@ -11,7 +11,7 @@ import pytest
 
 from shipmill import history
 from shipmill.commands import history as command
-from shipmill.domain import gate_history
+from shipmill.domain.gate import gate_history
 from shipmill.errors import ReleaseError
 from shipmill.launchd import label
 

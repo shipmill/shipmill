@@ -25,16 +25,17 @@ from shipmill.commands import entry
 from shipmill.commands import script_retro_gather as retro
 from shipmill.commands.script_metrics import PLAIN, Counted
 from shipmill.commands.script_retro_gather import Asked, Decisions, Gathered, Sources
-from shipmill.domain import decision_tally, measures, retro_weeks
-from shipmill.domain.decision_tally import Asked as AskedCount
-from shipmill.domain.decision_tally import Bounds, Talk, ZoneLevel, ZoneWeek
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.goal_rows import Statistic, Status
-from shipmill.domain.goal_work import plan_serves, served, spec_goals
 from shipmill.domain.grammar import RepoName
-from shipmill.domain.measured import Window
-from shipmill.domain.measures import Durations, Measure, Unit
-from shipmill.domain.retro_weeks import WeekReport
+from shipmill.domain.measures import decision_tally, retro_weeks
+from shipmill.domain.measures import weekly as measures
+from shipmill.domain.measures.decision_tally import Asked as AskedCount
+from shipmill.domain.measures.decision_tally import Bounds, Talk, ZoneLevel, ZoneWeek
+from shipmill.domain.measures.goal_rows import Statistic, Status
+from shipmill.domain.measures.goal_work import plan_serves, served, spec_goals
+from shipmill.domain.measures.measured import Window
+from shipmill.domain.measures.retro_weeks import WeekReport
+from shipmill.domain.measures.weekly import Durations, Measure, Unit
 from shipmill.forge import gh_call
 from shipmill.forge import retro_reads as reads
 from shipmill.model import CommentRef
@@ -1564,7 +1565,9 @@ def test_s112_3_a_closed_week_is_measured_once_and_the_next_gather_reads_its_fil
 
 def test_s112_4_the_key_hashes_the_files_the_measures_are_worked_out_in() -> None:
     source = ROOT / "src" / "shipmill"
-    assert {"commands/script_metrics.py", "domain/measures.py", "forge/measure_reads.py"} <= set(retro.MEASURED_IN)
+    assert {"commands/script_metrics.py", "domain/measures/weekly.py", "forge/measure_reads.py"} <= set(
+        retro.MEASURED_IN
+    )
     whole = b"".join((source / name).read_bytes() for name in retro.MEASURED_IN)
     assert retro.digest() == hashlib.sha256(whole).hexdigest()
 

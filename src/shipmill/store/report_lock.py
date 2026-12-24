@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import IO
 
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.measured import timestamp
+from shipmill.domain.measures.measured import timestamp
 
 WAIT = 600.0
 """The seconds a report waits for the lock before it is refused"""

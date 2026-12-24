@@ -17,7 +17,7 @@ from types import ModuleType
 import pytest
 
 from shipmill import answer, cli, script_commands
-from shipmill.domain import goal_plan
+from shipmill.domain.items import goal_plan
 from shipmill.scripts import plans as plans_package
 from shipmill.state import intake as intake_package
 
@@ -180,7 +180,7 @@ def test_s169_27_plans_py_holds_the_guard_and_the_command_alone(tmp_path: Path) 
 
 
 def test_s169_27_the_old_module_holds_no_plan_reader_of_its_own() -> None:
-    """`domain.goal_plan` is the one reader of a goal's plan: what intake takes from
+    """`domain.items.goal_plan` is the one reader of a goal's plan: what intake takes from
     `scripts/plans.py` until slice 15 is that reader and the trust read, imported back"""
     assert plans_package.parse is goal_plan.read
     source = Path(inspect.getfile(plans_package)).read_text(encoding="utf-8")

@@ -20,7 +20,7 @@ from typing import Any
 
 from shipmill import cli_command
 from shipmill.domain import ShipmillError
-from shipmill.domain.claim import CLAIM_MINUTES, MINUTES_MAX, MINUTES_MIN
+from shipmill.domain.gate.claim import CLAIM_MINUTES, MINUTES_MAX, MINUTES_MIN
 from shipmill.domain.grammar import LOGIN, is_plain_repo
 from shipmill.policy import legacy
 from shipmill.policy.autonomy import AutonomyPolicy

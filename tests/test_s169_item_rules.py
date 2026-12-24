@@ -1,5 +1,5 @@
 """Spec 169 slice 4 (S-169-14): the triage rules and the state table are declared in
-`domain/item_rules.py`, what they read of an item's text in `domain/item_text.py`, and the old
+`domain/items/item_rules.py`, what they read of an item's text in `domain/items/item_text.py`, and the old
 modules import each name back. What each rule answers is held by the tests written before the lift,
 which reach it by its old name"""
 
@@ -13,7 +13,8 @@ import sys
 import pytest
 
 from shipmill import item_facts
-from shipmill.domain import grammar, item_rules, item_text, triage_states
+from shipmill.domain import grammar
+from shipmill.domain.items import item_rules, item_text, triage_states
 from shipmill.forge import item_facts as codec
 from shipmill.state import triage
 
@@ -31,15 +32,15 @@ def names(path: str) -> set[str]:
 
 
 def test_s169_14_the_rules_and_the_state_table_are_domains() -> None:
-    """S-169-14: `domain/item_rules.py` declares the rules and `STATES`, and the old module holds
+    """S-169-14: `domain/items/item_rules.py` declares the rules and `STATES`, and the old module holds
     import lines alone, each name the same object"""
-    ours = names("domain/item_rules.py")
+    ours = names("domain/items/item_rules.py")
     assert {"STATES", "StateRow", "TriageRules", "classify_open", "read_state", "pull_row", "held_by"} <= ours
     assert declared("item_rules.py") == set()
     assert {i.target for i in imports(SRC, SRC / "item_rules.py")} == {
         "shipmill.domain.grammar",
-        "shipmill.domain.item_rules",
-        "shipmill.domain.item_text",
+        "shipmill.domain.items.item_rules",
+        "shipmill.domain.items.item_text",
     }
     old = importlib.import_module("shipmill.item_rules")
     for one in ours:
@@ -48,9 +49,9 @@ def test_s169_14_the_rules_and_the_state_table_are_domains() -> None:
 
 
 def test_s169_14_what_the_rules_read_of_a_text_is_domains() -> None:
-    """S-169-14: each name of `domain/item_text.py` is declared there alone, and `forge.item_facts`
+    """S-169-14: each name of `domain/items/item_text.py` is declared there alone, and `forge.item_facts`
     and `item_facts` give the same object"""
-    ours = names("domain/item_text.py")
+    ours = names("domain/items/item_text.py")
     assert ours and not ours & names("forge/item_facts.py")
     for one in ours:
         assert getattr(codec, one) is getattr(item_text, one), one
@@ -60,10 +61,10 @@ def test_s169_14_what_the_rules_read_of_a_text_is_domains() -> None:
 
 @pytest.mark.parametrize("name", LIFTED)
 def test_s169_14_a_lifted_module_needs_no_entry(name: str) -> None:
-    """S-169-14: `ALLOWED` has no entry for `domain.triage_states`, nor for what this slice lifted or
+    """S-169-14: `ALLOWED` has no entry for `domain.items.triage_states`, nor for what this slice lifted or
     `forge.item_facts`, and each module imports nothing of shipmill's outside `domain`"""
-    assert not {f"shipmill.domain.{name}", "shipmill.forge.item_facts"} & {module for module, *_ in ALLOWED}
-    ours = {i.target for i in imports(SRC, SRC / "domain" / f"{name}.py") if under(i.target, ("shipmill",))}
+    assert not {f"shipmill.domain.items.{name}", "shipmill.forge.item_facts"} & {module for module, *_ in ALLOWED}
+    ours = {i.target for i in imports(SRC, SRC / "domain" / "items" / f"{name}.py") if under(i.target, ("shipmill",))}
     assert ours and all(under(target, ("shipmill.domain",)) for target in ours), ours
 
 
@@ -72,12 +73,12 @@ def test_s169_14_each_loads_alone(name: str) -> None:
     """S-169-14: the module loads first in a fresh process, with none of the old tree behind it, the
     triage read's script module included"""
     code = (
-        f"import json, sys, shipmill.domain.{name}; "
+        f"import json, sys, shipmill.domain.items.{name}; "
         "print(json.dumps(sorted(m for m in sys.modules if m.startswith('shipmill'))))"
     )
     ran = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
     loaded = json.loads(ran.stdout)
-    assert f"shipmill.domain.{name}" in loaded
+    assert f"shipmill.domain.items.{name}" in loaded
     assert [module for module in loaded if module != "shipmill" and not under(module, ("shipmill.domain",))] == []
 
 

@@ -5,7 +5,7 @@ import tomllib
 from pathlib import Path
 
 from shipmill.app import CACHE, CREDENTIAL_HELPER, GH_HELPER, HELPERS, OPTIONAL_PERMISSIONS, PERMISSIONS
-from shipmill.domain.measured import person
+from shipmill.domain.measures.measured import person
 
 ROOT = Path(__file__).resolve().parents[1]
 

@@ -2,7 +2,7 @@
 pull request: JSON and text for any result, knowing no field of one. It imports only its own
 `Result` and `views.View` (P-2).
 
-What `present.py` held besides moved out of it: the graph's filters into `domain.graph_filter`
+What `present.py` held besides moved out of it: the graph's filters into `domain.items.graph_filter`
 (P-4, build 4), the graph's text trees into its view, `views.GRAPH` (P-3), and the still-open
 list `progress N --holds` writes into `progress` (P-5)"""
 

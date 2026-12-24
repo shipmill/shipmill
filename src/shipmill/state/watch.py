@@ -820,61 +820,62 @@ from shipmill.config import triage_home as triage_home
 from shipmill.config import upgrade_autonomy_toml as upgrade_autonomy_toml
 from shipmill.config import upgrade_level as upgrade_level
 from shipmill.domain import author as author_rules
-from shipmill.domain import label_registry, watch_expedite, watch_facts, watch_landing, watch_row, watch_tiers
-from shipmill.domain.gate_records import End, Hand
-from shipmill.domain.grammar import SUBJECT_KEY
-from shipmill.domain.grammar import WORK_BRANCH as WORK_BRANCH
-from shipmill.domain.item_text import Ref
-from shipmill.domain.label import HOLD as HOLD_LABEL
-from shipmill.domain.start_record import Start, hold_of, parse_start
+from shipmill.domain.gate import watch_expedite, watch_facts, watch_landing, watch_row, watch_tiers
+from shipmill.domain.gate.gate_records import End, Hand
+from shipmill.domain.gate.start_record import Start, hold_of, parse_start
 
 # tiers 1 to 3's facts and rules, lifted into domain (spec 169, slice 18), re-exported for this module and its callers
-from shipmill.domain.watch_expedite import CLASS_LABELS as CLASS_LABELS
-from shipmill.domain.watch_expedite import EXPEDITE_LABEL as EXPEDITE_LABEL
-from shipmill.domain.watch_expedite import FIXED_DATE as FIXED_DATE
-from shipmill.domain.watch_expedite import FIXED_DATE_LABEL as FIXED_DATE_LABEL
-from shipmill.domain.watch_expedite import OPPORTUNITY_LABEL as OPPORTUNITY_LABEL
-from shipmill.domain.watch_expedite import PLANNED_LABEL as PLANNED_LABEL
-from shipmill.domain.watch_expedite import STANDARD as STANDARD
-from shipmill.domain.watch_expedite import Opportunity as Opportunity
-from shipmill.domain.watch_expedite import classed as classed
-from shipmill.domain.watch_expedite import expedite_marked as expedite_marked
-from shipmill.domain.watch_expedite import listed_numbers as listed_numbers
-from shipmill.domain.watch_facts import KNOWN_PR_FIELDS as KNOWN_PR_FIELDS
-from shipmill.domain.watch_facts import PR_FIELDS as PR_FIELDS
-from shipmill.domain.watch_facts import Issue as Issue
-from shipmill.domain.watch_facts import Known as Known
-from shipmill.domain.watch_facts import Run as Run
-from shipmill.domain.watch_facts import Tag as Tag
-from shipmill.domain.watch_facts import WatchRefused
-from shipmill.domain.watch_facts import ago as ago
-from shipmill.domain.watch_facts import parse_time as parse_time
-from shipmill.domain.watch_landing import ASKED as ASKED
-from shipmill.domain.watch_landing import Comments as Comments
-from shipmill.domain.watch_landing import HoldStates as HoldStates
-from shipmill.domain.watch_landing import Queue as Queue
-from shipmill.domain.watch_landing import Queued as Queued
-from shipmill.domain.watch_landing import Window as Window
-from shipmill.domain.watch_landing import asked as asked
-from shipmill.domain.watch_landing import land_rows as land_rows
-from shipmill.domain.watch_row import ACTION as ACTION
-from shipmill.domain.watch_row import AGENT as AGENT
-from shipmill.domain.watch_row import BASE_RED as BASE_RED
-from shipmill.domain.watch_row import EXPEDITABLE, HELD_ISSUES, IN_PROGRESS_ISSUES, ISSUES, WatchRow, row_text
-from shipmill.domain.watch_row import FIX_INDENT as FIX_INDENT
-from shipmill.domain.watch_row import FIXED as FIXED
-from shipmill.domain.watch_tiers import ACTIVE as ACTIVE
-from shipmill.domain.watch_tiers import BASE_LIMIT as BASE_LIMIT
-from shipmill.domain.watch_tiers import LEAD as LEAD
-from shipmill.domain.watch_tiers import TIERS as TIERS
-from shipmill.domain.watch_tiers import UNFINISHED as UNFINISHED
-from shipmill.domain.watch_tiers import UNREAD_INCIDENT as UNREAD_INCIDENT
-from shipmill.domain.watch_tiers import VETOED as VETOED
-from shipmill.domain.watch_tiers import BaseReading as BaseReading
-from shipmill.domain.watch_tiers import Due as Due
-from shipmill.domain.watch_tiers import hold_rows as hold_rows
-from shipmill.domain.watch_tiers import skill_fix as skill_fix
-from shipmill.domain.watch_tiers import work_branch_rows as work_branch_rows
+from shipmill.domain.gate.watch_expedite import CLASS_LABELS as CLASS_LABELS
+from shipmill.domain.gate.watch_expedite import EXPEDITE_LABEL as EXPEDITE_LABEL
+from shipmill.domain.gate.watch_expedite import FIXED_DATE as FIXED_DATE
+from shipmill.domain.gate.watch_expedite import FIXED_DATE_LABEL as FIXED_DATE_LABEL
+from shipmill.domain.gate.watch_expedite import OPPORTUNITY_LABEL as OPPORTUNITY_LABEL
+from shipmill.domain.gate.watch_expedite import PLANNED_LABEL as PLANNED_LABEL
+from shipmill.domain.gate.watch_expedite import STANDARD as STANDARD
+from shipmill.domain.gate.watch_expedite import Opportunity as Opportunity
+from shipmill.domain.gate.watch_expedite import classed as classed
+from shipmill.domain.gate.watch_expedite import expedite_marked as expedite_marked
+from shipmill.domain.gate.watch_expedite import listed_numbers as listed_numbers
+from shipmill.domain.gate.watch_facts import KNOWN_PR_FIELDS as KNOWN_PR_FIELDS
+from shipmill.domain.gate.watch_facts import PR_FIELDS as PR_FIELDS
+from shipmill.domain.gate.watch_facts import Issue as Issue
+from shipmill.domain.gate.watch_facts import Known as Known
+from shipmill.domain.gate.watch_facts import Run as Run
+from shipmill.domain.gate.watch_facts import Tag as Tag
+from shipmill.domain.gate.watch_facts import WatchRefused
+from shipmill.domain.gate.watch_facts import ago as ago
+from shipmill.domain.gate.watch_facts import parse_time as parse_time
+from shipmill.domain.gate.watch_landing import ASKED as ASKED
+from shipmill.domain.gate.watch_landing import Comments as Comments
+from shipmill.domain.gate.watch_landing import HoldStates as HoldStates
+from shipmill.domain.gate.watch_landing import Queue as Queue
+from shipmill.domain.gate.watch_landing import Queued as Queued
+from shipmill.domain.gate.watch_landing import Window as Window
+from shipmill.domain.gate.watch_landing import asked as asked
+from shipmill.domain.gate.watch_landing import land_rows as land_rows
+from shipmill.domain.gate.watch_row import ACTION as ACTION
+from shipmill.domain.gate.watch_row import AGENT as AGENT
+from shipmill.domain.gate.watch_row import BASE_RED as BASE_RED
+from shipmill.domain.gate.watch_row import EXPEDITABLE, HELD_ISSUES, IN_PROGRESS_ISSUES, ISSUES, WatchRow, row_text
+from shipmill.domain.gate.watch_row import FIX_INDENT as FIX_INDENT
+from shipmill.domain.gate.watch_row import FIXED as FIXED
+from shipmill.domain.gate.watch_tiers import ACTIVE as ACTIVE
+from shipmill.domain.gate.watch_tiers import BASE_LIMIT as BASE_LIMIT
+from shipmill.domain.gate.watch_tiers import LEAD as LEAD
+from shipmill.domain.gate.watch_tiers import TIERS as TIERS
+from shipmill.domain.gate.watch_tiers import UNFINISHED as UNFINISHED
+from shipmill.domain.gate.watch_tiers import UNREAD_INCIDENT as UNREAD_INCIDENT
+from shipmill.domain.gate.watch_tiers import VETOED as VETOED
+from shipmill.domain.gate.watch_tiers import BaseReading as BaseReading
+from shipmill.domain.gate.watch_tiers import Due as Due
+from shipmill.domain.gate.watch_tiers import hold_rows as hold_rows
+from shipmill.domain.gate.watch_tiers import skill_fix as skill_fix
+from shipmill.domain.gate.watch_tiers import work_branch_rows as work_branch_rows
+from shipmill.domain.grammar import SUBJECT_KEY
+from shipmill.domain.grammar import WORK_BRANCH as WORK_BRANCH
+from shipmill.domain.items import label_registry
+from shipmill.domain.items.item_text import Ref
+from shipmill.domain.items.label import HOLD as HOLD_LABEL
 from shipmill.errors import ReleaseError
 from shipmill.forge import permission as forge_permission
 from shipmill.forge import watch_reads

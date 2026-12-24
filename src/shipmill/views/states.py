@@ -6,7 +6,7 @@ import datetime as dt
 from collections.abc import Sequence
 
 from shipmill.commands.states import Source, States, Summed, Tally
-from shipmill.domain.triage_states import states
+from shipmill.domain.items.triage_states import states
 from shipmill.views.base import View
 
 HEADS = ("STATE", "HANDS", "NO SUBJECTS", "SUBJECTS", "READS", "PEAK", "REPOS")

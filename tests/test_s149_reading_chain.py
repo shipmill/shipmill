@@ -67,10 +67,13 @@ def test_s149_1_reading_holds_the_item_and_declares_none_of_its_fields() -> None
 
 
 def test_s149_1_no_module_but_model_declares_an_item_record_or_a_walk_status_enum() -> None:
-    # spec 166: Item is lifted into domain.item, Reading and Walk into domain.walk; model imports each back
-    domain = source_tree.SRC / "domain"
+    # spec 166: Item is lifted into domain.items.item, Reading and Walk into domain.items.walk; model imports each back
+    domain = source_tree.SRC / "domain" / "items"
     declared = {source_tree.SRC / "model.py", domain / "item.py", domain / "walk.py"}
-    assert (model.Item.__module__, model.Reading.__module__) == ("shipmill.domain.item", "shipmill.domain.walk")
+    assert (model.Item.__module__, model.Reading.__module__) == (
+        "shipmill.domain.items.item",
+        "shipmill.domain.items.walk",
+    )
     for path in source_tree.files():
         if path in declared:
             continue
@@ -206,9 +209,9 @@ def test_s149_3_a_clause_item_also_waited_on_is_one_link() -> None:
 
 
 def test_s149_3_chain_places_with_placed_and_carrier_alone() -> None:
-    # spec 166: chain is lifted into domain.walk, and model imports it back
-    assert model.chain.__module__ == "shipmill.domain.walk"
-    tree = ast.parse((SRC / "domain" / "walk.py").read_text(encoding="utf-8"))
+    # spec 166: chain is lifted into domain.items.walk, and model imports it back
+    assert model.chain.__module__ == "shipmill.domain.items.walk"
+    tree = ast.parse((SRC / "domain" / "items" / "walk.py").read_text(encoding="utf-8"))
     (function,) = (n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "chain")
     called = {n.func.id for n in ast.walk(function) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
     assert {"placed", "carrier"} <= called

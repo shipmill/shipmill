@@ -66,18 +66,18 @@ COMMIT_OID = re.compile(r"[0-9a-f]{4,40}")  # a commit's object id, abbreviated 
 UPGRADE_ID = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")  # a config upgrade's id (D-30)
 STAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|\+00:00)")
 COMMENT_ID = re.compile(NUMBER)  # a comment's databaseId
-# A marker key's whole number, time to the second in UTC, and date (spec 160, `domain.codec`)
+# A marker key's whole number, time to the second in UTC, and date (spec 160, `domain.marks.codec`)
 WHOLE = re.compile(rf"0|{NUMBER}")
 TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
-# The label registry's (spec 128, `domain.label_registry`): a label's color, the config section and
+# The label registry's (spec 128, `domain.items.label_registry`): a label's color, the config section and
 # key that name a label, a spec's number, and the one placeholder of a prefix's description
 LABEL_COLOR = re.compile(r"[0-9a-f]{6}")
 CONFIG_SECTION = re.compile(r"[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*")
 CONFIG_KEY = re.compile(r"[a-z][a-z0-9_]*")
 SPEC_NUMBER = re.compile(r"[0-9]{3}")
 LABEL_PLACEHOLDER = re.compile(r"\{[^}]*\}")
-# The gate's records (spec 169, `domain.gate_records`): a subject's hand in handed.json, `<kind> #<N>`; a
+# The gate's records (spec 169, `domain.gate.gate_records`): a subject's hand in handed.json, `<kind> #<N>`; a
 # waited item as its waits names it, stricter than REF (S-153-8: it keeps refusing what it refused, and
 # its owner/name is safe inside a query); a worktree's head, a SHA-1 or a SHA-256 in full; a refused
 # key as tick.json names it, `[agents] plugin_update`
@@ -86,7 +86,7 @@ WAITED_REPO = r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/[A-Za-z0-9._-]+"
 WAITED = re.compile(rf"({WAITED_REPO})#([1-9]\d*)")
 FULL_OID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 REFUSAL_KEY = re.compile(r"(\[[^\]\s]+\]) (\S+)")
-# A GitHub budget's bucket (spec 114, `domain.bucket`), and the reads of the gate's journals (specs 113
+# A GitHub budget's bucket (spec 114, `domain.gate.bucket`), and the reads of the gate's journals (specs 113
 # and 129): a span back from now, an origin on GitHub, a host's name (no space and no slash, so never a
 # path), and a row's name in `states`, a triage state or a tier 6 kind, never an item's text
 BUCKET = re.compile(r"host|app-[1-9][0-9]*-[a-z0-9](?:[a-z0-9_-]*[a-z0-9])?")  # EMU owners carry `_`
@@ -94,9 +94,9 @@ SPAN = re.compile(r"([1-9][0-9]*)([hd])")  # ASCII digits alone: \d takes `1\u06
 GITHUB_ORIGIN = re.compile(r"github\.com[:/]([^/]+/[^/]+?)(?:\.git)?/?$")
 HOST_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,252}")
 KIND_NAME = re.compile(r"[A-Z][A-Z0-9_]*")
-# The watch's row (spec 169, `domain.watch_row`): the triage state an ISSUES row's detail starts with
+# The watch's row (spec 169, `domain.gate.watch_row`): the triage state an ISSUES row's detail starts with
 TRIAGE_STATE = re.compile(r"[A-Z][A-Z_]*")
-# The triage read's (spec 169, `domain.triage_text` and `domain.triage_patch`): a spec file an
+# The triage read's (spec 169, `domain.items.triage_text` and `domain.items.triage_patch`): a spec file an
 # issue's body names (spec 053), a link to it too, a longer word around it not; a spec's title and
 # status lines, as specs.py reads them; and the notes of the read's own states, whose times and
 # numbers --patch keeps: a check that waits (spec 133), a veto window's end, an item's number, and
@@ -108,12 +108,12 @@ CHECK_WAITS_UNTIL = re.compile(r"check waits until (\d{4}-\d{2}-\d{2}T\d{2}:\d{2
 WINDOW_UNTIL = re.compile(r"veto window of #\d+ until (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)")
 NAMED_NUMBER = re.compile(r"#(\d+)")
 HELD_HEAD = re.compile(r"\Aproject #(\d+) held\Z")
-# A start record (spec 130, `domain.start_record`): the item a hold is on, the pull request of a stack's
+# A start record (spec 130, `domain.gate.start_record`): the item a hold is on, the pull request of a stack's
 # base, and the number of the issue the record is of
 HOLD_ITEM = re.compile(r"(?P<repo>[\w.-]+/[\w.-]+)#(?P<number>[1-9]\d*)")
 HOLD_PULL = re.compile(r"#(?P<number>[1-9]\d*)")
 START_NUMBER = re.compile(r"[1-9]\d*")
-# The watch's tiers 1 to 3 (spec 169, `domain.watch_tiers`): the run a workflow run's URL names, a version
+# The watch's tiers 1 to 3 (spec 169, `domain.gate.watch_tiers`): the run a workflow run's URL names, a version
 # tag (never a moving major one such as v0), a release's work branch, land.WORK_PREFIX and a version tag, a
 # commit as base_red.py prints it, and a pull request or an issue as a row lists it
 RUN_ID = re.compile(r"/actions/runs/(\d+)(?:/|$)")
@@ -201,10 +201,10 @@ def private_term(text: str) -> Pattern:
     return re.compile(rf"(?<!{_EDGE}){body}(?!{_EDGE})", re.IGNORECASE)
 
 
-# A goal's horizon (spec 105, `domain.goal`): a date in ASCII digits, or a release with an optional `v`
+# A goal's horizon (spec 105, `domain.items.goal`): a date in ASCII digits, or a release with an optional `v`
 HORIZON_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 HORIZON_RELEASE = re.compile(r"v?(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)")
-# A goal plan's lines (specs 028 and 097, `domain.goal_plan`): a Work item, the earlier items it
+# A goal plan's lines (specs 028 and 097, `domain.items.goal_plan`): a Work item, the earlier items it
 # names at its end, that end written another way, and the plan a goal's next plan follows
 _WORK_ID = rf"W-(?a:{NUMBER})"
 PLAN_ITEM = re.compile(rf"- (?P<id>{_WORK_ID}) (?P<kind>feature|fix|existing): (?P<text>\S.*)")
@@ -212,7 +212,7 @@ PLAN_AFTER = re.compile(rf"\(after (?P<ids>{_WORK_ID}(?:, {_WORK_ID})*)\)$")
 PLAN_AFTER_LIKE = re.compile(r"\(after\b[^()]*\)$")
 PLAN_FOLLOWS = re.compile(rf"Follows: #(?P<number>(?a:{NUMBER}))")
 
-# The commits and texts `review history` reads (spec 073, `domain.area_history`): a commit as `--before`
+# The commits and texts `review history` reads (spec 073, `domain.items.area_history`): a commit as `--before`
 # names it; git's revert message, and the line GitHub's Revert button writes in a pull request's body; the
 # pull request a squash or a merge commit's subject names; and one a revert's title names
 SHORT_OID = re.compile(r"[0-9a-f]{7,40}")

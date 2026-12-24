@@ -4,7 +4,7 @@ section 1), which imports each name back"""
 from dataclasses import dataclass
 
 from shipmill.domain import ShipmillError
-from shipmill.domain.drift import Series as Series
+from shipmill.domain.measures.drift import Series as Series
 from shipmill.policy.table import Table
 
 # [trends]'s defaults (spec 078)

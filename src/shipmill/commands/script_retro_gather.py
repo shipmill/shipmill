@@ -15,16 +15,25 @@ from shipmill import ops, policy
 from shipmill.commands import arguments
 from shipmill.commands.script_metrics import Counted
 from shipmill.commands.script_metrics import read as measures_of
-from shipmill.domain import decision_tally, review_tally
-from shipmill.domain.decision_tally import DecisionsReport, ZoneLevel
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.goal_rows import NO_DIRECTION, GoalsReport
-from shipmill.domain.goal_work import served, spec_goals
 from shipmill.domain.grammar import RepoName
-from shipmill.domain.measured import Window
-from shipmill.domain.retro_weeks import Change, PullWhy, Week, WeekReport, classify, compare, open_window, weeks
-from shipmill.domain.retro_weeks import window_before as before
-from shipmill.domain.review_tally import ReviewsReport
+from shipmill.domain.measures import decision_tally, review_tally
+from shipmill.domain.measures.decision_tally import DecisionsReport, ZoneLevel
+from shipmill.domain.measures.goal_rows import NO_DIRECTION, GoalsReport
+from shipmill.domain.measures.goal_work import served, spec_goals
+from shipmill.domain.measures.measured import Window
+from shipmill.domain.measures.retro_weeks import (
+    Change,
+    PullWhy,
+    Week,
+    WeekReport,
+    classify,
+    compare,
+    open_window,
+    weeks,
+)
+from shipmill.domain.measures.retro_weeks import window_before as before
+from shipmill.domain.measures.review_tally import ReviewsReport
 from shipmill.forge import permission, retro_reads
 from shipmill.forge.graphql_pages import Runner, gh_graphql
 from shipmill.forge.run_reads import Command
@@ -45,11 +54,11 @@ DAYS = 7
 
 MEASURED_IN = (
     "commands/script_metrics.py",
-    "domain/deciders.py",
+    "domain/measures/deciders.py",
     "domain/grammar.py",
-    "domain/measured.py",
-    "domain/measures.py",
-    "domain/plan_section.py",
+    "domain/measures/measured.py",
+    "domain/measures/weekly.py",
+    "domain/items/plan_section.py",
     "forge/graphql_pages.py",
     "forge/measure_reads.py",
 )

@@ -3,13 +3,13 @@ D-220 (7)). The graph prints as the trees of its edges from the root (D-213, D-2
 the graph's words as they are; `present` escapes each line's control characters as it prints it,
 as it escapes a field's text.
 
-The names of `items show --view`'s graph filters are `domain.graph_filter.ItemGraphFilter`, beside
+The names of `items show --view`'s graph filters are `domain.items.graph_filter.ItemGraphFilter`, beside
 `ItemGraph`, so "view" names one thing; this module declares none"""
 
 from shipmill.commands.items_show import ItemsShown, MembersShown
-from shipmill.domain.graph import EdgeType, ItemGraph, Node, Take
-from shipmill.domain.graph_filter import TreeStep, ahead, behind, members, walked
-from shipmill.domain.kind import Kind
+from shipmill.domain.items.graph import EdgeType, ItemGraph, Node, Take
+from shipmill.domain.items.graph_filter import TreeStep, ahead, behind, members, walked
+from shipmill.domain.items.kind import Kind
 from shipmill.domain.reference import ItemRef
 from shipmill.views.base import View
 

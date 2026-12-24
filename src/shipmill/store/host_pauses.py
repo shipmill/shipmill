@@ -3,9 +3,9 @@
 from collections.abc import Mapping
 from pathlib import Path
 
-from shipmill.domain.bucket import Bucket
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.host_pauses import PauseLine
+from shipmill.domain.gate.bucket import Bucket
+from shipmill.domain.gate.host_pauses import PauseLine
 from shipmill.store.gate_records import journal_moment, lines_of, malformed_line
 
 PAUSES = "pauses.jsonl"  # the host's pauses, a start and a lift line each (S-115-9)

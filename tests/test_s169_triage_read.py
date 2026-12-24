@@ -11,8 +11,8 @@ from typing import Any
 import pytest
 
 from shipmill import item_rules, model
-from shipmill.domain import closed_rules, triage_context, triage_patch, triage_rows, triage_text
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.items import closed_rules, triage_context, triage_patch, triage_rows, triage_text
 from shipmill.forge import triage_facts, triage_queries, triage_reads
 from shipmill.state import triage
 

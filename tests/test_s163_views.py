@@ -1,5 +1,5 @@
 """Spec 163 (D-214): `items show --view`, one pure function per question, from the item graph to
-a graph that spec 162's two formats print; `domain.graph_filter`'s since spec 166 build 4 (P-4).
+a graph that spec 162's two formats print; `domain.items.graph_filter`'s since spec 166 build 4 (P-4).
 The graphs here are built by hand, as section 1 says a test may"""
 
 import ast
@@ -12,8 +12,8 @@ import pytest
 
 from shipmill import present
 from shipmill.commands.items_show import FILTERS, shown
-from shipmill.domain import graph_filter
-from shipmill.domain.graph_filter import ItemGraphFilter as GraphView  # spec 166 build 4 renamed it (P-1)
+from shipmill.domain.items import graph_filter
+from shipmill.domain.items.graph_filter import ItemGraphFilter as GraphView  # spec 166 build 4 renamed it (P-1)
 from shipmill.item_cache import Cache
 from shipmill.model import Action, Answer, Because, Detail, Edge, EdgeType, Holder, ItemGraph, ItemRef, Kind, Node, Take
 
@@ -278,7 +278,7 @@ def test_s163_2_present_imports_nothing_that_reads() -> None:
         *(a.name for tree in trees for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names),
         *(n.module or "" for tree in trees for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)),
     }
-    # spec 166 build 11 (P-2): the filters are `domain.graph_filter`'s, and present imports no domain type
+    # spec 166 build 11 (P-2): the filters are `domain.items.graph_filter`'s, and present imports no domain type
     assert imported <= {
         "dataclasses",
         "json",

@@ -30,6 +30,10 @@ LIFTED = (
     "thread_marks",
     "verdicts",
 )
+AREA = {
+    name: "items" if name in ("command_marks", "item_marks", "plan_rule", "readings") else "marks" for name in LIFTED
+}
+"""Each lifted module's area of `domain` (spec 170 section 1)"""
 RECORDS_AND_SHOWS = {
     "LIMIT",
     "_BOUND",
@@ -109,21 +113,26 @@ def test_s169_37_the_reader_is_the_domains_and_imported_back(name: str) -> None:
     """S-169-37: every public name the module declares in `domain` is the old module's as the same
     object, and the module imports nothing of shipmill's outside `domain`, through no `ALLOWED`
     entry"""
-    old, new = importlib.import_module(f"shipmill.{name}"), importlib.import_module(f"shipmill.domain.{name}")
-    names = {one for one in declared(f"domain/{name}.py") if one.isidentifier() and not one.startswith("_")}
+    old = importlib.import_module(f"shipmill.{name}")
+    new = importlib.import_module(f"shipmill.domain.{AREA[name]}.{name}")
+    names = {
+        one for one in declared(f"domain/{AREA[name]}/{name}.py") if one.isidentifier() and not one.startswith("_")
+    }
     assert names and not names & RECORDS_AND_SHOWS
     for one in names:
         assert getattr(old, one) is getattr(new, one), one
-    ours = {i.target for i in imports(SRC, SRC / "domain" / f"{name}.py") if under(i.target, ("shipmill",))}
+    ours = {
+        i.target for i in imports(SRC, SRC / "domain" / AREA[name] / f"{name}.py") if under(i.target, ("shipmill",))
+    }
     assert ours and all(under(target, ("shipmill.domain",)) for target in ours), ours
-    assert f"shipmill.domain.{name}" not in {module for module, *_ in ALLOWED}
+    assert f"shipmill.domain.{AREA[name]}.{name}" not in {module for module, *_ in ALLOWED}
 
 
 @pytest.mark.parametrize("name", sorted(READS))
 @pytest.mark.parametrize("body", BROKEN)
 def test_s169_37_a_broken_text_says_nothing(name: str, body: str) -> None:
     """S-169-37: a broken marker is none of a reader's, by the reader's old name and its new one"""
-    for where in ("shipmill", "shipmill.domain"):
+    for where in ("shipmill", f"shipmill.domain.{AREA[name]}"):
         assert READS[name](importlib.import_module(f"{where}.{name}"), body)
 
 
@@ -140,12 +149,12 @@ def test_s169_37_each_reader_imports_alone(name: str) -> None:
     """S-169-37: the moved module loads first in a fresh process, with no import cycle and with none
     of the old tree behind it"""
     code = (
-        f"import json, sys, shipmill.domain.{name}; "
+        f"import json, sys, shipmill.domain.{AREA[name]}.{name}; "
         "print(json.dumps(sorted(m for m in sys.modules if m.startswith('shipmill.'))))"
     )
     ran = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
     loaded = json.loads(ran.stdout)
-    assert f"shipmill.domain.{name}" in loaded
+    assert f"shipmill.domain.{AREA[name]}.{name}" in loaded
     assert [module for module in loaded if not under(module, ("shipmill.domain",))] == []
 
 

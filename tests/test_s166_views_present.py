@@ -18,9 +18,9 @@ import pytest
 
 from shipmill import ops, present, progress, views
 from shipmill.commands.items_show import ItemsShown, MembersShown, shown
-from shipmill.domain import graph_filter
-from shipmill.domain.graph import Action, Answer, Because, Take
-from shipmill.domain.holder import Holder
+from shipmill.domain.items import graph_filter
+from shipmill.domain.items.graph import Action, Answer, Because, Take
+from shipmill.domain.items.holder import Holder
 from shipmill.domain.reference import ItemRef
 from shipmill.ops import Code, Done
 from shipmill.ops.result import Failure, refused
@@ -85,7 +85,7 @@ def test_s166_1_present_exports_what_old_code_imported_from_present_py() -> None
     """S-166-1: the package exports each generic name the old tree imported from `present.py`
     before 4.0 (`cli.py`: `chosen`, `render`, `plain`; `Format`, `json_of`, `shown`, `escaped`
     and `key_of` beside them), as `present.py` defined them; the names spec 166 section 9 takes
-    out of `present` are each at their new place: the filters in `domain.graph_filter` (P-4), the
+    out of `present` are each at their new place: the filters in `domain.items.graph_filter` (P-4), the
     graph's text in `views` (P-3), the still-open list in `progress` (P-5)"""
     for name in ("Format", "chosen", "render", "plain", "json_of", "key_of", "shown", "escaped", "Result"):
         assert getattr(present, name).__module__.startswith("shipmill.present"), name
@@ -135,7 +135,7 @@ def test_s166_30_a_result_type_with_no_view_fails() -> None:
 
 def test_s166_30_views_declares_no_graph_filter_names() -> None:
     """S-166-30 (P-1): the graph's view declares and imports none of `items show --view`'s filter
-    names; they are `domain.graph_filter.ItemGraphFilter`'s"""
+    names; they are `domain.items.graph_filter.ItemGraphFilter`'s"""
     assert not hasattr(graph_view, "GraphView") and not hasattr(graph_view, "ItemGraphFilter")
     path = SRC / "views" / "items_show.py"
     text = path.read_text(encoding="utf-8")

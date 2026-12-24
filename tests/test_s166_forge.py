@@ -1,7 +1,7 @@
 """Spec 166 section 8, build 8 (#3274): `forge/` holds GitHub's reads, `GitHubReads` and
 `GitHubDirection` (`forge.reads`), the list read (`forge.item_list`) and the facts' extraction
 (`forge.item_facts`), lifted from `item_cache.py`, `item_list.py` and `item_facts.py`; the
-listing's types are `domain.listing`'s, which `store` reads too. Each old module imports the
+listing's types are `domain.items.listing`'s, which `store` reads too. Each old module imports the
 moved names back"""
 
 import ast
@@ -9,7 +9,7 @@ import inspect
 from pathlib import Path
 
 from shipmill import item_cache, item_facts, item_list, label_registry
-from shipmill.domain import label, listing
+from shipmill.domain.items import label, listing
 from shipmill.forge import item_facts as forge_facts
 from shipmill.forge import item_list as forge_list
 from shipmill.forge import reads
@@ -50,22 +50,22 @@ def test_s166_24_item_list_and_item_facts_are_in_forge() -> None:
 
 
 def test_s166_24_the_listing_is_the_domains() -> None:
-    """S-166-24, S-166-22: the listing's types are `domain.listing`'s, which the list read makes
+    """S-166-24, S-166-22: the listing's types are `domain.items.listing`'s, which the list read makes
     and `store` keeps without either importing the other; the old module imports them back"""
     for name in ("Listing", "Listed", "Blocker", "Source"):
         assert getattr(item_list, name) is getattr(listing, name) is getattr(forge_list, name), name
-        assert getattr(listing, name).__module__ == "shipmill.domain.listing", name
+        assert getattr(listing, name).__module__ == "shipmill.domain.items.listing", name
     stored = {
         imp.target
         for path in sorted((SRC / "store").rglob("*.py"))
         for imp in imports(SRC, path)
-        if under(imp.target, ("shipmill.domain.listing", "shipmill.item_list", "shipmill.forge"))
+        if under(imp.target, ("shipmill.domain.items.listing", "shipmill.item_list", "shipmill.forge"))
     }
-    assert stored == {"shipmill.domain.listing"}
+    assert stored == {"shipmill.domain.items.listing"}
 
 
 def test_s166_24_the_label_names_the_listing_reads_are_the_domains() -> None:
-    """The `needs-decision`, `human` and `role:` names are `domain.label`'s, and the registry's
+    """The `needs-decision`, `human` and `role:` names are `domain.items.label`'s, and the registry's
     are the same objects"""
     for name in ("NEEDS_DECISION", "HUMAN", "ROLE", "TEXT_WAIT"):
         assert getattr(label_registry, name) is getattr(label, name), name

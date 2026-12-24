@@ -14,7 +14,7 @@ from types import ModuleType
 import pytest
 
 from shipmill import answer, asking, decision_label, pool, triage_states, walk
-from shipmill.domain import item_rules
+from shipmill.domain.items import item_rules
 from shipmill.state import triage as package
 
 from . import source_tree

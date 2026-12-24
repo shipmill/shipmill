@@ -3,7 +3,7 @@ as its goal, revision and Work items, and each marked text opens with the pair p
 
 from shipmill import item_marks, plan_marks
 from shipmill.agent_marker import stripped
-from shipmill.domain import goal_plan
+from shipmill.domain.items import goal_plan
 from shipmill.model import ItemRef
 from shipmill.state import intake
 

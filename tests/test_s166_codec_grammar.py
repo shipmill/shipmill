@@ -1,7 +1,7 @@
-"""Spec 166 build 2 (#3268): `domain.codec` and `domain.grammar`. The marker registry and its codec
+"""Spec 166 build 2 (#3268): `domain.marks.codec` and `domain.grammar`. The marker registry and its codec
 are one `domain` module (M-3), the patterns of `model.py` and `RepoName` are `domain.grammar`'s
 (M-2, R-7), `config_marks`' kinds sit beside the codec (R-8), the claim message's grammar is
-`domain.claim`'s (C-8), and the codec's private parse signal is `_Broken` (O-13). The old modules
+`domain.gate.claim`'s (C-8), and the codec's private parse signal is `_Broken` (O-13). The old modules
 import each moved name back, as the same object"""
 
 import ast
@@ -17,8 +17,10 @@ from shipmill import (
     marker_text,
     model,
 )
-from shipmill.domain import claim, codec, grammar
-from shipmill.domain import config_marks as domain_config_marks
+from shipmill.domain import grammar
+from shipmill.domain.gate import claim
+from shipmill.domain.marks import codec
+from shipmill.domain.marks import config_marks as domain_config_marks
 from shipmill.errors import ReleaseError
 
 from .test_v2_imports import SRC, imports, under, v2_files
@@ -40,17 +42,17 @@ def re_users() -> set[str]:
 
 def test_s166_9_only_the_grammar_the_codec_and_the_claim_read_text_in_domain() -> None:
     """S-166-9 (M-2, M-3): `re` is imported in `domain` only by `domain.grammar` (refs, ids,
-    logins, SHAs, stamps, dates, owner/name), `domain.codec` (the keys' value shapes and the
-    visible lines' templates), `domain.claim` (the claim message, C-8), since build 4
-    `domain.version` (version strings, spec 166 section 3) and, since spec 169 (D-224),
-    `domain.closing` (closing keywords) and `domain.plan_section` (a body's `## Plan`)"""
+    logins, SHAs, stamps, dates, owner/name), `domain.marks.codec` (the keys' value shapes and the
+    visible lines' templates), `domain.gate.claim` (the claim message, C-8), since build 4
+    `domain.release.version` (version strings, spec 166 section 3) and, since spec 169 (D-224),
+    `domain.items.closing` (closing keywords) and `domain.items.plan_section` (a body's `## Plan`)"""
     assert re_users() == {
         "shipmill.domain.grammar",
-        "shipmill.domain.codec",
-        "shipmill.domain.claim",
-        "shipmill.domain.version",
-        "shipmill.domain.closing",
-        "shipmill.domain.plan_section",
+        "shipmill.domain.marks.codec",
+        "shipmill.domain.gate.claim",
+        "shipmill.domain.release.version",
+        "shipmill.domain.items.closing",
+        "shipmill.domain.items.plan_section",
     }
 
 
@@ -93,7 +95,7 @@ def test_s166_9_repo_name_is_the_grammars() -> None:
 
 def test_s166_9_the_codec_holds_the_registry_its_shapes_and_templates() -> None:
     """S-166-9 (M-3): `MARKS`, the keys' value shapes and the templates' grammar are
-    `domain.codec`'s, with `parse` and `render`; `model` and `marker_text` import them back"""
+    `domain.marks.codec`'s, with `parse` and `render`; `model` and `marker_text` import them back"""
     assert {"MARKS", "_TOKEN_SHAPES", "_TEMPLATE_PART", "_TEMPLATE_KEY", "parse", "render"} <= set(vars(codec))
     for name in ("MARKS", "Marker", "Malformed", "MarkSpot", "MarkKey", "MarkKind", "Token", "KeyType"):
         assert getattr(model, name) is getattr(codec, name), name
@@ -137,7 +139,7 @@ def test_s166_9_a_key_refuses_a_value_off_the_grammar(type: codec.KeyType, text:
 
 def test_s166_11_config_marks_kinds_are_domains() -> None:
     """S-166-11 (R-8): the `upgrade`, `direction` and `permission` kinds' readers and writers are
-    `domain.config_marks`', beside the codec, and `config_marks` imports each back"""
+    `domain.marks.config_marks`', beside the codec, and `config_marks` imports each back"""
     for name in ("KINDS", "UpgradeMark", "PermissionMark", "upgrade", "upgrade_pair", "direction", "permission"):
         assert getattr(config_marks, name) is getattr(domain_config_marks, name), name
     assert set(domain_config_marks.KINDS) <= set(codec.MARKS)
@@ -147,7 +149,7 @@ def test_s166_11_config_marks_kinds_are_domains() -> None:
 
 
 def test_s166_11_the_claim_messages_grammar_is_domains() -> None:
-    """S-166-11 (C-8): the claim message's grammar and the claim's types are `domain.claim`'s;
+    """S-166-11 (C-8): the claim message's grammar and the claim's types are `domain.gate.claim`'s;
     `claim_lease` and `claims` import them back, and a message reads as before"""
     for name in ("Claim", "ClaimNumber", "Holder", "Until", "PREFIX", "CLAIM_MINUTES", "MINUTES_MIN", "MINUTES_MAX"):
         assert getattr(claim_lease, name) is getattr(claim, name), name
@@ -163,7 +165,7 @@ def test_s166_11_the_codecs_parse_signal_is_not_named_refused() -> None:
     """S-166-11 (O-13): the codec's private parse signal is `_Broken`, and a broken line still
     reads as a `Malformed` naming why"""
     assert "_Refused" not in vars(codec) and "_Broken" in vars(codec)
-    for path in (SRC / "domain" / "codec.py", SRC / "marker_text.py"):
+    for path in (SRC / "domain" / "marks" / "codec.py", SRC / "marker_text.py"):
         classes = {n.name for n in ast.walk(ast.parse(path.read_text(encoding="utf-8"))) if isinstance(n, ast.ClassDef)}
         assert "_Refused" not in classes, path
     text = "Waits on #12.\n<!-- shipmill:waits-on  item=#12 -->\n\nWritten by shipmill.\n<!-- shipmill:agent -->"

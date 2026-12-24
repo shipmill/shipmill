@@ -17,7 +17,7 @@ import pytest
 from shipmill import cli, item_marks, plan_marks, question_family, readings
 from shipmill.agent_marker import marked
 from shipmill.commands import script_plans
-from shipmill.domain import goal_plan
+from shipmill.domain.items import goal_plan
 from shipmill.errors import ReleaseError
 from shipmill.forge.goal_plan import filed_plan
 from shipmill.model import ItemRef, Marker

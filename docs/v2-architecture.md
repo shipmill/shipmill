@@ -63,13 +63,20 @@ no rename.
 
 ```
 src/shipmill/
-  domain/      the model: concepts, rules, derivation, the marker registry and codec
+  domain/      the model: concepts, rules, derivation, the marker registry and codec (spec 170)
+    errors.py, grammar.py, reference.py, author.py, leaks.py    the base, what every area names
+    marks/     the marks and their codec
+    items/     the item and its rules
+    gate/      the gate's records and history, the watch's rows and tiers
+    measures/  the measures, the weekly ones, the drift series and the retro's counts
+    release/   versions and lanes
   ops/         the operations: typed input, every rule checked before the first write, Done or Refused
   policy/      .github/shipmill.toml read once into typed settings; never written by code that acts
   forge/       the one gh path, the call ledger, GitHub's reads and writes (an adapter)
   store/       the item cache and the verdict store over SQLite (an adapter)
   reconcile/   the gate's tick, the release planner, operate
   commands/    one module per command: arguments in, a typed result out
+    _<owner>/  a helper package: the pure logic of the command or family its owner names (spec 170)
   views/       the output model: one module per command, one View(model, text=(...)) per result type (D-224)
   present/     the generic renderer: JSON, text, NDJSON; knows no field, computes nothing
   cli.py       the old CLI; commands/entry.py is the entry: it runs a moved command, and hands any other to cli.run (D-224)
@@ -105,6 +112,33 @@ Foundation's inventory doesn't list. Its central function is spec 158's `derive`
 set of items, the gate's own state and the time in; each item's reading (holder, state, chain,
 next step) out. Every reader derives with it, so two readers of the same facts can't disagree
 (D-191).
+
+### The base, the five areas and helper packages (spec 170, D-226)
+
+`domain/` keeps at its top level only its `__init__.py` and the base: `errors`, `grammar`,
+`reference`, `author` and `leaks`, what every area names. Every other module is in one of five
+areas, each a subpackage one level deep whose `__init__.py` is its docstring alone, so a name is
+imported from its module:
+
+| Area | What it holds | May import beside itself and the base |
+|---|---|---|
+| `domain/marks/` | the marks and their codec (`domain.marks.codec`, which `marker_text.py` re-exports) | nothing |
+| `domain/items/` | the item and its rules: facts, the read path, vocabulary, derived state, rules, goals, the graph, a changed file's history for its reviewer | `marks` |
+| `domain/gate/` | the gate's records and history, claims, the start record, the watch's rows and tiers | `items`, `release` |
+| `domain/measures/` | what the measures read of a repo, the weekly measures (`weekly`), who decided, the drift series, what the weekly retro counts | `marks`, `items` |
+| `domain/release/` | versions and lanes, and later changelog and environment | nothing |
+
+A base module imports the base alone, and `domain/__init__.py`, which exports `Clause`,
+`ShipmillError`, `Hub`, `RepoReads`, `ItemSource` and `VerdictStore`, may import any area. The
+import test holds the table as `BASE`, `AREAS` and `AREA_MAY_IMPORT`; a row grows only in a pull
+request that says why, and a row's area no import uses fails. A new `domain` module goes in its
+area by this table.
+
+A command's pure logic that no other command family sees goes to a helper package beside the
+commands, `commands/_<owner>/`, where the owner is a command's module name or its first words
+(`commands/_history/`, `commands/_evals/`). `commands.MOVED` reads no helper; only its owners
+import a helper; a helper imports `domain`, `policy` and its own package alone and keeps
+`domain`'s bans. Logic two command families need is the model's and goes to `domain` (D-195).
 
 ### Marker grammar (spec 160, D-197 to D-199)
 

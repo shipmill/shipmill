@@ -11,9 +11,9 @@ import pytest
 from shipmill import answer, question_family
 from shipmill.agent_marker import marked
 from shipmill.answer import Comment, Item, Kind, Request
-from shipmill.domain import thread_answers
-from shipmill.domain.decision_tally import Talk, tally
-from shipmill.domain.retro_weeks import weeks
+from shipmill.domain.measures import thread_answers
+from shipmill.domain.measures.decision_tally import Talk, tally
+from shipmill.domain.measures.retro_weeks import weeks
 from shipmill.model import CommentRef, Labels
 from shipmill.model import Kind as ItemKind
 

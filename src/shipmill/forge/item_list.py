@@ -13,7 +13,7 @@ the items their records name, each in one query per 100 (S-126-10, S-126-11).
 The walk reads this module too, so it imports neither the walk nor the gate.
 
 Spec 166 (S-1, build 8) lifted it into `forge/` as it was; `item_list.py` imports each name back.
-The listing's types (`Listing`, `Listed`, `Blocker`, `Source`) are `domain.listing`'s, which
+The listing's types (`Listing`, `Listed`, `Blocker`, `Source`) are `domain.items.listing`'s, which
 `store` keeps and serves too, and pool's reference and fence patterns stay in `item_list.py`.
 """
 
@@ -26,13 +26,13 @@ from typing import Any
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import SHA
-from shipmill.domain.item import Rollup
-from shipmill.domain.kind import Kind
-from shipmill.domain.label import TEXT_WAIT as TEXT_WAIT  # spec 126: a record of a wait no relation holds
-from shipmill.domain.label import Labels
-from shipmill.domain.listing import DECISION_LABEL as DECISION_LABEL
-from shipmill.domain.listing import Blocker, Listed, Listing, Source
-from shipmill.domain.verdict import BaseHead
+from shipmill.domain.items.item import Rollup
+from shipmill.domain.items.kind import Kind
+from shipmill.domain.items.label import TEXT_WAIT as TEXT_WAIT  # spec 126: a record of a wait no relation holds
+from shipmill.domain.items.label import Labels
+from shipmill.domain.items.listing import DECISION_LABEL as DECISION_LABEL
+from shipmill.domain.items.listing import Blocker, Listed, Listing, Source
+from shipmill.domain.items.verdict import BaseHead
 from shipmill.forge import gh_call, item_facts
 
 PAGE = 100  # items of each kind a page asks for, and the items a body or state query reads

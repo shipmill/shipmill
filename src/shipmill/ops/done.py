@@ -5,8 +5,8 @@ result type declares the fields it prints and wraps its `Done` (4.2); until then
 
 from dataclasses import dataclass
 
-from shipmill.domain.change import CHANGES, Change
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.items.change import CHANGES, Change
 from shipmill.domain.reference import ItemRef
 
 

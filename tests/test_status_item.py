@@ -10,7 +10,7 @@ from types import ModuleType
 
 import pytest
 
-from shipmill.domain import triage_rows
+from shipmill.domain.items import triage_rows
 from shipmill.errors import ReleaseError
 from shipmill.state import triage as triage_names
 from shipmill.status import TRIAGE_VERDICTS, Issue, parse_issues, report

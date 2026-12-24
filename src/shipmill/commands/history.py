@@ -17,10 +17,10 @@ from shipmill import ops
 from shipmill.commands import arguments
 from shipmill.commands._history.chart import Gate, Window, svg
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.gate_history import AtOnce, Entry, TimedWait, entry_of, history, waits_report
-from shipmill.domain.gate_records import SessionEnd, TickLine
+from shipmill.domain.gate.gate_history import AtOnce, Entry, TimedWait, entry_of, history, waits_report
+from shipmill.domain.gate.gate_records import SessionEnd, TickLine
+from shipmill.domain.gate.host_pauses import PauseLine, held_pauses, pause_spans
 from shipmill.domain.grammar import DATE, SPAN
-from shipmill.domain.host_pauses import PauseLine, held_pauses, pause_spans
 from shipmill.store.files import state_folder
 from shipmill.store.gate_records import SESSIONS_JOURNAL, TICKS, load_sessions, load_ticks
 from shipmill.store.gates import Loaded, gate_job, job_loaded, job_repos, origin_repo

@@ -11,7 +11,7 @@ from pathlib import Path
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import FULL_OID
-from shipmill.domain.measured import timestamp
+from shipmill.domain.measures.measured import timestamp
 from shipmill.policy.direction import OutsideRepo
 
 type Git = Callable[[Path, Sequence[str]], subprocess.CompletedProcess[str]]

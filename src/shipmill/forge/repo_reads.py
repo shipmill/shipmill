@@ -14,9 +14,10 @@ from collections.abc import Callable, Sequence
 from typing import Any
 from urllib.parse import quote
 
-from shipmill.domain import label_registry, question_family
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.repo_reads import DECIDED_WINDOW, Answer
+from shipmill.domain.items import label_registry
+from shipmill.domain.items.repo_reads import DECIDED_WINDOW, Answer
+from shipmill.domain.marks import question_family
 from shipmill.forge.graphql_pages import (
     ResourceLimitsExceeded,
     Runner,
