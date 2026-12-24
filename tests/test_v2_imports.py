@@ -182,7 +182,7 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         "shipmill.state.triage",
         ("LiveWork", "roles_table"),
         "the reads that tell accepted work (spec 165) and the roles as the triage rules take them, imported inside the"
-        " function that sets the rules. Removed when `state triage` moves, spec 169's slice 7",
+        " function that sets the rules. Removed when `state triage` moves, spec 169's slice 8",
     ),
     (
         "shipmill.commands.items_show",
