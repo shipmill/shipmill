@@ -60,8 +60,7 @@ from shipmill.domain.gate.gate_records import (
 )
 from shipmill.domain.gate.gate_records import HOLDS_ON_MAINTAINER as MAINTAINER_PART
 from shipmill.domain.gate.start_record import parse_start
-from shipmill.domain.gate.triage_line import TriageIssue as Issue
-from shipmill.domain.gate.triage_line import kept_of
+from shipmill.domain.gate.triage_line import TriageIssue, kept_of
 from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.domain.grammar import LOGIN, RepoName
 from shipmill.domain.items import label as label_names
@@ -98,6 +97,7 @@ type Runner = gh_call.Execute
 """A command's run, as gh_call runs it: a test's stand-in, else the real one"""
 
 Row = WatchRow  # the watch's row (spec 166 Part 5 step 7): status reads it in this process, never a line
+Issue = TriageIssue  # the triage line, under status's old name for it (#3178)
 NO_GITHUB_FIX = re.compile(NO_GITHUB_SHAPE)
 
 # the gate log's decision lines (QUIET, LAUNCH, ...), and the lines a failed tick leaves:

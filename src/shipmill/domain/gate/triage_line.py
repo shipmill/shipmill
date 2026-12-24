@@ -16,11 +16,12 @@ from shipmill.domain.reference import ItemRef
 
 @dataclass(frozen=True, slots=True)
 class TriageIssue:
-    """One issue as triage reads it (`status.Issue`, a name `watch_facts.Issue` holds in this area); note is its note, such as the pull requests that cover it
-    (`#409:open`) or what a blocked issue waits on (`owner/repo#5:open`); assignees the logins a
-    WITH_PERSON issue waits on (spec 017), empty for any other; teams the @org/team entries its
-    roles resolve to (spec 036), which may stand without assignees; closed a closed issue's
-    VETOED line (`"closed": true`, spec 030)"""
+    """One issue as triage reads it, `status.Issue` (`watch_facts.Issue` holds that name in this
+    area, S-170-9); note is its note, such as the pull requests that cover it (`#409:open`) or
+    what a blocked issue waits on (`owner/repo#5:open`); assignees the logins a WITH_PERSON issue
+    waits on (spec 017), empty for any other; teams the @org/team entries its roles resolve to
+    (spec 036), which may stand without assignees; closed a closed issue's VETOED line
+    (`"closed": true`, spec 030)"""
 
     number: int
     state: str
@@ -67,6 +68,6 @@ def kept_of(state: str, verdict: str | None, proposal: bool, note: str) -> str |
         starts.append(at + len(after))
         at = note.find(after, at + 1)
     for start in starts:
-        if note[start:start + 1] and not note[start].isspace():
+        if note[start : start + 1] and not note[start].isspace():
             return note[start:]
     return None
