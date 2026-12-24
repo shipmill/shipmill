@@ -32,6 +32,7 @@ LIFTED = [
         ("domain/items", "closed_rules.py"),
         ("forge", "triage_*.py"),
         ("commands", "state_intake.py"),
+        ("commands", "state_triage.py"),
         ("domain/items", "intake_*.py"),
         ("domain/items", "plan_answers.py"),
         ("domain/items", "plan_rows.py"),

@@ -25,7 +25,7 @@ What changes is which configs are read (S-169-29):
 | A required key missing (`name`, or a releasing config's `[changelog]`), or a bad value in a section the tier doesn't use | read past | refused, exit 2 | `tests/test_s169_watch_tiers.py::test_s169_29_a_config_policy_load_refuses_ends_the_read_with_exit_2` |
 | A config that isn't UTF-8 | a traceback | refused, exit 2 | `tests/test_s169_watch_tiers.py::test_s169_29_a_config_that_is_not_utf_8_is_refused` |
 
-Tiers 4 to 7, the sweep and the full report read the config as before, until slice 19
+Tiers 4 to 7, the sweep and the full report read it the same way since slice 19 (`state_watch.md`)
 
 ## Lost fixes
 
