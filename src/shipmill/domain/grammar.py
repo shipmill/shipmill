@@ -147,6 +147,16 @@ PARAGRAPH_BREAK = re.compile(r"\n(?:[ \t]*\n)+")
 # A `Files:` line of a verdict (spec 085), and a path it or a plan names in backticks
 FILES_LINE = re.compile(r"^[ \t]*(?:[-*+][ \t]+)?Files:(?P<paths>.*)$")
 BACKTICKED = re.compile(r"`([^`]+)`")
+# The weekly retro's texts (specs 027, 030 and 058): a comment's id at the end of its url, the line
+# GitHub's Revert button writes in a revert's body, the quality bar's ids in a plan's `Serves:`, and
+# a spec's file name, its `serves:` line and an item of its `## Issues`
+COMMENT_URL = re.compile(r"#issuecomment-([1-9][0-9]*)$")
+REVERTS = re.compile(r"^\s*Reverts (?:([\w.-]+/[\w.-]+))?#([1-9][0-9]*)\s*$")
+QUALITY_ID = re.compile(r"Q-[1-9][0-9]*")
+QUALITY_IDS = re.compile(r"quality bar \(([^()]*)\)")
+SPEC_NAMED = re.compile(r"^\d{3,}-[a-z0-9]+(?:-[a-z0-9]+)*\.md$")
+SPEC_SERVES = re.compile(r"^serves:(.*)$")
+SPEC_ISSUE = re.compile(r"^- (?:([\w.-]+/[\w.-]+))?#(\d+)\b")
 # The leak check's (spec 081, `domain.leaks`): a dotenv line, a URL's password, each known token
 # format with the name a finding gives it, a run long enough to look random, and one of hex alone
 DOTENV_LINE = re.compile(r"(?:export\s+)?([A-Za-z_][A-Za-z0-9_.-]*)\s*=\s*(.*)")

@@ -13,9 +13,11 @@ from shipmill import question_family as qf
 from shipmill.agent_marker import marked
 from shipmill.answer import Comment, Item, Kind, Request
 from shipmill.decision_label import _triage
+from shipmill.domain import thread_answers
+from shipmill.domain.decision_tally import Talk, tally
+from shipmill.domain.retro_weeks import weeks
 from shipmill.model import Kind as ItemKind
 from shipmill.model import Labels, Marker
-from shipmill.scripts import retro as rt
 
 from . import questions, source_tree
 from .test_plans import POSTED as PLAN
@@ -200,13 +202,16 @@ def test_s160_24_pr_gates_answer_and_refusal_come_from_the_relay_marker(
     pg = load_pr_gate()
     bots = frozenset({BOT})
     reply = {"author": {"login": BOT}, "body": marked(qf.relay_pair(REPO, by="amy", **relay) + "\n\n1. Land it")}
-    said = pg.retro().relayed_answer(reply, bots, {"amy"})
+    said = thread_answers.relayed_answer(reply, bots, {"amy"})
     assert (said or None) == answer_
     assert pg.retro().relay_refused(reply, bots) == refusal
     assert pg.takes_recommended_reply(said or "") is (answer_ == "1")
     # a legacy relay is prose no reader reads: no answer, no refusal
     legacy = {"author": {"login": BOT}, "body": marked("Decision by `@amy`, relayed by Claude Code\n\n1. Land it")}
-    assert (pg.retro().relayed_answer(legacy, bots, {"amy"}), pg.retro().relay_refused(legacy, bots)) == (None, None)
+    assert (thread_answers.relayed_answer(legacy, bots, {"amy"}), pg.retro().relay_refused(legacy, bots)) == (
+        None,
+        None,
+    )
 
 
 def _calls(tree: ast.AST, name: str) -> list[int]:
@@ -289,16 +294,17 @@ def test_s160_32_the_retros_counts_take_a_relays_option() -> None:
         return marked(f"{qf.pair(qf.QUESTION_KIND, zone='scope', to='amy', **extra)}\n@amy Decision needed: x")
 
     threads = [
-        {"kind": "issue", "number": 1, "comments": [_bot(asked(), 0, 1), _bot(_relay(question="1", option=1), 1, 2)]},
-        {"kind": "issue", "number": 2, "comments": [_bot(asked(), 0, 3), _bot(_relay(question="3", option=2), 1, 4)]},
-        {"kind": "issue", "number": 3, "comments": [_bot(asked(), 0, 5), _bot(_relay(question="5", own=True), 1, 6)]},
-        {"kind": "issue", "number": 4, "comments": [_bot(asked("recommended"), 0, 7)]},
-        {"kind": "issue", "number": 5, "comments": [_bot(asked(), 0, 8)]},  # unanswered
+        Talk("issue", 1, [_bot(asked(), 0, 1), _bot(_relay(question="1", option=1), 1, 2)]),
+        Talk("issue", 2, [_bot(asked(), 0, 3), _bot(_relay(question="3", option=2), 1, 4)]),
+        Talk("issue", 3, [_bot(asked(), 0, 5), _bot(_relay(question="5", own=True), 1, 6)]),
+        Talk("issue", 4, [_bot(asked("recommended"), 0, 7)]),
+        Talk("issue", 5, [_bot(asked(), 0, 8)]),  # unanswered
     ]
     end = dt.datetime(2026, 10, 4, tzinfo=dt.UTC)
-    row = rt.decision_counts(threads, rt.weeks(end, 7, 1), ["scope"], frozenset({BOT}), MAINTAINERS).counts[0]
+    [zones] = tally(threads, weeks(end, 7, 1), ["scope"], frozenset({BOT}), MAINTAINERS).zones
+    row = zones["scope"].asked
     # option 1 and the stated answer=recommended take the recommended option; 4 of 5 are answered
-    assert (row["scope"]["asks"], row["scope"]["answered"], row["scope"]["recommended"]) == (5, 4, 2)
+    assert (row.asks, row.answered, row.recommended) == (5, 4, 2)
 
 
 # proves: S-160-32

@@ -152,7 +152,7 @@ Writes to an item:
 | `github-pr-triage/pr_gate.Gate` | `number`, `state`, `mergeable`, `base`, `head`, `checks`, `draft`, `own`, `files`, `questions`, `parked` | `pr_gate.py` | `pr_gate.py` |
 | `github-pr-triage/pr_gate.PullCommit` | `sha`, `sessions` (lowercase), `parents` | `pr_gate.py` | `pr_gate.py` |
 | `github-pr-triage/base_red.Candidate` | `sha`, `pull`, `merged_by` of a merge that may have turned the base red | `base_red.py` | `base_red.py`, `watch_state.py` (its JSON) |
-| `github-ship-watch/retro.Pull` | `number`, `title`, `url`, `why` | `retro.py` | `retro.py` |
+| `domain.retro_weeks.PullWhy` | `number`, `title`, `url`, `why` of a refused or reworked pull request | `script retro gather` | `script retro gather` |
 | `model.MergeState`, `model.PullState`, `model.PullLink` | a pull request's `mergeStateStatus`, its `state` (`OPEN`, `CLOSED`, `MERGED`), and how it names the issue it links (`WHOLE`, `PART`, #2920) | `item_cache`, `item_facts` | `item_cache`, `item_facts`, `item_rules` |
 | `model.LinkedPull` | one pull request an issue's timeline links: `number`, `state: PullState`, `link`, `spec`, `author`, `draft`, `labels`, `merged_at`, `closed_at` (#2920) | `item_cache`, `item_facts` | `item_cache`, `item_facts` |
 | `item_rules.Pulls` | what the state rule reads of an issue's pull requests: `linked`, `reverts`, `specs`, `drafts`, `own_drafts`, `merged` (#2920) | `item_rules` | `state/triage` |
@@ -956,7 +956,7 @@ from the package; #2645 moves the state scripts' logic into the package:
 | `github-ship-watch/gh_call.py` | Adapter | the one way every script runs `gh` (D-174); its logic is `src/shipmill/forge/gh_call.py` since spec 166 (`src/shipmill/scripts/gh_call.py` from spec 148), the script a guard and a shim |
 | `github-ship-watch/metrics.py` | Adapter | a report: DORA and factory measures; it runs `script metrics`, `commands/script_metrics.py` since spec 169, over `domain/measures.py` and `forge/measure_reads.py` |
 | `github-ship-watch/precheck.py` | Reconciler | the tick's conditional reads that tell whether anything moved (spec 103); its logic is `src/shipmill/scripts/precheck.py` since spec 148, the script a guard and a shim |
-| `github-ship-watch/retro.py` | Adapter | a report: the weekly retro; its logic is `src/shipmill/scripts/retro.py` since spec 148, the script a guard and a shim |
+| `github-ship-watch/retro.py` | Adapter | a report: the weekly retro's findings, proposal and dedupe; its logic is `src/shipmill/scripts/retro.py` since spec 148, the script a guard and a shim. Its gather is `commands/script_retro_gather.py` since spec 169, over `domain/decision_tally.py`, `domain/goal_work.py`, `domain/review_tally.py`, `policy/goal_report.py` and `forge/retro_reads.py`; `goals report` runs the same read |
 | `github-ship-watch/trends.py` | Adapter | a report: CI and review drift (spec 078); it runs `script trends`, `commands/script_trends.py` since spec 169, over `domain/drift.py` and `forge/run_reads.py` |
 | `github-ship-watch/watch_state.py` | Model | what a repo's pipeline still owes, as rows the gate reads; #2645; its logic is `src/shipmill/state/watch.py` since spec 148, the script a guard and a shim |
 | `product-intake/intake_state.py` | Model | the state of feedback, opportunities, goals, plans and projects; #2645; its logic is `src/shipmill/state/intake.py` since spec 148, the script a guard and a shim |

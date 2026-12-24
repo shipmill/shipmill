@@ -96,8 +96,6 @@
                   edit, and retire an item, printing its line, an added one with an id its history
                   never held; write, replace, or clear a goal's measure line (measure, spec 027);
                   plans prints the goals' plan rows (spec 112)
-  goals           read the goals' report (spec 112); the list of goals, the product's included for a
-                  component, is `product show --section goals`
   goal-plan       relay the maintainer's answer to a goal's plan issue (spec 107); not a release's plan
                   (`plan`) nor the plan rows (`product plans`)
   spec            open a spec's pull request (spec 053): `spec open docs/specs/NNN-<slug>.md --issue N`
@@ -434,6 +432,7 @@ from shipmill.downstream import (
 )
 from shipmill.errors import ReleaseError
 from shipmill.forge import permission as forge_permission
+from shipmill.forge import person_reads
 from shipmill.forge.repo_reads import GitHubRepoReads
 from shipmill.forge.vet import Vet
 from shipmill.forge.visibility import visibility_of
@@ -592,7 +591,7 @@ from shipmill.sandbox_grant import Deferred
 from shipmill.stamp import notes, sync
 from shipmill.store.answers import KeptRepoReads
 from shipmill.tick_read import Reader as ReadIdentity
-from shipmill.tick_read import ReadsAs, TickReads, no_state, reads_line
+from shipmill.tick_read import ReadsAs, TickReads
 from shipmill.tick_read import settle as tick_settle
 from shipmill.upgrades import UpgradeId, apply, find, offers, pending
 from shipmill.upgrades import propose as propose_upgrades
@@ -1512,25 +1511,6 @@ def _parser() -> argparse.ArgumentParser:
         "--wip", type=int, help="passed to intake_state.py: no-work plans wait while N are in progress"
     )
 
-    goals_help = (
-        "read the goals' report (spec 112); the list of goals, the product's included for a component, is "
-        f"`{cli_command()} product show --section goals`"
-    )
-    p = sub.add_parser("goals", help=goals_help, description=goals_help)
-    goals_acting = p.add_subparsers(dest="goals", required=True)
-    reporting = goals_acting.add_parser(
-        "report",
-        help="print spec 027's report per goal, as the wheel's retro.py gather --goals --json prints it, and exit "
-        "with its code (spec 112)",
-    )
-    reporting.add_argument("slug", metavar="owner/name", help="the GitHub repo")
-    reporting.add_argument(
-        "--checkout", type=Path, default=Path("."), help="passed to retro.py: the repo's checkout (default: .)"
-    )
-    reporting.add_argument(
-        "--bot", action="append", default=[], help="passed to retro.py: a trusted comment author (repeatable)"
-    )
-
     # spec 107: one command per entity, its verb after it (#1789); --by names who decided
     def relay_args(q: argparse.ArgumentParser) -> None:
         q.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
@@ -2139,8 +2119,8 @@ def main(
         return _claim(root, args, env, now or dt.datetime.now(dt.UTC), hub_of, live)
     # spec 112: a person's read commands read as the App, with the read token in their reads alone
     person = _person_reads(state, read_runner, env, user_home, api or UrllibApi(), signer or Openssl())
-    if args.command == "goals" or (args.command == "product" and args.product == "plans"):
-        return _report_read(args, person.runner)  # spec 112: the wheel's script, passed through
+    if args.command == "product" and args.product == "plans":
+        return _plans_read(args, person.runner)  # spec 112: the wheel's script, passed through
     if args.command == "plugin-clean":  # needs no --repo and no config (spec 039)
         where = stdin or sys.stdin
         return plugin_clean.clean(claude or run_command, user_home, args.apply, where.isatty(), print)
@@ -5125,9 +5105,6 @@ def _intake_runner(state: StateRunner | None) -> _IntakeRunner:
     return run
 
 
-# shipmill.scripts.retro, run in a child process with the read token's environment (spec 112);
-# S-148-12 takes the in-process call with the environment passed
-_RETRO = (sys.executable, "-P", "-m", "shipmill.scripts.retro")
 _INTAKE_STATE = script_commands.COMMANDS[script_commands.STATE]["intake"].parts  # its folders under skills/
 
 
@@ -5174,7 +5151,7 @@ def _reads_github(cmd: Sequence[str]) -> bool:
 @dataclasses.dataclass(frozen=True, slots=True)
 class _PersonReads:
     """Spec 112, A person's read commands read as the App: with the checkout's [agents] app_id,
-    `status`, `queue` without --fleet, `goals report`, and `product plans` give each gh read and
+    `status`, `queue` without --fleet, and `product plans` give each gh read and
     script they run the App's read token (spec 093's, through tick_read.settle, with the key a
     session uses: SHIPMILL_APP_KEY, else the default path) in that one command's environment,
     never in os.environ; a mint that fails with a shipmill error reads as the host. Settled once
@@ -5189,26 +5166,11 @@ class _PersonReads:
     def env(self, top: Path, repo: str) -> dict[str, str] | None:
         """The read token's environment as the App, None as the host"""
         git = Git(top)
-        if git.ok("rev-parse", "--git-common-dir"):
-            named = self.environ.get(APP_KEY, "")
-            key = Path(named).expanduser() if named else None
-            clock = partial(dt.datetime.now, dt.UTC)
-            settled = tick_settle(
-                top, repo, state_dir(git), key, self.home, clock, self.signer, self.api, write=True, reuse=True
-            )
-            shim: Callable[[ReadsAs], Path | None] | None = partial(_report_shim, top, repo, self.environ)
-        else:
-            settled = no_state(top, f"{top} is not a git checkout, so it has no state folder for the read token")
-            shim = None
-        reads = TickReads(settled, self.environ, shim, partial(_person_bucket, top, repo))  # S-155-3
-        env = reads.env()
-        found = reads.reads_as
-        if found is None:
-            raise ReleaseError("the read command's reads were never settled")
-        line = reads_line(found, app_id_of(top) if found.identity is ReadIdentity.APP else None)
-        if line is not None:
-            print(line, file=sys.stderr)
-        return env
+        state = state_dir(git) if git.ok("rev-parse", "--git-common-dir") else None
+        reads = person_reads.settled(top, repo, state, self.environ, self.home, self.api, self.signer)
+        if reads.line is not None:
+            print(reads.line, file=sys.stderr)
+        return None if reads.env is None else dict(reads.env)
 
     def runner(self, top: Path, repo: str) -> _CwdRunner:
         """Each command run in cwd, a GitHub read with the settled environment (S-112-17)"""
@@ -5218,33 +5180,6 @@ class _PersonReads:
     def state_runner(self, top: Path, repo: str) -> StateRunner:
         found = self.runner(top, repo)
         return lambda cmd: found(cmd, None)
-
-
-def _person_bucket(top: Path, repo: str, found: ReadsAs) -> str:
-    """S-155-3: the bucket of a person's read command's App read token, the App's installation on
-    the repo's owner, as `_report_shim`'s; the host's when the reads aren't the App's"""
-    app_id = app_id_of(top) if found.identity is ReadIdentity.APP else None
-    return Bucket.of_gate(app_id, repo).name
-
-
-def _report_shim(top: Path, repo: str, environ: Mapping[str, str], found: ReadsAs) -> Path | None:
-    """#2801 (D-124, S-114-3): a person's read command's `gh` shim, first on its reads' PATH as
-    the tick's is, so every gh read the command and its scripts run goes through spec 114's
-    budget at `report` priority on the App's installation on the repo's owner; none as the
-    host, whose login is the person's own and whose reads keep their environment (S-112-21),
-    and none without gh. Kept apart from the tick's, whose priority is `tick`, in the
-    checkout's state folder"""
-    if found.identity is not ReadIdentity.APP:
-        return None
-    path = environ.get("PATH", "")
-    real = shutil.which(
-        "gh", path=os.pathsep.join(p for p in path.split(os.pathsep) if BUDGET_SHIMS not in Path(p).parts)
-    )
-    if real is None:
-        return None
-    bucket = Bucket.of_gate(app_id_of(top), repo)
-    folder = state_dir(Git(top)) / BUDGET_SHIMS / Priority.REPORT.value / bucket.name
-    return write_shim(folder, Path(sys.executable), Path(real), bucket, Priority.REPORT)
 
 
 def _person_reads(
@@ -5269,30 +5204,21 @@ def _person_reads(
     return _PersonReads(stand_in, environ, home, api, signer)
 
 
-def _report_read(args: argparse.Namespace, reads: Callable[[Path, str], _CwdRunner]) -> int:
-    """Spec 112: `goals report` runs shipmill.scripts.retro gather --goals (S-112-22), `product
-    plans` its intake_state.py --plans --goals in the checkout (S-112-23); each prints the
-    script's stdout unchanged, passes its stderr through, and exits with its code. A malformed
-    owner/name or a --checkout that isn't a folder exits 2 before the script runs; then reads,
-    given the checkout and the repo, settles whose reads the script's are (S-112-17)"""
+def _plans_read(args: argparse.Namespace, reads: Callable[[Path, str], _CwdRunner]) -> int:
+    """Spec 112: `product plans` runs intake_state.py --plans --goals in the checkout (S-112-23): it
+    prints the script's stdout unchanged, passes its stderr through, and exits with its code. A
+    malformed owner/name or a --checkout that isn't a folder exits 2 before the script runs; then
+    reads, given the checkout and the repo, settles whose reads the script's are (S-112-17)"""
     repo = RepoName(args.slug).value
     checkout: Path = args.checkout
     if not checkout.is_dir():
         raise ReleaseError(f"--checkout {checkout} is not a folder")
-    run = reads(checkout.resolve(), repo)
-    if args.command == "goals":
-        cmd = [*_RETRO, "gather", repo, "--goals"]
-        cmd += ["--checkout", str(checkout), "--json"]
-        for bot in args.bot:
-            cmd += ["--bot", bot]
-        proc = run(cmd, Path("."))
-    else:
-        cmd = [sys.executable, str(_intake_script()), repo, "--plans", "--goals", "--json"]
-        if args.bot_login is not None:
-            cmd += ["--bot-login", args.bot_login]
-        if args.wip is not None:
-            cmd += ["--wip", str(args.wip)]
-        proc = run(cmd, checkout)
+    cmd = [sys.executable, str(_intake_script()), repo, "--plans", "--goals", "--json"]
+    if args.bot_login is not None:
+        cmd += ["--bot-login", args.bot_login]
+    if args.wip is not None:
+        cmd += ["--wip", str(args.wip)]
+    proc = reads(checkout.resolve(), repo)(cmd, checkout)
     sys.stderr.write(proc.stderr)
     sys.stdout.write(proc.stdout)
     return proc.returncode

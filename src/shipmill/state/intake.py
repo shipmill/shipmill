@@ -183,7 +183,7 @@ marker) reads:
   PLAN_WAITS        with --wip N, a no-work or stalled trigger holds while
                     `triage_state.py --wip N` reports no room left; the note is the
                     trigger and "waits for room". A request never waits
-Spec 027's report is `retro.py gather <repo> --goals --checkout <the current directory>
+Spec 027's report is `retro gather <repo> --goals --checkout <the current directory>
 --json` (github-ship-watch's, with the --bot-login as --bot), run once, and only when a goal
 reaches the stalled and no-work triggers; a gather that fails (a checkout without
 origin/HEAD among its causes), a report without the direction, a goal it leaves out, or one
@@ -193,7 +193,7 @@ With --stale-report FILE (#2021; the gate's sweep passed
 out of the gate, and no shipmill read passes it now), each report
 that reads well is kept in FILE, and a gather that fails reads the kept report instead,
 printing one stderr line `goal report stale:
-retro.py gather --goals failed with exit N (<its last line>); read the report kept at <time>`;
+retro gather --goals failed with exit N (<its last line>); read the report kept at <time>`;
 a kept report that is missing, another repo's, malformed, or older than 7 days exits 2 as above.
 With --plans and --goals together (spec 110), that report is read on every run whose direction
 lists a goal, still once, and --json prints after every other line one line per goal of the
@@ -365,7 +365,7 @@ from shipmill.plan_rule import keyed_line as keyed_line
 from shipmill.plan_rule import reading_answer as reading_answer
 from shipmill.plan_rule import relay_answer as relay_answer
 from shipmill.question_family import AGENT_LINE
-from shipmill.script_commands import STATE, child
+from shipmill.script_commands import SCRIPT, STATE, child, child_failure
 from shipmill.scripts import plans as PLANS
 
 CONFIG = Path(".github/shipmill.toml")
@@ -530,16 +530,9 @@ Runner = Callable[[str, Variables], dict[str, Any]]
 PLAN_LABEL = "goal-plan"
 # triage_state.py's command in a child, in the run's place (S-148-9: no path to a script)
 TRIAGE_STATE = child(STATE, "triage")
-# Spec 027's report: shipmill.scripts.retro (moved by S-148-9), run in a child process that
-# imports the package this one is in, as retro runs metrics (its METRICS_COMMAND): run through
-# its skill script with shipmill not installed, the guard made the package importable only by
-# appending its parent folder to sys.path, which a child doesn't inherit, so the child appends it too
-RETRO_BOOT = (
-    "import runpy, sys; sys.path.append(sys.argv.pop(1)); "
-    "runpy.run_module('shipmill.scripts.retro', run_name='__main__', alter_sys=True)"
-)
-RETRO = (sys.executable, "-P", "-c", RETRO_BOOT, str(Path(__file__).resolve().parents[2]))
-REPORT_STATUSES = ("met", "not met", "no data", "no measure")  # retro.py's, a goal's measure status
+# Spec 027's report, run as `shipmill script retro gather` in a child that imports the package this one is in
+RETRO = (*child(SCRIPT, "retro"), "gather")
+REPORT_STATUSES = ("met", "not met", "no data", "no measure")  # policy.goal_status.Status, a goal's measure status
 GOAL_ID = re.compile(r"(?<![\w-])G-[1-9][0-9]*(?![\w-])")
 SERVES = re.compile(r"(?<![\w-])Serves:[ \t]*(G-[1-9][0-9]*(?:[ \t]*,[ \t]*G-[1-9][0-9]*)*)")
 PLAN_FIELD_SERVES = re.compile(r"^\s*(?:[-*]\s+)?Serves:(.*)$")  # as pr_gate.py reads a plan's line
@@ -1625,22 +1618,22 @@ def triage_room(repo: str, bot_login: str | None, command: Sequence[str] = TRIAG
 
 
 def parse_goal_report(text: str) -> dict[str, GoalReport]:
-    """`retro.py gather --goals --json`'s report per goal (spec 027), strictly: each goal's id,
+    """`retro gather --goals --json`'s report per goal (spec 027), strictly: each goal's id,
     its measure's status and value text, the weeks met in a row, whether it is stalled, and the
     weeks unserved. A report that can't be read exits 2 naming why, never read as "not stalled"
     (#1764) nor as "no data" (S-110-2)"""
     try:
         record = json.loads(text)
     except json.JSONDecodeError as exc:
-        fail(f"retro.py gather --goals printed no JSON: {exc}")
+        fail(f"retro gather --goals printed no JSON: {exc}")
     goals = record.get("goals") if isinstance(record, dict) else None
     if not isinstance(goals, dict):
-        fail("retro.py gather --goals --json printed no `goals` report")
+        fail("retro gather --goals --json printed no `goals` report")
     if goals.get("direction") is not True:
-        fail("retro.py gather --goals read no direction (docs/product.md) in the checkout --plans reads")
+        fail("retro gather --goals read no direction (docs/product.md) in the checkout --plans reads")
     listed = goals.get("goals")
     if not isinstance(listed, list):
-        fail("retro.py gather --goals --json printed no `goals` list")
+        fail("retro gather --goals --json printed no `goals` list")
     found: dict[str, GoalReport] = {}
     for entry in listed:
         ident = entry.get("id") if isinstance(entry, dict) else None
@@ -1663,7 +1656,7 @@ def parse_goal_report(text: str) -> dict[str, GoalReport]:
             or not a_count(met_weeks)
             or not a_count(unserved)
         ):
-            fail(f"retro.py gather --goals --json listed a goal it doesn't report as spec 027 says: {entry!r}")
+            fail(f"retro gather --goals --json listed a goal it doesn't report as spec 027 says: {entry!r}")
         found[ident] = GoalReport(str(status), stalled, value_text, met_weeks, unserved)
     return found
 
@@ -1676,17 +1669,18 @@ def a_count(value: object) -> bool:
 def retro_report(
     repo: str, bot_login: str | None, checkout: Path, script: Path | tuple[str, ...] = RETRO, stale: Path | None = None
 ) -> ReportReader:
-    """The default report reader: `retro.py gather <repo> --goals --checkout <checkout> --json`,
+    """The default report reader: `retro gather <repo> --goals --checkout <checkout> --json`,
     spec 027's report, with the --bot-login as --bot so the App's verdicts count (D-29); a gather
     that fails (a checkout without origin/HEAD, a gh failure) exits 2 naming it. With stale
     (--stale-report FILE, the gate's sweep, #2021), a good report is kept in that file and a
     failed gather reads the kept one, stale, naming its time on stderr; one that is missing,
     another repo's, unreadable, or older than STALE_REPORT_MAX exits 2 as before. script is the
-    command, RETRO, or a script file run with this interpreter"""
+    command, RETRO, or a script file run with this interpreter. A refusal is read off the child's
+    stdout, where the command prints it as JSON (#3415)"""
     program = [sys.executable, str(script)] if isinstance(script, Path) else list(script)
 
     def read() -> dict[str, GoalReport]:
-        cmd = [*program, "gather", repo, "--goals", "--checkout", str(checkout), "--json"]
+        cmd = [*program, repo, "--goals", "--checkout", str(checkout), "--json"]
         cmd += ["--bot", bot_login] if bot_login else []
         proc = subprocess.run(cmd, capture_output=True, text=True, check=False, cwd=PLACE.cwd, env=PLACE.env)
         if proc.returncode == 0:
@@ -1694,13 +1688,14 @@ def retro_report(
             if stale is not None:
                 keep_report(stale, repo, dt.datetime.now(UTC), proc.stdout)
             return found
-        error = f"retro.py gather --goals failed with exit {proc.returncode}: {proc.stderr.strip()}"
+        why = child_failure(proc)
+        error = f"retro gather --goals failed with exit {proc.returncode}: {why}"
         kept = None if stale is None else kept_report(stale, repo, dt.datetime.now(UTC))
         if kept is None:
             fail(f"{error}; --plans reads spec 027's report from it")
         at, text = kept
-        last = (proc.stderr.strip().splitlines() or [""])[-1][:300]
-        sys.stderr.write(f"{STALE_PREFIX} retro.py gather --goals failed with exit {proc.returncode} ({last}); ")
+        last = (why.splitlines() or [""])[-1][:300]
+        sys.stderr.write(f"{STALE_PREFIX} retro gather --goals failed with exit {proc.returncode} ({last}); ")
         sys.stderr.write(f"read the report kept at {at.strftime('%Y-%m-%dT%H:%M:%SZ')}\n")
         return parse_goal_report(text)
 
@@ -1936,7 +1931,7 @@ def plan_rows(
         if report is not None:  # spec 027's report (#1764): a goal it leaves out can't be read
             reports = report() if reports is None else reports
             if goal.id not in reports:
-                fail(f"retro.py gather --goals reported no {goal.id}, a goal the direction lists")
+                fail(f"retro gather --goals reported no {goal.id}, a goal the direction lists")
             reading = reports[goal.id]
         if reading.stalled:  # spec 028: a stalled goal is planned again, after a decline too
             trigger = "stalled"
@@ -2997,7 +2992,7 @@ def fetch_plans(
         reports = report()
         left_out = [g.id for g in direction if g.id not in reports]
         if left_out:
-            fail(f"retro.py gather --goals reported no {', '.join(left_out)}, a goal the direction lists")
+            fail(f"retro gather --goals reported no {', '.join(left_out)}, a goal the direction lists")
         readings.extend((goal, reports[goal.id]) for goal in direction)
     found = by_goal + by_issue
     found.sort(key=lambda r: PLAN_ORDER.index(r.state))
@@ -4752,7 +4747,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--no-goal-triggers",
         action="store_true",
-        help="with --plans: no PLAN_DUE or PLAN_WAITS row per goal, so spec 027's report (retro.py gather --goals) "
+        help="with --plans: no PLAN_DUE or PLAN_WAITS row per goal, so spec 027's report (retro gather --goals) "
         "is never read; with --goals, the goal proposals' rows alone (#1866)",
     )
     parser.add_argument(

@@ -22,7 +22,7 @@ from tests.test_intake_plans import SCRIPT as INTAKE_STATE
 
 WATCH_STATE = Path(__file__).resolve().parents[1] / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
 UTC = dt.timezone.utc  # noqa: UP017 (the scripts' spelling)
-STALE = "goal report stale: retro.py gather --goals failed with exit 2 (error: gh: HTTP 502); read the report kept at x"
+STALE = "goal report stale: retro gather --goals failed with exit 2 (error: gh: HTTP 502); read the report kept at x"
 
 
 def load(path: Path, name: str) -> ModuleType:
@@ -129,7 +129,7 @@ def test_2021_a_failed_gather_reads_the_kept_report_and_says_it_is_stale(
     assert ist.retro_report("o/r", BOT, checkout, failed, stale=store(checkout))() == found
     err = capsys.readouterr().err
     assert err.startswith(
-        "goal report stale: retro.py gather --goals failed with exit 2 (error: metrics.py: gh: HTTP 502)"
+        "goal report stale: retro gather --goals failed with exit 2 (error: metrics.py: gh: HTTP 502)"
     )
     assert "read the report kept at " in err
 

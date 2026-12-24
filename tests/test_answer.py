@@ -16,6 +16,7 @@ from shipmill.answer import Comment, Item, Kind, Request
 from shipmill.app_gh import LabelEdit
 from shipmill.cli import main
 from shipmill.decision_label import removing_refusal
+from shipmill.domain import thread_answers
 from shipmill.errors import ReleaseError
 from shipmill.item_marks import HOME
 from shipmill.model import Commented, CommentRef, Labelled, Labels
@@ -28,7 +29,6 @@ from .test_app import FakeSigner
 from .test_app_gh import WITH_APP, Host, checkout
 from .test_app_token import FAKE_GH, MintApi, executable
 from .test_plans import POSTED as PLAN
-from .test_pr_gate import load as load_pr_gate
 
 BOT = "shipmill-demo[bot]"
 MAINTAINERS = frozenset({"amy"})
@@ -179,8 +179,7 @@ def test_s107_2_the_relay_is_counted_by_every_reader(given: Request, line: str, 
     assert relay is not None
     index, who = relay
     assert (index, who) == (1, "amy") and item_rules.relay_refused(comments, BOT, index) is None
-    pg = load_pr_gate()
-    reply = pg.retro().relayed_answer({"author": {"login": BOT}, "body": marked(body)}, frozenset({BOT}), {"amy"})
+    reply = thread_answers.relayed_answer({"author": {"login": BOT}, "body": marked(body)}, frozenset({BOT}), {"amy"})
     assert reply == ("" if given.own else line)  # pr_gate.py reads an option, and own=yes takes none
     # shipmill gh's label rule lets needs-decision come off after it (#1312)
     assert removing_refusal(comments, BOT, LabelEdit("gh issue edit", None, 7, False, True), "o/r") is None

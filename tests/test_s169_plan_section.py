@@ -6,8 +6,9 @@ import itertools
 
 import pytest
 
+from shipmill.domain import goal_work
 from shipmill.domain.plan_section import PlanField, PlanSection, plan, plans
-from shipmill.scripts import pr_gate, retro, test_proof
+from shipmill.scripts import pr_gate, test_proof
 from shipmill.state import intake
 
 PLAN = "- Serves: G-1\n- Files: `a.py`\n- Order: one\n- Proof: S-001-1"
@@ -89,7 +90,7 @@ def test_s169_12_the_reading_is_the_gates_on_the_same_bodies() -> None:
             assert fields(body) == old_fields(body), body
             found = plan(body)
             serves = () if found is None else found.values(PlanField.SERVES)
-            assert retro.plan_serves(body) == ({"G-1"} if len(serves) == 1 else set()), body
+            assert goal_work.plan_serves(body) == ({"G-1"} if len(serves) == 1 else set()), body
 
 
 @pytest.mark.parametrize(

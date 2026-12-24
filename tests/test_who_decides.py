@@ -17,6 +17,7 @@ from shipmill import question_family
 from shipmill.agent_marker import marked
 from shipmill.classify import Base, classify_pull
 from shipmill.decide import ReleaseZone
+from shipmill.domain import thread_answers
 from shipmill.github import GhCli
 from shipmill.gitrepo import Git
 
@@ -36,16 +37,6 @@ def load(name: str, path: Path) -> ModuleType:
     sys.modules[name] = module
     spec.loader.exec_module(module)
     return module
-
-
-@pytest.fixture(scope="module")
-def retro() -> ModuleType:
-    scripts = SKILLS / "github-ship-watch" / "scripts"
-    sys.path.insert(0, str(scripts))  # retro imports metrics, as when run from its folder
-    try:
-        return load("shipmill_retro_613", scripts / "retro.py")
-    finally:
-        sys.path.remove(str(scripts))
 
 
 def folded(text: str) -> str:
@@ -145,28 +136,28 @@ def test_s030_21_the_four_paths() -> None:
     assert "`never` holds there too, even when the person says yes" in who
 
 
-def test_s030_21_the_needs_decision_marker_names_the_zone_and_the_retro_reads_it(retro: ModuleType) -> None:
+def test_s030_21_the_needs_decision_marker_names_the_zone_and_the_retro_reads_it() -> None:
     zone = section(REFERENCE.read_text(encoding="utf-8"), "### The needs-decision marker")
     question = fences(zone)[0].replace("<login>", "amy")
-    assert retro.marker(marked(question)) == ("asks", "contract-change", False)
+    assert thread_answers.marker(marked(question)) == ("asks", "contract-change", False)
     assert question.splitlines()[0] == "Asks @amy to decide in zone contract-change."  # its visible line
     # a stated answer= is the migration's alone (spec 160 section 4): no session edits a posted question
     for answer, recommended in (("recommended", True), ("other", False)):
         pair = question_family.pair(question_family.QUESTION_KIND, zone="contract-change", to="amy", answer=answer)
         answered = marked(f"{pair}\n@amy Decision needed: x")
-        assert retro.marker(answered) == ("asks", "contract-change", recommended)
+        assert thread_answers.marker(answered) == ("asks", "contract-change", recommended)
     assert "never write or edit it by hand" in folded(zone)
     assert "answer=recommended" not in REFERENCE.read_text(encoding="utf-8")
     asking = folded(section(REFERENCE.read_text(encoding="utf-8"), "## Asking"))
     assert "The needs-decision pair opens the comment" in asking
 
 
-def test_s030_21_the_decided_comment_is_the_one_the_scripts_read(retro: ModuleType) -> None:
+def test_s030_21_the_decided_comment_is_the_one_the_scripts_read() -> None:
     decided = section(REFERENCE.read_text(encoding="utf-8"), "### A decided comment")
     comment = fences(decided)[0].replace("<login>", "amy")
     found = question_family.decided(marked(comment))
     assert found is not None and found.zone == "interpretation"
-    assert retro.marker(marked(comment)) == ("decided", "interpretation", False)
+    assert thread_answers.marker(marked(comment)) == ("decided", "interpretation", False)
     assert comment.splitlines()[2].startswith("@amy Decided without waiting: ")
     for line in ("Why: <", "Not taken: <", "Reply with a comment starting with `veto` before"):
         assert line in comment, line

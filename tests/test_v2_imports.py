@@ -81,6 +81,20 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         " `.load`, `read_prompt` and `SOAK_REMOVED` hand to it inside functions, so `policy/` holds no catalogued"
         " key. Removed by 4.6, with the old reader",
     ),
+    *(
+        (
+            "shipmill.forge.person_reads",
+            f"shipmill.{old}",
+            names,
+            "the read token a person's read commands mint (spec 112): the App's id, its key and API, and the"
+            " tick's settling, shared with the gate and `status`. Removed when those move, 4.4 and 4.5",
+        )
+        for old, names in (
+            ("agents", ("app_id_of",)),
+            ("app", ("APP_KEY", "Api", "Openssl", "Signer", "UrllibApi")),
+            ("tick_read", ("TickReads", "no_state", "reads_line", "settle")),
+        )
+    ),
     (
         "shipmill.commands.states",
         "shipmill.walk",

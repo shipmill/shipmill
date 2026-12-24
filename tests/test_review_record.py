@@ -811,7 +811,7 @@ def test_s075_9_landing_records_the_counts_and_the_retro_reads_them() -> None:
     assert "--findings confirmed=N,rejected=N,minor=N --body-file <report>" in landing
     assert "A refusal is recorded only after the second look" in landing
     watch = folded(SKILLS / "github-ship-watch" / "SKILL.md")
-    gather = watch[watch.index("1. Gather: `scripts/retro.py gather") : watch.index(" 2. Recurring findings")]
+    gather = watch[watch.index("1. Gather: `shipmill script retro gather") : watch.index(" 2. Recurring findings")]
     assert "also pass `--reviews`" in gather
 
 

@@ -65,8 +65,8 @@ reads in `forge`. The changed cases of a `## Plan` (S-169-12) are on the `test_s
 | `tests/test_ship_watch_scripts_in_package.py::test_s148_9_no_package_module_loads_or_runs_the_moved_scripts` | `tests/test_ship_watch_scripts_in_package.py::test_s148_9_no_package_module_loads_or_runs_the_moved_scripts` |
 | `tests/test_ship_watch_scripts_in_package.py::test_s148_9_a_script_loaded_by_its_path_gets_the_package_modules_names` | `tests/test_ship_watch_scripts_in_package.py::test_s148_9_a_script_loaded_by_its_path_gets_the_package_modules_names` |
 | `tests/test_ship_watch_scripts_in_package.py::test_s148_9_the_command_and_the_script_print_the_scripts_usage` | `tests/test_ship_watch_scripts_in_package.py::test_s148_9_the_command_and_the_script_print_the_scripts_usage` |
-| `tests/test_ship_watch_scripts_in_package.py::test_s148_9_retro_runs_metrics_as_the_package_module_and_its_key_hashes_that_file` | `tests/test_ship_watch_scripts_in_package.py::test_s148_9_retro_runs_the_metrics_command_and_its_key_hashes_the_files_it_works_in` |
-| `tests/test_ship_watch_scripts_in_package.py::test_s148_9_retro_runs_metrics_where_shipmill_is_only_on_the_guards_path` | `tests/test_ship_watch_scripts_in_package.py::test_s148_9_retro_runs_metrics_where_shipmill_is_only_on_the_guards_path` |
+| `tests/test_ship_watch_scripts_in_package.py::test_s148_9_retro_runs_metrics_as_the_package_module_and_its_key_hashes_that_file` | `tests/test_retro_gather.py::test_s112_4_the_key_hashes_the_files_the_measures_are_worked_out_in` |
+| `tests/test_ship_watch_scripts_in_package.py::test_s148_9_retro_runs_metrics_where_shipmill_is_only_on_the_guards_path` | struck: slice 13's retro reads the measures in its own process and starts no child |
 
 ## Lost fixes
 
