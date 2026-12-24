@@ -14,6 +14,7 @@ import pytest
 
 from shipmill import requires, status
 from shipmill.doctor import Check, PluginRow, doctor, plugin_checks
+from shipmill.domain.gate.watch_row import ACTION
 from shipmill.gate import Action, tick_record
 from shipmill.gitrepo import Git
 from shipmill.plugin import USER_INSTALL, USER_UPDATE
@@ -288,7 +289,7 @@ def test_s039_6_status_lists_it_as_waiting_on_you_with_its_fix(ws: ModuleType) -
     assert any(r.fix == clean(ws) for r in done.reasons)
     assert "PLUGIN_SHADOWING" in status.YOURS_ROWS
     assert any(clean(ws) in line for line in lines(found))
-    assert "PLUGIN_SHADOWING" in load("fleet", SKILLS / "github-ship-watch" / "scripts" / "fleet.py").ACTION
+    assert "PLUGIN_SHADOWING" in ACTION  # what the fleet's report counts as an action
 
 
 def test_s039_6_setup_state_shows_it_not_done_and_fix_runs_no_plugin_command(ws: ModuleType, ss: ModuleType) -> None:

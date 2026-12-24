@@ -8,13 +8,13 @@ from typing import Any
 
 import pytest
 
-from . import plans, questions
-from .test_fleet_queue import BOT, FakeGh, ago, comment, intake_line, item, load_script, run_queue, watch_row
+from . import fleet_out, plans, questions
+from .test_fleet_queue import BOT, FakeGh, ago, comment, intake_line, item, run_queue, watch_row
 
 
 @pytest.fixture(scope="module")
 def fl() -> ModuleType:
-    return load_script("fleet")
+    return fleet_out
 
 
 def overdue(number: int, answer_by: str = "2026-11-20") -> dict[str, Any]:

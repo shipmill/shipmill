@@ -321,6 +321,25 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         "`script base-red`, `script chains` and `script specs`, which have not moved, and the pre-check that tells"
         " whether a snapshot is fresh. Removed as each moves, by 4.2 and 4.3",
     ),
+    (
+        "shipmill.forge.fleet_reads",
+        "shipmill.plugin_pin",
+        ("shipmill_cli",),
+        "the CLI the plugin pins, which reads a clone's roles (#1409). Removed by 4.5, setup",
+    ),
+    (
+        "shipmill.forge.fleet_reads",
+        "shipmill.script_commands",
+        ("SCRIPT", "STATE", "child", "child_failure"),
+        "the command line of a shipmill command run in a child, and why one failed. Removed by 4.6, with the old CLI",
+    ),
+    (
+        "shipmill.commands.script_fleet_queue",
+        "shipmill.scripts.pr_gate",
+        ("ACCEPTED_SPEC", "GateError", "comments_of", "direction_edits", "newest_question", "spec_refs"),
+        "the merge gate's own readers of a spec pull request, so the queue and the gate judge one alike (S-069-4)."
+        " Removed by 4.2, with `script pr-gate`",
+    ),
 )
 """`(v2 module, old module, names, reason)`: an old flat module a v2 module still imports, each
 named with the phase that removes it (spec 166 section 3)"""
@@ -336,6 +355,8 @@ RE_ALLOWED: tuple[tuple[str, str], ...] = (
     ("shipmill.domain.gate.claim", "the claim ref's commit message, a git object and not GitHub text (C-8)"),
     ("shipmill.commands.state_triage", "the pattern `--stable-tag-regex` gives"),
     ("shipmill.commands.state_intake", "the pattern `--stable-tag-regex` gives"),
+    ("shipmill.commands._script_fleet.waiting", "the watch's and the triage read's own printed details (S-069-1)"),
+    ("shipmill.commands._script_fleet.waiting", "the watch's and the triage read's own printed details (S-069-1)"),
     ("shipmill.forge.pinned_cli", "uv's error for a version its index doesn't list (#597)"),
     ("shipmill.commands.evals_explain", "the eval runner's and its graders' error texts"),
     ("shipmill.domain.release.version", "version strings (spec 166 section 3)"),

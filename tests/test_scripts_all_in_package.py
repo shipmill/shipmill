@@ -1,4 +1,4 @@
-"""Spec 148, S-148-9 for the whole tree, with fleet.py its last script: every file in
+"""Spec 148, S-148-9 for the whole tree: every file in
 skills/*/scripts/ holds the guard and the shim alone, under 40 lines and Python 3.10 compatible; no
 module under src/shipmill/ loads a skill script with spec_from_file_location; and fleet's, the merge
 gate's and intake's child reads run the package's commands rather than a script's file"""
@@ -14,17 +14,17 @@ from types import ModuleType
 
 import pytest
 
-from shipmill import script_commands
+from shipmill.domain.grammar import RepoName
+from shipmill.forge import fleet_reads
 from shipmill.script_commands import COMMANDS, MOVED, SCRIPT, STATE, child, child_failure
-from shipmill.scripts import fleet, pr_gate
+from shipmill.scripts import pr_gate
 
-from . import source_tree
+from . import fleet_out, source_tree
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
 SRC = ROOT / "src" / "shipmill"
 SCRIPTS = sorted(SKILLS.glob("*/scripts/*.py"))
-FLEET = SKILLS / "github-ship-watch" / "scripts" / "fleet.py"
 SCRIPT_NAMES = {path.name for path in SCRIPTS}
 # the modules that still build a script's path as a read's command shape. Since spec 148's slice
 # 8 (S-148-10) the gate's tiers and sweep read in process, on the words after the program of
@@ -46,7 +46,7 @@ def words(path: Path) -> tuple[str, str]:
     return next((group, name) for group, named in COMMANDS.items() for name, p in named.items() if p == relative)
 
 
-COMMANDED = {Path("github-ship-watch", "scripts", f"{name}.py") for name in ("metrics", "trends", "retro")}
+COMMANDED = {Path("github-ship-watch", "scripts", f"{name}.py") for name in ("fleet", "metrics", "trends", "retro")}
 COMMANDED |= {Path("product-intake", "scripts", "plans.py"), Path("github-pr-triage", "scripts", "shipped.py")}
 COMMANDED |= {Path("github-issue-triage", "scripts", f"{name}_state.py") for name in ("triage", "upstream")}
 COMMANDED |= {Path("product-intake", "scripts", "intake_state.py")}
@@ -106,15 +106,15 @@ def test_s148_9_no_package_module_builds_a_scripts_path_but_the_reads_s148_10_mo
 
 
 def test_s148_9_fleet_runs_each_child_as_its_package_command() -> None:
-    assert child(STATE, "watch") == fleet.WATCH_STATE
-    assert child(SCRIPT, "metrics") == fleet.METRICS
-    assert child(STATE, "triage") == fleet.TRIAGE_STATE
-    assert child(STATE, "intake") == fleet.INTAKE_STATE
-    assert child(SCRIPT, "chains") == fleet.CHAINS
-    entry = fleet.Entry("o/r", "sev")
-    assert fleet.watch_command(entry, Path("/c"))[:7] == list(child(STATE, "watch"))
-    assert fleet.impact_command([entry], None)[:8] == [*child(SCRIPT, "chains"), "impact"]
-    assert fleet.PG is pr_gate
+    entry, repo = fleet_out.Entry("o/r", "sev"), RepoName("o/r")
+    given = {
+        child(STATE, "watch"): fleet_reads.watch_command(entry, Path("/c")),
+        child(SCRIPT, "metrics"): fleet_reads.metrics_command(repo, "2026-01-01", "sev"),
+        child(STATE, "triage"): fleet_reads.triage_command(repo, None, [], None, None),
+        child(STATE, "intake"): fleet_reads.intake_command(repo, None, plans=False, roles=[]),
+        (*child(SCRIPT, "chains"), "impact"): fleet_reads.impact_command([repo], None),
+    }
+    assert all(tuple(cmd[: len(prefix)]) == prefix for prefix, cmd in given.items())
 
 
 def test_s148_9_the_merge_gate_reads_its_siblings_by_import() -> None:
@@ -147,29 +147,6 @@ def by_path(name: str, script: Path) -> ModuleType:
     finally:
         sys.modules.pop(name, None)
     return loaded
-
-
-def test_s148_9_fleet_loaded_by_its_path_gets_the_package_modules_names() -> None:
-    loaded = by_path("shipmill_test_fleet_by_path", FLEET)
-    names = [n for n in vars(fleet) if not (n.startswith("__") and n.endswith("__"))]
-    assert {"main", "load", "queue", "report", "PG"} <= set(names)
-    for name in names:
-        assert getattr(loaded, name) is getattr(fleet, name), name
-    assert loaded.__doc__ == fleet.__doc__
-
-
-def test_s148_9_fleets_command_and_script_print_its_usage_and_refusal(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    assert script_commands.run(SCRIPT, ["fleet", "--help"]) == 0
-    assert capsys.readouterr().out.startswith("usage: fleet.py ")
-    missing = tmp_path / "absent.toml"
-    assert script_commands.run(SCRIPT, ["fleet", "report", "--fleet", str(missing)]) == 2
-    assert capsys.readouterr().err == f"error: {missing}: no such file\n"
-    ran = subprocess.run(
-        [sys.executable, str(FLEET), "report", "--fleet", str(missing)], capture_output=True, text=True
-    )
-    assert (ran.returncode, ran.stdout, ran.stderr) == (2, "", f"error: {missing}: no such file\n")
 
 
 def test_s169_23_a_child_of_a_moved_command_runs_it_and_its_failure_is_read_from_its_json(tmp_path: Path) -> None:

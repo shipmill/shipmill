@@ -106,22 +106,21 @@ def test_s169_25_the_rest_of_script_retro_runs_from_commands_and_the_old_module_
     assert old.OPTION is grammar.OPTION and old.maintainer_logins is role_flags.maintainer_logins
 
 
-def test_s169_25_role_flags_the_fleets_queue_reads_through_retro_py_are_refused_with_exit_2(
+def test_s169_25_role_flags_with_no_maintainer_are_each_repos_error_in_the_fleets_queue(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """scripts/retro.py's maintainer_logins is policy.role_flags' now, which raises where the old one
-    exited 2: the fleet's queue still ends `error: <message>`, exit 2, not a traceback"""
-    from shipmill.scripts import fleet
-
+    """The one reader of the flags raises (policy.role_flags): the fleet's queue names the repo and the step,
+    exit 2, not a traceback"""
+    from .fleet_out import main
     from .test_fleet_queue import FLEET, NOW, FakeGh
 
     path = tmp_path / "fleet.toml"
     path.write_text(FLEET, encoding="utf-8")
-    fake = FakeGh(roles={"o/r": "--role reviewer=bob\n", "o/s": "--role reviewer=bob\n"})
-    with pytest.raises(SystemExit) as stopped:
-        fleet.main(["queue", "--fleet", str(path)], runner=fake, clock=lambda: NOW)
-    assert stopped.value.code == 2
-    assert "error: --role flags must include maintainer" in capsys.readouterr().err
+    fake = FakeGh(roles={"o/r": "--role reviewer=bob\n"})
+    assert main(["queue", "--fleet", str(path)], runner=fake, clock=lambda: NOW) == 2
+    said = capsys.readouterr().out
+    assert "o/r REPO_ERROR shipmill roles --flags: --role flags must include maintainer" in said
+    assert "o/s REPO_ERROR" not in said
 
 
 def test_s169_25_each_refuses_a_bad_argument_before_any_read(tmp_path: Path) -> None:

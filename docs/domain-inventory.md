@@ -27,7 +27,7 @@ How to read the tables:
   `folder/module.Class` for a module under `src/shipmill/scripts/` or `src/shipmill/state/`, or
   `skill/script.Class` for a skill script's class as first inventoried, whose logic now lives
   in the package (spec 148: `chains.py`, `pr_gate.py`, `base_red.py`, `decisions.py`,
-  `fleet.py`, `precheck.py`, `metrics.py` and `retro.py` in `scripts/`;
+  `precheck.py`, `metrics.py` and `retro.py` in `scripts/`, and `fleet.py` in `commands/` since spec 169;
   `triage_state.py`, `watch_state.py` and `intake_state.py` in `state/` as `triage`, `watch` and
   `intake`, the triage read's rules and state table in `item_rules`, #3114), or a dict shape,
   named by the JSON it is
@@ -112,7 +112,7 @@ The item as read:
 | `gate.OpenIssues`, `autonomy._Issues` | Protocols: what their module reads of open issues | none | `gate`, `autonomy` |
 | `github-issue-triage/chains.Issue` | `ref` (`ItemRef`), `body`, `kind: Kind`, `plan`, `labels` | `chains.py` | `chains.py` |
 | `github-issue-triage/chains.Item` | `ref` (`ItemRef`), `kind` (`Kind`, None when unreadable), `trusted` (the read's trust, spec 153), `state`, `holds` | `chains.py` | `chains.py` (`show`) |
-| `github-ship-watch/fleet.Item` | `repo`, `kind`, `number`, `holds` (a count) | `fleet.py` | `fleet.py` |
+| `commands/_script_fleet/waiting.Item` | `repo`, `kind`, `number`, `url`, `title`, `since`, `holds` (a count), `note` | `script fleet queue` | `script fleet queue` |
 | `domain/gate/watch_facts.Issue` | `number`, `title`, `body`, `labels`, `closing_prs`, `state_reason` (S-169-29) | `forge/watch_reads`, `domain/gate/watch_facts` | `watch_state.py` |
 | `github-ship-watch/precheck.Newest` | `number`, `updated_at` | `precheck.py` | `precheck.py` |
 | `domain.measures.measured.Thread` | `number`, author, `body`, `labels`, `comments` | `script metrics` | `script metrics` |
@@ -202,7 +202,7 @@ A watch row, the state of one finding of `watch_state.py`:
 |---|---|---|---|
 | `domain/gate/watch_row.WatchRow` | `state`, `subject`, `detail`, `agent`, `heads`, `fix`, `expedite`, `impact`, `start`, `weighed` (the chain walk ran); `made` builds one from `report_only` and `needs_agent`, `json()` prints it (S-169-28) | `state/watch`, `findings` (`parse_findings`) | `state/watch`, `cli`, `gate`, `history`, `snapshot`, `walk` |
 | `status.Row` | `state`, `subject`, `detail`, `agent`, `fix` | `status` (`parse_rows`) | `factory`, `item_status` |
-| `github-ship-watch/fleet.Row` | `state`, `subject`, `detail`, `report_only` (from `agent`) | `fleet.py` | `fleet.py` |
+| `commands/_script_fleet/rows.Row` | `state`, `subject`, `detail`, `action` (`WatchRow.action`) | `script fleet report` | `script fleet report` |
 | `status.MilestoneRow` | a `MILESTONE_*` row: `state`, `milestone`, `number`, `fix` | `status` | `cli` |
 | `doctor.PluginRow` | a `SHIPMILL_VERSION` or `SHIPMILL_OUTDATED` row | `doctor` | `doctor` |
 
@@ -381,7 +381,7 @@ moves into the package (spec 148, S-151-10 to S-151-13).
 **Status: closed** by spec 153 (shipmill/shipmill#2757) and shipmill/shipmill#2835:
 `model.Kind` (`model.py:86`) is the one kind, which gained `goal` with spec 161 (S-161-27), and
 `chains.Item` carries `kind` and `trusted` apart. `intake_rows.Item.kind`
-(`domain/items/intake_rows.py`) and `fleet.Item.kind` name other concepts (a feedback item's kind, a
+(`domain/items/intake_rows.py`) and `commands/_script_fleet/waiting.Item.kind` name other concepts (a feedback item's kind, a
 fleet row's), not an item's kind.
 
 Resolved by spec 153 (shipmill/shipmill#2757) in the package: `model.Kind` is the one item kind,
@@ -522,12 +522,12 @@ that item closes.
 ### 2.8 One JSON line, three readers
 
 **Status: partly closed.** The gate's `findings.Finding` is gone: it walks the watch's own row,
-`domain/gate/watch_row.WatchRow` (S-169-28). `status.Row` (`status.py:293`) and `fleet.Row`
-(`scripts/fleet.py:366`) still each parse their subset of its line, and `walk.Flight` and
+`domain/gate/watch_row.WatchRow` (S-169-28), and the fleet's report asks a `WatchRow` whether a row needs action
+(S-169-32). `status.Row` (`status.py:293`) still parses its subset of the line, and `walk.Flight` and
 `gate.InFlight` (both in `domain/gate/gate_records.py`) still carry the same flight facts. The project head's pair closed with spec 161: `moves.Head`
 (`moves.py:83`) is its one reader.
 
-`WatchRow.json()` writes a row; `status.Row` and `fleet.Row` each
+As inventoried before: `WatchRow.json()` writes a row; `status.Row` and `fleet.Row` each
 parse a different subset of it, and `fleet.Row` derives `report_only` from `agent`, since the
 JSON doesn't carry it. They agree today: no case shows a disagreement. A field added to the row
 reaches a reader only when that reader changes. The same held for `moves.Head` and
@@ -616,14 +616,14 @@ forms disagree on the type, not on a session's id.
 | Number-shaped | `milestones.SpecId`, `spec_open.SpecPath`, `review.RuleId`, `github.OpenMilestone` | a spec, a review rule, a milestone |
 | Item-shaped | `commands.review_history.ReviewHistory` | a reviewer's pack of history for one pull request |
 | Flow | `app_create._Flow`, `app_create.Handler` | the App creation's callback server |
-| `holds` | `github-ship-watch/fleet.Item.holds` | a count of items waiting on it, the opposite direction of `chains.Item.holds` |
+| `holds` | `commands/_script_fleet/waiting.Item.holds` | a count of items waiting on it, the opposite direction of `chains.Item.holds` |
 | `Handed` | `model.Handed` | an issue handed to its assignees (spec 017): `people`, `at`; not `walk.Handed` (`handed.json`) |
 | `State` | `gate.LimitReport` | what a limit end's report writes through; its `state` is the gate's state folder |
 | `State` | `domain/gate/watch_operate.Status` | a deployment's status, beside `github.DeploymentStatus` |
 | `State` | `domain/gate/watch_tiers.BaseReading`, `scripts/base_red.Reading`, `scripts/base_red.Verdict` | the default branch's check reading (BASE_RED) and a check's newest run on one commit, not an item's state |
 | `State` | `state/setup.Row` | a setup check's row: `state`, `detail`, `warning` |
 | `Wait` | `commands/state_watch.PypiWait` | the pinned shipmill isn't on PyPI yet (#597), like `land.Waiting` |
-| `Step` | `scripts/fleet.RepoError` | a fleet repo whose read failed, and the `step` that failed |
+| `Step` | `commands/_script_fleet/steps.RepoError` | a fleet repo whose read failed, and the `step` that failed |
 | Number-shaped | `scripts/specs.Spec`, `scripts/specs.Criterion` | a spec file and one of its criteria (`S-NNN-n`) |
 | Item-shaped | `pool.Record` | the pool review's record issue as read, shipmill's own store, not an item's facts |
 
@@ -681,7 +681,7 @@ nothing.
    record alone (2.7)
 7. **Watch row** (2.8), **project head**: one parser per JSON line. **Partly done**: the project
    head has one reader, `moves.Head` (spec 161); the gate walks the watch's own
-   row (S-169-28); two still parse its line (`status.Row`, `fleet.Row`), and `walk.Flight` and `gate.InFlight` still carry the same
+   row (S-169-28); one still parses its line (`status.Row`), and `walk.Flight` and `gate.InFlight` still carry the same
    flight facts
 8. **State name**: the triage state as the `triage_states.State` it already is, in place of `str`
    in `status.Issue` and `walk.Waits`. **Not started**: `triage_line.Issue.state` (moved from
@@ -960,7 +960,7 @@ from the package; #2645 moves the state scripts' logic into the package:
 | `github-pr-triage/release_ready.py` | Guardrails | whether a release commit is ready to tag; its logic is `src/shipmill/scripts/release_ready.py` since spec 148, the script a guard and a shim |
 | `github-pr-triage/shipped.py` | Adapter | a report: the closed issues a release fixed; it runs `script shipped`, `commands/script_shipped.py` since spec 169, over `domain/release/shipped.py`, `domain/items/closing.py` and `forge/shipped_reads.py` |
 | `github-pr-triage/test_proof.py` | Guardrails | whether a change's tests prove it, from its history (spec 076); its logic is `src/shipmill/scripts/test_proof.py` since spec 148, the script a guard and a shim |
-| `github-ship-watch/fleet.py` | Adapter | a report over many repos, with its own copies of rows and items; its logic is `src/shipmill/scripts/fleet.py` since spec 148, the script a guard and a shim |
+| `github-ship-watch/fleet.py` | Adapter | a report over many repos; it runs `script fleet report`, `queue` and `overview`, `commands/script_fleet_*.py` since spec 169, over `commands/_script_fleet/` and `forge/fleet_reads.py` |
 | `github-ship-watch/gh_call.py` | Adapter | the one way every script runs `gh` (D-174); its logic is `src/shipmill/forge/gh_call.py` since spec 166 (`src/shipmill/scripts/gh_call.py` from spec 148), the script a guard and a shim |
 | `github-ship-watch/metrics.py` | Adapter | a report: DORA and factory measures; it runs `script metrics`, `commands/script_metrics.py` since spec 169, over `domain/measures/weekly.py` and `forge/measure_reads.py` |
 | `github-ship-watch/precheck.py` | Reconciler | the tick's conditional reads that tell whether anything moved (spec 103); its logic is `src/shipmill/scripts/precheck.py` since spec 148, the script a guard and a shim |

@@ -8,9 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.scripts import fleet
 from shipmill.state import triage
 
+from . import fleet_out
 from . import watch_out as watch
 
 MESSAGE = ".github/shipmill.toml [agents]: unknown keys ['notify']"
@@ -31,12 +31,15 @@ def test_3415_triage_names_why_product_show_refused(capsys: pytest.CaptureFixtur
     assert f"shipmill product show failed with exit 2: {MESSAGE}; {FIX}" in capsys.readouterr().err
 
 
-def test_3415_the_fleets_queue_names_why_roles_refused(tmp_path: Path) -> None:
+def test_3415_the_fleets_queue_names_why_roles_refused(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     def runner(cmd: Sequence[str], cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
-        return refusing(list(cmd))
+        cloned = subprocess.CompletedProcess(list(cmd), 0, "", "")
+        return cloned if cmd[0] == "gh" else refusing(list(cmd))
 
-    found = fleet.queue_clone(fleet.Entry("acme/api", None), runner, tmp_path, None, "amy")
-    assert found == fleet.RepoError("acme/api", "shipmill roles --flags", f"{MESSAGE}; {FIX}")
+    path = tmp_path / "fleet.toml"
+    path.write_text('[[repos]]\nrepo = "acme/api"\n', encoding="utf-8")
+    assert fleet_out.main(["queue", "--fleet", str(path), "--login", "amy"], runner) == 2
+    assert f"acme/api REPO_ERROR shipmill roles --flags: {MESSAGE}; {FIX}" in capsys.readouterr().out
 
 
 def test_3415_the_watch_names_why_a_pinned_command_refused(capsys: pytest.CaptureFixture[str]) -> None:

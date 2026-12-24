@@ -12,8 +12,8 @@ import pytest
 
 from shipmill.domain.items import plan_rows
 
-from . import plans, watch_out
-from .test_fleet_queue import FakeGh, intake_line, load_script, run_queue
+from . import fleet_out, plans, watch_out
+from .test_fleet_queue import FakeGh, intake_line, run_queue
 from .test_fleet_queue_plan_hold import plan_item
 from .test_intake_plans import BOT, MAINTAINERS, comment, ist, open_plan, owner, relay
 
@@ -124,10 +124,9 @@ def test_s106_8_the_watch_reads_an_overdue_plan_as_waiting_on_the_maintainer() -
 def test_s106_8_the_queue_still_lists_an_overdue_plan(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     """fleet.py queue lists a PLAN_OVERDUE plan as a PLAN row, as it did while it read PLAN_OPEN,
     with its overdue look (S-106-26)"""
-    queue = load_script("fleet")
     overdue = {**intake_line(32, "PLAN_OVERDUE", "plan"), "answer_by": "2026-11-20"}
     lines = [{"autonomy": "propose"}, overdue]
     github = {"o/r": {32: plan_item(32, 9)}}
-    code, out = run_queue(queue, tmp_path, capsys, FakeGh(intake={"o/r": lines}, github=github), "--bot-login", BOT)
+    code, out = run_queue(fleet_out, tmp_path, capsys, FakeGh(intake={"o/r": lines}, github=github), "--bot-login", BOT)
     expected = "o/r PLAN          #32    answer the goal plan, answer due 2026-11-20, overdue: Plan 32 (9d 0h)"
     assert code == 1 and out.splitlines() == [expected]
