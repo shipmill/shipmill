@@ -13,7 +13,8 @@ A session writes the other two from the skills' templates, through `shipmill mar
 (D1): a base-red ask's body opens with `base-red branch=<branch>` (spec 079), a rule proposal's
 with `rule-proposal pulls=<N,M> place=<word>` (spec 077, D15). A rule proposal's body is checked
 as a file before it is filed, with no agent marker yet, so its reader marks it as `shipmill gh`
-will (`agent_marker.marked`) before reading it.
+will (`agent_marker.marked`) before reading it. That reader is `domain.marks.rule_proposal`'s, imported
+back here as the same objects.
 
 Each kind counts only as the first of a text's opening pairs, and `pool-state` only among a run
 comment's opening pairs. A text without the agent marker is a person's prose and holds none; a
@@ -25,9 +26,13 @@ a lookup then files beside it once is accepted (D3).
 import datetime as dt
 from dataclasses import dataclass
 
-from shipmill import agent_marker, marker_text
+from shipmill import marker_text
+from shipmill.domain.marks.rule_proposal import PLACES as PLACES
+from shipmill.domain.marks.rule_proposal import RuleProposal as RuleProposal
+from shipmill.domain.marks.rule_proposal import proposal_file as proposal_file
+from shipmill.domain.marks.rule_proposal import rule_proposal as rule_proposal
 from shipmill.errors import ReleaseError
-from shipmill.model import MARKS, KeyType, Malformed, Marker, Token
+from shipmill.model import KeyType, Malformed, Marker, Token
 
 RECORD_KIND = "pool-review"
 RUN_KIND = "pool-run"
@@ -39,10 +44,6 @@ KINDS = (*POOL_KINDS, BASE_RED_KIND, RULE_KIND)
 # These kinds hold no item ref, so no repo shows in their pairs; the codec asks for one all the
 # same, and the writers and the readers give it this one
 REPO = "shipmill/shipmill"
-_PLACE = MARKS[RULE_KIND].key("place")
-if _PLACE is None:
-    raise ReleaseError(f"model.MARKS gives {RULE_KIND} no place key")
-PLACES = _PLACE.words  # lint, type, import, test, prose: where a rule goes (D15)
 
 
 def _pair(marker: Marker) -> str:
@@ -133,50 +134,10 @@ def run(body: str) -> Run | None:
     return Run(minute(at), _token(state, "open"), direction)
 
 
-# -- the asks: a red base branch and a rule proposal ------------------------------------------
+# -- the asks: a red base branch (a rule proposal's reader is domain.marks.rule_proposal's) ---
 
 
 def base_red(body: str) -> str | None:
     """The branch a base-red ask names, its body opening with the `base-red` pair; None for none"""
     first = _opening(body, BASE_RED_KIND)
     return None if first is None else _token(first, "branch")
-
-
-@dataclass(frozen=True, slots=True)
-class RuleProposal:
-    """What a rule proposal's opening pair says: the pull requests its finding was raised on, in
-    the order named, and the place its rule goes, one of the registry's words"""
-
-    pulls: tuple[int, ...]
-    place: str
-
-    def __post_init__(self) -> None:
-        if not self.pulls or any(isinstance(n, bool) or not isinstance(n, int) or n < 1 for n in self.pulls):
-            raise ReleaseError(f"a rule proposal names pull requests by number, got {self.pulls!r}")
-        if self.place not in PLACES:
-            raise ReleaseError(f"a rule proposal's place is one of {', '.join(PLACES)}, got {self.place!r}")
-
-
-def _rule(marker: Marker) -> RuleProposal:
-    pulls = marker.values["pulls"]
-    numbers = tuple(n for n in pulls if isinstance(n, int)) if isinstance(pulls, tuple) else ()
-    if not isinstance(pulls, tuple) or len(numbers) != len(pulls):
-        raise ReleaseError(f"{RULE_KIND}'s key pulls holds no numbers: {pulls!r}")
-    return RuleProposal(numbers, _token(marker, "place"))
-
-
-def rule_proposal(body: str) -> RuleProposal | None:
-    """The rule proposal an issue's body is, its body opening with the `rule-proposal` pair; None
-    for none"""
-    first = _opening(body, RULE_KIND)
-    return None if first is None else _rule(first)
-
-
-def proposal_file(text: str) -> RuleProposal | Malformed | None:
-    """A rule proposal's body file as it will read once filed, marked as `shipmill gh` marks it:
-    its proposal, the malformed pair it opens with, or None when it opens with no
-    `rule-proposal` pair"""
-    first = _first(agent_marker.marked(text))
-    if isinstance(first, Malformed):
-        return first
-    return None if first is None or first.kind != RULE_KIND else _rule(first)

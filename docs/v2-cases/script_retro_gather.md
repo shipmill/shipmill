@@ -1,7 +1,8 @@
 # `script retro gather`
 
 Moved in spec 169's slice 13 (S-169-24); `goals report` runs the same `read` ([goals_report.md](goals_report.md)).
-`findings`, `proposal` and `dedupe` stay in `scripts/retro.py` until slice 14, and their cases with them
+`findings`, `proposal` and `dedupe` moved in slice 14, their cases in [script_retro_findings.md](script_retro_findings.md),
+[script_retro_proposal.md](script_retro_proposal.md) and [script_retro_dedupe.md](script_retro_dedupe.md)
 
 ## Cases
 
@@ -82,13 +83,13 @@ Moved in spec 169's slice 13 (S-169-24); `goals report` runs the same `read` ([g
 | #2828, every `gh` call on the one path, at the report's priority (spec 155) | `tests/test_s166_forge_spawns.py::test_s166_28_no_gh_subprocess_outside_gh_call_and_the_named_exceptions` |
 | #3042, #3038 and #3033, a legacy spelling and a typed reply no reading covers count for nothing | `tests/test_retro_gather.py::test_s030_18_a_question_without_answer_reads_the_first_answer_after_it`, `tests/test_retro_gather.py::test_s075_8_gather_reviews_counts_the_bots_records_of_the_window`, `tests/test_s160_ast_check.py::test_s160_21_every_body_read_flows_only_into_the_codec` |
 | #3013, a handled veto read as its `veto-handled` pair | `tests/test_s160_thread_markers.py::test_s160_7_the_readers_read_each_pairs_keys` |
-| #3011, a rule proposal read as its pair | `src/shipmill/scripts/retro.py` keeps it with `findings` and `proposal`, which slice 14 moves |
+| #3011, a rule proposal read as its pair | `tests/test_retro_findings.py::test_s077_4_proposed_lists_trusted_marked_rule_proposals_in_any_state` |
 | #3004, a review record read as spec 160's opening `review` pair | `tests/test_retro_gather.py::test_s075_8_gather_reviews_counts_the_bots_records_of_the_window` |
 | #2986, a verdict read as its `verdict` pair | `tests/test_retro_gather.py::test_s027_8_work_counts_under_the_goals_its_trusted_verdict_spec_or_plan_names` |
 | #2982, #2980 and #2977, a question, its notes and a relay read in spec 160's grammar | `tests/test_retro_gather.py::test_s030_18_gather_counts_each_zones_markers_in_the_window`, `tests/test_retro_gather.py::test_s030_18_a_question_without_answer_reads_the_first_answer_after_it` |
 | #2974, an agent's own text answers nothing | `tests/test_retro_gather.py::test_s030_18_a_question_without_answer_reads_the_first_answer_after_it` |
 | #2936, a revert found by its line or its title | `tests/test_retro_gather.py::test_s058_8_a_merged_pull_request_reverted_by_another_merged_one` |
-| #2865, #2863, #2849 and #2781, the skill script a guard and a shim, its logic in the package | `tests/test_ship_watch_scripts_in_package.py::test_s148_9_each_script_is_the_guard_and_the_shim_under_40_lines_on_python_3_10`, `tests/test_retro_gather.py::test_s169_24_the_old_parser_and_the_script_table_know_neither` |
+| #2865, #2863, #2849 and #2781, the skill script a guard and a shim, its logic in the package | `tests/test_ship_watch_scripts_in_package.py::test_s169_23_the_moved_scripts_hold_the_guard_and_the_command_alone`, `tests/test_retro_gather.py::test_s169_24_the_old_parser_and_the_script_table_know_neither` |
 | #2737, an answered ask read once and a withdrawn question skipped | `tests/test_answered_question.py::test_2737_the_gate_reads_an_answered_ask_once`, `tests/test_answered_question.py::test_2737_live_leaves_out_each_withdrawn_question` |
 | #2625, a relay naming another question than the open one skipped | `tests/test_relay_names_question.py::test_2625_the_retro_counts_the_answer_the_gate_counts` |
 | #2256, the metrics' reads a few at once | `tests/test_status_json_time.py::test_2256_metrics_reads_the_releases_at_once_and_measures_the_same` |
@@ -98,7 +99,7 @@ Moved in spec 169's slice 13 (S-169-24); `goals report` runs the same `read` ([g
 | #1955, the weeks on the UTC day and a closed week's measures kept (spec 112) | `tests/test_retro_gather.py::test_s112_1_this_week_runs_from_a_utc_midnight_and_each_earlier_week_ends_where_the_later_starts`, `tests/test_retro_gather.py::test_s112_3_a_closed_week_is_measured_once_and_the_next_gather_reads_its_file`, `tests/test_retro_gather.py::test_s112_7_a_week_an_earlier_release_kept_stops_no_gather_and_goes_after_60_days` |
 | #1876, the direction, the specs and the config read at origin/HEAD | `tests/test_retro_gather.py::test_s027_7_a_checkout_behind_origin_head_gathers_origin_heads_files` |
 | #1860, the decided work metrics (spec 109) | `tests/test_retro_gather.py::test_s109_9_each_decided_metric_names_its_measures_value` |
-| #1803, #1383, #1359 and #1280, `dedupe`, `findings` and `proposal` | `src/shipmill/scripts/retro.py` keeps them, and `tests/test_retro.py` their tests, until slice 14 |
+| #1803, #1383, #1359 and #1280, `dedupe`, `findings` and `proposal` | `tests/test_retro_findings.py::test_a_proposal_closed_as_not_planned_reads_declined`, `tests/test_retro_findings.py::test_findings_reads_120_pull_requests_in_3_queries`, `tests/test_retro_findings.py::test_s077_9_three_open_proposals_waiting_on_an_answer_hold_back_another` |
 | #1417, a component's report never reads its product home | `tests/test_retro_gather.py::test_a_components_retro_reads_its_own_goals_so_an_unreadable_home_never_stops_it` |
 | #1291, the agent quality metrics (spec 078) | `tests/test_retro_gather.py::test_s078_7_each_quality_metric_names_its_measure_and_setup_offers_it` |
 | #1275, the review records' second looks (spec 075) | `tests/test_retro_gather.py::test_s075_8_gather_reviews_counts_the_bots_records_of_the_window` |

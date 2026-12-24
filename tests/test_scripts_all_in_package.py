@@ -46,7 +46,7 @@ def words(path: Path) -> tuple[str, str]:
     return next((group, name) for group, named in COMMANDS.items() for name, p in named.items() if p == relative)
 
 
-COMMANDED = {Path("github-ship-watch", "scripts", f"{name}.py") for name in ("metrics", "trends")}
+COMMANDED = {Path("github-ship-watch", "scripts", f"{name}.py") for name in ("metrics", "trends", "retro")}
 COMMANDED |= {Path("product-intake", "scripts", "plans.py"), Path("github-pr-triage", "scripts", "shipped.py")}
 COMMANDED |= {Path("github-issue-triage", "scripts", f"{name}_state.py") for name in ("triage", "upstream")}
 """The scripts of commands that moved to shipmill.commands (spec 169), which run the command"""

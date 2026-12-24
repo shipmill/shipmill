@@ -24,11 +24,12 @@ from shipmill.app_gh import (
     hold_writer_by_operation,
     marked_args,
 )
+from shipmill.commands._script_retro import proposals
 from shipmill.errors import ReleaseError
 from shipmill.marker_render import render
 from shipmill.model import Malformed
 from shipmill.operations import Code, Refused
-from shipmill.scripts import base_red, retro
+from shipmill.scripts import base_red
 
 from . import asks
 from .test_pool import (
@@ -179,7 +180,7 @@ def test_s160_7_a_rule_proposals_body_file_is_read_as_it_will_be_filed() -> None
     assert pool_marks.proposal_file(asks.base_red("main") + "\n## Rule") is None  # another kind opens it
     found = pool_marks.proposal_file(head.replace("place=prose", "place=docs") + "\n## Rule")
     assert isinstance(found, Malformed) and "key place" in found.why
-    assert retro.proposal_fault(head.replace("place=prose", "place=docs")) is not None
+    assert proposals.fault(head.replace("place=prose", "place=docs"), "the pair") is not None
 
 
 # -- the guard: the pool's own route passes on create and every later edit (S-160-3, D2) --------

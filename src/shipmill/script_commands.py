@@ -39,7 +39,6 @@ COMMANDS: Mapping[str, Mapping[str, Path]] = {
         "fleet": Path("github-ship-watch/scripts/fleet.py"),
         "gh-call": Path("github-ship-watch/scripts/gh_call.py"),
         "precheck": Path("github-ship-watch/scripts/precheck.py"),
-        "retro": Path("github-ship-watch/scripts/retro.py"),
     },
 }
 
@@ -58,7 +57,6 @@ MOVED: Mapping[str, Mapping[str, str]] = {
         "fleet": "shipmill.scripts.fleet",
         "chains": "shipmill.scripts.chains",
         "precheck": "shipmill.scripts.precheck",
-        "retro": "shipmill.scripts.retro",
         "suite-lock": "shipmill.scripts.suite_lock",
         "specs": "shipmill.scripts.specs",
         # github-pr-triage's (S-148-9)

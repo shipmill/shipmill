@@ -3,7 +3,6 @@ GitHub refused for a rate limit waits as its headers say, up to a minute (spec 0
 to S-011-23)"""
 
 import email.utils
-import importlib.util
 import json
 import subprocess
 import sys
@@ -15,10 +14,11 @@ import pytest
 
 from shipmill import gh_call as bridge
 from shipmill import github_budget
+from shipmill.domain.grammar import RepoName
+from shipmill.forge import finding_reads
 from shipmill.forge.graphql_pages import gh_graphql
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPTS = ROOT / "skills" / "github-ship-watch" / "scripts"
 READ = ["gh", "api", "repos/o/r/issues/4", "--jq", ".title"]
 NOW = 1_800_000_000.0
 LIMITED = "gh: API rate limit exceeded for installation ID 1 (HTTP 403)"
@@ -316,35 +316,24 @@ def test_s011_22_a_malformed_wait_fails(gc: ModuleType, headers: dict[str, str])
 # S-011-23: the wait applies once, in one place
 
 
-def load(name: str) -> ModuleType:
-    sys.path.insert(0, str(SCRIPTS))  # as when run from its folder
-    try:
-        spec = importlib.util.spec_from_file_location(f"{name}_for_2119", SCRIPTS / f"{name}.py")
-        assert spec is not None and spec.loader is not None
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[spec.name] = module
-        spec.loader.exec_module(module)
-    finally:
-        sys.path.remove(str(SCRIPTS))
-    return module
-
-
 def test_s011_23_the_reads_metrics_and_retro_make_never_wait_in_gh_call(gc: ModuleType) -> None:
-    """metrics.py's and retro.py's graphql, --paginate and list reads run with no --include, so
+    """The metrics' and the retro's graphql, --paginate and list reads run with no --include, so
     gh_call adds no wait of its own even when an answer carries a Retry-After; the budget their
     gh_call.run goes through waits (spec 155)"""
-    retro = load("retro")
     seen: list[list[str]] = []
 
     def record(cmd: list[str]) -> subprocess.CompletedProcess[str]:
         seen.append(cmd)
         return subprocess.CompletedProcess(cmd, 0, '{"data": {}}', "")
 
+    def listing(args: list[str]) -> subprocess.CompletedProcess[str]:
+        seen.append(["gh", *args])
+        return subprocess.CompletedProcess(args, 0, "[]", "")
+
     gh_graphql("query { x }", {"n": 1, "c": "a"}, run=record)
-    retro.findings_graphql("query { x }", {"n": 1}, run=record)
-    retro.gh_output(retro.api_list("o/r", "pulls/4/comments"), run=record)
-    retro.gh_output(["pr", "list", "-R", "o/r", "--json", "number"], run=record)
-    assert len(seen) == 4 and not any(gc.includes(cmd) for cmd in seen)
+    finding_reads.proposal_issues(listing, RepoName("o/r"))
+    finding_reads.open_issues(listing, RepoName("o/r"))
+    assert len(seen) == 3 and not any(gc.includes(cmd) for cmd in seen)
 
 
 def shim_stderr(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> str:

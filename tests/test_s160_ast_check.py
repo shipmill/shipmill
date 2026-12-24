@@ -55,6 +55,9 @@ READERS = (
     "domain/measures/goal_work.py",
     "domain/measures/decision_tally.py",
     "domain/measures/review_tally.py",
+    "commands/_script_retro/review_findings.py",  # spec 169, slice 14: the retro's findings and rule
+    "commands/_script_retro/proposals.py",  # proposals, moved out of it into its helper (D-226 (3))
+    "domain/marks/rule_proposal.py",
 )
 
 # Spec 160 section 4's "Retired from them" lists: the regexes (and the string patterns beside
@@ -207,7 +210,10 @@ KEPT = {
         "asked_for",
     ): "its own question's `Asked for:` lines (D-182), through own_question",
     # the retro's review report shows a review's words under its author's login and decides no state
-    ("scripts/retro.py", "cleaned"): "a review's words shown in the retro's report, deciding no state",
+    (
+        "commands/_script_retro/review_findings.py",
+        "cleaned",
+    ): "a review's words shown in the retro's report, deciding no state",
     # spec 158 section 11: a write's text goes to the codec the cache hands in (Cache.extract,
     # item_facts.text_marks), as model may not import item_facts
     # (spec 166: lifted from model.py into domain/items/change.py)

@@ -1,12 +1,10 @@
 #!/usr/bin/env python3
-"""The weekly retro's findings, proposal and dedupe: their logic is the package's shipmill.scripts.retro
-(src/shipmill/scripts/retro.py, spec 148, S-148-9), whose docstring is their usage. Its gather is
-`shipmill script retro gather` (spec 169).
+"""The weekly retro's gather, findings, proposal and dedupe: `shipmill script retro <command>`, run with
+this script's arguments (spec 169). Its `--help` lists the commands, and each command's `--help` is its
+usage.
 
-This file keeps the guard and the shim alone. A script that loads it by path gets the package
-module's names, private ones too, as the same objects; a rebinding through it is the package
-module's. Run as a program, or as `shipmill script retro`, it calls that module's main. Python
-3.10, standard library only.
+This file keeps the guard and the command alone, and holds no name to read. Python 3.10, standard
+library only.
 """
 
 from __future__ import annotations
@@ -19,4 +17,4 @@ if str(Path(__file__).resolve().parents[2]) not in sys.path:  # the skills folde
 import _shipmill_guard
 
 _shipmill_guard.check(__file__, ("script", "retro"), __name__ == "__main__")  # spec 148
-_shipmill_guard.shim(globals(), "shipmill.scripts.retro")
+_shipmill_guard.command(globals(), ("script", "retro"))

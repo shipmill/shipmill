@@ -1416,6 +1416,8 @@ def main(argv: Sequence[str] | None = None, runner: Runner = run, clock: Callabl
     except Refused as refused:
         sys.stderr.write(f"{refused}\n")
         raise
+    except ShipmillError as exc:  # a --role policy.role_flags refuses: `error: <message>` and exit 2
+        WS.TRIAGE.fail(str(exc))
 
 
 def run_command(argv: Sequence[str] | None, runner: Runner, clock: Callable[[], dt.datetime]) -> int:

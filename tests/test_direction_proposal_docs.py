@@ -40,12 +40,12 @@ def ws() -> ModuleType:
 def test_s110_9_the_step_dedupes_both_titles_the_watch_reads_before_opening(ws: ModuleType) -> None:
     met, stalled = ws.direction_titles("G-n")  # the titles the watch's DIRECTION_DUE reads as proposed
     assert (met, stalled) == ("Direction: G-n met for 4 weeks", "Direction: G-n stalled for 3 weeks")
-    dedupe = f'`scripts/retro.py dedupe <owner/repo> --title "{met}" --title "{stalled}"`'
+    dedupe = f'`shipmill script retro dedupe <owner/repo> --title "{met}" --title "{stalled}" --json`'
     assert dedupe in STEP
     opened = "Open the issue as the App (hard rule 7)"
     assert opened in STEP and STEP.index(dedupe) < STEP.index(opened)
-    assert "On a DUPLICATE or a DECLINED for either title, open nothing for that goal" in STEP
-    assert "only when both read NEW" in STEP
+    assert "On a duplicate or a declined title for either, open nothing for that goal" in STEP
+    assert "only when both are new" in STEP
     # the row hands the session this step, not the retro's step 4
     lines = ROOT.joinpath("skills", "github-ship-watch", "SKILL.md").read_text(encoding="utf-8").splitlines()
     (row,) = [line for line in lines if line.startswith("| DIRECTION_DUE | From the same run")]
