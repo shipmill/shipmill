@@ -81,13 +81,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         " moves with setup's commands, 4.5",
     ),
     (
-        "shipmill.domain.rule_proposal",
-        "shipmill.pool_marks",
-        ("proposal_file", "rule_proposal"),
-        "the `rule-proposal` pair's one reader (spec 160 part 3d), beside the pool review's kinds, whose writer"
-        " `shipmill pool` moves in 4.2. Removed then",
-    ),
-    (
         "shipmill.policy.legacy",
         "shipmill.refused",
         (),
