@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.398.0] - 2026-12-24
+
+### Changed
+
+- Spec 170 lists its three build issues, #3452 to #3454, one per slice (#3431)
+
 ## [0.397.1] - 2026-12-24
 
 ### Fixed
@@ -5795,7 +5801,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.397.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.398.0...HEAD
+[0.398.0]: https://github.com/shipmill/shipmill/compare/v0.397.1...v0.398.0
 [0.397.1]: https://github.com/shipmill/shipmill/compare/v0.397.0...v0.397.1
 [0.397.0]: https://github.com/shipmill/shipmill/compare/v0.396.0...v0.397.0
 [0.396.0]: https://github.com/shipmill/shipmill/compare/v0.395.0...v0.396.0
