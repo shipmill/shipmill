@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.407.0] - 2026-12-24
+
+### Changed
+
+- `shipmill status` prints one JSON object when stdout is not a terminal, or with `--json`, instead of the summary's text or the watch's JSON lines and an AUTONOMY line: `verdict` (`STUCK`, `WAITS ON YOU`, `WORKING` or `IDLE`), `reasons` each with its `text` and `fix`, `working`, the summary's `lines`, `action`, which says whether a row needs action as exit 1 does, the watch's and this host's `rows`, every stage's `autonomy`, this host's `checks` as `factory --json` gives them, and `notes`; `--text`, or a terminal, prints the summary as before, and `--rows` prints the watch's rows, a JSON object off a terminal too. A refusal is a JSON object with `ok` false and exit 2, and a crash exits 1 with `ok` false. status reads `.github/shipmill.toml` once, committed at `origin/HEAD`, so a checkout behind origin reports the autonomy and fixes of origin's config (#3237), and a key shipmill doesn't read, a removed one included, refuses the run with exit 2 naming the key; a checkout whose `origin/HEAD` names no commit is refused naming `git remote set-head origin --auto`. A level comes from `[autonomy]` alone, never a word of `[agents] prompt`. The watch, its host sections and triage are read in status's own process, and `--item`, `--summary` and `--full` are refused as JSON objects (spec 169, S-169-31) (#3374)
+
 ## [0.406.0] - 2026-12-24
 
 ### Changed
@@ -5874,7 +5880,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.406.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.407.0...HEAD
+[0.407.0]: https://github.com/shipmill/shipmill/compare/v0.406.0...v0.407.0
 [0.406.0]: https://github.com/shipmill/shipmill/compare/v0.405.0...v0.406.0
 [0.405.0]: https://github.com/shipmill/shipmill/compare/v0.404.0...v0.405.0
 [0.404.0]: https://github.com/shipmill/shipmill/compare/v0.403.0...v0.404.0
