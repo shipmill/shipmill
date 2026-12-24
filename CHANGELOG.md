@@ -7,6 +7,16 @@ bot.
 
 ## [Unreleased]
 
+## [0.392.0] - 2026-12-24
+
+### Fixed
+
+- `state watch --snapshot` takes the gate's snapshot when a row carries start holds, so a gate session no longer reads the whole state again (#3035)
+
+### Changed
+
+- The start record's types are `domain/start_record.py`'s, which `start.py` imports back; every record reads and prints as before (spec 169) (#3416)
+
 ## [0.391.0] - 2026-12-23
 
 ### Added
@@ -5734,7 +5744,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.391.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.392.0...HEAD
+[0.392.0]: https://github.com/shipmill/shipmill/compare/v0.391.0...v0.392.0
 [0.391.0]: https://github.com/shipmill/shipmill/compare/v0.390.0...v0.391.0
 [0.390.0]: https://github.com/shipmill/shipmill/compare/v0.389.0...v0.390.0
 [0.389.0]: https://github.com/shipmill/shipmill/compare/v0.388.0...v0.389.0
