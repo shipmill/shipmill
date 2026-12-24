@@ -57,7 +57,8 @@ def render(kind: str, pairs: Sequence[str], repo: str) -> str:
         raise refuse(
             Code.SPEC_FOR_BY_OPERATION,
             f"{what} spec_for=... is refused: the issue a spec pull request is for is written by `{cli} spec open`, "
-            "which checks the spec and the issue first (spec 053), never by hand",
+            "which checks the spec and the issue first (spec 053), never by hand; into a pull request the App opened "
+            f"before the pair, `{cli} spec adopt <PR>` writes it",
             f"{cli} spec open docs/specs/NNN-<slug>.md --issue <n>",
         )
     try:

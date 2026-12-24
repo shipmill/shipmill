@@ -17,8 +17,9 @@ The writers: `scripts/specs.py`'s `task_graph` (builds), `spec_open.open_spec` (
 `revert.py` (repairs), `moves.py`'s project check (check), `pr_open` (part_of, its `--part-of`),
 and every other item body a session files with the pair `shipmill marker render item ...` prints
 (the skills' templates: opportunity bodies, check issues, a repair pull request, a pull request
-building part of an issue by hand). `spec_for` is written by `shipmill spec open`
-alone: `marker render` and `shipmill gh` refuse it by hand (SPEC_FOR_BY_OPERATION).
+building part of an issue by hand). `spec_for` is written by `shipmill spec open`, and by
+`shipmill spec adopt` into a body from before the pair, alone: `marker render` and `shipmill gh`
+refuse it by hand (SPEC_FOR_BY_OPERATION).
 """
 
 from dataclasses import dataclass
@@ -221,11 +222,22 @@ def depends(body: str, repo: str) -> tuple[ItemRef, ...]:
 
 
 def with_depends(body: str, repo: str, refs: tuple[ItemRef, ...]) -> str | None:
-    """body with the item pair that opens it naming refs as `depends=`, and its other lines byte
-    for byte: the pair's keys kept, its two lines rendered again; a new pair put above the body
-    when no pair opens it; the pair dropped when refs is empty and it holds no other key. None
-    when a pair of another kind, or a malformed one, opens the body: an item pair counts only as
-    the first, so `depends=` has no place there"""
+    """body with the item pair that opens it naming refs as `depends=` (`_with_key`)"""
+    return _with_key(body, repo, "depends", refs)
+
+
+def with_spec_for(body: str, repo: str, issue: int) -> str | None:
+    """body with the item pair that opens it naming issue, one of repo's own, as `spec_for=`
+    (`_with_key`): what `spec adopt` writes into a spec pull request opened before the pair"""
+    return _with_key(body, repo, "spec_for", ItemRef(repo, issue))
+
+
+def _with_key(body: str, repo: str, key: str, value: ItemRef | tuple[ItemRef, ...]) -> str | None:
+    """body with the item pair that opens it naming value under key, and its other lines byte
+    for byte: the pair's other keys kept, its two lines rendered again; a new pair put above the
+    body when no pair opens it; the pair dropped when value is empty and it holds no other key.
+    None when a pair of another kind, or a malformed one, opens the body: an item pair counts only
+    as the first, so key has no place there"""
     lines = body.split("\n")  # each line keeps its own "\r", so a body of mixed line ends stays as it is
     opening = codec.opening_lines(body)
     if opening:
@@ -234,18 +246,18 @@ def with_depends(body: str, repo: str, refs: tuple[ItemRef, ...]) -> str | None:
         first = found[0] if found else None
         if not isinstance(first, Marker) or first.kind != KIND:
             return None
-        values = {k: v for k, v in first.values.items() if k != "depends"}
-        if refs:
-            values["depends"] = refs
+        values = {k: v for k, v in first.values.items() if k != key}
+        if value:
+            values[key] = value
         if not values:  # the pair goes, with the blank line under it
             rest = lines[head + 1 :]
             return "\n".join([*lines[: head - 1], *(rest[1:] if rest and not rest[0].strip() else rest)])
         visible, line = codec.render(Marker.of(KIND, repo, **values))
         ends = [_carriage(lines[head - 1]), _carriage(lines[head])]
         return "\n".join([*lines[: head - 1], visible + ends[0], line + ends[1], *lines[head + 1 :]])
-    if not refs:
+    if not value:
         return body
-    visible, line = codec.render(Marker.of(KIND, repo, depends=refs))
+    visible, line = codec.render(Marker.of(KIND, repo, **{key: value}))
     newline = "\r\n" if lines[0].endswith("\r") else "\n"
     return newline.join([visible, line, "", body]) if body else newline.join([visible, line])
 

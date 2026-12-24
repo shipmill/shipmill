@@ -213,6 +213,7 @@ from shipmill import (
     review_record,
     roles,
     script_commands,
+    spec_adopt,
     spec_open,
     status,
 )
@@ -1873,6 +1874,16 @@ def _parser() -> argparse.ArgumentParser:
         help="outside a gate session, the pull request's origin (spec 119): your Claude Code session's id writes "
         "Shipmill-Origin: steered, none writes hand; required there, refused in a gate session",
     )
+    q = speccing.add_parser(
+        "adopt", help="name the feature issue in the body of a spec pull request the App opened before spec open did"
+    )
+    q.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
+    q.add_argument(
+        "number",
+        type=int,
+        help="the open spec pull request, its body holding a `Spec for #N` line that names its open feature issue",
+    )
+    q.add_argument("--dry-run", action="store_true", help="make every check and print the body; write nothing")
 
     p = sub.add_parser("revert", help="back out the merges that turned the default branch red (spec 079)")
     reverting = p.add_subparsers(dest="revert", required=True)
@@ -2177,6 +2188,8 @@ def main(
             if as_json:
                 print(operations.as_json(operation, item, relayed))
             return 0
+        if args.spec == "adopt":
+            return _spec_adopt(root, args, through)
         return _spec_open(root, args, through, spec_checkout)
     if args.command == "marker":  # spec 160: prints a pair, reads no config and no GitHub
         repo = args.item_repo or _known_origin(root)
@@ -4476,6 +4489,28 @@ def _spec_open(root: Path, args: argparse.Namespace, path: _GhPath, checkout: sp
     return 0
 
 
+def _spec_adopt(root: Path, args: argparse.Namespace, path: _GhPath) -> int:
+    """#3441: `spec adopt`, in the checkout's own repo, its GitHub reads and write through
+    `shipmill gh`'s path; prints what it did"""
+    top = _checkout_top(root, "spec adopt")
+    repo = _origin_repo(top)
+    if repo is None:
+        raise ReleaseError(f"{top}'s origin isn't a GitHub repo, so spec adopt has no pull request to read")
+    request = spec_adopt.Request(args.number, args.dry_run)
+    login = _bot_login(path.environ, path.home, path.reach.signer, path.reach.api)
+    said = spec_adopt.adopt(
+        top,
+        repo,
+        request,
+        _SpecHub(top, repo, path),
+        lambda: _spec_writes(top, path),
+        lambda: login(top),
+        lambda text: print(f"shipmill: {text}", file=sys.stderr),
+    )
+    print(said)
+    return 0
+
+
 SPEC_PUSH_FIX = (
     "Rewrite the spec and its --with files in general terms: describe the case by its traits, never\n"
     "by the project, customer, or host it came from, and take the secret out; spec open commits them anew"
@@ -4554,6 +4589,37 @@ class _SpecHub:
             raise ReleaseError(f"gh api {route} answered no issue's state: {out.strip()[:200]!r}")
         kind = model.Kind.PULL if "pull_request" in data else model.Kind.ISSUE
         return spec_open.Record(kind=kind, open=data["state"] == "open")
+
+    def pull(self, number: int) -> spec_adopt.Pull | None:
+        route = f"repos/{self._repo}/pulls/{number}"
+        code, out = self._run(["api", route])
+        try:
+            data = json.loads(out) if out.strip() else None
+        except json.JSONDecodeError:
+            data = None
+        if code != 0:
+            if isinstance(data, dict) and data.get("message") == "Not Found":
+                return None
+            raise ReleaseError(f"gh api {route} exited {code}, so #{number} can't be read")
+        try:
+            if not isinstance(data, dict):
+                raise TypeError("no object")
+            return spec_adopt.Pull(
+                author=str(data["user"]["login"]),
+                body=str(data["body"] or ""),
+                open=data["state"] == "open",
+                head=str(data["head"]["sha"]),
+                base=str(data["base"]["ref"]),
+            )
+        except KeyError, TypeError:
+            raise ReleaseError(f"gh api {route} answered no pull request: {out.strip()[:200]!r}") from None
+
+    def edit_body(self, number: int, body: str) -> None:
+        args = ["pr", "edit", str(number), "-R", self._repo, "--body", body]
+        # its `item spec_for=` pair is spec adopt's own; the route settles the item cache's row itself
+        code, _ = _through_gh(self._top, self._path, args, composed_record=True, settles=True)
+        if code != 0:
+            raise ReleaseError(f"gh pr edit {number} exited {code}, so its body may be as it was: run it again")
 
     def open_pull(self, title: str, body: str, head: str, base: str) -> str:
         args = ["pr", "create", "-R", self._repo, "--head", head, "--base", base, "--title", title, "--body", body]

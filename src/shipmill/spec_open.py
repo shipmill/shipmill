@@ -10,7 +10,8 @@ origin's default branch and its push, the pull request whose body opens with the
 pair (spec 160) above its `Spec for #N` line, and the
 feature verdict on #N in comments.md's Feature template, then the hold comment `shipmill wait`
 posts, its `waits-on` pair holding the issue on the pull request until it merges (S-160-23). It
-never files the feature issue and asks no question.
+never files the feature issue and asks no question. `spec adopt` (spec_adopt.py) writes the pair
+into a pull request opened before it.
 """
 
 import os
@@ -234,17 +235,12 @@ def open_spec(
     if request.issue < 1:
         raise ReleaseError(f"--issue is the feature issue's number, 1 or more; got {request.issue}")
     spec_path = SpecPath.parse(request.path)
-    if not _plain_file(top, spec_path.path):
+    if not plain_file(top, spec_path.path):
         raise ReleaseError(f"no spec file at {spec_path.path} in {top}; write it with specs.py new first")
     paths = (spec_path.path, *with_paths(top, spec_path.path, request.with_paths))
     text = _body_text(request.body_file)
     check_specs(top)
-    spec = read_spec(top, spec_path.path)
-    if spec.status != APPROVED:
-        raise ReleaseError(
-            f"{spec_path.path} is {spec.status}, and a spec pull request opens for an approved spec: set "
-            f"`status: {APPROVED}` once it holds what the maintainer approves by merging it"
-        )
+    spec = approved_spec(top, spec_path)
     app()
     origin = request.session.lines("spec open")  # S-119-5: once the App is known, before any write
     if carries_origin(text):
@@ -256,13 +252,7 @@ def open_spec(
     if request.body_file is not None:
         leaks.body(text)
     issue = request.issue
-    found = hub.record(issue)
-    if found is None:
-        raise ReleaseError(f"#{issue} is no issue of {repo}; --issue names the spec's open feature issue")
-    if found.kind is Kind.PULL:
-        raise ReleaseError(f"#{issue} in {repo} is a pull request; --issue names the spec's open feature issue")
-    if not found.open:
-        raise ReleaseError(f"#{issue} in {repo} is closed; --issue names the spec's open feature issue")
+    check_issue(repo, issue, hub.record(issue))
     base = checkout.default_branch()
     branch = spec_path.branch
     if checkout.remote_branch(branch) is not None:
@@ -310,6 +300,27 @@ def open_spec(
     return url
 
 
+def check_issue(repo: str, issue: int, found: Record | None) -> None:
+    """S-053-4: --issue names an open issue of the repo; found is what GitHub holds at it"""
+    if found is None:
+        raise ReleaseError(f"#{issue} is no issue of {repo}; --issue names the spec's open feature issue")
+    if found.kind is Kind.PULL:
+        raise ReleaseError(f"#{issue} in {repo} is a pull request; --issue names the spec's open feature issue")
+    if not found.open:
+        raise ReleaseError(f"#{issue} in {repo} is closed; --issue names the spec's open feature issue")
+
+
+def approved_spec(top: Path, spec_path: SpecPath) -> Spec:
+    """S-053-5: the spec at top, its status approved"""
+    spec = read_spec(top, spec_path.path)
+    if spec.status != APPROVED:
+        raise ReleaseError(
+            f"{spec_path.path} is {spec.status}, and a spec pull request opens for an approved spec: set "
+            f"`status: {APPROVED}` once it holds what the maintainer approves by merging it"
+        )
+    return spec
+
+
 def verdict(spec: Spec, spec_path: SpecPath, repo: str, pull: int) -> str:
     """The feature verdict of comments.md's Feature template, its `verdict` pair first (spec 160),
     the prose under it for people: the hold sentence names the spec pull request alone, as
@@ -354,13 +365,13 @@ def with_paths(top: Path, spec: PurePosixPath, given: Sequence[str]) -> tuple[Pu
             raise ReleaseError(f"--with {text}: name a file inside the repo, relative to its root")
         if path == spec or path in found:
             raise ReleaseError(f"--with {text} is in the commit already; name each file once")
-        if not _plain_file(top, path):
+        if not plain_file(top, path):
             raise ReleaseError(f"--with {text}: no such file in {top} (a symlink or folder doesn't count)")
         found.append(path)
     return tuple(found)
 
 
-def _plain_file(top: Path, path: PurePosixPath) -> bool:
+def plain_file(top: Path, path: PurePosixPath) -> bool:
     """A regular file at path under top, reached through no symlink: neither the file nor any
     folder on its way, so nothing outside the repo can reach the commit"""
     found = top / path
