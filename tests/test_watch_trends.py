@@ -16,9 +16,11 @@ from typing import Any
 
 import pytest
 
-from shipmill import present
 from shipmill.commands.script_trends import Trends
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.grammar import RepoName
 from shipmill.domain.measures.drift import Drift, Series, SlowPull, Tier, WorkflowRuns
+from shipmill.policy.trends import TrendsConfig
 
 from .test_watch_gate_idle import Host
 
@@ -119,73 +121,85 @@ def rows(proc: subprocess.CompletedProcess[str]) -> list[dict[str, Any]]:
     return [json.loads(line) for line in proc.stdout.splitlines()]
 
 
-def series(
-    name: str, tier: str, *, newest: float | None = 0.5, flat: bool = False, diagnosis: list[Any] | None = None
-) -> dict[str, Any]:
-    """One series of trends.py --json, as its as_json prints it"""
-    return {
-        "series": name,
-        "tier": tier,
-        "newest": newest,
-        "mean": 0.95,
-        "sigma": 0.0 if flat else 0.05,
-        "deviation": None if flat else 9.0,
-        "flat_baseline": flat,
-        "baseline_buckets": 8,
-        "buckets": [],
-        "diagnosis": [] if diagnosis is None else diagnosis,
-    }
+def drift(
+    series: Series,
+    tier: Tier,
+    *why: WorkflowRuns | SlowPull,
+    newest: float | None = 0.5,
+    mean: float = 0.95,
+    deviation: float | None = 9.0,
+    buckets: int = 8,
+) -> Drift:
+    """One series as `script trends` compares it; a flat baseline without a deviation"""
+    return Drift(series, tier, "", newest, mean, 0.05, deviation, deviation is None, buckets, (), why)
 
 
-def printed(*found: dict[str, Any], days: int = 7) -> str:
-    return json.dumps({"repo": "o/r", "bucket_days": days, "baseline": 8, "series": list(found)})
+def trends(*found: Drift, days: int = 7) -> Trends:
+    return Trends("script trends", "o/r", dt.datetime(2026, 11, 8, tzinfo=dt.UTC), days, 8, 1.0, 2.0, found)
+
+
+def configured(tmp_path: Path, text: str = TRENDS) -> Path:
+    """A checkout whose config is text"""
+    (tmp_path / ".github").mkdir()
+    (tmp_path / ".github" / "shipmill.toml").write_text(text, encoding="utf-8")
+    return tmp_path
+
+
+NOW = dt.datetime(2026, 11, 8, tzinfo=dt.UTC)
 
 
 # -- S-078-16: the full report's DRIFT rows --------------------------------------------------
 
 
 def test_s078_16_one_drift_row_per_series_at_the_report_tier_and_none_below(ws: ModuleType, tmp_path: Path) -> None:
-    failed = [
-        {"workflow": CI, "count": 4, "url": RUN_URL.format(9)},
-        {"workflow": "(other workflow)", "count": 1, "url": RUN_URL.format(3)},
-    ]
-    text = printed(
-        series("ci_pass_rate", "report", diagnosis=failed),
-        series("flaky_reruns", "log", newest=4.0),
-        series("review_time", "ok", newest=3.0),
-        series("lead_time", "no data", newest=None),
+    failed = (WorkflowRuns(CI, 4, RUN_URL.format(9)), WorkflowRuns("(other workflow)", 1, RUN_URL.format(3)))
+    given = trends(
+        drift(Series.CI_PASS_RATE, Tier.REPORT, *failed),
+        drift(Series.FLAKY_RERUNS, Tier.LOG, newest=4.0),
+        drift(Series.REVIEW_TIME, Tier.OK, newest=3.0),
+        drift(Series.LEAD_TIME, Tier.NO_DATA, newest=None),
     )
-    found = ws.drift_rows("o/r", tmp_path, text)
-    assert len(found) == 1
-    row = found[0]
+    root = configured(tmp_path)
+    (row,) = ws.trends_rows("o/r", root, NOW, lambda repo, config, end: given)
     assert (row.state, row.subject) == ("DRIFT", "ci_pass_rate")
     assert row.detail == (
         f"50.0% against mean 95.0%, 9.0σ over 8 buckets of 7d: {CI} 4 failed, newest {RUN_URL.format(9)};"
         f" (other workflow) 1 failed, newest {RUN_URL.format(3)}"
     )
-    assert row.fix == f"uv run --no-project python {SCRIPTS / 'trends.py'} o/r --repo-dir {tmp_path}"
+    assert row.fix == f"uv run --no-project python {SCRIPTS / 'trends.py'} o/r --repo-dir {root}"
     # reported, never an action and never an agent's
     assert not row.action and row.json()["agent"] is False and "DRIFT" not in ws.ACTION | ws.AGENT
     assert row.text().splitlines()[0].startswith("DRIFT          ci_pass_rate     50.0% against mean")
 
 
-def test_s078_16_every_series_reads_as_script_trends_prints_it(ws: ModuleType, tmp_path: Path) -> None:
-    """The DRIFT detail from the command's own JSON, for a flat baseline and the pull series"""
-
-    def reported(series: Series, newest: float, mean: float, sigma: float, deviation: float | None, *why: Any) -> Drift:
-        flat = deviation is None
-        return Drift(series, Tier.REPORT, "", newest, mean, sigma, deviation, flat, 4, (), why)
-
-    found_series = (
-        reported(Series.FLAKY_RERUNS, 3.0, 0.0, 0.0, None, WorkflowRuns(CI, 3, RUN_URL.format(5))),
-        reported(Series.REVIEW_TIME, 60.0, 10.0, 2.0, 25.0, SlowPull(12, 80.0), SlowPull(7, 40.5)),
-        reported(Series.LEAD_TIME, 30.0, 10.0, 5.0, 4.0),
+def test_s078_16_a_flat_baseline_and_the_pull_series_read_in_their_own_units(ws: ModuleType) -> None:
+    found = ws.drift_rows(
+        (
+            drift(
+                Series.FLAKY_RERUNS,
+                Tier.REPORT,
+                WorkflowRuns(CI, 3, RUN_URL.format(5)),
+                newest=3.0,
+                mean=0.0,
+                deviation=None,
+                buckets=4,
+            ),
+            drift(
+                Series.REVIEW_TIME,
+                Tier.REPORT,
+                SlowPull(12, 80.0),
+                SlowPull(7, 40.5),
+                newest=60.0,
+                mean=10.0,
+                deviation=25.0,
+                buckets=4,
+            ),
+            drift(Series.LEAD_TIME, Tier.REPORT, newest=30.0, mean=10.0, deviation=4.0, buckets=4),
+        ),
+        7,
+        "see it",
     )
-    until = dt.datetime(2026, 11, 8, tzinfo=dt.UTC)
-    given = Trends("script trends", "o/r", until, 7, 4, 1.0, 2.0, found_series)
-    text = present.render(given, present.Format.JSON)
-    found = {r.subject: r.detail for r in ws.drift_rows("o/r", tmp_path, text)}
-    assert found == {
+    assert {r.subject: r.detail for r in found} == {
         "flaky_reruns": (
             f"3.0 against mean 0.0, flat baseline over 4 buckets of 7d: {CI} 3 green on a rerun,"
             f" newest {RUN_URL.format(5)}"
@@ -195,36 +209,31 @@ def test_s078_16_every_series_reads_as_script_trends_prints_it(ws: ModuleType, t
     }
 
 
-@pytest.mark.parametrize(
-    "bad",
-    [
-        "not json",
-        json.dumps({"series": []}),  # no bucket_days
-        printed(series("deploys", "report")),
-        printed(series("ci_pass_rate", "drifting")),
-        printed(series("ci_pass_rate", "report", newest=None)),
-        printed(series("ci_pass_rate", "report", diagnosis=[{"workflow": CI, "count": "4", "url": "u"}])),
-        printed(series("review_time", "report", diagnosis=[{"number": 4, "hours": 1.0, "title": "x"}])),
-    ],
-)
-def test_s078_16_output_it_cant_read_stops_the_watch(ws: ModuleType, tmp_path: Path, bad: str) -> None:
-    with pytest.raises(ws.Refused, match="trends.py printed"):
-        ws.drift_rows("o/r", tmp_path, bad)
+def test_s078_16_a_report_tier_without_its_values_stops_the_watch(ws: ModuleType, tmp_path: Path) -> None:
+    given = trends(drift(Series.CI_PASS_RATE, Tier.REPORT, newest=None))
+    with pytest.raises(ws.Refused, match="without its values") as refused:
+        ws.trends_rows("o/r", configured(tmp_path), NOW, lambda repo, config, end: given)
+    assert refused.value.code == 2
 
 
-def test_s078_16_trends_py_runs_in_the_checkout_and_its_failure_exits_2(ws: ModuleType, tmp_path: Path) -> None:
-    asked: list[tuple[list[str], Path | None]] = []
+def test_s169_30_trends_is_read_in_this_process_from_the_checkouts_section(ws: ModuleType, tmp_path: Path) -> None:
+    asked: list[tuple[RepoName, TrendsConfig, dt.datetime]] = []
 
-    def execute(cmd: list[str], cwd: Path | None, env: dict[str, str] | None) -> subprocess.CompletedProcess[str]:
-        asked.append((cmd, cwd))
-        return subprocess.CompletedProcess(cmd, 0, printed(series("ci_pass_rate", "ok")), "")
+    def read(repo: RepoName, config: TrendsConfig, end: dt.datetime) -> Trends:
+        asked.append((repo, config, end))
+        return trends(drift(Series.CI_PASS_RATE, Tier.OK))
 
-    assert ws.trends_rows("o/r", tmp_path, execute) == []
-    assert asked == [([*ws.TRENDS_COMMAND, "o/r", "--repo-dir", str(tmp_path), "--json"], tmp_path)]
-    said = {"message": "gh api repos/o/r/actions/runs: boom", "fix": "check it"}
-    failing = subprocess.CompletedProcess([], 2, json.dumps({"ok": False, "refusals": [said]}), "")
+    assert ws.trends_rows("o/r", configured(tmp_path), NOW, read) == []
+    ((repo, config, end),) = asked
+    assert (repo.value, config.bucket_days, config.baseline, end) == ("o/r", 1, 4, NOW)
+
+
+def test_s078_16_a_trends_read_that_fails_exits_2_with_its_fix(ws: ModuleType, tmp_path: Path) -> None:
+    def failing(repo: RepoName, config: TrendsConfig, end: dt.datetime) -> Trends:
+        raise ShipmillError("gh api repos/o/r/actions/runs: boom", "check it")
+
     with pytest.raises(ws.Refused, match="trends.py failed with exit 2: gh api .*: boom; check it") as refused:
-        ws.trends_rows("o/r", tmp_path, lambda cmd, cwd, env: failing)
+        ws.trends_rows("o/r", configured(tmp_path), NOW, failing)
     assert refused.value.code == 2
 
 

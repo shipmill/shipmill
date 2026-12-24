@@ -771,6 +771,7 @@ from typing import Any
 
 from shipmill import item_rules, model, release_marks, script_commands, thread_output
 from shipmill.bundle import skills_dir
+from shipmill.commands import script_trends
 
 # the config reader, moved to shipmill.config (#3115), re-exported for this module and its callers
 from shipmill.config import AGENT_DEFAULTS as AGENT_DEFAULTS
@@ -816,7 +817,9 @@ from shipmill.config import triage_home as triage_home
 from shipmill.config import upgrade_autonomy_toml as upgrade_autonomy_toml
 from shipmill.config import upgrade_level as upgrade_level
 from shipmill.domain import author as author_rules
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate import (
+    watch_chains,
     watch_expedite,
     watch_facts,
     watch_host,
@@ -830,9 +833,10 @@ from shipmill.domain.gate import (
     watch_waits,
 )
 from shipmill.domain.gate.gate_records import End as End
-from shipmill.domain.gate.start_record import Start, hold_of, parse_start
+from shipmill.domain.gate.start_record import Start, hold_of
 
 # the rows' rules, lifted into domain (spec 169, slices 18 and 19), re-exported for this module and its callers
+from shipmill.domain.gate.watch_chains import issue_numbers, with_impact
 from shipmill.domain.gate.watch_expedite import CLASS_LABELS as CLASS_LABELS
 from shipmill.domain.gate.watch_expedite import CLASS_STATES as CLASS_STATES
 from shipmill.domain.gate.watch_expedite import EXPEDITE_LABEL as EXPEDITE_LABEL
@@ -901,9 +905,10 @@ from shipmill.domain.gate.watch_release import pypi_wait_row as pypi_wait_row
 from shipmill.domain.gate.watch_row import ACTION as ACTION
 from shipmill.domain.gate.watch_row import AGENT as AGENT
 from shipmill.domain.gate.watch_row import BASE_RED as BASE_RED
-from shipmill.domain.gate.watch_row import EXPEDITABLE, HELD_ISSUES, IN_PROGRESS_ISSUES, ISSUES, WatchRow, row_text
+from shipmill.domain.gate.watch_row import EXPEDITABLE, HELD_ISSUES, IN_PROGRESS_ISSUES, WatchRow
 from shipmill.domain.gate.watch_row import FIX_INDENT as FIX_INDENT
 from shipmill.domain.gate.watch_row import FIXED as FIXED
+from shipmill.domain.gate.watch_snapshot import SNAPSHOT_FRESH, SNAPSHOT_KEYS, Snapshot, snapshot_row
 from shipmill.domain.gate.watch_tiers import ACTIVE as ACTIVE
 from shipmill.domain.gate.watch_tiers import BASE_LIMIT as BASE_LIMIT
 from shipmill.domain.gate.watch_tiers import LEAD as LEAD
@@ -918,10 +923,13 @@ from shipmill.domain.gate.watch_tiers import ordered as ordered
 from shipmill.domain.gate.watch_tiers import skill_fix as skill_fix
 from shipmill.domain.gate.watch_tiers import work_branch_rows as work_branch_rows
 from shipmill.domain.gate.watch_waits import Subject as Subject
+from shipmill.domain.grammar import CHAIN_REF as CHAIN_REF
 from shipmill.domain.grammar import WORK_BRANCH as WORK_BRANCH
+from shipmill.domain.grammar import RepoName
 from shipmill.domain.items import label_registry
 from shipmill.domain.items.item_text import Ref
 from shipmill.domain.items.label import HOLD as HOLD_LABEL
+from shipmill.domain.measures import drift
 from shipmill.errors import ReleaseError
 from shipmill.forge import permission as forge_permission
 from shipmill.forge import watch_reads
@@ -950,6 +958,7 @@ from shipmill.policy.release import Mode
 from shipmill.policy.settings import Settings
 from shipmill.policy.settings import load as load_settings
 from shipmill.policy.table import Invalid
+from shipmill.policy.trends import TrendsConfig
 from shipmill.scripts import precheck
 from shipmill.state import triage
 from shipmill.store import watch_checkout as checkout_reads
@@ -3314,150 +3323,25 @@ def feedback_rows(
     return Feedback(rows, frozenset(untrusted))
 
 
-# triage_state.py's states of an issue that isn't open (SUSPECT_CLOSE, VERIFY_CLOSED,
-# DECLINE_RECHECK), or that no unattended pass reads the links of (UNTRUSTED, D-16): no chain
-# starts from one
-NOT_CHAIN_STARTS = frozenset({"SUSPECT_CLOSE", "VERIFY_CLOSED", "DECLINE_RECHECK", "UNTRUSTED"})
-CHAIN_REF = re.compile(r"^(?P<repo>[\w.-]+/[\w.-]+)#[1-9]\d*$")
-NAMED_REF = re.compile(r"(?<![\w.-])[\w.-]+/[\w.-]+#[1-9]\d*\b")  # the item a chains.py error names
+chain_starts = watch_chains.chain_starts
 
 
-def chain_starts(repo: str, triage: str) -> list[str]:
-    """The repo's open issues, as owner/repo#N, from triage_state.py's --json lines; none it
-    reads as UNTRUSTED, whose holds an outsider wrote, and no closed one (a
-    closed VETOED issue's line says "closed": true)"""
-    numbers = set()
-    for line in triage.splitlines():
-        row = json.loads(line)
-        if row["state"] not in NOT_CHAIN_STARTS and row.get("closed") is not True:
-            numbers.add(int(row["number"]))
-    return [f"{repo}#{n}" for n in sorted(numbers)]
-
-
-def chain_no_gate_rows(shown: object) -> list[WatchRow]:
-    """CHAIN_NO_GATE, one row per item `chains.py show --json` marks NO_GATE that is linked to
-    another item: one that waits on nothing and that nothing waits on is in no chain. The
-    reference is GitHub's own spelling of the item (chains.py reads it from the forge), checked
-    here, so the fix names a repo and a number, never an issue's text (D-16)"""
-    if not isinstance(shown, dict) or not isinstance(shown.get("rows"), list):
-        raise Refused('error: chains.py show --json printed no {"rows": [...]} object')
-    rows = []
-    for item in shown["rows"]:
-        if not isinstance(item, dict) or item.get("gate") != "NO_GATE":
-            continue
-        if not (item.get("waits_on") or item.get("waited_on_by")):
-            continue
-        ref = str(item.get("ref"))
-        found = CHAIN_REF.match(ref)
-        if found is None:
-            raise Refused(f"error: chains.py show --json printed a malformed reference {ref!r}")
-        where = found.group("repo")
-        detail = f"ready in {where}, whose {POLICY} has no [agents] table: no gate takes it up, so its chain stalls"
-        fix = f"set up a gate on {where} ({skill_fix('shipmill-setup', where)}), or do {ref} by hand"
-        rows.append(Row("CHAIN_NO_GATE", ref, detail, fix))
-    return rows
+chain_no_gate_rows = refusing(watch_chains.chain_no_gate_rows)
 
 
 def chain_cycle_rows(repo: str, shown: object) -> list[WatchRow]:
-    """CHAIN_CYCLE (spec 041), one row per distinct loop `chains.py show --json` gives a row
-    in "cycle" with an item outside the repo: triage_state.py reads only the repo's own
-    issues, so it never sees that cycle. A loop wholly in the repo gets none, since its
-    triage reads CYCLE and a session asks. Each reference is checked as owner/repo#N, so the
-    row names repos and numbers, never an issue's text (D-16)"""
-    if not isinstance(shown, dict) or not isinstance(shown.get("rows"), list):
-        raise Refused('error: chains.py show --json printed no {"rows": [...]} object')
-    found: dict[tuple[str, ...], list[str]] = {}
-    for item in shown["rows"]:
-        loop = item.get("cycle") if isinstance(item, dict) else None
-        if loop is None:
-            continue
-        if not isinstance(loop, list) or len(loop) < 2:
-            raise Refused(f"error: chains.py show --json printed a malformed cycle {loop!r}")
-        for ref in loop:
-            if not isinstance(ref, str) or CHAIN_REF.match(ref) is None:
-                raise Refused(f"error: chains.py show --json printed a malformed reference {ref!r}")
-        found.setdefault(tuple(ref.lower() for ref in loop), loop)
-    rows = []
-    for loop in found.values():
-        if all(ref.partition("#")[0].lower() == repo.lower() for ref in loop):
-            continue
-        fix = f"answer which link is wrong and remove it: uv run --no-project python {CHAINS} show {loop[0]}"
-        rows.append(Row("CHAIN_CYCLE", loop[0], " -> ".join(loop), fix))
-    return rows
-
-
-# spec 086: chains.py show's waiting_for values, and the two that mark an item no head (its
-# chain waits on another item first); a head idle this many days or more is a stalled chain
-WAITING_FOR = frozenset(
-    {
-        "decision",
-        "cycle",
-        "items",
-        "upstream",
-        "postponed",
-        "maintainer",
-        "person",
-        "pull request",
-        "no gate",
-        "agent",
-        "untrusted",
-        "unreadable",
-    }
-)
-NOT_HEAD = frozenset({"items", "cycle"})
-STALL_DAYS = 7
-
-
-def whole(item: dict[str, Any], key: str, ref: str, nullable: bool = False) -> int | None:
-    """A whole number of 0 or more a show row gives under key, or None where it may be null"""
-    value = item.get(key)
-    if value is None and nullable:
-        return None
-    if not isinstance(value, int) or isinstance(value, bool) or value < 0:
-        raise Refused(f"error: chains.py show --json printed a malformed {key} {value!r} for {ref}")
-    return value
+    """watch_chains.chain_cycle_rows, a fix naming chains.py here"""
+    return refusing(watch_chains.chain_cycle_rows)(repo, shown, CHAINS)
 
 
 def chain_stalled_rows(shown: object) -> list[WatchRow]:
-    """CHAIN_STALLED (spec 086), one report-only row per head `chains.py show --json` gives
-    idle STALL_DAYS or more: an open issue (its idle_days not null) holding one or more,
-    whose waiting_for is neither items nor cycle. The row is built from the checked
-    reference, the numbers, and a waiting_for of chains.py's fixed words alone (D-16)"""
-    if not isinstance(shown, dict) or not isinstance(shown.get("rows"), list):
-        raise Refused('error: chains.py show --json printed no {"rows": [...]} object')
-    rows = []
-    for item in shown["rows"]:
-        if not isinstance(item, dict):
-            raise Refused("error: chains.py show --json printed a row that is no object")
-        ref = str(item.get("ref"))
-        if CHAIN_REF.match(ref) is None:
-            raise Refused(f"error: chains.py show --json printed a malformed reference {ref!r}")
-        held = whole(item, "held", ref)
-        idle = whole(item, "idle_days", ref, nullable=True)
-        waits = item.get("waiting_for")
-        if waits is not None and waits not in WAITING_FOR:
-            raise Refused(f"error: chains.py show --json printed a malformed waiting_for {waits!r} for {ref}")
-        if idle is None or held is None or held < 1 or waits is None or waits in NOT_HEAD or idle < STALL_DAYS:
-            continue
-        detail = f"holds {held} open issue(s), no event for {idle} day(s), waits for {waits}"
-        fix = f"see its chain: uv run --no-project python {CHAINS} show {ref}"
-        rows.append(Row("CHAIN_STALLED", ref, detail, fix))
-    return rows
+    """watch_chains.chain_stalled_rows, a fix naming chains.py here"""
+    return refusing(watch_chains.chain_stalled_rows)(shown, CHAINS)
 
 
 def chain_unreadable_row(repo: str, starts: list[str], error: str) -> WatchRow:
-    """CHAIN_UNREADABLE: the chain walk failed (a gh error, an issue past a page of labels or
-    relations, a config it can't parse), so the chains weren't checked; the rest of the
-    watch stands. The subject is the item the error's first line names, checked as
-    owner/repo#N, else the repo; the fix reruns the walk on it (else on the starts, the
-    repo's own open issues) to see the error, from those checked values alone"""
-    lines = [line.strip() for line in error.splitlines() if line.strip()]
-    first = next((line for line in lines if line.startswith("error:")), lines[0] if lines else "no error output")
-    named = NAMED_REF.search(first)
-    subject = named.group(0) if named is not None else repo
-    again = subject if named is not None else " ".join(starts)
-    fix = f"see why: uv run --no-project python {CHAINS} show --trusted-only {again}"
-    return Row("CHAIN_UNREADABLE", subject, first, fix)
+    """watch_chains.chain_unreadable_row, its fix naming chains.py here"""
+    return watch_chains.chain_unreadable_row(repo, starts, error, CHAINS)
 
 
 def chain_rows(
@@ -4349,23 +4233,7 @@ def relayed_rows(rows: list[WatchRow], triage: str) -> list[WatchRow]:
 # -- impact (spec 086) ------------------------------------------------------------------
 
 
-def held_counts(repo: str, shown: object) -> dict[int, int]:
-    """spec 086: the held of each of the repo's own issues `chains.py show --json` gives one of
-    1 or more, by number; a held that isn't a whole number of 0 or more is refused"""
-    if not isinstance(shown, dict) or not isinstance(shown.get("rows"), list):
-        raise Refused('error: chains.py show --json printed no {"rows": [...]} object')
-    found: dict[int, int] = {}
-    for item in shown["rows"]:
-        ref = str(item.get("ref")) if isinstance(item, dict) else repr(item)
-        matched = CHAIN_REF.match(ref)
-        if matched is None or not isinstance(item, dict):
-            raise Refused(f"error: chains.py show --json printed a malformed reference {ref!r}")
-        held = item.get("held")
-        if not isinstance(held, int) or isinstance(held, bool) or held < 0:
-            raise Refused(f"error: chains.py show --json printed a malformed held {held!r} for {ref}")
-        if held and matched.group("repo").lower() == repo.lower():
-            found[int(ref.rpartition("#")[2])] = held
-    return found
+held_counts = refusing(watch_chains.held_counts)
 
 
 @dataclass(frozen=True)
@@ -4408,33 +4276,6 @@ def chain_read(
         return ChainRead([chain_unreadable_row(repo, starts, str(refused))], {})
 
 
-def issue_numbers(row: WatchRow) -> list[int] | None:
-    """An ISSUES row's issues, each `STATE #N ...` part's numbers (the full report joins the
-    parts with "; "); None for a part with any other word, as SPEC_UNSPLIT's"""
-    found: list[int] = []
-    for part in row.detail.split("; "):
-        words = part.split(" ")[1:]
-        if not words or not all(re.fullmatch(r"#\d+", w) for w in words):
-            return None
-        found += [int(w[1:]) for w in words]
-    return found
-
-
-def with_impact(rows: list[WatchRow], held: Mapping[int, int]) -> list[WatchRow]:
-    """spec 086: each ISSUES row with its impact, (number, held) for each of its issues that
-    holds 1 or more, most held first, then the number; () for none, and for a row naming no
-    issue. Every other row as it is"""
-    marked = []
-    for row in rows:
-        if row.state != "ISSUES":
-            marked.append(row)
-            continue
-        numbers = dict.fromkeys(issue_numbers(row) or ())
-        impact = sorted(((n, held[n]) for n in numbers if held.get(n, 0) >= 1), key=lambda p: (-p[1], p[0]))
-        marked.append(replace(row, impact=tuple(impact), weighed=True))
-    return marked
-
-
 def tier_impact(
     args: argparse.Namespace,
     rows: list[WatchRow],
@@ -4473,11 +4314,6 @@ def open_starts(repo: str, read: Callable[[list[str]], str] = run) -> list[str]:
 # -- trends (spec 078) -----------------------------------------------------------------------
 
 TRENDS = SKILLS / script_commands.TRENDS_SCRIPT  # as the DRIFT row's fix names it for a person to run
-TRENDS_COMMAND = script_commands.child(script_commands.SCRIPT, "trends")
-TREND_SERIES = ("ci_pass_rate", "flaky_reruns", "review_time", "lead_time")  # trends.py's SERIES
-RUN_TRENDS = frozenset({"ci_pass_rate", "flaky_reruns"})  # diagnosed by workflow, the others by pull request
-TREND_TIERS = frozenset({"no data", "ok", "log", "report"})
-DRIFT_TIER = "report"  # the one tier the watch reports; log is trends.py's own output alone
 
 
 def trends_configured(text: str, policy: Path) -> bool:
@@ -4494,93 +4330,30 @@ def trends_fix(repo: str, repo_dir: Path) -> str:
     return f"uv run --no-project python {TRENDS} {repo} --repo-dir {repo_dir}"
 
 
-def trend_value(series: str, value: float) -> str:
-    """A series' value as trends.py prints it: a percent, a count, or hours (days from 48 h)"""
-    if series == "ci_pass_rate":
-        return f"{value * 100:.1f}%"
-    if series == "flaky_reruns":
-        return f"{value:.1f}"
-    return f"{value:.1f} h" if value < 48 else f"{value / 24:.1f} d"
-
-
-def number_field(item: dict[str, Any], key: str, what: str) -> float:
-    value = item.get(key)
-    if not isinstance(value, (int, float)) or isinstance(value, bool):
-        raise Refused(f"error: trends.py printed {what} with {key} {value!r}, not a number")
-    return float(value)
-
-
-def drift_diagnosis(series: str, found: object) -> str:
-    """trends.py's diagnosis of a series, checked: workflows by path, count, and newest run URL,
-    or pull requests by number and hours; nothing an issue's or a pull request's author wrote"""
-    what = f"a {series} diagnosis"
-    if not isinstance(found, list):
-        raise Refused(f"error: trends.py printed {what} that isn't a list")
-    parts = []
-    for item in found:
-        if not isinstance(item, dict):
-            raise Refused(f"error: trends.py printed {what} entry that isn't an object")
-        if series in RUN_TRENDS:
-            workflow, count, url = item.get("workflow"), item.get("count"), item.get("url")
-            if set(item) != {"workflow", "count", "url"} or not isinstance(workflow, str) or not workflow:
-                raise Refused(f"error: trends.py printed {what} entry {sorted(item)} without a workflow")
-            if not isinstance(count, int) or isinstance(count, bool) or not isinstance(url, str):
-                raise Refused(f"error: trends.py printed {what} entry for {workflow} without a count and a URL")
-            done = "failed" if series == "ci_pass_rate" else "green on a rerun"
-            parts.append(f"{workflow} {count} {done}, newest {url}")
-            continue
-        number = item.get("number")
-        if set(item) != {"number", "hours"} or not isinstance(number, int) or isinstance(number, bool):
-            raise Refused(f"error: trends.py printed {what} entry {sorted(item)} without a pull request's number")
-        parts.append(f"#{number} {number_field(item, 'hours', what):.1f} h")
-    return ("; " if series in RUN_TRENDS else ", ").join(parts)
-
-
-def drift_row(item: object, days: int, fix: str) -> WatchRow | None:
-    """One series of trends.py --json: a DRIFT row at the report tier, none at log, ok, or no data"""
-    if not isinstance(item, dict) or item.get("series") not in TREND_SERIES or item.get("tier") not in TREND_TIERS:
-        raise Refused(f"error: trends.py printed a series without a known name and tier: {json.dumps(item)[:200]}")
-    series = str(item["series"])
-    if item["tier"] != DRIFT_TIER:
-        return None
-    what = f"the {series} series"
-    newest, mean = number_field(item, "newest", what), number_field(item, "mean", what)
-    counted = item.get("baseline_buckets")
-    if not isinstance(counted, int) or isinstance(counted, bool):
-        raise Refused(f"error: trends.py printed {what} without its baseline_buckets")
-    flat = item.get("flat_baseline")
-    if not isinstance(flat, bool):
-        raise Refused(f"error: trends.py printed {what} without flat_baseline")
-    deviation = "flat baseline" if flat else f"{number_field(item, 'deviation', what):.1f}σ"
-    detail = (
-        f"{trend_value(series, newest)} against mean {trend_value(series, mean)},"
-        f" {deviation} over {counted} buckets of {days}d"
-    )
-    diagnosis = drift_diagnosis(series, item.get("diagnosis"))
-    return Row("DRIFT", series, f"{detail}: {diagnosis}" if diagnosis else detail, fix)
-
-
-def drift_rows(repo: str, repo_dir: Path, text: str) -> list[WatchRow]:
-    """The DRIFT rows from trends.py --json's object, one per series at the report tier"""
+def trends_rows(
+    repo: str,
+    repo_dir: Path,
+    now: dt.datetime,
+    read: Callable[[RepoName, TrendsConfig, dt.datetime], script_trends.Trends] = script_trends.read,
+) -> list[WatchRow]:
+    """The full report's DRIFT rows, from `script trends`' read of the checkout's [trends] made in this
+    process; a read that fails stops the watch (exit 2), like any other read"""
     try:
-        data = json.loads(text)
-    except json.JSONDecodeError as exc:
-        raise Refused(f"error: trends.py printed {text[:200]!r}, not JSON: {exc}") from None
-    days = data.get("bucket_days") if isinstance(data, dict) else None
-    if not isinstance(days, int) or isinstance(days, bool) or not isinstance(data.get("series"), list):
-        raise Refused("error: trends.py printed no bucket_days and series")
-    fix = trends_fix(repo, repo_dir)
-    found = [drift_row(item, days, fix) for item in data["series"]]
-    return [row for row in found if row is not None]
+        found = read(RepoName(repo), script_trends.configured(repo_dir), now)
+    except ShipmillError as exc:
+        why = f"{exc}; {exc.fix}" if exc.fix else str(exc)
+        raise Refused(f"error: trends.py failed with exit 2: {why}") from None
+    return drift_rows(found.series, found.bucket_days, trends_fix(repo, repo_dir))
 
 
-def trends_rows(repo: str, repo_dir: Path, execute: Spawn = spawn) -> list[WatchRow]:
-    """The full report's DRIFT rows: one trends.py --json run in the checkout, where it reads
-    [trends]; a run that fails stops the watch (exit 2), like any other read"""
-    proc = execute([*TRENDS_COMMAND, repo, "--repo-dir", str(repo_dir), "--json"], repo_dir, None)
-    if proc.returncode != 0:
-        raise Refused(f"error: trends.py failed with exit {proc.returncode}: {script_commands.child_failure(proc)}")
-    return drift_rows(repo, repo_dir, proc.stdout)
+def drift_rows(series: Sequence[drift.Drift], days: int, fix: str) -> list[WatchRow]:
+    """DRIFT, one per series at the report tier, naming fix, the command that prints the whole report.
+    Report only: no tier of the gate and no sweep reads them"""
+    due = [one for one in series if one.tier is drift.Tier.REPORT]
+    try:
+        return [Row("DRIFT", one.series.value, drift.reported(one, days), fix) for one in due]
+    except ShipmillError as exc:
+        raise Refused(f"error: {exc}") from None
 
 
 STRICT_TIERS = (1, 2, 3)  # the tiers that read the config through policy.load (S-169-29)
@@ -4610,46 +4383,15 @@ def tier_rows(
 
 # -- the gate's snapshot (spec 103, Part 2) ---------------------------------------------------
 
-SNAPSHOT_FRESH = dt.timedelta(minutes=15)  # a snapshot this old or older is read again
-SNAPSHOT_KEYS = frozenset({"at", "flags", "precheck", "tiers", "rows"})
 # Part 3: tier 6's readings triage_state.py --patch keeps beside them, with the same flags
 PATCH_KEYS = frozenset(TRIAGE.PATCH_KEYS)
 PATCHED_TIER = 6  # the tier whose read --patch makes
-SNAPSHOT_ROW = frozenset({"state", "subject", "detail", "agent", "fix"})
-SNAPSHOT_ROW_EXTRA = frozenset({"heads", "expedite", "impact", "start"})  # as Row.json prints them, when it does
 
 
 def precheck_module() -> ModuleType:
     """precheck.py's logic, where the pre-check's digest rules live once (spec 103): the package's
     shipmill.scripts.precheck (S-148-7), loading no file"""
     return precheck
-
-
-@dataclass(frozen=True)
-class Snapshot:
-    """A fresh snapshot's rows, each as --json printed it, and what its stderr line names"""
-
-    at: str
-    tiers: tuple[int, ...]
-    rows: tuple[dict[str, Any], ...]
-
-    def printed(self, as_json: bool) -> list[str]:
-        """Its rows as --json or the table prints them, incidents and holds first as ordered() puts them"""
-        lead = len(LEAD)
-        shown = sorted(self.rows, key=lambda r: LEAD.index(r["state"]) if r["state"] in LEAD else lead)
-        if as_json:
-            return [json.dumps(r, sort_keys=True) for r in shown]
-        return [row_text(r["state"], r["subject"], r["detail"], r["fix"]) for r in shown]
-
-    @property
-    def action(self) -> bool:
-        """Whether a row needs action, so the watch exits 1, as the rows' own read does"""
-        return any(r["state"] in ACTION for r in self.rows)
-
-    def line(self) -> str:
-        tiers = self.tiers
-        span = "none" if not tiers else str(tiers[0]) if len(tiers) == 1 else f"{tiers[0]}-{tiers[-1]}"
-        return f"read from the gate's snapshot of {self.at} (tiers {span})"
 
 
 def state_flags(args: argparse.Namespace) -> list[str]:
@@ -4659,27 +4401,6 @@ def state_flags(args: argparse.Namespace) -> list[str]:
     trusted = ["--trusted-only"] if args.trusted_only else []
     bot = [] if args.bot_login is None else ["--bot-login", args.bot_login]
     return roles + trusted + bot
-
-
-def snapshot_row(data: object) -> dict[str, Any]:
-    """One snapshot row, as --json printed it; ValueError on any other shape"""
-    if not isinstance(data, dict) or not SNAPSHOT_ROW <= set(data) <= SNAPSHOT_ROW | SNAPSHOT_ROW_EXTRA:
-        raise ValueError(f"a row needs state, subject, detail, agent, and fix, got {str(data)[:200]}")
-    texts = [data[key] for key in ("state", "subject", "detail")]
-    if not all(isinstance(t, str) for t in texts) or not isinstance(data["agent"], bool):
-        raise ValueError(f"a row needs string state, subject, and detail, and a boolean agent: {str(data)[:200]}")
-    if data["fix"] is not None and not isinstance(data["fix"], str):
-        raise ValueError(f"a row's fix must be a string or null: {str(data)[:200]}")
-    if data["state"] in FIXED and not data["fix"]:
-        raise ValueError(f"a {data['state']} row needs a fix: {str(data)[:200]}")
-    if "start" in data:  # S-130-11: its start records, read as the gate reads them (#3035)
-        if data["state"] not in (ISSUES, HELD_ISSUES):
-            raise ValueError(f"only an {ISSUES} or {HELD_ISSUES} row has start: {str(data)[:200]}")
-        try:
-            parse_start(data["start"])
-        except ReleaseError as exc:
-            raise ValueError(str(exc)) from None
-    return data
 
 
 def snapshot_of(data: object) -> tuple[str, dt.datetime, list[str], list[Any], tuple[int, ...], list[Any]]:
@@ -5073,7 +4794,7 @@ def report_read(
         return merged_waits(rows)
     # spec 078: the drift report, in the full report only, so no gate tick reads it (D-58)
     if policy is not None and text is not None and not args.no_trends and trends_configured(text, policy):
-        rows += trends_rows(args.repo, repo_dir)
+        rows += trends_rows(args.repo, repo_dir, now)
     rows += active_rows(fetch_active(args.repo), now, lambda r: fetch_jobs(args.repo, r.id))
     if args.no_host:  # shipmill status reads the host sections with --host, each on its own (#745)
         rows += [

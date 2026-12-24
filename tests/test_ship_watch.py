@@ -19,6 +19,7 @@ import pytest
 from shipmill import status as shipmill_status
 from shipmill.autonomy import AutonomyPolicy, Hold
 from shipmill.config import Table
+from shipmill.domain.measures.drift import Drift, Series, Tier
 from shipmill.gate import parse_findings
 from shipmill.script_commands import child
 
@@ -1994,17 +1995,9 @@ def fixed_rows(ws: ModuleType, home: Path) -> dict[str, list[Any]]:
         ),
         # spec 078: a series trends.py reads at the report tier
         *ws.drift_rows(
-            REPO,
-            CHECKOUT,
-            json.dumps(
-                {
-                    "bucket_days": 7,
-                    "series": [
-                        {"series": "ci_pass_rate", "tier": "report", "newest": 0.5, "mean": 0.9, "deviation": 3.0}
-                        | {"flat_baseline": False, "baseline_buckets": 8, "diagnosis": []}
-                    ],
-                }
-            ),
+            [Drift(Series.CI_PASS_RATE, Tier.REPORT, "", 0.5, 0.9, 0.1, 3.0, False, 8, (), ())],
+            7,
+            ws.trends_fix(REPO, CHECKOUT),
         ),
     ]
     found: dict[str, list[Any]] = {}

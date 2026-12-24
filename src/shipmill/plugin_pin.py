@@ -28,7 +28,7 @@ AGENTS_ROOT_KEY = re.compile(r"^\s*[\"']?agents[\"']?\s*[.=]", re.MULTILINE)
 
 def package_command(module: str) -> tuple[str, ...]:
     """A moved script's module (S-148-9) run in a child that imports the package this one is in,
-    as TRENDS_COMMAND runs trends, so no module under src/shipmill names or runs a script"""
+    so no module under src/shipmill names or runs a script"""
     boot = (
         "import runpy, sys; sys.path.append(sys.argv.pop(1)); "
         f"runpy.run_module({module!r}, run_name='__main__', alter_sys=True)"

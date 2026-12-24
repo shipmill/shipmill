@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.measures.measured import Node, Window, span, timestamp
 
 
@@ -205,3 +206,17 @@ def diagnosis_text(series: Series, found: Sequence[WorkflowRuns | SlowPull]) -> 
         for d in found
     ]
     return ("; " if series in RUN_SERIES else ", ").join(named)
+
+
+def reported(one: Drift, bucket_days: int) -> str:
+    """What the watch's DRIFT row says of a series at the report tier (spec 078): the newest value
+    against the mean, the deviation, and the diagnosis; nothing an issue's or a pull request's author
+    wrote (D-16)"""
+    if one.newest is None or one.mean is None or (one.deviation is None and not one.flat_baseline):
+        raise ShipmillError(f"trends.py gave {one.series} at the report tier without its values")
+    away = "flat baseline" if one.flat_baseline else f"{one.deviation:.1f}σ"
+    text = (
+        f"{shown(one.series, one.newest)} against mean {shown(one.series, one.mean)},"
+        f" {away} over {one.baseline_buckets} buckets of {bucket_days}d"
+    )
+    return f"{text}: {diagnosis_text(one.series, one.diagnosis)}" if one.diagnosis else text
