@@ -115,6 +115,6 @@ def keep_facts(
     asked = state_triage.Asked("/".join(repo), item_rules.Setup("Triage:", "postponed", bot_login), re.compile("v"))
     facts = {n["number"]: triage_facts.readable_facts(n, repo, bot_login) for n in nodes}
     with ThreadPoolExecutor(max_workers=1) as pool:
-        run = state_triage.Run(asked, checkout, None, now, triage_ahead.Ahead(gh_call.run, pool))
+        run = state_triage.Run(asked, checkout, now, triage_ahead.Ahead(gh_call.run, pool))
         run.keep_facts(nodes, facts)
     assert run.notes == []

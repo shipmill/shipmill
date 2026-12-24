@@ -22,6 +22,7 @@ from . import verdicts
 from .in_process import GhFailed, gh_answering, triage_run
 from .moved_commands import Ran, ran
 from .moved_commands import refusal as refused
+from .test_direction_ids_revisit import DIRECTION, run_script
 from .test_fleet_queue import FakeGh
 from .test_triage_state import commit_closed, first_page, hand_closed, open_issue
 
@@ -231,3 +232,79 @@ def test_s169_19_no_other_module_runs_the_command() -> None:
         "state/watch.py",
         "status.py",
     }
+
+
+CLEAN = 'name = "demo"\nmode = "off"\n'
+STALE = f'{CLEAN}[agents]\nprompt = "/t"\nnotify = true\n'
+
+
+def two_configs(tmp_path: Path, own: str, given: str) -> tuple[Path, Path]:
+    """A checkout with its own config, and the other one its caller read, such as the gate's copy"""
+    root, other = tmp_path / "checkout", tmp_path / "state" / "config.toml"
+    for path, text in ((root / ".github" / "shipmill.toml", own), (other, given)):
+        path.parent.mkdir(parents=True)
+        path.write_text(text, encoding="utf-8")
+    return root, other
+
+
+@pytest.mark.parametrize("tier", ["4", "6"])
+def test_s169_19_the_watch_has_the_triage_read_its_own_config_never_the_checkouts(tier: str, tmp_path: Path) -> None:
+    """The gate reads the config once at the landing branch and hands it on (#2502): a checkout behind it
+    refuses no read"""
+    root, given = two_configs(tmp_path, STALE, CLEAN)
+    fakes = tmp_path / "fakes"
+    fakes.mkdir()
+    (fakes / "gh").write_text("#!/bin/sh\necho 'gh was asked' >&2\nexit 1\n", encoding="utf-8")
+    (fakes / "gh").chmod(0o700)
+    env = {"PATH": f"{fakes}:/usr/bin:/bin", "HOME": str(tmp_path), "XDG_STATE_HOME": str(tmp_path / "host")}
+    cmd = [sys.executable, "-m", "shipmill", "state", "watch", "o/r", "--repo-dir", ".", "--tier", tier]
+    done = subprocess.run(
+        [*cmd, "--config", str(given)], capture_output=True, text=True, check=False, env=env, cwd=root
+    )
+    assert "gh was asked" in done.stderr, done.stderr
+    assert "notify" not in done.stderr
+
+
+def test_s169_19_the_config_given_is_read_in_the_checkouts_place(tmp_path: Path) -> None:
+    root, given = two_configs(tmp_path, STALE, CLEAN)
+    assert run(root, answering_page([]), "--config", str(given)).code == 0
+    assert run(root, answering_page([])).code == 2
+
+
+def test_s169_19_a_config_given_that_cant_be_read_is_refused(tmp_path: Path) -> None:
+    root, given = two_configs(tmp_path, CLEAN, STALE)
+    stale = run(root, answering_page([]), "--config", str(given))
+    assert stale.code == 2 and str(given) in stale.out and "notify" in stale.out
+    missing = run(root, answering_page([]), "--config", str(tmp_path / "none.toml"))
+    assert missing.code == 2 and "none.toml" in missing.out
+
+
+def test_s169_19_the_direction_and_its_product_stay_the_checkouts(tmp_path: Path) -> None:
+    """As before the move: docs/product.md is the working tree's, and its serves lines are placed by the
+    [product] beside it, whatever config the caller gave"""
+    root, given = two_configs(tmp_path, f'{STALE}[product]\nhome = "o/home"\n', CLEAN)
+    (root / "docs").mkdir()
+    served = DIRECTION.replace("in a day\n", "in a day\n  serves: G-2\n")
+    (root / "docs" / "product.md").write_text(served, encoding="utf-8")
+    proc, _ = run_script(tmp_path, root, "--config", str(given))
+    assert proc.returncode == 1, proc.stderr
+    notes = [json.loads(line)["note"] for line in proc.stdout.splitlines()]
+    assert "serves G-9, which the direction no longer lists" in notes
+
+
+def test_s169_19_intake_hands_its_config_to_the_room_read(tmp_path: Path) -> None:
+    stub, given = tmp_path / "stub.py", tmp_path / "given.toml"
+    room = {"ok": True, "rows": [], "room": {"room": 2}, "notes": []}
+    asks = f"import sys\nassert sys.argv[-2:] == ['--config', {str(given)!r}], sys.argv\nprint({json.dumps(room)!r})\n"
+    stub.write_text(asks, encoding="utf-8")
+    assert intake.triage_room("o/r", None, (sys.executable, str(stub)), config=given)(3) == 2
+
+
+def test_s169_19_the_fleet_queue_hands_the_clones_config_to_the_triage_read(tmp_path: Path) -> None:
+    """The read runs in the host's folder, whose own config says nothing of the clone's repo"""
+    fake = FakeGh(configs={"o/r": CLEAN})
+    found = fleet.queue_repo(fleet.Entry("o/r", "incident"), fake, tmp_path, None, "maint")
+    assert not isinstance(found, fleet.RepoError), found
+    (cmd,) = [c for c in fake.calls if "triage" in c]
+    given = Path(cmd[cmd.index("--config") + 1])
+    assert given.is_relative_to(tmp_path) and given.parts[-2:] == (".github", "shipmill.toml")

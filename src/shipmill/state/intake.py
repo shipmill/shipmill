@@ -1596,12 +1596,16 @@ def uvx_goals(
     return lambda: parse_goals(read())
 
 
-def triage_room(repo: str, bot_login: str | None, command: Sequence[str] = TRIAGE_STATE) -> RoomReader:
-    """The default room reader: `shipmill state triage <repo> --wip N`'s room"""
+def triage_room(
+    repo: str, bot_login: str | None, command: Sequence[str] = TRIAGE_STATE, config: Path | None = None
+) -> RoomReader:
+    """The default room reader: `shipmill state triage <repo> --wip N`'s room; config, this run's
+    --config, goes on to it (#2502)"""
 
     def read(wip: int) -> int:
         cmd = [*command, repo, "--wip", str(wip), "--json"]
         cmd += ["--bot-login", bot_login] if bot_login else []
+        cmd += ["--config", str(config.absolute())] if config is not None else []
         proc = subprocess.run(cmd, capture_output=True, text=True, check=False, cwd=PLACE.cwd, env=PLACE.env)
         try:
             answer = json.loads(proc.stdout)
@@ -4876,7 +4880,7 @@ def intake_run(args: argparse.Namespace, maintainers: frozenset[str], stable: re
             marker=args.marker,
             bot_login=args.bot_login,
             wip=args.wip,
-            room=triage_room(args.repo, args.bot_login),
+            room=triage_room(args.repo, args.bot_login, config=args.config),
             report=retro_report(args.repo, args.bot_login, read_folder().resolve(), stale=args.stale_report)
             if triggers
             else None,

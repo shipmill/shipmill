@@ -2852,6 +2852,7 @@ def triage_command(
     by_number: bool = False,
     wip: int | None = None,
     self_found: dt.date | None = None,
+    config: Path | None = None,
 ) -> list[str]:
     """triage_state.py's command line: with the config's [product] home as --home (spec 038),
     each of roles, a --role flag's NAME=FILLER[,FILLER...] value, as its own --role (spec
@@ -2859,8 +2860,9 @@ def triage_command(
     (spec 046), parked, the config's [agents] parked_days, as --parked-days when not 0
     (spec 092), patch, the gate's snapshot.json, as --patch (spec 103), by_number as
     --open-by-number, which reads the same open issues beside each other (#1995), wip, the
-    config's [agents] wip, as --wip (spec 130, S-130-9), and self_found, the config's [agents]
-    self_found_held_since, as --self-found-since when set (spec 165)"""
+    config's [agents] wip, as --wip (spec 130, S-130-9), self_found, the config's [agents]
+    self_found_held_since, as --self-found-since when set (spec 165), and config, the file the
+    watch read (triage_config), as --config, so the read checks no other"""
     cmd = [sys.executable, str(TRIAGE_STATE), repo, "--json", "--no-cache"]  # S-158-8: the tick writes no row
     cmd += ["--bot-login", bot_login] if bot_login is not None else []
     cmd += ["--trusted-only"] if trusted_only else []
@@ -2872,7 +2874,15 @@ def triage_command(
     cmd += ["--open-by-number"] if by_number else []
     cmd += ["--wip", str(wip)] if wip is not None else []
     cmd += ["--self-found-since", self_found.isoformat()] if self_found is not None else []
+    cmd += ["--config", str(config)] if config is not None else []
     return cmd
+
+
+def triage_config(repo_dir: Path, given: Path | None) -> Path | None:
+    """The --config of the triage read: the file the watch reads its own config from (policy_file),
+    the gate's copy or the --repo-dir's, since the read runs in the working folder; None without one"""
+    policy = policy_file(repo_dir, given)
+    return None if policy is None else (repo_dir / policy).absolute()
 
 
 PATCH_DRIFT = "tier 6 patch drift: "  # triage_state.py's stderr line for a patched reading a full read differs from
@@ -2890,11 +2900,14 @@ def triage_run(
     by_number: bool = False,
     wip: int | None = None,
     self_found: dt.date | None = None,
+    config: Path | None = None,
 ) -> tuple[int, str]:
     """triage_state.py's exit code (0 or 1) and its --json lines; with patch, each of its
     patch drift lines goes on to stderr (spec 103, S-103-21); with wip, its last line is the
     room under it (S-130-9), which the caller takes off"""
-    cmd = triage_command(repo, bot_login, trusted_only, home, roles, labels, parked, patch, by_number, wip, self_found)
+    cmd = triage_command(
+        repo, bot_login, trusted_only, home, roles, labels, parked, patch, by_number, wip, self_found, config
+    )
     return triage_result(triage_in_process(cmd), patch)
 
 
@@ -6077,7 +6090,8 @@ def asked_rows(
     if untrusted is None:
         return []
     home = None if text is None else triage_home(text, POLICY, args.repo)
-    code, triage = triage_run(args.repo, args.bot_login, args.trusted_only, home, args.role, ASKED)
+    checked = triage_config(repo_dir, args.config)
+    code, triage = triage_run(args.repo, args.bot_login, args.trusted_only, home, args.role, ASKED, config=checked)
     upgrades = upgrade_issues(args.repo, text)
     level = "observe" if text is None else config(text, POLICY, args.incident_label).upgrade
     waiting = asked_upgrades(upgrades, level)
@@ -6162,6 +6176,7 @@ def issue_rows(args: argparse.Namespace, repo_dir: Path, text: str | None, known
         patch=args.patch,
         wip=wip,
         self_found=self_found_since(table),  # spec 165: the self-found hold, where the config sets it
+        config=triage_config(repo_dir, args.config),
     )
     triage, flying = in_flight(triage, wip)
     owned = Upgrades([], [], frozenset(i.number for i in upgrade_issues(args.repo, text)))
@@ -6830,6 +6845,7 @@ def report_read(
             args.role,
             parked=parked,
             self_found=self_found_since(table),
+            config=triage_config(repo_dir, args.config),
         )
         return triage_in_process(cmd)
 
@@ -6976,6 +6992,7 @@ def report_read(
                 args.role,
                 parked=parked,
                 self_found=self_found_since(table),
+                config=triage_config(repo_dir, args.config),
             )
         # the open direction issues, from triage_state.py's lines: no gh call of their own (spec 034)
         directions = triage_directions(triage) if table is not None else frozenset()

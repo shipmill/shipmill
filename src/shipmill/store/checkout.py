@@ -60,6 +60,14 @@ def origin(root: Path) -> str | None:
     return None if found is None else found[1]
 
 
+def given_settings(path: Path) -> policy.Settings:
+    """The settings of the config file a caller read in the checkout's place, such as the copy a gate's
+    tick read at its landing branch (#2502); refused when there is no such file"""
+    if not path.is_file():
+        raise ShipmillError(f"--config {path}: no such file")
+    return policy.load(_utf8(path.read_bytes(), str(path)), str(path))
+
+
 def working_tree(root: Path) -> Text:
     """The direction's files as the working tree has them. A file whose links lead out of its
     folder, or a folder out of the repo, is `OutsideRepo` and is never read"""

@@ -589,7 +589,7 @@ from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import Any
 
-from shipmill import ops, policy
+from shipmill import ops
 from shipmill.commands import arguments
 from shipmill.domain import closed_rules, item_rules, triage_context
 from shipmill.domain.errors import ShipmillError
@@ -636,6 +636,7 @@ from shipmill.forge.repo_reads import DECIDED_PRS_PAGE, PAGE_SIZES, Execute, Git
 from shipmill.forge.triage_queries import DECLINED_QUERY, DECLINED_SEARCH, NATIVE_SCHEMA
 from shipmill.forge.work_reads import LiveWork
 from shipmill.policy import role_table
+from shipmill.policy.agents import ProductConfig
 from shipmill.policy.direction import GoalForm, Section
 from shipmill.store import cache, checkout, triage_snapshot
 from shipmill.store.files import state_folder
@@ -776,17 +777,16 @@ class Asked:
 
 class Run:
     """One triage read of a repo: its calls, started ahead on threads (#1469) and read in order, the
-    checkout at `root` with its settings, and the notes it gathers"""
+    checkout at `root`, and the notes it gathers"""
 
     def __init__(
         self,
         asked: Asked,
         root: Path,
-        settings: policy.Settings | None,
         now: dt.datetime,
         ahead: triage_ahead.Ahead,
     ) -> None:
-        self.asked, self.root, self.settings, self.now, self.ahead = asked, root, settings, now, ahead
+        self.asked, self.root, self.now, self.ahead = asked, root, now, ahead
         self.notes: list[str] = []
         # Spec 111: a checkout with the direction reads a postpone's direction paths by time, the
         # ids a verdict names against the direction itself, and the closed requests declined on one
@@ -801,9 +801,9 @@ class Run:
 
     def direction(self) -> DirectionRecord:
         """The checkout's own goals, each id with its state, and its non-goal ids: a component reads
-        only its own (spec 071)"""
-        settings = self.settings
-        found = checkout.own_direction(self.root, lambda: None if settings is None else settings.product)
+        only its own (spec 071). The working tree's docs/product.md, its serves lines placed by the
+        [product] beside it, whatever --config names: the two change together"""
+        found = checkout.own_direction(self.root, lambda: ProductConfig.load(self.root))
         goals = {
             str(goal.id): goal.form.end.state if isinstance(goal.form, GoalForm) and goal.form.end else None
             for goal in found.goals
@@ -1092,11 +1092,10 @@ def pinned(cmd: list[str]) -> subprocess.CompletedProcess[str]:
 def read(
     asked: Asked,
     root: Path,
-    settings: policy.Settings | None,
     now: dt.datetime,
     execute: Execute | None = None,
 ) -> Triage:
-    """The repo's issues read as asked, from the checkout at root with its settings; execute runs the
+    """The repo's issues read as asked, from the checkout at root; execute runs the
     read's gh and uvx calls, each as a process when None (#3141). What a rule refuses is the
     command's refusal"""
     with ExitStack() as run:
@@ -1110,7 +1109,7 @@ def read(
         pool = ThreadPoolExecutor(max_workers=triage_ahead.AHEAD_WORKERS)
         run.callback(pool.shutdown, wait=True, cancel_futures=True)
         try:
-            return Run(asked, root, settings, now, triage_ahead.Ahead(gh_call.run, pool)).triage()
+            return Run(asked, root, now, triage_ahead.Ahead(gh_call.run, pool)).triage()
         except RulesFailed as failed:
             raise ShipmillError(str(failed)) from failed
 
@@ -1217,6 +1216,15 @@ def run(argv: Sequence[str], execute: Execute | None = None, now: dt.datetime | 
         ),
     )
     parser.add_argument(
+        "--config",
+        type=Path,
+        metavar="FILE",
+        help=(
+            "the config the caller read, such as the gate's copy at the landing branch (#2502), checked in the"
+            " place of the checkout's .github/shipmill.toml; docs/product.md stays the checkout's"
+        ),
+    )
+    parser.add_argument(
         "--open-by-number",
         action="store_true",
         help=(
@@ -1240,7 +1248,14 @@ def run(argv: Sequence[str], execute: Execute | None = None, now: dt.datetime | 
             parser.error("--states takes no repo")
         return StateTable(NAME, tuple(STATES))
     root: Path = args.repo
-    return read(asked_of(parser, args), root, checkout.settings(root), now or dt.datetime.now(dt.UTC), execute)
+    asked = asked_of(parser, args)
+    # read strictly before any call: a config that can't be read refuses the read (D-224). What the read
+    # takes of it, its caller gives as flags
+    if args.config is None:
+        checkout.settings(root)
+    else:
+        checkout.given_settings(args.config)
+    return read(asked, root, now or dt.datetime.now(dt.UTC), execute)
 
 
 def asked_of(parser: argparse.ArgumentParser, args: argparse.Namespace) -> Asked:
