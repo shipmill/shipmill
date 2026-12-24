@@ -1578,7 +1578,7 @@ def uvx_direction(
             except FileNotFoundError:
                 fail("uvx is not on PATH: intake reads the direction with `shipmill product show`")
             if proc.returncode != 0:
-                fail(f"shipmill product show failed with exit {proc.returncode}: {proc.stderr.strip()}")
+                fail(f"shipmill product show failed with exit {proc.returncode}: {child_failure(proc)}")
             cache.append(proc.stdout)
         return cache[0]
 

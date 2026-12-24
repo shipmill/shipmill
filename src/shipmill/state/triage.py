@@ -343,6 +343,7 @@ from shipmill.item_rules import waiting_rule as waiting_rule
 from shipmill.item_rules import window_notes as window_notes
 from shipmill.item_rules import work_rule as work_rule
 from shipmill.question_family import first_line as first_line
+from shipmill.script_commands import child_failure
 
 LIVE = dt.timedelta(0)  # the max_age of a read this run makes: none is kept between runs
 Variables = dict[str, str | int]
@@ -673,7 +674,7 @@ def product_show(execute: Execute = capture) -> Callable[[], str]:
         except FileNotFoundError:
             fail("uvx is not on PATH: a checkout with docs/product.md reads its direction with `shipmill product show`")
         if proc.returncode != 0:
-            fail(f"shipmill product show failed with exit {proc.returncode}: {proc.stderr.strip()}")
+            fail(f"shipmill product show failed with exit {proc.returncode}: {child_failure(proc)}")
         return proc.stdout
 
     return read
