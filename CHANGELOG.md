@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.397.1] - 2026-12-24
+
+### Fixed
+
+- `shipmill script fleet` `report`, `queue` and `overview` turn a repo's check that exits 0 or 1 but prints what fleet can't read into that repo's `REPO_ERROR` row, naming the step and the first line of the error, and still report the other repos, exiting 2; before, the whole run stopped with one `error:` line and no rows. A malformed fleet file, a bad argument or a login that can't be read still stops the run (#3446)
+
 ## [0.397.0] - 2026-12-24
 
 ### Changed
@@ -5789,7 +5795,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.397.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.397.1...HEAD
+[0.397.1]: https://github.com/shipmill/shipmill/compare/v0.397.0...v0.397.1
 [0.397.0]: https://github.com/shipmill/shipmill/compare/v0.396.0...v0.397.0
 [0.396.0]: https://github.com/shipmill/shipmill/compare/v0.395.0...v0.396.0
 [0.395.0]: https://github.com/shipmill/shipmill/compare/v0.394.0...v0.395.0
