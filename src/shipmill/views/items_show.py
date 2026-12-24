@@ -6,6 +6,7 @@ as it escapes a field's text.
 The names of `items show --view`'s graph filters are `domain.graph_filter.ItemGraphFilter`, beside
 `ItemGraph`, so "view" names one thing; this module declares none"""
 
+from shipmill.commands.items_show import ItemsShown, MembersShown
 from shipmill.domain.graph import EdgeType, ItemGraph, Node, Take
 from shipmill.domain.graph_filter import TreeStep, ahead, behind, members, walked
 from shipmill.domain.kind import Kind
@@ -113,7 +114,20 @@ def take_lines(take: Take, root: ItemRef) -> list[str]:
     return printed
 
 
-GRAPH = View(ItemGraph, text=("root", "nodes", "edges", "detail"), exception=graph_lines)
+def shown_lines(shown: ItemsShown, asked: tuple[str, ...] = ()) -> list[str]:
+    return graph_lines(shown.graph(), asked)
+
+
+def members_lines(shown: MembersShown, asked: tuple[str, ...] = ()) -> list[str]:
+    """`--view members` asks for the members tree, so an empty one is said (#3177)"""
+    return graph_lines(shown.graph(), ("members", *asked))
+
+
+FIELDS = ("root", "nodes", "edges", "detail")
+
+GRAPH = View(ItemsShown, text=FIELDS, exception=shown_lines)
 """`items show`'s answer: the trees of the graph's edges, a declared text exception (P-3)"""
 
-VIEWS = (GRAPH,)
+MEMBERS = View(MembersShown, text=FIELDS, exception=members_lines)
+
+VIEWS = (GRAPH, MEMBERS)

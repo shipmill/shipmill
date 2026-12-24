@@ -6,8 +6,10 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import cli, item_cache, model
+from shipmill import item_cache, model
+from shipmill.commands import items_show
 
+from . import item_commands
 from .test_s158_item_cache import LOCAL, OTHER, REPO, Clock, Forge, issue, ref
 from .test_s158_items_show import ISSUE, NOW, S149_3
 from .test_s158_items_show import checkout as checkout  # noqa: F401  (a fixture)
@@ -18,10 +20,10 @@ ACROSS = 5  # an issue of another repo N's drill reaches
 
 
 def show(checkout: Path, forge: Forge, *words: str) -> int:
-    return cli.main(
+    return item_commands.main(
         ["items", "show", *words, "--repo", str(checkout)],
         item_reads=lambda top, bot_login: forge,
-        item_rules=lambda top, repo, cache, fresh: S149_3,
+        item_rules=lambda settings, top, repo, cache, fresh: S149_3,
         now=NOW,
     )
 
@@ -68,7 +70,7 @@ def test_s161_40_fresh_serves_no_kept_answer_of_the_rules_repo_reads(tmp_path: P
 # proves: S-161-40
 def test_s161_40_help_calls_fresh_a_debugging_read(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit):
-        cli.main(["items", "show", "--help"])
+        items_show.run(["--help"])
     said = " ".join(capsys.readouterr().out.split())
     assert "debugging read that reads everything live" in said
     assert "the read a workflow uses" in said

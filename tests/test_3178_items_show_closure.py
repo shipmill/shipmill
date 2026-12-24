@@ -6,7 +6,7 @@ import subprocess
 import sys
 
 HEAVY = ("shipmill.gate", "shipmill.walk", "shipmill.claims", "shipmill.app", "shipmill.github", "shipmill.status")
-LIGHT = ("shipmill.items_show", "shipmill.start", "shipmill.agents")
+LIGHT = ("shipmill.commands.items_show", "shipmill.start", "shipmill.agents")
 
 # Run in a fresh interpreter, since another test may have imported the heavy modules already
 CLOSURE = f"""

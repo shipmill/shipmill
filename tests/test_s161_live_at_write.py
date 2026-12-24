@@ -15,11 +15,13 @@ import pytest
 from shipmill import cli, item_cache, item_list, model
 from shipmill.claims import Claim, ClaimNumber, Until, take
 from shipmill.claims import Holder as ClaimHolder
+from shipmill.commands import items_show
 from shipmill.errors import ReleaseError
 from shipmill.model import AS_IS, Holder, ItemFacts, ItemRef, Kind, Triaged
 from shipmill.progress import STILL_OPEN, holds_text  # spec 166 build 11 (P-5): out of present
 from shipmill.start import unread_take
 
+from . import item_commands
 from .test_app import BOT, FakeSigner, key_file
 from .test_app import REPO as DEMO
 from .test_app_gh import WITH_APP, Host
@@ -47,11 +49,11 @@ def no_graphql(top: Path) -> item_list.GraphQL:
     return graphql
 
 
-def reading(forge: Forge, rules: model.Rules = WIP) -> cli._ItemReading:
+def reading(forge: Forge, rules: model.Rules = WIP) -> items_show.Reading:
     """What the CLI reads an item's graph through, the start record `candidate`'s"""
-    return cli._ItemReading(
+    return items_show.Reading(
         lambda top, bot_login: forge,
-        lambda top, repo, cache, fresh: rules,
+        lambda settings, top, repo, cache, fresh: rules,
         lambda: NOW,
         no_graphql,
         start_of=lambda rules: candidate,
@@ -75,10 +77,10 @@ def claim(checkout: Path, forge: Forge, hubs: Hubs, *words: str) -> int:
 def warm(checkout: Path, forge: Forge) -> None:
     """`items show 4` as it is: the cache keeps the listing and the rows it read"""
     assert (
-        cli.main(
+        item_commands.main(
             ["items", "show", str(ISSUE), "--repo", str(checkout), "--json"],
             item_reads=lambda top, bot_login: forge,
-            item_rules=lambda top, repo, cache, fresh: WIP,
+            item_rules=lambda settings, top, repo, cache, fresh: WIP,
             now=NOW,
         )
         == 0
@@ -254,7 +256,7 @@ def progress(root: Path, host: Host, item: Item, forge: Forge, app: Path, *words
         stdin=io.StringIO(""),
         chains=Chains(),
         item_reads=lambda top, bot_login: forge,
-        item_rules=lambda top, repo, cache, fresh: DEMO_RULES,
+        item_rules=lambda settings, top, repo, cache, fresh: DEMO_RULES,
         item_graphql=no_graphql,
         now=NOW,
     )

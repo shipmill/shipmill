@@ -139,6 +139,86 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         for module in ("shipmill.forge.vet", "shipmill.commands.leaks_check", "shipmill.commands.leaks_push")
     ),
     (
+        "shipmill.ops.item_answer",
+        "shipmill.start",
+        (),
+        "the start predicate, whose record is `domain.start_record`'s and whose clauses the gate's walk asks too"
+        " (spec 130). Removed by 4.3, the gate",
+    ),
+    (
+        "shipmill.ops.item_answer",
+        "shipmill.item_records",
+        ("note_waits",),
+        "what an issue's state note says it waits on, as the gate's walk reads it (S-094-3). Removed by 4.3, the gate",
+    ),
+    (
+        "shipmill.ops.item_answer",
+        "shipmill.land_window",
+        ("HOLD_CODES", "at"),
+        "the land window's rule on a kept verdict and the code of each hold, which `pr_gate.py` prints too (spec 056)."
+        " Removed by 4.2, with `script pr-gate`",
+    ),
+    (
+        "shipmill.ops.item_answer",
+        "shipmill.cli_command",
+        (),
+        "the CLI's form a refusal names (#236), the package root's, as `policy.agents` reads it. Removed by 4.5",
+    ),
+    (
+        "shipmill.commands.items_show",
+        "shipmill.gitrepo",
+        ("Git",),
+        "git on the checkout, as `forge.push` reads it. Removed by 4.4, the releases",
+    ),
+    (
+        "shipmill.commands.items_show",
+        "shipmill.item_cache",
+        (),
+        "the item cache with the triage read's extraction of a text and its runners' kept answers, which the gate's"
+        " tick and the settling writes open too. Removed by 4.3, the gate",
+    ),
+    (
+        "shipmill.commands.items_show",
+        "shipmill.state.triage",
+        ("LiveWork", "roles_table"),
+        "the reads that tell accepted work (spec 165) and the roles as the triage rules take them, imported inside the"
+        " function that sets the rules. Removed when `state triage` moves, spec 169's slice 7",
+    ),
+    (
+        "shipmill.commands.items_show",
+        "shipmill.state.intake",
+        ("release_tagged", "reviewed"),
+        "intake's own queries of a goal's horizon (S-106-5), imported inside the function that needs them. Removed"
+        " when `state intake` moves, spec 169's slice 15",
+    ),
+    (
+        "shipmill.commands.items_show",
+        "shipmill.roles",
+        (),
+        "who fills each role (spec 036), imported inside the function that sets the rules. Removed when `roles` moves,"
+        " spec 169's slice 23",
+    ),
+    (
+        "shipmill.commands.items_show",
+        "shipmill.roles",
+        ("GATE_MAINTAINER",),
+        "the variable the gate names the maintainer in (#1314). Removed when `roles` moves, spec 169's slice 23",
+    ),
+    (
+        "shipmill.commands.items_show",
+        "shipmill.plugin_pin",
+        ("shipmill_cli",),
+        "the CLI the plugin pins, a part of a verdict's key as `pr_gate.py` builds it (spec 159). Removed by 4.2, with"
+        " `script pr-gate`",
+    ),
+    (
+        "shipmill.commands.items_show",
+        "shipmill.app",
+        ("Openssl", "UrllibApi", "app_login"),
+        "the App's own login, `GET /app` signed with its key, imported inside the function that needs it. Removed by"
+        " 4.5, with setup's App commands",
+    ),
+    (
         "shipmill.commands.entry",
         "shipmill.cli",
         (),

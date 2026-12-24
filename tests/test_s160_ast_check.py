@@ -28,7 +28,8 @@ READERS = (
     "domain/item.py",  # spec 166: the model's facts, changes and rules lifted into domain/, read as model was
     "domain/change.py",
     "domain/state.py",
-    "items_show.py",
+    "ops/item_answer.py",  # spec 169: `items show`'s answer, moved out of items_show.py
+    "commands/items_show.py",
     "walk.py",
     "gate.py",
     "scripts/pr_gate.py",

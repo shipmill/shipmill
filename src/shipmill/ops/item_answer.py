@@ -1,56 +1,62 @@
-"""Spec 158, section 5: `shipmill items show N`, why an open item is not done and who moves it,
-from the cached facts alone (a Reader, `docs/foundation.md`).
+"""Spec 158, section 5: the answer of `shipmill items show N`, why an open item is not done and who
+moves it, from the cached facts alone (a Reader, `docs/foundation.md`), as the item graph of spec
+162; `claim N --build` and `progress N --holds` read it too, live.
 
-It asks its `model.ItemSource` for N and every item N's links reach, derives their readings with
-`model.derive` from those facts, the gate's own state (`tick.json`, `handed.json`) and the clock,
-and places N's holder with `model.chain`. It never runs `pr_gate.py` and never walks
+It asks its `domain.source.ItemSource` for N and every item N's links reach, derives their readings
+with `domain.walk.derive` from those facts, the gate's own record (`tick.json`, `handed.json`) and
+the clock, and places N's holder with `domain.walk.chain`. It never runs `pr_gate.py` and never walks
 (S-158-11): a pull request's verdict is the one `pr_gate.py` kept whose key still matches, from
-its `model.VerdictStore` alone, with the land window applied on read (spec 159, section 5). It
-imports neither `item_cache` nor `sqlite3` (S-158-24, S-159-15): the CLI's entry point builds the
-SQLite adapter and hands it in, and tests hand a fake.
+its `VerdictStore` alone, with the land window applied on read (spec 159, section 5). It opens no
+store and reads no forge (S-158-24, S-159-15): `commands/items_show.py` builds each adapter and
+hands it in, and tests hand a fake.
 
-D-211: by default the entry point asks for every read as it is (`model.AS_IS`): the kept rows and
+D-211: by default the command asks for every read as it is (`AS_IS`): the kept rows and
 the repo's kept listing answer at any age, and only what the cache doesn't have is read. D-217:
 `--fresh` is a debugging read that asks for everything with `max_age` 0, N, its drill and the open
 set, and for the list read of each repo they reach.
 """
 
 import datetime as dt
+import functools
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Protocol
+from typing import Protocol
 
-from shipmill import (
-    cli_command,
-    command_marks,
-    item_list,
-    item_marks,
-    label_registry,
-    land_window,
-    model,
-    plan_marks,
-    product,
-    readings,
-    thread_marks,
-)
+from shipmill import cli_command, start
 from shipmill.domain import author as author_rules
-from shipmill.domain import graph_build
-from shipmill.errors import ReleaseError
+from shipmill.domain import graph_build, label, label_registry, plan_marks, readings, thread_marks
+from shipmill.domain.claim import Claim
+from shipmill.domain.codec import CommentRef, Marker
+from shipmill.domain.command_marks import remark_holds
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.goal import DirectionReads, DirectionTree, GoalFacts, KeptDirection
+from shipmill.domain.goal_state import goal_state
+from shipmill.domain.graph import Detail, EdgeType, ItemGraph, Node, Take
+from shipmill.domain.holder import Holder
+from shipmill.domain.item import Closed, ItemFacts, TextFacts
+from shipmill.domain.item_marks import goal_of
+from shipmill.domain.kind import Kind
+from shipmill.domain.listing import Listing
+from shipmill.domain.reference import ItemRef
+from shipmill.domain.source import AS_IS, ItemSource, Known, Unread
+from shipmill.domain.state import Rules
+from shipmill.domain.verdict import QUEUED, BaseHead, StoredVerdict, VerdictKey, VerdictStore
+from shipmill.domain.walk import GateRecord, Placement, Reading, Walk, chain, derive
+from shipmill.domain.window import queued
 from shipmill.item_records import note_waits
-from shipmill.model import GateRecord, Holder, ItemFacts, ItemRef, Kind, Known, Unread, Walk
-from shipmill.operations import Next, Refusal
+from shipmill.land_window import HOLD_CODES
+from shipmill.land_window import at as window_at
+from shipmill.ops.refusal import Next, Refusal
 from shipmill.ops.stored import refusals as stored_refusals
+from shipmill.policy.direction import DIRECTION, Direction, GoalForm, Horizon, MeasureForm, Text
+from shipmill.policy.direction import read as read_direction
+from shipmill.policy.land_window import LandWindow
 
-if TYPE_CHECKING:  # start reads claims, which read GitHub: imported at run time when answered
-    from shipmill import start
-    from shipmill.claim_lease import Claim
-
-SCHEMA = 1  # S-158-15: `items show --json`'s schema
 DEPTH = graph_build.DEPTH  # S-158-14: the drill's depth bound, the item graph's cap (spec 162 section 2)
 
 
-class ItemStore(model.ItemSource, Protocol):
-    """A `model.ItemSource` that also drills: the items its stored links reach from ref (what it
+class ItemStore(ItemSource, Protocol):
+    """An `ItemSource` that also drills: the items its stored links reach from ref (what it
     waits on, its sub-issues and the pull requests that close it, transitively, to depth), its
     parent, and the items whose links say they wait on it, one level; ref itself not among them.
     A closed item is named but not drilled through: its links keep nothing open.
@@ -73,7 +79,7 @@ def reached(facts: ItemFacts) -> tuple[ItemRef, ...]:
     """The items an item's own relations reach, as the drill follows them: what it waits on, its
     sub-issues, the pull requests that close it, and the items its comments' hold sentences name
     (#2947: the triage rule reads a trusted one's state among the facts it is given)"""
-    holds = (r for refs in command_marks.remark_holds(facts.comments).values() for r in refs if r != facts.ref)
+    holds = (r for refs in remark_holds(facts.comments).values() for r in refs if r != facts.ref)
     return tuple(dict.fromkeys((*facts.waits_on, *facts.children, *facts.closes, *holds)))
 
 
@@ -115,7 +121,7 @@ def drill(source: ItemStore, root: ItemRef, max_age: dt.timedelta, list_age: dt.
 
 
 def with_parents(
-    source: model.ItemSource,
+    source: ItemSource,
     known: Mapping[ItemRef, Known],
     unread: Mapping[ItemRef, Unread],
     max_age: dt.timedelta,
@@ -189,12 +195,12 @@ class VerdictInputs:
     `pr_gate.py` reads its files at for a base branch, the reader's own rules and arguments, and the
     `[land.window]` at a policy commit"""
 
-    store: model.VerdictStore | None  # None: a source checkout, which reuses nothing (S-159-3)
-    base: Callable[[ItemRef, str], model.BaseHead | None]
+    store: VerdictStore | None  # None: a source checkout, which reuses nothing (S-159-3)
+    base: Callable[[ItemRef, str], BaseHead | None]
     policy: Callable[[str], str | None]
     rules: tuple[str, ...]
     args: tuple[str, ...]
-    window: Callable[[str], land_window.LandWindow | None]
+    window: Callable[[str], LandWindow | None]
 
 
 def moment_of(text: str | None) -> dt.datetime | None:
@@ -202,7 +208,7 @@ def moment_of(text: str | None) -> dt.datetime | None:
     try:
         return None if text is None else dt.datetime.fromisoformat(text)
     except ValueError:
-        raise ReleaseError(f"the item cache holds the time {text!r}, which doesn't parse") from None
+        raise ShipmillError(f"the item cache holds the time {text!r}, which doesn't parse") from None
 
 
 def current_key(
@@ -211,12 +217,12 @@ def current_key(
     inputs: VerdictInputs,
     max_age: dt.timedelta,
     known: Mapping[ItemRef, Known],
-    in_hand: item_list.Listing | None = None,
-) -> model.VerdictKey | None:
+    in_hand: Listing | None = None,
+) -> VerdictKey | None:
     """S-159-9, S-159-10: N's key as of now, from what the read path gives: its own facts (head,
     rollup, updatedAt), the facts of each item the stored key names as a thread, the base head,
     the policy commit, and the reader's rules and arguments; None when a part isn't there, and a
-    ReleaseError naming what failed when a read of one fails (#3076 F-5). Spec 162 section 3:
+    ShipmillError naming what failed when a read of one fails (#3076 F-5). Spec 162 section 3:
     with in_hand, the kept listing of its repo, it reads nothing: its threads from the facts in
     hand alone and its base head from the listing's, a part not in hand giving None"""
     pull, updated = facts.pull, moment_of(facts.updated_at)
@@ -236,7 +242,7 @@ def current_key(
     if base is None or base.branch != pull.base:
         return None
     try:
-        return model.VerdictKey(
+        return VerdictKey(
             facts.ref,
             pull.head,
             pull.rollup,
@@ -247,26 +253,26 @@ def current_key(
             inputs.rules,
             inputs.args,
         )
-    except ReleaseError:
+    except ShipmillError:
         return None
 
 
-def applied(stored: model.StoredVerdict, window: land_window.LandWindow | None, now: dt.datetime) -> ShownVerdict:
-    """S-159-8: a stored verdict with the land window applied at now by `model.queued`, no GitHub
+def applied(stored: StoredVerdict, window: LandWindow | None, now: dt.datetime) -> ShownVerdict:
+    """S-159-8: a stored verdict with the land window applied at now by `queued`, no GitHub
     read: a held READY reads QUEUED with the `queued:` line `pr_gate.py` would print, and READY
     once the window lets it through"""
     refusals: tuple[Mapping[str, str | None], ...] = tuple(r.as_dict() for r in stored_refusals(stored))
-    seen = land_window.at(window, stored.last_held_merge, now) if window else None
-    lines = model.queued(seen, stored.held, now) if seen is not None else ()
+    seen = window_at(window, stored.last_held_merge, now) if window else None
+    lines = queued(seen, stored.held, now) if seen is not None else ()
     number, word, rest = (stored.lines[0].split(" ", 2) + ["", ""])[:3]
     if stored.word != "READY" or not lines or word != "READY":
         return ShownVerdict(stored.word, stored.lines, refusals, stored.judged_at)
-    first = f"{number} {model.QUEUED} {rest}"  # pr_gate.py's first line: `#N <word> state=...`
-    held = tuple(Refusal(land_window.HOLD_CODES[line.hold], line.text, None, Next.GATE).as_dict() for line in lines)
+    first = f"{number} {QUEUED} {rest}"  # pr_gate.py's first line: `#N <word> state=...`
+    held = tuple(Refusal(HOLD_CODES[line.hold], line.text, None, Next.GATE).as_dict() for line in lines)
     shown = (first, *stored.lines[1:], *(f"  queued: {line.text}" for line in lines))
     texts = tuple(line.text for line in lines)
     opens = None if seen is None else seen.opens if seen.opens is not None else seen.next_merge
-    return ShownVerdict(model.QUEUED, shown, refusals + held, stored.judged_at, texts, opens)
+    return ShownVerdict(QUEUED, shown, refusals + held, stored.judged_at, texts, opens)
 
 
 def stored_verdict(
@@ -276,10 +282,10 @@ def stored_verdict(
     max_age: dt.timedelta,
     known: Mapping[ItemRef, Known],
     now: dt.datetime,
-    in_hand: item_list.Listing | None = None,
+    in_hand: Listing | None = None,
 ) -> ShownVerdict | None:
     """Section 5: N's stored verdict whose key matches its current key part for part, the window
-    applied; None otherwise, never an old one, and a ReleaseError naming what failed when a read
+    applied; None otherwise, never an old one, and a ShipmillError naming what failed when a read
     of the key or the store fails (#3076 F-5). It runs no `pr_gate.py` and writes no verdict"""
     key = current_key(facts, source, inputs, max_age, known, in_hand)
     found = None if key is None or inputs.store is None else inputs.store.get(facts.ref, key)
@@ -287,7 +293,7 @@ def stored_verdict(
         return None
     try:
         window = inputs.window(key.policy) if key.policy is not None else None
-    except ReleaseError:  # a window pr_gate.py couldn't read either gave no verdict there
+    except ShipmillError:  # a window pr_gate.py couldn't read either gave no verdict there
         return None
     return applied(found, window, now)
 
@@ -298,8 +304,8 @@ class Shown:
     path couldn't read; spec 162: what waits on N is the graph's (D-216: no cache ages)"""
 
     facts: ItemFacts
-    reading: model.Reading | None  # None for a closed item
-    placement: model.Placement | None
+    reading: Reading | None  # None for a closed item
+    placement: Placement | None
     unread: tuple[Unread, ...]
     now: dt.datetime
     bot_login: str | None = None  # D-62: the --bot-login, whose App alone writes shipmill's own text
@@ -314,16 +320,16 @@ def unknown(facts: ItemFacts, bot_login: str | None = None) -> tuple[str, ...]:
     shipmill's own by its author counts (readings.checked): where the --bot-login names the App,
     the App's, so a person who pastes the agent line and a pair of an unknown kind names none.
     Without a --bot-login the facts are named as their read extracted them"""
-    app, person = readings.app_of(bot_login), readings.person_of(bot_login)
+    app, person = author_rules.app_of(bot_login), readings.person_of(bot_login)
 
-    def kept(text: model.TextFacts) -> tuple[model.Marker, ...]:
+    def kept(text: TextFacts) -> tuple[Marker, ...]:
         return text.marks if bot_login is None else readings.checked(text, app, person).marks
 
-    texts: list[tuple[str, tuple[model.Marker, ...]]] = []
+    texts: list[tuple[str, tuple[Marker, ...]]] = []
     if facts.body is not None:
         texts.append(("body", kept(facts.body)))
     for n, c in enumerate(facts.comments, 1):
-        text = model.TextFacts(model.CommentRef(c.id), c.author, c.at, c.edited, c.agent, c.marks, c.malformed)
+        text = TextFacts(CommentRef(c.id), c.author, c.at, c.edited, c.agent, c.marks, c.malformed)
         texts.append((f"comment {c.id}" if c.id is not None else f"comment {n}", kept(text)))
     return tuple(
         f"{where} line {mark.spot.line if mark.spot else '?'}: {mark.shown}"
@@ -337,22 +343,10 @@ def stamp(at: dt.datetime) -> str:
     return at.strftime("%Y-%m-%d %H:%M UTC")
 
 
-def ago(age: dt.timedelta) -> str:
-    """An age in its largest whole unit: `now`, `4 min ago`, `3 h ago`, `2 d ago`"""
-    seconds = max(0, int(age.total_seconds()))
-    if seconds < 60:
-        return "now"
-    if seconds < 3600:
-        return f"{seconds // 60} min ago"
-    if seconds < 86400:
-        return f"{seconds // 3600} h ago"
-    return f"{seconds // 86400} d ago"
-
-
 def facts_record(facts: ItemFacts, bot_login: str | None = None) -> dict[str, object]:
     """An item's facts in `--json`: its references and fields, never a comment's record; its goal
     what its body's item pair or reading says (S-160-18)"""
-    goal = item_marks.goal_of(facts, bot_login)
+    goal = goal_of(facts, bot_login)
     return {
         "ref": str(facts.ref),
         "kind": facts.kind.value,
@@ -370,8 +364,8 @@ def facts_record(facts: ItemFacts, bot_login: str | None = None) -> dict[str, ob
     }
 
 
-def linked(readings: Sequence[model.Reading]) -> tuple[model.Reading, ...]:
-    """The readings `model.chain` places: an issue counts with what its state's note says it waits
+def linked(readings: Sequence[Reading]) -> tuple[Reading, ...]:
+    """The readings `chain` places: an issue counts with what its state's note says it waits
     on, as `status --item` reads it (`item_records.note_waits`): an IN_PROGRESS or AGENT_DRAFT
     one its open pull requests, a BLOCKED one its targets not closed (#2947: a hold a comment
     names, an open pull request among them). A pull request in a waiting row clears by that row,
@@ -396,11 +390,11 @@ def linked(readings: Sequence[model.Reading]) -> tuple[model.Reading, ...]:
 
 
 def root_facts(found: Drilled) -> ItemFacts:
-    """The drill's root's facts; a failed read of it raises a ReleaseError naming why"""
+    """The drill's root's facts; a failed read of it raises a ShipmillError naming why"""
     ref = found.root
     if ref not in found.known:
         why = found.unread[ref].why if ref in found.unread else "the read path gave nothing"
-        raise ReleaseError(f"{ref} can't be read: {why}")
+        raise ShipmillError(f"{ref} can't be read: {why}")
     return found.known[ref].facts
 
 
@@ -420,7 +414,7 @@ def root_verdict(
     sha7 = facts.pull.head[:7] if facts.pull is not None else "?"
     try:
         verdict = stored_verdict(facts, source, verdicts, max_age, known, now)
-    except ReleaseError as exc:
+    except ShipmillError as exc:
         return None, UNREAD_VERDICT.format(sha7=sha7, why=exc)
     return verdict, None if verdict is not None else NOT_JUDGED.format(sha7=sha7)
 
@@ -429,7 +423,7 @@ def show(
     source: ItemStore,
     ref: ItemRef,
     gate: GateRecord,
-    rules: model.Rules,
+    rules: Rules,
     now: dt.datetime,
     max_age: dt.timedelta,
     bot_login: str | None = None,
@@ -437,7 +431,7 @@ def show(
     verdicts: VerdictInputs | None = None,
 ) -> Shown:
     """S-158-14 to S-158-17: N's answer through the read path, or from a drill already made (with
-    its parents read, `with_parents`); a failed read of N itself raises a ReleaseError naming why, a
+    its parents read, `with_parents`); a failed read of N itself raises a ShipmillError naming why, a
     failed read of a link is kept as unread. With verdicts, an open pull request's stored verdict
     whose key matches (spec 159, section 5)"""
     if found is None:
@@ -445,12 +439,12 @@ def show(
         found = Drilled(ref, *with_parents(source, found.known, found.unread, max_age))
     facts = root_facts(found)
     known = {r: k.facts for r, k in found.known.items()}
-    reading: model.Reading | None = None
-    placement: model.Placement | None = None
+    reading: Reading | None = None
+    placement: Placement | None = None
     if facts.open:
-        readings, _ = model.derive(tuple(known.values()), gate, now, rules)
+        readings, _ = derive(tuple(known.values()), gate, now, rules)
         home = [r for r in linked(readings) if r.item.facts.ref.repo.casefold() == ref.repo.casefold()]
-        placed = model.chain(home, ref.repo)
+        placed = chain(home, ref.repo)
         reading = next(r for r in home if r.number == ref.number)
         placement = placed[ref.number]
     unread = tuple(found.unread[r] for r in sorted(found.unread))
@@ -469,13 +463,10 @@ def show(
     )
 
 
-# -- the gate's own state: tick.json's walk readings, handed.json's hands (S-158-8) ----------------
-
-
 # -- spec 161: `items show N`'s one typed answer (section 1) ----------------------------------------
 
 type StartOf = Callable[[ItemFacts, Mapping[ItemRef, ItemFacts], dt.datetime], Mapping[str, object] | None]
-type Listed = Callable[[str], item_list.Listing]
+type Listed = Callable[[str], Listing]
 
 
 class ListedOnce:
@@ -483,14 +474,14 @@ class ListedOnce:
     lists every repo its reads reach: a read at list_age 0 runs `listed` (the list read) for each
     repo it reaches that this call hasn't listed yet, once each, N's own repo included, then reads
     the refs with max_age as asked and no list read of the store's own. A repo whose list read
-    fails gives each of its refs as `Unread`, with why, as `model.ItemSource.read` does"""
+    fails gives each of its refs as `Unread`, with why, as `ItemSource.read` does"""
 
     def __init__(self, store: ItemStore, listed: Listed) -> None:
         self._store = store
         self._listed = listed
-        self._done: dict[str, item_list.Listing] = {}
+        self._done: dict[str, Listing] = {}
 
-    def listing(self, repo: str) -> item_list.Listing:
+    def listing(self, repo: str) -> Listing:
         """repo's list read, made once in this call"""
         folded = repo.casefold()
         if folded not in self._done:
@@ -505,11 +496,11 @@ class ListedOnce:
             for repo in dict.fromkeys(r.repo for r in refs):
                 try:
                     self.listing(repo)
-                except ReleaseError as error:
+                except ShipmillError as error:
                     why = f"the list read of {repo} failed: {' '.join(str(error).split())}"
                     failed |= {r: Unread(r, why) for r in refs if r.repo.casefold() == repo.casefold()}
         rest = [r for r in refs if r not in failed]
-        found = {**self._store.read(rest, max_age=max_age, list_age=model.AS_IS), **failed} if rest else failed
+        found = {**self._store.read(rest, max_age=max_age, list_age=AS_IS), **failed} if rest else failed
         return {r: found[r] for r in dict.fromkeys(refs)}
 
     def listed_at(self, repo: str) -> dt.datetime | None:
@@ -527,10 +518,10 @@ IN_PROGRESS = frozenset({"IN_PROGRESS", "AGENT_DRAFT", "AGENT_DRAFT_HELD"})
 NEEDS_DECISION = "NEEDS_DECISION"  # the watch row of an item waiting on the maintainer's answer
 NOT_JUDGED = "not judged at {sha7}: the gate hasn't judged it yet"  # S-161-5: no stored verdict's key matches
 UNREAD_VERDICT = "unread at {sha7}: {why}"  # #3076 F-5: a read of the key or the store failed, and why
-DECISION_LABEL = label_registry.NEEDS_DECISION
+DECISION_LABEL = label.NEEDS_DECISION
 
 
-HOLD_LABEL = label_registry.HOLD  # D-15: an open issue so labelled holds the release and build work
+HOLD_LABEL = label.HOLD  # D-15: an open issue so labelled holds the release and build work
 
 
 @dataclass(frozen=True, slots=True)
@@ -548,10 +539,10 @@ NO_LIMITS = Limits()  # no [agents] wip or questions
 def persons(facts: ItemFacts) -> bool:
     """A person's item: labelled human or role:<name> (spec 017, spec 036); its work is never the
     agents', so the wip clause never counts it (S-130-9, `triage.wip_room`)"""
-    return label_registry.HUMAN in facts.labels or bool(facts.labels.prefixed(label_registry.ROLE))
+    return label.HUMAN in facts.labels or bool(facts.labels.prefixed(label.ROLE))
 
 
-def held_of(listing: item_list.Listing) -> tuple[int, ...]:
+def held_of(listing: Listing) -> tuple[int, ...]:
     """Spec 161 section 3, D-15: the open shipmill-hold issues of the repo's listing: by default
     the cache's kept one, as it is, and under --fresh the list read made by this call (D-211)"""
     return tuple(sorted(n for n, i in listing.items.items() if i.kind is Kind.ISSUE and HOLD_LABEL in i.labels))
@@ -579,7 +570,7 @@ def step_of(facts: ItemFacts, bot_login: str | None) -> str | None:
 # -- Spec 161 section 8: `items show G-n`, a goal of the direction as an item
 
 
-class NoGoal(ReleaseError):
+class NoGoal(ShipmillError):
     """S-161-28: `items show G-n` of an id that is no goal of kind goal of the repo's direction
     (a measure, an id the direction doesn't have, or a repo with no direction): exits 2"""
 
@@ -589,10 +580,10 @@ class GoalStore(Protocol):
     kept; `item_cache.Cache` keeps them in its `goals` and `direction` tables. `keep_direction`
     with no SHAs (no direction file left) and no goals clears the repo's rows"""
 
-    def direction(self, repo: str) -> model.KeptDirection | None: ...
+    def direction(self, repo: str) -> KeptDirection | None: ...
 
     def keep_direction(
-        self, repo: str, shas: Mapping[str, str], goals: Sequence[model.GoalFacts], read_at: dt.datetime
+        self, repo: str, shas: Mapping[str, str], goals: Sequence[GoalFacts], read_at: dt.datetime
     ) -> None: ...
 
 
@@ -606,34 +597,51 @@ def plan_goal(facts: ItemFacts, bot_login: str | None) -> str | None:
     return graph_build.plan_goal(facts, bot_login)
 
 
-def goal_facts(direction: product.Direction, repo: str, today: dt.date) -> tuple[tuple[model.GoalFacts, ...], set[str]]:
-    """Each goal of kind goal of the direction as `model.GoalFacts`, and the ids of its measures;
+def goal_facts(direction: Direction, repo: str, today: dt.date) -> tuple[tuple[GoalFacts, ...], set[str]]:
+    """Each goal of kind goal of the direction as `GoalFacts`, and the ids of its measures;
     a goal of neither kind is neither"""
-    goals: list[model.GoalFacts] = []
+    goals: list[GoalFacts] = []
     measures: set[str] = set()
     for item in direction.goals:
         form = item.form
-        if isinstance(form, product.GoalForm):
+        if isinstance(form, GoalForm):
             ref = ItemRef(repo, goal=str(item.id))
-            goals.append(model.GoalFacts(ref, item.text, form.end, form.by.text, form.by.past(today)))
-        elif isinstance(form, product.MeasureForm):
+            goals.append(GoalFacts(ref, item.text, form.end, form.by.text, form.by.past(today)))
+        elif isinstance(form, MeasureForm):
             measures.add(str(item.id))
     return tuple(goals), measures
 
 
+def direction_of(where: str, text: Text) -> Direction | None:
+    """The direction whose files on the default branch of where, a repo or a checkout, text gives,
+    by the grammar `product check` reads (spec 024); None without docs/product.md, and refused
+    naming each line that breaks the grammar"""
+    once = functools.cache(text)  # the direction's own file is asked for here and by the reader
+    if once(DIRECTION.as_posix()) is None:
+        return None
+    found = read_direction(once)
+    if found.direction is None:
+        listed = "".join(f"\n  {where}:{problem}" for problem in found.problems)
+        raise ShipmillError(
+            f"{where}'s {DIRECTION} on its default branch breaks the grammar of spec 024; "
+            f"`{cli_command()} product check` in its checkout names each line:{listed}"
+        )
+    return found.direction
+
+
 def read_goals(
-    reads: model.DirectionReads, repo: str, tree: model.DirectionTree, today: dt.date
-) -> tuple[tuple[model.GoalFacts, ...], set[str]]:
+    reads: DirectionReads, repo: str, tree: DirectionTree, today: dt.date
+) -> tuple[tuple[GoalFacts, ...], set[str]]:
     """The direction at the tree's commit, read file by file, as goal facts and measure ids; a
     repo whose default branch has no docs/product.md has neither"""
-    found = product.read_direction(repo, lambda path: reads.text(repo, tree.commit, path))
+    found = direction_of(repo, lambda path: reads.text(repo, tree.commit, path))
     return ((), set()) if found is None else goal_facts(found, repo, today)
 
 
-# -- spec 162 (D-213): `items show N` and `items show G-n` answer one `model.ItemGraph`
+# -- spec 162 (D-213): `items show N` and `items show G-n` answer one `ItemGraph`
 
 ROUNDS = 3  # the reads of the items a graph names that the facts in hand lack: a round each
-type GraphFacts = ItemFacts | model.GoalFacts | Unread
+type GraphFacts = ItemFacts | GoalFacts | Unread
 
 
 @dataclass(frozen=True, slots=True)
@@ -645,10 +653,10 @@ class Context:
     `items show`"""
 
     gate: GateRecord
-    rules: model.Rules
+    rules: Rules
     now: dt.datetime
     start_of: StartOf
-    listing: item_list.Listing
+    listing: Listing
     limits: Limits
     bot_login: str | None
     source: ItemStore
@@ -666,15 +674,13 @@ def moment(text: str | None) -> dt.datetime | None:
     return (found if found.tzinfo is not None else found.replace(tzinfo=dt.UTC)).astimezone(dt.UTC)
 
 
-def start_facts(repo: str, readings: Sequence[model.Reading], ctx: Context) -> start.Facts:
+def start_facts(repo: str, readings: Sequence[Reading], ctx: Context) -> start.Facts:
     """Spec 161 section 1: the facts the start predicate's clauses read over the repo's open set:
     the agents' issues in progress against [agents] wip, the items waiting on the maintainer's
     answer against [agents] questions, the listing's blockers, its open pull requests with their
     head branches and the open shipmill-hold issues. The claim clause holds by the claim the
     context carries alone: `items show` reads no claim, as a claim is the gate's own lease, read
     by its walk, and `claim N --build` reads N's claim refs without its own holder's (D-217)"""
-    from shipmill import start  # start reads claims, which read GitHub: imported when answered
-
     listing = ctx.listing
     here = repo.casefold()
     mine = [r for r in readings if r.item.facts.ref.repo.casefold() == here]
@@ -730,7 +736,7 @@ def pull_verdict(
     if inputs is None or inputs.store is None:
         return None, None
     try:
-        key = current_key(facts, ctx.source, inputs, model.AS_IS, known, ctx.listing)
+        key = current_key(facts, ctx.source, inputs, AS_IS, known, ctx.listing)
         if key is None:
             return None, UNREAD_VERDICT.format(sha7=sha7, why="a part of its key isn't in hand")
         stored = inputs.store.get(facts.ref, key)
@@ -738,15 +744,13 @@ def pull_verdict(
             return None, None
         window = inputs.window(key.policy) if key.policy is not None else None
         shown = applied(stored, window, ctx.now)  # M-5: a stored code this shipmill doesn't know is unread
-    except ReleaseError as exc:
+    except ShipmillError as exc:
         return None, UNREAD_VERDICT.format(sha7=sha7, why=exc)
     return shown, None
 
 
 def take_verdict(shown: ShownVerdict | None) -> start.Verdict | None:
     """A shown verdict as `start.take` reads it"""
-    from shipmill import start
-
     if shown is None:
         return None
     refusals = tuple(
@@ -762,26 +766,23 @@ def built(
     unread: Mapping[ItemRef, Unread],
     ctx: Context,
     *,
-    goal: model.GoalFacts | None = None,
-    goal_take: Callable[[Mapping[ItemRef, model.Node], Mapping[ItemRef, model.Node]], tuple[str, Holder | None, str]]
-    | None = None,
-    detail: Callable[[Mapping[ItemRef, model.Reading]], model.Detail],
-) -> model.ItemGraph:
+    goal: GoalFacts | None = None,
+    goal_take: Callable[[Mapping[ItemRef, Node], Mapping[ItemRef, Node]], tuple[str, Holder | None, str]] | None = None,
+    detail: Callable[[Mapping[ItemRef, Reading]], Detail],
+) -> ItemGraph:
     """Spec 162 sections 1 to 4: root's graph from the facts in hand: their readings derived and
     placed through their chains (spec 149), each open issue's start record by the triage rules,
     the edges `graph_build.edges_of` reads off them, and each expanded node's take from
     `start.take`. A goal root's state comes from its first graph's member nodes (S-162-15). The
     root's detail is built from the same readings, by ref (#3192: one derivation per answer)"""
-    from shipmill import start
-
     facts = {r: k.facts for r, k in known.items()}
     repo = root.repo
-    readings: tuple[model.Reading, ...] = ()
+    readings: tuple[Reading, ...] = ()
     if any(f.open for f in facts.values()):
-        readings, _ = model.derive(tuple(facts.values()), ctx.gate, ctx.now, ctx.rules)
+        readings, _ = derive(tuple(facts.values()), ctx.gate, ctx.now, ctx.rules)
     by_ref = {r.item.facts.ref: r for r in readings}
     home = [r for r in linked(readings) if r.item.facts.ref.repo.casefold() == repo.casefold()]
-    chained = model.chain(home, repo)
+    chained = chain(home, repo)
     placed: dict[ItemRef, graph_build.Placed] = {}
     for ref, reading in by_ref.items():
         mine = ref.repo.casefold() == repo.casefold() and ref.number in chained
@@ -797,7 +798,7 @@ def built(
         missing = unread_relations(row, facts, unread)
         try:
             record = ctx.start_of(row, facts, ctx.now)
-        except ReleaseError:
+        except ShipmillError:
             if not missing:
                 raise
             failed[ref] = missing
@@ -813,13 +814,13 @@ def built(
     def holders() -> dict[ItemRef, Holder | None]:
         return {r: h for r, (_, h) in placed.items()}
 
-    def take_of(ref: ItemRef) -> model.Take:
+    def take_of(ref: ItemRef) -> Take:
         found = nodes_facts.get(ref)
         if found is None:
             return start.unread_take(f"{ref} is not among the facts in hand")
         if isinstance(found, Unread):
             return start.unread_take(found.why)
-        if isinstance(found, model.GoalFacts):
+        if isinstance(found, GoalFacts):
             state = placed.get(ref, (None, None))
             needs = goal_needs.get(ref, "its plans")
             return start.take(start.GoalTake(ref, needs, state[1]), ctx.now)
@@ -833,7 +834,7 @@ def built(
             subject: start.Subject = start.PullTake(
                 ref,
                 found.open,
-                found.closed_as is model.Closed.MERGED,
+                found.closed_as is Closed.MERGED,
                 DECISION_LABEL in found.labels,
                 waits,
                 found.pull.head[:7] if found.pull is not None else None,
@@ -869,13 +870,13 @@ def built(
         plans = {
             e.src: found.nodes[e.src]
             for e in found.edges
-            if e.type is model.EdgeType.PART_OF and e.dst == goal.ref and found.nodes[e.src].open
+            if e.type is EdgeType.PART_OF and e.dst == goal.ref and found.nodes[e.src].open
         }
-        every_plan = {e.src for e in found.edges if e.type is model.EdgeType.PART_OF and e.dst == goal.ref}
+        every_plan = {e.src for e in found.edges if e.type is EdgeType.PART_OF and e.dst == goal.ref}
         projects = {
             e.src: found.nodes[e.src]
             for e in found.edges
-            if e.type is model.EdgeType.PART_OF
+            if e.type is EdgeType.PART_OF
             and e.dst in every_plan
             and found.nodes[e.src].open
             and label_registry.PROJECT in found.nodes[e.src].labels
@@ -893,8 +894,8 @@ def graph_rounds(
     ctx: Context,
     read_age: dt.timedelta,
     later: dt.timedelta,
-    build: Callable[[Mapping[ItemRef, Known], Mapping[ItemRef, Unread]], model.ItemGraph],
-) -> model.ItemGraph:
+    build: Callable[[Mapping[ItemRef, Known], Mapping[ItemRef, Unread]], ItemGraph],
+) -> ItemGraph:
     """Spec 162 section 2: the graph from the facts in hand, then, a round at a time, the rows of
     the nodes it names that the facts lack read through the source (with each open one's parents,
     which the triage rules read), until none is missing"""
@@ -918,7 +919,7 @@ def graph_rounds(
 def open_set(
     source: ItemStore,
     repo: str,
-    listing: item_list.Listing,
+    listing: Listing,
     known: dict[ItemRef, Known],
     unread: dict[ItemRef, Unread],
     *,
@@ -935,7 +936,7 @@ def open_set(
     for r, got in source.read(missing, max_age=read_age, list_age=later).items() if missing else ():
         if isinstance(got, Unread):
             if strict:
-                raise ReleaseError(f"{repo}'s start predicate can't count the open {r}: {got.why}")
+                raise ShipmillError(f"{repo}'s start predicate can't count the open {r}: {got.why}")
             unread[r] = got
         else:
             known[r] = got
@@ -945,7 +946,7 @@ def answer(
     source: ItemStore,
     ref: ItemRef,
     gate_state: GateRecord,
-    rules: model.Rules,
+    rules: Rules,
     now: dt.datetime,
     max_age: dt.timedelta,
     *,
@@ -957,8 +958,8 @@ def answer(
     bot_login: str | None = None,
     verdicts: VerdictInputs | None = None,
     claim: Claim | None = None,
-) -> model.ItemGraph:
-    """S-162-16, spec 162: N's `model.ItemGraph`, built here alone (D-201, D-213). N's repo's
+) -> ItemGraph:
+    """S-162-16, spec 162: N's `ItemGraph`, built here alone (D-201, D-213). N's repo's
     listing comes first (`listed`): by default the kept one as it is, read once when none is kept,
     and under --fresh the list read (D-211). Then N's drill, the open set of N's repo within
     `open_age`, always (section 2), and the rows of the nodes the graph names, each through the
@@ -969,8 +970,8 @@ def answer(
     (`claim N --build`, spec 161 section 10)"""
     try:
         listing = listed(ref.repo)
-    except ReleaseError as exc:
-        raise ReleaseError(f"{ref} can't be read: the list read of {ref.repo} failed: {exc}") from exc
+    except ShipmillError as exc:
+        raise ShipmillError(f"{ref} can't be read: the list read of {ref.repo} failed: {exc}") from exc
     found = drill(source, ref, max_age, later)
     found = Drilled(ref, *with_parents(source, found.known, found.unread, open_age, later))
     facts = root_facts(found)
@@ -1001,7 +1002,7 @@ def answer(
         claim,
     )
 
-    def detail(readings: Mapping[ItemRef, model.Reading]) -> model.Detail:
+    def detail(readings: Mapping[ItemRef, Reading]) -> Detail:
         """N's detail from the graph pass's readings (#3192), N's own when it is open"""
         reading = readings.get(ref) if facts.open else None
         walk_error = None
@@ -1014,7 +1015,7 @@ def answer(
                     else f"not walked by the last tick ({stamp(gate_state.at)})"
                 )
             until = moment(reading.until)
-        return model.Detail(
+        return Detail(
             own=None if reading is None else reading.own,
             step=step_of(facts, bot_login),
             walk=None if reading is None else reading.walk,
@@ -1029,7 +1030,7 @@ def answer(
             facts=facts_record(facts, bot_login),
         )
 
-    def build(have: Mapping[ItemRef, Known], missed: Mapping[ItemRef, Unread]) -> model.ItemGraph:
+    def build(have: Mapping[ItemRef, Known], missed: Mapping[ItemRef, Unread]) -> ItemGraph:
         return built(ref, have, missed, ctx, detail=detail)
 
     return graph_rounds(ref, known, unread, ctx, open_age, later, build)
@@ -1037,14 +1038,14 @@ def answer(
 
 def goal_root(
     goals: GoalStore,
-    reads: model.DirectionReads,
+    reads: DirectionReads,
     ref: ItemRef,
     now: dt.datetime,
     max_age: dt.timedelta,
     *,
     tagged: Tagged,
     reviewed: Reviewed,
-) -> tuple[model.GoalFacts, bool, bool]:
+) -> tuple[GoalFacts, bool, bool]:
     """S-161-28, spec 162 section 6: a goal's own reads, which build its node and detail: one tree
     read of the default branch gives each direction file's blob SHA; while they match the kept
     ones and the goal rows are no older than max_age, the rows answer and no direction file is
@@ -1054,16 +1055,16 @@ def goal_root(
     It gives the goal's facts, whether its release horizon is tagged and
     whether the App's goal review names it (read only where the horizon came, #3074)"""
     if ref.goal is None:
-        raise ReleaseError(f"{ref} is no goal: `items show G-n` answers a goal of the direction")
+        raise ShipmillError(f"{ref} is no goal: `items show G-n` answers a goal of the direction")
     repo = ref.repo
-    trees: list[model.DirectionTree] = []
+    trees: list[DirectionTree] = []
 
-    def tree_of() -> model.DirectionTree:
+    def tree_of() -> DirectionTree:
         if not trees:
             try:
                 trees.append(reads.tree(repo))
-            except ReleaseError as exc:
-                raise ReleaseError(f"{ref} can't be read: the direction's tree read of {repo} failed: {exc}") from exc
+            except ShipmillError as exc:
+                raise ShipmillError(f"{ref} can't be read: the direction's tree read of {repo} failed: {exc}") from exc
         return trees[0]
 
     kept = goals.direction(repo)
@@ -1071,12 +1072,9 @@ def goal_root(
     fresh = max_age == dt.timedelta(0)  # --fresh reads the direction again, as it reads every row
     holds = kept is not None and any(g.ref == ref for g in kept.goals)
     if kept is not None and (
-        (max_age == model.AS_IS and holds)
+        (max_age == AS_IS and holds)
         or (
-            max_age != model.AS_IS
-            and not fresh
-            and dict(kept.shas) == dict(tree_of().shas)
-            and now - kept.read_at <= max_age
+            max_age != AS_IS and not fresh and dict(kept.shas) == dict(tree_of().shas) and now - kept.read_at <= max_age
         )
     ):
         found, read_at = kept.goals, kept.read_at
@@ -1094,10 +1092,10 @@ def goal_root(
         if ref.goal in measures:
             raise NoGoal(f"{ref} is a measure, no item: `{cli_command()} goals report` reads it (spec 105)")
         if not tree.shas:
-            raise NoGoal(f"{ref} is no goal: {repo} has no {product.DIRECTION} on its default branch")
+            raise NoGoal(f"{ref} is no goal: {repo} has no {DIRECTION} on its default branch")
         raise NoGoal(f"{ref} is no goal of kind goal of {repo}'s direction")
     if goal.by is not None:  # a date horizon passes with the clock, not with the direction's text
-        goal = replace(goal, past=product.Horizon.parse(goal.by).past(now.date()))
+        goal = replace(goal, past=Horizon.parse(goal.by).past(now.date()))
     is_tagged = goal.by is not None and goal.past is None and tagged(repo, goal.by)
     due = goal.past is True or is_tagged
     horizon = None if goal.by is None else (goal.by if goal.past is not None else plan_marks.RELEASE)
@@ -1108,10 +1106,10 @@ def goal_root(
 def goal_graph(
     source: ItemStore,
     goals: GoalStore,
-    reads: model.DirectionReads,
+    reads: DirectionReads,
     ref: ItemRef,
     gate_state: GateRecord,
-    rules: model.Rules,
+    rules: Rules,
     now: dt.datetime,
     max_age: dt.timedelta,
     *,
@@ -1123,12 +1121,12 @@ def goal_graph(
     start_of: StartOf | None = None,
     limits: Limits = NO_LIMITS,
     bot_login: str | None = None,
-) -> model.ItemGraph:
+) -> ItemGraph:
     """S-161-28, S-162-5, S-162-15: G-n's graph, the goal the root and its plans, their projects
     and the projects' sub-issues its members. The goal's own reads are `goal_root`'s; the members
     come from the open set of its repo (its open plans, labelled goal-plan, whose plan pair names
     it, `plan_goal`; their open sub-issues labelled project) and each open item's parents (a
-    project open under a closed plan, S-161-29). Its state and holder are `model.goal_state`'s,
+    project open under a closed plan, S-161-29). Its state and holder are `goal_state`'s,
     from the graph's member nodes, the release tags and the App's goal reviews. A member's take
     reads the [agents] limits as `answer`'s does, so an issue's take is the same whatever the root.
     The open set and the members' rows are read within `open_age`, as `answer` reads them (#3174)"""
@@ -1136,8 +1134,8 @@ def goal_graph(
     repo = ref.repo
     try:
         listing = listed(repo)
-    except ReleaseError as exc:
-        raise ReleaseError(f"{ref} can't be read: the list read of {repo} failed: {exc}") from exc
+    except ShipmillError as exc:
+        raise ShipmillError(f"{ref} can't be read: the list read of {repo} failed: {exc}") from exc
     known: dict[ItemRef, Known] = {}
     unread: dict[ItemRef, Unread] = {}
     strict = limits.wip is not None or limits.questions is not None
@@ -1149,15 +1147,13 @@ def goal_graph(
         gate_state, rules, now, start_of or (lambda facts, known, now: None), listing, limits, bot_login, source
     )
 
-    def state_of(
-        plans: Mapping[ItemRef, model.Node], projects: Mapping[ItemRef, model.Node]
-    ) -> tuple[str, Holder | None, str]:
-        found = model.goal_state(goal, plans, projects, tagged=is_tagged, reviewed=is_reviewed)
+    def state_of(plans: Mapping[ItemRef, Node], projects: Mapping[ItemRef, Node]) -> tuple[str, Holder | None, str]:
+        found = goal_state(goal, plans, projects, tagged=is_tagged, reviewed=is_reviewed)
         return found.state, found.holder, found.needs
 
-    detail = model.Detail(by=goal.by, facts=goal)
+    detail = Detail(by=goal.by, facts=goal)
 
-    def build(have: Mapping[ItemRef, Known], missing: Mapping[ItemRef, Unread]) -> model.ItemGraph:
+    def build(have: Mapping[ItemRef, Known], missing: Mapping[ItemRef, Unread]) -> ItemGraph:
         return built(ref, have, missing, ctx, goal=goal, goal_take=state_of, detail=lambda readings: detail)
 
     return graph_rounds(ref, known, unread, ctx, open_age, later, build)

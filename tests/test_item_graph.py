@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_list, items_show, marker_text, model, present, start
+from shipmill import item_list, marker_text, model, present, start
 from shipmill.domain import graph_build
 from shipmill.domain.graph_build import DEPTH
 from shipmill.model import (
@@ -33,6 +33,7 @@ from shipmill.model import (
     Take,
     Unread,
 )
+from shipmill.ops import item_answer
 from shipmill.state import triage
 
 from . import items, source_tree, threads
@@ -595,8 +596,8 @@ def test_s162_24_a_goals_plan_carries_both_sub_issues_and_project_on_one_alone()
 
 
 def test_s162_the_depth_cap_is_the_drills_bound_and_plan_goal_one_rule() -> None:
-    assert DEPTH == items_show.DEPTH == 20
-    assert items_show.plan_goal(plan(40, "G-1", author=AMY), None) == "G-1"
+    assert DEPTH == item_answer.DEPTH == 20
+    assert item_answer.plan_goal(plan(40, "G-1", author=AMY), None) == "G-1"
     assert graph_build.plan_goal(plan(40, "G-1", labelled=False), None) is None
 
 

@@ -332,6 +332,9 @@ later spec keeps verdicts for reuse, keyed by their inputs, and adds it (section
 more. A failed read of a linked item prints that
 link as `unread: <why>` and the command still exits 0; a failed read of N itself exits 1.
 
+Amended by spec 169 (D-224): a failed read of N, and a cache that can't open at all (section 8),
+exits 2 with the refusal object, as every moved command's refusal does.
+
 ### 6. Side by side with `status --item`
 
 `--compare` also runs `status --item N --json` as it is today and prints, after its own answer,
@@ -560,6 +563,7 @@ The cache and its writers:
   their facts, and runs nothing else
 - S-158-17: a failed read of a linked item prints `unread: <why>` on that link and `items show`
   exits 0; a failed read of N exits 1
+  - Amended by spec 169 (D-224): a failed read of N exits 2, with the refusal object on stdout
 - S-158-18: dropped in #3048, see D-205: `items show N --compare` runs `status --item N --json` and prints one `compare:` line
   per field of `holder`, `own`, `chain`, `root`, `clears` and `walk` where the two disagree, or
   `compare: same`; `status --item`'s output is unchanged by this spec

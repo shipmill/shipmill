@@ -9,11 +9,12 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import items_show, model, start
+from shipmill import model, start
 from shipmill.domain import graph_build
 from shipmill.item_cache import Cache
 from shipmill.item_list import Blocker, Source
 from shipmill.model import EdgeType, Holder, ItemGraph, ItemRef
+from shipmill.ops import item_answer
 from shipmill.start import Candidate, Clause, Facts, Hold, HoldState, Room, Start
 
 from . import source_tree
@@ -370,7 +371,7 @@ def test_s162_13_needs_and_clears_read_off_the_take_on_items_shows_graphs(cache:
     record = {"unheld": "NEEDS_PR", "holds": [base]}
     graphs = [
         answer(cache, ISSUE, WIP, start_of=lambda facts, known, now: record if facts.number == ISSUE else None),
-        answer(cache, ISSUE, WIP, start_of=candidate, limits=items_show.Limits(wip=1, questions=1)),
+        answer(cache, ISSUE, WIP, start_of=candidate, limits=item_answer.Limits(wip=1, questions=1)),
         answer(cache, PULL, WIP),
         answer(cache, 40, WIP),
     ]

@@ -14,15 +14,17 @@ from typing import Any
 
 import pytest
 
-from shipmill import cli, items_show, marker_text, model, present
+from shipmill import marker_text, model, present
 from shipmill import start as start_rules
 from shipmill.app import Openssl, UrllibApi
+from shipmill.commands.items_show import ItemsShown
 from shipmill.errors import ReleaseError
 from shipmill.item_cache import ANSWER_AGE, Cache, Mode
 from shipmill.model import EdgeType, GateRecord, Holder, ItemFacts, ItemGraph, ItemRef, Kind, Node, PullRow, Triaged
+from shipmill.ops import item_answer
 from shipmill.start import Clause
 
-from . import source_tree, threads
+from . import item_commands, source_tree, threads
 from . import test_s158_triage_context as context
 from .test_s158_item_cache import REPO, T0, Clock, Forge, issue, pull, ref
 from .test_s158_items_show import BLOCKER, DAY, ISSUE, NOW, PULL, S149_3, Rules
@@ -34,10 +36,10 @@ from .test_s158_triage_rules import GROUPS as TRIAGE_GROUPS
 from .test_s158_triage_rules import Group, held_facts, rules, run_read
 from .test_triage_state import pull_ref
 
-SRC = Path(items_show.__file__).parent
+SRC = Path(item_answer.__file__).parents[1]
 CANDIDATE = {"unheld": "NEEDS_PR", "holds": []}
 BOT = "shipmill-demo[bot]"
-NO_LIMITS = items_show.Limits()
+NO_LIMITS = item_answer.Limits()
 NO_TICK = GateRecord()
 
 
@@ -54,13 +56,13 @@ def answer(
     number: int,
     rules: model.Rules = S149_3,
     *,
-    start_of: items_show.StartOf = never,
-    limits: items_show.Limits = NO_LIMITS,
+    start_of: item_answer.StartOf = never,
+    limits: item_answer.Limits = NO_LIMITS,
     gate_state: GateRecord = NO_TICK,
     max_age: dt.timedelta = DAY,
     bot_login: str | None = None,
 ) -> ItemGraph:
-    return items_show.answer(
+    return item_answer.answer(
         cache,
         ref(number),
         gate_state,
@@ -77,10 +79,10 @@ def answer(
 
 
 def run(checkout: Path, forge: Forge, *words: str) -> int:
-    return cli.main(
+    return item_commands.main(
         ["items", "show", *words, "--repo", str(checkout)],
         item_reads=lambda top, bot_login: forge,
-        item_rules=lambda top, repo, cache, fresh: S149_3,
+        item_rules=lambda settings, top, repo, cache, fresh: S149_3,
         now=NOW,
     )
 
@@ -138,7 +140,7 @@ def test_s161_1_a_warm_cache_lists_n_s_repo_once_under_fresh_and_reads_each_open
 
 
 def test_s161_1_items_show_runs_no_gate_watch_state_or_pr_gate() -> None:
-    tree = ast.parse((SRC / "items_show.py").read_text(encoding="utf-8"))
+    tree = ast.parse((SRC / "ops" / "item_answer.py").read_text(encoding="utf-8"))
     imported = {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
     imported |= {n.module or "" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
     assert not {"subprocess", "os", "shipmill.gate_main"} & imported
@@ -168,7 +170,7 @@ def test_s162_16_json_is_json_of_the_graph_with_its_keys_alone(
 ) -> None:
     assert run(checkout, forge, str(ISSUE), "--json") == 0
     printed = json.loads(capsys.readouterr().out)
-    assert list(printed) == ["root", "as_of", "nodes", "edges", "detail"]
+    assert list(printed) == ["ok", "command", "root", "as_of", "nodes", "edges", "detail"]
     assert printed["root"] == f"{REPO}#{ISSUE}" and printed["detail"]["own"] == "postponed"
     assert printed["nodes"][f"{REPO}#{ISSUE}"]["holder"] == "maintainer"  # placed through its chain
     keys: set[str] = set()
@@ -193,7 +195,9 @@ def test_s162_17_text_is_graph_text_of_the_graph(
     found = answer(cache, ISSUE)
     assert run(checkout, forge, str(ISSUE), "--text") == 0
     printed = capsys.readouterr().out
-    assert printed == present.render(found, present.Format.TEXT)  # D-216: no cache line, so nothing differs
+    assert printed == present.render(
+        ItemsShown.of(found), present.Format.TEXT
+    )  # D-216: no cache line, so nothing differs
     assert printed.startswith(f"{REPO}#{ISSUE} issue BLOCKED maintainer take=no/none issue 4")
 
 
@@ -202,13 +206,11 @@ def test_s162_17_off_a_terminal_json_both_flags_exit_2_and_v_is_refused(
 ) -> None:
     assert run(checkout, forge, str(ISSUE)) == 0
     assert json.loads(capsys.readouterr().out)["root"] == f"{REPO}#{ISSUE}"  # capsys is no terminal
-    with pytest.raises(SystemExit) as raised:
-        run(checkout, forge, str(ISSUE), "--json", "--text")
-    assert raised.value.code == 2 and "not allowed with argument" in capsys.readouterr().err
+    assert run(checkout, forge, str(ISSUE), "--json", "--text") == 2
+    assert "not allowed with argument" in capsys.readouterr().out
     for words in (("-v",), ("--text", "-v")):
-        with pytest.raises(SystemExit) as raised:
-            run(checkout, forge, str(ISSUE), *words)
-        assert raised.value.code == 2 and "unrecognized arguments: -v" in capsys.readouterr().err
+        assert run(checkout, forge, str(ISSUE), *words) == 2
+        assert "unrecognized arguments: -v" in capsys.readouterr().out
 
 
 def test_s161_22_a_terminal_reads_text_unless_json_is_forced() -> None:
@@ -238,19 +240,19 @@ def lone(forge: Forge) -> Forge:
 
 
 def test_s162_10_a_candidate_at_the_wip_limit_is_held_by_the_wip_clause(cache: Cache, lone: Forge) -> None:
-    found = answer(cache, ISSUE, WIP, start_of=candidate, limits=items_show.Limits(wip=1))
+    found = answer(cache, ISSUE, WIP, start_of=candidate, limits=item_answer.Limits(wip=1))
     assert taken(found) == ("no", "build") and held(found)["wip"][0] == "agent"
     assert "#11" in held(found)["wip"][2]
 
 
 def test_s162_10_a_candidate_at_the_questions_limit_is_held_by_the_questions_clause(cache: Cache, lone: Forge) -> None:
-    found = answer(cache, ISSUE, WIP, start_of=candidate, limits=items_show.Limits(questions=1))
+    found = answer(cache, ISSUE, WIP, start_of=candidate, limits=item_answer.Limits(questions=1))
     assert taken(found) == ("no", "build") and set(held(found)) == {"questions"}
     assert held(found)["questions"][0] == "maintainer"
 
 
 def test_s162_10_under_the_limits_a_candidate_is_taken_and_a_non_candidate_is_not(cache: Cache, lone: Forge) -> None:
-    limits = items_show.Limits(wip=5, questions=5)
+    limits = item_answer.Limits(wip=5, questions=5)
     assert taken(answer(cache, ISSUE, WIP, start_of=candidate, limits=limits)) == ("yes", "build")
     found = answer(cache, ISSUE, WIP, start_of=never, limits=limits)
     assert taken(found) == ("no", "none") and set(held(found)) == {"state"}
@@ -263,7 +265,7 @@ def test_s162_16_the_open_set_is_read_through_the_cache_always(cache: Cache, lon
     answer(cache, ISSUE, WIP, start_of=candidate)
     assert ref(BLOCKER) in lone.item_reads  # no wip or questions: the open set is read all the same
     del lone.item_reads[:]
-    answer(cache, ISSUE, WIP, start_of=candidate, limits=items_show.Limits(wip=1))
+    answer(cache, ISSUE, WIP, start_of=candidate, limits=item_answer.Limits(wip=1))
     assert ref(BLOCKER) not in lone.item_reads  # kept: no read again
 
 
@@ -352,7 +354,7 @@ def test_s161_24_the_step_is_the_newest_trusted_hand_offs(
     login: str, association: model.Association, step: Any
 ) -> None:
     facts = issue(ISSUE, assignees=("bob",), comments=(handoff("run the migration", login, association),))
-    assert items_show.step_of(facts, BOT) == step
+    assert item_answer.step_of(facts, BOT) == step
 
 
 def test_s162_19_the_newest_trusted_hand_off_is_detail_step(cache: Cache, forge: Forge) -> None:
@@ -368,15 +370,14 @@ def test_s162_19_the_newest_trusted_hand_off_is_detail_step(cache: Cache, forge:
 # -- S-161-16, amended by spec 162: one path to the answer, and start.py's take alone
 
 
-def test_s162_9_items_show_answers_through_items_show_and_present_render() -> None:
-    tree = ast.parse((SRC / "cli.py").read_text(encoding="utf-8"))
-    (found,) = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "_items_show"]
-    called = {
-        f"{n.func.value.id}.{n.func.attr}"
-        for n in ast.walk(found)
-        if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and isinstance(n.func.value, ast.Name)
-    }
-    assert {"items_show.answer", "items_show.goal_graph", "present.render"} <= called
+def test_s162_9_items_show_answers_through_item_answer_and_the_runner_prints() -> None:
+    """S-162-9, S-169-16: the command answers through `ops.item_answer` alone and prints nothing"""
+    tree = ast.parse((SRC / "commands" / "items_show.py").read_text(encoding="utf-8"))
+    (found,) = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "read"]
+    called = {n.func.id for n in ast.walk(found) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
+    assert {"answer", "goal_graph", "shown"} <= called and "print" not in called
+    imported = {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
+    assert "shipmill.ops.item_answer" in imported and "shipmill.present" not in imported
 
 
 def test_s162_9_only_start_py_builds_a_start_hold() -> None:
@@ -448,7 +449,7 @@ def test_s161_1_n_s_repo_is_listed_first_and_the_drill_lists_other_repos_by_the_
         def __getattr__(self, name: str) -> Any:
             return getattr(cache, name)
 
-    items_show.answer(
+    item_answer.answer(
         Spy(),
         ref(ISSUE),
         NO_TICK,
@@ -496,7 +497,7 @@ def test_s161_1_a_failed_list_read_of_n_s_repo_fails_the_answer(cache: Cache) ->
     from .test_s158_items_show import Unlisted
 
     with pytest.raises(ReleaseError, match="acme/widget#4 can't be read: the list read of acme/widget failed"):
-        items_show.answer(
+        item_answer.answer(
             cache,
             ref(ISSUE),
             NO_TICK,
@@ -515,7 +516,7 @@ def test_s161_23_the_land_levels_hold_read_is_live(checkout: Path, cache: Cache)
     #3116 (D-211): under --fresh"""
     (checkout / ".github").mkdir()
     (checkout / ".github" / "shipmill.toml").write_text(
-        '[agents]\nprompt = "/t"\n\n[autonomy]\nland = "act"\n', encoding="utf-8"
+        'name = "demo"\nmode = "off"\n\n[agents]\nprompt = "/t"\n\n[autonomy]\nland = "act"\n', encoding="utf-8"
     )
     cmd = ["gh", "issue", "list", "-R", REPO, "--label", "shipmill-hold", "--state", "open", "--json", "number"]
     cache.keep_answer(json.dumps({"command": cmd}), json.dumps({"stdout": "[]", "stderr": ""}), NOW)
@@ -525,7 +526,7 @@ def test_s161_23_the_land_levels_hold_read_is_live(checkout: Path, cache: Cache)
         asked.append(found)
         return subprocess.CompletedProcess(found, 0, '[{"number": 3}]', "")
 
-    rules_of = cli._item_rules_of(lambda: "maint", "", Openssl(), UrllibApi(), checkout, execute=held_3)
+    rules_of = item_commands.rules_on(lambda: "maint", "", Openssl(), UrllibApi(), checkout, execute=held_3)
     assert rules_of(checkout, REPO, cache, True).land == "propose"  # type: ignore[attr-defined]
     assert asked == [cmd]
 
@@ -534,7 +535,7 @@ def test_s162_10_an_issue_waiting_on_the_maintainer_counts_toward_questions(cach
     """F-4: an issue's NEEDS_DECISION is its state, with no row"""
     lone.put(issue(30))
     rules = Rules({**WIP.issues, 30: Triaged("NEEDS_DECISION", None, Holder.MAINTAINER)}, {})
-    found = answer(cache, ISSUE, rules, start_of=candidate, limits=items_show.Limits(questions=1))
+    found = answer(cache, ISSUE, rules, start_of=candidate, limits=item_answer.Limits(questions=1))
     assert "1 item(s) wait on your answer" in held(found)["questions"][2]  # #30 alone: no pull row asks
 
 
@@ -542,7 +543,7 @@ def test_s161_4_fresh_reads_the_open_set_within_cache_days(cache: Cache, lone: F
     """F-5: --fresh reads N and its drill again, the open set within cache_days"""
     for n in (31, 32):
         lone.put(issue(n))
-    limits = items_show.Limits(wip=5)
+    limits = item_answer.Limits(wip=5)
     answer(cache, ISSUE, WIP, start_of=candidate, limits=limits)
     del lone.item_reads[:]
     answer(cache, ISSUE, WIP, start_of=candidate, limits=limits, max_age=dt.timedelta(0))
@@ -554,7 +555,7 @@ def test_s161_4_an_unread_open_item_fails_the_start_answer(cache: Cache, lone: F
     lone.put(issue(33))
     lone.broken.add(ref(33))
     with pytest.raises(ReleaseError, match="can't count the open acme/widget#33"):
-        answer(cache, ISSUE, WIP, start_of=candidate, limits=items_show.Limits(wip=5))
+        answer(cache, ISSUE, WIP, start_of=candidate, limits=item_answer.Limits(wip=5))
 
 
 def test_s162_10_a_stack_base_reads_as_stacked_from_the_list_reads_branch(cache: Cache, lone: Forge) -> None:
@@ -618,14 +619,14 @@ def test_s161_4_the_triage_groups_compare_start_records_with_holds() -> None:
 def test_s162_10_a_persons_issue_in_progress_is_not_agents_work(cache: Cache, lone: Forge) -> None:
     """F-6: as `triage.wip_room` counts (S-130-9), a person's item never counts in progress"""
     lone.put(issue(BLOCKER, closes=(ref(PULL),), labels=model.Labels.of(["human"])))
-    found = answer(cache, ISSUE, WIP, start_of=candidate, limits=items_show.Limits(wip=1))
+    found = answer(cache, ISSUE, WIP, start_of=candidate, limits=item_answer.Limits(wip=1))
     assert taken(found) == ("yes", "build")
     lone.put(issue(BLOCKER, T0 + dt.timedelta(minutes=1), closes=(ref(PULL),), labels=model.Labels.of(["role:design"])))
-    assert "wip" not in held(answer(cache, ISSUE, WIP, start_of=candidate, limits=items_show.Limits(wip=1)))
+    assert "wip" not in held(answer(cache, ISSUE, WIP, start_of=candidate, limits=item_answer.Limits(wip=1)))
 
 
 def test_s162_10_an_agents_issue_in_progress_still_counts(cache: Cache, lone: Forge) -> None:
-    found = answer(cache, ISSUE, WIP, start_of=candidate, limits=items_show.Limits(wip=1))
+    found = answer(cache, ISSUE, WIP, start_of=candidate, limits=item_answer.Limits(wip=1))
     assert "wip" in held(found)
 
 
@@ -828,7 +829,7 @@ def test_3096_the_rules_read_the_repo_checkouts_direction_at_origin_head_from_an
     committed at origin/HEAD, never the current folder's, and run no `uvx shipmill product show`"""
     directed(checkout, DIRECTED, working=DIRECTED.replace("G-7", "G-8"))
     assert Path.cwd().resolve() != checkout.resolve()
-    rules = cli._item_rules_of(lambda: "maint", "", Openssl(), UrllibApi(), checkout, execute=no_process)(
+    rules = item_commands.rules_on(lambda: "maint", "", Openssl(), UrllibApi(), checkout, execute=no_process)(
         checkout, REPO, cache, False
     )
     direction = rules.reads.direction(REPO)  # type: ignore[attr-defined]
@@ -840,11 +841,11 @@ def test_3096_the_rules_read_the_direction_through_the_reader_passed_in(checkout
     directed(checkout, DIRECTED)
     asked: list[Path] = []
 
-    def read(top: Path) -> str:
+    def read(top: Path) -> dict[str, object]:
         asked.append(top)
-        return json.dumps({"goals": [{"id": "G-5", "state": "met"}], "non_goals": []})
+        return {"goals": [{"id": "G-5", "state": "met"}], "non_goals": []}
 
-    rules_of = cli._item_rules_of(
+    rules_of = item_commands.rules_on(
         lambda: "maint", "", Openssl(), UrllibApi(), checkout, execute=no_process, direction=read
     )
     direction = rules_of(checkout, REPO, cache, False).reads.direction(REPO)  # type: ignore[attr-defined]
@@ -860,7 +861,7 @@ def test_3096_the_rules_read_the_direction_through_the_reader_passed_in(checkout
     ],
     ids=["missing", "malformed"],
 )
-def test_3096_a_missing_or_malformed_direction_exits_1_naming_it(
+def test_3096_a_missing_or_malformed_direction_exits_2_naming_it(
     checkout: Path,
     forge: Forge,
     committed: str | None,
@@ -868,23 +869,24 @@ def test_3096_a_missing_or_malformed_direction_exits_1_naming_it(
     named: str,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A direction read that fails is a ReleaseError naming the read: items show exits 1, never
-    the SystemExit(2) of `triage.fail` raised inside model.derive"""
+    """A direction read that fails is a refusal naming the read: items show exits 2 (spec 169), its answer
+    on stdout, never the bare SystemExit(2) of `triage.fail` raised inside model.derive"""
     from . import verdicts
 
     directed(checkout, committed, working)
     owner = model.Author("roman", model.Association.OWNER)
     said = threads.remark(verdicts.verdict("implement", serves=("G-7",), repo=REPO), owner, T0, repo=REPO, id=11)
     forge.put(issue(ISSUE, comments=(said,)))
-    code = cli.main(
+    code = item_commands.main(
         ["items", "show", str(ISSUE), "--repo", str(checkout)],
         item_reads=lambda top, bot_login: forge,
-        login=lambda: "maint",
+        item_rules=item_commands.on_this_host(lambda: "maint"),
         now=NOW,
     )
-    err = capsys.readouterr().err
-    assert code == 1, err
-    assert "items show:" in err and named in err
+    said_out = capsys.readouterr()
+    assert code == 2, said_out.err
+    answer = json.loads(said_out.out)
+    assert answer["ok"] is False and answer["command"] == "items show" and named in answer["refusals"][0]["message"]
 
 
 # -- #3176, #3186: a parent's open sub-issue in progress is its member, never its stack base

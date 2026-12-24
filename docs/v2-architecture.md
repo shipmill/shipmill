@@ -356,12 +356,41 @@ workflows pin `v0` moves to `v1` through an upgrade issue.
 | 4.6 removal | 2 to 3 | minus the old tree | 1 session-day |
 | Total | 70 to 100 | 46,000 to 65,000 | 36 to 51 session-days |
 
+The table is the estimate made before the build. 4.0 and the first two reads were measured on
+2026-12-23 (S-169-17), a read's code being its lines under `src/`:
+
+| Measured | Pull requests | Lines added | Lines deleted | Of them in `src/`, added and deleted |
+|---|---|---|---|---|
+| 4.0 core | 11 | 21,026 | 15,035 | not counted apart |
+| `history` and `states`, #3408 | 1 | 2,474 | 1,688 | 1,858 and 1,528 |
+| `script metrics` and `script trends`, #3411 | 1 | 3,662 | 3,345 | 2,557 and 2,568 |
+
+A read's code came out as long as the code it replaced (1.2 and 1.0 times), not half of it, and
+1.2 times what spec 169 section 6 gave its two slices. The later phases are revised from that: a
+phase's lines double, 4.1 takes section 6's slices, 39,750 lines moved and new, at 1.0 to 1.2 times, and a
+pull request of the measured size (about 2,200 lines of code) leaves the other phases' counts as
+they were:
+
+| Phase | Pull requests, revised | Lines of v2 code, revised |
+|---|---|---|
+| 4.1 reads | 27 | 40,000 to 48,000 |
+| 4.2 operations | 20 to 28 | 24,000 to 32,000 |
+| 4.3 gate and tick | 8 to 12 | 12,000 to 18,000 |
+| 4.4 release workflows | 10 to 14 | 14,000 to 20,000 |
+| 4.5 setup and the rest | 8 to 12 | 12,000 to 18,000 |
+| 4.6 removal | 2 to 3 | minus the old tree |
+| Total, 4.0 included in the pull requests alone | 86 to 107 | 102,000 to 136,000 |
+
+The effort was not measured, so its column stands as the first estimate. Most of a move's lines
+are lifted, so they cost less than new ones.
+
 A session-day is one build session's working day at this repo's recent pace, with its reviews.
 Several run in parallel within a phase, so the calendar time is shorter: about five to eight
 weeks, the dev releases included. The v2 tree is expected at about half the
 old one's 133,000 lines, because it has no second declaration of a concept, no prose reader, no
 text assembly in commands, no compatibility path and no deprecation catalogue. That expectation
-is checked, not assumed: each phase's spec states the lines its move deleted and added.
+is checked, not assumed: each phase's spec states the lines its move deleted and added. The first
+two reads don't bear it out: their v2 code is as long as the old.
 
 ### Risks and how each is contained
 

@@ -131,6 +131,7 @@ Output has its own model beside the data model, and a renderer that knows no fie
   to `grep` passes `--text`. The skills run their commands with stdout captured, so they get JSON
 - the exit codes stay: 0 for an answer, 1 when the cache can't open at all (S-158-12), 2 for a
   missing item or a bad argument
+  - Amended by spec 169 (D-224): 2 when the cache can't open or the item can't be read too, with the refusal object on stdout; 1 is an unexpected failure alone
 
 ### 3. What stays a live read
 
@@ -442,6 +443,7 @@ The build, in three pull requests, after spec 158 section 11's first:
   `src/shipmill/present.py` imports no module that reads GitHub, the cache or the clock and names
   no field of any answer
   - Amended by spec 162 (D-213): the check also finds that no module but `src/shipmill/start.py` builds a `model.Take` and no module but `src/shipmill/item_graph.py` a `model.Edge`; `present.graph_text` reads the graph alone and knows the graph's shape, D-213 refining D-201 for it (S-162-4, S-162-9, S-162-18)
+  - Amended by spec 169 (slice 6): the answer is `src/shipmill/ops/item_answer.py`'s `answer` and `goal_graph`, which `read` of `src/shipmill/commands/items_show.py` alone calls for the command, and the module that builds a `model.Edge` is `src/shipmill/domain/graph_build.py`
 - S-161-17: `shipmill status --item N`, `shipmill status --item G-n`, `shipmill queue` and
   `shipmill status --summary` each exit 2 naming `shipmill items show N`, `shipmill items show
   G-n`, `shipmill gate --dry-run --walk` and `shipmill status` respectively; the code section 5 lists is gone, `src/shipmill/item_records.py`,

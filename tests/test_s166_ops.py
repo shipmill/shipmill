@@ -9,10 +9,10 @@ from collections.abc import Callable, Sequence
 
 import pytest
 
-from shipmill import items_show, operations, ops
+from shipmill import operations, ops
 from shipmill.domain import ShipmillError
 from shipmill.model import ItemRef, StoredRefusal, StoredVerdict
-from shipmill.ops import stored
+from shipmill.ops import item_answer, stored
 from shipmill.ops.result import internal, refused
 
 from .moved_commands import moved
@@ -213,7 +213,7 @@ def test_s166_15_the_reader_refuses_a_stored_code_code_doesnt_hold(refusal: Stor
 def test_s166_15_items_show_reads_stored_refusals_through_the_reader() -> None:
     """S-166-15: `items show` shows a stored verdict's refusals as the reader reads them, as
     `pr_gate.py --json` printed them, and refuses one with a code it doesn't know"""
-    shown = items_show.applied(
+    shown = item_answer.applied(
         verdict(StoredRefusal("BEHIND_BASE", "D-119", "the head lacks origin/main", "rebase it", "you")), None, T0
     )
     assert shown.refusals == (
@@ -226,4 +226,4 @@ def test_s166_15_items_show_reads_stored_refusals_through_the_reader() -> None:
         },
     )
     with pytest.raises(ShipmillError, match="NO_SUCH_CODE"):
-        items_show.applied(verdict(StoredRefusal("NO_SUCH_CODE", None, "m", None, "you")), None, T0)
+        item_answer.applied(verdict(StoredRefusal("NO_SUCH_CODE", None, "m", None, "you")), None, T0)

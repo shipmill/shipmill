@@ -61,9 +61,9 @@ The item as read:
 
 | Declaration | Carries | Written by | Read by |
 |---|---|---|---|
-| `model.ItemFacts` | one item's facts as GitHub holds them, and nothing derived (spec 158): `ref`, `kind`, `open`, `title`, `updated_at`, `closed_at`, `project`, the relations `waits_on`, `parent`, `children`, `closes`, `labels`, `author`, each comment's `model.Remark` (its author, time, `databaseId`, `lastEditedAt`, whether it is shipmill's own, and its markers and malformed lines as `marker_text.parse` reads them, spec 160 S-160-18), its `body` as `model.TextFacts`, and a pull request's `model.PullFacts` (head, base, draft, merge state, check rollup); `model.Item` holds it as `facts` | `walk`, `item_cache`, `state/triage` | `model.derive`, `item_cache`, `walk`, `items_show` |
+| `model.ItemFacts` | one item's facts as GitHub holds them, and nothing derived (spec 158): `ref`, `kind`, `open`, `title`, `updated_at`, `closed_at`, `project`, the relations `waits_on`, `parent`, `children`, `closes`, `labels`, `author`, each comment's `model.Remark` (its author, time, `databaseId`, `lastEditedAt`, whether it is shipmill's own, and its markers and malformed lines as `marker_text.parse` reads them, spec 160 S-160-18), its `body` as `model.TextFacts`, and a pull request's `model.PullFacts` (head, base, draft, merge state, check rollup); `model.Item` holds it as `facts` | `walk`, `item_cache`, `state/triage` | `model.derive`, `item_cache`, `walk`, `ops/item_answer` |
 | `model.Known` | an item's `model.ItemFacts` and their `read_at`, the read path's answer (`model.ItemSource`, spec 158) | `item_cache` | the readers of `model.ItemSource` |
-| `model.VerdictKey`, `model.StoredVerdict` | a `pr_gate.py` verdict kept for reuse (spec 159): every input its judgment read (`pull`, `head`, `checks`, `updated`, `threads`, `base`, `policy`, `rules`, `args`, `schema`), and the verdict as printed before the land window's step, with its held labels, `last_held_merge` and `judged_at`; kept through `model.VerdictStore`, the window applied on read by `model.queued` | `pr_gate`, `item_cache` (`verdicts` rows through `verdict_row`) | `items_show` |
+| `model.VerdictKey`, `model.StoredVerdict` | a `pr_gate.py` verdict kept for reuse (spec 159): every input its judgment read (`pull`, `head`, `checks`, `updated`, `threads`, `base`, `policy`, `rules`, `args`, `schema`), and the verdict as printed before the land window's step, with its held labels, `last_held_merge` and `judged_at`; kept through `model.VerdictStore`, the window applied on read by `model.queued` | `pr_gate`, `item_cache` (`verdicts` rows through `verdict_row`) | `ops/item_answer` |
 | `item_list.Listed` | `number`, `kind: Kind`, `title`, `updated`, `labels`, `blockers` (spec 123's list read) | `item_list` | `history`, and `walk` through `item_list` |
 | `answer.Item` | `number`, `kind: Kind`, `open`, `labels`, `body`, `comments` | `cli` | `cli`, `moves` |
 | `triage_line.Issue` | `number`, `state` (a triage state name), `note`, `assignees`, `verdict`, `parent`, `holder`; moved from `status.Issue` by #3178, which re-exports it | `status`, parsing `triage_state.py`'s JSON line | `item_records`, `item_status`, `status` |
@@ -75,18 +75,18 @@ The item as read:
 | `wait.Facts` | `repo` (as GitHub spells it), `number`, `open`, `kind: Kind` of the item a wait names; repo and number apart, not an `ItemRef` (Part 4) | `cli`, `spec_open` | `wait`, `cli`, `spec_open` |
 | `item_facts.Parent` | a sub-issue parent's own `state` (text), `closed_at`, `milestone`, as the triage read gives it beside its ref (#2922) | `item_rules` | `item_rules`, `state/triage` |
 | `pool.Item` | one open item as the pool review reads it: `ref: ItemRef`, `kind: Kind`, `title`, `body`, `labels`, `parent`, `blockers`, `comments`, `head`, `closes` | `pool` | `pool` |
-| `model.Node` | one item of the item graph (spec 162): `kind`, `title`, `labels`, `open`, `state` (text), `holder: Holder`, `needs`, `take`, `truncated`, `unread` | `item_graph` | `item_graph`, `items_show`, `present` |
-| `model.Detail` | the graph root's own fields: `own: Holder`, `step` (the hand-off's sentence, text), `walk`, `until`, `session` (text), `tier`, `verdict`, a goal's `by`, `facts` | `item_graph`, `items_show` | `item_graph`, `items_show` |
-| `model.ItemGraph` | `items show`'s answer (S-162-2, D-213): `root: ItemRef`, `as_of`, `nodes` by ref, `edges`, `detail` | `item_graph`, `present` | `cli`, `item_graph`, `items_show`, `present` |
-| `model.ItemWrites`, `items_show.ItemStore`, `item_graph.ListedRow` | Protocols: a `model.ItemSource` that follows shipmill's own writes (spec 158 section 11), one that drills an item's stored links (spec 161), one row of a kept listing | none (`item_cache` fits the first two) | `operations`, `items_show`, `cli`, `item_graph` |
-| `item_rules.KnownItems`, `forge.triage_facts.StateReads`, `forge.triage_facts.ReadItems`, `items_show.ListedOnce` | `model.ItemSource`s over facts a reader holds (#2924), over the states of the items holds name and over one triage read (#2923), and the one `items show --fresh` reads through (S-161-40, D-217) | their modules, `cli` | their modules, `cli` |
+| `model.Node` | one item of the item graph (spec 162): `kind`, `title`, `labels`, `open`, `state` (text), `holder: Holder`, `needs`, `take`, `truncated`, `unread` | `domain/graph_build` | `domain/graph_build`, `ops/item_answer`, `present` |
+| `model.Detail` | the graph root's own fields: `own: Holder`, `step` (the hand-off's sentence, text), `walk`, `until`, `session` (text), `tier`, `verdict`, a goal's `by`, `facts` | `domain/graph_build`, `ops/item_answer` | `domain/graph_build`, `ops/item_answer` |
+| `model.ItemGraph` | `items show`'s answer (S-162-2, D-213): `root: ItemRef`, `as_of`, `nodes` by ref, `edges`, `detail` | `domain/graph_build`, `present` | `cli`, `domain/graph_build`, `ops/item_answer`, `present` |
+| `model.ItemWrites`, `ops/item_answer.ItemStore`, `domain/graph_build.ListedRow` | Protocols: a `model.ItemSource` that follows shipmill's own writes (spec 158 section 11), one that drills an item's stored links (spec 161), one row of a kept listing | none (`item_cache` fits the first two) | `operations`, `ops/item_answer`, `cli`, `domain/graph_build` |
+| `item_rules.KnownItems`, `forge.triage_facts.StateReads`, `forge.triage_facts.ReadItems`, `ops/item_answer.ListedOnce` | `model.ItemSource`s over facts a reader holds (#2924), over the states of the items holds name and over one triage read (#2923), and the one `items show --fresh` reads through (S-161-40, D-217) | their modules, `cli` | their modules, `cli` |
 | `domain.triage_rows.OpenRead`, `States`, `RepoFacts`, `OpenRows` | one triage read of the open issues: their nodes and facts, the states their holds name, what the rules read of the repo, and the lines they give (S-169-18) | `state/triage` | `domain.triage_rows.OpenRules`, `state/triage` |
 | `domain.RepoReads` | a repo's reads that are no item's facts: tags, compares, the direction's history, the decided pull requests, the direction and the two logins, each with its `max_age` (S-169-15) | `forge.repo_reads.GitHubRepoReads`, `store.answers.KeptRepoReads` | `domain.item_rules.RuleReads` |
-| `cli._ItemReading` | the readers `items show`, `claim N --build` and `progress N --holds` read an item's graph through | `cli` | `cli` |
+| `commands/items_show.Sources` | the readers `items show`, `claim N --build` and `progress N --holds` read an item's graph through | `commands/items_show`, `cli` | `commands/items_show`, `cli` |
 | `scripts/pr_gate.Incident` | an incident issue: `number`, `text`, `opened`, beside `domain.area_history.IncidentIssue` | `scripts/pr_gate` | `scripts/pr_gate` |
 | `scripts/precheck.Comment` | the attribution read's newest issue comment: `number`, `updated_at`, author, `association` (#2209) | `scripts/precheck` | `scripts/precheck` |
 | `scripts/specs.BuildIssue` | a spec's build issue: `ref` (text), the `criteria` it builds, its `line` | `scripts/specs` | `scripts/specs` |
-| `model.GoalRef` | a goal named by `items show G-n` or an issue's `Serves:` line (moved from `item_status` by spec 158) | `items_show`, `item_cache` | `cli`, `items_show`, `item_cache` |
+| `model.GoalRef` | a goal named by `items show G-n` or an issue's `Serves:` line (moved from `item_status` by spec 158) | `ops/item_answer`, `item_cache` | `cli`, `ops/item_answer`, `item_cache` |
 | `github.Issue` | `number`, `title`, `body`, `closed_at`, `labels` | `github` | `deprecations_report`, `operate`, `propose`, `upgrades` |
 | `github.AuthoredIssue` | an `Issue`, `bot`, `association` | `github` | `area_record` |
 | `github.OpenIssue` | `number`, `title`, `labels` of a milestone's open issue | `github` | `milestones` |
@@ -156,7 +156,7 @@ Writes to an item:
 | `model.MergeState`, `model.PullState`, `model.PullLink` | a pull request's `mergeStateStatus`, its `state` (`OPEN`, `CLOSED`, `MERGED`), and how it names the issue it links (`WHOLE`, `PART`, #2920) | `item_cache`, `item_facts` | `item_cache`, `item_facts`, `item_rules` |
 | `model.LinkedPull` | one pull request an issue's timeline links: `number`, `state: PullState`, `link`, `spec`, `author`, `draft`, `labels`, `merged_at`, `closed_at` (#2920) | `item_cache`, `item_facts` | `item_cache`, `item_facts` |
 | `item_rules.Pulls` | what the state rule reads of an issue's pull requests: `linked`, `reverts`, `specs`, `drafts`, `own_drafts`, `merged` (#2920) | `item_rules` | `state/triage` |
-| `start.OpenPull` | an open pull request as the start clauses read it: `number`, head `branch`, `fork`, `asked` | `items_show`, `walk` | `items_show`, `walk` |
+| `start.OpenPull` | an open pull request as the start clauses read it: `number`, head `branch`, `fork`, `asked` | `ops/item_answer`, `walk` | `ops/item_answer`, `walk` |
 | `domain/watch_landing.Queued` | a pull request carrying the land window's queued label: `number`, `title`, `since` | `forge/watch_reads` | `state/watch` |
 | `domain.measures.Rework` | one agent pull request's review `rounds`, `fixes`, `created`, `first_verdict` | `script metrics` | `script metrics` |
 | `scripts/retro.PullItems` | a pull request's reviews, review comments and conversation, as GraphQL nodes | `scripts/retro` | `scripts/retro` |
@@ -165,15 +165,15 @@ Writes to an item:
 
 | Declaration | Carries | Written by | Read by |
 |---|---|---|---|
-| `model.Holder` | the one holder (spec 146): `maintainer`, `agent`, `attention`, `people`, `elsewhere`, `postponed`, `nobody` (spec 094), spec 091's fold as `line`; moved from `triage_states`, which imports it | `triage_states` (from `item_rules.STATES`), `item_rules`, `items_show`, `start`, `status`, `walk` | `item_graph`, `item_rules`, `items_show`, `moves`, `start`, `status`, `triage_line`, `triage_states`, `walk` |
+| `model.Holder` | the one holder (spec 146): `maintainer`, `agent`, `attention`, `people`, `elsewhere`, `postponed`, `nobody` (spec 094), spec 091's fold as `line`; moved from `triage_states`, which imports it | `triage_states` (from `item_rules.STATES`), `item_rules`, `ops/item_answer`, `start`, `status`, `walk` | `domain/graph_build`, `item_rules`, `ops/item_answer`, `moves`, `start`, `status`, `triage_line`, `triage_states`, `walk` |
 | `model.Who` | `maintainer`, `agent`, `person`, `event`: who clears a condition, mapped to a `Holder` | `model` | `walk` (the gate's listing, through `model.Item`) |
 | `model.Condition` | `reason`, `who`, `clears`, `held`, `where: Holder`, `step: Step` of one condition that places an item | `model` | `walk` (the gate's listing, through `model.Item`) |
 | holder word of a goal | `maintainer`, `agent`, `projects`, `none`, mapped to a `Holder` by `model.GOAL_HOLDER` (spec 152) | `intake_state.GoalRow` (None for none), `watch_state.py` (GOAL_STATE text, `none`) | `model.GoalState` (`holder: Holder \| None`) |
 | holder word of a project head | its own words, `maintainer`, `agent`, `start`, `agents`, `checker`, `none` (spec 106's table), mapped to a `Holder` by `model.HEAD_HOLDER` (spec 152) | `intake_state.ProjectRow` (None for none), `watch_state.py` (PROJECT_STATE text, `none`) | `moves.Head` (`holder: Holder`) |
 | `item_rules.StateRow.holder` | a `model.Holder` value, as text (moved from `triage_state.StateRow` by #3114) | `item_rules` | `triage_states` (checked at load, S-127-11) |
-| `model.Placement` | a reading placed through its chain: `holder: Holder`, `chain`, `root`, `clears`, `blocks` (S-149-3) | `model` | `items_show`, `walk` |
+| `model.Placement` | a reading placed through its chain: `holder: Holder`, `chain`, `root`, `clears`, `blocks` (S-149-3) | `model` | `ops/item_answer`, `walk` |
 | `model.PullRow` | what decides a waiting pull request's holder: its watch `row`, `draft`, `maintainers`, `elsewhere` (S-141-4) | `item_rules`, `walk` | `item_rules`, `walk` |
-| `start.IssueTake`, `start.PullTake`, `start.GoalTake` | what an issue's, a pull request's and a goal's take reads for the item graph (spec 162 section 3); an issue's `own: Holder`, a goal's `holder: Holder \| None` | `items_show` | `items_show` |
+| `start.IssueTake`, `start.PullTake`, `start.GoalTake` | what an issue's, a pull request's and a goal's take reads for the item graph (spec 162 section 3); an issue's `own: Holder`, a goal's `holder: Holder \| None` | `ops/item_answer` | `ops/item_answer` |
 | `start.Held.holder` | the holder of a clause that holds a start candidate, as text: a holder word, or the waited item's reference (2.10) | `start` | `walk` |
 
 ### 1.4 State
@@ -203,7 +203,7 @@ The state of a goal, a project head and a plan (product intake):
 | Declaration | Carries | Written by | Read by |
 |---|---|---|---|
 | `product-intake/intake_state.GoalRow` | `goal`, `state` (`GOAL_*`), `holder`, `by`, `number` | `intake_state.py` | `watch_state.py` (GOAL_STATE) |
-| `model.GoalState` | `state`, `holder: Holder \| None`, `needs` of a goal, derived from its cached facts (spec 161) | `model` (`goal_state`) | `items_show` |
+| `model.GoalState` | `state`, `holder: Holder \| None`, `needs` of a goal, derived from its cached facts (spec 161) | `model` (`goal_state`) | `ops/item_answer` |
 | `product-intake/intake_state.ProjectRow` | `number`, `state`, `holder`, `check`, parts open and closed | `intake_state.py` | `moves.Head` |
 | `moves.Head` | `number`, `state`, `check`, `holder: Holder` | `moves` | `moves` |
 | `item_rules.Project`, `item_rules.Part` | an open issue as a project's head or check issue (`number`, `labels`, `parts`, `pulls`), and one of its sub-issues (`number`, `own`, `open`, `check`, `closed_at`), #2923 | `item_rules`, `state/triage` | `item_rules`, `state/triage` |
@@ -215,7 +215,7 @@ The state of a goal, a project head and a plan (product intake):
 | Declaration | Carries | Written by | Read by |
 |---|---|---|---|
 | `model.Step` | the kind of step that clears a condition: `decide`, `accept`, `land`, `build`, `intake`, `triage`, `person` (spec 117); moved from `triage_states`, which imports it | `triage_states` | `model`, `triage_states`, `walk` |
-| `thread_marks.HandOffMark` | what a hand-off's pair says: `step` (the sentence, one line of text, not a `model.Step`), `waits` (`ItemRef`s), `check` | `thread_marks` | `items_show` |
+| `thread_marks.HandOffMark` | what a hand-off's pair says: `step` (the sentence, one line of text, not a `model.Step`), `waits` (`ItemRef`s), `check` | `thread_marks` | `ops/item_answer` |
 | `step_kind` in JSON | a `model.Step` value of a condition (S-117-3); the `step:` label that once carried it is gone (spec 131, S-131-4) | `model.Condition`, `model.Item` | `gate --dry-run --walk --json` |
 
 ### 1.6 Blocker (what an item waits on)
@@ -231,7 +231,7 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 | `domain/gate_records.WaitedItem` | what GitHub says of a W13 marker's item, a `model.ItemRef` (spec 153) | `walk` | `walk`, `gate` |
 | `command_marks.WaitMark` | a waits-on pair: the `item: ItemRef` waited on, and `turn` (a turn behind it in the merge order, which holds nothing) | `command_marks`, `scripts/chains`, `wait` | `item_facts`, `scripts/chains`, `wait` |
 | `wait.WaitRequest`, `wait.WaitHub`, `cli._WaitHub` | `shipmill wait`'s request (`number`, `on` as text, `why`, `turn`, `linked`, spec 147), the GitHub calls it needs, and their `shipmill gh` implementation | `cli`, `spec_open` | `cli`, `spec_open`, `wait` |
-| `start.Candidate` | an issue the start predicate is asked about: `number` and its start record | `items_show`, `walk` | `items_show`, `walk` |
+| `start.Candidate` | an issue the start predicate is asked about: `number` and its start record | `ops/item_answer`, `walk` | `ops/item_answer`, `walk` |
 | `domain/start_record.Hold`, `domain/start_record.HoldState` | one hold of a start record: `kind: Kind` (blocker, spec, revert, veto, found), `on` (`owner/repo#N` text), `state: HoldState` (open, closed, merged), `until`, `vetoed`, `pr: int` (S-130-11) | `start` (`hold_of`) | `start` |
 | `domain/start_record.Start` | a candidate's start record, `unheld` (the state it reads without its holds) and its `holds`, one type for the start predicate and the watch (2.9); `start` imports the names back (#3416) | `domain/start_record`, `state/watch` | `start`, `state/watch`, `domain/watch_row` |
 | `start.Held` | a clause that holds a candidate: `clause`, `reason`, `clears`, `holder` (text, 2.10), `on: ItemRef` (spec 162 section 3) | `start` | `walk` |
@@ -242,12 +242,12 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 
 | Declaration | Carries | Written by | Read by |
 |---|---|---|---|
-| `domain/gate_records.Hand` | `session`, `at`, `head`, `idle`, `ended`, `errors`, `until`, `waits: ItemRef`, `wake` | `gate_files`, `walk` | `walk`, `gate`, `items_show`, `state/watch` |
+| `domain/gate_records.Hand` | `session`, `at`, `head`, `idle`, `ended`, `errors`, `until`, `waits: ItemRef`, `wake` | `gate_files`, `walk` | `walk`, `gate`, `ops/item_answer`, `state/watch` |
 | `walk.Handed` | `handed.json`: hands by key | `gate`, `walk` | `gate` |
 | `domain/gate_records.End` | how a handed session ended: `ok`, `limit`, `auth`, `error`, ... (spec 089) | `walk`, `claude_pause` | `claude_pause`, `gate`, `history`, `host_pause` |
 | `domain/gate_records.Ready` | when a handed subject became ready, and the read that says so (spec 136) | `history` | `history` |
 | `domain/gate_records.HandWhy` | why a handed pull request waits: `retry`, `running`, `idle` (S-138-11) | `gate` | `gate` |
-| `start.Hand` | the last tick's hand of an issue its walk reads HANDED or RUNNING: `session` (text), `retry`; a third reading of a hand (2.5) | `items_show` | `items_show` |
+| `start.Hand` | the last tick's hand of an issue its walk reads HANDED or RUNNING: `session` (text), `retry`; a third reading of a hand (2.5) | `ops/item_answer` | `ops/item_answer` |
 | `domain/gate_records.Wait` | `session`, `subject`, `ready`, `source`, `seconds` from ready to start (spec 136) | `history` | `history` |
 | `domain/gate_records.WaitFrom` | which read gave the ready time | `history` | `history` |
 | `domain/gate_history.TimedWait`, `domain/gate_history.WaitReport` | the waits of a window | `commands/history` | `views/history` |
@@ -259,7 +259,7 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 |---|---|---|---|
 | `claim_lease.ClaimNumber` | the issue or pull request number; moved from `claims` by #3178, which re-exports it | `claims`, `cli` | `cli` |
 | `claim_lease.Holder` | `gate <session id>`, or the id `shipmill claim` printed; moved from `claims` | `claims`, `cli`, `gate` | `cli`, `gate` |
-| `claim_lease.Claim` | `number`, `holder`, `until`; moved from `claims` | `claims`, `cli` | `cli`, `gate`, `items_show`, `start`, `walk` |
+| `claim_lease.Claim` | `number`, `holder`, `until`; moved from `claims` | `claims`, `cli` | `cli`, `gate`, `ops/item_answer`, `start`, `walk` |
 | `claims.ClaimRead` | `number`, `tip`, `claim` of a claim ref | `claims` | `gate` |
 | `claims.Answer` | `outcome`, `number`, `claim` of `shipmill claim` | `claims` | `claims` |
 | `claims.ClaimsHub` | Protocol: the git reads and writes claims need | none | `cli`, `gate` |

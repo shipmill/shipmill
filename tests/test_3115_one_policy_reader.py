@@ -1,4 +1,4 @@
-"""#3115: `items show` reads [autonomy] land and [product] home through shipmill.config, the one
+"""#3115: `items show` reads [autonomy] land and [product] home through `policy.load` (spec 169), the one
 reader of .github/shipmill.toml, and never imports the watch script, shipmill.state.watch"""
 
 import json
@@ -19,8 +19,7 @@ RULES_OF = """
 import datetime as dt, json, subprocess, sys
 from pathlib import Path
 
-from shipmill import cli
-from shipmill.app import Openssl, UrllibApi
+from shipmill.commands.items_show import Host, ReadSettings, triage_rules
 from shipmill.item_cache import Cache
 
 top, folder, repo, mounts = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3], sys.argv[4]
@@ -33,9 +32,12 @@ def held(cmd):
 
 
 cache = Cache(folder, object(), lambda: dt.datetime(2026, 12, 15, 9, tzinfo=dt.UTC), listed_mounts=mounts)
-rules = cli._item_rules_of(lambda: "maint", "", Openssl(), UrllibApi(), top, execute=held)(top, repo, cache, True)
+host = Host(lambda top: "maint", "", lambda app_id, key: "", top)
+settings = ReadSettings.read(top)
+rules = triage_rules(host, execute=held)(settings, top, repo, cache, True)
 cache.close()
-print(json.dumps({"land": rules.land, "asked": len(asked), "watch": "shipmill.state.watch" in sys.modules}))
+found = {"land": rules.land, "home": rules.setup.home, "asked": len(asked)}
+print(json.dumps({**found, "watch": "shipmill.state.watch" in sys.modules}))
 """
 
 
@@ -46,12 +48,14 @@ def test_items_show_reads_the_config_without_the_watch(tmp_path: Path) -> None:
     subprocess.run(["git", "-C", str(top), "remote", "add", "origin", f"https://github.com/{REPO}.git"], check=True)
     (top / ".github").mkdir()
     (top / ".github" / "shipmill.toml").write_text(
-        '[agents]\nprompt = "/t"\n\n[autonomy]\nland = "act"\n\n[product]\nhome = "acme/home"\n', encoding="utf-8"
+        'name = "demo"\nmode = "off"\n\n[agents]\nprompt = "/t"\n\n[autonomy]\nland = "act"\n'
+        '\n[product]\nhome = "acme/home"\n',
+        encoding="utf-8",
     )
     args = [str(top), str(tmp_path / "shipmill"), REPO, LOCAL]
     found = subprocess.run([sys.executable, "-c", RULES_OF, *args], capture_output=True, text=True, check=False)
     assert found.returncode == 0, found.stderr
-    assert json.loads(found.stdout) == {"land": "propose", "asked": 1, "watch": False}
+    assert json.loads(found.stdout) == {"land": "propose", "home": "acme/home", "asked": 1, "watch": False}
 
 
 def test_the_watch_reexports_the_moved_reader() -> None:

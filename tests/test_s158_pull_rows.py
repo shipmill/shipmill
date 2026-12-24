@@ -14,12 +14,13 @@ from typing import Any
 
 import pytest
 
-from shipmill import items_show, model, question_family
+from shipmill import model, question_family
 from shipmill.agent_marker import marked
 from shipmill.decision_label import WITHDRAWN
 from shipmill.errors import ReleaseError
 from shipmill.item_cache import ANSWER_AGE, Cache, Mode, StoredReads
 from shipmill.model import GateRecord, Holder, ItemFacts, ItemRef, Kind
+from shipmill.ops import item_answer
 from shipmill.state import triage, watch
 
 from . import questions, threads, verdicts
@@ -111,7 +112,7 @@ def production(cache: Cache, top: Path, github: GitHub) -> triage.TriageRules:
 
 
 def test_s158_14_items_show_on_the_production_rules_places_s149_3(cache: Cache, forge: Forge, tmp_path: Path) -> None:
-    shown = items_show.show(cache, ref(ISSUE), GateRecord(), production(cache, tmp_path, GitHub()), NOW, DAY)
+    shown = item_answer.show(cache, ref(ISSUE), GateRecord(), production(cache, tmp_path, GitHub()), NOW, DAY)
     assert forge.item_reads == [ref(ISSUE), ref(BLOCKER), ref(PULL)]
     assert shown.reading is not None and shown.placement is not None
     placed = shown.placement
@@ -140,12 +141,12 @@ def test_s158_11_a_warm_items_show_reads_no_github_on_the_production_rules(
     for n in range(20, 34):  # 14 open pull requests besides the fixture's
         forge.put(pull(n))
     github = GitHub()
-    items_show.show(cache, ref(ISSUE), GateRecord(), production(cache, tmp_path, github), NOW, DAY)
+    item_answer.show(cache, ref(ISSUE), GateRecord(), production(cache, tmp_path, github), NOW, DAY)
     assert len(github.asked) == 1  # cold: the tags, for the postponed issue, once
     lists, reads = list(forge.list_reads), list(forge.item_reads)
     github.down = True  # no gh at all from here
     clock.at = T0 + dt.timedelta(minutes=30)  # warm: within the answers' hour (D-196)
-    shown = items_show.show(cache, ref(ISSUE), GateRecord(), production(cache, tmp_path, github), clock.at, DAY)
+    shown = item_answer.show(cache, ref(ISSUE), GateRecord(), production(cache, tmp_path, github), clock.at, DAY)
     assert shown.reading is not None and shown.reading.item.state == "POSTPONED"
     assert forge.list_reads == lists and len(lists) <= 1
     assert forge.item_reads == reads  # no read per pull request, nor of the drill

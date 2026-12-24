@@ -13,16 +13,18 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import cli, item_cache, item_list, items_show
+from shipmill import item_cache, item_list
 from shipmill.app import Openssl, UrllibApi
 from shipmill.errors import ReleaseError
 from shipmill.item_cache import Cache
 from shipmill.model import GateRecord, Holder, ItemFacts, ItemRef, Kind, Known, PullRow, Triaged, Unread, Walk
+from shipmill.ops import item_answer
 from shipmill.store.gate_records import gate_record, walk_reading
 
+from . import item_commands
 from .test_s158_item_cache import GIT_ENV, LOCAL, REPO, T0, Clock, Forge, iso, pull, ref
 
-SRC = Path(items_show.__file__).parent
+SRC = Path(item_answer.__file__).parents[1]
 SPEC = SRC.parent.parent / "docs" / "specs" / "158-item-cache.md"
 NOW = T0 + dt.timedelta(minutes=4)
 DAY = dt.timedelta(days=1)
@@ -110,7 +112,7 @@ class Store:
         found: list[ItemRef] = []
         level = [root]
         for _ in range(depth):
-            level = [r for f in level if f in self.facts for r in items_show.reached(self.facts[f])]
+            level = [r for f in level if f in self.facts for r in item_answer.reached(self.facts[f])]
             found += level
         waiting = [r for r, f in self.facts.items() if root in f.waits_on]
         return tuple(dict.fromkeys(r for r in (*found, *waiting) if r != root))
@@ -120,7 +122,7 @@ class Store:
 
 
 def test_s158_14_items_show_drills_reads_derives_and_places_s149_3(cache: Cache, forge: Forge) -> None:
-    shown = items_show.show(cache, ref(ISSUE), GateRecord(), S149_3, NOW, DAY)
+    shown = item_answer.show(cache, ref(ISSUE), GateRecord(), S149_3, NOW, DAY)
     assert forge.item_reads == [ref(ISSUE), ref(BLOCKER), ref(PULL)]  # every missing row on its path, once each
     assert shown.reading is not None and shown.placement is not None
     assert shown.placement.holder is Holder.MAINTAINER
@@ -135,15 +137,15 @@ def test_s158_14_the_drill_is_one_recursive_query_over_links_to_depth_20(cache: 
     forge.put(issue(99, waits_on=(ref(100),)))  # what waits on #100, one level up
     cache.read([ref(n) for n in range(99, 130)], max_age=DAY)
     assert "WITH RECURSIVE" in item_cache.DRILL
-    found = cache.drill(ref(100), items_show.DEPTH)
+    found = cache.drill(ref(100), item_answer.DEPTH)
     assert set(found) == {ref(n) for n in range(101, 121)} | {ref(99)}  # 20 levels down, and one up
     assert found[0] == ref(101) and found[-1] == ref(120)  # nearest first
-    assert cache.drill(ref(ISSUE), items_show.DEPTH) == ()  # nothing stored for #4 yet
+    assert cache.drill(ref(ISSUE), item_answer.DEPTH) == ()  # nothing stored for #4 yet
 
 
 def test_s158_14_the_drill_reads_what_a_newly_read_row_links_to() -> None:
     store = Store([issue(1, waits_on=(ref(2),)), issue(2, children=(ref(3),)), issue(3), issue(5, waits_on=(ref(1),))])
-    items_show.show(store, ref(1), GateRecord(), Rules({}), NOW, DAY)
+    item_answer.show(store, ref(1), GateRecord(), Rules({}), NOW, DAY)
     asked = [r for r, _ in store.reads]
     assert asked[0] == ref(1) and sorted(asked) == [ref(1), ref(2), ref(3), ref(5)]  # each once
     # spec 162 (D-213): what waits on N is the graph's `waited by` walk, no field of `show`'s
@@ -157,16 +159,16 @@ def test_s158_11_a_warm_cache_lists_at_most_once_and_reads_no_pull_request(
 ) -> None:
     for n in range(20, 34):  # 14 open pull requests besides the fixture's
         forge.put(pull(n))
-    items_show.show(cache, ref(ISSUE), GateRecord(), S149_3, NOW, DAY)
+    item_answer.show(cache, ref(ISSUE), GateRecord(), S149_3, NOW, DAY)
     lists, reads = list(forge.list_reads), list(forge.item_reads)
     clock.at = T0 + dt.timedelta(hours=2)
-    items_show.show(cache, ref(ISSUE), GateRecord(), S149_3, clock.at, DAY)
+    item_answer.show(cache, ref(ISSUE), GateRecord(), S149_3, clock.at, DAY)
     assert forge.list_reads == lists and len(lists) <= 1  # warm: no list query, and at most one in all
     assert forge.item_reads == reads  # no read per pull request, nor of the drill
 
 
 def test_s158_11_the_logic_starts_no_process_and_no_merge_gate() -> None:
-    tree = ast.parse((SRC / "items_show.py").read_text(encoding="utf-8"))
+    tree = ast.parse((SRC / "ops" / "item_answer.py").read_text(encoding="utf-8"))
     imported = {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
     imported |= {n.module or "" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
     named = {a.name for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) for a in n.names}
@@ -205,10 +207,10 @@ def test_s158_15_the_gate_record_comes_from_tick_json_and_handed_json(tmp_path: 
 
 
 def test_s158_16_fresh_reads_n_and_its_drill_again_and_nothing_else(cache: Cache, forge: Forge) -> None:
-    items_show.show(cache, ref(ISSUE), GateRecord(), S149_3, NOW, DAY)
+    item_answer.show(cache, ref(ISSUE), GateRecord(), S149_3, NOW, DAY)
     lists = list(forge.list_reads)
     del forge.item_reads[:]
-    items_show.show(cache, ref(ISSUE), GateRecord(), S149_3, NOW, dt.timedelta(0))
+    item_answer.show(cache, ref(ISSUE), GateRecord(), S149_3, NOW, dt.timedelta(0))
     assert forge.item_reads == [ref(ISSUE), ref(BLOCKER), ref(PULL)]  # each once, from GitHub
     assert forge.list_reads == lists  # no list read
     assert {k for k in (cache.known(ref(n)) for n in (ISSUE, BLOCKER, PULL)) if k is not None} != set()
@@ -220,10 +222,10 @@ def test_s158_16_fresh_reads_n_and_its_drill_again_and_nothing_else(cache: Cache
 
 def test_s158_17_an_unread_link_is_named_and_an_unread_n_raises() -> None:
     store = Store([issue(1, waits_on=(ref(2),))], broken=[ref(2)])
-    shown = items_show.show(store, ref(1), GateRecord(), Rules({}), NOW, DAY)
+    shown = item_answer.show(store, ref(1), GateRecord(), Rules({}), NOW, DAY)
     assert shown.unread == (Unread(ref(2), "HTTP 502"),)
     with pytest.raises(ReleaseError, match="acme/widget#2 can't be read: HTTP 502"):
-        items_show.show(store, ref(2), GateRecord(), Rules({}), NOW, DAY)
+        item_answer.show(store, ref(2), GateRecord(), Rules({}), NOW, DAY)
 
 
 # -- the CLI: S-158-11, S-158-16 and S-158-17 end to end
@@ -239,15 +241,15 @@ def checkout(tmp_path: Path) -> Path:
 
 
 def run(checkout: Path, forge: Forge, *words: str) -> int:
-    return cli.main(
+    return item_commands.main(
         ["items", "show", *words, "--repo", str(checkout)],
         item_reads=lambda top, bot_login: forge,
-        item_rules=lambda top, repo, cache, fresh: S149_3,
+        item_rules=lambda settings, top, repo, cache, fresh: S149_3,
         now=NOW,
     )
 
 
-def test_s158_17_the_cli_exits_0_with_a_link_unread_and_1_with_n_unread(
+def test_s158_17_the_cli_exits_0_with_a_link_unread_and_2_with_n_unread(
     checkout: Path, forge: Forge, capsys: pytest.CaptureFixture[str]
 ) -> None:
     forge.broken.add(ref(PULL))
@@ -257,7 +259,8 @@ def test_s158_17_the_cli_exits_0_with_a_link_unread_and_1_with_n_unread(
     assert found["nodes"][f"{REPO}#9"]["unread"] == f"{REPO}#9 can't be read: HTTP 502"
     forge.broken.add(ref(ISSUE))
     code = run(checkout, forge, str(ISSUE), "--fresh")
-    assert code == 1 and "items show: acme/widget#4 can't be read" in capsys.readouterr().err
+    refusal = json.loads(capsys.readouterr().out)["refusals"][0]
+    assert code == 2 and "acme/widget#4 can't be read" in refusal["message"]
 
 
 def test_s158_16_the_cli_fresh_reads_with_max_age_0(checkout: Path, forge: Forge) -> None:
@@ -277,10 +280,10 @@ def test_s158_31_items_show_records_the_login_its_rules_read_with(checkout: Path
     forge = Forge()
     forge.put(issue(ISSUE))
     rules = triage.TriageRules(triage.Setup(bot_login="Shipmill-Acme[bot]"), triage.Releases(), DAY)
-    code = cli.main(
+    code = item_commands.main(
         ["items", "show", str(ISSUE), "--repo", str(checkout)],
         item_reads=lambda top, bot_login: forge,
-        item_rules=lambda top, repo, cache, fresh: rules,
+        item_rules=lambda settings, top, repo, cache, fresh: rules,
         now=NOW,
     )
     folder = item_cache.state_folder(checkout)
@@ -294,13 +297,13 @@ def test_s158_31_items_show_records_the_login_its_rules_read_with(checkout: Path
 
 
 def test_s158_24_items_show_imports_no_cache_and_runs_on_a_fake_source() -> None:
-    tree = ast.parse((SRC / "items_show.py").read_text(encoding="utf-8"))
+    tree = ast.parse((SRC / "ops" / "item_answer.py").read_text(encoding="utf-8"))
     imported = {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
     imported |= {n.module or "" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
     imported |= {f"shipmill.{a.name}" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) for a in n.names}
     assert not {"sqlite3", "shipmill.item_cache"} & imported
     store = Store([issue(1)])
-    assert items_show.show(store, ref(1), GateRecord(), Rules({}), NOW, DAY).placement is not None
+    assert item_answer.show(store, ref(1), GateRecord(), Rules({}), NOW, DAY).placement is not None
 
 
 def test_s158_26_the_counts_are_written_into_the_specs_verification() -> None:
@@ -313,7 +316,7 @@ def test_s158_14_the_drill_reads_n_s_parent_and_waiters_one_level_and_no_further
     parent = issue(1, children=(ref(2), ref(3)), waits_on=(ref(7),))
     store = Store([parent, issue(2, parent=ref(1)), issue(3), issue(6, waits_on=(ref(2),)), issue(7), issue(8)])
     store.facts[ref(6)] = issue(6, waits_on=(ref(2), ref(8)))
-    items_show.show(store, ref(2), GateRecord(), Rules({}), NOW, DAY)
+    item_answer.show(store, ref(2), GateRecord(), Rules({}), NOW, DAY)
     assert sorted(r for r, _ in store.reads) == [ref(1), ref(2), ref(6)]  # not #3, #7 or #8
 
 
@@ -321,9 +324,9 @@ def test_s158_14_the_drill_names_a_closed_item_and_goes_no_further(cache: Cache,
     forge.put(issue(40, waits_on=(ref(41),)))
     forge.put(ItemFacts(ref(41), Kind.ISSUE, open=False, closed_at=iso(T0), updated_at=iso(T0), waits_on=(ref(42),)))
     forge.put(issue(42))
-    items_show.show(cache, ref(40), GateRecord(), Rules({}), NOW, DAY)
+    item_answer.show(cache, ref(40), GateRecord(), Rules({}), NOW, DAY)
     assert ref(41) in forge.item_reads and ref(42) not in forge.item_reads
-    assert cache.drill(ref(40), items_show.DEPTH) == (ref(41),)
+    assert cache.drill(ref(40), item_answer.DEPTH) == (ref(41),)
 
 
 class Unlisted(Forge):
@@ -344,7 +347,7 @@ def test_s158_17_a_failed_list_read_of_a_linked_repo_leaves_its_items_unread(tmp
     forge = Unlisted("other/gone")
     forge.put(issue(ISSUE, waits_on=(ItemRef("other/gone", 1),)))
     cache = Cache(tmp_path / "shipmill", forge, clock, listed_mounts=LOCAL)
-    shown = items_show.show(cache, ref(ISSUE), GateRecord(), S149_3, NOW, DAY)
+    shown = item_answer.show(cache, ref(ISSUE), GateRecord(), S149_3, NOW, DAY)
     cache.close()
     assert forge.item_reads == [ref(ISSUE)]  # the unlisted repo's item is not read one by one
     why = "the list read of other/gone failed: Could not resolve to a Repository with the name 'other/gone'."
@@ -365,13 +368,14 @@ def test_s158_17_the_cli_exits_0_when_a_linked_repos_item_cant_be_read(
     assert "other/gone" not in forge.list_reads
 
 
-def test_s158_17_the_cli_exits_1_when_ns_own_repo_cant_be_listed(
+def test_s158_17_the_cli_exits_2_when_ns_own_repo_cant_be_listed(
     checkout: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     forge = Unlisted(REPO.casefold())
     forge.put(issue(ISSUE))
-    assert run(checkout, forge, str(ISSUE)) == 1
-    assert "items show: acme/widget#4 can't be read: the list read of acme/widget failed" in capsys.readouterr().err
+    assert run(checkout, forge, str(ISSUE)) == 2
+    refusal = json.loads(capsys.readouterr().out)["refusals"][0]
+    assert "acme/widget#4 can't be read: the list read of acme/widget failed" in refusal["message"]
 
 
 def test_s158_15_a_malformed_until_in_tick_json_names_the_file() -> None:
@@ -383,7 +387,7 @@ def test_s158_15_a_malformed_until_in_tick_json_names_the_file() -> None:
 def test_s158_14_items_show_derives_with_this_versions_triage_rules(checkout: Path, cache: Cache) -> None:
     from shipmill.state import triage
 
-    rules = cli._item_rules_of(lambda: "maint", "", Openssl(), UrllibApi(), checkout)(checkout, REPO, cache, False)
+    rules = item_commands.rules_on(lambda: "maint", "", Openssl(), UrllibApi(), checkout)(checkout, REPO, cache, False)
     assert isinstance(rules, triage.TriageRules) and rules.retry == dt.timedelta(hours=24) and rules.land is None
 
 
@@ -407,7 +411,7 @@ def test_s158_11_the_host_and_app_logins_are_kept_answers(
 
     (checkout / ".github").mkdir()
     (checkout / ".github" / "shipmill.toml").write_text(
-        f'[agents]\nprompt = "/t"\napp_id = {APP_ID}\n', encoding="utf-8"
+        f'name = "demo"\nmode = "off"\n\n[agents]\nprompt = "/t"\napp_id = {APP_ID}\n', encoding="utf-8"
     )
     home = tmp_path / "home"
     key = default_key(APP_ID, home)
@@ -421,7 +425,7 @@ def test_s158_11_the_host_and_app_logins_are_kept_answers(
         logins.append("maint")
         return "maint"
 
-    rules_of = cli._item_rules_of(login, "", FakeSigner(), api, home, execute=no_hold)
+    rules_of = item_commands.rules_on(login, "", FakeSigner(), api, home, execute=no_hold)
     hold = ["gh", "issue", "list", "-R", REPO, "--label", "shipmill-hold", "--state", "open", "--json", "number"]
     cache.keep_answer(json.dumps({"command": hold}), json.dumps({"stdout": "[]", "stderr": ""}), NOW)
     first = rules_of(checkout, REPO, cache, False)
@@ -436,7 +440,7 @@ def test_s158_11_the_host_and_app_logins_are_kept_answers(
 def test_s158_14_a_waiter_keeps_its_repos_spelling(cache: Cache, forge: Forge) -> None:
     forge.put(ItemFacts(ItemRef("Acme/Widget", 50), Kind.ISSUE, updated_at=iso(T0), waits_on=(ref(ISSUE),)))
     cache.read([ItemRef("Acme/Widget", 50), ref(ISSUE)], max_age=DAY)
-    assert [str(r) for r in cache.drill(ref(ISSUE), items_show.DEPTH)] == ["Acme/Widget#50", f"{REPO}#{BLOCKER}"]
+    assert [str(r) for r in cache.drill(ref(ISSUE), item_answer.DEPTH)] == ["Acme/Widget#50", f"{REPO}#{BLOCKER}"]
 
 
 def test_s158_14_items_show_derives_s149_3_with_the_real_triage_rules() -> None:
@@ -449,7 +453,7 @@ def test_s158_14_items_show_derives_s149_3_with_the_real_triage_rules() -> None:
     from .test_s158_triage_rules import s149_3
 
     rules = triage.TriageRules(triage.Setup(), triage.Releases(), dt.timedelta(hours=4))
-    shown = items_show.show(Store(s149_3()), ref(ISSUE), GateRecord(), rules, NOW, DAY)
+    shown = item_answer.show(Store(s149_3()), ref(ISSUE), GateRecord(), rules, NOW, DAY)
     assert shown.reading is not None and shown.reading.item.state == "POSTPONED"
     assert shown.placement is not None and (shown.placement.chain, shown.placement.root) == ((5,), 5)
 
@@ -469,5 +473,5 @@ def test_s158_14_a_linked_issues_parent_is_read_for_the_rules() -> None:
         ItemFacts(grand, Kind.ISSUE, updated_at=iso(T0), parent=epic),  # a cycle of parents, never climbed
     ]
     store = Store(facts)
-    drilled = items_show.drill(store, ref(ISSUE), DAY)
+    drilled = item_answer.drill(store, ref(ISSUE), DAY)
     assert epic in drilled.known and ItemRef("other/repo", 2) not in drilled.known and grand not in drilled.known

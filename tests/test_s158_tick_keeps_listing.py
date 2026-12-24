@@ -8,11 +8,12 @@ import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from shipmill import cli, item_cache, item_list, items_show, model
+from shipmill import cli, item_cache, item_list, model
 from shipmill.gate import state_dir, tick_lines
 from shipmill.gitrepo import Git
 from shipmill.item_cache import CURSOR_OVERLAP, Cache
 from shipmill.model import AS_IS, GateRecord, ItemRef
+from shipmill.ops import item_answer
 
 from .conftest import inited_checkout
 from .test_gate_walk import NOW, Source, tick
@@ -113,7 +114,7 @@ def test_s158_38_after_a_tick_items_show_answers_from_its_listing_with_no_list_r
     cache = opened(state_dir(checkout), forge, at=STARTED)
     try:
         assert cache.listed_at(REPO) == NOW - CURSOR_OVERLAP  # the read's start, as the tick's clock read it
-        found = items_show.answer(
+        found = item_answer.answer(
             cache,
             ref(4),
             GateRecord(),

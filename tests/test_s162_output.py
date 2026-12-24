@@ -12,7 +12,8 @@ import re
 from collections.abc import Iterable
 from pathlib import Path
 
-from shipmill import items_show, model, present
+from shipmill import model, present
+from shipmill.commands.items_show import ItemsShown
 from shipmill.model import (
     Action,
     Answer,
@@ -27,6 +28,7 @@ from shipmill.model import (
     Node,
     Take,
 )
+from shipmill.ops import item_answer
 from shipmill.views import items_show as graph_view
 
 from .test_s158_item_cache import REPO, T0
@@ -205,9 +207,10 @@ def test_s162_18_present_imports_nothing_that_reads() -> None:
 
 # proves: S-161-19 (amended by S-162-16)
 def test_s162_16_json_of_the_graph_names_its_fields_as_the_model_names_them() -> None:
-    record = present.json_of(sample())
-    assert list(record) == ["root", "as_of", "nodes", "edges", "detail"]
-    assert json.loads(present.render(sample(), present.Format.JSON)) == record
+    shown = ItemsShown.of(sample())
+    record = present.json_of(shown)
+    assert list(record) == ["ok", "command", "root", "as_of", "nodes", "edges", "detail"]
+    assert json.loads(present.render(shown, present.Format.JSON)) == record
     nodes = record["nodes"]
     assert isinstance(nodes, dict) and list(nodes) == [str(r) for r in sample().nodes]
     assert nodes[f"{REPO}#7"]["take"]["because"][2] == {
@@ -217,7 +220,7 @@ def test_s162_16_json_of_the_graph_names_its_fields_as_the_model_names_them() ->
         "clears": "#77 closing",
         "who": "maintainer",
     }
-    assert present.render(sample(), present.Format.TEXT) == graph_text(sample())
+    assert present.render(shown, present.Format.TEXT) == graph_text(sample())
 
 
 # proves: S-161-20, S-161-21, S-161-31 (amended by S-162-20 and S-162-18)
@@ -233,7 +236,7 @@ def test_s162_20_the_old_answer_its_views_and_its_text_are_gone() -> None:
         "due_of",
         "goal_answer",
     ):
-        assert not hasattr(items_show, name), name
+        assert not hasattr(item_answer, name), name
     for name in ("text_of", "lines_of"):
         assert not hasattr(present, name), name
     assert list(inspect.signature(present.render).parameters) == [
@@ -242,7 +245,7 @@ def test_s162_20_the_old_answer_its_views_and_its_text_are_gone() -> None:
         "asked",
         "view",
     ]  # its view given, spec 169
-    assert callable(items_show.goal_root)  # the goal's own reads stay (S-161-28's tests run them)
+    assert callable(item_answer.goal_root)  # the goal's own reads stay (S-161-28's tests run them)
 
 
 SPECS = Path(__file__).resolve().parents[1] / "docs" / "specs"

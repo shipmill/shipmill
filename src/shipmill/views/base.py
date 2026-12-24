@@ -10,7 +10,6 @@ import importlib
 import typing
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from types import MappingProxyType
 from typing import Any
 
 from shipmill.ops.done import Done
@@ -144,18 +143,14 @@ def outcomes(held: object) -> tuple[object, ...] | None:
 
 
 COMMANDS = "shipmill.commands."
-ELSEWHERE: Mapping[str, str] = MappingProxyType({"shipmill.domain.graph": "items_show"})
-"""The view module of a result type declared outside `commands/`: the graph's, until `items show`
-moves (spec 169, slice 6)"""
 
 
 def _declared(kind: type) -> tuple[View[Any], ...]:
     """The views of the command module kind is declared in, loaded now; none for another type"""
     home = kind.__module__
-    name = home.removeprefix(COMMANDS) if home.startswith(COMMANDS) else ELSEWHERE.get(home)
-    if name is None:
+    if not home.startswith(COMMANDS):
         return ()
-    module = f"shipmill.views.{name}"
+    module = f"shipmill.views.{home.removeprefix(COMMANDS)}"
     try:
         views: tuple[View[Any], ...] = importlib.import_module(module).VIEWS
     except ModuleNotFoundError as exc:

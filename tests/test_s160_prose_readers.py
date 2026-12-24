@@ -10,12 +10,13 @@ import datetime as dt
 from pathlib import Path
 from typing import Any
 
-from shipmill import doctor, items_show, marker_text
+from shipmill import doctor, marker_text
 from shipmill import question_family as qf
 from shipmill import verdicts as verdict_marks
 from shipmill.agent_marker import marked
 from shipmill.github import Issue
 from shipmill.model import CommentRef
+from shipmill.ops import item_answer
 from shipmill.state import intake, triage
 
 from . import source_tree, threads, verdicts
@@ -91,10 +92,10 @@ NEWER = marked("Something newer.\n<!-- shipmill:newer-kind size=3 -->")
 
 def test_s160_2_items_show_names_an_unknown_kind_on_the_app_s_text_alone() -> None:
     by_app = triage.issue_facts(node(app(NEWER, 31, 5)), REPO, bot_login=BOT)
-    assert items_show.unknown(by_app, BOT) == ("comment 31 line 2: unknown marker kind newer-kind",)
+    assert item_answer.unknown(by_app, BOT) == ("comment 31 line 2: unknown marker kind newer-kind",)
     pasted = triage.issue_facts(node(comment(NEWER, "amy", "OWNER", 32, 5)), REPO)  # a reader with no App
-    assert items_show.unknown(pasted) == ("comment 32 line 2: unknown marker kind newer-kind",)
-    assert items_show.unknown(pasted, BOT) == ()  # the cache's row, read where the App is set
+    assert item_answer.unknown(pasted) == ("comment 32 line 2: unknown marker kind newer-kind",)
+    assert item_answer.unknown(pasted, BOT) == ()  # the cache's row, read where the App is set
 
 
 # -- S-160-31, S-160-24: intake reads a relay by its keys, a person's answer by its reading --------------

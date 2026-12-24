@@ -111,7 +111,8 @@ def test_s158_30_no_module_outside_the_cache_imports_a_class_of_it() -> None:
             if isinstance(node, ast.ImportFrom) and node.module == "shipmill.item_cache":
                 assert not {a.name for a in node.names} & declared, path.relative_to(source_tree.SRC)
             if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "item_cache":
-                assert node.attr not in declared or path.name == "cli.py", (
+                opens = ("cli.py", "commands/items_show.py")  # each command that opens the cache itself
+                assert node.attr not in declared or path.relative_to(source_tree.SRC).as_posix() in opens, (
                     path.relative_to(source_tree.SRC),
                     node.attr,
                 )
