@@ -188,8 +188,8 @@ class Cache(_StoreCache):
 
 class StoredReads:
     """#2939, S-158-11, D-196: the runner and executor the triage rules' repo reads go through
-    (`triage.rules_of`'s run and execute, with which triage.LiveReads reads the tags, the
-    compares and the direction's history, the decided pull requests and the direction), each of
+    (`triage.rules_of`'s run and execute, for a caller that passes it no
+    `store.answers.KeptRepoReads`; `items show` passes run for accepted work's reads alone), each of
     GitHub's answers served from the cache while read no longer than max_age ago, at most
     ANSWER_AGE (a release, a veto or a direction change is seen within the hour), else read
     through ``run`` or ``execute`` and kept. A command other than `gh` (the direction's `shipmill

@@ -4,13 +4,19 @@ reads, kept in the item cache's `answers` table, lifted from `item_cache.StoredR
 The store keeps an answer under the key its caller gives and reads it through the runner its
 caller passes, so it knows no query, no command and no read of its own: the triage rules' runners
 and the keys they keep their answers under are the caller's (`item_cache.StoredReads`).
+
+Spec 169 slice 5 (S-169-15): `KeptRepoReads` is `domain.RepoReads` over another one, which reads
+live: each of GitHub's answers kept whole, once per question, for the `max_age` it is asked with.
 """
 
 import datetime as dt
-from collections.abc import Callable
+import json
+from collections.abc import Callable, Sequence
 
+from shipmill.domain.repo_reads import Answer, RepoReads
 from shipmill.domain.source import AS_IS
 from shipmill.store.cache import Cache
+from shipmill.store.codec import moment
 
 ANSWER_AGE = dt.timedelta(hours=1)  # D-196: the longest an answer to a repo read is served
 
@@ -48,3 +54,97 @@ class StoredReads:
         if whole is not None:
             self._cache.keep_answer(asked, whole, read_at)
         return said
+
+
+def _refused(asked: str, text: str) -> ValueError:
+    return ValueError(f"the answer kept for {asked} has another shape: {text[:80]!r}")
+
+
+class KeptRepoReads:
+    """S-169-15, D-196: `domain.RepoReads` through the cache's answers: one kept no longer than
+    max_age ago is served, else ``live`` reads it and it is kept whole. A read that raises keeps
+    nothing. The direction is a read of the checkout, so it goes to ``live`` each time and is never
+    kept, and each worktree reads its own. ``app_id`` names the App whose login `app` gives: with
+    none, that login is not kept"""
+
+    def __init__(self, cache: Cache, live: RepoReads, app_id: int | None = None) -> None:
+        self._cache, self._live, self._app_id = cache, live, app_id
+
+    def _kept[Found](
+        self,
+        asked: dict[str, str | None],
+        max_age: dt.timedelta,
+        read: Callable[[], Found],
+        back: Callable[[str, object], Found],
+        said: Callable[[Found], object] = lambda found: found,
+    ) -> Found:
+        key = json.dumps(asked, sort_keys=True)
+        return StoredReads(self._cache, max_age).answer(
+            key, read, lambda found: json.dumps(said(found), sort_keys=True), lambda text: back(key, json.loads(text))
+        )
+
+    def tags(self, repo: str, before: str | None = None, *, max_age: dt.timedelta) -> Answer:
+        def back(asked: str, found: object) -> Answer:
+            if not isinstance(found, dict):
+                raise _refused(asked, str(found))
+            return found
+
+        asked = {"read": "tags", "repo": repo.casefold(), "before": before}
+        return self._kept(asked, max_age, lambda: self._live.tags(repo, before, max_age=max_age), back)
+
+    def compare(self, repo: str, base: str, head: str, *, max_age: dt.timedelta) -> tuple[str, ...] | None:
+        def back(asked: str, found: object) -> tuple[str, ...] | None:
+            if found is None:
+                return None
+            if not isinstance(found, list) or not all(isinstance(f, str) for f in found):
+                raise _refused(asked, str(found))
+            return tuple(found)
+
+        asked: dict[str, str | None] = {"read": "compare", "repo": repo.casefold(), "base": base, "head": head}
+        return self._kept(asked, max_age, lambda: self._live.compare(repo, base, head, max_age=max_age), back)
+
+    def direction_history(self, repo: str, *, max_age: dt.timedelta) -> tuple[dt.datetime, str] | None:
+        def said(found: tuple[dt.datetime, str] | None) -> object:
+            return None if found is None else [found[0].astimezone(dt.UTC).isoformat(), found[1]]
+
+        def back(asked: str, found: object) -> tuple[dt.datetime, str] | None:
+            match found:
+                case None:
+                    return None
+                case [str(at), str(oid)]:
+                    return moment(at, "the direction commit's time"), oid
+                case _:
+                    raise _refused(asked, str(found))
+
+        asked: dict[str, str | None] = {"read": "direction-history", "repo": repo.casefold()}
+        return self._kept(asked, max_age, lambda: self._live.direction_history(repo, max_age=max_age), back, said)
+
+    def decided(self, repo: str, now: dt.datetime, *, max_age: dt.timedelta) -> Sequence[Answer]:
+        def back(asked: str, found: object) -> Sequence[Answer]:
+            if not isinstance(found, list) or not all(isinstance(p, dict) for p in found):
+                raise _refused(asked, str(found))
+            return found
+
+        asked: dict[str, str | None] = {"read": "decided", "repo": repo.casefold()}
+        return self._kept(asked, max_age, lambda: self._live.decided(repo, now, max_age=max_age), back)
+
+    def direction(self, repo: str, *, max_age: dt.timedelta) -> Answer | None:
+        return self._live.direction(repo, max_age=max_age)
+
+    def viewer(self, *, max_age: dt.timedelta) -> str:
+        def back(asked: str, found: object) -> str:
+            if not isinstance(found, str):
+                raise _refused(asked, str(found))
+            return found
+
+        return self._kept({"read": "host-login"}, max_age, lambda: self._live.viewer(max_age=max_age), back)
+
+    def app(self, *, max_age: dt.timedelta) -> str | None:
+        def back(asked: str, found: object) -> str | None:
+            if found is not None and not isinstance(found, str):
+                raise _refused(asked, str(found))
+            return found
+
+        if self._app_id is None:
+            return self._live.app(max_age=max_age)
+        return self._kept({"read": f"app-login {self._app_id}"}, max_age, lambda: self._live.app(max_age=max_age), back)
