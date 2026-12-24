@@ -7,6 +7,17 @@ bot.
 
 ## [Unreleased]
 
+## [0.401.0] - 2026-12-24
+
+### Changed
+
+- `shipmill state upstream` and `shipmill script shipped` print one JSON object when stdout is not a terminal, or with `--json`, instead of a JSON line per row, and a line per row on one, or with `--text`. `state upstream` has `home`, `rows` with each report's `ref`, `state` and `note` as before, and `action`, whether a report needs the coordinator, as exit 1 says. `script shipped` has the release's `tag` and `stage`, `fixed` with each closed issue's `number`, `tag`, `stage` and `source` as before and its `title`, `open` with the ones still open, and `notes` with what went to stderr. A refusal is a JSON object with exit 2, and `upstream_state.py` and `shipped.py` loaded as modules hold no names. `state upstream` reads the whole `.github/shipmill.toml`, so a config that shipmill can't read refuses it (spec 169, S-169-20) (#3364)
+- v2's `domain` package is now a base (`errors`, `grammar`, `reference`, `author`, `leaks`) and five areas, `domain/marks/`, `domain/items/`, `domain/gate/`, `domain/measures/` and `domain/release/`, each module moved under its own name (`measures.py` as `domain/measures/weekly.py`), and the import test holds which area may import which; no command, flag or output changes (spec 170) (#3453)
+
+### Fixed
+
+- The test of the names `shipmill.policy` exports passes when its file runs alone, whatever ran before it (#3451)
+
 ## [0.400.0] - 2026-12-24
 
 ### Changed
@@ -5825,7 +5836,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.400.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.401.0...HEAD
+[0.401.0]: https://github.com/shipmill/shipmill/compare/v0.400.0...v0.401.0
 [0.400.0]: https://github.com/shipmill/shipmill/compare/v0.399.0...v0.400.0
 [0.399.0]: https://github.com/shipmill/shipmill/compare/v0.398.0...v0.399.0
 [0.398.0]: https://github.com/shipmill/shipmill/compare/v0.397.1...v0.398.0
