@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.401.1] - 2026-12-24
+
+### Fixed
+
+- `state intake --plans`: a plan accepted in part, or one with a Work item an accepted opportunity carries, no longer costs a read of every `project` issue on each pass, since such an item is never filed (G-15) (#2991)
+
 ## [0.401.0] - 2026-12-24
 
 ### Changed
@@ -5836,7 +5842,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.401.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.401.1...HEAD
+[0.401.1]: https://github.com/shipmill/shipmill/compare/v0.401.0...v0.401.1
 [0.401.0]: https://github.com/shipmill/shipmill/compare/v0.400.0...v0.401.0
 [0.400.0]: https://github.com/shipmill/shipmill/compare/v0.399.0...v0.400.0
 [0.399.0]: https://github.com/shipmill/shipmill/compare/v0.398.0...v0.399.0
