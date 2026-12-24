@@ -590,6 +590,7 @@ from shipmill.sandbox import EXPERIMENTAL as SANDBOX_EXPERIMENTAL
 from shipmill.sandbox_grant import Deferred
 from shipmill.stamp import notes, sync
 from shipmill.store.answers import KeptRepoReads
+from shipmill.store.gate_records import gate_record
 from shipmill.tick_read import Reader as ReadIdentity
 from shipmill.tick_read import ReadsAs, TickReads
 from shipmill.tick_read import settle as tick_settle
@@ -6501,7 +6502,7 @@ def _items_show(
         source: items_show.ItemStore = cache if fresh is None else fresh
         listed: items_show.Listed = (lambda r: cache.listing(r, max_age)) if fresh is None else fresh.listing
         own = origin is not None and origin.casefold() == repo.casefold()
-        gate_state = items_show.gate_record(folder, repo, own)
+        gate_state = gate_record(folder, repo, own)
         verdicts = _verdict_inputs(top, cache, rules, own, graphql_of(top))
         if cache.mode is item_cache.Mode.READ_ONLY:  # D-216: said on stderr, as the answer names no cache
             print(f"shipmill: items show: cache: read-only: {cache.why or 'it opened read-only'}", file=sys.stderr)
@@ -6636,7 +6637,7 @@ def _live_graph(reading: _ItemReading, top: Path, ref: model.ItemRef, claim: Cla
         return items_show.answer(
             cache,
             ref,
-            items_show.gate_record(folder, ref.repo, own),
+            gate_record(folder, ref.repo, own),
             rules,
             reading.clock(),
             dt.timedelta(0),

@@ -109,6 +109,13 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         " Removed by 4.5, with setup's `launchd`",
     ),
     (
+        "shipmill.store.gates",
+        "shipmill.app",
+        ("default_key",),
+        "where the App's key lives when the gate's job names none, imported inside the function that needs it."
+        " Removed by 4.5, with setup's App commands",
+    ),
+    (
         "shipmill.commands.states",
         "shipmill.snapshot",
         ("SNAPSHOT", "TIER_6_KEYS", "state_counts"),

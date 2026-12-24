@@ -18,6 +18,7 @@ from shipmill.app import Openssl, UrllibApi
 from shipmill.errors import ReleaseError
 from shipmill.item_cache import Cache
 from shipmill.model import GateRecord, Holder, ItemFacts, ItemRef, Kind, Known, PullRow, Triaged, Unread, Walk
+from shipmill.store.gate_records import gate_record, walk_reading
 
 from .test_s158_item_cache import GIT_ENV, LOCAL, REPO, T0, Clock, Forge, iso, pull, ref
 
@@ -193,11 +194,11 @@ def test_s158_15_the_gate_record_comes_from_tick_json_and_handed_json(tmp_path: 
     (tmp_path / "tick.json").write_text(json.dumps(tick), encoding="utf-8")
     hand = {"session": "s-1", "at": T0.isoformat()}
     (tmp_path / "handed.json").write_text(json.dumps({f"ISSUES_NEW #{BLOCKER}": hand}), encoding="utf-8")
-    gate = items_show.gate_record(tmp_path, REPO, own_repo=True)
+    gate = gate_record(tmp_path, REPO, own_repo=True)
     assert gate.at == T0
     assert set(gate.walked) == {ref(ISSUE)} and gate.walked[ref(ISSUE)].walk is Walk.WAITING
     assert gate.handed == {ref(BLOCKER): T0}
-    assert items_show.gate_record(tmp_path, "acme/other", own_repo=False) == GateRecord()
+    assert gate_record(tmp_path, "acme/other", own_repo=False) == GateRecord()
 
 
 # -- S-158-16
@@ -376,7 +377,7 @@ def test_s158_17_the_cli_exits_1_when_ns_own_repo_cant_be_listed(
 def test_s158_15_a_malformed_until_in_tick_json_names_the_file() -> None:
     record = {"number": 1, "walk": "backoff", "reason": "r", "own": "agent", "until": "soon"}
     with pytest.raises(ReleaseError, match="tick.json: an item's until is an ISO time, got 'soon'"):
-        items_show.walk_reading(record)
+        walk_reading(record)
 
 
 def test_s158_14_items_show_derives_with_this_versions_triage_rules(checkout: Path, cache: Cache) -> None:

@@ -18,13 +18,11 @@ set, and for the list read of each repo they reach.
 import datetime as dt
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 from shipmill import (
     cli_command,
     command_marks,
-    gate_files,
     item_list,
     item_marks,
     label_registry,
@@ -39,7 +37,7 @@ from shipmill.domain import author as author_rules
 from shipmill.domain import graph_build
 from shipmill.errors import ReleaseError
 from shipmill.item_records import note_waits
-from shipmill.model import GateRecord, Holder, ItemFacts, ItemRef, Kind, Known, Unread, Walk, WalkReading
+from shipmill.model import GateRecord, Holder, ItemFacts, ItemRef, Kind, Known, Unread, Walk
 from shipmill.operations import Next, Refusal
 from shipmill.ops.stored import refusals as stored_refusals
 
@@ -472,73 +470,6 @@ def show(
 
 
 # -- the gate's own state: tick.json's walk readings, handed.json's hands (S-158-8) ----------------
-
-
-def walk_reading(record: Mapping[str, object]) -> WalkReading | None:
-    """A tick record's walk reading of one item (spec 149's `items`), None for one that tick didn't
-    walk; a record this release can't read is refused"""
-    from shipmill.start import Clause  # model types it by name alone
-
-    walk = record.get("walk")
-    if walk is None:
-        return None
-    if not isinstance(walk, str) or walk not in set(Walk):
-        raise ReleaseError(f"tick.json: an item's walk is one of the walk's statuses, got {walk!r}")
-    own, reason, until, session = (record.get(k) for k in ("own", "reason", "until", "session"))
-    if not isinstance(own, str) or own not in set(Holder):
-        raise ReleaseError(f"tick.json: an item's own holder is a holder, got {own!r}")
-    for name, value in (("reason", reason), ("until", until), ("session", session)):
-        if value is not None and not isinstance(value, str):
-            raise ReleaseError(f"tick.json: an item's {name} is text or null, got {value!r}")
-    clause = None
-    if Walk(walk) is Walk.HELD:
-        said = record.get("clause")
-        if not isinstance(said, str) or said not in set(Clause):
-            raise ReleaseError(f"tick.json: a held item names its clause, got {said!r}")
-        clause = model.ClauseHold(Clause(said))
-    try:
-        at = None if until is None else dt.datetime.fromisoformat(str(until))
-    except ValueError:
-        raise ReleaseError(f"tick.json: an item's until is an ISO time, got {until!r}") from None
-    if at is not None and at.tzinfo is None:
-        raise ReleaseError(f"tick.json: an item's until carries its offset, got {until!r}")
-    at = None if at is None else at.astimezone(dt.UTC)
-    return WalkReading(
-        Walk(walk),
-        reason if isinstance(reason, str) else None,
-        Holder(own),
-        at,
-        session if isinstance(session, str) else None,
-        clause,
-    )
-
-
-def gate_record(state: Path, repo: str, own_repo: bool) -> GateRecord:
-    """S-158-8: the gate's own state of repo from its state folder: the last tick's time and walk
-    readings (tick.json's `items`) and its hands (handed.json's subjects); empty for a repo the
-    folder's gate doesn't tick (own_repo false) and before any tick"""
-    if not own_repo:
-        return GateRecord()
-
-    tick = gate_files.load_tick_seen(state / gate_files.TICK)
-    walked: dict[ItemRef, WalkReading] = {}
-    if tick is not None and tick.items is not None:
-        records = tick.items.get(gate_files.ITEMS)
-        if not isinstance(records, list):
-            raise ReleaseError(f"{state / gate_files.TICK}: items is a list of records")
-        for record in records:
-            number = record.get("number") if isinstance(record, dict) else None
-            if isinstance(number, bool) or not isinstance(number, int) or number < 1:
-                raise ReleaseError(f"{state / gate_files.TICK}: an item record names its number, got {record!r}")
-            found = walk_reading(record)
-            if found is not None:
-                walked[ItemRef(repo, number)] = found
-    handed: dict[ItemRef, dt.datetime] = {}
-    for key, hand in gate_files.load_hands(state / gate_files.HANDED).items():
-        if gate_files.SUBJECT_KEY.fullmatch(key) is not None:
-            number = ItemRef(repo, int(key.rsplit("#", 1)[1]))
-            handed[number] = max(handed.get(number, hand.at), hand.at).astimezone(dt.UTC)
-    return GateRecord(None if tick is None else tick.at.astimezone(dt.UTC), walked, handed)
 
 
 # -- spec 161: `items show N`'s one typed answer (section 1) ----------------------------------------
