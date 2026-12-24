@@ -4,9 +4,7 @@ milestone's version, naming the version the lane cuts next; watch_state.py reads
 `shipmill status` reads watch_state.py (#475)"""
 
 import datetime as dt
-import importlib.util
 import json
-import sys
 from collections.abc import Mapping
 from pathlib import Path
 from types import ModuleType
@@ -15,11 +13,13 @@ import pytest
 
 from shipmill import status as shipmill_status
 from shipmill.cli import main
+from shipmill.domain.gate import watch_release
 from shipmill.errors import ReleaseError
 from shipmill.github import Milestone, OpenMilestone, parse_open_milestones
 from shipmill.policy import Lane
 from shipmill.status import MilestoneRow, Row, Verdict, read_milestones, report
 
+from . import watch_out
 from .conftest import Repo, Repos, at_day
 from .test_lanes import plan, release
 from .test_milestones import closed, in_milestone, land_on_main, milestone_policy, plan_stable, rc_cut, spec
@@ -40,12 +40,7 @@ def read(repo: Repo, now: dt.datetime) -> tuple[list[MilestoneRow], str | None]:
 
 
 def watch_state() -> ModuleType:
-    spec_ = importlib.util.spec_from_file_location("watch_state", WATCH_STATE)
-    assert spec_ is not None and spec_.loader is not None
-    module = importlib.util.module_from_spec(spec_)
-    sys.modules[spec_.name] = module  # dataclasses look their module up by name
-    spec_.loader.exec_module(module)
-    return module
+    return watch_out
 
 
 def on_github(repo: Repo) -> None:
@@ -136,9 +131,9 @@ def test_a_goal_the_plan_cant_read_is_shown_not_dropped(
     printed = milestones(repo, at_day(5), capsys, "--json")
     assert json.loads(printed) == {"milestones": [], "error": error, "refused": []}
     assert f"not read: {error}" in milestones(repo, at_day(5), capsys)
-    assert watch_state().milestone_rows(printed) == []
-    warned = capsys.readouterr().err
-    assert warned.startswith("warning: shipmill milestones: not read: ") and "Could not resolve" in warned
+    found, warned = watch_release.milestone_rows(printed)
+    assert found == [] and warned is not None
+    assert warned.startswith("shipmill milestones: not read: ") and "Could not resolve" in warned
 
 
 def stable_released(repo: Repo) -> None:
@@ -294,11 +289,10 @@ def test_s022_8_without_a_milestone_lane_nothing_is_run_or_read(repo: Repo, caps
         return json.dumps({"milestones": [], "error": None})
 
     ws = watch_state()
-    policy = Path(repo.policy_file)
-    assert ws.milestones(repo.root, policy, "TOOL", execute) == []
+    assert ws.milestones(ws.watch(repo.root, tool="TOOL"), execute) == []
     assert ran == []
     milestone_policy(repo)
-    assert ws.milestones(repo.root, policy, "TOOL", execute) == []
+    assert ws.milestones(ws.watch(repo.root, tool="TOOL"), execute) == []
     assert ran == [["uvx", "--from", "TOOL", "shipmill", "--repo", str(repo.root), "milestones", "--json"]]
 
 
@@ -336,9 +330,8 @@ def test_the_malformed_cases_differ_from_a_readable_report() -> None:
 
 @pytest.mark.parametrize("text", MALFORMED)
 def test_a_milestones_report_the_watch_cannot_read_stops_it(text: str) -> None:
-    with pytest.raises(SystemExit) as refused:
+    with pytest.raises(watch_state().Refused):
         watch_state().milestone_rows(text)
-    assert refused.value.code == 2
 
 
 @pytest.mark.parametrize(
@@ -350,10 +343,16 @@ def test_a_milestones_report_the_watch_cannot_read_stops_it(text: str) -> None:
         ("[lanes.rc]\nquiet_minutes = 30\n\n[lanes.stable]\nmilestone = true  # by the goal\n", True),
     ],
 )
-def test_the_watch_reads_a_milestone_lane(config: str, wanted: bool) -> None:
+def test_the_watch_reads_a_milestone_lane(config: str, wanted: bool, tmp_path: Path) -> None:
     ws = watch_state()
-    policy = Path(".github/shipmill.toml")
-    assert ws.milestone_lanes(config, policy) is wanted
+    ran: list[list[str]] = []
+
+    def execute(cmd: list[str]) -> str:
+        ran.append(cmd)
+        return json.dumps({"milestones": [], "error": None})
+
+    assert ws.milestones(ws.configured(ws.whole(config), tmp_path), execute) == []
+    assert bool(ran) is wanted
 
 
 @pytest.mark.parametrize(
@@ -363,12 +362,10 @@ def test_the_watch_reads_a_milestone_lane(config: str, wanted: bool) -> None:
         "lanes = 1\n",
     ],
 )
-def test_the_watch_refuses_a_lanes_table_it_cannot_read(config: str) -> None:
+def test_the_watch_refuses_a_lanes_table_it_cannot_read(config: str, tmp_path: Path) -> None:
     ws = watch_state()
-    policy = Path(".github/shipmill.toml")
-    with pytest.raises(SystemExit) as refused:
-        ws.milestone_lanes(config, policy)
-    assert refused.value.code == 2
+    with pytest.raises(ws.Refused, match="lanes"):
+        ws.configured(ws.whole(config), tmp_path)
 
 
 def test_parse_open_milestones_is_strict() -> None:

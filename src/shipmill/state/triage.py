@@ -155,6 +155,8 @@ from shipmill.forge.triage_reads import issue_refs as issue_refs
 from shipmill.forge.triage_reads import numbered_repository as numbered_repository
 from shipmill.forge.triage_reads import planned_refs as planned_refs
 from shipmill.forge.triage_reads import read_states as read_states
+from shipmill.forge.watch_reads import REST_COMMENT as REST_COMMENT
+from shipmill.forge.watch_reads import rest_comments as rest_comments
 
 # #3113: the item codec moved to item_facts; each name re-exported for the triage read's callers
 from shipmill.item_facts import AGENT_MARKER as AGENT_MARKER
@@ -721,46 +723,6 @@ def declined_rows(
     nodes = read_or_fail(lambda: triage_reads.declined(run, repo))
     with failing():
         return closed_rules.declined_rows(nodes, bot_login, direction, trusted_only)
-
-
-# every page of an item's comments through REST, one JSON array a line: its login, association, text,
-# databaseId, createdAt, updatedAt (a REST comment's edit time, which a reading binds to) and author type
-REST_COMMENT = (
-    '.[] | [(.user.login // "ghost"), (.author_association // "NONE"), (.body // ""), .id, .created_at, '
-    '.updated_at, (.user.type // "User")] | @json'
-)
-
-
-def rest_comments(out: str, bot_login: str | None) -> list[Comment]:
-    """REST_COMMENT's lines as comments, oldest first, each with the reading bound to it
-    (comment_tuples over them as GraphQL's nodes; a comment updated since it was posted reads as
-    edited then); a line that is no comment raises ValueError"""
-    nodes = []
-    for line in out.splitlines():
-        if not line.strip():
-            continue
-        try:
-            row = json.loads(line)
-        except json.JSONDecodeError:
-            raise ValueError("gh's answer isn't JSON") from None
-        if not isinstance(row, list) or len(row) != 7:
-            raise ValueError(f"gh printed {line[:80]!r}, not a comment")
-        name, association, body, number, created, updated, kind = row
-        texts = (name, association, body, created, updated, kind)
-        if not all(isinstance(t, str) for t in texts) or type(number) is not int:
-            raise ValueError(f"gh printed {line[:80]!r}, not a comment")
-        author = None if name == GHOST else {"login": name.removesuffix("[bot]"), "__typename": kind}
-        nodes.append(
-            {
-                "author": author,
-                "authorAssociation": association,
-                "body": body,
-                "databaseId": number,
-                "createdAt": created,
-                "lastEditedAt": None if updated == created else updated,
-            }
-        )
-    return comment_tuples({"comments": {"nodes": nodes}}, bot_login)
 
 
 def readable_facts(

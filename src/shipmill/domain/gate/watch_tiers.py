@@ -1,6 +1,6 @@
 """Spec 169 slice 18 (S-169-29): the watch's tiers, and the rows of tiers 1 and 2: an incident, a
 failed operate, a red default branch (spec 079), a failed release bot, a stale work branch and a tag
-missing from PyPI. Lifted from `state/watch.py`, which imports each name back. Each rule takes the
+missing from PyPI. Lifted from `state/watch.py`. Each rule takes the
 facts it reads and the clock; `forge.watch_reads` makes the reads, `domain.gate.watch_landing` has tier 3's
 rows.
 """
@@ -327,3 +327,27 @@ def base_row(reading: BaseReading, level: str, repo: str) -> WatchRow | None:
 def ordered(rows: list[WatchRow]) -> list[WatchRow]:
     """Incidents and holds first, the rest in the order found"""
     return sorted(rows, key=lambda r: LEAD.index(r.state) if r.state in LEAD else len(LEAD))
+
+
+# the rows the gate reads every sweep_hours, no tier's own read (spec 046)
+SWEPT = (
+    "BOT_STALLED",
+    "UPGRADE_PENDING",
+    "UPSTREAM_DUE",
+    "DIRECTION_PENDING",
+    "PLANS",
+    "SPEC_DUE",
+    "FEEDBACK_DUE",
+)
+# #2494: the one read each swept state comes from, which --sweep runs
+# and nothing else: no triage, pull request, tag or PyPI, milestone, incident, or hold read (D-58).
+# A state added to SWEPT needs its read here (tests/test_sweep_reads.py)
+SWEPT_READS: dict[str, str] = {
+    "BOT_STALLED": "release",  # the release workflow's runs, and shipmill plan's due release
+    "UPGRADE_PENDING": "upgrades",  # the open shipmill-upgrade issues
+    "UPSTREAM_DUE": "upstream",  # `state upstream`, only with [product] repos
+    "DIRECTION_PENDING": "direction",  # the direction's state, only with [agents]
+    "PLANS": "intake",  # `state intake`, without the goal triggers (D-165)
+    "SPEC_DUE": "intake",
+    "FEEDBACK_DUE": "intake",
+}

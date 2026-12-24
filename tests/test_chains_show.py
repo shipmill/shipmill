@@ -14,7 +14,9 @@ from typing import Any
 
 import pytest
 
-from . import threads
+from shipmill import config
+
+from . import threads, watch_out
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "skills" / "github-issue-triage" / "scripts"
@@ -41,12 +43,7 @@ def ch() -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("watch_state_chains", WATCH)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module  # dataclasses look their module up by name
-    spec.loader.exec_module(module)
-    return module
+    return watch_out
 
 
 def key(ref: str) -> Key:
@@ -695,7 +692,7 @@ def test_s017_20_no_open_issue_runs_no_walk_and_a_malformed_reference_is_refused
 def test_a_malformed_agents_header_is_refused(ws: ModuleType) -> None:
     policy = Path("o/r:.github/shipmill.toml")
     for broken in ("[agents\n", "[changelog]\nfragments = true\n[ agents \nprompt = 'x'\n"):
-        with pytest.raises(ws.Refused):
-            ws.agents_table(broken, policy)
-    assert ws.agents_table("[agents]\nprompt = 'x'\n", policy) == {"prompt": '"x"'}
-    assert ws.agents_table("[agentsmith]\nx = 1\n", policy) is None
+        with pytest.raises(config.Refused):
+            config.agents_table(broken, policy)
+    assert config.agents_table("[agents]\nprompt = 'x'\n", policy) == {"prompt": '"x"'}
+    assert config.agents_table("[agentsmith]\nx = 1\n", policy) is None

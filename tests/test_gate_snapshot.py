@@ -295,4 +295,4 @@ def test_s103_24_the_snapshot_line_runs_as_written_without_a_usage_error(checkou
     assert "the following arguments are required" not in proc.stderr
     # its first positional is the gate's repo, which the snapshot was read for
     assert argv[len(WATCH_COMMAND)] == REPO
-    assert proc.stderr.startswith(f"read from the gate's snapshot of {taken.isoformat()} (tiers 1-6)\n"), proc.stderr
+    assert json.loads(proc.stdout)["notes"][0] == f"read from the gate's snapshot of {taken.isoformat()} (tiers 1-6)"

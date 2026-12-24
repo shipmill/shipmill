@@ -39,7 +39,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
-from shipmill import gh_call, item_list, land_window
+from shipmill import gh_call, item_list, land_window, script_commands
 from shipmill import history as journal
 from shipmill.agents import MAINTAINER as MAINTAINER_ROLE
 from shipmill.agents import AgentsConfig, Mode, ProductConfig, RolesConfig, app_id_of
@@ -299,8 +299,8 @@ from shipmill.worktrees import Judged, Sessions, Unpushed, Verdict, judge, parse
 from shipmill.worktrees import unpushed as unpushed_trees
 
 if TYPE_CHECKING:
+    from shipmill.commands import state_watch as watch
     from shipmill.progress import ProgressHub
-    from shipmill.state import watch
 
 RECORD = "gate.json"
 DENIED_RECORD = "denied.json"  # each tool a headless session was denied, notified once (spec 095)
@@ -1221,7 +1221,8 @@ def details_line(
     watch_state.py reads again when the forge moved since; then UNTRUSTED. watch_state.py still
     compares the session's flags with the snapshot's (D-16). None, as in tests that don't
     exercise it, names watch_state.py and repo alone. scripts names watch_state.py's command, `state
-    watch` at the plugin's pin (#2219, spec 148)"""
+    watch` at the plugin's pin (#2219, spec 148), whose release may be older than the gate's, so the line
+    passes no flag an older one refuses"""
     if snapshot is None:
         return f"Run {shlex.join([*scripts.watch(), repo])} for the details. {UNTRUSTED}"
     named = shlex.join([*scripts.watch(), repo, "--snapshot", str(snapshot.absolute()), *flags])
@@ -1883,7 +1884,7 @@ def watch_command(
     known: Path | None = None,
     patch: Path | None = None,
 ) -> list[str]:
-    """The gate reads JSON lines; `shipmill status` prints the table unless asked (S-008-7).
+    """The gate reads JSON; `shipmill status` prints the table unless asked (S-008-7).
     Without host the host's sessions and shipmill rows are left out, for status's picture to
     read each on its own (#745). The gate's walk reads one tier, given what its change check
     read as known, or the sweep (spec 046), and tier 6 patched by snapshot.json (patch, spec
@@ -1895,7 +1896,7 @@ def watch_command(
         repo,
         "--repo-dir",
         str(workspace),
-        *(["--json"] if json else []),
+        "--json" if json else "--text",
         *([] if host or tier is not None or sweep else ["--no-host"]),
         *([] if tier is None else ["--tier", str(tier)]),
         *(["--known", str(known)] if known is not None else []),
@@ -1909,8 +1910,10 @@ def watch_command(
 
 def state_failed(proc: subprocess.CompletedProcess[str]) -> bool:
     """watch_state.py prints its rows only once all are read, so exit 1 with none is an
-    uncaught exception, not a report (S-008-11); 0 and 1 with rows are its answers"""
-    return proc.returncode not in (0, 1) or (proc.returncode == 1 and not proc.stdout.strip())
+    uncaught exception, not a report (S-008-11); 0 and 1 with rows are its answers. `state watch` in
+    `commands/` prints one there too, exit 1 with an object whose `ok` is false (S-169-30)"""
+    unread = proc.returncode == 1 and not proc.stdout.strip()
+    return proc.returncode not in (0, 1) or unread or script_commands.gave_no_result(proc)
 
 
 def run_state(cmd: list[str], env: Mapping[str, str] | None = None) -> subprocess.CompletedProcess[str]:
@@ -1930,7 +1933,7 @@ def read_in_process(words: list[str], env: Mapping[str, str] | None, known: Mapp
     """S-148-10, S-148-12: a --tier or --sweep read made in this process, watch_state.py's logic
     called on the words after its program with no child, every command it starts in env, known the
     change check's data as a value rather than known.json; watch.GateReadFailed when it raised"""
-    from shipmill.state import watch  # noqa: PLC0415 - the watch's import stays off the CLI's start-up
+    from shipmill.commands import state_watch as watch  # noqa: PLC0415 - its import stays off the CLI's start-up
 
     return watch.gate_read(words, env, known if "--tier" in words else None)
 
@@ -2063,7 +2066,7 @@ class WatchState:
     def _gate_read(self, words: list[str], known: Mapping[str, object], what: str) -> watch.GateRead:
         """S-148-11: a read that raised fails the tick as a failed child did, a ReleaseError naming
         the read, with its exit code and the tail of its stderr, which the tick record keeps"""
-        from shipmill.state import watch  # noqa: PLC0415 - the watch's import stays off the CLI's start-up
+        from shipmill.commands import state_watch as watch  # noqa: PLC0415 - its import stays off the CLI's start-up
 
         try:
             return self._reader(words, self._env(), known)

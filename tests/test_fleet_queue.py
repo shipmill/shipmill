@@ -18,7 +18,7 @@ import pytest
 from shipmill.scripts import chains
 from shipmill.scripts import fleet as package_fleet
 
-from . import intake_out, items, plans, questions, threads
+from . import intake_out, items, plans, questions, threads, watch_out
 from .triage_out import answering
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "skills" / "github-ship-watch" / "scripts"
@@ -125,6 +125,13 @@ def asked(number: int, title: str, at: str, **kw: Any) -> dict[str, Any]:
     return item(number, title, labels=["needs-decision"], comments=[question], **kw)
 
 
+ANSWERING = {
+    "watch_state.py": watch_out.answering,
+    "triage_state.py": answering,
+    "intake_state.py": intake_out.answering,
+}
+
+
 @dataclass
 class FakeGh:
     """Answers the clone, watch_state.py, triage_state.py, intake_state.py, gh api user, and gh
@@ -175,7 +182,8 @@ class FakeGh:
             step, (repo, *_) = child(cmd)
         failing = self.failing.get(repo)
         if failing is not None and failing[0] == step:
-            return proc(2 if step != "graphql" else 1, err=failing[1])
+            failed = proc(2 if step != "graphql" else 1, err=failing[1])
+            return ANSWERING.get(step, lambda ran: ran)(failed)
         if step == "clone":
             if repo not in self.undirected:
                 (Path(cmd[4]) / "docs").mkdir(parents=True)
@@ -194,7 +202,7 @@ class FakeGh:
                 accepted = self.relayed.get(repo, set())
                 rows = [{**r, "state": "PLAN_ACCEPTED"} if r.get("number") in accepted else r for r in rows]
             said = proc(0, "".join(json.dumps(r) + "\n" for r in rows))
-            return {"triage_state.py": answering, "intake_state.py": intake_out.answering}.get(step, lambda s: s)(said)
+            return ANSWERING[step](said)
         if "pullRequests(" in fields["query"]:
             pulls = self.pulls.get(repo, [])
             start = int(fields.get("cursor", "0"))
@@ -804,7 +812,7 @@ def test_1409_both_state_scripts_carry_the_clones_roles(
     clone = next(c for c in fake.calls if c[:3] == ["gh", "repo", "clone"] and c[3] == "o/r")
     cli = [c for c in fake.calls if c[0] == "uvx"]
     assert len(cli) == 2  # one roles read per repo
-    assert cli[0] == [*fl.WS.shipmill_cli(), "--repo", clone[4], "roles", "--flags"]  # the pinned CLI, as the watch's
+    assert cli[0] == [*fl.shipmill_cli(), "--repo", clone[4], "roles", "--flags"]  # the pinned CLI, as the watch's
     assert fake.folders["roles", "o/r"] == Path(clone[4])  # in the clone, whose [agents.roles] it reads
 
     def script(name: str, repo: str) -> list[str]:
@@ -994,7 +1002,7 @@ def garbled_fake(step: str, text: str) -> Garbled:
 @pytest.mark.parametrize(
     ("step", "text", "error"),
     [
-        ("watch_state.py", "not json", "watch_state.py: error: watch_state.py for o/s printed 'not json', not JSON"),
+        ("watch_state.py", "not json", "watch_state.py: error: it printed 'not json', not its result"),
         ("triage_state.py", "not json", "triage_state.py: it printed no result"),
         (
             "intake_state.py",
@@ -1059,7 +1067,7 @@ def test_3446_a_repo_whose_check_prints_what_fleet_cant_read_is_its_repo_error_i
     path.write_text(THREE, encoding="utf-8")
     fake = garbled_fake("watch_state.py", "not json")
     code = fl.main(["overview", "--fleet", str(path), "--bot-login", BOT], runner=fake, clock=lambda: NOW)
-    unread = "error: watch_state.py for o/s printed 'not json', not JSON"
+    unread = "error: it printed 'not json', not its result"
     assert code == 2  # report and queue each would exit 2
     assert capsys.readouterr().out.splitlines() == [
         "o/r NEEDS_DECISION o/r              #1",

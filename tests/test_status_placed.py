@@ -13,8 +13,8 @@ from shipmill.status import OTHER_ROWS, PLACED, Row
 
 from .test_status_picture import facts, lines
 
-# watch_state.py's logic, the package module since spec 148 (S-148-7)
-WATCH = Path(__file__).resolve().parents[1] / "src" / "shipmill" / "state" / "watch.py"
+# `state watch`'s command (S-169-30)
+WATCH = Path(__file__).resolve().parents[1] / "src" / "shipmill" / "commands" / "state_watch.py"
 # the row's own module, which holds the states the watch imports back (S-169-28)
 ROW = WATCH.parents[1] / "domain" / "gate" / "watch_row.py"
 # the rules lifted out of the watch (S-169-29, S-169-30), which build a row with `made`
@@ -23,8 +23,6 @@ RULES = sorted(path for path in ROW.parent.glob("watch_*.py") if path != ROW)
 # source, each with the states it can carry, as literals or the module constants holding them
 VARIABLE = {
     "item['state']": ("MILESTONE_STATES",),  # milestone_rows: `shipmill milestones --json`'s rows
-    # item_states, an --item read's rows
-    "state": ("GOAL_STATE", "PLAN_STATE", "PROJECT_STATE", "OPPORTUNITY_STATE"),
     "row.state": ("ISSUES",),  # asked_issues: an ISSUES row less the relayed numbers
 }
 
@@ -97,7 +95,7 @@ def test_1824_the_collector_reads_every_kind_of_call() -> None:
     states = emitted()
     assert {"PLANS", "BOT_OK"} <= states  # a literal
     assert {"VETOED", "BASE_RED", "DEPLOYMENTS_FORBIDDEN", "PLAN_FILED"} <= states  # a module constant
-    assert {"MILESTONE_WAITING", "MILESTONE_MISSING", "GOAL_STATE", "PROJECT_STATE"} <= states  # a variable
+    assert {"MILESTONE_WAITING", "MILESTONE_MISSING", "PLAN_STATE"} <= states  # a variable
     assert {"WORK_BRANCH_STALE", "HOLD", "GATE_IDLE", "RUNS_ACTIVE"} <= states  # a call over several lines
 
 
@@ -107,7 +105,7 @@ def test_1824_a_row_left_to_other_shows_there(state: str) -> None:
     assert any(line.startswith("  other") and f"{state} x y" in line for line in text)
 
 
-@pytest.mark.parametrize("state", ["AGENT_DRAFT_HELD", "GOAL_STATE"])  # PLAN_HELD: no read prints it (#3086)
+@pytest.mark.parametrize("state", ["AGENT_DRAFT_HELD", "PLAN_STATE"])  # PLAN_HELD: no read prints it (#3086)
 def test_1824_a_placed_row_never_shows_under_other(state: str) -> None:
     text = lines(facts(Row(state, "x", "y", False)))
     assert not any(line.startswith("  other") for line in text)

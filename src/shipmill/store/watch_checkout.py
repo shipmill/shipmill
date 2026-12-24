@@ -1,18 +1,23 @@
 """Spec 169 slice 19 (S-169-30): what the watch reads of a checkout's folders and files: the project Claude
 Code keys an install on, a repository's worktrees, the gate's checkout and its state folder, and the
-workflow files. Lifted from `state/watch.py`, which imports each name back. git runs with the environment
+workflow files. Lifted from `state/watch.py`. git runs with the environment
 the caller gives (`environ`), the place's in a read of another repo.
 """
 
+import shlex
 import subprocess
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from shipmill.domain.gate.watch_facts import WatchRefused
 from shipmill.domain.gate.watch_host import GATE_CHECKOUT, GATES
-from shipmill.domain.grammar import CALLS_RELEASE, OPERATE_USES, PROJECT_NAME, PROJECT_TABLE, SCHEDULE_KEY
+from shipmill.domain.gate.watch_questions import DIRECTION
+from shipmill.domain.grammar import CALLS_RELEASE, GIT_ABSENT, OPERATE_USES, PROJECT_NAME, PROJECT_TABLE, SCHEDULE_KEY
 
 type Environ = Mapping[str, str]
+
+SPECS_FOLDER = "docs/specs"  # the spec reader's folder, read at origin/<branch>
+SYMLINK_MODE = 0o120000  # a tree entry's git mode for a symlink, whose blob text is its target, not the file
 
 
 def main_checkout(folder: Path, common_dir: str) -> Path:
@@ -160,3 +165,74 @@ def package_name(repo_dir: Path) -> str | None:
     project = PROJECT_TABLE.search(pyproject.read_text())
     name = PROJECT_NAME.search(project.group(1)) if project else None
     return name.group(1) if name else None
+
+
+# -- the direction and the specs at the landing branch ----------------------------------------
+
+
+def direction_present(repo_dir: Path, branch: str, environ: Environ) -> bool:
+    """Whether origin/<branch> holds docs/product.md: `git cat-file -e`, whose exit 128 with
+    git's "path ... does not exist in" (or "exists on disk, but not in") says it is absent.
+    Any other failure, such as a ref git can't resolve, stops the watch"""
+    cmd = ["git", "cat-file", "-e", f"origin/{branch}:{DIRECTION.as_posix()}"]
+    env = {**environ, "LC_ALL": "C"}  # git's message in English
+    proc = subprocess.run(cmd, cwd=repo_dir, capture_output=True, text=True, check=False, env=env)
+    if proc.returncode == 0:
+        return True
+    if proc.returncode == 128 and GIT_ABSENT.match(proc.stderr.strip()):
+        return False
+    raise WatchRefused(f"{' '.join(cmd)}: exit {proc.returncode}: {proc.stderr.strip()}")
+
+
+def git_bytes(cmd: list[str], repo_dir: Path, environ: Environ, stdin: bytes = b"") -> bytes:
+    """A git command's output as bytes; a failed one stops the watch"""
+    proc = subprocess.run(cmd, cwd=repo_dir, input=stdin, capture_output=True, check=False, env=dict(environ))
+    if proc.returncode != 0:
+        said = proc.stderr.decode("utf-8", errors="replace").strip()
+        raise WatchRefused(f"{shlex.join(cmd)}: {said}")
+    return proc.stdout
+
+
+def branch_specs(repo_dir: Path, branch: str, environ: Environ, named: Callable[[str], bool]) -> list[tuple[str, str]]:
+    """Each spec at origin/<branch>, the fetched branch and never the working tree, with its
+    text: the plain files of docs/specs/ whose name is a spec's (named), in one git ls-tree and one git
+    cat-file --batch. No folder, no spec; a ref git can't resolve, or any other git failure, stops the
+    watch"""
+    listed = git_bytes(["git", "ls-tree", "-z", f"origin/{branch}", "--", f"{SPECS_FOLDER}/"], repo_dir, environ)
+    blobs: list[tuple[str, str]] = []
+    for entry in listed.decode("utf-8").split("\0"):
+        if not entry:
+            continue
+        meta, _, path = entry.partition("\t")
+        mode, kind, sha = meta.split(" ")
+        if kind == "blob" and int(mode, 8) != SYMLINK_MODE and named(path.rpartition("/")[2]):
+            blobs.append((path, sha))
+    if not blobs:
+        return []
+    asked = "".join(f"{sha}\n" for _, sha in blobs).encode()
+    out = git_bytes(["git", "cat-file", "--batch"], repo_dir, environ, asked)
+    found: list[tuple[str, str]] = []
+    at = 0
+    for path, sha in blobs:
+        end = out.index(b"\n", at)
+        header = out[at:end].decode("utf-8").split(" ")
+        if len(header) != 3 or header[0] != sha or header[1] != "blob":
+            raise WatchRefused(f"git cat-file --batch printed {out[at:end][:200]!r} for {path}")
+        size = int(header[2])
+        found.append((path, out[end + 1 : end + 1 + size].decode("utf-8")))
+        at = end + 1 + size + 1  # the blob ends with a newline of git's own
+    return found
+
+
+def adding_commit(repo_dir: Path, branch: str, path: str, environ: Environ) -> str | None:
+    """The newest commit of origin/<branch> that added path, None when none did. A shallow
+    clone is refused: its boundary commit reads as adding every file, so the pull request read would be
+    the wrong one"""
+    asked = ["git", "rev-parse", "--is-shallow-repository"]
+    if git_bytes(asked, repo_dir, environ).decode("utf-8").strip() == "true":
+        raise WatchRefused(
+            f"{repo_dir} is a shallow clone, so the pull request that added {path} can't be"
+            f" read: run `git -C {repo_dir} fetch --unshallow origin` first (spec 053)"
+        )
+    cmd = ["git", "log", "-n", "1", "--diff-filter=A", "--format=%H", f"origin/{branch}", "--", path]
+    return git_bytes(cmd, repo_dir, environ).decode("utf-8").strip() or None

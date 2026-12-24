@@ -15,7 +15,7 @@ import pytest
 
 from shipmill.state import triage as triage_state
 
-from . import questions, threads, verdicts
+from . import questions, threads, verdicts, watch_out
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
@@ -47,7 +47,7 @@ def ts() -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
-    return load("agent_marker_watch_state", SKILLS / "github-ship-watch" / "scripts" / "watch_state.py")
+    return watch_out
 
 
 def marked(body: str) -> str:

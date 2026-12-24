@@ -165,7 +165,7 @@ Writes to an item:
 | `model.LinkedPull` | one pull request an issue's timeline links: `number`, `state: PullState`, `link`, `spec`, `author`, `draft`, `labels`, `merged_at`, `closed_at` (#2920) | `item_cache`, `item_facts` | `item_cache`, `item_facts` |
 | `item_rules.Pulls` | what the state rule reads of an issue's pull requests: `linked`, `reverts`, `specs`, `drafts`, `own_drafts`, `merged` (#2920) | `item_rules` | `state/triage` |
 | `start.OpenPull` | an open pull request as the start clauses read it: `number`, head `branch`, `fork`, `asked` | `ops/item_answer`, `walk` | `ops/item_answer`, `walk` |
-| `domain/gate/watch_landing.Queued` | a pull request carrying the land window's queued label: `number`, `title`, `since` | `forge/watch_reads` | `state/watch` |
+| `domain/gate/watch_landing.Queued` | a pull request carrying the land window's queued label: `number`, `title`, `since` | `forge/watch_reads` | `commands/state_watch` |
 | `domain.measures.weekly.Rework` | one agent pull request's review `rounds`, `fixes`, `created`, `first_verdict` | `script metrics` | `script metrics` |
 | `scripts/retro.PullItems` | a pull request's reviews, review comments and conversation, as GraphQL nodes | `scripts/retro` | `scripts/retro` |
 
@@ -250,7 +250,7 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 
 | Declaration | Carries | Written by | Read by |
 |---|---|---|---|
-| `domain/gate/gate_records.Hand` | `session`, `at`, `head`, `idle`, `ended`, `errors`, `until`, `waits: ItemRef`, `wake` | `gate_files`, `walk` | `walk`, `gate`, `ops/item_answer`, `state/watch` |
+| `domain/gate/gate_records.Hand` | `session`, `at`, `head`, `idle`, `ended`, `errors`, `until`, `waits: ItemRef`, `wake` | `gate_files`, `walk` | `walk`, `gate`, `ops/item_answer`, `commands/state_watch` |
 | `walk.Handed` | `handed.json`: hands by key | `gate`, `walk` | `gate` |
 | `domain/gate/gate_records.End` | how a handed session ended: `ok`, `limit`, `auth`, `error`, ... (spec 089) | `walk`, `claude_pause` | `claude_pause`, `gate`, `history`, `host_pause` |
 | `domain/gate/gate_records.Ready` | when a handed subject became ready, and the read that says so (spec 136) | `history` | `history` |
@@ -619,10 +619,10 @@ forms disagree on the type, not on a session's id.
 | `holds` | `github-ship-watch/fleet.Item.holds` | a count of items waiting on it, the opposite direction of `chains.Item.holds` |
 | `Handed` | `model.Handed` | an issue handed to its assignees (spec 017): `people`, `at`; not `walk.Handed` (`handed.json`) |
 | `State` | `gate.LimitReport` | what a limit end's report writes through; its `state` is the gate's state folder |
-| `State` | `state/watch.Status` | a deployment's status, beside `github.DeploymentStatus` |
-| `State` | `state/watch.BaseReading`, `scripts/base_red.Reading`, `scripts/base_red.Verdict` | the default branch's check reading (BASE_RED) and a check's newest run on one commit, not an item's state |
+| `State` | `domain/gate/watch_operate.Status` | a deployment's status, beside `github.DeploymentStatus` |
+| `State` | `domain/gate/watch_tiers.BaseReading`, `scripts/base_red.Reading`, `scripts/base_red.Verdict` | the default branch's check reading (BASE_RED) and a check's newest run on one commit, not an item's state |
 | `State` | `state/setup.Row` | a setup check's row: `state`, `detail`, `warning` |
-| `Wait` | `state/watch.PypiWait` | the pinned shipmill isn't on PyPI yet (#597), like `land.Waiting` |
+| `Wait` | `commands/state_watch.PypiWait` | the pinned shipmill isn't on PyPI yet (#597), like `land.Waiting` |
 | `Step` | `scripts/fleet.RepoError` | a fleet repo whose read failed, and the `step` that failed |
 | Number-shaped | `scripts/specs.Spec`, `scripts/specs.Criterion` | a spec file and one of its criteria (`S-NNN-n`) |
 | Item-shaped | `pool.Record` | the pool review's record issue as read, shipmill's own store, not an item's facts |
@@ -966,7 +966,7 @@ from the package; #2645 moves the state scripts' logic into the package:
 | `github-ship-watch/precheck.py` | Reconciler | the tick's conditional reads that tell whether anything moved (spec 103); its logic is `src/shipmill/scripts/precheck.py` since spec 148, the script a guard and a shim |
 | `github-ship-watch/retro.py` | Adapter | a report: the weekly retro's gather, findings, proposal and dedupe, the script a guard running `shipmill script retro`. Since spec 169 its gather is `commands/script_retro_gather.py`, over `domain/measures/decision_tally.py`, `domain/measures/goal_work.py`, `domain/measures/review_tally.py`, `policy/goal_report.py` and `forge/retro_reads.py`, and `goals report` runs the same read; its findings, proposal and dedupe are `commands/script_retro_findings.py`, `commands/script_retro_proposal.py` and `commands/script_retro_dedupe.py`, over their helper package `commands/_script_retro/` (`review_findings.py`, `proposals.py`, `proposal_titles.py`), `domain/marks/rule_proposal.py` (the `rule-proposal` pair's reader, which `pool_marks.py` imports back) and `forge/finding_reads.py`. `src/shipmill/scripts/retro.py` keeps import lines alone for `pr_gate.py` and the others until 4.2 |
 | `github-ship-watch/trends.py` | Adapter | a report: CI and review drift (spec 078); it runs `script trends`, `commands/script_trends.py` since spec 169, over `domain/measures/drift.py` and `forge/run_reads.py` |
-| `github-ship-watch/watch_state.py` | Model | what a repo's pipeline still owes, as rows the gate reads; #2645; its logic is `src/shipmill/state/watch.py` since spec 148, the script a guard and a shim |
+| `github-ship-watch/watch_state.py` | Model | what a repo's pipeline still owes, as rows the gate reads; #2645; its logic is `commands/state_watch.py` since spec 169, the script a guard and a shim |
 | `product-intake/intake_state.py` | Model | the state of feedback, opportunities, goals, plans and projects; #2645; its command is `src/shipmill/commands/state_intake.py`, its rules `domain/` `intake_marks`, `intake_text`, `intake_answers`, `intake_rows`, `plan_answers`, `plan_rows`, `project_rows` and `goal_state_rows`, and its reads `forge/` `intake_queries`, `intake_runs`, `intake_reads`, `plan_reads`, `plan_filing`, `project_reads`, `product_counts`, `product_gh`, `intake_ahead` and `goal_reads` since spec 169; `src/shipmill/state/intake.py` keeps the names and the JSON lines the old readers take; the script runs the command |
 | `product-intake/plans.py` | Model | a goal plan's grammar and its items (spec 028); it runs `script plans`, whose grammar is `domain/items/goal_plan.py` and reads `forge/goal_plan.py` since spec 169 |
 | `shipmill-setup/setup_state.py` | Adapter | setup: what a repo still needs, and the fixes that need no decision; its logic is `src/shipmill/state/setup.py` since spec 148, the script a guard and a shim |

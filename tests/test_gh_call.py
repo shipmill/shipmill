@@ -1,7 +1,6 @@
 """#2117: every shipmill script runs gh through one module, gh_call.py, which runs a read that
 failed on a transient error once more (spec 011, S-011-11)"""
 
-import importlib.util
 import json
 import os
 import re
@@ -15,7 +14,7 @@ import pytest
 
 from shipmill import commands, status
 from shipmill import gh_call as bridge
-from shipmill.commands import entry
+from shipmill.commands import entry, state_watch
 from shipmill.github import GhCli, Missing
 from shipmill.scripts import failed_tests
 from shipmill.scripts import gh_call as gc_module
@@ -272,12 +271,8 @@ def test_2117_no_skill_script_runs_gh_but_through_gh_call() -> None:
 
 
 def test_2117_watch_status_and_every_script_share_one_module(gc: ModuleType) -> None:
-    spec = importlib.util.spec_from_file_location("gh_call_watch", SKILLS / "github-ship-watch/scripts/watch_state.py")
-    assert spec is not None and spec.loader is not None
-    watch = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = watch
-    spec.loader.exec_module(watch)
-    assert watch.gh_call is gc and watch.gh_read is gc.gh_read
+    watch = state_watch
+    assert vars(watch)["gh_call"] is gc
     for old in ("GH_TRANSIENT", "GH_CLIENT_ERROR", "GH_PAUSE", "GH_RERUN", "transient", "retried"):
         assert not hasattr(watch, old), old
     assert not hasattr(status, "GH_TRANSIENT") and vars(status)["gh_call"] is bridge

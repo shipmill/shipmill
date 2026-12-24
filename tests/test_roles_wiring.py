@@ -33,6 +33,7 @@ from shipmill.roles import resolve
 from shipmill.state import triage as triage_state
 from shipmill.status import TEAM, Issue, parse_issues, read_issues, report
 
+from . import watch_out
 from .test_gate import DAY, ISSUES, NO_PRUNE, NOW, QUIET_ROWS, FakeClaude, bg
 from .test_gate import checkout as checkout  # the fixture
 from .test_status_picture import URL, Fake, facts, lines, repo_with_release
@@ -66,7 +67,7 @@ def load(name: str, path: Path) -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
-    return load("watch_state_roles_wiring", WATCH)
+    return watch_out
 
 
 @pytest.fixture(scope="module")
@@ -179,22 +180,26 @@ def test_s036_5_the_session_prompt_carries_the_role_line_in_both_modes() -> None
 # -- S-036-5: watch_state.py ---------------------------------------------------------------
 
 
-def test_s036_5_watch_state_passes_its_role_flags_to_triage_state(ws: ModuleType) -> None:
-    args = ws.arguments().parse_args(["o/r", "--role", "maintainer=amy", "--role", "legal=@acme/legal"])
-    assert args.role == ["maintainer=amy", "legal=@acme/legal"]
-    command = ws.triage_command("o/r", "x[bot]", True, None, args.role)
-    assert command[-4:] == ["--role", "maintainer=amy", "--role", "legal=@acme/legal"]
-    assert "--role" not in ws.triage_command("o/r")  # no flags, as an older gate passes
+def test_s036_5_the_watch_has_triage_read_by_its_role_flags(ws: ModuleType) -> None:
+    parser = ws.arguments()
+    words = ["o/r", "--role", "maintainer=amy", "--role", "legal=@acme/legal"]
+    w = watch_out.watch(role=ws.asked_of(parser, parser.parse_args(words)).role)
+    asked = ws.triage_asked(w)
+    assert asked.roles == ("maintainer=amy", "legal=@acme/legal")
+    assert asked.setup.roles == w.asked.roles and asked.maintainers == {"amy"}
+    assert ws.triage_asked(watch_out.watch()).roles == ()  # no flags, as an older gate passes
 
 
 @pytest.mark.parametrize("flags", [["--role", "infra=ann"], ["--role", "maintainer="], ["--role", "Bad=ann"]])
 def test_s036_5_watch_state_refuses_role_flags_triage_state_would_refuse(flags: list[str], tmp_path: Path) -> None:
-    proc = subprocess.run(
-        [sys.executable, str(WATCH), "o/r", *flags],
-        capture_output=True,
-        text=True,
-        check=False,
-        env={"XDG_STATE_HOME": str(tmp_path / "host-state"), "PATH": ""},
+    proc = watch_out.watched(
+        subprocess.run(
+            [sys.executable, str(WATCH), "o/r", *flags],
+            capture_output=True,
+            text=True,
+            check=False,
+            env={"XDG_STATE_HOME": str(tmp_path / "host-state"), "PATH": ""},
+        )
     )
     assert proc.returncode == 2
     assert "--role" in proc.stderr and proc.stdout == ""
@@ -267,23 +272,6 @@ def test_s036_13_the_watch_lists_a_with_person_items_teams(ws: ModuleType) -> No
         "ISSUES_OPEN",
         "WITH_PERSON #7 (@ann @acme/legal) #9 (@acme/legal @acme/ops) #5 (@cy)",
     )
-
-
-@pytest.mark.parametrize(
-    "extra",
-    [
-        {"assignees": [], "teams": []},
-        {"assignees": [], "teams": ["acme/legal"]},
-        {"assignees": ["ann"], "teams": "@acme/legal"},
-        {"assignees": [], "teams": ["@acme/legal x"]},
-        {"teams": ["@acme/legal"]},
-    ],
-)
-def test_s036_13_a_with_person_line_without_anyone_valid_is_refused(ws: ModuleType, extra: dict[str, object]) -> None:
-    with pytest.raises(ws.Refused, match="WITH_PERSON line without its assignees or teams"):
-        ws.intake("o/r", 0, line(7, "WITH_PERSON", **extra), [], no_comments)
-    with pytest.raises(ReleaseError, match="WITH_PERSON line without its assignees or teams"):
-        parse_issues(line(7, "WITH_PERSON", **extra) + "\n")
 
 
 def test_s036_13_status_lists_assign_due_to_triage() -> None:

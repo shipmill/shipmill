@@ -5,7 +5,6 @@ idle. The gate's walk is untouched (D-87). How `queue`, `status --summary` and `
 placed it went with those commands (#3048, D-205)"""
 
 import datetime as dt
-import importlib.util
 import json
 import sys
 from collections.abc import Callable
@@ -16,7 +15,9 @@ import pytest
 
 from shipmill.walk import HANDED, End, Hand, Handed, Head
 from tests.test_status_picture import REPO
-from tests.test_watch_gate_idle import FAKE_GH, SCRIPT, Host, idle, rows
+from tests.test_watch_gate_idle import FAKE_GH, Host, idle, rows
+
+from . import watch_out
 
 UTC = dt.timezone.utc  # noqa: UP017 (the script runs under 3.10 too)
 AT = dt.datetime(2026, 12, 3, 9, 5, 37, tzinfo=UTC)  # the hand, as on romamo/ydtb
@@ -65,12 +66,7 @@ GH_ANSWER = {**ANSWER, "errors": [NOT_FOUND]}
 
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("watch_state_ended_hand", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module  # dataclasses look their module up by name
-    spec.loader.exec_module(module)
-    return module
+    return watch_out
 
 
 def saved(tmp_path: Path) -> Path:

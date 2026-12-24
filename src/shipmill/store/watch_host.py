@@ -1,7 +1,7 @@
 """Spec 169 slice 19 (S-169-30): what the watch reads of this host: the gate's launchd jobs and log, the
 hands and the last launch its state folder keeps, the pauses its gates share and the credential they are
-named by, the person's shipmill on PATH, and the user skills. Lifted from `state/watch.py`, which imports
-each name back; `domain.gate.watch_host`, `domain.gate.watch_waits` and `domain.gate.watch_plugin` make the rows.
+named by, the person's shipmill on PATH, and the user skills. Lifted from `state/watch.py`;
+`domain.gate.watch_host`, `domain.gate.watch_waits` and `domain.gate.watch_plugin` make the rows.
 """
 
 import hashlib

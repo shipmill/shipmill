@@ -46,6 +46,8 @@ from shipmill.triage_states import states as table
 from tests import questions, test_app, threads
 from tests.triage_out import answering
 
+from . import watch_out
+
 REPO = "acme/web"
 NOW = dt.datetime(2026, 10, 7, 12, 0, tzinfo=dt.UTC)
 SHA = "a" * 40
@@ -271,11 +273,12 @@ class Fake:
     def __call__(self, cmd: list[str]) -> subprocess.CompletedProcess[str]:
         self.seen.append(cmd)
         if cmd[1].endswith("watch_state.py") and "--host" in cmd:  # #745: the picture's host sections, read alone
-            return subprocess.CompletedProcess(cmd, 0, "", "")
+            return watch_out.answering(subprocess.CompletedProcess(cmd, 0, "", ""))
         if cmd[1].endswith("watch_state.py"):
             rows = [{"state": "BOT_FAILED", "subject": REPO, "detail": "failed", "agent": True}, VERSION_JSON]
             out = "".join(json.dumps(r) + "\n" for r in rows) if "--json" in cmd else "BOT_FAILED table\n"
-            return subprocess.CompletedProcess(cmd, self.code, out, "")
+            done = subprocess.CompletedProcess(cmd, self.code, out, "")
+            return watch_out.answering(done) if "--json" in cmd else done
         if cmd[1].endswith("triage_state.py"):
             line = '{"number": 4, "state": "NEW", "title": "t", "note": ""}\n'
             return answering(subprocess.CompletedProcess(cmd, 0, line, ""))
@@ -395,7 +398,8 @@ class Asked(Fake):
         if cmd[1].endswith("watch_state.py"):
             row = {"state": self.state(cmd), "subject": test_app.REPO, "detail": "#6", "agent": False}
             out = json.dumps(row) + "\n" if "--json" in cmd else f"{row['state']} {test_app.REPO} #6\n"
-            return subprocess.CompletedProcess(cmd, 1, out, "")
+            done = subprocess.CompletedProcess(cmd, 1, out, "")
+            return watch_out.answering(done) if "--json" in cmd else done
         if cmd[1].endswith("triage_state.py"):
             out = json.dumps({"number": 6, "state": self.state(cmd), "title": "t", "note": ""}) + "\n"
             return answering(subprocess.CompletedProcess(cmd, 1, out, ""))

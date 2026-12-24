@@ -15,16 +15,24 @@ from typing import Any
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.watch_expedite import SUB_ISSUES_FIRST, ByPerson, Opportunity, opportunity
-from shipmill.domain.gate.watch_facts import Issue, Run, Tag, WatchRefused, parse_time
+from shipmill.domain.gate.watch_facts import PR_FIELDS, Issue, Run, Tag, WatchRefused, by_bot, parse_time, trusted_row
 from shipmill.domain.gate.watch_landing import Queued
 from shipmill.domain.gate.watch_operate import POSTMORTEMS, ActiveRun, Deployment, Job, Status
+from shipmill.domain.gate.watch_plans import title_key
 from shipmill.domain.gate.watch_questions import DIRECTION_BRANCH, UPGRADE_BRANCH, declined
 from shipmill.domain.gate.watch_release import MARKETPLACE_FILE, marketplace_release
 from shipmill.domain.gate.watch_tiers import UNFINISHED
 from shipmill.domain.gate.watch_waits import Subject, moment_of
 from shipmill.domain.grammar import JOBS_UNREADABLE, NO_INTEGRATION_ACCESS, SUBJECT_ALIAS, VERSION_TAG, WORK_BRANCH
 from shipmill.domain.items import label_registry
+from shipmill.domain.items.item_rules import DECIDED_LABEL, Comment, comment_tuples
+from shipmill.domain.items.item_text import GHOST, Ref, trusted
+from shipmill.domain.items.item_text import login as login_of
+from shipmill.domain.items.triage_text import workflow_upgrade
 from shipmill.forge.gh_call import GH_FIELDS
+from shipmill.forge.item_facts import PULL_DEPENDS, complete_thread, pull_depends
+from shipmill.forge.triage_queries import states_query
+from shipmill.forge.triage_reads import VETO_WINDOW, gh_thread_read, read_states
 
 type Read = Callable[[list[str]], str]
 """A command's output"""
@@ -386,6 +394,10 @@ def fetch_active(read: Read, repo: str) -> list[ActiveRun]:
 SYMLINK_MODE = 0o120000  # a tree entry's git mode for a symlink, whose blob text is its target, not the file
 
 
+class TooMany(WatchRefused):
+    """More open issues than one list holds, so a walk over them would leave some out"""
+
+
 class NoBranch(ShipmillError):
     """The branch a read names isn't on GitHub"""
 
@@ -565,3 +577,214 @@ def subject_of(repo: str, number: int, item: object) -> Subject:
     if status is not None and (not isinstance(status, dict) or not isinstance(status.get("state"), str)):
         raise WatchRefused(f"{where}, not a check rollup state")
     return Subject(updated, head, None if status is None else status["state"])
+
+
+# -- comments, pull requests and starts (spec 169, slice 19, part 2) --------------------------
+
+COMMENTS_LAST = 100  # comments a batched read takes of each item; one with more is read whole
+# every page of an item's comments through REST, one JSON array a line: its login, association, text,
+# databaseId, createdAt, updatedAt (a REST comment's edit time, which a reading binds to) and author type
+REST_COMMENT = (
+    '.[] | [(.user.login // "ghost"), (.author_association // "NONE"), (.body // ""), .id, .created_at, '
+    '.updated_at, (.user.type // "User")] | @json'
+)
+DIRECTION_SEARCH = 'in:title "Direction:"'  # spec 110's proposals, which the retro's step 4 opens
+
+
+def graphql(read: Read, repo: str, parts: str) -> dict[str, Any]:
+    """The repository node one query of parts reads"""
+    owner, _, name = repo.partition("/")
+    query = f"query($owner: String!, $name: String!) {{ repository(owner: $owner, name: $name) {{ {parts} }} }}"
+    cmd = ["gh", "api", "graphql", "-f", f"query={query}", "-f", f"owner={owner}", "-f", f"name={name}"]
+    found: dict[str, Any] = json.loads(read(cmd))["data"]["repository"]
+    return found
+
+
+def rest_comments(out: str, bot_login: str | None) -> list[Comment]:
+    """REST_COMMENT's lines as comments, oldest first, each with the reading bound to it
+    (comment_tuples over them as GraphQL's nodes; a comment updated since it was posted reads as
+    edited then); a line that is no comment raises ValueError"""
+    nodes = []
+    for line in out.splitlines():
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            raise ValueError("gh's answer isn't JSON") from None
+        if not isinstance(row, list) or len(row) != 7:
+            raise ValueError(f"gh printed {line[:80]!r}, not a comment")
+        name, association, body, number, created, updated, kind = row
+        texts = (name, association, body, created, updated, kind)
+        if not all(isinstance(t, str) for t in texts) or type(number) is not int:
+            raise ValueError(f"gh printed {line[:80]!r}, not a comment")
+        author = None if name == GHOST else {"login": name.removesuffix("[bot]"), "__typename": kind}
+        nodes.append(
+            {
+                "author": author,
+                "authorAssociation": association,
+                "body": body,
+                "databaseId": number,
+                "createdAt": created,
+                "lastEditedAt": None if updated == created else updated,
+            }
+        )
+    return comment_tuples({"comments": {"nodes": nodes}}, bot_login)
+
+
+def pr_comments(read: Read, repo: str, number: int, bot_login: str | None) -> list[Comment]:
+    """A pull request's conversation comments, every page, through the REST API (a Bot's
+    login carries "[bot]" there, as --bot-login does), each with its time and the reading bound
+    to it (item_rules.comment_tuples)"""
+    out = read(["gh", "api", "--paginate", f"repos/{repo}/issues/{number}/comments", "--jq", REST_COMMENT])
+    try:
+        return rest_comments(out, bot_login)
+    except ValueError as error:
+        raise WatchRefused(f"{repo}#{number}'s comments can't be read: {error}") from None
+
+
+def batched_comments(read: Read, repo: str, numbers: Sequence[int], bot_login: str | None) -> dict[int, list[Comment]]:
+    """Each issue's or pull request's conversation comments, oldest first, in one GraphQL
+    query per COMMENTS_CHUNK items (spec 046): the last COMMENTS_LAST of each, and one with
+    more read whole with pr_comments. No query without a number"""
+    wanted = sorted(set(numbers))
+    found: dict[int, list[Comment]] = {}
+    for start in range(0, len(wanted), COMMENTS_CHUNK):
+        found.update(comments_chunk(read, repo, wanted[start : start + COMMENTS_CHUNK], bot_login))
+    return found
+
+
+def comments_chunk(read: Read, repo: str, wanted: list[int], bot_login: str | None) -> dict[int, list[Comment]]:
+    """batched_comments' one query, for at most COMMENTS_CHUNK items"""
+    nodes = "nodes { author { __typename login } authorAssociation body createdAt databaseId lastEditedAt }"
+    fields = f"comments(last: {COMMENTS_LAST}) {{ pageInfo {{ hasPreviousPage }} {nodes} }}"
+    parts = " ".join(
+        f"n{n}: issueOrPullRequest(number: {n}) {{ ... on Issue {{ {fields} }} ... on PullRequest {{ {fields} }} }}"
+        for n in wanted
+    )
+    items = graphql(read, repo, parts)
+    found: dict[int, list[Comment]] = {}
+    for n in wanted:
+        item = items[f"n{n}"]
+        if item is None:
+            raise WatchRefused(f"{repo}#{n} is neither an issue nor a pull request")
+        comments = item["comments"]
+        if comments["pageInfo"]["hasPreviousPage"]:
+            found[n] = pr_comments(read, repo, n, bot_login)
+            continue
+        read_nodes = [{**c, "body": c["body"] or ""} for c in comments["nodes"]]
+        found[n] = comment_tuples({"comments": {"nodes": read_nodes}}, bot_login)
+    return found
+
+
+def listed_prs(read: Read, repo: str, bot_login: str | None, trusted_only: bool) -> list[dict[str, Any]]:
+    """The open pull requests as gh pr list prints PR_FIELDS, each with what it depends on as
+    --known holds it (S-160-23): its reading's depends= and its waits-on pairs, with trusted_only
+    a trusted author's pair alone, read by triage's pull_depends from one GraphQL query per
+    COMMENTS_CHUNK of them, as owner/repo#N; no query without one"""
+    prs: list[dict[str, Any]] = json.loads(read(["gh", "pr", "list", "-R", repo, "--json", PR_FIELDS, "-L", "100"]))
+    owner, _, name = repo.partition("/")
+    wanted = sorted({int(pr["number"]) for pr in prs})
+    depends: dict[int, list[str]] = {}
+    for start in range(0, len(wanted), COMMENTS_CHUNK):
+        chunk = wanted[start : start + COMMENTS_CHUNK]
+        nodes = graphql(read, repo, " ".join(f"n{n}: pullRequest(number: {n}) {{ {PULL_DEPENDS} }}" for n in chunk))
+        for n in chunk:
+            node = nodes[f"n{n}"]
+            if node is None:
+                raise WatchRefused(f"{repo}#{n} is no pull request GitHub's GraphQL reads")
+            complete_thread(node, (owner, name), gh_thread_read(read))  # #2960: its older comments
+            depends[n] = [f"{o}/{r}#{k}" for o, r, k in pull_depends(node, (owner, name), bot_login, trusted_only)]
+    return [{**pr, "depends": depends[int(pr["number"])]} for pr in prs]
+
+
+def decided_prs_command(repo: str, now: dt.datetime) -> list[str]:
+    """gh's list of the closed and merged pull requests labelled decided and updated in the triage read's
+    veto window (a veto comment updates one): gh's closed state lists merged ones too"""
+    since = (now - VETO_WINDOW).astimezone(dt.UTC).strftime("%Y-%m-%d")
+    cmd = ["gh", "pr", "list", "-R", repo, "--state", "closed", "--label", DECIDED_LABEL]
+    return [*cmd, "--search", f"updated:>={since}", "--json", "number,isCrossRepository", "-L", str(ISSUE_LIMIT)]
+
+
+def decided_prs(read: Read, repo: str, now: dt.datetime) -> list[dict[str, Any]]:
+    """The pull requests decided_prs_command lists; as many as its limit is refused"""
+    found: list[dict[str, Any]] = json.loads(read(decided_prs_command(repo, now)))
+    if len(found) >= ISSUE_LIMIT:
+        raise WatchRefused(f"{repo} has {ISSUE_LIMIT}+ closed pull requests labelled {DECIDED_LABEL}")
+    return found
+
+
+def held_on_states(answer: Answer, refs: set[Ref]) -> dict[Ref, str]:
+    """Each held-on item's state, as the triage read reads it: UNKNOWN for one GitHub gives no node for, as
+    for each of them after a failed query, so a rule reads it as still open"""
+    if not refs:
+        return {}
+    ordered = sorted(refs)
+    said = answer(["gh", "api", "graphql", "-f", f"query={states_query(ordered, frozenset())}"]).stdout
+    return read_states(json.loads(said or "{}").get("data") or {}, ordered)[0]
+
+
+def proposed_titles(read: Read, repo: str, bot_login: str | None) -> frozenset[str]:
+    """S-110-7: the titles (title_key's) of the Direction issues that count as proposed, from
+    one search of the repo's issues titled Direction:, open or closed: an open one, or one
+    closed as not planned (a decline, D-10), as `script retro dedupe` reads DUPLICATE and DECLINED,
+    opened by an OWNER, MEMBER, or COLLABORATOR or by the --bot-login (D-16). One by anyone
+    else, or closed as completed, counts for nothing"""
+    query = f"repo:{repo} is:issue {DIRECTION_SEARCH}"
+    jq = ".items[] | {title, state, state_reason, author_association, login: .user.login}"
+    cmd = ["gh", "api", "-X", "GET", "search/issues", "-f", f"q={query}", "-f", "per_page=100", "--paginate"]
+    found: set[str] = set()
+    for line in read([*cmd, "--jq", jq]).splitlines():
+        try:
+            issue = json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise WatchRefused(f"gh api search/issues printed {line[:200]!r}, not JSON: {exc}") from None
+        if not isinstance(issue, dict) or not isinstance(issue.get("title"), str):
+            raise WatchRefused(f"gh api search/issues printed {line[:200]!r}, not an issue")
+        login = issue.get("login")
+        ours = by_bot(login if isinstance(login, str) else None, bot_login)
+        if not (ours or trusted_row(issue.get("author_association"), login)):
+            continue
+        if issue.get("state") == "open" or issue.get("state_reason") == "not_planned":
+            found.add(title_key(issue["title"]))
+    return frozenset(found)
+
+
+def upgrade_untrusted(read: Read, repo: str, numbers: Sequence[int], bot_login: str | None) -> frozenset[int]:
+    """#2494: the upgrade issues among numbers whose opener --trusted-only doesn't trust, by the triage
+    read's own rule (an OWNER, MEMBER, or COLLABORATOR, the --bot-login, or the release workflow's
+    upgrade issue, D-30), from one GraphQL read of their openers, so the sweep makes no triage read to
+    learn it. No query without a number"""
+    wanted = sorted(set(numbers))
+    if not wanted:
+        return frozenset()
+    fields = "authorAssociation author { __typename login } body labels(first: 100) { nodes { name } }"
+    issues = graphql(read, repo, " ".join(f"n{n}: issue(number: {n}) {{ {fields} }}" for n in wanted))
+    found = set()
+    for n in wanted:
+        issue = issues[f"n{n}"]
+        if issue is None:
+            raise WatchRefused(f"{repo}#{n} is no issue")
+        opener, association = login_of(issue.get("author")), str(issue.get("authorAssociation") or "NONE")
+        if not trusted(opener, association, bot_login) and not workflow_upgrade(issue):
+            found.add(n)
+    return frozenset(found)
+
+
+def open_starts(read: Read, repo: str) -> list[str]:
+    """Tier 4's chain starts (spec 086): the repo's open issues, as owner/repo#N, from one gh
+    issue list of their numbers; tier 4's triage read holds only the items asked or decided"""
+    cmd = ["gh", "issue", "list", "-R", repo, "--state", "open", "-L", str(ISSUE_LIMIT), "--json", "number"]
+    found = json.loads(read(cmd))
+    if len(found) >= ISSUE_LIMIT:
+        raise TooMany(f"{repo} has {ISSUE_LIMIT}+ open issues")
+    return [f"{repo}#{n}" for n in sorted({int(i["number"]) for i in found})]
+
+
+def adding_pulls(read: Read, repo: str, sha: str) -> list[int]:
+    """The merged pull requests GitHub associates with the commit that added a spec: one REST
+    read, made only for an approved spec nobody split whose file no open issue links"""
+    found = json.loads(read(["gh", "api", f"repos/{repo}/commits/{sha}/pulls"]))
+    if not isinstance(found, list) or not all(isinstance(p, dict) and isinstance(p.get("number"), int) for p in found):
+        raise WatchRefused(f"gh api repos/{repo}/commits/{sha}/pulls printed no list of pull requests")
+    return sorted(int(p["number"]) for p in found if p.get("merged_at"))

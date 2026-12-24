@@ -35,7 +35,7 @@ LEFT_FOR_S148_10 = {
     "cli.py": {"intake_state.py"},  # the command shape a test's runner stands in for
     "factory.py": {"watch_state.py"},
     "gate.py": {"watch_state.py"},
-    "state/watch.py": {"intake_state.py", "triage_state.py", "upstream_state.py"},
+    "commands/state_watch.py": {"upstream_state.py"},  # named in a row's fix
     "status.py": {"triage_state.py"},
 }
 
@@ -50,6 +50,7 @@ COMMANDED = {Path("github-ship-watch", "scripts", f"{name}.py") for name in ("me
 COMMANDED |= {Path("product-intake", "scripts", "plans.py"), Path("github-pr-triage", "scripts", "shipped.py")}
 COMMANDED |= {Path("github-issue-triage", "scripts", f"{name}_state.py") for name in ("triage", "upstream")}
 COMMANDED |= {Path("product-intake", "scripts", "intake_state.py")}
+COMMANDED |= {Path("github-ship-watch", "scripts", "watch_state.py")}
 """The scripts of commands that moved to shipmill.commands (spec 169), which run the command"""
 
 
@@ -113,7 +114,6 @@ def test_s148_9_fleet_runs_each_child_as_its_package_command() -> None:
     entry = fleet.Entry("o/r", "sev")
     assert fleet.watch_command(entry, Path("/c"))[:7] == list(child(STATE, "watch"))
     assert fleet.impact_command([entry], None)[:8] == [*child(SCRIPT, "chains"), "impact"]
-    assert fleet.WS is importlib.import_module("shipmill.state.watch")
     assert fleet.PG is pr_gate
 
 
@@ -152,7 +152,7 @@ def by_path(name: str, script: Path) -> ModuleType:
 def test_s148_9_fleet_loaded_by_its_path_gets_the_package_modules_names() -> None:
     loaded = by_path("shipmill_test_fleet_by_path", FLEET)
     names = [n for n in vars(fleet) if not (n.startswith("__") and n.endswith("__"))]
-    assert {"main", "load", "queue", "report", "WS", "PG"} <= set(names)
+    assert {"main", "load", "queue", "report", "PG"} <= set(names)
     for name in names:
         assert getattr(loaded, name) is getattr(fleet, name), name
     assert loaded.__doc__ == fleet.__doc__

@@ -11,14 +11,15 @@ from shipmill.domain.items import intake_rows, plan_rows
 from shipmill.gate import Action, decide, parse_findings
 from shipmill.state import intake as intake_module
 
+from . import watch_out
 from .test_intake_plan_hold import Held
 from .test_intake_plans import GOALS, open_plan, owner
-from .test_watch_plans import BOT, NOW, WATCH_STATE, intake_lines, load, plan_row
+from .test_watch_plans import BOT, NOW, intake_lines, plan_row
 
 
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
-    return load(WATCH_STATE, "watch_state_plan_hold")
+    return watch_out
 
 
 @pytest.fixture(scope="module")
@@ -42,7 +43,7 @@ def test_s098_15_the_plans_row_lists_plan_hold_met_as_an_action(ws: ModuleType, 
     assert row.fix == "/shipmill:product-intake o/r" and row.json()["agent"] is True
     assert ws.plans_waiting(text, "o/r", BOT) == []  # neither waits on the maintainer yet
     assert set(ws.PLAN_ACTION) == ist.PLAN_ACTION  # the watch's actions are intake's
-    assert "PLAN_HELD" in ws.PLAN_STATES and "PLAN_HELD" not in ws.PLAN_ACTION
+    assert "PLAN_HELD" not in ws.PLAN_ACTION
 
 
 def test_s098_15_a_held_plan_alone_makes_no_plans_row(ws: ModuleType, ist: ModuleType) -> None:

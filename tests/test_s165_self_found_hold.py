@@ -19,9 +19,10 @@ import pytest
 
 from shipmill import item_marks, item_rules, model, plan_marks, start
 from shipmill.app_gh import GATE_ENV, marked_args
-from shipmill.state import triage, watch
+from shipmill.state import triage
 
 from . import questions, threads, verdicts
+from . import watch_out as watch
 from .in_process import gh_answering, triage_run
 from .test_s158_triage_facts import BOT, REPO, T0, author, issue, round_trip, said
 from .test_start import blocked_row, held_clauses, walked
@@ -502,15 +503,15 @@ def test_s165_14_a_patched_read_notices_a_plus_one_that_left_updated_at_as_it_wa
 # -- the gate passes the config's date --------------------------------------------------------------
 
 
-def test_s165_3_the_gate_passes_the_configs_date_to_its_triage_read() -> None:
-    table = {"app_id": "1", "self_found_held_since": "2026-12-12"}
-    assert watch.self_found_since(table) == SINCE
-    assert watch.self_found_since({"self_found_held_since": "2026-12-12"}) is None  # refused without app_id
-    assert watch.self_found_since({"app_id": "1"}) is None
-    assert watch.self_found_since(None) is None
-    cmd = watch.triage_command("o/r", BOT, self_found=SINCE)
-    assert cmd[cmd.index("--self-found-since") + 1] == "2026-12-12"
-    assert "--self-found-since" not in watch.triage_command("o/r", BOT)
+def test_s165_3_the_gate_passes_the_configs_date_to_its_triage_read(tmp_path: Path) -> None:
+    def since(agents: str) -> dt.date | None:
+        w = watch.configured(watch.whole(f"[agents]\n{agents}"), tmp_path)
+        found: dt.date | None = watch.triage_asked(w).setup.self_found_since
+        return found
+
+    assert since("app_id = 1\nself_found_held_since = 2026-12-12\n") == SINCE
+    assert since("app_id = 1\n") is None
+    assert watch.triage_asked(watch.watch(tmp_path)).setup.self_found_since is None  # no config
 
 
 def test_s165_3_the_rules_take_the_flag_and_items_show_the_checkouts_date(tmp_path: Path) -> None:

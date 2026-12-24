@@ -108,12 +108,6 @@ READS_FORGE_ALONE: tuple[tuple[str, str], ...] = (
         "the old names of the triage read's facts and reads, which `chains`, `pr_gate`, the watch and the old"
         " CLI take from here; removed by v2 phase 4.6, with the old tree",
     ),
-    (
-        "shipmill.state.watch",
-        "the watch reads a thread with `gh_thread_read` and takes `VETO_WINDOW`, both `forge.triage_reads`'"
-        " through `state/triage.py`; removed by spec 169 slices 17 to 19, the last of which, `state watch`,"
-        " deletes `state/watch.py`",
-    ),
 )
 """`(module, reason)`: a module outside `forge` and `store` that reads items through the forge with
 no `ItemSource`"""

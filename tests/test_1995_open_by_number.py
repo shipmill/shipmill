@@ -21,6 +21,7 @@ import pytest
 from shipmill import status
 from shipmill.state import triage as triage_state
 
+from . import watch_out
 from .triage_out import answering
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -240,9 +241,8 @@ def test_1995_a_numbered_read_that_fails_keeps_its_own_error(
 
 
 def test_1995_the_summary_and_queue_read_triage_by_number_and_the_gate_does_not() -> None:
-    ws = load(WATCH, "watch_state_1995")
-    assert ws.triage_command("o/r", by_number=True)[-1] == "--open-by-number"
-    assert "--open-by-number" not in ws.triage_command("o/r")  # the gate's walk and the full report page as before
+    ws = watch_out
+    assert not ws.triage_asked(ws.watch()).by_number  # the gate's walk and the full report page as before
     seen: list[list[str]] = []
 
     def run(cmd: list[str]) -> subprocess.CompletedProcess[str]:

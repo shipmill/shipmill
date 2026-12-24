@@ -13,9 +13,10 @@ from typing import Any
 from shipmill import item_cache, item_marks, merge_gate, model
 from shipmill.item_cache import Cache, NoReads
 from shipmill.scripts import pr_gate
-from shipmill.state import triage, watch
+from shipmill.state import triage
 
 from . import items, threads
+from . import watch_out as watch
 from .in_process import script_run
 
 READ_AT = dt.datetime(2026, 12, 15, 10, 0, tzinfo=dt.UTC)
@@ -158,7 +159,7 @@ def test_item_cache_the_triage_read_extracts_an_issues_facts(tmp_path: Path) -> 
 
 
 def test_s158_8_the_tick_passes_no_cache_to_the_triage_read_and_pr_gate(tmp_path: Path) -> None:
-    assert "--no-cache" in watch.triage_command("acme/widget")
+    assert not watch.triage_asked(watch.watch(tmp_path)).keep_facts
     ticked = merge_gate.gates_command([3, 4], "acme/widget", tmp_path, None, cache=False)
     assert "--no-cache" in ticked
     assert "--no-cache" not in merge_gate.gate_command(3, "acme/widget", tmp_path, "shipmill-acme[bot]")

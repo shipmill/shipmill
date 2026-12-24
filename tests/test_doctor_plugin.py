@@ -1,8 +1,6 @@
 """doctor reports the shipmill plugin's installs as `status` does (D-22, #233): the rows and fix
 text come from github-ship-watch's watch_state.py, fed here without claude, gh, or the network"""
 
-import importlib.util
-import sys
 from pathlib import Path
 from types import ModuleType
 
@@ -16,6 +14,8 @@ from shipmill.requires import Requires
 from shipmill.version import Version
 from tests.conftest import Repo
 
+from . import watch_out
+
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
 REPO = Path("/work/r")
 GATE = REPO / "tmp" / "shipmill-gate"
@@ -23,12 +23,7 @@ GATE = REPO / "tmp" / "shipmill-gate"
 
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("watch_state", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module  # dataclasses look their module up by name
-    spec.loader.exec_module(module)
-    return module
+    return watch_out
 
 
 def install(scope: str, version: str, where: Path | None = None) -> dict[str, object]:

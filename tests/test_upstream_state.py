@@ -15,13 +15,15 @@ from typing import Any
 import pytest
 
 from shipmill.commands import Words, state_upstream
-from shipmill.domain.items.upstream_reports import ACTION, ReportState
+from shipmill.config import Refused, product_repos
+from shipmill.domain import ShipmillError
+from shipmill.domain.items.upstream_reports import ACTION, ReportRow, ReportState
 from shipmill.forge import upstream_reads
 from shipmill.forge.upstream_reads import product_readers
 from shipmill.gate import Action, decide, parse_findings
 from shipmill.model import ItemRef
 
-from . import questions, threads
+from . import questions, threads, watch_out
 from .moved_commands import Ran, Run, help_of, moved, refusal
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -50,7 +52,7 @@ def load(name: str, path: Path) -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
-    return load("watch_state_upstream_rows", WATCH)
+    return watch_out
 
 
 def said(
@@ -556,26 +558,23 @@ def upstream_row(ref: str, state: str, note: str = "a note from a report's text"
     return {"ref": ref, "state": state, "note": note}
 
 
-def upstream_out(*rows: dict[str, str]) -> str:
-    """What `state upstream` prints for the rows"""
-    action = any(row["state"] in ACTION for row in rows)
-    return json.dumps({"ok": True, "command": "state upstream", "home": HOME, "action": action, "rows": rows}) + "\n"
+def reports(*rows: dict[str, str]) -> state_upstream.UpstreamReports:
+    """What `state upstream` reads for the rows"""
+    found = tuple(ReportRow(row["ref"], ReportState(row["state"]), row["note"]) for row in rows)
+    return state_upstream.UpstreamReports("state upstream", HOME, any(row.state in ACTION for row in found), found)
 
 
-def refusal_out(message: str) -> str:
-    """What it prints for a refusal"""
-    refusals = [{"code": "FAILED", "rule": None, "message": message, "fix": None}]
-    return json.dumps({"ok": False, "command": "state upstream", "refusals": refusals}) + "\n"
+def answering(answer: state_upstream.UpstreamReports | Exception) -> tuple[Any, list[tuple[str, Path, str | None]]]:
+    """A read that gives the answer, or fails with it, and what it was asked"""
+    calls: list[tuple[str, Path, str | None]] = []
 
+    def read(home: str, top: Path, bot_login: str | None) -> state_upstream.UpstreamReports:
+        calls.append((home, top, bot_login))
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
 
-def spawned(code: int, out: str = "", err: str = "") -> Any:
-    calls: list[tuple[list[str], Path | None]] = []
-
-    def execute(cmd: list[str], cwd: Path | None, env: dict[str, str] | None) -> subprocess.CompletedProcess[str]:
-        calls.append((cmd, cwd))
-        return subprocess.CompletedProcess(cmd, code, out, err)
-
-    return execute, calls
+    return read, calls
 
 
 def test_s038_21_the_watch_reports_the_due_asked_and_untrusted_reports(ws: ModuleType, tmp_path: Path) -> None:
@@ -588,8 +587,9 @@ def test_s038_21_the_watch_reports_the_due_asked_and_untrusted_reports(ws: Modul
         upstream_row(f"{SDK}#6", "UNTRUSTED"),
         upstream_row(f"{SDK}#7", "ASKED"),
     ]
-    execute, calls = spawned(1, upstream_out(*lines))
-    rows = ws.coordinator_rows(CONFIG, tmp_path / "shipmill.toml", HOME, tmp_path, BOT, execute)
+    read, calls = answering(reports(*lines))
+    w = ws.configured(CONFIG, tmp_path, repo=HOME, bot_login=BOT)
+    rows = ws.upstream_rows(w, read)
     assert [(r.state, r.subject, r.detail) for r in rows] == [
         ("UPSTREAM_DUE", HOME, f"ROUTE_DUE {HOME}#1; ANSWERED {API}#3; CLOSE_DUE {SDK}#5"),
         ("UPSTREAM_ASKED", HOME, f"{HOME}#2 {SDK}#7"),
@@ -599,14 +599,14 @@ def test_s038_21_the_watch_reports_the_due_asked_and_untrusted_reports(ws: Modul
     assert "UPSTREAM_DUE" in ws.AGENT and "UPSTREAM_ASKED" in ws.ACTION and "UPSTREAM_ASKED" not in ws.AGENT
     assert "UPSTREAM_UNTRUSTED" not in ws.ACTION and "UPSTREAM_UNTRUSTED" not in ws.AGENT
     assert all("a note" not in (r.detail + (r.fix or "")) for r in rows)  # refs only, never a report's text (D-16)
-    # one run, in the checkout, with the --bot-login
-    assert calls == [([sys.executable, str(ws.UPSTREAM_STATE), HOME, "--json", "--bot-login", BOT], tmp_path)]
+    # one read, of the checkout, with the --bot-login
+    assert calls == [(HOME, tmp_path, BOT)]
 
 
 def test_s038_21_the_gate_starts_a_session_for_due_reports_only(ws: ModuleType, tmp_path: Path) -> None:
     def decision(*lines: dict[str, str]) -> Action:
-        execute, _ = spawned(1 if any(line["state"] in ACTION for line in lines) else 0, upstream_out(*lines))
-        rows = ws.coordinator_rows(CONFIG, tmp_path / "shipmill.toml", HOME, tmp_path, BOT, execute)
+        w = ws.configured(CONFIG, tmp_path, repo=HOME, bot_login=BOT)
+        rows = ws.upstream_rows(w, answering(reports(*lines))[0])
         printed = "\n".join(json.dumps(r.json(), sort_keys=True) for r in rows)
         return decide(parse_findings(printed), [], None, NOW, dt.timedelta(hours=1)).action
 
@@ -617,28 +617,17 @@ def test_s038_21_the_gate_starts_a_session_for_due_reports_only(ws: ModuleType, 
 
 
 @pytest.mark.parametrize(
-    ("code", "out", "err"),
+    "message",
     [
-        (2, refusal_out("reading the upstream reports of acme/api: Resource not accessible by integration"), ""),
-        (2, refusal_out("gh --product acme/api needs [agents] app_id\nsomething"), ""),
-        (1, refusal_out("KeyError: 'issues'"), "Traceback (most recent call last):\n"),  # INTERNAL's exit 1
-        (1, json.dumps(upstream_row(f"{API}#3", "ROUTE_DUE")) + "\n", ""),  # a release's JSON lines before v2
-        (1, "not json\n", ""),
-        (0, upstream_out(upstream_row(f"{API}#3", "ROUTE_DUE")), ""),  # an exit code its lines don't explain
-        (1, upstream_out(upstream_row(f"{API}#3", "ASKED")), ""),
-        (0, upstream_out(upstream_row("acme/api#x", "ASKED")), ""),
-        (0, upstream_out(upstream_row(f"{API}#3", "WHATEVER")), ""),
-        (3, "", ""),
+        "reading the upstream reports of acme/api: Resource not accessible by integration",
+        "gh --product acme/api needs [agents] app_id\nsomething",
     ],
 )
-def test_s038_21_a_failing_run_is_one_unreadable_row(
-    ws: ModuleType, tmp_path: Path, code: int, out: str, err: str
-) -> None:
-    execute, _ = spawned(code, out, err)
-    rows = ws.coordinator_rows(CONFIG, tmp_path / "shipmill.toml", HOME, tmp_path, BOT, execute)
-    assert [(r.state, r.subject) for r in rows] == [("UPSTREAM_UNREADABLE", HOME)]
-    row = rows[0]
-    assert row.detail.startswith("error:")
+def test_s038_21_a_failing_read_is_one_unreadable_row(ws: ModuleType, tmp_path: Path, message: str) -> None:
+    w = ws.configured(CONFIG, tmp_path, repo=HOME)
+    (row,) = ws.upstream_rows(w, answering(ShipmillError(message))[0])
+    assert (row.state, row.subject) == ("UPSTREAM_UNREADABLE", HOME)
+    assert row.detail == f"error: {message}".splitlines()[0]
     assert row.fix == f"see why: uv run --directory {tmp_path} --no-project python {ws.UPSTREAM_STATE} {HOME}"
     assert row.json()["agent"] is False and "UPSTREAM_UNREADABLE" in ws.ACTION
 
@@ -651,13 +640,12 @@ def test_s038_21_a_failing_run_is_one_unreadable_row(
         '[product]\nhome = "acme/product"\n',  # a component
     ],
 )
-def test_s038_21_without_product_repos_no_upstream_state_runs(
+def test_s038_21_without_product_repos_no_upstream_read_is_made(
     ws: ModuleType, tmp_path: Path, config: str | None
 ) -> None:
-    execute, calls = spawned(1, upstream_out(upstream_row(f"{API}#3", "ROUTE_DUE")))
-    policy = None if config is None else tmp_path / "shipmill.toml"
-    assert ws.coordinator_rows(config, policy, "o/r", tmp_path, BOT, execute) == []
-    assert calls == []
+    read, calls = answering(reports(upstream_row(f"{API}#3", "ROUTE_DUE")))
+    w = ws.watch(tmp_path) if config is None else ws.configured(ws.whole(config), tmp_path)
+    assert ws.upstream_rows(w, read) == [] and calls == []
 
 
 @pytest.mark.parametrize(
@@ -670,7 +658,7 @@ def test_s038_21_without_product_repos_no_upstream_state_runs(
 )
 def test_s038_21_product_repos_is_read(ws: ModuleType, tmp_path: Path, text: str) -> None:
     policy = tmp_path / "shipmill.toml"
-    assert ws.product_repos(text, policy) is not None
+    assert product_repos(text, policy) is not None
 
 
 @pytest.mark.parametrize(
@@ -684,8 +672,8 @@ def test_s038_21_product_repos_is_read(ws: ModuleType, tmp_path: Path, text: str
     ],
 )
 def test_s038_21_a_malformed_repos_is_refused(ws: ModuleType, tmp_path: Path, text: str) -> None:
-    with pytest.raises(ws.Refused):
-        ws.product_repos(text, tmp_path / "shipmill.toml")
+    with pytest.raises(Refused):  # the reader of the other scripts
+        product_repos(text, tmp_path / "shipmill.toml")
 
 
 # -- S-042-7 -------------------------------------------------------------------------------
@@ -859,21 +847,18 @@ def test_s042_8_the_upstream_due_row_names_verify_due_and_check_failed_reports(w
         upstream_row(f"{SDK}#5", "CLOSE_DUE"),
         upstream_row(f"{SDK}#6", "ROUTED"),
     ]
-    execute, _ = spawned(1, upstream_out(*lines))
-    rows = ws.coordinator_rows(CONFIG, tmp_path / "shipmill.toml", HOME, tmp_path, BOT, execute)
+    w = ws.configured(CONFIG, tmp_path, repo=HOME, bot_login=BOT)
+    rows = ws.upstream_rows(w, answering(reports(*lines))[0])
     assert [(r.state, r.detail) for r in rows] == [
         ("UPSTREAM_DUE", f"CLOSE_DUE {SDK}#5; VERIFY_DUE {API}#3; CHECK_FAILED {HOME}#1"),
     ]
     assert rows[0].json()["agent"] is True
     for state in ("VERIFY_DUE", "CHECK_FAILED"):
         # the gate starts the coordinator's session for either alone
-        execute, _ = spawned(1, upstream_out(upstream_row(f"{API}#3", state)))
-        found = ws.coordinator_rows(CONFIG, tmp_path / "shipmill.toml", HOME, tmp_path, BOT, execute)
+        found = ws.upstream_rows(w, answering(reports(upstream_row(f"{API}#3", state)))[0])
         assert [(r.state, r.detail) for r in found] == [("UPSTREAM_DUE", f"{state} {API}#3")]
         printed = "\n".join(json.dumps(r.json(), sort_keys=True) for r in found)
         assert decide(parse_findings(printed), [], None, NOW, dt.timedelta(hours=1)).action == Action.LAUNCH
-    # the command's exit-1 states are the watch's, in one order
-    assert ws.UPSTREAM_ACTION == ACTION and frozenset(ReportState) == ws.UPSTREAM_STATES
 
 
 def test_s042_8_the_watch_counts_check_failed_as_a_triage_action(ws: ModuleType) -> None:

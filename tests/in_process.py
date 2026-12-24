@@ -1,23 +1,22 @@
 """A moved script's main, or the CLI's, called in this process and read as its process's run (#3141)"""
 
 import datetime as dt
-import functools
 import re
 import subprocess
 import sys
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
 from shipmill import cli, operations, script_commands, thread_output
-from shipmill.commands import state_triage
+from shipmill.commands import state_triage, state_watch
 from shipmill.domain.items import item_rules
 from shipmill.errors import ReleaseError
 from shipmill.forge import triage_ahead, triage_facts
 from shipmill.leaks import LeakRefused
 from shipmill.scripts import gh_call
-from shipmill.state import triage, watch
+from shipmill.state import triage
 
 # what a stand-in gh prints for its arguments, a newline after it as print writes one; a failure
 # raises GhFailed
@@ -27,7 +26,7 @@ Answer = Callable[[list[str]], str]
 def script_run(program: str, main: Callable[[list[str]], int], *words: str) -> subprocess.CompletedProcess[str]:
     """main on words, named program as its process was: its exit code, stdout and stderr as the
     process returned them, a SystemExit read as the interpreter exits with it (argparse's 2)"""
-    return watch.main_in_process(program, main, list(words))
+    return state_watch.main_in_process(program, main, list(words))
 
 
 def cli_run(*argv: str) -> subprocess.CompletedProcess[str]:
@@ -70,15 +69,6 @@ def gh_answering(answer: Answer) -> Callable[[list[str]], subprocess.CompletedPr
         return subprocess.CompletedProcess(cmd, 0, f"{out}\n", "")
 
     return execute
-
-
-def watch_run(cwd: Path, env: Mapping[str, str], *words: str) -> subprocess.CompletedProcess[str]:
-    """`watch_state.py <words>` started in cwd with env, its home env's HOME: watch.main in this
-    process (#3136), every command it starts run with env and, without a folder of its own, in
-    cwd; test_script_commands runs the script as a process"""
-    main = functools.partial(watch.main, home=Path(env["HOME"]), cwd=cwd)
-    with gh_call.environment(env):
-        return script_run("watch_state.py", main, *words)
 
 
 def triage_run(

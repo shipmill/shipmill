@@ -5,6 +5,7 @@ tier 7; without gh or the network"""
 
 import datetime as dt
 import json
+from dataclasses import fields
 from types import ModuleType
 from typing import Any
 
@@ -12,14 +13,15 @@ import pytest
 
 from shipmill import walk as gate_walk
 from shipmill.domain.items import goal_state_rows, plan_rows
+from shipmill.domain.items.intake_shown import GoalReportShown
 from shipmill.findings import Finding
 from shipmill.gate import Action, decide, parse_findings
 from shipmill.gitrepo import Git
 from shipmill.state import intake as intake_module
 
+from . import watch_out
 from .test_gate_walk import NOW, PLANS, Source, cfg, checkout, tick
-from .test_status_plan_waits import BOT, intake_lines, load
-from .test_watch_plans import WATCH_STATE
+from .test_status_plan_waits import BOT, intake_lines
 
 __all__ = ["checkout"]  # the fixture, imported for the gate's test below
 
@@ -29,7 +31,7 @@ WATCH_FIX = "/shipmill:github-ship-watch o/r"
 
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
-    return load(WATCH_STATE, "watch_state_goal_report")
+    return watch_out
 
 
 @pytest.fixture(scope="module")
@@ -111,7 +113,7 @@ def test_s110_3_a_goal_of_kind_goal_shows_its_spec_106_state(ws: ModuleType, ist
         text = intake_lines(state("G-4", name), report(ist, "G-4", "no data", kind="goal", value="no data"))
         assert [r.detail for r in ws.goals_row(text, REPO)] == [f"G-4 no data (no data), {shown}"]
     # spec 106 gives every goal of kind goal its row in the same run: none is refused
-    with pytest.raises(ws.Refused, match="no goal-state row for G-4"):
+    with pytest.raises(ws.Refused, match="gave no state for G-4"):
         ws.goals_row(intake_lines(report(ist, "G-4", "no measure", kind="goal")), REPO)
 
 
@@ -123,8 +125,7 @@ def test_s110_3_no_goal_report_line_gives_no_goals_row(ws: ModuleType) -> None:
 
 def test_s110_3_the_lines_are_intake_states_own(ws: ModuleType, ist: ModuleType) -> None:
     line = json.loads(report(ist, "G-1", "met", kind="measure", value="p90 1.2 d", met=4))
-    assert set(line) == ws.GOAL_REPORT_KEYS
-    assert set(plan_rows.REPORT_STATUSES) == ws.GOAL_REPORT_STATUSES
+    assert set(line) - {"kind"} == {f.name for f in fields(GoalReportShown)}
 
 
 # -- S-110-4: report-only, in the full report alone -------------------------------------------
@@ -161,43 +162,6 @@ GOOD = {
     "weeks_unserved": 0,
     "ended": None,
 }
-
-
-@pytest.mark.parametrize(
-    "bad",
-    [
-        {"status": "almost met"},
-        {"status": None},
-        {"goal": "G-0"},
-        {"goal": "g-1"},
-        {"goal": "#3"},
-        {"met_weeks": -1},
-        {"met_weeks": "4"},
-        {"met_weeks": True},
-        {"met_weeks": 1.5},
-        {"weeks_unserved": -2},
-        {"weeks_unserved": None},
-        {"goal_kind": "wish"},
-        {"stalled": "yes"},
-        {"ended": "done"},
-    ],
-)
-def test_s110_5_a_malformed_goal_report_line_stops_the_watch(ws: ModuleType, bad: dict[str, Any]) -> None:
-    line = json.dumps(GOOD | bad)
-    for host in (True, False):  # the full report, and a --tier or --sweep read
-        with pytest.raises(ws.Refused, match="malformed goal-report line") as refused:
-            ws.measure_rows(intake_lines(line), REPO, BOT, host, read=Search())
-        assert line[:60] in str(refused.value)  # it names the line
-
-
-@pytest.mark.parametrize("key", sorted(GOOD))
-def test_s110_5_a_goal_report_line_missing_a_key_stops_the_watch(ws: ModuleType, key: str) -> None:
-    if key == "kind":
-        assert ws.goals_row(intake_lines(json.dumps({k: v for k, v in GOOD.items() if k != key})), REPO) == []
-        return  # without its kind the line is no goal-report line
-    line = json.dumps({k: v for k, v in GOOD.items() if k != key})
-    with pytest.raises(ws.Refused, match="malformed goal-report line"):
-        ws.goals_row(intake_lines(line), REPO)
 
 
 def test_s110_5_a_well_formed_line_reads(ws: ModuleType) -> None:
@@ -303,9 +267,8 @@ def test_s110_8_direction_due_is_in_no_tier_and_not_swept_while_plans_stays(ws: 
 def test_s110_8_the_full_report_still_prints_direction_due_and_a_stalled_goals_plan(
     ws: ModuleType, ist: ModuleType
 ) -> None:
-    """The weekly retro's read: the full report reads the goals whole (report_goals), so its
+    """The weekly retro's read: the full report reads the goals whole, so its
     intake lines give DIRECTION_DUE and a stalled goal's PLAN_DUE in the PLANS row"""
-    assert ws.report_goals(True) == ws.ALL_GOALS and ws.report_goals(False) == ws.NO_GOALS
     stalled = json.dumps({"goal": "G-6", "kind": "goal", "number": None, "state": "PLAN_DUE", "title": "t"})
     text = spec_lines(ist) + json.dumps(json.loads(stalled) | {"note": "stalled", "author": None}) + "\n"
     due = [r for r in ws.measure_rows(text, REPO, BOT, True, read=Search()) if r.state == "DIRECTION_DUE"]

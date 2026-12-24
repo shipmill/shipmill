@@ -16,7 +16,7 @@ config, where the script read `[product]` alone.
 | `tests/test_pypi_window.py::test_the_intake_and_upstream_scripts_retry_the_pinned_cli_once` | `tests/test_pypi_window.py::test_the_intake_and_upstream_scripts_retry_the_pinned_cli_once` |
 | `tests/test_pypi_window.py::test_upstream_reports_pypi_doesnt_serve_are_the_row_not_unreadable` | `tests/test_pypi_window.py::test_upstream_reports_pypi_doesnt_serve_are_the_row_not_unreadable` |
 | `tests/test_s148_reads_in_process.py::test_the_watch_reads_upstream_and_chains_in_process` | `tests/test_s148_reads_in_process.py::test_the_watch_reads_upstream_in_process` |
-| `tests/test_s148_reads_in_process.py::test_upstream_reads_the_rows_of_the_folder_it_was_given` | `tests/test_s148_reads_in_process.py::test_upstream_reads_the_rows_of_the_folder_it_was_given` |
+| `tests/test_s148_reads_in_process.py::test_upstream_reads_the_rows_of_the_folder_it_was_given` | `tests/test_s148_reads_in_process.py::test_the_watch_reads_upstream_in_process` |
 | `tests/test_s160_body_readers.py::test_s160_an_upstream_reports_check_is_its_reading` | `tests/test_s160_body_readers.py::test_s160_an_upstream_reports_check_is_its_reading` |
 | `tests/test_status_comment_readers.py::test_s090_6_upstream_state_reads_the_same_with_a_status_comment` | `tests/test_status_comment_readers.py::test_s090_6_upstream_state_reads_the_same_with_a_status_comment` |
 | `tests/test_status_comment_readers.py::test_s090_7_upstream_and_watch_readers_ignore_a_later_edit` | `tests/test_status_comment_readers.py::test_s090_7_upstream_and_watch_readers_ignore_a_later_edit` |
@@ -35,13 +35,13 @@ config, where the script read `[product]` alone.
 | `tests/test_upstream_state.py::test_s038_20_a_depends_reading_alone_makes_a_child` | `tests/test_upstream_state.py::test_s038_20_a_depends_reading_alone_makes_a_child` |
 | `tests/test_upstream_state.py::test_s038_20_a_stand_in_line_puts_link_in_the_route_due_note` | `tests/test_upstream_state.py::test_s038_20_a_stand_in_line_puts_link_in_the_route_due_note` |
 | `tests/test_upstream_state.py::test_s038_20_children_are_sub_issues_and_depends_readings_each_once_across_repos` | `tests/test_upstream_state.py::test_s038_20_children_are_sub_issues_and_depends_readings_each_once_across_repos` |
-| `tests/test_upstream_state.py::test_s038_21_a_failing_run_is_one_unreadable_row` | `tests/test_upstream_state.py::test_s038_21_a_failing_run_is_one_unreadable_row` |
+| `tests/test_upstream_state.py::test_s038_21_a_failing_run_is_one_unreadable_row` | `tests/test_upstream_state.py::test_s038_21_a_failing_read_is_one_unreadable_row` |
 | `tests/test_upstream_state.py::test_s038_21_a_malformed_repos_is_refused` | `tests/test_upstream_state.py::test_s038_21_a_malformed_repos_is_refused` |
 | `tests/test_upstream_state.py::test_s038_21_product_repos_reads_the_same_on_310` | `tests/test_upstream_state.py::test_s038_21_product_repos_is_read` (changed: the Python 3.10 reader went, R-10) |
 | `tests/test_upstream_state.py::test_s038_21_the_310_reader_refuses_repos_it_cant_read` | struck: the Python 3.10 reader went (R-10), and the package needs Python 3.14 |
 | `tests/test_upstream_state.py::test_s038_21_the_gate_starts_a_session_for_due_reports_only` | `tests/test_upstream_state.py::test_s038_21_the_gate_starts_a_session_for_due_reports_only` |
 | `tests/test_upstream_state.py::test_s038_21_the_watch_reports_the_due_asked_and_untrusted_reports` | `tests/test_upstream_state.py::test_s038_21_the_watch_reports_the_due_asked_and_untrusted_reports` |
-| `tests/test_upstream_state.py::test_s038_21_without_product_repos_no_upstream_state_runs` | `tests/test_upstream_state.py::test_s038_21_without_product_repos_no_upstream_state_runs` |
+| `tests/test_upstream_state.py::test_s038_21_without_product_repos_no_upstream_state_runs` | `tests/test_upstream_state.py::test_s038_21_without_product_repos_no_upstream_read_is_made` |
 | `tests/test_upstream_state.py::test_s042_14_a_check_failed_comment_after_it_reads_check_failed` | `tests/test_upstream_state.py::test_s042_14_a_check_failed_comment_after_it_reads_check_failed` |
 | `tests/test_upstream_state.py::test_s042_14_a_trusted_check_waiting_comment_reads_asked` | `tests/test_upstream_state.py::test_s042_14_a_trusted_check_waiting_comment_reads_asked` |
 | `tests/test_upstream_state.py::test_s042_14_any_other_check_waiting_comment_leaves_it_verify_due` | `tests/test_upstream_state.py::test_s042_14_any_other_check_waiting_comment_leaves_it_verify_due` |

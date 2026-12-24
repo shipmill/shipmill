@@ -20,7 +20,6 @@ SCRIPT = "script"
 # (spec 169); a test holds both to skills/*/scripts/*.py
 COMMANDS: Mapping[str, Mapping[str, Path]] = {
     STATE: {
-        "watch": Path("github-ship-watch/scripts/watch_state.py"),
         "setup": Path("shipmill-setup/scripts/setup_state.py"),
     },
     SCRIPT: {
@@ -47,7 +46,6 @@ COMMANDS: Mapping[str, Mapping[str, Path]] = {
 MOVED: Mapping[str, Mapping[str, str]] = {
     STATE: {
         "setup": "shipmill.state.setup",
-        "watch": "shipmill.state.watch",
     },
     SCRIPT: {
         "decisions": "shipmill.scripts.decisions",
@@ -144,6 +142,46 @@ def child_failure(ran: subprocess.CompletedProcess[str]) -> str:
     if not isinstance(refusals, list) or not all(isinstance(r, dict) and r.get("message") for r in refusals):
         return ((ran.stderr or "").strip() or ran.stdout.strip())[-500:]
     return "; ".join(str(text) for refusal in refusals for text in (refusal["message"], refusal.get("fix")) if text)
+
+
+def watched(ran: subprocess.CompletedProcess[str]) -> subprocess.CompletedProcess[str]:
+    """`shipmill state watch --json`'s run (spec 169, S-169-30) as its readers take one: stdout a JSON line per
+    row, stderr the notes and what the child wrote there; a run that gave no result, or an answer of another
+    shape, exits 2 (an unexpected failure's 1 is no answer), why on the last line of its stderr"""
+    try:
+        answer = json.loads(ran.stdout)
+    except ValueError:
+        answer = None
+    if ran.returncode not in (0, 1) or not isinstance(answer, dict) or not whole_watch(answer):
+        printed = f"it printed {ran.stdout[:200]!r}, not its result" if ran.stdout.strip() else "it printed no result"
+        said = gave_no_result(ran) or not ran.stderr.strip()
+        why = f"error: {child_failure(ran) if gave_no_result(ran) else printed}\n" if said else ""
+        return subprocess.CompletedProcess(ran.args, max(ran.returncode, 2), "", ran.stderr + why)
+    out = "".join(f"{json.dumps(row)}\n" for row in answer["rows"])
+    notes = "".join(f"{note}\n" for note in answer["notes"])
+    return subprocess.CompletedProcess(ran.args, ran.returncode, out, notes + ran.stderr)
+
+
+def whole_watch(answer: Mapping[str, object]) -> bool:
+    """Whether the object is the watch's result, so another is refused, never read as nothing found"""
+    rows, notes = answer.get("rows"), answer.get("notes")
+    return (
+        answer.get("ok") is True
+        and isinstance(rows, list)
+        and all(isinstance(row, dict) and {"state", "subject", "detail", "agent"} <= set(row) for row in rows)
+        and isinstance(notes, list)
+    )
+
+
+def gave_no_result(ran: subprocess.CompletedProcess[str]) -> bool:
+    """Whether a child printed a moved command's failure, one object whose `ok` is false (O-1): an
+    unexpected failure exits 1, as a report with an action row does, so its stdout is no answer.
+    Any other output, a script's JSON line per row among it, says nothing of the kind"""
+    try:
+        answer = json.loads(ran.stdout)
+    except ValueError:
+        return False
+    return isinstance(answer, dict) and answer.get("ok") is False
 
 
 def moved(module: str, passed: Sequence[str]) -> int:

@@ -19,12 +19,11 @@ from shipmill.errors import ReleaseError
 from shipmill.state import triage as triage_state
 from shipmill.walk import TIERS
 
-from . import threads, verdicts
+from . import threads, verdicts, watch_out
 from .conftest import guarded_home
 from .test_app import REPO, FakeSigner, key_file
 from .test_app_gh import WITH_APP, Host, Runner, checkout
 from .test_app_token import FAKE_GH, MintApi, executable
-from .test_needs_decision import load
 from .test_triage_human import BOT, by, classify, handoff, person, said
 
 SKILLS = Path(__file__).resolve().parents[1] / "skills"
@@ -40,7 +39,7 @@ def ts() -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
-    return load("watch_state_stale", SKILLS / "github-ship-watch" / "scripts" / "watch_state.py")
+    return watch_out
 
 
 def under(

@@ -2,11 +2,9 @@
 
 import datetime as dt
 import hashlib
-import importlib.util
 import json
 import re
 import subprocess
-import sys
 import tomllib
 import uuid
 from collections.abc import Mapping
@@ -45,6 +43,7 @@ from shipmill.policy import Policy
 from shipmill.sandbox import Sandbox
 from shipmill.worktrees import Judged
 
+from . import watch_out
 from .conftest import POLICY, TEMPLATES, inited_checkout, no_auto_maintenance
 
 NOW = dt.datetime(2026, 10, 4, 12, 0, tzinfo=dt.UTC)
@@ -267,12 +266,7 @@ def test_a_watch_row_without_a_boolean_agent_is_refused(line: str) -> None:
 
 
 def test_the_gate_reads_the_rows_watch_state_prints() -> None:
-    script = skills_dir() / "github-ship-watch" / "scripts" / "watch_state.py"
-    spec = importlib.util.spec_from_file_location("watch_state", script)
-    assert spec is not None and spec.loader is not None
-    ws = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = ws  # dataclasses look their module up by name
-    spec.loader.exec_module(ws)
+    ws = watch_out
     states = sorted(ws.ACTION | {"HOLD", "PRS_OPEN", "BOT_OK", "PREDATES_PUBLISH"})  # #228: no launch on it
     rows = [ws.Row(s, "romamo/demo", "#1" if s == "PRS_OPEN" else "", "fix" if s in ws.FIXED else None) for s in states]
     text = "\n".join(json.dumps(r.json(), sort_keys=True) for r in rows)
@@ -403,12 +397,7 @@ def test_546_malformed_heads_are_refused(line: str) -> None:
 @pytest.mark.parametrize("land", list(Autonomy))
 def test_a_gate_without_an_app_starts_no_session(land: Autonomy) -> None:
     # #204, D-19: GATE_NO_APP is for a person; as work, every tick on an app-less repo would launch
-    script = skills_dir() / "github-ship-watch" / "scripts" / "watch_state.py"
-    spec = importlib.util.spec_from_file_location("watch_state_no_app", script)
-    assert spec is not None and spec.loader is not None
-    ws = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = ws  # dataclasses look their module up by name
-    spec.loader.exec_module(ws)
+    ws = watch_out
     rows = ws.gate_app_rows({"prompt": '"/github-issue-triage {repo}"'})
     text = "\n".join(json.dumps(r.json(), sort_keys=True) for r in rows)
     findings = parse_findings(text)

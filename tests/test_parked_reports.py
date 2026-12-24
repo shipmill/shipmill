@@ -74,21 +74,15 @@ def test_s092_14_with_idle_days_0_and_no_waits_the_row_reads_as_s061_20_says(ws:
     assert found["ISSUES NEW #5"] == SPEC_061.replace("waits for a change", "waits on o/lib#12")
 
 
-def agents(tmp_path: Path, extra: str) -> Path:
-    (tmp_path / ".github").mkdir(parents=True, exist_ok=True)
-    (tmp_path / ".github" / "shipmill.toml").write_text(
-        f'mode = "off"\n\n[agents]\nprompt = "/shipmill:github-issue-triage {{repo}}"\n{extra}', encoding="utf-8"
-    )
-    return tmp_path
-
-
 def test_s092_14_the_watch_reads_agents_idle_days(ws: ModuleType, tmp_path: Path) -> None:
-    assert ws.idle_days(tmp_path) == 0  # no config: no gate
-    assert ws.idle_days(agents(tmp_path / "default", "")) == 3
-    assert ws.idle_days(agents(tmp_path / "set", "idle_days = 5\n")) == 5
+    def read(extra: str) -> int:
+        days: int = ws.configured(ws.whole(f"[agents]\n{extra}"), tmp_path).settings.agents.idle_days
+        return days
+
+    assert (read(""), read("idle_days = 5\n")) == (3, 5)
     for bad in ("idle_days = 91\n", "idle_days = -1\n", 'idle_days = "3"\n'):
-        with pytest.raises(ws.Refused, match=r"\[agents\] idle_days must be an integer from 0 to 90"):
-            ws.idle_days(agents(tmp_path / "bad", bad))
+        with pytest.raises(ws.Refused, match=r"\[agents\].*idle_days must be "):
+            read(bad)
 
 
 # -- #1659: the day a TRIAGED issue goes back to triage, as triage_state.py and the status read
@@ -144,10 +138,6 @@ def test_s092_16_the_docs_say_what_spec_092s_docs_list_says(ws: ModuleType) -> N
     assert "waits on <owner/repo>#<N>" in watch
     assert "or is handed again <YYYY-MM-DD HH:MM> UTC to name what it waits on" in watch
     assert "handed it after <n> d idle, wrote nothing on it; waits for a change" in watch
-    assert ws.__doc__ is not None
-    help_text = " ".join(ws.__doc__.split())
-    assert "or is handed again <YYYY-MM-DD HH:MM> UTC to name what it waits on" in help_text
-    assert "handed it after <n> d idle, wrote nothing on it; waits for a change" in help_text
     triage = ("skills", "github-issue-triage")
     for parked in ((*triage, "SKILL.md"), (*triage, "references", "triage-rubric.md")):
         assert "PARKED_DUE" in folded(*parked), parked

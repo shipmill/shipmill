@@ -23,6 +23,7 @@ from shipmill.app import TICK_CACHE, ProductToken, load_product_token, save_prod
 from shipmill.autonomy import Hold
 from shipmill.claude_token import Credential
 from shipmill.cli import _gate_exit
+from shipmill.commands.state_watch import GateRead
 from shipmill.errors import ReleaseError
 from shipmill.gate import (
     ERROR,
@@ -51,7 +52,6 @@ from shipmill.gate import (
     tick_state,
 )
 from shipmill.gitrepo import Git
-from shipmill.state.watch import GateRead
 from shipmill.tick_read import AS_APP, NO_APP, WITHOUT_APP, Reader, ReadsAs, TickReads, settle
 
 from .test_app import APP_ID, FakeSigner, key_file

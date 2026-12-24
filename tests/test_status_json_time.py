@@ -118,16 +118,16 @@ def test_2256_a_failing_triage_read_still_ends_the_watch_with_its_own_message(fa
     code, rows, err = fake.report(fail="triage")
     assert code == 2
     assert rows == []
-    assert "error: triage_state.py:" in err and "Bad credentials (triage)" in err
-    assert "intake_state.py" not in err  # the intake read, started beside it, ended well and says nothing
+    assert "error: state triage: " in err and "Bad credentials (triage)" in err
+    assert "state intake" not in err  # the intake read, started beside it, ended well and says nothing
 
 
 def test_2256_a_failing_intake_read_still_ends_the_watch_with_its_own_message(fake: Fake) -> None:
     code, rows, err = fake.report(fail="intake")
     assert code == 2
     assert rows == []
-    assert "error: intake_state.py failed with exit 2" in err and "Bad credentials (intake)" in err
-    assert "triage_state.py" not in err  # read after the intake's lines, as before: never printed
+    assert "error: state intake: " in err and "Bad credentials (intake)" in err
+    assert "state triage" not in err  # read after the intake's lines, as before: never printed
 
 
 # -- metrics.py ------------------------------------------------------------------------------

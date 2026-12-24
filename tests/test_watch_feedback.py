@@ -3,7 +3,6 @@ without the network: the rows from intake_state.py's lines, and the full report,
 --tier 7 run as the gate runs them, with a fake gh on PATH"""
 
 import datetime as dt
-import importlib.util
 import json
 import re
 import subprocess
@@ -15,16 +14,17 @@ from typing import Any
 import pytest
 
 from shipmill import walk as gate_walk
+from shipmill.commands.state_intake import Asked
 from shipmill.findings import Finding
 from shipmill.gate import parse_findings
 from shipmill.status import Row as StatusRow
 from shipmill.status import report
 
-from . import verdicts
-from .in_process import watch_run
+from . import verdicts, watch_out
 from .test_status_picture import REPO as STATUS_REPO
 from .test_status_picture import facts
 from .test_watch_gate_idle import Host
+from .watch_out import watch_run
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
@@ -37,12 +37,7 @@ INTAKE_FIX = "/shipmill:product-intake o/r"
 
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("watch_state_feedback", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module  # dataclasses look their module up by name
-    spec.loader.exec_module(module)
-    return module
+    return watch_out
 
 
 def ago(hours: float, now: dt.datetime = NOW) -> str:
@@ -88,24 +83,15 @@ def completed(code: int, out: str = "", err: str = "") -> subprocess.CompletedPr
     return subprocess.CompletedProcess([], code, out, err)
 
 
-def test_s074_3_intake_state_runs_without_plans_and_with_them(ws: ModuleType, tmp_path: Path) -> None:
-    asked: list[list[str]] = []
-
-    def execute(cmd: list[str], cwd: Path | None, env: dict[str, str] | None) -> subprocess.CompletedProcess[str]:
-        asked.append(cmd)
-        assert cwd == tmp_path
-        return completed(1, lines(line(4)))
-
-    # no docs/product.md: no --plans, and none of the flags only --plans takes
-    ws.intake_run("o/r", tmp_path, False, BOT, 3, execute, roles=["maintainer=amy"])
-    assert asked[-1][1:] == [str(ws.INTAKE_STATE), "o/r", "--json", "--bot-login", BOT]
-    ws.intake_run("o/r", tmp_path, True, BOT, 3, execute, roles=["maintainer=amy"])
-    want = [str(ws.INTAKE_STATE), "o/r", "--plans", "--goals", "--projects", "--json", "--wip", "3", "--bot-login", BOT]
-    assert asked[-1][1:] == [*want, "--role", "maintainer=amy"]
-    # a run that exits 2 stops the watch
-    for plans in (False, True):
-        with pytest.raises(ws.Refused, match="exit 2: boom"):
-            ws.intake_run("o/r", tmp_path, plans, execute=lambda cmd, cwd, env: completed(2, err="boom"))
+def test_s074_3_intake_is_read_without_plans_and_with_them(ws: ModuleType, tmp_path: Path) -> None:
+    w = ws.configured(ws.whole("[agents]\nwip = 3\n"), tmp_path, bot_login=BOT, role=("maintainer=amy",))
+    # no docs/product.md: no plans, and nothing only a plans' read takes
+    assert ws.intake_asked(w, True) == Asked("o/r", bot_login=BOT, stable=ws.intake_asked(w, True).stable)
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "product.md").touch()
+    with_plans = ws.intake_asked(w, True)
+    assert (with_plans.plans, with_plans.goals, with_plans.projects, with_plans.wip) == (True, True, True, 3)
+    assert with_plans.maintainers == {"amy"}
 
 
 # -- the full report, --sweep, and --tier 7, as the gate reads them ------------------------
@@ -229,13 +215,13 @@ def test_s074_3_a_failing_intake_state_run_stops_the_watch_with_exit_2(tmp_path:
     host = feedback_host(tmp_path)
     host.env |= {"FAKE_INTAKE_FAIL": "1"}
     proc = host.watch("--no-host")
-    assert proc.returncode == 2 and "error: intake_state.py failed with exit 2" in proc.stderr
+    assert proc.returncode == 2 and "error: state intake: boom" in proc.stderr
     # with docs/product.md the run takes --plans, and a direction it can't read stops the watch too
     host.env.pop("FAKE_INTAKE_FAIL")
     (host.work / "docs").mkdir()
     (host.work / "docs" / "product.md").write_text("# r\n", encoding="utf-8")
     proc = host.watch("--no-host")
-    assert proc.returncode == 2 and "error: intake_state.py --plans failed with exit 2" in proc.stderr
+    assert proc.returncode == 2 and "error: state intake: " in proc.stderr
     assert "docs/product.md" in proc.stderr
 
 
@@ -279,33 +265,6 @@ def test_s074_5_feedback_due_names_the_requests_handed_over_a_day_ago_oldest_han
 def test_s074_5_the_full_report_lists_only_the_request_handed_over_two_days_ago(propose: Host) -> None:
     row = shown(propose.watch("--no-host"))["FEEDBACK_DUE"]
     assert (row["detail"], row["fix"]) == ("NEW_FEEDBACK #31", INTAKE_FIX)
-
-
-@pytest.mark.parametrize(
-    "bad",
-    [
-        {"number": "4"},
-        {"number": True},
-        {"handed": "yesterday"},
-        {"handed": "2026-11-18T10:00:00"},  # no time zone
-        {"author": ""},
-        {"association": "owner"},
-        {"kind": "issue", "state": "ACCEPTED"},
-        {"kind": "opportunity", "state": "NEW_FEEDBACK"},
-    ],
-)
-def test_s074_5_a_malformed_feedback_line_is_refused(ws: ModuleType, bad: dict[str, Any]) -> None:
-    with pytest.raises(ws.Refused, match="malformed feedback row"):
-        ws.feedback_rows(lines(line(4, handed=ago(48)) | bad), "o/r", NOW)
-    missing = {k: v for k, v in line(4).items() if k != "handed"}
-    with pytest.raises(ws.Refused, match="malformed feedback row"):
-        ws.feedback_rows(lines(missing), "o/r", NOW)
-
-
-def test_s074_5_intake_states_first_line_must_be_its_autonomy_line(ws: ModuleType) -> None:
-    for first in ("", json.dumps({"autonomy": "act"}), json.dumps({"autonomy": "propose", "x": 1}), "not json"):
-        with pytest.raises(ws.Refused, match="autonomy line"):
-            ws.feedback_rows(first + "\n" + json.dumps(line(4)), "o/r", NOW)
 
 
 # -- S-074-6: report-only under intake = "observe" ------------------------------------------

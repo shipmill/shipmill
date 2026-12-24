@@ -18,6 +18,8 @@ from shipmill.doctor import PluginRow, plugin_checks
 from shipmill.status import Row, Verdict, report
 from tests.test_status_picture import facts, lines, shipmill_line
 
+from . import watch_out
+
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
 REPO = Path("/work/r")
 GATE = REPO / "tmp" / "shipmill-gate"
@@ -27,12 +29,7 @@ USER_UPDATE = "claude plugin marketplace update shipmill && claude plugin update
 
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("watch_state", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module  # dataclasses look their module up by name
-    spec.loader.exec_module(module)
-    return module
+    return watch_out
 
 
 def fake(folder: Path, body: str) -> Path:
@@ -136,10 +133,8 @@ def test_s031_26_a_relative_path_entry_never_runs_a_shipmill_from_the_working_fo
     fake(tmp_path / "bin", 'echo "shipmill 0.40.0"')
     tool = fake(tmp_path / "tool", 'echo "shipmill 0.41.0"')
     load = (
-        "import importlib.util, sys; from pathlib import Path;"
-        f"s = importlib.util.spec_from_file_location('ws', {str(SCRIPT)!r}); m = importlib.util.module_from_spec(s);"
-        "sys.modules['ws'] = m; s.loader.exec_module(m);"
-        f"print(m.path_shipmill(sys.argv[1], (Path({str(tmp_path / 'e')!r}),)))"
+        "import sys; from pathlib import Path; from shipmill.store.watch_host import path_shipmill;"
+        f"print(path_shipmill(sys.argv[1], (Path({str(tmp_path / 'e')!r}),)))"
     )
     for path in (".", "bin", f".:bin:{tmp_path / 'tool'}"):
         out = subprocess.run(

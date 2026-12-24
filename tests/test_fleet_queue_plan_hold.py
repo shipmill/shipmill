@@ -9,6 +9,8 @@ from typing import Any
 
 import pytest
 
+from shipmill.state import triage
+
 from . import plans
 from .test_fleet_queue import BOT, FakeGh, ago, comment, intake_line, item, load_script, run_queue
 
@@ -76,7 +78,7 @@ def test_s098_11_a_hold_not_met_or_malformed_on_a_plan_open_line(fl: ModuleType)
 
 
 def test_s098_11_a_plan_given_its_met_at_waits_since_the_later_of_the_two(fl: ModuleType) -> None:
-    found = fl.queue_item("o/r", fl.PLAN, plan_item(30, 20), BOT, fl.WS.TRIAGE.timestamp(ago(days=3)))
-    assert found is not None and found.since == fl.WS.TRIAGE.timestamp(ago(days=3))
-    early = fl.queue_item("o/r", fl.PLAN, plan_item(30, 2), BOT, fl.WS.TRIAGE.timestamp(ago(days=3)))
-    assert early is not None and early.since == fl.WS.TRIAGE.timestamp(ago(days=2))
+    found = fl.queue_item("o/r", fl.PLAN, plan_item(30, 20), BOT, triage.timestamp(ago(days=3)))
+    assert found is not None and found.since == triage.timestamp(ago(days=3))
+    early = fl.queue_item("o/r", fl.PLAN, plan_item(30, 2), BOT, triage.timestamp(ago(days=3)))
+    assert early is not None and early.since == triage.timestamp(ago(days=2))

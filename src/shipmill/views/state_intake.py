@@ -1,7 +1,8 @@
 """`state intake`'s view: exit 1 when a row needs action; its text is the autonomy, each limit's count,
 and a line per row"""
 
-from shipmill.commands.state_intake import GoalStateShown, HeadShown, Intake, IntakeRow, PlanShown
+from shipmill.commands.state_intake import Intake
+from shipmill.domain.items.intake_shown import GoalStateShown, HeadShown, IntakeRow, PlanShown
 from shipmill.views.base import Exits, View
 
 

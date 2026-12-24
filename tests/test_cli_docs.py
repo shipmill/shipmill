@@ -137,6 +137,7 @@ def test_the_cli_output_names_shipmill_through_cli_command() -> None:
 MOVED_AS_THEY_WERE = {
     "src/shipmill/commands/state_intake.py": ["shipmill roles --flags"],
     "src/shipmill/commands/state_triage.py": ["shipmill gh --product"],
+    "src/shipmill/commands/state_watch.py": ["shipmill roles --flags"],
     "src/shipmill/forge/product_gh.py": ["shipmill gh --product"],
     "src/shipmill/scripts/chains.py": [
         "shipmill unlink",

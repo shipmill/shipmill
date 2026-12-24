@@ -17,7 +17,7 @@ from shipmill.status import TRIAGE_VERDICTS, Issue, parse_issues, report
 from tests.test_status_picture import REPO, VERSION_JSON, facts
 from tests.triage_out import answer_triage_out, answering
 
-from . import threads, verdicts
+from . import threads, verdicts, watch_out
 
 ITEM = re.compile(r"repos/[^/]+/[^/]+/issues/(\d+)")  # #1469: the item's own state, read first
 OPEN, CLOSED = {4, 9}, {7}  # the Fake's open issue and pull request, and a closed issue
@@ -77,10 +77,12 @@ class Fake:
             data = {"data": {"repository": {"issueOrPullRequest": self.item}}}
             return subprocess.CompletedProcess(cmd, 0, json.dumps(data), "")
         if cmd[1].endswith("watch_state.py") and "--host" in cmd:
-            return subprocess.CompletedProcess(cmd, 0, "", "")
+            return watch_out.answering(subprocess.CompletedProcess(cmd, 0, "", ""))
         if cmd[1].endswith("watch_state.py"):
             rows = [{"state": "PRS_OPEN", "subject": REPO, "detail": "#9", "agent": False}, VERSION_JSON]
-            return subprocess.CompletedProcess(cmd, 0, "".join(json.dumps(r) + "\n" for r in rows), "")
+            return watch_out.answering(
+                subprocess.CompletedProcess(cmd, 0, "".join(json.dumps(r) + "\n" for r in rows), "")
+            )
         if cmd[1].endswith("triage_state.py"):
             line = {
                 "number": 4,

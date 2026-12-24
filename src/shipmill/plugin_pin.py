@@ -1,7 +1,7 @@
 """How this shipmill names itself and runs its moved scripts (#3132): the plugin's pin, the CLI a
 skill script runs, a moved script's child command, the command a writing gh call starts with, and gh_call.py's logic.
 
-Moved out of the watch script (`shipmill.state.watch`), which re-exports them, so a reader that
+Moved out of the watch (#3132; `shipmill.state.watch` re-exports them for the scripts), so a reader that
 needs one of them, as `items show`'s verdict key (spec 159), runs without importing the watch.
 """
 
@@ -22,13 +22,13 @@ PLUGIN_JSON = skills_dir().parent / ".claude-plugin" / "plugin.json"
 PLUGIN_VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)")  # X.Y.Z, matched whole (fullmatch)
 # an app_id key anywhere in the config, bare or as agents.app_id: only [agents] has one
 APP_ID_KEY = re.compile(r"^\s*(?:[\"']?agents[\"']?\s*\.\s*)?[\"']?app_id[\"']?\s*=", re.MULTILINE)
-# a root key that opens [agents] as a dotted key or an inline table, which 3.10's reader skips
+# a root key that opens [agents] as a dotted key or an inline table
 AGENTS_ROOT_KEY = re.compile(r"^\s*[\"']?agents[\"']?\s*[.=]", re.MULTILINE)
 
 
 def package_command(module: str) -> tuple[str, ...]:
     """A moved script's module (S-148-9) run in a child that imports the package this one is in,
-    as TRENDS_COMMAND runs trends, so no module under src/shipmill names or runs a script"""
+    so no module under src/shipmill names or runs a script"""
     boot = (
         "import runpy, sys; sys.path.append(sys.argv.pop(1)); "
         f"runpy.run_module({module!r}, run_name='__main__', alter_sys=True)"
@@ -77,8 +77,7 @@ def gh_writer(repo_dir: Path) -> list[str]:
     host's login with the agent marker, and with neither `shipmill gh` exits 2 (D-54). Plain
     gh only for a checkout with no config or no [agents] section. A config this reader refuses
     raises Refused rather than reading as no [agents], and so does an app_id or agents key the
-    reader didn't find in [agents] (Python 3.10's fallback skips a header it can't parse and a
-    root dotted key). Reads keep plain gh. The config is the checkout's, found from a
+    reader didn't find in [agents]. Reads keep plain gh. The config is the checkout's, found from a
     subfolder as `shipmill gh` finds it"""
     here = repo_dir.resolve()
     top = next((folder for folder in (here, *here.parents) if (folder / ".git").exists()), here)

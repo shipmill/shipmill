@@ -19,6 +19,7 @@ from shipmill.gate import Action, decide, parse_findings
 from shipmill.state import intake as intake_module
 from shipmill.status import Row, Verdict, report
 
+from . import watch_out
 from .test_intake_plans import PLANS_NOW, Fake, full_plan, open_plan
 from .test_status_picture import REPO, facts, lines
 
@@ -45,8 +46,8 @@ def fl() -> ModuleType:
 
 
 @pytest.fixture(scope="module")
-def ws(fl: ModuleType) -> ModuleType:
-    module: ModuleType = fl.WS  # the watch_state.py fleet.py itself runs with
+def ws() -> ModuleType:
+    module: ModuleType = watch_out
     return module
 
 
@@ -106,12 +107,6 @@ def test_an_open_plan_is_never_an_action_of_the_gate(ws: ModuleType) -> None:
     assert ws.plans_rows(intake_lines(plan_line(20, "PLAN_OPEN")), "o/r", BOT) == ws.Plans([], frozenset())
     findings = parse_findings(json.dumps(row.json(), sort_keys=True))
     assert decide(findings, [], None, NOW, dt.timedelta(hours=6)).action is Action.QUIET
-
-
-def test_a_plan_line_with_a_malformed_association_is_refused(ws: ModuleType) -> None:
-    line = plan_line(20, "PLAN_OPEN", author="maintainer").replace('"NONE"', "7")
-    with pytest.raises(ws.Refused):
-        ws.plans_waiting(intake_lines(line), "o/r", BOT)
 
 
 def test_intake_names_a_plans_openers_association(ist: ModuleType) -> None:

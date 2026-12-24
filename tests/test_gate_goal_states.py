@@ -9,10 +9,10 @@ import pytest
 from shipmill.gate import Action, decide, parse_findings
 from shipmill.state import intake as intake_module
 
+from . import watch_out
 from .test_gate import DAY, NOW, OBSERVE
-from .test_status_plan_waits import BOT, load
+from .test_status_plan_waits import BOT
 from .test_watch_goal_states import spec106_lines
-from .test_watch_plans import WATCH_STATE
 
 ACTIONS = (
     "GOAL_OVERDUE",
@@ -27,7 +27,7 @@ ACTIONS = (
 
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
-    return load(WATCH_STATE, "watch_state_gate_goal_states")
+    return watch_out
 
 
 @pytest.fixture(scope="module")

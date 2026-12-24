@@ -11,16 +11,15 @@ import pytest
 from shipmill.domain.items import goal_state_rows, intake_rows, plan_rows, project_rows
 from shipmill.state import intake as intake_module
 
-from . import intake_out
-from .test_status_plan_waits import BOT, intake_lines, load
-from .test_watch_plans import WATCH_STATE
+from . import intake_out, watch_out
+from .test_status_plan_waits import BOT, intake_lines
 
 REPO = "o/r"
 
 
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
-    return load(WATCH_STATE, "watch_state_goal_states")
+    return watch_out
 
 
 @pytest.fixture(scope="module")
@@ -95,43 +94,11 @@ def test_s106_26_the_plans_row_lists_every_spec_106_action(ws: ModuleType, ist: 
     assert "SECRET" not in row.detail and "SECRET" not in (row.fix or "")  # ids and numbers only (D-16)
     # the same lines leave the feedback rows as they were, and the first line's projects reads
     assert ws.feedback_rows(spec106_lines(ist), REPO, ws.parse_time("2026-11-26T00:00:00Z"), BOT).rows == []
-    assert ws.intake_level(spec106_lines(ist)) == "propose"
 
 
 def test_s106_26_the_watch_knows_every_state_intake_prints(ws: ModuleType, ist: ModuleType) -> None:
-    assert set(ist.PROJECT_HOLDERS) == ws.PROJECT_STATES
     assert set(ws.PROJECT_ACTION) == project_rows.PROJECT_ACTION and set(ws.GOAL_ACTION) == goal_state_rows.GOAL_ACTION
     assert intake_rows.ACTION - {"NEW_FEEDBACK", "ACCEPTED", "NO_REASON", "OVERLAP"} <= set(ws.OPPORTUNITY_ACTION)
-    assert {"PLAN_REPLACED", "PLAN_OVERDUE"} <= ws.PLAN_STATES
-
-
-@pytest.mark.parametrize(
-    "line",
-    [
-        '{"kind": "project", "number": 5, "state": "PROJECT_LOST", "note": "", "holder": null, "check": null,'
-        ' "parts": {"open": 0, "closed": 0}}',
-        '{"kind": "project", "number": 5, "state": "PROJECT_HELD", "note": "", "holder": "anyone", "check": null,'
-        ' "parts": {"open": 0, "closed": 0}}',
-        '{"kind": "project", "number": 5, "state": "PROJECT_HELD", "note": "", "holder": "start", "check": null,'
-        ' "parts": {"open": -1, "closed": 0}}',
-        '{"kind": "goal-state", "goal": "G-1", "number": null, "state": "GOAL_GONE", "note": "", "holder": null,'
-        ' "by": null}',
-        '{"kind": "goal-state", "goal": "G-1", "number": null, "state": "GOAL_WRITTEN", "note": "", "holder": null,'
-        ' "by": "next week"}',
-        '{"kind": "goal-state", "goal": null, "number": null, "state": "GOAL_PROPOSED", "note": "", "holder": null,'
-        ' "by": null}',
-        '{"kind": "opportunity", "number": "12", "state": "NEEDS_GOAL"}',
-    ],
-)
-def test_s106_26_a_row_intake_could_not_print_is_refused(ws: ModuleType, line: str) -> None:
-    with pytest.raises(ws.Refused, match="malformed"):
-        ws.plans_rows(intake_lines(line), REPO, BOT)
-
-
-def test_s106_26_a_malformed_projects_count_is_refused(ws: ModuleType) -> None:
-    bad = json.dumps({"autonomy": "propose", "projects": {"limit": 2, "active": 2, "room": 1}})
-    with pytest.raises(ws.Refused, match="not its autonomy line"):
-        ws.intake_level(bad + "\n")
 
 
 def test_s106_26_an_outsiders_opportunity_or_plan_starts_no_session(ws: ModuleType, ist: ModuleType) -> None:
@@ -151,18 +118,3 @@ def test_s106_26_an_outsiders_opportunity_or_plan_starts_no_session(ws: ModuleTy
     assert row.detail == "GOAL_PROPOSAL_DUE #41; NEEDS_GOAL #40"
     trusted = intake_lines(plan(ist, 62, "PLAN_REPLACED", "by #63"), plan(ist, 63, "PLAN_OPEN", "n", "2026-12-03"))
     assert [r.detail for r in ws.plans_rows(trusted, REPO, BOT, trusted_only=True).rows] == ["PLAN_REPLACED #62"]
-
-
-def test_s106_26_an_opportunity_row_without_its_opener_is_refused(ws: ModuleType) -> None:
-    line = '{"kind": "opportunity", "number": 12, "state": "NEEDS_GOAL", "note": ""}'
-    with pytest.raises(ws.Refused, match="malformed opportunity"):
-        ws.plans_rows(intake_lines(line), REPO, BOT)
-
-
-def test_1743_intake_level_reads_the_autonomy_line_and_its_overdue_plans(ws: ModuleType, ist: ModuleType) -> None:
-    line = json.dumps(intake_out.lines(intake_out.answer(overdue=("o/other#8",)))[0])
-    text = "\n".join([line, head(ist, 53, "PROJECT_HELD", "no check issue")]) + "\n"
-    assert ws.intake_level(text) == "propose"
-    for bad in ([], ["o/other"], "o/other#8"):
-        with pytest.raises(ws.Refused, match="not its autonomy line"):
-            ws.intake_level(json.dumps({"autonomy": "propose", "overdue": bad}) + "\n")

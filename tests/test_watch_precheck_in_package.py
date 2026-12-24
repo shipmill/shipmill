@@ -1,5 +1,6 @@
-"""Spec 148, slice 5 (S-148-7): watch_state.py's logic is the package's shipmill.state.watch and
-precheck.py's is shipmill.scripts.precheck; each script holds the guard and the shim alone, the
+"""Spec 148, slice 5 (S-148-7): watch_state.py's logic is the package's
+shipmill.commands.state_watch and precheck.py's is shipmill.scripts.precheck; the script holds the guard
+and the shim alone, the
 watch starts no triage_state.py process, and doctor.py, gate.py and the moved modules import the
 package rather than loading either file"""
 
@@ -11,24 +12,25 @@ import re
 import subprocess
 import sys
 import threading
-from collections.abc import Sequence
 from pathlib import Path
 from types import ModuleType
 
 import pytest
 
 from shipmill import doctor, gate, script_commands, thread_output
+from shipmill.commands import state_triage
+from shipmill.domain import ShipmillError
 from shipmill.scripts import chains, precheck
-from shipmill.state import setup, triage, watch
+from shipmill.state import setup, triage
+from shipmill.state import watch as watch_names
+
+from . import watch_out as watch
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills" / "github-ship-watch" / "scripts"
 SRC = ROOT / "src" / "shipmill"
-MOVED = [
-    (SKILLS / "watch_state.py", watch, ("state", "watch")),
-    (SKILLS / "precheck.py", precheck, ("script", "precheck")),
-]
-IDS = ["watch_state", "precheck"]
+MOVED = [(SKILLS / "precheck.py", precheck, ("script", "precheck"))]
+IDS = ["precheck"]
 NOWHERE = "/nonexistent/triage_state.py"  # a program and file that can't start: a child would fail
 
 
@@ -75,29 +77,27 @@ def test_s148_7_a_script_loaded_by_its_path_gets_the_package_modules_names_as_th
     assert loaded.__doc__ == package.__doc__
 
 
-def test_s148_7_the_watch_runs_triage_in_process_starting_no_child() -> None:
-    """The command names a program and a file that don't exist, so a child could not start; the
-    in-process run gets the words after them, in the watch's working folder"""
-    seen: list[tuple[list[str], Path | None]] = []
+def test_s148_7_the_watch_reads_triage_in_process_starting_no_child(tmp_path: Path) -> None:
+    """The read is the command's own function, given the checkout and what the watch asks"""
+    seen: list[tuple[object, Path]] = []
 
-    def triage_run(words: Sequence[str], here: Path | None) -> subprocess.CompletedProcess[str]:
-        seen.append((list(words), here))
-        return subprocess.CompletedProcess(["shipmill"], 0, "", "")
+    def read(asked: object, root: Path, now: object) -> state_triage.Triage:
+        seen.append((asked, root))
+        return watch.answered("")
 
-    ran = watch.triage_in_process(["/nonexistent/python", NOWHERE, "o/r", "--json"], triage_run)
-    assert ran.returncode == 0 and seen == [(["o/r", "--json"], watch.working_folder())]
-    assert watch.TRIAGE is triage
+    w = watch.watch(tmp_path)
+    assert watch.triage_read(w, watch.triage_asked(w), read).rows == ()
+    assert seen == [(watch.triage_asked(w), tmp_path)]
+    assert inspect.signature(watch.triage_read).parameters["read"].default is state_triage.read
 
 
-def test_s148_7_a_refused_triage_read_exits_as_its_process_did() -> None:
-    """The command's refusal is exit 2 with its text on stderr, and triage_result stops the watch
-    with it"""
-    ran = watch.triage_in_process([sys.executable, NOWHERE, "o/r", "--closed", "101"])
-    assert (ran.returncode, ran.stdout) == (2, "")
-    assert ran.stderr.startswith("--closed must be 0..100")
-    with pytest.raises(SystemExit) as stopped:
-        watch.triage_result(ran)
-    assert stopped.value.code == 2
+def test_s148_7_a_refused_triage_read_stops_the_watch() -> None:
+    def refusing(*_: object) -> state_triage.Triage:
+        raise ShipmillError("HTTP 502: bad gateway", "try again")
+
+    w = watch.watch()
+    with pytest.raises(watch.Refused, match="^state triage: HTTP 502: bad gateway"):
+        watch.triage_read(w, watch.triage_asked(w), refusing)
 
 
 def test_s148_7_a_triage_read_that_crashes_stops_the_watch() -> None:
@@ -107,9 +107,6 @@ def test_s148_7_a_triage_read_that_crashes_stops_the_watch() -> None:
     answer = json.dumps({"ok": False, "command": "state triage", "refusals": [internal]})
     ran = triage.answered(subprocess.CompletedProcess(["shipmill"], 1, answer, "Traceback ..."))
     assert (ran.returncode, ran.stdout) == (2, "") and "KeyError: 'labels'" in ran.stderr
-    with pytest.raises(SystemExit) as stopped:
-        watch.triage_result(ran)
-    assert stopped.value.code == 2
 
 
 def test_s148_7_capture_takes_only_the_calling_threads_output(capsys: pytest.CaptureFixture[str]) -> None:
@@ -150,12 +147,11 @@ def test_s148_7_capture_puts_the_streams_back_and_nests_as_a_child_pipe() -> Non
 
 
 def test_s148_7_doctor_gate_and_the_moved_modules_import_the_package() -> None:
-    assert "watch" in doctor.read_plugin_rows.__code__.co_names  # imported where it reads, not at start-up
+    assert "state_watch" in doctor.read_plugin_rows.__code__.co_names  # imported where it reads, not at start-up
     assert "spec_from_file_location" not in inspect.getsource(doctor.read_plugin_rows)
     assert vars(gate)["precheck"] is precheck and gate.precheck_script() is precheck
-    assert watch.precheck_module() is precheck
     for loader in (setup.watch_module, triage.watch_module, chains.watch_module):
-        assert loader() is watch, loader.__module__
+        assert loader() is watch_names, loader.__module__
 
 
 def test_s148_7_no_package_module_loads_either_script_from_a_file() -> None:
@@ -178,14 +174,14 @@ def test_s148_7_run_as_a_program_the_script_runs_the_modules_main() -> None:
         [sys.executable, str(SKILLS / "watch_state.py"), "o/r", "--host-wide"], capture_output=True, text=True
     )
     assert ran.returncode == 2
-    assert "--host-wide goes with --host shipmill" in ran.stderr
+    assert "--host-wide goes with --host shipmill" in ran.stdout + ran.stderr
     usage = subprocess.run([sys.executable, str(SKILLS / "precheck.py")], capture_output=True, text=True)
     assert usage.returncode == 2 and usage.stderr.startswith("usage: precheck.py ")
 
 
 def test_s148_7_the_command_calls_the_modules_main(capsys: pytest.CaptureFixture[str]) -> None:
     """The commands still run: they read none"""
-    assert script_commands.run(script_commands.STATE, ["watch", "o/r", "--host-wide"]) == 2
-    assert "usage: watch_state.py " in capsys.readouterr().err
+    assert script_commands.run(script_commands.STATE, ["setup"]) == 2
+    assert capsys.readouterr().err.startswith("usage: setup_state.py ")
     assert script_commands.run(script_commands.SCRIPT, ["precheck"]) == 2
     assert capsys.readouterr().err.startswith("usage: precheck.py ")

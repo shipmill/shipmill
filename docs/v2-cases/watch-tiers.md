@@ -1,9 +1,9 @@
 # The watch's tiers 1 to 3: what the lift keeps
 
 Spec 169 slice 18 (#3372) moves the rules of tiers 1 to 3 out of `state/watch.py`: to
-`domain/watch_tiers.py` (incidents, a failed operate, the red default branch, the release bot, the work
-branches, PyPI), `domain/watch_landing.py` (the land window's queue and the open pull requests),
-`domain/watch_expedite.py` and `domain/watch_facts.py`, and their reads to `forge/watch_reads.py`. The three tiers read
+`domain/gate/watch_tiers.py` (incidents, a failed operate, the red default branch, the release bot, the work
+branches, PyPI), `domain/gate/watch_landing.py` (the land window's queue and the open pull requests),
+`domain/gate/watch_expedite.py` and `domain/gate/watch_facts.py`, and their reads to `forge/watch_reads.py`. The three tiers read
 the config once, whole, through `policy.load`. It moves no command, so there is no old test to strike
 
 ## Changed cases
@@ -25,7 +25,7 @@ What changes is which configs are read (S-169-29):
 | A required key missing (`name`, or a releasing config's `[changelog]`), or a bad value in a section the tier doesn't use | read past | refused, exit 2 | `tests/test_s169_watch_tiers.py::test_s169_29_a_config_policy_load_refuses_ends_the_read_with_exit_2` |
 | A config that isn't UTF-8 | a traceback | refused, exit 2 | `tests/test_s169_watch_tiers.py::test_s169_29_a_config_that_is_not_utf_8_is_refused` |
 
-Tiers 4 to 7, the sweep and the full report read the config as before, until slice 19
+Tiers 4 to 7, the sweep and the full report read it the same way since slice 19 (`state_watch.md`)
 
 ## Lost fixes
 

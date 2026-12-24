@@ -18,7 +18,7 @@ from shipmill import readings
 from shipmill.findings import Finding
 from shipmill.walk import subjects
 
-from . import questions, threads
+from . import questions, threads, watch_out
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
@@ -40,7 +40,7 @@ def load(name: str, path: Path) -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
-    return load("watch_state", SKILLS / "github-ship-watch" / "scripts" / "watch_state.py")
+    return watch_out
 
 
 def pr(number: int, *labels: str) -> dict[str, Any]:

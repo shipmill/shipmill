@@ -4,7 +4,6 @@ before spec 038 (02008b1) gave for the same inputs, written out rather than "no 
 test reaches the network"""
 
 import datetime as dt
-import importlib.util
 import io
 import json
 import shlex
@@ -12,6 +11,7 @@ import subprocess
 import sys
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 import pytest
 
@@ -20,7 +20,7 @@ from shipmill.cli import main
 from shipmill.gate import state_dir
 from shipmill.gitrepo import Git
 
-from . import questions, verdicts
+from . import questions, verdicts, watch_out
 from .conftest import guarded_home
 from .test_agent_marker import sent
 from .test_app import APP_ID, BOT_PATH, REPO, FakeApi, FakeSigner, key_file
@@ -66,12 +66,7 @@ def host(tmp_path: Path) -> Host:
 
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("watch_state_no_product", WATCH)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
+    return watch_out
 
 
 def token(root: Path, tmp_path: Path, repo: str, api: MintApi, host: Host, *extra: str) -> int:
@@ -215,26 +210,23 @@ def test_s038_4_triage_state_reads_the_same_states_without_home(tmp_path: Path) 
 def test_s038_4_watch_state_runs_triage_as_before_and_adds_no_product_row(
     ws: ModuleType, tmp_path: Path, config: str
 ) -> None:
-    policy = tmp_path / "shipmill.toml"
-    assert ws.product_home(config, policy) is None and ws.product_repos(config, policy) is None
-    assert ws.triage_command("o/r", BOT, True, ws.product_home(config, policy)) == [
-        sys.executable,
-        str(TRIAGE),
-        "o/r",
-        "--json",
-        "--no-cache",
-        "--bot-login",
-        BOT,
-        "--trusted-only",
-    ]
-    ran: list[list[str]] = []
+    w = ws.configured(
+        config
+        if "style" in config
+        else ws.whole(
+            config.replace('fragments = "changelog.d"', 'style = "keep-a-changelog"\nfragments = "changelog.d"')
+        ),
+        tmp_path,
+        bot_login=BOT,
+        trusted_only=True,
+    )
+    asked = ws.triage_asked(w)
+    assert (asked.repo, asked.setup.home, asked.setup.bot_login, asked.setup.trusted_only) == ("o/r", None, BOT, True)
 
-    def execute(cmd: list[str], cwd: Path | None, env: dict[str, str] | None) -> subprocess.CompletedProcess[str]:
-        ran.append(cmd)
-        return subprocess.CompletedProcess(cmd, 1, "", "")
+    def never(*_: object) -> Any:
+        raise AssertionError("a repo in no product reads no upstream reports")
 
-    assert ws.coordinator_rows(config, policy, "o/r", tmp_path, BOT, execute) == []
-    assert ran == []  # no upstream_state.py
+    assert ws.upstream_rows(w, never) == []
     lines = "\n".join(json.dumps(row) for row in EXPECTED)
     rows = ws.intake("o/r", 1, lines, [], lambda n: [], BOT, True)
     assert [(r.state, r.detail, r.json()["agent"]) for r in rows] == [

@@ -73,6 +73,7 @@ from shipmill.claude_token import KEY_FLAG, LIFETIME, MAX_AGE, SETUP, Credential
 from shipmill.config import config_path, policy_branch
 from shipmill.config import read as read_config
 from shipmill.decide import PART_ZONES, VETO_HOURS_KEY, DecisionPolicy, Zone, zones
+from shipmill.domain import ShipmillError
 from shipmill.downstream import (
     INPUTS,
     RUN_NAME_RULE,
@@ -194,14 +195,14 @@ class LeakProbe:
 def read_plugin_rows(repo: str, root: Path) -> list[PluginRow]:
     """watch_state.py's shipmill_rows for the checkout (D-23): the same installs, latest
     release (the marketplace entry's ref, spec 031), and fix text as `shipmill status`, read in this process.
-    The package's shipmill.state.watch (S-148-7), imported only here, so a command that reads no
+    `commands.state_watch` (S-148-7), imported only here, so a command that reads no
     install doesn't import the watch or look for the skills folder"""
-    from shipmill.state import watch
+    from shipmill.commands import state_watch as watch
 
     try:
         rows = watch.shipmill_rows(repo, root, host_wide=False)  # the repo's keyed installs (#764)
-    except SystemExit as exc:  # watch_state's way to refuse input or report a failed command
-        raise ReleaseError(f"watch_state.py stopped: {exc if str(exc) != '2' else 'see the error above'}") from None
+    except ShipmillError as exc:  # the watch's way to refuse input or report a failed command
+        raise ReleaseError(f"watch_state.py stopped: error: {exc}") from None
     except OSError as exc:  # gh or git missing
         raise ReleaseError(str(exc)) from None
     return [PluginRow(r.state, r.subject, r.detail) for r in rows]

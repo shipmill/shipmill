@@ -159,14 +159,18 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, Protocol, TypeVar
 
-from shipmill import plan_marks, question_family
+from shipmill import config, model, plan_marks, question_family
 from shipmill.domain import ShipmillError
-from shipmill.domain.items import item_text
-from shipmill.script_commands import SCRIPT, STATE, child, child_failure
+from shipmill.domain.gate.watch_questions import DIRECTION
+from shipmill.domain.grammar import CHAIN_REF
+from shipmill.domain.items import item_text, label_registry
+from shipmill.forge.pinned_cli import pinned
+from shipmill.plugin_pin import shipmill_cli
+from shipmill.script_commands import SCRIPT, STATE, child, child_failure, watched
 from shipmill.scripts import gh_call as _gh_call
 from shipmill.scripts import pr_gate
 from shipmill.state import intake as intake_state
-from shipmill.state import watch
+from shipmill.state import triage
 
 # each script fleet ran as a child, now its shipmill command in a child (S-148-9): no path to a
 # script, the same arguments, output and exit code
@@ -232,7 +236,6 @@ KEYS = ("repo", "incident_label")  # the keys of a [[repos]] entry
 REPO = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]*/(?!\.+$)[A-Za-z0-9._-]+$")  # owner/name; a name isn't only dots
 
 
-WS = watch
 # pr_gate.py's readers: the queue reads a spec pull request's question, answer, decided comment,
 # and direction edits as the merge gate does (S-069-4)
 PG = pr_gate
@@ -342,11 +345,10 @@ def incident_label(e: Entry, checkout: Path) -> str:
     """The label the repo's incidents carry, decided as watch_state.py decides it: the fleet
     entry's, else the clone's [operate] incident_label, else "incident". The config is read
     and checked with watch_state.py's reader either way, so it refuses what the watch refuses"""
-    policy = WS.policy_file(checkout)
-    if policy is None:
-        return e.incident_label or WS.INCIDENT_LABEL
-    text = (checkout / policy).read_text(encoding="utf-8")
-    return str(WS.config(text, policy, e.incident_label).incident_label)
+    path = clone_config(checkout)
+    if path is None:
+        return e.incident_label or config.INCIDENT_LABEL
+    return str(config.config(path.read_text(encoding="utf-8"), config.CONFIG_PATH, e.incident_label).incident_label)
 
 
 def metrics_command(e: Entry, until: str, label: str) -> list[str]:
@@ -488,18 +490,18 @@ def check(e: Entry, runner: Runner, workdir: Path, until: str | None) -> RepoRep
 def check_clone(e: Entry, runner: Runner, checkout: Path, until: str | None) -> RepoReport:
     """check's read of the repo's clone: the full watch, and with until the metrics; output it
     can't read is the repo's REPO_ERROR row, after the watch's rows when the metrics' (#3446)"""
-    watched = runner(watch_command(e, checkout))
-    if watched.returncode not in (0, 1):
-        return RepoReport(e.repo, (error_row("watch_state.py", watched),), None)
+    read = watched(runner(watch_command(e, checkout)))
+    if read.returncode not in (0, 1):
+        return RepoReport(e.repo, (error_row("watch_state.py", read),), None)
     try:
-        rows = watch_rows(e.repo, watched.stdout)
+        rows = watch_rows(e.repo, read.stdout)
     except Unreadable as unread:
         return RepoReport(e.repo, (unread_row(unread),), None)
     if until is None:
         return RepoReport(e.repo, tuple(rows), None)
     try:
         label = incident_label(e, checkout)
-    except WS.Refused as refused:  # watch_state.py has refused this config already; kept a row if that changes
+    except config.Refused as refused:  # watch_state.py has refused this config already; kept a row if that changes
         return RepoReport(e.repo, (*rows, Row(REPO_ERROR, "incident label", str(refused))), None)
     measured = runner(metrics_command(e, until, label))
     if measured.returncode != 0:
@@ -683,7 +685,7 @@ def queue_watch_command(e: Entry, checkout: Path, bot_login: str | None) -> list
 def roles_command(checkout: Path) -> list[str]:
     """The pinned CLI's `shipmill roles --flags` on the clone, as the watch runs the CLI: the
     clone's [agents.roles] resolved, the maintainer included (spec 036, #1409)"""
-    return [*WS.shipmill_cli(), "--repo", str(checkout), "roles", "--flags"]
+    return [*shipmill_cli(), "--repo", str(checkout), "roles", "--flags"]
 
 
 def role_values(text: str, repo: str) -> list[str]:
@@ -717,14 +719,17 @@ def triage_command(
     return cmd + (["--config", str(config)] if config is not None else [])
 
 
+def clone_config(checkout: Path) -> Path | None:
+    """The clone's release policy; None without one"""
+    path = (checkout / config.CONFIG_PATH).absolute()
+    return path if path.is_file() else None
+
+
 def clone_home(checkout: Path, repo: str) -> str | None:
     """The --home of the clone's triage, read with watch_state.py's reader: its [product] home
     in a component, the repo itself in the home repo (#1487); None without a config"""
-    policy = WS.policy_file(checkout)
-    if policy is None:
-        return None
-    home: str | None = WS.triage_home((checkout / policy).read_text(encoding="utf-8"), policy, repo)
-    return home
+    path = clone_config(checkout)
+    return None if path is None else config.triage_home(path.read_text(encoding="utf-8"), config.CONFIG_PATH, repo)
 
 
 def intake_command(e: Entry, bot_login: str | None, plans: bool, roles: Sequence[str] = ()) -> list[str]:
@@ -770,7 +775,7 @@ def person_items(text: str, repo: str, login: str) -> dict[int, dt.datetime]:
         people = line.get("assignees")
         if not isinstance(people, list) or not all(isinstance(p, str) for p in people):
             raise Unreadable(what, f"error: {what} printed a WITH_PERSON line without its assignees: {line!r}")
-        if not any(WS.TRIAGE.same_login(p, login) for p in people):
+        if not any(triage.same_login(p, login) for p in people):
             continue
         since = WITH_PERSON_SINCE.search(str(line.get("note") or ""))
         if since is None:
@@ -881,16 +886,16 @@ def nodes(found: object, key: str, where: str) -> list[dict[str, Any]]:
 def trusted_item(node: dict[str, Any], bot_login: str | None) -> bool:
     """The watch's trust (D-16, D-30): an item an OWNER, MEMBER, or COLLABORATOR opened, or the
     --bot-login, or the release workflow's own upgrade issue; nobody else's is on the queue"""
-    author = WS.TRIAGE.login(node["author"])
-    if WS.TRIAGE.trusted(author, str(node["authorAssociation"]), bot_login):
+    author = triage.login(node["author"])
+    if triage.trusted(author, str(node["authorAssociation"]), bot_login):
         return True
-    return node["__typename"] == "Issue" and bool(WS.TRIAGE.workflow_upgrade(node))
+    return node["__typename"] == "Issue" and bool(triage.workflow_upgrade(node))
 
 
 def labelled_since(node: dict[str, Any], label: str, where: str) -> dt.datetime | None:
     """The newest event adding label, or None"""
     times = [
-        WS.TRIAGE.timestamp(str(event["createdAt"]))
+        triage.timestamp(str(event["createdAt"]))
         for event in nodes(node, "timelineItems", where)
         if isinstance(event.get("label"), dict) and event["label"].get("name") == label
     ]
@@ -900,10 +905,10 @@ def labelled_since(node: dict[str, Any], label: str, where: str) -> dt.datetime 
 def asked_since(comments: list[dict[str, Any]], bot_login: str | None) -> dt.datetime | None:
     """The newest needs-decision marker comment by a trusted author (an outsider's never counts)"""
     times = [
-        WS.TRIAGE.timestamp(str(c["createdAt"]))
+        triage.timestamp(str(c["createdAt"]))
         for c in comments
         if question_family.is_question(str(c["body"] or ""))
-        and WS.TRIAGE.trusted(WS.TRIAGE.login(c.get("author")), str(c.get("authorAssociation") or "NONE"), bot_login)
+        and triage.trusted(triage.login(c.get("author")), str(c.get("authorAssociation") or "NONE"), bot_login)
     ]
     return max(times) if times else None
 
@@ -913,10 +918,10 @@ def revised_since(comments: list[dict[str, Any]], bot_login: str | None, opened:
     the --bot-login opened with a plan-revised pair (spec 160) whose rev is higher than the one
     before it, else its opening; anyone else's revises nothing"""
     since, rev = opened, 0
-    for c in sorted(comments, key=lambda c: WS.TRIAGE.timestamp(str(c["createdAt"]))):
-        by_bot = bot_login is not None and WS.TRIAGE.same_login(WS.TRIAGE.login(c.get("author")), bot_login)
+    for c in sorted(comments, key=lambda c: triage.timestamp(str(c["createdAt"]))):
+        by_bot = bot_login is not None and triage.same_login(triage.login(c.get("author")), bot_login)
         revised = plan_marks.revised(str(c["body"] or "")) if by_bot else None
-        at = WS.TRIAGE.timestamp(str(c["createdAt"]))
+        at = triage.timestamp(str(c["createdAt"]))
         if revised is not None and revised > rev and at >= since:
             since, rev = at, revised
     return since
@@ -936,11 +941,11 @@ def queue_item(
     labels = {str(label["name"]) for label in nodes(node, "labels", where)}
     if node["state"] != ("CLOSED" if kind == NO_REASON else "OPEN") or not trusted_item(node, bot_login):
         return None
-    opened = WS.TRIAGE.timestamp(str(node["createdAt"]))
+    opened = triage.timestamp(str(node["createdAt"]))
     if kind == NO_REASON:
         if not node.get("closedAt"):
             raise Unreadable(where, f"error: {where}: closed with no closedAt")
-        since = WS.TRIAGE.timestamp(str(node["closedAt"]))
+        since = triage.timestamp(str(node["closedAt"]))
     elif kind == PLAN:
         revised = revised_since(nodes(node, "comments", where), bot_login, opened)
         since = revised if given is None else max(revised, given)
@@ -948,18 +953,18 @@ def queue_item(
         since = given or opened
     elif kind == QUESTION:
         comments = nodes(node, "comments", where)
-        thread = WS.TRIAGE.comment_tuples({"comments": {"nodes": comments}}, bot_login)
-        if WS.TRIAGE.DECISION_LABEL not in labels or not WS.TRIAGE.waits_on_decision(thread, bot_login):
+        thread = triage.comment_tuples({"comments": {"nodes": comments}}, bot_login)
+        if triage.DECISION_LABEL not in labels or not triage.waits_on_decision(thread, bot_login):
             return None
-        since = asked_since(comments, bot_login) or labelled_since(node, WS.TRIAGE.DECISION_LABEL, where) or opened
+        since = asked_since(comments, bot_login) or labelled_since(node, triage.DECISION_LABEL, where) or opened
     elif kind == TO_MERGE:
-        if WS.READY_LABEL not in labels:
+        if label_registry.READY not in labels:
             return None
-        since = labelled_since(node, WS.READY_LABEL, where) or opened
+        since = labelled_since(node, label_registry.READY, where) or opened
     elif kind == UPSTREAM:
-        if WS.TRIAGE.UPSTREAM_LABEL not in labels:
+        if triage.UPSTREAM_LABEL not in labels:
             return None
-        since = labelled_since(node, WS.TRIAGE.UPSTREAM_LABEL, where) or opened
+        since = labelled_since(node, triage.UPSTREAM_LABEL, where) or opened
     else:
         since = opened
     return Item(repo, kind, int(node["number"]), str(node["url"]), str(node["title"]), since)
@@ -1107,10 +1112,8 @@ def spec_item(repo: str, node: dict[str, Any], bot_login: str | None, maintainer
     cut_off = not isinstance(page, dict) or page.get("hasNextPage") is not False
     if lands and not cut_off and not PG.direction_edits(paths):
         return None
-    ready = [
-        WS.TRIAGE.timestamp(str(e["createdAt"])) for e in nodes(node, "timelineItems", where) if e.get("createdAt")
-    ]
-    since = max(ready) if ready else WS.TRIAGE.timestamp(str(node["createdAt"]))
+    ready = [triage.timestamp(str(e["createdAt"])) for e in nodes(node, "timelineItems", where) if e.get("createdAt")]
+    since = max(ready) if ready else triage.timestamp(str(node["createdAt"]))
     return Item(repo, SPEC_TO_MERGE, int(node["number"]), str(node["url"]), str(node["title"]), since)
 
 
@@ -1147,22 +1150,22 @@ def queue_clone(e: Entry, runner: Runner, checkout: Path, bot_login: str | None,
 
 def queue_read(e: Entry, runner: Runner, checkout: Path, bot_login: str | None, login: str) -> list[Item] | RepoError:
     """queue_clone's reads, raising Unreadable on output it can't read"""
-    read_roles = WS.pinned(roles_command(checkout), lambda cmd: runner(cmd, cwd=checkout))
+    read_roles = pinned(roles_command(checkout), lambda cmd: runner(cmd, cwd=checkout))
     if read_roles.returncode != 0:
         return RepoError(e.repo, "shipmill roles --flags", first_line(read_roles, "shipmill roles --flags"))
     roles = role_values(read_roles.stdout, e.repo)
-    watched = runner(queue_watch_command(e, checkout, bot_login))
-    if watched.returncode not in (0, 1):
-        return RepoError(e.repo, "watch_state.py", first_line(watched, "watch_state.py"))
-    asked = triage_command(e, bot_login, roles, clone_home(checkout, e.repo), WS.triage_config(checkout, None))
-    triaged = WS.TRIAGE.answered(runner(asked))
+    seen = watched(runner(queue_watch_command(e, checkout, bot_login)))
+    if seen.returncode not in (0, 1):
+        return RepoError(e.repo, "watch_state.py", first_line(seen, "watch_state.py"))
+    asked = triage_command(e, bot_login, roles, clone_home(checkout, e.repo), clone_config(checkout))
+    triaged = triage.answered(runner(asked))
     if triaged.returncode not in (0, 1):
         return RepoError(e.repo, "triage_state.py", first_line(triaged, "triage_state.py"))
-    read = runner(intake_command(e, bot_login, (checkout / WS.DIRECTION).is_file(), roles), cwd=checkout)
+    read = runner(intake_command(e, bot_login, (checkout / DIRECTION).is_file(), roles), cwd=checkout)
     intake = intake_state.answered(read)
     if intake.returncode not in (0, 1):
         return RepoError(e.repo, "intake_state.py", first_line(intake, "intake_state.py"))
-    kinds = wanted(watch_rows(e.repo, watched.stdout))
+    kinds = wanted(watch_rows(e.repo, seen.stdout))
     mine = person_items(triaged.stdout, e.repo, login)
     unowned = [(n, UPSTREAM) for n in upstream_items(triaged.stdout, e.repo)]
     for n, kind in [*((n, YOUR_ITEM) for n in mine), *intake_items(intake.stdout, e.repo).items(), *unowned]:
@@ -1189,7 +1192,7 @@ def reader(given: str | None, runner: Runner) -> str:
         if proc.returncode != 0:
             raise Refused(f"error: gh api user: {first_line(proc, 'gh api user')}")
         given = proc.stdout.strip()
-    if not WS.LOGIN.fullmatch(given):
+    if not model.LOGIN.fullmatch(given):
         raise Refused(f"error: {given!r} is not a GitHub login")
     return given
 
@@ -1265,7 +1268,7 @@ def impact_counts(text: str) -> dict[tuple[str, int], int]:
         raise ValueError(f'chains.py impact printed {text[:200]!r}, not {{"rows": [...]}}')
     counts: dict[tuple[str, int], int] = {}
     for row in found["rows"]:
-        ref = WS.CHAIN_REF.match(str(row.get("ref"))) if isinstance(row, dict) else None
+        ref = CHAIN_REF.match(str(row.get("ref"))) if isinstance(row, dict) else None
         held = row.get("held") if isinstance(row, dict) else None
         if ref is None or not isinstance(held, int) or isinstance(held, bool) or held < 1:
             raise ValueError(f"chains.py impact printed {json.dumps(row)[:200]}, not a row with its ref and held")
@@ -1413,20 +1416,20 @@ def main(argv: Sequence[str] | None = None, runner: Runner = run, clock: Callabl
     """The command's run; a Refused's message goes to stderr before it exits 2, as the script's
     own __main__ wrote it; input the item rules refuse exits 2 as the triage read's fail (#3114)"""
     try:
-        with WS.TRIAGE.failing():
+        with triage.failing():
             return run_command(argv, runner, clock)
     except Refused as refused:
         sys.stderr.write(f"{refused}\n")
         raise
     except ShipmillError as exc:  # a --role policy.role_flags refuses: `error: <message>` and exit 2
-        WS.TRIAGE.fail(str(exc))
+        triage.fail(str(exc))
 
 
 def run_command(argv: Sequence[str] | None, runner: Runner, clock: Callable[[], dt.datetime]) -> int:
     parser = arguments()
     args = parser.parse_args(argv)
     if args.command in ("queue", "overview"):
-        if args.bot_login is not None and not WS.LOGIN.fullmatch(args.bot_login):
+        if args.bot_login is not None and not model.LOGIN.fullmatch(args.bot_login):
             parser.error("--bot-login must be a GitHub login, such as <slug>[bot]")
         return queue(args, runner, clock) if args.command == "queue" else overview(args, runner, clock)
     entries = load(args.fleet)

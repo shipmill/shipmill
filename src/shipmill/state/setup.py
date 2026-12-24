@@ -220,6 +220,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import os
 import re
 import shutil
 import sys
@@ -230,6 +231,9 @@ from types import ModuleType
 from typing import Any, NoReturn
 
 from shipmill import model
+from shipmill.domain import ShipmillError
+from shipmill.domain.release.version import Version
+from shipmill.policy import requires
 from shipmill.scripts import gh_call
 
 # github-ship-watch's watch_state.py: one reading of the plugin's installs for both skills; not
@@ -392,10 +396,19 @@ def check_requires(repo_dir: Path, ws: ModuleType) -> None:
     if config is None:
         return
     try:
-        ws.check_requires(config.read_text(encoding="utf-8"), CONFIG)
-    except ws.Refused as refused:
-        sys.stderr.write(f"{refused}\n")
-        raise SystemExit(2) from None
+        raw = ws.tomllib.loads(config.read_text(encoding="utf-8"))
+    except ws.tomllib.TOMLDecodeError as exc:
+        fail(f"{CONFIG}: {exc}")
+    if requires.KEY not in raw:
+        return
+    try:
+        bound = requires.Requires.parse(raw[requires.KEY])
+        have = Version.parse(ws.plugin_version())  # read only when the config sets one
+    except (ws.Refused, ShipmillError) as refused:
+        fail(str(refused).removeprefix("error: "))
+    if not bound.met(have):
+        sys.stderr.write(f"{requires.unmet(str(bound), str(have))}\n")
+        raise SystemExit(2)
 
 
 def policy_value(text: str, key: str) -> str | None:
@@ -931,6 +944,15 @@ def host_plugin_rows(
     return outdated() or [row]
 
 
+def main_folder(repo_dir: Path, ws: ModuleType) -> Path:
+    """The checkout's project folder, a worktree's main checkout"""
+    try:
+        folder: Path = ws.project_folder(repo_dir, os.environ)
+    except ShipmillError as refused:
+        fail(str(refused).removeprefix("error: "))
+    return folder
+
+
 def listed_plugins(ws: ModuleType) -> object:
     """`claude plugin list --json`, parsed; None when claude isn't on PATH"""
     claude = shutil.which("claude")
@@ -938,7 +960,7 @@ def listed_plugins(ws: ModuleType) -> object:
         return None
     try:
         return ws.claude_json(claude, "plugin", "list")
-    except ws.Refused as refused:
+    except ShipmillError as refused:
         fail(str(refused).removeprefix("error: "))
 
 
@@ -1007,7 +1029,7 @@ def outdated_installs(repo: str, repo_dir: Path, ws: ModuleType) -> list[Row]:
     project- and local-scope installs on the host with plugin-clean's fix (S-039-6)"""
     try:
         rows = ws.shipmill_rows(repo, repo_dir, host_wide=False)  # the repo's keyed installs (#764)
-    except ws.Refused as refused:
+    except ShipmillError as refused:
         fail(str(refused).removeprefix("error: "))
     found = [Row("PLUGIN_OUTDATED", f"{r.subject}: {r.detail}") for r in rows if r.state == "SHIPMILL_OUTDATED"]
     for r in rows:
@@ -1043,7 +1065,7 @@ def gate_job(repo: str, ws: ModuleType) -> dict[str, Any] | None:
     """The repo's gate job on this Mac, as github-ship-watch reads it; None without one"""
     try:
         job: dict[str, Any] | None = ws.gate_plist(repo)
-    except ws.Refused as refused:
+    except ShipmillError as refused:
         fail(str(refused).removeprefix("error: "))
     return job
 
@@ -1051,7 +1073,7 @@ def gate_job(repo: str, ws: ModuleType) -> dict[str, Any] | None:
 def skill_rows(home: Path, ws: ModuleType) -> list[Row]:
     """watch_state.py's SKILL_SHADOWED rows for the home folder, each as `<name>: <detail>`,
     or SKILLS_OK (#236)"""
-    rows = [Row(r.state, f"{r.subject}: {r.detail}") for r in ws.shadow_rows(home, ws.skill_names())]
+    rows = [Row(r.state, f"{r.subject}: {r.detail}") for r in ws.shadow_rows(home)]
     none = "no link or copy in ~/.claude/skills or ~/.agents/skills shadows a shipmill skill"
     return rows or [Row("SKILLS_OK", none)]
 
@@ -1629,7 +1651,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     plugin = (
         plugin_rows(settings, outdated)
         if mode == REPO
-        else host_plugin_rows(settings, lambda: listed_plugins(ws), ws.project_folder(repo_dir), outdated)
+        else host_plugin_rows(settings, lambda: listed_plugins(ws), main_folder(repo_dir, ws), outdated)
     )
     rows = [
         release_row(repo_dir),
@@ -1644,7 +1666,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         branch_delete_row(args.repo, args.fix),
         *runner_rows(repo_dir, ws),
         *changelog_rule_rows(repo_dir, ws),
-        *gate_rows(args.repo, ws.project_folder(repo_dir), Path.home(), gate_job(args.repo, ws), ws),
+        *gate_rows(args.repo, main_folder(repo_dir, ws), Path.home(), gate_job(args.repo, ws), ws),
     ]
     for row in rows:
         print(json.dumps({"state": row.state, "detail": row.detail}) if args.json else row.text())

@@ -190,12 +190,8 @@ PLACED = {
     # #1824: the App's held drafts, report-only: the drafts line lists each, and a question-held
     # one is in NEEDS_DECISION too
     "AGENT_DRAFT_HELD",
-    # #1824: rows of watch_state.py's --item and --open-items reads, which went with `status
-    # --item` (D-205), and of the sweep (PLAN_STATE, S-149-8); never in the full report status reads
-    "GOAL_STATE",
+    # #1824: a row of the sweep's (S-149-8), never in the full report status reads
     "PLAN_STATE",
-    "PROJECT_STATE",
-    "OPPORTUNITY_STATE",  # #2009
 }
 # #1824: watch_state.py's rows shown on the "other" line on purpose, in their own words with
 # their fix, since no other line of the summary says them; tests/test_status_placed.py fails

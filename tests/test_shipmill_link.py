@@ -341,7 +341,9 @@ def test_s041_21_after_with_person_and_to_merge_and_an_agents_draft_is_held(ws: 
 
 def test_s041_21_the_gates_change_check_reads_each_pull_requests_body() -> None:
     from shipmill import walk
-    from shipmill.state import triage, watch
+    from shipmill.state import triage
+
+    from . import watch_out as watch
 
     # S-160-23: what binds its body's reading, and its comments, from which it passes depends
     assert triage.PULL_DEPENDS in walk.CONNECTIONS["pulls"][1]

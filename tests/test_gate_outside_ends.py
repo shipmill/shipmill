@@ -42,6 +42,7 @@ from shipmill.host_pause import (
     save_host_pause,
 )
 from shipmill.status import Pull, Row, Verdict, report
+from shipmill.store.watch_host import host_pauses
 from shipmill.walk import HANDED, End, Hand, Handed, Head
 
 from .test_gate import FakeClaude, checkout
@@ -478,7 +479,7 @@ def test_s095_8_the_watch_prints_gate_paused_for_a_host_pause(ws: ModuleType, fo
     resets = NOW + dt.timedelta(minutes=40)
     save_host_pause(folder, HostPause(End.GITHUB_LIMIT, "s1", NOW, resets, bucket=HOST))
     save_host_pause(folder, HostPause(End.DISK, "s2", NOW))
-    rows = ws.host_paused_rows(folder)
+    rows = ws.host_paused_rows(host_pauses(folder))
     assert [(r.state, r.subject) for r in rows] == [("GATE_PAUSED", "github_limit"), ("GATE_PAUSED", "disk")]
     assert rows[0].detail == (
         f"until gh api rate_limit shows room, {resets:%Y-%m-%d %H:%M} UTC by the clock: "
@@ -486,10 +487,10 @@ def test_s095_8_the_watch_prints_gate_paused_for_a_host_pause(ws: ModuleType, fo
     )
     assert rows[1].detail == "until 2.0 GiB free: no space left on device stopped session s2" and rows[1].fix
     save_host_pause(folder, HostPause(End.DISK, "s2", NOW, None, NOW))  # lifted: no row
-    assert [r.subject for r in ws.host_paused_rows(folder)] == ["github_limit"]
+    assert [r.subject for r in ws.host_paused_rows(host_pauses(folder))] == ["github_limit"]
     (folder / "disk.json").write_text(json.dumps({"cause": "disk", "session": 1, "at": NOW.isoformat()}))
     with pytest.raises(ws.Refused):
-        ws.host_paused_rows(folder)
+        ws.host_paused_rows(host_pauses(folder))
 
 
 def test_s095_8_status_names_the_hosts_pause() -> None:

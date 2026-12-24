@@ -8,6 +8,8 @@ from types import ModuleType, SimpleNamespace
 
 import pytest
 
+from . import watch_out
+
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "shipmill-setup" / "scripts" / "setup_state.py"
 CALLER = "jobs:\n  prepare:\n    uses: shipmill/shipmill/.github/workflows/prepare.yml@v0\n"
 
@@ -115,7 +117,7 @@ def test_installs_are_read_only_with_the_plugin_enabled(ss: ModuleType, settings
 
 def test_the_stale_install_a_session_loads_adds_a_gate_row(ss: ModuleType) -> None:
     # #417: setup names the install the gate's sessions load when it lags; spec 031: no pause
-    ws = ss.watch_module()
+    ws = watch_out
     plugins = [
         {"id": "shipmill@shipmill", "scope": "user", "version": "0.48.0"},
         {"id": "shipmill@shipmill", "scope": "local", "version": "0.25.0", "projectPath": "/w/r/tmp/shipmill-gate"},

@@ -1,6 +1,6 @@
 """Spec 169 slice 19 (S-169-30): the watch's rows of what the release code answers: a plan that
 failed, PyPI's wait for the pinned shipmill, `shipmill milestones`' rows, and the order of two release
-tags with the latest one, the marketplace's. Lifted from `state/watch.py`, which imports each name back
+tags with the latest one, the marketplace's. Lifted from `state/watch.py`
 and runs the commands.
 """
 

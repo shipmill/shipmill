@@ -16,7 +16,10 @@ from typing import Any
 
 import pytest
 
+from shipmill import config
 from shipmill.scripts import fleet as package_fleet
+
+from . import watch_out
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "skills" / "github-ship-watch" / "scripts"
 
@@ -62,7 +65,7 @@ def fl() -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
-    return load_script("watch_state")
+    return watch_out
 
 
 FLEET = """\
@@ -151,15 +154,15 @@ def test_s001_8_the_fleet_files_incident_label_is_passed_to_the_watch(fl: Module
     assert "--incident-label" not in fl.watch_command(shipmill, checkout)
 
 
-def test_s001_8_the_watch_uses_the_given_incident_label_over_the_configs(ws: ModuleType) -> None:
-    policy = Path(".github/shipmill.toml")
-    text = 'mode = "release"\n\n[operate]\nincident_label = "sev1"\n'
-    assert ws.config(text, policy).incident_label == "sev1"
-    assert ws.config(text, policy, "sev").incident_label == "sev"
-    assert ws.config('mode = "release"\n', policy, "sev").incident_label == "sev"
-    args = ws.arguments().parse_args(["owner/other", "--incident-label", "sev"])
+def test_s001_8_the_watch_uses_the_given_incident_label_over_the_configs(tmp_path: Path) -> None:
+    text = watch_out.whole('mode = "release"\n\n[operate]\nincident_label = "sev1"\n')
+    assert watch_out.configured(text, tmp_path).incident_label == "sev1"
+    assert watch_out.watch(tmp_path, incident_label="sev").incident_label == "sev"
+    plain = watch_out.whole('mode = "release"\n')
+    assert watch_out.configured(plain, tmp_path, incident_label="sev").incident_label == "sev"
+    args = watch_out.arguments().parse_args(["owner/other", "--incident-label", "sev"])
     assert args.incident_label == "sev"
-    assert ws.arguments().parse_args(["owner/other"]).incident_label is None
+    assert watch_out.arguments().parse_args(["owner/other"]).incident_label is None
 
 
 # -- the report: watch_state.py, metrics.py, and the clone answered by a fake runner --------
@@ -209,7 +212,8 @@ class Fake:
             step, (repo, *_) = child(cmd)
         failing = self.failing.get(repo)
         if failing is not None and failing[0] == step:
-            return proc(2, err=failing[1])
+            failed = proc(2, err=failing[1])
+            return watch_out.answering(failed) if step == "watch_state.py" else failed
         if step == "clone":
             assert Path(cmd[4]).parent.is_dir()
             if repo in self.configs:
@@ -223,7 +227,7 @@ class Fake:
             shown = [{"agent": r["state"] in WATCH_ACTION, **r} for r in rows]
             action = any(r["agent"] for r in shown)
             lines = (json.dumps(r, sort_keys=True) + "\n" for r in shown)
-            return proc(1 if action else 0, "".join(lines))
+            return watch_out.answering(proc(1 if action else 0, "".join(lines)))
         assert step == "metrics.py", cmd
         return proc(0, json.dumps(self.metrics[repo]))
 
@@ -378,6 +382,15 @@ def test_s001_5_a_failed_watch_or_metrics_is_a_repo_error_too(
     assert other["rows"][-1] == row("REPO_ERROR", "metrics.py", "error: gh api graphql: rate limited")
 
 
+def test_s169_30_a_watch_that_crashed_is_a_repo_error(fl: ModuleType, tmp_path: Path) -> None:
+    # exit 1 is a report's too, so `ok` tells them apart, and the row names why rather than "not JSON"
+    refusal = {"code": "INTERNAL", "rule": None, "message": "KeyError: 'number'", "fix": None}
+    crash = json.dumps({"ok": False, "command": "state watch", "refusals": [refusal]}, indent=2)
+    entry = fl.Entry("owner/other", None)
+    found = fl.check_clone(entry, lambda cmd, cwd=None: subprocess.CompletedProcess(cmd, 1, crash, ""), tmp_path, None)
+    assert found.rows == (fl.Row("REPO_ERROR", "watch_state.py", "error: KeyError: 'number'"),)
+
+
 def test_s001_5_a_failure_with_nothing_on_stderr_names_its_exit(fl: ModuleType) -> None:
     assert fl.error_row("watch_state.py", proc(-9)) == fl.Row(
         "REPO_ERROR", "watch_state.py", "watch_state.py exited -9"
@@ -444,11 +457,11 @@ def test_s001_8_metrics_use_the_repos_config_label_when_the_fleet_entry_has_none
 def test_s001_8_a_config_without_operate_means_incident(fl: ModuleType, tmp_path: Path, ws: ModuleType) -> None:
     checkout = tmp_path / "checkout"
     (checkout / ".github").mkdir(parents=True)
-    (checkout / ".github" / "shipmill.toml").write_text('mode = "release"\n', encoding="utf-8")
+    (checkout / ".github" / "shipmill.toml").write_text(ws.whole('mode = "release"\n'), encoding="utf-8")
     assert fl.incident_label(fl.Entry("o/r", None), checkout) == "incident"
     assert fl.incident_label(fl.Entry("o/r", None), tmp_path / "none") == "incident"  # no config at all
     assert fl.incident_label(fl.Entry("o/r", "sev"), tmp_path / "none") == "sev"
-    assert ws.config('mode = "release"\n', Path(".github/shipmill.toml")).incident_label == "incident"
+    assert ws.watch(checkout).incident_label == "incident"
 
 
 @pytest.mark.parametrize(
@@ -461,9 +474,10 @@ def test_s001_8_a_config_without_operate_means_incident(fl: ModuleType, tmp_path
 def test_s001_8_a_config_the_watch_refuses_is_refused_for_the_metrics_too(
     fl: ModuleType, ws: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str], text: str
 ) -> None:
-    policy = Path(".github/shipmill.toml")
-    with pytest.raises(SystemExit) as watched:
-        ws.config(text, policy)
+    with pytest.raises(ws.Refused):  # the watch refuses it, in words of its own (D-224)
+        ws.configured(ws.whole(text), tmp_path)
+    with pytest.raises(config.Refused) as refused:
+        config.config(text, config.CONFIG_PATH)
     fake = quiet_fake()
     fake.metrics = {"romamo/shipmill": measures("no data", "no data"), "owner/other": measures("no data", "no data")}
     fake.configs = {"romamo/shipmill": text}
@@ -471,7 +485,7 @@ def test_s001_8_a_config_the_watch_refuses_is_refused_for_the_metrics_too(
     assert code == 2
     shipmill, other = json.loads(out)["repos"]
     assert shipmill["metrics"] is None
-    assert shipmill["rows"][-1] == row("REPO_ERROR", "incident label", str(watched.value))
+    assert shipmill["rows"][-1] == row("REPO_ERROR", "incident label", str(refused.value))
     assert other["metrics"] == fake.metrics["owner/other"]  # the other repos are still reported
     assert metrics_labels(fl, fake) == {"owner/other": "sev"}
 
@@ -642,9 +656,9 @@ class Garbled(Fake):
 @pytest.mark.parametrize(
     ("printed", "detail"),
     [
-        ("not json", "error: watch_state.py for owner/gone printed 'not json', not JSON"),
-        ("Traceback (most recent call last):\n", "error: watch_state.py for owner/gone printed 'Traceback"),
-        ('{"state": "BOT_OK"}\n', 'error: watch_state.py for owner/gone printed \'{"state": "BOT_OK"}\', not a row'),
+        ("not json", "error: it printed 'not json', not its result"),
+        ("Traceback (most recent call last):\n", "error: it printed 'Traceback"),
+        ('{"state": "BOT_OK"}\n', 'error: it printed \'{"state": "BOT_OK"}\\n\', not its result'),
     ],
 )
 def test_3446_a_watch_that_prints_what_fleet_cant_read_is_one_repo_error_row_and_the_rest_is_reported(

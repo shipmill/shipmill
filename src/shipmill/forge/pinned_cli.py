@@ -1,7 +1,7 @@
 """The pinned CLI run as a child, `uvx shipmill==<version> ...`, and uv's answer when its index has no
 such version yet (#597).
 
-Lifted from `state/watch.py` (spec 169, slice 8), which imports each name back"""
+Lifted from `state/watch.py` (spec 169, slice 8)"""
 
 import re
 import subprocess

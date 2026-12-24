@@ -13,6 +13,7 @@ import pytest
 from shipmill.status import Row as StatusRow
 from shipmill.status import report
 
+from . import watch_out
 from .test_chains_show import GATED, proc, triage_lines, trusted_only
 from .test_chains_show import Forge as ShowForge
 from .test_cycle_states import load
@@ -132,7 +133,7 @@ def ch() -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
-    return load("watch_state_stalled", SCRIPTS / "github-ship-watch" / "scripts" / "watch_state.py")
+    return watch_out
 
 
 @pytest.fixture

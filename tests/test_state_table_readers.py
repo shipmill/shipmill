@@ -18,6 +18,8 @@ from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
 from shipmill.state import triage as triage_state
 
+from . import watch_out
+
 ROOT = Path(__file__).resolve().parents[1]
 TRIAGE = ROOT / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
 WATCH = ROOT / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
@@ -66,7 +68,7 @@ def ts() -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
-    return load("watch_state_readers", WATCH)
+    return watch_out
 
 
 # -- S-127-3: the scripts' sets are read from STATES ----------------------------------------

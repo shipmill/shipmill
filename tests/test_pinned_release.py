@@ -17,15 +17,16 @@ from types import ModuleType
 
 import pytest
 
-from shipmill import UVX, requires
+from shipmill import UVX, plugin_pin, requires
 from shipmill.errors import ReleaseError
 from shipmill.plugin import READ_MARKETPLACE, latest_release, loaded, marketplace_release
 from shipmill.policy import Policy
 from shipmill.scripts import chains
 from shipmill.stamp import write_version
-from shipmill.state import setup, watch
+from shipmill.state import setup
 from shipmill.version import Version
 
+from . import watch_out as watch
 from .in_process import script_run
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -58,7 +59,7 @@ def load(name: str, path: Path, *search: Path) -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
-    return load("watch_state", WATCH / "watch_state.py")
+    return watch
 
 
 def marketplace(source: object, name: str = "shipmill") -> str:
@@ -177,9 +178,8 @@ def test_s031_2_an_entry_without_a_github_source_and_a_vxyz_ref_is_refused(text:
         marketplace_release(text)
     said = str(raised.value)
     assert "shipmill/shipmill:.claude-plugin/marketplace.json" in said and "plugins entry 'shipmill'" in said
-    with pytest.raises(SystemExit) as refused:  # watch_state.py's refusal: exit 2, its message on stderr
+    with pytest.raises(ws.Refused) as refused:  # watch_state.py's refusal: exit 2, its message on stderr
         ws.latest_release(lambda cmd: text)
-    assert refused.value.code == 2
     assert "shipmill/shipmill:.claude-plugin/marketplace.json" in str(refused.value)
     assert "plugins entry 'shipmill'" in str(refused.value)
 
@@ -188,9 +188,9 @@ def test_s031_2_an_entry_without_a_github_source_and_a_vxyz_ref_is_refused(text:
 def test_s031_2_a_marketplace_without_one_shipmill_entry_is_refused_naming_the_file(text: str, ws: ModuleType) -> None:
     with pytest.raises(ReleaseError, match=r"shipmill/shipmill:\.claude-plugin/marketplace\.json"):
         marketplace_release(text)
-    with pytest.raises(SystemExit) as refused:
+    with pytest.raises(ws.Refused) as refused:
         ws.marketplace_release(text)
-    assert refused.value.code == 2 and ".claude-plugin/marketplace.json" in str(refused.value)
+    assert ".claude-plugin/marketplace.json" in str(refused.value)
 
 
 def test_s031_2_watch_state_reads_the_latest_release_from_the_marketplace(ws: ModuleType) -> None:
@@ -249,15 +249,6 @@ def load(name, rel):
     return module
 
 
-def watch_state():
-    ws = load("watch_state", "skills/github-ship-watch/scripts/watch_state.py")
-    try:
-        return ws.gh_writer(checkout)
-    except ws.Refused as refused:  # as the script's __main__ reports it
-        sys.stderr.write(f"{refused}\\n")
-        raise
-
-
 def setup_state():
     ss = load("setup_state", "skills/shipmill-setup/scripts/setup_state.py")
     return ss.gh_writer(checkout, ss.watch_module())
@@ -268,11 +259,11 @@ def chains():
     return load("chains", "skills/github-issue-triage/scripts/chains.py").writer(checkout)
 
 
-names = ["watch_state", "setup_state", "chains"] if only == "all" else [only]
+names = ["setup_state", "chains"] if only == "all" else [only]
 print(json.dumps({"python": list(sys.version_info[:2]), **{n: globals()[n]() for n in names}}))
 """
 # shipped.py writes nothing since D-69 (#921), so it has no writing gh
-SCRIPTS = ["watch_state", "setup_state", "chains"]
+SCRIPTS = ["setup_state", "chains"]
 
 
 def uv() -> str:
@@ -294,22 +285,14 @@ def writers(
 def writers_in_process(checkout: Path, only: str = "all") -> subprocess.CompletedProcess[str]:
     """WRITERS' answer, each script's writing gh, read by the package modules the scripts' shims
     load, in this process (#3141): S-148-2's run with the package beside the scripts. A refusal
-    reads as the child's did: watch_state's printed and raised, chains' an exit 2"""
+    reads as the child's did, an exit 2"""
 
     def read(words: list[str]) -> int:
-        def watch_state() -> list[str]:
-            try:
-                return watch.gh_writer(checkout)
-            except watch.Refused as refused:  # as the script's __main__ reports it
-                sys.stderr.write(f"{refused}\n")
-                raise
-
         def setup_state() -> list[str]:
             command: list[str] = setup.gh_writer(checkout, setup.watch_module())
             return command
 
         found: dict[str, Callable[[], list[str]]] = {
-            "watch_state": watch_state,
             "setup_state": setup_state,
             "chains": lambda: chains.writer(checkout),
         }
@@ -347,7 +330,7 @@ def test_s031_4_watch_state_runs_every_command_pinned_and_keeps_tool(ws: ModuleT
         "git+https://example.com/fork@main",
         "shipmill",
     ]
-    row = ws.plan_failed_row(ws.PlanFailed("shipmill: bad"), "release.yml", Path("/r"), "main", None)
+    row = ws.plan_failed_row(ws.PlanFailed("shipmill: bad"), "release.yml", Path("/r"), "main", ws.shipmill_cli())
     assert row.fix == f"on an up-to-date main: uvx shipmill=={version()} --repo /r plan --event schedule --dry-run"
 
 
@@ -380,7 +363,7 @@ def test_s050_7_every_writer_is_shipmill_gh_with_agents_and_plain_gh_without(tmp
     found = json.loads(done.stdout)
     assert found.pop("python") == list(sys.version_info[:2])
     assert found == dict.fromkeys(SCRIPTS, want)
-    assert load("watch_state", WATCH / "watch_state.py").gh_writer(checkout) == want  # tomllib
+    assert plugin_pin.gh_writer(checkout) == want  # the reader both take
 
 
 @pytest.mark.parametrize(

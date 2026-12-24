@@ -21,9 +21,10 @@ from shipmill.errors import ReleaseError
 from shipmill.item_cache import ANSWER_AGE, Cache, Mode, StoredReads
 from shipmill.model import GateRecord, Holder, ItemFacts, ItemRef, Kind
 from shipmill.ops import item_answer
-from shipmill.state import triage, watch
+from shipmill.state import triage
 
 from . import questions, threads, verdicts
+from . import watch_out as watch
 from .test_s158_item_cache import HEAD_A, LOCAL, REPO, T0, Clock, Forge, iso, ref
 from .test_s158_triage_facts import BOT, author, said
 from .test_triage_state import backward, tag

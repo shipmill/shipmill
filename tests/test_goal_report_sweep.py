@@ -2,7 +2,6 @@
 --stale-report reads the last good report, stale, when its gather fails. #2488, D-165: the sweep
 builds no goal report either, so no gate read passes --stale-report"""
 
-import argparse
 import datetime as dt
 import importlib.util
 import subprocess
@@ -13,10 +12,13 @@ from typing import Any
 
 import pytest
 
+from shipmill.commands.state_intake import Asked
+from shipmill.commands.state_watch import GateRead
 from shipmill.gate import StateRead, WatchState
 from shipmill.state import intake as intake_module
-from shipmill.state.watch import GateRead
 from tests.test_intake_plans import BOT
+
+from . import watch_out
 
 WATCH_STATE = Path(__file__).resolve().parents[1] / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
 UTC = dt.timezone.utc  # noqa: UP017 (the scripts' spelling)
@@ -39,7 +41,7 @@ def ist() -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
-    return load(WATCH_STATE, "watch_state_2021")
+    return watch_out
 
 
 def recorder(asked: list[list[str]], err: str = "") -> Any:
@@ -54,41 +56,35 @@ def recorder(asked: list[list[str]], err: str = "") -> Any:
 
 
 def test_2021_tier_4_and_6_plan_trust_reads_no_goal_report(ws: ModuleType, tmp_path: Path) -> None:
-    """plan_trust, the only intake read tiers 4 and 6 make, runs intake_state.py with
-    --no-goal-triggers, so retro.py gather --goals never runs in a tier's read"""
-    (tmp_path / "docs").mkdir()
-    (tmp_path / "docs" / "product.md").write_text("# Product\n", encoding="utf-8")
-    args = argparse.Namespace(repo="o/r", trusted_only=True, bot_login=BOT, role=[])
-    asked: list[list[str]] = []
-    assert ws.plan_trust(args, tmp_path, None, recorder(asked)) == frozenset()
-    (cmd,) = asked
-    assert "--no-goal-triggers" in cmd and "--goals" not in cmd and "--stale-report" not in cmd
+    """plan_trust, the only intake read tiers 4 and 6 make, asks for no goal trigger and no goal, so
+    `script retro gather --goals` never runs in a tier's read"""
+    asked: list[Asked] = []
+
+    def read(given: Asked, *_: object) -> Any:
+        asked.append(given)
+        return watch_out.intake_result("")
+
+    assert ws.plan_trust(directed(ws, tmp_path, trusted_only=True, bot_login=BOT), read) == frozenset()
+    (given,) = asked
+    assert given.plans and not (given.triggers or given.goals)
 
 
-def flags(ws: ModuleType, **kwargs: Any) -> list[str]:
-    asked: list[list[str]] = []
-    ws.intake_run("o/r", Path("."), True, BOT, None, recorder(asked), **kwargs)
-    return asked[0]
+def directed(ws: ModuleType, root: Path, **asked: Any) -> Any:
+    """A run on a checkout with docs/product.md"""
+    (root / "docs").mkdir()
+    (root / "docs" / "product.md").write_text("# Product\n", encoding="utf-8")
+    return ws.watch(root, **asked)
 
 
-def test_2488_a_sweep_reads_no_goal_trigger(ws: ModuleType) -> None:
-    """D-165: a read without the host's rows (the sweep, tiers 5 and 7) runs intake_state.py
-    with --no-goal-triggers and without --goals, so retro.py gather --goals never runs and its
-    report.lock is never taken; only the full report reads the goals whole"""
-    swept = flags(ws, goals=ws.report_goals(False))
-    assert swept[swept.index("o/r") + 1 :][:3] == ["--plans", "--projects", "--no-goal-triggers"]
-    assert "--goals" not in swept and "--stale-report" not in swept
-    full = flags(ws, goals=ws.report_goals(True))  # shipmill status, goals report, the weekly retro
-    assert "--goals" in full and "--no-goal-triggers" not in full and "--stale-report" not in full
-
-
-def test_2488_no_watch_read_passes_stale_report(ws: ModuleType, capsys: pytest.CaptureFixture[str]) -> None:
-    for goals in (ws.ALL_GOALS, ws.GOAL_PROPOSALS, ws.NO_GOALS):
-        assert "--stale-report" not in flags(ws, goals=goals)
-    assert not hasattr(ws, "GOAL_REPORT_KEPT")  # no sweep keeps a goal report (D-165)
-    asked: list[list[str]] = []
-    ws.intake_run("o/r", Path("."), True, BOT, None, recorder(asked, f"noise\n{STALE}\n"))
-    assert capsys.readouterr().err == ""
+def test_2488_a_sweep_reads_no_goal_trigger(ws: ModuleType, tmp_path: Path) -> None:
+    """D-165: a read without the host's rows (the sweep, tiers 5 and 7) reads the plans with no goal
+    trigger and no goal, so `script retro gather --goals` never runs and its report.lock is never taken;
+    only the full report reads the goals whole"""
+    w = directed(ws, tmp_path, bot_login=BOT)
+    swept = ws.intake_asked(w, False)
+    assert (swept.plans, swept.projects, swept.goals, swept.triggers) == (True, True, False, False)
+    full = ws.intake_asked(w, True)  # shipmill status, goals report, the weekly retro
+    assert full.goals and full.triggers
 
 
 # -- the gate says it in its log ----------------------------------------------------------------

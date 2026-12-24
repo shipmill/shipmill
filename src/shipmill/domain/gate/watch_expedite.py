@@ -1,6 +1,6 @@
 """Spec 169 slice 18 (S-169-29): the class of service of an accepted opportunity (spec 070), and the
 rows of tiers 3 and 6 an expedite outcome's issue or pull request is in, cut in two. Lifted from
-`state/watch.py`, which imports each name back.
+`state/watch.py`.
 """
 
 import datetime as dt

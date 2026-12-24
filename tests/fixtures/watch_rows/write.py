@@ -2,7 +2,8 @@
 release before the one row type, 0.386.1, gave it, where `as_the_gate_reads` was
 `gate.finding_of`: every row state with every key a row can carry, the rows refused, and the hands
 of `handed.json`, sound and broken, as the watch's GATE_* rows show them. It is never written
-again: a difference is a row that changed"""
+again: a difference is a row that changed. A refusal reads `error: ` and its message, as the old watch
+printed it"""
 
 import datetime as dt
 import json
@@ -11,9 +12,9 @@ from pathlib import Path
 from typing import Any
 
 from shipmill import snapshot, walk
-from shipmill.config import Refused
+from shipmill.domain.gate import watch_waits
 from shipmill.findings import Finding, fingerprint
-from shipmill.state import watch
+from tests import watch_out as watch
 
 NOW = dt.datetime(2026, 12, 23, 12, tzinfo=dt.UTC)
 AT = "2026-12-20T10:00:00+00:00"
@@ -141,11 +142,13 @@ def starts() -> list[str]:
     """triage's start records as the watch reads them and prints them again, or refuses them"""
     found = []
     for start in STARTS:
+        if not isinstance(start, dict) or "holds" not in start:
+            continue  # the triage read is typed: a start of another shape can't reach the watch
         line = json.dumps({"number": 7, "state": "BLOCKED", "start": start})
         try:
             records = watch.start_records(line)
-        except Refused as exc:
-            found.append(f"refused: {exc}")
+        except watch.Refused as exc:
+            found.append(f"refused: error: {exc}")
             continue
         (row,) = watch.with_start([], records, frozenset(), "o/r")
         found.append(json.dumps(row.json(), sort_keys=True))
@@ -155,10 +158,10 @@ def starts() -> list[str]:
 def hands(folder: Path) -> dict[str, Any]:
     """Each handed.json as the GATE_* rows show it, or the refusal that ends the watch"""
     subjects = {
-        12: watch.Subject(dt.datetime.fromisoformat("2026-12-20T09:00:00+00:00"), HEAD, "SUCCESS"),
-        7: watch.Subject(dt.datetime.fromisoformat("2026-12-22T18:24:59+00:00")),
+        12: watch_waits.Subject(dt.datetime.fromisoformat("2026-12-20T09:00:00+00:00"), HEAD, "SUCCESS"),
+        7: watch_waits.Subject(dt.datetime.fromisoformat("2026-12-22T18:24:59+00:00")),
     }
-    moved = {12: watch.Subject(subjects[12].updated, HEAD, "FAILURE")}
+    moved = {12: watch_waits.Subject(subjects[12].updated, HEAD, "FAILURE")}
     path, record = folder / "handed.json", folder / "gate.json"
     record.write_text(json.dumps({"fingerprint": "0011aabb", "item": "BOT_FAILED release.yml"}), encoding="utf-8")
     found: dict[str, Any] = {}
@@ -175,8 +178,8 @@ def hands(folder: Path) -> dict[str, Any]:
         for what, read in reads.items():
             try:
                 rows = [r if isinstance(r, int) else json.dumps(r.json(), sort_keys=True) for r in read()]
-            except Refused as exc:
-                found[f"{name}: {what}"] = f"refused: {exc}".replace(str(folder), "<folder>")
+            except watch.Refused as exc:
+                found[f"{name}: {what}"] = f"refused: error: {exc}".replace(str(folder), "<folder>")
             else:
                 found[f"{name}: {what}"] = [str(r).replace(str(folder), "<folder>") for r in rows]
     return found

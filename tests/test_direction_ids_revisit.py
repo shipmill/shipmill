@@ -1,6 +1,5 @@
 """Spec 111: a verdict naming an id the direction no longer lists comes back to triage"""
 
-import importlib.util
 import json
 import os
 import subprocess
@@ -14,7 +13,7 @@ import pytest
 from shipmill import item_rules
 from shipmill.state import triage as triage_state
 
-from . import verdicts
+from . import verdicts, watch_out
 from .test_triage_state import SCRIPT, depends_read, first_page, forward, open_issue
 
 
@@ -469,18 +468,12 @@ def test_s111_7_a_label_run_makes_no_search(tmp_path: Path) -> None:
 
 
 def test_s111_7_a_decline_recheck_issue_starts_no_chain() -> None:
-    # it is closed: watch_state.py walks chains from the open issues only
-    path = SCRIPT.parents[2] / "github-ship-watch" / "scripts" / "watch_state.py"
-    spec = importlib.util.spec_from_file_location("ws_decline_chain", path)
-    assert spec is not None and spec.loader is not None
-    ws = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = ws
-    spec.loader.exec_module(ws)
+    # it is closed: state watch walks chains from the open issues only
     lines = [
         {"number": 7, "state": "NEEDS_PR", "title": "t", "note": ""},
         {"number": 11, "state": "DECLINE_RECHECK", "title": "t", "note": "N-4 is no longer a non-goal"},
     ]
-    assert ws.chain_starts("o/r", "\n".join(map(json.dumps, lines))) == ["o/r#7"]
+    assert watch_out.chain_starts("o/r", "\n".join(map(json.dumps, lines))) == ["o/r#7"]
 
 
 def test_without_docs_product_md_the_script_runs_no_search_and_reads_no_direction(tmp_path: Path) -> None:

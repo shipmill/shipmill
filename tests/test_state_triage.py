@@ -16,7 +16,7 @@ from shipmill.commands import state_triage
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items.item_rules import STATE_ROWS
 from shipmill.scripts import fleet, gh_call
-from shipmill.state import triage, watch
+from shipmill.state import triage
 from shipmill.status import read_issues
 
 from . import verdicts
@@ -186,17 +186,6 @@ def printing(out: str) -> Callable[..., subprocess.CompletedProcess[str]]:
 
 
 @pytest.mark.parametrize("out", UNREADABLE.values(), ids=UNREADABLE)
-def test_s169_19_the_watch_stops_on_an_answer_it_cant_read(out: str, capsys: pytest.CaptureFixture[str]) -> None:
-    ended = watch.triage_in_process(
-        ["py", "triage_state.py", "o/r"], lambda words, here: triage.answered(printing(out)(words))
-    )
-    with pytest.raises(SystemExit) as stopped:
-        watch.triage_result(ended)
-    assert stopped.value.code == 2
-    assert capsys.readouterr().err.startswith("error: triage_state.py: ")
-
-
-@pytest.mark.parametrize("out", UNREADABLE.values(), ids=UNREADABLE)
 def test_s169_19_status_refuses_an_answer_it_cant_read(out: str) -> None:
     with pytest.raises(ShipmillError, match=r"triage_state\.py failed"):
         read_issues("o/r", printing(out), None)
@@ -222,7 +211,6 @@ def test_s169_19_no_other_module_runs_the_command() -> None:
     assert found - {"commands/__init__.py"} == {
         "scripts/fleet.py",
         "state/triage.py",
-        "state/watch.py",
         "status.py",
     }
 
@@ -254,8 +242,8 @@ def test_s169_19_the_watch_has_the_triage_read_its_own_config_never_the_checkout
     done = subprocess.run(
         [*cmd, "--config", str(given)], capture_output=True, text=True, check=False, env=env, cwd=root
     )
-    assert "gh was asked" in done.stderr, done.stderr
-    assert "notify" not in done.stderr
+    assert "gh was asked" in done.stdout, done.stdout
+    assert "notify" not in done.stdout
 
 
 def test_s169_19_the_config_given_is_read_in_the_checkouts_place(tmp_path: Path) -> None:

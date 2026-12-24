@@ -3,7 +3,6 @@
 maintainer's choice: CLASS_CONFLICT, FIXED_DATE_AT_RISK, and FIXED_DATE_NO_DATE"""
 
 import datetime as dt
-import importlib.util
 import json
 import sys
 from pathlib import Path
@@ -17,6 +16,7 @@ from shipmill.gate import Action, parse_findings
 from shipmill.gitrepo import Git
 from shipmill.status import Row, Verdict, report
 
+from . import watch_out
 from .test_gate import checkout
 from .test_gate_walk import Source, cfg, tick
 from .test_status_picture import URL, facts, lines
@@ -31,12 +31,7 @@ ACCEPTED = ("opportunity", "planned")
 
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("watch_state", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module  # dataclasses look their module up by name
-    spec.loader.exec_module(module)
-    return module
+    return watch_out
 
 
 def person(login: str) -> dict[str, str]:
@@ -141,11 +136,11 @@ def test_s070_1_only_accepted_opportunities_with_a_class_label_are_read(ws: Modu
 
 
 def test_s070_1_an_answer_without_the_fields_asked_for_is_refused(ws: ModuleType) -> None:
-    with pytest.raises(SystemExit, match=r"o/r#5"):
+    with pytest.raises(ws.Refused, match=r"o/r#5"):
         opportunities(ws, n5={"labels": {"nodes": []}})
     many = node(("expedite",), [])
     many["subIssues"]["pageInfo"]["hasNextPage"] = True
-    with pytest.raises(SystemExit, match=r"more than 100 sub-issues"):
+    with pytest.raises(ws.Refused, match=r"more than 100 sub-issues"):
         opportunities(ws, n5=many)
 
 

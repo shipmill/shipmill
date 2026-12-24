@@ -6713,10 +6713,12 @@ def _status(
     read = StateRead(bot_login=bot, roles=resolved)
     # #745: the picture reads the host's sections on their own, as factory does, so a failing
     # claude or marketplace read is its check's error; --rows and --json keep the full run
-    proc = run(watch_command(slug, top, read, json=not args.rows, host=gate is None))
+    ran = run(watch_command(slug, top, read, json=not args.rows, host=gate is None))
+    # S-169-30: the picture and --json read its rows, a line each; a failure is an object under --rows too
+    proc = ran if args.rows and not state_failed(ran) else script_commands.watched(ran)
     sys.stderr.write(proc.stderr)  # S-008-10: warnings on 0 and 1, the whole traceback on a failure
     if state_failed(proc):
-        print(f"shipmill: watch_state.py failed (exit {proc.returncode})", file=sys.stderr)
+        print(f"shipmill: watch_state.py failed (exit {ran.returncode})", file=sys.stderr)
         return 2
     if gate is None:
         sys.stdout.write(proc.stdout)

@@ -2,10 +2,10 @@
 reads it without changing a fingerprint, its walk takes what holds the most first, and its
 LAUNCH says why"""
 
-import argparse
 import datetime as dt
 import json
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -13,11 +13,13 @@ from typing import Any
 import pytest
 
 from shipmill.autonomy import Autonomy
+from shipmill.commands.state_watch import Watch
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding, fingerprint, parse_findings
 from shipmill.gate import prompt, walked_decision
 from shipmill.walk import Handed, Rows, Swept, Walked, cut, item_key, order, walk
 
+from . import watch_out
 from .test_chains_show import GATED, proc, trusted_only
 from .test_chains_show import Forge as ShowForge
 from .test_cycle_states import load
@@ -36,7 +38,7 @@ def ch() -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
-    return load("watch_state_impact_order", ROOT / "skills" / "github-ship-watch" / "scripts" / "watch_state.py")
+    return watch_out
 
 
 @pytest.fixture
@@ -44,8 +46,8 @@ def forge(ch: ModuleType) -> ShowForge:
     return ShowForge(ch)
 
 
-def args(bot: str | None = None) -> argparse.Namespace:
-    return argparse.Namespace(repo="o/r", bot_login=bot)
+def args(bot: str | None = None) -> Watch:
+    return watch_out.watch(bot_login=bot)
 
 
 def issues(detail: str, *impact: tuple[int, int], expedite: bool = False) -> Finding:
@@ -118,16 +120,16 @@ def test_s086_9_tier_4_reads_the_open_issues_as_its_starts(ws: ModuleType) -> No
         asked.append(cmd)
         return json.dumps([{"number": 9}, {"number": 3}])
 
-    assert ws.open_starts("o/r", read) == ["o/r#3", "o/r#9"]
+    assert ws.open_starts(read, "o/r") == ["o/r#3", "o/r#9"]
     assert asked == [["gh", "issue", "list", "-R", "o/r", "--state", "open", "-L", "1000", "--json", "number"]]
     with pytest.raises(ws.Refused, match="1000"):
-        ws.open_starts("o/r", lambda cmd: json.dumps([{"number": n} for n in range(1, 1001)]))
+        ws.open_starts(lambda cmd: json.dumps([{"number": n} for n in range(1, 1001)]), "o/r")
 
 
 def test_s086_9_tier_4_starts_it_cant_read_are_chain_unreadable_and_the_rows_still_print(ws: ModuleType) -> None:
     # a repo of 1000+ open issues: tier 4 keeps its rows and order, never the watch's exit 2
     def too_many() -> list[str]:
-        found: list[str] = ws.open_starts("o/r", lambda cmd: json.dumps([{"number": n} for n in range(1, 1001)]))
+        found: list[str] = ws.open_starts(lambda cmd: json.dumps([{"number": n} for n in range(1, 1001)]), "o/r")
         return found
 
     def never(cmd: list[str]) -> subprocess.CompletedProcess[str]:
@@ -154,10 +156,10 @@ def test_s086_9_only_an_issues_row_has_impact(ws: ModuleType) -> None:
 
 def test_s086_10_impact_joins_no_fingerprint_or_item_key(ws: ModuleType) -> None:
     row = ws.Row("ISSUES", "o/r", "NEW #4 #2", FIX)
-    lines = [json.dumps(r.json(), sort_keys=True) for r in (row, ws.replace(row, impact=(), weighed=True))]
+    lines = [json.dumps(r.json(), sort_keys=True) for r in (row, replace(row, impact=(), weighed=True))]
     assert '"impact": []' in lines[1]  # a read that ran the walk and found none prints it empty
-    lines.append(json.dumps(ws.replace(row, impact=((2, 5), (4, 1))).json(), sort_keys=True))
-    lines.append(json.dumps(ws.replace(row, impact=((4, 7),)).json(), sort_keys=True))
+    lines.append(json.dumps(replace(row, impact=((2, 5), (4, 1))).json(), sort_keys=True))
+    lines.append(json.dumps(replace(row, impact=((4, 7),)).json(), sort_keys=True))
     found = [f for line in lines for f in parse_findings(line)]
     assert [f.impact for f in found] == [(), (), ((2, 5), (4, 1)), ((4, 7),)]
     assert len({fingerprint([f]) for f in found}) == 1

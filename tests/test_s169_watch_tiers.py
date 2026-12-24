@@ -10,11 +10,13 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.domain.gate import watch_expedite, watch_facts, watch_landing, watch_tiers
+from shipmill.commands import state_watch
+from shipmill.domain.gate import watch_facts, watch_landing, watch_tiers
 from shipmill.domain.gate.watch_facts import WatchRefused
 from shipmill.forge import watch_reads
 from shipmill.policy.settings import load
-from shipmill.state import watch as ws
+
+from . import watch_out as ws
 
 NOW = dt.datetime(2026, 12, 24, 1, 0, tzinfo=dt.UTC)
 MINIMAL = 'name = "app"\nmode = "off"\n'
@@ -47,14 +49,14 @@ def repo_with(tmp_path: Path, config: str | None) -> Path:
     return tmp_path
 
 
-def known(**fields: object) -> ws.Known:
+def known(**fields: object) -> watch_facts.Known:
     data = {"default_branch": "trunk", "held": False, "prs": [], "incidents": [], "runs": [], "base_read": False}
-    return ws.known_of({**data, **fields}, "known.json")
+    return watch_facts.known_of({**data, **fields}, "known.json")
 
 
-def rows(repo: Path, tier: int, facts: ws.Known, *flags: str) -> list[dict[str, object]]:
-    args = ws.parsed(["o/r", "--repo-dir", str(repo), "--tier", str(tier), "--json", *flags])
-    return [r.json() for r in ws.tier_rows(tier, args, repo, facts, NOW)]
+def rows(repo: Path, tier: int, facts: watch_facts.Known, given: Path | None = None) -> list[dict[str, object]]:
+    w = state_watch.Watch(state_watch.Asked("o/r", tier=tier), repo, NOW, state_watch.config_of(repo, given), facts)
+    return [r.json() for r in state_watch.tier_rows(w, tier)]
 
 
 INCIDENT = {
@@ -77,7 +79,7 @@ def test_s169_29_tier_1_has_no_rows_without_environments(tmp_path: Path, config:
     assert rows(repo_with(tmp_path, config), 1, known(incidents=[INCIDENT])) == []
 
 
-@pytest.mark.parametrize("tier", ws.STRICT_TIERS)
+@pytest.mark.parametrize("tier", sorted(watch_tiers.TIERS))
 @pytest.mark.parametrize(
     ("config", "named"),
     [
@@ -96,14 +98,13 @@ def test_s169_29_a_config_policy_load_refuses_ends_the_read_with_exit_2(
 ) -> None:
     with pytest.raises(ws.Refused) as refused:
         rows(repo_with(tmp_path, config), tier, known())
-    assert refused.value.code == 2
-    assert str(refused.value).startswith("error: ") and named in str(refused.value)
+    assert named in str(refused.value)
 
 
 def test_s169_29_a_config_that_is_not_utf_8_is_refused(tmp_path: Path) -> None:
     repo = repo_with(tmp_path, MINIMAL)
     (repo / ".github" / "shipmill.toml").write_bytes(b'name = "\xff"\n')
-    with pytest.raises(ws.Refused, match=r"^error: \.github/shipmill\.toml: "):
+    with pytest.raises(ws.Refused, match=r"^\.github/shipmill\.toml: "):
         rows(repo, 1, known())
 
 
@@ -112,7 +113,7 @@ def test_s169_29_the_gates_copy_is_named_as_config(tmp_path: Path) -> None:
     given.write_text('mode = "off"\n', encoding="utf-8")
     repo = repo_with(tmp_path, MINIMAL)
     with pytest.raises(ws.Refused, match="--config .*gate.toml: name is required"):
-        rows(repo, 1, known(), "--config", str(given))
+        rows(repo, 1, known(), given)
 
 
 def git(cwd: Path, *args: str) -> str:
@@ -141,31 +142,24 @@ def test_s169_29_settings_say_whether_the_branch_is_set() -> None:
     assert (branch.branch, branch.set_branch) == ("main", "main")
 
 
-def test_s169_29_the_three_tiers_call_no_old_config_reader() -> None:
-    old = {"agents_table", "autonomy_level", "environments", "incident_label", "queued_label", "landing_branch"}
-    old |= {"releases_off", "land_queue", "bot_workflow", "given_config", "check_requires"}
-    called = set()
-    for tier in (ws.production_rows, ws.lane_rows, ws.tier_base_rows, ws.landing_rows, ws.land_level):
-        tree = ast.parse(inspect.getsource(tier))
-        called |= {n.func.id for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
-    assert not called & old
+def test_s169_29_the_watch_takes_no_old_config_reader() -> None:
+    taken = {n.module for n in ast.walk(ast.parse(inspect.getsource(state_watch))) if isinstance(n, ast.ImportFrom)}
+    assert not taken & {"shipmill.config", "shipmill.agents", "shipmill.state.watch"}
 
 
 def test_s169_29_the_watchs_names_are_the_lifted_ones() -> None:
-    assert ws.Known is watch_facts.Known and ws.TIERS is watch_tiers.TIERS
-    assert ws.Queue is watch_landing.Queue and ws.Opportunity is watch_expedite.Opportunity
-    assert ws.ISSUE_LIMIT is watch_reads.ISSUE_LIMIT
+    named = vars(state_watch)
+    assert named["Known"] is watch_facts.Known and named["TIERS"] is watch_tiers.TIERS
+    assert named["Queue"] is watch_landing.Queue
 
 
-def test_s169_29_a_rule_refuses_in_domain_and_the_watch_exits_2_on_it() -> None:
+def test_s169_29_a_rule_refuses_in_domain() -> None:
     run = watch_facts.Run("completed", "failure", NOW, "https://example.com/not-a-run")
     grace = dt.timedelta(minutes=30)
     with pytest.raises(WatchRefused, match="is not a workflow run's URL"):
         watch_tiers.bot_rows([run], None, NOW, grace, "release.yml", "o/r")
-    with pytest.raises(ws.Refused, match=r"^error: .* is not a workflow run's URL"):
-        ws.bot_rows([run], None, NOW, grace, "release.yml", "o/r")
-    with pytest.raises(ws.Refused, match=r"^error: .* is not a workflow run's URL"):
-        ws.operate_rows([run], "operate.yml", "o/r")
+    with pytest.raises(WatchRefused, match="is not a workflow run's URL"):
+        watch_tiers.operate_rows([run], "operate.yml", "o/r")
 
 
 def test_s169_29_a_read_refuses_an_answer_of_another_shape() -> None:

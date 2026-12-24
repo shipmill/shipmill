@@ -1,6 +1,6 @@
 """Spec 169 slice 19 (S-169-30): the watch's rows of the gate's own place on this host: the Claude Code
 sessions working the repo, the gate's launchd job and the last word of its log, a gate job whose checkout
-is gone, and a gate with no GitHub App. Lifted from `state/watch.py`, which imports each name back;
+is gone, and a gate with no GitHub App. Lifted from `state/watch.py`;
 `store.watch_host` reads the jobs and the log.
 """
 

@@ -26,6 +26,8 @@ from tests.test_status_picture import (
     repo_with_release,
 )
 
+from . import watch_out
+
 FIX = "                 fix: "
 HOLD = Row("HOLD", "#3", "freeze; opened by @a", False, f"gh issue close 3 -R {REPO}")
 OPEN = Row("PRS_OPEN", REPO, "#408 #409", False)
@@ -126,7 +128,7 @@ class Held(Fake):
         if cmd[1].endswith("watch_state.py") and "--json" in cmd:
             self.seen.append(cmd)
             held = {"state": "HOLD", "subject": "#3", "detail": "freeze", "agent": False, "fix": "gh issue close 3"}
-            return subprocess.CompletedProcess(cmd, self.code, json.dumps(held) + "\n", "")
+            return watch_out.answering(subprocess.CompletedProcess(cmd, self.code, json.dumps(held) + "\n", ""))
         return super().__call__(cmd)
 
 

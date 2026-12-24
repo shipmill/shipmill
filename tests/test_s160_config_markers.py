@@ -28,12 +28,13 @@ from shipmill.github import UPGRADE_LABEL, Issue
 from shipmill.model import Labels
 from shipmill.operations import Code, Refused
 from shipmill.permission_notice import Filed
-from shipmill.state import triage, watch
+from shipmill.state import triage
 from shipmill.upgrades import LEGACY_THROUGH, UpgradeId, find, held_back, marker, offers
 from shipmill.version import Version
 
 from . import configs
 from . import test_permission_notice as notices
+from . import watch_out as watch
 from .conftest import POLICY, Repo
 from .test_gate_walk import REPO as HOME  # the gate's repo the permission notice runs for
 

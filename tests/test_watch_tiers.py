@@ -2,7 +2,6 @@
 run as the gate runs them, with a fake gh on PATH that logs every call"""
 
 import datetime as dt
-import importlib.util
 import json
 import os
 import re
@@ -17,7 +16,7 @@ import pytest
 from shipmill.gate import StateRead, parse_findings, watch_command
 from shipmill.state import triage
 
-from . import configs, questions, threads
+from . import configs, questions, threads, watch_out
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
@@ -70,6 +69,9 @@ if args[:2] == ["api", "graphql"] and "timelineItems(itemTypes: [LABELED_EVENT]"
         nodes = [{"createdAt": at, "label": {"name": name}} for at, name in queued[n]["events"]]
         repository["n" + n] = {"title": queued[n]["title"], "timelineItems": {"nodes": nodes}}
     print(json.dumps({"data": {"repository": repository}}))
+elif args[:2] == ["api", "graphql"] and "states: MERGED" in "".join(args):  # the window's last held merge
+    page = {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []}
+    print(json.dumps({"data": {"repository": {"defaultBranchRef": {"name": "main"}, "l0": page}}}))
 elif args[:2] == ["api", "graphql"]:
     query = next(a for a in args if a.startswith("query="))
     comments = json.loads(os.environ.get("FAKE_COMMENTS", "{}"))
@@ -86,23 +88,11 @@ else:
     sys.stderr.write("unexpected gh call: " + " ".join(args) + "\\n")
     sys.exit(1)
 """
-# `shipmill window --json` (spec 056): prints FAKE_WINDOW, its call logged with gh's
-FAKE_UVX = """#!{python}
-import json, os, sys
-with open(os.environ["FAKE_LOG"], "a") as log:
-    log.write(json.dumps(["uvx", *sys.argv[1:]]) + "\\n")
-print(os.environ["FAKE_WINDOW"])
-"""
 
 
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("watch_state_tiers", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module  # dataclasses look their module up by name
-    spec.loader.exec_module(module)
-    return module
+    return watch_out
 
 
 def checkout(tmp_path: Path) -> Path:
@@ -111,6 +101,14 @@ def checkout(tmp_path: Path) -> Path:
     (work / ".github" / "shipmill.toml").write_text(CONFIG, encoding="utf-8")
     (work / ".github" / "workflows" / "ops.yml").write_text(OPERATE, encoding="utf-8")
     return work
+
+
+def committed(work: Path) -> None:
+    """work as a repository whose origin/main holds its files"""
+    who = ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"]
+    for args in (["init", "-q"], ["add", "-A"], [*who, "commit", "-q", "-m", "x"]):
+        subprocess.run(["git", "-C", str(work), *args], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(work), "update-ref", "refs/remotes/origin/main", "HEAD"], check=True)
 
 
 def pr(
@@ -165,23 +163,19 @@ def tier(
     *flags: str,
     comments: dict[str, list[list[str]]] | None = None,
     config: str = CONFIG,
-    window: object = None,
     queued: object = None,
 ) -> tuple[list[dict[str, object]], list[list[str]]]:
-    """One --tier read, its rows and every gh call it made; window is what `shipmill window
-    --json` prints (spec 056), each of its calls logged as ["uvx", ...], and queued each queued
-    pull request's title and label events"""
+    """One --tier read, its rows and every gh call it made; queued is each queued pull request's title
+    and label events. The config is committed at origin/main too, where the land window is read"""
     work = checkout(tmp_path)
     (work / ".github" / "shipmill.toml").write_text(config, encoding="utf-8")
+    committed(work)
     fakes = tmp_path / "fakes"
     fakes.mkdir()
     (fakes / "gh").write_text(FAKE_GH.replace("{python}", sys.executable), encoding="utf-8")
     (fakes / "gh").chmod(0o700)
     log = tmp_path / "gh.log"
     log.touch()
-    if window is not None:
-        (fakes / "uvx").write_text(FAKE_UVX.replace("{python}", sys.executable), encoding="utf-8")
-        (fakes / "uvx").chmod(0o700)
     path = tmp_path / "known.json"
     path.write_text(json.dumps(data), encoding="utf-8")
     env = {
@@ -190,11 +184,12 @@ def tier(
         "HOME": str(tmp_path),
         "FAKE_LOG": str(log),
         "FAKE_COMMENTS": json.dumps({n: graphql(said) for n, said in (comments or {}).items()}),
-        "FAKE_WINDOW": json.dumps(window),
         "FAKE_QUEUED": json.dumps(queued or {}),
     }
     cmd = [sys.executable, str(SCRIPT), "o/r", "--repo-dir", str(work), "--json", "--tier", str(number)]
-    proc = subprocess.run([*cmd, "--known", str(path), *flags], capture_output=True, text=True, env=env, check=False)
+    proc = watch_out.watched(
+        subprocess.run([*cmd, "--known", str(path), *flags], capture_output=True, text=True, env=env, check=False)
+    )
     assert proc.returncode in (0, 1), proc.stderr
     calls = [json.loads(line) for line in log.read_text().splitlines()]
     # S-070-3: a tier 3 or 6 read with a row an expedite outcome could be in, under [agents],
@@ -304,7 +299,7 @@ def test_853_known_needs_each_pull_requests_assignees(tmp_path: Path) -> None:
     path = tmp_path / "known.json"
     path.write_text(json.dumps(known(prs=[without])), encoding="utf-8")
     cmd = [sys.executable, str(SCRIPT), "o/r", "--repo-dir", str(checkout(tmp_path)), "--json", "--tier", "3"]
-    proc = subprocess.run([*cmd, "--known", str(path)], capture_output=True, text=True, check=False)
+    proc = watch_out.watched(subprocess.run([*cmd, "--known", str(path)], capture_output=True, text=True, check=False))
     assert proc.returncode == 2 and "gh pr list's fields" in proc.stderr
 
 
@@ -410,7 +405,9 @@ def test_914_known_needs_each_pull_requests_author(tmp_path: Path) -> None:
         path.write_text(json.dumps(known(prs=[bad])), encoding="utf-8")
         work = checkout(tmp_path / str(n))
         cmd = [sys.executable, str(SCRIPT), "o/r", "--repo-dir", str(work), "--json", "--tier", "3"]
-        proc = subprocess.run([*cmd, "--known", str(path)], capture_output=True, text=True, check=False)
+        proc = watch_out.watched(
+            subprocess.run([*cmd, "--known", str(path)], capture_output=True, text=True, check=False)
+        )
         assert proc.returncode == 2 and "--known" in proc.stderr, proc.stderr
 
 
@@ -455,19 +452,19 @@ def test_914_an_app_drafts_issue_is_in_issues_open_not_issues(ws: ModuleType) ->
     ids=["get", "graphql", "long", "git", "header"],
 )
 def test_853_the_error_line_names_the_whole_command_and_no_field_value(
-    ws: ModuleType, capsys: pytest.CaptureFixture[str], cmd: list[str], shown: str
+    ws: ModuleType, cmd: list[str], shown: str
 ) -> None:
     failed = subprocess.CompletedProcess(cmd, 1, "", "HTTP 403: Resource not accessible by integration")
-    with pytest.raises(SystemExit):
+    with pytest.raises(ws.Refused) as refused:
         ws.checked(cmd, failed)
-    err = capsys.readouterr().err
-    assert err == f"error: {shown}: HTTP 403: Resource not accessible by integration\n"
+    err = str(refused.value)
+    assert err == f"{shown}: HTTP 403: Resource not accessible by integration"
     assert "ghs_secret" not in err and "viewer" not in err and "Z2hz" not in err
 
 
 @pytest.mark.parametrize(("closed", "queries"), [(2, 1), (60, 2)])
 def test_842_the_full_report_reads_the_pull_requests_comments_in_batches(
-    ws: ModuleType, closed: int, queries: int
+    ws: ModuleType, tmp_path: Path, closed: int, queries: int
 ) -> None:
     # #842: the comments of every pull request intake may ask about are one GraphQL query per
     # COMMENTS_CHUNK items, never one REST read each; this pins the full report's intake reads
@@ -498,7 +495,16 @@ def test_842_the_full_report_reads_the_pull_requests_comments_in_batches(
         assert cmd[1:3] == ["pr", "list"], cmd
         return json.dumps(decided if "closed" in cmd else prs)
 
-    rows = ws.intake_rows("o/r", 0, "", BOT, True, None, None, frozenset(), NOW, read=read)
+    rows = ws.intake_rows(
+        ws.watch(tmp_path, NOW, bot_login=BOT, trusted_only=True),
+        ws.answered(""),
+        None,
+        None,
+        frozenset(),
+        frozenset(),
+        "main",
+        read,
+    )
     assert [(r.state, r.detail) for r in rows] == [
         ("PRS_OPEN", "#3 #7"),
         ("NEEDS_DECISION", "#5"),
@@ -540,7 +546,9 @@ def test_s046_7_no_tier_prints_a_host_or_report_only_row(ws: ModuleType) -> None
     ],
 )
 def test_s046_7_a_tier_or_sweep_read_refuses_the_host_flags(flags: list[str]) -> None:
-    proc = subprocess.run([sys.executable, str(SCRIPT), "o/r", *flags], capture_output=True, text=True, check=False)
+    proc = watch_out.watched(
+        subprocess.run([sys.executable, str(SCRIPT), "o/r", *flags], capture_output=True, text=True, check=False)
+    )
     assert proc.returncode == 2 and proc.stdout == ""
 
 
@@ -636,8 +644,8 @@ def test_s046_20_status_reads_every_section_without_a_tier_or_sweep(tmp_path: Pa
 
 
 def test_s046_20_the_full_report_still_reads_the_host_rows(ws: ModuleType) -> None:
-    # main reads report_rows unless --tier or --sweep is given, with the host's rows
-    assert ws.report_rows.__defaults__ == (True,)
+    # the full report is read unless --tier or --sweep is given, with the host's rows
+    assert not ws.watch().asked.no_host
     args = ws.arguments().parse_args(["o/r"])
     assert (args.tier, args.sweep, args.known) == (None, False, None)
 
@@ -686,7 +694,7 @@ def test_s056_9_the_oldest_queued_pull_request_is_land_due_and_the_rest_wait_beh
 
 
 def test_s056_9_tier_3_reads_land_due_from_the_window_and_the_label_events(tmp_path: Path) -> None:
-    """tier 3, as the gate reads it: `shipmill window` at the default branch and one GraphQL read
+    """tier 3, as the gate reads it: the window's last held merge and one GraphQL read
     of the queued pull requests' label events, the oldest by its newest LabeledEvent adding the label"""
     prs = [pr(3), pr(5, QUEUED_LABEL), pr(6, QUEUED_LABEL, "rollout:high"), pr(8, "rollout:high")]
     queued = {
@@ -696,16 +704,47 @@ def test_s056_9_tier_3_reads_land_due_from_the_window_and_the_label_events(tmp_p
         },
         "6": {"title": "Six", "events": [["2026-10-27T09:00:00Z", QUEUED_LABEL], ["2026-10-27T09:30:00Z", "other"]]},
     }
-    rows, calls = tier(tmp_path, 3, known(prs=prs), config=CONFIG + LAND, window=OPENED, queued=queued)
+    rows, calls = tier(tmp_path, 3, known(prs=prs), config=CONFIG + LAND, queued=queued)
     assert [(r["state"], r["subject"], r["detail"]) for r in rows] == [
         ("LAND_DUE", "#6", "Six: the land window is open; queued since 2026-10-27 09:00 UTC"),
         ("PRS_OPEN", "o/r", "#3 #8"),
     ]  # LAND_QUEUED is report only: no tier prints it
-    ref = ["--repo", str(tmp_path / "work"), "window", "--json", "--ref", "origin/main"]
-    assert calls[0][0] == "uvx" and calls[0][-6:] == ref
-    assert (
-        len(calls) == 2 and "n5: pullRequest(number: 5)" in calls[1][3] and "n6: pullRequest(number: 6)" in calls[1][3]
-    )
+    assert len(calls) == 2 and 'labels: ["rollout:high"]' in " ".join(calls[0])
+    assert "n5: pullRequest(number: 5)" in calls[1][3] and "n6: pullRequest(number: 6)" in calls[1][3]
+
+
+def test_s169_30_the_window_is_read_at_the_landing_branch_as_the_place_reads(ws: ModuleType, tmp_path: Path) -> None:
+    """In this process: the config committed at origin/main, never the working tree's, and gh run with the
+    environment the gate's tick placed, its read token, never this process's own"""
+    work = checkout(tmp_path)
+    (work / ".github" / "shipmill.toml").write_text(CONFIG + LAND, encoding="utf-8")
+    committed(work)
+    (work / ".github" / "shipmill.toml").write_text(CONFIG, encoding="utf-8")
+    fakes, log = tmp_path / "fakes", tmp_path / "token.log"
+    fakes.mkdir()
+    page = {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []}
+    answer = json.dumps({"data": {"repository": {"defaultBranchRef": {"name": "main"}, "l0": page}}})
+    (fakes / "gh").write_text(f"#!/bin/sh\necho \"$GH_TOKEN\" >> {log}\ncat <<'END'\n{answer}\nEND\n", encoding="utf-8")
+    (fakes / "gh").chmod(0o700)
+    env = {
+        "PATH": os.pathsep.join([str(fakes), "/usr/bin", "/bin"]),
+        "HOME": str(tmp_path),
+        "XDG_STATE_HOME": str(tmp_path / "host-state"),
+        "GH_TOKEN": "the-ticks-read-token",
+        "SHIPMILL_GH_BUDGET": "off",
+    }
+    with ws.gh_call.environment(env):
+        found = ws.window_read(work, "main", NOW)
+    assert found == ws.Window("Asia/Nicosia", True, None, NOW, None, 0)
+    assert set(log.read_text(encoding="utf-8").split()) == {"the-ticks-read-token"}
+
+
+def test_s169_30_a_window_that_cant_be_read_stops_the_watch(ws: ModuleType, tmp_path: Path) -> None:
+    work = checkout(tmp_path)
+    committed(work)
+    with pytest.raises(ws.Refused, match="shipmill window --ref origin/trunk: origin/trunk is not in"):
+        ws.window_read(work, "trunk", NOW)
+    assert ws.window_read(work, "main", NOW) is None  # no [land.window]
 
 
 @pytest.mark.parametrize(
@@ -766,9 +805,7 @@ def test_3417_under_propose_a_ready_pull_request_in_the_queue_waits_on_a_person(
 def test_3417_tier_3_hands_no_session_a_ready_pull_request_in_the_queue(tmp_path: Path) -> None:
     prs = [pr(5, QUEUED_LABEL, "shipmill-ready")]
     queued = {"5": {"title": "Five", "events": [["2026-10-27T08:00:00Z", QUEUED_LABEL]]}}
-    rows, _ = tier(
-        tmp_path, 3, known(prs=prs), config=CONFIG + LAND, window=OPENED, queued=queued
-    )  # propose by default
+    rows, _ = tier(tmp_path, 3, known(prs=prs), config=CONFIG + LAND, queued=queued)  # propose by default
     assert [(r["state"], r["detail"], r["agent"]) for r in rows] == [("PRS_PARKED", "TO_MERGE #5", False)]
 
 
@@ -852,7 +889,7 @@ def test_s056_10_without_the_section_or_a_queued_pull_request_nothing_more_is_re
     rows, calls = tier(tmp_path / "plain", 3, known(prs=prs))  # no [land.window]: the label holds nothing
     assert [(r["state"], r["detail"]) for r in rows] == [("PRS_OPEN", "#3 #5")] and calls == []
     drafted = known(prs=[pr(3), pr(4, QUEUED_LABEL, draft=True)])
-    rows, calls = tier(tmp_path / "none", 3, drafted, config=CONFIG + LAND, window=OPENED)
+    rows, calls = tier(tmp_path / "none", 3, drafted, config=CONFIG + LAND)
     assert [(r["state"], r["detail"]) for r in rows] == [("PRS_OPEN", "#3")] and calls == []
 
 
@@ -865,31 +902,26 @@ def test_s056_10_without_the_section_or_a_queued_pull_request_nothing_more_is_re
     ],
 )
 def test_s056_10_the_queued_label_is_read_from_the_config(ws: ModuleType, config: str, label: str | None) -> None:
-    assert ws.queued_label(CONFIG + config, Path("x.toml")) == label
+    assert ws.queued_label(CONFIG + config) == label
 
 
-def test_s056_9_the_full_reports_queue_waits_for_pypi_as_its_other_reads_do(ws: ModuleType, tmp_path: Path) -> None:
-    def unserved(cmd: list[str]) -> str:
-        raise ws.PypiWait("9.9.9")
-
-    prs = [pr(5, QUEUED_LABEL)]
-    found, waits = ws.land_queue("o/r", tmp_path, CONFIG + LAND, "main", prs, NOW, execute=unserved)
-    assert found is None and [(r.state, r.detail) for r in waits] == [
-        ("PYPI_WAIT", "waits for PyPI; not read: the land window")
-    ]
+def test_s056_9_the_full_reports_queue_is_the_window_and_the_label_events(ws: ModuleType, tmp_path: Path) -> None:
     events = {"nodes": [{"createdAt": "2026-10-27T08:00:00Z", "label": {"name": QUEUED_LABEL}}]}
     answer = {"data": {"repository": {"n5": {"title": "Five", "timelineItems": events}}}}
-    found, waits = ws.land_queue(
-        "o/r",
-        tmp_path,
-        CONFIG + LAND,
-        "main",
-        prs,
-        NOW,
-        execute=lambda cmd: json.dumps(OPENED),
-        read=lambda cmd: json.dumps(answer),
-    )
-    assert waits == [] and found.entries[5].title == "Five" and found.window.open
+    opened = ws.Window("Asia/Nicosia", True, None, NOW, None, 0)
+    asked: list[tuple[Path, str, dt.datetime]] = []
+
+    def windowed(repo_dir: Path, branch: str, now: dt.datetime) -> object:
+        asked.append((repo_dir, branch, now))
+        return opened
+
+    def queued(*prs: dict[str, object]) -> Any:
+        read = lambda cmd: json.dumps(answer)  # noqa: E731
+        return ws.land_queue(ws.configured(CONFIG + LAND, tmp_path, now=NOW), "main", list(prs), read, windowed)
+
+    found = queued(pr(5, QUEUED_LABEL))
+    assert found.entries[5].title == "Five" and found.window is opened and asked == [(tmp_path, "main", NOW)]
+    assert queued(pr(5)) is None and len(asked) == 1  # nothing queued: the window isn't read
 
 
 def test_s056_10_a_queued_pull_request_whose_label_events_dont_add_it_stops_the_watch(ws: ModuleType) -> None:

@@ -27,9 +27,9 @@ from shipmill.agent_marker import marked
 from shipmill.errors import ReleaseError
 from shipmill.model import ItemRef
 from shipmill.state import triage
-from shipmill.state import watch as ws
 
 from . import threads
+from . import watch_out as ws
 from .test_app import REPO
 from .test_app_gh import checkout, host
 from .test_s158_settle import ASK, BY, CONTROL, HOST_CONFIG, Gh, cached, run, seed

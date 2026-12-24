@@ -17,7 +17,7 @@ from shipmill.autonomy import Autonomy
 from shipmill.gate import Action, Launch, decide, fingerprint, parse_findings
 from shipmill.state import triage as triage_state
 
-from . import configs, questions, threads, verdicts
+from . import configs, questions, threads, verdicts, watch_out
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
@@ -46,7 +46,7 @@ def ts() -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
-    return load("watch_state", SKILLS / "github-ship-watch" / "scripts" / "watch_state.py")
+    return watch_out
 
 
 def author(login: str) -> dict[str, str]:

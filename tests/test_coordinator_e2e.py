@@ -33,6 +33,7 @@ from shipmill.credit import Origin
 from shipmill.forge import upstream_reads
 from shipmill.views import View
 
+from . import watch_out
 from . import writes as wt
 from .conftest import guarded_home
 from .in_process import gh_answering, triage_run
@@ -68,14 +69,11 @@ def load(name: str, path: Path) -> ModuleType:
 
 
 @pytest.fixture(scope="module")
-def scripts() -> tuple[ModuleType, ModuleType]:
-    """chains.py and watch_state.py, as the skills run them"""
+def scripts() -> ModuleType:
+    """chains.py, as the skills run it"""
     sys.path.insert(0, str(SCRIPTS))  # they import each other, as when run from their folder
     try:
-        return (
-            load("chains_coordinator_e2e", SCRIPTS / "chains.py"),
-            load("watch_state_coordinator_e2e", WATCH),
-        )
+        return load("chains_coordinator_e2e", SCRIPTS / "chains.py")
     finally:
         sys.path.remove(str(SCRIPTS))
 
@@ -440,7 +438,6 @@ class Product:
     home: Path  # the host's home, with the App's key at its default path
     fakes: Path
     checkouts: dict[str, Path]
-    ws: ModuleType
 
     def environ(self) -> dict[str, str]:
         return {
@@ -498,24 +495,25 @@ class Product:
         return View.of(found).exit_code(found), {row.ref: (row.state.value, row.note) for row in found.rows}
 
     def triage(self, repo: str) -> tuple[int, dict[str, tuple[str, str]]]:
-        """triage_state.py on repo as its watch runs it: the command watch_state.py builds from
-        the checkout's config, its [product] home as --home"""
-        config = (self.checkouts[repo] / ".github" / "shipmill.toml").read_text(encoding="utf-8")
-        home = self.ws.product_home(config, self.checkouts[repo] / ".github" / "shipmill.toml")
+        """triage_state.py on repo as its watch reads it: what `state watch` asks by the
+        checkout's config, its [product] home as --home"""
+        root = self.checkouts[repo]
+        w = watch_out.watch(root, repo=repo, bot_login=BOT, trusted_only=True)
+        asked = watch_out.triage_asked(w)
+        flags = ["--bot-login", BOT, "--trusted-only", "--no-cache"]
+        flags += [] if asked.setup.home is None else ["--home", asked.setup.home]
         fake = json.loads(json.dumps(self.forge.answers()))
-        cmd = self.ws.triage_command(repo, BOT, True, home)
-        assert Path(cmd[1]).name == "triage_state.py", cmd
         # its main in this process (#3136), in its checkout, which has no docs/product.md: spec
         # 111's reads stay off
-        proc = triage_run(self.checkouts[repo], gh_answering(functools.partial(gh_answer, fake)), *cmd[2:])
+        proc = triage_run(self.checkouts[repo], gh_answering(functools.partial(gh_answer, fake)), repo, *flags)
         assert proc.returncode in (0, 1), proc.stderr
         rows = [json.loads(line) for line in proc.stdout.splitlines()]
         return proc.returncode, {f"{repo}#{r['number']}": (r["state"], r["note"]) for r in rows}
 
 
 @pytest.fixture
-def product(tmp_path: Path, scripts: tuple[ModuleType, ModuleType]) -> Product:
-    ch, ws = scripts
+def product(tmp_path: Path, scripts: ModuleType) -> Product:
+    ch = scripts
     fakes, home = tmp_path / "fakes", tmp_path / "home"
     fakes.mkdir()
     executable(fakes / "gh", RECORDING_GH)  # on PATH for `shipmill gh` to find; the forge runs instead
@@ -529,7 +527,7 @@ def product(tmp_path: Path, scripts: tuple[ModuleType, ModuleType]) -> Product:
         checkouts[repo] = checkout(folder, config, origin=f"https://github.com/{repo}.git")
     # the App on the home repo and both components, a session's permissions on each
     api = ProductApi(granted={A: dict(GRANTED), B: dict(GRANTED)}, now=dt.datetime.now(dt.UTC))
-    return Product(Forge(tmp_path, ch), api, home, fakes, checkouts, ws)
+    return Product(Forge(tmp_path, ch), api, home, fakes, checkouts)
 
 
 def template(heading: str, start: str) -> str:
@@ -562,9 +560,9 @@ Guess: the page size the web app caps an order's lines at
 
 
 def test_s038_26_a_fault_in_one_component_is_routed_to_another_and_closed_back(
-    product: Product, scripts: tuple[ModuleType, ModuleType]
+    product: Product, scripts: ModuleType
 ) -> None:
-    ch, _ = scripts
+    ch = scripts
     forge = product.forge
     issue = forge.open(A, "Checkout fails on a big order", "", [], "maria", False, "OWNER")
     waiting = issue.ref
