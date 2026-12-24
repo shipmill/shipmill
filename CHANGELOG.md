@@ -7,6 +7,16 @@ bot.
 
 ## [Unreleased]
 
+## [0.397.0] - 2026-12-24
+
+### Changed
+
+- shipmill's own CI runs a pull request's tests from the test map: `check` and `pytest-2` to `pytest-4` restore the newest map and pass `--test-map-select` on a pull request alone, while a push to main, a run by hand and a release's call still run the full suite; on a push to main, a pytest job that failed names each failed test the selection would have left out (`selection miss: <test id>`) from the map saved for the commit's parent (spec 164) (#3158)
+
+### Fixed
+
+- A gate session's prompt names every issue and pull request of the item it hands, a whole item's too, not only a cut item's, so a session handed open pull requests under an issue-triage prompt knows which ones to review (#3447)
+
 ## [0.396.0] - 2026-12-24
 
 ### Added
@@ -5779,7 +5789,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.396.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.397.0...HEAD
+[0.397.0]: https://github.com/shipmill/shipmill/compare/v0.396.0...v0.397.0
 [0.396.0]: https://github.com/shipmill/shipmill/compare/v0.395.0...v0.396.0
 [0.395.0]: https://github.com/shipmill/shipmill/compare/v0.394.0...v0.395.0
 [0.394.0]: https://github.com/shipmill/shipmill/compare/v0.393.0...v0.394.0
