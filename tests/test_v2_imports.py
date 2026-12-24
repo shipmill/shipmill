@@ -136,7 +136,12 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
             ("Git",),
             "git on the checkout, as `forge.push` reads it. Removed by 4.4, the releases",
         )
-        for module in ("shipmill.forge.vet", "shipmill.commands.leaks_check", "shipmill.commands.leaks_push")
+        for module in (
+            "shipmill.forge.vet",
+            "shipmill.forge.shipped_reads",
+            "shipmill.commands.leaks_check",
+            "shipmill.commands.leaks_push",
+        )
     ),
     (
         "shipmill.ops.item_answer",
@@ -275,6 +280,13 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         "the release the plugin pins, whose `gh --product` reads a component's holds on the product's other"
         " repos (spec 065). Removed by 4.5, setup and the rest",
     ),
+    (
+        "shipmill.commands.state_upstream",
+        "shipmill.plugin_pin",
+        ("plugin_version",),
+        "the release the plugin pins, whose `gh --product` reads the product's listed repos (spec 038), imported"
+        " inside the function that needs it. Removed by 4.5, setup and the rest",
+    ),
 )
 """`(v2 module, old module, names, reason)`: an old flat module a v2 module still imports, each
 named with the phase that removes it (spec 166 section 3)"""
@@ -287,6 +299,7 @@ RE_ALLOWED: tuple[tuple[str, str], ...] = (
         "shipmill.domain.items.plan_section",
         "a body's `## ` headings and fences: a pull request's `## Plan`, a goal's plan (D-224)",
     ),
+    ("shipmill.domain.upstream_reports", 'a stand-in\'s "Stands in for owner/repo#N" line, prose (spec 038)'),
     ("shipmill.domain.gate.claim", "the claim ref's commit message, a git object and not GitHub text (C-8)"),
     ("shipmill.commands.state_triage", "the pattern `--stable-tag-regex` gives"),
     ("shipmill.forge.pinned_cli", "uv's error for a version its index doesn't list (#597)"),

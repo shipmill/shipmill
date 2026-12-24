@@ -26,6 +26,12 @@ def _utf8(data: bytes, where: str) -> str:
         raise ShipmillError(f"{where} is not UTF-8 text: {exc}") from None
 
 
+def top(root: Path) -> Path:
+    """The checkout's top folder, found from a subfolder: the nearest folder holding a .git, else root"""
+    here = root.resolve()
+    return next((folder for folder in (here, *here.parents) if (folder / ".git").exists()), here)
+
+
 def settings(root: Path) -> policy.Settings | None:
     """The working tree's settings; None when it has no config file"""
     path = root / CONFIG_PATH

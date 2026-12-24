@@ -6,9 +6,11 @@ do, as shipmill's own body counts by its `item` pair"""
 from typing import Any
 
 from shipmill import classify, item_marks
+from shipmill.domain import upstream_reports
+from shipmill.domain.upstream_reports import Child
 from shipmill.model import GoalRef
 from shipmill.pr_plan import _gate
-from shipmill.state import intake, triage, upstream
+from shipmill.state import intake, triage
 
 from . import items, threads
 from . import test_s158_triage_closed as closes
@@ -71,10 +73,10 @@ def test_s160_a_body_read_without_its_comments_has_no_check_but_its_item_pair() 
 
 
 def test_s160_an_upstream_reports_check_is_its_reading() -> None:
-    kids: dict[tuple[str, str, int], tuple[str, str | None]] = {("a", "b", 4): ("CLOSED", "2026-12-15T09:00:00Z")}
+    kids = {("a", "b", 4): Child("CLOSED", "2026-12-15T09:00:00Z")}
     prose = issue(body=CHECK)
-    assert upstream.classify(prose, kids, BOT)[0] == "CLOSE_DUE"
-    assert upstream.classify(read_as(prose, check="yes"), kids, BOT)[0] != "CLOSE_DUE"
+    assert upstream_reports.classify(prose, kids, BOT)[0] == "CLOSE_DUE"
+    assert upstream_reports.classify(read_as(prose, check="yes"), kids, BOT)[0] != "CLOSE_DUE"
 
 
 def test_s160_a_persons_serves_line_serves_nothing_and_its_reading_does() -> None:

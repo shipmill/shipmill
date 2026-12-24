@@ -1,12 +1,8 @@
-#!/usr/bin/env python3
-"""Read every open upstream report of a product for its coordinator (spec 038, D-47): its logic is
-the package's shipmill.state.upstream (src/shipmill/state/upstream.py, spec 148, S-148-9), whose
-docstring is its usage.
+"""List a product's open upstream reports, each with what its coordinator owes it: `shipmill state
+upstream`, run with this script's arguments (spec 169). Its `--help` is the usage.
 
-This file keeps the guard and the shim alone. A script or test that loads it by path gets the
-package module's names, private ones too, as the same objects; a rebinding through it is the
-package module's. Run as a program, or as `shipmill state upstream`, it calls that module's main.
-Python 3.10, standard library only.
+This file keeps the guard and the command alone, and holds no name to read. Python 3.10, standard
+library only.
 """
 
 from __future__ import annotations
@@ -19,4 +15,4 @@ if str(Path(__file__).resolve().parents[2]) not in sys.path:  # the skills folde
 import _shipmill_guard
 
 _shipmill_guard.check(__file__, ("state", "upstream"), __name__ == "__main__")  # spec 148
-_shipmill_guard.shim(globals(), "shipmill.state.upstream")
+_shipmill_guard.command(globals(), ("state", "upstream"))

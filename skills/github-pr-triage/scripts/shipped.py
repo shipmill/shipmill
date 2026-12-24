@@ -1,10 +1,8 @@
-"""The closed issues a release fixed. Its logic, and the docstring `--help` prints, is the package's
-shipmill.scripts.shipped (src/shipmill/scripts/shipped.py, spec 148, S-148-9).
+"""List the closed issues a release fixed: `shipmill script shipped`, run with this script's arguments
+(spec 169). Its `--help` is the usage; it never comments on them (D-69).
 
-This file keeps the guard and the shim alone. A script, test or loader that loads it by its path
-gets the package module's names, private ones too, as the same objects; a rebinding through it is
-the package module's. Run as a program, or as `shipmill script shipped`, it calls that module's
-main. Python 3.10, standard library only.
+This file keeps the guard and the command alone, and holds no name to read. Python 3.10, standard
+library only.
 """
 
 from __future__ import annotations
@@ -17,4 +15,4 @@ if str(Path(__file__).resolve().parents[2]) not in sys.path:  # the skills folde
 import _shipmill_guard
 
 _shipmill_guard.check(__file__, ("script", "shipped"), __name__ == "__main__")  # spec 148
-_shipmill_guard.shim(globals(), "shipmill.scripts.shipped")
+_shipmill_guard.command(globals(), ("script", "shipped"))

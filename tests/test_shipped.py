@@ -1,27 +1,30 @@
-"""github-pr-triage's shipped.py: which closed issues a release fixed, read and reported, never
-commented on (D-69, #921), without gh"""
+"""`shipmill script shipped`: which closed issues a release fixed, read and reported, never commented on
+(D-69, #921, S-169-20), without gh"""
 
-import importlib.util
 import json
 import math
 import re
 import subprocess
-import sys
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
 import pytest
 
-from shipmill.scripts import shipped
+from shipmill.commands import script_shipped
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.grammar import RepoName
+from shipmill.domain.shipped import Commit, named_issues, own_range, pull_closes, stage_of
+from shipmill.forge import shipped_reads as reads
+from shipmill.gitrepo import Git
 
-from .in_process import script_run
+from .moved_commands import Run, help_of, moved, refusal
 
-SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-pr-triage" / "scripts" / "shipped.py"
+WORDS = ("script", "shipped")
+DEMO = RepoName("me/demo")
 
 
 def closed(number: int = 5) -> dict[str, Any]:
-    """A closed issue as shipped.py reads it"""
+    """A closed issue as the command reads it"""
     return {"state": "CLOSED", "title": "a fix", "url": f"https://github.com/me/demo/issues/{number}"}
 
 
@@ -32,7 +35,7 @@ def variables(cmd: list[str]) -> dict[str, str]:
 
 
 class Forge:
-    """A fake gh answering shipped.py's aliased GraphQL reads as GitHub does, recording each call:
+    """A fake gh answering the command's aliased GraphQL reads as GitHub does, recording each call:
     prs by commit, issues by number (a number not among them resolves to nothing, as GitHub
     answers: null data and a NOT_FOUND error)"""
 
@@ -43,10 +46,9 @@ class Forge:
         self.issues = issues or {}
         self.calls: list[list[str]] = []
 
-    def __call__(self, cmd: list[str]) -> str:
+    def __call__(self, cmd: list[str]) -> subprocess.CompletedProcess[str]:
         self.calls.append(cmd)
-        if cmd[:3] != ["gh", "api", "graphql"]:
-            return ""
+        assert cmd[:3] == ["gh", "api", "graphql"], cmd  # reads only: nothing is written
         repository: dict[str, Any] = {}
         errors = []
         for key, value in variables(cmd).items():
@@ -62,17 +64,13 @@ class Forge:
                 else:
                     repository[alias] = self.issues[number]
         out: dict[str, Any] = {"data": {"repository": repository}}
-        return json.dumps({**out, "errors": errors} if errors else out)
+        said = json.dumps({**out, "errors": errors} if errors else out)
+        return subprocess.CompletedProcess(cmd, 1 if errors else 0, said, "gh: not found" if errors else "")
 
 
-@pytest.fixture(scope="module")
-def sp() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("shipped", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
+def collect(commits: list[Commit], gh: Forge) -> dict[int, tuple[str, ...]]:
+    """The issues the commits close, their pull requests read from the forge"""
+    return named_issues(DEMO.value, commits, reads.pulls_of(DEMO, [c.sha for c in commits], gh))
 
 
 def pr(
@@ -88,7 +86,7 @@ def pr(
     }
 
 
-def test_s160_23_a_bodys_keyword_names_nothing_and_the_titles_does(sp: ModuleType) -> None:
+def test_s160_23_a_bodys_keyword_names_nothing_and_the_titles_does() -> None:
     """spec 160 E5: a merged PR closes by GitHub's closing references and its title, the squash
     commit's subject (D-96); a body's keyword counts only as GitHub links it"""
     body = "\n".join(
@@ -104,38 +102,35 @@ def test_s160_23_a_bodys_keyword_names_nothing_and_the_titles_does(sp: ModuleTyp
             "resolves: #7",
         ]
     )
-    found = sp.pr_closes("me/demo", pr(body, "Fix the thing (fixes #11, not `fixes #12`)"))
+    found = pull_closes("me/demo", pr(body, "Fix the thing (fixes #11, not `fixes #12`)"))
     assert found == {11}
     linked = pr(body, "Fix the thing", links=((5, "me/demo"), (6, "me/demo")))
-    assert sp.pr_closes("me/demo", linked) == {5, 6}
+    assert pull_closes("me/demo", linked) == {5, 6}
 
 
-def test_368_github_s_closing_links_count_only_in_the_repo(sp: ModuleType) -> None:
+def test_368_github_s_closing_links_count_only_in_the_repo() -> None:
     links = ((13, "me/demo"), (14, "Me/Demo"), (15, "other/repo"))
-    assert sp.pr_closes("me/demo", pr("no keyword here", links=links)) == {13, 14}
+    assert pull_closes("me/demo", pr("no keyword here", links=links)) == {13, 14}
 
 
-def test_368_collect_reads_commit_trailers_and_merged_prs_once(sp: ModuleType) -> None:
+def test_368_collect_reads_commit_trailers_and_merged_prs_once() -> None:
     prs = [
         pr('quotes ("Closes #424.")\nFixes #5', links=((5, "me/demo"),)),
         {**pr("Fixes #8", merged=False), "number": 10},
     ]
     gh = Forge(prs={"a" * 40: prs, "b" * 40: prs})
-    pairs = [("a" * 40, "a change\n\nFixes #3\nsee Fixes #4 mid-line"), ("b" * 40, "a second")]
-    assert sp.collect("me/demo", pairs, gh) == {3: {"aaaaaaa"}, 5: {"PR #9"}}
+    pairs = [Commit("a" * 40, "a change\n\nFixes #3\nsee Fixes #4 mid-line"), Commit("b" * 40, "a second")]
+    assert collect(pairs, gh) == {3: ("aaaaaaa",), 5: ("PR #9",)}
     (call,) = gh.calls
     assert call[:3] == ["gh", "api", "graphql"]
     assert f"o1={'b' * 40}" in call
 
 
-def test_368_an_unresolvable_number_is_skipped_and_the_rest_still_reported(
-    sp: ModuleType, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_368_an_unresolvable_number_is_skipped_and_the_rest_still_reported() -> None:
     gh = Forge(issues={500: closed(500)})  # 424 resolves to nothing: null, and GitHub's NOT_FOUND
-    sp.report("me/demo", {424: {"PR #365"}, 500: {"abc1234"}}, "v1.2.0", "stable", False, gh)
-    out = capsys.readouterr()
-    assert out.err == "note: #424 [PR #365] is no issue or pull request of me/demo, skipped\n"
-    assert out.out == "#500   FIXED      a fix  [abc1234]\n"
+    found = script_shipped.report(DEMO, {424: ("PR #365",), 500: ("abc1234",)}, "v1.2.0", "stable", gh)
+    assert found.notes == ("#424 [PR #365] is no issue or pull request of me/demo, skipped",)
+    assert [(i.number, i.title, i.source) for i in found.fixed] == [(500, "a fix", ("abc1234",))]
 
 
 def answer(errors: list[dict[str, Any]], data: dict[str, Any] | None = None) -> str:
@@ -146,20 +141,24 @@ MISSING_I0 = {"type": "NOT_FOUND", "path": ["repository", "i0"], "message": "Cou
 
 
 @pytest.mark.parametrize(
-    ("cmd", "stdout", "expected"),
+    ("stdout", "skipped"),
     [
-        (["gh", "api", "graphql", "-f", "query=x"], answer([MISSING_I0]), True),
-        (["gh", "api", "graphql"], answer([MISSING_I0, {"type": "RATE_LIMITED", "message": "slow down"}]), False),
-        (["gh", "api", "graphql"], json.dumps({"data": None, "errors": [MISSING_I0]}), False),  # no data at all
-        (["gh", "api", "graphql"], json.dumps({"message": "Bad credentials"}), False),
-        (["gh", "api", "graphql"], "", False),  # no answer at all: a network failure
-        (["gh", "issue", "view", "424"], answer([MISSING_I0]), False),  # only a GraphQL read skips
+        (answer([MISSING_I0]), True),
+        (answer([MISSING_I0, {"type": "RATE_LIMITED", "message": "slow down"}]), False),
+        (json.dumps({"data": None, "errors": [MISSING_I0]}), False),  # no data at all
+        (json.dumps({"message": "Bad credentials"}), False),
+        ("", False),  # no answer at all: a network failure
     ],
 )
-def test_368_only_graphql_s_not_found_answer_passes_a_failed_gh(
-    sp: ModuleType, cmd: list[str], stdout: str, expected: bool
-) -> None:
-    assert sp.partial(cmd, stdout) is expected
+def test_368_only_graphql_s_not_found_answer_passes_a_failed_gh(stdout: str, skipped: bool) -> None:
+    def gh(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(cmd, 1, stdout, "gh: it failed")
+
+    if skipped:
+        assert reads.issues_of(DEMO, [424], gh) == {424: None}
+    else:
+        with pytest.raises(ShipmillError, match="gh api graphql...: gh: it failed"):
+            reads.issues_of(DEMO, [424], gh)
 
 
 @pytest.mark.parametrize(
@@ -171,20 +170,19 @@ def test_368_only_graphql_s_not_found_answer_passes_a_failed_gh(
         {"message": "Something went wrong"},
     ],
 )
-def test_368_any_other_graphql_error_stops_the_whole_batch(
-    sp: ModuleType, error: dict[str, Any], capsys: pytest.CaptureFixture[str]
-) -> None:
-    with pytest.raises(SystemExit) as exc:
-        sp.views("me/demo", [424], lambda cmd: answer([error]))
-    assert exc.value.code == 2
-    assert capsys.readouterr().err.startswith("error: gh api graphql...")
+def test_368_any_other_graphql_error_stops_the_whole_batch(error: dict[str, Any]) -> None:
+    def gh(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(cmd, 0, answer([error]), "")
+
+    with pytest.raises(ShipmillError, match="^gh api graphql..."):
+        reads.issues_of(DEMO, [424], gh)
 
 
-def test_368_a_numeric_repo_name_reaches_graphql_as_a_string(sp: ModuleType) -> None:
+def test_368_a_numeric_repo_name_reaches_graphql_as_a_string() -> None:
     # gh's -F turns "2048" into a number, and GraphQL refuses it for String!; -f keeps it a string
     gh = Forge()
-    sp.prs_for("1984/2048", "1" * 40, gh)
-    sp.views("1984/2048", [5], gh)
+    reads.pulls_of(RepoName("1984/2048"), ["1" * 40], gh)
+    reads.issues_of(RepoName("1984/2048"), [5], gh)
     flags = [{c[i + 1].partition("=")[0]: a for i, a in enumerate(c) if a in ("-f", "-F")} for c in gh.calls]
     assert flags == [
         {"query": "-f", "owner": "-f", "name": "-f", "o0": "-f"},
@@ -195,19 +193,18 @@ def test_368_a_numeric_repo_name_reaches_graphql_as_a_string(sp: ModuleType) -> 
 # -- #754: the reads batched in aliased GraphQL queries
 
 
-def test_754_120_commits_are_read_in_ceil_120_over_the_batch_queries(sp: ModuleType) -> None:
+def test_754_120_commits_are_read_in_ceil_120_over_the_batch_queries() -> None:
     shas = [f"{i:040x}" for i in range(120)]
     linked = pr("Fixes #5", links=((5, "me/demo"),))
     gh = Forge(prs={shas[77]: [linked]})
-    pairs = [(sha, "a change") for sha in shas]
-    assert sp.collect("me/demo", pairs, gh) == {5: {"PR #9"}}
-    assert len(gh.calls) == math.ceil(120 / sp.COMMITS_PER_QUERY) > 1
+    assert collect([Commit(sha, "a change") for sha in shas], gh) == {5: ("PR #9",)}
+    assert len(gh.calls) == math.ceil(120 / reads.COMMITS_PER_QUERY) > 1
     asked = [v for call in gh.calls for k, v in variables(call).items() if re.fullmatch(r"o\d+", k)]
     assert asked == shas  # each commit once, in order
     assert all("$o0: GitObjectID!" in call[4] for call in gh.calls)
 
 
-def test_754_the_issues_are_read_in_one_query(sp: ModuleType, capsys: pytest.CaptureFixture[str]) -> None:
+def test_754_the_issues_are_read_in_one_query() -> None:
     issues = {
         5: closed(5),
         6: closed(6),
@@ -215,83 +212,93 @@ def test_754_the_issues_are_read_in_one_query(sp: ModuleType, capsys: pytest.Cap
         8: {**closed(8), "url": "https://github.com/me/demo/pull/8"},  # a pull request: skipped silently
     }
     gh = Forge(issues=issues)
-    sp.report("me/demo", {5: {"a"}, 6: {"b", "PR #3"}, 7: {"c"}, 8: {"d"}, 9: {"e"}}, "v1.2.0", "stable", False, gh)
-    out = capsys.readouterr()
-    assert out.out.splitlines() == [
-        "#5     FIXED      a fix  [a]",
-        "#6     FIXED      a fix  [PR #3, b]",
-        "#7     SKIP open  a fix  [c]",
-    ]
-    assert out.err == "note: #9 [e] is no issue or pull request of me/demo, skipped\n"
+    named = {5: ("a",), 6: ("PR #3", "b"), 7: ("c",), 8: ("d",), 9: ("e",)}
+    found = script_shipped.report(DEMO, named, "v1.2.0", "stable", gh)
+    assert [(i.number, i.source) for i in found.fixed] == [(5, ("a",)), (6, ("PR #3", "b"))]
+    assert [(i.number, i.source) for i in found.open] == [(7, ("c",))]
+    assert found.notes == ("#9 [e] is no issue or pull request of me/demo, skipped",)
     assert len(gh.calls) == 1
 
 
-def test_754_more_issues_than_a_query_takes_are_read_in_batches(sp: ModuleType) -> None:
-    numbers = list(range(1, 2 * sp.ISSUES_PER_QUERY + 2))
+def test_754_more_issues_than_a_query_takes_are_read_in_batches() -> None:
+    numbers = list(range(1, 2 * reads.ISSUES_PER_QUERY + 2))
     gh = Forge(issues={n: closed(n) for n in numbers})
-    found = sp.views("me/demo", numbers, gh)
+    found = reads.issues_of(DEMO, numbers, gh)
     assert sorted(found) == numbers and all(v is not None and v["state"] == "CLOSED" for v in found.values())
     assert len(gh.calls) == 3
 
 
-def test_754_an_empty_range_makes_no_call(sp: ModuleType) -> None:
+def test_754_an_empty_range_makes_no_call() -> None:
     gh = Forge()
-    assert sp.collect("me/demo", [], gh) == {}
-    sp.report("me/demo", {}, "v1.2.0", "stable", True, gh)
+    assert collect([], gh) == {}
+    assert script_shipped.report(DEMO, {}, "v1.2.0", "stable", gh).fixed == ()
     assert gh.calls == []
 
 
-def test_754_each_query_stays_well_under_github_s_node_limit(sp: ModuleType) -> None:
-    per_commit = sp.PRS_READ + sp.PRS_READ * sp.CLOSERS_READ
-    assert sp.COMMITS_PER_QUERY * per_commit <= sp.NODE_LIMIT // 5
-    assert f"associatedPullRequests(first: {sp.PRS_READ})" in sp.PULL_FIELDS
-    assert f"closingIssuesReferences(first: {sp.CLOSERS_READ})" in sp.PULL_FIELDS
-    assert "comments" not in sp.ISSUE_FIELDS  # D-69: no notice is looked for, so no comment is read
+def test_754_each_query_stays_well_under_github_s_node_limit() -> None:
+    per_commit = reads.PRS_READ + reads.PRS_READ * reads.CLOSERS_READ
+    assert reads.COMMITS_PER_QUERY * per_commit <= reads.NODE_LIMIT // 5
+    assert f"associatedPullRequests(first: {reads.PRS_READ})" in reads.PULL_FIELDS
+    assert f"closingIssuesReferences(first: {reads.CLOSERS_READ})" in reads.PULL_FIELDS
+    assert "comments" not in reads.ISSUE_FIELDS  # D-69: no notice is looked for, so no comment is read
 
 
-def test_754_a_commit_github_does_not_have_stops_the_run(sp: ModuleType, capsys: pytest.CaptureFixture[str]) -> None:
-    def gh(cmd: list[str]) -> str:
-        return json.dumps({"data": {"repository": {"c0": {"associatedPullRequests": {"nodes": []}}, "c1": None}}})
+def test_754_a_commit_github_does_not_have_stops_the_run() -> None:
+    def gh(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+        data: dict[str, Any] = {"repository": {"c0": {"associatedPullRequests": {"nodes": []}}, "c1": None}}
+        return subprocess.CompletedProcess(cmd, 0, json.dumps({"data": data}), "")
 
-    with pytest.raises(SystemExit) as exc:
-        sp.prs_of("me/demo", ["a" * 40, "b" * 40], gh)
-    assert exc.value.code == 2
-    assert capsys.readouterr().err == f"error: me/demo has no commit {'b' * 40}\n"
+    with pytest.raises(ShipmillError, match=f"^me/demo has no commit {'b' * 40}$"):
+        reads.pulls_of(DEMO, ["a" * 40, "b" * 40], gh)
 
 
 # -- S-021-9 (D-69, #921): the link from an issue to its release, as machine output
 
 
-def records(sp: ModuleType, capsys: pytest.CaptureFixture[str], tag: str, stage: str) -> list[dict[str, Any]]:
-    """What --json prints for #5 (closed, named by two sources), #6 (open), and #7 (a pull request)"""
+def records(repo: Path, tag: str, *args: str) -> list[dict[str, Any]]:
+    """The fixed issues `--json` lists for v1.0.0..tag, whose commit closes #5 (closed, named by its
+    commit and a pull request), #6 (open) and #7 (a pull request)"""
+    git(repo, "commit", "-q", "--allow-empty", "-m", "Fix them\n\nFixes #5\nFixes #6\nFixes #7")
+    sha = git(repo, "rev-parse", "HEAD")
+    git(repo, "tag", tag)
+    git(repo, "push", "-q", "--tags", "origin", "HEAD")
     issues = {
         5: closed(5),
         6: {**closed(6), "state": "OPEN"},
         7: {**closed(7), "url": "https://github.com/me/demo/pull/7"},
     }
-    gh = Forge(issues=issues)
-    sp.report("me/demo", {5: {"PR #12", "abc1234"}, 6: {"def5678"}, 7: {"PR #7"}}, tag, stage, True, gh)
-    assert all(c[:3] == ["gh", "api", "graphql"] for c in gh.calls)  # reads only: nothing is written
-    return [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    gh = Forge(prs={sha: [{**pr("", links=((5, "me/demo"),)), "number": 12}]}, issues=issues)
+    command: dict[tuple[str, ...], Run] = {WORDS: lambda argv: script_shipped.run(argv, gh)}
+    done = moved(command, ["--repo", str(repo), *WORDS, "me/demo", "v1.0.0", tag, "--json", *args])
+    answer = json.loads(done.out)
+    assert (done.code, answer["ok"], answer["tag"]) == (0, True, tag)
+    assert [(i["number"], i["source"]) for i in answer["open"]] == [(6, [sha[:7]])] and answer["notes"] == []
+    assert [i["source"] for i in answer["fixed"]] == [sorted(["PR #12", sha[:7]])]
+    return [{k: v for k, v in i.items() if k != "source"} for i in answer["fixed"]]
+
+
+@pytest.fixture
+def released(tmp_path: Path) -> Path:
+    """A clone whose origin has v1.0.0"""
+    git(tmp_path, "init", "-q", "--bare", "origin.git")
+    git(tmp_path, "clone", "-q", "origin.git", "demo")
+    git(tmp_path / "demo", "commit", "-q", "--allow-empty", "-m", "start")
+    git(tmp_path / "demo", "tag", "v1.0.0")
+    return tmp_path / "demo"
 
 
 @pytest.mark.parametrize(
     ("tag", "stage"),
     [("v1.2.0", "stable"), ("v1.2.0rc1", "pre-release"), ("v1.3.0.dev2", "pre-release"), ("nightly", "stable")],
 )
-def test_s021_9_json_prints_one_record_per_closed_issue_with_its_stage(
-    sp: ModuleType, capsys: pytest.CaptureFixture[str], tag: str, stage: str
-) -> None:
-    assert sp.stage_of(tag) == stage
-    found = records(sp, capsys, tag, sp.stage_of(tag))
-    assert found == [{"number": 5, "tag": tag, "stage": stage, "source": ["PR #12", "abc1234"]}]
+def test_s021_9_json_prints_one_record_per_closed_issue_with_its_stage(released: Path, tag: str, stage: str) -> None:
+    assert stage_of(tag) == stage
+    assert records(released, tag) == [{"number": 5, "tag": tag, "stage": stage, "title": "a fix"}]
 
 
-def test_s021_9_a_deployment_s_records_carry_the_environment_as_their_stage(
-    sp: ModuleType, capsys: pytest.CaptureFixture[str]
-) -> None:
-    found = records(sp, capsys, "v1.2.0", "staging")
-    assert found == [{"number": 5, "tag": "v1.2.0", "stage": "staging", "source": ["PR #12", "abc1234"]}]
+def test_s021_9_a_deployment_s_records_carry_the_environment_as_their_stage(released: Path) -> None:
+    found = records(released, "v1.2.0", "--environment", "staging")
+    assert found == [{"number": 5, "tag": "v1.2.0", "stage": "staging", "title": "a fix"}]
 
 
 def git(repo: Path, *args: str) -> str:
@@ -313,7 +320,7 @@ def stamp(repo: Path, base: str, tag: str) -> None:
     git(repo, "checkout", "-q", "main")
 
 
-def test_s021_9_a_stable_promotion_reports_every_fix_its_rc_held(sp: ModuleType, tmp_path: Path) -> None:
+def test_s021_9_a_stable_promotion_reports_every_fix_its_rc_held(tmp_path: Path) -> None:
     # v1.0.0 promotes rc1 after rc2 was cut: v1.0.0rc2..v1.0.0 holds only the stamp commit
     repo = tmp_path / "demo"
     repo.mkdir()
@@ -326,14 +333,15 @@ def test_s021_9_a_stable_promotion_reports_every_fix_its_rc_held(sp: ModuleType,
     git(repo, "commit", "-q", "--allow-empty", "-m", "Fix another\n\nFixes #6")
     stamp(repo, "main", "v1.0.0rc2")
     stamp(repo, rc1_base, "v1.0.0")
-    assert [body for _, body in sp.commits(str(repo), "v1.0.0rc2", "v1.0.0")] == ["Release 1.0.0"]
-    pairs = sp.release_commits(str(repo), "v1.0.0rc2", "v1.0.0")
-    assert sp.collect("me/demo", pairs, Forge()) == {5: {rc1_base[:7]}}  # not #6: rc2's fix isn't held
+    assert [c.message for c in reads.commits(Git(repo), "v1.0.0rc2..v1.0.0")] == ["Release 1.0.0"]
+    pairs = reads.release_commits(Git(repo), "v1.0.0rc2", "v1.0.0")
+    assert collect(pairs, Forge()) == {5: (rc1_base[:7],)}  # not #6: rc2's fix isn't held
     # a pre-release reads only its own range, as before
-    assert sp.release_commits(str(repo), "v1.0.0rc1", "v1.0.0rc2") == sp.commits(str(repo), "v1.0.0rc1", "v1.0.0rc2")
+    own = reads.commits(Git(repo), "v1.0.0rc1..v1.0.0rc2")
+    assert reads.release_commits(Git(repo), "v1.0.0rc1", "v1.0.0rc2") == own
 
 
-def test_s021_9_a_first_stable_reads_its_whole_history(sp: ModuleType, tmp_path: Path) -> None:
+def test_s021_9_a_first_stable_reads_its_whole_history(tmp_path: Path) -> None:
     repo = tmp_path / "demo"
     repo.mkdir()
     git(repo, "init", "-q", "-b", "main")
@@ -342,15 +350,15 @@ def test_s021_9_a_first_stable_reads_its_whole_history(sp: ModuleType, tmp_path:
     stamp(repo, "main", "v1.0.0rc2")
     stamp(repo, "main", "v1.0.0")
     git(repo, "tag", "nightly")  # not a version tag: never a floor
-    assert sp.own_range(str(repo), "v1.0.0") == "v1.0.0"  # only rcs below: its whole history
-    assert sp.own_range(str(repo), "v1.0.0rc2") is None
-    assert sp.own_range(str(repo), "v1.0.0rc1") is None
-    assert sp.own_range(str(repo), "nightly") is None
+    assert own_range("v1.0.0", git(repo, "tag", "--list").split()) == "v1.0.0"  # only rcs below: its whole history
+    assert own_range("v1.0.0rc2", git(repo, "tag", "--list").split()) is None
+    assert own_range("v1.0.0rc1", git(repo, "tag", "--list").split()) is None
+    assert own_range("nightly", git(repo, "tag", "--list").split()) is None
     stamp(repo, "main", "v1.1.0")
-    assert sp.own_range(str(repo), "v1.1.0") == "v1.0.0..v1.1.0"
+    assert own_range("v1.1.0", git(repo, "tag", "--list").split()) == "v1.0.0..v1.1.0"
 
 
-def test_s021_9_a_first_stable_reports_the_fixes_its_oldest_rc_held(sp: ModuleType, tmp_path: Path) -> None:
+def test_s021_9_a_first_stable_reports_the_fixes_its_oldest_rc_held(tmp_path: Path) -> None:
     # the first stable promotes rc1, the oldest tag: rc1..v1.0.0 holds only the stamp commit
     repo = tmp_path / "demo"
     repo.mkdir()
@@ -362,25 +370,66 @@ def test_s021_9_a_first_stable_reports_the_fixes_its_oldest_rc_held(sp: ModuleTy
     stamp(repo, "main", "v1.0.0rc2")
     stamp(repo, rc1_base, "v1.0.0")
     for prev in ("v1.0.0rc1", "v1.0.0rc2"):
-        assert sp.collect("me/demo", sp.release_commits(str(repo), prev, "v1.0.0"), Forge()) == {5: {rc1_base[:7]}}
+        assert collect(reads.release_commits(Git(repo), prev, "v1.0.0"), Forge()) == {5: (rc1_base[:7],)}
 
 
-def script(*args: str) -> subprocess.CompletedProcess[str]:
-    """The script on args, its main called in this process: argparse refuses before any read
-    (#3141); test_script_commands runs it as a process"""
-    return script_run(SCRIPT.name, shipped.main, *args)
-
-
-@pytest.mark.parametrize("name", ["stable", "pre-release", "", "-x", "a b", "prod/eu"])
+@pytest.mark.parametrize("name", ["stable", "pre-release", "", "a b", "prod/eu"])
 def test_s021_9_environment_must_be_an_environment_s_name(name: str) -> None:
-    done = script("me/demo", "v1.0.0", "v1.1.0", "--environment", name)
-    assert done.returncode == 2
-    assert "environment" in done.stderr
+    assert "not an environment's name" in refusal(*WORDS, "me/demo", "v1.0.0", "v1.1.0", "--environment", name)
 
 
 @pytest.mark.parametrize("flag", [["--post"], ["--install", "uv add demo"]])
 def test_s021_9_the_flags_that_posted_a_notice_are_gone(flag: list[str]) -> None:
     # D-69: a caller still asking to post fails on the flag, before any read
-    done = script("me/demo", "v1.0.0", "v1.1.0", *flag)
-    assert done.returncode == 2
-    assert "unrecognized arguments" in done.stderr
+    assert "unrecognized arguments" in refusal(*WORDS, "me/demo", "v1.0.0", "v1.1.0", *flag)
+
+
+# -- S-169-20: the command in commands/ ------------------------------------------------------------
+
+
+def test_s169_20_script_shipped_reads_a_commits_keyword_at_a_lines_start_alone() -> None:
+    """domain.closing's line-start reading: mid-line it names nothing, and neither does #0"""
+    said = "Trim it and fixes #3\n\nFixes #0\n  - Resolves: #4\nsee `fixes #5`"
+    assert collect([Commit("a" * 40, said)], Forge()) == {4: ("aaaaaaa",)}
+
+
+def test_s169_20_script_shipped_prints_a_line_per_fixed_issue_and_takes_repo_dir(released: Path) -> None:
+    git(released, "commit", "-q", "--allow-empty", "-m", "Fix it\n\nFixes #5\nFixes #9")
+    sha = git(released, "rev-parse", "HEAD")
+    git(released, "tag", "v1.1.0")
+    git(released, "push", "-q", "--tags", "origin", "HEAD")
+    gh = Forge(issues={5: closed(5)})
+    command: dict[tuple[str, ...], Run] = {WORDS: lambda argv: script_shipped.run(argv, gh)}
+    words = ["me/demo", "v1.0.0", "v1.1.0", "--repo-dir", str(released), "--text"]
+    done = moved(command, [*WORDS, *words])
+    assert (done.code, done.out.splitlines()) == (
+        0,
+        [
+            "tag: v1.1.0",
+            "stage: stable",
+            "open: none",
+            f'notes: ["#9 [{sha[:7]}] is no issue or pull request of me/demo, skipped"]',
+            f"number: 5  title: a fix  source: {sha[:7]}",
+        ],
+    )
+
+
+def test_s169_20_script_shipped_refuses_its_arguments_and_a_tag_git_lacks(released: Path) -> None:
+    assert "a repo is owner/name" in refusal(*WORDS, "demo", "v1.0.0", "v1.1.0")
+    git(released, "push", "-q", "--tags", "origin", "HEAD")
+    assert "v9.9.9" in refusal("--repo", str(released), *WORDS, "me/demo", "v1.0.0", "v9.9.9")
+    assert "never comments on them" in help_of(*WORDS)
+
+
+def test_s169_20_script_shipped_fetches_a_moved_major_tag(released: Path) -> None:
+    """A bot moves v0 to each release: a fetch that kept the checkout's own v0 would refuse it"""
+    git(released, "tag", "v0")
+    git(released, "push", "-q", "--tags", "origin", "HEAD")
+    git(released, "commit", "-q", "--allow-empty", "-m", "Fix it\n\nFixes #5")
+    git(released, "tag", "v1.1.0")
+    git(released, "push", "-q", "origin", "v1.1.0", "+HEAD:refs/tags/v0")
+    moved_to = git(released, "rev-parse", "HEAD")
+    assert git(released, "rev-parse", "v0") != moved_to
+    found = script_shipped.read(DEMO, "v1.0.0", "v1.1.0", released, gh=Forge(issues={5: closed(5)}))
+    assert [issue.number for issue in found.fixed] == [5]
+    assert git(released, "rev-parse", "v0") == moved_to

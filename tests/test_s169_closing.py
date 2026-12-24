@@ -4,12 +4,13 @@ differently are the `changed` tests, listed in docs/v2-cases/text-readers.md. Ea
 with the old reader it names"""
 
 import itertools
+import re
 
 import pytest
 
 from shipmill.domain.items.closing import commit_closes, line_closes, title_closes
 from shipmill.domain.reference import ItemRef
-from shipmill.scripts import pr_gate, shipped
+from shipmill.scripts import pr_gate
 from shipmill.state import triage
 
 E18 = "9" * 18
@@ -20,8 +21,14 @@ def old_commit(text: str) -> list[tuple[str | None, int]]:
     return pr_gate.commit_closes(triage, text)
 
 
+# `script shipped`'s trailer before spec 169's slice 9
+OLD_TRAILER = re.compile(
+    r"^\s*(?:[-*]\s*)?(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+#(\d+)\b", re.IGNORECASE | re.MULTILINE
+)
+
+
 def old_line(text: str) -> set[int]:
-    return {int(n) for n in shipped.TRAILER.findall(text)}
+    return {int(n) for n in OLD_TRAILER.findall(text)}
 
 
 def new_commit(text: str) -> list[tuple[str | None, int]]:

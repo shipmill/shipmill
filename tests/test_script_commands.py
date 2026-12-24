@@ -27,6 +27,7 @@ SKILLS = ROOT / "skills"
 GUARD = SKILLS / "_shipmill_guard.py"
 VERSION = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
 TRIAGE_SCRIPT = Path("github-issue-triage", "scripts", "triage_state.py")  # runs the moved command (spec 169)
+UPSTREAM_SCRIPT = TRIAGE_SCRIPT.with_name("upstream_state.py")
 EVERY = [(group, name, path) for group, named in COMMANDS.items() for name, path in named.items()]
 IDS = [f"{group} {name}" for group, name, _ in EVERY]
 
@@ -58,12 +59,13 @@ def script_help(script: Path) -> subprocess.CompletedProcess[str]:
 def test_s148_1_the_table_names_every_script_and_only_scripts_that_exist() -> None:
     on_disk = {p.relative_to(SKILLS) for p in SKILLS.glob("*/scripts/*.py")}
     named = [path for _, _, path in EVERY]
-    assert len(named) == len(set(named)) == 20
+    assert len(named) == len(set(named)) == 18
     moved = {Path("github-ship-watch", "scripts", f"{name}.py") for name in ("metrics", "trends")}  # spec 169, slice 12
     moved |= {Path("product-intake", "scripts", "plans.py")}  # slice 16
     moved |= {TRIAGE_SCRIPT}  # slice 8
+    moved |= {UPSTREAM_SCRIPT, Path("github-pr-triage", "scripts", "shipped.py")}  # slice 9
     assert set(named) | moved == on_disk
-    assert set(COMMANDS[STATE]) == {"upstream", "watch", "intake", "setup"}
+    assert set(COMMANDS[STATE]) == {"watch", "intake", "setup"}
     for name, path in COMMANDS[STATE].items():
         assert path.name == f"{name}_state.py"
     for name, path in COMMANDS[SCRIPT].items():
@@ -125,7 +127,7 @@ def test_s148_1_a_group_without_a_known_name_lists_its_commands() -> None:
     # cli.run() prints a ReleaseError as `shipmill: <message>` and exits 2 (test_downstream_policy's
     # process case covers that wrapper); in process the refusal is the error main raises
     with pytest.raises(ReleaseError, match="state comes first"):
-        shipmill_cli.main(["--repo", ".", "state", "upstream"])
+        shipmill_cli.main(["--repo", ".", "state", "setup"])
 
 
 def test_s148_1_shipmill_help_shows_both_groups() -> None:

@@ -1,4 +1,4 @@
-"""Spec 148, slice 7 (S-148-9), its part for github-issue-triage's chains.py, upstream_state.py and
+"""Spec 148, slice 7 (S-148-9), its part for github-issue-triage's chains.py and
 suite_lock.py and shipmill-setup's setup_state.py: each one's logic is a package module, the script
 holds the guard and the shim alone, a script or test that loads it by its path gets the package
 module's names as the same objects, and no package module loads one by its path"""
@@ -27,7 +27,6 @@ SRC = ROOT / "src" / "shipmill"
 MOVED = [
     ("github-issue-triage/scripts/chains.py", "shipmill.scripts.chains", ("script", "chains")),
     ("github-issue-triage/scripts/suite_lock.py", "shipmill.scripts.suite_lock", ("script", "suite-lock")),
-    ("github-issue-triage/scripts/upstream_state.py", "shipmill.state.upstream", ("state", "upstream")),
     ("shipmill-setup/scripts/setup_state.py", "shipmill.state.setup", ("state", "setup")),
 ]
 IDS = [Path(script).stem for script, _, _ in MOVED]
@@ -94,7 +93,7 @@ def path_parts(tree: ast.Module) -> set[str]:
 def test_s148_9_no_package_module_loads_a_moved_script_by_its_path() -> None:
     """None builds the path of suite_lock.py, setup_state.py or chains.py: the item walk that built
     chains.py's went with `status --item` (#3048). link.py and shipmill.state.watch take
-    chains.py's and upstream_state.py's from the command table, as their reads run the package
+    chains.py's from the command table, as their reads run the package
     modules in process (#2879)"""
     naming: dict[str, list[str]] = {}
     for path in source_tree.files():
@@ -136,7 +135,6 @@ def test_s148_9_a_link_that_crashes_exits_1_with_its_traceback_as_the_process_di
     [
         (["script", "suite-lock"], "usage: suite_lock.py"),
         (["script", "chains"], "usage: chains.py"),
-        (["state", "upstream"], "usage: upstream_state.py"),
         (["state", "setup"], "usage: setup_state.py"),
     ],
 )

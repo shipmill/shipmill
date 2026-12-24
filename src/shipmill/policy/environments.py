@@ -111,8 +111,13 @@ def deployed_from(environments: Mapping[str, Environment], lane: Lane) -> tuple[
     return tuple(e for e in environments.values() if e.lane is lane)
 
 
+def environment_name(text: str) -> bool:
+    """Whether text is an environment's name as the config allows one"""
+    return _NAME.fullmatch(text) is not None
+
+
 def _environment(name: str, t: Table, lanes: Mapping[Lane, object]) -> Environment:
-    if not _NAME.fullmatch(name):
+    if not environment_name(name):
         raise ShipmillError(f"{t.where}: an environment name is letters, digits, '.', '_', and '-'")
     t.allow("deploy", "lane", "from", "workflow", "health", "bake_minutes", "probes")
     deploy = t.string("deploy", default=_TAG)

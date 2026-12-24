@@ -35,7 +35,7 @@ SCRIPT_NAMES = {path.name for path in SCRIPTS}
 LEFT_FOR_S148_10 = {
     "factory.py": {"watch_state.py"},
     "gate.py": {"watch_state.py"},
-    "state/watch.py": {"triage_state.py"},
+    "state/watch.py": {"triage_state.py", "upstream_state.py"},
     "status.py": {"triage_state.py"},
 }
 
@@ -47,7 +47,8 @@ def words(path: Path) -> tuple[str, str]:
 
 
 COMMANDED = {Path("github-ship-watch", "scripts", f"{name}.py") for name in ("metrics", "trends")}
-COMMANDED |= {Path("product-intake", "scripts", "plans.py"), Path("github-issue-triage", "scripts", "triage_state.py")}
+COMMANDED |= {Path("product-intake", "scripts", "plans.py"), Path("github-pr-triage", "scripts", "shipped.py")}
+COMMANDED |= {Path("github-issue-triage", "scripts", f"{name}_state.py") for name in ("triage", "upstream")}
 """The scripts of commands that moved to shipmill.commands (spec 169), which run the command"""
 
 
@@ -121,8 +122,6 @@ def test_s148_9_the_merge_gate_and_intake_read_their_siblings_by_import() -> Non
     assert pr_gate.triage_state() is importlib.import_module("shipmill.state.triage")
     assert child(STATE, "triage") == intake.TRIAGE_STATE
     assert intake.triage_module() is importlib.import_module("shipmill.state.triage")
-    shipped = importlib.import_module("shipmill.scripts.shipped")
-    assert shipped.TRIAGE is importlib.import_module("shipmill.state.triage")
 
 
 def test_s148_9_a_child_command_prints_and_exits_as_the_cli_in_any_folder(tmp_path: Path) -> None:

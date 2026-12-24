@@ -20,6 +20,7 @@ from shipmill import status as shipmill_status
 from shipmill.autonomy import AutonomyPolicy, Hold
 from shipmill.config import Table
 from shipmill.gate import parse_findings
+from shipmill.script_commands import child
 
 from . import configs, questions, releases
 from . import threads as thread_texts
@@ -1962,10 +1963,19 @@ def fixed_rows(ws: ModuleType, home: Path) -> dict[str, list[Any]]:
         ).rows,
         *ws.upstream_report_rows(
             REPO,
-            1,
-            "\n".join(
-                json.dumps({"ref": ref, "state": state, "note": TITLE})
-                for ref, state in (("o/r#3", "ROUTE_DUE"), ("x/b#2", "ASKED"), ("x/b#4", "UNTRUSTED"))
+            subprocess.CompletedProcess(
+                ["shipmill", "state", "upstream"],
+                1,
+                json.dumps(
+                    {
+                        "ok": True,
+                        "rows": [
+                            {"ref": ref, "state": state, "note": TITLE}
+                            for ref, state in (("o/r#3", "ROUTE_DUE"), ("x/b#2", "ASKED"), ("x/b#4", "UNTRUSTED"))
+                        ],
+                    }
+                ),
+                "",
             ),
         ),
         ws.upstream_unreadable_row(REPO, CHECKOUT, f"error: {TITLE}"),
@@ -2593,7 +2603,7 @@ CLOSER = {
 
 def test_368_a_range_whose_pr_names_a_missing_number_still_lists_its_fixes(ws: ModuleType, tmp_path: Path) -> None:
     # PR #365 quotes "Closes #424" mid-line and names #777, which resolves to nothing: a
-    # shipped.py --json run must not exit 2 over it, and still finds #5 (the watch ran it for
+    # `script shipped` run must not exit 2 over it, and still finds #5 (the watch ran it for
     # REQUESTER_REPORT, which spec 160 retired with `available`; github-pr-triage still runs it)
     git = shutil.which("git")
     assert git is not None
@@ -2619,9 +2629,9 @@ def test_368_a_range_whose_pr_names_a_missing_number_still_lists_its_fixes(ws: M
     sh("commit", "-q", "--allow-empty", "-m", "Read the closer right (#365)")
     sh("tag", "v0.2.0")
     sh("push", "-q", "--tags", "origin", "HEAD")
-    command = [*ws.package_command("shipmill.scripts.shipped"), "me/demo", "v0.1.0", "v0.2.0"]
+    command = [*child("script", "shipped"), "me/demo", "v0.1.0", "v0.2.0"]
     out = ws.run([*command, "--repo-dir", str(work), "--json"], env=env)
-    assert [json.loads(line)["number"] for line in out.splitlines()] == [5]
+    assert [issue["number"] for issue in json.loads(out)["fixed"]] == [5]
 
 
 # -- D-69 (#921): the watch posts no notice and reports none missing
