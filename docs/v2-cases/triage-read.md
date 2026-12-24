@@ -17,12 +17,16 @@ so there is no old test to strike: slice 8 moves it to `commands/` and writes it
 Before the merge the old and the new code read this repository at the same moment, live. The lines were
 the same, and so was the number of `gh` calls: 38 for a full read, 41 with `--open-by-number`, 44 with
 `--self-found-since`, 39 for the first `--patch` read and 5 for the next. The `snapshot.json` each
-`--patch` read wrote was the same but for its two times
+`--patch` read wrote was the same but for its two times. Then both read one recording of GitHub's
+answers, whole and in 160 copies with random parts changed (a time, a state, a login, a label, a text
+cut or doubled, an item lost): of 20,235 lines only those of the first two changed cases below differ,
+and each exit code and error is the same
 
 ## Changed cases
 
 An issue an App's `waits-on` comment holds, with no `text-wait` label, reads as it did with the label
-(D-149, S-160-23). None of this repository's open issues reads differently
+(D-149, S-160-23). None of this repository's open issues
+reads differently with the `--bot-login`; without it the notes of three name the comment's wait
 
 | Today | New | Test |
 |---|---|---|
