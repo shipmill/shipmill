@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.406.0] - 2026-12-24
+
+### Changed
+
+- `shipmill script fleet` `report`, `queue` and `overview` print one JSON object when stdout is not a terminal, or with `--json`, and the table on one, or with `--text`. Each object says in `outcome` (`clear`, `action` or `failed`) what the exit code says; a report's row gains `action`, and its `metrics` is null without `--metrics`; the queue's object always holds `order` and `impact_error`, and each item `holds`, null without `--order impact`. A refusal (the fleet file, an argument, a login) is a JSON object with exit 2 instead of a line on stderr. A repo whose `.github/shipmill.toml` shipmill can't read, or whose roles name no maintainer, gets a `REPO_ERROR` and the others are still shown, with exit 2. A watch row that carries `expedite`, `impact` or `start` no longer reads as a failed check, and `--metrics` over repos that measure different things prints `-` where a repo lacks a measure instead of stopping. `overview` reads every repo's report, then every repo's queue. An abbreviated flag is refused, and `fleet.py` loaded as a module holds no names (spec 169, S-169-32) (#3375)
+
 ## [0.405.0] - 2026-12-24
 
 ### Changed
@@ -5868,7 +5874,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.405.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.406.0...HEAD
+[0.406.0]: https://github.com/shipmill/shipmill/compare/v0.405.0...v0.406.0
 [0.405.0]: https://github.com/shipmill/shipmill/compare/v0.404.0...v0.405.0
 [0.404.0]: https://github.com/shipmill/shipmill/compare/v0.403.0...v0.404.0
 [0.403.0]: https://github.com/shipmill/shipmill/compare/v0.402.0...v0.403.0
