@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.395.0] - 2026-12-24
+
+### Changed
+
+- A test now checks the claim that every reader uses the domain's one derivation (D-191) while spec 169 moves the readers: `tests/test_v2_derive_readers.py` lists each module that still derives an item's state or holder with the old rules rather than `derive` (`DERIVES_ALONE`), and each one outside `forge` and `store` that reads items through the forge without `ItemSource` (`READS_FORGE_ALONE`). Each entry names the slice or phase that removes it. A new such module fails the test, and so does an entry that no longer applies (#3429)
+
 ## [0.394.0] - 2026-12-24
 
 ### Changed
@@ -5763,7 +5769,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.394.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.395.0...HEAD
+[0.395.0]: https://github.com/shipmill/shipmill/compare/v0.394.0...v0.395.0
 [0.394.0]: https://github.com/shipmill/shipmill/compare/v0.393.0...v0.394.0
 [0.393.0]: https://github.com/shipmill/shipmill/compare/v0.392.0...v0.393.0
 [0.392.0]: https://github.com/shipmill/shipmill/compare/v0.391.0...v0.392.0
