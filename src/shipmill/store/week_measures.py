@@ -88,14 +88,28 @@ def _written(measure: Measure) -> dict[str, Any]:
 
 @dataclass(frozen=True, slots=True)
 class Kept:
-    """A cache file's window end and its report"""
+    """A cache file whose key and window hold: its measures are as written, unchecked, since an
+    earlier release wrote them in another shape and no window is served from its file"""
 
-    ended: dt.datetime
-    report: WeekReport
+    path: Path
+    window: Window
+    measures: tuple[object, ...]
+
+    def report(self) -> WeekReport:
+        """The window's report; a measure this module doesn't write is refused naming the file"""
+        whole = tuple(m for entry in self.measures if (m := _measure(entry)) is not None)
+        if len(whole) != len(self.measures):
+            raise _not_the_report(self.path)
+        return WeekReport(self.window.start, self.window.end, whole)
+
+
+def _not_the_report(path: Path) -> ShipmillError:
+    return ShipmillError(f"{path}: its report is not script metrics' JSON for its key's window", FIX)
 
 
 def read(path: Path) -> Kept:
-    """A cache file as `WeekMeasures` writes it; anything else is refused naming the file"""
+    """A cache file as a gather writes it, of this release or an earlier one; anything else is
+    refused naming the file"""
     try:
         found = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as broken:
@@ -120,11 +134,9 @@ def read(path: Path) -> Kept:
     report = found["report"]
     start, end = _moment(report.get("start")), _moment(report.get("end"))
     listed = report.get("measures")
-    measures = [_measure(m) for m in listed] if isinstance(listed, list) else [None]
-    whole = tuple(m for m in measures if m is not None)
-    if start is None or start != _moment(key["start"]) or end != ended or len(whole) != len(measures):
-        raise ShipmillError(f"{path}: its report is not script metrics' JSON for its key's window", FIX)
-    return Kept(ended, WeekReport(start, ended, whole))
+    if start is None or start != _moment(key["start"]) or end != ended or not isinstance(listed, list):
+        raise _not_the_report(path)
+    return Kept(path, Window(start, ended), tuple(listed))
 
 
 @dataclass(frozen=True, slots=True)
@@ -155,7 +167,7 @@ class WeekMeasures:
         key = self.key(window)
         path = self.folder / f"{key_name(key)}.json"
         if path.exists():
-            return read(path).report
+            return read(path).report()
         report = self.measure(window)
         kept = {
             "start": iso(report.start),
@@ -176,5 +188,5 @@ class WeekMeasures:
         if self.folder is None or not self.folder.is_dir():
             return
         for path in sorted(self.folder.glob("*.json")):
-            if read(path).ended < self.now - KEEP:
+            if read(path).window.end < self.now - KEEP:
                 path.unlink()

@@ -1559,7 +1559,7 @@ def test_s112_3_a_closed_week_is_measured_once_and_the_next_gather_reads_its_fil
     }
     canonical = json.dumps(kept["key"], sort_keys=True, separators=(",", ":"))
     assert path.name == hashlib.sha256(canonical.encode("utf-8")).hexdigest() + ".json"
-    assert week_measures.read(path).report == WeekReport(previous.start, previous.end, FULL)
+    assert week_measures.read(path).report() == WeekReport(previous.start, previous.end, FULL)
 
 
 def test_s112_4_the_key_hashes_the_files_the_measures_are_worked_out_in() -> None:
@@ -1605,6 +1605,15 @@ def test_s112_5_the_open_week_and_one_ended_under_an_hour_ago_are_always_measure
     assert len(measured.asked) == 5 and len(list(folder.glob("*.json"))) == 1
 
 
+def keep(folder: Path, key: week_measures.Key, measures: list[dict[str, Any]]) -> Path:
+    """A kept week's file, its key hashing to its name, with the measures as given"""
+    folder.mkdir(exist_ok=True)
+    path = folder / f"{week_measures.key_name(key)}.json"
+    report = {"start": key["start"], "end": key["end"], "measures": measures}
+    path.write_text(json.dumps({"key": key, "report": report}), encoding="utf-8")
+    return path
+
+
 SINCE, UNTIL = "2026-09-20T00:00:00Z", "2026-09-27T00:00:00Z"
 WELL = {"measure": "Human touch", "value": 0.1, "unit": "ratio", "text": "10%", "detail": ""}
 
@@ -1621,9 +1630,6 @@ WELL = {"measure": "Human touch", "value": 0.1, "unit": "ratio", "text": "10%", 
         pytest.param([5, 6, []], id="a report whose bounds aren't times"),
         pytest.param(["2026-09-13T00:00:00Z", SINCE, []], id="a report of another week"),
         pytest.param([SINCE, UNTIL, "none"], id="a report whose measures aren't a list"),
-        pytest.param([SINCE, UNTIL, [{**WELL, "unit": "days"}]], id="a measure in no unit"),
-        pytest.param([SINCE, UNTIL, [{**WELL, "value": "0.1"}]], id="a measure whose value is text"),
-        pytest.param([SINCE, UNTIL, [{**WELL, "p90": 1.0}]], id="a p90 with no count"),
     ],
 )
 def test_s112_6_a_malformed_cache_file_is_refused_naming_it(tmp_path: Path, content: object) -> None:
@@ -1647,6 +1653,45 @@ def test_s112_6_a_malformed_cache_file_is_refused_naming_it(tmp_path: Path, cont
     assert measured.asked == [] and path.read_text(encoding="utf-8") == text  # never silently read again
 
 
+@pytest.mark.parametrize(
+    "measure",
+    [
+        pytest.param({**WELL, "unit": "days"}, id="a measure in no unit"),
+        pytest.param({**WELL, "value": "0.1"}, id="a measure whose value is text"),
+        pytest.param({**WELL, "p90": 1.0}, id="a p90 with no count"),
+        pytest.param({k: v for k, v in WELL.items() if k != "detail"}, id="a measure with no detail"),
+    ],
+)
+def test_s112_6_a_malformed_measure_is_refused_where_its_week_is_served_alone(
+    tmp_path: Path, measure: dict[str, Any]
+) -> None:
+    folder, measured = tmp_path / "cache", Weeks([FULL])
+    week = Window(midnight(20), midnight(27))
+    reader = cached(folder, measured)
+    path = keep(folder, reader.key(week), [measure])
+    with pytest.raises(ShipmillError) as refused:
+        reader(week)
+    assert str(path) in str(refused.value) and refused.value.fix == "delete it and gather again"
+    assert measured.asked == []
+    reader.prune()
+    assert path.exists()
+
+
+def test_s112_7_a_week_an_earlier_release_kept_stops_no_gather_and_goes_after_60_days(tmp_path: Path) -> None:
+    # before 0.390.0 a measure had no `detail`, and another digest: no gather serves such a file
+    earlier = {"measure": "Human touch", "value": 0.1, "unit": "ratio", "text": "10%"}
+    folder = tmp_path / "cache"
+    before = cached(folder, Weeks([FULL]), digest="an earlier release's")
+    old = Window(NOW - dt.timedelta(days=68), NOW - dt.timedelta(days=61))
+    young = Window(NOW - dt.timedelta(days=66), NOW - dt.timedelta(days=59))
+    gone, left = (keep(folder, before.key(week), [earlier]) for week in (old, young))
+    measured = Weeks([FULL])
+    now = cached(folder, measured)
+    now.prune()
+    assert not gone.exists() and left.exists()
+    assert now(young).measures == FULL and len(measured.asked) == 1  # measured again beside it
+
+
 def test_s112_7_a_gather_prunes_weeks_ended_over_60_days_ago_and_keeps_nothing_outside_git(tmp_path: Path) -> None:
     from shipmill.store.origin_head import run_git
 
@@ -1658,7 +1703,7 @@ def test_s112_7_a_gather_prunes_weeks_ended_over_60_days_ago_and_keeps_nothing_o
     assert len(list(folder.glob("*.json"))) == 2
     cached(folder, measured).prune()
     (kept,) = folder.glob("*.json")
-    assert week_measures.read(kept).ended == young.end
+    assert week_measures.read(kept).window.end == young.end
     # outside a git checkout: no state folder, so every week is measured and nothing is written
     plain = tmp_path / "plain"
     plain.mkdir()
