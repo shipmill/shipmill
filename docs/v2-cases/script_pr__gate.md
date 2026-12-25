@@ -462,8 +462,8 @@ verdicts each keeps for five runs are the same rows, so either reads the other's
 | `tests/test_answered_question.py::test_2737_the_gate_reads_an_answered_ask_once` | `tests/test_answered_question.py::test_2737_the_gate_reads_an_answered_ask_once` |
 | `tests/test_answered_question.py::test_2737_live_leaves_out_each_withdrawn_question` | `tests/test_answered_question.py::test_2737_live_leaves_out_each_withdrawn_question` |
 | `tests/test_answered_question.py::test_2737_repeats_compares_zone_and_asks` | `tests/test_answered_question.py::test_2737_repeats_compares_zone_and_asks` |
-| `tests/test_answered_question.py::test_2737_decision_ask_refuses_a_repeat_of_an_answered_question` | `tests/test_answered_question.py::test_2737_decision_ask_refuses_a_repeat_of_an_answered_question` |
-| `tests/test_answered_question.py::test_2737_decision_ask_posts_a_question_the_gate_may_still_need` | `tests/test_answered_question.py::test_2737_decision_ask_posts_a_question_the_gate_may_still_need` |
+| `tests/test_answered_question.py::test_2737_decision_ask_refuses_a_repeat_of_an_answered_question` | `tests/test_decision_ask.py::test_2737_a_repeat_of_an_answered_question_is_refused` |
+| `tests/test_answered_question.py::test_2737_decision_ask_posts_a_question_the_gate_may_still_need` | `tests/test_decision_ask.py::test_2737_a_question_the_gate_may_still_need_is_posted` |
 | `tests/test_answered_question.py::test_3038_f9_without_the_app_an_outsiders_pasted_question_stands_for_no_earlier_ask` | `tests/test_answered_question.py::test_3038_f9_without_the_app_an_outsiders_pasted_question_stands_for_no_earlier_ask` |
 | `tests/test_relay_names_question.py::test_2625_the_gate_skips_a_relay_naming_another_comment` | `tests/test_relay_names_question.py::test_2625_the_gate_skips_a_relay_naming_another_comment` |
 | `tests/test_relay_names_question.py::test_2625_a_relay_naming_the_question_is_in_its_grammar` | `tests/test_relay_names_question.py::test_2625_a_relay_naming_the_question_is_in_its_grammar` |
