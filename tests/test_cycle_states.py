@@ -118,18 +118,18 @@ def test_s041_12_cycles_reads_only_open_issues_whose_holds_triage_reads(ts: Modu
     assert "CYCLE" in ts.ACTION
     loop = [("o", "r", 3), ("o", "r", 5), ("o", "r", 3)]
     two = [issue(3, blocked_by=("o/r#5",)), issue(5, blocked_by=("o/r#3",))]
-    assert ts.cycles(two, REPO, "Triage:", set(), None) == {3: loop, 5: loop}
+    assert ts.cycles(two, REPO, "Triage:", set(), BOT) == {3: loop, 5: loop}
     # A person's item counts as triaged from the start
     held = person()
     held["blockedBy"] = forward([node("o/r#5")])
     held["number"] = 3
-    assert ts.cycles([held, two[1]], REPO, "Triage:", set(), None) == {3: loop, 5: loop}
+    assert ts.cycles([held, two[1]], REPO, "Triage:", set(), BOT) == {3: loop, 5: loop}
     # A closed hold isn't among the open issues; an UNTRUSTED one has no links; another
     # repo's issue of the same number is no link; an issue naming itself is no loop
-    assert ts.cycles(two[:1], REPO, "Triage:", set(), None) == {}
-    assert ts.cycles(two, REPO, "Triage:", {5}, None) == {}
-    assert ts.cycles([issue(3, blocked_by=("x/y#5",)), two[1]], REPO, "Triage:", set(), None) == {}
-    assert ts.cycles([issue(3, blocked_by=("o/r#3",))], REPO, "Triage:", set(), None) == {}
+    assert ts.cycles(two[:1], REPO, "Triage:", set(), BOT) == {}
+    assert ts.cycles(two, REPO, "Triage:", {5}, BOT) == {}
+    assert ts.cycles([issue(3, blocked_by=("x/y#5",)), two[1]], REPO, "Triage:", set(), BOT) == {}
+    assert ts.cycles([issue(3, blocked_by=("o/r#3",))], REPO, "Triage:", set(), BOT) == {}
 
 
 def test_s041_12_with_trusted_only_no_loop_runs_through_an_untrusted_issue(tmp_path: Path) -> None:
@@ -202,10 +202,10 @@ def test_s041_13_an_issue_on_a_cycle_reads_its_gated_state(
 def test_s041_13_off_milestone_and_the_earlier_states_win_over_cycle(ts: ModuleType) -> None:
     loop = [("o", "r", 3), ("o", "r", 5), ("o", "r", 3)]
     item = issue(3, blocked_by=("o/r#5",))
-    verdict = ts.classify_open(item, "Triage:", "postponed", {}, None, REPO, cycle=(loop, None))
+    verdict = ts.classify_open(item, "Triage:", "postponed", {}, None, REPO, BOT, cycle=(loop, None))
     assert verdict == ("CYCLE", "cycle o/r#3 -> o/r#5 -> o/r#3 | o/r#5:open(native)")
     item["parent"] = {"number": 1, "repository": {"nameWithOwner": "o/r"}, "milestone": {"title": "v1"}}
-    verdict = ts.classify_open(item, "Triage:", "postponed", {}, None, REPO, cycle=(loop, None))
+    verdict = ts.classify_open(item, "Triage:", "postponed", {}, None, REPO, BOT, cycle=(loop, None))
     assert verdict == ("OFF_MILESTONE", "parent #1 is in milestone v1, this is in no milestone")
     # CYCLE before BLOCKED and a person's HANDOFF_DUE
     held = person()

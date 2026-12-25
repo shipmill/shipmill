@@ -129,7 +129,7 @@ def test_s092_12_a_request_handed_to_intake_keeps_reading_triaged(ts: ModuleType
     for days in (7, 8, 30, 400):
         assert read(ts, handed(ago(days)), 7) == ("TRIAGED", "")
     # an outsider's verdict (D-16) neither spares a request nor makes one
-    note = "triaged 2026-11-03, nothing since (8 d): plan, postpone, or close"
+    note = "triaged 2026-11-02, nothing since (8 d): plan, postpone, or close"
     assert read(ts, handed(ago(8), by="NONE"), 7) == ("PARKED_DUE", note)
 
 

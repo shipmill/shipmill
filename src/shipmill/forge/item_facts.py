@@ -81,6 +81,8 @@ from shipmill.domain.items.item_text import spec_for as spec_for
 from shipmill.domain.items.item_text import text_marks as text_marks
 from shipmill.domain.items.item_text import timeline_pulls as timeline_pulls
 from shipmill.domain.items.item_text import timestamp as timestamp
+from shipmill.domain.items.item_text import triage_comments as triage_comments
+from shipmill.domain.items.item_text import triage_remarks as triage_remarks
 from shipmill.domain.items.item_text import trusted as trusted
 from shipmill.domain.items.item_text import whole_thread as whole_thread
 from shipmill.domain.items.item_text import without_refused_ids as without_refused_ids

@@ -157,7 +157,7 @@ class RevisitsAhead:
 
     def start(self, issues: list[dict[str, Any]], postponed: str, bot_login: str | None, history_read: bool) -> None:
         """Start the compares the rules are likely to read: each postponed issue's whose newest
-        triage comment has a readable ``Revisit on:`` line and is older than the newest stable
+        trusted triage comment has a readable ``Revisit on:`` line and is older than the newest stable
         tag, from the newest stable tag in hand before it. An issue whose base tag needs older
         tags paged starts their first page, and its compare once that page is in hand; and in a
         checkout holding the direction (steered), a newest trusted triage comment whose line names
@@ -179,7 +179,10 @@ class RevisitsAhead:
             triaged = [
                 c
                 for c in (comments if isinstance(comments, list) else [])
-                if isinstance(dig(c, "body"), str) and verdicts.is_verdict(c["body"])
+                if isinstance(dig(c, "body"), str)
+                and verdicts.is_verdict(c["body"])
+                and isinstance(c.get("author"), (dict, type(None)))
+                and by_trusted(c, bot_login)
             ]
             newest = verdicts.read(triaged[-1]["body"], verdicts.REPO) if triaged else None
             when = moment_or_none(dig(triaged[-1], "createdAt")) if triaged else None

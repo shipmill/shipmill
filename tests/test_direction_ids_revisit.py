@@ -130,7 +130,7 @@ def test_s111_4_the_newest_trusted_verdict_is_read(ts: ModuleType) -> None:
     newer = said(verdicts.verdict("implement", serves=("G-1",)), APP, "2026-11-02T10:00:00Z")  # the --bot-login's
     assert state(ts, issue(said(verdicts.verdict("implement", serves=("G-9",))), newer)) == ("NEEDS_PR", "")
     only = issue(said(verdicts.verdict("implement", serves=("G-9",)), STRANGER))
-    assert state(ts, only) == ("NEEDS_PR", "")
+    assert state(ts, only) == ("NEW", "")
 
 
 def test_s111_4_the_direction_is_read_once_and_only_for_a_verdict_naming_an_id(ts: ModuleType) -> None:

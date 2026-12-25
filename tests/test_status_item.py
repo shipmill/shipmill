@@ -120,7 +120,8 @@ class Fake:
 
 
 def said(body: str) -> dict[str, object]:
-    return {"body": body, "createdAt": "2026-11-01T10:00:00Z"}
+    author = {"__typename": "User", "login": "amy"}
+    return {"body": body, "createdAt": "2026-11-01T10:00:00Z", "author": author, "authorAssociation": "OWNER"}
 
 
 @pytest.mark.parametrize(

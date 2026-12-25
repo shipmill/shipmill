@@ -51,6 +51,7 @@ from shipmill.domain.items.item_text import (
     loose_labels,
     refused_id,
     same_login,
+    triage_comments,
     trusted,
 )
 from shipmill.domain.items.label import Labels
@@ -108,7 +109,7 @@ def cycle_links(issue: dict[str, Any], repo: tuple[str, str], marker: str, bot_l
     """An issue's links as cycles reads them from its node: its body's reading's depends
     (item_depends) and the forge's relations; None for one neither triaged nor a person's item,
     which has none"""
-    triaged = any(verdict_marks.is_verdict(c["body"]) for c in issue["comments"]["nodes"])
+    triaged = bool(triage_comments(issue["comments"]["nodes"], bot_login))
     if not (triaged or person_item(issue)):
         return None
     return [*item_depends(issue, repo, bot_login), *native_holds(issue)]
@@ -122,11 +123,11 @@ def open_parent(issue: dict[str, Any]) -> str | None:
     return f"{parent['repository']['nameWithOwner']}#{parent['number']}"
 
 
-def triage_verdict(issue: dict[str, Any], marker: str) -> str | None:
-    """Spec 088: the verdict of the issue's newest triage comment, its verdict marker's word
-    (spec 160) when it is one of TRIAGE_VERDICTS; None otherwise, implement included"""
-    triage = [c["body"] for c in issue["comments"]["nodes"] if verdict_marks.is_verdict(c["body"])]
-    found = verdict_marks.word(triage[-1]) if triage else None
+def triage_verdict(issue: dict[str, Any], marker: str, bot_login: str | None = None) -> str | None:
+    """Spec 088: the verdict of the issue's newest triage comment by a trusted author (D-16), its
+    verdict marker's word (spec 160) when it is one of TRIAGE_VERDICTS; None otherwise, implement included"""
+    triage = triage_comments(issue["comments"]["nodes"], bot_login)
+    found = verdict_marks.word(triage[-1][1]["body"]) if triage else None
     return found if found in TRIAGE_VERDICTS else None
 
 
@@ -418,10 +419,8 @@ def kept_open_until(issue: dict[str, Any], marker: str, bot_login: str | None) -
     later verdict without it ends it and an outsider's counts for nothing"""
     if not proposal(issue):
         return None
-    newest = None
-    for c in issue["comments"]["nodes"]:
-        if verdict_marks.is_verdict(c["body"]) and by_trusted(c, bot_login):
-            newest = c
+    found = triage_comments(issue["comments"]["nodes"], bot_login)
+    newest = found[-1][1] if found else None
     verdict = None if newest is None else verdict_marks.read(newest["body"], verdict_marks.REPO)
     if newest is None or verdict is None or verdict.word != "opportunity" or verdict.kept is None:
         return None
@@ -449,13 +448,8 @@ def grouped_opportunity(issue: dict[str, Any], marker: str, bot_login: str | Non
     an outsider's triage comment names nothing"""
     if proposal(issue):
         return None
-    found = [
-        c
-        for c in issue["comments"]["nodes"]
-        if verdict_marks.is_verdict(c["body"])
-        and trusted(login(c.get("author")), str(c.get("authorAssociation") or "NONE"), bot_login)
-    ]
-    verdict = verdict_marks.read(found[-1]["body"], "/".join(repo)) if found else None
+    found = triage_comments(issue["comments"]["nodes"], bot_login)
+    verdict = verdict_marks.read(found[-1][1]["body"], "/".join(repo)) if found else None
     if verdict is None or verdict.word != "opportunity":
         return None
     own = (repo[0].lower(), repo[1].lower())

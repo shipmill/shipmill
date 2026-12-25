@@ -163,8 +163,8 @@ def test_the_cycle_fixtures_reach_a_loop_and_a_refused_issue_stays_on_it(tmp_pat
     issues, _ = CYCLES["a refused issue on the loop"]
     assert triage.readable_facts(issues[1], REPO) is None
     loop = [("o", "r", 3), ("o", "r", 5), ("o", "r", 3)]
-    assert triage.cycles_facts(issues, REPO, "Triage:", set(), sources(issues, tmp_path)[0], None) == {3: loop, 5: loop}
-    assert triage.cycles(*CYCLES["a loop of three, one waiting on it"][:1], REPO, "Triage:", set(), None).keys() == {
+    assert triage.cycles_facts(issues, REPO, "Triage:", set(), sources(issues, tmp_path)[0], BOT) == {3: loop, 5: loop}
+    assert triage.cycles(*CYCLES["a loop of three, one waiting on it"][:1], REPO, "Triage:", set(), BOT).keys() == {
         3,
         5,
         9,
