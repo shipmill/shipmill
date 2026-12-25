@@ -1,6 +1,7 @@
 """Spec 166 section 2 (S-166-2) and spec 169 section 2 (S-169-1, S-169-2, S-169-7, D-224): the
 entry point runs a moved command from `commands/` and hands any other to the old parser"""
 
+import shutil
 import subprocess
 import sys
 import tomllib
@@ -30,14 +31,15 @@ finally:
 """
 
 
-def console(*argv: str, home: Path) -> tuple[subprocess.CompletedProcess[str], set[str]]:
-    """The console script's `run` on argv in a process of its own, and the shipmill modules it loaded"""
+def console(*argv: str, home: Path, path: str = "/usr/bin:/bin") -> tuple[subprocess.CompletedProcess[str], set[str]]:
+    """The console script's `run` on argv in a process of its own, and the shipmill modules it loaded;
+    `path` is its PATH"""
     ran = subprocess.run(
         [sys.executable, "-c", CONSOLE, *argv],
         cwd=ROOT,
         capture_output=True,
         text=True,
-        env={"HOME": str(home), "PATH": "/usr/bin:/bin", "COLUMNS": "100"},
+        env={"HOME": str(home), "PATH": path, "COLUMNS": "100"},
         check=False,
     )
     said, _, loaded = ran.stderr.rpartition("\nLOADED")
@@ -76,7 +78,12 @@ def test_s169_1_a_moved_command_loads_neither_cli_nor_gate(words: Words, tmp_pat
 def test_s171_41_gh_loads_neither_cli_nor_gate_and_its_help_is_ghs(tmp_path: Path) -> None:
     """S-169-1: every word after `gh` is gh's, `--help` too, so without a gh on PATH it is refused as any other
     call is: on stderr, stdout being gh's own"""
-    ran, loaded = console("gh", "--help", home=tmp_path)
+    git = shutil.which("git")
+    assert git is not None
+    no_gh = tmp_path / "bin"  # git alone: /usr/bin may hold a gh, as a CI runner's does
+    no_gh.mkdir()
+    (no_gh / "git").symlink_to(git)
+    ran, loaded = console("gh", "--help", home=tmp_path, path=str(no_gh))
     assert (ran.returncode, ran.stdout) == (2, "")
     assert ran.stderr.startswith("shipmill: gh not found on PATH")
     assert {"shipmill.commands.gh"} == loaded & {"shipmill.commands.gh", "shipmill.cli", "shipmill.gate"}

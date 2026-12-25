@@ -371,7 +371,7 @@ def _as_app(
             picked=default,
             uvx=UVX,
         )
-        return _followed(top, app, merge_op.merge(MergeHub(app, top, gh, repo, args, here), ask))
+        return _followed(top, app, merge_op.merge(MergeHub(app, top, gh, args, here), ask))
     code, _ = gh.send(words)
     return _routed(top, app, args, default, code)
 
@@ -581,7 +581,6 @@ class MergeHub:
     app: App
     top: Path
     gh: Words
-    repo: str
     args: list[str]
     place: Place
     speaks: Speaker | None = None
@@ -648,7 +647,7 @@ class MergeHub:
         writer = None if self.speaks is None else self.speaks.person
         if writer is None or writer.login.value != person:
             raise ShipmillError(f"a merge as `@{person}` names the App's bot, but it goes out as someone else")
-        found = self.app.co_author(writer, self.app.token(self.repo), self.gh.env)
+        found = self.app.co_author(writer, self.gh.env["GH_TOKEN"], self.gh.env)  # the call's own, minted once
         if isinstance(found, Speaker):  # as the App, with autonomous mode's trailer
             self.speaks = found
             return None
