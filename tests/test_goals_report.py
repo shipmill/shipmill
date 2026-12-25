@@ -52,9 +52,11 @@ class Seen:
     """The measures' stand-in: the environment each week's reads would run with"""
 
     envs: list[dict[str, str]] = field(default_factory=list)
+    counted: list[Counted] = field(default_factory=list)
 
     def __call__(self, repo: RepoName, window: Window, counted: Counted, graphql: object) -> WeekReport:
         self.envs.append(gh_call.environ_with({}))
+        self.counted.append(counted)
         return WeekReport(window.start, window.end, ())
 
 
@@ -98,6 +100,16 @@ def test_s112_22_goals_report_takes_a_checkout_and_each_bot(tmp_path: Path) -> N
     bots = frozenset({"a[bot]", "b[bot]"})
     found = goals_report.read(RepoName(REPO), tmp_path, bots, lambda checkout, slug: PersonReads(None, None), given)
     assert found.goals is not None and found.goals.goals[0].issues == (10, 11)
+
+
+def test_3491_goals_report_counts_the_incidents_the_configs_label_names(tmp_path: Path) -> None:
+    """[operate] incident_label at origin/HEAD, and `incident` without a config"""
+    config = 'name = "demo"\nmode = "off"\n\n[operate]\nincident_label = "outage"\n'
+    for files, label in (({**SERVED, ".github/shipmill.toml": config}, "outage"), (SERVED, "incident")):
+        seen = Seen()
+        given = sources(tmp_path, measure=seen, git=FakeGit(files))
+        goals_report.read(RepoName(REPO), tmp_path, frozenset(), lambda checkout, slug: PersonReads(None, None), given)
+        assert {counted.incident_label for counted in seen.counted} == {label}
 
 
 def test_s112_17_goals_reports_reads_get_the_read_token_and_os_environ_gains_none(

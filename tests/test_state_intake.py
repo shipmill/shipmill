@@ -23,9 +23,12 @@ from shipmill.store import checkout as checkouts
 from .in_process import GhFailed, gh_answering
 from .intake_out import NOW, intake_with
 from .moved_commands import Ran, command, ran, refused_by
+from .test_goals_report import Seen
 from .test_intake_plans import plan
 from .test_intake_reads_parallel import BOT, direction
 from .test_intake_state import issue, opportunity
+from .test_retro_gather import FakeGit, product
+from .test_retro_gather import sources as gather_sources
 from .test_triage_state import first_page
 
 Execute = Callable[[list[str]], subprocess.CompletedProcess[str]]
@@ -343,6 +346,14 @@ def test_s169_26_a_report_of_no_direction_is_a_refusal(tmp_path: Path) -> None:
     """The retro's gather reads the direction at origin/HEAD: a checkout without one has no report"""
     with pytest.raises(ShipmillError), gh_call.executing(never):
         state_intake.report_of(Asked("o/r"), checkout(tmp_path, direction("G-1")))
+
+
+def test_3491_the_goals_report_counts_the_incidents_the_configs_label_names(tmp_path: Path) -> None:
+    seen = Seen()
+    config = f'{CONFIG}\n[operate]\nincident_label = "outage"\n'
+    git = FakeGit({**product("G-1: Ship"), ".github/shipmill.toml": config})
+    found = state_intake.report_of(Asked("o/r"), tmp_path, gather_sources(tmp_path, measure=seen, git=git))
+    assert set(found) == {"G-1"} and {counted.incident_label for counted in seen.counted} == {"outage"}
 
 
 def test_s169_26_the_read_uses_the_time_it_is_given(tmp_path: Path) -> None:

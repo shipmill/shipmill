@@ -51,6 +51,7 @@ from shipmill.views import View
 
 from . import questions, reviews, threads, verdicts
 from . import test_metrics as tm
+from .test_v2_imports import imports, under
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
@@ -1568,6 +1569,20 @@ def test_s112_4_the_key_hashes_the_files_the_measures_are_worked_out_in() -> Non
     )
     whole = b"".join((source / name).read_bytes() for name in retro.MEASURED_IN)
     assert retro.digest() == hashlib.sha256(whole).hexdigest()
+
+
+def test_3491_the_key_hashes_every_domain_module_the_measures_reach() -> None:
+    """A change of a rule they count by (whom to trust, what an agent wrote, which label) measures anew"""
+    source = ROOT / "src"
+    listed = {f"shipmill.{name.removesuffix('.py').replace('/', '.')}" for name in retro.MEASURED_IN}
+    reached = {
+        target
+        for name in retro.MEASURED_IN
+        for imp in imports(source / "shipmill", source / "shipmill" / name)
+        for target in (imp.target, *(f"{imp.target}.{part}" for part in imp.names))
+        if under(target, ("shipmill.domain",)) and (source / Path(*target.split("."))).with_suffix(".py").is_file()
+    }
+    assert reached <= listed
 
 
 def test_s112_4_the_key_changes_with_the_repo_bounds_arguments_and_the_codes_digest(tmp_path: Path) -> None:
