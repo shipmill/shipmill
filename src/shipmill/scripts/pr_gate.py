@@ -436,8 +436,6 @@ and no exit code.
 # keeps the guard and the shim, so a reader that loads it by its path gets this module's names
 
 import argparse
-import contextvars
-import fnmatch
 import functools
 import importlib
 import importlib.util
@@ -455,14 +453,13 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timezone
 from pathlib import Path, PurePosixPath
 from types import ModuleType
-from typing import Any, NoReturn, Self, TextIO
+from typing import Any, NoReturn, TextIO
 
 import shipmill
 from shipmill import (
     agent_marker,
     item_marks,
     item_rules,
-    land_window,
     marker_text,
     model,
     question_family,
@@ -471,76 +468,81 @@ from shipmill import (
     thread_marks,
     verdicts,
 )
+from shipmill.config import Refused
 from shipmill.domain import author as author_rules
+from shipmill.domain.gate.merge_verdict import BLOCKED as BLOCKED
+from shipmill.domain.gate.merge_verdict import (
+    DRAFT,
+    GREEN,
+    MAINTAINER_ONLY,
+    NEEDS_DECISION,
+    NOT_RED,
+    PENDING,
+    QUEUED,
+    RANK,
+    READY,
+    UNREVIEWED,
+    VERDICT_NAMES,
+    Check,
+    Gate,
+    GateError,
+    check_of,
+    key_of,
+    moment,
+    newest_checks,
+    newest_entries,
+    started_of,
+)
+from shipmill.domain.gate.merge_verdict import FAILED as FAILED
+from shipmill.domain.gate.merge_verdict import REFUSED as REFUSED
+from shipmill.domain.gate.verdict_inputs import INPUTS, Inputs, cut_off, unkeyed
 from shipmill.domain.grammar import BACKTICKED, FILES_LINE
 from shipmill.domain.measures.weekly import covered
 from shipmill.errors import ReleaseError
 from shipmill.forge import permission
+from shipmill.forge.gate_gh import (
+    EXECUTE,
+    PAUSE,
+    Execute,
+    api,
+    gh,
+    gh_json,
+    gh_run,
+    issues_of,
+    repository_of,
+    tool_run,
+)
 from shipmill.operations import Code, Next, Refusal
+from shipmill.ops.gate_reason import Reason
+from shipmill.ops.refusal import HOLD_CODES
 from shipmill.ops.spec_approval import becomes_approved
+from shipmill.plugin_pin import shipmill_cli
+from shipmill.policy.direction import edits as direction_edits
 from shipmill.question_family import is_question
-from shipmill.script_commands import SCRIPT, child
+from shipmill.script_commands import SCRIPT, child, child_failure
 from shipmill.scripts import gh_call as gh_call  # base_red.py runs gh through it too
-
-GREEN = {"SUCCESS", "NEUTRAL", "SKIPPED"}
-READY, FAILED, PENDING, BLOCKED, NEEDS_DECISION, REFUSED, MAINTAINER_ONLY, DRAFT = 0, 1, 3, 4, 5, 6, 7, 8
-UNREVIEWED = 9  # an agent's code PR no review record covers (spec 055)
-QUEUED = 10  # a held PR outside the land window or inside its spacing (spec 056)
-VERDICT_NAMES = {
-    READY: "READY",
-    FAILED: "FAILED",
-    PENDING: "PENDING",
-    QUEUED: "QUEUED",
-    BLOCKED: "BLOCKED",
-    NEEDS_DECISION: "NEEDS_DECISION",
-    REFUSED: "REFUSED",
-    MAINTAINER_ONLY: "MAINTAINER_ONLY",
-    DRAFT: "DRAFT",
-    UNREVIEWED: "UNREVIEWED",
-}
-# the worst verdict last: MAINTAINER_ONLY ranks above NEEDS_DECISION and below REFUSED (spec 030); DRAFT
-# ranks above BLOCKED and below the verdicts that ask something of the maintainer (D-52, kept by D-67);
-# QUEUED (spec 056) and UNREVIEWED (spec 055) rank between PENDING and BLOCKED, QUEUED first: it
-# only waits, an unreviewed PR waits on a review
-RANK = (READY, FAILED, PENDING, QUEUED, UNREVIEWED, BLOCKED, DRAFT, NEEDS_DECISION, MAINTAINER_ONLY, REFUSED)
+from shipmill.store.merge_base import DIRECTION, NO_BASE, Base, Bases, git, quiet
+from shipmill.store.merge_base import direction_ids as direction_ids  # revert.py and pr_open.py ask the gate's
 
 # github-issue-triage's specs.py: same-approval compares a spec PR's answered and judged heads (D-81),
 # its command run in a child in the checkout it compares in (S-148-9: no path to a script)
 SPECS_COMMAND = child(SCRIPT, "specs")
-CONFIG = ".github/shipmill.toml"
-REVERT_LEVELS = ("observe", "propose", "act")  # [autonomy] revert, observe by default (spec 079)
 HOLD_LABEL = "shipmill-hold"  # shipmill's autonomy.HOLD_LABEL
-INCIDENT_LABEL = "incident"  # the default of [operate] incident_label (#1481)
 INCIDENT_LIMIT = 1000  # the open incidents read; as many stops the gate rather than judging a partial list
 REVERT_TITLE = 'Revert "'  # GitHub's own revert pull request's title (#1481)
 HOTFIX_BRANCH = re.compile(r"hotfix/.+")  # a hotfix's base branch, whatever the config (#1481)
 RELEASE_BRANCH = re.compile(r"release/[0-9]+\.[0-9]+")  # the [lanes.hotfix] lane's branch, release/X.Y
 
-DIRECTION = "docs/product.md"
-DIRECTION_DIR = "docs/product/"
-REVIEW = "REVIEW.md"
-PROTECTED = "Protected areas"
-LIST_SECTIONS = {"Users": "U", "Goals": "G", "Non-goals": "N", "Quality bar": "Q"}
-DIRECTION_SECTIONS = ("Mission", *LIST_SECTIONS)
 PLAN_FIELDS = ("Serves", "Files", "Order", "Proof")
 QUALITY_BAR = "quality bar"
 
 _HEADING = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$")
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
-_ITEM = re.compile(r"^- ([A-Za-z]+)-([1-9][0-9]*): \S.*$")
-_MEASURE = re.compile(r"^  measure: \S.*$")  # a goal's measure line (spec 027)
-_SERVES = re.compile(r"^  serves: \S.*$")  # a component goal's serves line (spec 071)
-_MOVED = re.compile(r"^See \[([^\]]+)\]\(product/([A-Za-z0-9][A-Za-z0-9_-]*\.md)\)\.$")
-_PROTECTED_ITEM = re.compile(r"- `([^`]*)`: (\S.*)")
 _PLAN_FIELD = re.compile(r"^\s*(?:[-*]\s+)?(" + "|".join(PLAN_FIELDS) + r"):(.*)$")
 _GOAL = re.compile(r"G-[1-9][0-9]*")
 _QUALITY = re.compile(r"Q-[1-9][0-9]*")
 # `quality bar (Q-4, Q-6)` in a `Serves:` line, read before the line is split on commas (#1016)
 _QUALITY_IDS = re.compile(r"quality bar \(([^()]*)\)")
-# a check's startedAt: seconds, an optional fraction, and a zone, Z or an offset (#962)
-TIMESTAMP = re.compile(
-    r"([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(?:\.([0-9]+))?(Z|[+-][0-9]{2}:[0-9]{2})"
-)
 # a changed file's path that is a spec file, as specs.py's NAME names one, under docs/specs/ (spec 053)
 SPEC_PATH = re.compile(r"docs/specs/[0-9]{3,}-[a-z0-9]+(?:-[a-z0-9]+)*\.md")
 SPEC_BUILT = re.compile(r"\+status: built")  # a patch's added line setting a spec built, as specs.py's STATUS reads it
@@ -563,231 +565,9 @@ NOT_THE_APPS = (
     "didn't open it, so no command writes the pair; open the spec's pull request with `spec open`"
 )
 GRAPHQL_INT = 2**31 - 1  # an issue number past it is no issue, and GraphQL refuses the query
-# a base check that finished so is not red: the PR's green, and a run cancelled or gone stale (D-75)
-NOT_RED = GREEN | {"CANCELLED", "STALE"}
 # the ids an Actions or check run URL names, as a repairs= URL names the failed base run
 _ACTIONS_URL = re.compile(r"https://[^/]+/[^/]+/[^/]+/actions/runs/([0-9]+)(?:/job/([0-9]+)|/attempts/[0-9]+)?/?")
 _CHECK_RUN_URL = re.compile(r"https://[^/]+/[^/]+/[^/]+/runs/([0-9]+)/?")
-
-
-class GateError(Exception):
-    """A state the gate can't judge: it stops with exit 2 and the message"""
-
-
-class Reason(str):
-    """A reason line's text with the code --json gives it (spec 154): a str, so the line prints
-    as it always has, and the code rides beside it from where the reason is found; so does the
-    command that clears it when that isn't the code's own, "" for none (refusals)"""
-
-    code: Code
-    fix: str | None
-
-    def __new__(cls, code: Code, text: str, fix: str | None = None) -> Self:
-        made = super().__new__(cls, text)
-        made.code = code
-        made.fix = fix
-        return made
-
-
-@dataclass(frozen=True)
-class Check:
-    name: str
-    done: bool
-    conclusion: str
-    # a pending check's own word, its pending line's suffix (#1014): queued, running since HH:MM
-    # UTC, or a status context's pending; a queued check waits, it isn't stalled
-    waits: str = ""
-
-
-@dataclass(frozen=True)
-class Gate:
-    number: int
-    state: str
-    mergeable: str
-    base: str
-    head: str  # the full headRefOid it judged, the verdict line's head= for --match-head-commit (#1017)
-    checks: tuple[Check, ...]
-    refused: tuple[str, ...] = ()  # why an agent's PR is refused for its plan, or any PR for its closers (D-76)
-    asks: tuple[str, ...] = ()  # why the PR waits on the maintainer
-    never: tuple[str, ...] = ()  # the never zones: only the maintainer merges it, by hand (spec 030)
-    notices: tuple[str, ...] = ()  # the notify zones: decided without waiting, the verdict kept
-    draft: bool = False  # a person's is theirs until marked ready (D-67)
-    spec: tuple[str, ...] = ()  # why a spec PR is refused: it names no open feature issue (spec 053)
-    own: bool = False  # a draft the --bot-login authored: a gate session marks it ready (D-67, #914)
-    base_red: tuple[str, ...] = ()  # the base head's failed checks the PR doesn't repair (D-75)
-    base_repairs: tuple[str, ...] = ()  # the ones it repairs (repairs_of), for the reviewer to check
-    base_pending: tuple[str, ...] = ()  # the base head's checks rerunning after a failure, not green yet (#1310)
-    unreviewed: str = ""  # why an agent's code PR that reads READY otherwise has no review record (spec 055)
-    queued: tuple[str, ...] = ()  # why a held PR waits for the land window or its spacing (spec 056)
-    vetoes: tuple[str, ...] = ()  # the unhandled vetoes of a decision taken at notify (D-48, #1309)
-    # a text owed a reading with none bound, or a malformed marker line, on it or its issues (S-160-13)
-    unread: tuple[str, ...] = ()
-    spec_asks: tuple[str, ...] = ()  # the approved specs it changes past format: the answer lifts them (#1311)
-    revert: str = ""  # why the App's revert PR waits for a person below [autonomy] revert = "act" (spec 079)
-    incidents: tuple[str, ...] = ()  # the open incidents on the latest deploy that hold it (#1481)
-    files: tuple[str, ...] = ()  # an agent's changed files its issues don't allow, or why that can't be read (spec 085)
-    carried: str = ""  # the answer carried over a rebase that only brought main's changes (S-055-20, D-108)
-    behind: str = ""  # why an otherwise READY head lacks its base branch's current tip (#1944)
-    questions: tuple[str, ...] = ()  # the issues it names that wait on their question: only it lifts them (#1942)
-    # --park: how a MAINTAINER_ONLY PR (#2341), or a reviewed one with no checks in a repo without
-    # pull-request CI (#2712), was parked for the maintainer
-    parked: str = ""
-
-    @property
-    def verdict(self) -> int:
-        if self.state != "OPEN":
-            return BLOCKED
-        if self.draft:
-            return DRAFT
-        if self.mergeable == "CONFLICTING" or self.vetoes or self.unread:
-            return BLOCKED
-        if self.refused or self.spec:
-            return REFUSED
-        if self.never:
-            return MAINTAINER_ONLY
-        if self.asks or self.spec_asks or self.files or self.questions:
-            return NEEDS_DECISION
-        if self.base_red or any(c.done and c.conclusion not in GREEN for c in self.checks):
-            return FAILED
-        if (
-            not self.checks
-            or any(not c.done for c in self.checks)
-            or self.mergeable != "MERGEABLE"
-            or self.base_pending
-        ):
-            return PENDING
-        if self.unreviewed:
-            return UNREVIEWED
-        if self.behind or self.revert or self.incidents:  # only an otherwise READY PR carries them (#1944, spec 079)
-            return BLOCKED
-        if self.queued:  # QUEUED only takes READY's place (spec 056)
-            return QUEUED
-        return READY
-
-
-@dataclass(frozen=True)
-class Protected:
-    glob: str
-    why: str
-    file: str  # the REVIEW.md that lists it
-
-    def covers(self, path: str) -> bool:
-        """The glob from the repo's root, or, in a subdirectory's REVIEW.md, from its folder
-        too (`shipmill review protect --dir` writes it so); matching more is the safe side"""
-        folder = self.file[: -len(REVIEW)]
-        inner = path[len(folder) :] if folder and path.startswith(folder) else None
-        return matches(self.glob, path) or (inner is not None and matches(self.glob, inner))
-
-
-@dataclass(frozen=True)
-class Base:
-    """What the default branch holds: the direction's ids (None without docs/product.md),
-    every REVIEW.md, read for the files a PR changes, and whether its config has [agents]
-    (spec 030: then `shipmill decide classify` at ref names the zones)"""
-
-    ids: frozenset[str] | None
-    reviews: dict[str, str]  # REVIEW.md path -> its text
-    agents: bool = False
-    ref: str | None = None  # the ref it was read at
-    # the users [agents.roles] maintainer lists, lowercased; none: a login with admin on the repo is
-    # the maintainer (a relayed answer counts only when it names one, spec 055)
-    maintainers: frozenset[str] = frozenset()
-    window: bool = False  # the config has [land.window]: `shipmill window` reads it (spec 056)
-    revert: str = "observe"  # the config's [autonomy] revert (spec 079)
-    environments: tuple[str, ...] = ()  # the config's [environments], whose latest deploys an incident holds (#1481)
-    incident_label: str = INCIDENT_LABEL  # the config's [operate] incident_label
-    hotfix_lane: bool = False  # the config has [lanes.hotfix]: a PR into release/X.Y is a hotfix
-    config: str | None = None  # its .github/shipmill.toml, whose lanes' release workflows base_head reads (#1485)
-    fragments: str | None = None  # the config's [changelog] fragments folder (spec 013), covered by any allowance
-
-    def protected(self, files: tuple[str, ...]) -> list[Protected]:
-        wanted = {REVIEW}
-        for path in files:
-            parts = path.split("/")[:-1]
-            wanted.update("/".join(parts[: i + 1]) + "/" + REVIEW for i in range(len(parts)))
-        found: list[Protected] = []
-        for name in sorted((n for n in self.reviews if n in wanted), key=lambda n: (n.count("/"), n)):
-            found.extend(protected_areas(self.reviews[name], name))
-        return found
-
-
-def check_of(entry: dict[str, Any]) -> Check:
-    """A CheckRun (status, conclusion) or a StatusContext (state)"""
-    if "state" in entry and "status" not in entry:
-        state = str(entry["state"])
-        pending = state == "PENDING"
-        return Check(str(entry.get("context", "?")), not pending, state, "pending" if pending else "")
-    status = str(entry.get("status", ""))
-    done = status == "COMPLETED"
-    return Check(str(entry.get("name", "?")), done, str(entry.get("conclusion") or ""), "" if done else waits_of(entry))
-
-
-def waits_of(entry: dict[str, Any]) -> str:
-    """What a CheckRun not completed does, from its own status and startedAt: running since
-    its start, else its status (queued, waiting, ...) lowercased"""
-    status = str(entry.get("status", ""))
-    if status != "IN_PROGRESS":
-        return status.lower() or "pending"
-    started = started_of(entry)
-    if started is None:
-        return "running"
-    return f"running since {started.astimezone(timezone.utc).strftime('%H:%M UTC')}"  # noqa: UP017 (3.10)
-
-
-def started_of(entry: dict[str, Any]) -> datetime | None:
-    """When the entry started, as gh gives it for both shapes (a StatusContext's createdAt);
-    None when it hasn't (missing, or gh's zero time for a queued run)"""
-    raw = entry.get("startedAt")
-    if raw is None or raw == "":
-        return None
-    started = moment(raw, "a check's startedAt")
-    return None if started.year == 1 else started
-
-
-def moment(raw: object, what: str) -> datetime:
-    """A GitHub timestamp, with its zone; anything else stops the gate"""
-    found = TIMESTAMP.fullmatch(raw) if isinstance(raw, str) else None
-    if found is None:
-        raise GateError(f"{what} is not a timestamp: {raw!r}")
-    seconds, fraction, zone = found.groups()
-    # Python 3.10's fromisoformat takes neither Z nor a fraction other than 3 or 6 digits
-    micro = "." + (fraction + "000000")[:6] if fraction else ""
-    try:
-        return datetime.fromisoformat(seconds + micro + ("+00:00" if zone == "Z" else zone))
-    except ValueError as error:
-        raise GateError(f"{what} is not a timestamp: {raw!r}") from error
-
-
-def newest_checks(rollup: Iterable[dict[str, Any]]) -> tuple[Check, ...]:
-    return tuple(check_of(entry) for entry in newest_entries(rollup))
-
-
-def key_of(entry: dict[str, Any]) -> tuple[str, ...]:
-    """Which check an entry is a run of: a CheckRun's (workflowName, name), a StatusContext's context"""
-    if "state" in entry and "status" not in entry:
-        return ("status", str(entry.get("context", "?")))
-    return ("run", str(entry.get("workflowName") or ""), str(entry.get("name", "?")))
-
-
-def newest_entries(rollup: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
-    """One check per CheckRun (workflowName, name) or StatusContext context: a head checked
-    twice (a PR closed and reopened) lists both runs, and only the newest counts (#962). The
-    later start wins; without both starts the later rollup entry does, except that a run
-    not started and not done is never replaced by a started one, so a run in flight is
-    never hidden behind an older pass wherever the rollup lists it"""
-    newest: dict[tuple[str, ...], tuple[datetime | None, dict[str, Any]]] = {}
-    for entry in rollup:
-        key = key_of(entry)
-        started = started_of(entry)
-        kept = newest.get(key)
-        if kept is None or started is None:
-            newest[key] = (started, entry)
-        elif kept[0] is None:
-            if check_of(kept[1]).done:
-                newest[key] = (started, entry)
-        elif started >= kept[0]:
-            newest[key] = (started, entry)
-    return [entry for _, entry in newest.values()]
 
 
 def sections(text: str) -> list[tuple[int, str | None, list[tuple[int, str]]]]:
@@ -809,84 +589,6 @@ def sections(text: str) -> list[tuple[int, str | None, list[tuple[int, str]]]]:
                 continue
         found[-1][2].append((number, line))
     return found
-
-
-def protected_areas(text: str, file: str) -> list[Protected]:
-    """A REVIEW.md's Protected areas items, with review.py's line rule; a line that breaks
-    it stops the gate, since a glob it can't read could guard anything"""
-    found: list[Protected] = []
-    for _, heading, body in sections(text):  # a level-one heading counts too, as in review.py
-        if heading != PROTECTED:
-            continue
-        for number, line in body:
-            if not line.strip():
-                continue
-            item = _PROTECTED_ITEM.fullmatch(line)
-            if item is None or not item.group(1) or item.group(1) != item.group(1).strip():
-                raise GateError(
-                    f"{file}:{number}: a Protected areas item is one line ``- `<glob>`: <why>``; "
-                    "fix it on the default branch (`shipmill review check`)"
-                )
-            found.append(Protected(item.group(1), item.group(2).strip(), file))
-    return found
-
-
-def matches(glob: str, path: str) -> bool:
-    """fnmatch, where `*` also matches `/`, or the path sits under the glob's directory"""
-    stem = glob.rstrip("*").rstrip("/")
-    return path == glob or fnmatch.fnmatchcase(path, glob) or (bool(stem) and path.startswith(stem + "/"))
-
-
-def direction_ids(read: Callable[[str], str | None]) -> frozenset[str]:
-    """Every item id docs/product.md lists, moved sections followed; a list line that isn't
-    `- <prefix>-<n>: <text>` with its section's prefix, or a broken link, stops the gate; a
-    goal's `  measure: ...` line right under its item line (spec 027), and its `  serves: ...`
-    line right under that or its item line (spec 071), are skipped. `shipmill product check`
-    holds the full grammar"""
-    text = read(DIRECTION)
-    if text is None:
-        raise GateError(f"no {DIRECTION} on the default branch")
-    ids: set[str] = set()
-    for level, heading, body in sections(text):
-        if level < 2:  # the text before the name, and the name
-            continue
-        if heading not in DIRECTION_SECTIONS:
-            raise GateError(f"{DIRECTION}: `## {heading}` is not a direction heading; run `shipmill product check`")
-        prefix = LIST_SECTIONS.get(heading)
-        if prefix is None:
-            continue
-        lines = [(n, line.rstrip()) for n, line in body if line.strip()]
-        file, listed = DIRECTION, body
-        if len(lines) == 1 and lines[0][1].startswith("See ["):
-            moved = _MOVED.match(lines[0][1])
-            if moved is None or moved.group(1) != heading:
-                raise GateError(f"{DIRECTION}:{lines[0][0]}: a broken `See [...]` line; run `shipmill product check`")
-            file = DIRECTION_DIR + moved.group(2)
-            linked = read(file)
-            if linked is None:
-                raise GateError(f"{DIRECTION}:{lines[0][0]}: {file} doesn't exist; run `shipmill product check`")
-            parts = sections(linked)
-            heads = [(lv, h) for lv, h, _ in parts[1:]]
-            if heads != [(2, heading)] or any(line.strip() for _, line in parts[0][2]):
-                raise GateError(f"{file} holds only `## {heading}`; run `shipmill product check`")
-            listed = parts[1][2]
-        # the lines the next may be: a goal's measure line, then its serves line, read no more from
-        follows: tuple[re.Pattern[str], ...] = ()
-        for number, raw in listed:
-            line = raw.rstrip()
-            if not line.strip():
-                follows = ()
-                continue
-            tail = next((i for i, form in enumerate(follows) if form.match(line)), None)
-            if tail is not None:  # specs 027 and 071
-                follows = follows[tail + 1 :]
-                continue
-            item = _ITEM.match(line)
-            if item is None or item.group(1) != prefix:
-                raise GateError(f"{file}:{number}: not a `- {prefix}-<n>: <text>` item; run `shipmill product check`")
-            ids.add(f"{prefix}-{item.group(2)}")
-            follows = (_MEASURE, _SERVES) if prefix == "G" else ()
-    return frozenset(ids)
 
 
 def plan_fields(body: str) -> dict[str, list[str]] | str:
@@ -943,12 +645,6 @@ def plan_problems(body: str, ids: frozenset[str]) -> list[str]:
     return problems
 
 
-def direction_edits(files: Iterable[str]) -> list[str]:
-    """The files that edit the product's direction, docs/product.md or one under docs/product/,
-    which only the maintainer changes (D-34); fleet.py queue reads a spec PR's by it too"""
-    return [f for f in files if f == DIRECTION or f.startswith(DIRECTION_DIR)]
-
-
 def unfenced(text: str) -> list[str]:
     """The lines of a body outside fenced code, with sections()' fence rule"""
     found: list[str] = []
@@ -992,190 +688,6 @@ def body_reading(thread: dict[str, Any] | None, bot_login: str | None) -> model.
     return None if thread is None else readings.node_reading(thread, item_marks.HOME, bot_login)
 
 
-# What runs the gate's gh calls and its `uvx shipmill` calls (classify, window, roles, --park's edit):
-# a command and the env it runs with (None: the gate's own) to its result. main's execute sets it for
-# its run, so a test runs the gate in-process with a stand-in (#2513); unset, each runs as a process
-Execute = Callable[[list[str], "dict[str, str] | None"], "subprocess.CompletedProcess[str]"]
-EXECUTE: contextvars.ContextVar[Execute | None] = contextvars.ContextVar("pr_gate_execute", default=None)
-# the wait before a transient gh read's rerun: main's pause sets it, so a test waits for none (#3141)
-PAUSE: contextvars.ContextVar[Callable[[float], None]] = contextvars.ContextVar("pr_gate_pause", default=time.sleep)
-
-
-def gh_run(cmd: list[str], env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
-    """A gh call through gh_call.run, its rerun rules kept, by main's execute when given; its
-    ledger line names this script as its caller (S-155-2)"""
-    execute = EXECUTE.get()
-    if execute is None:
-        return gh_call.run(cmd, env=env, pause=PAUSE.get(), caller=gh_call.script_caller("pr_gate.py", env))
-    return gh_call.run(cmd, env=env, execute=lambda words: execute(words, env), pause=PAUSE.get())
-
-
-def tool_run(cmd: list[str]) -> subprocess.CompletedProcess[str]:
-    """A `uvx shipmill` call, by main's execute when given; FileNotFoundError when uvx isn't found"""
-    execute = EXECUTE.get()
-    if execute is None:
-        return subprocess.run(cmd, capture_output=True, text=True)
-    return execute(cmd, None)
-
-
-def run(cmd: list[str], what: str) -> str:
-    proc = gh_call.run(cmd)
-    if proc.returncode != 0:
-        raise GateError(f"{what} failed: {proc.stderr.strip()}")
-    return proc.stdout
-
-
-def git(checkout: str, *args: str) -> str:
-    return run(["git", "-C", checkout, *args], f"git {args[0]} in {checkout}")
-
-
-NO_BASE = Base(None, {})  # nothing to read: the gate judges CI alone, as before spec 024
-
-
-def quiet(checkout: str, *args: str) -> str | None:
-    """A git call whose failure is an answer (no such ref, not a checkout): its output or None"""
-    proc = subprocess.run(["git", "-C", checkout, *args], capture_output=True, text=True)
-    return proc.stdout.strip() if proc.returncode == 0 else None
-
-
-def same_repo(url: str, repo: str) -> bool:
-    """Whether origin's URL names -R's [HOST/]OWNER/NAME; GitHub's names ignore case"""
-    tail = re.split(r"[:/]", re.sub(r"(\.git)?/*$", "", url.lower()))[-2:]
-    return tail == repo.lower().strip("/").split("/")[-2:]
-
-
-class Bases:
-    """The default branch's REVIEW.md files and direction, read once per ref. Outside a git
-    checkout, or in a checkout of another repo than -R names, there is nothing to read"""
-
-    def __init__(self, checkout: str | None, repo: str | None, cwd: str = ".", err: TextIO | None = None) -> None:
-        """Without --checkout, cwd: the gate's own by default; err, where its note goes"""
-        self.checkout = checkout or cwd
-        self.read: dict[str, Base] = {}
-        self.inside = quiet(self.checkout, "rev-parse", "--is-inside-work-tree") == "true"
-        if not self.inside and checkout is not None:
-            raise GateError(f"--checkout {checkout} is not a git checkout")
-        if self.inside and repo:
-            url = quiet(self.checkout, "remote", "get-url", "origin") or ""
-            if not same_repo(url, repo):
-                print(
-                    f"note: {self.checkout} is not a checkout of {repo}; REVIEW.md and the direction unread",
-                    file=err or sys.stderr,
-                )
-                self.inside = False
-        self.default = (
-            quiet(self.checkout, "symbolic-ref", "--short", "refs/remotes/origin/HEAD") if self.inside else None
-        )
-
-    def base(self, base_branch: str) -> Base:
-        """origin/HEAD, or the PR's own base branch at origin when origin/HEAD isn't set"""
-        if not self.inside:
-            return NO_BASE
-        ref = self.default or f"origin/{base_branch}"
-        if ref not in self.read:
-            if quiet(self.checkout, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}") is None:
-                raise GateError(
-                    f"neither origin/HEAD nor {ref} is in {self.checkout}: run `git -C {self.checkout} fetch origin`"
-                )
-            self.read[ref] = read_base(self.checkout, ref)
-        return self.read[ref]
-
-
-def read_base(checkout: str, ref: str) -> Base:
-    names = [n for n in git(checkout, "ls-tree", "-r", "-z", "--name-only", ref).split("\0") if n]
-    tree = set(names)
-
-    def read(path: str) -> str | None:
-        return git(checkout, "show", f"{ref}:{path}") if path in tree else None
-
-    reviews = {n: git(checkout, "show", f"{ref}:{n}") for n in names if n.rsplit("/", 1)[-1] == REVIEW}
-    ids = direction_ids(read) if DIRECTION in tree else None
-    config = read(CONFIG)
-    where = f"{CONFIG} at {ref}"
-    agents = config is not None and has_agents(config, where)
-    maintainers = frozenset() if config is None else maintainer_users(config, where)
-    window = config is not None and has_land_window(config, where)
-    revert = REVERT_LEVELS[0] if config is None else revert_level(config, where)
-    environments, label, hotfix = ((), INCIDENT_LABEL, False) if config is None else operations(config, where)
-    fragments = None if config is None else fragments_folder(config, where)
-    return Base(ids, reviews, agents, ref, maintainers, window, revert, environments, label, hotfix, config, fragments)
-
-
-def fragments_folder(text: str, where: str) -> str | None:
-    """The config's [changelog] fragments folder (spec 013), whose files every pull request may add
-    (spec 085); None when it sets none, or names no folder relative to the repo's root as
-    changelog_guard.py reads one, so no file is covered by it: the safe side. On Python 3.10, without
-    tomllib, a plain string key of a plain [changelog] table is read"""
-    ws = watch_state()
-    if ws.tomllib is None:
-        folder: object = ws.toml_string(ws.toml_tables(text).get("changelog", ""), "fragments")
-    else:
-        try:
-            raw = ws.tomllib.loads(text)
-        except ws.tomllib.TOMLDecodeError as exc:
-            raise GateError(f"{where}: {exc}") from None
-        table = raw.get("changelog")
-        folder = table.get("fragments") if isinstance(table, dict) else None
-    if not isinstance(folder, str) or not folder or folder == ".":
-        return None
-    posix = PurePosixPath(folder)
-    if posix.is_absolute() or ".." in posix.parts or posix.as_posix() != folder:
-        return None
-    return folder
-
-
-def operations(text: str, where: str) -> tuple[tuple[str, ...], str, bool]:
-    """The config's [environments] names, its [operate] incident_label (read only when it has
-    environments), and whether it has [lanes.hotfix] (#1481), read as watch_state.py reads them:
-    a form it can't read stops the gate"""
-    ws = watch_state()
-    policy = Path(where)
-    try:
-        if ws.tomllib is None:
-            envs = ws.environments_310(text, policy)
-            label = ws.incident_label_310(text, policy) if envs else INCIDENT_LABEL
-            hotfix = "lanes.hotfix" in ws.toml_tables(text)
-        else:
-            try:
-                raw = ws.tomllib.loads(text)
-            except ws.tomllib.TOMLDecodeError as exc:
-                raise GateError(f"{where}: {exc}") from None
-            envs = ws.environments_toml(raw, policy)
-            label = ws.incident_label_toml(raw, policy) if envs else INCIDENT_LABEL
-            lanes = raw.get("lanes")
-            hotfix = isinstance(lanes, dict) and "hotfix" in lanes
-    except ws.Refused as refused:
-        raise GateError(str(refused).removeprefix("error: ")) from None
-    return tuple(str(e.name) for e in envs), str(label), hotfix
-
-
-def revert_level(text: str, where: str) -> str:
-    """The config's [autonomy] revert (spec 079), observe when it doesn't set it; any other
-    value than the three levels stops the gate, as shipmill's own reading refuses it. On Python
-    3.10, without tomllib, a plain string key of a plain [autonomy] table is read, and any other
-    form stops the gate rather than being misread"""
-    ws = watch_state()
-    if ws.tomllib is None:
-        try:
-            value: object = ws.autonomy_string_310(text, Path(where), "revert")
-        except ws.Refused as refused:
-            raise GateError(str(refused).removeprefix("error: ")) from None
-    else:
-        try:
-            raw = ws.tomllib.loads(text)
-        except ws.tomllib.TOMLDecodeError as exc:
-            raise GateError(f"{where}: {exc}") from None
-        table = raw.get("autonomy", {})
-        if not isinstance(table, dict):
-            raise GateError(f"{where}: autonomy is not a table")
-        value = table.get("revert")
-    if value is None:
-        return REVERT_LEVELS[0]
-    if not isinstance(value, str) or value not in REVERT_LEVELS:
-        raise GateError(f"{where}: [autonomy] revert must be one of {list(REVERT_LEVELS)}, got {value!r}")
-    return value
-
-
 def is_revert(body: str) -> bool:
     """Whether the body has a `Reverts #N` line, as retro.py reads one (spec 058), outside a fence,
     and repairs a run (repairs_of): the revert `shipmill revert open` opens (spec 079)"""
@@ -1216,7 +728,7 @@ def lands_through_incident(data: dict[str, Any], own: bool, base: Base) -> bool:
         return True
     branch = str(data["baseRefName"])
     return HOTFIX_BRANCH.fullmatch(branch) is not None or (
-        base.hotfix_lane and RELEASE_BRANCH.fullmatch(branch) is not None
+        base.settings.hotfix_lane and RELEASE_BRANCH.fullmatch(branch) is not None
     )
 
 
@@ -1260,19 +772,21 @@ class Incidents:
     def holds(self, base: Base, number: int) -> tuple[str, ...]:
         """One line for each open incident on an environment's latest deploy"""
         lines = []
-        for environment in base.environments:
+        for environment in base.settings.environments:
             unkeyed(f"{environment}'s latest deployment")  # S-159-3, read now or before
             if environment not in self.deploys:
                 self.deploys[environment] = latest_deploy(environment, number, self.repo)
             deploy = self.deploys[environment]
             if deploy is None:
                 continue
-            if base.incident_label not in self.open:
-                self.open[base.incident_label] = open_incidents(base.incident_label, number, self.repo)
+            if base.settings.incident_label not in self.open:
+                self.open[base.settings.incident_label] = open_incidents(
+                    base.settings.incident_label, number, self.repo
+                )
             lines += [
                 f"#{i.number} is open on {environment}'s latest deploy, {deploy.tag or deploy.sha[:7]}: only a"
                 " revert or a hotfix lands"
-                for i in self.open[base.incident_label]
+                for i in self.open[base.settings.incident_label]
                 if i.on(deploy)
             ]
         return tuple(lines)
@@ -1316,51 +830,6 @@ def open_incidents(label: str, number: int, repo: str | None) -> list[Incident]:
         for e in data
     ]
     return sorted(found, key=lambda i: i.number)
-
-
-def has_land_window(text: str, where: str) -> bool:
-    """Whether the config has [land.window] (spec 056); `shipmill window` checks the section
-    itself. On Python 3.10, without tomllib, a [land.window] header, a window key or dotted key
-    under [land], or a land key or dotted key at the top counts: a form it can't read runs
-    `shipmill window`, which reads it, rather than letting a held PR through"""
-    ws = watch_state()
-    if ws.tomllib is None:
-        tables = ws.toml_tables(text)
-        under = re.search(r"^\s*[\"']?window[\"']?\s*[.=]", tables.get("land", ""), re.MULTILINE)
-        top = re.search(r"^\s*[\"']?land[\"']?\s*[.=]", tables.get("", ""), re.MULTILINE)
-        headers = any(n == "land.window" or n.startswith("land.window.") for n in tables)
-        return headers or under is not None or top is not None
-    try:
-        raw = ws.tomllib.loads(text)
-    except ws.tomllib.TOMLDecodeError as exc:
-        raise GateError(f"{where}: {exc}") from None
-    land = raw.get("land")
-    return isinstance(land, dict) and "window" in land
-
-
-def maintainer_users(text: str, where: str) -> frozenset[str]:
-    """The users `[agents.roles] maintainer` lists, lowercased; a team names none here. A roles
-    table the gate can't read stops it, as every reader of the config does (S-036-2); on Python
-    3.10, without tomllib, an [agents.roles] table is not read but refused"""
-    ws = watch_state()
-    if ws.tomllib is None:
-        if any(name == "agents.roles" or name.startswith("agents.roles.") for name in ws.toml_tables(text)):
-            raise GateError(f"{where}: can't read [agents.roles] on Python 3.10: use 3.11+")
-        return frozenset()
-    try:
-        raw = ws.tomllib.loads(text)
-    except ws.tomllib.TOMLDecodeError as exc:
-        raise GateError(f"{where}: {exc}") from None
-    agents = raw.get("agents")
-    roles = agents.get("roles") if isinstance(agents, dict) else None
-    fillers = roles.get("maintainer") if isinstance(roles, dict) else None
-    if roles is not None and not isinstance(roles, dict):
-        raise GateError(f"{where}: [agents.roles] is not a table")
-    if fillers is None:
-        return frozenset()
-    if not isinstance(fillers, list) or not all(isinstance(f, str) for f in fillers):
-        raise GateError(f"{where}: [agents.roles] maintainer is not an array of logins and @org/team entries")
-    return frozenset(f.lower() for f in fillers if not f.startswith("@"))
 
 
 class Maintainers:
@@ -1444,20 +913,25 @@ class Vetoing:
         return found
 
 
-def watch_state() -> ModuleType:
-    """github-ship-watch's watch_state.py's logic, one reading of the config's [agents] and of the
-    plugin's pinned CLI for every skill script: the package's shipmill.state.watch (S-148-7),
-    loading no file"""
-    return importlib.import_module("shipmill.state.watch")
-
-
-def has_agents(text: str, where: str) -> bool:
-    """Whether the config has an [agents] table, read as watch_state.py reads it"""
-    ws = watch_state()
+def shipmill_ran(
+    checkout: str, tool: str | None, args: list[str], reads: str
+) -> tuple[list[str], subprocess.CompletedProcess[str]]:
+    """`shipmill --repo <checkout> <args>` run once, as the release the plugin pins or as --tool names it: the
+    command and what it did. reads says what the gate runs it for, where uvx isn't found"""
     try:
-        return ws.agents_table(text, Path(where)) is not None
-    except ws.Refused as refused:
+        cmd = [*shipmill_cli(tool), "--repo", checkout, *args]
+    except Refused as refused:
         raise GateError(str(refused).removeprefix("error: ")) from None
+    try:
+        return cmd, tool_run(cmd)
+    except FileNotFoundError:
+        raise GateError(f"{cmd[0]} is not on PATH: {reads}; install uv, https://docs.astral.sh/uv/") from None
+
+
+def failure_of(proc: subprocess.CompletedProcess[str]) -> str:
+    """Why a `shipmill` run failed: a v2 command's refusals, which it prints on stdout, before stderr, where
+    uvx writes its own lines"""
+    return child_failure(proc) or proc.stdout.strip()
 
 
 @dataclass(frozen=True)
@@ -1487,30 +961,19 @@ class Classifier:
         return self.found[key]
 
     def run(self, number: int, ref: str) -> tuple[Zone, ...]:
-        ws = watch_state()
-        try:
-            cli: list[str] = ws.shipmill_cli(self.tool)
-        except ws.Refused as refused:
-            raise GateError(str(refused).removeprefix("error: ")) from None
-        cmd = [*cli, "--repo", self.checkout, "decide", "classify", "--pr", str(number), "--ref", ref, "--json"]
-        try:
-            proc = tool_run(cmd)
-        except FileNotFoundError:
-            raise GateError(
-                f"{cmd[0]} is not on PATH: the gate reads the zones with `shipmill decide classify`; install uv, "
-                "https://docs.astral.sh/uv/"
-            ) from None
+        args = ["decide", "classify", "--pr", str(number), "--ref", ref, "--json"]
+        reads = "the gate reads the zones with `shipmill decide classify`"
+        cmd, proc = shipmill_ran(self.checkout, self.tool, args, reads)
         if proc.returncode != 0:
-            why = proc.stderr.strip() or proc.stdout.strip()
-            raise GateError(f"`{' '.join(cmd)}` failed for #{number}: {why}; {self.fix(cli)}")
+            raise GateError(f"`{' '.join(cmd)}` failed for #{number}: {failure_of(proc)}; {self.fix(cmd)}")
         return parse_zones(proc.stdout, number)
 
-    def fix(self, cli: list[str]) -> str:
+    def fix(self, cmd: list[str]) -> str:
         """What to do when classify fails: the shipmill --tool names, or the release the plugin pins"""
         if self.tool is not None:
             return f"check that --tool {self.tool} is a shipmill uvx can run"
         return (
-            f"{cli[-1]} is the release the plugin pins: if PyPI doesn't serve it yet, wait for its publish, "
+            f"{cmd[1]} is the release the plugin pins: if PyPI doesn't serve it yet, wait for its publish, "
             "or pass --tool <path or URL> to run another shipmill"
         )
 
@@ -1540,9 +1003,7 @@ class Window:
         PR isn't held or the window and its spacing let it through: `model.queued`, the one
         window rule (S-159-17), each line with its code"""
         seen = model.WindowNow(self.timezone, self.open, self.opens, self.next_merge)
-        return tuple(
-            Reason(land_window.HOLD_CODES[line.hold], line.text) for line in model.queued(seen, self.held(labels), now)
-        )
+        return tuple(Reason(HOLD_CODES[line.hold], line.text) for line in model.queued(seen, self.held(labels), now))
 
 
 class Windows:
@@ -1561,22 +1022,10 @@ class Windows:
         return self.found[ref]
 
     def run(self, ref: str) -> Window | None:
-        ws = watch_state()
-        try:
-            cli: list[str] = ws.shipmill_cli(self.tool)
-        except ws.Refused as refused:
-            raise GateError(str(refused).removeprefix("error: ")) from None
-        cmd = [*cli, "--repo", self.checkout, "window", "--json", "--ref", ref]
-        try:
-            proc = tool_run(cmd)
-        except FileNotFoundError:
-            raise GateError(
-                f"{cmd[0]} is not on PATH: the gate reads the land window with `shipmill window`; install uv, "
-                "https://docs.astral.sh/uv/"
-            ) from None
+        reads = "the gate reads the land window with `shipmill window`"
+        cmd, proc = shipmill_ran(self.checkout, self.tool, ["window", "--json", "--ref", ref], reads)
         if proc.returncode != 0:
-            why = proc.stderr.strip() or proc.stdout.strip()
-            raise GateError(f"`{' '.join(cmd)}` failed: {why}; every PR into {ref} waits until it reads")
+            raise GateError(f"`{' '.join(cmd)}` failed: {failure_of(proc)}; every PR into {ref} waits until it reads")
         return parse_window(proc.stdout, ref)
 
 
@@ -1789,25 +1238,10 @@ class Parker:
         self.tool = tool
         self.users: tuple[str, ...] | None = None
 
-    def cli(self) -> list[str]:
-        ws = watch_state()
-        try:
-            cli: list[str] = ws.shipmill_cli(self.tool)
-        except ws.Refused as refused:
-            raise GateError(str(refused).removeprefix("error: ")) from None
-        return cli
-
     def shipmill(self, args: list[str], what: str) -> str:
-        cmd = [*self.cli(), "--repo", self.checkout, *args]
-        try:
-            proc = tool_run(cmd)
-        except FileNotFoundError:
-            raise GateError(
-                f"{cmd[0]} is not on PATH: --park {what} with `shipmill`; install uv, https://docs.astral.sh/uv/"
-            ) from None
+        cmd, proc = shipmill_ran(self.checkout, self.tool, args, f"--park {what} with `shipmill`")
         if proc.returncode != 0:
-            why = proc.stderr.strip() or proc.stdout.strip()
-            raise GateError(f"`{' '.join(cmd)}` failed (exit {proc.returncode}): {why}")
+            raise GateError(f"`{' '.join(cmd)}` failed (exit {proc.returncode}): {failure_of(proc)}")
         return proc.stdout
 
     def maintainers(self) -> tuple[str, ...]:
@@ -1922,14 +1356,6 @@ def fetch(number: int, repo: str | None) -> dict[str, Any]:
     return data
 
 
-def gh(cmd: list[str], number: int, env: dict[str, str] | None = None) -> str:
-    """gh's output; a failure exits 1 with the message, as the gate always has"""
-    proc = gh_run(cmd, env)
-    if proc.returncode != 0:
-        sys.exit(f"pr_gate: gh failed for #{number}: {proc.stderr.strip()}")
-    return proc.stdout
-
-
 def all_files(data: dict[str, Any], number: int, repo: str | None) -> tuple[str, ...]:
     """Every file the PR changes: gh pr view lists the first 100, so past them the files API is
     read, which pages where `gh pr diff` refuses a diff over 300 files (#630). Each file is its
@@ -1940,19 +1366,6 @@ def all_files(data: dict[str, Any], number: int, repo: str | None) -> tuple[str,
         return files
     data["statuses"] = files_api(data, number, repo)
     return tuple(data["statuses"])
-
-
-def api(args: list[str], repo: str | None) -> tuple[list[str], dict[str, str] | None]:
-    """A `gh api` call and its env: gh fills {owner}/{repo} in from GH_REPO, which takes what -R
-    takes, else from the cwd's repo, as gh pr view does"""
-    cmd = ["gh", "api", *args]
-    env = None
-    if repo:
-        # the place's env, the gate's read token when base_red reads in the watch's process (S-148-12)
-        env = {**gh_call.environ(), "GH_REPO": repo}
-        host = re.fullmatch(r"([^/:]+)/[^/]+/[^/]+", repo.strip("/"))  # [HOST/]OWNER/NAME: gh api's host is its own
-        cmd[2:2] = ["--hostname", host.group(1)] if host else []
-    return cmd, env
 
 
 def files_api(data: dict[str, Any], number: int, repo: str | None) -> dict[str, str]:
@@ -1994,112 +1407,6 @@ def added_specs(data: dict[str, Any], number: int, repo: str | None) -> tuple[st
 # verdict's key holds (S-159-1); what a closing keyword names reads CLOSED_ISSUE, its updatedAt too,
 # and a pull request it names reads its state alone, without updatedAt, so nothing is kept
 SPEC_STATE = "state updatedAt"
-
-
-@dataclass
-class Inputs:
-    """S-159-1, S-159-3: what one pull request's judgment read beyond its own read, gathered as it
-    reads: each issue or pull request whose thread or state it read, with its updatedAt as read
-    (None when the read gave none, or two reads gave two), and why it read an input a key can't
-    name. One per pull request across --wait's passes, since a pass reuses an earlier one's reads"""
-
-    threads: dict[int, str | None] = field(default_factory=dict)
-    unkeyed: list[str] = field(default_factory=list)
-
-    def thread(self, number: int, node: object) -> None:
-        updated = node.get("updatedAt") if isinstance(node, dict) else None
-        found = updated if isinstance(updated, str) else None
-        if number in self.threads and self.threads[number] != found:
-            found = None  # read twice, and it moved between: no one time names what was judged
-        self.threads[number] = found
-        comments = node.get("comments") if isinstance(node, dict) else None
-        info = comments.get("pageInfo") if isinstance(comments, dict) else None
-        if isinstance(info, dict) and info.get("hasPreviousPage") is True:
-            self.unkeyed.append(f"#{number}'s thread is cut off at 100 comments")
-
-
-INPUTS: contextvars.ContextVar[Inputs | None] = contextvars.ContextVar("pr_gate_inputs", default=None)
-
-
-def unkeyed(why: str) -> None:
-    """S-159-3: the judgment in progress read an input no key names, so it records nothing"""
-    inputs = INPUTS.get()
-    if inputs is not None:
-        inputs.unkeyed.append(why)
-
-
-def read_thread(number: int, node: object) -> None:
-    """The judgment in progress read number's thread or state (S-159-1)"""
-    inputs = INPUTS.get()
-    if inputs is not None:
-        inputs.thread(number, node)
-
-
-def cut_off(number: int, thread: dict[str, Any]) -> None:
-    """S-159-3: the pull request's own thread cut off at 100 comments is an input no key names"""
-    comments = thread.get("comments")
-    info = comments.get("pageInfo") if isinstance(comments, dict) else None
-    if isinstance(info, dict) and info.get("hasPreviousPage") is True:
-        unkeyed(f"#{number}'s thread is cut off at 100 comments")
-
-
-def issues_read(numbers: list[int], wanted: str = "state", pull: str = "", on_pull: str = "") -> list[str]:
-    """`gh api`'s arguments for the GraphQL read of the numbers, each under the alias i<N>, an issue
-    with the wanted fields, and a pull request with the on_pull fields when any are named (#1321),
-    after pull (a pullRequest field of the same repository, or nothing); the github-pr-triage eval
-    cases record this read, so a change here re-records it there"""
-    as_pull = f" ... on PullRequest {{ {on_pull} }}" if on_pull else ""
-    fields = " ".join(
-        f"i{n}: issueOrPullRequest(number: {n}) {{ __typename ... on Issue {{ {wanted} }}{as_pull} }}" for n in numbers
-    )
-    query = (
-        "query($owner: String!, $repo: String!) { repository(owner: $owner, name: $repo) { nameWithOwner "
-        f"{pull + ' ' if pull else ''}{fields} }} }}"
-    )
-    return ["graphql", "-F", "owner={owner}", "-F", "repo={repo}", "-f", f"query={query}"]
-
-
-def issues_of(
-    numbers: list[int], number: int, repo: str | None, wanted: str = "state", on_pull: str = ""
-) -> tuple[str, dict[int, dict[str, Any] | None]]:
-    """The repo's owner/name and, for each number, its issue or pull request ({__typename} and, for
-    an issue, the wanted fields, for a pull request the on_pull ones), or None for a number the repo
-    lacks: one GraphQL read. A NOT_FOUND error for one of the numbers is an answer; any other
-    failure exits 1, as gh's always has"""
-    found, nodes = repository_of(numbers, number, repo, wanted, on_pull=on_pull)
-    return found["nameWithOwner"], nodes
-
-
-def repository_of(
-    numbers: list[int], number: int, repo: str | None, wanted: str = "state", pull: str = "", on_pull: str = ""
-) -> tuple[dict[str, Any], dict[int, dict[str, Any] | None]]:
-    """issues_of's read, with pull's field too: the repository object GraphQL answers and the
-    numbers' nodes"""
-    aliases = {f"i{n}": n for n in numbers}
-    cmd, env = api(issues_read(numbers, wanted, pull, on_pull), repo)
-    proc = gh_run(cmd, env)
-    try:
-        answer = json.loads(proc.stdout) if proc.stdout.strip() else None
-    except json.JSONDecodeError:
-        answer = None
-    data = answer.get("data") if isinstance(answer, dict) else None
-    found = data.get("repository") if isinstance(data, dict) else None
-    errors = (answer.get("errors") if isinstance(answer, dict) else None) or []
-    missing = all(
-        isinstance(e, dict) and e.get("type") == "NOT_FOUND" and e.get("path") in [["repository", a] for a in aliases]
-        for e in errors
-    )
-    if not isinstance(found, dict) or not isinstance(found.get("nameWithOwner"), str) or not missing:
-        sys.exit(f"pr_gate: gh failed for #{number}: {proc.stderr.strip() or proc.stdout.strip()}")
-    if proc.returncode != 0 and not errors:
-        sys.exit(f"pr_gate: gh failed for #{number}: {proc.stderr.strip()}")
-    nodes = {n: found.get(alias) for alias, n in aliases.items()}
-    for n, node in nodes.items():
-        read_thread(n, node)  # S-159-1: an issue the judgment read
-    pulled = found.get("pullRequest")
-    if isinstance(pulled, dict):
-        cut_off(number, pulled)
-    return found, nodes
 
 
 def spec_problems(
@@ -2155,7 +1462,7 @@ class BaseRead:
     read: list[dict[str, Any]]
 
 
-def base_head(branch: str, number: int, repo: str | None, config: str | None = None) -> BaseRead:
+def base_head(branch: str, number: int, repo: str | None, base: Base = NO_BASE) -> BaseRead:
     """The base branch's head commit and its checks, the newest run of each as newest_checks reads
     the PR's (#962): one read of the commit's statuses, which names the commit, then one of its
     check runs, every page, every attempt (filter=all; the default lists only the latest). Each
@@ -2169,7 +1476,7 @@ def base_head(branch: str, number: int, repo: str | None, config: str | None = N
         return gh(cmd, number, env)
 
     sha, entries = head_checks(branch, read)
-    return BaseRead(sha, not_released(entries, config, read), entries)
+    return BaseRead(sha, not_released(entries, base.release_workflows, read), entries)
 
 
 def behind(branch: str, tip: str, head: str, number: int, repo: str | None) -> str:
@@ -2229,15 +1536,6 @@ FORK_FIRST = "fork #{fork} lands first: its approved run at {sha7} holds every o
 FORK_FIELDS = FIELDS + ",labels,closingIssuesReferences"  # its judgment's read too, one per pass
 OPEN_PRS_CAP = 1000  # gh pr list --limit: a list this long may be cut, which stops the gate
 DECISION_LABEL = "needs-decision"  # a fork waiting on the maintainer holds nothing
-
-
-def gh_json(cmd: list[str], number: int, what: str, env: dict[str, str] | None = None) -> Any:
-    """gh's output read as JSON (D-218's reads); output that isn't JSON stops the gate"""
-    out = gh(cmd, number, env)
-    try:
-        return json.loads(out)
-    except json.JSONDecodeError:
-        raise GateError(f"{what} printed no JSON: {out[:200]!r}") from None
 
 
 def open_forks(branch: str, number: int, repo: str | None) -> list[int]:
@@ -2434,26 +1732,41 @@ class Judgment:
     held: tuple[str, ...] = ()
     last: datetime | None = None
     thread: dict[str, Any] | None = None
+    data: dict[str, Any] = field(default_factory=dict)
+    """The pull request's read it was judged on, and when that read began"""
+    read_at: datetime | None = None
+
+
+@dataclass(frozen=True)
+class Early:
+    """A pull request's judgment up to its review, the same whether it is judged as named or as a fork
+    beside another (D-219), so a pass makes it once (#3260); review and behind are each read once too"""
+
+    gate: Gate
+    base: Base
+    data: dict[str, Any]
+    read_at: datetime
+    own: bool = False
+    thread: dict[str, Any] | None = None
+    review: Callable[[], str] = str
+    behind: Callable[[], str] = str
 
 
 @dataclass(frozen=True)
 class PassReads:
     """What a pass reads once for every pull request it judges: each base branch's head (D-75),
-    the fork that lands first into each base and each fork's own judgment (D-218), each base's land
-    window (spec 056), and the latest deploys and open incidents (#1481)"""
+    the fork that lands first into each base (D-218), each pull request's judgment up to its review
+    (#3260), each base's land window (spec 056), and the latest deploys and open incidents (#1481)"""
 
     windows: Windows
     incidents: Incidents
     heads: dict[str, BaseRead] = field(default_factory=dict)
     firsts: dict[str, First] = field(default_factory=dict)
-    forks: dict[int, Judgment] = field(default_factory=dict)
-
-
-RELEASE_KEYS = ("dispatch", "after_publish")  # a lane's workflows shipmill dispatches for a tag
+    early: dict[tuple[int, str], Early] = field(default_factory=dict)  # by number and its read
 
 
 def not_released(
-    entries: list[dict[str, Any]], config: str | None, read: Callable[[list[str]], str]
+    entries: list[dict[str, Any]], dispatched: Callable[[], frozenset[str]], read: Callable[[list[str]], str]
 ) -> list[dict[str, Any]]:
     """The head's checks but each failed job of a lane's release workflow or an environment's
     deploy workflow dispatched (#1485, #2198): shipmill dispatches it on the branch for a tag, so
@@ -2461,7 +1774,7 @@ def not_released(
     reports its failure. A failed job's workflow run is read, once, only when the config names
     such a workflow"""
     failed = {run for e in entries if is_red(e) and (run := run_of(e)) is not None}
-    workflows = release_workflows(config, CONFIG) if config is not None and failed else frozenset()
+    workflows = dispatched() if failed else frozenset()
     if not workflows:
         return entries
     runs = {r for r in sorted(failed) if dispatched_release(read_run(r, read), workflows)}
@@ -2498,130 +1811,6 @@ def dispatched_release(run: dict[str, Any], workflows: frozenset[str]) -> bool:
     if run.get("event") != "workflow_dispatch" or not isinstance(path, str):
         return False
     return path.split("@", 1)[0] in {f".github/workflows/{w}" for w in workflows}
-
-
-def release_workflows(text: str, where: str) -> frozenset[str]:
-    """The workflow files the config's lanes name in dispatch or after_publish (#1485), and each
-    [environments.<name>] table's deploy workflow, which land dispatches on the tag too (#2198).
-    Read with tomllib on 3.11+; on 3.10, plain [lanes.<name>] tables with each key one array of
-    strings and plain [environments.<name>] tables with workflow one string, and any other form
-    stops the gate rather than being misread"""
-    ws = watch_state()
-    if ws.tomllib is None:
-        return release_workflows_310(text, where, ws) | deploy_workflows_310(text, where, ws)
-    try:
-        raw = ws.tomllib.loads(text)
-    except ws.tomllib.TOMLDecodeError as exc:
-        raise GateError(f"{where}: {exc}") from None
-    return lane_workflows(raw, where) | deploy_workflows(raw, where, ws)
-
-
-def lane_workflows(raw: dict[str, Any], where: str) -> frozenset[str]:
-    """The workflow files the parsed config's lanes name in dispatch or after_publish"""
-    lanes = raw.get("lanes", {})
-    if not isinstance(lanes, dict):
-        raise GateError(f"{where}: lanes is not a table")
-    found: set[str] = set()
-    for name, table in lanes.items():
-        if not isinstance(table, dict):
-            raise GateError(f"{where}: lanes.{name} is not a table")
-        for key in RELEASE_KEYS:
-            value = table.get(key, [])
-            if not isinstance(value, list) or not all(isinstance(w, str) for w in value):
-                raise GateError(f"{where}: lanes.{name} {key} is not an array of workflow files: {value!r}")
-            found.update(value)
-    return frozenset(found)
-
-
-def release_workflows_310(text: str, where: str, ws: ModuleType) -> frozenset[str]:
-    """release_workflows on Python 3.10, without tomllib"""
-    unreadable = GateError(f"{where}: can't read [lanes] on Python 3.10: use 3.11+ or plain [lanes.<name>] tables")
-    tables = ws.toml_tables(text)
-    if re.search(r"^\s*[\"']?lanes[\"']?\s*[.=]", tables.get("", ""), re.MULTILINE) or not ws.blank(
-        tables.get("lanes", "")
-    ):
-        raise unreadable
-    found: set[str] = set()
-    for name, body in tables.items():
-        parts = name.split(".")
-        if parts[0] != "lanes" or len(parts) == 1:
-            continue
-        if len(parts) != 2:
-            raise unreadable
-        for key in RELEASE_KEYS:
-            opened = re.search(rf"^\s*[\"']?{key}[\"']?\s*=\s*\[", body, re.MULTILINE)
-            if opened is None:
-                if re.search(rf"^\s*[\"']?{key}[\"']?\s*=", body, re.MULTILINE):
-                    raise unreadable
-                continue
-            found.update(array_strings(body[opened.end() :], unreadable))
-    return frozenset(found)
-
-
-def deploy_workflows(raw: dict[str, Any], where: str, ws: ModuleType) -> frozenset[str]:
-    """The workflow file each [environments.<name>] table of the parsed config names (#2198),
-    its tables read as watch_state.py reads them: a form it refuses stops the gate"""
-    try:
-        envs = ws.environments_toml(raw, Path(where))
-    except ws.Refused as refused:
-        raise GateError(str(refused).removeprefix("error: ")) from None
-    tables = raw.get("environments", {})
-    found: set[str] = set()
-    for env in envs:
-        value = tables[env.name].get("workflow")
-        if value is None:
-            continue
-        if not isinstance(value, str):
-            raise GateError(f"{where}: environments.{env.name} workflow is not a workflow file: {value!r}")
-        found.add(value)
-    return frozenset(found)
-
-
-def deploy_workflows_310(text: str, where: str, ws: ModuleType) -> frozenset[str]:
-    """deploy_workflows on Python 3.10, without tomllib: plain [environments.<name>] tables, as
-    watch_state.py reads them, with workflow one string"""
-    try:
-        envs = ws.environments_310(text, Path(where))
-    except ws.Refused as refused:
-        raise GateError(str(refused).removeprefix("error: ")) from None
-    tables = ws.toml_tables(text)
-    found: set[str] = set()
-    for env in envs:
-        body = tables[f"environments.{env.name}"]
-        if re.search(r"^\s*[\"']?workflow[\"']?\s*=", body, re.MULTILINE) is None:
-            continue
-        value = _PLAIN_WORKFLOW.search(body)
-        if value is None:
-            raise GateError(
-                f"{where}: can't read environments.{env.name} workflow on Python 3.10: use 3.11+ or one string"
-            )
-        found.add(value["basic"] if value["basic"] is not None else value["literal"])
-    return frozenset(found)
-
-
-# a workflow key that is one single-line string, unescaped, alone on its line but for a comment
-_PLAIN_WORKFLOW = re.compile(
-    r"^\s*[\"']?workflow[\"']?\s*=\s*(?:\"(?P<basic>[^\"\\\n]*)\"|'(?P<literal>[^'\n]*)')\s*(?:#[^\n]*)?$",
-    re.MULTILINE,
-)
-
-
-_ARRAY_TOKEN = re.compile(r"\"([^\"\\\n]*)\"|'([^'\n]*)'|(\])|#[^\n]*|[\s,]+|.")
-
-
-def array_strings(rest: str, unreadable: GateError) -> list[str]:
-    """The strings of a TOML array of plain strings, read from just past its [ to its ]: a
-    comment is skipped, quotes or a ] in it included, and anything else stops the gate"""
-    strings: list[str] = []
-    for token in _ARRAY_TOKEN.finditer(rest):
-        double, single, close = token.groups()
-        if close is not None:
-            return strings
-        if double is not None or single is not None:
-            strings.append(double if double is not None else single)
-        elif not token.group().startswith("#") and token.group().strip(" \t\r\n,"):
-            raise unreadable
-    raise unreadable
 
 
 def head_checks(branch: str, read: Callable[[list[str]], str]) -> tuple[str, list[dict[str, Any]]]:
@@ -3399,7 +2588,7 @@ def files_hold(
         return unread, None
     if all(a.paths is None for a in found):
         return (), None
-    outside = outside_of(found, changed_paths(data, number, repo), base.fragments)
+    outside = outside_of(found, changed_paths(data, number, repo), base.settings.fragments)
     return (outside.lines() if outside else ()), outside
 
 
@@ -3804,7 +2993,8 @@ def approved_edits(data: dict[str, Any], number: int, repo: str | None, checkout
     base_ref = base_of(data, checkout)
     head = str(data["headRefOid"])
     if not has_commit(checkout, head):
-        raise GateError(f"#{number}'s head {head[:7]} is not in {checkout}: run `git -C {checkout} fetch origin`")
+        fetch = f"git -C {checkout} fetch origin refs/pull/{number}/head"  # a fork's head is on no branch (#3260)
+        raise GateError(f"#{number}'s head {head[:7]} is not in {checkout}: run `{fetch}`")
     merge_base = git(checkout, "merge-base", base_ref, head).strip()
     for spec in approved:
         cmd = [*SPECS_COMMAND, "same-approval", "--base", base_ref, spec, merge_base, head]
@@ -5131,10 +4321,9 @@ def rules_of(tool: str | None) -> tuple[str, ...] | None:
         version = importlib.metadata.version("shipmill")
     except importlib.metadata.PackageNotFoundError:
         return None
-    ws = watch_state()
     try:
-        cli: list[str] = ws.shipmill_cli(key_tool(tool))
-    except ws.Refused, OSError, ValueError:
+        cli = shipmill_cli(key_tool(tool))
+    except Refused, OSError, ValueError:
         return None
     return (f"shipmill {version}", " ".join(cli))
 
@@ -5470,16 +4659,12 @@ def judge_all(
         if args.wait:
             probe.moved(args.prs)  # the ETags the first poll compares with, read before the first judgment
 
-        def judged_pr(
-            number: int, data: dict[str, Any], read_at: datetime, reads: PassReads, fork_step: bool = True
-        ) -> Judgment:
-            """Pull request number's judgment in a pass, data its read; fork_step False is a fork's own
-            judgment, which D-218's step reads (D-219): it takes no fork-first step (no recursion), runs the
-            READY-only steps on checks still running too (lands_itself), and stops before the window"""
+        def early(number: int, data: dict[str, Any], read_at: datetime, reads: PassReads) -> Early:
+            """Pull request number's judgment up to its review, on data, its read"""
             base = bases.base(str(data["baseRefName"]))
             own = args.bot_login is not None and author_of(data.get("author") or {}) == args.bot_login
             if data["isDraft"]:  # neither its files nor its zones are read (D-67)
-                return Judgment(judge(data, number, base, own), base)
+                return Early(judge(data, number, base, own), base, data, read_at)
             if base.ids is not None or base.reviews:
                 data["files"] = all_files(data, number, args.repo)
             # the agent marker on a line of its own makes it an agent's, whoever opened it (spec 055, D-62)
@@ -5505,7 +4690,7 @@ def judge_all(
                     closings[closing] = tuple(closing_problems(data, number, args.repo, pulled, args.bot_login))
                 data["closes"] = closings[closing]
             zones = None
-            if base.agents and base.ref is not None:
+            if base.settings.agents and base.ref is not None:
                 zones = classifier.zones(number, base.ref, str(data["headRefOid"]))
             judged = judge(data, number, base, agent, zones, spec)
             if data["state"] == "OPEN" and bases.inside:  # D-81, #1311
@@ -5514,9 +4699,9 @@ def judge_all(
                     edits[edit] = tuple(approved_edits(data, number, args.repo, bases.checkout))
                 judged = replace(judged, spec_asks=edits[edit])
             outside: Outside | None = None  # the files its issues don't allow, by path (spec 085)
-            if base.maintainers not in maintainers:  # one per base read: its permission reads too
-                maintainers[base.maintainers] = Maintainers(base.maintainers, args.repo)
-            who = maintainers[base.maintainers]
+            if base.settings.maintainers not in maintainers:  # one per base read: its permission reads too
+                maintainers[base.settings.maintainers] = Maintainers(base.settings.maintainers, args.repo)
+            who = maintainers[base.settings.maintainers]
             if data["state"] == "OPEN":  # an unhandled veto of a notify decision blocks it (D-48, #1309)
                 thread, issues = read_threads()
                 if not args.no_cache and bases.inside:
@@ -5613,15 +4798,41 @@ def judge_all(
             if data["state"] == "OPEN":
                 branch = str(data["baseRefName"])
                 if branch not in reads.heads:
-                    reads.heads[branch] = base_head(branch, number, args.repo, base.config)
+                    reads.heads[branch] = base_head(branch, number, args.repo, base)
                 named = repairs_of(str(data.get("body") or ""), body_reading(thread, args.bot_login))
                 red, repairs, rerun = base_failures(branch, reads.heads[branch].sha, reads.heads[branch].entries, named)
                 judged = replace(judged, base_red=red, base_repairs=repairs, base_pending=rerun)
-            # a review of the merging head (spec 055), before the window: QUEUED only takes READY's place
-            if ready(judged, fork_step) and agent and not docs_only(data, number, args.repo):
+
+            def review() -> str:
+                if not agent or docs_only(data, number, args.repo):
+                    return ""
                 at_head = (number, str(data["headRefOid"]))
                 commits = commits_once(pushed, at_head, functools.partial(pull_commits, number, args.repo))
-                why = unreviewed(data, number, args.repo, args.bot_login, bases.checkout, bases.inside, commits)
+                return unreviewed(data, number, args.repo, args.bot_login, bases.checkout, bases.inside, commits)
+
+            def lacks() -> str:
+                branch = str(data["baseRefName"])
+                return behind(branch, reads.heads[branch].sha, judged.head, number, args.repo)
+
+            once = functools.cache
+            return Early(judged, base, data, read_at, own, thread, once(review), once(lacks))
+
+        def judged_pr(
+            number: int, data: dict[str, Any], read_at: datetime, reads: PassReads, fork_step: bool = True
+        ) -> Judgment:
+            """Pull request number's judgment in a pass, data its read; fork_step False is a fork's own
+            judgment, which D-218's step reads (D-219): it takes no fork-first step (no recursion) and runs
+            the READY-only steps on checks still running too (lands_itself)"""
+            read = (number, json.dumps({name: data.get(name) for name in FIELDS.split(",")}, sort_keys=True))
+            if read not in reads.early:
+                reads.early[read] = early(number, data, read_at, reads)
+            first_part = reads.early[read]
+            judged, base, data = first_part.gate, first_part.base, first_part.data
+            made = functools.partial(Judgment, thread=first_part.thread, data=data, read_at=first_part.read_at)
+            if data["isDraft"]:
+                return made(judged, base)
+            # a review of the merging head (spec 055), before the window: QUEUED only takes READY's place
+            if ready(judged, fork_step) and (why := first_part.review()):
                 judged = replace(judged, unreviewed=why)
             # a fork's approved PR lands first, so no other landing or branch update moves its
             # base under it (D-218, #3166): before the behind check, so a held PR asks no update
@@ -5639,41 +4850,40 @@ def judge_all(
             # a head without its base branch's current tip is rebased first, so two PRs green on
             # stale bases never land together (#1944); the tip is the one the base checks read
             if ready(judged, fork_step):
-                branch = str(data["baseRefName"])
-                tip = reads.heads[branch].sha
-                judged = replace(judged, behind=behind(branch, tip, judged.head, number, args.repo))
+                judged = replace(judged, behind=first_part.behind())
             # the App's revert waits for a person below [autonomy] revert = "act" (spec 079)
-            if ready(judged, fork_step) and own and is_revert(str(data.get("body") or "")):
-                judged = replace(judged, revert=revert_hold(base.revert, number, args.repo))
+            if ready(judged, fork_step) and first_part.own and is_revert(str(data.get("body") or "")):
+                judged = replace(judged, revert=revert_hold(base.settings.revert, number, args.repo))
             # an open incident on the latest deploy holds all but a revert or a hotfix (#1481)
-            if ready(judged, fork_step) and base.environments and not lands_through_incident(data, own, base):
+            if (
+                ready(judged, fork_step)
+                and base.settings.environments
+                and not lands_through_incident(data, first_part.own, base)
+            ):
                 judged = replace(judged, incidents=reads.incidents.holds(base, number))
-            if not fork_step:  # D-218: a fork's own judgment needs nothing past here
-                return Judgment(judged, base, judged, thread=thread)
             # S-159-8: the verdict before the window's step is the one kept, with its held labels
             # and the window's last held merge: a reader applies the window on read
             before, last = judged, None
             held: tuple[str, ...] = ()
             # one window per repo, for PRs into the branch its config was read from (spec 056)
-            if data["state"] == "OPEN" and base.window and base.ref == f"origin/{data['baseRefName']}":
+            if data["state"] == "OPEN" and base.settings.window and base.ref == f"origin/{data['baseRefName']}":
                 window = reads.windows.window(base.ref)  # read for every PR there: a failure stops them all
-                if window is not None and judged.verdict == READY:
+                # a fork the window holds can't land first, so it holds nobody (#3260)
+                if window is not None and ready(judged, fork_step):
                     now = datetime.now(timezone.utc)  # noqa: UP017 (3.10)
                     labels = labels_of(number, args.repo)
                     held, last = window.held(labels), window.last_held_merge
                     judged = replace(judged, queued=window.queued(labels, now))
-            return Judgment(judged, base, before, held, last, thread)
+            return made(judged, base, before, held, last)
 
         def own_judgment(reads: PassReads, fork: int, data: dict[str, Any]) -> Judgment:
-            """A fork's own judgment without the fork-first step, once a pass (D-219), data its read:
-            its reads go to no key's inputs, since a judgment beside an open fork keeps nothing"""
-            if fork not in reads.forks:
-                token = INPUTS.set(Inputs())
-                try:
-                    reads.forks[fork] = judged_pr(fork, data, datetime.now(UTC), reads, fork_step=False)
-                finally:
-                    INPUTS.reset(token)
-            return reads.forks[fork]
+            """A fork's own judgment without the fork-first step (D-219), data its read: what it reads
+            goes to the fork's own inputs, which name them when the fork is judged as named too (#3260)"""
+            token = INPUTS.set(inputs_of.setdefault(fork, Inputs()))
+            try:
+                return judged_pr(fork, data, datetime.now(UTC), reads, fork_step=False)
+            finally:
+                INPUTS.reset(token)
 
         while True:
             gates = []
@@ -5686,8 +4896,8 @@ def judge_all(
                 kept.pop(number, None)  # S-159-6: only this pass's judgment is kept
                 inputs = inputs_of.setdefault(number, Inputs())
                 INPUTS.set(inputs)  # what this judgment reads goes to its inputs (S-159-1)
-                data = fetch(number, args.repo)
-                found = judged_pr(number, data, read_at, reads)
+                found = judged_pr(number, fetch(number, args.repo), read_at, reads)
+                data, read_at = found.data, found.read_at or read_at  # the fork's read when judged so before
                 gates.append(found.gate)
                 if found.before is None:  # a draft: nothing kept (D-67)
                     continue

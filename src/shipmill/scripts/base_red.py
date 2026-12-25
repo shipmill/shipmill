@@ -70,9 +70,13 @@ from datetime import datetime
 from typing import Any, cast
 
 from shipmill import pool_marks
+from shipmill.domain.gate.merge_verdict import GREEN as PASSED
+from shipmill.domain.gate.merge_verdict import NOT_RED, GateError, check_of, moment, newest_entries
+from shipmill.forge.gate_gh import api
 
 # pr_gate.py, whose reading of the base this shares (D-75, #1310)
 from shipmill.scripts import pr_gate as gate
+from shipmill.store.merge_base import CONFIG, release_workflows
 
 DEFAULT_LIMIT = 30
 TAGS_READ = 100  # the newest tags by their commit's date a candidate is checked against
@@ -122,7 +126,7 @@ class GitHub:
         self.started: dict[tuple[str, ...], Future[subprocess.CompletedProcess[str]]] = {}
 
     def run(self, args: list[str]) -> subprocess.CompletedProcess[str]:
-        cmd, env = gate.api(args, self.repo)
+        cmd, env = api(args, self.repo)
         proc: subprocess.CompletedProcess[str] = gate.gh_call.run(cmd, env=env)  # pr_gate's gh_call (#2117)
         return proc
 
@@ -310,7 +314,7 @@ def start_failed_checks(gh: GitHub, entries: list[dict[str, Any]]) -> None:
 
 def failed_check(gh: GitHub, entry: dict[str, Any]) -> Failed:
     """A failed check of the head, with its run's attempt and workflow for an Actions job"""
-    check = gate.check_of(entry)
+    check = check_of(entry)
     if "status" not in entry:  # a commit status
         return Failed(check.name, str((entry.get("urls") or [""])[0]), entry, status=True)
     run = actions_run(entry)
@@ -336,7 +340,7 @@ def not_released(gh: GitHub, sha: str, failed: list[Failed]) -> list[Failed]:
     text = config_at(gh, sha)
     if text is None:
         return failed
-    workflows = gate.release_workflows(text, f"{gate.CONFIG} at {sha[:7]}")
+    workflows = release_workflows(text, f"{CONFIG} at {sha[:7]}")
     return [f for f in failed if not gate.dispatched_release(f.run, workflows)]
 
 
@@ -348,8 +352,8 @@ def config_at(gh: GitHub, sha: str) -> str | None:
         raise BaseRedError(f"the .github folder of {sha[:7]} is not a list: {str(listed)[:200]}")
     if not any(isinstance(i, dict) and i.get("name") == "shipmill.toml" and i.get("type") == "file" for i in listed):
         return None
-    what = f"{gate.CONFIG} at {sha[:7]}"
-    data = gh.json([f"repos/{{owner}}/{{repo}}/contents/{gate.CONFIG}?ref={sha}"])
+    what = f"{CONFIG} at {sha[:7]}"
+    data = gh.json([f"repos/{{owner}}/{{repo}}/contents/{CONFIG}?ref={sha}"])
     if str_of(data, "encoding", what) != "base64":
         raise BaseRedError(f"{what} is not base64: {str(data)[:200]}")
     try:
@@ -404,8 +408,8 @@ class History:
         committer = inner.get("committer") if isinstance(inner, dict) else None
         raw = committer.get("date") if isinstance(committer, dict) else None
         try:
-            return gate.moment(raw, f"commit {sha[:7]}'s date")
-        except gate.GateError as exc:
+            return moment(raw, f"commit {sha[:7]}'s date")
+        except GateError as exc:
             raise BaseRedError(str(exc)) from None
 
 
@@ -462,13 +466,13 @@ def verdict_of(entries: list[dict[str, Any]]) -> str | None:
     if not entries:
         return None
     try:
-        [newest] = gate.newest_entries([{**e, "workflowName": "one check"} for e in entries])
-    except gate.GateError as exc:
+        [newest] = newest_entries([{**e, "workflowName": "one check"} for e in entries])
+    except GateError as exc:
         raise BaseRedError(str(exc)) from None
-    check = gate.check_of(newest)
-    if not check.done or check.conclusion in gate.NOT_RED - gate.GREEN:
+    check = check_of(newest)
+    if not check.done or check.conclusion in NOT_RED - PASSED:
         return None
-    return GREEN if check.conclusion in gate.GREEN else RED
+    return GREEN if check.conclusion in PASSED else RED
 
 
 def walk(gh: GitHub, history: History, failed: Failed, branch: str) -> tuple[list[tuple[int, Verdict]], bool]:
@@ -547,8 +551,8 @@ class Tags:
                     continue
                 name = str_of(node, "name", "a tag")
                 try:
-                    when = gate.moment(target.get("committedDate"), f"tag {name}'s commit date")
-                except gate.GateError as exc:
+                    when = moment(target.get("committedDate"), f"tag {name}'s commit date")
+                except GateError as exc:
                     raise BaseRedError(str(exc)) from None
                 found.append((name, str_of(target, "oid", f"tag {name}"), when))
             self.read = found
@@ -630,16 +634,16 @@ def read(gh: GitHub, branch: str | None, bot: str | None, limit: int) -> Reading
         branch = str_of(gh.json(["repos/{owner}/{repo}"]), "default_branch", gh.repo)
     try:
         sha, entries = gate.head_checks(branch, gh.text)
-    except gate.GateError as exc:
+    except GateError as exc:
         raise BaseRedError(str(exc)) from None
     except json.JSONDecodeError as exc:
         raise BaseRedError(f"the checks of {branch}'s head are not JSON: {exc}") from None
-    red = [e for e in entries if gate.check_of(e).done and gate.check_of(e).conclusion not in gate.NOT_RED]
+    red = [e for e in entries if check_of(e).done and check_of(e).conclusion not in NOT_RED]
     start_failed_checks(gh, red)
     failed = not_released(gh, sha, [failed_check(gh, e) for e in red])
     reading = Reading("GREEN", branch, sha, failed)
     if not failed:
-        reading.pending = [(gate.check_of(e).name, rerunning_url(e)) for e in entries if e.get("rerunning")]
+        reading.pending = [(check_of(e).name, rerunning_url(e)) for e in entries if e.get("rerunning")]
         reading.state = "PENDING" if reading.pending else "GREEN"
     else:
         reading.rerun = sorted({f.url for f in failed if f.attempt == 1})
@@ -704,7 +708,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--branch names a branch")
     try:
         reading = read(GitHub(args.repo), args.branch, args.bot_login, args.limit)
-    except (BaseRedError, gate.GateError) as exc:
+    except (BaseRedError, GateError) as exc:
         print(f"base_red: {exc}", file=sys.stderr)
         return 2
     sys.stdout.write(json.dumps(reading.record(), indent=2) + "\n" if args.json else reading.text())

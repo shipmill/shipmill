@@ -28,8 +28,8 @@ from shipmill.label_registry import (
     Writer,
     WriterKind,
 )
-from shipmill.land_window import LandWindow
 from shipmill.model import LabelName, Labels
+from shipmill.policy.land_window import LandWindow
 from shipmill.status import Pull, read_pulls
 
 from . import source_tree

@@ -40,7 +40,10 @@ SESSION = "0b9e6a52-3c1f-4d8e-9a7b-2f5c8d1e4a60"
 GATE = SessionId(SESSION)  # the id the gate put in SHIPMILL_SESSION
 IN_GATE = SessionFlag(None, gate=GATE)
 URL = f"https://github.com/{REPO}/pull/{PULL}"
-PRODUCT = "# Demo\n\n## Goals\n\n- G-1: one\n- G-2: two\n\n## Quality bar\n\n- Q-1: fail fast\n"
+PRODUCT = (
+    "# Demo\n\n## Mission\n\nOne.\n\n## Users\n\n- U-1: a user\n\n## Goals\n\n- G-1: one\n- G-2: two\n\n"
+    "## Non-goals\n\n## Quality bar\n\n- Q-1: fail fast\n"
+)
 A_BODY = "Adds more.\n\n## Plan\n\n- Serves: G-2\n- Files: `a.txt`\n- Order: one\n- Proof: tests\n\nFixes #5\n"
 B_BODY = "Changes b.\n\n## Plan\n\n- Serves: quality bar (Q-1)\n- Files: `b.txt`\n- Order: one\n- Proof: tests\n"
 

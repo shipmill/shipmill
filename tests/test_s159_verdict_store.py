@@ -12,22 +12,29 @@ import subprocess
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
-from shipmill import item_cache, item_list, land_window, merge_gate, model, verdict_row
+from shipmill import item_cache, item_list, merge_gate, model, verdict_row
+from shipmill.commands import window as window_command
 from shipmill.commands.items_show import verdict_inputs
 from shipmill.config import Table, loads
 from shipmill.errors import ReleaseError
 from shipmill.item_cache import Cache
 from shipmill.model import BaseHead, GateRecord, ItemRef, Rollup, StoredRefusal, StoredVerdict, VerdictKey
 from shipmill.ops import item_answer
+from shipmill.policy.land_window import read as read_window
+from shipmill.policy.merge_base import BaseSettings
+from shipmill.present import json_of
 
 from . import item_commands, source_tree
 from . import test_pr_gate as pg
 from .conftest import Repo
 from .test_app import REPO as APP_REPO
+from .test_land_window import FakeGraphql
+from .test_land_window import pr as merged_pull
 from .test_s158_item_cache import GIT_ENV, LOCAL, T0, Clock, Forge, pull
 from .test_s158_items_show import NOW, S149_3, Store
 
@@ -111,6 +118,7 @@ def run(
     threads: dict[int, dict[str, Any]] | None = None,
     issues: dict[int, dict[str, Any]] | None = None,
     base_runs: list[dict[str, Any]] | None = None,
+    opened: tuple[dict[str, Any], ...] = (),
 ) -> subprocess.CompletedProcess[str]:
     """pr_gate.py in process, as test_pr_gate's run_gate runs it, with store as its verdict store
     (None: its own, which a source checkout, as the tests run from, never opens)"""
@@ -132,6 +140,7 @@ def run(
         "incidents": {},
         "behind": {},
         "gained": {},
+        "open": list(opened),
     }
     fakes = tmp_path / "fakes"
     fakes.mkdir(exist_ok=True)
@@ -149,6 +158,20 @@ def run(
     with pg.environ(env):
         code = gate.main(argv, execute=execute, cwd=str(cwd), out=out, err=err, store=store)
     return subprocess.CompletedProcess(argv, code, out.getvalue(), err.getvalue())
+
+
+def test_3260_a_fork_judged_beside_another_keeps_the_inputs_it_keeps_alone(tmp_path: Path) -> None:
+    """Fork #5, refused for its title closing #13, which has a check: its kept verdict names #13 whether
+    #5 is judged alone or first as the fork beside #7, whose judgment reads it"""
+    fork = {**person(), "title": "fixes #13", "closingIssuesReferences": [], "labels": []}
+    issues = {13: {**pg.CHECKED, "updatedAt": UPDATED}}
+    alone, beside = Kept(), Kept()
+    run(tmp_path / "alone", None, {5: fork}, store=alone, issues=issues)
+    proc = run(tmp_path / "beside", None, {7: person(), 5: fork}, store=beside, issues=issues, opened=(pg.listed(5),))
+    pull = ItemRef(REPO, 5)
+    assert proc.returncode == gate.REFUSED, proc.stdout + proc.stderr
+    assert [str(ref) for ref in alone.threads(pull)] == ["demo/app#13"]
+    assert beside.rows[pull][0] == alone.rows[pull][0]
 
 
 # what a judgment read of the head's and the base's checks, agreeing with keyed()'s rollups
@@ -275,7 +298,7 @@ def judging(answers: dict[str, str]) -> Iterator[Any]:
 S159_3_READS: dict[str, tuple[dict[str, str], Callable[[], object]]] = {
     "a deployment": (
         {"deployments": "[]"},
-        lambda: gate.Incidents(REPO).holds(gate.Base(None, {}, environments=("production",)), 7),
+        lambda: gate.Incidents(REPO).holds(gate.Base(settings=BaseSettings(environments=("production",))), 7),
     ),
     "a collaborator's permission": (
         {"permission": json.dumps({"permission": "admin"})},
@@ -520,14 +543,16 @@ def test_s159_8_a_held_pr_is_stored_ready_and_pr_gate_still_prints_queued(tmp_pa
     ],
 )
 def test_s159_8_a_reader_applies_the_window_with_its_own_clock(now: dt.datetime, word: str) -> None:
-    window = land_window.read(Table(loads(SPACED_WINDOW, "cfg"), "cfg"))
+    window = read_window(Table(loads(SPACED_WINDOW, "cfg"), "cfg"))
     assert window is not None
     last = MONDAY.replace(minute=0) - dt.timedelta(minutes=10) if now == MONDAY else SUNDAY - dt.timedelta(days=3)
     stored = verdict(held=("rollout:high",), last_held_merge=last)
     shown = item_answer.applied(stored, window, now)
     assert shown.word == word
     # what pr_gate.py prints at now, from `shipmill window --json` at now
-    printed = gate.parse_window(json.dumps(land_window.record(window, now, last)), "origin/main")
+    settings: Any = SimpleNamespace(land_window=window)
+    merges = FakeGraphql({"rollout:high": [merged_pull(last.isoformat())]})
+    printed = gate.parse_window(json.dumps(json_of(window_command.read(settings, merges, now))), "origin/main")
     assert printed is not None
     expected = [f"  queued: {line}" for line in printed.queued(stored.held, now)]
     assert list(shown.lines[1:]) == expected

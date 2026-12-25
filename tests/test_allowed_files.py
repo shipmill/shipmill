@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 
 from shipmill import question_family
+from shipmill.policy import merge_base
 
 from . import items
 from .conftest import Repo
@@ -260,7 +261,7 @@ def test_s085_3_the_fragments_folder_is_the_base_configs_not_the_prs(tmp_path: P
 
 @pytest.mark.parametrize("folder", ['"/abs"', '"../up"', '"."', '"changelog.d/"', "1"])
 def test_s085_3_a_fragments_value_that_names_no_folder_covers_nothing(folder: str) -> None:
-    assert gate.fragments_folder(f"[changelog]\nfragments = {folder}\n", "cfg") is None
+    assert merge_base.read(f"[changelog]\nfragments = {folder}\n", "cfg").fragments is None
 
 
 # S-085-5

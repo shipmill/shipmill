@@ -168,12 +168,13 @@ def test_s148_13_the_rule_is_recorded_in_two_places_and_the_310_rule_holds_the_s
 
 def test_s148_12_base_reds_gh_calls_in_an_in_process_read_get_the_reads_env() -> None:
     """Tier 2's base_red reads run in the watch's process (in_process_read), their gh calls
-    through pr_gate.api, which builds their env: the place's, the tick's read token"""
-    from shipmill.scripts import gh_call, pr_gate  # noqa: PLC0415 - the module under test
+    through gate_gh.api, which builds their env: the place's, the tick's read token"""
+    from shipmill.forge import gate_gh  # noqa: PLC0415 - the module under test
+    from shipmill.scripts import gh_call  # noqa: PLC0415 - the module under test
 
     with gh_call.environment({"GH_TOKEN": "read-token", "PATH": "/read/path"}):
-        _, env = pr_gate.api(["repos/{owner}/{repo}"], "o/r")
+        _, env = gate_gh.api(["repos/{owner}/{repo}"], "o/r")
     assert env is not None
     assert (env.get("GH_TOKEN"), env["PATH"], env["GH_REPO"]) == ("read-token", "/read/path", "o/r")
-    _, own = pr_gate.api(["repos/{owner}/{repo}"], "o/r")
+    _, own = gate_gh.api(["repos/{owner}/{repo}"], "o/r")
     assert own is not None and own.get("GH_TOKEN") == os.environ.get("GH_TOKEN")

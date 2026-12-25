@@ -15,6 +15,7 @@ import pytest
 from shipmill import UVX, item_marks
 from shipmill.agent_marker import marked
 from shipmill.cli import main
+from shipmill.domain.gate import merge_verdict
 from shipmill.errors import ReleaseError
 from shipmill.model import Kind
 from shipmill.scripts import pr_gate
@@ -148,7 +149,7 @@ def test_3441_the_fix_the_gate_prints_lands_the_approved_pull_request_on_the_sam
 ) -> None:
     work = checkout(tmp_path, {"docs/product.md": DIRECTION, ".github/shipmill.toml": AGENTS})
     before = gate(tmp_path, work, OLD_BODY, "--json")
-    assert before.returncode == pr_gate.REFUSED, before.stdout + before.stderr
+    assert before.returncode == merge_verdict.REFUSED, before.stdout + before.stderr
     found = json.loads(before.stdout)["prs"][0]["refusals"]
     [refusal] = [one for one in found if one["code"] == "SPEC_NO_ISSUE"]
     assert refusal["fix"] == f"{UVX} spec adopt 7"
@@ -164,7 +165,7 @@ def test_3441_the_fix_the_gate_prints_lands_the_approved_pull_request_on_the_sam
 
     # the same head and the same thread: the answer given before the edit still accepts it
     after = gate(tmp_path, work, body)
-    assert after.returncode == pr_gate.READY, after.stdout + after.stderr
+    assert after.returncode == merge_verdict.READY, after.stdout + after.stderr
 
 
 @pytest.mark.parametrize(

@@ -3,11 +3,12 @@
 import re
 import tomllib
 from dataclasses import dataclass, replace
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Any
 
 import pytest
 
+from shipmill.domain.gate.protected import REVIEW, protected_areas
 from shipmill.domain.gate.pull_change import RepoPath
 from shipmill.ops.change_zones import Classification
 from shipmill.ops.classify import classify_paths
@@ -15,8 +16,6 @@ from shipmill.ops.earned_landing import Changed, Evidence, Kind, Landing, Proof,
 from shipmill.policy import Policy
 from shipmill.policy.change_base import ChangeBase
 from shipmill.policy.decide import Level
-from shipmill.review import REVIEW
-from shipmill.review import parse as parse_review
 
 from .conftest import POLICY
 
@@ -55,9 +54,7 @@ def base(protected: list[str], decisions: dict[str, Any]) -> ChangeBase:
     """The case's base: the fixture's config with its [decisions], and a REVIEW.md protecting the globs"""
     raw = tomllib.loads(POLICY) | {"decisions": decisions}
     review = "## Protected areas\n\n" + "".join(f"- `{glob}`: seeded\n" for glob in protected)
-    rubric, problems = parse_review(review, PurePosixPath(REVIEW))
-    assert not problems, problems
-    return ChangeBase(Policy.parse(raw, "seeded.toml"), {REVIEW: rubric.protected}, None)
+    return ChangeBase(Policy.parse(raw, "seeded.toml"), {REVIEW: tuple(protected_areas(review, REVIEW))}, None)
 
 
 def run(protected: list[str], case: Case) -> tuple[Classification, Landing]:

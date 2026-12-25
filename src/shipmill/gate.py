@@ -39,7 +39,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
-from shipmill import gh_call, item_list, land_window, script_commands
+from shipmill import gh_call, item_list, script_commands
 from shipmill import history as journal
 from shipmill.agents import MAINTAINER as MAINTAINER_ROLE
 from shipmill.agents import AgentsConfig, Mode, ProductConfig, RolesConfig, app_id_of
@@ -123,6 +123,7 @@ from shipmill.findings import Finding as Finding
 from shipmill.findings import fingerprint as fingerprint
 from shipmill.findings import parse_findings as parse_findings
 from shipmill.findings import waiting_items as waiting_items
+from shipmill.forge.held_merges import last_held_merge
 from shipmill.gate_files import TICK as TICK
 from shipmill.gate_files import TICK_KEYS as TICK_KEYS
 from shipmill.gate_files import items_of as items_of
@@ -151,7 +152,6 @@ from shipmill.host_pause import (
     probe_passed,
     start_preflight,
 )
-from shipmill.land_window import LandWindow
 from shipmill.launchd import EVERY_MAX, EVERY_MIN
 from shipmill.model import LOGIN, ItemRef, Labels
 from shipmill.ops.claim import (
@@ -176,6 +176,8 @@ from shipmill.plugin import (
     save_cli,
     session_project,
 )
+from shipmill.policy.land_window import LandWindow
+from shipmill.policy.land_window import read as read_window
 from shipmill.refused import CATALOGUE, Refusal
 from shipmill.requires import running as running_version
 from shipmill.roles import GATE_MAINTAINER, LoginReader, ResolvedRole, arguments
@@ -1831,12 +1833,12 @@ def incident_label(root: Path) -> str:
 def land_window_of(root: Path) -> LandWindow | None:
     """[land.window] (spec 056) of the checkout's config, as incident_label reads the config"""
     path = config_path(root)
-    return land_window.read(Table(read(path), str(path)))
+    return read_window(Table(read(path), str(path)))
 
 
 @dataclass(frozen=True, slots=True)
 class Repository:
-    """GitHub's GraphQL for the repository, with $owner and $name set, as land_window reads it"""
+    """GitHub's GraphQL for the repository, with $owner and $name set, as held_merges reads it"""
 
     ask: Callable[[str], dict[str, object]]
 
@@ -1918,7 +1920,7 @@ class WatchState:
         owner, _, name = self._repo.partition("/")
         github = Repository(lambda q: self._graphql(q, {"owner": owner, "name": name}))
         held = queued(found, window.queued_label)
-        last = partial(land_window.last_held_merge, github, window.labels)
+        last = partial(last_held_merge, github, window.labels)
         return replace(found, window=window_change(window, held, since + CURSOR_OVERLAP, self._now, last))
 
     def tier(self, number: int, changes: Changes) -> list[Finding]:

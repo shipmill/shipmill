@@ -16,7 +16,7 @@ whether this repo may carry a serves line, and whether the product's home lists 
 
 import datetime as dt
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from pathlib import PurePosixPath
@@ -978,3 +978,10 @@ def _section_named(title: str | None) -> Section | None:
 
 def _quote(line: str) -> str:
     return f"`{line}`" if "`" not in line else repr(line)
+
+
+def edits(files: Iterable[str]) -> list[str]:
+    """The files that edit the product's direction, docs/product.md or one under docs/product/, which only
+    the maintainer changes (D-34)"""
+    moved = f"{DIRECTION.with_suffix('')}/"
+    return [file for file in files if file == DIRECTION.as_posix() or file.startswith(moved)]

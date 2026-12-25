@@ -12,6 +12,7 @@ from enum import StrEnum
 from typing import Self
 
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.items.window import Hold
 
 
 class Code(StrEnum):
@@ -198,6 +199,11 @@ class Refused(ShipmillError):
     def lines(self) -> list[str]:
         """Each refusal as its stderr line reads without --json: `<CODE>: <message>`"""
         return [f"{r.code.value}: {r.message}" for r in self.refusals]
+
+
+HOLD_CODES = {Hold.CLOSED: Code.WINDOW_CLOSED, Hold.SPACING: Code.WINDOW_SPACING}
+"""Spec 056: the code of each hold of the land window, as the merge gate refuses it and as
+`items show` applies the window to a kept verdict (spec 159)"""
 
 
 def refuse(code: Code, message: str, fix: str | None = None, next: Next = Next.YOU, rule: str | None = None) -> Refused:

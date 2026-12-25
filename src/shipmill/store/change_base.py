@@ -4,17 +4,20 @@ from pathlib import PurePosixPath
 
 from shipmill import cli_command
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.merge_verdict import GateError
+from shipmill.domain.gate.protected import REVIEW, Protected, protected_areas
 from shipmill.gitrepo import Git
 from shipmill.policy.change_base import ChangeBase
 from shipmill.policy.settings import Settings
-from shipmill.review import REVIEW, Protected, parse
+from shipmill.review import parse
 from shipmill.workflows import is_workflow
 
 LOGS = ("DECISIONS.md", "docs/decisions.md")  # the decisions log, the first that exists
 
 
 def read(git: Git, ref: str, settings: Settings) -> ChangeBase:
-    """The base at ref, whose settings are given; a REVIEW.md that doesn't parse there stops it"""
+    """The base at ref, whose settings are given; a REVIEW.md that doesn't parse there stops it.
+    `review.parse` says whether it does, and the merge gate's reader which areas it lists"""
 
     def text(name: str) -> str:
         found = git.show(ref, name)
@@ -27,10 +30,13 @@ def read(git: Git, ref: str, settings: Settings) -> ChangeBase:
     for name in names:
         if PurePosixPath(name).name != REVIEW:
             continue
-        rubric, problems = parse(text(name), PurePosixPath(name))
+        _, problems = parse(text(name), PurePosixPath(name))
         if problems:
             fix = f"fix it on the default branch (`{cli_command()} review check`)"
             raise ShipmillError(f"{problems[0]} (at {ref}); {fix}")
-        protected[name] = rubric.protected
+        try:
+            protected[name] = tuple(protected_areas(text(name), name))
+        except GateError as error:
+            raise ShipmillError(f"{error} (at {ref})") from error
     log = next((text(name) for name in LOGS if name in names), None)
     return ChangeBase(settings, protected, log, {name: text(name) for name in filter(is_workflow, names)})

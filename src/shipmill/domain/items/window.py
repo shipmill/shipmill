@@ -1,6 +1,6 @@
 """Spec 056, S-159-17: the land window's one rule, lifted from `model.py` (spec 166 section 4),
 which imports it back: whether the window holds a READY pull request now, and the `queued:` line
-that says so. `land_window.at` builds the window it reads; the clock is an argument.
+that says so. `policy.land_window.at` builds the window it reads; the clock is an argument.
 """
 
 import datetime as dt

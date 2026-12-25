@@ -602,7 +602,7 @@ forms disagree on the type, not on a session's id.
 | `State` | `github.DeploymentState`, `github.DeploymentStatus`, `github.RunState` | a deployment's and a workflow run's state |
 | `State` | `deprecations_report.StateKind`, `deprecations_report.UpgradeState`, `deprecations_report.Relying` | where a repo stands with an upgrade |
 | `State` | `release_marks.IncidentState`, `release_marks.IncidentMark` (the state moved from `operate` with spec 160), `operate.Incident`, `operate.CommitIncident`, `operate.Rollback`, `operate.CommitRollback`, `operate.Compared` | an environment's incident and rollback |
-| `State` | `land_window.WindowState` | whether a landing window is open |
+| `State` | `policy.land_window.WindowState` | whether a landing window is open |
 | `State` | `tick_read.TickSettle` | the tick's read token |
 | `Wait` | `milestones.Wait`, `planner.MilestoneWaiting` | what holds a milestone's spec, not an item's blocker |
 | `Waiting` | `land.Waiting` | how land waits for PyPI |
@@ -885,7 +885,7 @@ the issue that splits it.
 | `label_waits` | Model | the waits of `text-wait` and `blocked` items, as doctor reads them (spec 126) |
 | `land` | Operations | tags a release commit, puts it on its lane, publishes it |
 | `land_job` | Adapter | setup: the generated local land workflow (spec 121) |
-| `land_window` | Policy | `[land.window]`: when a held class may merge (spec 056) |
+| `land_window` | Policy | `[land.window]`: when a held class may merge (spec 056); `policy/land_window.py` since spec 171, its last held merge read by `forge/held_merges.py` |
 | `landing` | Adapter | a doctor row: whether the rules refuse land's pushes (spec 054) |
 | `lanes` | Model | the release lanes |
 | `launchd` | Adapter | setup: the host's launchd job for the gate |
