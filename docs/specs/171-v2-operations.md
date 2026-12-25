@@ -25,7 +25,8 @@ Read on `main` at `32e5871fd`: about 25,000 lines of old modules, a quarter of t
 
 Every command section 1 names moves to `src/shipmill/commands/`, keeps its words, flags and what it
 writes on GitHub byte for byte, and its old code is deleted in the pull request that moves it. No
-feature, command, flag or config key is added beyond what a merged spec already asks for. What a
+feature, command, flag or config key is added beyond what a merged spec already asks for, save
+`pr open --repairs` (choice 8) and `--as-host` on `link` and `unlink` (section 5). What a
 caller sees change is listed in section 5, and nothing else may.
 
 Adds: `src/shipmill/forge/writer.py`, `src/shipmill/store/follow.py`, `src/shipmill/ops/effect.py`, `src/shipmill/commands/gh.py`, `src/shipmill/commands/script_pr__gate.py`, `commands/script_pr__gate.py`, `src/shipmill/views/gh.py`, `tests/replay.py`, `tests/fixtures/replay/`, `ops.Effect`, `ops.Partial`, `View.passed`, D-227, D-228, D-229, D-230, D-231
@@ -253,6 +254,7 @@ answer is compared field by field, with section 5's changes named.
 | JSON or text | text unless `--json` | JSON unless stdout is a terminal or `--text` is given |
 | A write that failed after another one landed | exit with `gh`'s own code | exit 2 with `FAILED` and `written` |
 | `link` and `unlink --json` | `{"ok", "link"}`, or `{"ok", "code", "message"}` | the same two shapes as every operation |
+| `link` and `unlink` where the config sets no identity | written with plain `gh` | refused, naming `--as-host`, which writes as the host's login |
 | `script pr-gate` | lines; `--json` gives `operation`, `exit` and `prs` | JSON off a terminal: `ok`, `command`, `exit` and `prs`, each pull request as before, its `lines` too. The exit codes stay: 0, 1, and 3 to 10 for a verdict, 2 for a refusal |
 | An unexpected error | a traceback, or `gh`'s code | `INTERNAL`, exit 1 |
 | An unknown key in `.github/shipmill.toml` | ignored | an operation that reads a setting refuses, naming the key. The writer reads `[agents]` alone, so `shipmill gh` and `pr open` still work in that repo, and the fix can be sent (choice 4). The merge gate's read of the default branch is left out: it refuses only a malformed field it uses, since refusing an unknown key would hold every pull request, the one that removes the key included |
@@ -571,7 +573,8 @@ states above.
   it changes the page's layers, so it needs a decision of its own
 - Reading every list on GitHub to its end where a read of 4.1 stops early: its own issue. An operation's
   own reads read to the end or fail
-- Any new feature, flag or config key, save `pr open --repairs`, which #3021 asks for
+- Any new feature, flag or config key, save `pr open --repairs`, which #3021 asks for, and `--as-host`
+  on `link` and `unlink`, which keeps a write that works without an identity today
 
 ## Decisions relied on
 

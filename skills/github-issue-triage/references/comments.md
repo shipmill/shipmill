@@ -270,7 +270,7 @@ The `## Check` section is optional: add it when the fault shows in production, a
 
 A stand-in for a dependency on another repo's work has the same label: an issue in the waiting repo saying what work it needs, with a `Stands in for owner/repo#N` line when the other repo's issue already exists ([triage-rubric.md](triage-rubric.md), Links between issues).
 
-Hold the waiting issue on it with `shipmill link <owner/repo#N> --blocked-by <owner/repo#R>` (it runs `chains.py link <owner/repo#N> --blocked-by <owner/repo#R>`), both in this repo: the relation is the hold. A line on the waiting issue saying why is for the reader:
+Hold the waiting issue on it with `shipmill link <owner/repo#N> --blocked-by <owner/repo#R>` (the script's `chains.py link` is the same operation), both in this repo: the relation is the hold. A line on the waiting issue saying why is for the reader:
 
 ```markdown
 {owner/repo}#{R} is the upstream report of {what fails}.

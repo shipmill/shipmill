@@ -10,12 +10,10 @@ import inspect
 import sys
 from pathlib import Path
 from types import ModuleType
-from typing import Any
 
 import pytest
 
-from shipmill import link, script_commands
-from shipmill.model import ItemRef
+from shipmill import script_commands
 
 from . import source_tree
 
@@ -103,17 +101,6 @@ def test_s148_9_no_package_module_loads_a_moved_script_by_its_path() -> None:
     assert naming == {}
 
 
-def test_s148_9_a_link_runs_chains_in_process() -> None:
-    """The command names no interpreter or file that exists: run as a process it could not start"""
-    request = link.LinkRequest(False, ItemRef("o/r", 5), ItemRef("o/r", 5), False)
-    cmd = request.command("/nonexistent/python", Path("/nonexistent/chains.py"))
-    proc = link.run_chains(cmd, ROOT)
-    assert proc.args == cmd
-    assert proc.returncode == 2
-    assert proc.stdout == ""
-    assert "o/r#5 can't be linked to itself" in proc.stderr
-
-
 def test_s171_21_the_chains_script_holds_the_guard_and_the_command_alone() -> None:
     tree = ast.parse(
         (SKILLS / "github-issue-triage/scripts/chains.py").read_text(encoding="utf-8"), feature_version=(3, 10)
@@ -125,35 +112,9 @@ def test_s171_21_the_chains_script_holds_the_guard_and_the_command_alone() -> No
 
 
 @pytest.mark.parametrize(
-    "error",
-    [
-        FileNotFoundError(2, "No such file or directory", "gh"),
-        UnicodeDecodeError("utf-8", b"\xff", 0, 1, "bad"),
-        KeyError("data"),
-    ],
-)
-def test_s148_9_a_link_that_crashes_exits_1_with_its_traceback_as_the_process_did(
-    tmp_path: Path, error: Exception
-) -> None:
-    """No gh on PATH: the child chains.py died with a traceback on stderr and exit 1, which
-    run_link passed on and run_json and the pool read as a failed link; in process it is the
-    same CompletedProcess, never the error out of run_chains, whatever its class (#2858): a pool's take then
-    refuses with FAILED, naming what it wrote. The gh graphql read raises it (D-208: passed in)"""
-
-    def no_gh(query: str, variables: dict[str, str | int]) -> dict[str, Any]:
-        raise error
-
-    request = link.LinkRequest(False, ItemRef("o/r", 5), ItemRef("o/r", 6), False)
-    proc = link.run_chains(request.command(sys.executable, link.chains_script()), tmp_path, graphql=no_gh)
-    assert proc.returncode == 1
-    assert "Traceback" in proc.stderr and type(error).__name__ in proc.stderr
-
-
-@pytest.mark.parametrize(
     ("words", "usage"),
     [
         (["script", "suite-lock"], "usage: suite_lock.py"),
-        (["script", "chains"], "usage: chains.py"),
         (["state", "setup"], "usage: setup_state.py"),
     ],
 )

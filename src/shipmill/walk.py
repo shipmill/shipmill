@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from shipmill import command_marks, item_rules, label_registry, model, triage_states
+from shipmill.domain import grammar
 from shipmill.domain.gate import gate_records
 from shipmill.domain.gate.claim import Claim
 
@@ -458,7 +459,7 @@ def row_of(data: object) -> Finding:
 # -- subjects (spec 061) ----------------------------------------------------------------------
 
 SUBJECTED = frozenset({PRS_OPEN, AGENT_DRAFT, "VETOED"})  # with each ISSUES row of a triage state
-NUMBER = re.compile(r"#(\d+)")
+NUMBER = re.compile(rf"#({grammar.NUMBER})")
 
 
 def subjects(item: Finding) -> tuple[int, ...] | None:

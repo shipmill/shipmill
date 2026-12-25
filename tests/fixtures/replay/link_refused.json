@@ -1,0 +1,587 @@
+{
+ "config": "name = \"demo\"\nmode = \"release\"\nbranch = \"main\"\nversion_files = \"pyproject\"\n\n[changelog]\nstyle = \"keep-a-changelog\"\n\n[bump]\nfrom = \"headings\"\nmajor = [\"Breaking\"]\nminor = [\"Added\", \"Changed\"]\npatch = [\"Fixed\"]\n\n[lanes.dev]\nquiet_minutes = 30\n\n[lanes.rc]\nschedule = [\"daily 07:00 UTC\"]\ngithub_release = true\n\n[lanes.stable]\npromote_from = \"rc\"\nschedule = [\"Mon 07:00 UTC\"]\ngithub_release = true\ndispatch = [\"publish.yml\"]\n\n[lanes.hotfix]\ngithub_release = true\n\n[[version_lines]]\nfile = \"README.md\"\npattern = 'demo \\S+$'\nreplace = \"demo {version}\"\n\n[agents]\nprompt = \"/t\"\nidentity = \"host\"\n\n[agents.roles]\nmaintainer = [\"amy\"]\n",
+ "version": "0.409.0",
+ "recording": {
+  "repo": "romamo/demo",
+  "viewer": "shipmill-demo[bot]",
+  "items": {
+   "7": {
+    "issue": {
+     "number": 7,
+     "state": "open",
+     "title": "Item 7",
+     "body": "Work to do\n\nWritten by shipmill.\n<!-- shipmill:agent -->",
+     "labels": [],
+     "user": {
+      "login": "shipmill-demo[bot]",
+      "type": "Bot"
+     },
+     "author_association": "NONE",
+     "created_at": "2026-12-20T10:00:00Z"
+    },
+    "comments": []
+   },
+   "8": {
+    "issue": {
+     "number": 8,
+     "state": "open",
+     "title": "Item 8",
+     "body": "Please add it",
+     "labels": [],
+     "user": {
+      "login": "amy",
+      "type": "User"
+     },
+     "author_association": "OWNER",
+     "created_at": "2026-12-20T10:00:00Z"
+    },
+    "comments": []
+   },
+   "9": {
+    "issue": {
+     "number": 9,
+     "state": "open",
+     "title": "Item 9",
+     "body": "Work to do\n\nWritten by shipmill.\n<!-- shipmill:agent -->",
+     "labels": [],
+     "user": {
+      "login": "shipmill-demo[bot]",
+      "type": "Bot"
+     },
+     "author_association": "NONE",
+     "created_at": "2026-12-20T10:00:00Z"
+    },
+    "comments": []
+   },
+   "10": {
+    "issue": {
+     "number": 10,
+     "state": "open",
+     "title": "Item 10",
+     "body": "A plan\n\nWritten by shipmill.\n<!-- shipmill:agent -->",
+     "labels": [
+      {
+       "name": "goal-plan"
+      }
+     ],
+     "user": {
+      "login": "shipmill-demo[bot]",
+      "type": "Bot"
+     },
+     "author_association": "NONE",
+     "created_at": "2026-12-20T10:00:00Z"
+    },
+    "comments": []
+   },
+   "11": {
+    "issue": {
+     "number": 11,
+     "state": "open",
+     "title": "Item 11",
+     "body": "Work to do\n\nWritten by shipmill.\n<!-- shipmill:agent -->",
+     "labels": [],
+     "user": {
+      "login": "shipmill-demo[bot]",
+      "type": "Bot"
+     },
+     "author_association": "NONE",
+     "created_at": "2026-12-20T10:00:00Z",
+     "pull_request": {}
+    },
+    "comments": []
+   },
+   "12": {
+    "issue": {
+     "number": 12,
+     "state": "open",
+     "title": "Item 12",
+     "body": "A change",
+     "labels": [],
+     "user": {
+      "login": "amy",
+      "type": "User"
+     },
+     "author_association": "OWNER",
+     "created_at": "2026-12-20T10:00:00Z",
+     "pull_request": {}
+    },
+    "comments": []
+   },
+   "13": {
+    "issue": {
+     "number": 13,
+     "state": "open",
+     "title": "Item 13",
+     "body": "Work to do\n\nWritten by shipmill.\n<!-- shipmill:agent -->",
+     "labels": [],
+     "user": {
+      "login": "shipmill-demo[bot]",
+      "type": "Bot"
+     },
+     "author_association": "NONE",
+     "created_at": "2026-12-20T10:00:00Z",
+     "pull_request": {}
+    },
+    "comments": []
+   },
+   "14": {
+    "issue": {
+     "number": 14,
+     "state": "open",
+     "title": "Item 14",
+     "body": "Work to do\n\nWritten by shipmill.\n<!-- shipmill:agent -->",
+     "labels": [
+      {
+       "name": "text-wait"
+      }
+     ],
+     "user": {
+      "login": "shipmill-demo[bot]",
+      "type": "Bot"
+     },
+     "author_association": "NONE",
+     "created_at": "2026-12-20T10:00:00Z"
+    },
+    "comments": []
+   },
+   "15": {
+    "issue": {
+     "number": 15,
+     "state": "closed",
+     "title": "Item 15",
+     "body": "Work to do\n\nWritten by shipmill.\n<!-- shipmill:agent -->",
+     "labels": [],
+     "user": {
+      "login": "shipmill-demo[bot]",
+      "type": "Bot"
+     },
+     "author_association": "NONE",
+     "created_at": "2026-12-20T10:00:00Z"
+    },
+    "comments": []
+   },
+   "other/lib#3": {
+    "issue": {
+     "number": 3,
+     "state": "open",
+     "title": "Item 3",
+     "body": "Work to do\n\nWritten by shipmill.\n<!-- shipmill:agent -->",
+     "labels": [],
+     "user": {
+      "login": "shipmill-demo[bot]",
+      "type": "Bot"
+     },
+     "author_association": "NONE",
+     "created_at": "2026-12-20T10:00:00Z"
+    },
+    "comments": []
+   }
+  },
+  "blocked_by": [],
+  "children": [],
+  "refused": {
+   "addBlockedBy": {
+    "type": "UNPROCESSABLE",
+    "message": "Issue dependencies are not enabled"
+   },
+   "addSubIssue": {
+    "type": "UNPROCESSABLE",
+    "message": "Issue dependencies are not enabled"
+   }
+  }
+ },
+ "runs": [
+  {
+   "name": "own issue",
+   "args": [
+    "link",
+    "#7",
+    "--blocked-by",
+    "#9"
+   ],
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "link",
+    "item": "romamo/demo#7",
+    "result": {
+     "comment": null,
+     "dry_run": false,
+     "label_removed": false,
+     "link": "text only",
+     "error": "Issue dependencies are not enabled"
+    }
+   },
+   "writes": [
+    {
+     "method": "PATCH",
+     "target": "repos/romamo/demo/issues/7",
+     "body": {
+      "body": "Filed by shipmill; depends on #9.\n<!-- shipmill:item depends=#9 -->\n\nWork to do\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/7/labels",
+     "body": {
+      "labels[]": "text-wait"
+     }
+    }
+   ]
+  },
+  {
+   "name": "own issue again",
+   "args": [
+    "link",
+    "#7",
+    "--blocked-by",
+    "#9"
+   ],
+   "then": true,
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "link",
+    "item": "romamo/demo#7",
+    "result": {
+     "comment": null,
+     "dry_run": false,
+     "label_removed": false,
+     "link": "text only",
+     "error": "Issue dependencies are not enabled"
+    }
+   },
+   "writes": []
+  },
+  {
+   "name": "person's issue",
+   "args": [
+    "link",
+    "#8",
+    "--blocked-by",
+    "#9"
+   ],
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "link",
+    "item": "romamo/demo#8",
+    "result": {
+     "comment": null,
+     "dry_run": false,
+     "label_removed": false,
+     "link": "text only",
+     "error": "Issue dependencies are not enabled"
+    }
+   },
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/8/comments",
+     "body": {
+      "body": "Waits on #9.\n<!-- shipmill:waits-on item=#9 -->\nWaits for: the forge refused the blocked-by relation (Issue dependencies are not enabled).\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/8/labels",
+     "body": {
+      "labels[]": "text-wait"
+     }
+    }
+   ]
+  },
+  {
+   "name": "person's issue again",
+   "args": [
+    "link",
+    "#8",
+    "--blocked-by",
+    "#9"
+   ],
+   "then": true,
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "link",
+    "item": "romamo/demo#8",
+    "result": {
+     "comment": null,
+     "dry_run": false,
+     "label_removed": false,
+     "link": "text only",
+     "error": "Issue dependencies are not enabled"
+    }
+   },
+   "writes": []
+  },
+  {
+   "name": "other repo",
+   "args": [
+    "link",
+    "#7",
+    "--blocked-by",
+    "other/lib#3"
+   ],
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "link",
+    "item": "romamo/demo#7",
+    "result": {
+     "comment": null,
+     "dry_run": false,
+     "label_removed": false,
+     "link": "text only",
+     "error": "Issue dependencies are not enabled"
+    }
+   },
+   "writes": [
+    {
+     "method": "PATCH",
+     "target": "repos/romamo/demo/issues/7",
+     "body": {
+      "body": "Filed by shipmill; depends on other/lib#3.\n<!-- shipmill:item depends=other/lib#3 -->\n\nWork to do\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/7/labels",
+     "body": {
+      "labels[]": "text-wait"
+     }
+    }
+   ]
+  },
+  {
+   "name": "child",
+   "args": [
+    "link",
+    "#7",
+    "--child",
+    "#9"
+   ],
+   "code": 2,
+   "answer": {
+    "ok": false,
+    "operation": "link",
+    "item": "romamo/demo#7",
+    "refusals": [
+     {
+      "code": "FAILED",
+      "rule": null,
+      "message": "the forge refused the sub-issue relation, which nothing else records: Issue dependencies are not enabled; if romamo/demo#7 waits on romamo/demo#9, link it --blocked-by romamo/demo#9",
+      "fix": null,
+      "next": "you"
+     }
+    ]
+   },
+   "writes": []
+  },
+  {
+   "name": "relation alone",
+   "args": [
+    "link",
+    "#7",
+    "--blocked-by",
+    "#9",
+    "--no-text"
+   ],
+   "code": 2,
+   "answer": {
+    "ok": false,
+    "operation": "link",
+    "item": "romamo/demo#7",
+    "refusals": [
+     {
+      "code": "FAILED",
+      "rule": null,
+      "message": "the forge refused the relation and --no-text writes no record of the wait: Issue dependencies are not enabled",
+      "fix": null,
+      "next": "you"
+     }
+    ]
+   },
+   "writes": []
+  },
+  {
+   "name": "goal plan",
+   "args": [
+    "link",
+    "#10",
+    "--blocked-by",
+    "#9"
+   ],
+   "code": 2,
+   "answer": {
+    "ok": false,
+    "operation": "link",
+    "item": "romamo/demo#10",
+    "refusals": [
+     {
+      "code": "FAILED",
+      "rule": null,
+      "message": "the forge refused the relation, and romamo/demo#10 is a goal plan whose body stays as accepted (spec 028), so no record of the wait is written: Issue dependencies are not enabled",
+      "fix": null,
+      "next": "you"
+     }
+    ]
+   },
+   "writes": []
+  },
+  {
+   "name": "label fails",
+   "args": [
+    "link",
+    "#7",
+    "--blocked-by",
+    "#9"
+   ],
+   "fail": {
+    "1": {
+     "stderr": "gh: Validation Failed (HTTP 422)"
+    }
+   },
+   "code": 2,
+   "answer": {
+    "ok": false,
+    "operation": "link",
+    "item": "romamo/demo#7",
+    "refusals": [
+     {
+      "code": "FAILED",
+      "rule": null,
+      "message": "adding the label text-wait on romamo/demo#7 failed",
+      "fix": null,
+      "next": "you"
+     }
+    ]
+   },
+   "writes": [
+    {
+     "method": "PATCH",
+     "target": "repos/romamo/demo/issues/7",
+     "body": {
+      "body": "Filed by shipmill; depends on #9.\n<!-- shipmill:item depends=#9 -->\n\nWork to do\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/7/labels",
+     "body": {
+      "labels[]": "text-wait"
+     }
+    }
+   ]
+  },
+  {
+   "name": "label retry",
+   "args": [
+    "link",
+    "#7",
+    "--blocked-by",
+    "#9"
+   ],
+   "then": true,
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "link",
+    "item": "romamo/demo#7",
+    "result": {
+     "comment": null,
+     "dry_run": false,
+     "label_removed": false,
+     "link": "text only",
+     "error": "Issue dependencies are not enabled"
+    }
+   },
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/7/labels",
+     "body": {
+      "labels[]": "text-wait"
+     }
+    }
+   ]
+  },
+  {
+   "name": "comment's label fails",
+   "args": [
+    "link",
+    "#8",
+    "--blocked-by",
+    "#9"
+   ],
+   "fail": {
+    "1": {
+     "stderr": "gh: Validation Failed (HTTP 422)"
+    }
+   },
+   "code": 2,
+   "answer": {
+    "ok": false,
+    "operation": "link",
+    "item": "romamo/demo#8",
+    "refusals": [
+     {
+      "code": "FAILED",
+      "rule": null,
+      "message": "adding the label text-wait on romamo/demo#8 failed",
+      "fix": null,
+      "next": "you"
+     }
+    ]
+   },
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/8/comments",
+     "body": {
+      "body": "Waits on #9.\n<!-- shipmill:waits-on item=#9 -->\nWaits for: the forge refused the blocked-by relation (Issue dependencies are not enabled).\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/8/labels",
+     "body": {
+      "labels[]": "text-wait"
+     }
+    }
+   ]
+  },
+  {
+   "name": "comment's label retry",
+   "args": [
+    "link",
+    "#8",
+    "--blocked-by",
+    "#9"
+   ],
+   "then": true,
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "link",
+    "item": "romamo/demo#8",
+    "result": {
+     "comment": null,
+     "dry_run": false,
+     "label_removed": false,
+     "link": "text only",
+     "error": "Issue dependencies are not enabled"
+    }
+   },
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/8/labels",
+     "body": {
+      "labels[]": "text-wait"
+     }
+    }
+   ]
+  }
+ ]
+}

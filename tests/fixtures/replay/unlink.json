@@ -1,0 +1,744 @@
+{
+ "config": "name = \"demo\"\nmode = \"release\"\nbranch = \"main\"\nversion_files = \"pyproject\"\n\n[changelog]\nstyle = \"keep-a-changelog\"\n\n[bump]\nfrom = \"headings\"\nmajor = [\"Breaking\"]\nminor = [\"Added\", \"Changed\"]\npatch = [\"Fixed\"]\n\n[lanes.dev]\nquiet_minutes = 30\n\n[lanes.rc]\nschedule = [\"daily 07:00 UTC\"]\ngithub_release = true\n\n[lanes.stable]\npromote_from = \"rc\"\nschedule = [\"Mon 07:00 UTC\"]\ngithub_release = true\ndispatch = [\"publish.yml\"]\n\n[lanes.hotfix]\ngithub_release = true\n\n[[version_lines]]\nfile = \"README.md\"\npattern = 'demo \\S+$'\nreplace = \"demo {version}\"\n\n[agents]\nprompt = \"/t\"\nidentity = \"host\"\n\n[agents.roles]\nmaintainer = [\"amy\"]\n",
+ "version": "0.409.0",
+ "recording": {
+  "repo": "romamo/demo",
+  "viewer": "shipmill-demo[bot]",
+  "items": {
+   "7": {
+    "issue": {
+     "number": 7,
+     "state": "open",
+     "title": "Item 7",
+     "body": "Work to do\n\nWritten by shipmill.\n<!-- shipmill:agent -->",
+     "labels": [],
+     "user": {
+      "login": "shipmill-demo[bot]",
+      "type": "Bot"
+     },
+     "author_association": "NONE",
+     "created_at": "2026-12-20T10:00:00Z"
+    },
+    "comments": []
+   },
+   "8": {
+    "issue": {
+     "number": 8,
+     "state": "open",
+     "title": "Item 8",
+     "body": "Please add it",
+     "labels": [
+      {
+       "name": "text-wait"
+      }
+     ],
+     "user": {
+      "login": "amy",
+      "type": "User"
+     },
+     "author_association": "OWNER",
+     "created_at": "2026-12-20T10:00:00Z"
+    },
+    "comments": [
+     {
+      "id": 201,
+      "user": {
+       "login": "shipmill-demo[bot]",
+       "type": "Bot"
+      },
+      "author_association": "NONE",
+      "body": "Waits on #9.\n<!-- shipmill:waits-on item=#9 -->\nWaits for: the change.\n\nWritten by shipmill.\n<!-- shipmill:agent -->",
+      "created_at": "2026-12-20T10:05:00Z",
+      "updated_at": "2026-12-20T10:05:00Z",
+      "html_url": "https://github.com/romamo/demo/issues/8#issuecomment-201"
+     },
+     {
+      "id": 202,
+      "user": {
+       "login": "shipmill-demo[bot]",
+       "type": "Bot"
+      },
+      "author_association": "NONE",
+      "body": "Waits on #9.\n<!-- shipmill:waits-on item=#9 -->\nWaits for: the same.\n\nWritten by shipmill.\n<!-- shipmill:agent -->",
+      "created_at": "2026-12-20T10:05:00Z",
+      "updated_at": "2026-12-20T10:05:00Z",
+      "html_url": "https://github.com/romamo/demo/issues/8#issuecomment-202"
+     }
+    ]
+   },
+   "9": {
+    "issue": {
+     "number": 9,
+     "state": "open",
+     "title": "Item 9",
+     "body": "Work to do\n\nWritten by shipmill.\n<!-- shipmill:agent -->",
+     "labels": [],
+     "user": {
+      "login": "shipmill-demo[bot]",
+      "type": "Bot"
+     },
+     "author_association": "NONE",
+     "created_at": "2026-12-20T10:00:00Z"
+    },
+    "comments": []
+   },
+   "10": {
+    "issue": {
+     "number": 10,
+     "state": "open",
+     "title": "Item 10",
+     "body": "A plan\n\nWritten by shipmill.\n<!-- shipmill:agent -->",
+     "labels": [
+      {
+       "name": "goal-plan"
+      }
+     ],
+     "user": {
+      "login": "shipmill-demo[bot]",
+      "type": "Bot"
+     },
+     "author_association": "NONE",
+     "created_at": "2026-12-20T10:00:00Z"
+    },
+    "comments": []
+   },
+   "11": {
+    "issue": {
+     "number": 11,
+     "state": "open",
+     "title": "Item 11",
+     "body": "Work to do\n\nWritten by shipmill.\n<!-- shipmill:agent -->",
+     "labels": [],
+     "user": {
+      "login": "shipmill-demo[bot]",
+      "type": "Bot"
+     },
+     "author_association": "NONE",
+     "created_at": "2026-12-20T10:00:00Z",
+     "pull_request": {}
+    },
+    "comments": [
+     {
+      "id": 301,
+      "user": {
+       "login": "shipmill-demo[bot]",
+       "type": "Bot"
+      },
+      "author_association": "NONE",
+      "body": "Waits on #9.\n<!-- shipmill:waits-on item=#9 -->\nWaits for: the change.\n\nWritten by shipmill.\n<!-- shipmill:agent -->",
+      "created_at": "2026-12-20T10:05:00Z",
+      "updated_at": "2026-12-20T10:05:00Z",
+      "html_url": "https://github.com/romamo/demo/issues/8#issuecomment-301"
+     }
+    ]
+   },
+   "12": {
+    "issue": {
+     "number": 12,
+     "state": "open",
+     "title": "Item 12",
+     "body": "A change",
+     "labels": [],
+     "user": {
+      "login": "amy",
+      "type": "User"
+     },
+     "author_association": "OWNER",
+     "created_at": "2026-12-20T10:00:00Z",
+     "pull_request": {}
+    },
+    "comments": []
+   },
+   "13": {
+    "issue": {
+     "number": 13,
+     "state": "open",
+     "title": "Item 13",
+     "body": "Work to do\n\nWritten by shipmill.\n<!-- shipmill:agent -->",
+     "labels": [],
+     "user": {
+      "login": "shipmill-demo[bot]",
+      "type": "Bot"
+     },
+     "author_association": "NONE",
+     "created_at": "2026-12-20T10:00:00Z",
+     "pull_request": {}
+    },
+    "comments": []
+   },
+   "14": {
+    "issue": {
+     "number": 14,
+     "state": "open",
+     "title": "Item 14",
+     "body": "Work to do\n\nWritten by shipmill.\n<!-- shipmill:agent -->",
+     "labels": [
+      {
+       "name": "text-wait"
+      }
+     ],
+     "user": {
+      "login": "shipmill-demo[bot]",
+      "type": "Bot"
+     },
+     "author_association": "NONE",
+     "created_at": "2026-12-20T10:00:00Z"
+    },
+    "comments": []
+   },
+   "15": {
+    "issue": {
+     "number": 15,
+     "state": "closed",
+     "title": "Item 15",
+     "body": "Work to do\n\nWritten by shipmill.\n<!-- shipmill:agent -->",
+     "labels": [],
+     "user": {
+      "login": "shipmill-demo[bot]",
+      "type": "Bot"
+     },
+     "author_association": "NONE",
+     "created_at": "2026-12-20T10:00:00Z"
+    },
+    "comments": []
+   },
+   "other/lib#3": {
+    "issue": {
+     "number": 3,
+     "state": "open",
+     "title": "Item 3",
+     "body": "Work to do\n\nWritten by shipmill.\n<!-- shipmill:agent -->",
+     "labels": [],
+     "user": {
+      "login": "shipmill-demo[bot]",
+      "type": "Bot"
+     },
+     "author_association": "NONE",
+     "created_at": "2026-12-20T10:00:00Z"
+    },
+    "comments": []
+   },
+   "16": {
+    "issue": {
+     "number": 16,
+     "state": "open",
+     "title": "Item 16",
+     "body": "Filed by shipmill; depends on #9.\n<!-- shipmill:item depends=#9 -->\n\nWork\n\nWritten by shipmill.\n<!-- shipmill:agent -->",
+     "labels": [
+      {
+       "name": "text-wait"
+      }
+     ],
+     "user": {
+      "login": "shipmill-demo[bot]",
+      "type": "Bot"
+     },
+     "author_association": "NONE",
+     "created_at": "2026-12-20T10:00:00Z"
+    },
+    "comments": []
+   },
+   "17": {
+    "issue": {
+     "number": 17,
+     "state": "open",
+     "title": "Item 17",
+     "body": "Filed by shipmill; depends on #9, #13.\n<!-- shipmill:item depends=#9,#13 -->\n\nWork\n\nWritten by shipmill.\n<!-- shipmill:agent -->",
+     "labels": [
+      {
+       "name": "text-wait"
+      }
+     ],
+     "user": {
+      "login": "shipmill-demo[bot]",
+      "type": "Bot"
+     },
+     "author_association": "NONE",
+     "created_at": "2026-12-20T10:00:00Z"
+    },
+    "comments": []
+   }
+  },
+  "blocked_by": [
+   [
+    "romamo/demo#7",
+    "romamo/demo#9"
+   ],
+   [
+    "romamo/demo#7",
+    "other/lib#3"
+   ]
+  ],
+  "children": [
+   [
+    "romamo/demo#7",
+    "romamo/demo#13"
+   ],
+   [
+    "romamo/demo#7",
+    "romamo/demo#15"
+   ]
+  ],
+  "refused": {}
+ },
+ "runs": [
+  {
+   "name": "relation",
+   "args": [
+    "unlink",
+    "#7",
+    "--blocked-by",
+    "#9"
+   ],
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "unlink",
+    "item": "romamo/demo#7",
+    "result": {
+     "comment": null,
+     "dry_run": false,
+     "label_removed": false,
+     "link": "not linked"
+    }
+   },
+   "writes": [
+    {
+     "method": "RELATE",
+     "target": "removeBlockedBy",
+     "body": {
+      "issue": "romamo/demo#7",
+      "other": "romamo/demo#9"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/7/comments",
+     "body": {
+      "body": "Unlinked from romamo/demo#9: it no longer holds this item (`shipmill unlink`).\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    }
+   ]
+  },
+  {
+   "name": "again",
+   "args": [
+    "unlink",
+    "#7",
+    "--blocked-by",
+    "#9"
+   ],
+   "then": true,
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "unlink",
+    "item": "romamo/demo#7",
+    "result": {
+     "comment": null,
+     "dry_run": false,
+     "label_removed": false,
+     "link": "not linked"
+    }
+   },
+   "writes": []
+  },
+  {
+   "name": "other repo",
+   "args": [
+    "unlink",
+    "#7",
+    "--blocked-by",
+    "other/lib#3"
+   ],
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "unlink",
+    "item": "romamo/demo#7",
+    "result": {
+     "comment": null,
+     "dry_run": false,
+     "label_removed": false,
+     "link": "not linked"
+    }
+   },
+   "writes": [
+    {
+     "method": "RELATE",
+     "target": "removeBlockedBy",
+     "body": {
+      "issue": "romamo/demo#7",
+      "other": "other/lib#3"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/7/comments",
+     "body": {
+      "body": "Unlinked from other/lib#3: it no longer holds this item (`shipmill unlink`).\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    }
+   ]
+  },
+  {
+   "name": "child",
+   "args": [
+    "unlink",
+    "#7",
+    "--child",
+    "#15"
+   ],
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "unlink",
+    "item": "romamo/demo#7",
+    "result": {
+     "comment": null,
+     "dry_run": false,
+     "label_removed": false,
+     "link": "not linked"
+    }
+   },
+   "writes": [
+    {
+     "method": "RELATE",
+     "target": "removeSubIssue",
+     "body": {
+      "issue": "romamo/demo#7",
+      "other": "romamo/demo#15"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/7/comments",
+     "body": {
+      "body": "Unlinked from romamo/demo#15: it no longer holds this item (`shipmill unlink`).\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    }
+   ]
+  },
+  {
+   "name": "not linked",
+   "args": [
+    "unlink",
+    "#9",
+    "--blocked-by",
+    "#7"
+   ],
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "unlink",
+    "item": "romamo/demo#9",
+    "result": {
+     "comment": null,
+     "dry_run": false,
+     "label_removed": false,
+     "link": "not linked"
+    }
+   },
+   "writes": []
+  },
+  {
+   "name": "own pair",
+   "args": [
+    "unlink",
+    "#16",
+    "--blocked-by",
+    "#9"
+   ],
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "unlink",
+    "item": "romamo/demo#16",
+    "result": {
+     "comment": null,
+     "dry_run": false,
+     "label_removed": false,
+     "link": "not linked"
+    }
+   },
+   "writes": [
+    {
+     "method": "PATCH",
+     "target": "repos/romamo/demo/issues/16",
+     "body": {
+      "body": "Work\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/16/comments",
+     "body": {
+      "body": "Unlinked from romamo/demo#9: it no longer holds this item (`shipmill unlink`).\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    },
+    {
+     "method": "DELETE",
+     "target": "repos/romamo/demo/issues/16/labels/text-wait",
+     "body": {}
+    }
+   ]
+  },
+  {
+   "name": "one of two",
+   "args": [
+    "unlink",
+    "#17",
+    "--blocked-by",
+    "#9"
+   ],
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "unlink",
+    "item": "romamo/demo#17",
+    "result": {
+     "comment": null,
+     "dry_run": false,
+     "label_removed": false,
+     "link": "not linked"
+    }
+   },
+   "writes": [
+    {
+     "method": "PATCH",
+     "target": "repos/romamo/demo/issues/17",
+     "body": {
+      "body": "Filed by shipmill; depends on #13.\n<!-- shipmill:item depends=#13 -->\n\nWork\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/17/comments",
+     "body": {
+      "body": "Unlinked from romamo/demo#9: it no longer holds this item (`shipmill unlink`).\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    }
+   ]
+  },
+  {
+   "name": "person's issue",
+   "args": [
+    "unlink",
+    "#8",
+    "--blocked-by",
+    "#9"
+   ],
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "unlink",
+    "item": "romamo/demo#8",
+    "result": {
+     "comment": null,
+     "dry_run": false,
+     "label_removed": false,
+     "link": "not linked"
+    }
+   },
+   "writes": [
+    {
+     "method": "DELETE",
+     "target": "repos/romamo/demo/issues/comments/201",
+     "body": {}
+    },
+    {
+     "method": "DELETE",
+     "target": "repos/romamo/demo/issues/comments/202",
+     "body": {}
+    },
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/8/comments",
+     "body": {
+      "body": "Unlinked from romamo/demo#9: it no longer holds this item (`shipmill unlink`).\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    },
+    {
+     "method": "DELETE",
+     "target": "repos/romamo/demo/issues/8/labels/text-wait",
+     "body": {}
+    }
+   ]
+  },
+  {
+   "name": "pull request",
+   "args": [
+    "unlink",
+    "#11",
+    "--blocked-by",
+    "#9"
+   ],
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "unlink",
+    "item": "romamo/demo#11",
+    "result": {
+     "comment": null,
+     "dry_run": false,
+     "label_removed": false,
+     "link": "not linked"
+    }
+   },
+   "writes": [
+    {
+     "method": "DELETE",
+     "target": "repos/romamo/demo/issues/comments/301",
+     "body": {}
+    },
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/11/comments",
+     "body": {
+      "body": "Unlinked from romamo/demo#9: it no longer holds this item (`shipmill unlink`).\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    }
+   ]
+  },
+  {
+   "name": "pull request on another",
+   "args": [
+    "unlink",
+    "#11",
+    "--blocked-by",
+    "#13"
+   ],
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "unlink",
+    "item": "romamo/demo#11",
+    "result": {
+     "comment": null,
+     "dry_run": false,
+     "label_removed": false,
+     "link": "not linked"
+    }
+   },
+   "writes": []
+  },
+  {
+   "name": "on a pull request",
+   "args": [
+    "unlink",
+    "#7",
+    "--blocked-by",
+    "#11"
+   ],
+   "code": 2,
+   "answer": {
+    "ok": false,
+    "operation": "unlink",
+    "item": "romamo/demo#7",
+    "refusals": [
+     {
+      "code": "BAD_ARGUMENTS",
+      "rule": "S-107-8",
+      "message": "romamo/demo#11 is a pull request, not an issue",
+      "fix": "uvx shipmill==0.409.0 link --help",
+      "next": "you"
+     }
+    ]
+   },
+   "writes": []
+  },
+  {
+   "name": "missing",
+   "args": [
+    "unlink",
+    "#7",
+    "--blocked-by",
+    "#99"
+   ],
+   "code": 2,
+   "answer": {
+    "ok": false,
+    "operation": "unlink",
+    "item": "romamo/demo#7",
+    "refusals": [
+     {
+      "code": "FAILED",
+      "rule": null,
+      "message": "no issue romamo/demo#99: Could not resolve to an issue or pull request with the number of 99.",
+      "fix": null,
+      "next": "you"
+     }
+    ]
+   },
+   "writes": []
+  },
+  {
+   "name": "second write fails",
+   "args": [
+    "unlink",
+    "#16",
+    "--blocked-by",
+    "#9"
+   ],
+   "fail": {
+    "1": {
+     "stderr": "gh: Validation Failed (HTTP 422)"
+    }
+   },
+   "code": 2,
+   "answer": {
+    "ok": false,
+    "operation": "unlink",
+    "item": "romamo/demo#16",
+    "refusals": [
+     {
+      "code": "FAILED",
+      "rule": null,
+      "message": "commenting on romamo/demo#16 failed",
+      "fix": null,
+      "next": "you"
+     }
+    ]
+   },
+   "writes": [
+    {
+     "method": "PATCH",
+     "target": "repos/romamo/demo/issues/16",
+     "body": {
+      "body": "Work\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/16/comments",
+     "body": {
+      "body": "Unlinked from romamo/demo#9: it no longer holds this item (`shipmill unlink`).\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    }
+   ]
+  },
+  {
+   "name": "retry",
+   "args": [
+    "unlink",
+    "#16",
+    "--blocked-by",
+    "#9"
+   ],
+   "then": true,
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "unlink",
+    "item": "romamo/demo#16",
+    "result": {
+     "comment": null,
+     "dry_run": false,
+     "label_removed": false,
+     "link": "not linked"
+    }
+   },
+   "writes": []
+  }
+ ]
+}

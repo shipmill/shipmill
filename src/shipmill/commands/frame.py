@@ -14,10 +14,10 @@ from typing import Protocol
 from shipmill import ops, policy
 from shipmill.commands import Arguments, arguments
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.grammar import RepoName
+from shipmill.domain.grammar import LARGEST, RepoName
 from shipmill.forge.item_hub import ItemHub
 from shipmill.forge.repo_gh import RepoGh
-from shipmill.forge.writer import Writer
+from shipmill.forge.writer import OneCall, Writer
 from shipmill.ops.relay import AGENT, Relay, RelayHub
 from shipmill.policy.agents import RolesConfig
 from shipmill.policy.roles import GATE_MAINTAINER, LoginReader, resolve
@@ -57,12 +57,18 @@ class Desk[H]:
 
 class At[H](Protocol):
     """Finds the desk of a folder; write is False on a dry run, which needs no identity to write.
-    repo is another repo to write to than the checkout's own, and host is `--as-host`, for the
-    command that takes it"""
+    repo is another repo to write to than the checkout's own; once is the call of a command that takes
+    `--as-host`"""
 
     def __call__(
-        self, root: Path, command: str, *, write: bool, repo: str | None = None, host: bool = False
+        self, root: Path, command: str, *, write: bool, repo: str | None = None, once: OneCall | None = None
     ) -> Desk[H]: ...
+
+
+class MakeWriter(Protocol):
+    """Makes the writer of a checkout to a repo, for a command"""
+
+    def __call__(self, top: Path, repo: str, command: str, /, *, once: OneCall | None = None) -> Writer: ...
 
 
 def desk(
@@ -71,22 +77,22 @@ def desk(
     *,
     write: bool,
     repo: str | None = None,
-    host: bool = False,
+    once: OneCall | None = None,
     environ: Mapping[str, str] = os.environ,
     login: LoginReader | None = None,
-    writer: Callable[..., Writer] = Writer,
+    writer: MakeWriter = Writer,
 ) -> Desk[ItemHub]:
     """The desk of the checkout root is in, writing to its own repo or to the one given. Refused,
     before any read of GitHub, for a folder in no checkout, an origin that is no GitHub repo, a repo
-    not its own in a component, and a write no identity allows"""
+    not its own in a component, and a write that no identity allows or whose App has no key on this host"""
     if not root.is_dir():
         raise ShipmillError(f"--repo {root} is not a folder")
     top, git = repo_checkout.top_of(root, {}, f"shipmill {command}")
     own = checkout.origin(top) if repo is not None else repo_checkout.repo_of(top, git, None, f"shipmill {command}")
     target = str(RepoName(repo)) if repo is not None else str(own)
-    out = writer(top, target, command, host=host)
+    out = writer(top, target, command, once=once)
     if write:
-        out.identity()
+        out.ready()
 
     @functools.cache
     def settings() -> policy.Settings | None:
@@ -110,7 +116,7 @@ def desk(
 
 def item_number(text: str) -> int:
     """An issue's or a pull request's number as an argument gives it"""
-    if not text.isascii() or not text.isdigit() or int(text) < 1:
+    if not text.isascii() or not text.isdigit() or not 1 <= int(text) <= LARGEST:
         raise argparse.ArgumentTypeError(f"{text!r} is no issue or pull request number")
     return int(text)
 

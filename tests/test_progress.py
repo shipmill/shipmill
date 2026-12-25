@@ -19,7 +19,7 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items.status_comment import STILL_OPEN, status_text, with_holds
 from shipmill.domain.marks.agent_marker import BODY_LIMIT, PAIR, marked
 from shipmill.domain.marks.mention import bare_mention
-from shipmill.forge.writer import Writer
+from shipmill.forge.writer import OneCall, Writer
 from shipmill.gitrepo import Git
 from shipmill.model import Detail, Edge, EdgeType, Holder, ItemGraph, ItemRef, Kind, Node, Triaged
 from shipmill.ops import Refused
@@ -164,8 +164,8 @@ def test_s158_34_a_write_whose_answer_cant_be_read_drops_the_row(tmp_path: Path,
         done = world.replay.gh(args, env, stdin)
         return done if len(world.steps) == before else subprocess.CompletedProcess(args, 0, answer, "")
 
-    def writer(top: Path, repo: str, name: str, **_: Any) -> Writer:
-        return Writer(top, repo, name, environ=world.environ, home=world.home, gh=garbled)
+    def writer(top: Path, repo: str, name: str, *, once: OneCall | None = None) -> Writer:
+        return Writer(top, repo, name, once=once, environ=world.environ, home=world.home, gh=garbled)
 
     at = functools.partial(frame.desk, environ=world.environ, login=lambda: "amy", writer=writer)
     with pytest.raises(Refused):
@@ -329,7 +329,7 @@ def test_s090_1_a_url_names_the_item_and_an_app_key_and_as_host_reach_the_writer
     key, url = str(key_file(tmp_path)), f"https://github.com/{REPO}/issues/7"
 
     def writer(top: Path, repo: str, name: str, **how: Any) -> Any:
-        given.append((repo, how["host"], how["environ"].get("SHIPMILL_APP_KEY")))
+        given.append((repo, how["once"].as_host, how["environ"].get("SHIPMILL_APP_KEY")))
         raise ShipmillError("no write")
 
     argv = ["--repo", str(world.root), "gh", "--app-key", key, "issue", "comment", "--status", "--body", "a", url]

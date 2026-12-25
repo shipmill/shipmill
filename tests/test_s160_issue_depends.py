@@ -1,5 +1,5 @@
 """Spec 160 part 3e-2e (#2960): what an issue depends on beyond its blocked-by relation comes from
-the record `chains.py link` writes where the forge can't hold the relation, never a `Depends on #N`
+the record `shipmill link` writes where the forge can't hold the relation, never a `Depends on #N`
 line (S-160-23): on shipmill's own issue the `item depends=` pair that opens its body, on a
 person's issue the App's `waits-on` comment, posted through `shipmill wait`. `unlink` takes the
 record off, the `text-wait` label follows it (S-126-8), and the list read (S-126-11) and doctor
@@ -10,12 +10,11 @@ import json
 import re
 from collections.abc import Mapping
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
 import pytest
 
-from shipmill import cli, item_list, item_marks, item_rules, label_waits
+from shipmill import item_list, item_marks, item_rules, label_waits
 from shipmill.doctor import label_wait_checks
 from shipmill.item_list import Blocker, Listed, Source
 from shipmill.model import ItemRef, Kind, Labels
@@ -23,9 +22,7 @@ from shipmill.state import triage
 
 from . import chains_out, items, threads
 from .conftest import FakeGitHub
-from .test_chains import Forge, link
-from .test_chains import ch as ch  # noqa: F401  (the fixtures)
-from .test_chains import forge as forge  # noqa: F401
+from .test_chains_show import Forge
 
 REPO = "o/r"
 BOT = "shipmill-o[bot]"
@@ -71,18 +68,6 @@ def depends(node: dict[str, Any], bot_login: str | None = BOT) -> list[str]:
     return [f"{o}/{n}#{k}" for o, n, k in triage.item_depends(node, ("o", "r"), bot_login)]
 
 
-def writers(forge: Forge) -> dict[str, Any]:
-    return {
-        "run": forge,
-        "write": forge,
-        "edit": forge.edit,
-        "comment": forge.comment,
-        "label": forge.write_label,
-        "wait": forge.post_wait,
-        "delete": forge.delete,
-    }
-
-
 # -- the reader: S-160-23
 
 
@@ -123,93 +108,14 @@ def test_s160_23_s041_23_the_apps_comment_records_the_hold_with_and_without_text
     assert triage.unlinked_of(holds.spoken, ("o", "r"), holds.body, {}, {}, {("o", "r", 12)}) == []
 
 
-# -- chains.py link and unlink: S-160-23, S-126-8, S-126-20
+# -- `script chains show`: S-160-23
 
 
-def test_s160_23_s126_8_a_refused_link_writes_the_pair_on_shipmills_own_issue(
-    ch: ModuleType, forge: Forge, capsys: pytest.CaptureFixture[str]
-) -> None:
-    forge.refuse_write = REFUSED
-    forge.add("o/r#5", items.body("Builds the parser."))
-    forge.add("someone/else#2")
-    assert link(ch, forge, "o/r#5", "--blocked-by", "someone/else#2") == 0
-    assert forge.writes() == ["addBlockedBy", "PATCH", "+text-wait"]
-    assert item_marks.depends(forge.body("o/r#5"), REPO) == (ItemRef("someone/else", 2),)
-    assert "Builds the parser." in forge.body("o/r#5")
-    out = capsys.readouterr().out
-    assert f"text only: {REFUSED}" in out and "added label text-wait to o/r#5" in out
-
-    forge.calls.clear()  # again: the pair holds it already, so nothing new is written
-    assert link(ch, forge, "o/r#5", "--blocked-by", "someone/else#2") == 0
-    assert forge.writes() == ["addBlockedBy"]
-
-
-def test_s160_23_s126_8_a_refused_link_posts_the_apps_waits_on_comment_on_a_persons_issue(
-    ch: ModuleType, forge: Forge, capsys: pytest.CaptureFixture[str]
-) -> None:
-    forge.refuse_write = REFUSED
-    forge.add("o/r#5", "Needs the parser.\n\nDepends on someone/else#2")
-    forge.add("someone/else#2")
-    assert link(ch, forge, "o/r#5", "--blocked-by", "someone/else#2") == 0
-    assert forge.writes() == ["addBlockedBy", "wait", "+text-wait"]  # the body stays as its author wrote it
-    assert forge.body("o/r#5") == "Needs the parser.\n\nDepends on someone/else#2"
-    posted = [v for _, v in forge.calls if v.get("on") == "someone/else#2"]
-    assert len(posted) == 1 and posted[0]["ref"] == "o/r#5" and REFUSED in posted[0]["why"]
-    assert "a waits-on comment on someone/else#2" in capsys.readouterr().out
-
-    forge.calls.clear()  # again: the App's comment holds it already
-    assert link(ch, forge, "o/r#5", "--blocked-by", "someone/else#2") == 0
-    assert forge.writes() == ["addBlockedBy"]
-
-
-def test_s160_23_shipmill_waits_own_link_posts_no_second_comment(ch: ModuleType, forge: Forge) -> None:
-    """`shipmill wait` links with --by-wait: its own hold comment is the record"""
-    forge.refuse_write = REFUSED
-    forge.add("o/r#5", "Needs the parser.")
-    forge.add("someone/else#2")
-    assert link(ch, forge, "o/r#5", "--blocked-by", "someone/else#2", "--by-wait") == 0
-    assert forge.writes() == ["addBlockedBy", "+text-wait"]
-
-
-def test_s126_20_a_relation_in_place_writes_no_record(ch: ModuleType, forge: Forge) -> None:
-    a = forge.add("o/r#5", items.body("Builds the parser."))
-    b = forge.add("o/r#4")
-    assert link(ch, forge, "o/r#5", "--blocked-by", "o/r#4") == 0
-    assert (a, b) in forge.blocked
-    assert forge.writes() == ["addBlockedBy"]  # no Depends on line, no pair: the relation is the link
-    assert item_marks.depends(forge.body("o/r#5"), REPO) == ()
-
-
-def test_s160_23_s126_8_unlink_takes_the_pair_off_and_text_wait_with_it(
-    ch: ModuleType, forge: Forge, capsys: pytest.CaptureFixture[str]
-) -> None:
-    built = "docs/specs/001-parser.md"
-    forge.add("o/r#5", items.body("Builds the parser.", builds=built, depends=("someone/else#2",)), labels=(TEXT_WAIT,))
-    forge.add("someone/else#2")
-    assert ch.main(["unlink", "o/r#5", "--blocked-by", "someone/else#2"], **writers(forge)) == 0
-    assert forge.writes() == ["PATCH", "comment", "-text-wait"]
-    assert forge.body("o/r#5") == items.body("Builds the parser.", builds=built)
-    assert "removed label text-wait from o/r#5" in capsys.readouterr().out
-
-
-def test_s160_23_s126_8_unlink_deletes_the_apps_waits_on_comment(ch: ModuleType, forge: Forge) -> None:
-    forge.add("o/r#5", "Needs the parser.", labels=(TEXT_WAIT,))
-    forge.add("someone/else#2")
-    forge.wait("o/r#5", "someone/else#2")
-    forge.said("o/r#5", "Looks good to me.", login="eve", association="OWNER")
-    assert ch.main(["unlink", "o/r#5", "--blocked-by", "someone/else#2"], **writers(forge)) == 0
-    assert forge.writes() == ["delete", "comment", "-text-wait"]
-    assert [n["body"] for n in forge.threads["o/r#5"]] == ["Looks good to me."]
-
-    forge.calls.clear()  # nothing left: no write
-    assert ch.main(["unlink", "o/r#5", "--blocked-by", "someone/else#2"], **writers(forge)) == 0
-    assert forge.writes() == []
-
-
-def test_s160_23_a_depends_on_line_is_no_hold_in_chains_show(forge: Forge, capsys: pytest.CaptureFixture[str]) -> None:
-    forge.add("o/r#5", "Depends on o/r#4")
-    forge.add("o/r#4")
-    forge.add("o/r#6", items.body("Builds it.", depends=("o/r#4",)))
+def test_s160_23_a_depends_on_line_is_no_hold_in_chains_show(capsys: pytest.CaptureFixture[str]) -> None:
+    forge = Forge(chains_out)
+    forge.issue("o/r#5", body="Depends on o/r#4")
+    forge.issue("o/r#4")
+    forge.issue("o/r#6", body=items.body("Builds it.", depends=("o/r#4",)))
     chains_out.main(["show", "o/r#5", "o/r#6", "--json"], run=forge, contents=lambda _repo: None)
     rows = {row["ref"]: row for row in json.loads(capsys.readouterr().out)["rows"]}
     assert rows["o/r#5"]["holds"] == [] and rows["o/r#6"]["holds"] == ["o/r#4"]
@@ -311,42 +217,6 @@ def test_s160_23_the_list_read_and_doctor_read_with_the_triage_reads_login() -> 
     assert github.waits_login == label_waits.ANY_APP  # doctor, which reads no login, where app_id is set
 
 
-def app_checkout(tmp_path: Path) -> Path:
-    (tmp_path / ".github").mkdir()
-    (tmp_path / ".github" / "shipmill.toml").write_text('[agents]\nprompt = "/t"\napp_id = 1\n', encoding="utf-8")
-    return tmp_path
-
-
-def test_s160_23_link_never_reads_a_pasted_pair_as_shipmills_record(
-    ch: ModuleType, forge: Forge, tmp_path: Path
-) -> None:
-    """With the App set, a pair amy pasted into her issue is no record: link posts the App's
-    waits-on comment and leaves her body as she wrote it, with --bot-login or without it"""
-    pasted = items.body("Copied.", depends=("someone/else#2",))
-    forge.refuse_write = REFUSED
-    forge.add("o/r#5", pasted, author=AMY)  # a person who pasted a signed pair
-    forge.add("someone/else#2")
-    assert (
-        ch.main(["link", "o/r#5", "--blocked-by", "someone/else#2"], checkout=app_checkout(tmp_path), **writers(forge))
-        == 0
-    )
-    assert forge.writes() == ["addBlockedBy", "wait", "+text-wait"] and forge.body("o/r#5") == pasted
-    forge.calls.clear()
-    assert link(ch, forge, "o/r#5", "--blocked-by", "someone/else#2", "--bot-login", "shipmill[bot]") == 0
-    assert forge.writes() == ["addBlockedBy"]  # the App's comment holds it now
-
-
-def test_s160_23_unlink_never_edits_a_persons_pasted_pair(ch: ModuleType, forge: Forge, tmp_path: Path) -> None:
-    pasted = items.body("Copied.", depends=("someone/else#2",))
-    forge.add("o/r#5", pasted, labels=(TEXT_WAIT,), author=AMY)
-    forge.add("someone/else#2")
-    argv = ["unlink", "o/r#5", "--blocked-by", "someone/else#2"]
-    assert ch.main(argv, checkout=app_checkout(tmp_path), **writers(forge)) == 0
-    assert forge.writes() == [] and forge.body("o/r#5") == pasted
-    assert ch.main([*argv, "--bot-login", "shipmill[bot]"], **writers(forge)) == 0
-    assert forge.writes() == [] and forge.body("o/r#5") == pasted
-
-
 def test_s160_23_no_skill_says_link_writes_a_depends_on_line() -> None:
     """#3037 review: the skills tell a session what `shipmill link` and `unlink` write, which is no
     `Depends on` line on an issue or a pull request since S-160-23"""
@@ -364,63 +234,9 @@ def test_s160_23_no_skill_says_link_writes_a_depends_on_line() -> None:
 # -- `shipmill link --migrate` is gone (S-126-1 to S-126-7 dropped, D-199)
 
 
-def test_s160_23_link_migrate_is_gone(capsys: pytest.CaptureFixture[str]) -> None:
-    with pytest.raises(SystemExit) as exited:
-        cli.main(["link", "#5", "--blocked-by", "#4", "--migrate"])
-    assert exited.value.code == 2
-    assert "unrecognized arguments: --migrate" in capsys.readouterr().err
-
-
 # -- #3037: link takes as recorded exactly what triage counts (F-1, F-3, F-5, F-7)
 
 APP = "shipmill[bot]"  # the login of the Bot the test forge's App comments are by
-
-
-def node_of(forge: Forge, ref: str) -> dict[str, Any]:
-    """The issue as triage's item_depends reads it from the forge"""
-    owner, name, number = re.split(r"[/#]", ref)
-    return forge.pull(forge.issues[(owner, name, int(number))])
-
-
-def test_3037_f1_with_the_app_a_persons_marked_body_gets_no_pair_and_triage_reads_the_wait(
-    ch: ModuleType, forge: Forge
-) -> None:
-    """A person's body with the agent line is no body of shipmill's own while the App writes: link
-    posts the App's waits-on comment, never a pair into their body, and triage reads the wait"""
-    forge.refuse_write = REFUSED
-    mine = items.body("Alice's notes, signed by a copy.")
-    forge.add("o/r#5", mine, author=("alice", "User", "OWNER"))
-    forge.add("someone/else#2")
-    argv = ["link", "o/r#5", "--blocked-by", "someone/else#2"]
-    assert ch.main(argv, **writers(forge), app=True) == 0
-    assert forge.writes() == ["addBlockedBy", "wait", "+text-wait"]
-    assert forge.body("o/r#5") == mine
-    assert depends(node_of(forge, "o/r#5"), APP) == ["someone/else#2"]
-
-    # the App's own issue, a Bot's body: the pair, which triage reads with the App too
-    forge = Forge(ch)
-    forge.refuse_write = REFUSED
-    forge.add("o/r#6", items.body("Builds it."), author=("shipmill", "Bot", "NONE"))
-    forge.add("someone/else#2")
-    assert ch.main(["link", "o/r#6", "--blocked-by", "someone/else#2"], **writers(forge), app=True) == 0
-    assert forge.writes() == ["addBlockedBy", "PATCH", "+text-wait"]
-    assert depends(node_of(forge, "o/r#6"), APP) == ["someone/else#2"]
-
-
-@pytest.mark.parametrize("app", [False, True])
-def test_3037_f1_an_outsiders_pasted_waits_on_comment_never_stands_in_for_the_record(
-    ch: ModuleType, forge: Forge, app: bool
-) -> None:
-    forge.refuse_write = REFUSED
-    forge.add("o/r#5", "Needs the parser.")
-    forge.add("someone/else#2")
-    forge.said(
-        "o/r#5", threads.waits_on("someone/else#2", "spoofed", repo=REPO), login="mallory", association="CONTRIBUTOR"
-    )
-    assert depends(node_of(forge, "o/r#5"), APP) == [] and depends(node_of(forge, "o/r#5"), None) == []
-    assert ch.main(["link", "o/r#5", "--blocked-by", "someone/else#2"], **writers(forge), app=app) == 0
-    assert forge.writes() == ["addBlockedBy", "wait", "+text-wait"]  # the App's own record, beside the paste
-    assert depends(node_of(forge, "o/r#5"), APP) == ["someone/else#2"]
 
 
 def test_3037_f3_without_the_app_an_outsiders_waits_on_counts_nowhere() -> None:
@@ -435,16 +251,6 @@ def test_3037_f3_without_the_app_an_outsiders_waits_on_counts_nowhere() -> None:
         )
     app = issue("Needs the parser.", comments=(refused_wait("o/r#12"),))
     assert depends(app, triage.ANY_APP) == ["o/r#12"]  # the App's, its login unknown
-
-
-def test_3037_f5_shipmill_waits_link_writes_no_pair_beside_its_comment(ch: ModuleType, forge: Forge) -> None:
-    """S-147-4: `shipmill wait`'s own comment is the one record, on shipmill's own issue too"""
-    forge.refuse_write = REFUSED
-    own = items.body("Builds the parser.")
-    forge.add("o/r#5", own)
-    forge.add("someone/else#2")
-    assert link(ch, forge, "o/r#5", "--blocked-by", "someone/else#2", "--by-wait") == 0
-    assert forge.writes() == ["addBlockedBy", "+text-wait"] and forge.body("o/r#5") == own
 
 
 def test_3037_f7_an_items_newest_waits_on_pair_decides_and_a_turn_holds_nothing() -> None:

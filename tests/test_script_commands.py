@@ -60,7 +60,7 @@ def script_help(script: Path) -> subprocess.CompletedProcess[str]:
 def test_s148_1_the_table_names_every_script_and_only_scripts_that_exist() -> None:
     on_disk = {p.relative_to(SKILLS) for p in SKILLS.glob("*/scripts/*.py")}
     named = [path for _, _, path in EVERY]
-    assert len(named) == len(set(named)) == 13
+    assert len(named) == len(set(named)) == 12
     moved = {Path("github-ship-watch", "scripts", f"{name}.py") for name in ("metrics", "trends")}  # spec 169, slice 12
     moved |= {Path("github-ship-watch", "scripts", "retro.py")}  # slices 13 and 14
     moved |= {Path("product-intake", "scripts", "plans.py")}  # slice 16
@@ -69,6 +69,7 @@ def test_s148_1_the_table_names_every_script_and_only_scripts_that_exist() -> No
     moved |= {Path("github-ship-watch", "scripts", "watch_state.py")}  # slice 19
     moved |= {Path("github-ship-watch", "scripts", "fleet.py")}  # slice 21
     moved |= {Path("github-pr-triage", "scripts", "landed.py")}  # spec 171, slice 10
+    moved |= {Path("github-issue-triage", "scripts", "chains.py")}  # spec 171, slice 15
     assert set(named) | moved == on_disk
     assert set(COMMANDS[STATE]) == {"setup"}
     for name, path in COMMANDS[STATE].items():
@@ -77,10 +78,7 @@ def test_s148_1_the_table_names_every_script_and_only_scripts_that_exist() -> No
         assert name == path.stem.replace("_", "-")
 
 
-HELPED = [entry for entry in EVERY if entry[1] != "chains"]  # its help lists its moved reads too (S-171-21)
-
-
-@pytest.mark.parametrize(("group", "name", "path"), HELPED, ids=[f"{group} {name}" for group, name, _ in HELPED])
+@pytest.mark.parametrize(("group", "name", "path"), EVERY, ids=[f"{group} {name}" for group, name, _ in EVERY])
 def test_s148_1_a_commands_help_is_its_scripts(group: str, name: str, path: Path) -> None:
     # #3136: the command in this process; the script stays a process, one case per script
     ran, want = command(group, name, "--help"), script_help(SKILLS / path)

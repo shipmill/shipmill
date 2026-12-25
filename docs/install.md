@@ -899,7 +899,8 @@ name counts as a write. To let writes go as your login:
   exits 2
 - for one call: `shipmill gh --as-host <the same arguments>`, before `gh`'s first argument;
   it exits 2 where `app_id` is set, where `identity = "none"`, or with `--app-key`. The skills pass it only for a write
-  a person approved in the chat, never on their own and never in a headless session
+  a person approved in the chat, never on their own and never in a headless session.
+  `shipmill link` and `shipmill unlink` take `--as-host` too, by the same rules
 
 `shipmill app-token`
 works outside a checkout too: there it caches the token in

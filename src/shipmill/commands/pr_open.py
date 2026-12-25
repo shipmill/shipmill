@@ -7,6 +7,7 @@ from shipmill import ops
 from shipmill.commands import arguments
 from shipmill.commands.frame import At, body_of, desk, item_number
 from shipmill.forge.pull_hub import PullHub
+from shipmill.forge.writer import AS_HOST, OneCall
 from shipmill.ops.pr_open import NAME, PlanKind, PrOpen, PullOpened, pr_open
 from shipmill.store.pull_branch import PullBranch
 
@@ -58,10 +59,11 @@ def run(argv: Sequence[str], at: At[object] = desk) -> ops.Effect[PullOpened]:
         as_host=args.as_host,
         dry_run=args.dry_run,
     )
-    here = at(args.repo, NAME, write=False, host=given.as_host)
+    once = OneCall(NAME, tuple(word for word in argv if word != AS_HOST), given.as_host)
+    here = at(args.repo, NAME, write=False, once=once)
     if given.as_host and here.writer.app:  # the operation refuses this, beside every other broken rule
         here = at(args.repo, NAME, write=False)
     elif not given.dry_run:
-        here.writer.identity()
+        here.writer.ready()
     tree = PullBranch(here.top, f"shipmill {NAME}")
     return here.carry(lambda: pr_open(PullHub(here.writer), tree, given, here.writer.environ))

@@ -317,8 +317,8 @@ REGISTRY = Registry(
         Label(
             LabelName(TEXT_WAIT),
             "An open issue whose record of a wait names an item no blocked-by relation records (spec 126, S-160-23).",
-            _writer([C], "chains.py link and unlink"),
-            ("label_waits.py", "doctor.py", "item_list.py", "chains.py"),
+            _writer([C], "shipmill link, unlink and wait"),
+            ("label_waits.py", "doctor.py", "item_list.py", "ops/link.py"),
             public=True,
             color=Color("c2e0c6"),
             description=Description(f"A wait no blocked-by relation records ({WRITTEN})"),

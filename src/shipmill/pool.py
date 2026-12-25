@@ -18,13 +18,12 @@ callable, and every write goes through a `Hub`, so tests pass fakes."""
 import datetime as dt
 import json
 import re
-import sys
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
-from shipmill import cli_command, link
+from shipmill import cli_command
 from shipmill.app_gh import ADVISORY
 from shipmill.asking import decided_body
 from shipmill.domain.items import item_rules, pool_held
@@ -63,7 +62,6 @@ from shipmill.errors import ReleaseError
 from shipmill.forge import item_list
 from shipmill.forge.item_list import GraphQL
 from shipmill.forge.pool_reads import Meter, read_full, read_record, self_found_facts
-from shipmill.link import ChainsRunner
 from shipmill.operations import Code, Next, Refusal, collect, failure, refuse
 from shipmill.policy import role_table
 from shipmill.policy.agents import MAINTAINER
@@ -80,7 +78,7 @@ type Reader = Callable[[str], GraphQL]  # a repository's GraphQL: the home's as 
 
 
 class LinkRefused(ReleaseError):
-    """chains.py link refused a link, with its message"""
+    """`shipmill link` refused a link, with its message"""
 
 
 class Hub(Protocol):
@@ -121,19 +119,14 @@ class Hub(Protocol):
         ...
 
     def link(self, member: ItemRef, root: ItemRef) -> None:
-        """member's blocked-by link to root, through `shipmill link`'s path; LinkRefused when
-        chains.py refuses it"""
+        """member's blocked-by link to root, as `shipmill link` writes it; LinkRefused when it is
+        refused"""
         ...
 
 
-def chains_link(runner: ChainsRunner, root_dir: Path, member: ItemRef, root: ItemRef) -> None:
-    """S-145-4: member's blocked-by link to root through chains.py link, run from the checkout as
-    `shipmill link` runs it (spec 041, spec 126); LinkRefused with its message when it refuses"""
-    request = link.LinkRequest(False, member, root, False)
-    proc = runner(request.command(sys.executable, link.chains_script()), root_dir)
-    if proc.returncode != 0:
-        said = (proc.stderr.strip() or proc.stdout.strip() or f"chains.py link exited {proc.returncode}").splitlines()
-        raise LinkRefused(f"{member} --blocked-by {root}: {said[-1]}")
+type Link = Callable[[Path, ItemRef, ItemRef], None]
+"""S-145-4: a member's blocked-by link to its root, written from the checkout at the path given; `LinkRefused`
+with the operation's message when it is refused"""
 
 
 # -- the operations (spec 143's shape) ------------------------------------------------------------

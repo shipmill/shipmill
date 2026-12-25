@@ -7,10 +7,7 @@ read and write it so"""
 
 import json
 from collections.abc import Callable
-from types import ModuleType
 from typing import Any
-
-import pytest
 
 from shipmill import command_marks, walk
 from shipmill.agent_marker import marked
@@ -22,10 +19,7 @@ from shipmill.walk import Changes, Pull, WaitedItem
 
 from . import items, threads
 from . import watch_out as watch
-from .test_chains import Forge, link
-from .test_chains import ch as ch  # noqa: F401  (the fixture)
 from .test_gate_parked_holds import BEFORE, HEAD
-from .test_shipmill_link import unlink
 
 REPO = "o/r"
 BOT = "shipmill-o[bot]"
@@ -227,102 +221,7 @@ def test_s160_23_the_watch_parks_a_pull_request_by_its_reading_never_its_line() 
 # -- chains.py link on a pull request
 
 
-def test_s160_23_link_posts_the_waits_on_pair_on_shipmills_pull_request(
-    ch: ModuleType, capsys: pytest.CaptureFixture[str]
-) -> None:
-    forge = Forge(ch)
-    forge.add("o/r#21", marked("Builds the parser."), kind="PullRequest")
-    forge.add("o/r#25", kind="PullRequest")
-    assert link(ch, forge, "o/r#21", "--blocked-by", "o/r#25") == 0
-    assert forge.writes() == ["wait"]  # through `shipmill wait`: no body edit, no relation
-    [said] = forge.threads["o/r#21"]
-    assert command_marks.waits_on(said["body"], REPO) == command_marks.WaitMark(ItemRef(REPO, 25))
-    assert capsys.readouterr().out.strip() == "added to o/r#21: a waits-on pair on o/r#25"
-    forge.calls.clear()
-    assert link(ch, forge, "o/r#21", "--blocked-by", "o/r#25") == 0
-    assert forge.writes() == [] and capsys.readouterr().out.strip() == "already linked"
-
-
-def test_s160_23_link_writes_nothing_on_a_persons_pull_request(
-    ch: ModuleType, capsys: pytest.CaptureFixture[str]
-) -> None:
-    forge = Forge(ch)
-    forge.add("o/r#21", "Builds the parser.\n", kind="PullRequest")
-    forge.add("o/r#25", kind="PullRequest")
-    with pytest.raises(SystemExit) as exit_:
-        link(ch, forge, "o/r#21", "--blocked-by", "o/r#25")
-    assert exit_.value.code == 2
-    assert "a person's pull request" in capsys.readouterr().err
-    assert forge.writes() == [] and forge.body("o/r#21") == "Builds the parser.\n"
-
-
 # -- chains.py unlink on a pull request
-
-
-def test_s160_23_unlink_deletes_the_waits_on_comments_and_the_pull_request_holds_nothing(
-    ch: ModuleType, capsys: pytest.CaptureFixture[str]
-) -> None:
-    forge = Forge(ch)
-    forge.add("o/r#100", marked("Builds the parser."), kind="PullRequest")
-    forge.add("o/r#50", kind="PullRequest")
-    forge.add("o/r#60", kind="PullRequest")
-    forge.wait("o/r#100", "o/r#60")  # an older pair, superseded
-    forge.wait("o/r#100", "o/r#50")
-    forge.said("o/r#100", marked("A note of shipmill's own."))
-    assert unlink(ch, forge, "o/r#100", "--blocked-by", "o/r#50") == 0
-    assert forge.writes() == ["delete", "delete", "comment"]
-    assert capsys.readouterr().out.strip() == "removed from o/r#100: the waits-on pair on o/r#50"
-    thread = forge.threads["o/r#100"]
-    assert [c["body"] for c in thread] == [marked("A note of shipmill's own."), ch.UNLINKED_NOTE.format(other="o/r#50")]
-    pull = {**node(100, marked("Builds the parser.")), "comments": {"nodes": thread}}
-    assert depends(pull, None) == []  # neither #50 nor the older #60 holds it
-
-
-def test_s160_23_unlink_fails_closed_and_a_rerun_finishes_it(
-    ch: ModuleType, capsys: pytest.CaptureFixture[str]
-) -> None:
-    forge = Forge(ch)
-    forge.add("o/r#100", marked("Builds the parser."), kind="PullRequest")
-    forge.add("o/r#50", kind="PullRequest")
-    for on in ("o/r#60", "o/r#70", "o/r#50"):
-        forge.wait("o/r#100", on)
-    deleted: list[int] = []
-
-    def flaky(ref: Any, comment_id: int) -> None:
-        if len(deleted) == 1:
-            ch.fail(f"deleting the comment {comment_id} on {ref} failed")
-        deleted.append(comment_id)
-        forge.delete(ref, comment_id)
-
-    argv = ["unlink", "o/r#100", "--blocked-by", "o/r#50"]
-    writers = {"write": forge, "edit": forge.edit, "comment": forge.comment}
-    with pytest.raises(SystemExit) as exit_:
-        ch.main(argv, run=forge, delete=flaky, **writers)
-    assert exit_.value.code == 2
-    assert forge.writes() == ["delete"] and forge.comments == []  # the oldest went, no note
-    pull = {**node(100, marked("Builds the parser.")), "comments": {"nodes": forge.threads["o/r#100"]}}
-    assert depends(pull, None) == ["o/r#50"]  # the newest pair still holds
-    capsys.readouterr()
-    assert unlink(ch, forge, "o/r#100", "--blocked-by", "o/r#50") == 0
-    assert forge.writes() == ["delete", "delete", "delete", "comment"]
-    assert capsys.readouterr().out.strip() == "removed from o/r#100: the waits-on pair on o/r#50"
-    pull = {**node(100, marked("Builds the parser.")), "comments": {"nodes": forge.threads["o/r#100"]}}
-    assert depends(pull, None) == []
-
-
-def test_s160_23_unlink_of_an_item_the_newest_pair_doesnt_name_is_not_linked(
-    ch: ModuleType, capsys: pytest.CaptureFixture[str]
-) -> None:
-    forge = Forge(ch)
-    forge.add("o/r#100", marked("Builds the parser."), kind="PullRequest")
-    forge.add("o/r#50", kind="PullRequest")
-    forge.add("o/r#60", kind="PullRequest")
-    forge.wait("o/r#100", "o/r#50")
-    forge.wait("o/r#100", "o/r#60")
-    assert unlink(ch, forge, "o/r#100", "--blocked-by", "o/r#50") == 0
-    assert forge.writes() == []
-    assert capsys.readouterr().out.strip() == "not linked"
-    assert len(forge.threads["o/r#100"]) == 2
 
 
 def test_s160_23_an_outsiders_pasted_pair_after_a_trusted_one_keeps_the_wait() -> None:

@@ -2,134 +2,16 @@
 accept stays read; a plan's item sentence asks for no link; a plan edited after its accept counts
 its answer date from the edit; without gh or the network"""
 
-from pathlib import Path
 from types import ModuleType
-from typing import Any
-
-import pytest
 
 from . import verdicts
-from .test_chains import APP_AUTHOR, COORDINATOR, Forge, link, run_link
-from .test_chains import ch as ch  # noqa: F401  (the fixture)
-from .test_intake_plans import at, full_plan, open_plan, owner
+from .test_intake_plans import full_plan, open_plan, owner
 from .test_intake_plans import ist as ist  # noqa: F401  (the fixture)
 from .test_intake_plans_answer_by import on, read
 from .test_status_comment_readers import HOLDS, by_bot, day, issue
 from .test_status_comment_readers import ts as ts  # noqa: F401  (the fixture)
 
 PLAN = full_plan()  # it opens with the plan pair product intake writes (spec 160)
-
-
-class LabelledForge(Forge):
-    """The fake forge, its resolve read answering each issue's labels too"""
-
-    def __init__(self, ch: ModuleType) -> None:
-        super().__init__(ch)
-        self.labels: dict[tuple[str, str, int], tuple[str, ...]] = {}
-
-    def label(self, ref: str, *names: str) -> None:
-        repo, _, number = ref.partition("#")
-        owner_, _, name = repo.partition("/")
-        self.labels[(owner_.lower(), name.lower(), int(number))] = names
-
-    def __call__(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
-        response = super().__call__(query, variables)
-        if query == self.ch.RESOLVE:
-            node = ((response.get("data") or {}).get("repository") or {}).get("issueOrPullRequest")
-            if node is not None and node["__typename"] == "Issue":
-                key = (str(variables["owner"]).lower(), str(variables["name"]).lower(), int(variables["number"]))
-                node["labels"] = {"nodes": [{"name": n} for n in self.labels.get(key, ())]}
-        return response
-
-
-@pytest.fixture
-def forge(ch: ModuleType) -> LabelledForge:
-    return LabelledForge(ch)
-
-
-@pytest.mark.parametrize("child", [True, False])
-@pytest.mark.parametrize("by", ["label", "marker"])
-def test_2100_a_link_on_a_goal_plan_writes_the_relation_alone(
-    ch: ModuleType, forge: LabelledForge, capsys: pytest.CaptureFixture[str], child: bool, by: str
-) -> None:
-    body = PLAN if by == "marker" else "The plan, as accepted\n"
-    p, c = forge.add("o/r#1", body), forge.add("o/r#2")
-    if by == "label":
-        forge.label("o/r#1", "goal-plan")
-    how = "--child" if child else "--blocked-by"
-    assert link(ch, forge, "o/r#1", how, "o/r#2") == 0
-    assert (forge.parents.get(c) == p) if child else ((p, c) in forge.blocked)
-    assert forge.body("o/r#1") == body
-    assert forge.writes() == ["addSubIssue" if child else "addBlockedBy"]
-    out = capsys.readouterr().out
-    relation = "o/r#2 is a sub-issue of o/r#1" if child else "o/r#1 is blocked by o/r#2"
-    assert f"linked: {relation}" in out
-    assert "o/r#1 is a goal plan: its body kept as accepted (spec 028)" in out
-    assert "added to" not in out
-
-    forge.calls.clear()  # again: the relation is there, nothing is written
-    assert link(ch, forge, "o/r#1", how, "o/r#2") == 0
-    assert forge.writes() == []
-    assert "already linked" in capsys.readouterr().out
-
-
-def test_2100_a_product_child_link_on_a_plan_writes_the_sub_issue_alone(
-    ch: ModuleType, forge: LabelledForge, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    p, c = forge.add("acme/api#3", PLAN, author=APP_AUTHOR), forge.add("acme/web#7")  # #3067: the App's plan
-    code, _ = run_link(
-        ch, forge, tmp_path, COORDINATOR, "acme/product", "--product", "acme/api#3", "--child", "acme/web#7"
-    )
-    assert code == 0
-    assert forge.parents[c] == p and forge.body("acme/api#3") == PLAN
-    assert forge.writes() == ["addSubIssue"]
-    assert "its body kept as accepted" in capsys.readouterr().out
-
-
-def test_2100_a_refused_relation_on_a_plan_exits_2_with_nothing_written(
-    ch: ModuleType, forge: LabelledForge, capsys: pytest.CaptureFixture[str]
-) -> None:
-    forge.add("o/r#1", PLAN)
-    forge.add("someone/else#2")
-    forge.refuse_write = "Issues must belong to the same owner"
-    with pytest.raises(SystemExit) as exit_:
-        link(ch, forge, "o/r#1", "--blocked-by", "someone/else#2")
-    assert exit_.value.code == 2
-    captured = capsys.readouterr()
-    assert "Issues must belong to the same owner" in captured.err and "goal plan" in captured.err
-    assert "text only" not in captured.out
-    assert forge.body("o/r#1") == PLAN
-    assert "PATCH" not in forge.writes()
-
-
-def test_2100_an_ordinary_issue_and_a_pull_request_keep_their_body(
-    ch: ModuleType, forge: LabelledForge, capsys: pytest.CaptureFixture[str]
-) -> None:
-    # S-160-23: a link writes no line, so a body quoting a plan pair stays as it is
-    quoted = "Build it.\n\n<!-- shipmill:plan goal=G-1 rev=1 -->\n"
-    forge.add("o/r#5", quoted)
-    forge.label("o/r#5", "feature", "goal-planning")
-    forge.add("o/r#4")
-    assert link(ch, forge, "o/r#5", "--blocked-by", "o/r#4") == 0
-    assert forge.body("o/r#5") == quoted
-    # S-160-23: shipmill's own pull request's link is a waits-on pair, its body kept, whatever it opens with
-    forge.add("o/r#115", PLAN, kind="PullRequest")
-    assert link(ch, forge, "o/r#115", "--blocked-by", "o/r#4") == 0
-    assert forge.body("o/r#115") == PLAN
-    assert capsys.readouterr().out.strip().endswith("added to o/r#115: a waits-on pair on o/r#4")
-
-
-def test_2100_an_accepted_filed_plan_linked_blocked_by_still_reads_filed(
-    ch: ModuleType, ist: ModuleType, forge: LabelledForge
-) -> None:
-    forge.add("o/r#20", PLAN)
-    forge.label("o/r#20", "goal-plan")
-    forge.add("o/r#30")
-    assert link(ch, forge, "o/r#20", "--blocked-by", "o/r#30") == 0
-    # the plan as intake_state.py --plans reads it after the link: edited only if its body changed
-    edited = None if forge.body("o/r#20") == PLAN else at(11)
-    plan = open_plan(20, owner("accept", 10), body=forge.body("o/r#20"), edited=edited)
-    assert read(ist, plan, on("2026-10-21")).state == "PLAN_FILED"
 
 
 def test_2100_a_plans_item_sentence_asks_for_no_link(ts: ModuleType) -> None:

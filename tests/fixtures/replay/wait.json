@@ -1,0 +1,699 @@
+{
+ "config": "name = \"demo\"\nmode = \"release\"\nbranch = \"main\"\nversion_files = \"pyproject\"\n\n[changelog]\nstyle = \"keep-a-changelog\"\n\n[bump]\nfrom = \"headings\"\nmajor = [\"Breaking\"]\nminor = [\"Added\", \"Changed\"]\npatch = [\"Fixed\"]\n\n[lanes.dev]\nquiet_minutes = 30\n\n[lanes.rc]\nschedule = [\"daily 07:00 UTC\"]\ngithub_release = true\n\n[lanes.stable]\npromote_from = \"rc\"\nschedule = [\"Mon 07:00 UTC\"]\ngithub_release = true\ndispatch = [\"publish.yml\"]\n\n[lanes.hotfix]\ngithub_release = true\n\n[[version_lines]]\nfile = \"README.md\"\npattern = 'demo \\S+$'\nreplace = \"demo {version}\"\n\n[agents]\nprompt = \"/t\"\nidentity = \"host\"\n\n[agents.roles]\nmaintainer = [\"amy\"]\n",
+ "version": "0.409.0",
+ "recording": {
+  "repo": "romamo/demo",
+  "viewer": "shipmill-demo[bot]",
+  "items": {
+   "7": {
+    "issue": {
+     "number": 7,
+     "state": "open",
+     "title": "Item 7",
+     "body": "Work to do\n\nWritten by shipmill.\n<!-- shipmill:agent -->",
+     "labels": [],
+     "user": {
+      "login": "shipmill-demo[bot]",
+      "type": "Bot"
+     },
+     "author_association": "NONE",
+     "created_at": "2026-12-20T10:00:00Z"
+    },
+    "comments": []
+   },
+   "8": {
+    "issue": {
+     "number": 8,
+     "state": "open",
+     "title": "Item 8",
+     "body": "Please add it",
+     "labels": [],
+     "user": {
+      "login": "amy",
+      "type": "User"
+     },
+     "author_association": "OWNER",
+     "created_at": "2026-12-20T10:00:00Z"
+    },
+    "comments": []
+   },
+   "9": {
+    "issue": {
+     "number": 9,
+     "state": "open",
+     "title": "Item 9",
+     "body": "Work to do\n\nWritten by shipmill.\n<!-- shipmill:agent -->",
+     "labels": [],
+     "user": {
+      "login": "shipmill-demo[bot]",
+      "type": "Bot"
+     },
+     "author_association": "NONE",
+     "created_at": "2026-12-20T10:00:00Z"
+    },
+    "comments": []
+   },
+   "10": {
+    "issue": {
+     "number": 10,
+     "state": "open",
+     "title": "Item 10",
+     "body": "A plan\n\nWritten by shipmill.\n<!-- shipmill:agent -->",
+     "labels": [
+      {
+       "name": "goal-plan"
+      }
+     ],
+     "user": {
+      "login": "shipmill-demo[bot]",
+      "type": "Bot"
+     },
+     "author_association": "NONE",
+     "created_at": "2026-12-20T10:00:00Z"
+    },
+    "comments": []
+   },
+   "11": {
+    "issue": {
+     "number": 11,
+     "state": "open",
+     "title": "Item 11",
+     "body": "Work to do\n\nWritten by shipmill.\n<!-- shipmill:agent -->",
+     "labels": [],
+     "user": {
+      "login": "shipmill-demo[bot]",
+      "type": "Bot"
+     },
+     "author_association": "NONE",
+     "created_at": "2026-12-20T10:00:00Z",
+     "pull_request": {}
+    },
+    "comments": []
+   },
+   "12": {
+    "issue": {
+     "number": 12,
+     "state": "open",
+     "title": "Item 12",
+     "body": "A change",
+     "labels": [],
+     "user": {
+      "login": "amy",
+      "type": "User"
+     },
+     "author_association": "OWNER",
+     "created_at": "2026-12-20T10:00:00Z",
+     "pull_request": {}
+    },
+    "comments": []
+   },
+   "13": {
+    "issue": {
+     "number": 13,
+     "state": "open",
+     "title": "Item 13",
+     "body": "Work to do\n\nWritten by shipmill.\n<!-- shipmill:agent -->",
+     "labels": [],
+     "user": {
+      "login": "shipmill-demo[bot]",
+      "type": "Bot"
+     },
+     "author_association": "NONE",
+     "created_at": "2026-12-20T10:00:00Z",
+     "pull_request": {}
+    },
+    "comments": []
+   },
+   "14": {
+    "issue": {
+     "number": 14,
+     "state": "open",
+     "title": "Item 14",
+     "body": "Work to do\n\nWritten by shipmill.\n<!-- shipmill:agent -->",
+     "labels": [
+      {
+       "name": "text-wait"
+      }
+     ],
+     "user": {
+      "login": "shipmill-demo[bot]",
+      "type": "Bot"
+     },
+     "author_association": "NONE",
+     "created_at": "2026-12-20T10:00:00Z"
+    },
+    "comments": []
+   },
+   "15": {
+    "issue": {
+     "number": 15,
+     "state": "closed",
+     "title": "Item 15",
+     "body": "Work to do\n\nWritten by shipmill.\n<!-- shipmill:agent -->",
+     "labels": [],
+     "user": {
+      "login": "shipmill-demo[bot]",
+      "type": "Bot"
+     },
+     "author_association": "NONE",
+     "created_at": "2026-12-20T10:00:00Z"
+    },
+    "comments": []
+   },
+   "other/lib#3": {
+    "issue": {
+     "number": 3,
+     "state": "open",
+     "title": "Item 3",
+     "body": "Work to do\n\nWritten by shipmill.\n<!-- shipmill:agent -->",
+     "labels": [],
+     "user": {
+      "login": "shipmill-demo[bot]",
+      "type": "Bot"
+     },
+     "author_association": "NONE",
+     "created_at": "2026-12-20T10:00:00Z"
+    },
+    "comments": []
+   }
+  },
+  "blocked_by": [],
+  "children": [],
+  "refused": {}
+ },
+ "runs": [
+  {
+   "name": "issue on an issue",
+   "args": [
+    "wait",
+    "7",
+    "--on",
+    "romamo/demo#9",
+    "--why",
+    "the change that adds it"
+   ],
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "wait",
+    "item": "romamo/demo#7",
+    "result": {
+     "comment": "https://github.com/romamo/demo/issues/7#issuecomment-9000000000",
+     "dry_run": false,
+     "label_removed": false,
+     "link": "linked"
+    }
+   },
+   "writes": [
+    {
+     "method": "RELATE",
+     "target": "addBlockedBy",
+     "body": {
+      "issue": "romamo/demo#7",
+      "other": "romamo/demo#9"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/7/comments",
+     "body": {
+      "body": "Waits on #9.\n<!-- shipmill:waits-on item=#9 -->\nWaits for: the change that adds it.\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    }
+   ]
+  },
+  {
+   "name": "already linked",
+   "args": [
+    "wait",
+    "7",
+    "--on",
+    "romamo/demo#9",
+    "--why",
+    "the change that adds it"
+   ],
+   "then": true,
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "wait",
+    "item": "romamo/demo#7",
+    "result": {
+     "comment": "https://github.com/romamo/demo/issues/7#issuecomment-9000000001",
+     "dry_run": false,
+     "label_removed": false,
+     "link": "already linked"
+    }
+   },
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/7/comments",
+     "body": {
+      "body": "Waits on #9.\n<!-- shipmill:waits-on item=#9 -->\nWaits for: the change that adds it.\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    }
+   ]
+  },
+  {
+   "name": "other repo",
+   "args": [
+    "wait",
+    "7",
+    "--on",
+    "other/lib#3",
+    "--why",
+    "the change that adds it"
+   ],
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "wait",
+    "item": "romamo/demo#7",
+    "result": {
+     "comment": "https://github.com/romamo/demo/issues/7#issuecomment-9000000000",
+     "dry_run": false,
+     "label_removed": false,
+     "link": "linked"
+    }
+   },
+   "writes": [
+    {
+     "method": "RELATE",
+     "target": "addBlockedBy",
+     "body": {
+      "issue": "romamo/demo#7",
+      "other": "other/lib#3"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/7/comments",
+     "body": {
+      "body": "Waits on other/lib#3.\n<!-- shipmill:waits-on item=other/lib#3 -->\nWaits for: the change that adds it.\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    }
+   ]
+  },
+  {
+   "name": "issue on a pull request",
+   "args": [
+    "wait",
+    "7",
+    "--on",
+    "romamo/demo#11",
+    "--why",
+    "the change that adds it"
+   ],
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "wait",
+    "item": "romamo/demo#7",
+    "result": {
+     "comment": "https://github.com/romamo/demo/issues/7#issuecomment-9000000000",
+     "dry_run": false,
+     "label_removed": false,
+     "link": "none"
+    }
+   },
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/7/comments",
+     "body": {
+      "body": "Waits on #11.\n<!-- shipmill:waits-on item=#11 -->\nWaits for: the change that adds it.\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    }
+   ]
+  },
+  {
+   "name": "pull request",
+   "args": [
+    "wait",
+    "11",
+    "--on",
+    "romamo/demo#9",
+    "--why",
+    "the change that adds it"
+   ],
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "wait",
+    "item": "romamo/demo#11",
+    "result": {
+     "comment": "https://github.com/romamo/demo/issues/11#issuecomment-9000000000",
+     "dry_run": false,
+     "label_removed": false,
+     "link": "none"
+    }
+   },
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/11/comments",
+     "body": {
+      "body": "Waits on #9.\n<!-- shipmill:waits-on item=#9 -->\nWaits for: the change that adds it.\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    }
+   ]
+  },
+  {
+   "name": "turn",
+   "args": [
+    "wait",
+    "11",
+    "--on",
+    "romamo/demo#13",
+    "--turn"
+   ],
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "wait",
+    "item": "romamo/demo#11",
+    "result": {
+     "comment": "https://github.com/romamo/demo/issues/11#issuecomment-9000000000",
+     "dry_run": false,
+     "label_removed": false,
+     "link": "none"
+    }
+   },
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/11/comments",
+     "body": {
+      "body": "Waits its turn on #13.\n<!-- shipmill:waits-on item=#13 turn=yes -->\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    }
+   ]
+  },
+  {
+   "name": "turn of an issue",
+   "args": [
+    "wait",
+    "7",
+    "--on",
+    "romamo/demo#13",
+    "--turn"
+   ],
+   "code": 2,
+   "answer": {
+    "ok": false,
+    "operation": "wait",
+    "item": "romamo/demo#7",
+    "refusals": [
+     {
+      "code": "BAD_ARGUMENTS",
+      "rule": "S-147-13",
+      "message": "shipmill wait is refused: --turn is a pull request's merge-order wait, and romamo/demo#7 is an issue",
+      "fix": null,
+      "next": "you"
+     }
+    ]
+   },
+   "writes": []
+  },
+  {
+   "name": "dry run",
+   "args": [
+    "wait",
+    "7",
+    "--on",
+    "romamo/demo#9",
+    "--why",
+    "the change that adds it",
+    "--dry-run"
+   ],
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "wait",
+    "item": "romamo/demo#7",
+    "result": {
+     "comment": null,
+     "dry_run": true,
+     "label_removed": false,
+     "link": "linked",
+     "lines": [
+      "link: romamo/demo#7 --blocked-by romamo/demo#9",
+      "Waits on #9.\n<!-- shipmill:waits-on item=#9 -->\nWaits for: the change that adds it.\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     ]
+    }
+   },
+   "writes": []
+  },
+  {
+   "name": "dry run of a pull request",
+   "args": [
+    "wait",
+    "11",
+    "--on",
+    "romamo/demo#9",
+    "--why",
+    "the change that adds it",
+    "--dry-run"
+   ],
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "wait",
+    "item": "romamo/demo#11",
+    "result": {
+     "comment": null,
+     "dry_run": true,
+     "label_removed": false,
+     "link": "none",
+     "lines": [
+      "link: none",
+      "Waits on #9.\n<!-- shipmill:waits-on item=#9 -->\nWaits for: the change that adds it.\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     ]
+    }
+   },
+   "writes": []
+  },
+  {
+   "name": "closed",
+   "args": [
+    "wait",
+    "15",
+    "--on",
+    "romamo/demo#9",
+    "--why",
+    "the change that adds it"
+   ],
+   "code": 2,
+   "answer": {
+    "ok": false,
+    "operation": "wait",
+    "item": "romamo/demo#15",
+    "refusals": [
+     {
+      "code": "ITEM_CLOSED",
+      "rule": "S-108-3",
+      "message": "shipmill wait is refused: romamo/demo#15 is closed, so nothing waits",
+      "fix": null,
+      "next": "you"
+     }
+    ]
+   },
+   "writes": []
+  },
+  {
+   "name": "on a closed one",
+   "args": [
+    "wait",
+    "7",
+    "--on",
+    "romamo/demo#15",
+    "--why",
+    "the change that adds it"
+   ],
+   "code": 2,
+   "answer": {
+    "ok": false,
+    "operation": "wait",
+    "item": "romamo/demo#7",
+    "refusals": [
+     {
+      "code": "WAITED_CLOSED",
+      "rule": "D-111",
+      "message": "shipmill wait is refused: romamo/demo#15 is closed, so its closing would never wake romamo/demo#7",
+      "fix": null,
+      "next": "you"
+     }
+    ]
+   },
+   "writes": []
+  },
+  {
+   "name": "itself",
+   "args": [
+    "wait",
+    "7",
+    "--on",
+    "romamo/demo#7",
+    "--why",
+    "the change that adds it"
+   ],
+   "code": 2,
+   "answer": {
+    "ok": false,
+    "operation": "wait",
+    "item": "romamo/demo#7",
+    "refusals": [
+     {
+      "code": "WAITS_ON_ITSELF",
+      "rule": "S-041-11",
+      "message": "shipmill wait is refused: romamo/demo#7 can't wait on itself",
+      "fix": null,
+      "next": "you"
+     }
+    ]
+   },
+   "writes": []
+  },
+  {
+   "name": "arguments",
+   "args": [
+    "wait",
+    "7",
+    "--on",
+    "9",
+    "--why",
+    "ask @amy"
+   ],
+   "code": 2,
+   "answer": {
+    "ok": false,
+    "operation": "wait",
+    "item": "romamo/demo#7",
+    "refusals": [
+     {
+      "code": "BAD_ARGUMENTS",
+      "rule": "S-147-13",
+      "message": "shipmill wait is refused: --on '9' is no owner/repo#M reference",
+      "fix": null,
+      "next": "you"
+     },
+     {
+      "code": "MENTION",
+      "rule": "D-61",
+      "message": "shipmill wait is refused: --why mentions @amy bare, which emails them for a hold that doesn't wait on them (D-61); write the login in a code span: `@amy`",
+      "fix": null,
+      "next": "you"
+     }
+    ]
+   },
+   "writes": []
+  },
+  {
+   "name": "no why",
+   "args": [
+    "wait",
+    "7",
+    "--on",
+    "romamo/demo#9"
+   ],
+   "code": 2,
+   "answer": {
+    "ok": false,
+    "operation": "wait",
+    "item": "romamo/demo#7",
+    "refusals": [
+     {
+      "code": "BAD_ARGUMENTS",
+      "rule": "S-147-13",
+      "message": "shipmill wait is refused: --why is empty: say what it waits for, as --why \"<what it waits for>\"",
+      "fix": null,
+      "next": "you"
+     }
+    ]
+   },
+   "writes": []
+  },
+  {
+   "name": "comment fails",
+   "args": [
+    "wait",
+    "7",
+    "--on",
+    "romamo/demo#9",
+    "--why",
+    "the change that adds it"
+   ],
+   "fail": {
+    "1": {
+     "stderr": "gh: Validation Failed (HTTP 422)"
+    }
+   },
+   "code": 2,
+   "answer": {
+    "ok": false,
+    "operation": "wait",
+    "item": "romamo/demo#7",
+    "refusals": [
+     {
+      "code": "FAILED",
+      "rule": null,
+      "message": "gh api repos/romamo/demo/issues/7/comments exited 1: ",
+      "fix": null,
+      "next": "you"
+     }
+    ]
+   },
+   "writes": [
+    {
+     "method": "RELATE",
+     "target": "addBlockedBy",
+     "body": {
+      "issue": "romamo/demo#7",
+      "other": "romamo/demo#9"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/7/comments",
+     "body": {
+      "body": "Waits on #9.\n<!-- shipmill:waits-on item=#9 -->\nWaits for: the change that adds it.\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    }
+   ]
+  },
+  {
+   "name": "retry",
+   "args": [
+    "wait",
+    "7",
+    "--on",
+    "romamo/demo#9",
+    "--why",
+    "the change that adds it"
+   ],
+   "then": true,
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "wait",
+    "item": "romamo/demo#7",
+    "result": {
+     "comment": "https://github.com/romamo/demo/issues/7#issuecomment-9000000000",
+     "dry_run": false,
+     "label_removed": false,
+     "link": "already linked"
+    }
+   },
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/7/comments",
+     "body": {
+      "body": "Waits on #9.\n<!-- shipmill:waits-on item=#9 -->\nWaits for: the change that adds it.\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    }
+   ]
+  }
+ ]
+}

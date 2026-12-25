@@ -132,21 +132,20 @@ head's own words, and 2.3's goal case is marked done by this spec.
   `GoalState` read from its GOAL_STATE part gives a condition whose `holder` is that
   `GoalState`'s `holder`
 - S-152-5: `item_status.projects` gives each `HeadState` its `holder` through
-  `model.HEAD_HOLDER`, and `moves.read_projects` gives each `moves.Head` its `holder` the same
-  way, a JSON null as `Holder.NOBODY`; for each head state of spec 106's table,
+  `model.HEAD_HOLDER`, a JSON null as `Holder.NOBODY`; for each head state of spec 106's table,
   `item_status.head_condition` gives a condition whose `holder` is the `HeadState`'s, or None
   for a closed or stopped head, save a PROJECT_HELD head behind an overdue plan or labelled
   `held`, which reads `maintainer`, and a PROJECT_CLOSING head whose check waits on an open
   item, which reads the holder of what it waits on
-- S-152-6: a GOAL_STATE part `G-1 GOAL_WRITTEN holder=someone` and a PROJECT_STATE part `#5
+- S-152-6: dropped in #3525, see S-171-28: a GOAL_STATE part `G-1 GOAL_WRITTEN holder=someone` and a PROJECT_STATE part `#5
   PROJECT_ACTIVE holder=someone` are each refused with `ReleaseError` naming the row and the
   part, and `moves.read_projects` refuses a `kind: project` line with `"holder": "someone"`, or
   with no `holder` key, with the `ReleaseError` it gives a head without its fields, naming the
   line
 - S-152-7: no comparison in `src/shipmill/` (an `==`, `!=`, `is`, `is not`, `in` or `not in`)
   has on one side a name or attribute called `holder` and on the other a string literal or a
-  tuple, list, or set of string literals, as a test reads from the syntax trees; `GoalState`,
-  `HeadState` and `moves.Head` declare `holder` as `Holder`
+  tuple, list, or set of string literals, as a test reads from the syntax trees; `GoalState` and
+  `HeadState` declare `holder` as `Holder`
 - S-152-8: on one fixture of goals in every state, a goal proposal, and project heads in every
   state, `intake_state.py --goals --json` and `--projects --json`, `watch_state.py`'s GOAL_STATE
   and PROJECT_STATE rows, and `status --item --json` on each goal, proposal and head print the
@@ -194,7 +193,7 @@ head's own words, and 2.3's goal case is marked done by this spec.
   holder is the head's, save the labelled held head, the head behind an overdue plan
   (`maintainer`), a closing head whose check waits on another repo's item (`elsewhere`, the
   check's), and closed and stopped heads (no condition). Holds
-- S-152-6: fed `holder=someone` to a GOAL_STATE and a PROJECT_STATE part, and a
+- S-152-6: dropped in #3525, see S-171-28: fed `holder=someone` to a GOAL_STATE and a PROJECT_STATE part, and a
   `kind: project` line with `"holder": "someone"` and one with no `holder`; each refused with
   `ReleaseError` naming the row and the part, or the line. Holds
 - S-152-7: walked the syntax trees of `src/shipmill/`; no comparison has `holder` on one side

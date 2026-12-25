@@ -14,8 +14,11 @@ from typing import Any
 
 import pytest
 
+from shipmill.domain.items.link import LinkKind
+
 from . import chains_out, threads, verdicts
 from .in_process import GhFailed, gh_answering, triage_run
+from .linking import ADD, BLOCKERS, ITEM, linked
 
 pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
 
@@ -263,19 +266,19 @@ class World:
 
     def __call__(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
         ch = self.ch
-        if query == ch.RESOLVE:
+        if query == ITEM:
             ticket = self.tickets[f"{variables['owner']}/{variables['name']}#{variables['number']}"]
             node = {"__typename": "Issue", "id": ticket.id, **self.depends_fields(ticket)}
-            node["labels"] = self.labels(ticket)
-            return {"data": {"repository": {"issueOrPullRequest": node}}}
-        if query == ch.BLOCKED_BY:
+            node |= {"labels": self.labels(ticket), "state": ticket.state}
+            return {"data": {"repository": {"nameWithOwner": ticket.repo, "issueOrPullRequest": node}}}
+        if query == BLOCKERS:
             ticket = self.tickets[self.ids[variables["id"]]]
             page = {"pageInfo": {"hasNextPage": False, "endCursor": None}}
-            nodes = [{"id": self.tickets[r].id} for r in ticket.blocked_by]
+            nodes = [self.native(r) for r in ticket.blocked_by]
             return {"data": {"node": {"blockedBy": {**page, "nodes": nodes}}}}
-        if query == ch.ADD_BLOCKED_BY:
-            self.tickets[self.ids[variables["issue"]]].blocked_by.append(self.ids[variables["blocking"]])
-            return {"data": {"addBlockedBy": {"issue": {"id": variables["issue"]}}}}
+        if query == ADD[LinkKind.WAITS_ON]:
+            self.tickets[self.ids[variables["one"]]].blocked_by.append(self.ids[variables["other"]])
+            return {"data": {"addBlockedBy": {"issue": {"id": variables["one"]}}}}
         count = 0
         while f"o{count}" in variables:
             count += 1
@@ -285,10 +288,6 @@ class World:
             ticket = self.tickets[f"{variables[f'o{i}']}/{variables[f'n{i}']}#{variables[f'k{i}']}"]
             data[f"i{i}"] = {"issueOrPullRequest": self.item(ticket)}
         return {"data": data}
-
-    def edit(self, ref: Any, body: str) -> None:
-        """chains.py's body edit, REST's PATCH (spec 050)"""
-        self.tickets[str(ref)].body = body
 
     def depends_fields(self, ticket: Ticket) -> dict[str, Any]:
         """The fields an item's waits read (PULL_DEPENDS, S-160-23): its body, its author and its
@@ -335,10 +334,15 @@ class World:
                 run=self,
                 contents=lambda repo: GATED,
                 standing=self.standing,
-                write=self,
-                edit=self.edit,
             )
         return code, out.getvalue()
+
+    def link(self, *argv: str) -> list[str]:
+        """What `script chains link` said it did on this forge"""
+        done = linked(self.tmp, self, *argv)
+        assert done.code == 0, done.out
+        lines: list[str] = done.json["lines"]
+        return lines
 
     @staticmethod
     def standing(repo: str, login: str) -> bool:
@@ -422,10 +426,10 @@ def test_s017_23_a_chain_across_three_repos_advances_with_the_person_acting_only
     for ref in (page, rule, link):
         world.comment(ref, verdicts.verdict("implement", ". I'll link the PR here."), BOT, bot=True)
     # S-160-23: the relation is the link, and no line is written beside it
-    assert world.chains("link", rule, "--blocked-by", page) == (0, f"linked: {rule} is blocked by {page}\n")
-    assert world.chains("link", reload, "--blocked-by", rule) == (0, f"linked: {reload} is blocked by {rule}\n")
-    assert world.chains("link", link, "--blocked-by", reload)[0] == 0
-    assert world.chains("link", link, "--blocked-by", reload) == (0, "already linked\n")
+    assert world.link(rule, "--blocked-by", page) == [f"linked: {rule} is blocked by {page}"]
+    assert world.link(reload, "--blocked-by", rule) == [f"linked: {reload} is blocked by {rule}"]
+    world.link(link, "--blocked-by", reload)
+    assert world.link(link, "--blocked-by", reload) == ["already linked"]
     assert "Depends on" not in world.tickets[reload].body
 
     # Only the first item is ready; the chain reads the same from any of its items

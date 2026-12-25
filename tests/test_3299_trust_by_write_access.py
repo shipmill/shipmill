@@ -21,9 +21,9 @@ from shipmill.domain.author import Association, Author
 from shipmill.domain.items.state import trusts
 from shipmill.errors import ReleaseError
 from shipmill.forge import permission
+from shipmill.forge.graphql_pages import Runner, Variables
 from shipmill.forge.upstream_reads import Product
 from shipmill.github import IssueComment
-from shipmill.scripts.chains import Runner, Variables
 
 from . import watch_out as watch
 from .test_pr_gate import asked, at, comment, directed, headed, permission_reads, protected, thread

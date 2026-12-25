@@ -26,6 +26,7 @@ from shipmill.domain.grammar import (
     COMMENT_ID,
     DATE,
     GOAL_ID,
+    LARGEST,
     LOGIN,
     NON_GOAL_ID,
     NUMBER,
@@ -126,7 +127,9 @@ class CommentRef:
     id: int | None
 
     def __post_init__(self) -> None:
-        if self.id is not None and (isinstance(self.id, bool) or not isinstance(self.id, int) or self.id < 1):
+        if self.id is not None and (
+            isinstance(self.id, bool) or not isinstance(self.id, int) or not 1 <= self.id <= LARGEST
+        ):
             raise ShipmillError(f"{self.id!r} is no comment id")
 
     @classmethod
@@ -206,8 +209,8 @@ class MarkKey:
                 raise ShipmillError(f"key {self.name} holds a date, got the time {value!r}")
             if not isinstance(value, types):
                 raise ShipmillError(f"key {self.name} holds a {self.type}, got {value!r}")
-            if self.type is KeyType.INT and isinstance(value, int) and value < 0:
-                raise ShipmillError(f"key {self.name} holds a whole number, 0 or more, got {value}")
+            if self.type is KeyType.INT and isinstance(value, int) and not 0 <= value <= LARGEST:
+                raise ShipmillError(f"key {self.name} holds a whole number from 0 to {LARGEST}, got {value}")
             if self.type is KeyType.TIME:
                 moment(value, f"key {self.name}")
                 if isinstance(value, dt.datetime) and value.microsecond:

@@ -2,6 +2,7 @@
 walk"""
 
 import base64
+import functools
 import json
 import subprocess
 from types import ModuleType
@@ -375,7 +376,7 @@ def test_s086_7_the_views_make_only_reads_through_gh(
         found: bool = ch.gh_collaborator(repo, user, execute)
         return found
 
-    runner = ch.gh_runner(["gh"], execute)
+    runner = functools.partial(ch.gh_graphql, execute=execute)
     ch.main(argv, run=runner, contents=contents, standing=standing, execute=execute, now=NOW)
     capsys.readouterr()
     assert commands, "the view read through gh"

@@ -23,7 +23,6 @@ from shipmill.model import (
     Take,
     goal_state,
 )
-from shipmill.scripts import chains
 from shipmill.state import intake
 from shipmill.state.intake import Goal, PlanRow, ProjectRow
 
@@ -61,14 +60,12 @@ def test_s161_27_text_outside_the_goal_form_is_refused(text: str) -> None:
 
 @pytest.mark.parametrize("text", ["G-3", "acme/app G-3"])
 def test_s161_27_a_goal_ref_is_read_only_where_goals_are_asked_for(text: str) -> None:
-    """A marker's ref keys and `chains` read issues and pull requests: a goal's id there is refused"""
+    """A marker's ref keys read issues and pull requests: a goal's id there is refused"""
     with pytest.raises(ReleaseError, match="is no owner/name#N reference"):
         ItemRef.parse(text, home=REPO)
     with pytest.raises(ReleaseError, match="is no owner/name#N reference"):
         marker_text.typed("item", {"part_of": text}, REPO)
     assert item_marks.part_of(f"<!-- shipmill:item part_of={text} -->") is None
-    with pytest.raises(SystemExit):
-        chains.parse_ref(text)
 
 
 def test_s161_27_a_ref_holds_a_number_or_a_goal_id_never_both() -> None:

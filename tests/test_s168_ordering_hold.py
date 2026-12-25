@@ -2,13 +2,9 @@
 waits on the build in progress through `shipmill wait`, and the walk ends an ISSUES subject's hand
 once what it depends on closed after the hand, as spec 137 ends a pull request's"""
 
-import contextlib
 import datetime as dt
-import io
 import re
-import subprocess
 from pathlib import Path
-from types import ModuleType
 
 import pytest
 
@@ -35,16 +31,14 @@ from shipmill.start import (
 )
 from shipmill.walk import Changes, Hand, Handed, ListedMark, Pick, Swept, Walked, due_items, freed_issue, walk
 
-from .test_app_gh import Host
-from .test_chains import Forge
-from .test_chains import ch as ch  # noqa: F401  (the fixture)
 from .test_gate import FakeClaude
 from .test_gate_walk import NOW, tick
 from .test_gate_walk import checkout as checkout  # noqa: F401  (the fixture)
-from .test_progress_wait import Chains, Item, shipmill
 from .test_progress_wait import as_app as as_app  # noqa: F401  (the fixture)
 from .test_progress_wait import host as host  # noqa: F401  (the fixture)
+from .test_s171_link import issue
 from .test_state_from_labels import Listed4, item, listing
+from .write_world import World
 
 ROOT = Path(__file__).resolve().parent.parent
 REPO = "romamo/demo"
@@ -119,91 +113,55 @@ def test_s168_6_d222_refines_d186_with_the_rule_under_the_decision() -> None:
     assert "D-222 refines D-186" in decision
 
 
-# -- S-168-3: `shipmill wait` against a fake forge, read by the start predicate
+# -- S-168-3: `shipmill wait` against a recorded GitHub, read by the start predicate
 
-A, B = 7, 5  # B is #5: the gh stand-in posts the hold comment on #5
-
-
-class ForgeChains(Chains):
-    """chains.py run in process against the fake forge, as `shipmill wait` runs it, in place of
-    the stand-in that prints set answers"""
-
-    def __init__(self, module: ModuleType, forge: Forge) -> None:
-        super().__init__()
-        self.module, self.forge = module, forge
-
-    def __call__(self, cmd: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
-        self.calls.append(cmd[2:])
-        out = io.StringIO()
-        forge = self.forge
-        with contextlib.redirect_stdout(out):
-            code: int = self.module.main(
-                cmd[2:],
-                run=forge,
-                write=forge,
-                edit=forge.edit,
-                comment=forge.comment,
-                label=forge.write_label,
-                wait=forge.post_wait,
-                delete=forge.delete,
-            )
-        return subprocess.CompletedProcess(cmd, code, out.getvalue(), "")
+A, B = 7, 5
 
 
-def candidate_of(forge: Forge, number: int) -> Candidate:
-    """The issue's start record as triage builds it from its blocked-by relations on the forge"""
+def candidate_of(world: World, number: int) -> Candidate:
+    """The issue's start record as triage builds it from its blocked-by relations on GitHub"""
     owner, name = REPO.split("/")
-    node = forge.item(forge.issues[(owner, name, number)], native=True)
     found = []
-    for related in node["blockedBy"]["nodes"]:
-        on_owner, on_name = related["repository"]["nameWithOwner"].split("/")
-        found.append(item_rules.start_hold("blocker", (on_owner, on_name, related["number"]), related["state"]))
+    for waits, on in world.replay.state["blocked_by"]:
+        if waits == f"{REPO}#{number}":
+            at = int(on.partition("#")[2])
+            state = world.replay.state["items"][str(at)]["issue"]["state"].upper()
+            found.append(item_rules.start_hold("blocker", (owner, name, at), state))
     state = "BLOCKED" if any(h["state"] == "open" for h in found) else "NEEDS_PR"
     record = item_rules.start_record(state, "NEEDS_PR", found)
     [(n, start)] = parse_start({str(number): record})
     return Candidate(n, start)
 
 
-def take_of(forge: Forge, number: int) -> Take:
+def take_of(world: World, number: int) -> Take:
     return take(
-        IssueTake(ItemRef(REPO, number), True, candidate=candidate_of(forge, number), facts=gather(REPO, (), ())), NOW
+        IssueTake(ItemRef(REPO, number), True, candidate=candidate_of(world, number), facts=gather(REPO, (), ())), NOW
     )
 
 
-def test_s168_3_the_wait_holds_b_on_a_while_a_is_open_and_frees_it_once_a_closes(
-    ch: ModuleType,  # noqa: F811
-    host: Host,  # noqa: F811
-    as_app: tuple[Path, Path],  # noqa: F811
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    root, key = as_app
-    forge = Forge(ch)
-    forge.add(f"{REPO}#{A}")
-    forge.add(f"{REPO}#{B}")
+def test_s168_3_the_wait_holds_b_on_a_while_a_is_open_and_frees_it_once_a_closes(tmp_path: Path) -> None:
+    world = World.at(tmp_path)
+    world.replay.state["items"].update({str(n): issue(n) for n in (A, B)})
     # both build issues have every dependency closed: the predicate takes each, so both are handed at once
     for n in (A, B):
-        found = take_of(forge, n)
+        found = take_of(world, n)
         assert (found.answer, found.action) == (Answer.YES, TakeAction.BUILD)
 
-    item_ = Item(items={(REPO, A): (True, False), (REPO, B): (True, False)})
-    chains = ForgeChains(ch, forge)
     why = "spec 166 section 12: one build at a time, after #7"
-    assert shipmill(root, host, item_, ["wait", str(B), "--on", f"{REPO}#{A}", "--why", why], key, chains) == 0
-    capsys.readouterr()
-    assert [c[:5] for c in chains.calls] == [["link", f"{REPO}#{B}", "--blocked-by", f"{REPO}#{A}", "--by-wait"]]
-    assert forge.writes() == ["addBlockedBy"] and len(item_.writes) == 1  # the relation and the hold comment
-    writes = (list(forge.calls), list(item_.writes))
+    assert world.run("wait", str(B), "--on", f"{REPO}#{A}", "--why", why).code == 0
+    steps = ["RELATE addBlockedBy", f"POST repos/{REPO}/issues/{B}/comments"]
+    assert world.steps == steps  # the relation and the hold comment
 
-    held = holds(candidate_of(forge, B), gather(REPO, (), ()), NOW)
+    held = holds(candidate_of(world, B), gather(REPO, (), ()), NOW)
     assert clauses(held) == (Clause.BLOCKER,) and held[0].on == ItemRef(REPO, A)
-    found = take_of(forge, B)
+    found = take_of(world, B)
     assert found.answer is Answer.NO and [(b.clause, b.on) for b in found.because] == [("blocker", ItemRef(REPO, A))]
-    assert take_of(forge, A).answer is Answer.YES  # the wait wrote nothing on A
+    assert take_of(world, A).answer is Answer.YES  # the wait wrote nothing on A
 
-    forge.issues[("romamo", "demo", A)]["state"] = "CLOSED"  # A's pull request merged
-    found = take_of(forge, B)
+    world.replay.state["items"][str(A)]["issue"]["state"] = "closed"  # A's pull request merged
+    found = take_of(world, B)
     assert (found.answer, found.action, found.because) == (Answer.YES, TakeAction.BUILD, ())
-    assert (list(forge.calls), list(item_.writes)) == writes  # no other write on B
+    assert world.steps == steps  # no other write on B
 
 
 # -- S-168-4: the walk hands B on the first walk after A closes, within retry_hours

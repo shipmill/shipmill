@@ -32,6 +32,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 # S-169-21: the journals' types and codec are the core's, kept here under their old names
+from shipmill.domain import grammar
 from shipmill.domain.gate.gate_records import PHASES as PHASES
 from shipmill.domain.gate.gate_records import RETENTION as RETENTION
 from shipmill.domain.gate.gate_records import SESSION_ENDS as SESSION_ENDS
@@ -70,8 +71,10 @@ SUMMARY_CUT = 200  # the characters a summary keeps, its last `…` when cut (S-
 SUMMARY_MARKER = re.compile(r"(?:#+|[>*-]) ")  # one leading markdown marker, dropped
 CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 STALLED = "STALLED"  # the decision of a tick that stopped its session as stalled (spec 048)
-NUMBER = re.compile(r"#([1-9]\d*)")
-ONLY_NUMBERS = re.compile(r"#[1-9]\d*(?: #[1-9]\d*)*")  # a detail that is only `#N` tokens, as PRS_OPEN's (#1972)
+NUMBER = re.compile(rf"#({grammar.NUMBER})(?!\d)")
+ONLY_NUMBERS = re.compile(
+    rf"#{grammar.NUMBER}(?: #{grammar.NUMBER})*"
+)  # a detail that is only `#N` tokens, as PRS_OPEN's (#1972)
 
 
 def noted(work: Iterable[Finding]) -> list[dict[str, object]]:

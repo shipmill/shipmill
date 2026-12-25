@@ -18,7 +18,7 @@ from collections.abc import Mapping, Sequence
 from itertools import pairwise
 from pathlib import Path
 from typing import Any, Self
-from urllib.parse import parse_qsl
+from urllib.parse import parse_qsl, unquote
 
 NOW = "2026-12-24T12:00:00Z"
 COMMENTS = re.compile(r"repos/([^/]+/[^/]+)/issues/(\d+)/comments(?:\?.*)?")
@@ -29,6 +29,12 @@ PULLS = re.compile(r"repos/([^/]+/[^/]+)/pulls\?(.*)")
 ITEM = re.compile(r"repos/([^/]+/[^/]+)/issues/(\d+)")
 CALL = re.compile(r"\n[^\n]*\n<!-- shipmill:call [^\n]*-->\s*\Z")
 NEW_ID = 9_000_000_000
+LABELS = re.compile(r"repos/([^/]+/[^/]+)/issues/(\d+)/labels(?:/([^/]+))?")
+REPO = re.compile(r"repos/([^/]+/[^/]+)")
+ASKED = re.compile(
+    r"(?:(\w+): )?repository\(owner: \$(\w+), name: \$(\w+)\)\s*\{[^(]*?issueOrPullRequest\(number: \$(\w+)\)"
+)
+MUTATION = re.compile(r"(add|remove)(BlockedBy|SubIssue)\(input: \{issueId: \$(\w+), \w+: \$(\w+)\}")
 OBJECT = re.compile(r'(c\d+): object\(oid: "([0-9a-f]{40})"\)')
 
 
@@ -41,13 +47,16 @@ class Replay:
     (`{"issue": ..., "comments": [...]}`), a pull request's `reviews` by its number, `refs` by name and
     `commits` by sha, `reads` by the arguments joined, `labels`, the repo's own, `writes`, `calls` and
     `unknown`. An item's `subs` are its sub-issues as REST gives them, and `edited` its body's last edit.
+    An item of another repo is keyed `owner/name#N`; `private` names the private repos. `blocked_by` and
+    `children` hold pairs of references: the item that waits and the one it waits on, a parent and its
+    sub-issue. `refused` is GitHub's error for a relation by its mutation's name, such as `addBlockedBy`.
     `fail` breaks a write by its place, from 0: `{"0": {"stderr": ..., "landed": bool}}`"""
 
     def __init__(self, state: dict[str, Any]) -> None:
         self.state = state
-        for name in ("items", "reviews", "refs", "commits", "reads", "fail"):
+        for name in ("items", "reviews", "refs", "commits", "reads", "fail", "refused"):
             state.setdefault(name, {})
-        for name in ("writes", "calls", "unknown", "labels"):
+        for name in ("writes", "calls", "unknown", "labels", "private", "blocked_by", "children"):
             state.setdefault(name, [])
 
     @classmethod
@@ -105,6 +114,13 @@ class Replay:
     def _api(self, words: list[str], stdin: str | None) -> tuple[int, str, str]:
         route, method, jq, fields = _parsed(words, stdin)
         route = route.replace("{owner}/{repo}", self.state["repo"])
+        if route == "graphql" and (found := MUTATION.search(str(fields.get("query")))):
+            return self._relate(found[1], found[2], fields[found[3]], fields[found[4]])
+        if route == "graphql" and "node(id: $id)" in str(fields.get("query")):
+            return 0, json.dumps({"data": {"node": self.node(fields["id"].removeprefix("I_"))}}), ""
+        credit = "fragment filed" in str(fields.get("query"))  # the credit's, which a case records itself
+        if route == "graphql" and not credit and (asked := ASKED.findall(str(fields.get("query")))):
+            return self._asked([(alias, f"{fields[o]}/{fields[n]}#{fields[k]}") for alias, o, n, k in asked])
         if route.startswith(f"repos/{self.state['repo']}/git/") or (route == "graphql" and _of_git(fields)):
             return self._git(route.partition("/git/")[2], method, jq, fields)
         if route == "graphql" and "viewer{login}" in re.sub(r"\s", "", str(fields.get("query"))):
@@ -113,7 +129,7 @@ class Replay:
             limit = {"cost": 1, "limit": 5000, "remaining": 4999, "used": 1, "resetAt": NOW}
             return 0, _jq({"data": {"rateLimit": limit}}, jq), ""
         query = str(fields.get("query"))
-        if route == "graphql" and "issueOrPullRequest" in query and "fragment filed" not in query:  # not the credit's
+        if route == "graphql" and "issueOrPullRequest" in query and not credit:
             item = self._item(str(fields["number"]))
             if item is not None and f"{fields['owner']}/{fields['name']}" == self.state["repo"]:
                 return 0, _jq({"data": {"repository": {"issueOrPullRequest": _texts(item)}}}, jq), ""
@@ -126,10 +142,21 @@ class Replay:
             return 0, _jq((self._item(found[1]) or {}).get("subs", []), jq), ""
         if route == "user":
             return 0, _jq({"login": self.state["viewer"]}, jq), ""
-        if route == f"repos/{self.state['repo']}" and method == "GET":
-            return 0, _jq({"visibility": "public"}, jq), ""
+        if method == "GET" and (found := REPO.fullmatch(route)):
+            seen = "private" if found[1] in self.state["private"] else "public"
+            return 0, _jq({"visibility": seen, "full_name": found[1]}, jq), ""
+        if (found := LABELS.fullmatch(route)) and method in ("POST", "DELETE"):
+            labels = self._item(found[2], found[1])["issue"]["labels"]  # type: ignore[index]
+            name = found[3] or fields["labels[]"]
+
+            def land() -> None:
+                labels[:] = [label for label in labels if label["name"] != name]
+                if method == "POST":
+                    labels.append({"name": name})
+
+            return self._write(method, route, fields, land, "")
         if found := COMMENTS.fullmatch(route):
-            item = self._item(found[2])
+            item = self._item(found[2], found[1])
             if method == "GET" and item is not None:
                 return 0, _jq(item["comments"], jq), ""
             if method == "POST" and item is not None:
@@ -149,24 +176,109 @@ class Replay:
             if one is not None and method == "PATCH":
                 after = {**one, "body": fields["body"], "updated_at": NOW}
                 return self._write(method, route, fields, lambda: one.update(after), _jq(after, jq))
+            if one is not None and method == "DELETE":
+                held = next(i["comments"] for i in self.state["items"].values() if one in i["comments"])
+                return self._write(method, route, fields, lambda: held.remove(one), "")
         elif (found := PULLS.fullmatch(route)) and method == "GET":
-            asked = dict(parse_qsl(found[2]))
-            return 0, _jq(self._pulls(asked["head"].partition(":")[2], asked["base"]), jq), ""
+            wanted = dict(parse_qsl(found[2]))
+            return 0, _jq(self._pulls(wanted["head"].partition(":")[2], wanted["base"]), jq), ""
         elif found := ITEM.fullmatch(route):
-            item = self._item(found[2])
+            item = self._item(found[2], found[1])
             if item is not None and method == "GET":
                 return 0, _jq(item["issue"], jq), ""
             if item is not None and method == "PATCH":
                 after = {**item["issue"], **fields, "closed_at": NOW, "closed_by": {"login": self.state["viewer"]}}
                 return self._write(method, route, fields, lambda: item["issue"].update(after), _jq(after, jq))
+        elif route.startswith(f"repos/{self.state['repo']}/issues?state=open&") and method == "GET":
+            whose = unquote(route.partition("&creator=")[2])
+            every = [item["issue"] for key, item in self.state["items"].items() if key.isdigit()]
+            return 0, _jq([i for i in every if i["state"] == "open" and i["user"]["login"] == whose], jq), ""
         elif route == f"repos/{self.state['repo']}/issues" and method == "POST":
-            number = max(map(int, self.state["items"]), default=0) + 1
+            number = max((int(key) for key in self.state["items"] if key.isdigit()), default=0) + 1
             filed = self._issue(number, fields)
             new = {"issue": filed, "comments": []}
             return self._write(
                 method, route, fields, lambda: self.state["items"].update({str(number): new}), _jq(filed, jq)
             )
         return self._recorded(words)
+
+    def _asked(self, asked: list[tuple[str, str]]) -> tuple[int, str, str]:
+        """Items by GraphQL, each under its alias; a missing one is GitHub's NOT_FOUND"""
+        data, errors = {}, []
+        for alias, ref in asked:
+            repo, _, number = ref.partition("#")
+            node = self.node(ref) if self._item(number, repo) else None
+            private = repo in self.state["private"]
+            data[alias or "repository"] = {"nameWithOwner": repo, "isPrivate": private, "issueOrPullRequest": node}
+            if node is None:
+                why = f"Could not resolve to an issue or pull request with the number of {number}."
+                path = [alias or "repository", "issueOrPullRequest"]
+                errors.append({"type": "NOT_FOUND", "path": path, "message": why})
+        if errors:
+            return 1, json.dumps({"data": data, "errors": errors}), f"gh: {errors[0]['message']}"
+        return 0, json.dumps({"data": data}), ""
+
+    def node(self, ref: str) -> dict[str, Any]:
+        """The item as GraphQL gives it, every field the reads of a link ask for"""
+        repo, _, number = ref.partition("#")
+        found = self._item(number, repo)
+        if found is None:
+            raise Unrecorded(f"the recording has no item {ref}")
+        issue = found["issue"]
+        relations = {
+            "blockedBy": [self._end(b) for a, b in self.state["blocked_by"] if a == ref],
+            "blocking": [self._end(a) for a, b in self.state["blocked_by"] if b == ref],
+            "subIssues": [self._end(b) for a, b in self.state["children"] if a == ref],
+        }
+        nodes = [
+            _said(c) | {"databaseId": c["id"], "createdAt": c["created_at"], "lastEditedAt": None}
+            for c in found["comments"]
+        ]
+        return {
+            "__typename": "PullRequest" if "pull_request" in issue else "Issue",
+            "id": f"I_{ref}",
+            "number": issue["number"],
+            "title": issue["title"],
+            "state": issue["state"].upper(),
+            "stateReason": None,
+            "createdAt": issue["created_at"],
+            "updatedAt": issue["created_at"],
+            "lastEditedAt": None,
+            **_said(issue),
+            "repository": {"nameWithOwner": repo},
+            "milestone": None,
+            "labels": _page(issue["labels"]),
+            "assignees": _page([]),
+            "closedByPullRequestsReferences": _page([]),
+            "comments": _page(nodes),
+            **{name: _page(ends) for name, ends in relations.items()},
+            "parent": next((self._end(a) for a, b in self.state["children"] if b == ref), None),
+        }
+
+    def _end(self, ref: str) -> dict[str, Any]:
+        """An item as a relation of another names it"""
+        repo, _, number = ref.partition("#")
+        issue = (self._item(number, repo) or {}).get("issue") or {
+            "state": "open",
+            "title": "",
+            "body": "",
+            "labels": [],
+        }
+        told = {"state": issue["state"].upper(), "stateReason": None, "title": issue["title"], "body": issue["body"]}
+        there = {"repository": {"nameWithOwner": repo}, "labels": _page(issue["labels"])}
+        return {"id": f"I_{ref}", "number": int(number), **told, **there}
+
+    def _relate(self, verb: str, kind: str, one: str, other: str) -> tuple[int, str, str]:
+        """A relation's mutation; one GitHub refuses writes nothing, and gh prints the errors and exits 1"""
+        name = verb + kind
+        pair = [one.removeprefix("I_"), other.removeprefix("I_")]
+        held = self.state["blocked_by" if kind == "BlockedBy" else "children"]
+        if name in self.state["refused"]:
+            error = self.state["refused"][name]
+            return 1, json.dumps({"data": {name: None}, "errors": [error]}), f"gh: {error['message']}"
+        land = (lambda: held.append(pair)) if verb == "add" else (lambda: held.remove(pair))
+        done = json.dumps({"data": {name: {"issue": {"id": one}}}})
+        return self._write("RELATE", name, {"issue": pair[0], "other": pair[1]}, land, done)
 
     def _git(self, route: str, method: str, jq: str | None, fields: dict[str, Any]) -> tuple[int, str, str]:
         """git's commits and refs; a commit's sha is its place, so two runs with the same writes agree"""
@@ -256,8 +368,9 @@ class Replay:
             land()
         return (0, out, "") if broken is None else (1, "", broken["stderr"])
 
-    def _item(self, number: str) -> dict[str, Any] | None:
-        return self.state["items"].get(number)  # type: ignore[no-any-return]
+    def _item(self, number: str, repo: str | None = None) -> dict[str, Any] | None:
+        key = number if repo in (None, self.state["repo"]) else f"{repo}#{number}"
+        return self.state["items"].get(key)  # type: ignore[no-any-return]
 
     def _comment(self, repo: str, number: str, body: str) -> dict[str, Any]:
         id_ = NEW_ID + sum(c["id"] >= NEW_ID for item in self.state["items"].values() for c in item["comments"])
@@ -402,6 +515,19 @@ def _parsed(words: list[str], stdin: str | None) -> tuple[str, str, str | None, 
 def _of_git(fields: Mapping[str, Any]) -> bool:
     query = str(fields.get("query"))
     return "updateRefs" in query or "object(oid" in query or "{ id }" in query
+
+
+def _said(text: Mapping[str, Any]) -> dict[str, Any]:
+    """A body or a comment's text and author, as GraphQL gives them"""
+    login = text["user"]["login"]
+    kind = "Bot" if login.endswith("[bot]") else "User"
+    author = {"__typename": kind, "login": login.removesuffix("[bot]")}
+    return {"body": text["body"], "author": author, "authorAssociation": text["author_association"]}
+
+
+def _page(nodes: list[dict[str, Any]]) -> dict[str, Any]:
+    ends = {"hasNextPage": False, "endCursor": None, "hasPreviousPage": False, "startCursor": None}
+    return {"pageInfo": ends, "nodes": nodes}
 
 
 def _ref(ref: str, sha: str) -> dict[str, Any]:

@@ -7,6 +7,7 @@ from enum import StrEnum
 
 from shipmill import cli_command
 from shipmill.domain.items.intake_shown import Active, HeadShown
+from shipmill.domain.items.item_rules import CHECK_TITLE
 from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.label_registry import FOCUS, GOAL_PLAN, HELD, PROJECT
 from shipmill.domain.items.move_hub import MoveReads
@@ -16,7 +17,6 @@ from shipmill.ops.moves import Move, MoveHub, make, open_question, standing
 from shipmill.ops.refusal import Code, Refusal, collect
 from shipmill.ops.relay import Relay, not_maintainer, one_line
 
-CHECK_TITLE = "Check: "  # a check issue's title (spec 042, 106)
 STOP_DUE = "PROJECT_STOP_DUE"
 
 

@@ -22,7 +22,21 @@ CLOCK = re.compile(r"^Updated \d{4}-\d\d-\d\d \d\d:\d\d UTC$", re.MULTILINE)  # 
 
 # what section 5 changes in every operation's object, and what the result gained: a new field here
 # is a change its callers see
-GAINED = {name: set[str]() if name == "readings_show" else {"already", "lines"} for name in NAMES}
+LINKING = {"other", "error", "lines"}
+GAINED = {
+    **{name: {"already", "lines"} for name in NAMES},
+    "readings_show": set[str](),
+    **dict.fromkeys(("link", "link_refused", "unlink"), LINKING),
+}
+# the keys a result lost, each always null or false in the release's (S-147-9)
+DROPPED = dict.fromkeys(("link", "link_refused", "unlink"), {"comment", "dry_run", "label_removed"})
+
+RULED = "S-171-2: the message says the rule alone, and `fix` what to run"
+PARTIAL = "S-171-3: `written` is a list of what landed, and `fix` says a rerun finishes"
+CODED = "#3238: the refusal has a code of its own"
+NOTE_FIRST = "S-126-8: the note goes before the records, so a failure after it leaves them for a rerun to remove"
+NOTED = ("own pair", "one of two", "person's issue", "pull request")
+REWORDED = ("turn of an issue", "closed", "on a closed one", "itself", "arguments", "no why")
 
 # the runs that end otherwise than the release's did, by name, each with the rule that says so
 CHANGED = {
@@ -62,6 +76,23 @@ CHANGED = {
         (name, "retry"): "S-171-3: a retry makes the step that is left, where the release posted a second relay"
         for name in ("goal__plan_answer", "opportunity_moves", "project_moves")
     },
+    ("link", "person's pull request"): RULED,
+    ("link", "child of a pull request"): RULED,
+    ("link", "itself"): RULED,
+    ("link", "label fails"): PARTIAL,
+    ("link", "label retry"): "S-171-3: the retry removes the `text-wait` label that the release left on",
+    ("link_refused", "child"): CODED,
+    ("link_refused", "relation alone"): CODED,
+    ("link_refused", "goal plan"): CODED,
+    ("link_refused", "label fails"): PARTIAL,
+    ("link_refused", "comment's label fails"): PARTIAL,
+    **{("unlink", name): NOTE_FIRST for name in NOTED},
+    ("unlink", "on a pull request"): RULED,
+    ("unlink", "second write fails"): PARTIAL,
+    ("unlink", "retry"): "S-171-3: a retry finishes what the failed run left",
+    **{("wait", name): RULED for name in REWORDED},
+    ("wait", "comment fails"): "S-171-28: the link that landed is in `written`",
+    ("wait_refused", "goal plan"): CODED,
 }
 
 # the runs of `review record`, which printed text alone, that say otherwise than the release did
@@ -93,7 +124,7 @@ def unversioned(value: Any) -> Any:
     return {name: unversioned(one) for name, one in value.items()} if isinstance(value, dict) else value
 
 
-# proves: S-171-8
+# proves: S-171-8, S-017-7, S-017-9, S-041-6, S-041-18, S-041-19, S-147-4, S-147-5, S-147-8, S-147-9, S-147-13
 @pytest.mark.parametrize("name", NAMES)
 def test_s171_8_a_command_writes_what_the_release_wrote(tmp_path: Path, name: str) -> None:
     held, changed = kept(name), set()
@@ -102,6 +133,8 @@ def test_s171_8_a_command_writes_what_the_release_wrote(tmp_path: Path, name: st
         done = world.run(*args_of(run, tmp_path))
         assert replay.state["unknown"] == [], run["name"]
         was = unversioned(flat(run["answer"]))
+        for lost in DROPPED.get(name, set()) & set(was):
+            assert not was.pop(lost), (run["name"], lost)
         gained = GAINED[name] - set(was) if done.json["ok"] else set()
         assert gained <= set(done.json), run["name"]
         now = {key: value for key, value in done.json.items() if key not in gained}

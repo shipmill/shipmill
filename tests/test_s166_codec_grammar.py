@@ -5,6 +5,7 @@ are one `domain` module (M-3), the patterns of `model.py` and `RepoName` are `do
 import each moved name back, as the same object"""
 
 import ast
+import dataclasses
 import datetime as dt
 
 import pytest
@@ -13,14 +14,17 @@ from shipmill import (
     claim_lease,
     config_marks,
     deprecations_report,
+    history,
     marker_text,
     model,
+    walk,
 )
 from shipmill.domain import grammar
 from shipmill.domain.gate import claim
 from shipmill.domain.marks import codec
 from shipmill.domain.marks import config_marks as domain_config_marks
 from shipmill.errors import ReleaseError
+from shipmill.findings import Finding
 
 from .test_v2_imports import SRC, imports, under, v2_files
 
@@ -229,3 +233,24 @@ def test_a_marker_with_a_number_past_the_grammars_length_is_malformed() -> None:
 def test_3492_an_origin_on_another_host_is_no_github_one(url: str, repo: str | None) -> None:
     found = grammar.GITHUB_ORIGIN.search(url)
     assert (None if found is None else found[1]) == repo
+
+
+def test_3354_a_number_the_grammar_wont_read_back_is_refused_when_it_is_written() -> None:
+    """#3354: 18 digits is the most a reader takes, so a writer refuses the 19th"""
+    key = codec.MarkKey("runs", codec.KeyType.INT)
+    key.check(grammar.LARGEST)
+    assert model.ItemRef.parse(f"{HOME}#{grammar.LARGEST}") == model.ItemRef(HOME, grammar.LARGEST)
+    assert codec.CommentRef.parse(str(codec.CommentRef(grammar.LARGEST))).id == grammar.LARGEST
+    for write in (key.check, codec.CommentRef, lambda number: model.ItemRef(HOME, number)):
+        with pytest.raises(ReleaseError):
+            write(grammar.LARGEST + 1)
+
+
+def test_3354_the_gates_own_rows_name_no_number_over_the_bound() -> None:
+    """#3354: the journal's numbers and a walk's subjects, neither of which takes an overlong one's head"""
+    long = grammar.LARGEST + 1
+    row = Finding("PRS_OPEN", "pulls", f"#7 #{grammar.LARGEST}", True, ())
+    over = dataclasses.replace(row, detail=f"#7 #{long}")
+    assert history.numbers(row) == [7, grammar.LARGEST] == list(walk.subjects(row) or ())
+    assert history.numbers(over) == [] and walk.subjects(over) is None
+    assert history.numbers(dataclasses.replace(row, state="ISSUES", detail=f"NEW #{long} #8")) == [8]

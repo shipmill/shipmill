@@ -132,3 +132,19 @@ def test_s137_6_the_gates_read_stays_one_gh_api_graphql_call(checkout: Git) -> N
     read = WatchState(REPO, checkout.root, StateRead(), state_dir(checkout), NOW, gh).waited_items([ItemRef("o/r", 1)])
     assert read[ItemRef("o/r", 1)].closed_at == dt.datetime(2026, 12, 10, 10, tzinfo=dt.UTC)
     assert len(calls) == 1 and calls[0][:3] == ["gh", "api", "graphql"]
+
+
+# proves: S-137-17
+def test_s137_17_the_skill_and_the_gate_walk_name_a_pull_requests_wait() -> None:
+    """The command that records it, as S-147 amends it, and the two ends of a pull request's hand"""
+    root = Path(__file__).resolve().parents[1]
+    triage = root / "skills" / "github-pr-triage"
+    for path in (triage / "SKILL.md", triage / "references" / "landing.md"):
+        text = path.read_text(encoding="utf-8")
+        assert '`shipmill wait <pr> --on <owner/repo#N> --why "<what it waits for>"`' in text, path
+        assert "--outcome" not in text, path
+    assert "`shipmill link #<pr> --blocked-by <owner/repo#N>` for each" in text
+    walk = (root / "docs" / "gate-walk.md").read_text(encoding="utf-8")
+    [row] = [line for line in walk.splitlines() if line.startswith("| handed recently |")]
+    assert "every item it waits on" in row and "merged or closed, the latest after the hand" in row
+    assert "its session ended `ok` and a new head's checks finished" in row
