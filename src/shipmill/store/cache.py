@@ -9,8 +9,9 @@ stays the source: deleting the file loses nothing a read can't rebuild (N-2).
 A signal that a row may be stale deletes it, and a missing row is read: the list read deletes the
 rows whose `updatedAt`, head or check rollup moved, the rows of items that left the open set, and
 the rows of issues whose blocker closed since the last list read, leaving a tombstone for each; an
-operation's `forget` deletes the rows it wrote on, leaving a tombstone too. A row read longer than
-`max_age` ago is missing. D-211: the list read's listing is kept too, in the `answers` table, so
+operation's `forget` deletes the rows it wrote on, leaving a tombstone too. A read begun before a
+tombstone is refused, however late it ends (S-171-45). A row read longer than `max_age` ago is
+missing. D-211: the list read's listing is kept too, in the `answers` table, so
 `items show` answers from the cache as it is (`model.AS_IS`) with no list read.
 
 The cache reads GitHub through `Reads`, a protocol its caller implements, and reads a text's
@@ -21,6 +22,7 @@ import datetime as dt
 import json
 import os
 import sqlite3
+import time
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -65,6 +67,7 @@ from shipmill.store.codec import (
     older,
     stamp,
 )
+from shipmill.store.connection import CacheLocked, connected
 from shipmill.store.files import NAME, sweep, synced
 
 type TextRead = Callable[
@@ -76,8 +79,16 @@ caller passes the reads' own extraction (`item_cache.Cache` passes the triage re
 
 BUSY_MS = 5000  # S-158-1: a writer waits this long for another's lock
 
+MARK_KEPT = dt.timedelta(hours=1)
+"""How long a tombstone stays its item's own. Older ones are folded into one time for the whole repo
+(`_fold`), so a read slower than this is refused for any item, and one tombstone is never lost"""
+
+READ_TRIES = 3  # a read a write lands in is made again, at most this many reads in all
 
 CURSOR_OVERLAP = dt.timedelta(minutes=5)  # walk.CURSOR_OVERLAP: an update GitHub indexed late is listed again
+
+FRESH = "fresh:"  # before an item's key: the tombstone a read at max_age 0 leaves
+FOLDED = "forgotten:"  # before a repo, in `meta`: its newest tombstone `_fold` dropped
 
 
 class Mode(StrEnum):
@@ -115,14 +126,47 @@ class Opened:
 
 
 def connect(path: Path, journal: str) -> sqlite3.Connection:
-    db = sqlite3.connect(path, timeout=BUSY_MS / 1000, isolation_level=None)
-    db.row_factory = sqlite3.Row
-    db.execute(f"PRAGMA busy_timeout = {BUSY_MS}")
-    found = db.execute(f"PRAGMA journal_mode = {journal}").fetchone()[0]
-    if str(found).lower() != journal.lower():
+    db = connected(path, timeout=BUSY_MS / 1000)
+    try:
+        db.execute(f"PRAGMA busy_timeout = {BUSY_MS}")
+        found = db.execute(f"PRAGMA journal_mode = {journal}").fetchone()[0]
+        if str(found).lower() != journal.lower():
+            raise ShipmillError(f"the item cache {path} can't use journal_mode={journal}: it reads {found}")
+    except ShipmillError:
         db.close()
-        raise ShipmillError(f"the item cache {path} can't use journal_mode={journal}: it reads {found}")
+        raise
     return db
+
+
+def create(path: Path, journal: str) -> sqlite3.Connection:
+    """The cache at path open for writing with its tables, a file of another schema deleted first"""
+    db = connect(path, journal)
+    try:
+        if schema_of(db) not in (None, str(SCHEMA)):
+            db.close()
+            for p in (path, path.with_name(path.name + "-wal"), path.with_name(path.name + "-shm")):
+                p.unlink(missing_ok=True)
+            db = connect(path, journal)
+        for statement in TABLES:
+            db.execute(statement)
+        db.execute("INSERT OR IGNORE INTO meta (key, value) VALUES ('schema', ?)", (str(SCHEMA),))
+    except ShipmillError:
+        db.close()
+        raise
+    return db
+
+
+def created(path: Path, journal: str) -> sqlite3.Connection:
+    """`create`, tried again while another process holds the file: SQLite refuses at once, without
+    waiting busy_timeout, a file two processes turn to WAL together"""
+    until = time.monotonic() + BUSY_MS / 1000
+    while True:
+        try:
+            return create(path, journal)
+        except CacheLocked:
+            if time.monotonic() >= until:
+                raise
+        time.sleep(0.02)
 
 
 def schema_of(db: sqlite3.Connection) -> str | None:
@@ -149,26 +193,16 @@ def open_cache(folder: Path, at: dt.datetime, listed_mounts: str | None = None) 
         why = f"{folder} is not writable"
     if writable:
         sweep(folder, at)
-        db = connect(path, journal)
-        if schema_of(db) not in (None, str(SCHEMA)):
-            db.close()
-            for p in (path, path.with_name(path.name + "-wal"), path.with_name(path.name + "-shm")):
-                p.unlink(missing_ok=True)
-            db = connect(path, journal)
-        for statement in TABLES:
-            db.execute(statement)
-        db.execute("INSERT OR IGNORE INTO meta (key, value) VALUES ('schema', ?)", (str(SCHEMA),))
-        return Opened(Mode.WRITE, db, None, journal)
+        return Opened(Mode.WRITE, created(path, journal), None, journal)
     if not path.exists():
         return Opened(Mode.NONE, None, why, None)
     try:
-        db = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, isolation_level=None)
-        db.row_factory = sqlite3.Row
+        db = connected(path, read_only=True)
         if schema_of(db) != str(SCHEMA):
             db.close()
             return Opened(Mode.NONE, None, f"{why}, and its schema is not {SCHEMA}", None)
         return Opened(Mode.READ_ONLY, db, why, None)
-    except sqlite3.Error as error:
+    except ShipmillError as error:
         return Opened(Mode.NONE, None, f"{why}, and it doesn't open read-only: {error}", None)
 
 
@@ -198,8 +232,9 @@ class Cache:
         self._text = text
         self._opened = open_cache(folder, clock(), listed_mounts)
         self._heads: dict[str, BaseHead | None] = {}  # S-159-13: each repo's default head, as listed
-        # D-211: each repo's listing this cache listed or read back, with when it was listed
-        self._listings: dict[str, tuple[Listing, dt.datetime]] = {}
+        # D-211: each repo's listing this cache listed or read back, when it was listed, and the record
+        # the file held then; no record for a listing the file doesn't keep
+        self._listings: dict[str, tuple[Listing, dt.datetime, str | None]] = {}
 
     @property
     def mode(self) -> Mode:
@@ -228,12 +263,12 @@ class Cache:
         if db is None or self._opened.mode is not Mode.WRITE:
             raise ShipmillError(f"the item cache can't be written: {self.why}")
         db.execute("BEGIN IMMEDIATE")
-        done = False
         try:
             yield db
-            done = True
+            db.execute("COMMIT")
         finally:
-            db.execute("COMMIT" if done else "ROLLBACK")
+            if db.in_transaction:
+                db.execute("ROLLBACK")
 
     @staticmethod
     @contextmanager
@@ -311,8 +346,7 @@ class Cache:
             ).fetchone()
             if stored is not None and older(facts.updated_at, stored["updated_at"]):
                 return False
-            tomb = db.execute("SELECT at FROM forgotten WHERE key = ?", (row["key"],)).fetchone()
-            if tomb is not None and moment(tomb["at"], "tombstone") > read_at:
+            if self._marked(db, facts.ref, read_at) or self._marked(db, facts.ref, read_at, prefix=FRESH):
                 return False
             kept_texts: list[tuple[object, ...]] = []
             kept_marks: list[tuple[object, ...]] = []
@@ -376,19 +410,46 @@ class Cache:
         """Drop the rows of these items and leave a tombstone each, so a slow reader that read one
         before can't write it back (S-158-29); an operation's forget drops a pull request's
         verdict too (spec 159, section 3)"""
-        self._drop(refs, verdicts=True)
+        self._drop(refs)
 
-    def _drop(self, refs: Iterable[ItemRef], *, verdicts: bool) -> None:
+    @staticmethod
+    def _marked(db: sqlite3.Connection, ref: ItemRef, since: dt.datetime, *, prefix: str = "") -> bool:
+        """S-171-45: whether a write left a tombstone of ref after since, its own or one folded into
+        its repo's; with prefix FRESH, whether a fresh read did"""
+        row = db.execute(
+            "SELECT MAX(at) FROM (SELECT at FROM forgotten WHERE key = ?"
+            " UNION ALL SELECT value FROM meta WHERE key = ?)",
+            (prefix + key(ref), FOLDED + ref.repo.casefold()),
+        ).fetchone()
+        return row[0] is not None and moment(row[0], "tombstone") > since
+
+    @staticmethod
+    def _fold(db: sqlite3.Connection, folded: str, before: dt.datetime) -> None:
+        """S-171-45: drop the repo's tombstones older than before, the newest kept as the repo's own
+        time, so a read begun before a dropped one is refused still"""
+        gone = "FROM forgotten WHERE repo = ? AND at < ?"
+        newest = db.execute(f"SELECT MAX(at) {gone}", (folded, stamp(before))).fetchone()[0]
+        if newest is not None:
+            db.execute(
+                "INSERT INTO meta (key, value) VALUES (?, ?)"
+                " ON CONFLICT (key) DO UPDATE SET value = MAX(value, excluded.value)",
+                (FOLDED + folded, newest),
+            )
+            db.execute(f"DELETE {gone}", (folded, stamp(before)))
+
+    def _drop(self, refs: Iterable[ItemRef], *, fresh: bool = False) -> None:
+        """The rows of refs deleted and a tombstone left for each; with fresh, for a read at max_age 0,
+        which is no write: it keeps the verdicts, and a read it crosses isn't made again"""
         at = stamp(self._clock())
         with self._write() as db:
             for ref in refs:
                 db.execute("DELETE FROM items WHERE key = ?", (key(ref),))
                 drop(db, key(ref))
-                if verdicts:
+                if not fresh:
                     db.execute("DELETE FROM verdicts WHERE pull = ?", (verdict_row.pull_key(ref),))
                 db.execute(
                     "INSERT OR REPLACE INTO forgotten (key, repo, at) VALUES (?, ?, ?)",
-                    (key(ref), ref.repo.casefold(), at),
+                    ((FRESH if fresh else "") + key(ref), ref.repo.casefold(), at),
                 )
 
     # -- spec 158 section 11 (D-217): shipmill's own writes, followed in the rows and the listing
@@ -524,7 +585,7 @@ class Cache:
     def put(self, pull: ItemRef, key: VerdictKey, verdict: StoredVerdict) -> bool:
         """S-159-6: keep the verdict in one BEGIN IMMEDIATE transaction, refused, leaving the stored
         row, when that row was judged later; a cache not open for writing keeps nothing. Whether it
-        was written; a SQLite failure raises a ReleaseError"""
+        was written; a SQLite failure raises a ShipmillError"""
         if self._opened.mode is not Mode.WRITE:
             return False
         row = verdict_row.encode(pull, key, verdict)
@@ -538,7 +599,7 @@ class Cache:
                     f"INSERT OR REPLACE INTO verdicts ({columns}) VALUES ({', '.join('?' for _ in row)})",
                     tuple(row.values()),
                 )
-        except sqlite3.Error as error:
+        except ShipmillError as error:
             raise ShipmillError(f"the item cache can't keep {pull}'s verdict: {error}") from error
         return True
 
@@ -600,13 +661,20 @@ class Cache:
     def refresh(self, repo: str) -> Listing:
         """S-158-3: the repo's list read, then what it shows kept as `keep` keeps it, read with this
         cache's own login, so with no login asked of it (D-217); a cache not open for writing keeps
-        nothing (S-158-12)"""
+        nothing (S-158-12). S-171-45: the kept listing where a newer list read overtook this one"""
         start = self._clock()
+        folded = repo.casefold()
         listing = self._reads.listing(repo)
-        self._heads[repo.casefold()] = listing.default
-        self._listings[repo.casefold()] = (listing, start)
-        if not self._keep(repo, listing, start, own=True) and self._opened.mode is Mode.WRITE:
-            self._listings.pop(repo.casefold(), None)  # S-158-36: a write after the read began moved it
+        self._listings.pop(folded, None)
+        if self._keep(repo, listing, start, own=True):
+            self._listings[folded] = (listing, start, listing_record(listing))
+        elif self._opened.mode is not Mode.WRITE:
+            self._listings[folded] = (listing, start, None)
+        else:  # S-158-36: a write after the read began moved it, or a newer list read overtook it
+            newer = self.kept_listing(repo)
+            if newer is not None and newer[1] > start:
+                return newer[0]
+        self._heads[folded] = listing.default
         return listing
 
     def keep(self, repo: str, listing: Listing, started: dt.datetime, login: str | None) -> bool:
@@ -625,13 +693,17 @@ class Cache:
         at the read's start (#3097); then, only when own, the login the list read picked text-wait
         blockers by being this cache's own (D-210), and no tombstone of the repo is newer than started
         (D-217: a write-through or a forget after the read began), the listing kept with its
-        listed_at and the repo's tombstones older than the read dropped. Whether the listing was
-        kept; a cache not open for writing keeps nothing (S-158-12)"""
+        listed_at and the repo's old tombstones folded. S-171-45: a list read begun before the one
+        last kept says nothing newer, so it changes nothing. Whether the listing was kept; a cache not
+        open for writing keeps nothing (S-158-12)"""
         if self._opened.mode is not Mode.WRITE:
             return False
-        since = self.listed_at(repo)
         folded = repo.casefold()
         with self._write() as db:
+            since = self.listed_at(repo)
+            # one later than this clock is no newer list: the clock was set back
+            if since is not None and started < since + CURSOR_OVERLAP <= self._clock():
+                return False
             newest = db.execute("SELECT MAX(at) FROM forgotten WHERE repo = ?", (folded,)).fetchone()[0]
             kept = own and (newest is None or moment(newest, "tombstone") <= started)
             stale: set[str] = set()
@@ -673,26 +745,36 @@ class Cache:
             # D-211: the listing itself, in the same transaction, so it is never kept apart from its listed_at
             answer = (listing_key(repo), stamp(started), listing_record(listing))
             db.execute("INSERT OR REPLACE INTO answers (key, read_at, answer) VALUES (?, ?, ?)", answer)
-            db.execute("DELETE FROM forgotten WHERE repo = ? AND at < ?", (folded, stamp(started)))
+            self._fold(db, folded, started - MARK_KEPT)
         return True
 
     def kept_listing(self, repo: str) -> tuple[Listing, dt.datetime] | None:
-        """D-211: the repo's listing as this cache last listed it, and when, at any age: the one
-        this cache read in this process, else the one kept in the `answers` table; None when it
-        keeps none. A kept one sets the repo's default head as its list read gave it (S-159-13)"""
+        """D-211: the repo's listing as last listed, and when, at any age: the one kept in the
+        `answers` table, not decoded again while the table holds the record this cache saw; in a cache
+        that can't write, its own list read until a write or a newer list read is kept (S-171-45); None
+        when there is none. A kept one sets the repo's default head as its list read gave it (S-159-13)"""
         folded = repo.casefold()
-        if folded in self._listings:
-            return self._listings[folded]
+        held = self._listings.get(folded)
         db = self._opened.db
         if db is None:
-            return None
+            return None if held is None else held[:2]
         row = db.execute("SELECT read_at, answer FROM answers WHERE key = ?", (listing_key(repo),)).fetchone()
-        if row is None:
+        at = None if row is None else moment(row["read_at"], "a kept listing's read_at")
+        if held is not None:
+            if held[2] is None:
+                newest = db.execute("SELECT MAX(at) FROM forgotten WHERE repo = ?", (folded,)).fetchone()[0]
+                current = (at is None or at <= held[1]) and (newest is None or moment(newest, "tombstone") <= held[1])
+            else:
+                current = row is not None and str(row["answer"]) == held[2] and at == held[1]
+            if current:
+                return held[:2]
+            del self._listings[folded]
+        if row is None or at is None:
             return None
-        found = (listing_of(str(row["answer"])), moment(row["read_at"], "a kept listing's read_at"))
-        self._listings[folded] = found
-        self._heads[folded] = found[0].default
-        return found
+        listing = listing_of(str(row["answer"]))
+        self._listings[folded] = (listing, at, str(row["answer"]))
+        self._heads[folded] = listing.default
+        return listing, at
 
     def listing(self, repo: str, max_age: dt.timedelta) -> Listing:
         """D-211, S-161-34: the repo's listing no older than max_age: the kept one while it is,
@@ -715,7 +797,8 @@ class Cache:
         max_age 0 reads every ref again. D-211: list_age `model.AS_IS` lists no repo, and max_age
         `model.AS_IS` serves a row of any age, so only a ref with no row is read. S-158-17: a
         repo whose list read fails gives each of its
-        refs as `Unread`, with why, and the other repos' refs are read as before"""
+        refs as `Unread`, with why, and the other repos' refs are read as before. S-171-45: a ref a
+        write lands on before this returns is taken again, READ_TRIES times in all, then `Unread`"""
         if max_age < dt.timedelta(0):
             raise ShipmillError(f"an item cache read's max_age is 0 or more, got {max_age}")
         listing_age = max_age if list_age is None else list_age
@@ -725,7 +808,7 @@ class Cache:
         writes = self._opened.mode is Mode.WRITE
         found: dict[ItemRef, Known | Unread] = {}
         if max_age == dt.timedelta(0) and writes:
-            self._drop(refs, verdicts=False)  # a keyed verdict stays: fresh facts only match it or not
+            self._drop(refs, fresh=True)  # a keyed verdict stays: fresh facts only match it or not
         elif writes and listing_age != AS_IS:
             for repo in dict.fromkeys(r.repo.casefold() for r in refs):
                 listed = self.listed_at(repo)
@@ -736,29 +819,50 @@ class Cache:
                 except ShipmillError as error:
                     why = f"the list read of {repo} failed: {' '.join(str(error).split())}"
                     found |= {r: Unread(r, why) for r in refs if r.repo.casefold() == repo}
-        missing: list[ItemRef] = []
-        for ref in dict.fromkeys(refs):
-            if ref in found:
-                continue
-            row = self._row(ref, own=True) if max_age > dt.timedelta(0) else None
-            if row is not None and start - row.read_at <= max_age:
-                found[ref] = row
-                continue
-            missing.append(ref)
-        if missing:  # #3095: the missing and stale refs read together, a query per BATCH of a repo's
+        todo = [ref for ref in dict.fromkeys(refs) if ref not in found]
+        for _ in range(READ_TRIES):
+            began = self._clock()
+            taken = self._rows(todo, max_age, start) if max_age > dt.timedelta(0) else {}
+            missing = [ref for ref in todo if ref not in taken]
             read_at = self._clock()
-            read = self._reads.items(missing)
-            for ref in missing:
-                facts = read.get(ref)
-                if facts is None:
-                    found[ref] = Unread(ref, f"{ref}: the read gave no facts for it")
-                elif isinstance(facts, Unread):
-                    found[ref] = facts
-                else:
-                    if writes:
-                        self.write(facts, read_at)
-                    found[ref] = Known(facts, read_at)
+            found |= taken | (self._github(missing, read_at) if missing else {})
+            todo = self._written_on({ref: began if ref in taken else read_at for ref in todo})
+            if not todo:
+                break
+        found |= {ref: Unread(ref, f"{ref} was written on during each of {READ_TRIES} reads of it") for ref in todo}
         return {ref: found[ref] for ref in dict.fromkeys(refs)}
+
+    def _rows(self, refs: Iterable[ItemRef], max_age: dt.timedelta, start: dt.datetime) -> dict[ItemRef, Known]:
+        """The rows of refs this cache's login extracted, read no longer than max_age before start"""
+        rows = ((ref, self._row(ref, own=True)) for ref in refs)
+        return {ref: row for ref, row in rows if row is not None and start - row.read_at <= max_age}
+
+    def _github(self, refs: Sequence[ItemRef], read_at: dt.datetime) -> dict[ItemRef, Known | Unread]:
+        """refs read from GitHub together (#3095) at read_at, and written; the stored row where it is
+        newer than what GitHub answered (S-171-45)"""
+        read = self._reads.items(refs)
+        found: dict[ItemRef, Known | Unread] = {}
+        for ref in refs:
+            facts = read.get(ref)
+            if facts is None:
+                found[ref] = Unread(ref, f"{ref}: the read gave no facts for it")
+            elif isinstance(facts, Unread):
+                found[ref] = facts
+            else:
+                found[ref] = Known(facts, read_at)
+                if self._opened.mode is Mode.WRITE and not self.write(facts, read_at):
+                    row = self._row(ref, own=True)
+                    if row is not None and older(facts.updated_at, row.facts.updated_at):
+                        found[ref] = row
+        return found
+
+    def _written_on(self, since: Mapping[ItemRef, dt.datetime]) -> list[ItemRef]:
+        """The refs a write left a tombstone of since each was read. One later than this clock is no
+        write during the read: the clocks disagree, and reading again wouldn't help"""
+        db, until = self._opened.db, self._clock()
+        if db is None:
+            return []
+        return [ref for ref, at in since.items() if self._marked(db, ref, at) and not self._marked(db, ref, until)]
 
 
 def keep_listing(folder: Path, repo: str, login: str | None, listing: Listing, started: dt.datetime) -> str | None:
@@ -768,13 +872,13 @@ def keep_listing(folder: Path, repo: str, login: str | None, listing: Listing, s
     listing out after a newer tombstone); else why it kept nothing, which fails no tick"""
     try:
         cache = Cache(folder, NoReads(), login=lambda: login)
-    except (OSError, sqlite3.Error, ShipmillError) as error:
+    except (OSError, ShipmillError) as error:
         return f"the item cache kept no listing: {' '.join(str(error).split())}"
     try:
         if cache.mode is not Mode.WRITE:
             return f"the item cache kept no listing: {cache.why}"
         cache.keep(repo, listing, started, login)
-    except (OSError, sqlite3.Error, ShipmillError) as error:
+    except (OSError, ShipmillError) as error:
         return f"the item cache kept no listing: {' '.join(str(error).split())}"
     finally:
         cache.close()
@@ -823,7 +927,7 @@ def verdict_store(folder: Path) -> Iterator[VerdictStore | None]:
     None when it can't be opened for writing (S-158-12), and the writer then records nothing"""
     try:
         cache = Cache(folder, NoReads())
-    except ShipmillError, OSError, sqlite3.Error:
+    except ShipmillError, OSError:
         yield None
         return
     try:
