@@ -1865,3 +1865,9 @@ def test_s170_2_a_row_no_import_uses_fails(tmp_path: Path) -> None:
     ]
     (root / "domain" / "gate" / "gate_records.py").write_text("from shipmill.domain.items.step import Step\n")
     assert area_faults(root) == ["AREA_MAY_IMPORT row gate names release, which no import of gate uses"]
+
+
+# proves: S-171-10
+def test_s171_10_policy_decide_takes_nothing_from_the_old_tree() -> None:
+    """[decisions] has one parser, `policy.decide`, which stands on no old module"""
+    assert [target for module, target, *_ in ALLOWED if module == "shipmill.policy.decide"] == []
