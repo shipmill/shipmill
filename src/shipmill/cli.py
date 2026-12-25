@@ -5685,13 +5685,14 @@ def _live_graph(reading: items_show.Sources, top: Path, ref: model.ItemRef, clai
 def _read_settings(top: Path) -> items_show.ReadSettings:
     """The checkout's settings an item's graph reads, each by the old reader of its section"""
     from shipmill import config as reader
+    from shipmill.policy.triage_settings import TriageSettings
 
     path = top / CONFIG_PATH
     if not path.is_file():
         return items_show.ReadSettings()
     text = path.read_text(encoding="utf-8")
     product = items_show.ReadSettings(
-        home=reader.product_home(text, path), coordinates=reader.product_repos(text, path) is not None
+        triage=TriageSettings(reader.product_home(text, path), reader.product_repos(text, path) is not None)
     )
     if "agents" not in read_config(path):
         return product
@@ -5701,11 +5702,10 @@ def _read_settings(top: Path) -> items_show.ReadSettings:
         limits=Limits(agents.wip, agents.questions),
         app_id=agents.app_id,
         roles=agents.roles,
-        parked_days=agents.parked_days,
         retry_hours=agents.retry_hours,
         cache_days=agents.cache_days,
         land=Autonomy(reader.config(text, path).land),
-        self_found_since=agents.self_found_held_since,
+        triage=replace(product.triage, parked_days=agents.parked_days, self_found_since=agents.self_found_held_since),
     )
 
 

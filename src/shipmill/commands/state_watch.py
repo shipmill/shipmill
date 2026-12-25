@@ -78,7 +78,6 @@ from shipmill.domain.gate.watch_waits import Subject
 from shipmill.domain.grammar import RepoName
 from shipmill.domain.items import item_rules
 from shipmill.domain.items.chain import ChainScope
-from shipmill.domain.items.item_rules import Setup
 from shipmill.domain.items.label import HOLD as HOLD_LABEL
 from shipmill.domain.items.triage_patch import PATCH_KEYS
 from shipmill.domain.items.triage_shown import TriageRow
@@ -96,6 +95,7 @@ from shipmill.policy.release import Mode
 from shipmill.policy.settings import Settings
 from shipmill.policy.table import CONFIG_PATH, raw
 from shipmill.policy.trends import TrendsConfig
+from shipmill.policy.triage_settings import TriageSettings
 from shipmill.release_marks import incident as incident_pair
 from shipmill.release_marks import proposal as proposal_pair
 from shipmill.script_commands import COMMANDS, SCRIPT, TRENDS_SCRIPT, child_failure, exit_code
@@ -780,17 +780,10 @@ def triage_asked(
     """What the watch asks of `state triage`: the config's [product] home (spec 038), the home repo's own
     name where it coordinates, so its reports are never read as holds (#1487); labels, the open issues
     carrying one alone (spec 046); wip, [agents] wip for the room under it (S-130-9); and, standing, the
-    [agents] parked_days (spec 092) and, with app_id, the self-found hold's date (spec 165). It keeps no
+    [agents] parked_days (spec 092) and the self-found hold's date (spec 165). It keeps no
     facts: the tick writes no row (S-158-8)"""
-    home = None if w.config is None else w.config.home or (w.repo if w.config.coordinates else None)
-    agents = None if w.settings is None or not standing else w.settings.agents
-    setup = Setup(
-        bot_login=w.asked.bot_login,
-        trusted_only=w.asked.trusted_only,
-        home=home,
-        roles=w.asked.roles,
-        parked_days=0 if agents is None else agents.parked_days,
-        self_found_since=None if agents is None or agents.app_id is None else agents.self_found_held_since,
+    setup = TriageSettings.of(w.settings).setup(
+        w.repo, w.asked.bot_login, w.asked.roles, trusted_only=w.asked.trusted_only, standing=standing
     )
     return TriageAsked(w.repo, setup, roles=w.asked.role, wip=wip, labels=tuple(labels), patch=patch, keep_facts=False)
 

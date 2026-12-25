@@ -36,7 +36,7 @@ from shipmill.domain.items.graph_filter import (
     view_waited_by,
     view_waits,
 )
-from shipmill.domain.items.item_rules import RuleReads, Setup, TriageRules
+from shipmill.domain.items.item_rules import RuleReads, TriageRules
 from shipmill.domain.items.repo_reads import Answer
 from shipmill.domain.items.source import AS_IS
 from shipmill.domain.items.state import Rules
@@ -71,6 +71,7 @@ from shipmill.policy.land_window import LandWindow
 from shipmill.policy.land_window import read as land_window
 from shipmill.policy.roles import GATE_MAINTAINER, resolve
 from shipmill.policy.table import CONFIG_PATH, Table, loads
+from shipmill.policy.triage_settings import TriageSettings
 from shipmill.store.answers import ANSWER_AGE, KeptRepoReads
 from shipmill.store.cache import Mode, Reads
 from shipmill.store.files import state_folder
@@ -130,39 +131,30 @@ def shown(graph: ItemGraph, view: ItemGraphFilter) -> ItemsShown:
 @dataclass(frozen=True, slots=True)
 class ReadSettings:
     """What an item's graph reads of the checkout's settings: the start predicate's limits, the
-    App, the roles, the triage rules' hours and days, the configured land level (None without
-    [agents], which leaves a pull request's row unread), the product's home and the self-found
-    date (spec 165). A checkout without a config has the defaults"""
+    App, the roles, the triage rules' hours and settings, and the configured land level (None without
+    [agents], which leaves a pull request's row unread). A checkout without a config has the defaults"""
 
     limits: Limits = Limits()
     app_id: int | None = None
     roles: RolesConfig = RolesConfig()
-    parked_days: int = 0
     retry_hours: int = RETRY_HOURS
     cache_days: int = CACHE_DAYS
     land: Autonomy | None = None
-    home: str | None = None
-    coordinates: bool = False  # this repo is its product's home, which names its components
-    self_found_since: dt.date | None = None
+    triage: TriageSettings = TriageSettings()
 
     @classmethod
     def of(cls, settings: policy.Settings) -> Self:
-        product, agents = settings.product, settings.agents
-        home = None if product is None else product.home
-        coordinates = product is not None and bool(product.repos)
+        agents, triage = settings.agents, TriageSettings.of(settings)
         if agents is None:
-            return cls(home=home, coordinates=coordinates)
+            return cls(triage=triage)
         return cls(
             limits=Limits(agents.wip, agents.questions),
             app_id=agents.app_id,
             roles=agents.roles,
-            parked_days=agents.parked_days,
             retry_hours=agents.retry_hours,
             cache_days=agents.cache_days,
             land=settings.autonomy.land,
-            home=home,
-            coordinates=coordinates,
-            self_found_since=agents.self_found_held_since,
+            triage=triage,
         )
 
     @classmethod
@@ -170,11 +162,6 @@ class ReadSettings:
         """The checkout's config read once and strictly (spec 169 section 4)"""
         path = top / CONFIG_PATH
         return cls.of(policy.load(path.read_text(encoding="utf-8"), str(path))) if path.is_file() else cls()
-
-    def home_of(self, repo: str) -> str | None:
-        """The home the triage rules read an upstream report's route with: the component's, or the
-        repo itself in the home repo, whose coordinator routes its own (#1487)"""
-        return repo if self.home is None and self.coordinates else self.home
 
 
 type Login = Callable[[], str | None]
@@ -335,13 +322,7 @@ def triage_rules(
             table = roles_table((str(r.name), [str(f) for f in r.fillers]) for r in resolved)
         except ValueError as error:
             raise ShipmillError(f"the triage rules' roles: {error}") from error
-        setup = Setup(
-            bot_login=login_of(settings, top, repo, cache, fresh),
-            home=settings.home_of(repo),
-            roles=table,
-            parked_days=settings.parked_days,
-            self_found_since=settings.self_found_since,
-        )
+        setup = settings.triage.setup(repo, login_of(settings, top, repo, cache, fresh), table)
         land = settings.land
         if land is not None:
             # D-211: the hold read is live under --fresh, else the kept listing's hold issues
