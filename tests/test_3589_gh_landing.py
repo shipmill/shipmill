@@ -4,7 +4,7 @@ network: gh is a stand-in, GitHub MintApi"""
 
 import io
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import pytest
@@ -15,7 +15,7 @@ from shipmill.forge import gh_landing
 
 from .conftest import POLICY, Repo
 from .test_app import REPO
-from .test_app_gh_merge import CODE, WITH_APP, FakeReads, Reader, Runner, connected, gh
+from .test_app_gh_merge import CODE, URL, WITH_APP, FakeReads, Reader, Runner, connected, gh
 from .test_app_token import MintApi
 
 R = f"repos/{REPO}"
@@ -77,7 +77,7 @@ def test_3589_a_merge_in_any_other_form_is_refused_naming_gh_pr_merge(args: list
     assert "an agent's merge passes the merge's checks; run" in held(args)
 
 
-BRANCHES = ["main", "Main", "release/1.4", "refs/heads/main", "heads/main"]
+BRANCHES = [" main", "refs/heads/heads/main", "main", "Main", "release/1.4", "refs/heads/main", "heads/main"]
 
 
 @pytest.mark.parametrize("branch", BRANCHES)
@@ -90,11 +90,23 @@ BRANCHES = ["main", "Main", "release/1.4", "refs/heads/main", "heads/main"]
         ["api", "-X", "PUT", f"{R}/contents/a.md", "-f", "message=m", "-f", "branch={}"],
         ["api", "-X", "DELETE", f"{R}/contents/a.md", "-f", "sha=1", "-f", "branch={}"],
         ["api", "-X", "PUT", f"{R}/contents/a.md", "-f", "branch=x", "-f", "branch={}"],
+        ["api", f"{R}/code-scanning/alerts/3/autofix/commits", "-f", "target_ref={}"],
         ["api", f"{R}/branches/x/rename", "-f", "new_name={}"],
         ["repo", "sync", REPO, "--branch", "{}"],
         ["repo", "sync", REPO, "-b={}", "--force"],
     ],
-    ids=["merges", "a query", "upstream", "a file", "a deleted file", "the last one", "a rename", "sync", "sync -b"],
+    ids=[
+        "merges",
+        "a query",
+        "upstream",
+        "a file",
+        "a deleted file",
+        "the last one",
+        "an autofix",
+        "a rename",
+        "sync",
+        "sync -b",
+    ],
 )
 def test_3589_a_direct_write_to_a_branch_that_takes_merges_is_refused(args: list[str], branch: str) -> None:
     assert "which takes changes only by a merge" in held([arg.replace("{}", branch) for arg in args])
@@ -152,6 +164,25 @@ UNREAD = {
     "a branch gh fills in": ["api", "-X", "PUT", f"{R}/contents/a.md", "-F", "branch={branch}"],
     "a ref gh fills in": ["api", "-X", "PATCH", f"{R}/git/refs/heads/{{branch}}", "-f", "sha=1"],
     "no ref named": ["api", f"{R}/git/refs", "-f", "sha=1"],
+    "a null branch": ["api", "-X", "PUT", f"{R}/contents/a.md", "-F", "branch=null"],
+    "a number for a branch": ["api", "-X", "PUT", f"{R}/contents/a.md", "--field", "branch=-12"],
+    "a branch gh fills in, the old way": ["api", "-X", "PUT", f"{R}/contents/a.md", "-F", "branch=:branch"],
+    "a ref gh fills in, the old way": ["api", "-X", "PATCH", f"{R}/git/refs/heads/:branch", "-f", "sha=1"],
+    "an endpoint gh fills in": ["api", "-X", "PUT", f"{R}/pulls/7/{{branch}}"],
+    "an endpoint gh fills in, the old way": ["api", "-X", "PUT", f"{R}/pulls/7/:branch"],
+    "an endpoint gh fills in with the repo": ["api", "-X", "PUT", f"{R}/pulls/7/{{repo}}"],
+    "an endpoint gh fills in with the repo, the old way": ["api", "-X", "PUT", f"{R}/pulls/7/:repo"],
+    "a whole endpoint gh fills in": ["api", "{branch}", "-f", "query=x"],
+    "a query gh fills in": ["api", "graphql", "-F", "query=mutation { :branch(input: {}) { clientMutationId } }"],
+    "a query gh fills in, its kind": ["api", "graphql", "-F", "query={branch} { mergeBranch(input: {}) { x } }"],
+    "gh's own alias": ["co", "7"],
+    "an autofix with no branch": ["api", "-X", "POST", f"{R}/code-scanning/alerts/3/autofix/commits"],
+    "a deleted ref by graphql": graphql("mutation { deleteRef(input: {}) { clientMutationId } }"),
+    "a linked branch by graphql": graphql("mutation { createLinkedBranch(input: {}) { clientMutationId } }"),
+    "a head by graphql": graphql("mutation { updatePullRequestBranch(input: {}) { clientMutationId } }"),
+    "a head by its repo's id": ["api", "-X", "PUT", "repositories/1/pulls/7/update-branch"],
+    "a name git refuses": ["api", "-X", "PUT", f"{R}/contents/a.md", "-f", "branch=/main"],
+    "a ref git refuses": ["api", f"{R}/git/refs", "-f", "sha=1", "-f", "ref=refs//heads/main"],
     "a branch in a list": ["api", "-X", "PUT", f"{R}/contents/a.md", "-f", "branch[]=main"],
     "a body on stdin": ["api", f"{R}/merges", "--input", "-"],
     "another repo's branch": ["api", "-X", "PUT", "repos/other/repo/contents/a.md", "-f", "branch=dev"],
@@ -206,7 +237,24 @@ PASS = {
     "a comment": ["api", f"{R}/issues/7/comments", "-f", "body=repos/o/r/pulls/7/merge"],
     "a label with a space": ["api", "-X", "DELETE", f"{R}/issues/7/labels/help%20wanted"],
     "reviewers": ["api", f"{R}/pulls/7/requested_reviewers", "-f", "reviewers[]=x"],
-    "the head brought up to date": ["api", "-X", "PUT", f"{R}/pulls/7/update-branch"],
+    "a branch named by a number, as text": ["api", "-X", "PUT", f"{R}/contents/a.md", "-f", "branch=12"],
+    "a branch by its own name": ["api", "-X", "PUT", f"{R}/contents/a.md", "-F", "branch=fix-12"],
+    "a query's branch gh fills in": [
+        *(
+            "api",
+            "graphql",
+            "-F",
+            'query={ repository(owner: "o", name: "r") { ref(qualifiedName: "{branch}") { id } } }',
+        )
+    ],
+    "the repo gh fills in": ["api", "repos/{owner}/{repo}/issues", "-f", "title=x"],
+    "the repo's settings": ["api", "-X", "PATCH", R, "-F", "has_wiki=false"],
+    "the repo's settings by gh": ["repo", "edit", "--description", "x"],
+    "a branch for an issue": ["issue", "develop", "7", "--name", "feat/x", "--base", "main"],
+    "a branch for an issue, gh's name": ["issue", "develop", "7", "-c"],
+    "a closed pull request": ["pr", "close", "7", "-c", "-d"],
+    "a subcommand's help": ["pr", "update-branch", "--help"],
+    "checkout": ["pr", "checkout", "7"],
     "an environment's branches": ["api", f"{R}/environments/pypi/deployment-branch-policies", "-f", "name=v*"],
     "a ruleset on stdin": ["api", f"{R}/rulesets", "--input", "-"],
     "a dispatch": ["api", f"{R}/actions/workflows/ci.yml/dispatches", "-f", "ref=main"],
@@ -268,4 +316,96 @@ def test_3589_a_repo_whose_merges_are_not_held_sees_no_new_refusal(repo: Repo, t
     connected(repo, tmp_path, POLICY + '\n[agents]\nprompt = "x"\nidentity = "host"\n')  # its merges run no gate
     runner = Runner()
     assert gh(repo, tmp_path, None, args, Reader(FakeReads((CODE,))), runner) == 0
+    assert [argv[1:] for argv in runner.calls] == [args]
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["repo", "edit", "--default-branch", "dev"],
+        ["repo", "edit", REPO, "--default-branch=dev"],
+        ["api", "-X", "PATCH", R, "-f", "default_branch=dev"],
+        ["api", "-X", "PATCH", "repositories/1", "-f", "default_branch=dev"],
+    ],
+)
+def test_3589_another_default_branch_is_refused(args: list[str]) -> None:
+    assert "it changes what the default branch holds" in held(args)
+
+
+@pytest.mark.parametrize("flag", ["--name", "-n"])
+def test_3589_an_issues_branch_is_no_release_one(flag: str) -> None:
+    assert "it writes to release/2" in held(["issue", "develop", "7", flag, "release/2"])
+
+
+UPDATE = ["pr", "update-branch", "7"]
+CLOSE = ["pr", "close", "7", "-d"]
+HEADS = {
+    "gh's command": UPDATE,
+    "gh's command, its repo first": ["pr", "-R", REPO, "update-branch", "7", "--rebase"],
+    "the current branch's": ["pr", "update-branch"],
+    "the api": ["api", "-X", "PUT", f"{R}/pulls/7/update-branch"],
+    "a closed one's branch": CLOSE,
+    "a closed one's branch, long": ["pr", "close", "--delete-branch", "7"],
+}
+
+
+def test_3589_a_flags_value_is_no_flag() -> None:
+    """`--help` as a comment's text asks for no help, and -d as one deletes nothing"""
+    asked = gh_landing.hold(
+        ["pr", "close", "-c", "--help", "-d", "7"], REPO, lambda _: "main", body_reader(io.StringIO())
+    )
+    assert asked == gh_landing.HeadWrite("gh pr close --delete-branch", "7")
+    assert gh_landing.hold(PASS["a closed pull request"], REPO, lambda _: "main", body_reader(io.StringIO())) is None
+
+
+def test_3589_a_subcommands_help_reads_no_head() -> None:
+    help_asked = gh_landing.hold(["pr", "update-branch", "--help"], REPO, lambda _: "main", body_reader(io.StringIO()))
+    assert help_asked is None
+
+
+def pull(head: str, main: str = "main", home: str | None = REPO) -> str:
+    """GitHub's answer for a pull request, its head in home; None once the fork is gone"""
+    base = {"repo": {"full_name": REPO, "default_branch": main}}
+    return json.dumps({"base": base, "head": {"ref": head, "repo": home and {"full_name": home}}})
+
+
+@pytest.mark.parametrize("args", HEADS.values(), ids=HEADS)
+@pytest.mark.parametrize(
+    ("answer", "said"),
+    [
+        ((0, pull("main")), "it writes to main, which takes changes only by a merge"),
+        ((0, pull("trunk", main="trunk")), "it writes to trunk, which takes changes only by a merge"),
+        ((0, pull("release/1.4")), "it writes to release/1.4, which takes changes only by a merge"),
+        ((0, "{}"), "can't tell the pull request's head branch"),
+        ((0, "no JSON"), "can't tell the pull request's head branch"),
+        ((1, ""), "couldn't read pull request 7"),
+    ],
+    ids=["default", "another default", "release", "no head", "no JSON", "a failed read"],
+)
+def test_3589_a_protected_head_is_not_written(
+    repo: Repo, tmp_path: Path, args: list[str], answer: tuple[int, str], said: str
+) -> None:
+    key, runner = connected(repo, tmp_path, POLICY + WITH_APP), Runner()
+    with pytest.raises(ReleaseError, match=said):
+        gh(repo, tmp_path, key, args, Reader(FakeReads((CODE,))), runner, capture=lambda argv, env: answer)
+    assert runner.calls == []
+
+
+@pytest.mark.parametrize("args", HEADS.values(), ids=HEADS)
+@pytest.mark.parametrize(
+    "answer", [pull("feat/x"), pull("main", home="mona/demo"), pull("main", home=None)], ids=["own", "fork", "gone"]
+)
+def test_3589_any_other_head_is_written_after_one_read_as_the_app(
+    repo: Repo, tmp_path: Path, args: list[str], answer: str
+) -> None:
+    key, runner, asked = connected(repo, tmp_path, POLICY + WITH_APP), Runner(), []
+
+    def capture(argv: Sequence[str], env: Mapping[str, str]) -> tuple[int, str]:
+        asked.append((list(argv[1:]), "GH_TOKEN" in env))
+        return 0, answer if argv[2].startswith("repos/") and "pulls" in argv[2] else "public"
+
+    reads = FakeReads((CODE,), url=URL)
+    assert gh(repo, tmp_path, key, args, Reader(reads), runner, capture=capture) == 0
+    assert asked[0] == (["api", f"{R}/pulls/7"], True)
+    assert reads.selectors == ([] if args[0] == "api" else [None] if args == ["pr", "update-branch"] else ["7"])
     assert [argv[1:] for argv in runner.calls] == [args]

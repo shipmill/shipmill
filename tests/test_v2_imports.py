@@ -481,6 +481,7 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
             "shipmill.ops.merge",
             "shipmill.forge.writer",
             "shipmill.forge.gh_merge",
+            "shipmill.forge.gh_landing",
         )
     ),
     *(

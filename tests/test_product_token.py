@@ -681,8 +681,9 @@ def test_s038_9_gh_product_refuses_the_commands_that_write_code_or_pull_requests
         ["api", "graphql", "-f", "query=mutation { mergePullRequest(input: {}) { clientMutationId } }"],
         ["api", "-X", "PUT", "repos/romamo/api/contents/a.md", "-f", "branch=dev"],
         ["land", "1"],
+        ["api", "-X", "PUT", "repos/romamo/api/pulls/1/update-branch"],
     ],
-    ids=["a merge", "a merge by graphql", "a commit", "an alias"],
+    ids=["a merge", "a merge by graphql", "a commit", "an alias", "a head"],
 )
 def test_3589_gh_product_lands_nothing(tmp_path: Path, host: Host, args: list[str]) -> None:
     root = checkout(tmp_path, HOME)
