@@ -386,8 +386,8 @@ now, so a title can't start a line of its own
 | `tests/test_read_only_checks_docs.py::test_2154_a_check_running_a_state_script_passes_the_bot_login` | `tests/test_read_only_checks_docs.py::test_2154_a_check_running_a_state_script_passes_the_bot_login` |
 | `tests/test_s148_reads_in_process.py::test_intake_in_process_takes_its_own_threads_output_alone` | `tests/test_s148_reads_in_process.py::test_intake_in_process_takes_its_own_threads_output_alone` |
 | `tests/test_s148_reads_in_process.py::test_the_watch_reads_intake_in_process_in_its_checkout` | `tests/test_s148_reads_in_process.py::test_the_watch_reads_intake_in_process_in_its_checkout` |
-| `tests/test_s158_settle.py::test_s158_23_each_operations_run_deletes_the_rows_of_the_items_it_touched` | `tests/test_s158_settle.py::test_s158_23_each_operations_run_deletes_the_rows_of_the_items_it_touched` |
-| `tests/test_s158_settle.py::test_s158_23_a_dry_run_touches_nothing_and_drops_no_row` | `tests/test_s158_settle.py::test_s158_23_a_dry_run_touches_nothing_and_drops_no_row` |
+| `tests/test_s158_settle.py::test_s158_23_each_operations_run_deletes_the_rows_of_the_items_it_touched` | `tests/test_writers_follow.py::test_s158_23_no_row_shows_what_an_item_was_before_a_commands_write` |
+| `tests/test_s158_settle.py::test_s158_23_a_dry_run_touches_nothing_and_drops_no_row` | `tests/test_decision_ask.py::test_s158_23_the_cached_item_follows_each_write_and_no_dry_run` |
 | `tests/test_progress.py::test_s158_23_the_status_route_brings_the_cache_up_to_its_write` | `tests/test_progress.py::test_s158_23_the_status_route_brings_the_cache_up_to_its_write` |
 | `tests/test_s158_settle.py::test_s158_23_done_requires_touched_and_settle_forgets_exactly_those` | `tests/test_s158_settle.py::test_s158_23_done_requires_touched_and_settle_forgets_exactly_those` |
 | `tests/test_s158_settle.py::test_s158_7_a_lifecycle_moves_done_names_its_item` | `tests/test_relay_commands.py::test_s171_5_the_caches_row_shows_the_writes_that_landed` |

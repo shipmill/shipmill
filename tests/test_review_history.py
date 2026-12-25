@@ -14,7 +14,6 @@ from typing import Any
 import pytest
 
 from shipmill import ops, policy, present
-from shipmill.asking import RelayRefused
 from shipmill.commands.review_history import Configured, ReviewHistory
 from shipmill.commands.review_history import read as history
 from shipmill.commands.review_history import run as command
@@ -33,6 +32,7 @@ from shipmill.domain.items.item_marks import HOME
 from shipmill.domain.items.readings import Text
 from shipmill.domain.marks.codec import CommentRef
 from shipmill.forge.area_reads import Gh, GhReads, Repository, open_page
+from shipmill.ops.decision_ask import RelayRefused
 from shipmill.store.area_log import AreaLog
 
 from . import questions, threads

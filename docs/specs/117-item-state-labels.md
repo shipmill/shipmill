@@ -251,7 +251,7 @@ decides on, so the walk a gate's own write starts can be dropped in one place
 - S-117-2: dropped in #3048, see D-205: the conditions `item_status.py` builds carry the kinds of the table: an open needs-decision question `decide`, an opportunity or a plan waiting on the maintainer `accept`, the maintainer's own merge and a session's rebase, review or check fix `land`, an issue the gate takes up to implement `build`, a product intake pass `intake`, a triage pass or the spec gate `triage`, a person's item or the reporter's answer `person`
 - S-117-3: dropped in #3048, see D-205: each condition of `queue --json` and `status --item --json` carries `step_kind`, and each item record carries the `step_kind` of the condition that places it, with `via` that of the item it counts with; `schema` stays 1, `status --item --json`'s `step` is unchanged, and the text of both commands is unchanged
 - S-117-4: dropped in #2395, see S-131-5 (`src/shipmill/state_labels.py` and its labels function no longer exist)
-- S-117-5: an open item labelled `needs-decision` whose newest needs-decision question by the App or an OWNER, MEMBER, or COLLABORATOR has a zone line naming a known zone gets that zone; one with no such question, no zone line, or an unknown id gets none; an item without the label has no comments read
+- S-117-5: dropped in #3526: nothing has read a question's zone this way since #3048 took `queue` and `status --item --json` away (D-205)
 - S-117-6: dropped in #2395, see S-131-5 (`shipmill labels` exits 2 as a command shipmill doesn't know)
 - S-117-7: dropped in #2395, see S-131-5 and S-131-4 (no command or tick adds or removes a state label)
 - S-117-8: dropped in #2395, see S-131-5 (`shipmill labels` goes)
@@ -309,7 +309,7 @@ line, naming the criteria that issue delivers. Each criterion belongs to exactly
 - S-117-2: dropped in #3048, see D-205: `test_s117_2_*` (tests/test_step_kinds.py) reads the kind of each issue verdict in the table, of a pull request's conditions, and of the stage the gate takes an issue up at, holds
 - S-117-3: dropped in #3048, see D-205: `test_s117_3_*` (tests/test_step_kinds.py) reads `step_kind` in `queue --json` and `status --item --json` beside the unchanged `step`, schema, and text, holds
 - S-117-4: dropped in #2395; before it, checked by `test_s117_4_*` (tests/test_state_labels.py, removed with it), holds
-- S-117-5: `test_s117_5_*` (tests/test_read_facts.py since #2419, tests/test_state_labels.py before) reads the zone from the newest trusted question's zone line, none without one or with an unknown id; `test_s131_8_*` reads comments only of an item labelled `needs-decision`, holds
+- S-117-5: dropped in #3526; before it, checked by `test_s117_5_*` (tests/test_read_facts.py, removed with it), holds
 - S-117-6: dropped in #2395; before it, checked by `test_s117_6_*` (tests/test_state_labels.py, removed with it), holds
 - S-117-7: dropped in #2395; before it, checked by `test_s117_7_*` (tests/test_state_labels.py, removed with it), holds
 - S-117-8: dropped in #2395; before it, checked by `test_s117_8_*` (tests/test_state_labels.py, removed with it), holds

@@ -13,7 +13,7 @@ from types import ModuleType
 
 import pytest
 
-from shipmill import asking, decision_label, pool, triage_states, walk
+from shipmill import decision_label, pool, triage_states, walk
 from shipmill.domain.items import item_rules
 from shipmill.state import triage as package
 
@@ -24,7 +24,7 @@ from .moved_commands import refusal as refused
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
 # link.py reads no triage since its --migrate went (#2960)
-CALLERS = (walk, decision_label, asking, pool, triage_states)
+CALLERS = (walk, decision_label, pool, triage_states)
 
 
 def by_path(name: str, register: bool) -> ModuleType:

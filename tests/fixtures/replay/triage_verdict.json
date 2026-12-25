@@ -1,0 +1,398 @@
+{
+ "note": "Items made up for the test, in no real repo; only the release's answers are recorded, on 2026-12-25, with no read of GitHub",
+ "version": "0.410.0",
+ "config": "name = \"demo\"\nmode = \"release\"\nbranch = \"main\"\nversion_files = \"pyproject\"\n\n[changelog]\nstyle = \"keep-a-changelog\"\n\n[bump]\nfrom = \"headings\"\nmajor = [\"Breaking\"]\nminor = [\"Added\", \"Changed\"]\npatch = [\"Fixed\"]\n\n[lanes.dev]\nquiet_minutes = 30\n\n[lanes.rc]\nschedule = [\"daily 07:00 UTC\"]\ngithub_release = true\n\n[lanes.stable]\npromote_from = \"rc\"\nschedule = [\"Mon 07:00 UTC\"]\ngithub_release = true\ndispatch = [\"publish.yml\"]\n\n[lanes.hotfix]\ngithub_release = true\n\n[[version_lines]]\nfile = \"README.md\"\npattern = 'demo \\S+$'\nreplace = \"demo {version}\"\n\n[agents]\nprompt = \"/t\"\nidentity = \"host\"\n\n[agents.roles]\nmaintainer = [\"amy\"]\n",
+ "recording": {
+  "repo": "romamo/demo",
+  "viewer": "shipmill-demo[bot]",
+  "labels": [
+   "project",
+   "focus",
+   "held",
+   "planned",
+   "needs-decision",
+   "decided"
+  ],
+  "items": {
+   "7": {
+    "issue": {
+     "number": 7,
+     "state": "open",
+     "title": "Which way?",
+     "body": "",
+     "labels": [],
+     "user": {
+      "login": "shipmill-demo[bot]",
+      "type": "Bot"
+     },
+     "author_association": "NONE",
+     "created_at": "2026-12-20T10:00:00Z",
+     "html_url": "https://github.com/romamo/demo/issues/7"
+    },
+    "comments": []
+   }
+  },
+  "reads": {}
+ },
+ "runs": [
+  {
+   "name": "implement",
+   "args": [
+    "triage",
+    "verdict",
+    "7",
+    "implement",
+    "--plan-file",
+    "@report",
+    "--files",
+    "src/app/parser.py",
+    "tests/unit/test_parse*.py"
+   ],
+   "report": "The plan:\n\n- Order: a failing test, then the parser\n",
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "triage verdict",
+    "item": "romamo/demo#7",
+    "result": {
+     "comment": "https://github.com/romamo/demo/issues/7#issuecomment-9000000000",
+     "dry_run": false,
+     "label_removed": false,
+     "label_added": false,
+     "files": [
+      "src/app/parser.py",
+      "tests/unit/test_parse*.py"
+     ]
+    }
+   },
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/7/comments",
+     "body": {
+      "body": "Triage verdict: implement.\n<!-- shipmill:verdict word=implement -->\nTriage: **implement**.\n\nThe plan:\n\n- Order: a failing test, then the parser\n- Files: `src/app/parser.py`, `tests/unit/test_parse*.py`\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    }
+   ]
+  },
+  {
+   "name": "twice",
+   "args": [
+    "triage",
+    "verdict",
+    "7",
+    "implement",
+    "--plan-file",
+    "@report",
+    "--files",
+    "src/app/parser.py",
+    "tests/unit/test_parse*.py"
+   ],
+   "report": "The plan:\n\n- Order: a failing test, then the parser\n",
+   "then": true,
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "triage verdict",
+    "item": "romamo/demo#7",
+    "result": {
+     "comment": "https://github.com/romamo/demo/issues/7#issuecomment-9000000001",
+     "dry_run": false,
+     "label_removed": false,
+     "label_added": false,
+     "files": [
+      "src/app/parser.py",
+      "tests/unit/test_parse*.py"
+     ]
+    }
+   },
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/7/comments",
+     "body": {
+      "body": "Triage verdict: implement.\n<!-- shipmill:verdict word=implement -->\nTriage: **implement**.\n\nThe plan:\n\n- Order: a failing test, then the parser\n- Files: `src/app/parser.py`, `tests/unit/test_parse*.py`\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    }
+   ]
+  },
+  {
+   "name": "due and waiting",
+   "args": [
+    "triage",
+    "verdict",
+    "7",
+    "implement",
+    "--plan-file",
+    "@report",
+    "--files",
+    "src/app/parser.py",
+    "tests/unit/test_parse*.py",
+    "--when",
+    "for the next release candidate",
+    "--waits"
+   ],
+   "report": "The plan:\n\n- Order: a failing test, then the parser\n",
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "triage verdict",
+    "item": "romamo/demo#7",
+    "result": {
+     "comment": "https://github.com/romamo/demo/issues/7#issuecomment-9000000000",
+     "dry_run": false,
+     "label_removed": false,
+     "label_added": false,
+     "files": [
+      "src/app/parser.py",
+      "tests/unit/test_parse*.py"
+     ]
+    }
+   },
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/7/comments",
+     "body": {
+      "body": "Triage verdict: implement.\n<!-- shipmill:verdict word=implement -->\nTriage: **implement**, for the next release candidate. Waits on your decision below.\n\nThe plan:\n\n- Order: a failing test, then the parser\n- Files: `src/app/parser.py`, `tests/unit/test_parse*.py`\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    }
+   ]
+  },
+  {
+   "name": "plan",
+   "args": [
+    "triage",
+    "verdict",
+    "7",
+    "plan",
+    "--plan-file",
+    "@report",
+    "--files",
+    "src/app/parser.py",
+    "tests/unit/test_parse*.py",
+    "--to",
+    "amy"
+   ],
+   "report": "The plan:\n\n- Order: a failing test, then the parser\n",
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "triage verdict",
+    "item": "romamo/demo#7",
+    "result": {
+     "comment": "https://github.com/romamo/demo/issues/7#issuecomment-9000000000",
+     "dry_run": false,
+     "label_removed": false,
+     "label_added": true,
+     "files": [
+      "src/app/parser.py",
+      "tests/unit/test_parse*.py"
+     ]
+    }
+   },
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/7/comments",
+     "body": {
+      "body": "Asks @amy to decide in zone fix.\n<!-- shipmill:needs-decision zone=fix to=amy -->\nProposed plan:\n\nThe plan:\n\n- Order: a failing test, then the parser\n- Files: `src/app/parser.py`, `tests/unit/test_parse*.py`\n\n@amy Reply `apply` to build it, or reply with your own.\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    },
+    {
+     "method": "EDIT",
+     "target": "issue 7",
+     "body": {
+      "--add-label": "needs-decision"
+     }
+    }
+   ]
+  },
+  {
+   "name": "dry run",
+   "args": [
+    "triage",
+    "verdict",
+    "7",
+    "implement",
+    "--plan-file",
+    "@report",
+    "--files",
+    "src/app/parser.py",
+    "tests/unit/test_parse*.py",
+    "--dry-run"
+   ],
+   "report": "The plan:\n\n- Order: a failing test, then the parser\n",
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "triage verdict",
+    "item": "romamo/demo#7",
+    "result": {
+     "comment": null,
+     "dry_run": true,
+     "label_removed": false,
+     "label_added": false,
+     "files": [
+      "src/app/parser.py",
+      "tests/unit/test_parse*.py"
+     ],
+     "lines": [
+      "Triage verdict: implement.\n<!-- shipmill:verdict word=implement -->\nTriage: **implement**.\n\nThe plan:\n\n- Order: a failing test, then the parser\n- Files: `src/app/parser.py`, `tests/unit/test_parse*.py`\n"
+     ]
+    }
+   },
+   "writes": []
+  },
+  {
+   "name": "refused",
+   "args": [
+    "triage",
+    "verdict",
+    "7",
+    "implement",
+    "--plan-file",
+    "@report",
+    "--files",
+    "/etc/passwd",
+    "--waits"
+   ],
+   "report": "as @bob said\n- Files: `a.py`\n",
+   "code": 2,
+   "answer": {
+    "ok": false,
+    "operation": "triage verdict",
+    "item": "romamo/demo#7",
+    "refusals": [
+     {
+      "code": "FILES_UNREADABLE",
+      "rule": "D-177",
+      "message": "shipmill triage verdict 7 implement is refused: --files gives '/etc/passwd' is absolute, which pr_gate.py can't read as an allowed file (spec 085, D-177); give each path relative to the repo's root",
+      "fix": null,
+      "next": "you"
+     },
+     {
+      "code": "RECORD_MARKER",
+      "rule": "S-150-10",
+      "message": "shipmill triage verdict 7 implement is refused: a line of the plan file starts `Files:` ('- Files: `a.py`'); the operation writes the one `Files:` line from --files, so the allowance has one source (S-150-10)",
+      "fix": null,
+      "next": "you"
+     },
+     {
+      "code": "MENTION",
+      "rule": "D-61",
+      "message": "shipmill triage verdict 7 implement is refused: its text mentions `@bob` bare, which GitHub notifies (D-61); write it in a code span, `` `@login` ``. The one bare mention the record carries is --to's, which it writes itself",
+      "fix": null,
+      "next": "you"
+     }
+    ]
+   },
+   "writes": []
+  },
+  {
+   "name": "label fails",
+   "args": [
+    "triage",
+    "verdict",
+    "7",
+    "plan",
+    "--plan-file",
+    "@report",
+    "--files",
+    "src/app/parser.py",
+    "tests/unit/test_parse*.py",
+    "--to",
+    "amy"
+   ],
+   "report": "The plan:\n\n- Order: a failing test, then the parser\n",
+   "fail": {
+    "1": {
+     "stderr": "gh: HTTP 422",
+     "landed": false
+    }
+   },
+   "code": 2,
+   "answer": {
+    "ok": false,
+    "operation": "triage verdict",
+    "item": "romamo/demo#7",
+    "refusals": [
+     {
+      "code": "FAILED",
+      "rule": null,
+      "message": "shipmill triage verdict 7 plan: the proposed plan posted at https://github.com/romamo/demo/issues/7#issuecomment-9000000000, and adding needs-decision failed: gh issue edit exited 1: ",
+      "fix": null,
+      "next": "you"
+     }
+    ],
+    "written": "https://github.com/romamo/demo/issues/7#issuecomment-9000000000"
+   },
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/7/comments",
+     "body": {
+      "body": "Asks @amy to decide in zone fix.\n<!-- shipmill:needs-decision zone=fix to=amy -->\nProposed plan:\n\nThe plan:\n\n- Order: a failing test, then the parser\n- Files: `src/app/parser.py`, `tests/unit/test_parse*.py`\n\n@amy Reply `apply` to build it, or reply with your own.\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    },
+    {
+     "method": "EDIT",
+     "target": "issue 7",
+     "body": {
+      "--add-label": "needs-decision"
+     }
+    }
+   ]
+  },
+  {
+   "name": "retry",
+   "args": [
+    "triage",
+    "verdict",
+    "7",
+    "plan",
+    "--plan-file",
+    "@report",
+    "--files",
+    "src/app/parser.py",
+    "tests/unit/test_parse*.py",
+    "--to",
+    "amy"
+   ],
+   "report": "The plan:\n\n- Order: a failing test, then the parser\n",
+   "then": true,
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "triage verdict",
+    "item": "romamo/demo#7",
+    "result": {
+     "comment": "https://github.com/romamo/demo/issues/7#issuecomment-9000000001",
+     "dry_run": false,
+     "label_removed": false,
+     "label_added": true,
+     "files": [
+      "src/app/parser.py",
+      "tests/unit/test_parse*.py"
+     ]
+    }
+   },
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/7/comments",
+     "body": {
+      "body": "Asks @amy to decide in zone fix.\n<!-- shipmill:needs-decision zone=fix to=amy -->\nProposed plan:\n\nThe plan:\n\n- Order: a failing test, then the parser\n- Files: `src/app/parser.py`, `tests/unit/test_parse*.py`\n\n@amy Reply `apply` to build it, or reply with your own.\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    },
+    {
+     "method": "EDIT",
+     "target": "issue 7",
+     "body": {
+      "--add-label": "needs-decision"
+     }
+    }
+   ]
+  }
+ ]
+}

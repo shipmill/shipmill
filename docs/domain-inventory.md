@@ -58,7 +58,7 @@ The reference to an item:
 | Declaration | Carries | Written by | Read by |
 |---|---|---|---|
 | `model.ItemRef` | the one reference (spec 153): `repo`, `number`, refused outside `owner/name` and below 1; equality, hash and order by `key`, the repo `casefold()`ed; `parse(text, home)` | `chains`, `cli`, `doctor`, `gate`, `item_links`, `item_status`, `link`, `milestones`, `pool`, `status`, `walk` | the same |
-| `model.Kind` | the one item kind (spec 153): `issue`, `pull`, and `goal` for a goal of the direction (S-161-27) | `app_gh`, `asking`, `chains`, `github`, `item_list`, `item_status`, `pool`, `spec_open`, `wait` | the same, and `classify` |
+| `model.Kind` | the one item kind (spec 153): `issue`, `pull`, and `goal` for a goal of the direction (S-161-27) | `app_gh`, `chains`, `github`, `item_list`, `item_status`, `pool`, `spec_open`, `wait` | the same, and `classify` |
 | `str` `owner/repo#N` | the same, as text | `triage_line.Issue.note`, `domain/gate/start_record.Hold.on`, `ops.wait.Wait.on` | their own modules |
 | `str` brief line or ref | the item a launch was handed, as its brief names it (`NEW #774`), or `#196`, `owner/repo#12` | `gate.Launch.item`, `gate.Running.item`, `gate.LastResult.item`, `history.Launched.item`, `history.TickLine.item`, `history.SessionEnd.item`, `veto.Window.item` | `doctor`, `commands/_history/chart`, `planner` |
 
@@ -76,7 +76,7 @@ The item as read:
 | `walk.Marker`, `walk.Picked`, `walk.Walked`, `domain/gate/gate_records.NotTaken` | the item a walk read, picked, handed or left, with its tier | `walk` | `gate` |
 | `walk.Listed` | the walk's listing: `repo`, `checkout`, `readings`, `places`, `placed`, `next` (S-141-1) | `walk` | `gate` |
 | `walk.TickItems` | a tick's records of the open items: `readings`, each `model.Placement` by number, `read_at`, `next` (S-149-10) | `walk` | `gate` |
-| `asking.Facts` | `number`, `kind: Kind`, `open`, `body`, a pull request's `head` and `checks`, as `decision ask` and `triage verdict` read it | `cli` | `asking`, `cli` |
+| `domain.items.head_hub.PullHead`, `HeadChecks` | a pull request's head `sha` and the newest run of each check on it, counted by result: `passed`, `skipped`, `neutral`, `pending`, `failed` | `forge.head_hub` | `ops.decision_ask`, `ops.decision_decide` |
 | `item_facts.Parent` | a sub-issue parent's own `state` (text), `closed_at`, `milestone`, as the triage read gives it beside its ref (#2922) | `item_rules` | `item_rules` |
 | `domain/items/pool_item.PoolItem` | one open item as the pool review reads it: `ref: ItemRef`, `kind: Kind`, `title`, `body`, `labels`, `parent`, `blockers`, `comments`, `head`, `closes` | `forge/pool_reads` | `domain/items/pool_findings`, `domain/items/pool_held`, `domain/items/pool_settle`, `pool` |
 | `model.Node` | one item of the item graph (spec 162): `kind`, `title`, `labels`, `open`, `state` (text), `holder: Holder`, `needs`, `take`, `truncated`, `unread` | `domain/items/graph_build` | `domain/items/graph_build`, `ops/item_answer`, `present` |
@@ -305,7 +305,7 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 | `ops.project_moves.ProjectMove` | `relay`, `verb`, `reason`, `note` of a move of a project's head | the seven `commands/project_*` | `ops.project_moves` |
 | `status.Waiting` | the `issues` and `pulls` that wait on a decision, from the NEEDS_DECISION row | `status` | `status` |
 | `app_gh.LabelEdit` | an edit that adds or removes `needs-decision` | `app_gh` | `decision_label` |
-| `asking.AskRequest`, `asking.DecideRequest`, `asking.VerdictRequest` | `decision ask` (`number`, `to`, `question`, `options`, `recommended`, `zone`, ...), `decision decide` (`number`, `to`, `zone`, `text`, `why`, `not_taken`) and `triage verdict` (`number`, `verdict`, `plan`, `files`, ...), spec 150; they replaced `app_gh.DecidedComment` and `RelayComment`, which `app_gh` now tests with `question_family.is_decided` and `is_relay` | `cli` | `cli` |
+| `ops.decision_ask.Ask`, `ops.decision_decide.Decide`, `ops.triage_verdict.Verdict` | `decision ask` (`number`, `to`, `question`, `options`, `recommended`, `zone`, ...), `decision decide` (`number`, `to`, `zone`, `text`, `why`, `not_taken`) and `triage verdict` (`number`, `word`, `plan`, `files`, ...), spec 150; they replaced `app_gh.DecidedComment` and `RelayComment`, which `app_gh` now tests with `question_family.is_decided` and `is_relay` | `commands/decision_ask`, `commands/decision_decide`, `commands/triage_verdict` | `ops/` |
 | `ops.decision_note.Note`, `ops.decision_veto.Veto` | `relay` with the `text` and `until` of a note on a decision, or the `text` and `note` of a veto | `commands/decision_note`, `commands/decision_veto` | `ops/` |
 | `github-issue-triage/decisions.Entry` | a `D-n` entry: `number`, `title`, `fields` | `decisions.py` | `decisions.py` |
 | `domain.measures.weekly.Decided` | a merge's deciders: `people` and its `DecidedMerge` (`number`, `sha`, `credited`); the measures' copy of what `cli._MergeCredit` and `domain.items.credit` read | `script metrics` | `script metrics` |
@@ -841,7 +841,6 @@ the issue that splits it.
 | `config_marks` | Model | the config and setup issues' markers (spec 160): the one reader of the `upgrade`, `direction` and `permission` pairs, their writers' pairs, and the unread issue with none (D3) |
 | `decide` | Policy | `[decisions]`: each zone's level (spec 030, D-48) |
 | `decision_label` | Guardrails | the needs-decision label's add and remove, read from the thread (`hold_label`), and the zone and head readers |
-| `asking` | Operations | asking, deciding, and the allowing verdict: `decision ask`, `decision decide`, `triage verdict` (spec 150) |
 | `deploy_runner` | Adapter | a doctor row on self-hosted deploy runners (spec 063) |
 | `deprecations` | Adapter | the catalogue of deprecated config keys (D-63) |
 | `deprecations_report` | Adapter | a report: which connected repos rely on a deprecated key (spec 047) |
@@ -971,7 +970,7 @@ from the package; #2645 moves the state scripts' logic into the package:
   choice with no question its operation, `decision note`; #2729 builds spec 143's relay family,
   which routes every relay to its operation
 - **Asking and deciding were free comments.** #2731 (spec 150) gave the needs-decision
-  question, the decided comment, and the allowing verdict their operations (`asking.py`), and
+  question, the decided comment, and the allowing verdict their operations (`ops/decision_ask.py`, `ops/decision_decide.py`, `ops/triage_verdict.py`), and
   `shipmill gh` refuses each by hand; only `decision_label.hold_label` still reads the thread
 - **A session's progress and a pull request's wait are comments.** The status comment (spec
   090) and a pull request's wait (spec 137) have no operation: #2730

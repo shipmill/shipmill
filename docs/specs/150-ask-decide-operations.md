@@ -30,7 +30,7 @@ refuses no write by parsing its body") is not met.
 
 ## Behaviour
 
-Adds: `decision ask`, `decision decide`, `triage verdict`, `src/shipmill/asking.py`, `QUESTION_BY_OPERATION`, `DECIDED_BY_OPERATION`, `VERDICT_BY_OPERATION`, `UNKNOWN_ZONE`, `ASKED_BEFORE`, `CHECKS_PENDING`, `ADVISORY`, `NOT_NOTIFY`, `FILES_UNREADABLE`, `MENTION`, `RECORD_MARKER`, `CHECKS_FAILED`, `TOO_LONG`, `LEAK`, `D-187`, `shipmill decision ask --new --question --option --recommended --zone --asked-for --details-file`, `shipmill decision decide --zone --not-taken`, `shipmill triage verdict --plan-file --serves --when`.
+Adds: `decision ask`, `decision decide`, `triage verdict`, `QUESTION_BY_OPERATION`, `DECIDED_BY_OPERATION`, `VERDICT_BY_OPERATION`, `UNKNOWN_ZONE`, `ASKED_BEFORE`, `CHECKS_PENDING`, `ADVISORY`, `NOT_NOTIFY`, `FILES_UNREADABLE`, `MENTION`, `RECORD_MARKER`, `CHECKS_FAILED`, `TOO_LONG`, `LEAK`, `D-187`, `shipmill decision ask --new --question --option --recommended --zone --asked-for --details-file`, `shipmill decision decide --zone --not-taken`, `shipmill triage verdict --plan-file --serves --when`.
 
 Every operation here is built in spec 143's shape: typed inputs, every independent rule checked
 before any write and all failures reported in one refusal (S-143-4), a `Done` or a `Refused`
@@ -39,8 +39,8 @@ line starting with its code without `--json`. Every code joins `Code` with its r
 `RULES`. `MENTION`, `TOO_LONG`, and `LEAK` are spec 147's codes with the same rule sources
 (D-61, S-050-5, D-94); whichever spec builds first defines them, and the other reuses them.
 Spec 147's `MARKER_IN_TEXT` (the status marker, S-090-4) is not reused: a marker line here has
-its own code, `RECORD_MARKER`, so one code keeps one rule. The operations live in
-`src/shipmill/asking.py`, one module for asking and deciding, beside `src/shipmill/answer.py`'s relays. Each writes as the identity `shipmill gh`
+its own code, `RECORD_MARKER`, so one code keeps one rule. Each operation is a
+module of `src/shipmill/ops/` since spec 171. Each writes as the identity `shipmill gh`
 writes as (D-54, D-65), the App where the repo sets it, through the `Hub` of
 `src/shipmill/answer.py`.
 
@@ -66,7 +66,7 @@ posts one needs-decision question and adds the `needs-decision` label, in one ca
    and the repo's config on the default branch (`[agents]` and its zones)
 2. **Checks.** Before any write it refuses:
    - `UNKNOWN_ZONE` (D-130): the config has `[agents]` and `--zone` is missing or names no known
-     zone (`decision_label.known_zones`); `unknown` is a zone and passes. Without `[agents]`
+     zone (`ops.composed.ZONES`); `unknown` is a zone and passes. Without `[agents]`
      there are no zones, and a `--zone` refuses `BAD_ARGUMENTS`
    - `ASKED_BEFORE` (D-182): retro.py's `answered_before` reads this question as a repeat of an
      answered one at the same head (none on both, on an issue); the message names the earlier
@@ -105,7 +105,7 @@ posts one needs-decision question and adds the `needs-decision` label, in one ca
 
    The zone line is left out without `[agents]`. The `CI on` and head lines are a pull
    request's only: the head is the `headRefOid` the operation read, and the state is what its
-   checks read (`5 checks green`), never text the caller typed.
+   checks read, the newest run of each check (`5 checks green, 1 skipped`), never text the caller typed.
    `(recommended)` goes on option `--recommended`, 1 by default, and that option is listed first
 4. **Writes** the comment, then the label. With `--new "<title>"` it files an issue instead,
    whose body is the question, with the label, for a request with no item (`needs-decision.md`,
@@ -114,7 +114,8 @@ posts one needs-decision question and adds the `needs-decision` label, in one ca
 `result` holds `comment` (the question's URL, or the new issue's; null on a dry run), `dry_run`,
 `label_removed` (always false), `label_added`, and `head` (the pull request's head it named, null
 on an issue). A label edit that fails after the question posted is `FAILED` with `written`, the
-question's URL, as S-143-3's verification says, so a caller adds the label and never posts again.
+question's URL in a list; the same command run again adds the label alone (amended in #3526, see
+S-171-3).
 
 ### `shipmill decision decide`: the decided comment of a `notify` decision
 
@@ -124,7 +125,7 @@ comment and adds the `decided` label, creating the label when the repo lacks it,
 
 - **Checks**, before any write:
   - `ADVISORY` (D-104): the item's body, its comments, or the given text names a CVE or GHSA id
-    (`app_gh.ADVISORY`); `fix` is the `decision ask` that asks it instead, and `next` `you`
+    (`grammar.ADVISORY`); `fix` is the `decision ask` that asks it instead, and `next` `you`
   - `NOT_NOTIFY` (spec 030): the zone's level on the default branch (`decide.levels`) is not
     `notify`; the message names the level and the path it takes (`act`: no comment; `ask`:
     `decision ask`; `never`: the maintainer's item)
@@ -133,7 +134,7 @@ comment and adds the `decided` label, creating the label when the repo lacks it,
   - the free-text checks above, over the three texts
 - **Composes** the comment as `needs-decision.md` (A decided comment) shows it, with the same
   composer `src/shipmill/pool.py` uses for its duplicate's close, moved into
-  `src/shipmill/asking.py`. `pool take` keeps its own rule (D-184: its decided comment at
+  `src/shipmill/ops/decision_decide.py`. `pool take` keeps its own rule (D-184: its decided comment at
   `notify` or `ask`): it posts through that composer on the composed route, which
   `DECIDED_BY_OPERATION` lets pass, and `NOT_NOTIFY` is `decision decide`'s check alone. `until` is the post time plus the default branch's `veto_hours`, in
   UTC. In the zone `accepted-spec` on a pull request the operation adds, right under the
@@ -262,7 +263,8 @@ let post ends, since `decision veto` writes it.
 - S-150-4: `decision ask --new "<title>"` files one issue whose body is the composed question,
   labelled `needs-decision`; `result.comment` is the issue's URL
 - S-150-5: a label edit that fails after `decision ask` posted refuses `FAILED` with `written`,
-  the question's URL, and exits 2
+  a list holding the question's URL, and exits 2; the same command run again adds the label and
+  posts no second question (amended in #3526, see S-171-3)
 - S-150-6: `decision decide <n> --to <login> --zone <id> --text "<t>" --why "<w>" --not-taken
   "<x>"`, for a zone at `notify`, posts one comment whose first line is `<!-- shipmill:decided
   zone=<id> until=<post time + veto_hours> -->` and which `veto.py`'s `DECIDED_FIELDS`,
@@ -359,8 +361,8 @@ change touches (`test_app_gh*`, `test_answered_question`, `test_decision_note`,
 - S-150-2: on a pull request the `CI on` and head lines come from the head and checks read, and
   `pr_gate.py`'s `asked_at` reads that head; a running or failed check refuses before any write
 - S-150-3: each rule refuses before any write and independent ones together; `ASKED_BEFORE` names
-  the earlier question's URL, and `test_answered_question.py` runs #2737's cases through
-  `asking.repeat_of`
+  the earlier question's URL, and `test_answered_question.py` ran #2737's cases, which
+  `test_decision_ask.py` holds since spec 171
 - S-150-4, S-150-5: `--new` files one issue with the label; a failing label edit refuses `FAILED`
   with `written`
 - S-150-6, S-150-7: the decided comment's first line reads by `veto.py`, `triage_state.py`, and

@@ -1,17 +1,18 @@
 """Triage verdict comments as shipmill writes them, for tests (spec 160 part 3c): each opens with
 its `verdict` pair, the session's `Triage:` prose under it for people, and is marked as the hub
 that posts it marks it, so a reader counts it (D-62). A verdict a command composes comes from that
-command's composer (`asking.verdict_body` for `shipmill triage verdict`, `spec_open.verdict` for
+command's composer (`ops.triage_verdict` for `shipmill triage verdict`, `spec_open.verdict` for
 `shipmill spec open`, `pool.verdict_comment` for a pool review's duplicate); every other verdict
 follows the skills' templates (comments.md, opportunity.md, plan.md), whose pair a session gets
 from `shipmill marker render verdict` and posts through `shipmill gh`, which marks it"""
 
 from collections.abc import Sequence
 
-from shipmill import asking, pool, spec_open, verdicts
+from shipmill import pool, spec_open, verdicts
 from shipmill.agent_marker import marked
 from shipmill.domain.items.pool_proposal import Fingerprint, Proposal, ProposalId, ProposalKind
 from shipmill.model import ItemRef
+from shipmill.ops.triage_verdict import Verdict, Word, verdict_body
 
 REPO = "o/r"
 POOL_ID = "P-0123abcd"
@@ -133,17 +134,22 @@ def implement(
 ) -> str:
     """An implement verdict as `shipmill triage verdict N implement` posts it, with its verdict
     marker, marked"""
-    request = asking.VerdictRequest(
-        7, asking.Verdict.IMPLEMENT, plan_text, tuple(files), serves=tuple(serves), waits=waits, when=when
+    given = Verdict(
+        number=7,
+        word=Word.IMPLEMENT,
+        plan=plan_text,
+        files=tuple(files),
+        serves=tuple(serves),
+        waits=waits,
+        when=when,
     )
-    return marked(asking.verdict_body(request, repo))
+    return marked(verdict_body(given, repo))
 
 
 def proposed(plan_text: str = "The plan:\n\n- read the flag", *, to: str = "romamo", files: Sequence[str] = ()) -> str:
     """A proposed plan as `shipmill triage verdict N plan --to <login>` posts it: a needs-decision
     question in zone fix, marked"""
-    request = asking.VerdictRequest(7, asking.Verdict.PLAN, plan_text, tuple(files), to=to)
-    return marked(asking.verdict_body(request, REPO))
+    return marked(verdict_body(Verdict(number=7, word=Word.PLAN, plan=plan_text, files=tuple(files), to=to), REPO))
 
 
 def feature(pull: int, *, goals: Sequence[str] = (), path: str = "docs/specs/042-a-thing.md", repo: str = REPO) -> str:

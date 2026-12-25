@@ -21,7 +21,7 @@ import pytest
 
 from shipmill import commands
 from shipmill.app import TICK_CACHE, Answer, Identity
-from shipmill.cli import main
+from shipmill.app_login import UrllibWeb
 from shipmill.commands import entry, status
 from shipmill.commands.state_triage import Asked as TriageAsked
 from shipmill.commands.state_triage import Triage
@@ -31,23 +31,21 @@ from shipmill.commands.state_watch import Watched
 from shipmill.commands.status import LoginOf
 from shipmill.forge import gh_call, person_reads
 from shipmill.forge.person_reads import PersonReads
+from shipmill.forge.writer import AppReach
 from shipmill.gate import state_dir
 from shipmill.gitrepo import Git
 from shipmill.store.gate_job import host_run
 from shipmill.store.origin_head import state_folder
 
-from . import writes as wt
-from .conftest import guarded_home
-from .test_app import APP_ID, BOT, BOT_PATH, REPO, FakeSigner
-from .test_app_gh import WITH_APP, Host, checkout
-from .test_app_token import FAKE_GH, MintApi, executable
-from .test_s158_settle import Gh as SettleGh
-from .test_s158_settle import plan_file
+from .test_app import APP_ID, BOT, BOT_PATH, REPO, FakeSigner, key_file
+from .test_app_gh import WITH_APP
+from .test_app_token import MintApi
 from .test_s169_status import NEEDED
 from .test_s169_status import Reads as StatusReads
 from .test_s169_status import checkout as status_checkout
 from .test_s169_status import host as status_host
 from .test_tick_read import TICK, TickApi
+from .write_world import CONFIG, World
 
 ROOT = Path(__file__).resolve().parents[1]
 TOKEN = "token-1"  # TickApi's first token
@@ -193,37 +191,23 @@ def test_s112_18_the_login_reads_apart_and_os_environ_gains_no_token(
     assert not any(cmd[:3] == ["gh", "api", "user"] for cmd, _ in reads.runs)  # host_login reads it, as before
 
 
-def test_s112_18_an_operation_writes_with_no_read_token(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    fakes = tmp_path / "fakes"
-    fakes.mkdir()
-    executable(fakes / "gh", FAKE_GH)
-    (tmp_path / "record").mkdir()
-    answer_host = Host(fakes, tmp_path / "record", guarded_home(tmp_path / "home"))
-    root = checkout(tmp_path, WITH_APP)
-    key = answer_host.home / ".config" / "shipmill" / f"app-{APP_ID}.pem"
-    key.parent.mkdir(parents=True, exist_ok=True)
-    key.write_text("not a real key\n", encoding="utf-8")
-    key.chmod(0o600)
-    gh = SettleGh()
+def test_s112_18_an_operation_writes_with_no_read_token(tmp_path: Path) -> None:
+    world = World.at(tmp_path, config=CONFIG.replace('identity = "host"', f"app_id = {APP_ID}"))
     github = MintApi(expires_from=dt.datetime.now(dt.UTC))
+    world.environ = {"SHIPMILL_APP_KEY": str(key_file(tmp_path))}
+    world.reach = AppReach(github, FakeSigner(), UrllibWeb())
+    plan = tmp_path / "plan.md"
+    plan.write_text("Fix the parser.\n", encoding="utf-8")
     before = os.environ.get("GH_TOKEN")
-    code = main(
-        ["--repo", str(root), "triage", "verdict", "7", "implement", "--plan-file", plan_file(root)],
-        api=github,
-        signer=FakeSigner(),
-        environ=answer_host.env(),
-        home=answer_host.home,
-        gh_capture=gh,
-        login=lambda: "amy",
-    )
-    assert code == 0
-    assert any(wt.step(call) == wt.COMMENT for call in gh.calls)  # the verdict was written
+    done = world.run("triage", "verdict", "7", "implement", "--plan-file", str(plan))
+    assert done.code == 0, done.out
+    assert len(world.bodies) == 1  # the verdict was written
     # it writes with the session's token, spec 004's, and settles no read token: none is
     # asked with the tick's table or cached, and os.environ gains none
     assert github.posts and all(body.get("permissions") != TICK for _, _, body in github.posts)
-    assert not (state_dir(Git(root)) / TICK_CACHE).exists()
+    assert not (state_dir(Git(world.root)) / TICK_CACHE).exists()
     assert os.environ.get("GH_TOKEN") == before
-    assert reads_lines(capsys.readouterr().err) == []
+    assert reads_lines(done.err) == []
 
 
 def test_s112_19_asked_with_the_tick_table_over_tick_repos_and_cached_with_the_tick(

@@ -37,7 +37,7 @@ from shipmill.forge.chain_reads import items_query
 from shipmill.forge.writer import AppReach
 from shipmill.views import View
 
-from . import watch_out
+from . import verdicts, watch_out
 from . import writes as wt
 from .conftest import at_origin_head, guarded_home
 from .in_process import gh_answering, triage_run
@@ -570,8 +570,8 @@ def test_s038_26_a_fault_in_one_component_is_routed_to_another_and_closed_back(p
     forge = product.forge
     issue = forge.open(A, "Checkout fails on a big order", "", [], "maria", False, "OWNER")
     waiting = issue.ref
-    plan = product.body("t1", "The plan:\n\n- read the order's lines in pages")
-    assert product.shipmill(A, "triage", "verdict", "1", "implement", "--plan-file", plan) == 0  # spec 150
+    said = verdicts.implement("The plan:\n\n- read the order's lines in pages", repo=A)  # by `triage verdict`
+    issue.comments.append(Note(said, forge.now(), SLUG, True, "NONE"))
 
     # 1. A's session traces it to B's code and reports it in its own repo (resolve, Phase 2)
     filed = ["issue", "create", "--label", "upstream", "--title", "Orders over 100 lines fail"]

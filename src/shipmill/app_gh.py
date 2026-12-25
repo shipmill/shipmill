@@ -2104,10 +2104,8 @@ def write_repo(args: Sequence[str], default: str | None) -> str | None:
     return None if matched is None else matched.group(1)
 
 
-# -- S-030-25, D-104: the decided marker, and the advisory ids decision decide reads ---------------
+# -- S-030-25: the decided marker ------------------------------------------------------------------
 
-# a CVE or GitHub advisory id, in any case: GHSA's three groups of four use GitHub's 32 letters and digits
-ADVISORY = re.compile(r"\b(?:CVE-\d{4}-\d{4,}|GHSA(?:-[23456789cfghjmpqrvwx]{4}){3})\b", re.IGNORECASE)
 # a BodyEdit's path of an issue's or a pull request's comment, in any case, as _API_EDITS reads it
 _COMMENT_EDIT = re.compile(r"issues/comments/([0-9]+)", re.IGNORECASE)
 _API_ITEM_COMMENTS = re.compile(r"repos/([^/]+/[^/]+)/issues/([0-9]+)/comments/?", re.IGNORECASE)

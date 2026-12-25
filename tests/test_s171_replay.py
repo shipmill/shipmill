@@ -18,6 +18,8 @@ from .write_world import BOT, REPO, World, comment, item
 
 NAMES = sorted(path.stem for path in FOLDER.glob("*.json") if "text" not in kept(path.stem))
 CLI = re.compile(r"shipmill==[\w.]+")
+# a decided comment's window, which starts when its command runs
+WINDOW = re.compile(r"(shipmill:decided zone=\S+ until=|a veto until |with `veto` before )[\d-]+[T ][\d:]+Z?")
 CLOCK = re.compile(r"^Updated \d{4}-\d\d-\d\d \d\d:\d\d UTC$", re.MULTILINE)  # a status comment's
 
 # what section 5 changes in every operation's object, and what the result gained: a new field here
@@ -40,6 +42,22 @@ REWORDED = ("turn of an issue", "closed", "on a closed one", "itself", "argument
 
 # the runs that end otherwise than the release's did, by name, each with the rule that says so
 CHANGED = {
+    **{
+        (name, run): why
+        for name in ("decision_ask", "decision_decide", "triage_verdict")
+        for run, why in (
+            ("twice", "S-171-3: the same record again is `already`, where the release posted a second"),
+            ("refused", "S-171-2: the advice is in `fix`, and the message names no command's own refusal"),
+            ("label fails", "S-171-3: `written` is a list, and `fix` says a rerun finishes"),
+            ("retry", "S-171-3: a retry adds the label alone, where the release posted a second record"),
+        )
+    },
+    ("decision_ask", "new issue"): "`item` is the issue filed, where the release wrote `#new`",
+    ("decision_ask", "still open"): "S-171-30, #3225: a question still open is not asked over",
+    ("decision_ask", "a cancelled run rerun"): "#2968: the newest run of each check alone counts",
+    ("decision_ask", "a skipped check"): "#2815: the line counts as green what passed, and names the rest",
+    ("decision_ask", "an option cited"): "#3309: no text cites by its number an option the command moves",
+    ("decision_decide", "a stage's zone"): "S-171-2: the message names the level and its way",
     ("decision_answer", "twice"): "#3226: the same answer again is `already`, where the release found no open question",
     ("decision_answer", "refused"): "S-171-2: every broken rule, where the release stopped at the first",
     ("decision_answer", "label fails"): "S-171-3: `written` is a list, and `fix` says a rerun finishes",
@@ -118,10 +136,12 @@ def flat(answer: Mapping[str, Any]) -> dict[str, Any]:
 def unversioned(value: Any) -> Any:
     """value with no version in the CLI's form, which each release writes with its own, nor a time"""
     if isinstance(value, str):
-        return CLOCK.sub("Updated", CLI.sub("shipmill", value))
+        return WINDOW.sub(r"\1then", CLOCK.sub("Updated", CLI.sub("shipmill", value)))
     if isinstance(value, list):
         return [unversioned(one) for one in value]
-    return {name: unversioned(one) for name, one in value.items()} if isinstance(value, dict) else value
+    if not isinstance(value, dict):
+        return value
+    return {name: "then" if name == "until" else unversioned(one) for name, one in value.items()}
 
 
 # proves: S-171-8, S-017-7, S-017-9, S-041-6, S-041-18, S-041-19, S-147-4, S-147-5, S-147-8, S-147-9, S-147-13

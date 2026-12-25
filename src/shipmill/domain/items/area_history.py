@@ -286,7 +286,7 @@ def reverts(commits: Sequence[Logged], pulls: Mapping[int, PullText], slug: str,
 # -- settled decisions ---------------------------------------------------------------------------
 
 
-# the words `asking` writes before the sentence, after the login it asks
+# the words `decision ask` and `decision decide` write before the sentence, after the login it asks
 ASKED = "Decision needed:"
 TAKEN = "Decided without waiting:"
 

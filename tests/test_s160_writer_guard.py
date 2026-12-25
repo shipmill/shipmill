@@ -154,7 +154,6 @@ def test_s160_3_a_hand_review_pair_posted_through_shipmill_gh_never_reaches_gh(t
 
 ROUTES = {
     "pool": (cli.POOL_PAIRS, ("pool-review", "pool-run", "pool-state", "decided")),
-    "asking": (cli.ASKING_PAIRS, ("needs-decision", "relay-refused", "decided")),
     "revert": (cli.REVERT_PAIRS, ("reverted",)),
     "wait": (cli.WAIT_PAIRS, ("waits-on",)),
 }
