@@ -10,11 +10,12 @@ from typing import Any
 
 import pytest
 
-from shipmill import answer, item_cache, item_rules, model, question_family
+from shipmill import item_cache, item_rules, model, question_family
 from shipmill import verdicts as verdict_marks
 from shipmill.agent_marker import marked
 from shipmill.domain.items import readings
 from shipmill.errors import ReleaseError
+from shipmill.ops.relay import relay_body
 from shipmill.state import triage
 
 from . import questions, threads, verdicts
@@ -28,7 +29,7 @@ STILL = threads.still_waits("The migration still waits on the vendor")
 TRIAGED = verdicts.verdict("implement", ". A bug in the parser")
 PLAN = verdicts.filed("#8, #9")
 COUNTED = questions.relay(1, by="amy", asked_body=QUESTION)
-REFUSED = marked(answer.relay_body(question_family.REPO, {"by": "amy", "option": 3, "refused": "format"}, [], "me"))
+REFUSED = marked(relay_body(question_family.REPO, {"by": "amy", "option": 3, "refused": "format"}, [], "me"))
 LEGACY = f"Decision by `@amy`\n\nown:\n\n{AGENT}"  # a legacy relay: prose no reader reads (spec 160 section 6)
 OTHER_QUESTION = questions.question("which mode?", ("fast", "safe"), to="amy")
 ROLES: triage.Roles = {"maintainer": (("amy",), ()), "design": (("dee",), ("@o/designers",))}

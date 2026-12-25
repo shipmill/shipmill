@@ -206,7 +206,7 @@ def fork_first() -> FakeGate:
     """pr_gate.py --json reading #7 QUEUED behind fork #5's approved PR (D-218), its one refusal
     FORK_FIRST, as gate_object prints it"""
     held = verdict("QUEUED")
-    refusal = {"code": "FORK_FIRST", "rule": "D-218", "message": FORK_LINE.removeprefix("  queued: ")}
+    refusal = {"code": "FORK_FIRST", "rule": "D-219", "message": FORK_LINE.removeprefix("  queued: ")}
     entry = {"number": 7, "verdict": "QUEUED", "exit": 10, "head": None, "lines": [held, FORK_LINE]}
     entry["refusals"] = [{**refusal, "fix": None, "next": "gate"}]
     return FakeGate(json.dumps({"ok": False, "operation": "pr-gate", "exit": 10, "prs": [entry]}), 10)

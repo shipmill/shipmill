@@ -8,20 +8,17 @@ from typing import Any
 
 import pytest
 
-from shipmill import answer, marker_text
+from shipmill import marker_text
 from shipmill import question_family as qf
 from shipmill.agent_marker import marked
-from shipmill.answer import Comment, Item, Kind, Request
 from shipmill.decision_label import _triage
-from shipmill.domain.items import answers, item_text
+from shipmill.domain.items import answers
 from shipmill.domain.measures.decision_tally import Talk, tally
 from shipmill.domain.measures.retro_weeks import weeks
-from shipmill.model import Kind as ItemKind
-from shipmill.model import Labels, Marker
+from shipmill.model import Marker
 from shipmill.ops.decision_answer import Basis
 
 from . import questions, source_tree, threads
-from .test_plans import POSTED as PLAN
 from .test_pr_gate import load as load_pr_gate
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -34,31 +31,6 @@ def at(minute: int) -> str:
     return f"2026-11-20T10:{minute:02d}:00Z"
 
 
-def item(labels: tuple[str, ...], body: str = "", comments: tuple[Comment, ...] = ()) -> Item:
-    # #3067: the App opened it, so a plan's pair counts (D-62)
-    return Item(7, ItemKind.ISSUE, True, Labels.of(labels), body, at(0), comments, "", REPO, BOT, "NONE")
-
-
-def compose(found: Item, req: Request) -> str:
-    return answer.compose(found, req, BOT, MAINTAINERS, lambda: frozenset({"G-1"})).body
-
-
-def posted(found: Item, body: str) -> Item:
-    return Item(
-        found.number,
-        found.kind,
-        found.open,
-        found.labels,
-        found.body,
-        found.created_at,
-        (*found.comments, Comment(BOT, "NONE", marked(body), at(30))),
-        found.title,
-        found.repo,
-        found.author,
-        found.association,
-    )
-
-
 def keys(body: str) -> dict[str, str]:
     """The keys of the one relay marker that opens body, as its line spells them"""
     found = [m for m in marker_text.opening(marked(body), REPO) if isinstance(m, Marker)]
@@ -66,115 +38,6 @@ def keys(body: str) -> dict[str, str]:
     assert len(relays) == 1 and found[0].kind == qf.RELAY_KIND
     assert sum(line.startswith("<!-- shipmill:relay") for line in body.splitlines()) == 1
     return marker_text.spelled(relays[0])
-
-
-def plan_request(verb: str, **flags: str) -> Request:
-    return Request(Kind.PLAN, 7, verb, "amy", **flags)  # type: ignore[arg-type]
-
-
-# proves: S-160-31
-@pytest.mark.parametrize(
-    ("req", "expected", "legacy", "read"),
-    [
-        (plan_request("accept"), {"answer": "accept"}, "accept", ("accept", None)),
-        (
-            plan_request("accept", only="W-1,W-3"),
-            {"answer": "accept", "works": "W-1,W-3"},
-            "accept W-1, W-3",
-            ("accept", ("W-1", "W-3")),
-        ),
-        (
-            plan_request("accept", excepted="W-2"),
-            {"answer": "accept", "except": "W-2"},
-            "accept except W-2",
-            ("accept", ("W-1", "W-3", "W-4")),
-        ),
-        (
-            plan_request("decline", reason="not this quarter"),
-            {"answer": "decline", "reason": "not%20this%20quarter"},
-            "decline: not this quarter",
-            ("decline", "not this quarter"),
-        ),
-        (
-            plan_request("hold", until="2026-12-15"),
-            {"answer": "hold", "until": "2026-12-15"},
-            "hold until 2026-12-15",
-            ("hold", "2026-12-15"),
-        ),
-        (plan_request("hold", until="#12"), {"answer": "hold", "item": "#12"}, "hold until #12", ("hold", "#12")),
-        (
-            plan_request("hold", until="other/repo#5"),
-            {"answer": "hold", "item": "other/repo#5"},
-            "hold until other/repo#5",
-            ("hold", "other/repo#5"),
-        ),
-        (
-            plan_request("hold", until="release"),
-            {"answer": "hold", "release": "yes"},
-            "hold until release",
-            ("hold", "release"),
-        ),
-        (
-            plan_request("send-back", reason="split W-1 in two"),
-            {"answer": "edit", "reason": "split%20W-1%20in%20two"},
-            "split W-1 in two",
-            ("edit", "split W-1 in two"),
-        ),
-    ],
-)
-def test_s160_31_a_plans_answer_is_one_relay_marker_intake_reads_as_before(
-    req: Request, expected: dict[str, str], legacy: str, read: tuple[object, ...]
-) -> None:
-    found = item(("goal-plan",), PLAN)
-    body = compose(found, req)
-    assert keys(body) == {"by": "amy", **expected}  # a plan's relay names no question
-    assert legacy not in body.splitlines() and "Decision by `@amy`, relayed by" not in body  # no answer line
-    intake = answer._intake()
-    node = posted(found, body).node()
-    got = intake.plan_answer(node, BOT, answer.MARKER, MAINTAINERS)
-    first = item_text.first_line(got.body)
-    assert first == legacy  # the line the legacy relay carried, so the state, until and reason are the same
-    if got.kind == "accept":
-        kept = intake.accept_of(got, ("W-1", "W-2", "W-3", "W-4")).kept
-        assert (got.kind, None if req.only is None and req.excepted is None else kept) == read
-    elif got.kind == "hold":
-        assert (got.kind, intake.read_hold(got).until) == read
-    elif got.kind == "decline":
-        assert (got.kind, got.reason) == read
-    else:
-        assert (got.kind, first) == read
-
-
-# proves: S-160-31
-@pytest.mark.parametrize(
-    ("verb", "reason", "expected"),
-    [
-        ("continue", None, {"answer": "continue"}),
-        ("hold", None, {"answer": "hold"}),
-        ("stop", "the cost outgrew it", {"answer": "stop", "reason": "the%20cost%20outgrew%20it"}),
-    ],
-)
-def test_s160_31_a_project_answer_is_one_relay_marker(verb: str, reason: str | None, expected: dict[str, str]) -> None:
-    found = item(("project",))
-    req = Request(Kind.PROJECT, 7, verb, "amy", reason=reason)
-    body = compose(found, req)
-    assert keys(body) == {"by": "amy", **expected}
-    intake = answer._intake()
-    assert intake.stop_reason(posted(found, body).node(), BOT, answer.MARKER, MAINTAINERS) == reason
-
-
-# proves: S-160-31
-@pytest.mark.parametrize(
-    ("goal", "expected", "named"),
-    [("G-1", {"answer": "accept", "goal": "G-1"}, "G-1"), ("new", {"answer": "accept", "new_goal": "yes"}, "new")],
-)
-def test_s160_31_an_opportunity_accept_is_one_relay_marker(goal: str, expected: dict[str, str], named: str) -> None:
-    found = item(("opportunity", "planned"))
-    body = compose(found, Request(Kind.OPPORTUNITY, 7, "accept", "amy", goal=goal))
-    assert keys(body) == {"by": "amy", **expected}
-    intake = answer._intake()
-    goal_read = intake.accept_goal(posted(found, body).node(), answer.MARKER, BOT, MAINTAINERS)
-    assert goal_read == (intake.NEW_GOAL if named == "new" else named)
 
 
 # proves: S-160-31

@@ -1,11 +1,12 @@
 """The one rule for whether a needs-decision question is answered (spec 171 section 2, S-171-46).
 
 An item's comments, whichever read gave them, become `Turn`s: what each one says that the rule
-reads. `answer` gives the newest answer to a question and whether it counts, and `standing`,
-`open_question` and `left_relay` what a reader of the open question asks beside it. The triage read,
-`items show` and `state upstream` make their turns in `item_rules`, the merge gate's readers in
-`domain.measures.thread_answers`. Whether an answer covers a pull request's judged head stays the
-merge gate's own check, and when the `needs-decision` label may come off stays `decision_label`'s.
+reads. `answer` gives the newest answer to a question and whether it counts, `settled` whether the
+question takes no other, and `standing`, `open_question` and `left_relay` what a reader of the open
+question asks beside it. The triage read, `items show` and `state upstream` make their turns in
+`item_rules`, the merge gate's readers in `domain.measures.thread_answers`. Whether an answer covers
+a pull request's judged head stays the merge gate's own check, and when the `needs-decision` label
+may come off stays `decision_label`'s.
 """
 
 import hashlib
@@ -178,6 +179,21 @@ def answer(turns: Sequence[Turn], asked: int, maintainers: Maintainers = None) -
         return found if found.counts else None
     earlier = before(turns, asked, maintainers)
     return None if earlier is None else earlier[1]
+
+
+def settled(turns: Sequence[Turn], asked: int, maintainers: Maintainers = None) -> bool:
+    """Whether the question at ``asked`` takes no answer: `answer` gives one, and one of an earlier
+    question it repeats was asked at the same head, or both name none. At another head only the merge
+    gate knows whether that answer covers the change, and it holds the question open where it doesn't
+    (D-182), so the maintainer can still answer it"""
+    if newest(turns, asked, maintainers) is not None:
+        return answer(turns, asked, maintainers) is not None
+    earlier = before(turns, asked, maintainers)
+    return earlier is not None and _head(turns[asked]) == _head(turns[earlier[0]])
+
+
+def _head(turn: Turn) -> object:
+    return None if turn.question is None else turn.question.values.get("head")
 
 
 def standing(turns: Sequence[Turn]) -> list[int]:

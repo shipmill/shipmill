@@ -1,0 +1,339 @@
+{
+ "note": "Items made up for the test, in no real repo; only the release's answers are recorded, on 2026-12-24, with no read of GitHub",
+ "version": "0.409.0",
+ "config": "name = \"demo\"\nmode = \"release\"\nbranch = \"main\"\nversion_files = \"pyproject\"\n\n[changelog]\nstyle = \"keep-a-changelog\"\n\n[bump]\nfrom = \"headings\"\nmajor = [\"Breaking\"]\nminor = [\"Added\", \"Changed\"]\npatch = [\"Fixed\"]\n\n[lanes.dev]\nquiet_minutes = 30\n\n[lanes.rc]\nschedule = [\"daily 07:00 UTC\"]\ngithub_release = true\n\n[lanes.stable]\npromote_from = \"rc\"\nschedule = [\"Mon 07:00 UTC\"]\ngithub_release = true\ndispatch = [\"publish.yml\"]\n\n[lanes.hotfix]\ngithub_release = true\n\n[[version_lines]]\nfile = \"README.md\"\npattern = 'demo \\S+$'\nreplace = \"demo {version}\"\n\n[agents]\nprompt = \"/t\"\nidentity = \"host\"\n\n[agents.roles]\nmaintainer = [\"amy\"]\n",
+ "recording": {
+  "repo": "romamo/demo",
+  "viewer": "shipmill-demo[bot]",
+  "labels": [
+   "project",
+   "focus",
+   "held",
+   "planned"
+  ],
+  "items": {
+   "7": {
+    "issue": {
+     "number": 7,
+     "state": "open",
+     "title": "Which way?",
+     "body": "",
+     "labels": [
+      {
+       "name": "opportunity"
+      }
+     ],
+     "user": {
+      "login": "shipmill-demo[bot]",
+      "type": "Bot"
+     },
+     "author_association": "NONE",
+     "created_at": "2026-12-20T10:00:00Z",
+     "html_url": "https://github.com/romamo/demo/issues/7"
+    },
+    "comments": []
+   },
+   "8": {
+    "issue": {
+     "number": 8,
+     "state": "open",
+     "title": "Which way?",
+     "body": "",
+     "labels": [
+      {
+       "name": "opportunity"
+      },
+      {
+       "name": "planned"
+      }
+     ],
+     "user": {
+      "login": "shipmill-demo[bot]",
+      "type": "Bot"
+     },
+     "author_association": "NONE",
+     "created_at": "2026-12-20T10:00:00Z",
+     "html_url": "https://github.com/romamo/demo/issues/8"
+    },
+    "comments": []
+   },
+   "9": {
+    "issue": {
+     "number": 9,
+     "state": "open",
+     "title": "Which way?",
+     "body": "",
+     "labels": [],
+     "user": {
+      "login": "shipmill-demo[bot]",
+      "type": "Bot"
+     },
+     "author_association": "NONE",
+     "created_at": "2026-12-20T10:00:00Z",
+     "html_url": "https://github.com/romamo/demo/issues/9"
+    },
+    "comments": []
+   }
+  }
+ },
+ "runs": [
+  {
+   "name": "accept",
+   "args": [
+    "opportunity",
+    "accept",
+    "7",
+    "new",
+    "--by",
+    "amy"
+   ],
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "opportunity accept",
+    "item": "romamo/demo#7",
+    "result": {
+     "comment": "https://github.com/romamo/demo/issues/7#issuecomment-9000000000",
+     "dry_run": false,
+     "label_removed": false
+    }
+   },
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/7/comments",
+     "body": {
+      "body": "Decision by `@amy`: accept under a new goal.\n<!-- shipmill:relay by=amy answer=accept new_goal=yes -->\n\nRelayed by Claude Code.\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    },
+    {
+     "method": "EDIT",
+     "target": "issue 7",
+     "body": {
+      "--add-label": "planned"
+     }
+    }
+   ]
+  },
+  {
+   "name": "twice",
+   "args": [
+    "opportunity",
+    "accept",
+    "7",
+    "new",
+    "--by",
+    "amy"
+   ],
+   "then": true,
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "opportunity accept",
+    "item": "romamo/demo#7",
+    "result": {
+     "comment": "https://github.com/romamo/demo/issues/7#issuecomment-9000000001",
+     "dry_run": false,
+     "label_removed": false
+    }
+   },
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/7/comments",
+     "body": {
+      "body": "Decision by `@amy`: accept under a new goal.\n<!-- shipmill:relay by=amy answer=accept new_goal=yes -->\n\nRelayed by Claude Code.\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    }
+   ]
+  },
+  {
+   "name": "decline",
+   "args": [
+    "opportunity",
+    "decline",
+    "7",
+    "--reason",
+    "another tool covers it",
+    "--by",
+    "amy"
+   ],
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "opportunity decline",
+    "item": "romamo/demo#7",
+    "result": {
+     "comment": "https://github.com/romamo/demo/issues/7#issuecomment-9000000000",
+     "dry_run": false,
+     "label_removed": false
+    }
+   },
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/7/comments",
+     "body": {
+      "body": "Decision by `@amy`: decline: another tool covers it.\n<!-- shipmill:relay by=amy answer=decline reason=another%20tool%20covers%20it -->\n\nRelayed by Claude Code.\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    },
+    {
+     "method": "PATCH",
+     "target": "repos/romamo/demo/issues/7",
+     "body": {
+      "state": "closed",
+      "state_reason": "not_planned"
+     }
+    }
+   ]
+  },
+  {
+   "name": "dry run",
+   "args": [
+    "opportunity",
+    "decline",
+    "7",
+    "--reason",
+    "no",
+    "--by",
+    "amy",
+    "--dry-run"
+   ],
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "opportunity decline",
+    "item": "romamo/demo#7",
+    "result": {
+     "comment": null,
+     "dry_run": true,
+     "label_removed": false,
+     "lines": [
+      "Decision by `@amy`: decline: no.\n<!-- shipmill:relay by=amy answer=decline reason=no -->\n\nRelayed by Claude Code.",
+      "close: as not planned"
+     ]
+    }
+   },
+   "writes": []
+  },
+  {
+   "name": "refused",
+   "args": [
+    "opportunity",
+    "decline",
+    "8",
+    "--reason",
+    "no",
+    "--by",
+    "zed"
+   ],
+   "code": 2,
+   "answer": {
+    "ok": false,
+    "operation": "opportunity decline",
+    "item": "romamo/demo#8",
+    "refusals": [
+     {
+      "code": "NOT_MAINTAINER",
+      "rule": "D-68",
+      "message": "--by zed is not the maintainer (`uvx shipmill==0.409.0 roles` gives amy), and no reader counts a relay naming anyone else (D-68)",
+      "fix": null,
+      "next": "maintainer"
+     }
+    ]
+   },
+   "writes": []
+  },
+  {
+   "name": "close fails",
+   "args": [
+    "opportunity",
+    "decline",
+    "7",
+    "--reason",
+    "no",
+    "--by",
+    "amy"
+   ],
+   "fail": {
+    "1": {
+     "stderr": "gh: Validation Failed (HTTP 422)"
+    }
+   },
+   "code": 1,
+   "answer": {
+    "ok": false,
+    "operation": "opportunity decline",
+    "item": "romamo/demo#7",
+    "refusals": [
+     {
+      "code": "FAILED",
+      "rule": null,
+      "message": "the relay is posted at https://github.com/romamo/demo/issues/7#issuecomment-9000000000, but close: as not planned failed: gh issue close exited 1: ",
+      "fix": null,
+      "next": "you"
+     }
+    ],
+    "written": "https://github.com/romamo/demo/issues/7#issuecomment-9000000000"
+   },
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/7/comments",
+     "body": {
+      "body": "Decision by `@amy`: decline: no.\n<!-- shipmill:relay by=amy answer=decline reason=no -->\n\nRelayed by Claude Code.\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    },
+    {
+     "method": "PATCH",
+     "target": "repos/romamo/demo/issues/7",
+     "body": {
+      "state": "closed",
+      "state_reason": "not_planned"
+     }
+    }
+   ]
+  },
+  {
+   "name": "retry",
+   "args": [
+    "opportunity",
+    "decline",
+    "7",
+    "--reason",
+    "no",
+    "--by",
+    "amy"
+   ],
+   "then": true,
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "opportunity decline",
+    "item": "romamo/demo#7",
+    "result": {
+     "comment": "https://github.com/romamo/demo/issues/7#issuecomment-9000000001",
+     "dry_run": false,
+     "label_removed": false
+    }
+   },
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/7/comments",
+     "body": {
+      "body": "Decision by `@amy`: decline: no.\n<!-- shipmill:relay by=amy answer=decline reason=no -->\n\nRelayed by Claude Code.\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    },
+    {
+     "method": "PATCH",
+     "target": "repos/romamo/demo/issues/7",
+     "body": {
+      "state": "closed",
+      "state_reason": "not_planned"
+     }
+    }
+   ]
+  }
+ ]
+}

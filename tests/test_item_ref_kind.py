@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import answer, app_gh, item_list, link, milestones, model, pool, spec_open, status, walk
+from shipmill import app_gh, item_list, link, milestones, model, moves, pool, spec_open, status, walk
 from shipmill.domain.gate import pull_change
 from shipmill.domain.items import pool_findings, pool_record
 from shipmill.domain.items.pool_item import PoolItem
@@ -88,7 +88,7 @@ def test_s153_2_no_dataclass_has_a_pull_bool() -> None:
 
 @pytest.mark.parametrize(
     "record",
-    [item_list.Listed, answer.Item, pull_change.SpecIssue, spec_open.Record, app_gh.CurrentRecord, PoolItem],
+    [item_list.Listed, moves.Item, pull_change.SpecIssue, spec_open.Record, app_gh.CurrentRecord, PoolItem],
 )
 def test_s153_2_the_readers_records_carry_kind(record: type) -> None:
     hints = typing.get_type_hints(record)

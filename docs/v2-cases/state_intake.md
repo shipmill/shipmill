@@ -17,7 +17,7 @@ now, so a title can't start a line of its own
 | `tests/test_accepted_plan_work.py::test_s122_5_a_plans_state_is_read_by_intake_states_rules` | `tests/test_accepted_plan_work.py::test_s122_5_a_plans_state_is_read_by_intake_states_rules` |
 | `tests/test_accepted_plan_work.py::test_s122_6_a_plan_in_any_other_state_reads_as_intake_state_reads_it` | `tests/test_accepted_plan_work.py::test_s122_6_a_plan_in_any_other_state_reads_as_intake_state_reads_it` |
 | `tests/test_accepted_plan_work.py::test_s122_5_a_relayed_accept_counts_for_the_bases_role_maintainer` | `tests/test_accepted_plan_work.py::test_s122_5_a_relayed_accept_counts_for_the_bases_role_maintainer` |
-| `tests/test_answer.py::test_s107_4_a_plans_answers_read_as_intake_reads_them` | `tests/test_answer.py::test_s107_4_a_plans_answers_read_as_intake_reads_them` |
+| `tests/test_answer.py::test_s107_4_a_plans_answers_read_as_intake_reads_them` | `tests/test_goal_plan_answer.py::test_s107_4_an_answer_is_one_marker_that_intake_reads` |
 | `tests/test_cli_docs.py::test_the_cli_output_names_shipmill_through_cli_command` | `tests/test_cli_docs.py::test_the_cli_output_names_shipmill_through_cli_command` |
 | `tests/test_decide_cli.py::test_s030_5_levels_json_names_every_zone_with_its_level_floor_and_source` | `tests/test_decide_cli.py::test_s030_5_levels_json_names_every_zone_with_its_level_floor_and_source` |
 | `tests/test_decide_cli.py::test_s030_5_levels_read_the_working_tree_or_the_ref` | `tests/test_decide_cli.py::test_s030_5_levels_read_origin_head_or_the_ref` |
@@ -302,7 +302,7 @@ now, so a title can't start a line of its own
 | `tests/test_intake_plans_goal_end.py::test_s106_3_the_goals_state_is_read_strictly` | `tests/test_state_intake.py::test_s169_26_the_goals_come_from_the_direction_with_their_kind_end_and_horizon` |
 | `tests/test_intake_plans_in_package.py::test_s148_6_the_logic_is_in_the_package_and_the_script_is_the_guard_and_the_shim` | `tests/test_intake_plans_in_package.py::test_s169_26_intake_state_py_holds_the_guard_and_the_command_alone` |
 | `tests/test_intake_plans_in_package.py::test_s148_6_a_script_loaded_by_its_path_gets_the_package_modules_names_as_the_same_objects` | `tests/test_intake_plans_in_package.py::test_s169_26_a_script_loaded_by_its_path_holds_no_names` |
-| `tests/test_intake_plans_in_package.py::test_s148_6_answer_imports_the_package_module_and_loads_no_file` | `tests/test_intake_plans_in_package.py::test_s148_6_answer_imports_the_package_module_and_loads_no_file` |
+| `tests/test_intake_plans_in_package.py::test_s148_6_answer_imports_the_package_module_and_loads_no_file` | struck: the module `answer.py` is gone, and `tests/test_v2_imports.py` holds what an operation imports |
 | `tests/test_intake_plans_in_package.py::test_s148_6_cli_runs_intake_in_process_as_the_script_ran` | `tests/test_intake_plans_in_package.py::test_s169_26_the_old_readers_run_reads_as_the_scripts_process_did` |
 | `tests/test_intake_plans_in_package.py::test_s148_6_the_moves_projects_read_runs_intake_in_process_in_the_checkout` | `tests/test_intake_plans_in_package.py::test_s148_6_the_moves_projects_read_runs_intake_in_process_in_the_checkout` |
 | `tests/test_intake_plans_in_package.py::test_s148_6_the_command_calls_the_modules_main_loading_no_file` | `tests/test_intake_plans_in_package.py::test_s169_26_the_module_the_old_readers_import_runs_no_command_of_its_own` |
@@ -342,30 +342,30 @@ now, so a title can't start a line of its own
 | `tests/test_intake_state.py::test_a_request_triage_hands_over_is_feedback_until_an_opportunity_lists_it` | `tests/test_intake_state.py::test_a_request_triage_hands_over_is_feedback_until_an_opportunity_lists_it` |
 | `tests/test_intake_state.py::test_s106_29_a_project_check_issue_is_no_feedback` | `tests/test_intake_state.py::test_s106_29_a_project_check_issue_is_no_feedback` |
 | `tests/test_label_name_moved.py::test_s151_10_no_skill_script_compares_a_label_s_name` | `tests/test_label_name_moved.py::test_s151_10_no_skill_script_compares_a_label_s_name` |
-| `tests/test_moves.py::test_s108_1_add_posts_the_relay_then_labels_the_issue_project` | `tests/test_moves.py::test_s108_1_add_posts_the_relay_then_labels_the_issue_project` |
-| `tests/test_moves.py::test_s108_2_each_move_posts_its_relay_and_moves_its_label` | `tests/test_moves.py::test_s108_2_each_move_posts_its_relay_and_moves_its_label` |
-| `tests/test_moves.py::test_s108_11_without_the_apps_key_it_exits_2_and_writes_nothing` | `tests/test_moves.py::test_s108_11_without_the_apps_key_it_exits_2_and_writes_nothing` |
-| `tests/test_moves.py::test_s108_11_with_identity_none_it_exits_2_with_the_owners_choice` | `tests/test_moves.py::test_s108_11_with_identity_none_it_exits_2_with_the_owners_choice` |
-| `tests/test_moves.py::test_through_the_cli_focus_posts_the_relay_then_the_label` | `tests/test_moves.py::test_through_the_cli_focus_posts_the_relay_then_the_label` |
-| `tests/test_moves.py::test_s108_12_through_the_cli_a_failed_label_exits_with_ghs_code` | `tests/test_moves.py::test_s108_12_through_the_cli_a_failed_label_exits_with_ghs_code` |
-| `tests/test_moves.py::test_through_the_cli_hold_creates_the_missing_label_then_relays_once` | `tests/test_moves.py::test_through_the_cli_hold_creates_the_missing_label_then_relays_once` |
-| `tests/test_moves.py::test_through_the_cli_a_failed_label_create_exits_2_and_posts_no_relay` | `tests/test_moves.py::test_through_the_cli_a_failed_label_create_exits_2_and_posts_no_relay` |
+| `tests/test_moves.py::test_s108_1_add_posts_the_relay_then_labels_the_issue_project` | `tests/test_project_moves.py::test_s108_2_a_move_posts_its_relay_and_moves_its_label` |
+| `tests/test_moves.py::test_s108_2_each_move_posts_its_relay_and_moves_its_label` | `tests/test_project_moves.py::test_s108_2_a_move_posts_its_relay_and_moves_its_label` |
+| `tests/test_moves.py::test_s108_11_without_the_apps_key_it_exits_2_and_writes_nothing` | `tests/test_forge_writer.py::test_s171_6_the_app_without_its_key_is_refused_before_any_call` |
+| `tests/test_moves.py::test_s108_11_with_identity_none_it_exits_2_with_the_owners_choice` | `tests/test_relay_commands.py::test_s107_9_a_repo_whose_owner_lets_no_agent_write_is_refused_before_any_call` |
+| `tests/test_moves.py::test_through_the_cli_focus_posts_the_relay_then_the_label` | `tests/test_project_moves.py::test_s108_2_a_move_posts_its_relay_and_moves_its_label` |
+| `tests/test_moves.py::test_s108_12_through_the_cli_a_failed_label_exits_with_ghs_code` | `tests/test_relay_commands.py::test_s171_3_the_last_write_that_fails_is_the_one_a_retry_makes` |
+| `tests/test_moves.py::test_through_the_cli_hold_creates_the_missing_label_then_relays_once` | `tests/test_project_moves.py::test_1828_a_label_the_repo_lacks_is_made_before_the_one_relay` |
+| `tests/test_moves.py::test_through_the_cli_a_failed_label_create_exits_2_and_posts_no_relay` | `tests/test_project_moves.py::test_1828_a_label_that_cant_be_made_posts_no_relay_unless_a_concurrent_run_made_it` |
 | `tests/test_moves.py::test_s108_5_check_files_the_check_issue_and_links_it_to_the_head` | `tests/test_moves.py::test_s108_5_check_files_the_check_issue_and_links_it_to_the_head` |
 | `tests/test_moves.py::test_s108_6_a_missing_check_file_exits_2_before_any_read` | `tests/test_moves.py::test_s108_6_a_missing_check_file_exits_2_before_any_read` |
 | `tests/test_moves.py::test_through_the_cli_check_files_the_issue_then_runs_chains_link` | `tests/test_moves.py::test_through_the_cli_check_files_the_issue_then_runs_chains_link` |
-| `tests/test_moves.py::test_s108_15_an_opportunity_move_prints_what_it_wrote_and_reads_no_state` | `tests/test_moves.py::test_s108_15_an_opportunity_move_prints_what_it_wrote_and_reads_no_state` |
-| `tests/test_moves.py::test_s108_15_spec_107s_answer_prints_its_url_alone` | `tests/test_moves.py::test_s108_15_spec_107s_answer_prints_its_url_alone` |
+| `tests/test_moves.py::test_s108_15_an_opportunity_move_prints_what_it_wrote_and_reads_no_state` | `tests/test_relay_commands.py::test_1947_a_run_reads_the_comments_once_and_nothing_after_its_first_write` |
+| `tests/test_moves.py::test_s108_15_spec_107s_answer_prints_its_url_alone` | `tests/test_read_facts.py::test_s131_6_a_move_prints_no_state_line_and_runs_no_label_command` |
 | `tests/test_open_items_skip_goals.py::test_1866_without_the_goal_triggers_no_goal_row_is_read_and_the_plans_rows_stay` | `tests/test_open_items_skip_goals.py::test_1866_without_the_goal_triggers_no_goal_row_is_read_and_the_plans_rows_stay` |
 | `tests/test_open_items_skip_goals.py::test_1866_without_the_goal_triggers_the_goal_states_are_the_proposals_alone` | `tests/test_open_items_skip_goals.py::test_1866_without_the_goal_triggers_the_goal_states_are_the_proposals_alone` |
 | `tests/test_open_items_skip_goals.py::test_1866_no_goal_triggers_goes_with_plans` | `tests/test_state_intake.py::test_s169_26_a_flag_it_cant_take_is_refused_before_any_call` |
 | `tests/test_operations.py::test_s143_6_every_code_has_a_test_that_triggers_it` | `tests/test_operations.py::test_s143_6_every_code_has_a_test_that_triggers_it` |
-| `tests/test_operations.py::test_s143_2_decision_answer_json_prints_one_result` | `tests/test_operations.py::test_s143_2_note_and_veto_json_print_one_result` |
-| `tests/test_operations.py::test_s143_2_note_and_veto_json_print_one_result` | `tests/test_operations.py::test_s143_2_note_and_veto_json_print_one_result` |
-| `tests/test_operations.py::test_s143_2_a_dry_run_json_carries_the_lines` | `tests/test_operations.py::test_s143_2_a_dry_run_json_carries_the_lines` |
-| `tests/test_operations.py::test_s143_2_project_and_opportunity_moves_take_json` | `tests/test_operations.py::test_s143_2_project_and_opportunity_moves_take_json` |
-| `tests/test_operations.py::test_s143_3_a_refusal_json_prints_every_refusal_writes_nothing_and_exits_2` | `tests/test_operations.py::test_s143_3_a_refusal_json_prints_every_refusal_writes_nothing_and_exits_2` |
-| `tests/test_operations.py::test_s143_3_without_json_each_refusal_line_starts_with_its_code` | `tests/test_operations.py::test_s143_3_without_json_each_refusal_line_starts_with_its_code` |
-| `tests/test_operations.py::test_s143_5_a_failed_read_is_refused_as_failed` | `tests/test_operations.py::test_s143_5_a_failed_read_is_refused_as_failed` |
+| `tests/test_operations.py::test_s143_2_decision_answer_json_prints_one_result` | `tests/test_decision_note.py::test_s144_1_a_note_posts_its_marker_by_choice_and_until_and_moves_no_label` |
+| `tests/test_operations.py::test_s143_2_note_and_veto_json_print_one_result` | `tests/test_decision_note.py::test_s144_1_a_note_posts_its_marker_by_choice_and_until_and_moves_no_label` |
+| `tests/test_operations.py::test_s143_2_a_dry_run_json_carries_the_lines` | `tests/test_relay_commands.py::test_s171_4_a_dry_run_shows_the_comment_and_writes_nothing` |
+| `tests/test_operations.py::test_s143_2_project_and_opportunity_moves_take_json` | `tests/test_project_moves.py::test_s108_2_a_move_posts_its_relay_and_moves_its_label` |
+| `tests/test_operations.py::test_s143_3_a_refusal_json_prints_every_refusal_writes_nothing_and_exits_2` | `tests/test_decision_veto.py::test_s143_7_a_veto_with_no_decision_to_stop_is_refused` |
+| `tests/test_operations.py::test_s143_3_without_json_each_refusal_line_starts_with_its_code` | `tests/test_operations.py::test_s143_1_refused_is_a_release_error_whose_fix_is_its_first_refusals` |
+| `tests/test_operations.py::test_s143_5_a_failed_read_is_refused_as_failed` | `tests/test_relay_commands.py::test_s171_3_a_first_write_that_may_have_landed_says_so_and_a_retry_finds_it` |
 | `tests/test_parallel_gh_reads.py::test_2287_intake_reads_each_connections_pages_beside_the_others` | `tests/test_parallel_gh_reads.py::test_2287_intake_reads_each_connections_pages_beside_the_others` |
 | `tests/test_parallel_gh_reads.py::test_2287_intake_a_failed_read_stops_the_run_with_the_serial_runs_message` | `tests/test_parallel_gh_reads.py::test_2287_intake_a_failed_read_stops_the_run_with_the_serial_runs_message` |
 | `tests/test_pinned_release.py::test_s031_4_intake_runs_the_pinned_cli_too` | struck: the direction is read in process, with no pinned CLI |
@@ -390,8 +390,8 @@ now, so a title can't start a line of its own
 | `tests/test_s158_settle.py::test_s158_23_a_dry_run_touches_nothing_and_drops_no_row` | `tests/test_s158_settle.py::test_s158_23_a_dry_run_touches_nothing_and_drops_no_row` |
 | `tests/test_progress.py::test_s158_23_the_status_route_brings_the_cache_up_to_its_write` | `tests/test_progress.py::test_s158_23_the_status_route_brings_the_cache_up_to_its_write` |
 | `tests/test_s158_settle.py::test_s158_23_done_requires_touched_and_settle_forgets_exactly_those` | `tests/test_s158_settle.py::test_s158_23_done_requires_touched_and_settle_forgets_exactly_those` |
-| `tests/test_s158_settle.py::test_s158_7_a_lifecycle_moves_done_names_its_item` | `tests/test_s158_settle.py::test_s158_7_a_lifecycle_moves_done_names_its_item` |
-| `tests/test_s158_settle.py::test_s158_7_the_row_goes_after_the_moves_writes_and_the_move_reads_nothing_after_them` | `tests/test_s158_settle.py::test_s158_7_the_row_goes_after_the_moves_writes_and_the_move_reads_nothing_after_them` |
+| `tests/test_s158_settle.py::test_s158_7_a_lifecycle_moves_done_names_its_item` | `tests/test_relay_commands.py::test_s171_5_the_caches_row_shows_the_writes_that_landed` |
+| `tests/test_s158_settle.py::test_s158_7_the_row_goes_after_the_moves_writes_and_the_move_reads_nothing_after_them` | `tests/test_relay_commands.py::test_s171_5_the_caches_row_shows_the_writes_that_landed`, `tests/test_relay_commands.py::test_1947_a_run_reads_the_comments_once_and_nothing_after_its_first_write` |
 | `tests/test_s160_ast_check.py::test_s160_21_no_reader_defines_a_retired_regex` | `tests/test_s160_ast_check.py::test_s160_21_no_reader_defines_a_retired_regex` |
 | `tests/test_s160_ast_check.py::test_s160_21_every_body_read_flows_only_into_the_codec` | `tests/test_s160_ast_check.py::test_s160_21_every_body_read_flows_only_into_the_codec` |
 | `tests/test_s166_forge_spawns.py::test_s166_28_no_gh_subprocess_outside_gh_call_and_the_named_exceptions` | `tests/test_s166_forge_spawns.py::test_s166_28_no_gh_subprocess_outside_gh_call_and_the_named_exceptions` |

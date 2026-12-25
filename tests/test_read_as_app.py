@@ -20,7 +20,6 @@ from typing import cast
 import pytest
 
 from shipmill import commands
-from shipmill.agent_marker import marked
 from shipmill.app import TICK_CACHE, Answer, Identity
 from shipmill.cli import main
 from shipmill.commands import entry, status
@@ -39,11 +38,11 @@ from shipmill.store.origin_head import state_folder
 
 from . import writes as wt
 from .conftest import guarded_home
-from .test_answer import at
 from .test_app import APP_ID, BOT, BOT_PATH, REPO, FakeSigner
 from .test_app_gh import WITH_APP, Host, checkout
 from .test_app_token import FAKE_GH, MintApi, executable
-from .test_s158_settle import DECIDED
+from .test_s158_settle import Gh as SettleGh
+from .test_s158_settle import plan_file
 from .test_s169_status import NEEDED
 from .test_s169_status import Reads as StatusReads
 from .test_s169_status import checkout as status_checkout
@@ -194,39 +193,7 @@ def test_s112_18_the_login_reads_apart_and_os_environ_gains_no_token(
     assert not any(cmd[:3] == ["gh", "api", "user"] for cmd, _ in reads.runs)  # host_login reads it, as before
 
 
-@dataclass
-class DecisionGh:
-    """gh as `decision veto`'s `shipmill gh` runs it: the viewer, an open issue #7 with the
-    App's decided comment, then the comment's URL; each environment is kept"""
-
-    envs: list[dict[str, str]] = field(default_factory=list)
-    calls: list[list[str]] = field(default_factory=list)
-    relay: str | None = None  # the answer posted, read back from its body file
-
-    def __call__(self, argv: Sequence[str], env: Mapping[str, str]) -> tuple[int, str]:
-        args = list(argv[1:])
-        self.calls.append(args)
-        self.envs.append(dict(env))
-        if args[:2] == ["api", "graphql"]:
-            return 0, f"{BOT}\n"
-        if args[:2] == ["api", "--paginate"]:
-            rows = [(BOT, "NONE", marked(DECIDED), at(1))]
-            if self.relay is not None:
-                rows.append((BOT, "NONE", self.relay, at(2)))
-            if ".user.type" not in args[-1]:  # answer's read
-                return 0, "".join(json.dumps(list(row)) + "\n" for row in rows)
-            # the label's guard reads triage.REST_COMMENT's fields: the id, the times, the type
-            return 0, "".join(json.dumps([*row[:3], i + 1, row[3], row[3], "Bot"]) + "\n" for i, row in enumerate(rows))
-        if wt.step(args) == wt.COMMENT:  # spec 158 section 11: the relay's create, answered as GitHub does
-            self.relay = wt.body_of(args)
-            return 0, wt.comment_answer("o/r", 7, self.relay, BOT)
-        if args[0] == "api":
-            issue = {"state": "open", "labels": [{"name": "needs-decision"}], "body": "", "created_at": at(0)}
-            return 0, json.dumps(issue)
-        return 0, "https://github.com/o/r/issues/7#issuecomment-1\n"
-
-
-def test_s112_18_a_decisions_move_writes_with_no_read_token(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s112_18_an_operation_writes_with_no_read_token(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     fakes = tmp_path / "fakes"
     fakes.mkdir()
     executable(fakes / "gh", FAKE_GH)
@@ -237,11 +204,11 @@ def test_s112_18_a_decisions_move_writes_with_no_read_token(tmp_path: Path, caps
     key.parent.mkdir(parents=True, exist_ok=True)
     key.write_text("not a real key\n", encoding="utf-8")
     key.chmod(0o600)
-    gh = DecisionGh()
+    gh = SettleGh()
     github = MintApi(expires_from=dt.datetime.now(dt.UTC))
     before = os.environ.get("GH_TOKEN")
     code = main(
-        ["--repo", str(root), "decision", "veto", "7", "--by", "amy"],
+        ["--repo", str(root), "triage", "verdict", "7", "implement", "--plan-file", plan_file(root)],
         api=github,
         signer=FakeSigner(),
         environ=answer_host.env(),
@@ -250,8 +217,8 @@ def test_s112_18_a_decisions_move_writes_with_no_read_token(tmp_path: Path, caps
         login=lambda: "amy",
     )
     assert code == 0
-    assert any(wt.step(call) == wt.COMMENT for call in gh.calls)  # the move was written
-    # the move writes with the session's token, spec 004's, and settles no read token: none is
+    assert any(wt.step(call) == wt.COMMENT for call in gh.calls)  # the verdict was written
+    # it writes with the session's token, spec 004's, and settles no read token: none is
     # asked with the tick's table or cached, and os.environ gains none
     assert github.posts and all(body.get("permissions") != TICK for _, _, body in github.posts)
     assert not (state_dir(Git(root)) / TICK_CACHE).exists()

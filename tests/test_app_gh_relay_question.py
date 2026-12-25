@@ -18,11 +18,9 @@ from shipmill.cli import main
 from shipmill.operations import Code, Refused
 from shipmill.question_family import relay_pair
 
-from . import writes as wt
 from .test_app import BOT, FakeSigner, key_file
 from .test_app_gh import Host, ItemReads, Runner, as_app_1484, checkout, host
 from .test_app_token import MintApi
-from .test_moves import FakeGh, cli
 from .test_product_token import HOME, ProductApi
 
 __all__ = ["host"]  # the fixture, shared with test_app_gh
@@ -264,21 +262,3 @@ def test_s143_8_under_product_a_relay_by_hand_is_refused_before_any_read(tmp_pat
         with pytest.raises(Refused, match=r"a relay is written by its operation"):
             _product(where, host, reads, runner, body)
         assert (runner.calls, _envs(reads)) == ([], [])
-
-
-def test_1947_a_relay_a_spec_108_command_composed_reads_no_question(tmp_path: Path, host: Host) -> None:
-    root = checkout(tmp_path, HOST_CONFIG)
-    gh = FakeGh()  # #7 carries no comments, so no needs-decision question
-    assert cli(root, host, gh, "focus") == 0
-    comment_reads = [call for call in gh.calls if call[:2] == ["api", "--paginate"] and call[2].endswith("/comments")]
-    assert len(comment_reads) == 1  # the move's own read of its item, none by shipmill gh
-    assert wt.writes(gh.calls) == [wt.COMMENT, ["issue", "edit"]]
-    with pytest.raises(Refused, match=r"a relay is written by its operation.*decision answer 7"):  # by hand
-        main(
-            ["--repo", str(root), "gh", "issue", "comment", "7", "--body", f"{HEADER}\n\nfocus"],
-            api=MintApi(),
-            signer=FakeSigner(),
-            environ=host.env(),
-            home=host.home,
-            gh_capture=gh,
-        )

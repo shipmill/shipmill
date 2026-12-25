@@ -21,7 +21,7 @@ QUESTION = "NEEDS_DECISION: waits on the maintainer's answer"
 # S-149-1's open item record is the walk's record: these are other reads' records, each named with
 # its read, which the domain project folds in concept by concept (#2646)
 OTHER_RECORDS = {
-    ("answer", "Item"),  # an item as the answer reader reads its comments
+    ("moves", "Item"),  # an issue as `project check` reads it: its number, kind and whether it is open
     ("intake_rows", "Item"),  # an issue or a discussion as intake counts it
     ("pool", "Item"),  # an item as the pool review's full read gives it
     ("chains", "Item"),  # an item of a chain as chains.py show reads it

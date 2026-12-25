@@ -1,11 +1,10 @@
 """Spec 169, slice 15 (S-169-26): intake_state.py runs `shipmill state intake`, whose module is
-shipmill.commands.state_intake; answer.py and cli.py reach shipmill.state.intake, the names and the
+shipmill.commands.state_intake; cli.py reaches shipmill.state.intake, the names and the
 JSON lines its old readers keep, by importing the package, with no load from a file and no child
 process for it. plans.py runs `script plans` (S-169-27)"""
 
 import ast
 import importlib.util
-import inspect
 import json
 import os
 import subprocess
@@ -14,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import answer, cli
+from shipmill import cli
 from shipmill.domain.items import goal_plan, plan_rows
 from shipmill.state import intake as intake_package
 
@@ -52,12 +51,6 @@ def test_s169_26_a_script_loaded_by_its_path_holds_no_names() -> None:
 
 def test_s169_26_the_module_the_old_readers_import_runs_no_command_of_its_own() -> None:
     assert not hasattr(intake_package, "main")
-
-
-def test_s148_6_answer_imports_the_package_module_and_loads_no_file() -> None:
-    assert answer._intake() is intake_package
-    source = Path(inspect.getfile(answer)).read_text(encoding="utf-8")
-    assert "spec_from_file_location" not in source and 'intake_state.py")' not in source
 
 
 def fakes(tmp_path: Path) -> tuple[Path, Path, dict[str, str]]:

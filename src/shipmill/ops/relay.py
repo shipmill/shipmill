@@ -1,11 +1,12 @@
 """What every operation that records a maintainer's words as one comment shares: whose words, which
 item, the rules on both, and the write that a second run never repeats"""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
 from shipmill import cli_command
+from shipmill.domain.items.change import Change
 from shipmill.domain.items.hub import Comments, ItemLabels, Threads
 from shipmill.domain.items.item_text import same_login
 from shipmill.domain.items.thread import Post, Thread
@@ -94,11 +95,25 @@ def noted_already(
     return None
 
 
+@dataclass(frozen=True, slots=True)
+class Step:
+    """A write that follows the comment, and what a dry run says of it"""
+
+    said: str
+    make: Callable[[], Change]
+
+
 def record(
-    hub: RelayHub, relay: Relay, thread: Thread, body: str, posted: Post | None, label: str | None
+    hub: RelayHub,
+    relay: Relay,
+    thread: Thread,
+    body: str,
+    posted: Post | None,
+    label: str | None,
+    steps: Sequence[Step] = (),
 ) -> Effect[Recorded]:
-    """The one write of a relay: body posted on the thread, unless an earlier run left it as posted,
-    and label, None for none, taken off. A dry run vets the text and names both steps"""
+    """The writes of a relay: body posted on the thread, unless an earlier run left it as posted,
+    label, None for none, taken off, and the steps in order. A dry run vets the text and names each"""
     drops = label is not None and label in thread.labels
     url = None if posted is None else posted.url
     if relay.dry_run:
@@ -107,6 +122,7 @@ def record(
         lines = [body if posted is None else f"already posted: {url}"]
         if label is not None:
             lines.append(f"{label}: {'comes off' if drops else 'not on the item'}")
+        lines += [step.said for step in steps]
         result = Recorded(
             relay.command,
             item=thread.ref,
@@ -122,5 +138,7 @@ def record(
             url = writes.made(hub.comment(thread.ref, body)).url
         if label is not None and drops:
             writes.made(hub.remove_label(thread, label))
+        for step in steps:
+            writes.made(step.make())
     result = Recorded(relay.command, item=thread.ref, comment=url, label_removed=drops, already=posted is not None)
     return Effect(result, writes.done)

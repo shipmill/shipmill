@@ -2,32 +2,25 @@
 needs-decision question, triage and intake read it, and `shipmill gh` reads a relay's question
 before its grammar, naming the command. No test reaches the network"""
 
-import dataclasses
 import json
-import re
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from shipmill import decision_note, question_family
+from shipmill import question_family
 from shipmill.agent_marker import marked
-from shipmill.answer import Comment
 from shipmill.decision_label import _triage
-from shipmill.decision_note import NoteRequest
 from shipmill.domain.items import intake_rows
 from shipmill.errors import ReleaseError
-from shipmill.item_marks import HOME
 from shipmill.model import CommentRef
 from shipmill.operations import Refused
 
 from . import intake_out, questions, threads
-from . import writes as wt
-from .test_answer import BOT, MAINTAINERS, FakeHub, asked, at, item
 from .test_app_gh import Host, ItemReads, Runner, as_app_1484, checkout, host
 from .test_app_gh_relay_question import DECIDED, HEADER, HOST_CONFIG, QUESTION, RELAY, VETO_RELAY, _as_host
-from .test_moves import URL, FakeGh, cli
 from .test_triage_upstream import run_triage, said
+from .write_world import BOT, QUESTION_ID, REPO, World, comment
 
 pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
 
@@ -48,133 +41,131 @@ LEGACY = (
 )
 
 
-def note(text: str = "keep the incremental way", until: str | None = "the module's steps have landed") -> NoteRequest:
-    return NoteRequest(7, "amy", text, until)
+NOTED = ("decision", "note", "7", "--by", "amy")
+KEEP = (*NOTED, "--text", "keep the incremental way", "--until", "the module's steps have landed")
+HOLD = (*NOTED, "--text", "hold until 2027-01-05")
+ASKED = comment(QUESTION_ID, BOT, questions.question("which way?", ("Go: lands", "Stay: waits"), to="amy"))
 
 
-def run(hub: FakeHub, request: NoteRequest) -> list[str]:
-    out: list[str] = []
-    assert decision_note.run(request, hub, MAINTAINERS, out.append).dry_run is request.dry_run
-    return out
+def at(minute: int) -> str:
+    return f"2026-12-20T10:{minute:02d}:00Z"
+
+
+def noted(minute: int, id_: int, choice: str = "hold until 2027-01-05", login: str = BOT, **kw: str) -> dict[str, Any]:
+    association = "NONE" if login == BOT else "OWNER"
+    return comment(id_, login, questions.note(choice, **{"by": "amy", **kw}), at(minute), association)
 
 
 # -- S-144-1 ---------------------------------------------------------------------------------
 
 
-def test_s144_1_a_note_posts_its_marker_by_choice_and_until_and_moves_no_label() -> None:
-    hub = FakeHub(item())
-    assert run(hub, note()) == ["https://github.com/o/r/issues/7#issuecomment-1"]
-    assert hub.written == [("comment", BODY)]  # one comment, no unlabel
+# proves: S-144-1, S-171-26
+def test_s144_1_a_note_posts_its_marker_by_choice_and_until_and_moves_no_label(tmp_path: Path) -> None:
+    world = World.at(tmp_path, labels=("needs-decision",))
+    done = world.run(*KEEP)
+    assert world.bodies == [NOTE] and world.steps == [f"POST repos/{REPO}/issues/7/comments"]
+    assert done.json == {
+        "ok": True,
+        "command": "decision note",
+        "item": f"{REPO}#7",
+        "comment": world.item["comments"][-1]["html_url"],
+        "dry_run": False,
+        "label_removed": False,
+        "already": False,
+        "lines": [],
+    }
 
 
-def test_s144_1_without_until_the_note_has_no_until_line() -> None:
-    hub = FakeHub(item())
-    run(hub, note(until=None))
-    body = hub.written[0][1]
-    assert body.splitlines()[:2] == [
+def test_s144_1_without_until_the_note_has_no_until_line(tmp_path: Path) -> None:
+    world = World.at(tmp_path)
+    assert world.run(*NOTED, "--text", "keep the incremental way").code == 0
+    assert world.bodies[0].splitlines()[:2] == [
         "Decision note by `@amy`: keep the incremental way.",
         "<!-- shipmill:decision-note by=amy choice=keep%20the%20incremental%20way -->",
     ]
-    assert "until" not in body
+    assert "until" not in world.bodies[0]
 
 
-def test_s144_1_an_answered_question_leaves_the_item_open_to_a_note() -> None:
+def test_s144_1_an_answered_question_leaves_the_item_open_to_a_note(tmp_path: Path) -> None:
     # the maintainer's reply settles the question, as the App's reading of it says (spec 160 section 3)
-    reading = threads.reading(12, at(2), repo=HOME, question=CommentRef(1), option=1)
-    replied = [Comment("amy", "OWNER", "1", at(2), "12"), Comment(BOT, "NONE", reading, at(59), "99")]
-    hub = FakeHub(item(("needs-decision",), [asked(), *replied]))
-    run(hub, note())
-    assert [kind for kind, _ in hub.written] == ["comment"]
-
-
-def test_s144_1_through_the_cli_it_prints_the_url_alone(
-    tmp_path: Path, host: Host, capsys: pytest.CaptureFixture[str]
-) -> None:
-    root = checkout(tmp_path, '[agents]\nprompt = "/t"\nidentity = "host"\n')
-    gh = FakeGh(labels=())
-    assert cli(root, host, gh, "note", "7", "--text", "keep it", entity="decision") == 0
-    assert wt.writes(gh.calls) == [wt.COMMENT]  # no label step
-    assert capsys.readouterr().out.splitlines() == [URL]  # D-192: no state line after it
+    reading = threads.reading(12, at(2), repo=REPO, question=CommentRef(QUESTION_ID), option=1)
+    replied = (comment(12, "amy", "1", at(2), "OWNER"), comment(99, BOT, reading, at(59)))
+    world = World.at(tmp_path, labels=("needs-decision",), comments=(ASKED, *replied))
+    assert world.run(*KEEP).code == 0
+    assert world.bodies[-1] == NOTE and world.labels == ["needs-decision"]
 
 
 # -- #3226: one decision, one record ----------------------------------------------------------
 
 
-def noted(minute: int, id_: str, **flags: str) -> Comment:
-    request = NoteRequest(7, **{"by": "amy", "text": "hold until 2027-01-05", **flags})  # type: ignore[arg-type]
-    return Comment(BOT, "NONE", marked(decision_note.compose(item(), request, BOT, MAINTAINERS)), at(minute), id_)
+def test_3226_a_note_that_repeats_the_newest_record_posts_nothing(tmp_path: Path) -> None:
+    again = ("decision", "note", "7", "--by", "Amy", "--text", " hold until 2027-01-05 ")
+    relayed = comment(33, BOT, questions.relay(own="hold until 2027-01-05", by="amy"), at(3))
+    seen = comment(44, "bob", "seen", at(4), "OWNER")
+    for place, thread in enumerate(((noted(3, 33), seen), (ASKED, relayed))):
+        world = World.at(tmp_path / str(place), comments=thread)
+        done = world.run(*again)
+        assert (done.code, done.json["already"], world.steps) == (0, True, [])
+        assert done.json["comment"].endswith("#issuecomment-33")
 
 
-def test_3226_a_note_that_repeats_the_newest_record_posts_nothing() -> None:
-    again = NoteRequest(7, "Amy", " hold until 2027-01-05 ")
-    relayed = Comment(BOT, "NONE", questions.relay(own="hold until 2027-01-05", by="amy"), at(3), "33")
-    for thread in ([noted(3, "33"), Comment("bob", "OWNER", "seen", at(4), "44")], [asked(), relayed]):
-        hub = FakeHub(item((), thread))
-        assert run(hub, again) == ["already recorded: https://github.com/o/r/issues/7#issuecomment-33"]
-        assert hub.written == []
-
-
-def test_3226_a_note_that_says_something_else_is_a_new_one() -> None:
-    same = NoteRequest(7, "amy", "hold until 2027-01-05")
-    by_ann = Comment(BOT, "NONE", noted(3, "33").body.replace("amy", "ann"), at(3), "33")
-    for thread in (
-        [by_ann],
-        [noted(3, "33", text="go on")],
-        [noted(3, "33", until="the release")],
-        [noted(3, "33"), noted(4, "44", text="go on")],  # decided again after another decision
-        [noted(3, "33"), Comment("amy", "OWNER", "no, go on", at(4), "44")],  # their own words since
-        [noted(3, "33"), asked(), Comment(BOT, "NONE", questions.relay(1, by="amy"), at(5), "55")],
+def test_3226_a_note_that_says_something_else_is_a_new_one(tmp_path: Path) -> None:
+    for place, thread in enumerate(
+        (
+            (noted(3, 33, by="ann"),),
+            (noted(3, 33, "go on"),),
+            (noted(3, 33, until="the release"),),
+            (noted(3, 33), noted(4, 44, "go on")),  # decided again after another decision
+            (noted(3, 33), comment(44, "amy", "no, go on", at(4), "OWNER")),  # their own words since
+            (noted(3, 33), ASKED, comment(55, BOT, questions.relay(1, by="amy"), at(5))),
+        )
     ):
-        hub = FakeHub(item((), thread))
-        run(hub, same)
-        assert [kind for kind, _ in hub.written] == ["comment"]
+        world = World.at(tmp_path / str(place), comments=thread)
+        assert not world.run(*HOLD).json["already"] and len(world.steps) == 1, place
 
 
 @pytest.mark.parametrize(("since", "posts"), [((), 0), (("no, go on",), 1)], ids=["repeated", "their-words-since"])
-def test_3226_a_note_written_as_its_own_maintainer_is_no_word_of_theirs(since: tuple[str, ...], posts: int) -> None:
+def test_3226_a_note_written_as_its_own_maintainer_is_no_word_of_theirs(
+    tmp_path: Path, since: tuple[str, ...], posts: int
+) -> None:
     """With `identity = "host"` shipmill's comments are the maintainer's by login; the agent marker
     tells the two apart (D-62)"""
-    recorded = dataclasses.replace(noted(3, "33"), login="amy", association="OWNER")
-    hub = FakeHub(item((), [recorded, *(Comment("amy", "OWNER", text, at(4), "44") for text in since)]), "amy")
-    run(hub, NoteRequest(7, "amy", "hold until 2027-01-05"))
-    assert len(hub.written) == posts
+    said = (comment(44, "amy", text, at(4), "OWNER") for text in since)
+    world = World.at(tmp_path, comments=(noted(3, 33, login="amy"), *said))
+    world.replay.state["viewer"] = "amy"
+    assert world.run(*HOLD).code == 0
+    assert len(world.steps) == posts
 
 
 # -- S-144-2 ---------------------------------------------------------------------------------
 
 
+# proves: S-144-2
 @pytest.mark.parametrize(
-    ("request_", "refused"),
+    ("given", "refused"),
     [
-        (NoteRequest(7, "eve", "keep it"), "--by eve is not the maintainer"),
-        (NoteRequest(7, "amy", "  "), "--text is empty"),
-        (NoteRequest(7, "amy", "keep it\nand more"), "--text holds several lines"),
-        (NoteRequest(7, "amy", "keep it", ""), "--until is empty"),
-        (NoteRequest(7, "amy", "keep it", "a\nb"), "--until holds several lines"),
-        (NoteRequest(7, "amy", "keep it", relayed_by="a\nb"), "--relayed-by holds several lines"),
+        (("--text", "  "), "--text is empty"),
+        (("--text", "keep it\nand more"), "--text holds several lines"),
+        (("--text", "keep it", "--until", ""), "--until is empty"),
+        (("--text", "keep it", "--until", "a\nb"), "--until holds several lines"),
     ],
-    ids=["not-maintainer", "empty-text", "multi-line-text", "empty-until", "multi-line-until", "multi-line-agent"],
+    ids=["empty-text", "multi-line-text", "empty-until", "multi-line-until"],
 )
-def test_s144_2_a_note_its_reader_wouldnt_count_exits_2_and_writes_nothing(request_: NoteRequest, refused: str) -> None:
-    hub = FakeHub(item())
-    with pytest.raises(ReleaseError, match=re.escape(refused)):
-        run(hub, request_)
-    assert hub.written == []
+def test_s144_2_a_note_its_reader_wouldnt_count_exits_2_and_writes_nothing(
+    tmp_path: Path, given: tuple[str, ...], refused: str
+) -> None:
+    world = World.at(tmp_path)
+    done = world.run(*NOTED, *given)
+    [refusal] = done.json["refusals"]
+    assert (done.code, refusal["code"], refusal["rule"], world.steps) == (2, "BAD_ARGUMENTS", "S-144-2", [])
+    assert refused in refusal["message"]
 
 
-def test_s144_2_an_open_question_is_answered_with_decision_answer() -> None:
-    hub = FakeHub(item(("needs-decision",), [asked()]))
-    with pytest.raises(ReleaseError, match=r"open needs-decision question.*decision answer 7"):
-        run(hub, note())
-    assert hub.written == []
-
-
-def test_s144_2_dry_run_prints_the_comment_and_writes_nothing() -> None:
-    hub = FakeHub(item())
-    assert run(
-        hub, NoteRequest(7, "amy", "keep the incremental way", "the module's steps have landed", dry_run=True)
-    ) == [BODY]
-    assert hub.written == []
+def test_s144_2_an_open_question_is_answered_with_decision_answer(tmp_path: Path) -> None:
+    world = World.at(tmp_path, comments=(ASKED,))
+    done = world.run("decision", "note", "7", "--by", "zed", "--text", "x\ny")
+    assert (done.codes, world.steps) == (["NOT_MAINTAINER", "OPEN_QUESTION", "BAD_ARGUMENTS"], [])
+    assert "decision answer 7 <option> --by zed" in done.json["refusals"][1]["fix"]
 
 
 # -- S-144-3 ---------------------------------------------------------------------------------
@@ -185,14 +176,13 @@ def _issue(*comments: dict[str, Any]) -> dict[str, Any]:
 
 
 def test_s144_3_the_reader_reads_the_composed_note() -> None:
-    body = decision_note.compose(item(), note(), BOT, MAINTAINERS)
-    assert _triage().decision_note(marked(body)) == {
+    assert _triage().decision_note(NOTE) == {
         "by": "amy",
         "choice": "keep the incremental way",
         "until": "the module's steps have landed",
     }
-    bare = decision_note.compose(item(), note(until=None), BOT, MAINTAINERS)
-    assert _triage().decision_note(marked(bare)) == {"by": "amy", "choice": "keep the incremental way", "until": None}
+    bare = questions.note("keep the incremental way", by="amy")
+    assert _triage().decision_note(bare) == {"by": "amy", "choice": "keep the incremental way", "until": None}
 
 
 @pytest.mark.parametrize(

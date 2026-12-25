@@ -195,22 +195,22 @@ Workflow labels:
 | `duplicate` | GitHub's default label for an issue or pull request that already exists. | a session, a person: product-intake | intake_state.py | never | no |
 | `expedite` | A class of service: the maintainer chose to expedite this accepted outcome. | a person | github.py, the walk's order, triage_state.py, watch_state.py | with [agents] | no |
 | `fixed-date` | A class of service: this accepted outcome is due by its milestone's due date. | a person | github.py, the walk's order, triage_state.py, watch_state.py | with [agents] | no |
-| `focus` | A project head the maintainer put in focus (spec 108). | code: moves.py | answer.py, triage_state.py, intake_state.py | by its writer | no |
+| `focus` | A project head the maintainer put in focus (spec 108). | code: ops/project_moves.py | ops/project_moves.py, triage_state.py, intake_state.py | by its writer | no |
 | `full-ci` (example) | An example of a repository's own label the skills' prose names, one that starts the full CI. | a person | the skills' prose, as an example | never | no |
-| `goal-plan` | A goal's plan of work, or the maintainer's request for one. | a session: product-intake | answer.py, chains.py, triage_state.py, intake_state.py, watch_state.py | by its writer | no |
+| `goal-plan` | A goal's plan of work, or the maintainer's request for one. | a session: product-intake | ops/goal_plan_answer.py, chains.py, triage_state.py, intake_state.py, watch_state.py | by its writer | no |
 | `goal-proposal` | A proposed goal that waits for the maintainer to accept or decline it. | a session: product-intake | triage_state.py, intake_state.py, watch_state.py, item_status.py | by its writer | no |
 | `goal-review` | A goal past its horizon, waiting for the maintainer's review. | a session: product-intake | triage_state.py, intake_state.py, watch_state.py, item_status.py | by its writer | no |
-| `held` | A project head the maintainer put on hold (spec 108). | code: moves.py | answer.py, triage_state.py, intake_state.py | by its writer | no |
+| `held` | A project head the maintainer put on hold (spec 108). | code: ops/project_moves.py | ops/project_moves.py, triage_state.py, intake_state.py | by its writer | no |
 | `human` | A person's item, the legacy label read as role:maintainer (spec 036). | nothing | walk.py, chains.py, triage_state.py, intake_state.py | with [agents] | yes |
 | `incident` (`[operate] incident_label`) | An environment's incident shipmill operate opened; it holds the blocker lanes while open. | code, a person: operate.py through github.py | gate.py, pr_gate.py, triage_state.py, watch_state.py, intake_state.py (skip) | by its writer | no |
 | `[land.window] labels`, a repository's own | A repository's own label whose pull requests the land window holds. | a person | land_window.py, pr_gate.py | never | no |
 | `land-queued` (`[land.window] queued_label`) | A held pull request queued for the land window, which merges once the window allows. | code: pr_gate.py (QUEUED) | land_window.py, watch_state.py | with [land.window] | no |
 | `milestone-proposal` | A proposed milestone, which product intake never reads as feedback. | nothing | intake_state.py (skip) | never | no |
-| `needs-decision` | A shipmill session asked a question on the item and waits for a reply. | code, a session: github-issue-triage, moves.py (removes), decision_label.py (guards) | answer.py, app_gh.py, decision_label.py, triage_state.py, pr_gate.py, script retro gather, queue, status | with [agents] | yes |
-| `opportunity` | A user outcome product intake grouped, waiting for the maintainer to accept or decline. | a session: product-intake | answer.py, moves.py, github.py, triage_state.py, watch_state.py | with [agents] | no |
-| `planned` | An opportunity the maintainer accepted, which goes through the spec gate. | code, a person: moves.py | answer.py, github.py, triage_state.py, watch_state.py | with [agents] | no |
+| `needs-decision` | A shipmill session asked a question on the item and waits for a reply. | code, a session: github-issue-triage, ops/relay.py (removes), decision_label.py (guards) | ops/decision_answer.py, app_gh.py, decision_label.py, triage_state.py, pr_gate.py, script retro gather, queue, status | with [agents] | yes |
+| `opportunity` | A user outcome product intake grouped, waiting for the maintainer to accept or decline. | a session: product-intake | ops/opportunity_moves.py, github.py, triage_state.py, watch_state.py | with [agents] | no |
+| `planned` | An opportunity the maintainer accepted, which goes through the spec gate. | code, a person: ops/opportunity_moves.py | ops/opportunity_moves.py, github.py, triage_state.py, watch_state.py | with [agents] | no |
 | `postponed` | Triage decided not now and revisits the item after the next stable release. | a session: github-issue-triage | triage_state.py (--postponed-label), chains.py, intake_state.py, item_status.py | always | yes |
-| `project` | A project head the maintainer added (spec 106). | code: moves.py | answer.py, triage_state.py, intake_state.py | by its writer | no |
+| `project` | A project head the maintainer added (spec 106). | code: ops/project_moves.py | ops/project_moves.py, triage_state.py, intake_state.py | by its writer | no |
 | `release-blocker` (`[gates] blocker_label`) | While an issue carrying it is open, it holds the release lanes the policy names. | a person | the planner, triage_state.py (--hold-label), metrics.py, intake_state.py (skip) | always | yes |
 | `revert` | The pull request shipmill revert opens to back out merges that turned the default branch red. | code: revert.py | revert.py | with [autonomy] revert above observe | no |
 | `roadmap` | A repository's tracking issue for its roadmap, which product intake never reads as feedback. | nothing | intake_state.py (skip) | never | no |

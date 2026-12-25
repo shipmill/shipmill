@@ -58,7 +58,7 @@ The reference to an item:
 | Declaration | Carries | Written by | Read by |
 |---|---|---|---|
 | `model.ItemRef` | the one reference (spec 153): `repo`, `number`, refused outside `owner/name` and below 1; equality, hash and order by `key`, the repo `casefold()`ed; `parse(text, home)` | `chains`, `cli`, `doctor`, `gate`, `item_links`, `item_status`, `link`, `milestones`, `pool`, `status`, `walk` | the same |
-| `model.Kind` | the one item kind (spec 153): `issue`, `pull`, and `goal` for a goal of the direction (S-161-27) | `answer`, `app_gh`, `asking`, `chains`, `github`, `item_list`, `item_status`, `pool`, `spec_open`, `wait` | the same, and `classify`, `moves` |
+| `model.Kind` | the one item kind (spec 153): `issue`, `pull`, and `goal` for a goal of the direction (S-161-27) | `app_gh`, `asking`, `chains`, `github`, `item_list`, `item_status`, `pool`, `spec_open`, `wait` | the same, and `classify`, `moves` |
 | `str` `owner/repo#N` | the same, as text | `triage_line.Issue.note`, `domain/gate/start_record.Hold.on`, `wait.WaitRequest.on` | their own modules |
 | `str` brief line or ref | the item a launch was handed, as its brief names it (`NEW #774`), or `#196`, `owner/repo#12` | `gate.Launch.item`, `gate.Running.item`, `gate.LastResult.item`, `history.Launched.item`, `history.TickLine.item`, `history.SessionEnd.item`, `veto.Window.item` | `doctor`, `commands/_history/chart`, `planner` |
 
@@ -70,7 +70,7 @@ The item as read:
 | `model.Known` | an item's `model.ItemFacts` and their `read_at`, the read path's answer (`model.ItemSource`, spec 158) | `item_cache` | the readers of `model.ItemSource` |
 | `model.VerdictKey`, `model.StoredVerdict` | a `pr_gate.py` verdict kept for reuse (spec 159): every input its judgment read (`pull`, `head`, `checks`, `updated`, `threads`, `base`, `policy`, `rules`, `args`, `schema`), and the verdict as printed before the land window's step, with its held labels, `last_held_merge` and `judged_at`; kept through `model.VerdictStore`, the window applied on read by `model.queued` | `pr_gate`, `item_cache` (`verdicts` rows through `verdict_row`) | `ops/item_answer` |
 | `item_list.Listed` | `number`, `kind: Kind`, `title`, `updated`, `labels`, `blockers` (spec 123's list read) | `item_list` | `history`, and `walk` through `item_list` |
-| `answer.Item` | `number`, `kind: Kind`, `open`, `labels`, `body`, `comments` | `cli` | `cli`, `moves` |
+| `domain.items.thread.Thread` | an item and its comments as a write reads them: `ref`, `kind: Kind`, `open`, `labels`, `title`, `body`, `turns` | `forge.item_hub` | the relays' operations (`ops/`) |
 | `triage_line.Issue` | `number`, `state` (a triage state name), `note`, `assignees`, `verdict`, `parent`, `holder`; moved from `status.Issue` by #3178, and into `domain/gate/triage_line.py` as `TriageIssue` by spec 169 slice 20 (`watch_facts.Issue` holds the name in the gate area, S-170-9) | `status` from `state triage`'s rows in its process; `item_status.parse_issues`, a line `state.triage.answered` gives | `item_records`, `item_status`, `status` |
 | `item_list.Listing` | the list read's `items` | `item_list` | `gate`, `walk` |
 | `walk.Marker`, `walk.Picked`, `walk.Walked`, `domain/gate/gate_records.NotTaken` | the item a walk read, picked, handed or left, with its tier | `walk` | `gate` |
@@ -301,15 +301,14 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 | Declaration | Carries | Written by | Read by |
 |---|---|---|---|
 | The `needs-decision` label and its marker comment | an open question (W9) | sessions, by `needs-decision.md` | `item_list.Listed`, `walk.Pull.asked`, `triage_state.py`, `pr_gate.py`, `app_gh` |
-| `answer.Kind` | what an answer answers: `decision`, `goal-plan`, `project`, `opportunity` | `cli`, `moves` | `cli`, `moves` |
-| `answer.Request` | `kind`, `number`, `answer`, `by`, `basis` | `cli`, `moves` | `cli`, `moves` |
+| `ops.relay.Relay` | who a relay names and how it is written: every relay command's one part | the relay commands | `ops/` |
 | `gate.Asked` | an item waiting on a decision, `since` and `waited_hours` | `gate` | `gate` |
 | `walk.Questions`, `status.QuestionsRoom` | the `[agents] questions` limit and the items waiting under it (spec 120) | `walk`, `status` | `gate` |
-| `moves.Request` | `verb`, `number`, `by`, `note` of a maintainer's move | `cli`, `moves` | `cli` |
+| `ops.project_moves.ProjectMove` | `relay`, `verb`, `reason`, `note` of a move of a project's head | the seven `commands/project_*` | `ops.project_moves` |
 | `status.Waiting` | the `issues` and `pulls` that wait on a decision, from the NEEDS_DECISION row | `status` | `status` |
 | `app_gh.LabelEdit` | an edit that adds or removes `needs-decision` | `app_gh` | `decision_label` |
 | `asking.AskRequest`, `asking.DecideRequest`, `asking.VerdictRequest` | `decision ask` (`number`, `to`, `question`, `options`, `recommended`, `zone`, ...), `decision decide` (`number`, `to`, `zone`, `text`, `why`, `not_taken`) and `triage verdict` (`number`, `verdict`, `plan`, `files`, ...), spec 150; they replaced `app_gh.DecidedComment` and `RelayComment`, which `app_gh` now tests with `question_family.is_decided` and `is_relay` | `cli` | `cli` |
-| `decision_note.NoteRequest`, `decision_veto.VetoRequest` | a note on a decision (`number`, `by`, `text`, `until`, `relayed_by`) and a veto of a decided item (`number`, `by`, `text`, `note`, `relayed_by`) | `cli` | `cli` |
+| `ops.decision_note.Note`, `ops.decision_veto.Veto` | `relay` with the `text` and `until` of a note on a decision, or the `text` and `note` of a veto | `commands/decision_note`, `commands/decision_veto` | `ops/` |
 | `github-issue-triage/decisions.Entry` | a `D-n` entry: `number`, `title`, `fields` | `decisions.py` | `decisions.py` |
 | `domain.measures.weekly.Decided` | a merge's deciders: `people` and its `DecidedMerge` (`number`, `sha`, `credited`); the measures' copy of what `cli._MergeCredit` and `domain.items.credit` read | `script metrics` | `script metrics` |
 
@@ -317,7 +316,7 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 
 | Declaration | Carries | Written by | Read by |
 |---|---|---|---|
-| `moves.OpportunityRequest` | `verb` (accept or decline), `number`, `by`, `goal`, `reason` | `cli` | `cli` |
+| `ops.opportunity_moves.Accept`, `Decline` | `relay` and the `goal` or the `reason`, with a `note` | `commands/opportunity_accept`, `commands/opportunity_decline` | `ops.opportunity_moves` |
 | `domain.items.intake_rows.Item` (kind `opportunity`) | `number`, `thumbs`, `members`, `state` | `domain.items.intake_rows` | `commands.state_intake` |
 | `github.Outcome` | an issue labelled `expedite` (spec 070), its class labels and how it and each sub-issue closed | `github` | `github` |
 | `domain/gate/watch_expedite.Opportunity` | `number`, `counted`, `milestone`, `due`, `subs`, `outcome` (S-169-29) | `domain/gate/watch_expedite` | `watch_state.py` |
@@ -527,7 +526,7 @@ that item closes.
 `domain/gate/watch_row.WatchRow` (S-169-28), and the fleet's report asks a `WatchRow` whether a row needs action
 (S-169-32). `status.Row` (`status.py:293`) still parses its subset of the line, and `walk.Flight` and
 `gate.InFlight` (both in `domain/gate/gate_records.py`) still carry the same flight facts. The project head's pair closed with spec 161: `moves.Head`
-(`moves.py:83`) is its one reader.
+(`moves.py`) is its one reader.
 
 As inventoried before: `WatchRow.json()` writes a row; `status.Row` and `fleet.Row` each
 parse a different subset of it, and `fleet.Row` derives `report_only` from `agent`, since the
@@ -584,7 +583,7 @@ the one session id type.
 | `ListedRepo` | `domain.leaks.ListedRepo` | a repo the private file lists |
 | `Item` | `domain.items.area_history`'s `Revert`, `SettledDecision`, `Incident`, `OpenPullRequest` | one history item a reviewer reads |
 | `PlanItem` | `goal_plan.PlanItem` | an item of a goal's plan (1.12), not an issue until it is filed |
-| `Step` | `moves.Step`, `moves.StepFailed` | what a maintainer's move writes, and its failure |
+| `Step` | `ops.relay.Step` | a write a relay makes after its comment: how a dry run says it, and the write |
 | `Step` | `workflows.Step` | a step of a GitHub Actions job |
 | `Step` | `app_install.Step` | what one account needs to install the App |
 | `Step` | `plugin_clean.Step` | one install `plugin-clean` removes |
@@ -786,7 +785,7 @@ Two kinds of check stay outside an operation by nature:
 - A delivery hook and the command allowlist guard a session's raw tool calls. Once every move
   a session makes has an operation, they guard only that the session uses one
 
-A module that holds one family's model and that family's operations (`answer.py`, `product.py`,
+A module that holds one family's model and that family's operations (`product.py`, `revert.py`,
 `review.py`, `chains.py`) keeps the rule: spec 143 keeps an operation in its family's module.
 
 ### Where each lives
@@ -822,7 +821,7 @@ the issue that splits it.
 | `agent_as_person` | Adapter | a report: writes under a person's login that carry the agent marker (spec 012) |
 | `agent_marker` | Model | the agent marker that tells an agent's text from a person's (spec 050); declared in `domain/marks/agent_marker.py` since spec 169, which the flat module imports back |
 | `agents` | Policy | `[agents]`: what the gate starts a session for, and the scope its prompt grants |
-| `answer` | Operations | the relay family: `goal-plan answer`, `project`, `opportunity accept` (spec 107, spec 143); `decision answer` is `ops.decision_answer` on `ops.relay` (spec 171) |
+| `ops/relay`, `ops/decision_answer`, `ops/decision_note`, `ops/decision_veto`, `ops/goal_plan_answer`, `ops/moves`, `ops/project_moves`, `ops/opportunity_moves` | Operations | the relay family (specs 107, 108, 143 and 144): `ops/relay` writes one, each other module holds its command's rules (spec 171) |
 | `app` | Adapter | the App's key, JWT and installation checks |
 | `app_create` | Adapter | setup: creates the App (spec 006) |
 | `app_gh` | Mixed: Adapter and Guardrails, #2729, #2731, #2732 | `shipmill gh`'s passthrough to `gh` as the App, and the routing that refuses a record an operation writes (`hold_relay_by_operation`, `hold_wait_by_operation`, `hold_record_by_operation`) and the holds that read a write's arguments (`hold_short_head`, `hold_method`) |
@@ -845,7 +844,6 @@ the issue that splits it.
 | `decide` | Policy | `[decisions]`: each zone's level (spec 030, D-48) |
 | `decision_label` | Guardrails | the needs-decision label's add and remove, read from the thread (`hold_label`), and the zone and head readers |
 | `asking` | Operations | asking, deciding, and the allowing verdict: `decision ask`, `decision decide`, `triage verdict` (spec 150) |
-| `decision_note` | Operations | `decision note`: a choice on an item with no question (spec 144) |
 | `deploy_runner` | Adapter | a doctor row on self-hosted deploy runners (spec 063) |
 | `deprecations` | Adapter | the catalogue of deprecated config keys (D-63) |
 | `deprecations_report` | Adapter | a report: which connected repos rely on a deprecated key (spec 047) |
@@ -893,7 +891,7 @@ the issue that splits it.
 | `merge_gate` | Guardrails | runs `pr_gate.py` inside `shipmill gh pr merge` and merges only the head it read READY (spec 055) |
 | `milestones` | Model | whether a milestone's goal is done (spec 022) |
 | `model` | Model | the one `Holder`, the open item record, and the rules that fill its holder and chain (spec 146) |
-| `moves` | Operations | a project head's add, focus, unfocus, resume, and hold (spec 108) |
+| `moves` | Operations | `project check`: a head's check issue, filed and linked (spec 108) |
 | `operate` | Reconciler | environments: promotes, records health, rolls back |
 | `permission_notice` | Operations | files the notice for a missing App permission, from the sweep (spec 060) |
 | `plan_marks` | Model | a goal plan's markers (spec 160): the one reader of the `plan`, `plan-item`, `plan-revised`, `plan-replaced`, `plan-recheck`, `plan-outcome` and `goal-overdue` pairs, and its writers' pair; declared in `domain/marks/plan_marks.py` since spec 169, which the flat module imports back |

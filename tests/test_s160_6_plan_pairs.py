@@ -8,19 +8,15 @@ from typing import Any
 
 import pytest
 
-from shipmill import answer
 from shipmill.agent_marker import marked
-from shipmill.errors import ReleaseError
 from shipmill.github import read_plan_state
 from shipmill.scripts import chains
 from shipmill.state import intake
 
 from . import plans, verdicts
 from .test_accepted_plan_work import PlanReads
-from .test_answer import MAINTAINERS, FakeHub, goal_plan, item
 from .test_intake_plans import BOT, Fake, due, issue, plan, plan_states, triaged
 from .test_intake_plans import ist as ist  # noqa: F401  (the fixture)
-from .test_plans import POSTED as POSTED_PLAN
 
 APP = {"__typename": "Bot", "login": "shipmill-app"}
 OWNER = {"__typename": "User", "login": "maintainer"}
@@ -75,17 +71,6 @@ def test_s160_6_intakes_plan_and_goal_rows_count_no_pair_a_person_typed(ist: Mod
     assert due(ist, Fake([typed, served], plans=[typed]))["G-1"] == ("PLAN_DUE", "requested in #25")
     assert plan_states(ist, Fake(plans=[typed])) == {}
     assert set(plan_states(ist, Fake(plans=[plan(20, "G-1")]))) == {20}
-
-
-def test_s160_6_goal_plan_answer_accepts_no_pair_a_person_typed() -> None:
-    typed = item(["goal-plan"], body=POSTED_PLAN, author="amy")
-    hub = FakeHub(typed)
-    with pytest.raises(ReleaseError, match="no plan pair of shipmill's own"):
-        answer.run(goal_plan("accept"), hub, MAINTAINERS, lambda: frozenset(), print)
-    assert hub.written == []
-    own = FakeHub(item(["goal-plan"], body=POSTED_PLAN))
-    answer.run(goal_plan("accept"), own, MAINTAINERS, lambda: frozenset(), print)
-    assert len(own.written) == 1
 
 
 @pytest.mark.parametrize(

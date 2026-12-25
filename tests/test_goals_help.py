@@ -53,7 +53,7 @@ def test_each_plan_command_says_which_plan_and_names_the_other_two() -> None:
     parser = _parser()
     helps = {
         "plan": listed_help(parser, "plan"),
-        "goal-plan": listed_help(parser, "goal-plan"),
+        "goal-plan": top_line("goal-plan answer"),
         "product plans": top_line("product plans"),
     }
     for name, text in helps.items():

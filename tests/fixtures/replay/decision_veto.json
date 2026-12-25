@@ -1,0 +1,260 @@
+{
+ "note": "Items made up for the test, in no real repo; only the release's answers are recorded, on 2026-12-24, with no read of GitHub",
+ "version": "0.409.0",
+ "config": "name = \"demo\"\nmode = \"release\"\nbranch = \"main\"\nversion_files = \"pyproject\"\n\n[changelog]\nstyle = \"keep-a-changelog\"\n\n[bump]\nfrom = \"headings\"\nmajor = [\"Breaking\"]\nminor = [\"Added\", \"Changed\"]\npatch = [\"Fixed\"]\n\n[lanes.dev]\nquiet_minutes = 30\n\n[lanes.rc]\nschedule = [\"daily 07:00 UTC\"]\ngithub_release = true\n\n[lanes.stable]\npromote_from = \"rc\"\nschedule = [\"Mon 07:00 UTC\"]\ngithub_release = true\ndispatch = [\"publish.yml\"]\n\n[lanes.hotfix]\ngithub_release = true\n\n[[version_lines]]\nfile = \"README.md\"\npattern = 'demo \\S+$'\nreplace = \"demo {version}\"\n\n[agents]\nprompt = \"/t\"\nidentity = \"host\"\n\n[agents.roles]\nmaintainer = [\"amy\"]\n",
+ "recording": {
+  "repo": "romamo/demo",
+  "viewer": "shipmill-demo[bot]",
+  "labels": [
+   "project",
+   "focus",
+   "held",
+   "planned"
+  ],
+  "items": {
+   "7": {
+    "issue": {
+     "number": 7,
+     "state": "open",
+     "title": "Which way?",
+     "body": "",
+     "labels": [],
+     "user": {
+      "login": "shipmill-demo[bot]",
+      "type": "Bot"
+     },
+     "author_association": "NONE",
+     "created_at": "2026-12-20T10:00:00Z",
+     "html_url": "https://github.com/romamo/demo/issues/7"
+    },
+    "comments": [
+     {
+      "id": 102,
+      "user": {
+       "login": "shipmill-demo[bot]",
+       "type": "Bot"
+      },
+      "author_association": "NONE",
+      "body": "Decided in zone contract-change, open to a veto until 2026-12-27 00:00.\n<!-- shipmill:decided zone=contract-change until=2026-12-27T00:00:00Z -->\n@amy Decided without waiting: rename the flag\n\nWhy: the change is reviewed\nNot taken: holding it\n\nReply with a comment starting with `veto` before 2026-12-27 00:00 UTC to reverse it, adding what you want instead if you like. A later veto still counts and gets a follow-up.\n\nWritten by shipmill.\n<!-- shipmill:agent -->",
+      "created_at": "2026-12-20T10:01:00Z",
+      "updated_at": "2026-12-20T10:01:00Z",
+      "html_url": "https://github.com/romamo/demo/issues/7#issuecomment-102"
+     }
+    ]
+   },
+   "8": {
+    "issue": {
+     "number": 8,
+     "state": "open",
+     "title": "Which way?",
+     "body": "",
+     "labels": [],
+     "user": {
+      "login": "shipmill-demo[bot]",
+      "type": "Bot"
+     },
+     "author_association": "NONE",
+     "created_at": "2026-12-20T10:00:00Z",
+     "html_url": "https://github.com/romamo/demo/issues/8"
+    },
+    "comments": []
+   }
+  }
+ },
+ "runs": [
+  {
+   "name": "veto",
+   "args": [
+    "decision",
+    "veto",
+    "7",
+    "--text",
+    "keep the flag",
+    "--note",
+    "said in the session",
+    "--by",
+    "amy"
+   ],
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "decision veto",
+    "item": "romamo/demo#7",
+    "result": {
+     "comment": "https://github.com/romamo/demo/issues/7#issuecomment-9000000000",
+     "dry_run": false,
+     "label_removed": false
+    }
+   },
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/7/comments",
+     "body": {
+      "body": "Decision by `@amy`: their own answer: a veto.\n<!-- shipmill:relay by=amy own=yes veto=yes -->\n\nRelayed by Claude Code.\nInstead: keep the flag\nNote: said in the session\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    }
+   ]
+  },
+  {
+   "name": "twice",
+   "args": [
+    "decision",
+    "veto",
+    "7",
+    "--text",
+    "keep the flag",
+    "--note",
+    "said in the session",
+    "--by",
+    "amy"
+   ],
+   "then": true,
+   "code": 2,
+   "answer": {
+    "ok": false,
+    "operation": "decision veto",
+    "item": "romamo/demo#7",
+    "refusals": [
+     {
+      "code": "NO_DECIDED_COMMENT",
+      "rule": "D-103",
+      "message": "#7's decision is vetoed already and the veto isn't handled yet, so a second veto stops nothing",
+      "fix": null,
+      "next": "you"
+     }
+    ]
+   },
+   "writes": []
+  },
+  {
+   "name": "dry run",
+   "args": [
+    "decision",
+    "veto",
+    "7",
+    "--by",
+    "amy",
+    "--dry-run"
+   ],
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "decision veto",
+    "item": "romamo/demo#7",
+    "result": {
+     "comment": null,
+     "dry_run": true,
+     "label_removed": false,
+     "lines": [
+      "Decision by `@amy`: their own answer: a veto.\n<!-- shipmill:relay by=amy own=yes veto=yes -->\n\nRelayed by Claude Code."
+     ]
+    }
+   },
+   "writes": []
+  },
+  {
+   "name": "refused",
+   "args": [
+    "decision",
+    "veto",
+    "8",
+    "--by",
+    "zed"
+   ],
+   "code": 2,
+   "answer": {
+    "ok": false,
+    "operation": "decision veto",
+    "item": "romamo/demo#8",
+    "refusals": [
+     {
+      "code": "NOT_MAINTAINER",
+      "rule": "D-68",
+      "message": "--by zed is not the maintainer (`uvx shipmill==0.409.0 roles` gives amy), and no reader counts a veto naming anyone else (D-68)",
+      "fix": null,
+      "next": "maintainer"
+     },
+     {
+      "code": "NO_DECIDED_COMMENT",
+      "rule": "D-103",
+      "message": "#8 carries no decided comment by the App or a trusted author, so there is no decision taken at notify for a veto to stop; a choice with no question is a decision note",
+      "fix": "uvx shipmill==0.409.0 decision note 8 --by <login> --text \"<choice>\"",
+      "next": "you"
+     }
+    ]
+   },
+   "writes": []
+  },
+  {
+   "name": "write fails",
+   "args": [
+    "decision",
+    "veto",
+    "7",
+    "--by",
+    "amy"
+   ],
+   "fail": {
+    "0": {
+     "stderr": "gh: Validation Failed (HTTP 422)"
+    }
+   },
+   "code": 2,
+   "answer": {
+    "ok": false,
+    "operation": "decision veto",
+    "item": "romamo/demo#7",
+    "refusals": [
+     {
+      "code": "FAILED",
+      "rule": null,
+      "message": "gh api repos/romamo/demo/issues/7/comments exited 1: ",
+      "fix": null,
+      "next": "you"
+     }
+    ]
+   },
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/7/comments",
+     "body": {
+      "body": "Decision by `@amy`: their own answer: a veto.\n<!-- shipmill:relay by=amy own=yes veto=yes -->\n\nRelayed by Claude Code.\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    }
+   ]
+  },
+  {
+   "name": "retry",
+   "args": [
+    "decision",
+    "veto",
+    "7",
+    "--by",
+    "amy"
+   ],
+   "then": true,
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "decision veto",
+    "item": "romamo/demo#7",
+    "result": {
+     "comment": "https://github.com/romamo/demo/issues/7#issuecomment-9000000000",
+     "dry_run": false,
+     "label_removed": false
+    }
+   },
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/7/comments",
+     "body": {
+      "body": "Decision by `@amy`: their own answer: a veto.\n<!-- shipmill:relay by=amy own=yes veto=yes -->\n\nRelayed by Claude Code.\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    }
+   ]
+  }
+ ]
+}

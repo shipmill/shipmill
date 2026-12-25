@@ -32,7 +32,7 @@ from . import threads
 from . import watch_out as ws
 from .test_app import REPO
 from .test_app_gh import checkout, host
-from .test_s158_settle import ASK, BY, CONTROL, HOST_CONFIG, Gh, cached, run, seed
+from .test_s158_settle import ASK, CONTROL, HOST_CONFIG, Gh, cached, run, seed
 from .test_s158_triage_facts import REPO as FACTS_REPO
 from .test_s158_triage_facts import issue, said
 
@@ -109,7 +109,6 @@ class EditFails(Gh):
     ("operation", "args"),
     (
         ("decision ask", ("decision", "ask", "7", *ASK)),  # operations.Written
-        ("project hold", ("project", "hold", "7", *BY)),  # moves.StepFailed
     ),
 )
 def test_an_operation_that_wrote_then_failed_drops_its_items_row(
@@ -131,7 +130,7 @@ def test_a_cache_that_doesnt_open_after_a_write_leaves_the_writes_result(
     folder = item_cache.state_folder(root)
     assert folder is not None
     (folder / item_cache.NAME).mkdir(parents=True)  # sqlite can't open a folder
-    code = run(root, host, Gh(), ["decision", "note", "7", "--text", "keep it", *BY, "--json"])  # type: ignore[arg-type]
+    code = run(root, host, Gh(), ["decision", "ask", "7", *ASK, "--json"])  # type: ignore[arg-type]
     out, err = capsys.readouterr()
     found = json.loads(out)
     assert code == 0 and found["ok"] is True
