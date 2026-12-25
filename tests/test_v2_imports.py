@@ -337,6 +337,12 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         )
     ),
     (
+        "shipmill.store.pull_branch",
+        "shipmill.gitrepo",
+        ("Git", "REMOTE"),
+        "git on the checkout, as `forge.push` reads it. Removed by 4.4, the releases",
+    ),
+    (
         "shipmill.commands.marker_render",
         "shipmill.cli_command",
         (),
@@ -428,6 +434,7 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
             "shipmill.ops.progress",
             "shipmill.ops.claim",
             "shipmill.ops.readings",
+            "shipmill.ops.pr_open",
             "shipmill.forge.writer",
         )
     ),
@@ -726,6 +733,7 @@ RE_ALLOWED: tuple[tuple[str, str], ...] = (
     ("shipmill.ops.host_checks", "a gate log's lines, as the gate check reads them (spec 009)"),
     ("shipmill.store.gate_job", "a gate log's lines and launchd's (spec 009)"),
     ("shipmill.store.repo_checkout", "the origin's URL against the repo named"),
+    ("shipmill.store.pull_branch", "the branch `git ls-remote --symref` names (#1091)"),
     (
         "shipmill.commands.status",
         "a row's `#N` and parked parts, a dropped flag's item (spec 009)",

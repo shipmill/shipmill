@@ -15,14 +15,17 @@ import shlex
 import subprocess
 import sys
 from collections.abc import Mapping, Sequence
+from itertools import pairwise
 from pathlib import Path
 from typing import Any, Self
+from urllib.parse import parse_qsl
 
 NOW = "2026-12-24T12:00:00Z"
 COMMENTS = re.compile(r"repos/([^/]+/[^/]+)/issues/(\d+)/comments(?:\?.*)?")
 SUBS = re.compile(r"repos/[^/]+/[^/]+/issues/(\d+)/sub_issues")
 COMMENT = re.compile(r"repos/([^/]+/[^/]+)/issues/comments/(\d+)")
 REVIEWS = re.compile(r"repos/([^/]+/[^/]+)/pulls/(\d+)/reviews(?:\?.*)?")
+PULLS = re.compile(r"repos/([^/]+/[^/]+)/pulls\?(.*)")
 ITEM = re.compile(r"repos/([^/]+/[^/]+)/issues/(\d+)")
 CALL = re.compile(r"\n[^\n]*\n<!-- shipmill:call [^\n]*-->\s*\Z")
 NEW_ID = 9_000_000_000
@@ -56,8 +59,11 @@ class Replay:
         return self.state["writes"]  # type: ignore[no-any-return]
 
     def gh(self, args: list[str], env: Mapping[str, str], stdin: str | None) -> subprocess.CompletedProcess[str]:
-        """gh as `forge.writer.Writer` calls it, in process"""
+        """gh as `forge.writer.Writer` calls it, in process; a write keeps the `token` it went out with"""
+        before = len(self.writes)
         code, out, err = self.answer(args, stdin)
+        for write in self.writes[before:]:
+            write["token"] = env.get("GH_TOKEN")
         return subprocess.CompletedProcess(["gh", *args], code, out, err)
 
     def sent(self) -> list[dict[str, Any]]:
@@ -85,6 +91,8 @@ class Replay:
             )
         if words[:2] == ["label", "create"]:
             return self._write("LABEL", words[2], {}, lambda: self.state["labels"].append(words[2]), "")
+        if words[:2] == ["pr", "create"]:
+            return self._pull(words[2:], stdin)
         return self._recorded(words)
 
     def _recorded(self, words: list[str]) -> tuple[int, str, str]:
@@ -104,7 +112,8 @@ class Replay:
         if route == "graphql" and "rateLimit" in str(fields.get("query")):
             limit = {"cost": 1, "limit": 5000, "remaining": 4999, "used": 1, "resetAt": NOW}
             return 0, _jq({"data": {"rateLimit": limit}}, jq), ""
-        if route == "graphql" and "issueOrPullRequest" in str(fields.get("query")):
+        query = str(fields.get("query"))
+        if route == "graphql" and "issueOrPullRequest" in query and "fragment filed" not in query:  # not the credit's
             item = self._item(str(fields["number"]))
             if item is not None and f"{fields['owner']}/{fields['name']}" == self.state["repo"]:
                 return 0, _jq({"data": {"repository": {"issueOrPullRequest": _texts(item)}}}, jq), ""
@@ -140,6 +149,9 @@ class Replay:
             if one is not None and method == "PATCH":
                 after = {**one, "body": fields["body"], "updated_at": NOW}
                 return self._write(method, route, fields, lambda: one.update(after), _jq(after, jq))
+        elif (found := PULLS.fullmatch(route)) and method == "GET":
+            asked = dict(parse_qsl(found[2]))
+            return 0, _jq(self._pulls(asked["head"].partition(":")[2], asked["base"]), jq), ""
         elif found := ITEM.fullmatch(route):
             item = self._item(found[2])
             if item is not None and method == "GET":
@@ -202,10 +214,40 @@ class Replay:
 
         def land() -> None:
             labels[:] = [label for label in labels if label["name"] != flags.get("--remove-label")]
-            if "--add-label" in flags:
-                labels.append({"name": flags["--add-label"]})
+            labels.extend({"name": name} for name in flags.get("--add-label", "").split(",") if name)
 
         return self._write("EDIT", f"{words[0]} {words[2]}", flags, land, "")
+
+    def _pulls(self, head: str, base: str) -> list[dict[str, Any]]:
+        """The open pull requests of a head and a base, as the pulls route gives them"""
+        every = [item["issue"] for item in self.state["items"].values() if "pull_request" in item["issue"]]
+        return [p for p in every if p["state"] == "open" and p["pull_request"] == {"head": head, "base": base}]
+
+    def _pull(self, words: list[str], stdin: str | None) -> tuple[int, str, str]:
+        """`gh pr create`, its body in the call, in a file or on stdin; the write is kept as what it opens"""
+        given: dict[str, Any] = {"labels": [], "draft": False}
+        rest = iter(words)
+        for word in rest:
+            if word == "--draft":
+                given["draft"] = True
+            elif word == "--label":
+                given["labels"].append(next(rest))
+            elif word == "--body-file":
+                path = next(rest)
+                given["body"] = (stdin or "") if path == "-" else Path(path).read_text(encoding="utf-8")
+            elif word in ("-R", "--head", "--base", "--title", "--body"):
+                given[word.strip("-")] = next(rest)
+            else:
+                return self._recorded(["pr", "create", *words])
+        if given.pop("R") != self.state["repo"]:
+            return self._recorded(["pr", "create", *words])
+        number = max(map(int, self.state["items"]), default=0) + 1
+        pull = self._issue(number, given) | {"html_url": f"https://github.com/{self.state['repo']}/pull/{number}"}
+        pull["pull_request"] = {"head": given["head"], "base": given["base"]}
+        if self._pulls(given["head"], given["base"]):
+            return 1, "", f'a pull request for branch "{given["head"]}" into branch "{given["base"]}" already exists'
+        held = {str(number): {"issue": pull, "comments": []}}
+        return self._write("CREATE", "pulls", given, lambda: self.state["items"].update(held), pull["html_url"] + "\n")
 
     def _write(self, method: str, target: str, body: Any, land: Any, out: str) -> tuple[int, str, str]:
         broken = self.state["fail"].pop(str(len(self.writes)), None)
@@ -383,7 +425,7 @@ def main(state: str, *args: str) -> int:
     """gh on `PATH`: one call answered, and the state written back"""
     path = Path(state)
     replay = Replay.of(path)
-    reads_stdin = "--input" in args and args[args.index("--input") + 1] == "-"
+    reads_stdin = any(pair in (("--input", "-"), ("--body-file", "-")) for pair in pairwise(args))
     code, out, err = replay.answer(args, sys.stdin.read() if reads_stdin else None)
     replay.save(path.parent)
     sys.stdout.write(out)

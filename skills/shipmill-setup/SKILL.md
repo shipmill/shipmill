@@ -359,7 +359,8 @@ or the tags are wrong; fix those, not the version.
 
 ## 6. Hand over
 
-1. Open the pull request with the policy, the workflow, and the prerequisite changes
+1. Open the pull request with the policy, the workflow, and the prerequisite changes:
+   `$CR pr open --title '<title>' --body-file <file> --session ${CLAUDE_SESSION_ID}` (D-189)
 2. After it merges: run the Release workflow by hand (lane empty, dry-run on) and read the
    release commit in the run summary
 3. Run the checklist, setup_state.py as its CLI command: `$CR state setup <owner/repo>`.

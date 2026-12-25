@@ -30,6 +30,8 @@ CHANGED = {
     ("decision_answer", "refused"): "S-171-2: every broken rule, where the release stopped at the first",
     ("decision_answer", "label fails"): "S-171-3: `written` is a list, and `fix` says a rerun finishes",
     ("decision_answer", "retry"): "S-171-3: a retry finishes, where the release found no open question",
+    ("pr_open", "twice"): "S-171-3: a rerun finds the pull request, where GitHub refused a second one",
+    ("pr_open", "write fails"): "S-171-3: the message says what GitHub answered",
     ("progress", "refused"): "S-171-2: the advice is in `fix`, and the message names no `gh` call",
     ("progress", "write fails"): "S-171-3: the message says what GitHub answered, and `fix` that a rerun finishes",
     ("readings_record", "first again"): "the comment already says it, where the release wrote it once more",
@@ -96,7 +98,8 @@ def unversioned(value: Any) -> Any:
 def test_s171_8_a_command_writes_what_the_release_wrote(tmp_path: Path, name: str) -> None:
     held, changed = kept(name), set()
     for run, replay in replays(held):
-        done = world_of(held, tmp_path, replay).run(*run["args"])
+        world = world_of(held, tmp_path, replay)
+        done = world.run(*args_of(run, tmp_path))
         assert replay.state["unknown"] == [], run["name"]
         was = unversioned(flat(run["answer"]))
         gained = GAINED[name] - set(was) if done.json["ok"] else set()

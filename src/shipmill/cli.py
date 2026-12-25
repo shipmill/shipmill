@@ -159,7 +159,6 @@ from shipmill import (
     status,
 )
 from shipmill import pool as pool_mod
-from shipmill import pr_open as pr_open_mod
 from shipmill import verify as verifying
 from shipmill import wait as wait_mod
 from shipmill.agents import (
@@ -481,7 +480,6 @@ from shipmill.launchd import (
 )
 from shipmill.leak_push import Push, outgoing
 from shipmill.leaks import (
-    Finding,
     LeakRefused,
     Private,
     Text,
@@ -517,7 +515,7 @@ from shipmill.plugin import (
 )
 from shipmill.policy import Lane, Policy, zone_levels
 from shipmill.policy.decide import Level
-from shipmill.pr_plan import DEFAULT_REF, default_ref, hold_plan
+from shipmill.pr_plan import hold_plan
 from shipmill.product import DIRECTION, GitRef, GoalEnd, Horizon, Inherited, ItemId, Measure, Section, Serves
 from shipmill.product import check as check_product
 from shipmill.product import read as read_product
@@ -532,6 +530,7 @@ from shipmill.stamp import notes, sync
 from shipmill.store import change_base
 from shipmill.store.gate_job import gate_cli_of
 from shipmill.store.origin_head import state_folder
+from shipmill.store.pull_branch import DEFAULT_REF
 from shipmill.tick_read import Reader as ReadIdentity
 from shipmill.tick_read import ReadsAs, TickReads
 from shipmill.tick_read import settle as tick_settle
@@ -1262,44 +1261,6 @@ def _parser() -> argparse.ArgumentParser:
     q.add_argument("--when", help="with implement: `for the next release candidate` or `after rcN`")
     record_args(q)
 
-    p = sub.add_parser("pr", help="open an agent's pull request with its plan, as an operation (spec 156)")
-    pulling = p.add_subparsers(dest="move", required=True)
-    q = pulling.add_parser(
-        "open", help="compose the body (text, `## Plan`, origin lines), check every rule, then open the pull request"
-    )
-    q.add_argument("--title", required=True, help="the pull request's title, on one line")
-    q.add_argument("--body-file", required=True, metavar="FILE", help="the summary, `Fixes #N`, and test notes")
-    q.add_argument(
-        "--part-of",
-        type=_item_number,
-        metavar="N",
-        help="the issue it builds part of, written as the `item part_of=#N` pair opening the body (spec 160)",
-    )
-    q.add_argument("--serves", metavar="IDS", help="the plan's `Serves:` line: goal ids, or `quality bar`")
-    q.add_argument("--files", nargs="+", action="extend", metavar="PATH", help="the plan's `Files:` paths")
-    q.add_argument("--order", help="the plan's `Order:` line, on one line")
-    q.add_argument("--proof", help="the plan's `Proof:` line, on one line")
-    q.add_argument("--kind", choices=tuple(pr_open_mod.PlanKind), help="the plan's `Kind:` line (spec 076)")
-    q.add_argument("--tests-changed", help="the plan's `Tests changed:` line (spec 076), on one line")
-    q.add_argument("--head", help="the branch to merge (default: the checkout's current branch)")
-    q.add_argument("--base", help="the branch to merge into (default: the default branch)")
-    q.add_argument("--label", action="append", default=[], help="a label for the pull request (repeatable)")
-    q.add_argument("--draft", action="store_true", help="open it as a draft")
-    q.add_argument(
-        "--session",
-        metavar="UUID|none",
-        help="outside a gate session, the pull request's origin (spec 119): your Claude Code session's id writes "
-        "Shipmill-Origin: steered, none writes hand; required there, refused in a gate session",
-    )
-    q.add_argument(
-        "--as-host",
-        action="store_true",
-        help="with no [agents] app_id, write this one pull request as the host's login (spec 037)",
-    )
-    q.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
-    q.add_argument("--dry-run", action="store_true", help="print the body it would send; write nothing")
-    q.add_argument("--json", action="store_true", help="print one JSON object: the result or its refusals")
-
     # spec 145: the pool review, triage's, under [autonomy] triage
     p = sub.add_parser("pool", help="review the open pool and propose its moves (spec 145)")
     pooling = p.add_subparsers(dest="pool", required=True)
@@ -1594,8 +1555,6 @@ def main(
             return _wait(root, args, through, chains or link.run_chains)
         if args.command == "triage" or (args.command == "decision" and args.move in ("ask", "decide")):
             return _asking(root, args, through)  # spec 150: through shipmill gh's path
-        if args.command == "pr":
-            return _pr_open(root, args, through)  # spec 156: its write through shipmill gh's composed route
         if args.command == "revert":
             return _revert_open(root, args, through)
         if args.command == "project":
@@ -4585,131 +4544,6 @@ def _asking(root: Path, args: argparse.Namespace, path: _GhPath) -> int:
     if as_json:
         print(operations.as_json(operation, item, done))
     return 0
-
-
-def _pr_open(root: Path, args: argparse.Namespace, path: _GhPath) -> int:
-    """Spec 156: `pr open` in the checkout's repo, its reads through git and its write through
-    `shipmill gh`'s composed route; --json prints the operation's one object"""
-    as_json = bool(args.json)
-    say: Callable[[str], None] = (lambda _line: None) if as_json else print
-    item = f"{_known_origin(root) or '<repo>'}#new"
-    try:
-        top = _checkout_top(root, pr_open_mod.WHAT)
-        repo = _origin_repo(top)
-        if repo is None:
-            raise ReleaseError(f"{top}'s origin isn't a GitHub repo, so {pr_open_mod.WHAT} has no repo to open it in")
-        item = f"{repo}#new"
-        request = pr_open_mod.OpenRequest(
-            args.title,
-            _record_text(args.body_file, "--body-file"),
-            args.serves,
-            tuple(args.files or ()),
-            args.order,
-            args.proof,
-            None if args.kind is None else pr_open_mod.PlanKind(args.kind),
-            args.tests_changed,
-            args.head,
-            args.base,
-            tuple(args.label),
-            args.draft,
-            args.session,
-            args.as_host,
-            args.dry_run,
-            args.part_of,
-        )
-        done = pr_open_mod.run(request, _PrOpenHub(top, repo, path), path.environ, say)
-    except ReleaseError as exc:
-        if not as_json:
-            raise
-        print(operations.as_json(pr_open_mod.OPERATION, item, exc))
-        return 2
-    if as_json:
-        print(operations.as_json(pr_open_mod.OPERATION, item, done))
-    return 0
-
-
-class _PrOpenHub:
-    """`pr open`'s reads, through git alone (no GitHub read before the write), its leak check
-    as `shipmill gh` runs it, and its write on `shipmill gh`'s composed route (`_through_gh`), so
-    the identity, the marker, and the checks before gh are the ones `shipmill gh pr create` has"""
-
-    def __init__(self, top: Path, repo: str, path: _GhPath) -> None:
-        self._top = top
-        self._repo = repo
-        self._path = path
-
-    def default_branch(self) -> pr_open_mod.DefaultBranch:
-        ref = default_ref(self._top, str(DIRECTION), pr_open_mod.WHAT)
-        git = Git(self._top)
-        named = git.run("rev-parse", "--abbrev-ref", ref).strip() if ref == DEFAULT_REF else ref
-        branch = named.removeprefix(f"{REMOTE}/")
-        if not branch or branch == named:
-            raise ReleaseError(f"{pr_open_mod.WHAT} is refused: {ref} names no branch of {REMOTE} ({named!r})")
-        return pr_open_mod.DefaultBranch(branch, lambda file: git.show(ref, file))
-
-    def current_branch(self) -> str:
-        branch = Git(self._top).run("branch", "--show-current").strip()
-        if not branch:
-            raise ReleaseError(
-                f"{pr_open_mod.WHAT} is refused: the checkout at {self._top} is on no branch (a detached head); "
-                "switch to the pull request's branch, or pass --head"
-            )
-        return branch
-
-    def app(self) -> bool:
-        return app_id_of(self._top) is not None
-
-    def leaks(self, texts: Sequence[tuple[str, str]]) -> list[pr_open_mod.Leak]:
-        readers = self._path.readers
-        reach = _Reach(find_gh(self._path.environ), as_host(self._path.environ), readers.current, readers.probe)
-        vet = Vet(
-            Private.load(readers.private_home),
-            self._top,
-            functools.cache(functools.partial(_visibility, reach=reach)),
-            reach.env,
-            referenced=functools.cache(functools.partial(_referenced_visibility, reach=reach)),
-            agents=has_agents(self._top),
-        )
-        found: list[Finding] = []
-        calls: list[int] = []
-
-        def placed(findings: Sequence[Finding]) -> list[Finding]:
-            # the first call places the findings; the next the high-entropy warnings, which
-            # shipmill gh prints when it writes, so a refusal's --json leaves stderr empty
-            calls.append(1)
-            if len(calls) > 1:
-                return []
-            found.extend(findings)
-            return list(findings)
-
-        try:
-            vet.check(pr_open_mod.WHAT, [Text(where, text) for where, text in texts], self._repo, placed=placed)
-        except LeakRefused as exc:
-            if found:
-                return [pr_open_mod.Leak(f.where, f.detector.value) for f in dict.fromkeys(found)]
-            return [pr_open_mod.Leak("the pull request", kind) for kind in exc.kinds or ("a leak",)]
-        return []
-
-    def open_pull(
-        self, title: str, body: str, head: str, base: str, labels: Sequence[str], draft: bool, as_host: bool
-    ) -> str:
-        written = _comment_file(self._top, body)
-        argv = [*([AS_HOST] if as_host else []), "pr", "create", "-R", self._repo, "--head", head, "--base", base]
-        argv += ["--title", title, "--body-file", str(written)]
-        for label in labels:
-            argv += ["--label", label]
-        if draft:
-            argv.append("--draft")
-        try:
-            code, out = _through_gh(self._top, self._path, argv, composed_record=True)
-        finally:
-            written.unlink(missing_ok=True)
-        if code != 0:
-            raise ReleaseError(f"gh pr create exited {code}: {out.strip()[:200]}")
-        found = [line.strip() for line in out.splitlines() if line.strip()]
-        if not found:
-            raise ReleaseError("gh pr create printed no pull request URL")
-        return found[-1]
 
 
 def _record_text(name: str, flag: str) -> str:

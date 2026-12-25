@@ -8,7 +8,6 @@ direction itself.
 """
 
 import importlib
-import re
 from collections.abc import Sequence
 from pathlib import Path
 from types import ModuleType
@@ -18,56 +17,17 @@ from shipmill.domain.gate.merge_verdict import GateError
 from shipmill.domain.items.pull_plan import plan_problems
 from shipmill.domain.items.pull_text import spec_refs
 from shipmill.errors import ReleaseError
-from shipmill.gitrepo import REMOTE, Git
+from shipmill.gitrepo import Git
 from shipmill.store.merge_base import DIRECTION, direction_ids
+from shipmill.store.pull_branch import default_ref
 
-DEFAULT_REF = "origin/HEAD"
 _GATE = "shipmill.scripts.pr_gate"  # pr_gate.py's logic (spec 148, S-148-9)
-_SYMREF = re.compile(r"^ref: refs/heads/(\S+)\tHEAD$", re.MULTILINE)  # `git ls-remote --symref origin HEAD`
 
 
 def _gate() -> ModuleType:
     """pr_gate.py's logic, imported on first use, as the file was loaded only then: no load from a
     file (S-148-9)"""
     return importlib.import_module(_GATE)
-
-
-def _commit(git: Git, ref: str) -> bool:
-    return git.ok("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
-
-
-def default_ref(top: Path, direction: str, what: str) -> str:
-    """The ref the default branch is read at: origin/HEAD when set; else origin/<branch>, the
-    branch `git ls-remote --symref origin HEAD` names, fetched when the checkout lacks it (a
-    checkout made by `git fetch` or actions/checkout sets no origin/HEAD). No gh call, no token;
-    git never prompts for credentials. Raises naming what failed, and what, the command it
-    refuses, when the branch can't be had"""
-    git = Git(top)
-    git.env = {"GIT_TERMINAL_PROMPT": "0"}
-    if _commit(git, DEFAULT_REF):
-        return DEFAULT_REF
-    why = f"so whether the default branch holds {direction}, which the body's plan is checked by (spec 055), is unknown"
-    try:
-        listed = git.run("ls-remote", "--symref", REMOTE, "HEAD")
-    except ReleaseError as exc:
-        raise ReleaseError(
-            f"{what} is refused: {DEFAULT_REF} is not set in {top}, and origin's default branch can't be read: "
-            f"{exc}; {why}"
-        ) from None
-    named = _SYMREF.search(listed)
-    if named is None:
-        raise ReleaseError(
-            f"{what} is refused: {DEFAULT_REF} is not set in {top}, and `git ls-remote --symref origin HEAD` "
-            f"names no default branch; {why}"
-        )
-    branch = named.group(1)
-    ref = f"{REMOTE}/{branch}"
-    if not _commit(git, ref):
-        try:
-            git.run("fetch", "--quiet", REMOTE, f"+refs/heads/{branch}:refs/remotes/{ref}")
-        except ReleaseError as exc:
-            raise ReleaseError(f"{what} is refused: {ref} can't be fetched: {exc}; {why}") from None
-    return ref
 
 
 def hold_plan(top: Path, gh_args: Sequence[str], repo: str) -> None:

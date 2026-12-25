@@ -164,7 +164,7 @@ def test_s158_34_a_write_whose_answer_cant_be_read_drops_the_row(tmp_path: Path,
         done = world.replay.gh(args, env, stdin)
         return done if len(world.steps) == before else subprocess.CompletedProcess(args, 0, answer, "")
 
-    def writer(top: Path, repo: str, name: str) -> Writer:
+    def writer(top: Path, repo: str, name: str, **_: Any) -> Writer:
         return Writer(top, repo, name, environ=world.environ, home=world.home, gh=garbled)
 
     at = functools.partial(frame.desk, environ=world.environ, login=lambda: "amy", writer=writer)

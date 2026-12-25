@@ -30,19 +30,6 @@ def step(text: str, start: str) -> str:
     return lines[begin]
 
 
-def assert_origin_lines(where: str) -> None:
-    assert "Shipmill-Session:" in where
-    assert "Shipmill-Origin:" in where
-    assert "spec 119" in where
-    # a person's session writes its own id with steered
-    assert "in a person's session write `Shipmill-Session: ${CLAUDE_SESSION_ID}`" in where
-    assert "`Shipmill-Origin: steered`" in where
-    # a gate session leaves them to shipmill gh
-    assert "in a gate session" in where
-    assert "writes them" in where
-    assert "so leave them out" in where
-
-
 def assert_pr_open_session(where: str) -> None:
     """Spec 156 amends S-119-14: where a skill told a session to write the origin lines into a
     `shipmill gh pr create` body, it names `pr open --session` (S-156-5)"""
@@ -121,17 +108,17 @@ TRIAGE = SKILLS / "github-issue-triage" / "SKILL.md"
 
 def test_s119_14_ship_watch_opens_the_upgrade_pull_request_with_the_origin_lines() -> None:
     upgrade = step(WATCH.read_text(encoding="utf-8"), "6. **The pull request.** In a new worktree")
-    assert_origin_lines(upgrade)
+    assert_pr_open_session(upgrade)
 
 
 def test_s119_14_ship_watch_opens_the_direction_pull_request_with_the_origin_lines() -> None:
     direction = step(WATCH.read_text(encoding="utf-8"), "4. **The pull request.** Write `docs/product.md`")
-    assert_origin_lines(direction)
+    assert_pr_open_session(direction)
 
 
 def test_s119_14_product_intake_opens_the_goal_met_pull_request_with_the_origin_lines() -> None:
     goal = step(INTAKE.read_text(encoding="utf-8"), "3. For a goal of kind goal, give the outcome")
-    assert_origin_lines(goal)
+    assert_pr_open_session(goal)
 
 
 def test_s119_14_landing_opens_the_replacement_pull_request_with_its_own_origin_lines() -> None:
@@ -184,3 +171,29 @@ def test_2631_the_step_copies_only_well_formed_lines_and_says_what_it_writes_oth
     fallback = never[never.index("Otherwise copy nothing from the body") :]
     assert "`Shipmill-Session: none` with `Shipmill-Origin: hand` for a person's pull request" in fallback
     assert "with `Shipmill-Origin: unknown` for an agent's" in fallback
+
+
+# proves: S-171-33
+def test_s171_33_every_step_that_opens_a_pull_request_names_its_command() -> None:
+    commands = re.compile(r"`(?:shipmill |uvx shipmill==\S+ |\$CR )?(?:pr|spec|revert) open\b")
+    steps = (
+        (WATCH, "6. **The pull request.** In a new worktree"),
+        (WATCH, "4. **The pull request.** Write `docs/product.md`"),
+        (INTAKE, "3. For a goal of kind goal, give the outcome"),
+        (INTAKE, "**GOAL_OVERDUE:"),
+        (INTAKE, "**PROJECT_STOP_DUE:"),
+        (RESOLVE, "3. Open the pull request"),
+        (LANDING, "3. **You can't force-push:**"),
+        (SPEC_GATE, "4. **Open the spec PR"),
+        (CI_FAILURES, "- **Caused by the code:**"),
+        (CI_FAILURES, "3. **CULPRIT, or CANDIDATES"),
+        (NEEDS_DECISION, "2. Undoes what it can."),
+        (BRIEF, "- PR body:"),
+        (SKILLS / "github-issue-triage" / "references" / "design-gate.md", "**One decisions PR per pass.**"),
+    )
+    for path, start in steps:
+        found = step(path.read_text(encoding="utf-8"), start)
+        assert commands.search(found), (path.name, start)
+        assert "gh pr create" not in found and "open a pull request through `shipmill gh`" not in found
+    setup = folded(SKILLS / "shipmill-setup" / "SKILL.md")
+    assert "the prerequisite changes: `$CR pr open --title" in setup

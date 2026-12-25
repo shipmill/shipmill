@@ -8,7 +8,7 @@ import importlib
 import inspect
 import io
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -78,12 +78,15 @@ def item(
     return found | ({"pull_request": {}} if pull else {})
 
 
-def scratch(tree: Path, config: str, repo: str = REPO) -> None:
-    """A checkout of repo at tree, whose `origin/HEAD` holds config"""
+def scratch(tree: Path, config: str, repo: str = REPO, files: Mapping[str, str] | None = None) -> None:
+    """A checkout of repo at tree, whose `origin/HEAD` holds config and files"""
     git = Git(tree, "t", "t@example.com")
     tree.mkdir(exist_ok=True)
     git.run("init", "-q", "-b", "main")
     git.run("remote", "add", "origin", f"https://github.com/{repo}.git")
+    for name, text in (files or {}).items():
+        (tree / name).parent.mkdir(parents=True, exist_ok=True)
+        (tree / name).write_text(text, encoding="utf-8")
     landed(tree, config)
 
 
@@ -150,8 +153,8 @@ class World:
         """A world whose item 7 has these labels and comments; config is `origin/HEAD`'s, and the rest
         is `item`'s"""
         root = tmp_path / "demo"
-        config = kw.pop("config", CONFIG)
-        TEMPLATES.copy(root, ("write_world", config), lambda tree: scratch(tree, config))
+        config, files = kw.pop("config", CONFIG), kw.pop("files", {})
+        TEMPLATES.copy(root, ("write_world", config, *files.items()), lambda tree: scratch(tree, config, files=files))
         held = {str(NUMBER): {"issue": item(labels, **kw), "comments": list(comments)}}
         state = {"repo": REPO, "viewer": BOT, "items": held, "labels": list(REPO_LABELS)}
         return cls(root, guarded_home(tmp_path / "home"), Replay(state))
@@ -214,12 +217,15 @@ class World:
         """Break the write at this place, from 0; landed for one that went through all the same"""
         self.replay.state["fail"][str(write)] = {"stderr": stderr, "landed": landed}
 
-    def writer(self, top: Path, repo: str, command: str) -> Writer:
-        return Writer(top, repo, command, environ=self.environ, home=self.home, reach=self.reach, gh=self.replay.gh)
+    def writer(self, top: Path, repo: str, command: str, *, host: bool = False) -> Writer:
+        given: dict[str, Any] = {"environ": self.environ, "home": self.home, "reach": self.reach}
+        return Writer(top, repo, command, gh=self.replay.gh, host=host, **given)
 
-    def desk(self, root: Path, command: str, *, write: bool, repo: str | None = None) -> frame.Desk[ItemHub]:
+    def desk(
+        self, root: Path, command: str, *, write: bool, repo: str | None = None, host: bool = False
+    ) -> frame.Desk[ItemHub]:
         given: dict[str, Any] = {"environ": self.environ, "login": lambda: "amy", "writer": self.writer}
-        return frame.desk(root, command, write=write, repo=repo, **given)
+        return frame.desk(root, command, write=write, repo=repo, host=host, **given)
 
     def run(self, *argv: str, repo: Path | None = None, tty: bool = False, out: io.StringIO | None = None) -> Answered:
         """argv, its command's words first, through the runner"""
