@@ -1302,6 +1302,13 @@ def test_s109_7_the_records_are_read_only_for_prs_merged_in_the_window() -> None
     assert d.decisions == {}
 
 
+def test_3553_with_the_blocker_gate_off_no_issue_is_a_blocker() -> None:
+    gh = DecidedForge()
+    d = fetch(REPO, window(), frozenset(), "incident", None, run=gh)
+    assert d.blockers == []
+    assert [v["label"] for name, v in gh.calls if name == "LABELLED"] == ["incident"]
+
+
 # -- spec 119: merges by origin ----------------------------------------------------------------------
 
 SESSION = "8c1f0e2a-3b4d-4e5f-9a6b-7c8d9e0f1a2b"
