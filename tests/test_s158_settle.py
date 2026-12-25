@@ -1,42 +1,30 @@
-"""Spec 158, part 3: every operation's `Done` names the items it wrote on (`touched`), and the
-shared path, `operations.settle`, drops their rows from the item cache after the writes. The
-operations run through the CLI against a real item cache in the test checkout's state folder;
-gh is stood in for, so no test reaches the network"""
+"""Spec 158, part 3: every `operations.Done` names the items it wrote on (`touched`), and
+`operations.settle` alone drops their rows from the item cache; and `Gh`, the stand-in that the tests
+of `shipmill gh`'s own routes run"""
 
-import ast
 import dataclasses
 import datetime as dt
 import json
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
 
-from shipmill import cli, item_cache, operations
-from shipmill.agent_marker import marked
+from shipmill import item_cache, operations
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
-from shipmill.model import Change, ItemFacts, ItemRef, Kind, Known, Unread
+from shipmill.model import Change, ItemRef, Known, Unread
 
-from . import questions
 from . import writes as wt
-from .conftest import POLICY
-from .test_app import REPO, FakeSigner, key_file
-from .test_app_gh import WITH_APP, Host, checkout, default_branch, host
+from .test_app import REPO, FakeSigner
+from .test_app_gh import Host, host
 from .test_app_token import MintApi
-from .test_progress_wait import Item, shipmill
 
 __all__ = ["host"]  # the fixture, shared with test_app_gh
 
 BOT = "shipmill-demo[bot]"
 HOST_CONFIG = '[agents]\nprompt = "/t"\nidentity = "host"\n'
-QUESTION = questions.question(
-    "which way?", ("Take every recommendation: it lands", "Keep it open: nothing lands"), to="amy"
-)
-READ_AT = dt.datetime(2026, 12, 15, 9, 0, tzinfo=dt.UTC)
-CONTROL = ItemRef(REPO, 99)  # an item no operation here writes on: its row stays
-DECIDED = questions.decided("contract-change", dt.datetime(2026, 12, 2, 14, tzinfo=dt.UTC), "x", to="amy")
 
 
 def at(minute: int) -> str:
@@ -104,28 +92,6 @@ class Gh:
         ]
 
 
-def facts(ref: ItemRef) -> ItemFacts:
-    return ItemFacts(ref, Kind.ISSUE, title=f"issue {ref.number}", updated_at="2026-12-15T08:00:00Z")
-
-
-EARLIER = "an-earlier-reader"  # the login the seeded rows were extracted with, which no settle here opens with
-
-
-def seed(root: Path, refs: Iterable[ItemRef], login: str | None = EARLIER) -> Path:
-    """The checkout's item cache holding a row of each ref and of CONTROL, extracted with login;
-    its folder. Spec 158 section 11 (S-158-34): no write applies to a row of another login, so a
-    settle drops each touched one; test_s158_write_through.py covers the rows a write updates"""
-    folder = item_cache.state_folder(root)
-    assert folder is not None
-    cache = item_cache.Cache(folder, item_cache.NoReads(), login=lambda: login)
-    try:
-        for ref in (*refs, CONTROL):
-            assert cache.write(facts(ref), READ_AT)
-    finally:
-        cache.close()
-    return folder
-
-
 def cached(folder: Path, refs: Iterable[ItemRef]) -> set[ItemRef]:
     """Which of refs the cache in folder holds a row of"""
     cache = item_cache.Cache(folder, item_cache.NoReads())
@@ -147,97 +113,6 @@ def run(root: Path, host: Host, gh: Gh, args: Sequence[str]) -> int:
         gh_feed=lambda argv, env, fed: gh(argv, env)[0],
         login=lambda: "amy",
     )
-
-
-def plan_file(root: Path) -> str:
-    path = root.parent / "plan.md"
-    path.write_text("Fix the parser.\n", encoding="utf-8")
-    return str(path)
-
-
-def notify(root: Path) -> None:
-    """The default branch's config letting agents decide an interpretation and tell (S-150-8)"""
-    config = POLICY + HOST_CONFIG + '\n[decisions]\ninterpretation = "notify"\n'
-    default_branch(root, {".github/shipmill.toml": config})
-
-
-@dataclass(frozen=True)
-class Case:
-    """One registered operation, run for real: its args, gh's item, and what it touches"""
-
-    args: tuple[str, ...]
-    gh: Callable[[], Gh] = Gh
-    touched: tuple[int, ...] = (7,)
-    setup: Callable[[Path], None] = lambda root: None
-    app: bool = False  # run as the App, through spec 147's harness: gh an Item
-
-
-def _asked() -> tuple[tuple[str, str, str], ...]:
-    return ((BOT, "NONE", marked(QUESTION)),)
-
-
-ASK = ("--to", "amy", "--question", "keep it?", "--option", "Keep: x", "--option", "Drop: y", "--zone", "scope")
-BY = ("--by", "amy")
-# S-158-23: each operation cli.OPERATIONS registers, run so that it writes
-CASES: dict[str, Case] = {
-    "decision ask": Case(("decision", "ask", "7", *ASK)),
-    "decision decide": Case(
-        (
-            "decision",
-            "decide",
-            "7",
-            "--to",
-            "amy",
-            "--zone",
-            "interpretation",
-            "--text",
-            "rename",
-            "--why",
-            "clear",
-            "--not-taken",
-            "keep: nothing changes",
-        ),
-        setup=notify,
-    ),
-    "triage verdict": Case(("triage", "verdict", "7", "implement")),
-}
-
-
-# proves: S-158-23
-def test_s158_23_the_cases_cover_every_operation_the_cli_registers() -> None:
-    assert set(CASES) == cli.OPERATIONS
-
-
-# proves: S-158-23
-@pytest.mark.parametrize("operation", sorted(cli.OPERATIONS))
-def test_s158_23_each_operations_run_deletes_the_rows_of_the_items_it_touched(
-    tmp_path: Path, host: Host, capsys: pytest.CaptureFixture[str], operation: str
-) -> None:
-    case = CASES[operation]
-    root = checkout(tmp_path, WITH_APP if case.app else HOST_CONFIG)
-    case.setup(root)
-    touched = [ItemRef(REPO, n) for n in case.touched]
-    folder = seed(root, touched)
-    args = list(case.args)
-    if operation == "triage verdict":
-        args += ["--plan-file", plan_file(root)]
-    if case.app:
-        item = Item(items={(REPO, 5): (True, False), (REPO, 7): (True, False)})
-        code = shipmill(root, host, item, [*args, "--json"], key_file(tmp_path))
-    else:
-        code = run(root, host, case.gh(), [*args, "--json"])
-    assert code == 0, capsys.readouterr()
-    found = json.loads(capsys.readouterr().out)
-    assert (found["ok"], found["operation"]) == (True, operation)
-    assert cached(folder, [*touched, CONTROL]) == {CONTROL}
-
-
-# proves: S-158-23
-def test_s158_23_a_dry_run_touches_nothing_and_drops_no_row(tmp_path: Path, host: Host) -> None:
-    root = checkout(tmp_path, HOST_CONFIG)
-    folder = seed(root, [ItemRef(REPO, 7)])
-    assert run(root, host, Gh(), ["decision", "ask", "7", *ASK, "--dry-run", "--json"]) == 0
-    assert cached(folder, [ItemRef(REPO, 7), CONTROL]) == {ItemRef(REPO, 7), CONTROL}
 
 
 # -- S-158-23: Done.touched is required, and settle is the one path that drops a row --------
@@ -280,27 +155,3 @@ def test_s158_23_done_requires_touched_and_settle_forgets_exactly_those() -> Non
     assert operations.settle(dataclasses.replace(done, touched=()), source).touched == ()
     assert source.forgotten == [(ItemRef("o/r", 7), ItemRef("o/r", 8))]
     assert "touched" not in done.as_dict()
-
-
-# proves: S-158-23
-def test_s158_23_an_unregistered_operation_is_refused_by_the_shared_path(tmp_path: Path) -> None:
-    with pytest.raises(ReleaseError, match="no operation the CLI registers"):
-        cli._settled(tmp_path, "pool take", operations.Done("u", False, False, touched=()), lambda root, cache: None)
-
-
-OPERATION_MODULES = ("asking",)
-
-
-# proves: S-158-23
-@pytest.mark.parametrize("module", OPERATION_MODULES)
-def test_s158_23_no_operation_deletes_a_row_itself(module: str) -> None:
-    source = Path(__file__).resolve().parents[1] / "src" / "shipmill" / f"{module}.py"
-    tree = ast.parse(source.read_text(encoding="utf-8"))
-    imported = {
-        alias.name for node in ast.walk(tree) if isinstance(node, ast.Import | ast.ImportFrom) for alias in node.names
-    } | {node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and node.module}
-    assert not imported & {"item_cache", "shipmill.item_cache", "sqlite3"}
-    calls = {
-        node.func.attr for node in ast.walk(tree) if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
-    }
-    assert not calls & {"forget", "settle"}

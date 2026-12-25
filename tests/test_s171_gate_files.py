@@ -2,23 +2,18 @@
 `triage verdict` and `pr open` share read them, and a `Files:` folder named without its slash"""
 
 import shlex
-import subprocess
 from pathlib import Path
-from typing import cast
 
 import pytest
 
-from shipmill import UVX, asking
-from shipmill.cli import _AskingHub, _GhPath
+from shipmill import UVX
 from shipmill.domain.items.allowed_files import bare_folder, files_lines, unslashed
 from shipmill.domain.items.plan_section import unfenced
 from shipmill.domain.items.pull_plan import plan_problems, plan_serves
-from shipmill.operations import Code, Refused
 from shipmill.ops.gate_files import FILES_SHOWN, Outside
 
 from .test_allowed_files import gated, held, outside, verdict
 from .test_pr_gate import thread
-from .test_s150_ask_decide import Hub, codes, verdict_request
 
 PLAN = "## Plan\n\n- Serves: G-1\n- Files: `src/a.py`\n- Order: one step\n- Proof: a test"
 ASK = f"{UVX} decision ask 7 --to <maintainer> --zone scope"
@@ -51,39 +46,8 @@ def test_3335_a_bare_folder_is_an_allowed_path_the_file_sits_under(
     assert bare_folder(path, allowed) == folder
 
 
-@pytest.mark.parametrize("files", [("tests",), ("src/a.py", "src/shipmill")])
-def test_3203_s171_14_triage_verdict_refuses_a_folder_without_its_slash(files: tuple[str, ...]) -> None:
-    hub = Hub()
-    with pytest.raises(Refused) as refused:
-        asking.verdict(verdict_request(files=files), hub, lambda _line: None)
-    assert codes(refused) == [Code.FILES_UNREADABLE] and hub.writes == []
-    assert f"`{files[-1]}/`" in refused.value.refusals[0].message
-
-
-def test_2829_s171_14_a_folder_with_its_slash_and_a_file_are_written() -> None:
-    hub = Hub()
-    asking.verdict(verdict_request(files=("tests/", "docs/new.md", "Makefile")), hub, lambda _line: None)
-    [(_, _, body)] = hub.writes
-    assert files_lines(body) == (("tests/", "docs/new.md", "Makefile"), "")
+def test_2829_s171_14_a_folder_with_its_slash_and_a_file_pass() -> None:
     assert unslashed(("tests/", "Makefile"), lambda path: path == "tests") == ""
-
-
-def test_2829_s171_14_a_folder_is_read_on_the_default_branch(tmp_path: Path) -> None:
-    def git(*args: str) -> None:
-        subprocess.run(["git", "-C", str(tmp_path), *args], check=True, capture_output=True)
-
-    git("init", "-q")
-    git("remote", "add", "origin", "https://github.com/demo/app.git")
-    (tmp_path / "tests").mkdir()
-    (tmp_path / "tests" / "a.py").write_text("", encoding="utf-8")
-    git("add", ".")
-    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "one")
-    own = _AskingHub(tmp_path, "demo/app", cast(_GhPath, None))
-    assert not own.is_folder("tests")  # no default branch to read
-    git("update-ref", "refs/remotes/origin/HEAD", "HEAD")
-    assert own.is_folder("tests")
-    assert not own.is_folder("tests/a.py") and not own.is_folder("nowhere")
-    assert not _AskingHub(tmp_path, "demo/other", cast(_GhPath, None)).is_folder("tests")
 
 
 # --- the way through a held file (#3317) ---------------------------------------------------------------

@@ -8,7 +8,7 @@ under the pair (`Triage: **implement**. Serves: G-1.` and the rest) is for peopl
 it, and a verdict a person types by hand is prose that counts for nothing (spec 160 section 2).
 Whether the App or a trusted person wrote the text stays each reader's own check (D-16).
 
-The writers: `asking.verdict_body` (implement), `spec_open.verdict` (feature),
+The writers: `ops.triage_verdict.verdict_body` (implement), `spec_open.verdict` (feature),
 `pool.verdict_comment` (duplicate), and every other verdict a session posts with the pair
 `shipmill marker render verdict word=...` prints (the skills' templates).
 """

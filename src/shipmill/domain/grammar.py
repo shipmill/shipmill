@@ -228,6 +228,9 @@ SESSION_TRAILER = re.compile(r"shipmill-session:[ \t]*([A-Za-z0-9-]{1,64})", re.
 # A `Files:` line of a verdict (spec 085), and a path it or a plan names in backticks
 FILES_LINE = re.compile(r"^[ \t]*(?:[-*+][ \t]+)?Files:(?P<paths>.*)$")
 BACKTICKED = re.compile(r"`([^`]+)`")
+FILES_WORD = re.compile(r"^\s*(?:[-*+]\s+)?Files:", re.IGNORECASE)  # such a line of a plan, in any case
+# A CVE's or a GitHub advisory's id (D-104), whose three groups use GitHub's 32 letters and digits
+ADVISORY = re.compile(r"\b(?:CVE-\d{4}-\d{4,}|GHSA(?:-[23456789cfghjmpqrvwx]{4}){3})\b", re.IGNORECASE)
 # The merge gate's (spec 171 slice 5): the issue an agent's branch names, `<prefix>/<N>-<slug>` (D-91, #1943),
 # and a Dependabot alert written as #N, which GitHub reads as the issue of that number (#1321), alone or in
 # a list: `Dependabot alerts #N, #M and #K`
@@ -256,6 +259,7 @@ STANDS_IN_REF = re.compile(
 # and a proposal body's fences, its `## ` sections, its `- #N` lines and its Shown failing lines
 OPTION = re.compile(r"^\s*([1-9][0-9]*)\.\s+(.+)$")
 RECOMMENDED = " (recommended)"
+OPTION_NAMED = re.compile(r"\boptions?[ \t]+#?[1-9][0-9]*\b", re.IGNORECASE)  # an option by its number (#3309)
 CITED = re.compile(r"(?<![\w-])([DINQ]-[1-9][0-9]*)(?![\w-])")
 TITLE_NOISE = re.compile(r"[\W_]+")
 BODY_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")

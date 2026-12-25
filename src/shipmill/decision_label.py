@@ -17,9 +17,8 @@ one asked after the App, not after the one `relayed` would find (#1340).
 #1484: on a pull request the label goes on only under a question naming its current head.
 
 Spec 150: the question itself, its needs-decision marker with its zone (D-130) and head, and an
-allowing verdict's `Files:` line (D-177) are `asking.py`'s to compose and check; `shipmill gh`
-writes none of them by hand. `known_zones` and `question_zone` stay here, read by the operations
-and spec 117.
+allowing verdict's `Files:` line (D-177) are `ops.decision_ask`'s and `ops.triage_verdict`'s to
+compose and check; `shipmill gh` writes none of them by hand.
 """
 
 import json
@@ -31,7 +30,6 @@ from shipmill import cli_command, item_rules, question_family
 from shipmill.app_gh import DECISION_LABEL, GhCapture, LabelEdit
 from shipmill.domain.grammar import SHA
 from shipmill.errors import ReleaseError
-from shipmill.policy.decide import ReleaseZone, zones
 from shipmill.state import triage
 
 # a comment taking a question back opens with the withdrawn pair (D-182, spec 160)
@@ -279,24 +277,3 @@ def head_refusal(question: str, head: str, edit: LabelEdit, repo: str) -> str | 
         f"again with `{cli_command()} decision ask {edit.number} ...`, which names {head} in its needs-decision "
         "marker's `head` key and adds the label (spec 150)"
     )
-
-
-# -- #1922, D-130, spec 117: the zone a needs-decision question names --------------------------------
-
-
-def known_zones() -> frozenset[str]:
-    """Every zone id a question may name: spec 030's zones, read from decisions.py's table,
-    and the release side's zones and agent stages (spec 040)"""
-    return frozenset(zone.value for zone in zones()) | frozenset(zone.value for zone in ReleaseZone)
-
-
-def question_zone(comments: list[Comment], bot_login: str | None, known: frozenset[str]) -> str | None:
-    """Spec 117 (S-117-5): the zone an item's open question names: the needs-decision marker's
-    zone of its newest needs-decision question by the App or an OWNER, MEMBER, or COLLABORATOR,
-    found as the label's guard finds it (`_asked`), when it is a known zone id. None with no such
-    question, no zone, or an unknown id; bot_login None: no App, a person's question"""
-    asked = item_rules.question(comments, None) if bot_login is None else _asked(comments, bot_login)
-    if asked is None:
-        return None
-    zone = question_family.zone(comments[asked].body)
-    return zone if zone in known else None

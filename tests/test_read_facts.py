@@ -1,6 +1,5 @@
-"""Spec 131: the four moves write no state label, and print no state line (D-192); spec 117's
-zone is the newest trusted question's. S-131-7 and S-131-8 (`queue`, `status --summary` and
-`status --item --json`) are dropped in #3048, see D-205"""
+"""Spec 131: the four moves write no state label, and print no state line (D-192). S-131-7 and S-131-8
+(`queue`, `status --summary` and `status --item --json`) are dropped in #3048, see D-205"""
 
 from collections.abc import Sequence
 from pathlib import Path
@@ -8,13 +7,9 @@ from typing import Any
 
 import pytest
 
-from shipmill import question_family
-from shipmill.agent_marker import marked
-from shipmill.decision_label import Comment, known_zones, question_zone
-
 from . import questions
 from .test_plans import POSTED as PLAN
-from .write_world import CONFIG, World, comment
+from .write_world import BOT, CONFIG, World, comment
 
 BASE = '[agents]\nprompt = "/t"\nidentity = "host"\n'
 KEYS = {"unset": "", "false": "state_labels = false\n", "true": "state_labels = true\n"}
@@ -24,15 +19,6 @@ GOALS = (
     "## Non-goals\n\n- N-1: Vans\n\n## Quality bar\n\n- Q-1: Tests pass\n"
 )
 STATE_PREFIXES = ("holder:", "step:", "zone:")
-BOT = "shipmill-demo[bot]"
-
-
-def asked(zone: str | None, author: str = "amy", association: str = "OWNER") -> Comment:
-    """A question as `shipmill decision ask` posts it, naming zone in its needs-decision marker"""
-    keys = {"to": "amy"} | ({} if zone is None else {"zone": zone})
-    return Comment(
-        author, association, marked(f"{question_family.pair('needs-decision', **keys)}\nDecision needed: which?")
-    )
 
 
 def no_label_command(calls: Sequence[Sequence[str]]) -> bool:
@@ -72,20 +58,3 @@ def test_s131_6_a_move_prints_no_state_line_and_runs_no_label_command(
         return
     assert (done.code, done.out.count("\n")) == (0, 1) and done.out.startswith("https://")
     assert no_label_command(world.replay.state["calls"])
-
-
-def test_s117_5_the_zone_is_the_newest_trusted_questions() -> None:
-    known = known_zones()
-    assert question_zone([asked("scope")], BOT, known) == "scope"
-    assert question_zone([asked("scope", BOT, "NONE")], BOT, known) == "scope"  # the App's own
-    assert question_zone([asked("scope"), asked("security")], BOT, known) == "security"  # the newest
-    assert question_zone([asked("scope")], None, known) == "scope"  # no App: a person's question
-    # no such question, no zone line, or an unknown id: none
-    assert question_zone([asked("scope", "mallory", "NONE")], BOT, known) is None
-    assert question_zone([Comment("amy", "OWNER", "just a comment")], BOT, known) is None
-    assert question_zone([asked(None)], BOT, known) is None
-    assert question_zone([asked("no-such-zone")], BOT, known) is None
-    # spec 160: the legacy zone line is no marker, so it names no zone
-    legacy = marked("<!-- shipmill:needs-decision -->\n<!-- shipmill:zone scope -->\nDecision needed: which?")
-    assert question_zone([Comment("amy", "OWNER", legacy)], BOT, known) is None
-    assert question_zone([], BOT, known) is None

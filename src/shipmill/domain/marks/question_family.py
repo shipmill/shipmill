@@ -10,8 +10,8 @@ malformed line is no marker, and a text whose first opening pair is malformed is
 family. Whether the App or a trusted person wrote the text stays each reader's own check, as it
 is today.
 
-The writers render the same kinds through `codec.render`: `asking.ask_body`,
-`asking.decided_body`, `asking.verdict_body`, `decision_label`'s withdrawn comment,
+The writers render the same kinds through `codec.render`: `ops.decision_ask.ask_body`,
+`ops.decision_decide.decided_body`, `ops.triage_verdict.verdict_body`, `decision_label`'s withdrawn comment,
 `answer.compose`, `decision_veto.compose`, `moves`' relays and `decision_note.compose`.
 """
 

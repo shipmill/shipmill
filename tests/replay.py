@@ -98,6 +98,12 @@ class Replay:
             return self._api(
                 ["api", "-X", "PATCH", route, *(w for f in fields.items() for w in ("-f", "=".join(f)))], None
             )
+        if words[:4] == ["issue", "create", "-R", self.state["repo"]]:  # a release before 0.411.0 files so
+            flags = list(zip(words[4::2], words[5::2], strict=True))
+            named = [value for flag, value in flags if flag == "--label"]
+            filed = {"title": dict(flags)["--title"], "body": dict(flags)["--body"], "labels": named}
+            code, out, err = self._api(["api", f"repos/{self.state['repo']}/issues", "--input", "-"], json.dumps(filed))
+            return code, json.loads(out)["html_url"] + "\n" if code == 0 else "", err
         if words[:2] == ["label", "create"]:
             return self._write("LABEL", words[2], {}, lambda: self.state["labels"].append(words[2]), "")
         if words[:2] == ["pr", "create"]:

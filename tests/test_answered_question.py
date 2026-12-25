@@ -8,7 +8,6 @@ from typing import Any
 
 import pytest
 
-from shipmill.asking import Row, repeat_of
 from shipmill.domain.items import answers
 from shipmill.domain.marks import question_family
 from shipmill.domain.measures import thread_answers
@@ -175,44 +174,6 @@ def test_2737_repeats_compares_zone_and_asks(newer: str, older: str, same: bool)
 
 
 # decision answer reads the open question from the comments, with or without the label (#2737)
-
-
-# `decision ask` posts no question that asks again what the maintainer answered at the same head
-# (#2737); spec 150 moved the rule from shipmill gh into the operation, `asking.repeat_of`
-
-GH_BOT = "demo-agent[bot]"
-GH_QUESTION = zoned(asks=(ASK,))
-GH_RELAY = questions.relay(question_id="1")
-URL = "https://github.com/romamo/demo/pull/41#issuecomment-"
-
-
-def thread_of(*rows: tuple[str, str, str]) -> list[Row]:
-    return [Row(login, association, body, f"{URL}{n + 1}") for n, (login, association, body) in enumerate(rows)]
-
-
-def answered_thread(*more: tuple[str, str, str]) -> list[Row]:
-    return thread_of((GH_BOT, "NONE", GH_QUESTION), (GH_BOT, "NONE", GH_RELAY), *more)
-
-
-@pytest.mark.parametrize("repeat", [zoned(), zoned(asks=(ASK,))], ids=["2734: no ask named", "the same ask"])
-def test_2737_decision_ask_refuses_a_repeat_of_an_answered_question(repeat: str) -> None:
-    assert repeat_of(repeat, answered_thread(), GH_BOT) == f"{URL}1"
-
-
-@pytest.mark.parametrize(
-    ("repeat", "thread"),
-    [
-        (zoned(head="b" * 40), answered_thread()),  # another head: the gate judges whether the answer covers it
-        (zoned("security"), answered_thread()),  # another zone
-        (zoned(asks=(ASK, "security: x")), answered_thread()),  # a new ask
-        (zoned(), thread_of((GH_BOT, "NONE", GH_QUESTION))),  # the earlier question has no answer
-        (zoned(), thread_of((GH_BOT, "NONE", GH_QUESTION), ("romamo", "OWNER", "2"))),  # another option
-        (zoned(), answered_thread((GH_BOT, "NONE", WITHDRAWN))),  # nothing stands: the answered one withdrawn
-    ],
-    ids=["another head", "another zone", "a new ask", "unanswered", "another option", "withdrawn"],
-)
-def test_2737_decision_ask_posts_a_question_the_gate_may_still_need(repeat: str, thread: list[Row]) -> None:
-    assert repeat_of(repeat, thread, GH_BOT) is None
 
 
 def test_3038_f9_without_the_app_an_outsiders_pasted_question_stands_for_no_earlier_ask() -> None:

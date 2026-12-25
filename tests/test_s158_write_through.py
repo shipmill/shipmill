@@ -22,12 +22,10 @@ from shipmill.item_cache import Cache
 from shipmill.model import ItemFacts, ItemRef, Kind, Known, Unread
 
 from . import items, questions, threads
-from . import test_s158_settle as settle
 from . import test_s158_triage_facts as nodes
 from . import test_s160_pr_depends as pr_depends
 from . import writes as wt
 from .test_app import REPO as APP_REPO
-from .test_app_gh import Host, checkout
 from .test_progress_wait import as_app as as_app  # noqa: F401  (the fixture)
 from .test_progress_wait import host as host  # noqa: F401  (the fixture)
 from .test_triage_state import forward, open_issue
@@ -620,44 +618,6 @@ def test_s158_33_an_operate_hold_issue_shows_on_the_next_read(tmp_path: Path) ->
         cache.close()
     assert isinstance(found, Known) and "shipmill-hold" in found.facts.labels
     assert reads.asked == [] and reads.listed == [] and set(listing.items) == {7, 51}
-
-
-# proves: S-158-33
-@pytest.mark.parametrize(
-    ("operation", "shows"),
-    [
-        ("decision ask", "needs-decision"),
-    ],
-)
-def test_s158_33_an_operations_write_shows_on_the_next_read_with_no_read_of_github(
-    tmp_path: Path, host: Host, capsys: pytest.CaptureFixture[str], operation: str, shows: str
-) -> None:
-    case = settle.CASES[operation]
-    root = checkout(tmp_path, settle.HOST_CONFIG)  # no App: the settle opens the cache with no login
-    case.setup(root)
-    folder = item_cache.state_folder(root)
-    assert folder is not None
-    reads = NoReads()
-    reads.listings[APP_REPO] = item_list.Listing({n: entry(n) for n in (7, 8)})
-    warmed = Cache(folder, reads, lambda: READ_AT)
-    try:
-        warmed.refresh(APP_REPO)
-    finally:
-        warmed.close()
-    settle.seed(root, [ItemRef(APP_REPO, 7), ItemRef(APP_REPO, 8)], login=None)
-    gh = case.gh()
-    assert settle.run(root, host, gh, [*case.args, "--json"]) == 0, capsys.readouterr()
-    capsys.readouterr()
-    writes = gh.writes()
-    assert writes and writes == list(range(writes[0], len(gh.calls)))  # nothing is read after them
-    cache = Cache(folder, NoReads(), lambda: LATER)
-    try:
-        found = cache.read([ItemRef(APP_REPO, 7)], max_age=DAY, list_age=dt.timedelta(days=365))[ItemRef(APP_REPO, 7)]
-    finally:
-        cache.close()
-    assert isinstance(found, Known)
-    facts = found.facts
-    assert shows in facts.labels and facts.comments[-1].agent
 
 
 def comment(id: int, minute: int) -> model.Commented:

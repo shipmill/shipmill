@@ -1,5 +1,5 @@
 """The needs-decision family's comments as shipmill writes them, for tests: each body comes from the
-writer that posts it (`asking.ask_body`, `asking.decided_body`, `ops.decision_answer`,
+writer that posts it (`ops.decision_ask`, `ops.decision_decide`, `ops.decision_answer`,
 `ops.decision_note`), marked as `shipmill gh` marks it, so a test's fixture follows when a
 writer's format changes (spec 160, #2960). A test that checks a format itself keeps its own text"""
 
@@ -7,16 +7,18 @@ import datetime as dt
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from shipmill import asking
 from shipmill.agent_marker import marked
 from shipmill.decision_label import WITHDRAWN
 from shipmill.domain.author import Association, Author
 from shipmill.domain.items import item_text
+from shipmill.domain.items.head_hub import HeadChecks, PullHead
 from shipmill.domain.items.thread import Post, Thread
 from shipmill.domain.marks import question_family
 from shipmill.model import Commented, CommentEdited, ItemRef, Kind, Labelled, Labels
 from shipmill.ops.decision_answer import Answer, Basis
 from shipmill.ops.decision_answer import answer as answer_question
+from shipmill.ops.decision_ask import Ask, RelayRefused, ask_body
+from shipmill.ops.decision_decide import decided_body
 from shipmill.ops.decision_note import note_body
 from shipmill.ops.relay import AGENT, Relay
 
@@ -39,26 +41,24 @@ def question(
     green: int = 1,
     asked_for: Sequence[str] = (),
     details: str = "",
-    refused: asking.RelayRefused | None = None,
+    refused: RelayRefused | None = None,
 ) -> str:
     """A needs-decision question as `shipmill decision ask` writes it: on a pull request at head
     (with its `CI on` line, its marker naming the head) when head is given, else on an issue"""
-    request = asking.AskRequest(
-        NUMBER,
-        to,
-        text,
-        tuple(options),
-        recommended,
-        zone,
-        tuple(asked_for),
-        details,
+    given = Ask(
+        to=to,
+        number=NUMBER,
+        question=text,
+        options=tuple(options),
+        recommended=recommended,
+        zone=zone,
+        asked_for=tuple(asked_for),
+        details=details,
         recheck=recheck,
         relay_refused=refused,
     )
-    facts = None
-    if head is not None:
-        facts = asking.Facts(NUMBER, Kind.PULL, True, "", head, asking.Checks(green, 0, 0))
-    return marked(asking.ask_body(request, facts, agents=zone is not None))
+    pull = None if head is None else PullHead(head, HeadChecks(passed=green))
+    return marked(ask_body(given, pull, zoned=zone is not None))
 
 
 def decided(
@@ -72,7 +72,7 @@ def decided(
     head: str | None = None,
 ) -> str:
     """A decided comment as `shipmill decision decide` writes it (spec 030's notify level)"""
-    return marked(asking.decided_body(zone, until, to, text, why, not_taken, head))
+    return marked(decided_body(zone, until, to, text, why, not_taken, head))
 
 
 def withdrawn(text: str = "The ask moved to another pull request") -> str:

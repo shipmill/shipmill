@@ -4,7 +4,7 @@ prints a session's pair, and `shipmill gh` refuses a text holding a malformed pa
 
 import pytest
 
-from shipmill import asking, item_rules, marker_text, spec_open
+from shipmill import item_rules, marker_text, spec_open
 from shipmill import verdicts as verdict_marks
 from shipmill.agent_marker import marked
 from shipmill.app_gh import hold_malformed_markers, hold_record_by_operation
@@ -13,6 +13,7 @@ from shipmill.domain.items import triage_text
 from shipmill.domain.items.allowed_files import ALLOWING, allowing_line, files_lines
 from shipmill.model import GoalRef, ItemRef, Marker
 from shipmill.operations import Code, Refused
+from shipmill.ops.triage_verdict import Verdict, Word, verdict_body
 
 from . import threads, verdicts
 from .moved_commands import pair_printed
@@ -44,8 +45,8 @@ def issue(*bodies: str, association: str = "OWNER", labels: tuple[str, ...] = ()
 
 
 def test_s160_7_each_verdict_command_opens_its_comment_with_the_verdict_pair() -> None:
-    request = asking.VerdictRequest(7, asking.Verdict.IMPLEMENT, "The plan:\n\n- a", ("src/a.py",), serves=("G-2",))
-    implement = asking.verdict_body(request, REPO)
+    given = Verdict(number=7, word=Word.IMPLEMENT, plan="The plan:\n\n- a", files=("src/a.py",), serves=("G-2",))
+    implement = verdict_body(given, REPO)
     assert implement.splitlines()[:2] == verdicts.pair("implement", serves=("G-2",)).splitlines()
     assert read(marked(implement)).serves == (GoalRef.parse("G-2"),)
     spec = spec_open.Spec("A thing", "draft", ("G-1",))
@@ -227,9 +228,7 @@ def test_s150_12_an_implement_pair_by_hand_is_refused_as_any_implement_verdict(p
         hold_record_by_operation(comment(body), False)
     assert refused.value.refusals[0].code is Code.VERDICT_BY_OPERATION
     hold_record_by_operation(comment(f"{verdicts.pair('feature')}\nTriage: **feature**."), False)
-    hold_record_by_operation(
-        comment(asking.verdict_body(asking.VerdictRequest(7, asking.Verdict.IMPLEMENT, "p"), REPO)), True
-    )
+    hold_record_by_operation(comment(verdict_body(Verdict(number=7, word=Word.IMPLEMENT, plan="p"), REPO)), True)
 
 
 def test_s160_7_shipmill_gh_checks_a_created_issue_body_too() -> None:

@@ -24,8 +24,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from shipmill import cli_command
-from shipmill.app_gh import ADVISORY
-from shipmill.asking import decided_body
+from shipmill.domain.grammar import ADVISORY
 from shipmill.domain.items import item_rules, pool_held
 from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.label import HOLD, Labels
@@ -63,6 +62,7 @@ from shipmill.forge import item_list
 from shipmill.forge.item_list import GraphQL
 from shipmill.forge.pool_reads import Meter, read_full, read_record, self_found_facts
 from shipmill.operations import Code, Next, Refusal, collect, failure, refuse
+from shipmill.ops.decision_decide import decided_body
 from shipmill.policy import role_table
 from shipmill.policy.agents import MAINTAINER
 from shipmill.policy.autonomy import Autonomy, AutonomyPolicy, Hold, Stage, StageKind

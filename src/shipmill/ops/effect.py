@@ -30,10 +30,10 @@ class Effect[R: Result]:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Recorded(Result):
     """The result of every operation whose one text is a comment: the comment's URL, None on a dry
-    run, and on a dry run the lines it would write. `already` is true when an earlier run had posted
-    the comment, so this one posted nothing"""
+    run, and on a dry run the lines it would write. `item` is None where a dry run would file it.
+    `already` is true when an earlier run had posted the comment, so this one posted nothing"""
 
-    item: ItemRef
+    item: ItemRef | None
     comment: str | None
     dry_run: bool = False
     label_removed: bool = False

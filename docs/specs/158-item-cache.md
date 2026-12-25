@@ -426,10 +426,9 @@ Adds: `model.Change`, `model.Commented`, `model.CommentEdited`, `model.Labelled`
   `shipmill gh`'s path, and `GitHub.comment_issue`, `create_issue`, `close_issue` and
   `remove_label` shell out to `gh issue ...` too, so each gets a URL at most. The build moves
   every write a change is built from to a REST call through `gh api` that reads GitHub's JSON
-  answer to it, with no second request: the hubs of the operations `cli.OPERATIONS` registers
-  (`progress`'s `--status` route included, which finds the status comment and creates or edits
-  it) through `shipmill gh`'s path, which vets an `api` write as it vets `issue comment`
-  (`app_gh._marked_api`), and those `GitHub` writes through `GitHub`'s own `_gh`. A `shipmill gh` route a session runs by hand still runs
+  answer to it, with no second request: the hubs of the operations the commands run on the write
+  frame (`commands.frame`; `progress` included, which finds the status comment and creates or
+  edits it) through `forge.writer.Writer`, which vets each text it sends (`Writer.sent`), and those `GitHub` writes through `GitHub`'s own `_gh`. A `shipmill gh` route a session runs by hand still runs
   `gh`, whose output is a URL at most, so its changes hold what its arguments and that URL give
   (labels added or removed, the number of an item it created, a close), and a fact they lack (a
   comment's `created_at`, a close's `closed_at`) makes the change apply to no row
@@ -465,7 +464,8 @@ Adds: `model.Change`, `model.Commented`, `model.CommentEdited`, `model.Labelled`
   its writes). A change the table doesn't name (a body edit through `shipmill gh issue edit`, an
   assignee, a milestone) drops the row. A `gh api` write a session runs by hand names no change.
   A cache opened read-only, or none, applies nothing and the write's result is unchanged (#2934)
-- **Who writes through.** Every operation the CLI registers (`cli.OPERATIONS`), the gate's
+- **Who writes through.** Every operation a command runs on the write frame
+  (`commands.frame.Desk.carry`), the gate's
   in-process calls of them, every `GitHub` write that files or closes an issue (`operate`'s
   `shipmill-hold` issues, `propose`, `upgrades`, `permission_notice`), and these `shipmill gh`
   routes: `issue comment`, `issue create`, `issue close`, `issue reopen`, `issue edit` with
@@ -481,7 +481,7 @@ Adds: `model.Change`, `model.Commented`, `model.CommentEdited`, `model.Labelled`
   `item_cache.Cache.keep(repo, listing, started, login)`: in one transaction it deletes the rows
   the listing shows stale (S-158-3, S-158-9, S-158-27, S-158-29), keeps the listing in the
   `answers` table and writes `listed_at` at the read's start. The tick opens the cache of the
-  state folder of the checkout it runs in, as `cli._settled` does, with the bot login its own
+  state folder of the checkout it runs in, as `store.follow.follow` does, with the bot login its own
   reads use, and records `started` before it calls `listing()`. `keep` keeps the listing only
   when `login` is the cache's own login (D-210), since `item_list.read` picks text-wait blockers
   by it, and only when `started` is no older than the repo's newest tombstone (a write-through

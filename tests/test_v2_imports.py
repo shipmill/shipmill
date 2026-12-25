@@ -426,6 +426,8 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
             "shipmill.ops.effect",
             "shipmill.ops.relay",
             "shipmill.ops.decision_answer",
+            "shipmill.ops.decision_ask",
+            "shipmill.ops.decision_decide",
             "shipmill.ops.decision_note",
             "shipmill.ops.decision_veto",
             "shipmill.ops.moves",

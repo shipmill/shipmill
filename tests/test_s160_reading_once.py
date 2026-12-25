@@ -10,7 +10,6 @@ from pathlib import Path
 import pytest
 
 from shipmill import UVX, marker_text
-from shipmill.asking import Verdict, VerdictRequest, verdict_body
 from shipmill.domain.items import readings
 from shipmill.domain.items.texts import ItemTexts
 from shipmill.errors import ReleaseError
@@ -36,6 +35,7 @@ from shipmill.model import (
 )
 from shipmill.operations import Code, Refused
 from shipmill.ops import readings as op
+from shipmill.ops.triage_verdict import Verdict, Word, verdict_body
 
 from . import writes as wt
 
@@ -485,8 +485,9 @@ def test_s160_17_read_once_shows_a_verdict_pair_the_codec_reads_as_written() -> 
 
 
 def test_s160_17_an_implement_verdict_carries_the_verdict_marker_beside_its_triage_text() -> None:
-    request = VerdictRequest(5, Verdict.IMPLEMENT, "- Serves: G-2\n- Order: test first", serves=("G-2", "G-3"))
-    body = verdict_body(request, REPO) + agent_pair()
+    plan = "- Serves: G-2\n- Order: test first"
+    given = Verdict(number=5, word=Word.IMPLEMENT, plan=plan, serves=("G-2", "G-3"))
+    body = verdict_body(given, REPO) + agent_pair()
     assert body.splitlines()[2] == "Triage: **implement**. Serves: G-2, G-3."  # under the verdict pair
     found = [m for m in marker_text.parse(body, APP_AUTHOR, T0, REPO, app=APP) if isinstance(m, Marker)]
     verdict = next(m for m in found if m.kind == "verdict")

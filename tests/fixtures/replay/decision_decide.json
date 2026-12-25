@@ -1,0 +1,435 @@
+{
+ "note": "Items made up for the test, in no real repo; only the release's answers are recorded, on 2026-12-25, with no read of GitHub",
+ "version": "0.410.0",
+ "config": "name = \"demo\"\nmode = \"release\"\nbranch = \"main\"\nversion_files = \"pyproject\"\n\n[changelog]\nstyle = \"keep-a-changelog\"\n\n[bump]\nfrom = \"headings\"\nmajor = [\"Breaking\"]\nminor = [\"Added\", \"Changed\"]\npatch = [\"Fixed\"]\n\n[lanes.dev]\nquiet_minutes = 30\n\n[lanes.rc]\nschedule = [\"daily 07:00 UTC\"]\ngithub_release = true\n\n[lanes.stable]\npromote_from = \"rc\"\nschedule = [\"Mon 07:00 UTC\"]\ngithub_release = true\ndispatch = [\"publish.yml\"]\n\n[lanes.hotfix]\ngithub_release = true\n\n[[version_lines]]\nfile = \"README.md\"\npattern = 'demo \\S+$'\nreplace = \"demo {version}\"\n\n[agents]\nprompt = \"/t\"\nidentity = \"host\"\n\n[agents.roles]\nmaintainer = [\"amy\"]\n\n[decisions]\ninterpretation = \"notify\"\naccepted-spec = \"notify\"\n",
+ "recording": {
+  "repo": "romamo/demo",
+  "viewer": "shipmill-demo[bot]",
+  "labels": [
+   "project",
+   "focus",
+   "held",
+   "planned",
+   "needs-decision",
+   "decided"
+  ],
+  "items": {
+   "7": {
+    "issue": {
+     "number": 7,
+     "state": "open",
+     "title": "Which way?",
+     "body": "",
+     "labels": [],
+     "user": {
+      "login": "shipmill-demo[bot]",
+      "type": "Bot"
+     },
+     "author_association": "NONE",
+     "created_at": "2026-12-20T10:00:00Z",
+     "html_url": "https://github.com/romamo/demo/issues/7"
+    },
+    "comments": []
+   },
+   "8": {
+    "issue": {
+     "number": 8,
+     "state": "open",
+     "title": "Which way?",
+     "body": "",
+     "labels": [],
+     "user": {
+      "login": "shipmill-demo[bot]",
+      "type": "Bot"
+     },
+     "author_association": "NONE",
+     "created_at": "2026-12-20T10:00:00Z",
+     "html_url": "https://github.com/romamo/demo/pull/8",
+     "pull_request": {}
+    },
+    "comments": []
+   }
+  },
+  "reads": {
+   "pr view 8 -R romamo/demo --json headRefOid,statusCheckRollup": "{\"headRefOid\": \"4b1f4b1f4b1f4b1f4b1f4b1f4b1f4b1f4b1f4b1f\", \"statusCheckRollup\": [{\"__typename\": \"CheckRun\", \"name\": \"lint\", \"workflowName\": \"ci\", \"status\": \"COMPLETED\", \"conclusion\": \"SUCCESS\", \"startedAt\": \"2026-12-20T10:00:00Z\", \"completedAt\": \"2026-12-20T10:00:30Z\"}]}"
+  }
+ },
+ "runs": [
+  {
+   "name": "decide",
+   "args": [
+    "decision",
+    "decide",
+    "7",
+    "--to",
+    "amy",
+    "--zone",
+    "interpretation",
+    "--text",
+    "the parser reads `--old` as `--new`",
+    "--why",
+    "S-012-3 names both",
+    "--not-taken",
+    "refuse `--old`, which breaks two scripts"
+   ],
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "decision decide",
+    "item": "romamo/demo#7",
+    "result": {
+     "comment": "https://github.com/romamo/demo/issues/7#issuecomment-9000000000",
+     "dry_run": false,
+     "label_removed": false,
+     "label_added": true,
+     "until": "2026-12-26T09:35:47Z",
+     "head": null
+    }
+   },
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/7/comments",
+     "body": {
+      "body": "Decided in zone interpretation, open to a veto until 2026-12-26 09:35.\n<!-- shipmill:decided zone=interpretation until=2026-12-26T09:35:47Z -->\n@amy Decided without waiting: the parser reads `--old` as `--new`\n\nWhy: S-012-3 names both\nNot taken: refuse `--old`, which breaks two scripts\n\nReply with a comment starting with `veto` before 2026-12-26 09:35 UTC to reverse it, adding what you want instead if you like. A later veto still counts and gets a follow-up.\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    },
+    {
+     "method": "EDIT",
+     "target": "issue 7",
+     "body": {
+      "--add-label": "decided"
+     }
+    }
+   ]
+  },
+  {
+   "name": "twice",
+   "args": [
+    "decision",
+    "decide",
+    "7",
+    "--to",
+    "amy",
+    "--zone",
+    "interpretation",
+    "--text",
+    "the parser reads `--old` as `--new`",
+    "--why",
+    "S-012-3 names both",
+    "--not-taken",
+    "refuse `--old`, which breaks two scripts"
+   ],
+   "then": true,
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "decision decide",
+    "item": "romamo/demo#7",
+    "result": {
+     "comment": "https://github.com/romamo/demo/issues/7#issuecomment-9000000001",
+     "dry_run": false,
+     "label_removed": false,
+     "label_added": true,
+     "until": "2026-12-26T09:35:51Z",
+     "head": null
+    }
+   },
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/7/comments",
+     "body": {
+      "body": "Decided in zone interpretation, open to a veto until 2026-12-26 09:35.\n<!-- shipmill:decided zone=interpretation until=2026-12-26T09:35:51Z -->\n@amy Decided without waiting: the parser reads `--old` as `--new`\n\nWhy: S-012-3 names both\nNot taken: refuse `--old`, which breaks two scripts\n\nReply with a comment starting with `veto` before 2026-12-26 09:35 UTC to reverse it, adding what you want instead if you like. A later veto still counts and gets a follow-up.\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    },
+    {
+     "method": "EDIT",
+     "target": "issue 7",
+     "body": {
+      "--add-label": "decided"
+     }
+    }
+   ]
+  },
+  {
+   "name": "an accepted spec on a pull request",
+   "args": [
+    "decision",
+    "decide",
+    "8",
+    "--to",
+    "amy",
+    "--zone",
+    "accepted-spec",
+    "--text",
+    "the parser reads `--old` as `--new`",
+    "--why",
+    "S-012-3 names both",
+    "--not-taken",
+    "refuse `--old`, which breaks two scripts"
+   ],
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "decision decide",
+    "item": "romamo/demo#8",
+    "result": {
+     "comment": "https://github.com/romamo/demo/issues/8#issuecomment-9000000000",
+     "dry_run": false,
+     "label_removed": false,
+     "label_added": true,
+     "until": "2026-12-26T09:35:55Z",
+     "head": "4b1f4b1f4b1f4b1f4b1f4b1f4b1f4b1f4b1f4b1f"
+    }
+   },
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/8/comments",
+     "body": {
+      "body": "Decided in zone accepted-spec at 4b1f4b1f4b1f4b1f4b1f4b1f4b1f4b1f4b1f4b1f, open to a veto until 2026-12-26 09:35.\n<!-- shipmill:decided zone=accepted-spec until=2026-12-26T09:35:55Z head=4b1f4b1f4b1f4b1f4b1f4b1f4b1f4b1f4b1f4b1f -->\n@amy Decided without waiting: the parser reads `--old` as `--new`\n\nWhy: S-012-3 names both\nNot taken: refuse `--old`, which breaks two scripts\n\nReply with a comment starting with `veto` before 2026-12-26 09:35 UTC to reverse it, adding what you want instead if you like. A later veto still counts and gets a follow-up.\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    },
+    {
+     "method": "EDIT",
+     "target": "pr 8",
+     "body": {
+      "--add-label": "decided"
+     }
+    }
+   ]
+  },
+  {
+   "name": "dry run",
+   "args": [
+    "decision",
+    "decide",
+    "7",
+    "--to",
+    "amy",
+    "--zone",
+    "interpretation",
+    "--text",
+    "the parser reads `--old` as `--new`",
+    "--why",
+    "S-012-3 names both",
+    "--not-taken",
+    "refuse `--old`, which breaks two scripts",
+    "--dry-run"
+   ],
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "decision decide",
+    "item": "romamo/demo#7",
+    "result": {
+     "comment": null,
+     "dry_run": true,
+     "label_removed": false,
+     "label_added": false,
+     "until": "2026-12-26T09:35:58Z",
+     "head": null,
+     "lines": [
+      "Decided in zone interpretation, open to a veto until 2026-12-26 09:35.\n<!-- shipmill:decided zone=interpretation until=2026-12-26T09:35:58Z -->\n@amy Decided without waiting: the parser reads `--old` as `--new`\n\nWhy: S-012-3 names both\nNot taken: refuse `--old`, which breaks two scripts\n\nReply with a comment starting with `veto` before 2026-12-26 09:35 UTC to reverse it, adding what you want instead if you like. A later veto still counts and gets a follow-up.\n"
+     ]
+    }
+   },
+   "writes": []
+  },
+  {
+   "name": "refused",
+   "args": [
+    "decision",
+    "decide",
+    "7",
+    "--to",
+    "amy",
+    "--zone",
+    "scope",
+    "--text",
+    "keep @bob",
+    "--why",
+    "CVE-2026-12345",
+    "--not-taken",
+    " "
+   ],
+   "code": 2,
+   "answer": {
+    "ok": false,
+    "operation": "decision decide",
+    "item": "romamo/demo#7",
+    "refusals": [
+     {
+      "code": "BAD_ARGUMENTS",
+      "rule": "S-107-8",
+      "message": "shipmill decision decide 7 is refused: --not-taken is empty",
+      "fix": null,
+      "next": "you"
+     },
+     {
+      "code": "MENTION",
+      "rule": "D-61",
+      "message": "shipmill decision decide 7 is refused: its text mentions `@bob` bare, which GitHub notifies (D-61); write it in a code span, `` `@login` ``. The one bare mention the record carries is --to's, which it writes itself",
+      "fix": null,
+      "next": "you"
+     },
+     {
+      "code": "ADVISORY",
+      "rule": "D-104",
+      "message": "shipmill decision decide 7 is refused: 7 names CVE-2026-12345, and a decision on a known vulnerability is asked whatever its zone's level (D-104, spec 030)",
+      "fix": "uvx shipmill==0.410.0 decision ask 7 --to <login> --zone security --question \"<the decision>\" --option \"<recommended>\" --option \"<other>\"",
+      "next": "you"
+     },
+     {
+      "code": "NOT_NOTIFY",
+      "rule": "S-150-8",
+      "message": "shipmill decision decide 7 is refused: the zone scope is at `ask` on the default branch, and a decided comment is the `notify` path (spec 030); an `ask` decision is asked: `uvx shipmill==0.410.0 decision ask 7 --to <login> --zone scope ...`",
+      "fix": null,
+      "next": "you"
+     }
+    ]
+   },
+   "writes": []
+  },
+  {
+   "name": "a stage's zone",
+   "args": [
+    "decision",
+    "decide",
+    "7",
+    "--to",
+    "amy",
+    "--zone",
+    "triage",
+    "--text",
+    "the parser reads `--old` as `--new`",
+    "--why",
+    "S-012-3 names both",
+    "--not-taken",
+    "refuse `--old`, which breaks two scripts"
+   ],
+   "code": 2,
+   "answer": {
+    "ok": false,
+    "operation": "decision decide",
+    "item": "romamo/demo#7",
+    "refusals": [
+     {
+      "code": "NOT_NOTIFY",
+      "rule": "S-150-8",
+      "message": "shipmill decision decide 7 is refused: the zone triage is at `act` on the default branch, and a decided comment is the `notify` path (spec 030); an `act` decision goes on with no comment",
+      "fix": null,
+      "next": "you"
+     }
+    ]
+   },
+   "writes": []
+  },
+  {
+   "name": "label fails",
+   "args": [
+    "decision",
+    "decide",
+    "7",
+    "--to",
+    "amy",
+    "--zone",
+    "interpretation",
+    "--text",
+    "the parser reads `--old` as `--new`",
+    "--why",
+    "S-012-3 names both",
+    "--not-taken",
+    "refuse `--old`, which breaks two scripts"
+   ],
+   "fail": {
+    "1": {
+     "stderr": "gh: HTTP 422",
+     "landed": false
+    }
+   },
+   "code": 2,
+   "answer": {
+    "ok": false,
+    "operation": "decision decide",
+    "item": "romamo/demo#7",
+    "refusals": [
+     {
+      "code": "FAILED",
+      "rule": null,
+      "message": "shipmill decision decide 7: the decided comment posted at https://github.com/romamo/demo/issues/7#issuecomment-9000000000, and adding decided failed: gh issue edit exited 1: ",
+      "fix": null,
+      "next": "you"
+     }
+    ],
+    "written": "https://github.com/romamo/demo/issues/7#issuecomment-9000000000"
+   },
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/7/comments",
+     "body": {
+      "body": "Decided in zone interpretation, open to a veto until 2026-12-26 09:36.\n<!-- shipmill:decided zone=interpretation until=2026-12-26T09:36:05Z -->\n@amy Decided without waiting: the parser reads `--old` as `--new`\n\nWhy: S-012-3 names both\nNot taken: refuse `--old`, which breaks two scripts\n\nReply with a comment starting with `veto` before 2026-12-26 09:36 UTC to reverse it, adding what you want instead if you like. A later veto still counts and gets a follow-up.\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    },
+    {
+     "method": "EDIT",
+     "target": "issue 7",
+     "body": {
+      "--add-label": "decided"
+     }
+    }
+   ]
+  },
+  {
+   "name": "retry",
+   "args": [
+    "decision",
+    "decide",
+    "7",
+    "--to",
+    "amy",
+    "--zone",
+    "interpretation",
+    "--text",
+    "the parser reads `--old` as `--new`",
+    "--why",
+    "S-012-3 names both",
+    "--not-taken",
+    "refuse `--old`, which breaks two scripts"
+   ],
+   "then": true,
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "decision decide",
+    "item": "romamo/demo#7",
+    "result": {
+     "comment": "https://github.com/romamo/demo/issues/7#issuecomment-9000000001",
+     "dry_run": false,
+     "label_removed": false,
+     "label_added": true,
+     "until": "2026-12-26T09:36:09Z",
+     "head": null
+    }
+   },
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/7/comments",
+     "body": {
+      "body": "Decided in zone interpretation, open to a veto until 2026-12-26 09:36.\n<!-- shipmill:decided zone=interpretation until=2026-12-26T09:36:09Z -->\n@amy Decided without waiting: the parser reads `--old` as `--new`\n\nWhy: S-012-3 names both\nNot taken: refuse `--old`, which breaks two scripts\n\nReply with a comment starting with `veto` before 2026-12-26 09:36 UTC to reverse it, adding what you want instead if you like. A later veto still counts and gets a follow-up.\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    },
+    {
+     "method": "EDIT",
+     "target": "issue 7",
+     "body": {
+      "--add-label": "decided"
+     }
+    }
+   ]
+  }
+ ]
+}

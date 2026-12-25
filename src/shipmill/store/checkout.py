@@ -92,6 +92,12 @@ def text_at(root: Path, ref: str = ORIGIN_HEAD) -> str | None:
     return _utf8(shown.stdout, f"{path} at {ref}")
 
 
+def has_folder(root: Path, path: str) -> bool:
+    """Whether the default branch, at origin/HEAD, has a folder at the path"""
+    asked = git(root, "cat-file", "-t", f"{ORIGIN_HEAD}:{path}")
+    return asked.returncode == 0 and asked.stdout.strip() == b"tree"
+
+
 def landed_settings(root: Path, given: Path | None = None) -> policy.Settings | None:
     """The settings a read or an operation goes by: those the default branch has, at origin/HEAD, whatever
     the working tree says, so a branch can't set the rules it is read by (#3536); given, --config's file, in

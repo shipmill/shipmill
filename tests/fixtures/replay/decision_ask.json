@@ -1,0 +1,846 @@
+{
+ "note": "Items made up for the test, in no real repo; only the release's answers are recorded, on 2026-12-25, with no read of GitHub",
+ "version": "0.410.0",
+ "config": "name = \"demo\"\nmode = \"release\"\nbranch = \"main\"\nversion_files = \"pyproject\"\n\n[changelog]\nstyle = \"keep-a-changelog\"\n\n[bump]\nfrom = \"headings\"\nmajor = [\"Breaking\"]\nminor = [\"Added\", \"Changed\"]\npatch = [\"Fixed\"]\n\n[lanes.dev]\nquiet_minutes = 30\n\n[lanes.rc]\nschedule = [\"daily 07:00 UTC\"]\ngithub_release = true\n\n[lanes.stable]\npromote_from = \"rc\"\nschedule = [\"Mon 07:00 UTC\"]\ngithub_release = true\ndispatch = [\"publish.yml\"]\n\n[lanes.hotfix]\ngithub_release = true\n\n[[version_lines]]\nfile = \"README.md\"\npattern = 'demo \\S+$'\nreplace = \"demo {version}\"\n\n[agents]\nprompt = \"/t\"\nidentity = \"host\"\n\n[agents.roles]\nmaintainer = [\"amy\"]\n",
+ "recording": {
+  "repo": "romamo/demo",
+  "viewer": "shipmill-demo[bot]",
+  "labels": [
+   "project",
+   "focus",
+   "held",
+   "planned",
+   "needs-decision",
+   "decided"
+  ],
+  "items": {
+   "7": {
+    "issue": {
+     "number": 7,
+     "state": "open",
+     "title": "Which way?",
+     "body": "",
+     "labels": [],
+     "user": {
+      "login": "shipmill-demo[bot]",
+      "type": "Bot"
+     },
+     "author_association": "NONE",
+     "created_at": "2026-12-20T10:00:00Z",
+     "html_url": "https://github.com/romamo/demo/issues/7"
+    },
+    "comments": []
+   },
+   "8": {
+    "issue": {
+     "number": 8,
+     "state": "open",
+     "title": "Which way?",
+     "body": "",
+     "labels": [],
+     "user": {
+      "login": "shipmill-demo[bot]",
+      "type": "Bot"
+     },
+     "author_association": "NONE",
+     "created_at": "2026-12-20T10:00:00Z",
+     "html_url": "https://github.com/romamo/demo/pull/8",
+     "pull_request": {}
+    },
+    "comments": []
+   },
+   "9": {
+    "issue": {
+     "number": 9,
+     "state": "open",
+     "title": "Which way?",
+     "body": "",
+     "labels": [
+      {
+       "name": "needs-decision"
+      }
+     ],
+     "user": {
+      "login": "shipmill-demo[bot]",
+      "type": "Bot"
+     },
+     "author_association": "NONE",
+     "created_at": "2026-12-20T10:00:00Z",
+     "html_url": "https://github.com/romamo/demo/issues/9"
+    },
+    "comments": [
+     {
+      "id": 101,
+      "user": {
+       "login": "shipmill-demo[bot]",
+       "type": "Bot"
+      },
+      "author_association": "NONE",
+      "body": "Asks @amy to decide.\n<!-- shipmill:needs-decision to=amy -->\n@amy Decision needed: idle\n\n1. continue (recommended)\n2. hold\n3. stop\n\nReply here with a number or your own answer; shipmill takes this up on the tick after your reply.\n\nWritten by shipmill.\n<!-- shipmill:agent -->",
+      "created_at": "2026-12-20T10:01:00Z",
+      "updated_at": "2026-12-20T10:01:00Z",
+      "html_url": "https://github.com/romamo/demo/issues/9#issuecomment-101"
+     }
+    ]
+   },
+   "10": {
+    "issue": {
+     "number": 10,
+     "state": "open",
+     "title": "Which way?",
+     "body": "",
+     "labels": [],
+     "user": {
+      "login": "shipmill-demo[bot]",
+      "type": "Bot"
+     },
+     "author_association": "NONE",
+     "created_at": "2026-12-20T10:00:00Z",
+     "html_url": "https://github.com/romamo/demo/pull/10",
+     "pull_request": {}
+    },
+    "comments": []
+   },
+   "11": {
+    "issue": {
+     "number": 11,
+     "state": "open",
+     "title": "Which way?",
+     "body": "",
+     "labels": [],
+     "user": {
+      "login": "shipmill-demo[bot]",
+      "type": "Bot"
+     },
+     "author_association": "NONE",
+     "created_at": "2026-12-20T10:00:00Z",
+     "html_url": "https://github.com/romamo/demo/pull/11",
+     "pull_request": {}
+    },
+    "comments": []
+   }
+  },
+  "reads": {
+   "pr view 8 -R romamo/demo --json headRefOid,statusCheckRollup": "{\"headRefOid\": \"4b1f4b1f4b1f4b1f4b1f4b1f4b1f4b1f4b1f4b1f\", \"statusCheckRollup\": [{\"__typename\": \"CheckRun\", \"name\": \"lint\", \"workflowName\": \"ci\", \"status\": \"COMPLETED\", \"conclusion\": \"SUCCESS\", \"startedAt\": \"2026-12-20T10:00:00Z\", \"completedAt\": \"2026-12-20T10:00:30Z\"}, {\"__typename\": \"CheckRun\", \"name\": \"types\", \"workflowName\": \"ci\", \"status\": \"COMPLETED\", \"conclusion\": \"SUCCESS\", \"startedAt\": \"2026-12-20T10:00:00Z\", \"completedAt\": \"2026-12-20T10:00:30Z\"}]}",
+   "pr view 10 -R romamo/demo --json headRefOid,statusCheckRollup": "{\"headRefOid\": \"4b1f4b1f4b1f4b1f4b1f4b1f4b1f4b1f4b1f4b1f\", \"statusCheckRollup\": [{\"__typename\": \"CheckRun\", \"name\": \"lint\", \"workflowName\": \"ci\", \"status\": \"COMPLETED\", \"conclusion\": \"CANCELLED\", \"startedAt\": \"2026-12-20T10:00:00Z\", \"completedAt\": \"2026-12-20T10:00:30Z\"}, {\"__typename\": \"CheckRun\", \"name\": \"lint\", \"workflowName\": \"ci\", \"status\": \"COMPLETED\", \"conclusion\": \"SUCCESS\", \"startedAt\": \"2026-12-20T10:05:00Z\", \"completedAt\": \"2026-12-20T10:05:30Z\"}]}",
+   "pr view 11 -R romamo/demo --json headRefOid,statusCheckRollup": "{\"headRefOid\": \"4b1f4b1f4b1f4b1f4b1f4b1f4b1f4b1f4b1f4b1f\", \"statusCheckRollup\": [{\"__typename\": \"CheckRun\", \"name\": \"lint\", \"workflowName\": \"ci\", \"status\": \"COMPLETED\", \"conclusion\": \"SUCCESS\", \"startedAt\": \"2026-12-20T10:00:00Z\", \"completedAt\": \"2026-12-20T10:00:30Z\"}, {\"__typename\": \"CheckRun\", \"name\": \"e2e\", \"workflowName\": \"ci\", \"status\": \"COMPLETED\", \"conclusion\": \"SKIPPED\", \"startedAt\": \"2026-12-20T10:00:00Z\", \"completedAt\": \"2026-12-20T10:00:30Z\"}]}"
+  }
+ },
+ "runs": [
+  {
+   "name": "ask",
+   "args": [
+    "decision",
+    "ask",
+    "7",
+    "--to",
+    "amy",
+    "--question",
+    "Does the parser keep the old flag?",
+    "--option",
+    "Keep it: nothing breaks",
+    "--option",
+    "Drop it: one flag less",
+    "--zone",
+    "scope"
+   ],
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "decision ask",
+    "item": "romamo/demo#7",
+    "result": {
+     "comment": "https://github.com/romamo/demo/issues/7#issuecomment-9000000000",
+     "dry_run": false,
+     "label_removed": false,
+     "label_added": true,
+     "head": null
+    }
+   },
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/7/comments",
+     "body": {
+      "body": "Asks @amy to decide in zone scope.\n<!-- shipmill:needs-decision zone=scope to=amy -->\n@amy Decision needed: Does the parser keep the old flag?\n\n1. Keep it (recommended): nothing breaks\n2. Drop it: one flag less\n\nReply here with a number or your own answer; shipmill takes this up on the tick after your reply.\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    },
+    {
+     "method": "EDIT",
+     "target": "issue 7",
+     "body": {
+      "--add-label": "needs-decision"
+     }
+    }
+   ]
+  },
+  {
+   "name": "twice",
+   "args": [
+    "decision",
+    "ask",
+    "7",
+    "--to",
+    "amy",
+    "--question",
+    "Does the parser keep the old flag?",
+    "--option",
+    "Keep it: nothing breaks",
+    "--option",
+    "Drop it: one flag less",
+    "--zone",
+    "scope"
+   ],
+   "then": true,
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "decision ask",
+    "item": "romamo/demo#7",
+    "result": {
+     "comment": "https://github.com/romamo/demo/issues/7#issuecomment-9000000001",
+     "dry_run": false,
+     "label_removed": false,
+     "label_added": true,
+     "head": null
+    }
+   },
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/7/comments",
+     "body": {
+      "body": "Asks @amy to decide in zone scope.\n<!-- shipmill:needs-decision zone=scope to=amy -->\n@amy Decision needed: Does the parser keep the old flag?\n\n1. Keep it (recommended): nothing breaks\n2. Drop it: one flag less\n\nReply here with a number or your own answer; shipmill takes this up on the tick after your reply.\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    },
+    {
+     "method": "EDIT",
+     "target": "issue 7",
+     "body": {
+      "--add-label": "needs-decision"
+     }
+    }
+   ]
+  },
+  {
+   "name": "every part",
+   "args": [
+    "decision",
+    "ask",
+    "7",
+    "--to",
+    "amy",
+    "--question",
+    "Does the parser keep the old flag?",
+    "--option",
+    "Keep it: nothing breaks",
+    "--option",
+    "Drop it: one flag less",
+    "--zone",
+    "scope",
+    "--recommended",
+    "2",
+    "--asked-for",
+    "the flag's name",
+    "--asked-for",
+    "the release it goes in",
+    "--recheck",
+    "G-4",
+    "--relay-refused",
+    "format",
+    "--details-file",
+    "@report"
+   ],
+   "report": "The flag is read in two places.\n\n- the parser\n- the help\n",
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "decision ask",
+    "item": "romamo/demo#7",
+    "result": {
+     "comment": "https://github.com/romamo/demo/issues/7#issuecomment-9000000000",
+     "dry_run": false,
+     "label_removed": false,
+     "label_added": true,
+     "head": null
+    }
+   },
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/7/comments",
+     "body": {
+      "body": "Asks @amy to decide in zone scope, rechecking G-4.\n<!-- shipmill:needs-decision zone=scope to=amy recheck=G-4 -->\nRelay refused: format.\n<!-- shipmill:relay-refused reason=format -->\nRelay not counted: format\n@amy Decision needed: Does the parser keep the old flag?\nAsked for: the flag's name\nAsked for: the release it goes in\n\n1. Drop it (recommended): one flag less\n2. Keep it: nothing breaks\n\nThe flag is read in two places.\n\n- the parser\n- the help\n\nReply here with a number or your own answer; shipmill takes this up on the tick after your reply.\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    },
+    {
+     "method": "EDIT",
+     "target": "issue 7",
+     "body": {
+      "--add-label": "needs-decision"
+     }
+    }
+   ]
+  },
+  {
+   "name": "a relay of another zone",
+   "args": [
+    "decision",
+    "ask",
+    "7",
+    "--to",
+    "amy",
+    "--question",
+    "Does the parser keep the old flag?",
+    "--option",
+    "Keep it: nothing breaks",
+    "--option",
+    "Drop it: one flag less",
+    "--zone",
+    "land",
+    "--relay-refused",
+    "zone"
+   ],
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "decision ask",
+    "item": "romamo/demo#7",
+    "result": {
+     "comment": "https://github.com/romamo/demo/issues/7#issuecomment-9000000000",
+     "dry_run": false,
+     "label_removed": false,
+     "label_added": true,
+     "head": null
+    }
+   },
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/7/comments",
+     "body": {
+      "body": "Asks @amy to decide in zone land.\n<!-- shipmill:needs-decision zone=land to=amy -->\nRelay refused: zone.\n<!-- shipmill:relay-refused reason=zone -->\nRelay not counted: zone land needs your own reply\n@amy Decision needed: Does the parser keep the old flag?\n\n1. Keep it (recommended): nothing breaks\n2. Drop it: one flag less\n\nReply here with a number or your own answer; shipmill takes this up on the tick after your reply.\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    },
+    {
+     "method": "EDIT",
+     "target": "issue 7",
+     "body": {
+      "--add-label": "needs-decision"
+     }
+    }
+   ]
+  },
+  {
+   "name": "a proposed verdict",
+   "args": [
+    "decision",
+    "ask",
+    "7",
+    "--to",
+    "@amy",
+    "--zone",
+    "triage",
+    "--proposal-file",
+    "@report"
+   ],
+   "report": "Proposed verdict: **implement**. The parser drops the flag.\n",
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "decision ask",
+    "item": "romamo/demo#7",
+    "result": {
+     "comment": "https://github.com/romamo/demo/issues/7#issuecomment-9000000000",
+     "dry_run": false,
+     "label_removed": false,
+     "label_added": true,
+     "head": null
+    }
+   },
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/7/comments",
+     "body": {
+      "body": "Asks @amy to decide in zone triage.\n<!-- shipmill:needs-decision zone=triage to=amy -->\nProposed verdict: **implement**. The parser drops the flag.\n\n@amy Reply `apply` to apply this verdict as written, or reply with your own.\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    },
+    {
+     "method": "EDIT",
+     "target": "issue 7",
+     "body": {
+      "--add-label": "needs-decision"
+     }
+    }
+   ]
+  },
+  {
+   "name": "pull request",
+   "args": [
+    "decision",
+    "ask",
+    "8",
+    "--to",
+    "amy",
+    "--question",
+    "Does the parser keep the old flag?",
+    "--option",
+    "Keep it: nothing breaks",
+    "--option",
+    "Drop it: one flag less",
+    "--zone",
+    "scope"
+   ],
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "decision ask",
+    "item": "romamo/demo#8",
+    "result": {
+     "comment": "https://github.com/romamo/demo/issues/8#issuecomment-9000000000",
+     "dry_run": false,
+     "label_removed": false,
+     "label_added": true,
+     "head": "4b1f4b1f4b1f4b1f4b1f4b1f4b1f4b1f4b1f4b1f"
+    }
+   },
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/8/comments",
+     "body": {
+      "body": "Asks @amy to decide in zone scope at 4b1f4b1f4b1f4b1f4b1f4b1f4b1f4b1f4b1f4b1f.\n<!-- shipmill:needs-decision zone=scope to=amy head=4b1f4b1f4b1f4b1f4b1f4b1f4b1f4b1f4b1f4b1f -->\n@amy Decision needed: Does the parser keep the old flag?\nCI on 4b1f4b1: 2 checks green\n\n1. Keep it (recommended): nothing breaks\n2. Drop it: one flag less\n\nReply here with a number or your own answer; shipmill takes this up on the tick after your reply.\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    },
+    {
+     "method": "EDIT",
+     "target": "pr 8",
+     "body": {
+      "--add-label": "needs-decision"
+     }
+    }
+   ]
+  },
+  {
+   "name": "new issue",
+   "args": [
+    "decision",
+    "ask",
+    "--to",
+    "amy",
+    "--question",
+    "Does the parser keep the old flag?",
+    "--option",
+    "Keep it: nothing breaks",
+    "--option",
+    "Drop it: one flag less",
+    "--zone",
+    "scope",
+    "--new",
+    "Turn on the upgrade?",
+    "--label",
+    "held"
+   ],
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "decision ask",
+    "item": "romamo/demo#new",
+    "result": {
+     "comment": "https://github.com/romamo/demo/issues/12",
+     "dry_run": false,
+     "label_removed": false,
+     "label_added": true,
+     "head": null
+    }
+   },
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues",
+     "body": {
+      "title": "Turn on the upgrade?",
+      "body": "Asks @amy to decide in zone scope.\n<!-- shipmill:needs-decision zone=scope to=amy -->\n@amy Decision needed: Does the parser keep the old flag?\n\n1. Keep it (recommended): nothing breaks\n2. Drop it: one flag less\n\nReply here with a number or your own answer; shipmill takes this up on the tick after your reply.\n\nWritten by shipmill.\n<!-- shipmill:agent -->",
+      "labels": [
+       "needs-decision",
+       "held"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "dry run",
+   "args": [
+    "decision",
+    "ask",
+    "7",
+    "--to",
+    "amy",
+    "--question",
+    "Does the parser keep the old flag?",
+    "--option",
+    "Keep it: nothing breaks",
+    "--option",
+    "Drop it: one flag less",
+    "--zone",
+    "scope",
+    "--dry-run"
+   ],
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "decision ask",
+    "item": "romamo/demo#7",
+    "result": {
+     "comment": null,
+     "dry_run": true,
+     "label_removed": false,
+     "label_added": false,
+     "head": null,
+     "lines": [
+      "Asks @amy to decide in zone scope.\n<!-- shipmill:needs-decision zone=scope to=amy -->\n@amy Decision needed: Does the parser keep the old flag?\n\n1. Keep it (recommended): nothing breaks\n2. Drop it: one flag less\n\nReply here with a number or your own answer; shipmill takes this up on the tick after your reply.\n"
+     ]
+    }
+   },
+   "writes": []
+  },
+  {
+   "name": "refused",
+   "args": [
+    "decision",
+    "ask",
+    "7",
+    "--to",
+    "amy b",
+    "--question",
+    "Does @bob keep it?",
+    "--option",
+    "Keep it",
+    "--zone",
+    "nowhere"
+   ],
+   "code": 2,
+   "answer": {
+    "ok": false,
+    "operation": "decision ask",
+    "item": "romamo/demo#7",
+    "refusals": [
+     {
+      "code": "BAD_ARGUMENTS",
+      "rule": "S-107-8",
+      "message": "shipmill decision ask 7 is refused: --to names no GitHub login ('amy b'); give the person the record waits on",
+      "fix": null,
+      "next": "you"
+     },
+     {
+      "code": "BAD_ARGUMENTS",
+      "rule": "S-107-8",
+      "message": "shipmill decision ask 7 is refused: a question gives two options or more, the recommended one and another",
+      "fix": null,
+      "next": "you"
+     },
+     {
+      "code": "UNKNOWN_ZONE",
+      "rule": "D-130",
+      "message": "shipmill decision ask 7 is refused: it names 'nowhere', no zone id, so a reader can't tell whose decision it is (D-130); give --zone, `unknown` when none fits; zone ids: accepted-spec, area-record, breaking-release, contract-addition, contract-change, decision-policy, deploy, deploy-step, direction, fix, implementation, intake, interpretation, land, protected, release, rollback, rule-departure, scope, security, triage, triage-verdict, unknown, upgrade",
+      "fix": null,
+      "next": "you"
+     },
+     {
+      "code": "MENTION",
+      "rule": "D-61",
+      "message": "shipmill decision ask 7 is refused: its text mentions `@bob` bare, which GitHub notifies (D-61); write it in a code span, `` `@login` ``. The one bare mention the record carries is --to's, which it writes itself",
+      "fix": null,
+      "next": "you"
+     }
+    ]
+   },
+   "writes": []
+  },
+  {
+   "name": "label fails",
+   "args": [
+    "decision",
+    "ask",
+    "7",
+    "--to",
+    "amy",
+    "--question",
+    "Does the parser keep the old flag?",
+    "--option",
+    "Keep it: nothing breaks",
+    "--option",
+    "Drop it: one flag less",
+    "--zone",
+    "scope"
+   ],
+   "fail": {
+    "1": {
+     "stderr": "gh: HTTP 422",
+     "landed": false
+    }
+   },
+   "code": 2,
+   "answer": {
+    "ok": false,
+    "operation": "decision ask",
+    "item": "romamo/demo#7",
+    "refusals": [
+     {
+      "code": "FAILED",
+      "rule": null,
+      "message": "shipmill decision ask 7: the question posted at https://github.com/romamo/demo/issues/7#issuecomment-9000000000, and adding needs-decision failed: gh issue edit exited 1: ",
+      "fix": null,
+      "next": "you"
+     }
+    ],
+    "written": "https://github.com/romamo/demo/issues/7#issuecomment-9000000000"
+   },
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/7/comments",
+     "body": {
+      "body": "Asks @amy to decide in zone scope.\n<!-- shipmill:needs-decision zone=scope to=amy -->\n@amy Decision needed: Does the parser keep the old flag?\n\n1. Keep it (recommended): nothing breaks\n2. Drop it: one flag less\n\nReply here with a number or your own answer; shipmill takes this up on the tick after your reply.\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    },
+    {
+     "method": "EDIT",
+     "target": "issue 7",
+     "body": {
+      "--add-label": "needs-decision"
+     }
+    }
+   ]
+  },
+  {
+   "name": "retry",
+   "args": [
+    "decision",
+    "ask",
+    "7",
+    "--to",
+    "amy",
+    "--question",
+    "Does the parser keep the old flag?",
+    "--option",
+    "Keep it: nothing breaks",
+    "--option",
+    "Drop it: one flag less",
+    "--zone",
+    "scope"
+   ],
+   "then": true,
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "decision ask",
+    "item": "romamo/demo#7",
+    "result": {
+     "comment": "https://github.com/romamo/demo/issues/7#issuecomment-9000000001",
+     "dry_run": false,
+     "label_removed": false,
+     "label_added": true,
+     "head": null
+    }
+   },
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/7/comments",
+     "body": {
+      "body": "Asks @amy to decide in zone scope.\n<!-- shipmill:needs-decision zone=scope to=amy -->\n@amy Decision needed: Does the parser keep the old flag?\n\n1. Keep it (recommended): nothing breaks\n2. Drop it: one flag less\n\nReply here with a number or your own answer; shipmill takes this up on the tick after your reply.\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    },
+    {
+     "method": "EDIT",
+     "target": "issue 7",
+     "body": {
+      "--add-label": "needs-decision"
+     }
+    }
+   ]
+  },
+  {
+   "name": "still open",
+   "args": [
+    "decision",
+    "ask",
+    "9",
+    "--to",
+    "amy",
+    "--question",
+    "Does the parser keep the old flag?",
+    "--option",
+    "Keep it: nothing breaks",
+    "--option",
+    "Drop it: one flag less",
+    "--zone",
+    "scope"
+   ],
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "decision ask",
+    "item": "romamo/demo#9",
+    "result": {
+     "comment": "https://github.com/romamo/demo/issues/9#issuecomment-9000000000",
+     "dry_run": false,
+     "label_removed": false,
+     "label_added": true,
+     "head": null
+    }
+   },
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/9/comments",
+     "body": {
+      "body": "Asks @amy to decide in zone scope.\n<!-- shipmill:needs-decision zone=scope to=amy -->\n@amy Decision needed: Does the parser keep the old flag?\n\n1. Keep it (recommended): nothing breaks\n2. Drop it: one flag less\n\nReply here with a number or your own answer; shipmill takes this up on the tick after your reply.\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    },
+    {
+     "method": "EDIT",
+     "target": "issue 9",
+     "body": {
+      "--add-label": "needs-decision"
+     }
+    }
+   ]
+  },
+  {
+   "name": "a cancelled run rerun",
+   "args": [
+    "decision",
+    "ask",
+    "10",
+    "--to",
+    "amy",
+    "--question",
+    "Does the parser keep the old flag?",
+    "--option",
+    "Keep it: nothing breaks",
+    "--option",
+    "Drop it: one flag less",
+    "--zone",
+    "scope"
+   ],
+   "code": 2,
+   "answer": {
+    "ok": false,
+    "operation": "decision ask",
+    "item": "romamo/demo#10",
+    "refusals": [
+     {
+      "code": "CHECKS_FAILED",
+      "rule": "S-150-2",
+      "message": "shipmill decision ask 10 is refused: 1 of 2 checks on its head failed, and the CI failure comes first: fix it or hand it back, and ask once the head is green (#1028, github-pr-triage's ci-failures.md); `uvx shipmill==0.410.0 gh pr checks 10` names them",
+      "fix": "follow skills/github-pr-triage/references/ci-failures.md, then ask again",
+      "next": "you"
+     }
+    ]
+   },
+   "writes": []
+  },
+  {
+   "name": "a skipped check",
+   "args": [
+    "decision",
+    "ask",
+    "11",
+    "--to",
+    "amy",
+    "--question",
+    "Does the parser keep the old flag?",
+    "--option",
+    "Keep it: nothing breaks",
+    "--option",
+    "Drop it: one flag less",
+    "--zone",
+    "scope"
+   ],
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "decision ask",
+    "item": "romamo/demo#11",
+    "result": {
+     "comment": "https://github.com/romamo/demo/issues/11#issuecomment-9000000000",
+     "dry_run": false,
+     "label_removed": false,
+     "label_added": true,
+     "head": "4b1f4b1f4b1f4b1f4b1f4b1f4b1f4b1f4b1f4b1f"
+    }
+   },
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/11/comments",
+     "body": {
+      "body": "Asks @amy to decide in zone scope at 4b1f4b1f4b1f4b1f4b1f4b1f4b1f4b1f4b1f4b1f.\n<!-- shipmill:needs-decision zone=scope to=amy head=4b1f4b1f4b1f4b1f4b1f4b1f4b1f4b1f4b1f4b1f -->\n@amy Decision needed: Does the parser keep the old flag?\nCI on 4b1f4b1: 2 checks green\n\n1. Keep it (recommended): nothing breaks\n2. Drop it: one flag less\n\nReply here with a number or your own answer; shipmill takes this up on the tick after your reply.\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    },
+    {
+     "method": "EDIT",
+     "target": "pr 11",
+     "body": {
+      "--add-label": "needs-decision"
+     }
+    }
+   ]
+  },
+  {
+   "name": "an option cited",
+   "args": [
+    "decision",
+    "ask",
+    "7",
+    "--to",
+    "amy",
+    "--question",
+    "Does the parser keep the old flag?",
+    "--option",
+    "Keep it: nothing breaks",
+    "--option",
+    "Drop it: one flag less",
+    "--zone",
+    "scope",
+    "--recommended",
+    "2",
+    "--asked-for",
+    "whether option 1 may wait"
+   ],
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "decision ask",
+    "item": "romamo/demo#7",
+    "result": {
+     "comment": "https://github.com/romamo/demo/issues/7#issuecomment-9000000000",
+     "dry_run": false,
+     "label_removed": false,
+     "label_added": true,
+     "head": null
+    }
+   },
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/7/comments",
+     "body": {
+      "body": "Asks @amy to decide in zone scope.\n<!-- shipmill:needs-decision zone=scope to=amy -->\n@amy Decision needed: Does the parser keep the old flag?\nAsked for: whether option 1 may wait\n\n1. Drop it (recommended): one flag less\n2. Keep it: nothing breaks\n\nReply here with a number or your own answer; shipmill takes this up on the tick after your reply.\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    },
+    {
+     "method": "EDIT",
+     "target": "issue 7",
+     "body": {
+      "--add-label": "needs-decision"
+     }
+    }
+   ]
+  }
+ ]
+}
