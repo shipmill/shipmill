@@ -67,6 +67,7 @@ API_EDITS = re.compile(
 )
 API_REVIEW_EVENTS = re.compile(r"repos/[^/]+/[^/]+/pulls/[0-9]+/reviews/[0-9]+/events", re.IGNORECASE)
 API_ITEM = re.compile(r"repos/([^/]+/[^/]+)/(?:issues|pulls)/0*([1-9][0-9]*)(?=/|\Z)", re.IGNORECASE)
+API_BY_ID = re.compile(r"repositories/[0-9]+/(?:issues|pulls)(?=/|\Z)", re.IGNORECASE)
 API_LABELS = re.compile(r"repos/[^/]+/[^/]+/issues/[0-9]+/labels(?:/(.+))?", re.IGNORECASE)
 MUTATIONS = re.compile(  # each writes a body
     r"\b(addComment|updateIssueComment|createIssue|updateIssue|createPullRequest|updatePullRequest"

@@ -7,6 +7,7 @@ import pytest
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items.change import Created
+from shipmill.domain.items.text_write import Act
 from shipmill.domain.marks import verdicts
 from shipmill.domain.marks.agent_marker import marked
 from shipmill.domain.marks.mention import bare_mention
@@ -135,7 +136,49 @@ def test_1313_a_close_by_api_over_a_persons_step_is_refused_as_the_app() -> None
     GitHub(steps=STEP).write(*close)
 
 
-LABELS = f"repos/{REPO}/issues/7/labels"
+ITEM = f"repos/{REPO}/issues/7"
+LABELS = f"{ITEM}/labels"
+
+
+# proves: S-171-39
+@pytest.mark.parametrize("method", [(), ("-X", "POST"), ("-X", "PATCH")], ids=["fields alone", "POST", "PATCH"])
+def test_3229_a_close_by_api_is_held_whatever_its_method(method: tuple[str, ...]) -> None:
+    close = ("api", *method, ITEM, "-f", "state=closed")
+    assert GitHub(WONT_FIX).refuses(*close).refusals[0].code is Code.VERDICT_BY_OPERATION
+    with pytest.raises(ShipmillError, match=r"romamo/demo#13 \(role:infra\)"):
+        GitHub(steps=STEP).write(*close, "-f", "state_reason=not_planned", app=True)
+
+
+# proves: S-171-38
+def test_an_edit_by_post_keeps_what_an_edit_by_patch_keeps() -> None:
+    call = text_call(["api", ITEM, "-f", "body=x"], REPO, unread)
+    assert call is not None and (call.write.act, call.write.record) == (Act.EDIT, ITEM)
+
+
+# proves: S-171-39
+@pytest.mark.parametrize(
+    "args",
+    [
+        (ITEM, "-F", "state=@file"),
+        ("-X", "PATCH", ITEM, "-f", "state=closed", "-F", "state_reason=@file"),
+        ("-X", "PATCH", ITEM, "-F", "labels[]=@file"),
+        ("-X", "PATCH", ITEM, "-F", "labels[][id]=5"),
+        ("-X", "PATCH", f"{ITEM}?state=closed"),
+        ("-X", "PATCH", f"{ITEM}?labels%5B%5D=needs-decision"),
+        (LABELS, "-F", "labels[]=@file"),
+        (f"{ITEM}/comments?body=x",),
+        ("-X", "PATCH", "repositories/12/issues/7", "-f", "state=closed"),
+    ],
+)
+def test_a_state_a_label_or_a_body_no_one_reads_is_refused(args: tuple[str, ...]) -> None:
+    with pytest.raises(ShipmillError, match="is refused: shipmill gh"):
+        text_call(["api", *args], REPO, unread)
+
+
+def test_a_file_value_that_is_only_text_and_a_reads_query_pass() -> None:
+    held = GitHub()
+    held.write("api", "-X", "PATCH", ITEM, "-f", "title=@amy")
+    assert text_call(["api", f"repos/{REPO}/issues?state=closed"], REPO, unread) is None
 
 
 # proves: S-171-39
@@ -143,12 +186,13 @@ LABELS = f"repos/{REPO}/issues/7/labels"
     ("args", "why"),
     [
         (("api", LABELS, "-f", "labels[]=Needs-Decision"), "carries no needs-decision question"),
+        (("api", LABELS, "-f", "labels[][name]=needs-decision"), "carries no needs-decision question"),
         (("api", "-X", "DELETE", f"{LABELS}/needs-decision"), "labelled it by hand"),
         (("api", "-X", "PUT", LABELS, "-f", "labels[]=bug"), "labelled it by hand"),
         (("api", LABELS, "--input", "labels.json"), "can't tell the labels from --input"),
         (("issue", "edit", "7", "--add-label", "Needs-Decision"), "carries no needs-decision question"),
     ],
-    ids=["post", "delete", "put", "input", "edit"],
+    ids=["post", "object", "delete", "put", "input", "edit"],
 )
 def test_2830_the_label_moves_only_with_its_question_however_the_write_is_spelled(
     args: tuple[str, ...], why: str

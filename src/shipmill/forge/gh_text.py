@@ -65,6 +65,7 @@ _ACTS = {
 }
 _REASONS = {"not planned": Closed.NOT_PLANNED, "not_planned": Closed.NOT_PLANNED, "duplicate": Closed.DUPLICATE}
 PLACEHOLDER = ("{owner}", "{repo}")  # gh api fills them with the current repo
+LABEL_KEYS = ("labels[]", "labels", "labels[][name]")  # gh api's fields that name a label
 DECIDED_IN = "--decided-in"  # shipmill's own flag of `gh issue create`, never passed to gh
 
 
@@ -321,7 +322,7 @@ def _api_call(args: Sequence[str], default: str | None, read: BodyRead) -> TextC
     if verb not in ("POST", "PUT", "PATCH", "DELETE"):
         return None
     creates = gh_output.API_CREATES.fullmatch(path) if verb == "POST" else None
-    edits = gh_output.API_EDITS.fullmatch(path) if verb in ("PATCH", "PUT") else None
+    edits = gh_output.API_EDITS.fullmatch(path) if verb != "DELETE" else None  # GitHub takes POST for PATCH
     submits = gh_output.API_REVIEW_EVENTS.fullmatch(path)
     what = f"gh api {'-X PATCH ' if edits and verb == 'PATCH' else ''}{positional[0]}"
     if any(name == "--input" for name, _ in flags) and (creates or edits or submits):
@@ -332,6 +333,8 @@ def _api_call(args: Sequence[str], default: str | None, read: BodyRead) -> TextC
             else "marks the body it creates as an agent's (spec 050) and can't read one from --input; pass the body"
         )
         raise ShipmillError(f"{what} with --input is refused: shipmill gh {why} with -F body=@<file> instead")
+    if creates or edits or gh_output.API_LABELS.fullmatch(path) or gh_output.API_BY_ID.match(path):
+        _refuse_hidden(what, positional[0], path, [] if creates else flags)
     found = creates or edits or gh_output.API_ITEM.match(path)
     number = gh_output.API_ITEM.match(path)
     ref = None if number is None or number[1].count("/") != 1 else ItemRef(number[1], int(number[2]))
@@ -367,6 +370,32 @@ def _api_call(args: Sequence[str], default: str | None, read: BodyRead) -> TextC
     return replace(call, write=replace(write, body=text), plain=len(taken) == 1 and not (filed and body == "@-"))
 
 
+def _refuse_hidden(what: str, given: str, path: str, flags: Sequence[tuple[str, str]]) -> None:
+    """A state, a label or a body shipmill gh would check, given where it isn't read"""
+    if gh_output.API_BY_ID.match(path):
+        raise ShipmillError(
+            f"{what} is refused: shipmill gh can't tell which repo a numeric id names; write repos/<owner>/<repo>"
+        )
+    query = given.partition("#")[0].partition("?")[2]
+    named = [unquote(part.partition("=")[0]) for part in query.split("&")]
+    for name, value in flags:
+        key, _, text = value.partition("=")
+        filed = name in ("-F", "--field") and text.startswith("@")
+        if field(name, value) and key != "body" and (filed or (_root(key) == "labels" and key not in LABEL_KEYS)):
+            named.append(key)
+    hidden = next((key for key in named if _root(key) in ("body", "labels", "state", "state_reason")), None)
+    if hidden is not None:
+        raise ShipmillError(
+            f"{what} is refused: shipmill gh reads what a write does to its item first, and can't read {hidden} from "
+            "a file, a label's id or the endpoint's query; pass it with -f state=<state>, -f 'labels[]=<name>' or "
+            "-F body=@<file>"
+        )
+
+
+def _root(key: str) -> str:
+    return key.partition("[")[0].lower()
+
+
 def _api_act(path: str, creates: bool, record: str | None, state: str) -> Act:
     if creates:
         last = path.lower().split("/")[3:]
@@ -393,20 +422,16 @@ def _placed(path: str, default: str | None) -> str:
 def _api_labels(path: str, verb: str, flags: Sequence[tuple[str, str]]) -> LabelMove | None:
     """The labels a call moves: on an item's `labels` route, or by an item's `labels` field, which
     replaces them all"""
-    named = [v.partition("=")[2] for n, v in flags if field(n, v) in ("labels[]", "labels") and v.partition("=")[2]]
+    named = [v.partition("=")[2] for n, v in flags if field(n, v) in LABEL_KEYS and v.partition("=")[2]]
     adds = tuple(LabelName(name) for name in named)
     route = gh_output.API_LABELS.fullmatch(path)
     if route is None:
-        replaced = gh_output.API_ITEM.fullmatch(path) and verb == "PATCH" and _names_labels(flags)
+        replaced = gh_output.API_ITEM.fullmatch(path) and any(field(n, v) in LABEL_KEYS for n, v in flags)
         return LabelMove(adds=adds, whole=True) if replaced else None
     if verb == "DELETE":
         return LabelMove(removes=(LabelName(route[1]),)) if route[1] else LabelMove(whole=True)
     unread = any(name == "--input" for name, _ in flags)
     return LabelMove(adds=adds, whole=verb == "PUT", unread=unread)
-
-
-def _names_labels(flags: Sequence[tuple[str, str]]) -> bool:
-    return any(field(name, value) in ("labels[]", "labels") for name, value in flags)
 
 
 def _refuse_mutation(flags: Sequence[tuple[str, str]], read: BodyRead) -> None:
