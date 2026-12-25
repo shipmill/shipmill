@@ -55,6 +55,7 @@ as one "a chain does not page"
 | `tests/test_s160_pr_depends.py::test_s160_23_chains_show_reads_a_pull_requests_holds_as_pull_depends` | `tests/test_s160_pr_depends.py::test_s160_23_chains_show_reads_a_pull_requests_holds_as_pull_depends` |
 | `tests/test_chains_upstream_setup_in_package.py::test_s148_9_each_moved_script_is_the_guard_and_the_shim` | `tests/test_chains_upstream_setup_in_package.py::test_s171_21_the_chains_script_holds_the_guard_and_the_command_alone` |
 | `tests/test_chains_upstream_setup_in_package.py::test_s148_9_a_script_loaded_by_its_path_gets_the_package_modules_names` | struck: the script runs the commands and holds no name to read, as retro.py since slice 14 |
+| `tests/test_script_commands.py::test_s148_1_a_commands_help_is_its_scripts` | `tests/test_script_chains_reads.py::test_s171_21_the_help_lists_the_writes_and_the_reads` |
 
 ## Lost fixes
 

@@ -5,8 +5,8 @@ import json
 
 import pytest
 
-from shipmill import commands
-from shipmill.commands import script_chains_show, state_watch
+from shipmill import cli, commands
+from shipmill.commands import entry, script_chains_show, state_watch
 from shipmill.scripts import chains
 
 from . import chains_out
@@ -31,6 +31,13 @@ def test_s171_21_each_read_runs_from_commands_and_the_old_module_knows_none(
 @pytest.mark.parametrize("name", ["link", "unlink"])
 def test_s171_21_the_writes_stay_with_the_old_module(name: str) -> None:
     assert commands.find(["script", "chains", name, "o/r#1"]) is None
+
+
+def test_s171_21_the_help_lists_the_writes_and_the_reads(capsys: pytest.CaptureFixture[str]) -> None:
+    assert entry.route(["script", "chains", "--help"], cli.main, cli.knows) == 0
+    shown = capsys.readouterr().out
+    assert "{link,unlink}" in shown
+    assert all(f"script chains {name} " in shown for name in READS)
 
 
 def test_s171_21_state_watch_calls_shows_read() -> None:

@@ -7120,7 +7120,10 @@ def _launchd(root: Path, args: argparse.Namespace) -> int:
 
 
 def knows(words: Sequence[str]) -> bool:
-    """Whether the old parser has the command or the group words name (spec 169 section 2)"""
+    """Whether the old parser has the command or the group words name (spec 169 section 2), or a script's
+    module still holds some of its commands, as `script chains` its writes (spec 171)"""
+    if len(words) == 2 and words[1] in script_commands.MOVED.get(words[0], {}):
+        return True
     node = _parser()
     for word in words:
         named = [action.choices for action in node._actions if isinstance(action, argparse._SubParsersAction)]
