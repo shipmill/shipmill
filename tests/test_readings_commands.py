@@ -3,7 +3,7 @@ rules of a reading are in `tests/test_s160_reading_once.py`"""
 
 import json
 import subprocess
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -146,6 +146,45 @@ def test_a_component_reads_and_writes_its_own_repo_alone(tmp_path: Path, command
     assert (refused.code, world.replay.state["calls"]) == (2, [])
     assert "romamo/home" in refused.json["refusals"][0]["message"]
     assert world.run(*command, "-R", REPO).code == 0
+
+
+WRITER = comment(102, "carol", "after the docs", association="CONTRIBUTOR")
+READER = comment(103, "dave", "after the tests", association="CONTRIBUTOR")
+
+
+# D-223, #3618
+def test_show_lists_a_contributor_with_write_access_and_leaves_one_without_it(tmp_path: Path) -> None:
+    """An author whose association reads CONTRIBUTOR is owed a reading by write access on the item's
+    repo, as triage reads it UNREAD, so a session can record it; read access owes none"""
+    world = world_of(tmp_path, WRITER, READER)
+    asked: list[str] = []
+
+    def permission_of(writer: Writer) -> Callable[[str], str | None]:
+        assert writer.repo == REPO
+
+        def read(login: str) -> str | None:
+            asked.append(login)
+            return {"carol": "write", "dave": "read"}.get(login)
+
+        return read
+
+    world.given["readings_show"] = {"permission_of": permission_of}
+    shown = world.run(*SHOW).json["texts"]
+    assert [(text["author"], text["state"]) for text in shown] == [("carol", "unread")]
+    assert sorted(asked) == ["carol", "dave"]
+    done = world.run("readings", "record", "7", "--of", "102", "--edited", ASKED_AT, "holds=#12")
+    assert done.code == 0
+
+
+# D-223, #3618
+def test_show_asks_the_items_repo_for_permission_as_the_desk_reads(tmp_path: Path) -> None:
+    """The real read: GitHub's permission answer for the item's repo, made through the desk's gh; a
+    read that fails is no permission (fails closed)"""
+    world = world_of(tmp_path, WRITER, READER)
+    world.replay.state["reads"][f"api repos/{REPO}/collaborators/carol/permission"] = '{"permission": "maintain"}'
+    shown = world.run(*SHOW).json["texts"]
+    assert [(text["author"], text["state"]) for text in shown] == [("carol", "unread")]
+    assert f"api repos/{REPO}/collaborators/dave/permission" in world.replay.state["unknown"]
 
 
 def pages(tmp_path: Path, cursor: str | None) -> TextHub:
