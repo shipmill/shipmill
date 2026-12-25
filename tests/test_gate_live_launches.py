@@ -330,6 +330,49 @@ def test_s116_3_gate_json_refuses_a_malformed_live(checkout: Git, live: object) 
         load_launches(path)
 
 
+def test_a_save_never_writes_over_the_gate_json_a_reader_holds(checkout: Git) -> None:
+    path = state_dir(checkout) / RECORD
+    save_launch(path, launch(OTHER, "NEW #900"))
+    before = path.read_text(encoding="utf-8")
+    with path.open(encoding="utf-8") as reader:
+        save_launches(path, Launches(launch(NEWEST, "NEW #842"), (launch(OTHER, "NEW #900"),)))
+        assert reader.read() == before  # the whole old record: the new one is moved into its place
+    assert load_launches(path) == Launches(launch(NEWEST, "NEW #842"), (launch(OTHER, "NEW #900"),))
+    assert not list(path.parent.glob("*.tmp")) and not list(path.parent.glob(".*.tmp"))
+
+
+@pytest.mark.parametrize(
+    ("change", "why"),
+    [
+        ({"at": "2026-12-01T10:00:00"}, "at has no time zone"),
+        ({"at": 5}, "at must be a timestamp string"),
+        ({"fingerprint": None}, "fingerprint must be a string"),
+        ({"session": 5}, "session must be a string"),
+        ({"session": None}, "session must be a string"),
+    ],
+)
+def test_gate_json_refuses_a_launch_whose_time_or_names_are_malformed(
+    checkout: Git, change: dict[str, object], why: str
+) -> None:
+    path = state_dir(checkout) / RECORD
+    path.parent.mkdir(parents=True, exist_ok=True)
+    interactive = {"fingerprint": "f", "session": "s1", "at": NOW.isoformat()}
+    path.write_text(json.dumps(interactive | change), encoding="utf-8")
+    with pytest.raises(ReleaseError, match=why):
+        load_launches(path)
+
+
+def test_a_malformed_gate_json_is_kept_not_deleted(checkout: Git) -> None:
+    """It names the sessions still running, so its fix checks them first and moves it aside"""
+    path = state_dir(checkout) / RECORD
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("[]\n", encoding="utf-8")
+    with pytest.raises(ReleaseError, match="gate.json is malformed") as raised:
+        load_launches(path)
+    assert "delete" not in str(raised.value) and "still run" in str(raised.value)
+    assert raised.value.fix == f"check that no session {path} names still runs, then mv {path} {path}.malformed"
+
+
 # -- S-116-4: each launch is checked on its own; an ended one leaves live
 
 

@@ -19,7 +19,7 @@ from shipmill.domain.gate.claim import Holder
 from shipmill.domain.gate.gate_records import LIVE, minutes_between
 from shipmill.gitrepo import Git
 from shipmill.policy.agents import Mode
-from shipmill.store.gate_records import malformed, moment
+from shipmill.store.gate_records import moment, text, write
 
 RECORD = "gate.json"
 StartTime = Callable[[int], str | None]  # pid -> its process's start time; None when no such process
@@ -180,11 +180,10 @@ def launch_of(data: object) -> Launch:
     max_sessions 1 or before spec 116"""
     if not isinstance(data, dict):
         raise ValueError("expected a JSON object")
+    fingerprint, session = text(data["fingerprint"], "fingerprint"), text(data["session"], "session")
     process = None
     if Mode(data.get("mode", Mode.INTERACTIVE.value)) is Mode.HEADLESS:
-        if not isinstance(data["session"], str):
-            raise TypeError(f"session must be a string, got {data['session']!r}")
-        uuid.UUID(data["session"])
+        uuid.UUID(session)
         process = Process(data["pid"], data["started"])
     deaths = None
     if "dead" in data:
@@ -192,7 +191,7 @@ def launch_of(data: object) -> Launch:
         if not isinstance(dead, dict) or set(dead) != {"count", "since"}:
             raise ValueError("dead: expected exactly count and since")
         deaths = Deaths(dead["count"], moment(dead["since"], "dead.since"))
-    at = dt.datetime.fromisoformat(data["at"])
+    at = moment(data["at"], "at")
     item = data.get("item")  # S-048-14: absent in one written before spec 048
     stopped = moment(data["stopped"], "stopped") if "stopped" in data else None
     credential = data.get("credential")  # spec 089: absent in one written before it
@@ -204,8 +203,8 @@ def launch_of(data: object) -> Launch:
             raise ValueError(f"worktree must be a non-empty path, got {data['worktree']!r}")
         worktree = Path(data["worktree"])
     return Launch(
-        str(data["fingerprint"]),
-        str(data["session"]),
+        fingerprint,
+        session,
         at,
         process,
         deaths,
@@ -215,6 +214,16 @@ def launch_of(data: object) -> Launch:
         sandboxed,
         claims,
         worktree,
+    )
+
+
+def malformed(path: Path, exc: Exception) -> ShipmillError:
+    """A gate.json the gate can't read. It names the sessions still running, which nothing else
+    records, so unlike the gate's other state files its fix never deletes it: it is moved aside
+    once none of them runs"""
+    return ShipmillError(
+        f"{path} is malformed ({exc}); it records the sessions the gate started, which may still run",
+        f"check that no session {path} names still runs, then mv {path} {path}.malformed",
     )
 
 
@@ -252,12 +261,12 @@ def save_launch(path: Path, launch: Launch) -> None:
 
 
 def save_launches(path: Path, launches: Launches) -> None:
-    """gate.json: the newest launch's object, and live only when launches has it (spec 116)"""
-    path.parent.mkdir(parents=True, exist_ok=True)
+    """gate.json: the newest launch's object, and live only when launches has it (spec 116),
+    written to a temporary file and moved into place, so no reader finds half a file"""
     record = launch_record(launches.newest)
     if launches.live is not None:
         record[LIVE] = [launch_record(launch) for launch in launches.live]
-    path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    write(path, record, ordered=False)
 
 
 def launch_record(launch: Launch) -> dict[str, object]:
