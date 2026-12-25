@@ -7,6 +7,38 @@ bot.
 
 ## [Unreleased]
 
+## [0.413.0] - 2026-12-25
+
+### Changed
+
+- `shipmill claim --list` leaves out the claims of closed items. It reads which are closed in one query per 100 claims; when that read fails it lists every claim and says why in `unread` (S-102-13, #2860)
+- shipmill's own repository holds the work its agents find themselves by `[agents] self_found_held_since = 2026-12-12` instead of a prompt sentence sending it under a held project; `docs/install.md` names the key, `docs/state-model.md` names the `hold` and `found` clauses, and D-236 records spec 165's rule (#3325)
+- Internal: the triage rules keep no state between calls: one derivation's readings are its caller's to keep and hand back to an issue's start record, and five rules drop the triage marker nothing read; nothing a command prints changes (#3430)
+- `script pr-gate` prints one JSON object unless stdout is a terminal or the run is told `--text`: `ok`, `command` (`script pr-gate`, where `--json` gave `operation` `pr-gate`), `exit` and `prs`, each pull request's entry as `--json` gave it. `ok` is true whenever it judged; the verdict is each entry's `verdict` and the run's `exit`. With `--text` it prints the lines it printed, and each verdict keeps its exit code (S-171-18, #3518)
+- `script pr-gate` exits 2 when a `gh` read or write fails, or GitHub lists fewer files than the pull request changes, with the refusal every moved command prints on stdout: `ok` false, `command` and `refusals`, and no `exit` or `prs`. It exited 1, the code of a FAILED verdict, with a `pr_gate:` line on stderr (S-171-18, #3518)
+- `shipmill gh pr merge` and the gate's tick read the merge gate's verdict from its JSON, never from its printed lines (S-171-20, #3518)
+- `spec open` and `spec adopt` run on the v2 core, and `spec open` opens its pull request through the operation `pr open` uses. Both take `--json`, which prints one flat object: `ok`, `command` and `item`, with `pull`, `url` and `already` for `spec open`, and `issue`, `dry_run`, `already`, `warnings` and `lines` for `spec adopt`. Off a terminal that object is what they print, where they printed plain lines: `--text` gives the lines. A refusal names every broken rule at once, each with its code; a spec that isn't ready is `SPEC_UNREADY`, and a branch another change holds is `BRANCH_TAKEN`. A shipmill marker line in `spec open`'s `--body-file` is refused, as `pr open` refuses one (#3529)
+- `shipmill revert open` runs on the v2 core and names every rule a call breaks at once, each with its code. Run again after a failure, it takes up the branch and the pull request the first run left and reopens only the issues still closed, where it refused the branch as already there. It fetches the default branch first, so the `[autonomy] revert` level it reads is the current one, and it names the failed check, the merges and an open repair by the same reads as `script base-red`. Off a terminal, and with `--json`, it prints one flat object: `ok`, `command`, `item`, `url`, `reopened` and `already`; on a terminal it prints the lines it printed before (#3530)
+- `pool review`, `pool propose cluster` and `pool take` run on the v2 core. Their JSON is one flat object: `command` for `operation`, and the fields that were under `result` beside it. `pool review` gives the repo as `repo`; `pool take` gives the item it wrote on as `item`, its zone as `zone` and `zone_level`, and `resumed`. The settings are the default branch's, a repo with no `.github/shipmill.toml` there is refused, and a command that would write asks for its identity before any read of GitHub (#3532)
+- `pool take` writes a cluster's links by the operation `shipmill link` runs, as relations alone: one the forge refuses is `LINK_REFUSED`, where it left a text record that the next review read as a link someone had removed. A decided comment mentions the maintainer in lower case (#3532)
+- `shipmill gh` runs a create, comment, edit, label, close or reopen as one operation, its `gh api` form held to the same rules. An edit of a question comment is refused and names `decision ask` (#3310). An issue whose newest verdict is wont-fix or postponed closes only as not planned or as a duplicate (#3229). An edit can't drop or change a pair an operation owns (#3316). A `gh api` write that names a state or a label in a file or in its query, or a repo by its numeric id, is refused
+
+### Fixed
+
+- A renewal by `shipmill claim` without `--minutes` never ends the claim sooner than it did, so a session's renewal no longer cuts a longer lease to the default; `--minutes` still sets the lease asked for, and the rerun a failed write suggests now names it (S-102-11, #2860)
+- `spec open` run again after a failure finishes the job: it finds the branch and the pull request the first run left, and posts the verdict or the hold the issue lacks, where it refused the branch it had pushed itself. A run under another session's id finishes it too, such as the gate's next session's, and the pull request keeps the origin lines of the session that opened it. A run with another `--body-file` is refused. A run with nothing left to do says so (#3529)
+- `spec open` refuses a body over GitHub's size before it pushes the branch, where the refusal came after the push (#3529)
+- A `pool take` that fails between two writes is finished by the same command run again: `written` names what landed, and the proposal stays open in the record until the last write, where the retry answered `PROPOSAL_UNKNOWN` and the comments were never posted. A close or a link that someone else made is still `PROPOSAL_STALE` (#3532)
+- A `pool review` whose run comment failed after it rewrote the record writes its proposals' lines on the next run (#3532)
+- `pool take` refuses a duplicate whose two issues were linked since it was proposed (#2776)
+- The declines and the events of a closed `Pool review` record still count, so a new record doesn't propose again what the maintainer declined (#2776)
+- The line a duplicate cites is cut at 300 characters, so 30 proposals fit the record's body, and a code span that most issues hold no longer makes the review compare every pair (#2776)
+- `shipmill revert open` run again by another session after a failure finishes the job: it keeps the origin lines of the pull request the first run opened and reopens the issues that are left. A refusal to open the pull request keeps its own advice (#3584)
+
+### Removed
+
+- `shipmill evals check`, `evals compare` and `evals explain`, the evals of the agents' instructions under `evals/`, and their workflow: nothing had run them since D-74, and D-235 now removes them. `shipmill evals` is an unknown command; git's history keeps the suite (#3488)
+
 ## [0.412.0] - 2026-12-25
 
 ### Removed
@@ -6031,7 +6063,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.412.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.413.0...HEAD
+[0.413.0]: https://github.com/shipmill/shipmill/compare/v0.412.0...v0.413.0
 [0.412.0]: https://github.com/shipmill/shipmill/compare/v0.411.0...v0.412.0
 [0.411.0]: https://github.com/shipmill/shipmill/compare/v0.410.0...v0.411.0
 [0.410.0]: https://github.com/shipmill/shipmill/compare/v0.409.0...v0.410.0
