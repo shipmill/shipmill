@@ -26,13 +26,15 @@ from shipmill.app_gh import (
 )
 from shipmill.commands._script_retro import proposals
 from shipmill.commands.marker_render import render
+from shipmill.domain.gate import red_base
+from shipmill.domain.gate.red_base import OpenItem
 from shipmill.domain.items import pool_record
 from shipmill.domain.marks import pool_marks, rule_proposal
 from shipmill.errors import ReleaseError
 from shipmill.forge import pool_reads
+from shipmill.forge.merge_reads import open_item
 from shipmill.model import Malformed
 from shipmill.operations import Code, Refused
-from shipmill.scripts import base_red
 
 from . import asks
 from .test_pool import (
@@ -146,8 +148,8 @@ def test_s160_7_a_base_red_ask_opens_with_its_pair_and_reads_back() -> None:
 def test_s160_7_the_base_red_lookup_names_only_the_bots_grammar_ask_of_the_branch() -> None:
     bot = "shipmill-demo[bot]"
 
-    def item(number: int, body: str, login: str = bot, **extra: Any) -> dict[str, Any]:
-        return {"number": number, "body": body, "user": {"login": login}, **extra}
+    def item(number: int, body: str, login: str = bot, **extra: Any) -> OpenItem:
+        return open_item({"number": number, "body": body, "user": {"login": login}, **extra})
 
     items = [
         item(41, asks.filed(asks.base_red("main"), "Asked.")),
@@ -156,8 +158,8 @@ def test_s160_7_the_base_red_lookup_names_only_the_bots_grammar_ask_of_the_branc
         item(44, asks.filed(asks.base_red("release"), "Another branch.")),
         item(45, asks.filed(asks.base_red("main"), "A pull request."), pull_request={"url": "x"}),
     ]
-    assert base_red.asked(items, bot, "main") == [41]
-    assert base_red.asked(items, None, "main") == []
+    assert red_base.asked(items, bot, "main") == (41,)
+    assert red_base.asked(items, None, "main") == ()
 
 
 def test_s160_7_a_rule_proposal_opens_with_its_pair_and_reads_back() -> None:

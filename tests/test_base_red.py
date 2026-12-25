@@ -12,11 +12,11 @@ from typing import Any
 
 import pytest
 
-from shipmill.scripts import base_red as base_red_script
+from shipmill.commands import script_base__red
 from shipmill.scripts import gh_call
 
 from . import asks, items
-from . import watch_out as watch
+from .moved_commands import command
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-pr-triage" / "scripts" / "base_red.py"
 BOT = "shipmill-demo[bot]"
@@ -182,11 +182,25 @@ def base_red(tmp_path: Path, github: GitHubAnswers, *args: str) -> subprocess.Co
 
 
 def in_process(env: dict[str, str], *args: str) -> subprocess.CompletedProcess[str]:
-    """#3136: the run base_red.py's process returned, from the package main its shim calls, run
-    in this process as the watch runs it (main_in_process); every gh it starts gets env.
-    test_s079_5_the_default_branch_is_read_without_branch runs the script itself, its shim and guard"""
+    """`script base-red` run in this process (#3136), as text unless args ask for JSON; every gh it starts
+    gets env. test_s079_5_the_default_branch_is_read_without_branch runs the script itself"""
+    how = () if "--json" in args else ("--text",)
     with gh_call.environment(env):
-        return watch.main_in_process(SCRIPT.name, base_red_script.main, list(args))
+        done = command(script_base__red, *args, *how)
+    return subprocess.CompletedProcess(args, done.code, done.out, done.err)
+
+
+def refusal(proc: subprocess.CompletedProcess[str]) -> str:
+    """The message of the one refusal a read that failed prints, exit 2 and no reading"""
+    assert (proc.returncode, proc.stderr) == (2, ""), proc.stderr
+    printed = json.loads(proc.stdout)
+    assert (printed["ok"], printed["command"], set(printed)) == (
+        False,
+        "script base-red",
+        {"ok", "command", "refusals"},
+    )
+    [only] = printed["refusals"]
+    return str(only["message"])
 
 
 def endpoints(tmp_path: Path) -> list[str]:
@@ -350,7 +364,7 @@ def test_2198_a_malformed_environments_table_stops_the_reading(tmp_path: Path) -
     dispatched(github, 900, "workflow_dispatch", "deploy.yml")
     github.config("[environments.github-pages]\nworkflow = 5\n")
     proc = base_red(tmp_path, github)
-    assert proc.returncode != 0 and "environments" in proc.stderr, proc.stdout + proc.stderr
+    assert "environments" in refusal(proc)
 
 
 # -- S-079-3: CULPRIT, CANDIDATES, and NO_GREEN -----------------------------------------------
@@ -610,7 +624,9 @@ def test_s079_5_the_default_branch_is_read_without_branch(tmp_path: Path) -> Non
         "FAKE_GH_DATA": str(tmp_path / "gh.json"),
         "FAKE_GH_CALLS": str(tmp_path / "gh-calls"),
     }
-    proc = subprocess.run([sys.executable, str(SCRIPT), REPO], capture_output=True, text=True, env=env, check=False)
+    proc = subprocess.run(
+        [sys.executable, str(SCRIPT), REPO, "--text"], capture_output=True, text=True, env=env, check=False
+    )
     assert (proc.returncode, proc.stdout) == (0, GREEN_LINE), proc.stderr
     assert endpoints(tmp_path)[0] == API
 
@@ -636,8 +652,7 @@ def test_s079_5_a_failed_read_a_limit_below_2_or_an_unknown_branch_exits_2_with_
     github = GitHubAnswers()
     setup(github)
     proc = base_red(tmp_path, github, "--bot-login", BOT, *args)
-    assert (proc.returncode, proc.stdout) == (2, ""), proc.stdout
-    assert error in proc.stderr
+    assert error in refusal(proc)
 
 
 # -- S-079-14: the session's steps in ci-failures.md, and the watch's row in its SKILL.md
@@ -677,7 +692,7 @@ def test_s079_14_ci_failures_holds_the_four_steps_for_a_red_default_branch() -> 
     assert -1 not in at, [part for part, i in zip(order, at, strict=True) if i == -1]
     assert at == sorted(at)
     # the marker is the one base_red.py reads as asked, and the CLI's own usage
-    logic = SKILLS.parent / "src" / "shipmill" / "scripts" / "base_red.py"  # base_red.py's logic (S-148-9)
+    logic = SKILLS.parent / "src" / "shipmill" / "forge" / "merge_reads.py"
     script = logic.read_text(encoding="utf-8")
     assert "pool_marks.base_red(" in script
     usage = subprocess.run(

@@ -4,13 +4,14 @@ import datetime as dt
 import re
 import subprocess
 import sys
+import traceback
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
 from shipmill import cli, operations, script_commands, thread_output
-from shipmill.commands import state_triage, state_watch
+from shipmill.commands import state_triage
 from shipmill.domain.items import item_rules
 from shipmill.errors import ReleaseError
 from shipmill.forge import triage_ahead, triage_facts
@@ -27,7 +28,23 @@ Answer = Callable[[list[str]], str]
 def script_run(program: str, main: Callable[[list[str]], int], *words: str) -> subprocess.CompletedProcess[str]:
     """main on words, named program as its process was: its exit code, stdout and stderr as the
     process returned them, a SystemExit read as the interpreter exits with it (argparse's 2)"""
-    return state_watch.main_in_process(program, main, list(words))
+    return main_in_process(program, main, list(words))
+
+
+def main_in_process(
+    program: str, main: Callable[[list[str]], int], words: list[str]
+) -> subprocess.CompletedProcess[str]:
+    """script_run on a list of words; any other exception is its traceback on stderr with exit 1, as the
+    child died with it. Only this thread's output is taken"""
+    with thread_output.captured() as (out, err):
+        try:
+            code = main(words)
+        except SystemExit as exc:
+            code = script_commands.exit_code(exc.code)
+        except Exception:  # noqa: BLE001 - the child's uncaught error: its traceback and exit 1
+            traceback.print_exc()
+            code = 1
+    return subprocess.CompletedProcess([program, *words], code, out.getvalue(), err.getvalue())
 
 
 def cli_run(*argv: str) -> subprocess.CompletedProcess[str]:

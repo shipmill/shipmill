@@ -22,7 +22,7 @@ from shipmill.state import triage as triage_state
 
 from . import tag_reads, triage_rules
 from .intake_out import intake_run
-from .test_base_red import API, BOT, HEAD, SHAS, GitHubAnswers, at, in_process, job, red_head, run_url
+from .test_base_red import API, BOT, HEAD, SHAS, GitHubAnswers, at, in_process, job, red_head, refusal, run_url
 from .test_intake_state import issue, opportunity
 from .test_triage_state_ahead import postponed
 
@@ -89,13 +89,13 @@ def base_red(tmp_path: Path, github: GitHubAnswers, *args: str) -> tuple[subproc
         "FAKE_GH_CALLS": str(log),
         "FAKE_GH_DELAY": str(DELAY),
     }
-    proc = in_process(env, "demo/app", "--branch", "main", *args)  # #3136: base_red.py's main, in this process
+    proc = in_process(env, "demo/app", "--branch", "main", *args)  # #3136: the command, in this process
     return proc, spans(log)
 
 
 def failure(path: str, message: str) -> str:
-    """base_red.py's one stderr line for a read that failed"""
-    return f"base_red: gh api {path} failed: {message}\n"
+    """`script base-red`'s refusal for a read that failed"""
+    return f"gh api {path} failed: {message}"
 
 
 def test_2287_base_red_reads_the_open_items_beside_the_head(tmp_path: Path) -> None:
@@ -121,7 +121,7 @@ def test_2287_base_red_a_failed_head_read_keeps_its_message_over_the_open_items(
     github.answers[STATUS] = {"fail": "gh: boom status (HTTP 404)"}
     github.answers[ITEMS] = {"fail": "gh: boom items (HTTP 404)"}
     proc, _ = base_red(tmp_path, github, "--bot-login", BOT)
-    assert (proc.returncode, proc.stdout, proc.stderr) == (2, "", failure(STATUS, "gh: boom status (HTTP 404)"))
+    assert refusal(proc) == failure(STATUS, "gh: boom status (HTTP 404)")
 
 
 def test_2287_base_red_reads_each_failed_jobs_run_beside_the_others(tmp_path: Path) -> None:
@@ -144,8 +144,7 @@ def test_2287_base_red_the_first_failed_jobs_read_keeps_its_message(tmp_path: Pa
     github.answers[f"{API}/actions/runs/900"] = {"fail": "gh: boom 900 (HTTP 404)"}
     github.answers[f"{API}/actions/runs/910"] = {"fail": "gh: boom 910 (HTTP 404)"}
     proc, _ = base_red(tmp_path, github)
-    assert (proc.returncode, proc.stdout) == (2, "")
-    assert proc.stderr == failure(f"{API}/actions/runs/900", "gh: boom 900 (HTTP 404)")
+    assert refusal(proc) == failure(f"{API}/actions/runs/900", "gh: boom 900 (HTTP 404)")
 
 
 def culprit(github: GitHubAnswers) -> None:
@@ -179,8 +178,7 @@ def test_2287_base_red_a_walked_commits_failed_read_keeps_its_message(tmp_path: 
     github.answers[RUNS] = {"fail": "gh: boom runs (HTTP 404)"}
     github.answers[WORKFLOWS] = {"fail": "gh: boom workflows (HTTP 404)"}
     proc, _ = base_red(tmp_path, github, "--bot-login", BOT)
-    assert (proc.returncode, proc.stdout) == (2, "")
-    assert proc.stderr == failure(f"--paginate {RUNS} --jq .check_runs[]", "gh: boom runs (HTTP 404)")
+    assert refusal(proc) == failure(f"--paginate {RUNS} --jq .check_runs[]", "gh: boom runs (HTTP 404)")
 
 
 # -- intake_state.py ---------------------------------------------------------------------------

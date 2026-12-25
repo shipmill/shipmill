@@ -31,6 +31,8 @@ from typing import Any
 from shipmill import ops, policy
 from shipmill.bundle import skills_dir
 from shipmill.commands import arguments
+from shipmill.commands.script_base__red import Read as ReadBase
+from shipmill.commands.script_base__red import read as read_base
 from shipmill.commands.script_chains_show import Chain
 from shipmill.commands.script_chains_show import read as read_chain
 from shipmill.commands.script_trends import Trends
@@ -73,7 +75,7 @@ from shipmill.domain.gate.watch_questions import DIRECTION, UPGRADE_LABEL, Direc
 from shipmill.domain.gate.watch_release import PlanFailed, pypi_wait_row
 from shipmill.domain.gate.watch_row import EXPEDITABLE, IN_PROGRESS_ISSUES, ISSUES, WatchRow, made
 from shipmill.domain.gate.watch_snapshot import SNAPSHOT_FRESH, SNAPSHOT_KEYS, Snapshot, snapshot_row
-from shipmill.domain.gate.watch_tiers import TIERS, Due
+from shipmill.domain.gate.watch_tiers import TIERS, BaseReading, Due
 from shipmill.domain.gate.watch_waits import Subject
 from shipmill.domain.grammar import RepoName
 from shipmill.domain.items import item_rules
@@ -99,7 +101,7 @@ from shipmill.policy.trends import TrendsConfig
 from shipmill.policy.triage_settings import TriageSettings
 from shipmill.release_marks import incident as incident_pair
 from shipmill.release_marks import proposal as proposal_pair
-from shipmill.script_commands import CHAINS_SCRIPT, TRENDS_SCRIPT, child_failure, exit_code
+from shipmill.script_commands import CHAINS_SCRIPT, TRENDS_SCRIPT, child_failure
 from shipmill.scripts import precheck
 from shipmill.store import checkout, watch_checkout
 from shipmill.store import watch_host as host_reads
@@ -206,31 +208,6 @@ def pinned_run(cmd: list[str], execute: watch_reads.Answer = answer) -> str:
     if version is not None:
         raise PypiWait(version)
     return checked(cmd, proc)
-
-
-def main_in_process(
-    program: str, main: Callable[[list[str]], int], words: list[str]
-) -> subprocess.CompletedProcess[str]:
-    """A script's main called in this process on the words after its program: its stdout,
-    stderr and exit code returned as its process returned them, a SystemExit's code as the
-    interpreter exits with it, and any other exception as its traceback on stderr with exit 1, as
-    the child died with them. Only this thread's output is taken (captured)"""
-    with captured() as (out, err):
-        try:
-            code = main(words)
-        except SystemExit as exc:
-            code = exit_code(exc.code)
-        except Exception:  # noqa: BLE001 - the child's uncaught error: its traceback and exit 1
-            traceback.print_exc()
-            code = 1
-    return subprocess.CompletedProcess([program, *words], code, out.getvalue(), err.getvalue())
-
-
-def base_red_words(words: list[str]) -> subprocess.CompletedProcess[str]:
-    """`script base-red` run in this process"""
-    from shipmill.scripts import base_red  # noqa: PLC0415 - it loads the gate, which no other read here needs
-
-    return main_in_process("base_red.py", base_red.main, words)
 
 
 def reason(exc: ShipmillError) -> str:
@@ -513,15 +490,18 @@ def milestones(w: Watch, execute: watch_reads.Read = pinned_run) -> list[WatchRo
 
 
 def base_red_rows(
-    repo: str, branch: str, bot_login: str | None, level: str, execute: Words = base_red_words
+    repo: str, branch: str, bot_login: str | None, level: str, read: ReadBase = read_base
 ) -> list[WatchRow]:
-    """The BASE_RED row of `script base-red`'s reading of the default branch (spec 079); a run that
-    fails stops the watch, like any other read, and it writes nothing"""
-    bot = [] if bot_login is None else ["--bot-login", bot_login]
-    proc = execute([repo, "--branch", branch, "--limit", str(watch_tiers.BASE_LIMIT), *bot, "--json"])
-    if proc.returncode != 0:
-        raise WatchRefused(f"base_red.py failed with exit {proc.returncode}: {proc.stderr.strip()}")
-    row = watch_tiers.base_row(watch_tiers.base_reading(proc.stdout, branch), level, repo)
+    """The BASE_RED row of `script base-red`'s reading of the default branch (spec 079); one that fails
+    stops the watch, like any other read, and it writes nothing"""
+    try:
+        found = read(repo, branch, bot_login, watch_tiers.BASE_LIMIT)
+    except ShipmillError as exc:
+        raise WatchRefused(f"script base-red failed: {reason(exc)}") from None
+    pending = tuple(one.url for one in found.pending)
+    merges = tuple((one.sha, one.pull) for one in found.candidates)
+    reading = BaseReading(found.state, branch, found.sha, pending, found.rerun, merges, found.repair, found.asked)
+    row = watch_tiers.base_row(reading, level, repo)
     return [] if row is None else [row]
 
 
@@ -1481,13 +1461,13 @@ def production_rows(w: Watch) -> list[WatchRow]:
     return rows + incident_rows(incidents, label, w.now, w.repo)
 
 
-def lane_rows(w: Watch, execute: Words = base_red_words) -> list[WatchRow]:
+def lane_rows(w: Watch, read: ReadBase = read_base) -> list[WatchRow]:
     """Tier 2 but BOT_STALLED (the sweep's): BASE_RED when the change check asks for it or there is none
     (spec 079), BOT_FAILED from the change check's runs, the work branches, and
     NOT_PUBLISHED for the newest tag alone, once the landing branch and its tags are fetched"""
     default = default_branch(w.repo, w.known)
     asks = w.known is None or w.known.base_read
-    rows = base_red_rows(w.repo, default, w.asked.bot_login, w.revert_level, execute) if asks else []
+    rows = base_red_rows(w.repo, default, w.asked.bot_login, w.revert_level, read) if asks else []
     bot = bot_workflow(w.root, w.config)
     if bot is not None:
         workflow, shipmill = bot

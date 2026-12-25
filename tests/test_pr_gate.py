@@ -26,6 +26,7 @@ from shipmill.agent_marker import MARKER, marked
 from shipmill.commands import decide_classify
 from shipmill.commands.decide_classify import Reads
 from shipmill.config import loads
+from shipmill.domain.gate.check_entries import newest_checks
 from shipmill.domain.gate.protected import matches, protected_areas
 from shipmill.domain.gate.pull_change import FileChange, RepoPath, SpecIssue
 from shipmill.domain.gate.renumbering import log_change
@@ -33,6 +34,8 @@ from shipmill.domain.gate.renumbering import renumbered as with_ids
 from shipmill.domain.items.pull_plan import plan_problems
 from shipmill.domain.items.pull_text import spec_refs
 from shipmill.domain.measures import thread_answers
+from shipmill.forge.check_reads import rollup_entries
+from shipmill.forge.gate_base import GAINED
 from shipmill.forge.gate_gh import issues_read
 from shipmill.forge.gate_threads import thread_read
 from shipmill.model import CommentRef, ItemRef
@@ -955,7 +958,7 @@ def test_a_newer_run_in_flight_keeps_the_check_pending(tmp_path: Path) -> None:
 def test_a_run_in_flight_listed_before_an_older_pass_keeps_the_check_pending() -> None:
     """The rollup's order is not the runs' order: a run not started yet still wins"""
     for started in ("0001-01-01T00:00:00Z", None):
-        checks = gate.newest_checks([run_of(None, started), run_of("SUCCESS", "2026-11-08T08:00:00Z")])
+        checks = newest_checks(rollup_entries([run_of(None, started), run_of("SUCCESS", "2026-11-08T08:00:00Z")]))
         assert checks == (gate.Check("test", False, "", "running"),)
 
 
@@ -966,7 +969,7 @@ def test_a_start_with_a_fraction_of_any_length_is_read() -> None:
         ("2026-11-08T07:37:15.1234567Z", "2026-11-08T07:37:16Z"),
         ("2026-11-08T08:37:15+01:00", "2026-11-08T07:37:15.5Z"),
     ):
-        checks = gate.newest_checks([run_of("SUCCESS", newer), run_of("FAILURE", older)])
+        checks = newest_checks(rollup_entries([run_of("SUCCESS", newer), run_of("FAILURE", older)]))
         assert checks == (gate.Check("test", True, "SUCCESS"),), (older, newer)
 
 
@@ -984,12 +987,12 @@ def test_a_status_context_counts_its_newest_state() -> None:
     started = "2026-11-08T08:00:00Z"
     older = {"__typename": "StatusContext", "context": "ci/lint", "state": "FAILURE", "startedAt": started}
     newer = {**older, "state": "SUCCESS", "startedAt": "2026-11-08T09:00:00Z"}
-    assert gate.newest_checks([newer, older]) == (gate.Check("ci/lint", True, "SUCCESS"),)
+    assert newest_checks(rollup_entries([newer, older])) == (gate.Check("ci/lint", True, "SUCCESS"),)
 
 
 def test_a_malformed_start_stops_the_gate() -> None:
     with pytest.raises(gate.GateError, match="startedAt"):
-        gate.newest_checks([run_of("SUCCESS", "yesterday")])
+        newest_checks(rollup_entries([run_of("SUCCESS", "yesterday")]))
 
 
 # D-75 (#963): no pull request lands on a red default branch, save the one that repairs it
@@ -5478,7 +5481,7 @@ def test_1944_a_stacked_pr_is_read_against_the_branch_it_targets(tmp_path: Path)
     assert proc.stdout.splitlines()[1:] == [f"  behind: the head lacks origin/feature at {tip[:7]}"]
     assert compares(tmp_path) == [
         ["api", f"repos/{{owner}}/{{repo}}/compare/{tip}...{HEAD_SHA}", "--jq", ".behind_by"],
-        ["api", f"repos/{{owner}}/{{repo}}/compare/{HEAD_SHA}...{tip}", "--jq", gate.GAINED],  # D-151
+        ["api", f"repos/{{owner}}/{{repo}}/compare/{HEAD_SHA}...{tip}", "--jq", GAINED],  # D-151
     ]
 
 
@@ -5519,7 +5522,7 @@ def test_2342_a_head_behind_only_by_a_docs_specs_commit_reads_ready(tmp_path: Pa
     data = pr(body="Fixes #7", login="amy")
     proc = run_gate(tmp_path, None, {7: data}, behind={f"{BASE_SHA}...{HEAD_SHA}": 2}, gained=gained)
     assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stderr
-    assert compares(tmp_path) == [["api", COMPARE, "--jq", ".behind_by"], ["api", GAINED_COMPARE, "--jq", gate.GAINED]]
+    assert compares(tmp_path) == [["api", COMPARE, "--jq", ".behind_by"], ["api", GAINED_COMPARE, "--jq", GAINED]]
 
 
 @pytest.mark.parametrize(

@@ -6,16 +6,15 @@ rows.
 """
 
 import datetime as dt
-import json
 import shlex
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import Any
 
 from shipmill.domain.gate.gate_records import age
+from shipmill.domain.gate.red_base import BaseState
 from shipmill.domain.gate.watch_facts import Issue, Run, Tag, WatchRefused, parse_time
 from shipmill.domain.gate.watch_row import BASE_RED, WatchRow, made
-from shipmill.domain.grammar import RUN_ID, SHORT_OID
+from shipmill.domain.grammar import RUN_ID
 from shipmill.domain.items.label import HOLD
 
 VETOED = "VETOED"  # triage_state.py's state and this script's row for an unanswered veto (spec 030)
@@ -207,19 +206,17 @@ def hold_rows(issues: list[Issue], now: dt.datetime, repo: str) -> list[WatchRow
 
 # -- the default branch, red (spec 079) -------------------------------------------------------
 
-BASE_LIMIT = 30  # base_red.py's --limit, which a NO_GREEN row names
-BASE_STATES = ("GREEN", "PENDING", "RERUN_DUE", "CULPRIT", "CANDIDATES", "NO_GREEN")
-BASE_KEYS = frozenset({"state", "branch", "sha", "failed", "pending", "rerun", "candidates", "repair", "asked"})
+BASE_LIMIT = 30  # `script base-red`'s --limit, which a NO_GREEN row names
 LAND_SKILL = "github-pr-triage"  # its ci-failures.md's "A red default branch" says what a session does
 
 
 @dataclass(frozen=True)
 class BaseReading:
-    """base_red.py --json's reading, checked: what a BASE_RED row names of it. candidates are
+    """`script base-red`'s reading: what a BASE_RED row names of it. candidates are
     each candidate's merged pull request number, or None for a commit no pull request merged,
     with its SHA"""
 
-    state: str
+    state: BaseState
     branch: str
     sha: str
     pending: tuple[str, ...]
@@ -227,58 +224,6 @@ class BaseReading:
     candidates: tuple[tuple[str, int | None], ...]
     repair: tuple[int, ...]
     asked: tuple[int, ...]
-
-
-def base_numbers(data: dict[str, Any], key: str) -> tuple[int, ...]:
-    found = data[key]
-    if not isinstance(found, list) or not all(isinstance(n, int) and not isinstance(n, bool) for n in found):
-        raise WatchRefused(f"base_red.py printed {key} {found!r}, not a list of numbers")
-    return tuple(found)
-
-
-def base_urls(items: object, key: str) -> tuple[str, ...]:
-    if not isinstance(items, list) or not all(isinstance(u, str) and u.startswith("https://") for u in items):
-        raise WatchRefused(f"base_red.py printed {key} {items!r}, not a list of URLs")
-    return tuple(items)
-
-
-def base_reading(text: str, branch: str) -> BaseReading:
-    """base_red.py --json's object, refused unless it has every key with the shape it names"""
-    try:
-        data = json.loads(text)
-    except json.JSONDecodeError as exc:
-        raise WatchRefused(f"base_red.py printed {text[:200]!r}, not JSON: {exc}") from None
-    if not isinstance(data, dict) or not set(data) >= BASE_KEYS:
-        raise WatchRefused(f"base_red.py printed {str(data)[:200]}, not a reading with {', '.join(sorted(BASE_KEYS))}")
-    if data["state"] not in BASE_STATES or data["branch"] != branch:
-        raise WatchRefused(f"base_red.py read {data['state']!r} of {data['branch']!r}, not a state of {branch}")
-    sha = data["sha"]
-    if not isinstance(sha, str) or SHORT_OID.fullmatch(sha) is None:
-        raise WatchRefused(f"base_red.py printed sha {sha!r}, not a commit")
-    pending = data["pending"]
-    if not isinstance(pending, list) or not all(isinstance(p, dict) for p in pending):
-        raise WatchRefused(f"base_red.py printed pending {pending!r}, not a list of checks")
-    candidates = []
-    found = data["candidates"]
-    if not isinstance(found, list):
-        raise WatchRefused(f"base_red.py printed candidates {found!r}, not a list")
-    for candidate in found:
-        commit = candidate.get("sha") if isinstance(candidate, dict) else None
-        pull = candidate.get("pull") if isinstance(candidate, dict) else None
-        number = isinstance(pull, int) and not isinstance(pull, bool)
-        if not isinstance(commit, str) or SHORT_OID.fullmatch(commit) is None or not (pull is None or number):
-            raise WatchRefused(f"base_red.py printed candidate {str(candidate)[:200]}, not a commit and its pull")
-        candidates.append((commit, pull))
-    return BaseReading(
-        data["state"],
-        branch,
-        sha,
-        base_urls([p.get("url") for p in pending], "pending"),
-        base_urls(data["rerun"], "rerun"),
-        tuple(candidates),
-        base_numbers(data, "repair"),
-        base_numbers(data, "asked"),
-    )
 
 
 def numbered(numbers: Sequence[int]) -> str:

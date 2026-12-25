@@ -6,7 +6,6 @@ import functools
 import json
 import os
 import subprocess
-import sys
 import tempfile
 import tomllib as tomllib
 from collections.abc import Callable, Mapping, Sequence
@@ -43,7 +42,6 @@ from shipmill.commands.state_watch import known_runs as known_runs
 from shipmill.commands.state_watch import land_queue as land_queue
 from shipmill.commands.state_watch import landing_rows as landing_rows
 from shipmill.commands.state_watch import lane_rows as lane_rows
-from shipmill.commands.state_watch import main_in_process as main_in_process
 from shipmill.commands.state_watch import milestones as milestones
 from shipmill.commands.state_watch import path_cli as path_cli
 from shipmill.commands.state_watch import paused_rows as paused_rows
@@ -224,12 +222,12 @@ from shipmill.store.watch_host import shadow_rows as shadow_rows
 from shipmill.store.watch_host import token_file as token_file
 
 from .conftest import at_origin_head, inited_checkout
+from .in_process import main_in_process as main_in_process
 from .moved_commands import command
 
 Refused = ShipmillError
 Row = watch_row.made
 watched = script_commands.watched
-BASE_RED = state_watch.SKILLS / script_commands.COMMANDS[script_commands.SCRIPT]["base-red"]
 arguments = state_watch.parser_of
 run = state_watch.output
 gh_read = gh_call.gh_read
@@ -650,15 +648,6 @@ def postmortem_rows(issues: list[Issue], label: str, texts: list[str], repo: str
 
 def milestone_rows(out: str) -> list[WatchRow]:
     return watch_release.milestone_rows(out)[0]
-
-
-def base_red_rows(
-    repo: str, root: Path, branch: str, bot_login: str | None, level: str, execute: Execute
-) -> list[WatchRow]:
-    def run(words: list[str]) -> subprocess.CompletedProcess[str]:
-        return execute([sys.executable, str(BASE_RED), *words], root, None)
-
-    return state_watch.base_red_rows(repo, branch, bot_login, level, run)
 
 
 def bot_workflow(root: Path, given: Path | None = None) -> tuple[str, bool] | None:

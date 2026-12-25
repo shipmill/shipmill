@@ -159,7 +159,7 @@ Writes to an item:
 | `domain/gate/gate_records.HandedPull` | `number`, `until`, `why`, `waits` of a handed pull request (spec 138) | `gate` | `gate` |
 | `github-pr-triage/pr_gate.Gate` | `number`, `state`, `mergeable`, `base`, `head`, `checks`, `draft`, `own`, `files`, `questions`, `parked` | `pr_gate.py` | `pr_gate.py` |
 | `github-pr-triage/pr_gate.PullCommit` | `sha`, `sessions` (lowercase), `parents` | `pr_gate.py` | `pr_gate.py` |
-| `github-pr-triage/base_red.Candidate` | `sha`, `pull`, `merged_by` of a merge that may have turned the base red | `base_red.py` | `base_red.py`, `watch_state.py` (its JSON) |
+| `domain/gate/red_base.BlamedMerge` | `sha`, `pull`, `merged_by` of a merge that may have turned the base red | `forge/merge_reads.candidate` | `script base-red`, `state watch`, `revert open` |
 | `domain.measures.retro_weeks.PullWhy` | `number`, `title`, `url`, `why` of a refused or reworked pull request | `script retro gather` | `script retro gather` |
 | `model.MergeState`, `model.PullState`, `model.PullLink` | a pull request's `mergeStateStatus`, its `state` (`OPEN`, `CLOSED`, `MERGED`), and how it names the issue it links (`WHOLE`, `PART`, #2920) | `item_cache`, `item_facts` | `item_cache`, `item_facts`, `item_rules` |
 | `model.LinkedPull` | one pull request an issue's timeline links: `number`, `state: PullState`, `link`, `spec`, `author`, `draft`, `labels`, `merged_at`, `closed_at` (#2920) | `item_cache`, `item_facts` | `item_cache`, `item_facts` |
@@ -613,7 +613,7 @@ the one session id type.
 | `Handed` | `model.Handed` | an issue handed to its assignees (spec 017): `people`, `at`; not `walk.Handed` (`handed.json`) |
 | `State` | `gate.LimitReport` | what a limit end's report writes through; its `state` is the gate's state folder |
 | `State` | `domain/gate/watch_operate.Status` | a deployment's status, beside `github.DeploymentStatus` |
-| `State` | `domain/gate/watch_tiers.BaseReading`, `scripts/base_red.Reading`, `scripts/base_red.Verdict` | the default branch's check reading (BASE_RED) and a check's newest run on one commit, not an item's state |
+| `State` | `domain/gate/red_base.BaseState`, `domain/gate/red_base.Ran` | the default branch's check reading (BASE_RED) and a check's newest run on one commit, not an item's state |
 | `State` | `state/setup.Row` | a setup check's row: `state`, `detail`, `warning` |
 | `Wait` | `commands/state_watch.PypiWait` | the pinned shipmill isn't on PyPI yet (#597), like `land.Waiting` |
 | `Step` | `commands/_script_fleet/steps.RepoError` | a fleet repo whose read failed, and the `step` that failed |
@@ -943,7 +943,7 @@ from the package; #2645 moves the state scripts' logic into the package:
 | `github-issue-triage/suite_lock.py` | Adapter | a machine-wide slot for a full test suite; its logic is `src/shipmill/scripts/suite_lock.py` since spec 148, the script a guard and a shim |
 | `github-issue-triage/triage_state.py` | Model | each issue's triage state, the state table and the holder rule; #2645, #2648; its command is `src/shipmill/commands/state_triage.py`, its rules `domain/items/triage_*.py` and `domain/items/closed_rules.py` and its reads `forge/triage_*.py` since spec 169; `src/shipmill/state/triage.py` keeps the names the old readers import; the script runs the command |
 | `github-issue-triage/upstream_state.py` | Model | a product's open upstream reports (spec 038); #2645; it runs `state upstream`, `commands/state_upstream.py` since spec 169, over `domain/items/upstream_reports.py` and `forge/upstream_reads.py` |
-| `github-pr-triage/base_red.py` | Model | a red default branch and the merges that may have turned it red (spec 079); its logic is `src/shipmill/scripts/base_red.py` since spec 148, the script a guard and a shim |
+| `github-pr-triage/base_red.py` | Model | a red default branch and the merges that may have turned it red (spec 079); the command is `src/shipmill/commands/script_base__red.py` since spec 171's slice 7, the script a guard that runs it |
 | `github-pr-triage/changelog_guard.py` | Guardrails | a CI and rebase check of the CHANGELOG and its fragments; its logic is `src/shipmill/scripts/changelog_guard.py` since spec 148, the script a guard and a shim |
 | `github-pr-triage/failed_tests.py` | Adapter | a report: the failing tests of a run; its logic is `src/shipmill/scripts/failed_tests.py` since spec 148, the script a guard and a shim |
 | `github-pr-triage/landed.py` | Adapter | whether commits landed on a ref, by patch id; it runs `script landed`, `src/shipmill/commands/script_landed.py` since spec 171 |

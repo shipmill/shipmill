@@ -15,6 +15,7 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate import watch_facts, watch_landing, watch_operate, watch_tiers
 from shipmill.domain.gate.watch_facts import WatchRefused
 from shipmill.forge import watch_reads
+from shipmill.forge.check_reads import head_checks
 from shipmill.policy.settings import load
 
 from . import watch_out as ws
@@ -173,9 +174,8 @@ def test_s169_29_a_read_refuses_an_answer_of_another_shape() -> None:
 
 
 def test_3491_a_base_reading_takes_the_commit_of_a_sha_256_repo() -> None:
-    said = {"state": "GREEN", "branch": "main", "sha": "a" * 64, "pending": [], "candidates": []}
-    said |= {key: [] for key in watch_tiers.BASE_KEYS - set(said)}
-    assert watch_tiers.base_reading(json.dumps(said), "main").sha == "a" * 64
+    status = {"sha": "a" * 64, "total_count": 0, "statuses": []}
+    assert head_checks("main", lambda args: json.dumps(status) if "/status" in " ".join(args) else "").sha == "a" * 64
 
 
 def test_3491_a_time_ahead_of_the_clock_is_no_negative_age() -> None:

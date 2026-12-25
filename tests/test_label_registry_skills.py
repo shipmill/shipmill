@@ -24,7 +24,8 @@ MOVED_MODULES = [
     ROOT / "src" / Path(*module.split(".")).with_suffix(".py") for group in MOVED.values() for module in group.values()
 ]
 # Spec 169: the triage read's rules and reads, moved out of state/triage.py with their constants, and
-# the intake read's, moved out of state/intake.py with its command, whose flags have label defaults
+# the intake read's, moved out of state/intake.py with its command, whose flags have label defaults. Spec 171:
+# the fork-first rule, moved out of pr_gate.py
 LIFTED = [
     path
     for layer, pattern in (
@@ -39,6 +40,7 @@ LIFTED = [
         ("domain/items", "project_rows.py"),
         ("domain/items", "goal_state_rows.py"),
         ("forge", "intake_*.py"),
+        ("domain/gate", "fork_first.py"),
     )
     for path in (ROOT / "src" / "shipmill" / layer).glob(pattern)
 ]

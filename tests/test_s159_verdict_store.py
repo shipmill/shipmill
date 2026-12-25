@@ -23,6 +23,7 @@ from shipmill.commands.items_show import verdict_inputs
 from shipmill.config import Table, loads
 from shipmill.domain.gate.verdict_inputs import cut_off
 from shipmill.errors import ReleaseError
+from shipmill.forge.gate_base import docs_since
 from shipmill.forge.maintainers import Maintainers
 from shipmill.item_cache import Cache
 from shipmill.model import BaseHead, GateRecord, ItemRef, Rollup, StoredRefusal, StoredVerdict, VerdictKey
@@ -310,7 +311,7 @@ S159_3_READS: dict[str, tuple[dict[str, str], Callable[[], object]]] = {
     "a thread cut off at 100 comments": ({}, lambda: cut_off(7, keyed(whole=False))),
     "a compare of 300 files": (
         {"compare": json.dumps([[f"docs/{i}.md", None, None] for i in range(300)])},
-        lambda: gate.docs_since(BASE40, pg.HEAD_SHA, 7, REPO),
+        lambda: docs_since(BASE40, pg.HEAD_SHA, 7, REPO),
     ),
 }
 
