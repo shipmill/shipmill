@@ -7,9 +7,9 @@ from typing import Any
 
 from shipmill import question_family
 from shipmill.agent_marker import marked
-from shipmill.answer import Basis
 from shipmill.domain.items import intake_rows
 from shipmill.model import CommentRef
+from shipmill.ops.decision_answer import Basis
 
 from . import items, questions
 from .test_intake_plans import BOT, comment, issue, ist, owner

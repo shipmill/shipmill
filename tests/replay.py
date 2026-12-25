@@ -1,0 +1,242 @@
+"""GitHub as a write's test sees it: a `gh` that answers from a recording and keeps each write
+(spec 171 section 4). In a test it stands in for gh in process (`Replay.run`); on `PATH`
+(`Replay.install`) it answers a released shipmill too, which is how a write is compared with the
+last release's.
+
+A recording is GitHub's own JSON: the viewer's login, each item as REST gives it with its comments,
+and any other read by its arguments. A read it lacks stops the command, naming the read. A write is
+kept as its method, target and body, and later reads answer as if it landed.
+
+Standard library alone: the `gh` on `PATH` runs this file by itself. It needs `jq` for `--jq`"""
+
+import json
+import re
+import shlex
+import subprocess
+import sys
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any, Self
+
+NOW = "2026-12-24T12:00:00Z"
+COMMENTS = re.compile(r"repos/([^/]+/[^/]+)/issues/(\d+)/comments(?:\?.*)?")
+COMMENT = re.compile(r"repos/([^/]+/[^/]+)/issues/comments/(\d+)")
+ITEM = re.compile(r"repos/([^/]+/[^/]+)/issues/(\d+)")
+CALL = re.compile(r"\n[^\n]*\n<!-- shipmill:call [^\n]*-->\s*\Z")
+NEW_ID = 9_000_000_000
+
+
+class Unrecorded(AssertionError):
+    """A call the recording can't answer"""
+
+
+class Replay:
+    """state holds the recording and grows with the writes: `viewer`, `repo`, `items` by number
+    (`{"issue": ..., "comments": [...]}`), `reads` by the arguments joined, `writes`, `calls` and
+    `unknown`. `fail` breaks a write by its place, from 0: `{"0": {"stderr": ..., "landed": bool}}`"""
+
+    def __init__(self, state: dict[str, Any]) -> None:
+        self.state = state
+        for name, empty in (("items", {}), ("reads", {}), ("writes", []), ("calls", []), ("unknown", []), ("fail", {})):
+            state.setdefault(name, empty)
+
+    @classmethod
+    def of(cls, path: Path) -> Self:
+        return cls(json.loads(path.read_text(encoding="utf-8")))
+
+    @property
+    def writes(self) -> list[dict[str, Any]]:
+        return self.state["writes"]  # type: ignore[no-any-return]
+
+    def gh(self, args: list[str], env: Mapping[str, str], stdin: str | None) -> subprocess.CompletedProcess[str]:
+        """gh as `forge.writer.Writer` calls it, in process"""
+        code, out, err = self.answer(args, stdin)
+        return subprocess.CompletedProcess(["gh", *args], code, out, err)
+
+    def sent(self) -> list[dict[str, Any]]:
+        """Each write in order, its body without the call pair `forge` ends a comment with, whose id is
+        new each time"""
+        return [
+            {"method": w["method"], "target": w["target"], "body": {k: _uncalled(v) for k, v in w["body"].items()}}
+            for w in self.writes
+        ]
+
+    def answer(self, args: Sequence[str], stdin: str | None = None) -> tuple[int, str, str]:
+        """gh's exit code, stdout and stderr"""
+        words = list(args)
+        self.state["calls"].append(words)
+        if words[:1] == ["api"]:
+            code, out, err = self._api([w for w in words if w != "--include"], stdin)
+            return code, ("HTTP/2.0 200 OK\r\n\r\n" + out if "--include" in words and code == 0 else out), err
+        if words[:1] in (["issue"], ["pr"]) and words[1:2] == ["edit"]:
+            return self._edit(words)
+        return self._recorded(words)
+
+    def _recorded(self, words: list[str]) -> tuple[int, str, str]:
+        key = shlex.join(words)
+        if key not in self.state["reads"]:
+            self.state["unknown"].append(key)
+            return 1, "", f"replay: the recording has no answer to: gh {key}\n"
+        return 0, self.state["reads"][key], ""
+
+    def _api(self, words: list[str], stdin: str | None) -> tuple[int, str, str]:
+        route, method, jq, fields = _parsed(words, stdin)
+        if route == "graphql" and "viewer{login}" in re.sub(r"\s", "", str(fields.get("query"))):
+            return 0, _jq({"data": {"viewer": {"login": self.state["viewer"]}}}, jq), ""
+        if route == "graphql" and "rateLimit" in str(fields.get("query")):
+            limit = {"cost": 1, "limit": 5000, "remaining": 4999, "used": 1, "resetAt": NOW}
+            return 0, _jq({"data": {"rateLimit": limit}}, jq), ""
+        if route == "user":
+            return 0, _jq({"login": self.state["viewer"]}, jq), ""
+        if route == f"repos/{self.state['repo']}" and method == "GET":
+            return 0, _jq({"visibility": "public"}, jq), ""
+        if found := COMMENTS.fullmatch(route):
+            item = self._item(found[2])
+            if method == "GET" and item is not None:
+                return 0, _jq(item["comments"], jq), ""
+            if method == "POST" and item is not None:
+                made = self._comment(found[1], found[2], str(fields["body"]))
+                return self._write(method, route, fields, lambda: item["comments"].append(made), _jq(made, jq))
+        elif found := COMMENT.fullmatch(route):
+            every = [c for item in self.state["items"].values() for c in item["comments"]]
+            one = next((c for c in every if str(c["id"]) == found[2]), None)
+            if one is not None and method == "GET":
+                return 0, _jq(one, jq), ""
+            if one is not None and method == "PATCH":
+                after = {**one, "body": fields["body"], "updated_at": NOW}
+                return self._write(method, route, fields, lambda: one.update(after), _jq(after, jq))
+        elif found := ITEM.fullmatch(route):
+            item = self._item(found[2])
+            if item is not None and method == "GET":
+                return 0, _jq(item["issue"], jq), ""
+            if item is not None and method == "PATCH":
+                after = {**item["issue"], **fields, "closed_at": NOW}
+                return self._write(method, route, fields, lambda: item["issue"].update(after), _jq(after, jq))
+        elif route == f"repos/{self.state['repo']}/issues" and method == "POST":
+            number = max(map(int, self.state["items"]), default=0) + 1
+            filed = self._issue(number, fields)
+            held = {"issue": filed, "comments": []}
+            return self._write(
+                method, route, fields, lambda: self.state["items"].update({str(number): held}), _jq(filed, jq)
+            )
+        return self._recorded(words)
+
+    def _edit(self, words: list[str]) -> tuple[int, str, str]:
+        """`gh issue|pr edit <n>` with labels, the one form an operation writes"""
+        item = self._item(words[2])
+        flags = dict(zip(words[3::2], words[4::2], strict=True))
+        target = flags.pop("-R", None)
+        if item is None or target != self.state["repo"] or not set(flags) <= {"--add-label", "--remove-label"}:
+            return self._recorded(words)
+        labels = item["issue"]["labels"]
+
+        def land() -> None:
+            labels[:] = [label for label in labels if label["name"] != flags.get("--remove-label")]
+            if "--add-label" in flags:
+                labels.append({"name": flags["--add-label"]})
+
+        return self._write("EDIT", f"{words[0]} {words[2]}", flags, land, "")
+
+    def _write(self, method: str, target: str, body: Any, land: Any, out: str) -> tuple[int, str, str]:
+        broken = self.state["fail"].pop(str(len(self.writes)), None)
+        self.writes.append({"method": method, "target": target, "body": body, "landed": broken is None})
+        if broken is None or broken.get("landed"):
+            land()
+        return (0, out, "") if broken is None else (1, "", broken["stderr"])
+
+    def _item(self, number: str) -> dict[str, Any] | None:
+        return self.state["items"].get(number)  # type: ignore[no-any-return]
+
+    def _comment(self, repo: str, number: str, body: str) -> dict[str, Any]:
+        id_ = NEW_ID + len(self.writes)
+        viewer = self.state["viewer"]
+        return {
+            "id": id_,
+            "user": {"login": viewer, "type": "Bot" if viewer.endswith("[bot]") else "User"},
+            "author_association": "NONE",
+            "body": body,
+            "created_at": NOW,
+            "updated_at": NOW,
+            "html_url": f"https://github.com/{repo}/issues/{number}#issuecomment-{id_}",
+        }
+
+    def _issue(self, number: int, fields: dict[str, Any]) -> dict[str, Any]:
+        viewer = self.state["viewer"]
+        return {
+            "number": number,
+            "state": "open",
+            "title": fields["title"],
+            "body": fields.get("body", ""),
+            "labels": [{"name": name} for name in fields.get("labels", [])],
+            "user": {"login": viewer, "type": "Bot" if viewer.endswith("[bot]") else "User"},
+            "author_association": "NONE",
+            "created_at": NOW,
+            "html_url": f"https://github.com/{self.state['repo']}/issues/{number}",
+        }
+
+    def install(self, folder: Path) -> Path:
+        """A `gh` in folder/bin that answers from folder/state.json, where every call is kept; the
+        bin folder, to be put first on `PATH`"""
+        (folder / "bin").mkdir(parents=True)
+        self.save(folder)
+        gh = folder / "bin" / "gh"
+        here, state = shlex.quote(str(Path(__file__).resolve())), shlex.quote(str(folder / "state.json"))
+        gh.write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} -I {here} {state} "$@"\n', encoding="utf-8")
+        gh.chmod(0o755)
+        return gh.parent
+
+    def save(self, folder: Path) -> None:
+        (folder / "state.json").write_text(json.dumps(self.state, indent=1), encoding="utf-8")
+
+
+def _parsed(words: list[str], stdin: str | None) -> tuple[str, str, str | None, dict[str, Any]]:
+    """A `gh api` call's route, method, `--jq` and fields, as gh reads them"""
+    route, method, jq, fields = "", None, None, {}
+    rest = iter(words[1:])
+    for word in rest:
+        if word in ("-X", "--method"):
+            method = next(rest)
+        elif word in ("--jq", "-q"):
+            jq = next(rest)
+        elif word in ("-H", "--header", "--hostname"):
+            next(rest)
+        elif word in ("-f", "-F", "--field", "--raw-field"):
+            name, _, value = next(rest).partition("=")
+            from_file = word in ("-F", "--field") and value.startswith("@")
+            fields[name] = Path(value[1:]).read_text(encoding="utf-8") if from_file else value
+        elif word == "--input":
+            path = next(rest)
+            fields |= json.loads((stdin or "") if path == "-" else Path(path).read_text(encoding="utf-8"))
+        elif not word.startswith("-"):
+            route = word
+    given = method or ("POST" if fields and route != "graphql" else "GET")
+    return route, given, jq, fields
+
+
+def _uncalled(value: Any) -> Any:
+    return CALL.sub("", value).rstrip() if isinstance(value, str) else value
+
+
+def _jq(value: Any, program: str | None) -> str:
+    if program is None:
+        return json.dumps(value)
+    ran = subprocess.run(["jq", "-r", "-c", program], input=json.dumps(value), capture_output=True, text=True)
+    if ran.returncode != 0:
+        raise Unrecorded(f"jq refused {program!r}: {ran.stderr}")
+    return ran.stdout
+
+
+def main(state: str, *args: str) -> int:
+    """gh on `PATH`: one call answered, and the state written back"""
+    path = Path(state)
+    replay = Replay.of(path)
+    reads_stdin = "--input" in args and args[args.index("--input") + 1] == "-"
+    code, out, err = replay.answer(args, sys.stdin.read() if reads_stdin else None)
+    replay.save(path.parent)
+    sys.stdout.write(out)
+    sys.stderr.write(err)
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main(*sys.argv[1:]))

@@ -8,17 +8,10 @@ from typing import Any
 
 import pytest
 
-from shipmill import answer, question_family
-from shipmill.agent_marker import marked
-from shipmill.answer import Comment, Item, Kind, Request
 from shipmill.asking import Row, repeat_of
 from shipmill.domain.measures import thread_answers
-from shipmill.errors import ReleaseError
-from shipmill.model import Kind as ItemKind
-from shipmill.model import Labels
 
 from . import questions
-from .test_answer import read_reply
 from .test_app_gh import host
 from .test_pr_gate import (
     DIRECTION,
@@ -178,61 +171,6 @@ def test_2737_repeats_compares_zone_and_asks(newer: str, older: str, same: bool)
 
 
 # decision answer reads the open question from the comments, with or without the label (#2737)
-
-APP = "shipmill-demo[bot]"
-OPTIONS = ("Take every recommendation: it lands", "Keep it open: nothing lands")
-
-
-def item_of(*comments: Comment, labels: frozenset[str] = frozenset()) -> Item:
-    return Item(7, ItemKind.PULL, True, Labels.of(sorted(labels)), "", "2026-11-20T10:00:00Z", comments)
-
-
-def app_question(when: str, number: str, zone: str = "scope") -> Comment:
-    body = questions.question("which way?", OPTIONS, to="amy", zone=zone)
-    return Comment(APP, "NONE", body, when, number)
-
-
-def app_withdrawn(when: str) -> Comment:
-    return Comment(APP, "NONE", WITHDRAWN, when, "")
-
-
-def relay_of(item: Item) -> answer.Composed:
-    request = Request(Kind.QUESTION, 7, "1", "amy")
-    return answer.compose(item, request, APP, frozenset({"amy"}), frozenset)
-
-
-def relayed_question(composed: answer.Composed) -> str:
-    """The comment id the relay's marker names as the question it answers (#2625, spec 160)"""
-    found = question_family.relay(marked(composed.body), question_family.REPO)
-    assert found is not None and found.question is not None, composed.body
-    return str(found.question)
-
-
-def test_2737_decision_answer_answers_a_question_without_the_label() -> None:
-    asked = app_question("2026-11-20T10:01:00Z", "11")
-    bare = relay_of(item_of(asked))
-    assert relayed_question(bare) == "11"
-    assert not bare.unlabel  # nothing to take off
-    assert relay_of(item_of(asked, labels=frozenset({"needs-decision"}))).unlabel
-
-
-def test_2737_decision_answer_skips_a_withdrawn_question() -> None:
-    first = app_question("2026-11-20T10:01:00Z", "11")
-    second = app_question("2026-11-20T10:02:00Z", "12", zone="security")
-    composed = relay_of(item_of(first, second, app_withdrawn("2026-11-20T10:03:00Z")))
-    assert relayed_question(composed) == "11"
-
-
-def test_2737_decision_answer_refuses_only_when_no_question_is_open() -> None:
-    only = item_of(app_question("2026-11-20T10:01:00Z", "11"), app_withdrawn("2026-11-20T10:02:00Z"))
-    with pytest.raises(ReleaseError, match="carries no open needs-decision question"):
-        relay_of(only)
-    reply = Comment("amy", "OWNER", "1", "2026-11-20T10:02:00Z", "12")
-    answered = item_of(app_question("2026-11-20T10:01:00Z", "11"), *read_reply(reply, 1))
-    with pytest.raises(ReleaseError, match="carries no open needs-decision question"):
-        relay_of(answered)
-    # a typed reply no reading covers answers nothing (spec 160 section 3): the question stays open
-    assert relayed_question(relay_of(item_of(app_question("2026-11-20T10:01:00Z", "11"), reply))) == "11"
 
 
 # `decision ask` posts no question that asks again what the maintainer answered at the same head

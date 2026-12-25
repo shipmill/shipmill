@@ -129,7 +129,6 @@ import importlib.metadata
 import json
 import os
 import re
-import shlex
 import shutil
 import sqlite3
 import subprocess
@@ -267,9 +266,6 @@ from shipmill.app_gh import (
     MergeReader,
     MergeReads,
     StatusWrite,
-    as_app,
-    as_host,
-    as_person,
     body_edit,
     body_reader,
     bundled_repo_flag,
@@ -320,7 +316,7 @@ from shipmill.app_gh import (
 )
 from shipmill.app_install import WAIT_SECONDS, guide
 from shipmill.app_install import check as app_install_check
-from shipmill.app_login import AsApp, UrllibWeb, UserLogin, Web, Writer, decider_token, remove_login, store_login
+from shipmill.app_login import AsApp, UrllibWeb, UserLogin, Web, Writer, remove_login, store_login
 from shipmill.autonomy import Autonomy, AutonomyPolicy, Stage, StageKind
 from shipmill.bundle import skills_dir
 from shipmill.claims import (
@@ -419,6 +415,20 @@ from shipmill.errors import ReleaseError
 from shipmill.forge.credit_reads import CreditReader, GitHubCredit
 from shipmill.forge.vet import Vet
 from shipmill.forge.visibility import visibility_of
+from shipmill.forge.writer import (
+    AS_HOST,
+    App,
+    AppReach,
+    Decided,
+    Folder,
+    Speaker,
+    as_app,
+    as_host,
+    owners_choice,
+    refuse_as_host,
+)
+from shipmill.forge.writer import Host as HostLogin
+from shipmill.forge.writer import identity as chosen_identity
 from shipmill.gate import (
     NEEDS_SANDBOX,
     ClaudeCli,
@@ -1389,23 +1399,8 @@ def _parser() -> argparse.ArgumentParser:
             "--json", action="store_true", help="print the result or the refusal as one JSON object (spec 143)"
         )
 
-    p = sub.add_parser(
-        "decision", help="relay the maintainer's answer to a question (spec 107), or note a choice with none (spec 144)"
-    )
+    p = sub.add_parser("decision", help="ask a question (spec 150), or note a choice with none (spec 144)")
     deciding = p.add_subparsers(dest="move", required=True)
-    q = deciding.add_parser(
-        "answer", help="answer the item's open question with an option or the maintainer's own words"
-    )
-    q.add_argument("number", type=int, help="the issue or pull request")
-    q.add_argument("option", nargs="?", help="the option's number, as the question lists it")
-    q.add_argument("--own", help="the maintainer's own words (`own: <words>`), in place of an option")
-    q.add_argument(
-        "--basis",
-        choices=tuple(answer.Basis),
-        help="a `Basis:` line after the answer: the user answered this item, a round of several, or by a standing "
-        "approval (D-93)",
-    )
-    relay_args(q)
     q = deciding.add_parser(
         "note", help="record the maintainer's choice on an item with no needs-decision question (spec 144)"
     )
@@ -1846,11 +1841,20 @@ def main(
             tee,
             gh_runner or run_routed,  # S-166-28: a runner given alone runs a component's read too
         )
-        reach = _GhHub(api or UrllibApi(), signer or Openssl(), web or UrllibWeb())
+        reach = AppReach(api or UrllibApi(), signer or Openssl(), web or UrllibWeb())
         return _gh(root, passed, reach, env, user_home, gh_runner or run_gh, readers)
-    if args.command in ("spec", "revert", "pool", "progress", "wait", "readings", "triage", "pr", *_RELAYS) or (
-        args.command == "review" and args.review_command == "record"
-    ):
+    if args.command in (
+        "spec",
+        "revert",
+        "pool",
+        "progress",
+        "wait",
+        "readings",
+        "triage",
+        "pr",
+        "decision",
+        *_RELAYS,
+    ) or (args.command == "review" and args.review_command == "record"):
         readers = _GhReaders(
             merge_reader or _gh_reader,
             credit_reader or _credit_reader,
@@ -1863,7 +1867,7 @@ def main(
             tee,
             gh_runner or run_routed,
         )
-        reach = _GhHub(api or UrllibApi(), signer or Openssl(), web or UrllibWeb())
+        reach = AppReach(api or UrllibApi(), signer or Openssl(), web or UrllibWeb())
         through = _GhPath(reach, env, user_home, readers)
         if args.command == "pool":  # spec 145: its reads and writes through shipmill gh's path
             reader = login or (lambda: host_login(root))
@@ -1887,7 +1891,10 @@ def main(
             return _review_record(root, args, through, classify)
         if args.command == "revert":
             return _revert_open(root, args, through)
-        if args.command in _RELAYS:  # specs 107, 108: each move prints what it wrote and reads no state (D-192)
+        if args.command in (
+            "decision",
+            *_RELAYS,
+        ):  # each move prints what it wrote (D-192)
             reader = login or (lambda: host_login(root))
             if args.command == "project" and args.move == "check":
                 check_reads = (_intake_runner(state), chains or link.run_chains)
@@ -1974,7 +1981,7 @@ def main(
             _settled(root, args.command, relation, settling)
         return code
     if args.command == "claim":  # spec 102: as `shipmill gh` would write, the App where app_id is set
-        reach = _GhHub(api or UrllibApi(), signer or Openssl(), web or UrllibWeb())
+        reach = AppReach(api or UrllibApi(), signer or Openssl(), web or UrllibWeb())
         hub_of = claims or functools.partial(_claims_gh, environ=env, home=user_home, hub=reach)
         live = functools.partial(_live_graph, item_reading())
         return _claim(root, args, env, now or dt.datetime.now(dt.UTC), hub_of, live)
@@ -2143,7 +2150,9 @@ def main(
             tee,
         )
         # spec 117: the tick's state labels are written as `shipmill gh` writes
-        through = _GhPath(_GhHub(api or UrllibApi(), signer or Openssl(), web or UrllibWeb()), env, user_home, readers)
+        through = _GhPath(
+            AppReach(api or UrllibApi(), signer or Openssl(), web or UrllibWeb()), env, user_home, readers
+        )
         # D-164: the tick runs on the plugin's version, re-executing before it reads GitHub
         switched = _gate_switch(root, list(argv), env, execute or _execute, claude or _switch_run)
         if environ is None:  # read once: the sessions this tick starts don't inherit the marker
@@ -2730,16 +2739,16 @@ def _app_check(root: Path, args: argparse.Namespace, environ: Mapping[str, str],
         raise ReleaseError(f"--repo {root} is not a folder")
     git = Git(root)
     top = Path(git.run("rev-parse", "--show-toplevel").strip()) if git.ok("rev-parse", "--show-toplevel") else None
-    top = top or _unreadable_top(root) or root
+    top = top or Folder.of(root).top or root
     identity = gh_identity_of(top)
     app_id = identity.app_id
     if app_id is None:  # S-082-6: the repo's recorded choice, else the three choices
         if identity.identity is WriteAs.HOST:
             print(f'writes here go as the host\'s gh login: {top / CONFIG_PATH} sets [agents] identity = "host"')
             return 0
-        repo = _refused_repo(top, top, _known_origin(top) if git.ok("rev-parse", "--show-toplevel") else None, None)
+        repo = Folder(root, top, git.ok("rev-parse", "--show-toplevel")).named()
         if identity.identity is WriteAs.NONE:
-            raise _owners_choice(repo)
+            raise owners_choice(repo)
         lines = [f"the App isn't available here: no [agents] app_id in {top / CONFIG_PATH}", *identity_choices(repo)]
         raise ReleaseError("\n".join(lines))
     found = availability(app_id, environ, home)
@@ -2755,7 +2764,7 @@ def _component_token(root: Path, repo: str) -> None:
     can't read still has its config, as `shipmill gh` reads it"""
     git = Git(root)
     readable = git.ok("rev-parse", "--show-toplevel")
-    top = Path(git.run("rev-parse", "--show-toplevel").strip()) if readable else _unreadable_top(root)
+    top = Path(git.run("rev-parse", "--show-toplevel").strip()) if readable else Folder.of(root).top
     product = None if top is None else ProductConfig.load(top)
     if top is None or product is None or not product.component:
         return
@@ -2844,67 +2853,10 @@ def _leading(passed: list[str]) -> _Leading:
     return _Leading(key, product, host, rest)
 
 
-AS_HOST = "--as-host"
-
-
-def _refused_repo(root: Path, top: Path | None, origin: str | None, gh_args: list[str] | None) -> str:
-    """The repo a refused write names: gh's -R, else the checkout's origin, else its path, else
-    the folder outside any checkout"""
-    named = None if gh_args is None else repo_value(gh_args)
-    return named or origin or (str(top) if top is not None else f"the folder {root} (no git checkout)")
-
-
-def _owners_choice(repo: str) -> ReleaseError:
-    """S-082-2, S-082-3, S-082-5, S-082-6: the exit 2 of a write in a repo whose [agents]
-    identity = "none"; it recommends no other identity, since the owner already chose"""
-    return ReleaseError(
-        f'refusing a write to {repo}: {CONFIG_PATH} sets [agents] identity = "none", so this repo\'s owner chose '
-        "that agents don't write to GitHub here\n"
-        "shipmill wrote nothing: hand the text to a person, who posts it as themselves"
-    )
-
-
-def _host_write_refused(
-    root: Path, top: Path | None, origin: str | None, config: bool, gh_args: list[str] | None
-) -> ReleaseError:
-    """S-037-1, S-037-2, S-082-4: the exit 2 of a write with no [agents] app_id and no recorded
-    choice, which the call (--as-host) doesn't allow, naming the repo, the three choices, and
-    the setup that records one; without gh_args (spec open's writes, S-053-7, S-082-5) no
-    one-call line, since no one call allows a command of shipmill's own"""
-    repo = _refused_repo(root, top, origin, gh_args)
-    if top is None:
-        why = f"the folder {root} is in no git checkout, so it has no {CONFIG_PATH} and no [agents] app_id"
-    elif not config:
-        why = f"{top} has no {CONFIG_PATH}, so no [agents] app_id"
-    else:
-        why = f"{CONFIG_PATH} sets no [agents] app_id"
-    lines = [f"refusing a write to {repo} as the host's gh login: {why}", *identity_choices(repo)]
-    if gh_args is not None:
-        lines.append(f"allow this one call: {cli_command()} gh {AS_HOST} {shlex.join(gh_args)}")
-    return ReleaseError("\n".join(lines))
-
-
-def _unreadable_top(root: Path) -> Path | None:
-    """The nearest folder at or above root holding a .git that git couldn't read (a worktree
-    whose repo is gone, a checkout of dubious ownership); None outside any checkout. Its config
-    still decides gh's identity, so git failing never reads as "no App" (D-14)"""
-    return next((folder for folder in (root, *root.parents) if (folder / ".git").exists()), None)
-
-
-@dataclass(frozen=True, slots=True)
-class _GhHub:
-    """How `shipmill gh` reaches GitHub besides gh: its REST API, openssl for the App's JWT, and
-    github.com for a decider's token refresh (spec 051)"""
-
-    api: Api
-    signer: Signer
-    web: Web
-
-
 def _gh(
     root: Path,
     passed: list[str],
-    hub: _GhHub,
+    hub: AppReach,
     environ: Mapping[str, str],
     home: Path,
     runner: GhRunner,
@@ -3007,16 +2959,11 @@ def _gh(
     hold_short_head(gh_args)  # S-030-24: before any token, App or not; --product refuses a merge whole
     if not root.is_dir():  # a mistyped --repo must not read as a repo with no App
         raise ReleaseError(f"--repo {root} is not a folder")
-    git = Git(root)
-    readable = git.ok("rev-parse", "--show-toplevel")
-    top = Path(git.run("rev-parse", "--show-toplevel").strip()) if readable else _unreadable_top(root)
+    folder = Folder.of(root)
+    top, readable = folder.top, folder.readable
     identity = GhIdentity(config=False) if top is None else gh_identity_of(top)
     app_id = identity.app_id
-    if app_id is not None and leading.as_host:  # S-037-10: before any token, App or not (D-14)
-        raise ReleaseError(
-            f"{AS_HOST} is refused: {CONFIG_PATH} sets [agents] app_id, so a write here goes as the App or not at "
-            "all (D-14); drop --as-host, or, without the App's key on this host, run plain gh as yourself (spec 033)"
-        )
+    refuse_as_host(identity, leading.as_host)  # S-037-10: before any token, App or not (D-14)
     product = None if top is None else ProductConfig.load(top)
     if top is not None and product is not None and readable:  # S-038-3: before any token, App or not
         product.refuse_self(_known_origin(top))
@@ -3036,15 +2983,21 @@ def _gh(
         named = named_repo(gh_args)
         if named is not None:
             product.refuse_outside(named, _origin_repo(top), f"gh's -R {named}")
-    if top is None or app_id is None:
-        if key is not None:
-            raise ReleaseError(f"--app-key names an App's key, but no [agents] app_id is set in {CONFIG_PATH}")
-        if not is_read(gh_args) and identity.identity is WriteAs.NONE:  # S-082-2, S-082-3: --as-host too
-            origin = _known_origin(top) if top is not None and readable else None
-            raise _owners_choice(_refused_repo(root, top, origin, gh_args))
-        if not (is_read(gh_args) or identity.identity is WriteAs.HOST or leading.as_host):
-            origin = _known_origin(top) if top is not None and readable else None
-            raise _host_write_refused(root, top, origin, identity.config, gh_args)
+    write = not is_read(gh_args)
+    # S-037-1, S-082-2, S-082-3: a write no identity allows is refused here, --as-host too
+    speaker = chosen_identity(
+        folder,
+        identity,
+        hub,
+        environ,
+        home,
+        write=write,
+        host=leading.as_host,
+        key=key,
+        repo=lambda: repo_value(gh_args),
+        words=gh_args,
+    )
+    if top is None or app_id is None or isinstance(speaker, HostLogin):
         if status is not None:  # S-090-3: the host's login writes it, found among the item's comments
             binary, env = find_gh(environ), as_host(environ)
             origin = _known_origin(top) if top is not None and readable else None
@@ -3084,17 +3037,11 @@ def _gh(
             route = _RouteRun(route_args, _gh_default(environ, origin), code, printed)
             _route_settled(top, route, _settle_login(environ, home, signer, api))
         return code
-    if not readable:
-        raise ReleaseError(
-            f"git can't read the checkout at {top}, which sets [agents] app_id, so the App's token can't be had; "
-            f"`git -C {top} status` names why"
-        )
     repo = named_repo(gh_args) or _origin_repo(top)
     if status is not None and status.repo is not None:  # S-090-1: a URL's repo is the one written
         repo = status.repo
     if repo is None:
         raise ReleaseError(f"{top}'s origin isn't a GitHub repo; name the repo with gh's -R owner/name")
-    app_bucket = Bucket.app(app_id, repo.partition("/")[0])  # S-155-3: named beside the App's token
     merge = merge_of(gh_args)
     trailer = identity.trailer  # S-051-3, S-051-4: author, else the deprecated credit; None: as before (S-051-2)
     if merge is not None and gh_args[0] == "api":  # S-049-10, S-119-9: before any token
@@ -3109,19 +3056,15 @@ def _gh(
             f"--{identity.merge_method}` instead"
         )
     binary = find_gh(environ)
-    cache = state_dir(Git(top)) / CACHE
     # S-033-11: the key at --app-key, else SHIPMILL_APP_KEY, else the default path; none there
     # exits 2 before any token, cached or not, and gh never runs (D-14)
-    path = require_key(key or session_key(app_id, environ, home))
-    # the App's bot login, read once however many readers ask for it
-    bot_login = functools.cache(functools.partial(app_login(signer, api), app_id, path))
+    require_key(speaker.key)
+    bot_login = speaker.login
     token: str | None = None
     if status is not None:  # S-090-3: as the App, its bot's status comment, found with the App's token
-        token = _gh_token(cache, repo, app_id, path, hub)
+        token = speaker.token(repo)
         default = _gh_default(environ, _known_origin(top))
-        gh_args = _status_args(
-            status, default, binary, as_app(environ, token, app_bucket.name), readers.current, bot_login
-        )
+        gh_args = _status_args(status, default, binary, speaker.env(token, repo), readers.current, bot_login)
     # spec 050: before any token; a merge's args pass as given, and an edit's wait for its record
     edit = body_edit(gh_args, read)
     # S-165-2: a session's issue gets the filed pair, an operation's record none
@@ -3135,7 +3078,7 @@ def _gh(
     gh_args = origin_args(gh_args, environ)  # S-119-1, S-119-2, S-119-4: before any token, so gh never runs
     labelled = label_edit(gh_args)  # #1312: read from the args before any token, checked once it is had
     if token is None:
-        token = _gh_token(cache, repo, app_id, path, hub)
+        token = speaker.token(repo)
     if edit is not None:
         default = _gh_default(environ, _known_origin(top))
         # S-119-6: a pull request's body edit keeps its origin lines
@@ -3143,7 +3086,7 @@ def _gh(
             edit,
             default,
             binary,
-            as_app(environ, token, app_bucket.name),
+            speaker.env(token, repo),
             readers.current,
             composed_record=composed_record,
             composed=pairs,
@@ -3155,10 +3098,10 @@ def _gh(
             closing,
             _gh_default(environ, _known_origin(top)),
             binary,
-            as_app(environ, token, app_bucket.name),
+            speaker.env(token, repo),
             readers.current,
         )
-    env = as_app(environ, token, app_bucket.name)
+    env = speaker.env(token, repo)
     if labelled is not None:  # #1312: as the App, before gh runs, by triage_state.py's readers
         hold_label(labelled, _gh_default(environ, _known_origin(top)), binary, env, readers.current, bot_login)
     app = functools.partial(_app_login, bot_login, trailer) if trailer else None
@@ -3180,23 +3123,21 @@ def _gh(
         provenance = _provenance(record, gh_args)
         if trailer is not None and app is not None:
             credit = _merge_credit(record, app, assisted)
-            author = _AsApp(dict(env))
+            author = Speaker(dict(env))
             if assisted:  # S-051-7: the pull request's deciders, by spec 049
                 found = [] if credit is None else credit.found
-                author = _as_decider(
-                    found, f"no trusted person decided pull request #{pull[1]}", app_id, home, hub, env
-                )
+                author = speaker.speaker(_decided(found, f"no trusted person decided pull request #{pull[1]}"), env)
             if credit is not None:
                 bot = None
                 # S-051-11, D-170: the App's bot on a merge commit, whose author GitHub makes the person
                 # merging; on a squash only when the App, which GitHub makes its author, didn't open it
                 merge_commit = named_method(gh_args) is MergeMethod.MERGE
-                if author.writer is not None and (merge_commit or not opened_by(credit.record, app())):
+                if author.person is not None and (merge_commit or not opened_by(credit.record, app())):
                     try:
-                        bot = _bot_account(app(), app_id, api, token, author.writer.login)
+                        bot = _bot_account(app(), app_id, api, token, author.person.login)
                     except AsApp as exc:  # S-051-9: as the App, with autonomous mode's trailer
-                        author = _AsApp(dict(env), None, f"author: the App; {exc}")
-                gh_args = _credit(gh_args, credit, readers, trailer, identity.merge_method, author.writer, bot)
+                        author = Speaker(dict(env), None, f"author: the App; {exc}")
+                gh_args = _credit(gh_args, credit, readers, trailer, identity.merge_method, author.person, bot)
             author.say()
             env = author.env
         if record is not None and provenance is not None:  # S-119-7: after any credit trailer
@@ -3204,9 +3145,9 @@ def _gh(
     elif assisted and app is not None and write_command(gh_args) in (ISSUE_CREATE, PR_CREATE):
         credit_reads = readers.credit(top, binary, {**env, "GH_REPO": repo})
         found, none = _create_deciders(credit_reads, gh_args, decided, repo, app)
-        author = _as_decider(found, none, app_id, home, hub, env)
-        if author.writer is not None:  # S-051-10: the marker kept, and the line naming whose decision it was
-            gh_args = person_args(gh_args, author.writer.login.value)
+        author = speaker.speaker(_decided(found, none), env)
+        if author.person is not None:  # S-051-10: the marker kept, and the line naming whose decision it was
+            gh_args = person_args(gh_args, author.person.login.value)
         author.say()
         env = author.env
     # spec 081: the text as gh would send it, the repo's visibility read as the App
@@ -3215,20 +3156,20 @@ def _gh(
         status,
         lambda: _leak_check(
             sent,
-            _Reach(binary, as_app(environ, token, app_bucket.name), readers.current, readers.probe),
+            _Reach(binary, speaker.env(token, repo), readers.current, readers.probe),
             readers.private_home,
         ),
     )
     # S-051-12: every other command as the App
     # spec 114: the App's bucket on the repo's owner; a decider's own token spends none of shipmill's
     as_the_app = env.get("GH_TOKEN") == token
-    budget = _gh_budget(environ, home, Bucket.app(app_id, repo.partition("/")[0]))
+    budget = _gh_budget(environ, home, speaker.bucket(repo))
     routed = settles and status is None  # S-158-37: a hand-run route names its changes
     argv = [str(binary), *gh_args]
     teed = routed and creates_issue(route_args)
     code, printed = _run_route(runner, readers, argv, env, fed, budget if as_the_app else None, teed=teed)
     if held is not None and code == 0:  # S-056-8: as the App, whoever the merge went out as
-        _unqueue(held, binary, as_app(environ, token, app_bucket.name), readers.current)
+        _unqueue(held, binary, speaker.env(token, repo), readers.current)
     if settles and status is not None and code == 0:  # S-158-23: progress's other adapter
         _status_settled(top, status, repo, _settle_login(environ, home, signer, api))
     if routed:
@@ -3333,15 +3274,6 @@ def _vetted(top: Path, path: _GhPath, gh_args: list[str], repo: str, what: str) 
     return []
 
 
-def _gh_token(cache: Path, repo: str, app_id: int, path: Path, hub: _GhHub) -> str:
-    """The App's installation token for repo (spec 012); one not installed there exits 2 naming
-    the install command"""
-    try:
-        return app_token(cache, repo, app_id, path, dt.datetime.now(dt.UTC), hub.signer, hub.api)
-    except NotInstalled as exc:
-        raise ReleaseError(f"{exc}; install it with `{cli_command()} app-install {repo}`") from None
-
-
 def _status_args(
     status: StatusWrite,
     default: str | None,
@@ -3438,39 +3370,9 @@ def _create_deciders(
         return [], f"its decider can't be read: {exc}"
 
 
-@dataclass(frozen=True, slots=True)
-class _AsApp:
-    """Whom a write goes out as (spec 051): gh's env, the person written as (None: the App),
-    and the stderr line saying so (None: autonomous mode, which says nothing). The line never
-    holds a token"""
-
-    env: dict[str, str]
-    writer: Writer | None = None
-    line: str | None = None
-
-    def say(self) -> None:
-        if self.line is not None:
-            print(self.line, file=sys.stderr)
-
-
-def _as_decider(
-    found: Sequence[Named], none: str, app_id: int, home: Path, hub: _GhHub, env: Mapping[str, str]
-) -> _AsApp:
-    """S-051-7 to S-051-9: gh's env as the first decider found, with their stored user access
-    token, refreshed when it has expired, and the line naming them and why; env, the App's,
-    with the line saying why when there is no decider (none) or no token of theirs GitHub takes"""
-    if not found:
-        return _AsApp(dict(env), None, f"author: the App; {none}")
-    first = found[0]
-    try:
-        login = UserLogin(first.person.login)
-    except ReleaseError:  # a login no user can have stores no token
-        return _AsApp(dict(env), None, f"author: the App; `@{first.person.login}` is no user who can run app-login")
-    try:
-        writer = decider_token(app_id, login, home, hub.api, hub.web, dt.datetime.now(dt.UTC))
-    except AsApp as exc:
-        return _AsApp(dict(env), None, f"author: the App; {exc}")
-    return _AsApp(as_person(env, writer.token.access_token), writer, f"author: `@{login}`, who {first.why}")
+def _decided(found: Sequence[Named], none: str) -> Decided:
+    """The first of a write's deciders, whom the writer writes as; none says why there is nobody"""
+    return Decided(found[0].person.login, found[0].why) if found else Decided(None, none)
 
 
 def _bot_account(login: str, app_id: int, api: Api, token: str, decider: UserLogin) -> Account:
@@ -4126,7 +4028,7 @@ class _GhPath:
     """What `shipmill gh` runs with besides its arguments, for a command of shipmill's own whose
     GitHub calls go through it (spec 053)"""
 
-    reach: _GhHub
+    reach: AppReach
     environ: Mapping[str, str]
     home: Path
     readers: _GhReaders
@@ -4221,14 +4123,18 @@ def _spec_writes(top: Path, path: _GhPath) -> None:
     without it, the owner's choice for [agents] identity = "none" (S-082-5), and the refusal of
     a write as the host's login unless [agents] identity = "host". The token itself is minted
     by the reads that follow, through `shipmill gh`"""
-    identity = gh_identity_of(top)
-    if identity.app_id is None:
-        if identity.identity is WriteAs.NONE:
-            raise _owners_choice(_refused_repo(top, top, _known_origin(top), None))
-        if identity.identity is not WriteAs.HOST:
-            raise _host_write_refused(top, top, _known_origin(top), identity.config, None)
-        return
-    require_key(session_key(identity.app_id, path.environ, path.home))
+    speaker = _writer_identity(top, path.environ, path.home, path.reach)
+    if isinstance(speaker, App):
+        require_key(speaker.key)
+
+
+def _writer_identity(
+    top: Path, environ: Mapping[str, str], home: Path, reach: AppReach, *, write: bool = True, repo: str | None = None
+) -> HostLogin | App:
+    """Whom one of shipmill's own commands runs gh as in the checkout at top; a write no recorded
+    choice allows is refused, and no one-call form is named, since no one call allows it"""
+    folder = Folder(top, top, True)
+    return chosen_identity(folder, gh_identity_of(top), reach, environ, home, write=write, repo=lambda: repo)
 
 
 class _SpecHub:
@@ -4316,7 +4222,6 @@ class _SpecHub:
 
 # spec 107: the commands that relay a maintainer's move, by the entity each names
 _RELAYS = {
-    "decision": answer.Kind.QUESTION,
     "goal-plan": answer.Kind.PLAN,
     "project": answer.Kind.PROJECT,
     "opportunity": answer.Kind.OPPORTUNITY,
@@ -4326,7 +4231,6 @@ _RELAYS = {
 # goes through `_settled`, which refuses a name not listed here
 OPERATIONS = frozenset(
     {
-        "decision answer",
         "decision note",
         "decision veto",
         "decision ask",
@@ -4477,7 +4381,7 @@ def _answer(
     environ: Mapping[str, str],
     say: Callable[[str], None],
 ) -> operations.Done:
-    """Spec 107: `decision answer`, `goal-plan answer`, `project`, and `opportunity accept`, in the
+    """Spec 107: `goal-plan answer`, `project`, and `opportunity accept`, in the
     checkout's own repo, its GitHub reads and writes through
     `shipmill gh`'s path; prints the comment's URL"""
     if not root.is_dir():
@@ -4497,16 +4401,14 @@ def _answer(
     request = answer.Request(
         kind,
         args.number,
-        args.option if kind is answer.Kind.QUESTION else getattr(args, "verb", args.move),
+        getattr(args, "verb", args.move),
         args.by.removeprefix("@"),
-        own=getattr(args, "own", None),
         only=getattr(args, "only", None),
         excepted=getattr(args, "excepted", None),
         until=getattr(args, "until", None),
         reason=getattr(args, "reason", None),
         goal=getattr(args, "goal", None),
         note=args.note,
-        basis=None if getattr(args, "basis", None) is None else answer.Basis(args.basis),
         relayed_by=args.relayed_by,
         dry_run=args.dry_run,
     )
@@ -4726,7 +4628,7 @@ class _PoolHub:
         try:
             return self._run(gh_args(str(written)), what)
         finally:
-            written.unlink()
+            written.unlink(missing_ok=True)
 
     @staticmethod
     def _last(out: str, what: str) -> str:
@@ -5071,7 +4973,7 @@ class _CheckHub(_MoveHub):
                 ["issue", "create", "-R", self._repo, "--title", title, "--body-file", str(written)], "issue create"
             )
         finally:
-            written.unlink()
+            written.unlink(missing_ok=True)
         lines = [line.strip() for line in out.splitlines() if line.strip()]
         if not lines:
             raise ReleaseError("gh issue create printed no issue URL")
@@ -5168,7 +5070,7 @@ def _revert_app(top: Path, path: _GhPath) -> str:
     identity = gh_identity_of(top)
     if identity.app_id is None:
         if identity.identity is WriteAs.NONE:
-            raise _owners_choice(_refused_repo(top, top, _known_origin(top), None))
+            raise owners_choice(Folder(top, top, True).named())
         raise ReleaseError(
             f"the App isn't available: {CONFIG_PATH} sets no [agents] app_id, and revert open writes as the App "
             "alone and reverts only the App's merges (spec 079, D-54); nothing was written"
@@ -5471,7 +5373,7 @@ class _ReadingsHub:
             argv = ["api", "-X", "PATCH", route, "-F", f"body=@{written}"]
             code, out = _through_gh(self._top, self._path, argv, composed_pairs=READINGS_PAIRS)
         finally:
-            written.unlink()
+            written.unlink(missing_ok=True)
         if code != 0:
             raise ReleaseError(f"gh api -X PATCH {route} exited {code}")
         what = f"gh api -X PATCH {route}"
@@ -5664,7 +5566,7 @@ class _PrOpenHub:
         try:
             code, out = _through_gh(self._top, self._path, argv, composed_record=True)
         finally:
-            written.unlink()
+            written.unlink(missing_ok=True)
         if code != 0:
             raise ReleaseError(f"gh pr create exited {code}: {out.strip()[:200]}")
         found = [line.strip() for line in out.splitlines() if line.strip()]
@@ -5826,7 +5728,7 @@ class _AskingHub:
         try:
             out = self._run(argv, "issue create", composed=True)
         finally:
-            written.unlink()
+            written.unlink(missing_ok=True)
         # through `gh issue create`, which credits the decider under [agents] author = "decider" (spec 051) and
         # prints a URL alone: the change holds no body, author or times, so the issue gets no row and the
         # kept listing is dropped (spec 158 section 11)
@@ -5971,7 +5873,7 @@ def _post_comment(
             composed_pairs=composed_pairs,
         )
     finally:
-        written.unlink()
+        written.unlink(missing_ok=True)
     if code != 0:
         raise ReleaseError(f"gh api {route} exited {code}: {out.strip()[:200]}")
     what = f"gh api {route}"
@@ -6048,7 +5950,7 @@ class _ProgressHub:
         try:
             code, out = _through_gh(self._top, self._path, argv, ran=ran, settles=self._settles)
         finally:
-            written.unlink()
+            written.unlink(missing_ok=True)
         if code != 0 or not ran:
             raise ReleaseError(f"gh issue comment {number} --status exited {code}")
         # spec 090's route runs `gh api`'s create or PATCH, whose JSON answer names the write (spec 158 section 11)
@@ -6284,21 +6186,13 @@ def _claim_checkout(root: Path) -> tuple[Path, str]:
     return top, repo
 
 
-def _claims_gh(top: Path, repo: str, writes: bool, *, environ: Mapping[str, str], home: Path, hub: _GhHub) -> GhCli:
+def _claims_gh(top: Path, repo: str, writes: bool, *, environ: Mapping[str, str], home: Path, hub: AppReach) -> GhCli:
     """D-14, D-54: gh on repo as `shipmill gh` writes: as the App where [agents] app_id is set,
     its key missing or its token not had exiting 2 before any call; without app_id a write only
     where [agents] identity = "host", as the host's login, and a read as the host's login"""
-    identity = gh_identity_of(top)
-    if identity.app_id is None:
-        if writes and identity.identity is WriteAs.NONE:
-            raise _owners_choice(repo)
-        if writes and identity.identity is not WriteAs.HOST:
-            raise _host_write_refused(top, top, repo, identity.config, None)
-        return GhCli(top, env={**as_host(environ), "GH_REPO": repo})
-    key = require_key(session_key(identity.app_id, environ, home))
-    token = _gh_token(state_dir(Git(top)) / CACHE, repo, identity.app_id, key, hub)
-    bucket = Bucket.app(identity.app_id, repo.partition("/")[0])  # S-155-3: named beside the App's token
-    return GhCli(top, env={**as_app(environ, token, bucket.name), "GH_REPO": repo})
+    speaker = _writer_identity(top, environ, home, hub, write=writes, repo=repo)
+    env = speaker.env if isinstance(speaker, HostLogin) else speaker.env(speaker.token(repo), repo)
+    return GhCli(top, env={**env, "GH_REPO": repo})
 
 
 # What `decide classify --pr` reads in a checkout: the pull request, the production record, and

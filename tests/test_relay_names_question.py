@@ -8,16 +8,12 @@ from typing import Any
 
 import pytest
 
-from shipmill import answer, question_family
-from shipmill.agent_marker import marked
-from shipmill.answer import Comment, Item, Kind, Request
+from shipmill import question_family
 from shipmill.domain.measures import thread_answers
 from shipmill.domain.measures.decision_tally import Talk, tally
 from shipmill.domain.measures.retro_weeks import weeks
-from shipmill.model import CommentRef, Labels
-from shipmill.model import Kind as ItemKind
+from shipmill.model import CommentRef
 
-from . import questions
 from . import threads as thread_texts
 from .test_pr_gate import (
     DIRECTION,
@@ -175,43 +171,3 @@ def test_2625_the_retro_counts_the_answer_the_gate_counts() -> None:
 
 
 # decision answer writes the line naming the open question
-
-APP = "shipmill-demo[bot]"
-QUESTION = questions.question(
-    "which way?", ("Take every recommendation: it lands", "Keep it open: nothing lands"), to="amy"
-)
-
-
-def opened(question_id: str) -> Item:
-    asked = Comment(APP, "NONE", marked(QUESTION), "2026-11-20T10:01:00Z", question_id)
-    return Item(7, ItemKind.PULL, True, Labels.of(["needs-decision"]), "", "2026-11-20T10:00:00Z", (asked,))
-
-
-def test_2625_decision_answer_names_the_question_it_answers() -> None:
-    request = Request(Kind.QUESTION, 7, "1", "amy", note="checked")
-    body = answer.compose(opened(QUESTION_ID), request, APP, frozenset({"amy"}), frozenset).body
-    assert body.splitlines() == [
-        f"Decision by `@amy` on comment {QUESTION_ID}: option 1.",
-        f"<!-- shipmill:relay by=amy question={QUESTION_ID} option=1 -->",
-        "",
-        "Relayed by Claude Code.",
-        "Option 1. Take every recommendation",
-        "Note: checked",
-    ]
-    assert names(QUESTION_ID) not in body  # question= replaces the hidden line
-    relay = question_family.relay(marked(body), "o/r")
-    assert relay is not None and (relay.question, relay.option, relay.refused) == (int(QUESTION_ID), 1, None)
-    # shipmill gh's relay hold (D-120) still reads it as a relay
-    assert question_family.is_relay(marked(body))
-
-
-def test_2625_decision_answer_without_the_questions_id_writes_no_line() -> None:
-    request = Request(Kind.QUESTION, 7, "1", "amy")
-    body = answer.compose(opened(""), request, APP, frozenset({"amy"}), frozenset).body
-    assert body.splitlines() == [
-        "Decision by `@amy`: option 1.",
-        "<!-- shipmill:relay by=amy option=1 -->",
-        "",
-        "Relayed by Claude Code.",
-        "Option 1. Take every recommendation",
-    ]

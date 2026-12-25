@@ -1,4 +1,4 @@
-"""Spec 107: `shipmill decision answer`, `goal-plan answer`, `project`, and `opportunity accept`
+"""Spec 107: `shipmill goal-plan answer`, `project`, and `opportunity accept`
 write the maintainer's relayed answer in the form its reader counts"""
 
 import datetime as dt
@@ -10,20 +10,16 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import answer, item_rules, question_family
+from shipmill import answer, question_family
 from shipmill.agent_marker import marked
 from shipmill.answer import Comment, Item, Kind, Request
-from shipmill.app_gh import LabelEdit
 from shipmill.cli import main
-from shipmill.decision_label import removing_refusal
 from shipmill.domain.items import item_text
-from shipmill.domain.measures import thread_answers
 from shipmill.errors import ReleaseError
-from shipmill.item_marks import HOME
-from shipmill.model import Commented, CommentRef, Labelled, Labels
+from shipmill.model import Commented, Labelled, Labels
 from shipmill.model import Kind as ItemKind
 
-from . import questions, threads
+from . import questions
 from . import writes as wt
 from .conftest import guarded_home
 from .test_app import FakeSigner
@@ -68,19 +64,8 @@ def asked(body: str = QUESTION) -> Comment:
     return Comment(BOT, "NONE", marked(body), at(1))
 
 
-def read_reply(reply: Comment, option: int) -> tuple[Comment, Comment]:
-    """reply, with its databaseId, then the App's readings comment reading it as holding keys
-    (spec 160 section 3) taking option: a typed reply answers through its reading alone"""
-    body = threads.reading(int(reply.database_id), reply.created_at, repo=HOME, question=CommentRef(1), option=option)
-    return reply, Comment(BOT, "NONE", body, at(59), "99")
-
-
-def request(kind: Kind, answer_: str | None, **flags: str) -> Request:
+def request(kind: Kind, answer_: str, **flags: str) -> Request:
     return Request(kind, 7, answer_, "amy", **flags)  # type: ignore[arg-type]
-
-
-def decision(option: str | None, **flags: str) -> Request:
-    return request(Kind.QUESTION, option, **flags)
 
 
 def goal_plan(verb: str, **flags: str) -> Request:
@@ -147,120 +132,18 @@ def run(hub: FakeHub, req: Request) -> list[str]:
     return said
 
 
-# proves: S-107-1
-def test_s107_1_an_option_posts_the_relay_takes_the_label_off_and_prints_the_url() -> None:
-    hub = FakeHub(item(["needs-decision"], [asked()]))
-    said = run(hub, decision("2"))
-    [(_, body), unlabel] = hub.written
-    assert body.splitlines() == [
-        "Decision by `@amy`: option 2.",
-        "<!-- shipmill:relay by=amy option=2 -->",
-        "",
-        "Relayed by Claude Code.",
-        "Option 2. Keep it open",
-    ]
-    assert unlabel == ("unlabel", "needs-decision")
-    assert said == ["https://github.com/o/r/issues/7#issuecomment-1"]
-
-
-@pytest.mark.parametrize(
-    ("given", "line"),
-    [(decision("1"), "1"), (decision(None, own="only h2"), "own")],
-)
-@pytest.mark.parametrize("note", [None, "checked in the session"])
-def test_s107_2_the_relay_is_counted_by_every_reader(given: Request, line: str, note: str | None) -> None:
-    found = item(["needs-decision"], [asked()])
-    req = Request(Kind.QUESTION, 7, given.answer, "amy", own=given.own, note=note)
-    body = compose(found, req).body
-    assert line_of(body) == line
-    assert ("Their own answer: only h2" in body.splitlines()) is (given.own is not None)
-    assert (f"Note: {note}" in body.splitlines()) is (note is not None)
-    comments = posted(found, body).triage_comments(BOT)
-    relay = item_rules.relayed(comments, BOT)
-    assert relay is not None
-    index, who = relay
-    assert (index, who) == (1, "amy") and item_rules.relay_refused(comments, BOT, index) is None
-    reply = thread_answers.relayed_answer({"author": {"login": BOT}, "body": marked(body)}, frozenset({BOT}), {"amy"})
-    assert reply == ("" if given.own else line)  # pr_gate.py reads an option, and own=yes takes none
-    # shipmill gh's label rule lets needs-decision come off after it (#1312)
-    assert removing_refusal(comments, BOT, LabelEdit("gh issue edit", None, 7, False, True), "o/r") is None
-
-
 @pytest.mark.parametrize(
     ("found", "req", "said"),
     [
-        (item(["needs-decision"], [asked()]), decision("3"), "lists no option 3"),
-        (item(["needs-decision"]), decision("1"), "no open needs-decision question"),
-        (
-            item(["needs-decision"], [asked(), *read_reply(Comment("amy", "OWNER", "2", at(2), "12"), option=2)]),
-            decision("1"),
-            "no open",
-        ),
-        (item(["needs-decision"], [asked()]), decision(None, own="  "), "--own is empty"),
-        (item(["needs-decision"], [asked()]), decision(None, own="a\nb"), "several lines"),
         (item(["goal-plan"], body=PLAN), goal_plan("decline", reason="a\nb"), "several lines"),
-        (item(["needs-decision"], [asked()]), Request(Kind.QUESTION, 7, "1", "amy", note="x\ny"), "several lines"),
+        (item(["project"]), project("continue", note="x\ny"), "several lines"),
     ],
 )
-def test_s107_3_an_answer_no_question_counts_is_refused(found: Item, req: Request, said: str) -> None:
+def test_s107_3_an_answer_on_several_lines_is_refused(found: Item, req: Request, said: str) -> None:
     hub = FakeHub(found)
     with pytest.raises(ReleaseError, match=said):
         answer.run(req, hub, MAINTAINERS, lambda: frozenset(), print)
     assert hub.written == []
-
-
-GOAL_PLAN_HINT = " goal-plan answer 7 accept|decline|hold|send-back --by amy`"
-
-
-@pytest.mark.parametrize(
-    ("found", "hint"),
-    [
-        (item(["goal-plan"], body=PLAN), True),  # #1850: the refusal names the command that answers a plan
-        (item(["goal-plan", "needs-decision"], body=PLAN), True),
-        (item(["needs-decision"]), False),
-        (item(["project"]), False),
-        (item(["opportunity", "planned"]), False),
-    ],
-)
-def test_s107_3_decision_answer_with_no_question_names_goal_plan_answer_on_a_plan(found: Item, hint: bool) -> None:
-    hub = FakeHub(found)
-    with pytest.raises(ReleaseError) as refused:
-        answer.run(decision(None, own="accept"), hub, MAINTAINERS, lambda: frozenset(), print)
-    said = str(refused.value)
-    assert said.startswith("#7 carries no open needs-decision question, so `decision answer` answers nothing")
-    assert (GOAL_PLAN_HINT in said) is hint
-    assert said.endswith(GOAL_PLAN_HINT if hint else "answers nothing")
-    assert hub.written == []
-
-
-# #3054: a question as 0.336.0, released before spec 160's writers, still posts it: bare marker
-# lines and an agent marker with no visible line above it, a legacy text (D-199, D-204)
-LEGACY_QUESTION = (
-    "<!-- shipmill:needs-decision -->\n<!-- shipmill:zone rule-departure -->\n"
-    "@amy Decision needed: which way?\nCI on 08c0e5c: 4 checks green\n"
-    "<!-- shipmill:head 08c0e5c56a3f7d86b50b5ced41c26fc15593ad82 -->\n\n"
-    "1. Take it (recommended)\n2. Leave it\n\n<!-- shipmill:agent -->"
-)
-
-
-def test_s107_3_a_legacy_question_is_named_and_asked_again_not_noted() -> None:
-    found = item(["needs-decision"], [Comment(BOT, "NONE", LEGACY_QUESTION, at(1), "7808992364")])
-    assert answer.open_question(found, BOT) is None  # D-199: read as nothing, never parsed
-    assert [c.database_id for c in answer.legacy_texts(found, BOT)] == ["7808992364"]
-    hub = FakeHub(found)
-    with pytest.raises(ReleaseError) as refused:
-        answer.run(decision(None, own="x"), hub, MAINTAINERS, lambda: frozenset(), print)
-    said = str(refused.value)
-    assert "comment 7808992364 of shipmill's own is a legacy text" in said
-    assert "ask it again through this release" in said
-    assert "decision note" not in said and refused.value.fix is not None
-    assert " decision ask 7 --to amy " in refused.value.fix
-    assert hub.written == []
-
-
-def test_s107_3_a_persons_or_a_grammar_text_is_no_legacy_text() -> None:
-    by_amy = Comment("amy", "OWNER", LEGACY_QUESTION, at(1), "5")
-    assert answer.legacy_texts(item(["needs-decision"], [by_amy, asked()]), BOT) == []
 
 
 def plan_read(body: str) -> tuple[object, ...]:
@@ -417,10 +300,7 @@ def test_s107_7_an_opportunity_its_reader_wouldnt_count_is_refused(found: Item, 
         (item(["goal-plan"], body=PLAN), goal_plan("stop", reason="x"), "`stop` doesn't answer a goal-plan"),
         (item(["project"]), goal_plan("accept"), "isn't labelled `goal-plan`"),
         (item(), project("stop", reason="x"), "isn't labelled `project`"),
-        (item(["opportunity", "planned"]), decision(None, own="x"), "no open needs-decision question"),
-        (item(["project"]), request(Kind.PROJECT, "continue", own="x"), "--own answers a needs-decision question"),
         (item(["goal-plan"], body=PLAN), goal_plan("accept", until="release"), "takes no --until"),
-        (item(["needs-decision"], [asked()]), decision("1", reason="x"), "takes no --reason"),
     ],
 )
 def test_s107_8_a_wrong_maintainer_kind_or_flag_is_refused(found: Item, req: Request, said: str) -> None:
@@ -499,13 +379,10 @@ def test_s107_9_with_identity_none_it_exits_2_with_the_owners_choice(tmp_path: P
 
 # proves: S-107-10
 def test_s107_10_dry_run_prints_the_comment_and_the_label_step_and_writes_nothing() -> None:
-    hub = FakeHub(item(["needs-decision"], [asked()]))
-    said = run(hub, Request(Kind.QUESTION, 7, "1", "amy", note="seen", dry_run=True))
-    assert said == [
-        "Decision by `@amy`: option 1.\n<!-- shipmill:relay by=amy option=1 -->\n\n"
-        "Relayed by Claude Code.\nOption 1. Take every recommendation\nNote: seen",
-        "needs-decision: comes off",
-    ]
+    idle = questions.question("idle", ("continue", "hold", "stop"), to="amy")
+    hub = FakeHub(item(["project", "needs-decision"], [asked(idle)]))
+    said = run(hub, Request(Kind.PROJECT, 7, "hold", "amy", note="seen", dry_run=True))
+    assert said == [compose(hub.found, project("hold", note="seen")).body, "needs-decision: comes off"]
     assert hub.written == []
 
 

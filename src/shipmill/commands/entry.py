@@ -8,12 +8,13 @@ writes the output. It is the one module of `commands` that imports `present`, `v
 CLI"""
 
 import importlib
+import os
 import sys
 import traceback
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any, TextIO, cast
 
-from shipmill import commands, ops, policy, present
+from shipmill import commands, ops, present
 from shipmill.commands import MOVED, Command, Found, Words
 from shipmill.domain.errors import ShipmillError
 from shipmill.ops.result import internal, refused
@@ -41,37 +42,57 @@ def run(argv: Sequence[str] | None = None) -> None:
 
         cli.run(given)
     else:
-        sys.exit(execute(found, sys.stdout, sys.stderr))
+        code = execute(found, sys.stdout, sys.stderr)
+        try:
+            sys.stdout.flush()
+        except OSError:  # a reader gone: the interpreter's own flush at exit would change the code
+            os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        sys.exit(code)
 
 
 def execute(found: Found, out: TextIO, err: TextIO, load: Load = load_module, view_of: ViewOf = View.of) -> int:
     """A moved command run as the output rule says (spec 166 section 5, O-1, O-2), and its exit
     code: its result printed by its view, whose `exits` give the code; a `Refused` it raises as
     the refusal object, exit 2; any other exception as the same object with the one refusal
-    `INTERNAL`, its traceback on `err`, exit 1. Settings `policy.load` can't read
-    (`policy.Invalid`) are the refusal `BAD_ARGUMENTS` (O-5), and any other `ShipmillError` is the
-    refusal `FAILED` (S-143-5), each keeping the fix it names"""
+    `INTERNAL`, its traceback on `err`, exit 1. A `ShipmillError` is the refusal `ops.reported` makes
+    of it. An operation that failed after a write, printing its result included, also names what it
+    wrote, on `err` where `out` takes nothing, and exits 2"""
     name = " ".join(found.words)
+    done = ops.NOTHING
     try:
-        return written(name, load(found.module).run(found.rest), found.rest, out, view_of)
-    except ops.Refused as exc:
-        failure = refused(name, exc)
-    except policy.Invalid as exc:
-        failure = refused(name, ops.refuse(ops.Code.BAD_ARGUMENTS, str(exc), exc.fix))
+        module = load(found.module)
+        answer = module.run(found.rest)
+        if isinstance(answer, ops.Effect):
+            answer, done = answer.result, answer.done
+        return written(name, answer, found.rest, out, view_of, own_text=getattr(module, "OWN_TEXT", False))
     except ShipmillError as exc:
-        failure = refused(name, ops.refuse(ops.Code.FAILED, str(exc), exc.fix))
+        failure = ops.failed(name, exc, done)
     except Exception as exc:  # noqa: BLE001 - an unexpected failure is a result too: INTERNAL, its traceback, exit 1
-        traceback.print_exception(exc, file=err)
-        failure = internal(name, exc)
-    out.write(present.render(failure, present.Format.JSON))
+        if done.touched and isinstance(exc, OSError):  # stdout took nothing: no fault of the command's
+            failure = ops.failed(name, exc, done)
+        else:
+            traceback.print_exception(exc, file=err)
+            failure = ops.failed(name, exc, done) if done.touched else internal(name, exc)
+    text = present.render(failure, present.Format.JSON)
+    try:
+        out.write(text)
+        out.flush()
+    except OSError, ValueError:  # a closed stdout; the writes still have to be told
+        err.write(text)
     return failure.exit_code
 
 
 def written(
-    name: str, answer: ops.Result | Iterable[ops.Result], rest: Sequence[str], out: TextIO, view_of: ViewOf
+    name: str,
+    answer: ops.Result | Iterable[ops.Result],
+    rest: Sequence[str],
+    out: TextIO,
+    view_of: ViewOf,
+    *,
+    own_text: bool = False,
 ) -> int:
     """The answer printed on out, each result of a stream as it comes, and its exit code, a
-    stream's the highest of its results'"""
+    stream's the highest of its results'. With own_text, `--text` is the command's and picks no form"""
     options = rest[: rest.index("--")] if "--" in rest else rest
     single = isinstance(answer, ops.Result)
     code = 0
@@ -81,9 +102,9 @@ def written(
         view = view_of(result)
         if not single and not view.stream:
             raise TypeError(f"{name} returns many {type(result).__name__}, whose view declares no stream")
-        how = present.chosen(
-            as_json="--json" in options, as_text="--text" in options, tty=out.isatty(), bare=view.bare is not None
-        )
+        as_text = "--text" in options and not own_text
+        bare = view.bare is not None
+        how = present.chosen(as_json="--json" in options, as_text=as_text, tty=out.isatty(), bare=bare)
         out.write(present.render(result, how, view=view))
         out.flush()
         code = max(code, view.exit_code(result))

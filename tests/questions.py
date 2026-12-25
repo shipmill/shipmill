@@ -1,15 +1,23 @@
 """The needs-decision family's comments as shipmill writes them, for tests: each body comes from the
-writer that posts it (`asking.ask_body`, `asking.decided_body`, `answer.compose`,
+writer that posts it (`asking.ask_body`, `asking.decided_body`, `ops.decision_answer`,
 `decision_note.compose`), marked as `shipmill gh` marks it, so a test's fixture follows when a
 writer's format changes (spec 160, #2960). A test that checks a format itself keeps its own text"""
 
 import datetime as dt
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 from shipmill import answer, asking, decision_note
 from shipmill.agent_marker import marked
 from shipmill.decision_label import WITHDRAWN
-from shipmill.model import Kind, LabelName, Labels
+from shipmill.domain.author import Association, Author
+from shipmill.domain.items import item_text
+from shipmill.domain.items.thread import Post, Thread
+from shipmill.domain.marks import question_family
+from shipmill.model import Commented, CommentEdited, ItemRef, Kind, Labelled, LabelName, Labels
+from shipmill.ops.decision_answer import Answer, Basis
+from shipmill.ops.decision_answer import answer as answer_question
+from shipmill.ops.relay import Relay
 
 BOT = "shipmill-demo[bot]"
 MAINTAINER = "romamo"
@@ -89,29 +97,50 @@ def asked(body: str | None = None, *, at: str = ASKED_AT, database_id: str = "")
     return answer.Comment(BOT, "NONE", question() if body is None else body, at, database_id)
 
 
+@dataclass(frozen=True)
+class Shown:
+    """The hub of a dry run on one item: it reads the item and writes nothing"""
+
+    on: Thread
+    repo: str = question_family.REPO
+
+    def thread(self, number: int) -> Thread:
+        return self.on
+
+    def vet(self, body: str) -> None: ...
+
+    def comment(self, ref: ItemRef, body: str) -> Commented:
+        raise AssertionError("a dry run posts nothing")
+
+    def edit_comment(self, ref: ItemRef, comment: int, body: str) -> CommentEdited:
+        raise AssertionError("a dry run edits nothing")
+
+    def add_label(self, thread: Thread, label: str) -> Labelled:
+        raise AssertionError("a dry run labels nothing")
+
+    def remove_label(self, thread: Thread, label: str) -> Labelled:
+        raise AssertionError("a dry run labels nothing")
+
+
 def relay(
     option: int | None = 1,
     *,
     own: str | None = None,
     by: str = MAINTAINER,
-    basis: answer.Basis | None = None,
+    basis: Basis | None = None,
     note: str | None = None,
     asked_body: str | None = None,
     question_id: str = "",
 ) -> str:
     """A relay of the maintainer's answer to a question, as `shipmill decision answer` writes it:
     an option's number, or own; it names the question when question_id is given (#2625)"""
-    request = answer.Request(
-        answer.Kind.QUESTION,
-        NUMBER,
-        None if own is not None else str(option),
-        by,
-        own=own,
-        note=note,
-        basis=basis,
-    )
-    on = item(asked(asked_body, database_id=question_id))
-    return marked(answer.compose(on, request, BOT, frozenset({by}), frozenset).body)
+    app, at = Author(BOT, Association.NONE, True), item_text.timestamp(ASKED_AT)
+    asked_ = Post(app, at, question() if asked_body is None else asked_body, int(question_id) if question_id else None)
+    ref = ItemRef(question_family.REPO, NUMBER)
+    on = Thread(ref, Kind.ISSUE, True, "", Labels(), Post(app, at, ""), (asked_,), BOT)
+    said = Relay(command="decision answer", number=NUMBER, by=by, dry_run=True)
+    taken = Answer(relay=said, option=None if own is not None else str(option), own=own, basis=basis, note=note)
+    return marked(answer_question(Shown(on), frozenset({by.lower()}), taken).result.lines[0])
 
 
 def note(choice: str = "ship it", *, by: str = MAINTAINER, until: str | None = None) -> str:

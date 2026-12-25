@@ -1,7 +1,7 @@
 """The base result of `docs/v2-architecture.md` section 2's output rule (spec 166 section 5, O-1,
 spec 169 section 2): every command's result has `ok`, true, and names its command. A refusal or an
 unexpected failure is a type of its own, `Failure`, which prints as `{"ok": false, "command": ...,
-"refusals": [{"code", "rule", "message", "fix"}]}`. A refusal exits 2; an unexpected failure exits
+"refusals": [{"code", "rule", "message", "fix", "next"}]}`. A refusal exits 2; an unexpected failure exits
 1 with the one refusal `INTERNAL` (O-2). The old tree's operations keep `operations.as_json`'s
 `operation` and `item` keys until each moves in 4.2"""
 
@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from shipmill.domain.errors import ShipmillError
-from shipmill.ops.refusal import Code, Refusal, Refused
+from shipmill.ops.refusal import Code, Next, Refusal, Refused
 
 REFUSED = 2
 INTERNAL = 1
@@ -34,17 +34,18 @@ class Result:
 
 @dataclass(frozen=True, slots=True)
 class Reported:
-    """One refusal as a command prints it: its code, the rule's source, the reason, and the
-    command that clears it"""
+    """One refusal as a command prints it: its code, the rule's source, the reason, the command
+    that clears it, and who takes that step"""
 
     code: Code
     rule: str | None
     message: str
     fix: str | None
+    next: Next = Next.YOU
 
     @classmethod
     def of(cls, refusal: Refusal) -> Reported:
-        return cls(refusal.code, refusal.source, refusal.message, refusal.fix)
+        return cls(refusal.code, refusal.source, refusal.message, refusal.fix, refusal.next)
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,6 +70,14 @@ class Failure:
     def exit_code(self) -> int:
         """2 for a refusal, 1 for an unexpected failure"""
         return INTERNAL if self.refusals[0].code is Code.INTERNAL else REFUSED
+
+
+@dataclass(frozen=True, slots=True)
+class Unfinished(Failure):
+    """A command that failed after a write: `written` holds the URLs of what it wrote, so a caller
+    knows a retry finishes the rest"""
+
+    written: tuple[str, ...]
 
 
 def refused(command: str, error: Refused) -> Failure:

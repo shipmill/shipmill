@@ -99,7 +99,11 @@ class Gh:
 
     def writes(self) -> list[int]:
         """The index of each call that writes"""
-        return [i for i, c in enumerate(self.calls) if c[0] in ("issue", "pr", "label") or "-X" in c]
+        return [
+            i
+            for i, c in enumerate(self.calls)
+            if wt.step(c) == wt.COMMENT or c[0] in ("issue", "pr", "label") or "-X" in c
+        ]
 
 
 @dataclass
@@ -207,9 +211,6 @@ BY = ("--by", "amy")
 LABELS = {"add": (), "resume": ("project", "held"), "unfocus": ("project", "focus")}
 # S-158-23: each operation cli.OPERATIONS registers, run so that it writes
 CASES: dict[str, Case] = {
-    "decision answer": Case(
-        ("decision", "answer", "7", "1", *BY), lambda: Gh(labels=("needs-decision",), thread=_asked())
-    ),
     "decision note": Case(("decision", "note", "7", "--text", "keep it", *BY)),
     "decision veto": Case(
         ("decision", "veto", "7", "--text", "keep it", *BY), lambda: Gh(thread=((BOT, "NONE", DECIDED),))

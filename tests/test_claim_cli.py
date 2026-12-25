@@ -11,9 +11,10 @@ import pytest
 
 from shipmill.agents import AgentsConfig, gh_identity_of
 from shipmill.claims import Claim, ClaimNumber, ClaimsHub, Holder, Until, Written, read_claims, take, take_over
-from shipmill.cli import _claims_gh, _gate_claims, _gate_writes, _GhHub, _GhPath, _GhReaders, main
+from shipmill.cli import _claims_gh, _gate_claims, _gate_writes, _GhPath, _GhReaders, main
 from shipmill.config import CONFIG_PATH, Table
 from shipmill.errors import ReleaseError
+from shipmill.forge.writer import AppReach
 from shipmill.github import GhCli
 
 from .conftest import Repo
@@ -286,7 +287,7 @@ def test_s102_15_the_config_refuses_claim_minutes_that_isnt_an_integer_from_15_t
         AgentsConfig.load(tmp_path)
 
 
-def gh_hub() -> _GhHub:
+def gh_hub() -> AppReach:
     """Never reached: each case below refuses before any token or gh call"""
 
     class Unreached:
@@ -294,7 +295,7 @@ def gh_hub() -> _GhHub:
             raise AssertionError(f"{name} was reached")
 
     unreached = Unreached()
-    return _GhHub(unreached, unreached, unreached)  # type: ignore[arg-type]
+    return AppReach(unreached, unreached, unreached)  # type: ignore[arg-type]
 
 
 @pytest.mark.parametrize(

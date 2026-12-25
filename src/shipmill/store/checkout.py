@@ -12,7 +12,7 @@ from shipmill.policy import direction
 from shipmill.policy.agents import ProductConfig
 from shipmill.policy.direction import DIRECTION, Direction, OutsideRepo, Text
 from shipmill.policy.table import CONFIG_PATH
-from shipmill.store.origin_head import OriginHead, fetched_head
+from shipmill.store.origin_head import OriginHead, fetched_head, origin_head
 
 
 def git(root: Path, *args: str) -> subprocess.CompletedProcess[bytes]:
@@ -58,6 +58,14 @@ def settings_at(root: Path, ref: str) -> policy.Settings:
     if shown.returncode != 0:
         raise ShipmillError(f"no {CONFIG_PATH} at {ref}, so no settings to read")
     return policy.load(_utf8(shown.stdout, f"{CONFIG_PATH} at {ref}"), f"{CONFIG_PATH} at {ref}")
+
+
+def landed_settings(root: Path) -> policy.Settings | None:
+    """The settings an operation goes by, those of `origin/HEAD` whatever the working tree says; None
+    where it has no config file. Refused where `origin/HEAD` names no commit"""
+    where = CONFIG_PATH.as_posix()
+    text = origin_head(root, (where,)).text(where)
+    return None if text is None else policy.load(text, f"{where} at origin/HEAD")
 
 
 def origin(root: Path) -> str | None:

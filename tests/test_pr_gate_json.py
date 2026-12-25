@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from shipmill import UVX
-from shipmill.operations import RULES, Code, Next
+from shipmill.operations import Code, Next
 
 from . import reviews, verdicts
 from .conftest import Repo
@@ -446,7 +446,7 @@ def test_s154_7_each_condition_refuses_with_its_code(tmp_path: Path, code: Code)
 # proves: S-154-1
 def test_s154_7_the_table_is_the_codes_and_rules_of_operations() -> None:
     assert set(SCENARIOS) | {Code.APPROVED_SPEC_CHANGED} == set(TABLE)
-    assert {code: RULES[code] for code in TABLE} == TABLE
+    assert {code: code.rule for code in TABLE} == TABLE
 
 
 # -- S-154-5: the rules recorded only in issues so far, as the gate applies them -----------------

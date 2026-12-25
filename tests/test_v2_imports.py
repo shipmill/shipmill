@@ -396,6 +396,57 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         "the App's own login, `GET /app` signed with its key, imported inside the function that needs it. Removed by"
         " 4.5, with setup's App commands",
     ),
+    *(
+        (
+            module,
+            "shipmill.cli_command",
+            (),
+            "the CLI's form a refusal names (#236), as `ops.item_answer`. Removed by 4.5",
+        )
+        for module in ("shipmill.ops.relay", "shipmill.ops.decision_answer", "shipmill.forge.writer")
+    ),
+    *(
+        ("shipmill.forge.writer", f"shipmill.{old}", names, f"{why}. Removed by {phase}")
+        for old, names, why, phase in (
+            (
+                "agents",
+                ("GhIdentity", "gh_identity_of", "identity_choices"),
+                "whom the repo's config lets agents write as (specs 012 and 037), read by the old reader",
+                "4.5, with setup's commands",
+            ),
+            (
+                "app",
+                (
+                    "CACHE",
+                    "Api",
+                    "NotInstalled",
+                    "Openssl",
+                    "Signer",
+                    "UrllibApi",
+                    "app_login",
+                    "app_token",
+                    "require_key",
+                    "session_key",
+                ),
+                "the App's key, its login and the installation token a write goes out with (spec 005)",
+                "4.5, with setup's App commands",
+            ),
+            (
+                "app_login",
+                ("AsApp", "UrllibWeb", "UserLogin", "Web", "decider_token"),
+                "the decider's own token (spec 051)",
+                "4.5, with `app-login`",
+            ),
+            ("app_login", ("Writer",), "the same", "4.5, with `app-login`"),
+            ("gitrepo", ("Git",), "git on the checkout, as `forge.push` reads it", "4.4, the releases"),
+        )
+    ),
+    (
+        "shipmill.forge.item_hub",
+        "shipmill.github",
+        ("comment_edited", "commented", "created", "item_closed", "write_answer"),
+        "how GitHub's answer to a write reads, which `GhCli`'s own writes read too. Removed by 4.4, the releases",
+    ),
     (
         "shipmill.commands.entry",
         "shipmill.cli",
@@ -609,6 +660,9 @@ RUNNER = "shipmill.commands.entry"
 """The one module of `commands` that prints: it may import `views`, `present` and, through
 `ALLOWED`, `cli`"""
 
+FRAME = "shipmill.commands.frame"
+"""The frame of a write (spec 171 section 2), no command: every command that writes imports it"""
+
 NEVER_IN_COMMANDS = ("shipmill.cli", "shipmill.gate")
 """The old modules no command imports, not even through an `ALLOWED` entry (S-169-1)"""
 
@@ -813,6 +867,8 @@ def beyond_results(root: Path, imp: Import) -> str | None:
             return "more than a result type of its command's module"
         whole = [name for name in imp.names if (root / "commands" / f"{name}.py").is_file()]
         return f"the module {whole[0]} whole" if whole else None
+    if imp.target == FRAME and layer_of(imp.module) == "commands":
+        return None
     if imp.target == RUNNER:
         return "the runner"
     if not imp.names:

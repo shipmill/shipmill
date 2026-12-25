@@ -13,8 +13,8 @@ from pathlib import Path
 import pytest
 
 from shipmill import gh_call
-from shipmill.app_gh import as_app
 from shipmill.call_ledger import CALLS_DAYS, CallLedger, CallLine, CostFrom, Result, Why
+from shipmill.forge.writer import as_app
 from shipmill.gh_kind import Kind, kind
 from shipmill.github_budget import (
     GH_SPENT,

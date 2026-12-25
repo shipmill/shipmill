@@ -36,9 +36,8 @@ def test_s166_12_code_has_internal_and_failed_and_the_old_names_are_ops_names() 
     source, and `operations` imports every moved name back as the very object"""
     assert ops.Code.INTERNAL.value == "INTERNAL"
     assert ops.Code.FAILED.value == "FAILED"
-    assert ops.RULES[ops.Code.FAILED] is None
-    assert set(ops.RULES) == set(ops.Code)
-    for name in ("Code", "RULES", "Next", "Refusal", "Refused", "refuse", "collect", "checked"):
+    assert [code for code in ops.Code if code.rule is None] == [ops.Code.FAILED]
+    for name in ("Code", "Next", "Refusal", "Refused", "refuse", "collect", "checked"):
         assert getattr(operations, name) is getattr(ops, name), name
     assert issubclass(operations.Done, ops.Done)
 
@@ -67,7 +66,9 @@ def test_s166_12_an_unexpected_exception_renders_internal_and_exits_1() -> None:
     assert printed == {
         "ok": False,
         "command": "ship it",
-        "refusals": [{"code": "INTERNAL", "rule": "S-166-12", "message": "KeyError: 'missing'", "fix": None}],
+        "refusals": [
+            {"code": "INTERNAL", "rule": "S-166-12", "message": "KeyError: 'missing'", "fix": None, "next": "you"}
+        ],
     }
     assert "Traceback" in err and "KeyError" in err
 
@@ -96,13 +97,13 @@ def test_s166_12_a_failed_read_is_a_refusal_and_exits_2(
 
     found, printed, _ = routed(failing)
     assert found == 2
-    assert printed["refusals"] == [{"code": code, "rule": rule, "message": message, "fix": fix}]
+    assert printed["refusals"] == [{"code": code, "rule": rule, "message": message, "fix": fix, "next": "you"}]
 
 
 def test_s166_13_a_refusal_of_a_moved_command_renders_the_refusal_object_and_exits_2() -> None:
     """S-166-13 (O-1): a `Refused` a moved command raises prints
-    `{"ok": false, "command": ..., "refusals": [{"code", "rule", "message", "fix"}]}` and exits
-    2, every refusal in order with its rule source, a narrower one when it names one"""
+    `{"ok": false, "command": ..., "refusals": [{"code", "rule", "message", "fix", "next"}]}`
+    and exits 2, every refusal in order with its rule source, a narrower one when it names one"""
 
     def refusing(rest: Sequence[str]) -> ops.Result:
         assert list(rest) == ["--now"]
@@ -124,8 +125,9 @@ def test_s166_13_a_refusal_of_a_moved_command_renders_the_refusal_object_and_exi
                 "rule": "D-61",
                 "message": "the text mentions `@amy`",
                 "fix": "write it in a code span",
+                "next": "you",
             },
-            {"code": "ZONE_ASK", "rule": "S-048-2", "message": "the zone asks", "fix": None},
+            {"code": "ZONE_ASK", "rule": "S-048-2", "message": "the zone asks", "fix": None, "next": "maintainer"},
         ],
     }
 

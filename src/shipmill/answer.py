@@ -1,16 +1,14 @@
-"""Spec 107: `shipmill decision answer`, `goal-plan answer`, `project`, and `opportunity accept`
+"""Spec 107: `shipmill goal-plan answer`, `project`, and `opportunity accept`
 write the maintainer's answer a session heard, in the form the item's reader counts, as
 `shipmill gh` writes, and remove `needs-decision` when it is on.
 
-The item picks the reader: an open needs-decision question (triage_state.py, pr_gate.py and the
-retro), a plan (`goal-plan`, intake_state.py's plan answer, specs 096 and 098), a project head
-(`project`, its stop, spec 106), or an accepted opportunity (`opportunity` and `planned`, its
-goal, spec 106). The comment opens with one `relay` marker under its visible line (spec 160
-section 2, Relayed answers): `by`, and for a question the comment it answers (`question`, #2625),
-the option taken or `own`, and `basis` (#1920); for a plan, a project or an opportunity the
-answer's word and the keys beside it, the command's flags as given. Under it stands prose no
-reader reads: who relayed it, the option's text or the person's own words, and `Note:`. Before
-any write, the comment is read back by the reader that will count it, so a drift fails here."""
+The item picks the reader: a plan (`goal-plan`, intake_state.py's plan answer, specs 096 and 098),
+a project head (`project`, its stop, spec 106), or an accepted opportunity (`opportunity` and
+`planned`, its goal, spec 106). The comment opens with one `relay` marker under its visible line
+(spec 160 section 2, Relayed answers): `by`, the answer's word and the keys beside it, the
+command's flags as given. Under it stands prose no reader reads: who relayed it, and `Note:`.
+Before any write, the comment is read back by the reader that will count it, so a drift fails
+here. `decision answer` is `ops/decision_answer.py`."""
 
 import datetime as dt
 import importlib
@@ -21,7 +19,7 @@ from enum import StrEnum
 from types import ModuleType
 from typing import Any, Protocol
 
-from shipmill import cli_command, item_rules, marker_text, model, question_family
+from shipmill import cli_command, item_rules, model, question_family
 from shipmill.agent_marker import marked
 from shipmill.decision_label import _asked, _settled_by, live_indexes
 from shipmill.domain.items import item_text
@@ -30,7 +28,6 @@ from shipmill.label_registry import GOAL_PLAN, NEEDS_DECISION, OPPORTUNITY, PLAN
 from shipmill.model import ItemRef
 from shipmill.model import Kind as ItemKind
 from shipmill.operations import Code, Done, Next, Refusal, Written, collect, refuse
-from shipmill.state import triage
 
 # The labels' names are the registry's (spec 128)
 DECISION_LABEL = NEEDS_DECISION
@@ -54,19 +51,9 @@ HOLD_ITEM = re.compile(r"^(?:[\w.-]+/[\w.-]+)?#[1-9][0-9]*$")
 
 
 class Kind(StrEnum):
-    QUESTION = "decision"
     PLAN = "goal-plan"
     PROJECT = "project"
     OPPORTUNITY = "opportunity"
-
-
-class Basis(StrEnum):
-    """What the relay marker's `basis` records (D-93): the user answered this item, a round of
-    several, or by a standing approval"""
-
-    ITEM = "item"
-    ROUND = "round"
-    STANDING = "standing"
 
 
 # The labels an item of each kind carries
@@ -75,7 +62,7 @@ LABELS: dict[Kind, frozenset[str]] = {
     Kind.PROJECT: frozenset({PROJECT_LABEL}),
     Kind.OPPORTUNITY: frozenset({OPPORTUNITY_LABEL, ACCEPTED_LABEL}),
 }
-# Each kind's verbs; a number or --own answers a question
+# Each kind's verbs
 VERBS: dict[Kind, tuple[str, ...]] = {
     Kind.PLAN: ("accept", "decline", "hold", "send-back"),
     Kind.PROJECT: ("continue", "hold", "stop"),
@@ -167,24 +154,18 @@ class Item:
 
 @dataclass(frozen=True, slots=True)
 class Request:
-    kind: Kind  # the entity the command names: decision, goal-plan, project, or opportunity
+    kind: Kind  # the entity the command names: goal-plan, project, or opportunity
     number: int
-    answer: str | None  # an option's number or a verb; None with --own
+    answer: str  # a verb
     by: str
-    own: str | None = None
     only: str | None = None
     excepted: str | None = None
     until: str | None = None
     reason: str | None = None
     goal: str | None = None
     note: str | None = None
-    basis: Basis | None = None  # a question's answer only, independent of option or --own
     relayed_by: str = AGENT
     dry_run: bool = False
-
-    def __post_init__(self) -> None:
-        if self.basis is not None and not isinstance(self.basis, Basis):
-            raise ReleaseError(f"basis {self.basis!r} is not one of {', '.join(Basis)}")
 
     def flags(self) -> dict[str, str]:
         """The answer's flags that were given, by name"""
@@ -194,7 +175,6 @@ class Request:
             "until": self.until,
             "reason": self.reason,
             "goal": self.goal,
-            "own": self.own,
         }
         return {name: value for name, value in given.items() if value is not None}
 
@@ -260,25 +240,6 @@ def open_question(item: Item, bot_login: str) -> str | None:
     """The body of open_asked's question; None without one"""
     asked = open_asked(item, bot_login)
     return None if asked is None else asked.body
-
-
-def option_line(question: str, number: str) -> str:
-    """`<k>. <the option's name as listed>`, for an option the question lists; refused otherwise"""
-    rt = triage.retro_module()
-    listed: dict[int, str] = {}
-    for line in question.splitlines():
-        found = rt.OPTION.match(line)
-        if found is not None:
-            text = found.group(2)
-            name = text.split(rt.RECOMMENDED, 1)[0] if rt.RECOMMENDED in text else text.split(": ", 1)[0]
-            listed[int(found.group(1))] = name.strip()
-    if not number.isdigit() or int(number) not in listed:
-        options = ", ".join(str(k) for k in sorted(listed)) or "none"
-        raise refuse(
-            Code.NO_SUCH_OPTION,
-            f"the question lists no option {number} (its options: {options}); give one it lists or --own",
-        )
-    return f"{int(number)}. {listed[int(number)]}"
 
 
 def _refuse_flags(kind: Kind, verb: str, given: dict[str, str]) -> None:
@@ -425,57 +386,8 @@ def not_maintainer(by: str, maintainers: frozenset[str], why: str) -> Refusal | 
     )
 
 
-def legacy_texts(item: Item, bot_login: str) -> list[Comment]:
-    """#3054, D-199: the item's comments by ``bot_login`` that are legacy texts (`model.is_legacy`),
-    such as a question a shipmill older than the marker grammar still writes, which every reader
-    reads as nothing; `decision answer` names them rather than pointing to a note"""
-    found: list[Comment] = []
-    for c in item.comments:
-        if c.login != bot_login:
-            continue
-        created = dt.datetime.fromisoformat(c.created_at)
-        edited = dt.datetime.fromisoformat(c.updated_at) if c.updated_at not in ("", c.created_at) else None
-        author = model.Author(c.login, model.Association(c.association), c.login.endswith("[bot]"))
-        parsed = marker_text.parse(c.body, author, created, item.repo, app=bot_login)
-        marks = [m for m in parsed if isinstance(m, model.Marker)]
-        if marker_text.own(c.body, author, bot_login) and model.is_legacy(True, marks, created, edited):
-            found.append(c)
-    return found
-
-
-def _entity(item: Item, request: Request, question: str | None, bot_login: str) -> Refusal | None:
-    """The refusal for an item that isn't what the command answers: no open question for
-    `decision answer`, the entity's label missing for the others; None when it is"""
-    if request.kind is Kind.QUESTION:
-        if question is not None:
-            return None
-        said = f"#{item.number} carries no open needs-decision question, so `decision answer` answers nothing"
-        old = legacy_texts(item, bot_login)
-        if old:
-            ids = ", ".join(c.database_id or c.created_at for c in old)
-            fix = f'{cli_command()} decision ask {item.number} --to {request.by} --question "<the question>"'
-            return Refusal(
-                Code.NO_OPEN_QUESTION,
-                f"{said} shipmill reads: comment {ids} of shipmill's own is a legacy text, written by a shipmill"
-                " older than its marker grammar (0.337.0), which every reader reads as nothing (D-199), so a"
-                " question there isn't read; ask it again through this release",
-                fix,
-                rule="S-107-3",
-            )
-        if PLAN_LABEL in item.labels:
-            fix = f"{cli_command()} goal-plan answer {item.number} {'|'.join(VERBS[Kind.PLAN])} --by {request.by}"
-            return Refusal(
-                Code.NO_OPEN_QUESTION,
-                f"{said}; it is labelled `{PLAN_LABEL}`, so answer its plan with `{fix}`",
-                fix,
-                rule="S-107-3",
-            )
-        return Refusal(
-            Code.NO_OPEN_QUESTION,
-            said,
-            f'{cli_command()} decision note {item.number} --by {request.by} --text "<choice>"',
-            rule="S-107-3",
-        )
+def _entity(item: Item, request: Request) -> Refusal | None:
+    """The refusal for an item without the label of what the command answers; None when it has it"""
     label = LABELS[request.kind]
     if all(name in item.labels for name in label):
         return None
@@ -549,63 +461,27 @@ def compose(
 ) -> Composed:
     """The comment that records the answer, read back by its reader; refused (ReleaseError)
     for an answer the reader wouldn't count"""
-    asked = open_asked(item, bot_login)  # #2737: with or without the label
-    question = None if asked is None else asked.body
-    given = request.flags()
-    kind = request.kind
+    kind, verb = request.kind, request.answer
     collect(
         not_maintainer(request.by, maintainers, "no reader counts a relay naming anyone else"),
-        _entity(item, request, question, bot_login),
+        _entity(item, request),
     )
-    keys: dict[str, object] = {"by": request.by}
-    prose: list[str] = []
-    if kind is Kind.QUESTION:
-        assert question is not None and asked is not None  # _entity refused an item with no open question
-        if asked.database_id.isdigit():
-            keys["question"] = asked.database_id  # #2625: the question it answers
-        if request.own is not None:
-            if request.answer is not None:
-                raise refuse(Code.BAD_ARGUMENTS, "decision answer takes an option's number or --own, not both")
-            extra = sorted(set(given) - {"own"})
-            if extra:
-                raise refuse(Code.BAD_ARGUMENTS, f"--own takes no {', '.join(f'--{name}' for name in extra)}")
-            keys["own"] = True
-            prose.append(f"Their own answer: {_line('own', request.own)}")
-        else:
-            if given:
-                raise refuse(
-                    Code.BAD_ARGUMENTS, f"an option takes no {', '.join(f'--{name}' for name in sorted(given))}"
-                )
-            if request.answer is None:
-                raise refuse(Code.BAD_ARGUMENTS, "decision answer needs an option's number or --own")
-            taken = option_line(question, request.answer)
-            keys["option"] = int(request.answer)
-            prose.append(f"Option {taken}")
-        if request.basis is not None:
-            keys["basis"] = request.basis.value
+    if verb not in VERBS[kind]:
+        raise refuse(Code.BAD_ARGUMENTS, f"`{verb}` doesn't answer a {kind}; its answers are {', '.join(VERBS[kind])}")
+    _refuse_flags(kind, verb, request.flags())
+    if kind is Kind.PLAN:
+        line = plan_line(item, verb, request, bot_login)
+    elif kind is Kind.PROJECT:
+        line = project_line(item, verb, request)
     else:
-        verb = request.answer or ""
-        if verb not in VERBS[kind]:
-            raise refuse(
-                Code.BAD_ARGUMENTS, f"`{verb}` doesn't answer a {kind}; its answers are {', '.join(VERBS[kind])}"
-            )
-        if "own" in given:
-            raise refuse(Code.BAD_ARGUMENTS, "--own answers a needs-decision question, with `decision answer`")
-        if request.basis is not None:
-            raise refuse(Code.BAD_ARGUMENTS, "--basis answers a needs-decision question, with `decision answer`")
-        _refuse_flags(kind, verb, given)
-        if kind is Kind.PLAN:
-            line = plan_line(item, verb, request, bot_login)
-        elif kind is Kind.PROJECT:
-            line = project_line(item, verb, request)
-        else:
-            line = opportunity_line(item, request, open_goals)
-        keys = relay_keys(kind, verb, request, line)
+        line = opportunity_line(item, request, open_goals)
+    keys = relay_keys(kind, verb, request, line)
+    prose: list[str] = []
     if request.note is not None:
         prose.append(f"Note: {_line('note', request.note)}")
     body = relay_body(item.repo, keys, prose, request.relayed_by)
     # the label comes off only after an open question, as shipmill gh's label rule allows (#1312)
-    composed = Composed(kind, body, question is not None and DECISION_LABEL in item.labels)
+    composed = Composed(kind, body, DECISION_LABEL in item.labels and open_question(item, bot_login) is not None)
     read_back(item, composed, request, bot_login, maintainers)
     return composed
 
@@ -617,27 +493,6 @@ def read_back(item: Item, composed: Composed, request: Request, bot_login: str, 
     relay = question_family.relay(posted.body, item.repo)
     if relay is None or relay.by != request.by:
         raise refuse(Code.NOT_READ_BACK, f"#{item.number}'s relay doesn't parse back; nothing was written")
-    if composed.kind is Kind.QUESTION:  # #2737: a relay is read back with or without the label
-        every = item.triage_comments(bot_login, [posted])
-        comments = [every[i] for i in live_indexes(every, bot_login)]  # D-182: as open_asked reads it
-        asked = _asked(comments, bot_login)
-        found = item_rules.relayed_after(comments, bot_login, asked) if asked is not None else None
-        if found is None or asked is None or found[0] != len(comments) - 1:  # found is None whenever asked is
-            raise refuse(
-                Code.NOT_READ_BACK,
-                f"#{item.number}'s label rule doesn't read the comment as a relay; nothing was written",
-            )
-        refused = item_rules.relay_refused_to(comments, asked, found[0])
-        if refused is not None:
-            raise refuse(
-                Code.NOT_READ_BACK, f"the relay would read `relay not counted: {refused}` (D-93); nothing was written"
-            )
-        if relay.basis != (None if request.basis is None else request.basis.value):
-            raise refuse(
-                Code.NOT_READ_BACK,
-                f"#{item.number}'s relay reads basis {relay.basis}, not the one composed (D-93); nothing was written",
-            )
-        return
     line = relay.line
     if line is None:
         raise refuse(Code.NOT_READ_BACK, f"#{item.number}'s relay carries no answer; nothing was written")
@@ -645,7 +500,7 @@ def read_back(item: Item, composed: Composed, request: Request, bot_login: str, 
     node = item.node([posted])
     if composed.kind is Kind.PLAN:  # read from the relay's keys (spec 160 section 2), as intake reads it
         found_answer = intake.plan_answer(node, bot_login, MARKER, maintainers)
-        kind = {"send-back": "edit"}.get(request.answer or "", request.answer)
+        kind = {"send-back": "edit"}.get(request.answer, request.answer)
         if found_answer is None or found_answer.kind != kind or found_answer.body != line:
             raise refuse(
                 Code.NOT_READ_BACK,

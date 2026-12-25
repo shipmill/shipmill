@@ -90,7 +90,7 @@ def test_s169_1_s169_3_a_run_loads_its_own_view_alone(tmp_path: Path) -> None:
         ("--repo", ".", "settle-minutes"),
         ("state", "setup", "--help"),
         ("--version",),
-        ("decision", "--help"),
+        ("pool", "--help"),
         ("no-such-command",),
         ("--repo",),
         ("--repo", ".", "state", "setup"),
@@ -181,9 +181,9 @@ def test_s169_1_python_m_shipmill_runs_a_moved_command_too(tmp_path: Path) -> No
 
 
 def test_s169_2_moved_names_exactly_the_command_modules() -> None:
-    """S-169-2: `MOVED` is `commands/`'s files by their names' words, the entry point left out,
+    """S-169-2: `MOVED` is `commands/`'s files by their names' words, the entry point and the write frame left out,
     and can't be changed in place"""
-    files = {path.stem for path in FOLDER.glob("*.py")} - {"__init__", "entry"}
+    files = {path.stem for path in FOLDER.glob("*.py")} - {"__init__", "entry", "frame"}
     assert set(commands.MOVED.values()) == files
     assert all("_".join(words) == name for words, name in commands.MOVED.items())
     assert ("budget", "spend") in commands.MOVED

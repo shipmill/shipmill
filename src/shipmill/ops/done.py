@@ -30,3 +30,7 @@ def checked(wrote: object, what: str) -> tuple[Change, ...]:
     if not isinstance(wrote, tuple) or not all(isinstance(change, CHANGES) for change in wrote):
         raise ShipmillError(f"{what} holds model.Changes alone, not {wrote!r}")
     return wrote
+
+
+NOTHING = Done(touched=())
+"""What an operation that wrote nothing did"""
