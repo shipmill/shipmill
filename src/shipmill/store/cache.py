@@ -71,11 +71,13 @@ from shipmill.store.connection import CacheLocked, connected
 from shipmill.store.files import NAME, sweep, synced
 
 type TextRead = Callable[
-    [ItemRef, str, Author, dt.datetime, str | None], tuple[bool, tuple[Marker, ...], tuple[Malformed, ...]]
+    [ItemRef, str, Author, dt.datetime, str | None],
+    tuple[bool, tuple[Marker, ...], tuple[Malformed, ...], tuple[str, ...]],
 ]
 """How the cache's reads extract a text, `(ref, body, author, at, app)`: whether it is shipmill's
-own, and its markers and malformed lines; `app` is the App's login where one is set (D-62). The
-caller passes the reads' own extraction (`item_cache.Cache` passes the triage read's)"""
+own, its markers and malformed lines, and the asks its question names; `app` is the App's
+login where one is set (D-62). The caller passes the reads' own extraction
+(`item_cache.Cache` passes the triage read's)"""
 
 BUSY_MS = 5000  # S-158-1: a writer waits this long for another's lock
 
@@ -355,7 +357,7 @@ class Cache:
                 kept_texts = [
                     tuple(r)
                     for r in db.execute(
-                        "SELECT item, seq, text, login, association, bot, at, edited, shipmill FROM texts"
+                        "SELECT item, seq, text, login, association, bot, at, edited, shipmill, asks FROM texts"
                         " WHERE item = ? AND seq = ?",
                         (row["key"], BODY_SEQ),
                     )
@@ -376,8 +378,8 @@ class Cache:
             encoded.marks.extend(kept_marks)
             db.executemany("INSERT INTO links (src, dst, kind, seq, dst_ref) VALUES (?, ?, ?, ?, ?)", encoded.links)
             db.executemany(
-                "INSERT INTO texts (item, seq, text, login, association, bot, at, edited, shipmill)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO texts (item, seq, text, login, association, bot, at, edited, shipmill, asks)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 encoded.texts,
             )
             db.executemany(
@@ -456,9 +458,10 @@ class Cache:
 
     def extract(
         self, ref: ItemRef, body: str, author: Author, at: dt.datetime
-    ) -> tuple[bool, tuple[Marker, ...], tuple[Malformed, ...]]:
+    ) -> tuple[bool, tuple[Marker, ...], tuple[Malformed, ...], tuple[str, ...]]:
         """`model.Extract` as this cache's reads extract a text (`item_cache.EXTRACTION`, with its
-        --bot-login): whether it is shipmill's own, and its markers and malformed lines"""
+        --bot-login): whether it is shipmill's own, its markers and malformed lines, and the asks
+        its question names"""
         app = app_of(self._login())
         if self._text is None:
             raise ShipmillError(f"this item cache was given no text extraction: it can't follow a write on {ref}")

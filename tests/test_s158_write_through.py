@@ -16,13 +16,14 @@ import pytest
 from shipmill import item_cache, item_facts, item_list, model, operations, readings
 from shipmill.agent_marker import marked
 from shipmill.cli import _link_wrote
+from shipmill.domain.items import answers
 from shipmill.errors import ReleaseError
 from shipmill.github import GhCli, WriteThrough
 from shipmill.item_cache import Cache
 from shipmill.link import LinkRequest
 from shipmill.model import ItemFacts, ItemRef, Kind, Known, Unread
 
-from . import items, threads
+from . import items, questions, threads
 from . import test_s158_settle as settle
 from . import test_s158_triage_facts as nodes
 from . import test_s160_pr_depends as pr_depends
@@ -142,6 +143,13 @@ def commented(node: dict[str, Any]) -> model.Change:
     return model.Commented(SEVEN, 7002, APP, body, at(90), f"https://github.com/{REPO}/issues/7#issuecomment-7002")
 
 
+def asked(node: dict[str, Any]) -> model.Change:
+    """A needs-decision question, whose asks the facts keep (S-160-18)"""
+    body = questions.question(asked_for=("scope: src/a.py",))
+    node["comments"]["nodes"].append({**nodes.said(body, BOT, "NONE", 90), "databaseId": 7002})
+    return model.Commented(SEVEN, 7002, APP, body, at(90), f"https://github.com/{REPO}/issues/7#issuecomment-7002")
+
+
 def edited(node: dict[str, Any]) -> model.Change:
     body = marked("Status: green")
     status = next(c for c in node["comments"]["nodes"] if c.get("databaseId") == STATUS)
@@ -176,6 +184,7 @@ def child(node: dict[str, Any]) -> model.Change:
 
 WRITES: dict[str, Callable[[dict[str, Any]], model.Change]] = {
     "commented": commented,
+    "asked": asked,
     "comment edited": edited,
     "labelled": labelled,
     "unlabelled": unlabelled,
@@ -202,6 +211,9 @@ def test_s158_32_a_written_row_equals_the_full_read_after_the_write(tmp_path: Pa
     got, full = through_row(tmp_path, facts, expected)
     assert got is not None
     assert dataclasses.replace(got, updated_at=full.updated_at) == full
+    assert [c.asks for c in got.comments if c.asks] == (
+        [answers.ask_hashes("Asked for: scope: src/a.py")] if kind == "asked" else []
+    )
     assert got.updated_at == facts.updated_at  # left as the row had it, as read_at is
 
 

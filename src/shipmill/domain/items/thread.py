@@ -5,7 +5,7 @@ from dataclasses import dataclass, replace
 
 from shipmill.domain.author import Author
 from shipmill.domain.items.item import Remark
-from shipmill.domain.items.item_text import own_text, text_marks
+from shipmill.domain.items.item_text import own_text, same_login, text_asks, text_marks
 from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.label import Labels
 from shipmill.domain.reference import ItemRef
@@ -45,7 +45,9 @@ class Thread:
         for post in self.posts:
             marks, malformed = text_marks(post.body, post.author, post.at, (owner, name), app)
             own = own_text(post.body, post.author, app)
-            found.append(Remark(post.author, post.at, own, post.id, post.edited, marks, malformed))
+            writer = app or (self.viewer if same_login(post.author.login, self.viewer) else None)
+            asks = text_asks(post.body, post.author, writer, marks)
+            found.append(Remark(post.author, post.at, own, post.id, post.edited, marks, malformed, asks))
         return tuple(found)
 
     def with_post(self, post: Post) -> Thread:

@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from shipmill import item_facts, model
+from shipmill.domain.items.item_text import text_asks
 from shipmill.forge.reads import BATCH as BATCH
 from shipmill.forge.reads import DIRECTION_TEXT as DIRECTION_TEXT
 from shipmill.forge.reads import DIRECTION_TREE as DIRECTION_TREE
@@ -162,12 +163,13 @@ def source_checkout(version: str | None = None, direct_url: str | None = None) -
 
 def text_read(
     ref: ItemRef, body: str, author: model.Author, at: dt.datetime, app: str | None
-) -> tuple[bool, tuple[model.Marker, ...], tuple[model.Malformed, ...]]:
+) -> tuple[bool, tuple[model.Marker, ...], tuple[model.Malformed, ...], tuple[str, ...]]:
     """`store.cache.TextRead` as the triage read extracts a text (`EXTRACTION`): whether it is
-    shipmill's own, and its markers and malformed lines, app the App's login where one is set"""
+    shipmill's own, its markers and malformed lines, and the asks its question names, app the App's
+    login where one is set"""
     owner, name = ref.repo.split("/")
     marks, malformed = item_facts.text_marks(body, author, at, (owner, name), app)
-    return item_facts.own_text(body, author, app), marks, malformed
+    return item_facts.own_text(body, author, app), marks, malformed, text_asks(body, author, app, marks)
 
 
 class Cache(_StoreCache):

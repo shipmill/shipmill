@@ -531,9 +531,9 @@ by the App) stays the reader's rule (D-16).
 `items-v<N>.db` gains two tables, filled and read by the codec in `src/shipmill/item_cache.py`
 alone:
 
-- `texts (item, text, author, association, at, edited, shipmill)`: one row per body and comment,
-  its native facts, `text` its `databaseId` or `body`, `shipmill` whether section 1 counts it as
-  shipmill's own
+- `texts (item, text, author, association, at, edited, shipmill, asks)`: one row per body and
+  comment, its native facts, `text` its `databaseId` or `body`, `shipmill` whether section 1 counts
+  it as shipmill's own, `asks` a hash of each ask its question names (S-160-18, amended in #3514)
 - `marks (item, text, line, kind, keys, author, at, head)`: one row per marker, `keys` its keys
   as written (a JSON object of strings), `author` and `at` its text's, `head` whether it was its
   text's first line, which says what the comment is; malformed lines are rows of kind
@@ -711,8 +711,11 @@ Reading once:
 
 The readers and the cache:
 
-- S-160-18: `model.Remark` has exactly the native fields and `marks`, `malformed` and `agent`
-  (whether the text is shipmill's own by D-62, judged once when it is read, amended in #2960), and
+- S-160-18: `model.Remark` has exactly the native fields and `marks`, `malformed`, `agent`
+  (whether the text is shipmill's own by D-62, judged once when it is read, amended in #2960) and
+  `asks` (a hash of each `Asked for:` line of a needs-decision question, never its words, filled only where the text is
+  shipmill's own by D-62 and its author is trusted by D-16 or is the App, empty on any other text;
+  amended in #3514 for S-171-46), and
   `model.ItemFacts` has `body` and none of `goal`, `upgrade`, `depends`, `check`, `builds` and
   `evidence`; `model.CommentMark`, `TriageVerdict`, `RevisitLine`, `CheckMark`, `DecisionNote`,
   `HandOff`, `RelayMark`, `RevertMark` and `DependsLines` are gone
@@ -865,7 +868,7 @@ of section 2's left column on one issue.
 - S-160-15: a second reading of the same text replaces the first and the rule follows it (`test_s160_15_*`); holds
 - S-160-16: `shipmill readings show --help` takes the number and `--json`, and `test_s160_16_*` check each owed text printed with its keys or `unread`, the same in JSON; holds
 - S-160-17: `readings record` is named in the SKILL.md of github-issue-triage (with `references/read-once.md`), github-pr-triage and product-intake, and `test_s160_17_*` check the steps, the keys of section 3's table, and an implement verdict carrying the `verdict` pair beside its `Triage:` text; holds
-- S-160-18: read from the package, `model.Remark`'s fields are `author`, `at`, `agent`, `id`, `edited`, `marks`, `malformed`, `model.ItemFacts` has `body` and none of `goal`, `upgrade`, `depends`, `check`, `builds`, `evidence`, and none of the nine retired types is defined in `model`; holds
+- S-160-18: read from the package, `model.Remark`'s fields are `author`, `at`, `agent`, `id`, `edited`, `marks`, `malformed`, `asks`, `model.ItemFacts` has `body` and none of `goal`, `upgrade`, `depends`, `check`, `builds`, `evidence`, and none of the nine retired types is defined in `model`; holds
 - S-160-19: `item_cache.py` creates the `texts` and `marks` tables, and the S-149-3 fixture and a fixture repo's open items round trip to equal facts (`test_s160_19_*`); holds
 - S-160-20: a row written without a kind decodes in a registry that has it, and the schema names no kind (`test_s160_20_*`); holds
 - S-160-21: the AST checks of `test_s160_21_*` over the named readers find every `body` read passed to `marker_text.parse` or to a kept reader named with its reason, and none of section 4's retired regexes; holds

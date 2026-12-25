@@ -271,13 +271,14 @@ def open_hold(
 
 
 def reply_time(comments: Comments, bot_login: str | None) -> dt.datetime | None:
-    """S-122-4: the time of the first answer to a needs-decision item's open question
-    (`answers.replies`), from the comments NEEDS_DECISION already read; None when it has none of its
+    """S-122-4: the time of the first answer that counts to a needs-decision item's open
+    question (`answers.replies`), from the comments NEEDS_DECISION already read; None when it has none of its
     own or its read gave no time"""
     comments = rules.live(comments, bot_login)  # D-182: a withdrawn question is no question
     said = rules.turns(comments, bot_login)
     asked = answers.open_question(said, bot_login)
-    first = None if asked is None else next(answers.replies(said, asked + 1, said[asked].id), None)
+    given = () if asked is None else answers.replies(said, asked + 1, said[asked].id)
+    first = next((reply for reply in given if reply.counts), None)
     return None if first is None else comments[first.at].at
 
 

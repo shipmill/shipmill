@@ -78,6 +78,7 @@ from shipmill.domain.items.item_text import remark as remark
 from shipmill.domain.items.item_text import said as said
 from shipmill.domain.items.item_text import same_login as same_login
 from shipmill.domain.items.item_text import spec_for as spec_for
+from shipmill.domain.items.item_text import text_asks as text_asks
 from shipmill.domain.items.item_text import text_marks as text_marks
 from shipmill.domain.items.item_text import timeline_pulls as timeline_pulls
 from shipmill.domain.items.item_text import timestamp as timestamp

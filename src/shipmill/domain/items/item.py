@@ -9,7 +9,7 @@ from enum import StrEnum
 
 from shipmill.domain.author import Author
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.grammar import COMMIT_OID, LOGIN, SHA, STAMP, moment
+from shipmill.domain.grammar import ASK_HASH, COMMIT_OID, LOGIN, SHA, STAMP, moment
 from shipmill.domain.items.holder import Condition, Holder
 from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.label import Labels
@@ -61,9 +61,11 @@ class Remark:
     """S-160-18: one comment of an item as a read gave it, never its text: its native facts (its
     databaseId and lastEditedAt, None where the read didn't give them, its author and its time),
     whether it is shipmill's own (D-62: the agent marker on a line of its own, by the App where
-    set), and its markers and malformed lines as `marker_text.parse` read them, which only
-    shipmill's own comment holds (S-160-6). What a marker says is its kind's keys, read by each
-    reader through `model.MARKS`; which comment counts stays the reader's rule (D-16)"""
+    set), its markers and malformed lines as `marker_text.parse` read them, which only
+    shipmill's own comment holds (S-160-6), and a hash of each `Asked for:` line of a
+    needs-decision question of shipmill's own by a trusted author (S-171-46; empty on any other text). What a
+    marker says is its kind's keys, read by each reader through `model.MARKS`; which comment counts
+    stays the reader's rule (D-16)"""
 
     author: Author
     at: dt.datetime
@@ -72,6 +74,7 @@ class Remark:
     edited: dt.datetime | None = None
     marks: tuple[Marker, ...] = ()
     malformed: tuple[Malformed, ...] = ()
+    asks: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         moment(self.at, "a comment's time")
@@ -87,9 +90,16 @@ class Remark:
             raise ShipmillError(f"a comment's malformed lines are Malformed, got {self.malformed!r}")
         if not self.agent and (self.marks or self.malformed):
             raise ShipmillError("a person's comment holds no marker (S-160-6)")
+        if not isinstance(self.asks, tuple) or not all(
+            isinstance(ask, str) and ASK_HASH.fullmatch(ask) for ask in self.asks
+        ):
+            raise ShipmillError(f"a question's asks are SHA-256 hashes, got {self.asks!r}")
+        if self.asks and not self.agent:
+            raise ShipmillError("a person's comment names no ask (S-160-18)")
         if self.legacy:  # D-199: a legacy text holds no marker and no malformed line, for every reader
             object.__setattr__(self, "marks", ())
             object.__setattr__(self, "malformed", ())
+            object.__setattr__(self, "asks", ())
 
     @property
     def legacy(self) -> bool:

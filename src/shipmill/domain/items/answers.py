@@ -8,6 +8,7 @@ reads. `answer` gives the newest answer to a question and whether it counts, and
 merge gate's own check, and when the `needs-decision` label may come off stays `decision_label`'s.
 """
 
+import hashlib
 from collections.abc import Container, Iterator, Sequence
 from dataclasses import dataclass
 
@@ -78,6 +79,12 @@ def asked_for(question: str) -> tuple[str, ...]:
     """The asks a question names on its `Asked for: <ask>` lines (needs-decision.md, Asking), each once"""
     lines = (line.strip() for line in question.splitlines())
     return tuple(dict.fromkeys(line[len(ASKED_FOR) :].strip() for line in lines if line.startswith(ASKED_FOR)))
+
+
+def ask_hashes(question: str) -> tuple[str, ...]:
+    """A hash of each ask a question names (`asked_for`), which every reader compares (`repeats`): the
+    item cache holds no text (D-197, S-158-2), and a hash says whether two questions name one ask"""
+    return tuple(hashlib.sha256(ask.encode()).hexdigest() for ask in asked_for(question))
 
 
 def skipped(relay: question_family.Relay, question: int | None, maintainers: Maintainers) -> str | None:

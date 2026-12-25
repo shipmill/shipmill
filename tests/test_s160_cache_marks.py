@@ -124,7 +124,18 @@ def test_s160_19_a_texts_markers_are_their_facts_and_rows(tmp_path: Path) -> Non
     folder = tmp_path / "shipmill"
     assert round_trip(folder, facts) == facts
     columns = tables(folder)
-    assert columns["texts"] == ["item", "seq", "text", "login", "association", "bot", "at", "edited", "shipmill"]
+    assert columns["texts"] == [
+        "item",
+        "seq",
+        "text",
+        "login",
+        "association",
+        "bot",
+        "at",
+        "edited",
+        "shipmill",
+        "asks",
+    ]
     assert columns["marks"] == ["item", "seq", "line", "kind", "keys", "author", "at", "head"]
 
 

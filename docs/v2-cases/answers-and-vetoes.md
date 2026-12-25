@@ -4,7 +4,7 @@ Spec 171 slice 4a (#3514) puts whether a needs-decision question is answered in 
 `domain.items.answers.answer`. `state triage`, `items show`, `state upstream`, the watch and the
 fleet's queue ask it through `domain/items/item_rules.py`; the merge gate, still in
 `scripts/pr_gate.py` until slice 6, through `domain/measures/thread_answers.py`. It moves no command,
-so no old test is struck: five tests that called a helper this slice deletes ask the same through what
+so no old test is struck: the tests that called a helper this slice deletes ask the same through what
 replaced it
 
 ## Changed cases
@@ -14,7 +14,7 @@ replaced it
 | A person's reading that names another question | DECIDED | NEEDS_DECISION | `tests/test_s171_one_answer.py::test_s171_46_every_reader_reads_a_question_answered_alike` |
 | A person's answer, then a relay of another question or in no maintainer's name | by the newest of the two | DECIDED, by the person's | `tests/test_s171_one_answer.py::test_s171_46_every_reader_reads_a_question_answered_alike` |
 | A relay that counts, the label not taken off yet | NEEDS_DECISION | DECIDED, as the merge gate counts it | `tests/test_relayed_answer.py::test_s171_46_a_relay_that_counts_answers_an_issue_with_the_label_still_on` |
-| A repeat of an answered question, read from its text | NEEDS_DECISION | DECIDED while D-182's conditions hold | `tests/test_s171_one_answer.py::test_s171_46_a_repeat_is_answered_while_d_182s_conditions_hold` |
+| A repeat of an answered question | NEEDS_DECISION | DECIDED while D-182's conditions hold | `tests/test_s171_one_answer.py::test_s171_46_a_repeat_is_answered_while_d_182s_conditions_hold` |
 
 | Thread, the label off | Read before | Reads now | Test |
 |---|---|---|---|

@@ -195,6 +195,7 @@ KEPT = {
         "domain/items/item_rules.py",
         "comment_turn",
     ): "its own question's `Asked for:` lines (D-182), of a trusted author",
+    ("domain/items/item_text.py", "text_asks"): "its own question's `Asked for:` lines (S-160-18), as above",
     # shipmill's own words, read only where D-62 says shipmill wrote them: the pair on a signed text
     # (the codec's check) and the App as author where a --bot-login names it (spec 160 section 4)
     (

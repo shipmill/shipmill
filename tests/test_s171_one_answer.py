@@ -3,16 +3,24 @@ and one whether a veto counts. Each thread below is read by the triage read over
 text, by `state upstream`, and by the merge gate's readers of a thread, which give one answer"""
 
 import datetime as dt
+import hashlib
 from collections.abc import Sequence
 from typing import Any
 
 import pytest
 
-from shipmill import question_family
+from shipmill import item_cache, question_family
 from shipmill.agent_marker import marked
+from shipmill.domain.author import Association, Author
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate import watch_landing, watch_questions
-from shipmill.domain.items import answers, item_rules, triage_text, upstream_reports
+from shipmill.domain.items import answers, item_rules, item_text, triage_text, upstream_reports
+from shipmill.domain.items.item import Remark
+from shipmill.domain.items.kind import Kind
+from shipmill.domain.items.label import Labels
+from shipmill.domain.items.thread import Post, Thread
 from shipmill.domain.measures import thread_answers
+from shipmill.domain.reference import ItemRef
 from shipmill.forge import item_facts
 from shipmill.model import CommentRef
 from shipmill.policy import role_table
@@ -143,11 +151,16 @@ def test_s171_46_every_reader_reads_a_question_answered_alike(comments: tuple[di
     assert found == dict.fromkeys(found, state)
 
 
+OTHER_ASK = "scope: src/b.py"
 FIRST = (asks(1, asked_for=(ASK,)), relay(2, 1))
+TWO = (asks(1, asked_for=(ASK, OTHER_ASK)), relay(2, 1))
 
 REPEATS = [
     ("names no ask at the same head", (*FIRST, asks(3)), ANSWERED),
     ("names an ask the first named", (*FIRST, asks(3, asked_for=(ASK,), head=OTHER_HEAD)), ANSWERED),
+    ("names its asks in another order", (*TWO, asks(3, asked_for=(OTHER_ASK, ASK), head=OTHER_HEAD)), ANSWERED),
+    ("names an ask in other spaces", (*FIRST, asks(3, asked_for=(f"   {ASK}  ",), head=OTHER_HEAD)), ANSWERED),
+    ("names an ask in another case", (*FIRST, asks(3, asked_for=(ASK.upper(),), head=OTHER_HEAD)), OPEN),
     ("names a new ask", (*FIRST, asks(3, asked_for=(ASK, "scope: src/b.py"))), OPEN),
     ("another zone", (*FIRST, asks(3, "security")), OPEN),
     ("another head, no ask", (*FIRST, asks(3, head=OTHER_HEAD)), OPEN),
@@ -169,8 +182,46 @@ def test_s171_46_a_repeat_is_answered_while_d_182s_conditions_hold(
     comments: tuple[dict[str, Any], ...], state: str
 ) -> None:
     node = issue(*comments)
-    found = {"text": by_text(node), "upstream": by_upstream(node), "gate": by_gate(node)}
+    found = {"facts": by_facts(node), "text": by_text(node), "upstream": by_upstream(node), "gate": by_gate(node)}
     assert found == dict.fromkeys(found, state)
+
+
+def test_s160_18_a_remark_keeps_the_asks_of_shipmills_own_question_alone() -> None:
+    """The facts keep a hash of each ask a question names, and none of its words, from the App's text
+    or, with no App set, a trusted author's; a quoted question, an outsider's text or another
+    comment keeps none"""
+    question, twice = asks(1, asked_for=(ASK,)), asks(1, asked_for=(ASK, ASK, "scope: src/b.py"))
+    by = {"who": "amy"}, {"who": "mallory"}
+    body = question["body"]
+
+    def kept(node: dict[str, Any], app: str | None = BOT) -> tuple[str, ...]:
+        return item_text.remark(node, REPO, app).asks
+
+    one, other = (hashlib.sha256(ask.encode()).hexdigest() for ask in (ASK, OTHER_ASK))
+    assert kept(question) == (one,) and kept(twice) == (one, other) and kept(asks(1)) == ()
+    stored = item_cache.encode(item_facts.issue_facts(issue(question), REPO, BOT), T0)
+    assert one in str(stored.texts) and "src/a.py" not in str(stored)
+    assert [kept(said(1, body, **who)) for who in by] == [(), ()]
+    assert [kept(said(1, body, **who), None) for who in by] == [(one,), ()]
+    assert kept(said(1, marked(f"Asked for: {ASK}"))) == ()
+
+
+def test_s160_18_an_operations_read_of_a_thread_keeps_the_same_hashes() -> None:
+    app, amy = Author(BOT, Association.NONE, True), Author("amy", Association.OWNER)
+    body = questions.question(asked_for=(ASK,))
+    posts = tuple(Post(who, T0, body, n) for n, who in enumerate((app, amy, Author("mallory", Association.NONE)), 1))
+    read = Thread(ItemRef("o/r", 7), Kind.ISSUE, True, "Which flag?", Labels(()), Post(amy, T0, ""), posts, BOT)
+    kept = answers.ask_hashes(body)
+    assert [r.asks for r in read.remarks()] == [kept, kept, ()]
+    assert [r.asks for r in read.remarks(BOT)] == [kept, (), ()]
+
+
+def test_s160_18_a_remark_refuses_asks_of_a_person_or_in_words() -> None:
+    amy = Author("amy", Association.OWNER)
+    with pytest.raises(ShipmillError, match="names no ask"):
+        Remark(amy, T0, asks=answers.ask_hashes(f"Asked for: {ASK}"))
+    with pytest.raises(ShipmillError, match="asks are SHA-256 hashes"):
+        Remark(amy, T0, True, asks=(ASK,))
 
 
 def test_s171_46_with_no_roles_given_the_apps_relay_is_taken_at_its_word() -> None:
@@ -216,8 +267,10 @@ def test_s171_46_a_relay_left_with_the_label_off_is_taken_up_or_asked_again(
 
 
 def test_s171_46_an_answered_item_is_timed_by_the_answer_to_its_question() -> None:
-    comments = item_rules.comment_tuples(issue(asks(1), reply(2, 99), relay(3, 1), reply(4, 1)), BOT)
-    assert watch_landing.reply_time(comments, BOT) == T0 + dt.timedelta(minutes=3)
+    comments = item_rules.comment_tuples(
+        issue(asks(1), reply(2, 99), relay(3, 1, refused="zone"), relay(4, 1), reply(5, 1)), BOT
+    )
+    assert watch_landing.reply_time(comments, BOT) == T0 + dt.timedelta(minutes=4)
 
 
 DECIDED = questions.decided("scope", T0 + dt.timedelta(days=1), to="amy")

@@ -157,7 +157,7 @@ def test_s166_the_old_cache_reads_texts_as_the_triage_read_does(tmp_path: Path) 
         assert isinstance(old, cache.Cache)
         author = item_cache.author_of(["amy", "OWNER", False])
         ref = ItemRef("acme/widget", 7)
-        assert old.extract(ref, "plain prose", author, T0) == (False, (), ())
+        assert old.extract(ref, "plain prose", author, T0) == (False, (), (), ())
         with pytest.raises(ShipmillError, match="no text extraction"):
             bare.extract(ref, "plain prose", author, T0)
     finally:

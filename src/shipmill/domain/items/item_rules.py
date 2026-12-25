@@ -1377,7 +1377,7 @@ def comment_turn(comment: Comment, bot_login: str | None) -> answers.Turn:
             return answers.Turn(who, comment.id)
         if kind == question_family.WITHDRAWN_KIND:
             return answers.Turn(who, comment.id, withdraws=True)
-        asks = answers.asked_for(comment.body)
+        asks = answers.ask_hashes(comment.body)
         return answers.Turn(who, comment.id, mark, own=app or bot_login is None, app=app, asks=asks)
     if app:
         relay = question_family.of_relay(mark) if mark is not None and kind == question_family.RELAY_KIND else None
@@ -2278,8 +2278,7 @@ def remark_reading(remark: Remark, read: Mapping[int, Marker]) -> Marker | None:
 
 
 def remark_turns(remarks: Sequence[Remark], bot_login: str | None) -> list[answers.Turn]:
-    """Remarks as the one rule for an answer reads them (`answers.Turn`), as `turns` reads a text; a
-    remark holds no text, so a question's asks are unknown"""
+    """Remarks as the one rule for an answer reads them (`answers.Turn`), as `turns` reads a text"""
     read = readings.remark_readings(remarks, bot_login)
     return [remark_turn(remark, bot_login, read) for remark in remarks]
 
@@ -2294,7 +2293,7 @@ def remark_turn(remark: Remark, bot_login: str | None, read: Mapping[int, Marker
             return answers.Turn(who, remark.id)
         if kind == question_family.WITHDRAWN_KIND:
             return answers.Turn(who, remark.id, withdraws=True)
-        return answers.Turn(who, remark.id, mark, own=app or bot_login is None, app=app, asks=None)
+        return answers.Turn(who, remark.id, mark, own=app or bot_login is None, app=app, asks=remark.asks)
     if app:
         relay = question_family.of_relay(mark) if mark is not None and kind == question_family.RELAY_KIND else None
         return answers.Turn(who, remark.id, relay=relay)

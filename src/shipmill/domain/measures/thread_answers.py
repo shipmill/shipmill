@@ -92,7 +92,7 @@ def _turn(comment: Node, bots: frozenset[str], read: Mapping[int, Marker]) -> an
             return answers.Turn(who, id_)
         if kind == question_family.WITHDRAWN_KIND:
             return answers.Turn(who, id_, withdraws=True)
-        asks = answers.asked_for(body)
+        asks = answers.ask_hashes(body)
         return answers.Turn(who, id_, mark, own=own_question(comment, bots), app=app, asks=asks)
     if app:
         return answers.Turn(who, id_, relay=relay_of(comment, bots))
