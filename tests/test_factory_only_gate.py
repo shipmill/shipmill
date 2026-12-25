@@ -19,7 +19,7 @@ from shipmill.commands.state_watch import Config as WatchConfig
 from shipmill.commands.state_watch import Watched
 from shipmill.commands.status import LoginOf
 from shipmill.gate import PruneRecord
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.launchd import label
 from shipmill.plugin import GateCli
 from shipmill.status import Gate, GateState, Main, Row, gate_check, load_fix

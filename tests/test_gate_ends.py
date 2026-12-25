@@ -14,7 +14,7 @@ from shipmill.agents import Mode
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
 from shipmill.gate import RECORD, Action, Launch, Process, save_launch, session_end, session_log, state_dir
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.walk import HANDED, End, Hand, Handed, Head, item_key
 
 from .test_gate import FakeClaude, checkout

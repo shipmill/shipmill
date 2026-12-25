@@ -26,7 +26,7 @@ from shipmill.gate import (
     state_dir,
     watch_command,
 )
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.snapshot import SNAPSHOT, save_snapshot
 from shipmill.walk import Changes
 

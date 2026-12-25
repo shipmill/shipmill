@@ -7,7 +7,7 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.decision_log import LOGS
 from shipmill.domain.gate.merge_verdict import GateError
 from shipmill.domain.gate.protected import REVIEW, Protected, protected_areas
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.policy.change_base import ChangeBase
 from shipmill.policy.settings import Settings
 from shipmill.review import parse

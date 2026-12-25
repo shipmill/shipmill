@@ -1,7 +1,7 @@
 """Spec 073: the history of the files a pull request touches, for its reviewer to check the change
 against: the reverts, the settled decisions, the incidents and postmortems, and the other open pull
 requests. The rules that pick each item, over what git and GitHub gave; the reads are
-`store.area_log` and `forge.area_reads`.
+`host.area_log` and `forge.area_reads`.
 
 Text from an author who is no OWNER, MEMBER or COLLABORATOR, nor the App, is never kept (D-16):
 the item says so in its place"""

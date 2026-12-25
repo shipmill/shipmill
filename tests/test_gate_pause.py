@@ -29,7 +29,7 @@ from shipmill.claude_pause import (
 from shipmill.claude_token import Credential, Token, TokenSource
 from shipmill.errors import ReleaseError
 from shipmill.gate import DEAD_STREAK, RECORD, Action, Decision, load_launch, session_log, state_dir
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.walk import End
 
 from .conftest import inited_checkout

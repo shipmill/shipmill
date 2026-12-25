@@ -15,7 +15,7 @@ import pytest
 from shipmill.errors import ReleaseError
 from shipmill.forge.triage_reads import read_states
 from shipmill.gate import StateRead, WatchState, state_dir
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.model import ItemRef
 from shipmill.walk import PAGE, WaitedItem, waited_items, waited_query
 

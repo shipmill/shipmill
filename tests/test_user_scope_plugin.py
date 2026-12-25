@@ -16,7 +16,7 @@ from shipmill import requires, status
 from shipmill.doctor import Check, PluginRow, doctor, plugin_checks
 from shipmill.domain.gate.watch_row import ACTION
 from shipmill.gate import Action, tick_record
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.plugin import USER_INSTALL, USER_UPDATE
 from shipmill.requires import Requires
 from tests.conftest import Repo

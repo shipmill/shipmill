@@ -33,7 +33,7 @@ from shipmill.gate import (
     tick_record,
 )
 from shipmill.gate import state_dir as state_of
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.status import Gate, Row, sessions_check
 
 from .test_factory import fake_host, run_checks

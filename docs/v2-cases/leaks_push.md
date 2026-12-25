@@ -1,6 +1,6 @@
 # `leaks push`
 
-Moved in spec 169's slice 25 (S-169-36); what a push sends is `forge.push`, the check itself `forge.vet`.
+Moved in spec 169's slice 25 (S-169-36); what a push sends is `host.push`, the check itself `forge.vet`.
 Each old test runs on the moved command, or on `outgoing`, under its old name. What a finding or a
 refusal prints changed in one way: a secret in the place it names, or in a ref it quotes, reads `…`
 

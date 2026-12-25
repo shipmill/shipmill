@@ -28,7 +28,7 @@ from shipmill.app import (
 )
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 
 from .test_app import APP_ID, GRANTED, REPO, FakeSigner, key_file
 from .test_app_token import ACCESS_TOKENS, GET, HOUR, MintApi, cache_of, checkout, cli_args

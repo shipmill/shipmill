@@ -6,7 +6,7 @@ import json
 from shipmill.config import CONFIG_PATH
 from shipmill.doctor import Check, doctor
 from shipmill.gate import VERIFY, state_dir
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.verify import Entry, Result, Verified
 
 from .conftest import Repo

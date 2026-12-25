@@ -6,9 +6,9 @@ from dataclasses import dataclass
 
 from shipmill import ops, policy
 from shipmill.commands import arguments
+from shipmill.host import checkout
 from shipmill.policy.decide import Level, ReleaseZone, Source, Zone
 from shipmill.policy.zone_levels import ZoneLevel, levels
-from shipmill.store import checkout
 
 NAME = "decide levels"
 HELP = "each decision zone's level, its floor and where the level comes from (spec 030)"

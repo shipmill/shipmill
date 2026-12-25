@@ -9,10 +9,10 @@ import pytest
 from shipmill import ops, product
 from shipmill.commands import script_plans
 from shipmill.domain.gate.merge_verdict import GateError
+from shipmill.host.checkout import working_tree
+from shipmill.host.merge_base import direction_ids
 from shipmill.policy.direction import DirectionReading, GoalKind, ItemId, Metric, OutsideRepo, Prefix, Section, read
 from shipmill.scripts import specs
-from shipmill.store.checkout import working_tree
-from shipmill.store.merge_base import direction_ids
 
 ROOT = Path(__file__).resolve().parents[1]
 

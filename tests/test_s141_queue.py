@@ -10,7 +10,7 @@ from pathlib import Path
 
 from shipmill.findings import Finding
 from shipmill.gate import WatchState, state_dir
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.roles import resolve
 from shipmill.snapshot import SNAPSHOT
 from shipmill.walk import KNOWN, End, GateVerdict, Hand, Verdicts

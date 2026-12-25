@@ -25,8 +25,8 @@ from shipmill.domain.leaks import (
     scan,
     warning_lines,
 )
-from shipmill.forge.gitleaks import Gitleaks
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
+from shipmill.host.gitleaks import Gitleaks
 from shipmill.policy.private_file import Private, secrets
 
 type Placed = Callable[[Sequence[Finding]], list[Finding]]

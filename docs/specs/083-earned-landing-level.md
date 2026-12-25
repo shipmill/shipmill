@@ -36,7 +36,7 @@ An **area** is the parent directory of a path (`src/app` for `src/app/a.py`, `.`
 the repository's root). A change touches the areas of the paths it changes.
 
 A new module, `src/shipmill/area_record.py`, reads the record from GitHub and the checkout
-only, through `src/shipmill/github.py` and `src/shipmill/gitrepo.py`:
+only, through `src/shipmill/github.py` and `src/shipmill/host/git.py`:
 
 1. **A failed release.** An issue labelled `[operate] incident_label` (default `incident`)
    whose body holds the hidden line `shipmill operate` writes,

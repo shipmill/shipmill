@@ -30,7 +30,7 @@ from shipmill.gate import (
     state_dir,
 )
 from shipmill.github_budget import HOST, Bucket, Budget
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.host_pause import (
     DISK_FLOOR,
     GITHUB_WINDOW,

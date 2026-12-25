@@ -8,8 +8,8 @@ from shipmill.commands import arguments
 from shipmill.commands.frame import At, body_of, desk, item_number
 from shipmill.forge.pull_hub import PullHub
 from shipmill.forge.writer import AS_HOST, OneCall
+from shipmill.host.pull_branch import PullBranch
 from shipmill.ops.pr_open import NAME, PlanKind, PrOpen, PullOpened, pr_open
-from shipmill.store.pull_branch import PullBranch
 
 HELP = "open an agent's pull request, its body composed from its text, its plan and its origin"
 

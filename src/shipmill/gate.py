@@ -131,8 +131,9 @@ from shipmill.github import UPGRADE_LABEL, GhCli, GitHub
 from shipmill.github_auth import GH_MISSING_FIX, GitHubAuth, GitHubPreflight
 from shipmill.github_budget import SHIMS as BUDGET_SHIMS
 from shipmill.github_budget import TIMED_OUT, Bucket
-from shipmill.gitrepo import Git
 from shipmill.hooks import HookTest
+from shipmill.host.git import Git
+from shipmill.host.session_tree import tree_kept as tree_kept
 from shipmill.host_pause import CAUSES as HOST_CAUSES
 from shipmill.host_pause import (
     HostHeld,
@@ -236,7 +237,6 @@ from shipmill.store.launches import save_launch as save_launch
 from shipmill.store.launches import save_launches as save_launches
 from shipmill.store.launches import session_tree as session_tree
 from shipmill.store.launches import start_time as start_time
-from shipmill.store.launches import tree_kept as tree_kept
 from shipmill.store.launches import tree_session as tree_session
 from shipmill.tick_read import ReadsAs, TickReads
 from shipmill.upgrades import Proposals, offers, propose

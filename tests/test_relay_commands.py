@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.store.files import state_folder
 
 from . import questions

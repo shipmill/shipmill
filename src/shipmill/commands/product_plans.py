@@ -18,8 +18,8 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import RepoName
 from shipmill.forge import gh_call, person_reads
 from shipmill.forge.person_reads import PersonReads
-from shipmill.store import checkout
-from shipmill.store.origin_head import state_folder
+from shipmill.host import checkout
+from shipmill.host.origin_head import state_folder
 
 NAME = "product plans"
 HELP = (

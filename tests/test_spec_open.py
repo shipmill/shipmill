@@ -10,7 +10,7 @@ import pytest
 from shipmill import command_marks, item_marks
 from shipmill.domain.items import triage_text
 from shipmill.domain.marks.agent_marker import BODY_LIMIT, PAIR
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.leaks import PRIVATE_FILE
 from shipmill.model import ItemRef
 from shipmill.ops.spec_open import PUSH_FIX, lowered

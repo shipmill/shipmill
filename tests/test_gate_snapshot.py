@@ -20,7 +20,7 @@ from shipmill.autonomy import Autonomy
 from shipmill.claude_token import Token
 from shipmill.findings import Finding
 from shipmill.gate import Action, details_line, state_dir
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.requires import running
 from shipmill.roles import resolve
 from shipmill.sandbox import Sandbox

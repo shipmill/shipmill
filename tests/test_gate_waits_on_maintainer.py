@@ -12,7 +12,7 @@ from typing import Any
 from shipmill.agents import Login, RoleName
 from shipmill.findings import Finding
 from shipmill.gate import Action, Decision, state_dir
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.model import ItemRef
 from shipmill.roles import ResolvedRole
 from shipmill.status import gate_check

@@ -12,7 +12,7 @@ import pytest
 from shipmill.agents import Mode
 from shipmill.findings import Finding
 from shipmill.gate import RECORD, Action, Deaths, Launch, Process, save_launch, session_log, state_dir
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.walk import HANDED, Changes, End, Hand, Handed, Head, Pull, Swept, item_key, walk
 
 from .test_gate import FakeClaude, checkout

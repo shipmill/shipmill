@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from shipmill.gate import DRY_RUN_FIX, ERROR, TICK, Failing, InFlight, LastResult, Running, TickRecord, state_dir
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.status import Check, Gate, Verdict, host_checks, parse_job, report
 from shipmill.store.gate_job import with_tick
 from shipmill.walk import Landed

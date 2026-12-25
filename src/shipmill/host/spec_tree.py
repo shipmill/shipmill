@@ -16,7 +16,7 @@ from shipmill.domain.gate.spec_file import SpecHead, SpecPath
 from shipmill.domain.gate.spec_text import SPEC_PATH
 from shipmill.domain.grammar import GOAL_ID
 from shipmill.domain.items.pull_plan import QUALITY_BAR
-from shipmill.gitrepo import REMOTE, Git
+from shipmill.host.git import REMOTE, Git
 from shipmill.scripts import specs as _specs
 
 

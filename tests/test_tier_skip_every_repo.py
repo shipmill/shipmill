@@ -8,7 +8,7 @@ import pytest
 
 from shipmill import item_list
 from shipmill.gate import Action, state_dir
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.item_list import Blocker, Listed
 from shipmill.model import ItemRef
 from shipmill.walk import (

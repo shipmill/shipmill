@@ -22,7 +22,7 @@ from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
 from shipmill.gate import RECORD, Action, Claimed, Decision, Launch, Launches, gate, load_launches, save_launches
 from shipmill.gate import state_dir as state_of
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.sandbox import Sandbox
 from shipmill.walk import HANDED, Hand, Handed, item_key
 

@@ -27,7 +27,7 @@ from shipmill.gate import (
     state_dir,
     tree_session,
 )
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.sandbox import SandboxConfig
 from shipmill.worktrees import Judged, Verdict, Worktree
 

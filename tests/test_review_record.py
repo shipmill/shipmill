@@ -16,7 +16,7 @@ from shipmill.domain.gate.pull_change import PullChange
 from shipmill.domain.gate.review_facts import GivenReview
 from shipmill.domain.marks import review_marks
 from shipmill.errors import ReleaseError
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.ops.change_zones import Pulls
 from shipmill.ops.gate_review import record_of
 from shipmill.policy.private_file import PRIVATE_FILE

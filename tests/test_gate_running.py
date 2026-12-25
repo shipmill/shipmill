@@ -27,7 +27,7 @@ from shipmill.gate import (
     state_dir,
     still_working,
 )
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 
 from .test_gate import ISSUES, NOW, FakeClaude, bg
 from .test_gate_headless import (

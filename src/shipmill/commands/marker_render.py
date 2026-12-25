@@ -13,8 +13,8 @@ from shipmill.commands import arguments
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.marks import codec
 from shipmill.domain.marks.codec import MARKS, Marker, Writer
+from shipmill.host import checkout
 from shipmill.ops import Code, refuse
-from shipmill.store import checkout
 
 NAME = "marker render"
 HELP = "a marker's pair, its visible line and its marker line, for a text a session posts (spec 160)"

@@ -38,6 +38,7 @@ from shipmill.domain.measures.retro_weeks import WeekReport
 from shipmill.domain.measures.weekly import Durations, Measure, Unit
 from shipmill.forge import gh_call
 from shipmill.forge import retro_reads as reads
+from shipmill.host.origin_head import state_folder
 from shipmill.model import CommentRef
 from shipmill.policy import direction, goal_report
 from shipmill.policy.decide import zones
@@ -45,7 +46,6 @@ from shipmill.policy.direction import Comparison, Metric
 from shipmill.policy.goal_status import LEAD_TIME_STAGES, SOURCES, grew_most, met_streaks, reading
 from shipmill.policy.role_flags import maintainer_logins
 from shipmill.store import report_lock, week_measures
-from shipmill.store.origin_head import state_folder
 from shipmill.store.week_measures import WeekMeasures
 from shipmill.views import View
 
@@ -402,7 +402,7 @@ def test_s027_7_a_checkout_behind_origin_head_gathers_origin_heads_files(tmp_pat
     git(repo, "reset", "-q", "--hard", behind)  # another worktree's fetch moved origin/main only
     (repo / ".github" / "shipmill.toml").write_text(config.format(3), encoding="utf-8")
 
-    from shipmill.store.origin_head import run_git
+    from shipmill.host.origin_head import run_git
 
     asked = replace(GOALS, goals=goal_report.Bounds(stalled_weeks=1), decisions=Decisions())
     given = sources(tmp_path, git=run_git)
@@ -1537,7 +1537,7 @@ FULL = (ratio("Human touch", 0.1), hours("Issue to release", 20.0, 40.0), hours(
 
 
 def test_s112_3_a_closed_week_is_measured_once_and_the_next_gather_reads_its_file(tmp_path: Path) -> None:
-    from shipmill.store.origin_head import run_git
+    from shipmill.host.origin_head import run_git
 
     checkout = git_checkout(tmp_path / "repo")
     state = state_folder(checkout)
@@ -1715,7 +1715,7 @@ def test_s112_7_a_week_an_earlier_release_kept_stops_no_gather_and_goes_after_60
 
 
 def test_s112_7_a_gather_prunes_weeks_ended_over_60_days_ago_and_keeps_nothing_outside_git(tmp_path: Path) -> None:
-    from shipmill.store.origin_head import run_git
+    from shipmill.host.origin_head import run_git
 
     folder, measured = tmp_path / "cache", Weeks([FULL])
     old = Window(NOW - dt.timedelta(days=68), NOW - dt.timedelta(days=61))

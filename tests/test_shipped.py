@@ -16,7 +16,7 @@ from shipmill.domain.grammar import RepoName
 from shipmill.domain.items.closing import Commit, named_issues, pull_closes
 from shipmill.domain.release.shipped import own_range, stage_of
 from shipmill.forge import shipped_reads as reads
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 
 from .moved_commands import Run, help_of, moved, refusal
 

@@ -39,6 +39,8 @@ from shipmill.forge.check_reads import rollup_entries
 from shipmill.forge.gate_base import GAINED
 from shipmill.forge.gate_shipmill import parse_window, parse_zones
 from shipmill.forge.gate_threads import thread_read
+from shipmill.host.merge_base import direction_ids, release_workflows
+from shipmill.host.same_change import same_change
 from shipmill.model import CommentRef, ItemRef
 from shipmill.ops import gate_specs
 from shipmill.ops.change_zones import Classification
@@ -46,8 +48,6 @@ from shipmill.ops.classify import classify_change, classify_paths
 from shipmill.ops.gate_lines import polls
 from shipmill.policy import Policy
 from shipmill.policy.change_base import ChangeBase
-from shipmill.store.merge_base import direction_ids, release_workflows
-from shipmill.store.same_change import same_change
 
 from . import gate_command as gate
 from . import items, questions, releases, reviews

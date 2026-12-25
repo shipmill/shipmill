@@ -15,7 +15,7 @@ from shipmill.autonomy import DEPLOY_DEFAULT, Autonomy, AutonomyPolicy
 from shipmill.config import CONFIG_PATH, config_path, loads
 from shipmill.doctor import CALLER, DOWNSTREAM_CALLER, OPERATE_CALLER
 from shipmill.errors import ReleaseError
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.land_job import LOCAL_LAND
 from shipmill.land_job import text as local_land_text
 from shipmill.landing import ENVIRONMENT, other_owner

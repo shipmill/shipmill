@@ -24,7 +24,7 @@ from shipmill.gate import (
     trusted_sandbox,
     watch_command,
 )
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 
 from .test_gate import ISSUES, FakeClaude, cfg, host, on_hold
 from .test_gate_catch_up import GATE, REPO, Repo, no_prune

@@ -87,7 +87,7 @@ The item as read:
 | `domain.items.triage_rows.OpenRead`, `States`, `RepoFacts`, `OpenRows` | one triage read of the open issues: their nodes and facts, the states their holds name, what the rules read of the repo, and the lines they give (S-169-18) | `commands.state_triage` | `domain.items.triage_rows.OpenRules`, `commands.state_triage` |
 | `commands.state_triage.Triage`, `TriageRow`, `Room`, `StateTable`, `Asked` | `state triage`'s result: its `rows` (each field null, or false for a flag, where it doesn't apply), the `room` under `--wip`, its `notes`, and whether a row needs `action`; `--states`' table; and what one read is asked (S-169-19) | `commands.state_triage` | `views.state_triage` |
 | `domain.RepoReads` | a repo's reads that are no item's facts: tags, compares, the direction's history, the decided pull requests, the direction and the two logins, each with its `max_age` (S-169-15) | `forge.repo_reads.GitHubRepoReads`, `store.answers.KeptRepoReads` | `domain.items.item_rules.RuleReads` |
-| `domain.items.repo_reads.TagDiff` | the files changed in a repo between two tags as the checkout has them, none when it can't say; asked before `RepoReads.compare` and never kept (#3167, D-196) | `store.checkout.TagDiffs` | `domain.items.item_rules.RepoRevisits`, `forge.triage_ahead.RevisitsAhead` |
+| `domain.items.repo_reads.TagDiff` | the files changed in a repo between two tags as the checkout has them, none when it can't say; asked before `RepoReads.compare` and never kept (#3167, D-196) | `host.checkout.TagDiffs` | `domain.items.item_rules.RepoRevisits`, `forge.triage_ahead.RevisitsAhead` |
 | `commands/items_show.Sources` | the readers `items show`, `claim N --build` and `progress N --holds` read an item's graph through | `commands/items_show`, `cli` | `commands/items_show`, `cli` |
 | `domain/gate/incident.OpenIncident` | an incident issue: `number`, `text`, `opened`, beside `domain.items.area_history.IncidentIssue` | `forge/gate_incidents` | `script pr-gate` |
 | `scripts/precheck.Comment` | the attribution read's newest issue comment: `number`, `updated_at`, author, `association` (#2209) | `scripts/precheck` | `scripts/precheck` |
@@ -272,6 +272,7 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 | `ops/claim.Claimed` | `item`, `outcome`, `holder`, `until` of `shipmill claim`, and the `take` read for `--build` | `ops/claim` | `views/claim` |
 | `ops/claim.ClaimList` | the `claims` of `shipmill claim --list`, and why the items' states are `unread` | `ops/claim` | `views/claim` |
 | `domain/gate/claim_hub.ClaimsHub` | Protocol: the git reads and writes claims need | `forge/claim_refs` | `ops/claim`, `cli`, `gate` |
+| `domain/gate/host.SessionTree` | Protocol: what git says of one gate session's worktree, for the rule that keeps or removes it (S-116-12, D-237) | `host/session_tree.GitSessionTree` | `domain/gate/host` |
 | `store/launches.Claimed` | `holder`, `numbers`, `until` a launch wrote (`gate.json`) | `gate` | `gate` |
 | `gate.ClaimsOnce` | a tick's claims, read at most once | `gate` | `gate` |
 
@@ -854,7 +855,7 @@ the issue that splits it.
 | `github` | Adapter | the reads and writes of GitHub, behind a protocol |
 | `github_auth` | Adapter | the launch's GitHub preflight (spec 048) |
 | `github_budget` | Adapter | the host's budget per GitHub rate limit (spec 114); `forge.budget` since spec 166, this module its entry point and the state folder's reader |
-| `gitrepo` | Adapter | the git operations on a checkout |
+| `host/git` | Adapter | the git operations on a checkout |
 | `ops.text_write` | Guardrails | what a plain text write of `shipmill gh` may say, and what a close may leave behind (S-171-38, S-171-39) |
 | `history` | Reconciler | the gate's side of its journals of ticks and sessions (spec 113); `commands/history` reads them |
 | `hooks` | Guardrails | the delivery hooks' self-test (spec 026) |

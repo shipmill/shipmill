@@ -1,6 +1,6 @@
 """The leak check's names for the code that hasn't moved to v2's core yet (`shipmill gh`, `spec
 open`, `review record`, `pr open`, `doctor`): the rules are `domain.leaks`, the private file's
-reader `policy.private_file` and gitleaks `forge.gitleaks` (spec 169, slice 25). It goes with its
+reader `policy.private_file` and gitleaks `host.gitleaks` (spec 169, slice 25). It goes with its
 last importer"""
 
 from shipmill.domain.leaks import FIX as FIX
@@ -22,7 +22,7 @@ from shipmill.domain.leaks import references as references
 from shipmill.domain.leaks import refusal as refusal
 from shipmill.domain.leaks import scan as scan
 from shipmill.domain.leaks import warning_lines as warning_lines
-from shipmill.forge.gitleaks import Gitleaks as Gitleaks
+from shipmill.host.gitleaks import Gitleaks as Gitleaks
 from shipmill.policy.private_file import PRIVATE_FILE as PRIVATE_FILE
 from shipmill.policy.private_file import TERM_MIN as TERM_MIN
 from shipmill.policy.private_file import Private as Private

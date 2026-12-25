@@ -25,7 +25,7 @@ from shipmill.domain.items.step import Step
 from shipmill.domain.reference import ItemRef
 from shipmill.domain.release.version import Version
 
-ORIGIN = "origin"  # the remote a catch-up reads, `gitrepo.REMOTE`, which this layer can't import
+ORIGIN = "origin"  # the remote a catch-up reads, `host.git.REMOTE`, which this layer can't import
 
 
 # -- handed.json: the handed list -------------------------------------------------------------------

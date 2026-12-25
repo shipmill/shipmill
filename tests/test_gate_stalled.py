@@ -37,7 +37,7 @@ from shipmill.gate import (
     tick_record,
 )
 from shipmill.github_auth import GitHubAuth
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.walk import CURSOR, HANDED, End
 
 from .test_app import REPO

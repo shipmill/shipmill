@@ -21,7 +21,7 @@ from shipmill.agent_marker import marked
 from shipmill.commands import product_show, state_intake
 from shipmill.domain.errors import ShipmillError
 from shipmill.forge import plan_filing
-from shipmill.store import checkout as checkouts
+from shipmill.host import checkout as checkouts
 
 from . import plans, verdicts
 from .intake_out import intake_run

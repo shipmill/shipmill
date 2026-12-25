@@ -164,8 +164,8 @@ from shipmill.domain.gate.spec_text import (
     SPAN,
     STATUS,
 )
+from shipmill.host.same_change import spec_comparison
 from shipmill.scripts.decisions import CANDIDATES as DECISION_LOGS
-from shipmill.store.same_change import spec_comparison
 
 PROG = "specs.py"  # the usage's name, as the script printed it wherever it ran from
 

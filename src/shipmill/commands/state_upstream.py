@@ -26,9 +26,9 @@ from shipmill.domain.items.upstream_reports import Child, ReportRow, ReportState
 from shipmill.forge import gh_call, pinned_cli
 from shipmill.forge.repo_reads import Execute
 from shipmill.forge.upstream_reads import Product, Readers, product_readers, report, reports
+from shipmill.host import checkout
 from shipmill.policy.agents import MAINTAINER
 from shipmill.policy.table import CONFIG_PATH
-from shipmill.store import checkout
 from shipmill.store.plugin_pin import plugin_version
 
 NAME = "state upstream"

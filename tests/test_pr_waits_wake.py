@@ -14,7 +14,7 @@ import pytest
 from shipmill.autonomy import Autonomy
 from shipmill.findings import Finding
 from shipmill.gate import Action, Decision, cleared_pulls, state_dir, tick_walk
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.model import ItemRef
 from shipmill.walk import (
     CURSOR,

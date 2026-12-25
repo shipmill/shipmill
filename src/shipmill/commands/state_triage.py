@@ -647,10 +647,11 @@ from shipmill.forge.plan_reads import read_plan_state
 from shipmill.forge.repo_reads import DECIDED_PRS_PAGE, PAGE_SIZES, Execute, GitHubRepoReads
 from shipmill.forge.triage_queries import DECLINED_QUERY, DECLINED_SEARCH, NATIVE_SCHEMA
 from shipmill.forge.work_reads import LiveWork
+from shipmill.host import checkout
 from shipmill.policy import role_table
 from shipmill.policy.agents import ProductConfig
 from shipmill.policy.direction import GoalForm, Section
-from shipmill.store import cache, checkout, triage_snapshot
+from shipmill.store import cache, triage_snapshot
 from shipmill.store.files import state_folder
 
 NAME = "state triage"

@@ -8,8 +8,8 @@ import pytest
 from shipmill.domain.items.allowed_files import ALLOWING, allowing_line, files_lines
 from shipmill.domain.marks import question_family
 from shipmill.domain.marks.agent_marker import BODY_LIMIT
-from shipmill.gitrepo import Git
-from shipmill.store import checkout
+from shipmill.host import checkout
+from shipmill.host.git import Git
 
 from .test_decision_ask import POST, URL, message, refused
 from .write_world import REPO, World

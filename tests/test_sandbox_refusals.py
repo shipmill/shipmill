@@ -34,7 +34,7 @@ from shipmill.gate import (
     tick_lines,
     unread_sandboxed,
 )
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.sandbox import PROJECTS, Sandbox, SandboxConfig, Violation, Where, launch, violations
 from shipmill.verify import (
     NO_SRT,

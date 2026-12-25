@@ -7,10 +7,10 @@ from shipmill.commands import arguments
 from shipmill.commands.frame import At, desk, item_number
 from shipmill.forge.revert_hub import RevertHub
 from shipmill.forge.writer import owners_choice
+from shipmill.host.revert_tree import RevertTree
 from shipmill.ops.revert_open import NAME, RevertOpen, RevertOpened, revert_open
 from shipmill.policy.agents import WriteAs
 from shipmill.policy.autonomy import Autonomy
-from shipmill.store.revert_tree import RevertTree
 
 HELP = "push the reverts of the merges that turned the default branch red, and open their pull request"
 

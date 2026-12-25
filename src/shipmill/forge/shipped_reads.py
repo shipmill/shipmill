@@ -14,7 +14,7 @@ from shipmill.domain.grammar import RepoName
 from shipmill.domain.items.closing import Commit
 from shipmill.domain.release.shipped import own_range
 from shipmill.forge import gh_call
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 
 type Gh = Callable[[list[str]], subprocess.CompletedProcess[str]]
 

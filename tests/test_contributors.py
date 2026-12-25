@@ -24,7 +24,7 @@ from shipmill.config import CONFIG_PATH, Table
 from shipmill.doctor import app_writes, doctor
 from shipmill.errors import ReleaseError
 from shipmill.gate import ClaudeCli
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.init import init
 
 from .conftest import Repo, guarded_home, inited_checkout

@@ -13,7 +13,7 @@ from shipmill.cli import _parser, main
 from shipmill.doctor import REFUSED, SANDBOX_OFF, SANDBOX_ROW, Check, doctor
 from shipmill.errors import ReleaseError
 from shipmill.gate import RECORD, TICK, sandbox_for, state_dir
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.sandbox import (
     BWRAP_PROBE,
     LINUX_PROBE,

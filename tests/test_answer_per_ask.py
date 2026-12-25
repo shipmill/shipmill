@@ -11,9 +11,9 @@ from typing import Any
 import pytest
 
 from shipmill.domain.gate.patch import pin_pair
+from shipmill.host.same_change import pins_moved
 from shipmill.ops.gate_answer import NO_HEAD
 from shipmill.script_commands import SCRIPT, child
-from shipmill.store.same_change import pins_moved
 
 from . import gate_command as gate
 from . import questions

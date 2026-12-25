@@ -20,7 +20,7 @@ from shipmill.app import Openssl, UrllibApi
 from shipmill.commands.items_show import ItemsShown
 from shipmill.domain.items import item_rules, item_text
 from shipmill.errors import ReleaseError
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.item_cache import ANSWER_AGE, Cache, Mode
 from shipmill.model import EdgeType, GateRecord, Holder, ItemFacts, ItemGraph, ItemRef, Kind, Node, PullRow, Triaged
 from shipmill.ops import item_answer

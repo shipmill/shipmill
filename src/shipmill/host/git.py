@@ -6,12 +6,13 @@ import re
 import subprocess
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
 from pathlib import Path
 
-from shipmill.config import CONFIG_PATH, branch_in
-from shipmill.errors import ReleaseError
-from shipmill.version import PATTERN, TAG_PREFIX, Version
+from shipmill.config import branch_in
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.release.tag import Tag
+from shipmill.domain.release.version import PATTERN, TAG_PREFIX, Version
+from shipmill.policy.table import CONFIG_PATH
 
 REMOTE = "origin"
 WORKFLOWS = ".github/workflows/"  # the CI a run resolves at its own commit, not at the tree it releases
@@ -50,17 +51,6 @@ def pull_numbers(subjects: list[str]) -> list[int]:
         if named is not None and int(named[1]) not in found:
             found.append(int(named[1]))
     return found
-
-
-@dataclass(frozen=True, slots=True)
-class Tag:
-    version: Version
-    commit: str
-    date: dt.datetime
-
-    @property
-    def name(self) -> str:
-        return self.version.tag
 
 
 class Git:
@@ -117,7 +107,7 @@ class Git:
         if proc.returncode != 0:
             err = proc.stderr.decode(errors="replace").strip()
             rerun = f", run again after {GIT_PAUSE:g} s" if again else ""
-            raise ReleaseError(f"git {' '.join(args)} failed{rerun}: {err}")
+            raise ShipmillError(f"git {' '.join(args)} failed{rerun}: {err}")
         return proc.stdout.decode()
 
     def read(self, *args: str) -> str:
@@ -130,7 +120,7 @@ class Git:
     def run_bytes(self, *args: str) -> bytes:
         proc = self._proc(args)
         if proc.returncode != 0:
-            raise ReleaseError(f"git {' '.join(args)} failed: {proc.stderr.decode(errors='replace').strip()}")
+            raise ShipmillError(f"git {' '.join(args)} failed: {proc.stderr.decode(errors='replace').strip()}")
         return proc.stdout
 
     def apply(self, patch: bytes) -> str:
@@ -179,7 +169,7 @@ class Git:
         args = ("diff", "--quiet", "--no-ext-diff", a, b, "--", path)
         proc = self._proc(args)
         if proc.returncode not in (0, 1):
-            raise ReleaseError(f"git {' '.join(args)} failed: {proc.stderr.decode(errors='replace').strip()}")
+            raise ShipmillError(f"git {' '.join(args)} failed: {proc.stderr.decode(errors='replace').strip()}")
         return proc.returncode == 1
 
     def tags(self) -> list[Tag]:
@@ -205,7 +195,7 @@ class Git:
             head = self.read("ls-remote", "--symref", REMOTE, "HEAD")
             found = re.search(r"^ref: refs/heads/(\S+)\s+HEAD$", head, re.MULTILINE)
             if found is None:
-                raise ReleaseError(f"origin of {self.root} names no default branch")
+                raise ShipmillError(f"origin of {self.root} names no default branch")
             self._default = found.group(1)
         return self._default
 
@@ -274,7 +264,7 @@ class Git:
         if config:
             count = {**os.environ, **self.env}.get("GIT_CONFIG_COUNT", "0")
             if not count.isdecimal():
-                raise ReleaseError(f"GIT_CONFIG_COUNT is {count!r}, not a count; nothing was pushed")
+                raise ShipmillError(f"GIT_CONFIG_COUNT is {count!r}, not a count; nothing was pushed")
             start = int(count)
             extra["GIT_CONFIG_COUNT"] = str(start + len(config))
             for index, (key, value) in enumerate(config, start):

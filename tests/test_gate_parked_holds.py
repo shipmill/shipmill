@@ -14,7 +14,7 @@ import pytest
 
 from shipmill.findings import Finding
 from shipmill.gate import Action, StateRead, WatchState, held_items, state_dir
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.model import ItemRef, Kind
 from shipmill.walk import CURSOR_OVERLAP, Changes, Hand, Handed, Head, Pull, WaitedItem
 

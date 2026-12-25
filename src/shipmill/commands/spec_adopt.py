@@ -6,8 +6,8 @@ from shipmill import ops
 from shipmill.commands import arguments
 from shipmill.commands.frame import At, desk, item_number
 from shipmill.forge.spec_hub import SpecHub
+from shipmill.host.spec_tree import SpecTree
 from shipmill.ops.spec_adopt import NAME, SpecAdopted, spec_adopt
-from shipmill.store.spec_tree import SpecTree
 
 HELP = "name the feature issue in the body of a spec pull request the App opened before spec open did"
 

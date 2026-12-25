@@ -37,7 +37,7 @@ from shipmill.gate import (
     state_dir,
     trusted_sandbox,
 )
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.launchd import build, cli_fix, read_job
 from shipmill.sandbox import (
     DEFAULT_DOMAINS,

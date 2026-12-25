@@ -15,11 +15,11 @@ from shipmill.commands.items_show import ReadSettings
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.reference import ItemRef
 from shipmill.forge.repo_gh import RepoGh
+from shipmill.host import checkout as checkout_store
 from shipmill.launchd import label
 from shipmill.ops.item_answer import Limits
 from shipmill.policy import Invalid
 from shipmill.policy.triage_settings import TriageSettings
-from shipmill.store import checkout as checkout_store
 from shipmill.store.gates import app_login
 
 from .conftest import at_origin_head

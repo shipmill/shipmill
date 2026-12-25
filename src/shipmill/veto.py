@@ -20,9 +20,10 @@ from dataclasses import dataclass, field
 from shipmill import agent_marker, item_marks, marker_text, model, question_family, thread_marks
 from shipmill.domain import author as author_rules
 from shipmill.domain.items import readings
+from shipmill.domain.release.tag import Tag
 from shipmill.errors import ReleaseError
 from shipmill.github import GitHub, IssueComment, ShippedPull
-from shipmill.gitrepo import Git, Tag
+from shipmill.host.git import Git
 from shipmill.label_registry import DECIDED
 
 LONGEST = dt.timedelta(hours=168)  # the longest veto window, veto_hours' ceiling

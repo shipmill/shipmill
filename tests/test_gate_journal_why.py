@@ -11,7 +11,7 @@ from typing import Any
 from shipmill import history
 from shipmill.agents import Mode
 from shipmill.gate import TICK, Action, Decision, TickRecord, history_step, load_tick, state_dir, tick_lines
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 
 from .test_gate import checkout
 from .test_gate_precheck import Forge, at, first, sweep_due

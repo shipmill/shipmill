@@ -17,14 +17,14 @@ from shipmill.domain.items.pool_hub import PoolHub, PoolReads
 from shipmill.domain.items.pull_plan import plan_serves
 from shipmill.forge.item_hub import ItemHub
 from shipmill.forge.pool_hub import PoolReader, PoolWriter
+from shipmill.host.checkout import own_direction
+from shipmill.host.origin_head import origin_head
 from shipmill.ops.pool_record import Terms
 from shipmill.ops.pool_review import NAME, PoolReviewed, review
 from shipmill.policy.agents import ProductConfig
 from shipmill.policy.autonomy import Autonomy
 from shipmill.policy.direction import DIRECTION, GoalForm, MeasureForm
 from shipmill.policy.table import CONFIG_PATH
-from shipmill.store.checkout import own_direction
-from shipmill.store.origin_head import origin_head
 
 HELP = "read the open pool, propose its moves, and print the open proposals with their seeds (spec 145)"
 

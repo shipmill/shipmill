@@ -19,7 +19,7 @@ from shipmill.commands import history as command
 from shipmill.domain.gate.claim import Until
 from shipmill.errors import ReleaseError
 from shipmill.gate import Action, limit_status, state_dir
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.walk import End
 from shipmill.worktrees import Unpushed, unpushed
 

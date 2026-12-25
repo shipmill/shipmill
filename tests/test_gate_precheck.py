@@ -33,7 +33,7 @@ from shipmill.gate import (
     state_dir,
     tick_record,
 )
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.host_pause import HostPause, HostSeams, save_host_pause
 from shipmill.model import ItemRef
 from shipmill.walk import (

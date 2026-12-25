@@ -6,8 +6,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from shipmill.domain.errors import ShipmillError
-from shipmill.gitrepo import REMOTE
-from shipmill.store.pull_branch import PullBranch
+from shipmill.host.git import REMOTE
+from shipmill.host.pull_branch import PullBranch
 
 
 @dataclass(frozen=True, slots=True)

@@ -27,7 +27,7 @@ from shipmill.gate import (
     role_line,
     state_dir,
 )
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.plugin import CACHE, READ_MARKETPLACE, GateCli, Listed, Loaded, PluginHost, Scope
 from shipmill.requires import running
 from shipmill.snapshot import SNAPSHOT

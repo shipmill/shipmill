@@ -76,7 +76,9 @@ from shipmill.forge.writer import (
     with_key,
 )
 from shipmill.github import GhCli, find_gh
-from shipmill.gitrepo import Git
+from shipmill.host import change_base, checkout
+from shipmill.host.checkout import ORIGIN_HEAD
+from shipmill.host.git import Git
 from shipmill.ops import merge as merge_op
 from shipmill.ops import text_write
 from shipmill.policy import judged as judged_settings
@@ -85,8 +87,6 @@ from shipmill.policy.change_base import ChangeBase
 from shipmill.policy.private_file import account_home
 from shipmill.policy.settings import retired
 from shipmill.policy.table import CONFIG_PATH
-from shipmill.store import change_base, checkout
-from shipmill.store.checkout import ORIGIN_HEAD
 from shipmill.store.follow import follow, kept_here
 
 HELP = "run gh as the identity the repo's config chooses, its output and exit code passed through"

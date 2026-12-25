@@ -20,8 +20,8 @@ from shipmill.app import Identity
 from shipmill.commands import entry, factory
 from shipmill.commands.status import LoginOf
 from shipmill.domain.errors import ShipmillError
-from shipmill.gitrepo import Git
-from shipmill.store.origin_head import state_folder
+from shipmill.host.git import Git
+from shipmill.host.origin_head import state_folder
 from shipmill.worktrees import Judged, Worktree
 from shipmill.worktrees import Verdict as Kept
 from tests.test_s169_status import REPO, VERSION, Ran, Reads, checkout, no_app

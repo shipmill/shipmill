@@ -74,11 +74,12 @@ from typing import Protocol
 from shipmill import release_marks
 from shipmill.autonomy import HOLD_LABEL, Autonomy, EnvironmentName, Hold, Stage
 from shipmill.doctor import OPERATE_CALLER
+from shipmill.domain.release.tag import Tag
 from shipmill.environments import Environment, Pointer
 from shipmill.environments import Probe as DeclaredProbe
 from shipmill.errors import ReleaseError
 from shipmill.github import Deployment, DeploymentState, DeploymentStatus, GitHub, Issue, WorkflowRun, address
-from shipmill.gitrepo import Git, Tag
+from shipmill.host.git import Git
 from shipmill.policy import Lane, Policy
 from shipmill.propose import find_proposal, upsert
 from shipmill.release_marks import Cause, IncidentMark, IncidentState

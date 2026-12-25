@@ -15,7 +15,7 @@ from typing import Protocol
 from shipmill.changelog import Entry, fragment_entries
 from shipmill.config import CONFIG_PATH, Table, loads
 from shipmill.errors import ReleaseError
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.policy import Policy, Style
 
 README = "README.md"  # the file that keeps the folder in git; never a fragment

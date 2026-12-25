@@ -2,7 +2,7 @@
 
 Spec 171's slice 4 (S-171-12, S-171-13): `domain.gate.merge_verdict`, `domain.gate.verdict_inputs`,
 `domain.gate.protected`, `ops.gate_reason`, `forge.gate_gh`, `forge.held_merges`, `policy.merge_base`,
-`policy.land_window` and `store.merge_base`. `script pr-gate` moves in slice 8, so its old tests keep
+`policy.land_window` and `host.merge_base`. `script pr-gate` moves in slice 8, so its old tests keep
 their files and names and run the gate on these modules; this list holds what reads differently, and
 the old fixes over the lines that moved
 

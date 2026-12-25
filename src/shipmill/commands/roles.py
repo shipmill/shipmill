@@ -9,9 +9,9 @@ from pathlib import Path
 from shipmill import ops, policy
 from shipmill.commands import arguments
 from shipmill.forge.repo_gh import RepoGh
+from shipmill.host import checkout
 from shipmill.policy.agents import Login, RolesConfig, Team
 from shipmill.policy.roles import GATE_MAINTAINER, LoginReader, ResolvedRole, resolve
-from shipmill.store import checkout
 
 NAME = "roles"
 HELP = "who receives each step an agent can't do, the maintainer first (spec 036)"

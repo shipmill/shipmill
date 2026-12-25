@@ -16,7 +16,7 @@ from shipmill.domain.gate.renumbering import Read, log_change, moved_ids
 from shipmill.domain.gate.same_spec import TEMPLATE, SpecComparison, SpecTexts, compared
 from shipmill.domain.grammar import SPEC_NAME
 from shipmill.domain.items.triage_text import spec_status_of
-from shipmill.store.merge_base import git, quiet
+from shipmill.host.merge_base import git, quiet
 
 LINE_DIFF = ("diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--unified=0")
 PLUGIN_JSON = ".claude-plugin/plugin.json"

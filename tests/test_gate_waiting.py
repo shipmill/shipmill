@@ -30,7 +30,7 @@ from shipmill.gate import (
     tick_lines,
     tick_record,
 )
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, bg, host, on_hold
 

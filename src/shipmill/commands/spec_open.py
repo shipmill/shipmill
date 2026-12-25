@@ -7,8 +7,8 @@ from shipmill import ops
 from shipmill.commands import arguments
 from shipmill.commands.frame import At, body_of, desk, item_number
 from shipmill.forge.spec_hub import SpecHub
+from shipmill.host.spec_tree import SpecTree
 from shipmill.ops.spec_open import NAME, SpecOpen, SpecOpened, spec_open
-from shipmill.store.spec_tree import SpecTree
 
 HELP = "push spec/NNN-<slug>, open its pull request, and hold the feature issue on it"
 

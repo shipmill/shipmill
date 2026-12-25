@@ -18,7 +18,7 @@ from shipmill.domain import author as author_rules
 from shipmill.errors import ReleaseError
 from shipmill.fragments import AtRevision
 from shipmill.github import CloseReason, GitHub, IssueClose, IssueComment, MilestoneIssues, OpenIssue
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.model import ItemRef
 
 SPECS = "docs/specs"

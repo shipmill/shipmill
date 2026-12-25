@@ -15,11 +15,11 @@ from shipmill.commands import script_pr__gate
 from shipmill.domain.gate.merge_verdict import GateError
 from shipmill.domain.gate.protected import areas_over
 from shipmill.forge import gate_shipmill
-from shipmill.gitrepo import Git
+from shipmill.host import change_base, merge_base
+from shipmill.host import checkout as store_checkout
+from shipmill.host.git import Git
 from shipmill.policy.autonomy import Autonomy
 from shipmill.policy.merge_base import BaseSettings
-from shipmill.store import change_base, merge_base
-from shipmill.store import checkout as store_checkout
 
 from .conftest import POLICY
 from .test_pr_gate import checkout

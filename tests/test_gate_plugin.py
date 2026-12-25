@@ -18,7 +18,7 @@ from shipmill.agents import AgentsConfig, Mode
 from shipmill.autonomy import Hold
 from shipmill.errors import ReleaseError
 from shipmill.gate import Action, ClaudeCli, Decision, Waiting, gate, state_dir, tick_lines, tick_record
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.plugin import (
     CLI_RECORD,
     INSTALLED,

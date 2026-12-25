@@ -13,7 +13,7 @@ import pytest
 from shipmill import model
 from shipmill.findings import Finding
 from shipmill.gate import state_dir, tick_record
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.model import Holder, Item, ItemFacts, ItemRef, Kind, PullRow, waiting_holder
 from shipmill.snapshot import SNAPSHOT
 from shipmill.walk import Verdicts

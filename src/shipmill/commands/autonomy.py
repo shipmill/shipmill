@@ -10,8 +10,8 @@ from typing import Protocol
 from shipmill import ops, policy
 from shipmill.commands import arguments
 from shipmill.forge.repo_gh import RepoGh
+from shipmill.host import checkout
 from shipmill.policy.autonomy import EnvironmentName, Hold, StageLevel
-from shipmill.store import checkout
 
 NAME = "autonomy"
 HELP = "each stage's autonomy level, configured and under an open shipmill-hold issue (spec 040)"

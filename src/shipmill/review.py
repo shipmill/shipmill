@@ -21,7 +21,7 @@ from typing import Any
 
 from shipmill import cli_command
 from shipmill.errors import ReleaseError
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.lineedit import Document, LineText, history_numbers
 
 REVIEW = "REVIEW.md"

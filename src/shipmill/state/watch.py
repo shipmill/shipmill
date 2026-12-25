@@ -23,10 +23,10 @@ from shipmill.config import product_table_310 as product_table_310
 from shipmill.config import toml_string as toml_string
 from shipmill.config import toml_tables as toml_tables
 from shipmill.forge.pinned_cli import pinned as pinned
+from shipmill.host.watch_checkout import gate_home as gate_home
+from shipmill.host.watch_checkout import project_folder as project_folder
 from shipmill.plugin_pin import gh_writer as gh_writer
 from shipmill.plugin_pin import plugin_version as plugin_version
 from shipmill.plugin_pin import shipmill_cli as shipmill_cli
-from shipmill.store.watch_checkout import gate_home as gate_home
-from shipmill.store.watch_checkout import project_folder as project_folder
 
 __all__ = ["POLICY"]

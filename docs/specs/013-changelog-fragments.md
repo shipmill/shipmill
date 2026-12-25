@@ -64,7 +64,7 @@ missing from the policy's `[bump]` lists fails as it does under Unreleased today
 ### Pending entries
 
 Wherever shipmill reads what is pending at a revision, it reads Unreleased plus the
-fragments at that revision (`git ls-tree` and `git show` through `src/shipmill/gitrepo.py`,
+fragments at that revision (`git ls-tree` and `git show` through `src/shipmill/host/git.py`,
 never the working tree, except where a command already reads the checkout). Fragments
 come after Unreleased, in file-name order. An entry that a released section already holds
 is not pending, as for Unreleased today. So:

@@ -22,7 +22,7 @@ from shipmill.domain.items.label import Labels
 from shipmill.domain.reference import ItemRef
 from shipmill.forge.item_hub import ItemHub
 from shipmill.forge.writer import AppReach, Gh, OneCall, Writer
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.ops.project_moves import Heads
 from shipmill.store.cache import Cache, NoReads
 from shipmill.store.files import state_folder

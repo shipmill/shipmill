@@ -1,7 +1,7 @@
 """Spec 148, slice 6 (S-148-8): specs.py's and decisions.py's logic is the package's
 shipmill.scripts.specs and shipmill.scripts.decisions; each script holds the guard and the shim
 alone, a script that loads one by its path gets the package module's names as the same objects, and
-decide.py and store/spec_tree.py reach them by importing the package"""
+decide.py and host/spec_tree.py reach them by importing the package"""
 
 import ast
 import importlib.util
@@ -17,11 +17,11 @@ import pytest
 from shipmill import script_commands
 from shipmill.domain.gate import decision_log
 from shipmill.domain.gate.same_spec import TEMPLATE
+from shipmill.host import spec_tree
 from shipmill.policy import decide
 from shipmill.policy.decide import ZONES, Level, Part, Zone
 from shipmill.scripts import decisions as decisions_module
 from shipmill.scripts import specs as specs_module
-from shipmill.store import spec_tree
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "skills" / "github-issue-triage" / "scripts"

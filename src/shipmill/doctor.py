@@ -98,8 +98,8 @@ from shipmill.gate import (
 )
 from shipmill.github import UPGRADE_LABEL, GitHub
 from shipmill.github_budget import Bucket
-from shipmill.gitrepo import REMOTE, Git
 from shipmill.hooks import HookTest
+from shipmill.host.git import REMOTE, Git
 from shipmill.host_pause import preflight_pauses
 from shipmill.label_registry import DECIDED, REGISTRY, ROLE, ConfigKey, Label, Prefix, Registry, Wanted
 from shipmill.label_waits import ANY_APP, BLOCKED, TEXT_WAIT

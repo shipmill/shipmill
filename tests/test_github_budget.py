@@ -43,7 +43,7 @@ from shipmill.github_budget import (
     spends,
     write_shim,
 )
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.host_pause import (
     HostPause,
     HostSeams,

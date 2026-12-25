@@ -17,9 +17,9 @@ from shipmill.domain.reference import ItemRef
 from shipmill.forge import gh_call, permission
 from shipmill.forge.goal_plan import Carrier, ask, filed_plan
 from shipmill.forge.graphql_pages import Runner
+from shipmill.host.checkout import working_tree
 from shipmill.policy import direction
 from shipmill.policy.direction import Text
-from shipmill.store.checkout import working_tree
 
 NAME = "script plans"
 HELP = "a goal's plan: `check FILE` checks its body, `items owner/repo#N` lists its items and their issues (spec 028)"

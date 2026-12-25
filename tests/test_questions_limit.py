@@ -16,7 +16,7 @@ from shipmill.domain.items.item import MergeState
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
 from shipmill.gate import Action, prompt, state_dir, tick_record
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.status import Facts, Issue, Pull, QuestionsRoom, Row, questions_room
 from shipmill.walk import CURSOR_OVERLAP, HANDED, QUESTIONS, Hand, Handed, Questions
 

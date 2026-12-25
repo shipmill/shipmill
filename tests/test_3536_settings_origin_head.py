@@ -22,8 +22,8 @@ from shipmill.commands import (
     usage,
 )
 from shipmill.commands.decide_classify import Reads
+from shipmill.host import checkout
 from shipmill.policy.table import CONFIG_PATH
-from shipmill.store import checkout
 
 from .conftest import POLICY, Repo, at_origin_head, inited_checkout
 from .moved_commands import answer, command, refused_by

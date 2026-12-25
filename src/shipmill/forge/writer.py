@@ -51,11 +51,11 @@ from shipmill.forge.gh_kind import is_read, unsure
 from shipmill.forge.gh_run import Runs, admitted, budget_folder, inherited, stdin_bytes
 from shipmill.forge.gh_sent import sent_texts, write_repo
 from shipmill.forge.gh_text import BodyRead
-from shipmill.forge.push import Push, outgoing
 from shipmill.forge.repo_gh import INSTALL
 from shipmill.forge.vet import Vet
 from shipmill.forge.visibility import visibility_of
-from shipmill.gitrepo import REMOTE, Git
+from shipmill.host.git import REMOTE, Git
+from shipmill.host.push import Push, outgoing
 from shipmill.policy.agents import Author, WriteAs
 from shipmill.policy.private_file import Private
 from shipmill.policy.table import CONFIG_PATH, raw

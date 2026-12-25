@@ -8,11 +8,11 @@ from pathlib import Path
 from shipmill import cli_command, policy
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import GITHUB_ORIGIN
+from shipmill.host.origin_head import OriginHead, fetched_head
 from shipmill.policy import direction
 from shipmill.policy.agents import ProductConfig
 from shipmill.policy.direction import DIRECTION, Direction, OutsideRepo, Text
 from shipmill.policy.table import CONFIG_PATH
-from shipmill.store.origin_head import OriginHead, fetched_head
 
 
 def git(root: Path, *args: str) -> subprocess.CompletedProcess[bytes]:

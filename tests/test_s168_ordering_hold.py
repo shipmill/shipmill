@@ -11,7 +11,7 @@ import pytest
 from shipmill import item_rules
 from shipmill.findings import Finding
 from shipmill.gate import Action, state_dir
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.item_list import Blocker, Listed, Listing
 from shipmill.model import Action as TakeAction
 from shipmill.model import Answer, ItemRef, Take

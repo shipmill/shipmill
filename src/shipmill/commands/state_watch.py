@@ -91,6 +91,7 @@ from shipmill.forge import gh_call, permission, watch_reads
 from shipmill.forge.pinned_cli import no_version, pinned, unserved
 from shipmill.forge.repo_gh import RepoGh
 from shipmill.forge.watch_reads import DeploymentsForbidden, shown_command
+from shipmill.host import checkout, watch_checkout
 from shipmill.policy import role_table
 from shipmill.policy.autonomy import AGENT_STAGES, Autonomy, EnvironmentName, Hold, Stage, StageKind
 from shipmill.policy.environments import Environment
@@ -103,7 +104,7 @@ from shipmill.release_marks import incident as incident_pair
 from shipmill.release_marks import proposal as proposal_pair
 from shipmill.script_commands import CHAINS_SCRIPT, TRENDS_SCRIPT, child_failure
 from shipmill.scripts import precheck
-from shipmill.store import checkout, plugin_pin, watch_checkout
+from shipmill.store import plugin_pin
 from shipmill.store import watch_host as host_reads
 from shipmill.store.gate_records import HANDED
 from shipmill.thread_output import Pool, captured

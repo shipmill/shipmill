@@ -27,7 +27,10 @@ from shipmill.domain.gate.gate_records import PruneRecord
 from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.forge import gh_call
 from shipmill.forge.landing_branch import landing_branch
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
+from shipmill.host.origin_head import state_folder
+from shipmill.host.repo_checkout import repo_of, top_of
+from shipmill.host.session_tree import tree_kept
 from shipmill.ops.host_checks import (
     Check,
     Detail,
@@ -46,17 +49,7 @@ from shipmill.policy.gate_job import CHECK_FAILURES, Gate, first_line
 from shipmill.policy.table import CONFIG_PATH
 from shipmill.store.gate_job import gate_of, with_tick
 from shipmill.store.gate_records import PRUNE, load_prune
-from shipmill.store.launches import (
-    RECORD,
-    StartTime,
-    load_launches,
-    running_launches,
-    start_time,
-    tree_kept,
-    tree_session,
-)
-from shipmill.store.origin_head import state_folder
-from shipmill.store.repo_checkout import repo_of, top_of
+from shipmill.store.launches import RECORD, StartTime, load_launches, running_launches, start_time, tree_session
 from shipmill.worktrees import Judged, Verdict
 
 NAME = "factory"

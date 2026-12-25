@@ -10,7 +10,7 @@ import pytest
 
 from shipmill.findings import Finding
 from shipmill.gate import Action, state_dir
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.walk import HANDED, End, Hand, Handed, Head, Pull, Swept, walk
 
 from .test_gate import checkout

@@ -10,7 +10,7 @@ from shipmill.changelog import Changelog
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
 from shipmill.github import WorkflowRun
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.land import ActionsRun, Stop, cleanup, land, prepare, work_branch
 from shipmill.planner import Decision, Event, Hotfix, Planner
 from shipmill.policy import Lane, Mode, Policy, Style

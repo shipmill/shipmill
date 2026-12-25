@@ -28,7 +28,7 @@ from shipmill.gate import (
     state_dir,
     tick_lines,
 )
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.refused import PLUGIN_UPDATE
 from tests.test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, bg, host
 from tests.test_gate_tick_report import AT, SINCE, gate_line, ticked

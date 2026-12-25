@@ -29,7 +29,7 @@ from shipmill.gate import (
     state_dir,
     tick_lines,
 )
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.sandbox import MACOS, Domain, GrantKind, SandboxConfig, SandboxPath
 from shipmill.sandbox_grant import Deferred, Grant, LabelEvent, granted
 

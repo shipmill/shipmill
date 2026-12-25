@@ -19,7 +19,7 @@ from shipmill.cli import _gate_exit
 from shipmill.config import Table
 from shipmill.errors import ReleaseError
 from shipmill.gate import Action, Decision, Waiting, gate, state_dir, tick_lines, tick_record
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.worktrees import Judged
 
 from .test_gate import ISSUES, FakeClaude, cfg, host, on_hold

@@ -21,7 +21,7 @@ from shipmill.forge.branch_gh import BranchGh, str_of
 from shipmill.forge.check_reads import HeadChecks, head_checks
 from shipmill.forge.merge_reads import OPEN_ITEMS, History, Tags, candidate, open_items, pulls_args
 from shipmill.forge.red_checks import FailedCheck, failed_checks, not_released, walk
-from shipmill.store.merge_base import release_workflows
+from shipmill.host.merge_base import release_workflows
 
 NAME = "script base-red"
 HELP = "whether a branch's head is red, and the merges that may have turned it red"

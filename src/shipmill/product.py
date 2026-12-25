@@ -24,7 +24,8 @@ from shipmill import cli_command
 from shipmill.agents import ProductConfig
 from shipmill.domain.items.goal import GoalEnd as GoalEnd
 from shipmill.errors import ReleaseError
-from shipmill.gitrepo import Git
+from shipmill.host.checkout import working_tree
+from shipmill.host.git import Git
 from shipmill.lineedit import Document, LineText, history_numbers
 from shipmill.policy import direction as grammar
 from shipmill.policy.direction import DIRECTION as DIRECTION
@@ -49,7 +50,6 @@ from shipmill.policy.direction import Text as Text
 from shipmill.policy.direction import Unit as Unit
 from shipmill.policy.direction import end_day as end_day
 from shipmill.policy.direction import read_goal as read_goal
-from shipmill.store.checkout import working_tree
 
 _MOVED_DIR = "product"  # moved sections live in docs/product/, linked relative to docs/
 

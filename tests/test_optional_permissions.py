@@ -15,7 +15,7 @@ from shipmill.doctor import APP, doctor, optional_permission_checks, session_app
 from shipmill.downstream import DISPATCH_PERMISSIONS
 from shipmill.gate import Action, tick_lines
 from shipmill.github_auth import github_auth
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.policy import Policy
 
 from .conftest import POLICY, Repo

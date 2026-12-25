@@ -13,8 +13,8 @@ from pathlib import Path
 import pytest
 
 from shipmill.domain.leaks import LISTED, WARNED
-from shipmill.forge import push
-from shipmill.gitrepo import Git
+from shipmill.host import push
+from shipmill.host.git import Git
 from shipmill.leaks import Destination, refusal
 
 from .leak_commands import ran

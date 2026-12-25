@@ -13,7 +13,7 @@ import pytest
 
 from shipmill.findings import Finding
 from shipmill.gate import Action, parse_findings
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.status import Row, Verdict, report
 
 from . import watch_out

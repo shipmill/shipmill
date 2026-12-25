@@ -28,7 +28,7 @@ from shipmill.app import (
 from shipmill.errors import ReleaseError
 from shipmill.forge.gh_product import read_refusal
 from shipmill.gate import state_dir
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 
 from .gh_main import main
 from .test_app import APP_ID, BOT, BOT_ID, BOT_PATH, GRANTED, REPO, FakeSigner, key_file

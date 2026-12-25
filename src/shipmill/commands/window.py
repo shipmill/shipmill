@@ -13,7 +13,7 @@ from shipmill import ops, policy
 from shipmill.commands import arguments
 from shipmill.forge.held_merges import Graphql, last_held_merge
 from shipmill.forge.repo_gh import RepoGh
-from shipmill.store import checkout
+from shipmill.host import checkout
 
 NAME = "window"
 HELP = "the land window's hours, whether it is open, and when the next held pull request may merge (spec 056)"
