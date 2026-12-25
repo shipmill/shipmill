@@ -11,6 +11,7 @@ import pytest
 
 from shipmill import question_family
 from shipmill.agent_marker import marked
+from shipmill.app_gh import ComposedPairs
 from shipmill.cli import main
 from shipmill.operations import Code, Refused
 
@@ -143,8 +144,9 @@ def test_s150_12_an_edit_writing_a_decided_marker_is_refused(tmp_path: Path, hos
 
 
 def test_s150_12_the_records_the_operations_compose_pass_their_route() -> None:
+    route = ComposedPairs(frozenset({"needs-decision", "decided"}))
     for body in (QUESTION, DECIDED, VERDICT):
-        checked(["issue", "comment", "5", "--body", body], record=True)
+        checked(["issue", "comment", "5", "--body", body], route, record=True)
     with pytest.raises(Refused):
         checked(["issue", "comment", "5", "--body", QUESTION])
     checked(["issue", "comment", "5", "--body", "Triage: **feature**. A new flag."])

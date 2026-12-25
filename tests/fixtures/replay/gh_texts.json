@@ -286,7 +286,7 @@
   },
   "close by api": {
    "code": 0,
-   "out": "{\"number\": 9, \"state\": \"closed\", \"title\": \"Which way?\", \"body\": \"Mine.\", \"labels\": [], \"user\": {\"login\": \"shipmill-demo[bot]\", \"type\": \"Bot\"}, \"author_association\": \"NONE\", \"created_at\": \"2026-12-20T10:00:00Z\", \"closed_at\": \"2026-12-24T12:00:00Z\"}",
+   "out": "{\"number\": 9, \"state\": \"closed\", \"title\": \"Which way?\", \"body\": \"Mine.\", \"labels\": [], \"user\": {\"login\": \"shipmill-demo[bot]\", \"type\": \"Bot\"}, \"author_association\": \"NONE\", \"created_at\": \"2026-12-20T10:00:00Z\", \"closed_at\": \"2026-12-24T12:00:00Z\", \"closed_by\": {\"login\": \"shipmill-demo[bot]\"}}",
    "err": "",
    "writes": [
     {
@@ -457,7 +457,7 @@
   },
   "edit a body by api": {
    "code": 0,
-   "out": "{\"number\": 7, \"state\": \"open\", \"title\": \"Which way?\", \"body\": \"From a file\\n\\nWritten by shipmill.\\n<!-- shipmill:agent -->\", \"labels\": [{\"name\": \"needs-decision\"}], \"user\": {\"login\": \"shipmill-demo[bot]\", \"type\": \"Bot\"}, \"author_association\": \"NONE\", \"created_at\": \"2026-12-20T10:00:00Z\", \"closed_at\": \"2026-12-24T12:00:00Z\"}",
+   "out": "{\"number\": 7, \"state\": \"open\", \"title\": \"Which way?\", \"body\": \"From a file\\n\\nWritten by shipmill.\\n<!-- shipmill:agent -->\", \"labels\": [{\"name\": \"needs-decision\"}], \"user\": {\"login\": \"shipmill-demo[bot]\", \"type\": \"Bot\"}, \"author_association\": \"NONE\", \"created_at\": \"2026-12-20T10:00:00Z\", \"closed_at\": \"2026-12-24T12:00:00Z\", \"closed_by\": {\"login\": \"shipmill-demo[bot]\"}}",
    "err": "",
    "writes": [
     {
