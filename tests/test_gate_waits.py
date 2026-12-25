@@ -14,7 +14,7 @@ from shipmill.agents import AgentsConfig, Mode
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
 from shipmill.gate import Action, Launch, Process, SessionStart, state_dir, tick_waits
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.item_list import Blocker, Listing
 from shipmill.walk import HANDED, End, Hand, Handed, Head, Pull
 

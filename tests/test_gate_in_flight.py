@@ -32,7 +32,7 @@ from shipmill.gate import (
     tick_lines,
     tick_record,
 )
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.walk import CURSOR_OVERLAP, Changes, Flight, Landed, check, item_key
 
 from .test_gate import FakeClaude, checkout

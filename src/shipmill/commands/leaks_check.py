@@ -16,7 +16,7 @@ from shipmill.domain.leaks import FIX, Destination, Finding, Text, Visibility, b
 from shipmill.forge.call_ledger import host_ledger
 from shipmill.forge.vet import Vet
 from shipmill.forge.visibility import Capture, HostVisibility, through
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.ops.leak_check import Found, Outcome, withheld
 from shipmill.policy.private_file import Private, account_home
 from shipmill.store.gates import origin_repo

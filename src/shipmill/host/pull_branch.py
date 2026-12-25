@@ -7,8 +7,8 @@ from pathlib import Path
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import SPEC_FILE
-from shipmill.gitrepo import REMOTE, Git
-from shipmill.store.merge_base import DIRECTION, direction_ids
+from shipmill.host.git import REMOTE, Git
+from shipmill.host.merge_base import DIRECTION, direction_ids
 
 DEFAULT_REF = "origin/HEAD"
 _SYMREF = re.compile(r"^ref: refs/heads/(\S+)\tHEAD$", re.MULTILINE)  # `git ls-remote --symref origin HEAD`

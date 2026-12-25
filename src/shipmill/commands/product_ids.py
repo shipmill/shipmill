@@ -6,9 +6,9 @@ from dataclasses import dataclass
 from shipmill import ops
 from shipmill.commands import arguments
 from shipmill.commands.product_show import ItemShown
+from shipmill.host import checkout
 from shipmill.policy.agents import ProductConfig
 from shipmill.policy.direction import Direction
-from shipmill.store import checkout
 
 NAME = "product ids"
 HELP = "every item of the direction, one `<id>: <text>` per line (spec 024)"

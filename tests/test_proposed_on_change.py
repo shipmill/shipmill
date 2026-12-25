@@ -27,7 +27,7 @@ from shipmill.gate import (
     state_dir,
 )
 from shipmill.github import UPGRADE_LABEL
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.version import Version
 from shipmill.walk import Changes
 

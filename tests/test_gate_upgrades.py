@@ -20,7 +20,7 @@ from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
 from shipmill.gate import Action, Decision, Upgrader, head_config, state_dir, tick_lines, upgrade_fix
 from shipmill.github import UPGRADE_LABEL, Forbidden
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.store.gate_job import with_tick
 from shipmill.upgrades import Offer, Outcome, Proposals, Proposed, UpgradeId, find, marker, title
 from shipmill.walk import SWEEP, Changes, Swept

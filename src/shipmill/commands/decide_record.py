@@ -10,11 +10,11 @@ from shipmill import ops
 from shipmill.commands import arguments
 from shipmill.domain.release.area_record import Area, AreaState
 from shipmill.github import GhCli
-from shipmill.gitrepo import Git
+from shipmill.host import checkout
+from shipmill.host.git import Git
+from shipmill.host.release_tree import ReleaseTree
 from shipmill.ops import area_record
 from shipmill.ops.area_record import RecordReads
-from shipmill.store import checkout
-from shipmill.store.release_tree import ReleaseTree
 
 NAME = "decide record"
 HELP = "each area a failed release touched, raised or cleared, with the clean releases since (spec 083)"

@@ -16,8 +16,8 @@ from shipmill.domain.measures.measured import Window
 from shipmill.domain.measures.retro_weeks import WeekReport
 from shipmill.forge import gh_call, person_reads
 from shipmill.forge.person_reads import PersonReads
+from shipmill.host.origin_head import state_folder
 from shipmill.policy import goal_report
-from shipmill.store.origin_head import state_folder
 
 from . import verdicts
 from .test_app import APP_ID, REPO, FakeSigner

@@ -17,7 +17,7 @@ from shipmill.domain.marks import plan_marks
 from shipmill.domain.marks.agent_marker import marked, stripped
 from shipmill.domain.reference import ItemRef
 from shipmill.forge.goal_plan import filed_plan
-from shipmill.store.checkout import working_tree
+from shipmill.host.checkout import working_tree
 
 from . import pairs
 from .moved_commands import Ran, moved, ran

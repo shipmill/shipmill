@@ -16,7 +16,7 @@ from shipmill.deprecations import STATE_LABELS_ROW
 from shipmill.doctor import Check, doctor
 from shipmill.errors import ReleaseError
 from shipmill.gate import STATE_FILES, gate, state_dir
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.policy import Policy
 
 from . import source_tree

@@ -17,7 +17,7 @@ from shipmill.domain.items.item import MergeState
 from shipmill.errors import ReleaseError
 from shipmill.forge.landing_branch import landing_branch
 from shipmill.gh_call import pause_seconds
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.launchd import label
 from shipmill.plugin import GateCli
 from shipmill.status import (

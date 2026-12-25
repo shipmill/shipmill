@@ -14,8 +14,8 @@ from shipmill.domain.items import area_history
 from shipmill.domain.items.area_history import Incident, OpenPullRequest, Revert, SettledDecision, Span, Trust, numbered
 from shipmill.domain.items.label import INCIDENT
 from shipmill.forge.area_reads import Gh, GhReads, Reads
-from shipmill.store.area_log import AreaLog
-from shipmill.store.checkout import landed_settings
+from shipmill.host.area_log import AreaLog
+from shipmill.host.checkout import landed_settings
 
 NAME = "review history"
 HELP = "the history of the files a pull request touches: reverts, settled decisions, incidents, open pull requests"

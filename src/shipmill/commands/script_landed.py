@@ -12,8 +12,8 @@ from pathlib import Path
 
 from shipmill import ops
 from shipmill.commands import arguments
-from shipmill.gitrepo import Git
-from shipmill.store.repo_checkout import top_of
+from shipmill.host.git import Git
+from shipmill.host.repo_checkout import top_of
 
 NAME = "script landed"
 HELP = "whether each commit is on a ref, itself or as a rebased copy; exit 1 when one isn't"

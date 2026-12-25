@@ -38,12 +38,12 @@ from shipmill.domain.measures.review_tally import ReviewsReport
 from shipmill.forge import permission, retro_reads
 from shipmill.forge.graphql_pages import Runner, gh_graphql
 from shipmill.forge.run_reads import Command
+from shipmill.host.origin_head import Git, OriginHead, origin_head, run_git, state_folder
 from shipmill.policy import direction, goal_report, requires
 from shipmill.policy.decide import DecisionPolicy, zones
 from shipmill.policy.direction import DIRECTION, Direction
 from shipmill.policy.role_flags import maintainer_logins
 from shipmill.store import report_lock, week_measures
-from shipmill.store.origin_head import Git, OriginHead, origin_head, run_git, state_folder
 from shipmill.store.week_measures import WeekMeasures
 
 NAME = "script retro gather"

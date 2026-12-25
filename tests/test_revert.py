@@ -18,8 +18,8 @@ from shipmill.domain.items.pull_plan import plan_problems
 from shipmill.domain.items.pull_text import repairs_of
 from shipmill.forge import revert_hub
 from shipmill.forge.branch_gh import BranchGh
-from shipmill.gitrepo import Git
-from shipmill.store.merge_base import DIRECTION, direction_ids
+from shipmill.host.git import Git
+from shipmill.host.merge_base import DIRECTION, direction_ids
 
 from . import items
 from .conftest import POLICY, guarded_home

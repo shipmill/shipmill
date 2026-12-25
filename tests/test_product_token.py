@@ -36,7 +36,7 @@ from shipmill.errors import ReleaseError
 from shipmill.forge.gh_product import product_refusal
 from shipmill.forge.gh_run import run_gh
 from shipmill.gate import Action, gate, state_dir
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 
 from .conftest import guarded_home
 from .gh_main import main

@@ -7,10 +7,10 @@ from typing import Any
 import pytest
 
 from shipmill.domain.gate.pull_change import FileChange
+from shipmill.host import change_base, checkout
 from shipmill.ops.classify import classify_change
 from shipmill.ops.config_zones import sandbox_added
 from shipmill.ops.earned_landing import Changed, Proof, landing
-from shipmill.store import change_base, checkout
 
 from .conftest import POLICY, Repo
 from .test_decide_cli import BASE, CONFIG, HEAD, FakePulls, commit, config_change, patch, run, zones_of

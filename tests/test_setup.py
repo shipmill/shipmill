@@ -9,7 +9,7 @@ from shipmill.cli import main
 from shipmill.config import config_path
 from shipmill.doctor import doctor
 from shipmill.errors import ReleaseError
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.init import init
 from shipmill.policy import Lane, Policy, Style
 from shipmill.roadmap import RoadmapConfig

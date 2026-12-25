@@ -46,7 +46,7 @@ from shipmill.policy.table import CONFIG_PATH
 
 NAME = "gh"
 DEFAULT_REF = "origin/HEAD"
-"""The ref whose levels decide who merges, as `store.pull_branch` names it"""
+"""The ref whose levels decide who merges, as `host.pull_branch` names it"""
 READY = "READY"
 QUEUED = "QUEUED"
 QUEUED_EXIT = 10

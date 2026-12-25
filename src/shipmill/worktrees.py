@@ -30,7 +30,7 @@ from typing import Any, Protocol
 from shipmill.domain.gate.gate_records import Unpushed as Unpushed
 from shipmill.errors import ReleaseError
 from shipmill.github import GitHub, MergedPull, PullRequest
-from shipmill.gitrepo import REMOTE, Git
+from shipmill.host.git import REMOTE, Git
 
 FLOOR = dt.timedelta(hours=24)  # a younger worktree may belong to a session that hasn't committed yet
 WINDOW = 500  # non-merge commits of origin/<default> searched for a patch id, as landed.py's --depth

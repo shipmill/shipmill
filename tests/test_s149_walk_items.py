@@ -14,7 +14,7 @@ from shipmill import model
 from shipmill.autonomy import Autonomy
 from shipmill.findings import Finding
 from shipmill.gate import Action, tick_lines
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.item_list import Blocker, Listing
 from shipmill.item_list import Listed as ListedItem
 from shipmill.model import Holder, Kind, Labels, Reading, Walk

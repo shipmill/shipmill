@@ -13,7 +13,7 @@ import pytest
 from shipmill.claude_pause import LOGIN, Pause, credential_id, load_pause, save_pause, usage_probe, usage_room
 from shipmill.claude_token import OAUTH, Token
 from shipmill.gate import Action
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.walk import End
 
 from .test_gate import checkout

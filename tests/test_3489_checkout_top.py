@@ -24,7 +24,7 @@ from shipmill.commands import (
     window,
 )
 from shipmill.domain.errors import ShipmillError
-from shipmill.store import checkout
+from shipmill.host import checkout
 
 from .conftest import POLICY, Repo
 from .moved_commands import answer, command, refused_by

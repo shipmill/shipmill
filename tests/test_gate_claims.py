@@ -20,7 +20,7 @@ from shipmill.domain.reference import ItemRef
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
 from shipmill.gate import RECORD, Action, Claimed, Decision, Launch, Process, gate, load_launch, save_launch, state_dir
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.ops.claim import HOLDER_ENV, Outcome, claim
 from shipmill.walk import CURSOR, HANDED, SWEEP, Cursor, End, Hand, Handed, Swept
 

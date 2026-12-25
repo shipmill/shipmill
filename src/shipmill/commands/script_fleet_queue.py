@@ -25,6 +25,7 @@ from shipmill.domain.items.answers import answerers
 from shipmill.domain.items.pull_text import spec_refs
 from shipmill.forge import fleet_reads
 from shipmill.forge.fleet_reads import Clones
+from shipmill.host import checkout
 from shipmill.ops.gate_answer import ACCEPTED_SPEC, newest_question
 from shipmill.ops.gate_thread import comments_of
 from shipmill.policy import direction
@@ -33,7 +34,6 @@ from shipmill.policy.direction import DIRECTION
 from shipmill.policy.fleet import FleetRepo
 from shipmill.policy.role_flags import maintainer_logins
 from shipmill.policy.table import CONFIG_PATH
-from shipmill.store import checkout
 
 NAME = "script fleet queue"
 HELP = "what waits on the maintainer across a fleet file's repos, oldest first (spec 069)"

@@ -17,10 +17,10 @@ from shipmill.domain.items.pull_plan import plan_problems
 from shipmill.domain.marks.agent_marker import BODY_LIMIT, MARKER, PAIR, decided_by
 from shipmill.domain.measures.weekly import plan_paths
 from shipmill.forge.credit_reads import GitHubCredit
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
+from shipmill.host.pull_branch import PullBranch
 from shipmill.leaks import PRIVATE_FILE
 from shipmill.ops import Code
-from shipmill.store.pull_branch import PullBranch
 
 from .conftest import POLICY
 from .test_app import key_file

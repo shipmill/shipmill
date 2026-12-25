@@ -19,7 +19,7 @@ from shipmill.commands._states import counts as state_counts
 from shipmill.deprecations_report import RepoName
 from shipmill.errors import ReleaseError
 from shipmill.gate import state_dir
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.launchd import label
 from shipmill.present import plain
 from shipmill.snapshot import SNAPSHOT

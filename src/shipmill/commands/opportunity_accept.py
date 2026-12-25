@@ -6,12 +6,12 @@ from collections.abc import Sequence
 from shipmill import ops
 from shipmill.commands.frame import At, Desk, desk, desk_relay, relay_arguments
 from shipmill.forge.move_hub import MoveHub as Reads
+from shipmill.host.checkout import newest_direction
 from shipmill.ops.moves import MoveHub
 from shipmill.ops.opportunity_moves import Accept, accept
 from shipmill.ops.relay import Relay
 from shipmill.policy.agents import ProductConfig
 from shipmill.policy.direction import GoalForm, MeasureForm, Section
-from shipmill.store.checkout import newest_direction
 
 NAME = "opportunity accept"
 HELP = "accept an opportunity, name the goal it serves and label it planned"

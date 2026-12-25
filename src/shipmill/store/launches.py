@@ -1,15 +1,14 @@
 """The gate's launch record, `gate.json` in its state folder, and the worktrees its sessions run in
-(specs 102 and 116): the launches' types, reading and writing them, which of them still run, and why a
-session's worktree stays. Lifted from `gate.py`, which imports each name back, for `factory`'s
-worktrees check (spec 169, slice 22). The types sit with their codec and not in `domain`, since a
-launch's mode is `policy`'s. It imports no gate"""
+(specs 102 and 116): the launches' types, reading and writing them, and which of them still run. Lifted
+from `gate.py`, which imports each name back, for `factory`'s worktrees check (spec 169, slice 22). The
+types sit with their codec and not in `domain`, since a launch's mode is `policy`'s. It imports no gate"""
 
 import datetime as dt
 import json
 import os
 import subprocess
 import uuid
-from collections.abc import Callable, Collection
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -17,7 +16,6 @@ from shipmill.claude_pause import NAMED as CREDENTIAL_NAMED
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.claim import Holder
 from shipmill.domain.gate.gate_records import LIVE, minutes_between
-from shipmill.gitrepo import Git
 from shipmill.policy.agents import Mode
 from shipmill.store.gate_records import moment, text, write
 
@@ -336,24 +334,3 @@ def tree_session(path: Path) -> str | None:
     except ValueError:
         return None
     return session if session == named else None
-
-
-def tree_kept(git: Git, path: Path, trees: Collection[Path], default: Callable[[], str]) -> str | None:
-    """S-116-12: why a session's worktree stays, None once it is proved clean and landed: no
-    worktree of trees lies inside it, `git status --porcelain` in it prints nothing, untracked
-    files included, and its HEAD is contained in a local branch or in origin/<default>, with
-    default() read only when no local branch holds it"""
-    inside = sorted(t for t in trees if path.resolve() in t.resolve().parents)
-    if inside:
-        return f"holds worktree {inside[0]}"
-    tree = Git(path)
-    changed = tree.run("status", "--porcelain", "--untracked-files=all").splitlines()
-    if changed:
-        return f"uncommitted changes ({len(changed)} {'path' if len(changed) == 1 else 'paths'})"
-    head = tree.run("rev-parse", "--verify", "HEAD^{commit}").strip()
-    if git.run("for-each-ref", "--count=1", "--contains", head, "refs/heads").strip():
-        return None
-    branch = default()  # inside a ref pattern only, never an argument git could read as an option (#889)
-    if git.run("for-each-ref", "--count=1", "--contains", head, f"refs/remotes/origin/{branch}").strip():
-        return None
-    return f"HEAD {head[:12]} is on no local branch and not in origin/{branch}"

@@ -2,7 +2,7 @@
 
 Spec 171's slice 6 (S-171-15): `domain.gate.patch`, `domain.gate.renumbering`, `domain.gate.same_spec`,
 `ops.gate_thread`, `ops.gate_answer`, `ops.gate_vetoes`, `forge.gate_threads`,
-`forge.maintainers` and `store.same_change`. `script pr-gate` moves in slice 8, so its old tests keep
+`forge.maintainers` and `host.same_change`. `script pr-gate` moves in slice 8, so its old tests keep
 their files and names and run the gate on these modules; this list holds what reads differently, and
 the old fixes over the lines that moved. Whether a question is answered is slice 4a's rule
 ([answers-and-vetoes.md](answers-and-vetoes.md))

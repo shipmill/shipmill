@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 from shipmill.errors import ReleaseError
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 
 
 @dataclass(frozen=True, slots=True)

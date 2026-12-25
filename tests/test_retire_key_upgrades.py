@@ -17,7 +17,7 @@ from shipmill.deprecations import find as find_deprecation
 from shipmill.deprecations_report import StateKind, upgrade_state
 from shipmill.doctor import doctor
 from shipmill.github import UPGRADE_LABEL
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.policy import Policy
 from shipmill.upgrades import Upgrade, UpgradeId, body, find, marked, marker
 

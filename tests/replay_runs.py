@@ -27,7 +27,7 @@ from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 
 from .conftest import guarded_home
 from .replay import Replay

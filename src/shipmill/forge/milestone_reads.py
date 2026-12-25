@@ -119,7 +119,7 @@ def read_milestones(
     if not wants_milestones(root):
         return [], None
     from shipmill.agents import app_id_of
-    from shipmill.gitrepo import Git
+    from shipmill.host.git import Git
     from shipmill.planner import Planner
 
     try:

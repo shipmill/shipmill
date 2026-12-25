@@ -31,7 +31,7 @@ from shipmill.gate import (
     state_dir,
 )
 from shipmill.github_auth import GH_MISSING_FIX, HOST_FIX, GitHubAuth, app_reach, github_auth, host_reach
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.walk import CURSOR, HANDED
 
 from .test_app import APP_ID, BOT, BOT_ID, BOT_PATH, REPO, FakeApi, FakeSigner, key_file

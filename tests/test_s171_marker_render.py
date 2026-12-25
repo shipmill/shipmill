@@ -3,7 +3,7 @@
 import json
 from pathlib import Path
 
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 
 from .moved_commands import ran, refusal
 

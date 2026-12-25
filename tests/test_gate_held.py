@@ -14,7 +14,7 @@ from shipmill.autonomy import Autonomy
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
 from shipmill.gate import Action, state_dir, tick_record
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.roles import resolve
 from shipmill.start import Clause, Kind, Start
 from shipmill.walk import HELD, LISTED, ListedMark, StartHeld, save_listed

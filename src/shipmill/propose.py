@@ -13,7 +13,7 @@ from shipmill.changelog import Changelog, Entry
 from shipmill.doctor import CALLER
 from shipmill.errors import ReleaseError
 from shipmill.github import BODY_LIMIT, OPEN_LIMIT, PROPOSAL_LABEL, GitHub, Issue, cut_from
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.planner import BREAKING, Proposal
 from shipmill.policy import Lane, Policy
 from shipmill.version import Version

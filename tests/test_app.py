@@ -30,7 +30,7 @@ from shipmill.autonomy import Hold
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
 from shipmill.gate import RECORD, Action, Finding, Session, gate, state_dir
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 
 from .conftest import inited_checkout
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, bg, host, write_config

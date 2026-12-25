@@ -64,6 +64,18 @@ from shipmill.forge.gate_pulls import (
 from shipmill.forge.gate_shipmill import GateShipmill
 from shipmill.forge.gate_threads import ISSUE_BODY, threads_of
 from shipmill.forge.maintainers import Maintainers, gate_permission
+from shipmill.host.merge_base import Base, Bases, git, quiet
+from shipmill.host.pull_ci import runs_pr_ci
+from shipmill.host.same_change import (
+    HeadChange,
+    file_in,
+    has_commit,
+    own_lines,
+    pull_base,
+    same_change,
+    since,
+    spec_comparison,
+)
 from shipmill.ops import gate_answer, gate_closing, gate_files, gate_plan, gate_review, gate_specs
 from shipmill.ops.gate_answer import ACCEPTED_SPEC, Answer
 from shipmill.ops.gate_files import Outside
@@ -89,19 +101,7 @@ from shipmill.policy.autonomy import HOLD_LABEL, Autonomy
 from shipmill.policy.direction import edits as direction_edits
 from shipmill.store import cache
 from shipmill.store.files import state_folder
-from shipmill.store.merge_base import Base, Bases, git, quiet
 from shipmill.store.plugin_pin import running_cli, shipmill_cli, verdict_rules
-from shipmill.store.pull_ci import runs_pr_ci
-from shipmill.store.same_change import (
-    HeadChange,
-    file_in,
-    has_commit,
-    own_lines,
-    pull_base,
-    same_change,
-    since,
-    spec_comparison,
-)
 
 NAME = "script pr-gate"
 HELP = "whether each pull request may merge: its verdict, why, and what clears it"

@@ -13,7 +13,9 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.decision_log import Candidate
 from shipmill.domain.gate.pull_change import RepoPath
 from shipmill.github import GhCli
-from shipmill.gitrepo import Git
+from shipmill.host import change_base, checkout
+from shipmill.host.git import Git
+from shipmill.host.release_tree import ReleaseTree
 from shipmill.landing import GhRules, RulesReader
 from shipmill.ops import earned_landing
 from shipmill.ops.area_record import RecordReads
@@ -24,8 +26,6 @@ from shipmill.policy.autonomy import Stage, StageKind
 from shipmill.policy.change_base import ChangeBase, PathSource
 from shipmill.policy.decide import Level, Zone
 from shipmill.policy.settings import Settings
-from shipmill.store import change_base, checkout
-from shipmill.store.release_tree import ReleaseTree
 
 NAME = "decide classify"
 HELP = "the zones code detects for a change, their strictest level, and the D-n candidates (spec 030)"

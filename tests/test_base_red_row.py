@@ -21,7 +21,7 @@ from shipmill.domain.gate.red_base import BaseState, BlamedMerge
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding, parse_findings
 from shipmill.gate import Action, state_dir
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.walk import BASE_READ, CURSOR, TIERS, Changes, Cursor, base_read, base_reading, change_query, check
 
 from . import watch_out

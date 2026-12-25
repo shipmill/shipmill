@@ -17,9 +17,9 @@ from shipmill.domain.measures.weekly import review_times
 from shipmill.forge.graphql_pages import Runner, gh_graphql
 from shipmill.forge.measure_reads import fetch
 from shipmill.forge.run_reads import Command, bucket_runs, default_branch, run_command
+from shipmill.host import checkout
 from shipmill.policy import requires
 from shipmill.policy.trends import TrendsConfig
-from shipmill.store import checkout
 
 NAME = "script trends"
 HELP = "a repo's CI and review series against their own recent past, as its config's [trends] sets them"

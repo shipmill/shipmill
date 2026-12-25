@@ -6,8 +6,8 @@ from pathlib import Path
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import RepoName
-from shipmill.gitrepo import Git
-from shipmill.store import checkout
+from shipmill.host import checkout
+from shipmill.host.git import Git
 
 
 def top_of(root: Path, env: Mapping[str, str], command: str) -> tuple[Path, Git]:

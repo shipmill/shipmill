@@ -49,7 +49,8 @@ from shipmill.forge.permission import RepoPermission
 from shipmill.forge.reads import GitHubDirection, GitHubReads
 from shipmill.forge.repo_gh import RepoGh
 from shipmill.forge.repo_reads import Execute, GitHubRepoReads
-from shipmill.gitrepo import Git
+from shipmill.host import checkout
+from shipmill.host.git import Git
 from shipmill.ops.item_answer import (
     ItemStore,
     Limits,
@@ -73,7 +74,6 @@ from shipmill.policy.land_window import read as land_window
 from shipmill.policy.roles import GATE_MAINTAINER, resolve
 from shipmill.policy.table import CONFIG_PATH, Table, loads
 from shipmill.policy.triage_settings import TriageSettings
-from shipmill.store import checkout
 from shipmill.store.answers import ANSWER_AGE, KeptRepoReads
 from shipmill.store.cache import Mode, Reads
 from shipmill.store.files import state_folder

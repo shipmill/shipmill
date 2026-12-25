@@ -14,7 +14,7 @@ from shipmill.app import LAND_PERMISSIONS
 from shipmill.cli import main
 from shipmill.config import CONFIG_PATH
 from shipmill.errors import ReleaseError
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.land import AppPush, cleanup, land, mint_land, prepare
 from shipmill.planner import Decision, Event, Hotfix
 from shipmill.policy import Lane

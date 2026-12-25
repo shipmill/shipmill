@@ -19,7 +19,7 @@ from shipmill.domain.marks.agent_marker import BODY_LIMIT, PAIR, marked
 from shipmill.domain.marks.mention import bare_mention
 from shipmill.forge.gh_status import status_write
 from shipmill.forge.writer import OneCall, Writer
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.model import Detail, Edge, EdgeType, Holder, ItemGraph, ItemRef, Kind, Node, Triaged
 from shipmill.ops import Refused
 from shipmill.ops.progress import ProgressHub

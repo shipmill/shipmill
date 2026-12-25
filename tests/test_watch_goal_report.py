@@ -16,7 +16,7 @@ from shipmill.domain.items import goal_state_rows, plan_rows
 from shipmill.domain.items.intake_shown import GoalReportShown
 from shipmill.findings import Finding
 from shipmill.gate import Action, decide, parse_findings
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 
 from . import watch_out
 from .test_gate_walk import NOW, PLANS, Source, cfg, checkout, tick

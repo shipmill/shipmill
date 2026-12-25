@@ -17,7 +17,7 @@ from shipmill.cli import main
 from shipmill.commands.factory import Worktrees, worktrees_check
 from shipmill.errors import ReleaseError
 from shipmill.github import BRANCHES_PER_QUERY, GhCli, MergedPull, PullRequest
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.worktrees import (
     ClaudeSessions,
     Judged,

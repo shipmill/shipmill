@@ -17,7 +17,7 @@ import pytest
 
 from shipmill.app import CACHE, Token, app_check, save_token, write_helpers
 from shipmill.gate import state_dir
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 
 from . import questions, verdicts, watch_out
 from .conftest import guarded_home

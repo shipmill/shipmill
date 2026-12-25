@@ -22,7 +22,7 @@ run by the gate on each tick, and a report of what stays behind too long.
 `src/shipmill/cli.py` backed by a new module `src/shipmill/worktrees.py`. `--repo` is any
 checkout of the repository (the main one or a linked worktree, such as the gate's
 `tmp/shipmill-gate`); the command reads every worktree of the repository from
-`git worktree list --porcelain`, through `src/shipmill/gitrepo.py`.
+`git worktree list --porcelain`, through `src/shipmill/host/git.py`.
 
 Before judging, it reads the default branch the way `gate.refresh` does
 (`git ls-remote --symref origin HEAD`), fetches it, and compares against the fetched

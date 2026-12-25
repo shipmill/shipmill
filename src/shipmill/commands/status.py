@@ -55,7 +55,10 @@ from shipmill.forge.landing_branch import gh_read as gh_read
 from shipmill.forge.landing_branch import landing_branch
 from shipmill.forge.landing_branch import read_branch as read_branch
 from shipmill.forge.repo_gh import RepoGh
-from shipmill.gitrepo import Git
+from shipmill.host import checkout
+from shipmill.host.git import Git
+from shipmill.host.origin_head import state_folder
+from shipmill.host.repo_checkout import repo_of, top_of
 from shipmill.ops.host_checks import (
     CANT,
     CHECKOUT_MISSING,
@@ -98,7 +101,6 @@ from shipmill.policy.refused_key import RefusedKey
 from shipmill.policy.roles import GATE_MAINTAINER, LoginReader, ResolvedRole, resolve
 from shipmill.policy.table import CONFIG_PATH, raw
 from shipmill.policy.triage_settings import TriageSettings
-from shipmill.store import checkout
 from shipmill.store.gate_job import DECISION as DECISION
 from shipmill.store.gate_job import (
     gate_cli_of,
@@ -110,8 +112,6 @@ from shipmill.store.gate_job import parse_job as parse_job
 from shipmill.store.gate_job import parse_waketime as parse_waketime
 from shipmill.store.gate_records import PRUNE, load_prune
 from shipmill.store.gates import app_login
-from shipmill.store.origin_head import state_folder
-from shipmill.store.repo_checkout import repo_of, top_of
 from shipmill.upgrades import Offer, offers, pending
 
 NAME = "status"

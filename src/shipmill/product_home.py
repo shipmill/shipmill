@@ -32,7 +32,7 @@ from shipmill.app import (
 from shipmill.config import CONFIG_PATH
 from shipmill.errors import ReleaseError
 from shipmill.gate import StateRunner, last_line, state_dir
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.item_links import cleaned
 from shipmill.product import Fetch, Inherited, read_home
 from shipmill.product import home_refusal as _refused

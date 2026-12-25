@@ -18,7 +18,7 @@ from shipmill.agent_marker import MARKER
 from shipmill.errors import ReleaseError
 from shipmill.forge.gh_run import feed_gh
 from shipmill.forge.gh_sent import sent_texts, write_repo
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.leaks import (
     FIX,
     PRIVATE_FILE,

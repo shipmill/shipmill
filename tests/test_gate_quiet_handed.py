@@ -11,7 +11,7 @@ import pytest
 
 from shipmill.errors import ReleaseError
 from shipmill.gate import TICK, HandedPull, HandWhy, InFlight, TickRecord, handed_pulls, load_tick, save_tick, state_dir
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.model import ItemRef
 from shipmill.walk import CURSOR_OVERLAP, HANDED, Changes, End, Flight, Hand, Handed, Landed
 

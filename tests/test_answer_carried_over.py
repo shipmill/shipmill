@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.store.same_change import main_change_only
+from shipmill.host.same_change import main_change_only
 
 from .test_allowed_files import answered as answer_gate
 from .test_allowed_files import verdict

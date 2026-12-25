@@ -28,7 +28,8 @@ from shipmill.github import (
     WorkflowRun,
     address,
 )
-from shipmill.gitrepo import pull_numbers
+from shipmill.host.git import pull_numbers
+from shipmill.host.release_tree import ReleaseTree
 from shipmill.init import BOT_REF, BOT_REPO, init_operate, operate_caller_text
 from shipmill.operate import (
     BODY_LIMIT,
@@ -60,7 +61,6 @@ from shipmill.policy import Lane
 from shipmill.policy.decide import CleanReleases
 from shipmill.release_marks import Cause, IncidentState
 from shipmill.release_marks import incident as said
-from shipmill.store.release_tree import ReleaseTree
 from shipmill.version import Version
 
 from . import releases

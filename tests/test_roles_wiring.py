@@ -26,7 +26,7 @@ from shipmill.gate import (
     skills_dir,
     watch_command,
 )
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.requires import running
 from shipmill.roles import resolve
 from shipmill.state import triage as triage_state

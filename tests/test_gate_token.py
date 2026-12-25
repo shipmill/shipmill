@@ -57,8 +57,8 @@ from shipmill.gate import (
     tick_lines,
     tick_record,
 )
-from shipmill.gitrepo import Git
 from shipmill.hooks import HookTest
+from shipmill.host.git import Git
 from shipmill.launchd import build, cli_fix
 from shipmill.walk import HANDED, End
 from tests.conftest import Repo

@@ -15,7 +15,7 @@ from shipmill.agents import Mode
 from shipmill.autonomy import Autonomy
 from shipmill.findings import Finding
 from shipmill.gate import RECORD, Action, Decision, Launch, Process, save_launch, session_log, state_dir
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.walk import BACKOFF, HANDED, End, Hand, Handed, Head, Pull, item_key
 
 from .test_gate import FakeClaude, checkout

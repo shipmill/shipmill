@@ -17,7 +17,7 @@ from shipmill.deprecations import DeprecationId
 from shipmill.deprecations import find as find_deprecation
 from shipmill.errors import ReleaseError
 from shipmill.github import UPGRADE_LABEL
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.policy import Policy, Settings, raw
 from shipmill.policy.agents import Author
 from shipmill.upgrades import STRICT_READS, UpgradeId, apply, body, find, marked, marker, pending

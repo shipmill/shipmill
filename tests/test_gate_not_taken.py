@@ -10,7 +10,7 @@ from typing import Any
 
 from shipmill.autonomy import Autonomy
 from shipmill.gate import TICK, Action, load_tick, state_dir, tick_lines, tick_record
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.roles import resolve
 from shipmill.walk import LISTED, ListedMark, save_listed
 

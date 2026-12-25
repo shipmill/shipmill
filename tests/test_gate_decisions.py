@@ -27,7 +27,7 @@ from shipmill.gate import (
     tick_lines,
     tick_record,
 )
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 
 from .test_app import APP_ID, REPO
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, bg, on_hold

@@ -38,7 +38,7 @@ from shipmill.gate import (
     state_dir,
     tick_lines,
 )
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.policy import Policy
 from shipmill.sandbox import Sandbox
 from shipmill.worktrees import Judged

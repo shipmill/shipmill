@@ -29,7 +29,7 @@ from shipmill.forge.gh_kind import API_LONG, API_SHORT, METHOD_FLAGS, scan
 from shipmill.forge.gh_merge import named_repo
 from shipmill.forge.gh_run import GhRunner
 from shipmill.forge.writer import App, AppReach, Folder, as_app
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.policy.agents import ProductConfig
 from shipmill.policy.table import CONFIG_PATH
 

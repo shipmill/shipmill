@@ -14,10 +14,10 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items import project_rows
 from shipmill.forge import intake_queries, product_counts, project_reads
 from shipmill.forge.product_counts import Unreadable
+from shipmill.host import checkout
 from shipmill.policy import product_limits
 from shipmill.policy.product_limits import Limit
 from shipmill.policy.settings import Settings
-from shipmill.store import checkout
 
 from . import intake_out, items, releases
 from .given import some

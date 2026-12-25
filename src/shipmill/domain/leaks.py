@@ -5,7 +5,7 @@ that would leave the machine may not hold, and how a finding is said. Three dete
 - `secret-value`: the exact value of a secret from the checkout's untracked `.env` files or the
   private file's `secret_files`, in any repo
 - `secret-format`: a known token format, in any repo, and each finding of a `Scanner`
-  (`forge.gitleaks`, S-081-7)
+  (`host.gitleaks`, S-081-7)
 - `private-repo`: an `owner/name` reference the private file's `repos` lists (S-081-20, D-107),
   or that the token at hand reads as private, with or without the private file (S-081-18), in a
   `shipmill gh` write to a public repo

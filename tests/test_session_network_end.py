@@ -35,8 +35,8 @@ from shipmill.gate import (
     state_dir,
 )
 from shipmill.github_budget import HOST
-from shipmill.gitrepo import Git
 from shipmill.history import PauseLine
+from shipmill.host.git import Git
 from shipmill.host_pause import (
     REFUSED_EVERY,
     HostSeams,

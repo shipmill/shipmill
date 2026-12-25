@@ -28,7 +28,7 @@ from shipmill.gate import (
     state_dir,
 )
 from shipmill.github_budget import HOST
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.host_pause import DISK_FLOOR, HostPause, HostSeams, Rate, load_host_pause, save_host_pause
 from shipmill.walk import End
 

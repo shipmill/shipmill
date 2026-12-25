@@ -23,7 +23,7 @@ from shipmill.claude_token import (
     read_token,
 )
 from shipmill.gate import HEADLESS_TOOLS, Action, ClaudeCli, Sandboxer, gate
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.sandbox import SHIPMILL_CONFIG, GrantKind, SandboxConfig, SandboxPath
 
 from .test_app import REPO

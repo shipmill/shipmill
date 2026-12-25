@@ -19,11 +19,11 @@ from shipmill.domain.grammar import LARGEST, RepoName
 from shipmill.forge.item_hub import ItemHub
 from shipmill.forge.repo_gh import RepoGh
 from shipmill.forge.writer import OneCall, Writer
+from shipmill.host import checkout, repo_checkout
 from shipmill.ops.progress import Progress, progress
 from shipmill.ops.relay import AGENT, Relay, RelayHub
 from shipmill.policy.agents import RolesConfig
 from shipmill.policy.roles import GATE_MAINTAINER, LoginReader, resolve
-from shipmill.store import checkout, repo_checkout
 from shipmill.store.follow import follow
 
 

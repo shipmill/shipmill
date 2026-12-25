@@ -6,7 +6,7 @@ from pathlib import Path, PurePosixPath
 import pytest
 
 from shipmill.domain.errors import ShipmillError
-from shipmill.store.spec_tree import SpecTree
+from shipmill.host.spec_tree import SpecTree
 
 from .test_spec_open import EVERY, LOG, SPEC, git, on_origin, opened, pushed, refused, spec_text, write
 from .test_specs import DECISIONS

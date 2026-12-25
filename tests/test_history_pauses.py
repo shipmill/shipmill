@@ -14,7 +14,7 @@ from shipmill.commands._history import chart
 from shipmill.domain.gate import host_pauses
 from shipmill.errors import ReleaseError
 from shipmill.github_budget import HOST, Bucket
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.host_pause import DISK_FLOOR, HostPause, Rate, journal_pause
 from shipmill.store import host_pauses as pause_store
 from shipmill.walk import End

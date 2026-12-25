@@ -11,8 +11,8 @@ from pathlib import Path
 import pytest
 
 from shipmill.errors import ReleaseError
-from shipmill.forge.push import PUSH_FIX, Push, outgoing
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
+from shipmill.host.push import PUSH_FIX, Push, outgoing
 from shipmill.leaks import PRIVATE_FILE, LeakRefused
 
 from .conftest import TEMPLATES, no_auto_maintenance

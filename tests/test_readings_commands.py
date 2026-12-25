@@ -14,7 +14,7 @@ from shipmill.domain.items import readings
 from shipmill.domain.marks.codec import READ_KIND, READ_VERSION, Marker, render
 from shipmill.forge.item_texts import TextHub
 from shipmill.forge.writer import Writer
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 
 from .write_world import ASKED_AT, BOT, CONFIG, REPO, World, comment
 

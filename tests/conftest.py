@@ -35,7 +35,7 @@ from shipmill.github import (
     ShippedPull,
     WorkflowRun,
 )
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.label_waits import LabelWaits
 from shipmill.leaks import PRIVATE_FILE
 from shipmill.model import Labels

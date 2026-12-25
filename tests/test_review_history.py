@@ -32,8 +32,8 @@ from shipmill.domain.items.item_marks import HOME
 from shipmill.domain.items.readings import Text
 from shipmill.domain.marks.codec import CommentRef
 from shipmill.forge.area_reads import Gh, GhReads, Repository, open_page
+from shipmill.host.area_log import AreaLog
 from shipmill.ops.decision_ask import RelayRefused
-from shipmill.store.area_log import AreaLog
 
 from . import questions, threads
 from .conftest import at_origin_head

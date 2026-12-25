@@ -51,7 +51,7 @@ from shipmill.gate import (
     tick_record,
     tick_state,
 )
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.tick_read import AS_APP, NO_APP, WITHOUT_APP, Reader, ReadsAs, TickReads, settle
 
 from .test_app import APP_ID, FakeSigner, key_file

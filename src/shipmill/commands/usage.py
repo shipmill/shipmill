@@ -13,7 +13,7 @@ from shipmill.claude_auth import EnvAuthRunner, run_auth_in
 from shipmill.claude_pause import Fanout, Window, usage_text, usage_windows
 from shipmill.commands import arguments
 from shipmill.domain.errors import ShipmillError
-from shipmill.store import checkout
+from shipmill.host import checkout
 
 NAME = "usage"
 HELP = "Claude's usage windows, and whether a session may fan out by [agents] fanout_usage (spec 157)"

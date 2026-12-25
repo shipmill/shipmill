@@ -11,7 +11,7 @@ import pytest
 
 from shipmill.errors import ReleaseError
 from shipmill.gate import refresh
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 
 RESET = "fatal: unable to access 'https://github.com/o/r.git/': Connection reset by peer"
 AUTH = "remote: Invalid username or password.\nfatal: Authentication failed for 'https://github.com/o/r.git/'"

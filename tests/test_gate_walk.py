@@ -36,7 +36,7 @@ from shipmill.gate import (
     tick_lines,
     tick_record,
 )
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.model import ItemRef
 from shipmill.policy.land_window import LandWindow
 from shipmill.policy.land_window import read as read_window

@@ -7,10 +7,10 @@ from shipmill import ops
 from shipmill.commands import arguments
 from shipmill.commands.frame import At, Desk, body_of, desk, item_number, item_repo
 from shipmill.forge.move_hub import MoveHub
+from shipmill.host import checkout
 from shipmill.ops.composed import RecordHub
 from shipmill.ops.triage_verdict import NAME, Verdict, VerdictRecorded, Word, verdict
 from shipmill.policy.direction import Section
-from shipmill.store import checkout
 
 HELP = "post an implement verdict or a proposed plan, with its allowed files"
 

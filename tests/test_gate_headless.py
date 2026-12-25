@@ -55,7 +55,7 @@ from shipmill.gate import (
     tick_lines,
     watch_command,
 )
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.launchd import build
 from shipmill.requires import running
 from shipmill.worktrees import Judged

@@ -356,13 +356,13 @@ from shipmill.forge.plan_reads import fetch_plans, gh_holds
 from shipmill.forge.product_counts import Unreadable, outcomes_in_flight, product_plan_issues, projects_active
 from shipmill.forge.product_gh import ProductGh
 from shipmill.forge.project_reads import fetch_projects
+from shipmill.host import checkout
 from shipmill.policy import goal_report, product_limits, role_table
 from shipmill.policy.agents import ProductConfig
 from shipmill.policy.autonomy import Autonomy
 from shipmill.policy.direction import DIRECTION
 from shipmill.policy.product_limits import Limit
 from shipmill.policy.table import CONFIG_PATH
-from shipmill.store import checkout
 
 NAME = "state intake"
 HELP = "where a repo's product feedback, opportunities, goals' plans and projects stand"

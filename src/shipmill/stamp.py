@@ -12,7 +12,7 @@ from pathlib import Path
 from shipmill import fragments
 from shipmill.changelog import Changelog, Entry
 from shipmill.errors import ReleaseError
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.policy import Lane, Policy, VersionFiles
 from shipmill.version import Version
 

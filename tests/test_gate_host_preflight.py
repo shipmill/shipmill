@@ -27,8 +27,8 @@ from shipmill.domain.gate.claim import Claim, ClaimNumber, Until
 from shipmill.errors import ReleaseError
 from shipmill.gate import LAST_RESULT, Action, Claimed, Decision, StateRead, gate, load_last_result, state_dir
 from shipmill.github_auth import host_reach
-from shipmill.gitrepo import Git
 from shipmill.hooks import HookTest
+from shipmill.host.git import Git
 from shipmill.host_pause import HostSeams, Preflight, PreflightPause, start_preflight
 from shipmill.status import HOST_PREFLIGHT
 from shipmill.walk import CURSOR, End

@@ -34,7 +34,7 @@ from shipmill.gate import (
     tick_record,
 )
 from shipmill.gate import state_dir as gate_state
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.snapshot import SNAPSHOT
 from shipmill.tick_read import Reader, ReadsAs, Settle, TickReads, settle
 from shipmill.walk import End

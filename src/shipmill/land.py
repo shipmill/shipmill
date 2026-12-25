@@ -18,7 +18,7 @@ from shipmill.app import LAND_PERMISSIONS, Api, AuthFailure, Signer, mint
 from shipmill.environments import deployed_from
 from shipmill.errors import ReleaseError
 from shipmill.github import Forbidden, GitHub, Missing, OpenMilestone, close_milestone_args, set_milestone_args
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.plugin import PYPI_PROJECT, Fetch
 from shipmill.policy import Lane, Policy, VersionFiles
 from shipmill.stamp import notes, stamp, sync

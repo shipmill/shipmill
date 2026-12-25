@@ -2,7 +2,7 @@
 
 from shipmill.domain.release.area_record import areas_of
 from shipmill.domain.release.version import Version
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 
 
 class ReleaseTree:

@@ -14,7 +14,7 @@ import pytest
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
 from shipmill.gate import Action, StateRead, WatchState, state_dir
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.model import ItemRef
 from shipmill.walk import HANDED, End, Hand, Handed, Head, Pull, WaitedItem, waited_items
 

@@ -10,10 +10,10 @@ from shipmill.commands import arguments
 from shipmill.commands.leaks_check import Here, LeaksCheck
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.leaks import blanked
-from shipmill.forge.push import PUSH_FIX, Push, outgoing
 from shipmill.forge.vet import Vet
 from shipmill.forge.visibility import HostVisibility
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
+from shipmill.host.push import PUSH_FIX, Push, outgoing
 from shipmill.ops.leak_check import withheld
 from shipmill.policy.private_file import Private
 

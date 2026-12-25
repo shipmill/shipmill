@@ -37,8 +37,8 @@ from shipmill.gate import (
     state_dir,
 )
 from shipmill.github_auth import GitHubAuth
-from shipmill.gitrepo import Git
 from shipmill.hooks import HookTest
+from shipmill.host.git import Git
 from shipmill.worktrees import Judged
 
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, cfg, checkout, host, on_hold

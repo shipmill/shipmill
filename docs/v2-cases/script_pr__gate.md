@@ -3,7 +3,7 @@
 Moved in spec 171's slice 8 (S-171-18 to S-171-20) to `commands/script_pr__gate.py` and
 `views/script_pr__gate.py`, with `ops.gate_lines`, `ops.gate_review`, `ops.verdict_key`, `domain.gate` `incident`,
 `review_facts` and `zone_reads`, `forge` `gate_gh`, `gate_incidents`, `gate_probe`, `gate_pulls` and
-`gate_shipmill`, and `store.pull_ci`. The rules moved in slices 5 to 7 have their own lists:
+`gate_shipmill`, and `host.pull_ci`. The rules moved in slices 5 to 7 have their own lists:
 [plans](merge-gate-plans.md), [base](merge-gate-base.md), [answers](merge-gate-answers.md) and
 [checks](merge-gate-checks.md)
 
@@ -173,7 +173,7 @@ verdicts each keeps for five runs are the same rows, so either reads the other's
 | `tests/test_pr_gate.py::test_2712_park_leaves_a_pr_with_no_checks_in_a_repo_with_pr_ci` | `tests/test_pr_gate.py::test_2712_park_leaves_a_pr_with_no_checks_in_a_repo_with_pr_ci` |
 | `tests/test_pr_gate.py::test_2712_park_leaves_a_pr_with_a_check_pending_or_failing` | `tests/test_pr_gate.py::test_2712_park_leaves_a_pr_with_a_check_pending_or_failing` |
 | `tests/test_pr_gate.py::test_2712_a_workflow_called_only_by_others_is_no_pr_ci` | `tests/test_pr_gate.py::test_2712_a_workflow_called_only_by_others_is_no_pr_ci` |
-| `tests/test_pr_gate.py::test_2712_the_scripts_trigger_reading_is_doctors` | struck: the script's own reading of a workflow's triggers is gone; `store.pull_ci` reads them by `workflows.events`, as doctor does |
+| `tests/test_pr_gate.py::test_2712_the_scripts_trigger_reading_is_doctors` | struck: the script's own reading of a workflow's triggers is gone; `host.pull_ci` reads them by `workflows.events`, as doctor does |
 | `tests/test_pr_gate.py::test_s030_12_an_ask_zone_needs_a_decision_until_the_maintainer_accepts` | `tests/test_pr_gate.py::test_s030_12_an_ask_zone_needs_a_decision_until_the_maintainer_accepts` |
 | `tests/test_pr_gate.py::test_s063_8_a_deploy_step_zone_needs_a_decision_until_the_maintainer_accepts` | `tests/test_pr_gate.py::test_s063_8_a_deploy_step_zone_needs_a_decision_until_the_maintainer_accepts` |
 | `tests/test_pr_gate.py::test_s030_12_a_notify_zone_keeps_the_ci_verdict_and_prints_a_notify_line` | `tests/test_pr_gate.py::test_s030_12_a_notify_zone_keeps_the_ci_verdict_and_prints_a_notify_line` |

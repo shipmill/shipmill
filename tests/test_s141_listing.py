@@ -26,7 +26,7 @@ from shipmill.gate import (
     tick_record,
     tick_walk,
 )
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.item_list import Blocker, Listing
 from shipmill.item_list import Listed as ListedItem
 from shipmill.model import Kind, Labels, Walk

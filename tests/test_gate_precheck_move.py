@@ -14,7 +14,7 @@ from shipmill import history
 from shipmill.agents import WriteAs
 from shipmill.errors import ReleaseError
 from shipmill.gate import PRECHECK, TICK, WHY_MOVED, Action, PrecheckRun, load_tick, state_dir
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.store.gate_records import precheck_run_of
 from shipmill.walk import CURSOR_OVERLAP
 

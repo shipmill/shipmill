@@ -33,7 +33,7 @@ def test_1995_base_red_reads_no_git() -> None:
     """`script base-red` runs no git of its own: it reads the branch through gh, never the fetched refs"""
     for name in READERS:
         text = (ROOT / "src" / "shipmill" / name).read_text(encoding="utf-8")
-        assert '"git"' not in text and "gitrepo" not in text, name
+        assert '"git"' not in text and "host.git" not in text, name
 
 
 def test_1995_a_failing_base_red_stops_the_watch_with_its_own_message(tmp_path: Path) -> None:

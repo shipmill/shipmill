@@ -17,8 +17,8 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items.plan_rows import GoalReport
 from shipmill.forge import gh_call
 from shipmill.forge.person_reads import PersonReads
-from shipmill.gitrepo import Git
-from shipmill.store import checkout as checkouts
+from shipmill.host import checkout as checkouts
+from shipmill.host.git import Git
 
 from .conftest import at_origin_head, inited_checkout
 from .in_process import GhFailed, gh_answering

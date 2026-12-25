@@ -11,6 +11,7 @@ from pathlib import Path
 from shipmill import ops, policy
 from shipmill.commands import arguments
 from shipmill.forge.product_home import Component, HomeReach, home_direction, home_texts
+from shipmill.host import checkout
 from shipmill.policy.agents import ProductConfig
 from shipmill.policy.direction import (
     Comparison,
@@ -23,7 +24,6 @@ from shipmill.policy.direction import (
     Section,
     Unit,
 )
-from shipmill.store import checkout
 from shipmill.store.files import state_folder
 
 NAME = "product show"

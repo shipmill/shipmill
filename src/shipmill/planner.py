@@ -11,9 +11,10 @@ from enum import StrEnum
 from shipmill import fragments, milestones, veto
 from shipmill.autonomy import Autonomy, Hold, Stage
 from shipmill.changelog import Changelog, Entry
+from shipmill.domain.release.tag import Tag
 from shipmill.errors import ReleaseError
 from shipmill.github import GitHub, OpenMilestone
-from shipmill.gitrepo import WORKFLOWS, Git, Tag
+from shipmill.host.git import WORKFLOWS, Git
 from shipmill.policy import PRIORITY, BumpFrom, Lane, Mode, Policy
 from shipmill.version import PATTERN, ZERO, Part, Version
 

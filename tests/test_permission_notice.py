@@ -27,7 +27,7 @@ from shipmill.app import (
 from shipmill.errors import ReleaseError
 from shipmill.gate import Action, Decision, state_dir, tick_lines
 from shipmill.github import PROPOSAL_LABEL, Forbidden
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.permission_notice import (
     LABEL,
     NO_APP,

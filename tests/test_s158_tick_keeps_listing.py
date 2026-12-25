@@ -10,7 +10,7 @@ from pathlib import Path
 
 from shipmill import cli, item_cache, item_list, model
 from shipmill.gate import state_dir, tick_lines
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.item_cache import CURSOR_OVERLAP, Cache
 from shipmill.model import AS_IS, GateRecord, ItemRef
 from shipmill.ops import item_answer

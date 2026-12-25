@@ -4,8 +4,9 @@ Moved in spec 169's slice 22 (S-169-33) to `commands/factory.py`, its view `view
 is gone. The checks `status` sums up too went where both commands may take them: their facts to
 `policy/gate_job.py`, the reads of the gate's job to `store/gate_job.py`, the checks to
 `ops/host_checks.py`, the landing branch to `forge/landing_branch.py` and the checkout with its repo to
-`store/repo_checkout.py`. The gate's launches and its rule for a session's worktree went from `gate.py` to
-`store/launches.py`, which `gate.py` imports back. The watch's host sections are read in factory's process.
+`host/repo_checkout.py`. The gate's launches went from `gate.py` to `store/launches.py`, which `gate.py`
+imports back; its rule for a session's worktree is `domain/gate/host.py`'s, over git's reads in
+`host/session_tree.py` (spec 173). The watch's host sections are read in factory's process.
 The table lists each test of `origin/main` that imported `shipmill.factory`, ran the command, or read a
 check through `tests/test_factory.py`
 

@@ -305,8 +305,9 @@ from shipmill.github_budget import (
     write_shim,
 )
 from shipmill.github_budget import SHIMS as BUDGET_SHIMS
-from shipmill.gitrepo import Git
 from shipmill.hooks import HookTest, run_hook, self_test
+from shipmill.host.git import Git
+from shipmill.host.origin_head import state_folder
 from shipmill.host_pause import HostSeams, host_dir, rate_probe
 from shipmill.init import RunsOn, init, init_caller, init_downstream, init_operate
 from shipmill.item_rules import RulesFailed
@@ -383,7 +384,6 @@ from shipmill.sandbox import EXPERIMENTAL as SANDBOX_EXPERIMENTAL
 from shipmill.sandbox_grant import Deferred
 from shipmill.stamp import notes, sync
 from shipmill.store.gate_job import gate_cli_of
-from shipmill.store.origin_head import state_folder
 from shipmill.tick_read import Reader as ReadIdentity
 from shipmill.tick_read import ReadsAs, TickReads
 from shipmill.tick_read import settle as tick_settle

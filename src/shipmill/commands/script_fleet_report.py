@@ -18,9 +18,9 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items import label
 from shipmill.forge import fleet_reads
 from shipmill.forge.fleet_reads import Clones
+from shipmill.host import checkout
 from shipmill.policy import fleet as fleet_file
 from shipmill.policy.fleet import FleetRepo
-from shipmill.store import checkout
 
 NAME = "script fleet report"
 HELP = "every repo of a fleet file watched in one report, the actions first (spec 001)"

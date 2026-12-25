@@ -15,7 +15,7 @@ from shipmill.agents import Mode
 from shipmill.claude_pause import LOGIN, Pause, credential_id, load_pause, pause_path, save_pause
 from shipmill.claude_token import Credential, Kind, Token, key_rejected_fix
 from shipmill.gate import RECORD, Action, Decision, load_launch, session_end, state_dir, tick_lines, tick_record
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 from shipmill.status import Row, Verdict, report
 from shipmill.walk import HANDED, End
 

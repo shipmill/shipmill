@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import GITHUB_ORIGIN
 from shipmill.domain.leaks import Finding, Text
-from shipmill.gitrepo import Git
+from shipmill.host.git import Git
 
 SHORT = 7  # a commit's characters a finding names
 # what `leaks push` says of a source ref that names no commit, such as a branch an earlier part

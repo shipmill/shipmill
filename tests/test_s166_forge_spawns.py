@@ -168,8 +168,8 @@ SITES = {
     ("claude_auth.py", "run_auth_in"): "claude",
     ("worktrees.py", "ClaudeSessions.live"): "claude",
     ("doctor.py", "gitleaks_version"): "gitleaks",
-    ("forge/gitleaks.py", "Gitleaks.find"): "gitleaks",
-    ("forge/gitleaks.py", "Gitleaks._report"): "gitleaks",
+    ("host/gitleaks.py", "Gitleaks.find"): "gitleaks",
+    ("host/gitleaks.py", "Gitleaks._report"): "gitleaks",
     ("hooks.py", "run_hook"): "the repo's own hook command",
     ("stamp.py", "run_after_stamp"): "the repo's own after_stamp command",
     ("verify.py", "run_shell"): "the repo's own check command",
@@ -177,14 +177,14 @@ SITES = {
     ("sandbox.py", "_probe"): "the sandbox's bwrap and socat probes",
     ("store/files.py", "mounts"): "mount",
     ("store/watch_host.py", "answer_version"): "`<program> --version`, gh's too, which asks GitHub nothing",
-    ("store/spec_tree.py", "SpecTree._specs"): "specs.py",
+    ("host/spec_tree.py", "SpecTree._specs"): "specs.py",
     ("forge/gate_gh.py", "tool_run"): "uvx shipmill",
-    ("store/same_change.py", "own_merge"): "git",
+    ("host/same_change.py", "own_merge"): "git",
     ("scripts/suite_lock.py", "run"): "the test suite",
     ("scripts/test_proof.py", "run_on"): "the test command",
     ("commands/state_watch.py", "spawn"): "a child script, whose gh calls go through gh_call",
     ("store/gate_job.py", "host_run"): "launchctl and sysctl, with this process's own environment (S-112-17)",
-    ("store/watch_checkout.py", "git_bytes"): "git",
+    ("host/watch_checkout.py", "git_bytes"): "git",
 }
 
 

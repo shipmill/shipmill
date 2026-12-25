@@ -1,7 +1,7 @@
 # `review history`
 
 Moved in spec 169's slice 13a (S-169-38); `review_history.py` is gone. Its rules are in
-`domain.area_history`, its git reads in `store.area_log`, its GitHub reads in `forge.area_reads`.
+`domain.area_history`, its git reads in `host.area_log`, its GitHub reads in `forge.area_reads`.
 C-5 of `docs/v2-lift-findings.md` is fixed on the way: `domain.area_history.sentence` reads what a
 question asks. The config is read whole and strictly, so a key `shipmill upgrade` removes is
 refused
