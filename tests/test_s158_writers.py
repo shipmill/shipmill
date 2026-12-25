@@ -91,7 +91,7 @@ def test_item_cache_pr_gates_read_of_a_pull_request_writes_its_facts_in_full(tmp
     assert known is not None and known.read_at == READ_AT
     facts = known.facts
     assert facts.kind is model.Kind.PULL and facts.title == "Plans page"
-    # S-160-18: the facts hold no goal; a pull's `Serves:` line is read from its text until #2983
+    # S-160-18: the facts hold no goal; a pull's `Serves:` line is read from its text (#2983)
     assert item_marks.goal_of(facts, None) is None
     assert facts.waits_on == (model.ItemRef("acme/widget", 5),)
     assert facts.pull == model.PullFacts(HEAD, "main", False, model.MergeState("CLEAN"), model.Rollup.SUCCESS)

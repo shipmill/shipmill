@@ -124,7 +124,7 @@ RETIRED = frozenset(
 
 # Retired names a reader still defines, each with why (none may be added without a reason)
 STILL_DEFINED = {
-    ("domain/grammar.py", "SPEC_FILE"): "spec 160 section 4 keeps spec_files until #2983",
+    ("domain/grammar.py", "SPEC_FILE"): "spec 160 section 4 keeps spec_files (#2983)",
 }
 
 # The codec: the modules that read a text as its marker pairs alone, each through marker_text
@@ -185,15 +185,27 @@ ALIASES = {"ts": "triage", "rt": "retro", "triage": "triage", "intake": "intake"
 # The readers spec 160 section 4 keeps over a text, by (module, function), with why. A read
 # passes when it flows into one of them, or stands in one
 KEPT = {
-    ("domain/items/allowed_files.py", "files_lines"): "a verdict's `Files:` line (D-177), kept until #2983",
-    ("domain/items/allowed_files.py", "allowing_line"): "the `Files:` comment's first line (D-177), kept until #2983",
-    ("domain/items/pull_plan.py", "plan_problems"): "a pull request's `## Plan` (spec 024), kept until #2983",
-    ("domain/items/pull_plan.py", "plan_serves"): "a pull request's `Serves:` line (spec 024), kept until #2983",
-    ("domain/measures/goal_work.py", "plan_serves"): "a pull request's `Serves:` line (spec 024), kept until #2983",
-    ("domain/items/plan_rows.py", "plan_serves"): "a pull request's `Serves:` line (spec 024), kept until #2983",
-    ("scripts/pr_gate.py", "is_revert"): "a revert's `Reverts #N` line, kept until #2983",
-    ("domain/measures/decision_tally.py", "reverted"): "a revert's `Reverts #N` line, kept until #2983",
-    ("domain/items/triage_text.py", "spec_files"): "the spec paths a body names (spec_files), kept until #2983",
+    ("domain/items/allowed_files.py", "files_lines"): "a verdict's `Files:` line (D-177), kept as text (#2983)",
+    (
+        "domain/items/allowed_files.py",
+        "allowing_line",
+    ): "the `Files:` comment's first line (D-177), kept as text (#2983)",
+    ("domain/items/pull_plan.py", "plan_problems"): "a pull request's `## Plan` (spec 024), kept as text (#2983)",
+    (
+        "domain/items/pull_plan.py",
+        "plan_serves",
+    ): "a pull request's `Serves:` line (spec 024), kept as text (#2983)",
+    (
+        "domain/measures/goal_work.py",
+        "plan_serves",
+    ): "a pull request's `Serves:` line (spec 024), kept as text (#2983)",
+    (
+        "domain/items/plan_rows.py",
+        "plan_serves",
+    ): "a pull request's `Serves:` line (spec 024), kept as text (#2983)",
+    ("scripts/pr_gate.py", "is_revert"): "a revert's `Reverts #N` line, kept as text (#2983)",
+    ("domain/measures/decision_tally.py", "reverted"): "a revert's `Reverts #N` line, kept as text (#2983)",
+    ("domain/items/triage_text.py", "spec_files"): "the spec paths a body names (spec_files), kept as text (#2983)",
     ("domain/items/plan_rows.py", "dropped_items"): "a dropped Work item's words, read as their writer reads them",
     # plan_rule.Answer.body is the line plan_rule renders from a relay's or reading's keys, no text
     # on GitHub
