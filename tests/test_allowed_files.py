@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 
 from shipmill import question_family
+from shipmill.ops.gate_answer import NO_HEAD
 from shipmill.policy import merge_base
 
 from . import items
@@ -532,7 +533,7 @@ def test_s085_14_an_issue_answer_after_the_pr_opened_to_a_question_naming_no_hea
 ) -> None:
     issue = thread(verdict("src/a.py", when=at(8)), asked(at(11), head=None), comment("1", at(12)))
     data = headed(body="Fixes #12", files=("src/b.py",))
-    assert held(answered(tmp_path, data, thread(), issue)) == [f"  needs-decision: {gate.NO_HEAD}", outside("src/b.py")]
+    assert held(answered(tmp_path, data, thread(), issue)) == [f"  needs-decision: {NO_HEAD}", outside("src/b.py")]
 
 
 # S-085-14 (D-131, #2134): an answer at a head lifts each files: line whose file's own change is the same

@@ -741,7 +741,7 @@ def test_1007_the_same_spec_after_a_rebase_lands_on_the_answer(tmp_path: Path) -
     git(root, "rebase", "-q", "main")
     out = same(root, answered)
     assert (out.returncode, out.stderr) == (0, "")
-    assert "only its format changed" in out.stdout
+    assert "save its format" in out.stdout
 
 
 def test_1007_a_changed_status_line_lands_on_the_answer(tmp_path: Path) -> None:
@@ -768,11 +768,9 @@ def test_1007_an_empty_or_placeholder_section_lands_on_the_answer(tmp_path: Path
     issues += "line, naming the criteria that issue delivers. Each criterion belongs to exactly one.\n"
     commit(root, {SPEC_PATH: without + "\n" + issues + "\n## Verification\n"})
     assert same(root, answered).returncode == 0
-    # a section filled in is no format
+    # a section filled in after the approval changes nothing it approved (#2967)
     commit(root, {SPEC_PATH: without + "\n## Issues\n\n- o/r#12: S-001-1, S-001-2\n"})
-    out = same(root, answered)
-    assert out.returncode == 1
-    assert "## Issues\n  + - o/r#12: S-001-1, S-001-2\n" in out.stdout
+    assert same(root, answered).returncode == 0
 
 
 def test_1007_the_same_decisions_in_another_shape_land_on_the_answer(tmp_path: Path) -> None:

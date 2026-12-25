@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from shipmill import item_cache, item_marks, merge_gate, model
+from shipmill.forge.gate_threads import pull_field
 from shipmill.item_cache import Cache, NoReads
 from shipmill.scripts import pr_gate
 from shipmill.state import triage
@@ -130,7 +131,7 @@ def test_item_cache_a_thread_read_without_the_facts_writes_nothing(tmp_path: Pat
 
 
 def test_item_cache_the_thread_read_asks_for_the_facts() -> None:
-    field = pr_gate.pull_field(9)
+    field = pull_field(9)
     for key in pr_gate.PULL_FACT_KEYS:
         assert key in field
 
@@ -189,7 +190,7 @@ def top_fields(selection: str) -> set[str]:
 def test_pr_gates_thread_read_asks_for_every_field_the_pull_facts_read() -> None:
     """#2939: pull_facts reads what PULL_FACTS asks for; pr_gate.py's thread read hands it its own
     answer, so it asks for each of those fields too"""
-    whole = pr_gate.pull_field(9)
+    whole = pull_field(9)
     inner = whole[whole.index("{") + 1 : whole.rindex("}")]
     missing = top_fields(triage.PULL_FACTS) - top_fields(inner)
     assert not missing, f"pr_gate.py's thread read lacks {sorted(missing)}"

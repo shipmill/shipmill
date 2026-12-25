@@ -6,8 +6,10 @@ from typing import Any
 
 import pytest
 
+from shipmill.forge.gate_threads import THREAD
+
 from .test_allowed_files import CI, allowing, gated, held, outside, ready, verdict
-from .test_pr_gate import BOT, MAIN_READY, asked, at, comment, gate, headed, review, run_gate, thread
+from .test_pr_gate import BOT, MAIN_READY, asked, at, comment, headed, review, run_gate, thread
 
 CHANGED = "  files: the allowance on #12 changed after this pull request opened"
 
@@ -86,4 +88,4 @@ def test_s085_13_the_maintainers_accepting_answer_lifts_the_hold_as_s085_9_does(
 
 
 def test_s085_13_the_thread_read_asks_each_comments_last_edit() -> None:
-    assert "authorAssociation body createdAt lastEditedAt" in gate.THREAD
+    assert "authorAssociation body createdAt lastEditedAt" in THREAD

@@ -326,7 +326,7 @@ def test_s160_11_an_untrusted_assignees_reading_counts_for_no_veto_hold_or_answe
     triage, the veto windows, pr_gate and intake, since the binding drops every other key"""
     from shipmill import veto
     from shipmill.github import GitHub, IssueComment
-    from shipmill.scripts import pr_gate
+    from shipmill.ops import gate_vetoes
 
     from . import questions
 
@@ -338,7 +338,7 @@ def test_s160_11_an_untrusted_assignees_reading_counts_for_no_veto_hold_or_answe
     assert triage.vetoed(triage.comment_tuples(vetoing, BOT), BOT, frozenset()) is None
     assert triage.closed_vetoed(vetoing, BOT) is None
     thread = {**vetoing, "closingIssuesReferences": {"nodes": []}, "repository": {"nameWithOwner": REPO}}
-    assert pr_gate.vetoes_of({"title": ""}, 5, thread, {}, BOT, frozenset()) == ()
+    assert gate_vetoes.vetoes_of(5, thread, {}, (), BOT, frozenset()) == ()
     holding = read({**item(said("waiting on #12", 11, **eve)), **assignee}, 0, holds=(model.ItemRef(REPO, 12),))
     assert item_rules.trusted_holds(holding, OWNERS, BOT) == {}
     keys = {"question": model.CommentRef(ASKED), "option": 1}

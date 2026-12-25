@@ -24,6 +24,8 @@ from shipmill.domain.grammar import LOGIN, RepoName
 from shipmill.domain.items.answers import answerers
 from shipmill.forge import fleet_reads
 from shipmill.forge.fleet_reads import Clones
+from shipmill.ops.gate_answer import ACCEPTED_SPEC, newest_question
+from shipmill.ops.gate_thread import comments_of
 from shipmill.policy import direction
 from shipmill.policy import fleet as fleet_file
 from shipmill.policy.direction import DIRECTION
@@ -101,9 +103,6 @@ def now() -> dt.datetime:
 def gate_readers() -> specs.GateReaders:
     """The merge gate's own readers of a spec pull request"""
     from shipmill.scripts.pr_gate import (  # noqa: PLC0415 - the merge gate, loaded only when a queue is read
-        ACCEPTED_SPEC,
-        comments_of,
-        newest_question,
         spec_refs,
     )
 

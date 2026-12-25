@@ -398,7 +398,7 @@ the gate afterwards.
 | 3 | #2631 |
 | 4 | #3260 |
 | 5 | #3335, #3203, #2829 (the reader's half), #2902, #3317, #3318, #2983 |
-| 6 | #3227, #3152, #2967, #3143 |
+| 6 | #3152, #2967, #3143 |
 | 9 | #2858 |
 | 11 | #3015 |
 | 13 | #2860, #3228, #3217 |
@@ -411,7 +411,9 @@ the gate afterwards.
 | 25 | #3214, #2869, #2800 |
 
 A bug whose fix would need a new rule is not decided in a move. Its issue gets a new body naming the
-new module and waits for its own answer: #2813, #2981, #2987 and #3247.
+new module and waits for its own answer: #2813, #2981, #2987 and #3247. #3227 left slice 6 for the spec of
+4.3: whether a maintainer's review answers a question is a new rule, and the merge gate, `state triage`
+and the watch must take it together.
 
 The `text-wait` label (D-149) goes on being written by `link` and `unlink` until 4.3, since the old
 walk, `doctor` and the tick's listing still read it.

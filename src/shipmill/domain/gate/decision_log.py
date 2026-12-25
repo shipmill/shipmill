@@ -13,6 +13,8 @@ FIELD = re.compile(r"^- ([A-Z][a-z]+(?: [a-z]+)?): (\S.*)$")
 REQUIRED = ("Decided", "Rule", "Why", "Applies to", "Enforced by")
 OPTIONAL = ("Zone", "Supersedes", "Superseded by")
 _ID = re.compile(r"D-[1-9][0-9]*")
+CITED = re.compile(r"(?<![\w-])D-(\d+)(?!\d)")  # a D-n a text names
+LOGS = ("DECISIONS.md", "docs/decisions.md")  # the log, the first that exists
 
 
 @dataclass

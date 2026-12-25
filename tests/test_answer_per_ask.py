@@ -10,6 +10,10 @@ from typing import Any
 
 import pytest
 
+from shipmill.domain.gate.patch import pin_pair
+from shipmill.ops.gate_answer import NO_HEAD
+from shipmill.store.same_change import pins_moved
+
 from . import questions
 from .test_allowed_files import answered as answer_gate
 from .test_allowed_files import verdict
@@ -198,14 +202,14 @@ def test_s122_2_a_base_without_plugin_json_carries_nothing(tmp_path: Path) -> No
 
 def test_s122_2_a_binary_file_or_a_failing_git_read_carries_nothing(tmp_path: Path) -> None:
     work, answered, head = drifted(tmp_path, {CONFIG: OURS.format(version=OLD)}, {CONFIG: OURS.format(version=NEW)})
-    assert gate.pins_moved(str(work), "origin/main", answered, head, ()) == NEW
-    assert gate.pins_moved(str(work), "origin/main", "0" * 40, head, ()) is None
-    assert gate.pins_moved(str(work), "origin/nowhere", answered, head, ()) is None
+    assert pins_moved(str(work), "origin/main", answered, head, ()) == NEW
+    assert pins_moved(str(work), "origin/main", "0" * 40, head, ()) is None
+    assert pins_moved(str(work), "origin/nowhere", answered, head, ()) is None
     (work / "logo.bin").write_bytes(b"\x00\x01\x02")
     git(work, "add", "logo.bin")
     git(work, "commit", "-q", "-m", "Logo")
     binary = git(work, "rev-parse", "HEAD").strip()
-    assert gate.pins_moved(str(work), "origin/main", answered, binary, ()) is None
+    assert pins_moved(str(work), "origin/main", answered, binary, ()) is None
     assert judged(tmp_path, work, answered, binary) == (5, [SECURITY_ASK, differs(answered)])
 
 
@@ -215,7 +219,7 @@ def test_s122_2_a_question_naming_no_head_carries_nothing(tmp_path: Path) -> Non
     data = headed(head, ((head, at(13)),), files=(CONFIG,))
     proc = protected(tmp_path, work, data, thread(asked(head=None), comment("1", at(12))))
     assert proc.returncode == 5, proc.stdout + proc.stderr
-    assert proc.stdout.splitlines()[1:] == [SECURITY_ASK, f"  needs-decision: {gate.NO_HEAD}"]
+    assert proc.stdout.splitlines()[1:] == [SECURITY_ASK, f"  needs-decision: {NO_HEAD}"]
 
 
 @pytest.mark.parametrize(
@@ -235,7 +239,7 @@ def test_s122_2_a_question_naming_no_head_carries_nothing(tmp_path: Path) -> Non
     ],
 )
 def test_s122_2_a_pin_pair_moves_only_pins_and_only_to_the_plugin_version(old: bytes, new: bytes, pair: bool) -> None:
-    assert gate.pin_pair(old, new, NEW.encode()) is pair
+    assert pin_pair(old, new, NEW.encode()) is pair
 
 
 # S-122-3
