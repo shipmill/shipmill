@@ -160,7 +160,7 @@ def dispatched_release(event: object, path: object, workflows: frozenset[str]) -
 
 
 RELEASE_CALLER = ".github/workflows/release.yml"
-"""The release workflow `shipmill init` writes, which calls shipmill's prepare and land workflows"""
+"""The release workflow the init command writes, which calls shipmill's prepare and land workflows"""
 RELEASE_JOBS = ("prepare / ", "land / ")
 """How GitHub names a job of those called workflows: the caller's job, ` / `, then the called job"""
 
