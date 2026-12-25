@@ -52,6 +52,7 @@ S150 = "tests/test_s150_ask_decide.py::"
 PR_GATE = "tests/test_pr_gate_json.py::"  # spec 154's pr_gate.py part
 PR_GATE_CODES = tuple(SCENARIOS)
 PR_OPEN = "tests/test_pr_open.py::"
+REVERT = "tests/test_revert.py::"
 RELAY = "tests/test_relay_commands.py::"
 MOVES = "tests/test_project_moves.py::"
 ELSEWHERE = {
@@ -157,6 +158,13 @@ ELSEWHERE = {
     Code.BRANCH_TAKEN: "tests/test_spec_open.py::test_s053_6_a_spec_branch_on_origin_is_refused_and_left_alone",
     # spec 171 slice 17: review record in a checkout with no App, triggered in tests/test_review_record.py
     Code.APP_ALONE: "tests/test_review_record.py::test_s055_16_without_app_id_it_is_refused_even_as_the_host",
+    # spec 171 slice 20: revert open, each triggered in tests/test_revert.py
+    Code.REVERT_OFF: REVERT + "test_s079_8_observe_on_the_default_branch_refuses_before_any_github_read",
+    Code.RUN_NOT_FAILED: REVERT + "test_s079_8_a_run_naming_no_failed_check_of_the_head_is_refused",
+    Code.NOT_REVERTABLE: REVERT + "test_s079_8_a_merge_a_tag_holds_is_refused",
+    Code.ALREADY_REPAIRED: REVERT + "test_s079_8_an_open_pull_request_repairing_the_run_is_refused",
+    Code.BRANCH_TAKEN: REVERT + "test_s171_35_a_branch_that_holds_other_commits_is_refused",
+    Code.REVERT_CONFLICTS: REVERT + "test_s079_9_a_revert_that_conflicts_names_the_files_and_pushes_nothing",
 }
 
 

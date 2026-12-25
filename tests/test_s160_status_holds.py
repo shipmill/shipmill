@@ -15,7 +15,7 @@ import pytest
 from shipmill import command_marks, item_rules, marker_text, model, walk
 from shipmill.agent_marker import marked
 from shipmill.app_gh import ComposedPairs
-from shipmill.cli import REVERT_PAIRS, WAIT_PAIRS
+from shipmill.cli import WAIT_PAIRS
 from shipmill.command_marks import RevertMark, Said, WaitMark
 from shipmill.domain.items import readings
 from shipmill.forge import item_facts
@@ -229,7 +229,7 @@ def test_said_without_its_ids_reads_pairs_alone() -> None:
 PAIRS = {
     "status": (command_marks.STATUS_PAIR, ComposedPairs.of("status")),
     "waits-on": (command_marks.wait_pair(WaitMark(ItemRef(REPO, 12)), REPO), WAIT_PAIRS),
-    "reverted": (command_marks.reverted_pair(RevertMark(12, 20)), REVERT_PAIRS),
+    "reverted": (command_marks.reverted_pair(RevertMark(12, 20)), ComposedPairs.of("reverted")),
 }
 
 

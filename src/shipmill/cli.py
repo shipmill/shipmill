@@ -89,12 +89,6 @@
                   (then --body-file's text), comments the feature verdict holding #N on it, and
                   prints its URL; run again, it finishes what a failed run left; it never files the
                   feature issue
-  revert          back out the merges that turned the default branch red (spec 079): `revert open
-                  <PR>... --run <URL>` checks first ([autonomy] revert propose or act, the App, --run
-                  a failed check of the default head, each pull request merged by the App's bot and in
-                  no tag, no open Repairs: line naming the run, the reverts apply) and writes nothing on
-                  a failure; then pushes revert/<N>-<sha7>, opens its pull request labelled revert,
-                  reopens each issue a reverted pull request closed, and prints the URL and each issue
   downstream      the downstream repositories' tests on a pull request (spec 032): start writes a
                   check per [downstream] repository on the head and dispatches each one's workflow
                   as the App; a fork's pull request waits for a person's workflow_dispatch,
@@ -144,11 +138,9 @@ from shipmill import (
     product,
     refused,
     requires,
-    revert,
     review,
     roles,
     script_commands,
-    spec_open,
     status,
 )
 from shipmill import verify as verifying
@@ -414,7 +406,7 @@ from shipmill.github_budget import (
     write_shim,
 )
 from shipmill.github_budget import SHIMS as BUDGET_SHIMS
-from shipmill.gitrepo import REMOTE, Git
+from shipmill.gitrepo import Git
 from shipmill.hooks import HookTest, run_hook, self_test
 from shipmill.host_pause import HostSeams, host_dir, rate_probe
 from shipmill.init import RunsOn, init, init_caller, init_downstream, init_operate
@@ -453,11 +445,9 @@ from shipmill.launchd import (
     read_job,
     remove,
 )
-from shipmill.leak_push import Push, outgoing
 from shipmill.leaks import (
     LeakRefused,
     Private,
-    Text,
     Visibility,
     account_home,
 )
@@ -1128,21 +1118,6 @@ def _parser() -> argparse.ArgumentParser:
     ):  # also after it: `product check --repo DIR`
         each.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
 
-    p = sub.add_parser("revert", help="back out the merges that turned the default branch red (spec 079)")
-    reverting = p.add_subparsers(dest="revert", required=True)
-    q = reverting.add_parser(
-        "open", help="push revert/<N>-<sha7>, open its pull request, and reopen the issues the reverted merges closed"
-    )
-    q.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
-    q.add_argument("pulls", metavar="PR", type=int, nargs="+", help="a merged pull request's number to revert")
-    q.add_argument("--run", required=True, help="the URL of the failed run on the default branch's head it repairs")
-    q.add_argument(
-        "--session",
-        metavar="UUID|none",
-        help="outside a gate session, the pull request's origin (spec 119): your Claude Code session's id writes "
-        "Shipmill-Origin: steered, none writes hand; required there, refused in a gate session",
-    )
-
     p = sub.add_parser("downstream", help="run the downstream repositories' tests on a pull request (spec 032)")
     acting = p.add_subparsers(dest="downstream", required=True)
     q = acting.add_parser(
@@ -1316,23 +1291,6 @@ def main(
         )
         reach = AppReach(api or UrllibApi(), signer or Openssl(), web or UrllibWeb())
         return _gh(root, passed, reach, env, user_home, gh_runner or run_gh, readers)
-    if args.command == "revert":
-        readers = _GhReaders(
-            merge_reader or _gh_reader,
-            credit_reader or _credit_reader,
-            stdin or sys.stdin,
-            gh_capture or capture_gh,
-            merge_gate or run_gate,
-            private_home,
-            feed,
-            probe,
-            tee,
-            gh_runner or run_routed,
-            gh_writer,
-        )
-        reach = AppReach(api or UrllibApi(), signer or Openssl(), web or UrllibWeb())
-        through = _GhPath(reach, env, user_home, readers)
-        return _revert_open(root, args, through)
     if args.command == "plugin-clean":  # needs no --repo and no config (spec 039)
         where = stdin or sys.stdin
         return plugin_clean.clean(claude or run_command, user_home, args.apply, where.isatty(), print)
@@ -2208,7 +2166,7 @@ def _gh(
     composed_wait: bool = False,
     composed_record: bool = False,
     composed_pairs: ComposedPairs = NO_PAIRS,
-    settles: bool = True,  # a status write settles its row (S-158-23); _through_gh says when not
+    settles: bool = True,  # a status write settles its row (S-158-23)
 ) -> int:
     """Spec 012: gh as the App when the checkout's config sets [agents] app_id; gh's exit code.
     With app_id set any failure to get the token exits 2 and gh never runs (D-14), and so does
@@ -3343,16 +3301,6 @@ class _GhPath:
         return _settle_login(self.environ, self.home, self.reach.signer, self.reach.api)
 
 
-def _through_vet(top: Path, path: _GhPath) -> Vet:
-    """The leak check of a command of shipmill's own whose GitHub calls go through `shipmill gh`
-    (spec 053): the repo's visibility read through it too"""
-
-    def visibility(repo: str) -> Visibility | None:
-        return visibility_of(*_through_gh(top, path, ["api", f"repos/{repo}", "--jq", ".visibility"]))
-
-    return Vet(Private.load(path.readers.private_home), top, visibility, path.environ)
-
-
 type _SettleLogin = Callable[[Path, item_cache.Cache], str | None]
 
 
@@ -3452,156 +3400,9 @@ def _follow(
         return done
 
 
-def _revert_open(root: Path, args: argparse.Namespace, path: _GhPath) -> int:
-    """Spec 079: `revert open`, in the checkout's own repo, its GitHub reads and writes through
-    `shipmill gh`'s path, as the App only; prints the pull request's URL and each reopened issue"""
-    if not root.is_dir():
-        raise ReleaseError(f"--repo {root} is not a folder")
-    git = Git(root)
-    if not git.ok("rev-parse", "--show-toplevel"):
-        raise ReleaseError(
-            f"revert open runs in the repo's checkout, and git can't read {root}: `git -C {root} status`"
-        )
-    top = Path(git.run("rev-parse", "--show-toplevel").strip())
-    repo = _origin_repo(top)
-    if repo is None:
-        raise ReleaseError(
-            f"{top}'s origin isn't a GitHub repo, so revert open has no repo to open the pull request in"
-        )
-    request = revert.Request(
-        tuple(args.pulls), args.run, spec_open.SessionFlag.of(args.session, path.environ)
-    )  # S-119-5
-    hub = _RevertHub(top, repo, path)
-    leaks = _RevertLeaks(top, repo, _through_vet(top, path))
-    opened = revert.open_revert(top, repo, request, hub, hub, lambda: _revert_app(top, path), leaks)
-    sys.stdout.write(opened.text())
-    return 0
-
-
-REVERT_PUSH_FIX = "Take the private term or the secret out of the commits the reverts undo, then revert by hand"
-
-
-def _revert_app(top: Path, path: _GhPath) -> str:
-    """S-079-8: the App's bot login, which every revert write is made as (D-54) and the merges it
-    reverts must be by; without [agents] app_id, or without the App's key, it exits 2 before any
-    GitHub write, whatever [agents] identity says"""
-    identity = gh_identity_of(top)
-    if identity.app_id is None:
-        if identity.identity is WriteAs.NONE:
-            raise owners_choice(Folder(top, top, True).named())
-        raise ReleaseError(
-            f"the App isn't available: {CONFIG_PATH} sets no [agents] app_id, and revert open writes as the App "
-            "alone and reverts only the App's merges (spec 079, D-54); nothing was written"
-        )
-    key = require_key(session_key(identity.app_id, path.environ, path.home))
-    return app_login(path.reach.signer, path.reach.api)(identity.app_id, key)
-
-
-@dataclass(frozen=True, slots=True)
-class _RevertLeaks:
-    """spec 081: revert open's leak check, the body to the checkout's repo and the push to origin"""
-
-    top: Path
-    repo: str
-    vet: Vet
-
-    def body(self, text: str) -> None:
-        self.vet.check("shipmill revert open", [Text("the body", text)], self.repo)
-
-    def push(self, refspec: str) -> None:
-        sent = outgoing(Git(self.top), Push(REMOTE, (refspec,)))
-        self.vet.check("shipmill revert open", sent.texts, sent.repo, REVERT_PUSH_FIX, sent.placed)
-
-
-class _RevertHub:
-    """revert open's GitHub calls, each one `shipmill gh`'s (`_gh`): its reads and its writes as
-    the App, with the agent marker on every body it writes (D-62)"""
-
-    def __init__(self, top: Path, repo: str, path: _GhPath) -> None:
-        self._top = top
-        self._repo = repo
-        self._path = path
-
-    def _write(self, gh_args: list[str], what: str) -> str:
-        code, out = _through_gh(self._top, self._path, gh_args)
-        if code != 0:
-            raise ReleaseError(f"{what} exited {code}")
-        return out
-
-    def text(self, args: list[str]) -> str:
-        filled = [arg.replace("{owner}/{repo}", self._repo) for arg in args]
-        code, out = _through_gh(self._top, self._path, ["api", *filled])
-        if code != 0:
-            raise ReleaseError(f"gh api {' '.join(filled)[:200]} exited {code}")
-        return out
-
-    def create_label(self, name: str, color: str, description: str) -> None:
-        args = ["label", "create", name, "-R", self._repo, "--color", color, "--description", description]
-        self._write(args, f"gh label create {name}")
-
-    def open_pull(self, title: str, body: str, head: str, base: str, label: str) -> str:
-        args = ["pr", "create", "-R", self._repo, "--head", head, "--base", base, "--title", title, "--body", body]
-        lines = [line.strip() for line in self._write([*args, "--label", label], "gh pr create").splitlines()]
-        found = [line for line in lines if line]
-        if not found:
-            raise ReleaseError("gh pr create printed no pull request URL")
-        return found[-1]
-
-    def comment(self, number: int, body: str) -> None:
-        argv = ["issue", "comment", str(number), "-R", self._repo, "--body", body]
-        code, out = _through_gh(self._top, self._path, argv, composed_pairs=REVERT_PAIRS)  # its reverted pair
-        if code != 0:
-            raise ReleaseError(f"gh issue comment {number} exited {code}")
-
-    def reopen(self, number: int) -> None:
-        self._write(["issue", "reopen", str(number), "-R", self._repo], f"gh issue reopen {number}")
-
-
 # S-160-3 (D2): the kinds no session writes that each operation's own route composes, which
 # WRITER_BY_OPERATION passes on that route alone; the status comment's is `--status`'s own
-REVERT_PAIRS = ComposedPairs.of("reverted")
 WAIT_PAIRS = ComposedPairs.of("waits-on")
-
-
-def _through_gh(
-    top: Path,
-    path: _GhPath,
-    gh_args: list[str],
-    *,
-    composed_wait: bool = False,
-    composed_record: bool = False,
-    composed_pairs: ComposedPairs = NO_PAIRS,
-    settles: bool = False,
-) -> tuple[int, str]:
-    """gh's exit code and output for gh_args, run as `shipmill gh` runs them (`_gh`), its output
-    read through the capture. composed_wait: gh_args post the hold `shipmill wait` composed (S-147-10). composed_record:
-    gh_args write the question, decided comment, or verdict an operation of spec 150 composed
-    (S-150-12). composed_pairs: the kinds no session writes whose pairs gh_args write as the
-    operation composed them (S-160-3). settles: the route settles its item's row itself, as a
-    hand-run `shipmill gh` does; an operation leaves it to its own settle, which names the write's
-    change (spec 158 section 11)"""
-    said: list[str] = []
-    capture = path.readers.current
-
-    def runner(argv: Sequence[str], env: Mapping[str, str]) -> int:
-        code, out = capture(argv, env)
-        said.append(out)
-        return code
-
-    code = _gh(
-        top,
-        gh_args,
-        path.reach,
-        path.environ,
-        path.home,
-        runner,
-        path.readers,
-        composed_wait=composed_wait,
-        composed_record=composed_record,
-        composed_pairs=composed_pairs,
-        settles=settles,
-    )
-    return code, "".join(said)
 
 
 def _login_or_none(root: Path) -> str | None:
