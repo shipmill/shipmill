@@ -12,8 +12,8 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_cache, item_marks, merge_gate, model
-from shipmill.commands.script_pr__gate import PULL_FACT_KEYS, record_pull
+from shipmill import item_cache, item_marks, model, script_commands
+from shipmill.commands.script_pr__gate import PULL_FACT_KEYS, Asked, record_pull
 from shipmill.forge import item_facts
 from shipmill.forge.gate_threads import pull_field
 from shipmill.item_cache import Cache, NoReads
@@ -161,9 +161,9 @@ def test_item_cache_the_triage_read_extracts_an_issues_facts(tmp_path: Path) -> 
 
 def test_s158_8_the_tick_passes_no_cache_to_the_triage_read_and_pr_gate(tmp_path: Path) -> None:
     assert not watch.triage_asked(watch.watch(tmp_path)).keep_facts
-    ticked = merge_gate.gates_command([3, 4], "acme/widget", tmp_path, None, cache=False)
+    ticked = script_commands.gates_command([3, 4], "acme/widget", tmp_path, None, cache=False)
     assert "--no-cache" in ticked
-    assert "--no-cache" not in merge_gate.gate_command(3, "acme/widget", tmp_path, "shipmill-acme[bot]")
+    assert Asked(prs=(3,), repo="acme/widget", bot_login="shipmill-acme[bot]").cache  # as the merge asks it
 
 
 def test_s158_8_pr_gate_takes_no_cache(capsys: pytest.CaptureFixture[str]) -> None:

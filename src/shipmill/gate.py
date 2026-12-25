@@ -4425,7 +4425,7 @@ def pr_gate_verdicts(
     tick's read environment; an exit of 2 leaves every verdict unread, and one it printed none
     for is left out, the error its first line"""
 
-    from shipmill import merge_gate  # here: it imports modules that import this one
+    from shipmill import script_commands as merge_gate  # here: it imports modules that import this one
 
     ran = merge_gate.run_gate if run is None else run
 

@@ -1,7 +1,7 @@
 """Spec 166, F-9: forge's reading of gh's and GitHub's text with `re`, the one forge module on
 `RE_ALLOWED`: gh's error text (a transient failure, a client error, a rate limit), the status
 line `gh api --include` prints, the lines shipmill's own budget says, and the words of a gh call
-the budget and the kinds read (an endpoint). Each pattern is lifted as it was
+the budget and the kinds read (an endpoint), and a merge's words. Each pattern is lifted as it was
 from `scripts/gh_call.py`, `github_budget.py`, `gh_kind.py` and `app_gh.py`"""
 
 import re
@@ -48,6 +48,14 @@ def status_named(stderr: str) -> int | None:
     found = HTTP_STATUS.search(stderr)
     return int(found.group(1)) if found else None
 
+
+# -- a merge's words, for `forge.gh_merge`, lifted from app_gh.py (S-030-13, S-030-24) -------------
+
+REPO_NAMED = re.compile(r"(?:github\.com/)?([A-Za-z0-9-]+/[A-Za-z0-9._-]+)", re.IGNORECASE)  # gh's -R value
+PULL_URL = re.compile(r"https?://github\.com/([A-Za-z0-9-]+/[A-Za-z0-9._-]+)/pull/([1-9][0-9]*)(?:[/?#].*)?")
+# GitHub reads the number with leading zeros (pulls/007 is #7), so they don't hide a merge
+MERGE_PATH = re.compile(r"repos/([^/]+)/([^/]+)/pulls/0*([1-9][0-9]*)/merge/?")
+FULL_SHA = re.compile(r"[0-9a-fA-F]{40}")
 
 # -- a text write's words, for `forge.gh_text` ---------------------------------------------------
 

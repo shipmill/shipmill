@@ -29,9 +29,8 @@ from shipmill.gate import (
 from shipmill.gitrepo import Git
 from shipmill.item_list import Blocker, Listing
 from shipmill.item_list import Listed as ListedItem
-from shipmill.merge_gate import gates_command
 from shipmill.model import Kind, Labels, Walk
-from shipmill.script_commands import SCRIPT, child
+from shipmill.script_commands import SCRIPT, child, gates_command
 from shipmill.snapshot import SNAPSHOT
 from shipmill.walk import (
     HANDED,

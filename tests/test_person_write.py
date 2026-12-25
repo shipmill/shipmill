@@ -13,12 +13,13 @@ import pytest
 from shipmill import cli_command
 from shipmill.agent_marker import MARKER, PAIR, carries, closed_with, decided_by, marked, unmarked
 from shipmill.app import Answer
-from shipmill.app_gh import person_args, without_author_email
+from shipmill.app_gh import person_args
 from shipmill.domain.items import item_rules, triage_text
 from shipmill.domain.items.credit import Actor, ThreadComment, answers, issue_deciders
 from shipmill.domain.items.origin import Origin
 from shipmill.errors import ReleaseError
 from shipmill.forge.credit_reads import comment_of, issue_of
+from shipmill.forge.gh_merge import without_author_email
 from shipmill.ops.text_write import filed as filed_body
 from shipmill.state import triage as triage_state
 

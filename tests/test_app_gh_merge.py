@@ -3,15 +3,16 @@
 head SHA (S-030-24). No test reaches the network: the pull request is FakeReads, GitHub MintApi"""
 
 import json
-import subprocess
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
-from shipmill.app_gh import GhCapture, Merge, merge_flags, merge_of, with_body
+from shipmill.app_gh import GhCapture
 from shipmill.cli import main
+from shipmill.commands import script_pr__gate as pr_gate
 from shipmill.config import CONFIG_PATH
 from shipmill.domain.gate.pull_change import FileChange, IssueParent, PullChange, RunAttempt, RunJob, SpecIssue
 from shipmill.domain.items.credit import (
@@ -25,8 +26,12 @@ from shipmill.domain.items.credit import (
     Review,
     ThreadComment,
 )
+from shipmill.domain.items.merge import Merge
 from shipmill.errors import ReleaseError
+from shipmill.forge.gh_merge import merge_flags, merge_of, with_body
 from shipmill.github import MergeMethods
+from shipmill.ops.refusal import Code, Next
+from shipmill.ops.result import Reported
 
 from .conftest import POLICY, Repo, guarded_home
 from .test_agent_marker import HOST_IDENTITY, sent
@@ -173,21 +178,44 @@ def verdict(label: str = "READY", head: str = FULL, number: int = 7) -> str:
 
 @dataclass
 class FakeGate:
-    """pr_gate.py, as `shipmill gh` runs it (spec 055): records each command and its env, and
-    answers with the exit code and output given, or raises when it can't start"""
+    """`script pr-gate`'s read, as `shipmill gh` asks it in its own process (spec 055, S-171-40): records
+    what it is asked and the env, and answers with the verdicts the output a run of it would print gives,
+    under the exit code given; with no verdict and that exit's stderr, it refuses as the read does, and it
+    raises what it is given to raise"""
 
     stdout: str = verdict() + "\n"
     returncode: int = 0
     stderr: str = ""
     raises: OSError | None = None
-    calls: list[tuple[list[str], dict[str, str]]] = field(default_factory=list)
+    calls: list[tuple[pr_gate.Asked, dict[str, str]]] = field(default_factory=list)
 
-    def __call__(self, cmd: Sequence[str], env: Mapping[str, str]) -> subprocess.CompletedProcess[str]:
-        self.calls.append((list(cmd), dict(env)))
+    def __call__(self, asked: pr_gate.Asked, env: Mapping[str, str]) -> pr_gate.PrGate:
+        self.calls.append((asked, dict(env)))
         if self.raises is not None:
             raise self.raises
-        stdout = as_gate_json(self.stdout, self.returncode) if "--json" in cmd else self.stdout
-        return subprocess.CompletedProcess(list(cmd), self.returncode, stdout, self.stderr)
+        try:
+            found = json.loads(as_gate_json(self.stdout, self.returncode))
+        except ValueError:
+            found = {}
+        prs = tuple(pull_verdict(entry) for entry in found.get("prs", ()) if "lines" in entry and entry["lines"])
+        said = [str(r["message"]) for r in found.get("refusals") or () if isinstance(r, dict) and "message" in r]
+        if not prs and (said or self.returncode == 2):  # the refusals its JSON names, else its stderr
+            raise ReleaseError("; ".join(said) or self.stderr.strip().removeprefix("pr_gate: ") or "nothing")
+        return pr_gate.PrGate(pr_gate.NAME, cast(pr_gate.Exit, self.returncode), prs)
+
+
+def pull_verdict(entry: dict[str, Any]) -> pr_gate.PullVerdict:
+    """One pull request of the gate's --json object, as its read gives it: a refusal of a code this shipmill
+    doesn't know is none it can give"""
+    known = {code.value for code in Code}
+    refusals = tuple(
+        Reported(Code(r["code"]), r.get("rule"), r.get("message", ""), r.get("fix"), Next(r.get("next", "you")))
+        for r in entry.get("refusals") or ()
+        if r["code"] in known
+    )
+    state, mergeable, base, head = (str(entry.get(key) or "") for key in ("state", "mergeable", "base", "head"))
+    number, word, code = entry["number"], entry["verdict"], entry.get("exit", 0)
+    return pr_gate.PullVerdict(number, word, code, state, mergeable, base, head, refusals, tuple(entry["lines"]))
 
 
 def as_gate_json(stdout: str, returncode: int) -> str:

@@ -26,7 +26,7 @@ from typing import Any
 import pytest
 
 from shipmill.agent_marker import MARKER, PAIR, carries
-from shipmill.app_gh import named_repo, product_refusal
+from shipmill.app_gh import product_refusal
 from shipmill.app_login import UrllibWeb
 from shipmill.cli import main
 from shipmill.commands import state_upstream
@@ -34,6 +34,7 @@ from shipmill.domain.items.link import LinkKind
 from shipmill.domain.items.origin import Origin
 from shipmill.forge import upstream_reads
 from shipmill.forge.chain_reads import items_query
+from shipmill.forge.gh_merge import named_repo
 from shipmill.forge.item_hub import VIEWER
 from shipmill.forge.writer import AppReach
 from shipmill.ops.text_write import filed as filed_body

@@ -19,9 +19,9 @@ import pytest
 from shipmill import question_family
 from shipmill.agent_marker import PAIR, marked
 from shipmill.app import CACHE, cache_outside, load_token
-from shipmill.app_gh import named_repo
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
+from shipmill.forge.gh_merge import named_repo
 from shipmill.gate import state_dir
 from shipmill.gitrepo import Git
 from shipmill.operations import Code, Refused

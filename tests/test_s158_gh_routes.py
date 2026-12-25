@@ -51,13 +51,13 @@ class RouteGh(settle.Gh):
         return super().__call__(argv, env)
 
 
-def warm(root: Path, labels: Sequence[str] = ("focus",)) -> Path:
-    """The checkout's cache holding rows of 7 (labelled labels in the listing) and 8 that no App
-    login extracted, as the host's settle opens it, and the repo's listing of both just kept"""
+def warm(root: Path, labels: Sequence[str] = ("focus",), login: str | None = None) -> Path:
+    """The checkout's cache holding rows of 7 (labelled labels in the listing) and 8 that login
+    extracted (None: no App's, as the host's settle opens it), and the repo's listing of both just kept"""
     folder = item_cache.state_folder(root)
     assert folder is not None
     reads = settle_reads(labels)
-    cache = item_cache.Cache(folder, reads, lambda: READ_AT)
+    cache = item_cache.Cache(folder, reads, lambda: READ_AT, login=lambda: login)
     try:
         cache.refresh(REPO)
         for ref, labels in ((SEVEN, ("focus",)), (EIGHT, ())):
@@ -88,16 +88,16 @@ def settle_reads(labels: Sequence[str]) -> item_cache.Reads:
     return reads
 
 
-def rows(folder: Path) -> dict[ItemRef, ItemFacts]:
-    cache = item_cache.Cache(folder, item_cache.NoReads())
+def rows(folder: Path, login: str | None = None) -> dict[ItemRef, ItemFacts]:
+    cache = item_cache.Cache(folder, item_cache.NoReads(), login=lambda: login)
     try:
         return {ref: known.facts for ref in (SEVEN, EIGHT) if (known := cache.known(ref)) is not None}
     finally:
         cache.close()
 
 
-def kept(folder: Path) -> item_list.Listing | None:
-    cache = item_cache.Cache(folder, item_cache.NoReads())
+def kept(folder: Path, login: str | None = None) -> item_list.Listing | None:
+    cache = item_cache.Cache(folder, item_cache.NoReads(), login=lambda: login)
     try:
         found = cache.kept_listing(REPO)
     finally:

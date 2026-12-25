@@ -15,7 +15,6 @@ from types import ModuleType
 import pytest
 
 from shipmill import script_commands
-from shipmill.merge_gate import gate_command
 
 from . import source_tree
 
@@ -122,9 +121,9 @@ def test_s148_9_the_script_run_as_a_program_calls_the_modules_main(stem: str) ->
 
 
 def test_s148_9_the_merge_gates_process_runs_the_package_module(tmp_path: Path) -> None:
-    """`shipmill gh pr merge` still runs the gate as its own process, with the App's env: its
-    command, which a folder named shipmill in the checkout it runs in can't shadow"""
-    cmd = gate_command(7, "o/r", tmp_path, "app[bot]")
+    """The gate's tick still runs the merge gate as its own process (`shipmill gh pr merge` asks it in its
+    own since S-171-40): its command, which a folder named shipmill in the checkout it runs in can't shadow"""
+    cmd = script_commands.gates_command([7], "o/r", tmp_path, "app[bot]")
     (tmp_path / "shipmill").mkdir()
     (tmp_path / "shipmill" / "__init__.py").write_text("raise SystemExit('shadowed')\n", encoding="utf-8")
     ran = subprocess.run([*cmd[: cmd.index("7")], "--help"], capture_output=True, text=True, cwd=tmp_path)

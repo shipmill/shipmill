@@ -31,10 +31,13 @@ def gh_run(cmd: list[str], env: dict[str, str] | None = None) -> subprocess.Comp
 
 
 def tool_run(cmd: list[str]) -> subprocess.CompletedProcess[str]:
-    """A `uvx shipmill` call, by main's execute when given; FileNotFoundError when uvx isn't found"""
+    """A `uvx shipmill` call, by main's execute when given, else with the environment a read in this process
+    places (`gh_call.environment`: the App's, for the merge's in-process read, S-171-40); FileNotFoundError
+    when uvx isn't found"""
     execute = EXECUTE.get()
     if execute is None:
-        return subprocess.run(cmd, capture_output=True, text=True)
+        placed = gh_call.placed(None)
+        return subprocess.run(cmd, capture_output=True, text=True, env=None if placed is None else dict(placed))
     return execute(cmd, None)
 
 
