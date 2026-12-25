@@ -147,7 +147,8 @@ def claim(
             return _ended(item, Outcome.CLAIMED, wanted, take)
         stands = _standing(hub, wanted.number, now)
     except ShipmillError as error:  # a rerun with another holder would read this run's own claim as someone's
-        again = f"run `{cli_command()} claim {item.number} --holder {shlex.quote(str(holder))}` again"
+        build = "" if start is None else " --build"  # the rerun reads the start again
+        again = f"run `{cli_command()} claim {item.number}{build} --holder {shlex.quote(str(holder))}` again"
         raise ShipmillError(str(error), error.fix or again) from error
     own = stands is not None and stands.holder == holder  # the holder's other renewal won
     return _ended(item, Outcome.CLAIMED if own else Outcome.HELD, stands, take)

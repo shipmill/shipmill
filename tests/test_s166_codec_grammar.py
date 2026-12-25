@@ -11,7 +11,6 @@ import pytest
 
 from shipmill import (
     claim_lease,
-    claims,
     config_marks,
     deprecations_report,
     marker_text,
@@ -152,10 +151,9 @@ def test_s166_11_config_marks_kinds_are_domains() -> None:
 
 def test_s166_11_the_claim_messages_grammar_is_domains() -> None:
     """S-166-11 (C-8): the claim message's grammar and the claim's types are `domain.gate.claim`'s;
-    `claim_lease` and `claims` import them back, and a message reads as before"""
+    `claim_lease` imports them back, and a message reads as before"""
     for name in ("Claim", "ClaimNumber", "Holder", "Until", "PREFIX", "CLAIM_MINUTES", "MINUTES_MIN", "MINUTES_MAX"):
         assert getattr(claim_lease, name) is getattr(claim, name), name
-        assert getattr(claims, name) is getattr(claim, name), name
     assert "_MESSAGE" in vars(claim) and "_MESSAGE" not in vars(claim_lease)
     message = "shipmill claim #3268\nholder: gate 8d92\nuntil: 2026-12-21T02:27Z"
     found = claim.Claim.parse(message)

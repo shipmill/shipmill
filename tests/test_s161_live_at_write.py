@@ -168,6 +168,15 @@ def test_s161_38_the_holders_own_claim_holds_nothing_and_anothers_holds_it(check
     assert any(line.startswith(held) for line in claimed_lines(found))
 
 
+def test_a_failed_claim_to_build_is_run_again_with_build(checkout: Path, lone: Forge) -> None:
+    """Without it the rerun would claim the issue with its start unread"""
+    claims = Claims(checkout, lone)
+    claims.replay.state["fail"]["0"] = {"stderr": "gh: Forbidden (HTTP 403)", "landed": False}
+    with pytest.raises(ShipmillError, match="HTTP 403") as failed:
+        claims.build()
+    assert failed.value.fix is not None and failed.value.fix.endswith(f"claim {ISSUE} --build --holder {MINE}` again")
+
+
 # proves: S-161-38
 def test_s161_38_claim_without_build_makes_no_start_read(checkout: Path, lone: Forge) -> None:
     found = Claims(checkout, lone).run(str(ISSUE))
