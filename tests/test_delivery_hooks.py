@@ -475,11 +475,19 @@ GH_WRITES = (
     + ["gh cs delete", "gh ssh-key add k.pub", "gh ssh-key delete 7", "gh gpg-key add k.asc", "gh gpg-key delete 7"]
     + [f"gh issue artifact {sub} 7" for sub in ("create", "delete", "edit")]
     + ["gh issue -R o/r artifact create 7", "gh repo autolink create K- u", "gh repo autolink delete 7"]
+    + ["gh issue artifact new 7", "gh repo autolink new K- u"]
+    + ["gh event subscription create", "gh event subscription delete 7"]
+    + [f"gh codespace ports {flag} x visibility 80:org" for flag in ("-c", "--codespace", "-q", "--json", "-t")]
+    + ["gh codespace ports --codespace=x visibility 80:org", "gh codespace -c x delete"]
+    + ["gh issue -b hi comment 7", "gh issue --body hi -R o/r comment 7", "gh -R o/r pr merge 7"]
+    + ["gh repo sync -- o/r", "gh repo -s a/b sync o/r"]
     + ["gh repo deploy-key add k.pub", "gh repo deploy-key delete 7"]
     + [
         "gh api -iXPUT repos/o/r/pulls/7/merge",
         "gh api -iX PATCH repos/o/r/issues/7",
         "gh api --include -XPATCH repos/o/r/issues/7",
+        "gh -X PATCH api repos/o/r/issues/7",
+        "gh -f name=bug api repos/o/r/labels",
         "gh api -iX=DELETE repos/o/r/issues/7/labels/bug",
         "gh api repos/o/r/labels -if name=bug",
         "gh api repos/o/r/labels -iFname=bug",
@@ -542,6 +550,14 @@ GH_READS = (
     "gh repo deploy-key list",
     "gh issue artifact list 7",
     "gh codespace ports",
+    "gh codespace ports -c visibility",
+    "gh codespace ports -c x forward 80:80",
+    "gh event subscription list",
+    "gh event listen",
+    "gh issue artifact download 7",
+    "gh issue -s create list",
+    "gh -X GET api repos/o/r/issues -f state=open",
+    "gh repo sync --",
     "gh project item-list 7",
     "gh pr checkout 7",
     "gh cache list",
@@ -560,6 +576,27 @@ def test_s026_3_gh_write_refused_with_app_id(box: Sandbox, command: str) -> None
         assert instead == [*SHIPMILL, "gh", *gh_args(command)]
 
 
+# gh's subcommands with their own (2.108, `gh help reference`), and which of those write
+DEEPER = {
+    ("codespace", "ports"): {"visibility"},
+    ("event", "subscription"): {"create", "delete"},
+    ("issue", "artifact"): {"create", "new", "delete", "edit"},
+    ("repo", "autolink"): {"create", "new", "delete"},
+    ("repo", "deploy-key"): {"add", "delete"},
+    ("repo", "gitignore"): set(),
+    ("repo", "license"): set(),
+}
+
+
+def test_3593_a_subcommands_own_writes_are_listed() -> None:
+    assert {key: subs for key, subs in DEEPER.items() if subs} == DELIVERY.GH_NESTED_WRITES
+
+
+def test_3593_a_merge_past_a_flags_value_keeps_the_merge_rules(box: Sandbox) -> None:
+    for command in ("gh pr -t x merge 7 --rebase", "uvx --from x shipmill gh --as-host pr merge 7 --rebase"):
+        assert "--squash" in refused(bash(command, box.app), "rebase-merge", "D-96")
+
+
 def test_3593_every_command_gh_has_is_a_write_or_no_write_of_github() -> None:
     """A command shipmill knows (`gh_landing`, from gh's own reference) is a read (`HOST_READS`), listed as a
     write, or here: it writes this machine alone, or its own subcommands tell"""
@@ -572,7 +609,7 @@ def test_3593_every_command_gh_has_is_a_write_or_no_write_of_github() -> None:
         "codespace": "code cp jupyter list ls logs ports ssh view",
         "config": "clear-cache ls set",
         "discussion": "list ls view",
-        "event": "listen subscription",
+        "event": "listen subscription",  # listen may subscribe, but it is there to read events
         "extension": "browse create install ls remove search upgrade",
         "gist": "clone ls",
         "gpg-key": "list ls",
@@ -595,6 +632,8 @@ def test_3593_every_command_gh_has_is_a_write_or_no_write_of_github() -> None:
         reads = HOST_READS.get(group, frozenset())
         if reads is None:
             continue
+        nested = {sub for of, sub in DELIVERY.GH_NESTED_WRITES if of == group}
+        assert nested == {sub for sub in named.split() if DEEPER.get((group, sub))}, group
         left = set(named.split()) - reads - DELIVERY.GH_WRITES.get(group, frozenset())
         assert left == set(others.get(group, "").split()), group
 

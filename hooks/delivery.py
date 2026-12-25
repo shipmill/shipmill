@@ -87,7 +87,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
-from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TextIO
@@ -649,15 +649,20 @@ def gh_call(cmd: Simple) -> GhCall | None:
 GH_VALUE_OPTIONS = frozenset({"-R", "--repo"})
 
 
-def _gh_words(args: Sequence[str], values: Collection[str] = GH_VALUE_OPTIONS) -> list[str]:
-    """gh's arguments that are neither a flag nor the value of one of values"""
+GH_SWITCHES = frozenset({"--as-host"})  # the one flag of shipmill gh's own that takes no value
+
+
+def _gh_words(args: Sequence[str]) -> list[str]:
+    """The words gh finds its command by, the group first: as gh does, a flag written alone (-c,
+    --codespace) takes the word after it as its value, and one with `=` or bundled takes none"""
     found: list[str] = []
     i = 0
-    while i < len(args):
-        if args[i] in values:
+    while i < len(args) and args[i] != "--":
+        word = args[i]
+        if not word.startswith("-"):
+            found.append(word)
+        elif "=" not in word and word not in GH_SWITCHES and (word.startswith("--") or len(word) == 2):
             i += 1
-        elif not args[i].startswith("-"):
-            found.append(args[i])
         i += 1
     return found
 
@@ -666,6 +671,18 @@ def gh_command(args: Sequence[str]) -> tuple[str, str]:
     """The command group and subcommand, such as ("pr", "merge"); "" when absent"""
     found = [*_gh_words(args)[:2], "", ""]
     return found[0], found[1]
+
+
+def _syncs_a_repo(args: Sequence[str]) -> bool:
+    """Whether `gh repo sync` names a repo; with none it moves the checkout's own branch"""
+    words = list(args[args.index("sync") + 1 :])
+    while words:
+        word = words.pop(0)
+        if not word.startswith("-") or word == "--":
+            return bool(word != "--" or words)
+        if word in SYNC_VALUE_OPTIONS:
+            del words[:1]
+    return False
 
 
 # gh's own commands that write to GitHub, by group (2.108). One not listed passes (D-54): the hook
@@ -700,8 +717,9 @@ GH_WRITES: Mapping[str, frozenset[str]] = {
     "gpg-key": frozenset({"add", "delete"}),
 }
 GH_NESTED_WRITES: Mapping[tuple[str, str], frozenset[str]] = {  # a subcommand with its own
-    ("issue", "artifact"): frozenset({"create", "delete", "edit"}),
-    ("repo", "autolink"): frozenset({"create", "delete"}),
+    ("event", "subscription"): frozenset({"create", "delete"}),
+    ("issue", "artifact"): frozenset({"create", "new", "delete", "edit"}),
+    ("repo", "autolink"): frozenset({"create", "new", "delete"}),
     ("repo", "deploy-key"): frozenset({"add", "delete"}),
     ("codespace", "ports"): frozenset({"visibility"}),
 }
@@ -762,8 +780,9 @@ class ApiCall:
 def _api_flags(args: Sequence[str]) -> Iterator[tuple[str, str, int]]:
     """`gh api`'s flags as gh reads them, each with its value and the index of the word holding the
     value, and each positional argument under the name "". A value flag takes the next word, or
-    its own word's rest: after `=`, or after its letter, last of any bundled with it"""
-    i = 1
+    its own word's rest: after `=`, or after its letter, last of any bundled with it. The word
+    api itself is left out, wherever it stands"""
+    i, named = 0, False
     while i < len(args):
         word = args[i]
         i += 1
@@ -771,7 +790,9 @@ def _api_flags(args: Sequence[str]) -> Iterator[tuple[str, str, int]]:
             yield from (("", rest, k) for k, rest in enumerate(args[i:], start=i))
             return
         if not word.startswith("-") or word == "-":
-            yield "", word, i - 1
+            if named or word != "api":
+                yield "", word, i - 1
+            named = named or word == "api"
             continue
         if word.startswith("--"):
             name, attached, value = word.partition("=")
@@ -829,8 +850,8 @@ def is_gh_write(args: Sequence[str]) -> bool:
     if group == "api":
         return _api_write(args)
     group = GH_GROUP_NAMES.get(group, group)
-    if (group, sub) == ("repo", "sync"):  # with no repo named it moves the checkout's own branch
-        return len(_gh_words(args, GH_VALUE_OPTIONS | SYNC_VALUE_OPTIONS)) > 2
+    if (group, sub) == ("repo", "sync"):
+        return _syncs_a_repo(args)
     nested = GH_NESTED_WRITES.get((group, sub))
     if nested is not None:
         return any(word in nested for word in _gh_words(args)[2:3])
