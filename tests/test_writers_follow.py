@@ -20,7 +20,9 @@ from shipmill.domain.reference import ItemRef
 from shipmill.forge.writer import Writer
 from shipmill.github import GhCli
 
+from . import revert_world as red_repo
 from . import test_relay_commands as relays
+from . import test_revert as revert
 from . import test_s171_project_check as check
 from . import test_spec_adopt as adopt
 from . import test_spec_open as spec
@@ -111,6 +113,11 @@ def spec_adopted(tmp_path: Path) -> Run:
     return adopt.pull_world(tmp_path), ("spec", "adopt", str(adopt.PULL)), ItemRef(REPO, adopt.PULL)
 
 
+def reverted(tmp_path: Path) -> Run:
+    red = revert.Red(tmp_path)
+    return red.world, ("revert", "open", "12", "--run", red_repo.RUN), ItemRef(red_repo.REPO, 7)  # an issue it reopens
+
+
 RUNS: dict[str, Callable[[Path], Run]] = {
     **{name.replace("-", "__").replace(" ", "_"): relayed(name) for name in relays.RELAYS},
     **{name: recorded(name) for name in ("decision_ask", "decision_decide", "link", "progress", "triage_verdict")},
@@ -121,6 +128,7 @@ RUNS: dict[str, Callable[[Path], Run]] = {
     "pr_open": recorded("pr_open", number=1),  # the pull request it opens
     "project_check": checked,
     "readings_record": recorded("readings_record", number=2496),
+    "revert_open": reverted,
     "review_record": recorded("review_record", number=3548),
     "script_chains_link": recorded("link", "script", "chains", "link"),
     "script_chains_unlink": recorded("unlink", "script", "chains", "unlink"),

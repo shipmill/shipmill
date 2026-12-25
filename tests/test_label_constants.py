@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import github, revert
+from shipmill import github
 from shipmill.label_registry import REGISTRY, Prefix, description, look
 
 from . import source_tree
@@ -181,12 +181,7 @@ def test_moves_create_their_labels_as_before() -> None:
 
 
 def test_revert_creates_its_label_as_before() -> None:
-    assert (revert.LABEL, revert.LABEL_COLOR, revert.LABEL_DESCRIPTION) == (
-        "revert",
-        "b60205",
-        "Backs out merges that turned the default branch red (spec 079)",
-    )
-    assert look("revert") == (revert.LABEL_COLOR, revert.LABEL_DESCRIPTION)
+    assert look("revert") == ("b60205", "Backs out merges that turned the default branch red (spec 079)")
 
 
 def test_a_name_no_record_covers_has_no_description() -> None:

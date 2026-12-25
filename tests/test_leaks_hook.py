@@ -12,8 +12,8 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import leak_push
 from shipmill.domain.leaks import LISTED, WARNED
+from shipmill.forge import push
 from shipmill.gitrepo import Git
 from shipmill.leaks import Destination, refusal
 
@@ -180,7 +180,7 @@ def test_a_push_of_a_branch_the_same_command_creates_claims_no_leak(tmp_path: Pa
     assert "rewrite" not in lines[2]
     assert "doesn't exist" in lines[2] and "before any part of it runs" in lines[2]
     assert lines[2].endswith("then run: git push -u origin new")
-    assert any("`new`" in line and leak_push.MISSING_REF in line for line in lines[3:])
+    assert any("`new`" in line and push.MISSING_REF in line for line in lines[3:])
 
 
 def test_a_push_of_an_existing_ref_with_a_finding_still_says_to_rewrite_it(tmp_path: Path) -> None:
@@ -273,7 +273,7 @@ def test_s169_36_the_warnings_of_the_commands_json_are_passed_on(box: Sandbox) -
 def test_the_hooks_phrases_are_the_clis() -> None:
     """The hook tells findings from a ref that doesn't exist yet by the phrases the CLI writes;
     both ship in the same pinned release"""
-    assert DELIVERY.LEAKS_MISSING_REF == leak_push.MISSING_REF
+    assert DELIVERY.LEAKS_MISSING_REF == push.MISSING_REF
     found = str(refusal("shipmill leaks push", Destination(None, None), []))
     assert found.startswith(DELIVERY.LEAKS_FOUND)
     assert (DELIVERY.LEAKS_LISTED, DELIVERY.LEAKS_WARNED) == (LISTED, WARNED)

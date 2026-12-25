@@ -30,6 +30,7 @@ PULL = re.compile(r"repos/([^/]+/[^/]+)/pulls/(\d+)")
 ITEM = re.compile(r"repos/([^/]+/[^/]+)/(?:issues|pulls)/(\d+)")
 CALL = re.compile(r"\n[^\n]*\n<!-- shipmill:call [^\n]*-->\s*\Z")
 NEW_ID = 9_000_000_000
+REPO_LABELS = re.compile(r"repos/([^/]+/[^/]+)/labels(?:\?.*)?")
 _NONE: dict[str, Any] = {"issue": {}}
 LABELS = re.compile(r"repos/([^/]+/[^/]+)/issues/(\d+)/labels(?:/([^/]+))?")
 REPO = re.compile(r"repos/([^/]+/[^/]+)")
@@ -124,6 +125,9 @@ class Replay:
             route = f"repos/{words[4]}/issues/{words[2]}/comments"
             said = json.dumps({"body": words[6]})
             return self._api(["api", "-X", "POST", route, "--input", "-", "--jq", ".html_url"], said)
+        if words[:2] == ["issue", "reopen"] and words[3:] == ["-R", self.state["repo"]]:
+            route = f"repos/{self.state['repo']}/issues/{words[2]}"
+            return self._api(["api", "-X", "PATCH", route, "-f", "state=open"], None)
         if words[:2] in (["issue", "create"], ["issue", "comment"]) or (
             words[:2] == ["issue", "edit"] and _filed(words)
         ):
@@ -174,7 +178,7 @@ class Replay:
         if route == "graphql" and "lastEditedAt" in str(fields.get("query")):
             edited = (self._item(str(fields["number"])) or {}).get("edited")
             return 0, _jq({"data": {"repository": {"issue": {"lastEditedAt": edited}}}}, jq), ""
-        if route == f"repos/{self.state['repo']}/labels" and method == "GET":
+        if REPO_LABELS.fullmatch(route) and method == "GET":
             return 0, _jq([{"name": name} for name in self.state["labels"]], jq), ""
         if (found := SUBS.fullmatch(route)) and method == "GET":
             return 0, _jq((self._item(found[1]) or {}).get("subs", []), jq), ""
@@ -219,7 +223,8 @@ class Replay:
                 return self._write(method, route, fields, lambda: held.remove(one), "")
         elif (found := PULLS.fullmatch(route)) and method == "GET":
             wanted = dict(parse_qsl(found[2]))
-            return 0, _jq(self._pulls(wanted["head"].partition(":")[2], wanted["base"]), jq), ""
+            head, state = wanted["head"].partition(":")[2], wanted.get("state", "open")
+            return 0, _jq(self._pulls(head, wanted.get("base"), state), jq), ""
         elif (found := PULL.fullmatch(route)) and "sha" in (self._item(found[2], found[1]) or _NONE)["issue"].get(
             "pull_request", {}
         ):
@@ -233,12 +238,15 @@ class Replay:
             if item is not None and method == "GET":
                 return 0, _jq(item["issue"], jq), ""
             if item is not None and method == "PATCH":
-                after = {**item["issue"], **fields, "closed_at": NOW, "closed_by": {"login": self.state["viewer"]}}
+                ended: dict[str, Any] = {"closed_at": NOW, "closed_by": {"login": self.state["viewer"]}}
+                if fields.get("state") == "open":
+                    ended = {"closed_at": None}
+                after = {**item["issue"], **fields, **ended}
                 return self._write(method, route, fields, lambda: item["issue"].update(after), _jq(after, jq))
         elif route.startswith(f"repos/{self.state['repo']}/issues?state=open&") and method == "GET":
             whose = unquote(route.partition("&creator=")[2])
             every = [item["issue"] for key, item in self.state["items"].items() if key.isdigit()]
-            return 0, _jq([i for i in every if i["state"] == "open" and i["user"]["login"] == whose], jq), ""
+            return 0, _jq([i for i in every if i["state"] == "open" and whose in ("", i["user"]["login"])], jq), ""
         elif route == f"repos/{self.state['repo']}/issues" and method == "POST":
             number = max((int(key) for key in self.state["items"] if key.isdigit()), default=0) + 1
             filed = self._issue(number, fields)
@@ -448,10 +456,11 @@ class Replay:
 
         return self._write("EDIT", f"{words[0]} {words[2]}", flags, land, "")
 
-    def _pulls(self, head: str, base: str) -> list[dict[str, Any]]:
-        """The open pull requests of a head and a base, as the pulls route gives them"""
+    def _pulls(self, head: str, base: str | None, state: str = "open") -> list[dict[str, Any]]:
+        """The pull requests of a head and a base, any base when None, as the pulls route gives them"""
         every = [item["issue"] for item in self.state["items"].values() if "pull_request" in item["issue"]]
-        return [p for p in every if p["state"] == "open" and p["pull_request"] == {"head": head, "base": base}]
+        ends = [(p, p["pull_request"]) for p in every if p["state"] == state]
+        return [p for p, at in ends if at.get("head") == head and base in (None, at.get("base"))]
 
     def _pull(self, words: list[str], stdin: str | None) -> tuple[int, str, str]:
         """`gh pr create`, its body in the call, in a file or on stdin; the write is kept as what it opens"""

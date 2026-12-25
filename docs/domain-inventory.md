@@ -58,7 +58,7 @@ The reference to an item:
 | Declaration | Carries | Written by | Read by |
 |---|---|---|---|
 | `model.ItemRef` | the one reference (spec 153): `repo`, `number`, refused outside `owner/name` and below 1; equality, hash and order by `key`, the repo `casefold()`ed; `parse(text, home)` | `chains`, `cli`, `doctor`, `gate`, `item_links`, `item_status`, `link`, `milestones`, `ops/pool_take`, `status`, `walk` | the same |
-| `model.Kind` | the one item kind (spec 153): `issue`, `pull`, and `goal` for a goal of the direction (S-161-27) | `app_gh`, `chains`, `github`, `item_list`, `item_status`, `spec_open`, `wait` | the same, and `classify` |
+| `model.Kind` | the one item kind (spec 153): `issue`, `pull`, and `goal` for a goal of the direction (S-161-27) | `app_gh`, `chains`, `github`, `item_list`, `item_status`, `wait` | the same, and `classify` |
 | `str` `owner/repo#N` | the same, as text | `triage_line.Issue.note`, `domain/gate/start_record.Hold.on`, `ops.wait.Wait.on` | their own modules |
 | `str` brief line or ref | the item a launch was handed, as its brief names it (`NEW #774`), or `#196`, `owner/repo#12` | `gate.Launch.item`, `gate.Running.item`, `gate.LastResult.item`, `history.Launched.item`, `history.TickLine.item`, `history.SessionEnd.item`, `veto.Window.item` | `doctor`, `commands/_history/chart`, `planner` |
 
@@ -144,7 +144,7 @@ Writes to an item:
 | `domain.items.credit.Pull` | `number`, `author`, `title`, `body`, `author_type` | `forge.credit_reads` (through `CreditReads`) | `cli`, `domain.items.origin` |
 | `domain.items.credit.Review` | a review's `user`, `state`, `association`, `agent` | `forge.credit_reads` | `domain.items.credit` |
 | `downstream.Pull` | `number`, `head_sha`, `head_repo`, `repo`, `default_branch` | `downstream` | `downstream` |
-| `revert.Reverted` | `number`, `title`, `body`, merge `sha`, `index` on the first-parent path | `revert` | `revert` |
+| `domain/gate/revert_hub`: `RedHead`, `MergedPull`, `PlacedMerge`, `CompletedIssue` | the red head and its failed checks, a pull request to revert, its merge's place on the first-parent history and whether it is revertable, an issue closed as completed and when | `forge/revert_hub` | `ops.revert_open` |
 | `domain.items.area_history.PullText` | `number`, `title`, `body`, `merged`, `author`, `comments` | `forge.area_reads` | `domain.items.area_history` |
 | `domain.items.area_history.OpenPull` | `number`, `title`, `head`, `created`, `author`, `files` | `forge.area_reads` | `domain.items.area_history` |
 | `ops.review_record.Review` | the pull request `number`, `head`, `verdict`, `writer`, `report`, `findings` | `commands.review_record` | `ops.review_record` |
@@ -277,8 +277,7 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 
 | Declaration | Carries | Written by | Read by |
 |---|---|---|---|
-| `domain.items.origin.SessionId` | the `Shipmill-Session` value: a lowercase UUID, or none (spec 119) | `domain.items.origin`, `ops.pull_rules`, `spec_open` | `ops.pr_open`, `ops.spec_open`, `spec_open` |
-| `spec_open.SessionFlag` | the `--session` given to `revert open`, and in a gate session its `gate: domain.items.origin.SessionId` (S-119-5) | `spec_open` | `cli`, `revert` |
+| `domain.items.origin.SessionId` | the `Shipmill-Session` value: a lowercase UUID, or none (spec 119) | `domain.items.origin`, `ops.pull_rules` | `ops.pr_open`, `ops.spec_open`, `ops.revert_open` |
 | `gate.Session` | `id`, `name`, `status`, `state`, as `claude agents --json` lists it | `gate` | `gate` |
 | `worktrees.LiveSession` | `name`, `cwd`, from the same listing | `worktrees` | `worktrees` |
 | `worktrees.Sessions`, `worktrees.ClaudeSessions` | the listing's Protocol and its reader | `cli` | `cli`, `gate` |
@@ -288,7 +287,7 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 | `gate.Wait`, `gate.Waiting` | a blocked session in `waiting.json`, and what a tick did for it | `gate` | `gate` |
 | `domain/gate/gate_records.SessionEnd` | a line of `sessions.jsonl`: `session`, `item`, `launched`, `ended`, `cost_usd`, `touched` | `history` | `commands/history`, `commands/_history/chart`, `gate` |
 | `domain/gate/gate_records.Launched` | `session`, `item`, `at`, `start` of a launch | `history` | `commands/_history/chart` |
-| `domain.items.origin.OriginLines` | the `session` a pull request's body and its merge name and their `origin` (`gate`, `steered`, `hand`, and for a merge `unknown`) | `domain.items.origin` | `app_gh`, `ops.pr_open`, `ops.spec_open`, `spec_open`, `revert`, `cli` |
+| `domain.items.origin.OriginLines` | the `session` a pull request's body and its merge name and their `origin` (`gate`, `steered`, `hand`, and for a merge `unknown`) | `domain.items.origin` | `app_gh`, `ops.pr_open`, `ops.spec_open`, `ops.revert_open`, `cli` |
 | `str` session id | `gate_files.Hand.session`, `start.Hand.session`, `model.Detail.session`, `history.Wait.session`, `claim_lease.Holder` | their modules | their modules |
 | `domain/gate/review_facts.PullCommit.sessions` | the `Shipmill-Session` trailers, lowercase | `pr_gate.py` | `pr_gate.py` |
 | `domain.measures.weekly.OriginMerge` | `number`, `sha`, `origin`, `session` of a merge: the measures' reading of `domain.items.origin.OriginLines` | `script metrics` | `script metrics` |
@@ -779,7 +778,7 @@ Two kinds of check stay outside an operation by nature:
 - A delivery hook and the command allowlist guard a session's raw tool calls. Once every move
   a session makes has an operation, they guard only that the session uses one
 
-A module that holds one family's model and that family's operations (`product.py`, `revert.py`,
+A module that holds one family's model and that family's operations (`product.py`,
 `review.py`, `chains.py`) keeps the rule: spec 143 keeps an operation in its family's module.
 
 ### Where each lives
@@ -873,7 +872,6 @@ the issue that splits it.
 | `landing` | Adapter | a doctor row: whether the rules refuse land's pushes (spec 054) |
 | `lanes` | Model | the release lanes |
 | `launchd` | Adapter | setup: the host's launchd job for the gate |
-| `leak_push` | Guardrails | `forge.push`'s names for `revert open`: what a push would send, for the leak check (spec 081) |
 | `leaks` | Guardrails | the leak check's names for the old tree; the rules are `domain.leaks` and the one check, run by the two commands and inside every write, `forge.vet` (spec 081) |
 | `lineedit` | Operations | the line edits of `docs/product.md` and `REVIEW.md` (spec 024) |
 | `link` | Operations | `shipmill link` and `unlink`, one operation, `ops/link` (spec 041, S-171-27) |
@@ -899,7 +897,7 @@ the issue that splits it.
 | `refused` | Adapter | the catalogue of refused config keys (D-64) |
 | `release_marks` | Model | the release and intake kinds' markers (spec 160): the one reader of the `propose`, `tag`, `incident`, `project-stopped` and `intake-held` pairs, and their writers' pairs |
 | `requires` | Adapter | the config's oldest shipmill (spec 031) |
-| `revert` | Operations | `revert open`: every check before the first write (spec 079) |
+| `ops.revert_open` | Operations | `revert open`: every check before the first write (spec 079) |
 | `review` | Model | `REVIEW.md`'s rubric, with its edits (spec 024) |
 | `commands.review_history` | Adapter | a report: the history of the files a pull request touches (spec 073) |
 | `ops.review_record` | Operations | records a review of a pull request's head as the App (spec 055) |
@@ -910,7 +908,6 @@ the issue that splits it.
 | `sandbox_grant` | Policy | the sandbox grants a trusted person gave one item (spec 087) |
 | `schedule` | Policy | release windows: when a lane's schedule is due |
 | `snapshot` | Reconciler | what the launching walk read, handed to its session (spec 103) |
-| `spec_open` | Operations | `revert open`'s session flag, until that command moves (spec 171, slice 20) |
 | `stamp` | Operations | writes a release into a checkout |
 | `status` | Mixed: Adapter and Model, #2648 | `shipmill status`'s report, with its own item and pull request records (`status.Issue`, `status.Pull`) |
 | `tick_read` | Adapter | the tick's read-only token (spec 093) |

@@ -356,6 +356,12 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         " with the old tree",
     ),
     (
+        "shipmill.store.revert_tree",
+        "shipmill.gitrepo",
+        ("REMOTE",),
+        "the remote's name, beside `store.pull_branch`'s git on the checkout. Removed by 4.4, the releases",
+    ),
+    (
         "shipmill.commands.marker_render",
         "shipmill.cli_command",
         (),

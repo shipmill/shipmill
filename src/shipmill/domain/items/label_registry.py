@@ -607,8 +607,8 @@ REGISTRY = Registry(
         Label(
             LabelName(REVERT),
             "The pull request shipmill revert opens to back out merges that turned the default branch red.",
-            _writer([C], "revert.py"),
-            ("revert.py",),
+            _writer([C], "ops/revert_open.py"),
+            ("ops/revert_open.py",),
             public=False,
             color=Color("b60205"),
             description=Description("Backs out merges that turned the default branch red (spec 079)"),

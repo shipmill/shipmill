@@ -14,7 +14,7 @@ A body without the agent marker is a person's prose: its `## Check`, `Serves:`, 
 tells the two apart, as `codec.opening` does).
 
 The writers: `scripts/specs.py`'s `task_graph` (builds), `ops.spec_open` (spec_for),
-`revert.py` (repairs), `ops/project_check.py` (check), `pr_open` (part_of, its `--part-of`),
+`ops/revert_open.py` (repairs), `ops/project_check.py` (check), `pr_open` (part_of, its `--part-of`),
 and every other item body a session files with the pair `shipmill marker render item ...` prints
 (the skills' templates: opportunity bodies, check issues, a repair pull request, a pull request
 building part of an issue by hand). `spec_for` is written by `shipmill spec open`, and by

@@ -9,11 +9,10 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import config_marks, item_marks, marker_text, model, revert
+from shipmill import config_marks, item_marks, marker_text, model
 from shipmill.agent_marker import marked
 from shipmill.commands import marker_render
 from shipmill.domain.items import intake_answers, intake_rows, item_rules, item_text, triage_text
-from shipmill.domain.items.origin import Origin
 from shipmill.domain.items.pull_text import repairs_of, spec_refs
 from shipmill.forge import item_facts
 from shipmill.model import Association, Author, CommentRef, GoalRef, ItemRef, Marker, TextFacts
@@ -45,18 +44,6 @@ def test_s160_7_specs_split_opens_each_build_issue_with_its_builds_pair(tmp_path
     assert out.returncode == 0, out.stderr
     visible, line = marker_text.render(Marker.of(item_marks.KIND, REPO, builds="docs/specs/007-dry-run.md"))
     assert f"{visible}\n{line}\nBuilds part of spec S-007, `docs/specs/007-dry-run.md`" in out.stdout
-
-
-def test_s160_7_revert_open_opens_its_body_with_the_repairs_pair() -> None:
-    from shipmill.domain.items.origin import OriginLines, SessionId
-
-    gone = revert.Reverted(5, "t", "", "a" * 40, 0)
-    body = revert._body(
-        [gone], RUN, "ci", "main", "b" * 40, ["src/x.py"], "G-1", OriginLines(SessionId(None), Origin.HAND)
-    )
-    assert read(marked(body)).repairs == RUN
-    assert f"Repairs: {RUN}" in body and "Reverts #5" in body
-    assert repairs_of(marked(body)) == [RUN]
 
 
 def test_s160_7_permission_notice_opens_with_the_check_pair_above_its_marker() -> None:

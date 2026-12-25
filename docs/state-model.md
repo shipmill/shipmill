@@ -48,7 +48,7 @@ shipmill==<plugin version> <command>`, the plugin's release (D-160).
 | W9 | Open question | the `needs-decision` label and a comment carrying `<!-- shipmill:needs-decision to=<login> ... -->` | sessions, by `needs-decision.md`; `ops/moves.py` removes the label | TS (NEEDS_DECISION, DECIDED); `item_list.py`; `walk.py` (tier 4, the questions limit); `pr_gate.py`; `item_status.py`; `app_gh.py` (refuses a merge) | code and script |
 | W10 | Spec gate hold | a W3 hold sentence naming the spec pull request, whose first line is `Spec for #N` | sessions, by `spec-gate.md` | TS (BLOCKED, then UNBLOCKED or SPEC_REFUSED) | script |
 | W11 | Spec veto window | a build issue's first line `Builds part of spec S-NNN`, and a decided marker with `until=` | `specs.py split` | TS `window_hold` (BLOCKED) | script |
-| W12 | Revert hold | `<!-- shipmill:reverted #N by #R -->` | `revert.py` (spec 079) | TS (BLOCKED while the revert is open) | script |
+| W12 | Revert hold | `<!-- shipmill:reverted #N by #R -->` | `ops/revert_open.py` (spec 079) | TS (BLOCKED while the revert is open) | script |
 | W13 | waits-on marker | a comment whose first line is `<!-- shipmill:waits-on owner/repo#N -->` | `shipmill wait` (spec 147), which sessions run by `comments.md` and `landing.md`; `shipmill gh` refuses one by hand (`WAIT_BY_OPERATION`) | `walk.py` (an idle hand's `waits`); `gate.py` (`waited_items`, read in any repo); `item_status.py` | code writes, code reads |
 | W14 | `blocked` label | the label | a person, or a session by triage prose | TS (BLOCKED, "labelled blocked") | script |
 | W15 | Cycle | derived from W1, W4 and W5 | none: `link` refuses to close one (S-041-11) | TS (CYCLE); `script chains show`; `walk.py` (the listing) | script |
@@ -212,7 +212,7 @@ Workflow labels:
 | `postponed` | Triage decided not now and revisits the item after the next stable release. | a session: github-issue-triage | triage_state.py (--postponed-label), chains.py, intake_state.py, item_status.py | always | yes |
 | `project` | A project head the maintainer added (spec 106). | code: ops/project_moves.py | ops/project_moves.py, triage_state.py, intake_state.py | by its writer | no |
 | `release-blocker` (`[gates] blocker_label`) | While an issue carrying it is open, it holds the release lanes the policy names. | a person | the planner, triage_state.py (--hold-label), metrics.py, intake_state.py (skip) | always | yes |
-| `revert` | The pull request shipmill revert opens to back out merges that turned the default branch red. | code: revert.py | revert.py | with [autonomy] revert above observe | no |
+| `revert` | The pull request shipmill revert opens to back out merges that turned the default branch red. | code: ops/revert_open.py | ops/revert_open.py | with [autonomy] revert above observe | no |
 | `roadmap` | A repository's tracking issue for its roadmap, which product intake never reads as feedback. | nothing | intake_state.py (skip) | never | no |
 | `role:` | A step for a role's people, role:maintainer or a role [agents.roles] defines. | code, a session: github-issue-triage, permission_notice.py (role:maintainer) | walk.py, ops/text_write.py, chains.py, triage_state.py, intake_state.py | with [agents] | yes |
 | `rollout:high` (example) | An example of a repository's own label the skills' prose names, a held class for the land window. | a person | the skills' prose, as an example | never | no |
