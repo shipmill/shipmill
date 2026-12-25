@@ -408,6 +408,7 @@ RAW_NODES_BY_MODULE: dict[str, tuple[str, ...]] = {
     "measures.retro_weeks": ("classify",),
     "measures.review_tally": ("report",),
     "measures.thread_answers": (
+        "_turn",
         "answer_at",
         "answered_before",
         "answers_at",
@@ -417,12 +418,11 @@ RAW_NODES_BY_MODULE: dict[str, tuple[str, ...]] = {
         "login_names",
         "newest_answer_at",
         "own_question",
-        "person_answer",
         "readings_of",
         "relay_of",
         "relay_refused",
-        "relayed_answer",
         "trusted",
+        "turns",
     ),
     "measures.weekly": (
         "fix_commit",
