@@ -1,152 +1,21 @@
-"""#3110: #3094's review notes. F-1: `shipmill link` passes chains.py the App's --bot-login (D-62).
-F-2: chains.py link --json prints its failure object on a page cursor that doesn't advance.
+"""#3110: #3094's review notes. F-1 and F-2, on `shipmill link`, are held in `test_s171_link.py`.
 F-3: waits_on stops paging once the newest window holds the bot's waits-on pair. F-4: the pool
 reads a small first page of an issue's comments and pages back only a longer thread"""
 
 from __future__ import annotations
 
-import json
 import re
-import subprocess
 from collections.abc import Mapping
-from pathlib import Path
-from types import ModuleType
 from typing import Any
 
-import pytest
-
-from shipmill import link, walk
+from shipmill import walk
 from shipmill.forge import pool_reads
 from shipmill.model import ItemRef
-from shipmill.state import triage
 
 from . import test_pool as pools
-from . import test_s160_issue_depends as waits
 from . import threads
-from .test_chains import APP_CONFIG
-from .test_chains import ch as ch  # noqa: F401  (the fixture)
-from .test_chains import checkout as config_checkout
-from .test_s160_long_threads import OLDER, LongForge, long_thread, own_comment
+from .test_s160_long_threads import own_comment
 from .test_s160_slim_model import noise, older_answer
-
-# -- F-1: link's chains.py run names the App's bot login
-
-
-def request() -> link.LinkRequest:
-    return link.LinkRequest(False, ItemRef("o/r", 5), ItemRef("o/r", 4), False)
-
-
-def recording(out: str) -> tuple[list[list[str]], link.ChainsRunner]:
-    ran: list[list[str]] = []
-
-    def runner(cmd: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
-        ran.append(cmd)
-        return subprocess.CompletedProcess(cmd, 0, out, "")
-
-    return ran, runner
-
-
-def test_3110_f1_run_link_passes_the_apps_bot_login(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    ran, runner = recording("linked: o/r#5 is blocked by o/r#4\n")
-    asked: list[Path] = []
-
-    def login(root: Path) -> str | None:
-        asked.append(root)
-        return "shipmill-o[bot]"
-
-    assert link.run_link(request(), tmp_path, runner, login=login) == 0
-    assert ran[0][2:] == ["link", "o/r#5", "--blocked-by", "o/r#4", "--bot-login", "shipmill-o[bot]"]
-    assert asked == [tmp_path]
-
-    ran.clear()
-    assert link.run_link(request(), tmp_path, runner, login=lambda root: None) == 0
-    assert ran[0][2:] == ["link", "o/r#5", "--blocked-by", "o/r#4"]  # no App: as before
-    capsys.readouterr()
-
-
-def test_3110_f1_run_json_passes_the_apps_bot_login(tmp_path: Path) -> None:
-    ran, runner = recording(json.dumps({"ok": True, "link": "linked"}) + "\n")
-    assert link.run_json(request(), tmp_path, runner, login=lambda root: "shipmill-o[bot]") == ("linked", None)
-    assert ran[0][2:] == ["link", "o/r#5", "--blocked-by", "o/r#4", "--bot-login", "shipmill-o[bot]", "--json"]
-
-    ran.clear()
-    assert link.run_json(request(), tmp_path, runner, login=lambda root: None) == ("linked", None)
-    assert ran[0][2:] == ["link", "o/r#5", "--blocked-by", "o/r#4", "--json"]
-
-
-def test_3110_f1_the_bot_login_comes_from_the_checkouts_app(tmp_path: Path) -> None:
-    key = tmp_path / "app.pem"
-    key.write_text("key", encoding="utf-8")
-    environ = {"SHIPMILL_APP_KEY": str(key)}
-    asked: list[tuple[int, Path]] = []
-
-    def login(app_id: int, path: Path) -> str:
-        asked.append((app_id, path))
-        return "shipmill-o[bot]"
-
-    with_app = config_checkout(tmp_path / "app", APP_CONFIG)
-    assert link.app_bot_login(with_app, environ, tmp_path, login) == "shipmill-o[bot]"
-    assert asked == [(123, key)]
-
-    # no [agents] app_id: no login read, and none passed
-    without = config_checkout(tmp_path / "none", None)
-    assert link.app_bot_login(without, environ, tmp_path, login) is None
-    # the App's key isn't on this host: no login read, chains.py counts a Bot's records (D-62)
-    assert link.app_bot_login(with_app, {"SHIPMILL_APP_KEY": str(tmp_path / "gone.pem")}, tmp_path, login) is None
-    assert asked == [(123, key)]
-
-
-# -- F-2: chains.py link --json on a cursor that doesn't advance
-
-
-class StuckForge(LongForge):
-    """A forge whose older page names the cursor it was read with again"""
-
-    def __call__(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
-        asked = OLDER.search(query)
-        if asked is None:
-            return super().__call__(query, variables)
-        self.calls.append((query, variables))
-        return older_answer({"pageInfo": {"hasPreviousPage": True, "startCursor": asked[2]}, "nodes": []})
-
-
-@pytest.mark.parametrize("command", ["link", "unlink"])
-def test_3110_f2_a_stuck_cursor_prints_the_failure_object(
-    ch: ModuleType, capsys: pytest.CaptureFixture[str], command: str
-) -> None:
-    forge = StuckForge(ch)
-    long_thread(forge)
-    argv = [command, "o/r#5", "--blocked-by", "o/r#4", "--json", "--bot-login", "shipmill[bot]"]
-    with pytest.raises(SystemExit) as exit_:
-        ch.main(argv, **waits.writers(forge))
-    assert exit_.value.code == 2
-    lines = [line for line in capsys.readouterr().out.splitlines() if line.strip()]
-    found = json.loads(lines[-1])
-    assert found["ok"] is False and found["code"] == "FAILED"
-    assert "o/r#5" in found["message"] and "did not advance" in found["message"]
-    assert forge.writes() == []
-
-
-def test_3110_f2_a_stuck_cursor_in_the_cycle_walk_prints_the_failure_object(
-    ch: ModuleType, capsys: pytest.CaptureFixture[str]
-) -> None:
-    forge = StuckForge(ch)
-    forge.add("o/r#6")
-    forge.add("o/r#7")
-    forge.add("o/r#5")
-    forge.wait("o/r#7", "o/r#5")  # link's cycle walk reads #7's hold #5, whose cursor sticks
-    for n in range(triage.THREAD_WINDOW + 1):
-        forge.said("o/r#5", f"+1 ({n})", login="eve", association="OWNER")
-    argv = ["link", "o/r#6", "--blocked-by", "o/r#7", "--json", "--bot-login", "shipmill[bot]"]
-    with pytest.raises(SystemExit) as exit_:
-        ch.main(argv, **waits.writers(forge))
-    assert exit_.value.code == 2
-    lines = [line for line in capsys.readouterr().out.splitlines() if line.strip()]
-    found = json.loads(lines[-1])
-    assert found["ok"] is False and found["code"] == "FAILED"
-    assert "o/r#5" in found["message"] and "did not advance" in found["message"]
-    assert forge.writes() == []
-
 
 # -- F-3: waits_on reads older comments only when the newest window has no pair
 

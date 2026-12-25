@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Protocol
 
-from shipmill import item_marks, verdicts, wait
+from shipmill import item_marks, verdicts
 from shipmill.app_gh import pull_url
 from shipmill.domain.items.origin import (
     GATE_ENV,
@@ -38,9 +38,11 @@ from shipmill.domain.items.origin import (
     carries_origin,
     with_origin,
 )
+from shipmill.domain.marks.agent_marker import marked
 from shipmill.errors import ReleaseError
 from shipmill.gitrepo import REMOTE, Git
-from shipmill.model import Kind
+from shipmill.model import ItemRef, Kind
+from shipmill.ops.link import hold_text
 from shipmill.scripts import specs as _specs
 
 _PATH = re.compile(r"docs/specs/(\d{3,})-([a-z0-9]+(?:-[a-z0-9]+)*)\.md")
@@ -296,7 +298,7 @@ def open_spec(
     except ReleaseError as exc:
         raise ReleaseError(f"{exc}\nthe pull request {url} is open, but #{issue} carries no verdict") from None
     try:
-        hub.hold(issue, hold(repo, issue, number))
+        hub.hold(issue, hold(repo, number))
     except ReleaseError as exc:
         raise ReleaseError(f"{exc}\n#{issue} carries its verdict, but no hold on {url}") from None
     return url
@@ -340,12 +342,11 @@ def verdict(spec: Spec, spec_path: SpecPath, repo: str, pull: int) -> str:
     )
 
 
-def hold(repo: str, issue: int, pull: int) -> str:
+def hold(repo: str, pull: int) -> str:
     """The hold comment on the feature issue, as `shipmill wait <issue> --on <repo>#<pull>` posts
     it: the `waits-on` pair naming the spec pull request, which holds the issue until it merges
     (S-160-23); the verdict's prose holds nothing"""
-    request = wait.WaitRequest(issue, f"{repo}#{pull}", "the spec pull request merging")
-    return wait.body(wait.Facts(repo, pull, True, Kind.PULL), request, repo)
+    return marked(hold_text(ItemRef(repo, pull), repo, "the spec pull request merging"))
 
 
 def lowered(title: str) -> str:

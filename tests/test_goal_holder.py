@@ -7,9 +7,7 @@ from types import ModuleType
 
 import pytest
 
-from shipmill import model, moves
-from shipmill.errors import ReleaseError
-from shipmill.model import GOAL_HOLDER, HEAD_HOLDER, Holder
+from shipmill.model import GOAL_HOLDER, HEAD_HOLDER, GoalState, Holder
 from shipmill.state import intake as intake_module
 
 from . import source_tree, watch_out
@@ -58,6 +56,13 @@ def test_s152_2_the_tables_keys_are_the_scripts_words(ist: ModuleType) -> None:
     assert set(HEAD_HOLDER) == {"none" if word is None else word for word in ist.PROJECT_HOLDERS.values()}
 
 
+@pytest.mark.parametrize("word", ["someone", "projects", "agent"])
+def test_a_goals_state_refuses_a_holder_that_is_no_holder(word: str) -> None:
+    """#3525: what S-152-6 held while a holder was read from a line; a goal's state takes the type alone"""
+    with pytest.raises(ValueError, match="holder"):
+        GoalState("GOAL_WRITTEN", word, "no open plan")  # type: ignore[arg-type]
+
+
 def head_lines(ist: ModuleType, *, active: int = 0, limit: int = 3) -> str:
     rows = [head(ist, n, state, note, check=check) for n, state, note, check in HEADS]
     return intake_lines(*rows).replace('{"autonomy": "propose"}', first(ist, active=active, limit=limit))
@@ -67,23 +72,9 @@ def test_s152_5_a_heads_holder_is_read_through_the_table(ist: ModuleType) -> Non
     text = head_lines(ist)
     rows = [json.loads(line) for line in text.splitlines() if '"kind": "project"' in line]
     words = {row["number"]: "none" if row["holder"] is None else row["holder"] for row in rows}
-    read = moves.read_projects(text)
-    assert {n: h.holder for n, h in read.heads.items()} == {n: HEAD_HOLDER[w] for n, w in words.items()}
-    assert read.heads[59].holder is Holder.NOBODY  # a JSON null
-
-
-@pytest.mark.parametrize(
-    "line",
-    [
-        {"kind": "project", "number": 5, "state": "PROJECT_ACTIVE", "check": None, "holder": "someone"},
-        {"kind": "project", "number": 5, "state": "PROJECT_ACTIVE", "check": None},
-    ],
-)
-def test_s152_6_read_projects_refuses_a_head_without_a_known_holder(line: dict[str, object]) -> None:
-    text = json.dumps(line)
-    with pytest.raises(ReleaseError, match="printed a head without its fields") as refused:
-        moves.read_projects(text)
-    assert text[:200] in str(refused.value)
+    assert set(words) == {n for n, *_ in HEADS} and set(words.values()) <= set(HEAD_HOLDER)
+    assert HEAD_HOLDER[words[59]] is Holder.NOBODY  # a JSON null
+    assert HEAD_HOLDER[words[53]] is Holder.POSTPONED
 
 
 def compares_holder_with_text(node: ast.Compare) -> bool:
@@ -112,13 +103,6 @@ def test_s152_7_no_holder_is_compared_with_text() -> None:
         if isinstance(node, ast.Compare) and compares_holder_with_text(node)
     ]
     assert found == []
-    assert moves.Head.__annotations__["holder"] in (Holder, "Holder")
     sample = ast.parse('x.holder == "none"').body[0]
     assert isinstance(sample, ast.Expr) and isinstance(sample.value, ast.Compare)
     assert compares_holder_with_text(sample.value)  # the check finds what it looks for
-
-
-def test_s152_5_moves_head_and_head_state_carry_the_same_holder(ist: ModuleType) -> None:
-    line = head(ist, 53, "PROJECT_HELD", "labelled held")
-    (read,) = moves.read_projects(line).heads.values()
-    assert read.holder is Holder.POSTPONED and read.holder is model.HEAD_HOLDER["start"]

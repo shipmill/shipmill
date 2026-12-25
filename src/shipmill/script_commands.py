@@ -23,7 +23,6 @@ COMMANDS: Mapping[str, Mapping[str, Path]] = {
         "setup": Path("shipmill-setup/scripts/setup_state.py"),
     },
     SCRIPT: {
-        "chains": Path("github-issue-triage/scripts/chains.py"),
         "decisions": Path("github-issue-triage/scripts/decisions.py"),
         "specs": Path("github-issue-triage/scripts/specs.py"),
         "suite-lock": Path("github-issue-triage/scripts/suite_lock.py"),
@@ -48,7 +47,6 @@ MOVED: Mapping[str, Mapping[str, str]] = {
     SCRIPT: {
         "decisions": "shipmill.scripts.decisions",
         "gh-call": "shipmill.scripts.gh_call",
-        "chains": "shipmill.scripts.chains",
         "precheck": "shipmill.scripts.precheck",
         "suite-lock": "shipmill.scripts.suite_lock",
         "specs": "shipmill.scripts.specs",
@@ -189,6 +187,9 @@ def moved(module: str, passed: Sequence[str]) -> int:
     except SystemExit as exc:
         return exit_code(exc.code)
 
+
+CHAINS_SCRIPT = Path("github-issue-triage/scripts/chains.py")
+"""`script chains`' script under skills/, which a CHAIN row's fix names for a person to run"""
 
 TRENDS_SCRIPT = Path("github-ship-watch/scripts/trends.py")
 """`script trends`' script under skills/, which a DRIFT row's fix names for a person to run"""

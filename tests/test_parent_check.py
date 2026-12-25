@@ -8,9 +8,11 @@ from typing import Any
 
 import pytest
 
+from shipmill.domain.items.link import LinkKind
 from shipmill.state import triage as triage_state
 
 from . import chains_out, items, threads, verdicts
+from .linking import ADD, PARENT
 from .test_chains_e2e import World
 from .test_triage_human import by, node, person, read, run_script, said
 from .test_triage_state import FakeGitHub, backward, first_page, forward, open_issue
@@ -333,7 +335,7 @@ def test_s042_6_fetch_reads_a_closed_parent_s_comments_back_to_its_close(ts: Mod
 
 
 class ParentWorld(World):
-    """test_chains_e2e's forge with sub-issues: chains.py link --child records them, and
+    """test_chains_e2e's forge with sub-issues: `script chains link --child` records them, and
     triage_state.py's queries return them, open and closed"""
 
     def __init__(self, tmp: Path, ch: ModuleType) -> None:
@@ -361,13 +363,13 @@ class ParentWorld(World):
         return threads.read_body(item, f"{BOT}", repo=ticket.repo, check="yes") if ticket.ref in self.read else item
 
     def __call__(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
-        if query == self.ch.PARENT:
+        if query == PARENT:
             child = self.ids[variables["id"]]
             mine = next((p for p, kids in self.children.items() if child in kids), None)
-            return {"data": {"node": {"parent": {"id": self.tickets[mine].id} if mine else None}}}
-        if query == self.ch.ADD_SUB_ISSUE:
-            self.children.setdefault(self.ids[variables["issue"]], []).append(self.ids[variables["sub"]])
-            return {"data": {"addSubIssue": {"issue": {"id": variables["issue"]}}}}
+            return {"data": {"node": {"parent": self.native(mine) if mine else None}}}
+        if query == ADD[LinkKind.CHILD]:
+            self.children.setdefault(self.ids[variables["one"]], []).append(self.ids[variables["other"]])
+            return {"data": {"addSubIssue": {"issue": {"id": variables["one"]}}}}
         return super().__call__(query, variables)
 
 
@@ -386,7 +388,7 @@ def test_s042_12_a_parent_closes_on_its_check_over_a_scripted_forge(tmp_path: Pa
     for ref in (feature, reader, api):
         world.comment(ref, verdicts.verdict("implement", "."), "shipmill-gate", bot=True)
     for child in (reader, api):
-        assert world.chains("link", feature, "--child", child)[0] == 0
+        world.link(feature, "--child", child)
     gate = "shipmill-gate"
 
     def row(ref: str) -> tuple[int, tuple[str, str] | None]:
@@ -413,7 +415,7 @@ def test_s042_12_a_parent_closes_on_its_check_over_a_scripted_forge(tmp_path: Pa
     # The fix is filed as a new child: BLOCKED on it, then VERIFY_DUE again once it closes
     world.open(fix, "Serialise colour in the API's item view")
     world.comment(fix, verdicts.verdict("implement", ". The fix the parent's check asked for."), gate, bot=True)
-    assert world.chains("link", feature, "--child", fix)[0] == 0
+    world.link(feature, "--child", fix)
     assert row(feature)[1] == (
         "BLOCKED",
         f"children 2/3 closed {reader}:closed(child) {api}:closed(child) {fix}:open(child)",

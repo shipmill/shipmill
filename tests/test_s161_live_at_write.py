@@ -13,7 +13,7 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.claim import Claim, ClaimNumber, Holder, Until
 from shipmill.domain.reference import ItemRef
 from shipmill.forge.claim_refs import ClaimRefs
-from shipmill.forge.writer import Writer
+from shipmill.forge.writer import OneCall, Writer
 from shipmill.model import AS_IS
 from shipmill.ops.claim import Claimed, ClaimList, Outcome, read_claims
 from shipmill.views.claim import claimed_lines
@@ -84,7 +84,8 @@ class Claims:
 
     def __init__(self, checkout: Path, forge: Forge) -> None:
         self.replay = Replay({"repo": REPO, "viewer": "amy"})
-        writer = Writer(checkout, REPO, "claim", environ={}, home=checkout, gh=self.replay.gh, host=True)
+        once = OneCall("claim", (), as_host=True)
+        writer = Writer(checkout, REPO, "claim", environ={}, home=checkout, gh=self.replay.gh, once=once)
         self.hub = ClaimRefs.of(writer)
         self._desk = Desk[object](
             "claim", checkout, REPO, None, writer, settings=lambda: None, maintainers=lambda: frozenset()
@@ -97,7 +98,7 @@ class Claims:
     def run(self, *words: str) -> Claimed | ClaimList:
         return command.run(
             words,
-            at=lambda root, name, *, write, repo=None, host=False: self._desk,
+            at=lambda root, name, *, write, repo=None, once=None: self._desk,
             start=self.start,
             environ={},
             clock=lambda: NOW,

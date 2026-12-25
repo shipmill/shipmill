@@ -139,12 +139,7 @@ MOVED_AS_THEY_WERE = {
     "src/shipmill/commands/state_triage.py": ["shipmill gh --product"],
     "src/shipmill/commands/state_watch.py": ["shipmill roles --flags"],
     "src/shipmill/forge/product_gh.py": ["shipmill gh --product"],
-    "src/shipmill/scripts/chains.py": [
-        "shipmill unlink",
-        "shipmill gh --product <that repo>",
-        "shipmill gh --product <the child's repo>",
-        "shipmill gh",
-    ],
+    "src/shipmill/ops/link.py": ["shipmill unlink"],  # the note it posts, which people read
     "src/shipmill/scripts/pr_gate.py": [
         "shipmill window --json --ref {}",
         "shipmill roles --json",

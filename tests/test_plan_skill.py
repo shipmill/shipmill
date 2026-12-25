@@ -95,10 +95,10 @@ def test_s028_15_the_commands_the_skill_names_exist(capsys: pytest.CaptureFixtur
         ran("script", "plans", "--help")
     usage = flat(capsys.readouterr().out)  # plans.py's, which runs `script plans` (S-169-27)
     assert "{check,items} FILE | owner/repo#N" in usage and "[--root ROOT] [--bot-login LOGIN]" in usage
-    chains = read(ROOT / "src" / "shipmill" / "scripts" / "chains.py")  # chains.py's logic (spec 148)
-    assert "chains.py link <owner/repo#N> --blocked-by <owner/repo#M>" in chains
-    assert "chains.py link <owner/repo#P> --child <owner/repo#C> [--no-text]" in chains
-    assert '"--no-text"' in chains
+    with pytest.raises(SystemExit):
+        ran("script", "chains", "link", "--help")
+    chains = flat(capsys.readouterr().out)  # chains.py link's, which runs `script chains link` (S-171-27)
+    assert "(--blocked-by REF | --child REF)" in chains and "[--no-text]" in chains
     with pytest.raises(SystemExit):
         ran("state", "intake", "--help")
     intake = flat(capsys.readouterr().out)  # intake_state.py's, which runs `state intake` (S-169-26)

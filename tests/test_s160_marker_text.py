@@ -272,7 +272,7 @@ def test_s160_3_parse_gives_back_what_render_writes(name: str) -> None:
         ("no-such-kind", {}, "no marker kind"),
         ("waits-on", {"item": "#1", "since": "2026-12-01"}, "has no key since"),
         ("review", {"verdict": "approve"}, "is one of merge, refuse"),
-        ("findings", {"confirmed": -1, "rejected": 0, "minor": 0}, "0 or more"),
+        ("findings", {"confirmed": -1, "rejected": 0, "minor": 0}, "from 0 to 999999999999999999"),
         ("findings", {"confirmed": 1, "rejected": 0}, "misses its required keys minor"),
         ("handoff", {"check": False}, "only as yes"),
         ("plan", {"goal": "G-1", "rev": 1, "work": ()}, "non-empty"),

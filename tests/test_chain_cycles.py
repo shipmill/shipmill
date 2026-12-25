@@ -8,8 +8,7 @@ from types import ModuleType
 
 import pytest
 
-from . import chains_out, items
-from .test_chains import COORDINATOR, Forge, link, run_link
+from . import chains_out
 from .test_chains_show import GATED, shown
 from .test_chains_show import Forge as ShowForge
 from .test_chains_show import show as run_show
@@ -181,99 +180,3 @@ def test_s041_9_a_loop_through_a_closed_untrusted_or_unreadable_item_is_no_cycle
 
 
 # -- link ----------------------------------------------------------------------------------
-
-
-def no_writes(forge: Forge) -> bool:
-    """Not one mutation sent: no relation, no body edit"""
-    return forge.writes() == [] and all("mutation" not in query for query, _ in forge.calls)
-
-
-@pytest.mark.parametrize("no_text", [False, True])
-def test_s041_11_link_blocked_by_refuses_a_link_that_closes_a_cycle(
-    ch: ModuleType, capsys: pytest.CaptureFixture[str], no_text: bool
-) -> None:
-    forge = Forge(ch)
-    a = forge.add("o/r#1", "Body\n")
-    forge.add("o/r#2", items.body(depends=("#3",)))  # B waits on o/r#3 ...
-    c = forge.add("o/r#3")
-    forge.blocked.add((c, a))  # ... which GitHub records blocked by A
-    with pytest.raises(SystemExit) as exit_:
-        link(ch, forge, "o/r#1", "--blocked-by", "o/r#2", *(["--no-text"] if no_text else []))
-    assert exit_.value.code == 2
-    err = capsys.readouterr().err
-    assert err == "error: CYCLE: linking o/r#1 to o/r#2 closes a cycle: o/r#1 -> o/r#2 -> o/r#3 -> o/r#1\n"
-    assert no_writes(forge) and forge.body("o/r#1") == "Body\n"
-
-
-def test_s041_11_link_child_refuses_a_child_that_already_waits_on_its_parent(
-    ch: ModuleType, capsys: pytest.CaptureFixture[str]
-) -> None:
-    forge = Forge(ch)
-    p = forge.add("o/r#5", "The feature\n")
-    c = forge.add("o/r#6")
-    forge.parents[p] = c  # P is C's sub-issue: C waits on P
-    with pytest.raises(SystemExit) as exit_:
-        link(ch, forge, "o/r#5", "--child", "o/r#6")
-    assert exit_.value.code == 2
-    assert "closes a cycle: o/r#5 -> o/r#6 -> o/r#5" in capsys.readouterr().err
-    assert no_writes(forge)
-
-
-def test_s041_11_link_blocked_by_refuses_a_part_held_on_its_own_parent(
-    ch: ModuleType, capsys: pytest.CaptureFixture[str]
-) -> None:
-    # A hold "decided in" the parent, linked as comments.md's Hold says, would deadlock the
-    # part (#772, #1205): the parent waits on its sub-issue, so the link closes a cycle
-    forge = Forge(ch)
-    p = forge.add("o/r#5", "The feature\n")
-    c = forge.add("o/r#6", "A part\n")
-    forge.parents[c] = p  # C is P's sub-issue: P waits on C
-    with pytest.raises(SystemExit) as exit_:
-        link(ch, forge, "o/r#6", "--blocked-by", "o/r#5")
-    assert exit_.value.code == 2
-    assert "closes a cycle: o/r#6 -> o/r#5 -> o/r#6" in capsys.readouterr().err
-    assert no_writes(forge) and forge.body("o/r#6") == "A part\n"
-    # and the Hold section says what to do then: no hold line, which would deadlock it too
-    comments = " ".join((SCRIPTS.parent / "references" / "comments.md").read_text(encoding="utf-8").split())
-    # S-147-12: `shipmill wait` refuses it with CYCLE before any write, the hold included
-    assert "`CYCLE` when the issue would wait on itself" in comments
-    assert "nothing is posted" in comments
-
-
-def test_s041_11_both_halves_in_place_on_a_cycle_are_refused_too(
-    ch: ModuleType, capsys: pytest.CaptureFixture[str]
-) -> None:
-    forge = Forge(ch)
-    a = forge.add("o/r#1", items.body(depends=("#2",)))
-    b = forge.add("o/r#2", items.body(depends=("#1",)))
-    forge.blocked.add((a, b))
-    with pytest.raises(SystemExit) as exit_:
-        link(ch, forge, "o/r#1", "--blocked-by", "o/r#2")
-    assert exit_.value.code == 2
-    assert "closes a cycle: o/r#1 -> o/r#2 -> o/r#1" in capsys.readouterr().err
-    assert no_writes(forge)
-
-
-@pytest.mark.parametrize("why", ["closed", "a closed target"])
-def test_s041_11_a_closed_hold_closes_no_cycle(ch: ModuleType, capsys: pytest.CaptureFixture[str], why: str) -> None:
-    forge = Forge(ch)
-    a = forge.add("o/r#1", "Body\n", state="CLOSED" if why == "a closed target" else "OPEN")
-    forge.add("o/r#2", items.body(depends=("#3",)))
-    c = forge.add("o/r#3", state="CLOSED" if why == "closed" else "OPEN")
-    forge.blocked.add((c, a))
-    assert link(ch, forge, "o/r#1", "--blocked-by", "o/r#2") == 0
-    assert forge.writes() == ["addBlockedBy"]  # the relation alone: no line (S-160-23)
-    assert "closes a cycle" not in capsys.readouterr().err
-
-
-def test_s041_11_product_child_refuses_a_cycle_reading_through_the_product_token(
-    ch: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    forge = Forge(ch)
-    forge.add("acme/api#3", "The report\n")
-    forge.add("acme/web#7", items.body(depends=("acme/api#3",), repo="acme/web"))
-    with pytest.raises(SystemExit) as exit_:
-        run_link(ch, forge, tmp_path, COORDINATOR, "acme/product", "--product", "acme/api#3", "--child", "acme/web#7")
-    assert exit_.value.code == 2
-    assert "closes a cycle: acme/api#3 -> acme/web#7 -> acme/api#3" in capsys.readouterr().err
-    assert no_writes(forge)

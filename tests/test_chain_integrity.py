@@ -8,11 +8,9 @@ from typing import Any
 
 import pytest
 
-from shipmill.scripts import chains
 from shipmill.state import triage as triage_state
 
 from . import threads, verdicts
-from .test_chains import Forge, link
 from .test_triage_human import run_script
 from .test_triage_state import first_page, forward, open_issue
 
@@ -90,31 +88,3 @@ def test_s160_23_unfilled_and_malformed_lines_never_come_before_the_holds(ts: Mo
             item = triaged(body)
             item["comments"]["nodes"].append(on_hold)
             assert classify(ts, item, states)[0] == usual, body
-
-
-@pytest.fixture(scope="module")
-def ch() -> ModuleType:
-    return chains
-
-
-def test_s041_6_s160_23_a_relation_in_place_is_already_linked_whatever_the_lines_say(
-    ch: ModuleType, capsys: pytest.CaptureFixture[str]
-) -> None:
-    # S-160-23: no Depends on line is written or read; the relation is the link
-    forge = Forge(ch)
-    a = forge.add("o/r#7", "Depends on #5 (see #4)\n")
-    b = forge.add("o/r#4")
-    forge.add("o/r#5")
-    forge.blocked.add((a, b))
-    assert link(ch, forge, "o/r#7", "--blocked-by", "o/r#4") == 0
-    assert forge.writes() == [] and forge.body("o/r#7") == "Depends on #5 (see #4)\n"
-    assert capsys.readouterr().out.strip() == "already linked"
-
-    # A strict line naming it: already linked, nothing written
-    forge = Forge(ch)
-    a = forge.add("o/r#7", "Depends on #5 and #4 (both deployed)\n")
-    b = forge.add("o/r#4")
-    forge.blocked.add((a, b))
-    assert link(ch, forge, "o/r#7", "--blocked-by", "o/r#4") == 0
-    assert forge.writes() == []
-    assert capsys.readouterr().out.strip() == "already linked"

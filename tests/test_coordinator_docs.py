@@ -72,7 +72,7 @@ def test_s038_23_comments_has_the_upstream_report_and_clarify_files_nothing_upst
     assert "starts with `Guess:`" in report
     assert "labelled `upstream`" in report and "--label upstream --body-file" in report
     assert "Stands in for owner/repo#N" in report
-    assert "chains.py link <owner/repo#N> --blocked-by <owner/repo#R>" in report
+    assert "shipmill link <owner/repo#N> --blocked-by <owner/repo#R>" in report
     # the triage comment's two variants: routed by the coordinator, or waiting on the maintainer
     variants = [line for line in report.splitlines() if line.startswith("Triage: **upstream**.")]
     assert variants == [
@@ -110,7 +110,7 @@ def test_s038_23_resolve_phase_2_has_the_upstream_verdict() -> None:
     assert "Report it in this repo, never in the other one" in row and "labelled `upstream`" in row
     for part in ("Reproduce", "Touches", "Suspected code", "`Guess:`"):
         assert part in row, part
-    assert "chains.py link <owner/repo#N> --blocked-by <owner/repo#R>" in row
+    assert "shipmill link #N --blocked-by #R" in row
     assert (
         "Never file an issue in another repo, vendor the other module, patch an installed dependency, "
         "or open a pull request elsewhere" in row

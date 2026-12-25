@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import app_gh, item_list, link, milestones, model, moves, pool, spec_open, status, walk
+from shipmill import app_gh, item_list, milestones, model, pool, spec_open, status, walk
 from shipmill.domain.gate import pull_change
 from shipmill.domain.items import pool_findings, pool_record
 from shipmill.domain.items.pool_item import PoolItem
@@ -59,7 +59,7 @@ def test_s153_1_only_item_ref_and_issue_close_declare_a_repo_and_a_number() -> N
 
 
 def test_s153_1_the_other_reference_types_are_gone() -> None:
-    gone = [(link, "LinkRef"), (milestones, "IssueRef"), (walk, "Waited"), (pool, "Ref"), (status, "PARENT_REF")]
+    gone = [(milestones, "IssueRef"), (walk, "Waited"), (pool, "Ref"), (status, "PARENT_REF")]
     assert [name for module, name in gone if hasattr(module, name)] == []
 
 
@@ -88,7 +88,7 @@ def test_s153_2_no_dataclass_has_a_pull_bool() -> None:
 
 @pytest.mark.parametrize(
     "record",
-    [item_list.Listed, moves.Item, pull_change.SpecIssue, spec_open.Record, app_gh.CurrentRecord, PoolItem],
+    [item_list.Listed, pull_change.SpecIssue, spec_open.Record, app_gh.CurrentRecord, PoolItem],
 )
 def test_s153_2_the_readers_records_carry_kind(record: type) -> None:
     hints = typing.get_type_hints(record)
@@ -197,31 +197,6 @@ def checkout(root: Path, origin: str) -> Path:
     subprocess.run(["git", "init", "-q", str(root)], check=True)
     subprocess.run(["git", "-C", str(root), "remote", "add", "origin", origin], check=True)
     return root
-
-
-def test_s153_8_link_and_unlink_refuse_as_they_did(tmp_path: Path) -> None:
-    elsewhere = checkout(tmp_path / "elsewhere", "https://gitlab.com/o/r.git")
-    own = checkout(tmp_path / "own", "https://github.com/o/r.git")
-    no_origin = "names no repo and the checkout has no GitHub origin: write owner/repo#N"
-    refused = [
-        (elsewhere, ("link", "#5", "--blocked-by", "o/r#4"), f"shipmill: '#5' {no_origin}\n"),
-        (elsewhere, ("unlink", "o/r#5", "--blocked-by", "#4"), f"shipmill: '#4' {no_origin}\n"),
-        (own, ("link", "nope", "--blocked-by", "#4"), "shipmill: 'nope' is no reference: write #N or owner/repo#N\n"),
-        (own, ("unlink", "#5", "--child", "o/r#0"), "shipmill: 'o/r#0' is no reference: write #N or owner/repo#N\n"),
-        (
-            own,
-            ("link", "#5", "--blocked-by", "o/r#4 x"),
-            "shipmill: 'o/r#4 x' is no reference: write #N or owner/repo#N\n",
-        ),
-    ]
-    for root, argv, said in refused:
-        proc = shipmill(root, *argv)
-        assert (proc.returncode, proc.stderr, proc.stdout) == (2, said, "")
-
-
-def test_s153_8_link_parses_to_an_item_ref() -> None:
-    assert link.parse(" #5 ", "My_Org/r") == ItemRef("my_org/r", 5)
-    assert str(link.parse("Other/Lib#9", None)) == "Other/Lib#9"
 
 
 def test_s153_8_the_walk_refuses_a_waits_it_refused_an_underscore_owner_among_them() -> None:

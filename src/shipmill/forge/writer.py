@@ -6,6 +6,7 @@ kind of write is retried. It holds no rule about what a text says.
 
 import datetime as dt
 import functools
+import json
 import os
 import shlex
 import shutil
@@ -14,6 +15,7 @@ import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any, NoReturn
 
 from shipmill import cli_command
 from shipmill.agents import GhIdentity, gh_identity_of, identity_choices
@@ -26,8 +28,11 @@ from shipmill.app import (
     UrllibApi,
     app_login,
     app_token,
+    product_cache,
+    product_token,
     require_key,
     session_key,
+    with_home,
 )
 from shipmill.app_login import AsApp, UrllibWeb, UserLogin, Web, decider_token
 from shipmill.app_login import Writer as Person
@@ -186,6 +191,16 @@ class App:
         except NotInstalled as exc:
             raise ShipmillError(f"{exc}; install it with `{cli_command()} app-install {repo}`") from None
 
+    def product_token(self, repos: tuple[str, ...]) -> str:
+        """The App's token over a product's repos of one owner, the cached one while it lasts"""
+        cache = Git(self._top).common_dir() / "shipmill" / product_cache(repos[0].partition("/")[0])
+        try:
+            return product_token(
+                cache, repos, self.app_id, self.key, self._clock(), self._reach.signer, self._reach.api
+            )
+        except NotInstalled as exc:
+            raise ShipmillError(f"{exc}; install it with `{cli_command()} app-install {' '.join(repos)}`") from None
+
     def env(self, token: str, repo: str) -> dict[str, str]:
         return as_app(self._environ, token, self.bucket(repo).name)
 
@@ -203,6 +218,21 @@ class App:
         except AsApp as exc:
             return Speaker(dict(env), None, f"author: the App; {exc}")
         return Speaker(as_person(env, person.token.access_token), person, f"author: `@{login}`, who {decided.why}")
+
+
+@dataclass(frozen=True, slots=True)
+class OneCall:
+    """A call of a command that takes `--as-host`, with the arguments given beside the flag, and whether
+    the flag was given"""
+
+    command: str
+    arguments: tuple[str, ...]
+    as_host: bool = False
+
+    @property
+    def allowed(self) -> str:
+        """The same call with the flag, as a refusal names it"""
+        return f"allow this one call: {cli_command()} {self.command} {AS_HOST} {shlex.join(self.arguments)}"
 
 
 def refuse_as_host(agents: GhIdentity, host: bool) -> None:
@@ -224,9 +254,9 @@ def owners_choice(repo: str) -> ShipmillError:
     )
 
 
-def no_choice(folder: Folder, config: bool, repo: str, words: Sequence[str] | None = None) -> ShipmillError:
-    """The refusal of a write where the config records no identity, with the three choices and, for
-    gh's own words, the one-call form"""
+def no_choice(folder: Folder, config: bool, repo: str, once: OneCall | None = None) -> ShipmillError:
+    """The refusal of a write where the config records no identity, with the three choices and, for a
+    command that takes `--as-host`, the one-call form"""
     if folder.top is None:
         why = f"the folder {folder.root} is in no git checkout, so it has no {CONFIG_PATH} and no [agents] app_id"
     elif not config:
@@ -234,8 +264,8 @@ def no_choice(folder: Folder, config: bool, repo: str, words: Sequence[str] | No
     else:
         why = f"{CONFIG_PATH} sets no [agents] app_id"
     lines = [f"refusing a write to {repo} as the host's gh login: {why}", *identity_choices(repo)]
-    if words is not None:
-        lines.append(f"allow this one call: {cli_command()} gh {AS_HOST} {shlex.join(words)}")
+    if once is not None:
+        lines.append(once.allowed)
     return ShipmillError("\n".join(lines))
 
 
@@ -247,15 +277,15 @@ def identity(
     home: Path,
     *,
     write: bool,
-    host: bool = False,
+    once: OneCall | None = None,
     key: Path | None = None,
     repo: Callable[[], str | None] = lambda: None,
-    words: Sequence[str] | None = None,
 ) -> Host | App:
     """Whom gh runs as here, by the checkout's `[agents]`: the App where it sets one; else the host's
-    login, for a read, and for a write where the config or `--as-host`, given as host, allows it. Any
-    other write is refused, before any call. repo gives the one a refusal
-    names, the folder's own when None; words are gh's own, when a person typed them"""
+    login, for a read, and for a write where the config or `--as-host` allows it. Any other write is
+    refused, before any call. repo gives the one a refusal names, the folder's own when None; once is
+    the call of a command that takes the flag"""
+    host = once is not None and once.as_host
     refuse_as_host(agents, host)
     if folder.top is None or agents.app_id is None:
         if key is not None:
@@ -263,7 +293,7 @@ def identity(
         if write and agents.identity is WriteAs.NONE:
             raise owners_choice(repo() or folder.named())
         if write and agents.identity is not WriteAs.HOST and not host:
-            raise no_choice(folder, agents.config, repo() or folder.named(), words)
+            raise no_choice(folder, agents.config, repo() or folder.named(), once)
         return Host(as_host(environ))
     if not folder.readable:
         raise ShipmillError(
@@ -293,20 +323,30 @@ class Writer:
         home: Path | None = None,
         reach: AppReach | None = None,
         gh: Gh | None = None,
-        host: bool = False,
+        once: OneCall | None = None,
     ) -> None:
         self.repo = repo
         self._top = top
-        self._command = command
+        self.command = command
         self._environ = environ
         self._home = home or Path.home()
         self._reach = reach or AppReach.real()
         self._call = gh or self._through_forge
-        self._host = host
+        self._once = once
+        self._over: tuple[str, ...] = ()
         self._agents = gh_identity_of(top)
         self._vetted: set[str] = set()
         self._visible = functools.cache(self._visibility)
         self._env = functools.cache(self._env_of)
+
+    def over(self, repo: str, repos: tuple[str, ...], home: str) -> Writer:
+        """The writer to a listed repo of the product whose home is this checkout, with the App's one
+        token over repos, those of its owner, and over the home where it has the same owner"""
+        found = Writer(
+            self._top, repo, self.command, environ=self._environ, home=self._home, reach=self._reach, gh=self._gh
+        )
+        found._over = with_home(repos, home)
+        return found
 
     @property
     def app(self) -> bool:
@@ -333,13 +373,21 @@ class Writer:
             self._environ,
             self._home,
             write=write,
-            host=self._host,
+            once=self._once,
             repo=lambda: self.repo,
         )
 
+    def ready(self) -> None:
+        """Refuse a command that writes, before any call, where no identity allows it or the App has no
+        key on this host (S-108-11)"""
+        if isinstance(chosen := self.identity(), App):
+            _ = chosen.key  # refused when it is not there
+
     def _env_of(self, write: bool) -> dict[str, str]:
         chosen = self.identity(write=write)
-        return chosen.env if isinstance(chosen, Host) else chosen.env(chosen.token(self.repo), self.repo)
+        if isinstance(chosen, Host):
+            return chosen.env
+        return chosen.env(chosen.product_token(self._over) if self._over else chosen.token(self.repo), self.repo)
 
     def speaker(self, decided: Decided) -> Speaker:
         """Whom a write one person decided goes out as: that person, where `[agents] author` is
@@ -359,6 +407,32 @@ class Writer:
             raise ShipmillError(f"gh {' '.join(args[:3])} exited {done.returncode}: {_said(done)}")
         return done.stdout
 
+    def graphql(self, query: str, variables: Mapping[str, str | int]) -> dict[str, Any]:
+        """GitHub's answer to a query, its errors in it for the caller to read, made as the identity
+        that writes"""
+        return self._answer(query, variables, self._env(False))
+
+    def host_graphql(self, query: str, variables: Mapping[str, str | int]) -> dict[str, Any]:
+        """`graphql` as the host's login, which reads repos the App's token doesn't cover"""
+        return self._answer(query, variables, as_host(self._environ))
+
+    def _answer(self, query: str, variables: Mapping[str, str | int], env: Mapping[str, str]) -> dict[str, Any]:
+        args = _graphql(query, variables)
+        if not is_read(args):
+            raise ValueError("a mutation goes through `mutate`")
+        done = self._gh(args, env)
+        found = _answered(done)
+        if found is None:
+            raise ShipmillError(f"gh api graphql exited {done.returncode}: {_said(done)}")
+        return found
+
+    def mutate(self, ref: ItemRef, mutation: str, variables: Mapping[str, str | int]) -> dict[str, Any]:
+        """GitHub's answer to a mutation on ref, its errors in it: with any, nothing was written"""
+        args = _graphql(mutation, variables)
+        done = self._gh(args, self._env(True))
+        found = _answered(done)
+        return found if found is not None else self._failed(ref, args, done)
+
     def write(
         self, ref: ItemRef | None, args: Sequence[str], stdin: str | None = None, speaker: Speaker | None = None
     ) -> str:
@@ -368,8 +442,9 @@ class Writer:
         if speaker is not None:
             speaker.say()
         done = self._gh(args, self._env(True) if speaker is None else speaker.env, stdin)
-        if done.returncode == 0:
-            return done.stdout
+        return done.stdout if done.returncode == 0 else self._failed(ref, args, done)
+
+    def _failed(self, ref: ItemRef | None, args: Sequence[str], done: subprocess.CompletedProcess[str]) -> NoReturn:
         what = f"gh {' '.join(args[:2])}"
         killed = done.returncode < 0  # by a signal, so nobody read GitHub's answer
         if killed or unsure(["gh", *args], done.returncode, done.stderr):
@@ -404,7 +479,7 @@ class Writer:
 
     @property
     def _name(self) -> str:
-        return f"shipmill {self._command}"
+        return f"shipmill {self.command}"
 
     def _vet(self) -> Vet:
         config = self._top / CONFIG_PATH
@@ -442,6 +517,20 @@ class Writer:
             caller=self._name,
             folder=lambda given: host_ledger(given, self._home).folder.parent,
         )
+
+
+def _graphql(query: str, variables: Mapping[str, str | int]) -> list[str]:
+    fields = (("-F" if isinstance(value, int) else "-f", f"{name}={value}") for name, value in variables.items())
+    return ["api", "graphql", "-f", f"query={query}", *(word for field in fields for word in field)]
+
+
+def _answered(done: subprocess.CompletedProcess[str]) -> dict[str, Any] | None:
+    """GraphQL's answer, which gh prints too when it exits 1 on the errors in it; None for no answer"""
+    try:
+        found = json.loads(done.stdout)
+    except ValueError:
+        return None
+    return found if isinstance(found, dict) and (done.returncode == 0 or found.get("errors")) else None
 
 
 def _said(done: subprocess.CompletedProcess[str]) -> str:

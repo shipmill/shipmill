@@ -15,12 +15,10 @@ import pytest
 
 from shipmill import item_cache, item_facts, item_list, model, operations
 from shipmill.agent_marker import marked
-from shipmill.cli import _link_wrote
 from shipmill.domain.items import answers, readings
 from shipmill.errors import ReleaseError
 from shipmill.github import GhCli, WriteThrough
 from shipmill.item_cache import Cache
-from shipmill.link import LinkRequest
 from shipmill.model import ItemFacts, ItemRef, Kind, Known, Unread
 
 from . import items, questions, threads
@@ -30,7 +28,6 @@ from . import test_s160_pr_depends as pr_depends
 from . import writes as wt
 from .test_app import REPO as APP_REPO
 from .test_app_gh import Host, checkout
-from .test_progress_wait import Chains, shipmill, wait_item
 from .test_progress_wait import as_app as as_app  # noqa: F401  (the fixture)
 from .test_progress_wait import host as host  # noqa: F401  (the fixture)
 from .test_triage_state import forward, open_issue
@@ -368,21 +365,6 @@ def test_s158_34_a_filed_issue_whose_answer_lacks_a_fact_gets_no_row(tmp_path: P
 
 
 # proves: S-158-34
-@pytest.mark.parametrize("state", ["text only", "already linked"])
-def test_s158_34_chains_text_only_names_no_change_so_settle_drops_both_rows(tmp_path: Path, state: str) -> None:
-    request = LinkRequest(False, SEVEN, ItemRef(REPO, 8), False)
-    assert _link_wrote(request, state) == ()
-    assert _link_wrote(request, "linked") == (model.Linked(SEVEN, ItemRef(REPO, 8)),)
-    warm(tmp_path)
-    done = operations.Done("u", False, False, touched=(SEVEN, ItemRef(REPO, 8)), wrote=_link_wrote(request, state))
-    cache = opened(tmp_path, NoReads())
-    try:
-        operations.settle(done, cache)
-    finally:
-        cache.close()
-    assert row(tmp_path, SEVEN) is None
-
-
 # proves: S-158-34
 def test_s158_34_a_write_the_table_doesnt_name_drops_the_rows_it_touched(tmp_path: Path) -> None:
     """an item a Done touched with no change naming it (an unnamed write) is forgotten, while the
@@ -590,22 +572,6 @@ def warm_cli(root: Path, *numbers: int) -> Path:
 
 
 # proves: S-158-33
-def test_s158_33_a_wait_shows_its_hold_and_link_on_the_next_read(
-    host: Host, as_app: tuple[Path, Path], capsys: pytest.CaptureFixture[str]
-) -> None:
-    root, key = as_app
-    warm_cli(root, 5, 7)
-    item, chains = wait_item(n5=(True, False), n7=(True, False)), Chains({"ok": True, "link": "linked"})
-    args = ["wait", "5", "--on", f"{APP_REPO}#7", "--why", "the parser lands first", "--json"]
-    assert shipmill(root, host, item, args, key, chains) == 0
-    capsys.readouterr()
-    facts = shown(root, ItemRef(APP_REPO, 5))
-    assert facts.blocked_by == (ItemRef(APP_REPO, 7),) and facts.waits_on == (ItemRef(APP_REPO, 7),)
-    [remark] = facts.comments
-    assert any(m.kind == "waits-on" for m in remark.marks)
-    assert shown(root, ItemRef(APP_REPO, 7)).comments == ()  # the waited-on row is left as it was
-
-
 # proves: S-158-33
 def test_s158_33_an_operate_hold_issue_shows_on_the_next_read(tmp_path: Path) -> None:
     """operate's GhCli files the shipmill-hold issue through gh api, and its write-through gives the
@@ -660,7 +626,7 @@ def test_s158_33_an_operate_hold_issue_shows_on_the_next_read(tmp_path: Path) ->
 @pytest.mark.parametrize(
     ("operation", "shows"),
     [
-        ("link", "blocked"),
+        ("decision ask", "needs-decision"),
     ],
 )
 def test_s158_33_an_operations_write_shows_on_the_next_read_with_no_read_of_github(
@@ -680,11 +646,10 @@ def test_s158_33_an_operations_write_shows_on_the_next_read_with_no_read_of_gith
         warmed.close()
     settle.seed(root, [ItemRef(APP_REPO, 7), ItemRef(APP_REPO, 8)], login=None)
     gh = case.gh()
-    assert settle.run(root, host, gh, [*case.args, "--json"], Chains(*case.chains)) == 0, capsys.readouterr()
+    assert settle.run(root, host, gh, [*case.args, "--json"]) == 0, capsys.readouterr()
     capsys.readouterr()
     writes = gh.writes()
-    if operation != "link":  # chains.py writes the link; gh writes the others, and reads nothing after them
-        assert writes and writes == list(range(writes[0], len(gh.calls)))
+    assert writes and writes == list(range(writes[0], len(gh.calls)))  # nothing is read after them
     cache = Cache(folder, NoReads(), lambda: LATER)
     try:
         found = cache.read([ItemRef(APP_REPO, 7)], max_age=DAY, list_age=dt.timedelta(days=365))[ItemRef(APP_REPO, 7)]
@@ -692,12 +657,7 @@ def test_s158_33_an_operations_write_shows_on_the_next_read_with_no_read_of_gith
         cache.close()
     assert isinstance(found, Known)
     facts = found.facts
-    if shows == "relay":
-        assert any(m.kind == "relay" for c in facts.comments for m in c.marks)
-    elif shows == "blocked":
-        assert facts.blocked_by == (ItemRef(APP_REPO, 8),)
-    else:
-        assert shows in facts.labels and facts.comments[-1].agent
+    assert shows in facts.labels and facts.comments[-1].agent
 
 
 def comment(id: int, minute: int) -> model.Commented:

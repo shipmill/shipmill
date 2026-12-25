@@ -182,7 +182,10 @@ as before: `walk.py`, `gate.py`, and `src/shipmill/item_status.py` are unchanged
   exit 2, for `CYCLE`, `CROSS_REPO`, `ISSUE_ON_PULL_REQUEST`, and `BAD_ARGUMENTS`; without
   `--json` a refusal's stderr line is `error: <CODE>: <message>`; the script runs on Python 3.10
   with no dependency; `shipmill link --json` prints spec 143's object from it, and `shipmill link`
-  and `shipmill wait` read no prose of the script
+  and `shipmill wait` read no prose of the script. Amended by spec 171 (S-171-27): `--json` prints
+  section 5's one flat object, `ok`, `command` and the result's own keys, `link`, `other`, `error` and
+  `lines` among them, and each refusal in `refusals`; `comment`, `dry_run` and `label_removed`, always
+  null or false, are gone
 - S-147-10: `shipmill gh` refuses a comment whose first line is a waits-on marker with exit 2 and
   `WAIT_BY_OPERATION`, naming `shipmill wait`, through each route S-143-8 names, as the App and
   as the host, before any token or thread read, and gh never runs; the comment `shipmill wait`

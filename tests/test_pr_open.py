@@ -2,6 +2,7 @@
 Each test runs the command in a scratch checkout, GitHub answered by `write_world`"""
 
 import json
+import re
 import shlex
 from collections.abc import Sequence
 from pathlib import Path
@@ -359,6 +360,7 @@ def test_s156_14_as_host_writes_one_pull_request_where_no_identity_is_chosen(tmp
     held = directed(tmp_path, config=UNCHOSEN)
     [refusal] = refused(held)
     assert refusal["code"] == "FAILED" and "refusing a write" in refusal["message"]
+    assert re.search(r"^allow this one call: .* pr open --as-host .*--body-file ", refusal["message"], re.M)
     assert held.replay.state["calls"] == []
     assert opened(held, "--as-host").code == 0
     assert sent(held)["body"].endswith(MARKER)
@@ -366,6 +368,14 @@ def test_s156_14_as_host_writes_one_pull_request_where_no_identity_is_chosen(tmp
 
 def test_s156_14_a_dry_run_needs_no_identity(tmp_path: Path) -> None:
     assert opened(directed(tmp_path, config=UNCHOSEN), "--dry-run").code == 0
+
+
+def test_s108_11_without_the_apps_key_nothing_is_called(tmp_path: Path) -> None:
+    held = as_app(tmp_path)
+    held.environ = {}
+    [refusal] = refused(held)
+    assert "no App private key at" in refusal["message"]
+    assert held.replay.state["calls"] == []
 
 
 def test_s156_14_as_host_where_the_app_writes_is_refused_beside_every_other_rule(tmp_path: Path) -> None:

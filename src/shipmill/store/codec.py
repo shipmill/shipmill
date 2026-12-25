@@ -27,6 +27,7 @@ from shipmill.domain.items.change import (
     Labelled,
     Linked,
     Reopened,
+    Rewritten,
     Unlinked,
 )
 from shipmill.domain.items.goal import GoalEnd, GoalFacts
@@ -738,10 +739,10 @@ def follow(listing: Listing, repo: str, changes: Sequence[Change]) -> Listing | 
             if own:
                 items.pop(change.ref.number, None)
             items = {n: closed_blocker(i, change.ref, change.at) for n, i in items.items()}
-        elif isinstance(change, (Commented, CommentEdited)) and own:
+        elif isinstance(change, (Commented, CommentEdited, Rewritten)) and own:
             waiting = items.get(change.ref.number)
             if waiting is not None and TEXT_WAIT in waiting.labels:
-                return None  # a text-wait issue's blockers are its records, which a comment may move
+                return None  # a text-wait issue's blockers are its records, which a comment or its body may move
         elif isinstance(change, Labelled) and own and change.ref.number in items:
             if TEXT_WAIT in Labels((*change.added, *change.removed)):
                 return None  # text-wait moves what records the item's wait (with_lines)

@@ -1,7 +1,7 @@
 """`script chains` for the tests written before its reads moved to `shipmill.commands` (spec 171, S-171-21):
 `main` runs `show`, `impact`, `stalled` or `path` with a stand-in for each read of GitHub and a clock, and
-prints its text, or with --json its object, its notes on stderr; `link` and `unlink` go to the old module,
-whose names are found here too. The names below are the parts a test reads on their own"""
+prints its text, or with --json its object, its notes on stderr. The names
+below are the parts a test reads on their own"""
 
 import dataclasses
 import datetime as dt
@@ -26,7 +26,6 @@ from shipmill.forge.chain_reads import gh_config as gh_contents
 from shipmill.forge.chain_reads import gh_graphql as gh_graphql
 from shipmill.forge.chain_reads import items_query as items_query
 from shipmill.forge.permission import RepoPermission
-from shipmill.scripts import chains
 from shipmill.views import script_chains_show as show_view
 
 from .fleet_out import refusals
@@ -42,10 +41,6 @@ READS = {
 type Execute = Callable[[list[str]], subprocess.CompletedProcess[str]]
 
 
-def __getattr__(name: str) -> Any:
-    return getattr(chains, name)
-
-
 def gh_of(forge: Any, execute: Execute = gh_call.run) -> ChainGh:
     """The reads of a fake forge, an author's permission asked through execute"""
     return ChainGh(forge, forge.config, forge.standing, lambda repo: RepoPermission(repo, execute))
@@ -58,14 +53,9 @@ def main(
     standing: Any = gh_collaborator,
     execute: Execute = gh_call.run,
     now: dt.datetime | None = None,
-    **writes: Any,
 ) -> int:
     """The command's exit; a refusal exits 2 as `error: <message>` on stderr"""
     name, *rest = argv
-    if name not in READS:
-        given = {} if run is gh_graphql else {"run": run}
-        given |= {} if execute is gh_call.run else {"execute": execute}
-        return chains.main(list(argv), **given, **writes)
     gh = ChainGh(run, contents, standing, lambda repo: RepoPermission(repo, execute))
     done = command(READS[name], *rest, *(() if "--json" in rest else ("--text",)), gh=gh, now=now)
     print(done.err, end="", file=sys.stderr)

@@ -7,12 +7,10 @@ import datetime as dt
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
 import pytest
 
-from shipmill.agent_marker import marked
 from shipmill.autonomy import Autonomy
 from shipmill.findings import Finding
 from shipmill.gate import Action, Decision, cleared_pulls, state_dir, tick_walk
@@ -38,12 +36,9 @@ from shipmill.walk import (
     walk,
 )
 
-from .test_chains import Forge, link
-from .test_chains import ch as ch  # noqa: F401  (the fixture)
 from .test_gate import checkout
 from .test_gate_parked_holds import pr
 from .test_gate_walk import NOW, REPO, Source, cfg, handed, tick
-from .test_shipmill_link import unlink
 from .test_status_picture import checked, facts, gate, job
 
 __all__ = ["checkout"]  # the fixture, imported for the tests below
@@ -299,13 +294,3 @@ def test_s137_14_handed_json_gains_no_key_or_field(checkout: Git) -> None:
     assert run(checkout, ok(WITHIN), source(items=items)).action is Action.LAUNCH
     stored = json.loads((state_dir(checkout) / HANDED).read_text())
     assert list(stored) == ["PRS_OPEN #4"] and set(stored["PRS_OPEN #4"]) == {"session", "at", "head", "rollup"}
-
-
-def test_s137_14_link_and_unlink_write_no_label_on_a_pull_request(ch: ModuleType) -> None:
-    forge = Forge(ch)
-    forge.add("o/r#21", marked("Body"), kind="PullRequest")
-    forge.add("o/r#25", kind="PullRequest")
-    assert link(ch, forge, "o/r#21", "--blocked-by", "o/r#25") == 0
-    assert unlink(ch, forge, "o/r#21", "--blocked-by", "o/r#25") == 0
-    assert forge.labelled("o/r#21") == set() and forge.labelled("o/r#25") == set()
-    assert all(w in ("PATCH", "comment", "wait", "delete") for w in forge.writes())

@@ -12,14 +12,13 @@ dropped. Comments a review never reads (no triage verdict, relay or hold phrase)
 import dataclasses
 import datetime as dt
 import json
-import subprocess
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from shipmill import item_list, link, model, pool, question_family
+from shipmill import item_list, model, pool, question_family
 from shipmill.agent_marker import marked
 from shipmill.autonomy import Autonomy, AutonomyPolicy
 from shipmill.cli import main
@@ -746,25 +745,6 @@ def test_s145_4_the_hand_moves_cluster_is_recorded_then_taken_as_the_three_links
     assert len(comments) == 1 and pid in comments[0][2]
     assert taken["proposal"]["state"] == "taken" and pid not in forge.record["body"]
     assert f"- taken {pid}" in forge.record_comments[-1]["body"]
-
-
-def test_s145_4_chains_link_runs_shipmill_links_chains_py_and_names_its_refusal(tmp_path: Path) -> None:
-    ran: list[list[str]] = []
-
-    def chains(cmd: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
-        ran.append(cmd)
-        return subprocess.CompletedProcess(cmd, 0 if len(ran) == 1 else 2, "", "a link would close a cycle\n")
-
-    pool.chains_link(chains, tmp_path, ref(2622, "shipmill/shipmill"), ref(2727, "shipmill/shipmill"))
-    assert ran[0][1:] == [
-        str(link.chains_script()),
-        "link",
-        "shipmill/shipmill#2622",
-        "--blocked-by",
-        "shipmill/shipmill#2727",
-    ]
-    with pytest.raises(pool.LinkRefused, match="a link would close a cycle"):
-        pool.chains_link(chains, tmp_path, ref(2622, "shipmill/shipmill"), ref(2727, "shipmill/shipmill"))
 
 
 # -- S-145-5: pool propose cluster's refusals -----------------------------------------------------

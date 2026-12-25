@@ -13,7 +13,6 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import cli
 from shipmill.domain.items import goal_plan, plan_rows
 from shipmill.state import intake as intake_package
 
@@ -111,15 +110,15 @@ def test_s169_26_the_old_readers_run_reads_as_the_scripts_process_did(tmp_path: 
     assert (dict(os.environ), sys.argv, os.getcwd()) == (environ, argv, cwd)
 
 
-def test_s148_6_the_moves_projects_read_runs_intake_in_process_in_the_checkout(tmp_path: Path) -> None:
-    """_MoveHub.projects' default runner: a config intake refuses is the checkout's, and the current
+def test_s148_6_a_projects_read_runs_intake_in_process_in_the_checkout(tmp_path: Path) -> None:
+    """state.intake.in_process: a config intake refuses is the checkout's, and the current
     directory is left as it was"""
     (tmp_path / ".github").mkdir()
     config = 'name = "demo"\nmode = "off"\n[autonomy]\nintake = "act"\n'
     (tmp_path / ".github" / "shipmill.toml").write_text(config, encoding="utf-8")
     at_origin_head(tmp_path)
     cwd = os.getcwd()
-    proc = cli._intake_runner(None)(["o/r", "--projects", "--json"], tmp_path)
+    proc = intake_package.in_process(["o/r", "--projects", "--json"], tmp_path)
     assert proc.returncode == 2 and proc.stdout == ""
     assert "only the maintainer accepts an opportunity" in proc.stderr
     assert os.getcwd() == cwd

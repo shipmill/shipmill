@@ -435,6 +435,9 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
             "shipmill.ops.claim",
             "shipmill.ops.readings",
             "shipmill.ops.pr_open",
+            "shipmill.ops.link",
+            "shipmill.ops.wait",
+            "shipmill.ops.project_check",
             "shipmill.forge.writer",
         )
     ),
@@ -458,8 +461,11 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
                     "UrllibApi",
                     "app_login",
                     "app_token",
+                    "product_cache",
+                    "product_token",
                     "require_key",
                     "session_key",
+                    "with_home",
                 ),
                 "the App's key, its login and the installation token a write goes out with (spec 005)",
                 "4.5, with setup's App commands",
@@ -669,7 +675,7 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
     (
         "shipmill.commands.state_watch",
         "shipmill.script_commands",
-        ("COMMANDS", "SCRIPT", "TRENDS_SCRIPT", "child_failure", "exit_code"),
+        ("CHAINS_SCRIPT", "TRENDS_SCRIPT", "child_failure", "exit_code"),
         "why a child command failed, and the scripts' paths a row's fix names. Removed by 4.6, with the old CLI",
     ),
     (

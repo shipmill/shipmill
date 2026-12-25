@@ -10,7 +10,6 @@ import pytest
 
 from shipmill.agent_marker import marked
 from shipmill.github import read_plan_state
-from shipmill.scripts import chains
 from shipmill.state import intake
 
 from . import plans, verdicts
@@ -85,11 +84,3 @@ def test_s160_6_read_plan_state_reads_no_pair_a_person_typed(
     author: dict[str, str], association: str, state: str | None
 ) -> None:
     assert read_plan_state(PlanReads((), author=author, association=association), "o/demo", 5) == state
-
-
-def test_s160_6_chains_reads_an_unlabelled_issues_pair_in_shipmills_own_body_alone() -> None:
-    unlabelled: dict[str, Any] = {"labels": {"nodes": []}}
-    body = OWN
-    assert chains.goal_plan(unlabelled, body, True)
-    assert not chains.goal_plan(unlabelled, body, False)  # a pair a person typed is prose
-    assert chains.goal_plan({"labels": {"nodes": [{"name": "goal-plan"}]}}, "Plan G-1\n", False)

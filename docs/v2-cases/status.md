@@ -406,8 +406,8 @@ The summary's lines are the same, each with the words it had. What changes aroun
 | `tests/test_item_ref_kind.py::test_s153_4_one_item_under_two_spellings_of_its_repo_is_listed_once` | `tests/test_item_ref_kind.py::test_s153_4_one_item_under_two_spellings_of_its_repo_is_listed_once` |
 | `tests/test_item_ref_kind.py::test_s153_4_a_closed_wait_on_no_item_counts_for_nothing_as_on_main` | `tests/test_item_ref_kind.py::test_s153_4_a_closed_wait_on_no_item_counts_for_nothing_as_on_main` |
 | `tests/test_item_ref_kind.py::test_s153_4_a_parent_that_is_no_reference_is_refused_with_todays_message` | `tests/test_item_ref_kind.py::test_s153_4_a_parent_that_is_no_reference_is_refused_with_todays_message` |
-| `tests/test_item_ref_kind.py::test_s153_8_link_and_unlink_refuse_as_they_did` | `tests/test_item_ref_kind.py::test_s153_8_link_and_unlink_refuse_as_they_did` |
-| `tests/test_item_ref_kind.py::test_s153_8_link_parses_to_an_item_ref` | `tests/test_item_ref_kind.py::test_s153_8_link_parses_to_an_item_ref` |
+| `tests/test_item_ref_kind.py::test_s153_8_link_and_unlink_refuse_as_they_did` | `tests/test_s171_link.py::test_s041_17_a_malformed_reference_is_refused_before_any_call` |
+| `tests/test_item_ref_kind.py::test_s153_8_link_parses_to_an_item_ref` | `tests/test_s171_link.py::test_s041_17_a_malformed_reference_is_refused_before_any_call` |
 | `tests/test_item_ref_kind.py::test_s153_8_the_walk_refuses_a_waits_it_refused_an_underscore_owner_among_them` | `tests/test_item_ref_kind.py::test_s153_8_the_walk_refuses_a_waits_it_refused_an_underscore_owner_among_them` |
 | `tests/test_item_ref_kind.py::test_s153_8_the_walk_ignores_a_marker_it_ignored_an_underscore_owner_among_them` | `tests/test_item_ref_kind.py::test_s153_8_the_walk_ignores_a_marker_it_ignored_an_underscore_owner_among_them` |
 | `tests/test_item_ref_kind.py::test_s153_8_the_pool_record_and_proposal_ids_are_byte_for_byte_main` | `tests/test_item_ref_kind.py::test_s153_8_the_pool_record_and_proposal_ids_are_byte_for_byte_main` |
@@ -528,7 +528,7 @@ The summary's lines are the same, each with the words it had. What changes aroun
 | `tests/test_pr_waits_wake.py::test_s137_12_a_live_sessions_subject_is_not_handed_by_its_new_head` | `tests/test_pr_waits_wake.py::test_s137_12_a_live_sessions_subject_is_not_handed_by_its_new_head` |
 | `tests/test_pr_waits_wake.py::test_s137_13_a_hand_with_its_head_and_no_item_closed_after_it_holds_then_reads_idle` | `tests/test_pr_waits_wake.py::test_s137_13_a_hand_with_its_head_and_no_item_closed_after_it_holds_then_reads_idle` |
 | `tests/test_pr_waits_wake.py::test_s137_14_handed_json_gains_no_key_or_field` | `tests/test_pr_waits_wake.py::test_s137_14_handed_json_gains_no_key_or_field` |
-| `tests/test_pr_waits_wake.py::test_s137_14_link_and_unlink_write_no_label_on_a_pull_request` | `tests/test_pr_waits_wake.py::test_s137_14_link_and_unlink_write_no_label_on_a_pull_request` |
+| `tests/test_pr_waits_wake.py::test_s137_14_link_and_unlink_write_no_label_on_a_pull_request` | `tests/test_s171_replay.py::test_s171_8_a_command_writes_what_the_release_wrote[link]`, `tests/test_s171_replay.py::test_s171_8_a_command_writes_what_the_release_wrote[unlink]` |
 | `tests/test_product_intake_skill_plan_hold.py::test_s098_14_product_intake_gives_the_hold_answer_and_never_acts_on_a_held_plan` | `tests/test_product_intake_skill_plan_hold.py::test_s098_14_product_intake_gives_the_hold_answer_and_never_acts_on_a_held_plan` |
 | `tests/test_product_intake_skill_plan_hold.py::test_s098_14_the_plans_triage_line_names_the_hold_answer` | `tests/test_product_intake_skill_plan_hold.py::test_s098_14_the_plans_triage_line_names_the_hold_answer` |
 | `tests/test_product_intake_skill_plan_hold.py::test_s098_14_the_fleet_section_says_a_held_plan_is_no_plan_row` | `tests/test_product_intake_skill_plan_hold.py::test_s098_14_the_fleet_section_says_a_held_plan_is_no_plan_row` |
@@ -849,17 +849,17 @@ The summary's lines are the same, each with the words it had. What changes aroun
 | `tests/test_ship_watch.py::test_368_a_range_whose_pr_names_a_missing_number_still_lists_its_fixes` | `tests/test_ship_watch.py::test_368_a_range_whose_pr_names_a_missing_number_still_lists_its_fixes` |
 | `tests/test_ship_watch.py::test_d69_the_watch_has_no_unannounced_row_and_the_gate_no_tier_8` | `tests/test_ship_watch.py::test_d69_the_watch_has_no_unannounced_row_and_the_gate_no_tier_8` |
 | `tests/test_ship_watch.py::test_s160_d11_the_watch_reads_no_pre_release_notice` | `tests/test_ship_watch.py::test_s160_d11_the_watch_reads_no_pre_release_notice` |
-| `tests/test_shipmill_link.py::test_s041_17_link_and_unlink_run_chains_py_with_whole_references` | `tests/test_shipmill_link.py::test_s041_17_link_and_unlink_run_chains_py_with_whole_references` |
-| `tests/test_shipmill_link.py::test_s041_17_its_output_and_exit_code_pass_through` | `tests/test_shipmill_link.py::test_s041_17_its_output_and_exit_code_pass_through` |
-| `tests/test_shipmill_link.py::test_s041_17_a_malformed_reference_is_refused_before_anything_runs` | `tests/test_shipmill_link.py::test_s041_17_a_malformed_reference_is_refused_before_anything_runs` |
-| `tests/test_shipmill_link.py::test_s041_17_link_runs_the_real_chains_py` | `tests/test_shipmill_link.py::test_s041_17_link_runs_the_real_chains_py` |
-| `tests/test_shipmill_link.py::test_s041_18_link_on_a_pull_request_writes_its_line_alone_and_again_nothing` | `tests/test_shipmill_link.py::test_s041_18_link_on_a_pull_request_writes_its_line_alone_and_again_nothing` |
-| `tests/test_shipmill_link.py::test_s041_18_a_pull_request_takes_no_relation` | `tests/test_shipmill_link.py::test_s041_18_a_pull_request_takes_no_relation` |
-| `tests/test_shipmill_link.py::test_s041_19_unlink_removes_both_forms_and_again_nothing` | `tests/test_shipmill_link.py::test_s041_19_unlink_removes_both_forms_and_again_nothing` |
-| `tests/test_shipmill_link.py::test_s041_19_unlink_leaves_a_depends_on_line_as_it_is` | `tests/test_shipmill_link.py::test_s041_19_unlink_leaves_a_depends_on_line_as_it_is` |
-| `tests/test_shipmill_link.py::test_s041_19_unlink_of_a_child_and_of_a_pull_request` | `tests/test_shipmill_link.py::test_s041_19_unlink_of_a_child_and_of_a_pull_request` |
-| `tests/test_shipmill_link.py::test_s041_19_unlinks_comment_takes_the_hold_up_so_triage_asks_no_link_again` | `tests/test_shipmill_link.py::test_s041_19_unlinks_comment_takes_the_hold_up_so_triage_asks_no_link_again` |
-| `tests/test_shipmill_link.py::test_s041_19_a_refused_relation_with_nothing_to_remove_posts_nothing` | `tests/test_shipmill_link.py::test_s041_19_a_refused_relation_with_nothing_to_remove_posts_nothing` |
+| `tests/test_shipmill_link.py::test_s041_17_link_and_unlink_run_chains_py_with_whole_references` | `tests/test_s171_replay.py::test_s171_8_a_command_writes_what_the_release_wrote[link]` |
+| `tests/test_shipmill_link.py::test_s041_17_its_output_and_exit_code_pass_through` | struck: nothing runs `chains.py` as a process any more: the operation writes in process through the frame |
+| `tests/test_shipmill_link.py::test_s041_17_a_malformed_reference_is_refused_before_anything_runs` | `tests/test_s171_link.py::test_s041_17_a_malformed_reference_is_refused_before_any_call` |
+| `tests/test_shipmill_link.py::test_s041_17_link_runs_the_real_chains_py` | `tests/test_s171_replay.py::test_s171_8_a_command_writes_what_the_release_wrote[link]` |
+| `tests/test_shipmill_link.py::test_s041_18_link_on_a_pull_request_writes_its_line_alone_and_again_nothing` | `tests/test_s171_replay.py::test_s171_8_a_command_writes_what_the_release_wrote[link]` |
+| `tests/test_shipmill_link.py::test_s041_18_a_pull_request_takes_no_relation` | `tests/test_s171_replay.py::test_s171_8_a_command_writes_what_the_release_wrote[link]` |
+| `tests/test_shipmill_link.py::test_s041_19_unlink_removes_both_forms_and_again_nothing` | `tests/test_s171_replay.py::test_s171_8_a_command_writes_what_the_release_wrote[unlink]` |
+| `tests/test_shipmill_link.py::test_s041_19_unlink_leaves_a_depends_on_line_as_it_is` | `tests/test_s171_replay.py::test_s171_8_a_command_writes_what_the_release_wrote[unlink]` |
+| `tests/test_shipmill_link.py::test_s041_19_unlink_of_a_child_and_of_a_pull_request` | `tests/test_s171_replay.py::test_s171_8_a_command_writes_what_the_release_wrote[unlink]` |
+| `tests/test_shipmill_link.py::test_s041_19_unlinks_comment_takes_the_hold_up_so_triage_asks_no_link_again` | `tests/test_s171_replay.py::test_s171_8_a_command_writes_what_the_release_wrote[unlink]` |
+| `tests/test_shipmill_link.py::test_s041_19_a_refused_relation_with_nothing_to_remove_posts_nothing` | `tests/test_s171_replay.py::test_s171_8_a_command_writes_what_the_release_wrote[unlink]` |
 | `tests/test_shipmill_link.py::test_s041_20_show_reads_an_open_pull_requests_depends_on_lines_as_holds` | `tests/test_shipmill_link.py::test_s041_20_show_reads_an_open_pull_requests_depends_on_lines_as_holds` |
 | `tests/test_shipmill_link.py::test_s041_21_a_pull_request_whose_line_names_an_open_item_is_parked_not_handed` | `tests/test_shipmill_link.py::test_s041_21_a_pull_request_whose_line_names_an_open_item_is_parked_not_handed` |
 | `tests/test_shipmill_link.py::test_s041_21_after_with_person_and_to_merge_and_an_agents_draft_is_held` | `tests/test_shipmill_link.py::test_s041_21_after_with_person_and_to_merge_and_an_agents_draft_is_held` |

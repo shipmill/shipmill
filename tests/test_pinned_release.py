@@ -21,7 +21,6 @@ from shipmill import UVX, plugin_pin, requires
 from shipmill.errors import ReleaseError
 from shipmill.plugin import READ_MARKETPLACE, latest_release, loaded, marketplace_release
 from shipmill.policy import Policy
-from shipmill.scripts import chains
 from shipmill.stamp import write_version
 from shipmill.state import setup
 from shipmill.version import Version
@@ -254,22 +253,11 @@ def setup_state():
     return ss.gh_writer(checkout, ss.watch_module())
 
 
-def chains():
-    try:
-        load("chains", "skills/github-issue-triage/scripts/chains.py")
-    except ImportError as found:  # past its guard, it only runs the command and holds no name
-        if "only runs `shipmill script chains`" not in str(found):
-            raise
-    from shipmill.scripts import chains as links
-
-    return links.writer(checkout)
-
-
-names = ["setup_state", "chains"] if only == "all" else [only]
+names = ["setup_state"] if only == "all" else [only]
 print(json.dumps({"python": list(sys.version_info[:2]), **{n: globals()[n]() for n in names}}))
 """
-# shipped.py writes nothing since D-69 (#921), so it has no writing gh
-SCRIPTS = ["setup_state", "chains"]
+# shipped.py writes nothing since D-69 (#921), and `script chains link` writes in process, so neither has a writing gh
+SCRIPTS = ["setup_state"]
 
 
 def uv() -> str:
@@ -300,7 +288,6 @@ def writers_in_process(checkout: Path, only: str = "all") -> subprocess.Complete
 
         found: dict[str, Callable[[], list[str]]] = {
             "setup_state": setup_state,
-            "chains": lambda: chains.writer(checkout),
         }
         names = SCRIPTS if only == "all" else [only]
         print(json.dumps({"python": list(sys.version_info[:2]), **{n: found[n]() for n in names}}))

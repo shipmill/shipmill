@@ -139,6 +139,17 @@ class Reopened:
 
 
 @dataclass(frozen=True, slots=True)
+class Rewritten:
+    """An item whose body the write rewrote, or whose comment it deleted; its row is dropped and read
+    again"""
+
+    ref: ItemRef
+
+    def __post_init__(self) -> None:
+        _ref(self.ref, "a rewritten item")
+
+
+@dataclass(frozen=True, slots=True)
 class Created:
     """S-158-32: an item the write filed, from the text it sent and GitHub's answer: its kind,
     title, body, labels, assignees, author, when it was created and updated, and its URL; a fact
@@ -223,13 +234,16 @@ class Reviewed:
 
 
 # S-158-32: one typed value per kind of write a change names (spec 158 section 11's table)
-type Change = Commented | CommentEdited | Labelled | ItemClosed | Reopened | Created | Linked | Unlinked | Reviewed
+type Change = (
+    Commented | CommentEdited | Labelled | ItemClosed | Reopened | Rewritten | Created | Linked | Unlinked | Reviewed
+)
 CHANGES: tuple[type, ...] = (
     Commented,
     CommentEdited,
     Labelled,
     ItemClosed,
     Reopened,
+    Rewritten,
     Created,
     Linked,
     Unlinked,
@@ -305,7 +319,7 @@ def apply_change(facts: ItemFacts, change: Change, extract: Extract, text_wait: 
             return None
         close = CloseEvent(change.at, change.actor)
         return _replaced(facts, open=False, closed_at=github_time(change.at), close=close, closed_as=change.reason)
-    if isinstance(change, (Reopened, Created)):
+    if isinstance(change, (Reopened, Rewritten, Created)):
         return None
     if isinstance(change, Reviewed):
         return facts

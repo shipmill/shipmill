@@ -25,8 +25,7 @@ from .conftest import POLICY
 from .test_app import REPO, FakeSigner, key_file
 from .test_app_gh import WITH_APP, Host, checkout, default_branch, host
 from .test_app_token import MintApi
-from .test_moves import intake
-from .test_progress_wait import Chains, Item, shipmill
+from .test_progress_wait import Item, shipmill
 
 __all__ = ["host"]  # the fixture, shared with test_app_gh
 
@@ -136,7 +135,7 @@ def cached(folder: Path, refs: Iterable[ItemRef]) -> set[ItemRef]:
         cache.close()
 
 
-def run(root: Path, host: Host, gh: Gh, args: Sequence[str], chains: Chains | None = None) -> int:
+def run(root: Path, host: Host, gh: Gh, args: Sequence[str]) -> int:
     return main(
         ["--repo", str(root), *args],
         api=MintApi(expires_from=dt.datetime.now(dt.UTC)),
@@ -147,8 +146,6 @@ def run(root: Path, host: Host, gh: Gh, args: Sequence[str], chains: Chains | No
         gh_runner=lambda argv, env: gh(argv, env)[0],
         gh_feed=lambda argv, env, fed: gh(argv, env)[0],
         login=lambda: "amy",
-        state=intake(),
-        chains=chains or Chains(),
     )
 
 
@@ -171,7 +168,6 @@ class Case:
     args: tuple[str, ...]
     gh: Callable[[], Gh] = Gh
     touched: tuple[int, ...] = (7,)
-    chains: tuple[Mapping[str, object], ...] = ()
     setup: Callable[[Path], None] = lambda root: None
     app: bool = False  # run as the App, through spec 147's harness: gh an Item
 
@@ -204,16 +200,6 @@ CASES: dict[str, Case] = {
         setup=notify,
     ),
     "triage verdict": Case(("triage", "verdict", "7", "implement")),
-    "wait": Case(
-        ("wait", "5", "--on", f"{REPO}#7", "--why", "the parser lands first"),
-        touched=(5, 7),
-        chains=({"ok": True, "link": "linked"},),
-        app=True,
-    ),
-    "link": Case(("link", "#7", "--blocked-by", "#8"), touched=(7, 8), chains=({"ok": True, "link": "linked"},)),
-    "unlink": Case(
-        ("unlink", "#7", "--blocked-by", "#8"), touched=(7, 8), chains=({"ok": True, "link": "not linked"},)
-    ),
 }
 
 
@@ -237,9 +223,9 @@ def test_s158_23_each_operations_run_deletes_the_rows_of_the_items_it_touched(
         args += ["--plan-file", plan_file(root)]
     if case.app:
         item = Item(items={(REPO, 5): (True, False), (REPO, 7): (True, False)})
-        code = shipmill(root, host, item, [*args, "--json"], key_file(tmp_path), Chains(*case.chains))
+        code = shipmill(root, host, item, [*args, "--json"], key_file(tmp_path))
     else:
-        code = run(root, host, case.gh(), [*args, "--json"], Chains(*case.chains))
+        code = run(root, host, case.gh(), [*args, "--json"])
     assert code == 0, capsys.readouterr()
     found = json.loads(capsys.readouterr().out)
     assert (found["ok"], found["operation"]) == (True, operation)
@@ -302,7 +288,7 @@ def test_s158_23_an_unregistered_operation_is_refused_by_the_shared_path(tmp_pat
         cli._settled(tmp_path, "pool take", operations.Done("u", False, False, touched=()), lambda root, cache: None)
 
 
-OPERATION_MODULES = ("moves", "asking", "wait", "link")
+OPERATION_MODULES = ("asking",)
 
 
 # proves: S-158-23

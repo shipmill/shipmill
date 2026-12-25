@@ -21,7 +21,7 @@ from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.label import Labels
 from shipmill.domain.reference import ItemRef
 from shipmill.forge.item_hub import ItemHub
-from shipmill.forge.writer import AppReach, Writer
+from shipmill.forge.writer import AppReach, Gh, OneCall, Writer
 from shipmill.gitrepo import Git
 from shipmill.ops.project_moves import Heads
 from shipmill.store.cache import Cache, NoReads
@@ -90,12 +90,15 @@ def scratch(tree: Path, config: str, repo: str = REPO, files: Mapping[str, str] 
     landed(tree, config)
 
 
-def landed(root: Path, config: str) -> None:
-    """`.github/shipmill.toml` committed as config, on `origin/HEAD` and in the work tree"""
+def landed(root: Path, config: str | None) -> None:
+    """`.github/shipmill.toml` committed as config, or gone with None, on `origin/HEAD` and in the work tree"""
     git = Git(root, "t", "t@example.com")
     path = root / ".github" / "shipmill.toml"
     path.parent.mkdir(exist_ok=True)
-    path.write_text(config, encoding="utf-8")
+    if config is None:
+        path.unlink()
+    else:
+        path.write_text(config, encoding="utf-8")
     git.run("add", "-A")
     git.run("commit", "-q", "--allow-empty", "-m", "config")
     git.run("update-ref", "refs/remotes/origin/main", "HEAD")
@@ -217,15 +220,20 @@ class World:
         """Break the write at this place, from 0; landed for one that went through all the same"""
         self.replay.state["fail"][str(write)] = {"stderr": stderr, "landed": landed}
 
-    def writer(self, top: Path, repo: str, command: str, *, host: bool = False) -> Writer:
-        given: dict[str, Any] = {"environ": self.environ, "home": self.home, "reach": self.reach}
-        return Writer(top, repo, command, gh=self.replay.gh, host=host, **given)
+    @property
+    def gh(self) -> Gh:
+        """The gh its writers call"""
+        return self.replay.gh
+
+    def writer(self, top: Path, repo: str, command: str, *, once: OneCall | None = None) -> Writer:
+        given: dict[str, Any] = {"environ": self.environ, "home": self.home, "reach": self.reach, "gh": self.gh}
+        return Writer(top, repo, command, once=once, **given)
 
     def desk(
-        self, root: Path, command: str, *, write: bool, repo: str | None = None, host: bool = False
+        self, root: Path, command: str, *, write: bool, repo: str | None = None, once: OneCall | None = None
     ) -> frame.Desk[ItemHub]:
         given: dict[str, Any] = {"environ": self.environ, "login": lambda: "amy", "writer": self.writer}
-        return frame.desk(root, command, write=write, repo=repo, host=host, **given)
+        return frame.desk(root, command, write=write, repo=repo, once=once, **given)
 
     def run(self, *argv: str, repo: Path | None = None, tty: bool = False, out: io.StringIO | None = None) -> Answered:
         """argv, its command's words first, through the runner"""

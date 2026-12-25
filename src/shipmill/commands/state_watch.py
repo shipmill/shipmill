@@ -99,7 +99,7 @@ from shipmill.policy.trends import TrendsConfig
 from shipmill.policy.triage_settings import TriageSettings
 from shipmill.release_marks import incident as incident_pair
 from shipmill.release_marks import proposal as proposal_pair
-from shipmill.script_commands import COMMANDS, SCRIPT, TRENDS_SCRIPT, child_failure, exit_code
+from shipmill.script_commands import CHAINS_SCRIPT, TRENDS_SCRIPT, child_failure, exit_code
 from shipmill.scripts import precheck
 from shipmill.store import checkout, watch_checkout
 from shipmill.store import watch_host as host_reads
@@ -112,7 +112,7 @@ HELP = "what a repo's issue-to-release pipeline needs now, a row per finding"
 CALLER = "watch_state.py"  # S-155-2: the caller its gh calls' ledger lines name
 SKILLS = skills_dir()
 # the scripts a row's fix names for a person to run
-CHAINS = SKILLS / COMMANDS[SCRIPT]["chains"]
+CHAINS = SKILLS / CHAINS_SCRIPT
 UPSTREAM_STATE = SKILLS / "github-issue-triage" / "scripts" / "upstream_state.py"
 TRENDS = SKILLS / TRENDS_SCRIPT
 

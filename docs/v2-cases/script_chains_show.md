@@ -1,7 +1,7 @@
 # `script chains show`
 
 Moved in spec 171's slice 9 (S-171-21), with [`impact`](script_chains_impact.md), [`stalled`](script_chains_stalled.md) and
-[`path`](script_chains_path.md); `scripts/chains.py` keeps `link` and `unlink` until slice 15. The tests keep their
+[`path`](script_chains_path.md); [`link`](link.md) and [`unlink`](unlink.md) followed in slice 15. The tests keep their
 names and run the moved command through `tests/chains_out.py`. The JSON is one object with `ok` and `command`:
 `outcome`, `rows` as before, and `notes`, which held the line on stderr. A label list past its page is refused
 as one "a chain does not page"
@@ -49,20 +49,20 @@ as one "a chain does not page"
 | `tests/test_s153_chains_model.py::test_s153_7_every_other_key_line_and_exit_code_of_the_walks_views_is_as_on_main` | `tests/test_s153_chains_model.py::test_s153_7_every_other_key_line_and_exit_code_of_the_walks_views_is_as_on_main` |
 | `tests/test_s153_chains_model.py::test_s153_6_an_untrusted_issue_reads_kind_issue_and_trusted_false_its_state_untrusted_as_on_main` | `tests/test_s153_chains_model.py::test_s153_6_an_untrusted_issue_reads_kind_issue_and_trusted_false_its_state_untrusted_as_on_main` |
 | `tests/test_s153_chains_model.py::test_s153_6_an_unreadable_item_reads_kind_and_trusted_null_and_a_trusted_one_true` | `tests/test_s153_chains_model.py::test_s153_6_an_unreadable_item_reads_kind_and_trusted_null_and_a_trusted_one_true` |
-| `tests/test_s153_chains_model.py::test_s153_5_the_moved_module_declares_no_reference_or_kind_of_its_own` | `tests/test_s153_chains_model.py::test_s153_5_the_moved_module_declares_no_reference_or_kind_of_its_own` |
+| `tests/test_s153_chains_model.py::test_s153_5_the_moved_module_declares_no_reference_or_kind_of_its_own` | struck: the module is gone; `tests/test_v2_names.py` lets no v2 module declare a second reference |
 | `tests/test_s153_chains_model.py::test_s153_5_a_reference_read_from_a_node_and_a_depends_on_line_is_the_model_s` | `tests/test_s153_chains_model.py::test_s153_5_a_reference_read_from_a_node_and_a_depends_on_line_is_the_model_s` |
 | `tests/test_chains_e2e.py::test_s017_23_a_chain_across_three_repos_advances_with_the_person_acting_only_on_their_item` | `tests/test_chains_e2e.py::test_s017_23_a_chain_across_three_repos_advances_with_the_person_acting_only_on_their_item` |
 | `tests/test_s160_pr_depends.py::test_s160_23_chains_show_reads_a_pull_requests_holds_as_pull_depends` | `tests/test_s160_pr_depends.py::test_s160_23_chains_show_reads_a_pull_requests_holds_as_pull_depends` |
 | `tests/test_chains_upstream_setup_in_package.py::test_s148_9_each_moved_script_is_the_guard_and_the_shim` | `tests/test_chains_upstream_setup_in_package.py::test_s171_21_the_chains_script_holds_the_guard_and_the_command_alone` |
 | `tests/test_chains_upstream_setup_in_package.py::test_s148_9_a_script_loaded_by_its_path_gets_the_package_modules_names` | struck: the script runs the commands and holds no name to read, as retro.py since slice 14 |
-| `tests/test_script_commands.py::test_s148_1_a_commands_help_is_its_scripts` | `tests/test_script_chains_reads.py::test_s171_21_the_help_lists_the_writes_and_the_reads` |
+| `tests/test_script_commands.py::test_s148_1_a_commands_help_is_its_scripts` | struck: each command has its own `--help`, and the group's comes from the registry |
 
 ## Lost fixes
 
 | Fix | Held by |
 |---|---|
 | #3299, a collaborator whose association reads NONE trusted by write access (D-223) | `tests/test_chains_show.py::test_trusted_only_follows_another_repos_issue_by_a_collaborator_of_the_origin` |
-| #3112, a connection whose cursor stays put is refused, never read for ever | `tests/test_3110_review_notes.py::test_3110_f2_a_stuck_cursor_in_the_cycle_walk_prints_the_failure_object` |
+| #3112, a connection whose cursor stays put is refused, never read for ever | `tests/test_s171_link.py::test_3110_f2_a_cursor_that_sticks_is_a_failure_that_names_the_item` |
 | #3037, a wait recorded in shipmill's pair or the App's comment, and prose that holds nothing | `tests/test_chain_impact.py::test_s086_2_untrusted_unreadable_and_closed_issues_add_nothing` |
 | #3032, a pull request waits on what its newest own pair names | `tests/test_s160_pr_depends.py::test_s160_23_chains_show_reads_a_pull_requests_holds_as_pull_depends` |
 | #2887 and #2846, one reference and one kind, the read's trust apart | `tests/test_s153_chains_model.py::test_s153_5_a_reference_read_from_a_node_and_a_depends_on_line_is_the_model_s`, `tests/test_s153_chains_model.py::test_s153_6_an_untrusted_issue_reads_kind_issue_and_trusted_false_its_state_untrusted_as_on_main` |

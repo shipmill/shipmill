@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The links of a chain of work across issues and repos (spec 017): `shipmill script chains <command>`, run
-with this script's arguments. `show`, `impact`, `stalled` and `path` read a chain, each with its own `--help`;
-`link` and `unlink` write it, and their usage is the docstring of src/shipmill/scripts/chains.py.
+with this script's arguments. `show`, `impact`, `stalled` and `path` read a chain, and `link` and
+`unlink` write it, each with its own `--help`.
 
 This file keeps the guard and the command alone, and holds no name to read. Python 3.10, standard
 library only.

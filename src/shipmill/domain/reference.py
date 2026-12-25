@@ -6,13 +6,13 @@ goal's, and `GoalRef`, a goal's id as given. `model.py` imports both back.
 from dataclasses import dataclass
 
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.grammar import GOAL_ID, GOAL_REF, HOME_GOAL, HOME_REF, REF, REPO
+from shipmill.domain.grammar import GOAL_ID, GOAL_REF, HOME_GOAL, HOME_REF, LARGEST, REF, REPO
 
 
 @dataclass(frozen=True, slots=True, eq=False, init=False)
 class ItemRef:
     """S-153-1, S-153-3: the one reference to an issue or pull request, owner/name#N. It refuses
-    a repo outside REF's grammar or a number below 1 at construction, so it never holds a quote,
+    a repo or a number outside REF's grammar at construction, so it never holds a quote,
     a space or a #; equality, hash and order follow `key`, the repo compared case-blind, and its
     str keeps the repo as it was read. S-161-27: or a goal of the repo's direction, `owner/name
     G-n` (`ItemRef(repo, goal="G-3")`), which holds a goal id and no number: its `number` refuses,
@@ -30,7 +30,7 @@ class ItemRef:
             if not isinstance(goal, str) or GOAL_ID.fullmatch(goal) is None:
                 raise ShipmillError(f"{goal!r} is no goal id G-n of {repo}")
             item: int | str = goal
-        elif isinstance(number, bool) or not isinstance(number, int) or number < 1:
+        elif isinstance(number, bool) or not isinstance(number, int) or not 1 <= number <= LARGEST:
             raise ShipmillError(f"{number!r} is no item number of {repo}")
         else:
             item = number

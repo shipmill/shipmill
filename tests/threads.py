@@ -1,7 +1,7 @@
 """The thread kinds' comments as shipmill writes them, for tests (spec 160 part 3d): status,
 handoff, verified, still-waits, close-confirmed, check (failed, waiting, after), veto-handled,
 waits-on and reverted. A text a command composes comes from that command's composer
-(`status_comment.status_text` for `shipmill progress` and `--status`, `wait.body` for `shipmill wait`,
+(`status_comment.status_text` for `shipmill progress` and `--status`, `ops.link.hold_text` for `shipmill wait`,
 `command_marks.reverted_pair` for `shipmill revert open`); every other text follows the skills' templates
 (comments.md, needs-decision.md), which a session posts through `shipmill gh`, opening with the
 pair `shipmill marker render` prints (`thread_marks`), the text under it.
@@ -16,7 +16,7 @@ import re
 from collections.abc import Container, Mapping, Sequence
 from typing import Any
 
-from shipmill import command_marks, item_marks, thread_marks, wait
+from shipmill import command_marks, item_marks, thread_marks
 from shipmill.agent_marker import PAIR, carries, marked
 from shipmill.command_marks import RevertMark
 from shipmill.domain.items import readings
@@ -28,11 +28,11 @@ from shipmill.model import (
     Author,
     CommentRef,
     ItemRef,
-    Kind,
     Marker,
     Remark,
     TextFacts,
 )
+from shipmill.ops.link import hold_text
 from shipmill.state import triage
 from shipmill.thread_marks import CheckKind, CheckMark, HandOffMark
 
@@ -145,12 +145,11 @@ def veto_handled(zone: str = "triage-verdict", text: str | None = None, *, signe
 
 
 def waits_on(item: str, why: str | None = None, *, turn: bool = False, repo: str = REPO, signed: bool = True) -> str:
-    """The hold comment `shipmill wait N --on <item>` posts on an item of repo (`wait.body`): the
+    """The hold comment `shipmill wait N --on <item>` posts on an item of repo (`ops.link.hold_text`): the
     waits-on pair naming item (`owner/repo#M`), with turn=yes for a turn, then `Waits for:
     <why>.` for a hold"""
-    waited_repo, _, number = item.partition("#")
-    waited = wait.Facts(waited_repo, int(number), True, Kind.ISSUE)
-    return _signed(wait.body(waited, wait.WaitRequest(1, item, why, turn), repo), signed)
+    text = hold_text(ItemRef.parse(item), repo, None if turn else why or "")
+    return _signed(marked(text), signed)
 
 
 def reverted(pull: int, revert_pull: int, text: str | None = None, *, signed: bool = True) -> str:

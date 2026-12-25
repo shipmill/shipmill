@@ -4,10 +4,8 @@ and `trusted`"""
 
 import collections
 import contextlib
-import dataclasses
 import io
 import json
-import typing
 from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
@@ -15,10 +13,8 @@ from typing import Any
 
 import pytest
 
-from shipmill.domain.items.chain import ChainItem
 from shipmill.forge.chain_reads import ChainReader, named, walk
 from shipmill.model import ItemRef, Kind
-from shipmill.scripts import chains
 
 from . import chains_out, threads
 from .test_chain_impact import NOW
@@ -335,33 +331,11 @@ def test_s153_6_an_unreadable_item_reads_kind_and_trusted_null_and_a_trusted_one
 SPELLED = ("Mixed/Case", "my.org/re.po", "a-b/c-d", "under_score/x_y", "MY.Org/Re_Po-X")
 
 
-def test_s153_5_the_moved_module_declares_no_reference_or_kind_of_its_own() -> None:
-    declared = [
-        value
-        for value in vars(chains).values()
-        if isinstance(value, type) and value.__module__ == chains.__name__ and dataclasses.is_dataclass(value)
-    ]
-    assert declared, "the module's records are dataclasses"
-    for record in declared:
-        names = {f.name for f in dataclasses.fields(record)}
-        assert not {"repo", "number"} <= names, record
-        assert not {"owner", "name", "number"} <= names, record
-    assert not hasattr(chains, "Ref")
-    item, issue = typing.get_type_hints(ChainItem), typing.get_type_hints(chains.Issue)
-    assert item["ref"] is ItemRef and issue["ref"] is ItemRef
-    assert item["kind"] == Kind | None and issue["kind"] is Kind
-    assert item["trusted"] == bool | None
-    assert item["holds"] == tuple[tuple[ItemRef, str | None], ...] and item["waited_on_by"] == tuple[ItemRef, ...]
-
-
 @pytest.mark.parametrize("spelled", SPELLED)
 def test_s153_5_a_reference_read_from_a_node_and_a_depends_on_line_is_the_model_s(spelled: str) -> None:
     ref = ItemRef(spelled, 7)
     node = named({"repository": {"nameWithOwner": spelled}, "number": 7})
     assert type(node) is ItemRef and node == ref and str(node) == f"{spelled}#7"
-    assert chains.parse_ref(f"{spelled}#7") == ref and str(chains.parse_ref(f"{spelled}#7")) == f"{spelled}#7"
-    with pytest.raises(SystemExit):  # S-161-27: a goal's ref is no chain's start
-        chains.parse_ref(f"{spelled} G-3")
     forge = Forge(chains_out)
     forge.issue("o/r#1", depends=[f"{spelled}#7", f"{spelled}#8"])
     forge.issue(f"{spelled.swapcase()}#7")  # GitHub's own spelling of it differs in case

@@ -4,7 +4,7 @@ GitHub's time stamp, a marker key's whole number, time and date, a config upgrad
 label registry's color, config section and key, spec number and placeholder, the texts the gate's
 records key by, the eval suite's source, commit and case-file lines, and a goal plan's lines. The few other `domain`
 modules that import `re` each read one kind of text (`tests/test_v2_imports.py`, RE_ALLOWED);
-`model.py` imports each of the older ones back.
+`model.py` imports each of the older ones back, but the label registry's, which `domain.items.label_registry` reads.
 """
 
 import datetime as dt
@@ -18,6 +18,7 @@ type Pattern = re.Pattern[str]
 # A number of a person's text, 18 digits at most, so it reads as an int (Python refuses one past
 # 4,300 digits) and fits SQLite's 64-bit INTEGER; a longer one is off the grammar
 NUMBER = r"[1-9]\d{0,17}"
+LARGEST = 10**18 - 1  # the last number NUMBER reads, so a writer refuses what a reader would
 REF = re.compile(rf"(?P<repo>[\w.-]+/[\w.-]+)#(?P<number>{NUMBER})")
 
 REPO = re.compile(r"[\w.-]+/[\w.-]+")  # S-153-1: an owner/name in REF's grammar

@@ -2,7 +2,7 @@
 write and returns a `Done`, or raises `Refused` naming each rule that failed with its stable
 `Code`. The CLI renders either as text or, with `--json`, as one JSON object (`as_json`); the
 gate and later adapters call the operations in process. Nothing here knows one family of
-operations: the relay family lives in `answer.py`, `decision_note.py`, and `moves.py`.
+operations: each lives in its own module of `ops/`.
 
 Spec 158 (S-158-23): every `Done` names the items its operation wrote on (`touched`), and each
 adapter that runs an operation hands the `Done` to `settle`, which drops those items' rows from

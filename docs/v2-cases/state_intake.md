@@ -150,7 +150,7 @@ now, so a title can't start a line of its own
 | `tests/test_gh_call.py::test_2117_each_script_family_runs_a_502_read_once_more` | `tests/test_gh_call.py::test_2117_each_script_family_runs_a_502_read_once_more` |
 | `tests/test_goal_holder.py::test_s152_2_the_tables_keys_are_the_scripts_words` | `tests/test_goal_holder.py::test_s152_2_the_tables_keys_are_the_scripts_words` |
 | `tests/test_goal_holder.py::test_s152_5_a_heads_holder_is_read_through_the_table` | `tests/test_goal_holder.py::test_s152_5_a_heads_holder_is_read_through_the_table` |
-| `tests/test_goal_holder.py::test_s152_5_moves_head_and_head_state_carry_the_same_holder` | `tests/test_goal_holder.py::test_s152_5_moves_head_and_head_state_carry_the_same_holder` |
+| `tests/test_goal_holder.py::test_s152_5_moves_head_and_head_state_carry_the_same_holder` | struck: `moves.Head` is gone, and a project command takes the head as an object, so no line is read back |
 | `tests/test_goal_holder_outputs.py::test_s152_8_every_output_is_as_before` | `tests/test_goal_holder_outputs.py::test_s152_8_every_output_is_as_before` |
 | `tests/test_goal_project_docs.py::test_s106_27_the_documented_names_are_the_ones_intake_reads` | `tests/test_goal_project_docs.py::test_s106_27_the_documented_names_are_the_ones_intake_reads` |
 | `tests/test_goal_report_sweep.py::test_2021_tier_4_and_6_plan_trust_reads_no_goal_report` | `tests/test_goal_report_sweep.py::test_2021_tier_4_and_6_plan_trust_reads_no_goal_report` |
@@ -304,7 +304,7 @@ now, so a title can't start a line of its own
 | `tests/test_intake_plans_in_package.py::test_s148_6_a_script_loaded_by_its_path_gets_the_package_modules_names_as_the_same_objects` | `tests/test_intake_plans_in_package.py::test_s169_26_a_script_loaded_by_its_path_holds_no_names` |
 | `tests/test_intake_plans_in_package.py::test_s148_6_answer_imports_the_package_module_and_loads_no_file` | struck: the module `answer.py` is gone, and `tests/test_v2_imports.py` holds what an operation imports |
 | `tests/test_intake_plans_in_package.py::test_s148_6_cli_runs_intake_in_process_as_the_script_ran` | `tests/test_intake_plans_in_package.py::test_s169_26_the_old_readers_run_reads_as_the_scripts_process_did` |
-| `tests/test_intake_plans_in_package.py::test_s148_6_the_moves_projects_read_runs_intake_in_process_in_the_checkout` | `tests/test_intake_plans_in_package.py::test_s148_6_the_moves_projects_read_runs_intake_in_process_in_the_checkout` |
+| `tests/test_intake_plans_in_package.py::test_s148_6_the_moves_projects_read_runs_intake_in_process_in_the_checkout` | `tests/test_intake_plans_in_package.py::test_s148_6_a_projects_read_runs_intake_in_process_in_the_checkout` |
 | `tests/test_intake_plans_in_package.py::test_s148_6_the_command_calls_the_modules_main_loading_no_file` | `tests/test_intake_plans_in_package.py::test_s169_26_the_module_the_old_readers_import_runs_no_command_of_its_own` |
 | `tests/test_intake_projects_paging.py::test_s106_12_a_connection_still_short_after_paging_is_refused` | `tests/test_intake_projects_paging.py::test_s106_12_a_connection_still_short_after_paging_is_refused` |
 | `tests/test_intake_projects_start.py::test_s106_9_the_products_plans_are_read_for_overdue_and_accept_time` | `tests/test_intake_projects_start.py::test_s106_9_the_products_plans_are_read_for_overdue_and_accept_time` |
@@ -350,9 +350,9 @@ now, so a title can't start a line of its own
 | `tests/test_moves.py::test_s108_12_through_the_cli_a_failed_label_exits_with_ghs_code` | `tests/test_relay_commands.py::test_s171_3_the_last_write_that_fails_is_the_one_a_retry_makes` |
 | `tests/test_moves.py::test_through_the_cli_hold_creates_the_missing_label_then_relays_once` | `tests/test_project_moves.py::test_1828_a_label_the_repo_lacks_is_made_before_the_one_relay` |
 | `tests/test_moves.py::test_through_the_cli_a_failed_label_create_exits_2_and_posts_no_relay` | `tests/test_project_moves.py::test_1828_a_label_that_cant_be_made_posts_no_relay_unless_a_concurrent_run_made_it` |
-| `tests/test_moves.py::test_s108_5_check_files_the_check_issue_and_links_it_to_the_head` | `tests/test_moves.py::test_s108_5_check_files_the_check_issue_and_links_it_to_the_head` |
-| `tests/test_moves.py::test_s108_6_a_missing_check_file_exits_2_before_any_read` | `tests/test_moves.py::test_s108_6_a_missing_check_file_exits_2_before_any_read` |
-| `tests/test_moves.py::test_through_the_cli_check_files_the_issue_then_runs_chains_link` | `tests/test_moves.py::test_through_the_cli_check_files_the_issue_then_runs_chains_link` |
+| `tests/test_moves.py::test_s108_5_check_files_the_check_issue_and_links_it_to_the_head` | `tests/test_s171_project_check.py::test_s108_5_check_files_the_check_issue_and_links_it_to_the_head` |
+| `tests/test_moves.py::test_s108_6_a_missing_check_file_exits_2_before_any_read` | `tests/test_s171_project_check.py::test_s108_6_a_missing_file_and_every_bad_argument_are_refused_before_any_read` |
+| `tests/test_moves.py::test_through_the_cli_check_files_the_issue_then_runs_chains_link` | `tests/test_s171_project_check.py::test_s108_5_check_files_the_check_issue_and_links_it_to_the_head` |
 | `tests/test_moves.py::test_s108_15_an_opportunity_move_prints_what_it_wrote_and_reads_no_state` | `tests/test_relay_commands.py::test_1947_a_run_reads_the_comments_once_and_nothing_after_its_first_write` |
 | `tests/test_moves.py::test_s108_15_spec_107s_answer_prints_its_url_alone` | `tests/test_read_facts.py::test_s131_6_a_move_prints_no_state_line_and_runs_no_label_command` |
 | `tests/test_open_items_skip_goals.py::test_1866_without_the_goal_triggers_no_goal_row_is_read_and_the_plans_rows_stay` | `tests/test_open_items_skip_goals.py::test_1866_without_the_goal_triggers_no_goal_row_is_read_and_the_plans_rows_stay` |
@@ -369,7 +369,7 @@ now, so a title can't start a line of its own
 | `tests/test_parallel_gh_reads.py::test_2287_intake_reads_each_connections_pages_beside_the_others` | `tests/test_parallel_gh_reads.py::test_2287_intake_reads_each_connections_pages_beside_the_others` |
 | `tests/test_parallel_gh_reads.py::test_2287_intake_a_failed_read_stops_the_run_with_the_serial_runs_message` | `tests/test_parallel_gh_reads.py::test_2287_intake_a_failed_read_stops_the_run_with_the_serial_runs_message` |
 | `tests/test_pinned_release.py::test_s031_4_intake_runs_the_pinned_cli_too` | struck: the direction is read in process, with no pinned CLI |
-| `tests/test_plan_link_keeps_body.py::test_2100_an_accepted_filed_plan_linked_blocked_by_still_reads_filed` | `tests/test_plan_link_keeps_body.py::test_2100_an_accepted_filed_plan_linked_blocked_by_still_reads_filed` |
+| `tests/test_plan_link_keeps_body.py::test_2100_an_accepted_filed_plan_linked_blocked_by_still_reads_filed` | `tests/test_s171_replay.py::test_s171_8_a_command_writes_what_the_release_wrote[link]` |
 | `tests/test_plan_skill.py::test_s028_15_the_filed_item_template_carries_the_marker_plans_py_reads` | `tests/test_plan_skill.py::test_s028_15_the_filed_item_template_carries_the_marker_plans_py_reads` |
 | `tests/test_plan_skill.py::test_s028_15_the_commands_the_skill_names_exist` | `tests/test_plan_skill.py::test_s028_15_the_commands_the_skill_names_exist` |
 | `tests/test_plan_skill.py::test_s105_11_the_skill_gives_the_goal_sections_lines_for_each_kind` | `tests/test_plan_skill.py::test_s105_11_the_skill_gives_the_goal_sections_lines_for_each_kind` |
