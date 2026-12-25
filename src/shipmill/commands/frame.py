@@ -14,6 +14,7 @@ from typing import Protocol
 from shipmill import ops, policy
 from shipmill.commands import Arguments, arguments
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.grammar import RepoName
 from shipmill.forge.item_hub import ItemHub
 from shipmill.forge.repo_gh import RepoGh
 from shipmill.forge.writer import Writer
@@ -57,7 +58,7 @@ class Desk[H]:
 class At[H](Protocol):
     """Finds the desk of a folder; write is False on a dry run, which needs no identity to write"""
 
-    def __call__(self, root: Path, command: str, *, write: bool) -> Desk[H]: ...
+    def __call__(self, root: Path, command: str, *, write: bool, repo: str | None = None) -> Desk[H]: ...
 
 
 def desk(
@@ -65,17 +66,20 @@ def desk(
     command: str,
     *,
     write: bool,
+    repo: str | None = None,
     environ: Mapping[str, str] = os.environ,
     login: LoginReader | None = None,
     writer: Callable[[Path, str, str], Writer] = Writer,
 ) -> Desk[ItemHub]:
-    """The desk of the checkout root is in. Refused, before any read of GitHub, for a folder in no
-    checkout, an origin that is no GitHub repo, and a write no identity allows"""
+    """The desk of the checkout root is in, writing to its own repo or to the one given. Refused,
+    before any read of GitHub, for a folder in no checkout, an origin that is no GitHub repo, a repo
+    not its own in a component, and a write no identity allows"""
     if not root.is_dir():
         raise ShipmillError(f"--repo {root} is not a folder")
     top, git = repo_checkout.top_of(root, {}, f"shipmill {command}")
-    repo = repo_checkout.repo_of(top, git, None, f"shipmill {command}")
-    out = writer(top, repo, command)
+    own = checkout.origin(top) if repo is not None else repo_checkout.repo_of(top, git, None, f"shipmill {command}")
+    target = str(RepoName(repo)) if repo is not None else str(own)
+    out = writer(top, target, command)
     if write:
         out.identity()
 
@@ -83,7 +87,8 @@ def desk(
     def settings() -> policy.Settings | None:
         found = checkout.landed_settings(top)
         if found is not None and found.product is not None:
-            found.product.refuse_self(repo)
+            found.product.refuse_self(own)
+            found.product.refuse_outside(target, own, "-R")
         return found
 
     def maintainers() -> frozenset[str]:
@@ -92,8 +97,10 @@ def desk(
         resolved = resolve(roles, login or RepoGh(top).login, environ.get(GATE_MAINTAINER, ""))
         return frozenset(str(user).lower() for user in resolved[0].users)
 
+    if repo is not None:
+        settings()  # a component writes to its own repo alone
     hub = ItemHub(out)
-    return Desk(command, top, repo, hub, out, settings, functools.cache(maintainers), hub.bot)
+    return Desk(command, top, target, hub, out, settings, functools.cache(maintainers), hub.bot)
 
 
 def item_number(text: str) -> int:

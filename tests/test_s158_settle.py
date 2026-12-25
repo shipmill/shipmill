@@ -250,7 +250,6 @@ CASES: dict[str, Case] = {
     },
     "triage verdict": Case(("triage", "verdict", "7", "implement")),
     "readings record": Case(("readings", "record", "7", "--of", "101", "--edited", at(0), "veto=yes"), ReadingsGh),
-    "progress": Case(("progress", "5", "--text", "Rebased"), touched=(5,), app=True),
     "wait": Case(
         ("wait", "5", "--on", f"{REPO}#7", "--why", "the parser lands first"),
         touched=(5, 7),
@@ -301,33 +300,6 @@ def test_s158_23_a_dry_run_touches_nothing_and_drops_no_row(tmp_path: Path, host
     assert cached(folder, [ItemRef(REPO, 7), CONTROL]) == {ItemRef(REPO, 7), CONTROL}
 
 
-# proves: S-158-23
-def test_s158_23_the_status_route_of_shipmill_gh_drops_its_items_row(tmp_path: Path, host: Host) -> None:
-    root = checkout(tmp_path, HOST_CONFIG)
-    folder = seed(root, [ItemRef(REPO, 7)])
-    gh = StatusGh()
-    assert run(root, host, gh, ["gh", "issue", "comment", "7", "--status", "--body", "Rebased"]) == 0
-    assert gh.wrote and cached(folder, [ItemRef(REPO, 7), CONTROL]) == {CONTROL}
-
-
-@dataclass
-class StatusGh(Gh):
-    """gh for a host's status write: the viewer by REST, no comments yet, then the create"""
-
-    wrote: bool = False
-
-    def __call__(self, argv: Sequence[str], env: Mapping[str, str]) -> tuple[int, str]:
-        args = list(argv[1:])
-        if args[:2] == ["api", "user"]:
-            return 0, "amy\n"
-        if args[0] == "api" and "-f" in args:
-            self.wrote = True
-            return 0, json.dumps({"html_url": f"https://github.com/{REPO}/issues/7#issuecomment-1"})
-        if args[-2:] == ["--jq", ".visibility"]:
-            return 0, "public\n"
-        return super().__call__(argv, env)
-
-
 # -- S-158-23: Done.touched is required, and settle is the one path that drops a row --------
 
 
@@ -376,7 +348,7 @@ def test_s158_23_an_unregistered_operation_is_refused_by_the_shared_path(tmp_pat
         cli._settled(tmp_path, "pool take", operations.Done("u", False, False, touched=()), lambda root, cache: None)
 
 
-OPERATION_MODULES = ("answer", "moves", "decision_note", "decision_veto", "asking", "progress", "wait", "link")
+OPERATION_MODULES = ("answer", "moves", "decision_note", "decision_veto", "asking", "wait", "link")
 
 
 # proves: S-158-23

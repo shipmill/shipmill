@@ -363,6 +363,13 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         "the CLI's form a refusal names (#236), the package root's, as `policy.agents` reads it. Removed by 4.5",
     ),
     (
+        "shipmill.commands.progress",
+        "shipmill.commands.items_show",
+        ("live",),
+        "the item's graph read live, which `--holds` lists from (S-161-39). Removed by 4.3, when the read leaves"
+        " `items_show` for a shared place",
+    ),
+    (
         "shipmill.commands.items_show",
         "shipmill.gitrepo",
         ("Git",),
@@ -407,6 +414,7 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
             "shipmill.ops.effect",
             "shipmill.ops.relay",
             "shipmill.ops.decision_answer",
+            "shipmill.ops.progress",
             "shipmill.forge.writer",
         )
     ),
@@ -1024,7 +1032,14 @@ def violations(
                     found.append(f"{where}: present module {imp.module} imports {imp.target} beyond views.View")
                 elif top == "commands" and imp.module != RUNNER:
                     beyond = beyond_results(root, imp)
-                    if beyond is not None:
+                    named = {  # an entry between two commands names each function taken
+                        index
+                        for index, (module, old, names, _) in enumerate(allowed)
+                        if beyond and names and (module, old) == (imp.module, imp.target)
+                        if layer == "commands" and set(beyond.split(", ")) <= set(names)
+                    }
+                    used_allowed |= named
+                    if beyond is not None and not named:
                         found.append(f"{where}: {layer} module {imp.module} imports {imp.target}, taking {beyond}")
                     if layer == "commands" and len(parts) > 2:
                         edges.setdefault(imp.module, set()).add(imp.target)
@@ -1435,6 +1450,24 @@ def test_s169_8_a_command_or_a_view_importing_outside_its_rule_fails(
             ("shipmill.commands.a", old, names, "") for old in NEVER_IN_COMMANDS for names in ((), ("main",))
         )
         assert any(reason in line for line in violations(root, allowed, (), ()))
+
+
+def test_s169_8_an_entry_lets_one_command_take_one_function_of_another(tmp_path: Path) -> None:
+    """S-169-8: an `ALLOWED` entry between two commands holds for its command, its target and its names
+    alone, and one no import uses is stale"""
+    layers = {f"{layer}/__init__.py": "" for layer in LAYERS} | {"commands/b.py": ""}
+    entry = ("shipmill.commands.a", "shipmill.commands.b", ("live",), "why")
+    taking = "from shipmill.commands.b import Sources, live\n"
+    assert violations(tree(tmp_path / "listed", layers | {"commands/a.py": taking}), (entry,), (), ()) == []
+    for name, text in (
+        ("commands/c.py", taking),
+        ("commands/a.py", "from shipmill.commands.b import live, run\n"),
+        ("commands/a.py", "from shipmill.commands import b\n"),
+        ("views/a.py", taking),
+    ):
+        root = tree(tmp_path / f"{name[0]}{len(text)}{name[-4]}", layers | {name: text})
+        assert any("taking" in line for line in violations(root, (entry,), (), ())), (name, text)
+    assert len(violations(tree(tmp_path / "unused", layers), (entry,), (), ())) == 1
 
 
 def test_s169_8_commands_importing_each_other_in_a_cycle_fail(tmp_path: Path) -> None:

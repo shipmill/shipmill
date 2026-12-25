@@ -127,10 +127,10 @@ Writes to an item:
 | Declaration | Carries | Written by | Read by |
 |---|---|---|---|
 | `app_gh.IssueClose` | `repo`, `number` a `gh issue close` names | `app_gh` | `handoff_close` |
-| `app_gh.StatusWrite` | `repo`, `number`, the text of a `--status` write (spec 090) | `app_gh` | `cli` |
+| `app_gh.StatusWrite` | `repo`, `number`, the text of a `--status` write (spec 090) | `app_gh` | `cli`, through `ops.progress` |
 | `gate.GhWrite` | the `number` a session's `shipmill gh issue|pr` write names (spec 138) | `gate` | `gate` |
 | `model.ItemClosed` | a close a write made: `ref`, `at`, `actor`, `reason`, from GitHub's answer (S-158-32) | `app_gh`, `cli`, `github` | `app_gh`, `cli`, `github`, `item_cache`, `moves` |
-| `progress.ProgressRequest` | `number`, `text` of a status comment (spec 147) | `cli`, `gate` | `cli`, `gate` |
+| `ops.progress.Progress` | `number`, `text` of a status comment, and the holds to list after it (specs 147 and 171) | `commands.progress`, `cli`, `gate` | `ops.progress` |
 
 ### 1.2 Pull request
 

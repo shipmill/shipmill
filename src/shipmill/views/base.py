@@ -123,7 +123,7 @@ class View[T]:
     @staticmethod
     def of(answer: object) -> View[Any]:
         """The view of answer's own type: a base type's from here, any other's from the module of
-        the command that declares the type; a TypeError naming the type when it has none"""
+        the command or operation that declares the type; a TypeError naming the type when it has none"""
         kind = type(answer)
         found = {view.model: view for view in (*BASE, *_declared(kind))}.get(kind)
         if found is None:
@@ -143,15 +143,16 @@ def outcomes(held: object) -> tuple[object, ...] | None:
     return None
 
 
-COMMANDS = "shipmill.commands."
+HOMES = ("shipmill.commands.", "shipmill.ops.")
 
 
 def _declared(kind: type) -> tuple[View[Any], ...]:
-    """The views of the command module kind is declared in, loaded now; none for another type"""
-    home = kind.__module__
-    if not home.startswith(COMMANDS):
+    """The views of the command or the operation whose module kind is declared in, loaded now; none
+    for another type"""
+    home = next((home for home in HOMES if kind.__module__.startswith(home)), None)
+    if home is None:
         return ()
-    module = f"shipmill.views.{home.removeprefix(COMMANDS)}"
+    module = f"shipmill.views.{kind.__module__.removeprefix(home)}"
     try:
         views: tuple[View[Any], ...] = importlib.import_module(module).VIEWS
     except ModuleNotFoundError as exc:

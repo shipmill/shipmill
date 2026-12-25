@@ -150,8 +150,9 @@ class World:
     def writer(self, top: Path, repo: str, command: str) -> Writer:
         return Writer(top, repo, command, environ=self.environ, home=self.home, reach=self.reach, gh=self.replay.gh)
 
-    def desk(self, root: Path, command: str, *, write: bool) -> frame.Desk[ItemHub]:
-        return frame.desk(root, command, write=write, environ=self.environ, login=lambda: "amy", writer=self.writer)
+    def desk(self, root: Path, command: str, *, write: bool, repo: str | None = None) -> frame.Desk[ItemHub]:
+        given: dict[str, Any] = {"environ": self.environ, "login": lambda: "amy", "writer": self.writer}
+        return frame.desk(root, command, write=write, repo=repo, **given)
 
     def run(self, *argv: str, repo: Path | None = None, tty: bool = False, out: io.StringIO | None = None) -> Answered:
         """argv, its command's words first, through the runner"""

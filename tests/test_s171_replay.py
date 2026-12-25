@@ -14,10 +14,11 @@ from .write_world import BOT, REPO, World, comment, item
 
 NAMES = sorted(path.stem for path in FOLDER.glob("*.json"))
 CLI = re.compile(r"shipmill==[\w.]+")
+CLOCK = re.compile(r"^Updated \d{4}-\d\d-\d\d \d\d:\d\d UTC$", re.MULTILINE)  # a status comment's
 
 # what section 5 changes in every operation's object, and what the result gained: a new field here
 # is a change its callers see
-GAINED = {"decision_answer": {"already", "lines"}}
+GAINED = {"decision_answer": {"already", "lines"}, "progress": {"already", "lines"}}
 
 # the runs that end otherwise than the release's did, by name, each with the rule that says so
 CHANGED = {
@@ -25,6 +26,8 @@ CHANGED = {
     ("decision_answer", "refused"): "S-171-2: every broken rule, where the release stopped at the first",
     ("decision_answer", "label fails"): "S-171-3: `written` is a list, and `fix` says a rerun finishes",
     ("decision_answer", "retry"): "S-171-3: a retry finishes, where the release found no open question",
+    ("progress", "refused"): "S-171-2: the advice is in `fix`, and the message names no `gh` call",
+    ("progress", "write fails"): "S-171-3: the message says what GitHub answered, and `fix` that a rerun finishes",
 }
 
 
@@ -37,9 +40,9 @@ def flat(answer: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def unversioned(value: Any) -> Any:
-    """value with no version in the CLI's form, which each release writes with its own"""
+    """value with no version in the CLI's form, which each release writes with its own, nor a time"""
     if isinstance(value, str):
-        return CLI.sub("shipmill", value)
+        return CLOCK.sub("Updated", CLI.sub("shipmill", value))
     if isinstance(value, list):
         return [unversioned(one) for one in value]
     return {name: unversioned(one) for name, one in value.items()} if isinstance(value, dict) else value
@@ -56,7 +59,11 @@ def test_s171_8_a_command_writes_what_the_release_wrote(tmp_path: Path, name: st
         gained = GAINED[name] - set(was) if done.json["ok"] else set()
         assert gained <= set(done.json), run["name"]
         now = {key: value for key, value in done.json.items() if key not in gained}
-        same = not differences(run["writes"], replay.sent()) and done.code == run["code"] and unversioned(now) == was
+        same = (
+            not differences(unversioned(run["writes"]), unversioned(replay.sent()))
+            and done.code == run["code"]
+            and unversioned(now) == was
+        )
         if not same:
             changed.add((name, run["name"]))
             assert (name, run["name"]) in CHANGED, (run["name"], differences(run["writes"], replay.sent()), now)

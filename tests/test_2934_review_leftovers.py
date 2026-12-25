@@ -13,7 +13,6 @@ import pytest
 
 from shipmill import (
     agents,
-    app_gh,
     app_login,
     asking,
     command_marks,
@@ -24,6 +23,7 @@ from shipmill import (
     walk,
 )
 from shipmill.agent_marker import marked
+from shipmill.domain.marks.mention import bare_mention
 from shipmill.errors import ReleaseError
 from shipmill.model import ItemRef
 from shipmill.state import triage
@@ -64,14 +64,8 @@ def test_ask_to_takes_any_login_github_serves(login: str) -> None:
 
 @pytest.mark.parametrize("login", SERVED)
 def test_a_bare_mention_of_any_login_github_serves_is_caught(login: str) -> None:
-    assert app_gh.bare_mention(f"Thanks @{login} for the report") == login
-    assert app_gh.bare_mention(f"Thanks `@{login}` for the report") is None
-
-
-@pytest.mark.parametrize("login", SERVED)
-def test_the_hosts_status_login_may_be_any_login_github_serves(login: str) -> None:
-    write = app_gh.StatusWrite("gh issue comment", None, 7, "Rebased")
-    assert app_gh.status_login(lambda argv, env: (0, f"{login}\n"), Path("gh"), {}, write) == login
+    assert bare_mention(f"Thanks @{login} for the report") == login
+    assert bare_mention(f"Thanks `@{login}` for the report") is None
 
 
 @pytest.mark.parametrize("login", SERVED)

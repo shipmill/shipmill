@@ -1,7 +1,7 @@
 """Spec 166 build 11 (#3277): `views.View`, one view per result type, `views.GRAPH` holding the
 graph's text trees as a declared exception (P-1, P-3), and `present/` the package `present.py`
 became, generic: it imports only its own `Result` and `views.View` (P-2) and no `re` (P-6). The
-still-open list `progress N --holds` writes stays in the old tree, in `progress` (P-5)"""
+still-open list `progress N --holds` writes is `domain.items.status_comment`'s (P-5)"""
 
 import dataclasses
 import datetime as dt
@@ -16,9 +16,9 @@ from typing import Any
 
 import pytest
 
-from shipmill import ops, present, progress, views
+from shipmill import ops, present, views
 from shipmill.commands.items_show import ItemsShown, MembersShown, shown
-from shipmill.domain.items import graph_filter
+from shipmill.domain.items import graph_filter, status_comment
 from shipmill.domain.items.graph import Action, Answer, Because, Take
 from shipmill.domain.items.holder import Holder
 from shipmill.domain.reference import ItemRef
@@ -86,7 +86,7 @@ def test_s166_1_present_exports_what_old_code_imported_from_present_py() -> None
     before 4.0 (`cli.py`: `chosen`, `render`, `plain`; `Format`, `json_of`, `shown`, `escaped`
     and `key_of` beside them), as `present.py` defined them; the names spec 166 section 9 takes
     out of `present` are each at their new place: the filters in `domain.items.graph_filter` (P-4), the
-    graph's text in `views` (P-3), the still-open list in `progress` (P-5)"""
+    graph's text in `views` (P-3), the still-open list in `domain.items.status_comment` (P-5)"""
     for name in ("Format", "chosen", "render", "plain", "json_of", "key_of", "shown", "escaped", "Result"):
         assert getattr(present, name).__module__.startswith("shipmill.present"), name
     for name in ("view_tree", "view_take", "view_waits", "view_waited_by", "view_members", "kept", "named_edge"):
@@ -95,8 +95,8 @@ def test_s166_1_present_exports_what_old_code_imported_from_present_py() -> None
     for name in ("graph_text", "take_lines", "tree_line", "taken", "status"):
         assert not hasattr(present, name), name
     assert callable(graph_view.take_lines) and callable(graph_view.graph_lines)
-    for name in ("STILL_OPEN", "still_open", "holds_text"):
-        assert hasattr(progress, name) and not hasattr(present, name), name
+    for name in ("STILL_OPEN", "still_open", "with_holds"):
+        assert hasattr(status_comment, name) and not hasattr(present, name), name
 
 
 # -- S-166-30: one view per result type (P-1)

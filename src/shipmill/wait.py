@@ -15,7 +15,7 @@ from typing import Protocol
 
 from shipmill import cli_command, command_marks, model
 from shipmill.agent_marker import marked
-from shipmill.app_gh import bare_mention
+from shipmill.domain.marks.mention import bare_mention
 from shipmill.errors import ReleaseError
 from shipmill.model import ItemRef, Kind
 from shipmill.operations import Code, Done, Refusal, collect

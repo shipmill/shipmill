@@ -13,24 +13,22 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import history, model
+from shipmill import history
 from shipmill.claims import Until
 from shipmill.claude_token import Credential
 from shipmill.commands import history as command
 from shipmill.errors import ReleaseError
 from shipmill.gate import Action, limit_status, state_dir
 from shipmill.gitrepo import Git
-from shipmill.operations import Refusal
 from shipmill.walk import End
 from shipmill.worktrees import Unpushed, unpushed
 
-from . import writes as wt
 from .test_claims import FakeHub
 from .test_gate import checkout
 from .test_gate_claims import EARLIER, OTHER, claimed, tip, until
 from .test_gate_ended_hands import ENDS
 from .test_gate_limit_end_claims import MINE, ended, folder, found, tick
-from .test_gate_walk import NOW, REPO
+from .test_gate_walk import NOW
 from .test_history import ends, launch_line
 from .test_worktrees import Checkout, repo, template
 
@@ -47,26 +45,15 @@ TREES = (
 
 @dataclass
 class FakeProgress:
-    """spec 147's ProgressHub: each status comment written, by number; failing's writes raise"""
+    """The gate's status writer: each status comment written, by number; failing's writes raise"""
 
     failing: frozenset[int] = frozenset()
     written: dict[int, str] = field(default_factory=dict)
-    repo: str = REPO
 
-    def write(self, number: int, text: str) -> model.Commented:
+    def __call__(self, number: int, text: str) -> None:
         if number in self.failing:
             raise ReleaseError(f"gh issue comment {number} --status exited 1")
         self.written[number] = text
-        return wt.posted(f"https://github.com/{REPO}/issues/{number}#issuecomment-{number}", text)
-
-    def viewer(self) -> str:
-        return "shipmill-demo[bot]"
-
-    def vet(self, number: int, body: str) -> list[Refusal]:
-        return []
-
-    def comments(self, number: int) -> Sequence[tuple[int, str, str]]:
-        return []
 
 
 @dataclass

@@ -388,7 +388,7 @@ now, so a title can't start a line of its own
 | `tests/test_s148_reads_in_process.py::test_the_watch_reads_intake_in_process_in_its_checkout` | `tests/test_s148_reads_in_process.py::test_the_watch_reads_intake_in_process_in_its_checkout` |
 | `tests/test_s158_settle.py::test_s158_23_each_operations_run_deletes_the_rows_of_the_items_it_touched` | `tests/test_s158_settle.py::test_s158_23_each_operations_run_deletes_the_rows_of_the_items_it_touched` |
 | `tests/test_s158_settle.py::test_s158_23_a_dry_run_touches_nothing_and_drops_no_row` | `tests/test_s158_settle.py::test_s158_23_a_dry_run_touches_nothing_and_drops_no_row` |
-| `tests/test_s158_settle.py::test_s158_23_the_status_route_of_shipmill_gh_drops_its_items_row` | `tests/test_s158_settle.py::test_s158_23_the_status_route_of_shipmill_gh_drops_its_items_row` |
+| `tests/test_progress.py::test_s158_23_the_status_route_brings_the_cache_up_to_its_write` | `tests/test_progress.py::test_s158_23_the_status_route_brings_the_cache_up_to_its_write` |
 | `tests/test_s158_settle.py::test_s158_23_done_requires_touched_and_settle_forgets_exactly_those` | `tests/test_s158_settle.py::test_s158_23_done_requires_touched_and_settle_forgets_exactly_those` |
 | `tests/test_s158_settle.py::test_s158_7_a_lifecycle_moves_done_names_its_item` | `tests/test_s158_settle.py::test_s158_7_a_lifecycle_moves_done_names_its_item` |
 | `tests/test_s158_settle.py::test_s158_7_the_row_goes_after_the_moves_writes_and_the_move_reads_nothing_after_them` | `tests/test_s158_settle.py::test_s158_7_the_row_goes_after_the_moves_writes_and_the_move_reads_nothing_after_them` |

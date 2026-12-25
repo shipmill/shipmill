@@ -202,22 +202,6 @@ def test_1947_a_comment_with_no_relayed_answer_reads_no_question(tmp_path: Path,
     assert (runner.calls, _thread_reads(reads)) == ([], [])
 
 
-def test_1947_a_status_comment_is_no_relay(tmp_path: Path, host: Host) -> None:
-    """A status comment reads no relay; a relay pair in its text is a hand pair all the same (D2)"""
-    (tmp_path / "a").mkdir()
-    (tmp_path / "b").mkdir()
-    reads, runner = ItemReads([], kind="Issue"), Runner()
-    with pytest.raises(Refused) as raised:
-        as_app_1484(tmp_path / "a", host, ["issue", "comment", "41", "--status", "--body", RELAY], reads, runner=runner)
-    assert [r.code for r in raised.value.refusals] == [Code.WRITER_BY_OPERATION]
-    assert runner.calls == []
-    reads = ItemReads([], kind="Issue")
-    runner = as_app_1484(
-        tmp_path / "b", host, ["issue", "comment", "41", "--status", "--body", "Decision by me."], reads
-    )
-    assert len(runner.calls) == 1
-
-
 def _as_host(root: Path, host: Host, args: list[str], reads: ItemReads, runner: Runner) -> int:
     return main(
         ["--repo", str(root), "gh", *args],

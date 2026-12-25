@@ -29,7 +29,7 @@ from . import test_s160_pr_depends as pr_depends
 from . import writes as wt
 from .test_app import REPO as APP_REPO
 from .test_app_gh import Host, checkout
-from .test_progress_wait import COMMENTS, Chains, Item, shipmill, wait_item
+from .test_progress_wait import Chains, shipmill, wait_item
 from .test_progress_wait import as_app as as_app  # noqa: F401  (the fixture)
 from .test_progress_wait import host as host  # noqa: F401  (the fixture)
 from .test_triage_state import forward, open_issue
@@ -578,24 +578,6 @@ def warm_cli(root: Path, *numbers: int) -> Path:
 
 
 # proves: S-158-33
-def test_s158_33_a_progress_comment_shows_on_the_next_read_with_no_request(
-    host: Host, as_app: tuple[Path, Path], capsys: pytest.CaptureFixture[str]
-) -> None:
-    root, key = as_app
-    warm_cli(root, 5)
-    item = Item(items={(APP_REPO, 5): (True, False)})
-    assert shipmill(root, host, item, ["progress", "5", "--text", "Rebased", "--json"], key) == 0
-    capsys.readouterr()
-    assert item.writes[-1][:2] == ["api", COMMENTS]  # nothing read after the write
-    [remark] = shown(root, ItemRef(APP_REPO, 5)).comments
-    assert remark.agent and remark.author.login == BOT_LOGIN
-    assert shipmill(root, host, item, ["progress", "5", "--text", "Green", "--json"], key) == 0
-    capsys.readouterr()
-    [remark] = shown(root, ItemRef(APP_REPO, 5)).comments
-    assert remark.edited is not None
-
-
-# proves: S-158-33
 def test_s158_33_a_wait_shows_its_hold_and_link_on_the_next_read(
     host: Host, as_app: tuple[Path, Path], capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -707,21 +689,6 @@ def test_s158_33_an_operations_write_shows_on_the_next_read_with_no_read_of_gith
         assert facts.blocked_by == (ItemRef(APP_REPO, 8),)
     else:
         assert shows in facts.labels and facts.comments[-1].agent
-
-
-# proves: S-158-34
-@pytest.mark.parametrize("garbled", ["not json\n", '{"id": 1}\n'], ids=["no JSON", "no comment facts"])
-def test_s158_34_a_progress_write_whose_answer_cant_be_read_drops_the_row(
-    host: Host, as_app: tuple[Path, Path], capsys: pytest.CaptureFixture[str], garbled: str
-) -> None:
-    """the write went through, so its item's row is dropped though no change can be named, as the
-    status route dropped it before section 11 (review F-1)"""
-    root, key = as_app
-    folder = warm_cli(root, 5)
-    item = Item(items={(APP_REPO, 5): (True, False)}, garbled=garbled)
-    assert shipmill(root, host, item, ["progress", "5", "--text", "Rebased", "--json"], key) == 2
-    capsys.readouterr()
-    assert item.writes and settle.cached(folder, [ItemRef(APP_REPO, 5)]) == set()
 
 
 def comment(id: int, minute: int) -> model.Commented:

@@ -329,7 +329,6 @@ from shipmill.worktrees import unpushed as unpushed_trees
 
 if TYPE_CHECKING:
     from shipmill.commands import state_watch as watch
-    from shipmill.progress import ProgressHub
 
 DENIED_RECORD = "denied.json"  # each tool a headless session was denied, notified once (spec 095)
 WAITING = "waiting.json"  # one entry per blocked gate session (spec 003)
@@ -2418,9 +2417,8 @@ def pauses_host(dead: Dead | None, live: LiveNoted) -> bool:
 
 
 UnpushedRead = Callable[[dt.datetime, dt.datetime], Sequence[Unpushed]]  # (launched, ended) -> the worktrees
-# spec 147's writer, made at its first write; None: nothing writes. Named, as StateReader's read, so
-# inspect.signature resolves it without importing progress, whose app_gh import reaches gate's own
-ProgressWriter = Callable[[], "ProgressHub | None"]
+StatusWriter = Callable[[int, str], object]  # writes the item's status comment, its text given
+ProgressWriter = Callable[[], StatusWriter | None]  # made at its first write; None: nothing writes
 
 
 @dataclass(frozen=True, slots=True)
@@ -2479,16 +2477,13 @@ def limit_reported(
     except ReleaseError as exc:
         report.warn(f"session {launch.session}'s worktrees can't be read for its limit report: {error_line(exc)}")
         trees = None
-    hub = report.progress()
-    if hub is None:
+    write = report.progress()
+    if write is None:
         return
-    # spec 147's operation; its import, through app_gh, stays off gate's own, which app_gh's reaches
-    from shipmill import progress  # noqa: PLC0415
-
     for number in released:
         text = limit_status(launch.session, number, ended, trees)
         try:
-            progress.run(progress.ProgressRequest(number, text), hub, lambda _url: None)
+            write(number, text)
         except ReleaseError as exc:
             report.warn(f"#{number}'s status comment after session {launch.session}'s limit end: {error_line(exc)}")
 
@@ -6344,7 +6339,7 @@ def gate(
     phase, and only then does its line go in ticks.jsonl (history_step), so a prune's failure
     still changes neither the decision's record nor the exit code (D-56)
 
-    progress writes an item's status comment as the App (spec 147's operation, ProgressHub), made
+    progress writes an item's status comment as the App (spec 147's operation), made
     at its first write, None from the factory where nothing writes; None, as in tests that don't
     exercise it, writes none. unpushed reads the checkout's worktrees a session created between
     two times whose branch has commits not on origin (worktrees.unpushed). Spec 157: a real tick

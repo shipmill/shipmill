@@ -1,11 +1,9 @@
 """Spec 161 section 10 (D-217, #3196): the writes that depend on holds read them live.
-`claim N --build` checks N's start at the claim, and `progress N --holds` appends the still-open
-list from its own live read. GitHub is a Forge for the item reads, a FakeHub for the claim refs
-and an Item for the status comment's gh calls"""
+`claim N --build` checks N's start at the claim; `progress N --holds` is in `test_progress.py`. GitHub
+is a Forge for the item reads and a FakeHub for the claim refs"""
 
 import datetime as dt
 import functools
-import io
 import json
 import re
 from pathlib import Path
@@ -17,20 +15,12 @@ from shipmill.claims import Claim, ClaimNumber, Until, take
 from shipmill.claims import Holder as ClaimHolder
 from shipmill.commands import items_show
 from shipmill.errors import ReleaseError
-from shipmill.model import AS_IS, Holder, ItemFacts, ItemRef, Kind, Triaged
-from shipmill.progress import STILL_OPEN, holds_text  # spec 166 build 11 (P-5): out of present
-from shipmill.start import unread_take
+from shipmill.model import AS_IS
 
 from . import item_commands
-from .test_app import BOT, FakeSigner, key_file
-from .test_app import REPO as DEMO
-from .test_app_gh import WITH_APP, Host
-from .test_app_gh import checkout as demo_checkout
-from .test_app_token import MintApi
 from .test_claim_cli import GATE, MINE, Hubs, tip_claim
-from .test_progress_wait import Chains, Item
 from .test_progress_wait import host as host  # noqa: F401  (a fixture)
-from .test_s158_item_cache import LOCAL, REPO, T0, Clock, Forge, iso, issue, ref
+from .test_s158_item_cache import LOCAL, REPO, Clock, Forge, issue, ref
 from .test_s158_items_show import BLOCKER, ISSUE, NOW, PULL
 from .test_s158_items_show import checkout as checkout  # noqa: F401  (a fixture)
 from .test_s158_items_show import forge as forge  # noqa: F401  (a fixture)
@@ -225,120 +215,3 @@ def test_s161_38_claim_without_build_makes_no_start_read(
     assert CLAIMED.fullmatch(capsys.readouterr().out.strip())
     with pytest.raises(ReleaseError, match="claim takes --json with --list or --build alone"):
         cli.main(["--repo", str(checkout), "claim", str(ISSUE), "--json"], claims=hubs, now=NOW, environ={})
-
-
-# -- S-161-39: progress --holds appends the still-open list from a live read
-
-SUBJECT, OLD, NEW = 5, 11, 12  # the item the status comment is on, a blocker that closes, one added since
-DEMO_RULES = WIP.__class__(
-    {
-        SUBJECT: Triaged("BLOCKED", f"waits on {DEMO}#{OLD}:open", Holder.POSTPONED),
-        OLD: Triaged("IN_PROGRESS", None, Holder.AGENT),
-        NEW: Triaged("IN_PROGRESS", None, Holder.AGENT),
-    }
-)
-
-
-def demo(number: int, at: dt.datetime = T0, **fields: object) -> ItemFacts:
-    return issue(number, at, DEMO, **fields)
-
-
-def progress(root: Path, host: Host, item: Item, forge: Forge, app: Path, *words: str) -> int:
-    return cli.main(
-        ["--repo", str(root), "progress", str(SUBJECT), *words],
-        api=MintApi(),
-        signer=FakeSigner(),
-        environ={**host.env(), "SHIPMILL_APP_KEY": str(app)},
-        home=host.home,
-        gh_runner=lambda argv, env: item(argv, env)[0],
-        gh_feed=lambda argv, env, fed: item(argv, env)[0],
-        gh_capture=item,
-        stdin=io.StringIO(""),
-        chains=Chains(),
-        item_reads=lambda top, bot_login: forge,
-        item_rules=lambda settings, top, repo, cache, fresh: DEMO_RULES,
-        item_graphql=no_graphql,
-        now=NOW,
-    )
-
-
-@pytest.fixture
-def demo_forge() -> Forge:
-    found = Forge()
-    found.put(demo(SUBJECT, waits_on=(ItemRef(DEMO, OLD),)))
-    found.put(demo(OLD))
-    return found
-
-
-def still_open(body: str) -> list[str]:
-    lines = body.splitlines()
-    if STILL_OPEN not in lines:
-        return []
-    return [line for line in lines[lines.index(STILL_OPEN) + 1 :] if line.startswith("- ")]
-
-
-# proves: S-161-39
-def test_s161_39_the_list_is_read_live_not_from_the_cache(
-    tmp_path: Path, host: Host, demo_forge: Forge, capsys: pytest.CaptureFixture[str]
-) -> None:
-    root, key = demo_checkout(tmp_path, WITH_APP), key_file(tmp_path)
-    item = Item()
-    assert progress(root, host, item, demo_forge, key, "--text", "Waits on its blocker", "--holds", "--dry-run") == 0
-    [listed] = still_open(capsys.readouterr().out)
-    assert re.fullmatch(rf"- #{OLD}: IN_PROGRESS, holder `[a-z]+`, needs .+", listed), listed
-    # on GitHub since: #11 closed, which the cache still holds open, and #12 added, which it lacks
-    later = T0 + dt.timedelta(minutes=1)
-    demo_forge.put(demo(OLD, later, open=False, closed_at=iso(later)))
-    demo_forge.put(demo(NEW, later))
-    demo_forge.put(demo(SUBJECT, later, waits_on=(ItemRef(DEMO, OLD), ItemRef(DEMO, NEW))))
-    assert progress(root, host, item, demo_forge, key, "--text", "Waits on its blocker", "--holds") == 0
-    capsys.readouterr()
-    [(_, author, body)] = item.comments
-    assert author == BOT
-    [listed] = still_open(body)
-    assert listed.startswith(f"- #{NEW}: IN_PROGRESS, holder `")
-    assert body.index("Waits on its blocker") < body.index(STILL_OPEN)
-
-
-# proves: S-161-39
-def test_s161_39_with_none_open_the_body_is_written_as_given(
-    tmp_path: Path, host: Host, capsys: pytest.CaptureFixture[str]
-) -> None:
-    root, key = demo_checkout(tmp_path, WITH_APP), key_file(tmp_path)
-    alone = Forge()
-    alone.put(demo(SUBJECT))
-    item = Item()
-    assert progress(root, host, item, alone, key, "--text", "Building", "--holds") == 0
-    capsys.readouterr()
-    [(_, _, body)] = item.comments
-    assert STILL_OPEN not in body and "Building" in body
-    assert alone.list_reads == [DEMO]
-
-
-# proves: S-161-39
-def test_s161_39_without_holds_progress_reads_nothing(
-    tmp_path: Path, host: Host, demo_forge: Forge, capsys: pytest.CaptureFixture[str]
-) -> None:
-    root, key = demo_checkout(tmp_path, WITH_APP), key_file(tmp_path)
-    item = Item()
-    assert progress(root, host, item, demo_forge, key, "--text", "Building") == 0
-    capsys.readouterr()
-    assert demo_forge.list_reads == [] and demo_forge.item_reads == []
-    [(_, _, body)] = item.comments
-    assert STILL_OPEN not in body
-
-
-def test_s161_39_the_list_names_an_unread_node_and_escapes_its_text() -> None:
-    """A node the read couldn't give is listed with why, on one line"""
-    root, gone = ItemRef(REPO, 1), ItemRef(REPO, 2)
-    why, needs = "HTTP 502\nx", "a read that succeeds"
-    nodes = {
-        root: model.Node(Kind.ISSUE, "t", (), True, "BLOCKED", Holder.POSTPONED, (), YES, False),
-        gone: model.Node(None, None, (), None, None, None, (needs,), unread_take(why), False, why),
-    }
-    edges = (model.Edge(root, gone, model.EdgeType.WAITS_ON),)
-    graph = model.ItemGraph(root, NOW, nodes, edges, model.Detail())
-    assert holds_text(graph).splitlines() == [
-        STILL_OPEN,
-        "- #2: unread: HTTP 502\\nx, holder `none`, needs a read that succeeds",
-    ]

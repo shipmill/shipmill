@@ -5,7 +5,7 @@ read `items show N` as it is"""
 import re
 from pathlib import Path
 
-from shipmill import progress  # spec 166 build 11 (P-5): the still-open list is out of present
+from shipmill.domain.items.status_comment import STILL_OPEN
 
 ROOT = Path(__file__).resolve().parent.parent
 SKILLS = ROOT / "skills"
@@ -62,7 +62,7 @@ def test_s161_42_a_check_run_that_waits_writes_its_holds_with_progress_holds() -
     wait = comments[comments.index("**A check run that waits**") : comments.index("## Follow-ups")]
     assert "`shipmill progress <n> --body-file <file> --holds`" in wait
     assert "names no hold's state in its own words" in wait
-    assert progress.STILL_OPEN in wait  # the line `--holds` appends, as the comment shows it
+    assert STILL_OPEN in wait  # the line `--holds` appends, as the comment shows it
     rubric = folded(TRIAGE / "references" / "triage-rubric.md")
     verify = next(row for row in rubric.split("| VERIFY_DUE |")[1:] if "A check run that waits" in row)
     assert "`shipmill progress <n> --body-file <file> --holds`" in verify
