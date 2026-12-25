@@ -10,9 +10,10 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import cli, config_marks, item_marks, marker_text, model, revert
+from shipmill import config_marks, item_marks, marker_text, model, revert
 from shipmill.agent_marker import marked
 from shipmill.app_gh import BodyEdit, hold_edit_by_operation, hold_malformed_markers, hold_record_by_operation
+from shipmill.commands import marker_render
 from shipmill.domain.items.origin import Origin
 from shipmill.model import Association, Author, CommentRef, GoalRef, ItemRef, Marker, TextFacts
 from shipmill.operations import Code, Refused
@@ -21,6 +22,7 @@ from shipmill.pr_plan import _gate
 from shipmill.state import intake, triage
 
 from . import items
+from .moved_commands import pair_printed
 from .test_specs import on_main, repo, spec, specs
 
 REPO = "o/r"
@@ -180,17 +182,16 @@ def test_s160_7_shipmills_own_pair_is_what_the_readers_read() -> None:
 # -- marker render and shipmill gh -------------------------------------------------------------
 
 
-def test_s160_3_marker_render_prints_an_item_pair_that_reads_back(capsys: pytest.CaptureFixture[str]) -> None:
+def test_s160_3_marker_render_prints_an_item_pair_that_reads_back() -> None:
     keys = ["check=yes", "serves=G-1,G-2", "evidence=#4,a/b#5", f"repairs={RUN}"]
-    assert cli.main(["marker", "render", "item", *keys, "-R", REPO]) == 0
-    printed = capsys.readouterr().out.strip()
+    printed = pair_printed("item", *keys, "-R", REPO).strip()
     assert printed == items.pair(check=True, serves=("G-1", "G-2"), evidence=("#4", "a/b#5"), repairs=RUN)
     assert read(marked(printed)).evidence == (ItemRef(REPO, 4), ItemRef("a/b", 5))
 
 
 def test_s160_3_marker_render_refuses_spec_for_by_hand() -> None:
     with pytest.raises(Refused) as refused:
-        cli.main(["marker", "render", "item", "spec_for=#3", "-R", REPO])
+        marker_render.run(["item", "spec_for=#3", "-R", REPO])
     assert refused.value.refusals[0].code is Code.SPEC_FOR_BY_OPERATION
     assert "spec open" in (refused.value.refusals[0].fix or "")
 

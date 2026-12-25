@@ -25,8 +25,8 @@ from shipmill.app_gh import (
     marked_args,
 )
 from shipmill.commands._script_retro import proposals
+from shipmill.commands.marker_render import render
 from shipmill.errors import ReleaseError
-from shipmill.marker_render import render
 from shipmill.model import Malformed
 from shipmill.operations import Code, Refused
 from shipmill.scripts import base_red

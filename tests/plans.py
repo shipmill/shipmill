@@ -9,8 +9,9 @@ plan.md and SKILL.md show them. Each pair is the one `shipmill marker render` pr
 import re
 from collections.abc import Sequence
 
-from shipmill import marker_render, plan_marks
+from shipmill import plan_marks
 from shipmill.agent_marker import marked
+from shipmill.commands import marker_render
 
 from . import items
 

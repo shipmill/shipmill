@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import cli, config_marks, marker_text, model, permission_notice, upgrades
+from shipmill import config_marks, marker_text, model, permission_notice, upgrades
 from shipmill.agent_marker import marked
 from shipmill.app_gh import (
     NO_PAIRS,
@@ -21,6 +21,7 @@ from shipmill.app_gh import (
     hold_writer_by_operation,
 )
 from shipmill.cli import main
+from shipmill.commands import marker_render
 from shipmill.config import CONFIG_PATH
 from shipmill.deprecations_report import StateKind, UpgradeState, upgrade_state
 from shipmill.errors import ReleaseError
@@ -36,6 +37,7 @@ from . import configs
 from . import test_permission_notice as notices
 from . import watch_out as watch
 from .conftest import POLICY, Repo
+from .moved_commands import pair_printed
 from .test_gate_walk import REPO as HOME  # the gate's repo the permission notice runs for
 
 FRAGMENTS = find(UpgradeId("changelog-fragments"))
@@ -106,18 +108,15 @@ def test_s160_7_the_permission_notice_writes_its_pair_under_the_item_pair() -> N
     hold_malformed_markers(comment(body))
 
 
-def test_s160_7_marker_render_prints_the_direction_pair_and_refuses_the_operations_kinds(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    assert cli.main(["marker", "render", "direction", "-R", REPO]) == 0
+def test_s160_7_marker_render_prints_the_direction_pair_and_refuses_the_operations_kinds() -> None:
     assert (
-        capsys.readouterr().out.strip()
+        pair_printed("direction", "-R", REPO).strip()
         == config_marks.direction_pair()
         == "The direction.\n<!-- shipmill:direction -->"
     )
     for kind, keys in (("upgrade", ["id=x", "version=1.0.0"]), ("permission", ["key=deployments", "access=read"])):
         with pytest.raises(Refused):
-            cli.main(["marker", "render", kind, *keys, "-R", REPO])
+            marker_render.run([kind, *keys, "-R", REPO])
 
 
 def test_s160_7_the_ship_watch_skill_opens_the_direction_issue_with_the_rendered_pair() -> None:

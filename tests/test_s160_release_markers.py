@@ -7,9 +7,10 @@ fake and nothing reaches the network"""
 
 import pytest
 
-from shipmill import marker_render, release_marks
+from shipmill import release_marks
 from shipmill.agent_marker import marked
 from shipmill.app_gh import NO_PAIRS, BodyEdit, hold_edit_by_operation, hold_malformed_markers, hold_writer_by_operation
+from shipmill.commands import marker_render
 from shipmill.doctor import incident_checks
 from shipmill.errors import ReleaseError
 from shipmill.github import PROPOSAL_LABEL, Issue
