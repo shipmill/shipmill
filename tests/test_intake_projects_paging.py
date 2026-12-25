@@ -8,10 +8,7 @@ import pytest
 from shipmill.domain.errors import ShipmillError
 from shipmill.forge import intake_queries, project_reads
 
-from .test_intake_outcomes import ist
 from .test_intake_projects import BOT, FRESH, NOW, check, head, sub
-
-__all__ = ["ist"]  # the module fixture, shared with spec 101's tests
 
 
 class Run:

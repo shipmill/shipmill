@@ -2,8 +2,8 @@
 
 Moved in spec 169's slice 15 (S-169-26) to `commands/state_intake.py`. The table lists each old test that ran the
 command or stood in for its run; the tests of its rules and reads call `domain` and `forge`, whose changed cases
-are in `intake-read.md`. A test that still parses a JSON line per row does so through `state.intake.answered`,
-which the old readers use, or `tests/intake_out.py`.
+are in `intake-read.md`. A test that still parses a JSON line per row does so through `tests/intake_out.py`, whose
+`answered` and `in_process` moved there from `state/intake.py` when it went (#3585).
 
 Before the merge the old and the new code read one recording of this repository with 15 sets of flags, as it was
 and in copies with random parts changed (a time, a state, a login, a label, a text cut or doubled, a call that
@@ -305,7 +305,7 @@ now, so a title can't start a line of its own
 | `tests/test_intake_plans_in_package.py::test_s148_6_answer_imports_the_package_module_and_loads_no_file` | struck: the module `answer.py` is gone, and `tests/test_v2_imports.py` holds what an operation imports |
 | `tests/test_intake_plans_in_package.py::test_s148_6_cli_runs_intake_in_process_as_the_script_ran` | `tests/test_intake_plans_in_package.py::test_s169_26_the_old_readers_run_reads_as_the_scripts_process_did` |
 | `tests/test_intake_plans_in_package.py::test_s148_6_the_moves_projects_read_runs_intake_in_process_in_the_checkout` | `tests/test_intake_plans_in_package.py::test_s148_6_a_projects_read_runs_intake_in_process_in_the_checkout` |
-| `tests/test_intake_plans_in_package.py::test_s148_6_the_command_calls_the_modules_main_loading_no_file` | `tests/test_intake_plans_in_package.py::test_s169_26_the_module_the_old_readers_import_runs_no_command_of_its_own` |
+| `tests/test_intake_plans_in_package.py::test_s148_6_the_command_calls_the_modules_main_loading_no_file` | `tests/test_intake_plans_in_package.py::test_s169_26_the_module_the_old_readers_imported_is_gone` (#3585) |
 | `tests/test_intake_projects_paging.py::test_s106_12_a_connection_still_short_after_paging_is_refused` | `tests/test_intake_projects_paging.py::test_s106_12_a_connection_still_short_after_paging_is_refused` |
 | `tests/test_intake_projects_start.py::test_s106_9_the_products_plans_are_read_for_overdue_and_accept_time` | `tests/test_intake_projects_start.py::test_s106_9_the_products_plans_are_read_for_overdue_and_accept_time` |
 | `tests/test_intake_projects_start.py::test_s106_14_one_slot_starts_the_oldest_accepted_plans_first_item` | `tests/test_intake_projects_start.py::test_s106_14_one_slot_starts_the_oldest_accepted_plans_first_item` |

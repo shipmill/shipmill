@@ -23,8 +23,8 @@ from .moved_commands import refusal as refused
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
-# link.py reads no triage since its --migrate went (#2960)
-CALLERS = (walk, triage_states)
+# link.py reads no triage since its --migrate went (#2960), triage_states.py none since #3585
+CALLERS = (walk,)
 
 
 def by_path(name: str, register: bool) -> ModuleType:
@@ -44,7 +44,7 @@ def by_path(name: str, register: bool) -> ModuleType:
 
 def test_s169_19_the_old_modules_functions_are_its_readers_own() -> None:
     """The module the old readers import: its functions are its own, the rules a domain module's"""
-    for name in ("capture", "gh_graphql", "parse_roles", "retro_module"):
+    for name in ("capture", "gh_graphql", "parse_roles", "roles_table"):
         assert inspect.isfunction(getattr(package, name)) and getattr(package, name).__module__ == package.__name__
     assert package.held_by.__module__ == item_rules.__name__  # #3114: the rules, a model module
     assert not hasattr(package, "main")  # the command is shipmill.commands.state_triage

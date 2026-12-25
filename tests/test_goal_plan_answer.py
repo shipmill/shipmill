@@ -10,7 +10,6 @@ import pytest
 from shipmill import marker_text, question_family
 from shipmill.domain.items import item_text, plan_answers
 from shipmill.model import Marker
-from shipmill.state import intake
 
 from . import questions
 from .test_plans import POSTED as PLAN
@@ -19,7 +18,6 @@ from .write_world import BOT, REPO, World, comment
 ANSWER = ("goal-plan", "answer", "7")
 BY = ("--by", "amy")
 MAINTAINERS = frozenset({"amy"})
-MARKER = "Triage:"
 WORK = ("W-1", "W-2", "W-3", "W-4")
 
 
@@ -89,7 +87,7 @@ def test_s107_4_an_answer_is_one_marker_that_intake_reads(
     done = world.run(*ANSWER, *given, *BY)
     assert (done.code, done.json["command"], done.json["label_removed"]) == (0, "goal-plan answer", False)
     assert keys(world.bodies[-1]) == {"by": "amy", **expected}
-    found = intake.plan_answer(world.node(), BOT, MARKER, MAINTAINERS)
+    found = plan_answers.plan_answer(world.node(), BOT, MAINTAINERS)
     assert found is not None and found.kind == expected["answer"]
     assert line is None or item_text.first_line(found.body) == line
     match found.kind:
@@ -107,7 +105,7 @@ def test_s107_4_a_held_plan_reads_held_with_its_wake_condition(tmp_path: Path) -
     world = plan(tmp_path)
     assert world.run(*ANSWER, "hold", "--until", "2027-01-15", *BY).code == 0
     node = world.node()
-    found = intake.plan_answer(node, BOT, MARKER, MAINTAINERS)
+    found = plan_answers.plan_answer(node, BOT, MAINTAINERS)
     assert found is not None
     hold = plan_answers.read_hold(found)
     assert hold is not None and hold.date == dt.date(2027, 1, 15)
@@ -157,7 +155,7 @@ def test_2960_a_decided_or_withdrawn_comment_by_the_host_is_no_plan_answer(tmp_p
     until = dt.datetime(2026, 11, 21, tzinfo=dt.UTC)
     for body in (questions.decided("scope", until, to="amy"), questions.withdrawn()):
         world = plan(tmp_path / str(len(body)), comments=(comment(12, "amy", body, association="OWNER"),))
-        assert intake.plan_answer(world.node(), None, MARKER, MAINTAINERS) is None
+        assert plan_answers.plan_answer(world.node(), None, MAINTAINERS) is None
 
 
 # -- #3226: what an answer repeats ------------------------------------------------------------

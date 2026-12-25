@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from shipmill.domain.items import item_rules, triage_rows, triage_text
-from shipmill.state import triage as triage_state
+from shipmill.forge import item_facts
 
 from . import questions, threads, triage_rules, verdicts, watch_out
 
@@ -39,11 +39,6 @@ def load(name: str, path: Path) -> ModuleType:
     sys.modules[spec.name] = module  # dataclasses look their module up by name
     spec.loader.exec_module(module)
     return module
-
-
-@pytest.fixture(scope="module")
-def ts() -> ModuleType:
-    return triage_state
 
 
 @pytest.fixture(scope="module")
@@ -135,8 +130,8 @@ def watch(ws: ModuleType, item: dict[str, Any], bot_login: str | None = None) ->
         "<!-- shipmill:agent-->",
     ],
 )
-def test_s050_8_a_body_carries_the_agent_marker_on_any_line(ts: ModuleType, body: str) -> None:
-    assert ts.by_agent(body)
+def test_s050_8_a_body_carries_the_agent_marker_on_any_line(body: str) -> None:
+    assert item_facts.by_agent(body)
 
 
 @pytest.mark.parametrize(
@@ -153,8 +148,8 @@ def test_s050_8_a_body_carries_the_agent_marker_on_any_line(ts: ModuleType, body
         "<!-- shipmill:handoff -->",
     ],
 )
-def test_s050_8_a_look_alike_or_inline_marker_is_no_agent_marker(ts: ModuleType, body: str) -> None:
-    assert not ts.by_agent(body)
+def test_s050_8_a_look_alike_or_inline_marker_is_no_agent_marker(body: str) -> None:
+    assert not item_facts.by_agent(body)
 
 
 # -- S-050-8: without --bot-login, an agent's comment is no reply
@@ -222,7 +217,7 @@ def test_s050_9_a_veto_carrying_the_agent_marker_is_no_veto(bot_login: str | Non
 @pytest.mark.parametrize("bot_login", [None, BOT])
 @pytest.mark.parametrize("association", ["OWNER", "MEMBER", "COLLABORATOR"])
 def test_s050_9_a_deleted_authors_comment_is_neither_a_reply_nor_a_veto(
-    ts: ModuleType, bot_login: str | None, association: str
+    bot_login: str | None, association: str
 ) -> None:
     asked = bot(QUESTION) if bot_login else comment(QUESTION)
     ghost = comment("go with 1", by=None, association=association)
@@ -231,7 +226,7 @@ def test_s050_9_a_deleted_authors_comment_is_neither_a_reply_nor_a_veto(
     vetoing = comment(VETO, by=None, association=association)
     assert state(issue(decision, vetoing, labels=("decided",)), bot_login)[0] != "VETOED"
     # GitHub's REST spelling of a deleted account, as watch_state.py's pull request comments read it
-    assert not ts.replies(threads.row("ghost", association, "1"), bot_login)
+    assert not triage_text.replies(threads.row("ghost", association, "1"), bot_login)
     assert not item_rules.vetoes(threads.row("Ghost", association, VETO), bot_login)
     assert triage_text.waits_on_decision(threads.rows(("amy", "OWNER", QUESTION), ("ghost", association, "1")), None)
     assert (

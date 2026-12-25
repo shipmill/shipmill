@@ -12,7 +12,6 @@ import pytest
 
 from shipmill.domain.items import plan_rows
 from shipmill.gate import Action, decide, parse_findings
-from shipmill.state import intake as intake_module
 from shipmill.status import Row
 
 from . import watch_out
@@ -28,11 +27,6 @@ ELSEWHERE = "nothing to file; another parent: #212, #213"
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
     return watch_out
-
-
-@pytest.fixture(scope="module")
-def ist() -> ModuleType:
-    return intake_module
 
 
 def plan_line(number: int, state: str, note: str, author: str = BOT, **kw: Any) -> str:

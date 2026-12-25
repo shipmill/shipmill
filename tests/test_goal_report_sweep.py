@@ -15,7 +15,6 @@ import pytest
 from shipmill.commands.state_intake import Asked
 from shipmill.commands.state_watch import GateRead
 from shipmill.gate import StateRead, WatchState
-from shipmill.state import intake as intake_module
 from tests.test_intake_plans import BOT
 
 from . import watch_out
@@ -32,11 +31,6 @@ def load(path: Path, name: str) -> ModuleType:
     sys.modules[spec.name] = module  # dataclasses look their module up by name
     spec.loader.exec_module(module)
     return module
-
-
-@pytest.fixture(scope="module")
-def ist() -> ModuleType:
-    return intake_module
 
 
 @pytest.fixture(scope="module")

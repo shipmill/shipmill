@@ -2,7 +2,6 @@
 
 import re
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
 import pytest
@@ -12,17 +11,11 @@ from shipmill.agent_marker import marked
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items import intake_rows, plan_rows
 from shipmill.forge import intake_queries, intake_reads
-from shipmill.state import intake as intake_module
 
 from . import items, plans, threads, verdicts
 from .given import some
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "product-intake" / "scripts" / "intake_state.py"
-
-
-@pytest.fixture(scope="module")
-def ist() -> ModuleType:
-    return intake_module
 
 
 def issue(

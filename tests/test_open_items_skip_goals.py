@@ -15,7 +15,6 @@ import pytest
 from shipmill.domain.items import intake_rows
 from shipmill.domain.items import plan_rows as plan_rows_live
 from shipmill.forge import goal_reads, intake_reads, plan_reads
-from shipmill.state import intake as intake_module
 from tests import intake_out
 from tests.test_intake_plans import BOT, GOALS, PLANS_NOW, Fake, issue, plan
 
@@ -31,11 +30,6 @@ def load(path: Path, name: str) -> ModuleType:
     sys.modules[spec.name] = module  # dataclasses look their module up by name
     spec.loader.exec_module(module)
     return module
-
-
-@pytest.fixture(scope="module")
-def ist() -> ModuleType:
-    return intake_module
 
 
 @pytest.fixture(scope="module")

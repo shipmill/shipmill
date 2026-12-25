@@ -1,6 +1,5 @@
 """#3113: the item cache and the list read take the GitHub-JSON-to-ItemFacts codec from
-item_facts, never from the triage read (state/triage.py), a script module whose reads exit;
-the triage read keeps each moved name, the same object, for its own callers"""
+item_facts, never from the triage read (state/triage.py), a script module whose reads exit"""
 
 import ast
 import subprocess
@@ -11,7 +10,6 @@ import pytest
 
 from shipmill import item_facts
 from shipmill.errors import ReleaseError
-from shipmill.state import triage
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "shipmill"
 
@@ -38,10 +36,7 @@ def test_3113_the_codec_runs_no_process_and_exits_nothing() -> None:
     assert "SystemExit" not in names
 
 
-def test_3113_a_time_the_codec_refuses_is_a_release_error_and_the_triage_read_still_exits() -> None:
+def test_3113_a_time_the_codec_refuses_is_a_release_error() -> None:
     with pytest.raises(ReleaseError, match="without a timezone"):
         item_facts.timestamp("2026-01-02T03:04:05")
-    with pytest.raises(SystemExit) as exited:
-        triage.timestamp("2026-01-02T03:04:05")
-    assert exited.value.code == 2
-    assert triage.timestamp("2026-01-02T03:04:05Z") == item_facts.timestamp("2026-01-02T03:04:05Z")
+    assert item_facts.timestamp("2026-01-02T03:04:05Z").tzinfo is not None

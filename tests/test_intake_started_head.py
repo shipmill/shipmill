@@ -13,11 +13,9 @@ import pytest
 from shipmill.domain.items import intake_rows, plan_rows, project_rows
 
 from . import watch_out
-from .test_intake_plans import BOT, Fake, ist, open_plan
+from .test_intake_plans import BOT, Fake, open_plan
 from .test_intake_plans_opportunity import AFTER, goal_rows, opened, opp
 from .test_intake_projects import check, head, sub
-
-__all__ = ["ist"]  # the module fixture
 
 WATCH = Path(__file__).resolve().parents[1] / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
 NOW = dt.datetime(2026, 12, 4, tzinfo=dt.UTC)

@@ -7,12 +7,9 @@ import sys
 from pathlib import Path
 from types import ModuleType
 
-import pytest
-
 from shipmill import plan_marks
 from shipmill.agent_marker import marked
 from shipmill.domain.items import goal_plan, plan_answers
-from shipmill.state import intake as intake_module
 
 from . import plans as plans_texts
 
@@ -44,11 +41,6 @@ def load(name: str, file: str) -> ModuleType:
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
-
-
-@pytest.fixture(scope="module")
-def ist() -> ModuleType:
-    return intake_module
 
 
 def done_step() -> str:

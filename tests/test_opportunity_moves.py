@@ -8,13 +8,11 @@ import pytest
 
 from shipmill import question_family
 from shipmill.agent_marker import marked
-from shipmill.domain.items import intake_rows
-from shipmill.state import intake
+from shipmill.domain.items import intake_answers, intake_rows
 
 from . import questions, threads
 from .write_world import BOT, CONFIG, REPO, World, comment, landed
 
-MARKER = "Triage:"
 MAINTAINERS = frozenset({"amy"})
 ASKED = comment(101, BOT, questions.question("which goal?", ("G-5", "a new one"), to="amy"))
 ACCEPT = ("opportunity", "accept", "7")
@@ -49,7 +47,7 @@ def relay(**keys: object) -> str:
         ("G-5", {"goal": "G-5"}, "G-5"),
         ("g-5", {"goal": "G-5"}, "G-5"),
         ("G-1", {"goal": "G-1"}, "G-1"),  # a standing measure (#2404, D-173)
-        ("new", {"new_goal": True}, intake.NEW_GOAL),
+        ("new", {"new_goal": True}, intake_answers.NEW_GOAL),
     ],
 )
 def test_s108_7_accept_names_the_goal_and_labels_it_planned(
@@ -63,7 +61,7 @@ def test_s108_7_accept_names_the_goal_and_labels_it_planned(
         ["opportunity", "planned"],
     )
     assert intake_rows.opportunity_state(world.node(), "planned", BOT)[0] == "ACCEPTED"
-    assert intake.accept_goal(world.node(), MARKER, BOT, MAINTAINERS) == reads
+    assert intake_answers.accept_goal(world.node(), BOT, MAINTAINERS) == reads
 
 
 def test_s108_7_accept_on_a_planned_one_names_its_goal_alone(tmp_path: Path) -> None:

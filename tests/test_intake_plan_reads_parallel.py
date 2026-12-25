@@ -7,7 +7,6 @@ import os
 import threading
 import time
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
 import pytest
@@ -16,15 +15,14 @@ from shipmill.commands import state_intake
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items import intake_rows
 from shipmill.domain.items import plan_rows as plan_rows_live
+from shipmill.domain.items.intake_text import IntakeStopped
 from shipmill.forge import intake_reads
 from shipmill.forge import plan_reads as plan_reads_live
 from shipmill.forge.intake_runs import graphql_or_unreadable
 from shipmill.scripts import gh_call
 
 from . import plans
-from .test_intake_plans import BOT, GOALS, PLANS_NOW, Fake, carrier, full_plan, ist, open_plan, owner
-
-__all__ = ["ist"]  # the module fixture
+from .test_intake_plans import BOT, GOALS, PLANS_NOW, Fake, carrier, full_plan, open_plan, owner
 
 # plan number: (its goal, its existing item W-1, how long its items read takes)
 PLANS = {20: ("G-1", 212, 0.3), 21: ("G-2", 213, 0.2), 22: ("G-3", 214, 0.05)}
@@ -124,18 +122,16 @@ def test_1995_a_failed_filing_read_stops_with_the_serial_runs_message(
     assert str(beside.value) == str(serial.value)
 
 
-def test_1995_a_failed_hold_read_writes_ghs_stderr_and_exits_2(
-    ist: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_1995_a_failed_hold_read_writes_ghs_stderr_and_exits_2(tmp_path: Path) -> None:
     """graphql_or_unreadable's refusal writes through errors() too: a failed gh run that isn't an
-    unreadable item still writes gh's stderr and exits 2, not a TypeError; a 401, since
-    gh_call.py runs a 5xx once more and notes it (S-011-11)"""
+    unreadable item still stops on gh's stderr, which the command writes before it exits 2, not a
+    TypeError; a 401, since gh_call.py runs a 5xx once more and notes it (S-011-11)"""
     gh = tmp_path / "gh"
     gh.write_text("#!/bin/sh\necho 'gh: HTTP 401' >&2\nexit 1\n", encoding="utf-8")
     gh.chmod(0o755)
     env = {**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ.get('PATH', '')}"}
     env["XDG_STATE_HOME"] = str(tmp_path / "host-state")  # spec 155: its gh runs on the test's own ledger
-    # ist, the script loaded by its path, called in this process; its gh found on env's PATH (#3141)
-    with gh_call.environment(env), pytest.raises(SystemExit) as exited:
-        ist.refusing(graphql_or_unreadable)(gh_call.run, "query { viewer { login } }", {})
-    assert (exited.value.code, capsys.readouterr().err) == (2, "gh: HTTP 401\n")
+    # called in this process; its gh found on env's PATH (#3141)
+    with gh_call.environment(env), pytest.raises(IntakeStopped) as stopped:
+        graphql_or_unreadable(gh_call.run, "query { viewer { login } }", {})
+    assert stopped.value.said == "gh: HTTP 401\n"

@@ -1,7 +1,7 @@
 """The answers a maintainer's comments give intake: an opportunity's accept with the goal it names, the
 reason of a decline and of a project's stop (specs 106 and 160).
 
-Lifted from `state/intake.py` (spec 169, slice 15), which imports each name back.
+Lifted from `state/intake.py` (spec 169, slice 15).
 """
 
 import datetime as dt

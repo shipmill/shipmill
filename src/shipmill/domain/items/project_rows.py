@@ -1,7 +1,7 @@
 """The project rows (spec 106): the state each head reads, its action, and which held heads start under the
 product's limit; and the product's limits (spec 101).
 
-Lifted from `state/intake.py` (spec 169, slice 15), which imports each name back.
+Lifted from `state/intake.py` (spec 169, slice 15).
 """
 
 import datetime as dt

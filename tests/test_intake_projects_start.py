@@ -10,10 +10,8 @@ from shipmill.forge import plan_reads
 
 from . import intake_out
 from . import plans as plan_texts
-from .test_intake_plans import BOT, ist, open_plan, owner
+from .test_intake_plans import BOT, open_plan, owner
 from .test_intake_projects import check, head, sub
-
-__all__ = ["ist"]  # the module fixture
 
 ACCEPTED = dt.datetime(2026, 10, 1, 10, tzinfo=dt.UTC)
 

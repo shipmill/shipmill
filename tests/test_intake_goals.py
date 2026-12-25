@@ -10,10 +10,7 @@ from shipmill.forge import goal_reads
 
 from . import plans
 from .given import some
-from .test_intake_plans import ist
 from .test_intake_projects import BOT, check, head, sub, who
-
-__all__ = ["ist"]  # the module fixture
 
 
 def goal(ident: str, by: str | None = "2026-12-31", past: bool | None = False, **kw: Any) -> Any:

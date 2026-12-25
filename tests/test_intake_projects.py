@@ -6,7 +6,6 @@ import json
 import re
 import sys
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
 import pytest
@@ -22,7 +21,7 @@ from shipmill.store import checkout
 
 from . import intake_out, items, releases
 from .given import some
-from .test_intake_outcomes import FAKE_GH, FAKE_UVX, Checkout, ist, via
+from .test_intake_outcomes import FAKE_GH, FAKE_UVX, Checkout, via
 from .test_triage_state import worst_case
 
 pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
@@ -37,8 +36,6 @@ CLEANUP = (
     + "\n## Cleanup\n\n- [x] drop the flag\n- [ ] delete the old table\n- [ ] remove the cron\n"
     + "\n## Notes\n- [ ] not cleanup\n"
 )
-
-__all__ = ["ist"]  # the module fixture, shared with spec 101's tests
 
 
 def sub(
@@ -259,8 +256,8 @@ def test_s106_11_an_accepted_plans_filed_items_are_labelled_project() -> None:
 class Gh:
     """shipmill gh --product as a stub: each owner's heads, a repo that fails, and the calls"""
 
-    def __init__(self, ist: ModuleType, heads: dict[str, list[dict[str, Any]]], fail: tuple[str, ...] = ()):
-        self.ist, self.heads, self.fail = ist, heads, fail
+    def __init__(self, heads: dict[str, list[dict[str, Any]]], fail: tuple[str, ...] = ()):
+        self.heads, self.fail = heads, fail
         self.calls: list[tuple[str, str]] = []
 
     def graphql(self, via: str, query: str, variables: dict[str, str], step: str) -> dict[str, Any]:
@@ -280,12 +277,10 @@ def active(number: int, focus: bool = False) -> dict[str, Any]:
     return head(number, (check(), sub(number + 100)), labels=labels)
 
 
-def test_s106_28_the_product_counts_active_and_focus_heads_one_call_per_owner(ist: ModuleType) -> None:
+def test_s106_28_the_product_counts_active_and_focus_heads_one_call_per_owner() -> None:
     product = project_rows.Product("o/home", ("o/home", "o/api", "p/web"), 3)
     local = [some(project_rows.project_row(node, BOT)) for node in (active(1), head(2))]  # one active, one held
-    gh = Gh(
-        ist, {"o/api": [active(5, focus=True), head(6)], "p/web": [active(9), head(10, (check(), sub(11, "CLOSED")))]}
-    )
+    gh = Gh({"o/api": [active(5, focus=True), head(6)], "p/web": [active(9), head(10, (check(), sub(11, "CLOSED")))]})
     projects = some(product_counts.projects_active(product, local, gh, BOT))
     assert (projects.active, projects.room) == (3, 0)  # #1, o/api#5 in focus, p/web#9; held and closing count nothing
     assert [v for v, _ in gh.calls] == ["o/api", "p/web"]  # one call per owner, through the owner's repo
@@ -297,7 +292,7 @@ def test_s106_28_the_product_counts_active_and_focus_heads_one_call_per_owner(is
     assert (
         some(
             product_counts.projects_active(
-                project_rows.Product("o/home", ("o/home", "o/api"), 3), [], Gh(ist, {"o/api": [outsider]}), BOT
+                project_rows.Product("o/home", ("o/home", "o/api"), 3), [], Gh({"o/api": [outsider]}), BOT
             )
         ).active
         == 0
@@ -317,14 +312,14 @@ def test_s106_28_a_product_count_reads_a_check_issues_parts_as_counts() -> None:
     assert "subIssuesSummary { total completed }" in product_counts.heads_query(["o/a"])
 
 
-def test_s106_28_a_failed_read_exits_2_naming_the_repo(ist: ModuleType) -> None:
+def test_s106_28_a_failed_read_exits_2_naming_the_repo() -> None:
     product = project_rows.Product("o/home", ("o/home", "o/api"), 2)
     with pytest.raises(ShipmillError, match="counting the active projects of o/api"):
-        product_counts.projects_active(product, [], Gh(ist, {}, fail=("o/api",)), BOT)
+        product_counts.projects_active(product, [], Gh({}, fail=("o/api",)), BOT)
 
 
-def test_s106_28_without_the_key_nothing_is_read(ist: ModuleType) -> None:
-    gh = Gh(ist, {})
+def test_s106_28_without_the_key_nothing_is_read() -> None:
+    gh = Gh({})
     assert product_counts.projects_active(project_rows.Product("o/r", ("o/r", "o/api"), None), [], gh, BOT) is None
     assert gh.calls == []
 

@@ -18,6 +18,7 @@ from shipmill import model, question_family
 from shipmill.agent_marker import marked
 from shipmill.domain.items import item_rules
 from shipmill.errors import ReleaseError
+from shipmill.forge import item_facts
 from shipmill.item_cache import ANSWER_AGE, Cache, Mode, StoredReads
 from shipmill.model import GateRecord, Holder, ItemFacts, ItemRef, Kind
 from shipmill.ops.label_move import WITHDRAWN
@@ -470,7 +471,7 @@ def known_of(case: Case) -> dict[ItemRef, ItemFacts]:
 @pytest.mark.parametrize("name", list(CASES))
 def test_a_pull_requests_waiting_row_is_the_one_status_item_reads(name: str, tmp_path: Path) -> None:
     case = CASES[name]
-    facts = triage.pull_facts(node(PULL, case), SPLIT, bot_login=BOT)  # as the item cache reads it (D-62)
+    facts = item_facts.pull_facts(node(PULL, case), SPLIT, bot_login=BOT)  # as the item cache reads it (D-62)
     setup = item_rules.Setup(
         bot_login=BOT if "--bot-login" in case.flags else None,
         trusted_only="--trusted-only" in case.flags,
@@ -518,7 +519,7 @@ def test_the_rules_refuse_a_land_level_they_dont_know(tmp_path: Path) -> None:
 
 def test_the_facts_hold_a_pull_requests_fork_and_assignees(tmp_path: Path) -> None:
     case = Case(fork=True, assignees=("dee",))
-    facts = triage.pull_facts(node(PULL, case), SPLIT, bot_login=BOT)  # as the item cache reads it (D-62)
+    facts = item_facts.pull_facts(node(PULL, case), SPLIT, bot_login=BOT)  # as the item cache reads it (D-62)
     assert facts.pull is not None and facts.pull.fork is True and facts.assignees == ("dee",)
     with pytest.raises(ReleaseError, match="fork"):
         model.PullFacts(HEAD_A, "main", False, model.MergeState.CLEAN, None, json.loads('"yes"'))

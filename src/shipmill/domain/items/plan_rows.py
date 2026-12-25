@@ -1,7 +1,7 @@
 """The plan rows (specs 028, 097 and 106): the goals a plan is due for, each plan issue's state, and the
 product's overdue plans.
 
-Lifted from `state/intake.py` (spec 169, slice 15), which imports each name back.
+Lifted from `state/intake.py` (spec 169, slice 15).
 """
 
 import datetime as dt

@@ -18,10 +18,10 @@ from shipmill.domain.items import item_rules, triage_text
 from shipmill.domain.items.credit import Actor, ThreadComment, answers, issue_deciders
 from shipmill.domain.items.origin import Origin
 from shipmill.errors import ReleaseError
+from shipmill.forge import item_facts
 from shipmill.forge.credit_reads import comment_of, issue_of
 from shipmill.forge.gh_merge import without_author_email
 from shipmill.ops.text_write import filed as filed_body
-from shipmill.state import triage as triage_state
 
 from . import threads, watch_out
 from .conftest import POLICY, Repo
@@ -335,11 +335,6 @@ def test_s051_11_a_bot_id_that_cant_be_read_merges_as_the_app_with_autonomous_mo
 
 
 @pytest.fixture(scope="module")
-def ts() -> ModuleType:
-    return triage_state
-
-
-@pytest.fixture(scope="module")
 def ws() -> ModuleType:
     return watch_out
 
@@ -354,11 +349,11 @@ def person_body(repo: Repo, tmp_path: Path, capsys: pytest.CaptureFixture[str]) 
 
 @pytest.mark.parametrize("bot_login", [None, REPO_BOT])
 def test_s051_13_triage_state_reads_a_person_written_record_as_an_agents(
-    ts: ModuleType, person_body: str, bot_login: str | None
+    person_body: str, bot_login: str | None
 ) -> None:
-    assert ts.by_agent(person_body)
+    assert item_facts.by_agent(person_body)
     assert not item_rules.by_person("octocat", "OWNER", person_body, bot_login)
-    assert not ts.replies(threads.row("octocat", "OWNER", person_body), bot_login)
+    assert not triage_text.replies(threads.row("octocat", "OWNER", person_body), bot_login)
     assert not item_rules.vetoes(threads.row("octocat", "OWNER", "Veto: no\n\n" + person_body), bot_login)
     asked = gql_bot(QUESTION) if bot_login else gql_comment(QUESTION)
     triaged = gql_bot(marked("Triage: implement"))  # as the App's triage line comes before its question

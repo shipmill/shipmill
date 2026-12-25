@@ -2,7 +2,7 @@
 one first query, the follow-up pages, the numbered and the patched read (spec 103), and the states
 of the items holds name.
 
-Lifted from `state/triage.py` (spec 169, slice 7), which imports each name back.
+Lifted from `state/triage.py` (spec 169, slice 7).
 """
 
 import json

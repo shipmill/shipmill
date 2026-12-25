@@ -9,7 +9,6 @@ from types import ModuleType
 import pytest
 
 from shipmill.domain.items import goal_state_rows, intake_rows, plan_rows, project_rows
-from shipmill.state import intake as intake_module
 
 from . import intake_out, watch_out
 from .test_status_plan_waits import BOT, intake_lines
@@ -20,11 +19,6 @@ REPO = "o/r"
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
     return watch_out
-
-
-@pytest.fixture(scope="module")
-def ist() -> ModuleType:
-    return intake_module
 
 
 def goal(ident: str | None, state: str, note: str, holder: str | None, by: str | None = None) -> str:

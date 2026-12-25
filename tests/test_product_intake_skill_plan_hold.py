@@ -2,11 +2,6 @@
 
 import re
 from pathlib import Path
-from types import ModuleType
-
-import pytest
-
-from shipmill.state import intake as intake_module
 
 ROOT = Path(__file__).resolve().parents[1]
 INTAKE = ROOT / "skills" / "product-intake"
@@ -21,11 +16,6 @@ def between(text: str, start: str, end: str) -> str:
     head = text.index(start)
     tail = text.find(end, head + len(start))
     return text[head : tail if tail != -1 else len(text)]
-
-
-@pytest.fixture(scope="module")
-def ist() -> ModuleType:
-    return intake_module
 
 
 def test_s098_14_product_intake_gives_the_hold_answer_and_never_acts_on_a_held_plan() -> None:

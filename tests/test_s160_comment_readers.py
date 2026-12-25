@@ -13,7 +13,7 @@ from typing import Any, cast
 
 from shipmill import item_facts, item_rules, model
 from shipmill.domain.items import intake_answers, intake_rows, item_text, plan_answers, plan_rule, triage_text
-from shipmill.state import intake, triage
+from shipmill.forge import watch_reads
 
 from . import plans, threads
 from .text_rules import label_kept
@@ -70,11 +70,11 @@ def plan(*comments: dict[str, Any]) -> dict[str, Any]:
 
 def test_s160_25_a_typed_plan_answer_counts_only_through_its_reading() -> None:
     typed = plan(said("accept W-1", 11))
-    assert intake.plan_answer(typed, BOT, MARKER, MAINTAINERS) is None
-    answered = intake.plan_answer(read(typed, 0, answer="accept", works=["W-1"]), BOT, MARKER, MAINTAINERS)
+    assert plan_answers.plan_answer(typed, BOT, MAINTAINERS) is None
+    answered = plan_answers.plan_answer(read(typed, 0, answer="accept", works=["W-1"]), BOT, MAINTAINERS)
     assert answered is not None and (answered.kind, answered.works) == ("accept", ("W-1",))
     # the reading decides, whatever the text says
-    other = intake.plan_answer(read(typed, 0, answer="decline", why="not now"), BOT, MARKER, MAINTAINERS)
+    other = plan_answers.plan_answer(read(typed, 0, answer="decline", why="not now"), BOT, MAINTAINERS)
     assert other is not None and (other.kind, other.reason) == ("decline", "not now")
 
 
@@ -93,12 +93,12 @@ def test_s160_25_a_typed_answer_by_sets_its_date_only_through_its_reading() -> N
 def test_s160_21_a_typed_plan_decline_gives_its_reason_only_through_its_reading() -> None:
     closed = {"state": "CLOSED", "stateReason": "NOT_PLANNED", "closedAt": at(11, 1)}
     typed = {**plan(said("decline: not this quarter", 10)), **closed}
-    assert intake.decline_reason(typed, MARKER, BOT) is None
-    assert intake.decline_reason(read(typed, 0, answer="decline", why="not this quarter"), MARKER, BOT) == (
+    assert intake_answers.decline_reason(typed, BOT) is None
+    assert intake_answers.decline_reason(read(typed, 0, answer="decline", why="not this quarter"), BOT) == (
         "not this quarter"
     )
     # a reading of anything but a decline gives no reason
-    assert intake.decline_reason(read(typed, 0, answer="edit"), MARKER, BOT) is None
+    assert intake_answers.decline_reason(read(typed, 0, answer="edit"), BOT) is None
 
 
 def test_s160_21_a_typed_propose_asks_by_name_only_through_its_reading() -> None:
@@ -110,9 +110,9 @@ def test_s160_21_a_typed_propose_asks_by_name_only_through_its_reading() -> None
 
 def test_s160_31_a_typed_stop_stops_only_through_its_reading() -> None:
     typed = item(said("stop: the outcome moved to #9", 11), labels=("project",))
-    assert intake.stop_reason(typed, BOT, MARKER, MAINTAINERS) is None
+    assert intake_answers.stop_reason(typed, BOT, MAINTAINERS) is None
     stopped = read(typed, 0, answer="stop", why="the outcome moved to #9")
-    assert intake.stop_reason(stopped, BOT, MARKER, MAINTAINERS) == "the outcome moved to #9"
+    assert intake_answers.stop_reason(stopped, BOT, MAINTAINERS) == "the outcome moved to #9"
     # a newer read reply that is no stop lifts it; an unread one changes nothing
     lifted = threads.read_comments(
         item(said("stop: not now", 11), said("continue", 12), said("stop: again", 13)),
@@ -120,7 +120,7 @@ def test_s160_31_a_typed_stop_stops_only_through_its_reading() -> None:
         {0: {"answer": "stop", "why": "not now"}, 1: {"answer": "continue"}},
         repo=REPO,
     )
-    assert intake.stop_reason(lifted, BOT, MARKER, MAINTAINERS) is None
+    assert intake_answers.stop_reason(lifted, BOT, MAINTAINERS) is None
 
 
 def test_s160_31_a_typed_accept_names_its_goal_only_through_its_reading() -> None:
@@ -128,7 +128,7 @@ def test_s160_31_a_typed_accept_names_its_goal_only_through_its_reading() -> Non
     assert intake_answers.accept_named(typed, BOT, MAINTAINERS) is None
     assert intake_answers.accept_named(read(typed, 0, answer="accept", goal="G-15"), BOT, MAINTAINERS) == "G-15"
     new = read(item(said("accept new goal", 11)), 0, answer="accept", new_goal="yes")
-    assert intake_answers.accept_named(new, BOT, MAINTAINERS) == intake.NEW_GOAL
+    assert intake_answers.accept_named(new, BOT, MAINTAINERS) == intake_answers.NEW_GOAL
 
 
 def test_s160_31_a_typed_opportunity_decline_gives_its_reason_only_through_its_reading() -> None:
@@ -147,7 +147,7 @@ def test_s160_6_a_reading_by_anyone_but_the_app_binds_nothing() -> None:
     their typed accept for nothing"""
     typed = plan(said("accept", 11))
     by_hand = threads.read_comments(typed, "amy", {0: {"answer": "accept"}}, repo=REPO)
-    assert intake.plan_answer(by_hand, BOT, MARKER, MAINTAINERS) is None
+    assert plan_answers.plan_answer(by_hand, BOT, MAINTAINERS) is None
 
 
 # -- part 3e-2c-2: triage's readers of a veto, a done report and an answer to a question ----------
@@ -287,7 +287,7 @@ def test_s160_21_the_label_rule_reads_a_reply_only_through_its_reading() -> None
 
 
 def test_s160_21_a_rest_read_binds_a_reading_by_its_update_time() -> None:
-    """triage.rest_comments reads REST's comments as GraphQL's nodes: a comment updated since it
+    """watch_reads.rest_comments reads REST's comments as GraphQL's nodes: a comment updated since it
     was posted binds the reading of its update time, and only that one"""
     edited = "2026-10-01T12:00:00Z"
 
@@ -297,7 +297,7 @@ def test_s160_21_a_rest_read_binds_a_reading_by_its_update_time() -> None:
     veto_row = row("amy", "OWNER", "veto: keep it open", 2, edited)
     for stamp, vetoes in ((edited, True), (at(11), False)):
         readings_row = row(BOT, "NONE", threads.reading(2, stamp, repo=REPO, veto=True), 3, at(11), "Bot")
-        comments = triage.rest_comments("\n".join([readings_row, veto_row]), BOT)
+        comments = watch_reads.rest_comments("\n".join([readings_row, veto_row]), BOT)
         assert item_rules.vetoes(comments[1], BOT) is vetoes
 
 
@@ -360,4 +360,4 @@ def test_s160_11_an_untrusted_assignees_reading_counts_for_no_veto_hold_or_answe
     trust = veto.Trust(cast(GitHub, None), None)
     assert veto.windows("#5", [decision, typed, reading], DECIDED_AT + dt.timedelta(days=30), trust) == []
     planned = read({**plan(said("accept W-1", 11, **eve)), **assignee}, 0, answer="accept", works=["W-1"])
-    assert intake.plan_answer(planned, BOT, MARKER, MAINTAINERS) is None
+    assert plan_answers.plan_answer(planned, BOT, MAINTAINERS) is None

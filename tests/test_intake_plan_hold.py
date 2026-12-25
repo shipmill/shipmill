@@ -4,7 +4,6 @@
 import datetime as dt
 import json
 import re
-from types import ModuleType
 from typing import Any
 
 import pytest
@@ -13,7 +12,6 @@ from shipmill.commands import state_intake
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items import intake_rows, plan_rows
 from shipmill.forge import intake_queries, intake_reads, plan_reads, repo_reads
-from shipmill.state import intake as intake_module
 
 from . import intake_out, plans, triage_rules
 from .given import some
@@ -32,12 +30,6 @@ from .test_intake_plans import (
     relay,
     undated_json,
 )
-
-
-@pytest.fixture(scope="module")
-def ist() -> ModuleType:
-    return intake_module
-
 
 # the plan opens at 09:00 on 2026-10-01; comments are at that day's hours
 BEFORE = dt.datetime(2026, 10, 1, 23, 59, tzinfo=dt.UTC)

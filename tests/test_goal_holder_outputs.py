@@ -11,8 +11,6 @@ from types import ModuleType
 
 import pytest
 
-from shipmill.state import intake as intake_module
-
 from . import watch_out
 from .test_status_plan_waits import intake_lines
 from .test_watch_goal_states import first, goal, head
@@ -53,11 +51,6 @@ HEADS = [
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
     return watch_out
-
-
-@pytest.fixture(scope="module")
-def ist() -> ModuleType:
-    return intake_module
 
 
 def every_output() -> str:

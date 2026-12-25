@@ -1,6 +1,6 @@
 """Product intake's GraphQL queries and their page sizes.
 
-Lifted from `state/intake.py` (spec 169, slice 15), which imports each name back.
+Lifted from `state/intake.py` (spec 169, slice 15).
 """
 
 from shipmill.domain.items.item_rules import PROJECT_LABEL

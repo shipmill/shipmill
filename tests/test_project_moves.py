@@ -9,17 +9,15 @@ from shipmill import question_family
 from shipmill.agent_marker import marked
 from shipmill.commands import project_add, project_focus, project_hold
 from shipmill.commands.frame import Desk, desk
-from shipmill.domain.items import project_rows
+from shipmill.domain.items import intake_answers, project_rows
 from shipmill.ops.moves import MoveHub
 from shipmill.ops.project_moves import Heads
-from shipmill.state import intake
 
 from . import questions
 from .test_intake_projects import check, head
 from .write_world import BOT, REPO, World, comment, heads_in, item
 
 ASKED = comment(101, BOT, questions.question("idle", ("continue", "hold", "stop"), to="amy"))
-MARKER = "Triage:"
 
 
 def asked_again(second: str) -> tuple[dict[str, Any], ...]:
@@ -83,7 +81,7 @@ def test_s107_6_a_stop_gives_its_reason_to_intake(tmp_path: Path) -> None:
     world = world_of(tmp_path, ("project",))
     assert world.run("project", "stop", "7", "--reason", "merged elsewhere", "--by", "amy").code == 0
     assert world.bodies == [relay(answer="stop", reason="merged elsewhere")]
-    assert intake.stop_reason(world.node(), BOT, MARKER, frozenset({"amy"})) == "merged elsewhere"
+    assert intake_answers.stop_reason(world.node(), BOT, frozenset({"amy"})) == "merged elsewhere"
 
 
 @pytest.mark.parametrize(("verb", "after"), [("continue", ["project"]), ("hold", ["project", "held"])])

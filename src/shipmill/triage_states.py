@@ -14,4 +14,3 @@ from shipmill.domain.items.triage_states import issue_bucket as issue_bucket
 from shipmill.domain.items.triage_states import parse as parse
 from shipmill.domain.items.triage_states import stage_of as stage_of
 from shipmill.domain.items.triage_states import states as states
-from shipmill.state import triage as triage  # S-148-5: the triage read's module, which this module held

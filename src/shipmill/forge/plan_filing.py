@@ -1,7 +1,7 @@
 """Where an accepted plan's filing stands on GitHub (specs 028, 096, 097 and 106), the accepted plans'
 reads made beside each other (#1995).
 
-Lifted from `state/intake.py` (spec 169, slice 15), which imports each name back.
+Lifted from `state/intake.py` (spec 169, slice 15).
 """
 
 import datetime as dt

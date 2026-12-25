@@ -11,9 +11,7 @@ from shipmill.model import CommentRef
 from shipmill.ops.decision_answer import Basis
 
 from . import items, questions
-from .test_intake_plans import BOT, comment, issue, ist, owner
-
-__all__ = ["ist"]  # the module fixture
+from .test_intake_plans import BOT, comment, issue, owner
 
 AFTER = dt.datetime(2026, 11, 28, tzinfo=dt.UTC)  # accepted after spec 106's build
 APP = "shipmill-app"

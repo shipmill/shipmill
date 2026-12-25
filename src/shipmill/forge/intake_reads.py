@@ -1,7 +1,7 @@
 """The reads of the feedback and the opportunities: the open issues, the discussions, the opportunities
 and when each was accepted.
 
-Lifted from `state/intake.py` (spec 169, slice 15), which imports each name back.
+Lifted from `state/intake.py` (spec 169, slice 15).
 """
 
 import datetime as dt

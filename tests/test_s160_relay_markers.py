@@ -17,7 +17,6 @@ from shipmill.domain.measures.retro_weeks import weeks
 from shipmill.domain.measures.thread_answers import relay_refused
 from shipmill.model import Marker
 from shipmill.ops.decision_answer import Basis
-from shipmill.state import triage
 
 from . import questions, source_tree, threads
 
@@ -111,7 +110,6 @@ def test_s160_32_decision_note_writes_its_marker_and_triage_reads_its_decided() 
         "until": "the%201.0%20release",
     }
     assert body.splitlines()[0] == f"Decision note by `@{questions.MAINTAINER}`: keep the flags, until the 1.0 release."
-    ts = triage
     node = {
         "comments": {
             "nodes": [
@@ -124,7 +122,7 @@ def test_s160_32_decision_note_writes_its_marker_and_triage_reads_its_decided() 
             ]
         }
     }
-    decided = ts.decided_note(node, questions.BOT)
+    decided = triage_text.decided_note(node, questions.BOT)
     assert decided == {
         "by": questions.MAINTAINER,
         "choice": "keep the flags",

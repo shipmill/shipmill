@@ -1,6 +1,6 @@
 """The reads of the project rows: the checkout's heads with their sub-issues in full (#1827).
 
-Lifted from `state/intake.py` (spec 169, slice 15), which imports each name back.
+Lifted from `state/intake.py` (spec 169, slice 15).
 """
 
 import datetime as dt

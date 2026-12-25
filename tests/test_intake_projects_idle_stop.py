@@ -11,10 +11,7 @@ from shipmill.domain.items import project_rows
 
 from . import plans, questions, releases, threads
 from .given import some
-from .test_intake_outcomes import ist
 from .test_intake_projects import BOT, NOW, check, head, sub, who
-
-__all__ = ["ist"]  # the module fixture, shared with spec 101's tests
 
 QUESTION = questions.question(
     "continue, hold, or stop #7?", ("Continue: it moves on", "Hold it", "Stop it: say why"), to="maintainer"

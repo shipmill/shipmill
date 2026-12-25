@@ -1,7 +1,7 @@
 """What product intake reads of an issue's node: its labels, its opener, the triage comment, the relays
 and readings that count, and who may answer; and `IntakeStopped`, a rule's refusal of input it can't read.
 
-Lifted from `state/intake.py` (spec 169, slice 15), which imports each name back.
+Lifted from `state/intake.py` (spec 169, slice 15).
 """
 
 import datetime as dt

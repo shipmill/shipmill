@@ -43,7 +43,6 @@ from .test_s149_reading_chain import blocked_behind_a_question
 from .test_s149_reading_chain import item as facts
 from .test_s149_record_chain import ASKED, BLOCKER, ISSUE, PULL, fixture, listing_of, records
 from .test_status_plan_waits import BOT
-from .test_watch_goal_states import ist as ist
 from .test_watch_goal_states import plan, spec106_lines
 from .test_watch_goal_states import ws as ws
 

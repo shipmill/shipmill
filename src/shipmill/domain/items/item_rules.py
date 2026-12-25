@@ -9,8 +9,7 @@ needs the time takes ``now`` from its caller. What the rules read of a repo beyo
 facts comes through a reader its caller passes in (D-208): RuleAnswers, and RevisitReads,
 DirectionIdReads and DirectionHistoryReads for the Revisit on reader, the direction's ids and
 its history. RuleReads derives them from `domain.RepoReads`, whose answers `forge` reads and
-`store` keeps (S-169-15). shipmill.state.triage, the triage read's script module, still holds the
-run's own readers (its Revisits and DirectionHistory) and its command line. Input a rule refuses
+`store` keeps (S-169-15). Input a rule refuses
 raises RulesFailed, which the triage read's main writes as `error: <message>` and exits 2 on, as it
 did when the rules lived there.
 """

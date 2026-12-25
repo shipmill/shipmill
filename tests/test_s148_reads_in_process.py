@@ -14,11 +14,10 @@ import pytest
 
 from shipmill import thread_output
 from shipmill.forge import gh_call
-from shipmill.state import intake
 
 from . import watch_out as watch
 from .conftest import at_origin_head
-from .intake_out import intake_run
+from .intake_out import answered, intake_run
 from .test_intake_plans_in_package import fakes
 from .test_intake_reads_parallel import BOT, FLAGS
 from .test_s148_gate_reads_in_process import a_watch_child, started
@@ -142,7 +141,7 @@ def test_intake_in_process_takes_its_own_threads_output_alone(
     args = ["o/r", "--bot-login", BOT, *FLAGS]
     alone = subprocess.run(intake_command(*args), cwd=checkout, env=env, capture_output=True, text=True, check=False)
     assert alone.returncode == 1, alone.stderr
-    alone = intake.answered(alone)
+    alone = answered(alone)
     slowed(folder, 0.2)  # long enough for the other thread to print while the run reads
     capsys.readouterr()
     proc = writing_beside(lambda: intake_run(checkout, env, *args))

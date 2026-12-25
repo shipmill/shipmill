@@ -1,7 +1,7 @@
 """The feedback and opportunity rows of product intake (specs 011, 074, 101, 106 and 111): which issues
 are requests, where each opportunity stands, and the goal an accepted one goes into.
 
-Lifted from `state/intake.py` (spec 169, slice 15), which imports each name back.
+Lifted from `state/intake.py` (spec 169, slice 15).
 """
 
 import datetime as dt

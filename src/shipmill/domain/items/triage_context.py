@@ -3,7 +3,7 @@ requests of the open issues, the states their holds name, the newest stable tag,
 issues whose acceptance the read asks for, and the expedite outcomes' issues. An open issue whose
 facts the model refuses takes part by its text, never left out (#2923, S-158-6).
 
-Lifted from `state/triage.py` (spec 169, slice 7), which imports each name back.
+Lifted from `state/triage.py` (spec 169, slice 7).
 """
 
 import datetime as dt

@@ -204,7 +204,6 @@ from shipmill.plugin_pin import gh_writer as gh_writer
 from shipmill.policy import Settings
 from shipmill.policy.autonomy import Autonomy
 from shipmill.policy.table import CONFIG_PATH as POLICY
-from shipmill.state import triage as TRIAGE  # noqa: N812, F401
 from shipmill.store import watch_checkout
 from shipmill.store import watch_host as host_reads
 from shipmill.store.plugin_pin import PLUGIN_JSON as PLUGIN_JSON

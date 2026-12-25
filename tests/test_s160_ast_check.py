@@ -43,8 +43,7 @@ READERS = (
     "ops/gate_plan.py",
     "ops/gate_specs.py",
     "ops/gate_thread.py",
-    "state/intake.py",
-    "domain/items/intake_text.py",  # spec 169: the intake read's rules, moved out of it into domain
+    "domain/items/intake_text.py",  # spec 169: the intake read's rules, moved out of state/intake.py into domain
     "domain/items/intake_answers.py",
     "domain/items/intake_rows.py",
     "domain/items/plan_answers.py",

@@ -19,7 +19,6 @@ from shipmill.forge import item_facts
 from shipmill.github import Issue
 from shipmill.model import CommentRef
 from shipmill.ops import item_answer
-from shipmill.state import intake
 
 from . import source_tree, threads, verdicts
 from . import test_pr_gate as gate
@@ -105,23 +104,23 @@ def test_s160_2_items_show_names_an_unknown_kind_on_the_app_s_text_alone() -> No
 
 def test_s160_31_a_relayed_decline_gives_its_reason_key() -> None:
     closed = node(relay(5, 31, answer="decline", reason="N-2"), closedAt=stamp(10), state="CLOSED")
-    assert intake.decline_reason(closed, "Triage:", BOT) == "N-2"
+    assert intake_answers.decline_reason(closed, BOT) == "N-2"
 
 
 def test_s160_31_a_relayed_stop_gives_its_reason_key_and_another_answer_lifts_it() -> None:
     stop = relay(5, 31, answer="stop", reason="out of budget")
-    assert intake.stop_reason(node(stop), BOT, "Triage:", MAINTAINERS) == "out of budget"
+    assert intake_answers.stop_reason(node(stop), BOT, MAINTAINERS) == "out of budget"
     go_on = relay(6, 32, answer="continue")
-    assert intake.stop_reason(node(stop, go_on), BOT, "Triage:", MAINTAINERS) is None
+    assert intake_answers.stop_reason(node(stop, go_on), BOT, MAINTAINERS) is None
     other = relay(5, 31, answer="stop", reason="out of budget") | {"author": author("someone[bot]", bot=True)}
-    assert intake.stop_reason(node(other), BOT, "Triage:", MAINTAINERS) is None
+    assert intake_answers.stop_reason(node(other), BOT, MAINTAINERS) is None
 
 
 def test_s160_31_a_relayed_accept_names_its_goal_key() -> None:
     accepted = node(relay(5, 31, answer="accept", goal="G-2"))
     assert intake_answers.accept_named(accepted, BOT, MAINTAINERS) == "G-2"
     new = node(relay(5, 31, answer="accept", new_goal=True))
-    assert intake_answers.accept_named(new, BOT, MAINTAINERS) == intake.NEW_GOAL
+    assert intake_answers.accept_named(new, BOT, MAINTAINERS) == intake_answers.NEW_GOAL
 
 
 def _called(name: str, *skip: str) -> list[str]:
@@ -143,7 +142,7 @@ def test_s160_24_s160_31_no_state_reader_reads_a_relays_line() -> None:
     relayed_answer, and relay_text and parse_relay are called by nothing"""
     assert {spot.split(":")[0] for spot in _called("relayed_answer")} <= {"answer.py", "moves.py"}
     assert _called("relay_text") == [] and _called("parse_relay") == []
-    assert not hasattr(intake, "relay_text")
+    assert not hasattr(intake_answers, "relay_text")
 
 
 def test_s160_32_the_retros_relayed_answer_is_its_option_key() -> None:

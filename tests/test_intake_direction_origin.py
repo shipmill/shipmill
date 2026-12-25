@@ -26,7 +26,6 @@ from shipmill.store import checkout as checkouts
 from . import plans, verdicts
 from .intake_out import intake_run
 from .test_intake_plans import BOT, PLANS_NOW, comment, issue
-from .test_intake_plans import ist as ist  # noqa: F401  (the fixture)
 from .test_intake_reads_parallel import FAKE_GH
 from .test_product_kinds import direction
 

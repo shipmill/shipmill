@@ -18,9 +18,8 @@ from typing import Any
 
 import pytest
 
-from shipmill.forge import triage_queries
+from shipmill.forge import item_facts, triage_queries
 from shipmill.forge.triage_answers import GhFailed
-from shipmill.state import triage as triage_state
 
 from . import triage_rules, watch_out
 
@@ -39,11 +38,6 @@ def load(path: Path, name: str) -> ModuleType:
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
-
-
-@pytest.fixture(scope="module")
-def ts() -> ModuleType:
-    return triage_state
 
 
 def issue(number: int) -> dict[str, Any]:
@@ -154,18 +148,18 @@ class Forge:
             return sorted(c for c in self.calls if c.startswith(prefix))
 
 
-def paged(ts: ModuleType, numbers: list[int]) -> tuple[dict[str, Any], Forge]:
+def paged(numbers: list[int]) -> tuple[dict[str, Any], Forge]:
     forge = Forge(numbers)
     ahead = triage_rules.ahead(forge)
-    data = triage_rules.fetch("o/r", 1, run=ahead.graphql, ahead=ahead, now=ts.timestamp(NOW))
+    data = triage_rules.fetch("o/r", 1, run=ahead.graphql, ahead=ahead, now=item_facts.timestamp(NOW))
     ahead.pool.shutdown(wait=True)
     return data, forge
 
 
-def by_number(ts: ModuleType, forge: Forge) -> dict[str, Any]:
+def by_number(forge: Forge) -> dict[str, Any]:
     ahead = triage_rules.ahead(forge)
     data: dict[str, Any] = triage_rules.fetch(
-        "o/r", 1, run=ahead.graphql, ahead=ahead, now=ts.timestamp(NOW), by_number=True
+        "o/r", 1, run=ahead.graphql, ahead=ahead, now=item_facts.timestamp(NOW), by_number=True
     )
     ahead.pool.shutdown(wait=True)
     return data
@@ -177,13 +171,11 @@ def newest_first(count: int) -> list[int]:
 
 @pytest.mark.parametrize("count", [47, 129, 199, 230])
 @pytest.mark.parametrize("seed", ["a", "b"])
-def test_1995_the_open_issues_read_by_number_are_the_paged_reads_in_its_order(
-    ts: ModuleType, count: int, seed: str
-) -> None:
+def test_1995_the_open_issues_read_by_number_are_the_paged_reads_in_its_order(count: int, seed: str) -> None:
     numbers = newest_first(count)
-    expected, alone = paged(ts, numbers)
+    expected, alone = paged(numbers)
     forge = Forge(numbers, seed)
-    assert by_number(ts, forge) == expected
+    assert by_number(forge) == expected
     assert [i["number"] for i in expected["open"]["nodes"]] == numbers
     # none of the later pages by cursor: the issues past the first page are read by number, each once
     assert forge.made("open:") == []
@@ -194,51 +186,49 @@ def test_1995_the_open_issues_read_by_number_are_the_paged_reads_in_its_order(
     assert forge.made("comments:") == alone.made("comments:")
 
 
-def test_1995_up_to_a_hundred_and_ninety_nine_open_issues_are_listed_in_one_round(ts: ModuleType) -> None:
+def test_1995_up_to_a_hundred_and_ninety_nine_open_issues_are_listed_in_one_round() -> None:
     forge = Forge(newest_first(199))
-    by_number(ts, forge)
+    by_number(forge)
     assert forge.made("newest:") == ["newest:c0"] and forge.made("oldest:") == ["oldest:c0"]
     more = Forge(newest_first(230))
-    by_number(ts, more)
+    by_number(more)
     assert more.made("newest:") == ["newest:c0", "newest:c100"] and more.made("oldest:") == ["oldest:c0"]
 
 
-def test_1995_a_first_page_with_every_open_issue_reads_none_by_number(ts: ModuleType) -> None:
+def test_1995_a_first_page_with_every_open_issue_reads_none_by_number() -> None:
     numbers = newest_first(12)
-    expected, _ = paged(ts, numbers)
+    expected, _ = paged(numbers)
     forge = Forge(numbers)
-    assert by_number(ts, forge) == expected
+    assert by_number(forge) == expected
     assert forge.made("numbered:") == [] and forge.made("open:") == []
 
 
 @pytest.mark.parametrize("refused", ["newest:", "oldest:"])
 def test_1995_a_list_that_fails_falls_back_to_the_paged_read_and_prints_nothing(
-    ts: ModuleType, refused: str, capsys: pytest.CaptureFixture[str]
+    refused: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
     numbers = newest_first(129)
-    expected, _ = paged(ts, numbers)
+    expected, _ = paged(numbers)
     forge = Forge(numbers, refuse={refused: (1, "")})
-    assert by_number(ts, forge) == expected
+    assert by_number(forge) == expected
     assert capsys.readouterr() == ("", "")
     if refused == "newest:":  # with no list, every page after the first is read by cursor
         assert forge.made("open:") == ["open:c100", "open:c120", "open:c20", "open:c40", "open:c60", "open:c80"]
 
 
-def test_1995_a_numbered_read_resource_limits_reject_falls_back_to_the_paged_read(ts: ModuleType) -> None:
+def test_1995_a_numbered_read_resource_limits_reject_falls_back_to_the_paged_read() -> None:
     numbers = newest_first(129)
-    expected, _ = paged(ts, numbers)
+    expected, _ = paged(numbers)
     limited = json.dumps({"errors": [{"type": "RESOURCE_LIMITS_EXCEEDED", "message": "too much"}]})
     forge = Forge(numbers, refuse={"numbered:": (1, limited)})
-    assert by_number(ts, forge) == expected
+    assert by_number(forge) == expected
     assert forge.made("open:") != []
 
 
-def test_1995_a_numbered_read_that_fails_keeps_its_own_error(
-    ts: ModuleType,
-) -> None:
+def test_1995_a_numbered_read_that_fails_keeps_its_own_error() -> None:
     forge = Forge(newest_first(129), refuse={"numbered:": (1, "")})
     with pytest.raises(GhFailed, match="^gh: refused numbered:"):  # gh's own line
-        by_number(ts, forge)
+        by_number(forge)
 
 
 def test_1995_the_gates_walk_and_the_full_report_read_triage_page_by_page() -> None:
@@ -315,19 +305,19 @@ class Shifting(Forge):
         return super().answer(kind, query, found)
 
 
-def test_1995_lists_that_do_not_overlap_are_not_taken_for_the_whole(ts: ModuleType) -> None:
+def test_1995_lists_that_do_not_overlap_are_not_taken_for_the_whole() -> None:
     """A close in the newest list and a reopen past the oldest list's end between the two reads
     leave the total unchanged; an issue open the whole time between the two lists is still read"""
-    got = [i["number"] for i in by_number(ts, Shifting())["open"]["nodes"]]
+    got = [i["number"] for i in by_number(Shifting())["open"]["nodes"]]
     assert 1100 in got
     assert got == sorted(got, reverse=True) and len(got) == len(set(got))
 
 
-def test_1995_lists_that_only_abut_page_by_cursor_with_the_same_output(ts: ModuleType) -> None:
+def test_1995_lists_that_only_abut_page_by_cursor_with_the_same_output() -> None:
     numbers = newest_first(200)  # two pages of 100 share no number, so they can't prove they meet
-    expected, _ = paged(ts, numbers)
+    expected, _ = paged(numbers)
     forge = Forge(numbers)
-    assert by_number(ts, forge) == expected
+    assert by_number(forge) == expected
     assert forge.made("open:") != []
 
 
@@ -342,9 +332,9 @@ class Opened(Forge):
         return data
 
 
-def test_1995_a_change_in_the_first_page_reads_no_number_twice(ts: ModuleType) -> None:
+def test_1995_a_change_in_the_first_page_reads_no_number_twice() -> None:
     forge = Opened(newest_first(129))
-    got = [i["number"] for i in by_number(ts, forge)["open"]["nodes"]]
+    got = [i["number"] for i in by_number(forge)["open"]["nodes"]]
     assert got == [1300, *newest_first(129)]
     asked = [int(n) for c in forge.made("numbered:") for n in c.split(":", 1)[1].split(",")]
     assert sorted(asked) == sorted(newest_first(129)[19:])  # the list's 20th, which the first page lost, too

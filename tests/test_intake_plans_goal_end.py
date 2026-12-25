@@ -1,9 +1,7 @@
 """intake_state.py --plans reads no trigger for a goal the direction records as met or dropped
 (spec 106, S-106-3), its `state` read strictly from `product show --json`"""
 
-from .test_intake_plans import Fake, due, issue, ist
-
-__all__ = ["ist"]  # the module fixture
+from .test_intake_plans import Fake, due, issue
 
 ENDED: list[tuple[str, str, str | None, str | None]] = [
     ("G-1", "Ship. Check: c. By: 2026-12-31. Met: 2026-12-20", "goal", "met"),

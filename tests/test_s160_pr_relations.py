@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from shipmill.domain.items import item_rules, item_text
-from shipmill.state import triage
+from shipmill.domain.items.closing import title_closes
 
 from . import gate_command as gate
 from . import items
@@ -50,7 +50,7 @@ def test_s160_23_an_open_pull_requests_title_keyword_links_nothing_in_triage() -
     source = {"number": 8, "state": "OPEN", "title": "Fixes #7: do it", "body": "", "author": author("amy")}
     node = {"willCloseTarget": False, "isCrossRepository": False, "source": source}
     assert item_rules.linked_prs({"number": 7, "timelineItems": {"nodes": [node]}}, BOT) == []
-    assert triage.title_closes("Fixes #7: do it") == {7}  # pr_gate.py's and shipped.py's read of it
+    assert title_closes("Fixes #7: do it") == {7}  # pr_gate.py's and shipped.py's read of it
 
 
 def test_s160_23_pr_gate_reads_a_persons_part_by_its_reading_alone(tmp_path: Path) -> None:

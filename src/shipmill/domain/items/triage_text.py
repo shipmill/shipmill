@@ -1,7 +1,7 @@
 """What the triage read says of one issue from its node: its gate, question, decision notes, upgrade,
 verdict and the spec files it names, by its text where the model refuses its facts (#2915, #3092).
 
-Lifted from `state/triage.py` (spec 169, slice 7), which imports each name back.
+Lifted from `state/triage.py` (spec 169, slice 7).
 """
 
 import datetime as dt

@@ -1,7 +1,7 @@
 """The triage read's nodes as `domain.ItemFacts`: a closed issue's, a related item's, and each item
 source over what one read holds (ReadItems, RelationNodes) or over GitHub's states (StateReads).
 
-Lifted from `state/triage.py` (spec 169, slice 7), which imports each name back.
+Lifted from `state/triage.py` (spec 169, slice 7).
 """
 
 import datetime as dt

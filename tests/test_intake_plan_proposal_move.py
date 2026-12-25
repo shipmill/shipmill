@@ -8,7 +8,6 @@ from typing import Any
 from shipmill.forge import plan_filing
 
 from .test_intake_plans import BOT, Fake, existing_plan, open_plan, owner, plan_states
-from .test_intake_plans import ist as ist  # the fixture
 
 
 def parent(

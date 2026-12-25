@@ -3,7 +3,6 @@ read from the one spec 027 report its triggers read (spec 110, S-110-1 and S-110
 
 import json
 from collections.abc import Sequence
-from types import ModuleType
 from typing import Any
 
 import pytest
@@ -11,17 +10,10 @@ import pytest
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items import intake_rows, plan_rows
 from shipmill.forge import intake_reads, plan_reads
-from shipmill.state import intake as intake_module
 
 from . import intake_out
 from .test_intake_goal_report import gathered, goal_entry
 from .test_intake_plans import BOT, PLANS_NOW, Fake
-
-
-@pytest.fixture(scope="module")
-def ist() -> ModuleType:
-    return intake_module
-
 
 # The direction: a goal of kind goal, a standing measure, a goal of no kind, and two ended goals
 DIRECTION: list[tuple[str | None, ...]] = [

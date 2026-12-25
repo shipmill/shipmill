@@ -18,8 +18,7 @@ from shipmill import item_facts, item_marks, item_rules, model
 from shipmill.agent_marker import marked
 from shipmill.domain.items import item_text, triage_context, triage_text
 from shipmill.domain.items.item_text import Ref
-from shipmill.forge import triage_facts
-from shipmill.state import triage
+from shipmill.forge import triage_facts, triage_queries, triage_reads
 
 from . import items, threads, triage_rules, verdicts
 from .test_s158_triage_facts import BOT, REPO, T0, author, issue, round_trip, said
@@ -474,7 +473,7 @@ LABELLED = frozenset({("o", "r", 30), ("o", "r", 31), ("o", "r", 32), ("o", "r",
 
 def test_holds_states_and_close_times_read_from_the_facts_as_from_the_answer() -> None:
     ordered = sorted(REFS)
-    states, closes = triage.read_states(answer(triage.states_query(ordered, LABELLED)), ordered)
+    states, closes = triage_reads.read_states(answer(triage_queries.states_query(ordered, LABELLED)), ordered)
     found = triage_context.upstream_facts(set(REFS), LABELLED, triage_facts.StateReads(LABELLED, gh))
     issues = {ref for ref, node in STATE_NODES.items() if node is not None and node["__typename"] == "Issue"}
     assert found[:2] == (states, closes)

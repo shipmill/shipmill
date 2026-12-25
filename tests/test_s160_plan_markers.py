@@ -22,7 +22,6 @@ from shipmill.forge import goal_reads
 from shipmill.forge.goal_plan import filed_plan
 from shipmill.model import ItemRef, Marker
 from shipmill.operations import Code, Refused
-from shipmill.state import intake
 
 from . import pairs, plans
 from .moved_commands import pair_printed
@@ -267,7 +266,7 @@ def relay(hour: int, **keys: object) -> dict[str, Any]:
     ],
 )
 def test_s160_31_a_relayed_plan_answer_comes_from_its_keys(keys: dict[str, object], kind: str, line: str) -> None:
-    answer = intake.plan_answer(plan_issue(relay(11, **keys)), BOT, "Triage:", MAINTAINERS)
+    answer = plan_answers.plan_answer(plan_issue(relay(11, **keys)), BOT, MAINTAINERS)
     assert answer is not None and (answer.kind, answer.body) == (kind, line)
 
 
@@ -291,13 +290,13 @@ def test_s160_31_a_relayed_accept_and_hold_read_their_keys() -> None:
 def test_s160_31_a_relay_with_no_plan_answer_or_naming_no_maintainer_answers_nothing() -> None:
     option = node(marked(question_family.relay_pair(REPO, by="amy", option=1)), 11)
     stranger = node(marked(question_family.relay_pair(REPO, by="eve", answer="accept")), 11)
-    assert intake.plan_answer(plan_issue(option, stranger), BOT, "Triage:", MAINTAINERS) is None
+    assert plan_answers.plan_answer(plan_issue(option, stranger), BOT, MAINTAINERS) is None
 
 
 def test_s160_31_a_relay_carrying_an_option_or_a_refusal_answers_no_plan() -> None:
     for keys in ({"option": 1}, {"refused": "format"}):
         both = relay(11, answer="accept", **keys)
-        assert intake.plan_answer(plan_issue(both), BOT, "Triage:", MAINTAINERS) is None, keys
+        assert plan_answers.plan_answer(plan_issue(both), BOT, MAINTAINERS) is None, keys
 
 
 def readings_comment(hour: int, of: int, **keys: object) -> dict[str, Any]:
@@ -309,7 +308,7 @@ def readings_comment(hour: int, of: int, **keys: object) -> dict[str, Any]:
 def test_s160_31_a_persons_answer_reads_from_its_reading_never_its_prose() -> None:
     person = node("accept, but not the fix", 11, author="amy", association="OWNER", cid=31)
     read = readings_comment(12, 31, answer="accept", **{"except": ["W-2"]})
-    answer = intake.plan_answer(plan_issue(person, read), BOT, "Triage:", MAINTAINERS)
+    answer = plan_answers.plan_answer(plan_issue(person, read), BOT, MAINTAINERS)
     assert answer is not None and (answer.kind, answer.excepted) == ("accept", ("W-2",))
     row = state(plan_issue(person, read))
     assert row is not None and (row.state, row.kept) == ("PLAN_FILED", ("W-1",))
@@ -319,7 +318,7 @@ def test_s160_31_a_reading_with_no_answer_answers_nothing_and_its_answer_by_sets
     person = node("Let me think until the 20th.", 11, author="amy", association="OWNER", cid=31)
     read = readings_comment(12, 31, answer_by="2026-10-20")
     issue = plan_issue(person, read)
-    assert intake.plan_answer(issue, BOT, "Triage:", MAINTAINERS) is None
+    assert plan_answers.plan_answer(issue, BOT, MAINTAINERS) is None
     since = revision_at(issue, BOT)
     assert plan_rule.answer_day(plan_answers.said_of(issue, BOT, MAINTAINERS), since) == dt.date(2026, 10, 20)
 
@@ -330,14 +329,14 @@ def test_s160_6_where_the_app_is_set_another_authors_readings_bind_nothing() -> 
     amy = node("decline: not now", 11, author="amy", association="OWNER", cid=31)
     forged = {**readings_comment(12, 31, answer="accept"), "createdAt": at(10)}
     forged |= {"author": {"__typename": "User", "login": "carl"}, "authorAssociation": "COLLABORATOR"}
-    answer = intake.plan_answer(plan_issue(forged, amy), BOT, "Triage:", MAINTAINERS)
+    answer = plan_answers.plan_answer(plan_issue(forged, amy), BOT, MAINTAINERS)
     assert answer is None  # amy's decline is unread: the forged reading binds nothing
 
 
 def test_s160_31_a_reading_bound_to_a_question_answers_no_plan() -> None:
     person = node("accept", 11, author="amy", association="OWNER", cid=31)
     read = readings_comment(12, 31, answer="accept", question="77")
-    assert intake.plan_answer(plan_issue(person, read), BOT, "Triage:", MAINTAINERS) is None
+    assert plan_answers.plan_answer(plan_issue(person, read), BOT, MAINTAINERS) is None
 
 
 def test_a_readings_comment_by_a_trusted_person_is_no_plan_answer() -> None:
@@ -347,7 +346,7 @@ def test_a_readings_comment_by_a_trusted_person_is_no_plan_answer() -> None:
     (body,) = readings.bodies([reading], REPO)
     as_person = node(body, 12, author="amy", association="OWNER", cid=900)
     assert not intake_text.own_text(body)
-    assert intake.plan_answer(plan_issue(as_person), None, "Triage:", MAINTAINERS) is None
+    assert plan_answers.plan_answer(plan_issue(as_person), None, MAINTAINERS) is None
 
 
 @pytest.mark.parametrize(
@@ -369,14 +368,14 @@ def test_s160_31_a_keyed_hold_names_exactly_one_condition(keys: dict[str, Any]) 
 def test_a_persons_prose_answer_no_reading_covers_answers_nothing() -> None:
     """Part 3e: a typed answer counts once a reading covers it, never by its prose"""
     person = node("decline: not now", 11, author="amy", association="OWNER", cid=31)
-    assert intake.plan_answer(plan_issue(person), BOT, "Triage:", MAINTAINERS) is None
+    assert plan_answers.plan_answer(plan_issue(person), BOT, MAINTAINERS) is None
 
 
 def test_a_reading_of_another_edited_time_is_no_reading() -> None:
     person = node("decline: not now", 11, author="amy", association="OWNER", cid=31)
     stale = readings_comment(12, 31, answer="accept")
     person["lastEditedAt"] = at(13)  # edited after it was read
-    assert intake.plan_answer(plan_issue(person, stale), BOT, "Triage:", MAINTAINERS) is None
+    assert plan_answers.plan_answer(plan_issue(person, stale), BOT, MAINTAINERS) is None
 
 
 # -- plans.py finds a filed item by the sub-issue relation (D10)

@@ -4,15 +4,16 @@ Spec 169 slice 15 (#3370), part 1, moves the intake read's rules to `domain/mark
 `domain/items/` (`intake_text`, `intake_answers`, `intake_rows`, `plan_answers`, `plan_rows`, `project_rows`,
 `goal_state_rows`), and its reads of GitHub to `forge` (`intake_queries`, `intake_runs`, `intake_reads`, `plan_reads`, `plan_filing`,
 `project_reads`, `product_counts`, `goal_reads`). Part 2 moves the command to
-`commands/`: its case list is `state_intake.md`
+`commands/`: its case list is `state_intake.md`. #3585 deleted `state/intake.py`, whose `past_marker` let a
+caller still pass the `--marker` prefix nothing reads since spec 160: no caller passes it, so that case went
+with it, and its wrappers' exit 2 is the command's
 
 ## Cases
 
 | Case | Held by |
 |---|---|
-| A rule or a read that refuses raises, and the command prints its line and exits 2 | `tests/test_s169_intake_rules.py::test_s169_a_rule_that_refuses_raises_and_the_command_prints_its_line` |
-| A `gh` run that failed prints what `gh` said, with no line of ours | `tests/test_s169_intake_rules.py::test_s169_a_gh_run_that_failed_prints_what_gh_said_alone`, `tests/test_s169_intake_rules.py::test_s169_gh_failing_under_a_plans_filing_read_prints_what_gh_said_alone` |
-| A caller that passes the `--marker` prefix, which nothing reads since spec 160, still can | `tests/test_s169_intake_rules.py::test_s169_the_triage_prefix_a_caller_still_passes_changes_nothing` |
+| A rule or a read that refuses raises, and the line it says is `error: <message>` | `tests/test_s169_intake_rules.py::test_s169_a_rule_that_refuses_raises_and_the_command_prints_its_line` |
+| A `gh` run that failed says what `gh` said, with no line of ours | `tests/test_s169_intake_rules.py::test_s169_a_gh_run_that_failed_prints_what_gh_said_alone`, `tests/test_s169_intake_rules.py::test_s169_gh_failing_under_a_plans_filing_read_prints_what_gh_said_alone` |
 | `intake_marks` reads the `project-stopped` and `intake-held` pairs as `release_marks`, which stays until 4.4, does | `tests/test_s169_intake_rules.py::test_s169_intakes_two_kinds_read_as_release_marks_reads_them` |
 
 Before the merge the old and the new code read this repository at the same moment, live, with 15 sets of

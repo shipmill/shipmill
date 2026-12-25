@@ -4,7 +4,7 @@ or a ShipmillError. The direction and the two logins come through the readers th
 since the checkout and the App's key are its own (D-208).
 
 Every read is live, so `max_age` asks for nothing more here: `store.answers.KeptRepoReads` serves a
-kept answer in front of this. Lifted from `state/triage.py`, which imports the queries back.
+kept answer in front of this. Lifted from `state/triage.py`.
 """
 
 import datetime as dt
