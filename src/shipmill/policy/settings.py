@@ -360,7 +360,9 @@ def judged(text: str, where: str, platform: str = sys.platform) -> Settings:
     command reads `load`. A key no parser declares is dropped and listed in `refused`, since refusing it would
     hold every pull request, the one that removes it included (spec 171 section 5). A malformed value of
     `JUDGED` still raises `Invalid`, a key of [decisions] that is no zone among them: dropping it would lose
-    a level someone set. The other tables aren't read"""
+    a level someone set. A misspelled table, such as [decision], is dropped like any unknown key, so its
+    levels are lost and the defaults judge: `refused` lists it, and every command that reads `load` refuses
+    it. The other tables aren't read"""
     dropped: list[tuple[str, str]] = []
     try:
         found = raw(text, where)
