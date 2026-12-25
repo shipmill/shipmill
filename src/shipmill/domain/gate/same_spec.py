@@ -121,18 +121,14 @@ def outline(text: str, spec_id: str, bodies: Mapping[str, list[str]]) -> list[st
     (D-233): a heading of any level under one of them, and a criterion's line, which under
     Verification is one whose id the spec's criteria lack, since a result is written the same way.
     Left out are the headings of a template section with nothing in bodies, which counts as absent
-    (D-81), and Issues and Verification themselves, once each and in this order at the spec's end"""
+    (D-81), and Issues and Verification themselves, once each and in this order at the spec's end.
+    It reads no code fence: a line misread as one would hide the headings after it, and nothing else
+    compares these two sections, so a heading quoted in a code block there asks too"""
     known = criteria_in(text, spec_id)
     found: list[str] = []
     ending: list[str] = []  # Issues and Verification, while no other section follows them
-    current, above, fence = PREAMBLE, "", ""
+    current, above = PREAMBLE, ""
     for line in text.splitlines():
-        opened = _FENCE.match(line)
-        if fence or opened:
-            if opened and fence in ("", opened.group(1)):
-                fence = "" if fence else opened.group(1)
-            above = ""
-            continue
         if line.startswith("## "):
             current = line[3:].strip()
             if current in FILLED_AFTER_APPROVAL:

@@ -2490,10 +2490,6 @@ def serves_missed(
 
 APPROVED_STATUSES = ("approved", "built")  # a spec whose Behaviour a change asks about (D-81, #1311)
 CHANGES_APPROVED = "{spec} changes approved Behaviour"
-# the sections filled in on an approved spec after its approval, which same-approval reads as a
-# change but which ask nothing here: Issues, by the split's docs PR (spec-gate.md, Split it, step 5),
-# and Verification, by the build PR beside its status: line (spec-gate.md, Verify the whole spec)
-FILLED_AFTER_APPROVAL = frozenset({"Issues", "Verification"})
 
 
 def modified_specs(data: dict[str, Any], number: int, repo: str | None) -> tuple[str, ...]:
@@ -2518,11 +2514,11 @@ def approved_edits(data: dict[str, Any], number: int, repo: str | None, checkout
     """Each approved or built spec the PR changes past its format (D-81, #1311): for every spec file
     it modifies whose text on origin/<base> says `status: approved` or `status: built`, specs.py
     same-approval --base origin/<base> compares the PR's own change to it, base against head (the
-    merge-base as the answered head, whose own change is none). Exit 0, only format or the status:
-    line, keeps the verdict, and so does exit 1 when every section it names is Issues or
-    Verification, which the split's docs PR and the build PR fill in; any other section asks. An
-    approved spec the PR renames (the files API's previous_filename) asks by its old path, unread:
-    same-approval reads one path at both commits. A spec PR's added spec is spec_problems'"""
+    merge-base as the answered head, whose own change is none). Exit 0, only format, the status:
+    line, or what the split's docs PR and the build PR fill in under Issues and Verification (D-233),
+    keeps the verdict; exit 1 asks. An approved spec the PR renames (the files API's
+    previous_filename) asks by its old path, unread: same-approval reads one path at both
+    commits. A spec PR's added spec is spec_problems'"""
     approved, moved = approved_on_base(data, number, repo, checkout)
     found = [CHANGES_APPROVED.format(spec=s) for s in moved]
     if not approved:
@@ -2538,8 +2534,7 @@ def approved_edits(data: dict[str, Any], number: int, repo: str | None, checkout
         proc = subprocess.run(cmd, capture_output=True, text=True, cwd=checkout)
         if proc.returncode not in (0, 1):
             raise GateError(f"specs.py same-approval {spec} failed for #{number}: {proc.stderr.strip()}")
-        sections = {line[3:].strip() for line in proc.stdout.splitlines() if line.startswith("## ")}
-        if proc.returncode == 1 and not sections <= FILLED_AFTER_APPROVAL:
+        if proc.returncode == 1:
             found.append(CHANGES_APPROVED.format(spec=spec))
     return found
 

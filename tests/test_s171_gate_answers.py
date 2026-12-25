@@ -109,6 +109,7 @@ def test_s171_15_a_section_filled_in_after_the_approval_lands_on_the_answer(tmp_
 
 
 FILLED = "\n## Issues\n\n- o/r#12: S-001-1, S-001-2\n\n## Verification\n\n- S-001-1: ran it, holds\n"
+EXTRA = "\n## Extra\n\nIt also deletes\n\n- S-001-3: it deletes\n"
 
 
 @pytest.mark.parametrize(
@@ -122,6 +123,17 @@ FILLED = "\n## Issues\n\n- o/r#12: S-001-1, S-001-2\n\n## Verification\n\n- S-00
         pytest.param("\n## Out of scope", f"{FILLED}\n## Out of scope", "## Issues", id="moved up the spec"),
         pytest.param("- o/r#12", "- S-001-3: tool run logs\n- o/r#12", "S-001-3", id="a criterion under Issues"),
         pytest.param("holds\n", "holds\n- S-001-3: tool run logs\n", "S-001-3", id="one under Verification"),
+        pytest.param("holds\n", f"holds\n\n```shipmill x``` passes\n{EXTRA}", "## Extra", id="after inline code"),
+        pytest.param("holds\n", f"holds\n\n    ```\n{EXTRA}", "## Extra", id="after a deep-indented mark"),
+        pytest.param("holds\n", f"holds\n\n````\n```\n````\n{EXTRA}", "## Extra", id="after a longer fence"),
+        pytest.param("holds\n", f"holds\n\n  ```\nx\n```\n{EXTRA}", "## Extra", id="after an indented fence"),
+        pytest.param("holds\n", f"holds\n- y\n  ```\n{EXTRA}", "## Extra", id="after a list item's fence"),
+        pytest.param(
+            "holds\n",
+            "holds\n\n```\n## Acceptance criteria\n\n- S-001-3: new\n```\n\n- S-001-3: new\n",
+            "## Acceptance criteria",
+            id="a criterion vouched for by a quoted one",
+        ),
         pytest.param("writes nothing", "writes a log", "S-001-2", id="a criterion changed"),
     ],
 )
