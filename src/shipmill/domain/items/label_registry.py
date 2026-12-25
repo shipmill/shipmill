@@ -567,8 +567,8 @@ REGISTRY = Registry(
         Label(
             LabelName(POOL_REVIEW),
             "The pool review's record: its open proposals in the body, its runs in the comments (spec 145).",
-            _writer([C], "pool.py (shipmill pool)"),
-            ("triage_state.py", "pool.py"),
+            _writer([C], "ops/pool_record.py (shipmill pool)"),
+            ("triage_state.py", "forge/pool_reads.py"),
             public=False,
             color=Color("c5def5"),
             description=Description(f"The pool review's open proposals and run history ({WRITTEN})"),

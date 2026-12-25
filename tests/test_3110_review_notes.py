@@ -12,7 +12,7 @@ from shipmill import walk
 from shipmill.forge import pool_reads
 from shipmill.model import ItemRef
 
-from . import test_pool as pools
+from . import pool_world as pools
 from . import threads
 from .test_s160_long_threads import own_comment
 from .test_s160_slim_model import noise, older_answer

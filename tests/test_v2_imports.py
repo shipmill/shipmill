@@ -470,6 +470,8 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
             "shipmill.ops.link",
             "shipmill.ops.wait",
             "shipmill.ops.project_check",
+            "shipmill.ops.pool_record",
+            "shipmill.ops.pool_take",
             "shipmill.forge.writer",
         )
     ),
@@ -517,6 +519,12 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         "shipmill.github",
         ("comment_edited", "commented", "created", "item_closed", "write_answer"),
         "how GitHub's answer to a write reads, which `GhCli`'s own writes read too. Removed by 4.4, the releases",
+    ),
+    (
+        "shipmill.forge.pool_hub",
+        "shipmill.github",
+        ("item_closed",),
+        "how GitHub gives an issue's close, as `forge.item_hub` reads it. Removed by 4.4, the releases",
     ),
     (
         "shipmill.commands.entry",

@@ -2,7 +2,7 @@
 holds) under `held`, proposes `held-stale` for one not updated for 30 days within S-145-11's caps,
 and `pool take` closes a `held-stale` issue as not planned at the level D-184 sets.
 
-The forge and the hub are test_pool's fakes; the forge here also answers the self-found
+The forge and the hub are pool_world's; the forge here also answers the self-found
 candidates' `+1` reactions query, as the triage read asks it (triage_reads.accepted_reads)"""
 
 import dataclasses
@@ -12,12 +12,13 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_marks, pool
+from shipmill import item_marks
 from shipmill.agent_marker import marked
 from shipmill.domain.items import pool_held
 from shipmill.model import ItemRef
 from shipmill.operations import Refused
-from tests.test_pool import NOW, RECORD, REPO, Forge, Hub, codes, gnode, pnode, reader, settings
+from tests import pool_world
+from tests.pool_world import NOW, RECORD, REPO, Forge, Hub, Settings, codes, gnode, pnode, reader, settings, take
 
 SINCE = dt.date(2026, 10, 1)
 CREATED = "2026-10-02T00:00:00Z"
@@ -67,13 +68,13 @@ def found(number: int, days: float, *, author: dict[str, str] = APP, created: st
     return node | {"author": author, "updatedAt": ago(days)}
 
 
-def held_settings(**more: Any) -> pool.Settings:
-    s = settings(**more)
-    return dataclasses.replace(s, self_found_since=SINCE, maintainers=("romamo", "amy"), work=NoWork)
+def held_settings(**more: Any) -> Settings:
+    s = settings(**more).but(self_found_since=SINCE, maintainers=("romamo", "amy"))
+    return dataclasses.replace(s, work=NoWork)
 
 
-def review(forge: Forge, hub: Hub, s: pool.Settings | None = None) -> dict[str, Any]:
-    return pool.review(dataclasses.replace(s or held_settings(), now=forge.clock), reader(forge), hub, False)
+def review(forge: Forge, hub: Hub, s: Settings | None = None) -> dict[str, Any]:
+    return pool_world.review((s or held_settings()).but(now=forge.clock), reader(forge), hub, False)
 
 
 def stale_ids(result: Mapping[str, Any]) -> list[str]:
@@ -117,7 +118,7 @@ def test_s165_9_one_an_open_pull_request_closes_is_not_held_and_its_take_refuses
     forge.later(60)
     hub.writes.clear()
     try:
-        pool.take(dataclasses.replace(held_settings(), now=forge.clock), reader(forge), hub, pid, False)
+        take(held_settings().but(now=forge.clock), reader(forge), hub, pid, False)
     except Refused as exc:
         assert codes(exc) == ["PROPOSAL_STALE"] and hub.writes == []
     else:
@@ -158,7 +159,7 @@ def test_s165_9_one_an_open_pull_request_builds_part_of_or_specifies_is_not_held
         assert [h["number"] for h in review(forge, hub)["held"]] == ["#100"]
         return
     with pytest.raises(Refused) as refused:
-        pool.take(dataclasses.replace(held_settings(), now=forge.clock), reader(forge), hub, pid, False)
+        take(held_settings().but(now=forge.clock), reader(forge), hub, pid, False)
     assert codes(refused.value) == ["PROPOSAL_STALE"] and hub.writes == []
     result = review(forge, hub)
     assert result["held"] == [] and stale_ids(result) == []
@@ -184,9 +185,9 @@ def take_stale(verdict: str | None, triage: str = "act") -> tuple[Hub, HeldForge
     hub = Hub(forge)
     pid = review(forge, hub)["proposals"][0]["id"]
     hub.writes.clear()
-    s = dataclasses.replace(held_settings(verdict=verdict, triage=triage), now=forge.clock)
+    s = held_settings(verdict=verdict, triage=triage).but(now=forge.clock)
     try:
-        return hub, forge, pid, pool.take(s, reader(forge), hub, pid, False)
+        return hub, forge, pid, take(s, reader(forge), hub, pid, False)
     except Refused as exc:
         return hub, forge, pid, exc
 
@@ -199,7 +200,7 @@ def item_writes(hub: Hub) -> list[tuple[Any, ...]]:
 def test_s165_10_at_act_it_closes_as_not_planned_with_a_comment_naming_the_proposal() -> None:
     hub, forge, pid, outcome = take_stale("act")
     assert isinstance(outcome, dict) and outcome["proposal"]["state"] == "taken"
-    assert outcome["zone"] == {"zone": "triage-verdict", "level": "act"}
+    assert (outcome["zone"], outcome["zone_level"]) == ("triage-verdict", "act")
     writes = item_writes(hub)
     assert [w[0] for w in writes] == ["close not planned", "comment"] and writes[0] == ("close not planned", 100)
     assert writes[1][2].startswith(f"Pool review {pid}: closed as not planned.")
@@ -212,8 +213,8 @@ def test_s165_10_at_notify_and_at_ask_it_adds_the_decided_comment_and_label() ->
     for at in ("notify", "ask"):
         hub, _, pid, _ = take_stale(at)
         writes = item_writes(hub)
-        assert [w[0] for w in writes] == ["close not planned", "comment", "comment", "create-label", "label"], at
-        decided = writes[2][2]
+        assert [w[0] for w in writes] == ["close not planned", "comment", "create-label", "comment", "label"], at
+        decided = writes[3][2]
         assert decided.startswith("Decided in zone triage-verdict, open to a veto until 2026-12-14 10:00."), at
         assert f"closed #100 as not planned ({pid})" in decided
         assert writes[4] == ("label", 100, "decided")
@@ -248,9 +249,9 @@ def test_s165_10_take_refuses_one_a_maintainers_plus_one_accepted_since() -> Non
     pid = review(forge, hub)["proposals"][0]["id"]
     forge.plus[100] = ("romamo",)  # a reaction moves no updatedAt
     hub.writes.clear()
-    s = dataclasses.replace(held_settings(), now=forge.clock)
+    s = held_settings().but(now=forge.clock)
     try:
-        pool.take(s, reader(forge), hub, pid, False)
+        take(s, reader(forge), hub, pid, False)
     except Refused as exc:
         assert codes(exc) == ["PROPOSAL_STALE"] and hub.writes == []
     else:
@@ -283,8 +284,6 @@ def test_s165_13_with_no_crossing_it_prints_unchanged_and_reads_only_the_record_
     result = review(forge, hub)
     assert forge.calls == ["record", "list"] and hub.writes[before:] == []
     assert result["unchanged"] is True and [h["number"] for h in result["held"]] == ["#100", "#101"]
-    printed = pool.as_json("pool review", REPO, result)
-    assert '"unchanged": true' in printed
 
 
 def test_s165_13_setting_or_unsetting_the_key_is_no_unchanged_run() -> None:

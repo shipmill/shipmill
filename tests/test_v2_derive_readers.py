@@ -83,19 +83,9 @@ READS_FORGE_ALONE: tuple[tuple[str, str], ...] = (
         " v2 phase 4.3, the gate and its tick",
     ),
     (
-        "shipmill.cli",
-        "the old CLI reads an item with `item_list`'s `GraphQL` for its commands; removed by v2 phase 4.6,"
-        " with the old CLI",
-    ),
-    (
         "shipmill.gate",
         "the gate lists the open items with `item_list.read` (spec 123); removed by v2 phase 4.3, the gate"
         " and its tick, whose pull request deletes `gate.py`",
-    ),
-    (
-        "shipmill.pool",
-        "a pool review reads the open items with `item_list`'s `read`, `GraphQL`, `repository` and"
-        " `whole`; removed by v2 phase 4.5, which moves `pool`",
     ),
     (
         "shipmill.state.triage",

@@ -124,8 +124,8 @@ def settle(record: PoolRecord, pool: Pool, found: Sequence[Proposal]) -> Settled
     """What became of each earlier proposal, and the new ones this run adds: a recorded one is
     taken by hand when its links, close or focus are there, lapses when its cause is gone or an
     item closed, and is declined by a note; an App's write that was undone declines it
-    (S-145-12); at most NEW_CAP new ones, the best evidenced first, in the room OPEN_CAP leaves
-    beside the kept ones"""
+    (S-145-12); a take of the App's that isn't finished stays open; at most NEW_CAP new ones, the
+    best evidenced first, in the room OPEN_CAP leaves beside the kept ones"""
     computed = {p.id: p for p in found}
     lines: list[str] = []
     undone: dict[ProposalId, Fingerprint] = {}
@@ -145,12 +145,16 @@ def settle(record: PoolRecord, pool: Pool, found: Sequence[Proposal]) -> Settled
         undone[pid] = again.fingerprint
         lines.append(_undone(again))
     kept: list[Proposal] = []
+    latest = record.latest()
     for prev in record.proposals:
         if pool.partial and any(r not in pool.items for r in prev.items):
             kept.append(prev)  # an item the capped read didn't reach is unknown, not closed
             continue
         now = current(prev, pool) if prev.kind is ProposalKind.CLUSTER else computed.get(prev.id)
-        if _by_hand(prev, pool):
+        told = latest.get(prev.id)
+        if _by_hand(prev, pool) and told is not None and told.event is Event.TAKEN and told.by_app:
+            kept.append(prev)  # `pool take` failed after its links or close: run again, it finishes (S-171-3)
+        elif _by_hand(prev, pool):
             lines.append(event_line(Event.TAKEN, now or prev, BY_HAND))
         elif now is None:
             lines.append(event_line(Event.LAPSED, prev))
@@ -158,6 +162,8 @@ def settle(record: PoolRecord, pool: Pool, found: Sequence[Proposal]) -> Settled
             lines.append(event_line(Event.DECLINED, now))
         else:
             kept.append(now)
+            if told is None:  # the run that proposed it failed before its run comment
+                lines.append(event_line(Event.PROPOSED, now))
     known = {p.id for p in record.proposals}
     room = max(0, min(NEW_CAP, OPEN_CAP - len(kept)))  # a kept proposal is never cut for a new one
     proposed = [p for p in found if p.id not in known and not record.declined(p, undone)][:room]

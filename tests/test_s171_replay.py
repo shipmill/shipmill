@@ -17,7 +17,7 @@ from .replay_runs import FOLDER, args_of, kept, pushed, replays, world_of
 from .write_world import BOT, REPO, World, comment, item
 
 HELD = {path.stem: kept(path.stem) for path in FOLDER.glob("*.json")}
-NAMES = sorted(name for name, one in HELD.items() if "recording" in one and "text" not in one)
+NAMES = sorted(name for name, one in HELD.items() if "recording" in one and not {"text", "clock"} & set(one))
 CLI = re.compile(r"shipmill==[\w.]+")
 # a decided comment's window, which starts when its command runs
 WINDOW = re.compile(r"(shipmill:decided zone=\S+ until=|a veto until |with `veto` before )[\d-]+[T ][\d:]+Z?")

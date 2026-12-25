@@ -1,0 +1,12 @@
+"""`pool take`'s view: the proposal and what it wrote"""
+
+from shipmill.ops.pool_take import PoolTaken
+from shipmill.views.base import View
+from shipmill.views.pool_review import proposal_line, write_lines
+
+
+def _lines(answer: PoolTaken, asked: tuple[str, ...]) -> list[str]:
+    return [proposal_line(answer.proposal), *write_lines(answer.writes, answer.dry_run)]
+
+
+VIEWS = (View(PoolTaken, ("proposal", "dry_run", "writes"), _lines),)

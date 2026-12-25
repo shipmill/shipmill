@@ -1,9 +1,8 @@
 """Spec 160 part 3d (#2960, slice 3d-5): the pool review's `pool-review`, `pool-run` and
 `pool-state` pairs, and the asks' `base-red` and `rule-proposal` pairs, written through
-`marker_text.render` and read through `pool_marks` alone (S-160-7). The pool's writes pass
-`shipmill gh`'s guards on its own route, on create and on every later edit, and a hand pair of
-its kinds is refused (S-160-3, D2); the asks are the session's, which `marker render` prints (D1).
-A legacy spelling is unread, so the duplicate a lookup then files once is accepted (D3).
+`marker_text.render` and read through `pool_marks` alone (S-160-7). A hand pair of
+the pool's kinds is refused by `shipmill gh` (S-160-3, D2); the asks are the session's, which
+`marker render` prints (D1). A legacy spelling is unread, so the duplicate a lookup then files once is accepted (D3).
 GitHub is a fake and nothing reaches the network"""
 
 import datetime as dt
@@ -12,9 +11,8 @@ from typing import Any
 
 import pytest
 
-from shipmill import cli, marker_text, pool
+from shipmill import marker_text
 from shipmill.agent_marker import marked
-from shipmill.app_gh import NO_PAIRS, ComposedPairs
 from shipmill.commands._script_retro import proposals
 from shipmill.commands.marker_render import render
 from shipmill.domain.gate import red_base
@@ -28,20 +26,13 @@ from shipmill.model import Malformed
 from shipmill.operations import Code, Refused
 
 from . import asks
-from .test_pool import (
+from .pool_world import (
     NOW,
     RECORD,
     REPO,
-    Forge,
     Hub,
-    cluster_forge,
     dup_forge,
-    dup_id,
-    propose,
-    reader,
     run_review,
-    settings,
-    touch,
 )
 from .text_rules import checked
 
@@ -180,83 +171,11 @@ def test_s160_7_a_rule_proposals_body_file_is_read_as_it_will_be_filed() -> None
     assert proposals.fault(head.replace("place=prose", "place=docs"), "the pair") is not None
 
 
-# -- the guard: the pool's own route passes on create and every later edit (S-160-3, D2) --------
+# -- the guard: `shipmill gh` refuses a hand pair of the pool's kinds (S-160-3, D2) ---------------
 
 
 def read_file(flag: str, path: str) -> str:
     return Path(path).read_text(encoding="utf-8")
-
-
-class GuardedHub(Hub):
-    """test_pool's Hub, each write first through `shipmill gh`'s guards as `_PoolHub` makes it:
-    the same gh args, its body in a file, on the pool's own route (composed) or a hand one"""
-
-    def __init__(self, forge: Forge, folder: Path, composed: ComposedPairs) -> None:
-        super().__init__(forge)
-        self.folder = folder
-        self.composed = composed
-        self.guarded: list[str] = []
-
-    def guard(self, text: str, argv: list[str], current: str | None) -> None:
-        file = self.folder / f"body-{len(self.guarded)}.md"
-        file.write_text(text, encoding="utf-8")
-        args = [part.replace("{file}", str(file)) for part in argv]
-        checked(args, self.composed, was=current, record=True, read=read_file)
-        self.guarded.append(" ".join(argv[:2]))
-
-    def open_issue(self, title: str, text: str, label: str) -> int:
-        argv = ["issue", "create", "-R", REPO, "--title", title, "--body-file", "{file}", "--label", label]
-        self.guard(text, argv, None)
-        return super().open_issue(title, text, label)
-
-    def edit_body(self, number: int, text: str) -> None:
-        assert self.forge.record is not None
-        self.guard(text, ["issue", "edit", str(number), "-R", REPO, "--body-file", "{file}"], self.forge.record["body"])
-        super().edit_body(number, text)
-
-    def comment(self, number: int, text: str) -> str:
-        self.guard(text, ["issue", "comment", str(number), "-R", REPO, "--body-file", "{file}"], None)
-        return super().comment(number, text)
-
-    def edit_comment(self, comment_id: str, text: str) -> None:
-        current = next(c["body"] for c in self.forge.record_comments if str(c["databaseId"]) == comment_id)
-        route = f"repos/{REPO}/issues/comments/{comment_id}"
-        self.guard(text, ["api", "--silent", "-X", "PATCH", route, "-F", "body=@{file}"], current)
-        super().edit_comment(comment_id, text)
-
-
-def test_s160_3_the_pool_review_passes_on_create_and_on_every_later_edit(tmp_path: Path) -> None:
-    forge = dup_forge()
-    hub = GuardedHub(forge, tmp_path, cli.POOL_PAIRS)
-    run_review(forge, hub)  # opens the record, writes its number into its body, posts the first run
-    assert hub.guarded == ["issue create", "issue edit", "issue comment"]
-    touch(forge, 1)
-    run_review(forge, hub)  # rewrites the record's body, posts a second run with new digests
-    assert hub.guarded[3:] == ["issue edit", "issue comment"]
-    taken = pool.take(settings(verdict="act"), reader(forge), hub, dup_id(), False)
-    assert taken["record"] == RECORD
-    # the take rewrites the body, edits the newest run comment, its pool-run and pool-state pairs
-    # kept as they were, and posts its decided comment on the duplicate it closes
-    assert hub.guarded[5:] == ["issue edit", "api --silent", "issue comment"]
-    assert pool_marks.run(forge.record_comments[-1]["body"]) is not None
-
-
-def test_s160_3_pool_propose_edits_the_run_comment_through_the_guard(tmp_path: Path) -> None:
-    forge = cluster_forge()
-    hub = GuardedHub(forge, tmp_path, cli.POOL_PAIRS)
-    run_review(forge, hub)
-    propose(forge, hub, "1", "2")
-    assert hub.guarded[-2:] == ["issue edit", "api --silent"]
-
-
-def test_s160_3_the_same_pool_writes_off_its_route_are_refused(tmp_path: Path) -> None:
-    forge = dup_forge()
-    with pytest.raises(Refused) as raised:
-        run_review(forge, GuardedHub(forge, tmp_path, NO_PAIRS))
-    assert code_of(raised) is Code.WRITER_BY_OPERATION
-    message = raised.value.refusals[0].message
-    assert "a `pool-review` pair, which `" in message and " pool review` writes" in message
-    assert forge.record is None
 
 
 @pytest.mark.parametrize("kind", pool_marks.POOL_KINDS)
@@ -278,7 +197,6 @@ def test_s160_3_a_hand_pool_pair_is_refused_on_create_and_on_edit(tmp_path: Path
         checked(edit, was=marked("The comment before."))
     assert code_of(raised) is Code.WRITER_BY_OPERATION
     checked(edit, was=marked(body))  # an edit keeping the pair as it was passes
-    checked(edit, cli.POOL_PAIRS, was=marked("The comment before."))  # the pool's own
 
 
 def test_s160_7_a_malformed_pool_pair_never_reaches_github() -> None:

@@ -2,18 +2,19 @@
 its `verdict` pair, the session's `Triage:` prose under it for people, and is marked as the hub
 that posts it marks it, so a reader counts it (D-62). A verdict a command composes comes from that
 command's composer (`ops.triage_verdict` for `shipmill triage verdict`, `spec_open.verdict` for
-`shipmill spec open`, `pool.verdict_comment` for a pool review's duplicate); every other verdict
+`shipmill spec open`, `pool_take.verdict_comment` for a pool review's duplicate); every other verdict
 follows the skills' templates (comments.md, opportunity.md, plan.md), whose pair a session gets
 from `shipmill marker render verdict` and posts through `shipmill gh`, which marks it"""
 
 from collections.abc import Sequence
 
-from shipmill import pool, verdicts
+from shipmill import verdicts
 from shipmill.agent_marker import marked
 from shipmill.domain.gate.spec_file import SpecHead, SpecPath
 from shipmill.domain.items.pool_proposal import Fingerprint, Proposal, ProposalId, ProposalKind
 from shipmill.model import ItemRef
 from shipmill.ops import spec_open
+from shipmill.ops.pool_take import verdict_comment
 from shipmill.ops.triage_verdict import Verdict, Word, verdict_body
 
 REPO = "o/r"
@@ -170,7 +171,7 @@ def duplicate(of: int, closed: int = 2, *, phrase: str = "the parser drops the l
         {"shared": 3, "phrase": phrase},
         Fingerprint("0123abcd"),
     )
-    return marked(pool.verdict_comment(found, home))
+    return marked(verdict_comment(found, home))
 
 
 TEMPLATE_PAIR = "{pair: word="

@@ -3,6 +3,7 @@ row that shows what the item was before. A command is found by its module, not b
 without a run here fails, and so does one that doesn't follow its writes"""
 
 import dataclasses
+import datetime as dt
 import importlib
 import os
 from collections.abc import Callable
@@ -78,6 +79,25 @@ def relayed(name: str) -> Callable[[Path], Run]:
     return make
 
 
+def pooled(run_name: str, number: int = 12) -> Callable[[Path], Run]:
+    """A run of the pool's recording, at the time it was made, after the runs before it; the record issue is #12"""
+
+    def make(tmp_path: Path) -> Run:
+        held = kept("pool")
+        for run, replay in replays(held):
+            place = tmp_path if run["name"] == run_name else tmp_path / "before"  # a cache of their own
+            place.mkdir(exist_ok=True)
+            world = world_of(held, place, replay)
+            world.now = dt.datetime.fromisoformat(run["at"])
+            if run["name"] == run_name:
+                replay.state["writes"].clear()
+                return world, tuple(run["args"]), ItemRef(REPO, number)
+            assert world.run(*run["args"]).code == run["code"], run["name"]
+        raise AssertionError(f"no run {run_name!r}")
+
+    return make
+
+
 def checked(tmp_path: Path) -> Run:
     return check.world(tmp_path, check.head()), tuple(check.argv(tmp_path)), ItemRef(REPO, 7)
 
@@ -95,6 +115,9 @@ RUNS: dict[str, Callable[[Path], Run]] = {
     **{name.replace("-", "__").replace(" ", "_"): relayed(name) for name in relays.RELAYS},
     **{name: recorded(name) for name in ("decision_ask", "decision_decide", "link", "progress", "triage_verdict")},
     **{name: recorded(name) for name in ("unlink", "wait")},
+    "pool_propose_cluster": pooled("propose"),
+    "pool_review": pooled("review"),
+    "pool_take": pooled("take a duplicate", number=8),
     "pr_open": recorded("pr_open", number=1),  # the pull request it opens
     "project_check": checked,
     "readings_record": recorded("readings_record", number=2496),

@@ -120,20 +120,21 @@ the direction doesn't list as open. A plan serving `quality bar` is never `no-go
 
 | Proposal | `pool take` writes, when | Otherwise |
 | --- | --- | --- |
-| `cluster` | Each member's blocked-by link to the root, through `shipmill link`'s path (chains.py link, spec 126), and one comment on the root naming the members, the case and the proposal's id. The decision is work order, zone `implementation`, at `[autonomy] triage = "act"` | It stays a proposal |
+| `cluster` | Each member's blocked-by link to the root, by `shipmill link`'s operation, the relation alone (spec 171), and one comment on the root naming the members, the case and the proposal's id. The decision is work order, zone `implementation`, at `[autonomy] triage = "act"` | It stays a proposal |
 | `duplicate` | The close of the duplicate, as GitHub's `duplicate` state reason, with a triage verdict comment whose first line is `Triage: **duplicate** of #<n>.` and whose next lines give the proposal's id and evidence. Zone `triage-verdict`, at most `notify` for this move (D-184): at `act` it closes, and at `notify` or `ask` it closes and also posts the decided comment and the `decided` label (needs-decision.md, A decided comment). The record reports each close. It asks no question per duplicate, since a close is reversible: a person's reopen is the veto | At `never` it stays a proposal |
 | `focus`, `no-goal`, `idle-goal` | Never: a focus, hold or close is the maintainer's move (spec 108). `pool take` refuses `MAINTAINER_MOVE`, whose `fix` is the spec 108 command | The maintainer takes it with `project focus`, `project hold`, or by hand |
 
 `pool take` checks before any write and refuses with spec 143's codes:
 
 - `PROPOSAL_UNKNOWN`: the id is no open proposal of the record
-- `PROPOSAL_STALE`: an item closed, or the links or close it would write are already there
+- `PROPOSAL_STALE`: an item closed, the links or close it would write are already there, or a
+  duplicate's two issues were linked since
 - `PROPOSAL_DECLINED`: the maintainer declined it and its fingerprint is unchanged
 - `MAINTAINER_MOVE`: its kind is the maintainer's
 - `LEVEL_PROPOSES`: the triage stage's level doesn't let the App write it, or the zone is at
   `never`
 - `OTHER_REPO`: it names an item of a product's other repository
-- `LINK_REFUSED`: chains.py link refused a link, with its message
+- `LINK_REFUSED`: `shipmill link`'s operation refused a link, with its message
 
 A write that fails after the retry policy (D-174) is `FAILED`. The codes join spec 143's
 `Code`, each with its criterion here as its rule.
@@ -313,7 +314,7 @@ with `<!-- shipmill:pool-review -->` as its body's first line:
 
 ## Verification
 
-- S-145-1: ran `shipmill pool review --dry-run --json` on shipmill/shipmill on 2026-12-13: one object, `ok` true, `result` with every key named, exit 0
+- S-145-1: ran `shipmill pool review --dry-run --json` on shipmill/shipmill on 2026-12-13: one object, `ok` true, `result` with every key named, exit 0. Since spec 171 the object is flat: the keys stand beside `ok` and `command`, with no `result`
 - S-145-2: `pool review` on the fixture: #2700 over #2622 first with 99 shared phrases, and #2727 naming #2622 in `references`; holds
 - S-145-3: the rule's tests on built pools (20 and 19 phrases, a third holder, each join form, the open pull request case); holds
 - S-145-4: the fixture's cluster recorded and taken on the fake hub: three blocked-by links through chains.py link and one comment on #2727 naming the id; holds
@@ -322,13 +323,13 @@ with `<!-- shipmill:pool-review -->` as its body's first line:
 - S-145-7: `idle-goal` and `no-goal` on built pools; the live run proposed G-25 as idle, the one open goal no open item names; holds
 - S-145-8: `pool take` of each maintainer's kind refuses `MAINTAINER_MOVE` with `next` `maintainer`; holds
 - S-145-9: a duplicate taken at act, notify, ask and never; no question posted at any level (D-184); a cluster under propose refuses; holds
-- S-145-10: each refusal of `pool take` with nothing written, links checked before the first write, and a write failing after others named as `FAILED`; holds
+- S-145-10: each refusal of `pool take` with nothing written, links checked before the first write, and a write failing after others named as `FAILED`; holds. Since spec 171 (S-171-3) `written` names what landed, the record's body is written last, and the same command run again makes the steps that are left
 - S-145-11: the first writing run opens the record, the body caps at 30 and a run adds at most 10, a kept proposal is never cut; holds
 - S-145-12: declines by a note (with and without `Until:`), an undone link and a reopened duplicate, a decline older than 100 record comments included; holds
 - S-145-13: an unchanged run reads the record and the list query only and writes nothing; holds
 - S-145-14: the fake counts points per page and stops at 4,000 items across both kinds; the live run spent 14 points in 6 GraphQL calls and no REST for 151 open items; holds
 - S-145-15: `observe` and `--dry-run` write nothing in each command; the live run was a dry run and wrote nothing; holds
 - S-145-16: `triage_state.py` reads a `shipmill-pool-review` issue as `"proposal": true`; holds
-- S-145-17: `--product` reads each component through `shipmill gh --product <repo>`, checked on the argv, and writes nothing there; holds
+- S-145-17: `--product` reads each component with the product's token, and writes nothing there; holds
 - S-145-18: the triage skill's "Review the pool" workflow and the Weekly retro's step name the commands and the decline note; holds
 - S-145-19: built pools with `planned` and `goal-plan`, and the fixture, where #2700 and #2622 are the only duplicate; holds

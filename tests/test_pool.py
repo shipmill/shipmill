@@ -9,19 +9,17 @@ moves: the blocked-by relations and `Depends on` lines #2631, #2549 and #2622 ga
 dropped. Comments a review never reads (no triage verdict, relay or hold phrase) are trimmed.
 """
 
-import dataclasses
 import datetime as dt
 import json
-from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from shipmill import item_list, model, pool, question_family
+from shipmill import model
 from shipmill.agent_marker import marked
-from shipmill.autonomy import Autonomy, AutonomyPolicy
-from shipmill.cli import main
+from shipmill.autonomy import Autonomy
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items import pool_findings, pool_proposal, pool_record, pool_settle
 from shipmill.domain.items.pool_findings import Findings, PoolDirection
 from shipmill.domain.items.pool_item import Pool, PoolComment, PoolItem
@@ -30,30 +28,41 @@ from shipmill.domain.items.pool_record import OPEN_CAP, PoolRecord
 from shipmill.domain.items.pull_plan import plan_serves
 from shipmill.domain.marks import pool_marks
 from shipmill.domain.marks.mention import bare_mention
-from shipmill.errors import ReleaseError
 from shipmill.forge import pool_reads
 from shipmill.forge.pool_reads import Meter
-from shipmill.model import ItemRef, Kind
-from shipmill.operations import Refused
-from shipmill.policy.decide import DecisionPolicy, Level, Zone
+from shipmill.model import Kind
+from shipmill.ops import Partial, Refused
+from shipmill.ops.effect import RETRY
 from tests import threads, verdicts
-from tests.test_app import REPO as GH_REPO
-from tests.test_app import FakeSigner, key_file
-from tests.test_app_gh import Host, checkout, host
-from tests.test_app_token import MintApi
-from tests.test_product_token import HOME as PRODUCT_HOME
-from tests.test_product_token import LISTED as PRODUCT_LISTED
-from tests.test_product_token import ProductApi
+from tests.pool_world import (
+    BOT,
+    NOW,
+    RECORD,
+    REPO,
+    Forge,
+    Hub,
+    cluster_forge,
+    codes,
+    dup_forge,
+    dup_id,
+    gnode,
+    pnode,
+    propose,
+    propose_cluster,
+    reader,
+    ref,
+    refused,
+    review,
+    run_review,
+    settings,
+    take,
+    touch,
+    words,
+)
 from tests.test_triage_state import open_issue as triage_issue
 from tests.test_triage_state import run_script as triage_run
 
-pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
-
-__all__ = ["host"]  # the fixture, shared with test_app_gh
-
 FIXTURE = Path(__file__).parent / "fixtures" / "pool" / "2026-12-13.json"
-REPO = "o/r"
-BOT = "app[bot]"
 T0 = dt.datetime(2026, 12, 1, tzinfo=dt.UTC)
 
 
@@ -67,10 +76,6 @@ def fixture_pool() -> tuple[Pool, str]:
     items = [pool_reads.item_of(n, data["repo"], Kind.ISSUE) for n in data["issues"]]
     items += [pool_reads.item_of(n, data["repo"], Kind.PULL) for n in data["pulls"]]
     return Pool(data["repo"], {i.ref: i for i in items}), data["viewer"]
-
-
-def ref(number: int, repo: str = REPO) -> ItemRef:
-    return ref_of(repo, number)
 
 
 def issue(
@@ -117,11 +122,6 @@ def pull(number: int, body: str = "", *, closes: tuple[int, ...] = (), head: str
 
 def pool_of(*items: PoolItem) -> Pool:
     return Pool(REPO, {i.ref: i for i in items})
-
-
-def words(start: int, count: int) -> str:
-    """A run of words no other run shares"""
-    return " ".join(f"w{start + k}" for k in range(count))
 
 
 def plan(serves: str) -> str:
@@ -361,6 +361,7 @@ def record_node(author: str, association: str) -> dict[str, Any]:
     return node
 
 
+@pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
 def test_s145_16_triage_state_reads_the_record_as_a_proposal_never_as_work(tmp_path: Path) -> None:
     proc = triage_run(tmp_path, [record_node("shipmill-app[bot]", "NONE")], "--bot-login", "shipmill-app[bot]")
     rows = [json.loads(r) for r in proc.stdout.splitlines()]
@@ -369,326 +370,16 @@ def test_s145_16_triage_state_reads_the_record_as_a_proposal_never_as_work(tmp_p
     ], proc.stderr
 
 
+@pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
 def test_s145_16_an_outsiders_issue_with_the_label_is_work_to_triage(tmp_path: Path) -> None:
     proc = triage_run(tmp_path, [record_node("someone", "NONE")], "--bot-login", "shipmill-app[bot]")
     rows = [json.loads(r) for r in proc.stdout.splitlines()]
     assert [(r["state"], r.get("proposal")) for r in rows] == [("NEW", None)], proc.stderr
 
 
-# -- the forge: a fake GitHub the commands read, and a fake hub that writes to it ----------------
-
-NOW = dt.datetime(2026, 12, 13, 10, 0, tzinfo=dt.UTC)
-RECORD = 9000
-
-
-def gnode(
-    number: int,
-    body: str = "",
-    *,
-    created: str = "2026-12-01T00:00:00Z",
-    updated: str = "2026-12-01T00:00:00Z",
-    edited: str | None = None,
-    labels: tuple[str, ...] = (),
-    parent: int | None = None,
-    blockers: tuple[int, ...] = (),
-    comments: tuple[dict[str, Any], ...] = (),
-) -> dict[str, Any]:
-    """An open issue as the full read's query returns it"""
-    return {
-        "number": number,
-        "title": f"issue {number}",
-        "body": body,
-        "createdAt": created,
-        "updatedAt": updated,
-        "lastEditedAt": edited,
-        "labels": {"nodes": [{"name": n} for n in labels]},
-        "parent": None if parent is None else {"number": parent, "repository": {"nameWithOwner": REPO}},
-        "blockedBy": {
-            "nodes": [
-                {"number": b, "state": "OPEN", "closedAt": None, "repository": {"nameWithOwner": REPO}}
-                for b in blockers
-            ]
-        },
-        "comments": {"nodes": list(comments)},
-    }
-
-
-def pnode(
-    number: int, body: str = "", *, closes: tuple[int, ...] = (), updated: str = "2026-12-01T00:00:00Z"
-) -> dict[str, Any]:
-    return {
-        "number": number,
-        "title": f"pull {number}",
-        "body": body,
-        "createdAt": "2026-12-01T00:00:00Z",
-        "updatedAt": updated,
-        "headRefOid": "b" * 40,
-        "labels": {"nodes": []},
-        "closingIssuesReferences": {"nodes": [{"number": c, "repository": {"nameWithOwner": REPO}} for c in closes]},
-    }
-
-
-class Forge:
-    """GitHub as the pool commands see it: open issues and pull requests in the full read's
-    shape, the record issue with its comments, and the repository's labels; every GraphQL call
-    is counted by its kind and costs what GitHub charges for it"""
-
-    def __init__(self, repo: str, issues: list[dict[str, Any]], pulls: list[dict[str, Any]], viewer: str = BOT) -> None:
-        self.repo = repo
-        self.issues = {n["number"]: n for n in issues}
-        self.pulls = {n["number"]: n for n in pulls}
-        self.viewer = viewer
-        self.record: dict[str, Any] | None = None
-        self.record_comments: list[dict[str, Any]] = []
-        self.closed: dict[int, dict[str, Any]] = {}  # the issues a close took out of the pool
-        self.labels: set[str] = set()
-        self.calls: list[str] = []
-        self.costs: list[tuple[str, int]] = []
-        self.clock = NOW
-
-    # reads
-
-    def graphql(self, query: str, variables: Mapping[str, str]) -> dict[str, Any]:
-        assert query.rstrip().endswith("rateLimit { cost } }"), query[-80:]
-        if "viewer { login }" in query:
-            return self.answer("record", 1, {"viewer": {"login": self.viewer}, "repository": self.record_page(query)})
-        if "before: $before" in query:
-            assert self.record is not None and f"issue(number: {RECORD})" in query
-            page = self.comments_page(query, int(variables["before"]))
-            return self.answer("record comments", 1, {"repository": {"issue": {"comments": page}}})
-        if "closingIssuesReferences" in query:
-            return self.full("pullRequests", self.pulls, query, variables, 2)
-        if "lastEditedAt" in query:
-            return self.full("issues", self.issues, query, variables, 3)
-        if "resource(url:" in query:
-            raise AssertionError("no listed issue carries text-wait in these tests")
-        listed = [self.listed(n) for n in self.issues.values()]
-        pulls = [
-            {k: n[k] for k in ("number", "title", "updatedAt", "labels")}
-            | {"headRefOid": n.get("headRefOid", "a" * 40), "commits": {"nodes": []}}  # S-158-27
-            | {"headRefName": f"branch-{n['number']}", "isCrossRepository": False}  # S-161-4
-            for n in self.pulls.values()
-        ]
-        if self.record is not None:
-            listed.append(self.listed(self.record_as_issue()))
-        cost = -(-(1 + 2 * len(listed) + len(pulls)) // 100)
-        page = {"pageInfo": {"hasNextPage": False, "endCursor": None}}
-        return self.answer(
-            "list", cost, {"repository": {"issues": {**page, "nodes": listed}, "pulls": {**page, "nodes": pulls}}}
-        )
-
-    def answer(self, kind: str, cost: int, data: dict[str, Any]) -> dict[str, Any]:
-        self.calls.append(kind)
-        self.costs.append((kind, cost))
-        return {"data": {**data, "rateLimit": {"cost": cost}}}
-
-    def full(
-        self, name: str, nodes: Mapping[int, Any], query: str, variables: Mapping[str, str], per: int
-    ) -> dict[str, Any]:
-        first = int(query.split("first: ", 1)[1].split(",", 1)[0])
-        ordered = sorted(nodes.values(), key=lambda n: n["updatedAt"], reverse=True)
-        start = int(variables.get("after", "0"))
-        page = ordered[start : start + first]
-        more = start + first < len(ordered)
-        cost = max(1, round((1 + per * len(page)) / 100))
-        info = {"hasNextPage": more, "endCursor": str(start + first) if more else None}
-        return self.answer(name, cost, {"repository": {name: {"pageInfo": info, "nodes": page}}})
-
-    @staticmethod
-    def listed(n: dict[str, Any]) -> dict[str, Any]:
-        return {
-            "number": n["number"],
-            "title": n["title"],
-            "updatedAt": n["updatedAt"],
-            "labels": n["labels"],
-            "blockedBy": {**n["blockedBy"], "pageInfo": {"hasNextPage": False, "endCursor": None}},
-        }
-
-    def record_as_issue(self) -> dict[str, Any]:
-        assert self.record is not None
-        return gnode(RECORD, self.record["body"], updated=self.record["updatedAt"], labels=("shipmill-pool-review",))
-
-    def record_page(self, query: str) -> dict[str, Any]:
-        if self.record is None:
-            return {"issues": {"nodes": []}}
-        node = {**self.record, "comments": self.comments_page(query, len(self.record_comments))}
-        return {"issues": {"nodes": [node]}}
-
-    def comments_page(self, query: str, before: int) -> dict[str, Any]:
-        """The record's `comments(last: N[, before: cursor])`, a cursor being a comment's index"""
-        last = int(query.split("comments(last: ", 1)[1].split(")", 1)[0].split(",", 1)[0])
-        start = max(0, before - last)
-        info = {"hasPreviousPage": start > 0, "startCursor": str(start)}
-        return {"pageInfo": info, "nodes": self.record_comments[start:before]}
-
-    def stamp(self) -> str:
-        return self.clock.strftime("%Y-%m-%dT%H:%M:%SZ")
-
-    def later(self, minutes: int) -> None:
-        self.clock += dt.timedelta(minutes=minutes)
-
-    def note(self, by: str, text: str, until: str | None, association: str = "OWNER") -> None:
-        """A decision note on the record, as `shipmill decision note` writes it"""
-        self.later(1)
-        keys = {"by": by, "choice": text} | ({} if until is None else {"until": until})
-        body = marked(f"{question_family.pair(question_family.NOTE_KIND, **keys)}\n\nRecorded by Claude Code.")
-        self.record_comments.append(
-            {
-                "databaseId": len(self.record_comments) + 1,
-                "author": {"login": "app", "__typename": "Bot"},
-                "authorAssociation": association,
-                "body": body,
-                "createdAt": self.stamp(),
-            }
-        )
-
-
-class Hub:
-    """The writes, each recorded, made to the forge so a later read sees them"""
-
-    def __init__(self, forge: Forge, refuse_links: frozenset[int] = frozenset(), fail: str | None = None) -> None:
-        self.forge = forge
-        self.writes: list[tuple[Any, ...]] = []
-        self.rest_calls = 0
-        self.refuse_links = refuse_links
-        self.fail = fail
-
-    def wrote(self, *what: Any) -> None:
-        self.rest_calls += 1
-        if self.fail is not None and what[0] == self.fail:
-            from shipmill.errors import ReleaseError
-
-            raise ReleaseError(f"gh {what[0]} exited 1")
-        self.writes.append(what)
-
-    def open_issue(self, title: str, text: str, label: str) -> int:
-        self.wrote("open", title, label)
-        bot = self.forge.viewer.removesuffix("[bot]")
-        self.forge.record = {
-            "number": RECORD,
-            "author": {"login": bot, "__typename": "Bot"},
-            "editor": None,
-            "body": marked(text),  # as `shipmill gh` files it
-            "updatedAt": self.forge.stamp(),
-        }
-        return RECORD
-
-    def edit_body(self, number: int, text: str) -> None:
-        self.wrote("body", number)
-        assert self.forge.record is not None and number == RECORD
-        bot = self.forge.viewer.removesuffix("[bot]")
-        self.forge.record |= {
-            "body": marked(text),
-            "editor": {"login": bot, "__typename": "Bot"},
-            "updatedAt": self.forge.stamp(),
-        }
-
-    def comment(self, number: int, text: str) -> str:
-        self.wrote("comment", number, text)
-        bot = {"login": self.forge.viewer.removesuffix("[bot]"), "__typename": "Bot"}
-        said = {"author": bot, "authorAssociation": "NONE", "body": marked(text), "createdAt": self.forge.stamp()}
-        if number == RECORD:
-            self.forge.record_comments.append({**said, "databaseId": 500 + len(self.forge.record_comments)})
-        else:
-            (self.forge.issues.get(number) or self.forge.closed[number])["comments"]["nodes"].append(said)
-        return f"https://github.com/{REPO}/issues/{number}#issuecomment-1"
-
-    def edit_comment(self, comment_id: str, text: str) -> None:
-        self.wrote("edit", comment_id)
-        for c in self.forge.record_comments:
-            if str(c["databaseId"]) == comment_id:
-                c["body"] = marked(text)
-
-    def close_duplicate(self, number: int) -> None:
-        self.wrote("close", number)
-        self.forge.closed[number] = self.forge.issues.pop(number)
-
-    def close_not_planned(self, number: int) -> None:
-        self.wrote("close not planned", number)
-        self.forge.closed[number] = self.forge.issues.pop(number)
-
-    def add_label(self, number: int, label: str) -> None:
-        self.wrote("label", number, label)
-
-    def repo_labels(self) -> frozenset[str]:
-        self.rest_calls += 1
-        return frozenset(self.forge.labels)
-
-    def thread(self, number: int) -> str:
-        self.rest_calls += 1
-        node = self.forge.issues[number]
-        return "\n".join([node["body"], *(c["body"] for c in node["comments"]["nodes"])])
-
-    def create_label(self, name: str, color: str, description: str) -> None:
-        self.wrote("create-label", name)
-        self.forge.labels.add(name)
-
-    def link(self, member: ItemRef, root: ItemRef) -> None:
-        if member.number in self.refuse_links:
-            raise pool.LinkRefused(f"{member} --blocked-by {root}: the forge refused it")
-        self.wrote("link", member.number, root.number)
-        blocked = self.forge.issues[member.number]["blockedBy"]["nodes"]
-        blocked.append(
-            {"number": root.number, "state": "OPEN", "closedAt": None, "repository": {"nameWithOwner": REPO}}
-        )
-
-
-def settings(
-    repo: str = REPO,
-    *,
-    triage: str = "act",
-    verdict: str | None = None,
-    implementation: str | None = None,
-    direction: PoolDirection | None = None,
-    product: tuple[str, ...] = (),
-) -> pool.Settings:
-    configured = {} if verdict is None else {Zone.TRIAGE_VERDICT: Level(verdict)}
-    if implementation is not None:
-        configured[Zone.IMPLEMENTATION] = Level(implementation)
-    return pool.Settings(
-        repo,
-        AutonomyPolicy(triage=Autonomy(triage)),
-        DecisionPolicy(configured),
-        None,
-        "romamo",
-        direction,
-        plan_serves,
-        NOW,
-        product,
-    )
-
-
-def reader(forge: Forge) -> pool.Reader:
-    return lambda repo: forge.graphql
-
-
-def run_review(forge: Forge, hub: Hub, s: pool.Settings | None = None, dry: bool = False) -> dict[str, Any]:
-    return pool.review(dataclasses.replace(s or settings(forge.repo), now=forge.clock), reader(forge), hub, dry)
-
-
 def fixture_forge() -> Forge:
     data = fixture()
     return Forge(data["repo"], data["issues"], data["pulls"], data["viewer"])
-
-
-def codes(error: ReleaseError) -> list[str]:
-    assert isinstance(error, Refused), error
-    return [r.code.value for r in error.refusals]
-
-
-def refused(call: Any) -> Refused:
-    with pytest.raises(Refused) as caught:
-        call()
-    return caught.value
-
-
-def dup_forge(*extra: dict[str, Any], pulls: tuple[dict[str, Any], ...] = ()) -> Forge:
-    text = words(0, 30)
-    return Forge(REPO, [gnode(1, text), gnode(2, text, created="2026-12-02T00:00:00Z"), *extra], list(pulls))
-
-
-def dup_id() -> str:
-    return proposal_id(ProposalKind.DUPLICATE, (ref(1), ref(2))).value
 
 
 # -- S-145-1: the review's JSON -------------------------------------------------------------------
@@ -697,9 +388,8 @@ def dup_id() -> str:
 def test_s145_1_review_json_is_one_object_with_every_key() -> None:
     forge = dup_forge()
     result = run_review(forge, Hub(forge))
-    printed = json.loads(pool.as_json("pool review", REPO, result))
-    assert printed["ok"] is True and printed["operation"] == "pool review" and printed["item"] == REPO
-    found = printed["result"]
+    found = json.loads(json.dumps(result))
+    assert found["ok"] is True and found["command"] == "pool review" and found["repo"] == REPO
     for key in ("proposals", "references", "near", "items", "unchanged", "partial", "spend"):
         assert key in found, key
     assert set(found["proposals"][0]) == {"id", "kind", "items", "evidence", "fingerprint", "state"}
@@ -725,8 +415,8 @@ def test_s145_4_the_hand_moves_cluster_is_recorded_then_taken_as_the_three_links
     hub = Hub(forge)
     run_review(forge, hub)
     case = "each symptom has no typed refusal; #2727's operations layer removes the cause"
-    s = settings(forge.repo)
-    result = pool.propose_cluster(s, reader(forge), hub, "2727", ["2622", "2549", "2631"], case, False)
+    s = settings()
+    result = propose_cluster(s, reader(forge), hub, "2727", ["2622", "2549", "2631"], case, False)
     pid = result["proposal"]["id"]
     assert result["proposal"]["kind"] == "cluster" and result["proposal"]["items"] == [
         "#2727",
@@ -738,7 +428,7 @@ def test_s145_4_the_hand_moves_cluster_is_recorded_then_taken_as_the_three_links
     assert f"- proposed {pid}" in forge.record_comments[-1]["body"]
     assert len([c for c in forge.record_comments]) == 1  # added to the run's comment, none of its own
     before = len(hub.writes)
-    taken = pool.take(s, reader(forge), hub, pid, False)
+    taken = take(s, reader(forge), hub, pid, False)
     links = [w for w in hub.writes[before:] if w[0] == "link"]
     assert links == [("link", 2549, 2727), ("link", 2622, 2727), ("link", 2631, 2727)]
     comments = [w for w in hub.writes[before:] if w[0] == "comment" and w[1] == 2727]
@@ -748,18 +438,6 @@ def test_s145_4_the_hand_moves_cluster_is_recorded_then_taken_as_the_three_links
 
 
 # -- S-145-5: pool propose cluster's refusals -----------------------------------------------------
-
-
-def cluster_forge() -> Forge:
-    return Forge(
-        REPO,
-        [gnode(1), gnode(2), gnode(3, blockers=(1,)), gnode(4, blockers=(5,)), gnode(5)],
-        [],
-    )
-
-
-def propose(forge: Forge, hub: Hub, root: str, *members: str, s: pool.Settings | None = None) -> dict[str, Any]:
-    return pool.propose_cluster(s or settings(), reader(forge), hub, root, list(members), "one cause", False)
 
 
 def test_s145_5_each_rule_refuses_with_nothing_written() -> None:
@@ -792,7 +470,7 @@ def test_s145_5_a_declined_cluster_is_refused_with_every_other_failing_rule() ->
     hub = Hub(forge)
     pid = propose(forge, hub, "1", "2")["proposal"]["id"]
     forge.note("romamo", f"decline {pid}: not one cause", None)
-    hub.link(ref_of(REPO, 2), ref_of(REPO, 1))  # linked by hand since
+    forge.link(2, 1, "amy")  # linked by hand since
     assert codes(refused(lambda: propose(forge, hub, "1", "2"))) == ["ALREADY_LINKED", "PROPOSAL_DECLINED"]
 
 
@@ -801,9 +479,7 @@ def test_s145_5_every_failing_rule_is_in_one_refusal() -> None:
     hub = Hub(forge)
     error = refused(lambda: propose(forge, hub, "4", "5", "77", "other/repo#9"))
     assert codes(error) == ["OTHER_REPO", "NOT_OPEN", "LINK_CYCLE"]
-    printed = json.loads(pool.as_json("pool propose cluster", f"{REPO}#4", error))
-    assert printed["ok"] is False and [r["code"] for r in printed["refusals"]] == codes(error)
-    assert printed["refusals"][1]["rule"] == "S-145-5" and hub.writes == []
+    assert hub.writes == []
 
 
 # -- S-145-8: the maintainer's moves --------------------------------------------------------------
@@ -823,7 +499,7 @@ def test_s145_8_focus_no_goal_and_idle_goal_are_the_maintainers_moves() -> None:
     assert sorted(p["kind"] for p in found) == ["focus", "idle-goal", "no-goal"]
     before = len(hub.writes)
     for p in found:
-        error = refused(lambda p=p: pool.take(s, reader(forge), hub, p["id"], False))
+        error = refused(lambda p=p: take(s, reader(forge), hub, p["id"], False))
         (only,) = error.refusals
         assert (only.code.value, only.next.value) == ("MAINTAINER_MOVE", "maintainer")
         if p["kind"] == "focus":
@@ -841,7 +517,7 @@ def take_duplicate(verdict: str | None, triage: str = "act") -> tuple[Hub, Forge
     hub.writes.clear()
     s = settings(verdict=verdict, triage=triage)
     try:
-        return hub, forge, pool.take(s, reader(forge), hub, dup_id(), False)
+        return hub, forge, take(s, reader(forge), hub, dup_id(), False)
     except Refused as exc:
         return hub, forge, exc
 
@@ -868,8 +544,8 @@ def test_s145_9_at_notify_and_at_ask_it_closes_with_the_decided_comment_and_labe
     for at in ("notify", "ask"):
         hub, _, _ = take_duplicate(at)
         found = item_writes(hub)
-        assert [w[0] for w in found] == ["close", "comment", "comment", "create-label", "label"], at
-        decided = found[2][2]
+        assert [w[0] for w in found] == ["close", "comment", "create-label", "comment", "label"], at
+        decided = found[3][2]
         assert decided.startswith(
             "Decided in zone triage-verdict, open to a veto until 2026-12-14 10:00.\n"
             "<!-- shipmill:decided zone=triage-verdict until=2026-12-14T10:00:00Z -->\n@romamo"
@@ -890,10 +566,10 @@ def test_s145_9_a_cluster_take_refuses_level_proposes_under_propose() -> None:
     pid = propose(forge, hub, "1", "2")["proposal"]["id"]
     before = len(hub.writes)
     for s in (settings(triage="propose"), settings()):
-        held = (gnode(30, labels=("shipmill-hold",)),) if s.autonomy.triage is Autonomy.ACT else ()
+        held = (gnode(30, labels=("shipmill-hold",)),) if s.terms.autonomy.triage is Autonomy.ACT else ()
         for node in held:
             forge.issues[node["number"]] = node
-        error = refused(lambda s=s: pool.take(s, reader(forge), hub, pid, False))
+        error = refused(lambda s=s: take(s, reader(forge), hub, pid, False))
         assert codes(error) == ["LEVEL_PROPOSES"]  # propose, then act lowered by an open shipmill-hold
     assert hub.writes[before:] == []
 
@@ -906,14 +582,12 @@ def test_s145_10_take_refuses_unknown_stale_and_declined_with_nothing_written() 
     hub = Hub(forge)
     run_review(forge, hub)
     before = len(hub.writes)
-    assert codes(refused(lambda: pool.take(settings(), reader(forge), hub, "P-00000000", False))) == [
-        "PROPOSAL_UNKNOWN"
-    ]
+    assert codes(refused(lambda: take(settings(), reader(forge), hub, "P-00000000", False))) == ["PROPOSAL_UNKNOWN"]
     gone = forge.issues.pop(1)
-    assert codes(refused(lambda: pool.take(settings(), reader(forge), hub, dup_id(), False))) == ["PROPOSAL_STALE"]
+    assert codes(refused(lambda: take(settings(), reader(forge), hub, dup_id(), False))) == ["PROPOSAL_STALE"]
     forge.issues[1] = gone
     forge.note("romamo", f"decline {dup_id()}: they differ", None)
-    assert codes(refused(lambda: pool.take(settings(), reader(forge), hub, dup_id(), False))) == ["PROPOSAL_DECLINED"]
+    assert codes(refused(lambda: take(settings(), reader(forge), hub, dup_id(), False))) == ["PROPOSAL_DECLINED"]
     assert hub.writes[before:] == []
 
 
@@ -924,7 +598,7 @@ def test_s145_10_take_refuses_a_cluster_whose_links_are_there_already() -> None:
     forge.issues[2]["blockedBy"]["nodes"].append(
         {"number": 1, "state": "OPEN", "closedAt": None, "repository": {"nameWithOwner": REPO}}
     )
-    assert codes(refused(lambda: pool.take(settings(), reader(forge), hub, pid, False))) == ["PROPOSAL_STALE"]
+    assert codes(refused(lambda: take(settings(), reader(forge), hub, pid, False))) == ["PROPOSAL_STALE"]
 
 
 def test_s145_10_take_refuses_another_repositorys_item() -> None:
@@ -934,9 +608,9 @@ def test_s145_10_take_refuses_another_repositorys_item() -> None:
     forges = {REPO: home, "o/c": component}
     hub = Hub(home)
     s = settings(product=("o/c",))
-    found = pool.review(s, lambda repo: forges[repo].graphql, hub, False)["proposals"]
+    found = review(s, lambda repo: forges[repo].graphql, hub, False)["proposals"]
     assert found[0]["items"] == ["o/c#2", "#1"]
-    error = refused(lambda: pool.take(s, lambda repo: forges[repo].graphql, hub, found[0]["id"], False))
+    error = refused(lambda: take(s, lambda repo: forges[repo].graphql, hub, found[0]["id"], False))
     assert codes(error)[0] == "OTHER_REPO"
 
 
@@ -944,24 +618,23 @@ def test_s145_10_a_refused_link_is_link_refused_and_a_failed_write_is_failed() -
     forge = cluster_forge()
     hub = Hub(forge, refuse_links=frozenset({2}))
     pid = propose(forge, hub, "1", "2")["proposal"]["id"]
-    error = refused(lambda: pool.take(settings(), reader(forge), hub, pid, False))
+    error = refused(lambda: take(settings(), reader(forge), hub, pid, False))
     assert codes(error) == ["LINK_REFUSED"] and "the forge refused it" in str(error)
     forge = dup_forge()
     hub = Hub(forge, fail="close")
     run_review(forge, hub)
-    with pytest.raises(ReleaseError) as caught:
-        pool.take(settings(), reader(forge), hub, dup_id(), False)
-    printed = json.loads(pool.as_json("pool take", dup_id(), caught.value))
-    assert [r["code"] for r in printed["refusals"]] == ["FAILED"]
+    with pytest.raises(ShipmillError) as caught:  # nothing landed, so it is no Partial
+        take(settings(), reader(forge), hub, dup_id(), False)
+    assert not isinstance(caught.value, Refused) and "exited 1" in str(caught.value)
 
 
 def test_s145_10_a_cycle_that_appeared_since_the_proposal_is_refused_before_any_link() -> None:
     forge = cluster_forge()
     hub = Hub(forge)
     pid = propose(forge, hub, "1", "2", "5")["proposal"]["id"]
-    hub.link(ref_of(REPO, 1), ref_of(REPO, 5))  # the root now waits on a member
+    forge.link(1, 5, "amy")  # the root now waits on a member
     hub.writes.clear()
-    error = refused(lambda: pool.take(settings(), reader(forge), hub, pid, False))
+    error = refused(lambda: take(settings(), reader(forge), hub, pid, False))
     assert codes(error) == ["LINK_CYCLE"] and [w for w in hub.writes if w[0] == "link"] == []
 
 
@@ -969,23 +642,20 @@ def test_s145_10_a_write_that_fails_after_others_landed_names_them() -> None:
     forge = cluster_forge()
     hub = Hub(forge, refuse_links=frozenset({5}))
     pid = propose(forge, hub, "1", "2", "5")["proposal"]["id"]
-    error = refused(lambda: pool.take(settings(), reader(forge), hub, pid, False))
-    assert codes(error) == ["FAILED"] and "already written: link: #2 --blocked-by #1" in str(error)
+    error = refused(lambda: take(settings(), reader(forge), hub, pid, False))
+    assert codes(error) == ["FAILED"] and isinstance(error, Partial) and "--blocked-by" in str(error)
+    assert error.written == (f"https://github.com/{REPO}/issues/2", f"https://github.com/{REPO}/issues/1")
     forge = dup_forge()
     hub = Hub(forge, fail="comment")
     run_review(forge, Hub(forge))
-    error = refused(lambda: pool.take(settings(), reader(forge), hub, dup_id(), False))
-    assert codes(error) == ["FAILED"] and "already written: close: #2 as a duplicate" in str(error)
+    error = refused(lambda: take(settings(), reader(forge), hub, dup_id(), False))
+    assert codes(error) == ["FAILED"] and isinstance(error, Partial)
+    assert error.written == (f"https://github.com/{REPO}/issues/{RECORD}#issuecomment-500",)  # the taken event
+    assert error.refusals[0].fix == RETRY
     assert 2 not in forge.issues  # the close landed before the verdict
 
 
 # -- S-145-11: the record --------------------------------------------------------------------------
-
-
-def touch(forge: Forge, number: int) -> None:
-    """Something changed on an open item after the newest run"""
-    forge.later(5)
-    forge.issues[number]["updatedAt"] = forge.stamp()
 
 
 def test_s145_11_the_first_run_that_writes_opens_the_record_then_each_run_rewrites_it() -> None:
@@ -1076,7 +746,7 @@ def test_s145_12_a_duplicate_the_app_closed_that_was_reopened_is_declined_until_
     hub = Hub(forge)
     run_review(forge, hub)
     reopened = json.loads(json.dumps(forge.issues[2]))
-    pool.take(settings(), reader(forge), hub, dup_id(), False)
+    take(settings(), reader(forge), hub, dup_id(), False)
     forge.issues[2] = reopened
     touch(forge, 2)
     result = run_review(forge, hub)
@@ -1092,7 +762,7 @@ def test_s145_12_a_link_the_app_wrote_that_is_gone_declines_the_cluster() -> Non
     forge = cluster_forge()
     hub = Hub(forge)
     pid = propose(forge, hub, "1", "2")["proposal"]["id"]
-    pool.take(settings(), reader(forge), hub, pid, False)
+    take(settings(), reader(forge), hub, pid, False)
     forge.issues[2]["blockedBy"]["nodes"] = []
     touch(forge, 2)
     result = run_review(forge, hub)
@@ -1176,12 +846,12 @@ def test_s145_15_under_observe_no_pool_command_writes() -> None:
     s = settings(triage="observe")
     result = run_review(forge, hub, s)
     assert result["dry_run"] is True and result["writes"] and hub.writes == [] and forge.record is None
-    propose_result = pool.propose_cluster(s, reader(cluster_forge()), Hub(cluster_forge()), "1", ["2"], "c", False)
+    propose_result = propose_cluster(s, reader(cluster_forge()), Hub(cluster_forge()), "1", ["2"], "c", False)
     assert propose_result["dry_run"] is True
     acting = Hub(forge)
     run_review(forge, acting)
     acting.writes.clear()
-    taken = pool.take(s, reader(forge), acting, dup_id(), False)
+    taken = take(s, reader(forge), acting, dup_id(), False)
     assert taken["dry_run"] is True and taken["writes"] and acting.writes == []
 
 
@@ -1194,8 +864,8 @@ def test_s145_15_dry_run_writes_nothing_at_any_level() -> None:
     hub = Hub(forge)
     run_review(forge, hub)
     hub.writes.clear()
-    assert pool.take(settings(), reader(forge), hub, dup_id(), True)["writes"] and hub.writes == []
-    assert pool.propose_cluster(settings(), reader(forge), hub, "1", ["2"], "c", True)["writes"] and hub.writes == []
+    assert take(settings(), reader(forge), hub, dup_id(), True)["writes"] and hub.writes == []
+    assert propose_cluster(settings(), reader(forge), hub, "1", ["2"], "c", True)["writes"] and hub.writes == []
 
 
 # -- S-145-17: a product -------------------------------------------------------------------------
@@ -1207,123 +877,15 @@ def test_s145_17_with_product_a_run_reads_each_repo_with_its_reader_and_writes_o
     forges = {REPO: home, "o/c": component}
     asked: list[str] = []
 
-    def read(repo: str) -> item_list.GraphQL:
+    def read(repo: str) -> Any:
         asked.append(repo)
         return forges[repo].graphql
 
     hub = Hub(home)
-    result = pool.review(settings(product=("o/c",)), read, hub, False)
+    result = review(settings(product=("o/c",)), read, hub, False)
     assert asked == [REPO, "o/c"] and component.calls == ["list", "issues", "pullRequests"]
     assert result["proposals"][0]["items"] == ["o/c#2", "#1"]
     assert all(w[1] in (RECORD, "Pool review", "shipmill-pool-review") for w in hub.writes)
-
-
-# -- the CLI: `shipmill pool`, through shipmill gh's path ------------------------------------------
-
-CONFIG = 'name = "demo"\nmode = "off"\nbranch = "main"\n\n[agents]\nprompt = "/t"\nidentity = "host"\n'
-
-
-class GhForge:
-    """gh as `shipmill gh` runs it, its output captured: GraphQL reads answered by the forge, and
-    the pool's writes made to it through the test hub"""
-
-    def __init__(self, forge: Forge) -> None:
-        self.forge = forge
-        self.hub = Hub(forge)
-        self.calls: list[list[str]] = []
-
-    def __call__(self, argv: Sequence[str], env: Mapping[str, str]) -> tuple[int, str]:
-        args = list(argv[1:])
-        self.calls.append(args)
-        flags = {a.split("=", 1)[0]: a.split("=", 1)[1] for a in args if "=" in a}
-        if args[:2] == ["api", "graphql"]:
-            query = flags.pop("query")
-            return 0, json.dumps(self.forge.graphql(query, flags))
-        if args[:2] == ["api", "--paginate"] and args[2].endswith("/labels"):
-            return 0, "".join(f"{n}\n" for n in self.forge.labels)
-        if args[:2] == ["label", "create"]:
-            self.hub.create_label(args[2], "", "")
-            return 0, ""
-        if args[:2] == ["issue", "create"]:
-            text = self.text(args)
-            number = self.hub.open_issue(args[args.index("--title") + 1], text, args[args.index("--label") + 1])
-            return 0, f"https://github.com/{REPO}/issues/{number}\n"
-        if args[:2] == ["issue", "edit"] and ("--body-file" in args or "--body" in args):
-            self.hub.edit_body(int(args[2]), self.text(args))
-            return 0, ""
-        if args[:2] == ["issue", "comment"]:
-            return 0, self.hub.comment(int(args[2]), self.text(args)) + "\n"
-        if args[0] == "api" and "PATCH" in args:
-            return 0, ""
-        if args[0] == "api":  # an item read shipmill gh makes before a write
-            data = {"state": "open", "title": "t", "labels": [], "body": "", "created_at": "2026-12-01T00:00:00Z"}
-            return (0, "") if "--paginate" in args else (0, json.dumps(data))
-        return 0, ""
-
-    @staticmethod
-    def text(args: list[str]) -> str:
-        """A write's body, as shipmill gh hands it to gh: --body, or the file of --body-file"""
-        if "--body" in args:
-            return args[args.index("--body") + 1]
-        return Path(args[args.index("--body-file") + 1]).read_text(encoding="utf-8")
-
-
-def pool_cli(root: Path, host: Host, gh: GhForge, *args: str) -> int:
-    return main(
-        ["--repo", str(root), "pool", *args],
-        api=MintApi(expires_from=dt.datetime.now(dt.UTC)),
-        signer=FakeSigner(),
-        environ=host.env(),
-        home=host.home,
-        gh_capture=gh,
-        login=lambda: "amy",
-        now=NOW,
-    )
-
-
-def test_s145_1_through_the_cli_review_json_prints_one_object_and_exits_0(
-    tmp_path: Path, host: Host, capsys: pytest.CaptureFixture[str]
-) -> None:
-    root = checkout(tmp_path, CONFIG)
-    gh = GhForge(Forge(GH_REPO, [gnode(1, words(0, 30)), gnode(2, words(0, 30), created="2026-12-02T00:00:00Z")], []))
-    assert pool_cli(root, host, gh, "review", "--json") == 0
-    out, err = capsys.readouterr()
-    (line,) = out.splitlines()
-    printed = json.loads(line)
-    assert printed["ok"] is True and printed["operation"] == "pool review" and printed["item"] == GH_REPO
-    assert {"proposals", "references", "near", "items", "unchanged", "partial", "spend"} <= set(printed["result"])
-    assert printed["result"]["proposals"][0]["kind"] == "duplicate"
-    assert any(call[:2] == ["issue", "create"] for call in gh.calls)
-
-
-def test_s145_5_through_the_cli_a_refusal_exits_2_with_its_json(
-    tmp_path: Path, host: Host, capsys: pytest.CaptureFixture[str]
-) -> None:
-    root = checkout(tmp_path, CONFIG)
-    gh = GhForge(Forge(GH_REPO, [gnode(1), gnode(2)], []))
-    code = pool_cli(root, host, gh, "propose", "cluster", "--root", "1", "--member", "77", "--case", "c", "--json")
-    printed = json.loads(capsys.readouterr().out)
-    assert code == 2 and printed["ok"] is False and printed["refusals"][0]["code"] == "NOT_OPEN"
-    assert not any(call[0] == "issue" for call in gh.calls)
-
-
-def test_s145_15_through_the_cli_dry_run_writes_nothing(
-    tmp_path: Path, host: Host, capsys: pytest.CaptureFixture[str]
-) -> None:
-    root = checkout(tmp_path, CONFIG)
-    gh = GhForge(Forge(GH_REPO, [gnode(1, words(0, 30)), gnode(2, words(0, 30), created="2026-12-02T00:00:00Z")], []))
-    assert pool_cli(root, host, gh, "review", "--dry-run") == 0
-    out = capsys.readouterr().out
-    assert "would write: open: `Pool review`" in out
-    assert not any(call[0] in ("issue", "label") for call in gh.calls)
-
-
-def test_identity_none_exits_2_before_any_write(tmp_path: Path, host: Host) -> None:
-    root = checkout(tmp_path, CONFIG.replace('"host"', '"none"'))
-    gh = GhForge(Forge(GH_REPO, [gnode(1)], []))
-    with pytest.raises(ReleaseError):
-        pool_cli(root, host, gh, "review")
-    assert not any(call[0] in ("issue", "label") for call in gh.calls)
 
 
 # -- S-145-18: the skills ------------------------------------------------------------------------
@@ -1344,53 +906,9 @@ def test_s145_18_triage_has_the_review_the_pool_workflow_and_the_weekly_retro_ru
     assert "shipmill pool review --json" in retro
 
 
-# -- S-145-17 through the CLI: a component's read goes through `shipmill gh --product` ----------
-
-
-class ProductGh:
-    """gh as the coordinator's `shipmill gh` runs it: each GraphQL read answered by the forge of
-    the repository its variables name, with the token and GH_REPO it ran with"""
-
-    def __init__(self, forges: Mapping[str, Forge]) -> None:
-        self.forges = forges
-        self.reads: list[tuple[str, str, str]] = []  # (the repo read, GH_TOKEN, GH_REPO)
-
-    def __call__(self, argv: Sequence[str], env: Mapping[str, str]) -> tuple[int, str]:
-        args = list(argv[1:])
-        assert args[:2] == ["api", "graphql"], args
-        flags = {a.split("=", 1)[0]: a.split("=", 1)[1] for a in args if "=" in a}
-        query = flags.pop("query")
-        repo = f"{flags['owner']}/{flags['name']}"
-        self.reads.append((repo, env.get("GH_TOKEN", ""), env.get("GH_REPO", "")))
-        return 0, json.dumps(self.forges[repo].graphql(query, flags))
-
-
-def test_s145_17_through_the_cli_a_component_is_read_with_the_product_token(
-    tmp_path: Path, host: Host, capsys: pytest.CaptureFixture[str]
-) -> None:
-    root = checkout(tmp_path, 'name = "demo"\nmode = "off"\nbranch = "main"\n\n' + PRODUCT_HOME)
-    forges = {r: Forge(r, [], []) for r in (GH_REPO, *PRODUCT_LISTED)}
-    gh = ProductGh(forges)
-    code = main(
-        ["--repo", str(root), "pool", "review", "--product", "--dry-run", "--json"],
-        api=ProductApi(),
-        signer=FakeSigner(),
-        environ=host.env(SHIPMILL_APP_KEY=str(key_file(tmp_path))),
-        home=host.home,
-        gh_capture=gh,
-        login=lambda: "amy",
-        now=NOW,
-    )
-    assert code == 0, capsys.readouterr()
-    components = [(token, target) for repo, token, target in gh.reads if repo != GH_REPO]
-    assert {target for _, target in components} == set(PRODUCT_LISTED)  # `--product <repo>` sets GH_REPO
-    home_tokens = {token for repo, token, _ in gh.reads if repo == GH_REPO}
-    assert home_tokens.isdisjoint(token for token, _ in components)  # the product's token, not the home's
-
-
 def test_s145_13_new_proposals_take_only_the_room_left_so_a_kept_one_is_never_cut() -> None:
     def proposal(kind: ProposalKind, n: int) -> Proposal:
-        items = (ref_of(GH_REPO, n),)
+        items = (ref_of(REPO, n),)
         said = {"close": f"#{n}", "keep": "#1", "shared": 1, "phrase": "p", "goal": f"#{n}"}
         return Proposal(proposal_id(kind, items), kind, items, said, pool_proposal.fingerprint(str(n)))
 
@@ -1408,7 +926,7 @@ def test_s145_9_the_cited_line_is_quoted_in_a_code_span_so_it_mentions_no_one() 
     hub = Hub(forge)
     run_review(forge, hub)
     hub.writes.clear()
-    pool.take(settings(verdict="act"), reader(forge), hub, dup_id(), False)
+    take(settings(verdict="act"), reader(forge), hub, dup_id(), False)
     (verdict,) = [w[2] for w in item_writes(hub) if w[0] == "comment"]
     assert "The line that names the other: ``` cc @bob: this is ``#1`` again ```" in verdict
     assert bare_mention(verdict) is None  # D-61
@@ -1449,8 +967,8 @@ def test_s145_5_the_case_is_quoted_so_no_written_text_mentions_anyone() -> None:
     forge = cluster_forge()
     hub = Hub(forge)
     s = settings()
-    pid = pool.propose_cluster(s, reader(forge), hub, "1", ["2"], "@bob saw it first", False)["proposal"]["id"]
-    pool.take(s, reader(forge), hub, pid, False)
+    pid = propose_cluster(s, reader(forge), hub, "1", ["2"], "@bob saw it first", False)["proposal"]["id"]
+    take(s, reader(forge), hub, pid, False)
     assert forge.record is not None
     texts = [w[2] for w in hub.writes if w[0] == "comment"] + [forge.record["body"]]
     texts += [c["body"] for c in forge.record_comments]
@@ -1463,7 +981,7 @@ def test_s145_5_a_case_with_a_carriage_return_is_refused_with_nothing_written() 
     forge = cluster_forge()
     hub = Hub(forge)
     for case in ("one\rcause", "one\r\ncause", "one cause"):
-        error = refused(lambda case=case: pool.propose_cluster(settings(), reader(forge), hub, "1", ["2"], case, False))
+        error = refused(lambda case=case: propose_cluster(settings(), reader(forge), hub, "1", ["2"], case, False))
         assert codes(error) == ["BAD_ARGUMENTS"], repr(case)
     assert hub.writes == [] and forge.record is None
 
@@ -1472,10 +990,10 @@ def test_s145_9_a_failure_after_the_close_finds_the_take_already_recorded() -> N
     forge = dup_forge()
     run_review(forge, Hub(forge))
     hub = Hub(forge, fail="label")
-    error = refused(lambda: pool.take(settings(verdict="notify"), reader(forge), hub, dup_id(), False))
-    assert codes(error) == ["FAILED"] and "close: #2 as a duplicate" in str(error) and "record" in str(error)
-    assert forge.record is not None and dup_id() not in forge.record["body"]
+    error = refused(lambda: take(settings(verdict="notify"), reader(forge), hub, dup_id(), False))
+    assert codes(error) == ["FAILED"] and isinstance(error, Partial)
     assert f"- taken {dup_id()} " in forge.record_comments[-1]["body"]
+    assert forge.record is not None and dup_id() in forge.record["body"]  # listed until the take is whole
 
 
 def test_s145_9_a_decided_comment_on_an_item_naming_a_cve_is_refused_before_any_write() -> None:
@@ -1491,10 +1009,10 @@ def test_s145_9_a_decided_comment_on_an_item_naming_a_cve_is_refused_before_any_
     )
     hub = Hub(forge)
     for at in ("notify", "ask"):
-        error = refused(lambda at=at: pool.take(settings(verdict=at), reader(forge), hub, dup_id(), False))
+        error = refused(lambda at=at: take(settings(verdict=at), reader(forge), hub, dup_id(), False))
         assert codes(error) == ["LEVEL_PROPOSES"] and "CVE-2026-12345" in str(error) and "D-104" in str(error)
     assert hub.writes == [] and 2 in forge.issues
-    pool.take(settings(verdict="act"), reader(forge), hub, dup_id(), False)  # act posts no decided comment
+    take(settings(verdict="act"), reader(forge), hub, dup_id(), False)  # act posts no decided comment
     assert 2 not in forge.issues
 
 
@@ -1505,7 +1023,7 @@ def test_s145_9_a_cluster_take_follows_the_implementation_zones_level() -> None:
         pid = propose(forge, hub, "1", "2")["proposal"]["id"]
         hub.writes.clear()
         try:
-            return hub, pool.take(settings(implementation=at), reader(forge), hub, pid, False)
+            return hub, take(settings(implementation=at), reader(forge), hub, pid, False)
         except Refused as exc:
             return hub, exc
 

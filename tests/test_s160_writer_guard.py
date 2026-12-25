@@ -160,7 +160,6 @@ def test_s160_3_a_hand_review_pair_posted_through_shipmill_gh_never_reaches_gh(t
 # -- every route passes its own kinds, on create and on its later edits ----------------------
 
 ROUTES = {
-    "pool": (cli.POOL_PAIRS, ("pool-review", "pool-run", "pool-state", "decided")),
     "revert": (cli.REVERT_PAIRS, ("reverted",)),
     "wait": (cli.WAIT_PAIRS, ("waits-on",)),
 }

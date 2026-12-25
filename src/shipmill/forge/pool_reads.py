@@ -3,7 +3,7 @@ every comment, and the self-found candidates' acceptance (spec 165)"""
 
 import datetime as dt
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from shipmill.domain.author import app_of
@@ -204,13 +204,21 @@ _COMMENTS = (
     f" nodes {{ databaseId {AUTHOR} editor {{ login __typename }} authorAssociation body createdAt }}"
 )
 RECORD_COMMENTS = 100  # a page of the record's comments, read newest first back to its first (S-145-12)
+CLOSED_RECORDS = 10  # closed records read for their declines, the newest first
+
+
+def _records(states: str, first: int, direction: str) -> str:
+    return (
+        f'issues(states: {states}, labels: ["{POOL_REVIEW}"], first: {first},'
+        f" orderBy: {{field: CREATED_AT, direction: {direction}}}) {{ nodes {{ number author {{ login __typename }}"
+        " editor { login __typename } body"
+        f" comments(last: {RECORD_COMMENTS}) {{ {_COMMENTS} }} }} }}"
+    )
+
+
 RECORD_QUERY = (
     "query($owner: String!, $name: String!) { viewer { login } repository(owner: $owner, name: $name) {"
-    f' issues(states: OPEN, labels: ["{POOL_REVIEW}"], first: 10,'
-    " orderBy: {field: CREATED_AT, direction: ASC}) { nodes { number author { login __typename }"
-    " editor { login __typename } body"
-    f" comments(last: {RECORD_COMMENTS}) {{ {_COMMENTS} }}"
-    " } } } }"
+    f" {_records('OPEN', 10, 'ASC')} closed: {_records('CLOSED', CLOSED_RECORDS, 'DESC')} }} }}"
 )
 
 
@@ -248,7 +256,8 @@ def read_record(repo: str, graphql: GraphQL) -> PoolRecord:
     """The record issue and the login the App writes as, in one query: the oldest open issue
     labelled shipmill-pool-review whose body opens with the `pool-review` pair and whose author is
     the App. A record in a legacy spelling is unread (D-199), so the first run after it opens a
-    second record beside it, once (spec 160, D3)"""
+    second record beside it, once (spec 160, D3). A record someone closed holds no open proposal and
+    no run, and its declines and events count still (#2776)"""
     owner, _, name = repo.partition("/")
     answer = graphql(RECORD_QUERY, {"owner": owner, "name": name})
     data = answer.get("data")
@@ -256,52 +265,64 @@ def read_record(repo: str, graphql: GraphQL) -> PoolRecord:
     bot = viewer.get("login") if isinstance(viewer, dict) else None
     if not isinstance(bot, str) or not bot:
         raise refused("the answer names no viewer, so whose record is whose can't be read", answer)
-    for node in _nodes(item_list.repository(answer), "issues"):
-        if not isinstance(node, dict) or not item_list.whole(node.get("number")):
-            raise refused("a record issue needs its number", node)
-        text = str(node.get("body") or "")
-        if not pool_marks.is_record(text) or not same_login(author(node.get("author")), bot):
+    found = item_list.repository(answer)
+    record = next((n for n in _nodes(found, "issues") if _is_record(n, bot)), None)
+    now = PoolRecord(None, bot) if record is None else _record_of(repo, graphql, record, bot)
+    earlier = [_record_of(repo, graphql, n, bot) for n in reversed(_nodes(found, "closed")) if _is_record(n, bot)]
+    if not earlier:
+        return now
+    declines: dict[ProposalId, Fingerprint | None] = {}
+    for each in (*earlier, now):
+        declines |= each.declines
+    return replace(now, declines=declines, events=tuple(e for each in (*earlier, now) for e in each.events))
+
+
+def _is_record(node: object, bot: str) -> bool:
+    if not isinstance(node, dict) or not item_list.whole(node.get("number")):
+        raise refused("a record issue needs its number", node)
+    return pool_marks.is_record(str(node.get("body") or "")) and same_login(author(node.get("author")), bot)
+
+
+def _record_of(repo: str, graphql: GraphQL, node: Mapping[str, Any], bot: str) -> PoolRecord:
+    editor = node.get("editor")
+    trusted = editor is None or same_login(author(editor), bot)
+    proposals = proposals_of(str(node.get("body") or "")) if trusted else ()
+    runs: list[PoolRun] = []
+    events: list[Happened] = []
+    times: list[dt.datetime] = []
+    comments = _comments(repo, graphql, node)
+    for c in comments:
+        if not isinstance(c, dict):
+            raise refused("a record comment must be an object", c)
+        created = item_list.moment(c.get("createdAt"), "a record comment's createdAt")
+        times.append(created)
+        said = str(c.get("body") or "")
+        run = pool_marks.run(said)
+        if run is None or not same_login(author(c.get("author")), bot):
             continue
-        editor = node.get("editor")
-        trusted = editor is None or same_login(author(editor), bot)
-        proposals = proposals_of(text) if trusted else ()
-        runs: list[PoolRun] = []
-        events: list[Happened] = []
-        times: list[dt.datetime] = []
-        comments = _comments(repo, graphql, node)
-        for c in comments:
-            if not isinstance(c, dict):
-                raise refused("a record comment must be an object", c)
-            created = item_list.moment(c.get("createdAt"), "a record comment's createdAt")
-            times.append(created)
-            said = str(c.get("body") or "")
-            run = pool_marks.run(said)
-            if run is None or not same_login(author(c.get("author")), bot):
-                continue
-            edited = c.get("editor")
-            if edited is not None and not same_login(author(edited), bot):
-                continue  # D-16: a run comment someone else edited last is no run of the App's
-            ident = c.get("databaseId")
-            if not item_list.whole(ident):
-                raise refused("a run comment needs its databaseId", c)
-            runs.append(PoolRun(str(ident), created, run.at, said, run.open, run.direction, held_of(said)))
-            events += events_of(said)
-        declines: dict[ProposalId, Fingerprint | None] = {}
-        nodes = [
-            PoolComment(
-                author(c.get("author")),
-                str(c.get("authorAssociation") or "NONE"),
-                str(c.get("body") or ""),
-                str(c.get("createdAt")),
-            ).node()
-            for c in comments
-        ]
-        for note in decision_notes({"comments": {"nodes": nodes}}, bot):
-            declined = decline_of(note["choice"], note["until"])
-            if declined is not None:
-                declines[declined[0]] = declined[1]
-        return PoolRecord(node["number"], bot, proposals, tuple(runs), tuple(events), declines, tuple(times))
-    return PoolRecord(None, bot)
+        edited = c.get("editor")
+        if edited is not None and not same_login(author(edited), bot):
+            continue  # D-16: a run comment someone else edited last is no run of the App's
+        ident = c.get("databaseId")
+        if not item_list.whole(ident):
+            raise refused("a run comment needs its databaseId", c)
+        runs.append(PoolRun(str(ident), created, run.at, said, run.open, run.direction, held_of(said)))
+        events += events_of(said)
+    declines: dict[ProposalId, Fingerprint | None] = {}
+    nodes = [
+        PoolComment(
+            author(c.get("author")),
+            str(c.get("authorAssociation") or "NONE"),
+            str(c.get("body") or ""),
+            str(c.get("createdAt")),
+        ).node()
+        for c in comments
+    ]
+    for note in decision_notes({"comments": {"nodes": nodes}}, bot):
+        declined = decline_of(note["choice"], note["until"])
+        if declined is not None:
+            declines[declined[0]] = declined[1]
+    return PoolRecord(node["number"], bot, proposals, tuple(runs), tuple(events), declines, tuple(times))
 
 
 @dataclass(slots=True)
