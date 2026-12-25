@@ -512,9 +512,7 @@ def reverts(issue: dict[str, Any], bot_login: str | None) -> dict[int, int]:
     return found
 
 
-def hold_refs(
-    issue: dict[str, Any], repo: tuple[str, str], bot_login: str | None = None
-) -> dict[tuple[str, str, int], int]:
+def hold_refs(issue: dict[str, Any], repo: tuple[str, str], bot_login: str | None) -> dict[tuple[str, str, int], int]:
     """S-160-23: each issue or pull request the issue's comments hold it on, with the index of the
     newest comment naming it: a `waits-on` pair without `turn` opening a comment of shipmill's own
     (`shipmill wait`), and the `holds` of the reading bound to a person's comment

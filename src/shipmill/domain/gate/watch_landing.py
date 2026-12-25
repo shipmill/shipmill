@@ -262,7 +262,8 @@ def open_hold(
     from resuming. One whose state can't be read holds, so a failed read never resumes a draft"""
     owner, _, name = repo.partition("/")
     nodes = [{"body": c.body} for c in comments if trusted(c.login, c.association, bot_login)]
-    refs = set(rules.hold_refs({"number": number, "comments": {"nodes": nodes}}, (owner, name)))
+    # the bodies alone, each already a trusted author's: a waits-on pair holds, and no reading binds
+    refs = set(rules.hold_refs({"number": number, "comments": {"nodes": nodes}}, (owner, name), None))
     if not refs:
         return None
     states = states_of(refs)

@@ -757,7 +757,7 @@ def test_s053_8_the_feature_issue_reads_blocked_until_the_spec_pull_request_merg
         "timelineItems": {"nodes": []},
     }
     ref = ("o", "r", PULL)
-    assert ts.upstream_refs(item, ("o", "r")) == [ref]  # the spec pull request alone, never #7 itself
+    assert ts.upstream_refs(item, ("o", "r"), None) == [ref]  # the spec pull request alone, never #7 itself
     for state, expected in (("OPEN", "BLOCKED"), ("MERGED", "UNBLOCKED")):
         verdict = ts.classify_open(item, "Triage:", "postponed", {ref: state}, None, ("o", "r"), "shipmill-app[bot]")
         assert verdict == (expected, f"o/r#{PULL}:{state.lower()}")

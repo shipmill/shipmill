@@ -261,11 +261,11 @@ def test_s090_6_a_status_comment_holds_nothing_wherever_it_sits(ts: ModuleType) 
     `shipmill wait`'s pair holds (S-160-23)"""
     plain = by_bot(verdicts.verdict("implement"), day(2))
     for item in with_status(issue(plain)):
-        assert ts.hold_refs(item, REPO) == {}
+        assert ts.hold_refs(item, REPO, None) == {}
     held = issue(plain, by_bot(threads.waits_on("o/r#12", "the fix", repo="o/r", signed=False), day(3)))
-    assert set(ts.hold_refs(held, REPO)) == {("o", "r", 12)}
+    assert set(ts.hold_refs(held, REPO, None)) == {("o", "r", 12)}
     for item in with_status(held):
-        assert set(ts.hold_refs(item, REPO)) == {("o", "r", 12)}
+        assert set(ts.hold_refs(item, REPO, None)) == {("o", "r", 12)}
 
 
 @pytest.mark.parametrize("bot_login", [BOT, None])

@@ -191,7 +191,7 @@ class Said:
         return readings.Text(CommentRef(self.id), self.author, self.at, self.edited, self.body)
 
 
-def holds(said: Sequence[Said], repo: str, bot_login: str | None = None) -> Mapping[int, tuple[ItemRef, ...]]:
+def holds(said: Sequence[Said], repo: str, bot_login: str | None) -> Mapping[int, tuple[ItemRef, ...]]:
     """S-160-23: the items each comment holds the item on, by its index: a waits-on pair without
     `turn` that opens a comment of shipmill's own, and the `holds` of the reading bound to a
     person's comment, from a readings comment that counts (`readings.bound_each`: the App's or a

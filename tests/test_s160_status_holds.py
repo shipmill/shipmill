@@ -228,7 +228,7 @@ def test_s160_23_a_hold_never_names_the_item_itself() -> None:
 def test_said_without_its_ids_reads_pairs_alone() -> None:
     plain = Said(threads.waits_on("acme/web#12", "x"))
     assert plain.text is None
-    assert command_marks.holds([plain], REPO) == {0: (ItemRef(REPO, 12),)}
+    assert command_marks.holds([plain], REPO, None) == {0: (ItemRef(REPO, 12),)}
 
 
 # -- the guard (S-160-3, D2) ------------------------------------------------------------------------

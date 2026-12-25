@@ -89,9 +89,7 @@ def build_spec(issue: dict[str, Any]) -> str | None:
     return None if found is None else found.builds
 
 
-def upstream_refs(
-    issue: dict[str, Any], repo: tuple[str, str], bot_login: str | None = None
-) -> list[tuple[str, str, int]]:
+def upstream_refs(issue: dict[str, Any], repo: tuple[str, str], bot_login: str | None) -> list[tuple[str, str, int]]:
     """Issues and pull requests the issue's comments hold it on (hold_refs)"""
     return sorted(hold_refs(issue, repo, bot_login))
 

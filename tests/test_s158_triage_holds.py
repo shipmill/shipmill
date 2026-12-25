@@ -91,6 +91,9 @@ NODES: dict[str, dict[str, Any]] = {
     "a waits-on pair by an outsider": held(said(wait("o/r#5"), "eve", "NONE", 1)),
     "a hold sentence by the owner, unread": held(person("On hold until #5 lands.", 31)),
     "a hold sentence by the owner, read as a hold": held(person("On hold until #5 lands.", 31), reading(31, 1, "#5")),
+    "a hold sentence by the owner, read, its item closed": held(
+        person("On hold until #4 lands.", 31), reading(31, 1, "#4")
+    ),
     "the agent's hold sentence, prose": held(said(f"On hold until #9.\n\n{AGENT}", BOT, "NONE", 1)),
     "the bot's hold, unlinked": held(said(wait("o/r#9"), BOT, "NONE", 1)),
     "the agent's hold, linked by a Depends on line": held(

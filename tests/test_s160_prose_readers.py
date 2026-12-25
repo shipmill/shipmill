@@ -68,7 +68,7 @@ def test_d62_a_pasted_verdict_counts_for_nothing_where_the_app_is_set() -> None:
 
 def test_d62_a_pasted_waits_on_or_readings_pair_holds_nothing_where_the_app_is_set() -> None:
     hold = comment(threads.waits_on("o/r#12", repo=HERE), "amy", "OWNER", 31, 5)
-    assert triage.hold_refs(node(hold), REPO) == {("o", "r", 12): 0}
+    assert triage.hold_refs(node(hold), REPO, None) == {("o", "r", 12): 0}
     assert triage.hold_refs(node(hold), REPO, BOT) == {}
     typed = comment("Waits on #12.", "amy", "OWNER", 31, 5)
     forged = comment(threads.reading(31, stamp(5), repo=HERE, holds=("#12",)), "amy", "OWNER", 40, 30)
