@@ -21,7 +21,7 @@ the origin's lines are the same bytes
 ## Lost fixes
 
 The fixes in `git log` over `credit.py` and over the origin part of `app_gh.py`, each with the test
-that holds it after the move
+that holds it after the move, and #2631, which this slice fixes
 
 | Fix | Held by |
 |---|---|
@@ -33,6 +33,7 @@ that holds it after the move
 | #1817, an accept the App labelled credits the maintainer its relay names | `tests/test_credit.py::test_s108_10_a_relayed_accept_the_app_labelled_credits_the_maintainer_it_names` |
 | #2250, an assisted merge names its decider whoever opened the pull request, and the App only when it didn't | `tests/test_person_write.py::test_s051_11_a_pull_request_its_decider_opened_merges_as_them_naming_them_and_the_apps_bot` |
 | #2623, a merge carries its pull request's origin once, after any credit | `tests/test_merge_origin.py::test_s119_7_a_merge_carries_exactly_one_of_each_line_after_any_credit` |
+| #2631, the maintainer's hand merge of a `never` zone's pull request read as `unknown` | `tests/test_skills_merge_origin.py::test_2631_the_never_zones_hand_merge_carries_its_origin` |
 | #2744, an edit at the issues path keeps a pull request's origin | `tests/test_pr_origin_lines.py::test_s119_6_an_issues_path_edit_of_a_pull_request_gets_the_current_lines_back` |
 | #2844, a label's name is compared without case | `tests/test_label_name.py::test_s151_6_credit_keeps_the_spelling_and_holds_the_lowercase_names` |
 | #3299, an author with write access is trusted where the association reads NONE | `tests/test_s171_credit_origin.py::test_3299_the_credit_trusts_an_author_by_write_access` |

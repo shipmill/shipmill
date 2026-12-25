@@ -172,9 +172,10 @@ lists metrics.py's measures.
 
 - Merges made outside shipmill gh, such as on GitHub's web page: GitHub writes their message,
   with no origin trailers, so metrics.py counts them `unknown`, and each one counts against
-  step 1 of the project's check (#2172), which reads none unknown. A maintainer's own merge
-  goes through `shipmill gh pr merge` too, so it carries its origin like any other; nothing
-  changes the repository's commit-message setting
+  step 1 of the project's check (#2172), which reads none unknown. The
+  maintainer's hand merge of a `never` zone's pull request, which `shipmill gh pr merge` refuses
+  (S-030-13), carries the origin S-119-8 gives it when they run the command the agent's comment
+  gives (#2631); nothing changes the repository's commit-message setting
 - Sessions of a gate in a mode other than headless (`claude --bg`), whose id is known only after
   they start: they get no `SHIPMILL_SESSION`, so their pull requests carry what the skills write
   for a person's session until a follow-up names their id. shipmill's own gate runs headless
