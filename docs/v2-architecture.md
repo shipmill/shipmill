@@ -356,9 +356,13 @@ listing until 4.3. `doctor` and `state setup` move in 4.5, with the setup code t
 Every write behind an operation. Spec 171 lists the commands, the frame a write has on the core, and
 the slices that run in parallel: relays and notes, asking and deciding, progress, claims, links and
 waits, readings, reviews, pull requests and specs, `pool` (which this page first put in 4.5), and the
-merge gate, `script pr-gate`, with the merge that reads its verdict. `shipmill gh` becomes routing only
-in the last slice, and the skills' command forms (spec 132) change in the pull request that moves each
-command.
+merge gate, `script pr-gate`, with the merge that reads its verdict.
+
+Built by spec 171 ([171-v2-operations.md](specs/171-v2-operations.md)). `shipmill gh` is routing: it names
+the command that owns a record, runs a plain text write and a merge as operations, and passes any other
+call to gh, all of them sent by `forge.writer`. One import of an old module that was marked for this phase
+stays: `commands.state_watch` still imports `scripts.precheck` and `scripts.specs`. The pre-check is the
+tick's own work, so it moves in 4.3, and `script specs` checks a repo's own files, so it moves in 4.5.
 
 ### 4.3 The gate and its tick
 
@@ -455,6 +459,17 @@ they were:
 | 4.5 setup and the rest | 8 to 12 | 12,000 to 18,000 |
 | 4.6 removal | 2 to 3 | minus the old tree |
 | Total, 4.0 included in the pull requests alone | 93 to 106 | 114,000 to 140,000 |
+
+4.2 is built. Its pull requests were measured on 2026-12-25, one for each build issue of spec 171 but the
+last, which holds the docs and this row:
+
+| Measured | Pull requests | Lines added | Lines deleted | Of them in `src/`, added and deleted |
+|---|---|---|---|---|
+| 4.2 operations, spec 171 | 28 | 67,627 | 50,049 | 31,670 and 32,285 |
+
+Its code is again as long as the code it replaced, and 0.9 times what spec 171 gave its slices. The tests
+grew by about 15,100 lines (32,386 added, 17,303 deleted), the recordings of the last release's writes
+not counted apart.
 
 The effort was not measured, so its column stands as the first estimate. Most of a move's lines
 are lifted, so they cost less than new ones.

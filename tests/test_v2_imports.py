@@ -10,6 +10,7 @@ needs another entry adds it with its reason and the phase that removes it"""
 
 import ast
 import dataclasses
+import re
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -768,8 +769,8 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         "shipmill.commands.state_watch",
         "shipmill.scripts",
         ("precheck", "specs"),
-        "`script specs`, which has not moved, and the pre-check that tells whether a snapshot is fresh."
-        " Removed as each moves, by 4.2 and 4.3",
+        "the pre-check that tells whether a snapshot is fresh, and `script specs`. Removed as each moves: `precheck`"
+        " by 4.3, with the tick, and `specs` by 4.5, with the checks of a repo's own files",
     ),
     (
         "shipmill.forge.fleet_reads",
@@ -1974,3 +1975,13 @@ def test_s170_2_a_row_no_import_uses_fails(tmp_path: Path) -> None:
 def test_s171_10_policy_decide_takes_nothing_from_the_old_tree() -> None:
     """[decisions] has one parser, `policy.decide`, which stands on no old module"""
     assert [target for module, target, *_ in ALLOWED if module == "shipmill.policy.decide"] == []
+
+
+# proves: S-171-44
+def test_s171_44_no_entry_waits_on_the_operations_and_the_page_names_the_one_that_stays() -> None:
+    assert [entry[:2] for entry in ALLOWED if re.search(r"\b4\.2\b", entry[3])] == []
+    page = (Path(__file__).resolve().parent.parent / "docs" / "v2-architecture.md").read_text(encoding="utf-8")
+    section = page.split("### 4.2 Operations", 1)[1].split("### 4.3", 1)[0]
+    assert "`commands.state_watch` still imports `scripts.precheck` and `scripts.specs`" in section
+    size = page.split("## 5. Estimate and risks", 1)[1].split("### Risks", 1)[0]
+    assert "| 4.2 operations, spec 171 | 28 | 67,627 | 50,049 | 31,670 and 32,285 |" in size
