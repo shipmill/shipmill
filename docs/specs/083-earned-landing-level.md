@@ -167,7 +167,7 @@ landing level. `tests/test_landing_seeded.py` runs `earned.py`'s function over e
 fails on any miss, printing `MISS L-n: expected <level>, got <level>` for each, so a miss is
 published in the public CI log of the pull request that causes it. A case's expectation
 changes only in a pull request that says why in its body; it is a test of deterministic code,
-not an eval of the agents' instructions (D-74).
+not an eval of the agents' instructions (D-235).
 
 ### Docs
 
@@ -222,7 +222,7 @@ record`), `src/shipmill/github.py`, `src/shipmill/merge_checks.py` (read),
 - D-48: levels are read from the base branch; the strictest level wins; no level goes below its zone's floor; a change to `[decisions]` is `decision-policy`
 - D-51: `[autonomy] land` stays the ceiling over every zone
 - D-63: the new zone defaults to `act` and the new table is optional, so no repo changes behaviour by upgrading
-- D-74: the seeded set is a test of code, not an eval
+- D-235: the seeded set is a test of code, not an eval
 
 ## Issues
 

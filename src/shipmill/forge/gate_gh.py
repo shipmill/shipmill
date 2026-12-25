@@ -73,8 +73,7 @@ def gh_json(cmd: list[str], number: int, what: str, env: dict[str, str] | None =
 def issues_read(numbers: list[int], wanted: str = "state", pull: str = "", on_pull: str = "") -> list[str]:
     """`gh api`'s arguments for the GraphQL read of the numbers, each under the alias i<N>, an issue
     with the wanted fields, and a pull request with the on_pull fields when any are named (#1321),
-    after pull (a pullRequest field of the same repository, or nothing); the github-pr-triage eval
-    cases record this read, so a change here re-records it there"""
+    after pull (a pullRequest field of the same repository, or nothing)"""
     as_pull = f" ... on PullRequest {{ {on_pull} }}" if on_pull else ""
     fields = " ".join(
         f"i{n}: issueOrPullRequest(number: {n}) {{ __typename ... on Issue {{ {wanted} }}{as_pull} }}" for n in numbers

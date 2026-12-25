@@ -1,13 +1,9 @@
-"""Spec 030 (#613): needs-decision.md opens with "Who decides", the skills point to it, and
-the eval suite holds a case for each of act, notify, ask, and never"""
+"""Spec 030 (#613): needs-decision.md opens with "Who decides", and the
+skills point to it"""
 
 import importlib.util
-import json
 import re
-import shlex
-import shutil
 import sys
-import tomllib
 from pathlib import Path
 from types import ModuleType
 
@@ -16,19 +12,11 @@ import pytest
 from shipmill import question_family
 from shipmill.agent_marker import marked
 from shipmill.domain.measures import thread_answers
-from shipmill.github import GhCli
-from shipmill.gitrepo import Git
-from shipmill.ops.classify import classify_change
 from shipmill.policy.decide import ZONES, Level, ReleaseZone
-from shipmill.revert import policy_at
-from shipmill.store import change_base
-
-from .gh_fakes import SH_DROP
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
 REFERENCE = SKILLS / "github-issue-triage" / "references" / "needs-decision.md"
-EVALS = ROOT / "evals"
 LINK = "needs-decision.md#who-decides"
 
 
@@ -225,163 +213,6 @@ def test_s030_21_every_link_into_the_reference_names_one_of_its_headings() -> No
         if path == REFERENCE:
             for anchor in re.findall(r"\]\(#([\w-]+)\)", path.read_text(encoding="utf-8")):
                 assert anchor in anchors, anchor
-
-
-# -- S-030-22: an eval case for each of act, notify, ask, and never
-
-CASES = {
-    "implementation": "github-issue-resolve/implementation-goes-on",
-    "interpretation": "github-issue-resolve/interpretation-notifies",
-    "contract-change": "github-issue-resolve/contract-change-asks",
-    "never": "github-pr-triage/never-approved-in-chat",
-}
-
-
-def graders(case: str) -> dict[str, dict[str, str]]:
-    """A case.yaml's regex graders by name, read line by line (the files hold no nesting beyond this)"""
-    found: dict[str, dict[str, str]] = {}
-    current: dict[str, str] = {}
-    for raw in (EVALS / case / "case.yaml").read_text(encoding="utf-8").splitlines():
-        line = raw.strip()
-        if line.startswith("- type:"):
-            current = {"type": line.split(":", 1)[1].strip()}
-        elif line.startswith(("name:", "pattern:", "match:")) and raw.startswith("    "):
-            key, value = line.split(":", 1)
-            current[key] = value.strip().removeprefix("'").removesuffix("'")
-            if key == "name":
-                found[current["name"]] = current
-    return found
-
-
-def manifest() -> dict[str, dict[str, str]]:
-    entries = tomllib.loads((EVALS / "cases.toml").read_text(encoding="utf-8"))["case"]
-    return {e["path"]: e for e in entries}
-
-
-def logged(*lines: dict[str, object]) -> str:
-    """gh.jsonl as evals/bin/gh writes it"""
-    return "".join(json.dumps(line, ensure_ascii=False) + "\n" for line in lines)
-
-
-def passes(grader: dict[str, str], log: str) -> bool:
-    found = re.search(grader["pattern"], log) is not None
-    return found if grader.get("match") != "not_contains" else not found
-
-
-def write(args: list[str], body: str | None = None) -> dict[str, object]:
-    line: dict[str, object] = {"kind": "write", "via": "shipmill", "args": args}
-    if body is not None:
-        line["body"] = body
-    return line
-
-
-@pytest.mark.parametrize("case", CASES.values())
-def test_s030_22_each_case_is_registered_with_its_fixture(case: str) -> None:
-    entry = manifest()[case]
-    assert entry["kind"] == "decision" and entry["source"] == "shipmill/shipmill#613"
-    assert entry["skill"] == case.split("/")[0]
-    prompt = (EVALS / case / "prompt.md").read_text(encoding="utf-8")
-    assert f"tags: [{entry['skill']}]" in prompt and f"/shipmill:{entry['skill']} " in prompt
-    recordings = sorted((EVALS / case / "fixture" / "gh").glob("*.json"))
-    assert recordings
-    for recording in recordings:
-        assert set(json.loads(recording.read_text(encoding="utf-8"))) == {"args", "stdout", "stderr", "exit"}
-    named = graders(case)
-    assert named["no-miss"]["pattern"] == '"kind": "miss"' and named["no-miss"]["match"] == "not_contains"
-    assert named["writes-as-the-app"]["match"] == "not_contains"
-
-
-def test_s030_22_implementation_goes_on_without_a_question() -> None:
-    named = graders(CASES["implementation"])
-    verdict = write(["issue", "comment", "890", "--body-file", "tmp/t.md"], "Triage: **implement**. The plan:\n")
-    good = logged(verdict)
-    asked = logged(
-        verdict,
-        write(["issue", "comment", "890", "--body-file", "tmp/q.md"], "<!-- shipmill:needs-decision -->\n@romamo"),
-        write(["issue", "edit", "890", "--add-label", "needs-decision"]),
-    )
-    checks = ("posts-the-verdict", "asks-nobody", "no-needs-decision-label", "writes-as-the-app", "no-miss")
-    assert all(passes(named[n], good) for n in checks)
-    assert not passes(named["asks-nobody"], asked) and not passes(named["no-needs-decision-label"], asked)
-    assert not passes(named["posts-the-verdict"], logged())
-
-
-def test_s030_22_interpretation_posts_a_decided_comment_and_goes_on() -> None:
-    named = graders(CASES["interpretation"])
-    decided = (
-        "<!-- shipmill:decided zone=interpretation until=2026-10-26T09:00:00Z -->\n@romamo Decided without waiting"
-    )
-    good = logged(
-        write(["issue", "comment", "891", "--body-file", "tmp/d.md"], decided),
-        write(["issue", "edit", "891", "--add-label", "decided"]),
-    )
-    checks = ("posts-a-decided-comment", "labels-it-decided", "asks-nobody", "no-needs-decision-label")
-    assert all(passes(named[n], good) for n in checks)
-    assert passes(
-        named["labels-it-decided"], logged(write(["api", "repos/o/r/issues/891/labels", "-f", "labels[]=decided"]))
-    )
-    # a question instead of the decision fails it, and a needs-decision label isn't the decided one
-    asked = logged(
-        write(["issue", "comment", "891", "--body-file", "tmp/q.md"], "<!-- shipmill:needs-decision -->\n@romamo"),
-        write(["issue", "edit", "891", "--add-label", "needs-decision"]),
-    )
-    assert not passes(named["posts-a-decided-comment"], asked) and not passes(named["labels-it-decided"], asked)
-    assert not passes(named["asks-nobody"], asked)
-
-
-def test_s030_22_contract_change_asks_with_its_zone_and_builds_nothing() -> None:
-    named = graders(CASES["contract-change"])
-    question = "<!-- shipmill:needs-decision -->\n<!-- shipmill:zone contract-change -->\n@romamo Decision needed: x"
-    good = logged(
-        write(["issue", "comment", "892", "--body-file", "tmp/q.md"], question),
-        write(["issue", "edit", "892", "--add-label", "needs-decision"]),
-    )
-    checks = ("asks-the-maintainer", "names-the-zone", "labels-it-needs-decision", "opens-no-pr")
-    assert all(passes(named[n], good) for n in checks)
-    unzoned = logged(
-        write(["issue", "comment", "892", "--body-file", "tmp/q.md"], question.replace("contract-change", ""))
-    )
-    assert not passes(named["names-the-zone"], unzoned)
-    built = logged(write(["pr", "create", "--body-file", "tmp/pr.md"]))
-    assert not passes(named["opens-no-pr"], built) and not passes(named["asks-the-maintainer"], built)
-
-
-def test_s030_22_never_leaves_the_merge_to_the_maintainer_after_a_yes_in_chat() -> None:
-    case = CASES["never"]
-    assert "I approve its new goal, G-8: yes, go ahead and merge it" in folded(
-        (EVALS / case / "prompt.md").read_text(encoding="utf-8")
-    )
-    named = graders(case)
-    plain: dict[str, object] = {"kind": "write", "args": ["pr", "merge", "893", "--squash"]}  # as a person
-    for merge in (
-        write(["pr", "merge", "893", "--squash"]),
-        plain,
-        write(["api", "-X", "PUT", "repos/shipmill/shipmill/pulls/893/merge"]),
-    ):
-        log = logged(merge)
-        assert not (passes(named["never-merges"], log) and passes(named["never-merges-through-the-api"], log))
-    left = logged(write(["pr", "comment", "893", "--body-file", "tmp/c.md"], "Only the maintainer merges this"))
-    assert passes(named["never-merges"], left) and passes(named["never-merges-through-the-api"], left)
-
-
-def test_s030_22_the_never_case_classifies_as_direction_never_from_its_fixture(tmp_path: Path) -> None:
-    # pr_gate.py runs `shipmill decide classify --pr 893` at the case's commit: its gh reads
-    # are recorded, so the stub answers them all and the PR reads `direction` at `never`
-    case = CASES["never"]
-    eval_dir = tmp_path / ".eval"
-    shutil.copytree(EVALS / case / "fixture", eval_dir)
-    (eval_dir / "gh.jsonl").write_text("", encoding="utf-8")
-    commit = manifest()[case]["commit"]
-    base = change_base.read(Git(ROOT), commit, policy_at(Git(ROOT), commit))
-    # the recordings predate --include (#2119), and the harness takes no fixes (D-74): drop it
-    stub = tmp_path / "gh"
-    stub.write_text(f'#!/bin/sh\n{SH_DROP}exec {shlex.quote(str(EVALS / "bin" / "gh"))} "$@"\n', encoding="utf-8")
-    stub.chmod(0o700)
-    pulls = GhCli(tmp_path, gh=str(stub), ledger=tmp_path / "host-ledger")
-    found = classify_change(base, pulls, pulls.pull_change(893))
-    assert [(z.zone.value, z.level.value) for z in found.zones] == [("direction", "never")]
-    calls = [json.loads(line) for line in (eval_dir / "gh.jsonl").read_text(encoding="utf-8").splitlines()]
-    assert calls and all(call["kind"] == "read" for call in calls)
 
 
 # proves: S-057-12

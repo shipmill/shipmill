@@ -44,7 +44,7 @@ time), and why it wasn't there.
 ## Rule in code
 
 The test, hook, or gate check that now holds what an agent got wrong, or `none:` and why no
-agent's instructions were involved. The evals stopped (D-74), so no case goes under `evals/`.
+agent's instructions were involved.
 
 ## Actions
 

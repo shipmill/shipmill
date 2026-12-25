@@ -1130,8 +1130,7 @@ def author_of(entry: dict[str, Any]) -> str:
     return login
 
 
-# the fields the gate reads; the github-pr-triage eval cases record this read, so a change here
-# re-records it there (#673)
+# the fields the gate reads
 # updatedAt: what a stored verdict's key holds as the pull request's, read with the judgment's own inputs (S-159-1)
 FIELDS = (
     "state,isDraft,mergeable,baseRefName,headRefOid,statusCheckRollup,author,body,files,changedFiles,commits,title,"

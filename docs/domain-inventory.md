@@ -603,7 +603,6 @@ the one session id type.
 | `Plan` | `app_create.Plan` | the App to create |
 | `Plan` | `planner.Planner`, `verify.Planned` | a release plan, and a planned verification |
 | `Check` | `ops/host_checks.Check` | one check of the host's machinery |
-| `Run` | `commands.evals_explain.Run` | one run of an eval case |
 | `Request` | `ops.project_check.Check` | a project's check issue to file |
 | Session-shaped | `sandbox.Where`, `sandbox_grant.Grant` | a sandboxed launch's paths, and its item's grant |
 | Number-shaped | `milestones.SpecId`, `spec_open.SpecPath`, `review.RuleId`, `github.OpenMilestone` | a spec, a review rule, a milestone |
@@ -849,7 +848,6 @@ the issue that splits it.
 | `earned` | Policy | the earned landing level of a protected change (spec 083, D-101) |
 | `environments` | Model | `[environments]`: where a lane's releases are wanted to run |
 | `errors` | Adapter | `ReleaseError`, raised by every layer |
-| `evals` | Guardrails | CI's check that `evals/` is well formed (spec 025) |
 | `commands/factory` | Adapter | a report: the host's machinery for a repo (spec 044), over the checks of `ops/host_checks`, which `status` sums up too |
 | `findings` | Model | a watch row as the gate reads it, and its fingerprint |
 | `fragments` | Model | the changelog fragments pending a stable release (spec 013) |

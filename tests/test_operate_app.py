@@ -7,7 +7,7 @@ workflow token opens it, as before. #2276: the same token carries actions: write
 operate starts every deploy and rollback with it (SHIPMILL_DISPATCH_TOKEN), so the run's
 triggering actor is the App (D-141).
 
-The workflow is read with the eval suite's strict YAML reader, and its token step runs here as
+The workflow is read with the tests' strict YAML reader, and its token step runs here as
 bash with the env GitHub gives it and a fake uvx on PATH, so its exits, outputs, and the key
 file are proved, not only its text, as tests/test_move_major_tag_app.py does for its App steps."""
 
@@ -21,8 +21,9 @@ from typing import Any
 import pytest
 
 from shipmill.cli import DISPATCH_TOKEN, PROPOSAL_TOKEN, _app_gh
-from shipmill.commands._evals.suite import Yaml
 from shipmill.github import GhCli
+
+from .workflow_yaml import Yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 TEXT = (ROOT / ".github" / "workflows" / "operate.yml").read_text(encoding="utf-8")

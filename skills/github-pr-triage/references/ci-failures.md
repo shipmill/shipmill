@@ -24,8 +24,6 @@ A history of the same test failing on the default branch or on unrelated PRs (se
 
 Classify each failed job separately: two red jobs can have two different causes.
 
-Since the evals stopped (D-74), no pull request gets an `evals` check, a fork's included, so none is waited on and a PR touching the agents' instructions lands without one. D-37's gate is retired, so a run someone dispatched by hand blocks nothing and is never a reason to hold a PR.
-
 ## Act
 
 - **Caused by the PR:** it's a finding. Fix it or send it back to the author, and don't merge.

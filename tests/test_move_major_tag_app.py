@@ -6,7 +6,7 @@ ruleset doesn't cover tags). Empty, both push with the workflow token, as before
 dry-run push as the App proves its token before the major tag moves, so a bad key or an App
 that can't push fails with nothing pushed.
 
-The workflow is read with the eval suite's strict YAML reader, and its key and App steps run
+The workflow is read with the tests' strict YAML reader, and its key and App steps run
 here as bash with the env GitHub gives them, so their exits, files, and the git config they
 hand the push steps are proved, not only their text. The push steps themselves are run by
 tests/test_publish_first.py; actionlint accepting the file is CI's lint job."""
@@ -22,8 +22,9 @@ import pytest
 
 from shipmill.app import Access, Narrowing, Permission
 from shipmill.cli import _parser
-from shipmill.commands._evals.suite import Yaml
 from shipmill.landing import land_environment
+
+from .workflow_yaml import Yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "move-major-tag.yml"

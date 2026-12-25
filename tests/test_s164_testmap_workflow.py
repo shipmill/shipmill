@@ -12,10 +12,9 @@ from typing import Any
 
 import pytest
 
-from shipmill.commands._evals.suite import Yaml
-
 from . import testmap
 from .testmap import FORMAT, MAP, CombineError, built, combine, main
+from .workflow_yaml import Yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "test-map.yml"

@@ -1,9 +1,13 @@
 # S-025: Evals for the agents' instructions
 
-status: approved
+status: stopped
 serves: G-2
 
 ## Problem
+
+Stopped on 2026-12-25 by D-235 (shipmill/shipmill#3488): the evals are removed, `evals/`, the `shipmill evals`
+commands, `evals.yml` and CI's check of the suite, and git's history keeps them. What follows
+describes what was built.
 
 shipmill changes its own skills, briefs, and references often, and nothing checks that the
 agents work as well afterwards. The tests in `tests/` prove the scripts a skill runs
@@ -505,7 +509,7 @@ with no case under `evals/`.
 - D-16: a fork's pull request starts no unattended run, so its evals run only by hand
 - D-34: cases replay the direction (`docs/product.md`) the skills read at their `commit`
 - D-37: a change to the agents' instructions lands only when the evals don't regress
-- D-74: the evals stopped, superseding D-72's suspension of D-37's gate; the gate is retired, with no baseline that brings it back
+- D-235: the evals are removed; it supersedes D-74, which stopped them and retired the gate of D-37
 
 ## Issues
 

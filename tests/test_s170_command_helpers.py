@@ -1,4 +1,4 @@
-"""Spec 170 section 4 (S-170-7): the chart, the counts and the eval case left `domain` for their
+"""Spec 170 section 4 (S-170-7): the chart and the counts left `domain` for their
 commands' helper packages, and what only the text of `states` reads of the counts for its view"""
 
 import ast
@@ -17,8 +17,6 @@ from .test_v2_imports import SRC
 MOVED = {
     "gate_chart": "commands/_history/chart.py",
     "state_counts": "commands/_states/counts.py",
-    "eval_suite": "commands/_evals/suite.py",
-    "eval_run": "commands/_evals/run.py",
 }
 TEXT_ONLY = ("summed", "label", "sampled", "rows", "utc", "names", "triage_rows", "earliest", "latest", "UNSTATED")
 """What only `views/states.py` reads of the counts: the five spec 170 section 4 names, and what they
@@ -27,7 +25,7 @@ alone call"""
 END = dt.datetime(2026, 12, 12, 9, 15, tzinfo=dt.UTC)
 
 
-def test_s170_7_the_four_modules_left_domain_for_their_helpers() -> None:
+def test_s170_7_the_modules_left_domain_for_their_helpers() -> None:
     """S-170-7: each module is gone from `domain`, with nothing left at its old path, and is in its
     command's helper package, whose `__init__.py` is a docstring alone"""
     for old, new in MOVED.items():
@@ -35,7 +33,7 @@ def test_s170_7_the_four_modules_left_domain_for_their_helpers() -> None:
         assert (SRC / new).is_file(), new
         with pytest.raises(ModuleNotFoundError):
             importlib.import_module(f"shipmill.domain.{old}")
-    for package in ("_history", "_states", "_evals"):
+    for package in ("_history", "_states"):
         body = ast.parse((SRC / "commands" / package / "__init__.py").read_text(encoding="utf-8")).body
         assert len(body) == 1 and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant), package
 

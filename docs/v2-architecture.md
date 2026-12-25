@@ -136,7 +136,7 @@ area by this table.
 
 A command's pure logic that no other command family sees goes to a helper package beside the
 commands, `commands/_<owner>/`, where the owner is a command's module name or its first words
-(`commands/_history/`, `commands/_evals/`). `commands.MOVED` reads no helper; only its owners
+(`commands/_history/`, `commands/_states/`). `commands.MOVED` reads no helper; only its owners
 import a helper; a helper imports `domain`, `policy` and its own package alone and keeps
 `domain`'s bans. Logic two command families need is the model's and goes to `domain` (D-195).
 
@@ -305,7 +305,7 @@ Aligned with spec 161 (#3001), whose answer objects are v2's first results:
    `state watch`), as results over `derive`, so a session reads what the gate reads
 3. the other reports: `status`, `factory`, `history`, `states`, `goals report`, `product plans`,
    `product show`, `product ids`, `review history`, `budget spend`, `decide levels`, `autonomy`,
-   `window`, `roles`, `usage`, `leaks`, `evals`, and of `shipmill script`: `metrics`, `trends`,
+   `window`, `roles`, `usage`, `leaks`, and of `shipmill script`: `metrics`, `trends`,
    `retro`, `plans`, `shipped` and `fleet`
 
 Built by spec 169 ([169-v2-reads.md](specs/169-v2-reads.md)). `status --item`, `queue` and
@@ -558,7 +558,7 @@ amendment on how tests move (answer 9); the sections above now say so:
 | D-71 | Evals run by hand and weekly | retired | Superseded by D-72, then D-74 |
 | D-72 | Evals run only by hand until 60% | retired | Superseded by D-74 |
 | D-73 | Merge as a person names no author email | retired | Superseded by D-133, itself superseded by D-170 |
-| D-74 | Agent evals not run, no gate depends | kept | Process decision on evals holds in v2 unchanged |
+| D-74 | Agent evals not run, no gate depends | retired | Superseded by D-235, which removes the evals |
 | D-75 | No landing on a red default branch | kept-reworded | Rule kept; the repairing PR is named by the item marker's repairs key, not a Repairs: line |
 | D-76 | Merge never closes a Part-of or unchecked issue | retired | Superseded by D-79 |
 | D-77 | App asks deployments read as optional | kept | App permission policy holds as written |

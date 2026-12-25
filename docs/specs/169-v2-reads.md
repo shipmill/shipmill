@@ -43,7 +43,7 @@ Adds: `src/shipmill/commands/entry.py`, `commands/entry.py`, `src/shipmill/views
 | `status`, `script fleet`, `factory` | `status.py`, `triage_line.py`, `scripts/fleet.py`, `factory.py` |
 | `history`, `states` | `history.py`, `history_chart.py`, `state_counts.py` |
 | `script metrics`, `script trends`, `script retro`, `goals report`, `review history` | `scripts/metrics.py`, `scripts/trends.py`, `scripts/retro.py`, `review_history.py` |
-| `evals check`, `evals compare`, `evals explain` | `evals.py` |
+| `evals check`, `evals compare`, `evals explain` (removed since, D-235) | `evals.py` |
 | `leaks check`, `leaks push` | `leaks.py`, `leak_push.py` |
 
 An old module that code of a later phase still imports keeps only the lines that import the moved
@@ -111,7 +111,6 @@ declared in its view's `exits`:
 | `script plans` | 2 when the plan breaks a rule |
 | `script retro` | 1 when a proposal or a finding is already filed or was declined, or too many wait on an answer (S-077-8) |
 | `status`, `factory` | 1 when a row or a check needs action |
-| `evals check`, `evals compare` | 1 when a case breaks a rule or a run is worse |
 | `leaks check`, `leaks push` | 2 when a term or a secret is found |
 
 An unexpected failure exits 1 too (section 2 of the page). A reader tells the two apart by `ok`:
@@ -125,7 +124,7 @@ doesn't know. No command calls it yet. Spec 166 section 6 names six old keys no 
 and requires those upgrades in a release before the first command that reads strictly:
 `[notices]` and, under `[agents]`, `plugin_update`, `credit`, `notify`, `remind_hours` and
 `state_labels`. None is built. They are this phase's second piece, and a move that reads settings
-merges only after the release that ships them. `budget spend`, `evals` and `leaks` read no settings
+merges only after the release that ships them. `budget spend` and `leaks` read no settings
 and don't wait.
 
 A repo that still sets such a key then gets exit 2 with a refusal naming the key. `shipmill upgrade`
@@ -368,7 +367,7 @@ states above.
 - S-169-33: `factory` runs from `commands/` and exits 1 exactly when a check fails
 - S-169-34: the seven commands of slice 23 run from `commands/`, and `roles --flags` and
   `product ids` print their bare text off a terminal unless `--json` is given
-- S-169-35: `evals check`, `evals compare` and `evals explain` run from `commands/`, and
+- S-169-35: dropped in #3488, see D-235: `evals check`, `evals compare` and `evals explain` run from `commands/`, and
   `evals explain` prints its Markdown unless `--json` is given
 - S-169-36: `leaks check` and `leaks push` run from `commands/`, exit 2 on a finding, and print no
   found secret
@@ -473,7 +472,7 @@ records; it can't be run again, since the old code is gone.
 - S-169-32: shipmill/shipmill#3477: `tests/test_script_fleet.py`; the three modules read: they refuse through `ops.refuse`, holds
 - S-169-33: shipmill/shipmill#3480: `tests/test_s169_factory.py`; the pull request compared old and new on three public repositories: the same but for a config with a removed key, which now fails the checks that need it, holds
 - S-169-34: shipmill/shipmill#3413: `tests/test_s169_settings_readers.py`; `roles --flags` and `product ids` run off a terminal: bare text, and the object with `--json`, holds
-- S-169-35: shipmill/shipmill#3406: `tests/test_evals_check.py`, `tests/test_evals_compare.py`, `tests/test_evals_explain.py` and `tests/test_evals_workflow.py`, holds
+- S-169-35: dropped in #3488; before it, shipmill/shipmill#3406: `tests/test_evals_check.py`, `tests/test_evals_compare.py`, `tests/test_evals_explain.py` and `tests/test_evals_workflow.py`, holds
 - S-169-36: shipmill/shipmill#3420: `tests/test_leaks_commands.py`, `tests/test_leaks_places.py` and `tests/test_leaks_hook.py`: exit 2 on a finding, and no secret in any place a refusal names, holds
 - S-169-37: shipmill/shipmill#3404: `tests/test_s169_mark_readers.py`; the nine modules read: import lines alone, but for the part of `readings.py` that records and shows; the pull request compared the code with `main`'s statement by statement, holds
 - S-169-38: shipmill/shipmill#3427: `tests/test_review_history.py`; the pull request compared eight pull requests read live: the same items and text, holds
