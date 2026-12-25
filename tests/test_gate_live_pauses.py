@@ -15,18 +15,7 @@ from shipmill.agents import AgentsConfig, Mode
 from shipmill.autonomy import Hold
 from shipmill.claude_pause import LOGIN, Pause, load_pause, save_pause
 from shipmill.domain.gate.claim import Claim, ClaimNumber
-from shipmill.gate import (
-    RECORD,
-    Action,
-    Claimed,
-    Decision,
-    Launch,
-    Launches,
-    gate,
-    load_launches,
-    save_launches,
-    state_dir,
-)
+from shipmill.gate import RECORD, Action, Claimed, Decision, Launch, Launches, load_launches, save_launches, state_dir
 from shipmill.github_budget import HOST
 from shipmill.host.git import Git
 from shipmill.host_pause import DISK_FLOOR, HostPause, HostSeams, Rate, load_host_pause, save_host_pause
@@ -53,6 +42,7 @@ from .test_gate_outside_ends import DISK_FULL, GH_LIMIT
 from .test_gate_walk import NOW, REPO
 from .test_history import launch_line
 from .test_sandbox_launch import checkout
+from .tick_cases import gate
 
 # the fixture, imported for the tests below: a clone with a commit, since a launch above
 # max_sessions 1 adds a worktree at it (S-116-10)

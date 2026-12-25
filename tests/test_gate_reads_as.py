@@ -37,7 +37,6 @@ from shipmill.gate import (
     PrecheckReads,
     StateRead,
     TickRecord,
-    gate,
     gh_precheck,
     host_login,
     load_tick,
@@ -58,6 +57,7 @@ from .test_app import APP_ID, FakeSigner, key_file
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, cfg, checkout, host
 from .test_gate_walk import graphql_answer
 from .test_tick_read import WITH_APP, TickApi
+from .tick_cases import gate
 
 __all__ = ["checkout"]  # the fixture, imported for the tests below
 

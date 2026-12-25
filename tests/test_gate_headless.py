@@ -41,7 +41,6 @@ from shipmill.gate import (
     StateRead,
     Waiting,
     fingerprint,
-    gate,
     gate_paragraph,
     headless_paragraph,
     host_login,
@@ -65,6 +64,7 @@ from .conftest import TEMPLATES
 from .test_app import APP_ID, BOT, REPO, FakeApi, FakeSigner, key_file
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, bg
 from .test_gate_app import Prepared, gh_path
+from .tick_cases import gate
 
 NAME = f"shipmill {REPO} {NOW:%Y-%m-%d %H:%M}"
 SESSION = uuid.UUID("0b8f3c52-6a3e-4d55-9a8e-6d1f3f0b2a11")
@@ -816,6 +816,7 @@ def ended_ok(git: Git) -> None:
     """SESSION's log, its last result without an error: it ended ok (spec 089)"""
     log_of(git).parent.mkdir(parents=True, exist_ok=True)
     log_of(git).write_text('{"type": "result", "subtype": "success", "is_error": false}\n', encoding="utf-8")
+    os.utime(log_of(git), (NOW.timestamp(), NOW.timestamp()))  # its end's time, in the tick's record
 
 
 def write_headless_record(git: Git, started: str | None = STARTED) -> None:

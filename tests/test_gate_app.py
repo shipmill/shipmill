@@ -39,7 +39,6 @@ from shipmill.gate import (
     Decision,
     Finding,
     StateRead,
-    gate,
     interactive_prompt,
     state_dir,
     tick_lines,
@@ -51,6 +50,7 @@ from shipmill.launchd import build
 from .test_app import APP_ID, BOT, BOT_ID, BOT_PATH, CHECKS, REPO, FakeApi, FakeSigner, app_cfg, key_file
 from .test_gate import HOST, ISSUES, NO_PRUNE, NOW, FakeClaude, bg
 from .test_gate import host as gh_login
+from .tick_cases import gate
 
 EMAIL = f"{BOT_ID}+{BOT}@users.noreply.github.com"
 NAME = f"shipmill {REPO} {NOW:%Y-%m-%d %H:%M}"

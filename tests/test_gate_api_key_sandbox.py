@@ -22,7 +22,7 @@ from shipmill.claude_token import (
     read_key,
     read_token,
 )
-from shipmill.gate import HEADLESS_TOOLS, Action, ClaudeCli, Sandboxer, gate
+from shipmill.gate import HEADLESS_TOOLS, Action, ClaudeCli, Sandboxer
 from shipmill.host.git import Git
 from shipmill.sandbox import SHIPMILL_CONFIG, GrantKind, SandboxConfig, SandboxPath
 
@@ -32,6 +32,7 @@ from .test_gate_api_key import KEY, key_file
 from .test_gate_headless import LOGIN, NAME, SESSION, STARTED, Reads, Spawned, checkout, headless, login, same
 from .test_gate_token import SENTINEL, pieces
 from .test_sandbox_launch import sandboxer
+from .tick_cases import gate
 
 __all__ = ["checkout"]  # the fixture, imported for the tests below
 

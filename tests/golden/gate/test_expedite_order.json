@@ -1,0 +1,10 @@
+{
+"test_s070_4_the_walk_hands_the_expedite_row_of_tier_6_first": [
+ {
+  "decision": {"item": {"state": "ISSUES", "subject": "o/r", "detail": "NEEDS_PR #101", "agent": true, "fix": "/shipmill:github-issue-triage o/r", "expedite": true}, "tier": 6, "tiers": [1, 2, 3, 4, 5, 6], "rows": [{"state": "ISSUES", "subject": "o/r", "detail": "UNBLOCKED #2", "agent": true, "fix": "/shipmill:github-issue-triage o/r"}, {"state": "ISSUES", "subject": "o/r", "detail": "NEEDS_PR #101", "agent": true, "fix": "/shipmill:github-issue-triage o/r", "expedite": true}], "swept": {"at": "2026-11-19T12:00:00+00:00"}}
+ },
+ {
+  "decision": {"item": {"state": "ISSUES", "subject": "o/r", "detail": "UNBLOCKED #2", "agent": true, "fix": "/shipmill:github-issue-triage o/r"}, "tier": 6, "tiers": [1, 2, 3, 4, 5, 6], "rows": [{"state": "ISSUES", "subject": "o/r", "detail": "UNBLOCKED #2", "agent": true, "fix": "/shipmill:github-issue-triage o/r"}, {"state": "ISSUES", "subject": "o/r", "detail": "NEEDS_PR #101", "agent": true, "fix": "/shipmill:github-issue-triage o/r", "expedite": true}], "swept": {"at": "2026-11-19T12:00:00+00:00"}, "handed": {"ISSUES NEEDS_PR #101": {"session": "s1", "at": "2026-11-19T12:00:00+00:00", "errors": 0}}}
+ }
+]
+}

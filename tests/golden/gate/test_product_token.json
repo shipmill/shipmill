@@ -1,0 +1,59 @@
+{
+"test_s038_3_the_gate_exits_2_when_the_config_names_its_repo[\\n[product]\\nhome = \"romamo/demo\"\\n]": [
+ {
+  "refused": {"kind": "ShipmillError", "message": "[product] home names romamo/demo, this checkout's own repo; a repo never names itself"},
+  "files": {
+   "state/tick.json": {"json": {"at": "2026-10-04T12:00:00+00:00", "action": "ERROR", "reason": "[product] home names romamo/demo, this checkout's own repo; a repo never names itself", "fix": "shipmill gate --dry-run", "failing": {"since": "2026-10-04T12:00:00+00:00", "count": 1}, "running": null, "in_flight": null, "reads_as": null}},
+   "state/ticks.jsonl": {"jsonl": [{"at": "2026-10-04T12:00:00+00:00", "action": "ERROR", "reason": "[product] home names romamo/demo, this checkout's own repo; a repo never names itself", "fix": "shipmill gate --dry-run", "failing": {"since": "2026-10-04T12:00:00+00:00", "count": 1}, "running": null, "in_flight": null, "reads_as": null, "ended": "2026-10-04T12:00:00+00:00", "session": null, "item": null, "tier": null, "findings": []}]}
+  }
+ }
+],
+"test_s038_3_the_gate_exits_2_when_the_config_names_its_repo[\\n[product]\\nrepos = [\"ROMAMO/DEMO\"]\\n]": [
+ {
+  "refused": {"kind": "ShipmillError", "message": "[product] repos lists romamo/demo, this checkout's own repo; a repo never names itself"},
+  "files": {
+   "state/tick.json": {"json": {"at": "2026-10-04T12:00:00+00:00", "action": "ERROR", "reason": "[product] repos lists romamo/demo, this checkout's own repo; a repo never names itself", "fix": "shipmill gate --dry-run", "failing": {"since": "2026-10-04T12:00:00+00:00", "count": 1}, "running": null, "in_flight": null, "reads_as": null}},
+   "state/ticks.jsonl": {"jsonl": [{"at": "2026-10-04T12:00:00+00:00", "action": "ERROR", "reason": "[product] repos lists romamo/demo, this checkout's own repo; a repo never names itself", "fix": "shipmill gate --dry-run", "failing": {"since": "2026-10-04T12:00:00+00:00", "count": 1}, "running": null, "in_flight": null, "reads_as": null, "ended": "2026-10-04T12:00:00+00:00", "session": null, "item": null, "tier": null, "findings": []}]}
+  }
+ }
+],
+"test_s038_3_the_gate_exits_2_when_the_config_names_its_repo[\\n[product]\\nrepos = [\"romamo/api\", \"romamo/demo\"]\\n]": [
+ {
+  "refused": {"kind": "ShipmillError", "message": "[product] repos lists romamo/demo, this checkout's own repo; a repo never names itself"},
+  "files": {
+   "state/tick.json": {"json": {"at": "2026-10-04T12:00:00+00:00", "action": "ERROR", "reason": "[product] repos lists romamo/demo, this checkout's own repo; a repo never names itself", "fix": "shipmill gate --dry-run", "failing": {"since": "2026-10-04T12:00:00+00:00", "count": 1}, "running": null, "in_flight": null, "reads_as": null}},
+   "state/ticks.jsonl": {"jsonl": [{"at": "2026-10-04T12:00:00+00:00", "action": "ERROR", "reason": "[product] repos lists romamo/demo, this checkout's own repo; a repo never names itself", "fix": "shipmill gate --dry-run", "failing": {"since": "2026-10-04T12:00:00+00:00", "count": 1}, "running": null, "in_flight": null, "reads_as": null, "ended": "2026-10-04T12:00:00+00:00", "session": null, "item": null, "tier": null, "findings": []}]}
+  }
+ }
+],
+"test_s038_7_the_home_repos_gate_starts_no_session_without_the_coordinators_access[_lacking-app demo-agent on romamo/web lacks these permissions: Issues: write]": [
+ {
+  "decision": {"action": "GITHUB_AUTH", "reason": "app demo-agent on romamo/web lacks these permissions: Issues: write: no session starts; fix: grant them in the App's settings, then accept them at https://github.com/settings/installations/55", "work": [], "stopped": [], "launched": null, "identity": null, "waiting": [], "pruned": [], "prune": {"ran": true, "error": null}, "catch_up": null, "mode": "interactive", "decisions": [], "loaded": null, "switched": null, "detached": null, "hooks": null, "auth": "login", "preflight": null, "dead": null, "walk": null, "item": null, "running": null, "in_flight": null, "reads_as": null, "history_error": null},
+  "lines": ["GITHUB_AUTH: app demo-agent on romamo/web lacks these permissions: Issues: write: no session starts; fix: grant them in the App's settings, then accept them at https://github.com/settings/installations/55"],
+  "exit": 2,
+  "files": {
+   "state/prune.json": {"json": {"at": "2026-10-04T12:00:00+00:00", "ok": true, "error": null, "failing_since": null, "removed": 0}},
+   "state/tick.json": {"json": {"at": "2026-10-04T12:00:00+00:00", "action": "GITHUB_AUTH", "reason": "app demo-agent on romamo/web lacks these permissions: Issues: write: no session starts; fix: grant them in the App's settings, then accept them at https://github.com/settings/installations/55", "fix": "grant them in the App's settings, then accept them at https://github.com/settings/installations/55", "failing": {"since": "2026-10-04T12:00:00+00:00", "count": 1}, "running": null, "in_flight": null, "reads_as": null, "sweep": false, "phases": {"prune": 0.0}, "prune": {"ran": true, "error": null}, "catch_up": null}},
+   "state/ticks.jsonl": {"jsonl": [{"at": "2026-10-04T12:00:00+00:00", "action": "GITHUB_AUTH", "reason": "app demo-agent on romamo/web lacks these permissions: Issues: write: no session starts; fix: grant them in the App's settings, then accept them at https://github.com/settings/installations/55", "fix": "grant them in the App's settings, then accept them at https://github.com/settings/installations/55", "failing": {"since": "2026-10-04T12:00:00+00:00", "count": 1}, "running": null, "in_flight": null, "reads_as": null, "sweep": false, "phases": {"prune": 0.0}, "prune": {"ran": true, "error": null}, "catch_up": null, "ended": "2026-10-04T12:00:00+00:00", "session": null, "item": null, "tier": null, "findings": []}]}
+  },
+  "effects": [
+   {"prune": {"dry_run": false}}
+  ]
+ }
+],
+"test_s038_7_the_home_repos_gate_starts_no_session_without_the_coordinators_access[_not_installed-app demo-agent is not installed on romamo/web]": [
+ {
+  "decision": {"action": "GITHUB_AUTH", "reason": "app demo-agent is not installed on romamo/web: no session starts; fix: uvx shipmill==<version> app-install romamo/web", "work": [], "stopped": [], "launched": null, "identity": null, "waiting": [], "pruned": [], "prune": {"ran": true, "error": null}, "catch_up": null, "mode": "interactive", "decisions": [], "loaded": null, "switched": null, "detached": null, "hooks": null, "auth": "login", "preflight": null, "dead": null, "walk": null, "item": null, "running": null, "in_flight": null, "reads_as": null, "history_error": null},
+  "lines": ["GITHUB_AUTH: app demo-agent is not installed on romamo/web: no session starts; fix: uvx shipmill==<version> app-install romamo/web"],
+  "exit": 2,
+  "files": {
+   "state/prune.json": {"json": {"at": "2026-10-04T12:00:00+00:00", "ok": true, "error": null, "failing_since": null, "removed": 0}},
+   "state/tick.json": {"json": {"at": "2026-10-04T12:00:00+00:00", "action": "GITHUB_AUTH", "reason": "app demo-agent is not installed on romamo/web: no session starts; fix: uvx shipmill==<version> app-install romamo/web", "fix": "uvx shipmill==<version> app-install romamo/web", "failing": {"since": "2026-10-04T12:00:00+00:00", "count": 1}, "running": null, "in_flight": null, "reads_as": null, "sweep": false, "phases": {"prune": 0.0}, "prune": {"ran": true, "error": null}, "catch_up": null}},
+   "state/ticks.jsonl": {"jsonl": [{"at": "2026-10-04T12:00:00+00:00", "action": "GITHUB_AUTH", "reason": "app demo-agent is not installed on romamo/web: no session starts; fix: uvx shipmill==<version> app-install romamo/web", "fix": "uvx shipmill==<version> app-install romamo/web", "failing": {"since": "2026-10-04T12:00:00+00:00", "count": 1}, "running": null, "in_flight": null, "reads_as": null, "sweep": false, "phases": {"prune": 0.0}, "prune": {"ran": true, "error": null}, "catch_up": null, "ended": "2026-10-04T12:00:00+00:00", "session": null, "item": null, "tier": null, "findings": []}]}
+  },
+  "effects": [
+   {"prune": {"dry_run": false}}
+  ]
+ }
+]
+}

@@ -1,0 +1,16 @@
+{
+"test_s074_8_a_tick_takes_them_from_the_sweep_and_hands_the_first_not_handed": [
+ {
+  "decision": {"item": {"state": "SPEC_DUE", "subject": "o/r", "detail": "ACCEPTED #5", "agent": true, "fix": "/shipmill:github-issue-triage o/r"}, "tier": 7, "tiers": [1, 2, 3, 4, 5, 6, 7], "rows": [{"state": "FEEDBACK_DUE", "subject": "o/r", "detail": "NEW_FEEDBACK #7", "agent": true, "fix": "/shipmill:product-intake o/r"}, {"state": "SPEC_DUE", "subject": "o/r", "detail": "ACCEPTED #5", "agent": true, "fix": "/shipmill:github-issue-triage o/r"}], "swept": {"at": "2026-11-19T12:00:00+00:00", "rows": [{"state": "FEEDBACK_DUE", "subject": "o/r", "detail": "NEW_FEEDBACK #7", "agent": true, "fix": "/shipmill:product-intake o/r"}, {"state": "SPEC_DUE", "subject": "o/r", "detail": "ACCEPTED #5", "agent": true, "fix": "/shipmill:github-issue-triage o/r"}]}}
+ },
+ {
+  "decision": {"item": {"state": "FEEDBACK_DUE", "subject": "o/r", "detail": "NEW_FEEDBACK #7", "agent": true, "fix": "/shipmill:product-intake o/r"}, "tier": 7, "tiers": [1, 2, 3, 4, 5, 6, 7], "rows": [{"state": "FEEDBACK_DUE", "subject": "o/r", "detail": "NEW_FEEDBACK #7", "agent": true, "fix": "/shipmill:product-intake o/r"}, {"state": "SPEC_DUE", "subject": "o/r", "detail": "ACCEPTED #5", "agent": true, "fix": "/shipmill:github-issue-triage o/r"}], "swept": {"at": "2026-11-19T12:00:00+00:00", "rows": [{"state": "FEEDBACK_DUE", "subject": "o/r", "detail": "NEW_FEEDBACK #7", "agent": true, "fix": "/shipmill:product-intake o/r"}, {"state": "SPEC_DUE", "subject": "o/r", "detail": "ACCEPTED #5", "agent": true, "fix": "/shipmill:github-issue-triage o/r"}]}, "handed": {"9bb1ea34fe9881b9": {"session": "s1", "at": "2026-11-19T12:00:00+00:00", "errors": 0}}}
+ },
+ {
+  "decision": {"item": {"state": "SPEC_DUE", "subject": "o/r", "detail": "ACCEPTED #5", "agent": true, "fix": "/shipmill:github-issue-triage o/r"}, "tier": 7, "tiers": [1, 2, 3, 4, 5, 6, 7], "rows": [{"state": "FEEDBACK_DUE", "subject": "o/r", "detail": "NEW_FEEDBACK #7", "agent": true, "fix": "/shipmill:product-intake o/r"}, {"state": "SPEC_DUE", "subject": "o/r", "detail": "ACCEPTED #5", "agent": true, "fix": "/shipmill:github-issue-triage o/r"}], "swept": {"at": "2026-11-19T12:00:00+00:00", "rows": [{"state": "FEEDBACK_DUE", "subject": "o/r", "detail": "NEW_FEEDBACK #7", "agent": true, "fix": "/shipmill:product-intake o/r"}, {"state": "SPEC_DUE", "subject": "o/r", "detail": "ACCEPTED #5", "agent": true, "fix": "/shipmill:github-issue-triage o/r"}]}, "handed": {"9bb1ea34fe9881b9": {"session": "s1", "at": "2026-11-19T12:00:00+00:00", "errors": 0}}}
+ },
+ {
+  "decision": {"tiers": [1, 2, 3, 4, 5, 6, 7], "rows": [{"state": "FEEDBACK_DUE", "subject": "o/r", "detail": "NEW_FEEDBACK #7", "fix": "/shipmill:product-intake o/r"}], "swept": {"at": "2026-11-19T12:00:00+00:00", "rows": [{"state": "FEEDBACK_DUE", "subject": "o/r", "detail": "NEW_FEEDBACK #7", "fix": "/shipmill:product-intake o/r"}]}, "handed": {"9bb1ea34fe9881b9": {"session": "s1", "at": "2026-11-19T12:00:00+00:00", "errors": 0}}}
+ }
+]
+}

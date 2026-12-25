@@ -18,17 +18,7 @@ from shipmill.autonomy import Hold
 from shipmill.domain.items.credit import Actor
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
-from shipmill.gate import (
-    TICK,
-    Action,
-    ClaudeCli,
-    Decision,
-    gate,
-    item_granting,
-    load_tick,
-    state_dir,
-    tick_lines,
-)
+from shipmill.gate import TICK, Action, ClaudeCli, Decision, item_granting, load_tick, state_dir, tick_lines
 from shipmill.host.git import Git
 from shipmill.sandbox import MACOS, Domain, GrantKind, SandboxConfig, SandboxPath
 from shipmill.sandbox_grant import Deferred, Grant, LabelEvent, granted
@@ -37,6 +27,7 @@ from .test_app import REPO
 from .test_gate import NO_PRUNE, NOW
 from .test_gate_headless import SESSION, STARTED, Reads, Spawned, headless, interactive, login, same
 from .test_sandbox_launch import checkout, home, sandboxer
+from .tick_cases import gate
 
 __all__ = ["checkout", "home"]  # pytest's fixtures, imported for this module's tests
 

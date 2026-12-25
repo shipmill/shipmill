@@ -15,7 +15,7 @@ from shipmill.cli import _parser, main
 from shipmill.deprecations import STATE_LABELS_ROW
 from shipmill.doctor import Check, doctor
 from shipmill.errors import ReleaseError
-from shipmill.gate import STATE_FILES, gate, state_dir
+from shipmill.gate import STATE_FILES, state_dir
 from shipmill.host.git import Git
 from shipmill.policy import Policy
 
@@ -25,6 +25,7 @@ from .test_deprecations_report import PLAIN, Fake, run
 from .test_gate_walk import INCIDENT, cfg, tick
 from .test_gate_walk import checkout as checkout
 from .test_state_from_labels import Listed4, item, listing
+from .tick_cases import gate
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src" / "shipmill"

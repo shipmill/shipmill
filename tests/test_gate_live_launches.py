@@ -29,7 +29,6 @@ from shipmill.gate import (
     Launch,
     Launches,
     Process,
-    gate,
     load_launch,
     load_launches,
     save_launch,
@@ -48,6 +47,7 @@ from .test_gate_ended_hands import ENDS
 from .test_gate_headless import STARTED, Reads
 from .test_gate_walk import NOW, REPO
 from .test_sandbox_launch import checkout
+from .tick_cases import gate
 
 # the fixture, imported for the tests below: a clone with a commit, since a launch above
 # max_sessions 1 adds a worktree at it (S-116-10)

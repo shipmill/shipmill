@@ -23,7 +23,6 @@ from shipmill.gate import (
     InFlight,
     LastResult,
     TickRecord,
-    gate,
     load_tick,
     state_dir,
     tick_lines,
@@ -32,6 +31,8 @@ from shipmill.host.git import Git
 from shipmill.refused import PLUGIN_UPDATE
 from tests.test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, bg, host
 from tests.test_gate_tick_report import AT, SINCE, gate_line, ticked
+
+from .tick_cases import gate
 
 REPO = "romamo/demo"
 AGENTS = '[agents]\nprompt = "/t"\n'

@@ -26,7 +26,6 @@ from shipmill.gate import (
     PruneRun,
     StateRead,
     Waiting,
-    gate,
     load_prune,
     prune_step,
     pruner,
@@ -44,6 +43,7 @@ from .test_gate import ISSUES, FakeClaude, bg, cfg, host, on_hold
 from .test_status_picture import facts
 from .test_status_picture import gate as status_gate
 from .test_worktrees import CHANGELOG, Checkout, branches, run
+from .tick_cases import gate
 
 REPO = "romamo/demo"
 DONE = ".claude/worktrees/done"

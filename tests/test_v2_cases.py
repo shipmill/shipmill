@@ -101,8 +101,9 @@ PAGES = sorted(path for path in CASES.glob("*.md") if path.stem != "README")
 
 def test_s169_8_each_moved_command_has_a_case_list() -> None:
     """S-169-8, spec 169 section 7: one list per moved command, named as its module; a page with a
-    hyphen in its name, which no module has, is a shared reader's"""
-    assert {path.stem for path in PAGES if "-" not in path.stem} == set(commands.MOVED.values())
+    hyphen in its name, which no module has, is a shared reader's. `gate`'s list comes before its
+    command moves (S-173-3); spec 173's switch puts it in MOVED and drops it here"""
+    assert {path.stem for path in PAGES if "-" not in path.stem} == {*commands.MOVED.values(), "gate"}
 
 
 @pytest.mark.parametrize("path", PAGES, ids=lambda path: path.stem)

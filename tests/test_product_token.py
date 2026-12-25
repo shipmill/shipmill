@@ -35,7 +35,7 @@ from shipmill.cli import _product_repos
 from shipmill.errors import ReleaseError
 from shipmill.forge.gh_product import product_refusal
 from shipmill.forge.gh_run import run_gh
-from shipmill.gate import Action, gate, state_dir
+from shipmill.gate import Action, state_dir
 from shipmill.host.git import Git
 
 from .conftest import guarded_home
@@ -45,6 +45,7 @@ from .test_app import APP_ID, BOT, BOT_ID, BOT_PATH, GRANTED, REPO, FakeSigner, 
 from .test_app_gh import WITH_APP, Host, Runner, checkout
 from .test_app_token import FAKE_GH, FAKE_PYTHON, MintApi, executable
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, bg
+from .tick_cases import gate
 
 HOUR = dt.timedelta(hours=1)
 LISTED = ("romamo/api", "romamo/web", "other-org/sdk")

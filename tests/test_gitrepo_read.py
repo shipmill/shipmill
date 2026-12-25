@@ -5,12 +5,13 @@ first `fails` calls with the stderr a network or auth failure gives, then serves
 
 import stat
 import subprocess
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
 
 from shipmill.errors import ReleaseError
-from shipmill.gate import refresh
+from shipmill.gate import refresh, state_dir
 from shipmill.host.git import Git
 
 RESET = "fatal: unable to access 'https://github.com/o/r.git/': Connection reset by peer"
@@ -121,3 +122,25 @@ def test_2491_a_push_never_takes_the_read_path(tmp_path: Path) -> None:
     root, _ = checkout(tmp_path)
     with pytest.raises(ValueError, match="git push is not a network read"):
         Git(root, sleep=lambda _: None).read("push", "-q", "origin", "HEAD:refs/heads/x")
+
+
+class Counting(Git):
+    """A git that logs every command it runs, as its argument list"""
+
+    def __init__(self, root: Path) -> None:
+        super().__init__(root)
+        self.ran: list[tuple[str, ...]] = []
+
+    def _proc(
+        self, args: tuple[str, ...], stdin: bytes | None = None, extra: Mapping[str, str] | None = None
+    ) -> subprocess.CompletedProcess[bytes]:
+        self.ran.append(args)
+        return super()._proc(args, stdin, extra)
+
+
+def test_2512_the_state_folder_reads_gits_common_dir_once_per_instance(tmp_path: Path) -> None:
+    """One gate tick asks for its state folder hundreds of times"""
+    git_("init", "-q", str(tmp_path / "checkout"), cwd=tmp_path)
+    git = Counting(tmp_path / "checkout")
+    assert [state_dir(git) for _ in range(3)] == [tmp_path / "checkout" / ".git" / "shipmill"] * 3
+    assert git.ran == [("rev-parse", "--git-common-dir")]

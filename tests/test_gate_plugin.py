@@ -17,7 +17,7 @@ import pytest
 from shipmill.agents import AgentsConfig, Mode
 from shipmill.autonomy import Hold
 from shipmill.errors import ReleaseError
-from shipmill.gate import Action, ClaudeCli, Decision, Waiting, gate, state_dir, tick_lines, tick_record
+from shipmill.gate import Action, ClaudeCli, Decision, Waiting, state_dir, tick_lines, tick_record
 from shipmill.host.git import Git
 from shipmill.plugin import (
     CLI_RECORD,
@@ -38,6 +38,7 @@ from shipmill.worktrees import Judged
 
 from .conftest import TEMPLATES, inited_checkout, no_auto_maintenance
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, bg, host
+from .tick_cases import gate
 
 Tick = tuple[Decision, str | None, tuple[Waiting, ...], tuple[Judged, ...]]
 READS = {("claude", "plugin", "list"), ("gh", "api", "-H")}  # the only commands the gate runs on the plugin

@@ -16,7 +16,7 @@ from shipmill.domain.items import triage_rows, triage_text
 from shipmill.findings import Finding
 from shipmill.ops.decision_ask import RelayRefused
 from shipmill.state import triage as triage_state
-from shipmill.walk import Changes, Handed, Swept, walk
+from shipmill.walk import Changes, Handed, Swept
 
 from . import questions, threads, triage_rules, verdicts, watch_out
 from .test_direction_rows import BOT as DIRECTION_BOT
@@ -27,6 +27,7 @@ from .test_gate_walk import NEW, Source
 from .test_needs_decision import QUESTION, REPO, comment, issue
 from .test_ship_watch import BOT, Upgrades, upgrade_issue
 from .test_ship_watch import QUESTION as UPGRADE_QUESTION
+from .tick_cases import walk
 
 SKILLS = Path(__file__).resolve().parents[1] / "skills"
 AGENT = "\n\n<!-- shipmill:agent -->"

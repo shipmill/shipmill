@@ -18,13 +18,14 @@ import pytest
 from shipmill.findings import Finding
 from shipmill.gate import prompt
 from shipmill.status import SPEC_UNSPLIT, Row, report
-from shipmill.walk import TIERS, Changes, Handed, Rows, Swept, tier_of, walk
+from shipmill.walk import TIERS, Changes, Handed, Rows, Swept, tier_of
 
 from . import watch_out
 from .gh_fakes import ARGS
 from .in_process import GhFailed, gh_answering, triage_run
 from .test_status_picture import REPO, facts
 from .test_triage_state import first_page, forward, open_issue
+from .tick_cases import walk
 
 pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
 

@@ -29,7 +29,6 @@ from shipmill.gate import (
     busy,
     ended_dead,
     fingerprint,
-    gate,
     load_launch,
     save_launch,
     state_dir,
@@ -58,6 +57,7 @@ from .test_gate_headless import (
     unread,
 )
 from .test_gate_running import INIT, SAID, stream, written
+from .tick_cases import gate
 
 __all__ = ["checkout"]  # the fixture, imported for the tests below
 

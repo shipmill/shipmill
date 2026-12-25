@@ -11,10 +11,11 @@ import pytest
 from shipmill.findings import Finding
 from shipmill.gate import Action, state_dir
 from shipmill.host.git import Git
-from shipmill.walk import HANDED, End, Hand, Handed, Head, Pull, Swept, walk
+from shipmill.walk import HANDED, End, Hand, Handed, Head, Pull, Swept
 
 from .test_gate import checkout
 from .test_gate_walk import NOW, REPO, Source, cfg, changed, graphql_answer, handed, pull, tick
+from .tick_cases import walk
 
 __all__ = ["checkout"]  # the fixture, imported for the tests below
 

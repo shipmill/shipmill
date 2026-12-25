@@ -30,7 +30,6 @@ from shipmill.gate import (
     StateRead,
     TickRecord,
     decision_fix,
-    gate,
     load_tick,
     require_dedicated,
     save_tick,
@@ -42,6 +41,7 @@ from shipmill.host.git import Git
 from shipmill.worktrees import Judged
 
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, cfg, checkout, host, on_hold
+from .tick_cases import gate
 
 __all__ = ["checkout"]  # the fixture, imported for the tests below
 

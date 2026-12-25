@@ -18,7 +18,7 @@ from shipmill.agents import AgentsConfig
 from shipmill.autonomy import Hold
 from shipmill.config import Table
 from shipmill.errors import ReleaseError
-from shipmill.gate import TICK, Action, ClaudeCli, gate, load_tick, state_dir, tick_lines
+from shipmill.gate import TICK, Action, ClaudeCli, load_tick, state_dir, tick_lines
 from shipmill.sandbox import (
     CREDENTIALS,
     DEFAULT_DOMAINS,
@@ -38,6 +38,8 @@ from shipmill.sandbox import (
 from tests.test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, host
 from tests.test_gate_headless import LOGIN, NAME, SESSION, Spawned
 from tests.test_gate_refused import REPO, checkout, tick_json
+
+from .tick_cases import gate
 
 AGENTS = '[agents]\nprompt = "/t"\n'
 GRANTED = """\

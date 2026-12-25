@@ -1,0 +1,10 @@
+{
+"test_s053_13_the_gate_takes_spec_unsplit_up_in_tier_6_after_the_states_before_it": [
+ {
+  "decision": {"item": {"state": "ISSUES", "subject": "o/r", "detail": "UNBLOCKED #9", "agent": true, "fix": "/shipmill:github-issue-triage o/r"}, "tier": 6, "tiers": [1, 2, 3, 4, 5, 6], "rows": [{"state": "ISSUES", "subject": "o/r", "detail": "NEEDS_PR #12", "agent": true, "fix": "/shipmill:github-issue-triage o/r"}, {"state": "ISSUES", "subject": "docs/specs/001-unsplit.md", "detail": "SPEC_UNSPLIT S-001 Spec 1 (docs/specs/001-unsplit.md): approved, no build issues, no open issue follows it", "agent": true, "fix": "/shipmill:github-issue-triage o/r"}, {"state": "ISSUES", "subject": "o/r", "detail": "UNBLOCKED #9", "agent": true, "fix": "/shipmill:github-issue-triage o/r"}], "swept": {"at": "2026-11-02T12:00:00+00:00"}}
+ },
+ {
+  "decision": {"item": {"state": "ISSUES", "subject": "docs/specs/001-unsplit.md", "detail": "SPEC_UNSPLIT S-001 Spec 1 (docs/specs/001-unsplit.md): approved, no build issues, no open issue follows it", "agent": true, "fix": "/shipmill:github-issue-triage o/r"}, "tier": 6, "tiers": [1, 2, 3, 4, 5, 6], "rows": [{"state": "ISSUES", "subject": "o/r", "detail": "NEEDS_PR #12", "agent": true, "fix": "/shipmill:github-issue-triage o/r"}, {"state": "ISSUES", "subject": "docs/specs/001-unsplit.md", "detail": "SPEC_UNSPLIT S-001 Spec 1 (docs/specs/001-unsplit.md): approved, no build issues, no open issue follows it", "agent": true, "fix": "/shipmill:github-issue-triage o/r"}, {"state": "ISSUES", "subject": "o/r", "detail": "UNBLOCKED #9", "agent": true, "fix": "/shipmill:github-issue-triage o/r"}], "swept": {"at": "2026-11-02T12:00:00+00:00"}, "handed": {"ISSUES UNBLOCKED #9": {"session": "s1", "at": "2026-11-02T12:00:00+00:00", "errors": 0}}}
+ }
+]
+}

@@ -34,7 +34,6 @@ from shipmill.gate import (
     TICK,
     TICK_KEYS,
     Action,
-    gate,
     load_tick,
     run_command,
     save_tick,
@@ -53,6 +52,7 @@ from shipmill.version import Version
 
 from .conftest import FakeGitHub
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, cfg, checkout, host
+from .tick_cases import gate
 
 __all__ = ["checkout"]  # the fixture, imported for the tests below
 
