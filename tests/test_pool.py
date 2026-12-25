@@ -40,6 +40,8 @@ from tests.test_product_token import ProductApi
 from tests.test_triage_state import open_issue as triage_issue
 from tests.test_triage_state import run_script as triage_run
 
+pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
+
 __all__ = ["host"]  # the fixture, shared with test_app_gh
 
 FIXTURE = Path(__file__).parent / "fixtures" / "pool" / "2026-12-13.json"

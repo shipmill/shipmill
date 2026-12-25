@@ -24,6 +24,7 @@ from shipmill.gate import Action, decide, parse_findings
 from shipmill.model import ItemRef
 
 from . import questions, threads, watch_out
+from .conftest import inited_checkout
 from .moved_commands import Ran, Run, help_of, moved, refusal
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -240,7 +241,7 @@ class Forge:
 
 
 def checkout(tmp_path: Path, config: str = CONFIG) -> Path:
-    (tmp_path / ".git").mkdir(parents=True)
+    inited_checkout(tmp_path)
     (tmp_path / ".github").mkdir()
     (tmp_path / ".github" / "shipmill.toml").write_text(config, encoding="utf-8")
     return tmp_path
@@ -881,6 +882,7 @@ def test_s169_20_state_upstream_refuses_its_arguments_before_any_read(tmp_path: 
 
 
 def test_s169_20_state_upstream_outside_a_home_checkout_is_refused(tmp_path: Path) -> None:
+    inited_checkout(tmp_path)
     said = refusal("--repo", str(tmp_path), *WORDS, HOME)
     assert said.startswith(f"no .github/shipmill.toml in {tmp_path.resolve()}: run `state upstream` in the home repo's")
 

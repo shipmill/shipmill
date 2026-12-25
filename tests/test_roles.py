@@ -2,6 +2,7 @@
 who receives each step an agent can't do (S-036-1 to S-036-4)"""
 
 import json
+import shutil
 import subprocess
 import sys
 from collections.abc import Callable
@@ -61,6 +62,16 @@ def cli(repo: Repo, name: str, env: dict[str, str] | None = None) -> subprocess.
         check=False,
         env=env,
     )
+
+
+def git_alone(tmp_path: Path) -> str:
+    """A PATH that finds git, which names the checkout's top (#3489), and no gh"""
+    found = shutil.which("git")
+    assert found is not None
+    folder = tmp_path / "git-alone"
+    folder.mkdir()
+    (folder / "git").symlink_to(found)
+    return str(folder)
 
 
 # -- S-036-1: the table loads, and `shipmill roles --json` prints each role --------------------
@@ -223,9 +234,9 @@ def test_s036_4_an_unreadable_login_exits_2(repo: Repo, maintainer: str) -> None
     assert "HTTP 401" in said
 
 
-def test_s036_4_roles_exits_2_without_gh_when_the_maintainer_is_unset(repo: Repo) -> None:
+def test_s036_4_roles_exits_2_without_gh_when_the_maintainer_is_unset(repo: Repo, tmp_path: Path) -> None:
     repo.write(repo.policy_file, POLICY + AGENTS)
-    done = cli(repo, "roles", env={"PATH": "/nonexistent"})
+    done = cli(repo, "roles", env={"PATH": git_alone(tmp_path)})
     said = refused_by(Ran(done.returncode, done.stdout, done.stderr))
     assert said.startswith("[agents.roles] maintainer lists nobody"), said
     assert "gh is not on PATH" in said
@@ -270,8 +281,8 @@ def test_1314_a_malformed_gate_maintainer_exits_2_naming_the_variable(repo: Repo
     )
 
 
-def test_1314_roles_runs_without_gh_in_a_gate_session(repo: Repo) -> None:
+def test_1314_roles_runs_without_gh_in_a_gate_session(repo: Repo, tmp_path: Path) -> None:
     repo.write(repo.policy_file, POLICY + AGENTS)
-    done = cli(repo, "roles", env={"PATH": "/nonexistent", GATE_MAINTAINER: "monalisa"})
+    done = cli(repo, "roles", env={"PATH": git_alone(tmp_path), GATE_MAINTAINER: "monalisa"})
     found = answer(Ran(done.returncode, done.stdout, done.stderr))
     assert found["roles"] == {"maintainer": {"users": ["monalisa"], "teams": [], "fallback": False}}

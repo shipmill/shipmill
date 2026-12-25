@@ -23,6 +23,8 @@ from . import intake_out, items, releases
 from .test_intake_outcomes import FAKE_GH, FAKE_UVX, Checkout, ist, via
 from .test_triage_state import worst_case
 
+pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
+
 BOT = "shipmill-app[bot]"
 NOW = dt.datetime(2026, 11, 26, 12, tzinfo=dt.UTC)
 FRESH = "2026-11-25T10:00:00Z"  # a day before NOW: no tree is idle unless a test says so

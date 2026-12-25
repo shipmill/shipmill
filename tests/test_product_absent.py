@@ -29,6 +29,8 @@ from .test_app_token import FAKE_GH, FAKE_PYTHON, GET, MintApi, executable
 from .test_triage_state import comment, open_issue
 from .test_triage_upstream import run_triage
 
+pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
+
 ROOT = Path(__file__).resolve().parents[1]
 WATCH = ROOT / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
 TRIAGE = ROOT / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"

@@ -16,6 +16,8 @@ from .test_spec_unsplit import native, origin, tier_6
 from .test_triage_human import handoff, person, run_script
 from .test_triage_state import MAINTAINER, comment, first_page, forward, open_issue, ref_node
 
+pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
+
 WATCH = Path(__file__).resolve().parents[1] / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
 IMPLEMENT = {**comment(verdicts.verdict("implement")), **MAINTAINER}
 BLOCKER = {"kind": "blocker", "on": "o/r#9", "state": "open", "until": None, "vetoed": None, "pr": "#20"}

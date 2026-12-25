@@ -26,6 +26,7 @@ from . import test_s158_triage_context as context
 from . import test_s158_triage_facts as gate
 from . import test_s158_triage_holds as holds
 from . import test_s158_triage_person as person
+from .conftest import inited_checkout
 from .in_process import GhFailed, gh_answering, triage_run
 from .test_s158_triage_facts import BOT, REPO, T0, author, issue, round_trip, said
 from .test_triage_state import backward, first_page, tag
@@ -212,6 +213,7 @@ def run_read(tmp_path: Path, group: Group) -> dict[int, dict[str, Any]]:
         return json.dumps({"data": data})
 
     # a checkout without docs/product.md: spec 111's reads stay off
+    inited_checkout(tmp_path)
     proc = triage_run(tmp_path, gh_answering(answer), "o/r", "--json", "--no-cache", "--bot-login", BOT, *group.flags)
     assert proc.returncode in (0, 1), proc.stderr
     rows = [json.loads(line) for line in proc.stdout.splitlines()]

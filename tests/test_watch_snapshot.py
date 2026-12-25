@@ -25,6 +25,8 @@ from shipmill.start import Hold, HoldState, Kind, Start
 from . import watch_out
 from .test_watch_tiers import BOT, QUESTION, checkout, known, pr, tier
 
+pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
+
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "skills"
 WATCH = SCRIPTS / "github-ship-watch" / "scripts" / "watch_state.py"

@@ -17,6 +17,8 @@ from . import configs, questions, threads, watch_out
 from .test_triage_human import run_script
 from .test_triage_state import first_page, open_issue
 
+pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
+
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
 BODY = configs.direction("Write the product's direction ...\n")

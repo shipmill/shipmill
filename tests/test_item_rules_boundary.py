@@ -19,6 +19,8 @@ from shipmill.commands import Found, entry
 from shipmill.state import triage
 from shipmill.views import View
 
+pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
+
 LOADED = """
 import json, sys
 import shipmill.item_rules

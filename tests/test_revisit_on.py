@@ -14,6 +14,8 @@ from shipmill.state import triage as triage_state
 from . import tag_reads, verdicts
 from .in_process import gh_answering, triage_run
 
+pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
+
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
 REPO = ("o", "r")
 POSTPONE = verdicts.postponed(", no goal it serves yet.", "src/a/**")

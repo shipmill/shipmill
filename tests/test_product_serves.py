@@ -10,6 +10,7 @@ import pytest
 from shipmill.errors import ReleaseError
 from shipmill.product import DIRECTION, Serves, check, read
 
+from .conftest import inited_checkout
 from .moved_commands import product as product_command
 from .test_direction_edit import repo
 
@@ -51,6 +52,8 @@ PLAIN = SERVED.replace("  serves: G-2, G-4\n", "").replace("  serves: G-1\n", ""
 
 def write(root: Path, text: str, config: str | None = COMPONENT, path: PurePath = DIRECTION) -> Path:
     target = root / path
+    if not (root / ".git").exists():  # the command reads its checkout's settings (#3489)
+        inited_checkout(root)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(text, encoding="utf-8")
     if config is not None:

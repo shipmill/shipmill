@@ -20,6 +20,8 @@ from . import threads, watch_out
 from .in_process import GhFailed, gh_answering, triage_run
 from .test_triage_state import FakeGitHub, backward, first_page, forward, open_issue
 
+pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
+
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
 REPO = ("o", "r")
 BOT = "shipmill-gate[bot]"

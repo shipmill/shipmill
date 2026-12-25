@@ -21,6 +21,8 @@ from .in_process import gh_answering, triage_run
 from .moved_commands import help_of
 from .test_triage_state import first_page, open_issue
 
+pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
+
 REPO = ("o", "r")
 
 

@@ -19,6 +19,8 @@ from .test_parked_due import ago, triaged
 from .test_triage_state import run_script
 from .test_watch_gate_idle import NOW, ROOT, ws
 
+pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
+
 __all__ = ["ws"]  # the fixture, imported for the tests below
 
 UTC = dt.UTC

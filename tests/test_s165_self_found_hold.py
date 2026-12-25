@@ -30,6 +30,8 @@ from .test_start import blocked_row, held_clauses, walked
 from .test_triage_patch import gh_answer
 from .test_triage_state import forward
 
+pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
+
 SINCE = dt.date(2026, 12, 12)
 NOW = T0 + dt.timedelta(hours=6)
 RETRY = dt.timedelta(hours=4)

@@ -7,10 +7,14 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from . import verdicts
 from .test_opportunity_closed import request, run, said
 from .test_triage_patch import Forge, backlog, comment, same_as_full
 from .test_triage_patch import issue as patch_issue
+
+pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
 
 CONDITION = "a team that plans with OpenSpec asks"
 PROPOSED = verdicts.verdict("opportunity", ". 3 requests ask for this outcome; it waits for the maintainer's call.")

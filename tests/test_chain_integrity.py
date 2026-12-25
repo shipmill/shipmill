@@ -16,6 +16,8 @@ from .test_chains import Forge, link
 from .test_triage_human import run_script
 from .test_triage_state import first_page, forward, open_issue
 
+pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
+
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
 REPO = ("acme", "home")
 TRIAGED = {

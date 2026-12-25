@@ -11,7 +11,10 @@ import pytest
 from shipmill.state import triage as triage_state
 
 from . import tag_reads, verdicts
+from .conftest import inited_checkout
 from .in_process import gh_answering, triage_run
+
+pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
 REPO = ("o", "r")
@@ -195,6 +198,7 @@ def run_script(tmp_path: Path, cwd: Path, at: str) -> tuple[list[dict[str, Any]]
 
 def test_s111_3_the_script_runs_the_query_once_in_a_checkout_with_the_direction(tmp_path: Path) -> None:
     checkout = tmp_path / "checkout"
+    inited_checkout(checkout)
     (checkout / "docs").mkdir(parents=True)
     (checkout / "docs" / "product.md").write_text("# Product\n", encoding="utf-8")
     # postponed before v1.3.0: a line of direction paths alone starts no compare
@@ -206,7 +210,7 @@ def test_s111_3_the_script_runs_the_query_once_in_a_checkout_with_the_direction(
 
 def test_s111_3_the_script_runs_no_query_without_docs_product_md(tmp_path: Path) -> None:
     bare = tmp_path / "bare"
-    bare.mkdir()
+    inited_checkout(bare)
     rows, calls = run_script(tmp_path, bare, "2026-09-10T10:00:00Z")
     # as before spec 111: the tags read the line, and the compare lists docs/product.md
     assert [(r["state"], r["note"]) for r in rows] == [("REVISIT", "postponed before v1.3.0; docs/product.md changed")]

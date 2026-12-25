@@ -21,6 +21,8 @@ from shipmill.scripts import pr_gate
 
 from . import fleet_out, source_tree
 
+pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
+
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
 SRC = ROOT / "src" / "shipmill"
@@ -158,7 +160,8 @@ def test_s169_23_a_child_of_a_moved_command_runs_it_and_its_failure_is_read_from
     assert shown.stdout.startswith("usage: shipmill script metrics ")
     refused = subprocess.run([*child(SCRIPT, "trends"), "o/r"], capture_output=True, text=True, cwd=tmp_path)
     assert (refused.returncode, refused.stderr) == (2, "")
-    assert child_failure(refused).startswith("no .github/shipmill.toml; add a [trends] section")
+    why = child_failure(refused)
+    assert why.startswith("no ") and ".github/shipmill.toml; add a [trends] section" in why
 
 
 @pytest.mark.parametrize(

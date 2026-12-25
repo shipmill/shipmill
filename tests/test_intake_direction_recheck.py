@@ -15,10 +15,13 @@ from shipmill.domain.items import intake_rows
 from shipmill.state import intake as intake_module
 
 from . import items, questions, verdicts
+from .conftest import inited_checkout
 from .intake_out import intake_run, intake_text
 from .test_direction_ids_revisit import GOALS, NON_GOALS
 from .test_direction_ids_revisit import run_script as run_triage
 from .test_intake_state import Fake, decline, issue, read, said
+
+pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
 
 BOT = "shipmill-app[bot]"
 CLOSED = "2026-11-20T10:00:00Z"
@@ -306,6 +309,7 @@ BEFORE = (
 
 def run_intake(tmp_path: Path, steered: bool, *flags: str) -> tuple[subprocess.CompletedProcess[str], list[str]]:
     checkout = tmp_path / "checkout"
+    inited_checkout(checkout)
     (checkout / "docs").mkdir(parents=True)
     if steered:
         (checkout / "docs" / "product.md").write_text(DIRECTION, encoding="utf-8")
@@ -357,7 +361,7 @@ def test_s111_11_without_docs_product_md_intake_reads_no_direction_and_prints_as
 
 def test_s111_11_without_docs_product_md_triage_reads_no_direction_and_prints_as_before(tmp_path: Path) -> None:
     bare = tmp_path / "bare"
-    bare.mkdir()
+    inited_checkout(bare)
     proc, calls = run_triage(tmp_path, bare)
     assert proc.returncode == 1, proc.stderr
     assert proc.stdout == (

@@ -14,6 +14,7 @@ import pytest
 from shipmill.state import intake as intake_module
 
 from . import releases, threads, verdicts
+from .conftest import inited_checkout
 from .intake_out import intake_run, intake_text
 from .test_intake_state import issue, opportunity, said
 
@@ -114,7 +115,7 @@ class Checkout:
 
     def __init__(self, root: Path, config: str | None, uvx: dict[str, Any] | None = None) -> None:
         self.dir = root / "checkout"
-        (self.dir / ".git").mkdir(parents=True)
+        inited_checkout(self.dir)
         if config is not None:
             (self.dir / ".github").mkdir()
             whole = config.replace("[agents]\n", '[agents]\nprompt = "/t"\n')  # what the strict read requires

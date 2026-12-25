@@ -13,6 +13,8 @@ from .conftest import POLICY, Repo
 from .moved_commands import command, refused_by, text
 from .test_decide_cli import commit, zone_levels
 
+pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
+
 WHERE = "shipmill.toml [decisions]"
 LEVELS = "['act', 'notify', 'ask', 'never']"
 TAKES = "only direction, security, and protected are detected by path"

@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 
+from .conftest import inited_checkout
 from .intake_out import intake_run, intake_text
 from .test_intake_plans import plan
 from .test_intake_projects import head
@@ -108,6 +109,7 @@ def run_intake(
     text: str | None = None,
 ) -> tuple[subprocess.CompletedProcess[str], list[list[Any]]]:
     checkout = tmp_path / "checkout"
+    inited_checkout(checkout)
     (checkout / "docs").mkdir(parents=True)
     (checkout / "docs" / "product.md").write_text(text or direction(*goals), encoding="utf-8")
     fakes = tmp_path / "bin"

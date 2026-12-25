@@ -17,6 +17,8 @@ import pytest
 from . import chains_out, threads, verdicts
 from .in_process import GhFailed, gh_answering, triage_run
 
+pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
+
 ROOT = Path(__file__).resolve().parents[1]
 SKILL = ROOT / "skills" / "github-issue-triage"
 SCRIPTS = SKILL / "scripts"

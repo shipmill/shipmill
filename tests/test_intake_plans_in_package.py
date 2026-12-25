@@ -18,11 +18,14 @@ from shipmill import answer, cli
 from shipmill.domain.items import goal_plan, plan_rows
 from shipmill.state import intake as intake_package
 
+from .conftest import inited_checkout
 from .intake_out import intake_run
 from .test_intake_plans import plan
 from .test_intake_projects import head
 from .test_intake_reads_parallel import BOT, FAKE_GH, FLAGS, SERIAL_JSON, direction
 from .test_intake_state import issue, opportunity
+
+pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "skills" / "product-intake" / "scripts"
@@ -61,6 +64,7 @@ def fakes(tmp_path: Path) -> tuple[Path, Path, dict[str, str]]:
     """A checkout, and a gh that answers as test_intake_reads_parallel's does and records
     the folder and the parent process it ran in, found only on the environment's PATH"""
     checkout = tmp_path / "checkout"
+    inited_checkout(checkout)
     (checkout / "docs").mkdir(parents=True)
     (checkout / "docs" / "product.md").write_text(direction("G-1"), encoding="utf-8")
     folder = tmp_path / "bin"

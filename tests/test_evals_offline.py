@@ -20,7 +20,10 @@ import pytest
 
 from shipmill.commands import product_show
 
+from .conftest import inited_checkout
 from .moved_commands import answer, asked, command, text
+
+pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
 
 ROOT = Path(__file__).resolve().parents[1]
 CASES = ROOT / "evals" / "cases.toml"
@@ -474,6 +477,7 @@ def test_941_the_case_recordings_match_the_real_cli_at_the_case_commit(
     docs/product.md of the case's commit, in each form intake runs, and nothing else"""
     case = next(c for c in tomllib.loads(CASES.read_text(encoding="utf-8"))["case"] if c["path"] == INTAKE_CASE)
     direction = tmp_path / "direction" / "docs" / "product.md"
+    inited_checkout(tmp_path / "direction")
     direction.parent.mkdir(parents=True)
     direction.write_text(git(ROOT, "show", f"{case['commit']}:docs/product.md") + "\n", encoding="utf-8")
     ws = workspace(tmp_path)
@@ -516,6 +520,7 @@ def test_449_each_case_records_the_direction_at_its_commit(
     real CLI prints on the docs/product.md of the case's commit, in each form its skill runs"""
     case = next(c for c in tomllib.loads(CASES.read_text(encoding="utf-8"))["case"] if c["path"] == case_path)
     direction = tmp_path / "direction" / "docs" / "product.md"
+    inited_checkout(tmp_path / "direction")
     direction.parent.mkdir(parents=True)
     direction.write_text(git(ROOT, "show", f"{case['commit']}:docs/product.md") + "\n", encoding="utf-8")
     ws = workspace(tmp_path)

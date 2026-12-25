@@ -19,6 +19,7 @@ from shipmill.launchd import label
 from shipmill.ops.item_answer import Limits
 from shipmill.policy import Invalid
 from shipmill.policy.triage_settings import TriageSettings
+from shipmill.store import checkout as checkout_store
 from shipmill.store.gates import app_login
 
 from .test_s158_item_cache import Forge
@@ -150,11 +151,12 @@ def test_a_home_repo_routes_its_own_upstream_reports() -> None:
     assert TriageSettings().home_of(REPO) is None
 
 
-def test_a_checkout_that_cant_be_read_is_refused(tmp_path: Path) -> None:
+def test_a_checkout_that_cant_be_read_is_refused(tmp_path_factory: pytest.TempPathFactory) -> None:
+    bare = tmp_path_factory.mktemp("bare")
     with pytest.raises(ShipmillError, match="is not a folder"):
-        items_show.checkout_top(tmp_path / "none")
-    with pytest.raises(ShipmillError, match="git can't read"):
-        items_show.checkout_top(tmp_path)
+        checkout_store.top(bare / "none")
+    with pytest.raises(ShipmillError, match="is not a git checkout"):
+        checkout_store.top(bare)
 
 
 def test_an_old_reads_own_exit_is_a_refusal() -> None:

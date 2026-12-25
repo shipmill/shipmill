@@ -10,6 +10,8 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
+import pytest
+
 from shipmill import thread_marks
 from shipmill.agent_marker import marked
 
@@ -39,6 +41,8 @@ from .test_triage_human import by, node, run_script, said
 from .test_triage_patch import Forge, by_app, issue, rows, stamp
 from .test_triage_state import first_page
 from .test_triage_state_projects import part_of, started_pair
+
+pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
 
 __all__ = ["ts"]  # the module fixture
 

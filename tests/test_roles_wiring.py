@@ -43,6 +43,8 @@ from .test_status_picture import URL, facts, lines
 from .test_triage_human import handoff, person, run_script
 from .test_triage_state import first_page
 
+pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
+
 WATCH = skills_dir() / "github-ship-watch" / "scripts" / "watch_state.py"
 TRIAGE = skills_dir() / "github-issue-triage" / "scripts" / "triage_state.py"
 HOST = "amy"

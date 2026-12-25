@@ -6,8 +6,12 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
+import pytest
+
 from . import items, threads, verdicts
 from .test_triage_state import BOT, MAINTAINER, REPO, depends_read, forward, open_issue, run_script, ts
+
+pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
 
 __all__ = ["ts"]  # the module fixture
 

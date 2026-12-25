@@ -16,6 +16,8 @@ from tests.test_status_picture import facts
 from tests.test_triage_human import handoff, person, run_script
 from tests.test_triage_state import first_page
 
+pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
+
 ROLES = ("--role", "maintainer=Maria", "--role", "legal=@acme/legal")
 
 

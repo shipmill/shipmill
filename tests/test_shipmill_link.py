@@ -31,6 +31,8 @@ from .test_status_comment_readers import ws as ws  # noqa: F401  (the fixture)
 from .test_status_picture import REPO
 from .test_triage_state import backward, first_page
 
+pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
+
 ROOT = Path(__file__).resolve().parents[1]
 
 

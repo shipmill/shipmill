@@ -21,6 +21,8 @@ from .test_status_picture import URL, facts, lines
 from .test_triage_human import BOT, node, person, run_script, said
 from .test_triage_state import first_page, forward, open_issue
 
+pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
+
 ROOT = Path(__file__).resolve().parents[1]
 TRIAGE = ROOT / "skills" / "github-issue-triage"
 WATCH = ROOT / "skills" / "github-ship-watch"

@@ -19,6 +19,8 @@ from shipmill.state import triage as triage_state
 from . import items, tag_reads, threads, verdicts
 from .gh_fakes import ARGS
 
+pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
+
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
 REPO = ("o", "r")
 

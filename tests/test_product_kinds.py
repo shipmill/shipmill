@@ -23,6 +23,7 @@ from shipmill.product import (
     read_home,
 )
 
+from .conftest import inited_checkout
 from .moved_commands import asked
 from .moved_commands import product as product_command
 
@@ -45,6 +46,8 @@ def direction(goals: str) -> str:
 
 def write(root: Path, text: str) -> Path:
     target = root / DIRECTION
+    if not (root / ".git").exists():  # the command reads its checkout's settings (#3489)
+        inited_checkout(root)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(text, encoding="utf-8")
     return root
