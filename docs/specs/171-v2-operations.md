@@ -255,7 +255,7 @@ answer is compared field by field, with section 5's changes named.
 | `link` and `unlink --json` | `{"ok", "link"}`, or `{"ok", "code", "message"}` | the same two shapes as every operation |
 | `script pr-gate` | lines; `--json` gives `operation`, `exit` and `prs` | JSON off a terminal: `ok`, `command`, `exit` and `prs`, each pull request as before, its `lines` too. The exit codes stay: 0, 1, and 3 to 10 for a verdict, 2 for a refusal |
 | An unexpected error | a traceback, or `gh`'s code | `INTERNAL`, exit 1 |
-| An unknown key in `.github/shipmill.toml` | ignored | an operation that reads a setting refuses, naming the key. The writer reads `[agents]` alone, so `shipmill gh` and `pr open` still work in that repo, and the fix can be sent (choice 4) |
+| An unknown key in `.github/shipmill.toml` | ignored | an operation that reads a setting refuses, naming the key. The writer reads `[agents]` alone, so `shipmill gh` and `pr open` still work in that repo, and the fix can be sent (choice 4). The merge gate's read of the default branch is left out: it refuses only a malformed field it uses, since refusing an unknown key would hold every pull request, the one that removes the key included |
 | Anything else typed as `shipmill gh ...` | `gh`'s stdout, a refusal on stderr, and `gh`'s exit code or 2 | the same, though an operation runs behind it: a create still prints the new item's URL, never a JSON object |
 | `claim --list --json`, `readings show --json`, `script chains show --json` | a bare array; `{"item", "texts"}`; `{"rows"}` | one object with `ok` and `command`: the claims under `claims`, the others under the names they have |
 | `marker render` | the pair alone, to paste into a body | the same on a terminal and off one: its view is bare |
