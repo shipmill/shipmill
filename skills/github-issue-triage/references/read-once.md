@@ -16,7 +16,7 @@ A text is owed again when it is edited, since its reading is bound to the text's
 
 ## The step
 
-Run each `shipmill` command below as `uvx shipmill==0.410.0 <command>`, the release this plugin pins (spec 031).
+Run each `shipmill` command below as `uvx shipmill==0.411.0 <command>`, the release this plugin pins (spec 031).
 
 1. Run `shipmill readings show <n>` (one JSON object where stdout is no terminal, `--text` for lines). It gives each owed text, `@<login>'s comment <id> of <date>` or `body`, with its reading's keys or `unread`
 2. Read each `unread` text once, in full, as it stands now

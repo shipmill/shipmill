@@ -7,6 +7,33 @@ bot.
 
 ## [Unreleased]
 
+## [0.411.0] - 2026-12-25
+
+### Changed
+
+- The merge gate, `shipmill triage verdict` and `shipmill pr open` read plans, allowed files and closing keywords by the same modules (#3515)
+- `shipmill triage verdict` refuses, with `FILES_UNREADABLE`, a `--files` path that names a folder of the default branch without its slash (#3335, #3203)
+- A file outside the issue's allowed files stays held, and the merge gate now gives the `shipmill decision ask` command that asks the maintainer about the files (#3317)
+- The merge gate refuses a pull request that adds a spec and would close an open issue other than the one the spec was written for; the refusal gives the closing words, where they stand and what to write instead (#3318)
+- The merge gate holds a pull request whose issue's question has only a relay its marker refuses: that relay is no answer, as every other reader reads it (D-228, #3516)
+- `decision note`, `decision veto`, `goal-plan answer`, `project add`, `focus`, `unfocus`, `continue`, `hold`, `resume` and `stop`, and `opportunity accept` and `decline` print one flat JSON object unless stdout is a terminal or the run is told to print text: `ok`, `command`, `item`, `comment`, `dry_run`, `label_removed`, `already` and `lines`, where `--json` gave `operation` and `result`. A refusal is the object every moved command prints, names every broken rule and exits 2 (S-171-26, #3524)
+- The same commands read the maintainers, and `opportunity accept` the goals, from `origin/HEAD` and not the working tree. They refuse a config with a key shipmill doesn't declare or no longer reads, naming the key and the edit (S-171-48, #3524)
+- A move that fails after its relay exits 2, where it gave `gh`'s own exit code (#3524)
+- `decision answer` finds an open question by the rule every reader uses. It takes the maintainer's answer where an earlier relay names no maintainer or another question, which it refused with `NO_OPEN_QUESTION`. A question that asks again at the same head what the maintainer answered with the recommended option is settled, and the same question at another head takes a new answer. The moves an open question holds go by the same rule (S-171-26, #3524)
+- `shipmill review record` runs from the v2 core and prints one JSON object off a terminal or with `--json`: `ok`, `command`, `item`, `head`, `verdict`, `review` and `already`. On a terminal or with `--text` it prints the line it printed before. The review it posts is the same byte for byte. A refusal names every broken argument at once, and a checkout with no App is refused with `APP_ALONE`. Run again after GitHub's answer was lost, it finds the review it posted and posts no second one (#3527)
+- What `shipmill pool review` finds is computed in the domain from what was read, with the same proposals, seeds and record as before; a reference or goal id of more than 18 digits names no item or goal there, as everywhere else (#3531)
+
+### Fixed
+
+- The merge gate's line for a held file says when an allowed path is a folder named without its slash, and how to write it (#2829, #3335)
+- The design gate lists `docs/decisions.md` in the verdict's `Files:` when the answer will be recorded there, so the pull request that records it isn't held (#2902)
+- The merge gate no longer prints an ask the maintainer answered at a head that conflicts with its base, and an answer that approved a spec counts at a later head with the same spec though the ask also says the spec's work is, or isn't, accepted (#3152)
+- `shipmill script specs same-approval` and the merge gate leave out a spec's Issues and Verification sections, which are filled in after the approval, so a stacked spec isn't asked again when its base lands them; a heading or a criterion's line added there still asks, and so do an empty section added and a section moved, which read as format (#2967)
+- A decision a spec's pull request claimed reads as the same one once main lands it under another number with the same title and fields, so the spec isn't asked again (#3143)
+- A `project` or `opportunity` move, or a `goal-plan answer`, that stopped after its relay is finished by the same command again: it makes the label or the close that is left and posts no second relay. The failure lists what was written in `written` (S-171-3, #3524)
+- The same `goal-plan answer`, `decision veto` or move given twice posts one relay: the second says `already posted` and exits 0. A plan answer is posted even when a decision note says the same, since a note moves no plan (#3226)
+- A refusal names the rule in force: `NO_DECIDED_COMMENT`, `NOT_READ_BACK`, `RELAY_UNCOUNTED` and `FORK_FIRST` named D-93, D-103 and D-218, which later decisions replaced (#3242)
+
 ## [0.410.0] - 2026-12-25
 
 ### Fixed
@@ -5967,7 +5994,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.410.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.411.0...HEAD
+[0.411.0]: https://github.com/shipmill/shipmill/compare/v0.410.0...v0.411.0
 [0.410.0]: https://github.com/shipmill/shipmill/compare/v0.409.0...v0.410.0
 [0.409.0]: https://github.com/shipmill/shipmill/compare/v0.408.0...v0.409.0
 [0.408.0]: https://github.com/shipmill/shipmill/compare/v0.407.0...v0.408.0

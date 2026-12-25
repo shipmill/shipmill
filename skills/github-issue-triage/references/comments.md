@@ -315,7 +315,7 @@ Put the same line on the held PR.
 **Name the item it waits on for the gate** (specs 089, 147). When a session leaves an issue or a pull request it was handed unchanged because it waits on another item (an answer on another issue, a pull request to land, an upstream report), it records the wait with `shipmill wait`, one call that links the two and posts the hold:
 
 ```bash
-uvx shipmill==0.410.0 wait <N> --on <owner/repo#M> --why "<what it waits for there>"
+uvx shipmill==0.411.0 wait <N> --on <owner/repo#M> --why "<what it waits for there>"
 ```
 
 It writes this comment, opening with the `waits-on item=<owner/repo#M>` pair (`#M` for an item of the same repo), the reason under it, through `shipmill gh` as the App, since the gate reads only its `--bot-login`'s pair. With `--turn` the pair carries `turn=yes`, its visible line "Waits its turn on #M.", and holds nothing (D9):
