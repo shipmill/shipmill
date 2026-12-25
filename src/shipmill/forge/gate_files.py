@@ -3,9 +3,9 @@ kept in the pull request's own read (`data`), so each judgment reads it once: `s
 old paths of its renames, and `patch_of`"""
 
 import json
-import sys
 from typing import Any
 
+from shipmill.domain.gate.merge_verdict import GateError
 from shipmill.domain.gate.spec_text import SPEC_PATH
 from shipmill.forge.gate_gh import api, gh
 
@@ -33,8 +33,8 @@ def files_api(data: dict[str, Any], number: int, repo: str | None) -> dict[str, 
         str(e["filename"]): str(e["patch"]) if "patch" in e else "" if e.get("changes") == 0 else None for e in entries
     }
     if len(statuses) < changed:
-        sys.exit(
-            f"pr_gate: #{number} changes {changed} files but GitHub lists {len(statuses)} (its files API stops at "
+        raise GateError(
+            f"#{number} changes {changed} files but GitHub lists {len(statuses)} (its files API stops at "
             "3000); the gate judges no partial list: review and land it by hand"
         )
     return statuses

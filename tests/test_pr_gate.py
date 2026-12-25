@@ -1649,12 +1649,17 @@ def test_630_a_pr_gh_pr_view_lists_whole_reads_no_more(tmp_path: Path, directed:
 
 
 def test_630_a_list_short_of_changed_files_stops_the_gate(tmp_path: Path, directed: Path) -> None:
-    """GitHub's files API lists at most 3000 files: the gate judges no partial list"""
+    """GitHub's files API lists at most 3000 files: the gate judges no partial list, a refusal (S-154-9)"""
     files = tuple(f"src/m{i}.py" for i in range(3001))
     proc = run_gate(tmp_path, directed, {7: pr(files=files, listed=3000)}, "--bot-login", BOT)
-    assert proc.returncode == 1
+    assert proc.returncode == 2
     assert proc.stderr.startswith("pr_gate: #7 changes 3001 files but GitHub lists 3000"), proc.stderr
     assert proc.stdout == ""
+    coded = run_gate(tmp_path, directed, {7: pr(files=files, listed=3000)}, "--bot-login", BOT, "--json")
+    found = json.loads(coded.stdout)
+    assert (coded.returncode, coded.stderr, found["ok"]) == (2, "", False)
+    [refusal] = found["refusals"]
+    assert refusal["code"] == "FAILED" and refusal["message"].startswith("#7 changes 3001 files but GitHub lists 3000")
 
 
 def test_630_a_renamed_file_is_judged_by_its_new_path_as_gh_pr_view_names_it(tmp_path: Path, directed: Path) -> None:

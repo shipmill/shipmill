@@ -9,7 +9,7 @@ Moved in spec 171's slice 8 (S-171-18 to S-171-20) to `commands/script_pr__gate.
 
 Off a terminal it prints one JSON object: `ok`, `command`, `exit` and the `prs` that `--json` gave. On one, or with
 `--text`, it prints the lines it printed. A verdict keeps its exit code, 0, 1 and 3 to 10. Two cases changed: a `gh`
-failure is a refusal and exits 2, where it exited 1 like a FAILED verdict; and a refusal is the object every
+failure, or a pull request of more files than GitHub lists, is a refusal and exits 2, where it exited 1 like a FAILED verdict; and a refusal is the object every
 moved command prints, `ok` false with `refusals`, and no `exit` or `prs`. `ok` is true whenever the gate judged,
 whatever the verdict
 
