@@ -270,7 +270,10 @@ def test_s048_9_an_error_with_a_fix_records_it(checkout: Git) -> None:
     record.write_text("[]\n", encoding="utf-8")
     with pytest.raises(ReleaseError, match="gate.json is malformed"):
         tick(checkout)
-    assert (written(checkout)["action"], written(checkout)["fix"]) == (ERROR, f"rm {record}")
+    assert (written(checkout)["action"], written(checkout)["fix"]) == (
+        ERROR,
+        f"check that no session {record} names still runs, then mv {record} {record}.malformed",
+    )
 
 
 def test_s048_9_a_dry_run_that_errors_writes_no_tick_json(checkout: Git) -> None:
