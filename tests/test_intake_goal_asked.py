@@ -2,6 +2,8 @@
 as no action until the question is answered and the answer names no goal still open"""
 
 import datetime as dt
+import re
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -104,6 +106,14 @@ def test_3170_an_answer_beside_the_label_left_on_is_an_answer() -> None:
 
 def test_3170_an_answer_naming_the_goal_still_places_it() -> None:
     assert reading(asked(), on(30, relay(option=1))) == ("ACCEPTED_INTO", "G-1")
+
+
+def test_3170_the_skill_asks_with_every_flag_decision_ask_needs() -> None:
+    """`shipmill decision ask` refuses an empty --question (BAD_ARGUMENTS), so the skill's line names it"""
+    skill = (Path(__file__).resolve().parents[1] / "skills" / "product-intake" / "SKILL.md").read_text("utf-8")
+    (row,) = [line for line in skill.splitlines() if line.startswith("| NEEDS_GOAL |")]
+    (command,) = re.findall(r"`(shipmill decision ask [^`]*)`", row)
+    assert all(flag in command.split() for flag in ("--to", "--zone", "--question"))
 
 
 def test_3170_the_watch_lists_an_asked_opportunity_as_no_action() -> None:
