@@ -4,7 +4,7 @@ reads back through today's readers (a remark's opening marker, `thread_marks`, `
 
 import datetime as dt
 
-from shipmill import app_gh, command_marks, thread_marks
+from shipmill import command_marks, thread_marks
 from shipmill.agent_marker import carries
 from shipmill.command_marks import RevertMark
 from shipmill.model import ItemRef
@@ -22,7 +22,7 @@ def mark(body: str) -> str | None:
 def test_the_status_fixture_is_the_status_comment_shipmill_writes() -> None:
     body = threads.status("Rebased on main.", "2026-12-01 10:00")
     assert body.splitlines()[2] == "Updated 2026-12-01 10:00 UTC" and carries(body)
-    assert app_gh.is_status(body) and app_gh.own_status([(9, BOT, body)], BOT) == 9
+    assert command_marks.is_status(body)
     assert mark(body) == command_marks.STATUS
 
 

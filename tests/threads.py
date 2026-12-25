@@ -1,7 +1,7 @@
 """The thread kinds' comments as shipmill writes them, for tests (spec 160 part 3d): status,
 handoff, verified, still-waits, close-confirmed, check (failed, waiting, after), veto-handled,
 waits-on and reverted. A text a command composes comes from that command's composer
-(`app_gh.status_body` for `shipmill progress` and `--status`, `wait.body` for `shipmill wait`,
+(`status_comment.status_text` for `shipmill progress` and `--status`, `wait.body` for `shipmill wait`,
 `command_marks.reverted_pair` for `shipmill revert open`); every other text follows the skills' templates
 (comments.md, needs-decision.md), which a session posts through `shipmill gh`, opening with the
 pair `shipmill marker render` prints (`thread_marks`), the text under it.
@@ -16,9 +16,10 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from shipmill import app_gh, command_marks, item_marks, readings, thread_marks, wait
+from shipmill import command_marks, item_marks, readings, thread_marks, wait
 from shipmill.agent_marker import PAIR, carries, marked
 from shipmill.command_marks import RevertMark
+from shipmill.domain.items.status_comment import status_text
 from shipmill.model import (
     READ_KIND,
     READ_VERSION,
@@ -53,9 +54,9 @@ def _signed(body: str, signed: bool) -> str:
 
 def status(text: str, when: str = WHEN) -> str:
     """The status comment as `shipmill progress` and `shipmill gh ... --status` write it
-    (`app_gh.status_body`): the status marker, `Updated <when> UTC`, a blank line, the text, marked"""
+    (`status_comment.status_text`): the status marker, `Updated <when> UTC`, a blank line, the text, marked"""
     now = dt.datetime.strptime(when, "%Y-%m-%d %H:%M").replace(tzinfo=dt.UTC)
-    return app_gh.status_body(text, now)
+    return marked(status_text(text, now))
 
 
 def quote(*lines: str) -> str:

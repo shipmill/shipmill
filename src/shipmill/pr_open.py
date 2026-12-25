@@ -18,7 +18,6 @@ from typing import Protocol
 
 from shipmill import cli_command, item_marks, marker_text
 from shipmill.agent_marker import BODY_LIMIT, marked
-from shipmill.app_gh import bare_mention
 from shipmill.asking import path_problem
 from shipmill.domain.grammar import SESSION_ID
 from shipmill.domain.items.origin import (
@@ -32,6 +31,7 @@ from shipmill.domain.items.origin import (
     carries_origin,
     with_origin,
 )
+from shipmill.domain.marks.mention import bare_mention
 from shipmill.errors import ReleaseError
 from shipmill.operations import Code, Done, Refusal, collect
 from shipmill.pr_plan import _gate as _pr_gate

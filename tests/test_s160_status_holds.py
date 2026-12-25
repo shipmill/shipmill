@@ -12,17 +12,16 @@ from typing import Any
 
 import pytest
 
-from shipmill import app_gh, command_marks, item_rules, marker_text, model, walk
+from shipmill import command_marks, item_rules, marker_text, model, walk
 from shipmill.agent_marker import marked
 from shipmill.app_gh import (
     NO_PAIRS,
-    STATUS_PAIRS,
+    ComposedPairs,
     body_edit,
     hold_edit_by_operation,
     hold_malformed_markers,
     hold_wait_by_operation,
     hold_writer_by_operation,
-    own_status,
 )
 from shipmill.cli import REVERT_PAIRS, WAIT_PAIRS
 from shipmill.command_marks import RevertMark, Said, WaitMark
@@ -81,7 +80,7 @@ def remark_holds(*comments: Mapping[str, Any]) -> list[tuple[ItemRef, ...]]:
 def test_s160_7_the_status_comment_opens_with_its_pair() -> None:
     body = threads.status("Green")
     assert body.splitlines()[:2] == ["Status.", "<!-- shipmill:status -->"]
-    assert command_marks.is_status(body) and app_gh.is_status(body)
+    assert command_marks.is_status(body) and command_marks.is_status(body)
     assert threads.kind(body) == command_marks.STATUS
 
 
@@ -127,12 +126,6 @@ def test_s160_7_a_legacy_spelling_is_unread(legacy: str) -> None:
     with pytest.raises(Refused) as raised:
         hold_malformed_markers(["issue", "comment", "41", "-R", REPO, "--body", body])
     assert code_of(raised) is Code.MARKER_MALFORMED
-
-
-def test_s1_a_legacy_status_comment_is_not_found_so_the_next_write_creates_one() -> None:
-    legacy = marked("<!-- shipmill:status -->\nUpdated 2026-11-24 10:15 UTC\n\nOld")
-    assert own_status([(3, BOT, legacy)], BOT) is None
-    assert own_status([(3, BOT, legacy), (4, BOT, threads.status("New"))], BOT) == 4
 
 
 def test_s160_7_walk_reads_the_newest_waits_on_pair_by_the_bot_a_turn_included() -> None:
@@ -225,7 +218,7 @@ def test_said_without_its_ids_reads_pairs_alone() -> None:
 # -- the guard (S-160-3, D2) ------------------------------------------------------------------------
 
 PAIRS = {
-    "status": (command_marks.STATUS_PAIR, STATUS_PAIRS),
+    "status": (command_marks.STATUS_PAIR, ComposedPairs.of("status")),
     "waits-on": (command_marks.wait_pair(WaitMark(ItemRef(REPO, 12)), REPO), WAIT_PAIRS),
     "reverted": (command_marks.reverted_pair(RevertMark(12, 20)), REVERT_PAIRS),
 }
@@ -273,13 +266,8 @@ def test_s160_3_the_status_patch_passes_every_guard() -> None:
     assert edit is not None
     hold_wait_by_operation(patch, False, edit)
     hold_malformed_markers(patch, edit)
-    hold_edit_by_operation(edit, old, composed=STATUS_PAIRS)
+    hold_edit_by_operation(edit, old, composed=ComposedPairs.of("status"))
     hold_edit_by_operation(edit, old)
-
-
-def test_s160_3_a_status_text_holding_a_status_pair_is_refused() -> None:
-    found = app_gh.status_refusals("shipmill progress 41", f"Now.\n{command_marks.STATUS_PAIR}")
-    assert [r.code for r in found] == [Code.MARKER_IN_TEXT]
 
 
 def test_s147_10_a_waits_on_line_anywhere_is_refused_but_on_waits_own_route() -> None:

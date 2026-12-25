@@ -14,6 +14,7 @@ from typing import Any
 
 from shipmill.ops.done import Done
 from shipmill.ops.effect import Recorded
+from shipmill.ops.progress import StatusRecorded
 from shipmill.ops.result import Failure, Result, Unfinished
 
 type Lines[T] = Callable[[T, tuple[str, ...]], list[str]]
@@ -183,4 +184,7 @@ def _recorded(answer: Recorded, asked: tuple[str, ...]) -> list[str]:
 RECORDED = View(Recorded, text=("item", "comment", "dry_run", "label_removed", "already", "lines"), exception=_recorded)
 """An operation whose text is one comment: the comment's URL, or on a dry run what it would write"""
 
-BASE: tuple[View[Any], ...] = (RESULT, FAILURE, UNFINISHED, DONE, RECORDED)
+STATUS_RECORDED = View(StatusRecorded, text=(*RECORDED.text, "created"), exception=_recorded)
+"""An item's status comment"""
+
+BASE: tuple[View[Any], ...] = (RESULT, FAILURE, UNFINISHED, DONE, RECORDED, STATUS_RECORDED)

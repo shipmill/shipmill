@@ -407,6 +407,7 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
             "shipmill.ops.effect",
             "shipmill.ops.relay",
             "shipmill.ops.decision_answer",
+            "shipmill.ops.progress",
             "shipmill.forge.writer",
         )
     ),
@@ -881,7 +882,7 @@ def beyond_results(root: Path, imp: Import) -> str | None:
         return "the module whole"
     beyond = [name for name in imp.names if not is_type_name(name)]
     if layer_of(imp.module) == "commands":
-        beyond = [name for name in beyond if name != "read"]
+        beyond = [name for name in beyond if name not in ("read", "live")]
     return ", ".join(beyond) or None
 
 

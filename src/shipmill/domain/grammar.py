@@ -52,6 +52,10 @@ LOGIN = re.compile(PERSON.pattern + r"(?:\[bot\])?")
 # characters, a legacy login's trailing or doubled '-' and a managed user's '_' included (#2926),
 # since LOGIN's loose class would take the punctuation after it (#2934)
 MENTIONED = r"[A-Za-z0-9][A-Za-z0-9_-]{0,38}"
+# A login mentioned bare: not inside a word, an email, a path, or a mention's own text, nor an App's
+BARE_MENTION = re.compile(rf"(?<![A-Za-z0-9_`@/.+-])@(?P<login>{MENTIONED})(?![A-Za-z0-9_-])(?!\[bot\])")
+CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)", re.DOTALL)
+HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 
 # The legacy relay's first line (needs-decision.md before spec 160), the login bare or in a code
 # span (D-61), its groups named `bare` and `span`: app_gh's write guard refuses a comment opening

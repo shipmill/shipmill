@@ -17,8 +17,9 @@ from enum import StrEnum
 from typing import Protocol
 
 from shipmill import agent_marker, cli_command, marker_text, model, question_family, verdicts
-from shipmill.app_gh import ADVISORY, bare_mention
+from shipmill.app_gh import ADVISORY
 from shipmill.decide import Level
+from shipmill.domain.marks.mention import bare_mention
 from shipmill.errors import ReleaseError
 from shipmill.label_registry import DECIDED, NEEDS_DECISION
 from shipmill.model import LOGIN, ItemRef, Kind

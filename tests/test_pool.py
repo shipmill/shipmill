@@ -21,10 +21,10 @@ import pytest
 
 from shipmill import item_list, link, model, pool, pool_marks, question_family
 from shipmill.agent_marker import marked
-from shipmill.app_gh import bare_mention
 from shipmill.autonomy import Autonomy, AutonomyPolicy
 from shipmill.cli import main
 from shipmill.decide import DecisionPolicy, Level, Zone
+from shipmill.domain.marks.mention import bare_mention
 from shipmill.errors import ReleaseError
 from shipmill.model import ItemRef, Kind
 from shipmill.operations import Refused

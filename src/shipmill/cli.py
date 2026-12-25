@@ -183,7 +183,6 @@ from shipmill import (
 from shipmill import claims as claims_mod
 from shipmill import pool as pool_mod
 from shipmill import pr_open as pr_open_mod
-from shipmill import progress as progress_mod
 from shipmill import readings as readings_mod
 from shipmill import verify as verifying
 from shipmill import wait as wait_mod
@@ -254,7 +253,6 @@ from shipmill.app_gh import (
     ISSUE_CREATE,
     NO_PAIRS,
     PR_CREATE,
-    STATUS_PAIRS,
     BodyRead,
     ComposedPairs,
     GhCapture,
@@ -265,7 +263,6 @@ from shipmill.app_gh import (
     Merge,
     MergeReader,
     MergeReads,
-    StatusWrite,
     body_edit,
     body_reader,
     bundled_repo_flag,
@@ -302,10 +299,6 @@ from shipmill.app_gh import (
     run_gh,
     run_routed,
     sent_texts,
-    status_args,
-    status_body,
-    status_comments,
-    status_login,
     status_write,
     stdin_bytes,
     tee_gh,
@@ -358,6 +351,7 @@ from shipmill.claude_token import (
     read_token,
 )
 from shipmill.commands import entry, items_show
+from shipmill.commands.frame import Desk
 from shipmill.config import CONFIG_PATH, Table, config_path
 from shipmill.config import read as read_config
 from shipmill.decision_label import hold_label
@@ -413,6 +407,7 @@ from shipmill.downstream import (
 )
 from shipmill.errors import ReleaseError
 from shipmill.forge.credit_reads import CreditReader, GitHubCredit
+from shipmill.forge.item_hub import ItemHub
 from shipmill.forge.vet import Vet
 from shipmill.forge.visibility import visibility_of
 from shipmill.forge.writer import (
@@ -428,6 +423,7 @@ from shipmill.forge.writer import (
     refuse_as_host,
 )
 from shipmill.forge.writer import Host as HostLogin
+from shipmill.forge.writer import Writer as ForgeWriter
 from shipmill.forge.writer import identity as chosen_identity
 from shipmill.gate import (
     NEEDS_SANDBOX,
@@ -436,6 +432,7 @@ from shipmill.gate import (
     Every,
     Sandboxer,
     StateRunner,
+    StatusWriter,
     Upgrader,
     check_checkout,
     failing,
@@ -547,6 +544,7 @@ from shipmill.operate import (
     summary,
 )
 from shipmill.operations import Refused
+from shipmill.ops import progress, reported
 from shipmill.ops.item_answer import Limits
 from shipmill.permission_notice import Seams, api_reads
 from shipmill.planner import Actor, Event, Hotfix, Planner, Proposal
@@ -1120,27 +1118,6 @@ def _parser() -> argparse.ArgumentParser:
             "lists, cached in app-token-read-<owner>.json, and refuses every command that writes (spec 065, D-84)"
         ),
     )
-
-    p = sub.add_parser(
-        "progress",
-        help="write an item's one status comment, creating it once and editing it after (specs 090, 147)",
-    )
-    p.add_argument("number", type=_item_number, help="the issue or pull request number")
-    p.add_argument("--body-file", metavar="FILE", help="the progress text, read from FILE")
-    p.add_argument("--text", help="the progress text")
-    p.add_argument("-R", dest="item_repo", metavar="OWNER/NAME", help="the item's repo (default: the checkout's)")
-    p.add_argument("--product", action="store_true", help=argparse.SUPPRESS)  # refused: BAD_ARGUMENTS
-    p.add_argument(
-        "--holds",
-        action="store_true",
-        help=(
-            "append what still holds the item, each open blocker and member with its state, holder and needs, "
-            "read live from GitHub at the write (spec 161 section 10)"
-        ),
-    )
-    p.add_argument("--dry-run", action="store_true", help="read the comments and print the body; write nothing")
-    p.add_argument("--json", action="store_true", help="print one JSON object: the result or its refusals")
-    p.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
 
     p = sub.add_parser(
         "wait",
@@ -1757,6 +1734,7 @@ def main(
     item_rules: items_show.RulesOf | None = None,
     item_graphql: Callable[[Path], item_list.GraphQL] | None = None,
     git_env: Mapping[str, str] | None = None,
+    gh_writer: Callable[..., ForgeWriter] = ForgeWriter,
 ) -> int:
     """execute stands in for the exec that replaces a gate tick with the plugin's version, and
     claude also for the plugin read and the uvx probe before it (D-164); github stands in for
@@ -1840,6 +1818,7 @@ def main(
             probe,
             tee,
             gh_runner or run_routed,  # S-166-28: a runner given alone runs a component's read too
+            gh_writer,
         )
         reach = AppReach(api or UrllibApi(), signer or Openssl(), web or UrllibWeb())
         return _gh(root, passed, reach, env, user_home, gh_runner or run_gh, readers)
@@ -1847,7 +1826,6 @@ def main(
         "spec",
         "revert",
         "pool",
-        "progress",
         "wait",
         "readings",
         "triage",
@@ -1866,15 +1844,15 @@ def main(
             probe,
             tee,
             gh_runner or run_routed,
+            gh_writer,
         )
         reach = AppReach(api or UrllibApi(), signer or Openssl(), web or UrllibWeb())
         through = _GhPath(reach, env, user_home, readers)
         if args.command == "pool":  # spec 145: its reads and writes through shipmill gh's path
             reader = login or (lambda: host_login(root))
             return _pool(root, args, through, chains or link.run_chains, reader, env, now)
-        if args.command in ("progress", "wait"):  # spec 147: through shipmill gh's path
-            live = functools.partial(_live_graph, item_reading())
-            return _progress_or_wait(root, args, through, chains or link.run_chains, live)
+        if args.command == "wait":  # spec 147: through shipmill gh's path
+            return _wait(root, args, through, chains or link.run_chains)
         if args.command == "readings":  # spec 160: through shipmill gh's path
             return _readings(root, args, through)
         if args.command == "triage" or (args.command == "decision" and args.move in ("ask", "decide")):
@@ -2916,9 +2894,9 @@ def _gh(
     text holding a line that claims a moved kind of spec 160's grammar and fails it exits 2 with
     MARKER_MALFORMED before any token or gh (`hold_malformed_markers`), and a text, or an edit
     against the body it replaces, holding a pair of a kind no session writes exits 2 with
-    WRITER_BY_OPERATION, save the kinds composed_pairs names, its operation's route's own, and the
-    status comment's pair on a status write (S-160-3, `hold_writer_by_operation`). A status
-    write's leak refusal is LEAK, naming the kinds of leak alone (S-147-2)"""
+    WRITER_BY_OPERATION, save the kinds composed_pairs names, its operation's route's own (S-160-3,
+    `hold_writer_by_operation`). A comment with `--status` is `shipmill progress`'s operation
+    (S-171-24)"""
     api, signer = hub.api, hub.signer
     leading = _leading(passed)
     key = leading.key
@@ -2955,7 +2933,6 @@ def _gh(
             composed_record=composed_record,
             composed_pairs=composed_pairs,
         )
-    pairs = composed_pairs | STATUS_PAIRS if status is not None else composed_pairs  # spec 090: its own pair
     hold_short_head(gh_args)  # S-030-24: before any token, App or not; --product refuses a merge whole
     if not root.is_dir():  # a mistyped --repo must not read as a repo with no App
         raise ReleaseError(f"--repo {root} is not a folder")
@@ -2997,19 +2974,23 @@ def _gh(
         repo=lambda: repo_value(gh_args),
         words=gh_args,
     )
+    if status is not None:
+        origin = _known_origin(top) if top is not None and readable else None
+        written = status.target(_gh_default(environ, origin))
+        keyed = environ if key is None else {**environ, APP_KEY: str(key)}
+        out = readers.writer(
+            top or root, written, "gh --status", environ=keyed, home=home, reach=hub, host=leading.as_host
+        )
+        print(_write_status(top or root, out, status.number, status.text))
+        return 0
     if top is None or app_id is None or isinstance(speaker, HostLogin):
-        if status is not None:  # S-090-3: the host's login writes it, found among the item's comments
-            binary, env = find_gh(environ), as_host(environ)
-            origin = _known_origin(top) if top is not None and readable else None
-            login = functools.partial(status_login, readers.current, binary, env, status)
-            gh_args = _status_args(status, _gh_default(environ, origin), binary, env, readers.current, login)
         edit = body_edit(gh_args, read)
         # S-165-2: a session's issue gets the filed pair, an operation's record none
         gh_args = marked_args(gh_args, read, environ, operation=composed_record) if edit is None else gh_args
         hold_relay_by_operation(gh_args, composed_relay, edit)  # S-143-8, S-150-13: a relay goes through its operation
         hold_wait_by_operation(gh_args, composed_wait, edit)  # S-147-10: a wait goes through `shipmill wait`
         hold_record_by_operation(gh_args, composed_record, edit)  # S-150-12: a question, decided, or verdict too
-        hold_writer_by_operation(gh_args, pairs, read)  # S-160-3: a kind no session writes goes through its operation
+        hold_writer_by_operation(gh_args, composed_pairs, read)  # S-160-3: a kind no session writes
         hold_malformed_markers(gh_args, edit)  # spec 160: a malformed pair never reaches GitHub
         binary, env = find_gh(environ), as_host(environ)
         origin = _known_origin(top) if top is not None and readable else None
@@ -3021,25 +3002,19 @@ def _gh(
                 env,
                 readers.current,
                 composed_record=composed_record,
-                composed=pairs,
+                composed=composed_pairs,
             )
         sent = _Sent(gh_args, read, readers.stdin, top if readable else None, _gh_default(environ, origin))
-        fed = _status_leak(
-            status, lambda: _leak_check(sent, _Reach(binary, env, readers.current, readers.probe), readers.private_home)
-        )
+        fed = _leak_check(sent, _Reach(binary, env, readers.current, readers.probe), readers.private_home)
         budget = _gh_budget(environ, home, HOST)  # spec 114: the host login's bucket
-        routed = settles and status is None and top is not None  # S-158-37: a hand-run route names its changes
+        routed = settles and top is not None  # S-158-37: a hand-run route names its changes
         teed = routed and creates_issue(route_args)
         code, printed = _run_route(runner, readers, [str(binary), *gh_args], env, fed, budget, teed=teed)
-        if settles and status is not None and code == 0 and top is not None:  # S-158-23: progress's other adapter
-            _status_settled(top, status, _gh_default(environ, origin), _settle_login(environ, home, signer, api))
         if routed and top is not None:
             route = _RouteRun(route_args, _gh_default(environ, origin), code, printed)
             _route_settled(top, route, _settle_login(environ, home, signer, api))
         return code
     repo = named_repo(gh_args) or _origin_repo(top)
-    if status is not None and status.repo is not None:  # S-090-1: a URL's repo is the one written
-        repo = status.repo
     if repo is None:
         raise ReleaseError(f"{top}'s origin isn't a GitHub repo; name the repo with gh's -R owner/name")
     merge = merge_of(gh_args)
@@ -3060,11 +3035,6 @@ def _gh(
     # exits 2 before any token, cached or not, and gh never runs (D-14)
     require_key(speaker.key)
     bot_login = speaker.login
-    token: str | None = None
-    if status is not None:  # S-090-3: as the App, its bot's status comment, found with the App's token
-        token = speaker.token(repo)
-        default = _gh_default(environ, _known_origin(top))
-        gh_args = _status_args(status, default, binary, speaker.env(token, repo), readers.current, bot_login)
     # spec 050: before any token; a merge's args pass as given, and an edit's wait for its record
     edit = body_edit(gh_args, read)
     # S-165-2: a session's issue gets the filed pair, an operation's record none
@@ -3072,13 +3042,12 @@ def _gh(
     hold_relay_by_operation(gh_args, composed_relay, edit)  # S-143-8, S-150-13: a relay goes through its operation
     hold_wait_by_operation(gh_args, composed_wait, edit)  # S-147-10: a wait goes through `shipmill wait`
     hold_record_by_operation(gh_args, composed_record, edit)  # S-150-12: a question, decided, or verdict too
-    hold_writer_by_operation(gh_args, pairs, read)  # S-160-3: a kind no session writes goes through its operation
+    hold_writer_by_operation(gh_args, composed_pairs, read)  # S-160-3: a kind no session writes
     hold_malformed_markers(gh_args, edit)  # spec 160: a malformed pair never reaches GitHub
     hold_plan(top, gh_args, repo)  # S-055-17: `pr create` and the api's create, before any token, so gh never runs
     gh_args = origin_args(gh_args, environ)  # S-119-1, S-119-2, S-119-4: before any token, so gh never runs
     labelled = label_edit(gh_args)  # #1312: read from the args before any token, checked once it is had
-    if token is None:
-        token = speaker.token(repo)
+    token = speaker.token(repo)
     if edit is not None:
         default = _gh_default(environ, _known_origin(top))
         # S-119-6: a pull request's body edit keeps its origin lines
@@ -3089,7 +3058,7 @@ def _gh(
             speaker.env(token, repo),
             readers.current,
             composed_record=composed_record,
-            composed=pairs,
+            composed=composed_pairs,
             keep_origin=True,
         )
     closing = issue_close(gh_args)
@@ -3152,27 +3121,18 @@ def _gh(
         env = author.env
     # spec 081: the text as gh would send it, the repo's visibility read as the App
     sent = _Sent(gh_args, read, readers.stdin, top, _gh_default(environ, _known_origin(top)))
-    fed = _status_leak(
-        status,
-        lambda: _leak_check(
-            sent,
-            _Reach(binary, speaker.env(token, repo), readers.current, readers.probe),
-            readers.private_home,
-        ),
-    )
+    leaks_read = _Reach(binary, speaker.env(token, repo), readers.current, readers.probe)
+    fed = _leak_check(sent, leaks_read, readers.private_home)
     # S-051-12: every other command as the App
     # spec 114: the App's bucket on the repo's owner; a decider's own token spends none of shipmill's
     as_the_app = env.get("GH_TOKEN") == token
     budget = _gh_budget(environ, home, speaker.bucket(repo))
-    routed = settles and status is None  # S-158-37: a hand-run route names its changes
     argv = [str(binary), *gh_args]
-    teed = routed and creates_issue(route_args)
+    teed = settles and creates_issue(route_args)  # S-158-37: a hand-run route names its changes
     code, printed = _run_route(runner, readers, argv, env, fed, budget if as_the_app else None, teed=teed)
     if held is not None and code == 0:  # S-056-8: as the App, whoever the merge went out as
         _unqueue(held, binary, speaker.env(token, repo), readers.current)
-    if settles and status is not None and code == 0:  # S-158-23: progress's other adapter
-        _status_settled(top, status, repo, _settle_login(environ, home, signer, api))
-    if routed:
+    if settles:
         route = _RouteRun(route_args, _gh_default(environ, _known_origin(top)), code, printed)
         _route_settled(top, route, _settle_login(environ, home, signer, api))
     return code
@@ -3230,27 +3190,19 @@ def _route_settled(top: Path, route: _RouteRun, login: _SettleLogin) -> None:
     _follow(top, "shipmill gh", done, login, unlisted=unlisted, texts=found.texts)
 
 
-def _status_settled(top: Path, status: StatusWrite, default: str | None, login: _SettleLogin) -> None:
-    """S-158-23: `gh issue|pr comment <n> --status` is `shipmill progress`'s adapter through `shipmill
-    gh`: once it wrote, the item's row goes through the same shared path as the operation's `Done`"""
-    written = model.ItemRef(status.target(default), status.number)
-    _settled(top, "progress", operations.Done(None, False, False, touched=(written,)), login)
-
-
-def _status_leak(status: StatusWrite | None, check: Callable[[], bytes | None]) -> bytes | None:
-    """check's answer; a status write's leak refusal as LEAK, naming the kinds of leak and never
-    the term or the value (S-147-2, D-94). Any other write's refusal is the leak check's own"""
+def _write_status(top: Path, writer: ForgeWriter, number: int, text: str) -> str:
+    """The item's status comment written by `progress`'s own operation, and its URL"""
+    hub = ItemHub(writer)
+    here = Desk("progress", top, writer.repo, hub, writer, lambda: None, frozenset, hub.bot)
+    given = progress.Progress(number=number, text=text)
     try:
-        return check()
-    except LeakRefused as exc:
-        if status is None:
-            raise
-        kinds = ", ".join(exc.kinds) or "a leak"
-        raise operations.refuse(
-            operations.Code.LEAK,
-            f"{status.what} {status.number} --status is refused: the leak check found {kinds} in its text (D-94); "
-            f"nothing was written. Run `{cli_command()} leaks check` on the text to see where",
+        written = here.carry(lambda: progress.progress(hub, given, dt.datetime.now(dt.UTC)))
+    except ReleaseError as exc:  # the console prints a refusal's message alone, so its fix goes there
+        said = reported(exc).refusals
+        raise operations.Refused(
+            [r if r.fix is None else replace(r, message=f"{r.message}; {r.fix}") for r in said]
         ) from None
+    return str(written.result.comment)
 
 
 def _vetted(top: Path, path: _GhPath, gh_args: list[str], repo: str, what: str) -> list[operations.Refusal]:
@@ -3272,30 +3224,6 @@ def _vetted(top: Path, path: _GhPath, gh_args: list[str], repo: str, what: str) 
             )
         ]
     return []
-
-
-def _status_args(
-    status: StatusWrite,
-    default: str | None,
-    binary: Path,
-    env: Mapping[str, str],
-    capture: GhCapture,
-    login: Callable[[], str],
-) -> list[str]:
-    """Spec 090: gh's args for a status write, once the item's comments are read with env, the
-    identity the write goes out as, whose login login reads: the PATCH of its status comment, or
-    the create of one, its body `status_body` at the clock's time. A login or comments that can't
-    be read exit 2 before any write"""
-    repo = status.target(default)
-    try:
-        writer = login()
-    except ReleaseError as exc:
-        raise ReleaseError(
-            f"{status.what} {status.number} --status is refused: the login it writes as, whose status comment it "
-            f"edits, can't be read: {exc}"
-        ) from None
-    comments = status_comments(capture, binary, env, status, repo)
-    return status_args(status, repo, writer, comments, status_body(status.text, dt.datetime.now(dt.UTC)))
 
 
 @dataclass(frozen=True, slots=True)
@@ -3407,6 +3335,7 @@ class _GhReaders:
     probe: GhProbe
     tee: GhTee = tee_gh  # S-158-37: a create's gh, whose printed URL names the item it filed
     read: GhRunner = run_routed  # S-166-28: a component's --product read, through forge.call
+    writer: Callable[..., ForgeWriter] = ForgeWriter  # what an operation of v2 writes through
 
 
 def _credit_reader(top: Path, binary: Path, env: Mapping[str, str]) -> CreditReads:
@@ -4236,7 +4165,6 @@ OPERATIONS = frozenset(
         "opportunity decline",
         *(f"project {verb}" for verb in (*moves.Verb, *answer.VERBS[answer.Kind.PROJECT])),
         "triage verdict",
-        "progress",
         "wait",
         "readings record",
         "link",
@@ -5155,7 +5083,6 @@ def _through_gh(
     composed_wait: bool = False,
     composed_record: bool = False,
     composed_pairs: ComposedPairs = NO_PAIRS,
-    ran: list[list[str]] | None = None,
     settles: bool = False,
 ) -> tuple[int, str]:
     """gh's exit code and output for gh_args, run as `shipmill gh` runs them (`_gh`), its output
@@ -5165,18 +5092,15 @@ def _through_gh(
     composed_wait: gh_args post the hold `shipmill wait` composed (S-147-10). composed_record:
     gh_args write the question, decided comment, or verdict an operation of spec 150 composed
     (S-150-12). composed_pairs: the kinds no session writes whose pairs gh_args write as the
-    operation composed them (S-160-3). ran, when given, gets each argv gh ran, such as a status
-    write's create or edit. settles: a status write's route settles its item's row itself, as
-    a hand-run `shipmill gh` does; an operation leaves it to its own settle, which names the
-    write's change (spec 158 section 11)"""
+    operation composed them (S-160-3). settles: the route settles its item's row itself, as a
+    hand-run `shipmill gh` does; an operation leaves it to its own settle, which names the write's
+    change (spec 158 section 11)"""
     said: list[str] = []
     capture = path.readers.current
 
     def runner(argv: Sequence[str], env: Mapping[str, str]) -> int:
         code, out = capture(argv, env)
         said.append(out)
-        if ran is not None:
-            ran.append(list(argv))
         return code
 
     code = _gh(
@@ -5196,13 +5120,9 @@ def _through_gh(
     return code, "".join(said)
 
 
-def _progress_or_wait(
-    root: Path, args: argparse.Namespace, path: _GhPath, chains: link.ChainsRunner, live: _LiveGraph | None = None
-) -> int:
-    """Spec 147: `shipmill progress` and `shipmill wait`, in the checkout's repo (or -R's), their
-    reads and writes through `shipmill gh`'s path; --json prints the operation's one object.
-    Spec 161 section 10: `progress --holds` appends the still-open list from live's read of the
-    item; without it, progress reads only the status comment it edits"""
+def _wait(root: Path, args: argparse.Namespace, path: _GhPath, chains: link.ChainsRunner) -> int:
+    """Spec 147: `shipmill wait`, in the checkout's repo (or -R's), its reads and writes through
+    `shipmill gh`'s path; --json prints the operation's one object"""
     as_json = bool(args.json)
     say: Callable[[str], None] = (lambda _line: None) if as_json else print
     item = f"{args.item_repo or _known_origin(root) or '<repo>'}#{args.number}"
@@ -5213,17 +5133,8 @@ def _progress_or_wait(
         if repo is None:
             raise ReleaseError(f"{top}'s origin isn't a GitHub repo; name the item's repo with -R owner/name")
         item = f"{repo}#{args.number}"
-        if args.command == "progress":
-            written = _progress_request(args)
-            if args.holds:
-                if live is None:
-                    raise ReleaseError("progress --holds has no live read of the item")
-                holds = progress_mod.holds_text(live(top, model.ItemRef(repo, args.number), None))
-                written = progress_mod.with_holds(written, holds)
-            done = progress_mod.run(written, _ProgressHub(top, repo, path), say)
-        else:
-            request = wait_mod.WaitRequest(args.number, args.on, args.why, args.turn, args.dry_run, args.linked)
-            done = wait_mod.run(request, _WaitHub(top, repo, path, chains), say)
+        request = wait_mod.WaitRequest(args.number, args.on, args.why, args.turn, args.dry_run, args.linked)
+        done = wait_mod.run(request, _WaitHub(top, repo, path, chains), say)
         done = _settled(top, args.command, done, path.settle_login())
     except ReleaseError as exc:
         if top is not None:
@@ -5806,39 +5717,6 @@ def _login_or_none(root: Path) -> str | None:
         return None
 
 
-def _progress_request(args: argparse.Namespace) -> progress_mod.ProgressRequest:
-    """S-147-2: the text from --text or --body-file, one of them; BAD_ARGUMENTS for none, both,
-    an empty text, or --product"""
-    if args.product:
-        raise operations.refuse(
-            operations.Code.BAD_ARGUMENTS,
-            "shipmill progress is refused with --product: a status comment is written on the session's own repo's "
-            "items (spec 090)",
-            rule="S-147-2",
-        )
-    if (args.text is None) == (args.body_file is None):
-        given = "both --text and --body-file" if args.text is not None else "neither --text nor --body-file"
-        raise operations.refuse(
-            operations.Code.BAD_ARGUMENTS,
-            f"shipmill progress takes its text from --text or --body-file, one of them; got {given}",
-            rule="S-147-2",
-        )
-    if args.text is not None:
-        text = args.text
-    else:
-        try:
-            text = Path(args.body_file).read_text(encoding="utf-8")
-        except OSError as exc:
-            raise operations.refuse(
-                operations.Code.BAD_ARGUMENTS, f"--body-file {args.body_file} can't be read: {exc.strerror}"
-            ) from None
-    if not text.strip():
-        raise operations.refuse(
-            operations.Code.BAD_ARGUMENTS, "shipmill progress's text is empty; give the progress to write"
-        )
-    return progress_mod.ProgressRequest(args.number, text, args.dry_run)
-
-
 def _post_comment(
     top: Path,
     path: _GhPath,
@@ -5923,67 +5801,6 @@ def _comment_url(out: str, what: str) -> str:
     if not isinstance(url, str) or not url:
         raise ReleaseError(f"{what} answered no comment URL")
     return url
-
-
-class _ProgressHub:
-    """progress's GitHub calls, each one `shipmill gh`'s (`_gh`); settles: its status write's route
-    settles the row itself, for a caller that runs no `_settled` after it (a gate tick's limit report)"""
-
-    def __init__(self, top: Path, repo: str, path: _GhPath, settles: bool = False) -> None:
-        self._top = top
-        self._repo = repo
-        self._path = path
-        self._settles = settles
-
-    @property
-    def repo(self) -> str:
-        return self._repo
-
-    def write(self, number: int, text: str) -> model.Commented | model.CommentEdited:
-        written = _comment_file(self._top, text)
-        argv = ["issue", "comment", str(number), "-R", self._repo, "--status", "--body-file", str(written)]
-        ran: list[list[str]] = []
-        try:
-            code, out = _through_gh(self._top, self._path, argv, ran=ran, settles=self._settles)
-        finally:
-            written.unlink(missing_ok=True)
-        if code != 0 or not ran:
-            raise ReleaseError(f"gh issue comment {number} --status exited {code}")
-        # spec 090's route runs `gh api`'s create or PATCH, whose JSON answer names the write (spec 158 section 11)
-        what = f"gh issue comment {number} --status"
-        ref = model.ItemRef(self._repo, number)
-        edit = "PATCH" in ran[-1]
-
-        def change(found: Mapping[str, Any]) -> model.Commented | model.CommentEdited:
-            return comment_edited(ref, text, found, what) if edit else commented(ref, text, found, what)
-
-        return _answered(ref, out, what, change)
-
-    def viewer(self) -> str:
-        return _AnswerHub(self._top, self._repo, self._path).viewer()
-
-    def vet(self, number: int, body: str) -> list[operations.Refusal]:
-        argv = ["issue", "comment", str(number), "-R", self._repo, "--body", body]
-        return _vetted(self._top, self._path, argv, self._repo, f"shipmill progress {number}")
-
-    def comments(self, number: int) -> list[tuple[int, str, str]]:
-        path = f"repos/{self._repo}/issues/{number}/comments"
-        jq = '.[] | [.id, (.user.login // "ghost"), (.body // "")] | @json'
-        code, out = _through_gh(self._top, self._path, ["api", "--paginate", path, "--jq", jq])
-        if code != 0:
-            raise ReleaseError(f"{self._repo}#{number}'s comments can't be read (gh api {path} exited {code})")
-        found: list[tuple[int, str, str]] = []
-        for line in out.splitlines():
-            if not line.strip():
-                continue
-            try:
-                row = json.loads(line)
-            except json.JSONDecodeError:
-                raise ReleaseError(f"{self._repo}#{number}'s comments aren't JSON") from None
-            if not (isinstance(row, list) and len(row) == 3 and isinstance(row[0], int)):
-                raise ReleaseError(f"gh printed {line[:80]!r}, not a comment of {self._repo}#{number}")
-            found.append((row[0], str(row[1]), str(row[2])))
-        return found
 
 
 def _bot_login(environ: Mapping[str, str], home: Path, signer: Signer, api: Api) -> link.BotLogin:
@@ -6406,18 +6223,18 @@ def _gate_claims(
     return made
 
 
-def _gate_progress(top: Path, repo: str, path: _GhPath) -> Callable[[], progress_mod.ProgressHub | None]:
-    """Spec 157 (S-157-6): what a gate tick writes a limit end's status comments through, spec
-    147's `shipmill progress` path as `shipmill gh` writes it: as the App where [agents] app_id
-    is set, else the host's login where [agents] identity = "host" (D-14, D-54). A repo with
-    neither gives None, and the tick writes no comment. Made at the tick's first status write,
-    from the config as its refresh left it"""
+def _gate_progress(top: Path, repo: str, path: _GhPath) -> Callable[[], StatusWriter | None]:
+    """Spec 157 (S-157-6): what a gate tick writes a limit end's status comments through, as the App
+    where [agents] app_id is set, else the host's login where [agents] identity = "host" (D-14, D-54).
+    A repo with neither gives None, and the tick writes no comment. Made at the tick's first status
+    write, from the config as its refresh left it"""
 
-    def made() -> progress_mod.ProgressHub | None:
+    def made() -> StatusWriter | None:
         identity = gh_identity_of(top)
         if identity.app_id is None and identity.identity is not WriteAs.HOST:
             return None
-        return _ProgressHub(top, repo, path, settles=True)
+        out = path.readers.writer(top, repo, "gate", environ=path.environ, home=path.home, reach=path.reach)
+        return functools.partial(_write_status, top, out)
 
     return made
 

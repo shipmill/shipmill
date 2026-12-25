@@ -12,14 +12,13 @@ from shipmill import cli, marker_text, review_marks
 from shipmill.agent_marker import marked
 from shipmill.app_gh import (
     NO_PAIRS,
-    OPERATION_WRITES,
-    STATUS_PAIRS,
     BodyEdit,
     ComposedPairs,
     hold_edit_by_operation,
     hold_wait_by_operation,
     hold_writer_by_operation,
 )
+from shipmill.domain.marks.hand import OPERATION_WRITES
 from shipmill.errors import ReleaseError
 from shipmill.model import MARKS, Marker, MarkKind, Writer
 from shipmill.operations import Code, Refused
@@ -29,9 +28,11 @@ from shipmill.review_record import Request, Verdict, record
 from . import reviews
 from .test_app import REPO
 from .test_app_gh import Host, ItemReads, Runner, as_app_1484
+from .test_progress_wait import Item, shipmill
+from .test_progress_wait import as_app as as_app  # noqa: F401  (a fixture)
+from .test_progress_wait import host as host  # noqa: F401  (a fixture)
 from .test_review_record import HEAD, FakeHub, available, clean, report
 from .test_s160_marker_text import _value
-from .test_status_comment import COMMENTS, Thread, as_app, host, run
 
 __all__ = ["as_app", "host"]  # the status tests' fixtures, used here by name
 
@@ -181,7 +182,6 @@ ROUTES = {
     "readings": (cli.READINGS_PAIRS, ("readings", "read")),
     "wait": (cli.WAIT_PAIRS, ("waits-on",)),
     "review": (cli.REVIEW_PAIRS, ("review", "findings", "writer")),
-    "status": (STATUS_PAIRS, ("status",)),
 }
 
 
@@ -217,51 +217,20 @@ def test_s160_3_readings_records_own_comments_pass_on_create_and_on_their_patch(
 # -- the status comment: `--status` creates it and PATCHes it on every write ---------------------
 
 
-def test_s160_3_status_creates_then_patches_its_comment_through_the_guard(
-    tmp_path: Path, host: Host, as_app: tuple[Path, Path]
-) -> None:
-    root, key = as_app
-    thread = Thread(comments=[(1, "amy", "A first comment")])
-    for step in ("Rebased on main", "CI pending", "Done"):
-        assert run(root, host, thread, ["issue", "comment", "5", "--status", "--body", step], app=key)[0] == 0
-    assert thread.writes[0][:2] == ["api", COMMENTS]
-    assert [w[:3] for w in thread.writes[1:]] == [["api", "-X", "PATCH"]] * 2
-
-
-def test_s160_3_a_status_text_holding_a_hand_pair_is_refused(
-    tmp_path: Path, host: Host, as_app: tuple[Path, Path]
-) -> None:
-    root, key = as_app
-    thread = Thread(comments=[(1, "amy", "A first comment")])
-    with pytest.raises(Refused) as raised:
-        run(
-            root, host, thread, ["issue", "comment", "5", "--status", "--body", f"Done.\n\n{sample('review')}"], app=key
-        )
-    assert code_of(raised) is Code.WRITER_BY_OPERATION
-    assert thread.writes == []
-
-
-def test_s160_3_the_status_route_passes_its_grammar_pair_on_create_and_patch() -> None:
-    # status moves to the grammar in 3d-7 (D5); its route passes the pair it composes already
-    body = f"{sample('status')}\n\nRebased on main."
-    hold_writer_by_operation(comment(body), STATUS_PAIRS, unread)
-    hold_edit_by_operation(edit_of(f"{sample('status')}\n\nCI pending."), marked(body))  # a PATCH keeps the pair
-
-
 def test_s160_3_a_hand_comment_patch_adding_a_pair_never_reaches_gh(
     tmp_path: Path, host: Host, as_app: tuple[Path, Path]
 ) -> None:
     root, key = as_app
-    thread = Thread(comments=[(7, "shipmill-demo[bot]", marked("A note."))])
+    item = Item(comments=[(7, "shipmill-demo[bot]", marked("A note."))])
     patch = ["api", "-X", "PATCH", f"repos/{REPO}/issues/comments/7", "-f", f"body=A note.\n\n{sample('waits-on')}"]
     with pytest.raises(Refused) as raised:
-        run(root, host, thread, patch, app=key)
+        shipmill(root, host, item, ["gh", *patch], key)
     assert code_of(raised) is Code.WAIT_BY_OPERATION  # waits-on's own guard reads the pair first
     patch[-1] = f"body=A note.\n\n{sample('decided')}"
     with pytest.raises(Refused) as raised:
-        run(root, host, thread, patch, app=key)
+        shipmill(root, host, item, ["gh", *patch], key)
     assert code_of(raised) is Code.WRITER_BY_OPERATION
-    assert all(w[:2] != ["api", "-X"] for w in thread.writes)
+    assert all(w[:2] != ["api", "-X"] for w in item.writes)
 
 
 # -- waits-on: its guard reads any line, not the first alone -------------------------------------
