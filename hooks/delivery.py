@@ -87,7 +87,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TextIO
@@ -649,20 +649,44 @@ def gh_call(cmd: Simple) -> GhCall | None:
 GH_VALUE_OPTIONS = frozenset({"-R", "--repo"})
 
 
-def gh_command(args: Sequence[str]) -> tuple[str, str]:
-    """The command group and subcommand, such as ("pr", "merge"); "" when absent"""
+GH_SWITCHES = frozenset({"--as-host"})  # the one flag of shipmill gh's own that takes no value
+
+
+def _gh_words(args: Sequence[str]) -> list[str]:
+    """The words gh finds its command by, the group first: as gh does, a flag written alone (-c,
+    --codespace) takes the word after it as its value, and one with `=` or bundled takes none"""
     found: list[str] = []
     i = 0
-    while i < len(args) and len(found) < 2:
-        if args[i] in GH_VALUE_OPTIONS:
+    while i < len(args) and args[i] != "--":
+        word = args[i]
+        if not word.startswith("-"):
+            found.append(word)
+        elif "=" not in word and word not in GH_SWITCHES and (word.startswith("--") or len(word) == 2):
             i += 1
-        elif not args[i].startswith("-"):
-            found.append(args[i])
         i += 1
-    found += ["", ""]
+    return found
+
+
+def gh_command(args: Sequence[str]) -> tuple[str, str]:
+    """The command group and subcommand, such as ("pr", "merge"); "" when absent"""
+    found = [*_gh_words(args)[:2], "", ""]
     return found[0], found[1]
 
 
+def _syncs_a_repo(args: Sequence[str]) -> bool:
+    """Whether `gh repo sync` names a repo; with none it moves the checkout's own branch"""
+    words = list(args[args.index("sync") + 1 :])
+    while words:
+        word = words.pop(0)
+        if not word.startswith("-") or word == "--":
+            return bool(word != "--" or words)
+        if word in SYNC_VALUE_OPTIONS:
+            del words[:1]
+    return False
+
+
+# gh's own commands that write to GitHub, by group (2.108). One not listed passes (D-54): the hook
+# catches an agent's mistake, and `shipmill gh` refuses what it doesn't know
 GH_WRITES: Mapping[str, frozenset[str]] = {
     "issue": frozenset(
         {"create", "new", "comment", "edit", "close", "reopen", "delete", "lock", "unlock", "pin", "unpin"}
@@ -670,20 +694,51 @@ GH_WRITES: Mapping[str, frozenset[str]] = {
     ),
     "pr": frozenset(
         {"create", "new", "comment", "edit", "close", "reopen", "merge", "review", "ready", "lock", "unlock"}
-        | {"update-branch"}
+        | {"update-branch", "revert"}
     ),
     "label": frozenset({"create", "edit", "delete", "clone"}),
-    "release": frozenset({"create", "edit", "delete", "delete-asset", "upload"}),
+    "release": frozenset({"create", "new", "edit", "delete", "delete-asset", "upload"}),
     "workflow": frozenset({"run", "enable", "disable"}),
     "run": frozenset({"rerun", "cancel", "delete"}),
-    "repo": frozenset({"create", "edit", "delete", "rename", "archive", "unarchive", "fork"}),
+    "repo": frozenset({"create", "new", "edit", "delete", "rename", "archive", "unarchive", "fork"}),
     "secret": frozenset({"set", "delete", "remove"}),
     "variable": frozenset({"set", "delete", "remove"}),
+    "cache": frozenset({"delete"}),
+    "discussion": frozenset({"create", "comment", "edit"}),
+    "project": frozenset(
+        {"close", "copy", "create", "delete", "edit", "field-create", "field-delete", "item-add", "item-archive"}
+        | {"item-create", "item-delete", "item-edit", "link", "mark-template", "unlink"}
+    ),
+    "gist": frozenset({"create", "new", "delete", "edit", "rename"}),
+    "agent-task": frozenset({"create"}),
+    "codespace": frozenset({"create", "delete", "edit", "rebuild", "stop"}),
+    "skill": frozenset({"publish"}),
+    "ssh-key": frozenset({"add", "delete"}),
+    "gpg-key": frozenset({"add", "delete"}),
 }
+GH_NESTED_WRITES: Mapping[tuple[str, str], frozenset[str]] = {  # a subcommand with its own
+    ("event", "subscription"): frozenset({"create", "delete"}),
+    ("issue", "artifact"): frozenset({"create", "new", "delete", "edit"}),
+    ("repo", "autolink"): frozenset({"create", "new", "delete"}),
+    ("repo", "deploy-key"): frozenset({"add", "delete"}),
+    ("codespace", "ports"): frozenset({"visibility"}),
+}
+GH_GROUP_NAMES: Mapping[str, str] = {  # gh's other names for a group
+    "agent": "agent-task",
+    "agents": "agent-task",
+    "agent-tasks": "agent-task",
+    "cs": "codespace",
+    "skills": "skill",
+}
+SYNC_VALUE_OPTIONS = frozenset({"-b", "--branch", "-s", "--source"})
 API_FIELDS = ("-f", "-F", "--field", "--raw-field")
-API_VALUE_OPTIONS = frozenset(
-    {"-H", "--header", "-q", "--jq", "-t", "--template", "--hostname", "--cache", "-p", "--preview"}
+# `gh api`'s flags that take a value, as gh's own parser reads them; any other is a switch
+API_LONG_VALUES = frozenset(
+    {"--cache", "--field", "--header", "--hostname", "--input", "--jq", "--method", "--preview", "--raw-field"}
+    | {"--template"}
 )
+API_SHORT_VALUES = "FHqXpft"
+METHOD_HEADERS = frozenset({"x-http-method-override", "x-http-method", "x-method-override"})
 
 
 @dataclass(frozen=True)
@@ -715,52 +770,72 @@ class ApiCall:
     fields: tuple[ApiField, ...]
     inputs: tuple[str, ...]  # each --input's value
     endpoint: str | None
+    headers: tuple[str, ...] = ()  # each -H's value
 
     @property
     def graphql(self) -> bool:
         return self.endpoint is not None and (self.endpoint == "graphql" or self.endpoint.endswith("/graphql"))
 
 
+def _api_flags(args: Sequence[str]) -> Iterator[tuple[str, str, int]]:
+    """`gh api`'s flags as gh reads them, each with its value and the index of the word holding the
+    value, and each positional argument under the name "". A value flag takes the next word, or
+    its own word's rest: after `=`, or after its letter, last of any bundled with it. The word
+    api itself is left out, wherever it stands"""
+    i, named = 0, False
+    while i < len(args):
+        word = args[i]
+        i += 1
+        if word == "--":
+            yield from (("", rest, k) for k, rest in enumerate(args[i:], start=i))
+            return
+        if not word.startswith("-") or word == "-":
+            if named or word != "api":
+                yield "", word, i - 1
+            named = named or word == "api"
+            continue
+        if word.startswith("--"):
+            name, attached, value = word.partition("=")
+            takes = name in API_LONG_VALUES
+        else:
+            cut = next((k for k, letter in enumerate(word) if k and letter in API_SHORT_VALUES), None)
+            takes = cut is not None
+            name, value = (word, "") if cut is None else (f"-{word[cut]}", word[cut + 1 :].removeprefix("="))
+            attached = value
+        if takes and not attached and i < len(args):
+            value, i = args[i], i + 1
+        yield name, value, i - 1
+
+
 def api_call(args: Sequence[str]) -> ApiCall:
-    """`gh api`'s method, fields, --input files, and endpoint, from gh's arguments"""
+    """`gh api`'s method, fields, --input files, headers and endpoint, from gh's arguments"""
     method: str | None = None
     fields: list[ApiField] = []
     inputs: list[str] = []
+    headers: list[str] = []
     endpoint: str | None = None
-    i = 1
-    while i < len(args):
-        word = args[i]
-        value = args[i + 1] if i + 1 < len(args) else ""
-        long, eq, attached = word.partition("=")
-        if word in ("-X", "--method"):
-            method, i = value, i + 1
-        elif eq and long == "--method":
-            method = attached
-        elif word.startswith("-X"):
-            method = word[2:]
-        elif word in API_FIELDS:
-            fields.append(ApiField(word, value, i + 1))
-            i += 1
-        elif eq and long in ("--field", "--raw-field"):
-            fields.append(ApiField(long, attached, i))
-        elif word[:2] in ("-f", "-F") and len(word) > 2:
-            fields.append(ApiField(word[:2], word[2:], i))
-        elif word == "--input" or long == "--input":
-            inputs.append(attached if eq else value)
-            i += 0 if eq else 1
-        elif word in API_VALUE_OPTIONS:
-            i += 1
-        elif not word.startswith("-") and endpoint is None:
-            endpoint = word
-        i += 1
-    return ApiCall(method, tuple(fields), tuple(inputs), endpoint)
+    for name, value, at in _api_flags(args):
+        if name in ("-X", "--method"):
+            method = value
+        elif name in API_FIELDS:
+            fields.append(ApiField(name, value, at))
+        elif name == "--input":
+            inputs.append(value)
+        elif name in ("-H", "--header"):
+            headers.append(value)
+        elif name == "" and endpoint is None:
+            endpoint = value
+    return ApiCall(method, tuple(fields), tuple(inputs), endpoint, tuple(headers))
 
 
 def _api_write(args: Sequence[str]) -> bool:
     """`gh api`: -X other than GET, or a field or --input without -X GET; for graphql, a query
     that holds mutation. A query read from a file (`-F query=@file`) or --input counts as a
-    write, since the hook reads no file to tell: `shipmill gh` runs a read as well"""
+    write, since the hook reads no file to tell: `shipmill gh` runs a read as well. So does a
+    method named in a header"""
     call = api_call(args)
+    if any(header.partition(":")[0].strip().lower() in METHOD_HEADERS for header in call.headers):
+        return True
     if call.endpoint == "graphql":
         queries = [f for f in call.fields if f.key == "query"]
         from_file = any(f.typed and f.value.startswith("@") for f in queries)
@@ -774,6 +849,12 @@ def is_gh_write(args: Sequence[str]) -> bool:
     group, sub = gh_command(args)
     if group == "api":
         return _api_write(args)
+    group = GH_GROUP_NAMES.get(group, group)
+    if (group, sub) == ("repo", "sync"):
+        return _syncs_a_repo(args)
+    nested = GH_NESTED_WRITES.get((group, sub))
+    if nested is not None:
+        return any(word in nested for word in _gh_words(args)[2:3])
     return sub in GH_WRITES.get(group, frozenset())
 
 

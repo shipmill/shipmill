@@ -20,6 +20,8 @@ from typing import Any
 
 import pytest
 
+from shipmill.forge import gh_landing
+from shipmill.forge.gh_kind import HOST_READS
 from shipmill.gate import GATE_SESSION, HEADLESS_TOOLS
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -455,11 +457,47 @@ GH_WRITES = (
     + [f"gh pr {sub} 7" for sub in ("create", "comment", "edit", "close", "reopen", "merge", "review", "ready")]
     + [f"gh pr {sub} 7" for sub in ("lock", "unlock", "update-branch")]
     + [f"gh label {sub} bug" for sub in ("create", "edit", "delete", "clone")]
-    + [f"gh release {sub} v1.0.0" for sub in ("create", "edit", "delete", "delete-asset", "upload")]
+    + [f"gh release {sub} v1.0.0" for sub in ("create", "new", "edit", "delete", "delete-asset", "upload")]
     + [f"gh workflow {sub} ci.yml" for sub in ("run", "enable", "disable")]
     + [f"gh run {sub} 123" for sub in ("rerun", "cancel", "delete")]
     + [f"gh repo {sub} o/r" for sub in ("create", "edit", "delete", "rename", "archive", "unarchive", "fork")]
     + [f"gh {group} {sub} NAME" for group in ("secret", "variable") for sub in ("set", "delete")]
+    # #3593: every write of gh's own commands, and of gh api however its flags are written
+    + ["gh pr revert 7", "gh repo new o/r", "gh cache delete 7", "gh skill publish", "gh skills publish"]
+    + ["gh repo sync o/r", "gh repo sync o/r -b x --force", "gh repo sync --source a/b --branch x o/r"]
+    + [f"gh discussion {sub} 7" for sub in ("create", "comment", "edit")]
+    + [f"gh project {sub} 7" for sub in ("close", "copy", "create", "delete", "edit", "link", "unlink")]
+    + [f"gh project {sub} 7" for sub in ("field-create", "field-delete", "mark-template")]
+    + [f"gh project item-{sub} 7" for sub in ("add", "archive", "create", "delete", "edit")]
+    + [f"gh gist {sub} 7" for sub in ("create", "new", "delete", "edit", "rename")]
+    + [f"gh {group} create x" for group in ("agent-task", "agent-tasks", "agent", "agents")]
+    + [f"gh codespace {sub}" for sub in ("create", "delete", "edit", "rebuild", "stop", "ports visibility 80:org")]
+    + ["gh cs delete", "gh ssh-key add k.pub", "gh ssh-key delete 7", "gh gpg-key add k.asc", "gh gpg-key delete 7"]
+    + [f"gh issue artifact {sub} 7" for sub in ("create", "delete", "edit")]
+    + ["gh issue -R o/r artifact create 7", "gh repo autolink create K- u", "gh repo autolink delete 7"]
+    + ["gh issue artifact new 7", "gh repo autolink new K- u"]
+    + ["gh event subscription create", "gh event subscription delete 7"]
+    + [f"gh codespace ports {flag} x visibility 80:org" for flag in ("-c", "--codespace", "-q", "--json", "-t")]
+    + ["gh codespace ports --codespace=x visibility 80:org", "gh codespace -c x delete"]
+    + ["gh issue -b hi comment 7", "gh issue --body hi -R o/r comment 7", "gh -R o/r pr merge 7"]
+    + ["gh repo sync -- o/r", "gh repo -s a/b sync o/r"]
+    + ["gh repo deploy-key add k.pub", "gh repo deploy-key delete 7"]
+    + [
+        "gh api -iXPUT repos/o/r/pulls/7/merge",
+        "gh api -iX PATCH repos/o/r/issues/7",
+        "gh api --include -XPATCH repos/o/r/issues/7",
+        "gh -X PATCH api repos/o/r/issues/7",
+        "gh -f name=bug api repos/o/r/labels",
+        "gh api -iX=DELETE repos/o/r/issues/7/labels/bug",
+        "gh api repos/o/r/labels -if name=bug",
+        "gh api repos/o/r/labels -iFname=bug",
+        "gh api repos/o/r/labels -f=name=bug",
+        "gh api -X GET -X POST repos/o/r/labels",
+        "gh api -q .x -iXPOST -- repos/o/r/labels",
+        "gh api -if query='mutation { addComment(input: $input) { clientMutationId } }' graphql",
+        "gh api graphql -iFquery=@mutation.graphql",
+        "gh api repos/o/r/issues/7 -H 'X-HTTP-Method-Override: PATCH'",
+    ]
     + [
         "gh issue comment 7 --body 'Fixed in #8'",
         "gh pr merge 7 --squash --delete-branch",
@@ -494,6 +532,35 @@ GH_READS = (
     "gh api -X GET repos/o/r/issues -f state=open",
     "gh api --method GET search/issues -F q=repo:o/r",
     "gh api graphql -f query='query { viewer { login } }'",
+    # #3593: reads whose flags are bundled or whose values look like a write's
+    "gh api -i repos/o/r/pulls/7",
+    "gh api repos/o/r/issues -- -XPUT",
+    "gh api -iX GET repos/o/r/issues -f state=open",
+    "gh api -X=GET repos/o/r/issues -f state=open",
+    "gh api -X POST -X GET repos/o/r/issues",
+    "gh api -iq .f repos/o/r/issues",
+    "gh api -q -XPUT repos/o/r/issues",
+    "gh api --jq --input repos/o/r/issues",
+    "gh api repos/o/r/issues -H 'Accept: application/vnd.github+json'",
+    "gh api graphql -if query='query { viewer { login } }' -F n=7 --paginate",
+    "gh api -iX POST graphql -f query='{ viewer { login } }'",
+    "gh repo sync",
+    "gh repo sync --branch main --source o/r",
+    "gh repo autolink list",
+    "gh repo deploy-key list",
+    "gh issue artifact list 7",
+    "gh codespace ports",
+    "gh codespace ports -c visibility",
+    "gh codespace ports -c x forward 80:80",
+    "gh event subscription list",
+    "gh event listen",
+    "gh issue artifact download 7",
+    "gh issue -s create list",
+    "gh -X GET api repos/o/r/issues -f state=open",
+    "gh repo sync --",
+    "gh project item-list 7",
+    "gh pr checkout 7",
+    "gh cache list",
 )
 
 
@@ -507,6 +574,68 @@ def test_s026_3_gh_write_refused_with_app_id(box: Sandbox, command: str) -> None
     for prefix in ("", "GH_TOKEN=$T ", 'GH_TOKEN="$(cat token)" '):
         instead = refused(bash(prefix + command, box.app), "app-writes", "D-14")
         assert instead == [*SHIPMILL, "gh", *gh_args(command)]
+
+
+# gh's subcommands with their own (2.108, `gh help reference`), and which of those write
+DEEPER = {
+    ("codespace", "ports"): {"visibility"},
+    ("event", "subscription"): {"create", "delete"},
+    ("issue", "artifact"): {"create", "new", "delete", "edit"},
+    ("repo", "autolink"): {"create", "new", "delete"},
+    ("repo", "deploy-key"): {"add", "delete"},
+    ("repo", "gitignore"): set(),
+    ("repo", "license"): set(),
+}
+
+
+def test_3593_a_subcommands_own_writes_are_listed() -> None:
+    assert {key: subs for key, subs in DEEPER.items() if subs} == DELIVERY.GH_NESTED_WRITES
+
+
+def test_3593_a_merge_past_a_flags_value_keeps_the_merge_rules(box: Sandbox) -> None:
+    for command in ("gh pr -t x merge 7 --rebase", "uvx --from x shipmill gh --as-host pr merge 7 --rebase"):
+        assert "--squash" in refused(bash(command, box.app), "rebase-merge", "D-96")
+
+
+def test_3593_every_command_gh_has_is_a_write_or_no_write_of_github() -> None:
+    """A command shipmill knows (`gh_landing`, from gh's own reference) is a read (`HOST_READS`), listed as a
+    write, or here: it writes this machine alone, or its own subcommands tell"""
+    others = {
+        "agent-task": "list view",
+        "alias": "delete import ls set",
+        "attestation": "download trusted-root verify",
+        "auth": "login logout refresh setup-git switch",
+        "cache": "ls",
+        "codespace": "code cp jupyter list ls logs ports ssh view",
+        "config": "clear-cache ls set",
+        "discussion": "list ls view",
+        "event": "listen subscription",  # listen may subscribe, but it is there to read events
+        "extension": "browse create install ls remove search upgrade",
+        "gist": "clone ls",
+        "gpg-key": "list ls",
+        "issue": "artifact ls",
+        "label": "ls",
+        "org": "ls",
+        "pr": "checkout co ls",
+        "project": "ls",
+        "release": "ls verify verify-asset",
+        "repo": "autolink deploy-key gitignore license ls read-dir read-file set-default sync",
+        "ruleset": "ls",
+        "run": "ls",
+        "secret": "ls",
+        "skill": "install list ls preview search update",
+        "ssh-key": "list ls",
+        "variable": "ls",
+        "workflow": "ls",
+    }
+    for group, named in gh_landing._SUBCOMMANDS.items():
+        reads = HOST_READS.get(group, frozenset())
+        if reads is None:
+            continue
+        nested = {sub for of, sub in DELIVERY.GH_NESTED_WRITES if of == group}
+        assert nested == {sub for sub in named.split() if DEEPER.get((group, sub))}, group
+        left = set(named.split()) - reads - DELIVERY.GH_WRITES.get(group, frozenset())
+        assert left == set(others.get(group, "").split()), group
 
 
 @pytest.mark.parametrize("command", GH_WRITES)
