@@ -1,0 +1,74 @@
+{
+  "flags": [
+    "--role",
+    "maintainer=amy",
+    "--parked-days",
+    "14"
+  ],
+  "triage": {
+    "7": {
+      "number": 7,
+      "state": "NEEDS_PR",
+      "title": "issue 7 \u00ab\u00e9\u00bb",
+      "note": "",
+      "links": [
+        8
+      ],
+      "due": null,
+      "updated": "2026-12-24T09:00:00Z"
+    },
+    "12": {
+      "number": 12,
+      "state": "NEEDS_DECISION",
+      "title": "issue 12 \u00ab\u00e9\u00bb",
+      "note": "",
+      "links": [
+        13
+      ],
+      "due": null,
+      "updated": "2026-12-24T09:00:00Z"
+    },
+    "15": {
+      "number": 15,
+      "state": "WITH_PERSON",
+      "title": "issue 15 \u00ab\u00e9\u00bb",
+      "note": "",
+      "links": [
+        16
+      ],
+      "due": null,
+      "updated": "2026-12-24T09:00:00Z",
+      "assignees": [
+        "amy"
+      ],
+      "teams": []
+    },
+    "20": {
+      "number": 20,
+      "state": "BLOCKED",
+      "title": "issue 20 \u00ab\u00e9\u00bb",
+      "note": "",
+      "links": [],
+      "due": null,
+      "updated": "2026-12-24T09:00:00Z"
+    },
+    "21": {
+      "number": 21,
+      "state": "WITH_PERSON",
+      "title": "issue 21 \u00ab\u00e9\u00bb",
+      "note": "",
+      "links": [
+        22
+      ],
+      "due": null,
+      "updated": "2026-12-24T09:00:00Z",
+      "assignees": [
+        "bo"
+      ],
+      "teams": []
+    }
+  },
+  "inputs": "abc",
+  "reconciled": "2026-12-25T09:15:00+00:00",
+  "read": "2026-12-25T11:15:07.250000+02:00"
+}

@@ -1,0 +1,35 @@
+{
+  "at": "2026-12-25T09:15:00+00:00",
+  "claims": "claims: 1 deleted",
+  "permissions": {
+    "parts": [
+      "closed #4"
+    ]
+  },
+  "rows": [
+    {
+      "agent": true,
+      "detail": "PLAN_DUE G-1",
+      "fix": "shipmill goal plan",
+      "state": "PLANS",
+      "subject": "octo/demo"
+    },
+    {
+      "agent": false,
+      "detail": "no run since \u00abMonday\u00bb",
+      "fix": null,
+      "state": "BOT_STALLED",
+      "subject": "release"
+    }
+  ],
+  "tag": "v1.2.0",
+  "upgrades": {
+    "proposed": [
+      {
+        "id": "changelog-fragments",
+        "issue": 7,
+        "outcome": "opened"
+      }
+    ]
+  }
+}

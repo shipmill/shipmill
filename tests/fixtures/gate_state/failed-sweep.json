@@ -1,0 +1,19 @@
+{
+  "at": "2026-12-25T09:15:00+00:00",
+  "permissions": {
+    "error": "HTTP 403"
+  },
+  "rows": [
+    {
+      "agent": true,
+      "detail": "PLAN_DUE G-1",
+      "fix": "shipmill goal plan",
+      "state": "PLANS",
+      "subject": "octo/demo"
+    }
+  ],
+  "tag": null,
+  "upgrades": {
+    "error": "HTTP 502"
+  }
+}
