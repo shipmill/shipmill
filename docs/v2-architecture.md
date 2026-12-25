@@ -256,8 +256,9 @@ Of the 199: 99 kept, 59 kept-reworded and 41 retired. Of the 41 retired, 37 are 
 
 The maintainer accepted the classification as it stands on 2026-12-16. D-85, D-93 and D-149 are
 checked again when the phase that replaces their mechanism starts (D-85 and D-93 in 4.2's relay
-family, D-149 in 4.1's state readers), and that phase's spec confirms or reverses the call. A
-retired decision is not removed from `docs/decisions.md`
+family, D-149 in 4.1's state readers), and that phase's spec confirms or reverses the
+call. Spec 171 confirms D-85 and D-93, which D-229 and D-228 supersede, and restates D-103 and D-180 on
+the marker (D-230, D-231). A retired decision is not removed from `docs/decisions.md`
 (the ledger is append-only); each phase's spec adds a decision that supersedes the ones it
 retires or rewords, naming them, as the repo's rule requires. D-200 and D-201, which spec 161
 adds in #3001, are kept: D-200's reads are v2's first commands, and D-201 is the output rule
@@ -313,13 +314,12 @@ listing until 4.3. `doctor` and `state setup` move in 4.5, with the setup code t
 
 ### 4.2 Operations
 
-Every write behind an operation, families in the order spec 143's slices set: relays and notes
-(`decision answer`, `decision note`, `decision veto`, `goal-plan answer`, `project`,
-`opportunity`), asking and deciding (`decision ask`, `decision decide`, `triage verdict`),
-progress and waits, claims (`take`), links and plans (`goal-plan`, `spec`), pull requests (open,
-`revert open`, the merge with `pr_gate`'s verdict), labels; then `shipmill gh` becomes routing
-only (no rule of its own) and the skills' command forms (spec 132) are updated in the same pull
-requests.
+Every write behind an operation. Spec 171 lists the commands, the frame a write has on the core, and
+the slices that run in parallel: relays and notes, asking and deciding, progress, claims, links and
+waits, readings, reviews, pull requests and specs, `pool` (which this page first put in 4.5), and the
+merge gate, `script pr-gate`, with the merge that reads its verdict. `shipmill gh` becomes routing only
+in the last slice, and the skills' command forms (spec 132) change in the pull request that moves each
+command.
 
 ### 4.3 The gate and its tick
 
@@ -353,8 +353,8 @@ they are within this phase; their own redesign, if any, is a later spec.
 
 ### 4.5 Setup and the rest
 
-`init`, `app-create`, `app-install`, `app-login`, `launchd`, `check`, `review`, `pool`,
-`cluster`, `product`, `retire`, `edit`, and whatever the parser still routes to the old cli.
+`init`, `app-create`, `app-install`, `app-login`, `launchd`, `check`, `review`,
+`product`, `retire`, `edit`, and whatever the parser still routes to the old cli.
 
 ### 4.6 Removal
 
@@ -410,12 +410,12 @@ they were:
 | Phase | Pull requests, revised | Lines of v2 code, revised |
 |---|---|---|
 | 4.1 reads | 27 | 40,000 to 48,000 |
-| 4.2 operations | 20 to 28 | 24,000 to 32,000 |
+| 4.2 operations | 27 (spec 171) | about 36,000: 25,500 moved, 10,700 new |
 | 4.3 gate and tick | 8 to 12 | 12,000 to 18,000 |
 | 4.4 release workflows | 10 to 14 | 14,000 to 20,000 |
 | 4.5 setup and the rest | 8 to 12 | 12,000 to 18,000 |
 | 4.6 removal | 2 to 3 | minus the old tree |
-| Total, 4.0 included in the pull requests alone | 86 to 107 | 102,000 to 136,000 |
+| Total, 4.0 included in the pull requests alone | 93 to 106 | 114,000 to 140,000 |
 
 The effort was not measured, so its column stands as the first estimate. Most of a move's lines
 are lifted, so they cost less than new ones.

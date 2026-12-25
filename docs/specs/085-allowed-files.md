@@ -169,7 +169,7 @@ gate's NEEDS_DECISION line and its `files:` lines. No flag of `shipmill gh` or o
 - D-79: the issues a pull request names are the ones its closing keywords close, read as GitHub reads them, and the ones it names as `Part of #N`
 - D-81: an ask held by the gate with no zone of its own, lifted by the maintainer's answer, has precedent in the approved-spec hold
 - D-89: the newest trusted answer is the one read
-- D-93: a relayed answer is read by the relay grammar
+- D-228: a relayed answer is read by the relay grammar
 - D-106: a counting comment edited after the pull request opened holds it
 - D-136 (supersedes D-131, which superseded D-109): an accepting answer keeps lifting a `files:` line at a new head while its file's own change is the same
 

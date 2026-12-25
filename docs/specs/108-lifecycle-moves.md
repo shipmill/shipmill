@@ -187,7 +187,7 @@ session that needs the item's state asks `shipmill status --item <n>`.
 - D-61: the login in a code span, so the record emails nobody
 - D-62: the agent marker on every body `shipmill gh` writes
 - D-68: the App's relay of a maintainer's answer is that answer
-- D-93: the relay grammar every reader shares
+- D-228: the relay grammar every reader shares
 - D-115: an opportunity's accept and decline may be the App's on a relay of the maintainer's
 - D-152, D-173: an accept naming a standing measure is that measure's plan request, and `opportunity accept` takes one
 - D-192: a move reads no item state after its writes

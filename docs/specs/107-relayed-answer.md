@@ -140,7 +140,7 @@ Like `shipmill gh`, each exits 2 when the App's token can't be had, and with
 - D-61: the login in a code span, so the record emails nobody
 - D-62: the agent marker on every body `shipmill gh` writes
 - D-68: the App's relay of a maintainer's answer is that answer
-- D-93: the relay grammar every reader shares
+- D-228: the relay grammar every reader shares
 - D-14: as the App, any failure to get the token exits 2
 - D-152, D-173: an accept naming a standing measure is that measure's plan request, and `opportunity accept` takes one
 

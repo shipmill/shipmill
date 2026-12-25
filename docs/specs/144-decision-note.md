@@ -121,8 +121,8 @@ before its `Until:` condition holds, or, without one, until the maintainer says 
 - D-16
 - D-61
 - D-68
-- D-93
-- D-103
+- D-228
+- D-230
 - D-181: added by this spec, an exception to D-62 for the decision note
 
 ## Issues
