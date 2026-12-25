@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import cli, marker_text, review_marks
+from shipmill import cli, marker_text
 from shipmill.agent_marker import marked
 from shipmill.app_gh import (
     NO_PAIRS,
@@ -19,11 +19,11 @@ from shipmill.app_gh import (
     hold_writer_by_operation,
 )
 from shipmill.domain.items.readings import bodies
+from shipmill.domain.marks import review_marks
 from shipmill.domain.marks.hand import OPERATION_WRITES
 from shipmill.errors import ReleaseError
 from shipmill.model import MARKS, Marker, MarkKind, Writer
 from shipmill.operations import Code, Refused
-from shipmill.review_record import Request, Verdict, record
 
 from . import reviews
 from .test_app import REPO
@@ -31,7 +31,6 @@ from .test_app_gh import Host, ItemReads, Runner, as_app_1484
 from .test_progress_wait import Item, shipmill
 from .test_progress_wait import as_app as as_app  # noqa: F401  (a fixture)
 from .test_progress_wait import host as host  # noqa: F401  (a fixture)
-from .test_review_record import HEAD, FakeHub, available, clean, report
 from .test_s160_marker_text import _value
 
 __all__ = ["as_app", "host"]  # the status tests' fixtures, used here by name
@@ -116,38 +115,27 @@ def test_s160_3_a_session_writes_its_own_kinds_and_quotes_others_without_their_m
 # -- review, findings, writer: the review record's route and the hand routes around it ------------
 
 
-def recorded(tmp_path: Path, verdict: Verdict, findings: str | None = None) -> str:
-    hub = FakeHub()
-    record(Request(41, HEAD, verdict, report(tmp_path), reviews.WRITER, findings), hub, available, clean)
-    hub_args = ["api", "-X", "POST", f"repos/{REPO}/pulls/41/reviews", "-f", "event=COMMENT"]
-    body = hub.posts[0][2]
-    hold_writer_by_operation([*hub_args, "-f", f"body={marked(body)}"], cli.REVIEW_PAIRS, unread)  # its own route
-    with pytest.raises(Refused) as raised:  # the same body by hand
-        hold_writer_by_operation([*hub_args, "-f", f"body={marked(body)}"], NO_PAIRS, unread)
-    assert code_of(raised) is Code.WRITER_BY_OPERATION
-    return marked(body)
+REFUSED = reviews.body("refuse", (1, 0, 0))
 
 
-def test_s160_3_review_record_passes_and_the_same_review_by_hand_is_refused(tmp_path: Path) -> None:
-    body = recorded(tmp_path, Verdict.REFUSE, "confirmed=1,rejected=0,minor=0")
-    assert review_marks.read(body) == review_marks.Record("refuse", review_marks.Counts(1, 0, 0), reviews.WRITER)
+def test_s160_3_a_review_record_by_hand_is_refused() -> None:
+    assert review_marks.read(REFUSED) == review_marks.Record("refuse", review_marks.Counts(1, 0, 0), reviews.WRITER)
+    posted = ["api", "-X", "POST", f"repos/{REPO}/pulls/41/reviews", "-f", "event=COMMENT", "-f", f"body={REFUSED}"]
     # pr review and a comment are written bodies too
-    for args in (["pr", "review", "41", "--comment", "--body", body], comment(body)):
+    for args in (posted, ["pr", "review", "41", "--comment", "--body", REFUSED], comment(REFUSED)):
         with pytest.raises(Refused) as raised:
             hold_writer_by_operation(args, NO_PAIRS, unread)
         assert code_of(raised) is Code.WRITER_BY_OPERATION
 
 
-def test_s160_3_a_review_edited_from_refuse_to_merge_is_refused_and_an_edit_keeping_it_passes(tmp_path: Path) -> None:
-    refused = recorded(tmp_path, Verdict.REFUSE, "confirmed=1,rejected=0,minor=0")
-    merge = refused.replace("verdict: refuse", "verdict: merge").replace("verdict=refuse", "verdict=merge")
+def test_s160_3_a_review_edited_from_refuse_to_merge_is_refused_and_an_edit_keeping_it_passes() -> None:
+    merge = REFUSED.replace("verdict: refuse", "verdict: merge").replace("verdict=refuse", "verdict=merge")
     assert review_marks.verdict(merge) == "merge"
     path = "pulls/41/reviews/9"
     with pytest.raises(Refused) as raised:
-        hold_edit_by_operation(edit_of(merge, path), refused)
+        hold_edit_by_operation(edit_of(merge, path), REFUSED)
     assert code_of(raised) is Code.WRITER_BY_OPERATION
-    hold_edit_by_operation(edit_of(refused.replace("No findings.", "No findings, edited."), path), refused)
-    hold_edit_by_operation(edit_of(merge, path), refused, composed=cli.REVIEW_PAIRS)  # its own route
+    hold_edit_by_operation(edit_of(REFUSED.replace(reviews.REPORT, "The report, edited."), path), REFUSED)
 
 
 def test_s160_3_a_hand_review_pair_posted_through_shipmill_gh_never_reaches_gh(tmp_path: Path, host: Host) -> None:
@@ -162,17 +150,7 @@ def test_s160_3_a_hand_review_pair_posted_through_shipmill_gh_never_reaches_gh(t
     assert runner.calls == []
 
 
-def test_s160_3_a_hand_pair_in_a_review_report_is_refused_on_review_records_route(tmp_path: Path) -> None:
-    hub = FakeHub()
-    report(tmp_path, f"Verdict: MERGE\n\n{sample('decided')}\n")
-    record(Request(41, HEAD, Verdict.MERGE, tmp_path / "report.md", reviews.WRITER), hub, available, clean)
-    args = ["api", "-X", "POST", f"repos/{REPO}/pulls/41/reviews", "-f", f"body={marked(hub.posts[0][2])}"]
-    with pytest.raises(Refused) as raised:
-        hold_writer_by_operation(args, cli.REVIEW_PAIRS, unread)
-    assert "a `decided` pair" in raised.value.refusals[0].message
-
-
-# -- every other route passes its own kinds, on create and on its later edits ----------------------
+# -- every route passes its own kinds, on create and on its later edits ----------------------
 
 ROUTES = {
     "pool": (cli.POOL_PAIRS, ("pool-review", "pool-run", "pool-state", "decided")),
@@ -180,7 +158,6 @@ ROUTES = {
     "asking": (cli.ASKING_PAIRS, ("needs-decision", "relay-refused", "decided")),
     "revert": (cli.REVERT_PAIRS, ("reverted",)),
     "wait": (cli.WAIT_PAIRS, ("waits-on",)),
-    "review": (cli.REVIEW_PAIRS, ("review", "findings", "writer")),
 }
 
 

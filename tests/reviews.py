@@ -4,8 +4,9 @@ line over its marker line through `review_marks.pairs`, the reviewer's report un
 marked as `shipmill gh` marks the review it posts, so a reader counts it (D-62). A record naming no
 writer, written before spec 118, is built pair by pair through `marker_text.render`"""
 
-from shipmill import marker_text, review_marks
+from shipmill import marker_text
 from shipmill.agent_marker import marked
+from shipmill.domain.marks import review_marks
 from shipmill.model import Marker
 
 WRITER = "reviewer-2"

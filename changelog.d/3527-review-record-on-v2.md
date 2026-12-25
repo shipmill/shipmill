@@ -1,0 +1,2 @@
+### Changed
+- `shipmill review record` runs from the v2 core and prints one JSON object off a terminal or with `--json`: `ok`, `command`, `item`, `head`, `verdict`, `review` and `already`. On a terminal or with `--text` it prints the line it printed before. The review it posts is the same byte for byte. A refusal names every broken argument at once, and a checkout with no App is refused with `APP_ALONE`. Run again after GitHub's answer was lost, it finds the review it posted and posts no second one (#3527)

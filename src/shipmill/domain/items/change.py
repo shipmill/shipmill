@@ -209,9 +209,32 @@ class Unlinked:
         _link(self.ref, self.other, self.kind)
 
 
+@dataclass(frozen=True, slots=True)
+class Reviewed:
+    """A review the write posted on a pull request, and its URL. No fact of the item's row is a review,
+    so the row stays"""
+
+    ref: ItemRef
+    url: str
+
+    def __post_init__(self) -> None:
+        _ref(self.ref, "a reviewed item")
+        _url(self.url, "a review's URL")
+
+
 # S-158-32: one typed value per kind of write a change names (spec 158 section 11's table)
-type Change = Commented | CommentEdited | Labelled | ItemClosed | Reopened | Created | Linked | Unlinked
-CHANGES: tuple[type, ...] = (Commented, CommentEdited, Labelled, ItemClosed, Reopened, Created, Linked, Unlinked)
+type Change = Commented | CommentEdited | Labelled | ItemClosed | Reopened | Created | Linked | Unlinked | Reviewed
+CHANGES: tuple[type, ...] = (
+    Commented,
+    CommentEdited,
+    Labelled,
+    ItemClosed,
+    Reopened,
+    Created,
+    Linked,
+    Unlinked,
+    Reviewed,
+)
 
 # What a read extracts from a text of an item (`item_facts.text_marks` with the reader's
 # --bot-login, `item_cache.EXTRACTION`): whether it is shipmill's own, its markers, its malformed
@@ -284,6 +307,8 @@ def apply_change(facts: ItemFacts, change: Change, extract: Extract, text_wait: 
         return _replaced(facts, open=False, closed_at=github_time(change.at), close=close, closed_as=change.reason)
     if isinstance(change, (Reopened, Created)):
         return None
+    if isinstance(change, Reviewed):
+        return facts
     return _relation(facts, change, text_wait)
 
 

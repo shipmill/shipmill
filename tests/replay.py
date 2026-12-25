@@ -21,6 +21,7 @@ from typing import Any, Self
 NOW = "2026-12-24T12:00:00Z"
 COMMENTS = re.compile(r"repos/([^/]+/[^/]+)/issues/(\d+)/comments(?:\?.*)?")
 COMMENT = re.compile(r"repos/([^/]+/[^/]+)/issues/comments/(\d+)")
+REVIEWS = re.compile(r"repos/([^/]+/[^/]+)/pulls/(\d+)/reviews(?:\?.*)?")
 ITEM = re.compile(r"repos/([^/]+/[^/]+)/issues/(\d+)")
 CALL = re.compile(r"\n[^\n]*\n<!-- shipmill:call [^\n]*-->\s*\Z")
 NEW_ID = 9_000_000_000
@@ -33,13 +34,13 @@ class Unrecorded(AssertionError):
 
 class Replay:
     """state holds the recording and grows with the writes: `viewer`, `repo`, `items` by number
-    (`{"issue": ..., "comments": [...]}`), `refs` by name and `commits` by sha, `reads` by the arguments
-    joined, `writes`, `calls` and `unknown`. `fail` breaks a write by its place, from 0:
-    `{"0": {"stderr": ..., "landed": bool}}`"""
+    (`{"issue": ..., "comments": [...]}`), a pull request's `reviews` by its number, `refs` by name and
+    `commits` by sha, `reads` by the arguments joined, `writes`, `calls` and `unknown`. `fail` breaks a
+    write by its place, from 0: `{"0": {"stderr": ..., "landed": bool}}`"""
 
     def __init__(self, state: dict[str, Any]) -> None:
         self.state = state
-        for name in ("items", "refs", "commits", "reads", "fail"):
+        for name in ("items", "reviews", "refs", "commits", "reads", "fail"):
             state.setdefault(name, {})
         for name in ("writes", "calls", "unknown"):
             state.setdefault(name, [])
@@ -108,6 +109,12 @@ class Replay:
             if method == "POST" and item is not None:
                 made = self._comment(found[1], found[2], str(fields["body"]))
                 return self._write(method, route, fields, lambda: item["comments"].append(made), _jq(made, jq))
+        elif found := REVIEWS.fullmatch(route):
+            held = self.state["reviews"].setdefault(found[2], [])
+            if method == "GET":
+                return 0, _jq(held, jq), ""
+            made = self._review(found[1], found[2], len(held), fields)
+            return self._write(method, route, fields, lambda: held.append(made), _jq(made, jq))
         elif found := COMMENT.fullmatch(route):
             every = [c for item in self.state["items"].values() for c in item["comments"]]
             one = next((c for c in every if str(c["id"]) == found[2]), None)
@@ -126,9 +133,9 @@ class Replay:
         elif route == f"repos/{self.state['repo']}/issues" and method == "POST":
             number = max(map(int, self.state["items"]), default=0) + 1
             filed = self._issue(number, fields)
-            held = {"issue": filed, "comments": []}
+            new = {"issue": filed, "comments": []}
             return self._write(
-                method, route, fields, lambda: self.state["items"].update({str(number): held}), _jq(filed, jq)
+                method, route, fields, lambda: self.state["items"].update({str(number): new}), _jq(filed, jq)
             )
         return self._recorded(words)
 
@@ -204,6 +211,16 @@ class Replay:
             "created_at": NOW,
             "updated_at": NOW,
             "html_url": f"https://github.com/{repo}/issues/{number}#issuecomment-{id_}",
+        }
+
+    def _review(self, repo: str, number: str, before: int, fields: dict[str, Any]) -> dict[str, Any]:
+        id_ = NEW_ID + before
+        return {
+            "id": id_,
+            "user": {"login": self.state["viewer"]},
+            "commit_id": fields["commit_id"],
+            "body": fields["body"],
+            "html_url": f"https://github.com/{repo}/pull/{number}#pullrequestreview-{id_}",
         }
 
     def _issue(self, number: int, fields: dict[str, Any]) -> dict[str, Any]:

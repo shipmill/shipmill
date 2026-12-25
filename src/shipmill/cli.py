@@ -155,8 +155,6 @@ from shipmill import (
     requires,
     revert,
     review,
-    review_marks,
-    review_record,
     roles,
     script_commands,
     spec_adopt,
@@ -309,7 +307,7 @@ from shipmill.claude_token import (
     read_key,
     read_token,
 )
-from shipmill.commands import decide_classify, entry
+from shipmill.commands import entry
 from shipmill.commands.frame import Desk
 from shipmill.config import CONFIG_PATH, Table, config_path
 from shipmill.config import read as read_config
@@ -507,8 +505,6 @@ from shipmill.operate import (
 )
 from shipmill.operations import Refused
 from shipmill.ops import progress, reported
-from shipmill.ops.area_record import RecordReads
-from shipmill.ops.change_zones import Pulls
 from shipmill.ops.classify import classify_change
 from shipmill.permission_notice import Seams, api_reads
 from shipmill.planner import Actor, Event, Hotfix, Planner, Proposal
@@ -545,7 +541,6 @@ from shipmill.tick_read import settle as tick_settle
 from shipmill.upgrades import UpgradeId, apply, find, offers, pending
 from shipmill.upgrades import propose as propose_upgrades
 from shipmill.version import Version
-from shipmill.views.decide_classify import landing_lines
 from shipmill.walk import DECISION_LABEL, VIEWS
 from shipmill.worktrees import ClaudeSessions, Sessions, judge, prune, table
 from shipmill.worktrees import report as worktrees_report
@@ -760,31 +755,6 @@ def _parser() -> argparse.ArgumentParser:
             q.add_argument("cap", type=int, metavar="N", help="the cap, a whole number from 0")
         else:
             q.add_argument("target", metavar="I-n|GLOB", help="the rule's id or the protected glob")
-    q = reviews.add_parser(
-        "record",
-        help="post, as the App, the review of a pull request's head that pr_gate.py reads as its record (spec 055)",
-    )
-    q.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
-    q.add_argument("number", type=int, metavar="N", help="the pull request")
-    q.add_argument("--head", required=True, metavar="SHA", help="the head the review read, its full 40-character SHA")
-    q.add_argument(
-        "--verdict", required=True, choices=[v.value for v in review_record.Verdict], help="the reviewer's verdict"
-    )
-    q.add_argument(
-        "--findings",
-        metavar="confirmed=N,rejected=N,minor=N",
-        help="the second look's marks over a refusal's findings, written on the line after the marker (spec 075)",
-    )
-    q.add_argument(
-        "--body-file", required=True, type=Path, help="the reviewer's report, written after the verdict's marker line"
-    )
-    q.add_argument(
-        "--writer",
-        required=True,
-        type=_session_id,
-        metavar="SESSION",
-        help="the recording session's id; a session that pushed a commit to the pull request can't record (spec 118)",
-    )
 
     p = sub.add_parser(
         "milestones",
@@ -1578,7 +1548,6 @@ def main(
     gh_runner: GhRunner | None = None,
     library: Library | None = None,
     downstream_reader: Reader | None = None,
-    pulls: Pulls | None = None,
     merge_reader: MergeReader | None = None,
     credit_reader: CreditReader | None = None,
     login: LoginReader | None = None,
@@ -1593,7 +1562,6 @@ def main(
     merge_gate: GateRun | None = None,
     gh_feed: GhFeed | None = None,
     gh_tee: GhTee | None = None,
-    record_reads: RecordReads | None = None,
     chains: link.ChainsRunner | None = None,
     execute: Exec | None = None,
     git_env: Mapping[str, str] | None = None,
@@ -1606,8 +1574,7 @@ def main(
     doctor's AGENT_AS_PERSON read), environ for this process's env, home for the user's home,
     gh_runner for running `shipmill gh`'s gh, library for the library's repository
     `downstream start` and `collect` write checks on, downstream_reader for
-    what doctor reads of the secrets and the downstream workflows, pulls for the pull
-    request `review record` classifies, merge_reader for the pull request a `shipmill
+    what doctor reads of the secrets and the downstream workflows, merge_reader for the pull request a `shipmill
     gh` merge reads, credit_reader for what its credit reads (spec 049), login for the
     host's gh login, claude for the `claude plugin` and `gh api` commands
     plugin-clean runs, gh_capture for the gh that reads an edit's current body (spec 050), and
@@ -1619,8 +1586,6 @@ def main(
     doctor's landing row reads (spec 054), and merge_gate for the pr_gate.py a `shipmill gh` merge
     runs (spec 055), and gh_feed for running `shipmill gh`'s gh with the stdin the leak check read
     (spec 081), gh_tee for its `issue create`'s gh, whose printed URL names the item (S-158-37),
-    and record_reads for the issues and deployments it reads when the base's levels ask for the
-    production record (spec 083),
     and chains for the chains.py `link` and `unlink` run (spec 041),
     and git_env for the variables `queue`'s refusal runs its
     checkout's git with over this process's environment, apart from environ (D-208), as tests pass
@@ -1678,7 +1643,7 @@ def main(
         "pr",
         "decision",
         *_RELAYS,
-    ) or (args.command == "review" and args.review_command == "record"):
+    ):
         readers = _GhReaders(
             merge_reader or _gh_reader,
             credit_reader or _credit_reader,
@@ -1703,13 +1668,6 @@ def main(
             return _asking(root, args, through)  # spec 150: through shipmill gh's path
         if args.command == "pr":
             return _pr_open(root, args, through)  # spec 156: its write through shipmill gh's composed route
-        if args.command == "review":
-
-            def classify(top: Path) -> decide_classify.Reads:  # S-083-11: read as `decide classify --pr` reads them
-                own = decide_classify.Reads.of(top)
-                return decide_classify.Reads(pulls or own.pulls, record_reads or own.record, rules_reader or own.rules)
-
-            return _review_record(root, args, through, classify)
         if args.command == "revert":
             return _revert_open(root, args, through)
         if args.command in (
@@ -4903,7 +4861,6 @@ RELAY_PAIRS = ComposedPairs.of("relay", "decision-note")  # decision answer, not
 ASKING_PAIRS = ComposedPairs.of("needs-decision", "relay-refused", "decided")  # decision ask and decide
 REVERT_PAIRS = ComposedPairs.of("reverted")
 WAIT_PAIRS = ComposedPairs.of("waits-on")
-REVIEW_PAIRS = ComposedPairs.of(*review_marks.KINDS)
 
 
 def _through_gh(
@@ -5535,114 +5492,6 @@ class _WaitHub:
         )
 
 
-def _review_record(
-    root: Path, args: argparse.Namespace, path: _GhPath, classify: Callable[[Path], decide_classify.Reads]
-) -> int:
-    """S-055-16: `review record`, in the checkout's own repo, its GitHub read and write through
-    `shipmill gh`'s path, as the App only; prints what it recorded. S-083-11: the review holds
-    `decide classify --pr N`'s landing level and evidence, by the levels at origin/HEAD and read
-    as that command reads them, at the recorded head only"""
-    if not root.is_dir():
-        raise ReleaseError(f"--repo {root} is not a folder")
-    git = Git(root)
-    if not git.ok("rev-parse", "--show-toplevel"):
-        raise ReleaseError(
-            f"review record runs in the repo's checkout, and git can't read {root}: `git -C {root} status`"
-        )
-    top = Path(git.run("rev-parse", "--show-toplevel").strip())
-    repo = _origin_repo(top)
-    if repo is None:
-        raise ReleaseError(f"{top}'s origin isn't a GitHub repo, so review record has no pull request to review")
-    request = review_record.Request(
-        args.number, args.head, review_record.Verdict(args.verdict), args.body_file, args.writer, args.findings
-    )
-    vet = _through_vet(top, path)
-
-    def leaks(report: str) -> None:  # S-081-12: the report, as the review's body
-        vet.check("shipmill review record", [Text("the body", report)], repo)
-
-    def landing(head: review_record.Head) -> list[str]:  # S-083-11
-        found = decide_classify.read(top, DEFAULT_REF, args.number, classify(top))
-        if found.head != head.sha:
-            raise ReleaseError(
-                f"decide classify read #{args.number} at {found.head}, not the recorded head {head}: the pull "
-                "request moved since the review, so review its current head and record that; nothing was written"
-            )
-        return landing_lines(found.answer.landing)
-
-    hub = _ReviewHub(top, repo, path)
-    print(review_record.record(request, hub, lambda: _review_writes(top, path), leaks, landing))
-    return 0
-
-
-def _review_writes(top: Path, path: _GhPath) -> None:
-    """S-055-16: a review record is the App's, so without [agents] app_id, or without the App's key
-    (SHIPMILL_APP_KEY, else the default path), it exits 2 before any GitHub call"""
-    app_id = gh_identity_of(top).app_id
-    if app_id is None:
-        raise ReleaseError(
-            f"review record posts as the App, and {CONFIG_PATH} sets no [agents] app_id: a review record is "
-            "the App's (spec 055); nothing was written"
-        )
-    require_key(session_key(app_id, path.environ, path.home))
-
-
-class _ReviewHub:
-    """review record's GitHub calls, each one `shipmill gh`'s (`_gh`), as the App"""
-
-    def __init__(self, top: Path, repo: str, path: _GhPath) -> None:
-        self._top = top
-        self._repo = repo
-        self._path = path
-
-    def head(self, number: int) -> str:
-        route = f"repos/{self._repo}/pulls/{number}"
-        code, out = _through_gh(self._top, self._path, ["api", route])
-        if code != 0:
-            raise ReleaseError(f"gh api {route} exited {code}, so #{number}'s head can't be read; nothing was written")
-        try:
-            data = json.loads(out)
-        except json.JSONDecodeError:
-            data = None
-        head = data.get("head") if isinstance(data, dict) else None
-        sha = head.get("sha") if isinstance(head, dict) else None
-        if not isinstance(sha, str):
-            raise ReleaseError(f"gh api {route} answered no pull request's head: {out.strip()[:200]!r}")
-        return sha
-
-    def commits(self, number: int) -> list[review_record.Commit]:
-        """S-118-7: every page of the pull request's commits, each its SHA and message"""
-        route = f"repos/{self._repo}/pulls/{number}/commits?per_page=100"
-        jq = ".[] | {sha: .sha, message: .commit.message}"
-        code, out = _through_gh(self._top, self._path, ["api", "--paginate", route, "--jq", jq])
-        if code != 0:
-            raise ReleaseError(
-                f"gh api {route} exited {code}, so #{number}'s commits can't be read to show the writer pushed none "
-                "of them; nothing was written"
-            )
-        found = []
-        for line in out.splitlines():
-            if not line.strip():
-                continue
-            try:
-                item = json.loads(line)
-            except json.JSONDecodeError:
-                item = None
-            sha = item.get("sha") if isinstance(item, dict) else None
-            message = item.get("message") if isinstance(item, dict) else None
-            if not isinstance(sha, str) or not isinstance(message, str):
-                raise ReleaseError(f"gh api {route} answered no commit: {line.strip()[:200]!r}; nothing was written")
-            found.append(review_record.Commit(sha, message))
-        return found
-
-    def post(self, number: int, head: review_record.Head, body: str) -> None:
-        route = f"repos/{self._repo}/pulls/{number}/reviews"
-        fields = ["-f", "event=COMMENT", "-f", f"commit_id={head}", "-f", f"body={body}"]
-        code, _ = _through_gh(self._top, self._path, ["api", "-X", "POST", route, *fields], composed_pairs=REVIEW_PAIRS)
-        if code != 0:
-            raise ReleaseError(f"gh api -X POST {route} exited {code}, so no review was recorded")
-
-
 def _app_create(
     root: Path,
     args: argparse.Namespace,
@@ -6140,14 +5989,6 @@ def _queue_dropped(argv: Sequence[str], git_env: Mapping[str, str] | None = None
     if repo is None or not PLAIN_SLUG.fullmatch(repo):  # an origin URL's text reaches no message as is
         repo = "owner/name"
     return f"queue is dropped (spec 161): run `{cli_command()} gate {repo} --dry-run --walk`, the gate's own listing"
-
-
-def _session_id(text: str) -> review_record.SessionId:
-    """S-118-6: `review record --writer`, a session id, checked with the other arguments"""
-    try:
-        return review_record.SessionId.parse(text)
-    except ReleaseError as exc:
-        raise argparse.ArgumentTypeError(str(exc)) from None
 
 
 def _upgrade(root: Path, args: argparse.Namespace, github: GitHub) -> int:

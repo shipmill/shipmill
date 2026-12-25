@@ -6,7 +6,7 @@ from typing import Self
 
 from shipmill import cli_command
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.items.change import Change, Commented, CommentEdited, Created, changed
+from shipmill.domain.items.change import Change, Commented, CommentEdited, Created, Reviewed, changed
 from shipmill.domain.items.hub import Unsettled
 from shipmill.domain.leaks import LeakRefused
 from shipmill.domain.reference import ItemRef
@@ -86,7 +86,7 @@ def failed(command: str, error: Exception, done: Done = NOTHING) -> Failure:
 
 def urls(done: Done) -> tuple[str, ...]:
     """Where to read the writes: each text's own URL, or the item's for writes with none"""
-    texts = [change.url for change in done.wrote if isinstance(change, Commented | CommentEdited | Created)]
+    texts = [change.url for change in done.wrote if isinstance(change, Commented | CommentEdited | Created | Reviewed)]
     items = [_page(ref) for change in done.wrote for ref in changed(change)]
     return tuple(dict.fromkeys(texts or items))
 

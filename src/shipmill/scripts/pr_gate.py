@@ -465,7 +465,6 @@ from shipmill import (
     item_rules,
     model,
     question_family,
-    review_marks,
 )
 from shipmill.config import Refused
 from shipmill.domain import author as author_rules
@@ -501,6 +500,7 @@ from shipmill.domain.grammar import SHA
 from shipmill.domain.items.plan_section import unfenced
 from shipmill.domain.items.pull_plan import plan_problems, plan_serves
 from shipmill.domain.items.pull_text import spec_refs
+from shipmill.domain.marks import review_marks
 from shipmill.errors import ReleaseError
 from shipmill.forge.gate_files import added_specs, all_files, changed_paths, files_api, modified_specs
 from shipmill.forge.gate_gh import (

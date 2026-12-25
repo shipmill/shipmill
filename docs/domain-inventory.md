@@ -149,7 +149,7 @@ Writes to an item:
 | `revert.Reverted` | `number`, `title`, `body`, merge `sha`, `index` on the first-parent path | `revert` | `revert` |
 | `domain.items.area_history.PullText` | `number`, `title`, `body`, `merged`, `author`, `comments` | `forge.area_reads` | `domain.items.area_history` |
 | `domain.items.area_history.OpenPull` | `number`, `title`, `head`, `created`, `author`, `files` | `forge.area_reads` | `domain.items.area_history` |
-| `review_record.Request` | the pull request `number`, `head`, `verdict`, `writer` | `cli` | `cli` |
+| `ops.review_record.Review` | the pull request `number`, `head`, `verdict`, `writer`, `report`, `findings` | `commands.review_record` | `ops.review_record` |
 | `app_gh.Merge` | `number` or `selector`, `repo` a merge names | `app_gh` | `cli`, `merge_gate` |
 | `cli._Held` | `repo`, `number`, the `[land.window]` queued label | `cli` | `cli` |
 | `cli._MergeRecord`, `cli._MergeCredit` | `number`, the `domain.items.credit.Pull` record, its deciders | `cli` | `cli` |
@@ -280,8 +280,7 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 
 | Declaration | Carries | Written by | Read by |
 |---|---|---|---|
-| `review_record.SessionId` | a session id, 1 to 64 letters, digits, dashes, lowercased (S-118) | `review_record` | `cli` |
-| `domain.items.origin.SessionId` | the `Shipmill-Session` value: a lowercase UUID, or none (spec 119); a second typed id that refuses what the first accepts (2.11) | `domain.items.origin`, `pr_open`, `spec_open` | `pr_open`, `spec_open` |
+| `domain.items.origin.SessionId` | the `Shipmill-Session` value: a lowercase UUID, or none (spec 119) | `domain.items.origin`, `pr_open`, `spec_open` | `pr_open`, `spec_open` |
 | `spec_open.SessionFlag` | the `--session` given to `spec open` or `revert open`, and in a gate session its `gate: domain.items.origin.SessionId` (S-119-5) | `spec_open` | `cli`, `revert` |
 | `gate.Session` | `id`, `name`, `status`, `state`, as `claude agents --json` lists it | `gate` | `gate` |
 | `worktrees.LiveSession` | `name`, `cwd`, from the same listing | `worktrees` | `worktrees` |
@@ -570,16 +569,10 @@ be a `model.Holder`.
 
 ### 2.11 Two session ids
 
-**Status: open** (new in #3246). `review_record.SessionId` (`review_record.py:116`) takes 1 to 64
-letters, digits and dashes, lowercased (`review_record.py:27`, S-118); `domain.items.origin.SessionId`
-takes a lowercase UUID or none (spec 119), and is the type of
-`spec_open.SessionFlag.gate`. Both name a Claude Code session, the one that wrote a commit or a
-review and the one a pull request's origin names.
-
-Case: `abc-1` is a `review_record.SessionId`, so `shipmill review record --writer abc-1`
-takes it, while `domain.items.origin.SessionId` refuses it as no session id. Claude Code's
-ids are UUIDs, so no session in use reads differently today; the two
-forms disagree on the type, not on a session's id.
+**Status: resolved** by #3527. `review_record.SessionId` is gone: the id a review's writer goes by, 1 to
+64 letters, digits and dashes, lowercased (S-118), is checked where `review record` takes it, by
+`domain.grammar.REVIEW_WRITER`. `domain.items.origin.SessionId`, a lowercase UUID or none (spec 119), is
+the one session id type.
 
 ## Part 3: Declarations that only share a name
 
@@ -641,7 +634,7 @@ The declarations in 1.1 and 1.2 repeat a few fields, each with its own type:
 | Labels | `model.Labels` (`model.Labels \| None` where they can't be read), compared through `model.LabelName` (2.1, spec 151); `github.PullChange.labels` stays `tuple[str, ...]` (S-030-23), and so does `model.Node.labels`, the item graph's (spec 162), which nothing compares |
 | A head | `gate_files.Head`, `str` (`github.PullRequest.head`, `downstream.Pull.head_sha`), `(int, str)` pairs (`WatchRow.heads`) |
 | A state | a triage state name, a watch row state, a `GOAL_*`, `PLAN_*` or project state, all `str` outside `triage_states.State` |
-| A session | `review_record.SessionId`, `domain.items.origin.SessionId` (2.11), `str` |
+| A session | `domain.items.origin.SessionId`, `str` (2.11) |
 
 ## Part 5: Proposed order for the domain types module (proposal)
 
@@ -920,7 +913,7 @@ the issue that splits it.
 | `revert` | Operations | `revert open`: every check before the first write (spec 079) |
 | `review` | Model | `REVIEW.md`'s rubric, with its edits (spec 024) |
 | `commands.review_history` | Adapter | a report: the history of the files a pull request touches (spec 073) |
-| `review_record` | Operations | records a review of a pull request's head as the App (spec 055) |
+| `ops.review_record` | Operations | records a review of a pull request's head as the App (spec 055) |
 | `roadmap` | Adapter | the deprecated `[roadmap]` section (D-32) |
 | `roles` | Policy | `[agents.roles]`: who receives each step an agent can't do (spec 036) |
 | `ruleset` | Adapter | setup: the body of a branch ruleset (spec 054) |
