@@ -155,7 +155,7 @@ IMMEDIATE` transaction. It holds three tables:
 - `lists`: one row per repo the cache holds items of, with its `listed_at` (the start, less
   `CURSOR_OVERLAP`, of the last list read of that repo that refreshed the cache)
 - `forgotten`: one tombstone per row an operation deleted, its `ItemRef` and the time it was
-  deleted, kept until the next list read of its repo
+  deleted, kept as S-158-29 says
 - `meta`: `schema`
 
 The adapter's codec, inside `src/shipmill/item_cache.py`, turns a `model.ItemFacts` into an
@@ -206,7 +206,7 @@ item. Time bounds a row only where no signal reaches it (section 3):
   differs (a push or a finished CI run moves no `updatedAt`), the rows of items its repo's
   `listed_at` set held open that the list no longer names, and the rows of open issues one of
   whose blockers closed at or after that `listed_at`; it writes the repo's `listed_at` and drops
-  its tombstones older than the read
+  its old tombstones as S-158-29 says
 - **Another repo's rows** are refreshed the same way: a reader whose drill reaches an item of
   another repo runs that repo's list read when its `listed_at` is older than `max_age`, one query
   per repo, so a change of holder or state in a linked repo is seen as soon as in this one
