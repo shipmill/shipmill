@@ -508,20 +508,21 @@ from shipmill.plugin import (
     switch,
 )
 from shipmill.policy import Lane, Policy
+from shipmill.policy import judged as judged_settings
 from shipmill.policy.decide import Level
+from shipmill.policy.settings import retired
 from shipmill.pr_plan import hold_plan
 from shipmill.product import DIRECTION, GitRef, GoalEnd, Horizon, Inherited, ItemId, Measure, Section, Serves
 from shipmill.product import check as check_product
 from shipmill.product import read as read_product
 from shipmill.product_home import HomeReach, inherited
 from shipmill.propose import close_released, propose, run_url
-from shipmill.revert import policy_at
 from shipmill.roles import LoginReader
 from shipmill.ruleset import ruleset as branch_ruleset
 from shipmill.sandbox import EXPERIMENTAL as SANDBOX_EXPERIMENTAL
 from shipmill.sandbox_grant import Deferred
 from shipmill.stamp import notes, sync
-from shipmill.store import change_base
+from shipmill.store import change_base, checkout
 from shipmill.store.gate_job import gate_cli_of
 from shipmill.store.origin_head import state_folder
 from shipmill.store.pull_branch import DEFAULT_REF
@@ -3009,7 +3010,10 @@ def _hold_never(
             None,
             operations.Next.MAINTAINER,
         )
-    base = change_base.read(git, DEFAULT_REF, policy_at(git, DEFAULT_REF))
+    # as the gate reads it, so a pull request it calls READY is not held here by a key shipmill doesn't know (#3550)
+    judged = checkout.settings_at(top, DEFAULT_REF, partial(judged_settings, tables=("land",)))
+    refused.report(key for key in judged.refused if not retired(key))  # such as [agents] credit, which it reads
+    base = change_base.read(git, DEFAULT_REF, judged)
     found = classify_change(base, reads, change)
     never = [z for z in found.zones if z.level is Level.NEVER]
     if never:

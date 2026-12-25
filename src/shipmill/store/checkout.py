@@ -58,7 +58,11 @@ def required(root: Path) -> policy.Settings:
     return found
 
 
-def settings_at(root: Path, ref: str, read: Callable[[str, str], policy.Settings] = policy.load) -> policy.Settings:
+type Read = Callable[[str, str], policy.Settings]
+"""How a config's text is read, the second argument saying where it is from: `policy.load` or `policy.judged`"""
+
+
+def settings_at(root: Path, ref: str, read: Read = policy.load) -> policy.Settings:
     """The settings committed at ref, never the working tree's, so a change to a level is read by
     the level it would replace. A ref the checkout lacks, or one with no config, is refused. read is
     how the text is read, strictly unless given"""
@@ -98,14 +102,15 @@ def has_folder(root: Path, path: str) -> bool:
     return asked.returncode == 0 and asked.stdout.strip() == b"tree"
 
 
-def landed_settings(root: Path, given: Path | None = None) -> policy.Settings | None:
+def landed_settings(root: Path, given: Path | None = None, read: Read = policy.load) -> policy.Settings | None:
     """The settings a read or an operation goes by: those the default branch has, at origin/HEAD, whatever
     the working tree says, so a branch can't set the rules it is read by (#3536); given, --config's file, in
-    their place. None when origin/HEAD has no config"""
+    their place. None when origin/HEAD has no config. read is how the committed text is read, strictly unless
+    given; --config's file is always read strictly"""
     if given is not None:
         return given_settings(given)
     text = text_at(root)
-    return None if text is None else policy.load(text, f"{CONFIG_PATH} at {ORIGIN_HEAD}")
+    return None if text is None else read(text, f"{CONFIG_PATH} at {ORIGIN_HEAD}")
 
 
 def origin(root: Path) -> str | None:

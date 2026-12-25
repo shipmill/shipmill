@@ -8,7 +8,7 @@ import dataclasses
 import enum
 import importlib
 import typing
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -141,6 +141,11 @@ def outcomes(held: object) -> tuple[object, ...] | None:
     if typing.get_origin(held) is typing.Literal:
         return typing.get_args(held)
     return None
+
+
+def refused_lines(refused: Iterable[Mapping[str, str]]) -> list[str]:
+    """A line per key a config's read dropped, as `RefusedKey.record` gives it; a removed key has no why"""
+    return [f"refused: {key['key']} {key.get('why', 'was removed')}; {key['fix']}" for key in refused]
 
 
 HOMES = ("shipmill.commands.", "shipmill.ops.")

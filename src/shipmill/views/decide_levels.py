@@ -1,7 +1,7 @@
 """`decide levels`' view: the veto hours, then a line per zone with its earned level and parts under it"""
 
 from shipmill.commands.decide_levels import DecideLevels, ZoneRow
-from shipmill.views.base import View
+from shipmill.views.base import View, refused_lines
 
 
 def zone_lines(row: ZoneRow) -> list[str]:
@@ -17,7 +17,7 @@ def lines(answer: DecideLevels, asked: tuple[str, ...]) -> list[str]:
     return [
         f"veto_hours: {answer.veto_hours}",
         *zones,
-        *(f"refused: {key['key']} {key['why']}; {key['fix']}" for key in answer.refused),
+        *refused_lines(answer.refused),
     ]
 
 

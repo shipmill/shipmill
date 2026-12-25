@@ -5,7 +5,7 @@ name back"""
 
 import math
 import tomllib
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
@@ -203,3 +203,24 @@ class LooseTable(Table):
 
 
 _REQUIRED = object()
+
+NEAR = 2
+"""How many one-letter edits make a name a near miss of another"""
+
+
+def near_miss(name: str, names: Iterable[str]) -> str | None:
+    """The one of names that name was probably meant to be: the nearest within `NEAR` edits, each a letter
+    added, dropped or replaced, whatever the case of either; the first of the nearest, None without one"""
+    edits = {known: _edits(name.casefold(), known.casefold()) for known in names}
+    found = min(edits, key=edits.__getitem__, default=None)
+    return found if found is not None and edits[found] <= NEAR else None
+
+
+def _edits(one: str, other: str) -> int:
+    """The Levenshtein distance"""
+    row = list(range(len(other) + 1))
+    for i, letter in enumerate(one, 1):
+        above, row = row, [i]
+        for j, against in enumerate(other, 1):
+            row.append(min(above[j] + 1, row[-1] + 1, above[j - 1] + (letter != against)))
+    return row[-1]

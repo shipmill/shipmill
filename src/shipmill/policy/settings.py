@@ -8,7 +8,7 @@ No command reads `load` in 4.0. The old tree's commands read `Settings.load` and
 the old reader, which keeps D-63's and D-64's path (`refused.py`) until it goes at 4.6"""
 
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -46,7 +46,7 @@ from shipmill.policy.release import (
 )
 from shipmill.policy.roadmap import RoadmapConfig
 from shipmill.policy.schedule import Freeze
-from shipmill.policy.table import Invalid, LooseTable, Table, UnknownKeys, branch_name, raw
+from shipmill.policy.table import Invalid, LooseTable, Table, UnknownKeys, branch_name, near_miss, raw
 from shipmill.policy.trends import TrendsConfig
 
 KEYS = (
@@ -355,27 +355,67 @@ def load(text: str, where: str = requires.FILE, platform: str = sys.platform) ->
         raise Invalid(str(exc), exc.fix or f"correct the value the message names in {where}") from None
 
 
-def judged(text: str, where: str, platform: str = sys.platform) -> Settings:
-    """The settings of the default branch, for a command the merge gate judges a pull request by; every other
-    command reads `load`. A key no parser declares is dropped and listed in `refused`, since refusing it would
-    hold every pull request, the one that removes it included (spec 171 section 5). A malformed value of
-    `JUDGED` still raises `Invalid`, a key of [decisions] that is no zone among them: dropping it would lose
-    a level someone set. A misspelled table, such as [decision], is dropped like any unknown key, so its
-    levels are lost and the defaults judge: `refused` lists it, and every command that reads `load` refuses
-    it. The other tables aren't read"""
+DECISIONS = "decisions"
+UNKNOWN = "is no key shipmill reads"
+RETIRED = frozenset(
+    {("", "roadmap"), ("", "notices")}
+    | {("[agents]", key) for key in ("prs", "notify", "remind_hours", "credit", "state_labels")}
+)
+"""The keys, each after its table, that `load` no longer declares and the old reader still takes: `refused`'s
+two lists of deprecated keys, until it goes at 4.6"""
+
+
+def judged(text: str, where: str, platform: str = sys.platform, tables: Collection[str] = ()) -> Settings:
+    """The settings of the default branch, for a command the merge gate judges a pull request by, and for the
+    merge; every other command reads `load`. A key no parser declares is dropped and listed in `refused`,
+    since refusing it would hold every pull request, the one that removes it included (spec 171 section 5).
+    A malformed value of `JUDGED` still raises `Invalid`, and so does a typo that would lose a protection
+    unseen (#3550): a key of [decisions] that is no zone, a mistyped name of the table [decisions] or
+    [land.window], and an unknown key of [land.window] when tables names "land". tables are the tables a
+    command reads beyond `JUDGED`; the others aren't read"""
     dropped: list[tuple[str, str]] = []
     try:
         found = raw(text, where)
         strays = [("", key) for key in sorted(set(found) - set(KEYS))]
-        kept = {key: value for key, value in found.items() if key in JUDGED}
+        _refuse_lost_tables(found, where)
+        kept = {key: value for key, value in found.items() if key in JUDGED or key in tables}
         settings = read_settings(kept, where, platform, lambda table, name: LooseTable(table, name, dropped))
     except ShipmillError as exc:
         fix = f"correct it in {where}; the merge gate reads this too, so the maintainer merges the fix by hand"
-        raise Invalid(str(exc), exc.fix or fix) from None
+        meant = []
+        if isinstance(exc, UnknownKeys):
+            meant = [f"did you mean {name}?" for key in exc.unknown if (name := near_miss(key, exc.allowed))]
+        raise Invalid("; ".join([str(exc), *meant]), exc.fix or fix) from None
     strays += [(table.removeprefix(where).strip().replace("] [", "."), key) for table, key in dropped]
     known = {(key.table, key.key): key for key in legacy.removed(found)}
-    refused = tuple(
-        known.get(stray) or RefusedKey(stray[0] or "top level", stray[1], "166", NOTHING, "delete it")
-        for stray in strays
-    )
+    refused = tuple(known.get(stray) or _stray(*stray) for stray in strays)
     return replace(settings, refused=settings.refused + refused)
+
+
+def _refuse_lost_tables(found: Mapping[str, Any], where: str) -> None:
+    """Refuse a mistyped name of the table [decisions] or [land.window], whose levels or hours would be lost
+    unseen: a near miss of the first, and for the second any other key of [land] or a `window` table of a
+    top-level table shipmill doesn't know"""
+    land = found.get("land")
+    for key in sorted(set(land) - {"window"}) if isinstance(land, dict) else ():
+        raise ShipmillError(f"{where}: [land] {key} {UNKNOWN}; did you mean {land_window.SECTION}?")
+    for name in sorted(set(found) - set(KEYS)):
+        table = found[name]
+        if not isinstance(table, dict):
+            continue
+        if near_miss(name, [DECISIONS]):
+            raise ShipmillError(f"{where}: [{name}] is no table shipmill knows; did you mean [{DECISIONS}]?")
+        if isinstance(table.get("window"), dict):
+            raise ShipmillError(
+                f"{where}: [{name}.window] is no table shipmill knows; did you mean {land_window.SECTION}?"
+            )
+
+
+def _stray(table: str, key: str) -> RefusedKey:
+    why = "" if (table, key) in RETIRED else UNKNOWN
+    return RefusedKey(table or "top level", key, "166", NOTHING, "delete it", why=why)
+
+
+def retired(key: RefusedKey) -> bool:
+    """Whether the old reader still takes the key, so a command that reads by both doesn't call it dropped"""
+    return (key.table.removeprefix("top level"), key.key) in RETIRED

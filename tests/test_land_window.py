@@ -137,6 +137,7 @@ def test_s056_2_window_json_reads_open_inside_an_open_entry_and_prints_closes(
         "spacing_minutes": 30,
         "last_held_merge": None,
         "next_merge": "2026-11-16T11:00:00+02:00",
+        "refused": [],
     }
 
 
@@ -220,7 +221,7 @@ def test_s056_2_without_the_section_window_prints_configured_false_and_reads_no_
     commit(repo)
 
     github = FakeGraphql()
-    assert run_window(repo, MONDAY, github) == {"configured": False}
+    assert run_window(repo, MONDAY, github) == {"configured": False, "refused": []}
     assert github.queries == []
 
 
@@ -229,7 +230,7 @@ def test_s056_2_window_reads_the_config_at_the_ref_never_the_working_tree(
 ) -> None:
     commit(repo)
     repo.write(repo.policy_file, POLICY + WINDOW)  # uncommitted: a change's own section isn't read
-    assert run_window(repo, MONDAY) == {"configured": False}
+    assert run_window(repo, MONDAY) == {"configured": False, "refused": []}
 
 
 def test_s056_2_the_text_form_prints_a_line_per_key(repo: Repo) -> None:
