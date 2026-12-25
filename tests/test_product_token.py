@@ -30,14 +30,16 @@ from shipmill.app import (
     with_home,
     write_helpers,
 )
-from shipmill.app_gh import product_refusal, run_gh
 from shipmill.autonomy import Hold
-from shipmill.cli import _product_repos, main
+from shipmill.cli import _product_repos
 from shipmill.errors import ReleaseError
+from shipmill.forge.gh_product import product_refusal
+from shipmill.forge.gh_run import run_gh
 from shipmill.gate import Action, gate, state_dir
 from shipmill.gitrepo import Git
 
 from .conftest import guarded_home
+from .gh_main import main
 from .test_agent_marker import AGENTS, Current, sent
 from .test_app import APP_ID, BOT, BOT_ID, BOT_PATH, GRANTED, REPO, FakeSigner, key_file
 from .test_app_gh import WITH_APP, Host, Runner, checkout

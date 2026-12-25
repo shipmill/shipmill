@@ -13,7 +13,6 @@ from typing import Any
 
 import pytest
 
-from shipmill.cli import main
 from shipmill.domain.items import triage_rows, triage_text
 from shipmill.errors import ReleaseError
 from shipmill.forge import triage_queries
@@ -22,6 +21,7 @@ from shipmill.walk import TIERS
 
 from . import threads, verdicts, watch_out
 from .conftest import guarded_home
+from .gh_main import main
 from .given import some
 from .test_app import REPO, FakeSigner, key_file
 from .test_app_gh import WITH_APP, Host, Runner, checkout

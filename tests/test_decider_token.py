@@ -17,7 +17,6 @@ import pytest
 
 from shipmill import cli_command
 from shipmill.app import Answer
-from shipmill.app_gh import GhCapture
 from shipmill.app_login import (
     ACCESS_TOKEN,
     CLIENT_SECRET,
@@ -34,10 +33,11 @@ from shipmill.app_login import (
     save_user_token,
     user_file,
 )
-from shipmill.cli import _issue_author, main
+from shipmill.commands.gh import _issue_author
 from shipmill.domain.items.credit import Actor, FiledIssue, closed_by
 from shipmill.errors import ReleaseError
 from shipmill.forge.credit_reads import issue_of
+from shipmill.forge.gh_run import GhCapture
 from shipmill.forge.gh_text import decided_in
 from shipmill.forge.writer import App, Speaker
 from shipmill.leaks import PRIVATE_FILE
@@ -45,6 +45,7 @@ from shipmill.model import Labels
 
 from . import threads
 from .conftest import POLICY, Repo, guarded_home
+from .gh_main import main
 from .test_app import APP_ID, REPO, FakeSigner
 from .test_app_gh_merge import CODE, FakeGate, FakeReads, Reader, connected
 from .test_app_token import FAKE_GH, MintApi, executable
@@ -781,6 +782,14 @@ def test_s051_9_a_stored_token_of_another_login_goes_as_the_app(
         ["pr", "edit", "7", "--add-label", "bug"],
         ["pr", "create", "--help"],
         ["label", "create", "planned"],
+        [
+            "api",
+            "repos/o/r/issues",
+            "-f",
+            "title=t",
+            "-f",
+            "body=x",
+        ],  # an issue is the decider's by `issue create` alone
         ["api", "repos/o/r/issues/9/comments", "-f", "body=x"],
         ["api", "repos/o/r/issues/9/labels", "-f", "labels[]=bug"],
         ["release", "view"],

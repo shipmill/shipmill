@@ -12,12 +12,12 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.cli import main
 from shipmill.operations import Code, Refused
 
 from . import threads
 from . import writes as wt
 from .conftest import guarded_home
+from .gh_main import main
 from .test_app import BOT, REPO, FakeSigner, key_file
 from .test_app_gh import WITH_APP, Host, checkout
 from .test_app_token import FAKE_GH, MintApi, executable

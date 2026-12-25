@@ -36,7 +36,7 @@ from .test_credit import NoSlugApi
 from .test_merge_land_queue import WINDOW, Capture, fork_first, queued
 
 SRC = Path(__file__).resolve().parent.parent / "src" / "shipmill"
-MERGE_PATH = ("ops/merge.py", "forge/gh_merge.py", "app_gh.py", "cli.py")
+MERGE_PATH = ("ops/merge.py", "forge/gh_merge.py", "commands/gh.py")
 """The modules a merge runs through, none of which starts `script pr-gate` in a child"""
 CHILD_RUN = {"gates_command", "run_gate", "child", "run_child"}
 

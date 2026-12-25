@@ -22,10 +22,6 @@ UNREADABLE = frozenset({"NOT_FOUND", "FORBIDDEN"})  # chains.py's: no such repo 
 class GhStopped(IntakeStopped):
     """A gh run that failed, its message gh's own stderr"""
 
-    @property
-    def said(self) -> str:
-        return str(self)
-
 
 def graphql_answer(proc: subprocess.CompletedProcess[str]) -> dict[str, Any]:
     """A ``gh api graphql`` run's answer; a failed run stops intake with gh's stderr"""

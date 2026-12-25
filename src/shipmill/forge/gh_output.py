@@ -2,7 +2,7 @@
 `RE_ALLOWED`: gh's error text (a transient failure, a client error, a rate limit), the status
 line `gh api --include` prints, the lines shipmill's own budget says, and the words of a gh call
 the budget and the kinds read (an endpoint), and a merge's words. Each pattern is lifted as it was
-from `scripts/gh_call.py`, `github_budget.py`, `gh_kind.py` and `app_gh.py`"""
+from `scripts/gh_call.py`, `github_budget.py`, `gh_kind.py` and the module `shipmill gh` was"""
 
 import re
 
@@ -49,7 +49,7 @@ def status_named(stderr: str) -> int | None:
     return int(found.group(1)) if found else None
 
 
-# -- a merge's words, for `forge.gh_merge`, lifted from app_gh.py (S-030-13, S-030-24) -------------
+# -- a merge's words, for `forge.gh_merge`, of `shipmill gh` (S-030-13, S-030-24) -------------
 
 REPO_NAMED = re.compile(r"(?:github\.com/)?([A-Za-z0-9-]+/[A-Za-z0-9._-]+)", re.IGNORECASE)  # gh's -R value
 PULL_URL = re.compile(r"https?://github\.com/([A-Za-z0-9-]+/[A-Za-z0-9._-]+)/pull/([1-9][0-9]*)(?:[/?#].*)?")
@@ -59,6 +59,10 @@ FULL_SHA = re.compile(r"[0-9a-fA-F]{40}")
 
 # -- a text write's words, for `forge.gh_text` ---------------------------------------------------
 
+# an endpoint in a repo, and an item's URL, whose repo gh writes to whatever repo it works on (S-081-3)
+REPOS_PATH = re.compile(r"repos/([^/]+)/([^/]+)(?:/.*)?", re.IGNORECASE)
+TARGET_URL = re.compile(r"https?://(?:www\.)?github\.com/([A-Za-z0-9-]+/[A-Za-z0-9._-]+)/(?:issues|pull)/.*", re.I)
+ANY_URL = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://")
 QUERY = re.compile(r"[?#]")  # where an endpoint's path ends
 NUMBER = re.compile(r"#?([1-9][0-9]*)")
 ITEM_URL = re.compile(r"https?://github\.com/([A-Za-z0-9-]+/[A-Za-z0-9._-]+)/(?:issues|pull)/([1-9][0-9]*)(?:[/?#].*)?")
@@ -75,6 +79,7 @@ API_EDITS = re.compile(
 )
 API_REVIEW_EVENTS = re.compile(r"repos/[^/]+/[^/]+/pulls/[0-9]+/reviews/[0-9]+/events", re.IGNORECASE)
 API_ITEM = re.compile(r"repos/([^/]+/[^/]+)/(?:issues|pulls)/0*([1-9][0-9]*)(?=/|\Z)", re.IGNORECASE)
+API_PULLS = re.compile(r"(?:repos/[^/]+/[^/]+|repositories/[^/]+)/pulls(?:/.*)?", re.IGNORECASE)
 API_BY_ID = re.compile(r"repositories/[0-9]+/(?:issues|pulls)(?=/|\Z)", re.IGNORECASE)
 API_LABELS = re.compile(r"repos/[^/]+/[^/]+/issues/[0-9]+/labels(?:/(.+))?", re.IGNORECASE)
 MUTATIONS = re.compile(  # each writes a body

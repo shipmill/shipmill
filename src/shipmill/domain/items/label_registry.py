@@ -350,7 +350,7 @@ REGISTRY = Registry(
             _writer([S, C], "github-issue-triage", "ops/relay.py (removes)", "ops/label_move.py (guards)"),
             (
                 "ops/decision_answer.py",
-                "app_gh.py",
+                "ops/text_write.py",
                 "ops/label_move.py",
                 "triage_state.py",
                 "pr_gate.py",

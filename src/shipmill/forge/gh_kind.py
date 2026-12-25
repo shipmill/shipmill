@@ -5,9 +5,8 @@ a pull request) and runs again only after a read shows its marker absent; a once
 anything else, and runs again only when GitHub refused it before any request went through.
 
 Spec 166, F-4: this module owns how gh's words read (`is_read`, `api_endpoint`, `api_flags`,
-spec 037's read list, lifted from `app_gh`) and the retry rules that read them (`retried`,
-`unsure`, `WRITE_UNSURE`, `on_terminal`, `reads_stdin`); `app_gh` imports them from here, and
-forge imports nothing of `app_gh`"""
+spec 037's read list, `shipmill gh`'s) and the retry rules that read them (`retried`,
+`unsure`, `WRITE_UNSURE`, `on_terminal`, `reads_stdin`)"""
 
 import sys
 from collections.abc import Mapping, Sequence
@@ -119,7 +118,7 @@ def one_request(args: Sequence[str]) -> bool:
     return list(args[:1]) == ["api"] and "--paginate" not in args
 
 
-# -- gh's words as gh reads them, lifted from app_gh (S-030-13, S-037-4, S-037-5) ----------------
+# -- gh's words as gh reads them, of `shipmill gh` (S-030-13, S-037-4, S-037-5) ----------------
 
 # The flags of `gh api` that take a value, as gh's own parser reads them; any other flag is a switch
 API_LONG = frozenset(
@@ -265,7 +264,7 @@ def _api_read(args: Sequence[str]) -> bool:
     return not fields and not has_input
 
 
-# -- the retry rules that read them, lifted from app_gh and github_budget (#2490, #2670) ---------
+# -- the retry rules that read them, lifted from github_budget (#2490, #2670) ---------
 
 
 def on_terminal() -> bool:

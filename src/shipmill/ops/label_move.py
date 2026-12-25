@@ -37,11 +37,10 @@ class LabelHub(Protocol):
         ...
 
 
-def held(hub: LabelHub, write: TextWrite, hand: bool) -> None:
-    """Refuse a write that moves the label against its item's thread. An operation's own `gh api` write
-    is its to check"""
+def held(hub: LabelHub, write: TextWrite) -> None:
+    """Refuse a write that moves the label against its item's thread"""
     label, moved = LabelName(NEEDS_DECISION), write.labels
-    if moved is None or (not hand and write.what.startswith("gh api")):
+    if moved is None:
         return
     if moved.unread:
         raise ShipmillError(

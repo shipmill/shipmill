@@ -182,12 +182,11 @@ def test_s160_3_marker_render_refuses_spec_for_by_hand() -> None:
     assert "spec open" in (refused.value.refusals[0].fix or "")
 
 
-def test_s160_3_shipmill_gh_refuses_a_spec_for_pair_by_hand_but_not_spec_opens_own() -> None:
+def test_s160_3_shipmill_gh_refuses_a_spec_for_pair_by_hand() -> None:
     args = ["issue", "create", "--title", "t", "--body", f"{items.pair(spec_for='#3')}\nSpec for #3"]
     with pytest.raises(Refused) as refused:
         checked(args)
     assert refused.value.refusals[0].code is Code.SPEC_FOR_BY_OPERATION
-    checked(args, record=True)  # an operation's own route
     checked(["issue", "create", "--title", "t", "--body", items.pair(repairs=RUN)])
 
 
@@ -196,11 +195,6 @@ SPEC_PR = marked(f"{items.pair(spec_for='#5')}\n\nSpec for #5\n\nA spec.")
 
 def edit_of(body: str, path: str = "issues/12") -> list[str]:
     return edit(body, path)
-
-
-def test_s160_3_spec_opens_own_edit_may_name_another_issue() -> None:
-    changed = edit_of(marked(f"{items.pair(spec_for='#6')}\n\nSpec for #6"))
-    checked(changed, was=SPEC_PR, record=True)
 
 
 def test_s160_3_an_edit_that_keeps_spec_opens_pair_passes() -> None:

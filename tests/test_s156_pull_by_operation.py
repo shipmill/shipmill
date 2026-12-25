@@ -10,12 +10,12 @@ import pytest
 
 from shipmill import cli_command
 from shipmill.agent_marker import PAIR
-from shipmill.cli import main
 from shipmill.domain.errors import ShipmillError
 from shipmill.forge.gh_text import text_call
 from shipmill.ops.refusal import Code, Refused
 
 from .conftest import guarded_home
+from .gh_main import main
 from .test_app import REPO, FakeSigner, key_file
 from .test_app_gh import HAND, WITH_APP, Host, Runner, checkout, default_branch
 from .test_app_token import FAKE_GH, MintApi, executable
@@ -141,6 +141,8 @@ PASSED = {
     "an edit": ["api", "-X", "PATCH", f"{PULLS}/7", "-f", "title=t"],
     "a review comment": ["api", f"{PULLS}/7/comments", "-f", "body=x"],
     "a branch named pulls": ["api", f"repos/{REPO}/git/refs/heads/pulls", "-f", "x=y", "-X", "GET"],
+    "an issue in a repo named pulls": ["api", "repos/romamo/pulls/issues", "-f", "title=t"],
+    "an issue of an owner named pulls": ["api", "repos/pulls-inc/demo/issues", "-f", "title=t"],
     "a graphql read": ["api", "graphql", "-f", "query=query { viewer { login } }"],
 }
 

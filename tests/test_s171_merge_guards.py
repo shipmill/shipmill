@@ -16,7 +16,6 @@ from typing import Any
 import pytest
 
 from shipmill.app import APP_KEY
-from shipmill.cli import main
 from shipmill.errors import ReleaseError
 from shipmill.forge.budget import REFUSED_EXIT, Bucket, Budget, BudgetRecord, Record
 from shipmill.github_budget import ledger_dir
@@ -24,6 +23,7 @@ from shipmill.operations import Code
 
 from . import test_pr_gate as pg
 from .conftest import Repo, guarded_home
+from .gh_main import main
 from .test_app import APP_ID, REPO, FakeSigner
 from .test_app_gh_merge import CODE, FakeGate, FakeReads, Reader, connected, origin_reader, verdict
 from .test_app_token import FAKE_GH, MintApi, executable

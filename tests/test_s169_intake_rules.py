@@ -1,6 +1,5 @@
 """Spec 169, slice 15: the intake read's rules are in `domain/` and its GitHub reads in `forge/`.
-A rule or a read refuses by raising `IntakeStopped`, whose `said` is the line on stderr it always
-gave: `error: <message>` for a rule's refusal, gh's own words for a gh run that failed"""
+A rule or a read refuses by raising `IntakeStopped`: a gh run that failed says gh's own words"""
 
 import subprocess
 from typing import Any
@@ -16,20 +15,13 @@ from shipmill.forge import intake_runs, plan_filing
 BOT = "shipmill-app"
 
 
-def test_s169_a_rule_that_refuses_raises_and_the_command_prints_its_line(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    with pytest.raises(intake_text.IntakeStopped) as stopped:
+def test_s169_a_rule_that_refuses_raises_and_prints_nothing(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(intake_text.IntakeStopped):
         intake_runs.split_repo("no-slash")
-    assert capsys.readouterr().err == ""
-    assert stopped.value.said == f"error: {stopped.value}\n"
+    assert capsys.readouterr() == ("", "")
 
 
-def test_s169_a_gh_run_that_failed_prints_what_gh_said_alone() -> None:
-    assert intake_runs.GhStopped("gh: Bad credentials (HTTP 401)\n").said == "gh: Bad credentials (HTTP 401)\n"
-
-
-def test_s169_gh_failing_under_a_plans_filing_read_prints_what_gh_said_alone() -> None:
+def test_s169_gh_failing_under_a_plans_filing_read_says_gh_words_alone() -> None:
     """The filing read names a refusal of its own with `error: `, never gh's"""
 
     def run(query: str, variables: dict[str, str | int]) -> dict[str, Any]:
@@ -37,7 +29,7 @@ def test_s169_gh_failing_under_a_plans_filing_read_prints_what_gh_said_alone() -
 
     with pytest.raises(intake_text.IntakeStopped) as stopped:
         plan_filing.gh_filing("o/r", BOT, run)({"number": 20}, ())
-    assert stopped.value.said == "gh: Not Found (HTTP 404)\n"
+    assert str(stopped.value) == "gh: Not Found (HTTP 404)\n"
 
 
 def test_s169_the_direction_is_read_once_and_only_when_an_id_is_asked_for() -> None:
@@ -57,7 +49,7 @@ def test_s169_a_gh_graphql_answer_that_failed_is_ghs_own_words() -> None:
     proc = subprocess.CompletedProcess(["gh"], 1, "", "gh: boom\n")
     with pytest.raises(intake_runs.GhStopped) as stopped:
         intake_runs.graphql_answer(proc)
-    assert stopped.value.said == "gh: boom\n"
+    assert str(stopped.value) == "gh: boom\n"
 
 
 STOP, HELD = release_marks.stopped_pair("the goal moved"), release_marks.held_pair()

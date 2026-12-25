@@ -22,11 +22,6 @@ from shipmill.domain.marks.codec import Marker
 class IntakeStopped(ShipmillError):
     """Input a rule of product intake refuses, or a GitHub answer it can't read: the run stops on it"""
 
-    @property
-    def said(self) -> str:
-        """What the command writes to stderr for it"""
-        return f"error: {self}\n"
-
 
 def fail(message: str) -> NoReturn:
     """A rule's refusal: IntakeStopped with ``message``, which the command reports"""

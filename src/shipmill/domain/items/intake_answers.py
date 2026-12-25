@@ -16,7 +16,6 @@ from shipmill.domain.items.intake_text import (
     is_question,
     issue_repo,
     maintainer_relay,
-    own_text,
     reading_of,
     readings_of,
     relay_of,
@@ -61,21 +60,6 @@ def declined_why(reading: Marker | None) -> str | None:
     if reading is None or plan_rule.word(reading, "answer") != "decline":
         return None
     return plan_rule.reading_reason(reading)
-
-
-def relayed_answer(
-    comment: dict[str, Any], bot_login: str | None, maintainers: frozenset[str], repo: str | None = None
-) -> str | None:
-    """D-68, spec 160 section 2: the answer line a relaying command reads back from the relay it
-    composed (answer.py, moves.py), its `answer` and the keys beside it as
-    question_family.Relay.line spells them; no state reader calls it (S-160-31), each reads the
-    relay's keys (maintainer_relay). None for any other comment, for a relay naming anyone else,
-    and for one with no answer"""
-    found = relay_of(comment, bot_login, repo)
-    if found is None or found.by.lower() not in maintainers:
-        return None
-    answer = found.line
-    return answer if answer and own_text(answer) else None
 
 
 def stop_reason(head: dict[str, Any], bot_login: str | None, maintainers: frozenset[str]) -> str | None:

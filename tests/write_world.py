@@ -278,7 +278,7 @@ class World:
         run = functools.partial(
             module.run, **{key: value for key, value in ours.items() if key in asked}, **self.given.get(name, {})
         )
-        return _Placed(module.HELP, run, getattr(module, "OWN_TEXT", False))
+        return _Placed(module.HELP, run, getattr(module, "OWN_TEXT", False), getattr(module, "PASSES_THROUGH", False))
 
     def cache(self) -> Cache:
         folder = state_folder(self.root)
@@ -314,3 +314,4 @@ class _Placed:
     HELP: str
     run: Any
     OWN_TEXT: bool
+    PASSES_THROUGH: bool

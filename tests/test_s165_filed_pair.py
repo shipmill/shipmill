@@ -13,8 +13,6 @@ import pytest
 from shipmill import item_marks, marker_text
 from shipmill.agent_marker import carries, marked
 from shipmill.agents import AgentsConfig, gh_identity_of
-from shipmill.app_gh import ComposedPairs
-from shipmill.cli import main
 from shipmill.config import Table
 from shipmill.domain.items.origin import GATE_ENV, Origin
 from shipmill.errors import ReleaseError
@@ -23,6 +21,7 @@ from shipmill.operations import Code, Refused
 from shipmill.ops.text_write import filed as filed_body
 from shipmill.policy.refused_key import KeyCode
 
+from .gh_main import main
 from .test_app import APP_ID, FakeSigner, key_file
 from .test_app_gh import WITH_APP, Host, ItemReads, Runner, checkout, host
 from .test_app_token import MintApi
@@ -178,16 +177,6 @@ def test_s165_2_a_body_file_that_holds_a_filed_pair_is_refused(tmp_path: Path) -
         refusal = raised.value.refusals[0]
         assert refusal.code is Code.WRITER_BY_OPERATION
         assert "a `filed` pair, which `" in refusal.message
-
-
-def test_s165_2_an_operation_s_own_record_route_writes_no_pair_and_still_refuses_a_hand_one() -> None:
-    # a record an operation writes through `shipmill gh issue create`, its own pair among the composed ones
-    args = ["issue", "create", "-t", "t", "-b", "Pool review.\n<!-- shipmill:pool-review -->"]
-    assert "shipmill:filed" not in sent_body(checked(args, ComposedPairs.of("pool-review"), environ=GATE, record=True))
-    pair = "Filed from a gate session.\n<!-- shipmill:filed origin=gate -->"
-    with pytest.raises(Refused) as raised:
-        checked(["issue", "create", "-t", "t", "-b", pair], environ=GATE, record=True)
-    assert raised.value.refusals[0].code is Code.WRITER_BY_OPERATION
 
 
 def test_s165_2_a_filed_pair_in_a_comment_is_refused_by_the_writer_check() -> None:

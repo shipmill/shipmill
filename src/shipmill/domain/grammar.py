@@ -59,7 +59,7 @@ CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)", re.DOTALL)
 HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 
 # The legacy relay's first line (needs-decision.md before spec 160), the login bare or in a code
-# span (D-61), its groups named `bare` and `span`: app_gh's write guard refuses a comment opening
+# span (D-61), its groups named `bare` and `span`: `ops.text_write`'s guard refuses a comment opening
 # with it, never a reader
 DECISION_BY_NAMED = re.compile(
     r"Decision by (?:@(?P<bare>" + MENTIONED + r")(?=$|\s|[,;:)]|[.!?](?:\s|$))"

@@ -10,8 +10,6 @@ from typing import Any
 
 import pytest
 
-from shipmill.app_gh import status_write
-from shipmill.cli import main
 from shipmill.commands import frame, items_show
 from shipmill.commands import progress as command
 from shipmill.commands.frame import Desk
@@ -19,6 +17,7 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items.status_comment import STILL_OPEN, status_text, with_holds
 from shipmill.domain.marks.agent_marker import BODY_LIMIT, PAIR, marked
 from shipmill.domain.marks.mention import bare_mention
+from shipmill.forge.gh_status import status_write
 from shipmill.forge.writer import OneCall, Writer
 from shipmill.gitrepo import Git
 from shipmill.model import Detail, Edge, EdgeType, Holder, ItemGraph, ItemRef, Kind, Node, Triaged
@@ -27,6 +26,7 @@ from shipmill.ops.progress import ProgressHub
 from shipmill.policy.private_file import PRIVATE_FILE
 from shipmill.start import unread_take
 
+from .gh_main import main
 from .test_app import key_file
 from .test_s158_item_cache import T0, Forge, iso, issue
 from .test_s161_items_show import WIP

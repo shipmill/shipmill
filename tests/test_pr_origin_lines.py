@@ -12,12 +12,12 @@ from pathlib import Path
 import pytest
 
 from shipmill.agent_marker import PAIR
-from shipmill.cli import main
 from shipmill.domain.items.origin import carries_origin, read_origin
 from shipmill.errors import ReleaseError
 from shipmill.gate import GATE_SESSION, SESSION_ENV, ClaudeCli
 
 from .conftest import TEMPLATES, guarded_home, no_auto_maintenance
+from .gh_main import main
 from .test_agent_marker import Current
 from .test_app import REPO, FakeSigner, key_file
 from .test_app_gh import HAND, WITH_APP, Host, Runner, checkout, default_branch

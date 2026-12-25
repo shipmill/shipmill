@@ -58,7 +58,7 @@ The reference to an item:
 | Declaration | Carries | Written by | Read by |
 |---|---|---|---|
 | `model.ItemRef` | the one reference (spec 153): `repo`, `number`, refused outside `owner/name` and below 1; equality, hash and order by `key`, the repo `casefold()`ed; `parse(text, home)` | `chains`, `cli`, `doctor`, `gate`, `item_links`, `item_status`, `link`, `milestones`, `ops/pool_take`, `status`, `walk` | the same |
-| `model.Kind` | the one item kind (spec 153): `issue`, `pull`, and `goal` for a goal of the direction (S-161-27) | `app_gh`, `chains`, `github`, `item_list`, `item_status`, `wait` | the same, and `classify` |
+| `model.Kind` | the one item kind (spec 153): `issue`, `pull`, and `goal` for a goal of the direction (S-161-27) | `chains`, `github`, `item_list`, `item_status`, `wait` | the same, and `classify` |
 | `str` `owner/repo#N` | the same, as text | `triage_line.Issue.note`, `domain/gate/start_record.Hold.on`, `ops.wait.Wait.on` | their own modules |
 | `str` brief line or ref | the item a launch was handed, as its brief names it (`NEW #774`), or `#196`, `owner/repo#12` | `gate.Launch.item`, `gate.Running.item`, `gate.LastResult.item`, `history.Launched.item`, `history.TickLine.item`, `history.SessionEnd.item`, `veto.Window.item` | `doctor`, `commands/_history/chart`, `planner` |
 
@@ -101,7 +101,7 @@ The item as read:
 | `github.IssueClose` | `number`, close `reason`, `closed_at`, `fixes`, `comments` | `github` | `milestones` |
 | `github.ShippedIssue` | `number`, `repo`, `comments` of an issue a release ships | `github` | `github` |
 | `github.Closing` | `number`, `here`, `closed_at`, `merge` of an expedite outcome's issue | `github` | `github` |
-| `github.IssueComment` | `author`, `bot`, `association`, `created_at`, `body` | `github` | `agent_as_person`, `app_gh`, `milestones`, `veto` |
+| `github.IssueComment` | `author`, `bot`, `association`, `created_at`, `body` | `github` | `agent_as_person`, `milestones`, `veto` |
 | `domain.items.area_history.IncidentIssue` | `number`, `title`, `body`, `created`, `closed`, `author` of an issue labelled as an incident | `forge.area_reads` | `domain.items.area_history` |
 | `github.LabelledItems` | the `numbers` and `total` carrying a label | `github` | `github` |
 | `domain.items.credit.FiledIssue` | `number`, author, `labels`, `parent` of an issue a merge closes | `forge.credit_reads` | `domain.items.credit`, `cli` |
@@ -125,9 +125,9 @@ Writes to an item:
 
 | Declaration | Carries | Written by | Read by |
 |---|---|---|---|
-| `app_gh.StatusWrite` | `repo`, `number`, the text of a `--status` write (spec 090) | `app_gh` | `cli`, through `ops.progress` |
+| `forge.gh_status.StatusWrite` | `repo`, `number`, the text of a `--status` write (spec 090) | `forge.gh_status` | `commands.gh`, through `ops.progress` |
 | `gate.GhWrite` | the `number` a session's `shipmill gh issue|pr` write names (spec 138) | `gate` | `gate` |
-| `model.ItemClosed` | a close a write made: `ref`, `at`, `actor`, `reason`, from GitHub's answer (S-158-32) | `app_gh`, `cli`, `github` | `app_gh`, `cli`, `github`, `item_cache` |
+| `model.ItemClosed` | a close a write made: `ref`, `at`, `actor`, `reason`, from GitHub's answer (S-158-32) | `github` | `forge.gh_route`, `github`, `item_cache` |
 | `ops.progress.Progress` | `number`, `text` of a status comment, and the holds to list after it (specs 147 and 171) | `commands.progress`, `cli`, `gate` | `ops.progress` |
 
 ### 1.2 Pull request
@@ -288,7 +288,7 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 | `gate.Wait`, `gate.Waiting` | a blocked session in `waiting.json`, and what a tick did for it | `gate` | `gate` |
 | `domain/gate/gate_records.SessionEnd` | a line of `sessions.jsonl`: `session`, `item`, `launched`, `ended`, `cost_usd`, `touched` | `history` | `commands/history`, `commands/_history/chart`, `gate` |
 | `domain/gate/gate_records.Launched` | `session`, `item`, `at`, `start` of a launch | `history` | `commands/_history/chart` |
-| `domain.items.origin.OriginLines` | the `session` a pull request's body and its merge name and their `origin` (`gate`, `steered`, `hand`, and for a merge `unknown`) | `domain.items.origin` | `app_gh`, `ops.pr_open`, `ops.spec_open`, `ops.revert_open`, `cli` |
+| `domain.items.origin.OriginLines` | the `session` a pull request's body and its merge name and their `origin` (`gate`, `steered`, `hand`, and for a merge `unknown`) | `domain.items.origin` | `ops.merge`, `ops.pr_open`, `ops.spec_open`, `ops.revert_open`, `ops.pull_rules` |
 | `str` session id | `gate_files.Hand.session`, `start.Hand.session`, `model.Detail.session`, `history.Wait.session`, `claim_lease.Holder` | their modules | their modules |
 | `domain/gate/review_facts.PullCommit.sessions` | the `Shipmill-Session` trailers, lowercase | `pr_gate.py` | `pr_gate.py` |
 | `domain.measures.weekly.OriginMerge` | `number`, `sha`, `origin`, `session` of a merge: the measures' reading of `domain.items.origin.OriginLines` | `script metrics` | `script metrics` |
@@ -297,16 +297,16 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 
 | Declaration | Carries | Written by | Read by |
 |---|---|---|---|
-| The `needs-decision` label and its marker comment | an open question (W9) | sessions, by `needs-decision.md` | `item_list.Listed`, `walk.Pull.asked`, `triage_state.py`, `pr_gate.py`, `app_gh` |
+| The `needs-decision` label and its marker comment | an open question (W9) | sessions, by `needs-decision.md` | `item_list.Listed`, `walk.Pull.asked`, `triage_state.py`, `pr_gate.py`, `ops.text_write` |
 | `ops.relay.Relay` | who a relay names and how it is written: every relay command's one part | the relay commands | `ops/` |
 | `gate.Asked` | an item waiting on a decision, `since` and `waited_hours` | `gate` | `gate` |
 | `walk.Questions`, `status.QuestionsRoom` | the `[agents] questions` limit and the items waiting under it (spec 120) | `walk`, `status` | `gate` |
 | `ops.project_moves.ProjectMove` | `relay`, `verb`, `reason`, `note` of a move of a project's head | the seven `commands/project_*` | `ops.project_moves` |
 | `status.Waiting` | the `issues` and `pulls` that wait on a decision, from the NEEDS_DECISION row | `status` | `status` |
-| `ops.decision_ask.Ask`, `ops.decision_decide.Decide`, `ops.triage_verdict.Verdict` | `decision ask` (`number`, `to`, `question`, `options`, `recommended`, `zone`, ...), `decision decide` (`number`, `to`, `zone`, `text`, `why`, `not_taken`) and `triage verdict` (`number`, `word`, `plan`, `files`, ...), spec 150; they replaced `app_gh.DecidedComment` and `RelayComment`, which `app_gh` now tests with `question_family.is_decided` and `is_relay` | `commands/decision_ask`, `commands/decision_decide`, `commands/triage_verdict` | `ops/` |
+| `ops.decision_ask.Ask`, `ops.decision_decide.Decide`, `ops.triage_verdict.Verdict` | `decision ask` (`number`, `to`, `question`, `options`, `recommended`, `zone`, ...), `decision decide` (`number`, `to`, `zone`, `text`, `why`, `not_taken`) and `triage verdict` (`number`, `word`, `plan`, `files`, ...), spec 150; they replaced `DecidedComment` and `RelayComment`, which `ops.text_write` now tests with `question_family.is_decided` and `is_relay` | `commands/decision_ask`, `commands/decision_decide`, `commands/triage_verdict` | `ops/` |
 | `ops.decision_note.Note`, `ops.decision_veto.Veto` | `relay` with the `text` and `until` of a note on a decision, or the `text` and `note` of a veto | `commands/decision_note`, `commands/decision_veto` | `ops/` |
 | `github-issue-triage/decisions.Entry` | a `D-n` entry: `number`, `title`, `fields` | `decisions.py` | `decisions.py` |
-| `domain.measures.weekly.Decided` | a merge's deciders: `people` and its `DecidedMerge` (`number`, `sha`, `credited`); the measures' copy of what `cli._MergeCredit` and `domain.items.credit` read | `script metrics` | `script metrics` |
+| `domain.measures.weekly.Decided` | a merge's deciders: `people` and its `DecidedMerge` (`number`, `sha`, `credited`); the measures' copy of what `domain.items.credit` reads | `script metrics` | `script metrics` |
 
 ### 1.11 Opportunity
 
@@ -622,7 +622,7 @@ The declarations in 1.1 and 1.2 repeat a few fields, each with its own type:
 
 | Field | Types today |
 |---|---|
-| The reference | `model.ItemRef` (spec 153); what remains: the brief line text of `gate.Launch` and the history, and the records that carry a `repo` and a `number` among other fields (`app_gh`'s writes, `github.IssueParent`, `permission_notice.Filed`), `int` alone |
+| The reference | `model.ItemRef` (spec 153); what remains: the brief line text of `gate.Launch` and the history, and the records that carry a `repo` and a `number` among other fields (`github.IssueParent`, `permission_notice.Filed`), `int` alone |
 | The kind | `model.Kind` (spec 153); what remains: `intake_rows.Item.kind`, another concept |
 | Labels | `model.Labels` (`model.Labels \| None` where they can't be read), compared through `model.LabelName` (2.1, spec 151); `github.PullChange.labels` stays `tuple[str, ...]` (S-030-23), and so does `model.Node.labels`, the item graph's (spec 162), which nothing compares |
 | A head | `gate_files.Head`, `str` (`github.PullRequest.head`, `downstream.Pull.head_sha`), `(int, str)` pairs (`WatchRow.heads`) |
@@ -818,7 +818,7 @@ the issue that splits it.
 | `ops/relay`, `ops/decision_answer`, `ops/decision_note`, `ops/decision_veto`, `ops/goal_plan_answer`, `ops/moves`, `ops/project_moves`, `ops/opportunity_moves` | Operations | the relay family (specs 107, 108, 143 and 144): `ops/relay` writes one, each other module holds its command's rules (spec 171) |
 | `app` | Adapter | the App's key, JWT and installation checks |
 | `app_create` | Adapter | setup: creates the App (spec 006) |
-| `app_gh` | Mixed: Adapter and Guardrails, #2729, #2731, #2732 | `shipmill gh`'s passthrough to `gh` as the App, and the routing that refuses a record an operation writes (`hold_relay_by_operation`, `hold_wait_by_operation`, `hold_record_by_operation`) and the holds that read a write's arguments (`hold_short_head`, `hold_method`) |
+| `commands/gh`, `forge/gh_run`, `forge/gh_product`, `forge/gh_status`, `forge/gh_route` | Adapter | `shipmill gh`'s passthrough to `gh`, sent by `forge.writer` as whom the config says; what a text or a merge may hold is `ops/text_write`'s and `ops/merge`'s (spec 171) |
 | `app_install` | Adapter | setup: installs the App on more repos (spec 007) |
 | `app_login` | Adapter | setup: a person's consent to the App writing as them (spec 051) |
 | `area_record` | Model | an area's production record: failed releases and clean ones since (spec 083) |
@@ -958,8 +958,7 @@ from the package; #2645 moves the state scripts' logic into the package:
 ### Where the rule breaks today
 
 - **The relay checks read a comment after a session wrote it.** `shipmill gh` reads a relay's
-  body for its grammar, its question and its mention (`app_gh.hold_relay_question`,
-  `hold_relay_mention`, `decision_label.hold_question`, `hold_relay_grammar`). #2726 gave a
+  body for its grammar and its mention (`ops.text_write`, `ops.label_move`). #2726 gave a
   choice with no question its operation, `decision note`; #2729 builds spec 143's relay family,
   which routes every relay to its operation
 - **Asking and deciding were free comments.** #2731 (spec 150) gave the needs-decision

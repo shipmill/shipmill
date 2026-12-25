@@ -90,7 +90,7 @@ def _pairs(text: str) -> list[_Pair]:
     ]
 
 
-def added(text: str, was: str, composed: Collection[str] = ()) -> list[tuple[int, str]]:
+def added(text: str, was: str) -> list[tuple[int, str]]:
     """The pairs an edit of `was` into `text` writes by hand, each with its line's number: a kind an
     operation alone writes, with keys `was` doesn't hold in the same place. One quoted further down
     and moved among the opening pairs is written, since a pair counts only there"""
@@ -98,7 +98,7 @@ def added(text: str, was: str, composed: Collection[str] = ()) -> list[tuple[int
     return [
         (one.line, one.kind)
         for one in _pairs(text)
-        if one.kind in OPERATION_WRITES and one.kind not in composed and (one.kind, one.keys, one.opens) not in held
+        if one.kind in OPERATION_WRITES and (one.kind, one.keys, one.opens) not in held
     ]
 
 

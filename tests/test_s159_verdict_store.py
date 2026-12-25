@@ -820,7 +820,7 @@ def test_s159_12_the_merge_runs_pr_gate_fresh_with_a_stored_ready_present(repo: 
     blocked = FakeGate(stdout=gate_line("BLOCKED") + "\n", returncode=4)
     _, refused = merge(repo, tmp_path, ["pr", "merge", "7", "--squash"], blocked)
     assert refused is not None and "BLOCKED" in refused and len(blocked.calls) == 1
-    for name in ("ops/merge.py", "forge/gh_merge.py", "app_gh.py"):
+    for name in ("ops/merge.py", "forge/gh_merge.py", "commands/gh.py"):
         imported = imports(SRC / name)
         assert not imported & {"shipmill.verdict_row", "verdict_row"}, name
 

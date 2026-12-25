@@ -25,12 +25,12 @@ from shipmill.app import (
     product_cache,
     read_cache,
 )
-from shipmill.app_gh import read_refusal
-from shipmill.cli import main
 from shipmill.errors import ReleaseError
+from shipmill.forge.gh_product import read_refusal
 from shipmill.gate import state_dir
 from shipmill.gitrepo import Git
 
+from .gh_main import main
 from .test_app import APP_ID, BOT, BOT_ID, BOT_PATH, GRANTED, REPO, FakeSigner, key_file
 from .test_app_gh import WITH_APP, Host, Runner, checkout
 from .test_app_token import FAKE_GH, GET, MintApi, executable

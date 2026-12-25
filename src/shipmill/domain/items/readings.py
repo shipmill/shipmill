@@ -296,7 +296,7 @@ def answers(reading: Marker | None) -> bool:
 
 def option(reading: Marker | None) -> str | None:
     """Spec 160 section 4: the answer a reading records as the retro counts it, as a relay's
-    reads (thread_answers.relayed_answer): its option's number, or "" for the person's own answer or
+    reads: its option's number, or "" for the person's own answer or
     none; None when it records no answer"""
     if reading is None or not answers(reading):
         return None

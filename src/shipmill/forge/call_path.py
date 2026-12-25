@@ -112,7 +112,7 @@ def _put_token(environ: Mapping[str, str], own: Mapping[str, str]) -> bool:
 
 
 def _fed(stdin: str | None) -> bytes | None:
-    """stdin's bytes: a text a caller decoded with surrogateescape (`app_gh.feed_gh`'s) goes back
+    """stdin's bytes: a text a caller decoded with surrogateescape (`gh_run.feed_gh`'s) goes back
     to the very bytes it read"""
     return None if stdin is None else stdin.encode("utf-8", errors="surrogateescape")
 

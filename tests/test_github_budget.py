@@ -17,8 +17,8 @@ from types import ModuleType
 
 import pytest
 
-from shipmill.cli import _GhBudget, _run_checked
 from shipmill.errors import ReleaseError
+from shipmill.forge.gh_run import admitted
 from shipmill.gate import session_end
 from shipmill.github_budget import (
     BUDGET_ENV,
@@ -358,21 +358,17 @@ def test_s114_3_a_ticks_reads_put_the_shim_first_on_path_as_the_app_and_as_the_h
 
 def test_s114_3_shipmill_gh_runs_its_gh_through_the_budget_by_the_ledger_as_it_stands(tmp_path: Path) -> None:
     found = ledger(tmp_path)
-    budget = _GhBudget(found, APP)
-    ran: list[list[str]] = []
 
-    def runner(argv: Sequence[str], env: Mapping[str, str]) -> int:
-        ran.append(list(argv))
-        return 0
+    def admits(argv: list[str]) -> int | None:
+        return admitted(argv, {}, found.folder, APP)
 
-    assert _run_checked(runner, lambda a, e, s: 0, READ, {}, None, budget) == 0  # no record: nothing to hold
+    assert admits(READ) is None  # no record: nothing to hold
     found.save(rate_record(APP, 0, NOW.replace(year=2099)))
-    assert _run_checked(runner, lambda a, e, s: 0, READ, {}, None, budget) == REFUSED_EXIT
-    assert _run_checked(runner, lambda a, e, s: 0, WRITE, {}, None, budget) == REFUSED_EXIT  # none left at all
+    assert admits(READ) == REFUSED_EXIT
+    assert admits(WRITE) == REFUSED_EXIT  # none left at all
     found.save(rate_record(APP, 200, NOW.replace(year=2099)))  # under the session's 5%, over a write's 0
-    assert _run_checked(runner, lambda a, e, s: 0, READ, {}, None, budget) == REFUSED_EXIT
-    assert _run_checked(runner, lambda a, e, s: 0, WRITE, {}, None, budget) == 0
-    assert ran == [READ, WRITE]
+    assert admits(READ) == REFUSED_EXIT
+    assert admits(WRITE) is None
 
 
 def rate_record(bucket: Bucket, remaining: int, reset: dt.datetime, read_at: dt.datetime | None = None) -> Record:

@@ -1,7 +1,6 @@
 """Spec 169 slice 19 (S-169-30): the watch's rows of the questions shipmill asks a repo's maintainer on
-an issue of its own: a config upgrade (spec 014) and a missing or refused direction (spec 034). Lifted
-from `state/watch.py`. The rules `state/triage.py` still holds, whether a
-question waits and whether an issue is the direction's, come in from the caller.
+an issue of its own: a config upgrade (spec 014) and a missing or refused direction (spec 034).
+Whether a question waits and whether an issue is the direction's come in from the caller.
 """
 
 import datetime as dt

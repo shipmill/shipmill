@@ -272,9 +272,10 @@ def released(run: Mapping[str, Any], config: str, folder: Path) -> dict[str, Any
     printed, said = io.StringIO(), None
     signer = SimpleNamespace(sign=lambda key, data: b"signature")
     given: dict[str, Any] = {"api": _Api(), "signer": signer, "environ": app_env(repo.root, home), "home": home}
+    given["gh_capture"] = gh  # of a release whose old CLI still ran `shipmill gh`
     with contextlib.redirect_stdout(printed):
         try:
-            code = main(["--repo", str(repo.root), *run["args"]], gh_capture=gh, **given)
+            code = main(["--repo", str(repo.root), *run["args"]], **given)
         except ReleaseError as error:
             code, said = 2, str(error)
     if github.state["unknown"]:

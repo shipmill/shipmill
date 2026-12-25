@@ -169,7 +169,6 @@ def test_s150_12_shipmill_gh_refuses_an_implement_verdict_pair_by_hand(body: str
     with pytest.raises(Refused) as refused:
         checked(comment(body))
     assert refused.value.refusals[0].code is Code.VERDICT_BY_OPERATION
-    checked(comment(body), record=True)  # the operation's own route passes
 
 
 def test_s150_12_a_plan_verdict_pair_by_hand_passes() -> None:
@@ -226,7 +225,6 @@ def test_s150_12_an_implement_pair_by_hand_is_refused_as_any_implement_verdict(p
         checked(comment(body))
     assert refused.value.refusals[0].code is Code.VERDICT_BY_OPERATION
     checked(comment(f"{verdicts.pair('feature')}\nTriage: **feature**."))
-    checked(comment(verdict_body(Verdict(number=7, word=Word.IMPLEMENT, plan="p"), REPO)), record=True)
 
 
 def test_s160_7_shipmill_gh_checks_a_created_issue_body_too() -> None:

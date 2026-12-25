@@ -13,10 +13,10 @@ import pytest
 
 from shipmill import question_family
 from shipmill.agent_marker import marked
-from shipmill.cli import main
 from shipmill.operations import Code, Refused
 from shipmill.question_family import relay_pair
 
+from .gh_main import main
 from .test_app import BOT, FakeSigner, key_file
 from .test_app_gh import Host, ItemReads, Runner, as_app_1484, checkout, host
 from .test_app_token import MintApi

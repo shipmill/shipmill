@@ -1,6 +1,6 @@
 """The shared thread fixtures (tests/threads.py) are what their readers read: each builder's text
 reads back through today's readers (a remark's opening marker, `thread_marks`, `command_marks`,
-`app_gh`'s status lookup, walk's waits-on marker) as the kind it says"""
+`status_comment`'s lookup, walk's waits-on marker) as the kind it says"""
 
 import datetime as dt
 

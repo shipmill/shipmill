@@ -165,7 +165,7 @@ def test_s155_1_gh_call_run_on_the_real_gh_goes_through_the_bucket_it_names(tmp_
 
 def test_2816_an_app_token_naming_no_bucket_is_not_charged_to_host(tmp_path: Path) -> None:
     """D-188: the place that puts an App token in gh's env names its bucket. Until each does
-    (#2818), app_gh.as_app's env names none, so its call runs outside the budget as before spec
+    (#2818), `writer.as_app`'s env names none, so its call runs outside the budget as before spec
     155 rather than on `host`: the host's spent record doesn't refuse it, and it writes neither a
     ledger line nor the host's record"""
     gh = fake_gh(tmp_path / "bin")

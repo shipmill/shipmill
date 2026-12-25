@@ -13,10 +13,10 @@ from pathlib import Path
 import pytest
 
 from shipmill import item_cache, item_list, model
-from shipmill.app_gh import RouteWrite, route_write
-from shipmill.cli import _text_rules, main
+from shipmill.domain.items.origin import Origin
 from shipmill.domain.items.text_write import TextRecord, Went
 from shipmill.domain.items.thread import Thread
+from shipmill.forge.gh_route import RouteWrite, route_write
 from shipmill.forge.gh_text import text_call
 from shipmill.forge.item_hub import read_thread
 from shipmill.label_registry import TEXT_WAIT
@@ -25,6 +25,7 @@ from shipmill.ops.text_write import text_write
 
 from . import test_s158_settle as settle
 from . import threads
+from .gh_main import main
 from .test_app import REPO, FakeSigner
 from .test_app_gh import Host, checkout
 from .test_app_gh import host as host  # noqa: F401  (the fixture)
@@ -353,7 +354,7 @@ def test_s158_37_a_text_write_names_its_changes(case: str) -> None:
     hub, args, named = WRITES[case]
     call = text_call(args, REPO, unread)
     assert call is not None
-    effect = text_write(hub, call.write, _text_rules({}, (), record=False, hand=True))
+    effect = text_write(hub, call.write, Origin.STEERED)
     found = effect.result
     assert (effect.done.touched, effect.done.wrote, found.unlisted, found.texts) == named
 

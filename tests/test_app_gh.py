@@ -19,7 +19,7 @@ import pytest
 from shipmill import question_family
 from shipmill.agent_marker import PAIR, marked
 from shipmill.app import CACHE, cache_outside, load_token
-from shipmill.cli import main
+from shipmill.domain.errors import ShipmillError
 from shipmill.errors import ReleaseError
 from shipmill.forge.gh_merge import named_repo
 from shipmill.gate import state_dir
@@ -28,6 +28,7 @@ from shipmill.operations import Code, Refused
 
 from . import questions, threads
 from .conftest import TEMPLATES, guarded_home
+from .gh_main import main
 from .test_app import APP_ID, BOT, GRANTED, REPO, FakeSigner, key_file
 from .test_app_token import FAKE_GH, MintApi, executable
 from .test_gate import write_config
@@ -507,12 +508,18 @@ def test_1491_a_comment_whose_first_line_is_no_relay_still_posts(
 
 
 def test_only_repo_may_come_before_gh(tmp_path: Path, host: Host) -> None:
+    for argv in (["--", "gh"], ["--", "gh", "pr", "list"]):
+        with pytest.raises(SystemExit) as exited:  # argparse's own refusal
+            main(argv, environ=host.env(), home=host.home)
+        assert exited.value.code == 2
+
+
+# proves: S-171-41
+def test_s171_41_a_repo_flag_after_gh_is_ghs_and_names_no_checkout(tmp_path: Path, host: Host) -> None:
+    """Read as gh's own words, which the landing guard refuses for want of a command's name"""
     runner = Runner()
-    with pytest.raises(ReleaseError, match="only --repo PATH may come before gh"):
-        main(["--", "gh"], environ=host.env(), home=host.home, gh_runner=runner)
-    with pytest.raises(SystemExit) as exited:  # argparse's own refusal, also exit 2
-        main(["--", "gh", "pr", "list"], environ=host.env(), home=host.home, gh_runner=runner)
-    assert exited.value.code == 2
+    with pytest.raises(ShipmillError, match=f"gh --repo {REPO} is refused: .*gh names no such command"):
+        main(["gh", "--repo", REPO, "issue", "list"], environ=host.env(), home=host.home, gh_runner=runner)
     assert runner.calls == []
 
 

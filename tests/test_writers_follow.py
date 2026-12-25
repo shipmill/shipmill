@@ -8,12 +8,14 @@ import importlib
 import os
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from shipmill import commands, ops
 from shipmill.commands import frame
 from shipmill.commands.decide_classify import Reads
+from shipmill.commands.gh import Place
 from shipmill.domain.items.item import ItemFacts
 from shipmill.domain.items.kind import Kind
 from shipmill.domain.reference import ItemRef
@@ -26,6 +28,8 @@ from . import test_revert as revert
 from . import test_s171_project_check as check
 from . import test_spec_adopt as adopt
 from . import test_spec_open as spec
+from . import text_runs
+from .gh_main import runs_of
 from .replay_runs import args_of, kept, replays, world_of
 from .write_world import CACHED_AT, NUMBER, REPO, World
 
@@ -118,10 +122,25 @@ def reverted(tmp_path: Path) -> Run:
     return red.world, ("revert", "open", "12", "--run", red_repo.RUN), ItemRef(red_repo.REPO, 7)  # an issue it reopens
 
 
+def through_gh(tmp_path: Path) -> Run:
+    """A comment typed as gh's own words"""
+    world = text_runs.world(tmp_path)
+    environ = {"PATH": str(world.replay.install(tmp_path / "bin"))}
+    given: dict[str, Any] = {
+        "environ": environ,
+        "home": world.home,
+        "private_home": world.home,
+        "runs": runs_of(world.replay),
+    }
+    world.given["gh"] = {"place": Place(**given)}
+    return world, ("gh", "issue", "comment", str(NUMBER), "--body", "Fixed in the parser."), ItemRef(REPO, NUMBER)
+
+
 RUNS: dict[str, Callable[[Path], Run]] = {
     **{name.replace("-", "__").replace(" ", "_"): relayed(name) for name in relays.RELAYS},
     **{name: recorded(name) for name in ("decision_ask", "decision_decide", "link", "progress", "triage_verdict")},
     **{name: recorded(name) for name in ("unlink", "wait")},
+    "gh": through_gh,
     "pool_propose_cluster": pooled("propose"),
     "pool_review": pooled("review"),
     "pool_take": pooled("take a duplicate", number=8),

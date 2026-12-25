@@ -26,15 +26,14 @@ from typing import Any
 import pytest
 
 from shipmill.agent_marker import MARKER, PAIR, carries
-from shipmill.app_gh import product_refusal
 from shipmill.app_login import UrllibWeb
-from shipmill.cli import main
 from shipmill.commands import state_upstream
 from shipmill.domain.items.link import LinkKind
 from shipmill.domain.items.origin import Origin
 from shipmill.forge import upstream_reads
 from shipmill.forge.chain_reads import items_query
 from shipmill.forge.gh_merge import named_repo
+from shipmill.forge.gh_product import product_refusal
 from shipmill.forge.item_hub import VIEWER
 from shipmill.forge.writer import AppReach
 from shipmill.ops.text_write import filed as filed_body
@@ -43,6 +42,7 @@ from shipmill.views import View
 from . import verdicts, watch_out
 from . import writes as wt
 from .conftest import at_origin_head, guarded_home
+from .gh_main import main
 from .in_process import gh_answering, triage_run
 from .linking import ADD, BLOCKERS, ITEM, PARENT, Linked, asked
 from .replay import Replay
