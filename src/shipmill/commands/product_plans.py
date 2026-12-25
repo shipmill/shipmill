@@ -87,4 +87,4 @@ def run(
     if args.bot_login is not None and not args.bot_login.strip():
         parser.error("--bot-login must not be empty")
     asked = Asked(repo.value, bot_login=args.bot_login, plans=True, goals=True, wip=args.wip)
-    return read(asked, root, now or dt.datetime.now(dt.UTC), checkout.settings(root), settled, sources)
+    return read(asked, root, now or dt.datetime.now(dt.UTC), checkout.landed_settings(root), settled, sources)

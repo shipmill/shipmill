@@ -4,6 +4,7 @@
 import os
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 
 from shipmill import ops, policy
 from shipmill.commands import arguments
@@ -61,7 +62,15 @@ def run(
 ) -> Roles | RolesFlags:
     parser = arguments(NAME, f"Print {HELP}.")
     parser.add_argument("--flags", action="store_true", help="print the roles as --role arguments, bare on one line")
+    parser.add_argument(
+        "--config",
+        type=Path,
+        metavar="FILE",
+        help="the config to read in the place of the one committed at origin/HEAD, such as one not merged yet",
+    )
     args = parser.parse_args(argv)
     root = checkout.top(args.repo)
     answer = read_flags if args.flags else read
-    return answer(checkout.settings(root), login or RepoGh(root).login, environ.get(GATE_MAINTAINER, ""))
+    return answer(
+        checkout.landed_settings(root, args.config), login or RepoGh(root).login, environ.get(GATE_MAINTAINER, "")
+    )

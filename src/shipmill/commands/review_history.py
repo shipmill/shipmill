@@ -7,15 +7,15 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from shipmill import ops, policy
+from shipmill import ops
 from shipmill.commands import arguments
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items import area_history
 from shipmill.domain.items.area_history import Incident, OpenPullRequest, Revert, SettledDecision, Span, Trust, numbered
 from shipmill.domain.items.label import INCIDENT
 from shipmill.forge.area_reads import Gh, GhReads, Reads
-from shipmill.policy import requires
 from shipmill.store.area_log import AreaLog
+from shipmill.store.checkout import landed_settings
 
 NAME = "review history"
 HELP = "the history of the files a pull request touches: reverts, settled decisions, incidents, open pull requests"
@@ -60,11 +60,10 @@ class Configured:
 
     @classmethod
     def of(cls, checkout: Path) -> Configured:
-        """The config read whole and strictly; the defaults with no config file"""
-        path = checkout / requires.FILE
-        if not path.is_file():
+        """The config at origin/HEAD, read whole and strictly; the defaults without one"""
+        settings = landed_settings(checkout)
+        if settings is None:
             return cls()
-        settings = policy.load(path.read_text(encoding="utf-8"), str(path))
         app_id = None if settings.agents is None else settings.agents.app_id
         return cls(app_id, settings.operate.incident_label)
 

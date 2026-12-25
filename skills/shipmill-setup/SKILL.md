@@ -819,7 +819,8 @@ on whom, from GitHub, with one `factory` line summing up those checks.
      one that resolved to the maintainer; `--json` prints them as one object, and `--flags`
      as the `--role` flags `triage_state.py` takes. The gate, `shipmill status`, and
      `watch_state.py` pass those flags on every state read. Show the user `$CR roles
-     --text` before you call the section done
+     --config .github/shipmill.toml --text` before you call the section done: without
+     `--config` it reads the config the default branch has, not the one you just wrote
    - Labels: `setup_state.py --fix` creates `role:maintainer` and a `role:<name>` label
      for each role the table defines; a role added later needs `--fix` again. Existing
      `human` items keep their label and read as `role:maintainer`

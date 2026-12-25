@@ -196,7 +196,7 @@ def run(argv: Sequence[str], reads: Callable[[Path], Reads] = Reads.of) -> Decid
         "--files", nargs="+", action="extend", metavar="PATH", help="changed paths; the diff rules don't apply"
     )
     args = parser.parse_args(argv)
-    root: Path = args.repo
+    root = checkout.top(args.repo)
     if args.pr is None:
         return read_paths(root, args.ref, [RepoPath.given(p) for p in args.files], reads(root))
     if args.pr < 1:

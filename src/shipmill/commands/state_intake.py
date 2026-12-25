@@ -755,13 +755,13 @@ def run(argv: Sequence[str], now: dt.datetime | None = None, sources: Sources | 
         type=Path,
         metavar="FILE",
         help="the config the caller read, such as the gate's copy at the landing branch (#2502), read in the"
-        " place of the checkout's .github/shipmill.toml; docs/product.md stays the checkout's",
+        " place of the one at origin/HEAD; docs/product.md stays the checkout's",
     )
     args = parser.parse_args(argv)
     asked = asked_of(parser, args)
     root = checkout.top(args.repo)
     # read strictly before any call: a config that can't be read refuses the read (D-224)
-    settings = checkout.settings(root) if args.config is None else checkout.given_settings(args.config)
+    settings = checkout.landed_settings(root, args.config)
     return read(asked, root, now or dt.datetime.now(dt.UTC), settings, sources)
 
 
