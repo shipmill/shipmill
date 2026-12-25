@@ -55,8 +55,8 @@ or its rules. The two parsers of `[decisions]` are one (R-13), so the script's o
 | `tests/test_classify.py::test_d99_the_reason_names_each_raised_stage` | `tests/test_classify.py::test_d99_the_reason_names_each_raised_stage` |
 | `tests/test_classify.py::test_d99_lowering_a_level_stays_security` | `tests/test_classify.py::test_d99_lowering_a_level_stays_security` |
 | `tests/test_classify.py::test_d99_a_reorder_or_a_comment_keeps_the_levels` | `tests/test_classify.py::test_d99_a_reorder_or_a_comment_keeps_the_levels` |
-| `tests/test_classify.py::test_d99_writing_what_the_prompt_already_gives_stays_security` | `tests/test_classify.py::test_d99_writing_what_the_prompt_already_gives_stays_security` |
-| `tests/test_classify.py::test_d99_a_prompt_that_starts_to_land_is_a_raise` | `tests/test_classify.py::test_d99_a_prompt_that_starts_to_land_is_a_raise` |
+| `tests/test_classify.py::test_d99_writing_land_act_is_a_raise_whatever_the_prompt_says` | `tests/test_classify.py::test_d99_writing_land_act_is_a_raise_whatever_the_prompt_says` |
+| `tests/test_classify.py::test_d99_a_prompt_that_starts_to_land_raises_no_level` | `tests/test_classify.py::test_d99_a_prompt_that_starts_to_land_raises_no_level` |
 | `tests/test_classify.py::test_d99_upgrade_and_revert_are_stages_too` | `tests/test_classify.py::test_d99_upgrade_and_revert_are_stages_too` |
 | `tests/test_classify.py::test_d99_a_deploy_stage_rises_or_comes_at_its_default` | `tests/test_classify.py::test_d99_a_deploy_stage_rises_or_comes_at_its_default` |
 | `tests/test_classify.py::test_d99_an_added_config_is_read_against_the_defaults` | `tests/test_classify.py::test_d99_an_added_config_is_read_against_the_defaults` |
