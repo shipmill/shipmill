@@ -113,7 +113,7 @@ def trusted(remark: Remark, bot_login: str | None) -> bool:
 def held_by_comments(facts: ItemFacts, bot_login: str | None) -> tuple[ItemRef, ...]:
     """The items an item's trusted comments hold it on, from their marks alone (D-198): a waits-on
     marker of shipmill's own and a trusted reading's `holds` (`command_marks.remark_holds`)"""
-    found = command_marks.remark_holds(facts.comments)
+    found = command_marks.remark_holds(facts.comments, bot_login)
     return tuple(
         dict.fromkeys(r for i, refs in sorted(found.items()) if trusted(facts.comments[i], bot_login) for r in refs)
     )

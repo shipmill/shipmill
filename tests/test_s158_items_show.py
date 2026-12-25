@@ -112,7 +112,7 @@ class Store:
         found: list[ItemRef] = []
         level = [root]
         for _ in range(depth):
-            level = [r for f in level if f in self.facts for r in item_answer.reached(self.facts[f])]
+            level = [r for f in level if f in self.facts for r in item_answer.reached(self.facts[f], None)]
             found += level
         waiting = [r for r, f in self.facts.items() if root in f.waits_on]
         return tuple(dict.fromkeys(r for r in (*found, *waiting) if r != root))
@@ -473,5 +473,5 @@ def test_s158_14_a_linked_issues_parent_is_read_for_the_rules() -> None:
         ItemFacts(grand, Kind.ISSUE, updated_at=iso(T0), parent=epic),  # a cycle of parents, never climbed
     ]
     store = Store(facts)
-    drilled = item_answer.drill(store, ref(ISSUE), DAY)
+    drilled = item_answer.drill(store, ref(ISSUE), DAY, bot_login=None)
     assert epic in drilled.known and ItemRef("other/repo", 2) not in drilled.known and grand not in drilled.known

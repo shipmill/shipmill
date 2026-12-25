@@ -189,7 +189,7 @@ def test_the_facts_carry_the_holds_as_references_and_markers() -> None:
     both = triage.issue_facts(NODES["a sub-issue also blocking"], REPO)
     assert both.blocked_by == both.children == (model.ItemRef("o/r", 5),)
     unlinked = triage.issue_facts(NODES["the bot's hold, unlinked"], REPO)
-    assert item_rules.facts_holds(unlinked)[1] == (model.ItemRef("o/r", 9),)
+    assert item_rules.facts_holds(unlinked, BOT)[1] == (model.ItemRef("o/r", 9),)
 
 
 def test_the_facts_hold_no_text_of_a_depends_on_line() -> None:
@@ -221,7 +221,7 @@ def test_model_a_blocked_by_relation_is_in_waits_on() -> None:
 def test_an_outsiders_hold_is_in_the_facts_but_holds_nothing() -> None:
     node = NODES["a waits-on pair by an outsider"]
     facts = triage.issue_facts(node, REPO)
-    assert item_rules.facts_holds(facts)[1] == (model.ItemRef("o/r", 5),)
+    assert item_rules.facts_holds(facts, BOT)[1] == (model.ItemRef("o/r", 5),)
     assert facts_holds(facts, node, BOT).named == {}
 
 
@@ -233,5 +233,5 @@ def test_one_hold_spelled_two_ways_is_one_hold() -> None:
         threads.reading(31, "2026-12-15T09:01:00Z", holds=("o/r#4", "O/R#4"), repo="o/r")
     node = held(said(wait("O/R#4"), minute=1))
     facts = triage.issue_facts(node, REPO)
-    assert item_rules.facts_holds(facts)[1] == (model.ItemRef("o/r", 4),)
+    assert item_rules.facts_holds(facts, BOT)[1] == (model.ItemRef("o/r", 4),)
     assert classify(node, BOT, facts_holds(facts, node, BOT))[0] == "UNBLOCKED"

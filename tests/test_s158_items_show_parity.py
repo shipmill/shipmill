@@ -124,7 +124,7 @@ def test_s158_14_an_umbrella_whose_holds_closed_waits_on_its_check(tmp_path: Pat
 
 def test_the_drill_reaches_the_items_a_comments_hold_names() -> None:
     facts = issue(5, waits_on=(ref(8),), comments=hold(ref(7), ref(8), ref(5)))
-    assert item_answer.reached(facts) == (ref(8), ref(7))  # each once, never the item itself
+    assert item_answer.reached(facts, None) == (ref(8), ref(7))  # each once, never the item itself
 
 
 @pytest.mark.parametrize(

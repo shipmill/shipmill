@@ -75,15 +75,22 @@ class Drilled:
     unread: Mapping[ItemRef, Unread]
 
 
-def reached(facts: ItemFacts) -> tuple[ItemRef, ...]:
+def reached(facts: ItemFacts, bot_login: str | None) -> tuple[ItemRef, ...]:
     """The items an item's own relations reach, as the drill follows them: what it waits on, its
     sub-issues, the pull requests that close it, and the items its comments' hold sentences name
     (#2947: the triage rule reads a trusted one's state among the facts it is given)"""
-    holds = (r for refs in remark_holds(facts.comments).values() for r in refs if r != facts.ref)
+    holds = (r for refs in remark_holds(facts.comments, bot_login).values() for r in refs if r != facts.ref)
     return tuple(dict.fromkeys((*facts.waits_on, *facts.children, *facts.closes, *holds)))
 
 
-def drill(source: ItemStore, root: ItemRef, max_age: dt.timedelta, list_age: dt.timedelta | None = None) -> Drilled:
+def drill(
+    source: ItemStore,
+    root: ItemRef,
+    max_age: dt.timedelta,
+    list_age: dt.timedelta | None = None,
+    *,
+    bot_login: str | None,
+) -> Drilled:
     """S-158-14, S-158-16: N read through the read path, then each round the items the store's
     drill reaches from N, and those the facts in hand reach that the store didn't (a read the cache
     couldn't write), read too, until a round finds none new; an item is read once. S-161 section
@@ -114,9 +121,9 @@ def drill(source: ItemStore, root: ItemRef, max_age: dt.timedelta, list_age: dt.
             for r, k in known.items()
             if (r == root or (k.facts.open and r not in lifted)) and k.facts.parent
         ]
-        reach = {root, *(r for k in known.values() if k.facts.open for r in reached(k.facts))}
+        reach = {root, *(r for k in known.values() if k.facts.open for r in reached(k.facts, bot_login))}
         lifted.update(p for p in parents if p not in reach)
-        asked = [*stored, *parents, *down(known, root, stored)]
+        asked = [*stored, *parents, *down(known, root, stored, bot_login)]
     return Drilled(root, known, unread)
 
 
@@ -150,7 +157,9 @@ def with_parents(
     return found, missed
 
 
-def down(known: Mapping[ItemRef, Known], root: ItemRef, stored: Sequence[ItemRef]) -> list[ItemRef]:
+def down(
+    known: Mapping[ItemRef, Known], root: ItemRef, stored: Sequence[ItemRef], bot_login: str | None
+) -> list[ItemRef]:
     """The items the facts in hand reach down from N (what it waits on, its sub-issues, the pull
     requests that close it, transitively to DEPTH through open items) that the store's drill didn't
     name, as when the cache couldn't write a read; never what N's parent or a waiter of N links to"""
@@ -158,7 +167,11 @@ def down(known: Mapping[ItemRef, Known], root: ItemRef, stored: Sequence[ItemRef
     level, seen = [root], {root}
     for _ in range(DEPTH):
         level = [
-            r for f in level if f in known and known[f].facts.open for r in reached(known[f].facts) if r not in seen
+            r
+            for f in level
+            if f in known and known[f].facts.open
+            for r in reached(known[f].facts, bot_login)
+            if r not in seen
         ]
         seen.update(level)
         found += level
@@ -435,7 +448,7 @@ def show(
     failed read of a link is kept as unread. With verdicts, an open pull request's stored verdict
     whose key matches (spec 159, section 5)"""
     if found is None:
-        found = drill(source, ref, max_age)
+        found = drill(source, ref, max_age, bot_login=bot_login)
         found = Drilled(ref, *with_parents(source, found.known, found.unread, max_age))
     facts = root_facts(found)
     known = {r: k.facts for r, k in found.known.items()}
@@ -972,7 +985,7 @@ def answer(
         listing = listed(ref.repo)
     except ShipmillError as exc:
         raise ShipmillError(f"{ref} can't be read: the list read of {ref.repo} failed: {exc}") from exc
-    found = drill(source, ref, max_age, later)
+    found = drill(source, ref, max_age, later, bot_login=bot_login)
     found = Drilled(ref, *with_parents(source, found.known, found.unread, open_age, later))
     facts = root_facts(found)
     verdict, verdict_error = root_verdict(source, facts, verdicts, max_age, found.known, now)

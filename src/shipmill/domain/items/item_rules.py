@@ -524,8 +524,7 @@ def hold_refs(
     names the App, a pair or a readings comment by anyone else holds nothing"""
     refs: dict[tuple[str, str, int], int] = {}
     nodes = issue["comments"]["nodes"]
-    app = authors.app_of(bot_login)
-    for i, held in sorted(command_marks.holds([said(c) for c in nodes], "/".join(repo), app).items()):
+    for i, held in sorted(command_marks.holds([said(c) for c in nodes], "/".join(repo), bot_login).items()):
         refs.update((ref_of(r), i) for r in held)
     own = fold((*repo, int(issue["number"])))
     return {r: i for r, i in refs.items() if fold(r) != own}
@@ -534,11 +533,10 @@ def hold_refs(
 def trusted_holds(issue: dict[str, Any], repo: tuple[str, str], bot_login: str | None) -> dict[Ref, int]:
     """hold_refs over the comments a trusted author wrote (D-16: an OWNER, MEMBER, COLLABORATOR,
     or the --bot-login), each index still the comment's own: an outsider's waits-on pair, or a
-    reading of an outsider's text, holds nothing (#2478). The readings comment is read whoever
-    wrote it, shipmill's own by its agent marker, as `domain.items.state.read_marks` reads it"""
+    reading of an outsider's text, holds nothing (#2478), and an outsider's readings comment reads
+    nobody's (#3015)"""
     nodes = [
-        c if by_trusted(c, bot_login) or is_readings(c["body"]) else {**c, "body": "", "databaseId": None}
-        for c in issue["comments"]["nodes"]
+        c if by_trusted(c, bot_login) else {**c, "body": "", "databaseId": None} for c in issue["comments"]["nodes"]
     ]
     return hold_refs({"number": issue["number"], "comments": {"nodes": nodes}}, repo, bot_login)
 
@@ -689,7 +687,7 @@ def holds_facts(facts: ItemFacts, bot_login: str | None, relations: Mapping[Item
     agent's newest word's (remark_holds), and its blocked-by relations and sub-issues, a
     sub-issue winning when both, each with its state and close time from ``relations``"""
     named: dict[Ref, int] = {}
-    held = facts_holds(facts)
+    held = facts_holds(facts, bot_login)
     for i, said_by in enumerate(facts.comments):
         if trusted(said_by.author.login, said_by.author.association.value, bot_login):
             named.update((ref_of(r), i) for r in held.get(i, ()))
@@ -711,7 +709,7 @@ def holds_facts(facts: ItemFacts, bot_login: str | None, relations: Mapping[Item
 def remark_holds(facts: ItemFacts, bot_login: str | None) -> list[Ref]:
     """agent_holds over an issue's facts: the holds of the newest trusted remark with the agent
     marker, or by the --bot-login, that is no status comment, question, relay or readings comment"""
-    held = facts_holds(facts)
+    held = facts_holds(facts, bot_login)
     agents = [
         i
         for i, r in enumerate(facts.comments)
@@ -1640,10 +1638,10 @@ def assignees(issue: dict[str, Any]) -> list[str]:
     return [str(n["login"]) for n in issue["assignees"]["nodes"]]
 
 
-def facts_holds(facts: ItemFacts) -> dict[int, tuple[ItemRef, ...]]:
+def facts_holds(facts: ItemFacts, bot_login: str | None) -> dict[int, tuple[ItemRef, ...]]:
     """item_holds over an issue's facts: the items each comment holds the item on, by its index
     (command_marks.remark_holds), the item itself none"""
-    found = command_marks.remark_holds(facts.comments)
+    found = command_marks.remark_holds(facts.comments, bot_login)
     kept = {i: tuple(r for r in refs if r != facts.ref) for i, refs in found.items()}
     return {i: refs for i, refs in kept.items() if refs}
 
@@ -3456,7 +3454,7 @@ def decided_holds(
 def named_refs(facts: ItemFacts, bot_login: str | None) -> set[Ref]:
     """The items an open issue's holds name whose state the run reads (upstream_refs,
     its `item depends=` pair or reading and the reverts the --bot-login recorded), as Refs"""
-    found = {ref_of(r) for refs in facts_holds(facts).values() for r in refs}
+    found = {ref_of(r) for refs in facts_holds(facts, bot_login).values() for r in refs}
     found |= {ref_of(r) for r in depends_facts(facts, bot_login)}
     found |= {(*ref_of(facts.ref)[:2], r) for r in pulls_rule(facts, bot_login).reverts.values()}
     return found
@@ -3582,7 +3580,7 @@ def pull_row(
     if DECIDED_LABEL in labels and remarks_vetoed(facts.comments, bot, setup.maintainers()) is not None:
         return PullRow(None)
     if bot is not None and draft and same_login(author.login, bot):  # D-67: the App's own draft
-        holds = facts_holds(facts)
+        holds = facts_holds(facts, bot)
         named = (
             r
             for i, c in enumerate(facts.comments)

@@ -25,6 +25,7 @@ from shipmill.app_gh import (
 )
 from shipmill.cli import REVERT_PAIRS, WAIT_PAIRS
 from shipmill.command_marks import RevertMark, Said, WaitMark
+from shipmill.domain.items import readings
 from shipmill.model import CommentRef, ItemRef, Marker
 from shipmill.operations import Code, Refused
 from shipmill.state import triage
@@ -66,11 +67,11 @@ def issue(*comments: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def holds(*comments: Mapping[str, Any]) -> set[ItemRef]:
-    return {ItemRef(f"{o}/{n}", k) for o, n, k in triage.hold_refs(issue(*comments), ("acme", "web"))}
+    return {ItemRef(f"{o}/{n}", k) for o, n, k in triage.hold_refs(issue(*comments), ("acme", "web"), BOT)}
 
 
 def remark_holds(*comments: Mapping[str, Any]) -> list[tuple[ItemRef, ...]]:
-    found = command_marks.remark_holds(triage.remarks(list(comments), ("acme", "web")))
+    found = command_marks.remark_holds(triage.remarks(list(comments), ("acme", "web")), BOT)
     return [found.get(i, ()) for i in range(len(comments))]
 
 
@@ -165,13 +166,13 @@ def test_s160_23_a_persons_hold_prose_holds_nothing_and_is_owed_a_reading() -> N
     by the prose rule; the same comment with `read holds=#12` holds it on #12"""
     said = node(HAND, PERSON, "OWNER", id=31)
     assert holds(said) == set() and remark_holds(said) == [()]
-    texts = [t for t in (triage.said(c).facts(REPO) for c in [said]) if t is not None]
+    texts = readings.node_texts(issue(said), REPO, BOT)
     found = model.prose_rule(texts, BOT)
     assert found is not None and found.state == model.UNREAD
     reading = node(threads.reading(31, AT, holds=("#12",)), id=32, at="2026-12-15T10:00:00Z")
     assert holds(said, reading) == {ItemRef(REPO, 12)}
     assert remark_holds(said, reading) == [(ItemRef(REPO, 12),), ()]
-    read = [t for t in (triage.said(c).facts(REPO) for c in [said, reading]) if t is not None]
+    read = readings.node_texts(issue(said, reading), REPO, BOT)
     assert model.prose_rule(read, BOT) is None
 
 
@@ -205,13 +206,28 @@ def test_s160_23_an_outsiders_pair_holds_nothing_in_the_trusted_read() -> None:
     assert item_rules.trusted_holds(issue(hand), ("acme", "web"), BOT) == {}
 
 
+# proves: S-171-23
+@pytest.mark.parametrize("bot", [BOT, PERSON, None])
+def test_3015_an_outsiders_readings_comment_holds_nothing_and_undoes_no_reading(bot: str | None) -> None:
+    """Its `read holds=` binds to a maintainer's comment, whether shipmill writes as the App, as a
+    person or is told no login; as the newest reading it would replace the real one"""
+    home = ("acme", "web")
+    said = node("fine by me", PERSON, "OWNER", id=31)
+    forged = node(threads.reading(31, AT, holds=("#99",)), "mallory", "NONE", id=33)
+    ours = node(threads.reading(31, AT, holds=("#12",)), *((BOT, "NONE") if bot == BOT else (PERSON, "OWNER")), id=32)
+    for comments, held in (([said, forged], {}), ([said, ours, forged], {(*home, 12): 0})):
+        assert item_rules.trusted_holds(issue(*comments), home, bot) == held
+        found = command_marks.remark_holds(triage.remarks(comments, home), bot)
+        assert {r.number: i for i, refs in found.items() for r in refs} == {n: i for (_, _, n), i in held.items()}
+
+
 def test_s160_23_a_hold_never_names_the_item_itself() -> None:
     assert holds(node(threads.waits_on(f"acme/web#{ISSUE}", "x"))) == set()
 
 
 def test_said_without_its_ids_reads_pairs_alone() -> None:
     plain = Said(threads.waits_on("acme/web#12", "x"))
-    assert plain.facts(REPO) is None
+    assert plain.text is None
     assert command_marks.holds([plain], REPO) == {0: (ItemRef(REPO, 12),)}
 
 
@@ -304,13 +320,15 @@ def test_s160_3_an_edit_that_moves_a_quoted_pair_into_the_opening_run_is_refused
 
 def test_s160_23_a_reading_binds_by_id_and_time() -> None:
     reading = threads.reading(31, AT, holds=("#12", "acme/api#4"))
-    facts = Said(
+    text = Said(
         reading,
         model.Author("shipmill-acme", model.Association.NONE, True),
         32,
         dt.datetime(2026, 12, 16, tzinfo=dt.UTC),
-    ).facts(REPO)
-    assert facts is not None and facts.own
+    ).text
+    assert text is not None
+    [facts] = readings.facts([text], REPO, "shipmill-acme", None)
+    assert facts.own
     [read] = model.read_marks([facts])
     assert read.values["of"] == CommentRef(31)
     assert read.values["holds"] == (ItemRef(REPO, 12), ItemRef("acme/api", 4))
