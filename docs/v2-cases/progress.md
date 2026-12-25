@@ -50,6 +50,8 @@
 | `tests/test_s160_writer_guard.py::test_s160_3_a_status_text_holding_a_hand_pair_is_refused` | `tests/test_progress.py::test_s160_3_a_pair_its_own_command_writes_is_refused_and_the_words_alone_pass` |
 | `tests/test_s160_writer_guard.py::test_s160_3_the_status_route_passes_its_grammar_pair_on_create_and_patch` | struck: the operation writes the pair itself, so no guard reads it |
 | `tests/test_app_gh_relay_question.py::test_1947_a_status_comment_is_no_relay` | `tests/test_progress.py::test_s160_3_a_pair_its_own_command_writes_is_refused_and_the_words_alone_pass` |
+| `tests/test_s158_write_through.py::test_s158_33_a_progress_comment_shows_on_the_next_read_with_no_request` | `tests/test_progress.py::test_s158_33_the_cached_item_shows_the_comment_created_then_edited` |
+| `tests/test_s158_write_through.py::test_s158_34_a_progress_write_whose_answer_cant_be_read_drops_the_row` | `tests/test_progress.py::test_s158_34_a_write_whose_answer_cant_be_read_drops_the_row` |
 
 ## Lost fixes
 

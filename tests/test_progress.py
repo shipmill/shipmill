@@ -3,6 +3,8 @@
 import datetime as dt
 import functools
 import re
+import subprocess
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -10,13 +12,14 @@ import pytest
 
 from shipmill.app_gh import status_write
 from shipmill.cli import main
-from shipmill.commands import items_show
+from shipmill.commands import frame, items_show
 from shipmill.commands import progress as command
 from shipmill.commands.frame import Desk
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items.status_comment import STILL_OPEN, status_text, with_holds
 from shipmill.domain.marks.agent_marker import BODY_LIMIT, PAIR, marked
 from shipmill.domain.marks.mention import bare_mention
+from shipmill.forge.writer import Writer
 from shipmill.gitrepo import Git
 from shipmill.model import Detail, Edge, EdgeType, Holder, ItemGraph, ItemRef, Kind, Node, Triaged
 from shipmill.ops import Refused
@@ -53,7 +56,7 @@ def _writer(world: World, top: Path, repo: str, command: str, **_given: object) 
     return world.writer(top, repo, command)
 
 
-# proves: S-171-24, S-147-1
+# proves: S-171-24, S-147-1, S-147-3, S-090-1, S-090-2
 def test_s171_24_both_commands_write_one_status_comment(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     world = World.at(tmp_path, comments=[old(3, "someone")])
     first = world.run("progress", "7", "--text", "Rebased", "--json").json
@@ -127,6 +130,7 @@ def test_s147_2_a_text_that_cant_be_written_is_refused(tmp_path: Path, argv: lis
     assert (answered.code, answered.codes, world.steps) == (2, [code], [])
 
 
+# proves: S-147-2, S-090-5
 @pytest.mark.parametrize("dry", [(), ("--dry-run",)], ids=["write", "dry-run"])
 def test_s147_2_a_leak_names_its_kind_and_never_the_term(tmp_path: Path, dry: tuple[str, ...]) -> None:
     world = World.at(tmp_path)
@@ -135,6 +139,38 @@ def test_s147_2_a_leak_names_its_kind_and_never_the_term(tmp_path: Path, dry: tu
     private.write_text('terms = ["Acme Rocket"]\n', encoding="utf-8")
     answered = world.run("progress", "7", "--text", "acme rocket is pending", *dry, "--json")
     assert answered.codes == ["LEAK"] and "acme" not in answered.out.lower() and world.steps == []
+
+
+# proves: S-158-33
+def test_s158_33_the_cached_item_shows_the_comment_created_then_edited(tmp_path: Path) -> None:
+    world = World.at(tmp_path)
+    world.seed()
+    for text, edited in (("Rebased", False), ("Green", True)):
+        assert world.run("progress", "7", "--text", text).code == 0
+        row = world.row()
+        assert row is not None
+        [remark] = row.comments
+        assert remark.agent and remark.author.login == BOT and (remark.edited is not None) is edited
+
+
+# proves: S-158-34
+@pytest.mark.parametrize("answer", ["not json\n", '{"id": 1}\n'], ids=["no JSON", "no comment facts"])
+def test_s158_34_a_write_whose_answer_cant_be_read_drops_the_row(tmp_path: Path, answer: str) -> None:
+    world = World.at(tmp_path)
+    world.seed()
+
+    def garbled(args: list[str], env: Mapping[str, str], stdin: str | None) -> subprocess.CompletedProcess[str]:
+        before = len(world.steps)
+        done = world.replay.gh(args, env, stdin)
+        return done if len(world.steps) == before else subprocess.CompletedProcess(args, 0, answer, "")
+
+    def writer(top: Path, repo: str, name: str) -> Writer:
+        return Writer(top, repo, name, environ=world.environ, home=world.home, gh=garbled)
+
+    at = functools.partial(frame.desk, environ=world.environ, login=lambda: "amy", writer=writer)
+    with pytest.raises(Refused):
+        command.run(["7", "--text", "Rebased", "--repo", str(world.root)], at)
+    assert len(world.bodies) == 1 and world.row() is None
 
 
 # a write that went through with its answer lost is found by its marker and edited
