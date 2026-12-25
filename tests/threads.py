@@ -13,13 +13,14 @@ own text"""
 
 import datetime as dt
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Container, Mapping, Sequence
 from typing import Any
 
 from shipmill import command_marks, item_marks, readings, thread_marks, wait
 from shipmill.agent_marker import PAIR, carries, marked
 from shipmill.command_marks import RevertMark
 from shipmill.domain.items.status_comment import status_text
+from shipmill.domain.measures import thread_answers
 from shipmill.model import (
     READ_KIND,
     READ_VERSION,
@@ -386,3 +387,12 @@ def body(text: str, author: Author, at: dt.datetime, *, repo: str = REPO, app: s
 def item_body(author: Author, at: dt.datetime, *, repo: str = REPO, **keys: object) -> TextFacts:
     """shipmill's own body opening with the `item` pair of keys (`item_marks.pair`), marked"""
     return body(marked(item_marks.pair(repo, **keys)), author, at, repo=repo)
+
+
+def answer_to(
+    comment: dict[str, Any], bots: frozenset[str], maintainers: Container[str], question: str | None = None, **read: Any
+) -> str | None:
+    """The option a comment answers a question with, as the merge gate and the retro read it
+    (`thread_answers.answers_at`), or None for no answer"""
+    found = next(thread_answers.answers_at([comment], bots, maintainers, question, read=read.get("read", {})), None)
+    return None if found is None else found[1]

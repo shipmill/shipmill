@@ -10,13 +10,14 @@ from shipmill.domain import author as authors
 from shipmill.domain.author import Association, Author, app_of
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import LOGIN
-from shipmill.domain.items import command_marks, item_marks, readings
+from shipmill.domain.items import answers, command_marks, item_marks, readings
 from shipmill.domain.items.item import (
     ItemFacts,
     Remark,
+    opening,
 )
 from shipmill.domain.items.label import HUMAN, ROLE, TEXT_WAIT, LabelName, Labels
-from shipmill.domain.marks import thread_marks
+from shipmill.domain.marks import question_family, thread_marks
 from shipmill.domain.marks import verdicts as verdict_marks
 from shipmill.domain.marks.codec import AGENT_LINE, Malformed, Marker, parse
 from shipmill.domain.reference import ItemRef
@@ -409,7 +410,19 @@ def remark(comment: Mapping[str, Any], repo: tuple[str, str], app: str | None = 
         edited_at(comment),
         marks,
         malformed,
+        text_asks(body, author, app, marks),
     )
+
+
+def text_asks(body: str, author: Author, app: str | None, marks: Sequence[Marker]) -> tuple[str, ...]:
+    """S-160-18, S-171-46: a hash of each `Asked for:` line of a needs-decision question of
+    shipmill's own, by a trusted author (D-16) or the App (``app``); none for any other text"""
+    found = opening(marks)
+    if found is None or found.kind != question_family.QUESTION_KIND:
+        return ()
+    if app is None and not authors.trusted(author.association.value, author.login, author.bot):
+        return ()
+    return answers.ask_hashes(body) if own_text(body, author, app) else ()
 
 
 def own_text(body: str, author: Author, app: str | None) -> bool:

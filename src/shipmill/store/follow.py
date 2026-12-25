@@ -9,7 +9,7 @@ from pathlib import Path
 from shipmill.domain.author import Author
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items.change import Change
-from shipmill.domain.items.item_text import own_text, text_marks
+from shipmill.domain.items.item_text import own_text, text_asks, text_marks
 from shipmill.domain.marks.codec import Malformed, Marker
 from shipmill.domain.reference import ItemRef
 from shipmill.store.cache import Cache, Mode, NoReads
@@ -18,11 +18,11 @@ from shipmill.store.files import state_folder
 
 def extract(
     ref: ItemRef, body: str, author: Author, at: dt.datetime, app: str | None
-) -> tuple[bool, tuple[Marker, ...], tuple[Malformed, ...]]:
+) -> tuple[bool, tuple[Marker, ...], tuple[Malformed, ...], tuple[str, ...]]:
     """A text as the cache's reads extract it"""
     owner, name = ref.repo.split("/")
     marks, malformed = text_marks(body, author, at, (owner, name), app)
-    return own_text(body, author, app), marks, malformed
+    return own_text(body, author, app), marks, malformed, text_asks(body, author, app, marks)
 
 
 def follow(

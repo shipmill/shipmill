@@ -66,6 +66,7 @@ DECISION_BY_NAMED = re.compile(
 )
 
 SHA = re.compile(r"[0-9a-f]{40}")
+ASK_HASH = re.compile(r"[0-9a-f]{64}")  # S-160-18: the SHA-256 of an ask a question names
 COMMIT_OID = re.compile(r"[0-9a-f]{4,40}")  # a commit's object id, abbreviated or whole
 UPGRADE_ID = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")  # a config upgrade's id (D-30)
 STAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|\+00:00)")

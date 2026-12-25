@@ -110,6 +110,7 @@ from shipmill.domain.items.item_rules import checks_facts as checks_facts
 from shipmill.domain.items.item_rules import checks_text as checks_text
 from shipmill.domain.items.item_rules import classify_open as classify_open
 from shipmill.domain.items.item_rules import comment_tuples as comment_tuples
+from shipmill.domain.items.item_rules import comment_turn as comment_turn
 from shipmill.domain.items.item_rules import cycle_facts as cycle_facts
 from shipmill.domain.items.item_rules import cycle_of as cycle_of
 from shipmill.domain.items.item_rules import decided_holds as decided_holds
@@ -148,11 +149,11 @@ from shipmill.domain.items.item_rules import is_readings as is_readings
 from shipmill.domain.items.item_rules import item_roles as item_roles
 from shipmill.domain.items.item_rules import linked_prs as linked_prs
 from shipmill.domain.items.item_rules import live as live
-from shipmill.domain.items.item_rules import live_at as live_at
 from shipmill.domain.items.item_rules import loops_of as loops_of
 from shipmill.domain.items.item_rules import maintainer_fillers as maintainer_fillers
 from shipmill.domain.items.item_rules import maintainers_of as maintainers_of
 from shipmill.domain.items.item_rules import marker_verdict as marker_verdict
+from shipmill.domain.items.item_rules import may_veto as may_veto
 from shipmill.domain.items.item_rules import named_refs as named_refs
 from shipmill.domain.items.item_rules import native_holds as native_holds
 from shipmill.domain.items.item_rules import newest_trusted as newest_trusted
@@ -189,9 +190,8 @@ from shipmill.domain.items.item_rules import reading_owed as reading_owed
 from shipmill.domain.items.item_rules import recorded_facts as recorded_facts
 from shipmill.domain.items.item_rules import ref_state as ref_state
 from shipmill.domain.items.item_rules import relation_reads as relation_reads
-from shipmill.domain.items.item_rules import relay_refused as relay_refused
+from shipmill.domain.items.item_rules import relay_left as relay_left
 from shipmill.domain.items.item_rules import relay_refused_to as relay_refused_to
-from shipmill.domain.items.item_rules import relayed as relayed
 from shipmill.domain.items.item_rules import relayed_after as relayed_after
 from shipmill.domain.items.item_rules import relayed_veto as relayed_veto
 from shipmill.domain.items.item_rules import remark_checks as remark_checks
@@ -199,9 +199,9 @@ from shipmill.domain.items.item_rules import remark_holds as remark_holds
 from shipmill.domain.items.item_rules import remark_person as remark_person
 from shipmill.domain.items.item_rules import remark_reading as remark_reading
 from shipmill.domain.items.item_rules import remark_recorder as remark_recorder
-from shipmill.domain.items.item_rules import remark_relay as remark_relay
 from shipmill.domain.items.item_rules import remark_relayed_veto as remark_relayed_veto
-from shipmill.domain.items.item_rules import remark_replies as remark_replies
+from shipmill.domain.items.item_rules import remark_turn as remark_turn
+from shipmill.domain.items.item_rules import remark_turns as remark_turns
 from shipmill.domain.items.item_rules import remark_verdicts as remark_verdicts
 from shipmill.domain.items.item_rules import remarks_answered as remarks_answered
 from shipmill.domain.items.item_rules import remarks_vetoed as remarks_vetoed
@@ -213,12 +213,12 @@ from shipmill.domain.items.item_rules import same_facts as same_facts
 from shipmill.domain.items.item_rules import self_found as self_found
 from shipmill.domain.items.item_rules import self_found_rule as self_found_rule
 from shipmill.domain.items.item_rules import settle as settle
+from shipmill.domain.items.item_rules import settled as settled
 from shipmill.domain.items.item_rules import shortest_loop as shortest_loop
 from shipmill.domain.items.item_rules import spec_prs as spec_prs
 from shipmill.domain.items.item_rules import stack_base as stack_base
 from shipmill.domain.items.item_rules import stacked as stacked
 from shipmill.domain.items.item_rules import stale_handoff as stale_handoff
-from shipmill.domain.items.item_rules import standing as standing
 from shipmill.domain.items.item_rules import start_hold as start_hold
 from shipmill.domain.items.item_rules import start_record as start_record
 from shipmill.domain.items.item_rules import started_rule as started_rule
@@ -227,6 +227,7 @@ from shipmill.domain.items.item_rules import still_waits as still_waits
 from shipmill.domain.items.item_rules import timestamp as timestamp
 from shipmill.domain.items.item_rules import trusted_holds as trusted_holds
 from shipmill.domain.items.item_rules import trusted_verdict as trusted_verdict
+from shipmill.domain.items.item_rules import turns as turns
 from shipmill.domain.items.item_rules import unhandled_veto as unhandled_veto
 from shipmill.domain.items.item_rules import unique as unique
 from shipmill.domain.items.item_rules import unlinked_of as unlinked_of

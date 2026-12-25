@@ -36,8 +36,8 @@ GONE = (
     "DependsLines",
 )
 # A comment's native facts, whether it is shipmill's own (the texts table's `shipmill` column,
-# D-62), and its markers and malformed lines
-REMARK_FIELDS = ("author", "at", "agent", "id", "edited", "marks", "malformed")
+# D-62), its markers and malformed lines, and the asks a question names (#3514)
+REMARK_FIELDS = ("author", "at", "agent", "id", "edited", "marks", "malformed", "asks")
 PAYLOADS = ("goal", "upgrade", "depends", "check", "builds", "evidence")
 
 

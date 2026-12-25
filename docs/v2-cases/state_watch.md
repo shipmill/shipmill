@@ -418,7 +418,7 @@ The rows are the same, each with the keys it had. What changes around them:
 | `tests/test_queue_answer_by.py::test_s094_17_the_date_comes_from_the_row_not_from_the_prose` | `tests/test_queue_answer_by.py::test_s094_17_the_date_comes_from_the_row_not_from_the_prose` |
 | `tests/test_relayed_answer.py::test_a_relay_with_the_label_off_reads_answered_on_an_upgrade_issue` | `tests/test_relayed_answer.py::test_a_relay_with_the_label_off_reads_answered_on_an_upgrade_issue` |
 | `tests/test_relayed_answer.py::test_no_relay_after_the_question_still_reads_ask` | `tests/test_relayed_answer.py::test_no_relay_after_the_question_still_reads_ask` |
-| `tests/test_relayed_answer.py::test_a_relay_with_the_label_still_on_waits_for_the_label_to_come_off` | `tests/test_relayed_answer.py::test_a_relay_with_the_label_still_on_waits_for_the_label_to_come_off` |
+| `tests/test_relayed_answer.py::test_a_relay_with_the_label_still_on_waits_for_the_label_to_come_off` | `tests/test_relayed_answer.py::test_s171_46_a_relay_that_counts_answers_an_upgrade_with_the_label_still_on` |
 | `tests/test_relayed_answer.py::test_a_relay_with_the_label_off_reads_answered_on_a_direction_issue` | `tests/test_relayed_answer.py::test_a_relay_with_the_label_off_reads_answered_on_a_direction_issue` |
 | `tests/test_relayed_answer.py::test_a_relay_by_anyone_but_the_app_asks_on_a_direction_issue` | `tests/test_relayed_answer.py::test_a_relay_by_anyone_but_the_app_asks_on_a_direction_issue` |
 | `tests/test_relayed_answer.py::test_2960_a_legacy_relay_is_no_relay` | `tests/test_relayed_answer.py::test_2960_a_legacy_relay_is_no_relay` |

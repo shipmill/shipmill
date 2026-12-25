@@ -214,9 +214,10 @@ type Change = Commented | CommentEdited | Labelled | ItemClosed | Reopened | Cre
 CHANGES: tuple[type, ...] = (Commented, CommentEdited, Labelled, ItemClosed, Reopened, Created, Linked, Unlinked)
 
 # What a read extracts from a text of an item (`item_facts.text_marks` with the reader's
-# --bot-login, `item_cache.EXTRACTION`): whether it is shipmill's own, its markers and its
-# malformed lines, from its item, its text, its author and when it was written
-type Extract = Callable[[ItemRef, str, Author, dt.datetime], tuple[bool, tuple[Marker, ...], tuple[Malformed, ...]]]
+# --bot-login, `item_cache.EXTRACTION`): whether it is shipmill's own, its markers, its malformed
+# lines and the asks its question names, from its item, its text, its author and when it was written
+type Extracted = tuple[bool, tuple[Marker, ...], tuple[Malformed, ...], tuple[str, ...]]
+type Extract = Callable[[ItemRef, str, Author, dt.datetime], Extracted]
 
 
 def changed(change: Change) -> tuple[ItemRef, ...]:
@@ -255,20 +256,20 @@ def apply_change(facts: ItemFacts, change: Change, extract: Extract, text_wait: 
     if isinstance(change, Commented):
         if any(c.id == change.id or c.at > change.at for c in facts.comments):
             return None  # a read after the write holds it already, or a later write's settle ran first
-        own, marks, malformed = extract(change.ref, change.body, change.author, change.at)
+        own, marks, malformed, asks = extract(change.ref, change.body, change.author, change.at)
         if _waits_record(facts, marks, text_wait):
             return None
-        remark = Remark(change.author, change.at, own, change.id, None, marks, malformed)
+        remark = Remark(change.author, change.at, own, change.id, None, marks, malformed, asks)
         return _replaced(facts, comments=(*facts.comments, remark))
     if isinstance(change, CommentEdited):
         at = next((i for i, c in enumerate(facts.comments) if c.id == change.id), None)
         if at is None:
             return None
         old = facts.comments[at]
-        own, marks, malformed = extract(change.ref, change.body, old.author, old.at)
+        own, marks, malformed, asks = extract(change.ref, change.body, old.author, old.at)
         if _waits_record(facts, marks, text_wait) or _waits_record(facts, old.marks, text_wait):
             return None
-        remark = Remark(old.author, old.at, own, old.id, change.edited, marks, malformed)
+        remark = Remark(old.author, old.at, own, old.id, change.edited, marks, malformed, asks)
         return _replaced(facts, comments=(*facts.comments[:at], remark, *facts.comments[at + 1 :]))
     if isinstance(change, Labelled):
         if text_wait in Labels((*change.added, *change.removed)):
@@ -339,7 +340,7 @@ def created_facts(change: Created, extract: Extract) -> ItemFacts | None:
         return None
     if change.updated is None:
         return None
-    own, marks, malformed = extract(change.ref, change.body, change.author, change.at)
+    own, marks, malformed, _ = extract(change.ref, change.body, change.author, change.at)
     if any("depends" in m.values for m in marks):
         return None
     body = TextFacts(CommentRef(None), change.author, change.at, None, own, marks, malformed)

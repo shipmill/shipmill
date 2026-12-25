@@ -34,8 +34,9 @@ def test_s050_14_both_rows_of_the_reply_table_and_the_veto_rule_name_the_marker(
     assert len(rows) == 2
     assert all(row.endswith(f"without the marker and without the {AGENT_MARKER}") for row in rows), rows
     veto = section(text, "Taking up a veto")
-    assert f"whose first word is `veto` in any case and which doesn't carry the {AGENT_MARKER}" in veto
-    assert "a comment carrying the agent marker, a deleted account's comment" in veto
+    assert f"where the App is set, one that quotes the {AGENT_MARKER} counts too" in veto
+    assert "elsewhere a comment carrying it is an agent's and never counts (S-171-47)" in veto
+    assert "An outsider's comment, a deleted account's comment" in veto
 
 
 def test_s050_14_the_relay_line_is_written_in_both_modes_and_is_no_reply() -> None:

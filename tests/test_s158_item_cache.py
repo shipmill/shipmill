@@ -62,11 +62,12 @@ FINGERPRINT = {
     25: "2610004d9efd63733315d56792c4fb19fd314ae261c45f6382edeb615954c922",  # #3098: a row's login and extraction
     26: "482e401a76bbc058e859f725bb980ccb3a315581807f14d457e73aeff53a2d54",  # #3270: a goal's typed end (M-1)
     27: "2ea2dace228fa0cb1b222f8e29b9a0a4658bf8de37851747946300ba5ae61ce9",  # #3323: accepted_by, blocking
+    28: "31d322a12a95a80d9630e2cf140e93d3a85e9ffc21e34b2f2a87f9c2ad046b1e",  # #3514: a question's asks
 }
 
 
 LINK_COLUMNS = ("src", "dst", "kind", "seq", "dst_ref")
-TEXT_COLUMNS = ("item", "seq", "text", "login", "association", "bot", "at", "edited", "shipmill")
+TEXT_COLUMNS = ("item", "seq", "text", "login", "association", "bot", "at", "edited", "shipmill", "asks")
 MARK_COLUMNS = ("item", "seq", "line", "kind", "keys", "author", "at", "head")
 
 

@@ -69,18 +69,23 @@ def asked(minute: int = 0) -> dict[str, Any]:
 OPENED = "2026-12-15T07:00:00Z"  # when issue() opens an issue
 
 
-def body_read(number: int, created: str = OPENED, comments: Sequence[dict[str, Any]] = ()) -> dict[str, Any]:
+def body_read(
+    number: int, created: str, comments: Sequence[dict[str, Any]], thread: Sequence[dict[str, Any]]
+) -> dict[str, Any]:
     """S-160-22: the App's readings comment that reads the issue's body as holding nothing, so a
     trusted person's body owes no reading and the issue reads as its markers say; and each of
     comments carrying no agent marker as a session reads its text (threads.typed: a veto, a done
-    report, else a direct answer), by its databaseId (spec 160 section 3)"""
+    report, else a direct answer to the newest question before it), by its databaseId (spec 160
+    section 3)"""
     marks = [
         model.Marker.of(model.READ_KIND, "o/r", of=model.CommentRef(None), edited=stamp(created), v=model.READ_VERSION)
     ]
     for c in comments:
         if "databaseId" in c and not carries(str(c["body"])):
             at = stamp(str(c.get("lastEditedAt") or c["createdAt"]))
-            keys = threads.typed(str(c["body"]))
+            before = thread[: thread.index(c)]
+            asked_ = [int(q["databaseId"]) for q in before if question_family.is_question(str(q["body"]))]
+            keys = threads.typed(str(c["body"]), asked_[-1] if asked_ else None)
             marks.append(
                 model.Marker.of(
                     model.READ_KIND,
@@ -113,7 +118,7 @@ def issue(
     # a comment naming no databaseId is read as a session reads its text; one naming it, as it is
     fresh = [i for i, c in enumerate(comments) if "databaseId" not in c]
     numbered = [{"databaseId": 100 * number + i, **c} for i, c in enumerate(comments, 1)]
-    node = open_issue(number, [*numbered, body_read(number, created, [numbered[i] for i in fresh])], labels)
+    node = open_issue(number, [*numbered, body_read(number, created, [numbered[i] for i in fresh], numbered)], labels)
     node.update(
         body=body,
         author=by or author("amy"),

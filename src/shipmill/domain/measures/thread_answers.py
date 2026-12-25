@@ -7,14 +7,12 @@ oldest first"""
 from collections.abc import Container, Iterator, Mapping, Sequence
 
 from shipmill.domain import grammar
-from shipmill.domain.items import item_marks, readings
+from shipmill.domain.items import answers, item_marks, readings
+from shipmill.domain.items.answers import takes as takes
 from shipmill.domain.marks import agent_marker, question_family, thread_marks
-from shipmill.domain.marks.codec import CommentRef, Marker
+from shipmill.domain.marks.codec import Marker
 from shipmill.domain.marks.question_family import is_question
 from shipmill.domain.measures.measured import Node, trusted_by
-
-ASKED_FOR = "Asked for:"
-"""A question's line naming an ask the gate holds the pull request on"""
 
 
 def login_names(author: Node | None) -> set[str]:
@@ -76,31 +74,34 @@ def relay_refused(comment: Node, bots: frozenset[str]) -> str | None:
     return None if found is None else found.refused
 
 
-def relayed_answer(
-    comment: Node, bots: frozenset[str], maintainers: Container[str], question: str | None = None
-) -> str | None:
-    """D-68, D-70, spec 160 section 2: from a comment by a --bot login that opens with a relay
-    marker whose by= is a maintainer (the lowercased login in maintainers, asked only for a
-    relay: pr_gate.py's reads GitHub then, spec 055), the option it takes, its number (option=),
-    or "" for none: the person's own answer (own=yes), a relay not counted (refused=, D-93), or
-    one with no option; None for any other comment, and, with question the id of the question
-    comment, for a relay whose question= names another comment (#2625): a relay without it, or a
-    question whose id wasn't read, reads as before"""
-    relay = relay_of(comment, bots)
-    if relay is None or relay.by.lower() not in maintainers:
-        return None
-    if question is not None and relay.question is not None and str(relay.question) != question:
-        return None
-    return "" if relay.refused is not None or relay.option is None else str(relay.option)
+def turns(
+    comments: Sequence[Node], bots: frozenset[str], read: Mapping[int, Marker] | None = None
+) -> list[answers.Turn]:
+    """GitHub's comment nodes as the one rule for an answer reads them (`answers.Turn`), ``read`` the
+    reading bound to each (readings_of)"""
+    return [_turn(comment, bots, read or {}) for comment in comments]
 
 
-def takes(said: str) -> bool:
-    """Spec 160 section 4: whether an answer, as answers_at gives it, takes the question's
-    recommended option: `shipmill decision ask` writes the recommended option first (S-055-19), so
-    option 1, a relay's option=1 or a reading's `question= option=1`, is the recommended one, any
-    other is `other`, and own=yes or a relay not counted ("") takes none. No question's text is
-    read"""
-    return said == "1"
+def _turn(comment: Node, bots: frozenset[str], read: Mapping[int, Marker]) -> answers.Turn:
+    body, found = str(comment.get("body") or ""), comment_id(comment)
+    who, id_ = str((comment.get("author") or {}).get("login") or ""), None if found is None else int(found)
+    app, mark = from_bot(comment, bots), answers.opening(body)
+    kind = None if mark is None else mark.kind
+    if kind in (question_family.QUESTION_KIND, question_family.WITHDRAWN_KIND):
+        if not trusted(comment, bots):
+            return answers.Turn(who, id_)
+        if kind == question_family.WITHDRAWN_KIND:
+            return answers.Turn(who, id_, withdraws=True)
+        asks = answers.ask_hashes(body)
+        return answers.Turn(who, id_, mark, own=own_question(comment, bots), app=app, asks=asks)
+    if app:
+        return answers.Turn(who, id_, relay=relay_of(comment, bots))
+    of = comment.get("databaseId")
+    reading = read.get(of) if type(of) is int else None
+    # an agent's text by a person's login is no person's answer (D-62)
+    person = readings.answers(reading) and bool(who) and not agent_marker.carries(body)
+    says = person and trusted_by(comment.get("authorAssociation"), comment.get("author"))
+    return answers.Turn(who, id_, reading=reading if says else None)
 
 
 def readings_of(comments: Sequence[Node], bots: frozenset[str]) -> dict[int, Marker]:
@@ -114,19 +115,6 @@ def readings_of(comments: Sequence[Node], bots: frozenset[str]) -> dict[int, Mar
     return {int(node["databaseId"]): reading for node, reading in zip(nodes, read, strict=True) if reading}
 
 
-def person_answer(comment: Node, read: Mapping[int, Marker], question: str | None) -> str | None:
-    """A person's direct answer to a question (S-055-8) as its reading records it (spec 160 section
-    3): its `option=`, "" for its own answer (`own=yes`), None with no reading of an answer, or,
-    with question the id of the question comment, one whose `question=` names another comment
-    (#2625). A typed reply no reading covers answers nothing"""
-    found = comment.get("databaseId")
-    reading = read.get(found) if type(found) is int else None
-    named = None if reading is None else reading.values.get("question")
-    if question is not None and isinstance(named, CommentRef) and str(named.id) != question:
-        return None
-    return readings.option(reading)
-
-
 def answers_at(
     later: Sequence[Node],
     bots: frozenset[str],
@@ -135,30 +123,11 @@ def answers_at(
     *,
     read: Mapping[int, Marker],
 ) -> Iterator[tuple[int, str]]:
-    """The answers to a question from the comments after it, oldest first, up to a newer trusted
-    question, each with its index in later and its option as relayed_answer gives one: a person's
-    reply (an OWNER, MEMBER, or COLLABORATOR, readable, without the needs-decision marker or the
-    agent marker, D-62) by the reading bound to it in read (readings_of, person_answer); or a
-    maintainer's relay, as relayed_answer reads it. One naming another comment than question (the
-    question comment's id, comment_id) is skipped (#2625)"""
-    for i, comment in enumerate(later):
-        body = comment.get("body") or ""
-        if is_question(body) and trusted(comment, bots):
-            return
-        relayed = relayed_answer(comment, bots, maintainers, question)
-        if relayed is not None:
-            yield i, relayed
-            continue
-        logins = login_names(comment.get("author"))
-        person = bool(logins) and not logins & {b.lower() for b in bots}
-        if (
-            person
-            and not agent_marker.carries(body)
-            and trusted_by(comment.get("authorAssociation"), comment.get("author"))
-        ):
-            said = person_answer(comment, read, question)
-            if said is not None:
-                yield i, said
+    """The answers to a question from the comments after it (`answers.replies`), each with its index
+    in later and its option; question is the question comment's id (comment_id)"""
+    asked = None if question is None else int(question)
+    for reply in answers.replies(turns(later, bots, read), 0, asked, maintainers):
+        yield reply.at, reply.option
 
 
 def answer_at(
@@ -191,29 +160,8 @@ def newest_answer_at(
 
 
 def live(comments: Sequence[Node], bots: frozenset[str]) -> list[Node]:
-    """The comments with each withdrawn question left out (D-182, #2737): a trusted comment
-    carrying the withdrawn marker (question_family.withdrawn) takes back the newest trusted
-    question before it that no other withdrawn marker took back, and that question, what came
-    after it, and the marker go, so every reader of the open question skips it alike. A marker
-    with no question before it takes back nothing and stays"""
-    kept: list[Node] = []
-    asked: list[int] = []  # the indexes in kept of the trusted questions still standing
-    for comment in comments:
-        body = str(comment.get("body") or "")
-        if question_family.withdrawn(body) and trusted(comment, bots) and asked:
-            del kept[asked.pop() :]
-            continue
-        if is_question(body) and trusted(comment, bots):
-            asked.append(len(kept))
-        kept.append(comment)
-    return kept
-
-
-def asked_for(question: str) -> frozenset[str]:
-    """The asks a question names on its `Asked for: <ask>` lines (needs-decision.md, Asking)"""
-    return frozenset(
-        line.strip()[len(ASKED_FOR) :].strip() for line in question.splitlines() if line.strip().startswith(ASKED_FOR)
-    )
+    """The comments with each withdrawn question left out (D-182, #2737, `answers.standing`)"""
+    return [comments[i] for i in answers.standing(turns(comments, bots))]
 
 
 def own_question(comment: Node, bots: frozenset[str]) -> bool:
@@ -228,22 +176,6 @@ def own_question(comment: Node, bots: frozenset[str]) -> bool:
     return from_bot(comment, bots)
 
 
-def repeats(newer: str, older: str) -> bool:
-    """Whether the question newer asks again what older asked (D-182, #2737): both name the same
-    zone in their needs-decision marker, and either newer names its asks on `Asked for:` lines and
-    older names each of them too, or newer names none and both name the same head in it (the
-    gate's asks at one head are one set). A question naming no ask on an issue, which names no
-    head, is never a repeat, since a zone holds many asks"""
-    zone = question_family.zone(newer)
-    if zone is None or zone != question_family.zone(older):
-        return False
-    asks = asked_for(newer)
-    if asks:
-        return asks <= asked_for(older)
-    head = question_family.head(newer)
-    return head is not None and head == question_family.head(older)
-
-
 def answered_before(
     comments: Sequence[Node],
     asked: int,
@@ -252,31 +184,11 @@ def answered_before(
     *,
     read: Mapping[int, Marker],
 ) -> int | None:
-    """For the question at asked in comments (live's), while no answer follows it, the index of the
-    newest trusted question before it that it repeats and whose newest answer (newest_answer_at, a
-    relay naming another comment skipped) takes that question's recommended option: the answer the
-    maintainer already gave to the same ask (D-182, #2737). The look stops at the first question
-    it doesn't repeat, so an answer to another ask never stands for it, and at the first repeat
-    with an answer, so the maintainer's newest answer to the ask decides. None when an answer follows
-    asked, or no such question stands before it; a relay not counted (relay_refused) counts as
-    none"""
-    if newest_answer_at(comments[asked + 1 :], bots, maintainers, comment_id(comments[asked]), read=read) is not None:
+    """`answers.before` for the question at asked in comments (live's), while no answer follows it: the
+    index of the earlier question whose answer the maintainer already gave to the same ask (D-182,
+    #2737), or None"""
+    said = turns(comments, bots, read)
+    if answers.newest(said, asked, maintainers) is not None:
         return None
-    if not own_question(comments[asked], bots):
-        return None  # its `Asked for:` lines are shipmill's own words only on shipmill's own question
-    newer = str(comments[asked]["body"])
-    for i in range(asked - 1, -1, -1):
-        older = str(comments[i]["body"])
-        if not own_question(comments[i], bots):
-            continue
-        if not repeats(newer, older):
-            return None  # another ask stands between: its answer is that question's, not this one's
-        later = comments[i + 1 : asked]
-        found = newest_answer_at(later, bots, maintainers, comment_id(comments[i]), read=read)
-        if found is None:
-            continue
-        reply = later[found[0]]
-        if relay_refused(reply, bots) is not None:
-            return None  # its newest answer isn't counted: the ask stands open, not an older answer
-        return i if takes(found[1]) else None  # the newest answer to the ask decides
-    return None
+    found = answers.before(said, asked, maintainers)
+    return None if found is None else found[0]

@@ -229,14 +229,18 @@ def test_1482_a_maintainers_relayed_veto_holds_past_the_window(ts: ModuleType) -
     "veto",
     [
         pytest.param(note("veto", "2026-11-15T15:00:00Z", "mallory", "NONE"), id="an outsider's"),
-        pytest.param(
-            note("veto\n\n<!-- shipmill:agent -->", "2026-11-15T15:00:00Z"), id="one carrying the agent marker"
-        ),
         pytest.param(note("I would not veto this", "2026-11-15T15:00:00Z"), id="veto mid-comment"),
     ],
 )
 def test_s067_9_a_veto_that_never_counts_releases_with_the_window(ts: ModuleType, veto: dict[str, Any]) -> None:
     assert windows(ts, "2026-11-20T00:00:00Z", pull(comments=[app(DECIDED), veto])) == {}
+
+
+def test_s171_47_a_veto_quoting_the_agent_marker_holds_the_window_until_it_is_read(ts: ModuleType) -> None:
+    # where the App is set, a person's text is theirs whatever marker it quotes
+    quoted = note("veto\n\n<!-- shipmill:agent -->", "2026-11-15T15:00:00Z")
+    held = windows(ts, "2026-11-20T00:00:00Z", pull(comments=[app(DECIDED), quoted]))
+    assert held == {7: "veto window of #50 holds @amy's unread comment, until it is read"}
 
 
 def test_s067_9_a_decided_pair_past_the_first_line_is_quoted_and_holds_nothing(ts: ModuleType) -> None:

@@ -13,16 +13,16 @@ from typing import Any
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import STANDS_IN, STANDS_IN_REF
+from shipmill.domain.items import triage_text
+from shipmill.domain.items.answers import Maintainers
 from shipmill.domain.items.item_rules import (
     DECISION_LABEL,
     comment_tuples,
     has_check,
     native_holds,
     parent_check,
-    question,
 )
 from shipmill.domain.items.item_text import Ref, fold, issue_labels, item_depends, login, trusted
-from shipmill.domain.items.triage_text import replies, waits_on_decision
 
 
 class ReportState(StrEnum):
@@ -137,24 +137,27 @@ def children(issue: dict[str, Any], repo: str, bot_login: str | None) -> tuple[d
     return known, pending
 
 
-def decision(issue: dict[str, Any], bot_login: str | None) -> tuple[ReportState, str] | None:
+def decision(
+    issue: dict[str, Any], bot_login: str | None, maintainers: Maintainers = None
+) -> tuple[ReportState, str] | None:
     """ASKED or ANSWERED for a report labelled needs-decision, by the triage read's rule"""
     if DECISION_LABEL not in issue_labels(issue):  # spec 151: case-blind, as GitHub compares names
         return None
     comments = comment_tuples(issue, bot_login)
-    if waits_on_decision(comments, bot_login):
-        asked = question(comments, bot_login) is not None
-        return ReportState.ASKED, "waits on a reply" if asked else "labelled, no question"
-    reply = next(c for c in reversed(comments) if replies(c, bot_login))
-    return ReportState.ANSWERED, f"answered by @{reply.login}"
+    state, note = triage_text.decision(comments, bot_login, maintainers)
+    return (ReportState.ANSWERED if state == "DECIDED" else ReportState.ASKED), note
 
 
 def classify(
-    issue: dict[str, Any], kids: Mapping[Ref, Child], bot_login: str | None, ref: str = "the report"
+    issue: dict[str, Any],
+    kids: Mapping[Ref, Child],
+    bot_login: str | None,
+    ref: str = "the report",
+    maintainers: Maintainers = None,
 ) -> tuple[ReportState, str]:
     """A trusted report's state and note from its labels, comments, and children with their states and
     close times"""
-    asked = decision(issue, bot_login)
+    asked = decision(issue, bot_login, maintainers)
     if asked is not None:
         return asked
     if not kids:

@@ -191,6 +191,11 @@ KEPT = {
     # on GitHub
     ("domain/items/plan_answers.py", "read_hold"): "an answer's rendered line, made from its keys",
     ("domain/items/plan_answers.py", "held_row"): "an answer's rendered line, made from its keys",
+    (
+        "domain/items/item_rules.py",
+        "comment_turn",
+    ): "its own question's `Asked for:` lines (D-182), of a trusted author",
+    ("domain/items/item_text.py", "text_asks"): "its own question's `Asked for:` lines (S-160-18), as above",
     # shipmill's own words, read only where D-62 says shipmill wrote them: the pair on a signed text
     # (the codec's check) and the App as author where a --bot-login names it (spec 160 section 4)
     (
@@ -205,10 +210,6 @@ KEPT = {
         "domain/items/plan_answers.py",
         "still_missing",
     ): "its own outcome's `Still missing:`, found by the App",
-    (
-        "domain/measures/thread_answers.py",
-        "asked_for",
-    ): "its own question's `Asked for:` lines (D-182), through own_question",
     # the retro's review report shows a review's words under its author's login and decides no state
     (
         "commands/_script_retro/review_findings.py",
