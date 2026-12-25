@@ -19,6 +19,7 @@ from shipmill.app_gh import origin_args
 from shipmill.cli import main
 from shipmill.command_marks import RevertMark, reverted_pair
 from shipmill.config import CONFIG_PATH
+from shipmill.domain.gate.incident import is_revert
 from shipmill.domain.items import command_marks
 from shipmill.domain.items.origin import SessionId
 from shipmill.domain.items.pull_plan import plan_problems
@@ -26,7 +27,6 @@ from shipmill.domain.items.pull_text import repairs_of
 from shipmill.errors import ReleaseError
 from shipmill.gitrepo import Git
 from shipmill.revert import LABEL, Opened, Request, open_revert
-from shipmill.scripts import pr_gate as gate
 from shipmill.spec_open import SessionFlag
 from shipmill.store.merge_base import DIRECTION, direction_ids
 
@@ -424,8 +424,8 @@ def test_s079_10_the_pull_request_is_labelled_titled_and_carries_reverts_repairs
     assert plan_problems(body, ids) == []
     # what pr_gate.py reads as the revert (S-079-12), as shipmill gh posts it, marked: unmarked
     # it is a person's prose, its Repairs: line naming nothing (spec 160)
-    assert repairs_of(marked(body)) == [RUN] and gate.is_revert(marked(body))
-    assert repairs_of(body) == [] and not gate.is_revert(body)
+    assert repairs_of(marked(body)) == [RUN] and is_revert(marked(body))
+    assert repairs_of(body) == [] and not is_revert(body)
 
 
 def test_s079_10_one_pull_request_takes_githubs_revert_title_and_serves_quality_bar_without_ids(
@@ -550,7 +550,7 @@ def test_s119_5_outside_the_gate_session_writes_the_origin_lines_as_the_last_par
     assert origin_args(args, {}) == args  # the body S-119-1 accepts outside a gate session
     ids = direction_ids(lambda path: PRODUCT if path == DIRECTION else None)
     assert plan_problems(body, ids) == []
-    assert gate.is_revert(marked(body)) and repairs_of(marked(body)) == [RUN]
+    assert is_revert(marked(body)) and repairs_of(marked(body)) == [RUN]
 
 
 def test_s119_5_in_a_gate_session_the_body_ends_with_the_lines_shipmill_gh_would_write(tmp_path: Path) -> None:

@@ -10,7 +10,6 @@ import argparse
 import contextlib
 import datetime as dt
 import functools
-import importlib.metadata
 import json
 import os
 import sys
@@ -78,6 +77,7 @@ from shipmill.store.cache import Mode, Reads
 from shipmill.store.files import state_folder
 from shipmill.store.gate_records import gate_record
 from shipmill.store.gates import app_login, origin_repo
+from shipmill.store.plugin_pin import verdict_rules
 
 NAME = "items show"
 HELP = "say why an issue, a pull request or a goal is not done and who moves it, as its item graph (spec 158)"
@@ -405,21 +405,10 @@ def verdict_inputs(
         where = f"{CONFIG_PATH} at {at[:7]}"
         return None if text is None else land_window(Table(loads(text, where), where))
 
-    named = shipmill_rules()
+    named = verdict_rules()
     words = () if bot is None else ("--bot-login", bot)
     store = None if named is None or source() else cache
     return VerdictInputs(store, base, commit, named or ("unnamed",), words, window)
-
-
-def shipmill_rules() -> tuple[str, ...] | None:
-    """The rules a verdict was judged by, as `pr_gate.py` names them: this shipmill's version and
-    the CLI the plugin pins; None when either can't be told"""
-    from shipmill.plugin_pin import shipmill_cli
-
-    try:
-        return f"shipmill {importlib.metadata.version('shipmill')}", " ".join(shipmill_cli(None))
-    except importlib.metadata.PackageNotFoundError, SystemExit, OSError, ValueError:  # SystemExit: the pin's refusal
-        return None
 
 
 @dataclass(frozen=True, slots=True)

@@ -436,6 +436,6 @@ def test_s032_23_landing_reruns_a_downstream_for_the_head_sha_the_maintainer_rea
 
 
 def test_s032_16_pr_gate_says_a_downstream_check_is_read_like_any_check() -> None:
-    doc = _text("src/shipmill/scripts/pr_gate.py").split('"""', 2)[1]  # pr_gate.py's logic (S-148-9)
+    doc = _text("skills/github-pr-triage/references/merge-gate.md")
     assert "downstream: <name>" in doc
     assert "like any" in doc

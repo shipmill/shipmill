@@ -276,3 +276,11 @@ class HeadChange:
 
     def same_spec(self, answered: str, spec: str) -> bool:
         return same_approval(self.checkout, self.base_ref(), spec, answered, self.head)
+
+
+def pull_base(checkout: str, branch: str) -> str:
+    """origin/<branch>, which a head's own change is read against; one the checkout lacks stops the gate"""
+    ref = f"origin/{branch}"
+    if quiet(checkout, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}") is None:
+        raise GateError(f"{ref} is not in {checkout}: run `git -C {checkout} fetch origin`")
+    return ref

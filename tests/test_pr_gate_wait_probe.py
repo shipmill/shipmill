@@ -7,9 +7,10 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from shipmill.scripts import gh_call
+from shipmill.forge import gh_call
 
-from .test_pr_gate import BOT, HEAD_SHA, environ, gate, in_process, pr, thread
+from . import gate_command as gate
+from .test_pr_gate import BOT, HEAD_SHA, environ, in_process, pr, thread
 
 WAITING = {**pr(), "statusCheckRollup": [{"name": "test", "status": "IN_PROGRESS", "conclusion": None}]}
 PULL = "repos/{owner}/{repo}/pulls/7"

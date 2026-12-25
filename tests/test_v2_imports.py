@@ -402,11 +402,23 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         " function that sets the rules. Removed by 4.6, with the old tree",
     ),
     (
-        "shipmill.commands.items_show",
-        "shipmill.plugin_pin",
-        ("shipmill_cli",),
-        "the CLI the plugin pins, a part of a verdict's key as `pr_gate.py` builds it (spec 159). Removed by 4.2, with"
-        " `script pr-gate`",
+        "shipmill.store.plugin_pin",
+        "shipmill.bundle",
+        ("skills_dir",),
+        "the shipped skills' folder, beside which the plugin's plugin.json names its release. Removed by 4.5, setup",
+    ),
+    (
+        "shipmill.store.pull_ci",
+        "shipmill.workflows",
+        ("events",),
+        "a workflow's events, as the release workflows' reader has them. Removed by 4.4, the releases",
+    ),
+    (
+        "shipmill.commands.script_pr__gate",
+        "shipmill.item_cache",
+        ("source_checkout",),
+        "whether this shipmill runs from a source checkout, which keeps no verdict (S-159-3), imported inside the"
+        " function that keeps one. Removed by 4.3, the gate",
     ),
     (
         "shipmill.commands.items_show",

@@ -13,10 +13,12 @@ from shipmill.agent_marker import PAIR
 from shipmill.commands import decide_classify
 from shipmill.commands.decide_classify import Reads
 from shipmill.domain.gate.pull_change import PullChange
+from shipmill.domain.gate.review_facts import GivenReview
 from shipmill.domain.marks import review_marks
 from shipmill.errors import ReleaseError
 from shipmill.gitrepo import Git
 from shipmill.ops.change_zones import Pulls
+from shipmill.ops.gate_review import record_of
 from shipmill.policy.private_file import PRIVATE_FILE
 
 from . import reviews
@@ -26,7 +28,6 @@ from .moved_commands import text as text_of
 from .test_area_record import FakeReads
 from .test_earned_landing import BOUNDS, FILES, LEVELS, Pull, Rules, one
 from .test_leaks import CLEAN, GITHUB_TOKEN, LEAKED, TERM
-from .test_pr_gate import gate
 from .write_world import BOT, REPO, Answered, World, app_env, landed
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -177,6 +178,10 @@ def test_s055_16_the_app_posts_a_comment_review_of_the_head(tmp_path: Path) -> N
 
 
 # proves: S-075-4, S-075-6, S-118-8
+def by_app(body: str) -> GivenReview:
+    return GivenReview("COMMENTED", BOT, True, "NONE", body, None, None)
+
+
 @pytest.mark.parametrize(
     ("verdict", "findings", "counts"),
     [
@@ -195,9 +200,9 @@ def test_s075_4_the_counts_follow_the_verdict_and_the_merge_gate_reads_both(
     assert record(world, verdict, findings, report=report).code == 0
     [text] = posted(world)
     assert text == body(verdict, counts, report=report.strip())
-    review = {"state": "COMMENTED", "body": text, "user": {"login": BOT}}
-    assert gate.record_of(review, BOT, gate) == verdict
-    assert gate.confirmed_of(review) == (None if counts is None else counts[0])
+    assert record_of(by_app(text), BOT) == verdict
+    found = review_marks.read(text)
+    assert found is not None and (found.findings and found.findings.confirmed) == (counts and counts[0])
 
 
 def test_s118_6_a_session_id_of_64_characters_in_any_case_is_kept_in_lowercase(tmp_path: Path) -> None:
@@ -214,9 +219,7 @@ def test_s171_31_a_stored_record_reads_as_the_release_read_it(kept: dict[str, An
     found = review_marks.read(kept["body"])
     counts = None if found is None or found.findings is None else [getattr(found.findings, k) for k in COUNTED]
     assert (None if found is None else [found.verdict, counts, found.writer]) == kept["read"]
-    assert gate.record_of({"state": "COMMENTED", "body": kept["body"], "user": {"login": BOT}}, BOT, gate) == (
-        None if found is None else found.verdict
-    )
+    assert record_of(by_app(kept["body"]), BOT) == (None if found is None else found.verdict)
 
 
 # --- a rerun ----------------------------------------------------------------------------------------

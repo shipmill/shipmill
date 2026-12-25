@@ -7,10 +7,8 @@ plan never opens. The gate reads a plan by the same module: nothing here parses 
 direction itself.
 """
 
-import importlib
 from collections.abc import Sequence
 from pathlib import Path
-from types import ModuleType
 
 from shipmill.app_gh import PR_CREATE, created_body, created_pull_body, other_body, write_command
 from shipmill.domain.gate.merge_verdict import GateError
@@ -21,14 +19,6 @@ from shipmill.gitrepo import Git
 from shipmill.store.merge_base import DIRECTION, direction_ids
 from shipmill.store.pull_branch import default_ref
 
-_GATE = "shipmill.scripts.pr_gate"  # pr_gate.py's logic (spec 148, S-148-9)
-
-
-def _gate() -> ModuleType:
-    """pr_gate.py's logic, imported on first use, as the file was loaded only then: no load from a
-    file (S-148-9)"""
-    return importlib.import_module(_GATE)
-
 
 def hold_plan(top: Path, gh_args: Sequence[str], repo: str) -> None:
     """S-055-17: exit 2, before gh runs, when gh's args (once `marked_args` made them, so the
@@ -37,7 +27,7 @@ def hold_plan(top: Path, gh_args: Sequence[str], repo: str) -> None:
     doesn't accept, by the ids of docs/product.md on the default branch (`default_ref`),
     printing each problem; every other call passes. Not checked: a body with a `Spec for #N`
     line of repo, which needs no plan (spec 053), and a repo whose default branch has no
-    docs/product.md, as pr_gate.py doesn't check it. Refused besides: a default branch that
+    docs/product.md, as the merge gate doesn't check it. Refused besides: a default branch that
     can't be resolved or fetched, whose direction can't be read, and a flag of `gh pr create`
     by which gh may send another body than the one checked"""
     api = created_pull_body(gh_args)

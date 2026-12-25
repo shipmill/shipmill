@@ -12,8 +12,10 @@ import pytest
 
 from shipmill.domain.gate.patch import pin_pair
 from shipmill.ops.gate_answer import NO_HEAD
+from shipmill.script_commands import SCRIPT, child
 from shipmill.store.same_change import pins_moved
 
+from . import gate_command as gate
 from . import questions
 from .test_allowed_files import answered as answer_gate
 from .test_allowed_files import verdict
@@ -30,7 +32,6 @@ from .test_pr_gate import (
     classify_as,
     comment,
     committed,
-    gate,
     git,
     headed,
     protected,
@@ -364,7 +365,7 @@ CRITERION = "- S-054-1: a digest is posted with each release\n"
 
 
 def same_approval(work: Path, answered: str, head: str) -> subprocess.CompletedProcess[str]:
-    cmd = [*gate.SPECS_COMMAND, "same-approval", "--base", "origin/main", SPEC, answered, head]
+    cmd = [*child(SCRIPT, "specs"), "same-approval", "--base", "origin/main", SPEC, answered, head]
     return subprocess.run(cmd, capture_output=True, text=True, cwd=work)
 
 

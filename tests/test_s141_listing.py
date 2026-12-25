@@ -6,7 +6,6 @@ import datetime as dt
 import json
 import shutil
 import subprocess
-import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
@@ -32,6 +31,7 @@ from shipmill.item_list import Blocker, Listing
 from shipmill.item_list import Listed as ListedItem
 from shipmill.merge_gate import gates_command
 from shipmill.model import Kind, Labels, Walk
+from shipmill.script_commands import SCRIPT, child
 from shipmill.snapshot import SNAPSHOT
 from shipmill.walk import (
     HANDED,
@@ -53,6 +53,7 @@ from shipmill.walk import (
     save_listed,
 )
 
+from .test_app_gh_merge import as_gate_json
 from .test_gate_walk import NOW, REPO, Source, tick
 from .test_gate_walk import checkout as checkout
 
@@ -322,13 +323,15 @@ def test_s141_5_the_run_is_one_pr_gate_process_without_park_or_wait(tmp_path: Pa
     def run(cmd: Sequence[str], env: Mapping[str, str]) -> subprocess.CompletedProcess[str]:
         commands.append(cmd)
         out = f"#3 BLOCKED head={SHA}\n  behind: origin/main moved\n#4 READY head={'b' * 40}\n"
-        return subprocess.CompletedProcess(list(cmd), 1, out, "")
+        return subprocess.CompletedProcess(list(cmd), 1, as_gate_json(out, 1), "")
 
     found = pr_gate_verdicts(REPO, lambda: {}, run)([3, 4, 5], tmp_path, "shipmill-x[bot]")
     assert commands == [gates_command([3, 4, 5], REPO, tmp_path, "shipmill-x[bot]", cache=False)]
     assert "--park" not in commands[0] and "--wait" not in commands[0]
-    assert list(commands[0][:4]) == [sys.executable, "-P", "-m", "shipmill.scripts.pr_gate"]  # S-148-9
-    assert commands[0][4:7] == ["3", "4", "5"] and commands[0][-2:] == ["--bot-login", "shipmill-x[bot]"]
+    start = child(SCRIPT, "pr-gate")
+    assert tuple(commands[0][: len(start)]) == start  # S-148-9
+    assert commands[0][len(start) :][:3] == ["3", "4", "5"]
+    assert commands[0][-3:] == ["--bot-login", "shipmill-x[bot]", "--json"]
     assert found.read[3].lines == (f"#3 BLOCKED head={SHA}", "  behind: origin/main moved")
     assert found.read[4].word == "READY" and 5 not in found.read
     assert found.error == "pr_gate.py exited 1: printed no verdict for #5"  # never #3's verdict line

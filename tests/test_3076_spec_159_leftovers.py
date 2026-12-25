@@ -22,6 +22,7 @@ from shipmill.model import BaseHead, GateRecord, Rollup
 from shipmill.ops import item_answer
 
 from . import answer_shown
+from . import gate_command as gate
 from . import test_pr_gate as pg
 from . import watch_out as watch
 from .test_s158_item_cache import LOCAL, Clock, Forge, pull
@@ -40,7 +41,6 @@ from .test_s159_verdict_store import (
     stored_ready,
 )
 
-gate = pg.gate
 ROOT = Path(model.__file__).parent.parent.parent
 SRC = ROOT / "src" / "shipmill"
 SHA7 = "a" * 7  # pull(9)'s head, as NOT_JUDGED names it

@@ -1,6 +1,6 @@
 """Spec 055: the merge runs the gate (S-055-1 to S-055-3).
 
-`shipmill gh pr merge <n>`, as the App, runs the `pr_gate.py` the wheel ships on pull request n
+`shipmill gh pr merge <n>`, as the App, runs `script pr-gate` on pull request n
 before gh runs, and merges only the head it read READY: an unpinned merge is pinned to it, a
 merge pinned elsewhere is refused. The merge API's `PUT repos/<o>/<r>/pulls/<n>/merge` never
 reaches the gate as the App: `shipmill gh` refuses it before any token (S-119-9, S-049-10). Any other
@@ -9,13 +9,12 @@ closed. Every rule that decides whether a pull request may land is a verdict of 
 nothing here judges the pull request itself. A QUEUED verdict raises Queued, so the merge, still
 refused, labels the pull request queued_label (S-056-8), save one held behind a fork's approved
 pull request, its refusal code FORK_FIRST, which is refused with that code and no label (D-219).
-The merge reads the gate's --json object (S-154-4); the gate's tick reads its lines (verdicts).
+The merge and the gate's tick read its JSON (S-154-4, S-171-20); nothing parses its lines.
 """
 
 import json
 import re
 import subprocess
-import sys
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -24,8 +23,8 @@ from urllib.parse import quote
 from shipmill.app_gh import Merge, merge_pins, pinned
 from shipmill.operations import Code, Next, Refusal, Refused, refuse
 from shipmill.ops.refusal import HOLD_CODES
+from shipmill.script_commands import SCRIPT, child
 
-_GATE = "shipmill.scripts.pr_gate"  # pr_gate.py's logic (spec 148, S-148-9)
 _READY = "READY"
 _QUEUED = "QUEUED"
 _WINDOW_HOLDS = {code.value for code in HOLD_CODES.values()}
@@ -51,67 +50,53 @@ def run_gate(cmd: Sequence[str], env: Mapping[str, str]) -> subprocess.Completed
 
 
 def gate_command(number: int, repo: str, top: Path, bot: str) -> list[str]:
-    """The wheel's pr_gate.py on pull request number of repo, reading the checkout top's default
-    branch, with the App's bot login as the login agents write as: its logic, the package module,
-    run as its own process with the App's env (S-148-9), -P so the checkout it runs in can't shadow
-    the package"""
+    """`script pr-gate` on pull request number of repo, reading the checkout top's default branch, with
+    the App's bot login as the login agents write as, in a child of its own with the App's env
+    (`script_commands.child`)"""
     return gates_command((number,), repo, top, bot)
 
 
 def gates_command(numbers: Sequence[int], repo: str, top: Path, bot: str | None, *, cache: bool = True) -> list[str]:
-    """gate_command's on every pull request of numbers in one process (S-141-5), with no
+    """gate_command's on every pull request of numbers in one process (S-141-5), as JSON, with no
     --bot-login when the tick passes none; never --park or --wait, so it writes nothing to
     GitHub; without cache, --no-cache: the tick writes no item cache row (S-158-8)"""
     if not numbers:
         raise ValueError("pr_gate.py reads at least one pull request")
     login = [] if bot is None else ["--bot-login", bot]
     rows = [] if cache else ["--no-cache"]
-    return [sys.executable, "-P", "-m", _GATE, *map(str, numbers), "-R", repo, "--checkout", str(top), *rows, *login]
+    where = ["-R", repo, "--checkout", str(top)]
+    return [*child(SCRIPT, "pr-gate"), *map(str, numbers), *where, *rows, *login, "--json"]
 
 
-def verdicts(stdout: str, numbers: Sequence[int]) -> dict[int, tuple[str, str | None, list[str]]]:
-    """S-141-5: pr_gate.py's verdict of each pull request of numbers it printed one for: its
-    verdict word, the full head its line names (None without one), and its lines as printed,
-    the verdict line first; one it printed none for is left out"""
-    lines = stdout.splitlines()
-    wanted = {f"#{n}": n for n in numbers}
-    found: dict[int, tuple[str, str | None, list[str]]] = {}
-    for at, line in enumerate(lines):
-        words = line.split()
-        number = wanted.get(words[0]) if len(words) >= 2 and not line.startswith(" ") else None
-        if number is None or number in found:
-            continue
-        block = [line]
-        for below in lines[at + 1 :]:  # its lines, up to the next pull request's verdict line
-            if not below.startswith("  "):
-                break
-            block.append(below)
-        found[number] = (words[1], _head(line), block)
-    return found
-
-
-def _entry(stdout: str, number: int) -> tuple[dict[str, Any] | None, list[str]]:
-    """S-154-4: pr_gate.py --json's entry for #number, None when it printed no object or none for
-    number, and the messages of its top-level refusals (a state it can't judge, a gh failure)"""
+def _entries(stdout: str) -> tuple[list[dict[str, Any]], list[str]]:
+    """The entries of `script pr-gate`'s JSON that hold a number, a verdict and its lines, and the messages
+    of its refusals (a state it can't judge, a gh failure); neither when it printed no object"""
     try:
         found = json.loads(stdout)
     except ValueError:
-        return None, []
+        return [], []
     if not isinstance(found, dict):
-        return None, []
-    said = [str(r["message"]) for r in found.get("refusals") or () if isinstance(r, dict) and "message" in r]
+        return [], []
+    said = [str(r["message"]) for r in found.get("refusals") or [] if isinstance(r, dict) and "message" in r]
     prs = found.get("prs")
-    for entry in prs if isinstance(prs, list) else ():
-        if (
-            isinstance(entry, dict)
-            and entry.get("number") == number
-            and isinstance(entry.get("verdict"), str)
-            and isinstance(entry.get("lines"), list)
-            and all(isinstance(line, str) for line in entry["lines"])
-            and entry["lines"]
-        ):
-            return entry, said
-    return None, said
+    read = [
+        entry
+        for entry in (prs if isinstance(prs, list) else [])
+        if isinstance(entry, dict)
+        and isinstance(entry.get("number"), int)
+        and isinstance(entry.get("verdict"), str)
+        and isinstance(entry.get("lines"), list)
+        and entry["lines"]
+        and all(isinstance(line, str) for line in entry["lines"])
+    ]
+    return read, said
+
+
+def verdicts(stdout: str, numbers: Sequence[int]) -> dict[int, tuple[str, str | None, list[str]]]:
+    """S-141-5, S-171-20: the verdict of each pull request of numbers in `script pr-gate`'s JSON: its word,
+    its full head (None for any other) and its lines; one with no entry is left out"""
+    entries, _ = _entries(stdout)
+    return {e["number"]: (e["verdict"], _head(e), e["lines"]) for e in reversed(entries) if e["number"] in numbers}
 
 
 def _first(entry: dict[str, Any]) -> tuple[str | None, Next]:
@@ -132,20 +117,17 @@ def _codes(entry: dict[str, Any]) -> set[str]:
     return {str(r["code"]) for r in found if isinstance(r, dict) and "code" in r} if isinstance(found, list) else set()
 
 
-def _head(line: str) -> str | None:
-    """The full head SHA the verdict line names as head=<sha>; None without one"""
-    for word in line.split():
-        name, equals, value = word.partition("=")
-        if name == "head" and equals and _HEAD.fullmatch(value):
-            return value.lower()
-    return None
+def _head(entry: dict[str, Any]) -> str | None:
+    """The full head SHA the entry was judged at; None for anything else"""
+    head = entry.get("head")
+    return head.lower() if isinstance(head, str) and _HEAD.fullmatch(head) else None
 
 
 def hold_gate(
     merge: Merge, number: int, repo: str, top: Path, bot: str, gh_args: list[str], env: Mapping[str, str], run: GateRun
 ) -> list[str]:
-    """S-055-1 to S-055-3: gh's args for the merge once pr_gate.py, run with the App's env and
-    --json, reads pull request number READY at head H: pinned to H when they pin nothing, as given
+    """S-055-1 to S-055-3: gh's args for the merge once pr_gate.py, run with the App's env,
+    reads pull request number READY at head H: pinned to H when they pin nothing, as given
     when they pin H. Raises, so gh never runs, for any other exit, a gate that can't start, one that
     prints no object or no entry for number, a READY that names no full head, and a pin to another
     SHA; for QUEUED (exit 10) it raises Queued (S-056-8), save one whose refusals hold FORK_FIRST, a
@@ -154,7 +136,7 @@ def hold_gate(
     (GATE_NO_VERDICT, #3260). Any other verdict is GATE_NOT_READY with
     the fix and next of the entry's first refusal, its message the entry's lines (S-154-4)"""
     pins = merge_pins(gh_args)  # before the gate: a pin that can't be read refuses the merge
-    cmd = [*gate_command(number, repo, top, bot), "--json"]  # its entry's refusals give fix and next (S-154-4)
+    cmd = gate_command(number, repo, top, bot)
     refused = f"{merge.command} is refused"
     try:
         proc = run(cmd, env)
@@ -163,7 +145,8 @@ def hold_gate(
             Code.GATE_NO_VERDICT,
             f"{refused}: pr_gate.py can't be started ({exc}), so the merge fails closed (spec 055)",
         ) from None
-    entry, failed = _entry(proc.stdout, number)
+    entries, failed = _entries(proc.stdout)
+    entry = next((e for e in entries if e["number"] == number), None)
     if entry is None:
         said = proc.stderr.strip() or "\n".join(f"pr_gate: {m}" for m in failed) or proc.stdout.strip() or "nothing"
         raise refuse(
@@ -198,8 +181,7 @@ def hold_gate(
             fix,
             step,
         )
-    given = entry.get("head")
-    head = given.lower() if isinstance(given, str) and _HEAD.fullmatch(given) else None
+    head = _head(entry)
     if head is None:
         raise refuse(
             Code.GATE_NO_VERDICT,

@@ -33,7 +33,8 @@ READERS = (
     "commands/items_show.py",
     "walk.py",
     "gate.py",
-    "scripts/pr_gate.py",
+    "domain/gate/incident.py",
+    "commands/script_pr__gate.py",
     "domain/items/allowed_files.py",  # spec 171 slice 5: the plan, allowed files and closing readers
     "domain/items/pull_plan.py",
     "domain/items/pull_text.py",
@@ -203,7 +204,7 @@ KEPT = {
         "domain/items/plan_rows.py",
         "plan_serves",
     ): "a pull request's `Serves:` line (spec 024), kept as text (#2983)",
-    ("scripts/pr_gate.py", "is_revert"): "a revert's `Reverts #N` line, kept as text (#2983)",
+    ("domain/gate/incident.py", "is_revert"): "a revert's `Reverts #N` line, kept as text (#2983)",
     ("domain/measures/decision_tally.py", "reverted"): "a revert's `Reverts #N` line, kept as text (#2983)",
     ("domain/items/triage_text.py", "spec_files"): "the spec paths a body names (spec_files), kept as text (#2983)",
     ("domain/items/plan_rows.py", "dropped_items"): "a dropped Work item's words, read as their writer reads them",
@@ -276,7 +277,7 @@ class Module:
             if isinstance(node, ast.ImportFrom) and node.module is not None:
                 for alias in node.names:
                     local = alias.asname or alias.name
-                    if node.module in ("shipmill", "shipmill.domain", *AREA_PACKAGES):
+                    if node.module in ("shipmill", "shipmill.domain", "shipmill.ops", *AREA_PACKAGES):
                         self.modules[local] = alias.name
                     elif node.module.startswith("shipmill."):
                         self.names[local] = (node.module.rsplit(".", 1)[1], alias.name)

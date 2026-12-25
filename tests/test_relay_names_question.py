@@ -22,7 +22,6 @@ from .test_pr_gate import (
     REVIEW,
     at,
     checkout,
-    gate,
     headed,
     protected,
     thread,
@@ -140,20 +139,18 @@ def test_2625_a_question_whose_id_is_unread_reads_every_relay_as_before(tmp_path
 
 
 def test_2625_comment_id_reads_a_comments_url() -> None:
-    rt_ = gate.retro()
-    assert rt_.comment_id({"url": url(QUESTION_ID)}) == QUESTION_ID
-    assert rt_.comment_id({"url": url(QUESTION_ID, "issues")}) == QUESTION_ID
-    assert rt_.comment_id({"url": "https://github.com/o/r/pull/7"}) is None
-    assert rt_.comment_id({}) is None
+    assert thread_answers.comment_id({"url": url(QUESTION_ID)}) == QUESTION_ID
+    assert thread_answers.comment_id({"url": url(QUESTION_ID, "issues")}) == QUESTION_ID
+    assert thread_answers.comment_id({"url": "https://github.com/o/r/pull/7"}) is None
+    assert thread_answers.comment_id({}) is None
 
 
 def test_2625_newest_answer_at_skips_a_relay_naming_another_question() -> None:
-    rt_ = gate.retro()
     bots = frozenset({"shipmill-demo[bot]"})
     later = [named_relay(at(12), QUESTION_ID, option=1), named_relay(at(13), OTHER_ID, **HOLD_LIFTED)]
-    assert rt_.newest_answer_at(later, bots, {"romamo"}, QUESTION_ID, read={}) == (0, "1")
-    assert rt_.newest_answer_at(later, bots, {"romamo"}, OTHER_ID, read={}) == (1, "")  # own=yes: no option
-    assert rt_.newest_answer_at(later, bots, {"romamo"}, read={}) == (1, "")  # as before
+    assert thread_answers.newest_answer_at(later, bots, {"romamo"}, QUESTION_ID, read={}) == (0, "1")
+    assert thread_answers.newest_answer_at(later, bots, {"romamo"}, OTHER_ID, read={}) == (1, "")  # own=yes: no option
+    assert thread_answers.newest_answer_at(later, bots, {"romamo"}, read={}) == (1, "")  # as before
     assert thread_answers.answer_at(later[1:], bots, {"romamo"}, QUESTION_ID, read={}) is None
 
 

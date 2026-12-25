@@ -8,14 +8,20 @@ import os
 import re
 import subprocess
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from shipmill import UVX
+from shipmill.domain.gate.merge_verdict import Check, Gate
 from shipmill.operations import Code, Next
+from shipmill.ops.gate_lines import lines, refusals
+from shipmill.ops.gate_review import NO_WRITER
+from shipmill.ops.gate_specs import CHANGES_APPROVED
 
+from . import gate_command as gate
 from . import reviews, verdicts
 from .conftest import Repo
 from .test_allowed_files import allowing
@@ -53,7 +59,6 @@ from .test_pr_gate import (
     comment,
     decided_by_app,
     fork_pr,
-    gate,
     gate_in_process,
     headed,
     held,
@@ -409,7 +414,7 @@ def judged(go: Run, *words: str) -> tuple[subprocess.CompletedProcess[str], dict
     found = json.loads(coded.stdout)
     assert coded.stderr == "", coded.stderr
     assert coded.returncode == prose.returncode == found["exit"], (prose.stdout, coded.stdout)
-    assert found["ok"] is (found["exit"] == 0) and found["operation"] == "pr-gate"
+    assert found["ok"] is True and found["command"] == "script pr-gate"
     assert [entry["lines"] for entry in found["prs"]] == blocks(prose.stdout)
     for entry in found["prs"]:
         assert set(entry) == {"number", "verdict", "exit", "state", "mergeable", "base", "head", "refusals", "lines"}
@@ -488,18 +493,18 @@ def test_s154_5_each_rule_reads_its_verdict_and_names_s154_5(tmp_path: Path, cod
 
 def test_s154_7_a_spec_changing_approved_behaviour_is_approved_spec_changed() -> None:
     """D-81: the `<spec> changes approved Behaviour` ask, the maintainer's, under its `spec:` line"""
-    asked_spec = gate.CHANGES_APPROVED.format(spec="docs/specs/030-decision-policy.md")
-    judged_gate = gate.Gate(7, "OPEN", "MERGEABLE", "main", HEAD_SHA, (gate.Check("test", True, "SUCCESS"),))
-    held_gate = gate.replace(judged_gate, spec_asks=(asked_spec,))
-    [refusal] = gate.refusals(held_gate)
+    asked_spec = CHANGES_APPROVED.format(spec="docs/specs/030-decision-policy.md")
+    judged_gate = Gate(7, "OPEN", "MERGEABLE", "main", HEAD_SHA, (Check("test", True, "SUCCESS"),))
+    held_gate = replace(judged_gate, spec_asks=(asked_spec,))
+    [refusal] = refusals(held_gate, UVX)
     assert (refusal.code, refusal.source, refusal.fix, refusal.next) == (
         Code.APPROVED_SPEC_CHANGED,
         "D-81",
         None,
         Next.MAINTAINER,
     )
-    assert gate.render(held_gate).splitlines()[1] == f"  spec: {refusal.message}"
-    assert gate.refusals(judged_gate) == []  # a READY pull request has none
+    assert lines(held_gate)[1] == f"  spec: {refusal.message}"
+    assert refusals(judged_gate, UVX) == ()  # a READY pull request has none
 
 
 def test_s154_7_no_checks_is_the_maintainers_once_park_parked_it(tmp_path: Path) -> None:
@@ -527,7 +532,7 @@ def test_s154_7_wait_exits_as_without_json_and_prints_one_object(tmp_path: Path)
 def test_s154_7_several_pull_requests_each_get_their_entry_and_the_worst_exit(tmp_path: Path) -> None:
     prs = {7: person(), 8: person(mergeable="CONFLICTING", body="Fixes #8")}
     prose, found = judged(gate_on(tmp_path, None, prs))
-    assert prose.returncode == found["exit"] == gate.BLOCKED and found["ok"] is False
+    assert prose.returncode == found["exit"] == gate.BLOCKED
     assert [(e["number"], e["verdict"], e["exit"]) for e in found["prs"]] == [(7, "READY", 0), (8, "BLOCKED", 4)]
     assert entry_of(found)["refusals"] == []
 
@@ -582,13 +587,13 @@ def test_s154_9_a_state_it_cant_judge_prints_no_pull_request_and_one_failed(tmp_
     coded = go("--json")
     assert (prose.returncode, prose.stdout) == (2, "") and coded.returncode == 2 and coded.stderr == ""
     found = json.loads(coded.stdout)
-    assert (found["ok"], found["exit"], found["prs"]) == (False, 2, [])
+    assert (found["ok"], found["command"], set(found)) == (False, "script pr-gate", {"ok", "command", "refusals"})
     [failed] = found["refusals"]
     assert (failed["code"], failed["rule"], failed["fix"], failed["next"]) == ("FAILED", None, None, "you")
     assert prose.stderr == f"pr_gate: {failed['message']}\n"
 
 
-def test_s154_9_a_gh_failure_prints_no_pull_request_and_exits_1(tmp_path: Path) -> None:
+def test_s154_9_a_gh_failure_prints_no_pull_request_and_exits_2(tmp_path: Path) -> None:
     """In process, every gh read failing as a gh that exits 1 (#3141)"""
 
     def answer(fake: dict[str, Any], args: list[str], sys: Any, print: Any) -> None:
@@ -610,9 +615,9 @@ def test_s154_9_a_gh_failure_prints_no_pull_request_and_exits_1(tmp_path: Path) 
         return gate_in_process(["7", *more], execute, env, outside)
 
     prose, coded = run(), run("--json")
-    assert (prose.returncode, prose.stdout) == (1, "") and (coded.returncode, coded.stderr) == (1, "")
+    assert (prose.returncode, prose.stdout) == (2, "") and (coded.returncode, coded.stderr) == (2, "")
     found = json.loads(coded.stdout)
-    assert (found["ok"], found["exit"], found["prs"]) == (False, 1, [])
+    assert (found["ok"], set(found)) == (False, {"ok", "command", "refusals"})
     [failed] = found["refusals"]
     assert failed["code"] == "FAILED" and failed["message"].startswith("gh failed for #7: ")
     assert prose.stderr == f"pr_gate: {failed['message']}\n"
@@ -629,7 +634,7 @@ def test_s154_10_a_record_naming_no_writer_is_review_no_writer_the_gates_step(tm
     assert refusal == {
         "code": "REVIEW_NO_WRITER",
         "rule": "S-118-11",
-        "message": gate.NO_WRITER.format(sha7=HEAD_SHA[:7]),
+        "message": NO_WRITER.format(sha7=HEAD_SHA[:7]),
         "fix": None,
         "next": "gate",
     }
@@ -685,13 +690,15 @@ class NoConvert(FakeGate):
     ("stdout", "said"),
     [
         pytest.param(
-            json.dumps({"ok": False, "operation": "pr-gate", "exit": 0, "prs": []}), "printed no verdict", id="no entry"
+            json.dumps({"ok": True, "command": "script pr-gate", "exit": 0, "prs": []}),
+            "printed no verdict",
+            id="no entry",
         ),
         pytest.param(
             json.dumps(
                 {
-                    "ok": False,
-                    "operation": "pr-gate",
+                    "ok": True,
+                    "command": "script pr-gate",
                     "exit": 4,
                     "prs": [{"number": 8, "verdict": "BLOCKED", "lines": ["#8 BLOCKED state=CLOSED"], "refusals": []}],
                 }
@@ -704,9 +711,7 @@ class NoConvert(FakeGate):
             json.dumps(
                 {
                     "ok": False,
-                    "operation": "pr-gate",
-                    "exit": 2,
-                    "prs": [],
+                    "command": "script pr-gate",
                     "refusals": [{"code": "FAILED", "rule": None, "message": "no base", "fix": None, "next": "you"}],
                 }
             ),
@@ -737,7 +742,6 @@ def test_s154_11_no_module_or_skill_script_declares_a_code_outside_code() -> Non
         for match in literal.finditer(path.read_text(encoding="utf-8"))
     ]
     assert found == []
-    assert "from shipmill.operations import Code" in (ROOT / "src" / "shipmill" / "scripts" / "pr_gate.py").read_text()
 
 
 # -- S-154-12: the skills say whose step each refusal is ------------------------------------------

@@ -22,7 +22,6 @@ from .test_pr_gate import (
     REVIEW,
     at,
     checkout,
-    gate,
     headed,
     protected,
     thread,
@@ -131,16 +130,15 @@ def test_2737_the_gate_reads_an_answered_ask_once(
 
 
 def test_2737_live_leaves_out_each_withdrawn_question() -> None:
-    rt = gate.retro()
     bots = frozenset({BOT_LOGIN})
     q1, q2 = asking(1, at(11)), asking(2, at(12), zone="security")
     reply, back = pr_comment("1", at(12, 10)), withdrawn(at(12, 30), 4)
-    assert rt.live([q1, q2, reply, back], bots) == [q1]
-    assert rt.live([q1, back, q2, back], bots) == []
-    assert rt.live([back, q1], bots) == [back, q1]  # nothing before it to take back
+    assert thread_answers.live([q1, q2, reply, back], bots) == [q1]
+    assert thread_answers.live([q1, back, q2, back], bots) == []
+    assert thread_answers.live([back, q1], bots) == [back, q1]  # nothing before it to take back
     # an outsider's marker takes nothing back
     outsider = {**pr_comment(WITHDRAWN, at(12, 30), login="someone", association="NONE"), "url": url(5)}
-    assert rt.live([q1, outsider], bots) == [q1, outsider]
+    assert thread_answers.live([q1, outsider], bots) == [q1, outsider]
 
 
 ISSUE_ASK = (

@@ -220,7 +220,9 @@ A slice that touches a file another session is changing waits for that one to la
   057, and its 3.11+ half still holds
 - S-148-9: Every other script moves as S-148-4 says, and then each file in `skills/*/scripts/`
   holds only the guard and the shim, under 40 lines and Python 3.10 compatible, and no module
-  under `src/shipmill/` names `spec_from_file_location` for a skill script or runs one
+  under `src/shipmill/` names `spec_from_file_location` for a skill script or runs one. A script whose
+  command runs from `commands/` holds the guard and the call of that command, with no package module's
+  names in it: `base_red.py` and `pr_gate.py` since spec 171 (amended in #3517 and #3518)
 - S-148-10: A gate tick's walk starts no process for a tier read or the sweep: with a runner that
   fails on any command naming a skill script or `shipmill state`, the tick's tier reads and sweep
   succeed, and their findings come as typed values with no `parse_findings` of their output

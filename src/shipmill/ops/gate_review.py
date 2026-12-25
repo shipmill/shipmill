@@ -1,0 +1,137 @@
+"""Whether a review on record covers the head the merge gate judges (spec 055): the newest record
+`shipmill review record` wrote, by another session than any that pushed to the pull request (spec 118), or
+a trusted person's approval"""
+
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from datetime import datetime
+
+from shipmill.domain import author
+from shipmill.domain.gate.merge_verdict import moment
+from shipmill.domain.gate.review_facts import GivenReview, PullCommit
+from shipmill.domain.grammar import SHA
+from shipmill.domain.marks import agent_marker, review_marks
+from shipmill.ops.gate_reason import Reason
+from shipmill.ops.refusal import Code
+
+REVIEW_REFUSALS = (Code.REVIEW_REFUSES, Code.REVIEW_UNCONFIRMED)
+"""S-167-2, S-167-4: a record that refuses the judged head keeps the files: lines asked; any other reason it
+isn't reviewed yet waits on the review instead"""
+NO_REVIEW = "no review of {sha7} on record; review it, then record it with shipmill review record"
+REVIEW_REFUSED = (
+    "the newest review of {sha7} on record refuses it on {confirmed} confirmed finding(s); fix them, review it "
+    "again, then record it with shipmill review record"
+)
+REVIEW_UNVERIFIED = (
+    "the newest review of {sha7} on record refuses it on findings no second reviewer checked; verify them "
+    "(reviewer-brief.md, Verify a refusal), then record it again"
+)
+COMMITS_CAP = 250  # GitHub lists at most 250 commits of a pull request, so a list that long may be cut
+NO_WRITER = (
+    "the review of {sha7} on record names no writer; review it again, then record it with shipmill review record"
+)
+TOO_MANY_COMMITS = (
+    "#{number} has 250 commits or more, more than the gate reads, so no record shows its review is another "
+    "session's; a person's approval of {sha7} lands it"
+)
+WRITER_PUSHED = (
+    "the review of {sha7} on record is by session {writer}, which pushed commit {c7} to it; review it in another "
+    "session, then record it with shipmill review record"
+)
+NO_SESSION = (
+    "commit {c7} names no session, so no record shows its review is another session's; a person's approval of "
+    "{sha7} lands it"
+)
+
+type Commits = Callable[[], tuple[PullCommit, ...]]
+
+
+@dataclass(frozen=True, slots=True)
+class HeadReview:
+    """The judged head of pull request number, and what its reviews are read against. covers says whether a
+    review of another commit covers it, commits are the pull request's, read only past a record's writer"""
+
+    number: int
+    head: str
+    bot_login: str | None
+    covers: Callable[[str], bool]
+    commits: Commits
+
+    def missing(self, reviews: Sequence[GivenReview], approvals: bool = True) -> str:
+        """Why no review on record covers the head, "" when one does: the newest record covering it, else, with
+        approvals, a trusted person's approval (S-167-2: an accepted scope answer carries only on the record).
+        A merge record that isn't another session's reads as none, and its line is why"""
+        sha7 = self.head[:7]
+        records = [
+            (review.commit, kind, review)
+            for review in reviews
+            if (kind := record_of(review, self.bot_login)) is not None
+            and review.commit is not None
+            and SHA.fullmatch(review.commit)
+        ]
+        why: str = Reason(Code.UNREVIEWED_HEAD, NO_REVIEW.format(sha7=sha7))
+        for commit, kind, review in reversed(records):
+            if kind == "approved" or not self._covers(commit):
+                continue
+            record = review_marks.read(review.body)
+            if kind == "refuse":
+                if record is None or record.findings is None:
+                    return Reason(Code.REVIEW_UNCONFIRMED, REVIEW_UNVERIFIED.format(sha7=sha7))
+                refused = REVIEW_REFUSED.format(sha7=sha7, confirmed=record.findings.confirmed)
+                return Reason(Code.REVIEW_REFUSES, refused)
+            why = not_independent(None if record is None else record.writer, self.commits, self.number, sha7)
+            if not why:
+                return ""
+            break
+        if approvals and any(kind == "approved" and self._covers(commit) for commit, kind, _ in records):
+            return ""
+        return why
+
+    def _covers(self, commit: str) -> bool:
+        return commit == self.head or self.covers(commit)
+
+
+def record_of(review: GivenReview, bot_login: str | None) -> str | None:
+    """What a review records: `merge` or `refuse` for the --bot-login's marked review, `approved` for a
+    trusted person's APPROVED review without the agent marker, else None"""
+    if bot_login is not None and review.login.lower() == bot_login.lower():
+        return None if review.state in ("PENDING", "DISMISSED") else review_marks.verdict(review.body)
+    if review.state != "APPROVED" or review.bot or not author.trusted(review.association, review.login or None):
+        return None
+    return None if agent_marker.carries(review.body) else "approved"
+
+
+def not_independent(writer: str | None, commits: Commits, number: int, sha7: str) -> str:
+    """S-118-9 to S-118-13: why a merge record isn't another session's review, the first check that fails in
+    the spec's order, or "" when it passes"""
+    if writer is None:
+        return Reason(Code.REVIEW_NO_WRITER, NO_WRITER.format(sha7=sha7))
+    listed = commits()
+    if len(listed) >= COMMITS_CAP:
+        return Reason(Code.COMMITS_UNREAD, TOO_MANY_COMMITS.format(number=number, sha7=sha7))
+    for commit in listed:
+        if writer in commit.sessions:
+            pushed = WRITER_PUSHED.format(sha7=sha7, writer=writer, c7=commit.sha[:7])
+            return Reason(Code.REVIEWER_PUSHED, pushed)
+    for commit in listed:
+        if commit.parents < 2 and not commit.sessions:
+            return Reason(Code.COMMIT_WITHOUT_SESSION, NO_SESSION.format(c7=commit.sha[:7], sha7=sha7))
+    return ""
+
+
+def recorded_at(number: int, reviews: Sequence[GivenReview], bot_login: str | None) -> tuple[datetime, ...]:
+    """S-160-33: when each review record of shipmill's own was submitted: by the --bot-login where it is
+    given, else one carrying the agent marker by a trusted person, not a Bot, since without the App a session
+    writes as the maintainer (D-16, D-62)"""
+
+    def own(review: GivenReview) -> bool:
+        if bot_login is not None:
+            return review.login.lower() == bot_login.lower()
+        person = not review.bot and author.trusted(review.association, review.login or None)
+        return person and agent_marker.carries(review.body)
+
+    return tuple(
+        moment(review.submitted, f"a review of #{number}'s submitted_at")
+        for review in reviews
+        if review.submitted and own(review) and review_marks.verdict(review.body) is not None
+    )

@@ -1,0 +1,1390 @@
+{
+ "HEAD_CHECK_FAILED": {
+  "exit": 1,
+  "prs": [
+   {
+    "number": 7,
+    "verdict": "FAILED",
+    "exit": 1,
+    "state": "OPEN",
+    "mergeable": "MERGEABLE",
+    "base": "main",
+    "head": "abcdef0123456789abcdef0123456789abcdef01",
+    "refusals": [
+     {
+      "code": "HEAD_CHECK_FAILED",
+      "rule": "S-154-5",
+      "message": "test (FAILURE)",
+      "fix": null,
+      "next": "gate"
+     }
+    ],
+    "lines": [
+     "#7 FAILED state=OPEN mergeable=MERGEABLE base=main head=abcdef0123456789abcdef0123456789abcdef01 checks=1 green=0 pending=0 failed=1",
+     "  failed: test (FAILURE)"
+    ]
+   }
+  ]
+ },
+ "HEAD_CHECK_PENDING": {
+  "exit": 3,
+  "prs": [
+   {
+    "number": 7,
+    "verdict": "PENDING",
+    "exit": 3,
+    "state": "OPEN",
+    "mergeable": "MERGEABLE",
+    "base": "main",
+    "head": "abcdef0123456789abcdef0123456789abcdef01",
+    "refusals": [
+     {
+      "code": "HEAD_CHECK_PENDING",
+      "rule": "S-154-5",
+      "message": "test (running)",
+      "fix": "<cli> script pr-gate 7 --wait",
+      "next": "you"
+     }
+    ],
+    "lines": [
+     "#7 PENDING state=OPEN mergeable=MERGEABLE base=main head=abcdef0123456789abcdef0123456789abcdef01 checks=1 green=0 pending=1 failed=0",
+     "  pending: test (running)"
+    ]
+   }
+  ]
+ },
+ "NO_CHECKS": {
+  "exit": 3,
+  "prs": [
+   {
+    "number": 7,
+    "verdict": "PENDING",
+    "exit": 3,
+    "state": "OPEN",
+    "mergeable": "MERGEABLE",
+    "base": "main",
+    "head": "abcdef0123456789abcdef0123456789abcdef01",
+    "refusals": [
+     {
+      "code": "NO_CHECKS",
+      "rule": "S-154-5",
+      "message": "none ran on abcdef0; a repository that runs no CI on pull requests stays PENDING",
+      "fix": null,
+      "next": "gate"
+     }
+    ],
+    "lines": [
+     "#7 PENDING state=OPEN mergeable=MERGEABLE base=main head=abcdef0123456789abcdef0123456789abcdef01 checks=0 green=0 pending=0 failed=0",
+     "  no checks: none ran on abcdef0; a repository that runs no CI on pull requests stays PENDING"
+    ]
+   }
+  ]
+ },
+ "MERGEABILITY_PENDING": {
+  "exit": 3,
+  "prs": [
+   {
+    "number": 7,
+    "verdict": "PENDING",
+    "exit": 3,
+    "state": "OPEN",
+    "mergeable": "UNKNOWN",
+    "base": "main",
+    "head": "abcdef0123456789abcdef0123456789abcdef01",
+    "refusals": [
+     {
+      "code": "MERGEABILITY_PENDING",
+      "rule": "S-154-5",
+      "message": "mergeable=UNKNOWN: GitHub hasn't computed whether it merges yet",
+      "fix": "<cli> script pr-gate 7 --wait",
+      "next": "you"
+     }
+    ],
+    "lines": [
+     "#7 PENDING state=OPEN mergeable=UNKNOWN base=main head=abcdef0123456789abcdef0123456789abcdef01 checks=1 green=1 pending=0 failed=0"
+    ]
+   }
+  ]
+ },
+ "PR_CLOSED": {
+  "exit": 4,
+  "prs": [
+   {
+    "number": 7,
+    "verdict": "BLOCKED",
+    "exit": 4,
+    "state": "CLOSED",
+    "mergeable": "MERGEABLE",
+    "base": "main",
+    "head": "abcdef0123456789abcdef0123456789abcdef01",
+    "refusals": [
+     {
+      "code": "PR_CLOSED",
+      "rule": "S-154-5",
+      "message": "state=CLOSED: the pull request is not open",
+      "fix": null,
+      "next": "maintainer"
+     }
+    ],
+    "lines": [
+     "#7 BLOCKED state=CLOSED mergeable=MERGEABLE base=main head=abcdef0123456789abcdef0123456789abcdef01 checks=1 green=1 pending=0 failed=0"
+    ]
+   }
+  ]
+ },
+ "HEAD_CONFLICTS": {
+  "exit": 4,
+  "prs": [
+   {
+    "number": 7,
+    "verdict": "BLOCKED",
+    "exit": 4,
+    "state": "OPEN",
+    "mergeable": "CONFLICTING",
+    "base": "main",
+    "head": "abcdef0123456789abcdef0123456789abcdef01",
+    "refusals": [
+     {
+      "code": "HEAD_CONFLICTS",
+      "rule": "S-154-5",
+      "message": "mergeable=CONFLICTING: the head conflicts with its base",
+      "fix": null,
+      "next": "gate"
+     }
+    ],
+    "lines": [
+     "#7 BLOCKED state=OPEN mergeable=CONFLICTING base=main head=abcdef0123456789abcdef0123456789abcdef01 checks=1 green=1 pending=0 failed=0"
+    ]
+   }
+  ]
+ },
+ "BASE_CHECK_FAILED": {
+  "exit": 1,
+  "prs": [
+   {
+    "number": 7,
+    "verdict": "FAILED",
+    "exit": 1,
+    "state": "OPEN",
+    "mergeable": "MERGEABLE",
+    "base": "main",
+    "head": "abcdef0123456789abcdef0123456789abcdef01",
+    "refusals": [
+     {
+      "code": "BASE_CHECK_FAILED",
+      "rule": "D-75",
+      "message": "test failed on main@ba5e012",
+      "fix": null,
+      "next": "gate"
+     }
+    ],
+    "lines": [
+     "#7 FAILED state=OPEN mergeable=MERGEABLE base=main head=abcdef0123456789abcdef0123456789abcdef01 checks=1 green=1 pending=0 failed=0",
+     "  base: red: test failed on main@ba5e012"
+    ]
+   }
+  ]
+ },
+ "BASE_CHECK_RERUNNING": {
+  "exit": 3,
+  "prs": [
+   {
+    "number": 7,
+    "verdict": "PENDING",
+    "exit": 3,
+    "state": "OPEN",
+    "mergeable": "MERGEABLE",
+    "base": "main",
+    "head": "abcdef0123456789abcdef0123456789abcdef01",
+    "refusals": [
+     {
+      "code": "BASE_CHECK_RERUNNING",
+      "rule": "D-75",
+      "message": "test rerunning on main@ba5e012",
+      "fix": "<cli> script pr-gate 7 --wait",
+      "next": "you"
+     }
+    ],
+    "lines": [
+     "#7 PENDING state=OPEN mergeable=MERGEABLE base=main head=abcdef0123456789abcdef0123456789abcdef01 checks=1 green=1 pending=0 failed=0",
+     "  base: pending: test rerunning on main@ba5e012"
+    ]
+   }
+  ]
+ },
+ "PLAN_REFUSED": {
+  "exit": 6,
+  "prs": [
+   {
+    "number": 7,
+    "verdict": "REFUSED",
+    "exit": 6,
+    "state": "OPEN",
+    "mergeable": "MERGEABLE",
+    "base": "main",
+    "head": "abcdef0123456789abcdef0123456789abcdef01",
+    "refusals": [
+     {
+      "code": "PLAN_REFUSED",
+      "rule": "S-024-7",
+      "message": "no `## Plan` section; an agent's pull request carries its plan (Serves, Files, Order, Proof)",
+      "fix": "<cli> gh pr edit 7 --body-file <file>",
+      "next": "gate"
+     }
+    ],
+    "lines": [
+     "#7 REFUSED state=OPEN mergeable=MERGEABLE base=main head=abcdef0123456789abcdef0123456789abcdef01 checks=1 green=1 pending=0 failed=0",
+     "  refused: no `## Plan` section; an agent's pull request carries its plan (Serves, Files, Order, Proof)"
+    ]
+   }
+  ]
+ },
+ "SERVES_OTHER_GOAL": {
+  "exit": 6,
+  "prs": [
+   {
+    "number": 7,
+    "verdict": "REFUSED",
+    "exit": 6,
+    "state": "OPEN",
+    "mergeable": "MERGEABLE",
+    "base": "main",
+    "head": "abcdef0123456789abcdef0123456789abcdef01",
+    "refusals": [
+     {
+      "code": "SERVES_OTHER_GOAL",
+      "rule": "S-154-5",
+      "message": "`Serves:` names G-1, but the triage verdict on #12 serves G-3: name one of its goals",
+      "fix": "<cli> gh pr edit 7 --body-file <file>",
+      "next": "gate"
+     }
+    ],
+    "lines": [
+     "#7 REFUSED state=OPEN mergeable=MERGEABLE base=main head=abcdef0123456789abcdef0123456789abcdef01 checks=1 green=1 pending=0 failed=0",
+     "  refused: `Serves:` names G-1, but the triage verdict on #12 serves G-3: name one of its goals"
+    ]
+   }
+  ]
+ },
+ "CLOSES_PART_OF": {
+  "exit": 6,
+  "prs": [
+   {
+    "number": 7,
+    "verdict": "REFUSED",
+    "exit": 6,
+    "state": "OPEN",
+    "mergeable": "MERGEABLE",
+    "base": "main",
+    "head": "abcdef0123456789abcdef0123456789abcdef01",
+    "refusals": [
+     {
+      "code": "CLOSES_PART_OF",
+      "rule": "D-79",
+      "message": "commit abc1234 closes #12, which the pull request builds part of",
+      "fix": null,
+      "next": "gate"
+     }
+    ],
+    "lines": [
+     "#7 REFUSED state=OPEN mergeable=MERGEABLE base=main head=abcdef0123456789abcdef0123456789abcdef01 checks=1 green=1 pending=0 failed=0",
+     "  refused: commit abc1234 closes #12, which the pull request builds part of"
+    ]
+   }
+  ]
+ },
+ "CLOSES_CHECKED_ISSUE": {
+  "exit": 6,
+  "prs": [
+   {
+    "number": 7,
+    "verdict": "REFUSED",
+    "exit": 6,
+    "state": "OPEN",
+    "mergeable": "MERGEABLE",
+    "base": "main",
+    "head": "abcdef0123456789abcdef0123456789abcdef01",
+    "refusals": [
+     {
+      "code": "CLOSES_CHECKED_ISSUE",
+      "rule": "D-79",
+      "message": "commit abc1234 closes #13, an open issue with a ## Check: link it with --part-of 13 instead",
+      "fix": null,
+      "next": "gate"
+     }
+    ],
+    "lines": [
+     "#7 REFUSED state=OPEN mergeable=MERGEABLE base=main head=abcdef0123456789abcdef0123456789abcdef01 checks=1 green=1 pending=0 failed=0",
+     "  refused: commit abc1234 closes #13, an open issue with a ## Check: link it with --part-of 13 instead"
+    ]
+   }
+  ]
+ },
+ "CLOSES_PULL_REQUEST": {
+  "exit": 6,
+  "prs": [
+   {
+    "number": 7,
+    "verdict": "REFUSED",
+    "exit": 6,
+    "state": "OPEN",
+    "mergeable": "MERGEABLE",
+    "base": "main",
+    "head": "abcdef0123456789abcdef0123456789abcdef01",
+    "refusals": [
+     {
+      "code": "CLOSES_PULL_REQUEST",
+      "rule": "S-154-5",
+      "message": "the body closes #15, an open pull request",
+      "fix": null,
+      "next": "gate"
+     }
+    ],
+    "lines": [
+     "#7 REFUSED state=OPEN mergeable=MERGEABLE base=main head=abcdef0123456789abcdef0123456789abcdef01 checks=1 green=1 pending=0 failed=0",
+     "  refused: the body closes #15, an open pull request"
+    ]
+   }
+  ]
+ },
+ "CLOSES_OTHER_ISSUE": {
+  "exit": 6,
+  "prs": [
+   {
+    "number": 7,
+    "verdict": "REFUSED",
+    "exit": 6,
+    "state": "OPEN",
+    "mergeable": "MERGEABLE",
+    "base": "main",
+    "head": "abcdef0123456789abcdef0123456789abcdef01",
+    "refusals": [
+     {
+      "code": "CLOSES_OTHER_ISSUE",
+      "rule": "S-053-15",
+      "message": "commit abc1234 closes #13 by `close #13`, and this spec pull request may close only the issue its spec was written for, #12: write #13 there with no close, fix or resolve word before it",
+      "fix": null,
+      "next": "gate"
+     }
+    ],
+    "lines": [
+     "#7 REFUSED state=OPEN mergeable=MERGEABLE base=main head=abcdef0123456789abcdef0123456789abcdef01 checks=1 green=1 pending=0 failed=0",
+     "  refused: commit abc1234 closes #13 by `close #13`, and this spec pull request may close only the issue its spec was written for, #12: write #13 there with no close, fix or resolve word before it"
+    ]
+   }
+  ]
+ },
+ "DEPENDABOT_NUMBER": {
+  "exit": 6,
+  "prs": [
+   {
+    "number": 7,
+    "verdict": "REFUSED",
+    "exit": 6,
+    "state": "OPEN",
+    "mergeable": "MERGEABLE",
+    "base": "main",
+    "head": "abcdef0123456789abcdef0123456789abcdef01",
+    "refusals": [
+     {
+      "code": "DEPENDABOT_NUMBER",
+      "rule": "S-154-5",
+      "message": "the title writes Dependabot alert #5: write alert 5 or its URL",
+      "fix": null,
+      "next": "gate"
+     }
+    ],
+    "lines": [
+     "#7 REFUSED state=OPEN mergeable=MERGEABLE base=main head=abcdef0123456789abcdef0123456789abcdef01 checks=1 green=1 pending=0 failed=0",
+     "  refused: the title writes Dependabot alert #5: write alert 5 or its URL"
+    ]
+   }
+  ]
+ },
+ "SPEC_NO_ISSUE": {
+  "exit": 6,
+  "prs": [
+   {
+    "number": 7,
+    "verdict": "REFUSED",
+    "exit": 6,
+    "state": "OPEN",
+    "mergeable": "MERGEABLE",
+    "base": "main",
+    "head": "abcdef0123456789abcdef0123456789abcdef01",
+    "refusals": [
+     {
+      "code": "SPEC_NO_ISSUE",
+      "rule": "S-053-9",
+      "message": "names no feature issue: open it with the `spec open` command, or record the reading of a person's body (`readings record <PR> --of body ... spec_for=#N`) for the open issue it specifies",
+      "fix": "<cli> readings record 7 --of body --edited <time> spec_for=#<issue>",
+      "next": "gate"
+     }
+    ],
+    "lines": [
+     "#7 REFUSED state=OPEN mergeable=MERGEABLE base=main head=abcdef0123456789abcdef0123456789abcdef01 checks=1 green=1 pending=0 failed=0",
+     "  spec: names no feature issue: open it with the `spec open` command, or record the reading of a person's body (`readings record <PR> --of body ... spec_for=#N`) for the open issue it specifies"
+    ]
+   }
+  ]
+ },
+ "ZONE_NEVER": {
+  "exit": 7,
+  "prs": [
+   {
+    "number": 7,
+    "verdict": "MAINTAINER_ONLY",
+    "exit": 7,
+    "state": "OPEN",
+    "mergeable": "MERGEABLE",
+    "base": "main",
+    "head": "abcdef0123456789abcdef0123456789abcdef01",
+    "refusals": [
+     {
+      "code": "ZONE_NEVER",
+      "rule": "D-48",
+      "message": "direction: docs/product.md edits the product's direction, which only the maintainer changes (D-34)",
+      "fix": null,
+      "next": "maintainer"
+     }
+    ],
+    "lines": [
+     "#7 MAINTAINER_ONLY state=OPEN mergeable=MERGEABLE base=main head=abcdef0123456789abcdef0123456789abcdef01 checks=1 green=1 pending=0 failed=0",
+     "  maintainer-only: direction: docs/product.md edits the product's direction, which only the maintainer changes (D-34)"
+    ]
+   }
+  ]
+ },
+ "ZONE_ASK": {
+  "exit": 5,
+  "prs": [
+   {
+    "number": 7,
+    "verdict": "NEEDS_DECISION",
+    "exit": 5,
+    "state": "OPEN",
+    "mergeable": "MERGEABLE",
+    "base": "main",
+    "head": "abcdef0123456789abcdef0123456789abcdef01",
+    "refusals": [
+     {
+      "code": "ZONE_ASK",
+      "rule": "D-48",
+      "message": "protected: src/land.py matches `src/land.py` (REVIEW.md): pushes",
+      "fix": null,
+      "next": "maintainer"
+     }
+    ],
+    "lines": [
+     "#7 NEEDS_DECISION state=OPEN mergeable=MERGEABLE base=main head=abcdef0123456789abcdef0123456789abcdef01 checks=1 green=1 pending=0 failed=0",
+     "  needs-decision: protected: src/land.py matches `src/land.py` (REVIEW.md): pushes"
+    ]
+   }
+  ]
+ },
+ "ACCEPTED_SPEC_UNDECIDED": {
+  "exit": 5,
+  "prs": [
+   {
+    "number": 7,
+    "verdict": "NEEDS_DECISION",
+    "exit": 5,
+    "state": "OPEN",
+    "mergeable": "MERGEABLE",
+    "base": "main",
+    "head": "abcdef0123456789abcdef0123456789abcdef01",
+    "refusals": [
+     {
+      "code": "ACCEPTED_SPEC_UNDECIDED",
+      "rule": "S-067-8",
+      "message": "accepted-spec: no decided comment of shipmill-demo[bot] on record; post one with the `decision decide` command, which names the head in its decided marker's head key",
+      "fix": null,
+      "next": "gate"
+     }
+    ],
+    "lines": [
+     "#7 NEEDS_DECISION state=OPEN mergeable=MERGEABLE base=main head=abcdef0123456789abcdef0123456789abcdef01 checks=1 green=1 pending=0 failed=0",
+     "  needs-decision: accepted-spec: no decided comment of shipmill-demo[bot] on record; post one with the `decision decide` command, which names the head in its decided marker's head key",
+     "  notify: accepted-spec: docs/specs/054-release-digest.md is new"
+    ]
+   }
+  ]
+ },
+ "DIRECTION_EDIT": {
+  "exit": 5,
+  "prs": [
+   {
+    "number": 7,
+    "verdict": "NEEDS_DECISION",
+    "exit": 5,
+    "state": "OPEN",
+    "mergeable": "MERGEABLE",
+    "base": "main",
+    "head": "abcdef0123456789abcdef0123456789abcdef01",
+    "refusals": [
+     {
+      "code": "DIRECTION_EDIT",
+      "rule": "D-34",
+      "message": "docs/product.md edits the product's direction, which only the maintainer changes (D-34)",
+      "fix": null,
+      "next": "maintainer"
+     }
+    ],
+    "lines": [
+     "#7 NEEDS_DECISION state=OPEN mergeable=MERGEABLE base=main head=abcdef0123456789abcdef0123456789abcdef01 checks=1 green=1 pending=0 failed=0",
+     "  needs-decision: docs/product.md edits the product's direction, which only the maintainer changes (D-34)"
+    ]
+   }
+  ]
+ },
+ "PROTECTED_AREA": {
+  "exit": 5,
+  "prs": [
+   {
+    "number": 7,
+    "verdict": "NEEDS_DECISION",
+    "exit": 5,
+    "state": "OPEN",
+    "mergeable": "MERGEABLE",
+    "base": "main",
+    "head": "abcdef0123456789abcdef0123456789abcdef01",
+    "refusals": [
+     {
+      "code": "PROTECTED_AREA",
+      "rule": "D-34",
+      "message": "src/land.py matches `src/land.py` (REVIEW.md): it pushes tags",
+      "fix": null,
+      "next": "maintainer"
+     }
+    ],
+    "lines": [
+     "#7 NEEDS_DECISION state=OPEN mergeable=MERGEABLE base=main head=abcdef0123456789abcdef0123456789abcdef01 checks=1 green=1 pending=0 failed=0",
+     "  needs-decision: src/land.py matches `src/land.py` (REVIEW.md): it pushes tags"
+    ]
+   }
+  ]
+ },
+ "ISSUE_QUESTION_OPEN": {
+  "exit": 5,
+  "prs": [
+   {
+    "number": 7,
+    "verdict": "NEEDS_DECISION",
+    "exit": 5,
+    "state": "OPEN",
+    "mergeable": "MERGEABLE",
+    "base": "main",
+    "head": "abcdef0123456789abcdef0123456789abcdef01",
+    "refusals": [
+     {
+      "code": "ISSUE_QUESTION_OPEN",
+      "rule": "S-154-5",
+      "message": "#12 waits on its question",
+      "fix": null,
+      "next": "maintainer"
+     }
+    ],
+    "lines": [
+     "#7 NEEDS_DECISION state=OPEN mergeable=MERGEABLE base=main head=abcdef0123456789abcdef0123456789abcdef01 checks=1 green=1 pending=0 failed=0",
+     "  needs-decision: #12 waits on its question"
+    ]
+   }
+  ]
+ },
+ "ANSWER_DIFFERS": {
+  "exit": 5,
+  "prs": [
+   {
+    "number": 7,
+    "verdict": "NEEDS_DECISION",
+    "exit": 5,
+    "state": "OPEN",
+    "mergeable": "MERGEABLE",
+    "base": "main",
+    "head": "abcdef0123456789abcdef0123456789abcdef01",
+    "refusals": [
+     {
+      "code": "PROTECTED_AREA",
+      "rule": "D-34",
+      "message": "src/land.py matches `src/land.py` (REVIEW.md): it pushes tags",
+      "fix": null,
+      "next": "maintainer"
+     },
+     {
+      "code": "ANSWER_DIFFERS",
+      "rule": "S-055-5",
+      "message": "answered at 0123456, and the change differs since",
+      "fix": null,
+      "next": "gate"
+     }
+    ],
+    "lines": [
+     "#7 NEEDS_DECISION state=OPEN mergeable=MERGEABLE base=main head=abcdef0123456789abcdef0123456789abcdef01 checks=1 green=1 pending=0 failed=0",
+     "  needs-decision: src/land.py matches `src/land.py` (REVIEW.md): it pushes tags",
+     "  needs-decision: answered at 0123456, and the change differs since"
+    ]
+   }
+  ]
+ },
+ "ANSWER_NOT_RECOMMENDED": {
+  "exit": 5,
+  "prs": [
+   {
+    "number": 7,
+    "verdict": "NEEDS_DECISION",
+    "exit": 5,
+    "state": "OPEN",
+    "mergeable": "MERGEABLE",
+    "base": "main",
+    "head": "abcdef0123456789abcdef0123456789abcdef01",
+    "refusals": [
+     {
+      "code": "PROTECTED_AREA",
+      "rule": "D-34",
+      "message": "src/land.py matches `src/land.py` (REVIEW.md): it pushes tags",
+      "fix": null,
+      "next": "maintainer"
+     },
+     {
+      "code": "ANSWER_NOT_RECOMMENDED",
+      "rule": "S-055-5",
+      "message": "the answer doesn't take the recommended option",
+      "fix": null,
+      "next": "gate"
+     }
+    ],
+    "lines": [
+     "#7 NEEDS_DECISION state=OPEN mergeable=MERGEABLE base=main head=abcdef0123456789abcdef0123456789abcdef01 checks=1 green=1 pending=0 failed=0",
+     "  needs-decision: src/land.py matches `src/land.py` (REVIEW.md): it pushes tags",
+     "  needs-decision: the answer doesn't take the recommended option"
+    ]
+   }
+  ]
+ },
+ "RELAY_UNCOUNTED": {
+  "exit": 5,
+  "prs": [
+   {
+    "number": 7,
+    "verdict": "NEEDS_DECISION",
+    "exit": 5,
+    "state": "OPEN",
+    "mergeable": "MERGEABLE",
+    "base": "main",
+    "head": "abcdef0123456789abcdef0123456789abcdef01",
+    "refusals": [
+     {
+      "code": "PROTECTED_AREA",
+      "rule": "D-34",
+      "message": "src/land.py matches `src/land.py` (REVIEW.md): it pushes tags",
+      "fix": null,
+      "next": "maintainer"
+     },
+     {
+      "code": "RELAY_UNCOUNTED",
+      "rule": "D-228",
+      "message": "relay not counted: format",
+      "fix": null,
+      "next": "gate"
+     }
+    ],
+    "lines": [
+     "#7 NEEDS_DECISION state=OPEN mergeable=MERGEABLE base=main head=abcdef0123456789abcdef0123456789abcdef01 checks=1 green=1 pending=0 failed=0",
+     "  needs-decision: src/land.py matches `src/land.py` (REVIEW.md): it pushes tags",
+     "  needs-decision: relay not counted: format"
+    ]
+   }
+  ]
+ },
+ "QUESTION_NO_HEAD": {
+  "exit": 5,
+  "prs": [
+   {
+    "number": 7,
+    "verdict": "NEEDS_DECISION",
+    "exit": 5,
+    "state": "OPEN",
+    "mergeable": "MERGEABLE",
+    "base": "main",
+    "head": "abcdef0123456789abcdef0123456789abcdef01",
+    "refusals": [
+     {
+      "code": "PROTECTED_AREA",
+      "rule": "D-34",
+      "message": "src/land.py matches `src/land.py` (REVIEW.md): it pushes tags",
+      "fix": null,
+      "next": "maintainer"
+     },
+     {
+      "code": "QUESTION_NO_HEAD",
+      "rule": "S-055-5",
+      "message": "the question names no head: ask again with the `decision ask` command, which names it in the needs-decision marker's head key",
+      "fix": null,
+      "next": "gate"
+     }
+    ],
+    "lines": [
+     "#7 NEEDS_DECISION state=OPEN mergeable=MERGEABLE base=main head=abcdef0123456789abcdef0123456789abcdef01 checks=1 green=1 pending=0 failed=0",
+     "  needs-decision: src/land.py matches `src/land.py` (REVIEW.md): it pushes tags",
+     "  needs-decision: the question names no head: ask again with the `decision ask` command, which names it in the needs-decision marker's head key"
+    ]
+   }
+  ]
+ },
+ "FILE_OUTSIDE": {
+  "exit": 5,
+  "prs": [
+   {
+    "number": 7,
+    "verdict": "NEEDS_DECISION",
+    "exit": 5,
+    "state": "OPEN",
+    "mergeable": "MERGEABLE",
+    "base": "main",
+    "head": "abcdef0123456789abcdef0123456789abcdef01",
+    "refusals": [
+     {
+      "code": "FILE_OUTSIDE",
+      "rule": "S-085-4",
+      "message": "src/b.py is outside what #12 allows",
+      "fix": "<cli> decision ask 7 --to <maintainer> --zone scope --question 'May this pull request change `src/b.py` too?' --option 'Yes: merge it with these files' --option 'No: take them out of it'",
+      "next": "maintainer"
+     }
+    ],
+    "lines": [
+     "#7 NEEDS_DECISION state=OPEN mergeable=MERGEABLE base=main head=abcdef0123456789abcdef0123456789abcdef01 checks=1 green=1 pending=0 failed=0",
+     "  files: src/b.py is outside what #12 allows"
+    ]
+   }
+  ]
+ },
+ "ALLOWANCE_UNREADABLE": {
+  "exit": 5,
+  "prs": [
+   {
+    "number": 7,
+    "verdict": "NEEDS_DECISION",
+    "exit": 5,
+    "state": "OPEN",
+    "mergeable": "MERGEABLE",
+    "base": "main",
+    "head": "abcdef0123456789abcdef0123456789abcdef01",
+    "refusals": [
+     {
+      "code": "ALLOWANCE_UNREADABLE",
+      "rule": "S-085-8",
+      "message": "#12's allowed files can't be read: `Files:` names no path in backticks",
+      "fix": null,
+      "next": "maintainer"
+     }
+    ],
+    "lines": [
+     "#7 NEEDS_DECISION state=OPEN mergeable=MERGEABLE base=main head=abcdef0123456789abcdef0123456789abcdef01 checks=1 green=1 pending=0 failed=0",
+     "  files: #12's allowed files can't be read: `Files:` names no path in backticks"
+    ]
+   }
+  ]
+ },
+ "ALLOWANCE_CUT_OFF": {
+  "exit": 4,
+  "prs": [
+   {
+    "number": 7,
+    "verdict": "BLOCKED",
+    "exit": 4,
+    "state": "OPEN",
+    "mergeable": "MERGEABLE",
+    "base": "main",
+    "head": "abcdef0123456789abcdef0123456789abcdef01",
+    "refusals": [
+     {
+      "code": "ALLOWANCE_CUT_OFF",
+      "rule": "S-085-8",
+      "message": "the thread of #12 is cut off at 100 comments: its allowed files can't be read, so a person looks",
+      "fix": null,
+      "next": "maintainer"
+     },
+     {
+      "code": "UNREAD_TEXT",
+      "rule": "S-160-13",
+      "message": "#12 has more than 100 comments; only the newest 100 were read",
+      "fix": null,
+      "next": "gate"
+     }
+    ],
+    "lines": [
+     "#7 BLOCKED state=OPEN mergeable=MERGEABLE base=main head=abcdef0123456789abcdef0123456789abcdef01 checks=1 green=1 pending=0 failed=0",
+     "  files: the thread of #12 is cut off at 100 comments: its allowed files can't be read, so a person looks",
+     "  unread: #12 has more than 100 comments; only the newest 100 were read"
+    ]
+   }
+  ]
+ },
+ "ALLOWANCE_EDITED": {
+  "exit": 5,
+  "prs": [
+   {
+    "number": 7,
+    "verdict": "NEEDS_DECISION",
+    "exit": 5,
+    "state": "OPEN",
+    "mergeable": "MERGEABLE",
+    "base": "main",
+    "head": "abcdef0123456789abcdef0123456789abcdef01",
+    "refusals": [
+     {
+      "code": "ALLOWANCE_EDITED",
+      "rule": "D-106",
+      "message": "the allowance on #12 changed after this pull request opened",
+      "fix": null,
+      "next": "maintainer"
+     }
+    ],
+    "lines": [
+     "#7 NEEDS_DECISION state=OPEN mergeable=MERGEABLE base=main head=abcdef0123456789abcdef0123456789abcdef01 checks=1 green=1 pending=0 failed=0",
+     "  files: the allowance on #12 changed after this pull request opened"
+    ]
+   }
+  ]
+ },
+ "VETO_OPEN": {
+  "exit": 4,
+  "prs": [
+   {
+    "number": 7,
+    "verdict": "BLOCKED",
+    "exit": 4,
+    "state": "OPEN",
+    "mergeable": "MERGEABLE",
+    "base": "main",
+    "head": "abcdef0123456789abcdef0123456789abcdef01",
+    "refusals": [
+     {
+      "code": "VETO_OPEN",
+      "rule": "D-48",
+      "message": "vetoed by @romamo at 2026-11-01T12:00:00Z, not handled",
+      "fix": null,
+      "next": "gate"
+     }
+    ],
+    "lines": [
+     "#7 BLOCKED state=OPEN mergeable=MERGEABLE base=main head=abcdef0123456789abcdef0123456789abcdef01 checks=1 green=1 pending=0 failed=0",
+     "  decided: vetoed by @romamo at 2026-11-01T12:00:00Z, not handled"
+    ]
+   }
+  ]
+ },
+ "VETO_CUT_OFF": {
+  "exit": 4,
+  "prs": [
+   {
+    "number": 7,
+    "verdict": "BLOCKED",
+    "exit": 4,
+    "state": "OPEN",
+    "mergeable": "MERGEABLE",
+    "base": "main",
+    "head": "abcdef0123456789abcdef0123456789abcdef01",
+    "refusals": [
+     {
+      "code": "VETO_CUT_OFF",
+      "rule": "S-154-5",
+      "message": "the thread of #7 is cut off at 100 comments: a veto in it can't be ruled out handled or not, so a person looks",
+      "fix": null,
+      "next": "maintainer"
+     },
+     {
+      "code": "UNREAD_TEXT",
+      "rule": "S-160-13",
+      "message": "#7 has more than 100 comments; only the newest 100 were read",
+      "fix": null,
+      "next": "gate"
+     }
+    ],
+    "lines": [
+     "#7 BLOCKED state=OPEN mergeable=MERGEABLE base=main head=abcdef0123456789abcdef0123456789abcdef01 checks=1 green=1 pending=0 failed=0",
+     "  decided: the thread of #7 is cut off at 100 comments: a veto in it can't be ruled out handled or not, so a person looks",
+     "  unread: #7 has more than 100 comments; only the newest 100 were read"
+    ]
+   }
+  ]
+ },
+ "UNREAD_TEXT": {
+  "exit": 4,
+  "prs": [
+   {
+    "number": 7,
+    "verdict": "BLOCKED",
+    "exit": 4,
+    "state": "OPEN",
+    "mergeable": "MERGEABLE",
+    "base": "main",
+    "head": "abcdef0123456789abcdef0123456789abcdef01",
+    "refusals": [
+     {
+      "code": "UNREAD_TEXT",
+      "rule": "S-160-13",
+      "message": "#7: unread: @romamo's comment 31 of 2026-11-01",
+      "fix": null,
+      "next": "gate"
+     }
+    ],
+    "lines": [
+     "#7 BLOCKED state=OPEN mergeable=MERGEABLE base=main head=abcdef0123456789abcdef0123456789abcdef01 checks=1 green=1 pending=0 failed=0",
+     "  unread: #7: unread: @romamo's comment 31 of 2026-11-01"
+    ]
+   }
+  ]
+ },
+ "LEGACY_TEXT": {
+  "exit": 4,
+  "prs": [
+   {
+    "number": 7,
+    "verdict": "BLOCKED",
+    "exit": 4,
+    "state": "OPEN",
+    "mergeable": "MERGEABLE",
+    "base": "main",
+    "head": "abcdef0123456789abcdef0123456789abcdef01",
+    "refusals": [
+     {
+      "code": "LEGACY_TEXT",
+      "rule": "S-160-34",
+      "message": "#7: legacy: @shipmill-demo[bot]'s comment 30 of 2026-11-01",
+      "fix": null,
+      "next": "gate"
+     }
+    ],
+    "lines": [
+     "#7 BLOCKED state=OPEN mergeable=MERGEABLE base=main head=abcdef0123456789abcdef0123456789abcdef01 checks=1 green=1 pending=0 failed=0",
+     "  unread: #7: legacy: @shipmill-demo[bot]'s comment 30 of 2026-11-01"
+    ]
+   }
+  ]
+ },
+ "UNREVIEWED_HEAD": {
+  "exit": 9,
+  "prs": [
+   {
+    "number": 7,
+    "verdict": "UNREVIEWED",
+    "exit": 9,
+    "state": "OPEN",
+    "mergeable": "MERGEABLE",
+    "base": "main",
+    "head": "abcdef0123456789abcdef0123456789abcdef01",
+    "refusals": [
+     {
+      "code": "UNREVIEWED_HEAD",
+      "rule": "D-132",
+      "message": "no review of abcdef0 on record; review it, then record it with shipmill review record",
+      "fix": null,
+      "next": "gate"
+     }
+    ],
+    "lines": [
+     "#7 UNREVIEWED state=OPEN mergeable=MERGEABLE base=main head=abcdef0123456789abcdef0123456789abcdef01 checks=1 green=1 pending=0 failed=0",
+     "  unreviewed: no review of abcdef0 on record; review it, then record it with shipmill review record"
+    ]
+   }
+  ]
+ },
+ "REVIEW_REFUSES": {
+  "exit": 9,
+  "prs": [
+   {
+    "number": 7,
+    "verdict": "UNREVIEWED",
+    "exit": 9,
+    "state": "OPEN",
+    "mergeable": "MERGEABLE",
+    "base": "main",
+    "head": "abcdef0123456789abcdef0123456789abcdef01",
+    "refusals": [
+     {
+      "code": "REVIEW_REFUSES",
+      "rule": "S-075-7",
+      "message": "the newest review of abcdef0 on record refuses it on 2 confirmed finding(s); fix them, review it again, then record it with shipmill review record",
+      "fix": null,
+      "next": "gate"
+     }
+    ],
+    "lines": [
+     "#7 UNREVIEWED state=OPEN mergeable=MERGEABLE base=main head=abcdef0123456789abcdef0123456789abcdef01 checks=1 green=1 pending=0 failed=0",
+     "  unreviewed: the newest review of abcdef0 on record refuses it on 2 confirmed finding(s); fix them, review it again, then record it with shipmill review record"
+    ]
+   }
+  ]
+ },
+ "REVIEW_UNCONFIRMED": {
+  "exit": 9,
+  "prs": [
+   {
+    "number": 7,
+    "verdict": "UNREVIEWED",
+    "exit": 9,
+    "state": "OPEN",
+    "mergeable": "MERGEABLE",
+    "base": "main",
+    "head": "abcdef0123456789abcdef0123456789abcdef01",
+    "refusals": [
+     {
+      "code": "REVIEW_UNCONFIRMED",
+      "rule": "S-075-7",
+      "message": "the newest review of abcdef0 on record refuses it on findings no second reviewer checked; verify them (reviewer-brief.md, Verify a refusal), then record it again",
+      "fix": null,
+      "next": "gate"
+     }
+    ],
+    "lines": [
+     "#7 UNREVIEWED state=OPEN mergeable=MERGEABLE base=main head=abcdef0123456789abcdef0123456789abcdef01 checks=1 green=1 pending=0 failed=0",
+     "  unreviewed: the newest review of abcdef0 on record refuses it on findings no second reviewer checked; verify them (reviewer-brief.md, Verify a refusal), then record it again"
+    ]
+   }
+  ]
+ },
+ "REVIEW_NO_WRITER": {
+  "exit": 9,
+  "prs": [
+   {
+    "number": 7,
+    "verdict": "UNREVIEWED",
+    "exit": 9,
+    "state": "OPEN",
+    "mergeable": "MERGEABLE",
+    "base": "main",
+    "head": "abcdef0123456789abcdef0123456789abcdef01",
+    "refusals": [
+     {
+      "code": "REVIEW_NO_WRITER",
+      "rule": "S-118-11",
+      "message": "the review of abcdef0 on record names no writer; review it again, then record it with shipmill review record",
+      "fix": null,
+      "next": "gate"
+     }
+    ],
+    "lines": [
+     "#7 UNREVIEWED state=OPEN mergeable=MERGEABLE base=main head=abcdef0123456789abcdef0123456789abcdef01 checks=1 green=1 pending=0 failed=0",
+     "  unreviewed: the review of abcdef0 on record names no writer; review it again, then record it with shipmill review record"
+    ]
+   }
+  ]
+ },
+ "COMMITS_UNREAD": {
+  "exit": 9,
+  "prs": [
+   {
+    "number": 7,
+    "verdict": "UNREVIEWED",
+    "exit": 9,
+    "state": "OPEN",
+    "mergeable": "MERGEABLE",
+    "base": "main",
+    "head": "abcdef0123456789abcdef0123456789abcdef01",
+    "refusals": [
+     {
+      "code": "COMMITS_UNREAD",
+      "rule": "S-118-13",
+      "message": "#7 has 250 commits or more, more than the gate reads, so no record shows its review is another session's; a person's approval of abcdef0 lands it",
+      "fix": null,
+      "next": "maintainer"
+     }
+    ],
+    "lines": [
+     "#7 UNREVIEWED state=OPEN mergeable=MERGEABLE base=main head=abcdef0123456789abcdef0123456789abcdef01 checks=1 green=1 pending=0 failed=0",
+     "  unreviewed: #7 has 250 commits or more, more than the gate reads, so no record shows its review is another session's; a person's approval of abcdef0 lands it"
+    ]
+   }
+  ]
+ },
+ "REVIEWER_PUSHED": {
+  "exit": 9,
+  "prs": [
+   {
+    "number": 7,
+    "verdict": "UNREVIEWED",
+    "exit": 9,
+    "state": "OPEN",
+    "mergeable": "MERGEABLE",
+    "base": "main",
+    "head": "abcdef0123456789abcdef0123456789abcdef01",
+    "refusals": [
+     {
+      "code": "REVIEWER_PUSHED",
+      "rule": "S-118-9",
+      "message": "the review of abcdef0 on record is by session reviewer-2, which pushed commit abc2234 to it; review it in another session, then record it with shipmill review record",
+      "fix": null,
+      "next": "gate"
+     }
+    ],
+    "lines": [
+     "#7 UNREVIEWED state=OPEN mergeable=MERGEABLE base=main head=abcdef0123456789abcdef0123456789abcdef01 checks=1 green=1 pending=0 failed=0",
+     "  unreviewed: the review of abcdef0 on record is by session reviewer-2, which pushed commit abc2234 to it; review it in another session, then record it with shipmill review record"
+    ]
+   }
+  ]
+ },
+ "COMMIT_WITHOUT_SESSION": {
+  "exit": 9,
+  "prs": [
+   {
+    "number": 7,
+    "verdict": "UNREVIEWED",
+    "exit": 9,
+    "state": "OPEN",
+    "mergeable": "MERGEABLE",
+    "base": "main",
+    "head": "abcdef0123456789abcdef0123456789abcdef01",
+    "refusals": [
+     {
+      "code": "COMMIT_WITHOUT_SESSION",
+      "rule": "S-118-12",
+      "message": "commit abc2234 names no session, so no record shows its review is another session's; a person's approval of abcdef0 lands it",
+      "fix": null,
+      "next": "maintainer"
+     }
+    ],
+    "lines": [
+     "#7 UNREVIEWED state=OPEN mergeable=MERGEABLE base=main head=abcdef0123456789abcdef0123456789abcdef01 checks=1 green=1 pending=0 failed=0",
+     "  unreviewed: commit abc2234 names no session, so no record shows its review is another session's; a person's approval of abcdef0 lands it"
+    ]
+   }
+  ]
+ },
+ "BEHIND_BASE": {
+  "exit": 4,
+  "prs": [
+   {
+    "number": 7,
+    "verdict": "BLOCKED",
+    "exit": 4,
+    "state": "OPEN",
+    "mergeable": "MERGEABLE",
+    "base": "main",
+    "head": "abcdef0123456789abcdef0123456789abcdef01",
+    "refusals": [
+     {
+      "code": "BEHIND_BASE",
+      "rule": "D-119",
+      "message": "the head lacks origin/main at ba5e012",
+      "fix": "<cli> gh pr update-branch 7",
+      "next": "gate"
+     }
+    ],
+    "lines": [
+     "#7 BLOCKED state=OPEN mergeable=MERGEABLE base=main head=abcdef0123456789abcdef0123456789abcdef01 checks=1 green=1 pending=0 failed=0",
+     "  behind: the head lacks origin/main at ba5e012"
+    ]
+   }
+  ]
+ },
+ "REVERT_HELD": {
+  "exit": 4,
+  "prs": [
+   {
+    "number": 7,
+    "verdict": "BLOCKED",
+    "exit": 4,
+    "state": "OPEN",
+    "mergeable": "MERGEABLE",
+    "base": "main",
+    "head": "abcdef0123456789abcdef0123456789abcdef01",
+    "refusals": [
+     {
+      "code": "REVERT_HELD",
+      "rule": "S-079-12",
+      "message": "[autonomy] revert is propose; a person merges it",
+      "fix": null,
+      "next": "maintainer"
+     }
+    ],
+    "lines": [
+     "#7 BLOCKED state=OPEN mergeable=MERGEABLE base=main head=abcdef0123456789abcdef0123456789abcdef01 checks=1 green=1 pending=0 failed=0",
+     "  base: repairs: test failed on main@ba5e012",
+     "  revert: [autonomy] revert is propose; a person merges it"
+    ]
+   }
+  ]
+ },
+ "INCIDENT_HOLDS": {
+  "exit": 4,
+  "prs": [
+   {
+    "number": 7,
+    "verdict": "BLOCKED",
+    "exit": 4,
+    "state": "OPEN",
+    "mergeable": "MERGEABLE",
+    "base": "main",
+    "head": "abcdef0123456789abcdef0123456789abcdef01",
+    "refusals": [
+     {
+      "code": "INCIDENT_HOLDS",
+      "rule": "S-154-5",
+      "message": "#42 is open on production's latest deploy, v1.2.0: only a revert or a hotfix lands",
+      "fix": null,
+      "next": "gate"
+     }
+    ],
+    "lines": [
+     "#7 BLOCKED state=OPEN mergeable=MERGEABLE base=main head=abcdef0123456789abcdef0123456789abcdef01 checks=1 green=1 pending=0 failed=0",
+     "  incident: #42 is open on production's latest deploy, v1.2.0: only a revert or a hotfix lands"
+    ]
+   }
+  ]
+ },
+ "WINDOW_CLOSED": {
+  "exit": 10,
+  "prs": [
+   {
+    "number": 7,
+    "verdict": "QUEUED",
+    "exit": 10,
+    "state": "OPEN",
+    "mergeable": "MERGEABLE",
+    "base": "main",
+    "head": "abcdef0123456789abcdef0123456789abcdef01",
+    "refusals": [
+     {
+      "code": "WINDOW_CLOSED",
+      "rule": "S-056-4",
+      "message": "held by the land window (rollout:high); opens 2026-11-16 10:00 Asia/Nicosia",
+      "fix": null,
+      "next": "gate"
+     }
+    ],
+    "lines": [
+     "#7 QUEUED state=OPEN mergeable=MERGEABLE base=main head=abcdef0123456789abcdef0123456789abcdef01 checks=1 green=1 pending=0 failed=0",
+     "  queued: held by the land window (rollout:high); opens 2026-11-16 10:00 Asia/Nicosia"
+    ]
+   }
+  ]
+ },
+ "WINDOW_SPACING": {
+  "exit": 10,
+  "prs": [
+   {
+    "number": 7,
+    "verdict": "QUEUED",
+    "exit": 10,
+    "state": "OPEN",
+    "mergeable": "MERGEABLE",
+    "base": "main",
+    "head": "abcdef0123456789abcdef0123456789abcdef01",
+    "refusals": [
+     {
+      "code": "WINDOW_SPACING",
+      "rule": "S-056-5",
+      "message": "spacing: the next held merge after 11:30 Asia/Nicosia",
+      "fix": null,
+      "next": "gate"
+     }
+    ],
+    "lines": [
+     "#7 QUEUED state=OPEN mergeable=MERGEABLE base=main head=abcdef0123456789abcdef0123456789abcdef01 checks=1 green=1 pending=0 failed=0",
+     "  queued: spacing: the next held merge after 11:30 Asia/Nicosia"
+    ]
+   }
+  ]
+ },
+ "FORK_FIRST": {
+  "exit": 10,
+  "prs": [
+   {
+    "number": 7,
+    "verdict": "QUEUED",
+    "exit": 10,
+    "state": "OPEN",
+    "mergeable": "MERGEABLE",
+    "base": "main",
+    "head": "abcdef0123456789abcdef0123456789abcdef01",
+    "refusals": [
+     {
+      "code": "FORK_FIRST",
+      "rule": "D-219",
+      "message": "fork #5 lands first: its approved run at f0f0f0f holds every other landing and branch update (D-218)",
+      "fix": null,
+      "next": "gate"
+     }
+    ],
+    "lines": [
+     "#7 QUEUED state=OPEN mergeable=MERGEABLE base=main head=abcdef0123456789abcdef0123456789abcdef01 checks=1 green=1 pending=0 failed=0",
+     "  queued: fork #5 lands first: its approved run at f0f0f0f holds every other landing and branch update (D-218)"
+    ]
+   }
+  ]
+ },
+ "DRAFT_OWN": {
+  "exit": 8,
+  "prs": [
+   {
+    "number": 7,
+    "verdict": "DRAFT",
+    "exit": 8,
+    "state": "OPEN",
+    "mergeable": "MERGEABLE",
+    "base": "main",
+    "head": "abcdef0123456789abcdef0123456789abcdef01",
+    "refusals": [
+     {
+      "code": "DRAFT_OWN",
+      "rule": "D-67",
+      "message": "the App's own, no session owns it: once nothing it waits on is open, mark it ready (gh pr ready 7, through shipmill gh) and run the gate again (D-67)",
+      "fix": "<cli> gh pr ready 7",
+      "next": "gate"
+     }
+    ],
+    "lines": [
+     "#7 DRAFT state=OPEN mergeable=MERGEABLE base=main head=abcdef0123456789abcdef0123456789abcdef01 checks=1 green=1 pending=0 failed=0",
+     "  draft: the App's own, no session owns it: once nothing it waits on is open, mark it ready (gh pr ready 7, through shipmill gh) and run the gate again (D-67)"
+    ]
+   }
+  ]
+ },
+ "DRAFT_PERSON": {
+  "exit": 8,
+  "prs": [
+   {
+    "number": 7,
+    "verdict": "DRAFT",
+    "exit": 8,
+    "state": "OPEN",
+    "mergeable": "MERGEABLE",
+    "base": "main",
+    "head": "abcdef0123456789abcdef0123456789abcdef01",
+    "refusals": [
+     {
+      "code": "DRAFT_PERSON",
+      "rule": "D-67",
+      "message": "left to its author until marked ready (D-67)",
+      "fix": null,
+      "next": "maintainer"
+     }
+    ],
+    "lines": [
+     "#7 DRAFT state=OPEN mergeable=MERGEABLE base=main head=abcdef0123456789abcdef0123456789abcdef01 checks=1 green=1 pending=0 failed=0",
+     "  draft: left to its author until marked ready (D-67)"
+    ]
+   }
+  ]
+ },
+ "READY": {
+  "exit": 0,
+  "prs": [
+   {
+    "number": 7,
+    "verdict": "READY",
+    "exit": 0,
+    "state": "OPEN",
+    "mergeable": "MERGEABLE",
+    "base": "main",
+    "head": "abcdef0123456789abcdef0123456789abcdef01",
+    "refusals": [],
+    "lines": [
+     "#7 READY state=OPEN mergeable=MERGEABLE base=main head=abcdef0123456789abcdef0123456789abcdef01 checks=1 green=1 pending=0 failed=0"
+    ]
+   }
+  ]
+ }
+}

@@ -1,11 +1,9 @@
 """How the merge gate runs gh and `uvx shipmill`, and the read of the issues a judgment names. A run of
-the gate may hand in its own runner and pause (`EXECUTE`, `PAUSE`); a gh that fails exits 1 with
-its message, as the gate always has"""
+the gate may hand in its own runner and pause (`EXECUTE`, `PAUSE`); a gh that fails stops the gate"""
 
 import contextvars
 import json
 import subprocess
-import sys
 import time
 from collections.abc import Callable
 from typing import Any
@@ -41,10 +39,10 @@ def tool_run(cmd: list[str]) -> subprocess.CompletedProcess[str]:
 
 
 def gh(cmd: list[str], number: int, env: dict[str, str] | None = None) -> str:
-    """gh's output; a failure exits 1 with the message, as the gate always has"""
+    """gh's output; a failure stops the gate"""
     proc = gh_run(cmd, env)
     if proc.returncode != 0:
-        sys.exit(f"pr_gate: gh failed for #{number}: {proc.stderr.strip()}")
+        raise GateError(f"gh failed for #{number}: {proc.stderr.strip()}")
     return proc.stdout
 
 
@@ -91,7 +89,7 @@ def issues_of(
     """The repo's owner/name and, for each number, its issue or pull request ({__typename} and, for
     an issue, the wanted fields, for a pull request the on_pull ones), or None for a number the repo
     lacks: one GraphQL read. A NOT_FOUND error for one of the numbers is an answer; any other
-    failure exits 1, as gh's always has"""
+    failure stops the gate"""
     found, nodes = repository_of(numbers, number, repo, wanted, on_pull=on_pull)
     return found["nameWithOwner"], nodes
 
@@ -116,9 +114,9 @@ def repository_of(
         for e in errors
     )
     if not isinstance(found, dict) or not isinstance(found.get("nameWithOwner"), str) or not missing:
-        sys.exit(f"pr_gate: gh failed for #{number}: {proc.stderr.strip() or proc.stdout.strip()}")
+        raise GateError(f"gh failed for #{number}: {proc.stderr.strip() or proc.stdout.strip()}")
     if proc.returncode != 0 and not errors:
-        sys.exit(f"pr_gate: gh failed for #{number}: {proc.stderr.strip()}")
+        raise GateError(f"gh failed for #{number}: {proc.stderr.strip()}")
     nodes = {n: found.get(alias) for alias, n in aliases.items()}
     for n, node in nodes.items():
         read_thread(n, node)  # S-159-1: an issue the judgment read
