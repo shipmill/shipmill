@@ -22,6 +22,7 @@ from shipmill.policy.triage_settings import TriageSettings
 from shipmill.store import checkout as checkout_store
 from shipmill.store.gates import app_login
 
+from .conftest import at_origin_head
 from .test_s158_item_cache import Forge
 from .test_s158_items_show import ISSUE, run
 from .test_s158_items_show import checkout as checkout  # noqa: F401  (a fixture)
@@ -100,7 +101,7 @@ def written(top: Path, text: str) -> Path:
     path = top / ".github" / "shipmill.toml"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
-    return top
+    return at_origin_head(top)
 
 
 def test_s169_16_items_show_runs_from_commands_with_the_graph_beside_ok_and_command(
@@ -137,7 +138,7 @@ def test_s169_16_the_old_command_is_gone_from_the_old_parser() -> None:
 
 def test_the_settings_are_read_strictly_and_a_retired_key_is_refused(tmp_path: Path) -> None:
     """Spec 169 section 4: `policy.load` alone; a checkout with no config has the defaults"""
-    assert ReadSettings.read(tmp_path) == ReadSettings()
+    assert ReadSettings.read(at_origin_head(tmp_path)) == ReadSettings()
     found = ReadSettings.read(written(tmp_path, CONFIG))
     assert (found.limits, found.triage.parked_days, found.retry_hours) == (Limits(2, 5), 3, 6)
     with pytest.raises(Invalid, match="unknown keys"):

@@ -26,6 +26,7 @@ from shipmill.start import Clause
 
 from . import item_commands, source_tree, threads
 from . import test_s158_triage_context as context
+from .conftest import at_origin_head
 from .test_s158_item_cache import REPO, T0, Clock, Forge, issue, pull, ref
 from .test_s158_items_show import BLOCKER, DAY, ISSUE, NOW, PULL, S149_3, Rules
 from .test_s158_items_show import cache as cache  # noqa: F401  (a fixture)
@@ -518,6 +519,7 @@ def test_s161_23_the_land_levels_hold_read_is_live(checkout: Path, cache: Cache)
     (checkout / ".github" / "shipmill.toml").write_text(
         'name = "demo"\nmode = "off"\n\n[agents]\nprompt = "/t"\n\n[autonomy]\nland = "act"\n', encoding="utf-8"
     )
+    at_origin_head(checkout)
     cmd = ["gh", "issue", "list", "-R", REPO, "--label", "shipmill-hold", "--state", "open", "--json", "number"]
     cache.keep_answer(json.dumps({"command": cmd}), json.dumps({"stdout": "[]", "stderr": ""}), NOW)
     asked: list[list[str]] = []

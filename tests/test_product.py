@@ -548,7 +548,7 @@ def test_s034_1_check_ref_exits_1_when_the_direction_is_absent_at_the_ref(
     assert capsys.readouterr().out == "docs/product.md:1: no docs/product.md at main\n"
 
 
-@pytest.mark.parametrize("ref", ["origin/main", "nope", "main:docs", "-q", "", "HEAD~5"])
+@pytest.mark.parametrize("ref", ["origin/gone", "nope", "main:docs", "-q", "", "HEAD~5"])
 def test_s034_1_check_ref_exits_2_for_a_ref_git_cant_resolve(tmp_path: Path, ref: str) -> None:
     root = committed(write(tmp_path, WELL_FORMED), str(DIRECTION))
     with pytest.raises(ReleaseError, match="can't resolve|a git ref names a commit"):
@@ -560,8 +560,8 @@ def test_s034_1_check_ref_exits_2_through_the_cli(tmp_path: Path) -> None:
     a direction absent at a known one"""
     root = committed(tmp_path)
     argv = ["--repo", str(root), "product", "check", "--ref"]
-    unknown = cli_run(*argv, "origin/main")
-    assert unknown.returncode == 2 and "can't resolve origin/main" in unknown.stderr
+    unknown = cli_run(*argv, "origin/gone")
+    assert unknown.returncode == 2 and "can't resolve origin/gone" in unknown.stderr
     absent = cli_run(*argv, "main")
     assert absent.returncode == 1 and absent.stdout == "docs/product.md:1: no docs/product.md at main\n"
 

@@ -37,7 +37,7 @@ from shipmill.views import View
 
 from . import watch_out
 from . import writes as wt
-from .conftest import guarded_home
+from .conftest import at_origin_head, guarded_home
 from .in_process import gh_answering, triage_run
 from .test_app import APP_ID, GRANTED, REPO, FakeSigner
 from .test_app_gh import WITH_APP, checkout
@@ -526,7 +526,7 @@ def product(tmp_path: Path, scripts: ModuleType) -> Product:
     for repo, config in ((HOME, COORDINATOR), (A, COMPONENT), (B, COMPONENT)):
         folder = tmp_path / repo.replace("/", "-")
         folder.mkdir()
-        checkouts[repo] = checkout(folder, config, origin=f"https://github.com/{repo}.git")
+        checkouts[repo] = at_origin_head(checkout(folder, config, origin=f"https://github.com/{repo}.git"))
     # the App on the home repo and both components, a session's permissions on each
     api = ProductApi(granted={A: dict(GRANTED), B: dict(GRANTED)}, now=dt.datetime.now(dt.UTC))
     return Product(Forge(tmp_path, ch), api, home, fakes, checkouts)

@@ -21,7 +21,7 @@ from shipmill.requires import Requires
 from shipmill.version import Version
 
 from . import watch_out
-from .conftest import POLICY, Repo
+from .conftest import POLICY, Repo, at_origin_head
 
 SKILLS = Path(__file__).resolve().parents[1] / "skills"
 WATCH = SKILLS / "github-ship-watch" / "scripts" / "watch_state.py"
@@ -149,6 +149,7 @@ def test_s031_6_watch_state_and_setup_state_exit_2_on_an_unmet_requires(
     write_config(tmp_path, with_requires(NEWER, TOO_NEW))
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     subprocess.run(["git", "-C", str(tmp_path), "remote", "add", "origin", "https://github.com/o/r.git"], check=True)
+    at_origin_head(tmp_path)
     done = run_script(script, "o/r", "--repo-dir", str(tmp_path))
     said = watch_out.watched(done).stderr.removeprefix("error: ") if script == WATCH else done.stderr
     assert done.returncode == 2

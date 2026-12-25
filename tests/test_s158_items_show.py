@@ -22,6 +22,7 @@ from shipmill.ops import item_answer
 from shipmill.store.gate_records import gate_record, walk_reading
 
 from . import item_commands
+from .conftest import at_origin_head
 from .test_s158_item_cache import GIT_ENV, LOCAL, REPO, T0, Clock, Forge, iso, pull, ref
 
 SRC = Path(item_answer.__file__).parents[1]
@@ -237,7 +238,7 @@ def checkout(tmp_path: Path) -> Path:
     subprocess.run(["git", "init", "-q", str(clone)], check=True)
     subprocess.run(["git", "-C", str(clone), "commit", "-q", "--allow-empty", "-m", "x"], check=True, env=GIT_ENV)
     subprocess.run(["git", "-C", str(clone), "remote", "add", "origin", f"https://github.com/{REPO}.git"], check=True)
-    return clone
+    return at_origin_head(clone)
 
 
 def run(checkout: Path, forge: Forge, *words: str) -> int:
@@ -413,6 +414,7 @@ def test_s158_11_the_host_and_app_logins_are_kept_answers(
     (checkout / ".github" / "shipmill.toml").write_text(
         f'name = "demo"\nmode = "off"\n\n[agents]\nprompt = "/t"\napp_id = {APP_ID}\n', encoding="utf-8"
     )
+    at_origin_head(checkout)
     home = tmp_path / "home"
     key = default_key(APP_ID, home)
     key.parent.mkdir(parents=True)

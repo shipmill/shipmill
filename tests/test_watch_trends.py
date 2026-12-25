@@ -22,6 +22,7 @@ from shipmill.domain.measures.drift import Drift, Series, SlowPull, Tier, Workfl
 from shipmill.policy.trends import TrendsConfig
 
 from . import watch_out
+from .conftest import at_origin_head
 from .test_watch_gate_idle import Host
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -91,6 +92,7 @@ def trends_host(tmp_path: Path, config: str = TRENDS, mode: str = "drift") -> Ho
     (fakes / "gh-full").chmod(0o700)
     (fakes / "gh").write_text(TRENDS_GH.replace("{python}", sys.executable), encoding="utf-8")
     (host.work / ".github" / "shipmill.toml").write_text(config, encoding="utf-8")
+    at_origin_head(host.work)
     host.env |= {"FAKE_LOG": str(host.tmp / "gh.log"), "FAKE_GH": str(fakes / "gh-full"), "FAKE_TRENDS": mode}
     return host
 
@@ -137,6 +139,7 @@ def configured(tmp_path: Path, text: str = TRENDS) -> Path:
     """A checkout whose config is text"""
     (tmp_path / ".github").mkdir()
     (tmp_path / ".github" / "shipmill.toml").write_text(text, encoding="utf-8")
+    at_origin_head(tmp_path)
     return tmp_path
 
 

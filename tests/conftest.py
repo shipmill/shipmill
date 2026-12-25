@@ -510,10 +510,36 @@ DEMO_ORIGIN = "https://github.com/romamo/demo.git"
 def _inited(tree: Path, origin: str) -> None:
     subprocess.run(["git", "init", "-q", "-b", "main", str(tree)], check=True)
     Git(tree).run("remote", "add", "origin", origin)
+    at_origin_head(tree)
+
+
+def at_origin_head(root: Path) -> Path:
+    """root, its origin/HEAD at a commit with the working tree's config, or with none when it has none:
+    what a command reads of the default branch (#3536). The other files origin/main has stay. A bare folder
+    becomes a checkout; HEAD and the index of one that is stay as they are"""
+    if not (root / ".git").exists():
+        inited_checkout(root)
+    main, path = "refs/remotes/origin/main", root / CONFIG_PATH
+    name = CONFIG_PATH.as_posix().encode()
+    changed = b"D %s\n" % name
+    if path.is_file():
+        data = path.read_bytes()
+        changed = b"M 100644 inline %s\ndata %d\n%s\n" % (name, len(data), data)
+    parent, when = "", "1700000000"
+    if Git(root).ok("rev-parse", "--verify", "--quiet", main):  # its date too, so a walk by date goes on past it
+        parent, when = f"from {main}^0\n", Git(root).run("log", "-1", "--format=%ct", main).strip()
+    head = f"commit {main}\ncommitter Amy <amy@example.com> {when} +0000\ndata 6\nconfig\n{parent}"
+    fed = head.encode() + changed
+    subprocess.run(["git", "-C", str(root), "fast-import", "--quiet", "--force"], input=fed, check=True)
+    Git(root).run("symbolic-ref", "refs/remotes/origin/HEAD", main)
+    named = Git(root).run("remote", "get-url", "origin").strip() if Git(root).ok("remote", "get-url", "origin") else ""
+    if named and Path(named).is_dir():  # an origin on this disk has it too, so a fetch keeps it
+        Git(root).run("push", "-q", "--force", "origin", f"{main}:refs/heads/main")
+    return root
 
 
 def inited_checkout(root: Path, origin: str = DEMO_ORIGIN) -> Git:
-    """A new checkout at root, with no commit, whose origin is origin: a copy of the session's
+    """A new checkout at root, with no commit of its own, whose origin is origin: a copy of the session's
     one per origin instead of a `git init` and `remote add` per call (#3137)"""
     TEMPLATES.copy(root, ("inited_checkout", origin), lambda tree: _inited(tree, origin))
     return Git(root)

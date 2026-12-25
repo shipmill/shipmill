@@ -17,6 +17,7 @@ from shipmill.model import AS_IS, GateRecord
 from shipmill.ops import item_answer
 
 from . import item_commands
+from .conftest import at_origin_head
 from .test_s158_item_cache import LOCAL, REPO, Clock, Forge, issue, pull, ref
 from .test_s158_items_show import BLOCKER, ISSUE, NOW, PULL, S149_3
 from .test_s158_items_show import cache as cache  # noqa: F401  (a fixture)
@@ -104,6 +105,7 @@ def test_s161_32_the_rules_kept_answers_and_hold_are_served_as_they_are(checkout
     (checkout / ".github" / "shipmill.toml").write_text(
         'name = "demo"\nmode = "off"\n\n[agents]\nprompt = "/t"\n\n[autonomy]\nland = "act"\n', encoding="utf-8"
     )
+    at_origin_head(checkout)
     cache.listing(REPO, AS_IS)  # an empty open set, kept
     old = NOW - MONTH
     stored = item_cache.StoredReads(cache, AS_IS, run=lambda q, v: pytest.fail("no read"))
@@ -125,6 +127,7 @@ def test_s161_34_the_rules_hold_and_the_answer_share_one_list_read(checkout: Pat
     (checkout / ".github" / "shipmill.toml").write_text(
         'name = "demo"\nmode = "off"\n\n[agents]\nprompt = "/t"\n\n[autonomy]\nland = "act"\n', encoding="utf-8"
     )
+    at_origin_head(checkout)
     forge.put(issue(77, labels=HOLD))
 
     def execute(cmd: list[str]) -> subprocess.CompletedProcess[str]:
@@ -279,6 +282,7 @@ def test_3172_an_empty_cache_with_agents_set_answers_n(
     (checkout / ".github" / "shipmill.toml").write_text(
         'name = "demo"\nmode = "off"\n\n[agents]\nprompt = "/t"\n\n[autonomy]\nland = "act"\n', encoding="utf-8"
     )
+    at_origin_head(checkout)
     forge.put(issue(ISSUE))
     logins: list[str | None] = []
 

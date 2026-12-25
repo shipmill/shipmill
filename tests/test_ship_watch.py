@@ -26,6 +26,7 @@ from shipmill.script_commands import child
 
 from . import chains_out, configs, questions, releases, watch_out
 from . import threads as thread_texts
+from .conftest import at_origin_head
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
 WATCH_SOURCE = Path(__file__).resolve().parents[1] / "src" / "shipmill" / "forge" / "watch_reads.py"  # its gh calls
@@ -100,6 +101,7 @@ class Spawned:
 def plan_checkout(tmp_path: Path, mode: str = "release") -> Path:
     (tmp_path / ".github").mkdir()
     (tmp_path / ".github" / "shipmill.toml").write_text(watch_out.whole(f'mode = "{mode}"\n'))
+    at_origin_head(tmp_path)
     return tmp_path
 
 
@@ -281,9 +283,10 @@ def test_a_malformed_pypi_project_stops_the_watch(ws: ModuleType, project: objec
 
 
 def test_bot_detection(ws: ModuleType, tmp_path: Path) -> None:
-    assert ws.bot_workflow(tmp_path) is None
+    assert ws.bot_workflow(at_origin_head(tmp_path)) is None
     (tmp_path / ".github" / "workflows").mkdir(parents=True)
     (tmp_path / ".github" / "shipmill.toml").write_text(watch_out.whole('mode = "release"\n'))
+    at_origin_head(tmp_path)
     with pytest.raises(ws.Refused):
         ws.bot_workflow(tmp_path)
     (tmp_path / ".github" / "workflows" / "release-bot.yml").write_text("name: Release bot\n")
@@ -302,6 +305,7 @@ def test_852_a_missing_release_workflow_still_stops_a_watch_with_releases_on(
 ) -> None:
     (tmp_path / ".github").mkdir()
     (tmp_path / ".github" / "shipmill.toml").write_text(watch_out.whole(AGENTS_ONLY.replace('"off"', f'"{mode}"', 1)))
+    at_origin_head(tmp_path)
     with pytest.raises(ws.Refused):
         ws.bot_workflow(tmp_path)
 
@@ -310,6 +314,7 @@ def test_852_releases_off_without_a_release_workflow_has_no_bot(ws: ModuleType, 
     """An agents-only repo (mode = "off", no release workflow) runs the gate's agent tiers"""
     (tmp_path / ".github").mkdir()
     (tmp_path / ".github" / "shipmill.toml").write_text(AGENTS_ONLY)
+    at_origin_head(tmp_path)
     assert ws.bot_workflow(tmp_path) is None
     # a release workflow that exists is read as before, whatever the mode
     (tmp_path / ".github" / "workflows").mkdir()

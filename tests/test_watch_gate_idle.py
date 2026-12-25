@@ -105,6 +105,7 @@ class Host:
         self.git("add", ".github/shipmill.toml")
         self.git("commit", "-q", "-m", "start")
         self.git("push", "-q", "origin", "main")
+        self.git("remote", "set-head", "origin", "main")
 
     def git(self, *cmd: str, cwd: Path | None = None) -> None:
         base = ["git", "-c", "user.name=t", "-c", "user.email=t@t"]

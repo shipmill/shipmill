@@ -31,7 +31,7 @@ from shipmill.present import json_of
 
 from . import item_commands, source_tree
 from . import test_pr_gate as pg
-from .conftest import Repo
+from .conftest import Repo, at_origin_head
 from .test_app import REPO as APP_REPO
 from .test_land_window import FakeGraphql
 from .test_land_window import pr as merged_pull
@@ -728,7 +728,7 @@ def clone(tmp_path: Path) -> Path:
     subprocess.run(["git", "-C", str(found), "commit", "-q", "--allow-empty", "-m", "x"], check=True, env=GIT_ENV)
     origin = "https://github.com/acme/widget.git"
     subprocess.run(["git", "-C", str(found), "remote", "add", "origin", origin], check=True)
-    return found
+    return at_origin_head(found)
 
 
 @pytest.mark.parametrize("fresh", [False, True])

@@ -18,7 +18,7 @@ from shipmill.commands import usage as usage_command
 from shipmill.config import Table
 from shipmill.errors import ReleaseError
 
-from .conftest import POLICY, inited_checkout
+from .conftest import POLICY, at_origin_head, inited_checkout
 from .moved_commands import Ran, answer, command, refused_by, text
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -55,6 +55,7 @@ def checkout(tmp_path: Path, agents: str | None) -> Path:
         (root / ".github" / "shipmill.toml").write_text(
             f'{POLICY}\n[agents]\nprompt = "/t"\nmode = "headless"\n{agents}', encoding="utf-8"
         )
+        at_origin_head(root)
     return root
 
 

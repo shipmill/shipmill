@@ -21,6 +21,7 @@ from shipmill.scripts import failed_tests
 from shipmill.scripts import gh_call as gc_module
 from shipmill.state import intake, setup, triage
 
+from .conftest import at_origin_head
 from .in_process import script_run
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -229,7 +230,7 @@ def metrics(args: list[str]) -> int:
 def test_2117_each_script_family_runs_a_502_read_once_more(tmp_path: Path, family: str) -> None:
     gh = fake_gh(tmp_path / "bin")
     log = tmp_path / "log"
-    checkout = origin_repo(tmp_path / "checkout")
+    checkout = at_origin_head(origin_repo(tmp_path / "checkout"))
     env = {**os.environ, "FAKE_GH_LOG": str(log)}
 
     def execute(cmd: list[str]) -> subprocess.CompletedProcess[str]:

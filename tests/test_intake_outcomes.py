@@ -14,7 +14,7 @@ import pytest
 from shipmill.state import intake as intake_module
 
 from . import releases, threads, verdicts
-from .conftest import inited_checkout
+from .conftest import at_origin_head, inited_checkout
 from .intake_out import intake_run, intake_text
 from .test_intake_state import issue, opportunity, said
 
@@ -120,6 +120,7 @@ class Checkout:
             (self.dir / ".github").mkdir()
             whole = config.replace("[agents]\n", '[agents]\nprompt = "/t"\n')  # what the strict read requires
             (self.dir / ".github" / "shipmill.toml").write_text(f'name = "demo"\nmode = "off"\n{whole}')
+            at_origin_head(self.dir)
         self.bin = root / "bin"
         self.bin.mkdir()
         gh = {"opened": [issue(1), held_request(), issue(3), issue(4)], "opportunities": opportunities()}

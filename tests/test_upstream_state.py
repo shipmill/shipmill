@@ -24,7 +24,7 @@ from shipmill.gate import Action, decide, parse_findings
 from shipmill.model import ItemRef
 
 from . import questions, threads, watch_out
-from .conftest import inited_checkout
+from .conftest import at_origin_head, inited_checkout
 from .moved_commands import Ran, Run, help_of, moved, refusal
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -244,6 +244,7 @@ def checkout(tmp_path: Path, config: str = CONFIG) -> Path:
     inited_checkout(tmp_path)
     (tmp_path / ".github").mkdir()
     (tmp_path / ".github" / "shipmill.toml").write_text(config, encoding="utf-8")
+    at_origin_head(tmp_path)
     return tmp_path
 
 
@@ -350,6 +351,22 @@ def test_s038_18_comments_are_paged_back_to_the_question(tmp_path: Path) -> None
     code, rows = run_state(forge, checkout(tmp_path), "--bot-login", BOT)
     assert (code, states(rows)) == (1, {f"{HOME}#2": ("ANSWERED", "answered by @amy")})
     assert [kind for _, kind, _ in forge.calls].count("comments") == 2
+
+
+@pytest.mark.parametrize(("by", "state"), [("amy", "ANSWERED"), ("bob", "ASKED")])
+def test_3536_a_relayed_answer_counts_by_the_default_branchs_maintainer(tmp_path: Path, by: str, state: str) -> None:
+    """The branch's working tree names bob the maintainer, and the default branch amy"""
+    forge = Forge()
+    relay = said(questions.relay(1, by=by, asked_body=QUESTION), BOT, "NONE", bot=True)
+    forge.add(f"{HOME}#2", said(QUESTION, BOT, "NONE", bot=True), relay, labels=("upstream", "needs-decision"))
+
+    def naming(login: str) -> str:
+        return f'{CONFIG}\n[agents.roles]\nmaintainer = ["{login}"]\n'
+
+    root = checkout(tmp_path, naming("amy"))
+    (root / ".github" / "shipmill.toml").write_text(naming("bob"), encoding="utf-8")
+    _, rows = run_state(forge, root, "--bot-login", BOT)
+    assert states(rows)[f"{HOME}#2"][0] == state
 
 
 def test_s038_18_a_labelled_report_with_no_question_waits_too(tmp_path: Path) -> None:
@@ -884,7 +901,9 @@ def test_s169_20_state_upstream_refuses_its_arguments_before_any_read(tmp_path: 
 def test_s169_20_state_upstream_outside_a_home_checkout_is_refused(tmp_path: Path) -> None:
     inited_checkout(tmp_path)
     said = refusal("--repo", str(tmp_path), *WORDS, HOME)
-    assert said.startswith(f"no .github/shipmill.toml in {tmp_path.resolve()}: run `state upstream` in the home repo's")
+    assert said.startswith(
+        f"no .github/shipmill.toml at origin/HEAD in {tmp_path.resolve()}: run `state upstream` in the home repo's"
+    )
 
 
 def test_s169_20_state_upstream_reads_the_settings_of_the_checkouts_top(tmp_path: Path) -> None:

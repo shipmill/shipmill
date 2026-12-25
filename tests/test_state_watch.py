@@ -17,6 +17,7 @@ from shipmill.commands.state_watch import gate_read
 from shipmill.domain.errors import ShipmillError
 from shipmill.forge import product_gh
 
+from .conftest import at_origin_head
 from .test_app_token import executable
 
 pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
@@ -132,6 +133,7 @@ def test_s169_30_the_shipmill_section_reads_at_both_widths(
 def test_s169_30_a_gate_read_of_a_bad_config_fails_before_any_github_call(tmp_path: Path) -> None:
     (tmp_path / ".github").mkdir()
     (tmp_path / ".github" / "shipmill.toml").write_text('mode = "off"\ncolour = "red"\n', encoding="utf-8")
+    at_origin_head(tmp_path)
     env = {"PATH": str(tmp_path)}  # no gh to run
     with pytest.raises(state_watch.GateReadFailed, match="colour") as failed:
         gate_read(["o/r", "--repo", str(tmp_path), "--tier", "3"], env)

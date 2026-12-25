@@ -17,6 +17,7 @@ from shipmill.forge import gh_call
 from shipmill.state import intake
 
 from . import watch_out as watch
+from .conftest import at_origin_head
 from .intake_out import intake_run
 from .test_intake_plans_in_package import fakes
 from .test_intake_reads_parallel import BOT, FLAGS
@@ -176,6 +177,7 @@ def test_the_watch_reads_upstream_in_process(tmp_path: Path) -> None:
     w = watch.configured(watch.whole('[agents]\napp_id = 1\n[product]\nrepos = ["o/api"]\n'), tmp_path)
     cmd = [sys.executable, str(watch.UPSTREAM_STATE), "o/home", "--json"]
     (w.root / ".github" / "shipmill.toml").unlink()
+    at_origin_head(w.root)
     alone = subprocess.run(cmd, cwd=tmp_path, capture_output=True, text=True, check=False)
     (refusal,) = json.loads(alone.stdout)["refusals"]
     with started() as commands:
