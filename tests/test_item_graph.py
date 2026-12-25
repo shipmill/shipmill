@@ -498,7 +498,7 @@ FORBIDDEN = {
     "shipmill.item_list",
     "shipmill.items_show",
     "shipmill.start",
-    "shipmill.claims",
+    "shipmill.ops.claim",
     "shipmill.gate",
     "shipmill.walk",
 }

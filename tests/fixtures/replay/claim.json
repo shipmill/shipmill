@@ -1,0 +1,472 @@
+{
+ "config": "name = \"demo\"\nmode = \"release\"\nbranch = \"main\"\nversion_files = \"pyproject\"\n\n[changelog]\nstyle = \"keep-a-changelog\"\n\n[bump]\nfrom = \"headings\"\nmajor = [\"Breaking\"]\nminor = [\"Added\", \"Changed\"]\npatch = [\"Fixed\"]\n\n[lanes.dev]\nquiet_minutes = 30\n\n[lanes.rc]\nschedule = [\"daily 07:00 UTC\"]\ngithub_release = true\n\n[lanes.stable]\npromote_from = \"rc\"\nschedule = [\"Mon 07:00 UTC\"]\ngithub_release = true\ndispatch = [\"publish.yml\"]\n\n[lanes.hotfix]\ngithub_release = true\n\n[[version_lines]]\nfile = \"README.md\"\npattern = 'demo \\S+$'\nreplace = \"demo {version}\"\n\n[agents]\nprompt = \"/t\"\nidentity = \"host\"\n\n[agents.roles]\nmaintainer = [\"romamo\"]\n",
+ "version": "0.409.0",
+ "text": true,
+ "recording": {
+  "repo": "romamo/demo",
+  "viewer": "shipmill-demo[bot]"
+ },
+ "runs": [
+  {
+   "name": "free",
+   "args": [
+    "claim",
+    "7",
+    "--holder",
+    "ann"
+   ],
+   "code": 0,
+   "answer": {
+    "lines": [
+     "claimed #7 until 2026-12-25T05:09Z as ann"
+    ]
+   },
+   "left": {
+    "refs": {
+     "refs/shipmill/claims/7": "0000000000000000000000000000000000000001"
+    },
+    "commits": {
+     "0000000000000000000000000000000000000001": {
+      "message": "shipmill claim #7\nholder: ann\nuntil: 2026-12-25T05:09Z",
+      "tree": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+      "parents": []
+     }
+    }
+   },
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/git/commits",
+     "body": {
+      "message": "shipmill claim #7\nholder: ann\nuntil: 2026-12-25T05:09Z",
+      "tree": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+      "parents": []
+     }
+    },
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/git/refs",
+     "body": {
+      "ref": "refs/shipmill/claims/7",
+      "sha": "0000000000000000000000000000000000000001"
+     }
+    }
+   ],
+   "at": "2026-12-25T04:09Z"
+  },
+  {
+   "name": "held",
+   "args": [
+    "claim",
+    "7",
+    "--holder",
+    "bob"
+   ],
+   "then": true,
+   "code": 1,
+   "answer": {
+    "lines": [
+     "#7 claimed by ann until 2026-12-25T05:09Z"
+    ]
+   },
+   "left": {
+    "refs": {
+     "refs/shipmill/claims/7": "0000000000000000000000000000000000000001"
+    },
+    "commits": {
+     "0000000000000000000000000000000000000001": {
+      "message": "shipmill claim #7\nholder: ann\nuntil: 2026-12-25T05:09Z",
+      "tree": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+      "parents": []
+     }
+    }
+   },
+   "writes": [],
+   "at": "2026-12-25T04:09Z"
+  },
+  {
+   "name": "renewed",
+   "args": [
+    "claim",
+    "7",
+    "--holder",
+    "ann",
+    "--minutes",
+    "90"
+   ],
+   "then": true,
+   "code": 0,
+   "answer": {
+    "lines": [
+     "claimed #7 until 2026-12-25T05:39Z as ann"
+    ]
+   },
+   "left": {
+    "refs": {
+     "refs/shipmill/claims/7": "0000000000000000000000000000000000000002"
+    },
+    "commits": {
+     "0000000000000000000000000000000000000001": {
+      "message": "shipmill claim #7\nholder: ann\nuntil: 2026-12-25T05:09Z",
+      "tree": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+      "parents": []
+     },
+     "0000000000000000000000000000000000000002": {
+      "message": "shipmill claim #7\nholder: ann\nuntil: 2026-12-25T05:39Z",
+      "tree": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+      "parents": [
+       "0000000000000000000000000000000000000001"
+      ]
+     }
+    }
+   },
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/git/commits",
+     "body": {
+      "message": "shipmill claim #7\nholder: ann\nuntil: 2026-12-25T05:39Z",
+      "tree": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+      "parents": [
+       "0000000000000000000000000000000000000001"
+      ]
+     }
+    },
+    {
+     "method": "MOVE",
+     "target": "updateRefs",
+     "body": {
+      "refUpdates": [
+       {
+        "name": "refs/shipmill/claims/7",
+        "beforeOid": "0000000000000000000000000000000000000001",
+        "afterOid": "0000000000000000000000000000000000000002"
+       }
+      ]
+     }
+    }
+   ],
+   "at": "2026-12-25T04:09Z"
+  },
+  {
+   "name": "listed",
+   "args": [
+    "claim",
+    "--list"
+   ],
+   "then": true,
+   "code": 0,
+   "answer": {
+    "lines": [
+     "#7 ann until 2026-12-25T05:39Z"
+    ]
+   },
+   "left": {
+    "refs": {
+     "refs/shipmill/claims/7": "0000000000000000000000000000000000000002"
+    },
+    "commits": {
+     "0000000000000000000000000000000000000001": {
+      "message": "shipmill claim #7\nholder: ann\nuntil: 2026-12-25T05:09Z",
+      "tree": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+      "parents": []
+     },
+     "0000000000000000000000000000000000000002": {
+      "message": "shipmill claim #7\nholder: ann\nuntil: 2026-12-25T05:39Z",
+      "tree": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+      "parents": [
+       "0000000000000000000000000000000000000001"
+      ]
+     }
+    }
+   },
+   "writes": [],
+   "at": "2026-12-25T04:09Z"
+  },
+  {
+   "name": "release refused",
+   "args": [
+    "claim",
+    "7",
+    "--release",
+    "--holder",
+    "bob"
+   ],
+   "then": true,
+   "code": 1,
+   "answer": {
+    "lines": [
+     "#7 claimed by ann until 2026-12-25T05:39Z"
+    ]
+   },
+   "left": {
+    "refs": {
+     "refs/shipmill/claims/7": "0000000000000000000000000000000000000002"
+    },
+    "commits": {
+     "0000000000000000000000000000000000000001": {
+      "message": "shipmill claim #7\nholder: ann\nuntil: 2026-12-25T05:09Z",
+      "tree": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+      "parents": []
+     },
+     "0000000000000000000000000000000000000002": {
+      "message": "shipmill claim #7\nholder: ann\nuntil: 2026-12-25T05:39Z",
+      "tree": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+      "parents": [
+       "0000000000000000000000000000000000000001"
+      ]
+     }
+    }
+   },
+   "writes": [],
+   "at": "2026-12-25T04:09Z"
+  },
+  {
+   "name": "released",
+   "args": [
+    "claim",
+    "7",
+    "--release",
+    "--holder",
+    "ann"
+   ],
+   "then": true,
+   "code": 0,
+   "answer": {
+    "lines": [
+     "released #7 as ann"
+    ]
+   },
+   "left": {
+    "refs": {
+     "refs/shipmill/claims/7": "0000000000000000000000000000000000000003"
+    },
+    "commits": {
+     "0000000000000000000000000000000000000001": {
+      "message": "shipmill claim #7\nholder: ann\nuntil: 2026-12-25T05:09Z",
+      "tree": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+      "parents": []
+     },
+     "0000000000000000000000000000000000000002": {
+      "message": "shipmill claim #7\nholder: ann\nuntil: 2026-12-25T05:39Z",
+      "tree": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+      "parents": [
+       "0000000000000000000000000000000000000001"
+      ]
+     },
+     "0000000000000000000000000000000000000003": {
+      "message": "shipmill claim #7\nholder: ann\nuntil: 2026-12-25T04:09Z",
+      "tree": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+      "parents": [
+       "0000000000000000000000000000000000000002"
+      ]
+     }
+    }
+   },
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/git/commits",
+     "body": {
+      "message": "shipmill claim #7\nholder: ann\nuntil: 2026-12-25T04:09Z",
+      "tree": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+      "parents": [
+       "0000000000000000000000000000000000000002"
+      ]
+     }
+    },
+    {
+     "method": "MOVE",
+     "target": "updateRefs",
+     "body": {
+      "refUpdates": [
+       {
+        "name": "refs/shipmill/claims/7",
+        "beforeOid": "0000000000000000000000000000000000000002",
+        "afterOid": "0000000000000000000000000000000000000003"
+       }
+      ]
+     }
+    }
+   ],
+   "at": "2026-12-25T04:09Z"
+  },
+  {
+   "name": "taken after a release",
+   "args": [
+    "claim",
+    "7",
+    "--holder",
+    "bob"
+   ],
+   "then": true,
+   "code": 0,
+   "answer": {
+    "lines": [
+     "claimed #7 until 2026-12-25T05:09Z as bob"
+    ]
+   },
+   "left": {
+    "refs": {
+     "refs/shipmill/claims/7": "0000000000000000000000000000000000000004"
+    },
+    "commits": {
+     "0000000000000000000000000000000000000001": {
+      "message": "shipmill claim #7\nholder: ann\nuntil: 2026-12-25T05:09Z",
+      "tree": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+      "parents": []
+     },
+     "0000000000000000000000000000000000000002": {
+      "message": "shipmill claim #7\nholder: ann\nuntil: 2026-12-25T05:39Z",
+      "tree": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+      "parents": [
+       "0000000000000000000000000000000000000001"
+      ]
+     },
+     "0000000000000000000000000000000000000003": {
+      "message": "shipmill claim #7\nholder: ann\nuntil: 2026-12-25T04:09Z",
+      "tree": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+      "parents": [
+       "0000000000000000000000000000000000000002"
+      ]
+     },
+     "0000000000000000000000000000000000000004": {
+      "message": "shipmill claim #7\nholder: bob\nuntil: 2026-12-25T05:09Z",
+      "tree": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+      "parents": [
+       "0000000000000000000000000000000000000003"
+      ]
+     }
+    }
+   },
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/git/commits",
+     "body": {
+      "message": "shipmill claim #7\nholder: bob\nuntil: 2026-12-25T05:09Z",
+      "tree": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+      "parents": [
+       "0000000000000000000000000000000000000003"
+      ]
+     }
+    },
+    {
+     "method": "MOVE",
+     "target": "updateRefs",
+     "body": {
+      "refUpdates": [
+       {
+        "name": "refs/shipmill/claims/7",
+        "beforeOid": "0000000000000000000000000000000000000003",
+        "afterOid": "0000000000000000000000000000000000000004"
+       }
+      ]
+     }
+    }
+   ],
+   "at": "2026-12-25T04:09Z"
+  },
+  {
+   "name": "ref fails",
+   "args": [
+    "claim",
+    "7",
+    "--holder",
+    "ann"
+   ],
+   "fail": {
+    "1": {
+     "stderr": "gh: Server Error (HTTP 500)"
+    }
+   },
+   "code": 2,
+   "answer": {
+    "lines": []
+   },
+   "left": {
+    "refs": {},
+    "commits": {
+     "0000000000000000000000000000000000000001": {
+      "message": "shipmill claim #7\nholder: ann\nuntil: 2026-12-25T05:09Z",
+      "tree": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+      "parents": []
+     }
+    }
+   },
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/git/commits",
+     "body": {
+      "message": "shipmill claim #7\nholder: ann\nuntil: 2026-12-25T05:09Z",
+      "tree": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+      "parents": []
+     }
+    },
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/git/refs",
+     "body": {
+      "ref": "refs/shipmill/claims/7",
+      "sha": "0000000000000000000000000000000000000001"
+     }
+    }
+   ],
+   "at": "2026-12-25T04:09Z"
+  },
+  {
+   "name": "retry",
+   "args": [
+    "claim",
+    "7",
+    "--holder",
+    "ann"
+   ],
+   "then": true,
+   "code": 0,
+   "answer": {
+    "lines": [
+     "claimed #7 until 2026-12-25T05:09Z as ann"
+    ]
+   },
+   "left": {
+    "refs": {
+     "refs/shipmill/claims/7": "0000000000000000000000000000000000000002"
+    },
+    "commits": {
+     "0000000000000000000000000000000000000001": {
+      "message": "shipmill claim #7\nholder: ann\nuntil: 2026-12-25T05:09Z",
+      "tree": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+      "parents": []
+     },
+     "0000000000000000000000000000000000000002": {
+      "message": "shipmill claim #7\nholder: ann\nuntil: 2026-12-25T05:09Z",
+      "tree": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+      "parents": []
+     }
+    }
+   },
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/git/commits",
+     "body": {
+      "message": "shipmill claim #7\nholder: ann\nuntil: 2026-12-25T05:09Z",
+      "tree": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+      "parents": []
+     }
+    },
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/git/refs",
+     "body": {
+      "ref": "refs/shipmill/claims/7",
+      "sha": "0000000000000000000000000000000000000002"
+     }
+    }
+   ],
+   "at": "2026-12-25T04:09Z"
+  }
+ ]
+}

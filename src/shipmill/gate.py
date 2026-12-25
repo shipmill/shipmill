@@ -48,20 +48,6 @@ from shipmill.autonomy import AGENT_STAGES, Autonomy, AutonomyPolicy, Hold, Stag
 from shipmill.bundle import skills_dir as skills_dir
 from shipmill.catch_up import CatchUp
 from shipmill.catch_up import catch_up as fast_forward  # gate's own catch_up names the [agents] key's reader
-from shipmill.claims import (
-    HOLDER_ENV,
-    Claim,
-    ClaimRead,
-    ClaimsHub,
-    Holder,
-    Until,
-    claim_each,
-    delete_lapsed,
-    others,
-    read_claims,
-    release_held,
-    renew_each,
-)
 from shipmill.claude_auth import FIX as AUTH_FIX
 from shipmill.claude_auth import ClaudeAuth
 from shipmill.claude_pause import (
@@ -84,6 +70,8 @@ from shipmill.claude_token import (
     session_env,
 )
 from shipmill.config import CONFIG_PATH, Table, config_path, loads, read
+from shipmill.domain.gate.claim import Claim, Holder, Until
+from shipmill.domain.gate.claim_hub import ClaimsHub
 
 # S-169-21: the gate's records are the core's, kept here under their old names
 from shipmill.domain.gate.gate_records import ERROR as ERROR
@@ -166,6 +154,16 @@ from shipmill.host_pause import (
 from shipmill.land_window import LandWindow
 from shipmill.launchd import EVERY_MAX, EVERY_MIN
 from shipmill.model import LOGIN, ItemRef, Labels
+from shipmill.ops.claim import (
+    HOLDER_ENV,
+    ClaimRead,
+    claim_each,
+    delete_lapsed,
+    others,
+    read_claims,
+    release_held,
+    renew_each,
+)
 from shipmill.permission_notice import Seams, SweptPermissions, sweep_permissions
 from shipmill.plugin import (
     CLI_RECORD,

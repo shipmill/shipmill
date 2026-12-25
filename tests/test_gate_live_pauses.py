@@ -13,8 +13,8 @@ import pytest
 from shipmill import history
 from shipmill.agents import AgentsConfig, Mode
 from shipmill.autonomy import Hold
-from shipmill.claims import Claim, ClaimNumber, take
 from shipmill.claude_pause import LOGIN, Pause, load_pause, save_pause
+from shipmill.domain.gate.claim import Claim, ClaimNumber
 from shipmill.gate import (
     RECORD,
     Action,
@@ -32,7 +32,7 @@ from shipmill.gitrepo import Git
 from shipmill.host_pause import DISK_FLOOR, HostPause, HostSeams, Rate, load_host_pause, save_host_pause
 from shipmill.walk import End
 
-from .test_claims import FakeHub
+from .claims_hub import FakeHub, take
 from .test_gate import NO_PRUNE, FakeClaude, bg
 from .test_gate_ended_hands import ENDS
 from .test_gate_ends import INIT, OK

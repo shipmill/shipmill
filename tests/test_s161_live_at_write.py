@@ -1,25 +1,26 @@
-"""Spec 161 section 10 (D-217, #3196): the writes that depend on holds read them live.
-`claim N --build` checks N's start at the claim; `progress N --holds` is in `test_progress.py`. GitHub
-is a Forge for the item reads and a FakeHub for the claim refs"""
+"""Spec 161 section 10 (D-217, #3196): the writes that depend on holds read them live. `claim N --build`
+checks N's start at the claim, its item reads through a `Forge` and its claims on a `Replay`"""
 
-import datetime as dt
-import functools
-import json
-import re
 from pathlib import Path
 
 import pytest
 
-from shipmill import cli, item_cache, item_list, model
-from shipmill.claims import Claim, ClaimNumber, Until, take
-from shipmill.claims import Holder as ClaimHolder
+from shipmill import item_cache, item_list, model
+from shipmill.commands import claim as command
 from shipmill.commands import items_show
-from shipmill.errors import ReleaseError
+from shipmill.commands.frame import Desk
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.claim import Claim, ClaimNumber, Holder, Until
+from shipmill.domain.reference import ItemRef
+from shipmill.forge.claim_refs import ClaimRefs
+from shipmill.forge.writer import Writer
 from shipmill.model import AS_IS
+from shipmill.ops.claim import Claimed, ClaimList, Outcome, read_claims
+from shipmill.views.claim import claimed_lines
 
 from . import item_commands
-from .test_claim_cli import GATE, MINE, Hubs, tip_claim
-from .test_progress_wait import host as host  # noqa: F401  (a fixture)
+from .claims_hub import take
+from .replay import Replay
 from .test_s158_item_cache import LOCAL, REPO, Clock, Forge, issue, ref
 from .test_s158_items_show import BLOCKER, ISSUE, NOW, PULL
 from .test_s158_items_show import checkout as checkout  # noqa: F401  (a fixture)
@@ -29,7 +30,8 @@ from .test_s161_items_show import lone as lone  # noqa: F401  (a fixture)
 
 HOLD = model.Labels.of(["shipmill-hold"])
 YES = model.Take(model.Answer.YES, model.Action.BUILD, None, ())
-CLAIMED = re.compile(r"claimed #4 until \S+ as (\S+)")
+MINE = Holder("8d6e3a1b-2c4f-4e5d-9a7b-0c1d2e3f4a5b")
+GATE = Holder("gate 5f1c0d2e")
 
 
 def no_graphql(top: Path) -> item_list.GraphQL:
@@ -48,20 +50,6 @@ def reading(forge: Forge, rules: model.Rules = WIP) -> items_show.Sources:
         no_graphql,
         start_of=lambda rules: candidate,
     )
-
-
-def hold(hubs: Hubs, holder: ClaimHolder, minutes: int) -> None:
-    """holder's claim on #4 until NOW plus minutes, written before the call"""
-    until = Until.at(NOW + dt.timedelta(minutes=minutes))
-    assert take(hubs.hub, Claim(ClaimNumber(ISSUE), holder, until)).value == "written"
-    hubs.hub.calls.clear()
-
-
-def claim(checkout: Path, forge: Forge, hubs: Hubs, *words: str) -> int:
-    """`shipmill claim <words>` in checkout, its live read through forge"""
-    args = cli._parser().parse_args(["--repo", str(checkout), "claim", *words])
-    live = functools.partial(cli._live_graph, reading(forge))
-    return cli._claim(checkout, args, {}, NOW, hubs, live)
 
 
 def warm(checkout: Path, forge: Forge) -> None:
@@ -91,127 +79,97 @@ def kept(checkout: Path, forge: Forge) -> tuple[int, ...]:
         found.close()
 
 
+class Claims:
+    """`shipmill claim` in checkout, its live read through forge"""
+
+    def __init__(self, checkout: Path, forge: Forge) -> None:
+        self.replay = Replay({"repo": REPO, "viewer": "amy"})
+        writer = Writer(checkout, REPO, "claim", environ={}, home=checkout, gh=self.replay.gh, host=True)
+        self.hub = ClaimRefs.of(writer)
+        self._desk = Desk[object](
+            "claim", checkout, REPO, None, writer, settings=lambda: None, maintainers=lambda: frozenset()
+        )
+        self._reading = reading(forge)
+
+    def start(self, here: Desk[object], item: ItemRef, other: Claim | None) -> model.ItemGraph:
+        return items_show.live(self._reading, items_show.ReadSettings(), here.top, item, other)
+
+    def run(self, *words: str) -> Claimed | ClaimList:
+        return command.run(
+            words,
+            at=lambda root, name, *, write, repo=None: self._desk,
+            start=self.start,
+            environ={},
+            clock=lambda: NOW,
+        )
+
+    def build(self, holder: Holder = MINE) -> Claimed:
+        found = self.run(str(ISSUE), "--build", "--holder", str(holder))
+        assert isinstance(found, Claimed)
+        return found
+
+    def hold(self, holder: Holder, until: str) -> None:
+        take(self.hub, Claim(ClaimNumber(ISSUE), holder, Until.parse(until)))
+        self.replay.writes.clear()
+
+
 # -- S-161-37: claim --build reads the start live and claims only on yes with build
 
 
 # proves: S-161-37
-def test_s161_37_a_hold_filed_by_hand_since_the_listing_was_kept_writes_no_claim(
-    checkout: Path, lone: Forge, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s161_37_a_hold_filed_by_hand_since_the_listing_was_kept_writes_no_claim(checkout: Path, lone: Forge) -> None:
     warm(checkout, lone)
-    capsys.readouterr()
     lone.put(issue(77, labels=HOLD))  # filed by hand on GitHub: the kept listing lacks it
     lists, items = len(lone.list_reads), len(lone.item_reads)
-    hubs = Hubs()
-    assert claim(checkout, lone, hubs, str(ISSUE), "--build") == 1
-    assert hubs.written == []
+    claims = Claims(checkout, lone)
+    found = claims.build()
+    assert found.outcome is Outcome.NOT_READY and claims.replay.writes == []
     assert len(lone.list_reads) == lists + 1 and ref(ISSUE) in lone.item_reads[items:]  # read live
-    out = capsys.readouterr().out
-    assert "take: no build" in out
-    # who: the hold issue's own holder as the rules place it (WIP's default, agent)
-    assert "  hold #77: the release hold #77 is open; clears #77 closing; who agent\n" in out
+    assert claimed_lines(found) == [
+        f"{REPO}#4 is not claimed to build: its start's take is no/build",
+        "take: no build",
+        # who: the hold issue's own holder as the rules place it (WIP's default, agent)
+        "  hold #77: the release hold #77 is open; clears #77 closing; who agent",
+    ]
     assert 77 in kept(checkout, lone)  # the listing it read is written to the cache
 
 
 # proves: S-161-37
-def test_s161_37_a_start_the_live_read_finds_free_is_claimed_and_its_rows_written(
-    checkout: Path, lone: Forge, capsys: pytest.CaptureFixture[str]
-) -> None:
-    hubs = Hubs()
-    assert claim(checkout, lone, hubs, str(ISSUE), "--build", "--holder", str(MINE)) == 0
-    assert capsys.readouterr().out.strip() == f"claimed #4 until 2026-12-15T10:04Z as {MINE}"
-    found = tip_claim(hubs, ISSUE)
-    assert found is not None and found.holder == MINE
+def test_s161_37_a_start_the_live_read_finds_free_is_claimed_and_its_rows_written(checkout: Path, lone: Forge) -> None:
+    claims = Claims(checkout, lone)
+    found = claims.build()
+    assert (found.outcome, found.holder, str(found.until)) == (Outcome.CLAIMED, MINE, "2026-12-15T10:04Z")
+    assert found.take is not None and found.take.answer is model.Answer.YES and found.take.because == ()
+    (read,) = read_claims(claims.hub)
+    assert read.claim is not None and read.claim.holder == MINE
     assert kept(checkout, lone) == (ISSUE, PULL, BLOCKER)
 
 
-# proves: S-161-37
-def test_s161_37_json_prints_the_take_that_holds_it(
-    checkout: Path, lone: Forge, capsys: pytest.CaptureFixture[str]
-) -> None:
-    lone.put(issue(77, labels=HOLD))
-    hubs = Hubs()
-    assert claim(checkout, lone, hubs, str(ISSUE), "--build", "--json") == 1
-    printed = json.loads(capsys.readouterr().out)
-    assert printed["item"] == f"{REPO}#{ISSUE}" and printed["claim"] is None
-    take = printed["take"]
-    assert (take["answer"], take["action"]) == ("no", "build")
-    assert [(b["clause"], b["on"], b["who"], b["clears"]) for b in take["because"]] == [
-        ("hold", f"{REPO}#77", "agent", "#77 closing")
-    ]
-    assert hubs.written == []
-
-
-# -- S-161-38: an issue alone, flags checked first, the holder's own claim holds nothing
+# -- S-161-38: an issue alone, the holder's own claim holds nothing
 
 
 # proves: S-161-38
-def test_s161_38_a_pull_request_exits_2_after_the_read_of_n_writing_no_claim(checkout: Path, lone: Forge) -> None:
-    hubs = Hubs()
-    with pytest.raises(ReleaseError, match=r"takes an issue, and acme/widget#9 is a pull; no claim was written"):
-        claim(checkout, lone, hubs, str(PULL), "--build")
-    assert ref(PULL) in lone.item_reads and hubs.written == []
+def test_s161_38_a_pull_request_is_refused_after_the_read_of_n_writing_no_claim(checkout: Path, lone: Forge) -> None:
+    claims = Claims(checkout, lone)
+    with pytest.raises(ShipmillError, match=r"takes an issue, and acme/widget#9 is a pull; no claim was written"):
+        claims.run(str(PULL), "--build")
+    assert ref(PULL) in lone.item_reads and claims.replay.writes == []
 
 
 # proves: S-161-38
-@pytest.mark.parametrize(
-    ("words", "said"),
-    [
-        (("4", "--build", "--release", "--holder", "h"), "claim --release takes no --build"),
-        (("--list", "--build"), "claim --list takes no --build"),
-    ],
-    ids=["release", "list"],
-)
-def test_s161_38_release_or_list_with_build_exit_2_before_any_read(
-    checkout: Path, lone: Forge, words: tuple[str, ...], said: str
-) -> None:
-    hubs = Hubs()
-    with pytest.raises(ReleaseError, match=said):
-        claim(checkout, lone, hubs, *words)
-    assert hubs.asked == [] and lone.list_reads == [] and lone.item_reads == []
+def test_s161_38_the_holders_own_claim_holds_nothing_and_anothers_holds_it(checkout: Path, lone: Forge) -> None:
+    claims = Claims(checkout, lone)
+    claims.hold(MINE, "2026-12-15T09:34Z")
+    assert claims.build().outcome is Outcome.CLAIMED
+    claims.replay.writes.clear()
+    found = claims.build(GATE)
+    assert found.outcome is Outcome.NOT_READY and claims.replay.writes == []
+    held = f"  claim: claimed by {MINE} until 2026-12-15T10:04Z; clears the claim's release or lapse"
+    assert any(line.startswith(held) for line in claimed_lines(found))
 
 
 # proves: S-161-38
-def test_s161_38_the_holders_own_claim_holds_nothing_and_anothers_holds_it(
-    checkout: Path, lone: Forge, capsys: pytest.CaptureFixture[str]
-) -> None:
-    hubs = Hubs()
-    hold(hubs, MINE, 30)
-    assert claim(checkout, lone, hubs, str(ISSUE), "--build", "--holder", str(MINE)) == 0
-    assert CLAIMED.fullmatch(capsys.readouterr().out.strip())
-    other = Hubs()
-    hold(other, GATE, 30)
-    assert claim(checkout, lone, other, str(ISSUE), "--build", "--holder", str(MINE)) == 1
-    assert f"  claim: claimed by {GATE} until 2026-12-15T09:34Z; clears the claim's release or lapse" in (
-        capsys.readouterr().out
-    )
-    assert other.written == []
-
-
-# proves: S-161-38
-def test_s161_38_json_with_build_prints_the_take_and_the_claim(
-    checkout: Path, lone: Forge, capsys: pytest.CaptureFixture[str]
-) -> None:
-    hubs = Hubs()
-    assert claim(checkout, lone, hubs, str(ISSUE), "--build", "--json", "--holder", str(MINE)) == 0
-    printed = json.loads(capsys.readouterr().out)
-    assert printed["take"]["answer"] == "yes" and printed["take"]["because"] == []
-    assert printed["claim"] == f"claimed #4 until 2026-12-15T10:04Z as {MINE}"
-
-
-# proves: S-161-38
-def test_s161_38_claim_without_build_makes_no_start_read(
-    checkout: Path, lone: Forge, capsys: pytest.CaptureFixture[str]
-) -> None:
-    hubs = Hubs()
-
-    def no_read(top: Path, bot_login: object) -> Forge:
-        raise AssertionError("claim without --build reads no start")
-
-    assert (
-        cli.main(["--repo", str(checkout), "claim", str(ISSUE)], claims=hubs, now=NOW, environ={}, item_reads=no_read)
-        == 0
-    )
-    assert CLAIMED.fullmatch(capsys.readouterr().out.strip())
-    with pytest.raises(ReleaseError, match="claim takes --json with --list or --build alone"):
-        cli.main(["--repo", str(checkout), "claim", str(ISSUE), "--json"], claims=hubs, now=NOW, environ={})
+def test_s161_38_claim_without_build_makes_no_start_read(checkout: Path, lone: Forge) -> None:
+    found = Claims(checkout, lone).run(str(ISSUE))
+    assert isinstance(found, Claimed) and found.outcome is Outcome.CLAIMED and found.take is None
+    assert lone.list_reads == [] and lone.item_reads == []

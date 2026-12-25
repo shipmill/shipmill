@@ -143,17 +143,6 @@ def test_the_settings_are_read_strictly_and_a_retired_key_is_refused(tmp_path: P
         ReadSettings.read(written(tmp_path, CONFIG + OLD_KEYS))
 
 
-def test_the_writes_that_read_the_graph_keep_the_old_reader(tmp_path: Path) -> None:
-    """`claim N --build` and `progress N --holds` answer over a retired key until 4.2 moves them, and
-    read the same settings as `items show` where both take the config"""
-    for config in (CONFIG, CONFIG + '\n[autonomy]\nland = "act"\n\n[product]\nhome = "acme/home"\n'):
-        assert cli._read_settings(written(tmp_path, config)) == ReadSettings.read(tmp_path)
-    kept = ReadSettings.read(written(tmp_path, CONFIG))
-    assert cli._read_settings(written(tmp_path, CONFIG + OLD_KEYS)) == kept
-    (tmp_path / ".github" / "shipmill.toml").unlink()
-    assert cli._read_settings(tmp_path) == ReadSettings()
-
-
 def test_a_home_repo_routes_its_own_upstream_reports() -> None:
     """#1487: the component's home, or the repo itself in the home repo"""
     assert TriageSettings(home="acme/home").home_of(REPO) == "acme/home"

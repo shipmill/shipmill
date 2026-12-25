@@ -3,7 +3,7 @@ ended posts on each released item its status comment through spec 147's progress
 naming the limit, the end in UTC, the released claim, and each unpushed worktree whose branch
 names the item; the session's sessions.jsonl line keeps those worktrees under unpushed, and
 `shipmill history` prints them. Another end and a dry run do neither. GitHub's claim refs are
-test_claims.py's FakeHub, the status comments FakeProgress, both in memory; the worktrees are
+claims_hub.py's FakeHub, the status comments FakeProgress, both in memory; the worktrees are
 read from a throwaway repository with their creation times given, never the filesystem's"""
 
 import datetime as dt
@@ -14,16 +14,16 @@ from pathlib import Path
 import pytest
 
 from shipmill import history
-from shipmill.claims import Until
 from shipmill.claude_token import Credential
 from shipmill.commands import history as command
+from shipmill.domain.gate.claim import Until
 from shipmill.errors import ReleaseError
 from shipmill.gate import Action, limit_status, state_dir
 from shipmill.gitrepo import Git
 from shipmill.walk import End
 from shipmill.worktrees import Unpushed, unpushed
 
-from .test_claims import FakeHub
+from .claims_hub import FakeHub
 from .test_gate import checkout
 from .test_gate_claims import EARLIER, OTHER, claimed, tip, until
 from .test_gate_ended_hands import ENDS

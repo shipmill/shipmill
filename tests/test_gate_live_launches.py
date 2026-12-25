@@ -15,9 +15,9 @@ import pytest
 
 from shipmill.agents import AgentsConfig, Mode
 from shipmill.autonomy import Hold
-from shipmill.claims import Claim, ClaimNumber, Holder, Until, take
 from shipmill.claude_token import Token
 from shipmill.config import Table
+from shipmill.domain.gate.claim import Claim, ClaimNumber, Holder, Until
 from shipmill.errors import ReleaseError
 from shipmill.gate import (
     LIVE,
@@ -42,7 +42,7 @@ from shipmill.gitrepo import Git
 from shipmill.sandbox import Sandbox
 from shipmill.walk import HANDED, End, Hand, Handed
 
-from .test_claims import FakeHub
+from .claims_hub import FakeHub, take
 from .test_gate import NO_PRUNE, FakeClaude, bg
 from .test_gate_ended_hands import ENDS
 from .test_gate_headless import STARTED, Reads

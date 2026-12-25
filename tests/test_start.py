@@ -8,7 +8,7 @@ from dataclasses import replace
 import pytest
 
 from shipmill.autonomy import Autonomy
-from shipmill.claims import Claim, ClaimNumber, Holder, Until
+from shipmill.domain.gate.claim import Claim, ClaimNumber, Holder, Until
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding, in_progress, parse_findings
 from shipmill.gate import prompt, stack_line, stacked, walked_decision

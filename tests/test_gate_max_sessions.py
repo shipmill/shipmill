@@ -16,8 +16,8 @@ import pytest
 from shipmill import history as journal
 from shipmill.agents import AgentsConfig, Mode
 from shipmill.autonomy import Hold
-from shipmill.claims import Claim, ClaimNumber, take
 from shipmill.claude_token import Token
+from shipmill.domain.gate.claim import Claim, ClaimNumber
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
 from shipmill.gate import RECORD, Action, Claimed, Decision, Launch, Launches, gate, load_launches, save_launches
@@ -26,7 +26,7 @@ from shipmill.gitrepo import Git
 from shipmill.sandbox import Sandbox
 from shipmill.walk import HANDED, Hand, Handed, item_key
 
-from .test_claims import FakeHub
+from .claims_hub import FakeHub, take
 from .test_gate import NO_PRUNE, FakeClaude, bg, host
 from .test_gate_headless import STARTED
 from .test_gate_live_launches import MINUTE, NEWEST, OTHER, holder, launch, running, until

@@ -57,11 +57,23 @@ def test_s161_42_a_session_outside_the_gate_claims_a_build_with_claim_build() ->
 
 
 # proves: S-161-42
+def test_s161_42_resolve_claims_a_build_live_outside_the_gate_and_plainly_when_handed_one() -> None:
+    """#3217"""
+    text = folded(SKILLS / "github-issue-resolve" / "SKILL.md")
+    assert (
+        "A session the gate didn't start, handed no holder by a brief, claims with `shipmill claim <n> --build`" in text
+    )
+    assert "a gate session's claim, and one with a brief's holder, stays plain (D-186)" in text
+    assert "Exit 1 with `not ready`, from `--build` alone, wrote no claim: stop too, and name in the report" in text
+
+
+# proves: S-161-42
 def test_s161_42_a_check_run_that_waits_writes_its_holds_with_progress_holds() -> None:
     comments = folded(TRIAGE / "references" / "comments.md")
     wait = comments[comments.index("**A check run that waits**") : comments.index("## Follow-ups")]
     assert "`shipmill progress <n> --body-file <file> --holds`" in wait
     assert "names no hold's state in its own words" in wait
+    assert "only when a hold is still open or unread" in wait  # #3217
     assert STILL_OPEN in wait  # the line `--holds` appends, as the comment shows it
     rubric = folded(TRIAGE / "references" / "triage-rubric.md")
     verify = next(row for row in rubric.split("| VERIFY_DUE |")[1:] if "A check run that waits" in row)

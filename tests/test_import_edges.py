@@ -1,13 +1,14 @@
 """#3178: `start` and `agents` read a claim, its lease bounds and the plain-repo rule from the model
-(`claim_lease`, `model`), so importing them loads neither `claims` nor `app`, nor the gate and
-the walk those pull in. The old names stay importable from `claims` and `app` as the same objects"""
+(`claim_lease`, `model`), so importing them loads neither the claims' operation nor `app`, nor the
+gate and the walk"""
 
 import subprocess
 import sys
 
-from shipmill import agents, app, claim_lease, claims, model
+from shipmill import agents, app, claim_lease, model
+from shipmill.domain.gate import claim
 
-HEAVY = ("shipmill.app", "shipmill.claims", "shipmill.gate", "shipmill.walk")
+HEAVY = ("shipmill.app", "shipmill.ops.claim", "shipmill.gate", "shipmill.walk")
 
 
 def loaded(*modules: str) -> set[str]:
@@ -25,18 +26,18 @@ def test_start_and_agents_load_no_claims_app_gate_or_walk() -> None:
 
 def test_the_moved_names_are_the_same_objects_from_their_old_modules() -> None:
     for name in ("Claim", "ClaimNumber", "Holder", "Until", "PREFIX", "CLAIM_MINUTES", "MINUTES_MIN", "MINUTES_MAX"):
-        assert getattr(claims, name) is getattr(claim_lease, name), name
-    assert (claims.CLAIM_MINUTES, claims.MINUTES_MIN, claims.MINUTES_MAX) == (60, 15, 24 * 60)
-    assert agents.AgentsConfig("work {repo}", None, 24).claim_minutes == claims.CLAIM_MINUTES
+        assert getattr(claim, name) is getattr(claim_lease, name), name
+    assert (claim.CLAIM_MINUTES, claim.MINUTES_MIN, claim.MINUTES_MAX) == (60, 15, 24 * 60)
+    assert agents.AgentsConfig("work {repo}", None, 24).claim_minutes == claim.CLAIM_MINUTES
     assert app.is_plain_repo is model.is_plain_repo
 
 
 def test_a_claim_reads_as_before_the_move() -> None:
     message = "shipmill claim #3178\nholder: gate d09b\nuntil: 2026-12-20T13:14Z"
-    found = claims.Claim.parse(message)
+    found = claim.Claim.parse(message)
     assert found is not None and isinstance(found, claim_lease.Claim)
     assert found.message == message and found.number.ref == "refs/shipmill/claims/3178"
-    assert claims.Claim.parse("shipmill claim #3178\nholder: gate\nuntil: 2026-13-01T00:00Z") is None
+    assert claim.Claim.parse("shipmill claim #3178\nholder: gate\nuntil: 2026-13-01T00:00Z") is None
 
 
 def test_the_plain_repo_rule_reads_as_before_the_move() -> None:

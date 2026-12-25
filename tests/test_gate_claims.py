@@ -1,6 +1,6 @@
 """Spec 102: the gate honours other holders' claims in its walk, claims each subject before it
 launches, renews its session's claims while it works, and releases them once it ended. GitHub's
-claim refs are test_claims.py's FakeHub, in memory"""
+claim refs are claims_hub.py's FakeHub, in memory"""
 
 import datetime as dt
 import json
@@ -14,29 +14,21 @@ import pytest
 
 from shipmill.agents import AgentsConfig, Mode
 from shipmill.autonomy import Hold
-from shipmill.claims import (
-    HOLDER_ENV,
-    Claim,
-    ClaimNumber,
-    Holder,
-    Until,
-    claim,
-    read_claims,
-    take,
-)
+from shipmill.domain.gate.claim import Claim, ClaimNumber, Holder, Until
+from shipmill.domain.gate.claim_hub import RefTip
+from shipmill.domain.reference import ItemRef
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
 from shipmill.gate import RECORD, Action, Claimed, Decision, Launch, Process, gate, load_launch, save_launch, state_dir
-from shipmill.github import RefTip
 from shipmill.gitrepo import Git
+from shipmill.ops.claim import HOLDER_ENV, Outcome, claim
 from shipmill.walk import CURSOR, HANDED, SWEEP, Cursor, End, Hand, Handed, Swept
 
-from .test_claims import Commit, FakeHub
+from .claims_hub import Commit, FakeHub, take
 from .test_gate import NO_PRUNE, FakeClaude, bg, checkout, host
 from .test_gate_ended_hands import ENDS, logged
 from .test_gate_headless import PID, STARTED
 from .test_gate_walk import INCIDENT, LAND_DUE, NOW, ONE, REPO, Source, cfg
-from .test_github_claims import Repo, endpoint
 from .test_state_from_labels import Listed4, item, listing
 
 __all__ = ["checkout"]  # the fixture, imported for the tests below
@@ -222,8 +214,8 @@ def replace_claims(launch: Launch, claims: Claimed) -> Launch:
 
 def test_s102_5_a_claim_shipmill_claim_wrote_keeps_the_gate_from_handing_its_issue(checkout: Git) -> None:
     hub = FakeHub()
-    by_hand = claim(hub, Claim(ClaimNumber(842), OTHER, until(60)), NOW)  # `shipmill claim 842`
-    assert by_hand.code == 0
+    by_hand = claim(hub, ItemRef(REPO, 842), OTHER, until(60), NOW)  # `shipmill claim 842`
+    assert by_hand.outcome is Outcome.CLAIMED
     hub.calls.clear()
     claude = FakeClaude()
 
@@ -490,24 +482,6 @@ def test_s102_10_a_walk_reads_the_claims_once_however_many_items_have_subjects(c
     source = Source({4: [issue(4, state="DECIDED")], 6: [issue(5), issue(7, state="NEEDS_PR")]})
     assert run(checkout, source, hub).action is Action.UNCHANGED
     assert hub.calls == ["matching-refs", "messages"]
-
-
-def test_s102_10_the_claims_read_is_one_paged_rest_list_and_a_graphql_query_per_100(tmp_path: Path) -> None:
-    repo = Repo(tmp_path)
-    commits = {}
-    refs = {}
-    for n in range(1, 102):
-        sha = f"{n:040x}"
-        commits[sha] = {"message": Claim(ClaimNumber(n), OTHER, until(30)).message}
-        refs[f"refs/shipmill/claims/{n}"] = sha
-    repo.state({"refs": refs, "commits": commits})
-
-    reads = read_claims(repo.hub)
-
-    assert len(reads) == 101 and all(r.claim is not None for r in reads)
-    calls = repo.calls()
-    assert [endpoint(c) for c in calls] == ["git/matching-refs/shipmill/claims/", "graphql query", "graphql query"]
-    assert "--paginate" in calls[0]["args"]
 
 
 # -- the CLI's factory gives None where the repo has no writer of claims (D-54)

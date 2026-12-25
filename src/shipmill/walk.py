@@ -21,8 +21,8 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from shipmill import command_marks, item_rules, label_registry, model, triage_states
-from shipmill.claims import Claim
 from shipmill.domain.gate import gate_records
+from shipmill.domain.gate.claim import Claim
 
 # S-169-21: the gate's records are the core's, their types in `domain.gate.gate_records` and their codec in
 # `store.gate_records`; kept here under their old names for the gate and every reader of the walk's
