@@ -21,7 +21,7 @@ from shipmill.item_list import Blocker, Listed, Source
 from shipmill.model import ItemRef, Kind, Labels
 from shipmill.state import triage
 
-from . import items, threads
+from . import chains_out, items, threads
 from .conftest import FakeGitHub
 from .test_chains import Forge, link
 from .test_chains import ch as ch  # noqa: F401  (the fixtures)
@@ -206,13 +206,11 @@ def test_s160_23_s126_8_unlink_deletes_the_apps_waits_on_comment(ch: ModuleType,
     assert forge.writes() == []
 
 
-def test_s160_23_a_depends_on_line_is_no_hold_in_chains_show(
-    ch: ModuleType, forge: Forge, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s160_23_a_depends_on_line_is_no_hold_in_chains_show(forge: Forge, capsys: pytest.CaptureFixture[str]) -> None:
     forge.add("o/r#5", "Depends on o/r#4")
     forge.add("o/r#4")
     forge.add("o/r#6", items.body("Builds it.", depends=("o/r#4",)))
-    ch.main(["show", "o/r#5", "o/r#6", "--json"], run=forge, contents=lambda _repo: None)
+    chains_out.main(["show", "o/r#5", "o/r#6", "--json"], run=forge, contents=lambda _repo: None)
     rows = {row["ref"]: row for row in json.loads(capsys.readouterr().out)["rows"]}
     assert rows["o/r#5"]["holds"] == [] and rows["o/r#6"]["holds"] == ["o/r#4"]
 

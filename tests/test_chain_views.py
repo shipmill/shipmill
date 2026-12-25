@@ -2,32 +2,22 @@
 walk"""
 
 import base64
-import importlib.util
 import json
 import subprocess
-import sys
 from types import ModuleType
 from typing import Any
 
 import pytest
 
-from .test_chain_impact import NOW, SCRIPTS
+from . import chains_out
+from .test_chain_impact import NOW
 from .test_chain_impact import Forge as ImpactForge
 from .test_chains_show import GATED
 
 
 @pytest.fixture(scope="module")
 def ch() -> ModuleType:
-    sys.path.insert(0, str(SCRIPTS))  # chains imports triage_state, as when run from its folder
-    try:
-        spec = importlib.util.spec_from_file_location("chains_views", SCRIPTS / "chains.py")
-        assert spec is not None and spec.loader is not None
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[spec.name] = module
-        spec.loader.exec_module(module)
-    finally:
-        sys.path.remove(str(SCRIPTS))
-    return module
+    return chains_out
 
 
 OLD = "2026-03-01T00:00:00Z"  # 9 days before NOW
@@ -139,7 +129,7 @@ def test_s086_4_impact_orders_a_tie_by_the_reference_numerically_and_prints_noth
     assert run(ch, forge, "impact", "o/r#12") == 0
     assert capsys.readouterr().out == ""
     assert run(ch, forge, "impact", "o/r#12", "--json") == 0
-    assert json.loads(capsys.readouterr().out) == {"rows": []}
+    assert json.loads(capsys.readouterr().out)["rows"] == []
 
 
 def test_s086_4_repo_reads_every_open_issue_past_the_first_page_as_a_start(
@@ -231,11 +221,11 @@ def test_s086_5_stalled_exits_0_without_a_row_and_2_on_days_below_1(
     assert run(ch, forge, "stalled", "o/r#2") == 0
     assert capsys.readouterr().out == ""
     assert run(ch, forge, "stalled", "o/r#2", "--json") == 0
-    assert json.loads(capsys.readouterr().out) == {"rows": []}
+    assert json.loads(capsys.readouterr().out)["rows"] == []
     with pytest.raises(SystemExit) as exited:
         run(ch, forge, "stalled", "o/r#2", "--days", "0")
     assert exited.value.code == 2
-    assert "--days must be 1 or more" in capsys.readouterr().err
+    assert "--days: must be 1 or more, not 0" in capsys.readouterr().err
     assert forge.asked == [["o/r#2"], ["o/r#1"]] * 2  # --days 0 read nothing
 
 

@@ -76,7 +76,10 @@ def test_s148_1_the_table_names_every_script_and_only_scripts_that_exist() -> No
         assert name == path.stem.replace("_", "-")
 
 
-@pytest.mark.parametrize(("group", "name", "path"), EVERY, ids=IDS)
+HELPED = [entry for entry in EVERY if entry[1] != "chains"]  # its help lists its moved reads too (S-171-21)
+
+
+@pytest.mark.parametrize(("group", "name", "path"), HELPED, ids=[f"{group} {name}" for group, name, _ in HELPED])
 def test_s148_1_a_commands_help_is_its_scripts(group: str, name: str, path: Path) -> None:
     # #3136: the command in this process; the script stays a process, one case per script
     ran, want = command(group, name, "--help"), script_help(SKILLS / path)

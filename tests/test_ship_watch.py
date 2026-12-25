@@ -24,7 +24,7 @@ from shipmill.domain.measures.drift import Drift, Series, Tier, reported
 from shipmill.gate import parse_findings
 from shipmill.script_commands import child
 
-from . import configs, questions, releases, watch_out
+from . import chains_out, configs, questions, releases, watch_out
 from . import threads as thread_texts
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
@@ -1888,10 +1888,8 @@ def fixed_rows(ws: ModuleType, home: Path) -> dict[str, list[Any]]:
         *ws.gate_app_rows({"prompt": '"/github-issue-triage {repo}"'}),
         *ws.dead_rows("dev.shipmill.gate.o.r", DEAD_AUTH_LOG, None),
         *ws.checkout_missing_rows(gone_checkout(home), "darwin", 501, lambda label: None),  # #1155
-        *ws.chain_no_gate_rows(
-            {"rows": [{"ref": "x/b#2", "gate": "NO_GATE", "waits_on": [], "waited_on_by": ["o/r#3"]}]}
-        ),
-        *ws.chain_cycle_rows(REPO, {"rows": [{"ref": "o/r#3", "cycle": ["o/r#3", "x/b#2", "o/r#3"]}]}),
+        *ws.chain_no_gate_rows([chains_out.row("x/b#2", gate="NO_GATE", waited_on_by=["o/r#3"])]),
+        *ws.chain_cycle_rows(REPO, [chains_out.row("o/r#3", cycle=["o/r#3", "x/b#2", "o/r#3"])]),
         ws.chain_unreadable_row(REPO, ["o/r#3"], "error: x/b#2 has more than 100 labels"),
         *ws.shadow_rows(home, SHIPMILL_SKILLS),
         *ws.hold_rows([issue(ws, 7, ("shipmill-hold",), title=TITLE)], NOW, REPO),

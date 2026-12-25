@@ -110,8 +110,9 @@ The item as read:
 | `label_waits.LabelWaits` | the repo's `text-wait` and `blocked` items | `label_waits` | `github` |
 | `permission_notice.Filed` | `repo`, `number`, `marker`, `open` of a permission notice | `permission_notice` | `permission_notice` |
 | `gate.OpenIssues`, `autonomy._Issues` | Protocols: what their module reads of open issues | none | `gate`, `autonomy` |
-| `github-issue-triage/chains.Issue` | `ref` (`ItemRef`), `body`, `kind: Kind`, `plan`, `labels` | `chains.py` | `chains.py` |
-| `github-issue-triage/chains.Item` | `ref` (`ItemRef`), `kind` (`Kind`, None when unreadable), `trusted` (the read's trust, spec 153), `state`, `holds` | `chains.py` | `chains.py` (`show`) |
+| `scripts/chains.Issue` | `ref` (`ItemRef`), `body`, `kind: Kind`, `plan`, `labels` | `scripts/chains` | `scripts/chains` |
+| `domain/items/chain.ChainItem` | `ref` (`ItemRef`), `kind` (`Kind`, None when unreadable), `trusted` (the read's trust, spec 153), `state`, `holds` | `forge/chain_reads` | `domain/items/chain`, `scripts/chains` |
+| `domain/items/chain.ChainRow`, `chain.PathRow` | an item of a chain as `script chains` shows it: `state: ChainState`, `holds`, `waits_on`, `waited_on_by`, `gate`, `cycle`, `held`, `milestones`, `waiting_for: WaitingFor`, `idle_days`; a path's adds `held_in_path` | `domain/items/chain` | `commands.script_chains_*`, `domain/gate/watch_chains` |
 | `commands/_script_fleet/waiting.Item` | `repo`, `kind`, `number`, `url`, `title`, `since`, `holds` (a count), `note` | `script fleet queue` | `script fleet queue` |
 | `domain/gate/watch_facts.Issue` | `number`, `title`, `body`, `labels`, `closing_prs`, `state_reason` (S-169-29) | `forge/watch_reads`, `domain/gate/watch_facts` | `watch_state.py` |
 | `github-ship-watch/precheck.Newest` | `number`, `updated_at` | `precheck.py` | `precheck.py` |
@@ -243,7 +244,7 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 | `domain/gate/start_record.Hold`, `domain/gate/start_record.HoldState` | one hold of a start record: `kind: Kind` (blocker, spec, revert, veto, found), `on` (`owner/repo#N` text), `state: HoldState` (open, closed, merged), `until`, `vetoed`, `pr: int` (S-130-11) | `start` (`hold_of`) | `start` |
 | `domain/gate/start_record.Start` | a candidate's start record, `unheld` (the state it reads without its holds) and its `holds`, one type for the start predicate and the watch (2.9); `start` imports the names back (#3416) | `domain/gate/start_record`, `state/watch` | `start`, `state/watch`, `domain/gate/watch_row` |
 | `start.Held` | a clause that holds a candidate: `clause`, `reason`, `clears`, `holder` (text, 2.10), `on: ItemRef` (spec 162 section 3) | `start` | `walk` |
-| `github-issue-triage/chains.Item.holds` | the items it waits on, each with its state | `chains.py` | `chains.py` |
+| `domain/items/chain.ChainItem.holds` | the items it waits on, each with its state | `forge/chain_reads` | `domain/items/chain` |
 | Dict: `triage_state.py`'s note | `owner/repo#5:open` on a BLOCKED line | `triage_state.py` | `triage_line.Issue.note` |
 
 ### 1.7 Hand (an item handed to a session)
@@ -380,7 +381,7 @@ moves into the package (spec 148, S-151-10 to S-151-13).
 
 **Status: closed** by spec 153 (shipmill/shipmill#2757) and shipmill/shipmill#2835:
 `model.Kind` (`model.py:86`) is the one kind, which gained `goal` with spec 161 (S-161-27), and
-`chains.Item` carries `kind` and `trusted` apart. `intake_rows.Item.kind`
+`chain.ChainItem` carries `kind` and `trusted` apart. `intake_rows.Item.kind`
 (`domain/items/intake_rows.py`) and `commands/_script_fleet/waiting.Item.kind` name other concepts (a feedback item's kind, a
 fleet row's), not an item's kind.
 
@@ -487,7 +488,7 @@ reached: the launch's brief line (`gate.Launch.item`, `gate.Running.item`, `gate
 `gate.Launch` in `domain/gate/gate_records.py`), `veto.Window.item`
 (`veto.py:36`) and `triage_line.Issue.note`
 (`triage_line.py:24`, moved from `status.Issue` by #3178). The chain walk's row order lowercases a
-repo's owner and name with `lower()` (`scripts/chains.py:502`) where `ItemRef` uses
+repo's owner and name with `lower()` (`place`, `domain/items/chain.py`) where `ItemRef` uses
 `casefold()`; they agree on every name GitHub allows, as below.
 
 Resolved by spec 153 (shipmill/shipmill#2757) in the package: `model.ItemRef` is the one
@@ -616,7 +617,7 @@ forms disagree on the type, not on a session's id.
 | Number-shaped | `milestones.SpecId`, `spec_open.SpecPath`, `review.RuleId`, `github.OpenMilestone` | a spec, a review rule, a milestone |
 | Item-shaped | `commands.review_history.ReviewHistory` | a reviewer's pack of history for one pull request |
 | Flow | `app_create._Flow`, `app_create.Handler` | the App creation's callback server |
-| `holds` | `commands/_script_fleet/waiting.Item.holds` | a count of items waiting on it, the opposite direction of `chains.Item.holds` |
+| `holds` | `commands/_script_fleet/waiting.Item.holds` | a count of items waiting on it, the opposite direction of `chain.ChainItem.holds` |
 | `Handed` | `model.Handed` | an issue handed to its assignees (spec 017): `people`, `at`; not `walk.Handed` (`handed.json`) |
 | `State` | `gate.LimitReport` | what a limit end's report writes through; its `state` is the gate's state folder |
 | `State` | `domain/gate/watch_operate.Status` | a deployment's status, beside `github.DeploymentStatus` |
@@ -947,7 +948,7 @@ from the package; #2645 moves the state scripts' logic into the package:
 
 | Script | Place | What its code does |
 |---|---|---|
-| `github-issue-triage/chains.py` | Operations | link and unlink, with the cycle refusal before the write, and `show`'s walk of a chain (spec 017); its logic is `src/shipmill/scripts/chains.py` since spec 148, the script a guard and a shim |
+| `github-issue-triage/chains.py` | Operations | link and unlink, with the cycle refusal before the write, and the reads of a chain (spec 017), which run from `commands/script_chains_*` (spec 171); the writes' logic is `src/shipmill/scripts/chains.py` since spec 148, the script a guard and the command |
 | `github-issue-triage/decisions.py` | Model | the decisions log: check, find, add; its logic is `src/shipmill/scripts/decisions.py` since spec 148, the script a guard and a shim |
 | `github-issue-triage/specs.py` | Model | the specs: new, check, find, criteria, coverage; its logic is `src/shipmill/scripts/specs.py` since spec 148, the script a guard and a shim |
 | `github-issue-triage/suite_lock.py` | Adapter | a machine-wide slot for a full test suite; its logic is `src/shipmill/scripts/suite_lock.py` since spec 148, the script a guard and a shim |

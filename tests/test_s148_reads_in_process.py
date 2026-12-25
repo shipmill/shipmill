@@ -1,6 +1,6 @@
 """Spec 148, the gate reads in process (#2879): a pool thread's lines land in the capture of the
 thread that submitted its work, intake's in-process run takes its own thread's output alone, and
-the watch reads intake, upstream and chains in this process, in the folder each was given"""
+the watch reads intake and upstream in this process, in the folder each was given"""
 
 import json
 import os
@@ -166,19 +166,6 @@ def test_the_watch_reads_intake_in_process_in_its_checkout(tmp_path: Path) -> No
     ran = [json.loads(line) for line in (folder / "ran.log").read_text(encoding="utf-8").splitlines()]
     assert ran and all(row[1:] == [os.getpid(), "the tick's"] for row in ran), ran
     assert (os.getcwd(), dict(os.environ)) == (cwd, environ)
-
-
-def test_the_watch_reads_chains_in_process(tmp_path: Path) -> None:
-    """It prints and exits as its child did in the folder it was given, which it reads rather than this
-    process's own; no child starts for it"""
-    words = ["show", "not-a-ref", "--json", "--trusted-only"]
-    cmd = [sys.executable, str(watch.CHAINS), *words]
-    alone = subprocess.run(cmd, cwd=tmp_path, capture_output=True, text=True, check=False)
-    assert alone.returncode == 2, alone.stderr
-    with started() as commands:
-        proc = watch.chains_words(words, tmp_path)
-    assert (proc.returncode, proc.stdout, proc.stderr) == (alone.returncode, alone.stdout, alone.stderr)
-    assert not [c for c in commands if a_watch_child(c)]
 
 
 def test_the_watch_reads_upstream_in_process(tmp_path: Path) -> None:

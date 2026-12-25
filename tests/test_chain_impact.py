@@ -3,15 +3,14 @@
 nothing moved (idle_days)"""
 
 import datetime as dt
-import importlib.util
 import json
-import sys
 from pathlib import Path
 from types import ModuleType
 from typing import Any
 
 import pytest
 
+from . import chains_out
 from .test_chains_show import GATED, key
 from .test_chains_show import Forge as ShowForge
 
@@ -21,16 +20,7 @@ NOW = dt.datetime(2026, 3, 10, 12, 0, tzinfo=dt.timezone.utc)  # noqa: UP017 (as
 
 @pytest.fixture(scope="module")
 def ch() -> ModuleType:
-    sys.path.insert(0, str(SCRIPTS))  # chains imports triage_state, as when run from its folder
-    try:
-        spec = importlib.util.spec_from_file_location("chains_impact", SCRIPTS / "chains.py")
-        assert spec is not None and spec.loader is not None
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[spec.name] = module
-        spec.loader.exec_module(module)
-    finally:
-        sys.path.remove(str(SCRIPTS))
-    return module
+    return chains_out
 
 
 class Forge(ShowForge):

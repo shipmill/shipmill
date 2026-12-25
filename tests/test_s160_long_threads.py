@@ -20,10 +20,10 @@ from shipmill.item_list import Blocker, Listed, Source
 from shipmill.model import ItemRef, Kind, Labels
 from shipmill.state import triage
 
+from . import chains_out, threads
 from . import test_gate_walk as gate
 from . import test_pool as pools
 from . import test_s160_issue_depends as waits
-from . import threads
 from .test_chains import Forge
 from .test_chains import ch as ch  # noqa: F401  (the fixture)
 from .test_s160_slim_model import noise, older_answer
@@ -195,7 +195,7 @@ def long_thread(forge: LongForge) -> None:
 def test_3041_s160_23_chains_show_reads_a_long_thread_back(ch: ModuleType, capsys: pytest.CaptureFixture[str]) -> None:
     forge = LongForge(ch)
     long_thread(forge)
-    ch.main(["show", "o/r#5", "--json", "--bot-login", "shipmill[bot]"], run=forge, contents=lambda _repo: None)
+    chains_out.main(["show", "o/r#5", "--json", "--bot-login", "shipmill[bot]"], run=forge, contents=lambda _repo: None)
     rows = {row["ref"]: row for row in json.loads(capsys.readouterr().out)["rows"]}
     assert rows["o/r#5"]["holds"] == ["o/r#4"]
     assert forge.older_reads() == 1

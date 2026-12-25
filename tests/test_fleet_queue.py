@@ -13,9 +13,7 @@ from typing import Any
 
 import pytest
 
-from shipmill.scripts import chains
-
-from . import fleet_out, intake_out, items, plans, questions, threads, watch_out
+from . import chains_out, fleet_out, intake_out, items, plans, questions, threads, watch_out
 from .triage_out import answering
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "skills" / "github-ship-watch" / "scripts"
@@ -1390,7 +1388,7 @@ def test_s086_13_the_walk_runs_when_a_repo_failed_and_keeps_its_repo_error(
 
 def test_s086_13_chains_py_takes_the_walk_the_queue_runs(fl: ModuleType, capsys: pytest.CaptureFixture[str]) -> None:
     """The arguments impact_command gives are chains.py impact's own: run over a fleet with no
-    open issue, it reads each repo's open issues and prints {"rows": []}"""
+    open issue, it reads each repo's open issues and prints no row"""
     asked_for: list[dict[str, Any]] = []
 
     def run(query: str, variables: dict[str, Any]) -> dict[str, Any]:
@@ -1401,8 +1399,8 @@ def test_s086_13_chains_py_takes_the_walk_the_queue_runs(fl: ModuleType, capsys:
     cmd = fl.impact_command([fl.Entry("o/r", None), fl.Entry("o/s", None)], BOT)
     step, words = child(cmd)
     assert step == "chains.py"
-    assert chains.main(words, run=run, now=NOW) == 0
-    assert json.loads(capsys.readouterr().out) == {"rows": []}
+    assert chains_out.main(words, run=run, now=NOW) == 0
+    assert json.loads(capsys.readouterr().out)["rows"] == []
     assert [(v["owner"], v["name"]) for v in asked_for] == [("o", "r"), ("o", "s")]
     assert fl.impact_counts(json.dumps({"rows": [impact_row("O/R#2", 4)]})) == {("o/r", 2): 4}
 
@@ -1414,5 +1412,5 @@ def test_s086_14_the_skills_document_order_impact_and_the_chain_views() -> None:
     assert fleet is not None
     assert "--order impact" in fleet.group(1) and "IMPACT_ERROR" in fleet.group(1)
     chains = (SCRIPTS.parents[1] / "github-issue-triage" / "references" / "chains.md").read_text(encoding="utf-8")
-    for view in ("chains.py impact", "chains.py stalled", "chains.py path"):
+    for view in ("script chains impact", "script chains stalled", "script chains path"):
         assert view in chains, view

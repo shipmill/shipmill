@@ -25,7 +25,6 @@ SRC = ROOT / "src" / "shipmill"
 
 # each moved script: its path under skills/, its package module, and its command's words
 MOVED = [
-    ("github-issue-triage/scripts/chains.py", "shipmill.scripts.chains", ("script", "chains")),
     ("github-issue-triage/scripts/suite_lock.py", "shipmill.scripts.suite_lock", ("script", "suite-lock")),
     ("shipmill-setup/scripts/setup_state.py", "shipmill.state.setup", ("state", "setup")),
 ]
@@ -115,19 +114,39 @@ def test_s148_9_a_link_runs_chains_in_process() -> None:
     assert "o/r#5 can't be linked to itself" in proc.stderr
 
 
-def test_s148_9_a_link_that_crashes_exits_1_with_its_traceback_as_the_process_did(tmp_path: Path) -> None:
+def test_s171_21_the_chains_script_holds_the_guard_and_the_command_alone() -> None:
+    tree = ast.parse(
+        (SKILLS / "github-issue-triage/scripts/chains.py").read_text(encoding="utf-8"), feature_version=(3, 10)
+    )
+    *_, check, runs = tree.body
+    words = ("script", "chains")
+    assert f"_shipmill_guard.check(__file__, {words!r}, __name__ == '__main__')" == ast.unparse(check)
+    assert ast.unparse(runs) == f"_shipmill_guard.command(globals(), {words!r})"
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        FileNotFoundError(2, "No such file or directory", "gh"),
+        UnicodeDecodeError("utf-8", b"\xff", 0, 1, "bad"),
+        KeyError("data"),
+    ],
+)
+def test_s148_9_a_link_that_crashes_exits_1_with_its_traceback_as_the_process_did(
+    tmp_path: Path, error: Exception
+) -> None:
     """No gh on PATH: the child chains.py died with a traceback on stderr and exit 1, which
     run_link passed on and run_json and the pool read as a failed link; in process it is the
-    same CompletedProcess, never the OSError out of run_chains. The gh graphql read raises as
-    spawning a missing gh does (D-208: passed in, not PATH patched)"""
+    same CompletedProcess, never the error out of run_chains, whatever its class (#2858): a pool's take then
+    refuses with FAILED, naming what it wrote. The gh graphql read raises it (D-208: passed in)"""
 
     def no_gh(query: str, variables: dict[str, str | int]) -> dict[str, Any]:
-        raise FileNotFoundError(2, "No such file or directory", "gh")
+        raise error
 
     request = link.LinkRequest(False, ItemRef("o/r", 5), ItemRef("o/r", 6), False)
     proc = link.run_chains(request.command(sys.executable, link.chains_script()), tmp_path, graphql=no_gh)
     assert proc.returncode == 1
-    assert "Traceback" in proc.stderr and "FileNotFoundError" in proc.stderr
+    assert "Traceback" in proc.stderr and type(error).__name__ in proc.stderr
 
 
 @pytest.mark.parametrize(
