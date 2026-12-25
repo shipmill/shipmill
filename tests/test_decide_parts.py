@@ -5,9 +5,9 @@ import tomllib
 import pytest
 
 from shipmill.commands import decide_levels
-from shipmill.decide import DecisionPolicy, Level, Part, Zone
 from shipmill.errors import ReleaseError
 from shipmill.policy import Policy
+from shipmill.policy.decide import DecisionPolicy, Level, Part, Zone
 
 from .conftest import POLICY, Repo
 from .moved_commands import command, refused_by, text

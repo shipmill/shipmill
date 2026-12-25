@@ -460,7 +460,6 @@ from typing import Any, NoReturn, Self, TextIO
 import shipmill
 from shipmill import (
     agent_marker,
-    classify,
     item_marks,
     item_rules,
     land_window,
@@ -478,6 +477,7 @@ from shipmill.domain.measures.weekly import covered
 from shipmill.errors import ReleaseError
 from shipmill.forge import permission
 from shipmill.operations import Code, Next, Refusal
+from shipmill.ops.spec_approval import becomes_approved
 from shipmill.question_family import is_question
 from shipmill.script_commands import SCRIPT, child
 from shipmill.scripts import gh_call as gh_call  # base_red.py runs gh through it too
@@ -1873,7 +1873,7 @@ def parse_maintainers(text: str) -> tuple[str, ...]:
 
 def parse_zones(text: str, number: int) -> tuple[Zone, ...]:
     """classify's JSON zones, each a known zone at a known level; anything else stops the gate"""
-    decisions = importlib.import_module("shipmill.scripts.decisions")  # the zone table (S-148-8)
+    decisions = importlib.import_module("shipmill.policy.decide")  # the zone table (S-171-10)
     what = f"`shipmill decide classify --pr {number} --json`"
     try:
         data = json.loads(text)
@@ -1886,7 +1886,7 @@ def parse_zones(text: str, number: int) -> tuple[Zone, ...]:
     for entry in listed:
         if not isinstance(entry, dict) or not all(isinstance(entry.get(k), str) for k in ("zone", "level", "reason")):
             raise GateError(f"{what} printed a zone that isn't {{zone, level, reason}}: {entry!r}")
-        if entry["zone"] not in decisions.ZONES or entry["level"] not in decisions.LEVELS:
+        if entry["zone"] not in decisions.ZONES or entry["level"] not in decisions.Level:
             raise GateError(
                 f"{what} printed zone {entry['zone']!r} at {entry['level']!r}, which this gate doesn't know"
             )
@@ -4431,9 +4431,7 @@ def spec_asks_lifted(judged: Gate, data: dict[str, Any], checkout: str, answered
     # classify's ask for each spec the pull request changes whose status becomes approved, by its
     # zone (spec 067), composed as classify composes it rather than read back from the ask
     approving = {
-        f"{zone}: {classify.becomes_approved(path)}": path
-        for path in data.get("files") or ()
-        for zone in APPROVAL_ZONES
+        f"{zone}: {becomes_approved(path)}": path for path in data.get("files") or () for zone in APPROVAL_ZONES
     }
 
     def lifted(ask: str) -> bool:

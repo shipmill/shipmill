@@ -36,87 +36,36 @@ add     append the next entry and mark the one it supersedes; prints the new id.
         file, the table, or the key), in UTC. A zone whose level there isn't notify, or
         a malformed [decisions] table, exits 2
 
-The decision policy's zones, their default levels, and their floors (spec 030) live here,
-in ZONES, the one copy the skill scripts read: retro.py loads this file for them.
+The decision policy's zones and the [decisions] table are read by shipmill.policy.decide, and
+the log's entries by shipmill.domain.gate.decision_log (spec 171).
 
 Exit 0 on success (find: at least one match), 1 when check finds a problem or find
 matches nothing, 2 on bad input.
 
 Moved here from skills/github-issue-triage/scripts/decisions.py, as it was (spec 148, S-148-8),
-less its Python 3.10 reader of [decisions], which a 3.14 module never runs. That file keeps the
+less its own reader of [decisions]. That file keeps the
 guard and a shim: a skill script that loads it by its path gets this module's names as the same
 objects, and `shipmill script decisions` calls main here.
 """
 
 import argparse
 import datetime as dt
-import fnmatch
 import re
 import sys
-import tomllib
 from collections.abc import Sequence
-from dataclasses import dataclass, field
 from pathlib import Path
+
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.decision_log import OPTIONAL, REQUIRED, LogEntry, matches, parse
+from shipmill.policy.decide import ZONES, DecisionPolicy, Level, Zone
+from shipmill.policy.table import Table, raw
 
 PROG = "decisions.py"  # the usage's name, as the script printed it wherever it ran from
 
 CANDIDATES = (Path("DECISIONS.md"), Path("docs/decisions.md"))
-HEADING = re.compile(r"^## D-(\d+): (\S.*)$")
-FIELD = re.compile(r"^- ([A-Z][a-z]+(?: [a-z]+)?): (\S.*)$")
-REQUIRED = ("Decided", "Rule", "Why", "Applies to", "Enforced by")
-OPTIONAL = ("Zone", "Supersedes", "Superseded by")
 DECIDED = re.compile(r"^\d{4}-\d\d-\d\d, in [\w.-]+/[\w.-]+#\d+$")
 REF = re.compile(r"^D-(\d+)$")
 
-# -- the decision policy (spec 030, D-48) -----------------------------------------------------
-# Levels from the least to the most human involvement
-LEVELS = ("act", "notify", "ask", "never")
-# Each zone an agent's decision falls in: its default level and its floor, the level the
-# config can't set it below (None: no floor). A zone id is never renamed or reused
-ZONES: dict[str, tuple[str, str | None]] = {
-    "direction": ("never", "ask"),
-    "decision-policy": ("never", "never"),
-    "scope": ("ask", "ask"),
-    "accepted-spec": ("ask", "notify"),  # spec 067: the spec of work the maintainer accepted
-    "rule-departure": ("ask", "ask"),
-    "contract-change": ("ask", None),
-    "contract-addition": ("notify", None),
-    "security": ("ask", "notify"),
-    "deploy-step": ("ask", None),  # spec 063: a changed deploy job no run covers
-    "protected": ("ask", None),
-    "area-record": ("act", None),  # spec 083: a change that touches a raised area
-    "interpretation": ("notify", None),
-    "triage-verdict": ("notify", None),
-    "implementation": ("act", None),
-    "unknown": ("ask", "ask"),
-}
-# The release side's zones and the agent stages (spec 040), which [autonomy] or a decision
-# sets, never [decisions]; the package's ReleaseZone, in its order
-RELEASE_ZONES = {
-    "release": "release is set in [autonomy] release",
-    "deploy": "deploy is set in [autonomy] deploy",
-    "rollback": "rollback is set in [autonomy] rollback",
-    "intake": "intake is set in [autonomy] intake",
-    "upgrade": "upgrade is set in [autonomy] upgrade",
-    "breaking-release": "a breaking stable release waits for a person's hand start (D-39)",
-    "triage": "triage is set in [autonomy] triage",
-    "fix": "fix is set in [autonomy] fix",
-    "land": "land is set in [autonomy] land",
-}
-VETO_HOURS = 24
-# [decisions.paths.<zone>] (spec 057): the zones code detects from a changed path take parts,
-# a glob with its own level; the package's PART_ZONES
-PATHS = "paths"
-PART_ZONES = ("direction", "security", "protected")
-TAKES_PATHS = "only direction, security, and protected are detected by path"
-# [decisions.earned] (spec 083): the lowest level a pull request may earn in protected and
-# security, and the most lines it may change to earn; clean_releases clears a raised area
-EARNED = "earned"
-EARNED_ZONES = ("protected", "security")
-TAKES_EARNED = "only protected and security do"
-MAX_LINES = (1, 10000, 200)
-CLEAN_RELEASES = "clean_releases"
-CLEAN = (1, 20, 3)
 CONFIG = Path(".github/shipmill.toml")
 ZONE_LINE = re.compile(r"^([a-z][a-z-]*) \(notify, veto until (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)\)$")
 UNTIL = "%Y-%m-%dT%H:%M:%SZ"
@@ -129,162 +78,20 @@ entry that supersedes it, never by editing an old one.
 """
 
 
-@dataclass
-class Entry:
-    number: int
-    title: str
-    line: int
-    fields: dict[str, str] = field(default_factory=dict)
-
-    @property
-    def active(self) -> bool:
-        return "Superseded by" not in self.fields
-
-    def applies(self) -> list[str]:
-        return [a.strip() for a in self.fields.get("Applies to", "").split(",") if a.strip()]
-
-
 class LogError(Exception):
     pass
 
 
-@dataclass(frozen=True)
-class Policy:
-    """Each zone's level and the notify window, as a repo's [decisions] table sets them, and
-    the parts of the zones detected by path: each zone's (glob, level) pairs in the config's
-    order (spec 057); a part leaves its zone's level as it is. earned holds [decisions.earned]'s
-    bounds, None without the table, and max_lines its size limit (spec 083); neither changes a
-    zone's level"""
-
-    levels: dict[str, str]
-    veto_hours: int = VETO_HOURS
-    parts: dict[str, tuple[tuple[str, str], ...]] = field(default_factory=dict)
-    earned: dict[str, str] | None = None
-    max_lines: int = MAX_LINES[2]
-    clean_releases: int = CLEAN[2]
-
-
-def policy(path: Path) -> Policy:
-    """The [decisions] table of the config at path, every zone at its default without the
-    file or the table; a malformed table raises LogError naming the key and the fix"""
+def policy(path: Path) -> DecisionPolicy:
+    """The [decisions] table of the config at path, every zone at its default without the file or the
+    table, read by the package's one parser; a malformed table is a LogError"""
     if not path.is_file():
-        return Policy({zone: default for zone, (default, _) in ZONES.items()})
-    text = path.read_text(encoding="utf-8")
+        return DecisionPolicy()
     try:
-        table = tomllib.loads(text).get("decisions", {})
-    except tomllib.TOMLDecodeError as exc:
-        raise LogError(f"{path}: {exc}") from None
-    if not isinstance(table, dict):
-        raise LogError(f"{path}: decisions must be a table")
-    return policy_from(table, path)
-
-
-def policy_from(table: dict[str, object], path: Path) -> Policy:
-    levels = {zone: default for zone, (default, _) in ZONES.items()}
-    hours = table.get("veto_hours", VETO_HOURS)
-    if isinstance(hours, bool) or not isinstance(hours, int) or not 1 <= hours <= 168:
-        raise LogError(f"{path}: [decisions] veto_hours must be an integer from 1 to 168, not {hours!r}")
-    clean = table.get(CLEAN_RELEASES, CLEAN[2])
-    if isinstance(clean, bool) or not isinstance(clean, int) or not CLEAN[0] <= clean <= CLEAN[1]:
-        raise LogError(
-            f"{path}: [decisions] {CLEAN_RELEASES} must be an integer from {CLEAN[0]} to {CLEAN[1]}, not {clean!r}"
-        )
-    for key, value in table.items():
-        if key in ("veto_hours", PATHS, EARNED, CLEAN_RELEASES):
-            continue
-        if key in RELEASE_ZONES:
-            raise LogError(f"{path}: [decisions] {key}: {RELEASE_ZONES[key]}")
-        if key == "decision-policy":
-            raise LogError(f"{path}: [decisions] decision-policy is fixed at never; remove the key")
-        if key not in ZONES:
-            raise LogError(f"{path}: [decisions] {key} is no zone id; zone ids: {', '.join(ZONES)}")
-        if value not in LEVELS:
-            raise LogError(f"{path}: [decisions] {key} = {value!r}: a level is one of {', '.join(LEVELS)}")
-        floor = ZONES[key][1]
-        if floor is not None and LEVELS.index(str(value)) < LEVELS.index(floor):
-            raise LogError(f"{path}: [decisions] {key} = {value!r} is below its floor {floor}")
-        levels[key] = str(value)
-    parts = parts_from(table.get(PATHS, {}), path)
-    if EARNED not in table:
-        return Policy(levels, hours, parts, clean_releases=clean)
-    earned, lines = earned_from(table[EARNED], path)
-    return Policy(levels, hours, parts, earned, lines, clean)
-
-
-def earned_from(earned: object, path: Path) -> tuple[dict[str, str], int]:
-    """[decisions.earned]: the bounds of protected and security and max_lines; refused as the
-    package refuses them (S-083-1)"""
-    if not isinstance(earned, dict):
-        raise LogError(f"{path}: [decisions] earned must be a table, [decisions.earned], not {earned!r}")
-    lines = earned.get("max_lines", MAX_LINES[2])
-    if isinstance(lines, bool) or not isinstance(lines, int) or not MAX_LINES[0] <= lines <= MAX_LINES[1]:
-        raise LogError(
-            f"{path}: [decisions.earned] max_lines must be an integer from {MAX_LINES[0]} to {MAX_LINES[1]},"
-            f" not {lines!r}"
-        )
-    bounds: dict[str, str] = {}
-    for zone, level in earned.items():
-        if zone == "max_lines":
-            continue
-        if zone not in EARNED_ZONES:
-            raise LogError(f"{path}: [decisions.earned] {zone} takes no earned level: {TAKES_EARNED}")
-        if level not in LEVELS:
-            raise LogError(f"{path}: [decisions.earned] {zone} = {level!r}: a level is one of {', '.join(LEVELS)}")
-        floor = ZONES[zone][1]
-        if floor is not None and LEVELS.index(str(level)) < LEVELS.index(floor):
-            raise LogError(f"{path}: [decisions.earned] {zone} = {level!r} is below its floor {floor}")
-        bounds[zone] = str(level)
-    return bounds, lines
-
-
-def parts_from(paths: object, path: Path) -> dict[str, tuple[tuple[str, str], ...]]:
-    """[decisions.paths]: per zone that takes parts, its globs with their levels; refused as
-    the package refuses them (S-057-2 to S-057-4)"""
-    if not isinstance(paths, dict):
-        raise LogError(f"{path}: [decisions] paths must be a table, [decisions.paths.<zone>], not {paths!r}")
-    found: dict[str, tuple[tuple[str, str], ...]] = {}
-    for zone, globs in paths.items():
-        if zone == "decision-policy":
-            raise LogError(f"{path}: [decisions.paths] decision-policy is fixed at never; remove the key")
-        if zone in RELEASE_ZONES:
-            raise LogError(f"{path}: [decisions.paths] {zone}: {RELEASE_ZONES[zone]}; it takes no paths")
-        if zone not in ZONES:
-            raise LogError(f"{path}: [decisions.paths] {zone} is no zone id; {TAKES_PATHS}")
-        if zone not in PART_ZONES:
-            raise LogError(f"{path}: [decisions.paths] {zone} takes no paths: {TAKES_PATHS}")
-        if not isinstance(globs, dict):
-            raise LogError(f"{path}: [decisions.paths] {zone} must be a table, [decisions.paths.{zone}], not {globs!r}")
-        parts = []
-        for glob, level in globs.items():
-            where = f'{path}: [decisions.paths.{zone}] "{glob}"'
-            if level not in LEVELS:
-                raise LogError(f"{where} = {level!r}: a level is one of {', '.join(LEVELS)}")
-            floor = ZONES[zone][1]
-            if floor is not None and LEVELS.index(str(level)) < LEVELS.index(floor):
-                raise LogError(f"{where} = {level!r} is below its floor {floor}")
-            problem = glob_problem(zone, glob)
-            if problem is not None:
-                raise LogError(f"{where} {problem}")
-            parts.append((glob, str(level)))
-        if parts:
-            found[zone] = tuple(parts)
-    return found
-
-
-def glob_problem(zone: str, glob: str) -> str | None:
-    """Why a glob can't be a part of the zone, or None: relative, inside the repository, and
-    inside the zone's paths; protected's paths are REVIEW.md's, so any relative glob"""
-    if not glob:
-        return "is an empty glob; name a path relative to the repository root"
-    if glob.startswith(("/", "\\")):
-        return "is absolute; a glob is relative to the repository root"
-    if ".." in glob.replace("\\", "/").split("/"):
-        return "holds ..; a glob stays inside the repository"
-    if zone == "security" and not glob.startswith(".github/"):
-        return "lies outside security's paths: a security glob starts .github/"
-    if zone == "direction" and glob != "docs/product.md" and not glob.startswith("docs/product/"):
-        return "lies outside direction's paths: a direction glob is docs/product.md or starts docs/product/"
-    return None
+        config = Table(raw(path.read_text(encoding="utf-8"), str(path)), str(path))
+        return DecisionPolicy.parse(config.table("decisions", optional=True))
+    except ShipmillError as exc:
+        raise LogError(str(exc)) from None
 
 
 def zone_problem(value: str) -> str | None:
@@ -314,33 +121,7 @@ def locate(given: str | None, create: bool = False, here: Path = Path()) -> Path
     raise LogError("no DECISIONS.md or docs/decisions.md: nothing has been decided yet")
 
 
-def parse(text: str) -> tuple[list[Entry], list[str]]:
-    """The entries, and every format problem found"""
-    entries: list[Entry] = []
-    problems: list[str] = []
-    for n, line in enumerate(text.splitlines(), 1):
-        heading = HEADING.match(line)
-        if heading:
-            entries.append(Entry(int(heading.group(1)), heading.group(2).strip(), n))
-            continue
-        if line.startswith("## "):
-            problems.append(f"line {n}: a heading that isn't '## D-<n>: <title>'")
-            continue
-        item = FIELD.match(line)
-        if item and entries:
-            name, value = item.group(1), item.group(2).strip()
-            if name not in REQUIRED + OPTIONAL:
-                problems.append(f"line {n}: D-{entries[-1].number} has an unknown field '{name}'")
-            elif name in entries[-1].fields:
-                problems.append(f"line {n}: D-{entries[-1].number} repeats '{name}'")
-            else:
-                entries[-1].fields[name] = value
-        elif line.startswith("- ") and entries:
-            problems.append(f"line {n}: D-{entries[-1].number} has a malformed field line")
-    return entries, problems
-
-
-def check(entries: list[Entry]) -> list[str]:
+def check(entries: list[LogEntry]) -> list[str]:
     problems = []
     by_number = {e.number: e for e in entries}
     for i, entry in enumerate(entries, 1):
@@ -370,17 +151,7 @@ def check(entries: list[Entry]) -> list[str]:
     return problems
 
 
-def matches(entry: Entry, term: str) -> bool:
-    for scope in entry.applies():
-        if fnmatch.fnmatch(term, scope) or term.startswith(scope.rstrip("*").rstrip("/") + "/") or term == scope:
-            return True
-    if "/" in term or "." in term:
-        return False
-    text = f"{entry.title} {entry.fields.get('Rule', '')} {entry.fields.get('Applies to', '')}".lower()
-    return term.lower() in text
-
-
-def render(entry: Entry) -> str:
+def render(entry: LogEntry) -> str:
     lines = [f"## D-{entry.number}: {entry.title}", ""]
     lines += [f"- {name}: {entry.fields[name]}" for name in REQUIRED + OPTIONAL if name in entry.fields]
     return "\n".join(lines) + "\n"
@@ -404,13 +175,13 @@ def zone_field(zone: str, config: Path, now: dt.datetime) -> str:
     if zone not in ZONES:
         raise LogError(f"--zone {zone} is no zone id; zone ids: {', '.join(ZONES)}")
     found = policy(config)
-    level = found.levels[zone]
-    if level != "notify":
+    level = found.level(Zone(zone))
+    if level is not Level.NOTIFY:
         raise LogError(
             f"--zone {zone} is at {level} in {config}, not notify: only a rule an agent set at notify "
             "carries a Zone line; record a maintainer's answer without --zone"
         )
-    until = now.astimezone(UTC).replace(microsecond=0) + dt.timedelta(hours=found.veto_hours)
+    until = now.astimezone(UTC).replace(microsecond=0) + dt.timedelta(hours=int(found.veto_hours))
     return f"{zone} (notify, veto until {until.strftime(UNTIL)})"
 
 
@@ -444,7 +215,7 @@ def add(path: Path, args: argparse.Namespace, here: Path = Path()) -> int:
             end -= 1
         lines.insert(end, f"- Superseded by: D-{number}")
         text = "\n".join(lines) + "\n"
-    new = Entry(number, args.title, 0, fields)
+    new = LogEntry(number, args.title, 0, fields)
     if not DECIDED.match(fields["Decided"]):
         raise LogError("--source must be owner/repo#N and --date YYYY-MM-DD")
     path.parent.mkdir(parents=True, exist_ok=True)

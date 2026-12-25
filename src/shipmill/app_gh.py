@@ -31,7 +31,6 @@ from urllib.parse import unquote
 from shipmill import UVX, cli_command, command_marks, gh_call, item_marks, marker_text, verdicts
 from shipmill.agent_marker import BODY_LIMIT, carries, closed_with, decided_by, marked, stripped
 from shipmill.agents import MergeMethod
-from shipmill.classify import Pulls
 from shipmill.config import CONFIG_PATH, read_unchecked
 from shipmill.domain.items.origin import GATE_ENV, Origin, OriginLines, edited_origin, sent_origin, with_origin
 from shipmill.domain.marks.hand import OPERATION_WRITES
@@ -71,6 +70,7 @@ from shipmill.model import (
     Reopened,
 )
 from shipmill.operations import Code, Next, refuse
+from shipmill.ops.change_zones import Pulls
 from shipmill.question_family import DECISION_BY_NAMED, first_line, is_decided, is_question, is_relay
 
 GhRunner = Callable[[Sequence[str], Mapping[str, str]], int]  # argv and env in, gh's exit code out

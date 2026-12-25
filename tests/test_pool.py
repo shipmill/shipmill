@@ -23,11 +23,11 @@ from shipmill import item_list, link, model, pool, pool_marks, question_family
 from shipmill.agent_marker import marked
 from shipmill.autonomy import Autonomy, AutonomyPolicy
 from shipmill.cli import main
-from shipmill.decide import DecisionPolicy, Level, Zone
 from shipmill.domain.marks.mention import bare_mention
 from shipmill.errors import ReleaseError
 from shipmill.model import ItemRef, Kind
 from shipmill.operations import Refused
+from shipmill.policy.decide import DecisionPolicy, Level, Zone
 from shipmill.pr_plan import _gate
 from tests import threads, verdicts
 from tests.test_app import REPO as GH_REPO

@@ -12,15 +12,19 @@ from pathlib import Path
 import pytest
 
 from shipmill.agent_marker import PAIR, marked
-from shipmill.classify import Pulls
 from shipmill.cli import main
+from shipmill.commands import decide_classify
+from shipmill.commands.decide_classify import Reads
+from shipmill.domain.gate.pull_change import PullChange
 from shipmill.errors import ReleaseError
-from shipmill.github import PullChange
 from shipmill.gitrepo import Git
+from shipmill.ops.change_zones import Pulls
 from shipmill.review_record import Commit, Findings, Head, Request, Verdict, landing_section, record
 
 from . import reviews
 from .conftest import POLICY, guarded_home
+from .moved_commands import command
+from .moved_commands import text as text_of
 from .test_app import REPO, FakeSigner, key_file
 from .test_app_gh import WITH_APP, Host, checkout
 from .test_app_token import FAKE_GH, MintApi, executable
@@ -500,9 +504,19 @@ def test_s083_11_the_cli_posts_the_landing_of_decide_classify_at_the_recorded_he
     assert body.endswith(f"\n\n{SECTION}\n\n{PAIR}")
     # the same lines `decide classify --pr 41` prints after its zones, read the same way
     capsys.readouterr()
-    argv = ["--repo", str(root), "decide", "classify", "--pr", str(PULL)]
-    assert main(argv, pulls=AtHead((one(),)), record_reads=FakeReads(), rules_reader=Rules()) == 0
-    assert capsys.readouterr().out.splitlines()[-len(LANDING) :] == LANDING
+    reads = Reads(AtHead((one(),)), FakeReads(), Rules())
+    shown = command(decide_classify, "--repo", str(root), "--pr", str(PULL), "--text", reads=lambda root: reads)
+    assert text_of(shown).splitlines()[-len(LANDING) :] == LANDING
+
+
+def test_s171_9_a_stray_key_on_the_default_branch_stops_no_review_record(tmp_path: Path, host: Host) -> None:
+    """Spec 171 section 5: the record reads the landing as `decide classify` does, so a key shipmill
+    dropped leaves the review recorded"""
+    root = based(checkout(tmp_path, EARNED_APP.replace("[agents]\n", "[agents]\nstate_labels = true\n", 1)), **FILES)
+    assert "state_labels" in (root / ".github" / "shipmill.toml").read_text(encoding="utf-8")
+    gh, api = FakeGh(), MintApi(expires_from=dt.datetime.now(dt.UTC))
+    assert cli(root, host, gh, api, pulls=AtHead((one(),)), SHIPMILL_APP_KEY=str(key_file(tmp_path))) == 0
+    assert field_of(gh.calls[-1][0], "body").endswith(f"\n\n{SECTION}\n\n{PAIR}")
 
 
 @pytest.mark.parametrize(

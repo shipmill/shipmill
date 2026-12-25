@@ -14,10 +14,10 @@ from pathlib import Path
 from types import ModuleType
 
 from shipmill.app_gh import PR_CREATE, created_body, created_pull_body, other_body, write_command
-from shipmill.classify import DEFAULT_REF
 from shipmill.errors import ReleaseError
 from shipmill.gitrepo import REMOTE, Git
 
+DEFAULT_REF = "origin/HEAD"
 _GATE = "shipmill.scripts.pr_gate"  # pr_gate.py's logic (spec 148, S-148-9)
 _SYMREF = re.compile(r"^ref: refs/heads/(\S+)\tHEAD$", re.MULTILINE)  # `git ls-remote --symref origin HEAD`
 

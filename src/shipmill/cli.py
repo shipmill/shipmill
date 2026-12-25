@@ -15,11 +15,6 @@
   notes           print a release's notes
   operate         check environment health, promote after the bake, roll back; approve a proposal
   doctor          check that the repository is ready for the bot
-  decide          the decision policy (spec 030): classify prints the zones code detects for --pr N or --files
-                  PATH..., each with its level and reason, the strictest level, and the D-n candidates,
-                  the levels read at --ref (default origin/HEAD), never from the change; record prints
-                  each area a failed release touched, RAISED or CLEARED, with the clean releases since
-                  (spec 083); --json for each
   review          REVIEW.md, the review rubric (spec 024): check exits 1 naming the file, line, and rule
                   a structured section breaks; show prints the rubric for the files given with --path,
                   the root's and their directories' merged, as Markdown or --json; add-rule, protect,
@@ -146,16 +141,13 @@ from typing import Any, TextIO
 from shipmill import (
     agent_as_person,
     answer,
-    area_record,
     asking,
     cli_command,
-    decide,
     decision_label,
     decision_note,
     decision_veto,
     deprecations,
     deprecations_report,
-    earned,
     fragments,
     item_cache,
     item_list,
@@ -324,16 +316,6 @@ from shipmill.claims import (
     SplitHub,
     Until,
 )
-from shipmill.classify import (
-    DEFAULT_REF,
-    Base,
-    Classification,
-    Pulls,
-    RepoPath,
-    classify_change,
-    classify_paths,
-    policy_at,
-)
 from shipmill.claude_auth import ClaudeAuth, preflight_auth
 from shipmill.claude_pause import pauses_dir, usage_probe
 from shipmill.claude_token import FLAG as TOKEN_FLAG
@@ -350,7 +332,7 @@ from shipmill.claude_token import (
     read_key,
     read_token,
 )
-from shipmill.commands import entry, items_show
+from shipmill.commands import decide_classify, entry, items_show
 from shipmill.commands.frame import Desk
 from shipmill.config import CONFIG_PATH, Table, config_path
 from shipmill.config import read as read_config
@@ -459,7 +441,6 @@ from shipmill.github import (
     UPGRADE_LABEL,
     GhCli,
     GitHub,
-    PullChange,
     WriteThrough,
     comment_edited,
     commented,
@@ -545,6 +526,9 @@ from shipmill.operate import (
 )
 from shipmill.operations import Refused
 from shipmill.ops import progress, reported
+from shipmill.ops.area_record import RecordReads
+from shipmill.ops.change_zones import Pulls
+from shipmill.ops.classify import classify_change
 from shipmill.ops.item_answer import Limits
 from shipmill.permission_notice import Seams, api_reads
 from shipmill.planner import Actor, Event, Hotfix, Planner, Proposal
@@ -558,19 +542,22 @@ from shipmill.plugin import (
     session_project,
     switch,
 )
-from shipmill.policy import Lane, Policy
+from shipmill.policy import Lane, Policy, zone_levels
+from shipmill.policy.decide import Level
+from shipmill.pr_plan import DEFAULT_REF, default_ref, hold_plan
 from shipmill.pr_plan import _gate as _plan_gate
-from shipmill.pr_plan import default_ref, hold_plan
 from shipmill.product import DIRECTION, GitRef, GoalEnd, Horizon, Inherited, ItemId, Measure, Section, Serves
 from shipmill.product import check as check_product
 from shipmill.product import read as read_product
 from shipmill.product_home import HomeReach, inherited
 from shipmill.propose import close_released, propose, run_url
+from shipmill.revert import policy_at
 from shipmill.roles import LoginReader
 from shipmill.ruleset import ruleset as branch_ruleset
 from shipmill.sandbox import EXPERIMENTAL as SANDBOX_EXPERIMENTAL
 from shipmill.sandbox_grant import Deferred
 from shipmill.stamp import notes, sync
+from shipmill.store import change_base
 from shipmill.store.gate_job import gate_cli_of
 from shipmill.store.origin_head import state_folder
 from shipmill.tick_read import Reader as ReadIdentity
@@ -580,6 +567,7 @@ from shipmill.upgrades import UpgradeId, apply, find, offers, pending
 from shipmill.upgrades import propose as propose_upgrades
 from shipmill.version import Version
 from shipmill.views import items_show as graph_view
+from shipmill.views.decide_classify import landing_lines
 from shipmill.walk import DECISION_LABEL, VIEWS
 from shipmill.worktrees import ClaudeSessions, Sessions, judge, prune, table
 from shipmill.worktrees import report as worktrees_report
@@ -748,31 +736,6 @@ def _parser() -> argparse.ArgumentParser:
         help=f"check the sandbox as `{cli_command()} gate --sandbox` runs it, for a gate that isn't this host's"
         " launchd job (a launchd job's --sandbox is read from the job; spec 087)",
     )
-
-    p = sub.add_parser("decide", help="the decision policy's zones and levels, and the zones of a change (spec 030)")
-    deciding = p.add_subparsers(dest="decide", required=True)
-    q = deciding.add_parser(
-        "classify", help="print the zones code detects for a change, their strictest level, and the D-n candidates"
-    )
-    q.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
-    q.add_argument(
-        "--ref",
-        default=DEFAULT_REF,
-        help="read the levels, REVIEW.md, and the decisions log at this git ref, never from the change"
-        f" (default: {DEFAULT_REF})",
-    )
-    changed = q.add_mutually_exclusive_group(required=True)
-    changed.add_argument("--pr", type=int, metavar="N", help="the pull request, its files and diff read through gh")
-    changed.add_argument(
-        "--files", nargs="+", action="extend", metavar="PATH", help="changed paths; the diff rules don't apply"
-    )
-    q.add_argument("--json", action="store_true", help="print the classification as one JSON object")
-    q = deciding.add_parser(
-        "record",
-        help="print each area a failed release touched, raised or cleared, with the clean releases since (spec 083)",
-    )
-    q.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
-    q.add_argument("--json", action="store_true", help="print the record as one JSON object")
 
     p = sub.add_parser(
         "merge-checks",
@@ -1726,7 +1689,7 @@ def main(
     merge_gate: GateRun | None = None,
     gh_feed: GhFeed | None = None,
     gh_tee: GhTee | None = None,
-    record_reads: area_record.Reads | None = None,
+    record_reads: RecordReads | None = None,
     chains: link.ChainsRunner | None = None,
     claims: _ClaimsOf | None = None,
     execute: Exec | None = None,
@@ -1744,7 +1707,7 @@ def main(
     gh_runner for running `shipmill gh`'s gh, library for the library's repository
     `downstream start` and `collect` write checks on, downstream_reader for
     what doctor reads of the secrets and the downstream workflows, pulls for the pull
-    request `decide classify --pr` reads, merge_reader for the pull request a `shipmill
+    request `review record` classifies, merge_reader for the pull request a `shipmill
     gh` merge reads, credit_reader for what its credit reads (spec 049), login for the
     host's gh login, claude for the `claude plugin` and `gh api` commands
     plugin-clean runs, gh_capture for the gh that reads an edit's current body (spec 050), and
@@ -1756,8 +1719,8 @@ def main(
     doctor's landing row reads (spec 054), and merge_gate for the pr_gate.py a `shipmill gh` merge
     runs (spec 055), and gh_feed for running `shipmill gh`'s gh with the stdin the leak check read
     (spec 081), gh_tee for its `issue create`'s gh, whose printed URL names the item (S-158-37),
-    and record_reads for the issues and deployments `decide record` reads, and
-    `decide classify` when the base's levels ask for the production record (spec 083),
+    and record_reads for the issues and deployments it reads when the base's levels ask for the
+    production record (spec 083),
     and chains for the chains.py `link` and `unlink` run (spec 041),
     and claims for the claim refs `claim` reads and writes, given the checkout, its repo, and
     whether the call writes (spec 102), and git_env for the variables `queue`'s refusal runs its
@@ -1861,10 +1824,9 @@ def main(
             return _pr_open(root, args, through)  # spec 156: its write through shipmill gh's composed route
         if args.command == "review":
 
-            def classify(top: Path) -> tuple[Pulls, area_record.Reads, RulesReader | None]:
-                # S-083-11: read as `decide classify --pr` reads them, below
-                found = rules_reader or (GhRules(top) if shutil.which("gh") is not None else None)
-                return pulls or GhCli(top), record_reads or GhCli(top), found
+            def classify(top: Path) -> decide_classify.Reads:  # S-083-11: read as `decide classify --pr` reads them
+                own = decide_classify.Reads.of(top)
+                return decide_classify.Reads(pulls or own.pulls, record_reads or own.record, rules_reader or own.rules)
 
             return _review_record(root, args, through, classify)
         if args.command == "revert":
@@ -1989,11 +1951,6 @@ def main(
         return _product(root, args, HomeReach(api or UrllibApi(), signer or Openssl(), env, user_home))
     if args.command == "review":
         return _review(root, args)
-    if args.command == "decide" and args.decide == "record":
-        return _decide_record(root, args.json, record_reads or GhCli(root))
-    if args.command == "decide":
-        rules = rules_reader or (GhRules(root) if shutil.which("gh") is not None else None)
-        return _decide(root, args, pulls or GhCli(root), record_reads or GhCli(root), rules)
     if args.command == "merge-checks":
         return _merge_checks(root, args, rules_reader or (GhRules(root) if shutil.which("gh") is not None else None))
     if args.command == "downstream":
@@ -3575,9 +3532,9 @@ def _hold_never(
             None,
             operations.Next.MAINTAINER,
         )
-    base = Base.read(git, DEFAULT_REF)
+    base = change_base.read(git, DEFAULT_REF, policy_at(git, DEFAULT_REF))
     found = classify_change(base, reads, change)
-    never = [z for z in found.zones if z.level is decide.Level.NEVER]
+    never = [z for z in found.zones if z.level is Level.NEVER]
     if never:
         zones = "; ".join(f"{z.zone.value}: {z.reason}" for z in never)
         raise operations.refuse(  # S-154-3
@@ -3591,7 +3548,7 @@ def _hold_never(
         )
     if named_method(gh_args) is not None:  # S-072-6: the repo's settings read only for a named method
         hold_method(merge, gh_args, reads.merge_methods(), setting)
-    window = base.policy.land_window
+    window = base.settings.land_window
     if window is None:
         return _Held(target, number, None, None)
     label = window.queued_label
@@ -5596,8 +5553,8 @@ class _AskingHub:
     def _policy(self) -> Policy:
         return policy_at(Git(self._top), DEFAULT_REF)
 
-    def level(self, zone: str) -> decide.Level | None:
-        rows = decide.levels(self._policy().decisions, self._policy().autonomy)
+    def level(self, zone: str) -> Level | None:
+        rows = zone_levels.levels(self._policy().decisions, self._policy().autonomy)
         found = next((row for row in rows if row.zone.value == zone), None)
         if found is None:
             raise ReleaseError(f"the zone {zone} has no level on {DEFAULT_REF}")
@@ -6008,12 +5965,9 @@ def _claims_gh(top: Path, repo: str, writes: bool, *, environ: Mapping[str, str]
     return GhCli(top, env={**env, "GH_REPO": repo})
 
 
-# What `decide classify --pr` reads in a checkout: the pull request, the production record, and
-# the branch rules (spec 083); review record builds them only once its own checks pass
-type _PullReads = Callable[[Path], tuple[Pulls, area_record.Reads, RulesReader | None]]
-
-
-def _review_record(root: Path, args: argparse.Namespace, path: _GhPath, classify: _PullReads) -> int:
+def _review_record(
+    root: Path, args: argparse.Namespace, path: _GhPath, classify: Callable[[Path], decide_classify.Reads]
+) -> int:
     """S-055-16: `review record`, in the checkout's own repo, its GitHub read and write through
     `shipmill gh`'s path, as the App only; prints what it recorded. S-083-11: the review holds
     `decide classify --pr N`'s landing level and evidence, by the levels at origin/HEAD and read
@@ -6038,14 +5992,13 @@ def _review_record(root: Path, args: argparse.Namespace, path: _GhPath, classify
         vet.check("shipmill review record", [Text("the body", report)], repo)
 
     def landing(head: review_record.Head) -> list[str]:  # S-083-11
-        pulls, reads, rules = classify(top)
-        _, change, _, landed = _classify_pull(top, DEFAULT_REF, args.number, pulls, reads, rules)
-        if change.head != head.sha:
+        found = decide_classify.read(top, DEFAULT_REF, args.number, classify(top))
+        if found.head != head.sha:
             raise ReleaseError(
-                f"decide classify read #{args.number} at {change.head}, not the recorded head {head}: the pull "
+                f"decide classify read #{args.number} at {found.head}, not the recorded head {head}: the pull "
                 "request moved since the review, so review its current head and record that; nothing was written"
             )
-        return landed.lines()
+        return landing_lines(found.answer.landing)
 
     hub = _ReviewHub(top, repo, path)
     print(review_record.record(request, hub, lambda: _review_writes(top, path), leaks, landing))
@@ -6536,78 +6489,6 @@ def _user_logout(root: Path, args: argparse.Namespace, web: Web, environ: Mappin
     if not remove_login(app_id, login, home, web, environ, say):
         return 1
     print(f"deleted and revoked the user access token of `@{login}` for the App {app_id}")
-    return 0
-
-
-def _decide(
-    root: Path, args: argparse.Namespace, pulls: Pulls, reads: area_record.Reads, rules: RulesReader | None
-) -> int:
-    """Spec 030: `decide classify` by the levels at --ref, never the change's own, with the production record when the
-    levels there ask for it (spec 083); a pull request's with its landing level and evidence,
-    the required checks read through rules only when --ref has [decisions.earned]"""
-    git = Git(root)
-    if args.pr is not None and args.pr < 1:
-        raise ReleaseError(f"--pr is a pull request's number, got {args.pr}")
-    landed: earned.Landing | None = None  # a change given as --files has no evidence, and earns nothing
-    if args.pr is not None:
-        base, _, found, landed = _classify_pull(root, args.ref, args.pr, pulls, reads, rules)
-    else:
-        base = Base.read(git, args.ref).with_record(git, reads)
-        found = classify_paths(base, [RepoPath.given(p) for p in args.files])
-    if args.json:  # S-052-11: the refused keys of the config at --ref, whose levels it read
-        record = found.record() if landed is None else landed.classified(found)
-        sys.stdout.write(json.dumps(record | {"refused": refused.records(base.policy.refused)}, indent=2) + "\n")
-    else:
-        sys.stdout.write(found.text() if landed is None else landed.text(found))
-    return 0
-
-
-def _classify_pull(
-    root: Path, ref: str, number: int, pulls: Pulls, reads: area_record.Reads, rules: RulesReader | None
-) -> tuple[Base, PullChange, Classification, earned.Landing]:
-    """`decide classify --pr N` by the levels at ref (D-48): the base, the pull request's
-    change as GitHub gives it now, its zones, and its landing level and evidence (spec 083)"""
-    git = Git(root)
-    base = Base.read(git, ref).with_record(git, reads)
-    change = pulls.pull_change(number)
-    found = classify_change(base, pulls, change)
-    return base, change, found, _landing(root, base, change, found, rules)
-
-
-def _landing(
-    root: Path, base: Base, change: PullChange, found: Classification, rules: RulesReader | None
-) -> earned.Landing:
-    """Spec 083: the pull request's landing level by the base's [decisions] alone (D-48, D-101).
-    The required checks are read only when the base has [decisions.earned], and the raised
-    areas count only when with_record read them; what wasn't read holds nothing"""
-    decisions = base.policy.decisions
-    raised = frozenset(base.raised) if base.record_reason() is not None else None
-    proof = None if decisions.earned is None else _proof(root, base.policy, change, rules)
-    changed, unmeasured = earned.changed_of(change)
-    return earned.landing(found, changed, decisions, raised, proof, unmeasured)
-
-
-def _proof(root: Path, policy: Policy, change: PullChange, rules: RulesReader | None) -> earned.Proof:
-    """Whether the base's branch requires a check that proves, by merge_checks.py's reading
-    (spec 080) of the base repo's rules; a reading that fails holds nothing, never stops it"""
-    land = policy.autonomy.configured(Stage(StageKind.LAND))
-    try:
-        found = merge_checks.report(root, change.repo or _known_origin(root), policy.branch, land, rules)
-    except ReleaseError as exc:  # a workflow or package.json the reading can't read
-        return earned.Proof(None, f"the required checks can't be read: {exc}")
-    return earned.proof_of(found)
-
-
-def _decide_record(root: Path, as_json: bool, reads: area_record.Reads) -> int:
-    """Spec 083: the production record of each area a failed release touched, by the working
-    tree's [operate] incident_label and [decisions] clean_releases; printed only once every
-    read is done, so a read that fails prints no area"""
-    policy = Policy.load(config_path(root))
-    found = area_record.read(Git(root), reads, policy.operate.incident_label, policy.decisions.clean_releases)
-    if as_json:
-        print(json.dumps(found.record(), indent=2))
-    else:
-        sys.stdout.write(found.text())
     return 0
 
 

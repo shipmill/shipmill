@@ -8,27 +8,30 @@ from typing import Any
 import pytest
 
 from shipmill.agent_marker import MARKER
-from shipmill.classify import Pulls, RepoPath
-from shipmill.cli import main
-from shipmill.commands import decide_levels
+from shipmill.commands import decide_classify, decide_levels
+from shipmill.commands.decide_classify import Reads
 from shipmill.config import CONFIG_PATH
-from shipmill.errors import ReleaseError
-from shipmill.github import (
+from shipmill.domain.gate.pull_change import (
     FileChange,
-    GhCli,
     IssueParent,
     PullChange,
+    RepoPath,
     RunAttempt,
     RunJob,
     SpecIssue,
-    spec_issue_of,
 )
+from shipmill.errors import ReleaseError
+from shipmill.github import GhCli, spec_issue_of
+from shipmill.landing import RulesReader
 from shipmill.model import Kind, Labels
+from shipmill.ops.area_record import RecordReads
+from shipmill.ops.change_zones import Pulls
 
 from . import items
 from .conftest import POLICY, Repo
 from .gh_fakes import SH_DROP
-from .moved_commands import answer, command, text
+from .moved_commands import Ran, answer, command, refused_by, text
+from .test_area_record import FakeReads
 
 CONFIG = CONFIG_PATH.as_posix()
 BASE = "b" * 40
@@ -131,10 +134,20 @@ def commit(repo: Repo, config: str = POLICY, **files: str) -> None:
     repo.git.run("remote", "set-head", "origin", "main")
 
 
-def run(repo: Repo, capsys: pytest.CaptureFixture[str], *args: str, pulls: Pulls | None = None) -> dict[str, Any]:
-    assert main(["--repo", str(repo.root), "decide", *args, "--json"], pulls=pulls or FakePulls()) == 0
-    found: dict[str, Any] = json.loads(capsys.readouterr().out)
-    return found
+def classified(
+    repo: Repo,
+    *args: str,
+    pulls: Pulls | None = None,
+    record: RecordReads | None = None,
+    rules: RulesReader | None = None,
+) -> Ran:
+    """`decide classify` run on the checkout, what it reads of GitHub given"""
+    reads = Reads(pulls or FakePulls(), record or FakeReads(), rules)
+    return command(decide_classify, "--repo", str(repo.root), *args, reads=lambda root: reads)
+
+
+def run(repo: Repo, *args: str, pulls: Pulls | None = None) -> dict[str, Any]:
+    return answer(classified(repo, *args, "--json", pulls=pulls))
 
 
 def zone_levels(repo: Repo, *args: str) -> dict[str, Any]:
@@ -311,44 +324,36 @@ def test_s040_12_levels_list_triage_fix_and_land_from_autonomy_mapped_as_release
 # -- classify --files -------------------------------------------------------------------------
 
 
-def test_s030_6_classify_files_detects_direction_and_security_and_nothing_for_code(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s030_6_classify_files_detects_direction_and_security_and_nothing_for_code(repo: Repo) -> None:
     commit(repo)
     for path in ("docs/product.md", "docs/product/goals.md"):
-        found = run(repo, capsys, "classify", "--files", path)
+        found = run(repo, "--files", path)
         assert zones_of(found) == {"direction": "never"}
         assert found["level"] == "never"
-    found = run(repo, capsys, "classify", "--files", ".github/workflows/ci.yml")
+    found = run(repo, "--files", ".github/workflows/ci.yml")
     assert zones_of(found) == {"security": "ask"}
     assert found["level"] == "ask"
-    found = run(repo, capsys, "classify", "--files", "src/x.py")
+    found = run(repo, "--files", "src/x.py")
     assert found == {"level": None, "zones": [], "candidates": [], "refused": []}
 
 
-def test_s030_6_the_strictest_level_wins_and_each_zone_has_its_reason(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s030_6_the_strictest_level_wins_and_each_zone_has_its_reason(repo: Repo) -> None:
     commit(repo)
-    found = run(repo, capsys, "classify", "--files", "./.github/workflows/ci.yml", "docs/product.md")
+    found = run(repo, "--files", "./.github/workflows/ci.yml", "docs/product.md")
     assert found["level"] == "never"
     assert [z["zone"] for z in found["zones"]] == ["direction", "security"]  # the zone table's order
     assert all(z["reason"] for z in found["zones"])
 
 
-def test_s030_6_paths_alone_count_the_config_as_both_of_its_zones(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s030_6_paths_alone_count_the_config_as_both_of_its_zones(repo: Repo) -> None:
     commit(repo)
-    assert zones_of(run(repo, capsys, "classify", "--files", CONFIG)) == {"decision-policy": "never", "security": "ask"}
+    assert zones_of(run(repo, "--files", CONFIG)) == {"decision-policy": "never", "security": "ask"}
 
 
-def test_s030_6_classify_text_form(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s030_6_classify_text_form(repo: Repo) -> None:
     commit(repo)
-    assert main(["--repo", str(repo.root), "decide", "classify", "--files", "src/x.py"]) == 0
-    assert capsys.readouterr().out == "level: none, no zone detected\n"
-    assert main(["--repo", str(repo.root), "decide", "classify", "--files", "docs/product.md"]) == 0
-    out = capsys.readouterr().out.splitlines()
+    assert text(classified(repo, "--files", "src/x.py", "--text")) == "level: none, no zone detected\n"
+    out = text(classified(repo, "--files", "docs/product.md", "--text")).splitlines()
     assert out[0] == "level: never"
     assert out[1].startswith("zone: direction at never: docs/product.md edits")
 
@@ -369,96 +374,86 @@ def config_change(before: str, after: str) -> FakePulls:
     )
 
 
-def test_s030_7_a_changed_key_under_decisions_is_decision_policy(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s030_7_a_changed_key_under_decisions_is_decision_policy(repo: Repo) -> None:
     commit(repo)
     pulls = config_change(POLICY, POLICY + '\n[decisions]\ntriage-verdict = "ask"\n')
-    found = run(repo, capsys, "classify", "--pr", "7", pulls=pulls)
+    found = run(repo, "--pr", "7", pulls=pulls)
     assert zones_of(found) == {"decision-policy": "never"}
     assert found["level"] == "never"
 
 
-def test_s030_7_another_section_of_the_config_is_security_and_not_decision_policy(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s030_7_another_section_of_the_config_is_security_and_not_decision_policy(repo: Repo) -> None:
     commit(repo)
     decisions = '\n[decisions]\ntriage-verdict = "ask"\n'
     pulls = config_change(POLICY + decisions, POLICY.replace('name = "demo"', 'name = "other"') + decisions)
-    assert zones_of(run(repo, capsys, "classify", "--pr", "7", pulls=pulls)) == {"security": "ask"}
+    assert zones_of(run(repo, "--pr", "7", pulls=pulls)) == {"security": "ask"}
 
 
-def test_s030_7_a_comment_in_decisions_is_neither(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s030_7_a_comment_in_decisions_is_neither(repo: Repo) -> None:
     commit(repo)
     before = POLICY + '\n[decisions]\ntriage-verdict = "ask"\n'
     after = POLICY + '\n[decisions]\n# the maintainer wants to see each verdict\ntriage-verdict = "ask"  # for now\n'
-    found = run(repo, capsys, "classify", "--pr", "7", pulls=config_change(before, after))
+    found = run(repo, "--pr", "7", pulls=config_change(before, after))
     assert found.pop("landing")["level"] is None  # spec 083: a pull request's landing, no zone detected
     assert found == {"level": None, "zones": [], "candidates": [], "refused": []}
 
 
-def test_s030_7_an_added_or_unparseable_config_counts_as_both(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s030_7_an_added_or_unparseable_config_counts_as_both(repo: Repo) -> None:
     commit(repo)
     added = FakePulls((FileChange(CONFIG, "added", patch("x")),), {(HEAD, CONFIG): POLICY + "\n[decisions]\n"})
-    assert zones_of(run(repo, capsys, "classify", "--pr", "7", pulls=added)) == {"security": "ask"}  # empty table
+    assert zones_of(run(repo, "--pr", "7", pulls=added)) == {"security": "ask"}  # empty table
     broken = config_change(POLICY, POLICY + "\n[decisions\n")
-    assert zones_of(run(repo, capsys, "classify", "--pr", "7", pulls=broken)) == {
+    assert zones_of(run(repo, "--pr", "7", pulls=broken)) == {
         "decision-policy": "never",
         "security": "ask",
     }
 
 
-def test_s030_8_a_spec_whose_status_line_becomes_approved_is_scope(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s030_8_a_spec_whose_status_line_becomes_approved_is_scope(repo: Repo) -> None:
     commit(repo)
     approved = FakePulls(
         (FileChange(SPEC, "modified", patch("status: approved", removed=("status: draft",), start=3)),),
         {(BASE, SPEC): spec_text("draft"), (HEAD, SPEC): spec_text("approved")},
     )
-    found = run(repo, capsys, "classify", "--pr", "8", pulls=approved)
+    found = run(repo, "--pr", "8", pulls=approved)
     assert zones_of(found) == {"scope": "ask"}
     assert found["zones"][0]["reason"] == f"{SPEC}'s status line becomes approved"
     new = FakePulls((FileChange(SPEC, "added", patch("x")),), {(HEAD, SPEC): spec_text("approved")})
-    assert zones_of(run(repo, capsys, "classify", "--pr", "8", pulls=new)) == {"scope": "ask"}
+    assert zones_of(run(repo, "--pr", "8", pulls=new)) == {"scope": "ask"}
     still = FakePulls(
         (FileChange(SPEC, "modified", patch("x")),),
         {(BASE, SPEC): spec_text("approved"), (HEAD, SPEC): spec_text("approved", "more")},
     )
-    assert zones_of(run(repo, capsys, "classify", "--pr", "8", pulls=still)) == {}
+    assert zones_of(run(repo, "--pr", "8", pulls=still)) == {}
     draft = FakePulls((FileChange(SPEC, "added", patch("x")),), {(HEAD, SPEC): spec_text("draft")})
-    assert zones_of(run(repo, capsys, "classify", "--pr", "8", pulls=draft)) == {"scope": "ask"}  # #2479
+    assert zones_of(run(repo, "--pr", "8", pulls=draft)) == {"scope": "ask"}  # #2479
     old = "docs/specs/030-x.md"
     renamed = FakePulls(
         (FileChange(SPEC, "renamed", "", previous=old),),
         {(BASE, old): spec_text("approved"), (HEAD, SPEC): spec_text("approved")},
     )
-    assert zones_of(run(repo, capsys, "classify", "--pr", "8", pulls=renamed)) == {}
+    assert zones_of(run(repo, "--pr", "8", pulls=renamed)) == {}
 
 
-def test_s030_8_a_body_line_reading_status_approved_in_a_draft_spec_is_no_approval(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s030_8_a_body_line_reading_status_approved_in_a_draft_spec_is_no_approval(repo: Repo) -> None:
     commit(repo)
     body = spec_text("draft", "```", "status: approved", "```")
     pulls = FakePulls(
         (FileChange(SPEC, "modified", patch("```", "status: approved", "```", start=8)),),
         {(BASE, SPEC): spec_text("draft"), (HEAD, SPEC): body},
     )
-    found = run(repo, capsys, "classify", "--pr", "8", pulls=pulls)
+    found = run(repo, "--pr", "8", pulls=pulls)
     assert [z["reason"] for z in found["zones"]] == [DRAFT_REASON]  # a draft still (#2479), never approved
 
 
-def test_s030_8_a_header_going_from_draft_to_approved_is_scope_whatever_else_the_diff_removes(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s030_8_a_header_going_from_draft_to_approved_is_scope_whatever_else_the_diff_removes(repo: Repo) -> None:
     """The approval and the removal of a body example reading `status: approved`, in one diff"""
     commit(repo)
     pulls = FakePulls(
         (FileChange(SPEC, "modified", patch("status: approved", removed=("status: draft", "status: approved"))),),
         {(BASE, SPEC): spec_text("draft", "status: approved"), (HEAD, SPEC): spec_text("approved")},
     )
-    assert zones_of(run(repo, capsys, "classify", "--pr", "8", pulls=pulls)) == {"scope": "ask"}
+    assert zones_of(run(repo, "--pr", "8", pulls=pulls)) == {"scope": "ask"}
 
 
 # -- accepted-spec (spec 067) -----------------------------------------------------------------
@@ -507,11 +502,11 @@ def approving(body: str, *issues: SpecIssue, files: tuple[FileChange, ...] = ())
     ],
 )
 def test_s067_4_a_spec_of_accepted_work_is_accepted_spec_not_scope(
-    repo: Repo, capsys: pytest.CaptureFixture[str], body: str, issues: tuple[SpecIssue, ...], why: str | None
+    repo: Repo, body: str, issues: tuple[SpecIssue, ...], why: str | None
 ) -> None:
     commit(repo)
     pulls = approving(f"{body}\n\n## Plan\n", *issues)
-    found = run(repo, capsys, "classify", "--pr", "8", pulls=pulls)
+    found = run(repo, "--pr", "8", pulls=pulls)
     assert zones_of(found) == {"accepted-spec": "ask"}  # the default level (D-63)
     assert found["level"] == "ask"
     if why is not None:
@@ -519,14 +514,12 @@ def test_s067_4_a_spec_of_accepted_work_is_accepted_spec_not_scope(
     assert sorted(pulls.issue_reads) == sorted({i.number for i in issues})  # each read once
 
 
-def test_s067_4_accepted_spec_takes_the_bases_level_and_the_issues_are_read_once_per_pull_request(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s067_4_accepted_spec_takes_the_bases_level_and_the_issues_are_read_once_per_pull_request(repo: Repo) -> None:
     commit(repo, POLICY + '\n[decisions]\naccepted-spec = "notify"\n')
     other = "docs/specs/032-y.md"
     pulls = approving(items.spec_pull("#12"), opportunity(), files=(FileChange(other, "added", patch("x")),))
     pulls.texts[(HEAD, other)] = spec_text("approved")
-    found = run(repo, capsys, "classify", "--pr", "8", pulls=pulls)
+    found = run(repo, "--pr", "8", pulls=pulls)
     assert zones_of(found) == {"accepted-spec": "notify"}
     assert found["level"] == "notify"
     assert pulls.issue_reads == [12]
@@ -590,10 +583,10 @@ def test_s067_4_accepted_spec_takes_the_bases_level_and_the_issues_are_read_once
     ],
 )
 def test_s067_5_a_spec_whose_work_is_not_accepted_stays_scope(
-    repo: Repo, capsys: pytest.CaptureFixture[str], body: str, issues: tuple[SpecIssue, ...], why: str | None
+    repo: Repo, body: str, issues: tuple[SpecIssue, ...], why: str | None
 ) -> None:
     commit(repo, POLICY + '\n[decisions]\naccepted-spec = "notify"\n')
-    found = run(repo, capsys, "classify", "--pr", "8", pulls=approving(body, *issues))
+    found = run(repo, "--pr", "8", pulls=approving(body, *issues))
     assert zones_of(found) == {"scope": "ask"}
     if why is not None:
         assert found["zones"][0]["reason"] == f"{SPEC}'s status line becomes approved; its work is not accepted: {why}"
@@ -608,31 +601,27 @@ def test_s067_5_a_spec_whose_work_is_not_accepted_stays_scope(
         pytest.param("Spec for #12", id="a-persons-line"),  # spec 160: their reading, never the line
     ],
 )
-def test_s067_5_a_body_naming_no_spec_for_issue_stays_scope_and_reads_none(
-    repo: Repo, capsys: pytest.CaptureFixture[str], body: str
-) -> None:
+def test_s067_5_a_body_naming_no_spec_for_issue_stays_scope_and_reads_none(repo: Repo, body: str) -> None:
     commit(repo, POLICY + '\n[decisions]\naccepted-spec = "notify"\n')
     pulls = approving(body, issue())
-    found = run(repo, capsys, "classify", "--pr", "8", pulls=pulls)
+    found = run(repo, "--pr", "8", pulls=pulls)
     assert zones_of(found) == {"scope": "ask"}
     assert found["zones"][0]["reason"] == f"{SPEC}'s status line becomes approved"
     assert pulls.issue_reads == []
 
 
-def test_s067_6_direction_and_decision_policy_are_reported_beside_accepted_spec(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s067_6_direction_and_decision_policy_are_reported_beside_accepted_spec(repo: Repo) -> None:
     commit(repo, POLICY + '\n[decisions]\naccepted-spec = "notify"\n')
     direction = approving(
         items.spec_pull("#12"), opportunity(), files=(FileChange("docs/product.md", "modified", patch("x")),)
     )
-    found = run(repo, capsys, "classify", "--pr", "8", pulls=direction)
+    found = run(repo, "--pr", "8", pulls=direction)
     assert zones_of(found) == {"direction": "never", "accepted-spec": "notify"}
     assert found["level"] == "never"  # the strictest wins
     policy = approving(items.spec_pull("#12"), opportunity(), files=(FileChange(CONFIG, "modified", patch("x")),))
     policy.texts[(BASE, CONFIG)] = POLICY + '\n[decisions]\naccepted-spec = "notify"\n'
     policy.texts[(HEAD, CONFIG)] = POLICY + '\n[decisions]\naccepted-spec = "ask"\n'
-    found = run(repo, capsys, "classify", "--pr", "8", pulls=policy)
+    found = run(repo, "--pr", "8", pulls=policy)
     assert zones_of(found) == {"decision-policy": "never", "accepted-spec": "notify"}
     assert found["level"] == "never"
 
@@ -653,29 +642,25 @@ def drafting(status: str, *issues: SpecIssue, file: FileChange | None = None, ba
     return FakePulls((change,), texts, body=items.spec_pull("#12", "## Plan\n"), issues={i.number: i for i in issues})
 
 
-def test_2479_a_pull_request_adding_or_changing_a_draft_spec_is_scope(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_2479_a_pull_request_adding_or_changing_a_draft_spec_is_scope(repo: Repo) -> None:
     """#2375's and #2381's shape: a draft spec for an issue the App filed, which is no accepted work"""
     commit(repo, NOTIFY)
-    found = run(repo, capsys, "classify", "--pr", "8", pulls=drafting("draft", APPS_ISSUE))
+    found = run(repo, "--pr", "8", pulls=drafting("draft", APPS_ISSUE))
     assert zones_of(found) == {"scope": "ask"}
     assert found["level"] == "ask"
     why = "#12 was filed by shipmill-romamo, a bot"
     assert found["zones"][0]["reason"] == f"{DRAFT_REASON}; its work is not accepted: {why}"
-    changed = run(repo, capsys, "classify", "--pr", "8", pulls=drafting("draft", APPS_ISSUE, base="draft"))
+    changed = run(repo, "--pr", "8", pulls=drafting("draft", APPS_ISSUE, base="draft"))
     assert zones_of(changed) == {"scope": "ask"}
-    unread = run(repo, capsys, "classify", "--pr", "8", pulls=drafting("", APPS_ISSUE))
+    unread = run(repo, "--pr", "8", pulls=drafting("", APPS_ISSUE))
     assert zones_of(unread) == {"scope": "ask"}
     reason = f"{SPEC} is a spec with no status line, which lands on the maintainer's approval (D-49)"
     assert unread["zones"][0]["reason"] == f"{reason}; its work is not accepted: {why}"
 
 
-def test_2479_a_draft_spec_of_accepted_work_is_accepted_spec_at_the_bases_level(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_2479_a_draft_spec_of_accepted_work_is_accepted_spec_at_the_bases_level(repo: Repo) -> None:
     commit(repo, NOTIFY)
-    found = run(repo, capsys, "classify", "--pr", "8", pulls=drafting("draft", issue()))
+    found = run(repo, "--pr", "8", pulls=drafting("draft", issue()))
     assert zones_of(found) == {"accepted-spec": "notify"}
     why = "#12 was filed by maintainer (OWNER)"
     assert found["zones"][0]["reason"] == f"{DRAFT_REASON}, and its work is accepted: {why}"
@@ -693,13 +678,13 @@ def test_2479_a_draft_spec_of_accepted_work_is_accepted_spec_at_the_bases_level(
     ],
 )
 def test_2479_a_spec_already_approved_and_a_file_that_is_no_spec_are_no_zone(
-    repo: Repo, capsys: pytest.CaptureFixture[str], status: str, base: str | None, file: FileChange | None
+    repo: Repo, status: str, base: str | None, file: FileChange | None
 ) -> None:
     commit(repo, NOTIFY)
     pulls = drafting(status, APPS_ISSUE, file=file, base=base)
     if file is not None:
         pulls.texts |= {(sha, file.path): text for (sha, _), text in pulls.texts.items()}
-    found = run(repo, capsys, "classify", "--pr", "8", pulls=pulls)
+    found = run(repo, "--pr", "8", pulls=pulls)
     assert zones_of(found) == {}
     assert pulls.issue_reads == []
 
@@ -714,11 +699,11 @@ def test_2479_a_spec_already_approved_and_a_file_that_is_no_spec_are_no_zone(
     ],
 )
 def test_2479_a_built_or_stopped_spec_never_approved_at_the_base_is_scope(
-    repo: Repo, capsys: pytest.CaptureFixture[str], status: str, base: str | None
+    repo: Repo, status: str, base: str | None
 ) -> None:
     """A spec pull request can't skip the approval by writing a settled status"""
     commit(repo, NOTIFY)
-    found = run(repo, capsys, "classify", "--pr", "8", pulls=drafting(status, APPS_ISSUE, base=base))
+    found = run(repo, "--pr", "8", pulls=drafting(status, APPS_ISSUE, base=base))
     assert zones_of(found) == {"scope": "ask"}
     spec = f"a {status} spec never approved at the merge base"
     reason = f"{SPEC} is {spec}, which lands on the maintainer's approval (D-49)"
@@ -756,7 +741,7 @@ def test_s067_4_gh_reads_a_spec_for_issue_with_its_state_labels_author_and_body(
 
 @pytest.mark.parametrize("status", [404, 410])
 def test_s067_5_a_spec_for_issue_github_has_not_stays_scope_rather_than_exiting_2(
-    repo: Repo, capsys: pytest.CaptureFixture[str], tmp_path: Path, status: int
+    repo: Repo, tmp_path: Path, status: int
 ) -> None:
     """A body anyone can write names a number GitHub has no issue for (never filed, or deleted):
     the work is not accepted, so it asks in scope; exiting 2 would stop pr_gate for every PR"""
@@ -774,7 +759,7 @@ def test_s067_5_a_spec_for_issue_github_has_not_stays_scope_rather_than_exiting_
 
     texts = {(BASE, SPEC): spec_text("draft"), (HEAD, SPEC): spec_text("approved")}
     pulls = Unfiled((APPROVES,), texts, body=items.spec_pull("#12"))
-    found = run(repo, capsys, "classify", "--pr", "8", pulls=pulls)
+    found = run(repo, "--pr", "8", pulls=pulls)
     assert zones_of(found) == {"scope": "ask"}
     reason = f"{SPEC}'s status line becomes approved; its work is not accepted: #12 is no issue GitHub has"
     assert found["zones"][0]["reason"] == reason
@@ -789,39 +774,35 @@ def test_s067_5_a_field_gh_gives_no_readable_value_for_reads_as_none() -> None:
         spec_issue_of([], 14)
 
 
-def test_s030_8_a_changelog_line_under_a_major_heading_is_contract_change(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s030_8_a_changelog_line_under_a_major_heading_is_contract_change(repo: Repo) -> None:
     commit(repo)
     head = "# Changelog\n\n## [Unreleased]\n\n### Breaking\n\n- Drop --old (#9)\n\n### Added\n\n- A flag (#9)\n"
     breaking = FakePulls(
         (FileChange("CHANGELOG.md", "modified", patch("### Breaking", "", "- Drop --old (#9)", "", start=5)),),
         {(HEAD, "CHANGELOG.md"): head},
     )
-    found = run(repo, capsys, "classify", "--pr", "9", pulls=breaking)
+    found = run(repo, "--pr", "9", pulls=breaking)
     assert zones_of(found) == {"contract-change": "ask"}
     assert found["zones"][0]["reason"] == "CHANGELOG.md:7 adds an entry under ### Breaking, a [bump] major heading"
     added = FakePulls(
         (FileChange("CHANGELOG.md", "modified", patch("- A flag (#9)", start=11)),),
         {(HEAD, "CHANGELOG.md"): head},
     )
-    assert zones_of(run(repo, capsys, "classify", "--pr", "9", pulls=added)) == {}
+    assert zones_of(run(repo, "--pr", "9", pulls=added)) == {}
 
 
-def test_s030_8_a_fragment_under_a_major_heading_is_contract_change(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s030_8_a_fragment_under_a_major_heading_is_contract_change(repo: Repo) -> None:
     commit(repo, FRAGMENTS)
     fragment = "changelog.d/9-drop-old.md"
     text = "### Breaking\n\n- Drop --old (#9)\n"
     pulls = FakePulls((FileChange(fragment, "added", patch(*text.splitlines())),), {(HEAD, fragment): text})
-    assert zones_of(run(repo, capsys, "classify", "--pr", "9", pulls=pulls)) == {"contract-change": "ask"}
+    assert zones_of(run(repo, "--pr", "9", pulls=pulls)) == {"contract-change": "ask"}
     minor = "### Added\n\n- A flag (#9)\n"
     pulls = FakePulls((FileChange(fragment, "added", patch(*minor.splitlines())),), {(HEAD, fragment): minor})
-    assert zones_of(run(repo, capsys, "classify", "--pr", "9", pulls=pulls)) == {}
+    assert zones_of(run(repo, "--pr", "9", pulls=pulls)) == {}
 
 
-def test_s030_8_a_path_a_base_review_glob_covers_is_protected(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s030_8_a_path_a_base_review_glob_covers_is_protected(repo: Repo) -> None:
     commit(repo, **{"REVIEW.md": REVIEW, "skills/REVIEW.md": "## Protected areas\n\n- `scripts/*.py`: the gate\n"})
     pulls = FakePulls(
         (
@@ -830,7 +811,7 @@ def test_s030_8_a_path_a_base_review_glob_covers_is_protected(repo: Repo, capsys
             FileChange("src/other.py", "modified", patch("x")),
         )
     )
-    found = run(repo, capsys, "classify", "--pr", "10", pulls=pulls)
+    found = run(repo, "--pr", "10", pulls=pulls)
     assert zones_of(found) == {"protected": "ask"}
     reason = found["zones"][0]["reason"]
     assert "src/release/land.py matches `src/release/**` (REVIEW.md): a release users install" in reason
@@ -838,18 +819,14 @@ def test_s030_8_a_path_a_base_review_glob_covers_is_protected(repo: Repo, capsys
     assert "src/other.py" not in reason
 
 
-def test_s030_8_a_review_glob_only_the_pull_request_adds_protects_nothing(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s030_8_a_review_glob_only_the_pull_request_adds_protects_nothing(repo: Repo) -> None:
     commit(repo)
     repo.write("REVIEW.md", REVIEW)  # in the working tree only, as a pull request's would be
     pulls = FakePulls((FileChange("src/release/land.py", "modified", patch("x")),))
-    assert zones_of(run(repo, capsys, "classify", "--pr", "10", pulls=pulls)) == {}
+    assert zones_of(run(repo, "--pr", "10", pulls=pulls)) == {}
 
 
-def test_s030_9_the_levels_come_from_the_ref_never_from_the_change(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s030_9_the_levels_come_from_the_ref_never_from_the_change(repo: Repo) -> None:
     commit(repo)
     relaxed = POLICY + '\n[decisions]\ndirection = "ask"\n'
     repo.write(CONFIG, relaxed)  # the pull request's checkout sets it
@@ -860,27 +837,24 @@ def test_s030_9_the_levels_come_from_the_ref_never_from_the_change(
         ),
         {(BASE, CONFIG): POLICY, (HEAD, CONFIG): relaxed},
     )
-    found = run(repo, capsys, "classify", "--pr", "11", pulls=pulls)
+    found = run(repo, "--pr", "11", pulls=pulls)
     assert zones_of(found) == {"direction": "never", "decision-policy": "never"}
-    assert zones_of(run(repo, capsys, "classify", "--files", "docs/product.md")) == {"direction": "never"}
+    assert zones_of(run(repo, "--files", "docs/product.md")) == {"direction": "never"}
     repo.git.run("add", "-A")
     repo.git.run("commit", "-q", "-m", "relax")
     branch = repo.git.sha()
     # --ref names the base explicitly; at a ref that holds the relaxed config, it is what counts
-    relaxed_base = run(repo, capsys, "classify", "--ref", branch, "--files", "docs/product.md")
+    relaxed_base = run(repo, "--ref", branch, "--files", "docs/product.md")
     assert zones_of(relaxed_base) == {"direction": "ask"}
-    assert zones_of(run(repo, capsys, "classify", "--files", "docs/product.md")) == {"direction": "never"}
+    assert zones_of(run(repo, "--files", "docs/product.md")) == {"direction": "never"}
 
 
 def test_s030_9_a_ref_the_checkout_lacks_exits_2(repo: Repo) -> None:
     commit(repo)
-    with pytest.raises(ReleaseError, match="nope is not in"):
-        main(["--repo", str(repo.root), "decide", "classify", "--ref", "nope", "--files", "src/x.py"])
+    assert refused_by(classified(repo, "--ref", "nope", "--files", "src/x.py")).startswith("nope is not in")
 
 
-def test_s030_10_candidates_list_active_decisions_covering_a_changed_path_and_never_as_zones(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s030_10_candidates_list_active_decisions_covering_a_changed_path_and_never_as_zones(repo: Repo) -> None:
     commit(repo, **{"docs/decisions.md": LOG})
     pulls = FakePulls(
         (
@@ -888,21 +862,21 @@ def test_s030_10_candidates_list_active_decisions_covering_a_changed_path_and_ne
             FileChange("docs/product/goals.md", "renamed", patch("x"), previous="docs/goals.md"),
         )
     )
-    found = run(repo, capsys, "classify", "--pr", "12", pulls=pulls)
+    found = run(repo, "--pr", "12", pulls=pulls)
     assert found["candidates"] == [
         {"decision": "D-1", "title": "Settings live in one file"},
         {"decision": "D-3", "title": "The direction is the maintainer's, docs/product/ too"},
     ]  # D-2 is superseded
     assert zones_of(found) == {"direction": "never"}
     assert not any(z["zone"].startswith("D-") or z["zone"] == "rule-departure" for z in found["zones"])
-    code = run(repo, capsys, "classify", "--pr", "12", pulls=FakePulls((FileChange("src/x.py", "modified", "x"),)))
+    code = run(repo, "--pr", "12", pulls=FakePulls((FileChange("src/x.py", "modified", "x"),)))
     assert code.pop("landing")["level"] is None  # spec 083: a pull request's landing, no zone detected
     assert code == {"level": None, "zones": [], "candidates": [], "refused": []}
 
 
-def test_s030_10_without_a_log_there_are_no_candidates(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s030_10_without_a_log_there_are_no_candidates(repo: Repo) -> None:
     commit(repo)
-    assert run(repo, capsys, "classify", "--files", CONFIG)["candidates"] == []
+    assert run(repo, "--files", CONFIG)["candidates"] == []
 
 
 def test_s030_8_gh_reads_the_merge_base_the_head_and_every_file_with_its_patch(tmp_path: Path) -> None:
@@ -949,7 +923,7 @@ def test_s030_8_gh_reads_the_merge_base_the_head_and_every_file_with_its_patch(t
     assert calls[3].endswith(f"contents/docs/specs/031%20x.md?ref={HEAD}")
 
 
-def test_s030_8_a_pure_rename_has_an_empty_diff_and_classifies(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s030_8_a_pure_rename_has_an_empty_diff_and_classifies(repo: Repo) -> None:
     """GitHub gives no patch for a rename without changes; that is an empty diff, not a missing one"""
     fragment = "changelog.d/9-x.md"
     renamed = FakePulls(
@@ -957,7 +931,7 @@ def test_s030_8_a_pure_rename_has_an_empty_diff_and_classifies(repo: Repo, capsy
         {(HEAD, fragment): "### Breaking\n\n- Drop --old (#9)\n"},
     )
     commit(repo, FRAGMENTS)
-    assert zones_of(run(repo, capsys, "classify", "--pr", "14", pulls=renamed)) == {}
+    assert zones_of(run(repo, "--pr", "14", pulls=renamed)) == {}
 
 
 def test_s030_8_gh_reads_a_pure_rename_as_an_empty_patch(tmp_path: Path) -> None:
@@ -987,8 +961,7 @@ def test_s030_8_gh_reads_a_pure_rename_as_an_empty_patch(tmp_path: Path) -> None
 def test_s030_8_a_missing_diff_for_a_file_a_rule_reads_exits_2(repo: Repo) -> None:
     commit(repo)
     pulls = FakePulls((FileChange("CHANGELOG.md", "modified", None),), {(HEAD, "CHANGELOG.md"): "# Changelog\n"})
-    with pytest.raises(ReleaseError, match="no diff for CHANGELOG.md"):
-        main(["--repo", str(repo.root), "decide", "classify", "--pr", "13"], pulls=pulls)
+    assert "no diff for CHANGELOG.md" in refused_by(classified(repo, "--pr", "13", pulls=pulls))
 
 
 # -- spec 057: a part of a zone sets its paths' level -----------------------------------------
@@ -1004,38 +977,31 @@ def security_of(found: dict[str, Any]) -> dict[str, Any]:
     return zone
 
 
-def test_s057_5_a_part_sets_its_paths_level_and_classify_names_where_it_came_from(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s057_5_a_part_sets_its_paths_level_and_classify_names_where_it_came_from(repo: Repo) -> None:
     commit(repo, POLICY + WORKFLOWS_PART)
-    found = run(repo, capsys, "classify", "--files", CI)
+    found = run(repo, "--files", CI)
     assert zones_of(found) == {"security": "notify"}
     assert found["level"] == "notify"
     assert security_of(found)["paths"] == [
         {"path": CI, "level": "notify", "source": "part", "glob": ".github/workflows/**"}
     ]
-    found = run(repo, capsys, "classify", "--files", CODEOWNERS)
+    found = run(repo, "--files", CODEOWNERS)
     assert zones_of(found) == {"security": "ask"}
     assert security_of(found)["paths"] == [{"path": CODEOWNERS, "level": "ask", "source": "default", "glob": None}]
 
 
-def test_s057_5_the_text_reason_ends_with_the_part_that_set_the_level(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s057_5_the_text_reason_ends_with_the_part_that_set_the_level(repo: Repo) -> None:
     commit(repo, POLICY + WORKFLOWS_PART)
-    assert main(["--repo", str(repo.root), "decide", "classify", "--files", CI, CODEOWNERS]) == 0
-    assert capsys.readouterr().out.splitlines()[1] == (
+    assert text(classified(repo, "--files", CI, CODEOWNERS, "--text")).splitlines()[1] == (
         f"zone: security at ask: {CI} is under .github/"
         ' (notify by [decisions.paths.security] ".github/workflows/**"); '
         f"{CODEOWNERS} is under .github/"
     )
 
 
-def test_s057_5_a_zone_level_the_config_sets_reads_source_config_and_a_pathless_zone_lists_no_paths(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s057_5_a_zone_level_the_config_sets_reads_source_config_and_a_pathless_zone_lists_no_paths(repo: Repo) -> None:
     commit(repo, POLICY + '\n[decisions]\nsecurity = "notify"\n')
-    found = run(repo, capsys, "classify", "--files", CODEOWNERS, CONFIG)
+    found = run(repo, "--files", CODEOWNERS, CONFIG)
     assert security_of(found)["paths"] == [
         {"path": CODEOWNERS, "level": "notify", "source": "config", "glob": None},
         {"path": CONFIG, "level": "notify", "source": "config", "glob": None},
@@ -1044,44 +1010,38 @@ def test_s057_5_a_zone_level_the_config_sets_reads_source_config_and_a_pathless_
     assert (policy["level"], policy["paths"]) == ("never", [])
 
 
-def test_s057_6_the_strictest_level_among_the_paths_and_the_matching_parts_wins(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s057_6_the_strictest_level_among_the_paths_and_the_matching_parts_wins(repo: Repo) -> None:
     commit(repo, POLICY + WORKFLOWS_PART)
-    found = run(repo, capsys, "classify", "--files", CI, CODEOWNERS)
+    found = run(repo, "--files", CI, CODEOWNERS)
     assert zones_of(found) == {"security": "ask"}
     assert [p["level"] for p in security_of(found)["paths"]] == ["notify", "ask"]
     commit(repo, POLICY + WORKFLOWS_PART + '".github/workflows/ci.yml" = "ask"\n')
-    found = run(repo, capsys, "classify", "--files", CI)
+    found = run(repo, "--files", CI)
     assert zones_of(found) == {"security": "ask"}
     assert security_of(found)["paths"] == [
         {"path": CI, "level": "ask", "source": "part", "glob": ".github/workflows/ci.yml"}
     ]
 
 
-def test_s057_6_a_protected_part_raises_its_paths_above_the_zone_level(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s057_6_a_protected_part_raises_its_paths_above_the_zone_level(repo: Repo) -> None:
     review = "# Review\n\n## Protected areas\n\n- `src/**`: the product\n"
     config = POLICY + '\n[decisions]\nprotected = "notify"\n\n[decisions.paths.protected]\n"src/settings/**" = "ask"\n'
     commit(repo, config, **{"REVIEW.md": review})
-    found = run(repo, capsys, "classify", "--files", "src/settings/prod.py")
+    found = run(repo, "--files", "src/settings/prod.py")
     assert zones_of(found) == {"protected": "ask"}
     assert found["zones"][0]["paths"] == [
         {"path": "src/settings/prod.py", "level": "ask", "source": "part", "glob": "src/settings/**"}
     ]
-    assert zones_of(run(repo, capsys, "classify", "--files", "src/app.py")) == {"protected": "notify"}
+    assert zones_of(run(repo, "--files", "src/app.py")) == {"protected": "notify"}
 
 
-def test_s057_7_a_part_never_adds_a_zone(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s057_7_a_part_never_adds_a_zone(repo: Repo) -> None:
     commit(repo, POLICY + '\n[decisions.paths.protected]\n"src/**" = "ask"\n')
-    found = run(repo, capsys, "classify", "--files", "src/x.py")
+    found = run(repo, "--files", "src/x.py")
     assert found == {"level": None, "zones": [], "candidates": [], "refused": []}
 
 
-def test_s057_8_a_pull_request_that_adds_a_part_is_judged_by_the_bases_parts(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s057_8_a_pull_request_that_adds_a_part_is_judged_by_the_bases_parts(repo: Repo) -> None:
     commit(repo)
     pulls = FakePulls(
         (
@@ -1091,7 +1051,7 @@ def test_s057_8_a_pull_request_that_adds_a_part_is_judged_by_the_bases_parts(
         {(BASE, CONFIG): POLICY, (HEAD, CONFIG): POLICY + WORKFLOWS_PART, (BASE, CI): "on: push\n", (HEAD, CI): "x"},
     )
     repo.write(CONFIG, POLICY + WORKFLOWS_PART)  # the pull request's checkout holds the part
-    found = run(repo, capsys, "classify", "--pr", "15", pulls=pulls)
+    found = run(repo, "--pr", "15", pulls=pulls)
     assert zones_of(found) == {"decision-policy": "never", "security": "ask"}
     assert security_of(found)["paths"] == [{"path": CI, "level": "ask", "source": "default", "glob": None}]
     assert found["level"] == "never"

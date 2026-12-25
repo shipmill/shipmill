@@ -33,13 +33,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         " tree's callers of gh_call.run call forge.call with the folder, 4.1 to 4.5 (F-8)",
     ),
     (
-        "shipmill.policy.decide",
-        "shipmill.scripts",
-        ("decisions",),
-        "the zone table and the decisions log's parser, which `decide.py` read through it (spec 148); R-13 merges"
-        " the two [decisions] parsers. Removed by 4.2, asking and deciding",
-    ),
-    (
         "shipmill.policy.agents",
         "shipmill.cli_command",
         (),
@@ -468,11 +461,119 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         " command never loads it (D-224 (5)). Removed by 4.6, with the old CLI",
     ),
     (
-        "shipmill.commands.decide_levels",
-        "shipmill.decide",
-        ("ZoneLevel", "levels"),
-        "the zone table joined with the release zones, which `decide ask` reads too. Removed by 4.2, asking and"
-        " deciding",
+        "shipmill.policy.change_base",
+        "shipmill.review",
+        ("REVIEW", "Protected"),
+        "REVIEW.md's path and its protected areas (D-28), whose parser the review commands own. Removed by 4.5",
+    ),
+    (
+        "shipmill.policy.change_base",
+        "shipmill.workflows",
+        ("WORKFLOWS_DIR",),
+        "the workflows' folder, as the release workflows' reader has it. Removed by 4.4, the releases",
+    ),
+    (
+        "shipmill.store.change_base",
+        "shipmill.cli_command",
+        (),
+        "the CLI's form the refusal of a broken REVIEW.md or a missing ref names. Removed when the hint's form"
+        " moves with setup's commands, 4.5",
+    ),
+    (
+        "shipmill.store.change_base",
+        "shipmill.review",
+        ("REVIEW", "Protected", "parse"),
+        "REVIEW.md's parser, which the review commands own (D-28). Removed by 4.5",
+    ),
+    (
+        "shipmill.store.change_base",
+        "shipmill.workflows",
+        ("is_workflow",),
+        "which paths are workflows, as the release workflows' reader has it. Removed by 4.4, the releases",
+    ),
+    (
+        "shipmill.store.change_base",
+        "shipmill.gitrepo",
+        ("Git",),
+        "git on the checkout, as `forge.push` reads it. Removed by 4.4, the releases",
+    ),
+    (
+        "shipmill.store.release_tree",
+        "shipmill.gitrepo",
+        ("Git",),
+        "git on the checkout, as `forge.push` reads it. Removed by 4.4, the releases",
+    ),
+    (
+        "shipmill.ops.area_record",
+        "shipmill.github",
+        ("AuthoredIssue", "Deployment", "DeploymentState", "DeploymentStatus"),
+        "the incident and deployment records `GhCli` returns. Removed by 4.4, with operate",
+    ),
+    (
+        "shipmill.ops.area_record",
+        "shipmill.gitrepo",
+        ("Tag",),
+        "the tag a release tree lists. Removed by 4.4, the releases",
+    ),
+    (
+        "shipmill.ops.area_record",
+        "shipmill.release_marks",
+        ("incident",),
+        "the incident pair's reader, which operate writes and reads. Removed by 4.4, with operate",
+    ),
+    (
+        "shipmill.ops.classify",
+        "shipmill.workflows",
+        ("has_environment", "is_workflow"),
+        "whether a workflow deploys, as the release workflows' reader has it. Removed by 4.4, the releases",
+    ),
+    (
+        "shipmill.ops.deploy_step",
+        "shipmill.workflows",
+        ("Job", "is_workflow", "jobs"),
+        "a workflow's jobs, as the release workflows' reader has them. Removed by 4.4, the releases",
+    ),
+    (
+        "shipmill.ops.spec_approval",
+        "shipmill.github",
+        ("Missing",),
+        "the 404 `GhCli` raises for an issue that is gone. Removed by 4.4, with the last caller of `GhCli`",
+    ),
+    (
+        "shipmill.commands.decide_classify",
+        "shipmill.merge_checks",
+        (),
+        "the required checks' reading, which `merge-checks` prints (spec 080). Removed by 4.5, with that command",
+    ),
+    (
+        "shipmill.commands.decide_classify",
+        "shipmill.landing",
+        ("GhRules", "RulesReader"),
+        "the branch rules' reader, which `merge-checks` shares. Removed by 4.5, with that command",
+    ),
+    (
+        "shipmill.commands.decide_classify",
+        "shipmill.github",
+        ("GhCli",),
+        "the pull request's and the production record's reads. Removed by 4.4, with operate's",
+    ),
+    (
+        "shipmill.commands.decide_classify",
+        "shipmill.gitrepo",
+        ("Git",),
+        "git on the checkout, as `forge.push` reads it. Removed by 4.4, the releases",
+    ),
+    (
+        "shipmill.commands.decide_record",
+        "shipmill.github",
+        ("GhCli",),
+        "the incidents' and deployments' reads, which operate makes too. Removed by 4.4, with operate",
+    ),
+    (
+        "shipmill.commands.decide_record",
+        "shipmill.gitrepo",
+        ("Git",),
+        "git on the checkout, as `forge.push` reads it. Removed by 4.4, the releases",
     ),
     (
         "shipmill.commands.window",
@@ -597,6 +698,7 @@ named with the phase that removes it (spec 166 section 3)"""
 RE_ALLOWED: tuple[tuple[str, str], ...] = (
     ("shipmill.domain.marks.codec", "the marker codec: keys' value shapes and the visible lines' templates (M-3)"),
     ("shipmill.domain.grammar", "refs, ids, logins, SHAs, times, dates, owner/name (M-2, R-7)"),
+    ("shipmill.domain.gate.decision_log", "the decisions log's lines, a repo file and not GitHub text"),
     (
         "shipmill.domain.items.closing",
         "a closing keyword in a commit, a title or a body to be sent (D-79, D-227)",
@@ -1763,3 +1865,9 @@ def test_s170_2_a_row_no_import_uses_fails(tmp_path: Path) -> None:
     ]
     (root / "domain" / "gate" / "gate_records.py").write_text("from shipmill.domain.items.step import Step\n")
     assert area_faults(root) == ["AREA_MAY_IMPORT row gate names release, which no import of gate uses"]
+
+
+# proves: S-171-10
+def test_s171_10_policy_decide_takes_nothing_from_the_old_tree() -> None:
+    """[decisions] has one parser, `policy.decide`, which stands on no old module"""
+    assert [target for module, target, *_ in ALLOWED if module == "shipmill.policy.decide"] == []

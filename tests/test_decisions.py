@@ -1,14 +1,14 @@
 """The decisions log script shared by github-issue-triage and github-pr-triage"""
 
 import functools
-import importlib.util
+import re
 import subprocess
-import sys
 from pathlib import Path
-from typing import Any
 
 import pytest
 
+from shipmill.policy.decide import DecisionPolicy, Level, Zone
+from shipmill.policy.table import Table, raw
 from shipmill.scripts import decisions as decisions_script
 
 from .in_process import script_run
@@ -141,81 +141,53 @@ def test_s030_17_the_repos_own_log_passes_check() -> None:
     assert decisions(repo, "check").returncode == 0
 
 
-def test_s030_17_policy_reads_the_decisions_table(tmp_path: Path) -> None:
-    # S-148-8: the 3.10 reader went with the move; policy() reads the table with tomllib
-    spec = importlib.util.spec_from_file_location("decisions_script", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    text = "[agents]\nmode = \"headless\"\n\n[decisions]  # levels\nveto_hours = 12\ntriage-verdict = 'ask'\n"
+def written(tmp_path: Path, text: str) -> Path:
     path = tmp_path / "shipmill.toml"
     path.write_text(text, encoding="utf-8")
-    found = module.policy(path)
-    assert (found.veto_hours, found.levels["triage-verdict"], found.levels["scope"]) == (12, "ask", "ask")
+    return path
 
 
-def script_module() -> object:
-    spec = importlib.util.spec_from_file_location("decisions_script", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
+SETS = """\
+[agents]
+mode = "headless"
+
+[decisions]  # levels
+veto_hours = 12
+triage-verdict = 'ask'
+accepted-spec = "notify"
+clean_releases = 2
+
+[decisions.earned]
+protected = "act"
+
+[decisions.paths.security]
+".github/workflows/**" = "notify"
+"""
 
 
-EARNED = (
-    '[decisions]\nclean_releases = 2\n\n[decisions.earned]\nprotected = "act"\nsecurity = "notify"\nmax_lines = 200\n'
-)
+# proves: S-171-10, S-030-17, S-057-10, S-067-3, S-083-2
+def test_s171_10_the_logs_script_reads_decisions_by_the_policys_parser(tmp_path: Path) -> None:
+    path = written(tmp_path, SETS)
+    found = decisions_script.policy(path)
+    assert found == DecisionPolicy.parse(Table(raw(SETS, str(path)), str(path)).table("decisions"))
+    assert (int(found.veto_hours), found.level(Zone.TRIAGE_VERDICT)) == (12, Level.ASK)
+    assert decisions_script.policy(tmp_path / "none.toml") == DecisionPolicy()
 
 
-def test_s083_2_policy_reads_earned_and_clean_releases_with_every_level_unchanged(tmp_path: Path) -> None:
-    module: Any = script_module()
-    path = tmp_path / "shipmill.toml"
-    path.write_text(EARNED, encoding="utf-8")
-    found = module.policy(path)
-    assert found.levels == {zone: default for zone, (default, _) in module.ZONES.items()}
-    assert (found.earned, found.max_lines, found.clean_releases) == ({"protected": "act", "security": "notify"}, 200, 2)
-    path.write_text('[decisions]\nprotected = "notify"\n', encoding="utf-8")
-    plain = module.policy(path)
-    assert (plain.earned, plain.max_lines, plain.clean_releases) == (None, 200, 3)  # D-63: as before
-
-
+# proves: S-171-10, S-057-10, S-067-3, S-083-2
 @pytest.mark.parametrize(
     ("text", "message"),
     [
-        (
-            '[decisions.earned]\nscope = "act"\n',
-            "[decisions.earned] scope takes no earned level: only protected and security do",
-        ),
-        ('[decisions.earned]\nprotected = "maybe"\n', "[decisions.earned] protected = 'maybe': a level is one of"),
-        ('[decisions.earned]\nsecurity = "act"\n', "[decisions.earned] security = 'act' is below its floor notify"),
-        ("[decisions.earned]\nmax_lines = 0\n", "[decisions.earned] max_lines must be an integer from 1 to 10000"),
-        ("[decisions.earned]\nmax_lines = 10001\n", "[decisions.earned] max_lines must be an integer from 1 to 10000"),
-        ('[decisions.earned]\nmax_lines = "200"\n', "[decisions.earned] max_lines must be an integer from 1 to 10000"),
-        ("[decisions]\nclean_releases = 0\n", "[decisions] clean_releases must be an integer from 1 to 20"),
-        ("[decisions]\nclean_releases = 21\n", "[decisions] clean_releases must be an integer from 1 to 20"),
-        ("[decisions]\nclean_releases = true\n", "[decisions] clean_releases must be an integer from 1 to 20"),
-        ('[decisions]\nearned = "act"\n', "[decisions] earned must be a table"),
+        ('[decisions.earned]\nsecurity = "act"\n', "is below its floor notify"),
+        ("[decisions]\nclean_releases = 0\n", "clean_releases must be in 1..20, got 0"),
+        ('[decisions]\naccepted-spec = "act"\n', 'accepted-spec = "act" is below its floor notify'),
+        ('[decisions.paths.security]\n"src/**" = "notify"\n', "a security glob starts .github/"),
+        ("[decisions\n", "shipmill.toml"),
     ],
 )
-def test_s083_2_policy_refuses_each_malformed_value(tmp_path: Path, text: str, message: str) -> None:
-    module: Any = script_module()
-    path = tmp_path / "shipmill.toml"
-    path.write_text(text, encoding="utf-8")
-    with pytest.raises(module.LogError) as caught:
-        module.policy(path)
-    assert message in str(caught.value)
-
-
-def test_s083_3_the_script_lists_area_record_after_protected_at_act(tmp_path: Path) -> None:
-    module: Any = script_module()
-    zones = list(module.ZONES)
-    assert zones[zones.index("protected") + 1] == "area-record"
-    assert module.ZONES["area-record"] == ("act", None)
-    path = tmp_path / "shipmill.toml"
-    assert module.policy(path).levels["area-record"] == "act"  # no file
-    path.write_text('[decisions]\nscope = "ask"\n', encoding="utf-8")
-    assert module.policy(path).levels["area-record"] == "act"  # no key
-    path.write_text('[decisions]\narea-record = "ask"\n', encoding="utf-8")
-    assert module.policy(path).levels["area-record"] == "ask"
+def test_s171_10_a_malformed_table_is_the_scripts_refusal(tmp_path: Path, text: str, message: str) -> None:
+    path = written(tmp_path, text)
+    with pytest.raises(decisions_script.LogError, match=re.escape(message)):
+        decisions_script.policy(path)
+    refused = add(tmp_path, "A reading", "src/a.py", "--zone", "interpretation", "--config", str(path))
+    assert refused.returncode == 2 and message in refused.stderr

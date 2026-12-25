@@ -13,6 +13,7 @@ import pytest
 from shipmill.app_gh import GhCapture, Merge, merge_flags, merge_of, with_body
 from shipmill.cli import main
 from shipmill.config import CONFIG_PATH
+from shipmill.domain.gate.pull_change import FileChange, IssueParent, PullChange, RunAttempt, RunJob, SpecIssue
 from shipmill.domain.items.credit import (
     Account,
     Actor,
@@ -25,7 +26,7 @@ from shipmill.domain.items.credit import (
     ThreadComment,
 )
 from shipmill.errors import ReleaseError
-from shipmill.github import FileChange, IssueParent, MergeMethods, PullChange, RunAttempt, RunJob, SpecIssue
+from shipmill.github import MergeMethods
 
 from .conftest import POLICY, Repo, guarded_home
 from .test_agent_marker import HOST_IDENTITY, sent

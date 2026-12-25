@@ -3,9 +3,9 @@ when [decisions] is set, as nothing reads it then"""
 
 from shipmill import cli_command
 from shipmill.config import CONFIG_PATH
-from shipmill.decide import Zone
 from shipmill.doctor import Check, doctor
 from shipmill.errors import ReleaseError
+from shipmill.policy.decide import Zone
 
 from .conftest import FakeGitHub, Repo
 

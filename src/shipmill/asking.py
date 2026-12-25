@@ -18,12 +18,12 @@ from typing import Protocol
 
 from shipmill import agent_marker, cli_command, marker_text, model, question_family, verdicts
 from shipmill.app_gh import ADVISORY
-from shipmill.decide import Level
 from shipmill.domain.marks.mention import bare_mention
 from shipmill.errors import ReleaseError
 from shipmill.label_registry import DECIDED, NEEDS_DECISION
 from shipmill.model import LOGIN, ItemRef, Kind
 from shipmill.operations import Code, Done, Next, Refusal, Written, collect
+from shipmill.policy.decide import Level
 from shipmill.pr_plan import _gate as _pr_gate
 from shipmill.state import triage
 

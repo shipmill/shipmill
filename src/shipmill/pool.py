@@ -28,7 +28,6 @@ from shipmill import agent_marker, cli_command, item_list, item_rules, link, mod
 from shipmill.app_gh import ADVISORY
 from shipmill.asking import decided_body
 from shipmill.autonomy import HOLD_LABEL, Autonomy, AutonomyPolicy, Hold, Stage, StageKind
-from shipmill.decide import DecisionPolicy, Level, Zone
 from shipmill.errors import ReleaseError
 from shipmill.item_list import GraphQL
 from shipmill.label_registry import DECIDED, FOCUS, GOAL_PLAN, HELD, PLANNED, POOL_REVIEW, PROJECT, look
@@ -36,6 +35,7 @@ from shipmill.link import ChainsRunner
 from shipmill.model import ItemRef
 from shipmill.model import Kind as ItemKind
 from shipmill.operations import Code, Next, Refusal, collect, failure, refuse
+from shipmill.policy.decide import DecisionPolicy, Level, Zone
 from shipmill.state import triage
 
 # -- the shapes every layer shares --------------------------------------------------------------

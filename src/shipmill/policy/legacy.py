@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from shipmill.policy.agents import AgentsConfig
+    from shipmill.policy.refused_key import RefusedKey
     from shipmill.policy.settings import Settings
     from shipmill.policy.table import Table
 
@@ -31,6 +32,13 @@ def policy_load(path: Path, platform: str = sys.platform) -> Settings:
     from shipmill import refused
 
     return refused.policy_load(path, platform)
+
+
+def removed(raw: Mapping[str, Any]) -> tuple[RefusedKey, ...]:
+    """The keys of the old reader's catalogue the config sets, each with its spec and its fix (spec 052)"""
+    from shipmill import refused
+
+    return refused.found(raw)
 
 
 def agents(table: Table, platform: str = sys.platform) -> AgentsConfig:

@@ -12,6 +12,7 @@ import pytest
 
 from shipmill import answer as answer_mod
 from shipmill import github, item_list, model, pool
+from shipmill.domain.gate import pull_change
 from shipmill.domain.items.credit import FiledIssue
 from shipmill.errors import ReleaseError
 from shipmill.forge.credit_reads import issue_of
@@ -237,8 +238,8 @@ DECLARED: list[tuple[type, object]] = [
     (github.Issue, Labels),
     (github.OpenIssue, Labels),
     (github.Outcome, Labels),
-    (github.SpecIssue, Labels | None),
-    (github.IssueParent, Labels | None),
+    (pull_change.SpecIssue, Labels | None),
+    (pull_change.IssueParent, Labels | None),
 ]
 
 
@@ -268,7 +269,7 @@ def test_s151_6_credit_keeps_the_spelling_and_holds_the_lowercase_names() -> Non
 
 
 def test_s151_7_pull_change_labels_stay_a_tuple_of_github_s_spelling() -> None:
-    assert typing.get_type_hints(github.PullChange)["labels"] == tuple[str, ...]
+    assert typing.get_type_hints(pull_change.PullChange)["labels"] == tuple[str, ...]
 
 
 @pytest.mark.parametrize("label", ["Needs-Decision", "NEEDS-DECISION"])

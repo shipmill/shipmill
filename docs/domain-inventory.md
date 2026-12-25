@@ -806,8 +806,8 @@ A module that holds one family's model and that family's operations (`answer.py`
   refusals for the remaining holds (#2732), all under #2727
 - **The guardrails**: inside the operations above. Where an operation doesn't exist yet, the
   check sits in `shipmill gh` or a script, listed under "Where the rule breaks today"
-- **The policy**: `[autonomy]` (`autonomy.py`) and `[decisions]` (`decide.py`, with `classify.py`
-  and `earned.py`), in `.github/shipmill.toml` (D-4). An operation or the reconciler reads the
+- **The policy**: `[autonomy]` (`policy/autonomy.py`) and `[decisions]` (`policy/decide.py`, with
+  `ops/classify.py` and `ops/earned_landing.py`), in `.github/shipmill.toml` (D-4). An operation or the reconciler reads the
   level for its stage or zone and then acts, proposes, or asks
 - **The reconciler**: `gate.py` and its walk (`walk.py`). It reads the state through the state
   scripts today and calls the operations in process once #2733 and #2645 land

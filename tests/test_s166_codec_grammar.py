@@ -45,11 +45,13 @@ def test_s166_9_only_the_grammar_the_codec_and_the_claim_read_text_in_domain() -
     logins, SHAs, stamps, dates, owner/name), `domain.marks.codec` (the keys' value shapes and the
     visible lines' templates), `domain.gate.claim` (the claim message, C-8), since build 4
     `domain.release.version` (version strings, spec 166 section 3) and, since spec 169 (D-224),
-    `domain.items.closing` (closing keywords) and `domain.items.plan_section` (a body's `## Plan`)"""
+    `domain.items.closing` (closing keywords) and `domain.items.plan_section` (a body's `## Plan`),
+    and since spec 171 `domain.gate.decision_log` (the decisions log's lines, a repo file)"""
     assert re_users() == {
         "shipmill.domain.grammar",
         "shipmill.domain.marks.codec",
         "shipmill.domain.gate.claim",
+        "shipmill.domain.gate.decision_log",
         "shipmill.domain.release.version",
         "shipmill.domain.items.closing",
         "shipmill.domain.items.plan_section",

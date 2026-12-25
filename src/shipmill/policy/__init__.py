@@ -35,6 +35,7 @@ if TYPE_CHECKING:
     from shipmill.policy.release import releases_off as releases_off
     from shipmill.policy.settings import Policy as Policy
     from shipmill.policy.settings import Settings as Settings
+    from shipmill.policy.settings import judged as judged
     from shipmill.policy.settings import load as load
     from shipmill.policy.settings import read_settings as read_settings
     from shipmill.policy.table import CONFIG_PATH as CONFIG_PATH
@@ -68,7 +69,7 @@ else:
             ),
             "shipmill.policy.release",
         ),
-        **dict.fromkeys(("Policy", "Settings", "load", "read_settings"), "shipmill.policy.settings"),
+        **dict.fromkeys(("Policy", "Settings", "judged", "load", "read_settings"), "shipmill.policy.settings"),
         **dict.fromkeys(("CONFIG_PATH", "Invalid", "Table", "UnknownKeys", "Unparsed", "raw"), "shipmill.policy.table"),
     }
 

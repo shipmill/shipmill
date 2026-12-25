@@ -8,14 +8,15 @@ from typing import Any
 
 import pytest
 
-from shipmill.cli import main
+from shipmill.domain.gate.pull_change import FileChange, PullChange
 from shipmill.errors import ReleaseError
-from shipmill.github import FileChange, GhCli, PullChange
+from shipmill.github import GhCli
 from shipmill.landing import Classic
 
 from .conftest import POLICY, Repo
+from .moved_commands import answer, text
 from .test_area_record import LINE, FakeReads, history, later
-from .test_decide_cli import BASE, HEAD, FakePulls, commit
+from .test_decide_cli import BASE, HEAD, FakePulls, classified, commit
 from .test_merge_checks import FakeRules, checks_rule
 
 LEVELS = '\n[decisions]\nprotected = "ask"\nsecurity = "ask"\n'
@@ -76,17 +77,12 @@ def one(path: str = SOURCE, lines: int | None = 40, status: str = "modified") ->
 
 def classify(
     repo: Repo,
-    capsys: pytest.CaptureFixture[str],
     pulls: FakePulls,
     rules: FakeRules | None = None,
     reads: FakeReads | None = None,
     *args: str,
 ) -> dict[str, Any]:
-    given = args or ("--pr", "7")
-    argv = ["--repo", str(repo.root), "decide", "classify", *given, "--json"]
-    assert main(argv, pulls=pulls, record_reads=reads or FakeReads(), rules_reader=rules or Rules()) == 0
-    found: dict[str, Any] = json.loads(capsys.readouterr().out)
-    return found
+    return answer(classified(repo, *(args or ("--pr", "7")), pulls=pulls, record=reads, rules=rules or Rules()))
 
 
 def zones(found: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -100,12 +96,10 @@ def evidence(found: dict[str, Any]) -> dict[str, dict[str, Any]]:
 # -- S-083-8: every piece of evidence holds -----------------------------------------------------
 
 
-def test_s083_8_protected_at_ask_earns_act_with_the_earned_object_reason_and_landing(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s083_8_protected_at_ask_earns_act_with_the_earned_object_reason_and_landing(repo: Repo) -> None:
     commit(repo, EARNED, **FILES)
     rules = Rules()
-    found = classify(repo, capsys, Pull((one(),)), rules)
+    found = classify(repo, Pull((one(),)), rules)
     protected = zones(found)["protected"]
     assert set(zones(found)) == {"protected"}
     assert protected["level"] == "act"
@@ -126,13 +120,9 @@ def test_s083_8_protected_at_ask_earns_act_with_the_earned_object_reason_and_lan
     assert rules.reads == ["rules o/demo main", "ruleset 1", "protection main"]
 
 
-def test_s083_8_text_prints_the_landing_level_and_one_line_per_piece_of_evidence(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s083_8_text_prints_the_landing_level_and_one_line_per_piece_of_evidence(repo: Repo) -> None:
     commit(repo, EARNED, **FILES)
-    argv = ["--repo", str(repo.root), "decide", "classify", "--pr", "7"]
-    assert main(argv, pulls=Pull((one(),)), record_reads=FakeReads(), rules_reader=Rules()) == 0
-    out = capsys.readouterr().out.splitlines()
+    out = text(classified(repo, "--pr", "7", "--text", pulls=Pull((one(),)), rules=Rules())).splitlines()
     assert out[0] == "level: act"
     assert out[1].startswith("zone: protected at act: ") and out[1].endswith(NOTE)
     assert out[2:] == [
@@ -144,9 +134,9 @@ def test_s083_8_text_prints_the_landing_level_and_one_line_per_piece_of_evidence
     ]
 
 
-def test_s083_8_a_zone_no_bound_lowers_gains_no_earned_key(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s083_8_a_zone_no_bound_lowers_gains_no_earned_key(repo: Repo) -> None:
     commit(repo, POLICY + LEVELS + '\n[decisions.earned]\nsecurity = "notify"\n', **FILES)
-    found = classify(repo, capsys, Pull((one(),)))
+    found = classify(repo, Pull((one(),)))
     assert zones(found)["protected"]["level"] == "ask"
     assert "earned" not in zones(found)["protected"]
     assert found["landing"]["earned"] is False
@@ -170,9 +160,9 @@ def kept(found: dict[str, Any], failing: str) -> dict[str, Any]:
     return evidence(found)[failing]
 
 
-def test_s083_9_201_lines_over_max_lines_200_keeps_ask(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s083_9_201_lines_over_max_lines_200_keeps_ask(repo: Repo) -> None:
     commit(repo, EARNED, **FILES)
-    found = classify(repo, capsys, Pull((one(lines=120), one("src/release/b.py", 81))))
+    found = classify(repo, Pull((one(lines=120), one("src/release/b.py", 81))))
     assert kept(found, "size")["detail"] == "201 of at most 200 lines"
 
 
@@ -191,29 +181,25 @@ def test_s083_9_201_lines_over_max_lines_200_keeps_ask(repo: Repo, capsys: pytes
         ),
     ],
 )
-def test_s083_9_no_proving_check_or_a_failed_rules_read_keeps_ask(
-    repo: Repo, capsys: pytest.CaptureFixture[str], rules: Rules, detail: str
-) -> None:
+def test_s083_9_no_proving_check_or_a_failed_rules_read_keeps_ask(repo: Repo, rules: Rules, detail: str) -> None:
     commit(repo, EARNED, **FILES)
-    assert kept(classify(repo, capsys, Pull((one(),)), rules), "checks")["detail"] == detail
+    assert kept(classify(repo, Pull((one(),)), rules), "checks")["detail"] == detail
 
 
-def test_s083_9_a_rules_reading_that_fails_on_the_checkout_keeps_ask(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s083_9_a_rules_reading_that_fails_on_the_checkout_keeps_ask(repo: Repo) -> None:
     commit(repo, EARNED, **FILES, **{".github/workflows/bad.yml": "on: pull_request\n"})
     (repo.root / ".github/workflows/bad.yml").write_bytes(b"\xff\xfe")
-    entry = kept(classify(repo, capsys, Pull((one(),))), "checks")
+    entry = kept(classify(repo, Pull((one(),))), "checks")
     assert entry["detail"].startswith("the required checks can't be read: .github/workflows/bad.yml is not UTF-8")
 
 
-def test_s083_9_a_pull_request_in_a_raised_area_keeps_ask(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s083_9_a_pull_request_in_a_raised_area_keeps_ask(repo: Repo) -> None:
     history(repo)
     later(repo)
     reads = FakeReads()
     reads.incident(212, LINE)
     commit(repo, EARNED, **FILES)
-    found = classify(repo, capsys, Pull((one("src/app/a.py"),)), reads=reads)
+    found = classify(repo, Pull((one("src/app/a.py"),)), reads=reads)
     assert kept(found, "record")["detail"] == "src/app raised"
 
 
@@ -224,11 +210,9 @@ def test_s083_9_a_pull_request_in_a_raised_area_keeps_ask(repo: Repo, capsys: py
         ("src/release/migrations/0002.py", "src/release/migrations/0002.py is of the infrastructure kind"),
     ],
 )
-def test_s083_9_a_ceiling_path_keeps_ask_naming_the_path_and_its_kind(
-    repo: Repo, capsys: pytest.CaptureFixture[str], path: str, detail: str
-) -> None:
+def test_s083_9_a_ceiling_path_keeps_ask_naming_the_path_and_its_kind(repo: Repo, path: str, detail: str) -> None:
     commit(repo, EARNED, **FILES)
-    found = classify(repo, capsys, Pull((one(), one(path, 1))))
+    found = classify(repo, Pull((one(), one(path, 1))))
     assert kept(found, "kind")["detail"] == detail
 
 
@@ -266,17 +250,17 @@ def test_s083_9_gh_reads_each_files_lines_and_the_pull_requests_file_count(tmp_p
     ],
 )
 def test_s083_9_a_size_that_cant_be_measured_keeps_ask(
-    repo: Repo, capsys: pytest.CaptureFixture[str], files: tuple[FileChange, ...], listed: int | None, detail: str
+    repo: Repo, files: tuple[FileChange, ...], listed: int | None, detail: str
 ) -> None:
     commit(repo, EARNED, **FILES)
-    found = classify(repo, capsys, Pull(files, listed=listed))
+    found = classify(repo, Pull(files, listed=listed))
     assert kept(found, "size")["detail"] == f"{detail}, so its size can't be measured"
 
 
-def test_s083_9_a_renamed_files_old_path_counts_for_its_kind(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s083_9_a_renamed_files_old_path_counts_for_its_kind(repo: Repo) -> None:
     commit(repo, EARNED, **FILES)
     renamed = FileChange(SOURCE, "renamed", "", "uv.lock", 0)
-    found = classify(repo, capsys, Pull((renamed,)))
+    found = classify(repo, Pull((renamed,)))
     assert kept(found, "kind")["detail"] == "uv.lock is of the dependencies kind"
 
 
@@ -296,9 +280,7 @@ CEILING = [
 
 
 @pytest.mark.parametrize(("path", "kind"), CEILING)
-def test_s083_10_no_ceiling_path_earns_whatever_the_evidence(
-    repo: Repo, capsys: pytest.CaptureFixture[str], path: str, kind: str
-) -> None:
+def test_s083_10_no_ceiling_path_earns_whatever_the_evidence(repo: Repo, path: str, kind: str) -> None:
     commit(repo, EARNED, **FILES)
     texts = {
         (HEAD, ".github/workflows/ci.yml"): CI,
@@ -308,7 +290,7 @@ def test_s083_10_no_ceiling_path_earns_whatever_the_evidence(
         (HEAD, ".github/shipmill.toml"): EARNED + "\n[land]\n",
     }
     status = "added" if path == ".github/workflows/deploy.yml" else "modified"
-    found = classify(repo, capsys, Pull((one(path, 1, status),), texts))
+    found = classify(repo, Pull((one(path, 1, status),), texts))
     assert found["landing"]["earned"] is False
     assert evidence(found)["kind"] == {"name": "kind", "holds": False, "detail": f"{path} is of the {kind} kind"}
     assert [e["name"] for e in found["landing"]["evidence"] if not e["holds"]] == ["kind"]
@@ -318,34 +300,32 @@ def test_s083_10_no_ceiling_path_earns_whatever_the_evidence(
     assert zones(found)["protected"]["level"] == "ask"
 
 
-def test_s083_10_a_path_a_part_sets_at_never_stays_never(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s083_10_a_path_a_part_sets_at_never_stays_never(repo: Repo) -> None:
     part = '\n[decisions.paths.protected]\n"src/release/keys/**" = "never"\n'
     commit(repo, EARNED + part, **FILES)
-    found = classify(repo, capsys, Pull((one("src/release/keys/k.py", 2), one(lines=2))))
+    found = classify(repo, Pull((one("src/release/keys/k.py", 2), one(lines=2))))
     assert all(e["holds"] for e in found["landing"]["evidence"])
     assert zones(found)["protected"]["level"] == "never"
     assert "earned" not in zones(found)["protected"]
     assert found["landing"] == found["landing"] | {"level": "never", "earned": False}
 
 
-def test_s083_10_files_never_earns_and_reads_no_rules(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s083_10_files_never_earns_and_reads_no_rules(repo: Repo) -> None:
     commit(repo, EARNED, **FILES)
     rules = Rules()
-    found = classify(repo, capsys, Pull(), rules, None, "--files", SOURCE)
+    found = classify(repo, Pull(), rules, None, "--files", SOURCE)
     assert zones(found)["protected"]["level"] == "ask"
     assert "earned" not in zones(found)["protected"]
     assert "landing" not in found
     assert rules.reads == []
 
 
-def test_s083_10_a_pull_request_that_adds_the_table_is_judged_without_it(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s083_10_a_pull_request_that_adds_the_table_is_judged_without_it(repo: Repo) -> None:
     before = POLICY + LEVELS
     commit(repo, before, **FILES)
     texts = {(BASE, ".github/shipmill.toml"): before, (HEAD, ".github/shipmill.toml"): EARNED}
     rules = Rules()
-    found = classify(repo, capsys, Pull((one(".github/shipmill.toml", 6), one()), texts), rules)
+    found = classify(repo, Pull((one(".github/shipmill.toml", 6), one()), texts), rules)
     assert zones(found)["decision-policy"]["level"] == "never"
     assert zones(found)["protected"]["level"] == "ask"
     assert found["level"] == "never"

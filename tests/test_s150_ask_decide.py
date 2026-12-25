@@ -16,12 +16,12 @@ from shipmill import asking, decision_label, operations, question_family
 from shipmill.agent_marker import BODY_LIMIT, marked
 from shipmill.asking import AskRequest, Checks, DecideRequest, Facts, RelayRefused, Row, Verdict, VerdictRequest
 from shipmill.cli import main
-from shipmill.decide import Level
 from shipmill.domain.measures import thread_answers
 from shipmill.errors import ReleaseError
 from shipmill.item_marks import HOME
 from shipmill.model import Commented, CommentRef, Created, Kind, Labelled
 from shipmill.operations import Code, Refusal, Refused, Written
+from shipmill.policy.decide import Level
 from shipmill.pr_plan import _gate
 
 from . import threads
@@ -152,9 +152,7 @@ def test_s150_1_a_question_on_an_issue_is_composed_and_labelled() -> None:
     assert asking.numbered("Keep it") is None
 
 
-def test_s150_1_the_recommended_option_is_listed_first_and_json_prints_one_object(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
+def test_s150_1_the_recommended_option_is_listed_first_and_json_prints_one_object() -> None:
     hub = Hub()
     done = asking.ask(ask_request(recommended=2), hub, lambda _line: None)
     lines = hub.writes[0][2].splitlines()
