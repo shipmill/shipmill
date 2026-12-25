@@ -137,7 +137,9 @@ login (a Bot's ending [bot], as --bot-login spells it) or null when GitHub retur
 association, the opener's author association, null for a discussion; and handed, the
 createdAt of the issue's newest trusted triage comment, as feedback reads it, when its
 verdict is opportunity (triage's hand-off), else null, and null for an ACCEPTED
-opportunity. The text has none of them.
+opportunity. The text has none of them. A NEEDS_GOAL row's note opens `asked which goal it
+serves` while its question waits on the maintainer: a needs-decision question newer than the
+accept and not answered, or the needs-decision label (#3170).
 
 With --plans (spec 028), `plans` starts with the goals of the direction, read once a run (spec 111's
 recheck too) from the checkout as its origin/HEAD has it, the working tree's without one (#2270: a working
