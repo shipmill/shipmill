@@ -2175,13 +2175,13 @@ GATE_CONFIG = '[agents]\nprompt = "/github-issue-triage {repo} triage the new is
         (GATE_CONFIG + "[autonomy]\nland = 'propose'  # a person merges\n", "propose"),
         (GATE_CONFIG + 'prs = false\n[autonomy]\nland = "act"\n', "act"),
         ('[autonomy]\nrelease = "act"\ndeploy.production = "propose"\nland = "act"\n', "act"),
-        # S-040-6: none of triage, fix, and land set, the prompt's words read land as act
-        ('[agents]\nprompt = "/t triage; merge when green"\n', "act"),
-        ('[agents]\nprompt = "/t Land what is green"\n', "act"),
+        # #3490: the prompt's words set no level
+        ('[agents]\nprompt = "/t triage; merge when green"\n', "propose"),
+        ('[agents]\nprompt = "/t Land what is green"\n', "propose"),
         ('[agents]\nprompt = "/t triage; landing later"\n', "propose"),
         ('[agents]\nprompt = "/t merge when green"\n[autonomy]\ntriage = "act"\n', "propose"),
         ('[agents]\nprompt = "/t merge when green"\n[autonomy]\nland = "observe"\n', "observe"),
-        ('[agents]\nprompt = "/t merge when green"\n[autonomy]\nupgrade = "act"\n', "act"),
+        ('[agents]\nprompt = "/t merge when green"\n[autonomy]\nupgrade = "act"\n', "propose"),
         ('prompt = "/t merge when green"\n', "propose"),  # no [agents]: no prompt to read
     ],
 )

@@ -239,13 +239,13 @@ def test_3346_load_refuses_a_command_or_a_zone_it_cant_read(text: str, named: st
 
 def test_s166_17_load_reads_no_level_from_the_prompt() -> None:
     """S-166-17 (R-9): a config with an [agents] prompt that says "merge when green" and no
-    [autonomy] level reads land = "propose"; the old reader still reads act from it (S-040-6)"""
+    [autonomy] level reads land = "propose", in the old reader too (#3490)"""
     text = config(prompt=f"{PROMPT}; merge when green")
     found = policy.load(text, WHERE)
-    assert found.autonomy.land is Autonomy.PROPOSE and found.autonomy.from_prompt == frozenset()
+    assert found.autonomy.land is Autonomy.PROPOSE
     assert found.agents is not None and found.agents.autonomy.land is Autonomy.PROPOSE
     old = legacy(text)
-    assert old.autonomy.land is Autonomy.ACT and old.autonomy.from_prompt == {"land"}
+    assert old.autonomy.land is Autonomy.PROPOSE
     assert old.agents is not None and old.agents.autonomy == old.autonomy
 
 

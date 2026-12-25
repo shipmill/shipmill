@@ -1,5 +1,5 @@
-"""Spec 040's legacy reading of [agents] prompt, with no end date (D-63), and the agent-autonomy
-upgrade that writes its levels into [autonomy]"""
+"""[agents] prompt sets no level (#3490), and the agent-autonomy upgrade that writes the agent
+stages' defaults into [autonomy]"""
 
 import json
 import tomllib
@@ -10,13 +10,14 @@ import pytest
 
 from shipmill import cli_command
 from shipmill.agents import AgentsConfig
-from shipmill.autonomy import Autonomy, AutonomyPolicy, Hold, Stage, StageKind, lands
+from shipmill.autonomy import Autonomy, AutonomyPolicy, Hold, Stage, StageKind
+from shipmill.classify import stage_policy
 from shipmill.cli import main
-from shipmill.config import CONFIG_PATH
+from shipmill.config import CONFIG_PATH, land_autonomy_toml
 from shipmill.doctor import doctor
 from shipmill.errors import ReleaseError
 from shipmill.github import UPGRADE_LABEL
-from shipmill.policy import Policy
+from shipmill.policy import Policy, load
 from shipmill.upgrades import UpgradeId, body, find, propose, title
 
 from .conftest import POLICY, FakeGitHub, Repo
@@ -24,7 +25,6 @@ from .test_autonomy_cli import levels
 from .test_decide_cli import commit, zone_levels
 
 LAND = Stage(StageKind.LAND)
-HELD = Hold(("#88 deploy broke login",))
 FRAGMENTS = POLICY.replace("[changelog]\n", '[changelog]\nfragments = "changelog.d"\n')  # no other upgrade pending
 
 
@@ -43,68 +43,55 @@ def write(root: Path, text: str) -> Path:
     return path
 
 
-# -- the legacy reading (S-040-6) ------------------------------------------------------------
+# -- the prompt's words set no level (#3490, D-232) ------------------------------------------
+
+LANDING = [
+    "/shipmill:github-issue-triage {repo} triage the new issues; merge when green",
+    "/shipmill:github-issue-triage {repo} Merge  When\tGreen",
+    "/shipmill:github-issue-triage {repo} triage and land",
+    "/shipmill:github-issue-triage {repo} LAND the green ones, then tag 2.4.0",
+    "/shipmill:github-issue-triage {repo} do not land anything",
+]
+OTHER = [
+    "/shipmill:github-issue-triage {repo} triage the new issues; do not merge",
+    "/shipmill:github-issue-triage {repo} keep landing pages; the landed fix; island; it lands",
+    "/shipmill:github-issue-triage {repo} merge when CI is green",
+]
 
 
-@pytest.mark.parametrize(
-    "prompt",
-    [
-        "/shipmill:github-issue-triage {repo} triage the new issues; merge when green",
-        "/shipmill:github-issue-triage {repo} Merge  When\tGreen",
-        "/shipmill:github-issue-triage {repo} triage and land",
-        "/shipmill:github-issue-triage {repo} LAND the green ones, then tag 2.4.0",
-        "/shipmill:github-issue-triage {repo} land.",
-    ],
-)
-def test_s040_6_a_prompt_that_merges_when_green_or_lands_reads_land_as_act(prompt: str) -> None:
-    autonomy = parsed(agents(prompt))
-    assert autonomy.configured(LAND) is Autonomy.ACT
-    assert autonomy.is_read_from_prompt(LAND)
-    assert (autonomy.triage, autonomy.fix) == (Autonomy.ACT, Autonomy.ACT)  # only land is read
-    rows = {r.stage: r for r in autonomy.levels(Hold())}
-    assert (rows["land"].configured, rows["land"].effective, rows["land"].source.value) == ("act", "act", "prompt")
-    assert rows["triage"].source.value == "default"
+@pytest.mark.parametrize("prompt", LANDING + OTHER)
+def test_s040_6_every_reader_gives_land_its_default_whatever_the_prompt_says(tmp_path: Path, prompt: str) -> None:
+    text = POLICY + agents(prompt)
+    path = write(tmp_path, text)
+    old = Policy.parse(tomllib.loads(text), "shipmill.toml")
+    new = load(text, "shipmill.toml")
+    assert old.agents is not None and new.agents is not None
+    read = [old.autonomy, old.agents.autonomy, new.autonomy, new.agents.autonomy, AgentsConfig.load(tmp_path).autonomy]
+    read.append(stage_policy(tomllib.loads(text), "shipmill.toml")[0])
+    assert {a.configured(LAND) for a in read} == {Autonomy.PROPOSE}
+    assert {r.source.value for a in read for r in a.levels(Hold()) if r.stage == "land"} == {"default"}
+    assert land_autonomy_toml(tomllib.loads(text), path) == "propose"
 
 
-@pytest.mark.parametrize(
-    "prompt",
-    [
-        "/shipmill:github-issue-triage {repo} triage the new issues; do not merge",
-        "/shipmill:github-issue-triage {repo} triage the new issues",
-        "/shipmill:github-issue-triage {repo} keep landing pages; the landed fix; island; it lands",
-        "/shipmill:github-issue-triage {repo} merge when CI is green",
-    ],
-)
-def test_s040_6_other_words_read_no_stage_from_the_prompt(prompt: str) -> None:
-    autonomy = parsed(agents(prompt))
-    assert autonomy.configured(LAND) is Autonomy.PROPOSE
-    assert not autonomy.from_prompt
-    assert {r.stage: r.source.value for r in autonomy.levels(Hold())}["land"] == "default"
+@pytest.mark.parametrize("prompt", LANDING)
+def test_s040_6_doctor_warns_that_the_words_set_no_level(repo: Repo, prompt: str) -> None:
+    repo.write(repo.policy_file, POLICY + agents(prompt))
+    found = [(c.status, c.detail) for c in doctor(repo.root, repo.github) if c.name == "autonomy"]
+    assert found[0][0] == "PASS" and "land propose in agent sessions" in found[0][1]
+    assert found[1:] == [
+        (
+            "WARN",
+            'land is propose: "merge when green" or "land" in [agents] prompt sets no level any more. For the gate'
+            ' to merge, add land = "act" to [autonomy]; to keep propose, run'
+            f" `{cli_command()} upgrade --apply agent-autonomy`",
+        )
+    ]
 
 
-def test_s040_6_the_match_is_literal_so_a_negated_land_reads_act_too() -> None:
-    # recorded as a decision for the maintainer: the spec's words, "land" in the prompt, read literally
-    assert lands("do not land")
-
-
-@pytest.mark.parametrize("key", ["triage", "fix", "land"])
-def test_s040_6_a_config_that_sets_any_agent_stage_reads_nothing_from_the_prompt(key: str) -> None:
-    level = "observe" if key == "land" else "act"
-    autonomy = parsed(agents("triage {repo}; merge when green") + f'\n[autonomy]\n{key} = "{level}"\n')
-    assert autonomy.land is (Autonomy.OBSERVE if key == "land" else Autonomy.PROPOSE)
-    assert not autonomy.from_prompt
-
-
-def test_s040_6_a_config_without_agents_reads_no_prompt() -> None:
-    autonomy = parsed("")
-    assert autonomy.land is Autonomy.PROPOSE and not autonomy.from_prompt
-
-
-def test_s040_6_the_hold_lowers_a_prompt_read_act_and_shows_source_hold() -> None:
-    autonomy = parsed(agents("triage {repo}; merge when green"))
-    assert autonomy.effective(LAND, HELD) is Autonomy.PROPOSE
-    row = {r.stage: r for r in autonomy.levels(HELD)}["land"]
-    assert (row.configured, row.effective, row.source.value) == ("act", "propose", "hold")
+@pytest.mark.parametrize("text", [agents(p) for p in OTHER] + [agents(LANDING[0]) + '\n[autonomy]\nland = "act"\n'])
+def test_s040_6_doctor_is_quiet_without_the_words_or_with_a_level_set(repo: Repo, text: str) -> None:
+    repo.write(repo.policy_file, POLICY + text)
+    assert [c.status for c in doctor(repo.root, repo.github) if c.name == "autonomy"] == ["PASS"]
 
 
 def test_s169_8_autonomy_and_decide_levels_read_no_level_from_the_prompt(
@@ -115,21 +102,6 @@ def test_s169_8_autonomy_and_decide_levels_read_no_level_from_the_prompt(
     assert stages["land"] == {"stage": "land", "configured": "propose", "effective": "propose", "source": "default"}
     zones = {z["zone"]: z for z in zone_levels(repo)["zones"]}
     assert (zones["land"]["level"], zones["land"]["source"]) == ("ask", "autonomy")
-
-
-def test_s040_6_doctor_warns_for_a_stage_read_from_the_prompt_naming_the_line(repo: Repo) -> None:
-    repo.write(repo.policy_file, POLICY + agents("/shipmill:github-issue-triage {repo} merge when green"))
-    found = [(c.status, c.detail) for c in doctor(repo.root, repo.github) if c.name == "autonomy"]
-    assert found[0][0] == "PASS" and "land act in agent sessions" in found[0][1]
-    assert found[1:] == [
-        (
-            "WARN",
-            'land reads act from [agents] prompt ("merge when green" or "land"), which nothing checks: add'
-            f' land = "act" to [autonomy], or run `{cli_command()} upgrade --apply agent-autonomy`',
-        )
-    ]
-    repo.write(repo.policy_file, POLICY + agents("triage {repo}; merge when green") + '\n[autonomy]\nland = "act"\n')
-    assert [c.status for c in doctor(repo.root, repo.github) if c.name == "autonomy"] == ["PASS"]
 
 
 # -- [agents] prs, deprecated (S-040-9) ------------------------------------------------------
@@ -158,12 +130,11 @@ def test_s040_9_prs_is_accepted_and_ignored() -> None:
 
 
 @pytest.mark.parametrize("value", ["true", "false"])
-def test_d63_a_config_from_before_spec_040_keeps_loading_and_landing(tmp_path: Path, value: str) -> None:
-    # a connected repo that never took the agent-autonomy upgrade: prs set, the levels in the prompt
+def test_d63_a_config_from_before_spec_040_keeps_loading(tmp_path: Path, value: str) -> None:
+    # a connected repo that never took the agent-autonomy upgrade: prs set, and no level (#3490)
     write(tmp_path, POLICY + agents("/shipmill:github-issue-triage {repo} merge when green") + f"prs = {value}\n")
     loaded = AgentsConfig.load(tmp_path)
-    assert loaded.autonomy.configured(LAND) is Autonomy.ACT
-    assert loaded.autonomy.is_read_from_prompt(LAND)
+    assert loaded.autonomy.configured(LAND) is Autonomy.PROPOSE
 
 
 ROOT = Path(__file__).parent.parent
@@ -199,7 +170,7 @@ def test_s040_7_upgrade_lists_agent_autonomy_for_a_config_without_the_three_keys
     write(tmp_path, FRAGMENTS + agents("triage {repo}; merge when green"))
     [record] = listed(tmp_path, capsys)
     assert record["id"] == "agent-autonomy" and record["table"] == "autonomy"
-    assert record["lines"] == ['triage = "act"', 'fix = "act"', 'land = "act"']  # the legacy reading's values
+    assert record["lines"] == ['triage = "act"', 'fix = "act"', 'land = "propose"']  # never the prompt's
     write(tmp_path, FRAGMENTS + agents("triage {repo}") + '\n[autonomy]\nrelease = "act"\n')
     [record] = listed(tmp_path, capsys)
     assert record["lines"] == ['triage = "act"', 'fix = "act"', 'land = "propose"']
@@ -215,7 +186,10 @@ def test_s040_7_upgrade_text_lists_each_line(tmp_path: Path, capsys: pytest.Capt
     assert main(["--repo", str(tmp_path), "upgrade"], github=FakeGitHub()) == 0
     out = capsys.readouterr().out
     assert out.startswith("agent-autonomy (shipmill 0.78.0): ")  # the release that adds it, not 0.77.0
-    assert '  adds: [autonomy] triage = "act"\n  adds: [autonomy] fix = "act"\n  adds: [autonomy] land = "act"\n' in out
+    assert (
+        '  adds: [autonomy] triage = "act"\n  adds: [autonomy] fix = "act"\n  adds: [autonomy] land = "propose"\n'
+        in out
+    )
 
 
 ODD = (
@@ -238,14 +212,13 @@ def test_s040_7_apply_writes_the_three_keys_and_keeps_every_other_byte(
     path = write(tmp_path, text)
     assert main(["--repo", str(tmp_path), "upgrade", "--apply", "agent-autonomy", "--json"]) == 0
     record = json.loads(capsys.readouterr().out)
-    assert record["lines"] == ['triage = "act"', 'fix = "act"', 'land = "act"']
+    assert record["lines"] == ['triage = "act"', 'fix = "act"', 'land = "propose"']
     after = path.read_bytes().decode("utf-8")
-    added = 'triage = "act"\r\nfix = "act"\r\nland = "act"\r\n'
+    added = 'triage = "act"\r\nfix = "act"\r\nland = "propose"\r\n'
     anchor = "deploy.production   = 'act'\r\n"
     assert after == text.replace(anchor, anchor + added, 1)  # after the table's last line, the comment below it kept
     autonomy = Policy.parse(tomllib.loads(after), "shipmill.toml").autonomy
-    assert (autonomy.triage, autonomy.fix, autonomy.land) == (Autonomy.ACT, Autonomy.ACT, Autonomy.ACT)
-    assert not autonomy.from_prompt  # the keys now say it, so the prompt is read no more
+    assert (autonomy.triage, autonomy.fix, autonomy.land) == (Autonomy.ACT, Autonomy.ACT, Autonomy.PROPOSE)
     with pytest.raises(ReleaseError, match="agent-autonomy is already decided"):
         main(["--repo", str(tmp_path), "upgrade", "--apply", "agent-autonomy"])
 
@@ -296,6 +269,6 @@ def test_s040_7_the_issue_body_carries_the_configs_values() -> None:
     upgrade = find(UpgradeId("agent-autonomy"))
     raw = tomllib.loads(FRAGMENTS + agents("triage {repo}; merge when green"))
     text = body(upgrade, raw)
-    assert '```toml\n[autonomy]\ntriage = "act"\nfix = "act"\nland = "act"\n```' in text
+    assert '```toml\n[autonomy]\ntriage = "act"\nfix = "act"\nland = "propose"\n```' in text
     assert "It adds these lines under `[autonomy]` (the table too, when the file has none)" in text
     assert "sets any of `triage`, `fix`, `land`, to any value" in text

@@ -51,20 +51,20 @@ def test_d99_a_reorder_or_a_comment_keeps_the_levels(repo: Repo, capsys: pytest.
     assert classify(repo, capsys, before, after)["zones"] == []
 
 
-def test_d99_writing_what_the_prompt_already_gives_stays_security(
+def test_d99_writing_land_act_is_a_raise_whatever_the_prompt_says(
     repo: Repo, capsys: pytest.CaptureFixture[str]
 ) -> None:
     agents = '\n[agents]\nprompt = "Triage, fix, and merge when green"\n'
     after = agents + '\n[autonomy]\ntriage = "act"\nfix = "act"\nland = "act"\n'
-    assert zones_of(classify(repo, capsys, agents, after)) == {"security": "ask"}
-
-
-def test_d99_a_prompt_that_starts_to_land_is_a_raise(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
-    before = '\n[agents]\nprompt = "Triage and fix"\n'
-    after = '\n[agents]\nprompt = "Triage, fix, and land"\n'
-    found = classify(repo, capsys, before, after)
+    found = classify(repo, capsys, agents, after)
     assert zones_of(found) == {"decision-policy": "never", "security": "ask"}
     assert "land propose -> act" in reason(found, "decision-policy")
+
+
+def test_d99_a_prompt_that_starts_to_land_raises_no_level(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
+    before = '\n[agents]\nprompt = "Triage and fix"\n'
+    after = '\n[agents]\nprompt = "Triage, fix, and land"\n'
+    assert zones_of(classify(repo, capsys, before, after)) == {"security": "ask"}
 
 
 def test_d99_upgrade_and_revert_are_stages_too(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:

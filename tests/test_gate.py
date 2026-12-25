@@ -532,15 +532,14 @@ def test_s040_9_open_prs_follow_land_whatever_prs_says(checkout: Git, text: str,
     assert tick_config(checkout, text, [OPEN_PRS])[0] is action
 
 
-def test_s040_9_a_config_like_shipmills_own_keeps_landing(checkout: Git) -> None:
+def test_3490_the_gate_reads_no_level_from_the_prompt(checkout: Git) -> None:
     # .github/shipmill.toml here before its agent-autonomy upgrade (#684): prs = true, no agent
-    # stage keys, and a prompt that merges when green, which the legacy reading (S-040-6) reads
-    # as land = "act"
+    # stage keys, and a prompt that merges when green, whose words set no level
     ours = tomllib.loads((Path(__file__).parents[1] / ".github" / "shipmill.toml").read_text("utf-8"))
     text = f"[agents]\nprompt = {json.dumps(ours['agents']['prompt'])}\nprs = true\n"
     action, launched = tick_config(checkout, text, [OPEN_PRS])
     assert action is Action.LAUNCH
-    assert "\n\nAutonomy: triage act, fix act, land act\n\n" in launched[0][1]
+    assert "\n\nAutonomy: triage act, fix act, land propose\n\n" in launched[0][1]
 
 
 def test_s040_8_the_launch_prompt_names_each_agent_stages_level(checkout: Git) -> None:
