@@ -403,7 +403,12 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
             (),
             "the CLI's form a refusal names (#236), as `ops.item_answer`. Removed by 4.5",
         )
-        for module in ("shipmill.ops.relay", "shipmill.ops.decision_answer", "shipmill.forge.writer")
+        for module in (
+            "shipmill.ops.effect",
+            "shipmill.ops.relay",
+            "shipmill.ops.decision_answer",
+            "shipmill.forge.writer",
+        )
     ),
     *(
         ("shipmill.forge.writer", f"shipmill.{old}", names, f"{why}. Removed by {phase}")

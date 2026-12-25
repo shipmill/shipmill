@@ -4221,11 +4221,7 @@ class _SpecHub:
 
 
 # spec 107: the commands that relay a maintainer's move, by the entity each names
-_RELAYS = {
-    "goal-plan": answer.Kind.PLAN,
-    "project": answer.Kind.PROJECT,
-    "opportunity": answer.Kind.OPPORTUNITY,
-}
+_RELAYS = {kind.value: kind for kind in answer.Kind}
 
 # S-158-23: every operation the CLI runs, by the name its --json object carries; each one's `Done`
 # goes through `_settled`, which refuses a name not listed here

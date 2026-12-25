@@ -16,7 +16,7 @@ from shipmill.domain.marks import question_family
 from shipmill.domain.marks.agent_marker import marked
 from shipmill.ops.effect import Effect, Recorded
 from shipmill.ops.refusal import Code, Refusal, collect, refuse
-from shipmill.ops.relay import OWN, Relay, RelayHub, not_maintainer, one_line, record, relay_text
+from shipmill.ops.relay import OWN, Relay, RelayHub, not_maintainer, one_line, record, relay_body
 
 RULE = "S-107-3"
 
@@ -180,7 +180,7 @@ def _body(given: Answer, found: Asked, options: dict[int, str], thread: Thread) 
         keys["basis"] = given.basis.value
     if given.note is not None:
         prose.append(f"Note: {given.note.strip()}")
-    return relay_text(thread.ref.repo, keys, prose, given.relay.relayed_by)
+    return relay_body(thread.ref.repo, keys, prose, given.relay.relayed_by)
 
 
 def _read_back(given: Answer, body: str, thread: Thread) -> None:

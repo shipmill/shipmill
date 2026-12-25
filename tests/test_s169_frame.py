@@ -14,7 +14,7 @@ from typing import Any, Literal
 import pytest
 
 from shipmill import commands, ops, present
-from shipmill.commands import Words
+from shipmill.commands import Words, entry
 from shipmill.ops import Failure, Result
 from shipmill.views import Exits, Rows, View
 
@@ -60,9 +60,11 @@ def check(**fields: Any) -> Run:
 
 def test_s169_3_views_holds_one_module_per_moved_command() -> None:
     """S-169-3: `views/`'s modules are the moved commands', beside `base.py` and the graph's, which
-    `items show` takes when it moves (slice 6)"""
+    `items show` takes when it moves (slice 6). A command that records one comment has none: `base.py`
+    holds the view they share (spec 171 section 2)"""
+    shared = {name for name in commands.MOVED.values() if hasattr(entry.load_module(name), "relay_arguments")}
     held = {path.stem for path in VIEWS.glob("*.py")} - {"__init__", "base"}
-    assert held - {"items_show"} == set(commands.MOVED.values()) - {"items_show"}
+    assert held - {"items_show"} == set(commands.MOVED.values()) - {"items_show"} - shared
 
 
 # -- S-169-4: exits
@@ -206,7 +208,7 @@ def test_s169_6_a_results_json_has_ok_and_command_first() -> None:
 
 @pytest.mark.parametrize("tty", [True, False])
 def test_s169_6_a_refusals_json_has_exactly_three_keys(tty: bool) -> None:
-    """S-169-6: exactly `ok` false, `command` and `refusals`, each refusal its four keys, exit 2;
+    """S-169-6: exactly `ok` false, `command` and `refusals`, each refusal its five keys (S-171-2), exit 2;
     an unexpected failure is the same shape with `INTERNAL`, exit 1"""
 
     def refuses(rest: Sequence[str]) -> Result:
@@ -222,7 +224,7 @@ def test_s169_6_a_refusals_json_has_exactly_three_keys(tty: bool) -> None:
         assert list(record) == ["ok", "command", "refusals"] == [f.name for f in dataclasses.fields(Failure)]
         assert (record["ok"], record["command"]) == (False, "check")
         (refusal,) = record["refusals"]
-        assert list(refusal) == ["code", "rule", "message", "fix"] and refusal["code"] == name
+        assert list(refusal) == ["code", "rule", "message", "fix", "next"] and refusal["code"] == name
         assert ("Traceback" in ran.err) is (code == 1)
 
 

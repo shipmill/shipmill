@@ -54,7 +54,7 @@ def not_maintainer(by: str, maintainers: frozenset[str], why: str) -> Refusal | 
     return Refusal(Code.NOT_MAINTAINER, said, None, Next.MAINTAINER)
 
 
-def relay_text(repo: str, keys: Mapping[str, object], prose: list[str], relayed_by: str) -> str:
+def relay_body(repo: str, keys: Mapping[str, object], prose: list[str], relayed_by: str) -> str:
     """A relay's comment: its marker, then the prose no reader reads, the agent that relayed it first"""
     return "\n".join([question_family.relay_pair(repo, **keys), "", f"Relayed by {relayed_by.strip()}.", *prose])
 

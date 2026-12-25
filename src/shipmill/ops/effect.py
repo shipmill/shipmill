@@ -4,6 +4,7 @@ from dataclasses import dataclass, replace
 from types import TracebackType
 from typing import Self
 
+from shipmill import cli_command
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items.change import Change, Commented, CommentEdited, Created, changed
 from shipmill.domain.items.hub import Unsettled
@@ -65,7 +66,7 @@ def reported(error: BaseException) -> Refused:
         return error
     if isinstance(error, LeakRefused):
         kinds = ", ".join(error.kinds)
-        fix = "run `shipmill leaks check` on the text to see where, and take it out"
+        fix = f"run `{cli_command()} leaks check` on the text to see where, and take it out"
         return Refused([Refusal(Code.LEAK, f"the leak check found {kinds} in the text, which was not sent", fix)])
     if isinstance(error, Invalid):
         return Refused([Refusal(Code.BAD_ARGUMENTS, str(error), error.fix)])
