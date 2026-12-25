@@ -684,7 +684,7 @@ nothing.
    `status.Issue`), `walk.Waits.state`, `item_rules.StateRow.holder` and `model.Node.state` are
    `str`
 9. **Session**: `SessionId` in place of `str` in the gate, the walk and the history.
-   **Partly done**: `GateSession` (2.11) types `waiting.json`, `denied.json`, `last-result.json` and
+   **Partly done**: `GateSession` (2.11) types what a tick did for a blocked session, `denied.json`, `last-result.json` and
    `sandbox-read.json` since spec 173; `gate_records.Hand.session`,
    `start.Hand.session`, `model.Detail.session` and the history's records are `str`
 10. **Pull request**: one read of an open pull request's draft, merge state and conflict, in place

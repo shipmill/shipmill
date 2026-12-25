@@ -6,6 +6,7 @@ and the handed list are `test_s169_gate_records.py`'s"""
 
 import datetime as dt
 import json
+import re
 import shutil
 from collections.abc import Callable
 from pathlib import Path
@@ -73,6 +74,11 @@ ENTRY_KEYS: dict[str, set[str]] = {
 """The keys of an entry, in a file that maps a session, an item or a tool to one"""
 
 
+def plain(shown: str) -> str:
+    """A repr with an upgrade's id as its text: slice 13 keeps it as `str`, 0.415.1 as `UpgradeId`"""
+    return re.sub(r"UpgradeId\(value=('[^']*')\)", r"\1", shown)
+
+
 def the_walk(path: Path) -> None:
     """snapshot.json as the walk of `write.py.txt` keeps it, over tier 6's readings"""
     held = Start("NEEDS_PR", (Hold(Kind.BLOCKER, "octo/demo#5", HoldState.OPEN, pr=6),))
@@ -92,7 +98,7 @@ def test_s173_12_a_file_the_last_release_wrote_reads_as_that_release_read_it(at:
     found = load(FILES / name)
     if name == LISTED:  # a set has no order of its own
         found = (found.at, sorted(found.open))
-    assert repr(found) == READ[at]
+    assert plain(repr(found)) == plain(READ[at])
 
 
 @pytest.mark.parametrize(("name", "load", "save"), CODECS)
