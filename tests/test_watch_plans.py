@@ -273,12 +273,13 @@ def test_s028_14_intake_never_reads_a_goal_plan_issue_as_feedback(ist: ModuleTyp
 
 
 def triage_item(*comments: str, labels: tuple[str, ...] = ("goal-plan",)) -> dict[str, Any]:
+    owner = {"author": {"__typename": "User", "login": "amy"}, "authorAssociation": "OWNER"}
     return {
         "number": 20,
         "body": f"{plans.opener()}\n## Goal\n",
         "labels": {"nodes": [{"name": n} for n in labels]},
         "comments": {
-            "nodes": [{"createdAt": f"2026-10-0{i + 1}T10:00:00Z", "body": b} for i, b in enumerate(comments)]
+            "nodes": [{"createdAt": f"2026-10-0{i + 1}T10:00:00Z", "body": b, **owner} for i, b in enumerate(comments)]
         },
         "timelineItems": {"nodes": []},
     }

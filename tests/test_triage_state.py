@@ -16,6 +16,7 @@ import pytest
 from shipmill import item_rules
 from shipmill.commands import state_triage
 from shipmill.domain.items import triage_patch
+from shipmill.domain.marks import verdicts as verdict_marks
 from shipmill.model import ItemRef
 from shipmill.state import triage as triage_state
 from shipmill.store import triage_snapshot
@@ -160,7 +161,8 @@ def open_issue(
 
 
 def comment(body: str, at: str = "2026-09-01T10:00:00Z") -> dict[str, Any]:
-    return {"body": body, "createdAt": at}
+    """A comment with no author, save a triage comment, a maintainer's: a verdict counts by its author"""
+    return {"body": body, "createdAt": at, **(MAINTAINER if verdict_marks.is_verdict(body) else {})}
 
 
 def chatter(count: int) -> list[dict[str, Any]]:

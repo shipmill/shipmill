@@ -63,12 +63,12 @@ def test_s169_18_the_rules_are_domains_and_the_reads_forges(name: str, home: Any
 def test_s169_18_the_apps_waits_on_comment_holds_its_issue_with_and_without_the_label(
     on: str, found: tuple[str, str], labels: tuple[str, ...], bot: str | None
 ) -> None:
-    """HOLD_UNLINKED no longer: the comment is the record. With no --bot-login the issue read
-    NEEDS_PR, its hold unseen"""
+    """HOLD_UNLINKED no longer: the comment is the record. With no --bot-login the App's verdict
+    counts for nothing (D-16), so the issue reads NEW"""
     assert {("o", "r", 9), ("o", "r", 4)} <= ISSUES and ("o", "r", 8) in STATES
     node = labelled(held(said(wait(on), minute=1)), *labels)
     facts = triage.issue_facts(node, REPO, bot_login=bot)
-    assert classify(node, bot, facts_holds(facts, node, bot)) == classify(node, bot) == found
+    assert classify(node, bot, facts_holds(facts, node, bot)) == classify(node, bot) == (found if bot else ("NEW", ""))
 
 
 def test_s169_18_a_hold_no_pair_records_still_asks_for_its_link() -> None:

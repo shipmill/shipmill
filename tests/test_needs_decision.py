@@ -85,7 +85,7 @@ def issue(
 def state(ts: ModuleType, item: dict[str, Any], bot_login: str | None = None, trusted_only: bool = False) -> str:
     """As triage_state.py's main reads an open issue"""
     gated = ts.gated(item, bot_login, trusted_only)
-    found: str = (gated or ts.classify_open(item, "Triage:", "postponed", {}, None, REPO))[0]
+    found: str = (gated or ts.classify_open(item, "Triage:", "postponed", {}, None, REPO, bot_login))[0]
     return found
 
 
@@ -510,7 +510,7 @@ def test_309_an_answer_linking_an_open_issue_reads_decided_not_blocked(ts: Modul
     assert ts.gated(item, BOT, True) == ("DECIDED", "answered by @amy")  # the bot's issue is trusted
     # the answer is no hold line: without the label, the issue reads its verdict, not BLOCKED
     item["labels"]["nodes"] = []
-    assert ts.classify_open(item, "Triage:", "postponed", open_, None, REPO)[0] == "NEEDS_PR"
+    assert ts.classify_open(item, "Triage:", "postponed", open_, None, REPO, BOT)[0] == "NEEDS_PR"
 
 
 def test_309_an_unanswered_question_still_reads_needs_decision(ts: ModuleType) -> None:

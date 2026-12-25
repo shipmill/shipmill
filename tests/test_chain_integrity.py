@@ -15,7 +15,7 @@ from shipmill.state import triage as triage_state
 from . import threads, verdicts
 from .test_chains import Forge, link
 from .test_triage_human import run_script
-from .test_triage_state import MAINTAINER, first_page, forward, open_issue
+from .test_triage_state import first_page, forward, open_issue
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
 REPO = ("acme", "home")
@@ -48,7 +48,7 @@ def triaged(body: str, number: int = 7) -> dict[str, Any]:
 
 
 def classify(ts: ModuleType, item: dict[str, Any], states: dict[tuple[str, str, int], str]) -> tuple[str, str]:
-    verdict: tuple[str, str] = ts.classify_open(item, "Triage:", "postponed", states, None, REPO)
+    verdict: tuple[str, str] = ts.classify_open(item, "Triage:", "postponed", states, None, REPO, "shipmill-gate[bot]")
     return verdict
 
 
@@ -82,7 +82,7 @@ def test_s041_4_prose_and_fenced_lines_hold_nothing(ts: ModuleType) -> None:
 def test_s160_23_unfilled_and_malformed_lines_never_come_before_the_holds(ts: ModuleType) -> None:
     # spec 160 (#2960) retires S-041-5's order: the lines hold nothing, the holds read as usual
     wait = threads.waits_on("acme/home#3", "it lands first", repo="acme/home")
-    on_hold = {"body": wait, "createdAt": "2026-09-02T10:00:00Z", **MAINTAINER}
+    on_hold = {**TRIAGED, "body": wait, "createdAt": "2026-09-02T10:00:00Z"}
     for hold, usual in (("CLOSED_UNMERGED", "SPEC_REFUSED"), ("OPEN", "BLOCKED"), ("CLOSED", "UNBLOCKED")):
         states = {("acme", "home", 3): hold}
         for body in ("Depends on #{B1}\nDepends on #3 deployed\n", "Depends on #3 deployed\n"):

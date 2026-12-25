@@ -70,7 +70,7 @@ def build_issue(number: int = 7, body: str = BUILD, triaged: bool = True) -> dic
         "title": f"issue {number}",
         "body": body,
         "labels": {"nodes": []},
-        "comments": {"nodes": [{"body": verdicts.verdict("implement"), "createdAt": MERGED}] if triaged else []},
+        "comments": {"nodes": [app(verdicts.verdict("implement"), MERGED)] if triaged else []},
         "timelineItems": {"nodes": []},
     }
 

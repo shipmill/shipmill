@@ -213,7 +213,8 @@ def test_a_triage_comment_after_the_relay_took_it_up(ts: ModuleType) -> None:
 
 
 def test_without_bot_login_nothing_is_a_relay(ts: ModuleType) -> None:
-    item = issue(VERDICT, comment(QUESTION), comment(SPAN, "amy", "OWNER"), labels=())
+    verdict = comment(verdicts.verdict("clarify", ". Waits on your decision below"))
+    item = issue(verdict, comment(QUESTION), comment(SPAN, "amy", "OWNER"), labels=())
     assert state(ts, item, None) == ("TRIAGED", "")
 
 

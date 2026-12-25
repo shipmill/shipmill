@@ -348,7 +348,7 @@ def test_s127_12_state_hold_unlinked(ts: ModuleType) -> None:
 def test_s127_12_state_cycle(ts: ModuleType) -> None:
     # a cycle of the repo's open waits with no breaker
     three, five = cycle_states.issue(3, blocked_by=("o/r#5",)), cycle_states.issue(5, blocked_by=("o/r#3",))
-    loops = ts.cycles([three, five], base.REPO, "Triage:", set(), None)
+    loops = ts.cycles([three, five], base.REPO, "Triage:", set(), human.BOT)
     assert read_open(ts, three, cycle=(loops[3], None))[0] == "CYCLE"
 
 
