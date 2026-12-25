@@ -33,7 +33,7 @@ LOOSE = frozenset({"Any", "object"})
 RAW_NODES_BY_MODULE: dict[str, tuple[str, ...]] = {
     # GitHub's GraphQL nodes, read in `domain` by the triage read's rules and the state triage
     # command's rows: removed as `forge` turns each node into `ItemFacts` (#3430, plan step 1)
-    "closed_rules": (
+    "items.closed_rules": (
         "check_closable",
         "check_due",
         "checkable",
@@ -53,7 +53,7 @@ RAW_NODES_BY_MODULE: dict[str, tuple[str, ...]] = {
         "verified",
         "verify_closed",
     ),
-    "item_rules": (
+    "items.item_rules": (
         "RuleAnswers.decided",
         "RuleReads.decided",
         "TriageRules.start",
@@ -116,7 +116,7 @@ RAW_NODES_BY_MODULE: dict[str, tuple[str, ...]] = {
         "verdicts_seen",
         "veto_hold",
     ),
-    "item_text": (
+    "items.item_text": (
         "_by_bot",
         "accepted_logins",
         "app_texts",
@@ -138,11 +138,19 @@ RAW_NODES_BY_MODULE: dict[str, tuple[str, ...]] = {
         "remark",
         "said",
         "timeline_pulls",
+        "triage_comments",
         "whole_thread",
         "without_refused_ids",
     ),
-    "readings": ("node_each", "node_reading", "node_texts", "node_unread", "own_body", "text_of"),
-    "triage_context": (
+    "items.readings": (
+        "node_each",
+        "node_reading",
+        "node_texts",
+        "node_unread",
+        "own_body",
+        "text_of",
+    ),
+    "items.triage_context": (
         "accepted_by_maintainer",
         "builds_facts",
         "cycles_facts",
@@ -156,7 +164,7 @@ RAW_NODES_BY_MODULE: dict[str, tuple[str, ...]] = {
         "self_found_candidates",
         "with_accepted",
     ),
-    "triage_patch": (
+    "items.triage_patch": (
         "Patch.__init__",
         "Patch.drifted",
         "Patch.rows",
@@ -176,7 +184,7 @@ RAW_NODES_BY_MODULE: dict[str, tuple[str, ...]] = {
         "stored_row",
         "structural",
     ),
-    "triage_rows": (
+    "items.triage_rows": (
         "OpenRead.gate_of",
         "OpenRules.classified",
         "OpenRules.cycle_of",
@@ -194,7 +202,7 @@ RAW_NODES_BY_MODULE: dict[str, tuple[str, ...]] = {
         "wip_room",
         "with_stacks",
     ),
-    "triage_text": (
+    "items.triage_text": (
         "build_spec",
         "check_waiting",
         "closed_vetoed",
@@ -220,21 +228,170 @@ RAW_NODES_BY_MODULE: dict[str, tuple[str, ...]] = {
         "upstream_refs",
         "workflow_upgrade",
     ),
-    # Other raw answers read in `domain`: a pull request's reviews and decisions, CI runs, the
-    # retro's measures, the eval suite's YAML, a repo read's answer. Removed with their readers'
-    # v2 phases
-    "deciders": ("accepter", "answers", "approvals", "relay", "relayed_accepter"),
-    "drift": ("ci_pass_rate", "default_run", "flaky_reruns", "workflow_name"),
-    "eval_suite": (
-        "Yaml._mapping",
-        "Yaml.mapping",
-        "_counts_skill",
-        "_frontmatter",
-        "_target",
-        "_type",
-        "settings.pick",
+    # The nodes the intake, goals, plans, projects, shipped and upstream reads take, which moved
+    # into `domain` as they were (spec 169), and the rows they print: removed the same way
+    "items.closing": (
+        "named_issues",
+        "pull_closes",
     ),
-    "measured": (
+    "items.goal_state_rows": (
+        "goal_json",
+        "goal_report_json",
+        "goal_rows",
+    ),
+    "items.intake_answers": (
+        "accept_goal",
+        "accept_named",
+        "decline_reason",
+        "goal_asked",
+        "relayed_answer",
+        "served_goals",
+        "stop_reason",
+    ),
+    "items.intake_rows": (
+        "asked_by_name",
+        "direction_asked",
+        "handed_at",
+        "held_comment",
+        "is_feedback",
+        "json_row",
+        "opportunity_state",
+        "plan_item",
+        "triage_owns",
+        "with_decided",
+    ),
+    "items.intake_text": (
+        "answerer",
+        "by_login",
+        "filed_item",
+        "is_question",
+        "issue_repo",
+        "labels",
+        "maintainer_relay",
+        "opener",
+        "reading_of",
+        "readings_of",
+        "relay_of",
+        "trusted_author",
+        "trusted_triage",
+        "trusted_verdict",
+    ),
+    "items.plan_answers": (
+        "edited_after",
+        "held_row",
+        "is_plan",
+        "newest_plans",
+        "own_body",
+        "person_answer",
+        "plan_answer",
+        "plan_goal",
+        "plan_outcome",
+        "plan_pair",
+        "rechecked",
+        "replaced",
+        "reply_day",
+        "revisions",
+        "said_of",
+        "unclear_asked",
+    ),
+    "items.plan_rows": (
+        "dated",
+        "dropped_items",
+        "plan_json",
+        "plan_rows",
+        "plan_rows_read",
+        "plan_state",
+        "read_product_plans",
+    ),
+    "items.project_rows": (
+        "cleanup_of",
+        "complete",
+        "head_work",
+        "is_head",
+        "is_short",
+        "project_action",
+        "project_json",
+        "project_row",
+        "stopped",
+        "tree_updated",
+        "tree_updated.linked",
+    ),
+    "items.repo_reads": (
+        "RepoReads.decided",
+        "RepoReads.direction",
+        "RepoReads.tags",
+    ),
+    "items.upstream_reports": (
+        "children",
+        "classify",
+        "decision",
+        "untrusted",
+    ),
+    # The watch's tiers: gh's JSON rows, the gate's stored hands, a launchd job's plist (spec 169)
+    "gate.watch_facts": ("known_pr",),
+    "gate.watch_host": (
+        "checkout_missing_row",
+        "gate_job",
+        "loop_row",
+        "relaunch_fix",
+    ),
+    "gate.watch_issues": ("start_of",),
+    "gate.watch_landing": (
+        "asked",
+        "depends_holds",
+        "head_sha",
+        "own_draft",
+        "placed",
+        "pr_author",
+        "pr_people",
+    ),
+    "gate.watch_questions": (
+        "declined",
+        "declined_while_open",
+        "direction_numbers",
+        "direction_rows",
+        "is_direction",
+    ),
+    "gate.watch_release": ("milestone_item",),
+    "gate.watch_tiers": ("base_numbers",),
+    "gate.watch_waits": (
+        "hand_name",
+        "no_github_rows",
+        "pause_times",
+        "retry_rows",
+    ),
+    # The merge gate's inputs: a check rollup's entries and a pull request's own thread, moved as
+    # they were with the gate's base (#3513)
+    "gate.merge_verdict": (
+        "check_of",
+        "key_of",
+        "newest_checks",
+        "newest_entries",
+        "started_of",
+        "waits_of",
+    ),
+    "gate.verdict_inputs": ("cut_off",),
+    # Other raw answers read in `domain`: a pull request's reviews and decisions, CI runs, the
+    # retro's measures, a repo read's answer. Removed with their readers
+    "measures.deciders": (
+        "accepter",
+        "answers",
+        "approvals",
+        "relay",
+        "relayed_accepter",
+    ),
+    "measures.drift": (
+        "ci_pass_rate",
+        "default_run",
+        "flaky_reruns",
+        "workflow_name",
+    ),
+    "measures.goal_work": (
+        "latest_verdict",
+        "off_direction",
+        "served",
+    ),
+    "measures.measured": (
         "agent_made",
         "agent_wrote",
         "approved_by_person",
@@ -248,11 +405,42 @@ RAW_NODES_BY_MODULE: dict[str, tuple[str, ...]] = {
         "succeeded",
         "trusted_by",
     ),
-    "measures": ("fix_commit", "origin_of", "restored_at", "rework", "verdict"),
-    "repo_reads": ("RepoReads.decided", "RepoReads.direction", "RepoReads.tags"),
-    # A record `domain` gives as a JSON mapping for a store or a printed line to write
-    "gate_history": ("AtOnce.record", "Entry.record", "Keyed.record", "TimedWait.record", "WaitReport.summary"),
-    "gate_records": (
+    "measures.retro_weeks": ("classify",),
+    "measures.review_tally": ("report",),
+    "measures.thread_answers": (
+        "answer_at",
+        "answered_before",
+        "answers_at",
+        "comment_id",
+        "from_bot",
+        "live",
+        "login_names",
+        "newest_answer_at",
+        "own_question",
+        "person_answer",
+        "readings_of",
+        "relay_of",
+        "relay_refused",
+        "relayed_answer",
+        "trusted",
+    ),
+    "measures.weekly": (
+        "fix_commit",
+        "origin_of",
+        "restored_at",
+        "rework",
+        "verdict",
+    ),
+    # A record `domain` gives as a JSON mapping for a store or a printed line to write, or reads
+    # back from one
+    "gate.gate_history": (
+        "AtOnce.record",
+        "Entry.record",
+        "Keyed.record",
+        "TimedWait.record",
+        "WaitReport.summary",
+    ),
+    "gate.gate_records": (
         "After.record",
         "Backoff.record",
         "CatchUp.record",
@@ -279,11 +467,30 @@ RAW_NODES_BY_MODULE: dict[str, tuple[str, ...]] = {
         "Waits.record",
         "live_keys",
     ),
-    "host_pauses": ("PauseLine.record",),
-    "item": ("Item.placing", "Item.record", "Waiter.record"),
-    "start_record": ("hold_json", "start_json"),
-    "walk": ("Frees.record", "Next.record", "Placement.record"),
-    "watch_row": ("WatchRow.json",),
+    "gate.host_pauses": ("PauseLine.record",),
+    "items.item": (
+        "Item.placing",
+        "Item.record",
+        "Waiter.record",
+    ),
+    "gate.start_record": (
+        "hold_json",
+        "start_json",
+    ),
+    "items.walk": (
+        "Frees.record",
+        "Next.record",
+        "Placement.record",
+    ),
+    "gate.watch_row": (
+        "WatchRow.json",
+        "WatchRow.of",
+    ),
+    "gate.watch_snapshot": (
+        "Snapshot.ordered",
+        "snapshot_row",
+    ),
+    "items.triage_shown": ("TriageRow.of",),
 }
 """Today's exceptions, by module under `shipmill.domain` and qualified function name (#3430)"""
 
