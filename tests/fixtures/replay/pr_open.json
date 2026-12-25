@@ -1,0 +1,452 @@
+{
+ "note": "Made up, not recorded from GitHub: a new pull request reads nothing there. Run on 0.409.0 on 2026-12-24",
+ "version": "0.409.0",
+ "config": "name = \"demo\"\nmode = \"release\"\nbranch = \"main\"\nversion_files = \"pyproject\"\n\n[changelog]\nstyle = \"keep-a-changelog\"\n\n[bump]\nfrom = \"headings\"\nmajor = [\"Breaking\"]\nminor = [\"Added\", \"Changed\"]\npatch = [\"Fixed\"]\n\n[lanes.dev]\nquiet_minutes = 30\n\n[lanes.rc]\nschedule = [\"daily 07:00 UTC\"]\ngithub_release = true\n\n[lanes.stable]\npromote_from = \"rc\"\nschedule = [\"Mon 07:00 UTC\"]\ngithub_release = true\ndispatch = [\"publish.yml\"]\n\n[lanes.hotfix]\ngithub_release = true\n\n[[version_lines]]\nfile = \"README.md\"\npattern = 'demo \\S+$'\nreplace = \"demo {version}\"\n\n[agents]\nprompt = \"/t\"\nidentity = \"host\"\n\n[agents.roles]\nmaintainer = [\"romamo\"]\n",
+ "files": {
+  "docs/product.md": "# demo\n\n## Mission\n\nShips demos.\n\n## Users\n\n- U-1: A maintainer\n\n## Goals\n\n- G-1: Ship\n- G-3: Ship faster\n\n## Non-goals\n\n## Quality bar\n\n- Q-1: Fail fast\n",
+  "notes/body.md": "Adds the thing.\n\nFixes #9\n",
+  "notes/typed.md": "Adds it for @octocat.\n\n## Plan\n\nPart of #12\n"
+ },
+ "recording": {
+  "repo": "romamo/demo",
+  "viewer": "shipmill-demo[bot]",
+  "items": {}
+ },
+ "runs": [
+  {
+   "name": "plain",
+   "args": [
+    "pr",
+    "open",
+    "--title",
+    "Add the thing",
+    "--body-file",
+    "{root}/notes/body.md",
+    "--head",
+    "feat/x",
+    "--serves",
+    "G-1",
+    "--files",
+    "src/pkg/a.py",
+    "tests/pkg/test_a.py",
+    "--order",
+    "the reader, then its caller",
+    "--proof",
+    "`tests/pkg/test_a.py`",
+    "--session",
+    "18b73906-e537-48d3-a24c-06bd0c9f8302"
+   ],
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "pr open",
+    "item": "romamo/demo#new",
+    "result": {
+     "comment": "https://github.com/romamo/demo/pull/1",
+     "dry_run": false,
+     "label_removed": false,
+     "plan": true
+    }
+   },
+   "writes": [
+    {
+     "method": "CREATE",
+     "target": "pulls",
+     "body": {
+      "labels": [],
+      "draft": false,
+      "head": "feat/x",
+      "base": "main",
+      "title": "Add the thing",
+      "body": "Adds the thing.\n\nFixes #9\n\n## Plan\n\n- Serves: G-1\n- Files: `src/pkg/a.py`, `tests/pkg/test_a.py`\n- Order: the reader, then its caller\n- Proof: `tests/pkg/test_a.py`\n\nShipmill-Session: 18b73906-e537-48d3-a24c-06bd0c9f8302\nShipmill-Origin: steered\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    }
+   ]
+  },
+  {
+   "name": "twice",
+   "args": [
+    "pr",
+    "open",
+    "--title",
+    "Add the thing",
+    "--body-file",
+    "{root}/notes/body.md",
+    "--head",
+    "feat/x",
+    "--serves",
+    "G-1",
+    "--files",
+    "src/pkg/a.py",
+    "tests/pkg/test_a.py",
+    "--order",
+    "the reader, then its caller",
+    "--proof",
+    "`tests/pkg/test_a.py`",
+    "--session",
+    "18b73906-e537-48d3-a24c-06bd0c9f8302"
+   ],
+   "then": true,
+   "code": 2,
+   "answer": {
+    "ok": false,
+    "operation": "pr open",
+    "item": "romamo/demo#new",
+    "refusals": [
+     {
+      "code": "FAILED",
+      "rule": null,
+      "message": "gh pr create exited 1: ",
+      "fix": null,
+      "next": "you"
+     }
+    ]
+   },
+   "writes": []
+  },
+  {
+   "name": "all flags",
+   "args": [
+    "pr",
+    "open",
+    "--title",
+    "Add the thing",
+    "--body-file",
+    "{root}/notes/body.md",
+    "--head",
+    "feat/x",
+    "--serves",
+    "G-1",
+    "--files",
+    "src/pkg/a.py",
+    "tests/pkg/test_a.py",
+    "--order",
+    "the reader, then its caller",
+    "--proof",
+    "`tests/pkg/test_a.py`",
+    "--session",
+    "18b73906-e537-48d3-a24c-06bd0c9f8302",
+    "--part-of",
+    "12",
+    "--kind",
+    "fix",
+    "--tests-changed",
+    "none",
+    "--base",
+    "release",
+    "--label",
+    "full-ci",
+    "--label",
+    "x",
+    "--draft"
+   ],
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "pr open",
+    "item": "romamo/demo#new",
+    "result": {
+     "comment": "https://github.com/romamo/demo/pull/1",
+     "dry_run": false,
+     "label_removed": false,
+     "plan": true
+    }
+   },
+   "writes": [
+    {
+     "method": "CREATE",
+     "target": "pulls",
+     "body": {
+      "labels": [
+       "full-ci",
+       "x"
+      ],
+      "draft": true,
+      "head": "feat/x",
+      "base": "release",
+      "title": "Add the thing",
+      "body": "Filed by shipmill; part of #12.\n<!-- shipmill:item part_of=#12 -->\n\nAdds the thing.\n\nFixes #9\n\n## Plan\n\n- Serves: G-1\n- Files: `src/pkg/a.py`, `tests/pkg/test_a.py`\n- Order: the reader, then its caller\n- Proof: `tests/pkg/test_a.py`\n- Kind: fix\n- Tests changed: none\n\nShipmill-Session: 18b73906-e537-48d3-a24c-06bd0c9f8302\nShipmill-Origin: steered\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    }
+   ]
+  },
+  {
+   "name": "by hand",
+   "args": [
+    "pr",
+    "open",
+    "--title",
+    "Add the thing",
+    "--body-file",
+    "{root}/notes/body.md",
+    "--head",
+    "feat/x",
+    "--serves",
+    "G-1",
+    "--files",
+    "src/pkg/a.py",
+    "tests/pkg/test_a.py",
+    "--order",
+    "the reader, then its caller",
+    "--proof",
+    "`tests/pkg/test_a.py`",
+    "--session",
+    "none"
+   ],
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "pr open",
+    "item": "romamo/demo#new",
+    "result": {
+     "comment": "https://github.com/romamo/demo/pull/1",
+     "dry_run": false,
+     "label_removed": false,
+     "plan": true
+    }
+   },
+   "writes": [
+    {
+     "method": "CREATE",
+     "target": "pulls",
+     "body": {
+      "labels": [],
+      "draft": false,
+      "head": "feat/x",
+      "base": "main",
+      "title": "Add the thing",
+      "body": "Adds the thing.\n\nFixes #9\n\n## Plan\n\n- Serves: G-1\n- Files: `src/pkg/a.py`, `tests/pkg/test_a.py`\n- Order: the reader, then its caller\n- Proof: `tests/pkg/test_a.py`\n\nShipmill-Session: none\nShipmill-Origin: hand\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    }
+   ]
+  },
+  {
+   "name": "dry run",
+   "args": [
+    "pr",
+    "open",
+    "--title",
+    "Add the thing",
+    "--body-file",
+    "{root}/notes/body.md",
+    "--head",
+    "feat/x",
+    "--serves",
+    "G-1",
+    "--files",
+    "src/pkg/a.py",
+    "tests/pkg/test_a.py",
+    "--order",
+    "the reader, then its caller",
+    "--proof",
+    "`tests/pkg/test_a.py`",
+    "--session",
+    "18b73906-e537-48d3-a24c-06bd0c9f8302",
+    "--dry-run"
+   ],
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "pr open",
+    "item": "romamo/demo#new",
+    "result": {
+     "comment": null,
+     "dry_run": true,
+     "label_removed": false,
+     "plan": true,
+     "lines": [
+      "Adds the thing.\n\nFixes #9\n\n## Plan\n\n- Serves: G-1\n- Files: `src/pkg/a.py`, `tests/pkg/test_a.py`\n- Order: the reader, then its caller\n- Proof: `tests/pkg/test_a.py`\n\nShipmill-Session: 18b73906-e537-48d3-a24c-06bd0c9f8302\nShipmill-Origin: steered"
+     ]
+    }
+   },
+   "writes": []
+  },
+  {
+   "name": "refused",
+   "args": [
+    "pr",
+    "open",
+    "--title",
+    "two\nlines",
+    "--body-file",
+    "{root}/notes/typed.md",
+    "--head",
+    "a b",
+    "--serves",
+    "G-9",
+    "--order",
+    "o",
+    "--kind",
+    "fix"
+   ],
+   "code": 2,
+   "answer": {
+    "ok": false,
+    "operation": "pr open",
+    "item": "romamo/demo#new",
+    "refusals": [
+     {
+      "code": "BAD_ARGUMENTS",
+      "rule": "S-107-8",
+      "message": "shipmill pr open is refused: --title is more than one line",
+      "fix": null,
+      "next": "you"
+     },
+     {
+      "code": "BAD_ARGUMENTS",
+      "rule": "S-107-8",
+      "message": "shipmill pr open is refused: --head 'a b' is no branch name",
+      "fix": null,
+      "next": "you"
+     },
+     {
+      "code": "ORIGIN_SESSION",
+      "rule": "S-119-5",
+      "message": "shipmill pr open is refused: it needs --session outside a session shipmill gate started, to write the pull request's origin lines (spec 119): --session <your Claude Code session's id> writes `Shipmill-Origin: steered`, --session none writes `Shipmill-Origin: hand` for a person with no session",
+      "fix": null,
+      "next": "you"
+     },
+     {
+      "code": "RECORD_MARKER",
+      "rule": "S-150-11",
+      "message": "shipmill pr open is refused: the body file holds a `## Plan` heading, and the operation writes the plan from --serves, --files, --order, and --proof (S-055-17); take the section out and pass its lines as those flags",
+      "fix": null,
+      "next": "you"
+     },
+     {
+      "code": "RECORD_MARKER",
+      "rule": "S-150-11",
+      "message": "shipmill pr open is refused: the body file holds a `Part of #N` line, which counts for nothing since spec 160; take it out and pass --part-of N, which writes the `item part_of=#N` pair opening the body",
+      "fix": null,
+      "next": "you"
+     },
+     {
+      "code": "MENTION",
+      "rule": "D-61",
+      "message": "shipmill pr open is refused: the body file mentions `@octocat` bare, which GitHub notifies (D-61); write it in a code span, `` `@login` ``",
+      "fix": null,
+      "next": "you"
+     },
+     {
+      "code": "PLAN_INCOMPLETE",
+      "rule": "S-055-17",
+      "message": "shipmill pr open is refused: --files, --proof are missing, and the default branch has docs/product.md, so an agent's pull request carries its plan (D-34)",
+      "fix": null,
+      "next": "you"
+     }
+    ]
+   },
+   "writes": []
+  },
+  {
+   "name": "write fails",
+   "args": [
+    "pr",
+    "open",
+    "--title",
+    "Add the thing",
+    "--body-file",
+    "{root}/notes/body.md",
+    "--head",
+    "feat/x",
+    "--serves",
+    "G-1",
+    "--files",
+    "src/pkg/a.py",
+    "tests/pkg/test_a.py",
+    "--order",
+    "the reader, then its caller",
+    "--proof",
+    "`tests/pkg/test_a.py`",
+    "--session",
+    "18b73906-e537-48d3-a24c-06bd0c9f8302"
+   ],
+   "fail": {
+    "0": {
+     "stderr": "gh: HTTP 422",
+     "landed": false
+    }
+   },
+   "code": 2,
+   "answer": {
+    "ok": false,
+    "operation": "pr open",
+    "item": "romamo/demo#new",
+    "refusals": [
+     {
+      "code": "FAILED",
+      "rule": null,
+      "message": "gh pr create exited 1: ",
+      "fix": null,
+      "next": "you"
+     }
+    ]
+   },
+   "writes": [
+    {
+     "method": "CREATE",
+     "target": "pulls",
+     "body": {
+      "labels": [],
+      "draft": false,
+      "head": "feat/x",
+      "base": "main",
+      "title": "Add the thing",
+      "body": "Adds the thing.\n\nFixes #9\n\n## Plan\n\n- Serves: G-1\n- Files: `src/pkg/a.py`, `tests/pkg/test_a.py`\n- Order: the reader, then its caller\n- Proof: `tests/pkg/test_a.py`\n\nShipmill-Session: 18b73906-e537-48d3-a24c-06bd0c9f8302\nShipmill-Origin: steered\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    }
+   ]
+  },
+  {
+   "name": "retry",
+   "args": [
+    "pr",
+    "open",
+    "--title",
+    "Add the thing",
+    "--body-file",
+    "{root}/notes/body.md",
+    "--head",
+    "feat/x",
+    "--serves",
+    "G-1",
+    "--files",
+    "src/pkg/a.py",
+    "tests/pkg/test_a.py",
+    "--order",
+    "the reader, then its caller",
+    "--proof",
+    "`tests/pkg/test_a.py`",
+    "--session",
+    "18b73906-e537-48d3-a24c-06bd0c9f8302"
+   ],
+   "then": true,
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "pr open",
+    "item": "romamo/demo#new",
+    "result": {
+     "comment": "https://github.com/romamo/demo/pull/1",
+     "dry_run": false,
+     "label_removed": false,
+     "plan": true
+    }
+   },
+   "writes": [
+    {
+     "method": "CREATE",
+     "target": "pulls",
+     "body": {
+      "labels": [],
+      "draft": false,
+      "head": "feat/x",
+      "base": "main",
+      "title": "Add the thing",
+      "body": "Adds the thing.\n\nFixes #9\n\n## Plan\n\n- Serves: G-1\n- Files: `src/pkg/a.py`, `tests/pkg/test_a.py`\n- Order: the reader, then its caller\n- Proof: `tests/pkg/test_a.py`\n\nShipmill-Session: 18b73906-e537-48d3-a24c-06bd0c9f8302\nShipmill-Origin: steered\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    }
+   ]
+  }
+ ]
+}

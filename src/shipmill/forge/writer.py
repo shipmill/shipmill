@@ -35,7 +35,7 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.bucket import Bucket
 from shipmill.domain.grammar import GITHUB_ORIGIN
 from shipmill.domain.items.hub import Unsettled
-from shipmill.domain.leaks import Text, Visibility
+from shipmill.domain.leaks import Finding, Text, Visibility
 from shipmill.domain.marks.agent_marker import BODY_LIMIT, marked
 from shipmill.domain.reference import ItemRef
 from shipmill.forge.call_ledger import host_ledger
@@ -313,6 +313,16 @@ class Writer:
         """Whether the App writes here"""
         return self._agents.app_id is not None
 
+    @property
+    def assisted(self) -> bool:
+        """Whether a write goes out as the person who decided it, where they have a token"""
+        return self.app and self._agents.author is Author.DECIDER
+
+    @property
+    def environ(self) -> Mapping[str, str]:
+        """The caller's environment"""
+        return self._environ
+
     def identity(self, *, write: bool = True) -> Host | App:
         """Whom a call goes out as; refused for a write no identity allows"""
         folder = Folder(self._top, self._top, True)
@@ -378,13 +388,27 @@ class Writer:
                 f"the text, marked as an agent's, is {len(text):,} characters, over GitHub's limit of {BODY_LIMIT:,}",
                 "shorten it",
             )
-        self._check([Text("the body", text)])
-        self._vetted.add(text)
+        self.vetted("the body", text)
         return text
 
-    def _check(self, texts: Sequence[Text]) -> None:
+    def vetted(self, where: str, text: str) -> None:
+        """Refuse a text with a leak, one a write sends beside its body, such as a title. The check of one
+        text runs once"""
+        if text not in self._vetted:
+            self._vet().check(self._name, [Text(where, text)], self.repo)
+            self._vetted.add(text)
+
+    def leaks(self, texts: Sequence[Text]) -> tuple[Finding, ...]:
+        """What the leak check would refuse the texts for, for a caller that names every rule at once"""
+        return self._vet().read(self._name, texts, self.repo).findings
+
+    @property
+    def _name(self) -> str:
+        return f"shipmill {self._command}"
+
+    def _vet(self) -> Vet:
         config = self._top / CONFIG_PATH
-        vet = Vet(
+        return Vet(
             Private.load(self._home),
             self._top,
             self._visible,
@@ -392,7 +416,6 @@ class Writer:
             referenced=self._visible,
             agents=config.is_file() and "agents" in raw(config.read_text(encoding="utf-8"), str(config)),
         )
-        vet.check(f"shipmill {self._command}", texts, self.repo)
 
     def _visibility(self, repo: str) -> Visibility | None:
         done = self._gh(["api", f"repos/{repo}", "--jq", ".visibility"], self._env(False))
@@ -416,7 +439,7 @@ class Writer:
             self._top,
             env,
             stdin,
-            caller=f"shipmill {self._command}",
+            caller=self._name,
             folder=lambda given: host_ledger(given, self._home).folder.parent,
         )
 

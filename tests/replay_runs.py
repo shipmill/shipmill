@@ -1,12 +1,12 @@
 """One command run against a recording, by a released shipmill or by the branch (spec 171 section 4).
 
 `tests/fixtures/replay/<command>.json` holds the recording (`Replay`'s state), the `config` of the
-scratch checkout, the `version` of the release and its `runs`. A run is its `args`, the writes it
-breaks (`fail`), and what the release did: its exit `code`, its `writes` and the object it printed,
-`answer`. A recording that says `text` is of a command whose release printed lines, kept as `lines`, a
-refusal as `refused`, and keeps the minute it ran `at` and the git refs and commits it `left`. A run's
-`report` is a file its arguments name `@report`. A run with `then` starts where the run before it ended;
-any other starts from the recording.
+scratch checkout and the `files` beside it, the `version` of the release and its `runs`. A run is its
+`args`, the writes it breaks (`fail`), and what the release did: its exit `code`, its `writes` and the
+object it printed, `answer`. A recording that says `text` is of a command whose release printed lines,
+kept as `lines`, a refusal as `refused`, and keeps the minute it ran `at` and the git refs and commits it
+`left`. `{root}` in an argument is the checkout, and a run's `report` is a file its arguments name
+`@report`. A run with `then` starts where the run before it ended; any other starts from the recording.
 
 After a change of a recording or of its runs, a developer has the release answer again, which reads no
 GitHub: `uv run python -m tests.replay_runs decision_answer`"""
@@ -49,19 +49,20 @@ def replays(held: Mapping[str, Any]) -> Iterator[tuple[dict[str, Any], Replay]]:
 def world_of(held: Mapping[str, Any], folder: Path, replay: Replay) -> World:
     root = folder / "checkout"
     if not root.exists():
-        scratch(root, held["config"], replay.state["repo"])
+        scratch(root, held["config"], replay.state["repo"], held.get("files"))
     home = guarded_home(folder / "home")
     app = held.get("app_id")
     return World(root, home, replay, {} if app is None else app_env(root, home, app, replay.state["repo"]))
 
 
 def args_of(run: Mapping[str, Any], folder: Path) -> list[str]:
-    """The run's arguments, its report written into folder"""
+    """The run's arguments, its report written into folder, where `world_of` made the checkout"""
+    args = [arg.replace("{root}", str(folder / "checkout")) for arg in run["args"]]
     if "report" not in run:
-        return list(run["args"])
+        return args
     report = folder / "report.md"
     report.write_text(run["report"], encoding="utf-8")
-    return [str(report) if arg == "@report" else arg for arg in run["args"]]
+    return [str(report) if arg == "@report" else arg for arg in args]
 
 
 def released(

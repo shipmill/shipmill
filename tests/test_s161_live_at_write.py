@@ -97,7 +97,7 @@ class Claims:
     def run(self, *words: str) -> Claimed | ClaimList:
         return command.run(
             words,
-            at=lambda root, name, *, write, repo=None: self._desk,
+            at=lambda root, name, *, write, repo=None, host=False: self._desk,
             start=self.start,
             environ={},
             clock=lambda: NOW,

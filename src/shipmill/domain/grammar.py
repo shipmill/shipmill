@@ -111,6 +111,10 @@ TRIAGE_STATE = re.compile(r"[A-Z][A-Z_]*")
 # numbers --patch keeps: a check that waits (spec 133), a veto window's end, an item's number, and
 # a held project's head
 SPEC_FILE = re.compile(r"(?<![\w.-])docs/specs/\d{3,}-[a-z0-9]+(?:-[a-z0-9]+)*\.md(?![\w-]|\.\w)")
+# A line typed in a pull request's body that counts for nothing since spec 160: `Spec for #N`, whose pair
+# `spec open` writes, and `Part of #N`, whose pair `pr open --part-of` writes
+TYPED_SPEC_FOR = re.compile(r"^\s*(?:[-*]\s+)?Spec for\s+(?:[\w.-]+/[\w.-]+)?#[0-9]+\b")
+TYPED_PART_OF = re.compile(r"^\s*(?:[-*]\s+)?Part of:?\s+(?:[\w.-]+/[\w.-]+)?#[0-9]+\b", re.IGNORECASE)
 SPEC_TITLE = re.compile(r"^# S-\d{3,}: \S")
 SPEC_STATUS = re.compile(r"^status: (\S+)$")
 CHECK_WAITS_UNTIL = re.compile(r"check waits until (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)(?: |$)")

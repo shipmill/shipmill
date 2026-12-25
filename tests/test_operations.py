@@ -144,10 +144,10 @@ ELSEWHERE = {
     Code.MARKER_MALFORMED: "tests/test_s160_verdict_markers.py::"
     + "test_s160_7_shipmill_gh_refuses_a_malformed_pair_with_its_line_and_why",
     # spec 156: pr open, each triggered in tests/test_pr_open.py
-    Code.PLAN_INCOMPLETE: PR_OPEN + "test_s156_2_missing_files_refuses_plan_incomplete_naming_the_flag",
-    Code.SERVES_UNLISTED: PR_OPEN + "test_s156_2_an_unlisted_goal_refuses_with_plan_problems_line",
-    Code.DIRECTION_UNREADABLE: PR_OPEN + "test_s156_4_an_unreadable_direction_refuses_naming_product_check",
-    Code.ORIGIN_SESSION: PR_OPEN + "test_s156_5_session_given_in_a_gate_session_refuses",
+    Code.PLAN_INCOMPLETE: PR_OPEN + "test_s156_2_a_missing_line_and_an_unlisted_goal_are_named_in_one_call",
+    Code.SERVES_UNLISTED: PR_OPEN + "test_s156_2_a_missing_line_and_an_unlisted_goal_are_named_in_one_call",
+    Code.DIRECTION_UNREADABLE: PR_OPEN + "test_s156_4_an_unreadable_direction_names_product_check",
+    Code.ORIGIN_SESSION: PR_OPEN + "test_s156_5_a_session_that_names_no_origin_is_refused",
     # spec 171 slice 17: review record in a checkout with no App, triggered in tests/test_review_record.py
     Code.APP_ALONE: "tests/test_review_record.py::test_s055_16_without_app_id_it_is_refused_even_as_the_host",
 }

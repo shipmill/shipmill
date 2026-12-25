@@ -57,9 +57,12 @@ class Desk[H]:
 
 class At[H](Protocol):
     """Finds the desk of a folder; write is False on a dry run, which needs no identity to write.
-    repo is another repo to write to than the checkout's own"""
+    repo is another repo to write to than the checkout's own, and host is `--as-host`, for the
+    command that takes it"""
 
-    def __call__(self, root: Path, command: str, *, write: bool, repo: str | None = None) -> Desk[H]: ...
+    def __call__(
+        self, root: Path, command: str, *, write: bool, repo: str | None = None, host: bool = False
+    ) -> Desk[H]: ...
 
 
 def desk(
@@ -68,9 +71,10 @@ def desk(
     *,
     write: bool,
     repo: str | None = None,
+    host: bool = False,
     environ: Mapping[str, str] = os.environ,
     login: LoginReader | None = None,
-    writer: Callable[[Path, str, str], Writer] = Writer,
+    writer: Callable[..., Writer] = Writer,
 ) -> Desk[ItemHub]:
     """The desk of the checkout root is in, writing to its own repo or to the one given. Refused,
     before any read of GitHub, for a folder in no checkout, an origin that is no GitHub repo, a repo
@@ -80,7 +84,7 @@ def desk(
     top, git = repo_checkout.top_of(root, {}, f"shipmill {command}")
     own = checkout.origin(top) if repo is not None else repo_checkout.repo_of(top, git, None, f"shipmill {command}")
     target = str(RepoName(repo)) if repo is not None else str(own)
-    out = writer(top, target, command)
+    out = writer(top, target, command, host=host)
     if write:
         out.identity()
 

@@ -164,7 +164,7 @@ def test_s034_9_the_file_comes_from_the_reply_only_and_is_checked() -> None:
 def test_s034_9_the_pull_request_opens_as_the_app_and_is_never_merged() -> None:
     writing = step(4)
     assert "on the branch `shipmill/direction`" in writing
-    assert "open the pull request as the App (hard rule 7) through `--body-file`" in writing
+    assert "open the pull request as the App (hard rule 7) with `shipmill pr open " in writing
     assert "holds `Closes #<issue>` and the line ``Direction from `@<login>` in #<issue>``" in writing
     assert "Direction from @" not in writing, "the login sits in a code span (D-61, #771)"
     assert "The watch never merges it" in writing

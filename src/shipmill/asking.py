@@ -19,6 +19,7 @@ from typing import Protocol
 from shipmill import agent_marker, cli_command, marker_text, model, question_family, verdicts
 from shipmill.app_gh import ADVISORY
 from shipmill.domain.items.allowed_files import files_lines, unslashed
+from shipmill.domain.items.plan_path import path_problem
 from shipmill.domain.marks.mention import bare_mention
 from shipmill.errors import ReleaseError
 from shipmill.label_registry import DECIDED, NEEDS_DECISION
@@ -670,19 +671,6 @@ class VerdictRequest:
 
 
 FILES_START = re.compile(r"^\s*(?:[-*+]\s+)?Files:", re.IGNORECASE)
-
-
-def path_problem(path: str) -> str | None:
-    """Why a --files path can't be an allowed file (D-177), or None"""
-    if not path.strip():
-        return "an empty path"
-    if path.startswith("/"):
-        return f"{path!r} is absolute"
-    if ".." in path.split("/"):
-        return f"{path!r} holds `..`"
-    if "`" in path:
-        return f"{path!r} holds a backtick"
-    return None
 
 
 def verdict_body(request: VerdictRequest, repo: str) -> str:
