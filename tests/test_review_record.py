@@ -257,6 +257,18 @@ def test_s171_31_only_the_apps_newest_record_of_the_head_is_the_same_review(tmp_
     assert not record(world).json["already"]
 
 
+def test_s171_31_a_record_whose_landing_differs_is_no_rerun(tmp_path: Path) -> None:
+    """The landing is the record's too (S-083-11): one an earlier run wrote by other levels is posted again"""
+    world = reviewing(tmp_path)
+    record(world)
+    held = world.replay.state["reviews"][str(PULL)]
+    held[0]["body"] = held[0]["body"].replace("- landing: act", "- landing: none, no zone detected")
+    again = record(world)
+    assert (again.json["already"], len(posted(world))) == (False, 2)
+    assert posted(world)[-1].endswith(f"\n\n{END}")
+    assert record(world).json["already"]
+
+
 def test_s171_31_a_write_github_refused_is_no_partial_and_an_unreadable_answer_names_the_item(tmp_path: Path) -> None:
     world = reviewing(tmp_path)
     world.fail(0, "gh: Unprocessable (HTTP 422)")
@@ -461,7 +473,7 @@ def test_s083_11_a_landing_that_cant_be_read_at_the_head_writes_nothing(
     world = reviewing(tmp_path, pulls=pulls)
     done = record(world)
     assert refused(done) == [code] and says in said(done)
-    assert (asked(world), world.steps) == (["", "/commits", "/reviews"], [])
+    assert (asked(world), world.steps) == (["", "/commits"], [])
 
 
 def test_s083_11_a_base_that_cant_be_read_writes_nothing(tmp_path: Path) -> None:

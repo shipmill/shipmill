@@ -12,6 +12,7 @@ from shipmill.domain.grammar import REVIEW_WRITER, SHA
 from shipmill.domain.items.item_text import same_login
 from shipmill.domain.items.review_hub import PullReview, PushedCommit, Reviews
 from shipmill.domain.marks import review_marks
+from shipmill.domain.marks.agent_marker import marked
 from shipmill.domain.marks.review_marks import Counts
 from shipmill.domain.reference import ItemRef
 from shipmill.ops.effect import Effect, Writes
@@ -102,12 +103,12 @@ def record(hub: Reviews, given: Review, landing: Callable[[str], Sequence[str]])
     collect(_pushed(given.number, writer, hub.commits(given.number)))
     opening = review_marks.pairs(given.verdict, found, writer)
     said = "\n\n".join(part for part in (opening, report) if part)
-    earlier = _earlier(hub.reviews(given.number), bot, head, said)
+    body = said + LANDING + "\n".join(f"- {line}" for line in landing(head))
+    earlier = _earlier(hub.reviews(given.number), bot, head, body)
     if earlier is not None:
         return Effect(_recorded(given, ref, head, earlier, already=True), Writes().done)
-    lines = landing(head)
     with Writes() as writes:
-        made = writes.made(hub.review(ref, head, said + LANDING + "\n".join(f"- {line}" for line in lines)))
+        made = writes.made(hub.review(ref, head, body))
     return Effect(_recorded(given, ref, head, made.url), writes.done)
 
 
@@ -160,13 +161,13 @@ def _pushed(number: int, writer: str, commits: Sequence[PushedCommit]) -> Refusa
     return Refusal(Code.REVIEWER_PUSHED, f"{said}; nothing was written", rule="S-118-7")
 
 
-def _earlier(reviews: Sequence[PullReview], bot: str, head: str, said: str) -> str | None:
-    """The URL of the App's newest record, when it says the same of the same head. An older one that
-    does isn't enough: the merge gate reads the newest"""
+def _earlier(reviews: Sequence[PullReview], bot: str, head: str, body: str) -> str | None:
+    """The URL of the App's newest record, when it says the same of the same head, its landing
+    included. An older one that does isn't enough: the merge gate reads the newest"""
     own = [r for r in reviews if same_login(r.login, bot) and review_marks.read(r.body) is not None]
     if not own or own[-1].commit != head:
         return None
-    return own[-1].url if _lines(own[-1].body.rpartition(LANDING)[0]) == _lines(said) else None
+    return own[-1].url if _lines(own[-1].body) == _lines(marked(body)) else None
 
 
 def _lines(text: str) -> list[str]:
