@@ -17,7 +17,6 @@ from shipmill.domain.items.item import MergeState
 from shipmill.errors import ReleaseError
 from shipmill.gate import (
     DEAD_STREAK,
-    DENIED_RECORD,
     LOG_TAIL,
     RECORD,
     Action,
@@ -41,6 +40,7 @@ from shipmill.host_pause import (
     save_host_pause,
 )
 from shipmill.status import Pull, Row, Verdict, report
+from shipmill.store.session_waits import DENIED_RECORD
 from shipmill.store.watch_host import host_pauses
 from shipmill.walk import HANDED, End, Hand, Handed, Head
 

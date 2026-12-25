@@ -18,6 +18,7 @@ from shipmill.agent_marker import marked
 from shipmill.domain.items import intake_rows
 from shipmill.findings import Finding
 from shipmill.gate import parse_findings
+from shipmill.store.walk_records import Swept
 
 from . import intake_out, watch_out
 from .test_intake_direction_recheck import GONE, REASON, declined, recheck, serving
@@ -97,7 +98,7 @@ def test_s111_12_the_gate_hands_them_in_tier_7(ws: ModuleType) -> None:
     printed = "\n".join(json.dumps(r.json(), sort_keys=True) for r in ws.plans_rows(intake_text(), REPO, BOT).rows)
     (plans,) = parse_findings(printed)
     assert plans.kind == "PLANS" and gate_walk.tier_of(plans) == 7
-    swept = gate_walk.Swept(NOW, (plans,), None)
+    swept = Swept(NOW, (plans,), None)
     found = walk(gate_walk.Rows(()), gate_walk.Changes("sig"), swept, gate_walk.Handed(), NOW, RETRY, False)
     assert (found.item, found.tier) == (plans, 7)
 

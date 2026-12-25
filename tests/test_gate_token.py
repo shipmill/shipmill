@@ -38,20 +38,18 @@ from shipmill.claude_token import (
     rejected_fix,
 )
 from shipmill.doctor import auth_check, doctor, token_check
+from shipmill.domain.gate.session_waits import Wait
 from shipmill.gate import (
     BG_WAIT_CEILING,
     RECORD,
-    WAITING,
     Action,
     ClaudeCli,
     Decision,
     Finding,
     Launch,
     Session,
-    Wait,
     headless_env,
     save_launch,
-    save_waiting,
     state_dir,
     tick_lines,
     tick_record,
@@ -59,6 +57,7 @@ from shipmill.gate import (
 from shipmill.hooks import HookTest
 from shipmill.host.git import Git
 from shipmill.launchd import build, cli_fix
+from shipmill.store.session_waits import WAITING, save_waiting
 from shipmill.walk import HANDED, End
 from tests.conftest import Repo
 from tests.test_agent_as_person import add_agents

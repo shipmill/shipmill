@@ -19,7 +19,8 @@ from shipmill.errors import ReleaseError
 from shipmill.findings import Finding, fingerprint, parse_findings
 from shipmill.forge import triage_reads
 from shipmill.state import triage as triage_state
-from shipmill.walk import Changes, Handed, Rows, Swept, order
+from shipmill.store.walk_records import Swept
+from shipmill.walk import Changes, Handed, Rows, order
 
 from . import watch_out
 from .test_watch_tiers import HEAD, checkout, known, pr

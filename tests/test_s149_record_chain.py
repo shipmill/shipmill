@@ -15,7 +15,7 @@ from shipmill.findings import Finding
 from shipmill.gate import state_dir, tick_record
 from shipmill.host.git import Git
 from shipmill.model import Holder, Item, ItemFacts, ItemRef, Kind, PullRow, waiting_holder
-from shipmill.snapshot import SNAPSHOT
+from shipmill.store.gate_snapshot import SNAPSHOT
 from shipmill.walk import Verdicts
 
 from .test_gate_walk import NOW, REPO, Source, tick

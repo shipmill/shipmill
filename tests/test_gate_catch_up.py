@@ -17,8 +17,9 @@ from shipmill.autonomy import Hold
 from shipmill.catch_up import CatchUp, How
 from shipmill.cli import _gate_exit
 from shipmill.config import Table
+from shipmill.domain.gate.session_waits import Waiting
 from shipmill.errors import ReleaseError
-from shipmill.gate import Action, Decision, Waiting, state_dir, tick_lines, tick_record
+from shipmill.gate import Action, Decision, state_dir, tick_lines, tick_record
 from shipmill.host.git import Git
 from shipmill.worktrees import Judged
 

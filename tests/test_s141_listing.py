@@ -15,6 +15,7 @@ import pytest
 
 from shipmill.autonomy import Autonomy
 from shipmill.domain.gate.claim import Claim, ClaimNumber, Holder, Until
+from shipmill.domain.gate.walk_records import ListedMark
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
 from shipmill.gate import Action, Ticked, pr_gate_verdicts, state_dir, tick_lines, tick_record
@@ -23,10 +24,10 @@ from shipmill.item_list import Blocker, Listing
 from shipmill.item_list import Listed as ListedItem
 from shipmill.model import Kind, Labels, Walk
 from shipmill.script_commands import SCRIPT, child, gates_command
-from shipmill.snapshot import SNAPSHOT
+from shipmill.store.gate_snapshot import SNAPSHOT
+from shipmill.store.walk_records import LISTED, save_listed
 from shipmill.walk import (
     HANDED,
-    LISTED,
     LISTING_SCHEMA,
     End,
     GateVerdict,
@@ -34,14 +35,12 @@ from shipmill.walk import (
     Handed,
     Head,
     Listed,
-    ListedMark,
     ListingReads,
     Live,
     Pull,
     Verdicts,
     item_key,
     listing,
-    save_listed,
 )
 
 from .test_app_gh_merge import as_gate_json

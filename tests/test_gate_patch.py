@@ -27,7 +27,7 @@ from shipmill.gate import (
     watch_command,
 )
 from shipmill.host.git import Git
-from shipmill.snapshot import SNAPSHOT, save_snapshot
+from shipmill.store.gate_snapshot import SNAPSHOT, save_snapshot
 from shipmill.walk import Changes
 
 from . import watch_out

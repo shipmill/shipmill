@@ -17,6 +17,7 @@ from pathlib import Path
 from shipmill import history
 from shipmill.catch_up import CatchUp, How
 from shipmill.claude_pause import LOGIN
+from shipmill.domain.gate.gate_session import GateSession, ItemLine
 from shipmill.findings import Finding
 from shipmill.gate import (
     RECORD,
@@ -82,7 +83,7 @@ def whole_tick() -> TickRecord:
             (772,),
             (774,),
             Landed(770, NOW - minutes(180)),
-            LastResult(SECOND, "PRS_OPEN #8", NOW - minutes(60)),
+            LastResult(GateSession(SECOND), ItemLine("PRS_OPEN #8"), NOW - minutes(60)),
             ((775, ("amy", "bob_acme")),),
             (776,),
             (777,),

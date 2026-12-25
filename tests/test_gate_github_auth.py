@@ -21,7 +21,8 @@ from shipmill.errors import ReleaseError
 from shipmill.gate import RECORD, Action, Decision, Finding, Launch, StateRead, fingerprint, save_launch, state_dir
 from shipmill.github_auth import GH_MISSING_FIX, HOST_FIX, GitHubAuth, app_reach, github_auth, host_reach
 from shipmill.host.git import Git
-from shipmill.walk import CURSOR, HANDED
+from shipmill.store.walk_records import CURSOR
+from shipmill.walk import HANDED
 
 from .test_app import APP_ID, BOT, BOT_ID, BOT_PATH, REPO, FakeApi, FakeSigner, key_file
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, bg

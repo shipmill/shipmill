@@ -113,6 +113,16 @@ from shipmill.domain.gate.gate_records import live_keys as live_keys
 from shipmill.domain.gate.gate_records import minutes_between as minutes_between
 from shipmill.domain.gate.gate_records import refused_suffix as refused_suffix
 from shipmill.domain.gate.gate_records import upgrade_fix as upgrade_fix
+from shipmill.domain.gate.gate_session import GateSession, ItemLine
+from shipmill.domain.gate.session_waits import Asked, Wait, Waiting
+from shipmill.domain.gate.walk_records import (
+    WAITING_TIER,
+    Cursor,
+    ListedMark,
+    Questions,
+    StartHeld,
+    SweepFailed,
+)
 from shipmill.environments import OperateConfig
 from shipmill.errors import ReleaseError
 from shipmill.findings import HEAD_SHA as HEAD_SHA
@@ -124,9 +134,6 @@ from shipmill.findings import fingerprint as fingerprint
 from shipmill.findings import parse_findings as parse_findings
 from shipmill.findings import waiting_items as waiting_items
 from shipmill.forge.held_merges import last_held_merge
-from shipmill.gate_files import TICK as TICK
-from shipmill.gate_files import TICK_KEYS as TICK_KEYS
-from shipmill.gate_files import items_of as items_of
 from shipmill.github import UPGRADE_LABEL, GhCli, GitHub
 from shipmill.github_auth import GH_MISSING_FIX, GitHubAuth, GitHubPreflight
 from shipmill.github_budget import SHIMS as BUDGET_SHIMS
@@ -198,20 +205,31 @@ from shipmill.sandbox import (
 from shipmill.sandbox import launch as sandbox_launch
 from shipmill.sandbox_grant import Grant, GrantReads, granted
 from shipmill.scripts import precheck
-from shipmill.snapshot import SNAPSHOT, kept_links, save_snapshot, state_counts
-from shipmill.start import Room
+from shipmill.start import Room, clauses
 from shipmill.store import gate_records
 from shipmill.store.gate_records import AFTER_KEYS as AFTER_KEYS
 from shipmill.store.gate_records import LAST_RESULT_KEYS as LAST_RESULT_KEYS
 from shipmill.store.gate_records import LIVE_KEYS as LIVE_KEYS
 from shipmill.store.gate_records import PRUNE as PRUNE
 from shipmill.store.gate_records import PRUNE_KEYS as PRUNE_KEYS
+from shipmill.store.gate_records import TICK as TICK
+from shipmill.store.gate_records import TICK_KEYS as TICK_KEYS
 from shipmill.store.gate_records import in_flight_of as in_flight_of
+from shipmill.store.gate_records import items_of as items_of
 from shipmill.store.gate_records import last_result_of as last_result_of
 from shipmill.store.gate_records import load_prune as load_prune
+from shipmill.store.gate_records import moment
 from shipmill.store.gate_records import save_prune as save_prune
 from shipmill.store.gate_records import save_tick as save_tick
 from shipmill.store.gate_records import text as _text
+from shipmill.store.gate_snapshot import (
+    SNAPSHOT,
+    kept_links,
+    not_taken,
+    save_snapshot,
+    snapshot_of,
+    state_counts,
+)
 from shipmill.store.gates import HEADLESS_ONLY as HEADLESS_ONLY
 from shipmill.store.gates import HEADLESS_ONLY_FIX as HEADLESS_ONLY_FIX
 from shipmill.store.gates import NEEDS_SANDBOX as NEEDS_SANDBOX
@@ -238,6 +256,45 @@ from shipmill.store.launches import save_launches as save_launches
 from shipmill.store.launches import session_tree as session_tree
 from shipmill.store.launches import start_time as start_time
 from shipmill.store.launches import tree_session as tree_session
+from shipmill.store.session_waits import (
+    DECISIONS,
+    DENIED_RECORD,
+    LAST_RESULT,
+    SANDBOX_READ,
+    WAITING,
+    ask,
+    attend,
+    denied_step,
+    load_decisions,
+    load_last_result,
+    load_sandbox_read,
+    load_waiting,
+    save_last_result,
+    save_sandbox_read,
+    save_waiting,
+)
+from shipmill.store.walk_records import (
+    CURSOR,
+    HELD,
+    LISTED,
+    QUESTIONS,
+    SWEEP,
+    SWEEP_FAILED,
+    Swept,
+    keep_held,
+    keep_questions,
+    load_cursor,
+    load_held,
+    load_listed,
+    load_questions,
+    load_sweep_failed,
+    load_swept,
+    questions_kept,
+    save_cursor,
+    save_listed,
+    save_sweep_failed,
+    save_swept,
+)
 from shipmill.tick_read import ReadsAs, TickReads
 from shipmill.upgrades import Proposals, offers, propose
 from shipmill.upgrades import pending as pending_upgrades
@@ -245,35 +302,25 @@ from shipmill.verify import Planner, Verified
 from shipmill.version import Version
 from shipmill.walk import (
     CAUSED,
-    CURSOR,
     CURSOR_OVERLAP,
     HANDED,
-    HELD,
-    HELD_TIER,
     HUMAN_LABEL,
     ITEMS,
     KNOWN,
-    LISTED,
     LISTED_TIERS,
     LISTING_ROOM,
     NEXT,
     NOT_TAKEN,
-    QUESTIONS,
     ROLE_PREFIX,
-    SWEEP,
-    SWEEP_FAILED,
     VIEWS,
     WAITED_REPO,
-    WAITING_TIER,
     Backoff,
     Changes,
-    Cursor,
     End,
     GateVerdict,
     Hand,
     Handed,
     Listed,
-    ListedMark,
     ListingReads,
     Live,
     Marker,
@@ -282,12 +329,8 @@ from shipmill.walk import (
     Pick,
     Picked,
     Pull,
-    Questions,
     Rows,
     Source,
-    StartHeld,
-    SweepFailed,
-    Swept,
     TickItems,
     Verdicts,
     WaitedItem,
@@ -300,14 +343,10 @@ from shipmill.walk import (
     hand_subject,
     issue_updates,
     item_key,
-    load_listed,
     malformed,
-    not_taken,
     pushed,
     queued,
     safe_branch,
-    save_listed,
-    snapshot_of,
     stack_on,
     still_items,
     subject_key,
@@ -330,14 +369,9 @@ from shipmill.worktrees import unpushed as unpushed_trees
 if TYPE_CHECKING:
     from shipmill.commands import state_watch as watch
 
-DENIED_RECORD = "denied.json"  # each tool a headless session was denied, notified once (spec 095)
-WAITING = "waiting.json"  # one entry per blocked gate session (spec 003)
-DECISIONS = "needs-decision.json"  # one entry per item that waits on a decision (spec 005)
 SESSIONS = "sessions"  # a headless session's log, <uuid>.log, under the state directory (D-17)
 AUTH = "claude-auth.json"  # the failing Claude Code login's episode: since, and its one notification (#500)
-LAST_RESULT = "last-result.json"  # the last session that ended with a result: its id, item, and end (spec 048)
 VERIFY = "verify.json"  # the last check of [agents] verify: its fingerprint, time, and entries (spec 064)
-SANDBOX_READ = "sandbox-read.json"  # the last sandboxed session whose log a tick read for refusals (S-087-14)
 PRECHECK = "precheck.json"  # the pre-check's reads, when the change check last ran, and what it kept (spec 103)
 GOAL_REPORT = "goal-report.json"  # an older sweep's kept goal report (D-125); no sweep writes it since D-165
 METRICS = "metrics"  # the metrics windows the sweep's goal report caches, retro.py's CACHE_DIR (spec 112)
@@ -959,7 +993,7 @@ def walked_decision(found: Walked, sessions: Sequence[Session], retry: dt.timede
     candidate each line ends, after that, with `start held: #a (<clause>)`, and the decision
     carries the pairs (S-130-14)"""
     limit = found.questions
-    held = StartHeld.of(found.held)
+    held = StartHeld.of((n, clauses(h)) for n, h in found.held)
     read = f"read tiers {tier_span(found.tiers)}" + ("" if limit is None else f"; {limit.line()}")
     read += "" if held is None else f"; {held.line()}"
     return replace(walked_only(found, sessions, retry, land, limit, read), wip=found.wip, held=held)  # S-130-13
@@ -3469,11 +3503,11 @@ def ended_with_result(
         log = session_log(state, last.session)
         if not log.is_file() or not is_stream_json(log) or not has_result(tail_lines(log)):
             return None
-        return LastResult(last.session, last.named, log_written(log, last))
+        return LastResult(GateSession(last.session), ItemLine(last.named), log_written(log, last))
     found = next((s for s in sessions if s.id == last.session), None)
     if found is None or not found.finished or found.state != "done":
         return None
-    return LastResult(last.session, last.named, now)
+    return LastResult(GateSession(last.session), ItemLine(last.named), now)
 
 
 def unrecorded_end(
@@ -3533,20 +3567,6 @@ def sandbox_refused(log: Path, session: str) -> SandboxRefused | None:
     return SandboxRefused(session, len(refused), first_words(command), first.named, first.fix())
 
 
-def load_sandbox_read(path: Path) -> str | None:
-    """sandbox-read.json's session; None before a tick read a sandboxed session's log. A
-    malformed file fails, as the gate's other state files do"""
-    if not path.is_file():
-        return None
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(data, dict) or set(data) != {"session"} or not isinstance(data["session"], str):
-            raise ValueError("expected exactly session, a string")
-        return data["session"]
-    except ValueError as exc:  # json.JSONDecodeError is one
-        raise malformed(path, exc) from None
-
-
 def unread_sandboxed(state: Path, started: StartTime) -> Launch | None:
     """S-087-14: the last launch when it was a sandboxed headless one, its process is gone (its
     pid with another start time, or none recorded, as still_working reads it), and no tick read
@@ -3557,195 +3577,6 @@ def unread_sandboxed(state: Path, started: StartTime) -> Launch | None:
     if last.process.started is not None and started(last.process.pid) == last.process.started:
         return None
     return None if load_sandbox_read(state / SANDBOX_READ) == last.session else last
-
-
-def load_last_result(path: Path) -> LastResult | None:
-    """last-result.json; None before a session ended with a result. A malformed file fails, as
-    the gate's other state files do, and stays for a person to read"""
-    if not path.is_file():
-        return None
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(data, dict) or set(data) != LAST_RESULT_KEYS:
-            raise ValueError(f"expected exactly {', '.join(sorted(LAST_RESULT_KEYS))}")
-        return last_result_of(data)
-    except ValueError as exc:  # json.JSONDecodeError is one
-        raise malformed(path, exc) from None
-
-
-@dataclass(frozen=True, slots=True)
-class Wait:
-    """A blocked session's entry in waiting.json: since is the first tick that saw it
-    blocked. notified is the last desktop notification sent for it before D-161 removed the
-    notifier: the gate sends none and writes None, and keeps the key so the file's shape is
-    unchanged"""
-
-    since: dt.datetime
-    notified: dt.datetime | None
-
-
-@dataclass(frozen=True, slots=True)
-class Waiting:
-    """What one tick did for one blocked session; on a dry run, what it would have done"""
-
-    session: str
-    name: str
-    since: dt.datetime
-    waited_minutes: int
-    stopped: bool
-
-    def line(self, dry_run: bool) -> str:
-        if self.stopped:
-            verb = "would stop" if dry_run else "stopped"
-            return f"{verb} {self.session} after {span(self.waited_minutes)} waiting: {self.name}"
-        return f"{self.session} waiting {span(self.waited_minutes)}"
-
-    def record(self) -> dict[str, object]:
-        return {
-            "session": self.session,
-            "name": self.name,
-            "since": self.since.isoformat(),
-            "waited_minutes": self.waited_minutes,
-            "stopped": self.stopped,
-        }
-
-
-def span(minutes: int) -> str:
-    """A wait as people read it: whole minutes under an hour, whole hours from then on"""
-    return f"{minutes}m" if minutes < 60 else f"{minutes // 60}h"
-
-
-def _moment(value: object, what: str) -> dt.datetime:
-    if not isinstance(value, str):
-        raise ValueError(f"{what} must be a timestamp string")
-    moment = dt.datetime.fromisoformat(value)
-    if moment.tzinfo is None:
-        raise ValueError(f"{what} has no time zone")
-    return moment
-
-
-def load_waiting(path: Path) -> dict[str, Wait]:
-    """waiting.json, refused unless every entry is exactly {since, notified}"""
-    if not path.is_file():
-        return {}
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(data, dict):
-            raise ValueError("expected a JSON object")
-        waits: dict[str, Wait] = {}
-        for session, entry in data.items():
-            if not isinstance(entry, dict) or set(entry) != {"since", "notified"}:
-                raise ValueError(f"{session}: expected exactly since and notified")
-            notified = entry["notified"]
-            waits[session] = Wait(
-                _moment(entry["since"], f"{session}.since"),
-                None if notified is None else _moment(notified, f"{session}.notified"),
-            )
-        return waits
-    except ValueError as exc:  # json.JSONDecodeError is one
-        raise malformed(path, exc) from None
-
-
-def save_waiting(path: Path, waits: dict[str, Wait]) -> None:
-    """Written to a temporary file and moved into place, so a tick never leaves half a file"""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    record = {
-        session: {"since": w.since.isoformat(), "notified": None if w.notified is None else w.notified.isoformat()}
-        for session, w in sorted(waits.items())
-    }
-    temp = path.with_name(f".{path.name}.tmp")
-    temp.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
-    os.replace(temp, path)
-
-
-def attend(
-    path: Path,
-    sessions: Sequence[Session],
-    config: Callable[[], AgentsConfig],
-    now: dt.datetime,
-    dry_run: bool,
-    stop: Callable[[str], None],
-) -> tuple[Waiting, ...]:
-    """Spec 003's waiting step: record each blocked session's wait, and stop one that waited
-    max_wait_minutes (> 0). It sends no notification (D-161). With none blocked it only drops
-    the record and reads nothing. A failed stop raises after saving the record with that
-    session's entry kept, so the next tick tries again"""
-    blocked = [s for s in sessions if s.blocked]
-    if not blocked:
-        if path.exists() and not dry_run:
-            path.unlink()
-        return ()
-    agents = config()  # the checkout as it stands: a busy tick never moves it
-    limit = dt.timedelta(minutes=agents.max_wait_minutes)
-    known = load_waiting(path)
-    waits: dict[str, Wait] = {}  # only the blocked sessions: any other entry is dropped
-    report = []
-    for index, s in enumerate(blocked):
-        wait = known.get(s.id) or Wait(now, None)
-        minutes = max(0, int((now - wait.since).total_seconds() // 60))
-        expired = agents.max_wait_minutes > 0 and now - wait.since >= limit
-        if expired and not dry_run:
-            try:
-                stop(s.id)
-            except ReleaseError:
-                rest = {b.id: known.get(b.id) or Wait(now, None) for b in blocked[index:]}
-                save_waiting(path, waits | rest)
-                raise
-        if not expired:  # a stopped session's entry is dropped
-            waits[s.id] = wait
-        report.append(Waiting(s.id, s.name, wait.since, minutes, expired))
-    if not dry_run:
-        save_waiting(path, waits)
-    return tuple(report)
-
-
-@dataclass(frozen=True, slots=True)
-class Asked:
-    """An item waiting on a decision as one tick recorded it (spec 005): since when, and for
-    how many whole hours"""
-
-    item: int
-    since: dt.datetime
-    waited_hours: int
-
-    def record(self) -> dict[str, object]:
-        return {"item": self.item, "since": self.since.isoformat(), "waited_hours": self.waited_hours}
-
-
-def load_decisions(path: Path) -> dict[int, Wait]:
-    """needs-decision.json: waiting.json's shape, keyed by item number"""
-    waits = load_waiting(path)
-    for key in waits:
-        if not re.fullmatch(r"[1-9][0-9]*", key):
-            raise malformed(path, ValueError(f"{key[:50]!r} is not an item number"))
-    return {int(key): wait for key, wait in waits.items()}
-
-
-def save_decisions(path: Path, waits: Mapping[int, Wait]) -> None:
-    save_waiting(path, {str(item): wait for item, wait in waits.items()})
-
-
-def ask(path: Path, findings: Sequence[Finding], now: dt.datetime, dry_run: bool) -> tuple[Asked, ...]:
-    """Spec 005's record, on a headless tick that read the state: each item of the
-    NEEDS_DECISION row in needs-decision.json, since the first tick that saw it wait. It sends
-    no notification (D-161): the needs-decision comment's mention is what reaches the
-    maintainer. With no item waiting it only drops the record and reads nothing"""
-    items = waiting_items(findings)
-    if not items:
-        if path.exists() and not dry_run:
-            path.unlink()
-        return ()
-    known = load_decisions(path)
-    waits: dict[int, Wait] = {}  # only the waiting items: any other entry is dropped
-    report = []
-    for item in items:
-        wait = known.get(item) or Wait(now, None)
-        hours = max(0, int((now - wait.since).total_seconds() // 3600))
-        waits[item] = wait
-        report.append(Asked(item, wait.since, hours))
-    if not dry_run:
-        save_decisions(path, waits)
-    return tuple(report)
 
 
 def check_checkout(git: Git, repo: str) -> None:
@@ -4258,48 +4089,6 @@ class WalkRun:
         return found
 
 
-def questions_kept(state: Path, questions: int | None) -> Questions | None:
-    """Spec 120 (S-120-7): the questions limit the last walk found reached, from questions.json,
-    while the config still sets that limit; None otherwise"""
-    stored = Questions.load(state / QUESTIONS)
-    return stored if stored is not None and stored.limit == questions else None
-
-
-def questions_step(state: Path, questions: int | None, decision: Decision, dry_run: bool) -> None:
-    """Spec 120 (S-120-7): questions.json after a tick's walk. A walk that read the waiting tier
-    writes the limit it found reached, or removes the file when it found none; one that stopped
-    before the waiting tier counted nothing, and a change brought it, so it removes the file
-    instead of leaving a count that may no longer hold; a tick that walked nothing keeps it,
-    save a file whose limit the config no longer sets. A dry run writes nothing"""
-    if dry_run:
-        return
-    path = state / QUESTIONS
-    walked = decision.walk.tiers if decision.walk is not None else ()
-    if WAITING_TIER in walked and decision.questions is not None:
-        decision.questions.save(path)
-    elif walked or questions_kept(state, questions) is None:
-        path.unlink(missing_ok=True)
-
-
-def held_step(state: Path, decision: Decision, now: dt.datetime, dry_run: bool) -> None:
-    """S-130-14: held.json after a tick's walk, a cache for queue, status, and people that decides
-    no hand (D-87). The file is read first, so a malformed one fails the tick naming its path,
-    as questions.json does. A walk that read tier 6 writes the candidates it held, at now, or
-    removes the file when it held none; one that skipped tier 6 (spec 123), or a tick that
-    walked nothing, keeps it as it is. A dry run writes and removes nothing"""
-    path = state / HELD
-    StartHeld.load(path)
-    if dry_run:
-        return
-    walked = decision.walk.tiers if decision.walk is not None else ()
-    if HELD_TIER not in walked:
-        return
-    if decision.held is not None:
-        decision.held.save(path, now)
-    else:
-        path.unlink(missing_ok=True)
-
-
 class SweepError(ReleaseError):
     """A sweep's failed read (S-112-13), failing the tick as any failed read does (S-046-11),
     with the sweep-failed.json it leaves unless a dry run"""
@@ -4618,7 +4407,7 @@ def tick_walk(
             listing = functools.cache(listing)
     if ends is not None and alive.at:
         ends = partial(live_end, frozenset(alive.at), ends)
-    cursor = Cursor.load(state / CURSOR)
+    cursor = load_cursor(state / CURSOR)
     recorded = (state / HANDED).is_file()
     handed = Handed.load(state / HANDED)
     # a dead session is a change until a walk drops its hand from handed.json, not on every
@@ -4647,7 +4436,7 @@ def tick_walk(
         ended = len(handed.hands) < len(recorded_ends.hands) or never
     elif dead is not None and not capped:  # an interactive gate's dead session (S-046-15)
         handed = handed.without(dead.session)
-    known = Swept.load(state / SWEEP)
+    known = load_swept(state / SWEEP)
     # spec 079: tier 2 reads base_red.py on a failing default head, or after a reading not GREEN
     changes = base_read(source.changes(None if cursor is None else cursor.at), cursor)
     # #1447: the last session ended (busy and still_working let the tick on): a pull request it
@@ -4679,7 +4468,7 @@ def tick_walk(
     # S-092-19: an issue closed since the cursor that an open issue's kept tier 6 reading links,
     # so the walk reads that issue again; snapshot.json is read only when the change check lists one
     freed = bool(changes.closed) and not kept_links(state / SNAPSHOT).isdisjoint(changes.closed)
-    failed = SweepFailed.load(state / SWEEP_FAILED)
+    failed = load_sweep_failed(state / SWEEP_FAILED)
     due, backoff = sweep_due(known, failed, now, sweep_hours, repo)
     sweeping = sweep_now or due  # S-112-15: --sweep sweeps whatever sweep-failed.json says
     backoff = None if sweeping else backoff
@@ -5507,57 +5296,6 @@ def once(login: Callable[[], str] | None) -> LoginReader:
     return host
 
 
-@dataclass(frozen=True, slots=True)
-class Denied:
-    """A tool a headless session was denied, as denied.json records it (S-095-7): the command,
-    the session, and when. notified is when its notification went out before D-161 removed the
-    notifier: the gate sends none and writes None, and keeps the key so the file's shape is
-    unchanged"""
-
-    command: str
-    session: str
-    at: dt.datetime
-    notified: dt.datetime | None = None
-
-    def record(self) -> dict[str, object]:
-        when = None if self.notified is None else self.notified.isoformat()
-        return {"command": self.command, "session": self.session, "at": self.at.isoformat(), "notified": when}
-
-
-def load_denied(path: Path) -> dict[str, Denied]:
-    """denied.json, refused unless every entry is exactly {command, session, at, notified}"""
-    if not path.is_file():
-        return {}
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(data, dict):
-            raise ValueError("expected a JSON object")
-        found: dict[str, Denied] = {}
-        for tool, entry in data.items():
-            if not isinstance(entry, dict) or set(entry) != {"command", "session", "at", "notified"}:
-                raise ValueError(f"{tool}: expected exactly command, session, at, and notified")
-            if not isinstance(entry["command"], str) or not isinstance(entry["session"], str):
-                raise ValueError(f"{tool}: command and session must be strings")
-            notified = entry["notified"]
-            found[tool] = Denied(
-                entry["command"],
-                entry["session"],
-                _moment(entry["at"], f"{tool}.at"),
-                None if notified is None else _moment(notified, f"{tool}.notified"),
-            )
-        return found
-    except ValueError as exc:
-        raise malformed(path, exc) from None
-
-
-def denied_body(tool: str, denied: Denied) -> str:
-    called = f" ({denied.command})" if denied.command else ""
-    return (
-        f"session {denied.session} was denied {tool}{called}: allow it in the gate's allowlist or "
-        "[agents.sandbox], or leave it denied"
-    )
-
-
 def ended_session(git: Git, decision: Decision) -> str | None:
     """The last session that ended, for denied_step: the dead one this tick read, else the last
     that ended with a result as last-result.json records it (spec 048), else None"""
@@ -5565,32 +5303,6 @@ def ended_session(git: Git, decision: Decision) -> str | None:
         return decision.dead.session
     found = load_last_result(state_dir(git) / LAST_RESULT)
     return None if found is None else found.session
-
-
-def denied_step(state: Path, session: str | None, now: dt.datetime, dry_run: bool) -> tuple[str, ...]:
-    """Spec 095 (S-095-7): session, the last headless session that ended with a result,
-    whatever its end, None without one; each tool it was denied is recorded once in
-    denied.json, with its command, the session, and when, and the tick says so in one line
-    naming the session, the tool, and the command. It sends no notification (D-161). A recorded
-    tool is neither recorded nor said again. The denial changes nothing else: the session's
-    end, its hand, and the tick's launch are as without it. A dry run writes nothing. What it
-    did, one line per tool it recorded; () when nothing was new"""
-    if session is None:
-        return ()
-    path = state / DENIED_RECORD
-    known = load_denied(path)
-    new = [d for d in session_denials(state, session) if d.tool not in known]
-    if not new:
-        return ()
-    lines = []
-    for denial in new:
-        entry = Denied(denial.command, session, now)
-        verb = "would record" if dry_run else "recorded"
-        lines.append(f"{verb} denied: {denied_body(denial.tool, entry)}")
-        known[denial.tool] = entry
-    if not dry_run:
-        write(path, {tool: d.record() for tool, d in sorted(known.items())})
-    return tuple(lines)
 
 
 # -- the pre-check (spec 103, Part 1) -----------------------------------------------------------
@@ -5737,7 +5449,7 @@ class Prechecks:
             if not isinstance(hold, list):
                 raise ValueError("hold must be a list of issues")
             default = data["default"]
-            checked = None if data["checked"] is None else _moment(data["checked"], "checked")
+            checked = None if data["checked"] is None else moment(data["checked"], "checked")
             return cls(
                 tuple(kept),
                 checked,
@@ -5918,7 +5630,7 @@ def gate_side(
     read only once cursor.json is found. live, the gate's live sessions under [agents]
     max_sessions above 1 (spec 116): their hands past retry_hours, and the newest launch while
     it runs, are none"""
-    cursor = Cursor.load(state / CURSOR)
+    cursor = load_cursor(state / CURSOR)
     if cursor is None:
         return WHY_NO_CURSOR
     if cursor.lapsed(now):  # S-102-7: a claim the last walk honoured lapsed
@@ -5936,7 +5648,9 @@ def gate_side(
     capped = dead is not None and dead.end not in CAUSED and dead.deaths.count >= DEAD_STREAK
     if dead is not None and not capped and any(h.session == dead.session for h in handed.hands.values()):
         return WHY_SESSION
-    due, _ = sweep_due(Swept.load(state / SWEEP), SweepFailed.load(state / SWEEP_FAILED), now, agents.sweep_hours, repo)
+    due, _ = sweep_due(
+        load_swept(state / SWEEP), load_sweep_failed(state / SWEEP_FAILED), now, agents.sweep_hours, repo
+    )
     if due:
         return WHY_SWEEP
     if proposes is not None and Proposed.load(state / PROPOSED).behind(proposes):
@@ -6014,7 +5728,7 @@ def prechecked(
     run = PrecheckRun(moved, len(reads), not_modified, why)
     # S-138-13: a move is kept unread until a change check goes through (Prechecked.checked)
     found = replace(kept, reads=kept.reads if moved else reads, default=default)
-    return Prechecked(found, runs, wanted, run, Cursor.load(state / CURSOR), found_reads.head, reads)
+    return Prechecked(found, runs, wanted, run, load_cursor(state / CURSOR), found_reads.head, reads)
 
 
 @dataclass(frozen=True, slots=True)
@@ -6418,7 +6132,8 @@ def gate(
         )
         if walked_past:  # #3220: a stop after RUNNING a real tick never reaches yields to it, its listing kept
             decision, launched = replace(walked_past[0], listing=decision.listing), None
-        decision = replace(decision, denied=denied_step(state_dir(git), ended_session(git, decision), now, dry_run))
+        denied = denied_step(state_dir(git), ended_session(git, decision), session_denials, now, dry_run)
+        decision = replace(decision, denied=denied)
         # S-116-16: above max_sessions 1, every live session as the tick leaves gate.json
         decision = with_live(decision, live_record(state_dir(git), started, now, lambda: sessions_cap(config())))
         # #2486, S-141-8: the snapshot this tick's tier 6 read patched, a dry run's in its scratch
@@ -6458,7 +6173,7 @@ def gate(
     recorded: TickRecord | None = None  # a dry run records none
     if not dry_run:
         if ended is not None:  # the next tick reads it no more
-            write(tick.parent / SANDBOX_READ, {"session": ended.session})
+            save_sandbox_read(tick.parent / SANDBOX_READ, ended.session)
         fix = decision_fix(decision)
         action = decision.action.value
         fails = failing(decision)
@@ -6985,7 +6700,7 @@ def decided(
         if ended is not None:
             result = ended
             if not dry_run:
-                write(state / LAST_RESULT, ended.record())
+                save_last_result(state / LAST_RESULT, ended)
     # #2492 (D-167): read once the live sessions' claims are renewed, a STALLED session stopped,
     # and the last launch's end recorded
     if preflight_later is not None:
@@ -7006,11 +6721,11 @@ def decided(
             return flight.holding(Handed.load(state / HANDED), live_ids, now, retry_now, agents_now.idle_days)
 
         # spec 120: nothing moved since the last walk, so the limit it found reached still holds
-        StartHeld.load(state / HELD)  # S-130-14: a malformed held.json fails the tick here too, kept as it is
-        quiet = beside(pre.quiet(now, result, Questions.load(state / QUESTIONS), hands), running_now, now)
+        load_held(state / HELD)  # S-130-14: a malformed held.json fails the tick here too, kept as it is
+        quiet = beside(pre.quiet(now, result, load_questions(state / QUESTIONS), hands), running_now, now)
         return replace(quiet, credential=kind), None, waiting
     # S-130-14: a malformed held.json fails the tick before it writes anything, on GitHub or here
-    StartHeld.load(state / HELD)
+    load_held(state / HELD)
     detached = refresh(git, detach=True, clock=lambda: now) if refresh_checkout and not dry_run else None
     agents = config()
     if app_key_named and agents.app_id is None:  # read after the refresh, so a stale checkout can't stall it
@@ -7159,12 +6874,13 @@ def decided(
     except SweepError as exc:  # S-112-13, S-112-15: a dry run writes no sweep-failed.json
         # no proposed.json: sweep.json keeps no outcome of this tick, so what ran runs again (D-171)
         if not dry_run:
-            exc.failed.save(state / SWEEP_FAILED)
+            save_sweep_failed(state / SWEEP_FAILED, exc.failed)
         raise
     ticked = pruned_claims(ticked, hub, listings, timing, now, dry_run)  # S-102-18: before sweep.json is saved
     proposed_step()
-    questions_step(state, agents.questions, ticked.decision, dry_run)  # spec 120
-    held_step(state, ticked.decision, now, dry_run)  # S-130-14
+    tiers = () if ticked.decision.walk is None else ticked.decision.walk.tiers
+    keep_questions(state, agents.questions, tiers, ticked.decision.questions, dry_run)  # spec 120
+    keep_held(state, tiers, ticked.decision.held, now, dry_run)  # S-130-14
     if pre is not None:  # S-103-8: the change check's reads went through
         pre.checked(ticked.changes, now, state, dry_run, waits_outside(ticked, repo))
 
@@ -7177,10 +6893,10 @@ def decided(
 
     waits = waiting_rows(ticked, source, state / DECISIONS, repo) if headless else []
     if ticked.swept is not None and not dry_run:  # every read went through: the sweep stands, whatever the decision
-        ticked.swept.save(state / SWEEP)
+        save_swept(state / SWEEP, ticked.swept)
     if ticked.decision.walk is not None and ticked.decision.walk.sweep and not dry_run:
         (state / SWEEP_FAILED).unlink(missing_ok=True)  # S-112-15: a sweep that succeeds ends the back-off
-    asked = ask(state / DECISIONS, waits, now, dry_run) if headless else ()
+    asked = ask(state / DECISIONS, waiting_items(waits), now, dry_run) if headless else ()
     decision = replace(
         beside(ticked.decision, running_now, now),
         mode=agents.mode,
@@ -7246,7 +6962,7 @@ def decided(
         if dry_run:
             return
         if ticked.cursor is not None:
-            ticked.cursor.save(state / CURSOR)
+            save_cursor(state / CURSOR, ticked.cursor)
             handed.save(state / HANDED)
             if ticked.listed is not None:  # S-123-6
                 save_listed(state / LISTED, ticked.listed)

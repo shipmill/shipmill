@@ -1,12 +1,13 @@
 """Writes the gate's state files (S-173-12) as the installed shipmill writes them, into the folder it is
 given. The files beside it are shipmill 0.415.1's, the release before their codecs moved, made with
 
-    uv run --no-project --with shipmill==0.415.1 python - <folder> < write.py.txt
+    env -u VIRTUAL_ENV uv run --isolated --no-project --with shipmill==0.415.1 python -I - <folder> < write.py.txt
 
-`read.txt` is what that release reads back from them, each value's repr on a line. The names it imports
-are that release's, and are gone from this tree, so it is kept as text. With `--read` it writes nothing
-and prints what the installed release reads in the folder: run on files this tree wrote, its answer is
-`read.txt` again. Every value is made up: it reads no gate's state, no GitHub and no clock."""
+`--isolated` and `-I` keep a checkout's own shipmill out of it. `read.txt` is what that release reads
+back from them, each value's repr on a line. The names it imports are that release's, and are gone from
+this tree, so it is kept as text. With `--read` it writes nothing and prints what the installed release
+reads in the folder: run on the files this tree wrote, on 2026-12-25, its answer was `read.txt`, line for
+line. Every value is made up: it reads no gate's state, no GitHub and no clock."""
 
 import datetime as dt
 import json

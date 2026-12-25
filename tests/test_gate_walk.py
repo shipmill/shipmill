@@ -18,10 +18,10 @@ import pytest
 from shipmill.agents import AgentsConfig, Mode
 from shipmill.autonomy import Autonomy, AutonomyPolicy, Hold
 from shipmill.config import Table
+from shipmill.domain.gate.walk_records import Cursor, SweepFailed, phase_point
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
 from shipmill.gate import (
-    DECISIONS,
     RECORD,
     Action,
     Deaths,
@@ -39,24 +39,29 @@ from shipmill.host.git import Git
 from shipmill.model import ItemRef
 from shipmill.policy.land_window import LandWindow
 from shipmill.policy.land_window import read as read_window
-from shipmill.walk import (
+from shipmill.store.session_waits import DECISIONS
+from shipmill.store.walk_records import (
     CURSOR,
-    CURSOR_OVERLAP,
-    HANDED,
     SWEEP,
     SWEEP_FAILED,
+    Swept,
+    load_cursor,
+    load_sweep_failed,
+    load_swept,
+    save_sweep_failed,
+    save_swept,
+)
+from shipmill.walk import (
+    CURSOR_OVERLAP,
+    HANDED,
     Changes,
-    Cursor,
     Hand,
     Handed,
     Marker,
     Pull,
-    SweepFailed,
-    Swept,
     WaitedItem,
     check,
     item_key,
-    phase_point,
     sweep_due,
     window_change,
 )
@@ -561,7 +566,7 @@ def test_s046_8_a_sweep_runs_when_due_and_its_rows_serve_tiers_2_5_and_7(checkou
     source = Source(swept=[STALLED, upgrade, PLANS])
     first = tick(checkout, source, agents=cfg(sweep_hours=6))
     assert first.walk is not None and first.walk.sweep and first.work == (STALLED,)
-    stored = Swept.load(state_dir(checkout) / SWEEP)
+    stored = load_swept(state_dir(checkout) / SWEEP)
     assert stored is not None and stored.at == NOW and set(stored.rows) == {STALLED, upgrade, PLANS}
     # between sweeps the tiers read the stored rows: each handed item gives way to the next
     for expected in (upgrade, PLANS):
@@ -579,7 +584,7 @@ def test_d69_an_unannounced_row_a_sweep_stored_before_d69_is_never_an_item(check
     # D-69 (#921): no tier 8, and a new tag runs no check of its own; a sweep.json written
     # before the upgrade keeps loading, and its UNANNOUNCED row is never handed
     old = Finding("UNANNOUNCED", "v1.0.0", "#5 (since v0.9.0)", True, (), "post")
-    Swept(NOW, (old,), "v1.0.0").save(state_dir(checkout) / SWEEP)
+    save_swept(state_dir(checkout) / SWEEP, Swept(NOW, (old,), "v1.0.0"))
     source = Source(tag="v1.1.0", signature="tagged")
     decision = tick(checkout, source, NOW + dt.timedelta(hours=1), agents=cfg(sweep_hours=6))
     assert "sweep" not in source.reads and not any(r.startswith("tier 8") for r in source.reads)
@@ -599,7 +604,7 @@ def test_s046_10_sweep_hours_defaults_to_6_and_is_refused_outside_1_to_168() -> 
 
 def test_s046_11_the_cursor_is_the_walks_start_less_5_minutes(checkout: Git) -> None:
     tick(checkout, Source({1: [INCIDENT]}, signature="s1"))
-    assert Cursor.load(state_dir(checkout) / CURSOR) == Cursor(NOW - dt.timedelta(minutes=5), "s1")
+    assert load_cursor(state_dir(checkout) / CURSOR) == Cursor(NOW - dt.timedelta(minutes=5), "s1")
 
 
 def test_s046_11_a_failed_read_writes_no_cursor_or_sweep(checkout: Git) -> None:
@@ -1027,7 +1032,7 @@ class FailingSweep(Source):
 
 
 def failed(git: Git) -> SweepFailed | None:
-    return SweepFailed.load(state_dir(git) / SWEEP_FAILED)
+    return load_sweep_failed(state_dir(git) / SWEEP_FAILED)
 
 
 def test_s112_12_a_sweep_is_due_at_the_repos_phase_points(checkout: Git) -> None:
@@ -1047,7 +1052,7 @@ def test_s112_12_a_sweep_is_due_at_the_repos_phase_points(checkout: Git) -> None
     assert before.walk is not None and not before.walk.sweep and "sweep" not in source.reads
     at = tick(checkout, source, PHASE, agents=cfg(sweep_hours=6))
     assert at.walk is not None and at.walk.sweep and "sweep" in source.reads
-    stored = Swept.load(state_dir(checkout) / SWEEP)
+    stored = load_swept(state_dir(checkout) / SWEEP)
     assert stored is not None and stored.at == PHASE
     assert not stored.due(PHASE + dt.timedelta(hours=6, seconds=-1), 6, REPO)
     assert stored.due(PHASE + dt.timedelta(hours=6), 6, REPO)
@@ -1055,12 +1060,12 @@ def test_s112_12_a_sweep_is_due_at_the_repos_phase_points(checkout: Git) -> None
 
 def test_s112_13_a_failed_sweep_writes_sweep_failed_json_and_keeps_sweep_json(checkout: Git) -> None:
     good = Swept(NOW, (STALLED,), None)
-    good.save(state_dir(checkout) / SWEEP)
+    save_swept(state_dir(checkout) / SWEEP, good)
     for count, at in ((1, PHASE), (2, PHASE + dt.timedelta(minutes=5))):
         with pytest.raises(ReleaseError, match="--sweep failed"):
             tick(checkout, FailingSweep(), at, agents=cfg(sweep_hours=6))
         assert failed(checkout) == SweepFailed(at, count, f"{FAILURE} already exceeded")  # the first line
-        assert Swept.load(state_dir(checkout) / SWEEP) == good  # tiers 2, 5, and 7 keep its rows
+        assert load_swept(state_dir(checkout) / SWEEP) == good  # tiers 2, 5, and 7 keep its rows
     assert json.loads((state_dir(checkout) / SWEEP_FAILED).read_text()).keys() == {"at", "count", "error"}
 
 
@@ -1094,7 +1099,7 @@ def test_s112_14_a_malformed_sweep_failed_json_fails_the_tick(checkout: Git) -> 
 
 
 def test_s112_15_success_deletes_it_a_dry_run_leaves_it_and_sweep_forces_it(checkout: Git) -> None:
-    Swept(NOW, (), None).save(state_dir(checkout) / SWEEP)
+    save_swept(state_dir(checkout) / SWEEP, Swept(NOW, (), None))
     with pytest.raises(ReleaseError, match="--sweep failed"):
         tick(checkout, FailingSweep(), PHASE, agents=cfg(sweep_hours=6), dry_run=True)
     assert failed(checkout) is None  # a dry run writes none
@@ -1112,7 +1117,7 @@ def test_s112_15_success_deletes_it_a_dry_run_leaves_it_and_sweep_forces_it(chec
     forced = tick(checkout, source, minute, agents=six, sweep_now=True)
     assert forced.walk is not None and forced.walk.sweep and forced.walk.backoff is None
     assert failed(checkout) is None  # the sweep succeeded: the back-off ends
-    stored = Swept.load(state_dir(checkout) / SWEEP)
+    stored = load_swept(state_dir(checkout) / SWEEP)
     assert stored is not None and stored.at == minute
 
 
@@ -1128,7 +1133,7 @@ def test_s112_16_a_backed_off_tick_names_the_wait_in_its_line_and_json(checkout:
     tick(checkout, source, agents=cfg(sweep_hours=6))  # the cursor and the last good sweep, at 12:00
     quiet = tick(checkout, source, NOW + dt.timedelta(minutes=15), agents=cfg(sweep_hours=6))
     assert backoff_of(quiet) is None  # null otherwise
-    SweepFailed(PHASE, 3, "e").save(state_dir(checkout) / SWEEP_FAILED)  # 60 minutes after 3 failures
+    save_sweep_failed(state_dir(checkout) / SWEEP_FAILED, SweepFailed(PHASE, 3, "e"))  # 60 minutes after 3 failures
     source.reads.clear()
     decision = tick(checkout, source, PHASE + dt.timedelta(minutes=10), agents=cfg(sweep_hours=6))
     assert decision.action is Action.QUIET and "sweep" not in source.reads

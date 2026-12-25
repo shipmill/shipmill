@@ -12,8 +12,8 @@ from shipmill import history, triage_states
 from shipmill.domain.items import triage_patch
 from shipmill.errors import ReleaseError
 from shipmill.gate import Action, Decision, TickRecord, WalkRun, history_step
-from shipmill.snapshot import SNAPSHOT
 from shipmill.store import triage_snapshot
+from shipmill.store.gate_snapshot import SNAPSHOT
 
 NOW = dt.datetime(2026, 12, 1, 9, 15, tzinfo=dt.UTC)
 LATER = NOW + dt.timedelta(seconds=40)

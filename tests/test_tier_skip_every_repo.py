@@ -7,27 +7,13 @@ from typing import Any
 import pytest
 
 from shipmill import item_list
+from shipmill.domain.gate.walk_records import ListedMark
 from shipmill.gate import Action, state_dir
 from shipmill.host.git import Git
 from shipmill.item_list import Blocker, Listed
 from shipmill.model import ItemRef
-from shipmill.walk import (
-    CURSOR_OVERLAP,
-    LISTED,
-    SWEEP,
-    End,
-    Hand,
-    Handed,
-    Head,
-    ListedMark,
-    Pick,
-    Pull,
-    Swept,
-    WaitedItem,
-    due_items,
-    load_listed,
-    save_listed,
-)
+from shipmill.store.walk_records import LISTED, SWEEP, Swept, load_listed, save_listed, save_swept
+from shipmill.walk import CURSOR_OVERLAP, End, Hand, Handed, Head, Pick, Pull, WaitedItem, due_items
 
 from .test_gate import FakeClaude
 from .test_gate_walk import DECIDED, LATER, NEEDS_PR, NOW, PLANS, Source, cfg, changed, graphql_answer, pull, tick
@@ -57,7 +43,7 @@ def test_s131_1_whatever_state_labels_says_a_walk_with_no_item_due_skips_tiers_4
     source = Listed4({}, listed=listing(item(7, "holder:agent")))
     first_tick(checkout, source, keys)
     (state_dir(checkout) / "gate.json").unlink(missing_ok=True)
-    Swept(NOW, (PLANS,), None).save(state_dir(checkout) / SWEEP)  # a tier 7 row the sweep left
+    save_swept(state_dir(checkout) / SWEEP, Swept(NOW, (PLANS,), None))  # a tier 7 row the sweep left
     source.tiers = {4: [DECIDED], 6: [NEEDS_PR]}
     source.reads.clear()
     source.signature = "moved"  # a change, and no item written on since listed.json's at

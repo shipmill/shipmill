@@ -16,8 +16,9 @@ import pytest
 
 from shipmill.agents import AgentsConfig, Mode
 from shipmill.autonomy import Hold
+from shipmill.domain.gate.session_waits import Waiting
 from shipmill.errors import ReleaseError
-from shipmill.gate import Action, ClaudeCli, Decision, Waiting, state_dir, tick_lines, tick_record
+from shipmill.gate import Action, ClaudeCli, Decision, state_dir, tick_lines, tick_record
 from shipmill.host.git import Git
 from shipmill.plugin import (
     CLI_RECORD,

@@ -37,7 +37,8 @@ from shipmill.gate import (
 )
 from shipmill.github_auth import GitHubAuth
 from shipmill.host.git import Git
-from shipmill.walk import CURSOR, HANDED, End
+from shipmill.store.walk_records import CURSOR
+from shipmill.walk import HANDED, End
 
 from .test_app import REPO
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, bg

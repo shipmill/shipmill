@@ -44,8 +44,8 @@ from shipmill.permission_notice import (
     sweep_permissions,
 )
 from shipmill.roles import ResolvedRole
+from shipmill.store.walk_records import SWEEP, Swept, load_swept, save_swept
 from shipmill.version import Version
-from shipmill.walk import SWEEP, Swept
 
 from . import (
     configs,
@@ -332,8 +332,8 @@ def test_s060_8_the_decision_line_and_sweep_json_carry_the_notice(checkout: Git)
     assert tick_lines(decision, None, (), (), False)[0].endswith("; permissions: filed #100 Deployments: read")
     assert stored(checkout)["permissions"] == {"parts": ["filed #100 Deployments: read"]}
     for kept in (Notice(("closed #5",)), Notice(error="refused"), None):
-        Swept(NOW, (), None, None, kept).save(state_dir(checkout) / SWEEP)
-        assert Swept.load(state_dir(checkout) / SWEEP) == Swept(NOW, (), None, None, kept)
+        save_swept(state_dir(checkout) / SWEEP, Swept(NOW, (), None, None, kept))
+        assert load_swept(state_dir(checkout) / SWEEP) == Swept(NOW, (), None, None, kept)
 
 
 def test_s060_8_a_refused_write_is_the_lines_and_the_tick_goes_on(checkout: Git, tmp_path: Path) -> None:

@@ -331,8 +331,8 @@ read prints (tier 6 is `ISSUES` alone, and tier 3 adds NEEDS_DECISION and PRS_PA
 
 ### 2.4 What happened to a hand lives only on the gate's host (F4)
 
-**Status: open.** `handed.json` is still the only record of a hand (`gate_files.Hand`,
-`src/shipmill/gate_files.py:103`, moved from `walk.py` by #3178), and the idle test still reads
+**Status: open.** `handed.json` is still the only record of a hand (`Hand` in
+`src/shipmill/domain/gate/gate_records.py`), and the idle test still reads
 `updatedAt` (`walk.idle`, `src/shipmill/walk.py:2034`, S-131-2 at `:2041`). Since spec 147 a session states a wait
 on an item with `shipmill wait` (W13) and its progress with `shipmill progress`, and since spec
 130 a full `wip` holds a subject before it is handed (2.2), so the #2336 case no longer starts.

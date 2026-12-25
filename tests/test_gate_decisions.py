@@ -14,8 +14,6 @@ from shipmill.app import AppCheck
 from shipmill.autonomy import Hold
 from shipmill.errors import ReleaseError
 from shipmill.gate import (
-    DECISIONS,
-    WAITING,
     Action,
     Decision,
     Finding,
@@ -27,6 +25,7 @@ from shipmill.gate import (
     tick_record,
 )
 from shipmill.host.git import Git
+from shipmill.store.session_waits import DECISIONS, WAITING
 
 from .test_app import APP_ID, REPO
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, bg, on_hold

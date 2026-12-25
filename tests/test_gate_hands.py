@@ -16,8 +16,8 @@ from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
 from shipmill.gate import CUT_LINE, RECORD, TICK, Action, Deaths, Decision, Launch, save_launch, state_dir
 from shipmill.host.git import Git
+from shipmill.store.walk_records import CURSOR
 from shipmill.walk import (
-    CURSOR,
     HANDED,
     PAGE,
     Changes,

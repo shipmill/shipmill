@@ -22,8 +22,9 @@ from shipmill.gate import Action, Decision, Upgrader, head_config, state_dir, ti
 from shipmill.github import UPGRADE_LABEL, Forbidden
 from shipmill.host.git import Git
 from shipmill.store.gate_job import with_tick
+from shipmill.store.walk_records import SWEEP, Swept, load_swept, save_swept
 from shipmill.upgrades import Offer, Outcome, Proposals, Proposed, UpgradeId, find, marker, title
-from shipmill.walk import SWEEP, Changes, Swept
+from shipmill.walk import Changes
 
 from . import configs
 from .conftest import POLICY, FakeGitHub, inited_checkout
@@ -121,7 +122,7 @@ def test_s047_1_a_sweep_opens_the_upgrade_issue_as_the_app_before_its_own_read(c
     # the sweep's own read already sees it: its UPGRADE_PENDING row is the tick's work
     pending = Finding("UPGRADE_PENDING", f"#{issue.number}", "ask", True, (), "watch")
     assert decision.work == (pending,)
-    swept = Swept.load(state_dir(checkout) / SWEEP)
+    swept = load_swept(state_dir(checkout) / SWEEP)
     assert swept is not None and swept.rows == (pending,)
     proposed = {"id": "changelog-fragments", "issue": issue.number, "outcome": "opened"}
     assert stored(checkout)["upgrades"] == {"proposed": [proposed]}
@@ -286,8 +287,8 @@ def test_s047_9_a_gate_check_reads_an_older_sweep_json_and_refuses_a_malformed_o
 def test_s047_9_sweep_json_keeps_the_proposals_through_a_round_trip(tmp_path: Path) -> None:
     done = Proposals((Proposed(FRAGMENTS.id, 4, Outcome.OPENED), Proposed(AUTONOMY.id, 5, Outcome.UNCHANGED)))
     for upgrades in (done, Proposals(error="upgrade x: refused"), None):
-        Swept(NOW, (), None, upgrades).save(tmp_path / SWEEP)
-        assert Swept.load(tmp_path / SWEEP) == Swept(NOW, (), None, upgrades)
+        save_swept(tmp_path / SWEEP, Swept(NOW, (), None, upgrades))
+        assert load_swept(tmp_path / SWEEP) == Swept(NOW, (), None, upgrades)
     assert done.line() == "upgrades: 1 opened, 1 unchanged" and Proposals().line() == "upgrades: none"
 
 

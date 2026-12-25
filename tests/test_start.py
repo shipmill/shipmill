@@ -9,11 +9,11 @@ import pytest
 
 from shipmill.autonomy import Autonomy
 from shipmill.domain.gate.claim import Claim, ClaimNumber, Holder, Until
+from shipmill.domain.gate.watch_snapshot import printed
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding, in_progress, parse_findings
 from shipmill.gate import prompt, stack_line, stacked, walked_decision
 from shipmill.item_list import Blocker, Listing, Source
-from shipmill.snapshot import printed
 from shipmill.start import (
     AGENT,
     ELSEWHERE,
@@ -32,7 +32,8 @@ from shipmill.start import (
     holds,
     parse_start,
 )
-from shipmill.walk import Changes, Hand, Handed, Head, Pick, Pull, Swept, Walked, head_branch, stack_on, subjects
+from shipmill.store.walk_records import Swept
+from shipmill.walk import Changes, Hand, Handed, Head, Pick, Pull, Walked, head_branch, stack_on, subjects
 
 from .test_gate_walk import DECIDED, NEEDS_PR, NOW, REPO, WAITING
 from .test_gate_walk import Source as Tiers

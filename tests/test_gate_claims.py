@@ -16,13 +16,15 @@ from shipmill.agents import AgentsConfig, Mode
 from shipmill.autonomy import Hold
 from shipmill.domain.gate.claim import Claim, ClaimNumber, Holder, Until
 from shipmill.domain.gate.claim_hub import RefTip
+from shipmill.domain.gate.walk_records import Cursor
 from shipmill.domain.reference import ItemRef
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
 from shipmill.gate import RECORD, Action, Claimed, Decision, Launch, Process, load_launch, save_launch, state_dir
 from shipmill.host.git import Git
 from shipmill.ops.claim import HOLDER_ENV, Outcome, claim
-from shipmill.walk import CURSOR, HANDED, SWEEP, Cursor, End, Hand, Handed, Swept
+from shipmill.store.walk_records import CURSOR, SWEEP, Swept, load_cursor, load_swept, save_cursor, save_swept
+from shipmill.walk import HANDED, End, Hand, Handed
 
 from .claims_hub import Commit, FakeHub, take
 from .test_gate import NO_PRUNE, FakeClaude, bg, checkout, host
@@ -238,7 +240,7 @@ def test_s102_4_the_land_windows_head_another_holder_claims_is_taken_until_the_c
     assert decision.reason.startswith(
         f"every item was taken; the first, LAND_DUE #5, is claimed by {OTHER} until {until(30)}; read tiers"
     )
-    cursor = Cursor.load(state_dir(checkout) / CURSOR)
+    cursor = load_cursor(state_dir(checkout) / CURSOR)
     assert cursor is not None and cursor.claims_until == until(30).value  # S-102-7: its lapse is a change
 
 
@@ -270,7 +272,7 @@ def test_s102_7_the_cursor_records_claims_until_and_a_tick_at_it_walks_again(che
     source = Source({6: [issue(842), issue(900, state="NEEDS_PR")]})
 
     assert run(checkout, source, hub).action is Action.UNCHANGED
-    cursor = Cursor.load(state_dir(checkout) / CURSOR)
+    cursor = load_cursor(state_dir(checkout) / CURSOR)
     assert cursor is not None and cursor.claims_until == until(30).value  # the earliest of the two
     assert json.loads((state_dir(checkout) / CURSOR).read_text())["claims_until"] == until(30).value.isoformat()
 
@@ -287,9 +289,9 @@ def test_s102_7_the_cursor_records_claims_until_and_a_tick_at_it_walks_again(che
 
 def test_s102_7_a_cursor_without_claims_until_loads_and_saves_as_before(checkout: Git) -> None:
     path = state_dir(checkout) / CURSOR
-    Cursor(NOW, "sig").save(path)
+    save_cursor(path, Cursor(NOW, "sig"))
     assert json.loads(path.read_text()) == {"at": NOW.isoformat(), "signature": "sig"}
-    assert Cursor.load(path) == Cursor(NOW, "sig")
+    assert load_cursor(path) == Cursor(NOW, "sig")
 
 
 # -- S-102-8: a launch claims its subjects first, and its session's env names the holder
@@ -542,7 +544,7 @@ def open_items() -> Listed4:
 
 
 def swept(git: Git) -> Swept:
-    found = Swept.load(state_dir(git) / SWEEP)
+    found = load_swept(state_dir(git) / SWEEP)
     assert found is not None
     return found
 
@@ -564,7 +566,7 @@ def test_s102_18_a_sweep_deletes_the_lapsed_claims_of_closed_items_and_keeps_the
 def test_s102_18_a_tick_that_doesnt_sweep_deletes_no_claim(checkout: Git) -> None:
     hub = FakeHub()
     five_claims(hub)
-    Swept(NOW, (), None).save(state_dir(checkout) / SWEEP)  # swept this minute: none is due
+    save_swept(state_dir(checkout) / SWEEP, Swept(NOW, (), None))  # swept this minute: none is due
     source = open_items()
 
     decision = run(checkout, source, hub)

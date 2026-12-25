@@ -258,13 +258,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
                 "4.4, the gate's pass",
             ),
             (
-                "store.gate_job",
-                "walk",
-                ("SWEEP", "Swept"),
-                "sweep.json's reader, the walk's, imported inside the function that reads it",
-                "4.3, the gate",
-            ),
-            (
                 "store.launches",
                 "claude_pause",
                 ("NAMED",),
@@ -311,11 +304,24 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         " Removed by 4.5, with setup's App commands",
     ),
     (
-        "shipmill.commands.states",
-        "shipmill.snapshot",
-        ("SNAPSHOT", "TIER_6_KEYS", "state_counts"),
-        "the readings the gate's snapshot.json keeps, one sample for a gate whose ticks kept no states (S-129-5),"
-        " imported inside the function that needs it. Removed by 4.3, with the gate's snapshot",
+        "shipmill.store.walk_records",
+        "shipmill.upgrades",
+        ("Proposals",),
+        "what `sweep.json` keeps of the weekly config upgrade (spec 047). Removed by 4.3, spec 173's slice 13,"
+        " which moves the proposal",
+    ),
+    (
+        "shipmill.store.walk_records",
+        "shipmill.permission_notice",
+        ("Notice",),
+        "what `sweep.json` keeps of the permission notice (spec 060). Removed by 4.3, spec 173's slice 13, which"
+        " moves the notice",
+    ),
+    (
+        "shipmill.store.gate_snapshot",
+        "shipmill.item_status",
+        ("parse_issues",),
+        "the triage lines `snapshot.json` keeps, one issue each. Removed by 4.3, the gate",
     ),
     (
         "shipmill.host.spec_tree",

@@ -18,13 +18,14 @@ import pytest
 from shipmill.agents import Mode, RolesConfig
 from shipmill.autonomy import Autonomy
 from shipmill.claude_token import Token
+from shipmill.domain.gate.watch_snapshot import printed, snapshot_rows
 from shipmill.findings import Finding
 from shipmill.gate import Action, details_line, state_dir
 from shipmill.host.git import Git
 from shipmill.requires import running
 from shipmill.roles import resolve
 from shipmill.sandbox import Sandbox
-from shipmill.snapshot import SNAPSHOT, printed, snapshot_rows
+from shipmill.store.gate_snapshot import SNAPSHOT
 
 from .test_app import APP_ID, BOT
 from .test_gate import HOST, FakeClaude, checkout

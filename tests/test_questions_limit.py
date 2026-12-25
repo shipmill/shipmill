@@ -12,13 +12,15 @@ import pytest
 
 from shipmill.agents import Mode
 from shipmill.autonomy import Autonomy
+from shipmill.domain.gate.walk_records import Questions
 from shipmill.domain.items.item import MergeState
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
 from shipmill.gate import Action, prompt, state_dir, tick_record
 from shipmill.host.git import Git
 from shipmill.status import Facts, Issue, Pull, QuestionsRoom, Row, questions_room
-from shipmill.walk import CURSOR_OVERLAP, HANDED, QUESTIONS, Hand, Handed, Questions
+from shipmill.store.walk_records import QUESTIONS, load_questions
+from shipmill.walk import CURSOR_OVERLAP, HANDED, Hand, Handed
 
 from .test_gate import FakeClaude, checkout
 from .test_gate_precheck import Forge, at
@@ -264,7 +266,7 @@ def test_s120_7_a_malformed_questions_json_fails_the_tick_naming_the_file(checko
     path.write_text('{"limit": 2}', encoding="utf-8")
     with pytest.raises(ReleaseError, match="questions.json"):
         tick(checkout, source, LATER, agents=cfg(questions=2))
-    assert Questions.load(path.with_name("absent.json")) is None
+    assert load_questions(path.with_name("absent.json")) is None
 
 
 # -- the session's prompt

@@ -22,7 +22,7 @@ from shipmill.gate import state_dir
 from shipmill.host.git import Git
 from shipmill.launchd import label
 from shipmill.present import plain
-from shipmill.snapshot import SNAPSHOT
+from shipmill.store.gate_snapshot import SNAPSHOT
 from shipmill.views import states as states_view
 from shipmill.views.states import lines
 from shipmill.walk import TIERS

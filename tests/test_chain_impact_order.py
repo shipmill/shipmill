@@ -18,7 +18,8 @@ from shipmill.domain.items.chain import ChainScope
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding, fingerprint, parse_findings
 from shipmill.gate import prompt, walked_decision
-from shipmill.walk import Handed, Rows, Swept, Walked, cut, item_key, order
+from shipmill.store.walk_records import Swept
+from shipmill.walk import Handed, Rows, Walked, cut, item_key, order
 
 from . import chains_out, watch_out
 from .test_chains_show import GATED, failing, trusted_only

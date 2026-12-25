@@ -19,6 +19,7 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Protocol, Self
 
+from shipmill.domain.gate.gate_session import GateSession, ItemLine
 from shipmill.domain.grammar import FULL_OID, SUBJECT_KEY, names_number
 from shipmill.domain.items.holder import Holder
 from shipmill.domain.items.step import Step
@@ -590,8 +591,8 @@ class LastResult:
     """last-result.json (spec 048): the last session that ended with a result, the item it was
     handed (its brief() line), and when it ended"""
 
-    session: str
-    item: str
+    session: GateSession
+    item: ItemLine
     at: dt.datetime
 
     def record(self) -> dict[str, object]:

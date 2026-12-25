@@ -100,7 +100,7 @@ which one refused.
 
 ### Sweeps spread over the period
 
-A gate's sweep (`src/shipmill/walk.py`, `Swept.due`) is due at its repo's phase points, not
+A gate's sweep (`src/shipmill/store/walk_records.py`, `Swept.due`) is due at its repo's phase points, not
 `sweep_hours` after the last sweep. The repo's offset is the first 8 hex digits of the SHA-256 of
 `owner/name`, lowercased, read as an integer, modulo `sweep_hours` times 3,600 seconds; its
 phase points are the Unix epoch plus the offset plus each multiple of `sweep_hours`. A sweep is
