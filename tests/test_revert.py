@@ -457,6 +457,30 @@ def test_s171_35_the_same_command_finishes_what_a_failed_run_left(red: Red, at: 
         assert [reverted(said["body"]) for said in held[number]["comments"]] == [RevertMark(12, PULL)]
 
 
+# proves: S-171-3, S-171-35
+def test_3584_another_session_finishes_the_run_of_one_that_failed(red: Red) -> None:
+    """The pull request keeps the origin lines of the session that opened it, as `spec open`'s does"""
+    red.world.fail(4, "gh: HTTP 502")
+    assert red.open().codes == ["FAILED"]
+    first = red.pull["body"]
+    assert f"Shipmill-Session: {SESSION}" in first
+    red.world.environ["SHIPMILL_SESSION"] = SESSION.replace("0b9e", "1c8d")
+    assert red.open().json["reopened"] == [7]
+    held = red.github.state["items"]
+    assert held[str(PULL)]["issue"]["body"] == first and red.pull["body"] == first
+    for number in "57":
+        assert held[number]["issue"]["state"] == "open"
+        assert [reverted(said["body"]) for said in held[number]["comments"]] == [RevertMark(12, PULL)]
+
+
+def test_3584_an_open_pull_request_with_another_title_is_refused_with_a_fix_that_ends_it(red: Red) -> None:
+    red.open()
+    red.github.state["items"][str(PULL)]["issue"]["title"] = "Another title"
+    [refusal] = red.open().json["refusals"]
+    assert f"already has an open pull request into main with another title or text: {URL}" in refusal["message"]
+    assert refusal["fix"] == "edit that pull request, or close it and run this again"
+
+
 def test_s171_35_a_third_run_says_the_revert_is_open_and_writes_nothing(red: Red) -> None:
     red.open()
     writes = len(red.github.writes)

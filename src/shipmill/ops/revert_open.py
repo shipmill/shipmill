@@ -13,8 +13,9 @@ from shipmill.domain.gate.revert_hub import CompletedIssue, MergedPull, RevertHu
 from shipmill.domain.grammar import GOAL_NAMED, QUALITY_ID
 from shipmill.domain.items import item_marks
 from shipmill.domain.items.command_marks import RevertMark, reverted, reverted_pair
+from shipmill.domain.items.hub import Unsettled
 from shipmill.domain.items.label_registry import REVERT
-from shipmill.domain.items.origin import OriginLines, with_origin
+from shipmill.domain.items.origin import OriginLines, read_origin, with_origin
 from shipmill.domain.items.plan_section import PlanField, plans
 from shipmill.domain.items.pull_hub import PullDraft
 from shipmill.domain.items.pull_plan import QUALITY_BAR, plan_problems
@@ -107,17 +108,18 @@ def revert_open(
     if not built.files:
         raise refuse(Code.NOT_REVERTABLE, "the reverts change nothing on the head: its changes are already undone")
     branch = f"revert/{merges[-1].number}-{red.head[:7]}"
+    there = tree.pushed(branch, red.head, built.commit)
+    ours = hub.open_pull_of(branch, base) if there else None
+    first = None if ours is None else read_origin(ours.body)[0]  # names the session that opened it (spec 119)
     ids = _direction(tree)
     ordered = sorted(merges, key=lambda merge: given.pulls.index(merge.number))
     draft = PullDraft(
         title=_title(ordered),
-        body=_body(ordered, given.run, red, built.files, _serves(ordered, ids), origin),
+        body=_body(ordered, given.run, red, built.files, _serves(ordered, ids), first or origin),
         head=branch,
         base=base,
         labels=(REVERT,),
     )
-    there = tree.pushed(branch, red.head, built.commit)
-    ours = hub.open_pull_of(branch, base) if there else None
     refspec = f"{built.commit}:refs/heads/{branch}"
     collect(
         _repaired(hub.repairing(named), None if ours is None else ours.ref.number, given.run, base),
@@ -136,7 +138,8 @@ def revert_open(
             pull = open_pull(hub, draft, writes)
         except ShipmillError as error:  # the push is no item's write, so `writes` doesn't know of it
             said = error.refusals[0].message if isinstance(error, Refused) else str(error)
-            why = refuse(Code.FAILED, f"{said}; the branch {branch} is pushed", RETRY)
+            fix = RETRY if error.fix is None or isinstance(error, Unsettled) else error.fix
+            why = refuse(Code.FAILED, f"{said}; the branch {branch} is pushed", fix)
             raise Partial(why, error.done if isinstance(error, Partial) else writes.done) from error
         did = [issue.number for by, issue in closed if _reopened(hub, issue, by, pull.ref, given.run, red, writes)]
     return Effect(
