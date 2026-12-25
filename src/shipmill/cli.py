@@ -209,9 +209,7 @@ from shipmill.app_create import (
     plan,
 )
 from shipmill.app_gh import (
-    ISSUE_CREATE,
     NO_PAIRS,
-    PR_CREATE,
     ComposedPairs,
     GhCapture,
     GhFeed,
@@ -221,13 +219,10 @@ from shipmill.app_gh import (
     body_reader,
     bundled_repo_flag,
     capture_gh,
-    created_body,
     creates_issue,
     feed_gh,
     has_agents,
     is_read,
-    origin_args,
-    person_args,
     probe_gh,
     probe_through,
     product_refusal,
@@ -239,7 +234,6 @@ from shipmill.app_gh import (
     status_write,
     stdin_bytes,
     tee_gh,
-    write_command,
     write_repo,
 )
 from shipmill.app_install import WAIT_SECONDS, guide
@@ -288,7 +282,6 @@ from shipmill.domain.items.credit import (
     Account,
     CreditReads,
     Named,
-    closed_by,
     deciders,
     issue_deciders,
     with_parents,
@@ -297,6 +290,7 @@ from shipmill.domain.items.origin import (
     GATE_ENV,
     Origin,
 )
+from shipmill.domain.items.text_write import Act
 from shipmill.downstream import (
     AppDispatcher,
     AppRuns,
@@ -477,7 +471,6 @@ from shipmill.policy import Lane, Policy
 from shipmill.policy import judged as judged_settings
 from shipmill.policy.change_base import ChangeBase
 from shipmill.policy.settings import retired
-from shipmill.pr_plan import hold_plan
 from shipmill.product import DIRECTION, GitRef, GoalEnd, Horizon, Inherited, ItemId, Measure, Section, Serves
 from shipmill.product import check as check_product
 from shipmill.product import read as read_product
@@ -2174,16 +2167,12 @@ def _gh(
     request with a `never` zone or the needs-decision label exits 2 and gh never runs (S-030-13,
     S-030-23), and with [agents] author set, or without
     it the deprecated credit = "decider", it names who decided it (specs 049, 051). With author =
-    "decider", `issue create`, `pr create`, and `pr merge` run with the decider's stored user
+    "decider", `issue create` and `pr merge` run with the decider's stored user
     access token, and as the App after one stderr line saying why when there is none; every
     other command runs as the App (spec 051). shipmill's own `--decided-in <n>` of `issue
     create` never reaches gh, in any mode. What a text, an edit, a label or a close may do is
-    `ops.text_write`'s to say, in every mode (S-171-38, S-171-39). As the App, a `pr create`,
-    or `api`'s POST on `repos/<owner>/<repo>/pulls`, whose body's plan pr_gate.py's
-    plan_problems refuses, by the default branch's docs/product.md, exits 2 before any token
-    (S-055-17, `hold_plan`); so does one whose body's `Shipmill-Session:` and `Shipmill-Origin:`
-    lines don't hold, and in a gate session a body with neither gets both (S-119-1, S-119-2,
-    S-119-4, `origin_args`), and a pull request's body edit keeps its current lines (S-119-6).
+    `ops.text_write`'s to say, in every mode (S-171-38, S-171-39): opening a pull request by hand exits 2
+    before any token (S-156-8), and an edit of one's body keeps its origin lines (S-119-6).
     As the App, a merge is `ops.merge`'s operation (spec 171 section 3), which asks `script pr-gate`
     in this process and merges only the head it judged READY (S-171-40). In every mode a write whose
     text holds a private term (to a public repo), a secret's value, or a known token format
@@ -2320,8 +2309,6 @@ def _gh(
     require_key(speaker.key)
     call, gh_args = _text_asked(gh_args, default, read, rules, decided)  # before any token
     bot_login = speaker.login
-    hold_plan(top, gh_args, repo)  # S-055-17: `pr create` and the api's create, before any token, so gh never runs
-    gh_args = origin_args(gh_args, environ)  # S-119-1, S-119-2, S-119-4: before any token, so gh never runs
     token = speaker.token(repo)
     env = speaker.env(token, repo)
     app = functools.partial(_app_login, bot_login, trailer) if trailer else None
@@ -2330,7 +2317,7 @@ def _gh(
     if call is not None:
         budget = _gh_budget(environ, home, speaker.bucket(repo))
         place = _TextPlace(top, default, binary, env, budget, bot_login)
-        if identity.author is Author.DECIDER and app is not None and write_command(gh_args) == ISSUE_CREATE:
+        if identity.author is Author.DECIDER and app is not None and call.write.act is Act.CREATE:
             place.author = functools.partial(
                 _issue_author, readers.credit(top, binary, {**env, "GH_REPO": repo}), app, speaker, env
             )
@@ -2358,14 +2345,6 @@ def _gh(
         merging.default = _gh_default(environ, _known_origin(top))
         effect = merge_op.merge(_MergeHub(merging, gh_args), ask)
         return _text_settled(top if settles else None, effect, _settle_login(environ, home, signer, api))
-    if assisted and app is not None and write_command(gh_args) == PR_CREATE:
-        credit_reads = readers.credit(top, binary, {**env, "GH_REPO": repo})
-        found, none = _pull_deciders(credit_reads, created_body(gh_args), repo, app)
-        author = speaker.speaker(_decided(found, none), env)
-        if author.person is not None:  # S-051-10: the marker kept, and the line naming whose decision it was
-            gh_args = person_args(gh_args, author.person.login.value)
-        author.say()
-        env = author.env
     # spec 081: the text as gh would send it, the repo's visibility read as the App
     sent = _Sent(gh_args, read, readers.stdin, top, _gh_default(environ, _known_origin(top)))
     leaks_read = _Reach(binary, speaker.env(token, repo), readers.current, readers.probe)
@@ -2438,7 +2417,7 @@ def _text_asked(
     gh_args: list[str], default: str | None, read: BodyRead, rules: text_write.Rules, decided: int | None
 ) -> tuple[TextCall | None, list[str]]:
     """The text write gh's args make, for its operation to run, its text checked; None, with the args gh
-    gets, for any other call, a pull request's opening and a review among them, whose text is checked here"""
+    gets, for any other call, a review among them, whose text is checked here"""
     call = text_call(gh_args, default, read)
     if call is None:
         return None, gh_args
@@ -2523,20 +2502,6 @@ def _write_status(top: Path, writer: ForgeWriter, number: int, text: str) -> str
             [r if r.fix is None else replace(r, message=f"{r.message}; {r.fix}") for r in said]
         ) from None
     return str(written.result.comment)
-
-
-def _pull_deciders(reads: CreditReads, body: str, repo: str, app: Callable[[], str]) -> tuple[list[Named], str]:
-    """S-051-7: the deciders of the issues of repo a new pull request's body closes, and their parents,
-    and why there are none. A record that can't be read names none, so the write goes as the App"""
-    try:
-        numbers = closed_by(body, repo)
-        if not numbers:
-            return [], "the pull request's body closes no issue of the repo"
-        issues = [issue for issue in map(reads.credit_issue, numbers) if issue is not None]
-        listed = ", ".join(f"#{n}" for n in numbers)
-        return issue_deciders(reads, with_parents(issues), app()), f"no trusted person decided {listed}"
-    except ReleaseError as exc:
-        return [], f"its decider can't be read: {exc}"
 
 
 def _issue_author(

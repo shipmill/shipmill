@@ -20,6 +20,7 @@ from shipmill.forge.credit_reads import GitHubCredit
 from shipmill.gitrepo import Git
 from shipmill.leaks import PRIVATE_FILE
 from shipmill.ops import Code
+from shipmill.store.pull_branch import PullBranch
 
 from .conftest import POLICY
 from .test_app import key_file
@@ -165,6 +166,7 @@ def test_s156_7_kind_labels_draft_head_and_base_reach_the_write(world: World) ->
     assert (write["head"], write["base"]) == ("feat/y", "release")
 
 
+# proves: S-119-1, S-119-4
 @pytest.mark.parametrize(
     ("environ", "session", "lines"),
     [
@@ -185,6 +187,7 @@ def test_s156_5_the_origin_is_the_gates_or_the_one_session_names(
 # -- its plan ------------------------------------------------------------------------------------
 
 
+# proves: S-055-17
 def test_s156_2_a_missing_line_and_an_unlisted_goal_are_named_in_one_call(world: World) -> None:
     [missing] = refused(world, files=None)
     assert (missing["code"], missing["rule"]) == ("PLAN_INCOMPLETE", "S-055-17")
@@ -226,6 +229,19 @@ def test_s156_4_a_default_branch_that_cant_be_resolved_is_failed(world: World) -
     git.run("config", "protocol.allow", "never")  # no network: git refuses before it connects
     [refusal] = refused(world)
     assert refusal["code"] == "FAILED" and "origin/HEAD is not set" in refusal["message"]
+
+
+# proves: S-055-17
+def test_s156_4_without_origin_head_the_default_branch_is_asked_of_origin_and_fetched(tmp_path: Path) -> None:
+    held = directed(tmp_path)
+    git = Git(held.root)
+    origin = tmp_path / "origin.git"
+    git.run("init", "-q", "--bare", "-b", "trunk", str(origin))
+    git.run("push", "-q", str(origin), "refs/remotes/origin/HEAD:refs/heads/trunk")
+    git.run("symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
+    git.run("remote", "set-url", "origin", str(origin))
+    branch = PullBranch(held.root, "pr open")
+    assert (branch.default_branch(), branch.direction_ids()) == ("trunk", IDS | {"U-1"})
 
 
 def test_s156_1_a_detached_head_needs_a_named_one(world: World) -> None:
@@ -319,6 +335,7 @@ def test_s156_6_a_body_file_that_cant_be_read_is_refused(world: World) -> None:
     assert done.codes == ["BAD_ARGUMENTS"] and "none.md can't be read" in done.json["refusals"][0]["message"]
 
 
+# proves: S-119-1, S-119-2
 @pytest.mark.parametrize(
     ("environ", "session"),
     [({}, None), ({}, "not-a-uuid"), (GATE, SESSION), ({**GATE, "SHIPMILL_SESSION": "nope"}, None)],
@@ -496,3 +513,4 @@ def test_s171_32_a_label_that_fails_leaves_the_pull_request_open(world: World) -
 def test_s156_11_the_codes_it_adds_have_their_rules() -> None:
     added = (Code.PLAN_INCOMPLETE, Code.SERVES_UNLISTED, Code.DIRECTION_UNREADABLE, Code.ORIGIN_SESSION)
     assert [code.rule for code in added] == ["S-055-17", "S-055-17", "S-055-17", "S-119-5"]
+    assert Code.PULL_REQUEST_BY_OPERATION.rule == "S-156-8"

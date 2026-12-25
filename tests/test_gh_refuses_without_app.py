@@ -325,10 +325,10 @@ def test_s037_6_identity_host_runs_a_write_as_the_host(
 ) -> None:
     root = checkout(tmp_path, HOST_IDENTITY)
     api, signer = MintApi(), FakeSigner()
-    code, runner = run(root, PR_CREATE, host, api, signer, GH_TOKEN="")
+    code, runner = run(root, COMMENT, host, api, signer, GH_TOKEN="")
     assert code == 7
     [(argv, env)] = runner.calls
-    assert argv == [host.gh, *sent(PR_CREATE)]  # spec 050 marks the body
+    assert argv == [host.gh, *sent(COMMENT)]  # spec 050 marks the body
     assert "GH_TOKEN" not in env
     assert (api.calls, api.posts, signer.signed) == ([], [], [])
     assert capsys.readouterr() == ("", "")
@@ -394,13 +394,13 @@ def test_s037_8_identity_app_with_app_id_parses(tmp_path: Path) -> None:
 def test_s037_9_as_host_allows_one_write_and_the_next_is_refused(tmp_path: Path, host: Host) -> None:
     root = checkout(tmp_path, AGENTS_NO_APP)
     api, signer = MintApi(), FakeSigner()
-    code, runner = run(root, ["--as-host", *PR_CREATE], host, api, signer, GH_TOKEN="")
+    code, runner = run(root, ["--as-host", *COMMENT], host, api, signer, GH_TOKEN="")
     assert code == 7
     [(argv, env)] = runner.calls
-    assert argv == [host.gh, *sent(PR_CREATE)]  # spec 050 marks the body
+    assert argv == [host.gh, *sent(COMMENT)]  # spec 050 marks the body
     assert "GH_TOKEN" not in env
     assert (api.calls, signer.signed) == ([], [])
-    refusal(root, PR_CREATE, host)
+    refusal(root, COMMENT, host)
 
 
 @pytest.mark.parametrize(
@@ -428,7 +428,7 @@ def test_s037_9_as_host_with_app_key_exits_2_in_either_order(tmp_path: Path, hos
 
 def test_s037_9_as_host_after_ghs_first_argument_reaches_gh(tmp_path: Path, host: Host) -> None:
     root = checkout(tmp_path, HOST_IDENTITY)
-    args = ["pr", "create", "--as-host", "--title", "t", "--body", "b"]
+    args = ["issue", "comment", "1", "--as-host", "--body", "b"]
     _, runner = run(root, args, host)
     assert runner.calls[0][0] == [host.gh, *sent(args)]
     # without the repo's allowance, an --as-host past gh's first argument allows nothing

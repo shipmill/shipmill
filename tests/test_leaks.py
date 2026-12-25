@@ -210,8 +210,6 @@ WRITES = [
     ["issue", "edit", "250", "--title", "{text}"],
     ["issue", "edit", "250", "--body", "{text}"],
     ["issue", "edit", "250", "--body-file", "{file}"],
-    ["pr", "create", "--title", "{text}", "--body", "b"],
-    ["pr", "create", "--title", "t", "--body-file", "{file}"],
     ["pr", "edit", "7", "--title", "{text}"],
     ["pr", "edit", "7", "-b", "{text}"],
     ["pr", "comment", "7", "--body", "{text}"],

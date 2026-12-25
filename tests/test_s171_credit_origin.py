@@ -18,7 +18,6 @@ from shipmill.domain.items.origin import (
     carries_origin,
     edited_origin,
     read_origin,
-    sent_origin,
     with_origin,
     with_origin_trailers,
 )
@@ -127,12 +126,9 @@ def test_s171_11_the_origin_lines_are_written_byte_for_byte(session: str | None,
     assert read_origin(text)[0] == (None if origin is Origin.UNKNOWN else lines)
 
 
-def test_s171_11_a_gates_create_gets_the_lines_and_an_edit_keeps_them() -> None:
-    gate = {"SHIPMILL_GATE": "1", "SHIPMILL_SESSION": UUID}
+def test_s171_11_an_edit_keeps_the_lines_a_gates_pull_request_opened_with() -> None:
     text = f"Shipmill-Session: {UUID}\nShipmill-Origin: gate"
     opened = f"Body.\n\n{text}\n\n{MARKER}"
-    assert sent_origin("gh pr create", f"Body.\n\n{MARKER}", gate) == opened
-    assert sent_origin("gh pr create", opened, gate) is None  # sent as given
     kept = edited_origin("gh pr edit", opened, "New body.")
     assert kept is not None and kept.text == text
     assert edited_origin("gh pr edit", opened, opened) is None

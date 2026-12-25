@@ -1,6 +1,8 @@
 """Opening a pull request by hand is refused by its command, in every mode, before any token or read, and
 gh never runs (S-156-8, S-171-42). No test reaches the network: gh is a stand-in, GitHub MintApi"""
 
+import importlib
+import importlib.util
 import io
 from pathlib import Path
 
@@ -10,6 +12,7 @@ from shipmill import cli_command
 from shipmill.agent_marker import PAIR
 from shipmill.cli import main
 from shipmill.domain.errors import ShipmillError
+from shipmill.forge.gh_text import text_call
 from shipmill.ops.refusal import Code, Refused
 
 from .conftest import guarded_home
@@ -116,6 +119,19 @@ def test_s156_8_a_checkout_with_no_identity_is_refused_for_that_first(
 ) -> None:
     raised = refused(tmp_path, host, FORMS["a valid plan"], config)
     assert not isinstance(raised, Refused) and "PULL_REQUEST_BY_OPERATION" not in str(raised)
+
+
+# proves: S-156-10
+@pytest.mark.parametrize("args", FORMS.values(), ids=FORMS)
+def test_s156_10_no_body_is_read_and_the_plan_reader_is_gone(args: list[str]) -> None:
+    def read(flag: str, path: str) -> str:
+        raise AssertionError(f"read {flag} {path}")
+
+    call = text_call(args, REPO, read)
+    assert call is not None and call.write.opens_pull and call.write.body is None
+    assert importlib.util.find_spec("shipmill.pr_plan") is None and not hasattr(
+        importlib.import_module("shipmill.cli"), "hold_plan"
+    )
 
 
 PASSED = {

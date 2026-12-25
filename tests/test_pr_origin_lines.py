@@ -1,13 +1,12 @@
 """Spec 119: a pull request's body carries its origin as `Shipmill-Session:` and
-`Shipmill-Origin:` lines, which `shipmill gh` reads from the body it would send before any token
-(S-119-1, S-119-2), writes in a gate session (S-119-4), and keeps on a body edit (S-119-6); the
-gate names its session in the env it starts it with (S-119-3). No test reaches the network:
+`Shipmill-Origin:` lines, which hold when both are well formed (S-119-1) and which `shipmill gh` keeps on
+a body edit (S-119-6); the gate names its session in the env it starts it with (S-119-3). `pr open` writes
+them (`tests/test_pr_open.py`). No test reaches the network:
 GitHub is MintApi, openssl FakeSigner, and gh Runner"""
 
 import io
 import json
 import uuid
-from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -28,10 +27,8 @@ from .test_gate_headless import Spawned
 SESSION = "0b8f3c52-6a3e-4d55-9a8e-6d1f3f0b2a11"
 OTHER = "5d0c1e2f-3a4b-4c5d-8e6f-7a8b9c0d1e2f"
 STEERED = f"Shipmill-Session: {SESSION}\nShipmill-Origin: steered"
-GATE_LINES = f"Shipmill-Session: {SESSION}\nShipmill-Origin: gate"
 PULLS = f"repos/{REPO}/pulls"
 Gate = dict[str, str] | None  # the session env shipmill gh runs in, past PATH
-Command = Callable[[str], list[str]]  # a body in, shipmill gh's args that open a pull request with it out
 
 
 @pytest.fixture
@@ -75,31 +72,6 @@ def run(
     return runner, api, code
 
 
-def refused(root: Path, host: Host, args: list[str], *, stdin: str = "", env: Gate = None) -> str:
-    """The refusal's text: exit 2 (cli.run prints a ReleaseError), before any token, gh never run"""
-    runner, api = Runner(), MintApi()
-    with pytest.raises(ReleaseError) as raised:
-        main(
-            ["--repo", str(root), "gh", "--app-key", str(root.parent / "app.pem"), *args],
-            api=api,
-            signer=FakeSigner(),
-            stdin=io.StringIO(stdin),
-            environ=host.env(**(env or {})),
-            home=host.home,
-            gh_runner=runner,
-        )
-    assert runner.calls == [] and api.posts == []  # no token minted, gh never ran
-    return str(raised.value)
-
-
-def create(body: str) -> list[str]:
-    return ["pr", "create", "--title", "t", "--body", body]
-
-
-def api_create(body: str) -> list[str]:
-    return ["api", PULLS, "-f", "head=b", "-f", f"body={body}"]
-
-
 def body_sent(argv: list[str]) -> str:
     """The body gh ran with: its --body, or its `-f body=` field"""
     if "--body" in argv:
@@ -127,58 +99,11 @@ def body_sent(argv: list[str]) -> str:
         (f"Shipmill-Session: {SESSION}\nShipmill-Origin: hand", ["Shipmill-Session: a session's id with"]),
     ],
 )
-@pytest.mark.parametrize("command", [create, api_create])
-def test_s119_1_a_body_whose_lines_dont_hold_exits_2_naming_each_key_before_any_token(
-    tmp_path: Path, host: Host, body: str, keys: list[str], command: Command
-) -> None:
-    said = refused(connected(tmp_path), host, command(body))
-    assert "is refused: the body's origin lines don't hold (spec 119)" in said
-    problems = said.splitlines()[1:]
-    assert len(problems) == len(keys)
+def test_s119_1_lines_that_dont_hold_name_each_key(body: str, keys: list[str]) -> None:
+    found, problems = read_origin(body)
+    assert found is None and len(problems) == len(keys)
     for problem, key in zip(problems, keys, strict=True):
-        assert problem.startswith(f"  {key}")
-
-
-@pytest.mark.parametrize("lines", [HAND, STEERED, "  Shipmill-Session: none\n  Shipmill-Origin:hand"])
-def test_s119_1_a_body_with_both_lines_well_formed_runs_gh_with_the_body_as_given(
-    tmp_path: Path, host: Host, lines: str
-) -> None:
-    body = f"Fixes #7\n\n{lines}"
-    runner, _, code = run(connected(tmp_path), host, create(body))
-    assert code == 7
-    [(argv, _)] = runner.calls
-    assert body_sent(argv) == f"{body}\n\n{PAIR}"  # only marked (spec 050)
-
-
-def test_s119_1_a_rest_create_with_both_lines_runs_gh(tmp_path: Path, host: Host) -> None:
-    runner, _, code = run(connected(tmp_path), host, api_create(f"x\n\n{STEERED}"))
-    assert code == 7
-    [(argv, _)] = runner.calls
-    assert body_sent(argv) == f"x\n\n{STEERED}\n\n{PAIR}"
-
-
-@pytest.mark.parametrize("flag", ["--body-file", "-F"])
-def test_s119_1_a_body_file_and_stdin_are_read_as_gh_would_send_them(tmp_path: Path, host: Host, flag: str) -> None:
-    root = connected(tmp_path)
-    bad, good = tmp_path / "bad.md", tmp_path / "good.md"
-    bad.write_text("x\n", encoding="utf-8")
-    good.write_text(f"x\n\n{HAND}\n", encoding="utf-8")
-    pr = ["pr", "create", "--title", "t", flag]
-    assert "Shipmill-Origin: missing" in refused(root, host, [*pr, str(bad)])
-    assert "Shipmill-Origin: missing" in refused(root, host, [*pr, "-"], stdin="x\n")
-    assert "Shipmill-Origin: missing" in refused(root, host, ["api", PULLS, "-F", f"body=@{bad}"])
-    assert "Shipmill-Origin: missing" in refused(root, host, ["api", PULLS, "-F", "body=@-"], stdin="x\n")
-    for args, stdin in (([*pr, str(good)], ""), ([*pr, "-"], f"x\n\n{HAND}\n")):
-        runner, _, code = run(root, host, args, stdin=stdin)
-        assert code == 7 and body_sent(runner.calls[0][0]) == f"x\n\n{HAND}\n\n{PAIR}"
-
-
-@pytest.mark.parametrize("flag", [["--fill"], ["--fill-first"], ["--fill-verbose"], ["--recover", "r.json"]])
-def test_s119_1_a_flag_by_which_gh_may_send_another_body_is_refused(
-    tmp_path: Path, host: Host, flag: list[str]
-) -> None:
-    said = refused(connected(tmp_path), host, [*create(f"x\n\n{HAND}"), *flag])
-    assert f"gh pr create {flag[0]} is refused: gh may send a body from it" in said
+        assert problem.startswith(key)
 
 
 def test_s119_1_other_writes_need_no_origin_lines(tmp_path: Path, host: Host) -> None:
@@ -189,36 +114,17 @@ def test_s119_1_other_writes_need_no_origin_lines(tmp_path: Path, host: Host) ->
 
 
 def test_s119_1_lines_are_read_one_to_a_line_and_well_formed() -> None:
-    assert read_origin(f"text\n\n{STEERED}\n")[0] is not None
+    for lines in (HAND, STEERED, "  Shipmill-Session: none\n  Shipmill-Origin:hand"):
+        assert read_origin(f"text\n\n{lines}\n")[0] is not None
     assert read_origin(f"text Shipmill-Session: {SESSION}\nShipmill-Origin: steered")[1] == [
         "Shipmill-Session: missing"
     ]
 
 
 def test_s119_1_a_key_is_read_without_case_as_the_merge_reads_it() -> None:
-    """A key is read without case, at create and at merge alike"""
+    assert carries_origin("shipmill-origin: steered")
     assert read_origin(f"shipmill-session: {SESSION}\nSHIPMILL-ORIGIN: steered")[0] is not None
     assert read_origin(f"shipmill-session: none\n\n{HAND}")[1] == ["Shipmill-Session: given 2 times; write it once"]
-
-
-def test_s119_4_a_lowercase_key_in_a_gate_session_is_read_not_added_to(tmp_path: Path, host: Host) -> None:
-    """A lowercase line is one the merge counts, so the gate refuses it rather than add a second pair"""
-    assert carries_origin("shipmill-origin: steered")
-    said = refused(connected(tmp_path), host, create("x\n\nshipmill-origin: steered"), env={GATE_SESSION: "1"})
-    assert "  Shipmill-Session: missing" in said.splitlines()
-
-
-# -- S-119-2: origin gate only from a session the gate started ------------------------------------
-
-
-@pytest.mark.parametrize("gate", [None, "0", "true"])
-@pytest.mark.parametrize("command", [create, api_create])
-def test_s119_2_origin_gate_outside_a_gate_session_exits_2(
-    tmp_path: Path, host: Host, gate: str | None, command: Command
-) -> None:
-    env = {} if gate is None else {GATE_SESSION: gate}
-    said = refused(connected(tmp_path), host, command(f"x\n\n{GATE_LINES}"), env=env)
-    assert "`Shipmill-Origin: gate` is written only by a session shipmill gate started" in said
 
 
 # -- S-119-3: the gate names its session in the session's env -------------------------------------
@@ -234,69 +140,6 @@ def test_s119_3_a_headless_session_carries_its_id_beside_the_gate_signal(tmp_pat
     assert (env[GATE_SESSION], env[SESSION_ENV]) == ("1", SESSION)
     assert cmd[cmd.index("--session-id") + 1] == env[SESSION_ENV]
     assert SESSION_ENV not in spawned.envs[0]  # the session's tools get it, not claude's own process env
-
-
-# -- S-119-4: in a gate session shipmill gh writes both lines --------------------------------------
-
-
-@pytest.mark.parametrize(
-    ("env", "session"),
-    [
-        ({SESSION_ENV: SESSION}, SESSION),
-        ({SESSION_ENV: SESSION.upper()}, SESSION),  # the same id, written lowercase
-        ({}, "none"),  # a session of an older gate
-    ],
-)
-@pytest.mark.parametrize("command", [create, api_create])
-def test_s119_4_a_body_with_neither_line_gets_both_above_the_marker(
-    tmp_path: Path, host: Host, env: dict[str, str], session: str, command: Command
-) -> None:
-    runner, _, code = run(connected(tmp_path), host, command("Fixes #7\n"), env={GATE_SESSION: "1", **env})
-    assert code == 7
-    [(argv, _)] = runner.calls
-    assert body_sent(argv) == f"Fixes #7\n\nShipmill-Session: {session}\nShipmill-Origin: gate\n\n{PAIR}"
-
-
-def test_s119_4_an_empty_body_gets_the_lines_and_the_marker(tmp_path: Path, host: Host) -> None:
-    runner, _, _ = run(connected(tmp_path), host, create(""), env={GATE_SESSION: "1", SESSION_ENV: SESSION})
-    assert body_sent(runner.calls[0][0]) == f"{GATE_LINES}\n\n{PAIR}"
-
-
-def test_s119_4_a_body_naming_its_own_lines_runs_as_given(tmp_path: Path, host: Host) -> None:
-    runner, _, _ = run(
-        connected(tmp_path), host, create(f"x\n\n{GATE_LINES}"), env={GATE_SESSION: "1", SESSION_ENV: SESSION}
-    )
-    assert body_sent(runner.calls[0][0]) == f"x\n\n{GATE_LINES}\n\n{PAIR}"
-
-
-@pytest.mark.parametrize(
-    ("lines", "named"),
-    [
-        (STEERED, f"`Shipmill-Session: {SESSION}` and `Shipmill-Origin: steered`"),
-        (HAND, "`Shipmill-Session: none` and `Shipmill-Origin: hand`"),
-        (
-            f"Shipmill-Session: {OTHER}\nShipmill-Origin: gate",
-            f"`Shipmill-Session: {OTHER}` and `Shipmill-Origin: gate`",
-        ),
-    ],
-)
-@pytest.mark.parametrize("command", [create, api_create])
-def test_s119_4_lines_naming_another_origin_or_session_exit_2_naming_both_values(
-    tmp_path: Path, host: Host, lines: str, named: str, command: Command
-) -> None:
-    said = refused(connected(tmp_path), host, command(f"x\n\n{lines}"), env={GATE_SESSION: "1", SESSION_ENV: SESSION})
-    assert f"the body names {named}" in said
-    assert f"this session shipmill gate started is `Shipmill-Session: {SESSION}` and `Shipmill-Origin: gate`" in said
-
-
-def test_s119_4_a_single_line_in_a_gate_session_is_refused_naming_the_other(tmp_path: Path, host: Host) -> None:
-    said = refused(connected(tmp_path), host, create("x\n\nShipmill-Origin: gate"), env={GATE_SESSION: "1"})
-    assert "  Shipmill-Session: missing" in said.splitlines()
-
-
-def test_s119_4_a_malformed_session_env_exits_2(tmp_path: Path, host: Host) -> None:
-    said = refused(connected(tmp_path), host, create("x"), env={GATE_SESSION: "1", SESSION_ENV: "s-1"})
-    assert "SHIPMILL_SESSION is 's-1', no session id" in said
 
 
 # -- S-119-6: a pull request's body edit keeps its origin lines -------------------------------------

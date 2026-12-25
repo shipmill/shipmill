@@ -59,9 +59,13 @@ class TextWrite:
         return self.record is not None and "/issues/comments/" in self.record.lower()
 
     @property
+    def opens_pull(self) -> bool:
+        return self.act is Act.CREATE and self.kind is Kind.PULL
+
+    @property
     def operated(self) -> bool:
-        """Whether one operation runs it whole: a pull request's opening and a review go on by gh"""
-        return self.act not in (Act.REVIEW, Act.OTHER) and not (self.act is Act.CREATE and self.kind is Kind.PULL)
+        """Whether one operation runs it whole: a review goes on by gh"""
+        return self.act not in (Act.REVIEW, Act.OTHER)
 
     def one(self, reads: str) -> ItemRef:
         """The one item it names; refused, naming what is read of it first, when it names another count,

@@ -872,7 +872,7 @@ same way:
 
 ```bash
 shipmill gh issue comment 250 --body-file tmp/comment.md
-shipmill gh pr create -R owner/repo --title "..." --body-file tmp/pr.md
+shipmill gh issue create -R owner/repo --title "..." --body-file tmp/issue.md
 ```
 
 Everything after `gh` goes to `gh` unchanged. With `app_id` set in the checkout's
@@ -886,8 +886,7 @@ fails or limits a call, and what it doesn't do yet, is on the
 
 As the App, `shipmill gh` also refuses, with exit 2 before `gh` runs, a few writes the
 agents' protocols forbid: a `pr merge` of a pull request with a `never` zone or still
-labelled `needs-decision`, or one `pr_gate.py` doesn't read READY (specs 030 and 055); a
-`pr create` whose body's plan the merge gate would refuse (S-055-17); an `issue close` of an
+labelled `needs-decision`, or one `pr_gate.py` doesn't read READY (specs 030 and 055); an `issue close` of an
 issue with an open sub-issue labelled `role:<name>` or `human`, a person's step, or whose
 sub-issues can't be read (#1313); and an `issue edit` or
 `pr edit` that adds `needs-decision` (alone or in a comma list) to an item carrying no
@@ -898,6 +897,11 @@ before a person's reply, a relay its marker counts (D-93), or a
 withdrawn comment (`Question withdrawn.` over `<!-- shipmill:withdrawn -->`) follows the newest question (#1312). Each names what is
 missing and what would satisfy it; github-issue-triage's `references/needs-decision.md` has
 the protocol.
+
+In every mode, `shipmill gh` opens no pull request: `pr create`, and the `gh api` calls that do the
+same, exit 2 with `PULL_REQUEST_BY_OPERATION` before any token or read (S-156-8). Open one with
+`shipmill pr open`, which checks its plan and writes its origin lines, a spec's with
+`shipmill spec open`, and a revert with `shipmill revert open`.
 
 With no `app_id` (no `.github/shipmill.toml`, no `[agents]` section, or one without
 `app_id`, or a folder outside any checkout), `shipmill gh` runs a read (`pr view`,

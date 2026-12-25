@@ -5,13 +5,13 @@ pull request. A call that can't be read for certain is refused; a read, and any 
 import json
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from urllib.parse import parse_qsl, unquote
+from urllib.parse import parse_qsl
 
 from shipmill import cli_command
 from shipmill.domain.errors import ShipmillError
 from shipmill.forge import gh_output
 from shipmill.forge.gh_kind import API_FIELDS, API_LONG, API_SHORT, READ_METHODS, scan
-from shipmill.forge.gh_text import PLACEHOLDER, BodyRead, field, method, query_texts
+from shipmill.forge.gh_text import PLACEHOLDER, BodyRead, field, method, path_parts, query_texts
 
 # gh's commands (2.108, `gh help reference`) and its own short names. Any other word is an alias or an
 # extension, which may run anything; a command gh adds later is refused until it is listed here
@@ -167,7 +167,7 @@ def _hold_api(rest: Sequence[str], default: str | None, branch: DefaultBranch, r
     if headers & _OVERRIDES:
         raise _unread(what, "the method GitHub reads, which a header names", "name it with -X")
     path, _, query = positional[0].partition("#")[0].partition("?")
-    parts = _parts(path)
+    parts = path_parts(path)
     if parts and parts[-1].lower() == "graphql":
         if query:
             raise _unread(what, "a query in the endpoint", "pass it with -f query=...")
@@ -186,20 +186,6 @@ def _hold_api(rest: Sequence[str], default: str | None, branch: DefaultBranch, r
     owner, _, name = (default or "").partition("/")
     repo = "/".join({PLACEHOLDER[0]: owner, PLACEHOLDER[1]: name}.get(part, part) for part in parts[at + 1 : at + 3])
     return _hold_write(_Call(what, parts[at + 3 :], repo, asked, tuple(flags)), branch, read)
-
-
-def _parts(path: str) -> tuple[str, ...]:
-    """An endpoint's parts as a server may read them, a host's among them: percent-decoded to the end, and empty,
-    `.` and `..` parts resolved"""
-    while (decoded := unquote(path)) != path:
-        path = decoded
-    found: list[str] = []
-    for part in map(str.strip, path.replace("\\", "/").split("/")):
-        if part == "..":
-            del found[-1:]
-        elif part not in ("", "."):
-            found.append(part)
-    return tuple(found)
 
 
 def _hold_write(call: _Call, branch: DefaultBranch, read: BodyRead) -> HeadWrite | None:

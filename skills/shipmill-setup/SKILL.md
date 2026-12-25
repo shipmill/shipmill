@@ -759,7 +759,7 @@ on whom, from GitHub, with one `factory` line summing up those checks.
      request: the first trusted person spec 049's records name (an approving review, a
      needs-decision answer, the issue the change closes, the `planned` label on its
      opportunity), never a bot, the App, an untrusted account, or a record carrying the
-     agent marker. A merge takes the pull request's decider, `pr create` the deciders of the
+     agent marker. A merge takes the pull request's decider, `pr open` the deciders of the
      issues its body closes, and `issue create` those of the record its `--decided-in <n>`
      names (shipmill's flag, never passed to gh)
    - Each person opts in by running `shipmill app-login` themselves (`$CR app-login`), on the
