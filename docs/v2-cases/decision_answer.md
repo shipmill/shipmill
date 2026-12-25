@@ -41,3 +41,11 @@
 | #3054, a legacy question read as none | `tests/test_decision_answer.py::test_s107_3_a_legacy_question_is_asked_again_and_a_persons_own_is_none` |
 | #2936, the writes that landed before a failure left the cache as it was | `tests/test_relay_commands.py::test_s171_5_the_caches_row_shows_the_writes_that_landed` |
 | #3226, one decision recorded twice | `tests/test_decision_answer.py::test_3226_the_same_answer_again_posts_nothing_and_another_is_refused` |
+
+## Changed cases
+
+| Given | Before | Now | Test |
+|---|---|---|---|
+| A question that asks again, at the same head, what the maintainer answered with the recommended option | Open: only what came after it was read | Settled by that answer (D-182), so `NO_OPEN_QUESTION` | `tests/test_decision_answer.py::test_2737_a_question_asked_again_at_the_same_head_is_settled_by_a_recommended_answer` |
+| The same question at another head | Open | Open, as the merge gate holds it | `tests/test_decision_answer.py::test_2737_a_question_asked_again_at_another_head_takes_an_answer` |
+| A relay after the question that names no maintainer or another question | Settled the question | Leaves it open (S-171-46) | `tests/test_decision_answer.py::test_2737_the_relay_names_the_newest_question_that_stands_whatever_the_label` |

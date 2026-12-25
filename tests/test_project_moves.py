@@ -21,6 +21,17 @@ ASKED = comment(101, BOT, questions.question("idle", ("continue", "hold", "stop"
 MARKER = "Triage:"
 
 
+def asked_again(second: str) -> tuple[dict[str, Any], ...]:
+    """An ask answered at one head, then asked at this one"""
+    first, again = (questions.question(zone="scope", head=head, asked_for=("a",), to="amy") for head in (HEAD, second))
+    taken = marked(question_family.relay_pair(REPO, by="amy", question="101", option=1))
+    return comment(101, BOT, first), comment(102, BOT, taken), comment(103, BOT, again)
+
+
+HEAD = "a" * 40
+ASKED_AGAIN = asked_again("b" * 40)
+
+
 def world_of(tmp_path: Path, labels: tuple[str, ...], *, heads: Heads | None = None, **kw: Any) -> World:
     """Item 7 with these labels, its open check issue #50 and the closed #51"""
     world = World.at(tmp_path, labels=labels, **kw)
@@ -104,6 +115,7 @@ def test_s171_3_changed_a_second_continue_posts_nothing(tmp_path: Path) -> None:
         ("stop", {"labels": ("project",)}, None, "BAD_ARGUMENTS", "needs --reason"),
         ("focus", {"labels": ("project",), "comments": (ASKED,)}, None, "OPEN_QUESTION", "open needs-decision"),
         ("add", {"labels": (), "comments": (ASKED,)}, None, "OPEN_QUESTION", "open needs-decision"),
+        ("focus", {"labels": ("project",), "comments": ASKED_AGAIN}, None, "OPEN_QUESTION", "open needs-decision"),
         ("add", {"labels": ("goal-plan",)}, None, "NOT_THIS_KIND", "is a goal's plan"),
         ("add", {"labels": (), "title": "Check: it shows"}, None, "NOT_THIS_KIND", "is a check issue"),
         ("add", {"labels": ("project",)}, None, "NOT_THIS_KIND", "labelled `project` already"),
@@ -134,6 +146,11 @@ def test_s108_3_a_move_the_heads_reader_wouldnt_count_is_refused(
     done = world.run("project", verb, "7", "--by", "amy")
     assert (done.code, done.codes, world.steps) == (2, [code], [])
     assert said in done.json["refusals"][0]["message"]
+
+
+def test_2737_a_question_its_earlier_answer_settles_holds_no_move(tmp_path: Path) -> None:
+    world = world_of(tmp_path, ("project",), comments=asked_again(HEAD))
+    assert world.run("project", "focus", "7", "--by", "amy").code == 0
 
 
 def test_s171_2_a_move_names_every_rule_it_breaks_at_once(tmp_path: Path) -> None:

@@ -214,8 +214,16 @@ def test_s107_3_a_settled_question_is_no_open_one(tmp_path: Path, after: list[di
         ([asked(), asked(102, minute=2), ours(103, WITHDRAWN, 3)], 101),  # D-182
         ([comment(101, "bob", QUESTION, at(1), "OWNER")], 101),  # a trusted person's question counts (#1340)
         ([asked(), comment(12, BOT, questions.relay(1, by="bob", asked_body=QUESTION), at(2))], 101),  # S-171-46
+        ([asked(), ours(12, question_family.relay_pair(REPO, by="amy", question="99", option=1), 2)], 101),
     ],
-    ids=["unread reply", "the newest", "the newest taken back", "a person's", "a relay of no maintainer"],
+    ids=[
+        "unread reply",
+        "the newest",
+        "the newest taken back",
+        "a person's",
+        "a relay of no maintainer",
+        "another's relay",
+    ],
 )
 def test_2737_the_relay_names_the_newest_question_that_stands_whatever_the_label(
     tmp_path: Path, comments: list[dict[str, Any]], question: int
@@ -226,6 +234,46 @@ def test_2737_the_relay_names_the_newest_question_that_stands_whatever_the_label
     relay = question_family.relay(world.bodies[-1], REPO)
     assert relay is not None and relay.question == question
     assert not done.json["label_removed"] and len(world.steps) == 1  # the label isn't on
+
+
+HEAD_A, HEAD_B = "a" * 40, "b" * 40
+
+
+def repeated(first: str | None, second: str | None, option: int = 1) -> list[dict[str, Any]]:
+    """An ask answered at one head and asked again at another"""
+
+    def ask(head: str | None) -> str:
+        return questions.question(zone="scope", head=head, asked_for=("scope: src/a.py",), to="amy")
+
+    taken = question_family.relay_pair(REPO, by="amy", question=str(QUESTION_ID), option=option)
+    return [asked(body=ask(first)), ours(102, taken, 2), asked(103, ask(second), 3)]
+
+
+# proves: S-171-26
+@pytest.mark.parametrize(
+    ("first", "second"), [(HEAD_A, HEAD_B), (None, HEAD_B), (HEAD_A, None)], ids=["another", "first", "none now"]
+)
+@pytest.mark.parametrize("option", ["1", "2"])
+def test_2737_a_question_asked_again_at_another_head_takes_an_answer(
+    tmp_path: Path, first: str | None, second: str | None, option: str
+) -> None:
+    """D-182: the merge gate holds it open where the earlier answer doesn't cover the judged head"""
+    world = World.at(tmp_path, labels=("needs-decision",), comments=repeated(first, second), pull=True)
+    done = world.run(*ANSWER, option, *BY)
+    assert (done.code, done.json["already"], world.labels) == (0, False, [])
+    relay = question_family.relay(world.bodies[-1], REPO)
+    assert relay is not None and (relay.question, str(relay.option)) == (103, option)
+    assert world.run(*ANSWER, option, *BY).json["already"]
+
+
+@pytest.mark.parametrize("head", [HEAD_A, None], ids=["one head", "no head"])
+def test_2737_a_question_asked_again_at_the_same_head_is_settled_by_a_recommended_answer(
+    tmp_path: Path, head: str | None
+) -> None:
+    world = World.at(tmp_path, comments=repeated(head, head), pull=head is not None)
+    assert (world.run(*ANSWER, "2", *BY).codes, world.steps) == (["NO_OPEN_QUESTION"], [])
+    again = World.at(tmp_path / "other", comments=repeated(head, head, option=2), pull=head is not None)
+    assert again.run(*ANSWER, "1", *BY).code == 0
 
 
 def test_s107_3_an_outsiders_question_is_none(tmp_path: Path) -> None:

@@ -63,7 +63,7 @@ class Asked:
 
 def asked(thread: Thread, maintainers: frozenset[str]) -> Asked | None:
     """The newest question the App or a trusted person asked, each one taken back left out; None
-    without one. `answers.answer`, the one rule, says whether it is settled; the label is no part of it"""
+    without one. `answers.settled`, the one rule, says whether it is; the label is no part of it"""
     remarks, viewer = thread.remarks(), thread.viewer
     turns = item_rules.remark_turns(remarks, viewer)
     kept = answers.standing(turns)
@@ -72,7 +72,7 @@ def asked(thread: Thread, maintainers: frozenset[str]) -> Asked | None:
     at = item_rules.asked_at(live, None) if at is None else at
     if at is None:
         return None
-    settled = answers.answer([turns[i] for i in kept], at, answers.answerers(maintainers)) is not None
+    settled = answers.settled([turns[i] for i in kept], at, answers.answerers(maintainers))
     posts = [thread.posts[i] for i in kept[at:]]
     return Asked(posts[0], tuple(posts[1:]), settled)
 
