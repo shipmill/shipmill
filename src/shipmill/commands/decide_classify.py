@@ -109,7 +109,8 @@ class PullFound:
 
 def base_at(root: Path, ref: str, record: RecordReads) -> ChangeBase:
     """The base at ref, with the production record when its levels ask for it (spec 083). A key shipmill
-    doesn't know is listed in `refused` and stops nothing: the merge gate runs this command (D-64)"""
+    doesn't know is listed in `refused` and stops nothing: the merge gate runs this command
+    (spec 171 section 5)"""
     git = Git(root)
     base = change_base.read(git, ref, checkout.settings_at(root, ref, policy.judged))
     return base if base.record_reason() is None else with_record(base, ReleaseTree(git), record)

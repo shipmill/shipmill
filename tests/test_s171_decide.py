@@ -87,7 +87,7 @@ STRAYS = {
 
 @pytest.mark.parametrize("name", STRAYS)
 def test_s171_9_a_key_shipmill_doesnt_know_is_listed_and_stops_no_classify(repo: Repo, name: str) -> None:
-    """Spec 171 section 5, D-64: the merge gate runs the command on each pull request, the one that removes
+    """Spec 171 section 5: the merge gate runs the command on each pull request, the one that removes
     the key included"""
     config, key = STRAYS[name]
     commit(repo, config)
@@ -105,7 +105,9 @@ def test_s171_9_a_key_shipmill_doesnt_know_is_listed_and_stops_no_classify(repo:
 )
 def test_s171_9_a_malformed_setting_classify_uses_is_still_refused(repo: Repo, config: str, says: str) -> None:
     commit(repo, config)
-    assert says in refused_by(classified(repo, "--files", ".github/a.yml"))
+    done = classified(repo, "--files", ".github/a.yml")
+    assert says in refused_by(done)
+    assert "the maintainer merges the fix by hand" in done.out
 
 
 # proves: S-171-9

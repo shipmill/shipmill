@@ -145,7 +145,7 @@ or its rules. The two parsers of `[decisions]` are one (R-13), so the script's o
 | `tests/test_decisions_parts.py::test_s057_10_a_malformed_part_raises_log_error` | `tests/test_decisions.py::test_s171_10_a_malformed_table_is_the_scripts_refusal`, `tests/test_decide_parts.py::test_s057_2_a_zone_code_doesnt_detect_by_path_is_refused`, `tests/test_decide_parts.py::test_s057_3_a_security_part_at_act_is_refused_naming_the_floor`, `tests/test_decide_parts.py::test_s057_4_a_glob_outside_the_repo_or_its_zones_paths_is_refused` |
 | `tests/test_decisions_parts.py::test_s067_3_the_skill_scripts_refuse_accepted_spec_paths_and_act_as_the_package_does` | `tests/test_decisions.py::test_s171_10_a_malformed_table_is_the_scripts_refusal`, `tests/test_decide_parts.py::test_s067_3_accepted_spec_under_paths_exits_2_saying_it_takes_no_paths` |
 | `tests/test_decisions_parts.py::test_s057_10_a_part_at_or_above_the_floor_is_accepted` | `tests/test_decide_parts.py::test_s057_3_parts_at_or_above_the_floor_are_accepted_above_or_below_the_zone` |
-| `tests/test_refused_rows.py::test_s052_11_each_json_object_lists_the_refused_keys_and_none_without_one`, its `decide_classify` case | `tests/test_refused_rows.py::test_s052_11_decide_classify_lists_a_removed_key_at_its_ref_and_judges_by_the_rest` (changed: each key shipmill doesn't know is listed, naming spec 166) |
+| `tests/test_refused_rows.py::test_s052_11_each_json_object_lists_the_refused_keys_and_none_without_one`, its `decide_classify` case | `tests/test_refused_rows.py::test_s052_11_each_json_object_lists_the_refused_keys_and_none_without_one`; a key no catalogue holds is listed too, `tests/test_s171_decide.py::test_s171_9_a_key_shipmill_doesnt_know_is_listed_and_stops_no_classify` |
 
 ## Lost fixes
 

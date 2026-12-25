@@ -2924,7 +2924,7 @@ def test_s030_12_without_agents_on_the_base_a_direction_edit_gates_as_before(
 
 
 def test_s171_9_a_stray_key_on_the_default_branch_leaves_the_gate_judging(tmp_path: Path, agents: Path) -> None:
-    """D-64, spec 171 section 5: `decide classify` itself, run on the base the gate names, whose config holds
+    """Spec 171 section 5: `decide classify` itself, run on the base the gate names, whose config holds
     a key shipmill doesn't know, gives the zones the gate judges an agent's pull request by"""
     based(tmp_path, agents, "zzz = 1\n" + POLICY + "\n" + AGENTS + "state_labels = true\n")
     pulls = decide_cli.FakePulls((FileChange("src/x.py", "modified", "@@ -1 +1 @@\n+x"),))

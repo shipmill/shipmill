@@ -134,6 +134,10 @@ def printed(capsys: pytest.CaptureFixture[str]) -> dict[str, Any]:
     return found
 
 
+def decide_classify(repo: Repo, capsys: pytest.CaptureFixture[str], tmp_path: Path) -> dict[str, Any]:
+    return answer(classified(repo, "--files", "src/x.py"))  # the config at origin/HEAD
+
+
 def milestones(repo: Repo, capsys: pytest.CaptureFixture[str], tmp_path: Path) -> dict[str, Any]:
     argv = ["--repo", str(repo.root), "milestones", "--now", at_day(5).isoformat(), "--json"]
     assert main(argv, github=repo.github) == 0
@@ -150,7 +154,7 @@ def app_install(repo: Repo, capsys: pytest.CaptureFixture[str], tmp_path: Path) 
     return printed(capsys)
 
 
-COMMANDS: list[Runner] = [milestones, app_install]
+COMMANDS: list[Runner] = [decide_classify, milestones, app_install]
 
 
 @pytest.mark.parametrize("command", COMMANDS, ids=lambda c: c.__name__)
@@ -172,21 +176,6 @@ def test_s052_11_each_json_object_lists_the_refused_keys_and_none_without_one(
     found = command(repo, capsys, tmp_path)
     assert found["refused"] == [r.record() for r in refusals]
     assert found | {"refused": []} == plain  # additive: every other key as without the refused key
-
-
-@pytest.mark.parametrize(("config", "without", "refusals"), CASES)
-def test_s052_11_decide_classify_lists_a_removed_key_at_its_ref_and_judges_by_the_rest(
-    repo: Repo, config: str, without: str, refusals: tuple[Refusal, ...]
-) -> None:
-    """D-64, spec 171 section 5: the merge gate runs `decide classify`, so a key shipmill dropped is listed
-    and stops nothing"""
-    commit(repo, without)
-    plain = answer(classified(repo, "--files", ".github/a.yml"))
-    assert plain["refused"] == []
-    commit(repo, config)
-    found = answer(classified(repo, "--files", ".github/a.yml"))
-    assert [r["key"] for r in found["refused"]] == [r.record()["key"] for r in refusals]
-    assert found | {"refused": []} == plain
 
 
 def test_s052_11_a_refusal_is_its_key_spec_what_it_turns_off_and_fix() -> None:

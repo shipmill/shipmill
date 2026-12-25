@@ -343,7 +343,8 @@ def load(text: str, where: str = requires.FILE, platform: str = sys.platform) ->
     """The whole config, read strictly into one `Settings` (spec 166 section 6, S-166-16): any
     fault, a syntax error, an unmet `requires`, a key no parser declares or a bad value, raises
     `Invalid` naming the key and the fix, which exits 2. where names the file, or the ref it was
-    read at; platform is the host's (S-087-26)"""
+    read at; platform is the host's (S-087-26). Every command reads this, save one the merge gate
+    judges a pull request by, which reads `judged`"""
     try:
         return read_settings(raw(text, where), where, platform)
     except UnknownKeys as exc:
@@ -355,10 +356,11 @@ def load(text: str, where: str = requires.FILE, platform: str = sys.platform) ->
 
 
 def judged(text: str, where: str, platform: str = sys.platform) -> Settings:
-    """The settings of the default branch a change is judged by, for the merge gate (spec 171 section 5,
-    D-64): a key no parser declares is dropped and listed in `refused`, since refusing it would hold every
-    pull request, the one that removes it included. A malformed value of `JUDGED`, a key of [decisions] that
-    is no zone among them, still raises `Invalid`; the other tables aren't read"""
+    """The settings of the default branch, for a command the merge gate judges a pull request by; every other
+    command reads `load`. A key no parser declares is dropped and listed in `refused`, since refusing it would
+    hold every pull request, the one that removes it included (spec 171 section 5). A malformed value of
+    `JUDGED` still raises `Invalid`, a key of [decisions] that is no zone among them: dropping it would lose
+    a level someone set. The other tables aren't read"""
     dropped: list[tuple[str, str]] = []
     try:
         found = raw(text, where)
@@ -366,7 +368,12 @@ def judged(text: str, where: str, platform: str = sys.platform) -> Settings:
         kept = {key: value for key, value in found.items() if key in JUDGED}
         settings = read_settings(kept, where, platform, lambda table, name: LooseTable(table, name, dropped))
     except ShipmillError as exc:
-        raise Invalid(str(exc), exc.fix or f"correct the value the message names in {where}") from None
+        fix = f"correct it in {where}; the merge gate reads this too, so the maintainer merges the fix by hand"
+        raise Invalid(str(exc), exc.fix or fix) from None
     strays += [(table.removeprefix(where).strip().replace("] [", "."), key) for table, key in dropped]
-    refused = tuple(RefusedKey(table or "top level", key, "166", NOTHING, "delete it") for table, key in strays)
+    known = {(key.table, key.key): key for key in legacy.removed(found)}
+    refused = tuple(
+        known.get(stray) or RefusedKey(stray[0] or "top level", stray[1], "166", NOTHING, "delete it")
+        for stray in strays
+    )
     return replace(settings, refused=settings.refused + refused)

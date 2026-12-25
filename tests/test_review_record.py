@@ -509,6 +509,16 @@ def test_s083_11_the_cli_posts_the_landing_of_decide_classify_at_the_recorded_he
     assert text_of(shown).splitlines()[-len(LANDING) :] == LANDING
 
 
+def test_s171_9_a_stray_key_on_the_default_branch_stops_no_review_record(tmp_path: Path, host: Host) -> None:
+    """Spec 171 section 5: the record reads the landing as `decide classify` does, so a key shipmill
+    dropped leaves the review recorded"""
+    root = based(checkout(tmp_path, EARNED_APP.replace("[agents]\n", "[agents]\nstate_labels = true\n", 1)), **FILES)
+    assert "state_labels" in (root / ".github" / "shipmill.toml").read_text(encoding="utf-8")
+    gh, api = FakeGh(), MintApi(expires_from=dt.datetime.now(dt.UTC))
+    assert cli(root, host, gh, api, pulls=AtHead((one(),)), SHIPMILL_APP_KEY=str(key_file(tmp_path))) == 0
+    assert field_of(gh.calls[-1][0], "body").endswith(f"\n\n{SECTION}\n\n{PAIR}")
+
+
 @pytest.mark.parametrize(
     ("pulls", "says"),
     [

@@ -11,12 +11,12 @@ import pytest
 from shipmill import cli_command
 from shipmill.agents import AgentsConfig
 from shipmill.autonomy import Autonomy, AutonomyPolicy, Hold, Stage, StageKind
-from shipmill.classify import stage_policy
 from shipmill.cli import main
 from shipmill.config import CONFIG_PATH, land_autonomy_toml
 from shipmill.doctor import doctor
 from shipmill.errors import ReleaseError
 from shipmill.github import UPGRADE_LABEL
+from shipmill.ops.config_zones import stage_policy
 from shipmill.policy import Policy, load
 from shipmill.upgrades import UpgradeId, body, find, propose, title
 
