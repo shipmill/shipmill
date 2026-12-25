@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.408.0] - 2026-12-25
+
+### Changed
+
+- `shipmill factory` prints one JSON object on one line when stdout is not a terminal, or with `--json`: `checks` and `refused` as before, each check with its `check`, `ok`, `value`, `fixes` and, on the gate's, `state`, beside `ok`, `command`, `repo`, `passed` and the text's `lines`. `passed` is whether every check passed, and sets the exit code, 0 or 1 as before; the object's own `ok` says only that the command answered. `--text`, or a terminal, prints the lines as before. A bad argument, a folder outside git and a repo that isn't origin's are refused as a JSON object with `ok` false and exit 2, and a crash exits 1 with `ok` false, so read `ok` before `checks`. factory reads the checkout's `.github/shipmill.toml` once, and a key shipmill doesn't read, a removed one included, is the error of the gate, github app and checkout checks, naming the key; the others run, and `refused` lists what the settings refused, such as a malformed `[agents] sandbox`. The watch's sections of this host are read in factory's own process (spec 169, S-169-33) (#3376)
+
 ## [0.407.0] - 2026-12-24
 
 ### Changed
@@ -5880,7 +5886,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.407.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.408.0...HEAD
+[0.408.0]: https://github.com/shipmill/shipmill/compare/v0.407.0...v0.408.0
 [0.407.0]: https://github.com/shipmill/shipmill/compare/v0.406.0...v0.407.0
 [0.406.0]: https://github.com/shipmill/shipmill/compare/v0.405.0...v0.406.0
 [0.405.0]: https://github.com/shipmill/shipmill/compare/v0.404.0...v0.405.0
