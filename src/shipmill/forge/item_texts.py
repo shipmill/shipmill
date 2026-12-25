@@ -5,11 +5,11 @@ from collections.abc import Mapping
 from typing import Any
 
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.items.readings import Text, text_of
+from shipmill.domain.items.readings import text_of
 from shipmill.domain.items.texts import ItemTexts
 from shipmill.domain.reference import ItemRef
-from shipmill.forge.graphql_pages import advance
 from shipmill.forge.item_hub import ItemHub
+from shipmill.forge.whole_reads import to_end
 
 _TEXT = "body createdAt lastEditedAt author { __typename login } authorAssociation"
 _FIELDS = (
@@ -29,16 +29,10 @@ class TextHub(ItemHub):
     def texts(self, number: int) -> ItemTexts:
         ref = ItemRef(self.repo, number)
         node = self._page(ref, None)
-        found, people = [text_of(node, None)], _assignees(node)
-        seen: set[str] = set()
-        while True:
-            comments = node["comments"]
-            found += [_comment(comment) for comment in comments["nodes"]]
-            if not comments["pageInfo"]["hasNextPage"]:
-                break
-            node = self._page(ref, advance(comments["pageInfo"]["endCursor"], seen, f"comments of {ref}"))
+        comments = to_end(node["comments"], lambda after: self._page(ref, after)["comments"], f"comments of {ref}")
+        texts = (text_of(node, None), *(text_of(comment, comment.get("databaseId")) for comment in comments))
         app = self.bot()
-        return ItemTexts(ref, tuple(found), people, app, None if app else self.viewer())
+        return ItemTexts(ref, texts, _assignees(node), app, None if app else self.viewer())
 
     def _page(self, ref: ItemRef, after: str | None) -> dict[str, Any]:
         owner, name = ref.repo.split("/")
@@ -51,10 +45,6 @@ class TextHub(ItemHub):
         if not isinstance(node, dict) or "comments" not in node:
             raise ShipmillError(f"{ref} is no issue or pull request")
         return node
-
-
-def _comment(node: Mapping[str, object]) -> Text:
-    return text_of(node, node.get("databaseId"))
 
 
 def _assignees(node: Mapping[str, object]) -> tuple[str, ...]:

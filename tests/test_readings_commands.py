@@ -16,7 +16,7 @@ from shipmill.forge.item_texts import TextHub
 from shipmill.forge.writer import Writer
 from shipmill.gitrepo import Git
 
-from .write_world import ASKED_AT, BOT, REPO, World, comment
+from .write_world import ASKED_AT, BOT, CONFIG, REPO, World, comment
 
 RECORD = ("readings", "record", "7", "--of", "101", "--edited", ASKED_AT)
 SHOW = ("readings", "show", "7")
@@ -135,6 +135,17 @@ def test_the_item_may_be_another_repos_than_the_checkouts(tmp_path: Path) -> Non
     assert world.run(*RECORD, "-R", REPO).code == 0
     assert world.steps == [POST]
     assert "owner/name" in world.run(*SHOW, "-R", "demo").json["refusals"][0]["message"]
+
+
+# D-84
+@pytest.mark.parametrize("command", [SHOW, RECORD], ids=["show", "record"])
+def test_a_component_reads_and_writes_its_own_repo_alone(tmp_path: Path, command: tuple[str, ...]) -> None:
+    config = f'{CONFIG}\n[product]\nhome = "romamo/home"\n'
+    world = World.at(tmp_path, comments=(SAID,), config=config)
+    refused = world.run(*command, "-R", "romamo/home")
+    assert (refused.code, world.replay.state["calls"]) == (2, [])
+    assert "romamo/home" in refused.json["refusals"][0]["message"]
+    assert world.run(*command, "-R", REPO).code == 0
 
 
 def pages(tmp_path: Path, cursor: str | None) -> TextHub:
