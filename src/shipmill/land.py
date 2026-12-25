@@ -257,11 +257,13 @@ def land(
     app, the release commit's push to its branch and the sync commit's go as the App, while
     the tag keeps the workflow token (spec 054). With no work branch on origin, as on a re-run of a
     run whose cleanup job deleted it once its CI was cancelled, it lands nothing: its tag is empty and
-    placed says why (#3600)"""
+    placed says why (#3600), unless the version's tag is on origin, which an earlier attempt pushed"""
     branched = _branch_config(app)
     rule = policy.rule(lane)
     work = work_branch(version)
     if git.remote_branch(work) is None:
+        if git.remote_tag(version.tag):  # an earlier attempt landed it in part: never nothing to land
+            raise ReleaseError(f"{version.tag} exists on origin already, and {work} is gone from it")
         return Landed("", nothing_to_land(work, version), False, ())
     git.fetch(f"+refs/heads/{work}:refs/remotes/origin/{work}")
     if git.sha(f"origin/{work}") != sha:

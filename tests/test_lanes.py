@@ -523,6 +523,22 @@ def test_3600_land_yml_runs_no_job_after_a_land_with_nothing_to_land() -> None:
     assert "\n  cleanup:\n    needs: land\n    if: always()\n" in jobs
 
 
+def test_3600_a_rerun_after_a_land_that_pushed_its_tag_still_refuses(repo: Repo) -> None:
+    """An earlier attempt pushed the tag and failed after it; cleanup deleted the work branch. The
+    re-run must not read that as nothing to land: the release is half out, and no new run plans it"""
+    repo.merge(1, "Added", "Feature A")
+    decision = plan(repo, at_day(1))
+    assert decision.version is not None and decision.lane is not None
+    day = at_day(1).date()
+    prepared = prepare(
+        repo.git, repo.policy, decision.lane, decision.version, decision.base, day, commit=True, push=True
+    )
+    repo.git.run("push", "-q", "origin", f"{prepared.sha}:refs/tags/{decision.version.tag}")
+    assert cleanup(repo.git, decision.version)
+    with pytest.raises(ReleaseError, match="exists on origin"):
+        land(repo.git, repo.policy, repo.github, decision.lane, decision.version, prepared.sha, decision.base, day)
+
+
 def test_3600_land_refuses_a_work_branch_another_run_replaced(repo: Repo) -> None:
     repo.merge(1, "Added", "Feature A")
     decision = plan(repo, at_day(1))
