@@ -1,6 +1,6 @@
 # S-171: v2 phase 4.2, the operations: every write to GitHub on the core, in slices that run in parallel
 
-status: approved
+status: built
 serves: G-23, G-15
 
 ## Problem
@@ -639,3 +639,121 @@ states above.
 - shipmill/shipmill#3598: S-171-44
 
 ## Verification
+
+Checked at 1d83fb76b, the head of shipmill/shipmill#3606, with the pull request that adds this section on
+top: every test that names a criterion ran and passed (`shipmill script specs coverage --spec 171` lists
+them), and the code named below was read. Each line gives the pull request that built it. An
+old-against-new comparison is the one that pull request records; it can't be run again, since the old
+code is gone.
+
+- S-171-1: shipmill/shipmill#3549: `tests/test_decision_answer.py` and `tests/test_s171_replay.py`: one
+  flat object, and the writes of 0.409.0 on one recording, holds
+- S-171-2: shipmill/shipmill#3549: `tests/test_decision_answer.py` and `tests/test_relay_commands.py`:
+  two broken rules in one refusal, each with its five fields, and nothing written, holds
+- S-171-3: shipmill/shipmill#3549: `tests/test_relay_commands.py` and `tests/test_forge_writer.py`: the
+  relay's URL in `written`, one relay after the second run, and a closed stdout, holds
+- S-171-4: shipmill/shipmill#3549: `tests/test_relay_commands.py`: no write, no cache row, and no read
+  for a repository in no checkout, holds
+- S-171-5: shipmill/shipmill#3549: `tests/test_relay_commands.py` and `tests/test_readings_commands.py`:
+  the rows after a write, after half of one, and with a cache that can't be written, holds
+- S-171-6: shipmill/shipmill#3549: `tests/test_forge_writer.py`: each identity, the one line of the
+  fallback, and the refusal before any call; `_gh` is gone since shipmill/shipmill#3606, holds
+- S-171-7: shipmill/shipmill#3549: `tests/test_v2_routing.py`; three commands use it: `goal-plan
+  answer`, `script base-red` and `script pr-gate`, holds
+- S-171-8: shipmill/shipmill#3549: `tests/test_s171_replay.py`: a read the recording lacks, and a write
+  out of order, elsewhere or with another body, holds
+- S-171-9: shipmill/shipmill#3547: `tests/test_s171_decide.py`; the pull request compared the last 30
+  changes of three guarded paths and 13 merged pull requests, old against new, holds
+- S-171-10: shipmill/shipmill#3547: `tests/test_decisions.py` and `tests/test_v2_imports.py`: no entry
+  for `policy.decide`, holds
+- S-171-11: shipmill/shipmill#3540: `tests/test_s171_credit_origin.py`: the old `closed_by`, kept whole
+  in the test, on 8,840 generated lines, and the bytes of the origin lines; `domain/items/credit.py`
+  read: it imports `body_closes`, holds
+- S-171-12: shipmill/shipmill#3543: `tests/test_s171_merge_base.py`; `scripts/pr_gate.py` is gone since
+  shipmill/shipmill#3576, and no module of the merge gate imports `tomllib`, holds
+- S-171-13: shipmill/shipmill#3543: `tests/test_land_window.py`; `ALLOWED` names no old `land_window`,
+  holds
+- S-171-14: shipmill/shipmill#3559: `tests/test_s171_gate_files.py` and
+  `tests/test_triage_verdict.py`: one plan reader for the three, a
+  fenced plan counts for none, and a folder without its slash is refused, holds
+- S-171-15: shipmill/shipmill#3564: `tests/test_s171_gate_answers.py`: the marks alone, each head an
+  answer covers, and an older answer that leaves a repeat open; `ops/gate_answer.py` asks
+  `answers.answer`, holds
+- S-171-16: shipmill/shipmill#3570: `tests/test_s171_gate_checks.py`: the lines and codes of the checks,
+  base and fork rules, holds
+- S-171-17: shipmill/shipmill#3570: `tests/test_s171_gate_checks.py`; the pull request replayed 16 runs
+  on 8 failed heads, old against new: the same, holds
+- S-171-18: shipmill/shipmill#3576: `tests/test_s171_pr_gate.py`: 0.411.0's output on 50 recorded
+  states; the pull request compared the 8 pull requests open then: the same, holds
+- S-171-19: shipmill/shipmill#3576: `tests/test_s171_pr_gate.py`: a kept verdict of each release read by
+  the other, holds
+- S-171-20: shipmill/shipmill#3576: `tests/test_s171_pr_gate.py`; `gate.py` reads the JSON, and the
+  merge has the typed result in its own process, holds
+- S-171-21: shipmill/shipmill#3542: `tests/test_script_chains_reads.py` and
+  `tests/test_s153_chains_model.py`: 74 recorded runs; `state_watch.py` imports the `read` of
+  `script_chains_show`, holds
+- S-171-22: shipmill/shipmill#3539: `tests/test_landed.py` and `tests/test_s171_marker_render.py`: exit
+  1 for a commit that didn't land, and the bare pair, holds
+- S-171-23: shipmill/shipmill#3552: `tests/test_readings_commands.py`: an outsider's readings comment
+  counts for nothing, holds
+- S-171-24: shipmill/shipmill#3551: `tests/test_progress.py`: `commands/progress.py` and
+  `commands/gh.py` call one `ops.progress`, and a second run edits the same comment, holds
+- S-171-25: shipmill/shipmill#3555: `tests/test_claim.py`: two claims at once, the loser's exit 1, and
+  `gate.py` claiming through `ops.claim`, holds
+- S-171-26: shipmill/shipmill#3561: `tests/test_decision_note.py`, `tests/test_decision_veto.py`,
+  `tests/test_goal_plan_answer.py`, `tests/test_project_moves.py`, `tests/test_opportunity_moves.py` and
+  `tests/test_relay_commands.py`, holds
+- S-171-27: shipmill/shipmill#3562: `tests/test_s171_link.py`: the four commands call one `ops.link`, a
+  cycle refused before any write, and the `text-wait` label, holds
+- S-171-28: shipmill/shipmill#3562: `tests/test_s171_link.py` and `tests/test_s171_project_check.py`:
+  the wait posted in the same process, and the link in `written` when the comment fails, holds
+- S-171-29: shipmill/shipmill#3569: `tests/test_decision_ask.py`, `tests/test_decision_decide.py`,
+  `tests/test_triage_verdict.py` and `tests/test_s171_replay.py`: 0.410.0's comments byte for byte, save
+  the runs `CHANGED` names with their rule, holds
+- S-171-30: shipmill/shipmill#3569: `tests/test_decision_ask.py`: nothing written while the newest
+  question is open, holds
+- S-171-31: shipmill/shipmill#3556: `tests/test_review_record.py` and `tests/test_s171_replay.py`: the
+  bytes the last release wrote, holds
+- S-171-32: shipmill/shipmill#3567: `tests/test_pr_open.py` and `tests/test_s171_replay.py`:
+  `--repairs`, the spec's file refused, and the bytes of the plan and origin lines, holds
+- S-171-33: shipmill/shipmill#3567: `tests/test_skills_merge_origin.py`; no line of `skills/` names `gh
+  pr create` as a step, and the skills' write rule names the three commands since the pull request that
+  adds this line, holds
+- S-171-34: shipmill/shipmill#3575: `tests/test_spec_open.py`, `tests/test_spec_adopt.py` and
+  `tests/test_s171_replay.py`; `ops/spec_open.py` calls `open_pull`, holds
+- S-171-35: shipmill/shipmill#3583: `tests/test_revert.py`; `ops/revert_open.py` calls `open_pull`, and
+  `forge/revert_hub.py` reads the red head by the functions `script base-red`'s `read` calls, not by
+  that `read` itself, holds
+- S-171-36: shipmill/shipmill#3563: `tests/test_s171_pool_findings.py`: 0.409.0's findings on the
+  recorded pool, holds
+- S-171-37: shipmill/shipmill#3578: `tests/test_s171_pool.py`: 0.411.0's writes on 16 recorded runs,
+  save those `CHANGED` names; `ops/pool_take.py` calls the operations of `link` and `decision decide`,
+  holds
+- S-171-38: shipmill/shipmill#3577: `tests/test_s171_text_rules.py` and `tests/test_s171_texts.py`: each
+  owned pair added, dropped or changed, and a malformed one, refused before the write, holds
+- S-171-39: shipmill/shipmill#3577: `tests/test_s171_texts.py` and `tests/test_s171_text_rules.py`:
+  0.409.0's calls replayed, save those `CHANGED` names, and the cache after a write, holds
+- S-171-40: shipmill/shipmill#3587: `tests/test_s171_merge.py` and `tests/test_s171_merge_guards.py`:
+  the merge pinned to the judged head, no child process, and each refusal's code, holds
+- S-171-41: shipmill/shipmill#3606: `tests/test_s171_gh.py`, `tests/test_app_gh.py` and
+  `tests/test_v2_routing.py`: bytes and exit codes passed through, and the refusals of `--product` and
+  of a component, holds
+- S-171-42: shipmill/shipmill#3601: `tests/test_s156_pull_by_operation.py`: no token minted and gh never
+  run, for the command and for each API form, holds
+- S-171-43: shipmill/shipmill#3606: `tests/test_s171_one_comment.py` and `tests/test_s171_gh.py`: the
+  old modules, `_gh`, `_through_gh` and the 13 hubs are gone, and every send goes through the one
+  writer, holds
+- S-171-44: `tests/test_v2_imports.py`: no entry waits on 4.2, and the page names the one that stays and
+  the measured phase; added by the pull request that adds this line, holds
+- S-171-45: shipmill/shipmill#3538: `tests/test_s171_item_cache_after_write.py`: a write during a read,
+  an older list, and a locked and a damaged cache, holds
+- S-171-46: shipmill/shipmill#3545: `tests/test_s171_one_answer.py` and `tests/test_relayed_answer.py`:
+  the rule is in `domain/items/answers.py`, and the triage read, `items show` and `state upstream` ask
+  it, holds
+- S-171-47: shipmill/shipmill#3545: `tests/test_s171_one_answer.py`, `tests/test_decision_veto.py` and
+  `tests/test_triage_veto_window.py`; the merge gate's `ops/gate_vetoes.py` calls the triage read's
+  `vetoes_or_relays`, holds
+- S-171-48: shipmill/shipmill#3549: `tests/test_relay_commands.py` and `tests/test_decision_answer.py`:
+  a changed working tree, and an `origin/HEAD` that names no commit, holds
+- S-171-49: shipmill/shipmill#3606: `tests/test_s171_one_comment.py`: one table over the commands that
+  post one comment, holds

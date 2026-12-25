@@ -159,7 +159,7 @@ SITES = {
     ): "exception: `shipmill gh` from a terminal, or streaming (`--paginate`, `--watch`, stdin)",
     ("forge/gh_run.py", "feed_gh"): "exception: `shipmill gh` from a terminal",
     ("forge/gh_run.py", "tee_gh"): "exception: `shipmill gh` from a terminal",
-    ("forge/budget.py", "run_relayed"): "F-8: `shipmill gh`'s write and the session helper's, admitted first; 4.2",
+    ("forge/budget.py", "run_relayed"): "F-8: `shipmill gh`'s write and the session helper's, admitted first",
     ("forge/gh_run.py", "_spawn"): "F-8: `shipmill gh`'s read, admitted by `gh_run.admitted`",
     ("gate.py", "run_command"): "gh goes to gh_call.run first; the rest is claude and git",
     ("gate.py", "spawn_detached"): "a headless claude session",

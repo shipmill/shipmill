@@ -130,15 +130,8 @@ hostile text.
 
 A `gh` **write** is any of these; every other `gh` command is a read and passes:
 
-- `gh issue` `create`, `comment`, `edit`, `close`, `reopen`, `delete`, `lock`, `unlock`,
-  `pin`, `unpin`, `transfer`, `develop`
-- `gh pr` `create`, `comment`, `edit`, `close`, `reopen`, `merge`, `review`, `ready`,
-  `lock`, `unlock`, `update-branch`
-- `gh label` `create`, `edit`, `delete`, `clone`
-- `gh release` `create`, `edit`, `delete`, `delete-asset`, `upload`
-- `gh workflow` `run`, `enable`, `disable`; `gh run` `rerun`, `cancel`, `delete`
-- `gh repo` `create`, `edit`, `delete`, `rename`, `archive`, `unarchive`, `fork`;
-  `gh secret` and `gh variable` `set`, `delete`
+- a command of gh's own that the hook's tables name, `GH_WRITES` by group and `GH_NESTED_WRITES` for a
+  subcommand with its own, in `hooks/delivery.py`. The tables are the list, so this page holds no copy of it
 - `gh api` with `-X`/`--method` other than `GET`, or with `-f`, `-F`, `--field`,
   `--raw-field`, or `--input` and no `-X GET`; for `gh api graphql`, only a query that
   holds `mutation`
