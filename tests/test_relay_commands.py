@@ -254,6 +254,32 @@ def test_1947_a_run_reads_the_comments_once_and_nothing_after_its_first_write(tm
 # -- the item cache ----------------------------------------------------------------------------
 
 
+# proves: S-143-2, S-158-33, S-171-1
+@every
+def test_s158_33_the_result_names_the_comment_and_the_row_shows_the_item_as_it_is_now(
+    tmp_path: Path, relay: Relay
+) -> None:
+    world = world_of(tmp_path, relay)
+    world.seed()
+    done = world.run(*argv(relay), "--json")
+    assert (done.code, done.json["ok"], done.json["item"]) == (0, True, f"{REPO}#7")
+    assert done.json["command"] == " ".join(relay.args[:2]) and "#issuecomment-" in done.json["comment"]
+    assert (done.json["dry_run"], done.json["label_removed"]) == (False, relay.label is not None)
+    row = world.row()
+    assert row is not None and row.comments[-1].author.login == BOT
+    assert sorted(str(name) for name in row.labels) == sorted(world.labels)
+
+
+# proves: S-143-5
+@every
+def test_s143_5_a_read_that_fails_is_refused_as_failed(tmp_path: Path, relay: Relay) -> None:
+    world = world_of(tmp_path, relay)
+    done = world.run(*(("8" if word == "7" else word) for word in argv(relay)))
+    [refusal] = done.json["refusals"]
+    assert (done.code, refusal["code"], refusal["rule"]) == (2, "FAILED", None)
+    assert (refusal["fix"], refusal["next"], world.steps) == (None, "you", [])
+
+
 # proves: S-171-5
 @every_labelled
 @pytest.mark.parametrize("breaks", [False, True], ids=["whole", "partial"])
@@ -319,6 +345,7 @@ def test_s171_48_a_key_origin_heads_config_doesnt_declare_is_refused(tmp_path: P
     assert "nonesuch" in done.json["refusals"][0]["message"]
 
 
+# proves: S-107-9, S-108-11
 @every
 def test_s107_9_a_repo_whose_owner_lets_no_agent_write_is_refused_before_any_call(tmp_path: Path, relay: Relay) -> None:
     world = world_of(tmp_path, relay, config=CONFIG.replace('identity = "host"', 'identity = "none"'))

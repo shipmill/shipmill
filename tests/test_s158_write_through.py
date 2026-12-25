@@ -660,9 +660,6 @@ def test_s158_33_an_operate_hold_issue_shows_on_the_next_read(tmp_path: Path) ->
 @pytest.mark.parametrize(
     ("operation", "shows"),
     [
-        ("decision veto", "relay"),
-        ("project hold", "held"),
-        ("opportunity accept", "planned"),
         ("link", "blocked"),
     ],
 )

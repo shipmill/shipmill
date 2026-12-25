@@ -145,7 +145,7 @@ class Replay:
             if item is not None and method == "GET":
                 return 0, _jq(item["issue"], jq), ""
             if item is not None and method == "PATCH":
-                after = {**item["issue"], **fields, "closed_at": NOW}
+                after = {**item["issue"], **fields, "closed_at": NOW, "closed_by": {"login": self.state["viewer"]}}
                 return self._write(method, route, fields, lambda: item["issue"].update(after), _jq(after, jq))
         elif route == f"repos/{self.state['repo']}/issues" and method == "POST":
             number = max(map(int, self.state["items"]), default=0) + 1

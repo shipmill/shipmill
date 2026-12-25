@@ -11,7 +11,10 @@ from shipmill.ops.moves import MoveHub
 from shipmill.ops.relay import Relay
 
 NAME = "goal-plan answer"
-HELP = "accept, decline, hold or send back a goal's plan, in the maintainer's name"
+HELP = (
+    "answer a goal's plan in the maintainer's name: accept, decline, hold or send back; not a release's plan (`plan`)"
+    " nor the plan rows (`product plans`)"
+)
 
 
 def run(argv: Sequence[str], at: At[MoveHub] = desk) -> ops.Effect[ops.Recorded]:
