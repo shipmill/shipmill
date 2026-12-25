@@ -1,5 +1,5 @@
-"""`shipmill decide levels` (specs 030, 057, 083): the level of each decision zone, from the working tree's
-config or from the one committed at `--ref`"""
+"""`shipmill decide levels` (specs 030, 057, 083): the level of each decision zone, from the config
+committed at origin/HEAD or at `--ref`, never the working tree's"""
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -59,7 +59,7 @@ def read(settings: policy.Settings) -> DecideLevels:
 
 def run(argv: Sequence[str]) -> DecideLevels:
     parser = arguments(NAME, f"Print {HELP}.")
-    parser.add_argument("--ref", help="read the config committed at this ref, such as origin/HEAD, not the checkout's")
+    parser.add_argument("--ref", default="origin/HEAD", help="the ref whose config is read (default: origin/HEAD)")
     args = parser.parse_args(argv)
     root: Path = args.repo
-    return read(checkout.required(root) if args.ref is None else checkout.settings_at(root, args.ref))
+    return read(checkout.settings_at(root, args.ref))

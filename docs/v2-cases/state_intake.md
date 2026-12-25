@@ -20,7 +20,7 @@ now, so a title can't start a line of its own
 | `tests/test_answer.py::test_s107_4_a_plans_answers_read_as_intake_reads_them` | `tests/test_answer.py::test_s107_4_a_plans_answers_read_as_intake_reads_them` |
 | `tests/test_cli_docs.py::test_the_cli_output_names_shipmill_through_cli_command` | `tests/test_cli_docs.py::test_the_cli_output_names_shipmill_through_cli_command` |
 | `tests/test_decide_cli.py::test_s030_5_levels_json_names_every_zone_with_its_level_floor_and_source` | `tests/test_decide_cli.py::test_s030_5_levels_json_names_every_zone_with_its_level_floor_and_source` |
-| `tests/test_decide_cli.py::test_s030_5_levels_read_the_working_tree_or_the_ref` | `tests/test_decide_cli.py::test_s030_5_levels_read_the_working_tree_or_the_ref` |
+| `tests/test_decide_cli.py::test_s030_5_levels_read_the_working_tree_or_the_ref` | `tests/test_decide_cli.py::test_s030_5_levels_read_origin_head_or_the_ref` |
 | `tests/test_decide_cli.py::test_s030_5_the_deploy_row_shows_its_most_held_back_environment` | `tests/test_decide_cli.py::test_s030_5_the_deploy_row_shows_its_most_held_back_environment` |
 | `tests/test_decide_cli.py::test_s030_5_levels_text_form` | `tests/test_decide_cli.py::test_s030_5_levels_text_form` |
 | `tests/test_decide_cli.py::test_s083_1_levels_json_gives_each_zone_its_earned_bound_or_null` | `tests/test_decide_cli.py::test_s083_1_levels_json_gives_each_zone_its_earned_bound_or_null` |

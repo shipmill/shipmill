@@ -7,7 +7,7 @@ Spec 169's slice 23 (S-169-34). The old tests keep their files and names, and ru
 | Old test | Held by |
 |---|---|
 | `tests/test_decide_cli.py::test_s030_5_levels_json_names_every_zone_with_its_level_floor_and_source` | `tests/test_decide_cli.py::test_s030_5_levels_json_names_every_zone_with_its_level_floor_and_source` |
-| `tests/test_decide_cli.py::test_s030_5_levels_read_the_working_tree_or_the_ref` | `tests/test_decide_cli.py::test_s030_5_levels_read_the_working_tree_or_the_ref` |
+| `tests/test_decide_cli.py::test_s030_5_levels_read_the_working_tree_or_the_ref` | `tests/test_decide_cli.py::test_s030_5_levels_read_origin_head_or_the_ref` (changed: the config at `origin/HEAD` by default, #3546) |
 | `tests/test_decide_cli.py::test_s030_5_the_deploy_row_shows_its_most_held_back_environment` | `tests/test_decide_cli.py::test_s030_5_the_deploy_row_shows_its_most_held_back_environment` |
 | `tests/test_decide_cli.py::test_s030_5_levels_text_form` | `tests/test_decide_cli.py::test_s030_5_levels_text_form` |
 | `tests/test_decide_cli.py::test_s083_1_levels_json_gives_each_zone_its_earned_bound_or_null` | `tests/test_decide_cli.py::test_s083_1_levels_json_gives_each_zone_its_earned_bound_or_null` |
