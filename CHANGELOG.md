@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.415.1] - 2026-12-25
+
+### Fixed
+
+- A re-run of a release run whose CI was cancelled no longer fails `land / land` on the work branch an earlier attempt's cleanup deleted: `shipmill land` exits 0 with nothing to land, saying the next release run plans the release again, and land.yml skips its proposal, upgrade, and milestone jobs. A failed `prepare / ...` or `land / ...` job in a run of `.github/workflows/release.yml` is a release failure, whatever event started the run, so `script base-red` and the merge gate don't read the default branch as red on it; a failed `ci` job of that run still reads red (#3600)
+
 ## [0.415.0] - 2026-12-25
 
 ### Fixed
@@ -6098,7 +6104,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.415.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.415.1...HEAD
+[0.415.1]: https://github.com/shipmill/shipmill/compare/v0.415.0...v0.415.1
 [0.415.0]: https://github.com/shipmill/shipmill/compare/v0.414.0...v0.415.0
 [0.414.0]: https://github.com/shipmill/shipmill/compare/v0.413.0...v0.414.0
 [0.413.0]: https://github.com/shipmill/shipmill/compare/v0.412.0...v0.413.0
