@@ -17,6 +17,7 @@ EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 NOWHERE = "0" * 40
 """The `afterOid` that deletes a ref"""
 MESSAGES_PER_QUERY = 100
+ITEMS_PER_QUERY = 100
 MOVE = "mutation($input: UpdateRefsInput!) { updateRefs(input: $input) { clientMutationId } }"
 
 
@@ -57,6 +58,17 @@ class ClaimRefs:
             found = self._repository(self._reads, asked)
             messages |= {sha: said for i, sha in enumerate(chunk) if (said := _message(found.get(f"c{i}"), sha))}
         return messages
+
+    def closed(self, numbers: Sequence[int]) -> frozenset[int]:
+        """Which of the issues and pull requests are closed"""
+        states: dict[str, Any] = {}
+        for at in range(0, len(numbers), ITEMS_PER_QUERY):
+            asked = " ".join(
+                f"i{n}: issueOrPullRequest(number: {n}) {{ ... on Issue {{ state }} ... on PullRequest {{ state }} }}"
+                for n in numbers[at : at + ITEMS_PER_QUERY]
+            )
+            states |= self._repository(self._reads, asked)
+        return frozenset(n for n in numbers if _state(states.get(f"i{n}"), n) != "OPEN")
 
     def create_commit(self, message: str, parents: Sequence[str]) -> str:
         route = f"repos/{self._repo}/git/commits"
@@ -144,6 +156,13 @@ def _tip(entry: Mapping[str, Any], prefix: str) -> RefTip:
     if not isinstance(ref, str) or not ref.startswith(prefix):
         raise ShipmillError(f"gh api git/matching-refs listed {str(entry)[:300]}, not a ref under {prefix}")
     return RefTip(ref, _sha((entry.get("object") or {}).get("sha"), f"gh api git/matching-refs for {ref}"))
+
+
+def _state(found: object, number: int) -> str:
+    state = found.get("state") if isinstance(found, dict) else None
+    if state not in ("OPEN", "CLOSED", "MERGED"):
+        raise ShipmillError(f"gh api graphql gave {str(found)[:300]} for #{number}, not whether it is open")
+    return str(state)
 
 
 def _message(found: object, sha: str) -> str | None:

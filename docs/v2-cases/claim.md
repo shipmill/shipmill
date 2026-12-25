@@ -84,7 +84,9 @@ A gate's tick claims, renews and releases by the same operation, so its cases ar
 |---|---|
 | #2201, a tick read its claims with a write token | `tests/test_claim.py::test_2201_a_tick_reads_its_claims_as_its_reads_and_writes_them_as_shipmill_claim`, `tests/test_claim.py::test_2201_a_tick_that_writes_no_claim_asks_for_no_write_token` |
 | #2495, the lapsed claims of closed items stayed for good | `tests/test_claim.py::test_s102_18_lapsed_claims_of_closed_items_are_deleted_at_their_tips_in_one_call` |
+| #2860, a claim on a closed item listed as taken | `tests/test_claim.py::test_s102_13_list_leaves_out_the_claims_of_closed_items_by_one_read`, `tests/test_claim.py::test_s102_13_a_failed_read_of_the_items_lists_every_claim_and_says_so` |
 | #2942, a limit's end left claims `gate.json` didn't name | `tests/test_gate_limit_end_claims.py::test_s157_2_the_ending_tick_releases_every_claim_of_the_sessions_holder_and_leaves_another_holders` |
 | #3209, a renewal with `--build` held by its own claim | `tests/test_s161_live_at_write.py::test_s161_38_the_holders_own_claim_holds_nothing_and_anothers_holds_it` |
 | #3217, a build claimed by hand without the live read | `tests/test_s161_skills_live_at_write.py::test_s161_42_resolve_claims_a_build_live_outside_the_gate_and_plainly_when_handed_one` |
+| a renewal for the default hour cut a longer lease short | `tests/test_claim.py::test_s102_11_a_renewal_ends_a_longer_lease_sooner_only_when_minutes_ask_it` |
 | a holder's renewal that lost to its own other one read as held | `tests/test_claim.py::test_s102_11_a_renewal_the_same_holder_beat_reads_as_its_own_claim` |
