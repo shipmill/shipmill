@@ -92,7 +92,7 @@ def node(
 
 
 def blocked(*nodes: dict[str, Any]) -> dict[str, Any]:
-    return {"blockedBy": {"nodes": list(nodes)}}
+    return {"blockedBy": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": list(nodes)}}
 
 
 def blocker_node(number: int, state: str = "OPEN", closed: str | None = None, repo: str = REPO) -> dict[str, Any]:

@@ -27,7 +27,7 @@ def node(number: int, *labels: str, relations: tuple[dict[str, Any], ...] = ()) 
         "title": f"item {number}",
         "updatedAt": "2026-10-27T10:00:00Z",
         "labels": {"nodes": [{"name": n} for n in labels]},
-        "blockedBy": {"nodes": list(relations)},
+        "blockedBy": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": list(relations)},
         "headRefOid": "a" * 40,  # S-158-27: read for a pull request, ignored for an issue
         "headRefName": f"branch-{number}",  # S-161-4: likewise
         "isCrossRepository": False,
