@@ -120,6 +120,37 @@ def origin(root: Path) -> str | None:
     return None if found is None else found[1]
 
 
+class TagDiffs:
+    """#3167: the files changed between two tags as the checkout at root has them, every one of them, where
+    GitHub's compare lists at most 300; a renamed file under both names. None when the checkout can't say:
+    its origin isn't the repo asked for, or it lacks one of the tags or their files. A tag is the one the
+    last fetch brought: one moved on GitHub since reads as it was. Each pair of tags is read once"""
+
+    def __init__(self, root: Path) -> None:
+        self._root = root
+        self._found: dict[tuple[str, str, str], tuple[str, ...] | None] = {}
+
+    def __call__(self, repo: str, base: str, head: str) -> tuple[str, ...] | None:
+        key = (repo.casefold(), base, head)
+        if key not in self._found:
+            self._found[key] = self._read(*key)
+        return self._found[key]
+
+    def _read(self, repo: str, base: str, head: str) -> tuple[str, ...] | None:
+        own = origin(self._root)
+        if own is None or own.casefold() != repo:
+            return None
+        tags = [f"refs/tags/{name}" for name in (base, head)]
+        if any(git(self._root, "rev-parse", "--verify", "--quiet", f"{t}^{{commit}}").returncode for t in tags):
+            return None
+        # diff-tree, not diff: a user's diff.* settings (relative, renames) change nothing it lists
+        listing = ("diff-tree", "-r", "-z", "--name-only", "--no-renames", "--ignore-submodules=none")
+        listed = git(self._root, *listing, *tags, "--")
+        if listed.returncode != 0:  # a partial clone may hold a tag and not its files, and origin be out of reach
+            return None
+        return tuple(name.decode(errors="replace") for name in listed.stdout.split(b"\0") if name)
+
+
 def given_settings(path: Path) -> policy.Settings:
     """The settings of the config file a caller read in the checkout's place, such as the copy a gate's
     tick read at its landing branch (#2502); refused when there is no such file"""

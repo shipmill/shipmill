@@ -332,3 +332,18 @@ def test_s169_15_a_refused_read_is_a_rules_refusal() -> None:
         rules_over(github.live()).stable(REPO)
     with pytest.raises(item_rules.RulesFailed, match=r"compare/a\.\.\.b\S* exited 1: gh: down"):
         rules_over(github.live()).revisits(REPO).changed("a", "b")
+
+
+def test_3167_the_checkouts_answer_comes_first_and_is_never_kept(cache: Cache) -> None:
+    """D-196: the files a checkout lists reach the rules with no read of GitHub and no kept answer; the
+    compare is asked, and kept, once the checkout can't say"""
+    github = GitHub()
+    held: list[tuple[str, ...] | None] = [("src/one.py",), ("src/two.py",), None]
+    said = iter(held)
+    for files in (["src/one.py"], ["src/two.py"], ["src/b.py", "src/a.py"]):
+        kept = KeptRepoReads(cache, github.live())
+        revisits = item_rules.RepoRevisits(
+            REPO, kept, lambda name: name.startswith("v"), True, AS_IS, lambda repo, base, head: next(said)
+        )
+        assert revisits.changed("v1.2.0", "v1.3.0") == revisits.changed("v1.2.0", "v1.3.0") == files
+    assert len(github.asked) == 1
