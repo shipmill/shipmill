@@ -321,7 +321,7 @@ def window_due(window: str | None) -> str | None:
 def parked_at(issue: dict[str, Any], state: str, marker: str, days: int, bot_login: str | None) -> str | None:
     """Spec 092: when a TRIAGED reading turns PARKED_DUE by the clock alone (parked_due), its
     updatedAt plus --parked-days; None for any reading that never does"""
-    if state != "TRIAGED" or days == 0 or proposal(issue) or handed_to_intake(issue, marker, bot_login):
+    if state != "TRIAGED" or days == 0 or proposal(issue) or handed_to_intake(issue, bot_login):
         return None
     moment = timestamp(issue["updatedAt"]) + dt.timedelta(days=days)
     return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")

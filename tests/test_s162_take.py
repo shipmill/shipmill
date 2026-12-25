@@ -370,7 +370,7 @@ def test_s162_13_needs_and_clears_read_off_the_take_on_items_shows_graphs(cache:
     base = {"kind": "blocker", "on": f"{REPO_W}#40", "state": "open", "until": None, "vetoed": None, "pr": None}
     record = {"unheld": "NEEDS_PR", "holds": [base]}
     graphs = [
-        answer(cache, ISSUE, WIP, start_of=lambda facts, known, now: record if facts.number == ISSUE else None),
+        answer(cache, ISSUE, WIP, start_of=lambda derivation: lambda facts: record if facts.number == ISSUE else None),
         answer(cache, ISSUE, WIP, start_of=candidate, limits=item_answer.Limits(wip=1, questions=1)),
         answer(cache, PULL, WIP),
         answer(cache, 40, WIP),

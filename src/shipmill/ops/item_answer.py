@@ -37,7 +37,7 @@ from shipmill.domain.items.item_marks import goal_of
 from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.listing import Listing
 from shipmill.domain.items.source import AS_IS, ItemSource, Known, Unread
-from shipmill.domain.items.state import Rules
+from shipmill.domain.items.state import Derivation, Rules, Triaged
 from shipmill.domain.items.verdict import QUEUED, BaseHead, StoredVerdict, VerdictKey, VerdictStore
 from shipmill.domain.items.walk import GateRecord, Reading, Walk, chain, derive
 from shipmill.domain.items.window import queued
@@ -418,8 +418,15 @@ def root_verdict(
 
 # -- spec 161: `items show N`'s one typed answer (section 1) ----------------------------------------
 
-type StartOf = Callable[[ItemFacts, Mapping[ItemRef, ItemFacts], dt.datetime], Mapping[str, object] | None]
+type StartOf = Callable[[Derivation], Callable[[ItemFacts], Mapping[str, object] | None]]
+"""Each open issue's start record over one derivation, by its facts: the caller keeps the
+derivation and what this gives for it while it reads its records (#3430)"""
 type Listed = Callable[[str], Listing]
+
+
+def no_start(derivation: Derivation) -> Callable[[ItemFacts], Mapping[str, object] | None]:
+    """The start records of rules that give none: no issue is a candidate"""
+    return lambda facts: None
 
 
 class ListedOnce:
@@ -725,8 +732,10 @@ def built(
     facts = {r: k.facts for r, k in known.items()}
     repo = root.repo
     readings: tuple[Reading, ...] = ()
+    triaged: Mapping[ItemRef, Triaged] = {}
     if any(f.open for f in facts.values()):
-        readings, _ = derive(tuple(facts.values()), ctx.gate, ctx.now, ctx.rules)
+        readings, triaged = derive(tuple(facts.values()), ctx.gate, ctx.now, ctx.rules)
+    start_of = ctx.start_of(Derivation(facts, ctx.now, triaged))  # #3430: kept here while its records are read
     by_ref = {r.item.facts.ref: r for r in readings}
     home = [r for r in linked(readings) if r.item.facts.ref.repo.casefold() == repo.casefold()]
     chained = chain(home, repo)
@@ -744,7 +753,7 @@ def built(
             continue
         missing = unread_relations(row, facts, unread)
         try:
-            record = ctx.start_of(row, facts, ctx.now)
+            record = start_of(row)
         except ShipmillError:
             if not missing:
                 raise
@@ -1090,9 +1099,7 @@ def goal_graph(
     more, missed = with_parents(source, known, unread, open_age, later)
     known.update(more)
     unread.update(missed)
-    ctx = Context(
-        gate_state, rules, now, start_of or (lambda facts, known, now: None), listing, limits, bot_login, source
-    )
+    ctx = Context(gate_state, rules, now, start_of or no_start, listing, limits, bot_login, source)
 
     def state_of(plans: Mapping[ItemRef, Node], projects: Mapping[ItemRef, Node]) -> tuple[str, Holder | None, str]:
         found = goal_state(goal, plans, projects, tagged=is_tagged, reviewed=is_reviewed)

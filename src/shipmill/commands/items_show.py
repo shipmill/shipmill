@@ -35,10 +35,11 @@ from shipmill.domain.items.graph_filter import (
     view_waited_by,
     view_waits,
 )
+from shipmill.domain.items.item import ItemFacts
 from shipmill.domain.items.item_rules import RuleReads, TriageRules
 from shipmill.domain.items.repo_reads import Answer
 from shipmill.domain.items.source import AS_IS
-from shipmill.domain.items.state import Rules
+from shipmill.domain.items.state import Derivation, Rules
 from shipmill.domain.items.verdict import BaseHead
 from shipmill.domain.reference import ItemRef
 from shipmill.forge import gh_call, goal_reads
@@ -62,6 +63,7 @@ from shipmill.ops.item_answer import (
     direction_of,
     goal_graph,
     held_of,
+    no_start,
 )
 from shipmill.policy.agents import CACHE_DAYS, RolesConfig
 from shipmill.policy.autonomy import Autonomy
@@ -220,9 +222,19 @@ def no_permission(repo: str) -> author_rules.Permission:
 
 
 def start_of(rules: Rules) -> StartOf:
-    """Spec 161 section 1: the start record of an open issue by the rules the graph derives with;
-    rules of another kind give none, so no issue is a candidate"""
-    return rules.start if isinstance(rules, TriageRules) else lambda facts, known, now: None
+    """Spec 161 section 1: the start record of an open issue by the rules the graph derives with,
+    over one derivation whose repo contexts it reads once, kept as long as the graph's build
+    keeps what this gives it (#3192, #3430); rules of another kind give none, so no issue is a
+    candidate"""
+    if not isinstance(rules, TriageRules):
+        return no_start
+    triage = rules
+
+    def starts(derivation: Derivation) -> Callable[[ItemFacts], Mapping[str, object] | None]:
+        reader = triage.reader(derivation.known, derivation.now)
+        return lambda facts: triage.start(facts, derivation, reader)
+
+    return starts
 
 
 @dataclass(frozen=True, slots=True)

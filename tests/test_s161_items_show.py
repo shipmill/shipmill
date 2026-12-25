@@ -8,7 +8,7 @@ import dataclasses
 import datetime as dt
 import json
 import subprocess
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -45,12 +45,17 @@ NO_LIMITS = item_answer.Limits()
 NO_TICK = GateRecord()
 
 
-def candidate(facts: ItemFacts, known: Mapping[ItemRef, ItemFacts], now: dt.datetime) -> Mapping[str, object] | None:
-    return CANDIDATE if facts.number == ISSUE else None
+def candidate(derivation: model.Derivation) -> Callable[[ItemFacts], Mapping[str, object] | None]:
+    return lambda facts: CANDIDATE if facts.number == ISSUE else None
 
 
-def never(facts: ItemFacts, known: Mapping[ItemRef, ItemFacts], now: dt.datetime) -> None:
-    return None
+def never(derivation: model.Derivation) -> Callable[[ItemFacts], None]:
+    return lambda facts: None
+
+
+def only(number: int, record: Mapping[str, object]) -> item_answer.StartOf:
+    """The start records that give ``record`` for issue ``number`` alone"""
+    return lambda derivation: lambda facts: record if facts.number == number else None
 
 
 def answer(
@@ -569,7 +574,7 @@ def test_s162_10_a_stack_base_reads_as_stacked_from_the_list_reads_branch(cache:
     lone.put(dataclasses.replace(pull(PULL), labels=model.Labels.of(["needs-decision"])))
     base = {"kind": "blocker", "on": f"{REPO}#{BLOCKER}", "state": "open", "until": None, "vetoed": None}
     record = {"unheld": "NEEDS_PR", "holds": [{**base, "pr": f"#{PULL}"}]}
-    found = answer(cache, ISSUE, WIP, start_of=lambda facts, known, now: record if facts.number == ISSUE else None)
+    found = answer(cache, ISSUE, WIP, start_of=only(ISSUE, record))
     assert set(held(found)) == {"stack"}
     take = root(found).take
     assert take is not None and take.because[0].on == ref(PULL)
@@ -599,7 +604,7 @@ def test_s161_4_triage_rules_start_gives_the_triage_reads_start_record(tmp_path:
     known = {f.ref: f for f in found_held}
     rule = rules(group)
     for number, row in rows.items():
-        found = rule.start(known[ItemRef("o/r", number)], known, now)
+        found = rule.start(known[ItemRef("o/r", number)], model.Derivation(known, now, {}))
         assert found == row.get("start"), (number, row.get("start"), found)
 
 
@@ -611,7 +616,8 @@ def test_s161_4_the_triage_groups_compare_start_records_with_holds() -> None:
         found_held = held_facts(group, now, None)
         known = {f.ref: f for f in found_held}
         rule = rules(group)
-        records += [rule.start(known[ItemRef("o/r", int(n["number"]))], known, now) for n in group.nodes]
+        derived = model.Derivation(known, now, {})
+        records += [rule.start(known[ItemRef("o/r", int(n["number"]))], derived) for n in group.nodes]
     found = [r for r in records if r is not None]
     assert found and any(r["holds"] for r in found)
 
@@ -652,7 +658,7 @@ def test_s162_10_a_held_clauses_item_is_a_blocking_edge_from_the_root(cache: Cac
     base = {"kind": "blocker", "on": f"{REPO}#40", "state": "open", "until": None, "vetoed": None, "pr": None}
     closed = {**base, "on": f"{REPO}#41", "state": "closed"}
     record = {"unheld": "NEEDS_PR", "holds": [base, closed]}
-    found = answer(cache, ISSUE, WIP, start_of=lambda facts, known, now: record if facts.number == ISSUE else None)
+    found = answer(cache, ISSUE, WIP, start_of=only(ISSUE, record))
     kept = kept_open(found)
     assert set(kept) == {ref(40), ref(77)}
     assert (kept[ref(40)].state, kept[ref(40)].holder) == ("TRIAGED", "agent")
@@ -668,7 +674,7 @@ def test_3065_a_held_item_that_cant_be_read_is_a_node_named_unread(cache: Cache,
         cache,
         ISSUE,
         WIP,
-        start_of=lambda facts, known, now: {"unheld": "NEEDS_PR", "holds": [base]} if facts.number == ISSUE else None,
+        start_of=only(ISSUE, {"unheld": "NEEDS_PR", "holds": [base]}),
     )
     assert kept_open(found)[ref(40)].unread == f"{REPO}#40 can't be read: HTTP 502"
 
@@ -688,7 +694,7 @@ def test_3065_items_show_refuses_a_hold_the_start_predicate_refuses(
     refuse the same records: a malformed hold is a ReleaseError (exit 2), never a KeyError"""
     lone.put(issue(40))
     with pytest.raises(ReleaseError, match="a hold"):
-        answer(cache, ISSUE, WIP, start_of=lambda facts, known, now: {"unheld": "NEEDS_PR", "holds": [hold]})
+        answer(cache, ISSUE, WIP, start_of=lambda derivation: lambda facts: {"unheld": "NEEDS_PR", "holds": [hold]})
 
 
 # -- S-161-31, amended by spec 162: an issue's open sub-issues are its members
@@ -944,9 +950,9 @@ def test_3176_a_parents_open_sub_issue_is_never_its_stack_base(
     assert [(h["on"], h["pr"]) for h in rows[DEPENDENT]["start"]["holds"]] == [(f"o/r#{BUSY}", f"#{CLOSER}")]
     now = dt.datetime.now(dt.UTC)
     known = {f.ref: f for f in held_facts(group, now, None)}
-    rule = rules(group)
+    rule, derived = rules(group), model.Derivation(known, now, {})
     for number in (PARENT, DEPENDENT):
-        assert rule.start(known[ItemRef("o/r", number)], known, now) == rows[number]["start"], number
+        assert rule.start(known[ItemRef("o/r", number)], derived) == rows[number]["start"], number
 
     # the gate's walk: no stack base for the parent, so stacks() hands no `UNBLOCKED stack on #P`
     record = on_forge(rows[PARENT]["start"])
@@ -965,7 +971,7 @@ def test_3176_a_parents_open_sub_issue_is_never_its_stack_base(
         forge.put(issue(IDLE, parent=ref(PARENT)))
     forge.put(pull(CLOSER))
     shown = Rules({BUSY: Triaged("IN_PROGRESS", f"#{CLOSER}:open", Holder.NOBODY)})
-    found = answer(cache, PARENT, shown, start_of=lambda facts, known, now: record if facts.number == PARENT else None)
+    found = answer(cache, PARENT, shown, start_of=only(PARENT, record))
     take = root(found).take
     assert take is not None
     assert [(b.clause, b.on, b.clears) for b in take.because] == [(h.clause, h.on, h.clears) for h in gate_held]

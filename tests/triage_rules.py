@@ -31,9 +31,12 @@ def stable_tag(name: str) -> bool:
     return STABLE.match(name) is not None
 
 
-def classify_open(*args: Any, now: dt.datetime | None = None, **given: Any) -> tuple[str, str]:
-    """`item_rules.classify_open`, at the clock's time when ``now`` names none"""
-    return item_rules.classify_open(*args, now=now or dt.datetime.now(dt.UTC), **given)
+def classify_open(
+    issue: dict[str, Any] | None, marker: str, *args: Any, now: dt.datetime | None = None, **given: Any
+) -> tuple[str, str]:
+    """`item_rules.classify_open`, at the clock's time when ``now`` names none, with the `marker` the tests
+    pass and the rule no longer takes (#3430)"""
+    return item_rules.classify_open(issue, *args, now=now or dt.datetime.now(dt.UTC), **given)
 
 
 def fetch(repo: str, closed: int, *, run: Runner, **given: Any) -> dict[str, Any]:

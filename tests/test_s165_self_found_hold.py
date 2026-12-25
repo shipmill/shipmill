@@ -105,7 +105,7 @@ def read(
     """The first node's state and note as derive reads it over the facts of every node"""
     known = facts_of(*nodes)
     first = next(iter(known.values()))
-    found = rules(since, reads).issue(first, known, NOW)
+    found = rules(since, reads).triaged(known, NOW)[first.ref]
     return found.state, found.note or ""
 
 
@@ -290,7 +290,7 @@ def test_s165_5_the_cache_keeps_the_logins_and_reads_the_same_state(tmp_path: Pa
 def start_of(*nodes: dict[str, Any]) -> dict[str, Any] | None:
     known = facts_of(*nodes)
     first = next(iter(known.values()))
-    return rules().start(first, known, NOW)
+    return rules().start(first, model.Derivation(known, NOW, {}))
 
 
 def test_s165_6_a_self_found_candidate_carries_a_found_hold_and_start_holds_returns_found_last() -> None:

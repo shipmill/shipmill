@@ -204,7 +204,7 @@ def test_a_persons_item_and_its_decisions_read_from_the_facts_as_from_the_text(t
     kept = round_trip(tmp_path / "shipmill", facts)
     assert kept == facts
     for bot in BOTS:
-        person, decisions = item_rules.person_text(node, REPO, bot), item_rules.decisions_text(node, "Triage:", bot)
+        person, decisions = item_rules.person_text(node, REPO, bot), item_rules.decisions_text(node, bot)
         for read in (facts, kept):
             assert item_text.person_facts(read, bot, item_rules.parent_read(node)) == person, bot
             assert item_rules.decisions_facts(read, bot) == decisions, bot

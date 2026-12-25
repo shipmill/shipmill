@@ -257,7 +257,7 @@ def test_s171_46_a_relay_left_with_the_label_off_is_taken_up_or_asked_again(
     if owed is not None:
         owed = (owed[0] + first, *owed[1:])
     facts = item_rules.decisions_facts(item_facts.issue_facts(node, REPO, BOT), BOT, MAINTAINERS)
-    text = item_rules.decisions_text(node, "Triage:", BOT, MAINTAINERS)
+    text = item_rules.decisions_text(node, BOT, MAINTAINERS)
     assert (facts.relay, text.relay) == (owed, owed)
     pending = watch_questions.relay_pending(item_rules.comment_tuples(node, BOT), BOT, MAINTAINERS)
     why = None if owed is None else owed[2]

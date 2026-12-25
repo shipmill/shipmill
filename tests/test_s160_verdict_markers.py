@@ -80,7 +80,7 @@ def test_s160_7_the_legacy_wording_counts_for_nothing() -> None:
     assert verdict_marks.read(legacy, REPO) is None
     assert threads.kind(legacy) is None
     assert triage_text.triage_verdict(issue(legacy), "Triage:") is None
-    assert not item_rules.goal_plan(issue(marked("Triage: **plan**. Serves: G-1.")), "Triage:", None)
+    assert not item_rules.goal_plan(issue(marked("Triage: **plan**. Serves: G-1.")), None)
 
 
 def test_a_person_typed_verdict_pair_counts_for_nothing() -> None:
@@ -104,7 +104,7 @@ def test_the_triage_read_takes_the_newest_verdicts_word_from_its_pair() -> None:
     assert triage_text.kept_open_until(kept, "Triage:", None) == "a team asks"
     legacy = issue(marked("Triage: **opportunity**.\n\nKept open until: a team asks"), labels=("opportunity",))
     assert triage_text.kept_open_until(legacy, "Triage:", None) is None
-    assert item_rules.handed_to_intake(issue(verdicts.verdict("opportunity")), "Triage:", None)
+    assert item_rules.handed_to_intake(issue(verdicts.verdict("opportunity")), None)
 
 
 # -- shipmill marker render ----------------------------------------------------------------------
