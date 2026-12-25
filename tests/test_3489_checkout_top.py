@@ -10,7 +10,6 @@ import pytest
 from shipmill.commands import (
     autonomy,
     decide_levels,
-    evals_check,
     items_show,
     product_ids,
     product_plans,
@@ -38,7 +37,6 @@ CONFIG = POLICY + AGENTS + 'fanout_usage = 50\n\n[agents.roles]\nmaintainer = ["
 READERS: Sequence[tuple[Any, Sequence[str]]] = (
     (autonomy, ()),
     (decide_levels, ()),
-    (evals_check, ()),
     (items_show, ("7",)),
     (product_ids, ()),
     (product_plans, ("acme/widgets",)),
@@ -74,7 +72,6 @@ def test_3489_a_subfolder_reads_what_the_top_does(configured: Repo, path: str) -
     given: Sequence[tuple[Any, dict[str, Any]]] = (
         (autonomy, {"issues": lambda _root: configured.github}),
         (decide_levels, {}),
-        (evals_check, {}),
         (product_ids, {}),
         (product_show, {}),
         (roles, {"login": lambda: "hostuser", "environ": {}}),

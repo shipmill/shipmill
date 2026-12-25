@@ -203,7 +203,7 @@ and the path or function behind it. A shard that keeps no test passes, exit 0, w
 `no test of this shard is affected` (pytest would exit 5).
 
 **What stays whole.** ruff, `ruff format --check`, mypy, `specs check`, `specs coverage`,
-`product check`, `review check`, `evals check` and actionlint run on the whole tree in every
+`product check`, `review check` and actionlint run on the whole tree in every
 run, as today: they take seconds.
 
 ### 3. What proves a pull request

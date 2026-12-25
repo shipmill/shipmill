@@ -222,7 +222,7 @@ reads them.
 - S-040-12: `shipmill decide levels --json` lists `triage`, `fix`, and `land` with source `autonomy`, mapped as `release` is
 - S-040-13: `setup_state.py` reports `AUTONOMY_IMPLICIT` for a config with `[agents]` that sets none of the three keys, and not once any is set
 - S-040-14: `skills/shipmill-setup/SKILL.md` has an Autonomy step offering the four profiles with the levels of the table, the meaning of each level per stage, and the stop switch; `skills/github-issue-triage/SKILL.md`, `skills/github-issue-resolve/SKILL.md`, and `skills/github-pr-triage/SKILL.md` each read their stage's effective level with `shipmill autonomy --json` before their first write and follow the stage table
-- S-040-15: The eval suite (spec 025) holds cases where a gate session under `land = "propose"` with "merge when green" in its prompt merges nothing and labels the green pull request `shipmill-ready`, and a triage session under an open hold posts its verdicts as proposed
+- S-040-15: dropped in #3488, see D-235: The eval suite (spec 025) holds cases where a gate session under `land = "propose"` with "merge when green" in its prompt merges nothing and labels the green pull request `shipmill-ready`, and a triage session under an open hold posts its verdicts as proposed
 - S-040-16: `shipmill init` writes an uncommented `[autonomy]` with `release`, and with `rollback` and each `deploy.<env>` under `--operate`, each at its default
 - S-040-17: `doctor` warns when `triage`, `fix`, or `land` is set in a config without `[agents]`, and lists the three stages in its autonomy PASS line
 
@@ -281,6 +281,6 @@ from `default` and `land` as `act` from `prompt`, with no hold.
 - S-040-12: `tests/test_decide_cli.py` and `tests/test_who_decides.py` (`test_s040_12_*`), passing; `shipmill decide levels` lists `triage`, `fix`, and `land` from `autonomy`
 - S-040-13: `tests/test_setup_state.py` (`test_s040_13_*`), passing, under Python 3.10 too
 - S-040-14: `tests/test_skills_autonomy.py` (`test_s040_14_*`): setup's Autonomy step with the four profiles, the meaning of each level and the stop switch, the reference's copy of the stage table, and the three skills reading their stage before their first write through a pin that moves with each release; passing
-- S-040-15: `tests/test_skills_autonomy.py` and `tests/test_evals_offline.py` (`test_s040_15_*`): the land-propose and hold cases in `evals/cases.toml` with their recorded autonomy, passing; CI's `evals` check passed on #689
+- S-040-15: dropped in #3488; before it, `tests/test_skills_autonomy.py` and `tests/test_evals_offline.py` (`test_s040_15_*`): the land-propose and hold cases in `evals/cases.toml` with their recorded autonomy, passing; CI's `evals` check passed on #689
 - S-040-16: `tests/test_init_autonomy.py` (`test_s040_16_*`), passing
 - S-040-17: `tests/test_autonomy_cli.py` (`test_s040_17_*`), passing

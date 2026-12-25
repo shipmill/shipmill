@@ -32,11 +32,9 @@ from shipmill.domain.gate.pull_change import FileChange, RepoPath, SpecIssue
 from shipmill.domain.gate.renumbering import log_change
 from shipmill.domain.gate.renumbering import renumbered as with_ids
 from shipmill.domain.items.pull_plan import plan_problems
-from shipmill.domain.items.pull_text import spec_refs
 from shipmill.domain.measures import thread_answers
 from shipmill.forge.check_reads import rollup_entries
 from shipmill.forge.gate_base import GAINED
-from shipmill.forge.gate_gh import issues_read
 from shipmill.forge.gate_threads import thread_read
 from shipmill.model import CommentRef, ItemRef
 from shipmill.ops import gate_specs
@@ -2407,48 +2405,6 @@ def test_673_draft_ranks_above_blocked_and_below_needs_decision(tmp_path: Path, 
     assert proc.returncode == 8, proc.stdout + proc.stderr
     held = run_gate(tmp_path, directed, {7: pr(draft=True), 8: pr(files=("src/land.py",))})
     assert held.returncode == 5, held.stdout + held.stderr
-
-
-def test_673_the_eval_cases_record_the_read_the_gate_makes() -> None:
-    """evals/bin/gh answers only a recorded read: a gate asking other fields is a miss in every
-    github-pr-triage case, and a recording without isDraft stops the gate"""
-    evals = Path(__file__).resolve().parents[1] / "evals" / "github-pr-triage"
-    found = 0
-    for path in sorted(evals.glob("*/fixture/gh/*.json")):
-        recording = json.loads(path.read_text(encoding="utf-8"))
-        args = recording["args"]
-        if args[:2] != ["pr", "view"] or "--json" not in args:
-            continue
-        fields = args[args.index("--json") + 1]
-        if not {"statusCheckRollup", "changedFiles"} <= set(fields.split(",")):
-            continue  # another skill step's read, not the gate's
-        found += 1
-        assert fields == gate.FIELDS, path
-        assert set(json.loads(recording["stdout"])) == set(gate.FIELDS.split(",")), path
-    assert found
-
-
-def test_s053_9_the_eval_cases_record_a_spec_prs_reads() -> None:
-    """a case whose gate read lists a spec file records the files API and the issues' GraphQL read
-    too, as the gate asks them, or the case's no-miss grader fails"""
-    evals = Path(__file__).resolve().parents[1] / "evals"
-    found = 0
-    for path in sorted(evals.glob("*/*/fixture/gh/*.json")):
-        args = json.loads(path.read_text(encoding="utf-8"))["args"]
-        if args[:2] != ["pr", "view"] or "--json" not in args or args[args.index("--json") + 1] != gate.FIELDS:
-            continue
-        shown = json.loads(json.loads(path.read_text(encoding="utf-8"))["stdout"])
-        if not any(gate.SPEC_PATH.fullmatch(f["path"]) for f in shown["files"]):
-            continue
-        found += 1
-        recorded = [json.loads(p.read_text(encoding="utf-8")) for p in path.parent.glob("*.json")]
-        files_read = ["api", "--paginate", FILES_API.replace("/7/", f"/{args[2]}/"), "--jq", ".[]"]
-        # a person's `Spec for #N` names nothing (spec 160): such a case reads no issue until its
-        # fixture records the body's reading
-        numbers = sorted({n for _, n in spec_refs(shown["body"])})
-        for read in (files_read, *([["api", *issues_read(numbers, gate.SPEC_STATE)]] if numbers else [])):
-            assert [r for r in recorded if r["args"] == read and r["exit"] == 0], (path.parent, read[:3])
-    assert found
 
 
 def test_a_gh_failure_exits_1_as_before(tmp_path: Path, directed: Path) -> None:

@@ -36,8 +36,8 @@ def _all_versions() -> dict[str, list[str | None]]:
 def test_every_setup_uv_step_pins_one_exact_uv() -> None:
     found = _all_versions()
     steps = [(name, version) for name, versions in found.items() for version in versions]
-    assert len(steps) >= 13, steps  # prepare, land, operate, downstream, publish, ci, evals
-    for name in ("prepare.yml", "land.yml", "operate.yml", "downstream.yml", "publish.yml", "ci.yml", "evals.yml"):
+    assert len(steps) >= 12, steps  # prepare, land, operate, downstream, publish, ci
+    for name in ("prepare.yml", "land.yml", "operate.yml", "downstream.yml", "publish.yml", "ci.yml"):
         assert found[name], name
     unpinned = [name for name, version in steps if version is None]
     assert not unpinned, f"setup-uv steps with no version: {unpinned}"

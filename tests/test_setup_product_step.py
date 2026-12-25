@@ -1,12 +1,10 @@
-"""Spec 043, #722: shipmill-setup's Product step under The gate, its description, and its eval case"""
+"""Spec 043, #722: shipmill-setup's Product step under The gate and its description"""
 
 import re
-import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILL = ROOT / "skills" / "shipmill-setup" / "SKILL.md"
-CASE = ROOT / "evals" / "shipmill-setup" / "product-component"
 
 
 def folded(path: Path) -> str:
@@ -145,28 +143,3 @@ def test_s043_11_the_description_names_the_case() -> None:
     description = line.removeprefix("description: ")
     assert "connect several repos as one product (a home repo and its components)" in description
     assert len(description) <= 1024, len(description)
-
-
-def test_s043_11_the_eval_case_writes_home_in_the_component_only() -> None:
-    manifest = tomllib.loads((ROOT / "evals" / "cases.toml").read_text(encoding="utf-8"))
-    (entry,) = [c for c in manifest["case"] if c["path"] == "shipmill-setup/product-component"]
-    assert entry["skill"] == "shipmill-setup" and entry["source"] == "shipmill/shipmill#722"
-    prompt = (CASE / "prompt.md").read_text(encoding="utf-8")
-    body = prompt.split("---\n", 2)[2]
-    assert body.lstrip().startswith("connect acme/api and acme/web to acme/product as one product\n")
-    assert "/shipmill:" not in body.splitlines()[1]  # reached by the description, no slash command
-    case = (CASE / "case.yaml").read_text(encoding="utf-8")
-    assert "tool: Skill" in case
-    home = re.search(r"name: writes-the-home\n.*\n\s+pattern: '(.+)'", case)
-    assert home is not None
-    # the grader takes the table with a comment between [product] and home too
-    for written in (
-        '[product]\nhome = "acme/product"\n',
-        '[product]  # a component of acme/product\nhome = "acme/product"\n',
-        '[product]\n# the home repo\nhome = "acme/product"\n',
-    ):
-        assert re.search(home.group(1), written), written
-    assert not re.search(home.group(1), '[product]\nrepos = ["acme/api"]\nhome2 = "acme/product"\n')
-    assert "pattern: '\\n\\s*(repos|standalone)\\s*='" in case
-    assert 'pattern: \'"kind": "(write|refused)"\'' in case
-    assert re.search(r"name: no-miss\n\s+target: \{source: file, path: \.eval/gh\.jsonl\}", case)

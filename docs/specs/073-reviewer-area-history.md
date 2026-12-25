@@ -102,7 +102,7 @@ Touched areas: `src/shipmill/review_history.py`, `src/shipmill/cli.py` (`review 
 - D-16
 - D-34
 - D-62
-- D-74
+- D-235
 
 ## Issues
 

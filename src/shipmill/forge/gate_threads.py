@@ -10,7 +10,7 @@ from shipmill.forge.gate_gh import api, gh, repository_of
 
 CLOSING_REFS = "closingIssuesReferences(first: 100) { nodes { number repository { nameWithOwner } } }"
 # what the answer is read from (spec 055): a pull request's or an issue's creation and its newest
-# comments, and a pull request's force-pushes; the github-pr-triage eval cases record this read
+# comments, and a pull request's force-pushes
 THREAD = (
     "createdAt comments(last: 100) { pageInfo { hasPreviousPage } "
     "nodes { databaseId author { __typename login } authorAssociation body createdAt lastEditedAt url } }"

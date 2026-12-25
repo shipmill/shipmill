@@ -109,8 +109,9 @@ section 2 of the page holds for every area as for `domain` now: no shipmill modu
 
 A command's pure logic that no other command family sees goes to a helper package beside the
 commands, `commands/_<owner>/`, where the owner is a command's module name or the first words of
-several: `commands/_history/` for `history`, `commands/_evals/` for `evals check`,
-`evals compare` and `evals explain`. Its modules are named by what they hold.
+several: `commands/_history/` for `history`. Its modules are named by what they hold.
+D-235 removed the `evals` commands and their helper package `commands/_evals/`, which this spec
+placed; the lines below that name them say what was built then.
 
 - **`MOVED` reads no helper.** `commands.modules` reads the folder's own `*.py` files, so a
   subpackage is never a command. S-169-2 says `MOVED` names exactly the commands whose modules are
@@ -250,11 +251,10 @@ recommendation is what the spec states above.
   that breaks one of `domain`'s bans. An owner's import of its helper whole, which
   `beyond_results` refuses for a command module today, passes, and no import of or by a helper is
   among the cycle edges
-- S-170-7: `gate_chart.py`, `state_counts.py`, `eval_suite.py` and `eval_run.py` are absent from
-  `src/shipmill/domain/`; `commands/_history/chart.py`, `commands/_states/counts.py`,
-  `commands/_evals/suite.py` and `commands/_evals/run.py` hold them, what only `views/states.py`
-  reads of the counts is in that view, and `history --chart`, `states` and the three `evals`
-  commands print what they printed
+- S-170-7: `gate_chart.py` and `state_counts.py` are absent from `src/shipmill/domain/`;
+  `commands/_history/chart.py` and `commands/_states/counts.py` hold them, what only
+  `views/states.py` reads of the counts is in that view, and `history --chart` and `states`
+  print what they printed (the eval modules it also named went with the evals, D-235)
 - S-170-8: `domain/measures/weekly.py` and `domain/measures/drift.py` hold the weekly measures and
   the drift series, and `script metrics`, `script trends` and `policy/trends.py` import them there.
   `scripts/pr_gate.py` took only the path rule `covered`, which is `domain/items/allowed_files.py`'s
@@ -299,6 +299,6 @@ recommendation is what the spec states above.
 - S-170-4: every module of section 1's table is in its area under its name and `measures.py` is `domain/measures/weekly.py`; section 2 of `docs/v2-architecture.md` names the base, the five areas and `commands/_<owner>/`; `test_s170_4_*` pass; holds
 - S-170-5: `test_s170_5_*` in `tests/test_v2_imports.py` pass, `MOVED` read off the real folder with its three helper packages; holds
 - S-170-6: `test_s170_6_*` in `tests/test_v2_imports.py` pass, and the real tree breaks no helper rule; holds
-- S-170-7: the four modules are absent from `domain/` and in `commands/_history/chart.py`, `commands/_states/counts.py`, `commands/_evals/suite.py` and `commands/_evals/run.py`; `test_s170_7_*` in `tests/test_s170_command_helpers.py`, `tests/test_history_chart.py` and `tests/test_evals_workflow.py` pass on the moved modules; holds
+- S-170-7: the modules are absent from `domain/` and in `commands/_history/chart.py` and `commands/_states/counts.py`; `test_s170_7_*` in `tests/test_s170_command_helpers.py` and `tests/test_history_chart.py` pass on the moved modules; holds
 - S-170-8: `script_metrics.py`, `script_trends.py`, `policy/trends.py` and `scripts/pr_gate.py` import `domain.measures.weekly` and `domain.measures.drift`; `test_s170_8_*` in `tests/test_s170_domain_areas.py` pass; holds
 - S-170-9: `tests/test_v2_names.py`'s `test_s170_9_*` pass: a name declared twice in one area fails, the base and `domain/__init__.py` one area, a nested class and a second statement in one module included; a `REPEATED`-listed name passes; an entry declared once, in no module, or in other modules fails; one name in two areas passes; the real tree passes with `REPEATED` holding `Answer` and `Said` in `items`, then `DirectionIds`, `Hold`, `Item` and `Listing` in `items`, which landed since the spec was read; holds

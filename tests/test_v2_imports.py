@@ -747,7 +747,6 @@ RE_ALLOWED: tuple[tuple[str, str], ...] = (
         "a row's `#N` and parked parts, a dropped flag's item (spec 009)",
     ),
     ("shipmill.forge.pinned_cli", "uv's error for a version its index doesn't list (#597)"),
-    ("shipmill.commands.evals_explain", "the eval runner's and its graders' error texts"),
     ("shipmill.domain.release.version", "version strings (spec 166 section 3)"),
     ("shipmill.forge.gitleaks", "gitleaks' version line (S-081-7)"),
     ("shipmill.forge.triage_answers", "GitHub's GraphQL errors: a field its schema lacks, an alias that is gone"),
@@ -1621,11 +1620,11 @@ HELPERS = {f"{layer}/__init__.py": "" for layer in LAYERS} | {
     "commands/entry.py": "",
     "commands/history.py": "",
     "commands/states.py": "",
-    "commands/evals_check.py": "",
-    "commands/evals_compare.py": "",
+    "commands/plans_check.py": "",
+    "commands/plans_compare.py": "",
     "commands/_history/chart.py": "",
-    "commands/_evals/suite.py": "",
-    "commands/_evals/run.py": "",
+    "commands/_plans/suite.py": "",
+    "commands/_plans/run.py": "",
 }
 """A tree with three commands' helper packages, each module empty"""
 
@@ -1634,11 +1633,11 @@ def test_s170_5_moved_names_no_module_of_a_helper_package(tmp_path: Path) -> Non
     """S-170-5: `MOVED` reads the folder's own files, so a helper's module is never a command, on
     the real tree and on one built under `tmp_path`"""
     assert all("." not in name and not name.startswith("_") for name in commands.MOVED.values())
-    assert not {"chart", "counts", "suite", "run"} & set(commands.MOVED.values())
+    assert not {"chart", "counts"} & set(commands.MOVED.values())
     root = tree(tmp_path, HELPERS)
     assert dict(commands.modules(root / "commands")) == {
-        ("evals", "check"): "evals_check",
-        ("evals", "compare"): "evals_compare",
+        ("plans", "check"): "plans_check",
+        ("plans", "compare"): "plans_compare",
         ("history",): "history",
         ("states",): "states",
     }
@@ -1652,8 +1651,8 @@ def test_s170_5_moved_names_no_module_of_a_helper_package(tmp_path: Path) -> Non
         ("commands/_util.py", "commands/_util.py: a top-level module of commands/ named with a leading _"),
         ("commands/helpers/x.py", "commands/helpers: a subpackage of commands/ not named _<owner>"),
         ("commands/_hist/x.py", "commands/_hist: a subpackage of commands/ not named _<owner>"),
-        ("commands/_evals_che/x.py", "commands/_evals_che: a subpackage"),
-        ("commands/__evals/x.py", "commands/__evals: a subpackage"),
+        ("commands/_plans_che/x.py", "commands/_plans_che: a subpackage"),
+        ("commands/__plans/x.py", "commands/__plans: a subpackage"),
         ("commands/_/x.py", "commands/_: a subpackage"),
     ],
 )
@@ -1662,15 +1661,15 @@ def test_s170_5_a_leading_underscore_module_or_a_subpackage_no_owner_begins_fail
 ) -> None:
     """S-170-5: a top-level module of `commands/` whose name starts with `_`, `__init__.py` aside,
     fails, and so does a subpackage not named `_<owner>` for an owner that begins a command's module
-    name word for word (`_hist` begins no `history`, `_evals_che` no `evals_check`)"""
+    name word for word (`_hist` begins no `history`, `_plans_che` no `plans_check`)"""
     found = violations(tree(tmp_path, HELPERS | {name: ""}), (), (), ())
     assert len(found) == 1 and found[0].startswith(f"shipmill/{fault}"), found
 
 
 def test_s170_5_an_owner_of_a_whole_command_name_or_its_first_words_passes(tmp_path: Path) -> None:
-    """S-170-5: `_evals` begins `evals check` and `evals compare`, `_evals_check` is one command's
+    """S-170-5: `_plans` begins `plans check` and `plans compare`, `_plans_check` is one command's
     own name"""
-    files = HELPERS | {"commands/_evals_check/x.py": "", "commands/_states/counts.py": ""}
+    files = HELPERS | {"commands/_plans_check/x.py": "", "commands/_states/counts.py": ""}
     assert violations(tree(tmp_path, files), (), (), ()) == []
 
 
@@ -1682,11 +1681,11 @@ def test_s170_5_an_owner_of_a_whole_command_name_or_its_first_words_passes(tmp_p
             "from shipmill.commands._history.chart import svg\n",
             "commands module shipmill.commands.states imports the helper shipmill.commands._history",
         ),
-        ("commands/states.py", "from shipmill.commands import _evals\n", "imports the helper shipmill.commands._evals"),
+        ("commands/states.py", "from shipmill.commands import _plans\n", "imports the helper shipmill.commands._plans"),
         (
             "commands/history.py",
-            "import shipmill.commands._evals.suite\n",
-            "imports the helper shipmill.commands._evals",
+            "import shipmill.commands._plans.suite\n",
+            "imports the helper shipmill.commands._plans",
         ),
         ("commands/entry.py", "from shipmill.commands._history import chart\n", "imports the helper"),
         ("commands/__init__.py", "from shipmill.commands._history import chart\n", "imports the helper"),
@@ -1695,11 +1694,11 @@ def test_s170_5_an_owner_of_a_whole_command_name_or_its_first_words_passes(tmp_p
             "from shipmill.commands._history.chart import Gate\n",
             "views module shipmill.views.history imports the helper shipmill.commands._history",
         ),
-        ("domain/item.py", "from shipmill.commands._evals.suite import CasePath\n", "imports the helper"),
+        ("domain/item.py", "from shipmill.commands._plans.suite import CasePath\n", "imports the helper"),
         (
-            "commands/_evals/suite.py",
+            "commands/_plans/suite.py",
             "from shipmill.commands._history import chart\n",
-            "helper module shipmill.commands._evals.suite imports shipmill.commands._history, beyond domain, policy",
+            "helper module shipmill.commands._plans.suite imports shipmill.commands._history, beyond domain, policy",
         ),
         ("commands/_history/chart.py", "from shipmill.commands.history import Charted\n", "beyond domain, policy"),
         ("commands/_history/chart.py", "from shipmill.commands import arguments\n", "beyond domain, policy"),
@@ -1747,11 +1746,11 @@ def test_s170_6_an_owner_takes_its_helper_whole_and_a_helper_takes_domain_policy
             "from shipmill.commands._history import chart\nimport shipmill.commands._history.chart\n"
             "from shipmill.commands import _history, arguments\nfrom shipmill.commands._history.chart import svg\n"
         ),
-        "commands/evals_check.py": "from shipmill.commands._evals.suite import CASE, is_name, CasePath\n",
-        "commands/evals_compare.py": "from shipmill.commands._evals import run, suite\n",
-        "commands/_evals/run.py": (
-            "from shipmill.commands._evals.suite import CasePath\nfrom . import suite\n"
-            "from .suite import CasePath as C\nfrom shipmill.commands import _evals\n"
+        "commands/plans_check.py": "from shipmill.commands._plans.suite import CASE, is_name, CasePath\n",
+        "commands/plans_compare.py": "from shipmill.commands._plans import run, suite\n",
+        "commands/_plans/run.py": (
+            "from shipmill.commands._plans.suite import CasePath\nfrom . import suite\n"
+            "from .suite import CasePath as C\nfrom shipmill.commands import _plans\n"
             "from shipmill.domain.errors import ShipmillError\nfrom shipmill import domain, policy\nimport json\n"
         ),
         "commands/_history/chart.py": (
@@ -1759,9 +1758,9 @@ def test_s170_6_an_owner_takes_its_helper_whole_and_a_helper_takes_domain_policy
         ),
     }
     assert violations(tree(tmp_path, files), (), (), ()) == []
-    assert owns("shipmill.commands.evals_check", "evals") and owns("shipmill.commands.evals", "evals")
-    assert not owns("shipmill.commands.evalsx", "evals") and not owns("shipmill.commands", "evals")
-    assert not owns("shipmill.views.evals_check", "evals") and not owns("shipmill.commands._evals_x.a", "evals")
+    assert owns("shipmill.commands.plans_check", "plans") and owns("shipmill.commands.plans", "plans")
+    assert not owns("shipmill.commands.plansx", "plans") and not owns("shipmill.commands", "plans")
+    assert not owns("shipmill.views.plans_check", "plans") and not owns("shipmill.commands._plans_x.a", "plans")
 
 
 def test_s170_6_no_import_of_or_by_a_helper_is_a_cycle_edge(tmp_path: Path) -> None:

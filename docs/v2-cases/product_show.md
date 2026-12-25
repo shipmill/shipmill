@@ -37,12 +37,12 @@ Spec 169's slice 23 (S-169-34). The old tests keep their files and names, and ru
 | `tests/test_product_inherits.py::test_s071_8_local_reads_nothing_of_the_home_and_gives_the_prior_output` | `tests/test_product_inherits.py::test_s071_8_local_reads_nothing_of_the_home_and_gives_the_prior_output` |
 | `tests/test_product_inherits.py::test_s071_8_a_repo_without_product_home_reads_no_other_repo_and_prints_as_before` | `tests/test_product_inherits.py::test_s071_8_a_repo_without_product_home_reads_no_other_repo_and_prints_as_before` |
 | `tests/test_product_inherits.py::test_s071_8_this_repo_reads_only_its_own_direction` | `tests/test_product_inherits.py::test_s071_8_this_repo_reads_only_its_own_direction` |
-| `tests/test_evals_offline.py::test_494_every_other_command_passes_through_to_the_real_program_unchanged` | `tests/test_evals_offline.py::test_494_every_other_command_passes_through_to_the_real_program_unchanged` |
-| `tests/test_evals_offline.py::test_941_shipmill_product_show_answers_from_the_case_recording_in_each_form` | `tests/test_evals_offline.py::test_941_shipmill_product_show_answers_from_the_case_recording_in_each_form` |
-| `tests/test_evals_offline.py::test_941_without_a_recording_for_the_args_the_real_shipmill_answers` | `tests/test_evals_offline.py::test_941_without_a_recording_for_the_args_the_real_shipmill_answers` |
-| `tests/test_evals_offline.py::test_941_the_case_recordings_match_the_real_cli_at_the_case_commit` | `tests/test_evals_offline.py::test_941_the_case_recordings_match_the_real_cli_at_the_case_commit` |
-| `tests/test_evals_offline.py::test_449_each_case_records_the_direction_at_its_commit` | `tests/test_evals_offline.py::test_449_each_case_records_the_direction_at_its_commit` |
-| `tests/test_evals_offline.py::test_s040_15_scaffold_commits_a_case_fixture_repo_over_the_case_commit` | `tests/test_evals_offline.py::test_s040_15_scaffold_commits_a_case_fixture_repo_over_the_case_commit` |
+| `tests/test_evals_offline.py::test_494_every_other_command_passes_through_to_the_real_program_unchanged` | struck: it ran the eval suite's stand-in for `shipmill`, removed with the evals (D-235, #3488) |
+| `tests/test_evals_offline.py::test_941_shipmill_product_show_answers_from_the_case_recording_in_each_form` | struck: it ran the eval suite's stand-in for `shipmill`, removed with the evals (D-235, #3488) |
+| `tests/test_evals_offline.py::test_941_without_a_recording_for_the_args_the_real_shipmill_answers` | struck: it ran the eval suite's stand-in for `shipmill`, removed with the evals (D-235, #3488) |
+| `tests/test_evals_offline.py::test_941_the_case_recordings_match_the_real_cli_at_the_case_commit` | struck: it ran the eval suite's stand-in for `shipmill`, removed with the evals (D-235, #3488) |
+| `tests/test_evals_offline.py::test_449_each_case_records_the_direction_at_its_commit` | struck: it ran the eval suite's stand-in for `shipmill`, removed with the evals (D-235, #3488) |
+| `tests/test_evals_offline.py::test_s040_15_scaffold_commits_a_case_fixture_repo_over_the_case_commit` | struck: it ran the eval suite's stand-in for `shipmill`, removed with the evals (D-235, #3488) |
 
 ## Lost fixes
 

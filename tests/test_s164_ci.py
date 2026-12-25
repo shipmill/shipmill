@@ -11,7 +11,6 @@ from typing import Any
 
 import pytest
 
-from shipmill.commands._evals.suite import Yaml
 from shipmill.merge_checks import Kind, coverage, read
 from shipmill.workflows import jobs
 
@@ -19,6 +18,7 @@ from . import selection
 from .selection import Checkout, misses
 from .test_s164_selection import TESTS, A, commit, made_map, make_repo, write_map
 from .testmap import FORMAT, MAP
+from .workflow_yaml import Yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"

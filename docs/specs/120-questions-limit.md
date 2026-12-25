@@ -114,7 +114,7 @@ carries one more line after the `Autonomy:` line, built from the digits the gate
 Questions limit: 12 items wait on the maintainer's answer, at the limit of 10 ([agents] questions). Start no new build work in this session: dispatch no implementer and open no pull request for an issue that reads NEEDS_PR or UNBLOCKED, or that this session's triage gives an implement verdict; triage, take up answers, review, and land as usual.
 ```
 
-The walk is what enforces the limit (D-74): an issue the session leaves at NEEDS_PR is held
+The walk is what enforces the limit (D-235): an issue the session leaves at NEEDS_PR is held
 by the next walk. The line keeps the session that triaged it from building it at once. A
 session started for an item of a tier before the waiting tier carries no line, since its walk
 never read the count and its item is no build work.
@@ -176,7 +176,7 @@ prompt carries the `Questions limit:` line to dispatch no implementer, and
 - D-4
 - D-16
 - D-32
-- D-74
+- D-235
 
 ## Issues
 

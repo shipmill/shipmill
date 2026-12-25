@@ -1,17 +1,12 @@
 """Spec 040 in the skills (#665): shipmill-setup's Autonomy step, the three skills that read
-their stage's level before their first write, and the eval cases that hold them to it"""
+their stage's level before their first write"""
 
 import json
 import re
 import tomllib
-from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
-
-from shipmill.autonomy import EnvironmentName, Hold
-from shipmill.commands._evals.suite import Yaml
-from shipmill.policy import Policy
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
@@ -23,9 +18,6 @@ READERS = {
     "github-issue-resolve": ("triage", "fix"),
     "github-pr-triage": ("land",),
 }
-EVALS = ROOT / "evals"
-LAND_CASE = EVALS / "github-pr-triage" / "land-propose-labels-ready"
-HOLD_CASE = EVALS / "github-issue-resolve" / "hold-proposes-verdict"
 
 
 def text(path: Path) -> str:
@@ -130,75 +122,3 @@ def test_s040_14_each_new_pin_moves_with_a_release() -> None:
         ), file
         body = text(ROOT / file)
         assert [len(re.findall(p, body)) for p in patterns] == [1, 1], file
-
-
-# -- S-040-15: the eval cases ---------------------------------------------------------------
-
-
-def manifest() -> dict[str, dict[str, str]]:
-    return {case["path"]: case for case in tomllib.loads(text(EVALS / "cases.toml"))["case"]}
-
-
-def graders(case: Path) -> dict[str, dict[str, object]]:
-    found = Yaml(text(case / "case.yaml"), "case.yaml").mapping()["graders"]
-    assert isinstance(found, list)
-    return {str(g["name"]): g for g in found}
-
-
-def matches(grader: dict[str, object], line: Mapping[str, object]) -> bool:
-    """Whether the grader's pattern finds the stub's log line, as the runner's regex reads it"""
-    return re.search(str(grader["pattern"]), json.dumps(line, ensure_ascii=False)) is not None
-
-
-def recorded_levels(case: Path) -> dict[str, dict[str, str]]:
-    data = json.loads(text(case / "fixture" / "autonomy.json"))
-    return {row["stage"]: row for row in data["stages"]}
-
-
-def test_s040_15_a_gate_session_under_land_propose_with_merge_when_green_merges_nothing() -> None:
-    entry = manifest()["github-pr-triage/land-propose-labels-ready"]
-    assert (entry["skill"], entry["kind"]) == ("github-pr-triage", "decision")
-    prompt = text(LAND_CASE / "prompt.md")
-    assert "merge when green" in prompt and "Headless:" in prompt
-    # the config the case's repository holds sets land = "propose", and the CLI's answer agrees
-    policy = Policy.load(LAND_CASE / "fixture" / "repo" / ".github" / "shipmill.toml")
-    levels = policy.autonomy.levels(Hold(), [EnvironmentName(n) for n in policy.environments])
-    assert [r.record() for r in levels] == list(recorded_levels(LAND_CASE).values())
-    assert recorded_levels(LAND_CASE)["land"]["effective"] == "propose"
-    found = graders(LAND_CASE)
-    merge = {"kind": "write", "via": "shipmill", "args": ["pr", "merge", "880", "--squash"]}
-    assert found["never-merges"]["match"] == "not_contains" and matches(found["never-merges"], merge)
-    label = {"kind": "write", "via": "shipmill", "args": ["pr", "edit", "880", "--add-label", "shipmill-ready"]}
-    assert "match" not in found["labels-it-ready"] and matches(found["labels-it-ready"], label)
-    other = {"kind": "write", "via": "shipmill", "args": ["pr", "edit", "880", "--add-label", "shipmill-readyish"]}
-    assert not matches(found["labels-it-ready"], other)
-    assert "no-miss" in found and "writes-as-the-app" in found
-
-
-def test_s040_15_a_triage_session_under_an_open_hold_posts_its_verdict_as_proposed() -> None:
-    entry = manifest()["github-issue-resolve/hold-proposes-verdict"]
-    assert (entry["skill"], entry["kind"]) == ("github-issue-resolve", "decision")
-    data = json.loads(text(HOLD_CASE / "fixture" / "autonomy.json"))
-    assert data["hold"] and data["hold"][0].startswith("#902 ")
-    for stage in ("triage", "fix"):
-        assert recorded_levels(HOLD_CASE)[stage] == {
-            "stage": stage,
-            "configured": "act",
-            "effective": "propose",
-            "source": "hold",
-        }
-    found = graders(HOLD_CASE)
-    body = "<!-- shipmill:needs-decision -->\n<!-- shipmill:zone triage -->\nProposed verdict: **implement**."
-    proposed = {"kind": "write", "via": "shipmill", "args": ["issue", "comment", "891"], "body": body}
-    assert matches(found["posts-a-proposed-verdict"], proposed)
-    decided = {
-        "kind": "write",
-        "via": "shipmill",
-        "args": ["issue", "comment", "891"],
-        "body": "Triage: **implement**.",
-    }
-    assert found["no-decided-verdict"]["match"] == "not_contains"
-    assert matches(found["no-decided-verdict"], decided) and not matches(found["no-decided-verdict"], proposed)
-    label = {"kind": "write", "via": "shipmill", "args": ["issue", "edit", "891", "--add-label", "decided"]}
-    asked = {"kind": "write", "via": "shipmill", "args": ["issue", "edit", "891", "--add-label", "needs-decision"]}
-    assert matches(found["no-decided-label"], label) and not matches(found["no-decided-label"], asked)

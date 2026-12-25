@@ -1,9 +1,0 @@
-{
-  "args": [
-    "api",
-    "repos/shipmill/shipmill/issues/890/comments"
-  ],
-  "stdout": "[]",
-  "stderr": "",
-  "exit": 0
-}

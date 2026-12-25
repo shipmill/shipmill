@@ -415,4 +415,4 @@ where it is, the question, the item, or the pull request.
 
 ## Improve the skill
 
-When a pass misses something stuck, or repairs something it shouldn't have, add a state to `watch_state.py` (with a test in shipmill's `tests/test_ship_watch.py`) or a rule here. When a rule must hold, put it in code too (a script with its test, a hook, or the gate), since a skill's prose only makes it likely; the evals stopped (D-74), so add no case under `evals/`.
+When a pass misses something stuck, or repairs something it shouldn't have, add a state to `watch_state.py` (with a test in shipmill's `tests/test_ship_watch.py`) or a rule here. When a rule must hold, put it in code too (a script with its test, a hook, or the gate), since a skill's prose only makes it likely.

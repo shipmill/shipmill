@@ -632,6 +632,7 @@ entry that supersedes it, never by editing an old one.
 - Applies to: .github/workflows/evals.yml, docs/specs/025-agent-evals.md, skills/github-pr-triage/SKILL.md, skills/github-pr-triage/references/ci-failures.md, skills/**, evals/**, docs/postmortems/TEMPLATE.md
 - Enforced by: review, and tests/test_evals_workflow.py's check that evals.yml has only the workflow_dispatch trigger
 - Supersedes: D-72
+- Superseded by: D-235
 
 ## D-75: No pull request lands on a red default branch, save the one that repairs it
 
@@ -1967,3 +1968,12 @@ entry that supersedes it, never by editing an old one.
 - Why: Decided by the maintainer in chat on 2026-12-25, save the mistyped name of the land window's table, decided by the coordinating session under the maintainer's delegation of the same day: it loses the owner's closed hours as a mistyped spacing_minutes loses the spacing, and the merge refused it before. One leftover key held every pull request of a repo with a land window, the one that removes the key included. But a mistyped spacing_minutes dropped in silence turns the spacing off, and [decision] dropped in silence loses every level it sets, so the defaults judge. Two edits catch decision, Decisions, desicions and decission; the nearest key the config declares is six edits away. The rule was run over the 30 connected configs that could be read on their default branches on 2026-12-25: none has an undeclared table, and none is stopped
 - Applies to: src/shipmill/policy/settings.py, src/shipmill/policy/table.py, src/shipmill/policy/land_window.py, src/shipmill/store/checkout.py, src/shipmill/commands/window.py, src/shipmill/commands/roles.py, src/shipmill/commands/decide_classify.py, src/shipmill/cli.py, docs/specs/171-v2-operations.md, [decisions], [land.window], unknown config keys
 - Enforced by: tests/test_3550_tolerant_config.py
+
+## D-235: The evals of the agents' instructions are removed
+
+- Decided: 2026-12-25, in shipmill/shipmill#3488
+- Rule: This is the separate decision D-74 left the evals to. The evals of the agents' instructions are removed whole: evals/ (its cases, fixtures and stand-ins for gh and shipmill), the commands shipmill evals check, compare and explain with their code and tests, .github/workflows/evals.yml, CI's evals check step, and the skills' and docs' lines naming them. No alias and no replacement: shipmill evals is an unknown command. What D-74 settled stands without them: a skill's prose changes behaviour only with some probability, so a rule that must hold goes into code (a script with its test, a hook, the gate or a server rule), and no gate depends on a run of a model over the agents' instructions; D-37's gate stays retired. The tests' strict reader of the workflows' YAML, which the evals' code held, stays as a test helper. Git's history keeps the suite
+- Why: Nothing has run the suite since D-74 (2026-11-08), which allowed no new case and no fix to the harness, so it only aged: the cases replay commits and skills long changed, while each change to a command they record, and each phase of v2, still had to carry them. They were about 5,300 lines of code and tests and 17,768 of cases and settings that no one read, and each lift to v2 paid for them again. A later need to measure the instructions is a spec of its own
+- Applies to: docs/specs/025-agent-evals.md, docs/specs/169-v2-reads.md, docs/specs/170-domain-areas.md, .github/workflows/ci.yml, skills/**, docs/postmortems/TEMPLATE.md
+- Enforced by: review, and tests/test_rule_in_code.py
+- Supersedes: D-74
