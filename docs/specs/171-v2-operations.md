@@ -115,6 +115,12 @@ between the two writes, the retry after it, and both writes followed in the item
   beside its rules
 - **One adapter in `forge`** answers the item hubs above, in place of the 12 classes of
   `src/shipmill/cli.py` that do it now, `_AnswerHub` to `_SpecHub`. A slice that adds a hub in a module of its own adds its adapter the same way
+- **An operation reads through typed facts alone.** It imports `domain` directly, never
+  `shipmill.state` or `src/shipmill/item_rules.py`, and calls the form of a rule that takes facts, never
+  the one that takes GitHub's raw answer
+- **A refusal's code carries its rule**, declared once in `src/shipmill/ops/refusal.py`, where each code
+  stands in two lists today
+- **A docstring says what a caller must know.** History and issue numbers go to the pull request
 - **The shared rules are tested once**, in one table with a row per command: one comment posted and named
   in the answer, nothing written on a dry run, a `--by` who is no maintainer refused, and each one-line
   flag refused when empty or on several lines. A command's own test file holds its text and its own
@@ -345,7 +351,7 @@ the gate afterwards.
 - **The spec lines it amends**, named at the top of the pull request's body. Known now: S-143-1 to
   S-143-3, S-166-13 and S-169-6 (1), S-147-9 (15), S-148-9 (4 and 8), S-150-5 (16), S-154-6 and
   S-154-7 (8)
-- **The lines** the pull request deleted and added, in its body
+- **The lines** the pull request deleted and added, in its body, source and tests apart
 - **The skills and docs** that read the command, and `skills/command-forms.toml`
 - **A changelog entry under Changed** naming the new JSON shape
 - **Two faults without an issue:** 15 has `wait` name the link it made when its comment then fails,
