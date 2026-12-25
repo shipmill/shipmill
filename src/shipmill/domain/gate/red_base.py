@@ -7,6 +7,7 @@ from enum import StrEnum
 
 from shipmill.domain.gate.check_entries import CheckEntry, newest_entries
 from shipmill.domain.gate.merge_verdict import GREEN, NOT_RED
+from shipmill.domain.items.kind import Kind
 
 
 class BaseState(StrEnum):
@@ -64,7 +65,7 @@ class OpenItem:
 
     number: int
     author: str | None
-    pull: bool
+    kind: Kind
     repairs: tuple[str, ...] = ()
     asks_about: str | None = None
 
@@ -104,7 +105,7 @@ def joined(found: Iterable[Suspect]) -> list[Suspect]:
 def repairing(items: Iterable[OpenItem], failed: Sequence[CheckEntry]) -> tuple[int, ...]:
     """The open pull requests whose `item repairs=` pair names a failed check of the head (D-75): the list
     gives no comments, so a person's `read repairs=` reading counts at the merge gate alone"""
-    pulls = [item for item in items if item.pull]
+    pulls = [item for item in items if item.kind is Kind.PULL]
     return tuple(sorted(item.number for item in pulls if any(entry.repaired_by(item.repairs) for entry in failed)))
 
 
@@ -112,5 +113,5 @@ def asked(items: Iterable[OpenItem], bot: str | None, branch: str) -> tuple[int,
     """The open issues bot opened whose body opens with the branch's base-red pair"""
     if bot is None:
         return ()
-    own = [item for item in items if not item.pull and (item.author or "").lower() == bot.lower()]
+    own = [item for item in items if item.kind is Kind.ISSUE and (item.author or "").lower() == bot.lower()]
     return tuple(sorted(item.number for item in own if item.asks_about == branch))

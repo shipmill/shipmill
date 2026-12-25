@@ -7,6 +7,7 @@ from typing import Any
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.merge_verdict import moment
 from shipmill.domain.gate.red_base import BlamedMerge, OpenItem, Suspect
+from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.pull_text import repairs_of
 from shipmill.domain.marks import pool_marks
 from shipmill.forge.branch_gh import BranchReads, int_of, list_of, str_of
@@ -172,4 +173,5 @@ def open_item(node: dict[str, Any]) -> OpenItem:
     author = login if isinstance(login, str) else None
     body = str(node.get("body") or "")
     number = int_of(node, "number", "an open item")
-    return OpenItem(number, author, "pull_request" in node, tuple(repairs_of(body)), pool_marks.base_red(body))
+    kind = Kind.PULL if "pull_request" in node else Kind.ISSUE
+    return OpenItem(number, author, kind, tuple(repairs_of(body)), pool_marks.base_red(body))
