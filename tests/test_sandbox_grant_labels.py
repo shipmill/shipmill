@@ -18,10 +18,11 @@ from shipmill.autonomy import Hold
 from shipmill.domain.items.credit import Actor
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
-from shipmill.gate import TICK, Action, ClaudeCli, Decision, item_granting, load_tick, state_dir, tick_lines
+from shipmill.gate import TICK, Action, ClaudeCli, Decision, load_tick, state_dir, tick_lines
 from shipmill.host.git import Git
-from shipmill.sandbox import MACOS, Domain, GrantKind, SandboxConfig, SandboxPath
-from shipmill.sandbox_grant import Deferred, Grant, LabelEvent, granted
+from shipmill.host.sandbox_grant import Deferred, Grant, LabelEvent, granted
+from shipmill.host.session_sandbox import item_granting
+from shipmill.policy.sandbox import MACOS, Domain, GrantKind, SandboxConfig, SandboxPath
 
 from .test_app import REPO
 from .test_gate import NO_PRUNE, NOW
@@ -289,18 +290,18 @@ def test_s087_25_a_grant_is_read_at_each_launch_and_kept_nowhere(checkout: Git, 
     assert not any("sandbox grant" in p.read_text("utf-8") for p in state.rglob("*.json") if p.name != TICK)
     sandbox = sandboxer(checkout, home, DECLARED)
 
-    def next_launch(item: Finding) -> tuple[Grant | None, list[str]]:
+    def next_launch(number: int) -> tuple[Grant | None, list[str]]:
         found: list[Grant] = []
-        built = sandbox(None, item_granting([item], reads, None, found))
+        built = sandbox(None, item_granting((number,), reads, None, found))
         return (found[0] if found else None), boxed(built.settings)["sandbox"]["network"]["allowedDomains"]
 
     reads.labels[7] = ()  # the label was removed
-    grant, domains = next_launch(ITEM)
+    grant, domains = next_launch(7)
     assert grant == Grant(7) and GRANTED_DOMAIN not in domains
     reads.labels[7] = ("sandbox:domains",)
-    grant, domains = next_launch(OTHER)  # another item: its own labels, none
+    grant, domains = next_launch(9)  # another item: its own labels, none
     assert grant == Grant(9) and GRANTED_DOMAIN not in domains
-    grant, domains = next_launch(ITEM)  # the label is back: read again
+    grant, domains = next_launch(7)  # the label is back: read again
     assert grant is not None and grant.kinds == (GrantKind.DOMAINS,) and GRANTED_DOMAIN in domains
 
 

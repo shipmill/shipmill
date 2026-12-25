@@ -345,6 +345,19 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         " function that keeps one. Removed by 4.3, the gate",
     ),
     (
+        "shipmill.host.session_sandbox",
+        "shipmill.app",
+        ("APP_KEY",),
+        "the variable that names the App's key, which a sandboxed session may read. Removed by 4.5, with setup's App"
+        " commands",
+    ),
+    (
+        "shipmill.host.session_sandbox",
+        "shipmill.plugin",
+        ("session_project",),
+        "the project Claude Code loads a checkout as, whose memory the session writes. Removed by 4.5, setup",
+    ),
+    (
         "shipmill.commands.items_show",
         "shipmill.app",
         ("Openssl", "UrllibApi", "app_login"),
@@ -687,6 +700,7 @@ RE_ALLOWED: tuple[tuple[str, str], ...] = (
     ("shipmill.domain.release.version", "version strings (spec 166 section 3)"),
     ("shipmill.host.gitleaks", "gitleaks' version line (S-081-7)"),
     ("shipmill.forge.triage_answers", "GitHub's GraphQL errors: a field its schema lacks, an alias that is gone"),
+    ("shipmill.host.sandbox", "a settings file's permission rules, an allowlist's entries, the sandbox's refusal text"),
     ("shipmill.host.push", "git's patch hunks and remote URLs (S-081-9)"),
     ("shipmill.policy.private_file", "a TOML key's first part, to name an unknown key's line (S-081-4)"),
     ("shipmill.store.files", "the cache's file name, its folder's path, `mount`'s lines (S-9)"),

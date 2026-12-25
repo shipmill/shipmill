@@ -14,8 +14,9 @@ import pytest
 from shipmill.autonomy import Hold
 from shipmill.catch_up import CatchUp, How
 from shipmill.catch_up import catch_up as fast_forward
-from shipmill.gate import Action, Decision, Prechecker, head_config, trusted_sandbox
+from shipmill.gate import Action, Decision, Prechecker, head_config
 from shipmill.host.git import Git
+from shipmill.host.session_sandbox import trusted_sandbox
 from shipmill.reconcile.state_read import StateRead, watch_words
 
 from .test_gate import ISSUES, FakeClaude, cfg, host, on_hold

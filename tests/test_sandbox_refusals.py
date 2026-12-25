@@ -35,7 +35,8 @@ from shipmill.gate import (
     unread_sandboxed,
 )
 from shipmill.host.git import Git
-from shipmill.sandbox import PROJECTS, Sandbox, SandboxConfig, Violation, Where, launch, violations
+from shipmill.host.sandbox import PROJECTS, Sandbox, Violation, Where, launch, violations
+from shipmill.policy.sandbox import SandboxConfig
 from shipmill.store.session_waits import SANDBOX_READ
 from shipmill.verify import (
     NO_SRT,

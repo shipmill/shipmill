@@ -12,19 +12,11 @@ import pytest
 from shipmill.cli import _parser, main
 from shipmill.doctor import REFUSED, SANDBOX_OFF, SANDBOX_ROW, Check, doctor
 from shipmill.errors import ReleaseError
-from shipmill.gate import RECORD, TICK, sandbox_for, state_dir
+from shipmill.gate import RECORD, STATE_FILES, TICK, state_dir
 from shipmill.host.git import Git
-from shipmill.sandbox import (
-    BWRAP_PROBE,
-    LINUX_PROBE,
-    PACKAGES,
-    USERNS_FIX,
-    WIDENING_FIX,
-    SandboxConfig,
-    Unconfined,
-    confinement,
-    widening,
-)
+from shipmill.host.sandbox import BWRAP_PROBE, PACKAGES, USERNS_FIX, WIDENING_FIX, Unconfined, confinement, widening
+from shipmill.host.session_sandbox import sandbox_for
+from shipmill.policy.sandbox import LINUX_PROBE, SandboxConfig
 
 from .conftest import POLICY, Repo
 from .test_app import REPO
@@ -261,7 +253,7 @@ def test_s087_17_a_host_that_cant_confine_fails_the_tick_and_starts_no_session(c
     unconfined = probe(Host(missing=("socat",)))
     assert unconfined is not None
     claude = FakeClaude([bg("old", "idle", "done")])
-    sandbox = sandbox_for(checkout, REPO, home, lambda git: SandboxConfig(), lambda: unconfined)
+    sandbox = sandbox_for(checkout, REPO, home, STATE_FILES, lambda git: SandboxConfig(), lambda: unconfined)
     with pytest.raises(ReleaseError) as caught:
         tick(checkout, headless(), claude, sandbox)
     assert str(caught.value) == "the sandbox can't start on this host: socat is not on PATH"

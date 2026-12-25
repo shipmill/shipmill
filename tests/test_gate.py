@@ -37,9 +37,9 @@ from shipmill.gate import (
     tick_lines,
 )
 from shipmill.host.git import Git
+from shipmill.host.sandbox import Sandbox
 from shipmill.policy import Policy
 from shipmill.reconcile.state_read import StateRead
-from shipmill.sandbox import Sandbox
 from shipmill.worktrees import Judged
 
 from . import watch_out

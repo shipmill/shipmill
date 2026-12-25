@@ -28,28 +28,16 @@ from shipmill.gate import (
     STATE_FILES,
     Action,
     ClaudeCli,
-    Sandboxer,
     gate_paragraph,
     headless_paragraph,
     prompt,
-    sandbox_for,
     state_dir,
-    trusted_sandbox,
 )
 from shipmill.host.git import Git
+from shipmill.host.sandbox import DEFAULT_DOMAINS, DENIED, GH_CONFIG, TOKEN_CACHES, Where, launch, project_folder
+from shipmill.host.session_sandbox import Sandboxer, sandbox_for, trusted_sandbox
 from shipmill.launchd import build, cli_fix, read_job
-from shipmill.sandbox import (
-    DEFAULT_DOMAINS,
-    DENIED,
-    GH_CONFIG,
-    TOKEN_CACHES,
-    Domain,
-    SandboxConfig,
-    SandboxPath,
-    Where,
-    launch,
-    project_folder,
-)
+from shipmill.policy.sandbox import Domain, SandboxConfig, SandboxPath
 
 from . import source_tree
 from .test_app import APP_ID, REPO
@@ -107,7 +95,7 @@ NONE_DECLARED = SandboxConfig()
 
 def sandboxer(git: Git, home: Path, config: SandboxConfig = NONE_DECLARED) -> Sandboxer:
     """The host confines, whatever it is: no test runs the real Linux probe (S-087-17)"""
-    return sandbox_for(git, REPO, home, declared(config), lambda: None)
+    return sandbox_for(git, REPO, home, STATE_FILES, declared(config), lambda: None)
 
 
 def tick(
@@ -480,16 +468,17 @@ def _imported(module: object, node: ast.expr) -> object:
     return getattr(_imported(module, node.value), node.attr)
 
 
-def _module_value(name: str, node: ast.expr) -> object:
-    """node as shipmill.<name> has it, the module imported only when a name is read"""
-    module = importlib.import_module(f"shipmill.{name}")
-    if isinstance(node, ast.Name) and not hasattr(module, node.id):  # imported inside a function
-        assert module.__file__ is not None
-        for found in source_tree.nodes(Path(module.__file__)):
-            if isinstance(found, ast.ImportFrom) and node.id in {a.asname or a.name for a in found.names}:
-                [real] = [a.name for a in found.names if (a.asname or a.name) == node.id]
-                return getattr(importlib.import_module(str(found.module)), real)
-    return _imported(module, node)
+def _module_value(path: Path, node: ast.expr) -> object:
+    """node as the module at path has it, imported only when a name is read; a name one of its
+    functions imports, from the module it comes from"""
+    if isinstance(node, ast.Name):
+        for found in source_tree.nodes(path):
+            if isinstance(found, ast.ImportFrom) and found.module is not None and found.level == 0:
+                for alias in found.names:
+                    if (alias.asname or alias.name) == node.id:
+                        return getattr(importlib.import_module(found.module), alias.name)
+    stem = ".".join(path.relative_to(SRC).with_suffix("").parts)
+    return _imported(importlib.import_module(f"shipmill.{stem}"), node)
 
 
 def _literal_value(literals: dict[str, str], node: ast.expr) -> object:
@@ -503,11 +492,7 @@ def test_s087_6_state_files_names_every_entry_the_code_keeps_in_the_state_dir() 
     writes it; the token caches and gh-config stay the session's, as S-087-6 says"""
     found: set[str] = set()
     for path in source_tree.files():
-        # the package's own modules, and `store`'s, where v2 keeps the state files (spec 173)
-        if path.parent not in (SRC, SRC / "store"):
-            continue
-        module = ".".join(path.relative_to(SRC).with_suffix("").parts)
-        found |= _state_entries(path, functools.partial(_module_value, module))
+        found |= _state_entries(path, functools.partial(_module_value, path))
     for path in sorted(SKILLS.glob("*/scripts/*.py")):
         found |= _state_entries(path, functools.partial(_literal_value, _literals(path)))
     sessions = {n for n in found if n == GH_CONFIG or n.startswith(TOKEN_CACHES)}

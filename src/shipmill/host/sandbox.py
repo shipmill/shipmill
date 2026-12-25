@@ -25,8 +25,9 @@ command that loads the config name it. A key shipmill never knew fails the load 
 sees, and the env's uv cache and gh config folders (#1531). `violations` reads the text the
 sandbox writes when it refuses a host, for the tick and the check of [agents] verify (#1535).
 
-The settings and their parser are `policy.sandbox`'s since spec 166 section 1; every name is
-imported back, so its importers keep working."""
+The settings and their parser are `policy.sandbox`'s (spec 166 section 1), a launch's paths and
+checks `host.session_sandbox`'s, and an item's grant `host.sandbox_grant`'s. Lifted from
+`sandbox.py` (spec 173)."""
 
 import json
 import os
@@ -39,60 +40,9 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from shipmill.config import CONFIG_PATH
-from shipmill.errors import ReleaseError
-from shipmill.policy.sandbox import _HOST as _HOST
-from shipmill.policy.sandbox import _HOST_MAX as _HOST_MAX
-from shipmill.policy.sandbox import _LABEL as _LABEL
-from shipmill.policy.sandbox import _OFF as _OFF
-from shipmill.policy.sandbox import _PORT as _PORT
-from shipmill.policy.sandbox import _USER as _USER
-from shipmill.policy.sandbox import _WHAT as _WHAT
-from shipmill.policy.sandbox import CREDENTIALS as CREDENTIALS
-from shipmill.policy.sandbox import DOMAINS as DOMAINS
-from shipmill.policy.sandbox import GRANT as GRANT
-from shipmill.policy.sandbox import GRANT_TABLE as GRANT_TABLE
-from shipmill.policy.sandbox import HOME as HOME
-from shipmill.policy.sandbox import KEYS as KEYS
-from shipmill.policy.sandbox import LINUX_PROBE as LINUX_PROBE
-from shipmill.policy.sandbox import LOCAL as LOCAL
-from shipmill.policy.sandbox import LOCAL_LOW as LOCAL_LOW
-from shipmill.policy.sandbox import LOCAL_PORTS as LOCAL_PORTS
-from shipmill.policy.sandbox import MACOS as MACOS
-from shipmill.policy.sandbox import PORT_HIGH as PORT_HIGH
-from shipmill.policy.sandbox import READ as READ
-from shipmill.policy.sandbox import REMOTE as REMOTE
-from shipmill.policy.sandbox import SPEC as SPEC
-from shipmill.policy.sandbox import SSH as SSH
-from shipmill.policy.sandbox import TABLE as TABLE
-from shipmill.policy.sandbox import TUNNEL_KEYS as TUNNEL_KEYS
-from shipmill.policy.sandbox import TUNNELS as TUNNELS
-from shipmill.policy.sandbox import WILDCARD as WILDCARD
-from shipmill.policy.sandbox import WRITE as WRITE
-from shipmill.policy.sandbox import Domain as Domain
-from shipmill.policy.sandbox import GrantKind as GrantKind
-from shipmill.policy.sandbox import LocalPort as LocalPort
-from shipmill.policy.sandbox import Paths as Paths
-from shipmill.policy.sandbox import RemoteAddress as RemoteAddress
-from shipmill.policy.sandbox import SandboxConfig as SandboxConfig
-from shipmill.policy.sandbox import SandboxPath as SandboxPath
-from shipmill.policy.sandbox import SshDestination as SshDestination
-from shipmill.policy.sandbox import Tunnel as Tunnel
-from shipmill.policy.sandbox import _domains as _domains
-from shipmill.policy.sandbox import _fix as _fix
-from shipmill.policy.sandbox import _flag as _flag
-from shipmill.policy.sandbox import _host as _host
-from shipmill.policy.sandbox import _key as _key
-from shipmill.policy.sandbox import _outside as _outside
-from shipmill.policy.sandbox import _paths as _paths
-from shipmill.policy.sandbox import _texts as _texts
-from shipmill.policy.sandbox import _tunnels as _tunnels
-from shipmill.policy.sandbox import _what as _what
-from shipmill.policy.sandbox import expand as expand
-from shipmill.policy.sandbox import grant_refusal as grant_refusal
-from shipmill.policy.sandbox import host_refusal as host_refusal
-from shipmill.policy.sandbox import refusal as refusal
-from shipmill.policy.sandbox import table_refusal as table_refusal
+from shipmill.domain.errors import ShipmillError
+from shipmill.policy.sandbox import CREDENTIALS, DOMAINS, MACOS, READ, TABLE, WRITE, GrantKind, SandboxConfig, expand
+from shipmill.policy.table import CONFIG_PATH
 
 # #2082: the help of gate's and launchd's --sandbox, their stderr line, and doctor's sandbox row say
 # this; it comes off with the pull request that closes the last of #2079 and #2080. It starts with
@@ -156,10 +106,10 @@ class Where:
             if path is None:
                 continue
             if not path.is_absolute():
-                raise ReleaseError(f"the sandbox's {name} must be an absolute path, got {str(path)!r}")
+                raise ShipmillError(f"the sandbox's {name} must be an absolute path, got {str(path)!r}")
         owner, slash, name = self.repo.partition("/")
         if not slash or not all(_PLAIN.fullmatch(p) and p not in (".", "..") for p in (owner, name)):
-            raise ReleaseError(f"repo must be owner/name, got {self.repo!r}")
+            raise ShipmillError(f"repo must be owner/name, got {self.repo!r}")
 
     @property
     def uv_cache(self) -> Path:
@@ -257,7 +207,7 @@ class Sandbox:
         folder, `Edit(//<path>/**)`; every other entry as it was (S-087-7)"""
         entries = _TOOL.findall(allowed)
         if " ".join(entries) != allowed:
-            raise ReleaseError(f"the allowlist {allowed!r} is not space-separated tool entries")
+            raise ShipmillError(f"the allowlist {allowed!r} is not space-separated tool entries")
         narrowed: list[str] = []
         for entry in entries:
             if entry in FILE_TOOLS:
@@ -335,7 +285,7 @@ def deny_file(settings: Mapping[str, object], path: Path) -> dict[str, object]:
     other key stays as it was; settings without a sandbox gain only these two lists, which turn
     no sandbox on"""
     if not path.is_absolute():
-        raise ReleaseError(f"the file a session is denied must be an absolute path, got {str(path)!r}")
+        raise ShipmillError(f"the file a session is denied must be an absolute path, got {str(path)!r}")
     box = _object(settings, "sandbox")
     filesystem = _object(box, "filesystem")
     permissions = _object(settings, "permissions")
@@ -352,7 +302,7 @@ def _object(found: Mapping[str, object], key: str) -> dict[str, object]:
     """found's key, a JSON object, as a new dict; empty without it"""
     value = found.get(key, {})
     if not isinstance(value, dict):
-        raise ReleaseError(f"the session's settings hold {key} as {type(value).__name__}, not an object")
+        raise ShipmillError(f"the session's settings hold {key} as {type(value).__name__}, not an object")
     return {str(k): v for k, v in value.items()}
 
 
@@ -360,7 +310,7 @@ def _strings(found: Mapping[str, object], key: str) -> list[str]:
     """found's key, a JSON list of strings; empty without it"""
     value = found.get(key, [])
     if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
-        raise ReleaseError(f"the session's settings hold {key} as {value!r}, not a list of strings")
+        raise ShipmillError(f"the session's settings hold {key} as {value!r}, not a list of strings")
     return [v for v in value if isinstance(v, str)]
 
 
@@ -485,8 +435,8 @@ class Widening:
     def message(self) -> str:
         return f"{self.file} sets {self.key}, {WIDENS}"
 
-    def error(self) -> ReleaseError:
-        return ReleaseError(self.message, WIDENING_FIX)
+    def error(self) -> ShipmillError:
+        return ShipmillError(self.message, WIDENING_FIX)
 
 
 def settings_files(checkout: Path, home: Path) -> tuple[Path, ...]:
@@ -512,7 +462,7 @@ def widening(checkout: Path, home: Path, scope: Sequence[Path]) -> Widening | No
         try:
             text = path.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError) as exc:
-            raise ReleaseError(
+            raise ShipmillError(
                 f"{path} can't be read ({exc}), so the gate can't tell whether it would widen a headless session's"
                 " sandbox",
                 "fix the file, or move it out of the way",
@@ -520,13 +470,13 @@ def widening(checkout: Path, home: Path, scope: Sequence[Path]) -> Widening | No
         try:
             found = json.loads(text)
         except json.JSONDecodeError as exc:
-            raise ReleaseError(
+            raise ShipmillError(
                 f"{path} doesn't parse as JSON ({exc}), so the gate can't tell whether it would widen a headless"
                 " session's sandbox",
                 "fix the file, or move it out of the way",
             ) from None
         if not isinstance(found, dict):
-            raise ReleaseError(
+            raise ShipmillError(
                 f"{path} holds no JSON object, so the gate can't tell what it would merge", "fix the file"
             )
         key = _widening_key(found, path, checkout, home, scope)
@@ -611,8 +561,8 @@ class Unconfined:
     def message(self) -> str:
         return f"the sandbox can't start on this host: {self.failed}"
 
-    def error(self) -> ReleaseError:
-        return ReleaseError(self.message, self.fix)
+    def error(self) -> ShipmillError:
+        return ShipmillError(self.message, self.fix)
 
 
 BWRAP_PROBE = ("bwrap", "--ro-bind", "/", "/", "--unshare-user", "true")

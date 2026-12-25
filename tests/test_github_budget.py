@@ -44,6 +44,7 @@ from shipmill.github_budget import (
     write_shim,
 )
 from shipmill.host.git import Git
+from shipmill.host.sandbox import Where, write_scope
 from shipmill.host_pause import (
     HostPause,
     HostSeams,
@@ -56,7 +57,7 @@ from shipmill.host_pause import (
     rate_probe,
     save_host_pause,
 )
-from shipmill.sandbox import SandboxConfig, Where, write_scope
+from shipmill.policy.sandbox import SandboxConfig
 from shipmill.store.watch_host import host_pauses
 from shipmill.tick_read import AS_APP, WITHOUT_APP, TickReads
 from shipmill.walk import End

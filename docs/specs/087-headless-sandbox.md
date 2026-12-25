@@ -64,7 +64,7 @@ Claude Code can't meet becomes a "decision for you" on its build issue, never a 
 
 `ClaudeCli.start` in `src/shipmill/gate.py` already passes `--settings` with the session's `env`.
 In a sandboxed launch the same JSON also carries `sandbox` and `permissions`, built by a new
-module, `src/shipmill/sandbox.py`, from the gate's checkout, its git common dir, the App's key
+module, `src/shipmill/host/sandbox.py`, from the gate's checkout, its git common dir, the App's key
 path, and the config. Nothing is written to a settings file: the person's
 `~/.claude/settings.json`, the repo's `.claude/settings*.json`, and every other session on the
 host are untouched, and `ClaudeCli.launch` (interactive mode) is unchanged.
