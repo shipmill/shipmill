@@ -6,6 +6,7 @@ report-only PLAN_FILED row, and the plans row reads PLAN_DONE once those items c
 import datetime as dt
 import json
 from types import ModuleType
+from typing import Any
 
 import pytest
 
@@ -34,14 +35,14 @@ def ist() -> ModuleType:
     return intake_module
 
 
-def plan_line(ist: ModuleType, number: int, state: str, note: str, author: str = BOT, **kw: object) -> str:
+def plan_line(number: int, state: str, note: str, author: str = BOT, **kw: Any) -> str:
     """intake_state.py's own --json line for a plan issue, as the watch reads it"""
-    row = ist.PlanRow("G-1", state, "Plan for G-1", note, number, "plan", author, "NONE", **kw)
+    row = plan_rows.PlanRow("G-1", state, "Plan for G-1", note, number, "plan", author, "NONE", **kw)
     return json.dumps(plan_rows.plan_json(row), sort_keys=True)
 
 
-def filed_line(ist: ModuleType, number: int = 40, note: str = ELSEWHERE, author: str = BOT) -> str:
-    return plan_line(ist, number, "PLAN_FILED", note, author, kept=("W-1", "W-2"), dropped=())
+def filed_line(number: int = 40, note: str = ELSEWHERE, author: str = BOT) -> str:
+    return plan_line(number, "PLAN_FILED", note, author, kept=("W-1", "W-2"), dropped=())
 
 
 def rows_for(ws: ModuleType, text: str) -> list[Row]:
@@ -50,11 +51,11 @@ def rows_for(ws: ModuleType, text: str) -> list[Row]:
     return [Row(r.state, r.subject, r.detail, bool(r.json()["agent"]), r.fix) for r in found]
 
 
-def test_1724_the_watch_carries_an_unlinked_filed_plan_report_only(ws: ModuleType, ist: ModuleType) -> None:
+def test_1724_the_watch_carries_an_unlinked_filed_plan_report_only(ws: ModuleType) -> None:
     text = intake_lines(
-        filed_line(ist),
-        filed_line(ist, 41, "filed: #301; another parent: #214; dropped: W-3"),
-        filed_line(ist, 42, "filed: #301, #302"),  # its items are its children: in no row
+        filed_line(),
+        filed_line(41, "filed: #301; another parent: #214; dropped: W-3"),
+        filed_line(42, "filed: #301, #302"),  # its items are its children: in no row
     )
     (row,) = ws.plans_filed(text, REPO, BOT)
     assert (row.state, row.subject) == ("PLAN_FILED", REPO)
@@ -68,14 +69,14 @@ def test_1724_the_watch_carries_an_unlinked_filed_plan_report_only(ws: ModuleTyp
     assert decide(findings, [], None, NOW, dt.timedelta(hours=6)).action is Action.QUIET
 
 
-def test_1724_the_plan_filed_row_trusts_a_plan_as_plan_open_does(ws: ModuleType, ist: ModuleType) -> None:
-    outsider = intake_lines(filed_line(ist, author="drive-by"))
+def test_1724_the_plan_filed_row_trusts_a_plan_as_plan_open_does(ws: ModuleType) -> None:
+    outsider = intake_lines(filed_line(author="drive-by"))
     assert ws.plans_filed(outsider, REPO, BOT) == []
     with pytest.raises(ws.Refused, match="names another parent in a form it can't have"):
-        ws.plans_filed(intake_lines(filed_line(ist, note="another parent: #212, x")), REPO, BOT)
+        ws.plans_filed(intake_lines(filed_line(note="another parent: #212, x")), REPO, BOT)
 
 
-def test_1724_once_its_work_closed_the_plans_row_reads_plan_done(ws: ModuleType, ist: ModuleType) -> None:
-    done = plan_line(ist, 40, "PLAN_DONE", "work closed: W-1 #212 completed, W-2 #213 completed")
+def test_1724_once_its_work_closed_the_plans_row_reads_plan_done(ws: ModuleType) -> None:
+    done = plan_line(40, "PLAN_DONE", "work closed: W-1 #212 completed, W-2 #213 completed")
     rows = rows_for(ws, intake_lines(done))
     assert [(r.state, r.detail) for r in rows] == [("PLANS", "PLAN_DONE #40")]

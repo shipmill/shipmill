@@ -86,9 +86,9 @@ class Listing(Protocol):
 
 def plan_goal(facts: ItemFacts, bot_login: str | None) -> str | None:
     """S-161-30, section 8: the goal a plan names, as product intake counts a plan
-    (`intake.is_plan`): an issue labelled goal-plan whose body opens with the plan pair,
+    (`plan_answers.is_plan`): an issue labelled goal-plan whose body opens with the plan pair,
     `plan goal=G-n`, in a body of shipmill's own by an author who may write it (D-62,
-    `readings.checked`, as `intake.own_body` reads it since #3067): where the --bot-login names
+    `readings.checked`, as `plan_answers.own_body` reads it since #3067): where the --bot-login names
     the App, the App's; else the --bot-login's or a D-16-trusted author's. None for any other: an
     unlabelled issue's pair, an accepted opportunity's relay (`answer=accept goal=G-n`), a plan
     opened with no pair, or a pair an outsider pasted with the agent line"""

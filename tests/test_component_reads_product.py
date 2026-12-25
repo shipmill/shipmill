@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from shipmill.domain.items import triage_context
 from shipmill.forge import triage_reads
 from shipmill.model import ItemRef
 from shipmill.state import triage as triage_state
@@ -20,6 +21,7 @@ from shipmill.state import triage as triage_state
 from . import threads, verdicts
 from .test_triage_state import comment, first_page, forward, open_issue
 from .test_triage_upstream import COORDINATOR, HOME, REPO, TRIAGE
+from .triage_out import as_lines
 
 pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
 
@@ -99,7 +101,7 @@ def run(
     }
     cmd = [sys.executable, str(TRIAGE), "o/r", "--json", *args]
     proc = subprocess.run(cmd, capture_output=True, text=True, check=False, env=env, cwd=tmp_path)
-    proc = triage_state.answered(proc)
+    proc = as_lines(proc)
     calls = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
     return proc, calls
 
@@ -156,7 +158,7 @@ def test_s065_8_a_hold_in_its_own_repo_is_read_by_plain_gh_alone(tmp_path: Path)
     assert calls == []
 
 
-def test_s065_8_a_partial_answer_reads_the_nodes_that_came_back(ts: ModuleType) -> None:
+def test_s065_8_a_partial_answer_reads_the_nodes_that_came_back() -> None:
     refs = [("acme", "api", 4), ("acme", "product", 11)]
     answer: dict[str, Any] = {
         "data": {"r0": None, "r1": {"issueOrPullRequest": issue_node("CLOSED", "NOT_PLANNED")}},
@@ -202,7 +204,7 @@ def test_s065_9_an_unread_hold_elsewhere_counts_as_open_without_the_note(tmp_pat
     assert [product(call) for call in calls] == ["other/lib"]
 
 
-def test_s065_9_a_shipmill_gh_that_prints_no_graphql_answer_is_a_failed_read(ts: ModuleType) -> None:
+def test_s065_9_a_shipmill_gh_that_prints_no_graphql_answer_is_a_failed_read() -> None:
     def execute(cmd: list[str]) -> subprocess.CompletedProcess[str]:
         return subprocess.CompletedProcess(cmd, 1, "not json", "boom")
 
@@ -231,12 +233,12 @@ def test_s065_10_no_shipmill_gh_without_a_component_home(tmp_path: Path, home: s
     ]
 
 
-def test_s065_10_product_reads_is_empty_without_a_component_home(ts: ModuleType) -> None:
+def test_s065_10_product_reads_is_empty_without_a_component_home() -> None:
     unread = {("acme", "product", 11): "UNKNOWN", ("o", "r", 3): "UNKNOWN", ("other", "lib", 9): "OPEN"}
-    assert ts.product_reads(unread, REPO, None) == []
-    assert ts.product_reads(unread, REPO, "O/r") == []
+    assert triage_context.product_reads(unread, REPO, None) == []
+    assert triage_context.product_reads(unread, REPO, "O/r") == []
     # in a component: only another repo's hold that plain gh read no state for
-    assert ts.product_reads(unread, REPO, HOME) == [("acme", "product", 11)]
+    assert triage_context.product_reads(unread, REPO, HOME) == [("acme", "product", 11)]
 
 
 # -- S-065-11 ------------------------------------------------------------------------------

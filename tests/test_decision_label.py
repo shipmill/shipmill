@@ -18,7 +18,6 @@ from shipmill.agent_marker import PAIR
 from shipmill.app_gh import LabelEdit, label_edit
 from shipmill.cli import main
 from shipmill.decision_label import WITHDRAWN as WITHDRAWN_PAIR
-from shipmill.decision_label import _triage as triage
 from shipmill.errors import ReleaseError
 
 from . import threads
@@ -386,8 +385,3 @@ def test_1312_the_edit_names_its_item_and_the_way_the_label_goes(args: list[str]
 def test_1312_an_edit_naming_no_one_item_exits_2(targets: list[str]) -> None:
     with pytest.raises(ReleaseError, match="needs one issue by its number or URL"):
         label_edit(["issue", "edit", *targets, "--add-label", "needs-decision"])
-
-
-def test_1312_the_marker_it_names_is_triage_states_own() -> None:
-    """The guard reads by triage_state.py's readers, which read the question through question_family"""
-    assert triage().is_question is question_family.is_question

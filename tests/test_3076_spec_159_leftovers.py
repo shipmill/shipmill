@@ -21,6 +21,7 @@ from shipmill.item_cache import Cache
 from shipmill.model import BaseHead, GateRecord, Rollup
 from shipmill.ops import item_answer
 
+from . import answer_shown
 from . import test_pr_gate as pg
 from . import watch_out as watch
 from .test_s158_item_cache import LOCAL, Clock, Forge, pull
@@ -145,7 +146,7 @@ def test_3076_f5_a_corrupt_row_names_what_failed_in_verdict_error(tmp_path: Path
         db.execute("UPDATE verdicts SET key = ?", ("{not json",))
         db.commit()
         db.close()
-        shown = item_answer.show(
+        shown = answer_shown.show(
             cache, PULL_REF, GateRecord(), S149_3, NOW, dt.timedelta(days=1), verdicts=inputs(cache)
         )
     finally:
@@ -219,7 +220,7 @@ def clone(tmp_path: Path) -> Path:
 
 def test_3076_f6_no_none_stored_line_beside_spec_159s() -> None:
     assert not hasattr(item_answer, "NONE_STORED")
-    shown = item_answer.show(
+    shown = answer_shown.show(
         Store([pull(9)]), PULL_REF, GateRecord(), S149_3, NOW, dt.timedelta(days=1), verdicts=inputs(Kept())
     )
     assert shown.verdict is None and shown.verdict_error == f"not judged at {SHA7}: the gate hasn't judged it yet"

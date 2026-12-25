@@ -77,7 +77,7 @@ The item as read:
 | `walk.Listed` | the walk's listing: `repo`, `checkout`, `readings`, `places`, `placed`, `next` (S-141-1) | `walk` | `gate` |
 | `walk.TickItems` | a tick's records of the open items: `readings`, each `model.Placement` by number, `read_at`, `next` (S-149-10) | `walk` | `gate` |
 | `asking.Facts` | `number`, `kind: Kind`, `open`, `body`, a pull request's `head` and `checks`, as `decision ask` and `triage verdict` read it | `cli` | `asking`, `cli` |
-| `item_facts.Parent` | a sub-issue parent's own `state` (text), `closed_at`, `milestone`, as the triage read gives it beside its ref (#2922) | `item_rules` | `item_rules`, `state/triage` |
+| `item_facts.Parent` | a sub-issue parent's own `state` (text), `closed_at`, `milestone`, as the triage read gives it beside its ref (#2922) | `item_rules` | `item_rules` |
 | `domain/items/pool_item.PoolItem` | one open item as the pool review reads it: `ref: ItemRef`, `kind: Kind`, `title`, `body`, `labels`, `parent`, `blockers`, `comments`, `head`, `closes` | `forge/pool_reads` | `domain/items/pool_findings`, `domain/items/pool_held`, `domain/items/pool_settle`, `pool` |
 | `model.Node` | one item of the item graph (spec 162): `kind`, `title`, `labels`, `open`, `state` (text), `holder: Holder`, `needs`, `take`, `truncated`, `unread` | `domain/items/graph_build` | `domain/items/graph_build`, `ops/item_answer`, `present` |
 | `model.Detail` | the graph root's own fields: `own: Holder`, `step` (the hand-off's sentence, text), `walk`, `until`, `session` (text), `tier`, `verdict`, a goal's `by`, `facts` | `domain/items/graph_build`, `ops/item_answer` | `domain/items/graph_build`, `ops/item_answer` |
@@ -119,7 +119,7 @@ The item as read:
 | `domain.items.intake_rows.Item` | `number`, `kind` (`issue`, `discussion`, `opportunity`), `state`, `handed`, `held` | `domain.items.intake_rows` | `commands.state_intake` |
 | `commands.state_intake.Intake`, `IntakeRow`, `PlanShown`, `HeadShown`, `GoalStateShown`, `GoalReportShown`, `InFlight`, `Active`, `Asked`; `commands.product_plans.Plans` | `state intake`'s result: its `rows`, the `plans`, `heads`, `goals` and `reports` asked for, the product's `outcomes` and `projects` in flight, the `overdue` plans, its `notes`, and whether a row needs `action`; what one read is asked; and `product plans`' result, the same with the plans and goals (S-169-26) | `commands.state_intake`, `commands.product_plans` | `views.state_intake`, `views.product_plans`; `state.intake.answered` for the old readers |
 | `commands.state_intake.Sources` | the reads of `state intake` that GitHub's intake queries don't answer: triage's room and the retro's goal report | `commands.state_intake` | `commands.state_intake`, `commands.product_plans` |
-| Dict: one of `state triage`'s rows as `state.triage.answered` gives it to the old readers | `number`, `state`, `note`, `assignees`, `closed`, `teams`, `verdict`, `parent`, `proposal`, `grouped`, `title`, `parked`, `holder`, `start` | `domain.items.triage_rows.OpenRules`, from `item_rules`; `domain.items.closed_rules` for a closed issue | `triage_line.Issue`; its `start` part `start.hold_of` and `state/watch` (2.9) |
+| Dict: one of `state triage`'s rows as `domain.items.triage_rows` makes it | `number`, `state`, `note`, `assignees`, `closed`, `teams`, `verdict`, `parent`, `proposal`, `grouped`, `title`, `parked`, `holder`, `start` | `domain.items.triage_rows.OpenRules`, from `item_rules`; `domain.items.closed_rules` for a closed issue | `triage_line.Issue`; its `start` part `start.hold_of` and `state/watch` (2.9) |
 
 Writes to an item:
 
@@ -163,7 +163,7 @@ Writes to an item:
 | `domain.measures.retro_weeks.PullWhy` | `number`, `title`, `url`, `why` of a refused or reworked pull request | `script retro gather` | `script retro gather` |
 | `model.MergeState`, `model.PullState`, `model.PullLink` | a pull request's `mergeStateStatus`, its `state` (`OPEN`, `CLOSED`, `MERGED`), and how it names the issue it links (`WHOLE`, `PART`, #2920) | `item_cache`, `item_facts` | `item_cache`, `item_facts`, `item_rules` |
 | `model.LinkedPull` | one pull request an issue's timeline links: `number`, `state: PullState`, `link`, `spec`, `author`, `draft`, `labels`, `merged_at`, `closed_at` (#2920) | `item_cache`, `item_facts` | `item_cache`, `item_facts` |
-| `item_rules.Pulls` | what the state rule reads of an issue's pull requests: `linked`, `reverts`, `specs`, `drafts`, `own_drafts`, `merged` (#2920) | `item_rules` | `state/triage` |
+| `item_rules.Pulls` | what the state rule reads of an issue's pull requests: `linked`, `reverts`, `specs`, `drafts`, `own_drafts`, `merged` (#2920) | `item_rules` | `domain.items.triage_context` |
 | `start.OpenPull` | an open pull request as the start clauses read it: `number`, head `branch`, `fork`, `asked` | `ops/item_answer`, `walk` | `ops/item_answer`, `walk` |
 | `domain/gate/watch_landing.Queued` | a pull request carrying the land window's queued label: `number`, `title`, `since` | `forge/watch_reads` | `commands/state_watch` |
 | `domain.measures.weekly.Rework` | one agent pull request's review `rounds`, `fixes`, `created`, `first_verdict` | `script metrics` | `script metrics` |

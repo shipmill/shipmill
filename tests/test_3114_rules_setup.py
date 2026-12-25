@@ -1,8 +1,6 @@
-"""#3114: `triage.rules_of` takes a typed `triage.Setup` and reads it as it is, with no flag
-strings parsed between; `items show`'s `triage_rules` builds that Setup from the policy directly. The
-Setup refuses what the flags were refused for: an empty bot login, a home that isn't
-owner/name, parked days out of range; and `triage.roles_table` checks typed roles as
-`triage.parse_roles` checks the --role flags"""
+"""#3114: `items show`'s `triage_rules` builds the rules' typed Setup from the policy directly, with no flag
+strings parsed between. The Setup refuses an empty bot login, a home that isn't owner/name and parked days
+out of range; and `triage.roles_table` checks typed roles as `triage.parse_roles` checks the --role flags"""
 
 import ast
 import datetime as dt
@@ -10,7 +8,6 @@ import inspect
 import re
 import subprocess
 import textwrap
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -23,7 +20,7 @@ from shipmill.state import triage
 
 BOT = "shipmill-app[bot]"
 RETRY = dt.timedelta(hours=4)
-ROLES: triage.Roles = {"maintainer": (("amy",), ()), "design": (("dee",), ("@o/designers",))}
+ROLES: item_rules.Roles = {"maintainer": (("amy",), ()), "design": (("dee",), ("@o/designers",))}
 
 
 def no_run(query: str, variables: dict[str, str | int]) -> dict[str, Any]:
@@ -43,32 +40,8 @@ def names_in(tree: ast.AST) -> set[str]:
     return found | {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)}
 
 
-def test_rules_of_reads_a_setup_as_it_is(tmp_path: Path) -> None:
-    setup = triage.Setup(bot_login=BOT, trusted_only=True, home="o/home", roles=ROLES, parked_days=3)
-    rules = triage.rules_of(setup, tmp_path, RETRY, no_run, no_execute, land="propose")
-    assert rules.setup is setup and rules.retry == RETRY and rules.land == "propose"
-    reads = rules.reads
-    assert isinstance(reads, item_rules.RuleReads) and not reads.steered  # no docs/product.md in tmp_path
-    assert reads.stable_tag("v1.2.0") and not reads.stable_tag("2026.10")
-    calver = re.compile(r"^\d{4}\.\d{2}")
-    dated = triage.rules_of(setup, tmp_path, RETRY, no_run, no_execute, pattern=calver).reads
-    assert isinstance(dated, item_rules.RuleReads) and dated.stable_tag("2026.10") and not dated.stable_tag("v1.2.0")
-
-
-def test_the_flags_give_the_setup_a_caller_builds() -> None:
-    flags = ["--bot-login", BOT, "--trusted-only", "--home", "o/home", "--parked-days", "3"]
-    flags += ["--role", "maintainer=amy", "--role", "design=dee,@o/designers", "--stable-tag-regex", "^r"]
-    setup, pattern = triage.setup_of(flags)
-    assert setup == triage.Setup(bot_login=BOT, trusted_only=True, home="o/home", roles=ROLES, parked_days=3)
-    assert pattern.pattern == "^r"
-    assert triage.setup_of([]) == (triage.Setup(), triage.STABLE)
-
-
 def test_no_argparse_runs_on_the_typed_path() -> None:
-    """rules_of hands flags to setup_of and nothing else of argparse; the CLI's rules build a
-    Setup and write no --flag string, nor the roles' --role arguments"""
-    assert "argparse" not in names_in(tree_of(triage.rules_of))
-    assert "argparse" in names_in(tree_of(triage.setup_of))
+    """The CLI's rules build a Setup and write no --flag string, nor the roles' --role arguments"""
     built = tree_of(items_show.triage_rules)
     flags = [n.value for n in ast.walk(built) if isinstance(n, ast.Constant) and str(n.value).startswith("--")]
     assert flags == []
@@ -85,17 +58,17 @@ def test_no_argparse_runs_on_the_typed_path() -> None:
         ({"home": "o/../x"}, "home must be owner/name"),
         ({"home": "./x"}, "home must be owner/name"),
         ({"parked_days": -1}, "parked days must be from 0 to 90"),
-        ({"parked_days": triage.MAX_PARKED_DAYS + 1}, "parked days must be from 0 to 90"),
+        ({"parked_days": item_rules.MAX_PARKED_DAYS + 1}, "parked days must be from 0 to 90"),
     ],
 )
 def test_a_setup_refuses_what_the_flags_refused(given: dict[str, Any], refused: str) -> None:
     with pytest.raises(ReleaseError, match=re.escape(refused)):
-        triage.Setup(**given)
+        item_rules.Setup(**given)
 
 
 def test_a_setup_takes_what_the_flags_took() -> None:
-    setup = triage.Setup(bot_login=BOT, home="o.x/r_y-z", parked_days=triage.MAX_PARKED_DAYS)
-    assert (setup.bot_login, setup.home, setup.parked_days) == (BOT, "o.x/r_y-z", triage.MAX_PARKED_DAYS)
+    setup = item_rules.Setup(bot_login=BOT, home="o.x/r_y-z", parked_days=item_rules.MAX_PARKED_DAYS)
+    assert (setup.bot_login, setup.home, setup.parked_days) == (BOT, "o.x/r_y-z", item_rules.MAX_PARKED_DAYS)
 
 
 def test_roles_table_checks_typed_roles_as_the_flags_are() -> None:

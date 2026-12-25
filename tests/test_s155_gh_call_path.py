@@ -308,7 +308,7 @@ def test_s155_6_a_tick_read_refused_on_a_far_reset_exits_75_and_the_next_call_is
     assert (ran.code, len(gh.calls), fake.slept) == (REFUSED_EXIT, 1, [])
     assert ran.stderr is not None and said in ran.stderr
     record = found.load(APP)
-    assert record is not None and record.spent_until(NOW) == reset
+    assert record is not None and [b.reset for b in record.budgets.values() if b.remaining <= 0] == [reset]
     assert lines(found)[0].result is Result.SPENT
     gh.calls.clear()
     assert through(found, gh, GRAPHQL_READ, fake).code == REFUSED_EXIT and gh.calls == []  # admission refuses

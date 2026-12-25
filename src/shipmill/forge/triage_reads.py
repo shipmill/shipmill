@@ -15,7 +15,7 @@ from typing import Any
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items.closed_rules import CLOSED_COMMENTS_CAP, check_due, closed_at, reading_due, shipmills_reading
 from shipmill.domain.items.item_rules import OPPORTUNITY_LABEL, PLANNED_LABEL, ref_state, timestamp
-from shipmill.domain.items.item_text import UTC, Ref, dig, issue_labels, loose_labels
+from shipmill.domain.items.item_text import UTC, Ref, dig, issue_labels
 from shipmill.domain.items.repo_reads import Answer
 from shipmill.domain.items.triage_context import CLASS_LABELS, EXPEDITE_LABEL, latest_stable
 from shipmill.domain.items.triage_patch import Context
@@ -398,28 +398,6 @@ def gh_thread_read(read: Callable[[list[str]], str]) -> ThreadRead:
     """A ThreadRead over a read that runs a gh command and gives its output: `gh api graphql`
     with the query and its $owner and $name"""
     return lambda query, variables: json.loads(read(graphql_cmd(query, dict(variables))))
-
-
-def planned_refs(data: dict[str, Any], ordered: list[Ref], labelled: frozenset[Ref]) -> frozenset[Ref]:
-    """#2054: the ``labelled`` refs states_query answered as issues carrying the planned label,
-    an opportunity the maintainer accepted; one with no node, or no labels read, carries none"""
-    found = set()
-    for i, ref in enumerate(ordered):
-        node = (data.get(f"r{i}") or {}).get("issueOrPullRequest") or {}
-        names = loose_labels((node.get("labels") or {}).get("nodes") or [])
-        if ref in labelled and node.get("__typename") == "Issue" and PLANNED_LABEL in names:
-            found.add(ref)
-    return frozenset(found)
-
-
-def issue_refs(data: dict[str, Any], ordered: list[Ref]) -> frozenset[Ref]:
-    """states_query's refs GitHub answered as issues: the holds `shipmill link` can record
-    (#1645); a pull request, or one it gave no node for, is none"""
-    return frozenset(
-        ref
-        for i, ref in enumerate(ordered)
-        if ((data.get(f"r{i}") or {}).get("issueOrPullRequest") or {}).get("__typename") == "Issue"
-    )
 
 
 def read_states(data: dict[str, Any], ordered: list[Ref]) -> tuple[dict[Ref, str], dict[Ref, str]]:

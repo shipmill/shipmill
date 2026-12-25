@@ -8,8 +8,6 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.state import triage
-
 from . import fleet_out
 from . import watch_out as watch
 
@@ -22,13 +20,6 @@ def refusing(cmd: list[str]) -> subprocess.CompletedProcess[str]:
     refusals = [{"code": "BAD_ARGUMENTS", "rule": None, "message": MESSAGE, "fix": FIX}]
     said = json.dumps({"ok": False, "command": "roles", "refusals": refusals})
     return subprocess.CompletedProcess(cmd, 2, said + "\n", "")
-
-
-def test_3415_triage_names_why_product_show_refused(capsys: pytest.CaptureFixture[str]) -> None:
-    with pytest.raises(SystemExit) as stopped:
-        triage.product_show(refusing)()
-    assert stopped.value.code == 2
-    assert f"shipmill product show failed with exit 2: {MESSAGE}; {FIX}" in capsys.readouterr().err
 
 
 def test_3415_the_fleets_queue_names_why_roles_refused(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

@@ -17,14 +17,14 @@ import pytest
 from shipmill import item_marks, plan_marks, question_family
 from shipmill.agent_marker import marked
 from shipmill.commands import marker_render, script_plans
-from shipmill.domain.items import goal_plan, readings
-from shipmill.errors import ReleaseError
+from shipmill.domain.items import goal_plan, goal_state_rows, intake_text, plan_answers, plan_rows, plan_rule, readings
+from shipmill.forge import goal_reads
 from shipmill.forge.goal_plan import filed_plan
 from shipmill.model import ItemRef, Marker
 from shipmill.operations import Code, Refused
 from shipmill.state import intake
 
-from . import plans
+from . import pairs, plans
 from .moved_commands import pair_printed
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -58,7 +58,7 @@ RENDERED = [
 def test_s160_3_marker_render_prints_each_plan_pair_plan_marks_writes(
     kind: str, args: tuple[str, ...], keys: dict[str, object]
 ) -> None:
-    assert render(kind, *args) == plan_marks.pair(kind, REPO, **keys)
+    assert render(kind, *args) == pairs.pair(kind, REPO, **keys)
 
 
 def test_s160_7_the_skills_print_every_plan_pair_with_marker_render() -> None:
@@ -156,7 +156,7 @@ def test_s160_7_a_legacy_line_counts_for_nothing_signed_or_not(kind: str, legacy
 
 @pytest.mark.parametrize(("kind", "keys"), [(k, v) for k, _, v in RENDERED], ids=[k for k, _, _ in RENDERED])
 def test_s160_6_a_persons_quoted_or_malformed_pair_counts_for_nothing(kind: str, keys: dict[str, object]) -> None:
-    pair = plan_marks.pair(kind, REPO, **keys)
+    pair = pairs.pair(kind, REPO, **keys)
     assert _read(kind, marked(pair)) is not None
     assert _read(kind, pair) is None  # no agent marker: a person's prose
     assert _read(kind, marked(f"A reply quoting it:\n\n{pair}")) is None  # it opens nothing
@@ -203,14 +203,13 @@ def plan_issue(*comments: dict[str, Any], body: str | None = None, state: str = 
     }
 
 
-def state(issue: dict[str, Any]) -> intake.PlanRow | None:
-    return intake.plan_state(
+def state(issue: dict[str, Any]) -> plan_rows.PlanRow | None:
+    return plan_rows.plan_state(
         issue,
-        marker="Triage:",
         bot_login=BOT,
         filing=lambda issue, kept: ("PLAN_FILED", f"kept: {', '.join(kept)}"),
         maintainers=MAINTAINERS,
-        holds=lambda hold: intake.HoldMet(None, hold.until),
+        holds=lambda hold: plan_answers.HoldMet(None, hold.until),
     )
 
 
@@ -222,26 +221,29 @@ def test_s160_7_plan_state_reads_the_plan_pair_not_the_body() -> None:
 
 
 def test_plan_malformed_is_retired_a_body_with_no_plan_pair_reads_no_row() -> None:
-    assert "PLAN_MALFORMED" not in intake.PLAN_ORDER and "PLAN_MALFORMED" not in intake.PLAN_ACTION
+    assert "PLAN_MALFORMED" not in plan_rows.PLAN_ORDER and "PLAN_MALFORMED" not in plan_rows.PLAN_ACTION
     legacy = marked("<!-- shipmill:plan goal=G-1 rev=1 -->\n## Goal\n\nG-1: text\n")
     assert state(plan_issue(body=legacy)) is None
-    assert intake.plan_goal(plan_issue(body=legacy), BOT) is None
+    assert plan_answers.plan_goal(plan_issue(body=legacy), BOT) is None
+
+
+def revision_at(issue: dict[str, Any], bot_login: str) -> dt.datetime:
+    """When the plan's newest revision was written, its opening with none"""
+    return plan_rule.answered(intake_text.timestamp(issue["createdAt"]), plan_answers.revisions(issue, bot_login)).since
 
 
 def test_s160_7_revision_recheck_replacement_and_outcome_count_from_their_pairs_by_the_bot() -> None:
     legacy = node("<!-- shipmill:plan-revised rev=2 -->", 12)
     person = node(plans.revised(2), 12, author="amy", association="OWNER")
-    assert intake.revision_at(plan_issue(legacy, person), BOT) == dt.datetime(2026, 10, 1, 9, tzinfo=dt.UTC)
-    assert intake.revision_at(plan_issue(node(plans.revised(2), 12)), BOT) == dt.datetime(
-        2026, 10, 1, 12, tzinfo=dt.UTC
-    )
-    assert intake.replaced(plan_issue(node(plans.replaced(9), 12)), BOT)
-    assert not intake.replaced(plan_issue(node("<!-- shipmill:plan-replaced #9 -->", 12)), BOT)
+    assert revision_at(plan_issue(legacy, person), BOT) == dt.datetime(2026, 10, 1, 9, tzinfo=dt.UTC)
+    assert revision_at(plan_issue(node(plans.revised(2), 12)), BOT) == dt.datetime(2026, 10, 1, 12, tzinfo=dt.UTC)
+    assert plan_answers.replaced(plan_issue(node(plans.replaced(9), 12)), BOT)
+    assert not plan_answers.replaced(plan_issue(node("<!-- shipmill:plan-replaced #9 -->", 12)), BOT)
     closed = plan_issue(node(plans.outcome(goal_check="holds: yes"), 11), state="CLOSED")
-    outcome = intake.plan_outcome(closed, BOT)
-    assert outcome is not None and intake.goal_check_holds(outcome["body"])
+    outcome = plan_answers.plan_outcome(closed, BOT)
+    assert outcome is not None and plan_answers.goal_check_holds(outcome["body"])
     hand = plan_issue(node("<!-- shipmill:plan-outcome -->\nGoal check: holds", 11, author="amy", association="OWNER"))
-    assert intake.plan_outcome({**hand, "state": "CLOSED", "closedAt": at(10)}, BOT) is None
+    assert plan_answers.plan_outcome({**hand, "state": "CLOSED", "closedAt": at(10)}, BOT) is None
 
 
 # -- plan answers: a relay's keys, a person's reading
@@ -318,8 +320,8 @@ def test_s160_31_a_reading_with_no_answer_answers_nothing_and_its_answer_by_sets
     read = readings_comment(12, 31, answer_by="2026-10-20")
     issue = plan_issue(person, read)
     assert intake.plan_answer(issue, BOT, "Triage:", MAINTAINERS) is None
-    since = intake.revision_at(issue, BOT)
-    assert intake.answer_date(issue, since, BOT, "Triage:", MAINTAINERS) == dt.date(2026, 10, 20)
+    since = revision_at(issue, BOT)
+    assert plan_rule.answer_day(plan_answers.said_of(issue, BOT, MAINTAINERS), since) == dt.date(2026, 10, 20)
 
 
 def test_s160_6_where_the_app_is_set_another_authors_readings_bind_nothing() -> None:
@@ -344,7 +346,7 @@ def test_a_readings_comment_by_a_trusted_person_is_no_plan_answer() -> None:
     reading = Marker.of("read", REPO, of="31", edited="2026-10-01T10:00:00Z", v=1, answer="accept")
     (body,) = readings.bodies([reading], REPO)
     as_person = node(body, 12, author="amy", association="OWNER", cid=900)
-    assert not intake.own_text(body, "Triage:")
+    assert not intake_text.own_text(body)
     assert intake.plan_answer(plan_issue(as_person), None, "Triage:", MAINTAINERS) is None
 
 
@@ -358,10 +360,10 @@ def test_a_readings_comment_by_a_trusted_person_is_no_plan_answer() -> None:
     ],
 )
 def test_s160_31_a_keyed_hold_names_exactly_one_condition(keys: dict[str, Any]) -> None:
-    held = intake.Answer("hold", dt.datetime(2026, 10, 1, tzinfo=dt.UTC), "hold", **keys)
-    assert intake.read_hold(held) is None
-    one = intake.Answer("hold", dt.datetime(2026, 10, 1, tzinfo=dt.UTC), "hold", release=True)
-    assert intake.read_hold(one) is not None
+    held = plan_rule.Answer("hold", dt.datetime(2026, 10, 1, tzinfo=dt.UTC), "hold", **keys)
+    assert plan_answers.read_hold(held) is None
+    one = plan_rule.Answer("hold", dt.datetime(2026, 10, 1, tzinfo=dt.UTC), "hold", release=True)
+    assert plan_answers.read_hold(one) is not None
 
 
 def test_a_persons_prose_answer_no_reading_covers_answers_nothing() -> None:
@@ -530,12 +532,10 @@ def test_s106_5_a_review_answers_its_date_or_any_release_horizon() -> None:
         page = {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": issues}
         return {"data": {"repository": {"issues": page}}}
 
-    assert intake.reviewed(REPO, BOT, run) == {("G-1", "2026-12-31"), ("G-2", plan_marks.RELEASE)}
-    dated = intake.Goal("G-1", "text", "goal", None, "2026-12-31", True)
-    released = intake.Goal("G-2", "text", "goal", None, "v1.3.0", None)
-    assert (intake.horizon_of(dated), intake.horizon_of(released)) == ("2026-12-31", plan_marks.RELEASE)
-
-
-def test_plan_marks_refuses_a_kind_of_another_family() -> None:
-    with pytest.raises(ReleaseError, match="no plan kind"):
-        plan_marks.pair("verdict", word="plan")
+    assert goal_reads.reviewed(REPO, BOT, run) == {("G-1", "2026-12-31"), ("G-2", plan_marks.RELEASE)}
+    dated = plan_rows.Goal("G-1", "text", "goal", None, "2026-12-31", True)
+    released = plan_rows.Goal("G-2", "text", "goal", None, "v1.3.0", None)
+    assert (goal_state_rows.horizon_of(dated), goal_state_rows.horizon_of(released)) == (
+        "2026-12-31",
+        plan_marks.RELEASE,
+    )

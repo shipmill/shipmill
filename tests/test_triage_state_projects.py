@@ -3,12 +3,13 @@ sub-issue under it read BLOCKED `project #<head> held`; without gh or the networ
 
 import json
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
 import pytest
 
-from . import items, threads, verdicts
+from shipmill.forge import triage_queries
+
+from . import items, threads, triage_rules, verdicts
 from .test_triage_state import BOT, MAINTAINER, REPO, depends_read, forward, open_issue, run_script, ts
 
 pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
@@ -44,37 +45,37 @@ def with_subs(item: dict[str, Any], *subs: dict[str, Any]) -> dict[str, Any]:
     return item
 
 
-def held_map(ts: ModuleType, *issues: dict[str, Any]) -> dict[int, str]:
-    found: dict[int, str] = ts.held_projects(list(issues), REPO)
+def held_map(*issues: dict[str, Any]) -> dict[int, str]:
+    found: dict[int, str] = triage_rules.held_projects(list(issues), REPO)
     return found
 
 
-def test_s106_16_a_head_with_no_check_issue_and_its_open_sub_issues_read_blocked(ts: ModuleType) -> None:
+def test_s106_16_a_head_with_no_check_issue_and_its_open_sub_issues_read_blocked() -> None:
     head = with_subs(open_issue(7, labels=("project",)), sub_node(8), sub_node(9, "CLOSED"), sub_node(3, repo="o/x"))
-    assert held_map(ts, head) == {7: "project #7 held", 8: "project #7 held"}  # closed or another repo's: not held
-    assert ts.classify_open(head, "Triage:", "postponed", {}, None, REPO, project="project #7 held") == (
+    assert held_map(head) == {7: "project #7 held", 8: "project #7 held"}  # closed or another repo's: not held
+    assert triage_rules.classify_open(head, "Triage:", "postponed", {}, None, REPO, project="project #7 held") == (
         "BLOCKED",
         "project #7 held",
     )
 
 
-def test_s106_16_a_head_labelled_held_holds_the_check_issues_parts_too(ts: ModuleType) -> None:
+def test_s106_16_a_head_labelled_held_holds_the_check_issues_parts_too() -> None:
     head = with_subs(open_issue(7, labels=("project", "held")), check_node(), sub_node(8))
     check = with_subs(open_issue(50), sub_node(60), sub_node(61, "CLOSED"))
     part = with_subs(open_issue(60))
-    assert held_map(ts, head, check, part) == {n: "project #7 held" for n in (7, 50, 8, 60)}
+    assert held_map(head, check, part) == {n: "project #7 held" for n in (7, 50, 8, 60)}
 
 
-def test_s106_16_a_head_in_any_other_state_reads_as_any_parent(ts: ModuleType) -> None:
+def test_s106_16_a_head_in_any_other_state_reads_as_any_parent() -> None:
     head = with_subs(open_issue(7, labels=("project",)), check_node(), sub_node(8))
     check = with_subs(open_issue(50), sub_node(60))
-    assert held_map(ts, head, check) == {}
+    assert held_map(head, check) == {}
     # a `Check: ` title without a ## Check section is no check issue: the head is held
     titled = with_subs(open_issue(7, labels=("project",)), sub_node(50, title="Check: it works"))
-    assert held_map(ts, titled) == {7: "project #7 held", 50: "project #7 held"}
+    assert held_map(titled) == {7: "project #7 held", 50: "project #7 held"}
     # no project label, or a forge that read no sub-issues: no hold
-    assert held_map(ts, with_subs(open_issue(7, labels=("held",)), sub_node(8))) == {}
-    assert held_map(ts, open_issue(7, labels=("project",))) == {}
+    assert held_map(with_subs(open_issue(7, labels=("held",)), sub_node(8))) == {}
+    assert held_map(open_issue(7, labels=("project",))) == {}
 
 
 def test_s106_16_the_run_reads_the_held_projects_issues_blocked(tmp_path: Path) -> None:
@@ -88,20 +89,20 @@ def test_s106_16_the_run_reads_the_held_projects_issues_blocked(tmp_path: Path) 
     assert rows[9]["state"] != "BLOCKED"
 
 
-def test_s106_16_the_query_reads_sub_issues_titles_and_bodies_at_no_more_cost(ts: ModuleType) -> None:
+def test_s106_16_the_query_reads_sub_issues_titles_and_bodies_at_no_more_cost() -> None:
     assert (
         "subIssues(first: 50) { pageInfo { hasNextPage endCursor } nodes { number title body createdAt state"
-        in ts.QUERY
+        in triage_queries.QUERY
     )
-    assert "blockedBy(first: 50) { pageInfo { hasNextPage endCursor } nodes { number state" in ts.QUERY
-    assert "nodes { number title body" in ts.NATIVE_PAGES["subIssues"]
+    assert "blockedBy(first: 50) { pageInfo { hasNextPage endCursor } nodes { number state" in triage_queries.QUERY
+    assert "nodes { number title body" in triage_queries.NATIVE_PAGES["subIssues"]
 
 
-def test_s106_16_a_persons_item_whose_parent_closed_reads_stale_handoff_first(ts: ModuleType) -> None:
+def test_s106_16_a_persons_item_whose_parent_closed_reads_stale_handoff_first() -> None:
     item = with_subs(open_issue(8, labels=("human",)))
     item["assignees"] = {"nodes": [{"login": "amy"}]}
     item["parent"] = {"number": 7, "state": "CLOSED", "closedAt": None, "repository": {"nameWithOwner": "o/r"}}
-    found = ts.classify_open(item, "Triage:", "postponed", {}, None, REPO, project="project #7 held")
+    found = triage_rules.classify_open(item, "Triage:", "postponed", {}, None, REPO, project="project #7 held")
     assert found == ("STALE_HANDOFF", "parent o/r#7 closed")
 
 
@@ -138,57 +139,59 @@ def started_pair(*prs: dict[str, Any], comments: tuple[str, ...] = (IMPLEMENT,))
     return [head, check]
 
 
-def read(ts: ModuleType, issues: list[dict[str, Any]]) -> dict[int, tuple[str, str]]:
-    started = ts.started_projects(issues, REPO)
+def read(issues: list[dict[str, Any]]) -> dict[int, tuple[str, str]]:
+    started = triage_rules.started_projects(issues, REPO)
     return {
-        int(i["number"]): ts.classify_open(i, "Triage:", "postponed", {}, None, REPO, started=started.get(i["number"]))
+        int(i["number"]): triage_rules.classify_open(
+            i, "Triage:", "postponed", {}, None, REPO, started=started.get(i["number"])
+        )
         for i in issues
     }
 
 
-def test_s106_29_a_head_with_no_parts_is_built_like_any_issue_not_held_on_its_check(ts: ModuleType) -> None:
-    found = read(ts, started_pair())
+def test_s106_29_a_head_with_no_parts_is_built_like_any_issue_not_held_on_its_check() -> None:
+    found = read(started_pair())
     assert found[7] == ("NEEDS_PR", "")  # not `children 0/1 closed`
     assert found[50] == ("BLOCKED", "project #7: check waits on its work (no part filed, 0 PR merged)")
-    untriaged = read(ts, started_pair(comments=()))
+    untriaged = read(started_pair(comments=()))
     assert untriaged[7][0] == "NEW"
     assert untriaged[50][0] == "BLOCKED"  # never NEW: the check issue is no work to triage
 
 
-def test_s106_29_the_check_is_due_once_the_heads_part_of_prs_merged(ts: ModuleType) -> None:
-    building = read(ts, started_pair(part_of(80, "OPEN")))
+def test_s106_29_the_check_is_due_once_the_heads_part_of_prs_merged() -> None:
+    building = read(started_pair(part_of(80, "OPEN")))
     assert building[7] == ("IN_PROGRESS", "#80:open(part)")
     assert building[50][0] == "BLOCKED"
-    merged = read(ts, started_pair(part_of(80, "MERGED", "2026-11-28T10:00:00Z")))
+    merged = read(started_pair(part_of(80, "MERGED", "2026-11-28T10:00:00Z")))
     assert merged[7] == ("BLOCKED", "project #7: check #50 due (no part filed, 1 PR merged)")
     assert merged[50] == ("VERIFY_DUE", "project #7: run its ## Check")
     # another PR of the head still open: the work isn't done
-    more = read(ts, started_pair(part_of(80, "MERGED", "2026-11-28T10:00:00Z"), part_of(81, "OPEN")))
+    more = read(started_pair(part_of(80, "MERGED", "2026-11-28T10:00:00Z"), part_of(81, "OPEN")))
     assert more[50] == ("BLOCKED", "project #7: check waits on its work (no part filed, a PR open)")
 
 
-def test_s106_29_a_head_with_parts_waits_on_them_and_then_on_its_check(ts: ModuleType) -> None:
+def test_s106_29_a_head_with_parts_waits_on_them_and_then_on_its_check() -> None:
     head, check = started_pair()
     head["subIssues"]["nodes"].append(sub_node(8))
     part = with_subs(open_issue(8))
-    found = read(ts, [head, check, part])
+    found = read([head, check, part])
     assert found[7][0] == "BLOCKED" and found[7][1].startswith("children 0/1 closed"), found[7]
     assert found[50] == ("BLOCKED", "project #7: check waits on its work (1 of 1 parts open)")
     head["subIssues"]["nodes"][-1] = {**sub_node(8, "CLOSED"), "closedAt": "2026-11-28T10:00:00Z"}
-    done = read(ts, [head, check])
+    done = read([head, check])
     assert done[7] == ("BLOCKED", "project #7: check #50 due (0 of 1 parts open)")
     assert done[50] == ("VERIFY_DUE", "project #7: run its ## Check")
 
 
-def test_s106_29_a_due_check_still_waits_on_its_own_holds(ts: ModuleType) -> None:
+def test_s106_29_a_due_check_still_waits_on_its_own_holds() -> None:
     head, check = started_pair(part_of(80, "MERGED", "2026-11-28T10:00:00Z"))
     check["blockedBy"] = forward([sub_node(1802)])  # spec 160: the relation, never a Depends on line
-    started = ts.started_projects([head, check], REPO)
-    found = ts.classify_open(check, "Triage:", "postponed", {}, None, REPO, started=started[50])
+    started = triage_rules.started_projects([head, check], REPO)
+    found = triage_rules.classify_open(check, "Triage:", "postponed", {}, None, REPO, started=started[50])
     assert found == ("BLOCKED", "o/r#1802:open project #7")
 
 
-def test_s106_29_a_head_is_never_held_on_its_check_named_on_a_depends_on_line(ts: ModuleType) -> None:
+def test_s106_29_a_head_is_never_held_on_its_check_named_on_a_depends_on_line() -> None:
     """#2162: `project check` links the check as the head's sub-issue; neither it nor a reading of
     the head's body naming it holds the head while its work is open, in any spelling of the
     reference (spec 160: a `Depends on` line alone holds nothing)"""
@@ -200,8 +203,8 @@ def test_s106_29_a_head_is_never_held_on_its_check_named_on_a_depends_on_line(ts
         head, check = started_pair(*prs, comments=(IMPLEMENT, *comments))
         head["body"] = body
         head = depends_read(head, *depends) if depends else head
-        started = ts.started_projects([head, check], REPO, BOT)
-        found: tuple[str, str] = ts.classify_open(
+        started = triage_rules.started_projects([head, check], REPO, BOT)
+        found: tuple[str, str] = triage_rules.classify_open(
             head, "Triage:", "postponed", states, None, REPO, BOT, started=started[7]
         )
         return found
@@ -217,7 +220,7 @@ def test_s106_29_a_head_is_never_held_on_its_check_named_on_a_depends_on_line(ts
     assert done == ("BLOCKED", "project #7: check #50 due (no part filed, 1 PR merged)")
 
 
-def test_s106_29_an_agents_hold_sentence_on_the_heads_check_asks_for_no_link(ts: ModuleType) -> None:
+def test_s106_29_an_agents_hold_sentence_on_the_heads_check_asks_for_no_link() -> None:
     """#2162: the check is the head's sub-issue already, so an agent's comment naming it as a hold
     reads neither as a hold nor as HOLD_UNLINKED; another issue it names holds the head"""
     states = {(*REPO, 50): "OPEN", (*REPO, 9): "OPEN"}
@@ -226,8 +229,8 @@ def test_s106_29_an_agents_hold_sentence_on_the_heads_check_asks_for_no_link(ts:
     def head_reads(said: str, body: str = "Build it.") -> tuple[str, str]:
         head, check = started_pair(comments=(IMPLEMENT, f"{said}\n<!-- shipmill:agent -->"))
         head["body"] = body
-        started = ts.started_projects([head, check], REPO)
-        found: tuple[str, str] = ts.classify_open(
+        started = triage_rules.started_projects([head, check], REPO)
+        found: tuple[str, str] = triage_rules.classify_open(
             head, "Triage:", "postponed", states, None, REPO, issues=issues, started=started[7]
         )
         return found
@@ -249,11 +252,11 @@ def test_s106_29_the_run_reads_a_started_project(tmp_path: Path) -> None:
     assert rows[50]["state"] == "BLOCKED"
 
 
-def test_s106_29_a_reverted_part_of_pr_is_no_done_work(ts: ModuleType) -> None:
+def test_s106_29_a_reverted_part_of_pr_is_no_done_work() -> None:
     head, check = started_pair(part_of(80, "MERGED", "2026-11-28T10:00:00Z"))
     revert = {"body": threads.reverted(80, 81), "createdAt": "2026-11-29T10:00:00Z"}
     head["comments"]["nodes"].append({**revert, "author": {"__typename": "Bot", "login": "app"}})
-    standing = ts.started_projects([head, check], REPO, "app[bot]", {(*REPO, 81): "OPEN"})
+    standing = triage_rules.started_projects([head, check], REPO, "app[bot]", {(*REPO, 81): "OPEN"})
     assert standing[50].done is False
-    refused = ts.started_projects([head, check], REPO, "app[bot]", {(*REPO, 81): "CLOSED_UNMERGED"})
+    refused = triage_rules.started_projects([head, check], REPO, "app[bot]", {(*REPO, 81): "CLOSED_UNMERGED"})
     assert refused[50].done is True  # the revert closed unmerged: #80 counts again

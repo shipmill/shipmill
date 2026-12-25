@@ -14,6 +14,7 @@ from shipmill import cli_command
 from shipmill.agent_marker import MARKER, PAIR, carries, closed_with, decided_by, marked, unmarked
 from shipmill.app import Answer
 from shipmill.app_gh import filed_body, person_args, without_author_email
+from shipmill.domain.items import item_rules, triage_text
 from shipmill.domain.items.credit import Actor, ThreadComment, answers, issue_deciders
 from shipmill.domain.items.origin import Origin
 from shipmill.errors import ReleaseError
@@ -354,13 +355,13 @@ def test_s051_13_triage_state_reads_a_person_written_record_as_an_agents(
     ts: ModuleType, person_body: str, bot_login: str | None
 ) -> None:
     assert ts.by_agent(person_body)
-    assert not ts.by_person("octocat", "OWNER", person_body, bot_login)
+    assert not item_rules.by_person("octocat", "OWNER", person_body, bot_login)
     assert not ts.replies(threads.row("octocat", "OWNER", person_body), bot_login)
-    assert not ts.vetoes(threads.row("octocat", "OWNER", "Veto: no\n\n" + person_body), bot_login)
+    assert not item_rules.vetoes(threads.row("octocat", "OWNER", "Veto: no\n\n" + person_body), bot_login)
     asked = gql_bot(QUESTION) if bot_login else gql_comment(QUESTION)
     triaged = gql_bot(marked("Triage: implement"))  # as the App's triage line comes before its question
     item: dict[str, Any] = issue(triaged, asked, gql_comment(person_body, by="octocat", association="OWNER"))
-    assert ts.gated(item, bot_login, False) == ("NEEDS_DECISION", "waits on a reply")
+    assert triage_text.gated(item, bot_login, False) == ("NEEDS_DECISION", "waits on a reply")
 
 
 def test_s051_13_watch_state_leaves_the_question_waiting(ws: ModuleType, person_body: str) -> None:

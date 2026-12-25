@@ -20,7 +20,6 @@ from shipmill.domain.items.item import Rollup
 from shipmill.domain.items.verdict import VERDICT_KEY_SCHEMA, BaseHead, StoredRefusal, StoredVerdict, VerdictKey
 from shipmill.domain.reference import ItemRef
 
-COLUMNS = ("pull", "repo", "key", "word", "lines", "refusals", "held", "last_held_merge", "judged_at")
 TABLE = (
     "CREATE TABLE IF NOT EXISTS verdicts (pull TEXT PRIMARY KEY, repo TEXT NOT NULL, key TEXT NOT NULL,"
     " word TEXT NOT NULL, lines TEXT NOT NULL, refusals TEXT NOT NULL, held TEXT NOT NULL, last_held_merge TEXT,"

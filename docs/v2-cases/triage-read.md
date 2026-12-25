@@ -9,8 +9,7 @@ so there is no old test to strike: slice 8 moves it to `commands/` and writes it
 
 | Case | Held by |
 |---|---|
-| Each lifted name is the same object under its old name | `tests/test_s169_triage_read.py::test_s169_18_the_rules_are_domains_and_the_reads_forges` |
-| A read `forge` refuses raises, and the command prints its line and exits 2 | `tests/test_s169_triage_read.py::test_s169_18_forge_raises_and_the_read_exits_2` |
+| A read `forge` refuses raises, and the command prints its line and exits 2 | `tests/test_s169_triage_read.py::test_s169_18_forge_raises_what_github_refused` |
 | The first query's tags are not asked again | `tests/test_s169_triage_read.py::test_s169_18_the_first_querys_tags_are_asked_once` |
 | The calls started early are the ones the run asks for | `tests/test_parallel_gh_reads.py::test_2287_triage_pages_older_tags_and_their_compare_ahead`, `tests/test_parallel_gh_reads.py::test_2287_triage_reads_the_direction_history_ahead` |
 

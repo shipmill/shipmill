@@ -14,10 +14,7 @@ from shipmill.domain.marks.thread_marks import CheckMark as CheckMark
 from shipmill.domain.marks.thread_marks import HandOffMark as HandOffMark
 from shipmill.domain.marks.thread_marks import check as check
 from shipmill.domain.marks.thread_marks import check_of as check_of
-from shipmill.domain.marks.thread_marks import check_pair as check_pair
-from shipmill.domain.marks.thread_marks import handoff as handoff
 from shipmill.domain.marks.thread_marks import handoff_of as handoff_of
-from shipmill.domain.marks.thread_marks import handoff_pair as handoff_pair
 from shipmill.domain.marks.thread_marks import kind as kind
 from shipmill.domain.marks.thread_marks import of as of
 from shipmill.domain.marks.thread_marks import opening as opening
@@ -25,4 +22,3 @@ from shipmill.domain.marks.thread_marks import opens as opens
 from shipmill.domain.marks.thread_marks import pair as pair
 from shipmill.domain.marks.thread_marks import veto_handled as veto_handled
 from shipmill.domain.marks.thread_marks import veto_handled_of as veto_handled_of
-from shipmill.domain.marks.thread_marks import veto_handled_pair as veto_handled_pair

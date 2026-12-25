@@ -11,12 +11,12 @@ from typing import Any
 
 import pytest
 
-from shipmill import command_marks, item_cache, model
+from shipmill import command_marks, item_cache, item_facts, model
+from shipmill.domain.items import item_rules
 from shipmill.errors import ReleaseError
 from shipmill.item_cache import Cache
-from shipmill.state import triage
 
-from . import items, threads, verdicts
+from . import items, threads, triage_rules, verdicts
 from .test_s158_triage_checks import read_check
 from .test_s158_triage_facts import BOT, LOCAL, REPO, T0, author, checkout, issue, round_trip, run_in_checkout, said
 from .test_triage_state import forward
@@ -199,24 +199,24 @@ REFUSED_REVERT = {("o", "r", 21): "CLOSED_UNMERGED"}
 
 
 def classify(node: dict[str, Any], bot: str | None, states: dict[Any, str], pulls: Any = None) -> tuple[str, str]:
-    return triage.classify_open(node, "Triage:", "postponed", {**states}, None, REPO, bot, now=NOW, pulls=pulls)
+    return triage_rules.classify_open(node, "Triage:", "postponed", {**states}, None, REPO, bot, now=NOW, pulls=pulls)
 
 
 @pytest.mark.parametrize("name", sorted(NODES))
 def test_the_pull_requests_read_from_the_facts_as_the_text_reads_them(tmp_path: Path, name: str) -> None:
     node = NODES[name]
     for bot in (None, BOT):  # D-62: whose body is shipmill's own turns on the App, so the read takes it
-        facts = triage.issue_facts(node, REPO, bot_login=bot)
+        facts = item_facts.issue_facts(node, REPO, bot_login=bot)
         kept = round_trip(tmp_path / "shipmill" / str(bot), facts)
         assert kept == facts
-        read = triage.pulls_read(node, REPO, bot)
-        assert triage.pulls_rule(facts, bot) == read, bot
-        assert triage.pulls_rule(kept, bot) == read, bot
-        assert triage.stack_base(triage.pulls_rule(kept, bot)) == triage.stack_base(read)
+        read = item_rules.pulls_read(node, REPO, bot)
+        assert item_rules.pulls_rule(facts, bot) == read, bot
+        assert item_rules.pulls_rule(kept, bot) == read, bot
+        assert item_rules.stack_base(item_rules.pulls_rule(kept, bot)) == item_rules.stack_base(read)
         for states in (STATES, REFUSED_REVERT):
             text = classify(node, bot, states)
-            assert classify(node, bot, states, triage.pulls_rule(facts, bot)) == text, (bot, states)
-            assert classify(node, bot, states, triage.pulls_rule(kept, bot)) == text, (bot, states)
+            assert classify(node, bot, states, item_rules.pulls_rule(facts, bot)) == text, (bot, states)
+            assert classify(node, bot, states, item_rules.pulls_rule(kept, bot)) == text, (bot, states)
 
 
 def test_the_fixtures_reach_every_state_the_pull_requests_decide() -> None:
@@ -233,38 +233,38 @@ def test_the_fixtures_reach_every_state_the_pull_requests_decide() -> None:
 
 def test_the_facts_carry_what_only_the_text_said_before() -> None:
     """Each pull request's link, spec line, author and draft, and a revert's marker"""
-    spec = triage.issue_facts(NODES["an open spec"], REPO).pulls
+    spec = item_facts.issue_facts(NODES["an open spec"], REPO).pulls
     assert spec == (
         model.LinkedPull(
             20, model.PullState.OPEN, model.PullLink.PART, True, model.Author("amy", model.Association.OWNER)
         ),
     )
-    hand = triage.issue_facts(NODES["linked by hand and as a part"], REPO).pulls[0]
+    hand = item_facts.issue_facts(NODES["linked by hand and as a part"], REPO).pulls[0]
     assert hand.link is model.PullLink.WHOLE and hand.merged_at == at(2) and hand.author is not None
     assert hand.author.association is model.Association.OWNER  # the cross-reference's, not the hand link's NONE
-    mention = triage.issue_facts(NODES["a mention alone"], REPO).pulls[0]
+    mention = item_facts.issue_facts(NODES["a mention alone"], REPO).pulls[0]
     assert mention.link is None and not mention.spec
-    assert triage.issue_facts(NODES["another repo's closer"], REPO).pulls == ()
-    draft = triage.issue_facts(NODES["the app's draft asking"], REPO).pulls[0]
+    assert item_facts.issue_facts(NODES["another repo's closer"], REPO).pulls == ()
+    draft = item_facts.issue_facts(NODES["the app's draft asking"], REPO).pulls[0]
     assert (
         draft.draft
         and "needs-decision" in draft.labels
         and draft.author == model.Author(BOT, model.Association.NONE, True)
     )
-    comments = triage.issue_facts(NODES["a standing revert"], REPO).comments[:-1]  # less body_read
+    comments = item_facts.issue_facts(NODES["a standing revert"], REPO).comments[:-1]  # less body_read
     marks = [command_marks.reverted_of(r.opening, "o/r") for r in comments]
     assert marks == [None, command_marks.RevertMark(20, 21)]
-    below = triage.issue_facts(NODES["a revert marked below the first line"], REPO).comments[1]
+    below = item_facts.issue_facts(NODES["a revert marked below the first line"], REPO).comments[1]
     assert command_marks.reverted_of(below.opening, "o/r") is None
 
 
 def test_the_facts_hold_no_text_of_a_pull_request(tmp_path: Path) -> None:
     node = linked(cross(pr(20, "OPEN", "Spec for #7\n\nPart of #7: the secret plan", title="Ship the secret")))
-    row = item_cache.encode(triage.issue_facts(node, REPO), T0).row
+    row = item_cache.encode(item_facts.issue_facts(node, REPO), T0).row
     stored = json.dumps(row)
     for text in ("secret", "Spec for", "Part of", "Reopened"):
         assert text not in stored
-    reverted = item_cache.encode(triage.issue_facts(NODES["a standing revert"], REPO), T0).row
+    reverted = item_cache.encode(item_facts.issue_facts(NODES["a standing revert"], REPO), T0).row
     assert "Reopened" not in json.dumps(reverted)
 
 
@@ -302,6 +302,6 @@ def test_the_triage_read_prints_the_states_its_rows_pull_requests_give(tmp_path:
         for node in nodes:
             known = cache.known(model.ItemRef("o/r", node["number"]))
             assert known is not None
-            assert triage.pulls_rule(known.facts, BOT) == triage.pulls_read(node, REPO, BOT)
+            assert item_rules.pulls_rule(known.facts, BOT) == item_rules.pulls_read(node, REPO, BOT)
     finally:
         cache.close()

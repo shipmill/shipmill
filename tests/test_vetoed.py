@@ -20,13 +20,16 @@ import pytest
 from shipmill import item_rules, question_family
 from shipmill.autonomy import Autonomy
 from shipmill.commands import state_watch
+from shipmill.domain.items import triage_rows, triage_text
+from shipmill.forge import triage_queries
 from shipmill.gate import Action, decide, parse_findings
 from shipmill.state import triage as triage_state
 from tests import questions
 from tests import test_pr_gate as pg
 from tests import test_watch_tiers as tiers
 
-from . import threads, verdicts, watch_out
+from . import threads, triage_rules, verdicts, watch_out
+from .given import some
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
@@ -93,9 +96,9 @@ def issue(*comments: dict[str, Any], labels: tuple[str, ...] = ("decided",)) -> 
     return threads.read_typed(node, BOT, "romamo")
 
 
-def state(ts: ModuleType, item: dict[str, Any], bot_login: str | None = BOT) -> tuple[str, str]:
+def state(item: dict[str, Any], bot_login: str | None = BOT) -> tuple[str, str]:
     """As triage_state.py's main reads an open issue"""
-    found: tuple[str, str] = ts.gated(item, bot_login, False) or ts.classify_open(
+    found: tuple[str, str] = triage_text.gated(item, bot_login, False) or triage_rules.classify_open(
         item, "Triage:", "postponed", {}, None, REPO, bot_login
     )
     return found
@@ -104,37 +107,37 @@ def state(ts: ModuleType, item: dict[str, Any], bot_login: str | None = BOT) -> 
 # -- S-030-14: an open issue
 
 
-def test_s030_14_a_collaborators_veto_after_the_bots_decided_marker_reads_vetoed(ts: ModuleType) -> None:
-    assert state(ts, issue(decided(), comment(VETO))) == ("VETOED", "vetoed by @amy")
-    assert "VETOED" in ts.ACTION  # an action: the script exits 1
+def test_s030_14_a_collaborators_veto_after_the_bots_decided_marker_reads_vetoed() -> None:
+    assert state(issue(decided(), comment(VETO))) == ("VETOED", "vetoed by @amy")
+    assert "VETOED" in triage_rows.ACTION  # an action: the script exits 1
     # the first word in any case, from an OWNER or MEMBER too
     for body, association in (("veto, see the thread", "OWNER"), ("VETO", "MEMBER"), ("\n\nVeto.", "COLLABORATOR")):
-        assert state(ts, issue(decided(), comment(body, association=association)))[0] == "VETOED", body
+        assert state(issue(decided(), comment(body, association=association)))[0] == "VETOED", body
 
 
-def test_s030_14_a_contributors_veto_or_a_veto_mid_comment_leaves_the_usual_state(ts: ModuleType) -> None:
-    assert state(ts, issue(decided())) == ("NEEDS_PR", "")
-    assert state(ts, issue(decided(), comment("veto", by="eve", association="CONTRIBUTOR")))[0] == "NEEDS_PR"
-    assert state(ts, issue(decided(), comment("I would veto this one", association="OWNER")))[0] == "NEEDS_PR"
-    assert state(ts, issue(decided(), comment("vetoes are rare", association="OWNER")))[0] == "NEEDS_PR"
+def test_s030_14_a_contributors_veto_or_a_veto_mid_comment_leaves_the_usual_state() -> None:
+    assert state(issue(decided())) == ("NEEDS_PR", "")
+    assert state(issue(decided(), comment("veto", by="eve", association="CONTRIBUTOR")))[0] == "NEEDS_PR"
+    assert state(issue(decided(), comment("I would veto this one", association="OWNER")))[0] == "NEEDS_PR"
+    assert state(issue(decided(), comment("vetoes are rare", association="OWNER")))[0] == "NEEDS_PR"
     # nor does the bot veto its own decision
-    assert state(ts, issue(decided(), comment("Veto", by=BOT, association="MEMBER")))[0] == "NEEDS_PR"
+    assert state(issue(decided(), comment("Veto", by=BOT, association="MEMBER")))[0] == "NEEDS_PR"
 
 
-def test_s030_14_a_newer_veto_handled_comment_by_the_bot_answers_the_veto(ts: ModuleType) -> None:
+def test_s030_14_a_newer_veto_handled_comment_by_the_bot_answers_the_veto() -> None:
     handled = comment(HANDLED, by=BOT, association="NONE")
-    assert state(ts, issue(decided(), comment(VETO), handled))[0] == "NEEDS_PR"
+    assert state(issue(decided(), comment(VETO), handled))[0] == "NEEDS_PR"
     # an outsider's veto-handled marker answers nothing, and a veto after the handled one counts again
     outsider = comment(HANDLED, by="eve", association="NONE")
-    assert state(ts, issue(decided(), comment(VETO), outsider))[0] == "VETOED"
-    assert state(ts, issue(decided(), comment(VETO), handled, comment("Veto again")))[0] == "VETOED"
+    assert state(issue(decided(), comment(VETO), outsider))[0] == "VETOED"
+    assert state(issue(decided(), comment(VETO), handled, comment("Veto again")))[0] == "VETOED"
 
 
-def test_s030_14_a_veto_counts_only_after_a_trusted_decided_marker_on_a_labelled_issue(ts: ModuleType) -> None:
-    assert state(ts, issue(comment(VETO), decided()))[0] == "NEEDS_PR"  # before the decision
+def test_s030_14_a_veto_counts_only_after_a_trusted_decided_marker_on_a_labelled_issue() -> None:
+    assert state(issue(comment(VETO), decided()))[0] == "NEEDS_PR"  # before the decision
     outsider = comment(DECIDED, by="eve", association="NONE")
-    assert state(ts, issue(outsider, comment(VETO)))[0] == "NEEDS_PR"
-    assert state(ts, issue(decided(), comment(VETO), labels=()))[0] == "NEEDS_PR"  # no decided label
+    assert state(issue(outsider, comment(VETO)))[0] == "NEEDS_PR"
+    assert state(issue(decided(), comment(VETO), labels=()))[0] == "NEEDS_PR"  # no decided label
     # spec 160: a legacy first-line decided marker is no marker, and a decided pair counts only
     # where it opens shipmill's own text: one past prose is quoted
     legacy = comment(
@@ -143,27 +146,27 @@ def test_s030_14_a_veto_counts_only_after_a_trusted_decided_marker_on_a_labelled
         by=BOT,
         association="NONE",
     )
-    assert state(ts, issue(legacy, comment(VETO)))[0] == "NEEDS_PR"
+    assert state(issue(legacy, comment(VETO)))[0] == "NEEDS_PR"
     quoted = comment(f"About this:\n{DECIDED}", by=BOT, association="NONE")
-    assert state(ts, issue(quoted, comment(VETO)))[0] == "NEEDS_PR"
+    assert state(issue(quoted, comment(VETO)))[0] == "NEEDS_PR"
     # without --bot-login, a trusted author's marker is the decision
-    assert state(ts, issue(comment(DECIDED, association="MEMBER"), comment(VETO)), None)[0] == "VETOED"
+    assert state(issue(comment(DECIDED, association="MEMBER"), comment(VETO)), None)[0] == "VETOED"
 
 
-def test_s030_14_vetoed_is_read_right_after_decided_and_before_any_other_state(ts: ModuleType) -> None:
+def test_s030_14_vetoed_is_read_right_after_decided_and_before_any_other_state() -> None:
     question = comment(questions.question("which?", to="amy"), by=BOT, association="NONE")
     both = ("needs-decision", "decided")
     # a session that took the veto up as a question: the question waits, then its answer is DECIDED
-    assert state(ts, issue(decided(), comment(VETO), question, labels=both))[0] == "NEEDS_DECISION"
-    assert state(ts, issue(decided(), comment(VETO), question, comment("1"), labels=both))[0] == "DECIDED"
+    assert state(issue(decided(), comment(VETO), question, labels=both))[0] == "NEEDS_DECISION"
+    assert state(issue(decided(), comment(VETO), question, comment("1"), labels=both))[0] == "DECIDED"
     # a veto naming an open issue is no hold, and a postponed or blocked issue still reads VETOED
     held = issue(decided(), comment("Veto: this waits on o/r#40"), labels=("decided", "postponed", "blocked"))
-    assert state(ts, held)[0] == "VETOED"
+    assert state(held)[0] == "VETOED"
     # an upstream report still waits outside, and an untrusted author's issue stays UNTRUSTED
-    assert state(ts, issue(decided(), comment(VETO), labels=("decided", "upstream")))[0] == "UPSTREAM"
+    assert state(issue(decided(), comment(VETO), labels=("decided", "upstream")))[0] == "UPSTREAM"
     outsiders = issue(decided(), comment(VETO))
     outsiders["author"], outsiders["authorAssociation"] = author("eve"), "NONE"
-    assert ts.gated(outsiders, BOT, True)[0] == "UNTRUSTED"
+    assert some(triage_text.gated(outsiders, BOT, True))[0] == "UNTRUSTED"
 
 
 # -- #1482: a maintainer's veto relayed by a session through the App (D-103)
@@ -187,9 +190,9 @@ def vetoed(text: str = "keep it open", named: str = "amy", by: str = BOT) -> dic
 LEGACY_VETO = "Decision by `@amy`, relayed by Claude Code\n\nown: veto\n\n<!-- shipmill:agent -->\n"
 
 
-def relayed_state(ts: ModuleType, item: dict[str, Any], maintainers: frozenset[str] = MAINTAINERS) -> tuple[str, str]:
+def relayed_state(item: dict[str, Any], maintainers: frozenset[str] = MAINTAINERS) -> tuple[str, str]:
     """As triage_state.py's main reads an open issue with --role maintainer=amy"""
-    found: tuple[str, str] = ts.gated(item, BOT, False, maintainers=maintainers) or ts.classify_open(
+    found: tuple[str, str] = triage_text.gated(item, BOT, False, maintainers=maintainers) or triage_rules.classify_open(
         item, "Triage:", "postponed", {}, None, REPO, BOT
     )
     return found
@@ -204,31 +207,29 @@ def relayed_state(ts: ModuleType, item: dict[str, Any], maintainers: frozenset[s
         ("Relayed by Claude Code.\nNote: said in the session", {"basis": "item"}),
     ],
 )
-def test_1482_a_relayed_veto_naming_the_maintainer_reads_vetoed(
-    ts: ModuleType, prose: str, keys: dict[str, Any]
-) -> None:
+def test_1482_a_relayed_veto_naming_the_maintainer_reads_vetoed(prose: str, keys: dict[str, Any]) -> None:
     veto = relay(prose=prose, own=True, veto=True, **keys)
-    assert relayed_state(ts, issue(decided(), veto)) == ("VETOED", "vetoed by @amy")
+    assert relayed_state(issue(decided(), veto)) == ("VETOED", "vetoed by @amy")
     # the maintainer named in any case
     named = relay("Amy", prose=prose, own=True, veto=True, **keys)
-    assert relayed_state(ts, issue(decided(), named)) == ("VETOED", "vetoed by @Amy")
+    assert relayed_state(issue(decided(), named)) == ("VETOED", "vetoed by @Amy")
 
 
-def test_1482_a_relayed_veto_reads_vetoed_on_a_closed_issue_and_a_pull_request(ts: ModuleType) -> None:
+def test_1482_a_relayed_veto_reads_vetoed_on_a_closed_issue_and_a_pull_request() -> None:
     data = {"vetoable": {"nodes": [closed(9, decided(), vetoed())]}, "closed": {"nodes": []}}
-    rows = ts.closed_rows(data, 20, "release-blocker", "incident", BOT, maintainers=MAINTAINERS)
+    rows = triage_rules.closed_rows(data, ("o", "r"), BOT, maintainers=MAINTAINERS)
     assert rows == [
         {"number": 9, "state": "VETOED", "title": "issue 9", "note": "closed, vetoed by @amy", "closed": True}
     ]
     relayed = threads.row(BOT, "NONE", vetoed()["body"])
-    assert ts.vetoed([*threads.rows(*DECIDED_PR), relayed], BOT, MAINTAINERS) == "amy"
+    assert item_rules.vetoed([*threads.rows(*DECIDED_PR), relayed], BOT, MAINTAINERS) == "amy"
     assert item_rules.unhandled_veto([*threads.rows(*DECIDED_PR), relayed], BOT, MAINTAINERS) == 1
 
 
-def test_1482_a_newer_veto_handled_marker_answers_a_relayed_veto(ts: ModuleType) -> None:
+def test_1482_a_newer_veto_handled_marker_answers_a_relayed_veto() -> None:
     handled = comment(HANDLED, by=BOT, association="NONE")
-    assert relayed_state(ts, issue(decided(), vetoed(), handled))[0] == "NEEDS_PR"
-    assert relayed_state(ts, issue(decided(), vetoed(), handled, vetoed("close it after all")))[0] == "VETOED"
+    assert relayed_state(issue(decided(), vetoed(), handled))[0] == "NEEDS_PR"
+    assert relayed_state(issue(decided(), vetoed(), handled, vetoed("close it after all")))[0] == "VETOED"
 
 
 @pytest.mark.parametrize(
@@ -253,19 +254,19 @@ def test_1482_a_newer_veto_handled_marker_answers_a_relayed_veto(ts: ModuleType)
         pytest.param((decided(), comment("Veto\n\n<!-- shipmill:agent -->", by=BOT)), id="the bot's own veto"),
     ],
 )
-def test_1482_a_relay_out_of_d_103_is_no_veto(ts: ModuleType, comments: tuple[dict[str, Any], ...]) -> None:
-    assert relayed_state(ts, issue(*comments))[0] == "NEEDS_PR"
+def test_1482_a_relay_out_of_d_103_is_no_veto(comments: tuple[dict[str, Any], ...]) -> None:
+    assert relayed_state(issue(*comments))[0] == "NEEDS_PR"
 
 
-def test_1482_without_a_maintainer_given_no_relay_is_a_veto(ts: ModuleType) -> None:
-    assert relayed_state(ts, issue(decided(), vetoed()), frozenset())[0] == "NEEDS_PR"
-    assert state(ts, issue(decided(), vetoed()))[0] == "NEEDS_PR"  # gated's default
+def test_1482_without_a_maintainer_given_no_relay_is_a_veto() -> None:
+    assert relayed_state(issue(decided(), vetoed()), frozenset())[0] == "NEEDS_PR"
+    assert state(issue(decided(), vetoed()))[0] == "NEEDS_PR"  # gated's default
 
 
 def test_1482_the_maintainers_come_from_the_role_flags(ts: ModuleType) -> None:
     roles = ts.parse_roles(["maintainer=Amy,@o/core", "ops=bob"])
-    assert ts.maintainers_of(roles) == frozenset({"amy"})
-    assert ts.maintainers_of(None) == frozenset()
+    assert item_rules.maintainers_of(roles) == frozenset({"amy"})
+    assert item_rules.maintainers_of(None) == frozenset()
 
 
 # -- #1569: pr_gate.py's relayed veto when the maintainer's permission can't be read
@@ -372,12 +373,12 @@ def recent(number: int) -> dict[str, Any]:
     }
 
 
-def test_s030_15_a_closed_decided_issue_reads_vetoed_with_an_unanswered_trusted_veto(ts: ModuleType) -> None:
+def test_s030_15_a_closed_decided_issue_reads_vetoed_with_an_unanswered_trusted_veto() -> None:
     data = {
         "vetoable": {"nodes": [closed(9, decided(), comment(VETO)), closed(8, decided())]},
         "closed": {"nodes": [recent(9), recent(8)]},
     }
-    rows = ts.closed_rows(data, 20, "release-blocker", "incident", BOT)
+    rows = triage_rules.closed_rows(data, ("o", "r"), BOT)
     # #9 reads VETOED and nothing else; #8, with no veto, reads only what any closed issue reads
     assert rows == [
         {"number": 9, "state": "VETOED", "title": "issue 9", "note": "closed, vetoed by @amy", "closed": True},
@@ -385,7 +386,7 @@ def test_s030_15_a_closed_decided_issue_reads_vetoed_with_an_unanswered_trusted_
     ]
 
 
-def test_s030_15_a_closed_decided_issue_reports_nothing_without_an_unanswered_trusted_veto(ts: ModuleType) -> None:
+def test_s030_15_a_closed_decided_issue_reports_nothing_without_an_unanswered_trusted_veto() -> None:
     handled = comment(HANDLED, by=BOT, association="NONE")
     for comments in (
         (decided(),),
@@ -393,7 +394,7 @@ def test_s030_15_a_closed_decided_issue_reports_nothing_without_an_unanswered_tr
         (decided(), comment(VETO), handled),
     ):
         data = {"vetoable": {"nodes": [closed(9, *comments)]}, "closed": {"nodes": []}}
-        assert ts.closed_rows(data, 20, "release-blocker", "incident", BOT) == []
+        assert triage_rules.closed_rows(data, ("o", "r"), BOT) == []
 
 
 class Recorder:
@@ -406,7 +407,7 @@ class Recorder:
     def __call__(self, query: str, variables: dict[str, str | int]) -> dict[str, Any]:
         self.calls.append((query, variables))
         empty: dict[str, Any] = {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []}
-        if query == self.ts.VETOABLE_PAGE:
+        if query == triage_queries.VETOABLE_PAGE:
             page = {
                 "pageInfo": {"hasNextPage": False, "endCursor": None},
                 "nodes": [closed(5, decided(), comment(VETO))],
@@ -419,14 +420,18 @@ class Recorder:
 
 def test_s030_15_the_closed_decided_issues_of_the_last_14_days_come_with_the_first_query(ts: ModuleType) -> None:
     gh = Recorder(ts)
-    data = ts.fetch("o/r", 20, run=gh, now=NOW)
+    data = triage_rules.fetch("o/r", 20, run=gh, now=NOW)
     first, page = gh.calls
-    assert first[0] == ts.QUERY and first[1]["since"] == "2026-10-11T12:00:00Z"
-    assert 'labels: ["decided"]' in ts.QUERY and "filterBy: {since: $since}" in ts.QUERY
-    assert "states: CLOSED" in ts.QUERY.split("vetoable:")[1]
-    assert page[0] == ts.VETOABLE_PAGE and page[1]["cursor"] == "v1" and page[1]["since"] == "2026-10-11T12:00:00Z"
+    assert first[0] == triage_queries.QUERY and first[1]["since"] == "2026-10-11T12:00:00Z"
+    assert 'labels: ["decided"]' in triage_queries.QUERY and "filterBy: {since: $since}" in triage_queries.QUERY
+    assert "states: CLOSED" in triage_queries.QUERY.split("vetoable:")[1]
+    assert (
+        page[0] == triage_queries.VETOABLE_PAGE
+        and page[1]["cursor"] == "v1"
+        and page[1]["since"] == "2026-10-11T12:00:00Z"
+    )
     assert [i["number"] for i in data["vetoable"]["nodes"]] == [9, 5]
-    rows = ts.closed_rows(data, 20, "release-blocker", "incident", BOT)
+    rows = triage_rules.closed_rows(data, ("o", "r"), BOT)
     assert [(r["number"], r["state"]) for r in rows] == [(5, "VETOED")]
 
 

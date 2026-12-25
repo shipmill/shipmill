@@ -12,7 +12,6 @@ from shipmill.domain.marks.config_marks import UPGRADE as UPGRADE
 from shipmill.domain.marks.config_marks import PermissionMark as PermissionMark
 from shipmill.domain.marks.config_marks import UpgradeMark as UpgradeMark
 from shipmill.domain.marks.config_marks import direction as direction
-from shipmill.domain.marks.config_marks import direction_pair as direction_pair
 from shipmill.domain.marks.config_marks import permission as permission
 from shipmill.domain.marks.config_marks import permission_pair as permission_pair
 from shipmill.domain.marks.config_marks import unread as unread

@@ -349,9 +349,9 @@ def shim_stderr(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> str:
     capsys.readouterr()
     clock = github_budget.Clock(sleep=slept.append)
     ledger = github_budget.Ledger(tmp_path / "host" / "github")
-    code = github_budget.call(
+    code = github_budget.call_ran(
         ledger, github_budget.HOST, github_budget.Priority.TICK, READ, {}, refused, lambda: None, clock
-    )
+    ).code
     assert code == 1 and slept == list(github_budget.SECONDARY_WAITS)  # the shim waited, and ran it again
     return capsys.readouterr().err
 

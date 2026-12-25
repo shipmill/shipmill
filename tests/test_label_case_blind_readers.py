@@ -11,12 +11,12 @@ from typing import Any
 import pytest
 
 from shipmill import item_rules, model
-from shipmill.domain.items import upstream_reports
+from shipmill.domain.items import closed_rules, triage_text, upstream_reports
 from shipmill.ops.gate_answer import label_names
 from shipmill.scripts import pr_gate
-from shipmill.state import setup, triage
+from shipmill.state import setup
 
-from . import questions, threads, verdicts
+from . import questions, threads, triage_rules, verdicts
 
 REPO = ("o", "r")
 BOT = "shipmill-o[bot]"
@@ -56,7 +56,7 @@ def issue(*comments: dict[str, Any], labels: tuple[str, ...]) -> dict[str, Any]:
 
 def read(item: dict[str, Any], bot_login: str | None = None) -> tuple[str, str]:
     """As triage_state.py's main reads an open issue"""
-    found: tuple[str, str] = triage.gated(item, bot_login, False) or triage.classify_open(
+    found: tuple[str, str] = triage_text.gated(item, bot_login, False) or triage_rules.classify_open(
         item, "Triage:", "postponed", {}, None, REPO, bot_login
     )
     return found
@@ -107,18 +107,18 @@ def test_s151_11_triage_reads_a_label_in_another_case_as_the_lowercase_one(
 
 def test_s151_11_a_closed_upstream_report_or_hold_label_in_another_case_reads_as_the_lowercase_one() -> None:
     closed = issue(labels=("Upstream",)) | {"stateReason": "COMPLETED", "timelineItems": {"nodes": [{"closer": None}]}}
-    assert triage.classify_closed(closed, "release-blocker") is None
+    assert closed_rules.classify_closed(closed, "release-blocker") is None
     held = closed | {"labels": {"nodes": [{"name": "Release-Blocker"}]}}
-    assert triage.classify_closed(held, "release-blocker") is None
+    assert closed_rules.classify_closed(held, "release-blocker") is None
     incident = closed | {"labels": {"nodes": [{"name": "Incident"}]}}
-    assert triage.classify_closed(incident, "release-blocker", "incident") is None
+    assert closed_rules.classify_closed(incident, "release-blocker", "incident") is None
 
 
 @pytest.mark.parametrize("label", ["Role:Infra", "ROLE:infra", "Human"])
 def test_s151_11_a_person_items_role_label_reads_in_any_case(label: str) -> None:
     item = issue(labels=(label,))
     roles = ["maintainer"] if label == "Human" else ["infra"]
-    assert triage.item_roles(item) == roles
+    assert item_rules.item_roles(item) == roles
     shown = "human" if label == "Human" else "role:infra"
     assert item_rules.no_assignee_note(item) == f"labelled {shown}, no assignee"
 

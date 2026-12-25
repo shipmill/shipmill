@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from shipmill.domain.items import triage_text
 from shipmill.state import triage as triage_state
 
 from . import configs, watch_out
@@ -88,27 +89,29 @@ def triage_line(number: int, state: str) -> str:
     return json.dumps({"number": number, "state": state, "title": "t", "note": ""})
 
 
-def test_s034_5_the_label_is_triage_states_one_definition(ts: ModuleType, ws: ModuleType) -> None:
-    assert ts.DIRECTION_LABEL == ws.DIRECTION_LABEL == "shipmill-direction"
+def test_s034_5_the_label_is_triage_states_one_definition(ws: ModuleType) -> None:
+    assert triage_text.DIRECTION_LABEL == ws.DIRECTION_LABEL == "shipmill-direction"
     assert configs.direction().startswith(f"{PAIR}\n")
 
 
 @pytest.mark.parametrize("association", ["OWNER", "MEMBER", "COLLABORATOR"])
-def test_s034_5_a_trusted_authors_labelled_marked_issue_is_a_direction_issue(ts: ModuleType, association: str) -> None:
-    assert ts.direction_issue(issue(association=association), None) is True
-    assert ts.direction_issue(issue(association=association), BOT) is True
+def test_s034_5_a_trusted_authors_labelled_marked_issue_is_a_direction_issue(association: str) -> None:
+    assert triage_text.direction_issue(issue(association=association), None) is True
+    assert triage_text.direction_issue(issue(association=association), BOT) is True
 
 
-def test_s034_5_the_bot_logins_issue_is_a_direction_issue(ts: ModuleType) -> None:
-    assert ts.direction_issue(issue(by=BOT, association="NONE"), BOT) is True
-    assert ts.direction_issue(issue(by="Shipmill-O[bot]", association="NONE"), BOT) is True  # logins ignore case
-    assert ts.direction_issue(issue(by=BOT, association="NONE"), None) is False  # no --bot-login, no trust
-    assert ts.direction_issue(issue(by="other-app[bot]", association="NONE"), BOT) is False
+def test_s034_5_the_bot_logins_issue_is_a_direction_issue() -> None:
+    assert triage_text.direction_issue(issue(by=BOT, association="NONE"), BOT) is True
+    assert (
+        triage_text.direction_issue(issue(by="Shipmill-O[bot]", association="NONE"), BOT) is True
+    )  # logins ignore case
+    assert triage_text.direction_issue(issue(by=BOT, association="NONE"), None) is False  # no --bot-login, no trust
+    assert triage_text.direction_issue(issue(by="other-app[bot]", association="NONE"), BOT) is False
 
 
 @pytest.mark.parametrize("association", ["CONTRIBUTOR", "FIRST_TIME_CONTRIBUTOR", "FIRST_TIMER", "NONE"])
-def test_s034_5_anyone_elses_labelled_marked_issue_is_no_direction_issue(ts: ModuleType, association: str) -> None:
-    assert ts.direction_issue(issue(by="mallory", association=association), BOT) is False
+def test_s034_5_anyone_elses_labelled_marked_issue_is_no_direction_issue(association: str) -> None:
+    assert triage_text.direction_issue(issue(by="mallory", association=association), BOT) is False
 
 
 @pytest.mark.parametrize(
@@ -121,8 +124,8 @@ def test_s034_5_anyone_elses_labelled_marked_issue_is_no_direction_issue(ts: Mod
     ],
     ids=["crlf", "alone", "legacy", "no-pair"],
 )
-def test_s034_5_shipmills_labelled_issue_is_the_direction_issue_read_or_unread(ts: ModuleType, body: str) -> None:
-    assert ts.direction_issue(issue(body=body), None) is True
+def test_s034_5_shipmills_labelled_issue_is_the_direction_issue_read_or_unread(body: str) -> None:
+    assert triage_text.direction_issue(issue(body=body), None) is True
 
 
 @pytest.mark.parametrize(
@@ -134,21 +137,21 @@ def test_s034_5_shipmills_labelled_issue_is_the_direction_issue_read_or_unread(t
         "",
     ],
 )
-def test_s034_5_a_persons_text_is_any_issue(ts: ModuleType, body: str) -> None:
-    assert ts.direction_issue(issue(body=body), None) is False
+def test_s034_5_a_persons_text_is_any_issue(body: str) -> None:
+    assert triage_text.direction_issue(issue(body=body), None) is False
 
 
-def test_s034_5_without_the_label_it_is_any_issue(ts: ModuleType) -> None:
-    assert ts.direction_issue(issue(labels=()), None) is False
-    assert ts.direction_issue(issue(labels=("shipmill-upgrade",)), None) is False
+def test_s034_5_without_the_label_it_is_any_issue() -> None:
+    assert triage_text.direction_issue(issue(labels=()), None) is False
+    assert triage_text.direction_issue(issue(labels=("shipmill-upgrade",)), None) is False
 
 
-def test_s034_5_with_trusted_only_the_bot_logins_issue_is_trusted_and_an_outsiders_is_not(ts: ModuleType) -> None:
+def test_s034_5_with_trusted_only_the_bot_logins_issue_is_trusted_and_an_outsiders_is_not() -> None:
     ours = issue(by=BOT, association="NONE")
-    assert ts.gated(ours, BOT, True) is None  # read on as any trusted issue, not UNTRUSTED
+    assert triage_text.gated(ours, BOT, True) is None  # read on as any trusted issue, not UNTRUSTED
     outsider = issue(by="mallory", association="NONE")
-    assert ts.gated(outsider, BOT, True) == ("UNTRUSTED", "opened by @mallory (none)")
-    assert ts.direction_issue(outsider, BOT) is False
+    assert triage_text.gated(outsider, BOT, True) == ("UNTRUSTED", "opened by @mallory (none)")
+    assert triage_text.direction_issue(outsider, BOT) is False
 
 
 def test_s034_5_the_watch_reads_the_direction_issues_from_the_rest_api(ws: ModuleType) -> None:

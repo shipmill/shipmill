@@ -14,11 +14,12 @@ import pytest
 from shipmill import walk as gate_walk
 from shipmill.domain import ShipmillError
 from shipmill.domain.items import intake_rows, plan_rows
+from shipmill.forge import intake_reads, plan_reads
 from shipmill.gate import Action, decide, parse_findings
 from shipmill.state import intake as intake_module
 from shipmill.state import triage as triage_state
 
-from . import plans, verdicts, watch_out
+from . import plans, triage_rules, verdicts, watch_out
 from .test_intake_plans import Fake, issue, plan
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -226,23 +227,21 @@ def test_s028_13_the_plans_wait_under_agents_wip(ws: ModuleType, tmp_path: Path)
             ws.configured(ws.whole(f"[agents]\nwip = {bad}\n"), tmp_path)
 
 
-def test_s028_13_a_plan_row_names_its_opener(ist: ModuleType) -> None:
+def test_s028_13_a_plan_row_names_its_opener() -> None:
     by_bot, by_hand = plan(20, "G-1"), plan(21, "G-2", author="maintainer", bot=False, association="OWNER")
-    intake = ist.fetch(
+    intake = intake_reads.fetch(
         "o/r",
         label="opportunity",
         accepted="planned",
-        marker="Triage:",
         skip=set(intake_rows.SKIP_LABELS),
         categories=None,
         autonomy="propose",
         run=Fake(plans=[by_bot, by_hand]),
     )
-    found = ist.fetch_plans(
+    found = plan_reads.fetch_plans(
         "o/r",
         intake,
-        goals=lambda: [ist.Goal("G-1", "a"), ist.Goal("G-2", "b"), ist.Goal("G-3", "c")],
-        marker="Triage:",
+        goals=lambda: [plan_rows.Goal("G-1", "a"), plan_rows.Goal("G-2", "b"), plan_rows.Goal("G-3", "c")],
         bot_login=BOT,
         wip=None,
         room=lambda limit: 1,
@@ -254,15 +253,14 @@ def test_s028_13_a_plan_row_names_its_opener(ist: ModuleType) -> None:
     assert {r.author for r in found if r.kind == "goal"} == {None}
 
 
-def test_s028_14_intake_never_reads_a_goal_plan_issue_as_feedback(ist: ModuleType) -> None:
+def test_s028_14_intake_never_reads_a_goal_plan_issue_as_feedback() -> None:
     request = issue(25, title="Plan G-1", labels=("goal-plan",), association="OWNER")
     open_plan = plan(20, "G-1")
     other = issue(26, title="Dark mode")
-    intake = ist.fetch(
+    intake = intake_reads.fetch(
         "o/r",
         label="opportunity",
         accepted="planned",
-        marker="Triage:",
         skip=intake_rows.skip_labels([]),
         categories=None,
         autonomy="propose",
@@ -285,9 +283,9 @@ def triage_item(*comments: str, labels: tuple[str, ...] = ("goal-plan",)) -> dic
     }
 
 
-def test_s028_14_triage_reads_a_plan_with_intakes_comment_as_triaged(ts: ModuleType) -> None:
+def test_s028_14_triage_reads_a_plan_with_intakes_comment_as_triaged() -> None:
     def state(item: dict[str, Any]) -> str:
-        found: str = ts.classify_open(item, "Triage:", "postponed", {}, None, ("o", "r"))[0]
+        found: str = triage_rules.classify_open(item, "Triage:", "postponed", {}, None, ("o", "r"))[0]
         return found
 
     assert state(triage_item()) == "NEW"
@@ -327,48 +325,44 @@ def test_s097_9_shipmill_gate_starts_a_session_for_plan_done(ws: ModuleType) -> 
     assert [f.detail for f in decision.work] == ["PLAN_DONE #27"]
 
 
-def test_s097_9_intakes_plan_done_row_reads_as_a_plan_line(ws: ModuleType, ist: ModuleType) -> None:
+def test_s097_9_intakes_plan_done_row_reads_as_a_plan_line(ws: ModuleType) -> None:
     """intake_state.py's own PLAN_DONE --json line, as the watch reads it"""
-    row = ist.PlanRow("G-1", "PLAN_DONE", "Plan for G-1", "closed without an outcome", 27, "plan", BOT, "NONE")
+    row = plan_rows.PlanRow("G-1", "PLAN_DONE", "Plan for G-1", "closed without an outcome", 27, "plan", BOT, "NONE")
     line = json.dumps(plan_rows.plan_json(row), sort_keys=True)
     assert ws.plans_rows(intake_lines(line), "o/r", BOT).rows[0].detail == "PLAN_DONE #27"
-    assert set(ws.PLAN_ACTION) == ist.PLAN_ACTION  # the watch's actions are intake's
+    assert set(ws.PLAN_ACTION) == plan_rows.PLAN_ACTION  # the watch's actions are intake's
 
 
 # -- a partial accept and an unclear accept (spec 096, #1709)
 
 
-def intake_plan(ist: ModuleType, number: int, state: str, note: str, **kw: Any) -> str:
+def intake_plan(number: int, state: str, note: str, **kw: Any) -> str:
     """intake_state.py's own --json line for a plan issue, as the watch reads it"""
-    row = ist.PlanRow("G-1", state, "Plan for G-1", note, number, "plan", BOT, "NONE", **kw)
+    row = plan_rows.PlanRow("G-1", state, "Plan for G-1", note, number, "plan", BOT, "NONE", **kw)
     return json.dumps(plan_rows.plan_json(row), sort_keys=True)
 
 
-def test_s096_13_the_plans_row_lists_a_partial_and_an_unclear_accept_and_no_filed_or_asked_plan(
-    ws: ModuleType, ist: ModuleType
-) -> None:
+def test_s096_13_the_plans_row_lists_a_partial_and_an_unclear_accept_and_no_filed_or_asked_plan(ws: ModuleType) -> None:
     text = intake_lines(
-        intake_plan(ist, 30, "PLAN_ACCEPTED", "not filed: W-3; dropped: W-2", kept=("W-1", "W-3"), dropped=("W-2",)),
-        intake_plan(ist, 31, "PLAN_ANSWERED", "unclear accept: W-9 is not in the plan"),
-        intake_plan(ist, 32, "PLAN_FILED", "dropped: W-2", kept=("W-1", "W-3"), dropped=("W-2",)),
-        intake_plan(ist, 33, "PLAN_OPEN", "unclear accept asked"),  # intake_state.py's note, as it prints it
+        intake_plan(30, "PLAN_ACCEPTED", "not filed: W-3; dropped: W-2", kept=("W-1", "W-3"), dropped=("W-2",)),
+        intake_plan(31, "PLAN_ANSWERED", "unclear accept: W-9 is not in the plan"),
+        intake_plan(32, "PLAN_FILED", "dropped: W-2", kept=("W-1", "W-3"), dropped=("W-2",)),
+        intake_plan(33, "PLAN_OPEN", "unclear accept asked"),  # intake_state.py's note, as it prints it
     )
     (row,) = ws.plans_rows(text, "o/r", BOT).rows
     assert row.detail == "PLAN_ANSWERED #31; PLAN_ACCEPTED #30"
     assert row.fix == "/shipmill:product-intake o/r" and row.json()["agent"] is True
     # the asked plan's question is NEEDS_DECISION's: no PLAN_OPEN row waits on it as a plan
     assert ws.plans_waiting(text, "o/r", BOT) == []
-    waiting = intake_lines(
-        intake_plan(ist, 34, "PLAN_OPEN", ""), intake_plan(ist, 33, "PLAN_OPEN", ws.UNCLEAR_ACCEPT_ASKED)
-    )
+    waiting = intake_lines(intake_plan(34, "PLAN_OPEN", ""), intake_plan(33, "PLAN_OPEN", ws.UNCLEAR_ACCEPT_ASKED))
     assert [r.detail for r in ws.plans_waiting(waiting, "o/r", BOT)] == ["#34"]
     # the note the watch skips is the one intake_state.py prints
     moved = ROOT / "src" / "shipmill" / "domain" / "items" / "plan_rows.py"  # intake_state.py's rule (spec 169)
     assert f'"PLAN_OPEN", title, "{ws.UNCLEAR_ACCEPT_ASKED}"' in moved.read_text(encoding="utf-8")
 
 
-def test_s096_13_shipmill_gate_starts_a_session_for_a_partial_accept(ws: ModuleType, ist: ModuleType) -> None:
-    line = intake_plan(ist, 30, "PLAN_ACCEPTED", "not filed: W-1; dropped: W-2", kept=("W-1",), dropped=("W-2",))
+def test_s096_13_shipmill_gate_starts_a_session_for_a_partial_accept(ws: ModuleType) -> None:
+    line = intake_plan(30, "PLAN_ACCEPTED", "not filed: W-1; dropped: W-2", kept=("W-1",), dropped=("W-2",))
     (row,) = ws.plans_rows(intake_lines(line), "o/r", BOT).rows
     decision = decide(parse_findings(json.dumps(row.json(), sort_keys=True)), [], None, NOW, dt.timedelta(hours=6))
     assert decision.action is Action.LAUNCH and [f.detail for f in decision.work] == ["PLAN_ACCEPTED #30"]

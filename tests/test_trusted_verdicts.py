@@ -9,7 +9,6 @@ import pytest
 
 from shipmill import item_rules
 from shipmill.domain.items import triage_text
-from shipmill.state import triage
 
 from . import verdicts
 from .test_s158_triage_checks import classify, facts_of
@@ -35,7 +34,7 @@ def test_an_outsiders_verdict_triages_nothing(tmp_path: Path, bot: str | None) -
     node = issue(outsider(IMPLEMENT, 1))
     facts = round_trip(tmp_path / "shipmill", facts_of(node, bot))
     assert classify(node, bot, None) == ("NEW", "")
-    assert classify(node, bot, None, triage.checks_facts(facts, bot)) == ("NEW", "")
+    assert classify(node, bot, None, item_rules.checks_facts(facts, bot)) == ("NEW", "")
 
 
 @pytest.mark.parametrize("bot", [None, BOT])
@@ -43,7 +42,7 @@ def test_an_outsiders_newer_verdict_changes_no_state(tmp_path: Path, bot: str | 
     node = issue(owner(CLARIFY, 1), outsider(IMPLEMENT, 2))
     facts = round_trip(tmp_path / "shipmill", facts_of(node, bot))
     assert classify(node, bot, None) == ("TRIAGED", "")
-    assert classify(node, bot, None, triage.checks_facts(facts, bot)) == ("TRIAGED", "")
+    assert classify(node, bot, None, item_rules.checks_facts(facts, bot)) == ("TRIAGED", "")
     assert triage_text.triage_verdict(node, "Triage:", bot) == "clarify"
 
 

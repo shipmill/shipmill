@@ -15,11 +15,13 @@ import pytest
 from shipmill import status
 from shipmill.domain.items import intake_rows, plan_rows
 from shipmill.errors import ReleaseError
+from shipmill.forge import intake_reads, plan_reads
 from shipmill.gate import Action, decide, parse_findings
 from shipmill.state import intake as intake_module
 from shipmill.status import Row, Verdict, report
 
 from . import fleet_out, watch_out
+from .given import some
 from .test_intake_plans import PLANS_NOW, Fake, full_plan, open_plan
 from .test_status_picture import REPO, facts, lines
 
@@ -109,15 +111,14 @@ def test_an_open_plan_is_never_an_action_of_the_gate(ws: ModuleType) -> None:
     assert decide(findings, [], None, NOW, dt.timedelta(hours=6)).action is Action.QUIET
 
 
-def test_intake_names_a_plans_openers_association(ist: ModuleType) -> None:
+def test_intake_names_a_plans_openers_association() -> None:
     # two goals' plans: two open plans of one goal would read the older replaced (spec 106)
     by_bot = open_plan(20)
     by_hand = open_plan(21, author="maintainer", bot=False, association="OWNER", body=full_plan("G-2"))
-    intake = ist.fetch(
+    intake = intake_reads.fetch(
         "o/r",
         label="opportunity",
         accepted="planned",
-        marker="Triage:",
         skip=set(intake_rows.SKIP_LABELS),
         categories=None,
         autonomy="propose",
@@ -125,11 +126,10 @@ def test_intake_names_a_plans_openers_association(ist: ModuleType) -> None:
     )
 
     def shown(bot_login: str | None) -> dict[int, dict[str, Any]]:
-        found = ist.fetch_plans(
+        found = plan_reads.fetch_plans(
             "o/r",
             intake,
-            goals=lambda: [ist.Goal("G-1", "a"), ist.Goal("G-2", "b")],
-            marker="Triage:",
+            goals=lambda: [plan_rows.Goal("G-1", "a"), plan_rows.Goal("G-2", "b")],
             bot_login=bot_login,
             wip=None,
             room=lambda limit: 1,
@@ -137,7 +137,7 @@ def test_intake_names_a_plans_openers_association(ist: ModuleType) -> None:
             filing=lambda issue, body: ("PLAN_FILED", ""),
             now=PLANS_NOW,  # before the plans' answer date (spec 106)
         )
-        return {r.number: plan_rows.plan_json(r) for r in found if r.kind == "plan"}
+        return {some(r.number): plan_rows.plan_json(r) for r in found if r.kind == "plan"}
 
     # #3067, S-160-6: where the App is set, the maintainer's plan pair is prose, so #21 is no plan;
     # with no --bot-login, shipmill writes as the maintainer, and its plan is #21 alone

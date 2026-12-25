@@ -7,9 +7,12 @@ from typing import Any
 
 import pytest
 
+from shipmill.domain.items import triage_rows, triage_text
+from shipmill.forge import triage_answers, triage_queries
 from shipmill.state import triage as triage_state
 
-from . import verdicts
+from . import triage_rules, verdicts
+from .given import some
 from .in_process import gh_answering, triage_run
 from .test_triage_state import comment, first_page, open_issue
 
@@ -37,8 +40,8 @@ def build(own: str | None, goal: str | None, parent_repo: str = "o/r", parent: b
     return item
 
 
-def classify(ts: ModuleType, item: dict[str, Any]) -> tuple[str, str]:
-    found: tuple[str, str] = ts.classify_open(item, "Triage:", "postponed", {}, None, REPO)
+def classify(item: dict[str, Any]) -> tuple[str, str]:
+    found: tuple[str, str] = triage_rules.classify_open(item, "Triage:", "postponed", {}, None, REPO)
     return found
 
 
@@ -49,11 +52,9 @@ def classify(ts: ModuleType, item: dict[str, Any]) -> tuple[str, str]:
         ("1.6.0", "parent #3 is in milestone 1.5.0, this is in milestone 1.6.0"),
     ],
 )
-def test_s022_12_a_build_issue_outside_its_parents_milestone_reads_off_milestone(
-    ts: ModuleType, own: str | None, note: str
-) -> None:
-    assert classify(ts, build(own, "1.5.0")) == ("OFF_MILESTONE", note)
-    assert "OFF_MILESTONE" in ts.ACTION  # the script exits 1 on it
+def test_s022_12_a_build_issue_outside_its_parents_milestone_reads_off_milestone(own: str | None, note: str) -> None:
+    assert classify(build(own, "1.5.0")) == ("OFF_MILESTONE", note)
+    assert "OFF_MILESTONE" in triage_rows.ACTION  # the script exits 1 on it
 
 
 @pytest.mark.parametrize(
@@ -66,39 +67,37 @@ def test_s022_12_a_build_issue_outside_its_parents_milestone_reads_off_milestone
         build(None, "1.5.0", parent_repo="other/lib"),  # another repo's milestones aren't this one's
     ],
 )
-def test_s022_12_one_in_the_milestone_or_whose_parent_has_none_reads_its_usual_state(
-    ts: ModuleType, item: dict[str, Any]
-) -> None:
-    assert classify(ts, item)[0] == "NEEDS_PR"
+def test_s022_12_one_in_the_milestone_or_whose_parent_has_none_reads_its_usual_state(item: dict[str, Any]) -> None:
+    assert classify(item)[0] == "NEEDS_PR"
 
 
-def test_s022_12_the_parent_repo_compares_without_case(ts: ModuleType) -> None:
-    assert classify(ts, build(None, "1.5.0", parent_repo="O/R"))[0] == "OFF_MILESTONE"
+def test_s022_12_the_parent_repo_compares_without_case() -> None:
+    assert classify(build(None, "1.5.0", parent_repo="O/R"))[0] == "OFF_MILESTONE"
 
 
-def test_s022_12_an_issue_fetched_without_milestone_fields_reads_its_usual_state(ts: ModuleType) -> None:
-    assert classify(ts, open_issue(7, [TRIAGED]))[0] == "NEEDS_PR"
+def test_s022_12_an_issue_fetched_without_milestone_fields_reads_its_usual_state() -> None:
+    assert classify(open_issue(7, [TRIAGED]))[0] == "NEEDS_PR"
 
 
-def test_s022_12_it_is_read_before_the_other_states_but_after_the_gates(ts: ModuleType) -> None:
+def test_s022_12_it_is_read_before_the_other_states_but_after_the_gates() -> None:
     item = build(None, "1.5.0")
     item["timelineItems"]["nodes"] = [{"willCloseTarget": True, "source": {"number": 8, "state": "OPEN"}}]
-    assert classify(ts, item)[0] == "OFF_MILESTONE"  # not IN_PROGRESS: one edit, then its usual state
+    assert classify(item)[0] == "OFF_MILESTONE"  # not IN_PROGRESS: one edit, then its usual state
     item["labels"]["nodes"] = [{"name": "needs-decision"}]
-    assert ts.gated(item, None, False)[0] == "NEEDS_DECISION"
+    assert some(triage_text.gated(item, None, False))[0] == "NEEDS_DECISION"
 
 
-def test_s022_12_the_parent_and_milestone_come_in_the_existing_queries(ts: ModuleType) -> None:
+def test_s022_12_the_parent_and_milestone_come_in_the_existing_queries() -> None:
     # one query asks for every open issue's parent and milestone, never a call per issue
-    for query in (ts.QUERY, ts.OPEN_PAGE):
+    for query in (triage_queries.QUERY, triage_queries.OPEN_PAGE):
         assert "milestone { title }" in query
         # STALE_HANDOFF's state and closedAt (#1313) join the same field, no query of their own
         assert "parent { number state closedAt repository { nameWithOwner } milestone { title } }" in query
     # a forge without sub-issues has no parent field either: the text query asks for neither
-    for query in (ts.TEXT_QUERY, ts.TEXT_OPEN_PAGE):
+    for query in (triage_queries.TEXT_QUERY, triage_queries.TEXT_OPEN_PAGE):
         assert "parent" not in query and "milestone { title }" in query
     error = {"extensions": {"code": "undefinedField", "fieldName": "parent"}, "message": "undefined"}
-    assert ts.native_refused({"errors": [error]}) is not None
+    assert triage_answers.native_refused({"errors": [error]}) is not None
 
 
 def test_s022_12_the_script_reports_off_milestone_and_exits_1(tmp_path: Path) -> None:

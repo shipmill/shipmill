@@ -274,7 +274,7 @@ def test_the_hooks_phrases_are_the_clis() -> None:
     """The hook tells findings from a ref that doesn't exist yet by the phrases the CLI writes;
     both ship in the same pinned release"""
     assert DELIVERY.LEAKS_MISSING_REF == leak_push.MISSING_REF
-    found = str(refusal(leak_push.COMMAND, Destination(None, None), []))
+    found = str(refusal("shipmill leaks push", Destination(None, None), []))
     assert found.startswith(DELIVERY.LEAKS_FOUND)
     assert (DELIVERY.LEAKS_LISTED, DELIVERY.LEAKS_WARNED) == (LISTED, WARNED)
 

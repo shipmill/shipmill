@@ -16,8 +16,8 @@ from shipmill import item_facts
 from shipmill.domain import grammar
 from shipmill.domain.items import item_rules, item_text, triage_states
 from shipmill.forge import item_facts as codec
-from shipmill.state import triage
 
+from . import triage_rules
 from .test_s169_mark_readers import declared
 from .test_triage_state import issue
 from .test_v2_imports import ALLOWED, SRC, imports, under
@@ -95,4 +95,4 @@ def test_s169_14_the_rule_takes_its_time_and_the_read_gives_it() -> None:
     with pytest.raises(TypeError, match="now"):
         item_rules.classify_open(issue(), "Triage", "postponed", {}, None, REPO)  # type: ignore[call-arg]
     read = item_rules.classify_open(issue(), "Triage", "postponed", {}, None, REPO, now=NOW)
-    assert read[0] == "NEW" and triage.classify_open(issue(), "Triage", "postponed", {}, None, REPO) == read
+    assert read[0] == "NEW" and triage_rules.classify_open(issue(), "Triage", "postponed", {}, None, REPO) == read

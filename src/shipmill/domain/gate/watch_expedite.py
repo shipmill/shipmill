@@ -155,7 +155,6 @@ def expedite_marked(
 # -- the classes that wait on the maintainer --------------------------------------------------
 
 AT_RISK_DAYS = 2  # a fixed date this many days away or fewer, or past, with work open, is at risk
-CLASS_STATES = ("CLASS_CONFLICT", "FIXED_DATE_AT_RISK", "FIXED_DATE_NO_DATE")
 
 
 def class_rows(opportunities: list[Opportunity], now: dt.datetime) -> list[WatchRow]:

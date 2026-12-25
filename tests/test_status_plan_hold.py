@@ -31,34 +31,34 @@ def ist() -> ModuleType:
     return intake_module
 
 
-def held_line(ist: ModuleType, number: int, state: str, note: str, until: str, met_at: str | None) -> str:
+def held_line(number: int, state: str, note: str, until: str, met_at: str | None) -> str:
     """intake_state.py's own --json line for a held plan, as the watch reads it"""
-    row = ist.PlanRow("G-1", state, "Plan for G-1", note, number, "plan", BOT, "NONE", hold=(until, met_at))
+    row = plan_rows.PlanRow("G-1", state, "Plan for G-1", note, number, "plan", BOT, "NONE", hold=(until, met_at))
     return json.dumps(plan_rows.plan_json(row), sort_keys=True)
 
 
-def lines_for(ist: ModuleType) -> str:
+def lines_for() -> str:
     """One plan in each of the three states a hold gives it"""
     return intake_lines(
-        held_line(ist, 27, "PLAN_HELD", "until release", "release", None),
-        held_line(ist, 28, "PLAN_HOLD_MET", "hold met: v1.2.0; re-check due", "release", "2026-10-02T00:00:00Z"),
-        held_line(ist, 29, "PLAN_OPEN", "hold met: 2026-10-01", "2026-10-01", "2026-10-01T00:00:00Z"),
+        held_line(27, "PLAN_HELD", "until release", "release", None),
+        held_line(28, "PLAN_HOLD_MET", "hold met: v1.2.0; re-check due", "release", "2026-10-02T00:00:00Z"),
+        held_line(29, "PLAN_OPEN", "hold met: 2026-10-01", "2026-10-01", "2026-10-01T00:00:00Z"),
     )
 
 
-def rows_for(ws: ModuleType, ist: ModuleType) -> list[Row]:
+def rows_for(ws: ModuleType) -> list[Row]:
     """The watch's rows for these plans, as `shipmill status` parses its --json lines"""
-    text = lines_for(ist)
+    text = lines_for()
     found = [*ws.plans_rows(text, REPO, BOT).rows, *ws.plans_waiting(text, REPO, BOT)]
     return [Row(r.state, r.subject, r.detail, bool(r.json()["agent"]), r.fix) for r in found]
 
 
-def test_s098_12_status_waits_on_you_only_for_the_rechecked_plan(ws: ModuleType, ist: ModuleType) -> None:
-    rows = rows_for(ws, ist)
+def test_s098_12_status_waits_on_you_only_for_the_rechecked_plan(ws: ModuleType) -> None:
+    rows = rows_for(ws)
     assert [(r.state, r.detail) for r in rows] == [("PLANS", "PLAN_HOLD_MET #28"), ("PLAN_OPEN", "#29")]
     found = report(facts(*(r for r in rows if r.state == "PLAN_OPEN")))
     assert found.verdict is Verdict.WAITS
     assert [r.text for r in found.reasons] == [f"goal plan #29 {URL}/issues/29 waits on your answer"]
-    held_only = intake_lines(held_line(ist, 27, "PLAN_HELD", "until release", "release", None))
-    met_only = intake_lines(held_line(ist, 28, "PLAN_HOLD_MET", "hold met: v1.2.0; re-check due", "release", "x"))
+    held_only = intake_lines(held_line(27, "PLAN_HELD", "until release", "release", None))
+    met_only = intake_lines(held_line(28, "PLAN_HOLD_MET", "hold met: v1.2.0; re-check due", "release", "x"))
     assert ws.plans_waiting(held_only, REPO, BOT) == ws.plans_waiting(met_only, REPO, BOT) == []

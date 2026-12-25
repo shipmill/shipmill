@@ -9,6 +9,7 @@ from shipmill import question_family
 from shipmill.agent_marker import marked
 from shipmill.commands import project_add, project_focus, project_hold
 from shipmill.commands.frame import Desk, desk
+from shipmill.domain.items import project_rows
 from shipmill.ops.moves import MoveHub
 from shipmill.ops.project_moves import Heads
 from shipmill.state import intake
@@ -50,7 +51,7 @@ def relay(word: str | None = None, *prose: str, **keys: object) -> str:
 
 def state(labels: tuple[str, ...], subs: tuple[dict[str, Any], ...] = ()) -> tuple[str, str]:
     """The head's state as intake reads it with these labels"""
-    row = intake.project_row(head(labels=labels, association="NONE", author="x", labelled_by=BOT, subs=subs), BOT)
+    row = project_rows.project_row(head(labels=labels, association="NONE", author="x", labelled_by=BOT, subs=subs), BOT)
     assert row is not None
     return row.state, row.note
 

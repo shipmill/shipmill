@@ -20,7 +20,7 @@ from dataclasses import dataclass
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import DECISION_BY_NAMED as DECISION_BY_NAMED
-from shipmill.domain.marks import agent_marker, codec
+from shipmill.domain.marks import codec
 from shipmill.domain.marks.codec import MARKS, CommentRef, KeyType, Malformed, Marker, Token
 from shipmill.domain.reference import GoalRef, ItemRef
 
@@ -111,16 +111,6 @@ def stated_answer(body: str) -> str | None:
     """The option a question states it was answered with, recommended or other: the registry keeps
     `needs-decision answer=`, which nothing writes now (spec 160 section 4, D-199); None without one"""
     return _word(question(body), "answer")
-
-
-def refused(body: str) -> str | None:
-    """Why a re-asked question says the relay before it wasn't counted, format or zone; None
-    without a relay-refused marker among the pairs that open a question"""
-    found = _opening(body)
-    if not found or not isinstance(found[0], Marker) or found[0].kind != QUESTION_KIND:
-        return None
-    refusals = [m for m in found[1:] if isinstance(m, Marker) and m.kind == REFUSED_KIND]
-    return _word(refusals[0], "reason") if refusals else None
 
 
 # -- the decided comment -------------------------------------------------------------------------
@@ -329,9 +319,3 @@ def first_line(body: str) -> str:
     """A comment's first line, past any leading blank lines, stripped: where the markers spec 160
     has not moved yet stand"""
     return body.lstrip().split("\n", 1)[0].strip()
-
-
-# -- the agent marker ----------------------------------------------------------------------------
-
-# spec 050's agent marker, any attributes after a space, matched against a stripped line
-AGENT_LINE = agent_marker.LINE

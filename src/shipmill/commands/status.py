@@ -123,7 +123,6 @@ type Runner = gh_call.Execute
 Row = WatchRow  # the watch's row (spec 166 Part 5 step 7): status reads it in this process, never a line
 Issue = TriageIssue  # the triage line, under status's old name for it (#3178)
 
-NEVER_EXITED = "(never exited)"  # launchctl's last exit code before a job's first run
 
 # watch_state.py's rows by the verdict they bring (S-009-2, S-009-5)
 STUCK_ROWS = (

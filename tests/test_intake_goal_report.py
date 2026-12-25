@@ -7,10 +7,13 @@ from typing import Any
 
 import pytest
 
-from shipmill.domain.items import intake_rows
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.items import intake_rows, plan_rows
+from shipmill.forge import intake_reads, plan_reads
 from shipmill.state import intake as intake_module
 
 from . import intake_out
+from .given import some
 from .test_intake_plans import BOT, GOALS, PLANS_NOW, Fake, issue, plan, triaged, undated
 
 
@@ -44,13 +47,12 @@ def everyone(**special: dict[str, Any]) -> dict[str, Any]:
 
 
 def due(
-    ist: ModuleType,
     fake: Fake,
     report: dict[str, Any],
     *,
     wip: int | None = None,
     room: int = 1,
-    goals: Sequence[tuple[str | None, ...]] = GOALS,
+    goals: Sequence[tuple[Any, ...]] = GOALS,
     reads: list[int] | None = None,
 ) -> dict[str, tuple[str, str]]:
     """Each goal's plan row as (state, note), the report read from the parsed gather output"""
@@ -60,98 +62,95 @@ def due(
             reads.append(1)
         return intake_out.reported(report)
 
-    intake = ist.fetch(
+    intake = intake_reads.fetch(
         "o/r",
         label="opportunity",
         accepted="planned",
-        marker="Triage:",
         skip=set(intake_rows.SKIP_LABELS),
         categories=None,
         autonomy="propose",
         run=fake,
     )
-    found = ist.fetch_plans(
+    found = plan_reads.fetch_plans(
         "o/r",
         intake,
         now=PLANS_NOW,
-        goals=lambda: [ist.Goal(*g) for g in goals],
-        marker="Triage:",
+        goals=lambda: [plan_rows.Goal(*g) for g in goals],
         bot_login=BOT,
         wip=wip,
         room=lambda limit: room,
         run=fake,
         report=read_report,
     )
-    return {r.goal: (r.state, undated(r.note)) for r in found if r.kind == "goal"}
+    return {some(r.goal): (r.state, undated(r.note)) for r in found if r.kind == "goal"}
 
 
-def test_s028_19_a_goal_the_report_reads_stalled_gets_a_stalled_plan(ist: ModuleType) -> None:
+def test_s028_19_a_goal_the_report_reads_stalled_gets_a_stalled_plan() -> None:
     report = everyone(G_2=goal_entry("G-2", stalled=True))
-    assert due(ist, Fake(), report) == {
+    assert due(Fake(), report) == {
         "G-1": ("PLAN_DUE", "no-work"),
         "G-2": ("PLAN_DUE", "stalled"),
         "G-3": ("PLAN_DUE", "no-work"),
     }
 
 
-def test_s028_19_stalled_is_read_for_a_served_or_declined_goal_too(ist: ModuleType) -> None:
+def test_s028_19_stalled_is_read_for_a_served_or_declined_goal_too() -> None:
     """Stalled counts the work that closed, so open work serving the goal doesn't stop it, and
     only a stalled report or a request proposes a plan again after a decline (spec 028)"""
     served = issue(5, triaged("Triage: **feature**. Serves: G-1."))
     declined = plan(20, "G-3", state="CLOSED", reason="NOT_PLANNED")
     report = everyone(G_1=goal_entry("G-1", stalled=True), G_3=goal_entry("G-3", stalled=True))
-    assert due(ist, Fake([served], plans=[declined]), report) == {
+    assert due(Fake([served], plans=[declined]), report) == {
         "G-1": ("PLAN_DUE", "stalled"),
         "G-2": ("PLAN_DUE", "no-work"),
         "G-3": ("PLAN_DUE", "stalled"),
     }
 
 
-def test_s028_19_an_open_plan_a_request_or_a_measure_still_decide_first(ist: ModuleType) -> None:
+def test_s028_19_an_open_plan_a_request_or_a_measure_still_decide_first() -> None:
     open_plan = plan(20, "G-1")
     request = issue(25, title="Plan G-2", labels=("goal-plan",), association="OWNER")
     report = gathered(*(goal_entry(g, stalled=True) for g, _ in GOALS))
     goals = [("G-1", "a", "goal"), ("G-2", "b", "goal"), ("G-3", "c", "measure")]
-    assert due(ist, Fake([open_plan, request], plans=[open_plan]), report, goals=goals) == {
+    assert due(Fake([open_plan, request], plans=[open_plan]), report, goals=goals) == {
         "G-2": ("PLAN_DUE", "requested in #25"),
     }
 
 
-def test_s028_4_a_stalled_plan_waits_for_room_as_no_work_does(ist: ModuleType) -> None:
+def test_s028_4_a_stalled_plan_waits_for_room_as_no_work_does() -> None:
     report = everyone(G_2=goal_entry("G-2", stalled=True))
-    assert due(ist, Fake(), report, wip=2, room=0) == {
+    assert due(Fake(), report, wip=2, room=0) == {
         "G-1": ("PLAN_WAITS", "no-work; waits for room"),
         "G-2": ("PLAN_WAITS", "stalled; waits for room"),
         "G-3": ("PLAN_WAITS", "no-work; waits for room"),
     }
 
 
-def test_s028_20_a_goal_the_report_reads_met_gets_no_no_work_plan(ist: ModuleType) -> None:
+def test_s028_20_a_goal_the_report_reads_met_gets_no_no_work_plan() -> None:
     report = everyone(G_1=goal_entry("G-1", "met"), G_3=goal_entry("G-3", "not met"))
-    assert due(ist, Fake(), report) == {"G-2": ("PLAN_DUE", "no-work"), "G-3": ("PLAN_DUE", "no-work")}
-    assert due(ist, Fake(), report, wip=1, room=0) == {
+    assert due(Fake(), report) == {"G-2": ("PLAN_DUE", "no-work"), "G-3": ("PLAN_DUE", "no-work")}
+    assert due(Fake(), report, wip=1, room=0) == {
         "G-2": ("PLAN_WAITS", "no-work; waits for room"),
         "G-3": ("PLAN_WAITS", "no-work; waits for room"),
     }
 
 
-def test_s028_20_a_met_goal_still_reads_a_request(ist: ModuleType) -> None:
+def test_s028_20_a_met_goal_still_reads_a_request() -> None:
     request = issue(25, title="Plan G-1", labels=("goal-plan",), association="OWNER")
     report = everyone(G_1=goal_entry("G-1", "met"))
-    assert due(ist, Fake([request]), report)["G-1"] == ("PLAN_DUE", "requested in #25")
+    assert due(Fake([request]), report)["G-1"] == ("PLAN_DUE", "requested in #25")
 
 
-def test_the_report_is_read_once_and_only_when_a_goal_reaches_the_automatic_triggers(ist: ModuleType) -> None:
+def test_the_report_is_read_once_and_only_when_a_goal_reaches_the_automatic_triggers() -> None:
     reads: list[int] = []
-    due(ist, Fake(), everyone(), reads=reads)
+    due(Fake(), everyone(), reads=reads)
     assert reads == [1]
     reads.clear()
     ended = [("G-1", "a", "goal", "met"), ("G-2", "b", "measure"), ("G-3", "c", None, "dropped")]
-    assert due(ist, Fake(), everyone(), goals=ended, reads=reads) == {}
+    assert due(Fake(), everyone(), goals=ended, reads=reads) == {}
     assert reads == []
 
 
-def test_a_goal_the_report_leaves_out_exits_2(ist: ModuleType) -> None:
-    with pytest.raises(SystemExit) as caught:
-        due(ist, Fake(), gathered(goal_entry("G-1"), goal_entry("G-2")))
-    assert caught.value.code == 2
+def test_a_goal_the_report_leaves_out_exits_2() -> None:
+    with pytest.raises(ShipmillError):
+        due(Fake(), gathered(goal_entry("G-1"), goal_entry("G-2")))

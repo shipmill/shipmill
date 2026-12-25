@@ -208,7 +208,6 @@ RAW_NODES_BY_MODULE: dict[str, tuple[str, ...]] = {
         "closed_vetoed",
         "cycle_links",
         "decided_note",
-        "decided_text",
         "decision_note",
         "decision_notes",
         "direction_issue",
@@ -355,7 +354,6 @@ RAW_NODES_BY_MODULE: dict[str, tuple[str, ...]] = {
     "gate.watch_questions": (
         "declined",
         "declined_while_open",
-        "direction_numbers",
         "direction_rows",
         "is_direction",
     ),

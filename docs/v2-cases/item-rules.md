@@ -29,7 +29,7 @@ The fixes in `git log` over `item_rules.py`, `item_facts.py`, `forge/item_facts.
 | #2432, an open issue's bucket comes from its state's row, not a second list | `tests/test_state_table_package.py::test_s127_7_every_open_states_bucket_is_the_one_it_read_on_main` |
 | #2773, one holder rule for an item and its chain | `tests/test_domain_model.py::test_s146_3_own_holder_placed_and_carrier_give_holder_link_and_chain_end` |
 | #3113, the cache reads an item without the triage read's script module | `tests/test_item_facts_imports.py::test_3113_the_cache_path_imports_no_triage_read` |
-| #3114, a time the rules refuse raises, and the triage read exits 2 on it | `tests/test_item_rules_boundary.py::test_3114_a_time_the_rules_refuse_raises_and_does_not_exit`, `tests/test_item_rules_boundary.py::test_3114_the_triage_read_fails_on_it_as_before` |
+| #3114, a time the rules refuse raises | `tests/test_item_rules_boundary.py::test_3114_a_time_the_rules_refuse_raises_and_does_not_exit` |
 | #3173, sub-issues and blockers past 50 are read and counted | `tests/test_s158_item_cache.py::test_3173_sub_issues_and_blockers_past_fifty_are_paged_and_counted` |
 | #3176 and #3186, a parent never stacks on its own open sub-issue | `tests/test_s161_items_show.py::test_3176_a_parents_open_sub_issue_is_never_its_stack_base` |
 | #3192, `items show N` derives each item once | `tests/test_3192_derive_once.py::test_3192_items_show_n_derives_each_item_once` |

@@ -18,13 +18,13 @@ import pytest
 from shipmill import status as shipmill_status
 from shipmill.autonomy import AutonomyPolicy, Hold
 from shipmill.config import Table
-from shipmill.domain.items import triage_rows
+from shipmill.domain.items import triage_rows, triage_text
 from shipmill.domain.items.upstream_reports import ReportRow, ReportState
 from shipmill.domain.measures.drift import Drift, Series, Tier, reported
 from shipmill.gate import parse_findings
 from shipmill.script_commands import child
 
-from . import chains_out, configs, questions, releases, watch_out
+from . import chains_out, configs, questions, releases, triage_rules, watch_out
 from . import threads as thread_texts
 from .conftest import at_origin_head
 
@@ -2302,7 +2302,7 @@ class Upgrades:
         self.asked: list[str] = []
         self.declined = declined or []
         # an issue left out has no comments; each person's (login, association, body) read as a
-        # session reads it, a triage.Comment as it is
+        # session reads it, a item_rules.Comment as it is
         read = {n: [c if len(c) > 3 else thread_texts.row(*c) for c in rows] for n, rows in (comments or {}).items()}
         self.found = ws.upgrade_rows(issues, level, held, lambda n: read.get(n, []), self.declined_of, "o/r", BOT)
 
@@ -2410,7 +2410,7 @@ def workflow_issue_line(ws: ModuleType, number: int, body: str, labels: tuple[st
         "comments": {"nodes": []},
         "timelineItems": {"nodes": []},
     }
-    found = ws.TRIAGE.gated(node, BOT, True) or ws.TRIAGE.classify_open(
+    found = triage_text.gated(node, BOT, True) or triage_rules.classify_open(
         node, "Triage:", "postponed", {}, None, ("o", "r")
     )
     return triage_line(number, found[0])

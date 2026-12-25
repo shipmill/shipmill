@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 
+from shipmill.forge import triage_answers, triage_reads
 from shipmill.state import triage as triage_state
 
 from . import items, questions, threads, verdicts
@@ -519,11 +520,13 @@ def ts() -> ModuleType:
     return triage_state
 
 
-def test_s103_17_a_number_github_cant_resolve_drops_out(ts: ModuleType) -> None:
+def test_s103_17_a_number_github_cant_resolve_drops_out() -> None:
     gone = {"type": "NOT_FOUND", "path": ["repository", "i9"], "message": "Could not resolve"}
     other = {"type": "NOT_FOUND", "path": ["repository", "r0"], "message": "Could not resolve"}
-    assert ts.gone_only({"errors": [gone]}) and not ts.gone_only({"errors": [gone, other]})
-    data = ts.numbered_repository(lambda q, v: {"data": {"repository": {"i9": None}}, "errors": [gone]}, "q", {})
+    assert triage_answers.gone_only({"errors": [gone]}) and not triage_answers.gone_only({"errors": [gone, other]})
+    data = triage_reads.numbered_repository(
+        lambda q, v: {"data": {"repository": {"i9": None}}, "errors": [gone]}, "q", {}
+    )
     assert data == {"i9": None}
 
 

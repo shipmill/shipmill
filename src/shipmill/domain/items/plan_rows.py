@@ -45,7 +45,6 @@ from shipmill.domain.items.plan_answers import (
 from shipmill.domain.marks import plan_marks
 from shipmill.domain.marks import verdicts as verdict_marks
 
-REPORT_STATUSES = ("met", "not met", "no data", "no measure")  # policy.goal_status.Status, a goal's measure status
 SERVING_STATUSES = ("draft", "approved")
 # PLAN_REPLACED (spec 106): an older open plan of a goal, to be closed for the newer one
 PLAN_ACTION = {"PLAN_DUE", "PLAN_ANSWERED", "PLAN_ACCEPTED", "PLAN_DONE", "PLAN_HOLD_MET"}

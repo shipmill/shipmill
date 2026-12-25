@@ -1,6 +1,6 @@
 """S-160-25 (#2960, spec 160 part 3c-5): on a plan fixture shaped like #2947's report (a plan body
 under its revisions, no answer, past its answer date), `model.derive` gives the PLAN_OPEN and
-PLAN_OVERDUE rows `intake.plan_state` gives the same plans, with the same answer dates, from the
+PLAN_OVERDUE rows `plan_rows.plan_state` gives the same plans, with the same answer dates, from the
 `plan`, `plan-revised` and `plan-recheck` markers and the `read answer=` readings the item cache
 holds, and `items show` reads each on its row (its `--compare` went with #3048). The two readers read one rule,
 `plan_rule`: each turns a plan's comments into `plan_rule.Said`, intake from their text, derive from
@@ -13,15 +13,14 @@ from typing import Any
 
 import pytest
 
-from shipmill import model, plan_rule, question_family
+from shipmill import item_facts, model, plan_rule, question_family
 from shipmill.agent_marker import marked
-from shipmill.domain.items import readings
+from shipmill.domain.items import item_rules, plan_rows, readings
+from shipmill.forge import plan_reads
 from shipmill.item_cache import Cache
 from shipmill.model import GateRecord, Holder, Marker, Walk, WalkReading
-from shipmill.ops import item_answer
-from shipmill.state import intake, triage
 
-from . import plans, verdicts
+from . import answer_shown, plans, triage_rules, verdicts
 from .test_s158_item_cache import LOCAL, REPO, Clock, Forge, ref
 from .test_s158_pull_rows import NOW, RETRY, GitHub, no_process
 
@@ -119,29 +118,30 @@ HELD = plan_issue(105, at("12-01"), relay(at("12-02"), 1051, answer="hold", unti
 HELD_ON = plan_issue(106, at("12-01"), relay(at("12-02"), 1061, answer="hold", item="#7"), goal="G-6")
 
 
-def rules() -> triage.TriageRules:
+def rules() -> item_rules.TriageRules:
     """The production rules as `status --item` sets the triage read up for the App"""
-    return triage.rules_of(["--role", "maintainer=amy", "--bot-login", BOT], Path("."), RETRY, GitHub(), no_process)
+    return triage_rules.rules(
+        Path("."), RETRY, GitHub(), no_process, item_rules.Setup(bot_login=BOT, roles={"maintainer": (("amy",), ())})
+    )
 
 
-def intake_row(issue: dict[str, Any]) -> intake.PlanRow:
+def intake_row(issue: dict[str, Any]) -> plan_rows.PlanRow:
     """The plan's row as the intake read gives it: plan_state, then dated (plan_rows_read)"""
-    holds = intake.gh_holds(REPO, lambda query, variables: pytest.fail("a date hold reads no GitHub"), NOW)
-    row = intake.plan_state(
+    holds = plan_reads.gh_holds(REPO, lambda query, variables: pytest.fail("a date hold reads no GitHub"), NOW)
+    row = plan_rows.plan_state(
         issue,
-        marker="Triage:",
         bot_login=BOT,
         filing=lambda issue, kept: pytest.fail("no plan here is accepted"),
         maintainers=MAINTAINERS,
         holds=holds,
     )
     assert row is not None
-    return intake.dated(row, issue, NOW, BOT, "Triage:", MAINTAINERS)
+    return plan_rows.dated(row, issue, NOW, BOT, MAINTAINERS)
 
 
 def facts_of(issue: dict[str, Any]) -> model.ItemFacts:
     owner, _, name = REPO.partition("/")
-    return triage.issue_facts(issue, (owner, name))
+    return item_facts.issue_facts(issue, (owner, name))
 
 
 def derived(*issues: dict[str, Any]) -> dict[int, model.Triaged]:
@@ -169,7 +169,7 @@ def test_s160_25_the_walk_words_a_plans_reason_as_derive_gives_its_note() -> Non
     assert f"{model.PLAN_ROW}: {plan.note}" == "PLAN_OPEN: waits on your accept, answer by 2026-12-08"
 
 
-def ticked(number: int, row: intake.PlanRow) -> GateRecord:
+def ticked(number: int, row: plan_rows.PlanRow) -> GateRecord:
     """The gate's last tick, which walked the plan waiting on the maintainer"""
     reason = f"{model.PLAN_ROW}: {model.plan_waits(row.answer_by)}"
     return GateRecord(NOW, {ref(number): WalkReading(Walk.WAITING, reason, Holder.MAINTAINER)})
@@ -184,7 +184,7 @@ def test_s160_25_items_show_reads_the_plan_on_its_row(tmp_path: Path, number: in
     row = intake_row(FIXTURE[number])
     cache = Cache(tmp_path / "shipmill", forge, Clock(), listed_mounts=LOCAL)
     try:
-        shown = item_answer.show(cache, ref(number), ticked(number, row), rules(), NOW, DAY)
+        shown = answer_shown.show(cache, ref(number), ticked(number, row), rules(), NOW, DAY)
     finally:
         cache.close()
     assert shown.reading is not None
@@ -195,12 +195,10 @@ def test_s160_25_items_show_reads_the_plan_on_its_row(tmp_path: Path, number: in
 def test_s160_25_a_held_plan_is_the_follow_up_derive_leaves_the_triage_reading(
     issue: dict[str, Any], state: str
 ) -> None:
-    holds = intake.gh_holds(
+    holds = plan_reads.gh_holds(
         REPO, lambda query, variables: {"data": {"repository": {"issueOrPullRequest": {"state": "OPEN"}}}}, NOW
     )
-    row = intake.plan_state(
-        issue, marker="Triage:", bot_login=BOT, filing=lambda i, k: ("", ""), maintainers=MAINTAINERS, holds=holds
-    )
+    row = plan_rows.plan_state(issue, bot_login=BOT, filing=lambda i, k: ("", ""), maintainers=MAINTAINERS, holds=holds)
     assert row is not None and row.state == state
     number = int(issue["number"])
     facts = facts_of(issue)

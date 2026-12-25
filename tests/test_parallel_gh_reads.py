@@ -15,10 +15,12 @@ from typing import Any
 
 import pytest
 
+from shipmill.domain.items import item_rules
+from shipmill.forge import triage_answers
 from shipmill.forge.triage_ahead import RevisitsAhead
 from shipmill.state import triage as triage_state
 
-from . import tag_reads
+from . import tag_reads, triage_rules
 from .intake_out import intake_run
 from .test_base_red import API, BOT, HEAD, SHAS, GitHubAnswers, at, in_process, job, red_head, run_url
 from .test_intake_state import issue, opportunity
@@ -353,7 +355,7 @@ def in_hand() -> dict[str, Any]:
 
 def start_ahead(ahead: Any, item: dict[str, Any], steered: bool) -> None:
     """What the triage read starts for one postponed issue once its first query is in hand"""
-    started = RevisitsAhead(ahead, "o/r", in_hand(), tag_reads.stable_tag, steered)
+    started = RevisitsAhead(ahead, "o/r", in_hand(), triage_rules.stable_tag, steered)
     started.start([item], "postponed", None, history_read=False)
 
 
@@ -363,8 +365,8 @@ def classify(
     """The postponed issue's state, read one call after another, or with the run's reads
     started ahead first (as main starts them), waiting for ``started`` reads to start
     without the run asking"""
-    ahead = ts.Ahead(gh)
-    run = ahead.graphql if ahead_of else (lambda q, v: ts.gh_graphql(q, v, gh))
+    ahead = triage_rules.ahead(gh)
+    run = ahead.graphql if ahead_of else (lambda q, v: triage_answers.gh_graphql(q, v, gh))
     execute = ahead if ahead_of else gh
     revisits = tag_reads.revisits(in_hand(), run, execute, steered=direction)
     if ahead_of:
@@ -373,8 +375,8 @@ def classify(
         while len(gh.reads()) < started and time.time() < deadline:
             time.sleep(0.02)
         assert len(gh.reads()) >= started
-    stable = ts.latest_stable(in_hand()["nodes"])
-    return ts.classify_open(item, "Triage:", "postponed", {}, stable, ("o", "r"), revisits=revisits)
+    stable = triage_rules.latest_stable(in_hand()["nodes"])
+    return triage_rules.classify_open(item, "Triage:", "postponed", {}, stable, ("o", "r"), revisits=revisits)
 
 
 def test_2287_triage_pages_older_tags_and_their_compare_ahead(ts: ModuleType) -> None:
@@ -398,10 +400,10 @@ def test_2287_triage_reads_the_direction_history_ahead(ts: ModuleType) -> None:
     assert alone.reads() == ["direction"]
 
 
-def test_2287_triage_starts_no_direction_read_the_run_makes_none_of(ts: ModuleType) -> None:
+def test_2287_triage_starts_no_direction_read_the_run_makes_none_of() -> None:
     item = postponed(12, "2026-08-10T10:00:00Z", "src/a/**")
     gh = Gh(answers(), delay=0.0)
-    ahead = ts.Ahead(gh)
+    ahead = triage_rules.ahead(gh)
     start_ahead(ahead, item, steered=True)
     ahead.pool.shutdown(wait=True)
     assert "direction" not in gh.reads()
@@ -414,7 +416,6 @@ def test_2287_triage_a_failed_older_tags_page_fails_where_the_run_reads_it(
     data = answers()
     data["tags c0"] = [1, {}]
     for ahead_of in (False, True):
-        with pytest.raises(SystemExit) as exc, ts.failing():
+        with pytest.raises(item_rules.RulesFailed) as exc:
             classify(ts, Gh(data, delay=0.0), item, ahead_of=ahead_of, started=1)
-        assert exc.value.code == 2
-        assert capsys.readouterr().err == "gh: refused tags c0\n"
+        assert str(exc.value).strip() == "gh: refused tags c0"

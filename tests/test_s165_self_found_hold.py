@@ -17,12 +17,13 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_marks, item_rules, model, plan_marks, start
+from shipmill import item_facts, item_marks, model, plan_marks, start
 from shipmill.app_gh import marked_args
+from shipmill.domain.items import item_rules, triage_context
 from shipmill.domain.items.origin import GATE_ENV
-from shipmill.state import triage
+from shipmill.forge import triage_queries
 
-from . import questions, threads, verdicts
+from . import pairs, questions, threads, triage_rules, verdicts
 from . import watch_out as watch
 from .in_process import gh_answering, triage_run
 from .test_s158_triage_facts import BOT, REPO, T0, author, issue, round_trip, said
@@ -35,7 +36,7 @@ pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its ch
 SINCE = dt.date(2026, 12, 12)
 NOW = T0 + dt.timedelta(hours=6)
 RETRY = dt.timedelta(hours=4)
-ROLES: triage.Roles = {"maintainer": (("amy",), ())}
+ROLES: item_rules.Roles = {"maintainer": (("amy",), ())}
 SPEC = "docs/specs/165-self-found-hold.md"
 NOTE = item_rules.SELF_FOUND_NOTE
 BEFORE = "2026-12-10T07:00:00Z"  # before SINCE
@@ -86,7 +87,7 @@ def node(
 
 
 def facts_of(*nodes: dict[str, Any]) -> dict[model.ItemRef, model.ItemFacts]:
-    found = [triage.issue_facts(n, REPO, bot_login=BOT) for n in nodes]
+    found = [item_facts.issue_facts(n, REPO, bot_login=BOT) for n in nodes]
     return {f.ref: f for f in found}
 
 
@@ -94,12 +95,12 @@ def setup(since: dt.date | None = SINCE) -> item_rules.Setup:
     return item_rules.Setup(bot_login=BOT, roles=ROLES, self_found_since=since)
 
 
-def rules(since: dt.date | None = SINCE, reads: triage.Releases | None = None) -> item_rules.TriageRules:
-    return item_rules.TriageRules(setup(since), reads or triage.Releases(), RETRY)
+def rules(since: dt.date | None = SINCE, reads: triage_rules.Answers | None = None) -> item_rules.TriageRules:
+    return item_rules.TriageRules(setup(since), reads or triage_rules.Answers(), RETRY)
 
 
 def read(
-    *nodes: dict[str, Any], since: dt.date | None = SINCE, reads: triage.Releases | None = None
+    *nodes: dict[str, Any], since: dt.date | None = SINCE, reads: triage_rules.Answers | None = None
 ) -> tuple[str, str]:
     """The first node's state and note as derive reads it over the facts of every node"""
     known = facts_of(*nodes)
@@ -133,13 +134,13 @@ def test_s165_3_an_issue_with_no_filed_pair_is_held_too() -> None:
 
 @pytest.mark.parametrize("state", ["NEW", "NEEDS_PR", "UNBLOCKED", "PARKED_DUE", "REVISIT"])
 def test_s165_3_each_held_state_reads_blocked(state: str) -> None:
-    facts = triage.issue_facts(node(filed()), REPO, BOT)
+    facts = item_facts.issue_facts(node(filed()), REPO, BOT)
     assert item_rules.self_found_rule((state, "its note"), facts, setup(), ctx()) == ("BLOCKED", NOTE)
     assert item_rules.self_found_rule((state, "its note"), facts, setup(None), ctx()) == (state, "its note")
 
 
 def test_s165_3_one_blocked_already_keeps_its_note_and_adds_this_one() -> None:
-    facts = triage.issue_facts(node(filed()), REPO, BOT)
+    facts = item_facts.issue_facts(node(filed()), REPO, BOT)
     assert item_rules.self_found_rule(("BLOCKED", "o/r#9:open"), facts, setup(), ctx()) == (
         "BLOCKED",
         f"o/r#9:open; {NOTE}",
@@ -147,7 +148,7 @@ def test_s165_3_one_blocked_already_keeps_its_note_and_adds_this_one() -> None:
 
 
 def test_s165_3_every_other_state_reads_as_before() -> None:
-    facts = triage.issue_facts(node(filed()), REPO, BOT)
+    facts = item_facts.issue_facts(node(filed()), REPO, BOT)
     for state in ("IN_PROGRESS", "NEEDS_DECISION", "DECIDED", "DONE_NOT_CLOSED", "TRIAGED", "UNTRUSTED"):
         assert item_rules.self_found_rule((state, "n"), facts, setup(), ctx()) == (state, "n")
     asked = node(filed(), said(questions.question("which flag?", ("--x", "--y"), to="amy")), labels=("needs-decision",))
@@ -161,7 +162,7 @@ def test_s165_3_created_before_the_date_or_by_a_person_reads_as_before() -> None
 
 def ctx() -> item_rules.ReadContext:
     """A read's context with no other item, as facts_context gives it over one issue"""
-    found, _ = item_rules.facts_context({}, "o/r", setup(), triage.Releases(), NOW)
+    found, _ = item_rules.facts_context({}, "o/r", setup(), triage_rules.Answers(), NOW)
     return found
 
 
@@ -175,7 +176,7 @@ def test_s165_4_an_issue_filed_from_a_steered_session_reads_as_before() -> None:
 def build(status: str | None) -> tuple[str, str]:
     body = filed(f"{item_marks.pair('o/r', builds=SPEC)}\nBuilds part of spec S-165.")
     specs = {} if status is None else {SPEC: status}
-    return read(node(body), reads=triage.Releases(specs=specs))
+    return read(node(body), reads=triage_rules.Answers(specs=specs))
 
 
 def test_s165_4_a_build_issue_of_an_approved_or_built_spec_reads_as_before_a_draft_ones_doesnt() -> None:
@@ -186,9 +187,9 @@ def test_s165_4_a_build_issue_of_an_approved_or_built_spec_reads_as_before_a_dra
 
 
 def plan_item(state: str | None) -> tuple[str, str]:
-    pair = plan_marks.pair(plan_marks.ITEM, "o/r", plan="#5", work="W-1")
+    pair = pairs.pair(plan_marks.ITEM, "o/r", plan="#5", work="W-1")
     body = filed(f"{item_marks.pair('o/r', serves=('G-15',))}\n{pair}\nThe item.")
-    return read(node(body), reads=triage.Releases(plans={} if state is None else {5: state}))
+    return read(node(body), reads=triage_rules.Answers(plans={} if state is None else {5: state}))
 
 
 def test_s165_4_a_plan_item_under_an_accepted_or_filed_plan_reads_as_before() -> None:
@@ -241,9 +242,9 @@ def test_s165_4_an_issue_an_open_issue_of_another_repo_waits_on_reads_as_before(
     ],
 )
 def test_s165_4_each_exempt_label_reads_as_before(label: str) -> None:
-    facts = triage.issue_facts(node(filed(), labels=(label,)), REPO, BOT)
+    facts = item_facts.issue_facts(node(filed(), labels=(label,)), REPO, BOT)
     assert not item_rules.self_found(facts, setup(), ctx())
-    assert item_rules.self_found(triage.issue_facts(node(filed(), labels=("bug",)), REPO, BOT), setup(), ctx())
+    assert item_rules.self_found(item_facts.issue_facts(node(filed(), labels=("bug",)), REPO, BOT), setup(), ctx())
 
 
 # -- S-165-5: the maintainer's +1 ----------------------------------------------------------------
@@ -259,7 +260,7 @@ def test_s165_5_a_plus_one_by_anyone_else_or_the_app_leaves_it_held() -> None:
     assert read(node(filed(), reactions=["bob"])) == ("BLOCKED", NOTE)
     assert read(node(filed(), reactions=[BOT])) == ("BLOCKED", NOTE)
     app_as_maintainer = item_rules.Setup(bot_login=BOT, roles={"maintainer": ((BOT,), ())}, self_found_since=SINCE)
-    facts = triage.issue_facts(node(filed(), reactions=[BOT]), REPO, BOT)
+    facts = item_facts.issue_facts(node(filed(), reactions=[BOT]), REPO, BOT)
     assert not item_rules.accepted(facts, app_as_maintainer)
 
 
@@ -272,12 +273,12 @@ def test_s165_5_a_comment_a_decision_note_or_a_reading_leaves_it_held() -> None:
 
 
 def test_s165_5_only_thumbs_up_is_asked() -> None:
-    assert "reactions(content: THUMBS_UP" in triage.accepted_query([7], native=True)
-    assert triage.accepted_query([7], native=True).count("reactions(") == 1
+    assert "reactions(content: THUMBS_UP" in triage_queries.accepted_query([7], native=True)
+    assert triage_queries.accepted_query([7], native=True).count("reactions(") == 1
 
 
 def test_s165_5_the_cache_keeps_the_logins_and_reads_the_same_state(tmp_path: Path) -> None:
-    facts = triage.issue_facts(node(filed(), reactions=["amy"], blocking=[("x/lib", 4, "OPEN")]), REPO, BOT)
+    facts = item_facts.issue_facts(node(filed(), reactions=["amy"], blocking=[("x/lib", 4, "OPEN")]), REPO, BOT)
     kept = round_trip(tmp_path / "shipmill", facts)
     assert kept.accepted_by == ("amy",) and kept.blocking == (model.ItemRef("x/lib", 4),)
     assert kept == facts
@@ -353,14 +354,14 @@ BASE = {
 
 def test_s165_8_the_triage_reads_queries_are_byte_for_byte_the_bases() -> None:
     texts = {
-        "QUERY": triage.QUERY,
-        "TEXT_QUERY": triage.TEXT_QUERY,
-        "OPEN_PAGE": triage.OPEN_PAGE,
-        "TEXT_OPEN_PAGE": triage.TEXT_OPEN_PAGE,
-        "first_label": triage.first_query(True, ["bug"]),
-        "numbered_first": triage.numbered_query(True, [3, 5], True),
-        "numbered_later": triage.numbered_query(True, [7], False),
-        "numbered_text": triage.numbered_query(False, [7], False),
+        "QUERY": triage_queries.QUERY,
+        "TEXT_QUERY": triage_queries.TEXT_QUERY,
+        "OPEN_PAGE": triage_queries.OPEN_PAGE,
+        "TEXT_OPEN_PAGE": triage_queries.TEXT_OPEN_PAGE,
+        "first_label": triage_queries.first_query(True, ["bug"]),
+        "numbered_first": triage_queries.numbered_query(True, [3, 5], True),
+        "numbered_later": triage_queries.numbered_query(True, [7], False),
+        "numbered_text": triage_queries.numbered_query(False, [7], False),
     }
     assert {k: hashlib.sha256(v.encode()).hexdigest() for k, v in texts.items()} == BASE
 
@@ -372,12 +373,12 @@ def test_s165_8_the_reactions_are_asked_only_of_the_apps_issues_since_the_date()
         node("A person's.", number=9, by="amy"),
         node(filed(), number=10, created="2026-12-12T00:00:00Z"),
     ]
-    assert triage.self_found_candidates(nodes, BOT, SINCE) == [7, 10]
-    assert triage.self_found_candidates(nodes, BOT, None) == []
-    assert triage.self_found_candidates(nodes, None, SINCE) == []
-    asked = triage.accepted_query([7, 10], native=True)
+    assert triage_context.self_found_candidates(nodes, BOT, SINCE) == [7, 10]
+    assert triage_context.self_found_candidates(nodes, BOT, None) == []
+    assert triage_context.self_found_candidates(nodes, None, SINCE) == []
+    asked = triage_queries.accepted_query([7, 10], native=True)
     assert re.findall(r"a(\d+): issue\(number: \d+\)", asked) == ["7", "10"]
-    assert "blocking(" in asked and "blocking(" not in triage.accepted_query([7], native=False)
+    assert "blocking(" in asked and "blocking(" not in triage_queries.accepted_query([7], native=False)
 
 
 # -- the triage read itself, on a fake hub: S-165-7, S-165-8, S-165-14 ----------------------------
@@ -443,7 +444,7 @@ def test_s165_8_without_the_key_the_read_sends_its_queries_as_before(tmp_path: P
     rows = hub.run(since=False)
     assert rows[7]["state"] == "NEW"
     assert not any("reactions(" in q or "blocking(" in q for q in hub.queries)
-    assert triage.QUERY in hub.queries
+    assert triage_queries.QUERY in hub.queries
 
 
 def test_s165_7_an_issue_the_gate_filed_stays_held_through_the_apps_writes_until_the_maintainers_plus_one(
@@ -500,7 +501,7 @@ def test_s165_14_a_patched_read_notices_a_plus_one_that_left_updated_at_as_it_wa
     # no kept held reading left: the changed query is the base's again (S-165-8)
     after = hub.run(patch=True)
     assert after[7]["state"] == "NEEDS_PR"
-    assert triage.CHANGED_QUERY in hub.queries
+    assert triage_queries.CHANGED_QUERY in hub.queries
 
 
 # -- the gate passes the config's date --------------------------------------------------------------
@@ -515,19 +516,3 @@ def test_s165_3_the_gate_passes_the_configs_date_to_its_triage_read(tmp_path: Pa
     assert since("app_id = 1\nself_found_held_since = 2026-12-12\n") == SINCE
     assert since("app_id = 1\n") is None
     assert watch.triage_asked(watch.watch(tmp_path)).setup.self_found_since is None  # no config
-
-
-def test_s165_3_the_rules_take_the_flag_and_items_show_the_checkouts_date(tmp_path: Path) -> None:
-    found, _ = triage.setup_of(["--bot-login", BOT, "--self-found-since", "2026-12-12"])
-    assert found.self_found_since == SINCE
-    assert triage.setup_of(["--bot-login", BOT])[0].self_found_since is None
-    built = triage.rules_of(item_rules.Setup(bot_login=BOT), tmp_path, RETRY, self_found=lambda top: SINCE)
-    assert built.setup.self_found_since == SINCE
-    assert triage.configured_self_found(tmp_path) is None  # no config: no hold
-    config = tmp_path / ".github" / "shipmill.toml"
-    config.parent.mkdir()
-    config.write_text('[agents]\nprompt = "/t"\napp_id = 1\n', encoding="utf-8")
-    assert triage.configured_self_found(tmp_path) is None  # no key: no hold
-    config.write_text('[agents]\nprompt = "/t"\napp_id = 1\nself_found_held_since = 2026-12-12\n', encoding="utf-8")
-    assert triage.configured_self_found(tmp_path) == SINCE
-    assert triage.rules_of(item_rules.Setup(bot_login=BOT), tmp_path, RETRY).setup.self_found_since == SINCE

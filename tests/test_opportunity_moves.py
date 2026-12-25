@@ -8,6 +8,7 @@ import pytest
 
 from shipmill import question_family
 from shipmill.agent_marker import marked
+from shipmill.domain.items import intake_rows
 from shipmill.state import intake
 
 from . import questions, threads
@@ -61,7 +62,7 @@ def test_s108_7_accept_names_the_goal_and_labels_it_planned(
         [relay(answer="accept", **keys)],
         ["opportunity", "planned"],
     )
-    assert intake.opportunity_state(world.node(), "planned", MARKER, BOT)[0] == "ACCEPTED"
+    assert intake_rows.opportunity_state(world.node(), "planned", BOT)[0] == "ACCEPTED"
     assert intake.accept_goal(world.node(), MARKER, BOT, MAINTAINERS) == reads
 
 
@@ -111,7 +112,7 @@ def test_s108_9_decline_closes_it_and_intake_reads_its_reason(tmp_path: Path) ->
     assert world.run(*DECLINE, "another tool covers it").code == 0
     assert world.bodies == [relay(answer="decline", reason="another tool covers it")]
     assert (world.item["issue"]["state"], world.item["issue"]["state_reason"]) == ("closed", "not_planned")
-    read = intake.opportunity_state(world.node(), "planned", MARKER, BOT)
+    read = intake_rows.opportunity_state(world.node(), "planned", BOT)
     assert read == ("DECLINED", "another tool covers it")
 
 
@@ -146,7 +147,7 @@ def test_s108_9_a_retry_after_the_hour_posts_the_reason_again(tmp_path: Path) ->
     world.item["comments"][0]["created_at"] = "2026-12-24T10:00:00Z"
     done = world.run(*DECLINE, "no")
     assert (done.code, done.json["already"], len(world.bodies)) == (0, False, 2)
-    assert intake.opportunity_state(world.node(), "planned", MARKER, BOT) == ("DECLINED", "no")
+    assert intake_rows.opportunity_state(world.node(), "planned", BOT) == ("DECLINED", "no")
 
 
 @pytest.mark.parametrize(("labels", "code"), [(("human",), 2), (("role:legal",), 2), (("bug",), 0)])

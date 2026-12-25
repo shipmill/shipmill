@@ -14,7 +14,7 @@ from shipmill.label_waits import QUERY, LabelWaits, TextWait, parse
 from shipmill.model import ItemRef
 from shipmill.state import triage as triage_state
 
-from . import items
+from . import items, triage_rules
 from .conftest import FakeGitHub, Repo
 
 AGENTS = '\n[agents]\nprompt = "/t"\n'
@@ -106,7 +106,7 @@ def ts() -> ModuleType:
     return triage_state
 
 
-def test_s126_16_triage_state_still_reads_the_blocked_label_as_blocked(ts: ModuleType) -> None:
+def test_s126_16_triage_state_still_reads_the_blocked_label_as_blocked() -> None:
     member = {"author": {"__typename": "User", "login": "ana"}, "authorAssociation": "MEMBER"}
     verdict = {"createdAt": "2026-12-01T10:00:00Z", "body": "Triage: **implement**.", **member}
     item = {
@@ -116,7 +116,10 @@ def test_s126_16_triage_state_still_reads_the_blocked_label_as_blocked(ts: Modul
         "comments": {"nodes": [verdict]},
         "timelineItems": {"nodes": []},
     }
-    assert ts.classify_open(item, "Triage:", "postponed", {}, None, ("o", "r"))[:2] == ("BLOCKED", "labelled blocked")
+    assert triage_rules.classify_open(item, "Triage:", "postponed", {}, None, ("o", "r"))[:2] == (
+        "BLOCKED",
+        "labelled blocked",
+    )
 
 
 def answer(waits: list[object], issues: list[object], pulls: list[object], total: int | None = None) -> object:

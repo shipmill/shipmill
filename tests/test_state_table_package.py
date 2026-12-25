@@ -11,6 +11,7 @@ import pytest
 
 from shipmill import decision_label, status, triage_states
 from shipmill.autonomy import StageKind
+from shipmill.domain.items import item_rules
 from shipmill.errors import ReleaseError
 from shipmill.model import Holder, Step
 from shipmill.state import triage
@@ -119,7 +120,7 @@ def test_s127_11_the_package_reads_the_wheels_triage_state_through_one_loader() 
     assert decision_label._triage() is module  # decision_label reads the same one
     assert module.__file__ == str(Path(triage_states.__file__).parent / "state" / "triage.py")
     loaded = triage_states.states()
-    assert list(loaded) == [r.name for r in module.STATES]
+    assert list(loaded) == [r.name for r in item_rules.STATES]
     assert all(isinstance(s.holder, Holder) for s in loaded.values())
     assert all(s.step is None or isinstance(s.step, Step) for s in loaded.values())
     package = Path(triage_states.__file__).parent
@@ -139,13 +140,13 @@ def test_s127_11_the_package_reads_the_wheels_triage_state_through_one_loader() 
     ],
 )
 def test_s127_11_a_row_with_an_unknown_holder_or_step_raises_at_load(change: dict[str, object], fault: str) -> None:
-    rows: list[Any] = list(triage.STATES)  # a row of any value, as a loader would read one
+    rows: list[Any] = list(item_rules.STATES)  # a row of any value, as a loader would read one
     rows[0] = dataclasses.replace(rows[0], **change)
     with pytest.raises(ReleaseError, match=fault):
         triage_states.parse(rows)
 
 
 def test_s127_11_a_state_named_twice_raises_at_load() -> None:
-    rows = list(triage.STATES)
+    rows = list(item_rules.STATES)
     with pytest.raises(ReleaseError, match="names a state twice"):
         triage_states.parse([*rows, rows[0]])

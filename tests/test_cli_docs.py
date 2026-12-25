@@ -149,7 +149,6 @@ MOVED_AS_THEY_WERE = {
     ],
     "src/shipmill/domain/gate/protected.py": ["shipmill review check"],
     "src/shipmill/state/setup.py": ["shipmill app-create", "shipmill gate", "shipmill prepare"],
-    "src/shipmill/state/triage.py": ["shipmill product show"],
     "src/shipmill/domain/gate/watch_operate.py": ["shipmill operate --approve {}", "shipmill init --operate"],
 }
 

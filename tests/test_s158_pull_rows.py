@@ -1,4 +1,4 @@
-"""#2939, spec 158: the production rules (`triage.rules_of`) give a pull request its waiting row from
+"""#2939, spec 158: the production rules (`item_rules.TriageRules`) give a pull request its waiting row from
 its facts, as `status --item` reads the watch row that names it, and a warm reader of the item
 cache reads no GitHub for the rules' repo reads (`item_cache.StoredReads`): S-158-14 and S-158-11
 on this version's rules, not on fixture rules"""
@@ -17,13 +17,13 @@ import pytest
 from shipmill import model, question_family
 from shipmill.agent_marker import marked
 from shipmill.decision_label import WITHDRAWN
+from shipmill.domain.items import item_rules
 from shipmill.errors import ReleaseError
 from shipmill.item_cache import ANSWER_AGE, Cache, Mode, StoredReads
 from shipmill.model import GateRecord, Holder, ItemFacts, ItemRef, Kind
-from shipmill.ops import item_answer
 from shipmill.state import triage
 
-from . import questions, threads, verdicts
+from . import answer_shown, questions, threads, triage_rules, verdicts
 from . import watch_out as watch
 from .test_s158_item_cache import HEAD_A, LOCAL, REPO, T0, Clock, Forge, iso, ref
 from .test_s158_triage_facts import BOT, author, said
@@ -104,16 +104,16 @@ def cache(tmp_path: Path, forge: Forge, clock: Clock) -> Iterator[Cache]:
     found.close()
 
 
-def production(cache: Cache, top: Path, github: GitHub) -> triage.TriageRules:
+def production(cache: Cache, top: Path, github: GitHub) -> item_rules.TriageRules:
     stored = StoredReads(cache, run=github, execute=no_process)
-    return triage.rules_of([], top, RETRY, stored.run, stored.execute)
+    return triage_rules.rules(top, RETRY, stored.run, stored.execute)
 
 
 # -- S-158-14
 
 
 def test_s158_14_items_show_on_the_production_rules_places_s149_3(cache: Cache, forge: Forge, tmp_path: Path) -> None:
-    shown = item_answer.show(cache, ref(ISSUE), GateRecord(), production(cache, tmp_path, GitHub()), NOW, DAY)
+    shown = answer_shown.show(cache, ref(ISSUE), GateRecord(), production(cache, tmp_path, GitHub()), NOW, DAY)
     assert forge.item_reads == [ref(ISSUE), ref(BLOCKER), ref(PULL)]
     assert shown.reading is not None and shown.placement is not None
     placed = shown.placement
@@ -142,12 +142,12 @@ def test_s158_11_a_warm_items_show_reads_no_github_on_the_production_rules(
     for n in range(20, 34):  # 14 open pull requests besides the fixture's
         forge.put(pull(n))
     github = GitHub()
-    item_answer.show(cache, ref(ISSUE), GateRecord(), production(cache, tmp_path, github), NOW, DAY)
+    answer_shown.show(cache, ref(ISSUE), GateRecord(), production(cache, tmp_path, github), NOW, DAY)
     assert len(github.asked) == 1  # cold: the tags, for the postponed issue, once
     lists, reads = list(forge.list_reads), list(forge.item_reads)
     github.down = True  # no gh at all from here
     clock.at = T0 + dt.timedelta(minutes=30)  # warm: within the answers' hour (D-196)
-    shown = item_answer.show(cache, ref(ISSUE), GateRecord(), production(cache, tmp_path, github), clock.at, DAY)
+    shown = answer_shown.show(cache, ref(ISSUE), GateRecord(), production(cache, tmp_path, github), clock.at, DAY)
     assert shown.reading is not None and shown.reading.item.state == "POSTPONED"
     assert forge.list_reads == lists and len(lists) <= 1
     assert forge.item_reads == reads  # no read per pull request, nor of the drill
@@ -411,7 +411,7 @@ def status_row(number: int, case: Case) -> model.PullRow:
     """The row `status --item` reads for the pull request: the first of watch_state.py's rows,
     in the walk's order, that names it (walk.row_names), kept when model.WAITING keys it, with
     walk's pull_row's draft, maintainer and elsewhere"""
-    comments = triage.comment_tuples({"comments": {"nodes": list(case.comments)}}, BOT)
+    comments = item_rules.comment_tuples({"comments": {"nodes": list(case.comments)}}, BOT)
     states = {tuple(re.split(r"[/#]", r)): s for r, s in case.states.items()}
 
     def hold_states(asked: set[tuple[str, str, int]]) -> dict[tuple[str, str, int], str]:
@@ -471,7 +471,12 @@ def known_of(case: Case) -> dict[ItemRef, ItemFacts]:
 def test_a_pull_requests_waiting_row_is_the_one_status_item_reads(name: str, tmp_path: Path) -> None:
     case = CASES[name]
     facts = triage.pull_facts(node(PULL, case), SPLIT, bot_login=BOT)  # as the item cache reads it (D-62)
-    rules = triage.rules_of(list(case.flags), tmp_path, RETRY, GitHub(), no_process, land=case.land)
+    setup = item_rules.Setup(
+        bot_login=BOT if "--bot-login" in case.flags else None,
+        trusted_only="--trusted-only" in case.flags,
+        roles={"maintainer": (("amy",), ())} if "maintainer=amy" in case.flags else None,
+    )
+    rules = triage_rules.rules(tmp_path, RETRY, GitHub(), no_process, setup, case.land)
     known = {**known_of(case), facts.ref: facts}
     row = rules.pull(facts, known, NOW)
     assert row == status_row(PULL, case)
@@ -508,7 +513,7 @@ def test_the_rows_cases_cover_every_waiting_row() -> None:
 
 def test_the_rules_refuse_a_land_level_they_dont_know(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="land"):
-        triage.rules_of([], tmp_path, RETRY, GitHub(), no_process, land="later")
+        triage_rules.rules(tmp_path, RETRY, GitHub(), no_process, land="later")
 
 
 def test_the_facts_hold_a_pull_requests_fork_and_assignees(tmp_path: Path) -> None:

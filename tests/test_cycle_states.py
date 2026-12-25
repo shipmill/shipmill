@@ -11,10 +11,11 @@ from typing import Any
 
 import pytest
 
+from shipmill.domain.items import triage_rows
 from shipmill.state import triage as triage_state
 from shipmill.status import Row, Verdict, parse_issues, report
 
-from . import chains_out, fleet_out, questions, threads, verdicts, watch_out
+from . import chains_out, fleet_out, questions, threads, triage_rules, verdicts, watch_out
 from .test_chains_show import GATED, triage_lines, trusted_only
 from .test_chains_show import Forge as ShowForge
 from .test_status_picture import URL, facts, lines
@@ -116,22 +117,22 @@ def test_s041_12_an_issue_on_a_cycle_of_the_repos_open_issues_reads_cycle(tmp_pa
     assert native[5][0] == "CYCLE"
 
 
-def test_s041_12_cycles_reads_only_open_issues_whose_holds_triage_reads(ts: ModuleType) -> None:
-    assert "CYCLE" in ts.ACTION
+def test_s041_12_cycles_reads_only_open_issues_whose_holds_triage_reads() -> None:
+    assert "CYCLE" in triage_rows.ACTION
     loop = [("o", "r", 3), ("o", "r", 5), ("o", "r", 3)]
     two = [issue(3, blocked_by=("o/r#5",)), issue(5, blocked_by=("o/r#3",))]
-    assert ts.cycles(two, REPO, "Triage:", set(), BOT) == {3: loop, 5: loop}
+    assert triage_rules.cycles(two, REPO, set(), BOT) == {3: loop, 5: loop}
     # A person's item counts as triaged from the start
     held = person()
     held["blockedBy"] = forward([node("o/r#5")])
     held["number"] = 3
-    assert ts.cycles([held, two[1]], REPO, "Triage:", set(), BOT) == {3: loop, 5: loop}
+    assert triage_rules.cycles([held, two[1]], REPO, set(), BOT) == {3: loop, 5: loop}
     # A closed hold isn't among the open issues; an UNTRUSTED one has no links; another
     # repo's issue of the same number is no link; an issue naming itself is no loop
-    assert ts.cycles(two[:1], REPO, "Triage:", set(), BOT) == {}
-    assert ts.cycles(two, REPO, "Triage:", {5}, BOT) == {}
-    assert ts.cycles([issue(3, blocked_by=("x/y#5",)), two[1]], REPO, "Triage:", set(), BOT) == {}
-    assert ts.cycles([issue(3, blocked_by=("o/r#3",))], REPO, "Triage:", set(), BOT) == {}
+    assert triage_rules.cycles(two[:1], REPO, set(), BOT) == {}
+    assert triage_rules.cycles(two, REPO, {5}, BOT) == {}
+    assert triage_rules.cycles([issue(3, blocked_by=("x/y#5",)), two[1]], REPO, set(), BOT) == {}
+    assert triage_rules.cycles([issue(3, blocked_by=("o/r#3",))], REPO, set(), BOT) == {}
 
 
 def test_s041_12_with_trusted_only_no_loop_runs_through_an_untrusted_issue(tmp_path: Path) -> None:
@@ -201,18 +202,18 @@ def test_s041_13_an_issue_on_a_cycle_reads_its_gated_state(
     assert found[5][0] == state
 
 
-def test_s041_13_off_milestone_and_the_earlier_states_win_over_cycle(ts: ModuleType) -> None:
+def test_s041_13_off_milestone_and_the_earlier_states_win_over_cycle() -> None:
     loop = [("o", "r", 3), ("o", "r", 5), ("o", "r", 3)]
     item = issue(3, blocked_by=("o/r#5",))
-    verdict = ts.classify_open(item, "Triage:", "postponed", {}, None, REPO, BOT, cycle=(loop, None))
+    verdict = triage_rules.classify_open(item, "Triage:", "postponed", {}, None, REPO, BOT, cycle=(loop, None))
     assert verdict == ("CYCLE", "cycle o/r#3 -> o/r#5 -> o/r#3 | o/r#5:open(native)")
     item["parent"] = {"number": 1, "repository": {"nameWithOwner": "o/r"}, "milestone": {"title": "v1"}}
-    verdict = ts.classify_open(item, "Triage:", "postponed", {}, None, REPO, BOT, cycle=(loop, None))
+    verdict = triage_rules.classify_open(item, "Triage:", "postponed", {}, None, REPO, BOT, cycle=(loop, None))
     assert verdict == ("OFF_MILESTONE", "parent #1 is in milestone v1, this is in no milestone")
     # CYCLE before BLOCKED and a person's HANDOFF_DUE
     held = person()
     held["blockedBy"] = forward([node("o/r#5")])
-    found = ts.classify_open(held, "Triage:", "postponed", {}, None, REPO, BOT, {}, cycle=(loop, None))
+    found = triage_rules.classify_open(held, "Triage:", "postponed", {}, None, REPO, BOT, {}, cycle=(loop, None))
     assert found[0] == "CYCLE"
 
 

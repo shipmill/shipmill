@@ -27,8 +27,8 @@ def ist() -> ModuleType:
     return intake_module
 
 
-def test_1787_a_plan_filed_row_lists_nothing_under_other(ws: ModuleType, ist: ModuleType) -> None:
-    rows = rows_for(ws, intake_lines(filed_line(ist)))
+def test_1787_a_plan_filed_row_lists_nothing_under_other(ws: ModuleType) -> None:
+    rows = rows_for(ws, intake_lines(filed_line()))
     assert [r.state for r in rows] == ["PLAN_FILED"]
     found = facts(*rows, issues=[Issue(40, "TRIAGED", verdict="plan"), Issue(212, "NEEDS_PR")])
     text = lines(found)

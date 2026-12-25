@@ -12,7 +12,7 @@ from shipmill import marker_text
 from shipmill import question_family as qf
 from shipmill.agent_marker import marked
 from shipmill.decision_label import _triage
-from shipmill.domain.items import answers
+from shipmill.domain.items import answers, triage_text
 from shipmill.domain.measures.decision_tally import Talk, tally
 from shipmill.domain.measures.retro_weeks import weeks
 from shipmill.model import Marker
@@ -134,7 +134,7 @@ def test_s160_32_decision_note_writes_its_marker_and_triage_reads_its_decided() 
     }
     # the legacy note is prose no reader reads
     legacy = marked("<!-- shipmill:decision-note -->\nDecided by `@amy`, recorded by shipmill\n\nChoice: keep it")
-    assert ts.decision_note(legacy) is None
+    assert triage_text.decision_note(legacy) is None
 
 
 def _bot(body: str, minute: int, cid: int) -> dict[str, Any]:

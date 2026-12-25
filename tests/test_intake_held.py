@@ -11,6 +11,7 @@ import pytest
 from shipmill import release_marks
 from shipmill.agent_marker import PAIR as AGENT
 from shipmill.domain.items import intake_rows
+from shipmill.forge import intake_reads
 from shipmill.state import intake as intake_module
 
 from . import plans, releases, threads, verdicts
@@ -47,33 +48,32 @@ def held(at: str, who: tuple[str, str, str] = APP, body: str = HELD) -> tuple[st
     return body, at, who
 
 
-def read(ist: ModuleType, opened: list[dict[str, Any]], room: int | None) -> list[tuple[int, str, str]]:
+def read(opened: list[dict[str, Any]], room: int | None) -> list[tuple[int, str, str]]:
     """The feedback rows, in the order they print, as (number, state, note)"""
-    intake = ist.fetch(
+    intake = intake_reads.fetch(
         "o/r",
         label="opportunity",
         accepted="planned",
-        marker="Triage:",
         skip=set(intake_rows.SKIP_LABELS),
         categories=None,
         autonomy="propose",
         bot_login=BOT,
         run=Fake(opened, []),
     )
-    return [(r.number, r.state, r.note) for r in ist.rows(intake, room)]
+    return [(r.number, r.state, r.note) for r in intake_rows.rows(intake, room)]
 
 
-def test_s101_6_a_held_request_reads_held_at_room_0(ist: ModuleType) -> None:
-    found = read(ist, [request(2, held("2026-11-24T10:00:00Z"))], 0)
+def test_s101_6_a_held_request_reads_held_at_room_0() -> None:
+    found = read([request(2, held("2026-11-24T10:00:00Z"))], 0)
     assert found == [(2, "HELD", "held since 2026-11-24")]
 
 
-def test_s101_6_the_held_comment_must_be_newer_than_the_newest_trusted_triage_comment(ist: ModuleType) -> None:
+def test_s101_6_the_held_comment_must_be_newer_than_the_newest_trusted_triage_comment() -> None:
     handed_after = request(2, held("2026-11-20T10:00:00Z"), (HANDED, "2026-11-21T10:00:00Z", APP))
     handed_before = request(3, (HANDED, "2026-11-19T10:00:00Z", APP), held("2026-11-20T10:00:00Z"))
     # a stranger's `Triage:` comment is no triage comment (D-16): it clears nothing
     stranger_triage = request(4, held("2026-11-20T10:00:00Z"), (HANDED, "2026-11-21T10:00:00Z", STRANGER))
-    found = read(ist, [handed_after, handed_before, stranger_triage], 0)
+    found = read([handed_after, handed_before, stranger_triage], 0)
     assert sorted(found) == [
         (2, "NEW_FEEDBACK", "issue"),
         (3, "HELD", "held since 2026-11-20"),
@@ -81,8 +81,8 @@ def test_s101_6_the_held_comment_must_be_newer_than_the_newest_trusted_triage_co
     ]
 
 
-def test_s101_6_the_newest_held_comment_dates_the_hold(ist: ModuleType) -> None:
-    found = read(ist, [request(2, held("2026-11-20T10:00:00Z"), held("2026-11-23T23:30:00-02:00"))], 0)
+def test_s101_6_the_newest_held_comment_dates_the_hold() -> None:
+    found = read([request(2, held("2026-11-20T10:00:00Z"), held("2026-11-23T23:30:00-02:00"))], 0)
     assert found == [(2, "HELD", "held since 2026-11-24")]  # its date in UTC
 
 
@@ -128,19 +128,19 @@ def test_s101_6_a_held_row_never_makes_the_run_exit_1(tmp_path: Path) -> None:
     ],
 )
 def test_s101_7_an_untrusted_or_unmarked_held_comment_holds_nothing(
-    ist: ModuleType, comment: tuple[str, str, tuple[str, str, str]]
+    comment: tuple[str, str, tuple[str, str, str]],
 ) -> None:
-    assert read(ist, [request(2, comment)], 0) == [(2, "NEW_FEEDBACK", "issue")]
+    assert read([request(2, comment)], 0) == [(2, "NEW_FEEDBACK", "issue")]
 
 
-def test_s101_7_a_trusted_persons_session_holds_too(ist: ModuleType) -> None:
+def test_s101_7_a_trusted_persons_session_holds_too() -> None:
     """The spec admits an OWNER, MEMBER, or COLLABORATOR beside the --bot-login, the agent
     marker telling a session's text from the person's (D-62)"""
     for who in (MEMBER, ("OWNER", "owner", "User"), ("COLLABORATOR", "helper", "User")):
-        assert read(ist, [request(2, held("2026-11-24T10:00:00Z", who))], 0) == [(2, "HELD", "held since 2026-11-24")]
+        assert read([request(2, held("2026-11-24T10:00:00Z", who))], 0) == [(2, "HELD", "held since 2026-11-24")]
 
 
-def test_s101_8_room_back_reads_held_requests_new_feedback_oldest_held_first(ist: ModuleType) -> None:
+def test_s101_8_room_back_reads_held_requests_new_feedback_oldest_held_first() -> None:
     opened = [
         issue(1),
         request(2, held("2026-11-24T10:00:00Z")),
@@ -148,7 +148,7 @@ def test_s101_8_room_back_reads_held_requests_new_feedback_oldest_held_first(ist
         issue(4),
         request(5, held("2026-11-23T10:00:00Z")),
     ]
-    assert read(ist, opened, 2) == [
+    assert read(opened, 2) == [
         (3, "NEW_FEEDBACK", "held since 2026-11-22"),
         (5, "NEW_FEEDBACK", "held since 2026-11-23"),
         (2, "NEW_FEEDBACK", "held since 2026-11-24"),
@@ -156,38 +156,37 @@ def test_s101_8_room_back_reads_held_requests_new_feedback_oldest_held_first(ist
         (1, "NEW_FEEDBACK", "issue"),
     ]
     # at room 0 the held ones wait, oldest first; without a limit every one reads as before (S-101-3)
-    assert read(ist, opened, 0) == [
+    assert read(opened, 0) == [
         (4, "NEW_FEEDBACK", "issue"),
         (1, "NEW_FEEDBACK", "issue"),
         (3, "HELD", "held since 2026-11-22"),
         (5, "HELD", "held since 2026-11-23"),
         (2, "HELD", "held since 2026-11-24"),
     ]
-    assert read(ist, opened, None) == [(n, "NEW_FEEDBACK", "issue") for n in (5, 4, 3, 2, 1)]
+    assert read(opened, None) == [(n, "NEW_FEEDBACK", "issue") for n in (5, 4, 3, 2, 1)]
 
 
-def test_s101_8_a_held_request_keeps_its_hand_off_time(ist: ModuleType) -> None:
+def test_s101_8_a_held_request_keeps_its_hand_off_time() -> None:
     opened = [request(2, (HANDED, "2026-11-20T10:00:00Z", APP), held("2026-11-21T10:00:00Z"))]
-    intake = ist.fetch(
+    intake = intake_reads.fetch(
         "o/r",
         label="opportunity",
         accepted="planned",
-        marker="Triage:",
         skip=set(intake_rows.SKIP_LABELS),
         categories=None,
         autonomy="propose",
         bot_login=BOT,
         run=Fake(opened, []),
     )
-    (row,) = ist.rows(intake, 1)
+    (row,) = intake_rows.rows(intake, 1)
     assert (row.state, intake_rows.json_row(row)["handed"]) == ("NEW_FEEDBACK", "2026-11-20T10:00:00Z")
 
 
 @pytest.mark.parametrize("reply", ["propose", "Propose.", "PROPOSE\nthis one first, please"])
-def test_s101_9_a_trusted_propose_reply_asks_for_it_by_name(ist: ModuleType, reply: str) -> None:
+def test_s101_9_a_trusted_propose_reply_asks_for_it_by_name(reply: str) -> None:
     opened = [request(2, held("2026-11-22T10:00:00Z"), (reply, "2026-11-23T10:00:00Z", MEMBER))]
-    assert read(ist, opened, 0) == [(2, "NEW_FEEDBACK", "asked by name")]
-    assert read(ist, opened, None) == [(2, "NEW_FEEDBACK", "issue")]  # no limit, nothing read (S-101-3)
+    assert read(opened, 0) == [(2, "NEW_FEEDBACK", "asked by name")]
+    assert read(opened, None) == [(2, "NEW_FEEDBACK", "issue")]  # no limit, nothing read (S-101-3)
 
 
 @pytest.mark.parametrize(
@@ -203,14 +202,14 @@ def test_s101_9_a_trusted_propose_reply_asks_for_it_by_name(ist: ModuleType, rep
     ],
     ids=["bot login", "agent marker", "stranger", "contributor", "older", "more words", "not first"],
 )
-def test_s101_9_any_other_reply_changes_nothing(ist: ModuleType, reply: tuple[str, str, tuple[str, str, str]]) -> None:
+def test_s101_9_any_other_reply_changes_nothing(reply: tuple[str, str, tuple[str, str, str]]) -> None:
     opened = [request(2, held("2026-11-22T10:00:00Z"), reply)]
-    assert read(ist, opened, 0) == [(2, "HELD", "held since 2026-11-22")]
+    assert read(opened, 0) == [(2, "HELD", "held since 2026-11-22")]
 
 
-def test_s101_9_a_reply_whose_author_cant_be_read_is_an_agents(ist: ModuleType) -> None:
+def test_s101_9_a_reply_whose_author_cant_be_read_is_an_agents() -> None:
     ghost = said("propose", "2026-11-23T10:00:00Z")
     ghost["author"] = None
     found = request(2, held("2026-11-22T10:00:00Z"))
     found["comments"]["nodes"].append(ghost)
-    assert read(ist, [found], 0) == [(2, "HELD", "held since 2026-11-22")]
+    assert read([found], 0) == [(2, "HELD", "held since 2026-11-22")]

@@ -7,7 +7,6 @@ package rather than loading either file"""
 import ast
 import importlib.util
 import inspect
-import json
 import re
 import subprocess
 import sys
@@ -21,7 +20,7 @@ from shipmill import doctor, gate, script_commands, thread_output
 from shipmill.commands import state_triage
 from shipmill.domain import ShipmillError
 from shipmill.scripts import precheck
-from shipmill.state import setup, triage
+from shipmill.state import setup
 from shipmill.state import watch as watch_names
 
 from . import watch_out as watch
@@ -100,15 +99,6 @@ def test_s148_7_a_refused_triage_read_stops_the_watch() -> None:
         watch.triage_read(w, watch.triage_asked(w), refusing)
 
 
-def test_s148_7_a_triage_read_that_crashes_stops_the_watch() -> None:
-    """An unexpected failure is INTERNAL with exit 1 (spec 169), which is no read with an action:
-    its old readers get exit 2, its rows none"""
-    internal = {"code": "INTERNAL", "rule": None, "message": "KeyError: 'labels'", "fix": None}
-    answer = json.dumps({"ok": False, "command": "state triage", "refusals": [internal]})
-    ran = triage.answered(subprocess.CompletedProcess(["shipmill"], 1, answer, "Traceback ..."))
-    assert (ran.returncode, ran.stdout) == (2, "") and "KeyError: 'labels'" in ran.stderr
-
-
 def test_s148_7_capture_takes_only_the_calling_threads_output(capsys: pytest.CaptureFixture[str]) -> None:
     """A read on another thread writes to the process's streams while one thread captures, as
     the watch's report runs triage beside its other reads"""
@@ -150,8 +140,7 @@ def test_s148_7_doctor_gate_and_the_moved_modules_import_the_package() -> None:
     assert "state_watch" in doctor.read_plugin_rows.__code__.co_names  # imported where it reads, not at start-up
     assert "spec_from_file_location" not in inspect.getsource(doctor.read_plugin_rows)
     assert vars(gate)["precheck"] is precheck and gate.precheck_script() is precheck
-    for loader in (setup.watch_module, triage.watch_module):
-        assert loader() is watch_names, loader.__module__
+    assert setup.watch_module() is watch_names
 
 
 def test_s148_7_no_package_module_loads_either_script_from_a_file() -> None:

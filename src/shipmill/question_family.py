@@ -2,7 +2,6 @@
 object, so its importers keep working until each moves."""
 
 from shipmill.domain.grammar import DECISION_BY_NAMED as DECISION_BY_NAMED
-from shipmill.domain.marks.question_family import AGENT_LINE as AGENT_LINE
 from shipmill.domain.marks.question_family import DECIDED_KIND as DECIDED_KIND
 from shipmill.domain.marks.question_family import KINDS as KINDS
 from shipmill.domain.marks.question_family import NOTE_KIND as NOTE_KIND
@@ -26,7 +25,6 @@ from shipmill.domain.marks.question_family import of_relay as of_relay
 from shipmill.domain.marks.question_family import pair as pair
 from shipmill.domain.marks.question_family import question as question
 from shipmill.domain.marks.question_family import recheck as recheck
-from shipmill.domain.marks.question_family import refused as refused
 from shipmill.domain.marks.question_family import relay as relay
 from shipmill.domain.marks.question_family import relay_pair as relay_pair
 from shipmill.domain.marks.question_family import stated_answer as stated_answer

@@ -8,10 +8,12 @@ from typing import Any
 
 import pytest
 
+from shipmill.domain.items import closed_rules, triage_rows, triage_text
 from shipmill.domain.items.link import LinkKind
+from shipmill.forge import item_facts, triage_queries
 from shipmill.state import triage as triage_state
 
-from . import chains_out, items, threads, verdicts
+from . import chains_out, items, threads, triage_rules, verdicts
 from .linking import ADD, PARENT
 from .test_chains_e2e import World
 from .test_triage_human import by, node, person, read, run_script, said
@@ -54,76 +56,74 @@ def both_closed() -> list[dict[str, Any]]:
     return [node("o/r#2", "CLOSED", CLOSED_2), node("o/r#3", "CLOSED", CLOSED_3)]
 
 
-def classify(ts: ModuleType, item: dict[str, Any]) -> tuple[str, str]:
-    verdict: tuple[str, str] = ts.classify_open(item, "Triage:", "postponed", {}, None, REPO, BOT, {})
+def classify(item: dict[str, Any]) -> tuple[str, str]:
+    verdict: tuple[str, str] = triage_rules.classify_open(item, "Triage:", "postponed", {}, None, REPO, BOT, {})
     return verdict
 
 
-def test_s042_1_a_parent_with_a_check_whose_children_closed_reads_verify_due(ts: ModuleType, tmp_path: Path) -> None:
-    state, note = classify(ts, parent(both_closed()))
+def test_s042_1_a_parent_with_a_check_whose_children_closed_reads_verify_due(tmp_path: Path) -> None:
+    state, note = classify(parent(both_closed()))
     assert state == "VERIFY_DUE"
     assert note == "children 2/2 closed o/r#2:closed(child) o/r#3:closed(child): run its ## Check"
-    assert "VERIFY_DUE" in ts.ACTION
+    assert "VERIFY_DUE" in triage_rows.ACTION
     proc = run_script(tmp_path, first_page([parent(both_closed())]))
     assert proc.returncode == 1, proc.stderr
     assert [json.loads(line)["state"] for line in proc.stdout.splitlines()] == ["VERIFY_DUE"]
 
 
-def test_s042_2_without_a_check_it_reads_as_before_and_an_open_child_blocks(ts: ModuleType) -> None:
+def test_s042_2_without_a_check_it_reads_as_before_and_an_open_child_blocks() -> None:
     plain = parent(both_closed(), body="Serve the new field.\n")
-    assert classify(ts, plain) == ("UNBLOCKED", "children 2/2 closed o/r#2:closed(child) o/r#3:closed(child)")
+    assert classify(plain) == ("UNBLOCKED", "children 2/2 closed o/r#2:closed(child) o/r#3:closed(child)")
     for body in (CHECK, "Serve the new field.\n"):
         held = parent([node("o/r#2", "CLOSED", CLOSED_2), node("o/r#3")], body=body)
-        assert classify(ts, held) == ("BLOCKED", "children 1/2 closed o/r#2:closed(child) o/r#3:open(child)")
+        assert classify(held) == ("BLOCKED", "children 1/2 closed o/r#2:closed(child) o/r#3:open(child)")
 
 
-def test_s042_3_a_trusted_check_failed_comment_after_the_newest_close_reads_check_failed(
-    ts: ModuleType, tmp_path: Path
-) -> None:
+def test_s042_3_a_trusted_check_failed_comment_after_the_newest_close_reads_check_failed(tmp_path: Path) -> None:
     after = "2026-09-05T10:00:00Z"
     for comment in (
         said(f"{FAILED}\nThe check returned no `colour`.", after),  # the --bot-login
         said(f"{FAILED}\nStill missing.", after, **by("maria", "MEMBER")),
     ):
-        state, note = classify(ts, parent(both_closed(), [comment]))
+        state, note = classify(parent(both_closed(), [comment]))
         assert state == "CHECK_FAILED"
         assert note == f"check failed {after} children 2/2 closed o/r#2:closed(child) o/r#3:closed(child)"
-    assert "CHECK_FAILED" in ts.ACTION
+    assert "CHECK_FAILED" in triage_rows.ACTION
     # By anyone else, before the newest close, or not as the first line, it changes nothing
     for comment in (
         said(f"{FAILED}\nI think it failed.", after, **by("someone", "CONTRIBUTOR")),
         said(f"{FAILED}\nFailed before #3 closed.", "2026-09-03T12:00:00Z"),
         said(f"The marker {FAILED} quoted mid-comment.", after),
     ):
-        assert classify(ts, parent(both_closed(), [comment]))[0] == "VERIFY_DUE"
+        assert classify(parent(both_closed(), [comment]))[0] == "VERIFY_DUE"
     failed = parent(both_closed(), [said(f"{FAILED}\nNo `colour`.", after)])
     proc = run_script(tmp_path, first_page([failed]))
     assert proc.returncode == 1, proc.stderr
     assert [json.loads(line)["state"] for line in proc.stdout.splitlines()] == ["CHECK_FAILED"]
 
 
-def test_s042_4_a_fix_child_blocks_it_and_its_close_makes_it_verify_due_again(ts: ModuleType) -> None:
+def test_s042_4_a_fix_child_blocks_it_and_its_close_makes_it_verify_due_again() -> None:
     comment = said(f"{FAILED}\nNo `colour`.", "2026-09-05T10:00:00Z")
     fix = node("o/r#4")
-    assert classify(ts, parent([*both_closed(), fix], [comment]))[0] == "BLOCKED"
+    assert classify(parent([*both_closed(), fix], [comment]))[0] == "BLOCKED"
     fixed = node("o/r#4", "CLOSED", "2026-09-06T10:00:00Z")
-    state, note = classify(ts, parent([*both_closed(), fixed], [comment]))
+    state, note = classify(parent([*both_closed(), fixed], [comment]))
     assert state == "VERIFY_DUE" and note.startswith("children 3/3 closed ")
 
 
-def test_s042_5_a_person_s_item_and_an_upstream_parent_keep_their_states(ts: ModuleType) -> None:
+def test_s042_5_a_person_s_item_and_an_upstream_parent_keep_their_states() -> None:
     failed = said(f"{FAILED}\nNo `colour`.", "2026-09-05T10:00:00Z")
     for labels in (("human",), ("role:infra",)):
         item = person([failed], body=CHECK, labels=labels)
         item["subIssues"] = forward(both_closed())
-        assert classify(ts, item)[0] == "HANDOFF_DUE"  # its children closed: the person's turn (spec 017)
+        assert classify(item)[0] == "HANDOFF_DUE"  # its children closed: the person's turn (spec 017)
         turn = said(threads.handoff("@ana, your turn"), "2026-09-06T10:00:00Z")
         done = said("done", "2026-09-07T10:00:00Z", **by("ana"))
         handed = person([turn, done], body=CHECK, labels=labels)  # ana's done read as a session reads it
         handed["subIssues"] = forward(both_closed())
-        assert classify(ts, handed) == ("VERIFY_DUE", "done reported by @ana")
+        assert classify(handed) == ("VERIFY_DUE", "done reported by @ana")
     upstream = parent(both_closed(), [failed], labels=("upstream",))
-    assert ts.gated(upstream, BOT, False) == ("UPSTREAM", "no coordinator: waits for the maintainer")
+    assert triage_text.gated(upstream, BOT, False) == ("UPSTREAM", "no coordinator: waits for the maintainer")
 
 
 WAITING = threads.check_waiting()
@@ -139,18 +139,16 @@ def waiting(
     return said(threads.check_waiting(f"{text}: she runs the ## Check and closes this by hand.", who=named), at, **who)
 
 
-def test_s042_13_a_trusted_check_waiting_comment_after_the_newest_close_reads_with_person(
-    ts: ModuleType, tmp_path: Path
-) -> None:
+def test_s042_13_a_trusted_check_waiting_comment_after_the_newest_close_reads_with_person(tmp_path: Path) -> None:
     for comment in (waiting(), waiting(**by("ana", "MEMBER")), waiting(**by("cat", "COLLABORATOR"))):
-        assert classify(ts, parent(both_closed(), [comment])) == (
+        assert classify(parent(both_closed(), [comment])) == (
             "WITH_PERSON",
             f"check waiting on @maria since {WAITED} {PROGRESS}",
         )
-    assert "WITH_PERSON" not in ts.ACTION
+    assert "WITH_PERSON" not in triage_rows.ACTION
     # A comment naming nobody waits on its author
     plain = waiting(text="Left open on the answer", named=None, **by("ana", "OWNER"))
-    assert classify(ts, parent(both_closed(), [plain]))[1] == f"check waiting on @ana since {WAITED} {PROGRESS}"
+    assert classify(parent(both_closed(), [plain]))[1] == f"check waiting on @ana since {WAITED} {PROGRESS}"
     # The script exits 0, and the --json line waits on the person named, with or without --role flags
     for flags in ((), ("--role", "maintainer=ana")):
         folder = tmp_path / str(len(flags))
@@ -161,35 +159,35 @@ def test_s042_13_a_trusted_check_waiting_comment_after_the_newest_close_reads_wi
         assert [(r["state"], r["assignees"], r.get("teams")) for r in rows] == [("WITH_PERSON", ["maria"], None)]
 
 
-def test_s042_13_an_untrusted_early_or_quoted_check_waiting_comment_changes_nothing(ts: ModuleType) -> None:
+def test_s042_13_an_untrusted_early_or_quoted_check_waiting_comment_changes_nothing() -> None:
     for comment in (
         waiting(**by("someone", "CONTRIBUTOR")),  # an outsider's never counts (D-16, D-29)
         waiting(**by("someone", "NONE")),
         waiting(at="2026-09-03T12:00:00Z"),  # before the newest close, #3's
         said(f"Quoting {WAITING} mid-comment.", WAITED),
     ):
-        assert classify(ts, parent(both_closed(), [comment])) == ("VERIFY_DUE", f"{PROGRESS}: run its ## Check")
+        assert classify(parent(both_closed(), [comment])) == ("VERIFY_DUE", f"{PROGRESS}: run its ## Check")
 
 
-def test_s042_13_a_later_close_check_failed_or_verified_comment_re_arms_it(ts: ModuleType) -> None:
+def test_s042_13_a_later_close_check_failed_or_verified_comment_re_arms_it() -> None:
     later = "2026-09-07T10:00:00Z"
     # A new child that closes after the comment: its check is due again
     fixed = [*both_closed(), node("o/r#4", "CLOSED", later)]
-    assert classify(ts, parent(fixed, [waiting()]))[0] == "VERIFY_DUE"
+    assert classify(parent(fixed, [waiting()]))[0] == "VERIFY_DUE"
     # A trusted check-failed comment after it: CHECK_FAILED; an outsider's: still waiting
     failed = said(f"{FAILED}\nThe API returned no `colour`.", later, **by("maria", "OWNER"))
-    assert classify(ts, parent(both_closed(), [waiting(), failed])) == (
+    assert classify(parent(both_closed(), [waiting(), failed])) == (
         "CHECK_FAILED",
         f"check failed {later} {PROGRESS}",
     )
     outsider = said(f"{FAILED}\nBroken.", later, **by("someone", "NONE"))
-    assert classify(ts, parent(both_closed(), [waiting(), outsider]))[0] == "WITH_PERSON"
+    assert classify(parent(both_closed(), [waiting(), outsider]))[0] == "WITH_PERSON"
     # A trusted verified comment after it ends the wait: the parent reads as without the marker
     checked = said(f"{VERIFIED}\nThe API returned `colour`.", later, **by("maria", "OWNER"))
-    assert classify(ts, parent(both_closed(), [waiting(), checked]))[0] == "VERIFY_DUE"
+    assert classify(parent(both_closed(), [waiting(), checked]))[0] == "VERIFY_DUE"
     # A check-waiting comment after a check-failed one waits again
     early_fail = said(f"{FAILED}\nNo `colour`.", "2026-09-05T10:00:00Z")
-    assert classify(ts, parent(both_closed(), [early_fail, waiting()]))[0] == "WITH_PERSON"
+    assert classify(parent(both_closed(), [early_fail, waiting()]))[0] == "WITH_PERSON"
 
 
 def closed_parent(
@@ -228,61 +226,61 @@ PR = {"__typename": "PullRequest", "number": 12, "merged": True}
 COMMIT = {"__typename": "Commit", "abbreviatedOid": "abc1234", "message": "Serve colour, see fixes #1 later"}
 
 
-def closed(ts: ModuleType, item: dict[str, Any]) -> tuple[str, str] | None:
-    verdict: tuple[str, str] | None = ts.classify_closed(item, "release-blocker", "incident", BOT)
+def closed(item: dict[str, Any]) -> tuple[str, str] | None:
+    verdict: tuple[str, str] | None = closed_rules.classify_closed(item, "release-blocker", "incident", BOT)
     return verdict
 
 
-def test_s042_6_a_parent_closed_before_its_check_ran_reads_verify_closed(ts: ModuleType) -> None:
-    assert closed(ts, closed_parent(PR, ("maria", False))) == ("VERIFY_CLOSED", "closed by #12: run its ## Check")
+def test_s042_6_a_parent_closed_before_its_check_ran_reads_verify_closed() -> None:
+    assert closed(closed_parent(PR, ("maria", False))) == ("VERIFY_CLOSED", "closed by #12: run its ## Check")
     # A commit naming it only mid-line would read SUSPECT_CLOSE: a parent with a check never does
-    assert closed(ts, closed_parent(COMMIT, ("maria", False))) == (
+    assert closed(closed_parent(COMMIT, ("maria", False))) == (
         "VERIFY_CLOSED",
         "closed by commit abc1234: run its ## Check",
     )
-    assert closed(ts, closed_parent(None)) == ("VERIFY_CLOSED", "closed by @shipmill-gate[bot]: run its ## Check")
+    assert closed(closed_parent(None)) == ("VERIFY_CLOSED", "closed by @shipmill-gate[bot]: run its ## Check")
     # A trusted verified comment after the close: nothing. An outsider's, or one before, never counts
     for who in ({}, by("maria", "OWNER")):
         done = closed_parent(
             PR, comments=[said(f"{VERIFIED}\nThe check returned `colour`.", "2026-09-08T10:00:00Z", **who)]
         )
-        assert closed(ts, done) is None
+        assert closed(done) is None
     for comment in (
         said(f"{VERIFIED}\nLooks fine to me.", "2026-09-08T10:00:00Z", **by("someone", "NONE")),
         said(f"{VERIFIED}\nVerified the earlier close.", "2026-09-06T10:00:00Z"),
     ):
-        assert closed(ts, closed_parent(PR, comments=[comment]))[0] == "VERIFY_CLOSED"  # type: ignore[index]
+        assert closed(closed_parent(PR, comments=[comment]))[0] == "VERIFY_CLOSED"  # type: ignore[index]
     # Closed by hand by a trusted person other than the --bot-login: as before this spec
     by_hand = closed_parent(None, ("maria", False))
-    assert closed(ts, by_hand) == ("SUSPECT_CLOSE", "closed as completed by hand, and no merged PR mentions it")
+    assert closed(by_hand) == ("SUSPECT_CLOSE", "closed as completed by hand, and no merged PR mentions it")
     # No check, no sub-issue, a person's item, or an upstream report: as before
-    assert closed(ts, closed_parent(PR, body="Serve the new field.\n")) is None
-    assert closed(ts, closed_parent(None, children=0))[0] == "SUSPECT_CLOSE"  # type: ignore[index]
-    assert closed(ts, closed_parent(None, labels=("upstream",))) is None
-    assert closed(ts, closed_parent(PR, ("maria", False), labels=("human",))) == (
+    assert closed(closed_parent(PR, body="Serve the new field.\n")) is None
+    assert closed(closed_parent(None, children=0))[0] == "SUSPECT_CLOSE"  # type: ignore[index]
+    assert closed(closed_parent(None, labels=("upstream",))) is None
+    assert closed(closed_parent(PR, ("maria", False), labels=("human",))) == (
         "VERIFY_CLOSED",
         "closed by @maria: run its ## Check",
     )
 
 
-def test_965_a_leaf_with_a_check_closed_by_a_pr_or_a_commit_reads_verify_closed(ts: ModuleType) -> None:
+def test_965_a_leaf_with_a_check_closed_by_a_pr_or_a_commit_reads_verify_closed() -> None:
     """D-76: any issue with a ## Check, not only a parent or a person's item, owes its check when a
     pull request or a commit closed it"""
     maria = ("maria", False)
-    assert closed(ts, closed_parent(PR, maria, children=0)) == ("VERIFY_CLOSED", "closed by #12: run its ## Check")
-    assert closed(ts, closed_parent(COMMIT, maria, children=0)) == (
+    assert closed(closed_parent(PR, maria, children=0)) == ("VERIFY_CLOSED", "closed by #12: run its ## Check")
+    assert closed(closed_parent(COMMIT, maria, children=0)) == (
         "VERIFY_CLOSED",
         "closed by commit abc1234: run its ## Check",
     )
     verified = [said(f"{VERIFIED}\nThe check returned `colour`.", "2026-09-08T10:00:00Z", **by("maria", "OWNER"))]
-    assert closed(ts, closed_parent(PR, comments=verified, children=0)) is None
+    assert closed(closed_parent(PR, comments=verified, children=0)) is None
     # Closed by hand by a trusted person, or by the --bot-login: as before
     by_hand = ("SUSPECT_CLOSE", "closed as completed by hand, and no merged PR mentions it")
-    assert closed(ts, closed_parent(None, ("maria", False), children=0)) == by_hand
-    assert closed(ts, closed_parent(None, children=0)) == by_hand
+    assert closed(closed_parent(None, ("maria", False), children=0)) == by_hand
+    assert closed(closed_parent(None, children=0)) == by_hand
     # No check, or an upstream report: as before
-    assert closed(ts, closed_parent(PR, body="Serve the new field.\n", children=0)) is None
-    assert closed(ts, closed_parent(PR, children=0, labels=("upstream",))) is None
+    assert closed(closed_parent(PR, body="Serve the new field.\n", children=0)) is None
+    assert closed(closed_parent(PR, children=0, labels=("upstream",))) is None
 
 
 # the first query's comments(last: 5), all after the close: they're read back to it
@@ -305,15 +303,15 @@ def test_965_fetch_reads_a_closed_leaf_s_comments_back_to_its_close(ts: ModuleTy
             ("COMMENTS_PAGE", 1, None): {"issue": {"comments": backward([after])}},
         },
     )
-    fetched = ts.fetch("o/r", 20, run=gh)["closed"]["nodes"][0]
+    fetched = triage_rules.fetch("o/r", 20, run=gh)["closed"]["nodes"][0]
     assert ("COMMENTS_PAGE", 1, None) in gh.calls
-    assert closed(ts, fetched) is None
+    assert closed(fetched) is None
 
 
-def test_s042_6_only_the_native_query_asks_a_closed_issue_for_sub_issues(ts: ModuleType) -> None:
-    closed_part = ts.QUERY.split("closed: issues", 1)[1]
+def test_s042_6_only_the_native_query_asks_a_closed_issue_for_sub_issues() -> None:
+    closed_part = triage_queries.QUERY.split("closed: issues", 1)[1]
     assert "subIssues(first: 1) { totalCount }" in closed_part
-    assert "subIssues" not in ts.TEXT_QUERY
+    assert "subIssues" not in triage_queries.TEXT_QUERY
 
 
 def test_s042_6_fetch_reads_a_closed_parent_s_comments_back_to_its_close(ts: ModuleType) -> None:
@@ -326,9 +324,9 @@ def test_s042_6_fetch_reads_a_closed_parent_s_comments_back_to_its_close(ts: Mod
             ("COMMENTS_PAGE", 1, None): {"issue": {"comments": backward([after])}},
         },
     )
-    fetched = ts.fetch("o/r", 20, run=gh)["closed"]["nodes"][0]
+    fetched = triage_rules.fetch("o/r", 20, run=gh)["closed"]["nodes"][0]
     assert ("COMMENTS_PAGE", 1, None) in gh.calls
-    assert closed(ts, fetched) is None
+    assert closed(fetched) is None
 
 
 # S-042-12: the parent's whole life over one scripted forge, through the real triage_state.py
@@ -440,9 +438,11 @@ HOLDS = "o/r#21:merged o/r#25:merged"
 BUILT = f"{HOLDS} #31:merged(part)"
 
 
-def held(ts: ModuleType, item: dict[str, Any]) -> tuple[str, str]:
+def held(item: dict[str, Any]) -> tuple[str, str]:
     """#1620's shape: no sub-issue, held on pull requests #21 and #25, both merged"""
-    verdict: tuple[str, str] = ts.classify_open(item, "Triage:", "postponed", HOLD_STATES, None, REPO, BOT, HOLD_CLOSES)
+    verdict: tuple[str, str] = triage_rules.classify_open(
+        item, "Triage:", "postponed", HOLD_STATES, None, REPO, BOT, HOLD_CLOSES
+    )
     return verdict
 
 
@@ -451,33 +451,33 @@ def built(comments: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     return parted([part(31, merged=CLOSED_3)], comments, body=HELD_BODY)
 
 
-def test_1671_an_issue_with_a_check_whose_own_pr_merged_reads_by_its_check(ts: ModuleType) -> None:
-    assert held(ts, built()) == ("VERIFY_DUE", f"{BUILT}: run its ## Check")
+def test_1671_an_issue_with_a_check_whose_own_pr_merged_reads_by_its_check() -> None:
+    assert held(built()) == ("VERIFY_DUE", f"{BUILT}: run its ## Check")
     for comment in (waiting(), waiting(**by("ana", "MEMBER"))):
-        assert held(ts, built([comment])) == (
+        assert held(built([comment])) == (
             "WITH_PERSON",
             f"check waiting on @maria since {WAITED} {BUILT}",
         )
     failed = said(f"{FAILED}\nNo `colour`.", "2026-09-05T10:00:00Z", **by("maria", "OWNER"))
-    assert held(ts, built([failed])) == (
+    assert held(built([failed])) == (
         "CHECK_FAILED",
         f"check failed 2026-09-05T10:00:00Z {BUILT}",
     )
     # Its holds merged with no PR of its own: nothing is built yet, so it reads UNBLOCKED
-    assert held(ts, parent([], [waiting()], body=HELD_BODY)) == ("UNBLOCKED", HOLDS)
+    assert held(parent([], [waiting()], body=HELD_BODY)) == ("UNBLOCKED", HOLDS)
 
 
-def test_1671_an_untrusted_or_early_check_waiting_comment_changes_nothing(ts: ModuleType) -> None:
+def test_1671_an_untrusted_or_early_check_waiting_comment_changes_nothing() -> None:
     # An outsider's never counts (D-16), nor one from before the newest hold's close
     for comment in (waiting(**by("someone", "CONTRIBUTOR")), waiting(at="2026-09-03T12:00:00Z")):
-        assert held(ts, built([comment])) == ("VERIFY_DUE", f"{BUILT}: run its ## Check")
+        assert held(built([comment])) == ("VERIFY_DUE", f"{BUILT}: run its ## Check")
 
 
-def test_1671_without_a_check_or_as_a_person_s_item_it_reads_as_before(ts: ModuleType) -> None:
+def test_1671_without_a_check_or_as_a_person_s_item_it_reads_as_before() -> None:
     plain = parent([], [waiting()], body="Serve the new field.\n\nDepends on o/r#21, o/r#25\n")
-    assert held(ts, plain) == ("UNBLOCKED", HOLDS)
+    assert held(plain) == ("UNBLOCKED", HOLDS)
     item = person(body=HELD_BODY)
-    assert held(ts, item)[0] == "HANDOFF_DUE"
+    assert held(item)[0] == "HANDOFF_DUE"
 
 
 MERGED_AT = "2026-09-03T10:00:00Z"
@@ -503,37 +503,37 @@ def parted(
     return item
 
 
-def test_1671_a_check_whose_part_of_pull_request_merged_reads_verify_due(ts: ModuleType) -> None:
-    assert classify(ts, parted([part(21)])) == ("VERIFY_DUE", "#21:merged(part): run its ## Check")
+def test_1671_a_check_whose_part_of_pull_request_merged_reads_verify_due() -> None:
+    assert classify(parted([part(21)])) == ("VERIFY_DUE", "#21:merged(part): run its ## Check")
     # Untriaged, it reads by its check too; with nothing merged it stays NEW
     untriaged = parted([part(21)])
     untriaged["comments"]["nodes"] = untriaged["comments"]["nodes"][:1]  # its body's reading alone
-    assert classify(ts, untriaged)[0] == "VERIFY_DUE"
+    assert classify(untriaged)[0] == "VERIFY_DUE"
     fresh = parted([])
     fresh["comments"]["nodes"] = fresh["comments"]["nodes"][:1]
-    assert classify(ts, fresh) == ("NEW", "")
+    assert classify(fresh) == ("NEW", "")
 
 
-def test_1671_its_comments_are_dated_against_the_part_s_merge(ts: ModuleType) -> None:
-    assert classify(ts, parted([part(21)], [waiting()])) == (
+def test_1671_its_comments_are_dated_against_the_part_s_merge() -> None:
+    assert classify(parted([part(21)], [waiting()])) == (
         "WITH_PERSON",
         f"check waiting on @maria since {WAITED} #21:merged(part)",
     )
     failed = said(f"{FAILED}\nNo `colour`.", "2026-09-05T10:00:00Z")
-    assert classify(ts, parted([part(21)], [failed]))[0] == "CHECK_FAILED"
+    assert classify(parted([part(21)], [failed]))[0] == "CHECK_FAILED"
     # A check-waiting or check-failed comment from before the merge doesn't count
     for early in (waiting(at="2026-09-02T10:00:00Z"), said(f"{FAILED}\nNo `colour`.", "2026-09-02T10:00:00Z")):
-        assert classify(ts, parted([part(21)], [early]))[0] == "VERIFY_DUE"
-    assert "mergedAt" in ts.OPEN_TIMELINE
+        assert classify(parted([part(21)], [early]))[0] == "VERIFY_DUE"
+    assert "mergedAt" in item_facts.OPEN_TIMELINE
 
 
-def test_1671_a_postponed_open_or_unchecked_part_reads_as_before(ts: ModuleType) -> None:
-    assert classify(ts, parted([part(21)], labels=("postponed",)))[0] == "POSTPONED"
-    assert classify(ts, parted([part(21), part(22, "OPEN", None)])) == (
+def test_1671_a_postponed_open_or_unchecked_part_reads_as_before() -> None:
+    assert classify(parted([part(21)], labels=("postponed",)))[0] == "POSTPONED"
+    assert classify(parted([part(21), part(22, "OPEN", None)])) == (
         "IN_PROGRESS",
         "#21:merged(part) #22:open(part)",
     )
-    assert classify(ts, parted([part(21)], body="Serve the new field.\n")) == ("NEEDS_PR", "#21:merged(part)")
+    assert classify(parted([part(21)], body="Serve the new field.\n")) == ("NEEDS_PR", "#21:merged(part)")
 
 
 def quoting(number: int, body: str) -> dict[str, Any]:
@@ -557,17 +557,17 @@ def quoting(number: int, body: str) -> dict[str, Any]:
         pytest.param("Serves it\n\n```\nPart of #1\n```", id="fenced"),
     ],
 )
-def test_1678_a_pr_quoting_part_of_is_not_the_issue_s_work(ts: ModuleType, body: str) -> None:
+def test_1678_a_pr_quoting_part_of_is_not_the_issue_s_work(body: str) -> None:
     # #1620: its check-waiting comment stays the newest word once #35, which only quotes it, merges
-    assert classify(ts, parted([part(21), quoting(35, body)], [waiting()])) == (
+    assert classify(parted([part(21), quoting(35, body)], [waiting()])) == (
         "WITH_PERSON",
         f"check waiting on @maria since {WAITED} #21:merged(part)",
     )
 
 
-def test_1678_the_part_of_pair_links_the_pr_and_a_line_never(ts: ModuleType) -> None:
+def test_1678_the_part_of_pair_links_the_pr_and_a_line_never() -> None:
     for body in ("Serves it\n\nPart of #1", "- Part of: #1\n- Kind: fix"):
-        assert classify(ts, parted([part(21), quoting(35, items.part("#1", body))], [waiting()]))[0] == "VERIFY_DUE"
+        assert classify(parted([part(21), quoting(35, items.part("#1", body))], [waiting()]))[0] == "VERIFY_DUE"
         # spec 160 E1 (#2960): a line links nothing, shipmill's own or a person's
-        assert classify(ts, parted([part(21), quoting(35, items.body(body))], [waiting()]))[0] == "WITH_PERSON"
-        assert classify(ts, parted([part(21), quoting(35, body)], [waiting()]))[0] == "WITH_PERSON"
+        assert classify(parted([part(21), quoting(35, items.body(body))], [waiting()]))[0] == "WITH_PERSON"
+        assert classify(parted([part(21), quoting(35, body)], [waiting()]))[0] == "WITH_PERSON"

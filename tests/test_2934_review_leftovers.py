@@ -18,6 +18,7 @@ from shipmill import (
     command_marks,
     gate,
     item_cache,
+    item_facts,
     question_family,
     status,
     walk,
@@ -84,7 +85,7 @@ def test_the_walk_reads_an_assignee_of_any_login_github_serves(login: str) -> No
 def test_a_revert_marker_naming_pull_request_0_is_no_revert() -> None:
     marker = marked("#0 was reverted by #5.\n<!-- shipmill:reverted pull=#0 by=#5 -->")
     assert command_marks.reverted(marker) is None
-    facts = triage.issue_facts(issue(said(marker)), FACTS_REPO)
+    facts = item_facts.issue_facts(issue(said(marker)), FACTS_REPO)
     # the marker's comment and the body's reading
     assert [command_marks.reverted_of(c.opening, "/".join(FACTS_REPO)) for c in facts.comments] == [None, None]
     assert command_marks.reverted(marked("#4 was reverted by #05.\n<!-- shipmill:reverted pull=#4 by=#05 -->")) is None

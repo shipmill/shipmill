@@ -184,12 +184,3 @@ def overdue(body: str) -> Overdue | None:
     if not isinstance(goal, GoalRef) or (by is not None and not isinstance(by, dt.date)):
         raise ShipmillError(f"a goal-overdue marker names a goal and a date or the release, got {dict(found.values)!r}")
     return Overdue(str(goal), by, found.values.get("release") is True)
-
-
-def pair(kind: str, repo: str = REPO, **keys: object) -> str:
-    """The visible line and the marker line of a plan kind, its refs written as items of repo:
-    `codec.render` over `Marker.of`, as `shipmill marker render` prints it"""
-    if kind not in KINDS:
-        raise ShipmillError(f"{kind!r} is no plan kind")
-    visible, line = codec.render(Marker.of(kind, repo, **keys))
-    return f"{visible}\n{line}"

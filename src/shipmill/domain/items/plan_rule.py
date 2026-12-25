@@ -3,8 +3,8 @@ the maintainer's answer, PLAN_OPEN, or is past its answer date, PLAN_OVERDUE, an
 
 Two readers read it with the same functions, so their rows agree by construction:
 
-- product intake's `intake.plan_state` and `intake.dated`, over the plan issue's GitHub node,
-  each comment turned into a `Said` by `intake.said_of`;
+- product intake's `plan_rows.plan_state` and `plan_rows.dated`, over the plan issue's GitHub node,
+  each comment turned into a `Said` by `plan_answers.said_of`;
 - `walk.derive`, through the triage rules (`item_rules.TriageRules.issue`), over the plan's cached
   `item.ItemFacts`, each comment turned into a `Said` by `said_of` here, from its markers and the
   `read` markers bound to it, never its text.
@@ -276,7 +276,7 @@ def _head(text: Remark | TextFacts) -> Marker | None:
 
 
 def said_of(facts: ItemFacts, bot_login: str | None, maintainers: frozenset[str]) -> tuple[Said, ...]:
-    """Each comment of a plan issue's facts as the plan rule reads it, as intake.said_of reads the
+    """Each comment of a plan issue's facts as the plan rule reads it, as plan_answers.said_of reads the
     same comments' text: the --bot-login's plan-revised and plan-recheck pairs; its relay naming
     one of maintainers, by its keys; a trusted person's reply (an OWNER, MEMBER or COLLABORATOR
     other than the --bot-login, without the agent marker) by the reading bound to it, its answer
@@ -338,7 +338,7 @@ def plan_of(facts: ItemFacts) -> plan_marks.Plan | None:
 
 
 def _planned(facts: ItemFacts) -> bool:
-    """An open goal-plan issue whose body opens with the plan pair, as intake.is_plan reads one"""
+    """An open goal-plan issue whose body opens with the plan pair, as plan_answers.is_plan reads one"""
     return facts.open and facts.kind is Kind.ISSUE and PLAN_LABEL in facts.labels and plan_of(facts) is not None
 
 
@@ -404,7 +404,7 @@ def open_plan(
     now: dt.datetime,
 ) -> Open | None:
     """S-160-25: an open plan's PLAN_OPEN or PLAN_OVERDUE row and its answer date from its facts
-    and the clock alone, as intake.plan_state and intake.dated read the same plan. It covers a
+    and the clock alone, as plan_rows.plan_state and plan_rows.dated read the same plan. It covers a
     trusted plan (is_plan) that:
 
     - has no answer since its newest revision, dated from that revision;

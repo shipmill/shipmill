@@ -40,7 +40,6 @@ def ist() -> ModuleType:
 
 
 def report(
-    ist: ModuleType,
     goal: str,
     status: str,
     *,
@@ -53,7 +52,7 @@ def report(
 ) -> str:
     """intake_state.py's own goal-report line for a goal (S-110-1)"""
     reading = plan_rows.GoalReport(status, stalled, value, met, unserved)
-    return json.dumps(goal_state_rows.goal_report_json(ist.Goal(goal, "SECRET goal", kind, ended), reading))
+    return json.dumps(goal_state_rows.goal_report_json(plan_rows.Goal(goal, "SECRET goal", kind, ended), reading))
 
 
 def state(goal: str, name: str) -> str:
@@ -62,18 +61,18 @@ def state(goal: str, name: str) -> str:
     return json.dumps(row | {"holder": "agent" if name == "GOAL_WRITTEN" else None, "by": None})
 
 
-def spec_lines(ist: ModuleType) -> str:
+def spec_lines() -> str:
     """The spec's example: G-1 a measure met 4 weeks, G-2 a goal not met, G-3 a goal written
     with no measure, G-5 no kind, G-6 a goal planned and stalled"""
     return intake_lines(
         state("G-2", "GOAL_WRITTEN"),
         state("G-3", "GOAL_WRITTEN"),
         state("G-6", "GOAL_PLANNED"),
-        report(ist, "G-1", "met", kind="measure", value="p90 1.2 d", met=4),
-        report(ist, "G-2", "not met", kind="goal", value="7%"),
-        report(ist, "G-3", "no measure", kind="goal"),
-        report(ist, "G-5", "no measure"),
-        report(ist, "G-6", "no measure", kind="goal", stalled=True, unserved=3),
+        report("G-1", "met", kind="measure", value="p90 1.2 d", met=4),
+        report("G-2", "not met", kind="goal", value="7%"),
+        report("G-3", "no measure", kind="goal"),
+        report("G-5", "no measure"),
+        report("G-6", "no measure", kind="goal", stalled=True, unserved=3),
     )
 
 
@@ -98,8 +97,8 @@ def issue(
 # -- S-110-3: the GOALS row -------------------------------------------------------------------
 
 
-def test_s110_3_goals_lists_each_goal_in_the_directions_order(ws: ModuleType, ist: ModuleType) -> None:
-    (row,) = ws.goals_row(spec_lines(ist), REPO)
+def test_s110_3_goals_lists_each_goal_in_the_directions_order(ws: ModuleType) -> None:
+    (row,) = ws.goals_row(spec_lines(), REPO)
     assert (row.state, row.subject) == ("GOALS", REPO)
     assert row.detail == (
         "G-1 met (p90 1.2 d), 4 weeks; G-2 not met (7%), written; G-3 no measure, written; G-5 no measure;"
@@ -108,13 +107,13 @@ def test_s110_3_goals_lists_each_goal_in_the_directions_order(ws: ModuleType, is
     assert "SECRET" not in row.detail  # ids, statuses, and metrics.py's value text only (D-16)
 
 
-def test_s110_3_a_goal_of_kind_goal_shows_its_spec_106_state(ws: ModuleType, ist: ModuleType) -> None:
+def test_s110_3_a_goal_of_kind_goal_shows_its_spec_106_state(ws: ModuleType) -> None:
     for name, shown in [("GOAL_OVERDUE", "overdue"), ("GOAL_MET", "met"), ("GOAL_DROPPED", "dropped")]:
-        text = intake_lines(state("G-4", name), report(ist, "G-4", "no data", kind="goal", value="no data"))
+        text = intake_lines(state("G-4", name), report("G-4", "no data", kind="goal", value="no data"))
         assert [r.detail for r in ws.goals_row(text, REPO)] == [f"G-4 no data (no data), {shown}"]
     # spec 106 gives every goal of kind goal its row in the same run: none is refused
     with pytest.raises(ws.Refused, match="gave no state for G-4"):
-        ws.goals_row(intake_lines(report(ist, "G-4", "no measure", kind="goal")), REPO)
+        ws.goals_row(intake_lines(report("G-4", "no measure", kind="goal")), REPO)
 
 
 def test_s110_3_no_goal_report_line_gives_no_goals_row(ws: ModuleType) -> None:
@@ -123,16 +122,16 @@ def test_s110_3_no_goal_report_line_gives_no_goals_row(ws: ModuleType) -> None:
     assert ws.measure_rows(intake_lines(), REPO, BOT, True, read=Search()) == []
 
 
-def test_s110_3_the_lines_are_intake_states_own(ws: ModuleType, ist: ModuleType) -> None:
-    line = json.loads(report(ist, "G-1", "met", kind="measure", value="p90 1.2 d", met=4))
+def test_s110_3_the_lines_are_intake_states_own(ws: ModuleType) -> None:
+    line = json.loads(report("G-1", "met", kind="measure", value="p90 1.2 d", met=4))
     assert set(line) - {"kind"} == {f.name for f in fields(GoalReportShown)}
 
 
 # -- S-110-4: report-only, in the full report alone -------------------------------------------
 
 
-def test_s110_4_goals_adds_nothing_to_the_exit_code_and_is_no_agents(ws: ModuleType, ist: ModuleType) -> None:
-    (row,) = ws.goals_row(spec_lines(ist), REPO)
+def test_s110_4_goals_adds_nothing_to_the_exit_code_and_is_no_agents(ws: ModuleType) -> None:
+    (row,) = ws.goals_row(spec_lines(), REPO)
     assert not row.action and row.json()["agent"] is False and row.fix is None
     assert "GOALS" not in ws.ACTION | ws.AGENT | ws.FIXED
     assert all("GOALS" not in states for states in ws.TIERS.values()) and "GOALS" not in ws.SWEPT
@@ -141,8 +140,8 @@ def test_s110_4_goals_adds_nothing_to_the_exit_code_and_is_no_agents(ws: ModuleT
     assert decide(findings, [], None, NOW, dt.timedelta(hours=6)).action is Action.QUIET
 
 
-def test_s110_4_a_tier_or_sweep_read_prints_no_goals_row(ws: ModuleType, ist: ModuleType) -> None:
-    text = spec_lines(ist)
+def test_s110_4_a_tier_or_sweep_read_prints_no_goals_row(ws: ModuleType) -> None:
+    text = spec_lines()
     full = [r.state for r in ws.measure_rows(text, REPO, BOT, True, read=Search())]
     swept = [r.state for r in ws.measure_rows(text, REPO, BOT, False, read=Search())]
     assert full == ["GOALS", "DIRECTION_DUE"] and swept == ["DIRECTION_DUE"]
@@ -171,32 +170,32 @@ def test_s110_5_a_well_formed_line_reads(ws: ModuleType) -> None:
 # -- S-110-6: which goals are due --------------------------------------------------------------
 
 
-def test_s110_6_a_met_and_a_stalled_goal_are_due(ws: ModuleType, ist: ModuleType) -> None:
-    (row,) = ws.direction_due_rows(spec_lines(ist), REPO, BOT, read=Search())
+def test_s110_6_a_met_and_a_stalled_goal_are_due(ws: ModuleType) -> None:
+    (row,) = ws.direction_due_rows(spec_lines(), REPO, BOT, read=Search())
     assert (row.state, row.subject) == ("DIRECTION_DUE", REPO)
     assert row.detail == "G-1 met for 4 weeks; G-6 stalled for 3 weeks"
     assert row.action and row.json()["agent"] is True and row.fix == WATCH_FIX
     assert "DIRECTION_DUE" in ws.ACTION & ws.AGENT
 
 
-def test_s110_6_who_is_never_due(ws: ModuleType, ist: ModuleType) -> None:
+def test_s110_6_who_is_never_due(ws: ModuleType) -> None:
     text = intake_lines(
-        report(ist, "G-1", "met", kind="measure", value="1", met=3),  # not yet 4 weeks
-        report(ist, "G-2", "no measure", kind="measure", stalled=True, unserved=5),  # a standing measure
-        report(ist, "G-3", "met", value="1", met=4, ended="met"),  # the direction marks it met
-        report(ist, "G-4", "no measure", stalled=True, unserved=3, ended="dropped"),
-        report(ist, "G-5", "no measure", met=4),  # no measure line: never due as met
+        report("G-1", "met", kind="measure", value="1", met=3),  # not yet 4 weeks
+        report("G-2", "no measure", kind="measure", stalled=True, unserved=5),  # a standing measure
+        report("G-3", "met", value="1", met=4, ended="met"),  # the direction marks it met
+        report("G-4", "no measure", stalled=True, unserved=3, ended="dropped"),
+        report("G-5", "no measure", met=4),  # no measure line: never due as met
     )
     search = Search()
     assert ws.direction_due_rows(text, REPO, BOT, read=search) == []
     assert search.calls == []  # S-110-7: no goal due, no read
 
 
-def test_s110_6_a_goal_met_and_stalled_is_listed_once_as_met(ws: ModuleType, ist: ModuleType) -> None:
+def test_s110_6_a_goal_met_and_stalled_is_listed_once_as_met(ws: ModuleType) -> None:
     text = intake_lines(
-        report(ist, "G-2", "not met", value="1", met=4, stalled=True, unserved=3),
-        report(ist, "G-7", "no data", value="no data", met=4, stalled=True, unserved=4),
-        report(ist, "G-8", "no measure", stalled=True, unserved=6),  # no kind: due as stalled
+        report("G-2", "not met", value="1", met=4, stalled=True, unserved=3),
+        report("G-7", "no data", value="no data", met=4, stalled=True, unserved=4),
+        report("G-8", "no measure", stalled=True, unserved=6),  # no kind: due as stalled
     )
     (row,) = ws.direction_due_rows(text, REPO, BOT, read=Search())
     assert row.detail == "G-2 met for 4 weeks; G-7 met for 4 weeks; G-8 stalled for 3 weeks"
@@ -205,29 +204,29 @@ def test_s110_6_a_goal_met_and_stalled_is_listed_once_as_met(ws: ModuleType, ist
 # -- S-110-7: a proposal already open or declined ----------------------------------------------
 
 
-def test_s110_7_a_trusted_open_or_declined_proposal_leaves_the_row(ws: ModuleType, ist: ModuleType) -> None:
+def test_s110_7_a_trusted_open_or_declined_proposal_leaves_the_row(ws: ModuleType) -> None:
     search = Search(
         issue("Direction: G-1 met for 4 weeks"),  # open, by an OWNER
         # the App's decline, in another case and punctuation
         issue("direction: g-6 STALLED for 3 weeks.", "closed", "not_planned", by="NONE", login=BOT),
     )
-    assert ws.direction_due_rows(spec_lines(ist), REPO, BOT, read=search) == []
+    assert ws.direction_due_rows(spec_lines(), REPO, BOT, read=search) == []
     (cmd,) = search.calls  # one search, of the Direction titles
     assert cmd[:5] == ["gh", "api", "-X", "GET", "search/issues"]
     assert f"q=repo:{REPO} is:issue {ws.DIRECTION_SEARCH}" in cmd
     for association in ("MEMBER", "COLLABORATOR"):
         found = Search(issue("Direction: G-1 met for 4 weeks", by=association))
-        assert [r.detail for r in ws.direction_due_rows(spec_lines(ist), REPO, BOT, read=found)] == [
+        assert [r.detail for r in ws.direction_due_rows(spec_lines(), REPO, BOT, read=found)] == [
             "G-6 stalled for 3 weeks"
         ]
     # either of a goal's two titles holds it: a stalled proposal still open keeps the met goal out
     either = Search(issue("Direction: G-1 stalled for 3 weeks"))
-    assert [r.detail for r in ws.direction_due_rows(spec_lines(ist), REPO, BOT, read=either)] == [
+    assert [r.detail for r in ws.direction_due_rows(spec_lines(), REPO, BOT, read=either)] == [
         "G-6 stalled for 3 weeks"
     ]
 
 
-def test_s110_7_an_outsiders_or_completed_proposal_leaves_the_goal_due(ws: ModuleType, ist: ModuleType) -> None:
+def test_s110_7_an_outsiders_or_completed_proposal_leaves_the_goal_due(ws: ModuleType) -> None:
     search = Search(
         issue("Direction: G-1 met for 4 weeks", by="NONE", login="drive-by"),  # D-16: an outsider's
         issue("Direction: G-1 met for 4 weeks", by="CONTRIBUTOR", login="someone"),
@@ -236,20 +235,20 @@ def test_s110_7_an_outsiders_or_completed_proposal_leaves_the_goal_due(ws: Modul
         issue("Direction: G-16 stalled for 3 weeks"),  # another goal's
         issue("Direction: G-1 met for 5 weeks"),  # another threshold's title
     )
-    (row,) = ws.direction_due_rows(spec_lines(ist), REPO, BOT, read=search)
+    (row,) = ws.direction_due_rows(spec_lines(), REPO, BOT, read=search)
     assert row.detail == "G-1 met for 4 weeks; G-6 stalled for 3 weeks"
     # without --bot-login the App's own issue counts only by its association
     bots = Search(issue("Direction: G-1 met for 4 weeks", by="NONE", login=BOT))
-    assert [r.detail for r in ws.direction_due_rows(spec_lines(ist), REPO, None, read=bots)] == [
+    assert [r.detail for r in ws.direction_due_rows(spec_lines(), REPO, None, read=bots)] == [
         "G-1 met for 4 weeks; G-6 stalled for 3 weeks"
     ]
 
 
-def test_s110_7_an_unreadable_search_line_stops_the_watch(ws: ModuleType, ist: ModuleType) -> None:
+def test_s110_7_an_unreadable_search_line_stops_the_watch(ws: ModuleType) -> None:
     with pytest.raises(ws.Refused, match="not JSON"):
-        ws.direction_due_rows(spec_lines(ist), REPO, BOT, read=lambda cmd: "oops\n")
+        ws.direction_due_rows(spec_lines(), REPO, BOT, read=lambda cmd: "oops\n")
     with pytest.raises(ws.Refused, match="not an issue"):
-        ws.direction_due_rows(spec_lines(ist), REPO, BOT, read=lambda cmd: '{"title": 3}\n')
+        ws.direction_due_rows(spec_lines(), REPO, BOT, read=lambda cmd: '{"title": 3}\n')
 
 
 # -- S-110-8, amended by D-165 (#2488): DIRECTION_DUE is no gate row, PLANS stays one -----------
@@ -264,13 +263,11 @@ def test_s110_8_direction_due_is_in_no_tier_and_not_swept_while_plans_stays(ws: 
     assert set(ws.SWEPT) == gate_walk.SWEPT
 
 
-def test_s110_8_the_full_report_still_prints_direction_due_and_a_stalled_goals_plan(
-    ws: ModuleType, ist: ModuleType
-) -> None:
+def test_s110_8_the_full_report_still_prints_direction_due_and_a_stalled_goals_plan(ws: ModuleType) -> None:
     """The weekly retro's read: the full report reads the goals whole, so its
     intake lines give DIRECTION_DUE and a stalled goal's PLAN_DUE in the PLANS row"""
     stalled = json.dumps({"goal": "G-6", "kind": "goal", "number": None, "state": "PLAN_DUE", "title": "t"})
-    text = spec_lines(ist) + json.dumps(json.loads(stalled) | {"note": "stalled", "author": None}) + "\n"
+    text = spec_lines() + json.dumps(json.loads(stalled) | {"note": "stalled", "author": None}) + "\n"
     due = [r for r in ws.measure_rows(text, REPO, BOT, True, read=Search()) if r.state == "DIRECTION_DUE"]
     assert [r.detail for r in due] == ["G-1 met for 4 weeks; G-6 stalled for 3 weeks"] and due[0].action
     (plans,) = ws.plans_rows(text, REPO, BOT).rows

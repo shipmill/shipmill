@@ -16,6 +16,7 @@ import pytest
 
 from shipmill import item_rules
 from shipmill.commands import state_triage
+from shipmill.domain.items import triage_rows
 from shipmill.state import triage as triage_state
 from shipmill.triage_states import issue_bucket
 
@@ -65,20 +66,20 @@ def ago(days: float) -> str:
     return (NOW - dt.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def read(ts: ModuleType, item: dict[str, Any], days: int) -> tuple[str, str]:
+def read(item: dict[str, Any], days: int) -> tuple[str, str]:
     found: tuple[str, str] = item_rules.parked_due(item, ("TRIAGED", ""), "Triage:", days, NOW)
     return found
 
 
-def test_s092_11_triaged_7_days_ago_or_more_reads_parked_due_and_6_days_triaged(ts: ModuleType) -> None:
-    assert read(ts, triaged(ago(7)), 7) == ("PARKED_DUE", NOTE.format(n=7))
-    assert read(ts, triaged(ago(18.5)), 7) == ("PARKED_DUE", NOTE.format(n=18))
-    assert read(ts, triaged(ago(6)), 7) == ("TRIAGED", "")
-    assert read(ts, triaged(ago(7 - 1 / 86400)), 7) == ("TRIAGED", "")  # a second short
-    assert read(ts, triaged(ago(400)), 0) == ("TRIAGED", "")  # 0: never
+def test_s092_11_triaged_7_days_ago_or_more_reads_parked_due_and_6_days_triaged() -> None:
+    assert read(triaged(ago(7)), 7) == ("PARKED_DUE", NOTE.format(n=7))
+    assert read(triaged(ago(18.5)), 7) == ("PARKED_DUE", NOTE.format(n=18))
+    assert read(triaged(ago(6)), 7) == ("TRIAGED", "")
+    assert read(triaged(ago(7 - 1 / 86400)), 7) == ("TRIAGED", "")  # a second short
+    assert read(triaged(ago(400)), 0) == ("TRIAGED", "")  # 0: never
 
 
-def test_s092_11_only_a_triaged_reading_turns_parked_due(ts: ModuleType) -> None:
+def test_s092_11_only_a_triaged_reading_turns_parked_due() -> None:
     item = triaged(ago(30))
     for other in (("NEEDS_PR", ""), ("BLOCKED", "o/r#3:open"), ("POSTPONED", ""), ("NEW", "")):
         assert item_rules.parked_due(item, other, "Triage:", 7, NOW) == other
@@ -86,9 +87,9 @@ def test_s092_11_only_a_triaged_reading_turns_parked_due(ts: ModuleType) -> None
 
 
 @pytest.mark.parametrize("label", ["goal-plan", "opportunity"])
-def test_s092_12_a_goal_plan_or_an_opportunity_keeps_reading_triaged(ts: ModuleType, label: str) -> None:
+def test_s092_12_a_goal_plan_or_an_opportunity_keeps_reading_triaged(label: str) -> None:
     for days in (6, 7, 30, 400):
-        assert read(ts, triaged(ago(days), (label, "bug")), 7) == ("TRIAGED", "")
+        assert read(triaged(ago(days), (label, "bug")), 7) == ("TRIAGED", "")
 
 
 def test_s092_11_the_script_reads_parked_due_and_exits_1_with_the_flag(tmp_path: Path) -> None:
@@ -128,12 +129,12 @@ def handed(updated: str, by: str = "OWNER") -> dict[str, Any]:
     return item
 
 
-def test_s092_12_a_request_handed_to_intake_keeps_reading_triaged(ts: ModuleType) -> None:
+def test_s092_12_a_request_handed_to_intake_keeps_reading_triaged() -> None:
     for days in (7, 8, 30, 400):
-        assert read(ts, handed(ago(days)), 7) == ("TRIAGED", "")
+        assert read(handed(ago(days)), 7) == ("TRIAGED", "")
     # an outsider's verdict (D-16) neither spares a request nor makes one
     note = "triaged 2026-11-02, nothing since (8 d): plan, postpone, or close"
-    assert read(ts, handed(ago(8), by="NONE"), 7) == ("PARKED_DUE", note)
+    assert read(handed(ago(8), by="NONE"), 7) == ("PARKED_DUE", note)
 
 
 def test_s092_12_the_script_keeps_a_grouped_request_triaged(tmp_path: Path) -> None:
@@ -153,16 +154,14 @@ def test_s092_11_a_bad_parked_days_exits_2_with_argparses_error(value: str) -> N
     assert "argument --parked-days: must be a whole number of days from 0 to 90" in said
 
 
-def test_s092_11_the_help_and_docstring_name_the_state(ts: ModuleType) -> None:
+def test_s092_11_the_help_and_docstring_name_the_state() -> None:
     assert "PARKED_DUE" in str(state_triage.__doc__)
     shown = help_of("state", "triage")
     assert "PARKED_DUE" in shown and "--parked-days" in shown
 
 
-def test_s092_13_parked_due_is_an_action_of_triage_the_watch_and_the_status_picture(
-    ts: ModuleType, ws: ModuleType
-) -> None:
-    assert "PARKED_DUE" in ts.ACTION and "PARKED_DUE" in ws.TRIAGE_ACTION
+def test_s092_13_parked_due_is_an_action_of_triage_the_watch_and_the_status_picture(ws: ModuleType) -> None:
+    assert "PARKED_DUE" in triage_rows.ACTION and "PARKED_DUE" in ws.TRIAGE_ACTION
     assert issue_bucket("PARKED_DUE") == "to triage"
 
 

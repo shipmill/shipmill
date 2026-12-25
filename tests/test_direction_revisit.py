@@ -8,9 +8,10 @@ from typing import Any
 
 import pytest
 
+from shipmill.forge import repo_reads
 from shipmill.state import triage as triage_state
 
-from . import tag_reads, verdicts
+from . import tag_reads, triage_rules, verdicts
 from .conftest import inited_checkout
 from .in_process import gh_answering, triage_run
 
@@ -90,79 +91,81 @@ def revisits(direction: Direction | None, gh: Compare) -> Any:
     return tag_reads.revisits(tags(), direction or no_graphql, gh, steered=direction is not None)
 
 
-def read(ts: ModuleType, item: dict[str, Any], direction: Direction | None, gh: Compare | None = None) -> Any:
+def read(item: dict[str, Any], direction: Direction | None, gh: Compare | None = None) -> Any:
     found = revisits(direction, gh or Compare([]))
-    stable = ts.latest_stable(tags()["nodes"])
-    return ts.classify_open(item, "Triage:", "postponed", {}, stable, REPO, revisits=found)
+    stable = triage_rules.latest_stable(tags()["nodes"])
+    return triage_rules.classify_open(item, "Triage:", "postponed", {}, stable, REPO, revisits=found)
 
 
-def test_s111_1_a_direction_commit_after_the_postpone_reads_revisit(ts: ModuleType) -> None:
+def test_s111_1_a_direction_commit_after_the_postpone_reads_revisit() -> None:
     # the comment is newer than the newest stable tag: no tag after it
     gh = Compare([])
-    state = read(ts, postponed(), Direction(history([(OID, "2026-10-10T10:00:00Z")])), gh)
+    state = read(postponed(), Direction(history([(OID, "2026-10-10T10:00:00Z")])), gh)
     assert state == ("REVISIT", "direction changed in abcdef1 after the postpone")
     assert gh.calls == []
 
 
-def test_s111_1_a_commit_under_docs_product_counts_the_newest_of_both(ts: ModuleType) -> None:
+def test_s111_1_a_commit_under_docs_product_counts_the_newest_of_both() -> None:
     older = ("1111111aaaaaaa", "2026-09-01T10:00:00Z")
     direction = Direction(history([older], (("2222222bbbbbbb", "2026-10-06T10:00:00Z"),)))
-    assert read(ts, postponed(), direction) == ("REVISIT", "direction changed in 2222222 after the postpone")
+    assert read(postponed(), direction) == ("REVISIT", "direction changed in 2222222 after the postpone")
 
 
-def test_s111_1_the_postpone_is_dated_by_the_newest_trusted_triage_comment(ts: ModuleType) -> None:
+def test_s111_1_the_postpone_is_dated_by_the_newest_trusted_triage_comment() -> None:
     # D-16: an untrusted triage comment after the commit doesn't move the postpone's date
     item = postponed(comment(POSTPONE, "2026-10-05T10:00:00Z"), comment(POSTPONE, "2026-10-20T10:00:00Z", STRANGER))
     direction = Direction(history([(OID, "2026-10-10T10:00:00Z")]))
-    assert read(ts, item, direction) == ("REVISIT", "direction changed in abcdef1 after the postpone")
+    assert read(item, direction) == ("REVISIT", "direction changed in abcdef1 after the postpone")
 
 
-def test_s111_2_a_direction_commit_before_the_postpone_waits(ts: ModuleType) -> None:
-    assert read(ts, postponed(), Direction(history([(OID, "2026-10-02T10:00:00Z")]))) == WAITS
+def test_s111_2_a_direction_commit_before_the_postpone_waits() -> None:
+    assert read(postponed(), Direction(history([(OID, "2026-10-02T10:00:00Z")]))) == WAITS
 
 
-def test_s111_2_direction_paths_are_not_read_by_the_tags(ts: ModuleType) -> None:
+def test_s111_2_direction_paths_are_not_read_by_the_tags() -> None:
     # postponed before v1.3.0, whose compare lists docs/product.md: the paths read by time only
     item = postponed(comment(POSTPONE, "2026-09-10T10:00:00Z"))
     gh = Compare(["docs/product.md", "docs/product/goals.md"])
-    assert read(ts, item, Direction(history([(OID, "2026-09-05T10:00:00Z")])), gh) == WAITS
+    assert read(item, Direction(history([(OID, "2026-09-05T10:00:00Z")])), gh) == WAITS
     assert gh.calls == []
 
 
 @pytest.mark.parametrize("repository", [history([]), {"defaultBranchRef": None}])
-def test_s111_2_no_direction_commit_on_the_default_branch_waits(ts: ModuleType, repository: dict[str, Any]) -> None:
-    assert read(ts, postponed(), Direction(repository)) == WAITS
+def test_s111_2_no_direction_commit_on_the_default_branch_waits(repository: dict[str, Any]) -> None:
+    assert read(postponed(), Direction(repository)) == WAITS
 
 
-def test_s111_2_another_path_on_the_line_reads_by_spec_061(ts: ModuleType) -> None:
+def test_s111_2_another_path_on_the_line_reads_by_spec_061() -> None:
     body = verdicts.postponed(".", "docs/product.md", "src/a/**")
     item = postponed(comment(body, "2026-09-10T10:00:00Z"))
     direction = Direction(history([(OID, "2026-09-05T10:00:00Z")]))
-    changed = read(ts, item, direction, Compare(["src/a/x.py"]))
+    changed = read(item, direction, Compare(["src/a/x.py"]))
     assert changed == ("REVISIT", "postponed before v1.3.0; src/a/x.py changed")
-    unchanged = read(ts, item, direction, Compare(["docs/product.md"]))
+    unchanged = read(item, direction, Compare(["docs/product.md"]))
     assert unchanged == ("POSTPONED", "waits on docs/product.md, src/a/**")
 
 
-def test_s111_3_one_query_per_run_for_both_paths(ts: ModuleType) -> None:
+def test_s111_3_one_query_per_run_for_both_paths() -> None:
     direction = Direction(history([(OID, "2026-10-10T10:00:00Z")]))
     found = revisits(direction, Compare([]))
-    stable = ts.latest_stable(tags()["nodes"])
+    stable = triage_rules.latest_stable(tags()["nodes"])
     for number in (7, 8):
-        state = ts.classify_open(postponed(number=number), "Triage:", "postponed", {}, stable, REPO, revisits=found)
+        state = triage_rules.classify_open(
+            postponed(number=number), "Triage:", "postponed", {}, stable, REPO, revisits=found
+        )
         assert state[0] == "REVISIT"
     assert len(direction.calls) == 1
     query, variables = direction.calls[0]
-    assert query == ts.DIRECTION_HISTORY and variables == {"owner": "o", "name": "r"}
+    assert query == repo_reads.DIRECTION_HISTORY and variables == {"owner": "o", "name": "r"}
     assert 'path: "docs/product.md"' in query and 'path: "docs/product"' in query
 
 
-def test_s111_3_no_query_without_a_direction_path_on_the_line(ts: ModuleType) -> None:
+def test_s111_3_no_query_without_a_direction_path_on_the_line() -> None:
     direction = Direction(history([(OID, "2026-10-10T10:00:00Z")]))
     item = postponed(comment(verdicts.postponed(".", "src/a/**"), "2026-10-05T10:00:00Z"))
-    assert read(ts, item, direction) == ("POSTPONED", "waits on src/a/**")
+    assert read(item, direction) == ("POSTPONED", "waits on src/a/**")
     plain = postponed(comment(verdicts.verdict("postponed", "."), "2026-10-05T10:00:00Z"))
-    assert read(ts, plain, direction) == ("POSTPONED", "")
+    assert read(plain, direction) == ("POSTPONED", "")
     assert direction.calls == []
 
 

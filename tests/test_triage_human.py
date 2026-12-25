@@ -11,12 +11,14 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_rules
+from shipmill import item_facts, item_rules
+from shipmill.domain.items import closed_rules, triage_rows
 from shipmill.gate import Action, decide, parse_findings
 from shipmill.model import ItemRef
 from shipmill.state import triage as triage_state
 
-from . import threads, watch_out
+from . import threads, triage_rules, watch_out
+from .given import some
 from .in_process import GhFailed, gh_answering, triage_run
 from .test_triage_state import FakeGitHub, backward, first_page, forward, open_issue
 
@@ -100,58 +102,57 @@ def read_typed(item: dict[str, Any]) -> dict[str, Any]:
 
 
 def classify(
-    ts: ModuleType,
     item: dict[str, Any],
     states: dict[tuple[str, str, int], str] | None = None,
     closes: dict[tuple[str, str, int], str] | None = None,
 ) -> tuple[str, str]:
-    verdict: tuple[str, str] = ts.classify_open(
+    verdict: tuple[str, str] = triage_rules.classify_open(
         item, "Triage:", "postponed", states or {}, None, REPO, BOT, closes or {}
     )
     return verdict
 
 
-def test_s017_10_an_assigned_person_item_with_nothing_holding_it_is_handed_off(ts: ModuleType) -> None:
+def test_s017_10_an_assigned_person_item_with_nothing_holding_it_is_handed_off() -> None:
     # No triage comment: a human item counts as triaged from the start
-    assert classify(ts, person()) == ("HANDOFF_DUE", "for @ana")
-    assert classify(ts, person(people=("ana", "bo")))[1] == "for @ana @bo"
+    assert classify(person()) == ("HANDOFF_DUE", "for @ana")
+    assert classify(person(people=("ana", "bo")))[1] == "for @ana @bo"
 
 
-def test_s017_10_a_depends_reading_or_a_native_relation_holds_it(ts: ModuleType) -> None:
+def test_s017_10_a_depends_reading_or_a_native_relation_holds_it() -> None:
     text = person(body="Depends on #3\n\n" + CHECK)
-    assert classify(ts, text, {("o", "r", 3): "OPEN"}) == ("BLOCKED", "o/r#3:open")
+    assert classify(text, {("o", "r", 3): "OPEN"}) == ("BLOCKED", "o/r#3:open")
     native = person(blocked_by=[node("other/lib#5")])
-    assert classify(ts, native) == ("BLOCKED", "other/lib#5:open(native)")
+    assert classify(native) == ("BLOCKED", "other/lib#5:open(native)")
     # Once its holds closed, it is the person's turn, with the closed holds in the note
     closed = {("o", "r", 3): "2026-09-04T10:00:00Z"}
-    assert classify(ts, text, {("o", "r", 3): "CLOSED"}, closed) == ("HANDOFF_DUE", "for @ana o/r#3:closed")
+    assert classify(text, {("o", "r", 3): "CLOSED"}, closed) == ("HANDOFF_DUE", "for @ana o/r#3:closed")
     done = person(blocked_by=[node("other/lib#5", "CLOSED", "2026-09-04T10:00:00Z")])
-    assert classify(ts, done) == ("HANDOFF_DUE", "for @ana other/lib#5:closed(native)")
+    assert classify(done) == ("HANDOFF_DUE", "for @ana other/lib#5:closed(native)")
 
 
-def test_s017_10_a_person_item_never_reads_a_pr_state(ts: ModuleType) -> None:
+def test_s017_10_a_person_item_never_reads_a_pr_state() -> None:
     item = person()
     item["timelineItems"] = {"nodes": [{"willCloseTarget": True, "source": {"number": 8, "state": "OPEN"}}]}
-    assert classify(ts, item)[0] == "HANDOFF_DUE"
+    assert classify(item)[0] == "HANDOFF_DUE"
 
 
-def test_s017_11_a_hand_off_after_the_newest_hold_closed_waits_on_the_person(ts: ModuleType) -> None:
+def test_s017_11_a_hand_off_after_the_newest_hold_closed_waits_on_the_person() -> None:
     hold = [node("o/r#3", "CLOSED", "2026-09-04T10:00:00Z")]
     item = person([handoff("2026-09-05T10:00:00Z")], blocked_by=hold)
-    assert classify(ts, item) == ("WITH_PERSON", "with @ana since 2026-09-05T10:00:00Z")
-    assert "WITH_PERSON" not in ts.ACTION
+    assert classify(item) == ("WITH_PERSON", "with @ana since 2026-09-05T10:00:00Z")
+    assert "WITH_PERSON" not in triage_rows.ACTION
     # However old the hand-off is, with nothing holding the item
     old = person([handoff("2020-01-01T00:00:00Z")])
-    assert classify(ts, old)[0] == "WITH_PERSON"
+    assert classify(old)[0] == "WITH_PERSON"
 
 
-def test_s017_11_a_hand_off_before_the_newest_hold_closed_is_due_again(ts: ModuleType) -> None:
+def test_s017_11_a_hand_off_before_the_newest_hold_closed_is_due_again() -> None:
     # Handed off, then a new hold came and closed: the person is told again
     holds = [node("o/r#3", "CLOSED", "2026-09-01T10:00:00Z"), node("o/r#4", "CLOSED", "2026-09-06T10:00:00Z")]
     item = person([handoff("2026-09-05T10:00:00Z")], blocked_by=holds)
-    assert classify(ts, item)[0] == "HANDOFF_DUE"
+    assert classify(item)[0] == "HANDOFF_DUE"
     item["comments"]["nodes"].append(handoff("2026-09-07T10:00:00Z", by="maria", association="OWNER", bot=False))
-    assert classify(ts, item)[0] == "WITH_PERSON"
+    assert classify(item)[0] == "WITH_PERSON"
 
 
 @pytest.mark.parametrize(
@@ -163,11 +164,9 @@ def test_s017_11_a_hand_off_before_the_newest_hold_closed_is_due_again(ts: Modul
         ("done", by("maria", "COLLABORATOR")),
     ],
 )
-def test_s017_12_a_done_report_after_the_hand_off_asks_for_verification(
-    ts: ModuleType, report: str, who: dict[str, Any]
-) -> None:
+def test_s017_12_a_done_report_after_the_hand_off_asks_for_verification(report: str, who: dict[str, Any]) -> None:
     item = person([handoff(), said(report, "2026-09-06T10:00:00Z", **who)])
-    assert classify(ts, item) == ("VERIFY_DUE", f"done reported by @{who['by']}")
+    assert classify(item) == ("VERIFY_DUE", f"done reported by @{who['by']}")
 
 
 @pytest.mark.parametrize(
@@ -180,36 +179,36 @@ def test_s017_12_a_done_report_after_the_hand_off_asks_for_verification(
         ("> done\nquoting", by("ana"), "2026-09-06T10:00:00Z"),
     ],
 )
-def test_s017_12_any_other_comment_changes_nothing(ts: ModuleType, report: str, who: dict[str, Any], at: str) -> None:
+def test_s017_12_any_other_comment_changes_nothing(report: str, who: dict[str, Any], at: str) -> None:
     comments = sorted([handoff(), said(report, at, **who)], key=lambda c: str(c["createdAt"]))  # oldest first
-    assert classify(ts, person(comments))[0] == "WITH_PERSON"
+    assert classify(person(comments))[0] == "WITH_PERSON"
 
 
-def test_s017_13_a_hand_off_marker_by_an_untrusted_author_is_ignored(ts: ModuleType) -> None:
+def test_s017_13_a_hand_off_marker_by_an_untrusted_author_is_ignored() -> None:
     for who in (by("mallory", "CONTRIBUTOR"), by("ana"), {"by": "other-app", "bot": True}):
         item = person([handoff(**who)])
-        assert classify(ts, item)[0] == "HANDOFF_DUE", who
+        assert classify(item)[0] == "HANDOFF_DUE", who
     # The trusted forms: the --bot-login, an OWNER, a MEMBER, a COLLABORATOR
     for who in ({}, by("maria", "OWNER"), by("maria", "MEMBER"), by("maria", "COLLABORATOR")):
-        assert classify(ts, person([handoff(**who)]))[0] == "WITH_PERSON", who
+        assert classify(person([handoff(**who)]))[0] == "WITH_PERSON", who
     # A marker quoted further down is no hand-off
     quoted = person([said(f"See the last one:\n{HANDOFF}", "2026-09-05T10:00:00Z")])
-    assert classify(ts, quoted)[0] == "HANDOFF_DUE"
+    assert classify(quoted)[0] == "HANDOFF_DUE"
 
 
-def test_s017_13_a_verified_marker_by_an_untrusted_author_is_ignored(ts: ModuleType) -> None:
+def test_s017_13_a_verified_marker_by_an_untrusted_author_is_ignored() -> None:
     item = closed_by_hand([said(VERIFIED, "2026-09-08T10:00:00Z", **by("mallory", "CONTRIBUTOR"))])
-    assert ts.classify_closed(item, "release-blocker", "incident", BOT)[0] == "VERIFY_CLOSED"
+    assert some(closed_rules.classify_closed(item, "release-blocker", "incident", BOT))[0] == "VERIFY_CLOSED"
     trusted = closed_by_hand([said(VERIFIED, "2026-09-08T10:00:00Z")])
-    assert ts.classify_closed(trusted, "release-blocker", "incident", BOT) is None
+    assert closed_rules.classify_closed(trusted, "release-blocker", "incident", BOT) is None
 
 
-def test_s017_14_a_person_item_with_no_assignee_reads_no_assignee(ts: ModuleType) -> None:
-    assert classify(ts, person(people=())) == ("NO_ASSIGNEE", "labelled human, no assignee")
+def test_s017_14_a_person_item_with_no_assignee_reads_no_assignee() -> None:
+    assert classify(person(people=())) == ("NO_ASSIGNEE", "labelled human, no assignee")
     # whatever else it would read
     blocked = person(people=(), blocked_by=[node("o/r#3")])
-    assert classify(ts, blocked)[0] == "NO_ASSIGNEE"
-    assert "NO_ASSIGNEE" in ts.ACTION
+    assert classify(blocked)[0] == "NO_ASSIGNEE"
+    assert "NO_ASSIGNEE" in triage_rows.ACTION
 
 
 def closed_by_hand(
@@ -241,29 +240,29 @@ def closed_by_hand(
     return read(item)
 
 
-def test_s017_15_a_person_item_closed_by_hand_with_a_check_is_verified(ts: ModuleType) -> None:
+def test_s017_15_a_person_item_closed_by_hand_with_a_check_is_verified() -> None:
     item = closed_by_hand([said(VERIFIED, "2026-09-06T10:00:00Z")])  # verified before this close
-    assert ts.classify_closed(item, "release-blocker", "incident", BOT) == (
+    assert closed_rules.classify_closed(item, "release-blocker", "incident", BOT) == (
         "VERIFY_CLOSED",
         "closed by @ana: run its ## Check",
     )
-    assert "VERIFY_CLOSED" in ts.ACTION
+    assert "VERIFY_CLOSED" in triage_rows.ACTION
     # The same close without the label is the usual SUSPECT_CLOSE
     plain = closed_by_hand(labels=())
-    assert ts.classify_closed(plain, "release-blocker", "incident", BOT)[0] == "SUSPECT_CLOSE"
+    assert some(closed_rules.classify_closed(plain, "release-blocker", "incident", BOT))[0] == "SUSPECT_CLOSE"
 
 
-def test_s017_15_a_verified_comment_after_the_close_reads_neither(ts: ModuleType) -> None:
+def test_s017_15_a_verified_comment_after_the_close_reads_neither() -> None:
     for who in ({}, by("maria", "OWNER")):
         item = closed_by_hand([said(threads.verified("The check returned 200."), "2026-09-08T10:00:00Z", **who)])
-        assert ts.classify_closed(item, "release-blocker", "incident", BOT) is None
+        assert closed_rules.classify_closed(item, "release-blocker", "incident", BOT) is None
 
 
-def test_s017_15_closes_that_owe_no_check_read_neither(ts: ModuleType) -> None:
+def test_s017_15_closes_that_owe_no_check_read_neither() -> None:
     by_bot = closed_by_hand()
     by_bot["timelineItems"]["nodes"][0]["actor"] = {"__typename": "Bot", "login": "shipmill-gate"}
     for item in (by_bot, closed_by_hand(body="Reload the server.\n"), closed_by_hand(reason="NOT_PLANNED")):
-        assert ts.classify_closed(item, "release-blocker", "incident", BOT) is None
+        assert closed_rules.classify_closed(item, "release-blocker", "incident", BOT) is None
 
 
 def test_s017_15_fetch_reads_a_checkable_close_s_comments_back_to_the_close(ts: ModuleType) -> None:
@@ -281,17 +280,17 @@ def test_s017_15_fetch_reads_a_checkable_close_s_comments_back_to_the_close(ts: 
             ("COMMENTS_PAGE", 9, "c1"): {"issue": {"comments": backward([reading, before], "c0")}},
         },
     )
-    fetched = ts.fetch("o/r", 20, run=gh)["closed"]["nodes"][0]
+    fetched = triage_rules.fetch("o/r", 20, run=gh)["closed"]["nodes"][0]
     # It reads back past the close to the body's readings comment, and stops there: "c0" is
     # never asked for (spec 160)
     assert gh.calls == [("QUERY", None, None), ("COMMENTS_PAGE", 9, None), ("COMMENTS_PAGE", 9, "c1")]
     assert fetched["comments"]["nodes"] == [reading, before, after]
-    assert ts.classify_closed(fetched, "release-blocker", "incident", BOT) is None
+    assert closed_rules.classify_closed(fetched, "release-blocker", "incident", BOT) is None
 
 
-def test_s017_16_wip_counts_no_person_item(ts: ModuleType) -> None:
+def test_s017_16_wip_counts_no_person_item() -> None:
     rows = [{"number": n, "state": s} for n, s in ((4, "UNBLOCKED"), (5, "IN_PROGRESS"), (7, "NEEDS_PR"))]
-    assert ts.wip_room(rows, 3, frozenset({5, 7})) == {"wip": 3, "in_progress": 0, "room": 3, "ready": [4]}
+    assert triage_rows.wip_room(rows, 3, frozenset({5, 7})) == {"wip": 3, "in_progress": 0, "room": 3, "ready": [4]}
 
 
 def run_script(tmp_path: Path, first: dict[str, Any], *flags: str) -> subprocess.CompletedProcess[str]:
@@ -417,35 +416,33 @@ def unread_done(who: dict[str, Any]) -> dict[str, Any]:
     return {**said("done", "2026-09-06T10:00:00Z", **who), "databaseId": 501}
 
 
-def held(ts: ModuleType, item: dict[str, Any]) -> tuple[str, str]:
+def held(item: dict[str, Any]) -> tuple[str, str]:
     """classify's reading with the item's texts read once (prose_held, S-160-13)"""
-    facts = ts.issue_facts({**item, "timelineItems": forward([])}, REPO, "Triage:", BOT)
-    found: tuple[str, str] = item_rules.prose_held(classify(ts, item), facts, BOT, None)
+    facts = item_facts.issue_facts({**item, "timelineItems": forward([])}, REPO, "Triage:", BOT)
+    found: tuple[str, str] = item_rules.prose_held(classify(item), facts, BOT, None)
     return found
 
 
-def test_s017_12_a_trusted_assignees_unread_done_reads_unread_then_as_its_reading(ts: ModuleType) -> None:
+def test_s017_12_a_trusted_assignees_unread_done_reads_unread_then_as_its_reading() -> None:
     # spec 160 section 3: a trusted assignee's typed done may end the wait, so it is read first
     maria = by("maria", "COLLABORATOR")
     item = person([handoff(), unread_done(maria)], people=("maria",))
-    assert classify(ts, item)[0] == "WITH_PERSON"
-    assert held(ts, item) == ("UNREAD", "unread: @maria's comment 501 of 2026-09-06")
+    assert classify(item)[0] == "WITH_PERSON"
+    assert held(item) == ("UNREAD", "unread: @maria's comment 501 of 2026-09-06")
     stamp = "2026-09-06T10:00:00Z"
     for keys, found in (({"done": True}, "VERIFY_DUE"), ({"why": "not yet"}, "WITH_PERSON")):
         readings = said(threads.reading(501, stamp, repo="o/r", **keys), "2026-09-06T11:00:00Z")
         read_item = person([handoff(), unread_done(maria), {**readings, "databaseId": 502}], people=("maria",))
-        assert held(ts, read_item)[0] == found, keys
+        assert held(read_item)[0] == found, keys
 
 
-def test_s160_11_s017_12_an_untrusted_assignees_unread_done_reads_unread_then_as_its_reading(
-    ts: ModuleType,
-) -> None:
+def test_s160_11_s017_12_an_untrusted_assignees_unread_done_reads_unread_then_as_its_reading() -> None:
     # spec 160 section 1 (#3034): an assignee's comment after the newest hand-off is owed a
     # reading, trusted or not, and an untrusted assignee's reading counts for done=yes alone
     ana = by("ana")
     item = person([handoff(), unread_done(ana)])
-    assert classify(ts, item)[0] == "WITH_PERSON"
-    assert held(ts, item) == ("UNREAD", "unread: @ana's comment 501 of 2026-09-06")
+    assert classify(item)[0] == "WITH_PERSON"
+    assert held(item) == ("UNREAD", "unread: @ana's comment 501 of 2026-09-06")
     stamp = "2026-09-06T10:00:00Z"
     for keys, found in (
         ({"done": True}, ("VERIFY_DUE", "done reported by @ana")),
@@ -453,16 +450,16 @@ def test_s160_11_s017_12_an_untrusted_assignees_unread_done_reads_unread_then_as
     ):
         readings = said(threads.reading(501, stamp, repo="o/r", **keys), "2026-09-06T11:00:00Z")
         read_item = person([handoff(), unread_done(ana), {**readings, "databaseId": 502}])
-        assert held(ts, read_item) == found, keys
-        assert classify(ts, read_item) == found, keys  # the text read gives the same
+        assert held(read_item) == found, keys
+        assert classify(read_item) == found, keys  # the text read gives the same
 
 
-def test_s160_11_an_untrusted_non_assignees_comment_is_owed_nothing(ts: ModuleType) -> None:
+def test_s160_11_an_untrusted_non_assignees_comment_is_owed_nothing() -> None:
     item = person([handoff(), unread_done(by("eve"))])
-    assert held(ts, item) == ("WITH_PERSON", "with @ana since 2026-09-05T10:00:00Z")
+    assert held(item) == ("WITH_PERSON", "with @ana since 2026-09-05T10:00:00Z")
 
 
-def test_s160_11_an_assignees_comment_before_the_hand_off_is_owed_nothing(ts: ModuleType) -> None:
+def test_s160_11_an_assignees_comment_before_the_hand_off_is_owed_nothing() -> None:
     early = {**said("done", "2026-09-04T10:00:00Z", **by("ana")), "databaseId": 501}
     item = person([early, handoff()])
-    assert held(ts, item) == ("WITH_PERSON", "with @ana since 2026-09-05T10:00:00Z")
+    assert held(item) == ("WITH_PERSON", "with @ana since 2026-09-05T10:00:00Z")

@@ -111,11 +111,6 @@ def upgrade(body: str) -> UpgradeMark | None:
 # -- direction -------------------------------------------------------------------------------------
 
 
-def direction_pair() -> str:
-    """The pair the direction issue opens with, as `shipmill marker render direction` prints it"""
-    return _pair(DIRECTION)
-
-
 def direction(body: str) -> bool:
     """Whether a direction pair opens the body"""
     found = _opening(body)

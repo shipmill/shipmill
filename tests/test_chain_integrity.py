@@ -10,7 +10,7 @@ import pytest
 
 from shipmill.state import triage as triage_state
 
-from . import threads, verdicts
+from . import threads, triage_rules, verdicts
 from .test_triage_human import run_script
 from .test_triage_state import first_page, forward, open_issue
 
@@ -46,17 +46,19 @@ def triaged(body: str, number: int = 7) -> dict[str, Any]:
     return item
 
 
-def classify(ts: ModuleType, item: dict[str, Any], states: dict[tuple[str, str, int], str]) -> tuple[str, str]:
-    verdict: tuple[str, str] = ts.classify_open(item, "Triage:", "postponed", states, None, REPO, "shipmill-gate[bot]")
+def classify(item: dict[str, Any], states: dict[tuple[str, str, int], str]) -> tuple[str, str]:
+    verdict: tuple[str, str] = triage_rules.classify_open(
+        item, "Triage:", "postponed", states, None, REPO, "shipmill-gate[bot]"
+    )
     return verdict
 
 
 @pytest.mark.parametrize("line", PROSE_LINES)
-def test_s160_23_a_line_of_680_is_prose_and_reads_no_malformed_depends(ts: ModuleType, line: str) -> None:
+def test_s160_23_a_line_of_680_is_prose_and_reads_no_malformed_depends(line: str) -> None:
     # spec 160 (#2960) retires S-041-3's read: a person's Depends on line is prose, a reading
     # records what it holds, so no line reads MALFORMED_DEPENDS
     body = f"Build the reader.\n\n{line}\n"
-    assert classify(ts, triaged(body), {}) == ("NEEDS_PR", "")
+    assert classify(triaged(body), {}) == ("NEEDS_PR", "")
 
 
 def test_s160_23_the_script_reads_a_line_of_680_as_prose(tmp_path: Path) -> None:
@@ -66,19 +68,19 @@ def test_s160_23_the_script_reads_a_line_of_680_as_prose(tmp_path: Path) -> None
     assert [json.loads(line)["state"] for line in proc.stdout.splitlines()] == ["NEEDS_PR"]
 
 
-def test_s041_4_prose_and_fenced_lines_hold_nothing(ts: ModuleType) -> None:
+def test_s041_4_prose_and_fenced_lines_hold_nothing() -> None:
     # narrowed by S-160-23 (#2960): no line holds, fenced or not, and none reads a state of its own
     prose = "Depends on the parser landing first\n"
-    assert classify(ts, triaged(prose), {})[0] == "NEEDS_PR"
+    assert classify(triaged(prose), {})[0] == "NEEDS_PR"
     for fence in (FENCE, "~~~"):
         body = f"An example:\n\n{fence}md\nDepends on #7\nDepends on: the classifier and #32\n{fence}\n"
-        assert classify(ts, triaged(body), {})[0] == "NEEDS_PR"
-        assert classify(ts, triaged(f"{fence}\nDepends on #{{B1}}\n{fence}\n"), {})[0] == "NEEDS_PR"
+        assert classify(triaged(body), {})[0] == "NEEDS_PR"
+        assert classify(triaged(f"{fence}\nDepends on #{{B1}}\n{fence}\n"), {})[0] == "NEEDS_PR"
     after = f"{FENCE}\nDepends on #7\n{FENCE}\nDepends on #8 deployed\n"
-    assert classify(ts, triaged(after), {}) == ("NEEDS_PR", "")
+    assert classify(triaged(after), {}) == ("NEEDS_PR", "")
 
 
-def test_s160_23_unfilled_and_malformed_lines_never_come_before_the_holds(ts: ModuleType) -> None:
+def test_s160_23_unfilled_and_malformed_lines_never_come_before_the_holds() -> None:
     # spec 160 (#2960) retires S-041-5's order: the lines hold nothing, the holds read as usual
     wait = threads.waits_on("acme/home#3", "it lands first", repo="acme/home")
     on_hold = {**TRIAGED, "body": wait, "createdAt": "2026-09-02T10:00:00Z"}
@@ -87,4 +89,4 @@ def test_s160_23_unfilled_and_malformed_lines_never_come_before_the_holds(ts: Mo
         for body in ("Depends on #{B1}\nDepends on #3 deployed\n", "Depends on #3 deployed\n"):
             item = triaged(body)
             item["comments"]["nodes"].append(on_hold)
-            assert classify(ts, item, states)[0] == usual, body
+            assert classify(item, states)[0] == usual, body

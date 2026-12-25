@@ -18,9 +18,11 @@ from typing import Any
 
 import pytest
 
+from shipmill.forge import triage_queries
+from shipmill.forge.triage_answers import GhFailed
 from shipmill.state import triage as triage_state
 
-from . import watch_out
+from . import triage_rules, watch_out
 
 pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
 
@@ -154,15 +156,17 @@ class Forge:
 
 def paged(ts: ModuleType, numbers: list[int]) -> tuple[dict[str, Any], Forge]:
     forge = Forge(numbers)
-    ahead = ts.Ahead(forge)
-    data = ts.fetch("o/r", 1, run=ahead.graphql, ahead=ahead, now=ts.timestamp(NOW))
+    ahead = triage_rules.ahead(forge)
+    data = triage_rules.fetch("o/r", 1, run=ahead.graphql, ahead=ahead, now=ts.timestamp(NOW))
     ahead.pool.shutdown(wait=True)
     return data, forge
 
 
 def by_number(ts: ModuleType, forge: Forge) -> dict[str, Any]:
-    ahead = ts.Ahead(forge)
-    data: dict[str, Any] = ts.fetch("o/r", 1, run=ahead.graphql, ahead=ahead, now=ts.timestamp(NOW), by_number=True)
+    ahead = triage_rules.ahead(forge)
+    data: dict[str, Any] = triage_rules.fetch(
+        "o/r", 1, run=ahead.graphql, ahead=ahead, now=ts.timestamp(NOW), by_number=True
+    )
     ahead.pool.shutdown(wait=True)
     return data
 
@@ -230,14 +234,11 @@ def test_1995_a_numbered_read_resource_limits_reject_falls_back_to_the_paged_rea
 
 
 def test_1995_a_numbered_read_that_fails_keeps_its_own_error(
-    ts: ModuleType, capsys: pytest.CaptureFixture[str]
+    ts: ModuleType,
 ) -> None:
     forge = Forge(newest_first(129), refuse={"numbered:": (1, "")})
-    with pytest.raises(SystemExit) as exc:
+    with pytest.raises(GhFailed, match="^gh: refused numbered:"):  # gh's own line
         by_number(ts, forge)
-    assert exc.value.code == 2
-    err = capsys.readouterr().err
-    assert err.startswith("gh: refused numbered:") and err.count("\n") == 1  # gh's own line, once
 
 
 def test_1995_the_gates_walk_and_the_full_report_read_triage_page_by_page() -> None:
@@ -278,9 +279,12 @@ def test_1995_the_script_prints_the_same_lines_by_number(tmp_path: Path) -> None
     assert outputs[0][0] in (0, 1) and len(json.loads(outputs[0][1])["rows"]) == 47
 
 
-def test_1995_the_list_narrows_by_label_as_the_open_issues_pages_do(ts: ModuleType) -> None:
-    assert 'issues(states: OPEN, labels: ["a"], first: 100' in ts.numbers_query(["a"])
-    assert "direction: ASC" in ts.numbers_query(direction="ASC") and "totalCount" in ts.numbers_query()
+def test_1995_the_list_narrows_by_label_as_the_open_issues_pages_do() -> None:
+    assert 'issues(states: OPEN, labels: ["a"], first: 100' in triage_queries.numbers_query(["a"])
+    assert (
+        "direction: ASC" in triage_queries.numbers_query(direction="ASC")
+        and "totalCount" in triage_queries.numbers_query()
+    )
 
 
 class Shifting(Forge):

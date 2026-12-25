@@ -10,9 +10,8 @@ import pytest
 
 from shipmill.agent_marker import marked
 from shipmill.commands import Command, project_check
-from shipmill.domain.items import item_marks
+from shipmill.domain.items import item_marks, project_rows
 from shipmill.domain.items.intake_shown import HeadShown
-from shipmill.state import intake as intake_module
 
 from . import items
 from .test_intake_projects import head as head_node
@@ -54,7 +53,7 @@ def node_after(labels: tuple[str, ...], subs: tuple[dict[str, Any], ...] = ()) -
 
 
 def state(node: dict[str, Any]) -> tuple[str, str]:
-    row = intake_module.project_row(node, BOT)
+    row = project_rows.project_row(node, BOT)
     assert row is not None
     return row.state, row.note
 

@@ -13,7 +13,11 @@ from typing import Any
 import pytest
 
 from shipmill.commands import state_intake
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items import intake_rows
+from shipmill.domain.items import plan_rows as plan_rows_live
+from shipmill.forge import intake_reads
+from shipmill.forge import plan_reads as plan_reads_live
 from shipmill.forge.intake_runs import graphql_or_unreadable
 from shipmill.scripts import gh_call
 
@@ -67,23 +71,21 @@ class Plans(Fake):
         return {"data": {"repository": {"issue": repo_issue}}}
 
 
-def plan_rows(ist: ModuleType, fake: Plans, plan_reads: int) -> list[Any]:
-    intake = ist.fetch(
+def plan_rows(fake: Plans, plan_reads: int) -> list[Any]:
+    intake = intake_reads.fetch(
         "o/r",
         label="opportunity",
         accepted="planned",
-        marker="Triage:",
         skip=set(intake_rows.SKIP_LABELS),
         categories=None,
         autonomy="propose",
         run=fake,
     )
-    found: list[Any] = ist.fetch_plans(
+    found: list[Any] = plan_reads_live.fetch_plans(
         "o/r",
         intake,
         now=PLANS_NOW,
-        goals=lambda: [ist.Goal(i, t) for i, t in GOALS],
-        marker="Triage:",
+        goals=lambda: [plan_rows_live.Goal(i, t) for i, t in GOALS],
         bot_login=BOT,
         wip=None,
         room=lambda limit: 1,
@@ -93,9 +95,9 @@ def plan_rows(ist: ModuleType, fake: Plans, plan_reads: int) -> list[Any]:
     return found
 
 
-def test_1995_the_plan_rows_are_the_serial_reads(ist: ModuleType) -> None:
+def test_1995_the_plan_rows_are_the_serial_reads() -> None:
     serial = Plans()
-    rows = plan_rows(ist, serial, 1)
+    rows = plan_rows(serial, 1)
     assert serial.most == 1
     states = {r.number: (r.state, r.note) for r in rows if r.kind == "plan"}
     assert states[19][0] == "PLAN_DECLINED"  # no filing read
@@ -105,24 +107,21 @@ def test_1995_the_plan_rows_are_the_serial_reads(ist: ModuleType) -> None:
         "work closed: W-1 #214 completed, W-2 #222 completed, W-3 #223 completed",
     )
     beside = Plans()
-    assert plan_rows(ist, beside, state_intake.PLAN_READS) == rows
+    assert plan_rows(beside, state_intake.PLAN_READS) == rows
     assert beside.most == 3  # every accepted plan's items read at once
     assert sorted(beside.asked) == sorted(serial.asked)  # each read once, none the serial run didn't make
 
 
 @pytest.mark.parametrize("fail", [frozenset({21, 22}), frozenset({22}), frozenset({20, 22})])
 def test_1995_a_failed_filing_read_stops_with_the_serial_runs_message(
-    ist: ModuleType, fail: frozenset[int], capsys: pytest.CaptureFixture[str]
+    fail: frozenset[int],
 ) -> None:
-    with pytest.raises(SystemExit) as serial:
-        plan_rows(ist, Plans(fail), 1)
-    said = capsys.readouterr()
-    first = min(fail)
-    assert f"boom {first}" in said.err and said.err.count("error: ") == 1
-    with pytest.raises(SystemExit) as beside:
-        plan_rows(ist, Plans(fail), state_intake.PLAN_READS)  # #22 fails first in time, and is read last
-    assert beside.value.code == serial.value.code == 2
-    assert capsys.readouterr() == said
+    with pytest.raises(ShipmillError) as serial:
+        plan_rows(Plans(fail), 1)
+    assert f"boom {min(fail)}" in str(serial.value)
+    with pytest.raises(ShipmillError) as beside:
+        plan_rows(Plans(fail), state_intake.PLAN_READS)  # #22 fails first in time, and is read last
+    assert str(beside.value) == str(serial.value)
 
 
 def test_1995_a_failed_hold_read_writes_ghs_stderr_and_exits_2(

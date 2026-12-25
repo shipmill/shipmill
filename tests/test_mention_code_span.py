@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from shipmill.domain.items import triage_text
 from shipmill.state import triage as triage_state
 
 from . import threads
@@ -185,15 +186,15 @@ def waiting_comment(body: str, who: str | None = None) -> dict[str, Any]:
         '`@maria` answered "leave it open": they run the ## Check and close this by hand.',
     ],
 )
-def test_771_check_waiting_reads_the_login_from_its_pair_never_its_prose(ts: ModuleType, line: str) -> None:
-    found = ts.check_waiting([waiting_comment(line, who="maria")], "shipmill-app[bot]", None)
+def test_771_check_waiting_reads_the_login_from_its_pair_never_its_prose(line: str) -> None:
+    found = triage_text.check_waiting([waiting_comment(line, who="maria")], "shipmill-app[bot]", None)
     assert found == ("maria", "2026-10-20T10:00:00Z")
     # the pair's visible line names the login in a code span (D-61)
     assert threads.check_waiting(line, who="maria").startswith("Check waiting on `@maria`.\n")
-    unnamed = ts.check_waiting([waiting_comment(line)], "shipmill-app[bot]", None)
+    unnamed = triage_text.check_waiting([waiting_comment(line)], "shipmill-app[bot]", None)
     assert unnamed == ("shipmill-app[bot]", "2026-10-20T10:00:00Z")
 
 
-def test_771_check_waiting_names_its_author_without_a_login(ts: ModuleType) -> None:
-    found = ts.check_waiting([waiting_comment("they run the ## Check by hand.")], "shipmill-app[bot]", None)
+def test_771_check_waiting_names_its_author_without_a_login() -> None:
+    found = triage_text.check_waiting([waiting_comment("they run the ## Check by hand.")], "shipmill-app[bot]", None)
     assert found == ("shipmill-app[bot]", "2026-10-20T10:00:00Z")

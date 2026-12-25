@@ -7,10 +7,9 @@ import json
 import sqlite3
 from pathlib import Path
 
-from shipmill import item_cache, marker_text, model
+from shipmill import item_cache, item_facts, marker_text, model
 from shipmill.model import Association, Author, ItemRef, Known, Marker
 from shipmill.ops import item_answer
-from shipmill.state import triage
 
 from . import test_s158_item_cache as cached
 from . import test_s158_triage_rules as rules
@@ -95,7 +94,7 @@ def tables(folder: Path) -> dict[str, list[str]]:
 
 
 def test_s160_19_a_texts_markers_are_their_facts_and_rows(tmp_path: Path) -> None:
-    facts = triage.issue_facts(node(), REPO)
+    facts = item_facts.issue_facts(node(), REPO)
     person, own = facts.comments
     assert (person.id, person.agent, person.marks, person.malformed) == (3141592653, False, (), ())
     assert own.id == 3141592700 and own.edited == dt.datetime(2026, 12, 3, 10, 5, tzinfo=dt.UTC)
@@ -143,14 +142,14 @@ def test_s160_19_the_s149_3_fixture_and_a_fixture_repos_open_items_round_trip(tm
     now = dt.datetime.now(dt.UTC)
     reads = {"S-149-3": rules.s149_3()}
     reads |= {name: rules.held_facts(g, now, None) for name, g in rules.GROUPS.items()}
-    reads["markers"] = [triage.issue_facts(node(), REPO)]
+    reads["markers"] = [item_facts.issue_facts(node(), REPO)]
     for i, (name, read) in enumerate(reads.items()):
         assert [round_trip(tmp_path / str(i), f) for f in read] == read, name
         assert all(cached.decoded(item_cache.encode(f, T0)) == Known(f, T0) for f in read), name
 
 
 def test_s160_20_a_kind_the_writers_registry_lacked_decodes_in_one_that_has_it() -> None:
-    facts = triage.issue_facts(node(), REPO)
+    facts = item_facts.issue_facts(node(), REPO)
     encoded = item_cache.encode(facts, T0)
     future = next(m for m in encoded.marks if m[3] == "future-kind")
     assert json.loads(str(future[4])) == {"size": "3", "note": "a%20b"}  # as its line spelled them
@@ -181,7 +180,7 @@ def test_s160_20_the_cache_schema_reads_no_kind_of_the_registry() -> None:
 
 
 def test_s160_2_items_show_names_a_marker_a_newer_shipmill_wrote() -> None:
-    facts = triage.issue_facts(node(), REPO)
+    facts = item_facts.issue_facts(node(), REPO)
     assert item_answer.unknown(facts) == (
         "comment 3141592700 line 5: unknown marker kind future-kind",
         "comment 3141592700 line 7: Waits on #12. (unknown keys: since)",

@@ -107,7 +107,6 @@ from shipmill.domain.items.state import LEGACY as LEGACY
 from shipmill.domain.items.state import MARKER_MALFORMED as MARKER_MALFORMED
 from shipmill.domain.items.state import NOTE_LISTS as NOTE_LISTS
 from shipmill.domain.items.state import PLAN_ROW as PLAN_ROW
-from shipmill.domain.items.state import TRUSTED as TRUSTED
 from shipmill.domain.items.state import UNREAD as UNREAD
 from shipmill.domain.items.state import WAITING as WAITING
 from shipmill.domain.items.state import Handed as Handed

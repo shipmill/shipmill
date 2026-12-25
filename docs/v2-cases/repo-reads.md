@@ -50,4 +50,4 @@ The fixes in `git log` over `store/answers.py` and over the reads lifted from `s
 | #2913, the host's and the App's logins are kept answers | `tests/test_s158_items_show.py::test_s158_11_the_host_and_app_logins_are_kept_answers` |
 | #2939, a warm `items show` reads no GitHub for the rules | `tests/test_s158_pull_rows.py::test_s158_11_a_warm_items_show_reads_no_github_on_the_production_rules`, `tests/test_s169_repo_reads.py::test_s169_15_rule_reads_answer_alike_with_the_store_and_without_it` |
 | #3096, the direction is read in the `--repo` checkout | `tests/test_s161_items_show.py::test_3096_the_rules_read_the_repo_checkouts_direction_at_origin_head_from_another_folder` |
-| #3133, the rules' setup is built from typed values | `tests/test_3114_rules_setup.py::test_rules_of_reads_a_setup_as_it_is` |
+| #3133, the rules' setup is built from typed values | `tests/test_3114_rules_setup.py::test_a_setup_takes_what_the_flags_took` |

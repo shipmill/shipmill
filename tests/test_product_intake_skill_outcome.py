@@ -11,7 +11,7 @@ import pytest
 
 from shipmill import plan_marks
 from shipmill.agent_marker import marked
-from shipmill.domain.items import goal_plan
+from shipmill.domain.items import goal_plan, plan_answers
 from shipmill.state import intake as intake_module
 
 from . import plans as plans_texts
@@ -88,7 +88,7 @@ def test_s097_10_the_skill_lists_plan_done_and_its_step() -> None:
     assert "Under `observe`, close nothing and post nothing" in step
 
 
-def test_s097_10_plan_md_gives_the_outcome_template(ist: ModuleType) -> None:
+def test_s097_10_plan_md_gives_the_outcome_template() -> None:
     section = flat(outcome_section())
     assert "close it as completed first, then post the outcome" in section
     # the plugin's pinned CLI, never a bare shipmill the hook refuses (D-160, #2530)
@@ -105,8 +105,8 @@ def test_s097_10_plan_md_gives_the_outcome_template(ist: ModuleType) -> None:
     assert lines.index("Holds:") < lines.index("Still missing:")
     # the next plan's `missing` is what intake_state.py reads from this list
     filled = body.replace("{a part of the end state that doesn't hold, and why}", "the cut runs on its own")
-    assert ist.still_missing(filled) == ("the cut runs on its own",)
-    assert ist.still_missing(body.replace(lines[-1], "- nothing")) == ()
+    assert plan_answers.still_missing(filled) == ("the cut runs on its own",)
+    assert plan_answers.still_missing(body.replace(lines[-1], "- nothing")) == ()
 
 
 def test_s097_11_a_plan_for_a_follows_row_starts_from_what_is_missing() -> None:

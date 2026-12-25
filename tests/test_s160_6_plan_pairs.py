@@ -3,12 +3,12 @@ text, as the item cache reads it for `items show G-n`: each reader of a plan pai
 plan_pair, plan_goal and is_plan, and through them its plan and goal rows; `goal-plan answer`'s
 accept; github.py's read_plan_state; chains' goal_plan) reads a pair a person typed as prose"""
 
-from types import ModuleType
 from typing import Any
 
 import pytest
 
 from shipmill.agent_marker import marked
+from shipmill.domain.items import plan_answers
 from shipmill.github import read_plan_state
 from shipmill.state import intake
 
@@ -47,17 +47,17 @@ def test_s160_6_intake_reads_a_plan_pair_in_shipmills_own_body_alone(
     node = plan_node(author, association, body)
     found = intake.plan_pair(node, bot_login)
     assert (None if found is None else found.goal) == goal
-    assert intake.plan_goal(node, bot_login) == goal
+    assert plan_answers.plan_goal(node, bot_login) == goal
 
 
 def test_s160_6_a_maintainers_goal_plan_issue_with_the_pair_is_a_request_not_a_plan() -> None:
     typed = plan_node(OWNER, "OWNER", OWN)
-    assert not intake.is_plan(typed, BOT)
-    assert intake.is_plan(plan_node(APP, "NONE", OWN), BOT)
-    assert intake.is_plan(plan_node(APP, "NONE", "No pair at all\n"), BOT)  # the App opened it
+    assert not plan_answers.is_plan(typed, BOT)
+    assert plan_answers.is_plan(plan_node(APP, "NONE", OWN), BOT)
+    assert plan_answers.is_plan(plan_node(APP, "NONE", "No pair at all\n"), BOT)  # the App opened it
 
 
-def test_s160_6_intakes_plan_and_goal_rows_count_no_pair_a_person_typed(ist: ModuleType) -> None:
+def test_s160_6_intakes_plan_and_goal_rows_count_no_pair_a_person_typed() -> None:
     typed = issue(
         25,
         title="Plan for G-1",
@@ -67,9 +67,9 @@ def test_s160_6_intakes_plan_and_goal_rows_count_no_pair_a_person_typed(ist: Mod
         body=plan(25, "G-1")["body"],
     )
     served = issue(5, triaged(verdicts.verdict("feature", serves=("G-1",))))
-    assert due(ist, Fake([typed, served], plans=[typed]))["G-1"] == ("PLAN_DUE", "requested in #25")
-    assert plan_states(ist, Fake(plans=[typed])) == {}
-    assert set(plan_states(ist, Fake(plans=[plan(20, "G-1")]))) == {20}
+    assert due(Fake([typed, served], plans=[typed]))["G-1"] == ("PLAN_DUE", "requested in #25")
+    assert plan_states(Fake(plans=[typed])) == {}
+    assert set(plan_states(Fake(plans=[plan(20, "G-1")]))) == {20}
 
 
 @pytest.mark.parametrize(

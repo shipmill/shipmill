@@ -3,8 +3,9 @@ under the plan, not named as another parent (D-114, refined); any other parent s
 
 import re
 from collections.abc import Mapping
-from types import ModuleType
 from typing import Any
+
+from shipmill.forge import plan_filing
 
 from .test_intake_plans import BOT, Fake, existing_plan, open_plan, owner, plan_states
 from .test_intake_plans import ist as ist  # the fixture
@@ -47,13 +48,13 @@ class Parents(Fake):
         return {"data": {"repository": {f"p{n}": {"parent": self.nodes.get(n, mine)} for n in asked}}}
 
 
-def read(ist: ModuleType, nodes: Mapping[int, dict[str, Any] | None]) -> tuple[tuple[str, str], Parents]:
+def read(nodes: Mapping[int, dict[str, Any] | None]) -> tuple[tuple[str, str], Parents]:
     fake = Parents(nodes, plans=[open_plan(20, owner("accept", 10), body=existing_plan())])
-    return plan_states(ist, fake, filing=ist.gh_filing("o/r", BOT, fake))[20], fake
+    return plan_states(fake, filing=plan_filing.gh_filing("o/r", BOT, fake))[20], fake
 
 
-def test_2300_an_item_under_a_closed_trusted_goal_proposal_reads_owed_and_names_the_move(ist: ModuleType) -> None:
-    row, fake = read(ist, {212: parent(90), 213: parent(90)})
+def test_2300_an_item_under_a_closed_trusted_goal_proposal_reads_owed_and_names_the_move() -> None:
+    row, fake = read({212: parent(90), 213: parent(90)})
     assert row == ("PLAN_ACCEPTED", "move from #90: #212, #213")
     # still one batched read of the parents, now with what the move is decided on
     (asked,) = [q for q in fake.asked if re.search(r"\bp\d+: issue\(", q)]
@@ -61,13 +62,13 @@ def test_2300_an_item_under_a_closed_trusted_goal_proposal_reads_owed_and_names_
         assert field in asked
     # a person's proposal (OWNER, MEMBER, COLLABORATOR) moves too, and each proposal is named
     person = parent(91, association="MEMBER", author="maintainer", bot=False)
-    assert read(ist, {212: parent(90), 213: person})[0] == ("PLAN_ACCEPTED", "move from #90: #212; move from #91: #213")
+    assert read({212: parent(90), 213: person})[0] == ("PLAN_ACCEPTED", "move from #90: #212; move from #91: #213")
     # beside an item still to link, both are named; once moved and linked, nothing is left
-    assert read(ist, {212: parent(90), 213: None})[0] == ("PLAN_ACCEPTED", "not linked: #213; move from #90: #212")
-    assert read(ist, {})[0] == ("PLAN_FILED", "nothing to file")
+    assert read({212: parent(90), 213: None})[0] == ("PLAN_ACCEPTED", "not linked: #213; move from #90: #212")
+    assert read({})[0] == ("PLAN_FILED", "nothing to file")
 
 
-def test_2300_any_other_parent_still_reads_another_parent(ist: ModuleType) -> None:
+def test_2300_any_other_parent_still_reads_another_parent() -> None:
     others = {
         "an open proposal": parent(90, state="OPEN"),
         "an untrusted author's proposal": parent(90, association="NONE", author="stranger", bot=False),
@@ -76,6 +77,6 @@ def test_2300_any_other_parent_still_reads_another_parent(ist: ModuleType) -> No
         "another repository's closed proposal": parent(90, repo="other/x"),
     }
     for why, node in others.items():
-        assert read(ist, {212: node, 213: None})[0] == ("PLAN_ACCEPTED", "not linked: #213; another parent: #212"), why
-    mixed = read(ist, {212: parent(90), 213: parent(91, state="OPEN")})[0]
+        assert read({212: node, 213: None})[0] == ("PLAN_ACCEPTED", "not linked: #213; another parent: #212"), why
+    mixed = read({212: parent(90), 213: parent(91, state="OPEN")})[0]
     assert mixed == ("PLAN_ACCEPTED", "move from #90: #212; another parent: #213")

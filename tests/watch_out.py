@@ -97,7 +97,6 @@ from shipmill.domain.gate import (
 )
 from shipmill.domain.gate.gate_records import End as End
 from shipmill.domain.gate.watch_chains import chain_no_gate_rows as chain_no_gate_rows
-from shipmill.domain.gate.watch_expedite import CLASS_STATES as CLASS_STATES
 from shipmill.domain.gate.watch_expedite import Opportunity as Opportunity
 from shipmill.domain.gate.watch_expedite import class_rows as class_rows
 from shipmill.domain.gate.watch_expedite import classed as classed
@@ -629,7 +628,9 @@ def direction_rows(*given: Any) -> watch_questions.Direction:
 
 
 def direction_numbers(found: list[dict[str, Any]], bot_login: str | None = None) -> frozenset[int]:
-    return watch_questions.direction_numbers(found, bot_login, direction_issue)
+    return frozenset(
+        int(issue["number"]) for issue in found if watch_questions.is_direction(issue, bot_login, direction_issue)
+    )
 
 
 def is_direction(issue: dict[str, Any], bot_login: str | None = None) -> bool:

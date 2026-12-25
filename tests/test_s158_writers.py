@@ -11,10 +11,10 @@ from pathlib import Path
 from typing import Any
 
 from shipmill import item_cache, item_marks, merge_gate, model
+from shipmill.forge import item_facts
 from shipmill.forge.gate_threads import pull_field
 from shipmill.item_cache import Cache, NoReads
 from shipmill.scripts import pr_gate
-from shipmill.state import triage
 
 from . import items, threads
 from . import watch_out as watch
@@ -137,7 +137,6 @@ def test_item_cache_the_thread_read_asks_for_the_facts() -> None:
 
 
 def test_item_cache_the_triage_read_extracts_an_issues_facts(tmp_path: Path) -> None:
-    from shipmill.state import triage
 
     node = {
         "number": 7,
@@ -154,7 +153,7 @@ def test_item_cache_the_triage_read_extracts_an_issues_facts(tmp_path: Path) -> 
         "subIssues": {"nodes": []},
         "parent": None,
     }
-    facts = triage.issue_facts(node, ("acme", "widget"))
+    facts = item_facts.issue_facts(node, ("acme", "widget"))
     assert isinstance(facts, model.ItemFacts) and facts.kind is model.Kind.ISSUE
     assert str(item_marks.goal_of(facts, None)) == "G-2"
 
@@ -192,5 +191,5 @@ def test_pr_gates_thread_read_asks_for_every_field_the_pull_facts_read() -> None
     answer, so it asks for each of those fields too"""
     whole = pull_field(9)
     inner = whole[whole.index("{") + 1 : whole.rindex("}")]
-    missing = top_fields(triage.PULL_FACTS) - top_fields(inner)
+    missing = top_fields(item_facts.PULL_FACTS) - top_fields(inner)
     assert not missing, f"pr_gate.py's thread read lacks {sorted(missing)}"

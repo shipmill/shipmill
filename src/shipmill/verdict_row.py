@@ -3,7 +3,6 @@ the cache (`store.verdict_row`); this module imports each name back, so its impo
 same objects.
 """
 
-from shipmill.store.verdict_row import COLUMNS as COLUMNS
 from shipmill.store.verdict_row import TABLE as TABLE
 from shipmill.store.verdict_row import decode as decode
 from shipmill.store.verdict_row import encode as encode

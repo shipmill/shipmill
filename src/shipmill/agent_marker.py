@@ -1,7 +1,6 @@
 """Lifted into `domain.marks.agent_marker` (spec 169, slice 4a); this module imports each name back as the same
 object, so its importers keep working until each moves."""
 
-from shipmill.domain.marks.agent_marker import _LINE as _LINE
 from shipmill.domain.marks.agent_marker import BODY_LIMIT as BODY_LIMIT
 from shipmill.domain.marks.agent_marker import LINE as LINE
 from shipmill.domain.marks.agent_marker import MARKER as MARKER

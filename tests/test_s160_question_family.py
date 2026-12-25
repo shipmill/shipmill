@@ -30,7 +30,7 @@ def quoted(pair: str) -> str:
 def test_s160_8_the_opening_pairs_say_what_a_comment_is() -> None:
     assert qf.decided(marked(f"{DECIDED}\n@amy Decided without waiting: x")) == qf.Decided("accepted-spec", UNTIL, HEAD)
     asked = marked(f"{QUESTION}\n{REFUSED}\nRelay not counted: format\n@amy Decision needed: x")
-    assert (qf.is_question(asked), qf.head(asked), qf.refused(asked)) == (True, HEAD, "format")
+    assert (qf.is_question(asked), qf.head(asked)) == (True, HEAD)
     assert qf.withdrawn(marked(f"{WITHDRAWN}\nNo longer needed."))
 
 
@@ -49,11 +49,6 @@ def test_s160_8_a_quoted_question_pair_is_no_question(wrap: Callable[[str], str]
 @pytest.mark.parametrize("wrap", [fenced, quoted], ids=["fenced", "past-the-first-line"])
 def test_s160_8_a_quoted_withdrawn_pair_takes_nothing_back(wrap: Callable[[str], str]) -> None:
     assert not qf.withdrawn(wrap(WITHDRAWN))
-
-
-def test_s160_8_a_relay_refused_pair_counts_only_among_a_questions_opening_pairs() -> None:
-    assert qf.refused(marked(f"{REFUSED}\nRelay not counted: format")) is None  # no question opens it
-    assert qf.refused(marked(f"{QUESTION}\n@amy Decision needed: x\n{REFUSED}")) is None  # past the prose
 
 
 @pytest.mark.parametrize(

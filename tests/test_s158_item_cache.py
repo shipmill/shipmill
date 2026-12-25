@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from shipmill import doctor, item_cache, item_list, item_marks, model
+from shipmill import doctor, item_cache, item_facts, item_list, item_marks, model
 from shipmill.agent_marker import marked
 from shipmill.errors import ReleaseError
 from shipmill.item_cache import Cache, Mode
@@ -289,7 +289,6 @@ def test_s158_4_a_change_to_the_facts_shape_fails_until_the_schema_is_raised() -
 
 
 def test_s158_4_a_change_to_a_markers_extraction_fails_until_the_schema_is_raised() -> None:
-    from shipmill.state import triage
 
     node = {
         "number": 7,
@@ -343,7 +342,7 @@ def test_s158_4_a_change_to_a_markers_extraction_fails_until_the_schema_is_raise
         "subIssues": {"nodes": []},
         "parent": None,
     }
-    facts = triage.issue_facts(node, ("acme", "widget"))
+    facts = item_facts.issue_facts(node, ("acme", "widget"))
     encoded = item_cache.encode(facts, T0)
     row, links = encoded.row, encoded.links
     assert json.loads(str(row["facts"])) == {
@@ -1053,10 +1052,9 @@ class Extracting:
         return self.forge.listing(repo)
 
     def item(self, ref: ItemRef) -> ItemFacts:
-        from shipmill.state import triage
 
         self.forge.item_reads.append(ref)
-        return triage.issue_facts(dict(self.node), ("acme", "widget"), "Triage:", self.login)
+        return item_facts.issue_facts(dict(self.node), ("acme", "widget"), "Triage:", self.login)
 
     def items(self, refs: Sequence[ItemRef]) -> dict[ItemRef, ItemFacts | Unread]:
         """#3095: the batched read, each ref read as item reads it"""
@@ -1110,17 +1108,16 @@ def test_s158_31_a_write_with_no_body_keeps_no_body_another_login_extracted(
     """#3098, 3b: a read that gave no body keeps the stored body's texts and marks rows only when a
     reader of its own login and extraction version wrote them; else the row it records as its own
     login's would hold a body extracted under another, the outsider's markers kept as shipmill's"""
-    from shipmill.state import triage
 
     folder = tmp_path / "shipmill"
     node = outsider_node()
     bare = with_login(folder, forge, clock, None)
-    assert bare.write(triage.issue_facts(dict(node), ("acme", "widget"), "Triage:", None), T0)
+    assert bare.write(item_facts.issue_facts(dict(node), ("acme", "widget"), "Triage:", None), T0)
     stored = bare.known(ref(7))
     assert stored is not None and stored.facts.body is not None and stored.facts.body.own
     app = with_login(folder, forge, clock, APP.login)
     headless = {k: v for k, v in node.items() if k != "createdAt"}  # a read that gave no body facts
-    assert app.write(triage.issue_facts(headless, ("acme", "widget"), "Triage:", APP.login), T0)
+    assert app.write(item_facts.issue_facts(headless, ("acme", "widget"), "Triage:", APP.login), T0)
     found = app.known(ref(7))
     assert found is not None and found.facts.body is None
     bare.close()

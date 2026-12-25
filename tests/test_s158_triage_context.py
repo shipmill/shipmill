@@ -14,11 +14,14 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_marks, item_rules, model
+from shipmill import item_facts, item_marks, item_rules, model
 from shipmill.agent_marker import marked
+from shipmill.domain.items import item_text, triage_context, triage_text
+from shipmill.domain.items.item_text import Ref
+from shipmill.forge import triage_facts
 from shipmill.state import triage
 
-from . import items, threads, verdicts
+from . import items, threads, triage_rules, verdicts
 from .test_s158_triage_facts import BOT, REPO, T0, author, issue, round_trip, said
 from .test_s158_triage_person import NODES as PERSON_NODES
 from .test_triage_state import forward
@@ -94,14 +97,14 @@ def facts_of(issues: Sequence[dict[str, Any]], folder: Path | None) -> dict[int,
     """Each open issue's facts as the triage read reads them, through the cache's row when ``folder``"""
     found: dict[int, model.ItemFacts | None] = {}
     for item in issues:
-        facts = triage.readable_facts(item, REPO)
+        facts = triage_facts.readable_facts(item, REPO)
         found[int(item["number"])] = facts if facts is None or folder is None else round_trip(folder, facts)
     return found
 
 
-def sources(issues: Sequence[dict[str, Any]], tmp_path: Path) -> list[triage.ReadItems]:
+def sources(issues: Sequence[dict[str, Any]], tmp_path: Path) -> list[triage_facts.ReadItems]:
     """The read's ItemSource over the issues' facts, as read and through the cache"""
-    return [triage.ReadItems(issues, facts_of(issues, f), REPO, T0) for f in (None, tmp_path / "shipmill")]
+    return [triage_facts.ReadItems(issues, facts_of(issues, f), REPO, T0) for f in (None, tmp_path / "shipmill")]
 
 
 # Cycles (spec 041): every path of cycles' links
@@ -150,25 +153,29 @@ CYCLES: dict[str, tuple[list[dict[str, Any]], set[int]]] = {
 }
 
 
+PAIR = [("o", "r", 3), ("o", "r", 5), ("o", "r", 3)]
+RING = [("o", "r", 3), ("o", "r", 5), ("o", "r", 9), ("o", "r", 3)]
+LOOPS = {  # each fixture with a loop, by the issues on it; every other one has none
+    "two holding each other": dict.fromkeys((3, 5), PAIR),
+    "a loop of three, one waiting on it": dict.fromkeys((3, 5, 9), RING),
+    "a person's item on the loop": dict.fromkeys((3, 5), PAIR),
+    "the forge's relations, cased as GitHub spells them": dict.fromkeys((3, 5), PAIR),
+    "a waits-on comment with no label closes it": dict.fromkeys((3, 5), PAIR),
+    "a refused issue on the loop": dict.fromkeys((3, 5), PAIR),
+}
+
+
 @pytest.mark.parametrize("name", sorted(CYCLES))
-def test_cycles_read_from_the_facts_as_from_the_text(tmp_path: Path, name: str) -> None:
+def test_cycles_read_from_the_facts(tmp_path: Path, name: str) -> None:
     issues, skipped = CYCLES[name]
     for source in sources(issues, tmp_path):
-        assert triage.cycles_facts(issues, REPO, "Triage:", skipped, source, None) == triage.cycles(
-            issues, REPO, "Triage:", skipped, None
-        )
+        assert triage_context.cycles_facts(issues, REPO, "Triage:", skipped, source, BOT) == LOOPS.get(name, {})
 
 
-def test_the_cycle_fixtures_reach_a_loop_and_a_refused_issue_stays_on_it(tmp_path: Path) -> None:
+def test_the_cycle_fixtures_name_their_loops_and_hold_a_refused_issue() -> None:
+    assert LOOPS.keys() <= CYCLES.keys()
     issues, _ = CYCLES["a refused issue on the loop"]
-    assert triage.readable_facts(issues[1], REPO) is None
-    loop = [("o", "r", 3), ("o", "r", 5), ("o", "r", 3)]
-    assert triage.cycles_facts(issues, REPO, "Triage:", set(), sources(issues, tmp_path)[0], BOT) == {3: loop, 5: loop}
-    assert triage.cycles(*CYCLES["a loop of three, one waiting on it"][:1], REPO, "Triage:", set(), BOT).keys() == {
-        3,
-        5,
-        9,
-    }
+    assert triage_facts.readable_facts(issues[1], REPO) is None
 
 
 # Spec 067: the build issues whose spec's approval at notify holds them, by the `item builds=` pair
@@ -183,7 +190,7 @@ BUILDS = [
 
 
 def test_the_build_issues_specs_read_from_the_facts_as_from_the_text(tmp_path: Path) -> None:
-    text = {int(i["number"]): triage.build_spec(i) for i in BUILDS}
+    text = {int(i["number"]): triage_text.build_spec(i) for i in BUILDS}
     assert text == {
         3: "docs/specs/067-veto-window.md",
         4: None,
@@ -192,15 +199,14 @@ def test_the_build_issues_specs_read_from_the_facts_as_from_the_text(tmp_path: P
         8: "docs/specs/067-veto-window.md",
     }
     for source in sources(BUILDS, tmp_path):
-        assert triage.builds_facts(BUILDS, REPO, source) == text
+        assert triage_context.builds_facts(BUILDS, REPO, source) == text
 
 
 def test_veto_holds_reads_the_spec_holds_of_each_build_issues_spec() -> None:
     def run(query: str, variables: dict[str, Any]) -> dict[str, Any]:
         raise AssertionError("no build issue, no read of the decided pull requests")
 
-    assert triage.spec_holds("o/r", {3: None}, BOT, T0, run) == {}
-    assert triage.veto_holds("o/r", [BUILDS[1]], BOT, T0, run) == {}
+    assert triage_rules.veto_holds("o/r", [BUILDS[1]], BOT, T0, run) == {}
 
 
 # #1643: the requests an open opportunity's `item evidence=` pair names (spec 160)
@@ -213,15 +219,13 @@ GROUPED = [
 ]
 
 
-def test_grouped_requests_read_from_the_facts_as_from_the_text(tmp_path: Path) -> None:
-    text = triage.grouped_in(GROUPED, REPO)
-    assert text == {3: [20, 21], 4: [20], 6: [20], 11: [23]}
+def test_grouped_requests_read_from_the_facts(tmp_path: Path) -> None:
     for source in sources(GROUPED, tmp_path):
-        assert triage.grouped_in_facts(GROUPED, REPO, source) == text
+        assert triage_context.grouped_in_facts(GROUPED, REPO, source) == {3: [20, 21], 4: [20], 6: [20], 11: [23]}
 
 
 def test_an_opportunitys_evidence_is_its_facts() -> None:
-    facts = triage.issue_facts(GROUPED[0], REPO)
+    facts = item_facts.issue_facts(GROUPED[0], REPO)
     assert item_marks.evidence_of(facts) == tuple(
         model.ItemRef.parse(r) for r in ("o/r#3", "o/r#4", "x/y#5", "o/r#6")
     ), "each once, itself none"
@@ -299,33 +303,64 @@ PROJECTS: dict[str, list[dict[str, Any]]] = {
     "a started project, a refused part": project(refused=(8,)),
     "a started project, its check issue refused": project(parts=(), refused=(50,)),
 }
-STATES: tuple[dict[triage.Ref, str], ...] = ({}, {("o", "r", 81): "CLOSED_UNMERGED"})
+STATES: tuple[dict[item_text.Ref, str], ...] = ({}, {("o", "r", 81): "CLOSED_UNMERGED"})
 
 
-def started_shown(started: dict[int, triage.Started]) -> dict[int, tuple[object, ...]]:
+def started_shown(started: dict[int, item_rules.Started]) -> dict[int, tuple[object, ...]]:
     """Started as a reading compares it: its ends by their latest, the one parent_check reads"""
     return {n: (s.head, s.check, s.done, max(s.ends, default=None), s.progress) for n, s in started.items()}
 
 
+HELD = dict.fromkeys((7, 50, 8, 60), "project #7 held")
+HOLDS = {  # each fixture with a held head, by the issues it holds; every other one holds none
+    "a head with no check issue": dict.fromkeys((7, 8), "project #7 held"),
+    "a head labelled held": HELD,
+    "a head labelled held, its check issue refused": HELD,
+    "a head labelled held, a part refused": HELD,
+    "a refused head labelled held": HELD,
+}
+STARTS = {  # each fixture with a started project: whether its work is done, when its last part ended, its progress
+    "a started project, its parts open": (False, CLOSED_AT, "(3 of 5 parts open)"),
+    # another repo's open sub-issue is a part still open
+    "a started project, its parts closed": (False, CLOSED_AT, "(1 of 3 parts open)"),
+    # the check issue's closed #61
+    "a started project, no part, a part-of PR merged": (True, CLOSED_AT, "(0 of 1 parts open)"),
+    "a started project, no part, a PR open": (False, CLOSED_AT, "(0 of 1 parts open)"),
+    "a started project, a refused part": (False, CLOSED_AT, "(3 of 5 parts open)"),
+    "a started project, its check issue refused": (False, CLOSED_AT, "(2 of 4 parts open)"),
+}
+REVERT = "a started project, its merged PR reverted"
+MERGED = (True, CLOSED_AT, "(no part filed, 1 PR merged)")
+
+
+def started_as(name: str, bot: str | None, states: dict[Ref, str]) -> tuple[object, ...] | None:
+    """What the started project of a fixture reads; a merged PR is no work while the revert the bot
+    opened stands (spec 079)"""
+    if name != REVERT:
+        return STARTS.get(name)
+    return (False, None, "(no part filed, 0 PR merged)") if bot == BOT and not states else MERGED
+
+
 @pytest.mark.parametrize("name", sorted(PROJECTS))
-def test_projects_read_from_the_facts_as_from_the_text(tmp_path: Path, name: str) -> None:
+def test_projects_read_from_the_facts(tmp_path: Path, name: str) -> None:
     issues = PROJECTS[name]
     for source in sources(issues, tmp_path):
         for bot in (None, BOT):
-            projects = triage.projects_of(issues, REPO, bot, source)
-            assert triage.held_rule(projects) == triage.held_projects(issues, REPO), bot
+            projects = triage_context.projects_of(issues, REPO, bot, source)
+            assert item_rules.held_rule(projects) == HOLDS.get(name, {}), bot
             for states in STATES:
-                text = triage.started_projects(issues, REPO, bot, states)
-                assert started_shown(triage.started_rule(projects, REPO, states)) == started_shown(text)
+                read = started_as(name, bot, states)
+                expected = {} if read is None else dict.fromkeys((7, 50), (7, 50, *read))
+                assert started_shown(item_rules.started_rule(projects, REPO, states)) == expected
 
 
-def started_check(*comments: dict[str, Any], labels: tuple[str, ...] = ()) -> tuple[dict[str, Any], triage.Started]:
+def started_check(*comments: dict[str, Any], labels: tuple[str, ...] = ()) -> tuple[dict[str, Any], item_rules.Started]:
     """A started project's check issue, its parts closed, with ``comments`` and ``labels``"""
     issues = project(parts=(), inner=(), foreign=False)
     check = issues[1]
     waiting = issue(*comments, labels=labels, number=50)
     check["comments"], check["labels"] = waiting["comments"], waiting["labels"]
-    return check, triage.started_projects(issues, REPO, BOT, {})[50]
+    return check, triage_rules.started_projects(issues, REPO, BOT, {})[50]
 
 
 @pytest.mark.parametrize("labels", [(), ("text-wait",)])
@@ -347,7 +382,7 @@ def test_3388_a_project_checks_wait_holds_it_with_and_without_the_label(
     """S-160-23: the App's waits-on comment alone is the wait, from the text and from the facts"""
     check, started = started_check(said(wait, minute=1), labels=labels)
     states = {("o", "r", 5): state}
-    facts = triage.issue_facts(check, REPO, bot_login=BOT)
+    facts = item_facts.issue_facts(check, REPO, bot_login=BOT)
     children = {ref: ("CLOSED", CLOSED_AT) for ref in facts.children}
     seen = item_rules.holds_facts(facts, BOT, children)
     assert item_rules.project_check(check, started, states, REPO, BOT, T0) == found
@@ -361,8 +396,8 @@ def test_3388_an_upstream_reports_wait_on_another_repo_owns_it_with_and_without_
     wait = said(threads.waits_on("x/y#5", "it lands first", repo="o/r"), minute=1)
     for comments, unowned in (((wait,), False), ((), True)):
         report = node(3, *comments, labels=labels) | {"assignees": {"nodes": []}}
-        facts = triage.issue_facts(report, REPO, bot_login=BOT)
-        assert triage.unowned(report, REPO, None, BOT) is unowned
+        facts = item_facts.issue_facts(report, REPO, bot_login=BOT)
+        assert triage_text.unowned(report, REPO, None, BOT) is unowned
         assert item_rules.unowned_facts(facts, None, BOT) is unowned
 
 
@@ -371,7 +406,7 @@ def test_3387_a_part_no_reader_could_read_is_open() -> None:
     issues = project(parts=(8,), inner=(), foreign=False)
     known = {}
     for item in (issues[0], issues[1]):
-        facts = triage.issue_facts(item, REPO, bot_login=BOT)
+        facts = item_facts.issue_facts(item, REPO, bot_login=BOT)
         known[facts.ref] = facts
     for number in (9, 61):  # closed parts the reader holds; #8 it doesn't
         ref = model.ItemRef("o/r", number)
@@ -385,31 +420,14 @@ def test_3387_a_part_no_reader_could_read_is_open() -> None:
         )
     source = item_rules.KnownItems(known, T0)
     heads = {n: item_rules.project_facts(known[model.ItemRef("o/r", n)], {}, BOT, source) for n in (7, 50)}
-    started = triage.started_rule(heads, REPO)
+    started = item_rules.started_rule(heads, REPO)
     assert (started[50].done, started[50].progress) == (False, "(1 of 3 parts open)")
 
 
-def test_the_project_fixtures_reach_every_reading() -> None:
-    held = triage.held_projects(PROJECTS["a head labelled held"], REPO)
-    assert held == {n: "project #7 held" for n in (7, 50, 8, 60)}
-    assert triage.held_projects(PROJECTS["a head with no check issue"], REPO) == {
-        7: "project #7 held",
-        8: "project #7 held",
-    }
-    assert triage.held_projects(PROJECTS["a head read without sub-issues"], REPO) == {}
-    started = {name: started_shown(triage.started_projects(PROJECTS[name], REPO, BOT)) for name in PROJECTS}
-    assert started["a started project, its parts open"][50][2:] == (False, CLOSED_AT, "(3 of 5 parts open)")
-    # another repo's open sub-issue is a part still open
-    assert started["a started project, its parts closed"][7][2:] == (False, CLOSED_AT, "(1 of 3 parts open)")
-    assert started["a started project, no part, a part-of PR merged"][7][2:] == (
-        True,
-        CLOSED_AT,
-        "(0 of 1 parts open)",  # the check issue's closed #61
-    )
-    assert started["a started project, no part, a PR open"][7][2] is False
-    assert started["a started project, its merged PR reverted"][7][2] is False
+def test_the_project_fixtures_hold_every_named_reading_and_refused_parts() -> None:
+    assert HOLDS.keys() | STARTS.keys() | {REVERT} == PROJECTS.keys() - {"a head read without sub-issues"}
     for name in ("a head labelled held, a part refused", "a started project, a refused part"):
-        assert any(triage.readable_facts(i, REPO) is None for i in PROJECTS[name]), name
+        assert any(triage_facts.readable_facts(i, REPO) is None for i in PROJECTS[name]), name
 
 
 # Holds on other items: their states and close times, from the facts a states read gives
@@ -438,7 +456,7 @@ def answer(query: str) -> dict[str, Any]:
         found = ALIAS.match(alias[0])
         assert found is not None, alias[0]
         number, owner, name, item = found.groups()
-        held = STATE_NODES.get(triage.fold((owner, name, int(item))))
+        held = STATE_NODES.get(item_text.fold((owner, name, int(item))))
         if held is not None and "labels(" not in alias[0]:
             held = {k: v for k, v in held.items() if k != "labels"}
         data[f"r{number}"] = {"issueOrPullRequest": held}
@@ -454,17 +472,22 @@ REFS = {r for r in STATE_NODES} | {("O", "R", 5), ("o", "r", 7)}
 LABELLED = frozenset({("o", "r", 30), ("o", "r", 31), ("o", "r", 32), ("o", "r", 4)})
 
 
-def test_holds_states_and_close_times_read_from_the_facts_as_from_the_text() -> None:
+def test_holds_states_and_close_times_read_from_the_facts_as_from_the_answer() -> None:
     ordered = sorted(REFS)
-    data = answer(triage.states_query(ordered, LABELLED))
-    states, closes = triage.read_states(data, ordered)
-    text = (states, closes, triage.issue_refs(data, ordered), triage.planned_refs(data, ordered, LABELLED))
-    found = triage.upstream_facts(set(REFS), LABELLED, triage.StateReads(LABELLED, gh))
-    assert found == text
+    states, closes = triage.read_states(answer(triage.states_query(ordered, LABELLED)), ordered)
+    found = triage_context.upstream_facts(set(REFS), LABELLED, triage_facts.StateReads(LABELLED, gh))
+    issues = {ref for ref, node in STATE_NODES.items() if node is not None and node["__typename"] == "Issue"}
+    assert found[:2] == (states, closes)
+    assert {item_text.fold(ref) for ref in found[2]} == issues
     assert states[("o", "r", 6)] == "NOT_PLANNED" and states[("o", "r", 11)] == "CLOSED_UNMERGED"
     assert states[("o", "r", 12)] == states[("o", "r", 7)] == "UNKNOWN"
-    assert text[3] == {("o", "r", 30)}
-    assert triage.upstream_facts(set(), LABELLED, triage.StateReads(LABELLED, gh)) == ({}, {}, frozenset(), frozenset())
+    assert found[3] == {("o", "r", 30)}
+    assert triage_context.upstream_facts(set(), LABELLED, triage_facts.StateReads(LABELLED, gh)) == (
+        {},
+        {},
+        frozenset(),
+        frozenset(),
+    )
 
 
 # #2922's note: a parent's state, close time and milestone from the parent's own facts
@@ -472,9 +495,9 @@ def test_holds_states_and_close_times_read_from_the_facts_as_from_the_text() -> 
 def test_a_parent_reads_from_its_own_facts_as_from_the_read(tmp_path: Path, name: str) -> None:
     item = PERSON_NODES[name]
     for source in sources([item], tmp_path):
-        facts = triage.readable_facts(item, REPO)
+        facts = triage_facts.readable_facts(item, REPO)
         assert facts is not None
-        assert triage.parent_facts(facts, source, item) == item_rules.parent_read(item)
+        assert item_rules.parent_facts(facts, source, item) == item_rules.parent_read(item)
 
 
 def test_the_parent_fixtures_reach_an_open_and_a_closed_parent_with_a_milestone() -> None:
@@ -494,10 +517,10 @@ def test_a_refused_open_parent_reads_as_the_issues_read_gave_it() -> None:
         "repository": {"nameWithOwner": "o/r"},
         "milestone": {"title": "1.5.0"},
     }
-    facts = triage.readable_facts(child, REPO)
-    assert facts is not None and triage.readable_facts(parent, REPO) is None
-    source = triage.ReadItems([parent, child], {3: None, 7: facts}, REPO, T0)
-    assert triage.parent_facts(facts, source, child) == triage.Parent("OPEN", None, "1.5.0")
+    facts = triage_facts.readable_facts(child, REPO)
+    assert facts is not None and triage_facts.readable_facts(parent, REPO) is None
+    source = triage_facts.ReadItems([parent, child], {3: None, 7: facts}, REPO, T0)
+    assert item_rules.parent_facts(facts, source, child) == item_text.Parent("OPEN", None, "1.5.0")
 
 
 def test_a_closed_check_issue_keeps_its_title_when_it_is_also_a_blocker_and_a_parent(tmp_path: Path) -> None:
@@ -506,9 +529,10 @@ def test_a_closed_check_issue_keeps_its_title_when_it_is_also_a_blocker_and_a_pa
     blocked["parent"] = {**check, "milestone": None}
     head = node(7, labels=("project",), subs=(check, related(8)))
     issues = [blocked, head, node(8)]
-    assert triage.held_projects(issues, REPO) == {}  # a check issue among its sub-issues: not held
     for source in sources(issues, tmp_path):
-        assert triage.held_rule(triage.projects_of(issues, REPO, BOT, source)) == {}
+        assert (
+            item_rules.held_rule(triage_context.projects_of(issues, REPO, BOT, source)) == {}
+        )  # its check issue: not held
 
 
 def test_a_closed_parent_keeps_its_milestone_when_it_is_also_a_blocker(tmp_path: Path) -> None:
@@ -526,16 +550,16 @@ def test_a_closed_parent_keeps_its_milestone_when_it_is_also_a_blocker(tmp_path:
     text = item_rules.person_text(child, REPO, BOT)
     assert text.missed == "parent #5 is in milestone 2.0, this is in no milestone"
     for source in sources(issues, tmp_path):
-        facts = triage.readable_facts(child, REPO)
+        facts = triage_facts.readable_facts(child, REPO)
         assert facts is not None
-        assert triage.parent_facts(facts, source, child) == item_rules.parent_read(child)
-        assert triage.person_facts(facts, BOT, triage.parent_facts(facts, source, child)) == text
+        assert item_rules.parent_facts(facts, source, child) == item_rules.parent_read(child)
+        assert item_text.person_facts(facts, BOT, item_rules.parent_facts(facts, source, child)) == text
 
 
 def test_the_read_answers_unread_for_a_refused_issue_and_one_outside_it() -> None:
     refused = node(5, refused=True)
-    source = triage.ReadItems([refused], {5: None}, REPO, T0)
-    found = source.read([model.ItemRef("o/r", 5), model.ItemRef("o/r", 6)], max_age=triage.CONTEXT_AGE)
+    source = triage_facts.ReadItems([refused], {5: None}, REPO, T0)
+    found = source.read([model.ItemRef("o/r", 5), model.ItemRef("o/r", 6)], max_age=item_rules.CONTEXT_AGE)
     assert found == {
         model.ItemRef("o/r", 5): model.Unread(model.ItemRef("o/r", 5), "its facts are refused, it reads its text"),
         model.ItemRef("o/r", 6): model.Unread(model.ItemRef("o/r", 6), "not in the read"),

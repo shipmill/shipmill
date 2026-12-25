@@ -14,7 +14,6 @@ import pytest
 from shipmill.commands import script_fleet_queue, state_triage
 from shipmill.domain.items.item_rules import STATE_ROWS
 from shipmill.scripts import gh_call
-from shipmill.state import triage
 
 from . import verdicts
 from .conftest import at_origin_head, inited_checkout
@@ -108,14 +107,6 @@ def test_s169_19_the_old_readers_get_a_line_per_row_without_the_fields_that_dont
         "start": {"unheld": "NEEDS_PR", "holds": []},
     }
     assert room == {"wip": 1, "in_progress": 0, "room": 1, "ready": [7]}
-
-
-@pytest.mark.parametrize("code", [0, 1, 2])
-@pytest.mark.parametrize("out", ["", "not json", "[]", '{"ok": false, "refusals": []}'])
-def test_s169_19_a_run_with_no_answer_is_no_empty_read_for_an_old_reader(code: int, out: str) -> None:
-    """Exit 0 or 1 with no result would read as a repo with nothing open (Q-1)"""
-    proc = triage.answered(subprocess.CompletedProcess(["x"], code, out, ""))
-    assert (proc.returncode, proc.stdout) == (2, "") and proc.stderr.strip()
 
 
 def test_s169_19_a_commit_that_names_the_issue_only_mid_line_still_reads_suspect_close(tmp_path: Path) -> None:
@@ -215,7 +206,6 @@ def test_s169_19_no_other_module_runs_the_command() -> None:
     found = {str(p.relative_to(package)) for p in package.rglob("*.py") if runs.search(p.read_text(encoding="utf-8"))}
     assert found - {"commands/__init__.py"} == {
         "forge/fleet_reads.py",
-        "state/triage.py",
     }  # status reads it in its process since spec 169 slice 20
 
 
@@ -299,9 +289,3 @@ def test_s169_19_status_has_the_triage_read_the_config_of_the_repo_it_was_given(
     ran_ = shipmill(status_host(tmp_path, reads), "--repo", str(root), "status", "--json")
     assert ran_.code in (0, 1)
     assert [top for top, _ in reads.roots] == [root] and folder != root
-
-
-@pytest.mark.parametrize("refusals", ['["no"]', '"no"', '[{"code": "X"}]'])
-def test_s169_19_refusals_of_another_shape_are_still_a_refusal(refusals: str) -> None:
-    ended = subprocess.CompletedProcess(["x"], 2, f'{{"ok": false, "refusals": {refusals}}}', "")
-    assert triage.answered(ended).returncode == 2

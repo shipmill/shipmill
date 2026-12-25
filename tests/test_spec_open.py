@@ -17,6 +17,7 @@ from shipmill import command_marks, item_marks
 from shipmill.agent_marker import PAIR, marked
 from shipmill.app_gh import origin_args
 from shipmill.cli import main
+from shipmill.domain.items import triage_text
 from shipmill.domain.items.origin import SessionId
 from shipmill.errors import ReleaseError
 from shipmill.gitrepo import Git
@@ -24,7 +25,7 @@ from shipmill.model import ItemRef, Kind
 from shipmill.spec_open import GitCheckout, Record, Request, SessionFlag, lowered, open_spec
 from shipmill.state import triage as triage_state
 
-from . import items
+from . import items, triage_rules
 from .conftest import guarded_home
 from .test_app import REPO as APP_REPO
 from .test_app import FakeSigner, key_file
@@ -740,9 +741,7 @@ def ts() -> ModuleType:
     return triage_state
 
 
-def test_s053_8_the_feature_issue_reads_blocked_until_the_spec_pull_request_merges(
-    tmp_path: Path, ts: ModuleType
-) -> None:
+def test_s053_8_the_feature_issue_reads_blocked_until_the_spec_pull_request_merges(tmp_path: Path) -> None:
     hub = FakeHub()
     open_spec(only_file(tmp_path), REPO, request(), FakeCheckout(), hub, available, NO_LEAKS)
     posted, hold = marked(hub.writes[1][2]), marked(hub.writes[2][2])  # as shipmill gh posts them
@@ -757,7 +756,9 @@ def test_s053_8_the_feature_issue_reads_blocked_until_the_spec_pull_request_merg
         "timelineItems": {"nodes": []},
     }
     ref = ("o", "r", PULL)
-    assert ts.upstream_refs(item, ("o", "r"), None) == [ref]  # the spec pull request alone, never #7 itself
+    assert triage_text.upstream_refs(item, ("o", "r"), None) == [ref]  # the spec pull request alone, never #7 itself
     for state, expected in (("OPEN", "BLOCKED"), ("MERGED", "UNBLOCKED")):
-        verdict = ts.classify_open(item, "Triage:", "postponed", {ref: state}, None, ("o", "r"), "shipmill-app[bot]")
+        verdict = triage_rules.classify_open(
+            item, "Triage:", "postponed", {ref: state}, None, ("o", "r"), "shipmill-app[bot]"
+        )
         assert verdict == (expected, f"o/r#{PULL}:{state.lower()}")

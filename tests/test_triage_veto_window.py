@@ -8,9 +8,11 @@ from typing import Any
 import pytest
 
 from shipmill import question_family
+from shipmill.domain.items import item_rules
+from shipmill.forge import item_facts, repo_reads
 from shipmill.state import triage as triage_state
 
-from . import items, questions, threads, verdicts
+from . import items, questions, threads, triage_rules, verdicts
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
 SPEC = "docs/specs/067-accepted-spec-notify.md"
@@ -78,9 +80,9 @@ def build_issue(number: int = 7, body: str = BUILD, triaged: bool = True) -> dic
 class FakeGitHub:
     """Serves the decided pull requests' pages, keyed by (query name, number, cursor)"""
 
-    def __init__(self, ts: ModuleType, pages: dict[tuple[str, int | None, str | None], dict[str, Any]]) -> None:
+    def __init__(self, pages: dict[tuple[str, int | None, str | None], dict[str, Any]]) -> None:
         names = ("DECIDED_PRS_PAGE", "PR_FILES_PAGE", "PR_COMMENTS_PAGE")
-        self.names = {getattr(ts, n): n for n in names}
+        self.names = {getattr(repo_reads, n): n for n in names}
         self.pages = pages
         self.calls: list[tuple[str, int | None, str | None]] = []
 
@@ -97,13 +99,27 @@ def decided(*pulls: dict[str, Any], cursor: str | None = None) -> dict[str, Any]
     return {"decided": {"pageInfo": {"hasNextPage": cursor is not None, "endCursor": cursor}, "nodes": list(pulls)}}
 
 
+def notes(
+    repo: str,
+    issues: list[dict[str, Any]],
+    bot_login: str,
+    now: dt.datetime,
+    run: Any,
+    maintainers: frozenset[str] = frozenset(),
+) -> dict[int, str]:
+    """Each open build issue's BLOCKED note while a veto window holds it"""
+    return item_rules.window_notes(triage_rules.veto_holds(repo, issues, bot_login, now, run, maintainers))
+
+
 def windows(ts: ModuleType, now: str, *pulls: dict[str, Any], issues: list[dict[str, Any]] | None = None) -> Any:
-    gh = FakeGitHub(ts, {("DECIDED_PRS_PAGE", None, None): decided(*pulls)})
-    return ts.veto_windows("o/r", issues or [build_issue()], APP, at(now), gh)
+    gh = FakeGitHub({("DECIDED_PRS_PAGE", None, None): decided(*pulls)})
+    return notes("o/r", issues or [build_issue()], APP, at(now), gh)
 
 
-def classify(ts: ModuleType, item: dict[str, Any], window: str | None) -> tuple[str, str]:
-    found: tuple[str, str] = ts.classify_open(item, "Triage:", "postponed", {}, None, ("o", "r"), APP, window=window)
+def classify(item: dict[str, Any], window: str | None) -> tuple[str, str]:
+    found: tuple[str, str] = triage_rules.classify_open(
+        item, "Triage:", "postponed", {}, None, ("o", "r"), APP, window=window
+    )
     return found
 
 
@@ -111,10 +127,10 @@ def test_s067_9_a_build_issue_waits_out_the_window_then_reads_as_without_it(ts: 
     item = build_issue()
     held = windows(ts, "2026-11-16T11:59:00Z", pull())
     assert held == {7: "veto window of #50 until 2026-11-16T12:00:00Z"}
-    assert classify(ts, item, held.get(7)) == ("BLOCKED", "veto window of #50 until 2026-11-16T12:00:00Z")
+    assert classify(item, held.get(7)) == ("BLOCKED", "veto window of #50 until 2026-11-16T12:00:00Z")
     passed = windows(ts, "2026-11-16T12:00:00Z", pull())
     assert passed == {}
-    assert classify(ts, item, passed.get(7)) == classify(ts, item, None) == ("NEEDS_PR", "")
+    assert classify(item, passed.get(7)) == classify(item, None) == ("NEEDS_PR", "")
 
 
 def test_s067_9_the_window_runs_from_the_merge_never_ending_before_until(ts: ModuleType) -> None:
@@ -128,17 +144,17 @@ def test_s067_9_the_window_runs_from_the_merge_never_ending_before_until(ts: Mod
 def test_s067_9_an_untriaged_build_issue_waits_too(ts: ModuleType) -> None:
     item = build_issue(triaged=False)
     held = windows(ts, "2026-11-15T13:00:00Z", pull(), issues=[item])
-    assert classify(ts, item, held.get(7))[0] == "BLOCKED"
-    assert classify(ts, item, None)[0] == "NEW"
+    assert classify(item, held.get(7))[0] == "BLOCKED"
+    assert classify(item, None)[0] == "NEW"
 
 
-def test_s067_9_the_note_keeps_the_other_holds(ts: ModuleType) -> None:
+def test_s067_9_the_note_keeps_the_other_holds() -> None:
     item = build_issue()
     # spec 160: shipmill's own build issue waits by the blocked-by relation, never a Depends on line
     item["blockedBy"] = {
         "nodes": [{"number": 3, "state": "OPEN", "stateReason": None, "repository": {"nameWithOwner": "o/r"}}]
     }
-    state, said = ts.classify_open(
+    state, said = triage_rules.classify_open(
         item,
         "Triage:",
         "postponed",
@@ -182,8 +198,8 @@ def test_s067_9_only_the_build_issues_of_that_spec_wait(ts: ModuleType) -> None:
 
 
 def test_s067_9_no_build_issue_reads_no_pull_requests(ts: ModuleType) -> None:
-    gh = FakeGitHub(ts, {})
-    assert ts.veto_windows("o/r", [build_issue(body=f"Follows {SPEC}\n")], APP, at(MERGED), gh) == {}
+    gh = FakeGitHub({})
+    assert notes("o/r", [build_issue(body=f"Follows {SPEC}\n")], APP, at(MERGED), gh) == {}
     assert gh.calls == []
 
 
@@ -218,8 +234,8 @@ def test_s067_9_an_unanswered_veto_holds_past_the_window(ts: ModuleType) -> None
 def test_1482_a_maintainers_relayed_veto_holds_past_the_window(ts: ModuleType) -> None:
     veto = question_family.relay_pair("o/r", by="amy", own=True, veto=True)
     relayed = app(f"{veto}\n\nRelayed by Claude Code.\nInstead: keep it in scope", "2026-11-15T15:00:00Z")
-    gh = FakeGitHub(ts, {("DECIDED_PRS_PAGE", None, None): decided(pull(comments=[app(DECIDED), relayed]))})
-    held = ts.veto_windows("o/r", [build_issue()], APP, at("2026-11-20T00:00:00Z"), gh, maintainers=frozenset({"amy"}))
+    gh = FakeGitHub({("DECIDED_PRS_PAGE", None, None): decided(pull(comments=[app(DECIDED), relayed]))})
+    held = notes("o/r", [build_issue()], APP, at("2026-11-20T00:00:00Z"), gh, maintainers=frozenset({"amy"}))
     assert held == {7: "#50 vetoed by @amy"}
     # without the maintainer given (no --role flags), the relay is no veto
     assert windows(ts, "2026-11-20T00:00:00Z", pull(comments=[app(DECIDED), relayed])) == {}
@@ -261,10 +277,9 @@ def test_s067_9_an_until_out_of_the_window_exits_2(
     ts: ModuleType, until: dt.datetime, capsys: pytest.CaptureFixture[str]
 ) -> None:
     body = questions.decided("accepted-spec", until, "approve", to="amy")
-    with pytest.raises(SystemExit) as exc:
+    with pytest.raises(item_rules.RulesFailed) as exc:
         windows(ts, "2026-11-15T13:00:00Z", pull(comments=[app(body)]))
-    assert exc.value.code == 2
-    assert "not within 168 hours" in capsys.readouterr().err
+    assert "not within 168 hours" in str(exc.value)
 
 
 @pytest.mark.parametrize("until", ["2026-11-16T09:00:00+02:00", "tomorrow", "2026-11-16T09:00Z"])
@@ -279,12 +294,11 @@ def test_s067_9_an_until_the_grammar_refuses_is_no_decided_comment(ts: ModuleTyp
 def test_s067_9_paging_reads_every_comment_and_file_and_stops_past_14_days(ts: ModuleType) -> None:
     # an outsider's chatter, owed no reading (spec 160 section 1): a trusted person's, paged
     # without the readings comment, would hold the window as unread
-    chatter = [note(f"+1 ({i})", "2026-11-15T10:00:00Z", "mallory", "NONE") for i in range(ts.COMMENTS_CAP)]
+    chatter = [note(f"+1 ({i})", "2026-11-15T10:00:00Z", "mallory", "NONE") for i in range(item_facts.COMMENTS_CAP)]
     busy = pull(51, comments=chatter, files=("src/a.py",), more_files="f1")
     stale = pull(40, updated="2026-10-01T00:00:00Z")  # past the 14 days: never paged into
     page = {"pageInfo": {"hasPreviousPage": True, "startCursor": "c1"}, "nodes": chatter[-2:]}
     gh = FakeGitHub(
-        ts,
         {
             ("DECIDED_PRS_PAGE", None, None): decided(busy, cursor="p1"),
             ("DECIDED_PRS_PAGE", None, "p1"): decided(stale, cursor="p2"),
@@ -297,7 +311,7 @@ def test_s067_9_paging_reads_every_comment_and_file_and_stops_past_14_days(ts: M
             },
         },
     )
-    held = ts.veto_windows("o/r", [build_issue()], APP, at("2026-11-15T13:00:00Z"), gh)
+    held = notes("o/r", [build_issue()], APP, at("2026-11-15T13:00:00Z"), gh)
     assert held == {7: "veto window of #51 until 2026-11-16T12:00:00Z"}
     assert gh.calls == [
         ("DECIDED_PRS_PAGE", None, None),
@@ -309,12 +323,12 @@ def test_s067_9_paging_reads_every_comment_and_file_and_stops_past_14_days(ts: M
 
 
 def test_s067_9_a_pull_request_without_the_decided_comment_pages_no_files(ts: ModuleType) -> None:
-    gh = FakeGitHub(ts, {("DECIDED_PRS_PAGE", None, None): decided(pull(comments=[], more_files="f1"))})
-    assert ts.veto_windows("o/r", [build_issue()], APP, at(MERGED), gh) == {}
+    gh = FakeGitHub({("DECIDED_PRS_PAGE", None, None): decided(pull(comments=[], more_files="f1"))})
+    assert notes("o/r", [build_issue()], APP, at(MERGED), gh) == {}
     assert gh.calls == [("DECIDED_PRS_PAGE", None, None)]
 
 
-def test_s067_9_the_query_reads_merged_pull_requests_labelled_decided(ts: ModuleType) -> None:
-    query = ts.DECIDED_PRS_PAGE
+def test_s067_9_the_query_reads_merged_pull_requests_labelled_decided() -> None:
+    query = repo_reads.DECIDED_PRS_PAGE
     assert 'pullRequests(states: MERGED, labels: ["decided"]' in query
     assert "orderBy: {field: UPDATED_AT, direction: DESC}" in query

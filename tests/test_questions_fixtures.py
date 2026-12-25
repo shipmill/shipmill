@@ -4,7 +4,7 @@ from its writer, so a reader that counts the real comment counts the fixture"""
 import datetime as dt
 
 from shipmill import question_family
-from shipmill.state import triage
+from shipmill.domain.items import triage_text
 
 from . import questions
 
@@ -17,7 +17,7 @@ def test_the_relay_fixture_is_counted_as_the_option_or_own_answer_it_relays() ->
 
 
 def test_the_note_fixture_is_read_as_its_choice() -> None:
-    assert triage.decision_note(questions.note(until="2026-12-01")) == {
+    assert triage_text.decision_note(questions.note(until="2026-12-01")) == {
         "by": "romamo",
         "choice": "ship it",
         "until": "2026-12-01",

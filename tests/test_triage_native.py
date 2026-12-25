@@ -12,10 +12,12 @@ from typing import Any
 
 import pytest
 
+from shipmill.forge import triage_answers, triage_queries
 from shipmill.state import triage as triage_state
 
-from . import threads, verdicts
+from . import threads, triage_rules, verdicts
 from .test_triage_state import BOT, MAINTAINER, FakeGitHub, comment, depends_read, first_page, forward, open_issue
+from .triage_out import as_lines
 
 pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
 
@@ -50,14 +52,14 @@ def held(
 
 
 def classify(
-    ts: ModuleType, item: dict[str, Any], states: dict[tuple[str, str, int], str] | None = None, bot: str | None = None
+    item: dict[str, Any], states: dict[tuple[str, str, int], str] | None = None, bot: str | None = None
 ) -> Any:
-    return ts.classify_open(item, "Triage:", "postponed", states or {}, None, REPO, bot)
+    return triage_rules.classify_open(item, "Triage:", "postponed", states or {}, None, REPO, bot)
 
 
-def test_s017_1_a_native_blocked_by_issue_holds_until_it_closes(ts: ModuleType) -> None:
-    assert classify(ts, held([node("o/r#3")])) == ("BLOCKED", "o/r#3:open(native)")
-    assert classify(ts, held([node("o/r#3", "CLOSED", "COMPLETED")])) == ("UNBLOCKED", "o/r#3:closed(native)")
+def test_s017_1_a_native_blocked_by_issue_holds_until_it_closes() -> None:
+    assert classify(held([node("o/r#3")])) == ("BLOCKED", "o/r#3:open(native)")
+    assert classify(held([node("o/r#3", "CLOSED", "COMPLETED")])) == ("UNBLOCKED", "o/r#3:closed(native)")
 
 
 def test_s017_1_blocked_by_past_50_is_paged(ts: ModuleType) -> None:
@@ -71,20 +73,20 @@ def test_s017_1_blocked_by_past_50_is_paged(ts: ModuleType) -> None:
             ("BLOCKED_BY_PAGE", 7, "b1"): {"issue": {"blockedBy": forward([node("other/lib#5")])}},
         },
     )
-    gh.names[ts.NATIVE_PAGES["blockedBy"]] = "BLOCKED_BY_PAGE"
-    fetched = ts.fetch("o/r", 20, run=gh)["open"]["nodes"][0]
+    gh.names[triage_queries.NATIVE_PAGES["blockedBy"]] = "BLOCKED_BY_PAGE"
+    fetched = triage_rules.fetch("o/r", 20, run=gh)["open"]["nodes"][0]
     assert len(fetched["blockedBy"]["nodes"]) == 51
-    state, note = classify(ts, fetched)
+    state, note = classify(fetched)
     assert state == "BLOCKED"
     assert note.endswith("other/lib#5:open(native)")
 
 
-def test_s017_2_a_parent_holds_until_its_last_child_closes(ts: ModuleType) -> None:
+def test_s017_2_a_parent_holds_until_its_last_child_closes() -> None:
     # Children across repos, one closed: the note starts with the parent's progress
     item = held(children=[node("o/r#4", "CLOSED", "COMPLETED"), node("other/lib#5")])
-    assert classify(ts, item) == ("BLOCKED", "children 1/2 closed o/r#4:closed(child) other/lib#5:open(child)")
+    assert classify(item) == ("BLOCKED", "children 1/2 closed o/r#4:closed(child) other/lib#5:open(child)")
     done = held(children=[node("o/r#4", "CLOSED", "COMPLETED"), node("other/lib#5", "CLOSED", "NOT_PLANNED")])
-    assert classify(ts, done) == (
+    assert classify(done) == (
         "UNBLOCKED",
         "children 2/2 closed o/r#4:closed(child) other/lib#5:not_planned(child)",
     )
@@ -101,55 +103,55 @@ def test_s017_2_sub_issues_past_50_are_paged(ts: ModuleType) -> None:
             ("SUB_ISSUES_PAGE", 7, "s1"): {"issue": {"subIssues": forward([node("o/r#200")])}},
         },
     )
-    gh.names[ts.NATIVE_PAGES["subIssues"]] = "SUB_ISSUES_PAGE"
-    fetched = ts.fetch("o/r", 20, run=gh)["open"]["nodes"][0]
-    state, note = classify(ts, fetched)
+    gh.names[triage_queries.NATIVE_PAGES["subIssues"]] = "SUB_ISSUES_PAGE"
+    fetched = triage_rules.fetch("o/r", 20, run=gh)["open"]["nodes"][0]
+    state, note = classify(fetched)
     assert (state, note.split(" ", 3)[:3]) == ("BLOCKED", ["children", "50/51", "closed"])
 
 
-def test_s017_3_text_and_native_are_one_set(ts: ModuleType) -> None:
+def test_s017_3_text_and_native_are_one_set() -> None:
     # Named by a body's depends reading and natively: listed once, as read, and its state from the forge
     both = depends_read(held([node("o/r#3")], body="Depends on #3\n"), "#3")
-    assert classify(ts, both, {("o", "r", 3): "OPEN"}, BOT) == ("BLOCKED", "o/r#3:open")
+    assert classify(both, {("o", "r", 3): "OPEN"}, BOT) == ("BLOCKED", "o/r#3:open")
     # Owner and repo names ignore case: the reading spells the repo as it is, the issue counts once
     spelled = depends_read(held([node("o/r#3", "CLOSED")], body="Depends on O/R#3\n"), "O/R#3")
-    assert classify(ts, spelled, {("O", "R", 3): "OPEN"}, BOT) == ("UNBLOCKED", "o/r#3:closed")
+    assert classify(spelled, {("O", "R", 3): "OPEN"}, BOT) == ("UNBLOCKED", "o/r#3:closed")
     # A waits-on pair naming a native relation is one hold too
     comments = held([node("other/lib#5")])
     comments["comments"]["nodes"].append(
         {**comment(threads.waits_on("other/lib#5", "it lands first", repo="o/r")), **MAINTAINER}
     )
-    assert classify(ts, comments, {("other", "lib", 5): "OPEN"}) == ("BLOCKED", "other/lib#5:open")
+    assert classify(comments, {("other", "lib", 5): "OPEN"}) == ("BLOCKED", "other/lib#5:open")
 
 
-def test_s017_3_the_note_marks_native_child_and_not_planned(ts: ModuleType) -> None:
+def test_s017_3_the_note_marks_native_child_and_not_planned() -> None:
     item = held(
         [node("o/r#3", "CLOSED", "NOT_PLANNED"), node("o/r#9")],
         [node("o/r#4")],
         body="Depends on #4\nDepends on #2\n",
     )
     item = depends_read(item, "#4", "#2")
-    state, note = classify(ts, item, {("o", "r", 2): "CLOSED"}, BOT)
+    state, note = classify(item, {("o", "r", 2): "CLOSED"}, BOT)
     assert state == "BLOCKED"
     assert note == "children 0/1 closed o/r#2:closed o/r#3:not_planned(native) o/r#4:open(child) o/r#9:open(native)"
     # A sub-issue that is also blocking reads as a child, once
     twice = held([node("o/r#4")], [node("o/r#4")])
-    assert classify(ts, twice) == ("BLOCKED", "children 0/1 closed o/r#4:open(child)")
+    assert classify(twice) == ("BLOCKED", "children 0/1 closed o/r#4:open(child)")
 
 
-def test_s017_4_an_untriaged_issue_reads_new_whatever_holds_it_natively(ts: ModuleType) -> None:
+def test_s017_4_an_untriaged_issue_reads_new_whatever_holds_it_natively() -> None:
     for state in ("OPEN", "CLOSED"):
         item = held([node("o/r#3", state)], [node("other/lib#5", state)], triaged=False)
-        assert classify(ts, item)[0] == "NEW", state
+        assert classify(item)[0] == "NEW", state
 
 
-def test_native_holds_leave_in_progress_and_postponed_alone(ts: ModuleType) -> None:
+def test_native_holds_leave_in_progress_and_postponed_alone() -> None:
     item = held([node("o/r#3")])
     item["timelineItems"] = {"nodes": [{"willCloseTarget": True, "source": {"number": 8, "state": "OPEN"}}]}
-    assert classify(ts, item)[0] == "IN_PROGRESS"
+    assert classify(item)[0] == "IN_PROGRESS"
     # With no native field at all (the forge refused them), nothing changes
     plain = open_issue(7, [TRIAGED])
-    assert classify(ts, plain) == ("NEEDS_PR", "")
+    assert classify(plain) == ("NEEDS_PR", "")
 
 
 @pytest.mark.parametrize(
@@ -167,30 +169,28 @@ def test_native_holds_leave_in_progress_and_postponed_alone(ts: ModuleType) -> N
         ({"type": "NOT_FOUND", "message": "Could not resolve to a Repository"}, False),
     ],
 )
-def test_s017_5_only_an_error_naming_the_fields_counts(ts: ModuleType, error: dict[str, Any], native: bool) -> None:
-    assert (ts.native_refused({"errors": [error]}) is not None) is native
+def test_s017_5_only_an_error_naming_the_fields_counts(error: dict[str, Any], native: bool) -> None:
+    assert (triage_answers.native_refused({"errors": [error]}) is not None) is native
     # every error must name one: another error alongside is real
     other = {"type": "NOT_FOUND", "message": "Could not resolve to a Repository"}
-    assert ts.native_refused({"errors": [error, other]}) is None
+    assert triage_answers.native_refused({"errors": [error, other]}) is None
 
 
-def test_s017_5_a_refusal_falls_back_to_text_holds_through_fetch(
-    ts: ModuleType, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s017_5_a_refusal_falls_back_to_text_holds_through_fetch(capsys: pytest.CaptureFixture[str]) -> None:
     refusal = {"errors": [{"message": "Field 'blockedBy' doesn't exist on type 'Issue'\nmore"}]}
     calls: list[str] = []
 
     def run(query: str, variables: dict[str, str | int]) -> dict[str, Any]:
         calls.append(query)
-        if query == ts.QUERY:
+        if query == triage_queries.QUERY:
             return refusal
-        assert query == ts.TEXT_QUERY
+        assert query == triage_queries.TEXT_QUERY
         return {"data": {"repository": first_page([open_issue(7, [TRIAGED])])}}
 
-    data = ts.fetch("o/r", 20, run=run)
-    assert calls == [ts.QUERY, ts.TEXT_QUERY]
-    assert "blockedBy" not in ts.TEXT_QUERY and "subIssues" not in ts.TEXT_QUERY
-    assert classify(ts, data["open"]["nodes"][0])[0] == "NEEDS_PR"
+    data = triage_rules.fetch("o/r", 20, run=run)
+    assert calls == [triage_queries.QUERY, triage_queries.TEXT_QUERY]
+    assert "blockedBy" not in triage_queries.TEXT_QUERY and "subIssues" not in triage_queries.TEXT_QUERY
+    assert classify(data["open"]["nodes"][0])[0] == "NEEDS_PR"
     assert capsys.readouterr().err.splitlines() == [
         "note: native relations unavailable: Field 'blockedBy' doesn't exist on type 'Issue'"
     ]
@@ -237,9 +237,7 @@ def run_script(tmp_path: Path, errors: list[dict[str, Any]]) -> subprocess.Compl
     }
     cmd = [sys.executable, str(SCRIPT), "o/r", "--json"]
     # a checkout without docs/product.md: spec 111's reads stay off
-    return triage_state.answered(
-        subprocess.run(cmd, capture_output=True, text=True, check=False, env=env, cwd=tmp_path)
-    )
+    return as_lines(subprocess.run(cmd, capture_output=True, text=True, check=False, env=env, cwd=tmp_path))
 
 
 def test_s017_5_the_script_classifies_on_text_holds_and_notes_it_once(tmp_path: Path) -> None:

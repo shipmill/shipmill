@@ -113,23 +113,6 @@ class HandOffMark:
             raise ShipmillError(f"whether a hand-off carries a check is true or false, got {self.check!r}")
 
 
-def handoff_pair(mark: HandOffMark, repo: str) -> str:
-    """The pair a hand-off opens with, against the item's repo"""
-    keys: dict[str, object] = {}
-    if mark.check:
-        keys["check"] = True
-    if mark.step is not None:
-        keys["step"] = mark.step
-    if mark.waits:
-        keys["waits"] = mark.waits
-    return pair(HANDOFF, repo, **keys)
-
-
-def handoff(body: str, repo: str) -> HandOffMark | None:
-    """The hand-off a comment is, its refs read against the item's repo; None for no hand-off"""
-    return handoff_of(opening(body, repo))
-
-
 def handoff_of(found: Marker | None) -> HandOffMark | None:
     """The hand-off a comment's opening marker says; None for no hand-off"""
     if found is None or found.kind != HANDOFF:
@@ -175,17 +158,6 @@ class CheckMark:
             raise ShipmillError(f"only a check-waiting names a GitHub login, got {self.who!r}")
 
 
-def check_pair(mark: CheckMark) -> str:
-    """The pair a check comment opens with: its state, a check-after's time, a check-waiting's
-    login when it names one"""
-    keys: dict[str, object] = {"state": mark.kind.value}
-    if mark.after is not None:
-        keys["after"] = mark.after
-    if mark.who is not None:
-        keys["who"] = mark.who
-    return pair(CHECK, **keys)
-
-
 def check(body: str) -> CheckMark | None:
     """The check a comment's pair says: its state, a check-after's time and a check-waiting's
     login (None when it names none: its author waits, #740); None for no check pair. The
@@ -209,11 +181,6 @@ def check_of(found: Marker | None) -> CheckMark | None:
 
 
 # -- veto-handled ----------------------------------------------------------------------------------
-
-
-def veto_handled_pair(zone: str) -> str:
-    """The pair a veto's take-up opens with, naming the zone of the decision it reverses (D6)"""
-    return pair(VETO_HANDLED, zone=zone)
 
 
 def veto_handled(body: str) -> str | None:

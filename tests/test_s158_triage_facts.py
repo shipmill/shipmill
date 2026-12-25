@@ -13,20 +13,21 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_cache, item_rules, model, question_family
+from shipmill import item_cache, item_facts, item_rules, model, question_family
 from shipmill.agent_marker import carries, marked
 from shipmill.decision_label import WITHDRAWN
-from shipmill.domain.items import readings
+from shipmill.domain.items import item_text, readings, triage_text
 from shipmill.errors import ReleaseError
+from shipmill.forge import triage_facts
 from shipmill.item_cache import Cache
 from shipmill.ops.relay import relay_body
-from shipmill.state import triage
 
 from . import configs, questions, threads
 from .conftest import inited_checkout
 from .in_process import keep_facts
 from .test_triage_state import comment, first_page, forward, open_issue
 from .test_triage_upstream import FAKE_GH, FAKE_UVX, TRIAGE
+from .triage_out import as_lines
 
 REPO = ("o", "r")
 BOT = "shipmill-app[bot]"
@@ -242,18 +243,18 @@ def round_trip(folder: Path, facts: model.ItemFacts) -> model.ItemFacts:
 def gate(
     facts: model.ItemFacts, bot: str | None, only: bool, maintainers: Container[str] = MAINTAINERS
 ) -> tuple[str, str] | None:
-    return triage.gate_rule(facts, bot, only, None, maintainers)
+    return item_rules.gate_rule(facts, bot, only, None, maintainers)
 
 
 @pytest.mark.parametrize("name", sorted(NODES))
 def test_the_gate_reads_the_facts_as_the_text_reads_the_node(tmp_path: Path, name: str) -> None:
     node = NODES[name]
-    facts = triage.issue_facts(node, REPO)
+    facts = item_facts.issue_facts(node, REPO)
     kept = round_trip(tmp_path / "shipmill", facts)
     assert kept == facts
     for bot, only in FLAGS:
         for maintainers in (MAINTAINERS, frozenset()):
-            said = triage.gated(node, bot, only, None, maintainers)
+            said = triage_text.gated(node, bot, only, None, maintainers)
             assert gate(facts, bot, only, maintainers) == said, (bot, only, maintainers)
             assert gate(kept, bot, only, maintainers) == said, (bot, only, maintainers)
 
@@ -268,13 +269,13 @@ def test_the_gate_reads_the_facts_as_the_text_reads_the_node(tmp_path: Path, nam
     ],
 )
 def test_3386_a_withdrawn_question_is_gone_for_the_gate(name: str, found: tuple[str, str]) -> None:
-    assert gate(triage.issue_facts(NODES[name], REPO), BOT, False) == found
-    assert triage.gated(NODES[name], BOT, False, None, MAINTAINERS) == found
+    assert gate(item_facts.issue_facts(NODES[name], REPO), BOT, False) == found
+    assert triage_text.gated(NODES[name], BOT, False, None, MAINTAINERS) == found
 
 
 def test_the_fixtures_reach_every_state_of_the_gate() -> None:
     found = {
-        (triage.gated(node, bot, only, None, MAINTAINERS) or ("none", ""))[0]
+        (triage_text.gated(node, bot, only, None, MAINTAINERS) or ("none", ""))[0]
         for node in NODES.values()
         for bot, only in FLAGS
     }
@@ -284,32 +285,32 @@ def test_the_fixtures_reach_every_state_of_the_gate() -> None:
 def test_the_gate_reads_what_only_the_text_said_before() -> None:
     """The facts carry each marker the gate reads: a veto, a veto handled, a relay's login and
     veto, the agent marker on a line of its own, a Bot author, and an upgrade's id"""
-    facts = triage.issue_facts(NODES["a relayed veto"], REPO)
+    facts = item_facts.issue_facts(NODES["a relayed veto"], REPO)
     relay = facts.comments[1]
     said = relay_of(relay)
     assert said is not None and (said.by, said.veto, said.refused) == ("amy", True, None)
     assert relay.agent and relay.author == model.Author(BOT, model.Association.NONE, True)
-    refused = relay_of(triage.issue_facts(NODES["a relay refused"], REPO).comments[1])
+    refused = relay_of(item_facts.issue_facts(NODES["a relay refused"], REPO).comments[1])
     assert refused is not None and refused.by == "amy" and refused.refused is not None
-    assert relay_of(triage.issue_facts(NODES["a legacy relay"], REPO).comments[1]) is None
-    vetoes = triage.issue_facts(NODES["a veto after its handling"], REPO).comments[:-1]  # less body_read
+    assert relay_of(item_facts.issue_facts(NODES["a legacy relay"], REPO).comments[1]) is None
+    vetoes = item_facts.issue_facts(NODES["a veto after its handling"], REPO).comments[:-1]  # less body_read
     # a typed veto is no marker of its comment: its reading, veto=yes, carries it (spec 160 section 3)
-    assert [triage.opening_kind(r) for r in vetoes] == ["decided", None, "veto-handled", None]
-    inline = triage.issue_facts(NODES["answered with the marker quoted inline"], REPO).comments[1]
+    assert [item_text.opening_kind(r) for r in vetoes] == ["decided", None, "veto-handled", None]
+    inline = item_facts.issue_facts(NODES["answered with the marker quoted inline"], REPO).comments[1]
     assert not inline.agent  # a quote of the marker mid-line is no agent's comment (by_agent)
-    upgrade = triage.issue_facts(NODES["the workflow's upgrade"], REPO)
+    upgrade = item_facts.issue_facts(NODES["the workflow's upgrade"], REPO)
     assert upgrade.body is not None
     assert [(m.kind, m.spot is not None and m.spot.head) for m in upgrade.body.marks][0] == ("upgrade", True)
     assert item_rules.upgrade_issue(upgrade) and upgrade.author == model.Author(
         "github-actions[bot]", model.Association.NONE, True
     )
-    assert triage.issue_facts(NODES["a User named like the workflow's Bot"], REPO).author == model.Author(
+    assert item_facts.issue_facts(NODES["a User named like the workflow's Bot"], REPO).author == model.Author(
         "github-actions[bot]", model.Association.NONE, False
     )
 
 
 def test_the_facts_hold_no_text_of_a_relay_or_a_veto(tmp_path: Path) -> None:
-    facts = triage.issue_facts(NODES["a relayed veto"], REPO)
+    facts = item_facts.issue_facts(NODES["a relayed veto"], REPO)
     row = item_cache.encode(facts, T0).row
     stored = json.dumps(row)
     for text in ("keep it open", "Basis", "Decided at notify", "Decision by"):
@@ -349,7 +350,7 @@ def run_in_checkout(top: Path, nodes: list[dict[str, Any]], *args: str) -> subpr
     path = os.pathsep.join([str(fakes), "/usr/bin", "/bin", "/usr/sbin", "/sbin"])
     env = {"PATH": path, "FAKE_GH_DATA": str(data)}
     cmd = [sys.executable, str(TRIAGE), "o/r", "--json", *args]
-    return triage.answered(subprocess.run(cmd, capture_output=True, text=True, check=False, env=env, cwd=top))
+    return as_lines(subprocess.run(cmd, capture_output=True, text=True, check=False, env=env, cwd=top))
 
 
 def test_the_triage_read_prints_the_gate_its_rows_facts_give(tmp_path: Path) -> None:
@@ -372,7 +373,7 @@ def test_the_triage_read_prints_the_gate_its_rows_facts_give(tmp_path: Path) -> 
     gated = {}
     for n, known in rows.items():
         assert known is not None, n
-        gated[n] = triage.gate_rule(known.facts, BOT, True, None, MAINTAINERS)
+        gated[n] = item_rules.gate_rule(known.facts, BOT, True, None, MAINTAINERS)
     assert {n: g for n, g in gated.items() if g is not None} == {
         n: s for n, s in printed.items() if s[0] in GATE_STATES
     }
@@ -386,9 +387,9 @@ REFUSED = issue(by=author(REFUSED_LOGIN), association="NONE", number=1)
 
 def test_an_issue_whose_facts_are_refused_is_gated_by_its_text() -> None:
     with pytest.raises(ReleaseError):
-        triage.issue_facts(REFUSED, REPO)
-    assert triage.readable_facts(REFUSED, REPO) is None
-    assert triage.gated(REFUSED, BOT, True) == ("UNTRUSTED", f"opened by @{REFUSED_LOGIN} (none)")
+        item_facts.issue_facts(REFUSED, REPO)
+    assert triage_facts.readable_facts(REFUSED, REPO) is None
+    assert triage_text.gated(REFUSED, BOT, True) == ("UNTRUSTED", f"opened by @{REFUSED_LOGIN} (none)")
 
 
 def test_a_refused_issue_leaves_no_row_an_earlier_read_wrote(tmp_path: Path) -> None:
@@ -406,7 +407,7 @@ def test_a_refused_issue_leaves_no_row_an_earlier_read_wrote(tmp_path: Path) -> 
         cache.close()
     refused = {**earlier, "updatedAt": "2026-12-15T10:00:00Z"}
     refused["comments"] = {"nodes": [*earlier["comments"]["nodes"], said("+1", REFUSED_LOGIN, "NONE", 5)]}
-    assert triage.readable_facts(refused, REPO) is None
+    assert triage_facts.readable_facts(refused, REPO) is None
     keep_facts([refused], REPO, T0 + dt.timedelta(hours=1), top)
     cache = Cache(folder, item_cache.NoReads(), lambda: T0 + dt.timedelta(hours=1), listed_mounts=LOCAL)
     try:
@@ -446,8 +447,8 @@ def test_an_issue_whose_facts_are_refused_is_held_unread(tmp_path: Path) -> None
     model.LOGIN takes, fails closed: its texts can't be read, so it reads UNREAD, naming the
     refusal, not DECIDED, the gate its text gives, which the agent would act on"""
     node = {**NODES["answered"], "number": 3, "author": author(REFUSED_LOGIN), "authorAssociation": "MEMBER"}
-    assert triage.gated(node, BOT, True) == ("DECIDED", "answered by @bob")
-    assert triage.readable_facts(node, REPO) is None
+    assert triage_text.gated(node, BOT, True) == ("DECIDED", "answered by @bob")
+    assert triage_facts.readable_facts(node, REPO) is None
     top = checkout(tmp_path / "clone")
     proc = run_in_checkout(top, [node], "--bot-login", BOT, "--trusted-only", "--role", "maintainer=amy")
     assert proc.returncode in (0, 1), proc.stderr
@@ -469,8 +470,8 @@ def test_a_comment_whose_author_is_refused_holds_its_issue_unread(tmp_path: Path
     it would without it"""
     bad = issue(said("Looks right"), refused, number=1)
     with pytest.raises(ReleaseError):
-        triage.author_of(refused)
-    assert triage.readable_facts(bad, REPO) is None
+        item_text.author_of(refused)
+    assert triage_facts.readable_facts(bad, REPO) is None
     nodes = [bad, {**NODES["asked"], "number": 2}]
     top = checkout(tmp_path / "clone")
     for cache in ((), ("--no-cache",)):
@@ -496,8 +497,8 @@ def test_an_issue_whose_author_is_refused_past_the_gate_holds_it_unread(
     issue reads as it would without it"""
     bad = issue(said("Looks right"), by=author(REFUSED_LOGIN), association=association, body=body, number=1)
     with pytest.raises(ReleaseError):
-        triage.author_of(bad)
-    assert triage.readable_facts(bad, REPO) is None
+        item_text.author_of(bad)
+    assert triage_facts.readable_facts(bad, REPO) is None
     nodes = [bad, {**NODES["asked"], "number": 2}]
     top = checkout(tmp_path / "clone")
     for cache in ((), ("--no-cache",)):
@@ -518,7 +519,7 @@ def test_an_issue_whose_association_is_refused_without_trusted_only_holds_it_unr
     does: it reads UNREAD naming the refusal, and the other issue reads as before"""
     bad = issue(said("Looks right"), by=author("bob"), association="WEIRD", body=body, number=1)
     with pytest.raises(ReleaseError):
-        triage.author_of(bad)
+        item_text.author_of(bad)
     nodes = [bad, {**NODES["asked"], "number": 2}]
     top = checkout(tmp_path / "clone")
     for cache in ((), ("--no-cache",)):
@@ -537,7 +538,7 @@ def test_a_refused_comment_answers_no_question(tmp_path: Path) -> None:
     maintainer's to answer (NEEDS_DECISION, a person's hold, which prose_held keeps), never
     DECIDED, which the agent would act on"""
     node = issue(asked(), said("--x", "bob", "NO_SUCH", 1), labels=("needs-decision",), number=1)
-    assert triage.readable_facts(node, REPO) is None
+    assert triage_facts.readable_facts(node, REPO) is None
     top = checkout(tmp_path / "clone")
     proc = run_in_checkout(top, [node], "--bot-login", BOT, "--trusted-only", "--role", "maintainer=amy")
     assert proc.returncode in (0, 1), proc.stderr

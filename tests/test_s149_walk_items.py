@@ -111,15 +111,15 @@ def test_s149_7_a_direct_clause_gives_the_reading_its_own_holder(tmp_path: Path)
 # -- S-149-8
 
 
-def test_s149_8_the_tier_7_read_prints_the_plans_waiting_on_the_maintainer(ws: ModuleType, ist: ModuleType) -> None:
-    rows = ws.plans_open(spec106_lines(ist), "o/r", BOT)
+def test_s149_8_the_tier_7_read_prints_the_plans_waiting_on_the_maintainer(ws: ModuleType) -> None:
+    rows = ws.plans_open(spec106_lines(), "o/r", BOT)
     assert [(r.state, r.detail) for r in rows] == [
         ("PLAN_OPEN", "#60 #61 #63"),  # #62 reads PLAN_REPLACED: no plan record
         ("PLAN_STATE", "#60 PLAN_OPEN answer_by=2026-12-01; #61 PLAN_OVERDUE answer_by=2026-11-20;"
          " #63 PLAN_OPEN answer_by=2026-12-03"),
     ]  # fmt: skip
     assert not any(r.action or r.json()["agent"] for r in rows)
-    assert ws.plans_open(spec106_lines(ist) + plan(ist, 70, "PLAN_ACCEPTED", "") + "\n", "o/r", BOT) == rows
+    assert ws.plans_open(spec106_lines() + plan(70, "PLAN_ACCEPTED", "") + "\n", "o/r", BOT) == rows
     assert set(ws.SWEPT_PLANS) == PLAN_ROWS
     assert not PLAN_ROWS & {kind for kinds in TIERS.values() for kind in kinds}  # rows no tier hands
 

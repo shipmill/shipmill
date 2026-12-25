@@ -5,12 +5,12 @@ the network"""
 import datetime as dt
 import json
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
 import pytest
 
 from shipmill.domain.items import plan_rows
+from shipmill.forge import plan_filing, plan_reads
 
 from . import fleet_out, plans, watch_out
 from .test_fleet_queue import FakeGh, intake_line, run_queue
@@ -23,11 +23,10 @@ __all__ = ["ist"]  # the module fixture
 DUE = "2026-10-08"
 
 
-def read(ist: ModuleType, issue: dict[str, Any], now: dt.datetime, **kwargs: Any) -> Any:
+def read(issue: dict[str, Any], now: dt.datetime, **kwargs: Any) -> Any:
     """The plan issue's row, read at now"""
-    (row,) = ist.plan_issue_rows(
+    (row,) = plan_filing.plan_issue_rows(
         [issue],
-        marker="Triage:",
         bot_login=BOT,
         filing=lambda issue, kept: ("PLAN_FILED", ""),
         maintainers=kwargs.get("maintainers", frozenset()),
@@ -37,9 +36,9 @@ def read(ist: ModuleType, issue: dict[str, Any], now: dt.datetime, **kwargs: Any
     return row
 
 
-def dates(ist: ModuleType, now: dt.datetime) -> Any:
+def dates(now: dt.datetime) -> Any:
     """spec 098's hold reader for a date hold, which reads nothing from GitHub"""
-    return ist.gh_holds("o/r", lambda query, variables: {}, now)
+    return plan_reads.gh_holds("o/r", lambda query, variables: {}, now)
 
 
 def on(day: str, hour: int = 12) -> dt.datetime:
@@ -49,61 +48,61 @@ def on(day: str, hour: int = 12) -> dt.datetime:
 # -- S-106-7 --------------------------------------------------------------------------------
 
 
-def test_s106_7_an_open_plans_answer_is_due_seven_days_after_its_revision(ist: ModuleType) -> None:
-    row = read(ist, open_plan(20), on("2026-10-02"))
+def test_s106_7_an_open_plans_answer_is_due_seven_days_after_its_revision() -> None:
+    row = read(open_plan(20), on("2026-10-02"))
     assert (row.state, row.note, row.answer_by) == ("PLAN_OPEN", f"answer by {DUE}", DUE)
     assert plan_rows.plan_json(row)["answer_by"] == DUE
     # a revision moves it: seven days after the App's plan-revised comment
     revised = comment(plans.revised(2, "Revised."), 0, author="shipmill-app", bot=True)
     revised["createdAt"] = "2026-10-05T10:00:00Z"
-    assert read(ist, open_plan(20, revised), on("2026-10-06")).answer_by == "2026-10-12"
+    assert read(open_plan(20, revised), on("2026-10-06")).answer_by == "2026-10-12"
     # rows that wait on no answer carry no date
-    accepted = read(ist, open_plan(20, owner("accept", 10)), on("2026-10-02"))
+    accepted = read(open_plan(20, owner("accept", 10)), on("2026-10-02"))
     assert accepted.state == "PLAN_FILED" and accepted.answer_by is None
     assert "answer_by" not in plan_rows.plan_json(accepted)
 
 
-def test_s106_7_a_trusted_answer_by_reply_sets_the_date_and_answers_nothing(ist: ModuleType) -> None:
-    later = read(ist, open_plan(20, owner("answer by 2026-10-30", 10)), on("2026-10-20"))
+def test_s106_7_a_trusted_answer_by_reply_sets_the_date_and_answers_nothing() -> None:
+    later = read(open_plan(20, owner("answer by 2026-10-30", 10)), on("2026-10-20"))
     assert (later.state, later.note, later.answer_by) == ("PLAN_OPEN", "answer by 2026-10-30", "2026-10-30")
     newest = open_plan(20, owner("Answer by 2026-10-30.", 10), owner("answer by 2026-10-04", 11))
-    assert read(ist, newest, on("2026-10-02")).answer_by == "2026-10-04"  # the newest counts
+    assert read(newest, on("2026-10-02")).answer_by == "2026-10-04"  # the newest counts
     # spec 160: a relay is the answer its keys carry and no key sets a date: a send-back whose
     # reason reads `answer by` is an edit (F-2)
-    relayed = read(ist, open_plan(20, relay("answer by 2026-11-01", 10)), on("2026-10-20"), maintainers=MAINTAINERS)
+    relayed = read(open_plan(20, relay("answer by 2026-11-01", 10)), on("2026-10-20"), maintainers=MAINTAINERS)
     assert (relayed.state, relayed.note, relayed.answer_by) == ("PLAN_ANSWERED", "edit", None)
     # it is no answer: an accept before it still counts, and so does one after it
-    before = read(ist, open_plan(20, owner("accept", 10), owner("answer by 2026-10-30", 11)), on("2026-10-02"))
-    after = read(ist, open_plan(20, owner("answer by 2026-10-30", 10), owner("accept", 11)), on("2026-10-02"))
+    before = read(open_plan(20, owner("accept", 10), owner("answer by 2026-10-30", 11)), on("2026-10-02"))
+    after = read(open_plan(20, owner("answer by 2026-10-30", 10), owner("accept", 11)), on("2026-10-02"))
     assert before.state == after.state == "PLAN_FILED"
 
 
-def test_s106_7_an_untrusted_answer_by_changes_nothing(ist: ModuleType) -> None:
+def test_s106_7_an_untrusted_answer_by_changes_nothing() -> None:
     outsider = comment("answer by 2026-12-31", 10, association="NONE", author="drive-by")
-    assert read(ist, open_plan(20, outsider), on("2026-10-02")).answer_by == DUE
+    assert read(open_plan(20, outsider), on("2026-10-02")).answer_by == DUE
     by_bot = comment("answer by 2026-12-31", 10, author="shipmill-app", bot=True)
-    assert read(ist, open_plan(20, by_bot), on("2026-10-02")).answer_by == DUE
+    assert read(open_plan(20, by_bot), on("2026-10-02")).answer_by == DUE
     unread = owner("answer by 2026-12-31", 10, read=False)  # spec 160 section 3: prose sets no date
-    assert read(ist, open_plan(20, unread), on("2026-10-02")).answer_by == DUE
+    assert read(open_plan(20, unread), on("2026-10-02")).answer_by == DUE
 
 
 # -- S-106-8 --------------------------------------------------------------------------------
 
 
-def test_s106_8_past_its_answer_date_a_plan_reads_overdue_no_action(ist: ModuleType) -> None:
-    assert read(ist, open_plan(20), on(DUE, 23)).state == "PLAN_OPEN"  # the date itself hasn't ended
-    overdue = read(ist, open_plan(20), on("2026-10-09", 0))
+def test_s106_8_past_its_answer_date_a_plan_reads_overdue_no_action() -> None:
+    assert read(open_plan(20), on(DUE, 23)).state == "PLAN_OPEN"  # the date itself hasn't ended
+    overdue = read(open_plan(20), on("2026-10-09", 0))
     assert (overdue.state, overdue.note, overdue.answer_by) == ("PLAN_OVERDUE", f"answer by {DUE}", DUE)
-    assert "PLAN_OVERDUE" not in ist.PLAN_ACTION  # exit 0 when it is the only row
+    assert "PLAN_OVERDUE" not in plan_rows.PLAN_ACTION  # exit 0 when it is the only row
 
 
-def test_s106_8_a_held_plan_has_no_date_until_it_reads_open_from_its_recheck(ist: ModuleType) -> None:
+def test_s106_8_a_held_plan_has_no_date_until_it_reads_open_from_its_recheck() -> None:
     hold = owner("hold until 2026-10-20", 10)
-    held = read(ist, open_plan(20, hold), on("2026-10-15"), holds=dates(ist, on("2026-10-15")))
+    held = read(open_plan(20, hold), on("2026-10-15"), holds=dates(on("2026-10-15")))
     assert (held.state, held.answer_by) == ("PLAN_HELD", None)
     recheck = comment(plans.recheck(), 0, author="shipmill-app", bot=True)
     recheck["createdAt"] = "2026-10-21T10:00:00Z"
-    rechecked = read(ist, open_plan(20, hold, recheck), on("2026-10-22"), holds=dates(ist, on("2026-10-22")))
+    rechecked = read(open_plan(20, hold, recheck), on("2026-10-22"), holds=dates(on("2026-10-22")))
     assert (rechecked.state, rechecked.answer_by) == ("PLAN_OPEN", "2026-10-28")  # seven days from the re-check
     assert rechecked.note == "hold met: 2026-10-20; answer by 2026-10-28"
 

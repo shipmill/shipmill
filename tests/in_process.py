@@ -16,7 +16,8 @@ from shipmill.errors import ReleaseError
 from shipmill.forge import triage_ahead, triage_facts
 from shipmill.leaks import LeakRefused
 from shipmill.scripts import gh_call
-from shipmill.state import triage
+
+from .triage_out import triage_lines
 
 # what a stand-in gh prints for its arguments, a newline after it as print writes one; a failure
 # raises GhFailed
@@ -78,7 +79,7 @@ def triage_run(
     process (#3141), as its old readers take it: a JSON line per row and the notes on stderr;
     test_script_commands runs the script as a process"""
     with gh_call.executing(execute):
-        return triage.in_process(words, cwd)
+        return triage_lines(cwd, words)
 
 
 def triage_main(

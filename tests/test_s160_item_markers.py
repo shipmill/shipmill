@@ -14,13 +14,15 @@ from shipmill import config_marks, item_marks, marker_text, model, revert
 from shipmill.agent_marker import marked
 from shipmill.app_gh import BodyEdit, hold_edit_by_operation, hold_malformed_markers, hold_record_by_operation
 from shipmill.commands import marker_render
+from shipmill.domain.items import intake_answers, intake_rows, item_rules, item_text, triage_text
 from shipmill.domain.items.origin import Origin
 from shipmill.domain.items.pull_text import spec_refs
+from shipmill.forge import item_facts
 from shipmill.model import Association, Author, CommentRef, GoalRef, ItemRef, Marker, TextFacts
 from shipmill.operations import Code, Refused
 from shipmill.ops import spec_approval
 from shipmill.pr_plan import _gate
-from shipmill.state import intake, triage
+from shipmill.state import intake
 
 from . import items
 from .moved_commands import pair_printed
@@ -114,7 +116,7 @@ def test_a_quoted_malformed_or_persons_pair_makes_no_item(body: str) -> None:
 
 def test_the_cache_reads_the_item_from_the_body_marks() -> None:
     body = items.opportunity(("#4",), ("G-1",))
-    marks, malformed = triage.text_marks(
+    marks, malformed = item_text.text_marks(
         body, Author("amy", Association.OWNER), dt.datetime(2026, 12, 1, tzinfo=dt.UTC), ("o", "r")
     )
     text = TextFacts(
@@ -134,7 +136,7 @@ def test_the_cache_reads_the_item_from_the_body_marks() -> None:
 
 def goal_of(body: str) -> GoalRef | None:
     """The goal an issue with this body serves first, as its facts say it (S-160-18)"""
-    text = triage.body_facts({"body": body, "createdAt": "2026-12-15T09:00:00Z"}, ("o", "r"))
+    text = item_facts.body_facts({"body": body, "createdAt": "2026-12-15T09:00:00Z"}, ("o", "r"))
     return item_marks.goal_of(model.ItemFacts(ItemRef(REPO, 9), model.Kind.ISSUE, body=text), None)
 
 
@@ -151,31 +153,31 @@ def goal_of(body: str) -> GoalRef | None:
 def test_s160_7_shipmills_own_item_prose_counts_for_nothing(prose: str) -> None:
     body = marked(prose)
     node = {"number": 9, "title": "Check: it holds", "body": body, "labels": {"nodes": [{"name": "opportunity"}]}}
-    assert not triage.has_check(node, None)
-    assert triage.build_spec(node) is None
+    assert not item_rules.has_check(node, None)
+    assert triage_text.build_spec(node) is None
     assert goal_of(body) is None
-    assert triage.evidence_refs(body, ItemRef(REPO, 9)) == ()
-    assert triage.grouped_text(node, ("o", "r")) == []
-    assert not triage.is_check(node) and not intake.is_check(node)
-    assert intake.evidence(body, "o", "r") == set() and intake.served_goals(node, None) == []
-    assert triage.spec_for(body) is None
+    assert triage_text.evidence_refs(body, ItemRef(REPO, 9)) == ()
+    assert triage_text.grouped_text(node, ("o", "r")) == []
+    assert not item_rules.is_check(node) and not intake.is_check(node)
+    assert intake_rows.evidence(body, "o", "r") == set() and intake_answers.served_goals(node, None) == []
+    assert item_text.spec_for(body) is None
     assert spec_refs(body) == [] and spec_approval.spec_refs(body) == []
     assert _gate().repairs_of(body) == []
 
 
 def test_s160_7_shipmills_own_pair_is_what_the_readers_read() -> None:
     node = {"number": 9, "title": "Check: it holds", "labels": {"nodes": [{"name": "opportunity"}]}}
-    assert triage.has_check({"body": items.checked("run it")}, None)
-    assert triage.build_spec({**node, "body": items.build("docs/specs/160-x.md")}) == "docs/specs/160-x.md"
-    assert triage.is_check({**node, "body": items.checked("run it")})
+    assert item_rules.has_check({"body": items.checked("run it")}, None)
+    assert triage_text.build_spec({**node, "body": items.build("docs/specs/160-x.md")}) == "docs/specs/160-x.md"
+    assert item_rules.is_check({**node, "body": items.checked("run it")})
     assert intake.is_check({**node, "body": items.checked("run it")})
     opportunity = items.opportunity(("#4", "#9", "a/b#5"), ("G-2",))
     assert goal_of(opportunity) == GoalRef.parse("G-2")
-    assert triage.grouped_text({**node, "body": opportunity}, ("o", "r")) == [4]
-    assert intake.evidence(opportunity, "o", "r") == {4, 9} and intake.served_goals({"body": opportunity}, None) == [
-        "G-2"
-    ]
-    assert triage.spec_for(items.spec_pull("#3")) == (None, 3)
+    assert triage_text.grouped_text({**node, "body": opportunity}, ("o", "r")) == [4]
+    assert intake_rows.evidence(opportunity, "o", "r") == {4, 9} and intake_answers.served_goals(
+        {"body": opportunity}, None
+    ) == ["G-2"]
+    assert item_text.spec_for(items.spec_pull("#3")) == (None, 3)
     assert spec_refs(items.spec_pull("#3")) == [(None, 3)] == spec_approval.spec_refs(items.spec_pull("#3"))
     assert _gate().repairs_of(items.repair(RUN)) == [RUN]
 

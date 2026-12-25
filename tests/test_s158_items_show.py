@@ -15,13 +15,14 @@ import pytest
 
 from shipmill import item_cache, item_list
 from shipmill.app import Openssl, UrllibApi
+from shipmill.domain.items import item_rules
 from shipmill.errors import ReleaseError
 from shipmill.item_cache import Cache
 from shipmill.model import GateRecord, Holder, ItemFacts, ItemRef, Kind, Known, PullRow, Triaged, Unread, Walk
 from shipmill.ops import item_answer
 from shipmill.store.gate_records import gate_record, walk_reading
 
-from . import item_commands
+from . import answer_shown, item_commands, triage_rules
 from .conftest import at_origin_head
 from .test_s158_item_cache import GIT_ENV, LOCAL, REPO, T0, Clock, Forge, iso, pull, ref
 
@@ -123,7 +124,7 @@ class Store:
 
 
 def test_s158_14_items_show_drills_reads_derives_and_places_s149_3(cache: Cache, forge: Forge) -> None:
-    shown = item_answer.show(cache, ref(ISSUE), GateRecord(), S149_3, NOW, DAY)
+    shown = answer_shown.show(cache, ref(ISSUE), GateRecord(), S149_3, NOW, DAY)
     assert forge.item_reads == [ref(ISSUE), ref(BLOCKER), ref(PULL)]  # every missing row on its path, once each
     assert shown.reading is not None and shown.placement is not None
     assert shown.placement.holder is Holder.MAINTAINER
@@ -146,7 +147,7 @@ def test_s158_14_the_drill_is_one_recursive_query_over_links_to_depth_20(cache: 
 
 def test_s158_14_the_drill_reads_what_a_newly_read_row_links_to() -> None:
     store = Store([issue(1, waits_on=(ref(2),)), issue(2, children=(ref(3),)), issue(3), issue(5, waits_on=(ref(1),))])
-    item_answer.show(store, ref(1), GateRecord(), Rules({}), NOW, DAY)
+    answer_shown.show(store, ref(1), GateRecord(), Rules({}), NOW, DAY)
     asked = [r for r, _ in store.reads]
     assert asked[0] == ref(1) and sorted(asked) == [ref(1), ref(2), ref(3), ref(5)]  # each once
     # spec 162 (D-213): what waits on N is the graph's `waited by` walk, no field of `show`'s
@@ -160,10 +161,10 @@ def test_s158_11_a_warm_cache_lists_at_most_once_and_reads_no_pull_request(
 ) -> None:
     for n in range(20, 34):  # 14 open pull requests besides the fixture's
         forge.put(pull(n))
-    item_answer.show(cache, ref(ISSUE), GateRecord(), S149_3, NOW, DAY)
+    answer_shown.show(cache, ref(ISSUE), GateRecord(), S149_3, NOW, DAY)
     lists, reads = list(forge.list_reads), list(forge.item_reads)
     clock.at = T0 + dt.timedelta(hours=2)
-    item_answer.show(cache, ref(ISSUE), GateRecord(), S149_3, clock.at, DAY)
+    answer_shown.show(cache, ref(ISSUE), GateRecord(), S149_3, clock.at, DAY)
     assert forge.list_reads == lists and len(lists) <= 1  # warm: no list query, and at most one in all
     assert forge.item_reads == reads  # no read per pull request, nor of the drill
 
@@ -208,10 +209,10 @@ def test_s158_15_the_gate_record_comes_from_tick_json_and_handed_json(tmp_path: 
 
 
 def test_s158_16_fresh_reads_n_and_its_drill_again_and_nothing_else(cache: Cache, forge: Forge) -> None:
-    item_answer.show(cache, ref(ISSUE), GateRecord(), S149_3, NOW, DAY)
+    answer_shown.show(cache, ref(ISSUE), GateRecord(), S149_3, NOW, DAY)
     lists = list(forge.list_reads)
     del forge.item_reads[:]
-    item_answer.show(cache, ref(ISSUE), GateRecord(), S149_3, NOW, dt.timedelta(0))
+    answer_shown.show(cache, ref(ISSUE), GateRecord(), S149_3, NOW, dt.timedelta(0))
     assert forge.item_reads == [ref(ISSUE), ref(BLOCKER), ref(PULL)]  # each once, from GitHub
     assert forge.list_reads == lists  # no list read
     assert {k for k in (cache.known(ref(n)) for n in (ISSUE, BLOCKER, PULL)) if k is not None} != set()
@@ -223,10 +224,10 @@ def test_s158_16_fresh_reads_n_and_its_drill_again_and_nothing_else(cache: Cache
 
 def test_s158_17_an_unread_link_is_named_and_an_unread_n_raises() -> None:
     store = Store([issue(1, waits_on=(ref(2),))], broken=[ref(2)])
-    shown = item_answer.show(store, ref(1), GateRecord(), Rules({}), NOW, DAY)
+    shown = answer_shown.show(store, ref(1), GateRecord(), Rules({}), NOW, DAY)
     assert shown.unread == (Unread(ref(2), "HTTP 502"),)
     with pytest.raises(ReleaseError, match="acme/widget#2 can't be read: HTTP 502"):
-        item_answer.show(store, ref(2), GateRecord(), Rules({}), NOW, DAY)
+        answer_shown.show(store, ref(2), GateRecord(), Rules({}), NOW, DAY)
 
 
 # -- the CLI: S-158-11, S-158-16 and S-158-17 end to end
@@ -276,11 +277,10 @@ def test_s158_16_the_cli_fresh_reads_with_max_age_0(checkout: Path, forge: Forge
 def test_s158_31_items_show_records_the_login_its_rules_read_with(checkout: Path) -> None:
     """#3098: items show's rows record the --bot-login of the rules its reads extracted with
     (set only once its rules are), folded"""
-    from shipmill.state import triage
 
     forge = Forge()
     forge.put(issue(ISSUE))
-    rules = triage.TriageRules(triage.Setup(bot_login="Shipmill-Acme[bot]"), triage.Releases(), DAY)
+    rules = item_rules.TriageRules(item_rules.Setup(bot_login="Shipmill-Acme[bot]"), triage_rules.Answers(), DAY)
     code = item_commands.main(
         ["items", "show", str(ISSUE), "--repo", str(checkout)],
         item_reads=lambda top, bot_login: forge,
@@ -304,7 +304,7 @@ def test_s158_24_items_show_imports_no_cache_and_runs_on_a_fake_source() -> None
     imported |= {f"shipmill.{a.name}" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) for a in n.names}
     assert not {"sqlite3", "shipmill.item_cache"} & imported
     store = Store([issue(1)])
-    assert item_answer.show(store, ref(1), GateRecord(), Rules({}), NOW, DAY).placement is not None
+    assert answer_shown.show(store, ref(1), GateRecord(), Rules({}), NOW, DAY).placement is not None
 
 
 def test_s158_26_the_counts_are_written_into_the_specs_verification() -> None:
@@ -317,7 +317,7 @@ def test_s158_14_the_drill_reads_n_s_parent_and_waiters_one_level_and_no_further
     parent = issue(1, children=(ref(2), ref(3)), waits_on=(ref(7),))
     store = Store([parent, issue(2, parent=ref(1)), issue(3), issue(6, waits_on=(ref(2),)), issue(7), issue(8)])
     store.facts[ref(6)] = issue(6, waits_on=(ref(2), ref(8)))
-    item_answer.show(store, ref(2), GateRecord(), Rules({}), NOW, DAY)
+    answer_shown.show(store, ref(2), GateRecord(), Rules({}), NOW, DAY)
     assert sorted(r for r, _ in store.reads) == [ref(1), ref(2), ref(6)]  # not #3, #7 or #8
 
 
@@ -325,7 +325,7 @@ def test_s158_14_the_drill_names_a_closed_item_and_goes_no_further(cache: Cache,
     forge.put(issue(40, waits_on=(ref(41),)))
     forge.put(ItemFacts(ref(41), Kind.ISSUE, open=False, closed_at=iso(T0), updated_at=iso(T0), waits_on=(ref(42),)))
     forge.put(issue(42))
-    item_answer.show(cache, ref(40), GateRecord(), Rules({}), NOW, DAY)
+    answer_shown.show(cache, ref(40), GateRecord(), Rules({}), NOW, DAY)
     assert ref(41) in forge.item_reads and ref(42) not in forge.item_reads
     assert cache.drill(ref(40), item_answer.DEPTH) == (ref(41),)
 
@@ -348,7 +348,7 @@ def test_s158_17_a_failed_list_read_of_a_linked_repo_leaves_its_items_unread(tmp
     forge = Unlisted("other/gone")
     forge.put(issue(ISSUE, waits_on=(ItemRef("other/gone", 1),)))
     cache = Cache(tmp_path / "shipmill", forge, clock, listed_mounts=LOCAL)
-    shown = item_answer.show(cache, ref(ISSUE), GateRecord(), S149_3, NOW, DAY)
+    shown = answer_shown.show(cache, ref(ISSUE), GateRecord(), S149_3, NOW, DAY)
     cache.close()
     assert forge.item_reads == [ref(ISSUE)]  # the unlisted repo's item is not read one by one
     why = "the list read of other/gone failed: Could not resolve to a Repository with the name 'other/gone'."
@@ -386,10 +386,9 @@ def test_s158_15_a_malformed_until_in_tick_json_names_the_file() -> None:
 
 
 def test_s158_14_items_show_derives_with_this_versions_triage_rules(checkout: Path, cache: Cache) -> None:
-    from shipmill.state import triage
 
     rules = item_commands.rules_on(lambda: "maint", "", Openssl(), UrllibApi(), checkout)(checkout, REPO, cache, False)
-    assert isinstance(rules, triage.TriageRules) and rules.retry == dt.timedelta(hours=24) and rules.land is None
+    assert isinstance(rules, item_rules.TriageRules) and rules.retry == dt.timedelta(hours=24) and rules.land is None
 
 
 # S-158-11's kept hold read is live since spec 161 (section 3): test_s161_items_show.py
@@ -450,12 +449,11 @@ def test_s158_14_items_show_derives_s149_3_with_the_real_triage_rules() -> None:
     owner's postponed issue reads POSTPONED and its chain reaches its open blocker #5, which waits
     on the pull request with no clause (test_s158_pull_rows places the fixture through its closing
     pull request); a chain with nothing to clear ends on its root"""
-    from shipmill.state import triage
 
     from .test_s158_triage_rules import s149_3
 
-    rules = triage.TriageRules(triage.Setup(), triage.Releases(), dt.timedelta(hours=4))
-    shown = item_answer.show(Store(s149_3()), ref(ISSUE), GateRecord(), rules, NOW, DAY)
+    rules = item_rules.TriageRules(item_rules.Setup(), triage_rules.Answers(), dt.timedelta(hours=4))
+    shown = answer_shown.show(Store(s149_3()), ref(ISSUE), GateRecord(), rules, NOW, DAY)
     assert shown.reading is not None and shown.reading.item.state == "POSTPONED"
     assert shown.placement is not None and (shown.placement.chain, shown.placement.root) == ((5,), 5)
 

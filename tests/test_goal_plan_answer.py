@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from shipmill import marker_text, question_family
-from shipmill.domain.items import item_text
+from shipmill.domain.items import item_text, plan_answers
 from shipmill.model import Marker
 from shipmill.state import intake
 
@@ -94,10 +94,10 @@ def test_s107_4_an_answer_is_one_marker_that_intake_reads(
     assert line is None or item_text.first_line(found.body) == line
     match found.kind:
         case "accept":
-            accepted = intake.accept_of(found, WORK)
+            accepted = plan_answers.accept_of(found, WORK)
             assert not isinstance(accepted, str) and accepted.kept == read
         case "hold":
-            hold = intake.read_hold(found)
+            hold = plan_answers.read_hold(found)
             assert hold is not None and hold.until == read
         case "decline":
             assert found.reason == read
@@ -109,9 +109,9 @@ def test_s107_4_a_held_plan_reads_held_with_its_wake_condition(tmp_path: Path) -
     node = world.node()
     found = intake.plan_answer(node, BOT, MARKER, MAINTAINERS)
     assert found is not None
-    hold = intake.read_hold(found)
+    hold = plan_answers.read_hold(found)
     assert hold is not None and hold.date == dt.date(2027, 1, 15)
-    state, note, held = intake.held_row(node, found, BOT, lambda _: intake.HoldMet(None))
+    state, note, held = plan_answers.held_row(node, found, BOT, lambda _: plan_answers.HoldMet(None))
     assert (state, note, held) == ("PLAN_HELD", "until 2027-01-15", ("2027-01-15", None))
 
 

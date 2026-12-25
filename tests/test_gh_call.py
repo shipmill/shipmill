@@ -19,10 +19,11 @@ from shipmill.commands import status as commands_status
 from shipmill.github import GhCli, Missing
 from shipmill.scripts import failed_tests
 from shipmill.scripts import gh_call as gc_module
-from shipmill.state import intake, setup, triage
+from shipmill.state import intake, setup
 
 from .conftest import at_origin_head
 from .in_process import script_run
+from .triage_out import triage_lines
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
@@ -209,7 +210,7 @@ def family_run(family: str, checkout: Path) -> subprocess.CompletedProcess[str]:
     """The family's script on its words, its main in this process reading the checkout (#3136)"""
     script, *args = FAMILIES[family]
     if family == "github-issue-triage":
-        return triage.in_process(args, checkout)
+        return triage_lines(checkout, args)
     if family == "product-intake":
         return intake.in_process(args, checkout)
     if family == "shipmill-setup":  # the checkout its process ran in, which --repo-dir defaults to

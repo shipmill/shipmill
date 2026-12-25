@@ -15,12 +15,15 @@ import pytest
 
 from shipmill.app_gh import IssueClose, issue_close
 from shipmill.cli import main
+from shipmill.domain.items import triage_rows, triage_text
 from shipmill.errors import ReleaseError
+from shipmill.forge import triage_queries
 from shipmill.state import triage as triage_state
 from shipmill.walk import TIERS
 
 from . import threads, verdicts, watch_out
 from .conftest import guarded_home
+from .given import some
 from .test_app import REPO, FakeSigner, key_file
 from .test_app_gh import WITH_APP, Host, Runner, checkout
 from .test_app_token import FAKE_GH, MintApi, executable
@@ -64,24 +67,24 @@ def still_waits(at: str, **who: Any) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize("labels", [("role:maintainer",), ("human",), ("Role:Infra", "bug")])
-def test_1313_a_persons_item_under_a_closed_parent_reads_stale_handoff(ts: ModuleType, labels: tuple[str, ...]) -> None:
+def test_1313_a_persons_item_under_a_closed_parent_reads_stale_handoff(labels: tuple[str, ...]) -> None:
     item = under(person([handoff("2026-11-15T10:00:00Z")], labels=labels))
-    assert classify(ts, item) == ("STALE_HANDOFF", "parent o/r#5 closed")
-    assert "STALE_HANDOFF" in ts.ACTION
+    assert classify(item) == ("STALE_HANDOFF", "parent o/r#5 closed")
+    assert "STALE_HANDOFF" in triage_rows.ACTION
 
 
-def test_1313_it_names_a_parent_in_another_repo(ts: ModuleType) -> None:
-    assert classify(ts, under(person(), repo="acme/home")) == ("STALE_HANDOFF", "parent acme/home#5 closed")
+def test_1313_it_names_a_parent_in_another_repo() -> None:
+    assert classify(under(person(), repo="acme/home")) == ("STALE_HANDOFF", "parent acme/home#5 closed")
 
 
-def test_1313_it_comes_before_with_person_handoff_and_the_holds(ts: ModuleType) -> None:
+def test_1313_it_comes_before_with_person_handoff_and_the_holds() -> None:
     """Read after gated's states and before OFF_MILESTONE, NO_ASSIGNEE, BLOCKED, and WITH_PERSON"""
-    assert classify(ts, under(person(people=())))[0] == "STALE_HANDOFF"  # would read NO_ASSIGNEE
+    assert classify(under(person(people=())))[0] == "STALE_HANDOFF"  # would read NO_ASSIGNEE
     blocked = under(person(body="Depends on #3\n"))
-    assert classify(ts, blocked, {("o", "r", 3): "OPEN"})[0] == "STALE_HANDOFF"  # would read BLOCKED
+    assert classify(blocked, {("o", "r", 3): "OPEN"})[0] == "STALE_HANDOFF"  # would read BLOCKED
     item = under(person([handoff("2026-11-15T10:00:00Z")]))
     item["parent"]["milestone"] = {"title": "v2"}
-    assert classify(ts, item)[0] == "STALE_HANDOFF"  # would read OFF_MILESTONE
+    assert classify(item)[0] == "STALE_HANDOFF"  # would read OFF_MILESTONE
 
 
 @pytest.mark.parametrize(
@@ -92,14 +95,14 @@ def test_1313_it_comes_before_with_person_handoff_and_the_holds(ts: ModuleType) 
     ],
     ids=["open-parent", "no-parent"],
 )
-def test_1313_an_open_or_absent_parent_reads_as_before(ts: ModuleType, item: dict[str, Any]) -> None:
-    assert classify(ts, item) == ("WITH_PERSON", "with @ana since 2026-11-15T10:00:00Z")
+def test_1313_an_open_or_absent_parent_reads_as_before(item: dict[str, Any]) -> None:
+    assert classify(item) == ("WITH_PERSON", "with @ana since 2026-11-15T10:00:00Z")
 
 
-def test_1313_an_agents_item_under_a_closed_parent_reads_as_before(ts: ModuleType) -> None:
+def test_1313_an_agents_item_under_a_closed_parent_reads_as_before() -> None:
     item = under(person(labels=("bug",)))
     item["comments"]["nodes"] = [said(verdicts.verdict("implement"), "2026-11-01T10:00:00Z")]
-    assert classify(ts, item)[0] == "NEEDS_PR"
+    assert classify(item)[0] == "NEEDS_PR"
 
 
 @pytest.mark.parametrize(
@@ -111,9 +114,9 @@ def test_1313_an_agents_item_under_a_closed_parent_reads_as_before(ts: ModuleTyp
     ],
     ids=["app", "owner", "member"],
 )
-def test_1313_a_trusted_still_waits_after_the_close_ends_it(ts: ModuleType, comment: dict[str, Any]) -> None:
+def test_1313_a_trusted_still_waits_after_the_close_ends_it(comment: dict[str, Any]) -> None:
     item = under(person([handoff("2026-11-15T10:00:00Z"), comment]))
-    assert classify(ts, item) == ("WITH_PERSON", "with @ana since 2026-11-15T10:00:00Z")
+    assert classify(item) == ("WITH_PERSON", "with @ana since 2026-11-15T10:00:00Z")
 
 
 @pytest.mark.parametrize(
@@ -129,25 +132,25 @@ def test_1313_a_trusted_still_waits_after_the_close_ends_it(ts: ModuleType, comm
     ],
     ids=["before-close", "outsider", "hand-typed", "quoted", "legacy"],
 )
-def test_1313_no_trusted_still_waits_after_the_close_keeps_it(ts: ModuleType, comment: dict[str, Any]) -> None:
+def test_1313_no_trusted_still_waits_after_the_close_keeps_it(comment: dict[str, Any]) -> None:
     item = under(person([handoff("2026-11-15T10:00:00Z"), comment]))
-    assert classify(ts, item)[0] == "STALE_HANDOFF"
+    assert classify(item)[0] == "STALE_HANDOFF"
 
 
-def test_1313_a_parent_with_no_close_time_counts_no_still_waits(ts: ModuleType) -> None:
+def test_1313_a_parent_with_no_close_time_counts_no_still_waits() -> None:
     item = under(person([still_waits("2026-11-18T10:00:00Z")]), closed=None)
-    assert classify(ts, item)[0] == "STALE_HANDOFF"
+    assert classify(item)[0] == "STALE_HANDOFF"
 
 
-def test_1313_the_parent_is_read_in_the_same_query(ts: ModuleType) -> None:
+def test_1313_the_parent_is_read_in_the_same_query() -> None:
     """No new API call: the parent's state and close time join the field OFF_MILESTONE reads"""
-    assert "parent { number state closedAt repository { nameWithOwner }" in ts.QUERY
-    assert "parent" not in ts.TEXT_QUERY  # without the forge's relations, no STALE_HANDOFF
+    assert "parent { number state closedAt repository { nameWithOwner }" in triage_queries.QUERY
+    assert "parent" not in triage_queries.TEXT_QUERY  # without the forge's relations, no STALE_HANDOFF
 
 
-def test_1313_gated_states_come_first(ts: ModuleType) -> None:
+def test_1313_gated_states_come_first() -> None:
     item = under(person(labels=("role:maintainer", "upstream")))
-    assert ts.gated(item, BOT, False)[0] == "UPSTREAM"
+    assert some(triage_text.gated(item, BOT, False))[0] == "UPSTREAM"
 
 
 # -- watch_state.py and the gate ---------------------------------------------------------------

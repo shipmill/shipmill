@@ -9,10 +9,10 @@ from shipmill import verdicts as verdict_marks
 from shipmill.agent_marker import marked
 from shipmill.app_gh import hold_malformed_markers, hold_record_by_operation
 from shipmill.commands import marker_render
+from shipmill.domain.items import triage_text
 from shipmill.domain.items.allowed_files import ALLOWING, allowing_line, files_lines
 from shipmill.model import GoalRef, ItemRef, Marker
 from shipmill.operations import Code, Refused
-from shipmill.state import triage
 
 from . import threads, verdicts
 from .moved_commands import pair_printed
@@ -78,7 +78,7 @@ def test_s160_7_the_legacy_wording_counts_for_nothing() -> None:
     legacy = marked("Triage: **implement**. Serves: G-1.\n\nKept open until: never\n\nRevisit on: `src/a.py`")
     assert verdict_marks.read(legacy, REPO) is None
     assert threads.kind(legacy) is None
-    assert triage.triage_verdict(issue(legacy), "Triage:") is None
+    assert triage_text.triage_verdict(issue(legacy), "Triage:") is None
     assert not item_rules.goal_plan(issue(marked("Triage: **plan**. Serves: G-1.")), "Triage:", None)
 
 
@@ -86,7 +86,7 @@ def test_a_person_typed_verdict_pair_counts_for_nothing() -> None:
     """D9: a verdict a person types by hand is prose with no reading key, so it counts for nothing"""
     typed = f"{verdicts.pair('implement')}\nTriage: **implement**."
     assert verdict_marks.read(typed, REPO) is None
-    assert triage.triage_verdict(issue(typed), "Triage:") is None
+    assert triage_text.triage_verdict(issue(typed), "Triage:") is None
 
 
 def test_a_quoted_or_malformed_pair_makes_no_verdict() -> None:
@@ -98,12 +98,12 @@ def test_a_quoted_or_malformed_pair_makes_no_verdict() -> None:
 
 def test_the_triage_read_takes_the_newest_verdicts_word_from_its_pair() -> None:
     found = issue(verdicts.verdict("implement"), verdicts.verdict("needs a decision"))
-    assert triage.triage_verdict(found, "Triage:") == "needs a decision"
+    assert triage_text.triage_verdict(found, "Triage:") == "needs a decision"
     kept = issue(verdicts.kept_open("a team asks"), labels=("opportunity",))
-    assert triage.kept_open_until(kept, "Triage:", None) == "a team asks"
+    assert triage_text.kept_open_until(kept, "Triage:", None) == "a team asks"
     legacy = issue(marked("Triage: **opportunity**.\n\nKept open until: a team asks"), labels=("opportunity",))
-    assert triage.kept_open_until(legacy, "Triage:", None) is None
-    assert triage.handed_to_intake(issue(verdicts.verdict("opportunity")), "Triage:", None)
+    assert triage_text.kept_open_until(legacy, "Triage:", None) is None
+    assert item_rules.handed_to_intake(issue(verdicts.verdict("opportunity")), "Triage:", None)
 
 
 # -- shipmill marker render ----------------------------------------------------------------------

@@ -8,6 +8,7 @@ import re
 
 import pytest
 
+from shipmill.domain.items import closed_rules
 from shipmill.domain.items.closing import commit_closes, line_closes, title_closes
 from shipmill.domain.reference import ItemRef
 from shipmill.state import triage
@@ -134,7 +135,7 @@ def suspect(message: str) -> bool:
         "timelineItems": {"nodes": events},
         "refs": {"nodes": []},
     }
-    found = triage.classify_closed(issue, "shipmill-hold")
+    found = closed_rules.classify_closed(issue, "shipmill-hold")
     return found is not None and found[0] == "SUSPECT_CLOSE"
 
 

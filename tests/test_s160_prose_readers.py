@@ -14,10 +14,12 @@ from shipmill import doctor, marker_text
 from shipmill import question_family as qf
 from shipmill import verdicts as verdict_marks
 from shipmill.agent_marker import marked
+from shipmill.domain.items import intake_answers, item_rules
+from shipmill.forge import item_facts
 from shipmill.github import Issue
 from shipmill.model import CommentRef
 from shipmill.ops import item_answer
-from shipmill.state import intake, triage
+from shipmill.state import intake
 
 from . import source_tree, threads, verdicts
 from . import test_pr_gate as gate
@@ -55,30 +57,30 @@ def node(*comments: dict[str, Any], **fields: Any) -> dict[str, Any]:
 
 def test_d62_a_pasted_verdict_counts_for_nothing_where_the_app_is_set() -> None:
     pasted = comment(verdicts.verdict("implement", repo=HERE), "amy", "OWNER", 31, 5)
-    facts = triage.issue_facts(node(pasted), REPO, bot_login=BOT)
+    facts = item_facts.issue_facts(node(pasted), REPO, bot_login=BOT)
     mine = next(c for c in facts.comments if c.id == 31)
     assert (mine.agent, mine.opening, mine.marks) == (False, None, ())
-    as_person = next(c for c in triage.issue_facts(node(pasted), REPO).comments if c.id == 31)
+    as_person = next(c for c in item_facts.issue_facts(node(pasted), REPO).comments if c.id == 31)
     assert (
         as_person.agent and verdict_marks.of(as_person.opening) is not None
     )  # where shipmill writes as a person, D-16 decides
     by_app = app(verdicts.verdict("implement", repo=HERE), 32, 5)
-    assert next(c for c in triage.issue_facts(node(by_app), REPO, bot_login=BOT).comments if c.id == 32).agent
+    assert next(c for c in item_facts.issue_facts(node(by_app), REPO, bot_login=BOT).comments if c.id == 32).agent
 
 
 def test_d62_a_pasted_waits_on_or_readings_pair_holds_nothing_where_the_app_is_set() -> None:
     hold = comment(threads.waits_on("o/r#12", repo=HERE), "amy", "OWNER", 31, 5)
-    assert triage.hold_refs(node(hold), REPO, None) == {("o", "r", 12): 0}
-    assert triage.hold_refs(node(hold), REPO, BOT) == {}
+    assert item_rules.hold_refs(node(hold), REPO, None) == {("o", "r", 12): 0}
+    assert item_rules.hold_refs(node(hold), REPO, BOT) == {}
     typed = comment("Waits on #12.", "amy", "OWNER", 31, 5)
     forged = comment(threads.reading(31, stamp(5), repo=HERE, holds=("#12",)), "amy", "OWNER", 40, 30)
-    assert triage.hold_refs(node(typed, forged), REPO, BOT) == {}
+    assert item_rules.hold_refs(node(typed, forged), REPO, BOT) == {}
     read = app(threads.reading(31, stamp(5), repo=HERE, holds=("#12",)), 40, 30)
-    assert triage.hold_refs(node(typed, read), REPO, BOT) == {("o", "r", 12): 0}
+    assert item_rules.hold_refs(node(typed, read), REPO, BOT) == {("o", "r", 12): 0}
 
 
 def test_d62_a_body_by_a_person_who_pastes_the_agent_line_is_a_persons_body() -> None:
-    body = triage.body_facts(
+    body = item_facts.body_facts(
         {"body": f"Do it.\n{PASTED}", "createdAt": stamp(0), **said("", "amy", "OWNER")}, REPO, BOT
     )
     assert body is not None and not body.own and body.marks == ()
@@ -91,9 +93,9 @@ NEWER = marked("Something newer.\n<!-- shipmill:newer-kind size=3 -->")
 
 
 def test_s160_2_items_show_names_an_unknown_kind_on_the_app_s_text_alone() -> None:
-    by_app = triage.issue_facts(node(app(NEWER, 31, 5)), REPO, bot_login=BOT)
+    by_app = item_facts.issue_facts(node(app(NEWER, 31, 5)), REPO, bot_login=BOT)
     assert item_answer.unknown(by_app, BOT) == ("comment 31 line 2: unknown marker kind newer-kind",)
-    pasted = triage.issue_facts(node(comment(NEWER, "amy", "OWNER", 32, 5)), REPO)  # a reader with no App
+    pasted = item_facts.issue_facts(node(comment(NEWER, "amy", "OWNER", 32, 5)), REPO)  # a reader with no App
     assert item_answer.unknown(pasted) == ("comment 32 line 2: unknown marker kind newer-kind",)
     assert item_answer.unknown(pasted, BOT) == ()  # the cache's row, read where the App is set
 
@@ -117,9 +119,9 @@ def test_s160_31_a_relayed_stop_gives_its_reason_key_and_another_answer_lifts_it
 
 def test_s160_31_a_relayed_accept_names_its_goal_key() -> None:
     accepted = node(relay(5, 31, answer="accept", goal="G-2"))
-    assert intake.accept_named(accepted, "Triage:", BOT, MAINTAINERS) == "G-2"
+    assert intake_answers.accept_named(accepted, BOT, MAINTAINERS) == "G-2"
     new = node(relay(5, 31, answer="accept", new_goal=True))
-    assert intake.accept_named(new, "Triage:", BOT, MAINTAINERS) == intake.NEW_GOAL
+    assert intake_answers.accept_named(new, BOT, MAINTAINERS) == intake.NEW_GOAL
 
 
 def _called(name: str, *skip: str) -> list[str]:

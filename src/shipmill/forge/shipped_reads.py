@@ -20,7 +20,6 @@ type Gh = Callable[[list[str]], subprocess.CompletedProcess[str]]
 
 # GitHub refuses a query that may ask for more than 500,000 nodes, so each batch is sized from what one
 # alias can cost
-NODE_LIMIT = 500_000
 PRS_READ, CLOSERS_READ = 20, 50  # a commit's pull requests, and each one's closing links
 COMMITS_PER_QUERY = 50  # 50 * (20 + 20 * 50) = 51,000 nodes
 ISSUES_PER_QUERY = 50

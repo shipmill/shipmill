@@ -8,6 +8,7 @@ issue its check or its part_of holds (D-76, D-79)"""
 from pathlib import Path
 from typing import Any
 
+from shipmill.domain.items import item_rules, item_text
 from shipmill.state import triage
 
 from . import items
@@ -39,16 +40,16 @@ def gated(data: dict[str, Any], tmp_path: Path, **kw: Any) -> Any:
 
 def test_s160_23_triage_reads_a_part_by_the_pair_or_the_reading_never_the_line() -> None:
     shipmill = {"author": author(BOT, bot=True), "authorAssociation": "NONE"}
-    assert not triage.covers_part({**shipmill, "body": items.body("Part of #12")}, 12, BOT)
-    assert triage.covers_part({**shipmill, "body": items.part("#12")}, 12, BOT)
+    assert not item_text.covers_part({**shipmill, "body": items.body("Part of #12")}, 12, BOT)
+    assert item_text.covers_part({**shipmill, "body": items.part("#12")}, 12, BOT)
     person = {"body": "Part of #12", "author": author("amy"), "authorAssociation": "OWNER"}
-    assert not triage.covers_part(person, 12, BOT)
+    assert not item_text.covers_part(person, 12, BOT)
 
 
 def test_s160_23_an_open_pull_requests_title_keyword_links_nothing_in_triage() -> None:
     source = {"number": 8, "state": "OPEN", "title": "Fixes #7: do it", "body": "", "author": author("amy")}
     node = {"willCloseTarget": False, "isCrossRepository": False, "source": source}
-    assert triage.linked_prs({"number": 7, "timelineItems": {"nodes": [node]}}, BOT) == []
+    assert item_rules.linked_prs({"number": 7, "timelineItems": {"nodes": [node]}}, BOT) == []
     assert triage.title_closes("Fixes #7: do it") == {7}  # pr_gate.py's and shipped.py's read of it
 
 

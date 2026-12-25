@@ -7,6 +7,7 @@ from types import ModuleType
 
 import pytest
 
+from shipmill.domain.items import project_rows
 from shipmill.model import GOAL_HOLDER, HEAD_HOLDER, GoalState, Holder
 from shipmill.state import intake as intake_module
 
@@ -52,8 +53,8 @@ def test_s152_1_the_tables_map_each_word_to_a_holder() -> None:
     ]
 
 
-def test_s152_2_the_tables_keys_are_the_scripts_words(ist: ModuleType) -> None:
-    assert set(HEAD_HOLDER) == {"none" if word is None else word for word in ist.PROJECT_HOLDERS.values()}
+def test_s152_2_the_tables_keys_are_the_scripts_words() -> None:
+    assert set(HEAD_HOLDER) == {"none" if word is None else word for word in project_rows.PROJECT_HOLDERS.values()}
 
 
 @pytest.mark.parametrize("word", ["someone", "projects", "agent"])
@@ -63,13 +64,13 @@ def test_a_goals_state_refuses_a_holder_that_is_no_holder(word: str) -> None:
         GoalState("GOAL_WRITTEN", word, "no open plan")  # type: ignore[arg-type]
 
 
-def head_lines(ist: ModuleType, *, active: int = 0, limit: int = 3) -> str:
-    rows = [head(ist, n, state, note, check=check) for n, state, note, check in HEADS]
-    return intake_lines(*rows).replace('{"autonomy": "propose"}', first(ist, active=active, limit=limit))
+def head_lines(*, active: int = 0, limit: int = 3) -> str:
+    rows = [head(n, state, note, check=check) for n, state, note, check in HEADS]
+    return intake_lines(*rows).replace('{"autonomy": "propose"}', first(active=active, limit=limit))
 
 
-def test_s152_5_a_heads_holder_is_read_through_the_table(ist: ModuleType) -> None:
-    text = head_lines(ist)
+def test_s152_5_a_heads_holder_is_read_through_the_table() -> None:
+    text = head_lines()
     rows = [json.loads(line) for line in text.splitlines() if '"kind": "project"' in line]
     words = {row["number"]: "none" if row["holder"] is None else row["holder"] for row in rows}
     assert set(words) == {n for n, *_ in HEADS} and set(words.values()) <= set(HEAD_HOLDER)

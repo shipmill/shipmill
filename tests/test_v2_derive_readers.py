@@ -44,7 +44,6 @@ DERIVATIONS = frozenset(
         "shipmill.domain.items.item_rules.classify_open",
         "shipmill.domain.items.item_rules.read_state",
         "shipmill.domain.items.item_rules.held_by",
-        "shipmill.state.triage.classify_open",
     }
 )
 """The old derivations of an item's state or holder, by full name; `graph_build.held_by`, an edge's
@@ -68,11 +67,6 @@ FORGE_ITEM_READS = (
 """The forge modules that read items from GitHub, any name of them"""
 
 DERIVES_ALONE: tuple[tuple[str, str], ...] = (
-    (
-        "shipmill.state.triage",
-        "its `classify_open` wraps `domain.items.item_rules.classify_open` with the clock for the old triage"
-        " read's callers, such as `chains` and the gate; removed by v2 phase 4.6, with the old tree",
-    ),
     (
         "shipmill.walk",
         "the walk reads each issue's holder with `held_by` over the triage read's rows, its snapshot's"
@@ -105,8 +99,8 @@ READS_FORGE_ALONE: tuple[tuple[str, str], ...] = (
     ),
     (
         "shipmill.state.triage",
-        "the old names of the triage read's facts and reads, which `chains`, `pr_gate`, the watch and the old"
-        " CLI take from here; removed by v2 phase 4.6, with the old tree",
+        "the names of the triage read's facts and reads that `chains`, `pr_gate` and the old CLI still take from"
+        " here; removed by v2 phase 4.6, with the old tree",
     ),
 )
 """`(module, reason)`: a module outside `forge` and `store` that reads items through the forge with
@@ -302,7 +296,7 @@ def test_each_entry_names_its_reason_and_what_removes_it() -> None:
         "def f():\n    from shipmill.domain.items.item_rules import held_by as h\n    return h({}, None)\n",
         "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from shipmill.domain.items import item_rules\n"
         "def f() -> None:\n    item_rules.read_state()\n",
-        "from shipmill.state import triage\ndef f():\n    script = triage\n    return script.classify_open()\n",
+        "from shipmill.domain.items import item_rules\ndef f():\n    s = item_rules\n    return s.classify_open()\n",
         "from shipmill.item_rules import held_by as held_by\nX = held_by({}, None)\n",
         "from shipmill import item_rules\nX = item_rules.held_by({}, None)\n",
         "from ..domain.items import item_rules\nX = item_rules.classify_open()\n",

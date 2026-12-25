@@ -1,4 +1,4 @@
-"""#2947, spec 158: `items show` on this version's rules (`triage.rules_of`) gives the holder, chain and
+"""#2947, spec 158: `items show` on this version's rules (`item_rules.TriageRules`) gives the holder, chain and
 clears `status --item` gave for an issue held through a comment's hold sentence: one blocked on an
 open pull request, one blocked on an issue in progress through its pull request, and an umbrella
 whose holds and sub-issues all closed and whose check waits on the maintainer. `status --item`, dropped in
@@ -12,13 +12,13 @@ from pathlib import Path
 import pytest
 
 from shipmill import model, status
+from shipmill.domain.items import item_rules
 from shipmill.item_cache import Cache
 from shipmill.item_records import note_waits, waits_on
 from shipmill.model import GateRecord, ItemFacts, ItemRef
 from shipmill.ops import item_answer
-from shipmill.state import triage
 
-from . import threads, verdicts
+from . import answer_shown, threads, triage_rules, verdicts
 from .test_s158_item_cache import LOCAL, REPO, T0, Clock, Forge, ref
 from .test_s158_pull_rows import NOW, OWNER, RETRY, GitHub, issue, no_process, pull
 
@@ -32,15 +32,17 @@ def hold(*on: ItemRef, minute: int = 0) -> tuple[model.Remark, ...]:
     return tuple(threads.remark(threads.waits_on(str(r), repo=REPO), OWNER, at, repo=REPO) for r in on)
 
 
-def rules() -> triage.TriageRules:
+def rules() -> item_rules.TriageRules:
     """The production rules as `status --item` sets the triage read up: amy fills the maintainer role"""
-    return triage.rules_of(["--role", "maintainer=amy"], Path("."), RETRY, GitHub(), no_process)
+    return triage_rules.rules(
+        Path("."), RETRY, GitHub(), no_process, item_rules.Setup(roles={"maintainer": (("amy",), ())})
+    )
 
 
 def shown(tmp_path: Path, forge: Forge, number: int) -> dict[str, object]:
     cache = Cache(tmp_path / "shipmill", forge, Clock(), listed_mounts=LOCAL)
     try:
-        answer = item_answer.show(cache, ref(number), GateRecord(), rules(), NOW, DAY)
+        answer = answer_shown.show(cache, ref(number), GateRecord(), rules(), NOW, DAY)
     finally:
         cache.close()
     reading, placed = answer.reading, answer.placement
