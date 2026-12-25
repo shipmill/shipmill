@@ -7,6 +7,77 @@ bot.
 
 ## [Unreleased]
 
+## [0.410.0] - 2026-12-25
+
+### Fixed
+
+- The comment that hands the maintainer a `never` zone's pull request gives a merge command with its origin lines, so that hand merge no longer counts as `unknown` (#2631)
+- A deleted or moved issue no longer fails the triage read when it is a self-found issue whose reactions the read asks for: it drops out, as any other issue read by number does. The watch now reads every open pull request instead of the first 100, and refuses a list of 1000 or more, which `gh` may have cut (#3486)
+- `autonomy`, `window`, `roles`, `usage`, `decide levels`, `state triage`, `state intake`, `state watch`, `items show`, `product show`, `product ids`, `product plans`, `script trends` and `evals check` read the settings at the checkout's top. Run in a subfolder they found no config there and answered as if the repo had none; they now answer as at the top, and refuse a folder that doesn't exist or is in no git checkout (#3489)
+- `script fleet queue` runs each repo's triage read in that repo's clone, not in the folder it was started in (#3489)
+- Every reader now takes the `land` level from `[autonomy]` alone. The gate, `doctor`, the change classifier and `shipmill upgrade` read `land = "act"` from "merge when green" or "land" in `[agents] prompt` when the config set no agent stage, even from "do not land anything"; they now give the default, `propose`. A repo that relied on those words adds `land = "act"` to `[autonomy]`, and `doctor` warns until a level is set (#3490)
+- Triage: a request grouped into another repo's item first and an opportunity of its own repo second reads as grouped into its own repo's (#3491)
+- Markers: the App's markers count when `--bot-login` spells its login in another case (#3491)
+- State watch: a base branch reading takes the 64-digit commit id of a SHA-256 repository, and an age is never negative (#3491)
+- Goals report and state intake: incidents are counted by the config's `[operate] incident_label`, read at `origin/HEAD`, not always by `incident` (#3491)
+- Retro: a kept week is measured again when a rule it counts by changes, such as whom to trust (#3491)
+- Doctor: the `claim_minutes` check reads the launchd job's `StartInterval`, not a `--every` that nothing reads (#3491)
+- A rule's refusal, such as a time without a timezone, ends every command with its message and exit 2, not as an internal error (#3492)
+- Trust: a defect in the permission read stops the command instead of reading as no permission (#3492)
+- An origin on a host whose name only ends in `github.com`, such as `notgithub.com`, is no GitHub repository (#3492)
+- History: a session's `cost_usd` that is no finite number is refused, naming its line (#3492)
+- Every rule that reads a triage verdict counts only the verdict markers of trusted authors (D-16) (#3494)
+- The gate writes `gate.json`, the record of the sessions it started, to a temporary file and moves it into place, so no reader finds half a file. A malformed one now says to check that no session it names still runs and then to move it aside, never to delete it, and a launch time with no time zone, or a fingerprint or a session that is no string, reads as malformed (#3495)
+- Reads of GitHub that stopped short without saying so now read to the end or fail. An error on an issue that waits by a recorded line no longer drops its wait, an issue keeps its blockers past the first 20, a plan held until a release sees the release behind any number of newer tags, and a page with no cursor to go on from fails the read instead of being asked for again (#3496)
+- `status` reads an issue's state by the same settings as `state watch` and `items show`: `[agents] parked_days`, the self-found hold's date and the product's home, which it left out, so a parked issue read TRIAGED there and PARKED_DUE in the watch (#3505)
+- `decision answer` stopped halfway exits 2 with `written`, the relay's URL, and the same command again takes the label off without posting a second relay (S-171-3, #3509)
+- `decision answer` given twice posts one relay: the second says `already posted` with its URL and exits 0. `decision note` does the same when the newest record on the item already holds the same choice by the same person (#3226)
+- Item cache: a read begun before a write and ended after it, in the same process or another, no longer brings back or serves the item as it was before the write, and a list read that finishes late no longer replaces a newer one; a locked or damaged cache is a shipmill error naming the file, and processes that first open it at once all open it (S-171-45, #3510)
+- The merge gate says why a `shipmill` command it runs refused, not what uvx wrote on stderr (#3513)
+- A fork's approved pull request that the land window holds no longer holds every other pull request into its base, a fork named beside another pull request is judged once, and the fix for a fork's head missing from the checkout fetches that head (#3260)
+- `shipmill gh pr merge` adds the queued label only for a land window hold, and refuses `GATE_NO_VERDICT` for a QUEUED it can't explain (#3260)
+- `state triage`, `items show`, `state upstream` and the watch read whether a needs-decision question is answered by one rule: an answer or a relay that names another question, or a relay in the name of someone who is no maintainer, no longer answers it and leaves an earlier answer standing. An item that read answered by one may ask again once (#3514)
+- A maintainer's veto that quotes an agent's line counts for the triage read and the merge gate where the App is set (#3514)
+- `state triage` and `items show` read a question that repeats an answered one as answered, as the merge gate does. The item cache keeps a hash of each ask a question names, so its schema rises to 28 and each cache is read once more in full (#3514)
+- `shipmill state watch` names what stopped its chain walk: an unexpected error is a CHAIN_UNREADABLE row with the error's type and message, its traceback on stderr (#3519)
+- `shipmill link`, and a pool's take, report a link that ends in any unexpected error as failed, exit 1 with its traceback, where one other than an `OSError` stopped the whole command (#2858)
+- A readings comment counts in the hold rules only from the App or, where no App is set, a trusted author, so an outsider's can no longer hold an item or undo a reading (#3015)
+- `readings record` stopped between two comments exits 2 with `written`, the URLs of those it wrote, and the same command again makes the writes that are left (S-171-3, #3521)
+- `readings record` and `readings show` refuse a page of comments that names no next cursor, where they read the first page again without end (#3521)
+- `shipmill claim` whose new ref GitHub created without answering reads as claimed, and any other failed claim names the `--holder` to run it again with, so a rerun never meets its own claim as another holder's (#3523)
+- `github-issue-resolve` claims an issue with `--build` in a session the gate didn't start, and stops naming what holds it (#3217)
+- `items show`, `review history` and `script trends` refuse a config that is not UTF-8 text by its name instead of ending in `INTERNAL` (#3536)
+- `decide classify` and `decide record` find the checkout's top from a subfolder, where `decide classify` lost the decisions that may cover the change and `decide record` found no settings (#3536)
+- Goals report and state intake: blocker issues are counted by the config's `[gates] blocker_label`, read at `origin/HEAD`, not always by `release-blocker`; with the gate off, none is (#3553)
+
+### Added
+
+- `shipmill pool review --json` lists the self-found issues the triage read holds under `held`, proposes `held-stale` for one not updated for 30 days within the review's caps (least recently updated first), and notices a 30-day crossing from the list read alone; `shipmill pool take` closes a `held-stale` issue as not planned, with the decided comment and label at `notify` and `ask` (#3324)
+
+### Changed
+
+- A test now holds that no function of `domain` takes or gives a raw JSON mapping beyond a list of today's exceptions that may only shrink, and the item rules `verdicts_seen`, `checks_text`, `trusted_verdict` and `direction_gone` no longer take the triage marker that spec 160's verdict pair replaced; nothing they read or print changes (#3430)
+- Spec 171 lists its 27 build issues, and says that slice 14 closes #3226 and that an unknown config key doesn't stop the merge gate. Spec 158 says when the item cache drops a tombstone since S-171-45, and spec 003 no longer says that `gate.json` is deleted (#3482)
+- Spec 171 plans phase 4.2 of the move to v2, the operations: every write shipmill makes on GitHub in a session, from `shipmill decision answer` to `shipmill gh pr merge`, moves to the new core in 27 pull requests. D-228 to D-231 state an answer's rules on its marker alone, in place of D-93, D-85, D-103 and D-180. Nothing changes in this release (spec 171) (#3482)
+- Decisions: D-232 ends the reading of `[autonomy] land` from the words of `[agents] prompt`, which D-63 kept until no connected repo relied on it (#3490)
+- `decision answer` prints one flat JSON object unless stdout is a terminal or `--text` is given: `ok`, `command`, `item`, `comment`, `dry_run`, `label_removed`, `already` and `lines`, where `--json` gave `operation` and `result`. A refusal is the object every moved command prints, with every broken rule in it, and it exits 2 (S-171-1, S-171-2, #3509)
+- Every moved command's refusal says whose move comes next, in `next`: `you`, `maintainer` or `gate` (#3509)
+- `decision answer` reads the maintainers from `origin/HEAD`'s config, not the working tree's; where `origin/HEAD` names no commit it refuses before any write, with the two git commands that set it. It refuses a config with a key shipmill doesn't declare or no longer reads, such as `[agents] state_labels`, naming the key and the edit (S-171-48, #3509)
+- `shipmill decide classify` and `shipmill decide record` run from the v2 core (spec 171). Each prints JSON unless stdout is a terminal or `--text` is given, with `ok` and `command` beside the keys it had, and a refusal is a JSON object on stdout with exit 2. `decide classify` lists each config key shipmill doesn't know, a removed key included, under `refused` and judges by the rest, so such a key doesn't stop the merge gate's zone check, though a zone `[decisions]` misspells still does; `decide record` refuses one (#3511)
+- `decisions.py add --zone` reads `[decisions]` with the same parser as every command, so its refusal of a malformed table is worded as theirs (#3511)
+- Who decided a pull request, the trailers that name them, and a change's `Shipmill-Session:` and `Shipmill-Origin:` lines are read and written by the new core; credits and origin lines are the same (spec 171) (#3512)
+- The merge gate reads `docs/product.md` by the rule of `shipmill product check`: a direction it refuses on the default branch, a missing section among them, stops the gate with each break named by its file and line, and the maintainer merges the fix by hand (#3513)
+- The merge gate and `shipmill decide classify` read the sections of `REVIEW.md` as CommonMark (#3513)
+- `shipmill script chains show`, `impact`, `stalled` and `path` run from `shipmill.commands`. Their JSON is one object with `ok` and `command`: `rows` as before, `notes` for what GitHub refused to give, `outcome` (`clear` or `action`) on `show` and `stalled`, `days` on `stalled` and `milestone` on `path`. They print JSON unless stdout is a terminal or `--text` is given, a refusal is the object every command prints, and `path` over a milestone with nothing open prints no rows as JSON. Row fields and exit codes are as they were, save an unexpected error, which is `INTERNAL` and exits 1 (#3519)
+- `shipmill script landed` prints one JSON object off a terminal: `landed`, and each commit's `commit`, `subject`, `fate` and `copy`; `--text` prints the lines it printed before. It still exits 1 when a commit didn't land, and a git failure now exits 2, never 1. `shipmill marker render` prints its pair as before, and takes `--json` (spec 171) (#3520)
+- `readings record` and `readings show` print one flat JSON object unless stdout is a terminal or `--text` is given. `readings record` gives `ok`, `command`, `item`, `comment`, `dry_run`, `label_removed`, `already`, `lines`, `of`, `replaced` and `dropped`, where `--json` gave `operation` and `result`; `readings show` adds `ok` and `command` to its `item` and `texts`. A refusal is the object every moved command prints, and it exits 2 (S-171-1, S-171-23, #3521)
+- `readings record` writes only the readings comments that change: the same reading again writes nothing and says `already` (#3521)
+- `shipmill progress --json` prints one flat object: `ok`, `command`, `item`, `comment`, `dry_run`, `label_removed`, `already`, `lines` and `created`, where it nested them under `result` and named the command `operation`. `shipmill gh issue|pr comment <n> --status` runs the same operation and prints the comment's URL, where it printed GitHub's whole answer; a write that fails there exits 2, where it passed on `gh`'s own exit code (#3522)
+- `shipmill claim` prints one flat JSON object unless stdout is a terminal or `--text` is given: `ok`, `command`, `item`, `outcome` (`claimed`, `released`, `not claimed`, `held` or `not ready`), `holder`, `until` and `take`, which `--build` fills. `claim --list` prints one object with the list under `claims`, where `--json` printed the bare list. The exit codes stay: 1 when another holder's claim is live or `--build` found the start held (#3523)
+- `shipmill claim` reads `[agents] claim_minutes` from `origin/HEAD`'s config, not the working tree's, and refuses a config with a key shipmill doesn't declare or no longer reads (#3523)
+- `state watch`, `state triage`, `state intake`, `state upstream`, `items show`, `product plans`, `roles`, `usage`, `script trends` and `review history` read the settings the default branch has, at `origin/HEAD`, not the working tree's, as `status` does, so a branch can't set the rules it is read by. `--config` still wins where a command takes it, and `roles` takes it now. A checkout whose `origin/HEAD` names no commit is refused with the two git commands that set it (#3536)
+- `decide levels` reads the config at `origin/HEAD` by default, not the working tree's, as `decide classify` does, so a branch that sets a level is answered with the level it would replace. `--ref` still names another commit (#3546)
+
 ## [0.409.0] - 2026-12-25
 
 ### Changed
@@ -5896,7 +5967,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.409.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.410.0...HEAD
+[0.410.0]: https://github.com/shipmill/shipmill/compare/v0.409.0...v0.410.0
 [0.409.0]: https://github.com/shipmill/shipmill/compare/v0.408.0...v0.409.0
 [0.408.0]: https://github.com/shipmill/shipmill/compare/v0.407.0...v0.408.0
 [0.407.0]: https://github.com/shipmill/shipmill/compare/v0.406.0...v0.407.0
