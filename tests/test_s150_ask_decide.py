@@ -170,7 +170,7 @@ def test_s150_2_a_question_on_a_pull_request_names_the_head_and_ci_it_read() -> 
     done = asking.ask(ask_request(), hub, lambda _line: None)
     body = hub.writes[0][2]
     assert f"CI on {HEAD[:7]}: 3 checks green" in body.splitlines()
-    assert _gate().asked_at(marked(body)) == HEAD
+    assert question_family.head(marked(body)) == HEAD
     assert done.as_dict()["head"] == HEAD
 
 

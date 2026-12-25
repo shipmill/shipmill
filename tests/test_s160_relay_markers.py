@@ -13,7 +13,7 @@ from shipmill import question_family as qf
 from shipmill.agent_marker import marked
 from shipmill.answer import Comment, Item, Kind, Request
 from shipmill.decision_label import _triage
-from shipmill.domain.items import item_text
+from shipmill.domain.items import answers, item_text
 from shipmill.domain.measures.decision_tally import Talk, tally
 from shipmill.domain.measures.retro_weeks import weeks
 from shipmill.model import Kind as ItemKind
@@ -206,7 +206,7 @@ def test_s160_24_pr_gates_answer_and_refusal_come_from_the_relay_marker(
     said = threads.answer_to(reply, bots, {"amy"})
     assert (said or None) == answer_
     assert pg.retro().relay_refused(reply, bots) == refusal
-    assert pg.takes_recommended_reply(said or "") is (answer_ == "1")
+    assert answers.takes(said or "") is (answer_ == "1")
     # a legacy relay is prose no reader reads: no answer, no refusal
     legacy = {"author": {"login": BOT}, "body": marked("Decision by `@amy`, relayed by Claude Code\n\n1. Land it")}
     assert (threads.answer_to(legacy, bots, {"amy"}), pg.retro().relay_refused(legacy, bots)) == (
