@@ -15,7 +15,6 @@ import shlex
 import subprocess
 import sys
 from collections.abc import Mapping, Sequence
-from itertools import pairwise
 from pathlib import Path
 from typing import Any, Self
 from urllib.parse import parse_qsl, unquote
@@ -26,7 +25,7 @@ SUBS = re.compile(r"repos/[^/]+/[^/]+/issues/(\d+)/sub_issues")
 COMMENT = re.compile(r"repos/([^/]+/[^/]+)/issues/comments/(\d+)")
 REVIEWS = re.compile(r"repos/([^/]+/[^/]+)/pulls/(\d+)/reviews(?:\?.*)?")
 PULLS = re.compile(r"repos/([^/]+/[^/]+)/pulls\?(.*)")
-ITEM = re.compile(r"repos/([^/]+/[^/]+)/issues/(\d+)")
+ITEM = re.compile(r"repos/([^/]+/[^/]+)/(?:issues|pulls)/(\d+)")
 CALL = re.compile(r"\n[^\n]*\n<!-- shipmill:call [^\n]*-->\s*\Z")
 NEW_ID = 9_000_000_000
 LABELS = re.compile(r"repos/([^/]+/[^/]+)/issues/(\d+)/labels(?:/([^/]+))?")
@@ -37,6 +36,8 @@ ASKED = re.compile(
 MUTATION = re.compile(r"(add|remove)(BlockedBy|SubIssue)\(input: \{issueId: \$(\w+), \w+: \$(\w+)\}")
 STATE = re.compile(r"(i\d+): issueOrPullRequest\(number: (\d+)\) \{ \.\.\. on Issue \{ state \}")
 OBJECT = re.compile(r'(c\d+): object\(oid: "([0-9a-f]{40})"\)')
+TYPED = ("comment", "create", "new", "close", "reopen", "review")
+"""The words of `gh issue` and `gh pr` whose writes are kept as typed"""
 
 
 class Unrecorded(AssertionError):
@@ -94,6 +95,8 @@ class Replay:
             return code, ("HTTP/2.0 200 OK\r\n\r\n" + out if "--include" in words and code == 0 else out), err
         if words[:1] in (["issue"], ["pr"]) and words[1:2] == ["edit"]:
             return self._edit(words)
+        if self.state.get("typed") and words[:1] in (["issue"], ["pr"]) and words[1:2] and words[1] in TYPED:
+            return self._typed(words, stdin)
         if words[:2] == ["issue", "close"] and words[3:] == ["-R", self.state["repo"], "--reason", "not planned"]:
             route = f"repos/{self.state['repo']}/issues/{words[2]}"
             fields = {"state": "closed", "state_reason": "not_planned"}
@@ -330,8 +333,10 @@ class Replay:
     def _edit(self, words: list[str]) -> tuple[int, str, str]:
         """`gh issue|pr edit <n>` with labels, the one form an operation writes"""
         item = self._item(words[2])
-        flags = dict(zip(words[3::2], words[4::2], strict=True))
+        flags = dict(zip(words[3::2], words[4::2], strict=False))
         target = flags.pop("-R", None)
+        if item is not None and target is None:
+            return self._typed(words, None)
         if item is None or target != self.state["repo"] or not set(flags) <= {"--add-label", "--remove-label"}:
             return self._recorded(words)
         labels = item["issue"]["labels"]
@@ -372,6 +377,15 @@ class Replay:
             return 1, "", f'a pull request for branch "{given["head"]}" into branch "{given["base"]}" already exists'
         held = {str(number): {"issue": pull, "comments": []}}
         return self._write("CREATE", "pulls", given, lambda: self.state["items"].update(held), pull["html_url"] + "\n")
+
+    def _typed(self, words: list[str], stdin: str | None) -> tuple[int, str, str]:
+        """A write in gh's own words, kept as given, with what gh fed it: a comment, a create, a close, a
+        reopen or a review. It answers with the URL gh prints; the item is left as it was"""
+        named = next((w for w in words[2:] if w.isdigit() or w.startswith("https://github.com/")), "")
+        number = named.rpartition("/")[2] or str(max(map(int, self.state["items"]), default=0) + 1)
+        page = f"https://github.com/{self.state['repo']}/issues/{number}"
+        out = f"{page}#issuecomment-{NEW_ID}\n" if words[1] == "comment" else f"{page}\n" if not named else ""
+        return self._write("GH", " ".join(words[:2]), {"words": words, "stdin": stdin}, lambda: None, out)
 
     def _write(self, method: str, target: str, body: Any, land: Any, out: str) -> tuple[int, str, str]:
         broken = self.state["fail"].pop(str(len(self.writes)), None)
@@ -547,6 +561,8 @@ def _ref(ref: str, sha: str) -> dict[str, Any]:
 
 
 def _uncalled(value: Any) -> Any:
+    if isinstance(value, list):
+        return [_uncalled(one) for one in value]
     return CALL.sub("", value).rstrip() if isinstance(value, str) else value
 
 
@@ -563,7 +579,7 @@ def main(state: str, *args: str) -> int:
     """gh on `PATH`: one call answered, and the state written back"""
     path = Path(state)
     replay = Replay.of(path)
-    reads_stdin = any(pair in (("--input", "-"), ("--body-file", "-")) for pair in pairwise(args))
+    reads_stdin = any(arg == "-" or arg.endswith("=@-") for arg in args)
     code, out, err = replay.answer(args, sys.stdin.read() if reads_stdin else None)
     replay.save(path.parent)
     sys.stdout.write(out)

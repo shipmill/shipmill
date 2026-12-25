@@ -445,6 +445,8 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
             "shipmill.ops.moves",
             "shipmill.ops.opportunity_moves",
             "shipmill.ops.project_moves",
+            "shipmill.ops.label_move",
+            "shipmill.ops.text_write",
             "shipmill.ops.progress",
             "shipmill.ops.claim",
             "shipmill.ops.readings",

@@ -13,13 +13,6 @@ import pytest
 from shipmill import item_rules, marker_text, thread_marks
 from shipmill.agent_marker import marked
 from shipmill.app import OPTIONAL_PERMISSIONS
-from shipmill.app_gh import (
-    NO_PAIRS,
-    body_edit,
-    hold_edit_by_operation,
-    hold_malformed_markers,
-    hold_writer_by_operation,
-)
 from shipmill.commands.marker_render import render
 from shipmill.domain.measures import thread_answers
 from shipmill.model import ItemRef, Malformed, Marker
@@ -28,6 +21,7 @@ from shipmill.permission_notice import verified
 from shipmill.thread_marks import CheckKind, CheckMark, HandOffMark
 
 from . import threads
+from .text_rules import checked
 
 REPO = "acme/web"
 BOT = "shipmill-acme[bot]"
@@ -196,14 +190,11 @@ def test_s160_7_a_legacy_hand_off_veto_or_check_reads_as_never_written() -> None
 def test_s160_3_a_session_writes_each_thread_kind_through_shipmill_gh(kind: str) -> None:
     body = marked(f"{render(kind, RENDERED[kind][0], REPO)}\nWhat the session did.")
     args = ["issue", "comment", "41", "-R", REPO, "--body", body]
-    hold_writer_by_operation(args, NO_PAIRS, read_file)
-    hold_malformed_markers(args)
+    checked(args)
     route = f"repos/{REPO}/issues/comments/9"
-    edit = body_edit(["api", "-X", "PATCH", route, "-f", f"body={body}"], read_file)
-    assert edit is not None
-    hold_malformed_markers(["api", "-X", "PATCH", route, "-f", f"body={body}"], edit)
-    hold_edit_by_operation(edit, marked("The comment before."))  # a session's own kind, added on an edit
-    hold_edit_by_operation(edit, body)
+    edit = ["api", "-X", "PATCH", route, "-f", f"body={body}"]
+    checked(edit, was=marked("The comment before."))  # a session's own kind, added on an edit
+    checked(edit, was=body)
 
 
 @pytest.mark.parametrize("text", LEGACY)
@@ -213,8 +204,8 @@ def test_s160_7_a_legacy_thread_spelling_never_reaches_github_or_claims_no_kind(
     (S-160-2) and nothing reads them"""
     args = ["issue", "comment", "41", "-R", REPO, "--body", marked(text)]
     if text.startswith("<!-- shipmill:check-"):
-        hold_malformed_markers(args)
+        checked(args)
         return
     with pytest.raises(Refused) as raised:
-        hold_malformed_markers(args)
+        checked(args)
     assert code_of(raised) is Code.MARKER_MALFORMED

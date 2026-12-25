@@ -47,3 +47,30 @@ def status_named(stderr: str) -> int | None:
     """The status gh names in its error (`HTTP 404`), None when it names none"""
     found = HTTP_STATUS.search(stderr)
     return int(found.group(1)) if found else None
+
+
+# -- a text write's words, for `forge.gh_text` ---------------------------------------------------
+
+QUERY = re.compile(r"[?#]")  # where an endpoint's path ends
+NUMBER = re.compile(r"#?([1-9][0-9]*)")
+ITEM_URL = re.compile(r"https?://github\.com/([A-Za-z0-9-]+/[A-Za-z0-9._-]+)/(?:issues|pull)/([1-9][0-9]*)(?:[/?#].*)?")
+# the REST endpoints that create a record with a body, and those that edit one
+API_CREATES = re.compile(
+    r"repos/([^/]+/[^/]+)/(?:issues|issues/[0-9]+/comments|pulls|pulls/[0-9]+/comments"
+    r"|pulls/[0-9]+/comments/[0-9]+/replies|pulls/[0-9]+/reviews)",
+    re.IGNORECASE,
+)
+API_EDITS = re.compile(
+    r"repos/([^/]+/[^/]+)/(?:issues/[0-9]+|pulls/[0-9]+|issues/comments/[0-9]+|pulls/comments/[0-9]+"
+    r"|pulls/[0-9]+/reviews/[0-9]+)",
+    re.IGNORECASE,
+)
+API_REVIEW_EVENTS = re.compile(r"repos/[^/]+/[^/]+/pulls/[0-9]+/reviews/[0-9]+/events", re.IGNORECASE)
+API_ITEM = re.compile(r"repos/([^/]+/[^/]+)/(?:issues|pulls)/0*([1-9][0-9]*)(?=/|\Z)", re.IGNORECASE)
+API_LABELS = re.compile(r"repos/[^/]+/[^/]+/issues/[0-9]+/labels(?:/(.+))?", re.IGNORECASE)
+MUTATIONS = re.compile(  # each writes a body
+    r"\b(addComment|updateIssueComment|createIssue|updateIssue|createPullRequest|updatePullRequest"
+    r"|addPullRequestReview|submitPullRequestReview|updatePullRequestReview|addPullRequestReviewComment"
+    r"|addPullRequestReviewThread|addDiscussionComment|updateDiscussionComment|createDiscussion"
+    r"|updateDiscussion)\b"
+)

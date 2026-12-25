@@ -1,17 +1,18 @@
 """A login a text mentions, as GitHub reads one and emails its owner (D-61)"""
 
 from shipmill.domain import grammar
+from shipmill.domain.marks import codec
 
 
 def bare_mention(text: str) -> str | None:
-    """The first login text mentions bare, outside a code span, a fenced block and an HTML comment;
+    """The first login text mentions bare, outside a marker, a code span, a fenced block and an HTML comment;
     None when it mentions nobody. An email, a path and an App's `@<slug>[bot]` mention nobody"""
     kept: list[str] = []
     fence = ""
     for line in text.splitlines():
         mark = grammar.BODY_FENCE.match(line)
         if mark is None:
-            if not fence:
+            if not fence and not codec.marker_line(line):
                 kept.append(line)
         elif not fence:
             fence = mark[1]

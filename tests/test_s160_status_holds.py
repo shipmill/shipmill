@@ -14,15 +14,7 @@ import pytest
 
 from shipmill import command_marks, item_rules, marker_text, model, walk
 from shipmill.agent_marker import marked
-from shipmill.app_gh import (
-    NO_PAIRS,
-    ComposedPairs,
-    body_edit,
-    hold_edit_by_operation,
-    hold_malformed_markers,
-    hold_wait_by_operation,
-    hold_writer_by_operation,
-)
+from shipmill.app_gh import ComposedPairs
 from shipmill.cli import REVERT_PAIRS, WAIT_PAIRS
 from shipmill.command_marks import RevertMark, Said, WaitMark
 from shipmill.domain.items import readings
@@ -31,6 +23,7 @@ from shipmill.model import CommentRef, ItemRef, Marker
 from shipmill.operations import Code, Refused
 
 from . import threads
+from .text_rules import checked
 
 REPO = threads.REPO  # acme/web
 ISSUE = 41
@@ -125,8 +118,8 @@ def test_s160_7_a_legacy_spelling_is_unread(legacy: str) -> None:
     assert command_marks.reverted(body) is None and item_rules.reverts(issue(node(body)), BOT) == {}
     assert holds(node(body)) == set()
     with pytest.raises(Refused) as raised:
-        hold_malformed_markers(["issue", "comment", "41", "-R", REPO, "--body", body])
-    assert code_of(raised) is Code.MARKER_MALFORMED
+        checked(["issue", "comment", "41", "-R", REPO, "--body", body])
+    assert code_of(raised) is (Code.WAIT_BY_OPERATION if "waits-on" in legacy else Code.MARKER_MALFORMED)
 
 
 def test_s160_7_walk_reads_the_newest_waits_on_pair_by_the_bot_a_turn_included() -> None:
@@ -249,8 +242,9 @@ def test_s160_3_a_hand_pair_is_refused_anywhere_in_a_text(kind: str) -> None:
             ["issue", "create", "-R", REPO, "--title", "t", "--body", marked(text)],
         ):
             with pytest.raises(Refused) as raised:
-                hold_writer_by_operation(args, NO_PAIRS, read_file)
-            assert code_of(raised) is Code.WRITER_BY_OPERATION
+                checked(args)
+            waits = kind == "waits-on" and args[1] == "comment"  # its own rule reads a comment first
+            assert code_of(raised) is (Code.WAIT_BY_OPERATION if waits else Code.WRITER_BY_OPERATION)
 
 
 @pytest.mark.parametrize("kind", PAIRS)
@@ -258,32 +252,23 @@ def test_s160_3_each_kind_passes_on_its_own_route_on_create_and_on_a_later_edit(
     pair, route = PAIRS[kind]
     body = marked(f"{pair}\nWhat the command wrote.")
     args = ["issue", "comment", "41", "-R", REPO, "--body", body]
-    hold_writer_by_operation(args, route, read_file)
-    hold_malformed_markers(args)
-    hold_wait_by_operation(args, kind == "waits-on")
+    checked(args, route)
     path = f"repos/{REPO}/issues/comments/9"
     patch = ["api", "-X", "PATCH", path, "-f", f"body={body}"]
-    edit = body_edit(patch, read_file)
-    assert edit is not None
-    hold_malformed_markers(patch, edit)
-    hold_wait_by_operation(patch, kind == "waits-on", edit)
-    hold_edit_by_operation(edit, marked("Before."), composed=route)
-    hold_edit_by_operation(edit, body)  # an edit that keeps the pair passes off the route too
+    checked(patch, route, was=marked("Before."))
+    if kind != "waits-on":  # which `shipmill wait` alone writes into a comment, kept or not
+        checked(patch, was=body)  # an edit that keeps the pair passes off the route too
     with pytest.raises(Refused) as raised:
-        hold_edit_by_operation(edit, marked("Before."))
-    assert code_of(raised) is Code.WRITER_BY_OPERATION
+        checked(patch, was=marked("Before."))
+    assert code_of(raised) is (Code.WAIT_BY_OPERATION if kind == "waits-on" else Code.WRITER_BY_OPERATION)
 
 
 def test_s160_3_the_status_patch_passes_every_guard() -> None:
     """A `--status` write's PATCH of the status comment: its text replaced, its pair kept"""
     old, new = threads.status("Old", "2026-12-01 10:00"), threads.status("New")
     patch = ["api", "-X", "PATCH", f"repos/{REPO}/issues/comments/9", "-f", f"body={new}"]
-    edit = body_edit(patch, read_file)
-    assert edit is not None
-    hold_wait_by_operation(patch, False, edit)
-    hold_malformed_markers(patch, edit)
-    hold_edit_by_operation(edit, old, composed=ComposedPairs.of("status"))
-    hold_edit_by_operation(edit, old)
+    checked(patch, ComposedPairs.of("status"), was=old)
+    checked(patch, was=old)
 
 
 def test_s147_10_a_waits_on_line_anywhere_is_refused_but_on_waits_own_route() -> None:
@@ -291,10 +276,11 @@ def test_s147_10_a_waits_on_line_anywhere_is_refused_but_on_waits_own_route() ->
     for text in (f"{pair}\nby hand", f"Words first.\n{pair}", "<!-- shipmill:waits-on acme/web#12 -->"):
         args = ["issue", "comment", "41", "-R", REPO, "--body", marked(text)]
         with pytest.raises(Refused) as raised:
-            hold_wait_by_operation(args, False)
+            checked(args)
         assert code_of(raised) is Code.WAIT_BY_OPERATION
-        hold_wait_by_operation(args, True)
-    hold_wait_by_operation(["issue", "comment", "41", "-R", REPO, "--body", threads.status("x")], False)
+        if "item=" in text:
+            checked(args, WAIT_PAIRS)
+    checked(["issue", "comment", "41", "-R", REPO, "--body", threads.status("x")], ComposedPairs.of("status"))
 
 
 def test_s160_3_an_edit_that_moves_a_quoted_pair_into_the_opening_run_is_refused() -> None:
@@ -305,17 +291,16 @@ def test_s160_3_an_edit_that_moves_a_quoted_pair_into_the_opening_run_is_refused
     current = marked(f"The review said:\n\n{pair}\n\nquoted from #3")
     moved = marked(f"{pair}\nThe review said this.")
     patch = ["api", "-X", "PATCH", f"repos/{REPO}/issues/comments/9", "-f", f"body={moved}"]
-    edit = body_edit(patch, read_file)
-    assert edit is not None
     with pytest.raises(Refused) as raised:
-        hold_edit_by_operation(edit, current)
+        checked(patch, was=current)
     assert code_of(raised) is Code.WRITER_BY_OPERATION
-    hold_edit_by_operation(edit, moved)  # it opened the body already: kept
+    checked(patch, was=moved)  # it opened the body already: kept
     lower = marked(f"Still quoted:\n\n{pair}\n")
-    down = body_edit(["api", "-X", "PATCH", f"repos/{REPO}/issues/comments/9", "-f", f"body={lower}"], read_file)
-    assert down is not None
-    hold_edit_by_operation(down, current)  # kept lower down: nothing new
-    hold_edit_by_operation(down, moved)  # moved down from the top: it counts for less, not more
+    down = ["api", "-X", "PATCH", f"repos/{REPO}/issues/comments/9", "-f", f"body={lower}"]
+    checked(down, was=current)  # kept lower down: nothing new
+    with pytest.raises(Refused) as raised:  # moved down from the top it no longer counts, so it is dropped (#3316)
+        checked(down, was=moved)
+    assert code_of(raised) is Code.WRITER_BY_OPERATION
 
 
 def test_s160_23_a_reading_binds_by_id_and_time() -> None:

@@ -5,8 +5,9 @@ decide` (`test_decision_decide.py` has its `ADVISORY` rule); `shipmill gh` refus
 import pytest
 
 from shipmill import question_family
-from shipmill.app_gh import hold_record_by_operation
 from shipmill.operations import Code, Refused
+
+from .text_rules import checked
 
 DECIDED = (
     f"{question_family.pair('decided', zone='security', until='2026-11-25T10:00:00Z')}\n"
@@ -25,5 +26,5 @@ DECIDED = (
 )
 def test_s030_25_a_decided_comment_by_hand_is_refused_whatever_the_item_names(args: list[str]) -> None:
     with pytest.raises(Refused) as refused:
-        hold_record_by_operation(args, False)
+        checked(args)
     assert [r.code for r in refused.value.refusals] == [Code.DECIDED_BY_OPERATION]

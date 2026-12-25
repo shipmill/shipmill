@@ -14,15 +14,22 @@ import pytest
 
 from shipmill import item_cache, item_list, model
 from shipmill.app_gh import RouteWrite, route_write
-from shipmill.cli import main
+from shipmill.cli import _text_rules, main
+from shipmill.domain.items.text_write import TextRecord, Went
+from shipmill.domain.items.thread import Thread
+from shipmill.forge.gh_text import text_call
+from shipmill.forge.item_hub import read_thread
 from shipmill.label_registry import TEXT_WAIT
 from shipmill.model import ItemFacts, ItemRef, Kind, Labelled, LabelName
+from shipmill.ops.text_write import text_write
 
 from . import test_s158_settle as settle
+from . import threads
 from .test_app import REPO, FakeSigner
 from .test_app_gh import Host, checkout
 from .test_app_gh import host as host  # noqa: F401  (the fixture)
 from .test_app_token import MintApi
+from .text_rules import edit, unread
 
 SEVEN = ItemRef(REPO, 7)
 EIGHT = ItemRef(REPO, 8)  # an item no route here writes on: its row and listing entry stay
@@ -169,10 +176,10 @@ def test_s158_37_a_comment_or_an_unnamed_route_drops_the_row_alone(tmp_path: Pat
     assert listing is not None and set(listing.items) == {7, 8}
 
 
-# proves: S-158-37
-def test_s158_37_a_gh_api_write_names_no_change(tmp_path: Path, host: Host) -> None:
+# proves: S-171-39
+def test_s171_39_a_comment_through_gh_api_drops_its_row_as_gh_issue_comment_does(tmp_path: Path, host: Host) -> None:
     folder, _ = routed(tmp_path, host, ["api", f"repos/{REPO}/issues/7/comments", "-f", "body=Rebased"])
-    assert set(rows(folder)) == {SEVEN, EIGHT}
+    assert set(rows(folder)) == {EIGHT}
     listing = kept(folder)
     assert listing is not None and set(listing.items) == {7, 8}
 
@@ -190,7 +197,11 @@ def test_s158_37_an_issue_create_names_the_issue_its_url_gives_and_drops_the_lis
 # proves: S-158-37
 @pytest.mark.parametrize(
     "args",
-    [["issue", "edit", "7", "--add-label", "held"], ["issue", "close", "7"], ["pr", "merge", "7", "--squash"]],
+    [
+        ["issue", "edit", "7", "--add-label", "held"],
+        ["issue", "close", "7", "-r", "not planned"],
+        ["pr", "merge", "7", "--squash"],
+    ],
     ids=["label edit", "close", "merge"],
 )
 def test_s158_37_a_failed_write_drops_its_rows_and_the_listing_it_may_have_moved(
@@ -270,38 +281,97 @@ def test_s158_37_a_route_in_a_checkout_with_no_item_cache_makes_none(tmp_path: P
 
 
 LABELS = tuple(Labelled(ref, (LabelName("a"), LabelName("b")), (LabelName("c"),)) for ref in (SEVEN, EIGHT))
-# What route_write names for each case, as RouteWrite's fields, built in the test so the module
-# imports on a tree whose RouteWrite lacks a field
-ROUTES: dict[str, tuple[list[str], dict[str, object]]] = {
-    "comment": (["issue", "comment", "7", "-b", "x"], {"touched": (SEVEN,), "texts": (SEVEN,)}),
+
+
+class Hub:
+    """An issue whose write ends as `went`"""
+
+    app = False
+    went = Went(0)
+
+    def login(self) -> str:
+        return "amy"
+
+    def thread(self, ref: ItemRef) -> Thread:
+        return read_thread(lambda *args: threads.rest_item(7) if "--paginate" not in args else "", ref, "amy")
+
+    def head(self, ref: ItemRef) -> str:
+        raise AssertionError(ref)
+
+    def record(self, path: str) -> TextRecord:
+        return TextRecord("Before.", None, SEVEN)
+
+    def steps(self, ref: ItemRef) -> list[tuple[ItemRef, model.Labels]]:
+        raise AssertionError(ref)
+
+    def author(self, decided: int | None) -> str | None:
+        return None
+
+    def write(self, body: str | None) -> Went:
+        return self.went
+
+
+class Failed(Hub):
+    went = Went(1)
+
+
+CLOSED = (model.ItemClosed(SEVEN, None, None),)
+# What an operation's Done and result name for each case: touched, wrote, unlisted, texts
+WRITES: dict[str, tuple[Hub, list[str], tuple[object, ...]]] = {
+    "comment": (Hub(), ["issue", "comment", "7", "-b", "x"], ((SEVEN,), (), (), (SEVEN,))),
+    "comment edited": (Hub(), edit("x"), ((SEVEN,), (), (), (SEVEN,))),
     "labels of two items": (
-        ["issue", "edit", "7", "8", "--add-label", "a,b", "--remove-label", "c", "-R", REPO],
-        {"touched": (SEVEN, EIGHT), "wrote": LABELS},
+        Hub(),
+        ["issue", "edit", "7", "8", "--add-label", "a,b", "--remove-label", "c"],
+        ((SEVEN, EIGHT), LABELS, (), ()),
     ),
     "a label both ways": (
+        Hub(),
         ["issue", "edit", "7", "--add-label", "a", "--remove-label", "a"],
-        {"touched": (SEVEN,), "unlisted": (REPO,)},
+        ((SEVEN,), (), (REPO,), ()),
     ),
     "close by URL": (
+        Hub(),
         ["issue", "close", f"https://github.com/{REPO}/issues/7"],
-        {"touched": (SEVEN,), "wrote": (model.ItemClosed(SEVEN, None, None),)},
+        ((SEVEN,), CLOSED, (), ()),
     ),
-    "merge by branch": (["pr", "merge", "feature-branch"], {"unlisted": (REPO,)}),
-    "pr edit labels": (["pr", "edit", "7", "--add-label", "a"], {"touched": (SEVEN,), "unlisted": (REPO,)}),
-    "pr edit title": (["pr", "edit", "7", "--title", "t"], {"touched": (SEVEN,)}),
-    "read": (["issue", "view", "7"], {}),
-    "help": (["issue", "close", "7", "--help"], {}),
-    "gh api": (["api", "-X", "PATCH", f"repos/{REPO}/issues/7", "-f", "state=closed"], {}),
-    "create with no URL": (["issue", "create", "-t", "T", "-b", "x"], {"unlisted": (REPO,)}),
-    "another command": (["label", "create", "held"], {}),
+    "close by api": (
+        Hub(),
+        ["api", "-X", "PATCH", f"repos/{REPO}/issues/7", "-f", "state=closed"],
+        ((SEVEN,), CLOSED, (), ()),
+    ),
+    "close that failed": (Failed(), ["issue", "close", "7"], ((SEVEN,), (), (REPO,), ())),
+    "pr edit labels": (Hub(), ["pr", "edit", "7", "--add-label", "a"], ((SEVEN,), (), (REPO,), ())),
+    "pr edit title": (Hub(), ["pr", "edit", "7", "--title", "t"], ((SEVEN,), (), (), ())),
+    "create with no URL": (Hub(), ["issue", "create", "-t", "T", "-b", "x"], ((), (), (REPO,), ())),
+}
+
+
+# proves: S-158-37, S-171-39
+@pytest.mark.parametrize("case", list(WRITES))
+def test_s158_37_a_text_write_names_its_changes(case: str) -> None:
+    hub, args, named = WRITES[case]
+    call = text_call(args, REPO, unread)
+    assert call is not None
+    effect = text_write(hub, call.write, _text_rules({}, (), record=False, hand=True))
+    found = effect.result
+    assert (effect.done.touched, effect.done.wrote, found.unlisted, found.texts) == named
+
+
+ROUTES: dict[str, tuple[list[str], RouteWrite]] = {
+    "merge": (["pr", "merge", "7"], RouteWrite((SEVEN,), CLOSED)),
+    "merge by branch": (["pr", "merge", "feature-branch"], RouteWrite(unlisted=(REPO,))),
+    "read": (["issue", "view", "7"], RouteWrite()),
+    "help": (["issue", "close", "7", "--help"], RouteWrite()),
+    "another command": (["label", "create", "held"], RouteWrite()),
 }
 
 
 # proves: S-158-37
 @pytest.mark.parametrize("case", list(ROUTES))
 def test_s158_37_route_write_reads_its_changes_from_the_args_alone(case: str) -> None:
-    args, fields = ROUTES[case]
-    assert route_write(args, REPO, "") == RouteWrite(**fields)  # type: ignore[arg-type]
+    args, named = ROUTES[case]
+    assert route_write(args, REPO) == named
 
 
 # proves: S-158-37

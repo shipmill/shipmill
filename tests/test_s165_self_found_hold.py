@@ -18,7 +18,6 @@ from typing import Any
 import pytest
 
 from shipmill import item_facts, item_marks, model, plan_marks, start
-from shipmill.app_gh import marked_args
 from shipmill.domain.items import item_rules, triage_context
 from shipmill.domain.items.origin import GATE_ENV
 from shipmill.forge import triage_queries
@@ -30,6 +29,7 @@ from .test_s158_triage_facts import BOT, REPO, T0, author, issue, round_trip, sa
 from .test_start import blocked_row, held_clauses, walked
 from .test_triage_patch import gh_answer
 from .test_triage_state import forward
+from .text_rules import checked
 
 pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
 
@@ -47,14 +47,14 @@ def no_read(flag: str, path: str) -> str:
 
 
 def sent_body(args: list[str]) -> str:
-    """The --body marked_args handed gh: the last one"""
+    """The --body gh got: the last one"""
     return [value for name, value in zip(args, args[1:], strict=False) if name == "--body"][-1]
 
 
 def filed(text: str = "Found a fault in the walk.", gate: bool = True) -> str:
     """A body as `shipmill gh issue create` sends it (S-165-2): its `filed` pair, `origin=gate`
     with SHIPMILL_GATE=1 and `origin=steered` without, under any pair text opens with, signed"""
-    return sent_body(marked_args(["issue", "create", "-t", "t", "-b", text], no_read, {GATE_ENV: "1"} if gate else {}))
+    return sent_body(checked(["issue", "create", "-t", "t", "-b", text], environ={GATE_ENV: "1"} if gate else {}))
 
 
 def node(
@@ -110,7 +110,7 @@ def read(
 
 
 IMPLEMENT = said(verdicts.verdict("implement", "."))  # the App's triage verdict: NEEDS_PR
-NOTED = sent_body(marked_args(["issue", "comment", "7", "-b", "Noted."], no_read, {}))  # the App's comment
+NOTED = sent_body(checked(["issue", "comment", "7", "-b", "Noted."]))  # the App's comment
 
 
 # -- S-165-3: the hold ---------------------------------------------------------------------------
@@ -127,7 +127,7 @@ def test_s165_3_a_triaged_self_found_issue_reads_blocked_where_it_would_read_nee
 
 
 def test_s165_3_an_issue_with_no_filed_pair_is_held_too() -> None:
-    signed = sent_body(marked_args(["issue", "comment", "7", "-b", "Found it."], no_read, {}))
+    signed = sent_body(checked(["issue", "comment", "7", "-b", "Found it."]))
     assert "shipmill:filed" not in signed
     assert read(node(signed)) == ("BLOCKED", NOTE)
 

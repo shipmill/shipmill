@@ -125,7 +125,6 @@ Writes to an item:
 
 | Declaration | Carries | Written by | Read by |
 |---|---|---|---|
-| `app_gh.IssueClose` | `repo`, `number` a `gh issue close` names | `app_gh` | `handoff_close` |
 | `app_gh.StatusWrite` | `repo`, `number`, the text of a `--status` write (spec 090) | `app_gh` | `cli`, through `ops.progress` |
 | `gate.GhWrite` | the `number` a session's `shipmill gh issue|pr` write names (spec 138) | `gate` | `gate` |
 | `model.ItemClosed` | a close a write made: `ref`, `at`, `actor`, `reason`, from GitHub's answer (S-158-32) | `app_gh`, `cli`, `github` | `app_gh`, `cli`, `github`, `item_cache` |
@@ -304,7 +303,6 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 | `walk.Questions`, `status.QuestionsRoom` | the `[agents] questions` limit and the items waiting under it (spec 120) | `walk`, `status` | `gate` |
 | `ops.project_moves.ProjectMove` | `relay`, `verb`, `reason`, `note` of a move of a project's head | the seven `commands/project_*` | `ops.project_moves` |
 | `status.Waiting` | the `issues` and `pulls` that wait on a decision, from the NEEDS_DECISION row | `status` | `status` |
-| `app_gh.LabelEdit` | an edit that adds or removes `needs-decision` | `app_gh` | `decision_label` |
 | `ops.decision_ask.Ask`, `ops.decision_decide.Decide`, `ops.triage_verdict.Verdict` | `decision ask` (`number`, `to`, `question`, `options`, `recommended`, `zone`, ...), `decision decide` (`number`, `to`, `zone`, `text`, `why`, `not_taken`) and `triage verdict` (`number`, `word`, `plan`, `files`, ...), spec 150; they replaced `app_gh.DecidedComment` and `RelayComment`, which `app_gh` now tests with `question_family.is_decided` and `is_relay` | `commands/decision_ask`, `commands/decision_decide`, `commands/triage_verdict` | `ops/` |
 | `ops.decision_note.Note`, `ops.decision_veto.Veto` | `relay` with the `text` and `until` of a note on a decision, or the `text` and `note` of a veto | `commands/decision_note`, `commands/decision_veto` | `ops/` |
 | `github-issue-triage/decisions.Entry` | a `D-n` entry: `number`, `title`, `fields` | `decisions.py` | `decisions.py` |
@@ -838,7 +836,7 @@ the issue that splits it.
 | `config` | Adapter | the strict reader of `.github/shipmill.toml` |
 | `config_marks` | Model | the config and setup issues' markers (spec 160): the one reader of the `upgrade`, `direction` and `permission` pairs, their writers' pairs, and the unread issue with none (D3) |
 | `decide` | Policy | `[decisions]`: each zone's level (spec 030, D-48) |
-| `decision_label` | Guardrails | the needs-decision label's add and remove, read from the thread (`hold_label`), and the zone and head readers |
+| `ops.label_move` | Guardrails | when the needs-decision label goes on and off an item, read from its thread (`held`) |
 | `deploy_runner` | Adapter | a doctor row on self-hosted deploy runners (spec 063) |
 | `deprecations` | Adapter | the catalogue of deprecated config keys (D-63) |
 | `deprecations_report` | Adapter | a report: which connected repos rely on a deprecated key (spec 047) |
@@ -856,7 +854,7 @@ the issue that splits it.
 | `github_auth` | Adapter | the launch's GitHub preflight (spec 048) |
 | `github_budget` | Adapter | the host's budget per GitHub rate limit (spec 114); `forge.budget` since spec 166, this module its entry point and the state folder's reader |
 | `gitrepo` | Adapter | the git operations on a checkout |
-| `handoff_close` | Guardrails | refuses `shipmill gh issue close` over a person's open sub-issue (#1313) |
+| `ops.text_write` | Guardrails | what a plain text write of `shipmill gh` may say, and what a close may leave behind (S-171-38, S-171-39) |
 | `history` | Reconciler | the gate's side of its journals of ticks and sessions (spec 113); `commands/history` reads them |
 | `hooks` | Guardrails | the delivery hooks' self-test (spec 026) |
 | `host_pause` | Reconciler | the host's pause on a rate limit or a full disk (spec 095) |
@@ -968,12 +966,12 @@ from the package; #2645 moves the state scripts' logic into the package:
   which routes every relay to its operation
 - **Asking and deciding were free comments.** #2731 (spec 150) gave the needs-decision
   question, the decided comment, and the allowing verdict their operations (`ops/decision_ask.py`, `ops/decision_decide.py`, `ops/triage_verdict.py`), and
-  `shipmill gh` refuses each by hand; only `decision_label.hold_label` still reads the thread
+  `shipmill gh` refuses each by hand; only `ops.label_move.held` still reads the thread
 - **A session's progress and a pull request's wait are comments.** The status comment (spec
   090) and a pull request's wait (spec 137) have no operation: #2730
 - **The holds that read no body answer in prose.** `hold_short_head`, `hold_method`,
   `cli._hold_never` (a `never` zone, a `needs-decision` label, or a merge method the repo
-  doesn't allow, on `gh pr merge`), the merge gate (`merge_gate`), `handoff_close.hold_close`
+  doesn't allow, on `gh pr merge`), the merge gate (`merge_gate`), `ops.text_write`
   and `pr_gate.py`'s refusals sit in the write
   path of a `gh` command `shipmill gh` passes through, and refuse with text a session reads:
   #2732 gives them spec 143's coded shape, and #2727 makes each write an operation

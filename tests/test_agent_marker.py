@@ -13,19 +13,23 @@ from pathlib import Path
 import pytest
 
 from shipmill.agent_marker import BODY_LIMIT, PAIR, carries, marked, stripped, unmarked
-from shipmill.app_gh import BodyEdit, BodyRead, body_edit, body_reader, current_body, filed_body, marked_args
+from shipmill.app_gh import body_reader
 from shipmill.cli import main
 from shipmill.domain.items.origin import Origin
+from shipmill.domain.items.text_write import TextRecord
 from shipmill.errors import ReleaseError
+from shipmill.forge.gh_text import BodyRead, TextCall, TextHub, text_call
 from shipmill.github import CUT_MARK, PROPOSAL_LABEL
+from shipmill.ops.text_write import filed as filed_body
 from shipmill.policy import Lane
 from shipmill.propose import Outcome, marker, upsert
 
 from .conftest import guarded_home
-from .test_app import REPO, FakeSigner, key_file
+from .test_app import BOT, REPO, FakeSigner, key_file
 from .test_app_gh import WITH_APP, Host, Runner, checkout
 from .test_app_token import FAKE_GH, MintApi, executable
 from .test_units import TestLongBodies
+from .text_rules import checked, said
 
 HOST_IDENTITY = '[agents]\nprompt = "/t"\nidentity = "host"\n'
 AGENTS_NO_APP = '[agents]\nprompt = "/t"\n'
@@ -138,7 +142,7 @@ def test_marking_keeps_the_first_line_and_ends_with_the_marker() -> None:
     ],
 )
 def test_s050_1_a_create_hands_gh_one_marked_body(args: list[str], body: str) -> None:
-    out = marked_args(args, no_read, {})
+    out = checked(args)
     filed = filed_body(body, Origin.STEERED) if args[0] == "issue" and args[1] != "comment" else body  # S-165-2
     assert out[-2:] == ["--body", f"{filed}\n\n{PAIR}"]
     assert [a for a in out if a in ("--body", "-b") or a.startswith(("--body=", "-bb"))] == ["--body"]
@@ -149,20 +153,19 @@ def test_s050_1_a_body_file_is_read_and_marked(tmp_path: Path, flag: list[str]) 
     path = tmp_path / "comment.md"
     path.write_text("Triage: implement\n\nwhy\n", encoding="utf-8")
     args = ["issue", "comment", "250", *(f.format(path=path) for f in flag)]
-    out = marked_args(args, body_reader(io.StringIO("")))
+    out = checked(args, read=body_reader(io.StringIO("")))
     assert out == ["issue", "comment", "250", "--body", f"Triage: implement\n\nwhy\n\n{PAIR}"]
 
 
 def test_s050_1_a_body_file_on_stdin_is_read_and_marked() -> None:
-    out = marked_args(
-        ["pr", "create", "-t", "t", "--body-file", "-", "--draft"], body_reader(io.StringIO("from stdin"))
-    )
+    args = ["pr", "create", "-t", "t", "--body-file", "-", "--draft"]
+    out = checked(args, read=body_reader(io.StringIO("from stdin")))
     assert out == ["pr", "create", "-t", "t", "--draft", "--body", f"from stdin\n\n{PAIR}"]
 
 
 def test_s050_1_a_body_file_that_cant_be_read_exits_2(tmp_path: Path) -> None:
     with pytest.raises(ReleaseError, match="--body-file .*missing.md can't be read: No such file"):
-        marked_args(["issue", "comment", "1", "--body-file", str(tmp_path / "missing.md")], body_reader(io.StringIO()))
+        checked(["issue", "comment", "1", "--body-file", str(tmp_path / "missing.md")], read=body_reader(io.StringIO()))
 
 
 @pytest.mark.parametrize(
@@ -175,13 +178,13 @@ def test_s050_1_a_body_file_that_cant_be_read_exits_2(tmp_path: Path) -> None:
     ],
 )
 def test_s050_1_a_closing_or_reopening_comment_is_marked(args: list[str], flag: str) -> None:
-    out = marked_args(args, no_read)
+    out = checked(args)
     assert out[-2:] == [flag, f"Released.\n\n{PAIR}"]
     assert ("-d" in out) is ("-dc" in args)  # a switch bundled with -c is kept
 
 
 def test_s050_1_a_close_without_a_comment_and_a_marked_body_reach_gh_unchanged() -> None:
-    assert marked_args(["issue", "close", "5", "--reason", "not planned"], no_read) == [
+    assert checked(["issue", "close", "5", "--reason", "not planned"]) == [
         "issue",
         "close",
         "5",
@@ -189,11 +192,11 @@ def test_s050_1_a_close_without_a_comment_and_a_marked_body_reach_gh_unchanged()
         "not planned",
     ]
     body = f"text\n\n{PAIR}"
-    assert marked_args(["issue", "comment", "1", "--body", body], no_read) == ["issue", "comment", "1", "--body", body]
+    assert checked(["issue", "comment", "1", "--body", body]) == ["issue", "comment", "1", "--body", body]
 
 
 def test_s050_1_an_approval_without_a_body_gets_the_marker_alone() -> None:
-    assert marked_args(["pr", "review", "7", "--approve"], no_read) == [
+    assert checked(["pr", "review", "7", "--approve"]) == [
         "pr",
         "review",
         "7",
@@ -201,18 +204,18 @@ def test_s050_1_an_approval_without_a_body_gets_the_marker_alone() -> None:
         "--body",
         PAIR,
     ]
-    assert marked_args(["pr", "review", "-a", "7"], no_read) == ["pr", "review", "-a", "7", "--body", PAIR]
+    assert checked(["pr", "review", "-a", "7"]) == ["pr", "review", "-a", "7", "--body", PAIR]
 
 
 @pytest.mark.parametrize("kind", ["--comment", "-r", None])
 def test_s050_1_a_review_other_than_an_approval_needs_a_body(kind: str | None) -> None:
     """gh would ask for it in an editor, or refuse it blank: never an unmarked review"""
     with pytest.raises(ReleaseError, match="--body-file"):
-        marked_args(["pr", "review", "7", *([kind] if kind else [])], no_read)
+        checked(["pr", "review", "7", *([kind] if kind else [])])
 
 
 def test_s050_1_past_dashes_nothing_is_read_as_a_body() -> None:
-    out = marked_args(["pr", "create", "--title", "t", "--body", "", "--", "--body", "x"], no_read)
+    out = checked(["pr", "create", "--title", "t", "--body", "", "--", "--body", "x"])
     assert out == ["pr", "create", "--title", "t", "--body", PAIR, "--", "--body", "x"]
 
 
@@ -263,17 +266,17 @@ def test_s050_1_through_the_real_gh_the_marked_body_is_one_argument(tmp_path: Pa
 )
 def test_s050_2_a_create_it_cant_mark_exits_2_naming_body_file(args: list[str]) -> None:
     with pytest.raises(ReleaseError, match="--body-file"):
-        marked_args(args, no_read)
+        checked(args)
 
 
 @pytest.mark.parametrize("command", ["issue", "pr"])
 def test_s050_2_edit_last_names_the_api_edit(command: str) -> None:
     with pytest.raises(ReleaseError, match=r"gh api -X PATCH repos/<owner>/<repo>/issues/comments/<id>"):
-        marked_args([command, "comment", "1", "--edit-last", "--body", "b"], no_read)
+        checked([command, "comment", "1", "--edit-last", "--body", "b"])
 
 
 def test_s050_2_a_switch_turned_off_is_no_refusal() -> None:
-    out = marked_args(["issue", "comment", "1", "--web=false", "--body", "b"], no_read)
+    out = checked(["issue", "comment", "1", "--web=false", "--body", "b"])
     assert out == ["issue", "comment", "1", "--web=false", "--body", f"b\n\n{PAIR}"]
 
 
@@ -317,10 +320,24 @@ class Current:
         return self.code, json.dumps({"id": 1, "body": self.body}) if self.out is None else self.out
 
 
-def edit_of(args: list[str], read: BodyRead = no_read) -> BodyEdit:
-    found = body_edit(args, read)
-    assert found is not None
-    return found
+@dataclass(frozen=True)
+class Edited:
+    """An edit read once, and the words it goes out as over an agent's record or a person's"""
+
+    call: TextCall
+
+    @property
+    def record(self) -> str | None:
+        return self.call.write.record
+
+    def args(self, carried: bool) -> list[str]:
+        return said(self.call, was=AGENTS if carried else "Theirs.")
+
+
+def edit_of(args: list[str], read: BodyRead = no_read, default: str | None = REPO) -> Edited:
+    found = text_call(args, default, read)
+    assert found is not None and found.write.record is not None
+    return Edited(found)
 
 
 AGENTS = f"Filed by an agent.\n\n{PAIR}"
@@ -339,7 +356,7 @@ AGENTS = f"Filed by an agent.\n\n{PAIR}"
 )
 def test_s050_3_an_edit_names_its_record_and_its_new_body(args: list[str], path: str, body: str) -> None:
     edit = edit_of(args)
-    assert (edit.record(REPO), edit.body) == (f"repos/{REPO}/{path}", body)
+    assert (edit.record, edit.call.write.body) == (f"repos/{REPO}/{path}", body)
     marked_out, plain = edit.args(carried=True), edit.args(carried=False)
     assert marked_out[-2:] == ["--body", f"{body}\n\n{PAIR}"]
     assert [a for a in marked_out if a in ("--body", "-b") or a.startswith(("--body=", "-bn"))] == ["--body"]
@@ -363,7 +380,7 @@ def test_s050_3_an_edit_names_its_record_and_its_new_body(args: list[str], path:
 def test_s050_3_an_api_patch_on_a_body_endpoint_is_an_edit(endpoint: str, method: list[str]) -> None:
     args = ["api", *method, endpoint, "-f", "body=new", "-f", "title=t"]
     edit = edit_of(args)
-    assert edit.record(None) == endpoint  # the endpoint names its repo: no default needed
+    assert edit_of(args, default=None).record == endpoint  # the endpoint names its repo: no default needed
     assert edit.args(carried=True) == ["api", *method, endpoint, "-f", "title=t", "-f", f"body=new\n\n{PAIR}"]
     assert edit.args(carried=False) == args  # nothing to change: the args as given
 
@@ -374,7 +391,7 @@ def test_s050_3_an_api_patch_on_a_body_endpoint_is_an_edit(endpoint: str, method
 )
 def test_s050_3_every_body_field_form_is_read(field_flag: str, value: str) -> None:
     edit = edit_of(["api", "-X", "PATCH", f"repos/{REPO}/issues/5", field_flag, value])
-    assert edit.body == "new"
+    assert edit.call.write.body == "new"
 
 
 def test_s050_3_a_body_file_and_stdin_are_read_once(tmp_path: Path) -> None:
@@ -410,18 +427,17 @@ def test_s050_3_an_edit_never_marks_a_persons_record_nor_unmarks_an_agents() -> 
 
 
 def test_s050_3_placeholders_and_a_missing_repo_take_the_repo_gh_works_on() -> None:
-    edit = edit_of(["api", "-X", "PATCH", "repos/{owner}/{repo}/issues/5", "-f", "body=x"])
-    assert edit.record("o/r") == "repos/o/r/issues/5"
-    assert edit_of(["issue", "edit", "5", "-b", "x"]).record("o/r") == "repos/o/r/issues/5"
-    assert edit_of(["issue", "edit", "5", "-b", "x", "-R", "a/b"]).record("o/r") == "repos/a/b/issues/5"
+    edit = edit_of(["api", "-X", "PATCH", "repos/{owner}/{repo}/issues/5", "-f", "body=x"], default="o/r")
+    assert edit.record == "repos/o/r/issues/5"
+    assert edit_of(["issue", "edit", "5", "-b", "x"], default="o/r").record == "repos/o/r/issues/5"
     with pytest.raises(ReleaseError, match="can't tell its repo here; name it with -R owner/name"):
-        edit_of(["issue", "edit", "5", "-b", "x"]).record(None)
+        edit_of(["issue", "edit", "5", "-b", "x"], default=None)
 
 
 @pytest.mark.parametrize(
     ("args", "match"),
     [
-        (["issue", "edit", "--body", "x"], "gh issue edit with a body flag names none"),
+        (["issue", "edit", "--body", "x"], "gh issue edit names none"),
         (["issue", "edit", "5", "6", "--body", "x"], "names 5 6.*one issue by its number or URL"),
         (["pr", "edit", "my-branch", "--body", "x"], "names my-branch.*one pull request"),
         (["pr", "edit", "-b", "x"], "names none"),
@@ -432,7 +448,7 @@ def test_s050_3_placeholders_and_a_missing_repo_take_the_repo_gh_works_on() -> N
 )
 def test_s050_3_an_edit_whose_record_cant_be_named_exits_2(args: list[str], match: str) -> None:
     with pytest.raises(ReleaseError, match=match):
-        body_edit(args, no_read)
+        text_call(args, REPO, no_read)
 
 
 @pytest.mark.parametrize(
@@ -450,29 +466,41 @@ def test_s050_3_an_edit_whose_record_cant_be_named_exits_2(args: list[str], matc
     ],
 )
 def test_s050_3_other_calls_are_no_edit(args: list[str]) -> None:
-    assert body_edit(args, no_read) is None
+    call = text_call(args, REPO, no_read)
+    assert call is None or call.write.record is None or call.write.body is None
+
+
+def record_of(current: Current) -> TextRecord:
+    call = edit_of(["issue", "edit", "5", "--body", "x"]).call
+
+    def read(*args: str) -> str:
+        return current(["gh", *args], {})[1]
+
+    def unsent(words: list[str]) -> tuple[int, str]:
+        raise AssertionError(words)
+
+    return TextHub(call, read, unsent, lambda _: None, lambda: BOT, True).record("repos/o/r/issues/5")
 
 
 @pytest.mark.parametrize(
     ("current", "match"),
     [
-        (Current(code=1, out=""), "exited 1"),
-        (Current(out="not json"), "isn't JSON"),
-        (Current(out="[]"), "has no body"),
-        (Current(out='{"id": 1}'), "has no body"),
-        (Current(body=7), "its body is int, not text"),
-        (Current(body={"text": "x"}), "its body is dict"),
+        (Current(out="not json"), "answered no JSON object"),
+        (Current(out="[]"), "answered no JSON object"),
+        (Current(out='{"id": 1}'), "answered no body"),
+        (Current(body=7), "answered no body"),
+        (Current(body={"text": "x"}), "answered no body"),
     ],
 )
 def test_s050_3_a_current_body_that_cant_be_read_exits_2(current: Current, match: str) -> None:
-    with pytest.raises(ReleaseError, match=f"current body of repos/o/r/issues/5 can't be read.*{match}"):
-        current_body(current, Path("/gh"), {}, "repos/o/r/issues/5", "gh issue edit")
+    with pytest.raises(ReleaseError, match=f"gh api repos/o/r/issues/5 {match}, so the write didn't run"):
+        record_of(current)
 
 
 def test_s050_3_a_record_written_with_no_body_reads_empty() -> None:
     """GitHub gives null for it: a person's issue filed with no body stays theirs"""
-    assert current_body(Current(body=None), Path("/gh"), {}, "repos/o/r/issues/5", "gh issue edit") == ""
-    assert current_body(Current(body=AGENTS), Path("/gh"), {"GH_TOKEN": "t"}, "repos/o/r/issues/5", "x") == AGENTS
+    assert record_of(Current(body=None)).body == ""
+    assert record_of(Current(body=AGENTS)).body == AGENTS
 
 
 def run_edit(root: Path, args: list[str], host: Host, current: Current, stdin: str = "") -> Runner:
@@ -526,7 +554,10 @@ def test_s050_3_when_the_current_body_cant_be_read_the_edit_doesnt_run(
 ) -> None:
     root = checkout(tmp_path, HOST_IDENTITY)
     runner = Runner()
-    with pytest.raises(ReleaseError, match="can't be read.*the edit didn't run"):
+    with pytest.raises(
+        ReleaseError,
+        match="gh api repos/romamo/demo/pulls/7 .*so the write didn't run",
+    ):
         main(
             ["--repo", str(root), "gh", "pr", "edit", "7", "--body", "x"],
             api=MintApi(),
@@ -596,23 +627,23 @@ COMMENTS = f"repos/{REPO}/issues/250/comments"
     ],
 )
 def test_s050_4_an_api_create_gets_its_body_field_marked(args: list[str], kept: list[str]) -> None:
-    assert marked_args(args, no_read) == [*kept, "-f", f"body=b\n\n{PAIR}"]
+    assert checked(args) == [*kept, "-f", f"body=b\n\n{PAIR}"]
 
 
 def test_s050_4_a_body_field_from_a_file_is_read_and_marked(tmp_path: Path) -> None:
     path = tmp_path / "body.md"
     path.write_text("from a file\n", encoding="utf-8")
-    out = marked_args(["api", COMMENTS, "-F", f"body=@{path}"], body_reader(io.StringIO()))
+    out = checked(["api", COMMENTS, "-F", f"body=@{path}"], read=body_reader(io.StringIO()))
     assert out == ["api", COMMENTS, "-f", f"body=from a file\n\n{PAIR}"]
-    out = marked_args(["api", COMMENTS, "-F", "body=@-"], body_reader(io.StringIO("from stdin")))
+    out = checked(["api", COMMENTS, "-F", "body=@-"], read=body_reader(io.StringIO("from stdin")))
     assert out == ["api", COMMENTS, "-f", f"body=from stdin\n\n{PAIR}"]
     with pytest.raises(ReleaseError, match="can't be read"):
-        marked_args(["api", COMMENTS, "-F", f"body=@{tmp_path / 'missing'}"], body_reader(io.StringIO()))
+        checked(["api", COMMENTS, "-F", f"body=@{tmp_path / 'missing'}"], read=body_reader(io.StringIO()))
 
 
 def test_s050_4_a_create_without_a_body_field_gets_the_marker_alone() -> None:
     reviews = f"repos/{REPO}/pulls/7/reviews"
-    assert marked_args(["api", reviews, "-f", "event=APPROVE"], no_read) == [
+    assert checked(["api", reviews, "-f", "event=APPROVE"]) == [
         "api",
         reviews,
         "-f",
@@ -620,7 +651,7 @@ def test_s050_4_a_create_without_a_body_field_gets_the_marker_alone() -> None:
         "-f",
         f"body={PAIR}",
     ]
-    assert marked_args(["api", "-X", "POST", reviews], no_read) == [
+    assert checked(["api", "-X", "POST", reviews]) == [
         "api",
         "-X",
         "POST",
@@ -632,7 +663,7 @@ def test_s050_4_a_create_without_a_body_field_gets_the_marker_alone() -> None:
 
 def test_s050_4_an_api_create_with_input_exits_2() -> None:
     with pytest.raises(ReleaseError, match="--input is refused"):
-        marked_args(["api", COMMENTS, "--input", "body.json"], no_read)
+        checked(["api", COMMENTS, "--input", "body.json"])
 
 
 MUTATIONS = [
@@ -658,13 +689,13 @@ MUTATIONS = [
 def test_s050_4_a_graphql_mutation_writing_a_body_exits_2_naming_rest(tmp_path: Path, mutation: str) -> None:
     query = f"mutation {{ {mutation}(input: {{subjectId: $id, body: $b}}) {{ clientMutationId }} }}"
     with pytest.raises(ReleaseError, match=f"{mutation} is refused.*REST form"):
-        marked_args(["api", "graphql", "-f", f"query={query}"], no_read)
+        checked(["api", "graphql", "-f", f"query={query}"])
     path = tmp_path / "q.graphql"
     path.write_text(query, encoding="utf-8")
     with pytest.raises(ReleaseError, match=f"{mutation} is refused"):
-        marked_args(["api", "graphql", "-F", f"query=@{path}"], body_reader(io.StringIO()))
+        checked(["api", "graphql", "-F", f"query=@{path}"], read=body_reader(io.StringIO()))
     with pytest.raises(ReleaseError, match="from stdin is refused"):
-        marked_args(["api", "graphql", "-F", "query=@-"], body_reader(io.StringIO(query)))
+        checked(["api", "graphql", "-F", "query=@-"], read=body_reader(io.StringIO(query)))
 
 
 def test_s050_4_the_api_refusals_run_no_gh(tmp_path: Path, host: Host) -> None:
@@ -681,12 +712,12 @@ def test_s050_4_the_api_refusals_run_no_gh(tmp_path: Path, host: Host) -> None:
         ["api", "graphql", "-f", "query=mutation { addBlockedBy(input: {}) { issue { id } } }"],  # chains.py's
         ["api", COMMENTS],  # a read
         ["api", "-X", "GET", COMMENTS, "-f", "per_page=100"],
-        ["api", "-X", "PATCH", f"repos/{REPO}/issues/comments/9", "-f", "body=b"],  # an edit: body_edit's (S-050-3)
+        ["api", "-X", "PATCH", f"repos/{REPO}/issues/comments/9", "-f", "body=b"],  # an edit (S-050-3)
         ["api", "-X", "POST", f"repos/{REPO}/issues/7/labels", "-f", "labels[]=x"],
     ],
 )
 def test_s050_4_other_api_calls_reach_gh_as_given(args: list[str]) -> None:
-    assert marked_args(args, no_read) == args
+    assert checked(args) == args
 
 
 # -- S-050-5 -------------------------------------------------------------------------------------
@@ -695,7 +726,7 @@ def test_s050_4_other_api_calls_reach_gh_as_given(args: list[str]) -> None:
 def test_s050_5_a_marked_body_over_the_limit_exits_2_and_runs_no_gh(tmp_path: Path, host: Host) -> None:
     root = checkout(tmp_path, HOST_IDENTITY)
     fits = "x" * (BODY_LIMIT - len(f"\n\n{PAIR}"))
-    assert len(marked_args(["issue", "comment", "1", "--body", fits], no_read)[-1]) == BODY_LIMIT
+    assert len(checked(["issue", "comment", "1", "--body", fits])[-1]) == BODY_LIMIT
     refused(root, ["issue", "comment", "1", "--body", fits + "x"], host, "over GitHub's limit of 65,536")
     refused(root, ["api", COMMENTS, "-f", f"body={fits}x"], host, "over GitHub's limit")
 
@@ -758,7 +789,7 @@ PASSTHROUGH = [
 
 @pytest.mark.parametrize("args", PASSTHROUGH)
 def test_s050_6_other_commands_reach_gh_exactly_as_given(args: list[str]) -> None:
-    assert marked_args(args, no_read) == args
+    assert checked(args) == args
 
 
 @pytest.mark.parametrize("args", [a for a in PASSTHROUGH if a[:2] != ["pr", "merge"]])
@@ -775,4 +806,4 @@ def test_s050_6_a_merge_body_stays_a_commit_message_as_the_host(tmp_path: Path, 
 
 def test_sent_is_what_shipmill_gh_hands_gh() -> None:
     args = ["issue", "create", "-b", "b", "-t", "t", "--", "x"]
-    assert marked_args(args, no_read, {}) == sent(args)
+    assert checked(args) == sent(args)

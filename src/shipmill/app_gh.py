@@ -1,12 +1,11 @@
 """`shipmill gh` (spec 012): run the `gh` on PATH as the repo's GitHub App when its config
 sets [agents] app_id, so a session a person starts writes as the App too (D-14).
 
-The arguments reach gh as given, but for the bodies a create writes, which end with the agent
-marker (spec 050, `marked_args`), and those an edit writes, which carry it exactly when the
-record's current body does (`body_edit`). Only the repo gh's `-R`/`--repo` names is read from them
+The arguments reach gh as given, but for the texts `ops.text_write` checks and marks (spec 050, spec
+171). Only the repo gh's `-R`/`--repo` names is read from them
 besides, to limit the token to it, and a merge they ask for (`merge_of`), which spec 030
 holds when the pull request has a `never` zone. shipmill's own `--decided-in <n>` of `issue
-create` is taken out (spec 051, `decided_in`), and so is its `--status` of `issue|pr comment`,
+create` is taken out (spec 051, `forge.gh_text.decided_in`), and so is its `--status` of `issue|pr comment`,
 which turns the comment into a create or an edit of the item's one status comment (spec 090,
 `status_write`). A write's text gh would read from stdin is read
 first by the leak check and fed to gh's stdin, its args unchanged (spec 081, `sent_texts`,
@@ -16,7 +15,6 @@ first by the leak check and fed to gh's stdin, its args unchanged (spec 081, `se
 """
 
 import io
-import json
 import os
 import re
 import subprocess
@@ -28,12 +26,11 @@ from pathlib import Path
 from typing import Protocol, TextIO, cast
 from urllib.parse import unquote
 
-from shipmill import UVX, cli_command, command_marks, gh_call, item_marks, marker_text, verdicts
-from shipmill.agent_marker import BODY_LIMIT, carries, closed_with, decided_by, marked, stripped
+from shipmill import UVX, cli_command, gh_call
+from shipmill.agent_marker import BODY_LIMIT, closed_with, decided_by
 from shipmill.agents import MergeMethod
 from shipmill.config import CONFIG_PATH, read_unchecked
-from shipmill.domain.items.allowed_files import ALLOWING, allowing_line
-from shipmill.domain.items.origin import GATE_ENV, Origin, OriginLines, edited_origin, sent_origin, with_origin
+from shipmill.domain.items.origin import sent_origin
 from shipmill.domain.marks.hand import OPERATION_WRITES
 from shipmill.errors import ReleaseError
 from shipmill.forge.budget import run_relayed
@@ -51,28 +48,34 @@ from shipmill.forge.gh_kind import retried as retried
 from shipmill.forge.gh_kind import scan as _scan
 from shipmill.forge.gh_kind import unsure as unsure
 from shipmill.forge.gh_output import API_HOST as _API_HOST
+from shipmill.forge.gh_output import ITEM_URL, NUMBER
+from shipmill.forge.gh_text import (
+    API,
+    BODY_FLAGS,
+    COMMENT_FLAGS,
+    GROUP_FLAGS,
+    PLACEHOLDER,
+    BodyRead,
+    Flags,
+    endpoint,
+    field,
+    helped,
+    item_ref,
+    method,
+    split,
+    switched,
+)
+from shipmill.forge.gh_text import ISSUE_CREATE as ISSUE_CREATE_FLAGS
+from shipmill.forge.gh_text import PR_CREATE as PR_CREATE_FLAGS
 from shipmill.github import MergeMethods
-from shipmill.label_registry import NEEDS_DECISION
 from shipmill.leaks import Text
 from shipmill.model import (
-    AGENT_KIND,
-    FILED_KIND,
-    MARKS,
     Change,
-    Created,
     ItemClosed,
     ItemRef,
-    Kind,
-    Labelled,
-    LabelName,
-    Labels,
-    Malformed,
-    Marker,
-    Reopened,
 )
 from shipmill.operations import Code, Next, refuse
 from shipmill.ops.change_zones import Pulls
-from shipmill.question_family import DECISION_BY_NAMED, first_line, is_decided, is_question, is_relay
 
 GhRunner = Callable[[Sequence[str], Mapping[str, str]], int]  # argv and env in, gh's exit code out
 
@@ -222,9 +225,17 @@ def named_repo(args: Sequence[str]) -> str | None:
     found = repo_value(args)
     if found is None:
         return None
-    matched = _REPO.fullmatch(found)
-    if matched is None or any(part in {".", ".."} for part in matched.group(1).split("/")):
+    named = on_github(found)
+    if named is None:
         raise ReleaseError(f"gh's -R/--repo is {found!r}; the App's token needs owner/name on github.com")
+    return named
+
+
+def on_github(repo: str) -> str | None:
+    """The owner/name a -R value names on github.com; None for any other"""
+    matched = _REPO.fullmatch(repo)
+    if matched is None or any(part in {".", ".."} for part in matched.group(1).split("/")):
+        return None
     return matched.group(1)
 
 
@@ -344,11 +355,8 @@ _PR_MERGE_SHORT = frozenset("AbFtR")
 # `gh api`'s value flags (_API_LONG, _API_SHORT), _METHOD_FLAGS, _API_HOST and `_scan` are
 # `forge.gh_kind`'s since spec 166 (F-4)
 _PULL_URL = re.compile(r"https?://github\.com/([A-Za-z0-9-]+/[A-Za-z0-9._-]+)/pull/([1-9][0-9]*)(?:[/?#].*)?")
-_NUMBER = re.compile(r"#?([1-9][0-9]*)")
-_QUERY = re.compile(r"[?#]")  # where an endpoint's path ends: its query or its fragment
 # GitHub reads the number with leading zeros (pulls/007 is #7), so they don't hide a merge
 _MERGE_PATH = re.compile(r"repos/([^/]+)/([^/]+)/pulls/0*([1-9][0-9]*)/merge/?")
-PLACEHOLDER = ("{owner}", "{repo}")  # gh api fills them with the current repo
 
 
 @dataclass(frozen=True, slots=True)
@@ -402,7 +410,7 @@ def merge_of(args: Sequence[str]) -> Merge | None:
         url = None if selector is None else _PULL_URL.fullmatch(selector)
         if url is not None:
             return Merge("gh pr merge", int(url.group(2)), None, url.group(1))
-        numbered = None if selector is None else _NUMBER.fullmatch(selector)
+        numbered = None if selector is None else NUMBER.fullmatch(selector)
         if numbered is not None:
             return Merge("gh pr merge", int(numbered.group(1)), None, named)
         return Merge("gh pr merge", None, selector, named)
@@ -692,8 +700,6 @@ def pull_url(url: str) -> tuple[str, int]:
 
 # -- Spec 050: the agent marker on every body `shipmill gh` creates ------------------------------
 
-BodyRead = Callable[[str, str], str]  # a body flag and its path (`-` for stdin) in, the text out
-
 
 def body_reader(stdin: TextIO) -> BodyRead:
     """The text a body flag's path names: stdin for `-`, else the file's; a file that can't be
@@ -711,419 +717,11 @@ def body_reader(stdin: TextIO) -> BodyRead:
     return read
 
 
-@dataclass(frozen=True, slots=True)
-class _Flags:
-    """The flags of one gh command that take a value, long and short; any other is a switch"""
-
-    long: frozenset[str]
-    short: frozenset[str]
-
-
-_COMMENT_FLAGS = _Flags(frozenset({"--body", "--body-file", "--repo"}), frozenset("bFR"))
-_ISSUE_CREATE = _Flags(
-    frozenset(
-        {
-            "--assignee",
-            "--body",
-            "--body-file",
-            "--label",
-            "--milestone",
-            "--project",
-            "--recover",
-            "--repo",
-            "--template",
-            "--title",
-        }
-    ),
-    frozenset("abFlmpRTt"),
-)
-_PR_CREATE = _Flags(
-    _ISSUE_CREATE.long | {"--base", "--head", "--reviewer"},
-    _ISSUE_CREATE.short | frozenset("BHr"),
-)
-_CLOSE_FLAGS = _Flags(frozenset({"--comment", "--reason", "--duplicate-of", "--repo"}), frozenset("crR"))
-_CREATES: Mapping[tuple[str, str], _Flags] = {
-    ("issue", "create"): _ISSUE_CREATE,
-    ("issue", "new"): _ISSUE_CREATE,
-    ("issue", "comment"): _COMMENT_FLAGS,
-    ("pr", "create"): _PR_CREATE,
-    ("pr", "new"): _PR_CREATE,
-    ("pr", "comment"): _COMMENT_FLAGS,
-}
-_REVIEW = _COMMENT_FLAGS  # -a, -c, and -r are switches of `gh pr review`: approve, comment, request changes
-_CLOSES = frozenset({("issue", "close"), ("issue", "reopen"), ("pr", "close"), ("pr", "reopen")})
-_EDIT_FLAGS = _Flags(  # `gh issue edit` and `gh pr edit` (S-050-3)
-    frozenset(
-        {
-            "--add-assignee",
-            "--add-label",
-            "--add-project",
-            "--add-reviewer",
-            "--base",
-            "--body",
-            "--body-file",
-            "--milestone",
-            "--remove-assignee",
-            "--remove-label",
-            "--remove-project",
-            "--remove-reviewer",
-            "--repo",
-            "--title",
-        }
-    ),
-    frozenset("BbFmRt"),
-)
-# what finds the subcommand when a flag comes before it: every flag of the group's commands
-_GROUP_FLAGS = {
-    group: _Flags(
-        frozenset().union(
-            *(f.long for (g, _), f in _CREATES.items() if g == group), _CLOSE_FLAGS.long, _EDIT_FLAGS.long
-        ),
-        frozenset().union(
-            *(f.short for (g, _), f in _CREATES.items() if g == group), _CLOSE_FLAGS.short, _EDIT_FLAGS.short
-        ),
-    )
-    for group in ("issue", "pr")
-}
-_BODY_FLAGS = frozenset({"--body", "-b", "--body-file", "-F"})
-_COMMENT_FLAG = frozenset({"--comment", "-c"})
-_HELP = frozenset({"-h", "--help"})
-# The REST endpoints that create a record with a body, past `repos/<owner>/<repo>/`
-_API_CREATES = re.compile(
-    r"repos/[^/]+/[^/]+/(?:issues|issues/[0-9]+/comments|pulls|pulls/[0-9]+/comments"
-    r"|pulls/[0-9]+/comments/[0-9]+/replies|pulls/[0-9]+/reviews)/?",
-    re.IGNORECASE,
-)
-# The GraphQL mutations that write a body, a create or an edit: shipmill gh can neither mark
-# the one nor keep the other's origin, so each takes the REST form (spec 050)
-_MUTATIONS = re.compile(
-    r"\b(addComment|updateIssueComment|createIssue|updateIssue|createPullRequest|updatePullRequest"
-    r"|addPullRequestReview|submitPullRequestReview|updatePullRequestReview|addPullRequestReviewComment"
-    r"|addPullRequestReviewThread|addDiscussionComment|updateDiscussionComment|createDiscussion"
-    r"|updateDiscussion)\b"
-)
-_REST_FORM = (
-    "the REST form instead, such as `gh api repos/<owner>/<repo>/issues/<n>/comments -f body=...` for a comment or "
-    "`gh api -X PATCH repos/<owner>/<repo>/issues/<n> -F body=@<file>` for an edit"
-)
-
-
-def _split(
-    args: Sequence[str], flags: _Flags, take: Callable[[str, str], bool]
-) -> tuple[list[str], list[tuple[str, str]], list[str]]:
-    """args before any `--` less the flags take picks, with their values, read as `_scan` reads
-    them; the flags picked, in order; and args from `--` on. A short flag bundled with a picked
-    one is kept (`-wb x` keeps `-w`). A picked flag with no value left exits 2, as gh would"""
-    kept: list[str] = []
-    taken: list[tuple[str, str]] = []
-    index = 0
-    while index < len(args) and args[index] != "--":
-        arg = args[index]
-        index += 1
-        if arg.startswith("--"):
-            name, equals, value = arg.partition("=")
-            takes = name in flags.long and not equals
-            if takes and index == len(args):
-                raise ReleaseError(f"gh's {name} needs a value")
-            value = args[index] if takes else value
-            if take(name, value):
-                taken.append((name, value))
-            else:
-                kept.extend([arg, args[index]] if takes else [arg])
-            index += 1 if takes else 0
-            continue
-        if not arg.startswith("-") or len(arg) == 1:
-            kept.append(arg)
-            continue
-        for at, letter in enumerate(arg[1:], start=2):
-            if letter not in flags.short:
-                continue
-            rest = arg[at:]
-            if not rest and index == len(args):
-                raise ReleaseError(f"gh's -{letter} needs a value")
-            value = rest.removeprefix("=") if rest else args[index]
-            if take(f"-{letter}", value):
-                taken.append((f"-{letter}", value))
-                kept.extend([arg[: at - 1]] if at > 2 else [])
-            else:
-                kept.extend([arg] if rest else [arg, args[index]])
-            index += 0 if rest else 1
-            break
-        else:
-            kept.append(arg)
-    return kept, taken, list(args[index:])
-
-
-def _on(flags: Sequence[tuple[str, str]], *names: str) -> bool:
-    """Whether a switch in names is given and not turned off (`--web=false`)"""
-    return any(name in names and value.lower() != "false" for name, value in flags)
-
-
-def _helped(flags: Sequence[tuple[str, str]]) -> bool:
-    """Whether -h/--help is given as a flag, not as a flag's value: gh prints help, writing nothing"""
-    return _on(flags, *_HELP)
-
-
-def _sized(body: str, what: str) -> str:
-    """body marked, refused when GitHub would cut the marker off"""
-    text = marked(body)
-    if len(text) > BODY_LIMIT:
-        raise ReleaseError(
-            f"{what}'s body, marked as an agent's (spec 050), is {len(text):,} characters, over GitHub's limit of "
-            f"{BODY_LIMIT:,}, which would cut the marker off; shorten it"
-        )
-    return text
-
-
-def marked_args(
-    args: Sequence[str], read: BodyRead, environ: Mapping[str, str] = os.environ, *, operation: bool = False
-) -> list[str]:
-    """Spec 050: gh's args with the agent marker ending every body they create: `issue create`,
-    `issue comment`, `pr create`, `pr comment`, `pr review`, `issue|pr close|reopen --comment`,
-    and the `gh api` creates; every other command's args as given (S-050-6). A create whose body
-    can't be marked exits 2 before gh runs. read gives a body file's text. S-165-2: an `issue
-    create`'s body, inline or from a file or stdin, gets the `filed` pair by environ's GATE_ENV
-    under the pairs it opens with (`filed_body`), save on an operation's own record route
-    (operation: the pool review's issue, a question's), and one that holds a `filed` pair exits
-    2 with WRITER_BY_OPERATION before gh runs, on every route"""
-    if not args or args[0] == "--":
-        return list(args)
-    if args[0] == "api":
-        return ["api", *_marked_api(args[1:], read)]
-    if args[0] not in _GROUP_FLAGS:
-        return list(args)
-    positional, _ = _scan(args[1:], _GROUP_FLAGS[args[0]].long, _GROUP_FLAGS[args[0]].short)
-    if not positional:
-        return list(args)
-    command = (args[0], positional[0])
-    what = f"gh {' '.join(command)}"
-    if command in _CLOSES:
-        _, flags = _scan(args[1:], _CLOSE_FLAGS.long, _CLOSE_FLAGS.short)
-        comments = [value for name, value in flags if name in _COMMENT_FLAG]
-        if not comments or _helped(flags):
-            return list(args)  # no comment: no body written
-        kept, _, tail = _split(args, _CLOSE_FLAGS, lambda name, _: name in _COMMENT_FLAG)
-        return [*kept, "--comment", _sized(comments[-1], what), *tail]
-    review = command == ("pr", "review")
-    if not review and command not in _CREATES:
-        return list(args)
-    table = _REVIEW if review else _CREATES[command]
-    _, flags = _scan(args[1:], table.long, table.short)
-    if _helped(flags):
-        return list(args)
-    if not review:
-        _refuse_unmarkable(what, flags)
-    if command[1] == "comment" and _on(flags, "--delete-last"):
-        return list(args)  # deletes the last comment: no body written
-    kept, taken, tail = _split(args, table, lambda name, _: name in _BODY_FLAGS)
-    names = {name for name, _ in taken}
-    if names & {"--body", "-b"} and names & {"--body-file", "-F"}:
-        raise ReleaseError(f"{what} takes --body or --body-file, not both")
-    if not taken:
-        if review and _on(flags, "--approve", "-a"):
-            return [*kept, "--body", marked(""), *tail]
-        raise ReleaseError(
-            f"{what} with no --body or --body-file is refused: shipmill gh marks the body it writes as an agent's "
-            "(spec 050), and gh would ask for it in an editor or prompt; write it to a file and pass --body-file"
-        )
-    name, value = taken[-1]
-    body = value if name in ("--body", "-b") else read(name, value)
-    if command in _FILES_ISSUE:  # S-165-2: every body it files says where it came from
-        _hold_hand_pairs(what, body, _ALL_BUT_FILED, None)
-        if not operation:
-            body = filed_body(body, Origin.GATE if environ.get(GATE_ENV) == "1" else Origin.STEERED)
-    return [*kept, "--body", _sized(body, what), *tail]
-
-
-_FILES_ISSUE = frozenset({("issue", "create"), ("issue", "new")})  # gh's `issue new` is create's alias
-
-
-def filed_body(body: str, origin: Origin) -> str:
-    """S-165-2: body with the `filed origin=<origin>` pair right under the pairs it opens with,
-    so an `item` pair that opens it stays first, its other lines byte for byte; above the body,
-    a blank line between, when no pair opens it. Each line it adds ends as the line above it"""
-    if origin not in (Origin.GATE, Origin.STEERED):
-        raise ReleaseError(f"an issue is filed from a gate session or a steered one, not {origin}")
-    visible, line = marker_text.render(Marker.of(FILED_KIND, verdicts.REPO, origin=origin.value))
-    lines = body.splitlines(keepends=True)
-    opening = marker_text.opening_lines(body)
-    if not opening:
-        end = "\r\n" if lines and lines[0].endswith("\r\n") else "\n"
-        return f"{visible}{end}{line}{end}{end}{body}" if body.strip() else f"{visible}{end}{line}"
-    under = max(opening)  # the last opening pair's marker line, counted from 1: the index of the line under it
-    last = lines[under - 1]
-    text = last.rstrip("\r\n")
-    end = last[len(text) :] or "\n"
-    after = end if under < len(lines) or last != text else ""
-    return "".join([*lines[: under - 1], text + end, visible + end, line + after, *lines[under:]])
-
-
-def _refuse_unmarkable(what: str, flags: Sequence[tuple[str, str]]) -> None:
-    """S-050-2: a create whose body gh would take from an editor, a browser, or an edit of the
-    last comment, which shipmill gh can't mark"""
-    if _on(flags, "--edit-last"):
-        raise ReleaseError(
-            f"{what} --edit-last is refused: it edits a comment shipmill gh can't mark (spec 050); edit it with "
-            "`gh api -X PATCH repos/<owner>/<repo>/issues/comments/<id> -f body=...` instead"
-        )
-    given = [name for name in ("--web", "-w", "--editor", "-e") if _on(flags, name)]
-    if given:
-        raise ReleaseError(
-            f"{what} {given[0]} is refused: shipmill gh marks the body it writes as an agent's (spec 050), and "
-            "can't mark one written in a browser or an editor; write it to a file and pass --body-file"
-        )
-
-
-def _field(name: str, value: str) -> str | None:
-    """The key of a gh api field flag's `key=value`; None for any other flag"""
-    if name not in _API_FIELDS or "=" not in value:
-        return None
-    return value.partition("=")[0]
-
-
-def _endpoint(given: str) -> str:
-    """gh api's endpoint as GitHub reads it: no host, leading slash, query, or fragment (gh's URL
-    parser drops it), percent-decoded"""
-    return unquote(_QUERY.split(_API_HOST.sub("", given).lstrip("/"), maxsplit=1)[0])
-
-
-def _api_method(flags: Sequence[tuple[str, str]]) -> str:
-    """The method gh api sends: its last -X/--method, else POST with a field or --input, else GET"""
-    methods = [value for name, value in flags if name in _METHOD_FLAGS]
-    if methods:
-        return methods[-1].upper()
-    return "POST" if any(name in _API_FIELDS or name == "--input" for name, _ in flags) else "GET"
-
-
-def _marked_api(args: Sequence[str], read: BodyRead) -> list[str]:
-    """`gh api`'s args past `api`: a create on a body endpoint gets its `body` field marked, or
-    one holding the marker alone; such a create with --input, and a graphql mutation that
-    writes a body, exit 2"""
-    positional, flags = _scan(args, _API_LONG, _API_SHORT)
-    if not positional:
-        return list(args)
-    endpoint = _endpoint(positional[0])
-    has_input = [value for name, value in flags if name == "--input"]
-    if endpoint.strip("/").lower() == "graphql":
-        queries = [
-            (name, value.partition("=")[2]) for name, value in flags if _field(name, value) in ("query", "mutation")
-        ]
-        if "-" in has_input or any(name in ("-F", "--field") and query == "@-" for name, query in queries):
-            raise ReleaseError(
-                "gh api graphql reading its query from stdin is refused: shipmill gh reads it first for a mutation "
-                "that writes a body it can't mark (spec 050), and gh couldn't read stdin again; pass the query "
-                "inline (-f query=...) or from a file (-F query=@<file>)"
-            )
-        texts = [
-            read(name, query[1:]) if name in ("-F", "--field") and query.startswith("@") else query
-            for name, query in queries
-        ]
-        texts.extend(read("--input", path) for path in has_input)
-        found = next((m.group(1) for m in map(_MUTATIONS.search, texts) if m is not None), None)
-        if found is not None:
-            raise ReleaseError(
-                f"gh api graphql with {found} is refused: it writes a body shipmill gh can't mark as an agent's "
-                f"or keep as its record's (spec 050); use {_REST_FORM}"
-            )
-        return list(args)
-    if _api_method(flags) != "POST" or _API_CREATES.fullmatch(endpoint) is None:
-        return list(args)
-    what = f"gh api {positional[0]}"
-    if has_input:
-        raise ReleaseError(
-            f"{what} with --input is refused: shipmill gh marks the body it creates as an agent's (spec 050) and "
-            "can't read one from --input; pass the body with -F body=@<file> instead"
-        )
-    kept, taken, tail = _split(args, _Flags(_API_LONG, _API_SHORT), lambda name, value: _field(name, value) == "body")
-    if not taken:
-        return [*kept, "-f", f"body={marked('')}", *tail]
-    name, value = taken[-1]
-    body = value.partition("=")[2]
-    if name in ("-F", "--field") and body.startswith("@"):
-        body = read(name, body[1:])
-    return [*kept, "-f", f"body={_sized(body, what)}", *tail]
-
-
 # -- #1491, #1484: the comment a write posts, for the relay and needs-decision holds (D-61) -------
-
-# The REST endpoint that posts a comment on an issue's or a pull request's thread, past the host
-_API_COMMENT = re.compile(r"repos/[^/]+/[^/]+/issues/[0-9]+/comments/?", re.IGNORECASE)
-
-
-@dataclass(frozen=True, slots=True)
-class PostedComment:
-    """A comment on an issue's or a pull request's thread that gh's args post: the command as a
-    refusal names it, and its body"""
-
-    what: str  # such as `gh pr comment`
-    body: str
-
-
-def posted_comment(args: Sequence[str]) -> PostedComment | None:
-    """The comment gh's args post once `marked_args` made them, its body one --body, --comment,
-    or `body` field: `issue comment`, `pr comment`, `issue|pr close|reopen --comment`, or `gh
-    api`'s POST on `repos/<owner>/<repo>/issues/<n>/comments`; None for every other call, and
-    for one that writes no comment (--delete-last, --help, a close without --comment)"""
-    if not args or args[0] == "--":
-        return None
-    if args[0] == "api":
-        positional, flags = _scan(args[1:], _API_LONG, _API_SHORT)
-        if not positional or _api_method(flags) != "POST" or _API_COMMENT.fullmatch(_endpoint(positional[0])) is None:
-            return None
-        bodies = [value.partition("=")[2] for name, value in flags if _field(name, value) == "body"]
-        return PostedComment(f"gh api {positional[0]}", bodies[-1]) if bodies else None
-    if args[0] not in _GROUP_FLAGS:
-        return None
-    positional, _ = _scan(args[1:], _GROUP_FLAGS[args[0]].long, _GROUP_FLAGS[args[0]].short)
-    if not positional:
-        return None
-    command = (args[0], positional[0])
-    what = f"gh {' '.join(command)}"
-    if command in _CLOSES:
-        _, flags = _scan(args[1:], _CLOSE_FLAGS.long, _CLOSE_FLAGS.short)
-        comments = [value for name, value in flags if name in _COMMENT_FLAG]
-        return None if not comments or _helped(flags) else PostedComment(what, comments[-1])
-    if command[1] != "comment" or command not in _CREATES:
-        return None
-    _, flags = _scan(args[1:], _COMMENT_FLAGS.long, _COMMENT_FLAGS.short)
-    if _helped(flags) or _on(flags, "--delete-last"):
-        return None
-    bodies = [value for name, value in flags if name in ("--body", "-b")]
-    return PostedComment(what, bodies[-1]) if bodies else None
-
-
-def written_body(args: Sequence[str]) -> PostedComment | None:
-    """#1922: the body gh's args create once `marked_args` made them, as a comment, an issue, a
-    pull request, or a review: `posted_comment`'s comments, `issue|pr create`, `pr review`, and
-    `gh api`'s POST on a create endpoint `marked_args` marks (an issue, a pull request, a
-    comment, a review); None for every other call, an edit of an existing record included"""
-    comment = posted_comment(args)
-    if comment is not None or not args:
-        return comment
-    if args[0] == "api":
-        positional, flags = _scan(args[1:], _API_LONG, _API_SHORT)
-        if not positional or _api_method(flags) != "POST" or _API_CREATES.fullmatch(_endpoint(positional[0])) is None:
-            return None
-        bodies = [value.partition("=")[2] for name, value in flags if _field(name, value) == "body"]
-        return PostedComment(f"gh api {positional[0]}", bodies[-1]) if bodies else None
-    if args[0] not in _GROUP_FLAGS:
-        return None
-    positional, _ = _scan(args[1:], _GROUP_FLAGS[args[0]].long, _GROUP_FLAGS[args[0]].short)
-    if not positional:
-        return None
-    command = (args[0], positional[0])
-    review = command == ("pr", "review")
-    if not review and (command not in _CREATES or command[1] == "comment"):
-        return None
-    table = _REVIEW if review else _CREATES[command]
-    _, flags = _scan(args[1:], table.long, table.short)
-    bodies = [value for name, value in flags if name in ("--body", "-b")]
-    return None if _helped(flags) or not bodies else PostedComment(f"gh {' '.join(command)}", bodies[-1])
 
 
 # -- S-051-7, S-051-12: the three writes assisted mode makes as the decider ----------------------
 
-DECIDED_IN = "--decided-in"  # shipmill's own flag of `gh issue create`, never passed to gh
 ISSUE_CREATE = "issue create"
 PR_CREATE = "pr create"
 PR_MERGE = "pr merge"
@@ -1132,56 +730,23 @@ _SUBCOMMANDS = {"create": "create", "new": "create"}  # gh's alias of create
 
 def write_command(args: Sequence[str]) -> str | None:
     """The write gh's args run that assisted mode makes as the decider: ISSUE_CREATE (or `issue
-    new`), PR_CREATE (or `pr new`), or PR_MERGE, read as `marked_args` and `merge_of` read the
+    new`), PR_CREATE (or `pr new`), or PR_MERGE, read as `text_call` and `merge_of` read the
     command; None for any other command, and for one asking for help, which writes nothing"""
-    if not args or args[0] not in _GROUP_FLAGS:
+    if not args or args[0] not in GROUP_FLAGS:
         return None
     if args[0] == "pr" and merge_of(args) is not None:
         _, flags = _scan(args[1:], _PR_MERGE_LONG, _PR_MERGE_SHORT)
-        return None if _helped(flags) else PR_MERGE
-    group = _GROUP_FLAGS[args[0]]
+        return None if helped(flags) else PR_MERGE
+    group = GROUP_FLAGS[args[0]]
     positional, flags = _scan(args[1:], group.long, group.short)
-    if not positional or positional[0] not in _SUBCOMMANDS or _helped(flags):
+    if not positional or positional[0] not in _SUBCOMMANDS or helped(flags):
         return None
     return f"{args[0]} {_SUBCOMMANDS[positional[0]]}"
 
 
-def decided_in(args: Sequence[str]) -> tuple[int | None, list[str]]:
-    """Spec 051: the issue or pull request shipmill's `--decided-in <n>` (or `--decided-in=<n>`,
-    `#n` too) names, and gh's args without it, the other flags' values read as gh reads them;
-    None and args as given without the flag. Given to any command but `gh issue create`, given
-    twice, or with no number, it exits 2 before gh runs. Nothing after `--` is a flag"""
-    head = list(args[: args.index("--")]) if "--" in args else list(args)
-    if not any(arg == DECIDED_IN or arg.startswith(f"{DECIDED_IN}=") for arg in head):
-        return None, list(args)
-    refused = ReleaseError(
-        f"{DECIDED_IN} is refused on gh {' '.join(a for a in head[:2] if not a.startswith(DECIDED_IN))}: it names the "
-        "record that decided an issue, and only `gh issue create` takes it (spec 051); a pull request's decider comes "
-        "from the issues its body closes, a merge's from its pull request"
-    )
-    if head[0] != "issue":
-        raise refused
-    flags = _Flags(_ISSUE_CREATE.long | {DECIDED_IN}, _ISSUE_CREATE.short)
-    kept, taken, tail = _split(args, flags, lambda name, _: name == DECIDED_IN)
-    if not taken:  # only another flag's value, such as a title
-        return None, list(args)
-    rest = [*kept, *tail]
-    if write_command(rest) != ISSUE_CREATE:
-        raise refused
-    if len(taken) > 1:
-        raise ReleaseError(f"{DECIDED_IN} is given {len(taken)} times; name the one record that decided this issue")
-    number = _NUMBER.fullmatch(taken[0][1])
-    if number is None:
-        raise ReleaseError(
-            f"{DECIDED_IN} is {taken[0][1]!r}; it takes the number of the issue or pull request that decided this "
-            "issue, such as 793"
-        )
-    return int(number.group(1)), rest
-
-
 def created_body(args: Sequence[str]) -> str:
-    """The body `gh pr create`'s args give once `marked_args` made them: its last --body"""
-    _, flags = _scan(args[1:], _PR_CREATE.long, _PR_CREATE.short)
+    """The body `gh pr create`'s args give once `ops.text_write` made them: its last --body"""
+    _, flags = _scan(args[1:], PR_CREATE_FLAGS.long, PR_CREATE_FLAGS.short)
     bodies = [value for name, value in flags if name in ("--body", "-b")]
     if not bodies:
         raise ReleaseError("gh pr create has no --body to read the issues it closes from")
@@ -1193,16 +758,16 @@ _API_PULL_CREATE = re.compile(r"repos/[^/]+/[^/]+/pulls/?", re.IGNORECASE)  # as
 
 def created_pull_body(args: Sequence[str]) -> tuple[str, str] | None:
     """S-055-17: a pull request `gh api` creates, a POST on `repos/<owner>/<repo>/pulls` (named
-    or implied by a field), read from gh's args once `marked_args` made them: the command as a
-    refusal names it, and the body its last `body` field sends, which `marked_args` made the one
+    or implied by a field), read from gh's args once `ops.text_write` made them: the command as a
+    refusal names it, and the body its last `body` field sends, which `ops.text_write` made the one
     inline field; None for every other call"""
     if not args or args[0] != "api":
         return None
     positional, flags = _scan(args[1:], _API_LONG, _API_SHORT)
-    if not positional or _api_method(flags) != "POST" or _API_PULL_CREATE.fullmatch(_endpoint(positional[0])) is None:
+    if not positional or method(flags) != "POST" or _API_PULL_CREATE.fullmatch(endpoint(positional[0])) is None:
         return None
     what = f"gh api {positional[0]}"
-    bodies = [(name, value.partition("=")[2]) for name, value in flags if _field(name, value) == "body"]
+    bodies = [(name, value.partition("=")[2]) for name, value in flags if field(name, value) == "body"]
     if [name for name, _ in bodies] != ["-f"]:
         raise ReleaseError(f"{what} has no one -f body= to read its plan from (spec 055)")
     return what, bodies[0][1]
@@ -1215,20 +780,20 @@ _OTHER_BODY = ("--fill", "-f", "--fill-first", "--fill-verbose", "--template", "
 def other_body(args: Sequence[str]) -> str | None:
     """S-055-17: the first flag of `gh pr create`'s args that would let gh send a body from
     commits, a template, or a recovery file rather than its --body; None when there is none"""
-    _, flags = _scan(args[1:], _PR_CREATE.long, _PR_CREATE.short)
-    return next((name for name in _OTHER_BODY if _on(flags, name)), None)
+    _, flags = _scan(args[1:], PR_CREATE_FLAGS.long, PR_CREATE_FLAGS.short)
+    return next((name for name in _OTHER_BODY if switched(flags, name)), None)
 
 
 def person_args(args: Sequence[str], login: str) -> list[str]:
-    """S-051-10: `gh issue create`'s or `gh pr create`'s args once `marked_args` made them, with
+    """S-051-10: `gh issue create`'s or `gh pr create`'s args once `ops.text_write` made them, with
     their one --body kept marked and ended with `decided_by` login, before the marker; a body
-    that ends with it already keeps it once. Refused, as `marked_args` refuses it, when GitHub
+    that ends with it already keeps it once. Refused, as `ops.text_write` refuses it, when GitHub
     would cut the marker off"""
     command = write_command(args)
     if command not in (ISSUE_CREATE, PR_CREATE):
         raise ReleaseError(f"gh {' '.join(args[:2])} is no issue or pull request create to write as a person")
-    table = _ISSUE_CREATE if command == ISSUE_CREATE else _PR_CREATE
-    kept, taken, tail = _split(args, table, lambda name, _: name in _BODY_FLAGS)
+    table = ISSUE_CREATE_FLAGS if command == ISSUE_CREATE else PR_CREATE_FLAGS
+    kept, taken, tail = split(args, table, lambda name, _: name in BODY_FLAGS)
     if [name for name, _ in taken] != ["--body"]:
         raise ReleaseError(f"gh {command} has no one --body to end with the line naming its decider")
     body = closed_with(taken[0][1], decided_by(login))
@@ -1277,259 +842,6 @@ def probe_through(capture: GhCapture) -> GhProbe:
     return probe
 
 
-_EDITS = {"issue": "issues", "pr": "pulls"}  # `gh <group> edit`, and the REST path of its record
-_ITEM_URL = re.compile(
-    r"https?://github\.com/([A-Za-z0-9-]+/[A-Za-z0-9._-]+)/(?:issues|pull)/([1-9][0-9]*)(?:[/?#].*)?"
-)
-# The REST endpoints that edit a record with a body: its repo, and its path past the repo
-_API_EDITS = re.compile(
-    r"repos/([^/]+/[^/]+)/(issues/[0-9]+|pulls/[0-9]+|issues/comments/[0-9]+|pulls/comments/[0-9]+"
-    r"|pulls/[0-9]+/reviews/[0-9]+)/?",
-    re.IGNORECASE,
-)
-
-
-@dataclass(frozen=True, slots=True)
-class BodyEdit:
-    """S-050-3: an edit of a record's body that gh's args ask for: the record's repo as the args
-    name it (None for the repo gh picks; gh api's {owner} and {repo} kept, for `record` to
-    fill) and its REST path past the repo; the new body as given; and gh's args around it"""
-
-    what: str  # as a refusal names it, such as `gh issue edit`
-    repo: str | None
-    path: str  # such as issues/5 or pulls/comments/9
-    body: str
-    given: tuple[str, ...]  # gh's args as given
-    kept: tuple[str, ...]  # gh's args less every body flag, before any `--`
-    tail: tuple[str, ...]  # gh's args from `--` on
-    field: bool  # the body goes to gh as gh api's `-f body=`, else as `--body`
-    as_given: bool  # one body flag, from no stdin: args as given carry a body that needs no change
-
-    def record(self, default: str | None) -> str:
-        """The record's REST path, `repos/<owner>/<name>/<path>`, a repo the args leave to gh
-        (or a placeholder) filled from default, the repo gh works on; exit 2 without one"""
-        repo = self.repo
-        if repo is None or PLACEHOLDER[0] in repo.split("/") or PLACEHOLDER[1] in repo.split("/"):
-            if default is None:
-                raise ReleaseError(
-                    f"{self.what} is refused: shipmill gh reads the record's current body before an edit (spec 050), "
-                    "and can't tell its repo here; name it with -R owner/name, or owner/name in the endpoint"
-                )
-            if repo is None:
-                repo = default
-            else:
-                owner, name = repo.split("/")
-                default_owner, default_name = default.split("/")
-                repo = f"{default_owner if owner == PLACEHOLDER[0] else owner}/"
-                repo += default_name if name == PLACEHOLDER[1] else name
-        return f"repos/{repo}/{self.path}"
-
-    def args(self, carried: bool, origin: OriginLines | None = None) -> list[str]:
-        """gh's args with the new body ending with the marker when the record's current body
-        carries it, and with any marker removed when it doesn't: an edit never marks a
-        person's record nor unmarks an agent's. origin: the lines the new body gets back as its
-        text's last paragraph, above the marker (S-119-6). A body that needs no change keeps
-        its args"""
-        base = stripped(self.body)
-        if origin is not None:
-            base = with_origin(base, origin)
-        text = _sized(base, self.what) if carried else base
-        if text == self.body and self.as_given:
-            return list(self.given)
-        body = ["-f", f"body={text}"] if self.field else ["--body", text]
-        return [*self.kept, *body, *self.tail]
-
-
-def body_edit(args: Sequence[str], read: BodyRead) -> BodyEdit | None:
-    """S-050-3: the body edit gh's args ask for: `issue edit` or `pr edit` of one record with
-    --body/-b or --body-file/-F, or `api -X PATCH` on an issue, pull request, comment, review
-    comment, or review with a `body` field; None for every other call, whose args reach gh as
-    given (S-050-6). read gives a body file's text. An edit whose record shipmill gh can't name,
-    and an api edit with --input, exit 2 before gh runs"""
-    if not args or args[0] == "--":
-        return None
-    if args[0] == "api":
-        return _api_edit(args, read)
-    if args[0] not in _EDITS:
-        return None
-    group = _GROUP_FLAGS[args[0]]
-    positional, _ = _scan(args[1:], group.long, group.short)
-    if not positional or positional[0] != "edit":
-        return None
-    what = f"gh {args[0]} edit"
-    positional, flags = _scan(args[1:], _EDIT_FLAGS.long, _EDIT_FLAGS.short)
-    if _helped(flags):
-        return None
-    kept, taken, tail = _split(args, _EDIT_FLAGS, lambda name, _: name in _BODY_FLAGS)
-    if not taken:
-        return None  # no body written: labels, a title, assignees
-    names = {name for name, _ in taken}
-    if names & {"--body", "-b"} and names & {"--body-file", "-F"}:
-        raise ReleaseError(f"{what} takes --body or --body-file, not both")
-    targets = positional[1:]
-    kind = "issue" if args[0] == "issue" else "pull request"
-    url = _ITEM_URL.fullmatch(targets[0]) if len(targets) == 1 else None
-    numbered = _NUMBER.fullmatch(targets[0]) if len(targets) == 1 else None
-    if url is not None:
-        repo, number = url.group(1), int(url.group(2))
-    elif numbered is not None:
-        repo, number = named_repo(args), int(numbered.group(1))
-    else:
-        named = "names none" if not targets else f"names {' '.join(targets)}"
-        raise ReleaseError(
-            f"{what} with a body flag {named}: shipmill gh reads the {kind}'s current body before it edits it "
-            f"(spec 050), and needs one {kind} by its number or URL; edit each on its own"
-        )
-    name, value = taken[-1]
-    stdin = name in ("--body-file", "-F") and value == "-"
-    body = value if name in ("--body", "-b") else read(name, value)
-    path = f"{_EDITS[args[0]]}/{number}"
-    return BodyEdit(what, repo, path, body, tuple(args), tuple(kept), tuple(tail), False, len(taken) == 1 and not stdin)
-
-
-# -- #1312: the needs-decision label moves only as the protocol says -------------------------------
-
-DECISION_LABEL = NEEDS_DECISION
-_LABEL_KINDS = {"issue": "issue", "pr": "pull request"}
-
-
-@dataclass(frozen=True, slots=True)
-class LabelEdit:
-    """An edit gh's args ask for that adds or removes the needs-decision label: the command as
-    a refusal names it, the item's repo as the args name it (None for the repo gh picks), its
-    number, and which way the label goes"""
-
-    what: str  # such as `gh issue edit`
-    repo: str | None
-    number: int
-    adds: bool
-    removes: bool
-
-    def target(self, default: str | None) -> str:
-        """The item's repo: the one the args name, else default, the repo gh works on; exit 2
-        without one"""
-        repo = self.repo or default
-        if repo is None:
-            raise ReleaseError(
-                f"{self.what} with {DECISION_LABEL} is refused: shipmill gh reads the item's question before the label "
-                "moves (#1312), and can't tell its repo here; name it with -R owner/name"
-            )
-        return repo
-
-
-def _names_decision(value: str) -> bool:
-    """Whether a label flag's value names needs-decision, alone or in gh's comma list, in any case"""
-    return DECISION_LABEL in Labels.of(part.strip() for part in value.split(",") if part.strip())
-
-
-def label_edit(args: Sequence[str]) -> LabelEdit | None:
-    """#1312: the needs-decision label edit gh's args ask for: `issue edit` or `pr edit` with
-    --add-label or --remove-label naming it, alone or in a comma list; None for every other
-    call. One that names no one item by its number or URL exits 2, since its question can't be
-    read"""
-    if not args or args[0] not in _LABEL_KINDS:
-        return None
-    group = _GROUP_FLAGS[args[0]]
-    positional, _ = _scan(args[1:], group.long, group.short)
-    if not positional or positional[0] != "edit":
-        return None
-    positional, flags = _scan(args[1:], _EDIT_FLAGS.long, _EDIT_FLAGS.short)
-    if _helped(flags):
-        return None
-    adds = any(name == "--add-label" and _names_decision(value) for name, value in flags)
-    removes = any(name == "--remove-label" and _names_decision(value) for name, value in flags)
-    if not adds and not removes:
-        return None
-    what = f"gh {args[0]} edit"
-    kind = _LABEL_KINDS[args[0]]
-    targets = positional[1:]
-    url = _ITEM_URL.fullmatch(targets[0]) if len(targets) == 1 else None
-    numbered = _NUMBER.fullmatch(targets[0]) if len(targets) == 1 else None
-    if url is not None:
-        return LabelEdit(what, url.group(1), int(url.group(2)), adds, removes)
-    if numbered is not None:
-        return LabelEdit(what, named_repo(args), int(numbered.group(1)), adds, removes)
-    named = "names none" if not targets else f"names {' '.join(targets)}"
-    raise ReleaseError(
-        f"{what} with {DECISION_LABEL} {named}: shipmill gh reads the {kind}'s needs-decision question before the "
-        f"label moves (#1312), and needs one {kind} by its number or URL; edit each on its own"
-    )
-
-
-def _api_edit(args: Sequence[str], read: BodyRead) -> BodyEdit | None:
-    """`gh api -X PATCH` on a body endpoint with a `body` field, as `body_edit` reads it"""
-    positional, flags = _scan(args[1:], _API_LONG, _API_SHORT)
-    methods = [value for name, value in flags if name in _METHOD_FLAGS]
-    if not positional or not methods or methods[-1].upper() != "PATCH":
-        return None
-    found = _API_EDITS.fullmatch(_endpoint(positional[0]))
-    if found is None:
-        return None
-    what = f"gh api -X PATCH {positional[0]}"
-    if any(name == "--input" for name, _ in flags):
-        raise ReleaseError(
-            f"{what} with --input is refused: shipmill gh keeps the agent marker an edit's record was created with, "
-            "or its lack (spec 050), and can't read a body from --input; pass it with -F body=@<file> instead"
-        )
-    kept, taken, tail = _split(
-        args[1:], _Flags(_API_LONG, _API_SHORT), lambda name, value: _field(name, value) == "body"
-    )
-    if not taken:
-        return None  # no body written: a state, a title
-    name, value = taken[-1]
-    body = value.partition("=")[2]
-    stdin = False
-    if name in ("-F", "--field") and body.startswith("@"):
-        stdin = body == "@-"
-        body = read(name, body[1:])
-    as_given = len(taken) == 1 and not stdin
-    return BodyEdit(
-        what, found.group(1), found.group(2), body, tuple(args), ("api", *kept), tuple(tail), True, as_given
-    )
-
-
-@dataclass(frozen=True, slots=True)
-class CurrentRecord:
-    """The record an edit changes, as read before it: its body, and whether it is a pull request"""
-
-    body: str
-    kind: Kind  # pull: its path is pulls/<n>, or issues/<n> whose record carries GitHub's pull_request key
-
-
-def current_body(capture: GhCapture, binary: Path, env: Mapping[str, str], record: str, what: str) -> str:
-    """S-050-3: the current body of the record at REST path record, as `current_record` reads it"""
-    return current_record(capture, binary, env, record, what).body
-
-
-def current_record(capture: GhCapture, binary: Path, env: Mapping[str, str], record: str, what: str) -> CurrentRecord:
-    """S-050-3: the current body of the record at REST path record, read through gh with env,
-    the identity the edit writes with; GitHub's null, a record written with no body, is empty.
-    A body that can't be read exits 2, so the edit doesn't run. The same read tells a pull
-    request at the issues path, which edits its body too (#2744)"""
-
-    def refused(why: str) -> ReleaseError:
-        return ReleaseError(
-            f"{what} is refused: the current body of {record} can't be read ({why}), and shipmill gh keeps the agent "
-            "marker an edit's record was created with, or its lack (spec 050); the edit didn't run"
-        )
-
-    code, out = capture([str(binary), "api", record], env)
-    if code != 0:
-        raise refused(f"gh api {record} exited {code}")
-    try:
-        found = json.loads(out)
-    except json.JSONDecodeError:
-        raise refused("gh's answer isn't JSON") from None
-    if not isinstance(found, dict) or "body" not in found:
-        raise refused("gh's answer has no body")
-    body = found["body"]
-    if body is not None and not isinstance(body, str):
-        raise refused(f"its body is {type(body).__name__}, not text")
-    path = _RECORD_PATH.search(record)
-    pull = path is not None and (path.group(1).lower() == "pulls" or found.get("pull_request") is not None)
-    return CurrentRecord(body or "", Kind.PULL if pull else Kind.ISSUE)
-
-
 # -- Spec 160 part 3d (D2): a kind no session writes goes through the operation that writes it ----
 
 
@@ -1556,166 +868,13 @@ class ComposedPairs:
 
 
 NO_PAIRS = ComposedPairs()
-FILED_PAIRS = ComposedPairs.of(FILED_KIND)  # S-165-2: `issue create`'s own pair, which `marked_args` composed
-# S-165-2: what `marked_args` checks an issue's body for before it writes the `filed` pair: that kind alone, the
-# rest left to `hold_writer_by_operation`, which knows the kinds the write's route composed
-_ALL_BUT_FILED = ComposedPairs(frozenset(OPERATION_WRITES) - {FILED_KIND})
-
-
-def _operation_pairs(text: str) -> list[tuple[int, str, frozenset[tuple[str, str]], bool]]:
-    """Each well-formed pair in text, opening or further down, of a kind no session writes: its
-    line, its kind, its keys as spelled, and whether it is among the pairs that open the text. A
-    ref's repo only spells it, so any repo reads it"""
-    opens = marker_text.opening_lines(text)
-    found: list[tuple[int, str, frozenset[tuple[str, str]], bool]] = []
-    for line, _, marker in marker_text.written(text, verdicts.REPO):
-        if isinstance(marker, Marker) and marker.kind in OPERATION_WRITES:
-            found.append((line, marker.kind, frozenset(marker_text.spelled(marker).items()), line in opens))
-    return found
-
-
-def _hold_hand_pairs(what: str, text: str, composed: ComposedPairs, current: str | None) -> None:
-    """D2: exit 2 with WRITER_BY_OPERATION for a pair in text of a kind no session writes, save
-    the kinds composed (its route's own) and, for an edit, a pair the current body already holds
-    with the same keys in the same place: one the edit puts among the opening pairs counts as new
-    unless the current body opens with it, since a pair counts only there, so a pair quoted lower
-    down and moved up is refused"""
-    held = [] if current is None else _operation_pairs(current)
-    kept = frozenset((kind, keys, opening) for _, kind, keys, opening in held)
-    lower = frozenset((kind, keys) for _, kind, keys, _ in held)
-    hand = [
-        (line, kind)
-        for line, kind, keys, opening in _operation_pairs(text)
-        if kind not in composed.kinds and not ((kind, keys, True) in kept if opening else (kind, keys) in lower)
-    ]
-    if not hand:
-        return
-    cli = cli_command()
-    named = "; ".join(
-        f"line {line}, a `{kind}` pair, which `{cli} {OPERATION_WRITES[kind]}` writes" for line, kind in hand
-    )
-    change = "adds or changes" if current is not None else "holds"
-    raise refuse(
-        Code.WRITER_BY_OPERATION,
-        f"{what} is refused: it {change} a pair no session writes ({named}). Such a pair is written by its "
-        "operation, which checks what it records first, never by hand (spec 160 section 2); run the operation, "
-        "and quote a marker in prose without its `<!--` line",
-        f"{cli} {OPERATION_WRITES[hand[0][1]].split(' <', 1)[0]}",
-    )
-
-
-# A pending review's submission, whose `body` field becomes the review's body
-_API_REVIEW_EVENTS = re.compile(r"repos/[^/]+/[^/]+/pulls/[0-9]+/reviews/[0-9]+/events/?", re.IGNORECASE)
-
-
-def _submitted_review(args: Sequence[str], read: BodyRead) -> PostedComment | None:
-    """The body `gh api`'s submission of a pending review writes (`pulls/N/reviews/M/events`),
-    read from its `body` field, a file's included; None for every other call"""
-    if not args or args[0] != "api":
-        return None
-    positional, flags = _scan(args[1:], _API_LONG, _API_SHORT)
-    if not positional or _API_REVIEW_EVENTS.fullmatch(_endpoint(positional[0])) is None:
-        return None
-    what = f"gh api {positional[0]}"
-    bodies = [(name, value.partition("=")[2]) for name, value in flags if _field(name, value) == "body"]
-    if not bodies:
-        return None
-    name, body = bodies[-1]
-    if name in ("-F", "--field") and body.startswith("@"):
-        if body == "@-":
-            raise ReleaseError(
-                f"{what} reading its body from stdin is refused: shipmill gh reads a review's body before it is "
-                "written (spec 160), and gh couldn't read stdin again; pass it inline or with -F body=@<file>"
-            )
-        body = read(name, body[1:])
-    return PostedComment(what, body)
-
-
-def hold_writer_by_operation(args: Sequence[str], composed: ComposedPairs, read: BodyRead) -> None:
-    """S-160-3, D2: exit 2 with WRITER_BY_OPERATION, before any token or gh, for a text gh's args
-    create (`written_body`: a comment, an issue, a pull request, a review; and a pending review's
-    submission, whose body becomes the review's) holding a well-formed pair, opening or further
-    down, of a kind whose `model.MARKS` writers lack the session, save the kinds its operation's
-    route composed. An edit is checked against the body it replaces once that is read
-    (`hold_edit_by_operation`). An `issue create`'s `filed` pair passes: `marked_args` refused
-    one in the body it was given and composed its own (S-165-2)"""
-    written = written_body(args) or _submitted_review(args, read)
-    if written is not None:
-        files = route_command(args) in _FILES_ISSUE
-        _hold_hand_pairs(written.what, written.body, composed | FILED_PAIRS if files else composed, None)
-
-
-def edited_args(
-    edit: BodyEdit,
-    default: str | None,
-    binary: Path,
-    env: Mapping[str, str],
-    capture: GhCapture,
-    *,
-    composed_record: bool,
-    composed: ComposedPairs = NO_PAIRS,
-    keep_origin: bool = False,
-) -> list[str]:
-    """S-050-3: gh's args for edit, once the record's current body is read with env; default is
-    the repo gh works on when the args name none. keep_origin: a pull request's body edit keeps
-    the origin lines its current body carries, or exits 2 for lines naming others (S-119-6).
-    composed_record: the edit is an operation's own, so `hold_edit_by_operation` passes its
-    spec_for and implement pairs; composed: the kinds no session writes that its route composed"""
-    record = edit.record(default)
-    current = current_record(capture, binary, env, record, edit.what)
-    hold_edit_by_operation(edit, current.body, composed_record=composed_record, composed=composed)
-    added = kept_origin(edit, current) if keep_origin else None
-    return edit.args(carries(current.body), added)
-
-
-def hold_edit_by_operation(
-    edit: BodyEdit, current: str, *, composed_record: bool = False, composed: ComposedPairs = NO_PAIRS
-) -> None:
-    """S-160-3, S-150-12: exit 2, before gh runs, for an edit that writes by hand a pair only an
-    operation writes, against the body it replaces: a pair of a kind no session writes that the
-    current body doesn't hold with the same keys, save the kinds its route composed
-    (WRITER_BY_OPERATION, D2); and, off an operation's composed_record route, an `item spec_for=`
-    pair the current body doesn't open with (`shipmill spec open` writes it), and an implement
-    verdict pair a comment didn't open with (`shipmill triage verdict` writes it, with its
-    `Files:` line). An edit that keeps the pairs the body holds passes, as `shipmill wait` and
-    `shipmill link` rewriting a spec pull request's body, and a status write's PATCH, do"""
-    _hold_hand_pairs(edit.what, edit.body, composed, current)
-    if composed_record:
-        return
-    cli = cli_command()
-    edited = marked(edit.body)  # as shipmill gh writes it, so its pairs count (D-62)
-    spec_for = item_marks.spec_for(edited)
-    if spec_for is not None and spec_for != item_marks.spec_for(current):
-        raise refuse(
-            Code.SPEC_FOR_BY_OPERATION,
-            f"{edit.what} is refused: it writes an `item spec_for=` pair the body doesn't open with, which names the "
-            f"issue a spec pull request is for, and `{cli} spec open` writes it, after checking the spec and the "
-            "issue (spec 053), never by hand; into a pull request the App opened before the pair, "
-            f"`{cli} spec adopt <PR>` writes it",
-            f"{cli} spec open docs/specs/NNN-<slug>.md --issue <n>",
-        )
-    if (
-        _COMMENT_EDIT.fullmatch(edit.path) is not None
-        and verdicts.word(edited) == "implement"
-        and verdicts.word(current) != "implement"
-    ):
-        raise refuse(
-            Code.VERDICT_BY_OPERATION,
-            f"{edit.what} is refused: it writes a `verdict word=implement` pair into a comment, and an implement "
-            f"verdict is written by `{cli} triage verdict`, which writes its `Files:` line so pr_gate.py reads the "
-            "allowed files (spec 150, D-177), never by hand",
-            f"{cli} triage verdict <n> implement --plan-file <file> --files <path>...",
-        )
 
 
 # -- Spec 119: a pull request's body carries its origin -------------------------------------------
 
-# the end of an issue's or a pull request's REST path, `repos/<owner>/<name>/<kind>/<n>`, as `BodyEdit.record` gives it
-_RECORD_PATH = re.compile(r"/(issues|pulls)/[0-9]+\Z", re.IGNORECASE)  # as _API_EDITS reads it
-
 
 def origin_args(args: Sequence[str], environ: Mapping[str, str]) -> list[str]:
-    """S-119-1, S-119-2, S-119-4: gh's args once `marked_args` made them, for a pull request
+    """S-119-1, S-119-2, S-119-4: gh's args once `ops.text_write` made them, for a pull request
     `gh pr create` or `gh api`'s POST on `repos/<owner>/<repo>/pulls` opens, with the body
     `sent_origin` gives it. Every other call's args are returned as given, and a refusal comes
     before gh runs"""
@@ -1736,67 +895,13 @@ def origin_args(args: Sequence[str], environ: Mapping[str, str]) -> list[str]:
     if text is None:
         return list(args)
     if api is not None:
-        kept, _, tail = _split(args[1:], _Flags(_API_LONG, _API_SHORT), lambda n, v: _field(n, v) == "body")
+        kept, _, tail = split(args[1:], API, lambda n, v: field(n, v) == "body")
         return ["api", *kept, "-f", f"body={text}", *tail]
-    kept, _, tail = _split(args, _PR_CREATE, lambda name, _: name in _BODY_FLAGS)
+    kept, _, tail = split(args, PR_CREATE_FLAGS, lambda name, _: name in BODY_FLAGS)
     return [*kept, "--body", text, *tail]
 
 
-def kept_origin(edit: BodyEdit, current: CurrentRecord) -> OriginLines | None:
-    """S-119-6: the origin lines `edited_origin` adds back to a pull request's body edit; None for an
-    edit of any other record. A pull request's body edited at the issues path is a pull request's
-    edit too (#2744)"""
-    return edited_origin(edit.what, current.body, edit.body) if current.kind is Kind.PULL else None
-
-
 # -- #1313: a parent closes only once no person's sub-issue is left open under it ----------------
-
-
-@dataclass(frozen=True, slots=True)
-class IssueClose:
-    """The issue `gh issue close` names: its repo as the args name it (None for the repo gh
-    picks) and its number"""
-
-    repo: str | None
-    number: int
-
-    def target(self, default: str | None) -> str:
-        """The issue's repo: the one the args name, else default, the repo gh works on; exit 2
-        without one"""
-        repo = self.repo or default
-        if repo is None:
-            raise ReleaseError(
-                f"gh issue close {self.number} is refused: shipmill gh reads its open sub-issues before it closes "
-                "(#1313), and can't tell its repo here; name it with -R owner/name"
-            )
-        return repo
-
-
-def issue_close(args: Sequence[str]) -> IssueClose | None:
-    """#1313: the issue `gh issue close <number | url>` closes, flags anywhere; None for every
-    other call and for its --help. One that names no one issue by its number or URL exits 2,
-    since its sub-issues can't be read"""
-    if not args or args[0] != "issue":
-        return None
-    group = _GROUP_FLAGS["issue"]
-    positional, _ = _scan(args[1:], group.long, group.short)
-    if not positional or positional[0] != "close":
-        return None
-    positional, flags = _scan(args[1:], _CLOSE_FLAGS.long, _CLOSE_FLAGS.short)
-    if _helped(flags):
-        return None
-    targets = positional[1:]
-    url = _ITEM_URL.fullmatch(targets[0]) if len(targets) == 1 else None
-    numbered = _NUMBER.fullmatch(targets[0]) if len(targets) == 1 else None
-    if url is not None:
-        return IssueClose(url.group(1), int(url.group(2)))
-    if numbered is not None:
-        return IssueClose(named_repo(args), int(numbered.group(1)))
-    named = "names none" if not targets else f"names {' '.join(targets)}"
-    raise ReleaseError(
-        f"gh issue close {named}: shipmill gh reads the issue's open sub-issues before it closes (#1313), and needs "
-        "one issue by its number or URL"
-    )
 
 
 # -- S-081-1, S-081-2: the text a write sends, for the leak check -------------------------------
@@ -1804,19 +909,19 @@ def issue_close(args: Sequence[str]) -> IssueClose | None:
 # Per gh group: the flags that take a value, and, among them, those whose value names a file gh
 # reads and sends; a group not listed takes only -R/--repo, so any other flag's value reads as
 # an argument, which is checked all the same
-_RELEASE_FLAGS = _Flags(
+_RELEASE_FLAGS = Flags(
     frozenset(
         {"--discussion-category", "--notes", "--notes-file", "--notes-start-tag", "--repo", "--target", "--title"}
     ),
     frozenset("nFRt"),
 )
-_WORKFLOW_FLAGS = _Flags(frozenset({"--field", "--raw-field", "--ref", "--repo"}), frozenset("fFrR"))
-_GIST_FLAGS = _Flags(frozenset({"--add", "--desc", "--filename", "--remove"}), frozenset("adfr"))
-_OTHER_FLAGS = _Flags(frozenset({"--repo"}), frozenset("R"))
+_WORKFLOW_FLAGS = Flags(frozenset({"--field", "--raw-field", "--ref", "--repo"}), frozenset("fFrR"))
+_GIST_FLAGS = Flags(frozenset({"--add", "--desc", "--filename", "--remove"}), frozenset("adfr"))
+_OTHER_FLAGS = Flags(frozenset({"--repo"}), frozenset("R"))
 _SENT_FLAGS = {
-    "issue": _GROUP_FLAGS["issue"],
-    "pr": _Flags(_GROUP_FLAGS["pr"].long | _PR_MERGE_LONG, _GROUP_FLAGS["pr"].short | _PR_MERGE_SHORT),
-    "api": _Flags(_API_LONG, _API_SHORT),
+    "issue": GROUP_FLAGS["issue"],
+    "pr": Flags(GROUP_FLAGS["pr"].long | _PR_MERGE_LONG, GROUP_FLAGS["pr"].short | _PR_MERGE_SHORT),
+    "api": API,
     "release": _RELEASE_FLAGS,
     "workflow": _WORKFLOW_FLAGS,
     "gist": _GIST_FLAGS,
@@ -1839,7 +944,7 @@ _NAMED = {  # how a finding names a flag's value
 }
 
 
-def _values(args: Sequence[str], flags: _Flags) -> list[tuple[str | None, str]]:
+def _values(args: Sequence[str], flags: Flags) -> list[tuple[str | None, str]]:
     """Every text args hold, with the flag it is the value of (None for an argument): a value
     flag takes the next argument, or its rest after `=` or its letter, as `_scan` reads it; a
     short cluster with no value flag in it is an argument itself, so a value bundled with a
@@ -2006,7 +1111,7 @@ def _named_target(args: Sequence[str]) -> tuple[bool, str | None]:
 # the user instead, whose repo can't be placed. Any other first word (an alias, an extension,
 # a group of the user's or the host's) writes where shipmill can't tell
 _SCOPE_FLAGS = frozenset({"--org", "-o", "--owner", "--user", "-u"})
-_REPO_GROUPS: Mapping[str, _Flags | None] = {
+_REPO_GROUPS: Mapping[str, Flags | None] = {
     "issue": None,
     "pr": None,
     "repo": None,
@@ -2017,16 +1122,16 @@ _REPO_GROUPS: Mapping[str, _Flags | None] = {
     "cache": None,
     "browse": None,
     "agent-task": None,
-    "ruleset": _Flags(frozenset({"--org", "--repo", "--limit"}), frozenset("oRL")),
-    "secret": _Flags(
+    "ruleset": Flags(frozenset({"--org", "--repo", "--limit"}), frozenset("oRL")),
+    "secret": Flags(
         frozenset({"--app", "--body", "--env", "--env-file", "--org", "--repos", "--repo", "--visibility"}),
         frozenset("abefoRrv"),
     ),
-    "variable": _Flags(
+    "variable": Flags(
         frozenset({"--body", "--env", "--env-file", "--org", "--repos", "--repo", "--visibility"}),
         frozenset("befoRrv"),
     ),
-    "attestation": _Flags(
+    "attestation": Flags(
         frozenset(
             {
                 "--owner",
@@ -2078,7 +1183,7 @@ def write_repo(args: Sequence[str], default: str | None) -> str | None:
         return None
     if args[0] == "api":
         positional, _ = _scan(args[1:], _API_LONG, _API_SHORT)
-        found = _REPOS_PATH.fullmatch(_endpoint(positional[0])) if positional else None
+        found = _REPOS_PATH.fullmatch(endpoint(positional[0])) if positional else None
         if found is None:
             return None
         owner, name = found.group(1), found.group(2)
@@ -2102,226 +1207,6 @@ def write_repo(args: Sequence[str], default: str | None) -> str | None:
         return default
     matched = _REPO.fullmatch(given)
     return None if matched is None else matched.group(1)
-
-
-# -- S-030-25: the decided marker ------------------------------------------------------------------
-
-# a BodyEdit's path of an issue's or a pull request's comment, in any case, as _API_EDITS reads it
-_COMMENT_EDIT = re.compile(r"issues/comments/([0-9]+)", re.IGNORECASE)
-_API_ITEM_COMMENTS = re.compile(r"repos/([^/]+/[^/]+)/issues/([0-9]+)/comments/?", re.IGNORECASE)
-
-
-def _target(args: Sequence[str], flags: _Flags) -> tuple[str | None, int | None, str | None]:
-    """The item `gh issue|pr <sub> <target>` names, read with flags: its repo as named (a URL's,
-    else -R's), its number, or a pull request's branch; (repo, None, None) when it names none"""
-    positional, _ = _scan(args[1:], flags.long, flags.short)
-    targets = positional[1:]
-    if len(targets) != 1:
-        return named_repo(args), None, None
-    url = _ITEM_URL.fullmatch(targets[0])
-    if url is not None:
-        return url.group(1), int(url.group(2)), None
-    numbered = _NUMBER.fullmatch(targets[0])
-    if numbered is not None:
-        return named_repo(args), int(numbered.group(1)), None
-    return named_repo(args), None, targets[0] if args[0] == "pr" else None
-
-
-def _posted_on(args: Sequence[str], comment: PostedComment) -> tuple[str | None, int | None, str | None]:
-    """The item the comment gh's args post goes on, as `_target` reads it: its repo as named,
-    its number, or a pull request's branch"""
-    if args[0] == "api":
-        positional, _ = _scan(args[1:], _API_LONG, _API_SHORT)
-        api = _API_ITEM_COMMENTS.fullmatch(_endpoint(positional[0]))
-        if api is None:  # posted_comment read it as one
-            raise ReleaseError(f"{comment.what}: its item can't be told from {positional[0]!r}")
-        return api.group(1), int(api.group(2)), None
-    group = _GROUP_FLAGS[args[0]]
-    sub = _scan(args[1:], group.long, group.short)[0][0]
-    return _target(args, _CLOSE_FLAGS if (args[0], sub) in _CLOSES else _COMMENT_FLAGS)
-
-
-# -- S-143-8, S-150-13: a relay is written by its operation ---------------------------------------
-
-
-def hold_relay_by_operation(args: Sequence[str], composed_relay: bool, edit: BodyEdit | None = None) -> None:
-    """S-143-8, S-150-13: exit 2, before any token, thread read, or gh, for a relay gh's args post
-    by hand: a comment that opens with a relay marker (spec 160 section 2), a veto relay included,
-    or whose first line is a `Decision by` header in the wording relays had before it (S-143-9):
-    such a header names a login bare (D-61) and counts for nothing, so a session would think the
-    answer recorded while the gate waits. This is a write guard over the text posted, not a reader.
-    A relay is written by its operation, which renders its marker, names the login in a code span
-    (D-61), and reads its item first (specs 143, 150), so composed_relay (an operation's own
-    route) passes. edit, `body_edit`'s read of the args, is an
-    edit that makes a comment one when it rewrites a comment's body"""
-    if composed_relay:
-        return
-    comment = posted_comment(args)
-    if edit is not None and _COMMENT_EDIT.fullmatch(edit.path) is not None:
-        comment = PostedComment(edit.what, edit.body)
-    if comment is None:
-        return
-    if not is_relay(marked(comment.body)) and DECISION_BY_NAMED.match(first_line(comment.body)) is None:
-        return
-    number = None if edit is not None else _posted_on(args, comment)[1]
-    n = "<n>" if number is None else str(number)
-    cli = cli_command()
-    raise refuse(
-        Code.RELAY_BY_OPERATION,
-        f"{comment.what} is refused: a relay is written by its operation, which renders its relay marker and "
-        f"reads its item first (specs 143, 150), never by hand. Record the maintainer's answer with `{cli} decision "
-        f"answer {n} <option> --by <login>` (or `--own <text>`) on an open question, `{cli} decision note {n} --by "
-        f'<login> --text "<choice>"` on an item with none, `{cli} decision veto {n} --by <login>` for a veto, and '
-        f"`{cli} goal-plan answer {n} accept|decline|hold|send-back --by <login>`, `{cli} project`, or "
-        f"`{cli} opportunity` for a plan, a project, or an opportunity",
-        f"{cli} decision answer {n} <option> --by <login>",
-    )
-
-
-def hold_malformed_markers(args: Sequence[str], edit: BodyEdit | None = None) -> None:
-    """Spec 160 section 2: exit 2 with MARKER_MALFORMED, before any token or gh, for a text gh's
-    args post or edit (`written_body`, or `body_edit`'s body: a comment, an issue or pull request
-    created or edited, a review, `--body` and `--body-file` alike) holding a line that claims a
-    kind of the registry in the grammar and fails it, so a malformed pair never reaches GitHub.
-    The rule, over each line that opens `<!-- shipmill` past leading spaces (`marker_text.written`):
-    a line claiming a kind `model.MARKS` lists, other than the agent marker, must parse under the
-    grammar with every key the registry lists for it and its visible line right above it, the one
-    the registry renders from its keys;
-    a line that breaks the grammar, holds a key the kind doesn't have or a value its type refuses,
-    misses a required key, or stands under no visible line or another one refuses the write with
-    its line and why; so does a registered kind's legacy `shipmill-<kind>` spelling, such as
-    `shipmill-upgrade:`, `shipmill-direction` and `shipmill-permission:`, which no reader reads
-    (D17). A line claiming no kind (a `shipmill-` spelling of no registered kind), a kind the
-    registry doesn't know, the agent marker (D-62's sign, which gh writes itself)
-    and a line holding the marker after other text pass. Every text is checked, an operation's own included:
-    its pairs are rendered, so they pass"""
-    written = written_body(args)
-    text = edit.body if edit is not None else None if written is None else written.body
-    if text is None:
-        return
-    what = edit.what if edit is not None else written.what if written is not None else "gh"
-    lines = text.splitlines()
-    broken: list[str] = []
-    # a ref's repo only spells it, so any repo reads whether it is well-formed
-    for line, kind, found in marker_text.written(text, verdicts.REPO):
-        if kind is None or kind not in MARKS or kind == AGENT_KIND:
-            continue
-        why = found.why if isinstance(found, Malformed) else None
-        if isinstance(found, Marker) and found.unknown:
-            why = f"kind {kind} has no keys {', '.join(found.unknown)}"
-        if why is not None:
-            broken.append(f"line {line} {lines[line - 1].strip()!r}: {why}")
-    if broken:
-        raise refuse(
-            Code.MARKER_MALFORMED,
-            f"{what} is refused: {'; '.join(broken)}. A marker is written as the pair `{cli_command()} marker render "
-            "<kind> key=value...` prints, its visible line right above its marker line, so every reader reads it "
-            "(spec 160)",
-            f"{cli_command()} marker render <kind> key=value...",
-            rule="S-160-7",
-        )
-
-
-def hold_wait_by_operation(args: Sequence[str], composed_wait: bool, edit: BodyEdit | None = None) -> None:
-    """S-147-10: exit 2 with WAIT_BY_OPERATION, before any token, thread read, or gh, for a
-    comment gh's args post by hand holding a line that claims the waits-on kind, well-formed or
-    not, opening the text or anywhere under it (spec 160 D2), through every route
-    `hold_relay_by_operation` reads, an edit that makes a comment one included. `shipmill wait`
-    writes the marker, naming the waited item as GitHub spells it, after the link it needs, so
-    composed_wait (its own route) passes"""
-    if composed_wait:
-        return
-    comment = posted_comment(args)
-    if edit is not None and _COMMENT_EDIT.fullmatch(edit.path) is not None:
-        comment = PostedComment(edit.what, edit.body)
-    if comment is None or not any(
-        kind == command_marks.WAITS_ON for _, kind, _ in marker_text.written(comment.body, verdicts.REPO)
-    ):
-        return
-    number = None if edit is not None else _posted_on(args, comment)[1]
-    n = "<n>" if number is None else str(number)
-    command = f'{cli_command()} wait {n} --on <owner/repo#M> --why "<what it waits for>"'
-    raise refuse(
-        Code.WAIT_BY_OPERATION,
-        f"{comment.what} is refused: a waits-on marker is written by `{cli_command()} wait`, which links the item "
-        "first and names the waited item as GitHub spells it (spec 147), never by hand. Record the wait with "
-        f"`{command}`, or `{cli_command()} wait {n} --on <owner/repo#M> --turn` for a pull request waiting its turn",
-        command,
-    )
-
-
-# -- Spec 150: a question, a decided comment, and an allowing verdict go through their operations -
-
-
-def hold_record_by_operation(args: Sequence[str], composed_record: bool, edit: BodyEdit | None = None) -> None:
-    """S-150-12: exit 2, before any token, thread read, or gh, for a record gh's args write by hand
-    that an operation of spec 150 writes, routed by its marker alone and checked for no rule: a
-    body that, marked as shipmill writes it, carries the needs-decision marker
-    (QUESTION_BY_OPERATION) or a decided marker, or an edit that writes one into a comment
-    (DECIDED_BY_OPERATION), and one whose first line past its leading marker lines starts
-    `Triage: **implement**` or `Proposed plan:`, or that a `verdict word=implement` pair opens
-    (spec 160), (VERDICT_BY_OPERATION), and one an `item` pair naming `spec_for` opens, which
-    `shipmill spec open` alone writes (SPEC_FOR_BY_OPERATION, spec 053), as a comment, an issue, a
-    pull request, or a review (`written_body`), and an edit that writes a decided marker into a
-    comment. An edit's `spec_for` and implement pairs are checked against the body it replaces,
-    once that is read (`hold_edit_by_operation`). composed_record, the operations' own route,
-    passes; any other edit reads nothing"""
-    if composed_record:
-        return
-
-    cli = cli_command()
-    if edit is not None:
-        edited = marked(edit.body)  # as shipmill gh writes it, so its pairs count (D-62)
-        if _COMMENT_EDIT.fullmatch(edit.path) is None:
-            return
-        if not is_decided(edited):
-            return
-        raise refuse(
-            Code.DECIDED_BY_OPERATION,
-            f"{edit.what} is refused: it writes a decided marker into a comment, and a decided comment is written by "
-            f"`{cli} decision decide`, which checks the zone's level and the item for a known vulnerability first "
-            "(spec 150, D-104), never by hand",
-            f'{cli} decision decide <n> --to <login> --zone <id> --text "<decision>" --why "<why>" --not-taken "<x>"',
-        )
-    written = written_body(args)
-    if written is None:
-        return
-    body = marked(written.body)  # as shipmill gh posts it, so its markers count (D-62)
-    n = "<n>"
-    if is_question(body):
-        raise refuse(
-            Code.QUESTION_BY_OPERATION,
-            f"{written.what} is refused: a needs-decision question is written by `{cli} decision ask`, which names its "
-            "zone, a pull request's head and CI, and its options, and checks that it asks nothing already answered "
-            f"(spec 150, D-130, D-182), never by hand. A proposed plan is `{cli} triage verdict {n} plan`",
-            f'{cli} decision ask {n} --to <login> --zone <id> --question "<one sentence>" --option "<recommended>" '
-            '--option "<other>"',
-        )
-    if is_decided(body):
-        raise refuse(
-            Code.DECIDED_BY_OPERATION,
-            f"{written.what} is refused: a decided comment is written by `{cli} decision decide`, which checks the "
-            "zone's level and the item for a known vulnerability first (spec 150, D-104), never by hand",
-            f'{cli} decision decide {n} --to <login> --zone <id> --text "<decision>" --why "<why>" --not-taken "<x>"',
-        )
-    # spec 160: the readers read an implement verdict from its pair, so a pair by hand is one too
-    if allowing_line(written.body).startswith(ALLOWING) or verdicts.word(body) == "implement":
-        raise refuse(
-            Code.VERDICT_BY_OPERATION,
-            f"{written.what} is refused: a `Triage: **implement**` or `Proposed plan:` verdict, or a `verdict "
-            f"word=implement` pair, is written by `{cli} "
-            "triage verdict`, which writes its `Files:` line so pr_gate.py reads the allowed files (spec 150, D-177), "
-            "never by hand",
-            f"{cli} triage verdict {n} implement --plan-file <file> --files <path>...",
-        )
-    # spec 160: a spec pull request's issue is read from its pair, which gives the accepted-spec zone (spec 067)
-    if item_marks.spec_for(body) is not None:
-        raise refuse(
-            Code.SPEC_FOR_BY_OPERATION,
-            f"{written.what} is refused: an `item spec_for=` pair names the issue a spec pull request is for, and "
-            f"`{cli} spec open` writes it, after checking the spec and the issue (spec 053), never by hand",
-            f"{cli} spec open docs/specs/NNN-<slug>.md --issue {n}",
-        )
 
 
 # -- Spec 090: a session's progress on an item goes in its one status comment ---------------------
@@ -2366,8 +1251,8 @@ def status_write(args: Sequence[str], read: BodyRead) -> tuple[StatusWrite | Non
         return None, list(args)
     group = head[0] if head else ""
     sub = None
-    if group in _GROUP_FLAGS:
-        positional, _ = _scan(args[1:], _GROUP_FLAGS[group].long, _GROUP_FLAGS[group].short)
+    if group in GROUP_FLAGS:
+        positional, _ = _scan(args[1:], GROUP_FLAGS[group].long, GROUP_FLAGS[group].short)
         sub = positional[0] if positional else None
     if sub != "comment":
         named = " ".join(a for a in head[:2] if not a.startswith(STATUS))
@@ -2376,22 +1261,22 @@ def status_write(args: Sequence[str], read: BodyRead) -> tuple[StatusWrite | Non
             f"{_STATUS_WHY}"
         )
     what = f"gh {group} comment"
-    kept, taken, tail = _split(args, _COMMENT_FLAGS, lambda name, _: name == STATUS)
+    kept, taken, tail = split(args, COMMENT_FLAGS, lambda name, _: name == STATUS)
     if not taken:  # only another flag's value, such as a body
         return None, list(args)
     if len(taken) > 1 or taken[0][1]:
         how = f"given {len(taken)} times" if len(taken) > 1 else f"given a value ({taken[0][1]!r})"
         raise ReleaseError(f"{what} {STATUS} is {how}; it is a switch: pass it once, alone")
     rest = [*kept, *tail]
-    positional, flags = _scan(rest[1:], _COMMENT_FLAGS.long, _COMMENT_FLAGS.short)
-    if _helped(flags):
+    positional, flags = _scan(rest[1:], COMMENT_FLAGS.long, COMMENT_FLAGS.short)
+    if helped(flags):
         return None, rest
-    given = next((name for name in _STATUS_REFUSED if _on(flags, name)), None)
+    given = next((name for name in _STATUS_REFUSED if switched(flags, name)), None)
     if given is not None:
         raise ReleaseError(
             f"{what} {STATUS} with {given} is refused: {_STATUS_WHY}; pass its text with --body or --body-file alone"
         )
-    bodies = [(name, value) for name, value in flags if name in _BODY_FLAGS]
+    bodies = [(name, value) for name, value in flags if name in BODY_FLAGS]
     if not bodies:
         raise ReleaseError(
             f"{what} {STATUS} with no --body or --body-file is refused: {_STATUS_WHY}, from the text given; write "
@@ -2401,8 +1286,8 @@ def status_write(args: Sequence[str], read: BodyRead) -> tuple[StatusWrite | Non
     if names & {"--body", "-b"} and names & {"--body-file", "-F"}:
         raise ReleaseError(f"{what} takes --body or --body-file, not both")
     targets = positional[1:]
-    url = _ITEM_URL.fullmatch(targets[0]) if len(targets) == 1 else None
-    numbered = _NUMBER.fullmatch(targets[0]) if len(targets) == 1 else None
+    url = ITEM_URL.fullmatch(targets[0]) if len(targets) == 1 else None
+    numbered = NUMBER.fullmatch(targets[0]) if len(targets) == 1 else None
     repo: str | None
     if url is not None:
         repo, number = url.group(1), int(url.group(2))
@@ -2461,20 +1346,14 @@ class RouteWrite:
     texts: tuple[ItemRef, ...] = ()
 
 
-_ROUTE_CLOSES = frozenset({("issue", "close"), ("pr", "close"), ("pr", "merge")})
-_ROUTE_REOPENS = frozenset({("issue", "reopen"), ("pr", "reopen")})
-_ROUTE_COMMENTS = frozenset({("issue", "comment"), ("pr", "comment")})
-_LABEL_FLAGS = frozenset({"--add-label", "--remove-label"})
-
-
 def route_command(args: Sequence[str]) -> tuple[str, str] | None:
     """The `gh issue|pr <sub>` a write's args run, its group and subcommand; None for a read, for
     --help, and for any other command, `gh api` included, which names no change (S-158-37)"""
-    if not args or args[0] not in _GROUP_FLAGS or is_read(args):
+    if not args or args[0] not in GROUP_FLAGS or is_read(args):
         return None
-    group = _GROUP_FLAGS[args[0]]
+    group = GROUP_FLAGS[args[0]]
     positional, flags = _scan(args[1:], group.long, group.short)
-    if not positional or _helped(flags):
+    if not positional or helped(flags):
         return None
     return args[0], positional[0]
 
@@ -2484,88 +1363,19 @@ def creates_issue(args: Sequence[str]) -> bool:
     return route_command(args) in (("issue", "create"), ("issue", "new"))
 
 
-def route_write(args: Sequence[str], default: str | None, printed: str = "") -> RouteWrite:
-    """S-158-37, spec 158 section 11: the changes a hand-run route that exited 0 names, from its
-    args, default (the repo gh works on when they name none), and printed, what gh wrote to stdout.
-    `issue|pr comment` touches its item (no `created_at` in gh's output); `issue edit` with label
-    flags alone is a `model.Labelled`; `issue|pr close` and `pr merge` an `ItemClosed` with no time,
-    which drops the row and the repo's kept listing; `issue|pr reopen` a `Reopened`; `issue
-    create` a `Created` from the URL it printed, which holds no `updatedAt`, so the item gets no
-    row and the kept listing is dropped. Any other `issue|pr` write touches the items it names.
-    Where the listing moved and no change says how, it is dropped: a create whose URL wasn't
-    read, a write naming its item by branch or by none, an edit moving labels beside anything
-    else. A read, `gh api` and every other command name nothing"""
+def route_write(args: Sequence[str], default: str | None) -> RouteWrite:
+    """S-158-37: the changes a hand-run route that exited 0 names, from its args and default, the repo gh
+    works on when they name none, for the calls `ops.text_write` doesn't run: `pr merge` an `ItemClosed`
+    with no time, and any other `issue|pr` write the items it touches. Where it names its item by branch
+    or by none, the listing is dropped. A read, `gh api` and every other command name nothing"""
     command = route_command(args)
     if command is None:
         return RouteWrite()
-    group, sub = command
     repo = named_repo(args) or default
-    if (group, sub) in (("issue", "create"), ("issue", "new")):
-        created = _created(args, printed)
-        return created if created.wrote or repo is None else RouteWrite(unlisted=(repo,))
-    flags = _EDIT_FLAGS if sub == "edit" else _CLOSE_FLAGS if (group, sub) in _CLOSES else _COMMENT_FLAGS
-    if sub == "merge":
-        flags = _Flags(_PR_MERGE_LONG, _PR_MERGE_SHORT)
-    positional, given = _scan(args[1:], flags.long, flags.short)
-    targets = positional[1:]
-    refs = tuple(ref for target in targets if (ref := _route_ref(args, target, default)) is not None)
+    merge = command == ("pr", "merge")
+    flags = Flags(_PR_MERGE_LONG, _PR_MERGE_SHORT) if merge else COMMENT_FLAGS
+    targets = _scan(args[1:], flags.long, flags.short)[0][1:]
+    refs = tuple(ref for target in targets if (ref := item_ref(target, repo)) is not None)
     if len(refs) < len(targets) or not targets:  # a branch, or none: gh picks the item, unread here
         return RouteWrite(refs, unlisted=tuple(dict.fromkeys(r.repo for r in refs)) or ((repo,) if repo else ()))
-    if (group, sub) in _ROUTE_CLOSES:
-        return RouteWrite(refs, tuple(ItemClosed(ref, None, None) for ref in refs))
-    if (group, sub) in _ROUTE_REOPENS:
-        return RouteWrite(refs, tuple(Reopened(ref) for ref in refs))
-    if (group, sub) in _ROUTE_COMMENTS:
-        return RouteWrite(refs, texts=refs)
-    if sub == "edit" and any(name in _LABEL_FLAGS for name, _ in given):
-        labelled = _labelled(given) if group == "issue" else None
-        if labelled is None:  # labels moved beside another edit, or on a pull request: no change says how
-            return RouteWrite(refs, unlisted=tuple(dict.fromkeys(ref.repo for ref in refs)))
-        added, removed = labelled
-        return RouteWrite(refs, tuple(Labelled(ref, added, removed) for ref in refs))
-    return RouteWrite(refs)
-
-
-def _route_ref(args: Sequence[str], target: str, default: str | None) -> ItemRef | None:
-    """The item a route's positional target names, by its URL or its number in the repo -R names,
-    else default; None for a branch, or a number with no repo to place it in"""
-    url = _ITEM_URL.fullmatch(target)
-    if url is not None:
-        return ItemRef(url.group(1), int(url.group(2)))
-    numbered = _NUMBER.fullmatch(target)
-    repo = named_repo(args) or default
-    if numbered is None or repo is None:
-        return None
-    return ItemRef(repo, int(numbered.group(1)))
-
-
-def _labelled(flags: Sequence[tuple[str, str]]) -> tuple[tuple[LabelName, ...], tuple[LabelName, ...]] | None:
-    """The labels an `issue edit` adds and removes, from gh's comma lists, when its flags move
-    labels and nothing else (-R aside); None when they move anything else, or none, or a label
-    both ways, which the table doesn't name, so the row is dropped"""
-    moved = [(name, value) for name, value in flags if name not in ("--repo", "-R")]
-    if not moved or any(name not in _LABEL_FLAGS for name, _ in moved):
-        return None
-
-    def names(flag: str) -> tuple[LabelName, ...]:
-        parts = (part.strip() for name, value in moved if name == flag for part in value.split(","))
-        return tuple(dict.fromkeys(LabelName(part) for part in parts if part))
-
-    added, removed = names("--add-label"), names("--remove-label")
-    if set(added) & set(removed) or not (added or removed):
-        return None
-    return added, removed
-
-
-def _created(args: Sequence[str], printed: str) -> RouteWrite:
-    """S-158-37: the issue `gh issue create` filed, by the URL it printed, its last line; its
-    title from --title. Nothing when gh printed no issue's URL (from a terminal)"""
-    lines = printed.strip().splitlines()
-    url = _ITEM_URL.fullmatch(lines[-1].strip()) if lines else None
-    if url is None or "/issues/" not in url.group(0):
-        return RouteWrite()
-    ref = ItemRef(url.group(1), int(url.group(2)))
-    _, flags = _scan(args[1:], _ISSUE_CREATE.long, _ISSUE_CREATE.short)
-    titles = [value for name, value in flags if name in ("--title", "-t")]
-    title = titles[-1] if titles else ""
-    return RouteWrite((ref,), (Created(ref, Kind.ISSUE, title, url.group(0)),))
+    return RouteWrite(refs, tuple(ItemClosed(ref, None, None) for ref in refs) if merge else ())

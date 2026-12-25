@@ -11,7 +11,7 @@ family. Whether the App or a trusted person wrote the text stays each reader's o
 is today.
 
 The writers render the same kinds through `codec.render`: `ops.decision_ask.ask_body`,
-`ops.decision_decide.decided_body`, `ops.triage_verdict.verdict_body`, `decision_label`'s withdrawn comment,
+`ops.decision_decide.decided_body`, `ops.triage_verdict.verdict_body`, `ops.label_move`'s withdrawn comment,
 `answer.compose`, `decision_veto.compose`, `moves`' relays and `decision_note.compose`.
 """
 

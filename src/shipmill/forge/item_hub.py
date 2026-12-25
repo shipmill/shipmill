@@ -48,34 +48,7 @@ class ItemHub:
         return self.viewer() if self._writer.app else None
 
     def thread(self, number: int) -> Thread:
-        viewer = self.viewer()
-        ref = ItemRef(self.repo, number)
-        route = f"repos/{self.repo}/issues/{number}"
-        try:
-            item = json.loads(self._writer.read("api", route))
-            read = self._writer.read("api", "--paginate", f"{route}/comments", "--jq", COMMENTS)
-            rows = [json.loads(line) for line in read.splitlines() if line.strip()]
-        except json.JSONDecodeError:
-            raise ShipmillError(f"gh api {route} answered no JSON, so {ref} can't be read") from None
-        if not isinstance(item, dict) or item.get("state") not in ("open", "closed"):
-            raise ShipmillError(f"gh api {route} answered no issue's state, so {ref} can't be read")
-        kind = Kind.PULL if "pull_request" in item else Kind.ISSUE
-        page = f"https://github.com/{self.repo}/{'pull' if kind is Kind.PULL else 'issues'}/{number}"
-        return Thread(
-            ref,
-            kind,
-            item["state"] == "open",
-            str(item.get("title") or ""),
-            Labels.of(str(label["name"]) for label in item.get("labels") or []),
-            Post(
-                _author(str((item.get("user") or {}).get("login") or "ghost"), item.get("author_association")),
-                timestamp(str(item["created_at"])),
-                str(item.get("body") or ""),
-                url=page,
-            ),
-            tuple(_post(row, page) for row in rows),
-            viewer,
-        )
+        return read_thread(self._writer.read, ItemRef(self.repo, number), self.viewer())
 
     def vet(self, body: str) -> None:
         self._writer.sent(body)
@@ -126,6 +99,36 @@ class ItemHub:
         out = self._writer.write(ref, _api(words), json.dumps(fields))
         what = f"gh api {words[-1]}"
         return _change(ref, lambda: change(write_answer(out, what), what))
+
+
+def read_thread(read: Callable[..., str], ref: ItemRef, viewer: str) -> Thread:
+    """The item and every comment on it, by two reads of gh; viewer is the login the writer writes as"""
+    route = f"repos/{ref.repo}/issues/{ref.number}"
+    try:
+        item = json.loads(read("api", route))
+        pages = read("api", "--paginate", f"{route}/comments", "--jq", COMMENTS)
+        rows = [json.loads(line) for line in pages.splitlines() if line.strip()]
+    except json.JSONDecodeError:
+        raise ShipmillError(f"gh api {route} answered no JSON, so {ref} can't be read") from None
+    if not isinstance(item, dict) or item.get("state") not in ("open", "closed"):
+        raise ShipmillError(f"gh api {route} answered no issue's state, so {ref} can't be read")
+    kind = Kind.PULL if "pull_request" in item else Kind.ISSUE
+    page = f"https://github.com/{ref.repo}/{'pull' if kind is Kind.PULL else 'issues'}/{ref.number}"
+    return Thread(
+        ref,
+        kind,
+        item["state"] == "open",
+        str(item.get("title") or ""),
+        Labels.of(str(label["name"]) for label in item.get("labels") or []),
+        Post(
+            _author(str((item.get("user") or {}).get("login") or "ghost"), item.get("author_association")),
+            timestamp(str(item["created_at"])),
+            str(item.get("body") or ""),
+            url=page,
+        ),
+        tuple(_post(row, page) for row in rows),
+        viewer,
+    )
 
 
 def _api(words: list[str]) -> list[str]:

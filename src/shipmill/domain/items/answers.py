@@ -6,7 +6,7 @@ question takes no other, and `standing`, `open_question` and `left_relay` what a
 question asks beside it. The triage read, `items show` and `state upstream` make their turns in
 `item_rules`, the merge gate's readers in `domain.measures.thread_answers`. Whether an answer covers
 a pull request's judged head stays the merge gate's own check, and when the `needs-decision` label
-may come off stays `decision_label`'s.
+may come off stays `ops.label_move`'s.
 """
 
 import hashlib

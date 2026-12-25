@@ -8,7 +8,6 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from shipmill.agent_marker import marked
-from shipmill.decision_label import WITHDRAWN
 from shipmill.domain.author import Association, Author
 from shipmill.domain.items import item_text
 from shipmill.domain.items.head_hub import HeadChecks, PullHead
@@ -20,6 +19,7 @@ from shipmill.ops.decision_answer import answer as answer_question
 from shipmill.ops.decision_ask import Ask, RelayRefused, ask_body
 from shipmill.ops.decision_decide import decided_body
 from shipmill.ops.decision_note import note_body
+from shipmill.ops.label_move import WITHDRAWN
 from shipmill.ops.relay import AGENT, Relay
 
 BOT = "shipmill-demo[bot]"

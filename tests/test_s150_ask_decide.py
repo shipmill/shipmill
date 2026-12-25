@@ -19,6 +19,7 @@ from .test_app import REPO, FakeSigner, key_file
 from .test_app_gh import WITH_APP, Host, checkout
 from .test_app_token import FAKE_GH, MintApi, executable
 from .test_shipmill_link import ROOT
+from .text_rules import checked
 
 # -- S-150-12, S-150-13: shipmill gh routes these records to their operations ----------------
 
@@ -142,22 +143,20 @@ def test_s150_12_an_edit_writing_a_decided_marker_is_refused(tmp_path: Path, hos
 
 
 def test_s150_12_the_records_the_operations_compose_pass_their_route() -> None:
-    from shipmill.app_gh import hold_record_by_operation
-
     for body in (QUESTION, DECIDED, VERDICT):
-        hold_record_by_operation(["issue", "comment", "5", "--body", body], True)
+        checked(["issue", "comment", "5", "--body", body], record=True)
     with pytest.raises(Refused):
-        hold_record_by_operation(["issue", "comment", "5", "--body", QUESTION], False)
-    hold_record_by_operation(["issue", "comment", "5", "--body", "Triage: **feature**. A new flag."], False)
+        checked(["issue", "comment", "5", "--body", QUESTION])
+    checked(["issue", "comment", "5", "--body", "Triage: **feature**. A new flag."])
 
 
 def test_s160_7_a_legacy_question_or_decided_line_by_hand_is_no_record() -> None:
-    from shipmill.app_gh import hold_record_by_operation
-
     # the legacy lines are malformed under spec 160's grammar: no reader counts them, so routing
     # them to an operation would guard nothing
     for body in (LEGACY_QUESTION, LEGACY_DECIDED):
-        hold_record_by_operation(["issue", "comment", "5", "--body", body], False)
+        with pytest.raises(Refused) as refused:
+            checked(["issue", "comment", "5", "--body", body])
+        assert codes(refused) == [Code.MARKER_MALFORMED]
         assert not question_family.is_question(marked(body)) and not question_family.is_decided(marked(body))
 
 
@@ -203,7 +202,7 @@ def test_2960_a_legacy_relay_header_is_no_relay_a_reader_counts() -> None:
 
 
 def test_s150_14_the_body_holds_are_gone() -> None:
-    from shipmill import app_gh, cli, decision_label
+    from shipmill import app_gh, cli
 
     gone = (
         "hold_question",
@@ -215,7 +214,7 @@ def test_s150_14_the_body_holds_are_gone() -> None:
         "hold_relay_grammar",
         "hold_relay_mention",
     )
-    for module in (app_gh, decision_label, cli):
+    for module in (app_gh, cli):
         assert not [name for name in gone if hasattr(module, name)], module.__name__
     text = (ROOT / "src" / "shipmill" / "cli.py").read_text(encoding="utf-8")
     assert not [name for name in gone if f"{name}(" in text]

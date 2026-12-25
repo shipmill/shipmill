@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from shipmill import decision_label, status, triage_states
+from shipmill import status, triage_states
 from shipmill.autonomy import StageKind
 from shipmill.domain.items import item_rules
 from shipmill.errors import ReleaseError
@@ -117,7 +117,6 @@ def test_s127_8_the_stage_is_the_states_step(state: str) -> None:
 def test_s127_11_the_package_reads_the_wheels_triage_state_through_one_loader() -> None:
     """Since S-148-5 the one reading is the package module itself, imported, loading no file"""
     module = triage
-    assert decision_label._triage() is module  # decision_label reads the same one
     assert module.__file__ == str(Path(triage_states.__file__).parent / "state" / "triage.py")
     loaded = triage_states.states()
     assert list(loaded) == [r.name for r in item_rules.STATES]

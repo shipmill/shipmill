@@ -392,7 +392,7 @@ The summary's lines are the same, each with the words it had. What changes aroun
 | `tests/test_history.py::test_s113_6_a_malformed_journal_line_fails_naming_it` | `tests/test_history.py::test_s113_6_a_malformed_journal_line_fails_naming_it` |
 | `tests/test_history.py::test_s113_7_each_text_line_starts_with_its_utc_time` | `tests/test_history.py::test_s113_7_each_text_line_starts_with_its_utc_time` |
 | `tests/test_history.py::test_s113_7_status_and_ship_watch_read_a_stamped_gate_log` | `tests/test_history.py::test_s113_7_status_and_ship_watch_read_a_stamped_gate_log` |
-| `tests/test_item_ref_kind.py::test_s153_1_only_item_ref_and_issue_close_declare_a_repo_and_a_number` | `tests/test_item_ref_kind.py::test_s153_1_only_item_ref_and_issue_close_declare_a_repo_and_a_number` |
+| `tests/test_item_ref_kind.py::test_s153_1_only_item_ref_declares_a_repo_and_a_number` | `tests/test_item_ref_kind.py::test_s153_1_only_item_ref_declares_a_repo_and_a_number` |
 | `tests/test_item_ref_kind.py::test_s153_1_the_other_reference_types_are_gone` | `tests/test_item_ref_kind.py::test_s153_1_the_other_reference_types_are_gone` |
 | `tests/test_item_ref_kind.py::test_s153_1_no_enum_but_model_kind_has_a_member_issue` | `tests/test_item_ref_kind.py::test_s153_1_no_enum_but_model_kind_has_a_member_issue` |
 | `tests/test_item_ref_kind.py::test_s153_2_no_dataclass_has_a_pull_bool` | `tests/test_item_ref_kind.py::test_s153_2_no_dataclass_has_a_pull_bool` |

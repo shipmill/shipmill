@@ -7,14 +7,14 @@ from typing import Any
 import pytest
 
 from shipmill.agent_marker import marked
-from shipmill.app_gh import LabelEdit
-from shipmill.decision_label import WITHDRAWN, removing_refusal
 from shipmill.domain.items import item_rules
 from shipmill.domain.marks import question_family
 from shipmill.domain.marks.codec import CommentRef
+from shipmill.ops.label_move import WITHDRAWN
 
 from . import questions, threads
 from .test_plans import POSTED as PLAN
+from .text_rules import label_kept
 from .write_world import BOT, CONFIG, QUESTION_ID, REPO, World, comment
 
 OPTIONS = ("Take every recommendation: it lands", "Keep it open: nothing lands")
@@ -119,7 +119,7 @@ def test_s107_2_every_reader_counts_the_relay(
     reply = threads.answer_to({"author": {"login": BOT}, "body": body}, frozenset({BOT}), {"amy"})
     assert reply == ("" if line == "own" else line)  # pr_gate.py reads an option, and own=yes takes none
     # shipmill gh's label rule lets needs-decision come off after it (#1312)
-    assert removing_refusal(comments, BOT, LabelEdit("gh issue edit", None, 7, False, True), REPO) is None
+    assert label_kept(comments, BOT) is None
 
 
 # proves: S-107-3

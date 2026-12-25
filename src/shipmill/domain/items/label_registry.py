@@ -347,11 +347,11 @@ REGISTRY = Registry(
         Label(
             LabelName(NEEDS_DECISION),
             "A shipmill session asked a question on the item and waits for a reply.",
-            _writer([S, C], "github-issue-triage", "ops/relay.py (removes)", "decision_label.py (guards)"),
+            _writer([S, C], "github-issue-triage", "ops/relay.py (removes)", "ops/label_move.py (guards)"),
             (
                 "ops/decision_answer.py",
                 "app_gh.py",
-                "decision_label.py",
+                "ops/label_move.py",
                 "triage_state.py",
                 "pr_gate.py",
                 "script retro gather",
@@ -387,7 +387,7 @@ REGISTRY = Registry(
             Prefix(ROLE),
             "A step for a role's people, role:maintainer or a role [agents.roles] defines.",
             _writer([S, C], "github-issue-triage", "permission_notice.py (role:maintainer)"),
-            ("walk.py", "handoff_close.py", "chains.py", "triage_state.py", "intake_state.py"),
+            ("walk.py", "ops/text_write.py", "chains.py", "triage_state.py", "intake_state.py"),
             public=True,
             color=Color("0e8a16"),
             description=Description("A step for the {name} role: its people do it"),

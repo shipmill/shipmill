@@ -13,18 +13,19 @@ import pytest
 from shipmill import item_marks, marker_text
 from shipmill.agent_marker import carries, marked
 from shipmill.agents import AgentsConfig, gh_identity_of
-from shipmill.app_gh import NO_PAIRS, filed_body, hold_writer_by_operation, marked_args
-from shipmill.cli import main
+from shipmill.cli import POOL_PAIRS, main
 from shipmill.config import Table
 from shipmill.domain.items.origin import GATE_ENV, Origin
 from shipmill.errors import ReleaseError
 from shipmill.model import FILED_KIND, Marker
 from shipmill.operations import Code, Refused
+from shipmill.ops.text_write import filed as filed_body
 from shipmill.policy.refused_key import KeyCode
 
 from .test_app import APP_ID, FakeSigner, key_file
 from .test_app_gh import WITH_APP, Host, ItemReads, Runner, checkout, host
 from .test_app_token import MintApi
+from .text_rules import checked
 
 __all__ = ["host"]  # the fixture, used here by name
 
@@ -50,7 +51,7 @@ def filed_of(body: str) -> list[Marker]:
 
 
 def sent_body(args: list[str]) -> str:
-    """The --body marked_args handed gh: the last one"""
+    """The --body gh got: the last one"""
     return [value for name, value in zip(args, args[1:], strict=False) if name == "--body"][-1]
 
 
@@ -138,23 +139,22 @@ def test_s165_2_issue_create_opens_the_body_file_with_the_pair_by_the_environmen
     path = tmp_path / "body.md"
     path.write_text(f"{ITEM}\nBuilds part of spec S-165.\n", encoding="utf-8")
     for create in ("create", "new"):
-        args = marked_args(["issue", create, "-t", "t", "--body-file", str(path)], read_file, environ)
+        args = checked(["issue", create, "-t", "t", "--body-file", str(path)], read=read_file, environ=environ)
         body = sent_body(args)
         assert carries(body)
         assert body.split("\n")[:2] == ITEM.split("\n")
         assert body.split("\n")[3] == f"<!-- shipmill:filed origin={origin} -->"
-        hold_writer_by_operation(args, NO_PAIRS, no_read)  # its own pair passes the writer check
 
 
 def test_s165_2_an_inline_body_and_one_from_stdin_get_the_pair_too() -> None:
-    inline = sent_body(marked_args(["issue", "create", "-t", "t", "-b", "Prose."], no_read, GATE))
+    inline = sent_body(checked(["issue", "create", "-t", "t", "-b", "Prose."], environ=GATE))
     assert inline.startswith("Filed from a gate session.\n<!-- shipmill:filed origin=gate -->\n\nProse.")
 
     def stdin(flag: str, path: str) -> str:
         assert (flag, path) == ("-F", "-")
         return "From stdin."
 
-    piped = sent_body(marked_args(["issue", "create", "-t", "t", "-F", "-"], stdin, {}))
+    piped = sent_body(checked(["issue", "create", "-t", "t", "-F", "-"], read=stdin))
     assert piped.startswith("Filed from a steered session.\n<!-- shipmill:filed origin=steered -->\n\nFrom stdin.")
 
 
@@ -164,7 +164,7 @@ def test_s165_2_only_issue_create_writes_it() -> None:
         ["pr", "comment", "1", "-b", "Prose."],
         ["pr", "review", "1", "--comment", "-b", "Prose."],
     ):
-        assert "shipmill:filed" not in sent_body(marked_args(args, no_read, GATE))
+        assert "shipmill:filed" not in sent_body(checked(args, environ=GATE))
 
 
 def test_s165_2_a_body_file_that_holds_a_filed_pair_is_refused(tmp_path: Path) -> None:
@@ -173,7 +173,7 @@ def test_s165_2_a_body_file_that_holds_a_filed_pair_is_refused(tmp_path: Path) -
         path = tmp_path / "body.md"
         path.write_text(body, encoding="utf-8")
         with pytest.raises(Refused) as raised:
-            marked_args(["issue", "create", "-t", "t", "--body-file", str(path)], read_file, GATE)
+            checked(["issue", "create", "-t", "t", "--body-file", str(path)], read=read_file, environ=GATE)
         refusal = raised.value.refusals[0]
         assert refusal.code is Code.WRITER_BY_OPERATION
         assert "a `filed` pair, which `" in refusal.message
@@ -182,17 +182,17 @@ def test_s165_2_a_body_file_that_holds_a_filed_pair_is_refused(tmp_path: Path) -
 def test_s165_2_an_operation_s_own_record_route_writes_no_pair_and_still_refuses_a_hand_one() -> None:
     # the pool review's issue and a question's go through `shipmill gh issue create` as their operation's record
     args = ["issue", "create", "-t", "t", "-b", "Pool review.\n<!-- shipmill:pool-review -->"]
-    assert "shipmill:filed" not in sent_body(marked_args(args, no_read, GATE, operation=True))
+    assert "shipmill:filed" not in sent_body(checked(args, POOL_PAIRS, environ=GATE, record=True))
     pair = "Filed from a gate session.\n<!-- shipmill:filed origin=gate -->"
     with pytest.raises(Refused) as raised:
-        marked_args(["issue", "create", "-t", "t", "-b", pair], no_read, GATE, operation=True)
+        checked(["issue", "create", "-t", "t", "-b", pair], environ=GATE, record=True)
     assert raised.value.refusals[0].code is Code.WRITER_BY_OPERATION
 
 
 def test_s165_2_a_filed_pair_in_a_comment_is_refused_by_the_writer_check() -> None:
     pair = "Filed from a gate session.\n<!-- shipmill:filed origin=gate -->"
     with pytest.raises(Refused) as raised:
-        hold_writer_by_operation(["issue", "comment", "1", "--body", marked(pair)], NO_PAIRS, no_read)
+        checked(["issue", "comment", "1", "--body", marked(pair)])
     assert raised.value.refusals[0].code is Code.WRITER_BY_OPERATION
 
 

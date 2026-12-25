@@ -16,6 +16,7 @@ from shipmill.domain.items import intake_answers, intake_rows, item_text, plan_a
 from shipmill.state import intake, triage
 
 from . import plans, threads
+from .text_rules import label_kept
 
 REPO = "o/r"
 BOT = "shipmill-app[bot]"
@@ -278,13 +279,11 @@ def test_s160_32_the_retro_counts_a_persons_answer_by_its_reading() -> None:
 
 
 def test_s160_21_the_label_rule_reads_a_reply_only_through_its_reading() -> None:
-    from shipmill import decision_label
-
     typed = asked(said("1", 11))
     comments = item_rules.comment_tuples(typed, BOT)
-    assert decision_label._settled_by(comments, BOT, 0) is None
+    assert "nothing answers it" in str(label_kept(comments, BOT))
     answered = item_rules.comment_tuples(read(typed, 1, question=model.CommentRef(ASKED), option=1), BOT)
-    assert decision_label._settled_by(answered, BOT, 1) == "a person's reply"
+    assert label_kept(answered, BOT) is None
 
 
 def test_s160_21_a_rest_read_binds_a_reading_by_its_update_time() -> None:

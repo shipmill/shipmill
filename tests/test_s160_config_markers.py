@@ -13,18 +13,12 @@ import pytest
 
 from shipmill import config_marks, marker_text, model, permission_notice, upgrades
 from shipmill.agent_marker import marked
-from shipmill.app_gh import (
-    NO_PAIRS,
-    BodyEdit,
-    hold_edit_by_operation,
-    hold_malformed_markers,
-    hold_writer_by_operation,
-)
 from shipmill.cli import main
 from shipmill.commands import marker_render
 from shipmill.config import CONFIG_PATH
 from shipmill.deprecations_report import StateKind, UpgradeState, upgrade_state
 from shipmill.domain.items import triage_text
+from shipmill.domain.marks.hand import held
 from shipmill.errors import ReleaseError
 from shipmill.github import UPGRADE_LABEL, Issue
 from shipmill.model import Labels
@@ -39,6 +33,7 @@ from . import watch_out as watch
 from .conftest import POLICY, Repo
 from .moved_commands import pair_printed
 from .test_gate_walk import REPO as HOME  # the gate's repo the permission notice runs for
+from .text_rules import checked, edit
 
 FRAGMENTS = find(UpgradeId("changelog-fragments"))
 AGENTS = '\n[agents]\nprompt = "triage {repo}"\n\n[autonomy]\nland = "propose"\n'
@@ -68,8 +63,8 @@ def comment(body: str) -> list[str]:
     return ["issue", "comment", "41", "-R", REPO, "--body", body]
 
 
-def edit_of(body: str, path: str = "repos/o/r/issues/12") -> BodyEdit:
-    return BodyEdit("gh issue edit", REPO, path, marked(body), (), (), (), True, True)
+def edit_of(body: str, path: str = "issues/12") -> list[str]:
+    return edit(body, path)
 
 
 # -- the registry: the three kinds left the legacy list ------------------------------------------
@@ -96,7 +91,7 @@ def test_s160_7_upgrade_propose_opens_its_issue_with_the_upgrade_pair(
     assert marker(FRAGMENTS) == pair and issue.body.startswith(f"{pair}\n")
     assert config_marks.upgrade(issue.body) == config_marks.UpgradeMark("changelog-fragments", "0.37.0")
     assert "shipmill-upgrade:" not in issue.body
-    hold_malformed_markers(comment(issue.body))  # well-formed as it reaches GitHub
+    assert held(marked(issue.body))[1] == []  # well-formed as it reaches GitHub
 
 
 def test_s160_7_the_permission_notice_writes_its_pair_under_the_item_pair() -> None:
@@ -105,7 +100,7 @@ def test_s160_7_the_permission_notice_writes_its_pair_under_the_item_pair() -> N
     body = marked(written)
     assert config_marks.permission(body) == config_marks.PermissionMark("deployments", "read")
     assert "shipmill-permission:" not in body
-    hold_malformed_markers(comment(body))
+    assert held(marked(body))[1] == []
 
 
 def test_s160_7_marker_render_prints_the_direction_pair_and_refuses_the_operations_kinds() -> None:
@@ -284,18 +279,18 @@ def test_s160_d3_a_legacy_direction_issue_is_the_question_and_keeps_its_decline(
 def test_s160_d17_shipmill_gh_refuses_a_legacy_spelling(line: str) -> None:
     for body in (f"{line}\ntext", f"Prose first.\n{line}\n"):
         with pytest.raises(Refused) as raised:
-            hold_malformed_markers(comment(body))
+            checked(comment(body))
         refusal = raised.value.refusals[0]
         assert refusal.code is Code.MARKER_MALFORMED and "legacy spelling of kind" in refusal.message
         assert "marker render" in (refusal.fix or "")
     with pytest.raises(Refused):
-        hold_malformed_markers([], edit_of(f"{line}\ntext"))
+        checked(edit_of(f"{line}\ntext"))
     kind = line.removeprefix("<!-- shipmill-").split(":", 1)[0].split(" ", 1)[0]
     assert [(n, claimed) for n, claimed, _ in marker_text.written(line, REPO)] == [(1, kind)]
 
 
 def test_s160_d17_a_shipmill_spelling_of_no_registered_kind_still_passes() -> None:
-    hold_malformed_markers(comment("<!-- shipmill-someday: x -->\ntext"))
+    checked(comment("<!-- shipmill-someday: x -->\ntext"))
 
 
 # -- the guard: kinds no session writes ---------------------------------------------------------
@@ -309,10 +304,10 @@ def test_s160_d17_a_shipmill_spelling_of_no_registered_kind_still_passes() -> No
 def test_s160_3_a_hand_upgrade_or_permission_pair_is_refused_on_create_and_edit(pair: str) -> None:
     for args in (comment(pair), ["issue", "create", "-R", REPO, "--title", "t", "--body", f"{pair}\ntext"]):
         with pytest.raises(Refused) as raised:
-            hold_writer_by_operation(args, NO_PAIRS, unread)
+            checked(args)
         assert raised.value.refusals[0].code is Code.WRITER_BY_OPERATION
     with pytest.raises(Refused) as raised:
-        hold_edit_by_operation(edit_of(f"{pair}\ntext"), marked("text"))
+        checked(edit_of(f"{pair}\ntext"), was=marked("text"))
     assert raised.value.refusals[0].code is Code.WRITER_BY_OPERATION
 
 
@@ -327,11 +322,11 @@ def test_s160_3_a_hand_upgrade_or_permission_pair_is_refused_on_create_and_edit(
 def test_s160_3_an_edit_keeping_the_writers_pair_passes(body: str) -> None:
     # the writers post through the GitHub client, never shipmill gh; a session's later edit of the
     # issue's text, through shipmill gh, keeps the pair its writer wrote and passes
-    hold_edit_by_operation(edit_of(f"{body}\nA note added by hand."), marked(body))
+    checked(edit_of(f"{body}\nA note added by hand."), was=marked(body))
 
 
 def test_s160_3_a_session_posts_the_direction_pair_through_shipmill_gh() -> None:
     body = f"{pairs.direction_pair()}\nWrite the product's direction ..."
     args = ["issue", "create", "-R", REPO, "--title", "t", "--body", body]
-    hold_writer_by_operation(args, NO_PAIRS, unread)
-    hold_malformed_markers(args)
+    checked(args)
+    checked(args)

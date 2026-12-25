@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import app_gh, item_list, milestones, model, pool, spec_open, status, walk
+from shipmill import item_list, milestones, model, pool, spec_open, status, walk
 from shipmill.domain.gate import pull_change
 from shipmill.domain.items import pool_findings, pool_record
 from shipmill.domain.items.pool_item import PoolItem
@@ -49,9 +49,9 @@ def fields(node: ast.ClassDef) -> dict[str, str]:
 # -- S-153-1: one reference ----------------------------------------------------------------------
 
 
-def test_s153_1_only_item_ref_and_issue_close_declare_a_repo_and_a_number() -> None:
+def test_s153_1_only_item_ref_declares_a_repo_and_a_number() -> None:
     declaring = {f"{module}.{node.name}" for module, node in classes() if set(fields(node)) == {"repo", "number"}}
-    assert declaring == {"app_gh.IssueClose"}
+    assert declaring == set()
     # S-161-27: ItemRef holds a number or a goal id in one field, `item`, its number a property
     refs = {f"{module}.{node.name}" for module, node in classes() if set(fields(node)) == {"repo", "item"}}
     assert refs == {"domain.reference.ItemRef"}  # spec 166: lifted from model, which imports it back
@@ -88,7 +88,7 @@ def test_s153_2_no_dataclass_has_a_pull_bool() -> None:
 
 @pytest.mark.parametrize(
     "record",
-    [item_list.Listed, pull_change.SpecIssue, spec_open.Record, app_gh.CurrentRecord, PoolItem],
+    [item_list.Listed, pull_change.SpecIssue, spec_open.Record, PoolItem],
 )
 def test_s153_2_the_readers_records_carry_kind(record: type) -> None:
     hints = typing.get_type_hints(record)

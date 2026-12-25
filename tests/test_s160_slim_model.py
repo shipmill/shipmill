@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from shipmill import decision_label, item_cache, label_waits, model
+from shipmill import item_cache, label_waits, model
 from shipmill.domain.items import item_text
 from shipmill.errors import ReleaseError
 from shipmill.forge import item_facts
@@ -24,6 +24,7 @@ from . import test_s160_pr_depends as pulls
 from . import threads
 from . import watch_out as watch
 from .test_s158_triage_facts import BOT, QUESTION, REPO, T0, issue, said
+from .text_rules import label_kept
 
 MODEL = Path(__file__).resolve().parents[1] / "src" / "shipmill" / "model.py"
 GONE = (
@@ -170,9 +171,9 @@ def test_f3_a_rest_comment_updated_since_its_reading_reads_unread_and_answers_no
         )
 
     stale = triage.rest_comments(rows(edited), BOT)
-    assert stale[1].read is None and decision_label._settled_by(stale, BOT, 0) is None
+    assert stale[1].read is None and "nothing answers it" in str(label_kept(stale, BOT))
     bound = triage.rest_comments(rows(updated), BOT)
-    assert bound[1].read is not None and decision_label._settled_by(bound, BOT, 0) == "a person's reply"
+    assert bound[1].read is not None and label_kept(bound, BOT) is None
 
 
 # -- #2960: a long thread in a bulk read is paged back, the other items read as before ------------
