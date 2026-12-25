@@ -1977,3 +1977,11 @@ entry that supersedes it, never by editing an old one.
 - Applies to: docs/specs/025-agent-evals.md, docs/specs/169-v2-reads.md, docs/specs/170-domain-areas.md, .github/workflows/ci.yml, skills/**, docs/postmortems/TEMPLATE.md
 - Enforced by: review, and tests/test_rule_in_code.py
 - Supersedes: D-74
+
+## D-236: Work the App finds itself waits for the maintainer's +1, by [agents] self_found_held_since
+
+- Decided: 2026-12-25, in shipmill/shipmill#3325
+- Rule: In a repository with `[agents] self_found_held_since`, an issue the App filed in a gate session on or after that date, outside accepted work, is held until a `+1` on its body by a login the maintainer role resolves; `shipmill gh issue create` writes its `filed origin=` pair, and a `held-stale` one is closed by the pool review at notify (spec 165). The triage read notes it `self-found, held until the maintainer accepts it` and the start predicate holds it with the clause `found`; no link to any issue holds it. shipmill's own repository sets the key to 2026-12-12 and no longer sends self-found work under a held project
+- Why: The held project #2683 rested on a prompt sentence a session could forget, hit GitHub's 100 sub-issue limit so one meaning took two link kinds, and nothing reviewed what landed in it (#3244). A setting the deterministic readers read holds the work without a sentence or a link, and the pool review drains what goes stale
+- Applies to: `src/shipmill/policy/agents.py`, `src/shipmill/app_gh.py`, `src/shipmill/state/triage.py`, `src/shipmill/domain/items/item_rules.py`, `src/shipmill/start.py`, `src/shipmill/pool.py`, `src/shipmill/domain/items/pool_held.py`, `.github/shipmill.toml`, `docs/install.md`, `docs/state-model.md`, `skills/github-issue-triage/SKILL.md`, [agents] self_found_held_since
+- Enforced by: tests of spec 165 (test_s165_*)
