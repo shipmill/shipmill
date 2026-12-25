@@ -2,12 +2,11 @@
 `shipmill decision answer <n> 1` relays it, names the goal as the bare `accept G-<n>` does"""
 
 import datetime as dt
-from types import ModuleType
 from typing import Any
 
 from shipmill import question_family
 from shipmill.agent_marker import marked
-from shipmill.domain.items import intake_rows
+from shipmill.domain.items import intake_rows, plan_rows
 from shipmill.model import CommentRef
 from shipmill.ops.decision_answer import Basis
 
@@ -65,28 +64,28 @@ def took(number: int, option: int, typed: str = "1.") -> dict[str, Any]:
     return owner(typed, 12, read={"question": CommentRef(QUESTION_ID + number), "option": option})
 
 
-def classify(ist: ModuleType, issues: list[dict[str, Any]]) -> dict[int, tuple[str, str]]:
+def classify(issues: list[dict[str, Any]]) -> dict[int, tuple[str, str]]:
     goals = [
-        ist.Goal("G-1", "Held: x. Threshold: t. Source: s", "measure"),
-        ist.Goal("G-15", "Held: y. Threshold: t. Source: each run's spend", "measure"),
+        plan_rows.Goal("G-1", "Held: x. Threshold: t. Source: s", "measure"),
+        plan_rows.Goal("G-15", "Held: y. Threshold: t. Source: each run's spend", "measure"),
     ]
     items = [intake_rows.Item(int(i["number"]), "opportunity", "t", 0, state="ACCEPTED") for i in issues]
-    intake = ist.Intake("propose", [], [], {}, opportunity_issues=issues)
-    reads = {int(i["number"]): ist.Accepted(AFTER, None) for i in issues}
-    found = ist.opportunity_goals(items, intake, goals, reads, "Triage:", BOT, frozenset({"maintainer"}))
+    intake = intake_rows.Intake("propose", [], [], {}, opportunity_issues=issues)
+    reads = {int(i["number"]): intake_rows.Accepted(AFTER, None) for i in issues}
+    found = intake_rows.opportunity_goals(items, intake, goals, reads, BOT, frozenset({"maintainer"}))
     return {i.number: (i.state, i.note) for i in found}
 
 
 NO_ACCEPT = ("NEEDS_GOAL", "G-1 is a measure no accept names: answer `accept G-<n>` or `accept new goal`")
 
 
-def test_2620_a_relayed_numbered_option_names_its_goal(ist: ModuleType) -> None:
+def test_2620_a_relayed_numbered_option_names_its_goal() -> None:
     """#1882's shape: the relay's answer line is the option as listed, ``1. `accept G-15` ``"""
-    found = classify(ist, [asked(70, relayed(1))])
+    found = classify([asked(70, relayed(1))])
     assert found[70] == ("ACCEPTED_INTO", "G-15")
 
 
-def test_2620_the_option_as_listed_reads_in_each_form(ist: ModuleType) -> None:
+def test_2620_the_option_as_listed_reads_in_each_form() -> None:
     answers = (
         "1) accept G-15",
         "1: **accept G-15**",
@@ -95,22 +94,22 @@ def test_2620_the_option_as_listed_reads_in_each_form(ist: ModuleType) -> None:
         "`accept G-15`",
     )
     issues = [asked(71 + i, took(71 + i, 1, a)) for i, a in enumerate(answers)]  # a person's reply, read
-    found = classify(ist, issues)
+    found = classify(issues)
     assert {found[71 + i] for i in range(len(answers))} == {("ACCEPTED_INTO", "G-15")}
 
 
-def test_2620_a_bare_number_takes_the_option_its_question_lists(ist: ModuleType) -> None:
-    found = classify(ist, [asked(80, relay(option=1)), asked(81, took(81, 1)), asked(82, relay(option=2))])
+def test_2620_a_bare_number_takes_the_option_its_question_lists() -> None:
+    found = classify([asked(80, relay(option=1)), asked(81, took(81, 1)), asked(82, relay(option=2))])
     assert found[80] == found[81] == ("ACCEPTED_INTO", "G-15")
     assert found[82] == ("GOAL_PROPOSAL_DUE", "open its goal proposal")
 
 
-def test_2620_a_new_goal_option_reads_as_its_accept(ist: ModuleType) -> None:
-    found = classify(ist, [asked(83, relayed(2))])
+def test_2620_a_new_goal_option_reads_as_its_accept() -> None:
+    found = classify([asked(83, relayed(2))])
     assert found[83] == ("GOAL_PROPOSAL_DUE", "open its goal proposal")
 
 
-def test_2620_a_number_and_text_naming_different_options_take_none(ist: ModuleType) -> None:
+def test_2620_a_number_and_text_naming_different_options_take_none() -> None:
     """D-85: a typed option no reading covers (spec 160 section 3), a number the question doesn't
     list, or a bare number with no question, read as no accept"""
     issues = [
@@ -120,11 +119,11 @@ def test_2620_a_number_and_text_naming_different_options_take_none(ist: ModuleTy
         asked(93, relay(option=4)),
         opp(94, relay(option=1)),
     ]
-    found = classify(ist, issues)
+    found = classify(issues)
     assert {found[n] for n in (90, 91, 92, 93, 94)} == {NO_ACCEPT}
 
 
-def test_2620_a_plain_accept_reads_as_before(ist: ModuleType) -> None:
+def test_2620_a_plain_accept_reads_as_before() -> None:
     """The bare `accept G-<n>` and `accept new goal` replies, direct and relayed, with or
     without a question before them"""
     issues = [
@@ -135,17 +134,17 @@ def test_2620_a_plain_accept_reads_as_before(ist: ModuleType) -> None:
         opp(104, owner("accept new goal", 12)),
         asked(105, relay(answer="accept", new_goal=True)),
     ]
-    found = classify(ist, issues)
+    found = classify(issues)
     assert {found[n] for n in (100, 101, 102, 103)} == {("ACCEPTED_INTO", "G-15")}
     assert found[104] == found[105] == ("GOAL_PROPOSAL_DUE", "open its goal proposal")
 
 
-def test_2620_the_newest_question_before_the_answer_resolves_its_number(ist: ModuleType) -> None:
+def test_2620_the_newest_question_before_the_answer_resolves_its_number() -> None:
     """A bare number reads against the newest question before it, not one asked after it"""
     later = QUESTION.replace("1. `accept G-15` (recommended)", "1. `accept new goal` (recommended)").replace(
         "2. `accept new goal`", "2. `accept G-15`"
     )
-    found = classify(ist, [opp(110, relay(10, option=1), comment(later, 13, author=APP, bot=True))])
+    found = classify([opp(110, relay(10, option=1), comment(later, 13, author=APP, bot=True))])
     assert found[110] == NO_ACCEPT
-    found = classify(ist, [asked(111, comment(later, 12, author=APP, bot=True), relay(13, option=1))])
+    found = classify([asked(111, comment(later, 12, author=APP, bot=True), relay(13, option=1))])
     assert found[111] == ("GOAL_PROPOSAL_DUE", "open its goal proposal")

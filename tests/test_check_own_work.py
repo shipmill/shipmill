@@ -8,9 +8,10 @@ from typing import Any
 
 import pytest
 
+from shipmill.forge import item_facts
 from shipmill.state import triage as triage_state
 
-from . import threads
+from . import threads, triage_rules
 from .test_parent_check import CHECK, CLOSED_2, both_closed, parent, part, parted, waiting
 from .test_triage_human import said
 
@@ -27,34 +28,34 @@ def ts() -> ModuleType:
     return triage_state
 
 
-def read(ts: ModuleType, item: dict[str, Any], states: dict[Any, str] = STATES) -> tuple[str, str]:
-    verdict: tuple[str, str] = ts.classify_open(item, "Triage:", "postponed", states, None, REPO, BOT, CLOSES)
+def read(item: dict[str, Any], states: dict[Any, str] = STATES) -> tuple[str, str]:
+    verdict: tuple[str, str] = triage_rules.classify_open(item, "Triage:", "postponed", states, None, REPO, BOT, CLOSES)
     return verdict
 
 
-def test_1671_a_build_issue_whose_dependency_closed_is_work_to_build(ts: ModuleType) -> None:
+def test_1671_a_build_issue_whose_dependency_closed_is_work_to_build() -> None:
     # A spec's build issue: Depends on #30, a ## Check, #30 closed, no PR of its own yet
-    assert read(ts, parent([], body=BUILD)) == ("UNBLOCKED", "o/r#30:closed")
-    assert read(ts, parent([], [waiting()], body=BUILD)) == ("UNBLOCKED", "o/r#30:closed")
+    assert read(parent([], body=BUILD)) == ("UNBLOCKED", "o/r#30:closed")
+    assert read(parent([], [waiting()], body=BUILD)) == ("UNBLOCKED", "o/r#30:closed")
 
 
-def test_1671_once_its_own_pr_merged_its_comments_date_from_that_merge(ts: ModuleType) -> None:
+def test_1671_once_its_own_pr_merged_its_comments_date_from_that_merge() -> None:
     merged = "2026-09-05T10:00:00Z"  # after #30's close
     item = parted([part(21, merged=merged)], [waiting(at="2026-09-04T12:00:00Z")], body=BUILD)
-    assert read(ts, item) == ("VERIFY_DUE", "o/r#30:closed #21:merged(part): run its ## Check")
+    assert read(item) == ("VERIFY_DUE", "o/r#30:closed #21:merged(part): run its ## Check")
     later = parted([part(21, merged=merged)], [waiting()], body=BUILD)
-    assert read(ts, later)[0] == "WITH_PERSON"
+    assert read(later)[0] == "WITH_PERSON"
 
 
-def test_1671_a_merged_closer_of_an_open_issue_with_a_check_reads_by_its_check(ts: ModuleType) -> None:
+def test_1671_a_merged_closer_of_an_open_issue_with_a_check_reads_by_its_check() -> None:
     pr = {"number": 21, "state": "MERGED", "title": "Serve colour", "body": "Fixes #1", "mergedAt": CLOSED_2}
     node = {"willCloseTarget": True, "isCrossRepository": False, "source": pr}
-    assert read(ts, parted([node]), {}) == ("VERIFY_DUE", "#21:merged: run its ## Check")
+    assert read(parted([node]), {}) == ("VERIFY_DUE", "#21:merged: run its ## Check")
     early = parted([node], [waiting(at="2026-09-02T10:00:00Z")])
-    assert read(ts, early, {})[0] == "VERIFY_DUE"
+    assert read(early, {})[0] == "VERIFY_DUE"
 
 
-def test_1671_a_feature_issue_whose_spec_pr_merged_is_work_to_split(ts: ModuleType) -> None:
+def test_1671_a_feature_issue_whose_spec_pr_merged_is_work_to_split() -> None:
     # A feature issue held on its spec PR #40 by a hold comment, with a ## Check, #40 merged and
     # nothing built yet: the spec merged, so it is split into build issues, not checked
     item = parent([], body=CHECK)
@@ -63,27 +64,29 @@ def test_1671_a_feature_issue_whose_spec_pr_merged_is_work_to_split(ts: ModuleTy
         said(threads.waits_on("o/r#40", "the spec PR merging", repo="o/r"), "2026-09-01T10:00:01Z"),
     ]
     states = {("o", "r", 40): "MERGED"}
-    verdict = ts.classify_open(item, "Triage:", "postponed", states, None, REPO, BOT, {("o", "r", 40): CLOSED_2})
+    verdict = triage_rules.classify_open(
+        item, "Triage:", "postponed", states, None, REPO, BOT, {("o", "r", 40): CLOSED_2}
+    )
     assert verdict == ("UNBLOCKED", "o/r#40:merged")
 
 
-def test_1671_a_pull_request_linked_by_hand_dates_its_comments_from_its_merge(ts: ModuleType) -> None:
+def test_1671_a_pull_request_linked_by_hand_dates_its_comments_from_its_merge() -> None:
     # A PR linked in the Development sidebar (a ConnectedEvent) merged: a check-waiting comment
     # from before that merge counts no more than one before a "Part of #N" PR's merge does
     node = {"subject": {"number": 21, "state": "MERGED", "mergedAt": "2026-09-05T10:00:00Z"}}
     early = parted([node], [waiting(at="2026-09-04T12:00:00Z")])
-    assert read(ts, early, {}) == ("VERIFY_DUE", "#21:merged: run its ## Check")
-    assert "subject { ... on PullRequest { number state mergedAt" in ts.OPEN_TIMELINE
+    assert read(early, {}) == ("VERIFY_DUE", "#21:merged: run its ## Check")
+    assert "subject { ... on PullRequest { number state mergedAt" in item_facts.OPEN_TIMELINE
 
 
-def test_1671_a_postponed_issue_without_sub_issues_reads_postponed_first(ts: ModuleType) -> None:
+def test_1671_a_postponed_issue_without_sub_issues_reads_postponed_first() -> None:
     held = parted([part(21)], body=BUILD, labels=("postponed",))
-    assert read(ts, held)[0] == "POSTPONED"
+    assert read(held)[0] == "POSTPONED"
     # A merged hold and no PR of its own: no check is due, so it reads as on main
     merged_hold = parent([], body=BUILD, labels=("postponed",))
-    assert read(ts, merged_hold, {("o", "r", 30): "MERGED"})[0] == "UNBLOCKED"
+    assert read(merged_hold, {("o", "r", 30): "MERGED"})[0] == "UNBLOCKED"
 
 
-def test_1671_a_postponed_parent_keeps_main_s_reading(ts: ModuleType) -> None:
+def test_1671_a_postponed_parent_keeps_main_s_reading() -> None:
     item = parent(both_closed(), labels=("postponed",))
-    assert read(ts, item, {})[0] == "VERIFY_DUE"
+    assert read(item, {})[0] == "VERIFY_DUE"

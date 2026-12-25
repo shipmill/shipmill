@@ -897,7 +897,7 @@ The summary's lines are the same, each with the words it had. What changes aroun
 | `tests/test_state_triage.py::test_s169_19_the_room_is_a_field_of_the_answer` | `tests/test_state_triage.py::test_s169_19_the_room_is_a_field_of_the_answer` |
 | `tests/test_state_triage.py::test_s169_19_the_text_has_a_line_per_issue` | `tests/test_state_triage.py::test_s169_19_the_text_has_a_line_per_issue` |
 | `tests/test_state_triage.py::test_s169_19_the_old_readers_get_a_line_per_row_without_the_fields_that_dont_apply` | `tests/test_state_triage.py::test_s169_19_the_old_readers_get_a_line_per_row_without_the_fields_that_dont_apply` |
-| `tests/test_state_triage.py::test_s169_19_a_run_with_no_answer_is_no_empty_read_for_an_old_reader` | `tests/test_state_triage.py::test_s169_19_a_run_with_no_answer_is_no_empty_read_for_an_old_reader` |
+| `tests/test_state_triage.py::test_s169_19_a_run_with_no_answer_is_no_empty_read_for_an_old_reader` | struck: no reader runs `state triage` as a child and reads its answer; that reading went with its last reader (#3487) |
 | `tests/test_state_triage.py::test_s169_19_a_commit_that_names_the_issue_only_mid_line_still_reads_suspect_close` | `tests/test_state_triage.py::test_s169_19_a_commit_that_names_the_issue_only_mid_line_still_reads_suspect_close` |
 | `tests/test_state_triage.py::test_s169_19_a_failed_gh_call_is_a_refusal_with_ghs_words` | `tests/test_state_triage.py::test_s169_19_a_failed_gh_call_is_a_refusal_with_ghs_words` |
 | `tests/test_state_triage.py::test_s169_19_a_bad_argument_is_refused_before_any_read` | `tests/test_state_triage.py::test_s169_19_a_bad_argument_is_refused_before_any_read` |
@@ -912,7 +912,7 @@ The summary's lines are the same, each with the words it had. What changes aroun
 | `tests/test_state_triage.py::test_s169_19_the_fleet_queue_hands_the_clones_config_to_the_triage_read` | `tests/test_state_triage.py::test_s169_19_the_fleet_queue_hands_the_clones_config_to_the_triage_read` |
 | `tests/test_state_triage.py::test_s169_19_status_has_the_triage_read_the_config_of_the_repo_it_was_given` | `tests/test_state_triage.py::test_s169_19_status_has_the_triage_read_the_config_of_the_repo_it_was_given` |
 | `tests/test_state_triage.py::test_s169_19_a_row_whose_number_is_none_is_refused` | struck: status reads `state triage` in its process, so there is no printed answer to read |
-| `tests/test_state_triage.py::test_s169_19_refusals_of_another_shape_are_still_a_refusal` | `tests/test_state_triage.py::test_s169_19_refusals_of_another_shape_are_still_a_refusal` |
+| `tests/test_state_triage.py::test_s169_19_refusals_of_another_shape_are_still_a_refusal` | struck: no reader runs `state triage` as a child and reads its answer; that reading went with its last reader (#3487) |
 | `tests/test_status_autonomy.py::test_s040_10_the_autonomy_line_follows_the_repo_line_with_every_stage` | `tests/test_status_autonomy.py::test_s040_10_the_autonomy_line_follows_the_repo_line_with_every_stage` |
 | `tests/test_status_autonomy.py::test_s040_10_a_held_stage_says_so_and_the_hold_line_keeps_its_fix` | `tests/test_status_autonomy.py::test_s040_10_a_held_stage_says_so_and_the_hold_line_keeps_its_fix` |
 | `tests/test_status_autonomy.py::test_s040_10_a_stage_from_the_prompt_says_so_with_the_upgrade_as_its_fix` | struck: the prompt's words set no level, so no stage comes from the prompt (D-232, #3490) |

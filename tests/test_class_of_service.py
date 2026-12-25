@@ -318,7 +318,7 @@ def test_1377_only_the_reads_with_the_host_rows_read_the_classes(ws: ModuleType,
     assert class_reads(host, "--no-host") == 1
     # the sweep and tiers 5 and 7 keep none of them (S-070-13), so they read none
     kept = {s for n in (5, 7) for s in ws.TIERS[n]} | set(ws.SWEPT)
-    assert not set(ws.CLASS_STATES) & kept
+    assert not {"CLASS_CONFLICT", "FIXED_DATE_AT_RISK", "FIXED_DATE_NO_DATE"} & kept
     assert class_reads(host, "--sweep") == 0
     for n in (5, 7):
         assert class_reads(host, "--tier", str(n), "--known", str(known)) == 0, n

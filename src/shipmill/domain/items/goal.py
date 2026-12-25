@@ -111,7 +111,7 @@ class Horizon:
 @dataclass(frozen=True, slots=True)
 class GoalFacts:
     """S-161 section 8: a goal of kind goal of the repo's direction (spec 105), as product intake
-    reads it (`intake.Goal`) from the default branch: its ref (`owner/name G-n`), its text, the
+    reads it (`plan_rows.Goal`) from the default branch: its ref (`owner/name G-n`), its text, the
     end that closed it (spec 106; None while open) and its horizon, `by` as written and whether a
     date horizon has passed (None for a release or no horizon)"""
 

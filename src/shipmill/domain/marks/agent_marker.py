@@ -16,7 +16,6 @@ BODY_LIMIT = 65_536  # GitHub's limit on an issue's, pull request's, comment's, 
 ROOM = len(f"\n\n{PAIR}")  # what marking adds to a body that doesn't carry the marker yet
 # a later attribute (`<!-- shipmill:agent via=gh -->`) reads the same (the codec's, S-160-5)
 LINE = codec.AGENT_LINE
-_LINE = LINE  # the name tests/test_metrics.py reads
 
 
 def past_call(body: str) -> str:

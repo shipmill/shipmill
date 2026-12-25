@@ -51,12 +51,14 @@ def test_the_check_fixtures_read_as_their_check_marks() -> None:
 
 
 def test_the_handoff_fixtures_give_their_steps_from_the_pair() -> None:
-    plain = thread_marks.handoff(
-        threads.handoff(threads.quote("Merge #97"), step="Merge #97", waits=("#9",)), "acme/web"
+    plain = thread_marks.handoff_of(
+        thread_marks.opening(threads.handoff(threads.quote("Merge #97"), step="Merge #97", waits=("#9",)), "acme/web")
     )
     assert plain == HandOffMark("Merge #97", (ItemRef("acme/web", 9),))
     turn = threads.your_turn("@amy", "acme/web#3 closed", ("Merge #97", "Migrate"), check="`make check`")
-    assert thread_marks.handoff(turn, "acme/web") == HandOffMark("Merge #97; Migrate", check=True)
+    assert thread_marks.handoff_of(thread_marks.opening(turn, "acme/web")) == HandOffMark(
+        "Merge #97; Migrate", check=True
+    )
     assert "\nWhen it's done, this must hold:\n\n> `make check`\n" in turn and mark(turn) == thread_marks.HANDOFF
 
 

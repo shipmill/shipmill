@@ -3,7 +3,7 @@
 Moved in spec 169's slice 8 (S-169-19) to `commands/state_triage.py`. The table lists each old test that ran the
 command; the tests of its rules and reads call `domain` and `forge`, moved in slices 4, 5 and 7, whose
 changed cases are in `item-rules.md`, `repo-reads.md` and `triage-read.md`. A test that still parses
-a JSON line per issue does so through `state.triage.answered`, which the old readers use.
+a JSON line per issue does so through `as_lines` of `tests/triage_out.py`.
 
 ## Cases
 
@@ -162,7 +162,7 @@ a JSON line per issue does so through `state.triage.answered`, which the old rea
 | `tests/test_triage_upstream.py::test_s038_13_a_repo_whose_only_open_issue_reads_upstream_exits_0` | `tests/test_triage_upstream.py::test_s038_13_a_repo_whose_only_open_issue_reads_upstream_exits_0` |
 | `tests/test_triage_upstream.py::test_s038_14_a_malformed_home_exits_2` | `tests/test_triage_upstream.py::test_s038_14_a_malformed_home_exits_2` |
 | `tests/test_triage_upstream.py::test_s038_15_the_watch_passes_the_product_home_as_home` | `tests/test_triage_upstream.py::test_s038_15_the_watch_passes_the_product_home_as_home` |
-| `tests/test_watch_precheck_in_package.py::test_s148_7_a_triage_read_that_crashes_exits_1_with_its_traceback_as_the_child_did` | `tests/test_watch_precheck_in_package.py::test_s148_7_a_triage_read_that_crashes_stops_the_watch`; an unexpected failure is no read, so the watch stops with exit 2 where it read a run with no row |
+| `tests/test_watch_precheck_in_package.py::test_s148_7_a_triage_read_that_crashes_exits_1_with_its_traceback_as_the_child_did` | struck: the watch reads triage in its own process, so a crash is its command's own INTERNAL, exit 1 (`tests/test_s166_ops.py`); the reading of a child's answer went with its last reader (#3487) |
 | `tests/test_watch_precheck_in_package.py::test_s148_7_the_logic_is_in_the_package_and_the_script_is_the_guard_and_the_shim` | `tests/test_watch_precheck_in_package.py::test_s148_7_the_logic_is_in_the_package_and_the_script_is_the_guard_and_the_shim` |
 | `tests/test_watch_state_start.py::test_s130_9_triage_marks_the_agents_issues_in_progress_under_wip_and_the_read_lists_them` | `tests/test_watch_state_start.py::test_s130_9_triage_marks_the_agents_issues_in_progress_under_wip_and_the_read_lists_them` |
 
@@ -188,7 +188,7 @@ a JSON line per issue does so through `state.triage.answered`, which the old rea
 | #2939, a pull request's waiting row from facts | `tests/test_s158_pull_rows.py::test_s158_14_the_pull_requests_row_is_its_needs_decision_question` |
 | #2915 and #2924, the states derived from the facts | `tests/test_s158_triage_rules.py::test_s158_6_derive_gives_the_triage_reads_states` |
 | #2934, a role holder may be any login GitHub serves | `tests/test_2934_review_leftovers.py::test_a_role_holder_may_be_any_login_github_serves` |
-| #2923, the cross-issue context from the items' facts | `tests/test_s158_triage_context.py::test_cycles_read_from_the_facts_as_from_the_text` |
+| #2923, the cross-issue context from the items' facts | `tests/test_s158_triage_context.py::test_cycles_read_from_the_facts` |
 | #2921, VERIFY_CLOSED from a closed issue's facts | `tests/test_s158_triage_closed.py::test_the_closed_rows_read_the_facts_as_the_text` |
 | #2922, a person's items and decisions from the facts | `tests/test_s158_triage_person.py::test_the_triage_rule_reads_the_facts_person_and_decisions_as_the_texts` |
 | #2920, the pull request states from the facts | `tests/test_s158_pull_facts.py::test_the_pull_requests_read_from_the_facts_as_the_text_reads_them` |
@@ -246,4 +246,4 @@ a JSON line per issue does so through `state.triage.answered`, which the old rea
 | #24, GitHub's resource limits backed off from | `tests/test_triage_state.py::test_a_rejected_first_query_is_asked_again_at_half_the_size` |
 | #19, the capped connections paged | `tests/test_triage_state.py::test_open_issues_past_the_first_100_are_classified` |
 | #363 and #416, a commit naming the issue only mid-line closes nothing | `tests/test_state_triage.py::test_s169_19_a_commit_that_names_the_issue_only_mid_line_still_reads_suspect_close` |
-| #3359, #3360 and #3362, the rules in `domain` and the reads in `forge` | `tests/test_s169_triage_read.py::test_s169_18_the_rules_are_domains_and_the_reads_forges` |
+| #3359, #3360 and #3362, the rules in `domain` and the reads in `forge` | struck: the old names that were the same objects went with their last readers (#3487) |

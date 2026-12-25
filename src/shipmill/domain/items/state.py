@@ -131,7 +131,6 @@ class Rules(Protocol):
 UNREAD = "UNREAD"
 MARKER_MALFORMED = "MARKER_MALFORMED"
 LEGACY = "LEGACY"  # D-199: an open item with a legacy text, until triage reads it afresh
-TRUSTED = author_rules.TRUSTED  # D-16; trust itself is author_rules.trusted, which D-223 refines
 
 
 HANDOFF_KIND = "handoff"  # spec 017: the pair that hands a person's item to its assignees

@@ -8,7 +8,7 @@ import pytest
 
 from shipmill import plan_marks, release_marks
 from shipmill.agent_marker import marked
-from shipmill.domain.items import goal_state_rows, item_rules, project_rows
+from shipmill.domain.items import goal_state_rows, item_rules, label_registry, project_rows
 
 from . import plans
 
@@ -63,7 +63,7 @@ def test_s106_27_flow_gives_each_state() -> None:
 
 def test_s106_27_the_documented_names_are_the_ones_intake_reads() -> None:
     assert LABELS[:3] == (item_rules.PROJECT_LABEL, project_rows.PROJECT_HELD_LABEL, project_rows.PROJECT_FOCUS_LABEL)
-    assert LABELS[3:] == (goal_state_rows.GOAL_PROPOSAL_LABEL, goal_state_rows.GOAL_REVIEW_LABEL)
+    assert LABELS[3:] == (goal_state_rows.GOAL_PROPOSAL_LABEL, label_registry.GOAL_REVIEW)
     overdue = plans.rendered(MARKERS[0].replace("<n>", "3").replace("<date>", "2026-12-31"))
     assert plan_marks.overdue(marked(overdue)) == plan_marks.Overdue("G-3", dt.date(2026, 12, 31), False)
     replaced = plans.rendered(MARKERS[1].replace("<new>", "12"))

@@ -17,7 +17,7 @@ from shipmill.item_cache import ANSWER_AGE, Cache
 from shipmill.model import EdgeType, Holder, ItemFacts, ItemGraph, ItemRef, Node, Triaged
 from shipmill.ops import item_answer
 
-from . import item_commands
+from . import item_commands, pairs
 from .test_s158_item_cache import LOCAL, REPO, T0, Clock, Forge, issue, ref
 from .test_s158_items_show import DAY, NOW, Rules
 from .test_s158_items_show import cache as cache  # noqa: F401  (a fixture)
@@ -94,7 +94,7 @@ def plan(
 ) -> ItemFacts:
     """A goal plan, the maintainer's by default: trusted to write shipmill's own text without an
     App (D-62)"""
-    pair = plan_marks.pair(plan_marks.PLAN, REPO, goal=goal, rev=1, work=["W-1"])
+    pair = pairs.pair(plan_marks.PLAN, REPO, goal=goal, rev=1, work=["W-1"])
     labels = model.Labels.of(["goal-plan"] if labelled else [])
     found = issue(number, labels=labels, body=body(f"{pair}\n\n## Work\n\n- W-1 new: the page", author))
     return (
@@ -417,7 +417,7 @@ EVE = model.Author("eve", model.Association.NONE)  # an outsider, who may not wr
 def test_s161_30_without_an_app_a_plan_pair_counts_only_from_an_author_trusted_to_write_it(
     cache: Cache, forge: Forge, direction: Direction
 ) -> None:
-    """F-1, D-62: as intake reads a plan pair since #3067 (`intake.own_body`), the agent line an
+    """F-1, D-62: as intake reads a plan pair since #3067 (`plan_answers.own_body`), the agent line an
     outsider pasted into an issue the maintainer labelled goal-plan makes no plan of it"""
     forge.put(plan(40, author=EVE))
     forge.put(plan(41))  # the maintainer's, trusted where no App is set

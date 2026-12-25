@@ -19,6 +19,7 @@ from shipmill.domain.reference import ItemRef
 from shipmill.forge.goal_plan import filed_plan
 from shipmill.store.checkout import working_tree
 
+from . import pairs
 from .moved_commands import Ran, moved, ran
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -56,7 +57,7 @@ WORK_IDS = ["W-1", "W-2", "W-3", "W-4"]
 
 def pair(goal: str = "G-3", work: list[str] = WORK_IDS) -> str:
     """The plan pair `shipmill marker render plan` prints"""
-    return plan_marks.pair(plan_marks.PLAN, "o/r", goal=goal, rev=1, work=work)
+    return pairs.pair(plan_marks.PLAN, "o/r", goal=goal, rev=1, work=work)
 
 
 PAIR = pair()
@@ -380,7 +381,7 @@ def issue_node(
 def item_pair(plan: int, work: str) -> str:
     """A filed item's opening: its item pair, the plan-item pair right under it, marked as posted"""
     item = "Filed by shipmill; serves G-3.\n<!-- shipmill:item serves=G-3 -->"
-    return marked(f"{item}\n{plan_marks.pair(plan_marks.ITEM, 'o/r', plan=f'#{plan}', work=work)}\nThe item.")
+    return marked(f"{item}\n{pairs.pair(plan_marks.ITEM, 'o/r', plan=f'#{plan}', work=work)}\nThe item.")
 
 
 class Fake:

@@ -262,7 +262,7 @@ def test_s150_1_the_skills_other_question_shapes_compose_from_flags() -> None:
         "Relay not counted: format",
     ]
     assert question_family.recheck(marked(body)) == "G-4"
-    assert question_family.refused(marked(body)) == "format"
+    assert "\n<!-- shipmill:relay-refused reason=format -->\n" in marked(body)
     proposal = "Proposed verdict: **implement**. The parser drops the flag."
     hub = Hub()
     asking.ask(ask_request(question=None, options=(), zone="triage", proposal=proposal), hub, lambda _line: None)
@@ -748,7 +748,7 @@ def test_s160_8_each_writer_parses_back_to_the_keys_it_was_given() -> None:
         "head": HEAD,
         "recheck": "N-2",
     }
-    assert question_family.refused(asked) == "zone"
+    assert "\n<!-- shipmill:relay-refused reason=zone -->\n" in asked
     # without [agents] no zone is written
     assert question_family.zone(marked(asking.ask_body(ask_request(), None, False))) is None
     decided = marked(asking.decided_body("accepted-spec", NOW, "amy", "t", "w", "x", HEAD))

@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_list, marker_text, model, present, start
+from shipmill import item_facts, item_list, marker_text, model, present, start
 from shipmill.domain.items import graph_build
 from shipmill.domain.items.graph_build import DEPTH
 from shipmill.model import (
@@ -34,7 +34,6 @@ from shipmill.model import (
     Unread,
 )
 from shipmill.ops import item_answer
-from shipmill.state import triage
 
 from . import items, source_tree, threads
 from .test_s158_item_cache import REPO, T0, issue, pull, ref
@@ -236,7 +235,7 @@ def listed(number: int, kind: Kind, labels: tuple[str, ...] = (), branch: str | 
 
 
 def test_s162_3_edges_of_gives_one_edge_per_source_row() -> None:
-    root = triage.issue_facts(root_node(), tuple(REPO.split("/")), bot_login=BOT)  # type: ignore[arg-type]
+    root = item_facts.issue_facts(root_node(), tuple(REPO.split("/")), bot_login=BOT)  # type: ignore[arg-type]
     assert root.waits_on == (ref(11), ref(12))  # the links rows: the relation and the pair
     soon, past = (T0 + dt.timedelta(hours=1)).isoformat(), (T0 - dt.timedelta(hours=1)).isoformat()
     candidate = record(
@@ -295,7 +294,7 @@ def test_s162_3_edges_of_gives_one_edge_per_source_row() -> None:
 
 
 def test_s162_3_comment_holds_count_only_from_a_trusted_author() -> None:
-    root = triage.issue_facts(root_node(), tuple(REPO.split("/")), bot_login=BOT)  # type: ignore[arg-type]
+    root = item_facts.issue_facts(root_node(), tuple(REPO.split("/")), bot_login=BOT)  # type: ignore[arg-type]
     assert graph_build.held_by_comments(root, BOT) == (ref(13), ref(14))  # not the outsider's #15
 
 
@@ -597,7 +596,7 @@ def test_s162_24_a_goals_plan_carries_both_sub_issues_and_project_on_one_alone()
 
 def test_s162_the_depth_cap_is_the_drills_bound_and_plan_goal_one_rule() -> None:
     assert DEPTH == item_answer.DEPTH == 20
-    assert item_answer.plan_goal(plan(40, "G-1", author=AMY), None) == "G-1"
+    assert graph_build.plan_goal(plan(40, "G-1", author=AMY), None) == "G-1"
     assert graph_build.plan_goal(plan(40, "G-1", labelled=False), None) is None
 
 

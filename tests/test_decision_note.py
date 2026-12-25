@@ -11,7 +11,7 @@ import pytest
 from shipmill import question_family
 from shipmill.agent_marker import marked
 from shipmill.decision_label import _triage
-from shipmill.domain.items import intake_rows
+from shipmill.domain.items import intake_rows, triage_text
 from shipmill.errors import ReleaseError
 from shipmill.model import CommentRef
 from shipmill.operations import Refused
@@ -176,13 +176,13 @@ def _issue(*comments: dict[str, Any]) -> dict[str, Any]:
 
 
 def test_s144_3_the_reader_reads_the_composed_note() -> None:
-    assert _triage().decision_note(NOTE) == {
+    assert triage_text.decision_note(NOTE) == {
         "by": "amy",
         "choice": "keep the incremental way",
         "until": "the module's steps have landed",
     }
     bare = questions.note("keep the incremental way", by="amy")
-    assert _triage().decision_note(bare) == {"by": "amy", "choice": "keep the incremental way", "until": None}
+    assert triage_text.decision_note(bare) == {"by": "amy", "choice": "keep the incremental way", "until": None}
 
 
 @pytest.mark.parametrize(
@@ -199,13 +199,13 @@ def test_s144_3_the_reader_reads_the_composed_note() -> None:
     ids=["unsigned", "no-pair", "not-first", "no-choice", "bare-login", "other-choice", "relay-first"],
 )
 def test_s144_3_a_note_out_of_its_form_reads_nothing(body: str) -> None:
-    assert _triage().decision_note(body) is None
+    assert triage_text.decision_note(body) is None
 
 
 def test_2960_a_legacy_note_reads_nothing() -> None:
     """spec 160 section 6: the legacy note is prose no reader reads, signed or not"""
     ts = _triage()
-    assert ts.decision_note(LEGACY) is None and ts.decision_note(marked(LEGACY)) is None
+    assert triage_text.decision_note(LEGACY) is None and triage_text.decision_note(marked(LEGACY)) is None
     assert ts.decision_notes(_issue(said(marked(LEGACY), BOT, "NONE", bot=True)), BOT) == []
 
 
@@ -233,7 +233,7 @@ def _open(*comments: dict[str, Any]) -> dict[str, Any]:
 
 def test_s144_4_triage_rows_carry_the_newest_trusted_note(tmp_path: Path) -> None:
     measure = marked(question_family.pair(question_family.NOTE_KIND, by="amy", choice="measure first"))
-    assert _triage().decision_note(measure) is not None
+    assert triage_text.decision_note(measure) is not None
     older = {**said(measure), "createdAt": "2026-12-12T10:00:00Z"}
     newer = {**said(NOTE), "createdAt": "2026-12-13T10:00:00Z"}
     proc = run_triage(tmp_path, [_open(older, newer, said(NOTE.replace("amy", "eve"), "eve", "NONE"))])
@@ -246,11 +246,6 @@ def test_s144_4_triage_rows_carry_the_newest_trusted_note(tmp_path: Path) -> Non
     }
     plain = run_triage(tmp_path, [_open()])
     assert "decided" not in json.loads(plain.stdout.splitlines()[0])
-
-
-def test_s144_4_the_text_output_appends_the_choice_and_its_condition() -> None:
-    assert _triage().decided_text({"choice": "keep it", "until": "June"}) == "decided: keep it; until June"
-    assert _triage().decided_text({"choice": "keep it", "until": None}) == "decided: keep it"
 
 
 def test_s144_4_intake_rows_carry_the_newest_note() -> None:

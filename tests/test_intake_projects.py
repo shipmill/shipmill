@@ -13,6 +13,7 @@ import pytest
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items import project_rows
+from shipmill.forge import intake_queries, product_counts, project_reads
 from shipmill.forge.product_counts import Unreadable
 from shipmill.policy import product_limits
 from shipmill.policy.product_limits import Limit
@@ -20,6 +21,7 @@ from shipmill.policy.settings import Settings
 from shipmill.store import checkout
 
 from . import intake_out, items, releases
+from .given import some
 from .test_intake_outcomes import FAKE_GH, FAKE_UVX, Checkout, ist, via
 from .test_triage_state import worst_case
 
@@ -102,33 +104,33 @@ def who(login: str) -> dict[str, str]:
     return {"__typename": "User", "login": login}
 
 
-def read(ist: ModuleType, node: dict[str, Any]) -> tuple[str, str] | None:
-    row = ist.project_row(node, BOT)
+def read(node: dict[str, Any]) -> tuple[str, str] | None:
+    row = project_rows.project_row(node, BOT)
     return None if row is None else (row.state, row.note)
 
 
 # -- S-106-12 -------------------------------------------------------------------------------
 
 
-def test_s106_12_a_head_with_no_check_issue_or_labelled_held_reads_held(ist: ModuleType) -> None:
-    assert read(ist, head()) == ("PROJECT_HELD", "no check issue")
-    assert read(ist, head(subs=(sub(8),))) == ("PROJECT_HELD", "no check issue")
-    assert read(ist, head(subs=(check(),), labels=("project", "held"))) == ("PROJECT_HELD", "labelled held")
+def test_s106_12_a_head_with_no_check_issue_or_labelled_held_reads_held() -> None:
+    assert read(head()) == ("PROJECT_HELD", "no check issue")
+    assert read(head(subs=(sub(8),))) == ("PROJECT_HELD", "no check issue")
+    assert read(head(subs=(check(),), labels=("project", "held"))) == ("PROJECT_HELD", "labelled held")
     # a `Check: ` title without a ## Check section is a part, not the check issue
-    assert read(ist, head(subs=(sub(8, title="Check: it works", body="no section"),))) == (
+    assert read(head(subs=(sub(8, title="Check: it works", body="no section"),))) == (
         "PROJECT_HELD",
         "no check issue",
     )
-    row = ist.project_row(head(), BOT)
+    row = some(project_rows.project_row(head(), BOT))
     assert (row.holder, row.check, project_rows.project_json(row)["parts"]) == ("start", None, {"open": 0, "closed": 0})
 
 
-def test_s106_12_an_open_check_and_an_open_or_no_part_reads_active_or_focus(ist: ModuleType) -> None:
-    assert read(ist, head(subs=(check(),))) == ("PROJECT_ACTIVE", "no part filed")
-    assert read(ist, head(subs=(check(), sub(8), sub(9, "CLOSED")))) == ("PROJECT_ACTIVE", "1 of 2 parts open")
+def test_s106_12_an_open_check_and_an_open_or_no_part_reads_active_or_focus() -> None:
+    assert read(head(subs=(check(),))) == ("PROJECT_ACTIVE", "no part filed")
+    assert read(head(subs=(check(), sub(8), sub(9, "CLOSED")))) == ("PROJECT_ACTIVE", "1 of 2 parts open")
     # a part under the check issue counts, two levels deep
-    assert read(ist, head(subs=(check(parts=("OPEN",)), sub(8, "CLOSED")))) == ("PROJECT_ACTIVE", "1 of 2 parts open")
-    focus = ist.project_row(head(subs=(check(), sub(8)), labels=("project", "focus")), BOT)
+    assert read(head(subs=(check(parts=("OPEN",)), sub(8, "CLOSED")))) == ("PROJECT_ACTIVE", "1 of 2 parts open")
+    focus = some(project_rows.project_row(head(subs=(check(), sub(8)), labels=("project", "focus")), BOT))
     assert (focus.state, focus.holder) == ("PROJECT_FOCUS", "maintainer")
     assert project_rows.project_json(focus) == {
         "kind": "project",
@@ -140,26 +142,26 @@ def test_s106_12_an_open_check_and_an_open_or_no_part_reads_active_or_focus(ist:
         "check": 50,
         "parts": {"open": 1, "closed": 0},
     }
-    assert ist.project_row(head(subs=(check(), sub(8))), BOT).holder == "agents"
+    assert some(project_rows.project_row(head(subs=(check(), sub(8))), BOT)).holder == "agents"
 
 
-def test_s106_12_every_part_closed_reads_closing_with_its_cleanup(ist: ModuleType) -> None:
+def test_s106_12_every_part_closed_reads_closing_with_its_cleanup() -> None:
     done = (sub(8, "CLOSED"), sub(9, "CLOSED"))
-    assert read(ist, head(subs=(check(), *done))) == ("PROJECT_CLOSING", "no cleanup listed")
-    closing = ist.project_row(head(subs=(check(body=CLEANUP, parts=("CLOSED",)), *done)), BOT)
+    assert read(head(subs=(check(), *done))) == ("PROJECT_CLOSING", "no cleanup listed")
+    closing = some(project_rows.project_row(head(subs=(check(body=CLEANUP, parts=("CLOSED",)), *done)), BOT))
     assert (closing.state, closing.note) == ("PROJECT_CLOSING", "cleanup: delete the old table; remove the cron")
     assert (closing.holder, closing.parts_closed) == ("checker", 3)
     # every check box ticked lists no cleanup
     ticked = CHECK + "\n## Cleanup\n\n- [x] drop the flag\n"
-    assert read(ist, head(subs=(check(body=ticked), *done))) == ("PROJECT_CLOSING", "no cleanup listed")
+    assert read(head(subs=(check(body=ticked), *done))) == ("PROJECT_CLOSING", "no cleanup listed")
     # D-62: a check issue another login opened lists no cleanup, whatever its body says
     forged = check(body=CLEANUP, parts=("CLOSED",)) | {"author": {"__typename": "User", "login": "eve"}}
-    assert ist.project_row(head(subs=(forged, *done)), BOT).note == "no cleanup listed"
+    assert some(project_rows.project_row(head(subs=(forged, *done)), BOT)).note == "no cleanup listed"
 
 
-def test_s106_31_a_closing_head_whose_check_closed_is_an_agents(ist: ModuleType) -> None:
+def test_s106_31_a_closing_head_whose_check_closed_is_an_agents() -> None:
     done = (sub(8, "CLOSED"), sub(9, "CLOSED"))
-    checked = ist.project_row(head(subs=(check(state="CLOSED"), *done)), BOT)
+    checked = some(project_rows.project_row(head(subs=(check(state="CLOSED"), *done)), BOT))
     assert (checked.state, checked.note, checked.holder) == (
         "PROJECT_CLOSING",
         "check #50 closed; the head is open",
@@ -167,48 +169,47 @@ def test_s106_31_a_closing_head_whose_check_closed_is_an_agents(ist: ModuleType)
     )
     assert project_rows.project_json(checked)["holder"] == "agent"
     # with the check issue open, the check is still someone else's to run
-    assert ist.project_row(head(subs=(check(), *done)), BOT).holder == "checker"
+    assert some(project_rows.project_row(head(subs=(check(), *done)), BOT)).holder == "checker"
 
 
-def test_s106_12_a_closed_head_reads_closed_or_stopped_by_the_bots_record(ist: ModuleType) -> None:
+def test_s106_12_a_closed_head_reads_closed_or_stopped_by_the_bots_record() -> None:
     at = "2026-11-20T10:00:00Z"
-    assert read(ist, head(state="CLOSED", reason="COMPLETED", closed_at=at)) == (
+    assert read(head(state="CLOSED", reason="COMPLETED", closed_at=at)) == (
         "PROJECT_CLOSED",
         "closed as completed",
     )
     stopped = head(state="CLOSED", reason="NOT_PLANNED", closed_at=at, comments=((BOT, RECORD),))
-    assert read(ist, stopped) == ("PROJECT_STOPPED", "stopped: The outcome moved to #9")
-    assert ist.project_row(stopped, BOT).holder is None
+    assert read(stopped) == ("PROJECT_STOPPED", "stopped: The outcome moved to #9")
+    assert some(project_rows.project_row(stopped, BOT)).holder is None
     # without the record, or with it by anyone else, a head closed as not planned reads nothing
-    assert read(ist, head(state="CLOSED", reason="NOT_PLANNED", closed_at=at)) is None
-    assert read(ist, head(state="CLOSED", reason="NOT_PLANNED", closed_at=at, comments=(("someone", RECORD),))) is None
+    assert read(head(state="CLOSED", reason="NOT_PLANNED", closed_at=at)) is None
+    assert read(head(state="CLOSED", reason="NOT_PLANNED", closed_at=at, comments=(("someone", RECORD),))) is None
 
 
-def test_s106_12_a_head_is_a_trusted_authors_or_labelled_by_another(ist: ModuleType) -> None:
-    assert read(ist, head(association="NONE", author="drive-by")) is None
+def test_s106_12_a_head_is_a_trusted_authors_or_labelled_by_another() -> None:
+    assert read(head(association="NONE", author="drive-by")) is None
     # an issue form's label is the opener's own: still no head
-    assert read(ist, head(association="NONE", author="drive-by", labelled_by="drive-by")) is None
-    assert read(ist, head(association="NONE", author="drive-by", labelled_by="maintainer")) is not None
-    assert read(ist, head(association="NONE", author=BOT)) is not None
+    assert read(head(association="NONE", author="drive-by", labelled_by="drive-by")) is None
+    assert read(head(association="NONE", author="drive-by", labelled_by="maintainer")) is not None
+    assert read(head(association="NONE", author=BOT)) is not None
     # another bot's label counts for nothing (a workflow an outsider's text can trigger); the --bot-login's does
-    assert read(ist, head(association="NONE", author="drive-by", labelled_by="github-actions[bot]")) is None
-    assert read(ist, head(association="NONE", author="drive-by", labelled_by=BOT)) is not None
+    assert read(head(association="NONE", author="drive-by", labelled_by="github-actions[bot]")) is None
+    assert read(head(association="NONE", author="drive-by", labelled_by=BOT)) is not None
 
 
-def test_s106_12_a_second_check_issue_is_no_part(ist: ModuleType) -> None:
+def test_s106_12_a_second_check_issue_is_no_part() -> None:
     second = sub(51, "OPEN", "Check: the docs say so", CHECK)
-    assert read(ist, head(subs=(check(), second, sub(8, "CLOSED")))) == ("PROJECT_CLOSING", "no cleanup listed")
+    assert read(head(subs=(check(), second, sub(8, "CLOSED")))) == ("PROJECT_CLOSING", "no cleanup listed")
 
 
-def test_s106_12_more_sub_issues_than_read_is_refused(ist: ModuleType) -> None:
+def test_s106_12_more_sub_issues_than_read_is_refused() -> None:
     node = head(subs=(check(),))
     node["subIssues"]["totalCount"] = 80
-    with pytest.raises(SystemExit) as exited:
-        ist.project_row(node, BOT)
-    assert exited.value.code == 2
+    with pytest.raises(ShipmillError):
+        some(project_rows.project_row(node, BOT))
 
 
-def test_s106_12_fetch_projects_reads_open_heads_and_those_closed_within_30_days(ist: ModuleType) -> None:
+def test_s106_12_fetch_projects_reads_open_heads_and_those_closed_within_30_days() -> None:
     pages = {
         "OPEN": [head(7, (check(),)), head(8, labels=("project",), association="NONE", author="x")],
         "CLOSED": [
@@ -225,7 +226,7 @@ def test_s106_12_fetch_projects_reads_open_heads_and_those_closed_within_30_days
         nodes = pages[states]
         return {"data": {"repository": {"issues": {"pageInfo": {"hasNextPage": False}, "nodes": nodes}}}}
 
-    rows = ist.fetch_projects("o/r", BOT, NOW, run)
+    rows = project_reads.fetch_projects("o/r", BOT, NOW, run)
     assert [(r.number, r.state) for r in rows] == [(7, "PROJECT_ACTIVE"), (9, "PROJECT_CLOSED")]
     assert seen[1]["since"] == "2026-10-27T12:00:00Z" and "since" not in seen[0]
 
@@ -233,10 +234,10 @@ def test_s106_12_fetch_projects_reads_open_heads_and_those_closed_within_30_days
 # -- S-106-11 -------------------------------------------------------------------------------
 
 
-def test_s106_11_an_issue_without_the_project_label_reads_no_row(ist: ModuleType) -> None:
+def test_s106_11_an_issue_without_the_project_label_reads_no_row() -> None:
     """a plan item filed before spec 106 carries no label: no project row, whatever its sub-issues"""
-    assert read(ist, head(labels=(), subs=(check(), sub(8)))) is None
-    assert read(ist, head(labels=("feature",), subs=(check(),))) is None
+    assert read(head(labels=(), subs=(check(), sub(8)))) is None
+    assert read(head(labels=("feature",), subs=(check(),))) is None
 
 
 def test_s106_11_an_accepted_plans_filed_items_are_labelled_project() -> None:
@@ -281,11 +282,11 @@ def active(number: int, focus: bool = False) -> dict[str, Any]:
 
 def test_s106_28_the_product_counts_active_and_focus_heads_one_call_per_owner(ist: ModuleType) -> None:
     product = project_rows.Product("o/home", ("o/home", "o/api", "p/web"), 3)
-    local = [ist.project_row(active(1), BOT), ist.project_row(head(2), BOT)]  # one active, one held
+    local = [some(project_rows.project_row(node, BOT)) for node in (active(1), head(2))]  # one active, one held
     gh = Gh(
         ist, {"o/api": [active(5, focus=True), head(6)], "p/web": [active(9), head(10, (check(), sub(11, "CLOSED")))]}
     )
-    projects = ist.projects_active(product, local, gh, BOT)
+    projects = some(product_counts.projects_active(product, local, gh, BOT))
     assert (projects.active, projects.room) == (3, 0)  # #1, o/api#5 in focus, p/web#9; held and closing count nothing
     assert [v for v, _ in gh.calls] == ["o/api", "p/web"]  # one call per owner, through the owner's repo
     assert projects.json() == {"limit": 3, "active": 3, "room": 0}
@@ -294,36 +295,37 @@ def test_s106_28_the_product_counts_active_and_focus_heads_one_call_per_owner(is
     # an untrusted head of another repo counts nothing
     outsider = head(12, (check(), sub(13)), association="NONE", author="drive-by")
     assert (
-        ist.projects_active(
-            project_rows.Product("o/home", ("o/home", "o/api"), 3), [], Gh(ist, {"o/api": [outsider]}), BOT
+        some(
+            product_counts.projects_active(
+                project_rows.Product("o/home", ("o/home", "o/api"), 3), [], Gh(ist, {"o/api": [outsider]}), BOT
+            )
         ).active
         == 0
     )
 
 
-def test_s106_28_a_product_count_reads_a_check_issues_parts_as_counts(ist: ModuleType) -> None:
+def test_s106_28_a_product_count_reads_a_check_issues_parts_as_counts() -> None:
     """the count's query reads subIssuesSummary for the check issue's parts, no connection"""
     summed = check()
     del summed["subIssues"]
     summed["subIssuesSummary"] = {"total": 2, "completed": 2}
     closing = head(5, (summed, sub(6, "CLOSED")))
-    assert ist.project_row(closing, BOT).state == "PROJECT_CLOSING"
+    assert some(project_rows.project_row(closing, BOT)).state == "PROJECT_CLOSING"
     summed["subIssuesSummary"] = {"total": 2, "completed": 1}
-    row = ist.project_row(head(5, (summed, sub(6, "CLOSED"))), BOT)
+    row = some(project_rows.project_row(head(5, (summed, sub(6, "CLOSED"))), BOT))
     assert (row.state, row.note, row.parts_open, row.parts_closed) == ("PROJECT_ACTIVE", "1 of 3 parts open", 1, 2)
-    assert "subIssuesSummary { total completed }" in ist.heads_query(["o/a"])
+    assert "subIssuesSummary { total completed }" in product_counts.heads_query(["o/a"])
 
 
-def test_s106_28_a_failed_read_exits_2_naming_the_repo(ist: ModuleType, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s106_28_a_failed_read_exits_2_naming_the_repo(ist: ModuleType) -> None:
     product = project_rows.Product("o/home", ("o/home", "o/api"), 2)
-    with pytest.raises(SystemExit) as exited:
-        ist.projects_active(product, [], Gh(ist, {}, fail=("o/api",)), BOT)
-    assert exited.value.code == 2 and "counting the active projects of o/api" in capsys.readouterr().err
+    with pytest.raises(ShipmillError, match="counting the active projects of o/api"):
+        product_counts.projects_active(product, [], Gh(ist, {}, fail=("o/api",)), BOT)
 
 
 def test_s106_28_without_the_key_nothing_is_read(ist: ModuleType) -> None:
     gh = Gh(ist, {})
-    assert ist.projects_active(project_rows.Product("o/r", ("o/r", "o/api"), None), [], gh, BOT) is None
+    assert product_counts.projects_active(project_rows.Product("o/r", ("o/r", "o/api"), None), [], gh, BOT) is None
     assert gh.calls == []
 
 
@@ -334,7 +336,7 @@ def settings_of(root: Path, config: str) -> Settings | None:
     return checkout.settings(root)
 
 
-def test_s106_28_a_component_reads_the_limit_from_its_home(ist: ModuleType, tmp_path: Path) -> None:
+def test_s106_28_a_component_reads_the_limit_from_its_home(tmp_path: Path) -> None:
     settings = settings_of(tmp_path, '[product]\nhome = "o/home"\n')
     assert product_limits.home_of(settings) == "o/home"
     home = '[agents]\napp_id = 1\nprojects = 2\n[product]\nrepos = ["o/r", "o/api"]\n'
@@ -345,7 +347,7 @@ def test_s106_28_a_component_reads_the_limit_from_its_home(ist: ModuleType, tmp_
 
 
 def test_s106_28_a_component_that_sets_projects_is_refused_naming_the_home(
-    ist: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     config = '[agents]\nprompt = "/t"\nprojects = 2\n[product]\nhome = "o/home"\n'
     with pytest.raises(ShipmillError, match=r"projects.*o/home"):
@@ -429,12 +431,12 @@ def test_s106_28_the_run_counts_the_homes_product(tmp_path: Path) -> None:
     assert failed.returncode == 2 and "o/api" in failed.stderr
 
 
-def test_s106_12_the_project_reads_cost_a_few_points(ist: ModuleType) -> None:
+def test_s106_12_the_project_reads_cost_a_few_points() -> None:
     """A page of heads with their sub-issues and those sub-issues' own, and the pull requests
     closing them, cost 258 points before the pages shrank (#1741's review); pinned, as
     tests/test_intake_cost.py pins intake's other queries (#1459). An open head's linked pull
     requests (S-106-29) add 50 nodes a head and, for three repos, a point"""
-    assert worst_case(ist.OPEN_HEADS, {}) == (5260, 5)  # the checkout's open heads, a page of 10
-    assert worst_case(ist.CLOSED_HEADS, {}) == (1710, 1)  # a check issue's parts as counts
-    assert worst_case(ist.heads_query(["o/a"]), {})[1] == 1  # a product count, per repo
-    assert worst_case(ist.heads_query(["o/a", "o/b", "o/c"]), {})[1] == 4
+    assert worst_case(intake_queries.OPEN_HEADS, {}) == (5260, 5)  # the checkout's open heads, a page of 10
+    assert worst_case(intake_queries.CLOSED_HEADS, {}) == (1710, 1)  # a check issue's parts as counts
+    assert worst_case(product_counts.heads_query(["o/a"]), {})[1] == 1  # a product count, per repo
+    assert worst_case(product_counts.heads_query(["o/a", "o/b", "o/c"]), {})[1] == 4

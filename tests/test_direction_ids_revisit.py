@@ -11,11 +11,14 @@ from typing import Any
 import pytest
 
 from shipmill import item_rules
+from shipmill.domain.items import triage_rows
+from shipmill.forge import triage_queries
 from shipmill.state import triage as triage_state
 
-from . import verdicts, watch_out
+from . import triage_rules, verdicts, watch_out
 from .conftest import inited_checkout
 from .test_triage_state import SCRIPT, depends_read, first_page, forward, open_issue
+from .triage_out import as_lines
 
 pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
 
@@ -75,14 +78,13 @@ def said(body: str, who: dict[str, Any] = MEMBER, at: str = "2026-11-01T10:00:00
 
 
 def state(
-    ts: ModuleType,
     item: dict[str, Any],
     reader: Reader | None = None,
     states: dict[tuple[str, str, int], str] | None = None,
 ) -> tuple[str, str]:
     """An open issue's state as the script reads it: classify_open, then spec 111's ids"""
-    found = ts.classify_open(item, "Triage:", "postponed", states or {}, None, REPO, BOT)
-    ids = ts.DirectionIds(reader or Reader(direction_text()))
+    found = triage_rules.classify_open(item, "Triage:", "postponed", states or {}, None, REPO, BOT)
+    ids = triage_rules.direction_ids(reader or Reader(direction_text()))
     result: tuple[str, str] = item_rules.direction_revisit(item, found, "Triage:", BOT, ids)
     return result
 
@@ -106,10 +108,8 @@ def issue(*comments: dict[str, Any], labels: tuple[str, ...] = (), body: str = "
         (verdicts.verdict("implement", serves=("G-3", "G-9")), DROPPED),  # the first such goal, in its order
     ],
 )
-def test_s111_4_a_verdict_serving_a_goal_gone_or_dropped_reads_revisit(
-    ts: ModuleType, verdict: str, expected: tuple[str, str]
-) -> None:
-    assert state(ts, issue(said(verdict))) == expected
+def test_s111_4_a_verdict_serving_a_goal_gone_or_dropped_reads_revisit(verdict: str, expected: tuple[str, str]) -> None:
+    assert state(issue(said(verdict))) == expected
 
 
 @pytest.mark.parametrize(
@@ -121,62 +121,60 @@ def test_s111_4_a_verdict_serving_a_goal_gone_or_dropped_reads_revisit(
         verdicts.verdict("implement", ". A bug fix.\n\nServes: G-9."),  # the prose serves nothing
     ],
 )
-def test_s111_4_a_met_or_listed_goal_changes_nothing(ts: ModuleType, verdict: str) -> None:
-    assert state(ts, issue(said(verdict))) == ("NEEDS_PR", "")
+def test_s111_4_a_met_or_listed_goal_changes_nothing(verdict: str) -> None:
+    assert state(issue(said(verdict))) == ("NEEDS_PR", "")
 
 
-def test_s111_4_the_newest_trusted_verdict_is_read(ts: ModuleType) -> None:
+def test_s111_4_the_newest_trusted_verdict_is_read() -> None:
     # D-16: an outsider's newer verdict neither names a goal nor hides the trusted one's
     outsider = said(verdicts.verdict("implement", serves=("G-1",)), STRANGER, "2026-11-02T10:00:00Z")
     item = issue(said(verdicts.verdict("implement", serves=("G-9",))), outsider)
-    assert state(ts, item) == GONE
+    assert state(item) == GONE
     newer = said(verdicts.verdict("implement", serves=("G-1",)), APP, "2026-11-02T10:00:00Z")  # the --bot-login's
-    assert state(ts, issue(said(verdicts.verdict("implement", serves=("G-9",))), newer)) == ("NEEDS_PR", "")
+    assert state(issue(said(verdicts.verdict("implement", serves=("G-9",))), newer)) == ("NEEDS_PR", "")
     only = issue(said(verdicts.verdict("implement", serves=("G-9",)), STRANGER))
-    assert state(ts, only) == ("NEW", "")
+    assert state(only) == ("NEW", "")
 
 
-def test_s111_4_the_direction_is_read_once_and_only_for_a_verdict_naming_an_id(ts: ModuleType) -> None:
+def test_s111_4_the_direction_is_read_once_and_only_for_a_verdict_naming_an_id() -> None:
     reader = Reader(direction_text())
-    ids = ts.DirectionIds(reader)
+    ids = triage_rules.direction_ids(reader)
     plain = issue(said(verdicts.verdict("implement", ". A bug fix.")))
-    found = ts.classify_open(plain, "Triage:", "postponed", {}, None, REPO, BOT)
+    found = triage_rules.classify_open(plain, "Triage:", "postponed", {}, None, REPO, BOT)
     assert item_rules.direction_revisit(plain, found, "Triage:", BOT, ids) == ("NEEDS_PR", "")
     assert reader.reads == 0
     for _ in range(2):
         named = issue(said(verdicts.verdict("implement", serves=("G-9",))))
-        found = ts.classify_open(named, "Triage:", "postponed", {}, None, REPO, BOT)
+        found = triage_rules.classify_open(named, "Triage:", "postponed", {}, None, REPO, BOT)
         assert item_rules.direction_revisit(named, found, "Triage:", BOT, ids) == GONE
     assert reader.reads == 1
 
 
-def test_s111_4_without_the_direction_nothing_is_read(ts: ModuleType) -> None:
+def test_s111_4_without_the_direction_nothing_is_read() -> None:
     item = issue(said(verdicts.verdict("implement", serves=("G-9",))))
-    found = ts.classify_open(item, "Triage:", "postponed", {}, None, REPO, BOT)
+    found = triage_rules.classify_open(item, "Triage:", "postponed", {}, None, REPO, BOT)
     assert item_rules.direction_revisit(item, found, "Triage:", BOT, None) == ("NEEDS_PR", "")
 
 
 @pytest.mark.parametrize(
     "printed",
     [
-        "not json",
         json.dumps({"goals": []}),  # no non_goals list
         json.dumps({"goals": [{"id": "G-1", "state": "paused"}], "non_goals": []}),
         json.dumps({"goals": [{"id": "N-1"}], "non_goals": []}),
         json.dumps({"goals": [], "non_goals": [{"id": "G-1"}]}),
     ],
 )
-def test_s111_4_a_direction_out_of_shape_exits_2(ts: ModuleType, printed: str) -> None:
-    with pytest.raises(SystemExit) as stop:
-        state(ts, issue(said(verdicts.verdict("implement", serves=("G-9",)))), Reader(printed))
-    assert stop.value.code == 2
+def test_s111_4_a_direction_out_of_shape_exits_2(printed: str) -> None:
+    with pytest.raises(item_rules.RulesFailed):
+        state(issue(said(verdicts.verdict("implement", serves=("G-9",)))), Reader(printed))
 
 
 # -- S-111-5: a won't fix whose non-goal the direction no longer lists -------------------------
 
 
-def test_s111_5_a_wont_fix_on_a_non_goal_gone_reads_revisit(ts: ModuleType) -> None:
-    assert state(ts, issue(said(wont_fix("N-4")))) == HITS
+def test_s111_5_a_wont_fix_on_a_non_goal_gone_reads_revisit() -> None:
+    assert state(issue(said(wont_fix("N-4")))) == HITS
 
 
 @pytest.mark.parametrize(
@@ -187,33 +185,36 @@ def test_s111_5_a_wont_fix_on_a_non_goal_gone_reads_revisit(ts: ModuleType) -> N
         verdicts.verdict("won't fix", ": it works as intended."),
     ],
 )
-def test_s111_5_a_wont_fix_on_a_listed_non_goal_changes_nothing(ts: ModuleType, verdict: str) -> None:
-    assert state(ts, issue(said(verdict))) == ("TRIAGED", "")
+def test_s111_5_a_wont_fix_on_a_listed_non_goal_changes_nothing(verdict: str) -> None:
+    assert state(issue(said(verdict))) == ("TRIAGED", "")
 
 
 # -- S-111-6: only NEEDS_PR, UNBLOCKED, TRIAGED, and POSTPONED read so ------------------------
 
 
-def test_s111_6_needs_pr_unblocked_triaged_and_postponed_read_revisit(ts: ModuleType) -> None:
-    assert state(ts, issue(said(verdicts.verdict("implement", serves=("G-9",))))) == GONE  # NEEDS_PR
+def test_s111_6_needs_pr_unblocked_triaged_and_postponed_read_revisit() -> None:
+    assert state(issue(said(verdicts.verdict("implement", serves=("G-9",))))) == GONE  # NEEDS_PR
     held = depends_read(issue(said(verdicts.verdict("implement", serves=("G-9",))), body="Depends on #3\n"), "#3")
-    assert ts.classify_open(held, "Triage:", "postponed", {("o", "r", 3): "CLOSED"}, None, REPO, BOT)[0] == "UNBLOCKED"
-    assert state(ts, held, states={("o", "r", 3): "CLOSED"}) == GONE
-    assert state(ts, issue(said(verdicts.verdict("clarify", " Which format?", serves=("G-9",))))) == GONE  # TRIAGED
+    assert (
+        triage_rules.classify_open(held, "Triage:", "postponed", {("o", "r", 3): "CLOSED"}, None, REPO, BOT)[0]
+        == "UNBLOCKED"
+    )
+    assert state(held, states={("o", "r", 3): "CLOSED"}) == GONE
+    assert state(issue(said(verdicts.verdict("clarify", " Which format?", serves=("G-9",))))) == GONE  # TRIAGED
     parked = issue(said(verdicts.verdict("postponed", serves=("G-9",))), labels=("postponed",))
-    assert ts.classify_open(parked, "Triage:", "postponed", {}, None, REPO, BOT)[0] == "POSTPONED"
-    assert state(ts, parked) == GONE
+    assert triage_rules.classify_open(parked, "Triage:", "postponed", {}, None, REPO, BOT)[0] == "POSTPONED"
+    assert state(parked) == GONE
 
 
-def test_s111_6_an_issue_with_an_open_pull_request_still_reads_in_progress(ts: ModuleType) -> None:
+def test_s111_6_an_issue_with_an_open_pull_request_still_reads_in_progress() -> None:
     item = issue(said(verdicts.verdict("implement", serves=("G-9",))))
     item["timelineItems"] = forward([{"willCloseTarget": True, "source": {"number": 8, "state": "OPEN"}}])
-    assert state(ts, item) == ("IN_PROGRESS", "#8:open")
+    assert state(item) == ("IN_PROGRESS", "#8:open")
 
 
-def test_s111_6_a_blocked_issue_stands(ts: ModuleType) -> None:
+def test_s111_6_a_blocked_issue_stands() -> None:
     held = depends_read(issue(said(verdicts.verdict("implement", serves=("G-9",))), body="Depends on #3\n"), "#3")
-    assert state(ts, held, states={("o", "r", 3): "OPEN"}) == ("BLOCKED", "o/r#3:open")
+    assert state(held, states={("o", "r", 3): "OPEN"}) == ("BLOCKED", "o/r#3:open")
 
 
 @pytest.mark.parametrize(
@@ -224,14 +225,12 @@ def test_s111_6_a_blocked_issue_stands(ts: ModuleType) -> None:
         (verdicts.verdict("opportunity", serves=("G-3",)), ("opportunity",)),
     ],
 )
-def test_s111_6_product_intakes_own_verdict_reads_as_before(
-    ts: ModuleType, verdict: str, labels: tuple[str, ...]
-) -> None:
+def test_s111_6_product_intakes_own_verdict_reads_as_before(verdict: str, labels: tuple[str, ...]) -> None:
     item = issue(said(verdict), labels=labels)
-    before = ts.classify_open(item, "Triage:", "postponed", {}, None, REPO, BOT)
+    before = triage_rules.classify_open(item, "Triage:", "postponed", {}, None, REPO, BOT)
     assert before[0] == "TRIAGED"
     reader = Reader(direction_text())
-    assert state(ts, item, reader) == before
+    assert state(item, reader) == before
     assert reader.reads == 0
 
 
@@ -249,10 +248,13 @@ def test_s111_6_product_intakes_own_verdict_reads_as_before(
         "REVISIT",
     ],
 )
-def test_s111_6_every_other_state_stands(ts: ModuleType, other: str) -> None:
+def test_s111_6_every_other_state_stands(other: str) -> None:
     item = issue(said(verdicts.verdict("implement", serves=("G-9",))))
     reader = Reader(direction_text())
-    assert item_rules.direction_revisit(item, (other, "n"), "Triage:", BOT, ts.DirectionIds(reader)) == (other, "n")
+    assert item_rules.direction_revisit(item, (other, "n"), "Triage:", BOT, triage_rules.direction_ids(reader)) == (
+        other,
+        "n",
+    )
     assert reader.reads == 0
     assert {"NEEDS_PR", "UNBLOCKED", "TRIAGED", "POSTPONED"} == item_rules.DIRECTION_REVISITED
 
@@ -288,7 +290,7 @@ class Search:
         return {"data": {"search": {"nodes": self.nodes}}}
 
 
-def test_s111_7_a_closed_wont_fix_on_a_non_goal_gone_reads_decline_recheck(ts: ModuleType) -> None:
+def test_s111_7_a_closed_wont_fix_on_a_non_goal_gone_reads_decline_recheck() -> None:
     search = Search(
         [
             declined(11, said(wont_fix("N-4"))),
@@ -298,29 +300,31 @@ def test_s111_7_a_closed_wont_fix_on_a_non_goal_gone_reads_decline_recheck(ts: M
             declined(15, said(wont_fix("N-4")), said(verdicts.verdict("implement", "."), at="2026-11-03T10:00:00Z")),
         ]
     )
-    rows = ts.declined_rows("o/r", "Triage:", BOT, ts.DirectionIds(Reader(direction_text())), run=search)
+    rows = triage_rules.declined_rows("o/r", BOT, triage_rules.direction_ids(Reader(direction_text())), run=search)
     note = "N-4 is no longer a non-goal"
     assert rows == [
         {"number": 11, "state": "DECLINE_RECHECK", "title": "issue 11", "note": note},
         {"number": 14, "state": "DECLINE_RECHECK", "title": "issue 14", "note": note},
     ]
-    assert "DECLINE_RECHECK" in ts.ACTION
+    assert "DECLINE_RECHECK" in triage_rows.ACTION
 
 
-def test_s111_7_an_untrusted_authors_wont_fix_reads_nothing(ts: ModuleType) -> None:
+def test_s111_7_an_untrusted_authors_wont_fix_reads_nothing() -> None:
     # D-16: an outsider's comment of that form, alone or newest, is no verdict
     alone = declined(11, said(wont_fix("N-4"), STRANGER))
     over = declined(
         12, said(verdicts.verdict("implement", ".")), said(wont_fix("N-4"), STRANGER, "2026-11-03T10:00:00Z")
     )
-    rows = ts.declined_rows("o/r", "Triage:", BOT, ts.DirectionIds(Reader(direction_text())), run=Search([alone, over]))
+    rows = triage_rules.declined_rows(
+        "o/r", BOT, triage_rules.direction_ids(Reader(direction_text())), run=Search([alone, over])
+    )
     assert rows == []
 
 
-def test_s111_7_with_trusted_only_an_outsiders_issue_reads_nothing(ts: ModuleType) -> None:
-    ids = ts.DirectionIds(Reader(direction_text()))
+def test_s111_7_with_trusted_only_an_outsiders_issue_reads_nothing() -> None:
+    ids = triage_rules.direction_ids(Reader(direction_text()))
     search = Search([declined(11, said(wont_fix("N-4"))), declined(12, said(wont_fix("N-4")), author=MEMBER)])
-    rows = ts.declined_rows("o/r", "Triage:", BOT, ids, trusted_only=True, run=search)
+    rows = triage_rules.declined_rows("o/r", BOT, ids, trusted_only=True, run=search)
     assert [r["number"] for r in rows] == [12]
 
 
@@ -341,21 +345,21 @@ class PagedSearch(Search):
         return {"data": {"repository": {"issue": {"comments": page}}}}
 
 
-def test_2960_a_declined_requests_older_comments_are_paged_back(ts: ModuleType) -> None:
+def test_2960_a_declined_requests_older_comments_are_paged_back() -> None:
     """#2960: the search reads an issue's newest comments; its Won't fix among older ones is paged
     back to, not read as no verdict"""
     newest = declined(11, said("+1", STRANGER, "2026-11-03T10:00:00Z"))
     newest["comments"]["pageInfo"] = {"hasPreviousPage": True, "startCursor": "c2"}
     search = PagedSearch([newest], [said(wont_fix("N-4"))])
-    rows = ts.declined_rows("o/r", "Triage:", BOT, ts.DirectionIds(Reader(direction_text())), run=search)
+    rows = triage_rules.declined_rows("o/r", BOT, triage_rules.direction_ids(Reader(direction_text())), run=search)
     assert [r["number"] for r in rows] == [11] and len(search.calls) == 2
-    assert "pageInfo { hasPreviousPage startCursor }" in ts.DECLINED_QUERY
+    assert "pageInfo { hasPreviousPage startCursor }" in triage_queries.DECLINED_QUERY
 
 
-def test_s111_7_one_search_of_at_most_100_issues(ts: ModuleType) -> None:
+def test_s111_7_one_search_of_at_most_100_issues() -> None:
     reader = Reader(direction_text())
     search = Search([declined(11, said(verdicts.verdict("duplicate", " of #3.")))])
-    assert ts.declined_rows("o/r", "Triage:", BOT, ts.DirectionIds(reader), run=search) == []
+    assert triage_rules.declined_rows("o/r", BOT, triage_rules.direction_ids(reader), run=search) == []
     assert reader.reads == 0  # no won't fix among them: the direction is never read
     assert len(search.calls) == 1
     query, variables = search.calls[0]
@@ -438,7 +442,7 @@ def run_script(tmp_path: Path, cwd: Path, *flags: str) -> tuple[subprocess.Compl
         env[key] = str(tmp_path / f"{key}.json")
     (tmp_path / "calls.log").write_text("", encoding="utf-8")
     cmd = [sys.executable, str(SCRIPT), "o/r", "--json", "--bot-login", BOT, *flags]
-    proc = triage_state.answered(subprocess.run(cmd, capture_output=True, text=True, check=False, env=env, cwd=cwd))
+    proc = as_lines(subprocess.run(cmd, capture_output=True, text=True, check=False, env=env, cwd=cwd))
     return proc, (tmp_path / "calls.log").read_text(encoding="utf-8").splitlines()
 
 

@@ -14,10 +14,12 @@ import pytest
 
 from shipmill.agent_marker import marked, unmarked
 from shipmill.autonomy import Autonomy
+from shipmill.domain.items import closed_rules, item_rules, triage_rows, triage_text
 from shipmill.gate import Action, Launch, decide, fingerprint, parse_findings
 from shipmill.state import triage as triage_state
 
-from . import configs, questions, threads, verdicts, watch_out
+from . import configs, questions, threads, triage_rules, verdicts, watch_out
+from .given import some
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
@@ -82,184 +84,183 @@ def issue(
     return threads.read_typed(node, BOT, READER)
 
 
-def state(ts: ModuleType, item: dict[str, Any], bot_login: str | None = None, trusted_only: bool = False) -> str:
+def state(item: dict[str, Any], bot_login: str | None = None, trusted_only: bool = False) -> str:
     """As triage_state.py's main reads an open issue"""
-    gated = ts.gated(item, bot_login, trusted_only)
-    found: str = (gated or ts.classify_open(item, "Triage:", "postponed", {}, None, REPO, bot_login))[0]
+    gated = triage_text.gated(item, bot_login, trusted_only)
+    found: str = (gated or triage_rules.classify_open(item, "Triage:", "postponed", {}, None, REPO, bot_login))[0]
     return found
 
 
 # -- S-005-7: triage_state.py's NEEDS_DECISION
 
 
-def test_s005_7_an_unanswered_question_reads_needs_decision_and_is_no_action(ts: ModuleType) -> None:
+def test_s005_7_an_unanswered_question_reads_needs_decision_and_is_no_action() -> None:
     item = issue(comment(verdicts.verdict("implement")), comment(QUESTION))
-    assert state(ts, item) == "NEEDS_DECISION"
-    assert "NEEDS_DECISION" not in ts.ACTION  # so it never makes the script exit 1
+    assert state(item) == "NEEDS_DECISION"
+    assert "NEEDS_DECISION" not in triage_rows.ACTION  # so it never makes the script exit 1
 
 
-def test_s005_7_a_reply_reads_decided_until_the_label_comes_off(ts: ModuleType) -> None:
+def test_s005_7_a_reply_reads_decided_until_the_label_comes_off() -> None:
     # #309: an answered question is work of its own, an action; once the session acting on
     # it removes the label, the issue reads the state it would without the label
     answered = issue(comment(verdicts.verdict("implement")), comment(QUESTION), comment("1"))
-    assert ts.gated(answered, None, False) == ("DECIDED", "answered by @amy")
-    assert "DECIDED" in ts.ACTION
+    assert triage_text.gated(answered, None, False) == ("DECIDED", "answered by @amy")
+    assert "DECIDED" in triage_rows.ACTION
     unlabelled = issue(comment(verdicts.verdict("implement")), comment(QUESTION), comment("1"), labels=())
-    assert state(ts, unlabelled) == "NEEDS_PR"
-    assert state(ts, issue(comment(QUESTION), comment("go with 2"))) == "DECIDED"
+    assert state(unlabelled) == "NEEDS_PR"
+    assert state(issue(comment(QUESTION), comment("go with 2"))) == "DECIDED"
 
 
-def test_s005_7_needs_decision_masks_other_states_only_while_it_waits(ts: ModuleType) -> None:
+def test_s005_7_needs_decision_masks_other_states_only_while_it_waits() -> None:
     postponed = ("needs-decision", "postponed")
-    assert (
-        state(ts, issue(comment(verdicts.verdict("postponed")), comment(QUESTION), labels=postponed))
-        == "NEEDS_DECISION"
-    )
+    assert state(issue(comment(verdicts.verdict("postponed")), comment(QUESTION), labels=postponed)) == "NEEDS_DECISION"
     replied = issue(comment(verdicts.verdict("postponed")), comment(QUESTION), comment("ok"), labels=postponed)
-    assert state(ts, replied) == "DECIDED"
+    assert state(replied) == "DECIDED"
 
 
 # -- S-005-8: the question and the reply
 
 
-def test_s005_8_without_bot_login_the_question_is_the_newest_marker_comment(ts: ModuleType) -> None:
-    assert state(ts, issue(comment(QUESTION), comment("2"), comment(QUESTION))) == "NEEDS_DECISION"
+def test_s005_8_without_bot_login_the_question_is_the_newest_marker_comment() -> None:
+    assert state(issue(comment(QUESTION), comment("2"), comment(QUESTION))) == "NEEDS_DECISION"
     # a person's text holds no marker (D-62): a quote of the question, its markers too, is a reply
     quoted = issue(comment(QUESTION), comment(f"About this:\n{unmarked(QUESTION)}\nI pick 1"))
-    assert state(ts, quoted) == "DECIDED"
+    assert state(quoted) == "DECIDED"
     # a comment carrying the marker never answers: it is a newer question
     again = questions.question("still?", ("--x: simpler", "--y: costs more"), to="amy")
-    assert state(ts, issue(comment(QUESTION), comment(again))) == "NEEDS_DECISION"
+    assert state(issue(comment(QUESTION), comment(again))) == "NEEDS_DECISION"
 
 
-def test_s160_7_a_legacy_needs_decision_first_line_is_no_question(ts: ModuleType) -> None:
+def test_s160_7_a_legacy_needs_decision_first_line_is_no_question() -> None:
     # spec 160 section 6: no reader reads a legacy spelling, so the legacy first line asks nothing
     legacy = f"{LEGACY}\n@amy Decision needed: which flag?\n\n1. --x (recommended): simpler\n2. --y: costs more"
-    assert ts.gated(issue(comment(legacy)), None, False) == ("NEEDS_DECISION", "labelled, no question")
-    assert ts.gated(issue(comment(marked(legacy))), None, False) == ("NEEDS_DECISION", "labelled, no question")
+    assert triage_text.gated(issue(comment(legacy)), None, False) == ("NEEDS_DECISION", "labelled, no question")
+    assert triage_text.gated(issue(comment(marked(legacy))), None, False) == ("NEEDS_DECISION", "labelled, no question")
     # under a question, it is a person's reply, not a newer question
-    assert state(ts, issue(comment(QUESTION), comment(f"{LEGACY}\nstill?"))) == "DECIDED"
+    assert state(issue(comment(QUESTION), comment(f"{LEGACY}\nstill?"))) == "DECIDED"
 
 
 @pytest.mark.parametrize("association", ["OWNER", "MEMBER", "COLLABORATOR"])
-def test_s005_8_a_trusted_comment_is_a_reply(ts: ModuleType, association: str) -> None:
+def test_s005_8_a_trusted_comment_is_a_reply(association: str) -> None:
     item = issue(comment(QUESTION), comment("1", by="bob", association=association))
-    assert state(ts, item) == "DECIDED"
+    assert state(item) == "DECIDED"
     # with an App, the person's marker comment is newer than any bot question: no question
-    assert state(ts, item, bot_login=BOT) == "NEEDS_DECISION"
+    assert state(item, bot_login=BOT) == "NEEDS_DECISION"
 
 
 @pytest.mark.parametrize("association", ["CONTRIBUTOR", "FIRST_TIME_CONTRIBUTOR", "FIRST_TIMER", "NONE", "MANNEQUIN"])
-def test_s005_8_any_other_author_association_never_replies(ts: ModuleType, association: str) -> None:
-    assert state(ts, issue(comment(QUESTION), comment("1", by="eve", association=association))) == "NEEDS_DECISION"
+def test_s005_8_any_other_author_association_never_replies(association: str) -> None:
+    assert state(issue(comment(QUESTION), comment("1", by="eve", association=association))) == "NEEDS_DECISION"
     asked = comment(QUESTION, by=BOT, association="NONE")
     item = issue(asked, comment("1", by="eve", association=association))
-    assert state(ts, item, bot_login=BOT) == "NEEDS_DECISION"
+    assert state(item, bot_login=BOT) == "NEEDS_DECISION"
 
 
-def test_s005_8_with_bot_login_the_question_is_the_bots_newest_marker_comment(ts: ModuleType) -> None:
+def test_s005_8_with_bot_login_the_question_is_the_bots_newest_marker_comment() -> None:
     asked = comment(QUESTION, by=BOT, association="NONE")
-    assert state(ts, issue(asked), bot_login=BOT) == "NEEDS_DECISION"
-    assert state(ts, issue(asked, comment("1")), bot_login=BOT) == "DECIDED"
+    assert state(issue(asked), bot_login=BOT) == "NEEDS_DECISION"
+    assert state(issue(asked, comment("1")), bot_login=BOT) == "DECIDED"
     # the bot's own later comment is never a reply, whatever its association
     later = comment("Still waiting", by=BOT, association="MEMBER")
-    assert state(ts, issue(asked, later), bot_login=BOT) == "NEEDS_DECISION"
+    assert state(issue(asked, later), bot_login=BOT) == "NEEDS_DECISION"
     # a later plain bot comment is no question, so the reply stands; a marked one asks again
-    assert state(ts, issue(asked, comment("1"), later), bot_login=BOT) == "DECIDED"
-    assert state(ts, issue(asked, comment("1"), asked), bot_login=BOT) == "NEEDS_DECISION"
+    assert state(issue(asked, comment("1"), later), bot_login=BOT) == "DECIDED"
+    assert state(issue(asked, comment("1"), asked), bot_login=BOT) == "NEEDS_DECISION"
     # logins compare as GitHub does, without case
-    assert state(ts, issue(asked), bot_login="Shipmill-O[bot]") == "NEEDS_DECISION"
+    assert state(issue(asked), bot_login="Shipmill-O[bot]") == "NEEDS_DECISION"
 
 
-def test_s005_8_a_labelled_issue_with_no_question_waits(ts: ModuleType) -> None:
-    assert state(ts, issue()) == "NEEDS_DECISION"
-    assert state(ts, issue(comment("parking this until Friday"))) == "NEEDS_DECISION"
-    assert state(ts, issue(comment("parking"), comment("still parked")), bot_login=BOT) == "NEEDS_DECISION"
+def test_s005_8_a_labelled_issue_with_no_question_waits() -> None:
+    assert state(issue()) == "NEEDS_DECISION"
+    assert state(issue(comment("parking this until Friday"))) == "NEEDS_DECISION"
+    assert state(issue(comment("parking"), comment("still parked")), bot_login=BOT) == "NEEDS_DECISION"
 
 
-def test_s005_8_an_outsiders_marker_comment_never_reparks_an_answered_issue(ts: ModuleType) -> None:
+def test_s005_8_an_outsiders_marker_comment_never_reparks_an_answered_issue() -> None:
     # #184, input 1: the reply stands, whatever an outsider posts after it
     for association in ("NONE", "CONTRIBUTOR", "FIRST_TIME_CONTRIBUTOR"):
         item = issue(comment(QUESTION), comment("1"), comment(QUESTION, by="eve", association=association))
-        assert state(ts, item) == "DECIDED"
+        assert state(item) == "DECIDED"
     # a deleted author (GitHub's ghost) is never a question either
     ghost = {"body": QUESTION, "createdAt": "2026-10-06T10:00:00Z", "author": None, "authorAssociation": "NONE"}
-    assert state(ts, issue(comment(QUESTION), comment("1"), ghost)) == "DECIDED"
+    assert state(issue(comment(QUESTION), comment("1"), ghost)) == "DECIDED"
 
 
-def test_s005_8_an_outsiders_marker_comment_alone_is_no_question(ts: ModuleType) -> None:
+def test_s005_8_an_outsiders_marker_comment_alone_is_no_question() -> None:
     item = issue(comment(QUESTION, by="eve", association="NONE"))
-    assert ts.gated(item, None, False) == ("NEEDS_DECISION", "labelled, no question")
-    assert ts.gated(issue(comment(QUESTION)), None, False) == ("NEEDS_DECISION", "waits on a reply")
+    assert triage_text.gated(item, None, False) == ("NEEDS_DECISION", "labelled, no question")
+    assert triage_text.gated(issue(comment(QUESTION)), None, False) == ("NEEDS_DECISION", "waits on a reply")
 
 
-def test_s005_8_with_bot_login_a_persons_newer_question_leaves_no_question(ts: ModuleType) -> None:
+def test_s005_8_with_bot_login_a_persons_newer_question_leaves_no_question() -> None:
     # #184, input 2: the bot's plain triage comment, then the maintainer labels and asks
     item = issue(comment(verdicts.verdict("implement"), by=BOT, association="NONE"), comment(QUESTION))
-    assert ts.gated(item, BOT, False) == ("NEEDS_DECISION", "labelled, no question")
+    assert triage_text.gated(item, BOT, False) == ("NEEDS_DECISION", "labelled, no question")
     # a person's question after the bot's question also leaves none
     item = issue(comment(QUESTION, by=BOT, association="NONE"), comment(QUESTION, by="bob", association="MEMBER"))
-    assert ts.gated(item, BOT, False) == ("NEEDS_DECISION", "labelled, no question")
+    assert triage_text.gated(item, BOT, False) == ("NEEDS_DECISION", "labelled, no question")
     # an outsider's marker comment after the bot's question changes nothing
     item = issue(comment(QUESTION, by=BOT, association="NONE"), comment(QUESTION, by="eve", association="NONE"))
-    assert ts.gated(item, BOT, False) == ("NEEDS_DECISION", "waits on a reply")
+    assert triage_text.gated(item, BOT, False) == ("NEEDS_DECISION", "waits on a reply")
 
 
-def test_s005_8_with_bot_login_a_bot_question_then_a_trusted_reply_no_longer_waits(ts: ModuleType) -> None:
+def test_s005_8_with_bot_login_a_bot_question_then_a_trusted_reply_no_longer_waits() -> None:
     triaged = comment(verdicts.verdict("implement"), by=BOT, association="NONE")
     item = issue(triaged, comment(QUESTION, by=BOT, association="NONE"))
-    assert ts.gated(item, BOT, False) == ("NEEDS_DECISION", "waits on a reply")
+    assert triage_text.gated(item, BOT, False) == ("NEEDS_DECISION", "waits on a reply")
     reply = comment("go with 1", by="bob", association="COLLABORATOR")
     item = issue(triaged, comment(QUESTION, by=BOT, association="NONE"), reply)
-    assert ts.gated(item, BOT, False) == ("DECIDED", "answered by @bob")
+    assert triage_text.gated(item, BOT, False) == ("DECIDED", "answered by @bob")
     item["labels"]["nodes"] = []  # the session acting on the reply removed the label
-    assert state(ts, item, bot_login=BOT) == "NEEDS_PR"
+    assert state(item, bot_login=BOT) == "NEEDS_PR"
 
 
-def test_s005_8_with_bot_login_a_plain_bot_comment_is_no_question(ts: ModuleType) -> None:
+def test_s005_8_with_bot_login_a_plain_bot_comment_is_no_question() -> None:
     item = issue(comment("Decision needed: which flag?", by=BOT, association="NONE"), comment("1"))
-    assert ts.gated(item, BOT, False) == ("NEEDS_DECISION", "labelled, no question")
+    assert triage_text.gated(item, BOT, False) == ("NEEDS_DECISION", "labelled, no question")
 
 
-def test_s005_8_the_rule_reads_the_comments_raw(ts: ModuleType) -> None:
+def test_s005_8_the_rule_reads_the_comments_raw() -> None:
     rows = threads.rows(("amy", "OWNER", QUESTION), ("eve", "CONTRIBUTOR", "1"))
-    assert ts.waits_on_decision(rows, None)
-    assert not ts.waits_on_decision([*rows, threads.row("bob", "COLLABORATOR", "2")], None)
-    assert ts.waits_on_decision(threads.rows((BOT, "NONE", QUESTION), (BOT, "OWNER", "again")), BOT)
-    assert not ts.waits_on_decision(threads.rows((BOT, "NONE", QUESTION), ("amy", "OWNER", "1")), BOT)
+    assert triage_text.waits_on_decision(rows, None)
+    assert not triage_text.waits_on_decision([*rows, threads.row("bob", "COLLABORATOR", "2")], None)
+    assert triage_text.waits_on_decision(threads.rows((BOT, "NONE", QUESTION), (BOT, "OWNER", "again")), BOT)
+    assert not triage_text.waits_on_decision(threads.rows((BOT, "NONE", QUESTION), ("amy", "OWNER", "1")), BOT)
     # a typed reply no reading covers answers nothing (spec 160 section 3)
-    assert ts.waits_on_decision([*threads.rows((BOT, "NONE", QUESTION)), ts.Comment("amy", "OWNER", "1")], BOT)
-    assert ts.waits_on_decision([], None)
+    assert triage_text.waits_on_decision(
+        [*threads.rows((BOT, "NONE", QUESTION)), item_rules.Comment("amy", "OWNER", "1")], BOT
+    )
+    assert triage_text.waits_on_decision([], None)
 
 
 # -- S-005-10: the trust filter
 
 
 @pytest.mark.parametrize("association", ["CONTRIBUTOR", "FIRST_TIME_CONTRIBUTOR", "NONE"])
-def test_s005_10_trusted_only_reads_an_outsiders_issue_as_untrusted(ts: ModuleType, association: str) -> None:
+def test_s005_10_trusted_only_reads_an_outsiders_issue_as_untrusted(association: str) -> None:
     item = issue(labels=(), by="eve", association=association)
-    assert state(ts, item) == "NEW"  # without the filter, mode 1 works on it
-    assert state(ts, item, trusted_only=True) == "UNTRUSTED"
-    assert "UNTRUSTED" not in ts.ACTION
+    assert state(item) == "NEW"  # without the filter, mode 1 works on it
+    assert state(item, trusted_only=True) == "UNTRUSTED"
+    assert "UNTRUSTED" not in triage_rows.ACTION
     labelled = issue(comment(QUESTION), by="eve", association=association)
-    assert state(ts, labelled, trusted_only=True) == "UNTRUSTED"
+    assert state(labelled, trusted_only=True) == "UNTRUSTED"
 
 
 @pytest.mark.parametrize("association", ["OWNER", "MEMBER", "COLLABORATOR"])
-def test_s005_10_trusted_authors_issues_read_as_usual(ts: ModuleType, association: str) -> None:
-    assert state(ts, issue(labels=(), by="bob", association=association), trusted_only=True) == "NEW"
+def test_s005_10_trusted_authors_issues_read_as_usual(association: str) -> None:
+    assert state(issue(labels=(), by="bob", association=association), trusted_only=True) == "NEW"
 
 
-def test_s005_10_the_bots_own_issue_is_trusted(ts: ModuleType) -> None:
+def test_s005_10_the_bots_own_issue_is_trusted() -> None:
     item = issue(labels=(), by=BOT, association="NONE")
-    assert state(ts, item, trusted_only=True) == "UNTRUSTED"
-    assert state(ts, item, bot_login=BOT, trusted_only=True) == "NEW"
+    assert state(item, trusted_only=True) == "UNTRUSTED"
+    assert state(item, bot_login=BOT, trusted_only=True) == "NEW"
 
 
-def test_s005_10_a_deleted_author_is_untrusted(ts: ModuleType) -> None:
+def test_s005_10_a_deleted_author_is_untrusted() -> None:
     item = issue(labels=())
     item["author"], item["authorAssociation"] = None, "NONE"
-    assert state(ts, item, trusted_only=True) == "UNTRUSTED"
+    assert state(item, trusted_only=True) == "UNTRUSTED"
 
 
 # -- #314, D-30: the release workflow's config upgrade issue is trusted
@@ -278,17 +279,17 @@ def upgrade(
     return item
 
 
-def test_s014_10_d30_the_workflows_upgrade_issue_with_label_and_marker_is_trusted(ts: ModuleType) -> None:
+def test_s014_10_d30_the_workflows_upgrade_issue_with_label_and_marker_is_trusted() -> None:
     item = upgrade()
     assert item["author"] == {"__typename": "Bot", "login": "github-actions"}
-    assert ts.workflow_upgrade(item)
-    assert state(ts, item, trusted_only=True) == "NEW"
-    assert state(ts, item, bot_login=BOT, trusted_only=True) == "NEW"
-    assert state(ts, upgrade(body=f"{UPGRADE_LINE}\r\nbody"), trusted_only=True) == "NEW"
+    assert triage_text.workflow_upgrade(item)
+    assert state(item, trusted_only=True) == "NEW"
+    assert state(item, bot_login=BOT, trusted_only=True) == "NEW"
+    assert state(upgrade(body=f"{UPGRADE_LINE}\r\nbody"), trusted_only=True) == "NEW"
     # it still reads the needs-decision rule: the trust filter only lets it in
     asked = upgrade(labels=("shipmill-upgrade", "needs-decision"))
     asked["comments"]["nodes"] = [comment(QUESTION, by=BOT, association="NONE")]
-    assert state(ts, asked, bot_login=BOT, trusted_only=True) == "NEEDS_DECISION"
+    assert state(asked, bot_login=BOT, trusted_only=True) == "NEEDS_DECISION"
 
 
 @pytest.mark.parametrize(
@@ -304,11 +305,11 @@ def test_s014_10_d30_the_workflows_upgrade_issue_with_label_and_marker_is_truste
     ],
     ids=["label-only", "marker-only", "look-alike-label", "marker-line-2", "legacy", "quoted", "bad-id"],
 )
-def test_d30_any_other_workflow_issue_stays_untrusted(ts: ModuleType, body: str, labels: tuple[str, ...]) -> None:
+def test_d30_any_other_workflow_issue_stays_untrusted(body: str, labels: tuple[str, ...]) -> None:
     item = upgrade(body=body, labels=labels)
-    assert not ts.workflow_upgrade(item)
-    assert state(ts, item, trusted_only=True) == "UNTRUSTED"
-    assert ts.gated(item, BOT, True) == ("UNTRUSTED", f"opened by @{WORKFLOW} (none)")
+    assert not triage_text.workflow_upgrade(item)
+    assert state(item, trusted_only=True) == "UNTRUSTED"
+    assert triage_text.gated(item, BOT, True) == ("UNTRUSTED", f"opened by @{WORKFLOW} (none)")
 
 
 @pytest.mark.parametrize(
@@ -322,11 +323,11 @@ def test_d30_any_other_workflow_issue_stays_untrusted(ts: ModuleType, body: str,
     ],
     ids=["user", "user-bot-suffix", "other-bot", "app-bot", "ghost"],
 )
-def test_d30_only_the_github_actions_bot_counts(ts: ModuleType, author: dict[str, str] | None) -> None:
+def test_d30_only_the_github_actions_bot_counts(author: dict[str, str] | None) -> None:
     item = upgrade()
     item["author"] = author
-    assert not ts.workflow_upgrade(item)
-    assert state(ts, item, trusted_only=True) == "UNTRUSTED"
+    assert not triage_text.workflow_upgrade(item)
+    assert state(item, trusted_only=True) == "UNTRUSTED"
 
 
 # -- watch_state.py's intake rows
@@ -467,28 +468,28 @@ def closed_by_hand(*comments: dict[str, Any], closed: str = "2026-10-06T09:00:00
     }
 
 
-def gate_on_closed(ts: ModuleType, ws: ModuleType, item: dict[str, Any]) -> Any:
+def gate_on_closed(ws: ModuleType, item: dict[str, Any]) -> Any:
     """The gate's decision on a repo whose only issue is ``item``: triage_state.py's line and
     exit code for it, as its main prints them, through watch_state.py's intake rows"""
-    verdict = ts.classify_closed(item, "release-blocker", bot_login=BOT)
+    verdict = closed_rules.classify_closed(item, "release-blocker", bot_login=BOT)
     lines = [] if verdict is None else [{"number": item["number"], "state": verdict[0], "title": "t", "note": ""}]
-    code = 1 if any(line["state"] in ts.ACTION for line in lines) else 0
+    code = 1 if any(line["state"] in triage_rows.ACTION for line in lines) else 0
     found = ws.intake("o/r", code, "\n".join(json.dumps(line) for line in lines), [], comments({}), BOT, True)
     text = "\n".join(json.dumps(r.json(), sort_keys=True) for r in found)
     return decide(parse_findings(text), [], None, NOW, DAY)
 
 
-def test_332_a_confirmed_close_starts_no_session(ts: ModuleType, ws: ModuleType) -> None:
-    suspect = gate_on_closed(ts, ws, closed_by_hand())
+def test_332_a_confirmed_close_starts_no_session(ws: ModuleType) -> None:
+    suspect = gate_on_closed(ws, closed_by_hand())
     assert suspect.action is Action.LAUNCH
     assert [(f.state, f.detail) for f in suspect.work] == [("ISSUES", "SUSPECT_CLOSE #81")]
     # the maintainer's or the App's marker after the close ends it: the repo reads QUIET
     for confirmed in (comment(CLOSE_CONFIRMED), comment(CLOSE_CONFIRMED, by=BOT, association="NONE")):
-        quiet = gate_on_closed(ts, ws, closed_by_hand(confirmed))
+        quiet = gate_on_closed(ws, closed_by_hand(confirmed))
         assert quiet.action is Action.QUIET and quiet.work == ()
     # `gh issue close --comment` posts the marker before the close: it never counts
     before = closed_by_hand(comment(CLOSE_CONFIRMED), closed="2026-10-06T10:00:05Z")
-    assert gate_on_closed(ts, ws, before).action is Action.LAUNCH
+    assert gate_on_closed(ws, before).action is Action.LAUNCH
 
 
 # -- #309: an answered question is DECIDED, work for the next tick
@@ -503,30 +504,30 @@ def answered_item() -> dict[str, Any]:
     return issue(comment(verdicts.verdict("implement"), by=BOT, association="CONTRIBUTOR"), asked, comment(ANSWER))
 
 
-def test_309_an_answer_linking_an_open_issue_reads_decided_not_blocked(ts: ModuleType) -> None:
+def test_309_an_answer_linking_an_open_issue_reads_decided_not_blocked() -> None:
     item = answered_item()
     open_ = {("spec", "spec", 83): "OPEN"}
-    assert ts.gated(item, BOT, False) == ("DECIDED", "answered by @amy")
-    assert ts.gated(item, BOT, True) == ("DECIDED", "answered by @amy")  # the bot's issue is trusted
+    assert triage_text.gated(item, BOT, False) == ("DECIDED", "answered by @amy")
+    assert triage_text.gated(item, BOT, True) == ("DECIDED", "answered by @amy")  # the bot's issue is trusted
     # the answer is no hold line: without the label, the issue reads its verdict, not BLOCKED
     item["labels"]["nodes"] = []
-    assert ts.classify_open(item, "Triage:", "postponed", open_, None, REPO, BOT)[0] == "NEEDS_PR"
+    assert triage_rules.classify_open(item, "Triage:", "postponed", open_, None, REPO, BOT)[0] == "NEEDS_PR"
 
 
-def test_309_an_unanswered_question_still_reads_needs_decision(ts: ModuleType) -> None:
+def test_309_an_unanswered_question_still_reads_needs_decision() -> None:
     item = answered_item()
     item["comments"]["nodes"].pop()
-    assert ts.gated(item, BOT, False) == ("NEEDS_DECISION", "waits on a reply")
+    assert triage_text.gated(item, BOT, False) == ("NEEDS_DECISION", "waits on a reply")
     # nor does a reply by an outsider, or the bot's own comment, decide it
     for later in (comment("3", by="eve", association="NONE"), comment("3", by=BOT, association="MEMBER")):
-        assert ts.gated(issue(*item["comments"]["nodes"], later), BOT, False)[0] == "NEEDS_DECISION"
+        assert some(triage_text.gated(issue(*item["comments"]["nodes"], later), BOT, False))[0] == "NEEDS_DECISION"
 
 
-def test_309_untrusted_is_still_read_before_decided(ts: ModuleType) -> None:
+def test_309_untrusted_is_still_read_before_decided() -> None:
     item = answered_item()
     item["author"], item["authorAssociation"] = author("eve"), "NONE"
-    assert ts.gated(item, BOT, True) == ("UNTRUSTED", "opened by @eve (none)")
-    assert ts.gated(item, BOT, False)[0] == "DECIDED"
+    assert triage_text.gated(item, BOT, True) == ("UNTRUSTED", "opened by @eve (none)")
+    assert some(triage_text.gated(item, BOT, False))[0] == "DECIDED"
 
 
 def test_309_a_decided_issue_is_issues_work_not_needs_decision(ws: ModuleType) -> None:

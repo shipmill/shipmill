@@ -10,6 +10,7 @@ import pytest
 
 from shipmill.state import triage as triage_state
 
+from . import triage_rules
 from .test_triage_human import classify, handoff, person, said
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -62,13 +63,15 @@ def test_s087_28_the_gate_hands_a_maintainer_item_to_no_session_that_works_it(ts
     nobody = person(people=(), labels=labels)
     roles = ts.parse_roles(["maintainer=maria"])
     reads = [
-        classify(ts, untriaged),
-        classify(ts, triaged),
-        classify(ts, with_pr),
-        classify(ts, with_merged),
-        classify(ts, handed),
-        classify(ts, nobody),
-        ts.classify_open(nobody, "Triage:", "postponed", {}, None, ("o", "r"), "shipmill-gate[bot]", {}, roles=roles),
+        classify(untriaged),
+        classify(triaged),
+        classify(with_pr),
+        classify(with_merged),
+        classify(handed),
+        classify(nobody),
+        triage_rules.classify_open(
+            nobody, "Triage:", "postponed", {}, None, ("o", "r"), "shipmill-gate[bot]", {}, roles=roles
+        ),
     ]
     states = [state for state, _ in reads]
     assert states == [

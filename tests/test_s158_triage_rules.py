@@ -1,5 +1,5 @@
 """#2924, spec 158: model.derive gives the triage read's states. `triage.TriageRules` is
-model.Rules over this version's triage state rule (`triage.read_state`, which the triage read's
+model.Rules over this version's triage state rule (`item_rules.read_state`, which the triage read's
 run calls too), and derives from the facts of the items a reader holds what the run reads from
 GitHub: each open issue's state, note and holder, the same, before and after a round trip
 through the item cache's row (S-158-6, S-158-22)"""
@@ -15,11 +15,12 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_cache, item_rules, model
+from shipmill import item_cache, item_facts, model
+from shipmill.domain.items import item_rules, item_text
 from shipmill.errors import ReleaseError
-from shipmill.state import triage
+from shipmill.forge import triage_facts
 
-from . import questions, threads, verdicts
+from . import questions, threads, triage_rules, verdicts
 from . import test_s158_item_cache as cached
 from . import test_s158_triage_checks as checks
 from . import test_s158_triage_context as context
@@ -34,7 +35,7 @@ from .test_triage_state import backward, first_page, tag
 RETRY = dt.timedelta(hours=4)
 UTC = dt.UTC
 ROLE_FLAGS = ("--role", "maintainer=amy", "--role", "design=dee,@o/designers")
-ROLES: triage.Roles = {"maintainer": (("amy",), ()), "design": (("dee",), ("@o/designers",))}
+ROLES: item_rules.Roles = {"maintainer": (("amy",), ()), "design": (("dee",), ("@o/designers",))}
 
 # each states_query alias of a query: its index, owner, name and number
 ALIAS = re.compile(r'r(\d+): repository\(owner: "([^"]+)", name: "([^"]+)"\) \{ issueOrPullRequest\(number: (\d+)\)')
@@ -68,7 +69,7 @@ def pull_node(state: str = "OPEN", closed: str | None = None) -> dict[str, Any]:
     return {"__typename": "PullRequest", "state": state, "closedAt": closed}
 
 
-def keyed(states: Mapping[triage.Ref, dict[str, Any] | None]) -> dict[str, dict[str, Any] | None]:
+def keyed(states: Mapping[item_text.Ref, dict[str, Any] | None]) -> dict[str, dict[str, Any] | None]:
     return {f"{o}/{n}#{k}".lower(): node for (o, n, k), node in states.items()}
 
 
@@ -98,7 +99,7 @@ STABLE_TAG = tag(checks.STABLE[1], checks.STABLE[0].strftime("%Y-%m-%dT%H:%M:%SZ
 
 def readable(nodes: Sequence[dict[str, Any]]) -> bool:
     """Whether the model takes every open issue's facts: derive reads no issue by its text"""
-    return all(triage.readable_facts(n, REPO) is not None for n in nodes)
+    return all(triage_facts.readable_facts(n, REPO) is not None for n in nodes)
 
 
 def iso(at: dt.datetime) -> str:
@@ -224,33 +225,33 @@ def held_facts(group: Group, now: dt.datetime, folder: Path | None) -> list[mode
     """The facts a reader holds of the group's items, each through the item cache's row in
     ``folder`` (as read with None): each open issue's own, each item the forge relates to one as
     its node gave it, and each other item its holds name as GitHub's states_query gives it"""
-    opened = {int(n["number"]): triage.issue_facts(n, REPO, bot_login=BOT) for n in group.nodes}
-    source = triage.ReadItems(group.nodes, dict(opened), REPO, now)
+    opened = {int(n["number"]): item_facts.issue_facts(n, REPO, bot_login=BOT) for n in group.nodes}
+    source = triage_facts.ReadItems(group.nodes, dict(opened), REPO, now)
     known: dict[model.ItemRef, model.ItemFacts] = {f.ref: f for f in opened.values()}
     related = [r for f in opened.values() for r in (*f.blocked_by, *f.children, *([f.parent] if f.parent else []))]
-    for ref, answer in source.read(related, max_age=triage.HOLD_AGE).items():
+    for ref, answer in source.read(related, max_age=item_rules.HOLD_AGE).items():
         if isinstance(answer, model.Known) and ref not in known:
             known[ref] = answer.facts
     for key, node in group.states.items():
         repo, _, number = key.partition("#")
         ref = model.ItemRef(repo, int(number))
-        facts = None if node is None else triage.state_facts(ref, node)
+        facts = None if node is None else triage_facts.state_facts(ref, node)
         if facts is not None and ref not in known:
             known[ref] = facts
     return [f if folder is None else round_trip(folder, f) for f in known.values()]
 
 
-def rules(group: Group) -> triage.TriageRules:
+def rules(group: Group) -> item_rules.TriageRules:
     """The rules the group's flags give, its repo reads from what the read holds"""
     flags = list(group.flags)
-    stable = triage.latest_stable(list(group.tags)) if group.tags else None
-    setup = triage.Setup(
+    stable = triage_rules.latest_stable(list(group.tags)) if group.tags else None
+    setup = item_rules.Setup(
         bot_login=BOT,
         trusted_only="--trusted-only" in flags,
         roles=ROLES if "--role" in flags else None,
         parked_days=int(flags[flags.index("--parked-days") + 1]) if "--parked-days" in flags else 0,
     )
-    return triage.TriageRules(setup, triage.Releases(stable, None, group.decided), RETRY)
+    return item_rules.TriageRules(setup, triage_rules.Answers(stable, None, group.decided), RETRY)
 
 
 # The notes that quote an issue's text, which its facts never hold: a MALFORMED_DEPENDS line. derive
@@ -273,7 +274,7 @@ def test_s158_6_derive_gives_the_triage_reads_states(tmp_path: Path, name: str) 
         found = triaged[model.ItemRef("o/r", number)]
         assert (found.state, found.held_by.value) == (row["state"], row["holder"]), (number, row, found)
         assert same_note(row["state"], row["note"], found.note), (number, row["note"], found.note)
-        assert (found.row, found.tier) == (triage.STATE_ROWS[row["state"]].row, row["tier"])
+        assert (found.row, found.tier) == (item_rules.STATE_ROWS[row["state"]].row, row["tier"])
 
 
 @pytest.mark.parametrize(
@@ -310,11 +311,14 @@ def test_s158_6_the_rule_reads_no_github_and_no_node() -> None:
     no state for"""
     now = dt.datetime(2026, 12, 15, 12, tzinfo=UTC)
     node = holds.held(body="Depends on #5", depends=("#5",))
-    facts = triage.issue_facts(node, REPO, bot_login=BOT)
+    facts = item_facts.issue_facts(node, REPO, bot_login=BOT)
     _, triaged = model.derive(
-        [facts], model.GateRecord(), now, triage.TriageRules(triage.Setup(bot_login=BOT), triage.Releases(), RETRY)
+        [facts],
+        model.GateRecord(),
+        now,
+        item_rules.TriageRules(item_rules.Setup(bot_login=BOT), triage_rules.Answers(), RETRY),
     )
-    blocked = triage.STATE_ROWS["BLOCKED"]
+    blocked = item_rules.STATE_ROWS["BLOCKED"]
     held_by = model.Holder(blocked.holder)
     assert triaged[facts.ref] == model.Triaged("BLOCKED", "o/r#5:unknown", held_by, blocked.row, blocked.tier)
 
@@ -342,8 +346,8 @@ DIRECTED = [
 @pytest.mark.parametrize("who", ["amy", "eve"])
 def test_spec_111s_direction_reads_the_facts_as_the_text(tmp_path: Path, body: str, who: str) -> None:
     node = issue(said(body, who, "OWNER" if who == "amy" else "NONE"))
-    facts = round_trip(tmp_path / "shipmill", triage.issue_facts(node, REPO))
-    ids = triage.DirectionIds(lambda: DIRECTION)
+    facts = round_trip(tmp_path / "shipmill", item_facts.issue_facts(node, REPO))
+    ids = triage_rules.direction_ids(lambda: DIRECTION)
     for state in (("NEEDS_PR", ""), ("TRIAGED", "x"), ("BLOCKED", "y")):
         text = item_rules.direction_revisit(node, state, "Triage:", BOT, ids)
         assert item_rules.direction_rule_facts(facts, state, BOT, ids) == text
@@ -356,7 +360,7 @@ def test_spec_092s_parking_reads_the_facts_as_the_text(tmp_path: Path, name: str
         "opportunity": issue(said(opportunity(30)), number=43),
         "fresh": {**PARKED, "updatedAt": "2026-12-15T08:00:00Z"},
     }[name]
-    facts = round_trip(tmp_path / "shipmill", triage.issue_facts(node, REPO))
+    facts = round_trip(tmp_path / "shipmill", item_facts.issue_facts(node, REPO))
     now = dt.datetime(2026, 12, 15, 12, tzinfo=UTC)
     for found in (("TRIAGED", ""), ("NEEDS_PR", "")):
         assert item_rules.parked_rule(facts, found, 7, now, BOT) == item_rules.parked_due(
@@ -378,7 +382,7 @@ def s149_3() -> list[model.ItemFacts]:
 
 def test_s158_22_the_round_trip_gives_equal_facts_and_the_same_readings(tmp_path: Path) -> None:
     now = dt.datetime.now(UTC)
-    reads = {"S-149-3": (s149_3(), triage.TriageRules(triage.Setup(), triage.Releases(), RETRY))}
+    reads = {"S-149-3": (s149_3(), item_rules.TriageRules(item_rules.Setup(), triage_rules.Answers(), RETRY))}
     reads |= {name: (held_facts(g, now, None), rules(g)) for name, g in GROUPS.items()}
     for i, (name, (read, rule)) in enumerate(reads.items()):
         tripped = [round_trip(tmp_path / str(i), f) for f in read]
@@ -440,32 +444,22 @@ def no_execute(cmd: list[str]) -> subprocess.CompletedProcess[str]:
     raise AssertionError(f"no command runs: {cmd}")
 
 
-def test_rules_of_sets_the_rules_as_the_triage_reads_flags(tmp_path: Path) -> None:
-    flags = ["--bot-login", BOT, "--trusted-only", *ROLE_FLAGS, "--parked-days", "3", "--home", "o/home"]
-    found = triage.rules_of(flags, tmp_path, RETRY, Recorded([]), no_execute)
-    assert found.setup == triage.Setup(bot_login=BOT, trusted_only=True, home="o/home", roles=ROLES, parked_days=3)
-    assert found.retry == RETRY
-    for wrong in (["--wip", "2"], ["--parked-days", "x"], ["--home", "nohome"], ["--role", "maintainer"]):
-        with pytest.raises(ReleaseError, match="triage rules"):
-            triage.rules_of(wrong, tmp_path, RETRY, Recorded([]), no_execute)
-
-
 def test_live_reads_read_the_tags_and_decided_pulls_only_when_an_issue_needs_them(tmp_path: Path) -> None:
     now = dt.datetime.now(UTC)
-    plain = triage.issue_facts(issue(said(verdicts.verdict("implement"))), REPO)
+    plain = item_facts.issue_facts(issue(said(verdicts.verdict("implement"))), REPO)
     run = Recorded([STABLE_TAG], veto_window(now))
-    rules_set = triage.rules_of(["--bot-login", BOT], tmp_path, RETRY, run, no_execute)
+    rules_set = triage_rules.rules(tmp_path, RETRY, run, no_execute, item_rules.Setup(bot_login=BOT))
     _, triaged = model.derive([plain], model.GateRecord(), now, rules_set)
     assert (triaged[plain.ref].state, run.asked) == ("NEEDS_PR", [])
-    postponed = triage.issue_facts(checks.NODES["postponed by the owner"], REPO)
-    build = triage.issue_facts(context.BUILDS[0], REPO)
+    postponed = item_facts.issue_facts(checks.NODES["postponed by the owner"], REPO)
+    build = item_facts.issue_facts(context.BUILDS[0], REPO)
     _, triaged = model.derive([postponed, build], model.GateRecord(), now, rules_set)
     assert triaged[postponed.ref].state == "REVISIT"  # postponed before the stable tag
     assert triaged[build.ref] == model.Triaged(
         "BLOCKED",
         f"veto window of #90 until {iso(now + dt.timedelta(days=2))}",
-        model.Holder(triage.STATE_ROWS["BLOCKED"].holder),
-        triage.STATE_ROWS["BLOCKED"].row,
-        triage.STATE_ROWS["BLOCKED"].tier,
+        model.Holder(item_rules.STATE_ROWS["BLOCKED"].holder),
+        item_rules.STATE_ROWS["BLOCKED"].row,
+        item_rules.STATE_ROWS["BLOCKED"].tier,
     )
     assert sorted(run.asked) == ["decided", "tags"]  # each once, though derive read two issues

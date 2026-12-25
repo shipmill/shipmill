@@ -13,7 +13,6 @@ from shipmill.domain.items.project_rows import ProjectRow
 from shipmill.domain.marks import plan_marks
 
 GOAL_PROPOSAL_LABEL = label_registry.GOAL_PROPOSAL
-GOAL_REVIEW_LABEL = label_registry.GOAL_REVIEW
 # the goal rows' holders (spec 106's table)
 GOAL_ACTION = frozenset({"GOAL_OVERDUE"})
 

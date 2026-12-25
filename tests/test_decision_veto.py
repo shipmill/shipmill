@@ -8,7 +8,7 @@ import pytest
 
 from shipmill import question_family
 from shipmill.agent_marker import marked
-from shipmill.decision_label import _triage
+from shipmill.domain.items import item_rules
 from shipmill.domain.marks import thread_marks
 from shipmill.item_rules import comment_tuples
 
@@ -24,7 +24,7 @@ LATER = "2026-12-20T10:05:00Z"
 
 def vetoed(world: World) -> str | None:
     """Who vetoed the item's decision, as triage and the merge gate read it"""
-    found = _triage().vetoed(comment_tuples(world.node(), BOT), BOT, frozenset({"amy"}))
+    found = item_rules.vetoed(comment_tuples(world.node(), BOT), BOT, frozenset({"amy"}))
     assert found is None or isinstance(found, str)
     return found
 

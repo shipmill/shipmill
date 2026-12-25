@@ -14,7 +14,9 @@ from typing import Any
 import pytest
 
 from shipmill import decision_label, item_cache, label_waits, model
+from shipmill.domain.items import item_text
 from shipmill.errors import ReleaseError
+from shipmill.forge import item_facts
 from shipmill.state import triage
 
 from . import test_s160_issue_depends as waits
@@ -87,21 +89,21 @@ def capped(node: dict[str, Any], more: bool) -> dict[str, Any]:
 def test_2960_the_guard_fails_a_reader_handed_a_thread_no_read_completed() -> None:
     node = capped(issue(said("Looks right")), True)
     reads: list[Callable[[], object]] = [
-        lambda: triage.issue_facts(node, REPO, bot_login=BOT),
+        lambda: item_facts.issue_facts(node, REPO, bot_login=BOT),
         lambda: triage.pull_depends(node, REPO, BOT),
         lambda: triage.own_waits(node, REPO, BOT),
-        lambda: triage.body_depends(node, REPO, BOT),
+        lambda: item_text.body_depends(node, REPO, BOT),
     ]
     for read in reads:
         with pytest.raises(ReleaseError, match="o/r#7: its read holds only its newest comments"):
             read()
     whole = capped(issue(said("Looks right")), False)
-    assert triage.issue_facts(whole, REPO, bot_login=BOT).ref == model.ItemRef("o/r", 7)
+    assert item_facts.issue_facts(whole, REPO, bot_login=BOT).ref == model.ItemRef("o/r", 7)
 
 
 def test_2960_the_reads_of_an_items_thread_ask_whether_it_holds_more() -> None:
     assert "pageInfo { hasPreviousPage startCursor }" in triage.PULL_DEPENDS
-    assert "pageInfo { hasPreviousPage startCursor }" in triage.PULL_FACTS
+    assert "pageInfo { hasPreviousPage startCursor }" in item_facts.PULL_FACTS
 
 
 class Forge:
@@ -194,7 +196,7 @@ def noise(count: int) -> list[dict[str, Any]]:
 def windowed(item: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
     """item as a bulk read gives it when THREAD_WINDOW+1 newer comments bury its own, and the
     older page complete_thread reads back"""
-    newest = {"pageInfo": {"hasPreviousPage": True, "startCursor": "c2"}, "nodes": noise(triage.THREAD_WINDOW + 1)}
+    newest = {"pageInfo": {"hasPreviousPage": True, "startCursor": "c2"}, "nodes": noise(item_facts.THREAD_WINDOW + 1)}
     older = {"pageInfo": {"hasPreviousPage": False, "startCursor": "c1"}, "nodes": item["comments"]["nodes"]}
     return {**item, "comments": newest}, older
 

@@ -17,7 +17,7 @@ from shipmill import item_list, walk
 from shipmill.domain.items import pool_findings
 from shipmill.domain.items.pool_findings import Serves
 from shipmill.errors import ReleaseError
-from shipmill.forge import pool_reads
+from shipmill.forge import item_facts, pool_reads
 from shipmill.item_list import Blocker, Listed, Source
 from shipmill.model import ItemRef, Kind, Labels
 from shipmill.state import triage
@@ -34,7 +34,7 @@ from .write_world import BOT, REPO
 def windowed(nodes: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[str, Any]]:
     """A thread whose own comments THREAD_WINDOW+1 newer ones bury, as a bulk read gives it (its
     newest window, with where older ones start), and the older page complete_thread reads back"""
-    newest = {"pageInfo": {"hasPreviousPage": True, "startCursor": "c2"}, "nodes": noise(triage.THREAD_WINDOW + 1)}
+    newest = {"pageInfo": {"hasPreviousPage": True, "startCursor": "c2"}, "nodes": noise(item_facts.THREAD_WINDOW + 1)}
     older = {"pageInfo": {"hasPreviousPage": False, "startCursor": "c1"}, "nodes": nodes}
     return newest, older
 
@@ -92,7 +92,7 @@ def test_3041_pool_reads_a_long_thread_back() -> None:
     assert triage.WINDOW_INFO in pool_reads.ISSUE_FIELDS
     found, cut = pool_reads.read_full(pools.REPO, graphql)
     assert not cut and [i.ref.number for i in found] == [4]
-    assert len(found[0].comments) == triage.THREAD_WINDOW + 2
+    assert len(found[0].comments) == item_facts.THREAD_WINDOW + 2
     assert pool_findings.verdict_serves(found[0], pools.BOT) == Serves(("G-1",))
     assert len(queries) == 3  # the issues, the pull requests, #4's older page
 

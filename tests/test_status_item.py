@@ -10,7 +10,7 @@ from types import ModuleType
 
 import pytest
 
-from shipmill.domain.items import triage_rows
+from shipmill.domain.items import triage_rows, triage_text
 from shipmill.errors import ReleaseError
 from shipmill.state import triage as triage_names
 from shipmill.status import TRIAGE_VERDICTS, Issue, parse_issues, report
@@ -140,15 +140,13 @@ def said(body: str) -> dict[str, object]:
 def test_s088_7_a_triaged_line_carries_its_verdict_only_when_the_skills_write_it(
     bodies: list[str], verdict: str | None
 ) -> None:
-    ts = triage_state()
-    assert ts.triage_verdict({"comments": {"nodes": [said(b) for b in bodies]}}, "Triage:") == verdict
-    assert set(ts.TRIAGE_VERDICTS) == TRIAGE_VERDICTS
+    assert triage_text.triage_verdict({"comments": {"nodes": [said(b) for b in bodies]}}, "Triage:") == verdict
+    assert set(triage_text.TRIAGE_VERDICTS) == TRIAGE_VERDICTS
 
 
 def test_s088_7_triage_state_prints_the_verdict_on_a_triaged_line_only() -> None:
-    ts = triage_state()
     issue = {"comments": {"nodes": [said(verdicts.verdict("opportunity", ". x"))]}}
-    assert ts.triage_verdict(issue, "Triage:") == "opportunity"
+    assert triage_text.triage_verdict(issue, "Triage:") == "opportunity"
     source = Path(str(triage_rows.__file__)).read_text(encoding="utf-8")  # the read's lines (S-169-18)
     assert 'if state == "TRIAGED":  # spec 088' in source
 

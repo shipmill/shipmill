@@ -13,14 +13,15 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_cache, item_marks, item_rules, model, thread_marks
+from shipmill import item_cache, item_facts, item_marks, item_rules, model, thread_marks
 from shipmill import verdicts as verdict_marks
 from shipmill.agent_marker import marked
 from shipmill.errors import ReleaseError
+from shipmill.forge import triage_facts
 from shipmill.state import triage
 from shipmill.thread_marks import CheckKind, CheckMark
 
-from . import threads, verdicts
+from . import threads, triage_rules, verdicts
 from .test_s158_triage_facts import BOT, OPENED, REPO, T0, round_trip, said
 from .test_s158_triage_holds import CLOSED_EARLY, CLOSED_LATE, held, related
 from .test_s158_triage_holds import NODES as HOLD_NODES
@@ -63,7 +64,7 @@ def facts_of(node: dict[str, Any], bot: str | None) -> model.ItemFacts:
     """node's facts as the read without --bot-login extracts them, the rule applying trust, its
     body's check among them: a body's reading counts by who may write it, which the rule reads for
     bot (D-62, spec 160, S-160-18)"""
-    return triage.issue_facts(node, REPO)
+    return item_facts.issue_facts(node, REPO)
 
 
 def postponed(*comments: dict[str, Any], labels: tuple[str, ...] = ("postponed",)) -> dict[str, Any]:
@@ -127,13 +128,13 @@ def classify(
     node: dict[str, Any],
     bot: str | None,
     stable: tuple[dt.datetime, str] | None,
-    checks_by: triage.Checks | None = None,
-    held_by: triage.Holds | None = None,
+    checks_by: item_rules.Checks | None = None,
+    held_by: item_rules.Holds | None = None,
 ) -> tuple[str, str]:
-    native = triage.native_holds(node)
+    native = item_rules.native_holds(node)
     states = {r: s for r, (_, s, _) in native.items()}
     closes = {r: c for r, (_, _, c) in native.items() if c is not None}
-    return triage.classify_open(
+    return triage_rules.classify_open(
         node,
         "Triage:",
         "postponed",
@@ -149,7 +150,7 @@ def classify(
 
 
 def relations(facts: model.ItemFacts, node: dict[str, Any]) -> dict[model.ItemRef, tuple[str, str | None]]:
-    return triage.relation_reads(facts, triage.RelationNodes(node, T0), triage.HOLD_AGE)
+    return item_rules.relation_reads(facts, triage_facts.RelationNodes(node, T0), item_rules.HOLD_AGE)
 
 
 @pytest.mark.parametrize("name", sorted(NODES))
@@ -160,8 +161,8 @@ def test_the_checks_read_from_the_facts_as_from_the_text(tmp_path: Path, name: s
         kept = round_trip(tmp_path / "shipmill" / str(bot), facts)
         assert kept == facts
         text = item_rules.checks_text(node, bot)
-        assert triage.checks_facts(facts, bot) == text, bot
-        assert triage.checks_facts(kept, bot) == text, bot
+        assert item_rules.checks_facts(facts, bot) == text, bot
+        assert item_rules.checks_facts(kept, bot) == text, bot
 
 
 @pytest.mark.parametrize("name", sorted(NODES))
@@ -169,11 +170,11 @@ def test_the_triage_rule_reads_the_facts_checks_as_the_texts(tmp_path: Path, nam
     node = NODES[name]
     for bot in (None, BOT):
         kept = round_trip(tmp_path / "shipmill" / str(bot), facts_of(node, bot))
-        holds = triage.holds_facts(kept, bot, relations(kept, node))
+        holds = item_rules.holds_facts(kept, bot, relations(kept, node))
         for stable in STABLES:
             text = classify(node, bot, stable)
-            assert classify(node, bot, stable, triage.checks_facts(kept, bot)) == text, (bot, stable)
-            assert classify(node, bot, stable, triage.checks_facts(kept, bot), holds) == text, (bot, stable)
+            assert classify(node, bot, stable, item_rules.checks_facts(kept, bot)) == text, (bot, stable)
+            assert classify(node, bot, stable, item_rules.checks_facts(kept, bot), holds) == text, (bot, stable)
 
 
 def test_the_fixtures_reach_every_state_the_checks_decide() -> None:
@@ -195,7 +196,7 @@ def test_the_facts_readings_name_what_the_text_named() -> None:
     def read(name: str, stable: tuple[dt.datetime, str] | None = None) -> tuple[str, str]:
         node = NODES[name]
         facts = facts_of(node, BOT)
-        return classify(node, BOT, stable, triage.checks_facts(facts, BOT))
+        return classify(node, BOT, stable, item_rules.checks_facts(facts, BOT))
 
     children = "children 2/2 closed o/r#4:closed(child) o/r#5:closed(child)"
     assert read("a check waiting on a person it names") == (
@@ -219,19 +220,21 @@ def test_the_facts_carry_the_checks_as_markers() -> None:
     facts = facts_of(NODES["a check waiting on a person it names"], BOT)
     assert item_marks.check_of(facts, BOT)
     assert thread_marks.check_of(facts.comments[1].opening) == CheckMark(CheckKind.WAITING, who="bob")
-    late = thread_marks.check_of(triage.issue_facts(NODES["a check after a later time"], REPO).comments[1].opening)
+    late = thread_marks.check_of(item_facts.issue_facts(NODES["a check after a later time"], REPO).comments[1].opening)
     assert late == CheckMark(CheckKind.AFTER, dt.datetime(2026, 12, 16, tzinfo=dt.UTC))
-    unread = triage.issue_facts(NODES["a check after no such time"], REPO).comments[1]
+    unread = item_facts.issue_facts(NODES["a check after no such time"], REPO).comments[1]
     assert unread.opening is None and len(unread.malformed) == 1
-    verdict = verdict_marks.of(triage.issue_facts(NODES["postponed with a Revisit on line"], REPO).comments[0].opening)
+    verdict = verdict_marks.of(
+        item_facts.issue_facts(NODES["postponed with a Revisit on line"], REPO).comments[0].opening
+    )
     assert verdict is not None and verdict.revisit == ("src/shipmill/parser.py", "docs/**")
     bad = verdict_marks.of(
-        triage.issue_facts(NODES["postponed with an unreadable Revisit on line"], REPO).comments[0].opening
+        item_facts.issue_facts(NODES["postponed with an unreadable Revisit on line"], REPO).comments[0].opening
     )
     assert bad is not None and bad.revisit == ()
-    plan = verdict_marks.of(triage.issue_facts(NODES["a goal's plan"], REPO).comments[0].opening)
+    plan = verdict_marks.of(item_facts.issue_facts(NODES["a goal's plan"], REPO).comments[0].opening)
     assert plan is not None and plan.plan and plan.word == "plan"
-    assert not item_marks.check_of(triage.issue_facts(NODES["a parent without a ## Check"], REPO), BOT)
+    assert not item_marks.check_of(item_facts.issue_facts(NODES["a parent without a ## Check"], REPO), BOT)
 
 
 def test_the_facts_hold_no_text_of_a_check_or_a_verdict() -> None:
@@ -240,32 +243,49 @@ def test_the_facts_hold_no_text_of_a_check_or_a_verdict() -> None:
         said(FAILED, minute=41),
         said(REVISIT_BAD, minute=42),
     )
-    row = item_cache.encode(triage.issue_facts(node, REPO), T0).row
+    row = item_cache.encode(item_facts.issue_facts(node, REPO), T0).row
     stored = json.dumps(row)
     for text in ("sample", "parser", "Over to", "still breaks", "once it lands", "Check", "check-"):
         assert text not in stored, text
 
 
+# each fixture that names a related item, by the state and close time the read gives it; the others name none
+HOLD_READS = {
+    "another repo's relation": {model.ItemRef("X/Lib", 3): ("OPEN", None)},
+    "blocked by an issue closed after it": {model.ItemRef("o/r", 4): ("CLOSED", CLOSED_LATE)},
+    "blocked by an issue closed as not planned": {model.ItemRef("o/r", 4): ("NOT_PLANNED", CLOSED_LATE)},
+    "blocked by an issue closed before the verdict": {model.ItemRef("o/r", 4): ("CLOSED", CLOSED_EARLY)},
+    "blocked by an open issue": {model.ItemRef("o/r", 5): ("OPEN", None)},
+    "a sub-issue also blocking": {model.ItemRef("o/r", 5): ("OPEN", None)},
+    "a sub-issue open, one closed": {
+        model.ItemRef("o/r", 4): ("CLOSED", CLOSED_EARLY),
+        model.ItemRef("o/r", 5): ("OPEN", None),
+    },
+    "named three ways": {model.ItemRef("O/R", 5): ("OPEN", None)},
+    "the agent's hold, linked by the forge": {model.ItemRef("o/r", 9): ("OPEN", None)},
+}
+
+
 @pytest.mark.parametrize("name", sorted(HOLD_NODES))
-def test_a_holds_state_reads_from_its_own_facts_as_from_the_relation_node(tmp_path: Path, name: str) -> None:
+def test_a_holds_state_reads_from_its_own_facts(tmp_path: Path, name: str) -> None:
     node = HOLD_NODES[name]
-    facts = triage.issue_facts(node, REPO)
+    facts = item_facts.issue_facts(node, REPO)
     kept = round_trip(tmp_path / "shipmill", facts)
-    assert relations(facts, node) == relations(kept, node) == triage.relation_states(node)
+    assert relations(facts, node) == relations(kept, node) == HOLD_READS.get(name, {})
 
 
 def test_a_holds_state_reads_how_it_closed() -> None:
     def closed(kind: model.Kind, how: model.Closed | None) -> model.ItemFacts:
         return model.ItemFacts(model.ItemRef("o/r", 4), kind, open=False, closed_at=CLOSED_LATE, closed_as=how)
 
-    assert triage.hold_state(model.ItemFacts(model.ItemRef("o/r", 4), model.Kind.PULL)) == ("OPEN", None)
-    assert triage.hold_state(closed(model.Kind.PULL, model.Closed.MERGED)) == ("MERGED", CLOSED_LATE)
-    assert triage.hold_state(closed(model.Kind.PULL, model.Closed.UNMERGED)) == ("CLOSED_UNMERGED", CLOSED_LATE)
-    assert triage.hold_state(closed(model.Kind.ISSUE, model.Closed.NOT_PLANNED)) == ("NOT_PLANNED", CLOSED_LATE)
-    assert triage.hold_state(closed(model.Kind.ISSUE, model.Closed.DUPLICATE)) == ("CLOSED", CLOSED_LATE)
-    assert triage.hold_state(closed(model.Kind.ISSUE, None)) == ("CLOSED", CLOSED_LATE)
+    assert item_rules.hold_state(model.ItemFacts(model.ItemRef("o/r", 4), model.Kind.PULL)) == ("OPEN", None)
+    assert item_rules.hold_state(closed(model.Kind.PULL, model.Closed.MERGED)) == ("MERGED", CLOSED_LATE)
+    assert item_rules.hold_state(closed(model.Kind.PULL, model.Closed.UNMERGED)) == ("CLOSED_UNMERGED", CLOSED_LATE)
+    assert item_rules.hold_state(closed(model.Kind.ISSUE, model.Closed.NOT_PLANNED)) == ("NOT_PLANNED", CLOSED_LATE)
+    assert item_rules.hold_state(closed(model.Kind.ISSUE, model.Closed.DUPLICATE)) == ("CLOSED", CLOSED_LATE)
+    assert item_rules.hold_state(closed(model.Kind.ISSUE, None)) == ("CLOSED", CLOSED_LATE)
     with pytest.raises(ReleaseError, match="whether it merged"):
-        triage.hold_state(closed(model.Kind.PULL, None))
+        item_rules.hold_state(closed(model.Kind.PULL, None))
 
 
 def test_a_pull_requests_facts_say_whether_it_merged(tmp_path: Path) -> None:
@@ -292,18 +312,17 @@ def test_a_pull_requests_facts_say_whether_it_merged(tmp_path: Path) -> None:
     merged = triage.pull_facts({**pull, "state": "MERGED"}, REPO)
     assert (refused.closed_as, merged.closed_as) == (model.Closed.UNMERGED, model.Closed.MERGED)
     assert round_trip(tmp_path / "shipmill", merged) == merged
-    assert triage.hold_state(merged) == ("MERGED", CLOSED_LATE)
+    assert item_rules.hold_state(merged) == ("MERGED", CLOSED_LATE)
 
 
 def test_a_hold_the_source_cant_read_reads_unknown() -> None:
     node = held(blocked=({k: v for k, v in related(5).items() if k != "state"},))  # read without its state
-    facts = triage.issue_facts(node, REPO)
-    assert relations(facts, node) == {model.ItemRef("o/r", 5): triage.UNREAD_STATE}
-    assert triage.relation_states(node) == {model.ItemRef("o/r", 5): triage.UNREAD_STATE}
-    source = triage.RelationNodes(node, T0)
+    facts = item_facts.issue_facts(node, REPO)
+    assert relations(facts, node) == {model.ItemRef("o/r", 5): item_rules.UNREAD_STATE}
+    source = triage_facts.RelationNodes(node, T0)
     source.forget([model.ItemRef("o/r", 5)])
     assert isinstance(
-        source.read([model.ItemRef("o/r", 5)], max_age=triage.HOLD_AGE)[model.ItemRef("o/r", 5)], model.Unread
+        source.read([model.ItemRef("o/r", 5)], max_age=item_rules.HOLD_AGE)[model.ItemRef("o/r", 5)], model.Unread
     )
     assert source.listed_at("o/r") is None
 

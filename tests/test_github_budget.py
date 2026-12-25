@@ -35,7 +35,7 @@ from shipmill.github_budget import (
     Priority,
     Ran,
     Record,
-    call,
+    call_ran,
     ledger_dir,
     priority_of,
     reading_of,
@@ -145,7 +145,9 @@ def through(
 ) -> int:
     if found.load(bucket) is None:  # S-155-11: as a first answer's headers would seed it
         found.refresh(bucket, gh.probe, fake.at, gh.graphql)
-    return call(found, bucket, read, argv, {"PATH": "/usr/bin"}, gh.run, gh.probe, fake.clock(), graphql=gh.graphql)
+    return call_ran(
+        found, bucket, read, argv, {"PATH": "/usr/bin"}, gh.run, gh.probe, fake.clock(), graphql=gh.graphql
+    ).code
 
 
 # -- S-114-1: a bucket per budget
@@ -238,7 +240,9 @@ def test_s114_3_a_write_goes_first_and_a_read_keeps_its_priority_as_the_env_lowe
 
 def test_s114_3_a_call_inside_another_runs_gh_as_given(tmp_path: Path) -> None:
     gh = FakeGh([rate_text(0, 0, NOW + dt.timedelta(hours=1))])
-    code = call(ledger(tmp_path), APP, Priority.TICK, READ, {BUDGET_ENV: "host"}, gh.run, gh.probe, FakeClock().clock())
+    code = call_ran(
+        ledger(tmp_path), APP, Priority.TICK, READ, {BUDGET_ENV: "host"}, gh.run, gh.probe, FakeClock().clock()
+    ).code
     assert code == 0 and gh.probes == 0 and gh.calls == [READ] and gh.envs == [{BUDGET_ENV: "host"}]
 
 
@@ -472,7 +476,7 @@ def test_s114_6_a_primary_limits_refusal_records_the_buckets_reset(tmp_path: Pat
     # proves: S-155-6: a tick read refused on a reset 50 min away is not waited out
     assert through(found, gh, READ, FakeClock()) == REFUSED_EXIT and len(gh.calls) == 1
     record = found.load(APP)
-    assert record is not None and record.spent_until(NOW) == reset
+    assert record is not None and [b.reset for b in record.budgets.values() if b.remaining <= 0] == [reset]
 
 
 # -- S-114-7: writes one at a time
@@ -490,7 +494,7 @@ def test_s114_7_two_writes_on_one_bucket_run_one_after_the_other(tmp_path: Path)
         return Ran(0, "")
 
     def write() -> None:
-        call(found, APP, Priority.SESSION, WRITE, {}, run, lambda: None)
+        call_ran(found, APP, Priority.SESSION, WRITE, {}, run, lambda: None)
 
     threads = [threading.Thread(target=write) for _ in range(2)]
     for thread in threads:

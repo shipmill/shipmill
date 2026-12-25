@@ -57,7 +57,6 @@ from shipmill.forge.budget import Ran as Ran
 from shipmill.forge.budget import Record as Record
 from shipmill.forge.budget import Waits as Waits
 from shipmill.forge.budget import admit as admit
-from shipmill.forge.budget import call as call
 from shipmill.forge.budget import call_ran as call_ran
 from shipmill.forge.budget import failure_of as failure_of
 from shipmill.forge.budget import gh_probe as gh_probe

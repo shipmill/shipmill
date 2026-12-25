@@ -238,7 +238,7 @@ def test_754_an_empty_range_makes_no_call() -> None:
 
 def test_754_each_query_stays_well_under_github_s_node_limit() -> None:
     per_commit = reads.PRS_READ + reads.PRS_READ * reads.CLOSERS_READ
-    assert reads.COMMITS_PER_QUERY * per_commit <= reads.NODE_LIMIT // 5
+    assert reads.COMMITS_PER_QUERY * per_commit <= 500_000 // 5  # GitHub's node limit
     assert f"associatedPullRequests(first: {reads.PRS_READ})" in reads.PULL_FIELDS
     assert f"closingIssuesReferences(first: {reads.CLOSERS_READ})" in reads.PULL_FIELDS
     assert "comments" not in reads.ISSUE_FIELDS  # D-69: no notice is looked for, so no comment is read

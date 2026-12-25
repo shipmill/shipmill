@@ -234,12 +234,6 @@ def decided_note(issue: dict[str, Any], bot_login: str | None) -> dict[str, Any]
     return notes[-1] if notes else None
 
 
-def decided_text(decided: dict[str, Any]) -> str:
-    """S-144-4: what the text output appends to a row's note for its `decided`"""
-    until = decided.get("until")
-    return f"decided: {decided['choice']}" + (f"; until {until}" if until else "")
-
-
 def refused_author(node: Mapping[str, Any]) -> bool:
     """#3092: whether the model refuses a node's author (author_of): a login model.LOGIN doesn't
     take, or an association GitHub doesn't give"""

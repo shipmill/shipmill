@@ -60,20 +60,18 @@ def ist() -> ModuleType:
     return intake_module
 
 
-def every_output(ist: ModuleType) -> str:
+def every_output() -> str:
     """The fixture as intake_state.py prints it"""
-    goals = [goal(ist, f"G-{k}", s, note, holder, "2027-01-01") for k, (s, note, holder) in enumerate(GOAL_ROWS, 1)]
-    goals.append(goal(ist, None, "GOAL_PROPOSED", "waits on your answer", "maintainer"))
-    heads = [head(ist, n, state, note, check=check) for n, state, note, check in HEADS]
-    plan = planned(ist, 60, "PLAN_OPEN", "waits on your answer; answer by 2026-12-01", "2026-12-01")
+    goals = [goal(f"G-{k}", s, note, holder, "2027-01-01") for k, (s, note, holder) in enumerate(GOAL_ROWS, 1)]
+    goals.append(goal(None, "GOAL_PROPOSED", "waits on your answer", "maintainer"))
+    heads = [head(n, state, note, check=check) for n, state, note, check in HEADS]
+    plan = planned(60, "PLAN_OPEN", "waits on your answer; answer by 2026-12-01", "2026-12-01")
     return (
-        intake_lines(*goals, *heads, plan)
-        .replace('{"autonomy": "propose"}', first(ist, active=1, limit=3))
-        .rstrip("\n")
+        intake_lines(*goals, *heads, plan).replace('{"autonomy": "propose"}', first(active=1, limit=3)).rstrip("\n")
         + "\n"
     )
 
 
-def test_s152_8_every_output_is_as_before(ist: ModuleType) -> None:
+def test_s152_8_every_output_is_as_before() -> None:
     assert len(GOAL_ROWS) == 11
-    assert every_output(ist) == OUTPUTS.read_text(encoding="utf-8")
+    assert every_output() == OUTPUTS.read_text(encoding="utf-8")

@@ -16,6 +16,7 @@ import pytest
 
 from shipmill import item_list, item_marks, item_rules, label_waits
 from shipmill.doctor import label_wait_checks
+from shipmill.domain.items import item_text, triage_text
 from shipmill.item_list import Blocker, Listed, Source
 from shipmill.model import ItemRef, Kind, Labels
 from shipmill.state import triage
@@ -101,11 +102,11 @@ def test_s160_23_s041_23_the_apps_comment_records_the_hold_with_and_without_text
     labelled = {**issue("Needs the parser.", comments=(refused_wait("o/r#12"),)), "labels": {"nodes": []}}
     holds = item_rules.holds_text(labelled, ("o", "r"), BOT)
     assert holds.spoken == [("o", "r", 12)] and holds.body == [("o", "r", 12)]
-    assert triage.unlinked_of(holds.spoken, ("o", "r"), holds.body, {}, {}, {("o", "r", 12)}) == []
+    assert item_rules.unlinked_of(holds.spoken, ("o", "r"), holds.body, {}, {}, {("o", "r", 12)}) == []
     labelled["labels"] = {"nodes": [{"name": TEXT_WAIT}]}
     holds = item_rules.holds_text(labelled, ("o", "r"), BOT)
     assert holds.body == [("o", "r", 12)]
-    assert triage.unlinked_of(holds.spoken, ("o", "r"), holds.body, {}, {}, {("o", "r", 12)}) == []
+    assert item_rules.unlinked_of(holds.spoken, ("o", "r"), holds.body, {}, {}, {("o", "r", 12)}) == []
 
 
 # -- `script chains show`: S-160-23
@@ -245,9 +246,10 @@ def test_3037_f3_without_the_app_an_outsiders_waits_on_counts_nowhere() -> None:
     node = {**issue("Needs the parser.", comments=(pasted,)), "labels": {"nodes": [{"name": TEXT_WAIT}]}}
     for login in (None, "amy"):  # no --bot-login, and shipmill writing as a person
         assert depends(node, login) == []
-        assert triage.recorded_depends(node, ("o", "r"), login) == []
+        assert item_text.recorded_depends(node, ("o", "r"), login) == []
         assert (
-            triage.cycle_links({**node, "labels": {"nodes": [{"name": "human"}]}}, ("o", "r"), "Triage:", login) == []
+            triage_text.cycle_links({**node, "labels": {"nodes": [{"name": "human"}]}}, ("o", "r"), "Triage:", login)
+            == []
         )
     app = issue("Needs the parser.", comments=(refused_wait("o/r#12"),))
     assert depends(app, triage.ANY_APP) == ["o/r#12"]  # the App's, its login unknown

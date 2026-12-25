@@ -3,7 +3,7 @@ issue's body opening with its `plan` pair, then its sections; a filed item's bod
 `item` pair and its `plan-item` pair right under it; and the plan-revised, plan-replaced,
 plan-recheck, plan-outcome and goal-overdue texts opening with their pairs, as product-intake's
 plan.md and SKILL.md show them. Each pair is the one `shipmill marker render` prints
-(`plan_marks.pair`), and each text is marked as `shipmill gh` posts it, so a reader counts it
+(`pairs.pair`), and each text is marked as `shipmill gh` posts it, so a reader counts it
 (D-62). A test that checks a marker's grammar itself keeps its own text"""
 
 import re
@@ -13,7 +13,7 @@ from shipmill import plan_marks
 from shipmill.agent_marker import marked
 from shipmill.commands import marker_render
 
-from . import items
+from . import items, pairs
 
 REPO = items.REPO
 WORK = ("W-1 feature: A release cut",)
@@ -40,7 +40,7 @@ def ids(work: Sequence[str]) -> tuple[str, ...]:
 
 def opener(goal: str = "G-1", rev: int = 1, work: Sequence[str] = ("W-1",)) -> str:
     """A plan body's opening pair, the plan marker under its visible line"""
-    return plan_marks.pair(plan_marks.PLAN, goal=goal, rev=rev, work=list(work))
+    return pairs.pair(plan_marks.PLAN, goal=goal, rev=rev, work=list(work))
 
 
 def body(
@@ -69,7 +69,7 @@ def body(
 
 def item_marker(plan: int, ident: str = "W-1", repo: str = REPO) -> str:
     """A filed item's plan-item pair, as `shipmill marker render plan-item` prints it"""
-    return plan_marks.pair(plan_marks.ITEM, repo, plan=f"#{plan}", work=ident)
+    return pairs.pair(plan_marks.ITEM, repo, plan=f"#{plan}", work=ident)
 
 
 def item(plan: int, ident: str = "W-1", text: str = "The item.", serves: Sequence[str] = ()) -> str:
@@ -79,13 +79,13 @@ def item(plan: int, ident: str = "W-1", text: str = "The item.", serves: Sequenc
 
 def revised(rev: int, text: str = "Revised as asked.") -> str:
     """A revision's comment: the plan-revised pair, then what changed, marked"""
-    return marked(f"{plan_marks.pair(plan_marks.REVISED, rev=rev)}\n{text}")
+    return marked(f"{pairs.pair(plan_marks.REVISED, rev=rev)}\n{text}")
 
 
 def replaced(new: int, text: str | None = None) -> str:
     """The comment closing an older plan: the plan-replaced pair naming the newer plan, then text
     when given, marked"""
-    pair = plan_marks.pair(plan_marks.REPLACED, REPO, by=f"#{new}")
+    pair = pairs.pair(plan_marks.REPLACED, REPO, by=f"#{new}")
     return marked(pair if text is None else f"{pair}\n{text}")
 
 
@@ -94,7 +94,7 @@ RECHECKED = "Nothing in this plan is done or stale."
 
 def recheck(text: str = RECHECKED) -> str:
     """A held plan's re-check (spec 098): the plan-recheck pair, then what it found, marked"""
-    return marked(f"{plan_marks.pair(plan_marks.RECHECK)}\n{text}")
+    return marked(f"{pairs.pair(plan_marks.RECHECK)}\n{text}")
 
 
 # The `Goal check:` line's words as the pair's goal_check names them (spec 106)
@@ -112,7 +112,7 @@ def outcome(
     line's word, spec 106), the text, that line when given, then `Holds:` (left out with holds
     None) and `Still missing:`, marked"""
     keys = {} if goal_check is None else {"goal_check": GOAL_CHECKS[goal_check.split(":")[0].strip()]}
-    parts = [f"{plan_marks.pair(plan_marks.OUTCOME, **keys)}\n{text}"]
+    parts = [f"{pairs.pair(plan_marks.OUTCOME, **keys)}\n{text}"]
     if goal_check is not None:
         parts.append(f"Goal check: {goal_check}")
     if holds is not None:
@@ -125,7 +125,7 @@ def overdue(goal: str = "G-1", by: str = "2026-12-31", text: str = "The goal is 
     """A goal-review issue's body: the goal-overdue pair naming the goal and its horizon: a date,
     or for a release horizon (`release`, or a version such as 1.2.0) `release=yes`, marked"""
     keys: dict[str, object] = {"goal": goal, **({"by": by} if _DATE.fullmatch(by) else {"release": True})}
-    return marked(f"{plan_marks.pair(plan_marks.OVERDUE, REPO, **keys)}\n{text}")
+    return marked(f"{pairs.pair(plan_marks.OVERDUE, REPO, **keys)}\n{text}")
 
 
 _IDS = re.compile(r"[,\s]+")

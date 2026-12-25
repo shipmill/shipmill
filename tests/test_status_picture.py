@@ -17,11 +17,11 @@ from shipmill.autonomy import Autonomy, AutonomyPolicy
 from shipmill.claude_token import HOST, TokenFs
 from shipmill.commands.factory import config_of
 from shipmill.commands.status import Host, LoginOf
+from shipmill.domain.items import triage_rows
 from shipmill.domain.items.item import MergeState
 from shipmill.domain.items.triage_shown import TriageRow
 from shipmill.errors import ReleaseError
 from shipmill.launchd import label
-from shipmill.state import triage as triage_names
 from shipmill.status import (
     CLOSED_STATES,
     Described,
@@ -942,5 +942,5 @@ def test_s030_15_a_closed_vetoed_issue_says_closed_and_is_not_counted_open() -> 
 
 def test_status_places_every_state_triage_state_acts_on() -> None:
     placed = {s for s in table() if issue_bucket(s) in ISSUE_BUCKETS} | CLOSED_STATES
-    assert placed >= triage_names.ACTION
+    assert placed >= triage_rows.ACTION
     assert "WITH_PERSON" in placed

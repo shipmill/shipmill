@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.github_budget import BUDGET_ENV, Priority, Ran, call, main, run_by_policy
+from shipmill.github_budget import BUDGET_ENV, Priority, Ran, call_ran, main, run_by_policy
 
 from .test_github_budget import APP, NOW, FakeClock, ledger, rate_text
 
@@ -176,7 +176,9 @@ def test_2670_a_read_the_budget_already_waited_on_gets_no_second_wait(
         return rate_text(4000, 4000, NOW + dt.timedelta(hours=1))
 
     argv = [str(gh), "issue", "view", "7"]
-    code = call(ledger(tmp_path), APP, Priority.SESSION, argv, env(tmp_path, 1, SECONDARY), run, probe, fake.clock())
+    code = call_ran(
+        ledger(tmp_path), APP, Priority.SESSION, argv, env(tmp_path, 1, SECONDARY), run, probe, fake.clock()
+    ).code
     assert (code, runs(tmp_path), fake.slept) == (0, 2, [60])
 
 

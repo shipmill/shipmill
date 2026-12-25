@@ -10,7 +10,6 @@ Spec 169 slice 15 (#3370), part 1, moves the intake read's rules to `domain/mark
 
 | Case | Held by |
 |---|---|
-| Each lifted name is the same object under its old name | `tests/test_s169_intake_rules.py::test_s169_intake_names_the_moved_rules_and_reads_as_the_same_objects` |
 | A rule or a read that refuses raises, and the command prints its line and exits 2 | `tests/test_s169_intake_rules.py::test_s169_a_rule_that_refuses_raises_and_the_command_prints_its_line` |
 | A `gh` run that failed prints what `gh` said, with no line of ours | `tests/test_s169_intake_rules.py::test_s169_a_gh_run_that_failed_prints_what_gh_said_alone`, `tests/test_s169_intake_rules.py::test_s169_gh_failing_under_a_plans_filing_read_prints_what_gh_said_alone` |
 | A caller that passes the `--marker` prefix, which nothing reads since spec 160, still can | `tests/test_s169_intake_rules.py::test_s169_the_triage_prefix_a_caller_still_passes_changes_nothing` |

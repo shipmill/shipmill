@@ -8,7 +8,9 @@ from typing import Any
 
 import pytest
 
-from shipmill.domain.items import intake_rows
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.items import intake_rows, plan_rows
+from shipmill.forge import intake_reads, plan_reads
 from shipmill.state import intake as intake_module
 
 from . import intake_out
@@ -40,29 +42,26 @@ REPORT = gathered(
 
 
 def run_plans(
-    ist: ModuleType,
     report: Any,
     *,
-    direction: Sequence[tuple[str | None, ...]] = DIRECTION,
+    direction: Sequence[tuple[Any, ...]] = DIRECTION,
     readings: list[Any] | None = None,
 ) -> list[Any]:
     """fetch_plans as main runs it with --plans --goals: the plan rows, the readings filled in"""
-    intake = ist.fetch(
+    intake = intake_reads.fetch(
         "o/r",
         label="opportunity",
         accepted="planned",
-        marker="Triage:",
         skip=set(intake_rows.SKIP_LABELS),
         categories=None,
         autonomy="propose",
         run=Fake(),
     )
-    found: list[Any] = ist.fetch_plans(
+    found: list[Any] = plan_reads.fetch_plans(
         "o/r",
         intake,
         now=PLANS_NOW,
-        goals=lambda: [ist.Goal(*g) for g in direction],
-        marker="Triage:",
+        goals=lambda: [plan_rows.Goal(*g) for g in direction],
         bot_login=BOT,
         wip=None,
         room=lambda limit: 1,
@@ -73,7 +72,7 @@ def run_plans(
     return found
 
 
-def counting(ist: ModuleType, printed: str, calls: list[int]) -> Any:
+def counting(printed: str, calls: list[int]) -> Any:
     """A scripted report reader: counts its runs, then parses what retro.py gather printed"""
 
     def read() -> Any:
@@ -83,14 +82,14 @@ def counting(ist: ModuleType, printed: str, calls: list[int]) -> Any:
     return read
 
 
-def json_lines(ist: ModuleType, readings: list[Any]) -> list[dict[str, Any]]:
+def json_lines(readings: list[Any]) -> list[dict[str, Any]]:
     return intake_out.lines(intake_out.answer(readings=readings))
 
 
-def test_s110_1_a_goal_report_line_per_goal_in_the_directions_order(ist: ModuleType) -> None:
+def test_s110_1_a_goal_report_line_per_goal_in_the_directions_order() -> None:
     readings: list[Any] = []
-    run_plans(ist, counting(ist, json.dumps(REPORT), []), readings=readings)
-    lines = [line for line in json_lines(ist, readings) if line.get("kind") == "goal-report"]
+    run_plans(counting(json.dumps(REPORT), []), readings=readings)
+    lines = [line for line in json_lines(readings) if line.get("kind") == "goal-report"]
     assert lines == [
         {
             "kind": "goal-report",
@@ -150,60 +149,57 @@ def test_s110_1_a_goal_report_line_per_goal_in_the_directions_order(ist: ModuleT
     ]
 
 
-def test_s110_1_the_lines_and_the_stalled_trigger_read_one_report_per_run(ist: ModuleType) -> None:
+def test_s110_1_the_lines_and_the_stalled_trigger_read_one_report_per_run() -> None:
     calls: list[int] = []
     readings: list[Any] = []
-    found = run_plans(ist, counting(ist, json.dumps(REPORT), calls), readings=readings)
+    found = run_plans(counting(json.dumps(REPORT), calls), readings=readings)
     assert {r.goal: r.note for r in found if r.kind == "goal"}["G-3"] == "stalled"  # the trigger read it
     assert [g.id for g, _ in readings] == ["G-1", "G-2", "G-3", "G-5", "G-6"]
     assert calls == [1]
 
 
-def test_s110_1_the_report_is_read_once_even_when_no_trigger_reads_it(ist: ModuleType) -> None:
+def test_s110_1_the_report_is_read_once_even_when_no_trigger_reads_it() -> None:
     """Every goal ended or a measure: the triggers read no report, the lines still read it, once"""
     calls: list[int] = []
     readings: list[Any] = []
     direction = [("G-1", "a", "measure"), ("G-5", "b", "goal", "met")]
     report = gathered(goal_entry("G-1", "met"), goal_entry("G-5"))
-    assert run_plans(ist, counting(ist, json.dumps(report), calls), direction=direction, readings=readings) == []
+    assert run_plans(counting(json.dumps(report), calls), direction=direction, readings=readings) == []
     assert [g.id for g, _ in readings] == ["G-1", "G-5"]
     assert calls == [1]
 
 
-def test_s110_1_no_lines_without_docs_product_md(ist: ModuleType) -> None:
+def test_s110_1_no_lines_without_docs_product_md() -> None:
     """No direction, no goals: no plan rows, no report read, and no goal-report line"""
     calls: list[int] = []
     readings: list[Any] = []
-    assert run_plans(ist, counting(ist, json.dumps(REPORT), calls), direction=[], readings=readings) == []
+    assert run_plans(counting(json.dumps(REPORT), calls), direction=[], readings=readings) == []
     assert readings == []
     assert calls == []
-    assert json_lines(ist, readings) == [{"autonomy": "propose"}]
+    assert json_lines(readings) == [{"autonomy": "propose"}]
 
 
-def test_s110_1_the_text_output_prints_no_goal_report_line(ist: ModuleType) -> None:
+def test_s110_1_the_text_output_prints_no_goal_report_line() -> None:
     readings: list[Any] = []
-    run_plans(ist, counting(ist, json.dumps(REPORT), []), readings=readings)
+    run_plans(counting(json.dumps(REPORT), []), readings=readings)
     assert intake_out.text(intake_out.answer(readings=readings)) == ["intake autonomy: propose"]
-    assert len(json_lines(ist, readings)) == 1 + len(DIRECTION)
+    assert len(json_lines(readings)) == 1 + len(DIRECTION)
 
 
-def test_s110_1_without_readings_the_lines_ask_nothing_of_the_run(ist: ModuleType) -> None:
+def test_s110_1_without_readings_the_lines_ask_nothing_of_the_run() -> None:
     """--plans alone (or --goals alone) passes no readings: the report stays read only when a
     trigger needs it, as #1764 has it"""
     calls: list[int] = []
     direction = [("G-1", "a", "measure"), ("G-5", "b", "goal", "met")]
     report = gathered(goal_entry("G-1"), goal_entry("G-5"))
-    assert run_plans(ist, counting(ist, json.dumps(report), calls), direction=direction) == []
+    assert run_plans(counting(json.dumps(report), calls), direction=direction) == []
     assert calls == []
 
 
-def test_s110_2_a_goal_the_report_leaves_out_exits_2(ist: ModuleType, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s110_2_a_goal_the_report_leaves_out_exits_2(capsys: pytest.CaptureFixture[str]) -> None:
     direction = [("G-1", "a", "measure"), ("G-5", "b", "goal", "met")]
     readings: list[Any] = []
-    with pytest.raises(SystemExit) as caught:
-        run_plans(
-            ist, counting(ist, json.dumps(gathered(goal_entry("G-1"))), []), direction=direction, readings=readings
-        )
-    assert caught.value.code == 2
-    assert "reported no G-5" in capsys.readouterr().err
+    with pytest.raises(ShipmillError) as caught:
+        run_plans(counting(json.dumps(gathered(goal_entry("G-1"))), []), direction=direction, readings=readings)
+    assert "reported no G-5" in str(caught.value)
     assert readings == []

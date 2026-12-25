@@ -14,11 +14,13 @@ from typing import Any
 import pytest
 
 from shipmill import walk
+from shipmill.domain.items import item_rules, triage_rows
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
 from shipmill.state import triage as triage_state
 
 from . import watch_out
+from .given import some
 
 ROOT = Path(__file__).resolve().parents[1]
 TRIAGE = ROOT / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
@@ -74,14 +76,14 @@ def ws() -> ModuleType:
 # -- S-127-3: the scripts' sets are read from STATES ----------------------------------------
 
 
-def test_s127_3_action_and_order_are_read_from_states(ts: ModuleType) -> None:
-    assert {r.name for r in ts.STATES if r.tier is not None} == ts.ACTION
-    assert [r.name for r in ts.STATES] == ts.ORDER
+def test_s127_3_action_and_order_are_read_from_states() -> None:
+    assert {r.name for r in item_rules.STATES if r.tier is not None} == triage_rows.ACTION
+    assert [r.name for r in item_rules.STATES] == triage_rows.ORDER
 
 
 def test_s127_3_the_watch_reads_its_triage_sets_from_states(ws: ModuleType) -> None:
-    rows = ws.TRIAGE.STATES
-    assert ws.TRIAGE_ACTION == ws.TRIAGE.ACTION == {r.name for r in rows if r.tier is not None}
+    rows = item_rules.STATES
+    assert ws.TRIAGE_ACTION == triage_rows.ACTION == {r.name for r in rows if r.tier is not None}
     assert ws.DECIDED_STATES == {r.name for r in rows if r.tier == 4 and r.row == "ISSUES"} == {"DECIDED"}
     assert {r.name for r in rows if r.tier is not None and r.row != "ISSUES"} == ws.BY_PULL_REQUEST
     assert {"VETOED", "AGENT_DRAFT"} == ws.BY_PULL_REQUEST  # as main kept it by hand
@@ -108,11 +110,11 @@ def state_lists(path: Path, names: set[str]) -> list[tuple[int, list[str]]]:
     ids=["triage_state", "watch_state"],
 )
 def test_s127_3_neither_script_holds_another_literal_list_of_triage_state_names(
-    ts: ModuleType, path: Path, derived: tuple[str, ...]
+    path: Path, derived: tuple[str, ...]
 ) -> None:
     """The hand-kept copies named 26 and 36 states; what is left are the rules' own few states
     (IN_FLIGHT, CLOSABLE, DIRECTION_REVISITED and the like), none a copy of a column of the table"""
-    names = set(ts.STATE_ROWS)
+    names = set(item_rules.STATE_ROWS)
     copies = [(line, items) for line, items in state_lists(path, names) if len(items) > 4]
     assert copies == []
     for name in derived:
@@ -128,24 +130,30 @@ def issues(kinds: tuple[str, ...]) -> list[str]:
     return [k.removeprefix("ISSUES ") for k in kinds if k.startswith("ISSUES ")]
 
 
-def test_s127_4_walk_builds_tiers_4_and_6_from_the_table_in_place_order(ts: ModuleType) -> None:
+def test_s127_4_walk_builds_tiers_4_and_6_from_the_table_in_place_order() -> None:
     for tier in (4, 6):
-        rows = sorted((r for r in ts.STATES if r.tier == tier and r.row == "ISSUES"), key=lambda r: r.place)
+        rows = sorted(
+            (r for r in item_rules.STATES if r.tier == tier and r.row == "ISSUES"), key=lambda r: some(r.place)
+        )
         assert [s for s in issues(walk.TIERS[tier]) if s != "SPEC_UNSPLIT"] == [r.name for r in rows]
     assert walk.TIERS[4] == ("VETOED", "ISSUES DECIDED")
 
 
-def test_s127_4_the_states_tier_6_named_keep_their_order(ts: ModuleType) -> None:
+def test_s127_4_the_states_tier_6_named_keep_their_order() -> None:
     assert [s for s in issues(walk.TIERS[6]) if s not in PLACED] == list(HAND_TIER_6)
 
 
-def test_s127_4_no_triage_states_kind_reads_unplaced(ts: ModuleType) -> None:
-    for r in ts.STATES:
+def test_s127_4_no_triage_states_kind_reads_unplaced() -> None:
+    for r in item_rules.STATES:
         if r.tier is None:
             continue
         kind = f"ISSUES {r.name}" if r.row == "ISSUES" else r.row
         assert kind in walk.TIERS[r.tier], f"{r.name}'s kind {kind} is in no tier: UNPLACED"
-        found = Finding("ISSUES", "o/r", f"{r.name} #3", True) if r.row == "ISSUES" else Finding(r.row, "#3", "", True)
+        found = (
+            Finding("ISSUES", "o/r", f"{r.name} #3", True)
+            if r.row == "ISSUES"
+            else Finding(some(r.row), "#3", "", True)
+        )
         assert walk.tier_of(found) == r.tier
 
 
@@ -157,9 +165,9 @@ def test_s127_4_no_triage_states_kind_reads_unplaced(ts: ModuleType) -> None:
         (lambda rows: [r for r in rows if r.name != "UNBLOCKED"], "no UNBLOCKED"),
     ],
 )
-def test_s127_4_a_table_the_walk_cant_place_is_refused(ts: ModuleType, broken: Any, match: str) -> None:
-    tier_6 = [r for r in ts.STATES if r.tier == 6 and r.row == "ISSUES"]
-    others = [r for r in ts.STATES if r not in tier_6]
+def test_s127_4_a_table_the_walk_cant_place_is_refused(broken: Any, match: str) -> None:
+    tier_6 = [r for r in item_rules.STATES if r.tier == 6 and r.row == "ISSUES"]
+    others = [r for r in item_rules.STATES if r not in tier_6]
     with pytest.raises(ReleaseError, match=match):
         walk.tiers_from([*broken(tier_6), *others])
 
@@ -203,12 +211,12 @@ def test_s127_6_the_watchs_tiers_name_only_watch_rows(ws: ModuleType) -> None:
     column (VETOED, AGENT_DRAFT) or NEEDS_DECISION, the issues and pull requests waiting on a
     question; no tier names the triage states ISSUES hands"""
     named = {s for states in ws.TIERS.values() for s in states}
-    rows = {r.row for r in ws.TRIAGE.STATES if r.row is not None}
-    assert named & set(ws.TRIAGE.STATE_ROWS) <= rows | {"NEEDS_DECISION"}
-    assert not named & {r.name for r in ws.TRIAGE.STATES if r.row == "ISSUES"}
+    rows = {r.row for r in item_rules.STATES if r.row is not None}
+    assert named & set(item_rules.STATE_ROWS) <= rows | {"NEEDS_DECISION"}
+    assert not named & {r.name for r in item_rules.STATES if r.row == "ISSUES"}
 
 
-def every_state(ts: ModuleType) -> str:
+def every_state() -> str:
     """triage_state.py's --json lines for one open issue per state, numbered by ORDER as main
     kept it (UNFILLED's and MALFORMED_DEPENDS' numbers left empty since #2960), and a DECIDED read
     from a relay"""
@@ -222,7 +230,7 @@ def every_state(ts: ModuleType) -> str:
         *("MARKER_MALFORMED", "UNREAD", "LEGACY"),  # spec 160's, numbered after main's 36
     ]
     named = [(n, s) for n, s in enumerate(order, start=1) if s is not None]
-    assert sorted(s for _, s in named) == sorted(ts.STATE_ROWS)
+    assert sorted(s for _, s in named) == sorted(item_rules.STATE_ROWS)
     lines: list[dict[str, Any]] = [{"number": n, "state": s, "note": ""} for n, s in named]
     lines[[s for _, s in named].index("WITH_PERSON")]["assignees"] = ["ana"]
     lines.append({"number": 90, "state": "DECIDED", "note": "answered by @ana, relayed"})
@@ -233,10 +241,10 @@ def unread(number: int) -> list[Any]:
     raise AssertionError(f"#{number}'s comments were read")
 
 
-def test_s127_6_tier_4_and_tier_6_print_the_same_rows_as_before(ws: ModuleType, ts: ModuleType) -> None:
+def test_s127_6_tier_4_and_tier_6_print_the_same_rows_as_before(ws: ModuleType) -> None:
     """The rows watch_state.py's --tier 4 and --tier 6 reads make of the same triage lines,
     as main printed them before spec 127 (at 6c0df490)"""
-    triage = every_state(ts)
+    triage = every_state()
     rows = ws.intake("o/r", 1, triage, [], unread)
     four = [r for r in ws.asked_issues(ws.split_issues(rows, decided=True), triage) if r.state in ws.TIERS[4]]
     six = [r for r in ws.split_issues(rows, decided=False) if r.state == "ISSUES"] + ws.relayed_rows(rows, triage)

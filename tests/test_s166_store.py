@@ -104,7 +104,7 @@ def test_s166_23_verdict_row_is_in_store() -> None:
     assert store_verdict_row.TABLE in codec.TABLES
     old = ast.parse((SRC / "verdict_row.py").read_text(encoding="utf-8"))
     assert not [n for n in old.body if isinstance(n, (ast.FunctionDef, ast.ClassDef, ast.Assign))]
-    for name in ("COLUMNS", "TABLE", "encode", "decode", "matching", "threads", "pull_key", "key_json"):
+    for name in ("TABLE", "encode", "decode", "matching", "threads", "pull_key", "key_json"):
         assert getattr(verdict_row, name) is getattr(store_verdict_row, name), name
 
 

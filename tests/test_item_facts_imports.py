@@ -15,19 +15,6 @@ from shipmill.state import triage
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "shipmill"
 
-MOVED = (
-    "issue_facts",
-    "pull_facts",
-    "person_facts",
-    "complete_thread",
-    "item_depends",
-    "PULL_DEPENDS",
-    "PULL_FACTS",
-    "WINDOW_INFO",
-    "issue_fields",
-    "COMMENTS_CAP",
-)
-
 
 @pytest.mark.parametrize("module", ["shipmill.item_cache", "shipmill.item_list", "shipmill.item_facts"])
 def test_3113_the_cache_path_imports_no_triage_read(module: str) -> None:
@@ -35,11 +22,6 @@ def test_3113_the_cache_path_imports_no_triage_read(module: str) -> None:
     probe = f"import sys, {module}; print('shipmill.state.triage' in sys.modules)"
     found = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, check=True)
     assert found.stdout.strip() == "False", found.stderr
-
-
-@pytest.mark.parametrize("name", MOVED)
-def test_3113_the_triage_read_re_exports_each_moved_name(name: str) -> None:
-    assert getattr(triage, name) is getattr(item_facts, name)
 
 
 def test_3113_the_codec_runs_no_process_and_exits_nothing() -> None:

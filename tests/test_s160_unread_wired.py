@@ -8,13 +8,12 @@ import datetime as dt
 from pathlib import Path
 from typing import Any
 
-from shipmill import item_rules, model, walk
-from shipmill.domain.items import readings
+from shipmill import item_facts, item_rules, model, walk
+from shipmill.domain.items import readings, triage_rows
 from shipmill.model import CommentRef
-from shipmill.state import triage
 
 from . import test_pr_gate as gate
-from . import threads, verdicts
+from . import threads, triage_rules, verdicts
 from .test_s158_triage_facts import BOT, QUESTION, REPO, author, issue, said
 
 RETRY = dt.timedelta(hours=4)
@@ -42,8 +41,8 @@ def triaged(*comments: dict[str, Any], labels: tuple[str, ...] = ()) -> dict[str
 
 
 def read(node: dict[str, Any], bot_login: str | None = BOT) -> model.Triaged:
-    facts = triage.issue_facts(node, REPO)
-    rules = triage.TriageRules(triage.Setup(bot_login=bot_login), triage.Releases(), RETRY)
+    facts = item_facts.issue_facts(node, REPO)
+    rules = item_rules.TriageRules(item_rules.Setup(bot_login=bot_login), triage_rules.Answers(), RETRY)
     return model.derive([facts], model.GateRecord(), NOW, rules)[1][facts.ref]
 
 
@@ -101,7 +100,7 @@ def test_s160_13_an_answer_is_read_before_it_is_decided() -> None:
 def test_d62_a_person_who_pastes_the_agent_line_is_owed_a_reading_where_the_app_is_set() -> None:
     pasted = comment("Fine by me.\n\n<!-- shipmill:agent -->", "amy", "OWNER", 31, 5)
     assert read(triaged(pasted)).state == model.UNREAD
-    texts = readings.item_texts(triage.issue_facts(triaged(pasted), REPO), BOT)
+    texts = readings.item_texts(item_facts.issue_facts(triaged(pasted), REPO), BOT)
     assert [t.own for t in texts if t.of.id == 31] == [False]
 
 
@@ -116,12 +115,12 @@ def test_s160_13_a_trusted_persons_body_is_owed_a_reading() -> None:
 
 
 def test_s160_13_the_walk_hands_marker_malformed_and_unread_first_in_tier_6() -> None:
-    kinds = walk.tiers_from(triage.STATES)[6]
+    kinds = walk.tiers_from(item_rules.STATES)[6]
     assert kinds[:2] == ("ISSUES MARKER_MALFORMED", "ISSUES UNREAD")
     for state in (model.MARKER_MALFORMED, model.UNREAD):
-        row = triage.STATE_ROWS[state]
+        row = item_rules.STATE_ROWS[state]
         assert (row.holder, row.step, row.row) == ("agent", "triage", item_rules.ISSUES_ROW)
-        assert state in triage.ACTION and state not in triage.CANDIDATES
+        assert state in triage_rows.ACTION and state not in item_rules.CANDIDATES
 
 
 # -- pr_gate.py (S-160-13) ----------------------------------------------------------------------------

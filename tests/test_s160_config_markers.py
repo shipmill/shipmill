@@ -24,16 +24,16 @@ from shipmill.cli import main
 from shipmill.commands import marker_render
 from shipmill.config import CONFIG_PATH
 from shipmill.deprecations_report import StateKind, UpgradeState, upgrade_state
+from shipmill.domain.items import triage_text
 from shipmill.errors import ReleaseError
 from shipmill.github import UPGRADE_LABEL, Issue
 from shipmill.model import Labels
 from shipmill.operations import Code, Refused
 from shipmill.permission_notice import Filed
-from shipmill.state import triage
 from shipmill.upgrades import LEGACY_THROUGH, UpgradeId, find, held_back, marker, offers
 from shipmill.version import Version
 
-from . import configs
+from . import configs, pairs
 from . import test_permission_notice as notices
 from . import watch_out as watch
 from .conftest import POLICY, Repo
@@ -111,7 +111,7 @@ def test_s160_7_the_permission_notice_writes_its_pair_under_the_item_pair() -> N
 def test_s160_7_marker_render_prints_the_direction_pair_and_refuses_the_operations_kinds() -> None:
     assert (
         pair_printed("direction", "-R", REPO).strip()
-        == config_marks.direction_pair()
+        == pairs.direction_pair()
         == "The direction.\n<!-- shipmill:direction -->"
     )
     for kind, keys in (("upgrade", ["id=x", "version=1.0.0"]), ("permission", ["key=deployments", "access=read"])):
@@ -224,8 +224,8 @@ def test_s160_d3_d30_a_legacy_workflow_upgrade_issue_is_not_trusted_by_its_legac
         "author": {"__typename": "Bot", "login": "github-actions"},
         "labels": {"nodes": [{"name": UPGRADE_LABEL}]},
     }
-    assert not triage.workflow_upgrade(node)
-    assert triage.workflow_upgrade(node | {"body": configs.upgrade("changelog-fragments", "0.37.0")})
+    assert not triage_text.workflow_upgrade(node)
+    assert triage_text.workflow_upgrade(node | {"body": configs.upgrade("changelog-fragments", "0.37.0")})
 
 
 # -- D3: a legacy permission item --------------------------------------------------------------
@@ -331,7 +331,7 @@ def test_s160_3_an_edit_keeping_the_writers_pair_passes(body: str) -> None:
 
 
 def test_s160_3_a_session_posts_the_direction_pair_through_shipmill_gh() -> None:
-    body = f"{config_marks.direction_pair()}\nWrite the product's direction ..."
+    body = f"{pairs.direction_pair()}\nWrite the product's direction ..."
     args = ["issue", "create", "-R", REPO, "--title", "t", "--body", body]
     hold_writer_by_operation(args, NO_PAIRS, unread)
     hold_malformed_markers(args)

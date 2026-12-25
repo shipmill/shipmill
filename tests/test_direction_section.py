@@ -11,6 +11,7 @@ from types import ModuleType
 import pytest
 
 from shipmill.agent_marker import marked
+from shipmill.domain.items import triage_text
 from shipmill.domain.measures import thread_answers
 from shipmill.state import triage as triage_state
 
@@ -70,12 +71,12 @@ def question(text: str, after: str) -> str:
 # -- S-034-8 -----------------------------------------------------------------------------------
 
 
-def test_s034_8_the_section_opens_the_issue_as_the_app(ts: ModuleType) -> None:
+def test_s034_8_the_section_opens_the_issue_as_the_app() -> None:
     opening = step(1)
     assert opening.startswith("1. **`open the direction question`**")
     assert "Open the issue as the App (hard rule 7) through `--body-file`" in opening
     assert "title `Write the product's direction (docs/product.md)`" in opening
-    assert f"label `{ts.DIRECTION_LABEL}`" in opening
+    assert f"label `{triage_text.DIRECTION_LABEL}`" in opening
     assert (
         "`gh label create shipmill-direction --description \"shipmill's question for the product's direction\"`"
         in opening

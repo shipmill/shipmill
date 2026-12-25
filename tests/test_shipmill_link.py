@@ -12,11 +12,12 @@ from typing import Any
 
 import pytest
 
+from shipmill.domain.items import triage_rows
 from shipmill.errors import ReleaseError
 from shipmill.model import ItemRef
 from shipmill.status import Row, parked
 
-from . import chains_out, questions, threads, verdicts
+from . import chains_out, questions, threads, triage_rules, verdicts
 from .test_chain_integrity import triaged
 from .test_chains_show import no_permission
 from .test_s153_chains_model import Forge
@@ -147,66 +148,64 @@ IMPLEMENT = verdicts.verdict("implement")
 
 
 def unlinked(
-    ts: ModuleType, item: dict[str, Any], states: dict[Any, str], issues: Any = None, home: str | None = None
+    item: dict[str, Any], states: dict[Any, str], issues: Any = None, home: str | None = None
 ) -> tuple[str, str]:
     """As triage_state.py's main reads an open issue, the holds GitHub gave as issues passed on"""
     known = frozenset(states) if issues is None else issues
-    found: tuple[str, str] = ts.classify_open(
+    found: tuple[str, str] = triage_rules.classify_open(
         item, "Triage:", "postponed", states, None, ("o", "r"), BOT, issues=known, home=home
     )
     return found
 
 
-def test_s041_23_an_agents_hold_comment_with_no_link_reads_blocked(ts: ModuleType) -> None:
+def test_s041_23_an_agents_hold_comment_with_no_link_reads_blocked() -> None:
     """S-169-18 (D-149): the comment is itself the record of its hold, so none asks for a link"""
     held = issue(by_bot(verdicts.verdict("implement"), day(1)), by_bot(waits("o/r#13"), day(2)))
-    assert unlinked(ts, held, HOLDS) == ("BLOCKED", "o/r#13:open")
-    assert "HOLD_UNLINKED" in ts.ACTION
+    assert unlinked(held, HOLDS) == ("BLOCKED", "o/r#13:open")
+    assert "HOLD_UNLINKED" in triage_rows.ACTION
 
     # beside a depends reading, a native relation or a Depends on line it reads the same
     line = issue(by_bot(IMPLEMENT, day(1)), by_bot(HOLD, day(2)), body="Depends on #12")
-    assert unlinked(ts, line, HOLDS)[0] == "BLOCKED"
+    assert unlinked(line, HOLDS)[0] == "BLOCKED"
     read = threads.read_body(line, BOT, repo="o/r", depends=(ItemRef("o/r", 12),))
-    assert unlinked(ts, read, HOLDS)[0] == "BLOCKED"
+    assert unlinked(read, HOLDS)[0] == "BLOCKED"
     node = {"number": 12, "state": "OPEN", "stateReason": None, "repository": {"nameWithOwner": "o/r"}}
     assert (
-        unlinked(ts, issue(by_bot(IMPLEMENT, day(1)), by_bot(HOLD, day(2)), blockedBy={"nodes": [node]}), HOLDS)[0]
+        unlinked(issue(by_bot(IMPLEMENT, day(1)), by_bot(HOLD, day(2)), blockedBy={"nodes": [node]}), HOLDS)[0]
         == "BLOCKED"
     )
 
     # a pull request takes no link from an issue (S-017-9): a hold on one stays its comment
-    assert (
-        unlinked(ts, issue(by_bot(IMPLEMENT, day(1)), by_bot(HOLD, day(2))), HOLDS, issues=frozenset())[0] == "BLOCKED"
-    )
+    assert unlinked(issue(by_bot(IMPLEMENT, day(1)), by_bot(HOLD, day(2))), HOLDS, issues=frozenset())[0] == "BLOCKED"
 
     # a person's hold sentence is prose, which holds nothing until a reading records it
     # (S-160-23); a closed hold holds nothing
     person = issue(
         by_bot(verdicts.verdict("implement"), day(2)), said("On hold: waits on #12.", day(3), "amy", "OWNER")
     )
-    assert unlinked(ts, person, HOLDS)[0] == "NEEDS_PR"
+    assert unlinked(person, HOLDS)[0] == "NEEDS_PR"
     assert (
-        unlinked(ts, issue(by_bot(IMPLEMENT, day(1)), by_bot(HOLD, day(2))), {("o", "r", 12): "CLOSED"})[0]
+        unlinked(issue(by_bot(IMPLEMENT, day(1)), by_bot(HOLD, day(2))), {("o", "r", 12): "CLOSED"})[0]
         != "HOLD_UNLINKED"
     )
 
     # only the agent's newest word counts: a later comment, such as the one after an unlink or a
     # cycle's answer, takes the hold up, and a question's options name no hold
     later = by_bot("Unlinked: #12 holds nothing now.", day(3))
-    assert unlinked(ts, issue(by_bot(IMPLEMENT, day(1)), by_bot(HOLD, day(2)), later), HOLDS)[0] == "BLOCKED"
+    assert unlinked(issue(by_bot(IMPLEMENT, day(1)), by_bot(HOLD, day(2)), later), HOLDS)[0] == "BLOCKED"
     asked = questions.question("which link?", ("o/r#7 waits on #12", "#12 waits on o/r#7"), to="amy")
     question = by_bot(asked, day(3))
-    assert unlinked(ts, issue(by_bot(verdicts.verdict("implement"), day(2)), question), HOLDS)[0] != "HOLD_UNLINKED"
+    assert unlinked(issue(by_bot(verdicts.verdict("implement"), day(2)), question), HOLDS)[0] != "HOLD_UNLINKED"
 
     # in a component, another repo's item takes no link there (S-038-11): its hold stays a comment
     other = {("x", "home", 12): "OPEN"}
     elsewhere = issue(by_bot(verdicts.verdict("implement"), day(1)), by_bot(waits("x/home#12"), day(2)))
-    assert unlinked(ts, elsewhere, other, home="x/home")[0] == "BLOCKED"
-    assert unlinked(ts, elsewhere, other)[0] == "BLOCKED"
+    assert unlinked(elsewhere, other, home="x/home")[0] == "BLOCKED"
+    assert unlinked(elsewhere, other)[0] == "BLOCKED"
 
     # a malformed line is prose since spec 160 (#2960): no MALFORMED_DEPENDS comes first
     malformed = issue(by_bot(IMPLEMENT, day(1)), by_bot(HOLD, day(2)), body="Depends on the thing and #13")
-    assert unlinked(ts, malformed, HOLDS)[0] == "BLOCKED"
+    assert unlinked(malformed, HOLDS)[0] == "BLOCKED"
 
 
 ASKED = questions.question("which flag?", ("--x", "--y"), to="amy")
@@ -218,21 +217,21 @@ NOTED = questions.relay(
 )
 
 
-def test_1976_a_relay_is_no_agents_hold_and_its_note_holds_nothing(ts: ModuleType) -> None:
+def test_1976_a_relay_is_no_agents_hold_and_its_note_holds_nothing() -> None:
     # #1976: a relay is the maintainer's answer (D-93), not the agent's word: its Note naming an
     # open item asks for no link, and the answer is taken up as before
     relayed = issue(by_bot(verdicts.verdict("implement"), day(2)), by_bot(ASKED, day(3)), by_bot(NOTED, day(4)))
-    assert unlinked(ts, relayed, HOLDS) == ("DECIDED", "answered by @amy, relayed")
+    assert unlinked(relayed, HOLDS) == ("DECIDED", "answered by @amy, relayed")
 
     # the agent's own hold before the relay is still its newest word: it still holds
     held = issue(by_bot(IMPLEMENT, day(1)), by_bot(HOLD, day(2)), by_bot(ASKED, day(3)), by_bot(NOTED, day(4)))
-    assert unlinked(ts, held, HOLDS)[0] == "BLOCKED"
+    assert unlinked(held, HOLDS)[0] == "BLOCKED"
 
     # spec 160: a relay is its marker alone, so its own answer's prose holds nothing; a hold comes
     # from a reading's holds= (section 3), never from a relay's words
     waits = questions.relay(own="on hold, waits on #12", by="amy", asked_body=ASKED)
     answer = issue(by_bot(verdicts.verdict("implement"), day(2)), by_bot(ASKED, day(3)), by_bot(waits, day(4)))
-    assert unlinked(ts, answer, HOLDS) == ("DECIDED", "answered by @amy, relayed")
+    assert unlinked(answer, HOLDS) == ("DECIDED", "answered by @amy, relayed")
 
 
 STATES_GH = """#!{python}

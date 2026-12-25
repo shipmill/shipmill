@@ -35,8 +35,8 @@ def ist() -> ModuleType:
     return intake_module
 
 
-def test_s106_26_the_gate_starts_a_session_for_each_spec_106_action(ws: ModuleType, ist: ModuleType) -> None:
-    (row,) = ws.plans_rows(spec106_lines(ist), "o/r", BOT).rows
+def test_s106_26_the_gate_starts_a_session_for_each_spec_106_action(ws: ModuleType) -> None:
+    (row,) = ws.plans_rows(spec106_lines(), "o/r", BOT).rows
     assert {part.split(" ")[0] for part in row.detail.split("; ")} == set(ACTIONS)
     assert set(ACTIONS) <= set(ws.PLANS_ACTION)
     # each action alone makes a PLANS row the gate launches on, whatever the land level (spec 046)

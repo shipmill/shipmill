@@ -8,11 +8,15 @@ fake's answers stay as they were"""
 import json
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
+from typing import Any
 
+from shipmill import script_commands
+from shipmill.commands.state_triage import ALWAYS
 from shipmill.gate import skills_dir
-from shipmill.state import triage
+
+from .moved_commands import ran
 
 TRIAGE_OUT = "--triage-out"
 TRIAGE_STATE = skills_dir() / "github-issue-triage" / "scripts" / "triage_state.py"
@@ -58,6 +62,28 @@ def answering(proc: subprocess.CompletedProcess[str]) -> subprocess.CompletedPro
     return subprocess.CompletedProcess(proc.args, proc.returncode, json.dumps(answer) + "\n", "")
 
 
+def as_lines(proc: subprocess.CompletedProcess[str]) -> subprocess.CompletedProcess[str]:
+    """`shipmill state triage`'s answer as a JSON line per row, without the fields that don't apply to it,
+    then the room under --wip, the notes on stderr; a run that gave none exits as it did, its stderr why"""
+    answer: dict[str, Any] = json.loads(proc.stdout) if proc.stdout.startswith("{") else {"ok": False}
+    if not answer["ok"]:
+        return subprocess.CompletedProcess(proc.args, proc.returncode, "", script_commands.child_failure(proc) or "")
+    rows = [
+        {k: v for k, v in row.items() if k in ALWAYS or (v is not None and v is not False)} for row in answer["rows"]
+    ]
+    room = [] if answer["room"] is None else [answer["room"]]
+    out = "".join(f"{json.dumps(line, sort_keys=True)}\n" for line in (*rows, *room))
+    said = "".join(f"{note}\n" for note in answer["notes"])
+    return subprocess.CompletedProcess(proc.args, proc.returncode, out, said + (proc.stderr or ""))
+
+
+def triage_lines(cwd: Path | None, words: Sequence[str]) -> subprocess.CompletedProcess[str]:
+    """`shipmill state triage <words>` run in this process on the checkout cwd, the working folder when
+    None, its answer read by as_lines"""
+    done = ran("state", "triage", *(() if cwd is None else ("--repo", str(cwd))), *words)
+    return as_lines(subprocess.CompletedProcess(["shipmill", "state", "triage", *words], done.code, done.out, done.err))
+
+
 class Triaged:
     """fake, with each watch_state.py command naming --triage-out answered as watch_state.py
     does: fake's answer to its triage_state.py command written to the file first"""
@@ -68,7 +94,7 @@ class Triaged:
     def __call__(self, cmd: list[str]) -> subprocess.CompletedProcess[str]:
         out = triage_out(cmd)
         if out is not None:
-            out.write_text(triage.answered(self.fake(triage_command(cmd))).stdout, encoding="utf-8")
+            out.write_text(as_lines(self.fake(triage_command(cmd))).stdout, encoding="utf-8")
         return self.fake(cmd)
 
 
@@ -77,4 +103,4 @@ def answer_triage_out(fake: Runner, cmd: list[str]) -> None:
     the fake's own triage_state.py answer written there, as watch_state.py writes its read"""
     out = triage_out(cmd)
     if out is not None:
-        out.write_text(triage.answered(fake(triage_command(cmd))).stdout, encoding="utf-8")
+        out.write_text(as_lines(fake(triage_command(cmd))).stdout, encoding="utf-8")

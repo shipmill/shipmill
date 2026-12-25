@@ -20,7 +20,6 @@ from shipmill.domain.marks.plan_marks import of_plan as of_plan
 from shipmill.domain.marks.plan_marks import opens as opens
 from shipmill.domain.marks.plan_marks import outcome as outcome
 from shipmill.domain.marks.plan_marks import overdue as overdue
-from shipmill.domain.marks.plan_marks import pair as pair
 from shipmill.domain.marks.plan_marks import plan as plan
 from shipmill.domain.marks.plan_marks import recheck as recheck
 from shipmill.domain.marks.plan_marks import replaced as replaced

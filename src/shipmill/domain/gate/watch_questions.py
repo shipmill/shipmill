@@ -146,11 +146,6 @@ def is_direction(issue: dict[str, Any], bot_login: str | None, question: IsQuest
     return question(node, bot_login)
 
 
-def direction_numbers(found: list[dict[str, Any]], bot_login: str | None, question: IsQuestion) -> frozenset[int]:
-    """The direction issues among the REST API's issues, by number"""
-    return frozenset(int(issue["number"]) for issue in found if is_direction(issue, bot_login, question))
-
-
 def triage_directions(issues: Sequence[TriageRow]) -> frozenset[int]:
     """The open direction issues state triage marks, read from the one triage run, so keeping them out
     of the issue rows costs no gh call"""

@@ -10,11 +10,14 @@ from typing import Any
 
 import pytest
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items import project_rows
+from shipmill.forge import intake_queries, product_counts
 from shipmill.item_links import local_holds, waiters
 from shipmill.model import ItemRef
 
 from . import items, threads
+from .given import some
 from .test_chains_show import Forge, forge, shown
 from .test_chains_show import ch as ch
 from .test_intake_projects import BOT, CHECK, Gh, check, head, read, sub
@@ -26,9 +29,9 @@ __all__ = ["forge"]
 MERGED_AT = "2026-11-26T10:00:00Z"
 
 
-def state(ist: ModuleType, node: dict[str, Any]) -> str:
+def state(node: dict[str, Any]) -> str:
     """The state a head reads; it is a head"""
-    found = read(ist, node)
+    found = read(node)
     assert found is not None
     return found[0]
 
@@ -62,51 +65,53 @@ def started(*prs: dict[str, Any], subs: tuple[dict[str, Any], ...] = (), more: b
 # -- intake_state.py --projects ---------------------------------------------------------------
 
 
-def test_s106_30_a_head_with_no_parts_reads_closing_once_its_part_of_pr_merged(ist: ModuleType) -> None:
-    assert read(ist, started()) == ("PROJECT_ACTIVE", "no part filed")
-    building = ist.project_row(started(linked(80, "OPEN")), BOT)
+def test_s106_30_a_head_with_no_parts_reads_closing_once_its_part_of_pr_merged() -> None:
+    assert read(started()) == ("PROJECT_ACTIVE", "no part filed")
+    building = some(project_rows.project_row(started(linked(80, "OPEN")), BOT))
     assert (building.state, building.note, building.counted) == ("PROJECT_ACTIVE", "no part filed, a PR open", True)
-    done = ist.project_row(started(linked(80, "MERGED")), BOT)
+    done = some(project_rows.project_row(started(linked(80, "MERGED")), BOT))
     assert (done.state, done.note, done.counted) == ("PROJECT_CLOSING", "no cleanup listed", False)
     # another pull request of the head still open: its work isn't done
-    assert read(ist, started(linked(80, "MERGED"), linked(81, "OPEN"))) == (
+    assert read(started(linked(80, "MERGED"), linked(81, "OPEN"))) == (
         "PROJECT_ACTIVE",
         "no part filed, a PR open",
     )
     # a closed unmerged pull request is no work, and a mention that neither closes nor is Part of is none
-    assert state(ist, started(linked(80, "CLOSED"), linked(82, "MERGED", part=None, rest="See #7"))) == "PROJECT_ACTIVE"
+    assert state(started(linked(80, "CLOSED"), linked(82, "MERGED", part=None, rest="See #7"))) == "PROJECT_ACTIVE"
 
 
-def test_s106_30_a_head_with_parts_closes_once_they_closed_and_no_pr_of_its_is_open(ist: ModuleType) -> None:
-    assert state(ist, started(subs=(sub(8, "CLOSED"),))) == "PROJECT_CLOSING"
-    assert read(ist, started(linked(80, "OPEN"), subs=(sub(8, "CLOSED"),))) == (
+def test_s106_30_a_head_with_parts_closes_once_they_closed_and_no_pr_of_its_is_open() -> None:
+    assert state(started(subs=(sub(8, "CLOSED"),))) == "PROJECT_CLOSING"
+    assert read(started(linked(80, "OPEN"), subs=(sub(8, "CLOSED"),))) == (
         "PROJECT_ACTIVE",
         "0 of 1 parts open, a PR open",
     )
-    assert read(ist, started(linked(80, "MERGED"), subs=(sub(8),))) == ("PROJECT_ACTIVE", "1 of 1 parts open")
+    assert read(started(linked(80, "MERGED"), subs=(sub(8),))) == ("PROJECT_ACTIVE", "1 of 1 parts open")
 
 
-def test_s106_30_a_reverted_pr_is_no_done_work_while_its_revert_stands(ist: ModuleType) -> None:
+def test_s106_30_a_reverted_pr_is_no_done_work_while_its_revert_stands() -> None:
     record = ((BOT, threads.reverted(80, 81)),)
     reverted = started(linked(80, "MERGED"))
     reverted["comments"] = head(comments=record)["comments"]
-    assert read(ist, reverted) == ("PROJECT_ACTIVE", "no part filed")
+    assert read(reverted) == ("PROJECT_ACTIVE", "no part filed")
     # the same record by anyone else counts for nothing
     other = started(linked(80, "MERGED"))
     other["comments"] = head(comments=(("drive-by", record[0][1]),))["comments"]
-    assert state(ist, other) == "PROJECT_CLOSING"
+    assert state(other) == "PROJECT_CLOSING"
     # the revert closed unmerged, read on the head: #80 counts again
     refused = started(linked(80, "MERGED"), linked(81, "CLOSED", rest="Revert #80"))
     refused["comments"] = reverted["comments"]
-    assert state(ist, refused) == "PROJECT_CLOSING"
+    assert state(refused) == "PROJECT_CLOSING"
 
 
-def test_s106_30_a_head_read_without_its_prs_or_with_more_than_a_page(ist: ModuleType) -> None:
-    assert read(ist, head(subs=(check(),))) == ("PROJECT_ACTIVE", "no part filed")  # a closed head's read
-    with pytest.raises(SystemExit):
-        ist.project_row(started(linked(80, "MERGED"), more=True), BOT)
-    assert "prs: timelineItems" in ist.OPEN_HEADS and "prs: timelineItems" in ist.heads_query(["o/a"])
-    assert "prs: timelineItems" not in ist.CLOSED_HEADS
+def test_s106_30_a_head_read_without_its_prs_or_with_more_than_a_page() -> None:
+    assert read(head(subs=(check(),))) == ("PROJECT_ACTIVE", "no part filed")  # a closed head's read
+    with pytest.raises(ShipmillError):
+        some(project_rows.project_row(started(linked(80, "MERGED"), more=True), BOT))
+    assert "prs: timelineItems" in intake_queries.OPEN_HEADS and "prs: timelineItems" in product_counts.heads_query(
+        ["o/a"]
+    )
+    assert "prs: timelineItems" not in intake_queries.CLOSED_HEADS
 
 
 def test_s106_30_a_done_head_of_another_repo_counts_nothing(ist: ModuleType) -> None:
@@ -118,18 +123,18 @@ def test_s106_30_a_done_head_of_another_repo_counts_nothing(ist: ModuleType) -> 
     building = head(6, (dict(summed),))
     building["prs"] = {"pageInfo": {"hasNextPage": False}, "nodes": [linked(81, "OPEN", part="#6")]}
     product = project_rows.Product("o/home", ("o/home", "o/api"), 3)
-    assert ist.projects_active(product, [], Gh(ist, {"o/api": [done, building]}), BOT).active == 1
+    assert some(product_counts.projects_active(product, [], Gh(ist, {"o/api": [done, building]}), BOT)).active == 1
 
 
-def test_s106_30_a_pr_linked_to_the_head_moves_its_tree(ist: ModuleType) -> None:
+def test_s106_30_a_pr_linked_to_the_head_moves_its_tree() -> None:
     later = "2026-12-20T10:00:00Z"
     node = started(linked(80, "OPEN", updated=later))
-    assert ist.tree_updated(node, BOT) == dt.datetime(2026, 12, 20, 10, tzinfo=dt.UTC)
+    assert project_rows.tree_updated(node, BOT) == dt.datetime(2026, 12, 20, 10, tzinfo=dt.UTC)
     # a pull request that only mentions the head, or one of another repo, is no work of its
     mention = started(linked(81, "OPEN", part=None, rest="See #7", updated=later))
-    assert ist.tree_updated(mention, BOT) < dt.datetime(2026, 12, 20, 10, tzinfo=dt.UTC)
+    assert project_rows.tree_updated(mention, BOT) < dt.datetime(2026, 12, 20, 10, tzinfo=dt.UTC)
     foreign = linked(82, "OPEN", updated=later) | {"isCrossRepository": True}
-    assert ist.tree_updated(started(foreign), BOT) < dt.datetime(2026, 12, 20, 10, tzinfo=dt.UTC)
+    assert project_rows.tree_updated(started(foreign), BOT) < dt.datetime(2026, 12, 20, 10, tzinfo=dt.UTC)
 
 
 # -- chains.py show ---------------------------------------------------------------------------

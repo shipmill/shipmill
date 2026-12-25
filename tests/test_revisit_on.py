@@ -8,10 +8,11 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_rules
+from shipmill.domain.items import item_rules
+from shipmill.forge import repo_reads
 from shipmill.state import triage as triage_state
 
-from . import tag_reads, verdicts
+from . import tag_reads, triage_rules, verdicts
 from .in_process import gh_answering, triage_run
 
 pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
@@ -74,108 +75,107 @@ def no_graphql(query: str, variables: dict[str, str | int]) -> dict[str, Any]:
     raise AssertionError("no older tags were due")
 
 
-def read(
-    ts: ModuleType, item: dict[str, Any], gh: Compare, connection: dict[str, Any] | None = None
-) -> tuple[str, str]:
+def read(item: dict[str, Any], gh: Compare, connection: dict[str, Any] | None = None) -> tuple[str, str]:
     connection = connection or tags()
     revisits = tag_reads.revisits(connection, no_graphql, gh)
-    stable = ts.latest_stable(connection["nodes"])
-    state: tuple[str, str] = ts.classify_open(item, "Triage:", "postponed", {}, stable, REPO, revisits=revisits)
+    stable = triage_rules.latest_stable(connection["nodes"])
+    state: tuple[str, str] = triage_rules.classify_open(
+        item, "Triage:", "postponed", {}, stable, REPO, revisits=revisits
+    )
     return state
 
 
-def test_s061_14_a_postpone_whose_paths_did_not_change_waits(ts: ModuleType) -> None:
+def test_s061_14_a_postpone_whose_paths_did_not_change_waits() -> None:
     gh = Compare(["docs/a.md", "src/b/a.py", "src/a"])
-    assert read(ts, postponed(), gh) == ("POSTPONED", "waits on src/a/**")
+    assert read(postponed(), gh) == ("POSTPONED", "waits on src/a/**")
     # the base is the newest stable tag before the comment, not a dev tag or the newest
     assert gh.calls == [["gh", "api", "repos/o/r/compare/v1.2.0...v1.3.0?per_page=100&page=1"]]
 
 
-def test_s061_14_a_postpone_whose_path_changed_is_revisited_naming_it(ts: ModuleType) -> None:
+def test_s061_14_a_postpone_whose_path_changed_is_revisited_naming_it() -> None:
     gh = Compare(["docs/a.md", "src/a/b/c.py"])
-    assert read(ts, postponed(), gh) == ("REVISIT", "postponed before v1.3.0; src/a/b/c.py changed")
+    assert read(postponed(), gh) == ("REVISIT", "postponed before v1.3.0; src/a/b/c.py changed")
 
 
-def test_s061_14_a_renamed_file_matches_by_its_old_name(ts: ModuleType) -> None:
+def test_s061_14_a_renamed_file_matches_by_its_old_name() -> None:
     def renamed(cmd: list[str]) -> subprocess.CompletedProcess[str]:
         out = json.dumps({"files": [{"filename": "lib/c.py", "previous_filename": "src/a/c.py"}]})
         return subprocess.CompletedProcess(cmd, 0, out, "")
 
     revisits = tag_reads.revisits(tags(), no_graphql, renamed)
-    stable = ts.latest_stable(tags()["nodes"])
-    assert ts.classify_open(postponed(), "Triage:", "postponed", {}, stable, REPO, revisits=revisits) == (
+    stable = triage_rules.latest_stable(tags()["nodes"])
+    assert triage_rules.classify_open(postponed(), "Triage:", "postponed", {}, stable, REPO, revisits=revisits) == (
         "REVISIT",
         "postponed before v1.3.0; src/a/c.py changed",
     )
 
 
-def test_s061_14_a_re_decision_after_the_newest_tag_waits_without_a_compare(ts: ModuleType) -> None:
+def test_s061_14_a_re_decision_after_the_newest_tag_waits_without_a_compare() -> None:
     gh = Compare()
-    assert read(ts, postponed(at="2026-10-05T10:00:00Z"), gh) == ("POSTPONED", "waits on src/a/**")
+    assert read(postponed(at="2026-10-05T10:00:00Z"), gh) == ("POSTPONED", "waits on src/a/**")
     assert gh.calls == []
 
 
-def test_s061_15_the_compare_is_read_once_per_base_tag(ts: ModuleType) -> None:
+def test_s061_15_the_compare_is_read_once_per_base_tag() -> None:
     gh = Compare(["docs/a.md"])
     revisits = tag_reads.revisits(tags(), no_graphql, gh)
-    stable = ts.latest_stable(tags()["nodes"])
+    stable = triage_rules.latest_stable(tags()["nodes"])
     for number, at in ((7, "2026-09-10T10:00:00Z"), (8, "2026-09-20T10:00:00Z")):
         item = postponed(at=at, number=number)
-        state = ts.classify_open(item, "Triage:", "postponed", {}, stable, REPO, revisits=revisits)
+        state = triage_rules.classify_open(item, "Triage:", "postponed", {}, stable, REPO, revisits=revisits)
         assert state == ("POSTPONED", "waits on src/a/**")
     assert len(gh.calls) == 1
 
 
-def test_s061_15_a_full_page_of_files_reads_the_next_page(ts: ModuleType) -> None:
+def test_s061_15_a_full_page_of_files_reads_the_next_page() -> None:
     gh = Compare([f"docs/{i}.md" for i in range(100)], ["src/a/x.py"])
-    assert read(ts, postponed(), gh) == ("REVISIT", "postponed before v1.3.0; src/a/x.py changed")
+    assert read(postponed(), gh) == ("REVISIT", "postponed before v1.3.0; src/a/x.py changed")
     assert [c[-1].rsplit("&", 1)[-1] for c in gh.calls] == ["page=1", "page=2"]
     assert all("per_page=100" in c[-1] for c in gh.calls)
 
 
-def test_s061_15_a_compare_at_githubs_cap_of_300_files_reads_revisit(ts: ModuleType) -> None:
+def test_s061_15_a_compare_at_githubs_cap_of_300_files_reads_revisit() -> None:
     gh = Compare([f"docs/{i}.md" for i in range(300)])
-    assert read(ts, postponed(), gh) == ("REVISIT", "postponed before v1.3.0")
+    assert read(postponed(), gh) == ("REVISIT", "postponed before v1.3.0")
     assert len(gh.calls) == 1
 
 
-def test_s061_15_no_stable_tag_before_the_comment_reads_revisit(ts: ModuleType) -> None:
+def test_s061_15_no_stable_tag_before_the_comment_reads_revisit() -> None:
     gh = Compare()
-    assert read(ts, postponed(at="2026-07-01T10:00:00Z"), gh) == ("REVISIT", "postponed before v1.3.0")
+    assert read(postponed(at="2026-07-01T10:00:00Z"), gh) == ("REVISIT", "postponed before v1.3.0")
     assert gh.calls == []
 
 
-def test_s061_15_older_tags_are_paged_back_to_the_base(ts: ModuleType) -> None:
+def test_s061_15_older_tags_are_paged_back_to_the_base() -> None:
     calls: list[str | int] = []
 
     def older(query: str, variables: dict[str, str | int]) -> dict[str, Any]:
-        assert query == ts.TAGS_PAGE
+        assert query == repo_reads.TAGS_PAGE
         calls.append(variables["cursor"])
         return {"data": {"repository": {"tags": tags(None, [("v1.0.0", "2026-06-01T10:00:00Z")])}}}
 
     connection = tags("t1", [("v1.3.0", "2026-10-01T10:00:00Z")])
     gh = Compare(["docs/a.md"])
     revisits = tag_reads.revisits(connection, older, gh)
-    stable = ts.latest_stable(connection["nodes"])
+    stable = triage_rules.latest_stable(connection["nodes"])
     item = postponed(at="2026-07-01T10:00:00Z")
-    state = ts.classify_open(item, "Triage:", "postponed", {}, stable, REPO, revisits=revisits)
+    state = triage_rules.classify_open(item, "Triage:", "postponed", {}, stable, REPO, revisits=revisits)
     assert state == ("POSTPONED", "waits on src/a/**")
     assert calls == ["t1"]
     assert gh.calls[0][-1].startswith("repos/o/r/compare/v1.0.0...v1.3.0?")
 
 
-def test_s061_15_a_compare_gh_refuses_exits_2(ts: ModuleType, capsys: pytest.CaptureFixture[str]) -> None:
-    with pytest.raises(SystemExit) as exc, ts.failing():
-        read(ts, postponed(), Compare(code=1))
-    assert exc.value.code == 2
-    assert "compare/v1.2.0...v1.3.0" in capsys.readouterr().err
+def test_s061_15_a_compare_gh_refuses_exits_2(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(item_rules.RulesFailed) as exc:
+        read(postponed(), Compare(code=1))
+    assert "compare/v1.2.0...v1.3.0" in str(exc.value)
 
 
-def test_s061_16_without_the_line_it_reads_as_before(ts: ModuleType) -> None:
+def test_s061_16_without_the_line_it_reads_as_before() -> None:
     gh = Compare()
     plain = verdicts.verdict("postponed", ", no goal it serves yet.")
-    assert read(ts, postponed(plain), gh) == ("REVISIT", "postponed before v1.3.0")
-    assert read(ts, postponed(plain, at="2026-10-05T10:00:00Z"), gh) == ("POSTPONED", "")
+    assert read(postponed(plain), gh) == ("REVISIT", "postponed before v1.3.0")
+    assert read(postponed(plain, at="2026-10-05T10:00:00Z"), gh) == ("POSTPONED", "")
     assert gh.calls == []
 
 
@@ -188,18 +188,18 @@ def test_s061_16_without_the_line_it_reads_as_before(ts: ModuleType) -> None:
         "```\nRevisit on: src/a\n```",
     ],
 )
-def test_s061_17_a_revisit_line_in_the_prose_counts_for_nothing(ts: ModuleType, line: str) -> None:
+def test_s061_17_a_revisit_line_in_the_prose_counts_for_nothing(line: str) -> None:
     """Spec 160: the paths are the verdict marker's revisit key; a prose line, readable or not,
     reads as no paths at all"""
     body = verdicts.verdict("postponed", f".\n\n{line}")
-    assert read(ts, postponed(body), Compare()) == ("REVISIT", "postponed before v1.3.0")
-    assert read(ts, postponed(body, at="2026-10-05T10:00:00Z"), Compare()) == ("POSTPONED", "")
+    assert read(postponed(body), Compare()) == ("REVISIT", "postponed before v1.3.0")
+    assert read(postponed(body, at="2026-10-05T10:00:00Z"), Compare()) == ("POSTPONED", "")
 
 
-def test_s061_14_several_paths_are_listed_in_the_note(ts: ModuleType) -> None:
+def test_s061_14_several_paths_are_listed_in_the_note() -> None:
     body = verdicts.postponed(".", "docs/product.md", "docs/product/**")
     gh = Compare(["src/a.py"])
-    assert read(ts, postponed(body), gh) == ("POSTPONED", "waits on docs/product.md, docs/product/**")
+    assert read(postponed(body), gh) == ("POSTPONED", "waits on docs/product.md, docs/product/**")
 
 
 @pytest.mark.parametrize(
@@ -220,7 +220,7 @@ def test_s061_14_several_paths_are_listed_in_the_note(ts: ModuleType) -> None:
         ("**/gate.py", "src/shipmill/gate.py", True),
     ],
 )
-def test_s061_18_a_path_matches_by_its_own_glob_rules(ts: ModuleType, path: str, filename: str, matches: bool) -> None:
+def test_s061_18_a_path_matches_by_its_own_glob_rules(path: str, filename: str, matches: bool) -> None:
     assert item_rules.glob_match(path, filename) is matches
 
 

@@ -13,6 +13,7 @@ import pytest
 
 from shipmill import item_rules
 from shipmill.commands import state_triage
+from shipmill.domain.items import triage_rows, triage_text
 from shipmill.forge import item_facts
 from shipmill.state import triage as triage_state
 
@@ -61,42 +62,42 @@ def closed_node(reason: str, *labels: str) -> dict[str, Any]:
 # -- which opportunity a request was grouped into ----------------------------------------------
 
 
-def test_2054_the_newest_trusted_opportunity_verdict_names_the_opportunity(ts: ModuleType) -> None:
-    assert ts.grouped_opportunity(request(7, grouped(8)), "Triage:", None, REPO) == ("o", "r", 8)
+def test_2054_the_newest_trusted_opportunity_verdict_names_the_opportunity() -> None:
+    assert triage_text.grouped_opportunity(request(7, grouped(8)), "Triage:", None, REPO) == ("o", "r", 8)
     # a hold sentence in that verdict is prose, which names nothing (S-160-23)
     held = request(7, verdicts.verdict("opportunity", ": handed over. On hold: waits on o/r#8, its opportunity."))
-    assert ts.grouped_opportunity(held, "Triage:", None, REPO) is None
+    assert triage_text.grouped_opportunity(held, "Triage:", None, REPO) is None
     # the newest trusted verdict counts: a later one of another kind names none
     later = request(7, grouped(8), verdicts.verdict("clarify", ": which flag?"))
-    assert ts.grouped_opportunity(later, "Triage:", None, REPO) is None
+    assert triage_text.grouped_opportunity(later, "Triage:", None, REPO) is None
     # handed to intake, never grouped
-    assert ts.grouped_opportunity(request(7, HANDED), "Triage:", None, REPO) is None
+    assert triage_text.grouped_opportunity(request(7, HANDED), "Triage:", None, REPO) is None
     # an opportunity issue itself is the maintainer's to accept, never a grouped request
     own = request(8, grouped(8), labels=("opportunity",))
-    assert ts.grouped_opportunity(own, "Triage:", None, REPO) is None
+    assert triage_text.grouped_opportunity(own, "Triage:", None, REPO) is None
     # another repo's issue is no opportunity of this one
     other = request(7, verdicts.grouped("acme/web#8"))
-    assert ts.grouped_opportunity(other, "Triage:", None, REPO) is None
+    assert triage_text.grouped_opportunity(other, "Triage:", None, REPO) is None
 
 
-def test_3491_the_facts_name_the_opportunity_of_the_items_own_repo_as_the_text_does(ts: ModuleType) -> None:
+def test_3491_the_facts_name_the_opportunity_of_the_items_own_repo_as_the_text_does() -> None:
     """A verdict may name another repo's item first: the own repo's one is the opportunity"""
     for named, own in ((("acme/web#8", "#9"), 9), (("acme/web#8",), None), (("#7", "#9"), None)):
         node = request(7, verdicts.verdict("opportunity", ": grouped.", grouped=named))
         facts = item_facts.issue_facts(node, REPO)
         said_by_facts = item_rules.opportunity_rule(facts, None)
-        assert said_by_facts == ts.grouped_opportunity(node, "Triage:", None, REPO)
+        assert said_by_facts == triage_text.grouped_opportunity(node, "Triage:", None, REPO)
         assert said_by_facts == (None if own is None else ("o", "r", own))
 
 
-def test_2054_an_untrusted_authors_grouped_into_comment_is_ignored(ts: ModuleType) -> None:
+def test_2054_an_untrusted_authors_grouped_into_comment_is_ignored() -> None:
     """D-16: an outsider's triage comment neither groups a request nor names its opportunity"""
     spoofed = request(7, HANDED, said(grouped(8), by="NONE", at="2026-11-04T09:00:00Z"))
-    assert ts.grouped_opportunity(spoofed, "Triage:", None, REPO) is None
+    assert triage_text.grouped_opportunity(spoofed, "Triage:", None, REPO) is None
     alone = request(7, said(grouped(8), by="CONTRIBUTOR"))
-    assert ts.grouped_opportunity(alone, "Triage:", None, REPO) is None
+    assert triage_text.grouped_opportunity(alone, "Triage:", None, REPO) is None
     bot = request(7, {**said(grouped(8), by="NONE"), "author": {"__typename": "Bot", "login": "app"}})
-    assert ts.grouped_opportunity(bot, "Triage:", "app[bot]", REPO) == ("o", "r", 8)
+    assert triage_text.grouped_opportunity(bot, "Triage:", "app[bot]", REPO) == ("o", "r", 8)
 
 
 # -- the state it reads --------------------------------------------------------------------------
@@ -127,19 +128,19 @@ DECLINED = ("OPPORTUNITY_CLOSED", "opportunity #8 closed declined")
     ],
 )
 def test_2054_a_request_whose_opportunity_closed_reads_opportunity_closed(
-    ts: ModuleType, found: tuple[str, str], state: str, planned: set[Any], expected: tuple[str, str]
+    found: tuple[str, str], state: str, planned: set[Any], expected: tuple[str, str]
 ) -> None:
     assert item_rules.opportunity_closed(found, OPPORTUNITY, {OPPORTUNITY: state}, frozenset(planned)) == expected
 
 
-def test_2054_a_request_never_grouped_reads_as_before(ts: ModuleType) -> None:
+def test_2054_a_request_never_grouped_reads_as_before() -> None:
     assert item_rules.opportunity_closed(("TRIAGED", ""), None, {OPPORTUNITY: "CLOSED"}, frozenset()) == ("TRIAGED", "")
     # an opportunity whose state wasn't read (no node) holds its reading
     assert item_rules.opportunity_closed(("TRIAGED", ""), OPPORTUNITY, {}, frozenset()) == ("TRIAGED", "")
 
 
-def test_2054_it_is_an_action_named_in_the_help_and_the_docstring(ts: ModuleType) -> None:
-    assert "OPPORTUNITY_CLOSED" in ts.ACTION
+def test_2054_it_is_an_action_named_in_the_help_and_the_docstring() -> None:
+    assert "OPPORTUNITY_CLOSED" in triage_rows.ACTION
     assert "OPPORTUNITY_CLOSED" in str(state_triage.__doc__)
     assert "OPPORTUNITY_CLOSED" in help_of("state", "triage")
 

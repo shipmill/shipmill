@@ -14,10 +14,11 @@ from typing import Any
 import pytest
 
 from shipmill import config
+from shipmill.domain.items import closed_rules, triage_rows, triage_text
 from shipmill.gate import Action, decide, parse_findings
 from shipmill.state import triage as triage_state
 
-from . import questions, threads, verdicts, watch_out
+from . import questions, threads, triage_rules, verdicts, watch_out
 from .in_process import gh_answering, triage_run
 from .test_triage_state import comment, depends_read, first_page, forward, open_issue
 
@@ -73,9 +74,9 @@ def node(ref: str, state: str = "OPEN", reason: str | None = None) -> dict[str, 
     return {"number": int(number), "state": state, "stateReason": reason, "repository": {"nameWithOwner": repo}}
 
 
-def state_of(ts: ModuleType, item: dict[str, Any], home: str | None = None, trusted_only: bool = False) -> Any:
-    gated = ts.gated(item, BOT, trusted_only, home)
-    return gated or ts.classify_open(item, "Triage:", "postponed", {}, None, REPO, BOT)
+def state_of(item: dict[str, Any], home: str | None = None, trusted_only: bool = False) -> Any:
+    gated = triage_text.gated(item, BOT, trusted_only, home)
+    return gated or triage_rules.classify_open(item, "Triage:", "postponed", {}, None, REPO, BOT)
 
 
 # -- S-038-13 ------------------------------------------------------------------------------
@@ -93,27 +94,27 @@ def state_of(ts: ModuleType, item: dict[str, Any], home: str | None = None, trus
         report(labels=("upstream", "human")),  # NO_ASSIGNEE
     ],
 )
-def test_s038_13_an_upstream_report_reads_upstream_whatever_else_it_would(ts: ModuleType, item: dict[str, Any]) -> None:
-    assert state_of(ts, item)[0] == "UPSTREAM"
-    assert state_of(ts, item, HOME)[0] == "UPSTREAM"
-    assert "UPSTREAM" not in ts.ACTION
+def test_s038_13_an_upstream_report_reads_upstream_whatever_else_it_would(item: dict[str, Any]) -> None:
+    assert state_of(item)[0] == "UPSTREAM"
+    assert state_of(item, HOME)[0] == "UPSTREAM"
+    assert "UPSTREAM" not in triage_rows.ACTION
 
 
-def test_s038_13_holds_and_children_never_move_an_upstream_report(ts: ModuleType) -> None:
+def test_s038_13_holds_and_children_never_move_an_upstream_report() -> None:
     item = report(comment(verdicts.verdict("implement")), comment("On hold: waits on #3"))
     item["body"] = "Depends on #3\n"
     item["blockedBy"] = forward([node("o/r#3")])
     item["subIssues"] = forward([node("acme/api#9", "CLOSED", "COMPLETED")])
     item["timelineItems"] = forward([{"willCloseTarget": True, "source": {"number": 8, "state": "OPEN"}}])
-    assert state_of(ts, item) == ("UPSTREAM", NO_HOME)
+    assert state_of(item) == ("UPSTREAM", NO_HOME)
 
 
-def test_s038_13_untrusted_is_read_first(ts: ModuleType) -> None:
+def test_s038_13_untrusted_is_read_first() -> None:
     item = report(author="eve", association="NONE")
-    assert state_of(ts, item, HOME, trusted_only=True) == ("UNTRUSTED", "opened by @eve (none)")
-    assert state_of(ts, item, HOME)[0] == "UPSTREAM"  # without --trusted-only, trust isn't read
+    assert state_of(item, HOME, trusted_only=True) == ("UNTRUSTED", "opened by @eve (none)")
+    assert state_of(item, HOME)[0] == "UPSTREAM"  # without --trusted-only, trust isn't read
     trusted = report(labels=("upstream", "needs-decision"))
-    assert state_of(ts, trusted, HOME, trusted_only=True)[0] == "UPSTREAM"
+    assert state_of(trusted, HOME, trusted_only=True)[0] == "UPSTREAM"
 
 
 FAKE_GH = """#!{python}
@@ -167,25 +168,25 @@ def test_s038_13_a_repo_whose_only_open_issue_reads_upstream_exits_0(tmp_path: P
 # -- S-038-14 ------------------------------------------------------------------------------
 
 
-def test_s038_14_the_note_names_the_coordinator_or_the_maintainer(ts: ModuleType) -> None:
-    assert state_of(ts, report(), HOME) == ("UPSTREAM", "routed by acme/product")
-    assert state_of(ts, report()) == ("UPSTREAM", "no coordinator: waits for the maintainer")
+def test_s038_14_the_note_names_the_coordinator_or_the_maintainer() -> None:
+    assert state_of(report(), HOME) == ("UPSTREAM", "routed by acme/product")
+    assert state_of(report()) == ("UPSTREAM", "no coordinator: waits for the maintainer")
 
 
-def test_s038_14_a_question_with_no_reply_asks_the_maintainer(ts: ModuleType) -> None:
+def test_s038_14_a_question_with_no_reply_asks_the_maintainer() -> None:
     labels = ("upstream", "needs-decision")
     asked = report(said(QUESTION, BOT, "NONE", bot=True), labels=labels)
-    assert state_of(ts, asked, HOME) == ("UPSTREAM", "routed by acme/product, asks the maintainer")
-    assert state_of(ts, asked) == ("UPSTREAM", f"{NO_HOME}, asks the maintainer")
+    assert state_of(asked, HOME) == ("UPSTREAM", "routed by acme/product, asks the maintainer")
+    assert state_of(asked) == ("UPSTREAM", f"{NO_HOME}, asks the maintainer")
     # a trusted reply answers it: the report still waits outside, and no longer asks
     answered = report(said(QUESTION, BOT, "NONE", bot=True), said("acme/api owns it"), labels=labels)
-    assert state_of(ts, answered, HOME) == ("UPSTREAM", "routed by acme/product")
+    assert state_of(answered, HOME) == ("UPSTREAM", "routed by acme/product")
     # an outsider's comment is no reply
     outsider = report(said(QUESTION, BOT, "NONE", bot=True), said("me!", "eve", "NONE"), labels=labels)
-    assert state_of(ts, outsider, HOME)[1].endswith(", asks the maintainer")
+    assert state_of(outsider, HOME)[1].endswith(", asks the maintainer")
     # a question without the needs-decision label asks nothing
     unlabelled = report(said(QUESTION, BOT, "NONE", bot=True))
-    assert state_of(ts, unlabelled, HOME) == ("UPSTREAM", "routed by acme/product")
+    assert state_of(unlabelled, HOME) == ("UPSTREAM", "routed by acme/product")
 
 
 @pytest.mark.parametrize("home", ["acme", "acme/", "/product", "a/b/c", "acme/pro duct", "../x", "acme/..", ""])
@@ -298,9 +299,9 @@ def waiting(body: str, blocked_by: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize("home", [None, HOME])
-def test_s038_16_an_issue_holding_on_its_report_reads_blocked_then_unblocked(ts: ModuleType, home: str | None) -> None:
+def test_s038_16_an_issue_holding_on_its_report_reads_blocked_then_unblocked(home: str | None) -> None:
     def read(state: str, reason: str | None) -> Any:
-        return state_of(ts, waiting("Depends on #5\n", [node("o/r#5", state, reason)]), home)
+        return state_of(waiting("Depends on #5\n", [node("o/r#5", state, reason)]), home)
 
     assert read("OPEN", None) == ("BLOCKED", "o/r#5:open")
     assert read("CLOSED", "COMPLETED") == ("UNBLOCKED", "o/r#5:closed")
@@ -310,13 +311,13 @@ def test_s038_16_an_issue_holding_on_its_report_reads_blocked_then_unblocked(ts:
 
 
 @pytest.mark.parametrize("home", [None, HOME])
-def test_s038_25_a_hold_on_another_repo_reads_as_spec_017_says(ts: ModuleType, home: str | None) -> None:
+def test_s038_25_a_hold_on_another_repo_reads_as_spec_017_says(home: str | None) -> None:
     item = waiting("Depends on other/lib#9\n", [])
-    assert ts.gated(item, BOT, False, home) is None
+    assert triage_text.gated(item, BOT, False, home) is None
     ref = ("other", "lib", 9)
 
     def read(states: dict[tuple[str, str, int], str]) -> Any:
-        return ts.classify_open(item, "Triage:", "postponed", states, None, REPO, BOT)
+        return triage_rules.classify_open(item, "Triage:", "postponed", states, None, REPO, BOT)
 
     assert read({ref: "OPEN"}) == ("BLOCKED", "other/lib#9:open")
     assert read({}) == ("BLOCKED", "other/lib#9:?")  # unreadable counts as open
@@ -324,9 +325,9 @@ def test_s038_25_a_hold_on_another_repo_reads_as_spec_017_says(ts: ModuleType, h
     assert read({ref: "CLOSED"}) == ("UNBLOCKED", "other/lib#9:closed")
     # a native relation naming another repo's issue holds the same way
     native = waiting("", [node("other/lib#9")])
-    assert state_of(ts, native, home) == ("BLOCKED", "other/lib#9:open(native)")
+    assert state_of(native, home) == ("BLOCKED", "other/lib#9:open(native)")
     closed = waiting("", [node("other/lib#9", "CLOSED", "COMPLETED")])
-    assert state_of(ts, closed, home) == ("UNBLOCKED", "other/lib#9:closed(native)")
+    assert state_of(closed, home) == ("UNBLOCKED", "other/lib#9:closed(native)")
 
 
 # -- #773 (D-60): a component's hold on an item of its home that it can't read -------------
@@ -348,11 +349,11 @@ def component_part(hold: str) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize("hold", ["comment", "depends"])
-def test_773_a_hold_on_the_home_it_cant_read_is_the_coordinators(ts: ModuleType, hold: str) -> None:
+def test_773_a_hold_on_the_home_it_cant_read_is_the_coordinators(hold: str) -> None:
     item = component_part(hold)
 
     def read(states: dict[tuple[str, str, int], str], home: str | None) -> Any:
-        return ts.classify_open(item, "Triage:", "postponed", states, None, REPO, BOT, home=home)
+        return triage_rules.classify_open(item, "Triage:", "postponed", states, None, REPO, BOT, home=home)
 
     # with --home, the state stays BLOCKED (no new state, no action) and the note says whose hold it is
     assert read({HELD: "UNKNOWN"}, HOME) == ("BLOCKED", f"{HOME}#11:unknown | {COORDINATOR}")
@@ -367,15 +368,17 @@ def test_773_a_hold_on_the_home_it_cant_read_is_the_coordinators(ts: ModuleType,
     assert read({HELD: "MERGED"}, HOME) == ("UNBLOCKED", f"{HOME}#11:merged")
     # an unreadable hold on a repo other than the home gets no coordinator note
     other = waiting("Depends on other/lib#9\n", [])
-    unread = ts.classify_open(
+    unread = triage_rules.classify_open(
         other, "Triage:", "postponed", {("other", "lib", 9): "UNKNOWN"}, None, REPO, BOT, home=HOME
     )
     assert unread == ("BLOCKED", "other/lib#9:unknown")
 
 
-def test_773_the_home_repo_itself_gets_no_coordinator_note(ts: ModuleType) -> None:
+def test_773_the_home_repo_itself_gets_no_coordinator_note() -> None:
     item = waiting("Depends on o/r#11\n", [])
-    found = ts.classify_open(item, "Triage:", "postponed", {("o", "r", 11): "UNKNOWN"}, None, REPO, BOT, home="o/r")
+    found = triage_rules.classify_open(
+        item, "Triage:", "postponed", {("o", "r", 11): "UNKNOWN"}, None, REPO, BOT, home="o/r"
+    )
     assert found == ("BLOCKED", "o/r#11:unknown")
 
 
@@ -433,13 +436,11 @@ def closed_report(closer: dict[str, Any] | None, reason: str = "COMPLETED") -> d
         ({"__typename": "Commit", "abbreviatedOid": "b3e999f", "message": "Quote: closes #5 mid-line"}, "COMPLETED"),
     ],
 )
-def test_s038_17_a_closed_upstream_report_is_never_a_suspect_close(
-    ts: ModuleType, closer: dict[str, Any] | None, reason: str
-) -> None:
+def test_s038_17_a_closed_upstream_report_is_never_a_suspect_close(closer: dict[str, Any] | None, reason: str) -> None:
     item = closed_report(closer, reason)
-    assert ts.classify_closed(item, "release-blocker", "incident", BOT) is None
-    assert ts.classify_closed(item, "release-blocker") is None
+    assert closed_rules.classify_closed(item, "release-blocker", "incident", BOT) is None
+    assert closed_rules.classify_closed(item, "release-blocker") is None
     # the same close of an issue without the label is suspect (a not-planned close never is)
     item["labels"]["nodes"] = []
     expected = None if reason == "NOT_PLANNED" else "SUSPECT_CLOSE"
-    assert (ts.classify_closed(item, "release-blocker") or (None,))[0] == expected
+    assert (closed_rules.classify_closed(item, "release-blocker") or (None,))[0] == expected

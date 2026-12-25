@@ -18,13 +18,14 @@ from shipmill import marker_text, model, present
 from shipmill import start as start_rules
 from shipmill.app import Openssl, UrllibApi
 from shipmill.commands.items_show import ItemsShown
+from shipmill.domain.items import item_rules, item_text
 from shipmill.errors import ReleaseError
 from shipmill.item_cache import ANSWER_AGE, Cache, Mode
 from shipmill.model import EdgeType, GateRecord, Holder, ItemFacts, ItemGraph, ItemRef, Kind, Node, PullRow, Triaged
 from shipmill.ops import item_answer
 from shipmill.start import Clause
 
-from . import item_commands, source_tree, threads
+from . import item_commands, source_tree, threads, triage_rules
 from . import test_s158_triage_context as context
 from .conftest import at_origin_head
 from .test_s158_item_cache import REPO, T0, Clock, Forge, issue, pull, ref
@@ -730,7 +731,6 @@ def test_3062_a_check_issue_answers_though_its_parent_has_a_parent_outside_the_d
     #70: the drill reads #71 as #70's parent, and the triage rules, which build a person reading
     for every open issue they derive, read #71's parent among the facts too. Spec 162: the parent
     is no blocker of it, but an ancestor over `part_of`"""
-    from shipmill.state import triage
 
     from . import verdicts
 
@@ -740,7 +740,7 @@ def test_3062_a_check_issue_answers_though_its_parent_has_a_parent_outside_the_d
     forge.put(issue(goal, children=(ref(head),)))
     forge.put(issue(head, children=(ref(check),), parent=ref(goal)))
     forge.put(issue(check, parent=ref(head), labels=model.Labels.of(["postponed"]), comments=(postpone,)))
-    rules = triage.TriageRules(triage.Setup(), triage.Releases(), dt.timedelta(hours=4))
+    rules = item_rules.TriageRules(item_rules.Setup(), triage_rules.Answers(), dt.timedelta(hours=4))
     found = answer(cache, check, rules)
     assert (root(found).state, root(found).holder, found.detail.own) == ("POSTPONED", Holder.POSTPONED, "postponed")
     assert not [e for e in found.edges if e.dst == ref(check) and e.type.blocking]
@@ -750,25 +750,23 @@ def test_3062_a_check_issue_answers_though_its_parent_has_a_parent_outside_the_d
 
 def test_3062_a_parents_parent_that_cant_be_read_is_named_with_why(cache: Cache, forge: Forge) -> None:
     """A parent the read path couldn't give is named as unread, not as a disagreement"""
-    from shipmill.state import triage
 
     check, head, goal = 70, 71, 72
     forge.put(issue(goal, children=(ref(head),)))
     forge.put(issue(head, children=(ref(check),), parent=ref(goal)))
     forge.put(issue(check, parent=ref(head)))
     forge.broken.add(ref(goal))
-    rules = triage.TriageRules(triage.Setup(), triage.Releases(), dt.timedelta(hours=4))
+    rules = item_rules.TriageRules(item_rules.Setup(), triage_rules.Answers(), dt.timedelta(hours=4))
     with pytest.raises(ReleaseError, match=r"acme/widget#71: its parent acme/widget#72 can't be read: "):
         answer(cache, check, rules)
 
 
 def test_3062_a_real_disagreement_names_both_parents() -> None:
-    from shipmill.state import triage
 
     with pytest.raises(ReleaseError, match="the read gives none, the facts name acme/widget#6$"):
-        triage.person_facts(issue(5, parent=ref(6)), None, None)
+        item_text.person_facts(issue(5, parent=ref(6)), None, None)
     with pytest.raises(ReleaseError, match=r"the read gives a parent \(OPEN\), the facts name none$"):
-        triage.person_facts(issue(5), None, triage.Parent("OPEN", None, None))
+        item_text.person_facts(issue(5), None, item_text.Parent("OPEN", None, None))
 
 
 # -- #3096: the rules' direction, read in-process in the --repo checkout at its origin/HEAD

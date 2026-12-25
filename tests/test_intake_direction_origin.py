@@ -12,7 +12,6 @@ import re
 import subprocess
 import sys
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
 import pytest
@@ -21,6 +20,7 @@ from shipmill import question_family
 from shipmill.agent_marker import marked
 from shipmill.commands import product_show, state_intake
 from shipmill.domain.errors import ShipmillError
+from shipmill.forge import plan_filing
 from shipmill.store import checkout as checkouts
 
 from . import plans, verdicts
@@ -178,13 +178,10 @@ def test_s169_26_a_checkout_whose_origin_head_has_no_direction_reads_its_working
 
 
 @pytest.mark.parametrize("number", [2175, 2177], ids=["G-3 by 2026-12-31", "G-9 by 2027-03-31"])
-def test_2270_each_plan_reads_open_then_accepted_whatever_its_goal(
-    ist: ModuleType, checkout: Path, tmp_path: Path, number: int
-) -> None:
+def test_2270_each_plan_reads_open_then_accepted_whatever_its_goal(checkout: Path, tmp_path: Path, number: int) -> None:
     def row(plan: dict[str, Any]) -> Any:
-        (found,) = ist.plan_issue_rows(
+        (found,) = plan_filing.plan_issue_rows(
             [plan],
-            marker="Triage:",
             bot_login=BOT,
             filing=lambda issue, kept: ("PLAN_ACCEPTED", "unfiled"),
             maintainers=MAINTAINERS,
@@ -221,13 +218,12 @@ def test_2270_a_run_in_a_lagging_checkout_reads_each_plan_open_with_its_date(che
     assert all(DATE.fullmatch(str(r["answer_by"])) for r in rows.values()), rows
 
 
-def test_2270_a_lagging_working_tree_no_longer_reads_g9s_plan_malformed(ist: ModuleType, checkout: Path) -> None:
+def test_2270_a_lagging_working_tree_no_longer_reads_g9s_plan_malformed(checkout: Path) -> None:
     """The cause, read without the fix's origin/HEAD: the working tree's direction lists no G-9,
     and since spec 160 a plan's state reads its pair alone, never checked against the direction
     (PLAN_MALFORMED is retired), so the plan still reads open"""
-    (found,) = ist.plan_issue_rows(
+    (found,) = plan_filing.plan_issue_rows(
         [plan_issue(2177)],
-        marker="Triage:",
         bot_login=BOT,
         filing=lambda issue, kept: ("PLAN_ACCEPTED", "unfiled"),
         now=PLANS_NOW,

@@ -22,7 +22,6 @@ from shipmill.domain.leaks import Finding, Text
 from shipmill.gitrepo import Git
 
 SHORT = 7  # a commit's characters a finding names
-COMMAND = "shipmill leaks push"  # the command a refusal names
 # what `leaks push` says of a source ref that names no commit, such as a branch an earlier part
 # of the same Bash command creates; hooks/delivery.py's LEAKS_MISSING_REF mirrors it (#1542)
 MISSING_REF = "doesn't exist in this checkout yet"

@@ -13,7 +13,7 @@ import pytest
 from shipmill.state import intake as intake_module
 from shipmill.state import triage as triage_state
 
-from . import verdicts
+from . import triage_rules, verdicts
 from .test_intake_state import Fake, states
 from .test_intake_state import issue as request
 from .test_parent_check import part, parted
@@ -62,31 +62,31 @@ def labelled(*comments: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def classify(ts: ModuleType, item: dict[str, Any], stable: Any = None) -> tuple[str, str]:
-    found: tuple[str, str] = ts.classify_open(item, "Triage:", "postponed", {}, stable, REPO, BOT, {})
+def classify(item: dict[str, Any], stable: Any = None) -> tuple[str, str]:
+    found: tuple[str, str] = triage_rules.classify_open(item, "Triage:", "postponed", {}, stable, REPO, BOT, {})
     return found
 
 
-def test_1766_a_postponed_label_without_a_triage_comment_reads_new(ts: ModuleType) -> None:
-    assert classify(ts, labelled()) == ("NEW", UNTRIAGED)
+def test_1766_a_postponed_label_without_a_triage_comment_reads_new() -> None:
+    assert classify(labelled()) == ("NEW", UNTRIAGED)
     chatter = said("Any news on this?", "2026-09-01T10:00:00Z", "ana", "OWNER")
-    assert classify(ts, labelled(chatter)) == ("NEW", UNTRIAGED)
+    assert classify(labelled(chatter)) == ("NEW", UNTRIAGED)
 
 
-def test_1766_an_untrusted_triage_comment_gives_the_label_no_reason(ts: ModuleType) -> None:
+def test_1766_an_untrusted_triage_comment_gives_the_label_no_reason() -> None:
     for comment in (
         said(POSTPONE, "2026-09-01T10:00:00Z", "mallory", "NONE"),
         said(POSTPONE, "2026-09-01T10:00:00Z", "carl", "CONTRIBUTOR"),
         said(POSTPONE, "2026-09-01T10:00:00Z", "other-app", "NONE", bot=True),  # another App is no one
     ):
-        assert classify(ts, labelled(comment)) == ("NEW", UNTRIAGED), comment
-    stable = ts.latest_stable([{"name": "v1.2.0", "target": {"tagger": {"date": STABLE_AT}}}])
+        assert classify(labelled(comment)) == ("NEW", UNTRIAGED), comment
+    stable = triage_rules.latest_stable([{"name": "v1.2.0", "target": {"tagger": {"date": STABLE_AT}}}])
     old = said(POSTPONE, "2026-09-01T10:00:00Z", "mallory", "NONE")
-    assert classify(ts, labelled(old), stable) == ("NEW", UNTRIAGED)  # nor reads REVISIT
+    assert classify(labelled(old), stable) == ("NEW", UNTRIAGED)  # nor reads REVISIT
 
 
-def test_1766_a_trusted_triage_comment_reads_postponed_and_revisit_as_before(ts: ModuleType) -> None:
-    stable = ts.latest_stable([{"name": "v1.2.0", "target": {"tagger": {"date": STABLE_AT}}}])
+def test_1766_a_trusted_triage_comment_reads_postponed_and_revisit_as_before() -> None:
+    stable = triage_rules.latest_stable([{"name": "v1.2.0", "target": {"tagger": {"date": STABLE_AT}}}])
     for login, association, bot in (
         ("ana", "OWNER", False),
         ("ben", "MEMBER", False),
@@ -95,26 +95,26 @@ def test_1766_a_trusted_triage_comment_reads_postponed_and_revisit_as_before(ts:
     ):
         early = said(POSTPONE, "2026-09-01T10:00:00Z", login, association, bot)
         late = said(POSTPONE, "2026-09-20T10:00:00Z", login, association, bot)
-        assert classify(ts, labelled(early)) == ("POSTPONED", ""), login
-        assert classify(ts, labelled(early), stable) == ("REVISIT", "postponed before v1.2.0"), login
-        assert classify(ts, labelled(late), stable) == ("POSTPONED", ""), login
+        assert classify(labelled(early)) == ("POSTPONED", ""), login
+        assert classify(labelled(early), stable) == ("REVISIT", "postponed before v1.2.0"), login
+        assert classify(labelled(late), stable) == ("POSTPONED", ""), login
 
 
-def test_1766_a_postpone_split_still_reads_postponed(ts: ModuleType) -> None:
+def test_1766_a_postpone_split_still_reads_postponed() -> None:
     # Part of #1 merged, the rest postponed: its triage comment is the --bot-login's
     held = parted([part(21)], labels=("postponed",))
-    assert ts.classify_open(held, "Triage:", "postponed", {}, None, REPO, BOT, {})[0] == "POSTPONED"
+    assert triage_rules.classify_open(held, "Triage:", "postponed", {}, None, REPO, BOT, {})[0] == "POSTPONED"
     # with no trusted triage comment the label says nothing: it reads as unlabelled, by its check
     held["comments"]["nodes"] = held["comments"]["nodes"][:1]  # its body's reading alone (spec 160)
-    assert ts.classify_open(held, "Triage:", "postponed", {}, None, REPO, BOT, {})[0] == "VERIFY_DUE"
+    assert triage_rules.classify_open(held, "Triage:", "postponed", {}, None, REPO, BOT, {})[0] == "VERIFY_DUE"
 
 
-def test_1766_intake_reads_the_label_as_triage_does(ist: ModuleType) -> None:
+def test_1766_intake_reads_the_label_as_triage_does() -> None:
     bare = request(1, labels=("postponed",))  # triage reads NEW: a request like any untriaged one
     stranger = request(2, labels=("postponed",))
     stranger["comments"]["nodes"] = [said(POSTPONE, "2026-10-01T10:00:00Z", "mallory", "NONE")]
     member = request(3, POSTPONE, labels=("postponed",))  # triage reads POSTPONED: triage's
     handed = request(4, verdicts.verdict("opportunity", ". Grouped"), labels=("postponed",))  # trusted: triage's
     fake = Fake([bare, stranger, member, handed], [])
-    found = states(ist, fake)
+    found = states(fake)
     assert {n for n, (s, _) in found.items() if s == "NEW_FEEDBACK"} == {1, 2}

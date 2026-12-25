@@ -13,11 +13,12 @@ import pytest
 
 from shipmill import question_family
 from shipmill.asking import RelayRefused
+from shipmill.domain.items import triage_rows, triage_text
 from shipmill.findings import Finding
 from shipmill.state import triage as triage_state
 from shipmill.walk import Changes, Handed, Swept, walk
 
-from . import questions, threads, verdicts, watch_out
+from . import questions, threads, triage_rules, verdicts, watch_out
 from .test_direction_rows import BOT as DIRECTION_BOT
 from .test_direction_rows import QUESTION as DIRECTION_QUESTION
 from .test_direction_rows import issue as direction_issue
@@ -108,9 +109,9 @@ def test_a_relay_by_anyone_but_the_app_asks_on_a_direction_issue(ws: ModuleType)
 # -- any other issue ---------------------------------------------------------------------------
 
 
-def state(ts: ModuleType, item: dict[str, Any], bot_login: str | None = BOT) -> tuple[str, str]:
+def state(item: dict[str, Any], bot_login: str | None = BOT) -> tuple[str, str]:
     """As triage_state.py's main reads an open issue"""
-    found: tuple[str, str] = ts.gated(item, bot_login, False) or ts.classify_open(
+    found: tuple[str, str] = triage_text.gated(item, bot_login, False) or triage_rules.classify_open(
         item, "Triage:", "postponed", {}, None, REPO, bot_login
     )
     return found
@@ -120,30 +121,30 @@ VERDICT = comment(verdicts.verdict("clarify", ". Waits on your decision below"),
 
 
 @pytest.mark.parametrize("relay", [SPAN, OWN], ids=["option", "own"])
-def test_a_relay_with_the_label_off_reads_decided(ts: ModuleType, relay: str) -> None:
+def test_a_relay_with_the_label_off_reads_decided(relay: str) -> None:
     item = issue(VERDICT, comment(QUESTION, BOT, "NONE"), comment(relay, BOT, "NONE"), labels=())
-    assert state(ts, item) == ("DECIDED", "answered by @romamo, relayed")
-    assert "DECIDED" in ts.ACTION
+    assert state(item) == ("DECIDED", "answered by @romamo, relayed")
+    assert "DECIDED" in triage_rows.ACTION
 
 
 @pytest.mark.parametrize("relay", LEGACY, ids=["code-span", "bare"])
-def test_2960_a_legacy_relay_is_no_relay(ts: ModuleType, ws: ModuleType, relay: str) -> None:
+def test_2960_a_legacy_relay_is_no_relay(ws: ModuleType, relay: str) -> None:
     """spec 160 section 6: a `Decision by` header with no relay marker is prose no reader reads"""
     item = issue(VERDICT, comment(QUESTION, BOT, "NONE"), comment(relay, BOT, "NONE"), labels=())
-    assert state(ts, item)[0] != "DECIDED"
+    assert state(item)[0] != "DECIDED"
     thread = [(BOT, "NONE", UPGRADE_QUESTION), (BOT, "NONE", relay)]
     upgrades = Upgrades(ws, [upgrade_issue(ws, 12)], comments={12: threads.rows(*thread)})
     assert upgrades.pending == [("#12", "changelog-fragments: ask the maintainer (upgrade = propose)")]
 
 
 @pytest.mark.parametrize("reason", ["format", "zone"])
-def test_d93_a_relay_its_marker_refuses_reads_relay_refused(ts: ModuleType, reason: str) -> None:
+def test_d93_a_relay_its_marker_refuses_reads_relay_refused(reason: str) -> None:
     """S-160-24: triage reads a relay's refusal from its marker's refused=, as pr_gate.py does;
     #1302: the label is off, so the refused relay is an action, a session asks again"""
     refused = relay_of(option=1, refused=reason)
     item = issue(VERDICT, comment(QUESTION, BOT, "NONE"), comment(refused, BOT, "NONE"), labels=())
-    assert state(ts, item) == ("RELAY_REFUSED", f"relay not counted: {reason}")
-    assert "RELAY_REFUSED" in ts.ACTION  # the script exits 1 on it
+    assert state(item) == ("RELAY_REFUSED", f"relay not counted: {reason}")
+    assert "RELAY_REFUSED" in triage_rows.ACTION  # the script exits 1 on it
 
 
 REFUSED = relay_of(option=1, refused="format")  # a relay its marker says isn't counted
@@ -157,16 +158,16 @@ REASKED = questions.question(
 )
 
 
-def test_1302_a_question_asked_again_after_a_refused_relay_reads_needs_decision(ts: ModuleType) -> None:
+def test_1302_a_question_asked_again_after_a_refused_relay_reads_needs_decision() -> None:
     thread = (VERDICT, comment(QUESTION, BOT, "NONE"), comment(REFUSED, BOT, "NONE"), comment(REASKED, BOT, "NONE"))
-    assert state(ts, issue(*thread)) == ("NEEDS_DECISION", "waits on a reply")
+    assert state(issue(*thread)) == ("NEEDS_DECISION", "waits on a reply")
     # before the label is back on, the relay is older than the newest question: no relay to read
-    assert state(ts, issue(*thread, labels=()))[0] == "TRIAGED"
+    assert state(issue(*thread, labels=()))[0] == "TRIAGED"
 
 
-def test_1302_a_refused_relay_with_the_label_on_still_waits(ts: ModuleType) -> None:
+def test_1302_a_refused_relay_with_the_label_on_still_waits() -> None:
     item = issue(VERDICT, comment(QUESTION, BOT, "NONE"), comment(REFUSED, BOT, "NONE"))
-    assert state(ts, item) == ("NEEDS_DECISION", "waits on a reply")
+    assert state(item) == ("NEEDS_DECISION", "waits on a reply")
 
 
 def test_1302_a_refused_relay_reads_ask_again_on_an_upgrade_issue(ws: ModuleType) -> None:
@@ -201,29 +202,29 @@ def test_1302_tier_6_hands_relay_refused_and_tier_4_never_does(ws: ModuleType) -
         relay_of(option=2),  # another option
     ],
 )
-def test_d93_a_counted_relay_reads_decided(ts: ModuleType, relay: str) -> None:
+def test_d93_a_counted_relay_reads_decided(relay: str) -> None:
     item = issue(VERDICT, comment(QUESTION, BOT, "NONE"), comment(relay, BOT, "NONE"), labels=())
-    assert state(ts, item) == ("DECIDED", "answered by @romamo, relayed")
+    assert state(item) == ("DECIDED", "answered by @romamo, relayed")
 
 
-def test_a_triage_comment_after_the_relay_took_it_up(ts: ModuleType) -> None:
+def test_a_triage_comment_after_the_relay_took_it_up() -> None:
     taken = comment(verdicts.verdict("implement", ", on `@romamo`'s answer"), BOT, "NONE")
     item = issue(VERDICT, comment(QUESTION, BOT, "NONE"), comment(SPAN, BOT, "NONE"), taken, labels=())
-    assert state(ts, item) == ("NEEDS_PR", "")
+    assert state(item) == ("NEEDS_PR", "")
 
 
-def test_without_bot_login_nothing_is_a_relay(ts: ModuleType) -> None:
+def test_without_bot_login_nothing_is_a_relay() -> None:
     verdict = comment(verdicts.verdict("clarify", ". Waits on your decision below"))
     item = issue(verdict, comment(QUESTION), comment(SPAN, "amy", "OWNER"), labels=())
-    assert state(ts, item, None) == ("TRIAGED", "")
+    assert state(item, None) == ("TRIAGED", "")
 
 
-def test_s171_46_a_relay_that_counts_answers_an_issue_with_the_label_still_on(ts: ModuleType) -> None:
+def test_s171_46_a_relay_that_counts_answers_an_issue_with_the_label_still_on() -> None:
     item = issue(VERDICT, comment(QUESTION, BOT, "NONE"), comment(SPAN, BOT, "NONE"))
-    assert state(ts, item) == ("DECIDED", "answered by @romamo")
+    assert state(item) == ("DECIDED", "answered by @romamo")
 
 
-def test_an_open_pull_request_reads_in_progress_over_a_relay(ts: ModuleType) -> None:
+def test_an_open_pull_request_reads_in_progress_over_a_relay() -> None:
     item = issue(VERDICT, comment(QUESTION, BOT, "NONE"), comment(SPAN, BOT, "NONE"), labels=())
     item["timelineItems"] = {
         "nodes": [
@@ -234,7 +235,7 @@ def test_an_open_pull_request_reads_in_progress_over_a_relay(ts: ModuleType) -> 
             }
         ]
     }
-    assert state(ts, item)[0] == "IN_PROGRESS"
+    assert state(item)[0] == "IN_PROGRESS"
 
 
 # -- the gate's tiers --------------------------------------------------------------------------
@@ -253,11 +254,11 @@ def test_tier_6_reads_a_relayed_decided_that_tier_4_never_reads(ws: ModuleType) 
     assert ws.relayed_rows([ws.Row("ISSUES", "o/r", "NEW #5", "fix")], triage) == []
 
 
-def test_a_relay_on_an_issue_labelled_decided_is_tier_6s_alone(ts: ModuleType, ws: ModuleType) -> None:
+def test_a_relay_on_an_issue_labelled_decided_is_tier_6s_alone(ws: ModuleType) -> None:
     # labelled decided (spec 030) with needs-decision off: tier 4's --label decided read reads
     # the relay too, so tier 4 leaves it to tier 6, or a tick hands #7 from both tiers (D-58)
     item = issue(VERDICT, comment(QUESTION, BOT, "NONE"), comment(SPAN, BOT, "NONE"), labels=("decided",))
-    assert state(ts, item) == ("DECIDED", "answered by @romamo, relayed")
+    assert state(item) == ("DECIDED", "answered by @romamo, relayed")
     triage = "\n".join([line(4, "DECIDED", "answered by @amy"), line(7, "DECIDED", "answered by @romamo, relayed")])
     found = [ws.Row("ISSUES", "o/r", "DECIDED #4 #7", "fix"), ws.Row("VETOED", "o/r", "#2", "fix")]
     assert [(r.state, r.detail) for r in ws.asked_issues(found, triage)] == [("ISSUES", "DECIDED #4"), ("VETOED", "#2")]

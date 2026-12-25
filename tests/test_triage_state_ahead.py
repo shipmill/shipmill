@@ -13,11 +13,14 @@ from typing import Any
 
 import pytest
 
+from shipmill.domain.items import item_rules
+from shipmill.forge import triage_queries
 from shipmill.forge.triage_ahead import RevisitsAhead
 from shipmill.state import triage as triage_state
 
-from . import items, tag_reads, threads, verdicts
+from . import items, tag_reads, threads, triage_rules, verdicts
 from .gh_fakes import ARGS
+from .triage_out import as_lines
 
 pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
 
@@ -199,9 +202,7 @@ def run_script(fakes: Path, answers_file: Path, log: Path, seed: str) -> subproc
     }
     # a checkout without docs/product.md: spec 111's reads stay off
     cmd = [sys.executable, str(SCRIPT), "o/r", "--json"]
-    return triage_state.answered(
-        subprocess.run(cmd, capture_output=True, text=True, check=False, env=env, cwd=fakes.parent)
-    )
+    return as_lines(subprocess.run(cmd, capture_output=True, text=True, check=False, env=env, cwd=fakes.parent))
 
 
 def test_1469_the_full_output_is_the_same_whichever_call_answers_first(tmp_path: Path) -> None:
@@ -254,42 +255,37 @@ class Gh:
 @pytest.mark.parametrize("seed", ["a", "b", "c"])
 def test_1469_fetch_reads_the_same_data_with_its_calls_started_ahead(ts: ModuleType, seed: str) -> None:
     alone = Gh(answers(), seed)
-    one_by_one = ts.fetch("o/r", 20, run=lambda q, v: ts.gh_graphql(q, v, alone))
+    one_by_one = triage_rules.fetch("o/r", 20, run=lambda q, v: ts.gh_graphql(q, v, alone))
     together = Gh(answers(), seed)
-    ahead = ts.Ahead(together)
-    fetched = ts.fetch("o/r", 20, run=ahead.graphql, ahead=ahead)
+    ahead = triage_rules.ahead(together)
+    fetched = triage_rules.fetch("o/r", 20, run=ahead.graphql, ahead=ahead)
     assert fetched == one_by_one
     assert sorted(together.calls) == sorted(alone.calls)
     assert alone.calls[:2] == ["first", "open:p1"]  # the run itself still pages in its order
 
 
-def test_1469_compares_started_ahead_fail_in_the_order_the_run_reads_them(
-    ts: ModuleType, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_1469_compares_started_ahead_fail_in_the_order_the_run_reads_them(capsys: pytest.CaptureFixture[str]) -> None:
     data = answers()
     page = "?per_page=100&page=1"
     first, second = f"repos/o/r/compare/v1.1.0...v1.3.0{page}", f"repos/o/r/compare/v1.2.0...v1.3.0{page}"
     data[first], data[second] = [1, {}], [1, {}]
     gh = Gh(data, "a", delays={first: 0.3})  # the one read first answers last
-    ahead = ts.Ahead(gh)
+    ahead = triage_rules.ahead(gh)
     connection = data["first"][1]["data"]["repository"]["tags"]
     revisits = tag_reads.revisits(connection, ahead.graphql, ahead)
     items = [postponed(13, "2026-08-10T10:00:00Z", "docs/**"), postponed(12, "2026-09-10T10:00:00Z", "src/a/**")]
-    started = RevisitsAhead(ahead, "o/r", connection, tag_reads.stable_tag, steered=False)
+    started = RevisitsAhead(ahead, "o/r", connection, triage_rules.stable_tag, steered=False)
     started.start(items, "postponed", None, history_read=False)
-    stable = ts.latest_stable(connection["nodes"])
-    with pytest.raises(SystemExit) as exc, ts.failing():
-        ts.classify_open(items[0], "Triage:", "postponed", {}, stable, REPO, revisits=revisits)
-    assert exc.value.code == 2
-    assert capsys.readouterr().err == f"gh: refused {first}\nerror: gh api {first} exited 1\n"
+    stable = triage_rules.latest_stable(connection["nodes"])
+    with pytest.raises(item_rules.RulesFailed) as exc:
+        triage_rules.classify_open(items[0], "Triage:", "postponed", {}, stable, REPO, revisits=revisits)
+    assert str(exc.value) == f"gh api {first} exited 1: gh: refused {first}"
 
 
-def test_1469_a_call_started_ahead_and_never_read_prints_nothing(
-    ts: ModuleType, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_1469_a_call_started_ahead_and_never_read_prints_nothing(capsys: pytest.CaptureFixture[str]) -> None:
     gh = Gh({"first": [1, {}]}, "a")
-    ahead = ts.Ahead(gh)
-    ahead.start_graphql(ts.QUERY, {"owner": "o", "name": "r"})
+    ahead = triage_rules.ahead(gh)
+    ahead.start_graphql(triage_queries.QUERY, {"owner": "o", "name": "r"})
     proc = ahead(["gh", "api", "repos/o/r/compare/a...b?per_page=100&page=1"])  # not started: runs now
     assert proc.returncode == 3
     ahead.pool.shutdown(wait=True)
@@ -297,10 +293,10 @@ def test_1469_a_call_started_ahead_and_never_read_prints_nothing(
     assert capsys.readouterr() == ("", "")
 
 
-def test_1469_a_graphql_call_is_found_whatever_order_its_variables_come_in(ts: ModuleType) -> None:
+def test_1469_a_graphql_call_is_found_whatever_order_its_variables_come_in() -> None:
     gh = Gh({"comments:10": [0, {"data": {"repository": {"issue": None}}}]}, "a")
-    ahead = ts.Ahead(gh)
-    ahead.start_graphql(ts.COMMENTS_PAGE, {"number": 10, "size": 100, "owner": "o", "name": "r"})
-    answer = ahead.graphql(ts.COMMENTS_PAGE, {"owner": "o", "name": "r", "number": 10, "size": 100})
+    ahead = triage_rules.ahead(gh)
+    ahead.start_graphql(triage_queries.COMMENTS_PAGE, {"number": 10, "size": 100, "owner": "o", "name": "r"})
+    answer = ahead.graphql(triage_queries.COMMENTS_PAGE, {"owner": "o", "name": "r", "number": 10, "size": 100})
     assert answer == {"data": {"repository": {"issue": None}}}
     assert gh.calls == ["comments:10"]

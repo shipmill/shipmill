@@ -9,27 +9,12 @@ import pytest
 
 from shipmill import release_marks
 from shipmill.agent_marker import marked
-from shipmill.domain.items import intake_rows, intake_text, item_rules, plan_answers, plan_rows, project_rows
+from shipmill.domain.items import intake_rows, intake_text
 from shipmill.domain.marks import intake_marks
-from shipmill.forge import intake_runs
+from shipmill.forge import intake_runs, plan_filing
 from shipmill.state import intake
 
 BOT = "shipmill-app"
-
-
-@pytest.mark.parametrize(
-    ("name", "module"),
-    [
-        ("Accepted", intake_rows),
-        ("PlanRow", plan_rows),
-        ("ProjectRow", project_rows),
-        ("read_hold", plan_answers),
-        ("is_check", item_rules),
-        ("graphql_answer", intake_runs),
-    ],
-)
-def test_s169_intake_names_the_moved_rules_and_reads_as_the_same_objects(name: str, module: object) -> None:
-    assert getattr(intake, name) is getattr(module, name)
 
 
 def test_s169_a_rule_that_refuses_raises_and_the_command_prints_its_line(
@@ -63,14 +48,14 @@ def test_s169_gh_failing_under_a_plans_filing_read_prints_what_gh_said_alone(
         raise intake_runs.GhStopped("gh: Not Found (HTTP 404)\n")
 
     with pytest.raises(SystemExit) as ended:
-        intake.refusing(intake.gh_filing("o/r", BOT, run))({"number": 20}, ())
+        intake.refusing(plan_filing.gh_filing("o/r", BOT, run))({"number": 20}, ())
     assert ended.value.code == 2
     assert capsys.readouterr().err == "gh: Not Found (HTTP 404)\n"
 
 
 def test_s169_the_triage_prefix_a_caller_still_passes_changes_nothing() -> None:
     """`--marker` is read by nothing since spec 160: past_marker drops it, by name or by position"""
-    assert intake.own_text("words", "Triage:") is intake_text.own_text("words")
+    assert intake_text.own_text("words") is intake_text.own_text("words")
     assert intake.past_marker(lambda *args, **kwargs: (args, kwargs), 1)("a", "Triage:", "b", marker="x", c=1) == (
         ("a", "b"),
         {"c": 1},

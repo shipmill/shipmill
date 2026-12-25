@@ -10,11 +10,10 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_rules, model
+from shipmill import item_facts, item_rules, model
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.items import closed_rules, triage_context, triage_patch, triage_rows, triage_text
-from shipmill.forge import triage_facts, triage_queries, triage_reads
-from shipmill.state import triage
+from shipmill.domain.items import closed_rules, triage_rows
+from shipmill.forge import triage_facts, triage_reads
 
 from . import tag_reads, threads
 from .test_s158_triage_context import project, started_check
@@ -30,23 +29,6 @@ T0 = dt.datetime(2026, 12, 15, 12, 0, tzinfo=dt.UTC)
 
 def labelled(node: dict[str, Any], *names: str) -> dict[str, Any]:
     return {**node, "labels": {**node["labels"], "nodes": [*node["labels"]["nodes"], *({"name": n} for n in names)]}}
-
-
-@pytest.mark.parametrize(
-    ("name", "home"),
-    [
-        ("closed_comments_due", closed_rules),
-        ("projects_of", triage_context),
-        ("plan_reread", triage_patch),
-        ("wip_room", triage_rows),
-        ("gated", triage_text),
-        ("QUERY", triage_queries),
-        ("read_states", triage_reads),
-        ("ReadItems", triage_facts),
-    ],
-)
-def test_s169_18_the_rules_are_domains_and_the_reads_forges(name: str, home: Any) -> None:
-    assert getattr(triage, name) is getattr(home, name)
 
 
 @pytest.mark.parametrize("bot", [None, BOT])
@@ -67,7 +49,7 @@ def test_s169_18_the_apps_waits_on_comment_holds_its_issue_with_and_without_the_
     counts for nothing (D-16), so the issue reads NEW"""
     assert {("o", "r", 9), ("o", "r", 4)} <= ISSUES and ("o", "r", 8) in STATES
     node = labelled(held(said(wait(on), minute=1)), *labels)
-    facts = triage.issue_facts(node, REPO, bot_login=bot)
+    facts = item_facts.issue_facts(node, REPO, bot_login=bot)
     assert classify(node, bot, facts_holds(facts, node, bot)) == classify(node, bot) == (found if bot else ("NEW", ""))
 
 
@@ -99,7 +81,7 @@ def test_s169_18_the_read_asks_the_state_of_an_item_a_comment_alone_names(labels
 def test_3108_a_comment_whose_id_is_refused_holds_its_issue_unread(tmp_path: Path, number: object) -> None:
     """The read goes on: the comment's issue alone reads UNREAD, the other one as before"""
     bad = issue({**said("Looks right"), "databaseId": number}, number=1)
-    assert triage.readable_facts(bad, REPO) is None
+    assert triage_facts.readable_facts(bad, REPO) is None
     top = checkout(tmp_path / "clone")
     nodes = [bad, {**FACTS_NODES["asked"], "number": 2}]
     proc = run_in_checkout(top, nodes, "--bot-login", BOT, "--trusted-only", "--role", "maintainer=amy")
@@ -123,7 +105,7 @@ def test_3108_a_comment_whose_id_is_refused_holds_its_issue_unread(tmp_path: Pat
 def test_s169_18_a_commit_closes_by_the_line_reading_of_domain_closing(message: str, closes: bool) -> None:
     item = commit_closed()
     item["timelineItems"]["nodes"][0]["closer"]["message"] = message
-    found = triage.classify_closed(item, "release-blocker")
+    found = closed_rules.classify_closed(item, "release-blocker")
     assert (found is None) is closes, found
 
 
@@ -147,7 +129,7 @@ def test_s169_18_the_first_querys_tags_are_asked_once() -> None:
     assert revisits.base(dt.datetime(2026, 9, 1, tzinfo=dt.UTC)) is None and asked == ["c0"]
 
 
-def test_s169_18_forge_raises_and_the_read_exits_2(capsys: pytest.CaptureFixture[str]) -> None:
+def test_s169_18_forge_raises_what_github_refused() -> None:
     def refused(query: str, variables: dict[str, Any]) -> dict[str, Any]:
         return {"errors": [{"message": "no"}]}
 
@@ -155,10 +137,6 @@ def test_s169_18_forge_raises_and_the_read_exits_2(capsys: pytest.CaptureFixture
     with pytest.raises(ShipmillError) as raised:
         triage_reads.declined(refused, "o/r")
     assert str(raised.value) == said_no
-    direction = triage.DirectionIds(lambda: '{"goals": [], "non_goals": []}')
-    with pytest.raises(SystemExit) as exited:
-        triage.declined_rows("o/r", "Triage:", BOT, direction, run=refused)
-    assert exited.value.code == 2 and capsys.readouterr().err == f"error: {said_no}\n"
 
 
 def test_s169_18_a_waits_on_turn_holds_nothing() -> None:

@@ -192,10 +192,6 @@ class Record:
         """Every resource has some remaining"""
         return all(b.remaining > 0 for b in self.budgets.values())
 
-    def spent_until(self, now: dt.datetime) -> dt.datetime | None:
-        """The latest reset of a resource with none remaining and its reset ahead; None when none is spent"""
-        return max((b.reset for b in self.budgets.values() if b.remaining <= 0 and b.reset > now), default=None)
-
     def refusal(self, resources: Sequence[str], priority: Priority, now: dt.datetime) -> BudgetHold | None:
         """S-114-4: the resource of resources at priority's reserve whose reset is latest, None when none is"""
         known = [r for r in resources if r in self.budgets]
@@ -511,27 +507,6 @@ class Outcome:
     runs: int
     result: Result
     base: Budget | None = None  # the graphql budget the last run spent from, None when it moved (`_base`)
-
-
-def call(
-    ledger: BudgetRecord,
-    bucket: Bucket,
-    read: Priority,
-    argv: Sequence[str],
-    environ: Mapping[str, str],
-    run: GhRun,
-    probe: Probe,
-    clock: Clock | None = None,
-    *,
-    graphql: GraphqlProbe | None = None,
-    caller: str | None = None,
-    calls: CallLedger | None = None,
-) -> int:
-    """`call_ran`'s exit code"""
-    found = call_ran(
-        ledger, bucket, read, argv, environ, run, probe, clock, graphql=graphql, caller=caller, calls=calls
-    )
-    return found.code
 
 
 def call_ran(

@@ -3,11 +3,10 @@ as its goal, revision and Work items, and each marked text opens with the pair p
 
 from shipmill import item_marks, plan_marks
 from shipmill.agent_marker import stripped
-from shipmill.domain.items import goal_plan
+from shipmill.domain.items import goal_plan, plan_answers
 from shipmill.model import ItemRef
-from shipmill.state import intake
 
-from . import plans
+from . import pairs, plans
 
 
 def test_the_plan_body_parses_as_its_goal_revision_and_work_items() -> None:
@@ -33,15 +32,15 @@ def test_the_item_fixture_opens_with_its_item_pair_then_the_plan_item_pair() -> 
 def test_the_revised_replaced_and_recheck_fixtures_open_with_their_pairs() -> None:
     assert plan_marks.revised(plans.revised(3)) == 3
     assert plan_marks.replaced(plans.replaced(21, "Replaced by #21."), plans.REPO) == ItemRef(plans.REPO, 21)
-    assert stripped(plans.replaced(21)) == plan_marks.pair(plan_marks.REPLACED, plans.REPO, by="#21")
+    assert stripped(plans.replaced(21)) == pairs.pair(plan_marks.REPLACED, plans.REPO, by="#21")
     assert plan_marks.recheck(plans.recheck())
 
 
 def test_the_outcome_fixture_opens_with_its_pair_and_carries_the_goal_check() -> None:
     held = plans.outcome(goal_check="holds: the p90 is 20h")
-    assert intake.goal_check_holds(held) and "Goal check: holds: the p90 is 20h" in held
-    assert not intake.goal_check_holds(plans.outcome(goal_check="fails: the p90 is 30h"))
-    assert not intake.goal_check_holds(plans.outcome())
+    assert plan_answers.goal_check_holds(held) and "Goal check: holds: the p90 is 20h" in held
+    assert not plan_answers.goal_check_holds(plans.outcome(goal_check="fails: the p90 is 30h"))
+    assert not plan_answers.goal_check_holds(plans.outcome())
     assert stripped(plans.outcome(holds=None)).endswith("The work closed.\n\nStill missing:\n- nothing")
 
 

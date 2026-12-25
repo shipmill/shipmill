@@ -7,11 +7,12 @@ from collections import Counter
 from collections.abc import Mapping
 
 from shipmill import model
+from shipmill.domain.items import item_rules
 from shipmill.item_cache import ANSWER_AGE, Cache
 from shipmill.model import GateRecord, ItemFacts, ItemRef, PullRow, Triaged
 from shipmill.ops import item_answer
-from shipmill.state import triage
 
+from . import triage_rules
 from .test_s158_item_cache import ref
 from .test_s158_items_show import BLOCKER, DAY, ISSUE, NOW, PULL
 from .test_s158_items_show import cache as cache  # noqa: F401  (a fixture)
@@ -19,11 +20,11 @@ from .test_s158_items_show import clock as clock  # noqa: F401  (a fixture)
 from .test_s158_items_show import forge as forge  # noqa: F401  (a fixture)
 
 
-class Counting(triage.TriageRules):
+class Counting(item_rules.TriageRules):
     """The triage rules, counting each item's rule calls"""
 
     def __init__(self) -> None:
-        super().__init__(triage.Setup(bot_login="shipmill-demo[bot]"), triage.Releases(None, None, ()), DAY)
+        super().__init__(item_rules.Setup(bot_login="shipmill-demo[bot]"), triage_rules.Answers(None, None, ()), DAY)
         self.calls: Counter[ItemRef] = Counter()
 
     def issue(self, facts: ItemFacts, known: Mapping[ItemRef, ItemFacts], now: dt.datetime) -> Triaged:

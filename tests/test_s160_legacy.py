@@ -11,12 +11,11 @@ from typing import Any, cast
 
 import pytest
 
-from shipmill import item_rules, marker_text, model, verdicts, veto, walk
-from shipmill.domain.items import readings
+from shipmill import item_facts, item_rules, marker_text, model, verdicts, veto, walk
+from shipmill.domain.items import readings, triage_rows
 from shipmill.errors import ReleaseError
 from shipmill.github import GitHub, IssueComment, parse_shipped_pulls
 from shipmill.item_marks import HOME
-from shipmill.state import triage
 
 from . import reviews, source_tree, threads
 from . import test_pr_gate as gate
@@ -159,7 +158,7 @@ def legacy(body: str, id: int, minute: int) -> dict[str, Any]:
 
 def test_s160_29_legacy_texts_hold_no_marker_and_owe_no_reading() -> None:
     node = triaged(legacy(LEGACY_VERDICT, 30, 5), legacy(LEGACY_HOLD, 31, 6), legacy(LEGACY_QUESTION, 32, 7))
-    texts = readings.item_texts(triage.issue_facts(node, REPO), BOT)
+    texts = readings.item_texts(item_facts.issue_facts(node, REPO), BOT)
     old = [t for t in texts if t.of.id in (30, 31, 32)]
     assert [(t.legacy, t.marks, t.malformed) for t in old] == [(True, (), ())] * 3
     found = read(node)
@@ -169,11 +168,11 @@ def test_s160_29_legacy_texts_hold_no_marker_and_owe_no_reading() -> None:
 
 
 def test_s160_29_the_walk_hands_legacy_to_triage_after_unread() -> None:
-    kinds = walk.tiers_from(triage.STATES)[6]
+    kinds = walk.tiers_from(item_rules.STATES)[6]
     assert kinds[:3] == ("ISSUES MARKER_MALFORMED", "ISSUES UNREAD", "ISSUES LEGACY")
-    row = triage.STATE_ROWS[model.LEGACY]
+    row = item_rules.STATE_ROWS[model.LEGACY]
     assert (row.holder, row.step, row.row) == ("agent", "triage", item_rules.ISSUES_ROW)
-    assert model.LEGACY in triage.ACTION and model.LEGACY not in triage.CANDIDATES
+    assert model.LEGACY in triage_rows.ACTION and model.LEGACY not in item_rules.CANDIDATES
 
 
 # -- S-160-33: a newer verdict lifts LEGACY, an older one doesn't ----------------------------------
@@ -187,7 +186,7 @@ def test_s160_33_legacy_holds_until_a_newer_verdict_pair_lifts_it() -> None:
 
 
 def test_s160_33_a_pull_requests_review_record_lifts_it_only_when_newer() -> None:
-    text = readings.item_texts(triage.issue_facts(triaged(legacy(LEGACY_VERDICT, 30, 5)), REPO), BOT)
+    text = readings.item_texts(item_facts.issue_facts(triaged(legacy(LEGACY_VERDICT, 30, 5)), REPO), BOT)
     stamp = max(t.stamp for t in text if t.legacy)
     held = model.legacy_rule(text, None)
     assert held is not None and held.state == model.LEGACY

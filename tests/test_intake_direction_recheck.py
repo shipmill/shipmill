@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 
 from shipmill.domain.items import intake_rows
+from shipmill.forge import intake_reads
 from shipmill.state import intake as intake_module
 
 from . import items, questions, verdicts
@@ -90,14 +91,13 @@ class Reader:
 
 
 def recheck(
-    ist: ModuleType, opened: list[dict[str, Any]], opportunities: list[dict[str, Any]], reader: Reader | None = None
+    opened: list[dict[str, Any]], opportunities: list[dict[str, Any]], reader: Reader | None = None
 ) -> dict[int, tuple[str, str]]:
     """Every row's state and note after spec 111's recheck, as main reads them"""
-    intake = ist.fetch(
+    intake = intake_reads.fetch(
         "o/r",
         label="opportunity",
         accepted="planned",
-        marker="Triage:",
         skip=set(intake_rows.SKIP_LABELS),
         categories=None,
         autonomy="propose",
@@ -105,7 +105,9 @@ def recheck(
         run=Fake(opened, opportunities),
     )
     ids = intake_rows.DirectionIds(reader or Reader())
-    return {r.number: (r.state, r.note) for r in ist.direction_recheck(ist.rows(intake), intake, ids, BOT)}
+    return {
+        r.number: (r.state, r.note) for r in intake_rows.direction_recheck(intake_rows.rows(intake), intake, ids, BOT)
+    }
 
 
 GONE = ("GOAL_GONE", "serves G-9, which the direction no longer lists")
@@ -128,78 +130,72 @@ DROPPED = ("GOAL_GONE", "serves G-3, which the direction records as dropped")
         ("Serves no goal; hits N-4: a hosted service.", ("OPPORTUNITY_OPEN", "")),
     ],
 )
-def test_s111_8_an_open_opportunity_serving_a_goal_gone_reads_goal_gone(
-    ist: ModuleType, serves: str, expected: tuple[str, str]
-) -> None:
-    assert recheck(ist, [], [serving(10, serves, 1)])[10] == expected
+def test_s111_8_an_open_opportunity_serving_a_goal_gone_reads_goal_gone(serves: str, expected: tuple[str, str]) -> None:
+    assert recheck([], [serving(10, serves, 1)])[10] == expected
 
 
-def test_s111_8_accepted_and_accepted_into_read_goal_gone_and_handed_off_stands(ist: ModuleType) -> None:
+def test_s111_8_accepted_and_accepted_into_read_goal_gone_and_handed_off_stands() -> None:
     accepted = serving(11, "Serves: G-9.", 1, labels=("planned",))
     handed = serving(
         12, "Serves: G-9.", 2, said(verdicts.verdict("feature", ". Spec in #99"), CLOSED), labels=("planned",)
     )
-    found = recheck(ist, [], [accepted, handed])
+    found = recheck([], [accepted, handed])
     assert found[11] == GONE
     assert found[12] == ("HANDED_OFF", "triage: feature")  # triage's, read REVISIT there
     # ACCEPTED_INTO, which --plans makes of an ACCEPTED one, reads GOAL_GONE too
-    intake = ist.fetch(
+    intake = intake_reads.fetch(
         "o/r",
         label="opportunity",
         accepted="planned",
-        marker="Triage:",
         skip=set(intake_rows.SKIP_LABELS),
         categories=None,
         autonomy="propose",
         bot_login=BOT,
         run=Fake([], [accepted]),
     )
-    rows = [replace(r, state="ACCEPTED_INTO", note="G-1") for r in ist.rows(intake)]
+    rows = [replace(r, state="ACCEPTED_INTO", note="G-1") for r in intake_rows.rows(intake)]
     ids = intake_rows.DirectionIds(Reader())
-    assert [(r.state, r.note) for r in ist.direction_recheck(rows, intake, ids, BOT)] == [GONE]
+    assert [(r.state, r.note) for r in intake_rows.direction_recheck(rows, intake, ids, BOT)] == [GONE]
     assert {"GOAL_GONE", "DECLINE_RECHECK"} <= intake_rows.ACTION
 
 
-def test_s111_8_the_bot_logins_marker_settles_it_and_a_body_naming_no_gone_goal_too(ist: ModuleType) -> None:
+def test_s111_8_the_bot_logins_marker_settles_it_and_a_body_naming_no_gone_goal_too() -> None:
     open_ = serving(10, "Serves: G-9.", 1, rechecked("G-9"))
     accepted = serving(11, "Serves: G-3.", 2, rechecked("G-3"), labels=("planned",))
     other = serving(13, "Serves: G-9.", 3, rechecked("G-3"))  # asked about another goal
-    found = recheck(ist, [], [open_, accepted, other])
+    found = recheck([], [open_, accepted, other])
     assert found[10] == ("OPPORTUNITY_OPEN", "asked about G-9")
     assert found[11] == ("ACCEPTED", "asked about G-3")
     assert found[13] == GONE
     rewritten = serving(14, "Serves: G-1.", 4)  # the body's `Serves:` rewritten to a listed goal
-    assert recheck(ist, [], [rewritten])[14] == ("OPPORTUNITY_OPEN", "")
+    assert recheck([], [rewritten])[14] == ("OPPORTUNITY_OPEN", "")
 
 
-def test_s111_8_a_legacy_recheck_line_settles_nothing(ist: ModuleType) -> None:
+def test_s111_8_a_legacy_recheck_line_settles_nothing() -> None:
     # spec 160: the recheck is the needs-decision marker's recheck key; the legacy line, on a line of
     # its own or inline, is no marker
     legacy = "<!-- shipmill:direction-recheck G-9 -->"
     inline = serving(10, "Serves: G-9.", 1, bot(f"see {legacy} here"))
-    assert recheck(ist, [], [inline])[10] == GONE
+    assert recheck([], [inline])[10] == GONE
     own = serving(11, "Serves: G-9.", 2, bot(legacy))
-    assert recheck(ist, [], [own])[11] == GONE
+    assert recheck([], [own])[11] == GONE
 
 
-def test_s111_8_the_direction_is_read_once_and_only_when_an_opportunity_names_an_id(ist: ModuleType) -> None:
+def test_s111_8_the_direction_is_read_once_and_only_when_an_opportunity_names_an_id() -> None:
     reader = Reader()
     plain = [serving(10, "Serves no goal.", 1), declined(12, 2, "Not now.")]
-    assert recheck(ist, [], plain, reader) == {10: ("OPPORTUNITY_OPEN", ""), 12: ("DECLINED", "Not now.")}
+    assert recheck([], plain, reader) == {10: ("OPPORTUNITY_OPEN", ""), 12: ("DECLINED", "Not now.")}
     assert reader.reads == 0
     named = [serving(10, "Serves: G-9.", 1), serving(11, "Serves: G-3.", 2), declined(12, 3, REASON)]
-    recheck(ist, [], named, reader)
+    recheck([], named, reader)
     assert reader.reads == 1
 
 
 # -- S-111-9: DECLINE_RECHECK ---------------------------------------------------------------
 
 
-def test_s111_9_a_decline_on_a_non_goal_gone_reads_decline_recheck_and_its_members_declined(
-    ist: ModuleType,
-) -> None:
+def test_s111_9_a_decline_on_a_non_goal_gone_reads_decline_recheck_and_its_members_declined() -> None:
     found = recheck(
-        ist,
         [issue(1), issue(2), issue(3)],
         [
             declined(12, 1, REASON),
@@ -214,11 +210,11 @@ def test_s111_9_a_decline_on_a_non_goal_gone_reads_decline_recheck_and_its_membe
     }  # no member reads NEW_FEEDBACK (D-10)
 
 
-def test_s111_9_a_bot_login_marker_after_the_close_reads_declined_again(ist: ModuleType) -> None:
+def test_s111_9_a_bot_login_marker_after_the_close_reads_declined_again() -> None:
     after = declined(12, 1, REASON, rechecked("N-4"))
     before = declined(13, 2, REASON, rechecked("N-4", "2026-11-19T10:00:00Z"))  # before the close
     other = declined(14, 3, REASON, rechecked("N-1"))
-    found = recheck(ist, [issue(1), issue(2), issue(3)], [after, before, other])
+    found = recheck([issue(1), issue(2), issue(3)], [after, before, other])
     assert found == {
         12: ("DECLINED", REASON),
         13: ("DECLINE_RECHECK", "declined on N-4, which the direction no longer lists"),
@@ -233,20 +229,18 @@ def test_s111_9_a_bot_login_marker_after_the_close_reads_declined_again(ist: Mod
     ("association", "login", "kind"),
     [("OWNER", "ana", "User"), ("MEMBER", "maintainer", "User"), ("NONE", "eve", "User"), ("NONE", "other", "Bot")],
 )
-def test_s111_10_a_marker_by_anyone_else_settles_neither(
-    ist: ModuleType, association: str, login: str, kind: str
-) -> None:
+def test_s111_10_a_marker_by_anyone_else_settles_neither(association: str, login: str, kind: str) -> None:
     gone = serving(10, "Serves: G-9.", 1, said(asked("G-9"), "2026-11-21T10:00:00Z", association, login, kind))
     decline = declined(12, 2, REASON, said(asked("N-4"), "2026-11-21T10:00:00Z", association, login, kind))
-    found = recheck(ist, [issue(2)], [gone, decline])
+    found = recheck([issue(2)], [gone, decline])
     assert found[10] == GONE
     assert found[12] == ("DECLINE_RECHECK", "declined on N-4, which the direction no longer lists")
 
 
-def test_s111_10_without_a_bot_login_nothing_settles(ist: ModuleType) -> None:
+def test_s111_10_without_a_bot_login_nothing_settles() -> None:
     gone = serving(10, "Serves: G-9.", 1, rechecked("G-9"))
-    assert ist.direction_asked(gone, None) == set()
-    assert ist.direction_asked(gone, BOT) == {"G-9"}
+    assert intake_rows.direction_asked(gone, None) == set()
+    assert intake_rows.direction_asked(gone, BOT) == {"G-9"}
 
 
 # -- the script: exit 1, and S-111-11 ------------------------------------------------------

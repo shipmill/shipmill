@@ -8,8 +8,11 @@ from typing import Any
 
 import pytest
 
+from shipmill.domain.items import closed_rules, triage_rows
 from shipmill.state import triage as triage_state
 
+from . import triage_rules
+from .given import some
 from .test_triage_human import BOT, REPO, closed_by_hand, handoff, node, person, run_script, said
 from .test_triage_state import first_page, forward
 
@@ -24,12 +27,11 @@ def ts() -> ModuleType:
 
 
 def classify(
-    ts: ModuleType,
     item: dict[str, Any],
     roles: Mapping[str, tuple[tuple[str, ...], tuple[str, ...]]] | None = None,
     states: dict[tuple[str, str, int], str] | None = None,
 ) -> tuple[str, str]:
-    verdict: tuple[str, str] = ts.classify_open(
+    verdict: tuple[str, str] = triage_rules.classify_open(
         item, "Triage:", "postponed", states or {}, None, REPO, BOT, {}, roles=roles
     )
     return verdict
@@ -80,20 +82,20 @@ def test_s036_6_a_well_formed_role_set_parses(ts: ModuleType) -> None:
 
 
 @pytest.mark.parametrize("label", ["role:infra", "Role:Infra", "human"])
-def test_s036_7_a_role_item_is_a_person_s_item_exactly_as_a_human_one(ts: ModuleType, label: str) -> None:
+def test_s036_7_a_role_item_is_a_person_s_item_exactly_as_a_human_one(label: str) -> None:
     # Triaged from the start, its holds apply, it reads no PR state
-    assert classify(ts, person(labels=(label,))) == ("HANDOFF_DUE", "for @ana")
+    assert classify(person(labels=(label,))) == ("HANDOFF_DUE", "for @ana")
     held = person(labels=(label,), blocked_by=[node("o/r#3")])
-    assert classify(ts, held) == ("BLOCKED", "o/r#3:open(native)")
+    assert classify(held) == ("BLOCKED", "o/r#3:open(native)")
     with_pr = person(labels=(label,))
     with_pr["timelineItems"] = forward([{"willCloseTarget": True, "source": {"number": 8, "state": "OPEN"}}])
-    assert classify(ts, with_pr)[0] == "HANDOFF_DUE"
-    assert classify(ts, person([handoff()], labels=(label,)))[0] == "WITH_PERSON"
+    assert classify(with_pr)[0] == "HANDOFF_DUE"
+    assert classify(person([handoff()], labels=(label,)))[0] == "WITH_PERSON"
     done = person([handoff(), said("done", "2026-09-06T10:00:00Z", by="ana", bot=False)], labels=(label,))
-    assert classify(ts, done) == ("VERIFY_DUE", "done reported by @ana")
+    assert classify(done) == ("VERIFY_DUE", "done reported by @ana")
     # Closed by hand with a ## Check, it owes a check, never a SUSPECT_CLOSE
     closed = closed_by_hand(labels=(label,))
-    assert ts.classify_closed(closed, "release-blocker", "incident", BOT)[0] == "VERIFY_CLOSED"
+    assert some(closed_rules.classify_closed(closed, "release-blocker", "incident", BOT))[0] == "VERIFY_CLOSED"
 
 
 def test_s036_7_wip_counts_no_role_item(tmp_path: Path) -> None:
@@ -105,13 +107,13 @@ def test_s036_7_wip_counts_no_role_item(tmp_path: Path) -> None:
     assert last == {"in_progress": 0, "ready": [], "room": 1, "wip": 1}
 
 
-def test_s036_8_an_unassigned_role_item_reads_assign_due_even_while_held(ts: ModuleType) -> None:
+def test_s036_8_an_unassigned_role_item_reads_assign_due_even_while_held() -> None:
     roles = {"maintainer": (("a",), ()), "infra": (("a", "b"), ())}
     free = person(people=(), labels=("role:infra",))
-    assert classify(ts, free, roles) == ("ASSIGN_DUE", "assign @a @b (role:infra)")
+    assert classify(free, roles) == ("ASSIGN_DUE", "assign @a @b (role:infra)")
     held = person(people=(), labels=("role:infra",), blocked_by=[node("o/r#3")])
-    assert classify(ts, held, roles) == ("ASSIGN_DUE", "assign @a @b (role:infra)")
-    assert "ASSIGN_DUE" in ts.ACTION
+    assert classify(held, roles) == ("ASSIGN_DUE", "assign @a @b (role:infra)")
+    assert "ASSIGN_DUE" in triage_rows.ACTION
 
 
 def test_s036_8_the_script_exits_1_with_an_assign_list(tmp_path: Path) -> None:
@@ -129,14 +131,14 @@ def test_s036_8_assign_due_comes_after_the_decision_and_milestone_states(tmp_pat
     assert rows(proc.stdout)[8]["state"] == "NEEDS_DECISION"
 
 
-def test_s036_9_an_unassigned_human_item_is_assigned_to_the_maintainer(ts: ModuleType) -> None:
+def test_s036_9_an_unassigned_human_item_is_assigned_to_the_maintainer() -> None:
     roles = {"maintainer": (("maria", "bo"), ())}
-    assert classify(ts, person(people=()), roles) == ("ASSIGN_DUE", "assign @maria @bo (role:maintainer)")
+    assert classify(person(people=()), roles) == ("ASSIGN_DUE", "assign @maria @bo (role:maintainer)")
 
 
-def test_s036_9_an_assigned_human_item_reads_as_before(ts: ModuleType) -> None:
+def test_s036_9_an_assigned_human_item_reads_as_before() -> None:
     for item in (person(), person([handoff()]), person(blocked_by=[node("o/r#3")])):
-        assert classify(ts, item, MAINTAINER) == classify(ts, item)
+        assert classify(item, MAINTAINER) == classify(item)
 
 
 def test_s036_9_an_assigned_human_item_s_script_line_keeps_its_state_and_note(tmp_path: Path) -> None:
@@ -145,35 +147,35 @@ def test_s036_9_an_assigned_human_item_s_script_line_keeps_its_state_and_note(tm
     assert (after["state"], after["note"]) == (before["state"], before["note"]) == ("HANDOFF_DUE", "for @ana")
 
 
-def test_s036_10_an_undefined_role_falls_back_to_the_maintainer(ts: ModuleType) -> None:
+def test_s036_10_an_undefined_role_falls_back_to_the_maintainer() -> None:
     roles = {"maintainer": (("maria",), ())}
     item = person(people=(), labels=("role:dns",))
-    assert classify(ts, item, roles) == ("ASSIGN_DUE", "assign @maria (role:dns); role:dns undefined")
+    assert classify(item, roles) == ("ASSIGN_DUE", "assign @maria (role:dns); role:dns undefined")
     # A name outside the pattern is undefined too
     odd = person(people=(), labels=("role:dns_ops",))
-    assert classify(ts, odd, roles)[1] == "assign @maria (role:dns_ops); role:dns_ops undefined"
+    assert classify(odd, roles)[1] == "assign @maria (role:dns_ops); role:dns_ops undefined"
 
 
-def test_s036_10_two_role_labels_resolve_to_the_union_of_their_fillers(ts: ModuleType) -> None:
+def test_s036_10_two_role_labels_resolve_to_the_union_of_their_fillers() -> None:
     roles = {
         "maintainer": (("maria",), ()),
         "infra": (("ana", "Hubot"), ()),
         "legal": (("hubot",), ("@example-org/legal",)),
     }
     item = person(people=(), labels=("role:infra", "role:legal"))
-    assert classify(ts, item, roles) == ("ASSIGN_DUE", "assign @ana @Hubot (role:infra role:legal)")
+    assert classify(item, roles) == ("ASSIGN_DUE", "assign @ana @Hubot (role:infra role:legal)")
     assigned = person(labels=("role:infra", "role:legal"))
-    assert classify(ts, assigned, roles) == ("HANDOFF_DUE", "for @ana @example-org/legal")
+    assert classify(assigned, roles) == ("HANDOFF_DUE", "for @ana @example-org/legal")
 
 
-def test_s036_11_a_team_only_role_is_never_assigned_and_its_team_is_handed_off(ts: ModuleType) -> None:
+def test_s036_11_a_team_only_role_is_never_assigned_and_its_team_is_handed_off() -> None:
     roles = {"maintainer": (("maria",), ()), "legal": ((), ("@example-org/legal",))}
     held = person(people=(), labels=("role:legal",), blocked_by=[node("o/r#3")])
-    assert classify(ts, held, roles) == ("BLOCKED", "o/r#3:open(native)")
+    assert classify(held, roles) == ("BLOCKED", "o/r#3:open(native)")
     free = person(people=(), labels=("role:legal",))
-    assert classify(ts, free, roles) == ("HANDOFF_DUE", "for @example-org/legal")
+    assert classify(free, roles) == ("HANDOFF_DUE", "for @example-org/legal")
     waiting = person([handoff()], people=(), labels=("role:legal",))
-    assert classify(ts, waiting, roles) == ("WITH_PERSON", "with @example-org/legal since 2026-09-05T10:00:00Z")
+    assert classify(waiting, roles) == ("WITH_PERSON", "with @example-org/legal since 2026-09-05T10:00:00Z")
 
 
 def test_s036_11_the_script_carries_the_teams_list(tmp_path: Path) -> None:
@@ -195,8 +197,8 @@ def test_s036_11_the_script_carries_the_teams_list(tmp_path: Path) -> None:
     ("label", "note"),
     [("human", "labelled human, no assignee"), ("role:infra", "labelled role:infra, no assignee")],
 )
-def test_s036_12_without_role_flags_an_unassigned_item_reads_no_assignee(ts: ModuleType, label: str, note: str) -> None:
-    assert classify(ts, person(people=(), labels=(label,))) == ("NO_ASSIGNEE", note)
+def test_s036_12_without_role_flags_an_unassigned_item_reads_no_assignee(label: str, note: str) -> None:
+    assert classify(person(people=(), labels=(label,))) == ("NO_ASSIGNEE", note)
 
 
 def test_s036_12_with_role_flags_no_item_reads_no_assignee(tmp_path: Path) -> None:

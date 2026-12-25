@@ -66,7 +66,7 @@ def test_s101_11_the_report_names_the_room_and_the_held_outcomes() -> None:
     assert "each held outcome with its requests, oldest held first" in report
 
 
-def test_s101_11_opportunity_md_holds_the_held_comment(ist: ModuleType) -> None:
+def test_s101_11_opportunity_md_holds_the_held_comment() -> None:
     body = held_comment()
     # spec 160: the pair `marker render intake-held` prints opens it, the one intake_state.py reads
     assert body.splitlines()[0] == "{intake-held pair}"

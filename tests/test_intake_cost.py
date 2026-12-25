@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from shipmill.domain.items import intake_rows
-from shipmill.forge import intake_queries
+from shipmill.forge import intake_queries, intake_reads, plan_filing
 from shipmill.state import intake as intake_module
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "product-intake" / "scripts" / "intake_state.py"
@@ -90,7 +90,7 @@ def test_1459_a_bigger_page_of_issues_would_cost_2_points(name: str) -> None:
     assert worst_case_points(query.replace(page, "first: 75, after: $cursor")) == 2
 
 
-def test_1459_the_aliased_reads_cost_1_point(ist: ModuleType) -> None:
+def test_1459_the_aliased_reads_cost_1_point() -> None:
     asked: list[str] = []
 
     def run(query: str, variables: dict[str, Any]) -> dict[str, Any]:
@@ -98,8 +98,8 @@ def test_1459_the_aliased_reads_cost_1_point(ist: ModuleType) -> None:
         numbers = re.findall(r"\b([me])(\d+):", query)
         return {"data": {"repository": {f"{k}{n}": {"milestone": None} for k, n in numbers}}}
 
-    assert ist.member_thumbs(run, "o", "r", list(range(1, 51))) == {n: 0 for n in range(1, 51)}
-    ist.existing_milestones(run, "o", "r", list(range(1, 51)))
+    assert intake_reads.member_thumbs(run, "o", "r", list(range(1, 51))) == {n: 0 for n in range(1, 51)}
+    plan_filing.existing_milestones(run, "o", "r", list(range(1, 51)))
     assert len(asked) == 2 and all(worst_case_points(q) == 1 and worst_case_nodes(q) == 0 for q in asked)
 
 
@@ -132,7 +132,7 @@ def discussion(number: int, closed: bool) -> dict[str, Any]:
     }
 
 
-def test_1459_every_issue_and_discussion_past_a_page_is_still_read(ist: ModuleType) -> None:
+def test_1459_every_issue_and_discussion_past_a_page_is_still_read() -> None:
     # the pages' sizes changed, not what is read: 150 open issues and 250 discussions, open and
     # closed, come over pages of the queries' own size
     opened = [issue(n) for n in range(1, 151)]
@@ -153,11 +153,10 @@ def test_1459_every_issue_and_discussion_past_a_page_is_still_read(ist: ModuleTy
             repo["hasDiscussionsEnabled"] = True
         return {"data": {"repository": repo}}
 
-    intake = ist.fetch(
+    intake = intake_reads.fetch(
         "o/r",
         label="opportunity",
         accepted="planned",
-        marker="Triage:",
         skip=set(intake_rows.SKIP_LABELS),
         categories=None,
         autonomy="propose",

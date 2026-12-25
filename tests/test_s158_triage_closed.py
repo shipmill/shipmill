@@ -12,10 +12,11 @@ from typing import Any
 import pytest
 
 from shipmill import item_cache, item_marks, model
+from shipmill.domain.items import closed_rules, item_rules
 from shipmill.errors import ReleaseError
-from shipmill.state import triage
+from shipmill.forge import triage_facts
 
-from . import threads
+from . import threads, triage_rules
 from .test_s158_triage_facts import BOT, OPENED, REPO, T0, author, round_trip, said
 
 CHECK = "Fixes the parser\n\n## Check\n\nRun the parser on the sample"
@@ -73,7 +74,7 @@ def facts_of(node: dict[str, Any], bot: str | None) -> model.ItemFacts:
     """node's facts as the read without --bot-login extracts them, the rule applying trust, its
     body's check among them: a body's reading counts by who may write it, which the rule reads for
     bot (D-62, spec 160, S-160-18)"""
-    return triage.closed_facts(node, REPO)
+    return triage_facts.closed_facts(node, REPO)
 
 
 PULL = {"__typename": "PullRequest", "number": 8, "merged": True}
@@ -120,7 +121,7 @@ BOTS = (None, BOT)
 
 
 def classify(node: dict[str, Any], bot: str | None, facts: model.ItemFacts | None = None) -> tuple[str, str] | None:
-    return triage.classify_closed(node, HOLD, triage.INCIDENT_LABEL, bot, facts)
+    return closed_rules.classify_closed(node, HOLD, closed_rules.INCIDENT_LABEL, bot, facts)
 
 
 @pytest.mark.parametrize("name", sorted(NODES))
@@ -152,22 +153,32 @@ def test_the_fixtures_reach_every_line_a_close_reads() -> None:
 def test_the_closed_rows_read_the_facts_as_the_text() -> None:
     data = {"vetoable": {"nodes": []}, "closed": {"nodes": list(NODES.values())}}
     for bot in BOTS:
-        text = triage.closed_rows(data, len(NODES), HOLD, triage.INCIDENT_LABEL, bot)
-        assert triage.closed_rows(data, len(NODES), HOLD, triage.INCIDENT_LABEL, bot, repo=REPO) == text
+        text = closed_rules.closed_rows(data, len(NODES), HOLD, closed_rules.INCIDENT_LABEL, bot)
+        assert (
+            closed_rules.closed_rows(
+                data,
+                len(NODES),
+                HOLD,
+                closed_rules.INCIDENT_LABEL,
+                bot,
+                facts=[triage_facts.readable_closed(n, REPO, bot) for n in NODES.values()],
+            )
+            == text
+        )
         # the App's reading of a body counts only where the App is set (D-62)
         assert any(r["state"] == "VERIFY_CLOSED" for r in text) is (bot == BOT)
 
 
 def test_a_close_with_no_time_fails_as_the_text_does() -> None:
     node = closed(labels=("human",), dated=False)
-    with pytest.raises(SystemExit):
+    with pytest.raises(item_rules.RulesFailed):
         classify(node, BOT)
-    with pytest.raises(SystemExit):
-        classify(node, BOT, triage.closed_facts(node, REPO, bot_login=BOT))
+    with pytest.raises(item_rules.RulesFailed):
+        classify(node, BOT, triage_facts.closed_facts(node, REPO, bot_login=BOT))
 
 
 def test_the_facts_carry_the_close_as_references() -> None:
-    commit = triage.closed_facts(NODES["closed by a commit"], REPO, bot_login=BOT)  # the App's reading counts
+    commit = triage_facts.closed_facts(NODES["closed by a commit"], REPO, bot_login=BOT)  # the App's reading counts
     at = T0 + dt.timedelta(minutes=CLOSED_AT)
     assert commit.close == model.CloseEvent(at, "amy", commit="abc1234")
     assert (commit.open, commit.closed_as, item_marks.check_of(commit, BOT), commit.child_count) == (
@@ -176,15 +187,17 @@ def test_the_facts_carry_the_close_as_references() -> None:
         True,
         None,
     )
-    assert triage.closed_facts(NODES["closed by a pull request"], REPO).close == model.CloseEvent(at, "amy", pull=8)
-    parent = triage.closed_facts(NODES["a parent closed by the bot"], REPO)
+    assert triage_facts.closed_facts(NODES["closed by a pull request"], REPO).close == model.CloseEvent(
+        at, "amy", pull=8
+    )
+    parent = triage_facts.closed_facts(NODES["a parent closed by the bot"], REPO)
     assert (parent.close, parent.child_count) == (model.CloseEvent(at, BOT), 2)
-    assert triage.closed_facts(NODES["closed with no close event"], REPO).close is None
+    assert triage_facts.closed_facts(NODES["closed with no close event"], REPO).close is None
 
 
 def test_the_facts_hold_no_text_of_a_close() -> None:
     node = closed(said(f"{VERIFIED} for the sample", minute=40), labels=("human",), closer=COMMIT)
-    row = item_cache.encode(triage.closed_facts(node, REPO), T0).row
+    row = item_cache.encode(triage_facts.closed_facts(node, REPO), T0).row
     stored = json.dumps(row)
     for text in ("sample", "Run the", "Parse", "Fixes", "Check", "verified -->"):
         assert text not in stored, text
@@ -192,10 +205,10 @@ def test_the_facts_hold_no_text_of_a_close() -> None:
 
 def test_a_closer_the_read_doesnt_take_reads_by_its_text() -> None:
     node = closed(closer={"__typename": "ProjectV2"})
-    assert triage.readable_closed(node, REPO) is None
+    assert triage_facts.readable_closed(node, REPO) is None
     data = {"vetoable": {"nodes": []}, "closed": {"nodes": [node]}}
-    rows = triage.closed_rows(data, 1, HOLD, triage.INCIDENT_LABEL, None, repo=REPO)
-    assert rows == triage.closed_rows(data, 1, HOLD, triage.INCIDENT_LABEL, None)
+    rows = triage_rules.closed_rows(data, REPO, None)
+    assert rows == closed_rules.closed_rows(data, 1, HOLD, closed_rules.INCIDENT_LABEL, None)
 
 
 def test_the_model_refuses_what_is_no_close() -> None:

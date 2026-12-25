@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 
+from shipmill.domain.items import triage_context, triage_rows
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding, fingerprint, parse_findings
 from shipmill.forge import triage_reads
@@ -319,7 +320,7 @@ def test_s070_4_the_gate_reads_the_expedite_mark_and_its_fingerprint_is_unchange
 # -- S-070-6: triage_state.py --wip --------------------------------------------------------
 
 
-def test_s070_6_wip_lists_expedite_issues_first_and_counts_them_in_progress(ts: ModuleType) -> None:
+def test_s070_6_wip_lists_expedite_issues_first_and_counts_them_in_progress() -> None:
     rows = [
         {"number": 3, "state": "NEEDS_PR"},
         {"number": 9, "state": "UNBLOCKED"},
@@ -327,14 +328,14 @@ def test_s070_6_wip_lists_expedite_issues_first_and_counts_them_in_progress(ts: 
         {"number": 101, "state": "IN_PROGRESS"},  # an expedite issue with an open pull request
         {"number": 102, "state": "NEEDS_PR"},
     ]
-    room = ts.wip_room(rows, 2, expedite=frozenset({9, 101, 102}))
+    room = triage_rows.wip_room(rows, 2, expedite=frozenset({9, 101, 102}))
     assert room == {"wip": 2, "in_progress": 1, "room": 1, "ready": [9, 102, 3, 5]}
     # full: the expedite issues wait for a slot like any other, and the room never goes below 0
     busy = [*rows, {"number": 104, "state": "IN_PROGRESS"}, {"number": 105, "state": "AGENT_DRAFT"}]
-    assert ts.wip_room(busy, 2, expedite=frozenset({101, 102}))["room"] == 0
-    assert ts.wip_room(busy, 2, expedite=frozenset({101, 102}))["in_progress"] == 3
+    assert triage_rows.wip_room(busy, 2, expedite=frozenset({101, 102}))["room"] == 0
+    assert triage_rows.wip_room(busy, 2, expedite=frozenset({101, 102}))["in_progress"] == 3
     # with no expedite outcome the order is S-046-12's, as before spec 070
-    assert ts.wip_room(rows, 2)["ready"] == [3, 5, 9, 102]
+    assert triage_rows.wip_room(rows, 2)["ready"] == [3, 5, 9, 102]
 
 
 def open_issue(number: int, *labels: str, parent: tuple[int, str] | None = None) -> dict[str, Any]:
@@ -344,7 +345,7 @@ def open_issue(number: int, *labels: str, parent: tuple[int, str] | None = None)
     return found
 
 
-def test_s070_6_the_expedite_outcomes_are_read_by_the_label_events(ts: ModuleType) -> None:
+def test_s070_6_the_expedite_outcomes_are_read_by_the_label_events() -> None:
     accepted = ("opportunity", "planned")
     issues = [
         open_issue(5, *accepted, "expedite"),
@@ -372,6 +373,6 @@ def test_s070_6_the_expedite_outcomes_are_read_by_the_label_events(ts: ModuleTyp
     outcomes = triage_reads.expedite_outcomes("o/r", issues, BOT, run)
     assert outcomes == frozenset({5})
     assert len(queries) == 1 and "n5: issue(number: 5)" in queries[0] and "n8:" not in queries[0]
-    assert ts.expedite_issues(issues, outcomes, "o/r") == frozenset({5, 101})
+    assert triage_context.expedite_issues(issues, outcomes, "o/r") == frozenset({5, 101})
     # no open issue labelled opportunity, planned, and expedite: no read at all
     assert triage_reads.expedite_outcomes("o/r", issues[4:], BOT, run) == frozenset() and len(queries) == 1

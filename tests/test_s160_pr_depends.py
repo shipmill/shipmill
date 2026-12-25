@@ -11,6 +11,7 @@ from typing import Any
 
 from shipmill import command_marks, walk
 from shipmill.agent_marker import marked
+from shipmill.domain.items import item_rules
 from shipmill.forge.chain_reads import item_of
 from shipmill.gate import cleared_pulls, held_items, pull_waits
 from shipmill.model import ItemRef
@@ -92,7 +93,7 @@ def test_s160_23_a_persons_pull_request_depends_on_what_its_reading_says() -> No
     assert depends(pull) == ["o/r#12", "x/y#3"]
     facts = triage.pull_facts(fact_node(pull), ("o", "r"), bot_login=BOT)
     assert [str(r) for r in facts.waits_on] == ["o/r#12", "x/y#3"]
-    assert [str(r) for r in triage.recorded_facts(facts, BOT)] == ["o/r#12", "x/y#3"]
+    assert [str(r) for r in item_rules.recorded_facts(facts, BOT)] == ["o/r#12", "x/y#3"]
 
 
 def test_s160_23_shipmills_waits_on_pair_holds_it_and_a_turn_holds_nothing() -> None:

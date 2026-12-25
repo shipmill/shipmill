@@ -14,6 +14,7 @@ import pytest
 
 from shipmill import item_rules, question_family
 from shipmill.agent_marker import marked
+from shipmill.domain.items import closed_rules, triage_rows, triage_text
 from shipmill.model import Holder, Step
 from shipmill.scripts import gh_call
 from shipmill.state import triage as triage_state
@@ -35,7 +36,8 @@ from tests import test_vetoed as vetoed
 from tests.test_ship_watch import BOT as WATCH_BOT
 from tests.test_triage_patch import Forge, backlog
 
-from . import threads, verdicts
+from . import threads, triage_rules, verdicts
+from .given import some
 from .in_process import GhFailed, gh_answering, triage_run
 from .moved_commands import Ran, help_of, ran
 
@@ -88,25 +90,25 @@ def faults(rows: Sequence[Any], returned: Sequence[str], action: Container[str])
     return found
 
 
-def returned(ts: ModuleType) -> list[str]:
+def returned() -> list[str]:
     """The states the command can return: it sorts every row by ORDER.index, so a state outside ORDER
     fails the run; its help's state list and its action and in-flight sets are states it returns too"""
     listed = help_of("state", "triage").split("they are handed: ", 1)[1].split(";", 1)[0]
-    extra = (set(listed.split()) | set(ts.ACTION) | set(ts.IN_FLIGHT)) - set(ts.ORDER)
+    extra = (set(listed.split()) | set(triage_rows.ACTION) | set(triage_rows.IN_FLIGHT)) - set(triage_rows.ORDER)
     assert not extra, f"states the script returns that ORDER doesn't sort: {sorted(extra)}"
-    return list(ts.ORDER)
+    return list(triage_rows.ORDER)
 
 
-def test_s127_1_every_state_the_script_returns_has_one_row_in_order(ts: ModuleType) -> None:
-    assert [r.name for r in ts.STATES] == returned(ts)
-    assert faults(ts.STATES, returned(ts), ts.ACTION) == []
-    assert all(dataclasses.is_dataclass(r) for r in ts.STATES)
-    assert all(tuple(f.name for f in dataclasses.fields(r)) == COLUMNS for r in ts.STATES)
+def test_s127_1_every_state_the_script_returns_has_one_row_in_order() -> None:
+    assert [r.name for r in item_rules.STATES] == returned()
+    assert faults(item_rules.STATES, returned(), triage_rows.ACTION) == []
+    assert all(dataclasses.is_dataclass(r) for r in item_rules.STATES)
+    assert all(tuple(f.name for f in dataclasses.fields(r)) == COLUMNS for r in item_rules.STATES)
     with pytest.raises(dataclasses.FrozenInstanceError):
-        ts.STATES[0].tier = 1
+        item_rules.STATES[0].tier = 1  # type: ignore[misc]
 
 
-def test_s127_1_the_rows_are_the_specs_table(ts: ModuleType) -> None:
+def test_s127_1_the_rows_are_the_specs_table() -> None:
     """Every row equals its line of spec 127's table, refined only on BLOCKED, TRIAGED and
     WITH_PERSON, as the spec says below it"""
     text = SPEC.read_text(encoding="utf-8")
@@ -124,7 +126,7 @@ def test_s127_1_the_rows_are_the_specs_table(ts: ModuleType) -> None:
         expected.append(
             (name, number(tier), number(place), value(row), holder, value(step), name in REFINED, fact, writer)
         )
-    assert [dataclasses.astuple(r) for r in ts.STATES] == expected
+    assert [dataclasses.astuple(r) for r in item_rules.STATES] == expected
 
 
 @pytest.mark.parametrize(
@@ -138,8 +140,8 @@ def test_s127_1_the_rows_are_the_specs_table(ts: ModuleType) -> None:
         (lambda rows: [dataclasses.replace(rows[0], place=5), *rows[1:]], "share tier 6's place 5"),
     ],
 )
-def test_s127_1_a_broken_table_is_refused(ts: ModuleType, broken: Any, fault: str) -> None:
-    found = faults(broken(list(ts.STATES)), returned(ts), ts.ACTION)
+def test_s127_1_a_broken_table_is_refused(broken: Any, fault: str) -> None:
+    found = faults(broken(list(item_rules.STATES)), returned(), triage_rows.ACTION)
     assert any(fault in f for f in found), found
 
 
@@ -163,19 +165,19 @@ def states(tmp_path: Path, *flags: str) -> Ran:
         return ran("state", "triage", "--repo", str(tmp_path), "--states", *flags)
 
 
-def test_s127_2_states_prints_every_row_with_no_repo_and_no_github_read(ts: ModuleType, tmp_path: Path) -> None:
+def test_s127_2_states_prints_every_row_with_no_repo_and_no_github_read(tmp_path: Path) -> None:
     done = states(tmp_path, "--text")
     assert done.code == 0, done.err
-    for r in ts.STATES:
+    for r in item_rules.STATES:
         assert any(r.name in line and r.fact in line for line in done.out.splitlines()), r.name
     assert not (tmp_path / "gh.log").exists()
 
 
-def test_s127_2_states_json_prints_one_object_per_row_with_every_column(ts: ModuleType, tmp_path: Path) -> None:
+def test_s127_2_states_json_prints_one_object_per_row_with_every_column(tmp_path: Path) -> None:
     done = states(tmp_path, "--json")
     assert done.code == 0, done.err
     found = json.loads(done.out)["rows"]
-    assert found == [dataclasses.asdict(r) for r in ts.STATES]
+    assert found == [dataclasses.asdict(r) for r in item_rules.STATES]
     assert all(sorted(f) == sorted(COLUMNS) for f in found)
     assert not (tmp_path / "gh.log").exists()
 
@@ -188,13 +190,13 @@ def test_s127_2_states_takes_no_repo_and_a_read_needs_one(tmp_path: Path) -> Non
     assert not (tmp_path / "gh.log").exists()
 
 
-def test_s127_2_each_json_issue_line_carries_its_states_row(ts: ModuleType, tmp_path: Path) -> None:
+def test_s127_2_each_json_issue_line_carries_its_states_row(tmp_path: Path) -> None:
     forge = Forge(tmp_path, backlog())
     for run in (forge.run(), forge.run()):  # a full read, then a patched one from what it kept
         lines = [json.loads(line) for line in run.stdout.splitlines()]
         assert {r["state"] for r in lines} == {"BLOCKED", "NEEDS_PR", "NEW"}
         for line in lines:
-            row = ts.STATE_ROWS[line["state"]]
+            row = item_rules.STATE_ROWS[line["state"]]
             assert (line["tier"], line["place"], line["holder"], line["step"]) == (
                 row.tier,
                 row.place,
@@ -211,18 +213,18 @@ PER_ROW = "test_s127_12_state_"
 AT = "2026-09-01T10:00:00Z"
 
 
-def read_open(ts: ModuleType, item: dict[str, Any], bot: str | None = None, **kw: Any) -> tuple[str, str]:
+def read_open(item: dict[str, Any], bot: str | None = None, **kw: Any) -> tuple[str, str]:
     """An open issue as main reads it: the gate first, then classify_open"""
-    found: tuple[str, str] = ts.gated(item, bot, False) or ts.classify_open(
+    found: tuple[str, str] = triage_text.gated(item, bot, False) or triage_rules.classify_open(
         item, "Triage:", "postponed", kw.pop("states", {}), kw.pop("stable", None), kw.pop("repo", base.REPO), bot, **kw
     )
     return found
 
 
-def test_s127_12_every_row_has_a_test_named_with_its_state(ts: ModuleType) -> None:
+def test_s127_12_every_row_has_a_test_named_with_its_state() -> None:
     named = {n.removeprefix(PER_ROW).upper() for n in globals() if n.startswith(PER_ROW)}
-    assert [r.name for r in ts.STATES if r.name not in named] == []
-    assert named <= set(ts.STATE_ROWS), named - set(ts.STATE_ROWS)
+    assert [r.name for r in item_rules.STATES if r.name not in named] == []
+    assert named <= set(item_rules.STATE_ROWS), named - set(item_rules.STATE_ROWS)
 
 
 def test_s127_12_state_marker_malformed() -> None:
@@ -243,237 +245,242 @@ def test_s127_12_state_legacy() -> None:
     assert unread.read(unread.triaged(old)).state == "LEGACY"
 
 
-def test_s127_12_state_suspect_close(ts: ModuleType) -> None:
+def test_s127_12_state_suspect_close() -> None:
     # closed as completed with no merged closer
-    assert ts.classify_closed(base.hand_closed("bug"), "release-blocker")[0] == "SUSPECT_CLOSE"
+    assert some(closed_rules.classify_closed(base.hand_closed("bug"), "release-blocker"))[0] == "SUSPECT_CLOSE"
 
 
-def test_s127_12_state_verify_closed(ts: ModuleType) -> None:
+def test_s127_12_state_verify_closed() -> None:
     # a person's item closed, its ## Check not run
     item = human.closed_by_hand([human.said(human.VERIFIED, "2026-09-06T10:00:00Z")])
-    assert ts.classify_closed(item, "release-blocker", "incident", human.BOT)[0] == "VERIFY_CLOSED"
+    assert some(closed_rules.classify_closed(item, "release-blocker", "incident", human.BOT))[0] == "VERIFY_CLOSED"
 
 
-def test_s127_12_state_done_not_closed(ts: ModuleType) -> None:
+def test_s127_12_state_done_not_closed() -> None:
     # a merged pull request that fixes it, the issue still open
     pr = {"number": 8, "state": "MERGED", "title": "a change", "body": "Why.\n\nFixes #12"}
     item = base.issue((AT, verdicts.verdict("implement")))
     item["number"] = 12
     item["timelineItems"] = {"nodes": [{"willCloseTarget": True, "isCrossRepository": False, "source": pr}]}
-    assert read_open(ts, item)[0] == "DONE_NOT_CLOSED"
+    assert read_open(item)[0] == "DONE_NOT_CLOSED"
 
 
-def test_s127_12_state_decided(ts: ModuleType) -> None:
+def test_s127_12_state_decided() -> None:
     # a trusted answer to its needs-decision question
     c = needs_decision.comment
     item = needs_decision.issue(c(verdicts.verdict("implement")), c(needs_decision.QUESTION), c("1"))
-    assert read_open(ts, item)[0] == "DECIDED"
+    assert read_open(item)[0] == "DECIDED"
 
 
-def test_s127_12_state_relay_refused(ts: ModuleType) -> None:
+def test_s127_12_state_relay_refused() -> None:
     # a relay its marker refuses (refused=, spec 160 section 2) with the label off
     c, bot = needs_decision.comment, WATCH_BOT
     refused = question_family.relay_pair("o/r", by="romamo", option=1, refused="format")
     relay = c(marked(f"{refused}\n\nRelayed by Claude Code."), bot, "NONE")
     item = needs_decision.issue(relayed.VERDICT, c(needs_decision.QUESTION, bot, "NONE"), relay, labels=())
-    assert read_open(ts, item, bot)[0] == "RELAY_REFUSED"
+    assert read_open(item, bot)[0] == "RELAY_REFUSED"
 
 
-def test_s127_12_state_vetoed(ts: ModuleType) -> None:
+def test_s127_12_state_vetoed() -> None:
     # a trusted veto of a decision taken at notify
     item = vetoed.issue(vetoed.decided(), vetoed.comment(vetoed.VETO))
-    assert read_open(ts, item, vetoed.BOT)[0] == "VETOED"
+    assert read_open(item, vetoed.BOT)[0] == "VETOED"
 
 
-def test_s127_12_state_off_milestone(ts: ModuleType) -> None:
+def test_s127_12_state_off_milestone() -> None:
     # a build issue outside its feature's milestone
-    assert read_open(ts, off_milestone.build(None, "1.5.0"))[0] == "OFF_MILESTONE"
+    assert read_open(off_milestone.build(None, "1.5.0"))[0] == "OFF_MILESTONE"
 
 
-def test_s127_12_state_verify_due(ts: ModuleType) -> None:
+def test_s127_12_state_verify_due() -> None:
     # done reported on a person's item
     item = human.person([human.handoff(), human.said("done", "2026-09-06T10:00:00Z", **human.by("ana"))])
-    assert read_open(ts, item, human.BOT, closes={})[0] == "VERIFY_DUE"
+    assert read_open(item, human.BOT, closes={})[0] == "VERIFY_DUE"
 
 
-def test_s127_12_state_check_failed(ts: ModuleType) -> None:
+def test_s127_12_state_check_failed() -> None:
     # a failed ## Check on a parent
     failed = human.said(f"{parent_check.FAILED}\nThe check returned no `colour`.", "2026-09-05T10:00:00Z")
     item = parent_check.parent(parent_check.both_closed(), [failed])
-    assert read_open(ts, item, parent_check.BOT, closes={})[0] == "CHECK_FAILED"
+    assert read_open(item, parent_check.BOT, closes={})[0] == "CHECK_FAILED"
 
 
-def test_s127_12_state_assign_due(ts: ModuleType) -> None:
+def test_s127_12_state_assign_due() -> None:
     # a role: item not assigned to its role's users
     roles = {"maintainer": (("a",), ()), "infra": (("a", "b"), ())}
     item = human.person(people=(), labels=("role:infra",))
-    assert read_open(ts, item, human.BOT, closes={}, roles=roles)[0] == "ASSIGN_DUE"
+    assert read_open(item, human.BOT, closes={}, roles=roles)[0] == "ASSIGN_DUE"
 
 
-def test_s127_12_state_handoff_due(ts: ModuleType) -> None:
+def test_s127_12_state_handoff_due() -> None:
     # a person's item whose waits closed, with no hand-off yet
-    assert read_open(ts, human.person(), human.BOT, closes={})[0] == "HANDOFF_DUE"
+    assert read_open(human.person(), human.BOT, closes={})[0] == "HANDOFF_DUE"
 
 
-def test_s127_12_state_stale_handoff(ts: ModuleType) -> None:
+def test_s127_12_state_stale_handoff() -> None:
     # a person's item whose parent closed after the hand-off
     item = stale_handoff.under(human.person([human.handoff("2026-11-15T10:00:00Z")], labels=("human",)))
-    assert read_open(ts, item, human.BOT, closes={})[0] == "STALE_HANDOFF"
+    assert read_open(item, human.BOT, closes={})[0] == "STALE_HANDOFF"
 
 
-def test_s127_12_state_no_assignee(ts: ModuleType) -> None:
+def test_s127_12_state_no_assignee() -> None:
     # a person's item with no assignee and no role
-    assert read_open(ts, human.person(people=()), human.BOT, closes={})[0] == "NO_ASSIGNEE"
+    assert read_open(human.person(people=()), human.BOT, closes={})[0] == "NO_ASSIGNEE"
 
 
-def build_issue(ts: ModuleType, wait: str) -> tuple[str, str]:
+def build_issue(wait: str) -> tuple[str, str]:
     item = base.issue((AT, verdicts.verdict("implement", ", a build issue of S-007")))
     closed = "2026-12-01T09:00:00Z" if wait == "CLOSED" else None  # after the verdict
     item["blockedBy"] = base.forward([human.node("o/r#3", wait, closed)])  # spec 160: the relation, no line
-    return read_open(ts, item)
+    return read_open(item)
 
 
-def test_s127_12_state_unblocked(ts: ModuleType) -> None:
+def test_s127_12_state_unblocked() -> None:
     # an implement verdict whose every wait closed
-    assert build_issue(ts, "CLOSED")[0] == "UNBLOCKED"
+    assert build_issue("CLOSED")[0] == "UNBLOCKED"
 
 
-def test_s127_12_state_hold_unlinked(ts: ModuleType) -> None:
+def test_s127_12_state_hold_unlinked() -> None:
     # an agent's hold that nothing records: no comment gives one since the comment is the record (S-169-18)
     held = readers.issue(readers.by_bot(verdicts.verdict("implement"), readers.day(1)))
-    spoken = ts.Holds([], {("o", "r", 13): 0}, {}, [("o", "r", 13)])
+    spoken = item_rules.Holds([], {("o", "r", 13): 0}, {}, [("o", "r", 13)])
     states = readers.HOLDS
-    found = read_open(ts, held, readers.BOT, states=states, issues=frozenset(states), held_by=spoken)
+    found = read_open(held, readers.BOT, states=states, issues=frozenset(states), held_by=spoken)
     assert found[0] == "HOLD_UNLINKED"
 
 
-def test_s127_12_state_cycle(ts: ModuleType) -> None:
+def test_s127_12_state_cycle() -> None:
     # a cycle of the repo's open waits with no breaker
     three, five = cycle_states.issue(3, blocked_by=("o/r#5",)), cycle_states.issue(5, blocked_by=("o/r#3",))
-    loops = ts.cycles([three, five], base.REPO, "Triage:", set(), human.BOT)
-    assert read_open(ts, three, cycle=(loops[3], None))[0] == "CYCLE"
+    loops = triage_rules.cycles([three, five], base.REPO, set(), human.BOT)
+    assert read_open(three, cycle=(loops[3], None))[0] == "CYCLE"
 
 
-def test_s127_12_state_spec_refused(ts: ModuleType) -> None:
+def test_s127_12_state_spec_refused() -> None:
     # a feature verdict whose spec pull request closed unmerged
     item = base.issue(base.FEATURE, base.FEATURE_HOLD, ("2026-09-03T10:00:00Z", "The spec PR was closed: wrong layer"))
-    assert read_open(ts, item, states=base.REFUSED_SPEC)[0] == "SPEC_REFUSED"
+    assert read_open(item, states=base.REFUSED_SPEC)[0] == "SPEC_REFUSED"
 
 
-def test_s127_12_state_revisit(ts: ModuleType) -> None:
+def test_s127_12_state_revisit() -> None:
     # a postponed issue whose release changed
     item = base.issue((AT, verdicts.verdict("postponed")), labels=("postponed",))
-    stable = ts.latest_stable([base.tag("v1.2.0", "2026-09-10T10:00:00Z")])
-    assert read_open(ts, item, stable=stable)[0] == "REVISIT"
+    stable = triage_rules.latest_stable([base.tag("v1.2.0", "2026-09-10T10:00:00Z")])
+    assert read_open(item, stable=stable)[0] == "REVISIT"
 
 
-def test_s127_12_state_parked_due(ts: ModuleType) -> None:
+def test_s127_12_state_parked_due() -> None:
     # triaged with nothing new for [agents] parked_days
     item = parked.triaged(parked.ago(7))
-    found = read_open(ts, item)
+    found = read_open(item)
     assert found[0] == "TRIAGED"
     assert item_rules.parked_due(item, found, "Triage:", 7, parked.NOW)[0] == "PARKED_DUE"
 
 
-def test_s127_12_state_decline_recheck(ts: ModuleType) -> None:
+def test_s127_12_state_decline_recheck() -> None:
     # a closed won't fix whose non-goal the direction no longer lists
-    direction = ts.DirectionIds(direction_ids.Reader(direction_ids.direction_text()))
+    direction = triage_rules.direction_ids(direction_ids.Reader(direction_ids.direction_text()))
     closed = direction_ids.declined(11, direction_ids.said(direction_ids.wont_fix("N-4")))
-    found = ts.declined_rows("o/r", "Triage:", direction_ids.BOT, direction, run=direction_ids.Search([closed]))
+    found = triage_rules.declined_rows("o/r", direction_ids.BOT, direction, direction_ids.Search([closed]))
     assert [r["state"] for r in found] == ["DECLINE_RECHECK"]
 
 
-def test_s127_12_state_opportunity_closed(ts: ModuleType) -> None:
+def test_s127_12_state_opportunity_closed() -> None:
     # a request grouped into an opportunity that closed
     item = opportunity.request(7, opportunity.grouped(8))
-    into = ts.grouped_opportunity(item, "Triage:", None, base.REPO)
-    found = read_open(ts, item)
-    assert item_rules.opportunity_closed(found, into, {into: "CLOSED"}, frozenset({into}))[0] == "OPPORTUNITY_CLOSED"
+    into = some(triage_text.grouped_opportunity(item, "Triage:", None, base.REPO))
+    found = read_open(item)
+    assert (
+        some(item_rules.opportunity_closed(found, into, {into: "CLOSED"}, frozenset({into})))[0] == "OPPORTUNITY_CLOSED"
+    )
 
 
-def test_s127_12_state_new(ts: ModuleType) -> None:
+def test_s127_12_state_new() -> None:
     # an open issue with no triage verdict
-    assert read_open(ts, base.issue(body="Depends on #48.\n"), states={("o", "r", 48): "OPEN"})[0] == "NEW"
+    assert read_open(base.issue(body="Depends on #48.\n"), states={("o", "r", 48): "OPEN"})[0] == "NEW"
 
 
-def test_s127_12_state_needs_pr(ts: ModuleType) -> None:
+def test_s127_12_state_needs_pr() -> None:
     # an implement verdict with no linked pull request
     item = base.issue(
         ("2026-09-01T10:00:00Z", verdicts.verdict("clarify", ", which flag?")),
         ("2026-09-02T10:00:00Z", verdicts.verdict("implement")),
     )
-    assert read_open(ts, item)[0] == "NEEDS_PR"
+    assert read_open(item)[0] == "NEEDS_PR"
 
 
-def test_s127_12_state_agent_draft(ts: ModuleType) -> None:
+def test_s127_12_state_agent_draft() -> None:
     # the App's own draft that closes it, nothing it waits on open
-    assert read_open(ts, base.drafted(base.linked(20)), base.BOT)[0] == "AGENT_DRAFT"
+    assert read_open(base.drafted(base.linked(20)), base.BOT)[0] == "AGENT_DRAFT"
 
 
-def test_s127_12_state_in_progress(ts: ModuleType) -> None:
+def test_s127_12_state_in_progress() -> None:
     # an open pull request that closes it
     item = base.issue()
     item["blockedBy"] = base.forward([human.node("o/r#3")])
     item["timelineItems"] = {"nodes": [{"willCloseTarget": True, "source": {"number": 8, "state": "OPEN"}}]}
-    assert read_open(ts, item)[0] == "IN_PROGRESS"
+    assert read_open(item)[0] == "IN_PROGRESS"
 
 
-def test_s127_12_state_agent_draft_held(ts: ModuleType) -> None:
+def test_s127_12_state_agent_draft_held() -> None:
     # the App's own draft that closes it, with a wait still open
     item = base.drafted(base.linked(20, labels=("needs-decision",)))
-    assert read_open(ts, item, base.BOT)[0] == "AGENT_DRAFT_HELD"
+    assert read_open(item, base.BOT)[0] == "AGENT_DRAFT_HELD"
 
 
-def test_s127_12_state_with_person(ts: ModuleType) -> None:
+def test_s127_12_state_with_person() -> None:
     # a person's item handed off
     item = human.person([human.handoff("2020-01-01T00:00:00Z")])
-    assert read_open(ts, item, human.BOT, closes={})[0] == "WITH_PERSON"
+    assert read_open(item, human.BOT, closes={})[0] == "WITH_PERSON"
 
 
-def test_s127_12_state_blocked(ts: ModuleType) -> None:
+def test_s127_12_state_blocked() -> None:
     # an open wait: a blocked-by relation on an open issue
-    assert build_issue(ts, "OPEN")[0] == "BLOCKED"
+    assert build_issue("OPEN")[0] == "BLOCKED"
 
 
-def test_s127_12_state_triaged(ts: ModuleType) -> None:
+def test_s127_12_state_triaged() -> None:
     # a triage verdict with nothing pending
     item = base.issue(
         (AT, verdicts.verdict("implement")),
         ("2026-09-02T10:00:00Z", verdicts.verdict("clarify", ", the repro fails on main")),
     )
-    assert read_open(ts, item)[0] == "TRIAGED"
+    assert read_open(item)[0] == "TRIAGED"
 
 
-def test_s127_12_state_postponed(ts: ModuleType) -> None:
+def test_s127_12_state_postponed() -> None:
     # a postponed verdict, decided again after the newest release
     item = base.issue(
         (AT, verdicts.verdict("postponed")),
         ("2026-09-20T10:00:00Z", verdicts.verdict("postponed", " again")),
         labels=("postponed",),
     )
-    stable = ts.latest_stable([base.tag("v1.2.0", "2026-09-10T10:00:00Z")])
-    assert read_open(ts, item, stable=stable)[0] == "POSTPONED"
+    stable = triage_rules.latest_stable([base.tag("v1.2.0", "2026-09-10T10:00:00Z")])
+    assert read_open(item, stable=stable)[0] == "POSTPONED"
 
 
-def test_s127_12_state_upstream_unowned(ts: ModuleType) -> None:
+def test_s127_12_state_upstream_unowned() -> None:
     # an upstream report nobody linked or took
     item = base.upstream_report()
-    assert ts.owned_upstream(ts.gated(item, base.BOT, False), item, base.REPO, None, base.BOT)[0] == "UPSTREAM_UNOWNED"
+    assert (
+        some(triage_text.owned_upstream(triage_text.gated(item, base.BOT, False), item, base.REPO, None, base.BOT))[0]
+        == "UPSTREAM_UNOWNED"
+    )
 
 
-def test_s127_12_state_upstream(ts: ModuleType) -> None:
+def test_s127_12_state_upstream() -> None:
     # an upstream report, read before any other state
-    assert read_open(ts, upstream.report(), upstream.BOT)[0] == "UPSTREAM"
+    assert read_open(upstream.report(), upstream.BOT)[0] == "UPSTREAM"
 
 
-def test_s127_12_state_needs_decision(ts: ModuleType) -> None:
+def test_s127_12_state_needs_decision() -> None:
     # the needs-decision label
     c = needs_decision.comment
     item = needs_decision.issue(c(verdicts.verdict("implement")), c(needs_decision.QUESTION))
-    assert read_open(ts, item)[0] == "NEEDS_DECISION"
+    assert read_open(item)[0] == "NEEDS_DECISION"
 
 
-def test_s127_12_state_untrusted(ts: ModuleType) -> None:
+def test_s127_12_state_untrusted() -> None:
     # an issue opened by an author D-16 doesn't trust, with --trusted-only
     item = needs_decision.issue(labels=(), by="eve", association="NONE")
-    assert ts.gated(item, None, True)[0] == "UNTRUSTED"
+    assert some(triage_text.gated(item, None, True))[0] == "UNTRUSTED"

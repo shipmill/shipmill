@@ -29,7 +29,6 @@ def ist() -> ModuleType:
 
 
 def plan(
-    ist: ModuleType,
     number: int,
     state: str,
     note: str,
@@ -37,7 +36,9 @@ def plan(
     answer_by: str | None = None,
 ) -> str:
     """intake_state.py's own --json line for a plan issue"""
-    row = ist.PlanRow("G-1", state, "SECRET plan", note, number, "plan", BOT, "NONE", hold=hold, answer_by=answer_by)
+    row = plan_rows.PlanRow(
+        "G-1", state, "SECRET plan", note, number, "plan", BOT, "NONE", hold=hold, answer_by=answer_by
+    )
     return json.dumps(plan_rows.plan_json(row), sort_keys=True)
 
 
@@ -57,10 +58,8 @@ def dates(ws: ModuleType, text: str) -> dict[int, str]:
     ],
     ids=["open", "overdue", "edited", "edited-overdue"],
 )
-def test_s094_17_an_open_plan_carries_its_rows_answer_date(
-    ws: ModuleType, ist: ModuleType, state: str, note: str
-) -> None:
-    assert dates(ws, intake_lines(plan(ist, 73, state, note, answer_by="2026-12-20"))) == {73: "2026-12-20"}
+def test_s094_17_an_open_plan_carries_its_rows_answer_date(ws: ModuleType, state: str, note: str) -> None:
+    assert dates(ws, intake_lines(plan(73, state, note, answer_by="2026-12-20"))) == {73: "2026-12-20"}
 
 
 @pytest.mark.parametrize(
@@ -75,20 +74,20 @@ def test_s094_17_an_open_plan_carries_its_rows_answer_date(
     ids=["held", "hold-met", "replaced", "sent-back", "accepted"],
 )
 def test_s094_17_a_plan_no_longer_open_carries_null(
-    ws: ModuleType, ist: ModuleType, state: str, note: str, hold: tuple[str, str | None] | None
+    ws: ModuleType, state: str, note: str, hold: tuple[str, str | None] | None
 ) -> None:
-    assert dates(ws, intake_lines(plan(ist, 76, state, note, hold=hold))) == {}
+    assert dates(ws, intake_lines(plan(76, state, note, hold=hold))) == {}
 
 
-def test_s094_17_only_the_open_plans_carry_a_date(ws: ModuleType, ist: ModuleType) -> None:
+def test_s094_17_only_the_open_plans_carry_a_date(ws: ModuleType) -> None:
     text = intake_lines(
-        plan(ist, 77, "PLAN_OPEN", "answer by 2026-12-20", answer_by="2026-12-20"),
-        plan(ist, 78, "PLAN_HELD", "until release", hold=("release", None)),
+        plan(77, "PLAN_OPEN", "answer by 2026-12-20", answer_by="2026-12-20"),
+        plan(78, "PLAN_HELD", "until release", hold=("release", None)),
     )
     assert dates(ws, text) == {77: "2026-12-20"}
 
 
-def test_s094_17_the_date_comes_from_the_row_not_from_the_prose(ws: ModuleType, ist: ModuleType) -> None:
+def test_s094_17_the_date_comes_from_the_row_not_from_the_prose(ws: ModuleType) -> None:
     """The row's date wins over a date the note's prose names, so a reader never depends on why"""
-    text = intake_lines(plan(ist, 82, "PLAN_OPEN", "answer by 2027-02-01", answer_by="2026-12-20"))
+    text = intake_lines(plan(82, "PLAN_OPEN", "answer by 2027-02-01", answer_by="2026-12-20"))
     assert dates(ws, text) == {82: "2026-12-20"}

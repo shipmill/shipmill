@@ -11,11 +11,11 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_cache, item_rules, model
+from shipmill import item_cache, item_facts, item_rules, model
 from shipmill.errors import ReleaseError
-from shipmill.state import triage
+from shipmill.forge import triage_facts
 
-from . import questions, threads, verdicts
+from . import questions, threads, triage_rules, verdicts
 from .test_s158_triage_facts import BOT, REPO, T0, issue, round_trip, said
 from .test_s160_body_readers import read_as
 from .test_triage_state import forward
@@ -143,16 +143,18 @@ ISSUES = frozenset({("o", "r", 4), ("o", "r", 5), ("o", "r", 9)})  # #8 is a pul
 BOTS = (None, BOT)
 
 
-def facts_holds(facts: model.ItemFacts, node: dict[str, Any], bot: str | None) -> triage.Holds:
-    return triage.holds_facts(facts, bot, triage.relation_states(node))
+def facts_holds(facts: model.ItemFacts, node: dict[str, Any], bot: str | None) -> item_rules.Holds:
+    return item_rules.holds_facts(
+        facts, bot, item_rules.relation_reads(facts, triage_facts.RelationNodes(node, T0), item_rules.HOLD_AGE)
+    )
 
 
-def classify(node: dict[str, Any], bot: str | None, held_by: triage.Holds | None = None) -> tuple[str, str]:
-    native = triage.native_holds(node)
+def classify(node: dict[str, Any], bot: str | None, held_by: item_rules.Holds | None = None) -> tuple[str, str]:
+    native = item_rules.native_holds(node)
     states = {**STATES, **{r: s for r, (_, s, _) in native.items()}}
     closes = {**CLOSES, **{r: c for r, (_, _, c) in native.items() if c is not None}}
     issues = ISSUES | frozenset(native)
-    return triage.classify_open(
+    return triage_rules.classify_open(
         node, "Triage:", "postponed", states, None, REPO, bot, closes, issues=issues, held_by=held_by
     )
 
@@ -161,7 +163,7 @@ def classify(node: dict[str, Any], bot: str | None, held_by: triage.Holds | None
 def test_the_holds_read_from_the_facts_as_from_the_text(tmp_path: Path, name: str) -> None:
     node = NODES[name]
     for n, bot in enumerate(BOTS):  # D-62: the facts are read for the --bot-login, as the read is
-        facts = triage.issue_facts(node, REPO, bot_login=bot)
+        facts = item_facts.issue_facts(node, REPO, bot_login=bot)
         kept = round_trip(tmp_path / f"shipmill{n}", facts)
         assert kept == facts
         text = item_rules.holds_text(node, REPO, bot)
@@ -173,7 +175,7 @@ def test_the_holds_read_from_the_facts_as_from_the_text(tmp_path: Path, name: st
 def test_the_triage_rule_reads_the_facts_holds_as_the_texts(tmp_path: Path, name: str) -> None:
     node = NODES[name]
     for n, bot in enumerate(BOTS):
-        kept = round_trip(tmp_path / f"shipmill{n}", triage.issue_facts(node, REPO, bot_login=bot))
+        kept = round_trip(tmp_path / f"shipmill{n}", item_facts.issue_facts(node, REPO, bot_login=bot))
         assert classify(node, bot, facts_holds(kept, node, bot)) == classify(node, bot), bot
 
 
@@ -185,19 +187,19 @@ def test_the_fixtures_reach_every_state_the_holds_decide() -> None:
 
 
 def test_the_facts_carry_the_holds_as_references_and_markers() -> None:
-    facts = triage.issue_facts(NODES["a Depends on line"], REPO, bot_login=BOT)
-    assert triage.recorded_facts(facts, BOT) == [model.ItemRef("o/r", 5), model.ItemRef("x/lib", 6)]
+    facts = item_facts.issue_facts(NODES["a Depends on line"], REPO, bot_login=BOT)
+    assert item_rules.recorded_facts(facts, BOT) == [model.ItemRef("o/r", 5), model.ItemRef("x/lib", 6)]
     for prose in ("a malformed Depends on line", "an unfilled placeholder", "a Depends on line, unread"):
-        assert triage.recorded_facts(triage.issue_facts(NODES[prose], REPO, bot_login=BOT), BOT) == [], prose
-    both = triage.issue_facts(NODES["a sub-issue also blocking"], REPO)
+        assert item_rules.recorded_facts(item_facts.issue_facts(NODES[prose], REPO, bot_login=BOT), BOT) == [], prose
+    both = item_facts.issue_facts(NODES["a sub-issue also blocking"], REPO)
     assert both.blocked_by == both.children == (model.ItemRef("o/r", 5),)
-    unlinked = triage.issue_facts(NODES["the bot's hold, unlinked"], REPO)
+    unlinked = item_facts.issue_facts(NODES["the bot's hold, unlinked"], REPO)
     assert item_rules.facts_holds(unlinked, BOT)[1] == (model.ItemRef("o/r", 9),)
 
 
 def test_the_facts_hold_no_text_of_a_depends_on_line() -> None:
     node = held(said(wait("o/r#5"), minute=1), body="Depends on #5 once the parser ships")
-    row = item_cache.encode(triage.issue_facts(node, REPO), T0).row
+    row = item_cache.encode(item_facts.issue_facts(node, REPO), T0).row
     stored = json.dumps(row)
     for text in ("parser", "lands", "Depends on", "On hold"):
         assert text not in stored
@@ -206,14 +208,14 @@ def test_the_facts_hold_no_text_of_a_depends_on_line() -> None:
 def test_s160_23_a_malformed_or_unfilled_line_reads_as_prose() -> None:
     for name in ("a malformed Depends on line", "an unfilled placeholder"):
         node = NODES[name]
-        seen = facts_holds(triage.issue_facts(node, REPO, bot_login=BOT), node, BOT)
+        seen = facts_holds(item_facts.issue_facts(node, REPO, bot_login=BOT), node, BOT)
         assert classify(node, BOT, seen) == classify(node, BOT) == ("NEEDS_PR", ""), name
 
 
 def test_a_relation_without_its_state_is_refused() -> None:
     node = NODES["blocked by an open issue"]
     with pytest.raises(ReleaseError, match="no state was read"):
-        triage.holds_facts(triage.issue_facts(node, REPO), BOT, {})
+        item_rules.holds_facts(item_facts.issue_facts(node, REPO), BOT, {})
 
 
 def test_model_a_blocked_by_relation_is_in_waits_on() -> None:
@@ -223,7 +225,7 @@ def test_model_a_blocked_by_relation_is_in_waits_on() -> None:
 
 def test_an_outsiders_hold_is_in_the_facts_but_holds_nothing() -> None:
     node = NODES["a waits-on pair by an outsider"]
-    facts = triage.issue_facts(node, REPO)
+    facts = item_facts.issue_facts(node, REPO)
     assert item_rules.facts_holds(facts, BOT)[1] == (model.ItemRef("o/r", 5),)
     assert facts_holds(facts, node, BOT).named == {}
 
@@ -235,6 +237,6 @@ def test_one_hold_spelled_two_ways_is_one_hold() -> None:
     with pytest.raises(ReleaseError, match="names a value twice"):
         threads.reading(31, "2026-12-15T09:01:00Z", holds=("o/r#4", "O/R#4"), repo="o/r")
     node = held(said(wait("O/R#4"), minute=1))
-    facts = triage.issue_facts(node, REPO)
+    facts = item_facts.issue_facts(node, REPO)
     assert item_rules.facts_holds(facts, BOT)[1] == (model.ItemRef("o/r", 4),)
     assert classify(node, BOT, facts_holds(facts, node, BOT))[0] == "UNBLOCKED"

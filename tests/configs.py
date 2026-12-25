@@ -7,6 +7,8 @@ texts are the spellings shipmill wrote before spec 160, which no reader reads (D
 from shipmill import config_marks
 from shipmill.agent_marker import marked
 
+from . import pairs
+
 __all__ = ["marked"]  # a test marks a text of its own as shipmill posts it
 
 
@@ -38,7 +40,7 @@ def asked_again(body: str, upgrade_id: str, was: str, now: str) -> str:
 
 def direction(text: str = "") -> str:
     """The direction issue's body opening with its pair"""
-    return _text(config_marks.direction_pair(), text)
+    return _text(pairs.direction_pair(), text)
 
 
 def legacy_direction(text: str = "") -> str:

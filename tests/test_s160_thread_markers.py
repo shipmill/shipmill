@@ -25,7 +25,6 @@ from shipmill.domain.measures import thread_answers
 from shipmill.model import ItemRef, Malformed, Marker
 from shipmill.operations import Code, Refused
 from shipmill.permission_notice import verified
-from shipmill.state import triage
 from shipmill.thread_marks import CheckKind, CheckMark, HandOffMark
 
 from . import threads
@@ -85,7 +84,7 @@ def test_s160_3_marker_render_prints_each_thread_kind_and_it_reads_back(kind: st
 
 def test_s160_7_the_readers_read_each_pairs_keys() -> None:
     handoff = marked(render("handoff", RENDERED["handoff"][0], REPO))
-    assert thread_marks.handoff(handoff, REPO) == HandOffMark(
+    assert thread_marks.handoff_of(thread_marks.opening(handoff, REPO)) == HandOffMark(
         "Merge #97", (ItemRef(REPO, 9), ItemRef("acme/api", 4)), check=True
     )
     after = marked(render("check", RENDERED["check"][0], REPO))
@@ -148,9 +147,9 @@ def test_s160_6_a_hand_typed_pair_counts_for_nothing_in_triage() -> None:
     typed = by(threads.still_waits("Still on `@ana`.", signed=False), "romamo", "OWNER")
     signed = by(threads.still_waits("Still on `@ana`."), "romamo", "OWNER")
     assert not item_rules.still_waits([typed], BOT, since) and item_rules.still_waits([signed], BOT, since)
-    seen = triage.check_seen([by(threads.verified("Checked.", signed=False), "romamo", "OWNER")], BOT)
+    seen = item_rules.check_seen([by(threads.verified("Checked.", signed=False), "romamo", "OWNER")], BOT)
     assert [(s.verified, s.check) for s in seen] == [(False, None)]
-    seen = triage.check_seen([by(threads.check_failed("Broken.", signed=False), "romamo", "OWNER")], BOT)
+    seen = item_rules.check_seen([by(threads.check_failed("Broken.", signed=False), "romamo", "OWNER")], BOT)
     assert [(s.verified, s.check) for s in seen] == [(False, None)]
 
 
@@ -158,10 +157,10 @@ def test_s160_6_a_hand_typed_veto_handled_leaves_the_veto_open() -> None:
     from . import questions
 
     decided = questions.decided("triage-verdict", dt.datetime(2026, 10, 21, 10, tzinfo=dt.UTC), to="amy")
-    veto = triage.Comment("amy", "COLLABORATOR", "Veto: keep it open", threads.read_of(veto=True))
-    typed = triage.Comment(BOT, "NONE", threads.veto_handled("triage-verdict", "Reopened it.", signed=False))
-    signed = triage.Comment(BOT, "NONE", threads.veto_handled("triage-verdict", "Reopened it."))
-    asked = triage.Comment(BOT, "NONE", decided)
+    veto = item_rules.Comment("amy", "COLLABORATOR", "Veto: keep it open", threads.read_of(veto=True))
+    typed = item_rules.Comment(BOT, "NONE", threads.veto_handled("triage-verdict", "Reopened it.", signed=False))
+    signed = item_rules.Comment(BOT, "NONE", threads.veto_handled("triage-verdict", "Reopened it."))
+    asked = item_rules.Comment(BOT, "NONE", decided)
     assert item_rules.unhandled_veto([asked, veto, typed], BOT, frozenset()) == 1
     assert item_rules.unhandled_veto([asked, veto, signed], BOT, frozenset()) is None
 
@@ -173,7 +172,7 @@ def test_s160_6_a_hand_typed_veto_handled_leaves_the_veto_open() -> None:
 def test_s160_7_a_legacy_spelling_is_read_as_no_thread_kind(text: str) -> None:
     body = marked(text)
     assert thread_marks.kind(body) is None
-    assert thread_marks.check(body) is None and thread_marks.handoff(body, REPO) is None
+    assert thread_marks.check(body) is None and thread_marks.handoff_of(thread_marks.opening(body, REPO)) is None
     assert thread_marks.veto_handled(body) is None and thread_answers.marker(body) is None
 
 
@@ -181,13 +180,13 @@ def test_s160_7_a_legacy_hand_off_veto_or_check_reads_as_never_written() -> None
     """An item mid-handoff, mid-check or vetoed on a legacy comment reads as if none were written"""
     since = dt.datetime(2026, 10, 19, tzinfo=dt.UTC)
     assert not item_rules.still_waits([by(marked(LEGACY[2]))], BOT, since)
-    assert [s.check for s in triage.check_seen([by(marked(LEGACY[6]))], BOT)] == [None]
+    assert [s.check for s in item_rules.check_seen([by(marked(LEGACY[6]))], BOT)] == [None]
     from . import questions
 
     decided = questions.decided("triage-verdict", dt.datetime(2026, 10, 21, 10, tzinfo=dt.UTC), to="amy")
-    veto = triage.Comment("amy", "COLLABORATOR", "Veto: keep it open", threads.read_of(veto=True))
-    legacy = triage.Comment(BOT, "NONE", marked(LEGACY[7]))
-    assert item_rules.unhandled_veto([triage.Comment(BOT, "NONE", decided), veto, legacy], BOT, frozenset()) == 1
+    veto = item_rules.Comment("amy", "COLLABORATOR", "Veto: keep it open", threads.read_of(veto=True))
+    legacy = item_rules.Comment(BOT, "NONE", marked(LEGACY[7]))
+    assert item_rules.unhandled_veto([item_rules.Comment(BOT, "NONE", decided), veto, legacy], BOT, frozenset()) == 1
 
 
 # -- the guard: each kind passes `shipmill gh` on create and on a later edit (S-160-3) ---------

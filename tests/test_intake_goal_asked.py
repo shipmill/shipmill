@@ -11,7 +11,6 @@ import pytest
 from shipmill.domain.items import intake_rows
 from shipmill.domain.items.plan_rows import Goal
 from shipmill.model import CommentRef
-from shipmill.state import intake as intake_module
 
 from . import items, questions, watch_out
 from .test_intake_plans import BOT, comment, issue, owner
@@ -117,8 +116,8 @@ def test_3170_the_skill_asks_with_every_flag_decision_ask_needs() -> None:
 
 
 def test_3170_the_watch_lists_an_asked_opportunity_as_no_action() -> None:
-    waiting = opportunity(intake_module, 40, *reading(asked()))
-    due = opportunity(intake_module, 41, *reading())
+    waiting = opportunity(40, *reading(asked()))
+    due = opportunity(41, *reading())
     assert watch_out.plans_rows(intake_lines(waiting), REPO, BOT).rows == []
     (row,) = watch_out.plans_rows(intake_lines(waiting, due), REPO, BOT).rows
     assert row.detail == "NEEDS_GOAL #41"
