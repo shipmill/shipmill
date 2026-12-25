@@ -19,7 +19,7 @@ The listing's types (`Listing`, `Listed`, `Blocker`, `Source`) are `domain.items
 
 import datetime as dt
 import json
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -34,13 +34,16 @@ from shipmill.domain.items.listing import DECISION_LABEL as DECISION_LABEL
 from shipmill.domain.items.listing import Blocker, Listed, Listing, Source
 from shipmill.domain.items.verdict import BaseHead
 from shipmill.forge import gh_call, item_facts
+from shipmill.forge.graphql_pages import advance
+from shipmill.forge.whole_reads import NO_ACCESS, NOT_FOUND, settled, to_end
 
 PAGE = 100  # items of each kind a page asks for, and the items a body or state query reads
 LABELS = 50  # an item's labels read, as the change check reads them
-BLOCKERS = 20  # an issue's blocked-by relations read
+BLOCKERS = 20  # an issue's blocked-by relations a page reads; the rest are read for that issue (#3496)
 ISSUE_NODES = (
     f"number title updatedAt labels(first: {LABELS}) {{ nodes {{ name }} }}"
-    f" blockedBy(first: {BLOCKERS}) {{ nodes {{ number state closedAt repository {{ nameWithOwner }} }} }}"
+    f" blockedBy(first: {BLOCKERS}) {{ pageInfo {{ hasNextPage endCursor }}"
+    " nodes { number state closedAt repository { nameWithOwner } } }"
 )
 # S-158-27: a pull request's head and its head's check rollup, which a push or a finished CI run
 # moves while its updatedAt stays: the item cache's signal that its row is stale; S-161-4: its
@@ -258,16 +261,18 @@ def resources(refs: Sequence[tuple[str, int]], fields: str) -> str:
     return f"query {{ {aliases} }}"
 
 
-def resolved(refs: Sequence[tuple[str, int]], fields: str, graphql: GraphQL) -> dict[tuple[str, int], dict[str, Any]]:
+def resolved(
+    refs: Sequence[tuple[str, int]], fields: str, graphql: GraphQL, kinds: Collection[str] = NOT_FOUND
+) -> dict[tuple[str, int], dict[str, Any]]:
     """Each item of refs GitHub resolved, one query per PAGE of them; one it answers null for is
-    left out, and any other shape is refused"""
+    left out, and any other shape is refused. An error of ``kinds`` on an item leaves it out too, and
+    any other fails the read (#3496): GitHub answers a gone item with null and no error"""
     found: dict[tuple[str, int], dict[str, Any]] = {}
     for start in range(0, len(refs), PAGE):
         chunk = refs[start : start + PAGE]
+        asked = {f"r{i}" for i in range(len(chunk))}
         answer = graphql(resources(chunk, fields), {})
-        data = answer.get("data")
-        if not isinstance(data, dict):
-            raise refused("the answer holds no data", answer)
+        data = settled(answer, asked.__contains__, "the items text-waits name", kinds)
         for i, ref in enumerate(chunk):
             node = data.get(f"r{i}")
             if node is None:
@@ -322,7 +327,8 @@ def with_lines(repo: str, items: Sequence[Listed], graphql: GraphQL, bot_login: 
         unrecorded[item.number] = [ref for ref in named if (ref[0].casefold(), ref[1]) not in recorded]
         for ref in unrecorded[item.number]:
             targets.setdefault((ref[0].casefold(), ref[1]), ref)
-    states = resolved(list(targets.values()), ITEM_STATE, graphql) if targets else {}
+    # one the token may not read never reads closed, so its wait stands: no reason to fail the list
+    states = resolved(list(targets.values()), ITEM_STATE, graphql, NO_ACCESS) if targets else {}
     found: dict[int, Listed] = {}
     for item in items:
         lines = tuple(
@@ -330,6 +336,23 @@ def with_lines(repo: str, items: Sequence[Listed], graphql: GraphQL, bot_login: 
         )
         found[item.number] = replace(item, blockers=(*item.blockers, *lines))
     return found
+
+
+def with_blockers(node: object, repo: tuple[str, str], graphql: GraphQL) -> object:
+    """#3496: an issue's node with every blocked-by relation, the ones past its first page read for it"""
+    if not isinstance(node, dict) or not whole(node.get("number")) or not isinstance(node.get("blockedBy"), dict):
+        return node  # listed refuses it
+    number = int(node["number"])
+
+    def later(cursor: str) -> object:
+        query = item_facts.later_page(number, "blockedBy", cursor)
+        answer = graphql(query, {"owner": repo[0], "name": repo[1]})
+        if answer.get("errors"):
+            raise refused(f"the blockers of #{number}", answer["errors"])
+        issue = repository(answer).get("issue")
+        return issue.get("blockedBy") if isinstance(issue, dict) else None
+
+    return {**node, "blockedBy": {"nodes": to_end(node.get("blockedBy"), later, f"blockers of #{number}")}}
 
 
 def read(repo: str, graphql: GraphQL, bot_login: str | None = None) -> Listing:
@@ -340,6 +363,7 @@ def read(repo: str, graphql: GraphQL, bot_login: str | None = None) -> Listing:
     owner, _, name = repo.partition("/")
     variables = {"owner": owner, "name": name}
     after: dict[str, str | None] = {"issues": None, "pulls": None}
+    seen: dict[str, set[str]] = {connection_name: set() for connection_name in after}
     found: dict[int, Listed] = {}
     head: BaseHead | None = None
     first = True
@@ -351,10 +375,13 @@ def read(repo: str, graphql: GraphQL, bot_login: str | None = None) -> Listing:
         for connection_name in after:
             nodes, info = page_of(data, connection_name)
             for node in nodes:
-                item = listed(node, Kind.PULL if connection_name == "pulls" else Kind.ISSUE)
+                if connection_name == "pulls":
+                    item = listed(node, Kind.PULL)
+                else:
+                    item = listed(with_blockers(node, (owner, name), graphql), Kind.ISSUE)
                 found[item.number] = item
             if info["hasNextPage"]:
-                more[connection_name] = info["endCursor"]
+                more[connection_name] = advance(info["endCursor"], seen[connection_name], f"open {connection_name}")
         after = more
     labelled = [found[n] for n in sorted(found) if found[n].text_waits]
     if labelled:

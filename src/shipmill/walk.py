@@ -38,6 +38,7 @@ from shipmill.domain.gate.gate_records import NotTaken as NotTaken
 from shipmill.domain.gate.gate_records import Waits as Waits
 from shipmill.errors import ReleaseError
 from shipmill.findings import HELD_ISSUES, ISSUES, PRS_OPEN, Finding, fingerprint, in_progress, waiting_items
+from shipmill.forge.graphql_pages import advance
 
 # #3178: handed.json's hands and tick.json's keys moved to gate_files, which reads no GitHub; kept
 # here under their old names for the gate and every reader that imports them from the walk
@@ -781,7 +782,8 @@ def check(
     data = repository(graphql(change_query(names), variables), "the change check")
     nodes = {n: list(nodes_of(data, n)) for n in names}
     more = {n: data[n]["pageInfo"] for n in names}
-    while pending := {n: str(p["endCursor"]) for n, p in more.items() if p["hasNextPage"]}:
+    seen: dict[str, set[str]] = {n: set() for n in names}  # #3496: a cursor that doesn't move on is refused
+    while pending := {n: advance(p["endCursor"], seen[n], n) for n, p in more.items() if p["hasNextPage"]}:
         wanted = {k: variables[k] for k in query_variables(tuple(pending))}
         page = repository(graphql(change_query(tuple(pending), pending, first=False), wanted), "a page")
         for n in pending:

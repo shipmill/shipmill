@@ -8,6 +8,7 @@ import datetime as dt
 import json
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from functools import cache
 from typing import Any
 
 from shipmill.domain.errors import ShipmillError
@@ -34,6 +35,8 @@ from shipmill.forge.graphql_pages import Runner, Variables
 from shipmill.forge.intake_queries import HELD_ITEM, OLDER_PLAN_COMMENTS, ONE_PLAN, PLAN_ISSUES, PULLS, TAGS
 from shipmill.forge.intake_runs import paged, repository, split_repo, unreadable
 from shipmill.forge.plan_filing import Pools, gh_filing, plan_issue_rows
+from shipmill.forge.repo_reads import PAGE_SIZES, TAGS_PAGE
+from shipmill.forge.whole_reads import to_end
 
 NOT_SPECS = ("TEMPLATE.md", "README.md")  # as specs.py skips them
 READ_CLOSED = ("NOT_PLANNED", "COMPLETED")  # the closed plans whose comments are paged back to their first
@@ -41,16 +44,40 @@ READ_CLOSED = ("NOT_PLANNED", "COMPLETED")  # the closed plans whose comments ar
 GoalsReader = Callable[[], list[Goal]]
 
 
+def tag_time(tag: dict[str, Any]) -> dt.datetime | None:
+    """When a tag was made, or its commit where it is a plain one; None for a tag of anything else"""
+    target = tag.get("target") or {}
+    date = (target.get("tagger") or {}).get("date") or target.get("committedDate")
+    return timestamp(date) if date else None
+
+
+def tags_since(at: dt.datetime, page: Callable[[str | None], object], what: str) -> list[tuple[dt.datetime, str]]:
+    """The tags made after ``at`` (#3496), paged back until a whole page was made before it: GitHub orders
+    them by date but for a few minutes, so one older tag doesn't end the read"""
+
+    def older(tags: list[Any]) -> bool:
+        times = [time for tag in tags if (time := tag_time(tag)) is not None]
+        return bool(times) and max(times) <= at
+
+    found = to_end(page(None), page, what, back=True, enough=older)
+    return [(time, tag["name"]) for tag in found if (time := tag_time(tag)) is not None and time > at]
+
+
 def gh_holds(repo: str, run: Runner, now: dt.datetime, stable: Pattern = STABLE_TAG) -> HoldReader:
     """The default hold reader (spec 098): a date from now; an item with one GraphQL read, an
-    item or repository GitHub answers null for unreadable; a release from the newest tags, read
-    once a run, as triage_state.py reads a stable tag's time"""
+    item or repository GitHub answers null for unreadable; a release from the tags since the
+    hold (tags_since), as triage_state.py reads a stable tag's time, each page read once a run"""
     owner, name = split_repo(repo)
-    tags: list[tuple[dt.datetime, str]] = []
-    read_tags = False
+
+    @cache
+    def tags_page(cursor: str | None) -> object:
+        base: Variables = {"owner": owner, "name": name}
+        if cursor is None:
+            return repository(run, TAGS, base).get("tags")
+        older: Variables = {**base, "cursor": cursor, "size": PAGE_SIZES[TAGS_PAGE]}
+        return repository(run, TAGS_PAGE, older).get("tags")
 
     def read(hold: Hold) -> HoldMet:
-        nonlocal read_tags
         if hold.date is not None:
             return HoldMet(plan_rule.date_met(hold.date, now), hold.until)
         if hold.item is not None:
@@ -69,15 +96,7 @@ def gh_holds(repo: str, run: Runner, now: dt.datetime, stable: Pattern = STABLE_
             if not closed:
                 fail(f"{item_owner}/{item_name}#{number} is {node.get('state')!r} with no closedAt")
             return HoldMet(timestamp(str(closed)), f"{hold.until} closed")
-        if not read_tags:
-            data = repository(run, TAGS, {"owner": owner, "name": name})
-            for tag in data["tags"]["nodes"]:
-                target = tag.get("target") or {}
-                date = (target.get("tagger") or {}).get("date") or target.get("committedDate")
-                if date and stable.match(tag["name"]):
-                    tags.append((timestamp(date), tag["name"]))
-            read_tags = True
-        after = sorted(t for t in tags if t[0] > hold.at)
+        after = sorted(t for t in tags_since(hold.at, tags_page, f"tags of {repo}") if stable.match(t[1]))
         return HoldMet(after[0][0], after[0][1]) if after else HoldMet(None, "")
 
     return read

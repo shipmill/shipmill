@@ -29,6 +29,7 @@ from shipmill.domain.items.item_rules import DECIDED_LABEL, Comment, comment_tup
 from shipmill.domain.items.item_text import GHOST, Ref, trusted
 from shipmill.domain.items.item_text import login as login_of
 from shipmill.domain.items.triage_text import workflow_upgrade
+from shipmill.forge import whole_reads
 from shipmill.forge.gh_call import GH_FIELDS
 from shipmill.forge.item_facts import PULL_DEPENDS, complete_thread, pull_depends
 from shipmill.forge.triage_queries import states_query
@@ -513,20 +514,7 @@ def gone_only(stdout: str) -> bool:
         data = json.loads(stdout)
     except json.JSONDecodeError:
         return False
-    errors = data.get("errors") if isinstance(data, dict) else None
-    return (
-        isinstance(errors, list)
-        and bool(errors)
-        and all(
-            isinstance(e, dict)
-            and e.get("type") == "NOT_FOUND"
-            and isinstance(e.get("path"), list)
-            and len(e["path"]) == 2
-            and e["path"][0] == "repository"
-            and SUBJECT_ALIAS.fullmatch(str(e["path"][1])) is not None
-            for e in errors
-        )
-    )
+    return whole_reads.gone_only(data, SUBJECT_ALIAS.fullmatch, ("repository",))
 
 
 def subject_reads(read: Read, repo: str, numbers: Sequence[int]) -> dict[int, Subject]:

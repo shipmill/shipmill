@@ -5,6 +5,8 @@ Lifted from `state/intake.py` (spec 169, slice 15), which imports each name back
 """
 
 import json
+from collections.abc import Mapping
+from functools import partial
 from typing import Any, Protocol
 
 from shipmill.domain.items.intake_text import fail
@@ -13,6 +15,7 @@ from shipmill.domain.items.label_registry import GOAL_PLAN as PLAN_LABEL
 from shipmill.domain.items.project_rows import Outcomes, Product, ProjectRow, Projects, project_row
 from shipmill.forge.intake_queries import COUNT_FIELDS, OPEN_PLAN_ISSUES, PRODUCT_HEADS
 from shipmill.forge.intake_runs import split_repo
+from shipmill.forge.whole_reads import to_end
 
 
 class Unreadable(Exception):
@@ -115,6 +118,19 @@ def projects_active(
     return Projects(product.home, product.limit, total)
 
 
+def open_plans_page(gh: ProductReads, repo: str, base: Mapping[str, str], cursor: str | None) -> dict[str, Any]:
+    """One page of a repo's open plan issues, the first without a cursor"""
+    step = f"reading the open plans of {repo}"
+    try:
+        data = gh.graphql(repo, OPEN_PLAN_ISSUES, {**base, **({"cursor": cursor} if cursor else {})}, step)
+    except Unreadable as failed:
+        fail(str(failed))
+    issues = (data.get("repository") or {}).get("issues")
+    if not isinstance(issues, dict):
+        fail(f"{step}: GitHub returned no issues for {repo}")
+    return issues
+
+
 def product_plan_issues(
     product: Product, here: list[dict[str, Any]], gh: ProductReads
 ) -> dict[str, list[dict[str, Any]]]:
@@ -124,26 +140,6 @@ def product_plan_issues(
     found = {product.repos[0]: here}
     for repo in product.repos[1:]:
         owner, name = split_repo(repo)
-        nodes: list[dict[str, Any]] = []
-        cursor: str | None = None
-        while True:
-            variables: dict[str, str] = {
-                "owner": owner,
-                "name": name,
-                "label": PLAN_LABEL,
-                **({"cursor": cursor} if cursor else {}),
-            }
-            step = f"reading the open plans of {repo}"
-            try:
-                data = gh.graphql(repo, OPEN_PLAN_ISSUES, variables, step)
-            except Unreadable as failed:
-                fail(str(failed))
-            issues = (data.get("repository") or {}).get("issues")
-            if not isinstance(issues, dict):
-                fail(f"{step}: GitHub returned no issues for {repo}")
-            nodes += issues["nodes"]
-            if not issues["pageInfo"]["hasNextPage"]:
-                break
-            cursor = issues["pageInfo"]["endCursor"]
-        found[repo] = nodes
+        page = partial(open_plans_page, gh, repo, {"owner": owner, "name": name, "label": PLAN_LABEL})
+        found[repo] = to_end(page(None), page, f"open plans of {repo}")
     return found
