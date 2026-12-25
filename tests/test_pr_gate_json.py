@@ -193,6 +193,9 @@ SCENARIOS: dict[Code, Callable[[Path], Run]] = {
     Code.CLOSES_PULL_REQUEST: lambda t: gate_on(
         t, None, {7: person(body="Fixes #15")}, issues={15: {"__typename": "PullRequest", "state": "OPEN"}}
     ),
+    Code.CLOSES_OTHER_ISSUE: lambda t: gate_on(
+        t, None, {7: spec_pr(commits=("Add the spec\n\nThen close #13",))}, issues={12: thread(), 13: thread()}
+    ),
     Code.DEPENDABOT_NUMBER: lambda t: gate_on(t, None, {7: person(title="Bump the lockfile for Dependabot #5")}),
     Code.SPEC_NO_ISSUE: lambda t: gate_on(t, None, {7: spec_pr(body="Fixes #7", login="amy")}, issues=ISSUES),
     Code.ZONE_NEVER: lambda t: zoned(t, DIRECTION_ZONE, ("docs/product.md",)),
@@ -342,6 +345,7 @@ TABLE = {
     Code.CLOSES_PART_OF: "D-79",
     Code.CLOSES_CHECKED_ISSUE: "D-79",
     Code.CLOSES_PULL_REQUEST: "S-154-5",
+    Code.CLOSES_OTHER_ISSUE: "S-053-15",
     Code.DEPENDABOT_NUMBER: "S-154-5",
     Code.SPEC_NO_ISSUE: "S-053-9",
     Code.APPROVED_SPEC_CHANGED: "D-81",

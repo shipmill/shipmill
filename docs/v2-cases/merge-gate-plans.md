@@ -18,6 +18,7 @@ differently: a commit that writes `#0`, already in [text-readers.md](text-reader
 | The same path in `triage verdict --files` (#3203) | Written | Refused before any write, `FILES_UNREADABLE` | `tests/test_s171_gate_files.py::test_3203_s171_14_triage_verdict_refuses_a_folder_without_its_slash` |
 | A file outside the allowed files in `--json` (#3317) | `fix` was null | `fix` is the `decision ask` command that names the files | `tests/test_s171_gate_files.py::test_3317_a_held_file_names_the_question_that_lifts_it` |
 | A commit that names only another repository's issue | A GraphQL read for this repository's name | No read: the pull request's thread names it | `tests/test_pr_gate.py::test_988_a_commit_naming_no_part_of_or_checked_issue_is_ready` |
+| A pull request that adds a spec and closes another open issue (#3318) | READY | REFUSED, `CLOSES_OTHER_ISSUE` | `tests/test_s171_spec_closes.py::test_s053_15_a_spec_pull_request_closing_another_open_issue_is_refused` |
 | `Fixes #0` in a commit | Issue 0, which no repo has | Names nothing | `tests/test_s169_closing.py::test_s169_11_changed_zero_names_nothing` |
 
 ## Lost fixes

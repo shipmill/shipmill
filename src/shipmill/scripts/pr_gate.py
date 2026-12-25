@@ -500,6 +500,7 @@ from shipmill.domain.gate.verdict_inputs import INPUTS, Inputs, unkeyed
 from shipmill.domain.grammar import SHA
 from shipmill.domain.items.plan_section import unfenced
 from shipmill.domain.items.pull_plan import plan_problems, plan_serves
+from shipmill.domain.items.pull_text import spec_refs
 from shipmill.errors import ReleaseError
 from shipmill.forge.gate_files import added_specs, all_files, changed_paths, files_api, modified_specs
 from shipmill.forge.gate_gh import (
@@ -1667,15 +1668,32 @@ CLOSED_ISSUE = (
 )
 
 
+def spec_issue(
+    data: dict[str, Any], number: int, repo: str | None, thread: dict[str, Any], bot_login: str | None
+) -> int | None:
+    """The issue of its repo a pull request that adds a spec was written for (S-053-15); None for one that
+    adds none, or names none, which spec_problems refuses"""
+    if not added_specs(data, number, repo):
+        return None
+    home = dig_repo(thread, number).lower()
+    refs = spec_refs(str(data.get("body") or ""), body_reading(thread, bot_login))
+    return next((n for of, n in refs if of is None or of.lower() == home), None)
+
+
 def closing_problems(
-    data: dict[str, Any], number: int, repo: str | None, thread: dict[str, Any], bot_login: str | None = None
+    data: dict[str, Any],
+    number: int,
+    repo: str | None,
+    thread: dict[str, Any],
+    bot_login: str | None = None,
+    spec_issue: int | None = None,
 ) -> list[Reason]:
     """gate_closing's refusals, the numbers a closer names read once in GraphQL"""
 
     def read(numbers: list[int]) -> Issues:
         return issues_of(numbers, number, repo, CLOSED_ISSUE, "state")[1]
 
-    return gate_closing.closing_problems(data, number, thread, read, bot_login)
+    return gate_closing.closing_problems(data, number, thread, read, bot_login, spec_issue)
 
 
 def retro() -> ModuleType:
@@ -2790,8 +2808,9 @@ def judge_all(
         bases = Bases(args.checkout, args.repo, cwd or ".", io.StringIO() if args.json else err)
         classifier = Classifier(bases.checkout, args.tool)
         specs: dict[tuple[int, str, str], tuple[str, ...]] = {}  # by PR, head, and body: a --wait reads each once
-        # the same, the title, and its closing references and part_of, for its closing keywords (D-76, #987)
-        closings: dict[tuple[int, str, str, str, tuple[tuple[int, ...], tuple[int, ...]]], tuple[str, ...]] = {}
+        # the same, the title, its closing references and part_of, and the issue a spec is for (D-76, #987, #3318)
+        links_of = tuple[tuple[int, ...], tuple[int, ...]]
+        closings: dict[tuple[int, str, str, str, links_of, int | None], tuple[str, ...]] = {}
         edits: dict[tuple[int, str], tuple[str, ...]] = {}  # the approved specs each head changes (#1311)
         maintainers: dict[frozenset[str], Maintainers] = {}  # who a relayed answer may name (spec 055)
         pushed: dict[tuple[int, str], tuple[PullCommit, ...]] = {}  # each head's commits, read once (S-118-15)
@@ -2838,9 +2857,12 @@ def judge_all(
                 spec = specs[key]
                 pulled, _ = read_threads()  # its closing references and part_of (spec 160 E1, E5)
                 links = (tuple(closing_refs(pulled, number)), tuple(parts_of(data, pulled, args.bot_login)))
-                closing = (*key, str(data.get("title") or ""), links)
+                written_for = spec_issue(data, number, args.repo, pulled, args.bot_login)
+                closing = (*key, str(data.get("title") or ""), links, written_for)
                 if closing not in closings:
-                    closings[closing] = tuple(closing_problems(data, number, args.repo, pulled, args.bot_login))
+                    closings[closing] = tuple(
+                        closing_problems(data, number, args.repo, pulled, args.bot_login, written_for)
+                    )
                 data["closes"] = closings[closing]
             zones = None
             if base.settings.agents and base.ref is not None:
