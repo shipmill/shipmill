@@ -45,7 +45,7 @@ check through `tests/test_factory.py`
 | `tests/test_factory.py::test_s044_11_off_a_mac_the_launchd_checks_cant_check_here_and_are_no_problem` | `tests/test_factory.py::test_s044_11_off_a_mac_the_launchd_checks_cant_check_here_and_are_no_problem` |
 | `tests/test_factory.py::test_agent_config_without_app_reads_as_a_problem_in_both_commands` | `tests/test_factory.py::test_agent_config_without_app_reads_as_a_problem_in_both_commands` |
 | `tests/test_factory_only_gate.py::test_the_gate_checks_state_comes_from_the_jobs_facts` | `tests/test_factory_only_gate.py::test_the_gate_checks_state_comes_from_the_jobs_facts` |
-| `tests/test_factory_only_gate.py::test_an_unloaded_job_keeps_its_ok_value_and_fix_and_reads_off` | `tests/test_factory_only_gate.py::test_an_unloaded_job_keeps_its_ok_value_and_fix_and_reads_off` |
+| `tests/test_factory_only_gate.py::test_an_unloaded_job_keeps_its_ok_value_and_fix_and_reads_off` | `tests/test_factory_only_gate.py::test_an_unloaded_job_reads_off_and_ok_with_no_fix` (changed: an unloaded job reads `ok` true with no fix, the maintainer's choice, #2592) |
 | `tests/test_factory_only_gate.py::test_only_gate_runs_the_gate_check_alone` | `tests/test_factory_only_gate.py::test_only_gate_runs_the_gate_check_alone` |
 | `tests/test_factory_only_gate.py::test_only_runs_the_named_check_as_the_full_run_does` | `tests/test_factory_only_gate.py::test_only_runs_the_named_check_as_the_full_run_does` |
 | `tests/test_factory_only_gate.py::test_only_gate_json_reads_the_launchd_job_and_nothing_of_github` | `tests/test_factory_only_gate.py::test_only_gate_json_reads_the_launchd_job_and_nothing_of_github` |

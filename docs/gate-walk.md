@@ -360,7 +360,7 @@ and `fixes`, which stay as they were. It is present only when the check read a l
 check's entry has it. Its values:
 
 - `missing`: no launchd job for the repo on this Mac
-- `off`: the job is installed but not loaded; `ok` is still `false`, with the `launchctl bootstrap` fix
+- `off`: the job is installed but not loaded; `ok` is `true`, with no fix, since unloading the gate is the maintainer's choice (#2592), and the value still says `not loaded`
 - `stalled`: a loaded job whose first problem is a STALLED tick, or a job launchd hasn't run for over two intervals
 - `failing`: a loaded job whose first problem is any other (a failing tick, a non-zero exit, a failed tick line, the UNCHANGED cooldown, dead sessions, a pause that waits on you)
 - `on`: a loaded job with no such problem (OK, RUNNING, QUIET, offline, HELD)
