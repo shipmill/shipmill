@@ -108,7 +108,7 @@ def text(
 
 
 def record(hub: Hub, of: str, edited: dt.datetime, *keys: str, dry_run: bool = False) -> op.Kept:
-    return op.record(hub, op.Reading(1, of, stamp(edited), keys, dry_run))
+    return op.record(hub, op.TextReading(1, of, stamp(edited), keys, dry_run))
 
 
 def facts_of(hub: Hub) -> tuple[TextFacts, ...]:

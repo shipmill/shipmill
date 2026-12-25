@@ -157,7 +157,7 @@ class OpenRead:
     def named(self) -> set[Ref]:
         """The items the open issues' holds name, whose states the read asks for"""
         bot = self.setup.bot_login
-        refs = {r for issue in self.issues for r in upstream_refs(issue, self.repo)}
+        refs = {r for issue in self.issues for r in upstream_refs(issue, self.repo, bot)}
         # S-160-23: what a body's reading and the issue's own waits-on comments say it depends on,
         # from its facts; an issue whose facts are refused is gated by its text, and its reading is
         # never bound (readable_facts)

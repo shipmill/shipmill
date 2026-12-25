@@ -8,7 +8,7 @@ from shipmill.commands import arguments
 from shipmill.commands.frame import At, desk, item_number, item_repo
 from shipmill.forge.item_hub import ItemHub
 from shipmill.forge.item_texts import TextHub
-from shipmill.ops.readings import Reading, record
+from shipmill.ops.readings import TextReading, record
 
 NAME = "readings record"
 HELP = "record what a person's comment or body says, in the item's one readings comment"
@@ -35,7 +35,7 @@ def run(argv: Sequence[str], at: At[ItemHub] = desk) -> ops.Effect[ReadingRecord
     item_repo(parser)
     parser.add_argument("--dry-run", action="store_true", help="print the comments; write nothing")
     args = parser.parse_args(argv)
-    given = Reading(args.number, args.of, args.edited, tuple(args.keys), args.dry_run)
+    given = TextReading(args.number, args.of, args.edited, tuple(args.keys), args.dry_run)
     here = at(args.repo, NAME, write=not given.dry_run, repo=args.item_repo)
 
     def operate() -> ops.Effect[ReadingRecorded]:

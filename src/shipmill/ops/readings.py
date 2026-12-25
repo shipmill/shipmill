@@ -32,7 +32,7 @@ class ReadingsHub(TextReads, Comments, Protocol):
 
 
 @dataclass(frozen=True, slots=True)
-class Reading:
+class TextReading:
     """What one text says: `of` is a comment's id or `body`, `edited` the time the reader saw"""
 
     number: int
@@ -57,7 +57,7 @@ class Kept:
     done: Done
 
 
-def marker(given: Reading, repo: str) -> Marker:
+def marker(given: TextReading, repo: str) -> Marker:
     """The `read` marker given asks for, refused with every key the registry doesn't allow"""
     values: dict[str, object] = {}
     problems: list[str] = []
@@ -84,7 +84,7 @@ def marker(given: Reading, repo: str) -> Marker:
     return found
 
 
-def record(hub: ReadingsHub, given: Reading) -> Kept:
+def record(hub: ReadingsHub, given: TextReading) -> Kept:
     """Write the reading in place of the text's earlier one, and drop those of texts that are gone.
     Run again, it makes the writes that are left, or none"""
     new = marker(given, hub.repo)
@@ -126,7 +126,7 @@ def record(hub: ReadingsHub, given: Reading) -> Kept:
     )
 
 
-def _unreadable(given: Reading, new: Marker, facts: Sequence[TextFacts], ref: ItemRef) -> Refusal | None:
+def _unreadable(given: TextReading, new: Marker, facts: Sequence[TextFacts], ref: ItemRef) -> Refusal | None:
     """The refusal of a text no reading can bind to: none there, shipmill's own, or edited since"""
     of = _of(new)
     text = next((one for one in facts if one.of == of), None)
