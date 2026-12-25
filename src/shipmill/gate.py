@@ -108,6 +108,7 @@ from shipmill.domain.gate.gate_records import upgrade_fix as upgrade_fix
 from shipmill.domain.gate.gate_session import GateSession, ItemLine
 from shipmill.domain.gate.item_identity import claimable, cut, hand_subject, item_key, stack_on, subject_key
 from shipmill.domain.gate.item_identity import subjects as subjects_of
+from shipmill.domain.gate.sandbox_refusal import Violation, violations
 from shipmill.domain.gate.session_waits import Asked, Wait, Waiting
 from shipmill.domain.gate.start import Room, clauses, safe_branch
 from shipmill.domain.gate.walk_records import (
@@ -138,7 +139,7 @@ from shipmill.github_budget import TIMED_OUT, Bucket
 from shipmill.hooks import HookTest
 from shipmill.host.claude import credential_id, limit_resets
 from shipmill.host.git import Git
-from shipmill.host.sandbox import Sandbox, Violation, deny_file, violations
+from shipmill.host.sandbox import Sandbox, deny_file
 from shipmill.host.sandbox_grant import Grant, GrantReads
 from shipmill.host.session_sandbox import Sandboxer, item_granting
 from shipmill.host.session_tree import tree_kept as tree_kept
@@ -3286,7 +3287,7 @@ def sandbox_refused(log: Path, session: str) -> SandboxRefused | None:
     """S-087-14: a sandboxed session's refusals, read from its own stream-json log, the whole
     of it: each failed result (is_error) of a Bash call (the only tool the sandbox confines)
     whose text holds the refusal text the probe recorded, a <sandbox_violations> block
-    (host.sandbox.violations); a command that succeeded only printed the text. None
+    (sandbox_refusal.violations); a command that succeeded only printed the text. None
     when it holds none, when the log is gone, and for a line that isn't an event, which never
     fails the tick: a refusal changes no decision"""
     if not log.is_file():

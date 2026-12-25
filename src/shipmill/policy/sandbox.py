@@ -1,7 +1,7 @@
 """[agents.sandbox] (spec 087): what a repo declares a sandboxed headless session may reach
 beyond the default, in .github/shipmill.toml (D-4). The settings and their parser, lifted from
-`sandbox.py` (spec 166 section 1), which imports each name back and keeps the launch, the
-violations' reader and the confinement checks.
+`sandbox.py` (spec 166 section 1). `host.sandbox` holds the launch and the confinement checks, and
+`domain.gate.sandbox_refusal` the refusals' reader.
 
 A malformed key is refused as D-64 says, and as D-220 rewords it for `policy/`: the config still
 loads, the key is dropped with a `RefusedKey` (O-10, R-4), so the session runs with the narrower
@@ -14,15 +14,15 @@ from enum import StrEnum
 from pathlib import Path, PurePosixPath
 
 from shipmill.domain import ShipmillError
+from shipmill.domain.gate.sandbox_refusal import DOMAINS as DOMAINS
+from shipmill.domain.gate.sandbox_refusal import READ as READ
+from shipmill.domain.gate.sandbox_refusal import TABLE as TABLE
+from shipmill.domain.gate.sandbox_refusal import WRITE as WRITE
 from shipmill.policy.refused_key import KeyCode, RefusedKey
 from shipmill.policy.table import Table
 
-TABLE = "[agents.sandbox]"
 GRANT_TABLE = "[agents.sandbox.grant]"
 SPEC = "087"
-DOMAINS = "domains"
-READ = "read"
-WRITE = "write"
 LOCAL_PORTS = "local_ports"
 TUNNELS = "tunnels"
 GRANT = "grant"

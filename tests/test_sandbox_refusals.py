@@ -16,6 +16,7 @@ import pytest
 from shipmill.agents import Mode
 from shipmill.doctor import verify_checks
 from shipmill.domain.gate.item_identity import item_key
+from shipmill.domain.gate.sandbox_refusal import Violation, violations
 from shipmill.gate import (
     RECORD,
     STATE_FILES,
@@ -35,7 +36,7 @@ from shipmill.gate import (
     unread_sandboxed,
 )
 from shipmill.host.git import Git
-from shipmill.host.sandbox import PROJECTS, Sandbox, Violation, Where, launch, violations
+from shipmill.host.sandbox import PROJECTS, Sandbox, Where, launch
 from shipmill.policy.sandbox import SandboxConfig
 from shipmill.store.session_waits import SANDBOX_READ
 from shipmill.verify import (

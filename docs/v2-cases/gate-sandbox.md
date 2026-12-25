@@ -1,6 +1,7 @@
 # The headless sandbox and its grants
 
-Spec 173's slice 4 (S-173-6): `host.sandbox`, `host.sandbox_grant` and `host.session_sandbox`, from
+Spec 173's slice 4 (S-173-6): `host.sandbox`, `host.sandbox_grant`, `host.session_sandbox` and
+`domain.gate.sandbox_refusal`, from
 `sandbox.py`, `sandbox_grant.py` and the sandbox part of `gate.py`. Nothing reads differently: the
 answers of the last release's published wheel to `tests/sandbox_cases.py` are kept in
 `tests/fixtures/sandbox/` and compared. The old tests keep their files and names, and call the moved

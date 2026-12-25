@@ -111,11 +111,16 @@ def released() -> SimpleNamespace:
 
 
 def _api(host: Any, grants: Any, session: Any) -> SimpleNamespace:
-    git = importlib.import_module(
-        "shipmill.host.git" if host.__name__.startswith("shipmill.host") else "shipmill.gitrepo"
-    )
+    moved = host.__name__.startswith("shipmill.host")
+    git = importlib.import_module("shipmill.host.git" if moved else "shipmill.gitrepo")
+    refusal = importlib.import_module("shipmill.domain.gate.sandbox_refusal") if moved else host
     return SimpleNamespace(
-        host=host, granted=grants.granted, trusted=session.trusted_sandbox, where=session.sandbox_where, git=git.Git
+        host=host,
+        refusal=refusal,
+        granted=grants.granted,
+        trusted=session.trusted_sandbox,
+        where=session.sandbox_where,
+        git=git.Git,
     )
 
 
@@ -244,11 +249,11 @@ def confinements(api: SimpleNamespace) -> dict[str, object]:
 def refusals(api: SimpleNamespace) -> dict[str, object]:
     found: dict[str, object] = {}
     for name, text in OUTPUTS.items():
-        detail = api.host.refused_detail(text)
+        detail = api.refusal.refused_detail(text)
         found[name] = {
-            "violations": [[v.operation, v.target, v.named, v.said, v.fix()] for v in api.host.violations(text)],
+            "violations": [[v.operation, v.target, v.named, v.said, v.fix()] for v in api.refusal.violations(text)],
             "detail": detail,
-            "fix": None if detail is None else api.host.detail_fix(detail),
+            "fix": None if detail is None else api.refusal.detail_fix(detail),
         }
     return found
 

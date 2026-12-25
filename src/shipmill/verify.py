@@ -45,9 +45,10 @@ from pathlib import Path
 from types import ModuleType
 from typing import Protocol
 
+from shipmill.domain.gate.sandbox_refusal import detail_fix, refused_detail
 from shipmill.errors import ReleaseError
 from shipmill.hooks import SETTINGS, HookRunner, pre_command, run_hook
-from shipmill.host.sandbox import Sandbox, detail_fix, refused_detail
+from shipmill.host.sandbox import Sandbox
 from shipmill.plugin import PLUGIN, effective, listed_installs, session_project
 from shipmill.walk import malformed, write
 
