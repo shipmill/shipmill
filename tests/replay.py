@@ -35,6 +35,7 @@ ASKED = re.compile(
     r"(?:(\w+): )?repository\(owner: \$(\w+), name: \$(\w+)\)\s*\{[^(]*?issueOrPullRequest\(number: \$(\w+)\)"
 )
 MUTATION = re.compile(r"(add|remove)(BlockedBy|SubIssue)\(input: \{issueId: \$(\w+), \w+: \$(\w+)\}")
+STATE = re.compile(r"(i\d+): issueOrPullRequest\(number: (\d+)\) \{ \.\.\. on Issue \{ state \}")
 OBJECT = re.compile(r'(c\d+): object\(oid: "([0-9a-f]{40})"\)')
 
 
@@ -45,8 +46,9 @@ class Unrecorded(AssertionError):
 class Replay:
     """state holds the recording and grows with the writes: `viewer`, `repo`, `items` by number
     (`{"issue": ..., "comments": [...]}`), a pull request's `reviews` by its number, `refs` by name and
-    `commits` by sha, `reads` by the arguments joined, `labels`, the repo's own, `writes`, `calls` and
-    `unknown`. An item's `subs` are its sub-issues as REST gives them, and `edited` its body's last edit.
+    `commits` by sha, `reads` by the arguments joined, `labels`, the repo's own, the numbers `closed`,
+    `writes`, `calls` and `unknown`. An item's `subs` are its sub-issues as REST gives them, and `edited` its
+    body's last edit.
     An item of another repo is keyed `owner/name#N`; `private` names the private repos. `blocked_by` and
     `children` hold pairs of references: the item that waits and the one it waits on, a parent and its
     sub-issue. `refused` is GitHub's error for a relation by its mutation's name, such as `addBlockedBy`.
@@ -56,7 +58,7 @@ class Replay:
         self.state = state
         for name in ("items", "reviews", "refs", "commits", "reads", "fail", "refused"):
             state.setdefault(name, {})
-        for name in ("writes", "calls", "unknown", "labels", "private", "blocked_by", "children"):
+        for name in ("closed", "writes", "calls", "unknown", "labels", "private", "blocked_by", "children"):
             state.setdefault(name, [])
 
     @classmethod
@@ -135,6 +137,10 @@ class Replay:
             limit = {"cost": 1, "limit": 5000, "remaining": 4999, "used": 1, "resetAt": NOW}
             return 0, _jq({"data": {"rateLimit": limit}}, jq), ""
         query = str(fields.get("query"))
+        if route == "graphql" and (asked := STATE.findall(query)):
+            closed = self.state["closed"]
+            states = {alias: {"state": "CLOSED" if int(n) in closed else "OPEN"} for alias, n in asked}
+            return 0, _jq({"data": {"repository": states}}, jq), ""
         if route == "graphql" and "issueOrPullRequest" in query and not credit:
             item = self._item(str(fields["number"]))
             if item is not None and f"{fields['owner']}/{fields['name']}" == self.state["repo"]:

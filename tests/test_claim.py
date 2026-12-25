@@ -237,6 +237,18 @@ def test_s102_11_the_holder_renews_by_the_flag_or_the_environment_and_the_flag_w
     assert claims.text("7") == (0, f"claimed #7 until 2026-12-01T11:30Z as {GATE}\n")
 
 
+@pytest.mark.parametrize(
+    ("asked", "until"), [((), "2026-12-01T12:30Z"), (("--minutes", "15"), "2026-12-01T10:45Z")], ids=["plain", "asked"]
+)
+def test_s102_11_a_renewal_ends_a_longer_lease_sooner_only_when_minutes_ask_it(
+    claims: Claims, asked: tuple[str, ...], until: str
+) -> None:
+    claims.hold(MINE, 120)
+    assert claims.text("7", "--holder", str(MINE), *asked) == (0, f"claimed #7 until {until} as {MINE}\n")
+    read = claims.read().claim
+    assert read is not None and str(read.until) == until
+
+
 def test_s102_11_a_renewal_the_same_holder_beat_reads_as_its_own_claim(claims: Claims) -> None:
     """The gate's tick renews the claim while its session, which claims as the same holder, does too"""
     read = claims.hold(GATE, 10)
@@ -310,6 +322,57 @@ def test_s102_13_list_shows_the_live_claims_and_the_unreadable_ones(tmp_path: Pa
         {"number": 8, "holder": None, "until": None, "unreadable": True},
     ]
     assert writes.world.steps == []
+
+
+def listed_states(claims: Claims) -> list[list[str]]:
+    """The calls that read whether items are open"""
+    return [call for call in claims.state["calls"] if any("issueOrPullRequest" in word for word in call)]
+
+
+def test_s102_13_list_leaves_out_the_claims_of_closed_items_by_one_read(claims: Claims) -> None:
+    """#2860: a claim outlives its item by up to its lease, and says nobody else may take done work"""
+    claims.hold(GATE, 50, number=7)
+    claims.hold(MINE, 20, number=31)
+    claims.hold(GATE, -3, number=4)
+    claims.hub.create_ref(f"{PREFIX}9", claims.hub.create_commit("not a claim", []))
+    claims.state["closed"] = [7, 9]
+    claims.state["calls"].clear()
+    found = claims.run("claim", "--list").json
+    assert [row["number"] for row in found["claims"]] == [31] and found["unread"] is None
+    (read,) = listed_states(claims)
+    assert "number: 4)" not in " ".join(read)  # a lapsed claim is listed for no item
+    assert f"{PREFIX}7" in claims.state["refs"]  # the sweep's to delete (S-102-18)
+
+
+def test_s102_13_a_failed_read_of_the_items_lists_every_claim_and_says_so(claims: Claims) -> None:
+    claims.hold(GATE, 50, number=7)
+    claims.hold(MINE, 20, number=31)
+
+    class Cut(Replay):
+        def answer(self, args: Any, stdin: str | None = None) -> tuple[int, str, str]:
+            if any("issueOrPullRequest" in word for word in args):
+                return 1, "", CUT
+            return super().answer(args, stdin)
+
+    claims.world.replay = Cut(claims.state)
+    done = claims.run("claim", "--list")
+    assert done.code == 0 and [row["number"] for row in done.json["claims"]] == [31, 7]
+    assert "HTTP 502" in done.json["unread"]
+    code, text = claims.text("--list")
+    assert code == 0 and text.splitlines()[-1].startswith("can't tell which of these items are closed: ")
+
+
+def test_s102_13_with_no_claim_to_list_no_item_is_read(claims: Claims) -> None:
+    claims.hold(GATE, -3)
+    claims.state["calls"].clear()
+    assert claims.run("claim", "--list").json["claims"] == [] and listed_states(claims) == []
+
+
+def test_s102_13_the_items_are_read_100_a_query(claims: Claims) -> None:
+    for number in range(1, 102):
+        claims.hold(GATE, 50, number=number)
+    claims.state["calls"].clear()
+    assert len(claims.run("claim", "--list").json["claims"]) == 101 and len(listed_states(claims)) == 2
 
 
 def test_a_ref_that_names_no_number_is_refused(claims: Claims) -> None:
@@ -393,6 +456,15 @@ def test_s102_2_a_failed_write_names_the_ref_and_the_holder_a_rerun_claims_as(
     assert refusal["fix"].endswith(f"claim 7 --holder '{GATE}'` again")
     assert claims.state["refs"] == refs
     assert claims.run("claim", "7", "--holder", str(GATE)).code == 0
+
+
+def test_s102_11_the_rerun_of_a_failed_write_keeps_the_minutes_asked_for(claims: Claims) -> None:
+    """Without them it would keep the longer lease the holder asked to end sooner"""
+    claims.hold(GATE, 90)
+    claims.world.fail(0, CUT)
+    done = claims.run("claim", "7", "--holder", str(GATE), "--minutes", "30")
+    (refusal,) = done.json["refusals"]
+    assert done.code == 2 and refusal["fix"].endswith(f"claim 7 --minutes 30 --holder '{GATE}'` again")
 
 
 # -- the calls
