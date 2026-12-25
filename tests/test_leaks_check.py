@@ -1,8 +1,7 @@
 """Spec 081: `shipmill leaks check` over a file or stdin (S-081-13), and the leak check `spec
-open` and `review record` run before their first write (S-081-12). No test reaches the network:
+open` runs before its first write (S-081-12). No test reaches the network:
 gh's reads are captures, origin a local bare repo. Names are invented: `Acme`, `example` hosts"""
 
-import datetime as dt
 from pathlib import Path
 
 import pytest
@@ -15,16 +14,12 @@ from shipmill.spec_open import GitCheckout, open_spec
 from .leak_commands import failed, found, ran
 from .moved_commands import Ran
 from .test_app import REPO as ORIGIN
-from .test_app import FakeSigner, key_file
-from .test_app_gh import WITH_APP, Host, checkout
+from .test_app import FakeSigner
+from .test_app_gh import Host, checkout
 from .test_app_token import MintApi
-from .test_area_record import FakeReads
-from .test_earned_landing import Rules
 from .test_gh_refuses_without_app import HOST_IDENTITY
 from .test_leak_push import RANDOM
 from .test_leaks import CLEAN, GITHUB_TOKEN, LEAKED, PUBLIC, TERM, Reads, host, private, with_term
-from .test_review_record import HEAD, PULL, AtHead, based
-from .test_review_record import FakeGh as ReviewGh
 from .test_spec_open import BRANCH, SPEC, FakeCheckout, FakeHub, available, git, repo_files, request, spec_text
 from .test_spec_open import REPO as SPEC_REPO
 from .test_spec_open import FakeGh as SpecGh
@@ -247,62 +242,3 @@ def test_s081_12_spec_open_pushes_a_clean_commit(clone: Path, host: Host) -> Non
     hub = FakeHub()
     open_spec(clone, SPEC_REPO, request(), GitCheckout(clone), hub, available, spec_leaks(clone, host.home, []))
     assert git(clone, "ls-remote", "--heads", "origin", BRANCH).strip() != ""
-
-
-# -- S-081-12: review record ---------------------------------------------------------------------
-
-
-def review_cli(root: Path, host: Host, gh: ReviewGh, body: Path, key: Path) -> int:
-    return main(
-        [
-            "--repo",
-            str(root),
-            "review",
-            "record",
-            str(PULL),
-            "--head",
-            HEAD,
-            "--verdict",
-            "merge",
-            "--body-file",
-            str(body),
-            "--writer",
-            "reviewer-2",
-        ],
-        api=MintApi(expires_from=dt.datetime.now(dt.UTC)),
-        signer=FakeSigner(),
-        environ=host.env(SHIPMILL_APP_KEY=str(key)),
-        home=host.home,
-        gh_capture=gh,
-        pulls=AtHead(),
-        record_reads=FakeReads(),
-        rules_reader=Rules(),
-    )
-
-
-def test_s081_12_review_record_refuses_a_body_file_before_its_first_write(tmp_path: Path, host: Host) -> None:
-    with_term(host)
-    root = checkout(tmp_path, WITH_APP)
-    gh = ReviewGh()
-    with pytest.raises(LeakRefused) as caught:
-        review_cli(root, host, gh, text_file(tmp_path, f"Verdict: MERGE\n\n{LEAKED}\n"), key_file(tmp_path))
-    lines = str(caught.value).splitlines()
-    assert lines[0] == f"shipmill review record: refused, nothing was sent ({ORIGIN}, checked as public)"
-    assert f'  term: the body, line 3, names the private term "{TERM}"' in lines
-    assert [args for args, _ in gh.calls] == [["api", f"repos/{ORIGIN}", *VISIBILITY]]  # no POST, no head read
-
-
-def test_s081_12_review_record_refuses_a_token_in_any_repo(tmp_path: Path, host: Host) -> None:
-    root = checkout(tmp_path, WITH_APP)
-    gh = ReviewGh()
-    with pytest.raises(LeakRefused, match="secret-format: the body, line 3, holds a GitHub token"):
-        review_cli(root, host, gh, text_file(tmp_path, f"Verdict: MERGE\n\n{GITHUB_TOKEN}\n"), key_file(tmp_path))
-    assert gh.calls == []
-
-
-def test_s081_12_review_record_with_a_clean_body_file_posts(tmp_path: Path, host: Host) -> None:
-    with_term(host)
-    root = based(checkout(tmp_path, WITH_APP))
-    gh = ReviewGh()
-    assert review_cli(root, host, gh, text_file(tmp_path, f"Verdict: MERGE\n\n{CLEAN}\n"), key_file(tmp_path)) == 0
-    assert ["api", "-X", "POST"] in [args[:3] for args, _ in gh.calls]

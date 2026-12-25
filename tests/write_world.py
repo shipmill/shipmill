@@ -85,6 +85,21 @@ def landed(root: Path, config: str) -> None:
     git.run("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
 
 
+def app_env(root: Path, home: Path, app_id: int, repo: str = REPO) -> dict[str, str]:
+    """The environment in which the App writes from the checkout at root: a key that is there, and a
+    token kept from an earlier call, so nothing is signed or minted"""
+    key = home / "app.pem"
+    key.write_text("stand-in", encoding="utf-8")
+    kept = root / ".git" / "shipmill" / "app-token.json"
+    kept.parent.mkdir(exist_ok=True)
+    until = dt.datetime.now(dt.UTC) + dt.timedelta(minutes=55)
+    token = {"token": "stand-in", "repository": repo, "app_id": app_id, "expires_at": until.isoformat()}
+    kept.write_text(json.dumps(token), encoding="utf-8")
+    for path in (key, kept):
+        path.chmod(0o600)
+    return {"SHIPMILL_APP_KEY": str(key)}
+
+
 @dataclass(frozen=True)
 class Answered:
     code: int
@@ -110,6 +125,7 @@ class World:
     replay: Replay
     environ: dict[str, str] = field(default_factory=dict)
     reach: AppReach | None = None
+    given: dict[str, dict[str, Any]] = field(default_factory=dict)  # what a command's `run` takes, by module
 
     @classmethod
     def at(
@@ -164,12 +180,17 @@ class World:
 
     def load(self, name: str) -> commands.Command:
         module = importlib.import_module(f"shipmill.commands.{name}")
-        return _Placed(module.HELP, functools.partial(module.run, at=self.desk), getattr(module, "OWN_TEXT", False))
+        return _Placed(
+            module.HELP,
+            functools.partial(module.run, at=self.desk, **self.given.get(name, {})),
+            getattr(module, "OWN_TEXT", False),
+        )
 
     def cache(self) -> Cache:
         folder = state_folder(self.root)
         assert folder is not None
-        return Cache(folder, NoReads(), lambda: CACHED_AT)
+        app = "SHIPMILL_APP_KEY" in self.environ  # the App's rows are kept apart, under its login
+        return Cache(folder, NoReads(), lambda: CACHED_AT, login=lambda: BOT if app else None)
 
     def seed(self) -> None:
         """The item's row in the checkout's cache, as a read before the write left it"""

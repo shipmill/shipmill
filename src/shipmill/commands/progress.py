@@ -7,7 +7,7 @@ from pathlib import Path
 
 from shipmill import ops
 from shipmill.commands import arguments
-from shipmill.commands.frame import At, Desk, desk, item_number, item_repo
+from shipmill.commands.frame import At, Desk, body_of, desk, item_number, item_repo
 from shipmill.commands.items_show import Host, ReadSettings, Sources, live
 from shipmill.domain.items.graph import ItemGraph
 from shipmill.domain.reference import ItemRef
@@ -40,15 +40,8 @@ def run(argv: Sequence[str], at: At[ProgressHub] = desk, holds: Holds = held_by)
     )
     parser.add_argument("--dry-run", action="store_true", help="print the comment; write nothing")
     args = parser.parse_args(argv)
-    given = args.text if args.body_file is None else body_of(args.body_file)
+    given = args.text if args.body_file is None else body_of(args.body_file, "S-147-2")
     here = at(args.repo, NAME, write=not args.dry_run, repo=args.item_repo)
     read = functools.partial(holds, here, args.number) if args.holds else None
     wanted = Progress(number=args.number, text=given, holds=read, dry_run=args.dry_run)
     return here.carry(lambda: progress(here.hub, wanted, dt.datetime.now(dt.UTC)))
-
-
-def body_of(path: Path) -> str:
-    try:
-        return path.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError) as exc:
-        raise ops.refuse(ops.Code.BAD_ARGUMENTS, f"--body-file {path} can't be read: {exc}", rule="S-147-2") from None

@@ -1,6 +1,7 @@
 """Spec 171 section 4: a command that writes, against what the last release wrote on the same
 recording. `RUNS` holds each recorded run; `CHANGED` names the runs whose outcome a rule changed"""
 
+import os
 import re
 from collections.abc import Mapping
 from pathlib import Path
@@ -8,8 +9,11 @@ from typing import Any
 
 import pytest
 
+from shipmill.commands.decide_classify import Reads
+from shipmill.github import GhCli
+
 from .replay import Replay, differences
-from .replay_runs import FOLDER, kept, replays, world_of
+from .replay_runs import FOLDER, args_of, kept, replays, world_of
 from .write_world import BOT, REPO, World, comment, item
 
 NAMES = sorted(path.stem for path in FOLDER.glob("*.json") if "text" not in kept(path.stem))
@@ -39,6 +43,15 @@ CHANGED = {
     ("readings_record", "the body again"): "the comment already says it, where the release wrote it once more",
     ("readings_record", "edited since"): "`fix` names the command in the form this shipmill runs as",
     ("readings_record", "the write fails"): "`message` says what GitHub answered",
+}
+
+# the runs of `review record`, which printed text alone, that say otherwise than the release did
+SAID = {
+    "pair of another command": "the pair is refused before any read, at its line of the report",
+    "malformed pair": "the pair is refused before any read, at its line of the report",
+    "write fails": "the message says what GitHub answered",
+    "answer lost": "S-171-3: the write may have gone through, and `fix` says a rerun finds it",
+    "retry": "S-171-3: the rerun finds the review the lost answer left, where the release posted a second",
 }
 
 
@@ -81,6 +94,28 @@ def test_s171_8_a_command_writes_what_the_release_wrote(tmp_path: Path, name: st
             changed.add((name, run["name"]))
             assert (name, run["name"]) in CHANGED, (run["name"], differences(run["writes"], replay.sent()), now)
     assert changed == {key for key in CHANGED if key[0] == name}  # a named change that is none is stale
+
+
+# proves: S-171-31, S-171-8
+def test_s171_31_review_record_writes_the_bytes_the_release_wrote(tmp_path: Path) -> None:
+    held, changed = kept("review_record"), set()
+    for at, (run, replay) in enumerate(replays(held)):
+        world = world_of(held, tmp_path, replay)
+        path = f"{replay.install(tmp_path / str(at))}:{os.environ['PATH']}"
+        classify = GhCli(world.root, env={"PATH": path}, ledger=tmp_path / "budget")
+        world.given["review_record"] = {"reads": lambda root, gh=classify: Reads(gh, gh, None)}
+        done = world.run(*args_of(run, tmp_path), "--text")
+        assert replay.state["unknown"] == [], run["name"]
+        # `writes`, not `sent()`: a review is sent once, so it must hold no call pair either
+        written = [{name: write[name] for name in ("method", "target", "body")} for write in replay.writes]
+        said = run["answer"].get("refused") or run["answer"]["lines"][-1]
+        same = written == run["writes"] and said in done.out
+        assert done.code == run["code"], (run["name"], done.out)
+        if not same:
+            changed.add(run["name"])
+            assert run["name"] in SAID, (run["name"], differences(run["writes"], written), done.out)
+        assert written == run["writes"] or run["name"] == "retry"
+    assert changed == set(SAID)
 
 
 def world(tmp_path: Path) -> World:

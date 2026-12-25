@@ -65,6 +65,10 @@ class LandingLevel:
     earned: bool
     evidence: tuple[Evidence, ...]
 
+    def lines(self) -> tuple[str, ...]:
+        """The level, then the evidence in its table's order, as this command and `review record` write them"""
+        return (f"landing: {self.level or 'none, no zone detected'}", *(piece.text() for piece in self.evidence))
+
 
 @dataclass(frozen=True, slots=True)
 class DecideClassify(ops.Result):

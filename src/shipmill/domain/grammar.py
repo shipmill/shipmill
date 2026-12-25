@@ -217,6 +217,9 @@ WRITTEN_TRAILER = re.compile(r"[A-Za-z0-9-]+: .+")  # a trailer's line as git an
 PARAGRAPH_BREAK = re.compile(r"\n(?:[ \t]*\n)+")
 # The id a change's `Shipmill-Session:` line names, a lowercase UUID (spec 119)
 SESSION_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+# The id a review's writer goes by, and a commit's line that names its session, the key in any case (S-118-7)
+REVIEW_WRITER = re.compile(r"[a-z0-9-]{1,64}")
+SESSION_TRAILER = re.compile(r"shipmill-session:[ \t]*([A-Za-z0-9-]{1,64})", re.IGNORECASE)
 # A `Files:` line of a verdict (spec 085), and a path it or a plan names in backticks
 FILES_LINE = re.compile(r"^[ \t]*(?:[-*+][ \t]+)?Files:(?P<paths>.*)$")
 BACKTICKED = re.compile(r"`([^`]+)`")

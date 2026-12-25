@@ -1,0 +1,461 @@
+{
+ "version": "0.409.0",
+ "text": true,
+ "app_id": 4242,
+ "config": "name = \"demo\"\nmode = \"release\"\nbranch = \"main\"\nversion_files = \"pyproject\"\n\n[changelog]\nstyle = \"keep-a-changelog\"\nfragments = \"changelog.d\"\n\n[bump]\nfrom = \"headings\"\nmajor = [\"Breaking\"]\nminor = [\"Added\", \"Changed\"]\npatch = [\"Fixed\"]\n\n[lanes.dev]\nquiet_minutes = 30\n\n[lanes.rc]\nschedule = [\"daily 07:00 UTC\"]\ngithub_release = true\n\n[lanes.stable]\npromote_from = \"rc\"\nschedule = [\"Mon 07:00 UTC\"]\ngithub_release = true\n\n[agents]\nprompt = \"/t\"\napp_id = 4242\n",
+ "recording": {
+  "repo": "shipmill/shipmill",
+  "viewer": "shipmill-romamo[bot]",
+  "items": {},
+  "reads": {
+   "api repos/shipmill/shipmill/pulls/3548": "{\"number\": 3548, \"state\": \"open\", \"title\": \"Read the levels of decide levels at origin/HEAD\", \"body\": \"## Summary\\n\\n`shipmill decide levels` read the config of the working tree unless `--ref` was given, while `decide classify`, `autonomy` and `window` read the one committed at `origin/HEAD`. A branch that set a zone's level was answered with its own level. It now reads `origin/HEAD` by default; `--ref` names another commit as before.\\n\\n- Spec 030's Behaviour said \\\"reading the config in the working tree, or at `REF` when given\\\", so that line changes here: this is a change to an approved spec and needs the maintainer's answer. No acceptance criterion changes\\n- To see the levels of a change before it lands, commit it and pass `--ref HEAD`\\n- A checkout whose `origin/HEAD` names no commit is refused with exit 2, as `autonomy` refuses it\\n- `store.checkout.required` stays for `decide record` (#3547), its next caller\\n\\nFixes #3546\\n\\n## Test plan\\n\\n- `test_s030_5_levels_read_origin_head_or_the_ref`: a branch's level, uncommitted and then committed, changes no answer; `--ref HEAD` reads it. It fails on the old code\\n- `test_s067_3_accepted_spec_under_paths_exits_2_saying_it_takes_no_paths` commits its config now, and the refusal names `origin/HEAD`\\n- ruff, mypy, `specs check` and the touched files' tests pass; the full suite is left to CI\\n\\n\\ud83e\\udd16 Generated with [Claude Code](https://claude.com/claude-code)\\n\\n## Plan\\n\\n- Serves: quality bar\\n- Files: `changelog.d/3546-decide-levels-origin-head.md`, `docs/specs/030-decision-policy.md`, `docs/v2-cases/decide_levels.md`, `docs/v2-cases/state_intake.md`, `src/shipmill/commands/decide_levels.py`, `tests/test_decide_cli.py`, `tests/test_decide_parts.py`\\n- Order: the failing test alone, then the default of `--ref`, spec 030's line and the case lists\\n- Proof: `test_s030_5_levels_read_origin_head_or_the_ref` in `tests/test_decide_cli.py` (S-030-5)\\n- Kind: fix\\n- Tests changed: `tests/test_decide_cli.py`: its test proved the working tree was read; `tests/test_decide_parts.py`: its config has to be committed to be read\\n\\nShipmill-Session: 649032b3-0b68-4562-ab59-66678941c715\\nShipmill-Origin: steered\\n\\nWritten by shipmill.\\n<!-- shipmill:agent -->\", \"labels\": [], \"changed_files\": 7, \"head\": {\"sha\": \"38e897d3f3a34b4f92317b6ea3e3a532b5594309\"}, \"base\": {\"sha\": \"2750290b06b9c6e72ac0a39a8e2660afea7aedd8\", \"repo\": {\"full_name\": \"shipmill/shipmill\"}}}",
+   "api --paginate 'repos/shipmill/shipmill/pulls/3548/commits?per_page=100' --jq '.[] | {sha: .sha, message: .commit.message}'": "{\"message\":\"Test that decide levels reads the levels of origin/HEAD\\n\\nA level the branch sets, committed or not, changes no answer unless --ref\\nnames its commit.\\n\\nPart of #3546\\n\\nCo-Authored-By: Claude Opus 5.6 \\u003cnoreply@anthropic.com\\u003e\\nShipmill-Session: 649032b3-0b68-4562-ab59-66678941c715\",\"sha\":\"02050baaa65525474ce855b6728a93d952a0f127\"}\n{\"message\":\"Read the levels of decide levels at origin/HEAD\\n\\nIt read the working tree's config, so a branch that set a level was answered\\nwith its own, while decide classify beside it read the default branch's.\\nSpec 030's line changes with it.\\n\\nFixes #3546\\n\\nCo-Authored-By: Claude Opus 5.6 \\u003cnoreply@anthropic.com\\u003e\\nShipmill-Session: 649032b3-0b68-4562-ab59-66678941c715\",\"sha\":\"38e897d3f3a34b4f92317b6ea3e3a532b5594309\"}\n",
+   "api 'repos/{owner}/{repo}/pulls/3548'": "{\"number\": 3548, \"state\": \"open\", \"title\": \"Read the levels of decide levels at origin/HEAD\", \"body\": \"## Summary\\n\\n`shipmill decide levels` read the config of the working tree unless `--ref` was given, while `decide classify`, `autonomy` and `window` read the one committed at `origin/HEAD`. A branch that set a zone's level was answered with its own level. It now reads `origin/HEAD` by default; `--ref` names another commit as before.\\n\\n- Spec 030's Behaviour said \\\"reading the config in the working tree, or at `REF` when given\\\", so that line changes here: this is a change to an approved spec and needs the maintainer's answer. No acceptance criterion changes\\n- To see the levels of a change before it lands, commit it and pass `--ref HEAD`\\n- A checkout whose `origin/HEAD` names no commit is refused with exit 2, as `autonomy` refuses it\\n- `store.checkout.required` stays for `decide record` (#3547), its next caller\\n\\nFixes #3546\\n\\n## Test plan\\n\\n- `test_s030_5_levels_read_origin_head_or_the_ref`: a branch's level, uncommitted and then committed, changes no answer; `--ref HEAD` reads it. It fails on the old code\\n- `test_s067_3_accepted_spec_under_paths_exits_2_saying_it_takes_no_paths` commits its config now, and the refusal names `origin/HEAD`\\n- ruff, mypy, `specs check` and the touched files' tests pass; the full suite is left to CI\\n\\n\\ud83e\\udd16 Generated with [Claude Code](https://claude.com/claude-code)\\n\\n## Plan\\n\\n- Serves: quality bar\\n- Files: `changelog.d/3546-decide-levels-origin-head.md`, `docs/specs/030-decision-policy.md`, `docs/v2-cases/decide_levels.md`, `docs/v2-cases/state_intake.md`, `src/shipmill/commands/decide_levels.py`, `tests/test_decide_cli.py`, `tests/test_decide_parts.py`\\n- Order: the failing test alone, then the default of `--ref`, spec 030's line and the case lists\\n- Proof: `test_s030_5_levels_read_origin_head_or_the_ref` in `tests/test_decide_cli.py` (S-030-5)\\n- Kind: fix\\n- Tests changed: `tests/test_decide_cli.py`: its test proved the working tree was read; `tests/test_decide_parts.py`: its config has to be committed to be read\\n\\nShipmill-Session: 649032b3-0b68-4562-ab59-66678941c715\\nShipmill-Origin: steered\\n\\nWritten by shipmill.\\n<!-- shipmill:agent -->\", \"labels\": [], \"changed_files\": 7, \"head\": {\"sha\": \"38e897d3f3a34b4f92317b6ea3e3a532b5594309\"}, \"base\": {\"sha\": \"2750290b06b9c6e72ac0a39a8e2660afea7aedd8\", \"repo\": {\"full_name\": \"shipmill/shipmill\"}}}",
+   "api 'repos/{owner}/{repo}/compare/2750290b06b9c6e72ac0a39a8e2660afea7aedd8...38e897d3f3a34b4f92317b6ea3e3a532b5594309' --jq .merge_base_commit.sha": "2750290b06b9c6e72ac0a39a8e2660afea7aedd8\n",
+   "api --paginate 'repos/{owner}/{repo}/pulls/3548/files?per_page=100' --jq '.[]'": "{\"additions\": 3, \"changes\": 3, \"deletions\": 0, \"filename\": \"changelog.d/3546-decide-levels-origin-head.md\", \"patch\": \"@@ -0,0 +1,3 @@\\n+### Changed\\n+\\n+- `decide levels` reads the config at `origin/HEAD` by default, not the working tree's, as `decide classify` does, so a branch that sets a level is answered with the level it would replace. `--ref` still names another commit (#3546)\", \"status\": \"added\"}\n{\"additions\": 1, \"changes\": 2, \"deletions\": 1, \"filename\": \"docs/specs/030-decision-policy.md\", \"patch\": \"@@ -130,7 +130,7 @@ A new command group in `src/shipmill/cli.py`:\\n \\n - `shipmill decide levels [--repo DIR] [--ref REF] [--json]` prints every zone with its\\n   level, its floor, and where the level comes from (`default`, `config`, `autonomy`, or\\n-  `fixed`), reading the config in the working tree, or at `REF` when given. JSON:\\n+  `fixed`), reading the config at `origin/HEAD`, or at `REF` when given. JSON:\\n   `{\\\"veto_hours\\\": 24, \\\"zones\\\": [{\\\"zone\\\", \\\"level\\\", \\\"floor\\\", \\\"source\\\"}]}`\\n - `shipmill decide classify [--repo DIR] [--ref REF] (--pr N | --files PATH ...) [--json]`\\n   prints the zones code detects for a change, each with its level and the reason, the\", \"status\": \"modified\"}\n{\"additions\": 1, \"changes\": 2, \"deletions\": 1, \"filename\": \"docs/v2-cases/decide_levels.md\", \"patch\": \"@@ -7,7 +7,7 @@ Spec 169's slice 23 (S-169-34). The old tests keep their files and names, and ru\\n | Old test | Held by |\\n |---|---|\\n | `tests/test_decide_cli.py::test_s030_5_levels_json_names_every_zone_with_its_level_floor_and_source` | `tests/test_decide_cli.py::test_s030_5_levels_json_names_every_zone_with_its_level_floor_and_source` |\\n-| `tests/test_decide_cli.py::test_s030_5_levels_read_the_working_tree_or_the_ref` | `tests/test_decide_cli.py::test_s030_5_levels_read_the_working_tree_or_the_ref` |\\n+| `tests/test_decide_cli.py::test_s030_5_levels_read_the_working_tree_or_the_ref` | `tests/test_decide_cli.py::test_s030_5_levels_read_origin_head_or_the_ref` (changed: the config at `origin/HEAD` by default, #3546) |\\n | `tests/test_decide_cli.py::test_s030_5_the_deploy_row_shows_its_most_held_back_environment` | `tests/test_decide_cli.py::test_s030_5_the_deploy_row_shows_its_most_held_back_environment` |\\n | `tests/test_decide_cli.py::test_s030_5_levels_text_form` | `tests/test_decide_cli.py::test_s030_5_levels_text_form` |\\n | `tests/test_decide_cli.py::test_s083_1_levels_json_gives_each_zone_its_earned_bound_or_null` | `tests/test_decide_cli.py::test_s083_1_levels_json_gives_each_zone_its_earned_bound_or_null` |\", \"status\": \"modified\"}\n{\"additions\": 1, \"changes\": 2, \"deletions\": 1, \"filename\": \"docs/v2-cases/state_intake.md\", \"patch\": \"@@ -20,7 +20,7 @@ now, so a title can't start a line of its own\\n | `tests/test_answer.py::test_s107_4_a_plans_answers_read_as_intake_reads_them` | `tests/test_answer.py::test_s107_4_a_plans_answers_read_as_intake_reads_them` |\\n | `tests/test_cli_docs.py::test_the_cli_output_names_shipmill_through_cli_command` | `tests/test_cli_docs.py::test_the_cli_output_names_shipmill_through_cli_command` |\\n | `tests/test_decide_cli.py::test_s030_5_levels_json_names_every_zone_with_its_level_floor_and_source` | `tests/test_decide_cli.py::test_s030_5_levels_json_names_every_zone_with_its_level_floor_and_source` |\\n-| `tests/test_decide_cli.py::test_s030_5_levels_read_the_working_tree_or_the_ref` | `tests/test_decide_cli.py::test_s030_5_levels_read_the_working_tree_or_the_ref` |\\n+| `tests/test_decide_cli.py::test_s030_5_levels_read_the_working_tree_or_the_ref` | `tests/test_decide_cli.py::test_s030_5_levels_read_origin_head_or_the_ref` |\\n | `tests/test_decide_cli.py::test_s030_5_the_deploy_row_shows_its_most_held_back_environment` | `tests/test_decide_cli.py::test_s030_5_the_deploy_row_shows_its_most_held_back_environment` |\\n | `tests/test_decide_cli.py::test_s030_5_levels_text_form` | `tests/test_decide_cli.py::test_s030_5_levels_text_form` |\\n | `tests/test_decide_cli.py::test_s083_1_levels_json_gives_each_zone_its_earned_bound_or_null` | `tests/test_decide_cli.py::test_s083_1_levels_json_gives_each_zone_its_earned_bound_or_null` |\", \"status\": \"modified\"}\n{\"additions\": 4, \"changes\": 8, \"deletions\": 4, \"filename\": \"src/shipmill/commands/decide_levels.py\", \"patch\": \"@@ -1,5 +1,5 @@\\n-\\\"\\\"\\\"`shipmill decide levels` (specs 030, 057, 083): the level of each decision zone, from the working tree's\\n-config or from the one committed at `--ref`\\\"\\\"\\\"\\n+\\\"\\\"\\\"`shipmill decide levels` (specs 030, 057, 083): the level of each decision zone, from the config\\n+committed at origin/HEAD or at `--ref`, never the working tree's\\\"\\\"\\\"\\n \\n from collections.abc import Mapping, Sequence\\n from dataclasses import dataclass\\n@@ -59,7 +59,7 @@ def read(settings: policy.Settings) -> DecideLevels:\\n \\n def run(argv: Sequence[str]) -> DecideLevels:\\n     parser = arguments(NAME, f\\\"Print {HELP}.\\\")\\n-    parser.add_argument(\\\"--ref\\\", help=\\\"read the config committed at this ref, such as origin/HEAD, not the checkout's\\\")\\n+    parser.add_argument(\\\"--ref\\\", default=\\\"origin/HEAD\\\", help=\\\"the ref whose config is read (default: origin/HEAD)\\\")\\n     args = parser.parse_args(argv)\\n     root: Path = args.repo\\n-    return read(checkout.required(root) if args.ref is None else checkout.settings_at(root, args.ref))\\n+    return read(checkout.settings_at(root, args.ref))\", \"status\": \"modified\"}\n{\"additions\": 12, \"changes\": 19, \"deletions\": 7, \"filename\": \"tests/test_decide_cli.py\", \"patch\": \"@@ -196,14 +196,19 @@ def test_s030_5_levels_json_names_every_zone_with_its_level_floor_and_source(\\n     assert (rows[\\\"intake\\\"][\\\"level\\\"], rows[\\\"intake\\\"][\\\"source\\\"]) == (\\\"ask\\\", \\\"autonomy\\\")  # propose by default\\n \\n \\n-def test_s030_5_levels_read_the_working_tree_or_the_ref(repo: Repo) -> None:\\n+def test_s030_5_levels_read_origin_head_or_the_ref(repo: Repo) -> None:\\n+    \\\"\\\"\\\"A branch that sets a level is read by the level it would replace (#3546), committed or not\\\"\\\"\\\"\\n     commit(repo)\\n-    repo.write(CONFIG, POLICY + '\\\\n[decisions]\\\\ntriage-verdict = \\\"ask\\\"\\\\n')  # not committed\\n-    tree = {r[\\\"zone\\\"]: r for r in zone_levels(repo)[\\\"zones\\\"]}\\n-    assert (tree[\\\"triage-verdict\\\"][\\\"level\\\"], tree[\\\"triage-verdict\\\"][\\\"source\\\"]) == (\\\"ask\\\", \\\"config\\\")\\n-    at_ref = {r[\\\"zone\\\"]: r for r in zone_levels(repo, \\\"--ref\\\", \\\"origin/HEAD\\\")[\\\"zones\\\"]}\\n-    assert (at_ref[\\\"triage-verdict\\\"][\\\"level\\\"], at_ref[\\\"triage-verdict\\\"][\\\"source\\\"]) == (\\\"notify\\\", \\\"default\\\")\\n-    assert zone_levels(repo)[\\\"veto_hours\\\"] == 24\\n+\\n+    def verdict(*args: str) -> tuple[object, object]:\\n+        [row] = [r for r in zone_levels(repo, *args)[\\\"zones\\\"] if r[\\\"zone\\\"] == \\\"triage-verdict\\\"]\\n+        return row[\\\"level\\\"], row[\\\"source\\\"]\\n+\\n+    repo.write(CONFIG, POLICY + '\\\\n[decisions]\\\\ntriage-verdict = \\\"act\\\"\\\\n')\\n+    assert verdict() == (\\\"notify\\\", \\\"default\\\")\\n+    repo.git.run(\\\"commit\\\", \\\"-q\\\", \\\"-a\\\", \\\"-m\\\", \\\"a level of its own\\\")\\n+    assert verdict() == (\\\"notify\\\", \\\"default\\\")\\n+    assert verdict(\\\"--ref\\\", \\\"HEAD\\\") == (\\\"act\\\", \\\"config\\\")\\n \\n \\n def test_s030_5_the_deploy_row_shows_its_most_held_back_environment(\", \"status\": \"modified\"}\n{\"additions\": 4, \"changes\": 11, \"deletions\": 7, \"filename\": \"tests/test_decide_parts.py\", \"patch\": \"@@ -1,7 +1,6 @@\\n \\\"\\\"\\\"Spec 057: [decisions.paths.<zone>], a level for part of a zone, and `decide levels` listing it\\\"\\\"\\\"\\n \\n import tomllib\\n-from pathlib import Path\\n \\n import pytest\\n \\n@@ -198,12 +197,10 @@ def test_s057_4_a_part_built_in_code_holds_the_same_rules() -> None:\\n # -- exit 2 from the CLI ----------------------------------------------------------------------\\n \\n \\n-def test_s067_3_accepted_spec_under_paths_exits_2_saying_it_takes_no_paths(tmp_path: Path) -> None:\\n+def test_s067_3_accepted_spec_under_paths_exits_2_saying_it_takes_no_paths(repo: Repo) -> None:\\n     assert refused(part(\\\"accepted-spec\\\", \\\"docs/specs/**\\\", \\\"notify\\\")) == (\\n         f\\\"{WHERE}: [decisions.paths] accepted-spec takes no paths: {TAKES}\\\"\\n     )\\n-    path = tmp_path / \\\".github\\\" / \\\"shipmill.toml\\\"\\n-    path.parent.mkdir()\\n-    path.write_text(POLICY + \\\"\\\\n\\\" + part(\\\"accepted-spec\\\", \\\"docs/specs/**\\\", \\\"notify\\\"), encoding=\\\"utf-8\\\")\\n-    said = refused_by(command(decide_levels, \\\"--repo\\\", str(tmp_path)))\\n-    assert f\\\"{WHERE}: [decisions.paths] accepted-spec takes no paths: {TAKES}\\\" in said\\n+    commit(repo, POLICY + \\\"\\\\n\\\" + part(\\\"accepted-spec\\\", \\\"docs/specs/**\\\", \\\"notify\\\"))\\n+    said = refused_by(command(decide_levels, \\\"--repo\\\", str(repo.root)))\\n+    assert f\\\"shipmill.toml at origin/HEAD [decisions]: [decisions.paths] accepted-spec takes no paths: {TAKES}\\\" in said\", \"status\": \"modified\"}\n",
+   "api -H 'Accept: application/vnd.github.raw+json' 'repos/{owner}/{repo}/contents/changelog.d/3546-decide-levels-origin-head.md?ref=38e897d3f3a34b4f92317b6ea3e3a532b5594309'": "### Changed\n\n- `decide levels` reads the config at `origin/HEAD` by default, not the working tree's, as `decide classify` does, so a branch that sets a level is answered with the level it would replace. `--ref` still names another commit (#3546)\n",
+   "api -H 'Accept: application/vnd.github.raw+json' 'repos/{owner}/{repo}/contents/docs/specs/030-decision-policy.md?ref=38e897d3f3a34b4f92317b6ea3e3a532b5594309'": "# S-030: A decision policy\n\nstatus: built\nserves: G-1\n\n## Problem\n\nAn agent's right to decide is spread over six places, and none of them says which\ndecisions are the agent's (shipmill/shipmill#486):\n\n- `[autonomy]` sets observe, propose, or act for the release side's stages: release,\n  deploy, rollback, intake, and upgrade (`src/shipmill/autonomy.py`)\n",
+   "api -H 'Accept: application/vnd.github.raw+json' 'repos/{owner}/{repo}/contents/docs/specs/030-decision-policy.md?ref=2750290b06b9c6e72ac0a39a8e2660afea7aedd8'": "# S-030: A decision policy\n\nstatus: built\nserves: G-1\n\n## Problem\n\nAn agent's right to decide is spread over six places, and none of them says which\ndecisions are the agent's (shipmill/shipmill#486):\n\n- `[autonomy]` sets observe, propose, or act for the release side's stages: release,\n  deploy, rollback, intake, and upgrade (`src/shipmill/autonomy.py`)\n"
+  }
+ },
+ "runs": [
+  {
+   "name": "plain",
+   "args": [
+    "review",
+    "record",
+    "3548",
+    "--head",
+    "38e897d3f3a34b4f92317b6ea3e3a532b5594309",
+    "--verdict",
+    "merge",
+    "--writer",
+    "reviewer-2",
+    "--body-file",
+    "@report"
+   ],
+   "report": "\nVerdict: MERGE\n\nNo findings.\n\n",
+   "code": 0,
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/shipmill/shipmill/pulls/3548/reviews",
+     "body": {
+      "event": "COMMENT",
+      "commit_id": "38e897d3f3a34b4f92317b6ea3e3a532b5594309",
+      "body": "Review verdict: merge.\n<!-- shipmill:review verdict=merge -->\nWritten by session reviewer-2.\n<!-- shipmill:writer session=reviewer-2 -->\n\nVerdict: MERGE\n\nNo findings.\n\n## Landing\n\n- landing: none, no zone detected\n- checks: fails: not read: [decisions.earned] is not set\n- size: holds: 47 of at most 200 lines\n- record: fails: not read: [decisions.earned] is not set\n- kind: holds: no ceiling path\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    }
+   ],
+   "answer": {
+    "lines": [
+     "recorded merge for #3548 at 38e897d3f3a34b4f92317b6ea3e3a532b5594309"
+    ]
+   }
+  },
+  {
+   "name": "refuse",
+   "args": [
+    "review",
+    "record",
+    "3548",
+    "--head",
+    "38e897d3f3a34b4f92317b6ea3e3a532b5594309",
+    "--verdict",
+    "refuse",
+    "--writer",
+    "reviewer-2",
+    "--findings",
+    "confirmed=2,rejected=1,minor=0",
+    "--body-file",
+    "@report"
+   ],
+   "report": "Verdict: REFUSE\n\nF-1 breaks.\n",
+   "code": 0,
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/shipmill/shipmill/pulls/3548/reviews",
+     "body": {
+      "event": "COMMENT",
+      "commit_id": "38e897d3f3a34b4f92317b6ea3e3a532b5594309",
+      "body": "Review verdict: refuse.\n<!-- shipmill:review verdict=refuse -->\nFindings: 2 confirmed, 1 rejected, 0 minor.\n<!-- shipmill:findings confirmed=2 rejected=1 minor=0 -->\nWritten by session reviewer-2.\n<!-- shipmill:writer session=reviewer-2 -->\n\nVerdict: REFUSE\n\nF-1 breaks.\n\n## Landing\n\n- landing: none, no zone detected\n- checks: fails: not read: [decisions.earned] is not set\n- size: holds: 47 of at most 200 lines\n- record: fails: not read: [decisions.earned] is not set\n- kind: holds: no ceiling path\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    }
+   ],
+   "answer": {
+    "lines": [
+     "recorded refuse for #3548 at 38e897d3f3a34b4f92317b6ea3e3a532b5594309"
+    ]
+   }
+  },
+  {
+   "name": "overturned",
+   "args": [
+    "review",
+    "record",
+    "3548",
+    "--head",
+    "38e897d3f3a34b4f92317b6ea3e3a532b5594309",
+    "--verdict",
+    "merge",
+    "--writer",
+    "reviewer-2",
+    "--findings",
+    "confirmed=0,rejected=2,minor=1",
+    "--body-file",
+    "@report"
+   ],
+   "report": "\nVerdict: MERGE\n\nNo findings.\n\n",
+   "code": 0,
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/shipmill/shipmill/pulls/3548/reviews",
+     "body": {
+      "event": "COMMENT",
+      "commit_id": "38e897d3f3a34b4f92317b6ea3e3a532b5594309",
+      "body": "Review verdict: merge.\n<!-- shipmill:review verdict=merge -->\nFindings: 0 confirmed, 2 rejected, 1 minor.\n<!-- shipmill:findings confirmed=0 rejected=2 minor=1 -->\nWritten by session reviewer-2.\n<!-- shipmill:writer session=reviewer-2 -->\n\nVerdict: MERGE\n\nNo findings.\n\n## Landing\n\n- landing: none, no zone detected\n- checks: fails: not read: [decisions.earned] is not set\n- size: holds: 47 of at most 200 lines\n- record: fails: not read: [decisions.earned] is not set\n- kind: holds: no ceiling path\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    }
+   ],
+   "answer": {
+    "lines": [
+     "recorded merge for #3548 at 38e897d3f3a34b4f92317b6ea3e3a532b5594309"
+    ]
+   }
+  },
+  {
+   "name": "spelling",
+   "args": [
+    "review",
+    "record",
+    "3548",
+    "--head",
+    "38E897D3F3A34B4F92317B6EA3E3A532B5594309",
+    "--verdict",
+    "refuse",
+    "--writer",
+    "Reviewer-2",
+    "--body-file",
+    "@report"
+   ],
+   "report": "Verdict: REFUSE\r\n\r\nNone.  \r\n",
+   "code": 0,
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/shipmill/shipmill/pulls/3548/reviews",
+     "body": {
+      "event": "COMMENT",
+      "commit_id": "38e897d3f3a34b4f92317b6ea3e3a532b5594309",
+      "body": "Review verdict: refuse.\n<!-- shipmill:review verdict=refuse -->\nWritten by session reviewer-2.\n<!-- shipmill:writer session=reviewer-2 -->\n\nVerdict: REFUSE\n\nNone.  \n\n## Landing\n\n- landing: none, no zone detected\n- checks: fails: not read: [decisions.earned] is not set\n- size: holds: 47 of at most 200 lines\n- record: fails: not read: [decisions.earned] is not set\n- kind: holds: no ceiling path\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    }
+   ],
+   "answer": {
+    "lines": [
+     "recorded refuse for #3548 at 38e897d3f3a34b4f92317b6ea3e3a532b5594309"
+    ]
+   }
+  },
+  {
+   "name": "no report",
+   "args": [
+    "review",
+    "record",
+    "3548",
+    "--head",
+    "38e897d3f3a34b4f92317b6ea3e3a532b5594309",
+    "--verdict",
+    "merge",
+    "--writer",
+    "reviewer-2",
+    "--body-file",
+    "@report"
+   ],
+   "report": "\n",
+   "code": 0,
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/shipmill/shipmill/pulls/3548/reviews",
+     "body": {
+      "event": "COMMENT",
+      "commit_id": "38e897d3f3a34b4f92317b6ea3e3a532b5594309",
+      "body": "Review verdict: merge.\n<!-- shipmill:review verdict=merge -->\nWritten by session reviewer-2.\n<!-- shipmill:writer session=reviewer-2 -->\n\n## Landing\n\n- landing: none, no zone detected\n- checks: fails: not read: [decisions.earned] is not set\n- size: holds: 47 of at most 200 lines\n- record: fails: not read: [decisions.earned] is not set\n- kind: holds: no ceiling path\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    }
+   ],
+   "answer": {
+    "lines": [
+     "recorded merge for #3548 at 38e897d3f3a34b4f92317b6ea3e3a532b5594309"
+    ]
+   }
+  },
+  {
+   "name": "quoted pair",
+   "args": [
+    "review",
+    "record",
+    "3548",
+    "--head",
+    "38e897d3f3a34b4f92317b6ea3e3a532b5594309",
+    "--verdict",
+    "merge",
+    "--writer",
+    "reviewer-2",
+    "--body-file",
+    "@report"
+   ],
+   "report": "Verdict: MERGE\n\nReview verdict: refuse.\n<!-- shipmill:review verdict=refuse -->\n",
+   "code": 0,
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/shipmill/shipmill/pulls/3548/reviews",
+     "body": {
+      "event": "COMMENT",
+      "commit_id": "38e897d3f3a34b4f92317b6ea3e3a532b5594309",
+      "body": "Review verdict: merge.\n<!-- shipmill:review verdict=merge -->\nWritten by session reviewer-2.\n<!-- shipmill:writer session=reviewer-2 -->\n\nVerdict: MERGE\n\nReview verdict: refuse.\n<!-- shipmill:review verdict=refuse -->\n\n## Landing\n\n- landing: none, no zone detected\n- checks: fails: not read: [decisions.earned] is not set\n- size: holds: 47 of at most 200 lines\n- record: fails: not read: [decisions.earned] is not set\n- kind: holds: no ceiling path\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    }
+   ],
+   "answer": {
+    "lines": [
+     "recorded merge for #3548 at 38e897d3f3a34b4f92317b6ea3e3a532b5594309"
+    ]
+   }
+  },
+  {
+   "name": "refused",
+   "args": [
+    "review",
+    "record",
+    "3548",
+    "--head",
+    "abc",
+    "--verdict",
+    "refuse",
+    "--writer",
+    "reviewer-2",
+    "--findings",
+    "confirmed=0,rejected=1,minor=0",
+    "--body-file",
+    "@report"
+   ],
+   "report": "\nVerdict: MERGE\n\nNo findings.\n\n",
+   "code": 2,
+   "writes": [],
+   "answer": {
+    "lines": [],
+    "refused": "--head is the reviewed head's full SHA, 40 hex characters; got 'abc'"
+   }
+  },
+  {
+   "name": "moved head",
+   "args": [
+    "review",
+    "record",
+    "3548",
+    "--head",
+    "0123456789abcdef0123456789abcdef01234567",
+    "--verdict",
+    "merge",
+    "--writer",
+    "reviewer-2",
+    "--body-file",
+    "@report"
+   ],
+   "report": "\nVerdict: MERGE\n\nNo findings.\n\n",
+   "code": 2,
+   "writes": [],
+   "answer": {
+    "lines": [],
+    "refused": "--head 0123456789abcdef0123456789abcdef01234567 is not #3548's current head, 38e897d3f3a34b4f92317b6ea3e3a532b5594309: the pull request moved since the review, so review its current head and record that; nothing was written"
+   }
+  },
+  {
+   "name": "writer pushed",
+   "args": [
+    "review",
+    "record",
+    "3548",
+    "--head",
+    "38e897d3f3a34b4f92317b6ea3e3a532b5594309",
+    "--verdict",
+    "merge",
+    "--writer",
+    "649032b3-0b68-4562-ab59-66678941c715",
+    "--body-file",
+    "@report"
+   ],
+   "report": "\nVerdict: MERGE\n\nNo findings.\n\n",
+   "code": 2,
+   "writes": [],
+   "answer": {
+    "lines": [],
+    "refused": "session 649032b3-0b68-4562-ab59-66678941c715 pushed commit 02050ba to #3548, so its review is another session's; nothing was written"
+   }
+  },
+  {
+   "name": "pair of another command",
+   "args": [
+    "review",
+    "record",
+    "3548",
+    "--head",
+    "38e897d3f3a34b4f92317b6ea3e3a532b5594309",
+    "--verdict",
+    "merge",
+    "--writer",
+    "reviewer-2",
+    "--body-file",
+    "@report"
+   ],
+   "report": "Verdict: MERGE\n\nWaits on #7.\n<!-- shipmill:waits-on item=#7 -->\n",
+   "code": 2,
+   "writes": [],
+   "answer": {
+    "lines": [],
+    "refused": "WRITER_BY_OPERATION: gh api repos/shipmill/shipmill/pulls/3548/reviews is refused: it holds a pair no session writes (line 9, a `waits-on` pair, which `uvx shipmill==0.409.0 wait` writes). Such a pair is written by its operation, which checks what it records first, never by hand (spec 160 section 2); run the operation, and quote a marker in prose without its `<!--` line"
+   }
+  },
+  {
+   "name": "malformed pair",
+   "args": [
+    "review",
+    "record",
+    "3548",
+    "--head",
+    "38e897d3f3a34b4f92317b6ea3e3a532b5594309",
+    "--verdict",
+    "merge",
+    "--writer",
+    "reviewer-2",
+    "--body-file",
+    "@report"
+   ],
+   "report": "Verdict: MERGE\n\n<!-- shipmill:review verdict=maybe -->\n",
+   "code": 2,
+   "writes": [],
+   "answer": {
+    "lines": [],
+    "refused": "MARKER_MALFORMED: gh api repos/shipmill/shipmill/pulls/3548/reviews is refused: line 8 '<!-- shipmill:review verdict=maybe -->': key verdict: key verdict is one of merge, refuse, got 'maybe'. A marker is written as the pair `uvx shipmill==0.409.0 marker render <kind> key=value...` prints, its visible line right above its marker line, so every reader reads it (spec 160)"
+   }
+  },
+  {
+   "name": "write fails",
+   "args": [
+    "review",
+    "record",
+    "3548",
+    "--head",
+    "38e897d3f3a34b4f92317b6ea3e3a532b5594309",
+    "--verdict",
+    "merge",
+    "--writer",
+    "reviewer-2",
+    "--body-file",
+    "@report"
+   ],
+   "report": "\nVerdict: MERGE\n\nNo findings.\n\n",
+   "fail": {
+    "0": {
+     "stderr": "gh: Unprocessable (HTTP 422)\n",
+     "landed": false
+    }
+   },
+   "code": 2,
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/shipmill/shipmill/pulls/3548/reviews",
+     "body": {
+      "event": "COMMENT",
+      "commit_id": "38e897d3f3a34b4f92317b6ea3e3a532b5594309",
+      "body": "Review verdict: merge.\n<!-- shipmill:review verdict=merge -->\nWritten by session reviewer-2.\n<!-- shipmill:writer session=reviewer-2 -->\n\nVerdict: MERGE\n\nNo findings.\n\n## Landing\n\n- landing: none, no zone detected\n- checks: fails: not read: [decisions.earned] is not set\n- size: holds: 47 of at most 200 lines\n- record: fails: not read: [decisions.earned] is not set\n- kind: holds: no ceiling path\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    }
+   ],
+   "answer": {
+    "lines": [],
+    "refused": "gh api -X POST repos/shipmill/shipmill/pulls/3548/reviews exited 1, so no review was recorded"
+   }
+  },
+  {
+   "name": "answer lost",
+   "args": [
+    "review",
+    "record",
+    "3548",
+    "--head",
+    "38e897d3f3a34b4f92317b6ea3e3a532b5594309",
+    "--verdict",
+    "merge",
+    "--writer",
+    "reviewer-2",
+    "--body-file",
+    "@report"
+   ],
+   "report": "\nVerdict: MERGE\n\nNo findings.\n\n",
+   "fail": {
+    "0": {
+     "stderr": "gh: Bad gateway (HTTP 502)\n",
+     "landed": true
+    }
+   },
+   "code": 2,
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/shipmill/shipmill/pulls/3548/reviews",
+     "body": {
+      "event": "COMMENT",
+      "commit_id": "38e897d3f3a34b4f92317b6ea3e3a532b5594309",
+      "body": "Review verdict: merge.\n<!-- shipmill:review verdict=merge -->\nWritten by session reviewer-2.\n<!-- shipmill:writer session=reviewer-2 -->\n\nVerdict: MERGE\n\nNo findings.\n\n## Landing\n\n- landing: none, no zone detected\n- checks: fails: not read: [decisions.earned] is not set\n- size: holds: 47 of at most 200 lines\n- record: fails: not read: [decisions.earned] is not set\n- kind: holds: no ceiling path\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    }
+   ],
+   "answer": {
+    "lines": [],
+    "refused": "gh api -X POST repos/shipmill/shipmill/pulls/3548/reviews exited 1, so no review was recorded"
+   }
+  },
+  {
+   "name": "retry",
+   "args": [
+    "review",
+    "record",
+    "3548",
+    "--head",
+    "38e897d3f3a34b4f92317b6ea3e3a532b5594309",
+    "--verdict",
+    "merge",
+    "--writer",
+    "reviewer-2",
+    "--body-file",
+    "@report"
+   ],
+   "report": "\nVerdict: MERGE\n\nNo findings.\n\n",
+   "then": true,
+   "code": 0,
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/shipmill/shipmill/pulls/3548/reviews",
+     "body": {
+      "event": "COMMENT",
+      "commit_id": "38e897d3f3a34b4f92317b6ea3e3a532b5594309",
+      "body": "Review verdict: merge.\n<!-- shipmill:review verdict=merge -->\nWritten by session reviewer-2.\n<!-- shipmill:writer session=reviewer-2 -->\n\nVerdict: MERGE\n\nNo findings.\n\n## Landing\n\n- landing: none, no zone detected\n- checks: fails: not read: [decisions.earned] is not set\n- size: holds: 47 of at most 200 lines\n- record: fails: not read: [decisions.earned] is not set\n- kind: holds: no ceiling path\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    }
+   ],
+   "answer": {
+    "lines": [
+     "recorded merge for #3548 at 38e897d3f3a34b4f92317b6ea3e3a532b5594309"
+    ]
+   }
+  }
+ ]
+}

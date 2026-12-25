@@ -1,0 +1,60 @@
+[
+ {
+  "url": "https://github.com/shipmill/shipmill/pull/3395#pullrequestreview-6484390272",
+  "at": "2026-12-23T18:02:24Z",
+  "read": [
+   "refuse",
+   [
+    1,
+    0,
+    0
+   ],
+   "d016a70e-55db-4cf6-81e4-3af3c984646f"
+  ],
+  "body": "Review verdict: refuse.\n<!-- shipmill:review verdict=refuse -->\nFindings: 1 confirmed, 0 rejected, 0 minor.\n<!-- shipmill:findings confirmed=1 rejected=0 minor=0 -->\nWritten by session d016a70e-55db-4cf6-81e4-3af3c984646f.\n<!-- shipmill:writer session=d016a70e-55db-4cf6-81e4-3af3c984646f -->\n\nVerdict: REFUSE. The code works, but it changes the D-218/D-219 rule without a new decision entry (F-1).\n\nRebase onto origin/main 19cb5caad: clean; changelog-guard check exits 0.\n\nChecks: ruff check, ruff format, mypy and specs check pass; tests/test_pr_gate.py 770 passed. Full suite left to CI.\n\nTest proof: PROVEN (fix). The first commit ee8afcb holds only tests; 8 of them fail on that tree and pass at the head.\n\nFindings:\n- F-1 (blocking) src/shipmill/scripts/pr_gate.py:2265-2293: D-218 lists when a fork's PR holds its base, and D-219 adds the gate's own judgment (READY, or PENDING only on running checks) and lists what holds nothing (REFUSED, BLOCKED, NEEDS_DECISION, MAINTAINER_ONLY, UNREVIEWED). This PR adds another holds-nothing condition, a fork that waits on an open item, and leaves docs/decisions.md unchanged. CLAUDE.md: change a rule by adding a new D-N that supersedes it.\n- F-2 (nit) pr_gate.py:2279: pull_depends is called without trusted_only; without an App login an outsider's marked waits-on comment releases the hold (matches the watch's reader and D-62; releasing can't stall the repo).\n- F-3 (nit) the Plan's \"Serves: quality bar\" names no Q-n (Q-7).\n\nRisks checked: a turn=yes wait holds nothing; only the newest wait counts; a waited item that closes lets the fork hold again and one that reopens releases it (read fresh every pass); a fork otherwise ready still holds; landing.md matches the code; no monkeypatching (D-208).\n\nHistory: no reverts, decisions, incidents or open PRs on these files.\n\n## Second look\n\n- F-1: confirmed. Fork #5 approved, green, current, its own judgment READY, with `shipmill wait 5 --on #7` and #7 otherwise READY: on origin/main #7 reads QUEUED \"fork #5 lands first\", as D-218/D-219 say; on the PR, waits_on_an_item runs after lands_itself(own.gate) passes and #7 reads READY, a holds-nothing condition outside both entries' lists. decisions find for pr_gate.py returns no D-N about a waiting fork; #3385's body says the maintainer accepted the behaviour in a session, but no entry records it.\n\n## Landing\n\n- landing: none, no zone detected\n- checks: fails: not read: [decisions.earned] is not set\n- size: holds: 183 of at most 200 lines\n- record: fails: not read: [decisions.earned] is not set\n- kind: holds: no ceiling path\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+ },
+ {
+  "url": "https://github.com/shipmill/shipmill/pull/3474#pullrequestreview-6500565214",
+  "at": "2026-12-24T19:59:32Z",
+  "read": [
+   "merge",
+   null,
+   "a2f542a2-4d2d-482d-9435-6e47d579cc9d"
+  ],
+  "body": "Review verdict: merge.\n<!-- shipmill:review verdict=merge -->\nWritten by session a2f542a2-4d2d-482d-9435-6e47d579cc9d.\n<!-- shipmill:writer session=a2f542a2-4d2d-482d-9435-6e47d579cc9d -->\n\nVerdict: MERGE\n\nReviewed inline at 2665fb9 (skills' text and one text test, no package code).\n\n- The diff matches the plan's allowed files plus its changelog fragment, and the body names each change: a \"Found, not done\" section in the implementer brief and in the reviewer's Open PR and Post-merge briefs, and the three outcomes with the ask-again sentence in github-issue-triage step 5 and github-pr-triage step 3\n- Consistent with the existing \"An agent finds an unrelated bug\" bullet (that one still files its own issue and splits the fix), with spec 075's `F-n` findings (kept apart: an `F-n` is about the PR's change), and with D-132 and D-185; `decisions find` on the briefs names no rule it departs from\n- `tests/test_found_not_done_skills.py`: 5 passed locally at the head; CI 4 of 4 green\n\nFindings not fixed: none.\n\nFound, not done: none.\n\n## Landing\n\n- landing: none, no zone detected\n- checks: fails: not read: [decisions.earned] is not set\n- size: holds: 83 of at most 200 lines\n- record: fails: not read: [decisions.earned] is not set\n- kind: holds: no ceiling path\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+ },
+ {
+  "url": "https://github.com/shipmill/shipmill/pull/3544#pullrequestreview-6504136349",
+  "at": "2026-12-25T04:28:51Z",
+  "read": [
+   "merge",
+   [
+    0,
+    0,
+    0
+   ],
+   "4b127a14-fcee-417d-a630-db1aaf5f658a"
+  ],
+  "body": "Review verdict: merge.\n<!-- shipmill:review verdict=merge -->\nFindings: 0 confirmed, 0 rejected, 0 minor.\n<!-- shipmill:findings confirmed=0 rejected=0 minor=0 -->\nWritten by session 4b127a14-fcee-417d-a630-db1aaf5f658a.\n<!-- shipmill:writer session=4b127a14-fcee-417d-a630-db1aaf5f658a -->\n\n## Verdict: MERGE\n\nReviewed head `dbaf6a6ad58a43b75d6ea4521d59c21e64c943a8`, a clean rebase of `b9d3d8b90` onto `c3b9d9bba`: the commit is unchanged, and the tree equals a merge of the reviewed head into the base\n\n- The whole diff was read at `b9d3d8b90`, and 181 related tests passed there\n- The spec change is the one the maintainer's answer approved (`specs same-approval` exits 0)\n\nNo findings\n\n## Landing\n\n- landing: none, no zone detected\n- checks: fails: not read: [decisions.earned] is not set\n- size: holds: 68 of at most 200 lines\n- record: fails: not read: [decisions.earned] is not set\n- kind: holds: no ceiling path\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+ },
+ {
+  "url": "https://github.com/shipmill/shipmill/pull/3547#pullrequestreview-6504490868",
+  "at": "2026-12-25T05:08:37Z",
+  "read": [
+   "merge",
+   [
+    0,
+    0,
+    1
+   ],
+   "4b127a14-fcee-417d-a630-db1aaf5f658a"
+  ],
+  "body": "Review verdict: merge.\n<!-- shipmill:review verdict=merge -->\nFindings: 0 confirmed, 0 rejected, 1 minor.\n<!-- shipmill:findings confirmed=0 rejected=0 minor=1 -->\nWritten by session 4b127a14-fcee-417d-a630-db1aaf5f658a.\n<!-- shipmill:writer session=4b127a14-fcee-417d-a630-db1aaf5f658a -->\n\n## Verdict: MERGE\n\nReviewed head `d7b607a66a4b485e608562eae1ad97e89c79bafe`, on `7943a0a54`\n\n- The whole diff was read at `d2a41d28d`, and each later commit when it was made: a docstring on what a misspelled `[decision]` table does, and the test that `ALLOWED` has no entry for `policy.decide` (S-171-10)\n- The conflicts with #3551 were in import lines alone (`app_gh.py`, `asking.py`, `cli.py`, `tests/test_pool.py`). The resolution was read at `b03e4ba07`: it keeps both sides and names nothing from a deleted module. The rebase after it is clean, all seven commits unchanged\n- At this head mypy and ruff pass, and so do 2,509 tests (the touched files, the merge gate's and the v2 import checks), and every test file imports\n\nNo blocking findings. One note that doesn't hold the merge:\n\n- A misspelled table such as `[decision]` is listed as refused while the defaults judge, so a level set there is lost until the name is fixed. Spec 171 section 5 allows it, and the docstring says so\n\n## Landing\n\n- landing: none, no zone detected\n- checks: fails: not read: [decisions.earned] is not set\n- size: fails: 5799 of at most 200 lines\n- record: fails: not read: [decisions.earned] is not set\n- kind: holds: no ceiling path\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+ },
+ {
+  "url": "https://github.com/shipmill/shipmill/pull/3052#pullrequestreview-6393885286",
+  "at": "2026-12-17T15:02:57Z",
+  "read": null,
+  "body": "<!-- shipmill:review merge -->\n<!-- shipmill:writer 41984197-b2e5-45fd-91a0-90fb748ce2bd -->\n\n## Re-record at 449a9f21\n\nVerdict: **MERGE**, carried over from 01201f4a. 449a9f21 merges origin/main (2e92c36) into the branch with no conflicts. Sorted changed lines show it adds only main's changes, and `specs same-approval` on spec 161 against 01201f4a exits 0 (only the format changed), so the answer at 01201f4a (7810137179) still counts.\n\n## Landing\n\n- landing: none, no zone detected\n- checks: fails: not read: [decisions.earned] is not set\n- size: fails: 599 of at most 200 lines\n- record: fails: not read: [decisions.earned] is not set\n- kind: fails: docs/decisions.md is of the controls kind\n\n<!-- shipmill:agent -->"
+ }
+]

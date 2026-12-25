@@ -116,6 +116,14 @@ def item_repo(parser: Arguments) -> None:
     parser.add_argument("-R", dest="item_repo", metavar="OWNER/NAME", help="the item's repo (default: the checkout's)")
 
 
+def body_of(path: Path, rule: str) -> str:
+    """The text of a command's --body-file; one that can't be read is refused by the command's rule"""
+    try:
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise ops.refuse(ops.Code.BAD_ARGUMENTS, f"--body-file {path} can't be read: {exc}", rule=rule) from None
+
+
 def relay_arguments(command: str, about: str, *, own_text: bool = False) -> Arguments:
     """The parser of a command that records a maintainer's words on an item"""
     parser = arguments(command, about, own_text=own_text)
