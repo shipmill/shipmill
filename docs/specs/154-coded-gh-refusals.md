@@ -243,8 +243,10 @@ The `shipmill gh` part needs no move and is built first, reading the gate's pros
   start, and one printing no verdict line), `HEAD_MOVED`, and `GATE_NOT_READY`, whose stderr
   starts `shipmill: GATE_NOT_READY: <command> is refused: pr_gate.py reads #<n> <VERDICT> (exit
   <code>)` followed by the gate's verdict line and the lines under it byte for byte. When the gate
-  reads QUEUED, the merge refuses with `GATE_QUEUED`, exits 2, and adds `queued_label` as S-056-8
-  says. A bot login that can't be read refuses as `FAILED`
+  reads QUEUED for the land window (`WINDOW_CLOSED` or `WINDOW_SPACING`), the merge refuses with
+  `GATE_QUEUED`, exits 2, and adds `queued_label` as S-056-8 says; a QUEUED behind a fork's pull
+  request refuses `FORK_FIRST` and one that names no hold `GATE_NO_VERDICT`, neither labelled
+  (D-219). A bot login that can't be read refuses as `FAILED`
 - S-154-4: Once `pr_gate.py` takes `--json`, `hold_gate` runs it with `--json` and reads `<n>`'s
   entry: for an UNREVIEWED pull request whose merge record names no writer, the merge refuses
   `GATE_NOT_READY` with the `fix` and `next` of the entry's first refusal (`REVIEW_NO_WRITER`:

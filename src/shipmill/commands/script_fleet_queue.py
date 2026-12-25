@@ -19,9 +19,11 @@ from shipmill.commands._script_fleet.steps import StepFailed
 from shipmill.commands._script_fleet.waiting import Item
 from shipmill.commands._script_fleet.waiting import Kind as Kind
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.merge_verdict import GateError
 from shipmill.domain.grammar import LOGIN, RepoName
 from shipmill.forge import fleet_reads
 from shipmill.forge.fleet_reads import Clones
+from shipmill.policy import direction
 from shipmill.policy import fleet as fleet_file
 from shipmill.policy.direction import DIRECTION
 from shipmill.policy.fleet import FleetRepo
@@ -99,9 +101,7 @@ def gate_readers() -> specs.GateReaders:
     """The merge gate's own readers of a spec pull request"""
     from shipmill.scripts.pr_gate import (  # noqa: PLC0415 - the merge gate, loaded only when a queue is read
         ACCEPTED_SPEC,
-        GateError,
         comments_of,
-        direction_edits,
         newest_question,
         spec_refs,
     )
@@ -112,7 +112,7 @@ def gate_readers() -> specs.GateReaders:
         except GateError as exc:
             raise StepFailed(steps.GRAPHQL, f"error: {exc}") from None
 
-    return specs.GateReaders(spec_refs, comments, newest_question, direction_edits, ACCEPTED_SPEC)
+    return specs.GateReaders(spec_refs, comments, newest_question, direction.edits, ACCEPTED_SPEC)
 
 
 def triage_home(settings: policy.Settings | None, repo: RepoName) -> str | None:

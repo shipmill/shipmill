@@ -31,7 +31,7 @@ from .test_app_gh_merge import (
 )
 from .test_app_token import MintApi
 from .test_credit import NoSlugApi
-from .test_merge_land_queue import HELD, WINDOW, Capture
+from .test_merge_land_queue import WINDOW, Capture, queued
 
 VIEW = "gh pr view 7 --json headRefOid -q .headRefOid"
 # the codes of spec 154's `shipmill gh` part and their rule sources, as its table gives them
@@ -226,7 +226,7 @@ def test_s154_3_queued_is_gate_queued_and_still_labelled(repo: Repo, tmp_path: P
         tmp_path,
         ["pr", "merge", "7"],
         config=POLICY + WITH_APP + WINDOW,
-        gate=FakeGate(HELD, 10),
+        gate=queued(),
         capture=capture,
     )
     assert (found.code, found.source, found.fix, found.next) == (Code.GATE_QUEUED, "S-056-8", None, Next.GATE)
@@ -240,7 +240,7 @@ def test_s154_3_a_queued_label_that_cant_be_added_is_still_gate_queued(repo: Rep
         tmp_path,
         ["pr", "merge", "7"],
         config=POLICY + WITH_APP + WINDOW,
-        gate=FakeGate(HELD, 10),
+        gate=queued(),
         capture=Capture(1),
     )
     assert found.code is Code.GATE_QUEUED and found.next is Next.YOU

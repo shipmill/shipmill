@@ -18,10 +18,11 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.protected import matches
 from shipmill.domain.gate.pull_change import PullChange
 from shipmill.domain.release.area_record import areas_of
 from shipmill.ops.change_zones import Classification, Detected
-from shipmill.policy.change_base import PathLevel, PathSource, matches
+from shipmill.policy.change_base import PathLevel, PathSource
 from shipmill.policy.decide import EARNED_ZONES, ZONES, DecisionPolicy, Earned, Level, Zone
 
 NOT_READ = "not read: [decisions.earned] is not set"

@@ -67,6 +67,12 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         "the same, for the checkout's own direction. Removed by 4.5",
     ),
     (
+        "shipmill.store.merge_base",
+        "shipmill.cli_command",
+        (),
+        "the same, for the merge gate's stop on a broken direction. Removed by 4.5",
+    ),
+    (
         "shipmill.commands.script_retro_proposal",
         "shipmill.cli_command",
         (),
@@ -351,13 +357,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
     ),
     (
         "shipmill.ops.item_answer",
-        "shipmill.land_window",
-        ("HOLD_CODES", "at"),
-        "the land window's rule on a kept verdict and the code of each hold, which `pr_gate.py` prints too (spec 056)."
-        " Removed by 4.2, with `script pr-gate`",
-    ),
-    (
-        "shipmill.ops.item_answer",
         "shipmill.cli_command",
         (),
         "the CLI's form a refusal names (#236), the package root's, as `policy.agents` reads it. Removed by 4.5",
@@ -477,12 +476,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
     ),
     (
         "shipmill.policy.change_base",
-        "shipmill.review",
-        ("REVIEW", "Protected"),
-        "REVIEW.md's path and its protected areas (D-28), whose parser the review commands own. Removed by 4.5",
-    ),
-    (
-        "shipmill.policy.change_base",
         "shipmill.workflows",
         ("WORKFLOWS_DIR",),
         "the workflows' folder, as the release workflows' reader has it. Removed by 4.4, the releases",
@@ -497,8 +490,8 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
     (
         "shipmill.store.change_base",
         "shipmill.review",
-        ("REVIEW", "Protected", "parse"),
-        "REVIEW.md's parser, which the review commands own (D-28). Removed by 4.5",
+        ("parse",),
+        "whether a REVIEW.md parses, as the review commands say (D-28). Removed by 4.5",
     ),
     (
         "shipmill.store.change_base",
@@ -589,13 +582,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         "shipmill.gitrepo",
         ("Git",),
         "git on the checkout, as `forge.push` reads it. Removed by 4.4, the releases",
-    ),
-    (
-        "shipmill.commands.window",
-        "shipmill.land_window",
-        ("Graphql", "last_held_merge"),
-        "the last held merge's read, which the merge gate's verdict and its store make too. Removed by 4.2, the"
-        " merge gate",
     ),
     (
         "shipmill.commands.usage",
@@ -702,7 +688,7 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
     (
         "shipmill.commands.script_fleet_queue",
         "shipmill.scripts.pr_gate",
-        ("ACCEPTED_SPEC", "GateError", "comments_of", "direction_edits", "newest_question", "spec_refs"),
+        ("ACCEPTED_SPEC", "comments_of", "newest_question", "spec_refs"),
         "the merge gate's own readers of a spec pull request, so the queue and the gate judge one alike (S-069-4)."
         " Removed by 4.2, with `script pr-gate`",
     ),

@@ -14,8 +14,10 @@ from pathlib import Path
 from types import ModuleType
 
 from shipmill.app_gh import PR_CREATE, created_body, created_pull_body, other_body, write_command
+from shipmill.domain.gate.merge_verdict import GateError
 from shipmill.errors import ReleaseError
 from shipmill.gitrepo import REMOTE, Git
+from shipmill.store.merge_base import DIRECTION, direction_ids
 
 DEFAULT_REF = "origin/HEAD"
 _GATE = "shipmill.scripts.pr_gate"  # pr_gate.py's logic (spec 148, S-148-9)
@@ -86,7 +88,7 @@ def hold_plan(top: Path, gh_args: Sequence[str], repo: str) -> None:
     else:
         return
     gate = _gate()
-    direction: str = gate.DIRECTION
+    direction = DIRECTION
     if any(owner is None or owner.lower() == repo.lower() for owner, _ in gate.spec_refs(body)):
         return
     ref = default_ref(top, direction, what)
@@ -99,8 +101,8 @@ def hold_plan(top: Path, gh_args: Sequence[str], repo: str) -> None:
             "checks (spec 055); write the body, with its `## Plan`, to a file and pass --body-file"
         )
     try:
-        ids: frozenset[str] = gate.direction_ids(lambda path: git.show(ref, path))
-    except gate.GateError as exc:
+        ids = direction_ids(lambda path: git.show(ref, path))
+    except GateError as exc:
         raise ReleaseError(f"{what} is refused: the plan can't be checked: {exc}") from None
     problems: list[str] = gate.plan_problems(body, ids)
     if problems:

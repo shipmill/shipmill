@@ -73,6 +73,10 @@ COMMENT_ID = re.compile(NUMBER)  # a comment's databaseId
 # A marker key's whole number, time to the second in UTC, and date (spec 160, `domain.marks.codec`)
 WHOLE = re.compile(rf"0|{NUMBER}")
 TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
+CHECK_TIME = re.compile(  # a check's, a comment's or a commit's time as GitHub writes one (#962)
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?(?:Z|[+-][0-9]{2}:[0-9]{2})"
+)
+PROTECTED_AREA = re.compile(r"- `([^`]*)`: (\S.*)")  # a REVIEW.md's Protected areas item
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 # The label registry's (spec 128, `domain.items.label_registry`): a label's color, the config section and
 # key that name a label, a spec's number, and the one placeholder of a prefix's description

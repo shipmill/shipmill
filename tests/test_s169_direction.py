@@ -8,9 +8,11 @@ import pytest
 
 from shipmill import ops, product
 from shipmill.commands import script_plans
+from shipmill.domain.gate.merge_verdict import GateError
 from shipmill.policy.direction import DirectionReading, GoalKind, ItemId, Metric, OutsideRepo, Prefix, Section, read
-from shipmill.scripts import pr_gate, specs
+from shipmill.scripts import specs
 from shipmill.store.checkout import working_tree
+from shipmill.store.merge_base import direction_ids
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -154,28 +156,25 @@ def test_s169_13_changed_an_id_past_18_digits_is_no_item() -> None:
 
 
 @pytest.mark.parametrize(
-    ("text", "gate_reads"),
+    "text",
     [
-        (replaced("- U-1: A widget", "stray\n- U-1: A widget"), False),
-        (replaced("- U-1: A widget", "- G-9: A widget"), False),
-        (replaced("- G-3: Buyers", "- G-1: Buyers"), True),
-        (replaced("## Goals", "## Goals ##"), True),
-        (replaced("## Non-goals\n\n", ""), True),
-        (replaced("It ships them fast.", "```\n## Example\n```"), True),
+        replaced("- U-1: A widget", "stray\n- U-1: A widget"),
+        replaced("- U-1: A widget", "- G-9: A widget"),
+        replaced("- G-3: Buyers", "- G-1: Buyers"),
+        replaced("## Goals", "## Goals ##"),
+        replaced("## Non-goals\n\n", ""),
+        replaced("It ships them fast.", "```\n## Example\n```"),
     ],
 )
-def test_s169_13_changed_the_looser_readers_pass_what_is_refused(tmp_path: Path, text: str, gate_reads: bool) -> None:
-    """The changed cases of the merge gate and `script specs`: `specs` passes each of these breaks, and
-    the gate all but the first two; the one reader refuses each, as `product check` does, and so
-    does `script plans`, which reads through it (S-169-27)"""
+def test_s169_13_changed_the_looser_readers_pass_what_is_refused(tmp_path: Path, text: str) -> None:
+    """The changed cases of `script specs`, which passes each of these breaks: the one reader refuses
+    each, as `product check` does, and so do `script plans` (S-169-27) and the merge gate (S-171-12),
+    which read through it"""
     (tmp_path / "docs").mkdir()
     (tmp_path / "docs/product.md").write_text(text, encoding="utf-8")
     assert problems(text) != []
     assert specs.direction_ids(tmp_path)
     with pytest.raises(ops.Refused, match="a plan's goal is one the direction lists"):
         script_plans.goals_of(working_tree(tmp_path))
-    if gate_reads:
-        assert "G-1" in pr_gate.direction_ids(files(text, None).get)
-    else:
-        with pytest.raises(pr_gate.GateError):
-            pr_gate.direction_ids(files(text, None).get)
+    with pytest.raises(GateError, match=r"^docs/product.md.*the maintainer merges the fix by hand"):
+        direction_ids(files(text, None).get)

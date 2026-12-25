@@ -16,7 +16,19 @@ from shipmill.operations import Refused
 
 from .conftest import POLICY, Repo
 from .test_app import REPO
-from .test_app_gh_merge import CODE, WITH_APP, FakeGate, FakeReads, Reader, Runner, connected, gh, sent_to_gh, verdict
+from .test_app_gh_merge import (
+    CODE,
+    WITH_APP,
+    FakeGate,
+    FakeReads,
+    Reader,
+    Runner,
+    as_gate_json,
+    connected,
+    gh,
+    sent_to_gh,
+    verdict,
+)
 from .test_credit import CreditReader, FakeCredit, approved
 from .test_decider_token import ACCESS, ASSISTED, EnvRunner, store
 from .test_decider_token import gh as decider_gh
@@ -29,8 +41,15 @@ MERGES = [["pr", "merge", "7", "--squash"]]  # the merge API's PUT is refused wi
 
 
 def queued() -> FakeGate:
-    """pr_gate.py reading #7 QUEUED, as it exits for it (spec 056)"""
-    return FakeGate(HELD, 10)
+    """pr_gate.py reading #7 QUEUED for the land window, as it exits for it (spec 056)"""
+    return held_for("WINDOW_CLOSED")
+
+
+def held_for(*codes: str) -> FakeGate:
+    """pr_gate.py reading #7 QUEUED, its --json entry's refusals of these codes"""
+    found = json.loads(as_gate_json(HELD, 10))
+    found["prs"][0]["refusals"] = [{"code": code} for code in codes]
+    return FakeGate(json.dumps(found), 10)
 
 
 @dataclass
@@ -103,6 +122,17 @@ def test_s056_8_a_queued_pr_carrying_the_label_is_not_labelled_again(repo: Repo,
     capture = Capture()
     runner, refused = merge(repo, tmp_path, MERGES[0], queued(), capture, labels=("Land-Queued",))
     assert isinstance(refused, str) and "reads #7 QUEUED" in refused
+    assert (runner.calls, capture.calls) == ([], [])
+
+
+@pytest.mark.parametrize("codes", [(), ("SOMETHING_NEW",)])
+def test_3260_a_queued_that_names_no_window_hold_stops_unlabelled(
+    repo: Repo, tmp_path: Path, codes: tuple[str, ...]
+) -> None:
+    """the queued label is the land window's alone (D-219): a hold the merge can't read is no verdict"""
+    capture = Capture()
+    runner, refused = merge(repo, tmp_path, MERGES[0], held_for(*codes), capture)
+    assert isinstance(refused, str) and "names no land window hold, so the merge fails closed" in refused
     assert (runner.calls, capture.calls) == ([], [])
 
 

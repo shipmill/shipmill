@@ -23,10 +23,12 @@ from urllib.parse import quote
 
 from shipmill.app_gh import Merge, merge_pins, pinned
 from shipmill.operations import Code, Next, Refusal, Refused, refuse
+from shipmill.ops.refusal import HOLD_CODES
 
 _GATE = "shipmill.scripts.pr_gate"  # pr_gate.py's logic (spec 148, S-148-9)
 _READY = "READY"
 _QUEUED = "QUEUED"
+_WINDOW_HOLDS = {code.value for code in HOLD_CODES.values()}
 _QUEUED_EXIT = 10  # pr_gate.py's exit for a held pull request the land window waits on (spec 056)
 _HEAD = re.compile(r"[0-9a-fA-F]{40}")
 
@@ -148,7 +150,8 @@ def hold_gate(
     prints no object or no entry for number, a READY that names no full head, and a pin to another
     SHA; for QUEUED (exit 10) it raises Queued (S-056-8), save one whose refusals hold FORK_FIRST, a
     PR held behind a fork's approved one (D-218), refused (D-219) with that code and labelled nothing, so
-    the land window's queue never hands it. Any other verdict is GATE_NOT_READY with
+    the land window's queue never hands it, and one that names no window hold, which is no verdict
+    (GATE_NO_VERDICT, #3260). Any other verdict is GATE_NOT_READY with
     the fix and next of the entry's first refusal, its message the entry's lines (S-154-4)"""
     pins = merge_pins(gh_args)  # before the gate: a pin that can't be read refuses the merge
     cmd = [*gate_command(number, repo, top, bot), "--json"]  # its entry's refusals give fix and next (S-154-4)
@@ -180,6 +183,12 @@ def hold_gate(
             step,
         )
     if proc.returncode == _QUEUED_EXIT and verdict == _QUEUED:  # S-056-8
+        if not _codes(entry) & _WINDOW_HOLDS:  # #3260: the label is the land window's alone (D-219)
+            raise refuse(
+                Code.GATE_NO_VERDICT,
+                f"{refused}: pr_gate.py reads #{number} {verdict} (exit {proc.returncode}) and names no land window "
+                f"hold, so the merge fails closed (spec 055)\n{shown}",
+            )
         raise Queued(f"{refused}: pr_gate.py reads #{number} {verdict} (exit {proc.returncode})\n{shown}")
     if proc.returncode != 0 or verdict != _READY:
         fix, step = _first(entry)  # S-154-4: whose step the gate's first refusal is

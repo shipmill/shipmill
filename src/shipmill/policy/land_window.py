@@ -1,9 +1,8 @@
 """The land window, `[land.window]` in .github/shipmill.toml (spec 056): the hours, in one
 zone, when a pull request of a held class may merge, and the spacing between such merges.
 
-`LandWindow`'s settings and parser, lifted from `land_window.py` (spec 166 section 6, O-5), which
-imports each name back and keeps the window's rule that names `ops.Code`, the held merges' read
-and `shipmill window`'s record"""
+`read` parses the section and `at` gives the window at a moment, which `domain.items.window.queued`
+applies. The code of each hold is `ops.HOLD_CODES`, the last held merge `forge.held_merges`'"""
 
 import datetime as dt
 import re
@@ -13,6 +12,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from shipmill.domain import ShipmillError
 from shipmill.domain.items.label import QUEUED, LabelName, Labels
+from shipmill.domain.items.window import WindowNow
 from shipmill.policy.schedule import weekdays
 from shipmill.policy.table import Table
 
@@ -189,3 +189,13 @@ def read(top: Table) -> LandWindow | None:
     if "window" not in land.raw:
         return None
     return LandWindow.parse(Table(land.table("window").raw, f"{top.where} {SECTION}"))
+
+
+def at(window: LandWindow, last_held_merge: dt.datetime | None, now: dt.datetime) -> WindowNow:
+    """S-159-8: the window as a reader sees it at its own clock, from the config and the
+    `last_held_merge` a stored verdict holds, each time in the window's zone as `shipmill window
+    --json` prints it"""
+    state = window.state(now)
+    zone = window.zone
+    opens = None if state.opens is None else state.opens.astimezone(zone)
+    return WindowNow(window.zone_name, state.open, opens, window.next_merge(last_held_merge, now).astimezone(zone))

@@ -45,13 +45,12 @@ from shipmill.domain.marks import plan_marks, thread_marks
 from shipmill.domain.marks.codec import CommentRef, Marker
 from shipmill.domain.reference import ItemRef
 from shipmill.item_records import note_waits
-from shipmill.land_window import HOLD_CODES
-from shipmill.land_window import at as window_at
-from shipmill.ops.refusal import Next, Refusal
+from shipmill.ops.refusal import HOLD_CODES, Next, Refusal
 from shipmill.ops.stored import refusals as stored_refusals
 from shipmill.policy.direction import DIRECTION, Direction, GoalForm, Horizon, MeasureForm, Text
 from shipmill.policy.direction import read as read_direction
 from shipmill.policy.land_window import LandWindow
+from shipmill.policy.land_window import at as window_at
 
 DEPTH = graph_build.DEPTH  # S-158-14: the drill's depth bound, the item graph's cap (spec 162 section 2)
 

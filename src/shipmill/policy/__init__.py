@@ -2,7 +2,7 @@
 `Settings` by `load`, strictly (R-2, R-4, R-9, O-5), the raw read `raw` (R-14), the refused key
 `RefusedKey` (O-10), and the section types and their parsers, lifted from `policy.py`, `config.py`,
 `agents.py`, `autonomy.py`, `decide.py`, `environments.py`, `sandbox.py`, `land_window.py`,
-`downstream.py`, `requires.py`, `schedule.py` and `roadmap.py`, each of which imports its names
+`downstream.py`, `requires.py`, `schedule.py` and `roadmap.py`, the old ones left importing their names
 back. This package exports every name an old module imported from `policy.py` (S-166-1).
 
 It imports only `domain` and itself, and the old modules `ALLOWED` names (`tests/test_v2_imports.py`),
@@ -10,7 +10,7 @@ so `ops` can import it with no cycle; `tomllib` is imported only here (R-14).
 
 The names load on first use, as `forge`'s do: an `__init__` that imported its modules would make
 two threads importing the package for the first time, one through `__init__` and one through a
-module of it (`land_window` imports `policy.land_window`), wait on each other's import lock and
+module of it (`autonomy` imports `policy.autonomy`), wait on each other's import lock and
 fail with `_DeadlockError`, as the intake run's reads did beside its `state.watch` import"""
 
 import importlib

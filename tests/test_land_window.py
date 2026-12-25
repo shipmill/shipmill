@@ -1,6 +1,7 @@
 """Spec 056: the land window's config, `[land.window]`, and `shipmill window`"""
 
 import datetime as dt
+import importlib.util
 import re
 import tomllib
 from collections.abc import Mapping, Sequence
@@ -8,16 +9,19 @@ from typing import Any
 
 import pytest
 
-from shipmill import land_window
 from shipmill.commands import window as window_command
 from shipmill.config import Table
 from shipmill.doctor import doctor
+from shipmill.domain.items.window import Hold, queued
 from shipmill.errors import ReleaseError
-from shipmill.land_window import LandWindow
+from shipmill.forge import held_merges
+from shipmill.ops.refusal import HOLD_CODES
+from shipmill.policy.land_window import LandWindow, WindowState, at, read
 
 from .conftest import POLICY, Repo
 from .moved_commands import Ran, answer, command, refused_by, text
 from .test_decide_cli import commit
+from .test_v2_imports import ALLOWED
 
 WINDOW = """
 [land.window]
@@ -50,9 +54,9 @@ class FakeGraphql:
         ):
             nodes = list(self.merged.get(label, ()))
             start = int(after) if after else 0
-            page = nodes[start : start + land_window.MERGED_PAGE]
-            more = start + land_window.MERGED_PAGE < len(nodes)
-            info = {"hasNextPage": more, "endCursor": str(start + land_window.MERGED_PAGE) if more else None}
+            page = nodes[start : start + held_merges.MERGED_PAGE]
+            more = start + held_merges.MERGED_PAGE < len(nodes)
+            info = {"hasNextPage": more, "endCursor": str(start + held_merges.MERGED_PAGE) if more else None}
             repository[alias] = {"pageInfo": info, "nodes": page}
         return {"data": {"repository": repository}}
 
@@ -63,7 +67,7 @@ def pr(merged: str, updated: str | None = None, base: str = "main") -> dict[str,
 
 def window(body: str) -> LandWindow:
     """The section's body parsed as the config reads it"""
-    found = land_window.read(Table(tomllib.loads(body), "shipmill.toml"))
+    found = read(Table(tomllib.loads(body), "shipmill.toml"))
     assert found is not None
     return found
 
@@ -174,17 +178,17 @@ def test_s056_2_an_entry_without_days_is_daily() -> None:
 def test_s056_2_without_open_the_window_is_open_outside_closed() -> None:
     w = window('[land.window]\ntimezone = "UTC"\nclosed = ["08:00-08:30"]\nlabels = ["x"]\n')
     at = dt.datetime(2026, 11, 16, 7, 0, tzinfo=dt.UTC)
-    assert w.state(at) == land_window.WindowState(True, None, at.replace(hour=8))
+    assert w.state(at) == WindowState(True, None, at.replace(hour=8))
     inside = at.replace(hour=8, minute=10)
-    assert w.state(inside) == land_window.WindowState(False, at.replace(hour=8, minute=30), None)
+    assert w.state(inside) == WindowState(False, at.replace(hour=8, minute=30), None)
     always = window('[land.window]\ntimezone = "UTC"\nlabels = ["x"]\n')
-    assert always.state(at) == land_window.WindowState(True, None, None)  # nothing ever closes it
+    assert always.state(at) == WindowState(True, None, None)  # nothing ever closes it
 
 
 def test_s056_2_a_window_across_midnight_is_two_entries_read_as_one() -> None:
     w = window('[land.window]\ntimezone = "UTC"\nopen = ["Fri 22:00-24:00", "Sat 00:00-02:00"]\nlabels = ["x"]\n')
     friday = dt.datetime(2026, 11, 20, 23, 0, tzinfo=dt.UTC)
-    assert w.state(friday) == land_window.WindowState(True, None, dt.datetime(2026, 11, 21, 2, 0, tzinfo=dt.UTC))
+    assert w.state(friday) == WindowState(True, None, dt.datetime(2026, 11, 21, 2, 0, tzinfo=dt.UTC))
     saturday = dt.datetime(2026, 11, 21, 3, 0, tzinfo=dt.UTC)
     assert w.state(saturday).opens == dt.datetime(2026, 11, 27, 22, 0, tzinfo=dt.UTC)
 
@@ -203,11 +207,11 @@ def test_s056_2_fall_back_reads_the_repeated_hour_on_the_wall_clock() -> None:
     # Berlin, 2026-10-25: 03:00 CEST falls back to 02:00 CET; 02:00-02:30 shows twice
     w = window('[land.window]\ntimezone = "Europe/Berlin"\nclosed = ["02:00-02:30"]\nlabels = ["x"]\n')
     first = dt.datetime(2026, 10, 25, 0, 15, tzinfo=dt.UTC)  # 02:15 CEST
-    assert w.state(first) == land_window.WindowState(False, dt.datetime(2026, 10, 25, 0, 30, tzinfo=dt.UTC), None)
+    assert w.state(first) == WindowState(False, dt.datetime(2026, 10, 25, 0, 30, tzinfo=dt.UTC), None)
     between = dt.datetime(2026, 10, 25, 0, 45, tzinfo=dt.UTC)  # 02:45 CEST
-    assert w.state(between) == land_window.WindowState(True, None, dt.datetime(2026, 10, 25, 1, 0, tzinfo=dt.UTC))
+    assert w.state(between) == WindowState(True, None, dt.datetime(2026, 10, 25, 1, 0, tzinfo=dt.UTC))
     again = dt.datetime(2026, 10, 25, 1, 15, tzinfo=dt.UTC)  # 02:15 CET
-    assert w.state(again) == land_window.WindowState(False, dt.datetime(2026, 10, 25, 1, 30, tzinfo=dt.UTC), None)
+    assert w.state(again) == WindowState(False, dt.datetime(2026, 10, 25, 1, 30, tzinfo=dt.UTC), None)
 
 
 def test_s056_2_without_the_section_window_prints_configured_false_and_reads_no_github(
@@ -269,33 +273,32 @@ def test_s056_3_next_merge_is_now_once_the_spacing_passed_or_is_0(
 
 def test_s056_3_a_label_reads_its_next_page_only_while_it_may_hold_a_newer_merge() -> None:
     # an old merge updated lately (a comment) fills a page; the newest merge is on the next one
-    stale = [pr("2026-01-01T00:00:00Z", "2026-11-16T08:30:00Z")] * land_window.MERGED_PAGE
+    stale = [pr("2026-01-01T00:00:00Z", "2026-11-16T08:30:00Z")] * held_merges.MERGED_PAGE
     github = FakeGraphql(
         {"a": [*stale, pr("2026-11-16T08:20:00Z"), pr("2026-11-01T00:00:00Z")], "b": [pr("2026-11-16T07:00:00Z")]}
     )
-    assert land_window.last_held_merge(github, ["a", "b"]) == dt.datetime(2026, 11, 16, 8, 20, tzinfo=dt.UTC)
+    assert held_merges.last_held_merge(github, ["a", "b"]) == dt.datetime(2026, 11, 16, 8, 20, tzinfo=dt.UTC)
     assert len(github.queries) == 2
     assert "l0: pullRequests" in github.queries[1] and "l1:" not in github.queries[1]
     # a full page updated before the newest merge found is the end of the read
-    older = [pr("2026-10-01T00:00:00Z")] * (land_window.MERGED_PAGE + 1)
+    older = [pr("2026-10-01T00:00:00Z")] * (held_merges.MERGED_PAGE + 1)
     github = FakeGraphql({"a": [pr("2026-11-16T08:20:00Z")], "b": older})
-    assert land_window.last_held_merge(github, ["a", "b"]) == dt.datetime(2026, 11, 16, 8, 20, tzinfo=dt.UTC)
+    assert held_merges.last_held_merge(github, ["a", "b"]) == dt.datetime(2026, 11, 16, 8, 20, tzinfo=dt.UTC)
     assert len(github.queries) == 1
 
 
 def test_s056_3_reads_are_bounded_and_one_that_cant_tell_is_refused() -> None:
-    stale = [pr("2026-01-01T00:00:00Z", "2026-11-16T08:30:00Z")] * (land_window.MERGED_PAGE * land_window.MERGED_PAGES)
+    stale = [pr("2026-01-01T00:00:00Z", "2026-11-16T08:30:00Z")] * (held_merges.MERGED_PAGE * held_merges.MERGED_PAGES)
     github = FakeGraphql({"a": [*stale, pr("2026-11-16T08:20:00Z")]})
     with pytest.raises(ReleaseError, match="can't tell the last held merge"):
-        land_window.last_held_merge(github, ["a"])
-    assert len(github.queries) == land_window.MERGED_PAGES
+        held_merges.last_held_merge(github, ["a"])
+    assert len(github.queries) == held_merges.MERGED_PAGES
 
 
 def test_s056_3_no_held_merge_reads_null_and_next_merge_now() -> None:
     w = window(WINDOW)
-    assert land_window.last_held_merge(FakeGraphql(), w.labels) is None
-    found = land_window.record(w, MONDAY, None)
-    assert (found["last_held_merge"], found["next_merge"]) == (None, "2026-11-16T11:00:00+02:00")
+    assert held_merges.last_held_merge(FakeGraphql(), w.labels) is None
+    assert at(w, None, MONDAY).next_merge.isoformat() == "2026-11-16T11:00:00+02:00"
 
 
 @pytest.mark.parametrize(
@@ -314,7 +317,7 @@ def test_s056_3_a_malformed_answer_is_refused(answer: dict[str, Any]) -> None:
             return answer
 
     with pytest.raises(ReleaseError, match="gh api graphql printed"):
-        land_window.last_held_merge(Answer(), ["a"])
+        held_merges.last_held_merge(Answer(), ["a"])
 
 
 def test_a_pull_request_is_held_by_a_label_and_let_through_by_a_bypass() -> None:
@@ -322,3 +325,12 @@ def test_a_pull_request_is_held_by_a_label_and_let_through_by_a_bypass() -> None
     assert w.held(["rollout:high", "docs"]) == ("rollout:high",)
     assert w.held(["rollout:high", "revert"]) == ()
     assert w.held(["docs"]) == ()
+
+
+def test_s171_13_the_window_is_read_from_policy_domain_and_forge() -> None:
+    """S-171-13: no module `shipmill.land_window` is left, `ALLOWED` names none, and each hold has its code"""
+    assert importlib.util.find_spec("shipmill.land_window") is None
+    assert not [entry for entry in ALLOWED if entry[1] == "shipmill.land_window"]
+    assert at.__module__ == "shipmill.policy.land_window" and queued.__module__ == "shipmill.domain.items.window"
+    assert held_merges.last_held_merge.__module__ == "shipmill.forge.held_merges"
+    assert set(HOLD_CODES) == set(Hold)

@@ -20,13 +20,13 @@ from shipmill import agent_marker, forge, gate
 from shipmill.app_gh import capture_gh, feed_gh, probe_gh, run_routed, tee_gh
 from shipmill.cli import _GhReaders, main
 from shipmill.domain.marks import codec
-from shipmill.forge import marked
+from shipmill.forge import gate_gh, marked
 from shipmill.forge.budget import Priority, Ran, call_ran
 from shipmill.forge.call_ledger import CallLedger, CallLine, Result
 from shipmill.forge.call_path import BUCKET_ENV
 from shipmill.forge.writer import as_app, as_person
 from shipmill.github_budget import Bucket, ledger_dir
-from shipmill.scripts import pr_gate, precheck
+from shipmill.scripts import precheck
 from shipmill.tick_read import AS_APP, WITHOUT_APP, TickReads
 
 from . import watch_out as watch
@@ -117,7 +117,7 @@ def test_s166_28_the_skill_scripts_calls_name_the_script_as_caller(tmp_path: Pat
     with the package importable and a fake gh, each write one ledger line naming the script"""
     gh = fake_gh(tmp_path / "bin")
     env = calls_env(tmp_path, gh)
-    assert pr_gate.gh_run(["gh", "pr", "view", "5"], env).returncode == 0
+    assert gate_gh.gh_run(["gh", "pr", "view", "5"], env).returncode == 0
     assert watch.run(["gh", "issue", "list"], None, env) == "[]\n"
     assert precheck.gh_transport(None, env)("repos/o/r/issues", '"etag"') == (0, None, "[]\n")
     found = [(line.caller, line.command) for line in ledger_lines(env)]
@@ -127,7 +127,7 @@ def test_s166_28_the_skill_scripts_calls_name_the_script_as_caller(tmp_path: Pat
         ("precheck.py", "gh api repos/o/r/issues"),
     ]
     named = calls_env(tmp_path / "named", fake_gh(tmp_path / "named" / "bin"), SHIPMILL_GH_CALLER="skill:triage")
-    pr_gate.gh_run(["gh", "pr", "view", "5"], named)
+    gate_gh.gh_run(["gh", "pr", "view", "5"], named)
     assert [line.caller for line in ledger_lines(named)] == ["skill:triage"]  # the env names it first
 
 
@@ -168,7 +168,7 @@ SITES = {
     ("store/watch_host.py", "answer_version"): "`<program> --version`, gh's too, which asks GitHub nothing",
     ("spec_open.py", "check_specs"): "specs.py",
     ("spec_open.py", "GitCheckout.contradictions"): "specs.py",
-    ("scripts/pr_gate.py", "tool_run"): "uvx shipmill",
+    ("forge/gate_gh.py", "tool_run"): "uvx shipmill",
     ("scripts/pr_gate.py", "same_approval"): "specs.py",
     ("scripts/pr_gate.py", "approved_edits"): "specs.py",
     ("scripts/pr_gate.py", "own_merge"): "git",

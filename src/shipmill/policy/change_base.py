@@ -2,17 +2,15 @@
 decisions log and the workflows, all read at the base and never from the change, so a pull request that
 edits [decisions] is judged by the levels it would replace"""
 
-import fnmatch
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
-from pathlib import PurePosixPath
 
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.protected import Protected, matches, names_over
 from shipmill.domain.release.area_record import Area
 from shipmill.policy.decide import EARNED_KEY, Level, Part, Zone
 from shipmill.policy.settings import Settings
-from shipmill.review import REVIEW, Protected
 from shipmill.workflows import WORKFLOWS_DIR
 
 
@@ -89,24 +87,6 @@ class ChangeBase:
     def covering(self, path: str) -> list[Protected]:
         """The Protected areas of the root's REVIEW.md and its folders' on the way to path that
         cover it, as the merge gate reads them"""
-        wanted = {(folder / REVIEW).as_posix() for folder in PurePosixPath(path).parents}
         return [
-            area
-            for name in sorted((n for n in self.protected if n in wanted), key=lambda n: (n.count("/"), n))
-            for area in self.protected[name]
-            if covers(area, path)
+            area for name in names_over(self.protected, [path]) for area in self.protected[name] if area.covers(path)
         ]
-
-
-def matches(glob: str, path: str) -> bool:
-    """The merge gate's rule: fnmatch, where `*` also matches `/`, or the path sits under the glob's
-    directory"""
-    stem = glob.rstrip("*").rstrip("/")
-    return path == glob or fnmatch.fnmatchcase(path, glob) or (bool(stem) and path.startswith(stem + "/"))
-
-
-def covers(area: Protected, path: str) -> bool:
-    """The glob from the repo's root, or, in a subdirectory's REVIEW.md, from its folder too"""
-    folder = area.file.parent.as_posix()
-    inner = path[len(folder) + 1 :] if folder != "." and path.startswith(folder + "/") else None
-    return matches(str(area.glob), path) or (inner is not None and matches(str(area.glob), inner))

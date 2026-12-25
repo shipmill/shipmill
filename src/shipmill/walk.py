@@ -64,9 +64,9 @@ from shipmill.gate_files import malformed as malformed
 from shipmill.gate_files import moment as moment
 from shipmill.item_list import Listed as ListedItem
 from shipmill.item_list import Listing
-from shipmill.land_window import LandWindow
 from shipmill.model import ItemRef
 from shipmill.permission_notice import Notice
+from shipmill.policy.land_window import LandWindow
 from shipmill.start import (
     Candidate,
     Clause,

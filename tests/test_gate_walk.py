@@ -37,9 +37,9 @@ from shipmill.gate import (
     tick_record,
 )
 from shipmill.gitrepo import Git
-from shipmill.land_window import LandWindow
-from shipmill.land_window import read as read_window
 from shipmill.model import ItemRef
+from shipmill.policy.land_window import LandWindow
+from shipmill.policy.land_window import read as read_window
 from shipmill.walk import (
     CURSOR,
     CURSOR_OVERLAP,
