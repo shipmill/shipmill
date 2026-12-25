@@ -14,8 +14,6 @@ import pytest
 
 from shipmill import command_marks, item_rules, marker_text, model, walk
 from shipmill.agent_marker import marked
-from shipmill.app_gh import ComposedPairs
-from shipmill.cli import WAIT_PAIRS
 from shipmill.command_marks import RevertMark, Said, WaitMark
 from shipmill.domain.items import readings
 from shipmill.forge import item_facts
@@ -227,15 +225,15 @@ def test_said_without_its_ids_reads_pairs_alone() -> None:
 # -- the guard (S-160-3, D2) ------------------------------------------------------------------------
 
 PAIRS = {
-    "status": (command_marks.STATUS_PAIR, ComposedPairs.of("status")),
-    "waits-on": (command_marks.wait_pair(WaitMark(ItemRef(REPO, 12)), REPO), WAIT_PAIRS),
-    "reverted": (command_marks.reverted_pair(RevertMark(12, 20)), ComposedPairs.of("reverted")),
+    "status": command_marks.STATUS_PAIR,
+    "waits-on": command_marks.wait_pair(WaitMark(ItemRef(REPO, 12)), REPO),
+    "reverted": command_marks.reverted_pair(RevertMark(12, 20)),
 }
 
 
 @pytest.mark.parametrize("kind", PAIRS)
 def test_s160_3_a_hand_pair_is_refused_anywhere_in_a_text(kind: str) -> None:
-    pair, _ = PAIRS[kind]
+    pair = PAIRS[kind]
     for text in (f"{pair}\nBy hand.", f"Some words.\n\n{pair}\nquoted lower"):
         for args in (
             ["issue", "comment", "41", "-R", REPO, "--body", marked(text)],
@@ -248,39 +246,31 @@ def test_s160_3_a_hand_pair_is_refused_anywhere_in_a_text(kind: str) -> None:
 
 
 @pytest.mark.parametrize("kind", PAIRS)
-def test_s160_3_each_kind_passes_on_its_own_route_on_create_and_on_a_later_edit(kind: str) -> None:
-    pair, route = PAIRS[kind]
+def test_s160_3_an_edit_may_keep_a_kinds_pair_and_never_write_it(kind: str) -> None:
+    pair = PAIRS[kind]
     body = marked(f"{pair}\nWhat the command wrote.")
-    args = ["issue", "comment", "41", "-R", REPO, "--body", body]
-    checked(args, route)
     path = f"repos/{REPO}/issues/comments/9"
     patch = ["api", "-X", "PATCH", path, "-f", f"body={body}"]
-    checked(patch, route, was=marked("Before."))
     if kind != "waits-on":  # which `shipmill wait` alone writes into a comment, kept or not
-        checked(patch, was=body)  # an edit that keeps the pair passes off the route too
+        checked(patch, was=body)
     with pytest.raises(Refused) as raised:
         checked(patch, was=marked("Before."))
     assert code_of(raised) is (Code.WAIT_BY_OPERATION if kind == "waits-on" else Code.WRITER_BY_OPERATION)
 
 
-def test_s160_3_the_status_patch_passes_every_guard() -> None:
-    """A `--status` write's PATCH of the status comment: its text replaced, its pair kept"""
+def test_s160_3_an_edit_of_the_status_comment_that_keeps_its_pair_passes() -> None:
     old, new = threads.status("Old", "2026-12-01 10:00"), threads.status("New")
     patch = ["api", "-X", "PATCH", f"repos/{REPO}/issues/comments/9", "-f", f"body={new}"]
-    checked(patch, ComposedPairs.of("status"), was=old)
     checked(patch, was=old)
 
 
-def test_s147_10_a_waits_on_line_anywhere_is_refused_but_on_waits_own_route() -> None:
+def test_s147_10_a_waits_on_line_anywhere_is_refused() -> None:
     pair = command_marks.wait_pair(WaitMark(ItemRef(REPO, 12), turn=True), REPO)
     for text in (f"{pair}\nby hand", f"Words first.\n{pair}", "<!-- shipmill:waits-on acme/web#12 -->"):
         args = ["issue", "comment", "41", "-R", REPO, "--body", marked(text)]
         with pytest.raises(Refused) as raised:
             checked(args)
         assert code_of(raised) is Code.WAIT_BY_OPERATION
-        if "item=" in text:
-            checked(args, WAIT_PAIRS)
-    checked(["issue", "comment", "41", "-R", REPO, "--body", threads.status("x")], ComposedPairs.of("status"))
 
 
 def test_s160_3_an_edit_that_moves_a_quoted_pair_into_the_opening_run_is_refused() -> None:

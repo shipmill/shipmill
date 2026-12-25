@@ -9,9 +9,9 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.app_gh import body_reader
 from shipmill.errors import ReleaseError
 from shipmill.forge import gh_landing
+from shipmill.forge.gh_run import body_reader
 
 from .conftest import POLICY, Repo
 from .test_app import REPO

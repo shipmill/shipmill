@@ -14,7 +14,6 @@ from shipmill import question_family
 from shipmill.agent_marker import carries, marked
 from shipmill.agents import AgentsConfig, Credit, gh_identity_of
 from shipmill.app import Answer
-from shipmill.cli import main
 from shipmill.config import CONFIG_PATH, Table
 from shipmill.domain.gate.pull_change import FileChange
 from shipmill.domain.items.credit import (
@@ -56,6 +55,7 @@ from shipmill.model import Labels
 
 from . import questions
 from .conftest import POLICY, Repo, guarded_home
+from .gh_main import main
 from .test_app import APP_ID, REPO, FakeSigner
 from .test_app_gh_merge import CODE, DIRECTION, FULL, FakeGate, FakeReads, Reader, connected, pinned_to
 from .test_app_token import FAKE_GH, MintApi, executable

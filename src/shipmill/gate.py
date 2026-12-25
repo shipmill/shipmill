@@ -478,7 +478,7 @@ class UserCarried:
 # environment to tell a gate session from a person's (D-82)
 GATE_SESSION = "SHIPMILL_GATE"
 # Beside it, the session's own id, the one --session-id names: shipmill gh writes it on the pull
-# requests the session opens (S-119-3, app_gh's SESSION_ENV, which can't import this module)
+# requests the session opens (S-119-3, ops.pull_rules' SESSION_ENV, which can't import this module)
 SESSION_ENV = "SHIPMILL_SESSION"
 # Beside it, the login the headless paragraph names: the Stop hook refuses a final message that
 # asks this login for something the session put nowhere on GitHub (spec 062), and `shipmill

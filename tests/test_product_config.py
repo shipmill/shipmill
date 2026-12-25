@@ -12,11 +12,11 @@ import pytest
 
 from shipmill.agents import AgentsConfig, ProductConfig
 from shipmill.app import is_plain_repo
-from shipmill.cli import main
 from shipmill.errors import ReleaseError
 from shipmill.policy import Policy
 
 from .conftest import POLICY, Repo
+from .gh_main import main
 from .test_app import APP_ID, REPO, FakeSigner, key_file
 from .test_app_gh import WITH_APP, Host, Runner, checkout, gh
 from .test_app_token import FAKE_GH, GET, MintApi, executable

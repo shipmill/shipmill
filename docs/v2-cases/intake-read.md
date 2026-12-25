@@ -12,8 +12,8 @@ with it, and its wrappers' exit 2 is the command's
 
 | Case | Held by |
 |---|---|
-| A rule or a read that refuses raises, and the line it says is `error: <message>` | `tests/test_s169_intake_rules.py::test_s169_a_rule_that_refuses_raises_and_the_command_prints_its_line` |
-| A `gh` run that failed says what `gh` said, with no line of ours | `tests/test_s169_intake_rules.py::test_s169_a_gh_run_that_failed_prints_what_gh_said_alone`, `tests/test_s169_intake_rules.py::test_s169_gh_failing_under_a_plans_filing_read_prints_what_gh_said_alone` |
+| A rule or a read that refuses raises, and prints nothing | `tests/test_s169_intake_rules.py::test_s169_a_rule_that_refuses_raises_and_prints_nothing` |
+| A `gh` run that failed says what `gh` said, with no line of ours | `tests/test_s169_intake_rules.py::test_s169_a_gh_graphql_answer_that_failed_is_ghs_own_words`, `tests/test_s169_intake_rules.py::test_s169_gh_failing_under_a_plans_filing_read_says_gh_words_alone` |
 | `intake_marks` reads the `project-stopped` and `intake-held` pairs as `release_marks`, which stays until 4.4, does | `tests/test_s169_intake_rules.py::test_s169_intakes_two_kinds_read_as_release_marks_reads_them` |
 
 Before the merge the old and the new code read this repository at the same moment, live, with 15 sets of

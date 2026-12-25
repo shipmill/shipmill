@@ -2,7 +2,7 @@
 a body as an agent's, checks its size and leaks, and runs gh by `forge.call`, which knows how each
 kind of write is retried. It holds no rule about what a text says.
 
-`shipmill gh` takes its identity here too, so the choice has one copy"""
+`shipmill gh` writes through it too: `identity` chooses for it, and `Words` sends a session's own words"""
 
 import datetime as dt
 import functools
@@ -15,11 +15,12 @@ import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import Any, NoReturn, TextIO
 
 from shipmill import cli_command
 from shipmill.agents import GhIdentity, gh_identity_of, identity_choices
 from shipmill.app import (
+    APP_KEY,
     CACHE,
     Api,
     NotInstalled,
@@ -28,6 +29,7 @@ from shipmill.app import (
     UrllibApi,
     app_login,
     app_token,
+    bot_id,
     product_cache,
     product_token,
     require_key,
@@ -39,13 +41,16 @@ from shipmill.app_login import Writer as Person
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.bucket import Bucket
 from shipmill.domain.grammar import GITHUB_ORIGIN
+from shipmill.domain.items.credit import Account
 from shipmill.domain.items.hub import Unsettled
 from shipmill.domain.leaks import Finding, Text, Visibility
 from shipmill.domain.marks.agent_marker import BODY_LIMIT, marked
 from shipmill.domain.reference import ItemRef
-from shipmill.forge.call_ledger import host_ledger
 from shipmill.forge.call_path import BUCKET_ENV, call
 from shipmill.forge.gh_kind import is_read, unsure
+from shipmill.forge.gh_run import Runs, admitted, budget_folder, inherited, stdin_bytes
+from shipmill.forge.gh_sent import sent_texts, write_repo
+from shipmill.forge.gh_text import BodyRead
 from shipmill.forge.push import Push, outgoing
 from shipmill.forge.repo_gh import INSTALL
 from shipmill.forge.vet import Vet
@@ -76,6 +81,11 @@ def as_app(environ: Mapping[str, str], token: str, bucket: str | None = None) ->
 def as_person(environ: Mapping[str, str], token: str) -> dict[str, str]:
     """gh's env as a person, with their own token, which spends no bucket of shipmill's"""
     return {**{name: value for name, value in environ.items() if name != BUCKET_ENV}, "GH_TOKEN": token}
+
+
+def with_key(environ: Mapping[str, str], key: Path | None) -> Mapping[str, str]:
+    """environ, whose App key is the one given, where one is"""
+    return environ if key is None else {**environ, APP_KEY: str(key)}
 
 
 # -- whom a write goes out as --------------------------------------------------------------------
@@ -111,14 +121,20 @@ class Folder:
             return cls(root, Path(git.run("rev-parse", "--show-toplevel").strip()), True)
         return cls(root, next((folder for folder in (root, *root.parents) if (folder / ".git").exists()), None), False)
 
+    def origin(self) -> str | None:
+        """The checkout's GitHub repo, as its origin names it; None where that can't be told"""
+        if self.top is None or not self.readable or not Git(self.top).ok("remote", "get-url", REMOTE):
+            return None
+        found = GITHUB_ORIGIN.search(Git(self.top).run("remote", "get-url", REMOTE).strip())
+        return None if found is None else found[1]
+
+    def agents(self) -> GhIdentity:
+        """Whom its config lets agents write as"""
+        return GhIdentity(config=False) if self.top is None else gh_identity_of(self.top)
+
     def named(self) -> str:
         """The folder as a refusal names it: the checkout's GitHub repo, else its path"""
-        if self.top is None:
-            return f"the folder {self.root} (no git checkout)"
-        git = Git(self.top)
-        asked = self.readable and git.ok("remote", "get-url", "origin")
-        found = GITHUB_ORIGIN.search(git.run("remote", "get-url", "origin").strip()) if asked else None
-        return str(self.top) if found is None else found[1]
+        return f"the folder {self.root} (no git checkout)" if self.top is None else self.origin() or str(self.top)
 
 
 @dataclass(frozen=True, slots=True)
@@ -177,6 +193,10 @@ class App:
         """The App's key: the one given, else the session's; refused when the file isn't there"""
         return require_key(self._given or session_key(self.app_id, self._environ, self._home))
 
+    def ready(self) -> None:
+        """Refused where the App's key isn't on this host"""
+        require_key(self.key)
+
     def _login(self) -> str:
         """The App's bot login, `<slug>[bot]`, read once"""
         return app_login(self._reach.signer, self._reach.api)(self.app_id, self.key)
@@ -219,6 +239,20 @@ class App:
         except AsApp as exc:
             return Speaker(dict(env), None, f"author: the App; {exc}")
         return Speaker(as_person(env, person.token.access_token), person, f"author: `@{login}`, who {decided.why}")
+
+    def co_author(self, person: Person, token: str, env: Mapping[str, str]) -> Account | Speaker:
+        """S-051-11: the App's bot account, which the Co-authored-by of a merge person makes names by its login
+        alone, its id read with the App's own token (#1034). Where it can't be read, the App as whom the merge
+        goes out as, saying why, since a merge written as a person names the App (S-051-9)"""
+        login = self.login()
+        try:
+            return Account(bot_id(login.removesuffix("[bot]"), self.app_id, self._reach.api, token), login, None)
+        except ShipmillError as exc:
+            why = (
+                f"a merge as `@{person.login}` names the App's bot {login} in Co-authored-by, whose user id can't be "
+                f"read: {exc}"
+            )
+            return Speaker(dict(env), None, f"author: the App; {why}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -302,6 +336,121 @@ def identity(
             f"had; `git -C {folder.top} status` names why"
         )
     return App(agents.app_id, folder.top, reach, environ, home, key)
+
+
+# -- a session's own words -------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Session:
+    """What a session's `shipmill gh` was started with: its environment, the user's home, the home whose
+    private file the leak check reads (S-081-16), its stdin, and the way gh runs"""
+
+    environ: Mapping[str, str]
+    home: Path
+    private_home: Path
+    stdin: TextIO
+    runs: Runs
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Words:
+    """gh run on a session's own words (spec 012), as the identity `env` names, its output passed on as it
+    came. Every write is sent by `send`. `top` is the checkout whose secrets the leak check reads, None
+    outside one git reads; `default` the repo gh works on when the words name none"""
+
+    session: Session
+    top: Path | None
+    default: str | None
+    binary: Path
+    env: Mapping[str, str]
+    bucket: Bucket
+    body: BodyRead
+
+    def asked(self, *args: str, env: Mapping[str, str] | None = None) -> tuple[int, str]:
+        """gh's exit code and stdout for a call of shipmill's own"""
+        return self.session.runs.capture([str(self.binary), *args], self.env if env is None else env)
+
+    def read(self, *args: str) -> str:
+        """What gh printed for a read a write waits on; refused, so the write isn't made, when it fails"""
+        code, out = self.asked(*args)
+        if code != 0:
+            path = next(word for word in args[1:] if not word.startswith("-"))
+            raise ShipmillError(f"gh api {path} exited {code}, so the write didn't run")
+        return out
+
+    def send(self, words: Sequence[str], speaker: Speaker | None = None, *, teed: bool = False) -> tuple[int, str]:
+        """gh's exit code once it ran the words, a write's texts checked for leaks first; and what it printed,
+        when teed. speaker is who decided the write: a person's own token spends no bucket of shipmill's"""
+        fed = self._vetted(words)
+        person = None if speaker is None else speaker.person
+        env = self.env if speaker is None else speaker.env
+        runs, argv = self.session.runs, [str(self.binary), *words]
+        if person is None:
+            refused = admitted(argv, env, budget_folder(self.session.environ, self.session.home), self.bucket)
+            if refused is not None:
+                return refused, ""
+        if teed:
+            return runs.tee(argv, env, fed)
+        return (runs.run(argv, env) if fed is None else runs.feed(argv, env, fed)), ""
+
+    def _vetted(self, words: Sequence[str]) -> bytes | None:
+        """Spec 081: the bytes the words send through stdin (`--body-file -`, `-F key=@-`, `--input -`, a gist's
+        `-`), read once and checked as their UTF-8 decode, for gh to get unchanged; None when they read none.
+        A write is refused when a text it sends holds a private term and its repo is public, or a secret's
+        value or a known token format in any repo; and so is one whose private file doesn't load. Nothing
+        turns it off (S-081-16)"""
+        if is_read(words):
+            return None
+        private = Private.load(self.session.private_home)
+        taken: list[bytes] = []  # stdin, read once however many flags name it
+
+        def read(flag: str, path: str) -> str:
+            if path != "-":
+                return self.body(flag, path)
+            if not taken:
+                taken.append(stdin_bytes(self.session.stdin))
+            return taken[0].decode("utf-8", errors="replace")
+
+        texts = sent_texts(words, read)
+        vet = Vet(
+            private,
+            self.top,
+            functools.cache(self._visibility),
+            self.env,
+            referenced=functools.cache(self._referenced),
+            agents=self.top is not None and _has_agents(self.top),
+        )
+        vet.check("shipmill gh", texts, write_repo(words, self.default))
+        return taken[0] if taken else None
+
+    def _visibility(self, repo: str) -> Visibility | None:
+        """S-081-3: the repo's visibility; None when the read fails, which the check reads as public"""
+        return visibility_of(*self.asked(*_visibility_of(repo)))
+
+    def _referenced(self, repo: str) -> Visibility | None:
+        """S-081-18: the visibility of a repo a text names. A 404 is an expected answer, since a path such as
+        tests/test_x.py reads as owner/name, so its line is kept out of the output (#2067); any other
+        failure's is printed as gh prints it, to file descriptor 2"""
+        code, out, err = self.session.runs.probe([str(self.binary), *_visibility_of(repo)], self.env)
+        if err and not (code != 0 and _NOT_FOUND in err):
+            inherited(sys.stderr, 2, err)
+        return visibility_of(code, out)
+
+
+_NOT_FOUND = "(HTTP 404)"
+"""How gh's error ends for a repo that doesn't exist or the token can't see"""
+
+
+def _visibility_of(repo: str) -> list[str]:
+    return ["api", f"repos/{repo}", "--jq", ".visibility"]
+
+
+def _has_agents(top: Path) -> bool:
+    """S-081-19, D-102: whether the checkout's config has an [agents] section, where a public write needs the
+    private file"""
+    config = top / CONFIG_PATH
+    return config.is_file() and "agents" in raw(config.read_text(encoding="utf-8"), str(config))
 
 
 # -- the writer ----------------------------------------------------------------------------------
@@ -489,19 +638,18 @@ class Writer:
         return f"shipmill {self.command}"
 
     def _vet(self) -> Vet:
-        config = self._top / CONFIG_PATH
         return Vet(
             Private.load(self._home),
             self._top,
             self._visible,
             self._env(False),
             referenced=self._visible,
-            agents=config.is_file() and "agents" in raw(config.read_text(encoding="utf-8"), str(config)),
+            agents=_has_agents(self._top),
         )
 
     def _visibility(self, repo: str) -> Visibility | None:
-        done = self._gh(["api", f"repos/{repo}", "--jq", ".visibility"], self._env(False))
-        if done.returncode != 0 and "(HTTP 404)" not in done.stderr:  # a path in a text can look like a repo
+        done = self._gh(_visibility_of(repo), self._env(False))
+        if done.returncode != 0 and _NOT_FOUND not in done.stderr:  # a path in a text can look like a repo
             sys.stderr.write(done.stderr)
         return visibility_of(done.returncode, done.stdout)
 
@@ -522,7 +670,7 @@ class Writer:
             env,
             stdin,
             caller=self._name,
-            folder=lambda given: host_ledger(given, self._home).folder.parent,
+            folder=lambda given: budget_folder(given, self._home),
         )
 
 

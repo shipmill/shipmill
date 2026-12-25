@@ -334,6 +334,8 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
             "shipmill.commands.leaks_check",
             "shipmill.commands.leaks_push",
             "shipmill.commands.script_landed",
+            "shipmill.commands.gh",
+            "shipmill.forge.gh_product",
         )
     ),
     (
@@ -482,7 +484,47 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
             "shipmill.forge.writer",
             "shipmill.forge.gh_merge",
             "shipmill.forge.gh_landing",
+            "shipmill.forge.gh_product",
+            "shipmill.commands.gh",
         )
+    ),
+    (
+        "shipmill.commands.gh",
+        "shipmill.UVX",
+        (),
+        "the pinned CLI a refused merge's fix names (S-154-2), the package root's. Removed by 4.5, with its form",
+    ),
+    (
+        "shipmill.commands.gh",
+        "shipmill.refused",
+        (),
+        "the config's refused keys, said once per command with those the old reader says. Removed by 4.6, with it",
+    ),
+    (
+        "shipmill.commands.gh",
+        "shipmill.github",
+        ("GhCli", "find_gh"),
+        "gh found on PATH, and the reads of the pull request a merge names and of who decided it. Removed by 4.4,"
+        " with the last caller of `GhCli`",
+    ),
+    (
+        "shipmill.forge.gh_product",
+        "shipmill.app",
+        (
+            "HELPERS",
+            "NotInstalled",
+            "cached_read_token",
+            "contents",
+            "mint_read",
+            "read_cache",
+            "require_key",
+            "resolve_gh",
+            "save_product_token",
+            "session_key",
+            "with_home",
+        ),
+        "the tokens over a product's repos (specs 038 and 065), and the gh behind the session's helper. Removed by"
+        " 4.5, with setup's App commands",
     ),
     *(
         ("shipmill.forge.writer", f"shipmill.{old}", names, f"{why}. Removed by {phase}")
@@ -496,6 +538,7 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
             (
                 "app",
                 (
+                    "APP_KEY",
                     "CACHE",
                     "Api",
                     "NotInstalled",
@@ -504,6 +547,7 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
                     "UrllibApi",
                     "app_login",
                     "app_token",
+                    "bot_id",
                     "product_cache",
                     "product_token",
                     "require_key",

@@ -110,7 +110,6 @@ import datetime as dt
 import functools
 import importlib
 import importlib.metadata
-import io
 import json
 import os
 import re
@@ -118,16 +117,14 @@ import shutil
 import sqlite3
 import sys
 import time
-import traceback
 import webbrowser
-from collections.abc import Callable, Collection, Mapping, Sequence
-from dataclasses import dataclass, replace
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
-from typing import Any, Protocol, TextIO
+from typing import TextIO
 
 from shipmill import (
-    UVX,
     agent_as_person,
     cli_command,
     deprecations,
@@ -149,8 +146,6 @@ from shipmill import (
 from shipmill import verify as verifying
 from shipmill.agents import (
     AgentsConfig,
-    Author,
-    GhIdentity,
     ProductConfig,
     WriteAs,
     app_id_of,
@@ -166,7 +161,6 @@ from shipmill.app import (
     BotIds,
     Identity,
     Narrowing,
-    NotInstalled,
     Openssl,
     Signer,
     UrllibApi,
@@ -174,24 +168,14 @@ from shipmill.app import (
     app_login,
     app_token,
     availability,
-    bot_id,
     cache_outside,
-    cached_read_token,
     check_key,
-    contents,
     credential,
     default_key,
-    is_plain_repo,
-    mint_read,
     prepare_session,
     product_cache,
     product_token,
-    read_cache,
-    require_key,
-    resolve_gh,
-    save_product_token,
     session_key,
-    with_home,
 )
 from shipmill.app_create import (
     FLOW_SECONDS,
@@ -208,37 +192,9 @@ from shipmill.app_create import (
     pick_owner,
     plan,
 )
-from shipmill.app_gh import (
-    NO_PAIRS,
-    ComposedPairs,
-    GhCapture,
-    GhFeed,
-    GhProbe,
-    GhRunner,
-    GhTee,
-    body_reader,
-    bundled_repo_flag,
-    capture_gh,
-    creates_issue,
-    feed_gh,
-    has_agents,
-    is_read,
-    probe_gh,
-    probe_through,
-    product_refusal,
-    read_refusal,
-    route_write,
-    run_gh,
-    run_routed,
-    sent_texts,
-    status_write,
-    stdin_bytes,
-    tee_gh,
-    write_repo,
-)
 from shipmill.app_install import WAIT_SECONDS, guide
 from shipmill.app_install import check as app_install_check
-from shipmill.app_login import AsApp, UrllibWeb, UserLogin, Web, remove_login, store_login
+from shipmill.app_login import UrllibWeb, UserLogin, Web, remove_login, store_login
 from shipmill.autonomy import Autonomy, AutonomyPolicy, Stage, StageKind
 from shipmill.claude_auth import ClaudeAuth, preflight_auth
 from shipmill.claude_pause import pauses_dir, usage_probe
@@ -257,8 +213,7 @@ from shipmill.claude_token import (
     read_token,
 )
 from shipmill.commands import entry
-from shipmill.commands import script_pr__gate as pr_gate
-from shipmill.commands.frame import Desk
+from shipmill.commands.frame import status_comment
 from shipmill.config import CONFIG_PATH, Table, config_path
 from shipmill.config import read as read_config
 from shipmill.doctor import (
@@ -278,19 +233,6 @@ from shipmill.doctor import (
 )
 from shipmill.domain.gate.claim_hub import ClaimsHub
 from shipmill.domain.grammar import RepoName
-from shipmill.domain.items.credit import (
-    Account,
-    CreditReads,
-    Named,
-    deciders,
-    issue_deciders,
-    with_parents,
-)
-from shipmill.domain.items.origin import (
-    GATE_ENV,
-    Origin,
-)
-from shipmill.domain.items.text_write import Act
 from shipmill.downstream import (
     AppDispatcher,
     AppRuns,
@@ -306,46 +248,17 @@ from shipmill.downstream import (
     start,
 )
 from shipmill.errors import ReleaseError
-from shipmill.forge import gh_call as forge_gh_call
-from shipmill.forge import gh_landing
 from shipmill.forge.claim_refs import ClaimRefs
-from shipmill.forge.credit_reads import CreditReader, GitHubCredit
-from shipmill.forge.gh_merge import (
-    full_sha,
-    head_pins,
-    label_args,
-    merge_flags,
-    merge_of,
-    merge_pins,
-    merge_words,
-    named_method,
-    named_repo,
-    on_github,
-    pull_url,
-    repo_value,
-    unlabel_args,
-)
-from shipmill.forge.gh_text import DECIDED_IN, GROUP_FLAGS, BodyRead, TextCall, TextHub, decided_in, text_call
-from shipmill.forge.item_hub import VIEWER, ItemHub
+from shipmill.forge.gh_product import coordinator
 from shipmill.forge.repo_gh import RepoGh
-from shipmill.forge.vet import Vet
-from shipmill.forge.visibility import visibility_of
 from shipmill.forge.writer import (
-    AS_HOST,
-    App,
     AppReach,
-    Decided,
     Folder,
-    OneCall,
-    Speaker,
     as_app,
     as_host,
     owners_choice,
-    refuse_as_host,
 )
-from shipmill.forge.writer import Host as HostLogin
 from shipmill.forge.writer import Writer as ForgeWriter
-from shipmill.forge.writer import identity as chosen_identity
 from shipmill.gate import (
     NEEDS_SANDBOX,
     ClaudeCli,
@@ -381,19 +294,14 @@ from shipmill.github import (
     GhCli,
     GitHub,
     WriteThrough,
-    find_gh,
-    write_answer,
 )
 from shipmill.github_auth import github_auth
 from shipmill.github_budget import (
     HOST,
     Bucket,
-    Clock,
     Ledger,
     Priority,
-    admit,
     ledger_dir,
-    priority_of,
     write_shim,
 )
 from shipmill.github_budget import SHIMS as BUDGET_SHIMS
@@ -438,8 +346,6 @@ from shipmill.launchd import (
 )
 from shipmill.leaks import (
     LeakRefused,
-    Private,
-    Visibility,
     account_home,
 )
 from shipmill.lineedit import LineText
@@ -453,8 +359,6 @@ from shipmill.operate import (
     operate,
     summary,
 )
-from shipmill.ops import Effect, progress, reported, text_write
-from shipmill.ops import merge as merge_op
 from shipmill.permission_notice import Seams, api_reads
 from shipmill.planner import Actor, Event, Hotfix, Planner, Proposal
 from shipmill.plugin import (
@@ -468,9 +372,6 @@ from shipmill.plugin import (
     switch,
 )
 from shipmill.policy import Lane, Policy
-from shipmill.policy import judged as judged_settings
-from shipmill.policy.change_base import ChangeBase
-from shipmill.policy.settings import retired
 from shipmill.product import DIRECTION, GitRef, GoalEnd, Horizon, Inherited, ItemId, Measure, Section, Serves
 from shipmill.product import check as check_product
 from shipmill.product import read as read_product
@@ -481,10 +382,8 @@ from shipmill.ruleset import ruleset as branch_ruleset
 from shipmill.sandbox import EXPERIMENTAL as SANDBOX_EXPERIMENTAL
 from shipmill.sandbox_grant import Deferred
 from shipmill.stamp import notes, sync
-from shipmill.store import change_base, checkout
 from shipmill.store.gate_job import gate_cli_of
 from shipmill.store.origin_head import state_folder
-from shipmill.store.pull_branch import DEFAULT_REF
 from shipmill.tick_read import Reader as ReadIdentity
 from shipmill.tick_read import ReadsAs, TickReads
 from shipmill.tick_read import settle as tick_settle
@@ -941,21 +840,6 @@ def _parser() -> argparse.ArgumentParser:
         p = sub.add_parser(group, add_help=False, help=script_commands.HELP[group])
         p.add_argument("words", nargs=argparse.REMAINDER)
 
-    sub.add_parser(
-        "gh",
-        add_help=False,  # `shipmill gh --help` is gh's help: every argument after gh goes to gh
-        help=(
-            "run gh with the arguments that follow, as [agents] app_id's GitHub App when set (spec 012); "
-            "without it, a read runs as the host's gh login and a write exits 2 unless [agents] identity = "
-            '"host" or the call passes --as-host (spec 037); use it for every gh call that writes from an agent '
-            "session. Only a leading --app-key PATH (default: ~/.config/shipmill/app-<app_id>.pem), --product "
-            "OWNER/NAME, and --as-host are shipmill's; --product runs gh with the coordinator's token for OWNER's "
-            "listed repos and refuses the commands that write code or pull requests (spec 038, D-47); in a "
-            "component ([product] home) it runs gh with a read-only token over the home and the repos the home "
-            "lists, cached in app-token-read-<owner>.json, and refuses every command that writes (spec 065, D-84)"
-        ),
-    )
-
     p = sub.add_parser(
         "plugin-clean",
         help=(
@@ -1197,22 +1081,15 @@ def main(
     state: StateRunner | None = None,
     environ: Mapping[str, str] | None = None,
     home: Path | None = None,
-    gh_runner: GhRunner | None = None,
     library: Library | None = None,
     downstream_reader: Reader | None = None,
-    merge_reader: MergeReader | None = None,
-    credit_reader: CreditReader | None = None,
     login: LoginReader | None = None,
     claude: Runner | None = None,
-    gh_capture: GhCapture | None = None,
     web: Web | None = None,
     deprecation_reads: deprecations_report.Reads | None = None,
     today: dt.date | None = None,
     now: dt.datetime | None = None,
     rules_reader: RulesReader | None = None,
-    merge_gate: GateRead | None = None,
-    gh_feed: GhFeed | None = None,
-    gh_tee: GhTee | None = None,
     execute: Exec | None = None,
     git_env: Mapping[str, str] | None = None,
     gh_writer: Callable[..., ForgeWriter] = ForgeWriter,
@@ -1222,32 +1099,26 @@ def main(
     gh, http for the health checks, sessions for `claude agents`, api for GitHub's REST API,
     signer for openssl, stdin for git's credential request, state for watch_state.py (and
     doctor's AGENT_AS_PERSON read), environ for this process's env, home for the user's home,
-    gh_runner for running `shipmill gh`'s gh, library for the library's repository
+    library for the library's repository
     `downstream start` and `collect` write checks on, downstream_reader for
-    what doctor reads of the secrets and the downstream workflows, merge_reader for the pull request a `shipmill
-    gh` merge reads, credit_reader for what its credit reads (spec 049), login for the
+    what doctor reads of the secrets and the downstream workflows, login for the
     host's gh login, claude for the `claude plugin` and `gh api` commands
-    plugin-clean runs, gh_capture for the gh that reads an edit's current body (spec 050), and
-    web for github.com's device flow and the token revoke app-login and app-logout send (spec
-    051), deprecation_reads for what `deprecations` reads of each repo and today for the date its
-    report names (spec 047), now for the moment a command reads
-    the clock at, and rules_reader for the branch rules
-    doctor's landing row reads (spec 054), and merge_gate for `script pr-gate`'s read a `shipmill gh`
-    merge asks in this process (spec 055, S-171-40), and gh_feed for running `shipmill gh`'s gh with
-    the stdin the leak check read (spec 081), gh_tee for its `issue create`'s gh, whose printed URL
-    names the item (S-158-37), and git_env for the variables `queue`'s refusal runs its
-    checkout's git with over this process's environment, apart from environ (D-208), as tests pass
-    fakes; stdin is also a `shipmill gh` merge's --body-file -"""
+    plugin-clean runs, web for github.com's device flow and the token revoke app-login and
+    app-logout send (spec 051), deprecation_reads for what `deprecations` reads of each repo and
+    today for the date its report names (spec 047), now for the moment a command reads
+    the clock at, rules_reader for the branch rules doctor's landing row reads (spec 054), git_env
+    for the variables `queue`'s refusal runs its checkout's git with over this process's
+    environment, apart from environ (D-208), and gh_writer for what a gate's tick writes a status
+    comment through, as tests pass fakes"""
     refused.begin()  # each refused key is said once per command, however often it loads the config
     direct = script_commands.split(argv)
     if direct is not None:  # spec 148: every word after `state` or `script` is the script's, unparsed
         return script_commands.run(*direct)
-    head, passed = _split_gh(argv)
-    queue = _queue_dropped(head, git_env)
+    queue = _queue_dropped(argv, git_env)
     if queue is not None:  # S-161-17: a dropped command, before parsing and any read
         print(f"shipmill: {queue}", file=sys.stderr)
         return 2
-    args = _parser().parse_args(head)
+    args = _parser().parse_args(argv)
     if args.command in script_commands.COMMANDS:  # after an option, such as `--repo PATH state ...`
         raise ReleaseError(f"{args.command} comes first, as in `shipmill {args.command} <name> <its arguments>`")
     root: Path = args.repo.resolve()
@@ -1255,32 +1126,7 @@ def main(
     user_home = home if home is not None else Path.home()
     # S-081-16: the private file's home is the account's, never $HOME, which a session can set
     private_home = home if home is not None else account_home()
-    # spec 081: gh fed the stdin the leak check read; a runner given without a feed runs it, as it
-    # runs every other gh (its stand-in reads no stdin)
-    feed = gh_feed or (feed_gh if gh_runner is None else _feed_through(gh_runner))
-    # S-158-37: an `issue create`'s gh, whose URL it reads; a runner given alone runs it, printing nothing
-    tee = gh_tee or (tee_gh if gh_runner is None else _tee_through(gh_runner))
-    # #2067: a read whose 404 is an expected answer, by the gh a capture given alone stands in for
-    probe = probe_gh if gh_capture is None else probe_through(gh_capture)
 
-    if args.command == "gh":
-        if passed is None:  # such as `shipmill -- gh ...`
-            raise ReleaseError("only --repo PATH may come before gh, as in `shipmill --repo PATH gh pr list`")
-        readers = _GhReaders(
-            merge_reader or _gh_reader,
-            credit_reader or _credit_reader,
-            stdin or sys.stdin,
-            gh_capture or capture_gh,
-            merge_gate or _gate_read,
-            private_home,
-            feed,
-            probe,
-            tee,
-            gh_runner or run_routed,  # S-166-28: a runner given alone runs a component's read too
-            gh_writer,
-        )
-        reach = AppReach(api or UrllibApi(), signer or Openssl(), web or UrllibWeb())
-        return _gh(root, passed, reach, env, user_home, gh_runner or run_gh, readers)
     if args.command == "plugin-clean":  # needs no --repo and no config (spec 039)
         where = stdin or sys.stdin
         return plugin_clean.clean(claude or run_command, user_home, args.apply, where.isatty(), print)
@@ -1429,20 +1275,9 @@ def main(
             print(f"{check.status} {check.name}: {check.detail}")
         return 1 if any(c.status == "FAIL" for c in checks) else 0
     if args.command == "gate":
-        readers = _GhReaders(
-            merge_reader or _gh_reader,
-            credit_reader or _credit_reader,
-            stdin or sys.stdin,
-            gh_capture or capture_gh,
-            merge_gate or _gate_read,
-            private_home,
-            feed,
-            probe,
-            tee,
-        )
         # spec 117: the tick's state labels are written as `shipmill gh` writes
         through = _GhPath(
-            AppReach(api or UrllibApi(), signer or Openssl(), web or UrllibWeb()), env, user_home, readers
+            AppReach(api or UrllibApi(), signer or Openssl(), web or UrllibWeb()), env, user_home, gh_writer
         )
         # D-164: the tick runs on the plugin's version, re-executing before it reads GitHub
         switched = _gate_switch(root, list(argv), env, execute or _execute, claude or _switch_run)
@@ -1931,21 +1766,6 @@ def _product_repos(root: Path) -> tuple[str, ...]:
     return () if found is None else found.repos
 
 
-def _split_gh(argv: list[str]) -> tuple[list[str], list[str] | None]:
-    """argv up to and including the gh command, and the arguments after it, which go to gh
-    untouched (spec 012); None when the command isn't gh. Before a command only --repo PATH
-    (or an abbreviation of it) takes a value"""
-    index = 0
-    while index < len(argv):
-        arg = argv[index]
-        if arg == "gh":
-            return argv[: index + 1], argv[index + 1 :]
-        if not arg.startswith("-") or arg == "--":
-            return argv, None
-        index += 2 if len(arg) > 2 and "--repo".startswith(arg) else 1
-    return argv, None
-
-
 def _cache(root: Path, repo: str, environ: Mapping[str, str], home: Path) -> Path:
     """Spec 004's cache in a checkout's state folder; spec 012's under XDG_CACHE_HOME with none"""
     if not root.is_dir():
@@ -1985,7 +1805,7 @@ def _app_token(
                 "--product's token never goes to git: the coordinator's pushes reach only the home repo, "
                 "through the session's own token (D-47)"
             )
-        top, _, repos = _coordinator(root, args.slug, f"app-token {args.slug} --product")
+        top, _, repos = coordinator(root, args.slug, f"app-token {args.slug} --product")
         configured = app_id_of(top)
         if configured != app_id:
             raise ReleaseError(
@@ -2067,1049 +1887,15 @@ def _component_token(root: Path, repo: str) -> None:
     product.refuse_outside(repo, _origin_repo(top), f"app-token {repo}")
 
 
-def _coordinator(root: Path, repo: str, what: str) -> tuple[Path, tuple[str, ...], tuple[str, ...]]:
-    """Spec 038: the home repo's checkout, the listed repos of repo's owner, and the repos one
-    product token covers: those, plus the home repo when it has their owner (S-038-8, #1032).
-    Exits 2 in a component (S-065-7), in a repo its own [product] names (S-038-3), and
-    without [product] repos or with repo not listed (S-038-5, S-038-9); all before any token
-    is minted"""
-    if not is_plain_repo(repo):
-        raise ReleaseError(f"{what} needs owner/name of letters, digits, '.', '-', or '_'; got {repo!r}")
-    if not root.is_dir():
-        raise ReleaseError(f"--repo {root} is not a folder")
-    git = Git(root)
-    if not git.ok("rev-parse", "--show-toplevel"):
-        raise ReleaseError(
-            f"{what} needs the product's home checkout, and git can't read {root}; `git -C {root} status` names why"
-        )
-    top = Path(git.run("rev-parse", "--show-toplevel").strip())
-    product = ProductConfig.load(top)
-    if product is None:
-        raise ReleaseError(f"{what} needs [product] repos in {CONFIG_PATH}; {top} has no [product] table")
-    product.refuse_product()
-    origin = _known_origin(top)
-    product.refuse_self(origin)
-    listed = product.coordinated(repo, what)
-    return top, listed, with_home(listed, origin)
-
-
-@dataclass(frozen=True, slots=True)
-class _Leading:
-    """shipmill's own options before gh's first argument, and gh's arguments"""
-
-    key: Path | None  # --app-key
-    product: str | None  # --product
-    as_host: bool  # --as-host (spec 037)
-    gh_args: list[str]
-
-
-def _leading(passed: list[str]) -> _Leading:
-    """A leading --app-key PATH, --product OWNER/NAME (or --flag=value), and --as-host, in any
-    order, are shipmill's, since gh has no such flags before its command; the rest goes to gh
-    untouched, an --as-host after gh's first argument included"""
-    key: Path | None = None
-    product: str | None = None
-    host = False
-    rest = passed
-    while rest:
-        if rest[0] == AS_HOST:
-            if host:
-                raise ReleaseError(f"{AS_HOST} is given twice")
-            host, rest = True, rest[1:]
-            continue
-        flag, equals, value = rest[0].partition("=")
-        if flag not in ("--app-key", "--product"):
-            break
-        if not equals:
-            if len(rest) < 2:
-                need = "the App's private key, such as ~/.config/shipmill/app-123.pem"
-                raise ReleaseError(f"--app-key needs {need}" if flag == "--app-key" else "--product needs OWNER/NAME")
-            value, rest = rest[1], rest[2:]
-        else:
-            rest = rest[1:]
-        if flag == "--app-key":
-            if key is not None:
-                raise ReleaseError("--app-key is given twice")
-            key = Path(value).expanduser()
-        else:
-            if product is not None:
-                raise ReleaseError("--product is given twice")
-            product = value
-    if host and key is not None:
-        raise ReleaseError(
-            f"{AS_HOST} runs gh as the host's login and --app-key names an App's key: pass one of them, not both"
-        )
-    if host and product is not None:
-        raise ReleaseError(f"{AS_HOST} can't go with --product: the product's token comes from [agents] app_id's App")
-    return _Leading(key, product, host, rest)
-
-
-def _gh(
-    root: Path,
-    passed: list[str],
-    hub: AppReach,
-    environ: Mapping[str, str],
-    home: Path,
-    runner: GhRunner,
-    readers: _GhReaders,
-    *,
-    composed_wait: bool = False,
-    composed_record: bool = False,
-    composed_pairs: ComposedPairs = NO_PAIRS,
-    settles: bool = True,  # a status write settles its row (S-158-23)
-) -> int:
-    """Spec 012: gh as the App when the checkout's config sets [agents] app_id; gh's exit code.
-    With app_id set any failure to get the token exits 2 and gh never runs (D-14), and so does
-    --as-host. Without it (spec 037), a read runs as the host's login, and a write too when
-    [agents] identity = "host" or the call passes --as-host; any other write exits 2 and gh
-    never runs, and with identity = "none" a write exits 2 with the owner's choice, --as-host
-    or not (spec 082). GH_TOKEN is never set but empty. A merge naming its head commit by less than its
-    full SHA exits 2 before any token, in every mode (S-030-24). As the App, a merge of a pull
-    request with a `never` zone or the needs-decision label exits 2 and gh never runs (S-030-13,
-    S-030-23), and with [agents] author set, or without
-    it the deprecated credit = "decider", it names who decided it (specs 049, 051). With author =
-    "decider", `issue create` and `pr merge` run with the decider's stored user
-    access token, and as the App after one stderr line saying why when there is none; every
-    other command runs as the App (spec 051). shipmill's own `--decided-in <n>` of `issue
-    create` never reaches gh, in any mode. What a text, an edit, a label or a close may do is
-    `ops.text_write`'s to say, in every mode (S-171-38, S-171-39): opening a pull request by hand exits 2
-    before any token (S-156-8), and an edit of one's body keeps its origin lines (S-119-6).
-    As the App, a merge is `ops.merge`'s operation (spec 171 section 3), which asks `script pr-gate`
-    in this process and merges only the head it judged READY (S-171-40). In every mode a write whose
-    text holds a private term (to a public repo), a secret's value, or a known token format
-    exits 2 right before gh would run
-    (spec 081, `_leak_check`). shipmill's own `--status` of `issue|pr comment <n>` never reaches gh:
-    refused from the args alone before any token (S-090-4), it reads the item's comments as the
-    identity the write goes out as and turns the comment into the create, or the PATCH, of the
-    writer's one status comment, which then runs every hold and check above (spec 090). A
-    comment with `--status` is `shipmill progress`'s operation (S-171-24)"""
-    api, signer = hub.api, hub.signer
-    leading = _leading(passed)
-    key = leading.key
-    decided, gh_args = decided_in(leading.gh_args)  # S-051-7: before anything reads gh's args
-    read = body_reader(readers.stdin)
-    status, gh_args = status_write(gh_args, read)  # S-090-4: refused from the args alone, before any token
-    route_args = gh_args  # S-158-37: the route as written, before shipmill rewrites its args
-    if status is not None and leading.product is not None:
-        raise ReleaseError(
-            f"{status.what} --status is refused with --product: a status comment is written on the session's own "
-            "repo's items (spec 090)"
-        )
-    if leading.product is not None:
-        component = _component_checkout(root)
-        if component is not None:  # spec 065: a component's read token; the home's path below is spec 038's
-            reach = _ReadReach(api, signer, environ, home, readers.read)
-            return _gh_component_read(component, leading.product, key, gh_args, reach)
-        return _gh_product(
-            root,
-            leading.product,
-            key,
-            gh_args,
-            read,
-            api,
-            signer,
-            environ,
-            home,
-            runner,
-            readers,
-            composed_record=composed_record,
-            composed_pairs=composed_pairs,
-            hand=settles,
-        )
-    merge = merge_of(gh_args)
-    if merge is not None:  # S-030-24: before any token, App or not; --product refuses a merge whole
-        merge_op.hold_short_head(merge, *head_pins(gh_args), full_sha)
-    if not root.is_dir():  # a mistyped --repo must not read as a repo with no App
-        raise ReleaseError(f"--repo {root} is not a folder")
-    folder = Folder.of(root)
-    top, readable = folder.top, folder.readable
-    identity = GhIdentity(config=False) if top is None else gh_identity_of(top)
-    app_id = identity.app_id
-    refuse_as_host(identity, leading.as_host)  # S-037-10: before any token, App or not (D-14)
-    product = None if top is None else ProductConfig.load(top)
-    if top is not None and product is not None and readable:  # S-038-3: before any token, App or not
-        product.refuse_self(_known_origin(top))
-    if top is not None and product is not None and product.component:  # S-065-7: before any token, App or not
-        if not readable:
-            raise ReleaseError(
-                f"git can't read the checkout at {top}, a component of {product.home}, so its origin repo "
-                f"can't be told; `git -C {top} status` names why"
-            )
-        bundled = bundled_repo_flag(gh_args)
-        if bundled is not None:
-            raise ReleaseError(
-                f"gh's {bundled} bundles -R with another flag, and this repo is a component of {product.home} "
-                "([product] home), whose session writes only its origin repo (D-84); write -R owner/name on its "
-                "own, so the repo it names can be checked"
-            )
-        named = named_repo(gh_args)
-        if named is not None:
-            product.refuse_outside(named, _origin_repo(top), f"gh's -R {named}")
-    write = not is_read(gh_args)
-    once = OneCall("gh", tuple(gh_args), leading.as_host)
-    # S-037-1, S-082-2, S-082-3: a write no identity allows is refused here, --as-host too
-    speaker = chosen_identity(
-        folder,
-        identity,
-        hub,
-        environ,
-        home,
-        write=write,
-        once=once,
-        key=key,
-        repo=lambda: repo_value(gh_args),
-    )
-    if status is not None:
-        origin = _known_origin(top) if top is not None and readable else None
-        written = status.target(_gh_default(environ, origin))
-        keyed = environ if key is None else {**environ, APP_KEY: str(key)}
-        out = readers.writer(top or root, written, "gh --status", environ=keyed, home=home, reach=hub, once=once)
-        print(_write_status(top or root, out, status.number, status.text))
-        return 0
-    origin = _known_origin(top) if top is not None and readable else None
-    default = _text_repo(gh_args, environ, origin)
-    composed = composed_pairs.kinds | ({"waits-on"} if composed_wait else set())
-    rules = _text_rules(environ, composed, record=composed_record, hand=settles)
-    if top is None or app_id is None or isinstance(speaker, HostLogin):
-        call, gh_args = _text_asked(gh_args, default, read, rules, decided)
-        binary, env = find_gh(environ), as_host(environ)
-        if call is not None:
-            place = _TextPlace(top if readable else None, default, binary, env, _gh_budget(environ, home, HOST))
-            effect = text_write.text_write(_text_hub(call, place, runner, readers, read, settles), call.write, rules)
-            return _text_settled(top if settles else None, effect, _settle_login(environ, home, signer, api))
-        sent = _Sent(gh_args, read, readers.stdin, top if readable else None, _gh_default(environ, origin))
-        fed = _leak_check(sent, _Reach(binary, env, readers.current, readers.probe), readers.private_home)
-        budget = _gh_budget(environ, home, HOST)  # spec 114: the host login's bucket
-        routed = settles and top is not None  # S-158-37: a hand-run route names its changes
-        code = _run_checked(runner, readers.feed, [str(binary), *gh_args], env, fed, budget)
-        if routed and top is not None:
-            route = _RouteRun(route_args, _gh_default(environ, origin), code)
-            _route_settled(top, route, _settle_login(environ, home, signer, api))
-        return code
-    repo = named_repo(gh_args) or _origin_repo(top)
-    if repo is None:
-        raise ReleaseError(f"{top}'s origin isn't a GitHub repo; name the repo with gh's -R owner/name")
-    trailer = identity.trailer  # S-051-3, S-051-4: author, else the deprecated credit; None: as before (S-051-2)
-    if merge is not None and gh_args[0] == "api":  # S-049-10, S-119-9: before any token
-        why = (
-            f"[agents] app_id in {CONFIG_PATH}, and a merge through the API can't write its "
-            "Shipmill-Session and Shipmill-Origin trailers (spec 119)"
-            if trailer is None
-            else f"{trailer} in {CONFIG_PATH}, and a merge through the API leaves out who decided it (spec 049)"
-        )
-        raise ReleaseError(  # S-072-7: the command names the method [agents] merge does
-            f"{merge.command} is refused: {why}; run `{cli_command()} gh pr merge {merge.number} "
-            f"--{identity.merge_method}` instead"
-        )
-    heads = None
-    if merge is None:  # #3589: any other form of a merge, or a direct write to a protected branch
-        heads = gh_landing.hold(gh_args, default, functools.partial(_default_branch, top), read)
-    binary = find_gh(environ)
-    # S-033-11: the key at --app-key, else SHIPMILL_APP_KEY, else the default path; none there
-    # exits 2 before any token, cached or not, and gh never runs (D-14)
-    require_key(speaker.key)
-    call, gh_args = _text_asked(gh_args, default, read, rules, decided)  # before any token
-    bot_login = speaker.login
-    token = speaker.token(repo)
-    env = speaker.env(token, repo)
-    app = functools.partial(_app_login, bot_login, trailer) if trailer else None
-    if heads is not None:  # #3589: the head it writes takes a read, so a token
-        _hold_head(heads, readers, top, binary, {**env, "GH_REPO": heads.repo or repo})
-    if call is not None:
-        budget = _gh_budget(environ, home, speaker.bucket(repo))
-        place = _TextPlace(top, default, binary, env, budget, bot_login)
-        if identity.author is Author.DECIDER and app is not None and call.write.act is Act.CREATE:
-            place.author = functools.partial(
-                _issue_author, readers.credit(top, binary, {**env, "GH_REPO": repo}), app, speaker, env
-            )
-        effect = text_write.text_write(_text_hub(call, place, runner, readers, read, settles), call.write, rules)
-        return _text_settled(top if settles else None, effect, _settle_login(environ, home, signer, api))
-    assisted = identity.author is Author.DECIDER  # whose trailer is set (S-051-3)
-    if merge is not None:  # spec 171 section 3: the merge's operation, as the App
-        gh_repo = env.get("GH_REPO")  # [HOST/]OWNER/REPO, as gh reads it
-        origin = _origin_repo(top)
-        ask = merge_op.Ask(
-            merge=merge,
-            flags=merge_flags(gh_args),
-            named=named_method(gh_args),
-            pins=tuple(merge_pins(gh_args)),  # before the gate: a pin that can't be read refuses the merge
-            setting=identity.merge,
-            method=identity.merge_method,
-            trailer=trailer,
-            assisted=assisted,
-            origin=origin,
-            picked=(named_repo(["-R", gh_repo]) if gh_repo else None) or origin,
-            uvx=UVX,
-        )
-        merging = _MergePlace(top, binary, env, token, repo, speaker, app_id, api, runner, readers, read)
-        merging.budget = _gh_budget(environ, home, speaker.bucket(repo))
-        merging.default = _gh_default(environ, _known_origin(top))
-        effect = merge_op.merge(_MergeHub(merging, gh_args), ask)
-        return _text_settled(top if settles else None, effect, _settle_login(environ, home, signer, api))
-    # spec 081: the text as gh would send it, the repo's visibility read as the App
-    sent = _Sent(gh_args, read, readers.stdin, top, _gh_default(environ, _known_origin(top)))
-    leaks_read = _Reach(binary, speaker.env(token, repo), readers.current, readers.probe)
-    fed = _leak_check(sent, leaks_read, readers.private_home)
-    # S-051-12: every other command as the App
-    # spec 114: the App's bucket on the repo's owner; a decider's own token spends none of shipmill's
-    as_the_app = env.get("GH_TOKEN") == token
-    budget = _gh_budget(environ, home, speaker.bucket(repo))
-    argv = [str(binary), *gh_args]
-    code = _run_checked(runner, readers.feed, argv, env, fed, budget if as_the_app else None)
-    if settles:
-        route = _RouteRun(route_args, _gh_default(environ, _known_origin(top)), code)
-        _route_settled(top, route, _settle_login(environ, home, signer, api))
-    return code
-
-
-def _run_route(
-    runner: GhRunner,
-    readers: _GhReaders,
-    argv: list[str],
-    env: Mapping[str, str],
-    stdin: bytes | None,
-    budget: _GhBudget | None,
-    *,
-    teed: bool,
-) -> tuple[int, str]:
-    """gh run as `_run_checked` runs it, its exit code and, for a write whose output names its
-    item (`issue create`, S-158-37), its stdout, read through readers.tee; else no output"""
-    if not teed:
-        return _run_checked(runner, readers.feed, argv, env, stdin, budget), ""
-    if budget is not None:
-        priority = priority_of(argv[1:], Priority.SESSION, env)
-        refused = admit(budget.ledger, budget.bucket, priority, argv[1:], lambda: None, Clock())
-        if refused is not None:
-            return refused, ""
-    return readers.tee(argv, env, stdin)
-
-
-@dataclass(frozen=True, slots=True)
-class _RouteRun:
-    """S-158-37: a hand-run route gh ran: its args as written, the repo gh works on when they
-    name none, and gh's exit code"""
-
-    args: Sequence[str]
-    default: str | None
-    code: int
-
-
-@dataclass(slots=True)
-class _TextPlace:
-    """Where a text write goes out: the checkout whose secrets the leak check reads, the repo gh works
-    on, the gh, the identity's env and its bucket; and the App's bot login and who decided a new issue,
-    each None without one"""
-
-    top: Path | None
-    default: str | None
-    binary: Path
-    env: Mapping[str, str]
-    budget: _GhBudget
-    bot: Callable[[], str] | None = None
-    author: Callable[[int | None], Speaker] | None = None
-
-
-def _text_rules(environ: Mapping[str, str], composed: Collection[str], *, record: bool, hand: bool) -> text_write.Rules:
-    origin = Origin.GATE if environ.get(GATE_ENV) == "1" else Origin.STEERED
-    return text_write.Rules(origin=origin, composed=frozenset(composed), record=record, hand=hand)
-
-
-def _text_asked(
-    gh_args: list[str], default: str | None, read: BodyRead, rules: text_write.Rules, decided: int | None
-) -> tuple[TextCall | None, list[str]]:
-    """The text write gh's args make, for its operation to run, its text checked; None, with the args gh
-    gets, for any other call, a review among them, whose text is checked here"""
-    call = text_call(gh_args, default, read)
-    if call is None:
-        return None, gh_args
-    call = replace(call, write=replace(call.write, decided=decided))
-    body = text_write.vetted(call.write, rules)
-    return (call, gh_args) if call.write.operated else (None, call.words(body))
-
-
-def _text_hub(
-    call: TextCall, place: _TextPlace, runner: GhRunner, readers: _GhReaders, read: BodyRead, settles: bool
-) -> TextHub:
-    """The hub a text write goes through: its reads as the identity that writes, and gh run on its words
-    once the leak check passed every text in them, its output passed on as it came"""
-    speaks = Speaker(dict(place.env))
-
-    def reads(*args: str) -> str:
-        code, out = readers.current([str(place.binary), *args], place.env)
-        if code != 0:
-            path = next(word for word in args[1:] if not word.startswith("-"))
-            raise ReleaseError(f"gh api {path} exited {code}, so the write didn't run")
-        return out
-
-    def author(decided: int | None) -> str | None:
-        nonlocal speaks
-        if place.author is None:
-            return None
-        speaks = place.author(decided)
-        speaks.say()
-        return None if speaks.person is None else str(speaks.person.login)
-
-    def send(words: list[str]) -> tuple[int, str]:
-        sent = _Sent(words, read, readers.stdin, place.top, place.default)
-        reach = _Reach(place.binary, place.env, readers.current, readers.probe)
-        fed = _leak_check(sent, reach, readers.private_home)
-        budget = place.budget if speaks.person is None else None  # a person's token spends no bucket of shipmill's
-        teed = settles and creates_issue(words)
-        return _run_route(runner, readers, [str(place.binary), *words], speaks.env, fed, budget, teed=teed)
-
-    login = place.bot or functools.cache(lambda: reads(*VIEWER).strip())
-    return TextHub(call, reads, send, author, login, place.bot is not None)
-
-
-def _text_settled(top: Path | None, effect: Effect[text_write.Sent], login: _SettleLogin) -> int:
-    """gh's exit code, once the item cache followed a hand-run text write; a checkout with none yet
-    gets none (S-038-4), and top is None for a write its operation settles"""
-    folder = None if top is None else item_cache.state_folder(top)
-    if top is not None and folder is not None and (folder / item_cache.NAME).exists():
-        done = operations.Done(None, False, False, touched=effect.done.touched, wrote=effect.done.wrote)
-        _follow(top, "shipmill gh", done, login, unlisted=effect.result.unlisted, texts=effect.result.texts)
-    return effect.result.code
-
-
-def _route_settled(top: Path, route: _RouteRun, login: _SettleLogin) -> None:
-    """S-158-37, spec 158 section 11: a hand-run `shipmill gh` route's writes go through the shared
-    path an operation's `Done` takes: the changes its args and gh's output name (`route_write`) are
-    applied and the rows it touched dropped. A write gh reported failed may still have gone
-    through (#2490), so it drops the rows it touched and, where it would have moved the kept
-    listing, the listing too, naming no change. A checkout with no item cache yet holds no row or
-    listing to follow, so none is made (S-038-4)"""
-    folder = item_cache.state_folder(top)
-    if folder is None or not (folder / item_cache.NAME).exists():
-        return
-    found = route_write(route.args, route.default)
-    wrote, unlisted = found.wrote, found.unlisted
-    if route.code != 0:
-        moved = (ref.repo for change in found.wrote for ref in model.changed(change))
-        wrote, unlisted = (), tuple(dict.fromkeys((*unlisted, *moved)))
-    done = operations.Done(None, False, False, touched=found.touched, wrote=wrote)
-    _follow(top, "shipmill gh", done, login, unlisted=unlisted, texts=found.texts)
-
-
-def _write_status(top: Path, writer: ForgeWriter, number: int, text: str) -> str:
-    """The item's status comment written by `progress`'s own operation, and its URL"""
-    hub = ItemHub(writer)
-    here = Desk("progress", top, writer.repo, hub, writer, lambda: None, frozenset, hub.bot)
-    given = progress.Progress(number=number, text=text)
-    try:
-        written = here.carry(lambda: progress.progress(hub, given, dt.datetime.now(dt.UTC)))
-    except ReleaseError as exc:  # the console prints a refusal's message alone, so its fix goes there
-        said = reported(exc).refusals
-        raise operations.Refused(
-            [r if r.fix is None else replace(r, message=f"{r.message}; {r.fix}") for r in said]
-        ) from None
-    return str(written.result.comment)
-
-
-def _issue_author(
-    reads: CreditReads, app: Callable[[], str], speaker: App, env: Mapping[str, str], decided: int | None
-) -> Speaker:
-    """S-051-7: whom a new issue goes out as: the decider of the record --decided-in names, a pull
-    request's by spec 049 and an issue's by its sources 2 to 4, else the App, saying why"""
-    found: Sequence[Named] = ()
-    if decided is None:
-        none = f"no {DECIDED_IN} names the issue or pull request that decided it"
-    else:
-        try:  # the record's reads alone: who can't be written as is the speaker's to say
-            issue = reads.credit_issue(decided)
-            if issue is None:
-                found, none = deciders(reads, reads.credit_pull(decided), app()), f"pull request #{decided}"
-            else:
-                found, none = issue_deciders(reads, with_parents([issue]), app()), f"#{decided}"
-            none = f"no trusted person decided {none}"
-        except ReleaseError as exc:
-            found, none = (), f"its decider can't be read: {exc}"
-    return speaker.speaker(_decided(found, none), env)
-
-
-def _decided(found: Sequence[Named], none: str) -> Decided:
-    """The first of a write's deciders, whom the writer writes as; none says why there is nobody"""
-    return Decided(found[0].person.login, found[0].why) if found else Decided(None, none)
-
-
-def _bot_account(login: str, app_id: int, api: Api, token: str, decider: UserLogin) -> Account:
-    """S-051-11: the App's bot account, `<slug>[bot]`, its id read from GET /users/<slug>[bot]
-    with the App's installation token (#1034), named by its login alone in the merge's
-    Co-authored-by. Raises AsApp, naming the decider in a code span (D-61), when it can't be
-    read, since a merge written as a person names the App"""
-    try:
-        return Account(bot_id(login.removesuffix("[bot]"), app_id, api, token), login, None)
-    except ReleaseError as exc:
-        raise AsApp(
-            f"a merge as `@{decider}` names the App's bot {login} in Co-authored-by, whose user id can't be read: {exc}"
-        ) from None
-
-
-class _MergeReads(merge_op.MergeReads, Protocol):
-    """What a merge reads of its pull request: GhCli is one, tests pass a fake"""
-
-    def pull_of(self, selector: str | None) -> str:
-        """The pull request's URL, as `gh pr view <selector> --json url` prints it"""
-        ...
-
-
-MergeReader = Callable[[Path, Path, Mapping[str, str]], _MergeReads]  # checkout, gh, and env in
-GateRead = Callable[[pr_gate.Asked, Mapping[str, str]], merge_op.Judgment]  # `script pr-gate`'s read, with gh's env
-
-
-@dataclass(frozen=True, slots=True)
-class _GhReaders:
-    """What `shipmill gh` reads besides gh's arguments: the pull request a merge names (spec
-    030), its deciders (spec 049), stdin, for a `--body-file -`, and an edit's current body
-    through gh (spec 050), `script pr-gate`'s read a merge as the App asks in this process (spec 055,
-    S-171-40), and the home whose ~/.config/shipmill/private.toml the leak check reads, and the runner
-    that feeds gh the stdin it read (spec 081), and the gh whose stderr a read keeps when its 404 is an
-    expected answer (#2067)"""
-
-    merge: MergeReader
-    credit: CreditReader
-    stdin: TextIO
-    current: GhCapture
-    gate: GateRead
-    private_home: Path
-    feed: GhFeed
-    probe: GhProbe
-    tee: GhTee = tee_gh  # S-158-37: a create's gh, whose printed URL names the item it filed
-    read: GhRunner = run_routed  # S-166-28: a component's --product read, through forge.call
-    writer: Callable[..., ForgeWriter] = ForgeWriter  # what an operation of v2 writes through
-
-
-def _credit_reader(top: Path, binary: Path, env: Mapping[str, str]) -> CreditReads:
-    """The records a merge's credit reads, through the gh shipmill runs, with its env"""
-    return GitHubCredit(GhCli(top, gh=str(binary), env=env).text)
-
-
-def _app_login(login: Callable[[], str], trailer: str) -> str:
-    """The App's bot login, whose comments alone ask and relay a decision (S-049-4); exit 2
-    when it can't be read, since the credit can't then tell the App from another bot. trailer
-    names the setting that asked for the credit"""
-    try:
-        return login()
-    except ReleaseError as exc:
-        raise ReleaseError(
-            f"{trailer} in {CONFIG_PATH} needs the App's bot login, which can't be read: {exc}"
-        ) from None
-
-
-def _gh_reader(top: Path, binary: Path, env: Mapping[str, str]) -> _MergeReads:
-    """The pull request a merge names, read through the gh shipmill runs, with its env"""
-    return GhCli(top, gh=str(binary), env=env)
-
-
-def _gate_read(asked: pr_gate.Asked, env: Mapping[str, str]) -> pr_gate.PrGate:
-    """S-171-40: `script pr-gate`'s verdict, read in this process, every command it starts run with env (the
-    App's), and nothing said on stderr, as its --json run says nothing there (S-154-7)"""
-    with forge_gh_call.environment(env):
-        return pr_gate.read(asked, pr_gate.Place(notes=io.StringIO()))
-
-
-@dataclass
-class _MergePlace:
-    """Where a merge as the App reads and writes: the checkout, gh and the App's env with its token for repo,
-    whom it goes out as (speaker, and author once the decider is chosen), the App's id and API for its bot's
-    account, gh's runner and `shipmill gh`'s readers; budget is the App's bucket, default the repo gh works on"""
-
-    top: Path
-    binary: Path
-    env: Mapping[str, str]
-    token: str
-    repo: str
-    speaker: App
-    app_id: int
-    api: Api
-    runner: GhRunner
-    readers: _GhReaders
-    read: BodyRead
-    budget: _GhBudget | None = None
-    default: str | None = None
-    author: Speaker | None = None
-
-
-@dataclass
-class _MergeHub:
-    """`ops.merge`'s hub over one `gh pr merge`: its reads as the App, `script pr-gate` in this process, and gh
-    run on its words once the leak check passed them"""
-
-    place: _MergePlace
-    args: list[str]
-
-    @property
-    def top(self) -> Path:
-        return self.place.top
-
-    def reads(self, repo: str) -> _MergeReads:
-        at = self.place
-        return at.readers.merge(at.top, at.binary, {**at.env, "GH_REPO": repo})
-
-    def pull_of(self, repo: str, selector: str | None) -> tuple[str, int]:
-        return pull_url(self.reads(repo).pull_of(selector))
-
-    def default_set(self) -> bool:
-        return Git(self.place.top).ok("rev-parse", "--verify", "--quiet", f"{DEFAULT_REF}^{{commit}}")
-
-    def default_config(self) -> bool:
-        return Git(self.place.top).show(DEFAULT_REF, CONFIG_PATH.as_posix()) is not None
-
-    def base(self) -> ChangeBase:
-        # as the gate reads it, so a pull request it calls READY is not held here by a key shipmill doesn't know
-        # (#3550)
-        top = self.place.top
-        judged = checkout.settings_at(top, DEFAULT_REF, partial(judged_settings, tables=("land",)))
-        refused.report(key for key in judged.refused if not retired(key))  # such as [agents] credit, which it reads
-        return change_base.read(Git(top), DEFAULT_REF, judged)
-
-    def bot(self) -> str:
-        return self.place.speaker.login()
-
-    def judge(self, number: int, repo: str, bot: str) -> merge_op.Judgment:
-        """S-171-40: in this process, with the App's env, never in a child; what makes it judge nothing is said as
-        its own command would have said it"""
-        asked = pr_gate.Asked(prs=(number,), repo=repo, checkout=str(self.place.top), bot_login=bot)
-        try:
-            return self.place.readers.gate(asked, self.place.env)
-        except operations.Refused as exc:
-            raise merge_op.Unjudged(2, "\n".join(f"pr_gate: {r.message}" for r in exc.refusals)) from None
-        except ReleaseError as exc:
-            raise merge_op.Unjudged(2, f"pr_gate: {exc}") from None
-        except OSError:
-            raise
-        except Exception as exc:  # noqa: BLE001 - fails closed, as a gate that crashed did (spec 055)
-            raise merge_op.Unjudged(1, "".join(traceback.format_exception(exc)).strip()) from None
-
-    def add_label(self, repo: str, number: int, label: str) -> int:
-        at = self.place
-        code, _ = at.readers.current([str(at.binary), *label_args(repo, number, label)], at.env)
-        return code
-
-    def remove_label(self, repo: str, number: int, label: str) -> int:
-        at = self.place  # as the App, whoever the merge went out as
-        code, _ = at.readers.current([str(at.binary), *unlabel_args(repo, number, label)], at.env)
-        return code
-
-    def credit(self, repo: str) -> CreditReads:
-        at = self.place
-        return at.readers.credit(at.top, at.binary, {**at.env, "GH_REPO": repo})
-
-    def body_file(self, path: str) -> str:
-        if path == "-":
-            return self.place.readers.stdin.read()
-        try:
-            return Path(path).read_text(encoding="utf-8")
-        except OSError as exc:
-            raise ReleaseError(f"gh pr merge's --body-file {path} can't be read: {exc.strerror}") from None
-
-    def author(self, found: Sequence[Named], none: str) -> str | None:
-        at = self.place
-        at.author = at.speaker.speaker(_decided(found, none), at.env)
-        return None if at.author.person is None else at.author.person.login.value
-
-    def co_author(self, person: str, bot: str) -> Account | None:
-        at = self.place
-        writer = None if at.author is None else at.author.person
-        if writer is None or writer.login.value != person:
-            raise ReleaseError(f"a merge as `@{person}` names the App's bot, but it goes out as someone else")
-        try:
-            return _bot_account(bot, at.app_id, at.api, at.token, writer.login)
-        except AsApp as exc:  # S-051-9: as the App, with autonomous mode's trailer
-            at.author = Speaker(dict(at.env), None, f"author: the App; {exc}")
-            return None
-
-    def say(self, line: str) -> None:
-        print(line, file=sys.stderr)
-
-    def send(self, head: str | None, body: str | None, as_person: bool) -> int:
-        at = self.place
-        author = at.author or Speaker(dict(at.env))
-        author.say()
-        env = author.env
-        words = merge_words(self.args, head, body, as_person)
-        # spec 081: the text as gh would send it, the repo's visibility read as the App
-        sent = _Sent(words, at.read, at.readers.stdin, at.top, at.default)
-        leaks_read = _Reach(at.binary, at.speaker.env(at.token, at.repo), at.readers.current, at.readers.probe)
-        fed = _leak_check(sent, leaks_read, at.readers.private_home)
-        # spec 114: the App's bucket on the repo's owner; a decider's own token spends none of shipmill's
-        as_the_app = env.get("GH_TOKEN") == at.token
-        argv = [str(at.binary), *words]
-        return _run_checked(at.runner, at.readers.feed, argv, env, fed, at.budget if as_the_app else None)
-
-
-def _gh_product(
-    root: Path,
-    coordinated: str,
-    key: Path | None,
-    gh_args: list[str],
-    read: BodyRead,
-    api: Api,
-    signer: Signer,
-    environ: Mapping[str, str],
-    home: Path,
-    runner: GhRunner,
-    readers: _GhReaders,
-    *,
-    composed_record: bool = False,
-    composed_pairs: ComposedPairs = NO_PAIRS,
-    hand: bool = True,
-) -> int:
-    """S-038-9: gh with the coordinator's token over the listed repos of coordinated's owner,
-    and the home repo when it has that owner (S-038-8, #1032), so a write that names both a
-    home-repo issue and a listed repo's (a sub-issue) sees both. Before any token is minted it
-    exits 2 in a component, without [product] repos, for a repo not listed, for a -R naming a
-    repo not listed or of another owner (the home included: its own calls go through the
-    session's gh), and for a command that writes code or pull requests (D-47). gh works on
-    -R's repo, else on coordinated, never on the checkout's origin: GH_REPO names it"""
-    what = f"gh --product {coordinated}"
-    top, repos, covered = _coordinator(root, coordinated, what)
-    refused = product_refusal(gh_args)
-    if refused is not None:
-        raise ReleaseError(
-            f"{refused} under --product is refused: the coordinator never changes files, pushes, opens, edits, "
-            "or merges a pull request, or runs a workflow outside the home repo (D-47); name the gh command "
-            "first and its subcommand right after it, from the ones that read"
-        )
-    bundled = bundled_repo_flag(gh_args)
-    if bundled is not None:
-        raise ReleaseError(
-            f"gh's {bundled} bundles -R with another flag; under --product write -R owner/name on its own, so the "
-            "repo it names can be checked against [product] repos (D-47)"
-        )
-    named = named_repo(gh_args)
-    target = coordinated if named is None else named
-    if named is not None and named.lower() not in {r.lower() for r in repos}:
-        raise ReleaseError(
-            f"gh's -R {named} isn't a listed repo of {coordinated.partition('/')[0]}, which the token for "
-            f"{coordinated} covers: {', '.join(repos)}; name it with --product (D-47)"
-        )
-    app_id = app_id_of(top)
-    if app_id is None:
-        raise ReleaseError(f"{what} needs [agents] app_id in {CONFIG_PATH}; the product's token comes from that App")
-    rules = _text_rules(environ, composed_pairs.kinds, record=composed_record, hand=hand)
-    if gh_landing.hold(gh_args, target, lambda _: None, read) is not None:  # #3589: the coordinator lands nothing
-        raise ReleaseError(
-            f"{what} is refused: it writes a pull request's branch, and the coordinator lands nothing (D-47); in "
-            f"that repo's own checkout, `{cli_command()} gh pr merge <number>` lands it"
-        )
-    call, gh_args = _text_asked(gh_args, target, read, rules, None)  # before any token
-    # In the coordinator's session the session's gh helper comes first on PATH, and would put
-    # the session's token over the product token: skip it, as the helper itself does
-    binary = resolve_gh(state_dir(Git(top)) / HELPERS, environ.get("PATH", ""))
-    cache = state_dir(Git(top)) / product_cache(coordinated.partition("/")[0])
-    now = dt.datetime.now(dt.UTC)
-    path = key or session_key(app_id, environ, home)
-    try:
-        token = product_token(cache, covered, app_id, path, now, signer, api)
-    except NotInstalled as exc:
-        raise ReleaseError(f"{exc}; install it with `{cli_command()} app-install {' '.join(covered)}`") from None
-    product_bucket = Bucket.app(app_id, target.partition("/")[0])  # spec 114, S-155-3
-    env = {**as_app(environ, token, product_bucket.name), "GH_REPO": target}
-    if call is not None:
-        place = _TextPlace(top, target, binary, env, _gh_budget(environ, home, product_bucket))
-        return text_write.text_write(
-            _text_hub(call, place, runner, readers, read, False), call.write, rules
-        ).result.code
-    fed = _leak_check(
-        _Sent(gh_args, read, readers.stdin, top, target),
-        _Reach(binary, env, readers.current, readers.probe),
-        readers.private_home,
-    )
-    budget = _gh_budget(environ, home, product_bucket)  # spec 114
-    return _run_checked(runner, readers.feed, [str(binary), *gh_args], env, fed, budget)
-
-
-def _component_checkout(root: Path) -> tuple[Path, str] | None:
-    """Spec 065: the checkout's top and its [product] home when its config sets one; None for
-    any other checkout, and for a folder or checkout git can't read, which `_gh_product` refuses
-    as before. A malformed config exits 2 here as it would there"""
-    if not root.is_dir():
-        return None
-    git = Git(root)
-    if not git.ok("rev-parse", "--show-toplevel"):
-        return None
-    top = Path(git.run("rev-parse", "--show-toplevel").strip())
-    product = ProductConfig.load(top)
-    return None if product is None or product.home is None else (top, product.home)
-
-
-@dataclass(frozen=True, slots=True)
-class _ReadReach:
-    """What a component's `shipmill gh --product` reaches GitHub and gh with"""
-
-    api: Api
-    signer: Signer
-    environ: Mapping[str, str]
-    home: Path
-    runner: GhRunner
-
-
-def _no_read_set(component: str, home: str, why: str) -> ReleaseError:
-    """S-065-3: the refusal of a read token over the set, naming D-84 and the fix"""
-    return ReleaseError(
-        f"gh --product reads no repo of {home}'s product: {why}, so this component's read token covers nothing "
-        f'beyond the home (D-84); fix: add "{component}" to [product] repos in {home}\'s {CONFIG_PATH}'
-    )
-
-
-def _read_set(
-    component: str, product_home: str, owner: str, reach: _ReadReach, app_id: int, key: Path
-) -> tuple[str, ...]:
-    """S-065-1, S-065-2, S-065-3: the repos of owner one read token covers: the home and every
-    repo the home's own [product] repos lists, save the component, read from the home's config on
-    its default branch with a read token over the home alone. The component's own config adds
-    only the home. A home that doesn't list the component (case ignored), or whose config is
-    missing or can't be parsed, exits 2 naming D-84 and the fix"""
-    now = dt.datetime.now(dt.UTC)
-    alone = mint_read(app_id, (product_home,), key, now, reach.signer, reach.api)
-    where = f"{product_home}:{CONFIG_PATH}"
-    try:
-        text = contents(product_home, str(CONFIG_PATH), alone.value, reach.api)
-        found = None if text is None else ProductConfig.of_text(text, where)
-    except ReleaseError as exc:
-        raise _no_read_set(component, product_home, f"{where} can't be read ({exc})") from None
-    if text is None:
-        raise _no_read_set(component, product_home, f"GitHub has no {where} on its default branch")
-    if found is None or not found.lists(component):
-        raise _no_read_set(component, product_home, f"its [product] repos doesn't list {component}")
-    candidates = (product_home, *found.repos)
-    return tuple(
-        r for r in candidates if r.partition("/")[0].lower() == owner.lower() and r.lower() != component.lower()
-    )
-
-
-def _gh_component_read(
-    checkout: tuple[Path, str], wanted: str, key: Path | None, gh_args: list[str], reach: _ReadReach
-) -> int:
-    """Spec 065, D-84: in a component, gh with the read token over the product's repos of
-    wanted's owner, the home and every repo the home lists, save the component. Before gh runs
-    it exits 2 for wanted naming the component itself or a repo outside the set, a -R outside the
-    set or of another owner, a config without [agents] app_id, and every command that writes
-    (S-065-6, S-065-7). gh works on -R's repo, else on wanted: GH_REPO names it. The token goes
-    to gh in GH_TOKEN alone, and is cached in `app-token-read-<owner>.json`, never the session's
-    or the coordinator's cache"""
-    top, product_home = checkout
-    what = f"gh --product {wanted}"
-    if not is_plain_repo(wanted):
-        raise ReleaseError(f"{what} needs owner/name of letters, digits, '.', '-', or '_'; got {wanted!r}")
-    component = _known_origin(top)
-    if component is None:
-        raise ReleaseError(f"{what}: {top}'s origin isn't a GitHub repo, so the component reading can't be told (D-84)")
-    ProductConfig(home=product_home).refuse_self(component)  # S-038-3
-    if wanted.lower() == component.lower():
-        raise ReleaseError(
-            f"{what} names this checkout's own repo; a component reads its own repo with `{cli_command()} gh`, and "
-            "--product only its product's other repos (D-84)"
-        )
-    refused = read_refusal(gh_args)
-    if refused is not None:
-        raise ReleaseError(
-            f"{refused} under --product is refused: this repo is a component of {product_home}, whose session reads "
-            "its product's other repos and writes nothing there (D-84); name the gh command first and its "
-            "subcommand right after it, from the ones that read"
-        )
-    bundled = bundled_repo_flag(gh_args)
-    if bundled is not None:
-        raise ReleaseError(
-            f"gh's {bundled} bundles -R with another flag; under --product write -R owner/name on its own, so the "
-            "repo it names can be checked against the product's repos (D-84)"
-        )
-    owner = wanted.partition("/")[0]
-    named = named_repo(gh_args)
-    if named is not None and named.partition("/")[0].lower() != owner.lower():
-        raise ReleaseError(
-            f"gh's -R {named} isn't a repo of {owner}, whose read token --product {wanted} asks for; name it with "
-            "--product (D-84)"
-        )
-    target = wanted if named is None else named
-    app_id = app_id_of(top)
-    if app_id is None:
-        raise ReleaseError(f"{what} needs [agents] app_id in {CONFIG_PATH}; the read token comes from that App (D-84)")
-    path = require_key(key or session_key(app_id, reach.environ, reach.home))
-    needed = (wanted,) if named is None or named.lower() == wanted.lower() else (wanted, named)
-    cache = state_dir(Git(top)) / read_cache(owner)
-    now = dt.datetime.now(dt.UTC)
-    cached = cached_read_token(cache, needed, app_id, now)
-    if cached is None:
-        covered = _read_set(component, product_home, owner, reach, app_id, path)
-        outside = [r for r in needed if r.lower() not in {c.lower() for c in covered}]
-        if outside:
-            listed = ", ".join(covered) or "none"
-            raise ReleaseError(
-                f"{what} names {outside[0]}, which isn't {product_home} or a repo its [product] repos lists, save this "
-                f"one; the read token for {owner} covers: {listed} (D-84)"
-            )
-        try:
-            cached = mint_read(app_id, covered, path, now, reach.signer, reach.api)
-        except NotInstalled as exc:
-            raise ReleaseError(f"{exc}; install it with `{cli_command()} app-install {' '.join(covered)}`") from None
-        save_product_token(cache, cached)
-    # the session's gh helper comes first on PATH and would put the session's token on gh: skip it
-    binary = resolve_gh(state_dir(Git(top)) / HELPERS, reach.environ.get("PATH", ""))
-    bucket = Bucket.app(app_id, owner).name  # S-155-3: the read token's, the App's on wanted's owner
-    env = {**as_app(reach.environ, cached.value, bucket), "GH_REPO": target}
-    return reach.runner([str(binary), *gh_args], env)  # `run_gh`: a read through forge.call (S-166-28)
-
-
-def _gh_default(environ: Mapping[str, str], origin: str | None) -> str | None:
-    """The repo gh works on when its arguments name none: GH_REPO's ([HOST/]OWNER/REPO), else
-    the checkout's origin; None when neither names one"""
-    gh_repo = environ.get("GH_REPO")
-    return (named_repo(["-R", gh_repo]) if gh_repo else None) or origin
-
-
-def _text_repo(args: Sequence[str], environ: Mapping[str, str], origin: str | None) -> str | None:
-    """The repo a text write names or gh works on; None for a call that can't be one, and for a -R that
-    is no repo of github.com, whose items shipmill can't name"""
-    if not args or args[0] not in ("api", *GROUP_FLAGS):
-        return None
-    given = repo_value(args)
-    if given is None:
-        return _gh_default(environ, origin)
-    return on_github(given)
-
-
-@dataclass(frozen=True, slots=True)
-class _Sent:
-    """A write the leak check reads (spec 081): gh's args as gh would get them, the reader of
-    the files they name, the stdin a `-` names, the checkout whose untracked .env files hold
-    secrets (None outside one git reads), and the repo gh works on when the args name none"""
-
-    gh_args: list[str]
-    read: BodyRead
-    stdin: TextIO
-    top: Path | None
-    default: str | None
-
-
-@dataclass(frozen=True, slots=True)
-class _Reach:
-    """The gh, its env, and the capture the leak check reads a repo's visibility with, and the
-    probe it reads a referenced repo's with, whose 404 is an expected answer (#2067)"""
-
-    binary: Path
-    env: Mapping[str, str]
-    capture: GhCapture
-    probe: GhProbe
-
-
-def _leak_check(sent: _Sent, reach: _Reach, private_home: Path) -> bytes | None:
-    """Spec 081: the bytes the write's args send through stdin (`--body-file -`, `-F key=@-`,
-    `--input -`, a gist's `-`), read once here and checked as their UTF-8 decode (a byte that
-    doesn't decode read as U+FFFD, so the text around it is still checked), for gh to get
-    unchanged on its stdin with its args unchanged; None when they read no stdin. A write (any call `is_read` doesn't
-    read as a read) exits 2 before gh runs when the text it sends holds a private term and its
-    repo is public, or a secret's exact value or a known token format in any repo; so does a
-    private file that doesn't load or a secret file that can't be read, findings or not. The
-    repo's visibility is read once, and only when a term is listed (S-081-3, S-081-4). gitleaks
-    8.19 or newer on PATH adds its findings (S-081-7); a write that goes on prints its
-    high-entropy warnings (S-081-8). To a public repo, a write naming an owner/name the token at
-    hand reads as private exits 2 (S-081-18), and so does every write from a checkout with
-    [agents] while the private file is missing (S-081-19, D-102); the visibility is then read
-    too, each repo once. Nothing turns it off (S-081-16)"""
-    if is_read(sent.gh_args):
-        return None
-    private = Private.load(private_home)
-    taken: list[bytes] = []  # stdin, read once however many flags name it
-
-    def read(flag: str, path: str) -> str:
-        if path != "-":
-            return sent.read(flag, path)
-        if not taken:
-            taken.append(stdin_bytes(sent.stdin))
-        return taken[0].decode("utf-8", errors="replace")
-
-    texts = sent_texts(sent.gh_args, read)
-    visibility = functools.cache(functools.partial(_visibility, reach=reach))  # each repo read once
-    referenced = functools.cache(functools.partial(_referenced_visibility, reach=reach))
-    vet = Vet(private, sent.top, visibility, reach.env, referenced=referenced, agents=has_agents(sent.top))
-    vet.check("shipmill gh", texts, write_repo(sent.gh_args, sent.default))
-    return taken[0] if taken else None
-
-
-def _tee_through(runner: GhRunner) -> GhTee:
-    """A tee that runs gh with runner, which takes no stdin and gives no output: for a stand-in
-    runner given alone, so a create through it names no item (S-158-37)"""
-
-    def tee(argv: Sequence[str], env: Mapping[str, str], stdin: bytes | None) -> tuple[int, str]:
-        return runner(argv, env), ""
-
-    return tee
-
-
-def _feed_through(runner: GhRunner) -> GhFeed:
-    """A feed that runs gh with runner, which takes no stdin: for a stand-in runner given alone"""
-
-    def feed(argv: Sequence[str], env: Mapping[str, str], stdin: bytes) -> int:
-        return runner(argv, env)
-
-    return feed
-
-
-@dataclass(frozen=True, slots=True)
-class _GhBudget:
-    """Spec 114: the host's ledger and the bucket a `shipmill gh` call spends"""
-
-    ledger: Ledger
-    bucket: Bucket
-
-
-def _gh_budget(environ: Mapping[str, str], home: Path, bucket: Bucket) -> _GhBudget:
-    return _GhBudget(Ledger(ledger_dir(environ, home)), bucket)
-
-
-def _run_checked(
-    runner: GhRunner,
-    feed: GhFeed,
-    argv: list[str],
-    env: Mapping[str, str],
-    stdin: bytes | None,
-    budget: _GhBudget | None = None,
-) -> int:
-    """gh run with argv as given: fed the stdin the leak check read, else on the terminal's;
-    admitted first on budget's bucket when given, a read at the session's priority (S-114-3).
-    It admits by the ledger as it stands, reads no rate, and takes no write turn: in a session
-    its gh is the session's gh helper, which does both, and the gates' ticks keep the ledger read"""
-    if budget is not None:
-        priority = priority_of(argv[1:], Priority.SESSION, env)
-        refused = admit(budget.ledger, budget.bucket, priority, argv[1:], lambda: None, Clock())
-        if refused is not None:
-            return refused
-    return runner(argv, env) if stdin is None else feed(argv, env, stdin)
-
-
-def _visibility(repo: str, reach: _Reach) -> Visibility | None:
-    """S-081-3: the repo's visibility as `gh api repos/<repo>` reads it; None when the read
-    fails or says something else, which the check reads as public"""
-    return visibility_of(*reach.capture([str(reach.binary), "api", f"repos/{repo}", "--jq", ".visibility"], reach.env))
-
-
-_NOT_FOUND = re.compile(r"\(HTTP 404\)")  # gh api's error for a repo that doesn't exist or the token can't see
-
-
-def _referenced_visibility(repo: str, reach: _Reach) -> Visibility | None:
-    """S-081-18: the visibility of a repo a write's text names, as `_visibility` reads it; None
-    when the read fails. A 404 is an expected answer, since a path such as tests/test_x.py reads
-    as owner/name, so its stderr is kept out of the output (#2067); any other failure's stderr is
-    printed as gh prints it: to file descriptor 2, which gh's own stderr is, after what shipmill
-    printed before it"""
-    code, out, err = reach.probe([str(reach.binary), "api", f"repos/{repo}", "--jq", ".visibility"], reach.env)
-    if err and not (code != 0 and _NOT_FOUND.search(err)):
-        sys.stderr.flush()
-        with open(2, "w", encoding="utf-8", closefd=False) as terminal:
-            terminal.write(err)
-    return visibility_of(code, out)
-
-
 @dataclass(frozen=True, slots=True)
 class _GhPath:
-    """What `shipmill gh` runs with besides its arguments, for a command of shipmill's own whose
-    GitHub calls go through it (spec 053)"""
+    """What a command of shipmill's own writes to GitHub with (spec 053): the App's reach, the environment
+    and home its key is found by, and the writer"""
 
     reach: AppReach
     environ: Mapping[str, str]
     home: Path
-    readers: _GhReaders
+    writer: Callable[..., ForgeWriter] = ForgeWriter
 
     def settle_login(self) -> _SettleLogin:
         """The App bot login the item cache follows this path's writes with (spec 158 section 11)"""
@@ -3217,7 +2003,6 @@ def _follow(
 
 # S-160-3 (D2): the kinds no session writes that each operation's own route composes, which
 # WRITER_BY_OPERATION passes on that route alone; the status comment's is `--status`'s own
-WAIT_PAIRS = ComposedPairs.of("waits-on")
 
 
 def _login_or_none(root: Path) -> str | None:
@@ -3226,19 +2011,6 @@ def _login_or_none(root: Path) -> str | None:
         return host_login(root)
     except ReleaseError:
         return None
-
-
-def _answered[C: model.Change](ref: model.ItemRef, out: str, what: str, change: Callable[[Mapping[str, Any]], C]) -> C:
-    """Spec 158 section 11: the change a write that went through (exit 0) names, from GitHub's
-    JSON answer; one that can't be read raises `operations.Written` naming the item, so the
-    adapter's settle drops its row as it drops a row no change names (review F-1)"""
-    try:
-        return change(write_answer(out, what))
-    except ReleaseError as error:
-        if isinstance(error, operations.Written):
-            raise
-        url = f"https://github.com/{ref.repo}/issues/{ref.number}"
-        raise operations.Written(f"{what} wrote, but {error}", url, touched=(ref,)) from error
 
 
 def _app_create(
@@ -3345,8 +2117,8 @@ def _gate_progress(top: Path, repo: str, path: _GhPath) -> Callable[[], StatusWr
         identity = gh_identity_of(top)
         if identity.app_id is None and identity.identity is not WriteAs.HOST:
             return None
-        out = path.readers.writer(top, repo, "gate", environ=path.environ, home=path.home, reach=path.reach)
-        return functools.partial(_write_status, top, out)
+        out = path.writer(top, repo, "gate", environ=path.environ, home=path.home, reach=path.reach)
+        return functools.partial(status_comment, top, out)
 
     return made
 
@@ -3472,35 +2244,6 @@ def _doctor_repo(root: Path) -> str | None:
     """The repo doctor reads the plugin's installs for: the origin's, or None without a GitHub
     origin, which doctor's remote check reports"""
     return _known_origin(root)
-
-
-def _hold_head(
-    write: gh_landing.HeadWrite, readers: _GhReaders, top: Path, binary: Path, env: Mapping[str, str]
-) -> None:
-    """Read the head of the pull request write names, as gh resolves it, and refuse a protected one"""
-    if write.repo is None:
-        repo, number = pull_url(readers.merge(top, binary, env).pull_of(write.selector))
-    else:
-        repo, number = write.repo, int(write.selector or "")
-    code, pull = readers.current([str(binary), "api", f"repos/{repo}/pulls/{number}"], env)
-    if code != 0:
-        raise ReleaseError(
-            f"{write.what} is refused: gh couldn't read pull request {number} of {repo} (exit {code}), so the branch "
-            "it writes isn't known; run it again"
-        )
-    gh_landing.hold_head(write, pull)
-
-
-def _default_branch(top: Path, repo: str) -> str | None:
-    """repo's default branch by the checkout's origin/HEAD; None for another repo than its origin, or unset"""
-    origin, git = _known_origin(top), Git(top)
-    if (
-        origin is None
-        or repo.lower() != origin.lower()
-        or not git.ok("symbolic-ref", "-q", f"refs/remotes/{DEFAULT_REF}")
-    ):
-        return None
-    return git.run("symbolic-ref", "--short", f"refs/remotes/{DEFAULT_REF}").strip().removeprefix("origin/")
 
 
 def _known_origin(root: Path) -> str | None:

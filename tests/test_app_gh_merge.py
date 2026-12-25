@@ -10,8 +10,6 @@ from typing import Any, cast
 
 import pytest
 
-from shipmill.app_gh import GhCapture
-from shipmill.cli import main
 from shipmill.commands import script_pr__gate as pr_gate
 from shipmill.config import CONFIG_PATH
 from shipmill.domain.gate.pull_change import FileChange, IssueParent, PullChange, RunAttempt, RunJob, SpecIssue
@@ -29,11 +27,13 @@ from shipmill.domain.items.credit import (
 from shipmill.domain.items.merge import Merge
 from shipmill.errors import ReleaseError
 from shipmill.forge.gh_merge import merge_flags, merge_of, with_body
+from shipmill.forge.gh_run import GhCapture
 from shipmill.github import MergeMethods
 from shipmill.ops.refusal import Code, Next
 from shipmill.ops.result import Reported
 
 from .conftest import POLICY, Repo, guarded_home
+from .gh_main import main
 from .test_agent_marker import HOST_IDENTITY, sent
 from .test_app import APP_ID, REPO, FakeSigner, key_file
 from .test_app_token import FAKE_GH, MintApi, executable

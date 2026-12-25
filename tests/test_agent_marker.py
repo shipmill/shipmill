@@ -13,18 +13,19 @@ from pathlib import Path
 import pytest
 
 from shipmill.agent_marker import BODY_LIMIT, PAIR, carries, marked, stripped, unmarked
-from shipmill.app_gh import body_reader
-from shipmill.cli import main
 from shipmill.domain.items.origin import Origin
 from shipmill.domain.items.text_write import TextRecord
 from shipmill.errors import ReleaseError
-from shipmill.forge.gh_text import BodyRead, TextCall, TextHub, text_call
+from shipmill.forge.gh_run import body_reader
+from shipmill.forge.gh_text import BodyRead, TextCall, text_call
+from shipmill.forge.text_hub import TextHub
 from shipmill.github import CUT_MARK, PROPOSAL_LABEL
 from shipmill.ops.text_write import filed as filed_body
 from shipmill.policy import Lane
 from shipmill.propose import Outcome, marker, upsert
 
 from .conftest import guarded_home
+from .gh_main import main
 from .test_app import BOT, REPO, FakeSigner, key_file
 from .test_app_gh import WITH_APP, Host, Runner, checkout
 from .test_app_token import FAKE_GH, MintApi, executable

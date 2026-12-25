@@ -1,7 +1,5 @@
 """Spec 169 slice 19 (S-169-30): the watch's rows of a product's upstream reports (spec 038), from `state
-upstream`'s rows. Each names its reports as owner/repo#N, never a report's text or note (D-16). Lifted
-from `state/watch.py`.
-"""
+upstream`'s rows. Each names its reports as owner/repo#N, never a report's text or note (D-16)"""
 
 from collections.abc import Sequence
 from pathlib import Path

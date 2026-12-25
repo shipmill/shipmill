@@ -243,7 +243,6 @@ RAW_NODES_BY_MODULE: dict[str, tuple[str, ...]] = {
         "accept_named",
         "decline_reason",
         "goal_asked",
-        "relayed_answer",
         "served_goals",
         "stop_reason",
     ),

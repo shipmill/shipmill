@@ -11,11 +11,11 @@ import pytest
 
 from shipmill import UVX, cli_command
 from shipmill.agents import AgentsConfig, WriteAs
-from shipmill.app_gh import is_read
-from shipmill.cli import main
 from shipmill.errors import ReleaseError
+from shipmill.forge.gh_kind import is_read
 
 from .conftest import guarded_home
+from .gh_main import main
 from .test_agent_marker import sent
 from .test_app import APP_ID, REPO, FakeSigner, key_file
 from .test_app_gh import WITH_APP, Host, Runner, checkout, outside

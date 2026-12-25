@@ -10,7 +10,7 @@ import pytest
 
 from shipmill import plan_marks, question_family
 from shipmill.agent_marker import marked, stripped
-from shipmill.domain.items import intake_answers, intake_rows, plan_answers, plan_rows
+from shipmill.domain.items import intake_rows, plan_answers, plan_rows
 from shipmill.forge import intake_reads, plan_filing, plan_reads
 
 from . import intake_out, items, pairs, plans, questions, threads, verdicts
@@ -690,8 +690,6 @@ def test_d93_a_relays_note_is_prose_no_reader_reads() -> None:
     closed = {"state": "CLOSED", "reason": "NOT_PLANNED"}
     noted = open_plan(20, relay("decline", 10, prose="\n\nNote: the maintainer said so in chat"), **closed)
     assert state_of(noted, maintainers=MAINTAINERS) == ("PLAN_DECLINED", "closed as not planned with no reason")
-    split = relay("Split W-2 in two", 10, prose="\n\nNote: relayed from the session")
-    assert intake_answers.relayed_answer(split, BOT, MAINTAINERS) == "Split W-2 in two"
 
 
 def test_s028_18_a_relay_older_than_the_newest_revision_is_stale() -> None:

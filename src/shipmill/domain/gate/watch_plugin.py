@@ -1,7 +1,7 @@
 """Spec 169 slice 19 (S-169-30): the watch's rows of the shipmill plugin on this host (specs 031 and
 039): the installs that apply to the repo against the latest release, the keyed ones that shadow the user
-install, the person's shipmill on PATH, and a user skill that answers in place of the plugin's. Lifted
-from `state/watch.py`; `store.watch_host` reads the host.
+install, the person's shipmill on PATH, and a user skill that answers in place of the plugin's.
+`store.watch_host` reads the host.
 """
 
 from collections.abc import Callable, Sequence

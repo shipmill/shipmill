@@ -16,12 +16,12 @@ from typing import Any
 import pytest
 
 from shipmill.app import CACHE, Token, app_check, save_token, write_helpers
-from shipmill.cli import main
 from shipmill.gate import state_dir
 from shipmill.gitrepo import Git
 
 from . import questions, verdicts, watch_out
 from .conftest import guarded_home
+from .gh_main import main
 from .test_agent_marker import sent
 from .test_app import APP_ID, BOT_PATH, REPO, FakeApi, FakeSigner, key_file
 from .test_app_gh import WITH_APP, Host, Runner, checkout, gh

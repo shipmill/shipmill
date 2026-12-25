@@ -7,6 +7,8 @@ two underscores: `commands/script_pr__gate.py` is `script pr-gate`. A command mo
 - `run(argv)`: parses the arguments with `arguments` and returns `read`'s result, or the
   `ops.Effect` of an operation that writes, which `commands.frame` runs
 - `OWN_TEXT = True` where its `--text` takes a value, so it chooses no output
+- `PASSES_THROUGH = True` where it runs another program on that program's own words: they reach `run`
+  after a `--`, and a refusal is lines on stderr, since stdout is the program's
 
 It prints nothing: the runner, `commands.entry`, finds the result's view and prints it. `MOVED`
 is read from the names of the folder's own files, so adding a command edits no table.
@@ -60,11 +62,18 @@ MOVED: Mapping[Words, str] = modules(Path(__file__).parent)
 @dataclass(frozen=True, slots=True)
 class Found:
     """A moved command an argument list names: its words, its module's name, and the arguments it
-    gets, a `--repo` given before its words first, so one given after them wins"""
+    gets, a `--repo` given before its words first, so one given after them wins. ahead counts the
+    arguments given before its words"""
 
     words: Words
     module: str
     rest: tuple[str, ...]
+    ahead: int = 0
+
+    @property
+    def passed(self) -> tuple[str, ...]:
+        """The arguments of a command that `PASSES_THROUGH`: a `--` before the other program's words"""
+        return (*self.rest[: self.ahead], "--", *self.rest[self.ahead :])
 
 
 def ahead(argv: Sequence[str]) -> tuple[tuple[str, ...], tuple[str, ...]]:
@@ -94,7 +103,7 @@ def find(argv: Sequence[str], moved: Mapping[Words, str] = MOVED) -> Found | Non
     if not matches:
         return None
     words = max(matches, key=len)
-    return Found(words, moved[words], (*repo, *rest[len(words) :]))
+    return Found(words, moved[words], (*repo, *rest[len(words) :]), len(repo))
 
 
 class Arguments(argparse.ArgumentParser):

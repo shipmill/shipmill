@@ -1,5 +1,5 @@
 """Spec 166 build 10 (#3276): forge's routed spawns and marked writes. The spawns spec 155 names
-and `app_gh.tee_gh` run gh through `forge.call`, which records each in the call ledger, and no
+and `gh_run.tee_gh` run gh through `forge.call`, which records each in the call ledger, and no
 other gh process starts outside gh_call's spawn and the exceptions spec 155 names (F-7, S-155-2);
 each place that puts an App token in gh's environment names its bucket beside it (S-155-3); and a
 marked write carries the `call` pair `domain.marks.codec` renders, read back before it runs again
@@ -17,19 +17,19 @@ from pathlib import Path
 import pytest
 
 from shipmill import agent_marker, forge, gate
-from shipmill.app_gh import capture_gh, feed_gh, probe_gh, run_routed, tee_gh
-from shipmill.cli import _GhReaders, main
 from shipmill.domain.marks import codec
 from shipmill.forge import gate_gh, marked
 from shipmill.forge.budget import Priority, Ran, call_ran
 from shipmill.forge.call_ledger import CallLedger, CallLine, Result
 from shipmill.forge.call_path import BUCKET_ENV
+from shipmill.forge.gh_run import Runs, capture_gh, feed_gh, probe_gh, run_routed, tee_gh
 from shipmill.forge.writer import as_app, as_person
 from shipmill.github_budget import Bucket, ledger_dir
 from shipmill.scripts import precheck
 from shipmill.tick_read import AS_APP, WITHOUT_APP, TickReads
 
 from . import watch_out as watch
+from .gh_main import main
 from .test_app import APP_ID, FakeSigner, key_file
 from .test_app_gh import Host, Runner, checkout
 from .test_app_token import FAKE_GH, executable
@@ -116,8 +116,7 @@ def test_s166_28_the_gates_login_read_and_the_component_read_go_through_forge_ca
         ("host", "gh api user"),
         (APP.name, "gh issue view 4"),  # the read token's bucket (S-155-3)
     }
-    readers = _GhReaders(*([None] * 8))  # type: ignore[arg-type]
-    assert readers.read is run_routed  # `shipmill gh --product`'s read in a component, unless a runner stands in
+    assert Runs().routed is run_routed  # `shipmill gh --product`'s read in a component, unless a runner stands in
 
 
 # proves: S-155-2
@@ -154,11 +153,14 @@ SITES = {
     ("forge/budget.py", "graphql_probe.probe"): "exception: the rate probe, GraphQL's rateLimit",
     ("host_pause.py", "rate_probe.probe"): "exception: the host pause's rate probe",
     ("app_create.py", "host_token.gh"): "exception: `gh auth token`, which asks GitHub nothing",
-    ("app_gh.py", "run_gh"): "exception: `shipmill gh` from a terminal, or streaming (`--paginate`, `--watch`, stdin)",
-    ("app_gh.py", "feed_gh"): "exception: `shipmill gh` from a terminal",
-    ("app_gh.py", "tee_gh"): "exception: `shipmill gh` from a terminal",
+    (
+        "forge/gh_run.py",
+        "run_gh",
+    ): "exception: `shipmill gh` from a terminal, or streaming (`--paginate`, `--watch`, stdin)",
+    ("forge/gh_run.py", "feed_gh"): "exception: `shipmill gh` from a terminal",
+    ("forge/gh_run.py", "tee_gh"): "exception: `shipmill gh` from a terminal",
     ("forge/budget.py", "run_relayed"): "F-8: `shipmill gh`'s write and the session helper's, admitted first; 4.2",
-    ("app_gh.py", "_spawn"): "F-8: `shipmill gh`'s read, admitted by `cli._run_checked`; 4.2",
+    ("forge/gh_run.py", "_spawn"): "F-8: `shipmill gh`'s read, admitted by `gh_run.admitted`",
     ("gate.py", "run_command"): "gh goes to gh_call.run first; the rest is claude and git",
     ("gate.py", "spawn_detached"): "a headless claude session",
     ("app.py", "Openssl.sign"): "openssl",
@@ -254,7 +256,11 @@ def test_s166_28_no_gh_subprocess_outside_gh_call_and_the_named_exceptions() -> 
     plain_gh = {site for site, programs in found.items() if "gh" in programs}
     assert not (unread | plain_gh) - set(SITES), sorted((unread | plain_gh) - set(SITES))
     assert not set(SITES) - (unread | plain_gh), f"SITES names calls that are gone: {sorted(set(SITES) - unread)}"
-    routed = {("app_gh.py", "capture_gh"), ("app_gh.py", "probe_gh"), ("scripts/precheck.py", "gh_transport.transport")}
+    routed = {
+        ("forge/gh_run.py", "capture_gh"),
+        ("forge/gh_run.py", "probe_gh"),
+        ("scripts/precheck.py", "gh_transport.transport"),
+    }
     assert not routed & set(found)  # F-7: their spawn is forge.call's now
 
 

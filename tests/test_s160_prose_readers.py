@@ -138,11 +138,9 @@ def _called(name: str, *skip: str) -> list[str]:
 
 
 def test_s160_24_s160_31_no_state_reader_reads_a_relays_line() -> None:
-    """The relaying commands (answer.py, moves.py) read back what they wrote; no reader calls
-    relayed_answer, and relay_text and parse_relay are called by nothing"""
-    assert {spot.split(":")[0] for spot in _called("relayed_answer")} <= {"answer.py", "moves.py"}
-    assert _called("relay_text") == [] and _called("parse_relay") == []
-    assert not hasattr(intake_answers, "relay_text")
+    """What read one, `relayed_answer`, `relay_text` and `parse_relay`, is gone"""
+    for name in ("relayed_answer", "relay_text", "parse_relay"):
+        assert _called(name) == [] and not hasattr(intake_answers, name)
 
 
 def test_s160_32_the_retros_relayed_answer_is_its_option_key() -> None:

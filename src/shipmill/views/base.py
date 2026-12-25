@@ -48,7 +48,9 @@ class View[T]:
     - `bare`: the one field printed as it is, a shell value or a document, unless `--json` is given
     - `stream`: the command returns results one after another: a JSON line each off a terminal, a
       text line each on one, or the lines of its `exception`
-    - `rows`: a list printed one line per row, after `text`'s lines"""
+    - `rows`: a list printed one line per row, after `text`'s lines
+    - `passed`: the field with the exit code of a program whose output already went out as the
+      command's own, so nothing is printed"""
 
     model: type[T]
     text: tuple[str, ...] = ()
@@ -57,22 +59,29 @@ class View[T]:
     bare: str | None = None
     stream: bool = False
     rows: Rows | None = None
+    passed: str | None = None
 
     def __post_init__(self) -> None:
         if not dataclasses.is_dataclass(self.model):
             raise TypeError(f"a view's model is a dataclass of fields, not {self.model!r}")
-        forms = [name for name in ("exception", "bare", "rows") if getattr(self, name) is not None]
+        forms = [name for name in ("exception", "bare", "rows", "passed") if getattr(self, name) is not None]
         forms += ["stream"] if self.stream and self.exception is None else []
         if len(forms) > 1:
             raise TypeError(f"{self._name}'s view declares one text form, not {forms}")
         if self.bare is not None and self.text:
             raise TypeError(f"{self._name}'s view prints {self.bare} bare, so it names no text beside it")
-        needed = self.bare is None and self.rows is None
+        if self.passed is not None and (self.text or self.exits is not None):
+            raise TypeError(f"{self._name}'s view passes {self.passed} on, so it names no text or exits beside it")
+        needed = self.bare is None and self.rows is None and self.passed is None
         if (needed and not self.text) or len(set(self.text)) != len(self.text):
             raise TypeError(f"{self._name}'s view names each field its text shows once, not {self.text!r}")
         self._known(self.model, self.text, "view")
         if self.bare is not None:
             self._known(self.model, (self.bare,), "bare")
+        if self.passed is not None:
+            self._known(self.model, (self.passed,), "passed")
+            if typing.get_type_hints(self.model)[self.passed] is not int:
+                raise TypeError(f"{self._name}.{self.passed} is no int, so it is no exit code")
         if self.rows is not None:
             self._check_rows(self.rows)
         if self.exits is not None:
@@ -117,7 +126,9 @@ class View[T]:
             raise TypeError(f"{self._name}'s exit codes are whole numbers from 0 to 255, not {bad}")
 
     def exit_code(self, answer: T) -> int:
-        """The exit code the answer's outcome declares, 0 when the view declares none"""
+        """The exit code the answer passes on, or its outcome declares; 0 when the view declares none"""
+        if self.passed is not None:
+            return int(getattr(answer, self.passed))
         return 0 if self.exits is None else self.exits.codes[getattr(answer, self.exits.field)]
 
     @staticmethod

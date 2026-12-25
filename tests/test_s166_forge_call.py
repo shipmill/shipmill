@@ -1,6 +1,6 @@
 """Spec 166 build 9 (#3275): the gh call path is `forge/`'s. `forge.call` owns the one loop of
 attempts and `gh_call.run` is its shim (F-2); gh_call.py's rules are `forge.gh_call` and the
-scripts are a guard and a call (F-6); forge imports nothing of `app_gh` or `claude_pause` (F-4,
+scripts are a guard and a call (F-6); forge imports nothing of `claude_pause` (F-4,
 F-5); the budget's types are `BudgetRecord` and `BudgetHold`, and `RelationFailed` is named (F-3,
 O-8, O-9)"""
 
@@ -12,9 +12,9 @@ import textwrap
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
-from shipmill import app_gh, forge, github_budget
+from shipmill import forge, github_budget
 from shipmill import gh_call as bridge
-from shipmill.forge import budget, call_path, gh_kind
+from shipmill.forge import budget, call_path
 from shipmill.forge import gh_call as rules
 from shipmill.forge.call_ledger import CallLedger, Result
 from shipmill.scripts import gh_call as package_script
@@ -106,27 +106,11 @@ def test_s166_25_the_scripts_hold_a_guard_and_a_call_alone() -> None:
     assert bridge.module() is rules
 
 
-def test_s166_26_forge_imports_nothing_of_app_gh_or_claude_pause() -> None:
-    """F-4, F-5: no forge module imports `app_gh` or `claude_pause`, at any depth"""
+def test_s166_26_forge_imports_nothing_of_claude_pause() -> None:
+    """F-4, F-5: no forge module imports `claude_pause`, at any depth"""
     for path in sorted(FORGE.rglob("*.py")):
         for found in imports(SRC, path):
-            assert not under(found.target, ("shipmill.app_gh", "shipmill.claude_pause")), (path, found)
-
-
-def test_s166_26_app_gh_imports_is_read_and_api_endpoint_from_forge() -> None:
-    """F-4: `app_gh` takes `is_read`, `api_endpoint` and the retry rules from `forge.gh_kind` and
-    declares none of them"""
-    tree = ast.parse(inspect.getsource(app_gh))
-    taken = {
-        alias.name
-        for node in tree.body
-        if isinstance(node, ast.ImportFrom) and node.module == "shipmill.forge.gh_kind"
-        for alias in node.names
-    }
-    assert {"is_read", "api_endpoint", "api_flags", "retried", "unsure", "WRITE_UNSURE", "on_terminal"} <= taken
-    declared = {node.name for node in tree.body if isinstance(node, ast.FunctionDef)}
-    assert not {"is_read", "api_endpoint", "api_flags", "retried", "unsure", "on_terminal", "_scan"} & declared
-    assert app_gh.is_read is gh_kind.is_read and app_gh.api_endpoint is gh_kind.api_endpoint
+            assert not under(found.target, ("shipmill.claude_pause",)), (path, found)
 
 
 def test_s166_26_the_state_folder_is_passed_in(tmp_path: Path) -> None:

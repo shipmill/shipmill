@@ -12,11 +12,11 @@ from pathlib import Path
 import pytest
 
 from shipmill import item_cache, operations
-from shipmill.cli import main
 from shipmill.errors import ReleaseError
 from shipmill.model import Change, ItemRef, Known, Unread
 
 from . import writes as wt
+from .gh_main import main
 from .test_app import REPO, FakeSigner
 from .test_app_gh import Host, host
 from .test_app_token import MintApi

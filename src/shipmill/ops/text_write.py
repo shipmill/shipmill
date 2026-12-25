@@ -54,18 +54,6 @@ class TextHub(label_move.LabelHub, Protocol):
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class Rules:
-    """Whose write it is. `composed` are the kinds of the pairs its operation wrote, and `record` says
-    it writes a question, a decision or a verdict of its own; a session's own write, `hand`, has
-    neither. `origin` is where a new issue is filed from"""
-
-    origin: Origin
-    composed: frozenset[str] = frozenset()
-    record: bool = False
-    hand: bool = True
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
 class Sent(Result):
     """gh's exit code; the repos whose kept listing the write moved in a way no change says, and the
     items a comment went on"""
@@ -75,17 +63,17 @@ class Sent(Result):
     texts: tuple[ItemRef, ...] = ()
 
 
-def text_write(hub: TextHub, write: TextWrite, rules: Rules) -> Effect[Sent]:
-    """The write as gh made it, once every rule passed"""
-    body = vetted(write, rules)
+def text_write(hub: TextHub, write: TextWrite, origin: Origin) -> Effect[Sent]:
+    """The write as gh made it, once every rule passed. origin is where a new issue is filed from"""
+    body = vetted(write, origin)
     record = None
     if body is not None and write.record is not None:
         record = hub.record(write.record)
-        body = replaced(write, record, body, rules, keep_origin=hub.app)
+        body = replaced(write, record, body, keep_origin=hub.app)
     if write.closes is not None and write.kind is Kind.ISSUE:
-        _closing(hub, write, rules)
+        _closing(hub, write)
     if hub.app and write.labels is not None:
-        label_move.held(hub, write, rules.hand)
+        label_move.held(hub, write)
     if body is not None and write.act is Act.CREATE:
         login = hub.author(write.decided)
         body = body if login is None else _sized(write, closed_with(body, decided_by(login)))
@@ -95,7 +83,7 @@ def text_write(hub: TextHub, write: TextWrite, rules: Rules) -> Effect[Sent]:
 # -- the text --------------------------------------------------------------------------------------
 
 
-def vetted(write: TextWrite, rules: Rules) -> str | None:
+def vetted(write: TextWrite, origin: Origin) -> str | None:
     """The body to send, marked, or an edit's as given until its record is read; None for a write that
     sends none. Every refusal its text alone can meet comes here, before any token or read, and so does a
     pull request's opening, whatever its text (S-156-8)"""
@@ -104,17 +92,16 @@ def vetted(write: TextWrite, rules: Rules) -> str | None:
     if write.body is None:
         return None
     files = write.act is Act.CREATE and write.kind is Kind.ISSUE
-    body, composed = write.body, rules.composed
+    body = write.body
     if files:  # its `filed` pair comes from the session's environment, never the body
         _by_hand(write, [pair for pair in added(body, "") if pair[1] == FILED_KIND], "holds")
-        if not rules.record and write.what.startswith("gh issue"):
-            body = filed(body, rules.origin)
-        composed |= {FILED_KIND}
+        if write.what.startswith("gh issue"):
+            body = filed(body, origin)
     if write.act not in (Act.EDIT, Act.OTHER) and write.record is None:
         body = _sized(write, marked(body))
-    _operations(write, body, rules)
+    _operations(write, body)
     if write.record is None:
-        _by_hand(write, held(body, composed)[0], "holds")
+        _by_hand(write, held(body, {FILED_KIND} if files else ())[0], "holds")
     if broken := held(body)[1]:
         lines = body.splitlines()
         said = "; ".join(f"line {line} {lines[line - 1].strip()!r}: {why}" for line, why in broken)
@@ -173,7 +160,7 @@ def _by_hand(write: TextWrite, pairs: list[tuple[int, str]], how: str) -> None:
     )
 
 
-def _operations(write: TextWrite, text: str, rules: Rules) -> None:
+def _operations(write: TextWrite, text: str) -> None:
     """A record an operation writes, by its marker, or by the words that stood for it: a relay and a
     wait in a comment, and a question, a decision, a verdict that allows work and an item's `spec_for`
     in any new text. What an edit may keep of those is told once its record is read"""
@@ -182,13 +169,13 @@ def _operations(write: TextWrite, text: str, rules: Rules) -> None:
     comment = write.edits_comment or (not edit and write.act in (Act.COMMENT, Act.CLOSE, Act.REOPEN))
     if comment and not edit and len(write.on) == 1:
         n = str(write.on[0].number)
-    if comment and "relay" not in rules.composed:
+    if comment:
         header = question_family.DECISION_BY_NAMED.match(question_family.first_line(text))
         if question_family.is_relay(body) or header is not None:
             raise _relay(write, n)
-    if comment and "waits-on" not in rules.composed and any(k == "waits-on" for _, k, _ in codec.written(text, ANY)):
+    if comment and any(k == "waits-on" for _, k, _ in codec.written(text, ANY)):
         raise _wait(write, n)
-    if rules.record or write.act is Act.OTHER:
+    if write.act is Act.OTHER:
         return
     if question_family.is_question(body) and (write.edits_comment or not edit):
         raise _question(write)
@@ -290,17 +277,16 @@ def _spec_for(write: TextWrite, why: str) -> Refused:
 # -- an edit ---------------------------------------------------------------------------------------
 
 
-def replaced(write: TextWrite, record: TextRecord, body: str, rules: Rules, *, keep_origin: bool) -> str:
+def replaced(write: TextWrite, record: TextRecord, body: str, *, keep_origin: bool) -> str:
     """The body an edit sends in the record's place: marked exactly when the record is, and with a pull
     request's origin lines kept. An edit that writes, drops or changes a pair an operation owns is
     refused, and so is any edit of a question"""
     was = record.body
-    _by_hand(write, added(body, was, rules.composed), "adds or changes")
-    if not rules.record:
-        _over(write, was, marked(body))
-    if rules.hand and write.edits_comment and question_family.is_question(was):
+    _by_hand(write, added(body, was), "adds or changes")
+    _over(write, was, marked(body))
+    if write.edits_comment and question_family.is_question(was):
         raise _question(write)
-    lost = dropped(body, was) if rules.hand else []
+    lost = dropped(body, was)
     if lost:
         kind, pair = lost[0]
         said = (
@@ -339,13 +325,13 @@ def _over(write: TextWrite, was: str, edited: str) -> None:
 # -- a close ---------------------------------------------------------------------------------------
 
 
-def _closing(hub: TextHub, write: TextWrite, rules: Rules) -> None:
+def _closing(hub: TextHub, write: TextWrite) -> None:
     """An issue whose newest verdict says it won't be done doesn't close as completed, and as the App
     none closes over a person's step still open under it (#1313)"""
-    if not (hub.app or (rules.hand and write.closes is Closed.COMPLETED)):
+    if not (hub.app or write.closes is Closed.COMPLETED):
         return
     ref = write.one("the issue's verdict and open sub-issues")
-    if rules.hand and write.closes is Closed.COMPLETED:
+    if write.closes is Closed.COMPLETED:
         word = _verdict_of(hub.thread(ref), hub.login())
         if word is not None and word in NOT_DONE:
             again = f'{cli_command()} gh issue close {ref.number} -R {ref.repo} --reason "not planned"'

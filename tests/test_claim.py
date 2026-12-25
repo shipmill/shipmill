@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 
 from shipmill import commands
-from shipmill.cli import _gate_claims, _gate_writes, _GhPath, _GhReaders
+from shipmill.cli import _gate_claims, _gate_writes, _GhPath
 from shipmill.commands import claim, entry
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.claim import CLAIM_MINUTES, PREFIX, Claim, ClaimNumber, Holder, Until
@@ -558,11 +558,7 @@ def test_s102_18_100_refs_are_deleted_a_call(claims: Claims) -> None:
 
 
 def gate_path(environ: dict[str, str], home: Path) -> _GhPath:
-    def unused(*args: object) -> Any:
-        raise AssertionError("unused")
-
-    readers = _GhReaders(unused, unused, unused, unused, unused, home, unused, unused)  # type: ignore[arg-type]
-    return _GhPath(AppReach(Unreached(), Unreached(), Unreached()), environ, home, readers)  # type: ignore[arg-type]
+    return _GhPath(AppReach(Unreached(), Unreached(), Unreached()), environ, home)  # type: ignore[arg-type]
 
 
 class Unreached:

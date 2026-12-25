@@ -8,9 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import cli, marker_text
+from shipmill import marker_text
 from shipmill.agent_marker import marked
-from shipmill.app_gh import ComposedPairs
 from shipmill.domain.items.readings import bodies
 from shipmill.domain.marks import review_marks
 from shipmill.domain.marks.hand import OPERATION_WRITES
@@ -71,11 +70,6 @@ def code_of(raised: pytest.ExceptionInfo[Refused]) -> Code:
 def test_s160_3_every_kind_no_session_writes_names_the_command_that_writes_it() -> None:
     assert sorted(OPERATION_WRITES) == NOT_SESSION
     assert "withdrawn" not in NOT_SESSION  # needs-decision.md's template: a session takes its question back
-
-
-def test_s160_3_a_route_composes_only_kinds_no_session_writes() -> None:
-    with pytest.raises(ReleaseError, match="verdict is no kind an operation alone writes"):
-        ComposedPairs.of("verdict")
 
 
 BY_OPERATION = {  # a comment's records, each refused by its own operation's rule first
@@ -157,31 +151,6 @@ def test_s160_3_a_hand_review_pair_posted_through_shipmill_gh_never_reaches_gh(t
     assert runner.calls == []
 
 
-# -- every route passes its own kinds, on create and on its later edits ----------------------
-
-ROUTES = {
-    "wait": (cli.WAIT_PAIRS, ("waits-on",)),
-}
-
-
-@pytest.mark.parametrize("route", sorted(ROUTES))
-def test_s160_3_each_route_passes_its_own_kinds_on_create_and_later_edits(route: str) -> None:
-    composed, kinds = ROUTES[route]
-    assert composed.kinds == frozenset(kinds)
-    for kind in kinds:
-        body = f"{sample(kind)}\n\nThe operation's text."
-        checked(comment(body), composed, record=True)
-        with pytest.raises(Refused):
-            checked(comment(body))
-        # its later edit, keeping the pair or changing it (a pool run's digests, a readings line)
-        checked(edit_of(f"{body}\nEdited."), composed, record=True, was=marked(body))
-        checked(edit_of(body), composed, record=True, was=marked("The comment before."))
-    other = next(kind for kind in ("review", "decided") if kind not in kinds)
-    with pytest.raises(Refused) as raised:  # a hand pair of another kind in a text the route carries
-        checked(comment(f"{sample(kinds[0])}\n\nText.\n\n{sample(other)}"), composed, record=True)
-    assert f"a `{other}` pair" in raised.value.refusals[0].message
-
-
 def test_s160_3_a_readings_comment_written_or_changed_by_hand_is_refused() -> None:
     first = Marker.of("read", REPO, of="3141592653", edited="2026-12-15T09:12:44Z", v=1, holds=["#12"])
     second = Marker.of("read", REPO, of="3141592653", edited="2026-12-16T09:00:00Z", v=1)
@@ -227,8 +196,6 @@ def test_s160_3_a_waits_on_pair_anywhere_in_a_comment_is_refused(body: str) -> N
     with pytest.raises(Refused) as raised:
         checked(comment(body))
     assert code_of(raised) is Code.WAIT_BY_OPERATION
-    if "item=" in body:
-        checked(comment(body), cli.WAIT_PAIRS)  # `shipmill wait`'s own route
     with pytest.raises(Refused) as raised:
         checked(edit_of(body))
     assert code_of(raised) is Code.WAIT_BY_OPERATION

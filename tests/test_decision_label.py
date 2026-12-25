@@ -14,7 +14,6 @@ import pytest
 
 from shipmill import question_family
 from shipmill.agent_marker import PAIR
-from shipmill.cli import main
 from shipmill.domain.items.label import LabelName
 from shipmill.errors import ReleaseError
 from shipmill.forge.gh_text import text_call
@@ -22,6 +21,7 @@ from shipmill.ops.label_move import WITHDRAWN as WITHDRAWN_PAIR
 
 from . import threads
 from .conftest import guarded_home
+from .gh_main import main
 from .test_agent_marker import HOST_IDENTITY
 from .test_app import BOT, REPO, FakeSigner, key_file
 from .test_app_gh import WITH_APP, Host, Runner, checkout

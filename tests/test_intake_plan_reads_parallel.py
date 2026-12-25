@@ -134,4 +134,4 @@ def test_1995_a_failed_hold_read_writes_ghs_stderr_and_exits_2(tmp_path: Path) -
     # called in this process; its gh found on env's PATH (#3141)
     with gh_call.environment(env), pytest.raises(IntakeStopped) as stopped:
         graphql_or_unreadable(gh_call.run, "query { viewer { login } }", {})
-    assert stopped.value.said == "gh: HTTP 401\n"
+    assert str(stopped.value) == "gh: HTTP 401\n"

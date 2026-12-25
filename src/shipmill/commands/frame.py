@@ -4,10 +4,11 @@ cache that follows them, and the arguments and run of one that records a maintai
 A command that writes takes `at`, which gives it its `Desk`; a test passes one of its own"""
 
 import argparse
+import datetime as dt
 import functools
 import os
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Protocol
 
@@ -18,6 +19,7 @@ from shipmill.domain.grammar import LARGEST, RepoName
 from shipmill.forge.item_hub import ItemHub
 from shipmill.forge.repo_gh import RepoGh
 from shipmill.forge.writer import OneCall, Writer
+from shipmill.ops.progress import Progress, progress
 from shipmill.ops.relay import AGENT, Relay, RelayHub
 from shipmill.policy.agents import RolesConfig
 from shipmill.policy.roles import GATE_MAINTAINER, LoginReader, resolve
@@ -112,6 +114,21 @@ def desk(
         settings()  # a component writes to its own repo alone
     hub = ItemHub(out)
     return Desk(command, top, target, hub, out, settings, functools.cache(maintainers), hub.bot)
+
+
+def status_comment(top: Path, writer: Writer, number: int, text: str) -> str:
+    """The item's one status comment written by `progress`'s operation, and its URL. A refusal's fix joins
+    its message, for a caller that prints the message alone"""
+    hub = ItemHub(writer)
+    here = Desk("progress", top, writer.repo, hub, writer, lambda: None, frozenset, hub.bot)
+    given = Progress(number=number, text=text)
+    try:
+        written = here.carry(lambda: progress(hub, given, dt.datetime.now(dt.UTC)))
+    except ShipmillError as exc:
+        raise ops.Refused(
+            [r if r.fix is None else replace(r, message=f"{r.message}; {r.fix}") for r in ops.reported(exc).refusals]
+        ) from None
+    return str(written.result.comment)
 
 
 def item_number(text: str) -> int:

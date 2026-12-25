@@ -7,15 +7,17 @@ import pytest
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items.change import Created
+from shipmill.domain.items.origin import Origin
 from shipmill.domain.items.text_write import Act
 from shipmill.domain.marks import verdicts
 from shipmill.domain.marks.agent_marker import marked
 from shipmill.domain.marks.mention import bare_mention
-from shipmill.forge.gh_text import TextHub, text_call
+from shipmill.forge.gh_text import text_call
+from shipmill.forge.text_hub import TextHub
 from shipmill.ops.refusal import Code, Refused
 from shipmill.ops.text_write import Sent, text_write
 
-from .text_rules import checked, edit, rules, unread
+from .text_rules import checked, edit, unread
 from .text_runs import IMPLEMENT, QUESTION, WAIT, WONT_FIX, pair
 from .write_world import BOT, REPO, comment, item
 
@@ -49,11 +51,11 @@ class GitHub:
         self.sent.append(words)
         return 0, f"https://github.com/{REPO}/issues/8\n"
 
-    def write(self, *args: str, app: bool = False, hand: bool = True) -> Sent:
+    def write(self, *args: str, app: bool = False) -> Sent:
         call = text_call(args, REPO, unread)
         assert call is not None and call.write.operated
         hub = TextHub(call, self.read, self.send, lambda _: None, lambda: BOT, app)
-        return text_write(hub, call.write, rules(hand=hand)).result
+        return text_write(hub, call.write, Origin.STEERED).result
 
     def refuses(self, *args: str, app: bool = False) -> Refused:
         with pytest.raises(Refused) as raised:
@@ -205,13 +207,6 @@ def test_2830_the_label_moves_only_with_its_question_however_the_write_is_spelle
     assert held.sent == [list(args)]
 
 
-def test_an_operations_own_api_label_write_is_its_to_check() -> None:
-    held = GitHub(labels=("needs-decision",))
-    held.write("api", LABELS, "-f", "labels[]=needs-decision", app=True, hand=False)
-    with pytest.raises(ShipmillError, match="carries no needs-decision question"):
-        held.write("issue", "edit", "7", "--add-label", "needs-decision", app=True, hand=False)
-
-
 # proves: S-171-38
 @pytest.mark.parametrize("tail", ["?per_page=1", "#x", "/"])
 def test_1121_an_endpoint_is_read_up_to_its_query_and_fragment(tail: str) -> None:
@@ -235,7 +230,9 @@ def test_s171_39_a_create_names_the_issue_gh_printed() -> None:
     held = GitHub()
     call = text_call(["issue", "create", "-t", "T", "-b", "Why"], REPO, unread)
     assert call is not None
-    effect = text_write(TextHub(call, held.read, held.send, lambda _: None, lambda: BOT, False), call.write, rules())
+    effect = text_write(
+        TextHub(call, held.read, held.send, lambda _: None, lambda: BOT, False), call.write, Origin.STEERED
+    )
     (made,) = effect.done.wrote
     assert isinstance(made, Created) and made.url == f"https://github.com/{REPO}/issues/8"
 

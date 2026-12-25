@@ -20,7 +20,6 @@ import pytest
 
 from shipmill.agents import AgentsConfig, Plugin
 from shipmill.app import APP_KEY, Answer, Helpers, Identity, app_check, session_env
-from shipmill.cli import main
 from shipmill.config import CONFIG_PATH, Table
 from shipmill.doctor import app_writes, doctor
 from shipmill.errors import ReleaseError
@@ -30,6 +29,7 @@ from shipmill.init import init
 
 from .conftest import Repo, guarded_home, inited_checkout
 from .gh_fakes import ARGS
+from .gh_main import main
 from .test_app import APP_ID, BOT_ID, REPO, FakeApi, FakeSigner, key_file
 from .test_app_gh import WITH_APP, Host, Runner, checkout
 from .test_app_token import FAKE_GH, MintApi, executable

@@ -11,11 +11,11 @@ from typing import Any
 
 import pytest
 
-from shipmill import cli
 from shipmill.domain.leaks import LeakRefused
 from shipmill.errors import ReleaseError
 from shipmill.operations import Refused
 
+from .gh_main import main
 from .test_s171_replay import CLI
 from .text_runs import KEPT, runs, said, words, world
 
@@ -58,7 +58,7 @@ def branch(args: list[str], folder: Path, broken: bool) -> dict[str, Any]:
 
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
         try:
-            code = cli.main(
+            code = main(
                 ["--repo", str(here.root), "gh", *words(args, folder)],
                 environ={"PATH": str(here.replay.install(folder / "gh"))},
                 home=here.home,

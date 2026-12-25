@@ -1,7 +1,7 @@
 """Spec 169 slice 19 (S-169-30): the watch's rows of what runs: an environment's health and its due
 promotion (`shipmill operate`'s, read from the deployments), the proposals waiting on approval, the
-postmortems owed, the active workflow runs, and the repository's branch setting. Lifted from
-`state/watch.py`; `forge.watch_reads` makes the reads.
+postmortems owed, the active workflow runs, and the repository's branch setting.
+`forge.watch_reads` makes the reads.
 """
 
 import datetime as dt

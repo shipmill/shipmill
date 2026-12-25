@@ -11,11 +11,10 @@ import pytest
 
 from shipmill import question_family
 from shipmill.agent_marker import marked
-from shipmill.app_gh import ComposedPairs
-from shipmill.cli import main
 from shipmill.operations import Code, Refused
 
 from .conftest import guarded_home
+from .gh_main import main
 from .test_app import REPO, FakeSigner, key_file
 from .test_app_gh import WITH_APP, Host, checkout
 from .test_app_token import FAKE_GH, MintApi, executable
@@ -142,12 +141,10 @@ def test_s150_12_an_edit_writing_a_decided_marker_is_refused(tmp_path: Path, hos
     assert codes(refused) == [Code.DECIDED_BY_OPERATION] and fake.calls == []
 
 
-def test_s150_12_the_records_the_operations_compose_pass_their_route() -> None:
-    route = ComposedPairs(frozenset({"needs-decision", "decided"}))
+def test_s150_12_the_records_the_operations_write_are_refused_by_hand() -> None:
     for body in (QUESTION, DECIDED, VERDICT):
-        checked(["issue", "comment", "5", "--body", body], route, record=True)
-    with pytest.raises(Refused):
-        checked(["issue", "comment", "5", "--body", QUESTION])
+        with pytest.raises(Refused):
+            checked(["issue", "comment", "5", "--body", body])
     checked(["issue", "comment", "5", "--body", "Triage: **feature**. A new flag."])
 
 
@@ -203,7 +200,8 @@ def test_2960_a_legacy_relay_header_is_no_relay_a_reader_counts() -> None:
 
 
 def test_s150_14_the_body_holds_are_gone() -> None:
-    from shipmill import app_gh, cli
+    from shipmill import cli
+    from shipmill.commands import gh as gh_command
 
     gone = (
         "hold_question",
@@ -215,9 +213,9 @@ def test_s150_14_the_body_holds_are_gone() -> None:
         "hold_relay_grammar",
         "hold_relay_mention",
     )
-    for module in (app_gh, cli):
+    for module in (gh_command, cli):
         assert not [name for name in gone if hasattr(module, name)], module.__name__
-    text = (ROOT / "src" / "shipmill" / "cli.py").read_text(encoding="utf-8")
+    text = (ROOT / "src" / "shipmill" / "commands" / "gh.py").read_text(encoding="utf-8")
     assert not [name for name in gone if f"{name}(" in text]
 
 
