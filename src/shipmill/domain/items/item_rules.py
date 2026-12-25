@@ -56,6 +56,8 @@ from shipmill.domain.items.item_text import (
     same_login,
     spec_for,
     timeline_pulls,
+    triage_comments,
+    triage_remarks,
     trusted,
     without_refused_ids,
 )
@@ -773,7 +775,7 @@ def distances(graph: dict[Ref, list[Ref]], start: Ref) -> dict[Ref, int]:
 def cycle_facts(facts: ItemFacts, bot_login: str | None) -> list[Ref] | None:
     """#2923, S-158-6: cycle_links from an issue's facts, reading no text: triaged is a triage
     remark, a person's item its labels' roles"""
-    triaged = any(opens_as(r, verdict_marks.KIND) for r in facts.comments)
+    triaged = bool(triage_remarks(facts.comments, bot_login))
     if not (triaged or label_roles(facts.labels)):
         return None
     return [ref_of(r) for r in (*depends_facts(facts, bot_login), *facts.blocked_by, *facts.children)]
@@ -808,35 +810,32 @@ DIRECTION_PATHS = ("docs/product.md", "docs/product/**")
 
 def direction_rule(verdicts: Sequence[VerdictSeen], direction: DirectionHistoryReads) -> str | None:
     """direction_changed over the triage comments as VerdictSeen reads them"""
-    trusted = [v for v in verdicts if v.trusted]
-    if not trusted:
+    if not verdicts:
         return None
-    if not any(p in DIRECTION_PATHS for p in trusted[-1].verdict.revisit):
+    if not any(p in DIRECTION_PATHS for p in verdicts[-1].verdict.revisit):
         return None
     commit = direction.newest()
-    if commit is None or not commit[0] > trusted[-1].at:
+    if commit is None or not commit[0] > verdicts[-1].at:
         return None
     return commit[1][:7]
 
 
 @dataclass(frozen=True)
 class VerdictSeen:
-    """#2921: one triage comment as the postponed, REVISIT and verdict rules read it, from its
-    text (verdicts_seen) or its remark (remark_verdicts) alike: its time, whether its author is
-    trusted (D-16), and what its verdict marker says (verdicts.Verdict: implement, plan, revisit)"""
+    """#2921: one triage comment by a trusted author (D-16) as the postponed, REVISIT and verdict
+    rules read it, from its text (verdicts_seen) or its remark (remark_verdicts) alike: its time,
+    and what its verdict marker says (verdicts.Verdict: implement, plan, revisit)"""
 
     at: dt.datetime
-    trusted: bool
     verdict: verdict_marks.Verdict
 
 
-def verdicts_seen(triaged: list[dict[str, Any]], bot_login: str | None, marker: str = "Triage:") -> list[VerdictSeen]:
-    """The triage comments, oldest first, as VerdictSeen reads their verdict markers (spec 160);
+def verdicts_seen(comments: list[dict[str, Any]], bot_login: str | None, marker: str = "Triage:") -> list[VerdictSeen]:
+    """The triage comments (triage_comments), oldest first, as VerdictSeen reads their verdict markers (spec 160);
     their `grouped` items, which these rules don't read, are read against a placeholder repo"""
     return [
-        VerdictSeen(timestamp(c["createdAt"]), by_trusted(c, bot_login), marker_verdict(c["body"], verdict_marks.REPO))
-        for c in triaged
-        if verdict_marks.is_verdict(c["body"])
+        VerdictSeen(timestamp(c["createdAt"]), marker_verdict(c["body"], verdict_marks.REPO))
+        for _, c in triage_comments(comments, bot_login)
     ]
 
 
@@ -851,11 +850,7 @@ def marker_verdict(body: str, repo: str) -> verdict_marks.Verdict:
 
 def remark_verdicts(remarks: Sequence[Remark], bot_login: str | None) -> list[VerdictSeen]:
     """verdicts_seen over remarks, reading no text: each one's opening verdict marker"""
-    return [
-        VerdictSeen(r.at, trusted(r.author.login, r.author.association.value, bot_login), verdict)
-        for r in remarks
-        if (verdict := verdict_marks.of(r.opening)) is not None
-    ]
+    return [VerdictSeen(r.at, verdict) for _, r, verdict in triage_remarks(remarks, bot_login)]
 
 
 @dataclass(frozen=True)
@@ -877,7 +872,7 @@ def checks_text(issue: dict[str, Any], marker: str, bot_login: str | None) -> Ch
     return Checks(
         has_check(issue, bot_login),
         tuple(check_seen(comments, bot_login)),
-        tuple(verdicts_seen([c for c in comments if verdict_marks.is_verdict(c["body"])], bot_login, marker)),
+        tuple(verdicts_seen(comments, bot_login, marker)),
     )
 
 
@@ -902,8 +897,8 @@ DECLINE_RECHECK = "DECLINE_RECHECK"
 def trusted_verdict(comments: list[dict[str, Any]], marker: str, bot_login: str | None) -> str | None:
     """The newest triage comment by an OWNER, MEMBER, or COLLABORATOR or the --bot-login
     (D-16), its body; None without one"""
-    found = [c["body"] for c in comments if verdict_marks.is_verdict(c["body"]) and by_trusted(c, bot_login)]
-    return found[-1] if found else None
+    found = triage_comments(comments, bot_login)
+    return found[-1][1]["body"] if found else None
 
 
 def direction_gone(
@@ -1106,7 +1101,7 @@ def classify_open(
     # #1766: the postponed label holds the issue only once a trusted triage comment gives its
     # reason (D-16), a person's item from the start; labelled without one, it reads NEW below
     labelled = postponed in labels
-    reasoned = labelled and (human or any(v.trusted for v in verdicts))
+    reasoned = labelled and (human or triage)
 
     def postponing() -> tuple[str, str]:
         """Spec 061: a postponed issue's REVISIT or POSTPONED from its verdicts; a verdict
@@ -1202,11 +1197,11 @@ def classify_open(
         spec_refs.add(key)
     if issue is not None:
         comments = issue["comments"]["nodes"]
-        verdict = max((i for i, c in enumerate(comments) if verdict_marks.is_verdict(c["body"])), default=-1)
+        verdict = max((i for i, _ in triage_comments(comments, bot_login)), default=-1)
         verdict_at = timestamp(comments[verdict]["createdAt"]) if verdict >= 0 else None
     else:
         remarks = facts.comments if facts is not None else ()
-        verdict = max((i for i, r in enumerate(remarks) if opens_as(r, verdict_marks.KIND)), default=-1)
+        verdict = max((i for i, _, _ in triage_remarks(remarks, bot_login)), default=-1)
         verdict_at = remarks[verdict].at if verdict >= 0 else None
     # A refused PR named before the newest triage comment was decided again: it holds nothing.
     # So does a hold that closed before that comment (#1493), save a sub-issue, which always
@@ -1473,13 +1468,9 @@ def goal_plan(issue: dict[str, Any], marker: str, bot_login: str | None) -> bool
     takes one away"""
     if PLAN_LABEL not in issue_labels(issue):
         return False
-    found = [
-        verdict_marks.read(body, verdict_marks.REPO)
-        for author, association, body, _, _ in comment_tuples(issue, bot_login)
-        if trusted(author, association, bot_login)
-    ]
-    newest = [v for v in found if v is not None]
-    return bool(newest) and newest[-1].plan
+    body = trusted_verdict(issue["comments"]["nodes"], marker, bot_login)
+    verdict = None if body is None else verdict_marks.read(body, verdict_marks.REPO)
+    return verdict is not None and verdict.plan
 
 
 def goal_proposal(issue: dict[str, Any], bot_login: str | None) -> bool:
@@ -1818,12 +1809,7 @@ def decisions_facts(facts: ItemFacts, bot_login: str | None) -> Decisions:
     it, bound to the question comments before it when the facts were extracted"""
     author = facts.author or Author(GHOST, Association.NONE)
     opened_by = trusted(author.login, author.association.value, bot_login)
-    verdicts = [
-        verdict
-        for r in facts.comments
-        if (verdict := verdict_marks.of(r.opening)) is not None
-        and trusted(r.author.login, r.author.association.value, bot_login)
-    ]
+    verdicts = [verdict for _, _, verdict in triage_remarks(facts.comments, bot_login)]
     asked = asked_at(facts.comments, bot_login)
     relay = None if asked is None else remark_relay(facts.comments, bot_login, asked)
     return Decisions(
@@ -2460,12 +2446,8 @@ def handed_to_intake(issue: dict[str, Any], marker: str, bot_login: str | None) 
     """Spec 092 (S-092-12): whether the issue is a request triage handed to product intake: the
     verdict of its newest triage comment by a trusted author (D-16), its verdict marker's word,
     is opportunity. An outsider's triage comment neither hands a request over nor takes it back"""
-    found = [
-        body
-        for author, association, body, _, _ in comment_tuples(issue, bot_login)
-        if verdict_marks.is_verdict(body) and trusted(author, association, bot_login)
-    ]
-    return bool(found) and verdict_marks.word(found[-1]) == "opportunity"
+    body = trusted_verdict(issue["comments"]["nodes"], marker, bot_login)
+    return body is not None and verdict_marks.word(body) == "opportunity"
 
 
 def parked_due(
@@ -2487,8 +2469,8 @@ def parked_due(
     if returns is None or now < returns:
         return found
     span = now - timestamp(issue["updatedAt"])
-    triaged = [c for c in issue["comments"]["nodes"] if verdict_marks.is_verdict(c["body"])]
-    on = timestamp(triaged[-1]["createdAt"]).astimezone(UTC).date().isoformat()
+    triaged = triage_comments(issue["comments"]["nodes"], bot_login)
+    on = timestamp(triaged[-1][1]["createdAt"]).astimezone(UTC).date().isoformat()
     return PARKED_DUE, f"triaged {on}, nothing since ({span.days} d): {PARKED_FIX}"
 
 
@@ -2505,7 +2487,7 @@ def parked_returns(
     handed to product intake, which parked_due keeps TRIAGED"""
     if found[0] != "TRIAGED" or days == 0 or proposal(issue) or handed_to_intake(issue, marker, bot_login):
         return None
-    if not any(verdict_marks.is_verdict(c["body"]) for c in issue["comments"]["nodes"]):
+    if not triage_comments(issue["comments"]["nodes"], bot_login):
         return None
     return timestamp(issue["updatedAt"]) + dt.timedelta(days=days)
 
@@ -2866,13 +2848,8 @@ def owned_rule(
 
 def newest_trusted(facts: ItemFacts, bot_login: str | None) -> verdict_marks.Verdict | None:
     """The verdict of an issue's newest triage comment by a trusted author (D-16); None without one"""
-    found = [
-        verdict
-        for r in facts.comments
-        if (verdict := verdict_marks.of(r.opening)) is not None
-        and trusted(r.author.login, r.author.association.value, bot_login)
-    ]
-    return found[-1] if found else None
+    found = triage_remarks(facts.comments, bot_login)
+    return found[-1][2] if found else None
 
 
 def opportunity_rule(facts: ItemFacts, bot_login: str | None) -> Ref | None:
@@ -2917,7 +2894,7 @@ def parked_back(facts: ItemFacts, found: tuple[str, str], days: int, bot_login: 
     verdict = newest_trusted(facts, bot_login)
     if verdict is not None and verdict.word == "opportunity":
         return None
-    if not any(opens_as(r, verdict_marks.KIND) for r in facts.comments):
+    if not triage_remarks(facts.comments, bot_login):
         return None
     if facts.updated_at is None:
         raise ShipmillError(f"{facts.ref}: its facts carry no updatedAt to park it by")
@@ -2932,8 +2909,8 @@ def parked_rule(
     if returns is None or now < returns or facts.updated_at is None:
         return found
     span = now - timestamp(facts.updated_at)
-    triaged = [r for r in facts.comments if opens_as(r, verdict_marks.KIND)]
-    on = triaged[-1].at.astimezone(UTC).date().isoformat()
+    triaged = triage_remarks(facts.comments, bot_login)
+    on = triaged[-1][1].at.astimezone(UTC).date().isoformat()
     return PARKED_DUE, f"triaged {on}, nothing since ({span.days} d): {PARKED_FIX}"
 
 

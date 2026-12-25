@@ -43,11 +43,8 @@ def trusted_triage(issue: dict[str, Any], bot_login: str | None) -> dict[str, An
     """The issue's newest triage comment by an OWNER, MEMBER, or COLLABORATOR or the
     --bot-login (D-16), None without one: anyone else's `Triage:` comment is read as absent,
     so a stranger can neither hide a request from intake nor hand one over (#1374)"""
-    for comment in reversed(issue["comments"]["nodes"]):
-        if verdict_marks.is_verdict(comment["body"]) and item_text.by_trusted(comment, bot_login):
-            found: dict[str, Any] = comment
-            return found
-    return None
+    found = item_text.triage_comments(issue["comments"]["nodes"], bot_login)
+    return found[-1][1] if found else None
 
 
 def trusted_verdict(issue: dict[str, Any], bot_login: str | None) -> str | None:

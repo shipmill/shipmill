@@ -17,6 +17,7 @@ from shipmill.domain.items.item import (
 )
 from shipmill.domain.items.label import HUMAN, ROLE, TEXT_WAIT, LabelName, Labels
 from shipmill.domain.marks import thread_marks
+from shipmill.domain.marks import verdicts as verdict_marks
 from shipmill.domain.marks.codec import AGENT_LINE, Malformed, Marker, parse
 from shipmill.domain.reference import ItemRef
 
@@ -349,6 +350,23 @@ def by_trusted(comment: dict[str, Any], bot_login: str | None) -> bool:
     """A comment by an OWNER, MEMBER, or COLLABORATOR, or by the --bot-login (D-16): the
     only authors whose hand-off or verified marker counts"""
     return trusted(login(comment.get("author")), str(comment.get("authorAssociation") or "NONE"), bot_login)
+
+
+def triage_comments(comments: Sequence[dict[str, Any]], bot_login: str | None) -> list[tuple[int, dict[str, Any]]]:
+    """An item's triage comments, oldest first, each with its index among ``comments``: those a
+    verdict pair opens (spec 160), by a trusted author alone (D-16). Every rule that reads a
+    verdict from comments' text reads it here, so anyone else's counts for nothing in all of them"""
+    return [(i, c) for i, c in enumerate(comments) if verdict_marks.is_verdict(c["body"]) and by_trusted(c, bot_login)]
+
+
+def triage_remarks(remarks: Sequence[Remark], bot_login: str | None) -> list[tuple[int, Remark, verdict_marks.Verdict]]:
+    """triage_comments over an item's remarks, reading no text: each with its index and its verdict"""
+    return [
+        (i, r, verdict)
+        for i, r in enumerate(remarks)
+        if (verdict := verdict_marks.of(r.opening)) is not None
+        and trusted(r.author.login, r.author.association.value, bot_login)
+    ]
 
 
 def opening_kind(remark: Remark) -> str | None:
