@@ -2410,16 +2410,10 @@ def _gh(
         return 0
     origin = _known_origin(top) if top is not None and readable else None
     default = _text_repo(gh_args, environ, origin)
-    call = text_call(gh_args, default, read)
     composed = composed_pairs.kinds | ({"waits-on"} if composed_wait else set())
     rules = _text_rules(environ, composed, record=composed_record, hand=settles)
-    if call is not None and not call.write.operated:  # a pull request's opening, a review: gh's from here on
-        gh_args = call.words(text_write.vetted(call.write, rules))
-        call = None
-    elif call is not None:
-        call = replace(call, write=replace(call.write, decided=decided))
-        text_write.vetted(call.write, rules)  # before any token
     if top is None or app_id is None or isinstance(speaker, HostLogin):
+        call, gh_args = _text_asked(gh_args, default, read, rules, decided)
         binary, env = find_gh(environ), as_host(environ)
         if call is not None:
             place = _TextPlace(top if readable else None, default, binary, env, _gh_budget(environ, home, HOST))
@@ -2454,6 +2448,7 @@ def _gh(
     # S-033-11: the key at --app-key, else SHIPMILL_APP_KEY, else the default path; none there
     # exits 2 before any token, cached or not, and gh never runs (D-14)
     require_key(speaker.key)
+    call, gh_args = _text_asked(gh_args, default, read, rules, decided)  # before any token
     bot_login = speaker.login
     hold_plan(top, gh_args, repo)  # S-055-17: `pr create` and the api's create, before any token, so gh never runs
     gh_args = origin_args(gh_args, environ)  # S-119-1, S-119-2, S-119-4: before any token, so gh never runs
@@ -2582,6 +2577,19 @@ class _TextPlace:
 def _text_rules(environ: Mapping[str, str], composed: Collection[str], *, record: bool, hand: bool) -> text_write.Rules:
     origin = Origin.GATE if environ.get(GATE_ENV) == "1" else Origin.STEERED
     return text_write.Rules(origin=origin, composed=frozenset(composed), record=record, hand=hand)
+
+
+def _text_asked(
+    gh_args: list[str], default: str | None, read: BodyRead, rules: text_write.Rules, decided: int | None
+) -> tuple[TextCall | None, list[str]]:
+    """The text write gh's args make, for its operation to run, its text checked; None, with the args gh
+    gets, for any other call, a pull request's opening and a review among them, whose text is checked here"""
+    call = text_call(gh_args, default, read)
+    if call is None:
+        return None, gh_args
+    call = replace(call, write=replace(call.write, decided=decided))
+    body = text_write.vetted(call.write, rules)
+    return (call, gh_args) if call.write.operated else (None, call.words(body))
 
 
 def _text_hub(
