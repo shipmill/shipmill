@@ -210,7 +210,8 @@ LEFT_TO_ITS_WINDOW = {
         comment(threads.veto_handled("security", "Reverted."), NOW - dt.timedelta(hours=3)),
     ),
     "a contributor's": (comment("veto", NOW - dt.timedelta(hours=25), "mallory", "CONTRIBUTOR"),),
-    "an agent's": (comment("Veto\n\n<!-- shipmill:agent -->", NOW - dt.timedelta(hours=25), "amy", "COLLABORATOR"),),
+    # the App's own; a collaborator's pasted agent line is theirs where the App is set (S-171-47, #3619)
+    "an agent's": (comment("Veto\n\n<!-- shipmill:agent -->", NOW - dt.timedelta(hours=25)),),
     "before the marker": (comment("veto", NOW - dt.timedelta(hours=27), "amy", "COLLABORATOR"),),
     "read without veto=yes": (
         dataclasses.replace(VETO, body="I would not veto this"),

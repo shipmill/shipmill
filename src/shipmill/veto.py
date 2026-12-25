@@ -5,8 +5,11 @@ read from the forge alone.
 A decided marker counts in a comment carrying the agent marker (spec 160), by the App of
 [agents] app_id or an OWNER, MEMBER, or COLLABORATOR (D-29). It holds a lane while its `until` is later than now, or
 while a veto after it is unhandled: a person's comment (an OWNER, MEMBER, or COLLABORATOR, not
-a bot, without the agent marker, D-62) whose reading records `veto=yes` (spec 160 section 3, the
-item's readings comment by the App or a trusted author), with no newer trusted comment opening
+a bot or a deleted account; without the App, one without the agent marker, and where [agents]
+app_id is set, one holding a pasted agent line too, since only the App's own text is the agent's:
+D-62, S-171-47, as the triage read and the merge gate read it, #3619) whose reading records
+`veto=yes` (spec 160 section 3, the item's readings comment by the App or a trusted author),
+with no newer trusted comment opening
 with the `veto-handled` pair (thread_marks), as triage_state.py reads VETOED (S-030-14). A typed
 `veto` no reading covers vetoes nothing, but a trusted person's comment after the decided
 marker that no reading covers yet (spec 160 section 1's owed rule) holds the lane as unread until a
@@ -19,7 +22,7 @@ from dataclasses import dataclass, field
 
 from shipmill import agent_marker, item_marks, marker_text, model, question_family, thread_marks
 from shipmill.domain import author as author_rules
-from shipmill.domain.items import readings
+from shipmill.domain.items import item_rules, readings
 from shipmill.domain.release.tag import Tag
 from shipmill.errors import ReleaseError
 from shipmill.github import GitHub, IssueComment, ShippedPull
@@ -29,7 +32,6 @@ from shipmill.label_registry import DECIDED
 LONGEST = dt.timedelta(hours=168)  # the longest veto window, veto_hours' ceiling
 SLACK = dt.timedelta(hours=1)  # read pull requests updated this much before the range's oldest commit
 TRUSTED = author_rules.TRUSTED  # D-16; trust itself is author_rules.trusted (D-223)
-GHOST = "ghost"  # the login a deleted account's comment reads with
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,12 +73,16 @@ class Trust:
         return self._apps[comment.author] == self.app_id
 
 
-def by_person(comment: IssueComment) -> bool:
+def by_person(comment: IssueComment, app: bool = False) -> bool:
     """A comment that can be a person's veto: an OWNER, MEMBER, or COLLABORATOR's, not a bot's
-    or a deleted account's, and not carrying the agent marker (D-16, D-62)"""
-    if comment.bot or comment.author.lower() == GHOST:
+    or a deleted account's (D-16, D-62), as the triage read and the merge gate read it
+    (`item_rules.by_person`, `item_rules.may_veto`). Without the App (``app`` False) one carrying
+    the agent marker is an agent's and is none; where [agents] app_id is set only the App's own
+    text is the agent's, so a person's comment holding a pasted agent line is still theirs
+    (S-171-47, #3619)"""
+    if comment.bot:
         return False
-    return not agent_marker.carries(comment.body) and author_rules.trusted(comment.association, comment.author)
+    return item_rules.by_person(comment.author, comment.association, "" if app else comment.body, None)
 
 
 def _texts(
@@ -107,18 +113,19 @@ def readings_of(
     return readings.bound_each(texts, item_marks.HOME, app, None)
 
 
-def unread_of(comments: Sequence[IssueComment], trusted: Callable[[IssueComment], bool]) -> tuple[bool, ...]:
+def unread_of(comments: Sequence[IssueComment], trusted: Callable[[IssueComment], bool], app: bool) -> tuple[bool, ...]:
     """Spec 160 sections 1 and 3: whether each comment is owed a reading none binds
     (readings.unread_each, D-16's owed rule); one read without its databaseId can bind none, so
-    a person's (by_person) reads unread: it fails closed"""
-    texts, app = _texts(comments, trusted)
-    owing = readings.unread_each(texts, item_marks.HOME, app, None)
-    return tuple(by_person(c) if o is None else o for c, o in zip(comments, owing, strict=True))
+    a person's (by_person, ``app`` whether [agents] app_id is set) reads unread: it fails closed"""
+    texts, login = _texts(comments, trusted)
+    owing = readings.unread_each(texts, item_marks.HOME, login, None)
+    return tuple(by_person(c, app) if o is None else o for c, o in zip(comments, owing, strict=True))
 
 
-def vetoes(comment: IssueComment, reading: model.Marker | None) -> bool:
-    """A person's veto (spec 030): by_person's comment whose reading records `veto=yes`"""
-    return by_person(comment) and readings.says(reading, "veto")
+def vetoes(comment: IssueComment, reading: model.Marker | None, app: bool) -> bool:
+    """A person's veto (spec 030): by_person's comment, ``app`` whether [agents] app_id is set,
+    whose reading records `veto=yes`"""
+    return by_person(comment, app) and readings.says(reading, "veto")
 
 
 def _until(item: str, comment: IssueComment, decided: question_family.Decided) -> tuple[str, dt.datetime]:
@@ -154,13 +161,13 @@ def windows(
     veto no session has read yet holds as unread, never releases. The item's first trusted
     legacy text holds one more (legacy_window), by time where the item is labelled `decided`"""
     found = []
-    read = readings_of(comments, trusted)
-    owing = unread_of(comments, trusted)
     app = trusted.app_id is not None
+    read = readings_of(comments, trusted)
+    owing = unread_of(comments, trusted, app)
     first = next((i for i, c in enumerate(comments) if legacy(c, app) and trusted(c)), None)
     if first is not None:
         span = LegacySpan(legacy_until, now, DECIDED in labels)
-        found += legacy_window(item, comments, first, read, owing, trusted, span)
+        found += legacy_window(item, comments, first, read, owing, trusted, span, app)
     for i, comment in enumerate(comments):
         if i == first:
             continue
@@ -173,7 +180,7 @@ def windows(
             later = comments[j]
             if thread_marks.opens(later.body, thread_marks.VETO_HANDLED) and trusted(later):
                 handled = j
-            elif vetoes(later, read[j]):
+            elif vetoes(later, read[j], app):
                 veto = j
             elif owing[j]:
                 waiting = j
@@ -222,19 +229,20 @@ def legacy_window(
     owing: Sequence[bool],
     trusted: Callable[[IssueComment], bool],
     span: LegacySpan,
+    app: bool,
 ) -> list[Window]:
     """S-160-35 (D-199, D-204): the window the item's first trusted legacy text, at ``at``, holds
     open, read as a decision taken at notify whose window ends at ``span.end``. Labelled `decided`,
     its time holds the lane until then. Labelled or not, a trusted person's veto after it and before
-    the end (its reading records `veto=yes`), or a trusted person's comment after it still unread,
-    with no newer `veto-handled` pair, holds it too, as a decided marker's does; a veto after the end
-    vetoes nothing"""
+    the end (its reading records `veto=yes`; by_person, ``app`` whether [agents] app_id is set), or
+    a trusted person's comment after it still unread, with no newer `veto-handled` pair, holds it
+    too, as a decided marker's does; a veto after the end vetoes nothing"""
     veto, handled, waiting = -1, -1, -1
     for j in range(at + 1, len(comments)):
         later = comments[j]
         if thread_marks.opens(later.body, thread_marks.VETO_HANDLED) and trusted(later):
             handled = j
-        elif span.open_at(later.created_at) and vetoes(later, read[j]):
+        elif span.open_at(later.created_at) and vetoes(later, read[j], app):
             veto = j
         elif owing[j]:
             waiting = j
