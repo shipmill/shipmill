@@ -99,6 +99,12 @@ def verdicts(stdout: str, numbers: Sequence[int]) -> dict[int, tuple[str, str | 
     return {e["number"]: (e["verdict"], _head(e), e["lines"]) for e in reversed(entries) if e["number"] in numbers}
 
 
+def refusal(stdout: str) -> str:
+    """What `script pr-gate` refused with when it judged nothing, from its JSON; empty without one"""
+    _, said = _entries(stdout)
+    return said[0] if said else ""
+
+
 def _first(entry: dict[str, Any]) -> tuple[str | None, Next]:
     """S-154-4: the fix and next of the entry's first refusal; none: no fix, and the step is yours"""
     found = entry.get("refusals")

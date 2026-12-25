@@ -114,6 +114,17 @@ def test_s171_20_the_merge_reads_the_verdict_from_the_json_not_the_lines() -> No
     assert merge_gate.verdicts(lines_alone, [7]) == {}
 
 
+def test_s171_20_the_ticks_listing_says_why_the_gate_judged_nothing(tmp_path: Path) -> None:
+    refused = {"code": "FAILED", "message": "gh failed for #7: rate limited\nmore"}
+    said = json.dumps({"ok": False, "command": "script pr-gate", "refusals": [refused]})
+
+    def answers(cmd: Sequence[str], env: Mapping[str, str]) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(cmd, 2, said, "")
+
+    read = pr_gate_verdicts(REPO, lambda: {}, answers)([7], tmp_path, None)
+    assert read.read == {} and read.error == "pr_gate.py exited 2: gh failed for #7: rate limited"
+
+
 def test_s171_20_the_tick_asks_for_the_json_and_reads_its_verdict_from_it(tmp_path: Path) -> None:
     ran: list[Sequence[str]] = []
 

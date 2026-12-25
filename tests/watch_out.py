@@ -200,7 +200,6 @@ from shipmill.forge.watch_reads import ISSUE_LIMIT as ISSUE_LIMIT
 from shipmill.forge.watch_reads import decided_prs_command as decided_prs_command
 from shipmill.forge.watch_reads import open_starts as open_starts
 from shipmill.forge.watch_reads import upgrade_untrusted as upgrade_untrusted
-from shipmill.plugin_pin import PLUGIN_JSON as PLUGIN_JSON
 from shipmill.plugin_pin import gh_writer as gh_writer
 from shipmill.policy import Settings
 from shipmill.policy.autonomy import Autonomy
@@ -208,6 +207,7 @@ from shipmill.policy.table import CONFIG_PATH as POLICY
 from shipmill.state import triage as TRIAGE  # noqa: N812, F401
 from shipmill.store import watch_checkout
 from shipmill.store import watch_host as host_reads
+from shipmill.store.plugin_pin import PLUGIN_JSON as PLUGIN_JSON
 from shipmill.store.watch_checkout import branch_specs as branch_specs
 from shipmill.store.watch_checkout import gate_home as gate_home
 from shipmill.store.watch_checkout import main_checkout as main_checkout

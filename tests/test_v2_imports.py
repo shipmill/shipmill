@@ -659,20 +659,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         " 065). Removed by 4.5, setup and the rest",
     ),
     (
-        "shipmill.commands.state_upstream",
-        "shipmill.plugin_pin",
-        ("plugin_version",),
-        "the release the plugin pins, whose `gh --product` reads the product's listed repos (spec 038), imported"
-        " inside the function that needs it. Removed by 4.5, setup and the rest",
-    ),
-    (
-        "shipmill.commands.state_watch",
-        "shipmill.plugin_pin",
-        ("plugin_version",),
-        "the release the plugin pins, which the watch runs its three child commands at (spec 031), imported inside"
-        " the function that needs it. Removed by 4.5, setup and the rest",
-    ),
-    (
         "shipmill.commands.state_watch",
         "shipmill.bundle",
         ("skills_dir",),

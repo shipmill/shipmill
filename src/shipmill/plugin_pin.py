@@ -5,21 +5,18 @@ Moved out of the watch (#3132; `shipmill.state.watch` re-exports them for the sc
 needs one of them, as `items show`'s verdict key (spec 159), runs without importing the watch.
 """
 
-import json
 import re
 import sys
 from pathlib import Path
 from types import ModuleType
 
 from shipmill import gh_call as gh_call_bridge
-from shipmill.bundle import skills_dir
 from shipmill.config import Refused, agents_table, toml_tables
+from shipmill.domain.errors import ShipmillError
 from shipmill.policy.table import CONFIG_PATH
+from shipmill.store import plugin_pin
+from shipmill.store.plugin_pin import PLUGIN_JSON
 
-# The plugin's own plugin.json, three folders above scripts/: the repo's root in a checkout,
-# the package's folder in the wheel, which force-includes it there (spec 031)
-PLUGIN_JSON = skills_dir().parent / ".claude-plugin" / "plugin.json"
-PLUGIN_VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)")  # X.Y.Z, matched whole (fullmatch)
 # an app_id key anywhere in the config, bare or as agents.app_id: only [agents] has one
 APP_ID_KEY = re.compile(r"^\s*(?:[\"']?agents[\"']?\s*\.\s*)?[\"']?app_id[\"']?\s*=", re.MULTILINE)
 # a root key that opens [agents] as a dotted key or an inline table
@@ -37,27 +34,20 @@ def package_command(module: str) -> tuple[str, ...]:
 
 
 def plugin_version(path: Path = PLUGIN_JSON) -> str:
-    """The version in the plugin's plugin.json, X.Y.Z: the CLI release the plugin pins (spec
-    031, D-43). A missing file, one that isn't JSON, or another version is refused, naming it"""
+    """store.plugin_pin's reading of the release the plugin pins (spec 031, D-43), its refusal ending the
+    script that reads it, as the skill scripts' refusals do"""
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        raise Refused(f"error: {path} is missing: the plugin's version names the shipmill it runs") from None
-    except json.JSONDecodeError as exc:
-        raise Refused(f"error: {path} is not JSON: {exc}") from None
-    version = data.get("version") if isinstance(data, dict) else None
-    if not isinstance(version, str) or PLUGIN_VERSION.fullmatch(version) is None:
-        raise Refused(f"error: {path}: version must be X.Y.Z, got {version!r}")
-    return version
+        return plugin_pin.plugin_version(path)
+    except ShipmillError as exc:
+        raise Refused(f"error: {exc}") from None
 
 
 def shipmill_cli(tool: str | None = None, path: Path = PLUGIN_JSON) -> list[str]:
-    """How a skill script runs the CLI: `uvx shipmill==<the plugin's version>` from PyPI, the
-    release the skills were written against (spec 031); `uvx --from <tool> shipmill` when a
-    person passes --tool"""
-    if tool is not None:
-        return ["uvx", "--from", tool, "shipmill"]
-    return ["uvx", f"shipmill=={plugin_version(path)}"]
+    """store.plugin_pin's command, how a skill script runs the CLI (spec 031), refused as plugin_version is"""
+    try:
+        return plugin_pin.shipmill_cli(tool, path)
+    except ShipmillError as exc:
+        raise Refused(f"error: {exc}") from None
 
 
 def gh_call_module() -> ModuleType:

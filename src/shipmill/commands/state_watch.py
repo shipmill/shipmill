@@ -103,7 +103,7 @@ from shipmill.release_marks import incident as incident_pair
 from shipmill.release_marks import proposal as proposal_pair
 from shipmill.script_commands import CHAINS_SCRIPT, TRENDS_SCRIPT, child_failure
 from shipmill.scripts import precheck
-from shipmill.store import checkout, watch_checkout
+from shipmill.store import checkout, plugin_pin, watch_checkout
 from shipmill.store import watch_host as host_reads
 from shipmill.store.gate_records import HANDED
 from shipmill.thread_output import Pool, captured
@@ -186,13 +186,11 @@ def on_path(name: str) -> str | None:
 
 
 def plugin_version() -> str:
-    """The release the plugin pins (plugin_pin.plugin_version), its refusal as the watch's"""
-    from shipmill.plugin_pin import plugin_version  # noqa: PLC0415 - few reads name the pin
-
+    """The release the plugin pins (store.plugin_pin), its refusal as the watch's"""
     try:
-        return plugin_version()
-    except SystemExit as refused:  # plugin_pin's refusal, config.Refused
-        raise WatchRefused(str(refused).removeprefix("error: ")) from None
+        return plugin_pin.plugin_version()
+    except ShipmillError as refused:
+        raise WatchRefused(str(refused)) from None
 
 
 def shipmill_cli(tool: str | None = None) -> list[str]:

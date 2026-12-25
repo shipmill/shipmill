@@ -29,6 +29,7 @@ from shipmill.forge.upstream_reads import Product, Readers, product_readers, rep
 from shipmill.policy.agents import MAINTAINER
 from shipmill.policy.table import CONFIG_PATH
 from shipmill.store import checkout
+from shipmill.store.plugin_pin import plugin_version
 
 NAME = "state upstream"
 HELP = "a product's open upstream reports, each with what its coordinator owes it (spec 038)"
@@ -63,13 +64,7 @@ def component_repos(home: str, top: Path, settings: policy.Settings | None) -> t
 
 def product_gh(top: Path) -> list[str]:
     """`shipmill gh` as the release the plugin pins runs it in the checkout"""
-    from shipmill.plugin_pin import plugin_version  # noqa: PLC0415 - read only once a listed repo is read
-
-    try:
-        version = plugin_version()
-    except SystemExit as refused:  # the plugin's own refusal of its plugin.json
-        raise ShipmillError(str(refused).removeprefix("error: ")) from None
-    return pinned_cli.product_gh(version, top)
+    return pinned_cli.product_gh(plugin_version(), top)
 
 
 @dataclass(frozen=True, slots=True)
