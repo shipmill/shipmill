@@ -17,6 +17,7 @@ import threading
 from collections.abc import Callable, Iterator
 
 from shipmill.domain import author
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import LOGIN
 from shipmill.forge import gh_call
 
@@ -52,12 +53,14 @@ class RepoPermission:
         return len(self._seen)
 
     def _ask(self, login: str) -> str | None:
+        """D-223 fails closed: a read that fails is no permission. A defect of shipmill's own is no
+        failed read, and is raised"""
         if LOGIN.fullmatch(login) is None or login.casefold().endswith("[bot]") or login.casefold() == "ghost":
             return None
         cmd = ["gh", "api", f"repos/{self.repo}/collaborators/{login}/permission"]
         try:
             proc = self.read(cmd)
-        except Exception:  # noqa: BLE001 - D-223 fails closed: any error reading it is no permission
+        except OSError, subprocess.SubprocessError, ValueError, ShipmillError:
             self.refused[login] = None
             return None
         if proc.returncode != 0:

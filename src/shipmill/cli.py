@@ -7253,10 +7253,10 @@ def run(argv: Sequence[str] | None = None) -> None:
         for line in exc.lines():
             print(f"shipmill: {line}", file=sys.stderr)
         code = 2
-    except ReleaseError as exc:
-        print(f"shipmill: {exc}", file=sys.stderr)
-        code = 2
     except RulesFailed as exc:  # #3114: as the triage read's fail wrote it when the rules lived there
         print(f"error: {exc}", file=sys.stderr)
+        code = 2
+    except ReleaseError as exc:
+        print(f"shipmill: {exc}", file=sys.stderr)
         code = 2
     sys.exit(code)

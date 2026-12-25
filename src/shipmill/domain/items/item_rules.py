@@ -73,9 +73,9 @@ from shipmill.domain.marks.question_family import is_decided, is_question, is_re
 from shipmill.domain.reference import ItemRef
 
 
-class RulesFailed(Exception):
-    """Input a rule refuses, such as a time with no timezone: the triage read's main writes
-    ``error: <message>`` and exits 2 on it (#3114), as its fail did when the rules lived there"""
+class RulesFailed(ShipmillError):
+    """Input a rule refuses, such as a time with no timezone: every command refuses with its message
+    and exits 2 (#3114)"""
 
 
 def fail(message: str) -> NoReturn:
