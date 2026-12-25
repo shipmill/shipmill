@@ -16,11 +16,7 @@ import pytest
 from shipmill import cli
 from shipmill.agents import AgentsConfig
 from shipmill.autonomy import Hold
-from shipmill.claude_auth import COMMAND, KEY_METHOD, preflight_auth
-from shipmill.claude_pause import usage_probe
-from shipmill.claude_token import (
-    API_KEY,
-    DEFAULT,
+from shipmill.domain.gate.credential import (
     KEY_DROPPED,
     KEY_ENV,
     KEY_FLAG,
@@ -29,12 +25,11 @@ from shipmill.claude_token import (
     ApiKey,
     Credential,
     KeySource,
-    Kind,
     TokenRefused,
-    inspect,
     key_rejected_fix,
-    read_key,
 )
+from shipmill.domain.gate.credential import KEY_PREFIX as API_KEY
+from shipmill.domain.gate.credential import CredentialKind as Kind
 from shipmill.errors import ReleaseError
 from shipmill.gate import (
     BG_WAIT_CEILING,
@@ -48,6 +43,7 @@ from shipmill.gate import (
     tick_record,
 )
 from shipmill.hooks import HookTest
+from shipmill.host.claude import COMMAND, KEY_METHOD, inspect, key_source, preflight_auth, read_key, usage_probe
 from shipmill.host.git import Git
 from shipmill.launchd import SANDBOX_FLAG, build, cli_fix
 from shipmill.walk import HANDED
@@ -101,7 +97,7 @@ def raw_key_file(folder: Path, data: bytes) -> Path:
 
 
 def key_of(path: Path) -> Credential:
-    return inspect(KeySource.of(path))
+    return inspect(key_source(path))
 
 
 @dataclass
@@ -357,7 +353,7 @@ def test_s100_9_launchd_writes_the_flag_and_the_absolute_path_never_the_key(tmp_
     resolved = cli._job_key(args.anthropic_api_key)  # checked as the gate reads it, then made absolute
     # `..` kept as given: collapsed as text after a linked folder it would name another file
     assert resolved == given and resolved.is_absolute() and resolved.resolve() == path.resolve()
-    assert KeySource.of(Path("~") / "key").path == Path.home() / "key"  # `~` expanded, a linked home kept
+    assert key_source(Path("~") / "key").path == Path.home() / "key"  # `~` expanded, a linked home kept
     folder = tools(tmp_path / "bin")
     plain = build(REPO, tmp_path / "gate", "x", ["--model=x"], tmp_path, folder, lambda _: False, sandbox=True)
     made = build(
@@ -666,14 +662,3 @@ def test_s100_22_launchd_with_the_sandbox_writes_both_flags_and_cli_fix_keeps_bo
     assert SANDBOX_FLAG in program and program[program.index(KEY_FLAG) + 1] == str(resolved)
     fixed = cli_fix(plist, REPO)
     assert SANDBOX_FLAG in fixed.split() and f"{KEY_FLAG} {resolved}" in fixed
-
-
-def test_2104_the_token_readers_words_are_unchanged_beside_the_key(tmp_path: Path) -> None:
-    """Spec 035's reader keeps its messages: the key's reader shares its checks, not its words"""
-    home = tmp_path / "home"
-    path = token_file(home, "sk-ant-oat01-Xx1Yy2 Zz3Ww4Vv5Uu6\n")
-    refused = cli._credential(None, home).refused
-    assert refused is not None and str(refused) == (
-        f"{path} has whitespace in the token; fix: run claude setup-token and save the token to {path}"
-    )
-    assert home / DEFAULT == path

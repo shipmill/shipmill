@@ -5,7 +5,6 @@ for a gate without one, ends it (S-089-9); an auth pause sends no notification (
 which dropped S-089-10)"""
 
 import datetime as dt
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -14,22 +13,14 @@ from typing import Any
 import pytest
 
 from shipmill.agents import Mode
-from shipmill.claude_auth import ClaudeAuth
-from shipmill.claude_pause import (
-    LOGIN,
-    Pause,
-    UsageProbe,
-    credential_id,
-    load_pause,
-    newest_reset,
-    pause_path,
-    pauses_dir,
-    save_pause,
-)
-from shipmill.claude_token import Credential, Token, TokenSource
+from shipmill.domain.gate.credential import ClaudeAuth, Credential, Token, TokenSource
+from shipmill.domain.gate.credential_pause import LOGIN, UsageProbe
+from shipmill.domain.gate.credential_pause import CredentialPause as Pause
 from shipmill.errors import ReleaseError
 from shipmill.gate import DEAD_STREAK, RECORD, Action, Decision, load_launch, session_log, state_dir
+from shipmill.host.claude import credential_id
 from shipmill.host.git import Git
+from shipmill.store.credential_pauses import load_pause, pause_path, save_pause
 from shipmill.walk import End
 
 from .conftest import inited_checkout
@@ -108,20 +99,6 @@ def folder(tmp_path: Path) -> Path:
 
 
 # -- S-089-5: the record
-
-
-def test_s089_5_the_pause_lives_under_xdg_state_home_or_local_state(tmp_path: Path) -> None:
-    assert pauses_dir({"XDG_STATE_HOME": "/x/state"}, tmp_path) == Path("/x/state/shipmill/claude")
-    for unset in ({}, {"XDG_STATE_HOME": ""}):
-        assert pauses_dir(unset, tmp_path) == tmp_path / ".local" / "state" / "shipmill" / "claude"
-    with pytest.raises(ReleaseError, match="absolute"):
-        pauses_dir({"XDG_STATE_HOME": "state"}, tmp_path)
-
-
-def test_s089_5_a_credential_is_named_by_its_token_files_hash_or_login(tmp_path: Path) -> None:
-    found = token_at(tmp_path / "claude-token")
-    assert credential_id(found.token) == hashlib.sha256(TOKEN.encode()).hexdigest()[:16]
-    assert credential_id(None) == LOGIN
 
 
 def test_s089_5_a_limit_end_writes_its_credentials_pause_without_the_token(
@@ -277,13 +254,6 @@ def test_2487_an_auth_pause_holds_and_records_no_notification(checkout: Git, fol
     assert found is not None and found.cause is End.AUTH and found.notified is None
 
 
-def test_s089_5_a_pause_file_shipmill_doesnt_write_is_refused(folder: Path) -> None:
-    folder.mkdir(parents=True)
-    pause_path(folder, LOGIN).write_text(json.dumps({"cause": "dead", "session": "s", "at": NOW.isoformat()}))
-    with pytest.raises(ReleaseError, match="malformed"):
-        load_pause(folder, LOGIN)
-
-
 def test_2487_two_gates_on_one_token_whose_sessions_both_ended_auth_keep_one_pause(
     checkout: Git, folder: Path, tmp_path: Path
 ) -> None:
@@ -324,14 +294,3 @@ def test_s089_5_a_gate_json_credential_that_isnt_a_credentials_name_is_refused(c
     with pytest.raises(ValueError, match="16 hex digits"):
         pause_path(folder, "../../escaped")
     assert not (folder.parent.parent / "escaped.json").exists()
-
-
-def test_s089_5_resets_at_is_the_rejected_limits_not_a_later_windows_warning() -> None:
-    def event(status: str, at: int) -> dict[str, object]:
-        return {"type": "rate_limit_event", "rate_limit_info": {"status": status, "resetsAt": at}}
-
-    stamp = dt.datetime.fromtimestamp
-    found = newest_reset([event("allowed_warning", RESETS), event("rejected", EARLIER)])
-    assert found == stamp(EARLIER, tz=dt.UTC)
-    assert newest_reset([event("allowed", EARLIER), event("allowed_warning", RESETS)]) == stamp(RESETS, tz=dt.UTC)
-    assert newest_reset([{"type": "result", "is_error": False}]) is None

@@ -12,10 +12,10 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from shipmill.claude_pause import NAMED as CREDENTIAL_NAMED
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.claim import Holder
 from shipmill.domain.gate.gate_records import LIVE, minutes_between
+from shipmill.domain.grammar import CREDENTIAL_NAME as CREDENTIAL_NAMED
 from shipmill.domain.grammar import zoned as moment
 from shipmill.policy.agents import Mode
 from shipmill.store.gate_records import text, write

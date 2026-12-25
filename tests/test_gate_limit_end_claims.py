@@ -12,16 +12,16 @@ import pytest
 
 from shipmill.agents import Mode
 from shipmill.autonomy import Hold
-from shipmill.claude_auth import ClaudeAuth
-from shipmill.claude_pause import credential_id, load_pause
-from shipmill.claude_token import Credential, Token
 from shipmill.domain.gate.claim import Claim, ClaimNumber, Holder, Until
+from shipmill.domain.gate.credential import ClaudeAuth, Credential, Token
 from shipmill.domain.reference import ItemRef
 from shipmill.gate import RECORD, Action, Claimed, Decision, Launch, Process, load_launch, save_launch, state_dir
 from shipmill.github_budget import Bucket
+from shipmill.host.claude import credential_id
 from shipmill.host.git import Git
 from shipmill.host_pause import HostPause, HostSeams, Preflight, PreflightPause, save_host_pause, start_preflight
 from shipmill.ops.claim import Outcome, claim
+from shipmill.store.credential_pauses import load_pause
 from shipmill.walk import End
 
 from .claims_hub import Commit, FakeHub, take

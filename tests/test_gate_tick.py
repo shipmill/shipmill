@@ -13,10 +13,10 @@ import pytest
 
 from shipmill.agents import AgentsConfig, Mode
 from shipmill.autonomy import Hold
-from shipmill.claude_auth import FIX as LOGIN_FIX
-from shipmill.claude_auth import ClaudeAuth
-from shipmill.claude_token import Kind, Token
 from shipmill.cli import _gate_exit
+from shipmill.domain.gate.credential import AUTH_FIX as LOGIN_FIX
+from shipmill.domain.gate.credential import ClaudeAuth, Token
+from shipmill.domain.gate.credential import CredentialKind as Kind
 from shipmill.errors import ReleaseError
 from shipmill.gate import (
     DRY_RUN_FIX,

@@ -16,8 +16,8 @@ import pytest
 from shipmill import history as journal
 from shipmill.agents import AgentsConfig, Mode
 from shipmill.autonomy import Hold
-from shipmill.claude_token import Token
 from shipmill.domain.gate.claim import Claim, ClaimNumber
+from shipmill.domain.gate.credential import Token
 from shipmill.domain.gate.item_identity import item_key
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding

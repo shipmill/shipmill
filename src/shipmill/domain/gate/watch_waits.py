@@ -136,7 +136,7 @@ def pause_times(path: Path, data: Mapping[str, object], keys: tuple[str, ...]) -
 
 
 def credential_pause(path: Path, data: object) -> Pause:
-    """A credential's pause as shipmill's claude_pause.load_pause reads it, from its file's JSON;
+    """A credential's pause as store.credential_pauses.load_pause reads it, from its file's JSON;
     anything else the gate never writes is refused"""
     if not isinstance(data, dict) or not {"cause", "session", "at"} <= set(data) <= PAUSE_KEYS:
         raise WatchRefused(f"{path}: expected cause, session, at, and resets_at, notified, and lifted or not")

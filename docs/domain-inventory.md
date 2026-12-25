@@ -255,7 +255,7 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 |---|---|---|---|
 | `domain/gate/gate_records.Hand` | `session`, `at`, `head`, `idle`, `ended`, `errors`, `until`, `waits: ItemRef`, `wake` | `walk` | `walk`, `gate`, `ops/item_answer`, `commands/state_watch` |
 | `walk.Handed` | `handed.json`: hands by key | `gate`, `walk` | `gate` |
-| `domain/gate/gate_records.End` | how a handed session ended: `ok`, `limit`, `auth`, `error`, ... (spec 089) | `walk`, `claude_pause` | `claude_pause`, `gate`, `history`, `host_pause` |
+| `domain/gate/gate_records.End` | how a handed session ended: `ok`, `limit`, `auth`, `error`, ... (spec 089) | `walk` | `domain/gate/credential_pause`, `gate`, `history`, `host_pause` |
 | `domain/gate/gate_records.Ready` | when a handed subject became ready, and the read that says so (spec 136) | `history` | `history` |
 | `domain/gate/gate_records.HandWhy` | why a handed pull request waits: `retry`, `running`, `idle` (S-138-11) | `gate` | `gate` |
 | `start.Hand` | the last tick's hand of an issue its walk reads HANDED or RUNNING: `session` (text), `retry`; a third reading of a hand (2.5) | `ops/item_answer` | `ops/item_answer` |
@@ -818,9 +818,11 @@ the issue that splits it.
 | `changelog` | Model | a CHANGELOG's entries and release sections, and the edit a stable release makes |
 | `ops/claim` | Operations | take, renew and release a claim as a ref, each by one compare-and-swap (spec 102) |
 | `classify` | Policy | the zones and levels a change falls in (spec 030) |
-| `claude_auth` | Adapter | whether Claude Code can authenticate on the host |
-| `claude_pause` | Reconciler | a credential's pause, read before every launch (spec 089) |
-| `claude_token` | Adapter | the Claude token a gate's sessions run with (spec 035) |
+| `host/claude` | Adapter | the credential file a gate's sessions run with (specs 035 and 100), whether Claude Code can authenticate, and its `/usage` probe |
+| `domain/gate/credential` | Model | a token, a Console API key or the login: its source, file rules, session environment and fixes |
+| `domain/gate/credential_pause` | Model | a credential's pause: when an end writes one and when it lifts (spec 089) |
+| `domain/gate/usage_windows` | Model | the windows `/usage` names, and whether a session may fan out (spec 157) |
+| `store/credential_pauses` | Adapter | the pauses' files, shared by every gate on the host (spec 089) |
 | `cli` | Mixed: Adapter and Guardrails, #2727 | the parser and dispatcher; wires `shipmill gh`'s holds before `gh` runs, and holds one of its own, `_hold_never`, on `gh pr merge` (S-030-13, S-030-23, S-072-6) |
 | `command_forms` | Guardrails | CI's check that every command form a skill prescribes passes the allowlist and the hook (spec 132) |
 | `config` | Adapter | the strict reader of `.github/shipmill.toml` |

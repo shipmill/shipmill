@@ -17,8 +17,9 @@ import pytest
 
 from shipmill.agents import AgentsConfig, Mode
 from shipmill.autonomy import Hold
-from shipmill.claude_pause import LOGIN, Pause, save_pause
 from shipmill.domain.gate.change_check import Changes
+from shipmill.domain.gate.credential_pause import LOGIN
+from shipmill.domain.gate.credential_pause import CredentialPause as Pause
 from shipmill.domain.gate.item_identity import item_key
 from shipmill.domain.gate.walk_records import SweepFailed
 from shipmill.errors import ReleaseError
@@ -38,6 +39,7 @@ from shipmill.gate import (
 from shipmill.host.git import Git
 from shipmill.host_pause import HostPause, HostSeams, save_host_pause
 from shipmill.model import ItemRef
+from shipmill.store.credential_pauses import save_pause
 from shipmill.store.walk_records import CURSOR, SWEEP, SWEEP_FAILED, Swept, save_sweep_failed, save_swept
 from shipmill.walk import CURSOR_OVERLAP, HANDED, End, Flight, Hand, Handed, WaitedItem
 

@@ -19,6 +19,7 @@ import re
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -56,6 +57,7 @@ from shipmill.forge.landing_branch import landing_branch
 from shipmill.forge.landing_branch import read_branch as read_branch
 from shipmill.forge.repo_gh import RepoGh
 from shipmill.host import checkout
+from shipmill.host.claude import inspect
 from shipmill.host.git import Git
 from shipmill.host.origin_head import state_folder
 from shipmill.host.repo_checkout import repo_of, top_of
@@ -1091,7 +1093,17 @@ def host_gate(
     """The gate as the picture reads it: [agents] of the config at origin/HEAD, the job on this
     host, the App check, the gate's own CLI against the latest release (S-031-17), its last prune
     (S-045-11), tick and sweep (S-048-13); each part that can't be read is its check's error"""
-    gate = gate_of(repo, config.agents, config.mode_set, host.home, host.platform, host.run, check, host.uid)
+    gate = gate_of(
+        repo,
+        config.agents,
+        config.mode_set,
+        host.home,
+        host.platform,
+        host.run,
+        check,
+        host.uid,
+        partial(inspect, uid=host.uid),
+    )
     try:
         gate = dataclasses.replace(gate, cli=host.gate_cli(repo, state, host.home))
     except CHECK_FAILURES as exc:  # S-044-4: the shipmill check's error, not the report's end

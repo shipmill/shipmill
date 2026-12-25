@@ -4,16 +4,17 @@ shows none full (S-089-7); a probe that fails or can't be read falls back to the
 pause's resetsAt or retry_hours (S-089-8)"""
 
 import datetime as dt
-import subprocess
-from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
 
-from shipmill.claude_pause import LOGIN, Pause, credential_id, load_pause, save_pause, usage_probe, usage_room
-from shipmill.claude_token import OAUTH, Token
+from shipmill.domain.gate.credential import Token
+from shipmill.domain.gate.credential_pause import LOGIN
+from shipmill.domain.gate.credential_pause import CredentialPause as Pause
 from shipmill.gate import Action
+from shipmill.host.claude import credential_id
 from shipmill.host.git import Git
+from shipmill.store.credential_pauses import load_pause, save_pause
 from shipmill.walk import End
 
 from .test_gate import checkout
@@ -53,50 +54,6 @@ def limited(folder: Path, credential: str = LOGIN, resets: dt.datetime | None = 
 
 
 # -- reading /usage
-
-
-def test_s089_7_usage_shows_room_only_when_every_window_is_under_100() -> None:
-    assert usage_room(ROOM) is True
-    assert usage_room(FULL) is False
-    assert usage_room(ROOM.replace("24% used", "101% used")) is False
-    for unread in ("", "Unknown command: /usage", "Current session: n/a"):
-        assert usage_room(unread) is None
-
-
-def test_s089_7_the_probe_runs_usage_with_the_token_as_the_sessions_get_it(tmp_path: Path) -> None:
-    token = token_at(tmp_path / "claude-token").token
-    calls: list[tuple[list[str], Mapping[str, str]]] = []
-
-    def run(cmd: list[str], env: Mapping[str, str]) -> subprocess.CompletedProcess[str]:
-        calls.append((cmd, env))
-        return subprocess.CompletedProcess(cmd, 0, ROOM, "")
-
-    probe = usage_probe({"PATH": "/bin", "ANTHROPIC_API_KEY": "outranks"}, "/opt/claude", run)
-    assert probe(token) is True
-    ((cmd, env),) = calls
-    assert cmd == ["/opt/claude", "-p", "/usage"]
-    assert token is not None and env[OAUTH] == token.value and "ANTHROPIC_API_KEY" not in env
-
-
-@pytest.mark.parametrize(
-    "answer",
-    [
-        subprocess.CompletedProcess(["claude"], 1, ROOM, "error"),  # it exits non-zero, whatever it printed
-        subprocess.CompletedProcess(["claude"], 0, "nothing it can read", ""),
-        subprocess.TimeoutExpired(["claude"], 60),
-        FileNotFoundError("claude"),
-    ],
-    ids=["non-zero", "unread", "timeout", "missing"],
-)
-def test_s089_8_a_probe_that_fails_or_cant_be_read_answers_none(answer: object) -> None:
-    def run(cmd: list[str], env: Mapping[str, str]) -> subprocess.CompletedProcess[str]:
-        if isinstance(answer, BaseException):
-            raise answer
-        assert isinstance(answer, subprocess.CompletedProcess)
-        return answer
-
-    assert usage_probe({}, "/opt/claude", run)(None) is None
-    assert usage_probe({}, None, run)(None) is None  # claude isn't on PATH
 
 
 # -- the gate

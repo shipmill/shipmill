@@ -12,10 +12,11 @@ from pathlib import Path
 import pytest
 
 from shipmill.agents import AgentsConfig, gh_identity_of
-from shipmill.claude_pause import Fanout, Window, usage_room, usage_windows
 from shipmill.commands import MOVED
 from shipmill.commands import usage as usage_command
 from shipmill.config import Table
+from shipmill.domain.gate.usage_windows import Fanout, usage_room, usage_windows
+from shipmill.domain.gate.usage_windows import UsageWindow as Window
 from shipmill.errors import ReleaseError
 
 from .conftest import POLICY, at_origin_head, inited_checkout

@@ -1,6 +1,6 @@
 """Spec 166 build 9 (#3275): the gh call path is `forge/`'s. `forge.call` owns the one loop of
 attempts and `gh_call.run` is its shim (F-2); gh_call.py's rules are `forge.gh_call` and the
-scripts are a guard and a call (F-6); forge imports nothing of `claude_pause` (F-4,
+scripts are a guard and a call (F-6); forge imports nothing of `store.credential_pauses` (F-4,
 F-5); the budget's types are `BudgetRecord` and `BudgetHold`, and `RelationFailed` is named (F-3,
 O-8, O-9)"""
 
@@ -106,11 +106,11 @@ def test_s166_25_the_scripts_hold_a_guard_and_a_call_alone() -> None:
     assert bridge.module() is rules
 
 
-def test_s166_26_forge_imports_nothing_of_claude_pause() -> None:
-    """F-4, F-5: no forge module imports `claude_pause`, at any depth"""
+def test_s166_26_forge_imports_nothing_of_the_credential_pauses() -> None:
+    """F-4, F-5: no forge module imports `store.credential_pauses`, at any depth"""
     for path in sorted(FORGE.rglob("*.py")):
         for found in imports(SRC, path):
-            assert not under(found.target, ("shipmill.claude_pause",)), (path, found)
+            assert not under(found.target, ("shipmill.store.credential_pauses",)), (path, found)
 
 
 def test_s166_26_the_state_folder_is_passed_in(tmp_path: Path) -> None:

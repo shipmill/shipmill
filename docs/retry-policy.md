@@ -168,7 +168,7 @@ rebuild with the release's error).
 | a pre-check read GitHub refuses (401) with the tick's cached read token: the token is minted anew at once, and the read runs once more | `gate.py` `gh_precheck`; `tick_read.py` `TickReads.refused` (spec 093, #2482) | a gate tick's pre-check |
 | a report read's secondary-limit waits of 60, 120, then 240 s | `forge/budget.py` `REPORT_SECONDARY_WAITS` (S-112-10, S-155-14); `script metrics` and `script retro` name the `report` priority | their reads (`forge/graphql_pages.py`, `forge/retro_reads.py`, `forge/finding_reads.py`) |
 | how a session's end is read | `gate.py` `session_end`, `outside_end`, `github_end`, `refused_by_claude` (spec 089, spec 095, D-147, D-183) | every headless session |
-| the credential's pause and how it lifts | `claude_pause.py` (spec 089) | `limit`, `auth` |
+| the credential's pause and how it lifts | `domain/gate/credential_pause.py` `writes`, `holding`; `store/credential_pauses.py` (spec 089) | `limit`, `auth` |
 | the host's pause and how it lifts | `host_pause.py` (spec 095, spec 114) | `github_limit`, `disk` |
 | a session end's pause of the host: `network` lifted once GitHub answers, at most every 5 min; Claude's 403 lifted by one probe gate's session, a probe at most every 30 min | `host_pause.py` `noted_network`, `noted_refused`, `refused_held`, `probe_passed`, `REFUSED_EVERY`; `gate.py` `noted_by_end`, `end_step` (D-183) | `network`, `auth` on Claude's 403 |
 | a failed sweep's back-off: none after one failure, 30 min after two, doubling up to `sweep_hours` | `domain/gate/walk_records.py` `FIRST_WAIT`, `SweepFailed.until`; `walk.py` `sweep_due`; `gate.py` `SweepError` (S-112-13 to S-112-15) | a gate tick's sweep |

@@ -12,11 +12,15 @@ from types import ModuleType
 import pytest
 
 from shipmill.agents import Mode
-from shipmill.claude_pause import LOGIN, Pause, credential_id, load_pause, pause_path, save_pause
-from shipmill.claude_token import Credential, Kind, Token, key_rejected_fix
+from shipmill.domain.gate.credential import Credential, Token, key_rejected_fix
+from shipmill.domain.gate.credential import CredentialKind as Kind
+from shipmill.domain.gate.credential_pause import LOGIN
+from shipmill.domain.gate.credential_pause import CredentialPause as Pause
 from shipmill.gate import RECORD, Action, Decision, load_launch, session_end, state_dir, tick_lines, tick_record
+from shipmill.host.claude import credential_id
 from shipmill.host.git import Git
 from shipmill.status import Row, Verdict, report
+from shipmill.store.credential_pauses import load_pause, pause_path, save_pause
 from shipmill.walk import HANDED, End
 
 from .test_gate import checkout

@@ -6,22 +6,23 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from shipmill.claude_token import HOST as TOKEN_FS
-from shipmill.claude_token import (
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.credential import (
     KEY_FLAG,
     ApiKey,
     Credential,
     KeySource,
-    TokenFs,
     TokenRefused,
-    inspect,
+    TokenSource,
     job_source,
 )
-from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import GITHUB_ORIGIN, RepoName
 from shipmill.launchd import SANDBOX_FLAG, gate_repos, loaded, read_job
 from shipmill.policy.agents import Mode
 from shipmill.store.files import state_folder
+
+type ReadCredential = Callable[[TokenSource | KeySource], Credential]
+"""A credential's file read or refused, `host.claude.inspect`: `store` imports no `host`"""
 
 type Loaded = Callable[[str], bool]
 """Whether launchd has the gate job of a repo loaded"""
@@ -116,16 +117,14 @@ def unsandboxed(source: KeySource, repo: str) -> Credential:
     return Credential(source, None, TokenRefused(source.path, NEEDS_SANDBOX, needs_sandbox_fix(repo, source.path)))
 
 
-def job_credential(
-    args: Sequence[str] | None, home: Path, repo: str, fs: TokenFs = TOKEN_FS, uid: int | None = None
-) -> Credential:
+def job_credential(args: Sequence[str] | None, home: Path, repo: str, read: ReadCredential) -> Credential:
     """The credential the gate's launchd job reads, as status and doctor show it: its key file
-    refused unopened when the job doesn't pass --sandbox (S-100-23), else inspect's answer for
-    the source the job's arguments name"""
+    refused unopened when the job doesn't pass --sandbox (S-100-23), else read's answer,
+    `host.claude.inspect`'s, for the source the job's arguments name"""
     source = job_source(args, home)
     if isinstance(source, KeySource) and (args is None or SANDBOX_FLAG not in args):
         return unsandboxed(source, repo)
-    return inspect(source, fs, uid)
+    return read(source)
 
 
 def for_mode(found: Credential, mode: Mode) -> Credential:

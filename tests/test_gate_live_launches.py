@@ -15,9 +15,9 @@ import pytest
 
 from shipmill.agents import AgentsConfig, Mode
 from shipmill.autonomy import Hold
-from shipmill.claude_token import Token
 from shipmill.config import Table
 from shipmill.domain.gate.claim import Claim, ClaimNumber, Holder, Until
+from shipmill.domain.gate.credential import Token
 from shipmill.errors import ReleaseError
 from shipmill.gate import (
     LIVE,

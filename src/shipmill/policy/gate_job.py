@@ -10,8 +10,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from shipmill.app import Identity
-from shipmill.claude_token import Credential
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.credential import Credential
 from shipmill.domain.gate.gate_records import (
     PruneRecord,
     TickRecord,
