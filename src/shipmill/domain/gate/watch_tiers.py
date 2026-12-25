@@ -12,7 +12,8 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from shipmill.domain.gate.watch_facts import Issue, Run, Tag, WatchRefused, ago, parse_time
+from shipmill.domain.gate.gate_records import age
+from shipmill.domain.gate.watch_facts import Issue, Run, Tag, WatchRefused, parse_time
 from shipmill.domain.gate.watch_row import BASE_RED, WatchRow, made
 from shipmill.domain.grammar import RUN_ID, SHORT_OID
 from shipmill.domain.items.label import HOLD
@@ -178,7 +179,7 @@ def incident_rows(
             continue
         prs = " ".join(f"#{n}" for n in issue.closing_prs)
         linked = f"PR {prs} links it" if prs else "no PR links it"
-        detail = f"{issue.title}; open {ago(now - issue.created)}, {linked}"
+        detail = f"{issue.title}; open {age(now - issue.created)}, {linked}"
         if not paired(issue.body):
             detail += f"; {UNREAD_INCIDENT}"
         if issue.closing_prs:
@@ -196,7 +197,7 @@ def hold_rows(issues: list[Issue], now: dt.datetime, repo: str) -> list[WatchRow
         made(
             "HOLD",
             f"#{i.number}",
-            f"{i.title}; opened by @{i.author} {ago(now - i.created)} ago ({i.created:%Y-%m-%d %H:%M} UTC)",
+            f"{i.title}; opened by @{i.author} {age(now - i.created)} ago ({i.created:%Y-%m-%d %H:%M} UTC)",
             f"close #{i.number} when the factory may go on: gh issue close {i.number} -R {repo}",
         )
         for i in issues

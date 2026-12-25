@@ -299,7 +299,6 @@ PLAN_FOLLOWS = re.compile(rf"Follows: #(?P<number>(?a:{NUMBER}))")
 # The commits and texts `review history` reads (spec 073, `domain.items.area_history`): a commit as `--before`
 # names it; git's revert message, and the line GitHub's Revert button writes in a pull request's body; the
 # pull request a squash or a merge commit's subject names; and one a revert's title names
-SHORT_OID = re.compile(r"[0-9a-f]{7,40}")
 REVERTS_COMMIT = re.compile(r"^This reverts commit ([0-9a-f]{7,40})\b", re.MULTILINE)
 REVERTS_PULL = re.compile(r"^\s*Reverts (?:([\w.-]+/[\w.-]+))?#([1-9][0-9]*)\s*$")
 SQUASHED_PULL = re.compile(r" \(#([1-9][0-9]*)\)$")

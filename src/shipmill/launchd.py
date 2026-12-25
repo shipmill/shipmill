@@ -38,7 +38,6 @@ INTERVAL_MAX = 24 * 60  # S-138-15: --interval's range is 1..INTERVAL_MAX
 # `shipmill gate --every`'s range: accepted and read by nothing, so a job written before spec 138
 # keeps running (S-138-15); `shipmill launchd` writes it into no job
 EVERY_MIN, EVERY_MAX = 5, 24 * 60
-EVERY_FLAG = "--every"
 # #2571: the job's StartInterval in minutes; --check-every, its old name, stays an alias
 INTERVAL_FLAG = "--interval"
 CHECK_EVERY_FLAG = "--check-every"

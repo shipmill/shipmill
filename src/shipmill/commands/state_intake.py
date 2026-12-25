@@ -313,6 +313,7 @@ from shipmill.commands.product_show import ProductShow
 from shipmill.commands.product_show import read as show
 from shipmill.commands.script_metrics import Counted
 from shipmill.commands.script_retro_gather import Asked as ReportAsked
+from shipmill.commands.script_retro_gather import Sources as GatherSources
 from shipmill.commands.script_retro_gather import read as gather
 from shipmill.commands.state_triage import Asked as TriageAsked
 from shipmill.commands.state_triage import read as triage
@@ -448,11 +449,12 @@ def triage_room(asked: Asked, root: Path, now: dt.datetime, wip: int) -> int:
     return room.room
 
 
-def report_of(asked: Asked, root: Path) -> dict[str, GoalReport]:
-    """Spec 027's report per goal, with the --bot-login's verdicts counted (D-29)"""
+def report_of(asked: Asked, root: Path, reads: GatherSources | None = None) -> dict[str, GoalReport]:
+    """Spec 027's report per goal, with the --bot-login's verdicts counted (D-29) and the incidents by
+    the config's own label"""
     bots = frozenset() if asked.bot_login is None else frozenset({asked.bot_login})
-    wanted = ReportAsked(counted=Counted(bots=bots), goals=goal_report.Bounds())
-    found = gather(RepoName(asked.repo), wanted, root).goals
+    wanted = ReportAsked(counted=Counted(bots=bots), goals=goal_report.Bounds(), configured=True)
+    found = gather(RepoName(asked.repo), wanted, root, reads).goals
     if found is None or not found.direction:
         raise ShipmillError(f"the goals' report read no direction ({DIRECTION}) at the checkout's origin/HEAD")
     return {

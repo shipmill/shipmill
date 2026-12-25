@@ -990,8 +990,8 @@ def signed(text: str) -> bool:
 
 def _own(lines: Sequence[str], author: Author, app: str | None) -> bool:
     """S-160-6: whether a text is shipmill's own (D-62): it carries the agent marker on a line
-    of its own, and where the App is set, the App wrote it"""
-    return _signed(lines) and (app is None or author.login == app)
+    of its own, and where the App is set, the App wrote it, its login compared in any case"""
+    return _signed(lines) and (app is None or author.login.lower() == app.lower())
 
 
 def own(text: str, author: Author, app: str | None) -> bool:

@@ -9,8 +9,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from shipmill.domain.gate.gate_records import End, Hand
-from shipmill.domain.gate.watch_facts import WatchRefused, ago
+from shipmill.domain.gate.gate_records import End, Hand, age
+from shipmill.domain.gate.watch_facts import WatchRefused
 from shipmill.domain.gate.watch_host import NO_GITHUB_WORDS
 from shipmill.domain.gate.watch_row import WatchRow, made
 from shipmill.domain.grammar import SUBJECT_KEY
@@ -94,7 +94,7 @@ def idle_rows(
         made(
             "GATE_IDLE",
             key,
-            f"idle since {at:%Y-%m-%d %H:%M} UTC ({ago(now - at)} ago): {idle_ending(hand, idle_days)}",
+            f"idle since {at:%Y-%m-%d %H:%M} UTC ({age(now - at)} ago): {idle_ending(hand, idle_days)}",
         )
         for at, key, hand in sorted(idle, key=lambda found: (found[0], found[1]))
     ]
