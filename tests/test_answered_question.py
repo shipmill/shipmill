@@ -10,7 +10,7 @@ import pytest
 
 from shipmill.asking import Row, repeat_of
 from shipmill.domain.items import answers
-from shipmill.domain.marks import question_family as marks_family
+from shipmill.domain.marks import question_family
 from shipmill.domain.measures import thread_answers
 
 from . import questions
@@ -169,7 +169,7 @@ ISSUE_ASK = (
     ids=["no ask", "same ask", "a new ask", "another zone", "no zone", "another head", "asks at another head", "issue"],
 )
 def test_2737_repeats_compares_zone_and_asks(newer: str, older: str, same: bool) -> None:
-    marks = ((marks_family.question(q), marks_family.asked_for(q)) for q in (newer, older))
+    marks = ((question_family.question(q), answers.asked_for(q)) for q in (newer, older))
     first, second = (answers.Turn(BOT_LOGIN, question=mark, own=True, asks=asks) for mark, asks in marks)
     assert answers.repeats(first, second) is same
 

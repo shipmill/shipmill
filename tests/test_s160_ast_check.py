@@ -142,7 +142,7 @@ CODEC_MODULES = frozenset(
 )
 QUESTION_FAMILY_CODEC = frozenset(
     {"question", "is_question", "is_decided", "decided", "relay", "is_relay", "recheck", "zone", "head", "note"}
-    | {"withdrawn", "stated_answer", "opening"}
+    | {"withdrawn", "stated_answer"}
 )
 # Builtins that read no word of a text: its type, its length, its truth (a class, a record built
 # from it, carries it whole, as below)

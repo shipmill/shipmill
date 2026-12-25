@@ -259,10 +259,9 @@ For each open issue:
                    MEMBER, or COLLABORATOR (other than the --bot-login) whose
                    reading (spec 160 section 3) records a direct answer, `question=`
                    with its `option=`, or `own=yes`: a typed reply no reading covers
-                   answers nothing; a deleted account's comment is never one. Without a
-                   <slug>[bot] --bot-login a comment with the agent marker,
-                   <!-- shipmill:agent --> on any line (spec 050), is an agent's, never a
-                   reply. A relay by the --bot-login that counts is a reply too. A reading
+                   answers nothing; a deleted account's comment is never one, nor
+                   is one with the agent marker, <!-- shipmill:agent --> on any line
+                   (spec 050). A relay by the --bot-login that counts is a reply too. A reading
                    or a relay that names another question (D-231), or a relay whose by= is
                    no --role maintainer's (D-228; unchecked where the role lists no login,
                    a team alone), is skipped, an earlier reply standing; a

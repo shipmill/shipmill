@@ -82,26 +82,6 @@ def pair(kind: str, **keys: object) -> str:
 # -- the question --------------------------------------------------------------------------------
 
 
-def opening(body: str) -> Marker | None:
-    """The marker of the pair that opens a comment, whatever its kind; None when no pair does or the
-    first is malformed"""
-    found = _opening(body)
-    return found[0] if found and isinstance(found[0], Marker) else None
-
-
-ASKED_FOR = "Asked for:"
-"""A question's line naming an ask the gate holds the pull request on"""
-
-
-def asked_for(body: str) -> tuple[str, ...]:
-    """The asks a question names on its `Asked for: <ask>` lines (needs-decision.md, Asking), each
-    once; none for a comment that is no question"""
-    if not is_question(body):
-        return ()
-    lines = (line.strip() for line in body.splitlines())
-    return tuple(dict.fromkeys(line[len(ASKED_FOR) :].strip() for line in lines if line.startswith(ASKED_FOR)))
-
-
 def question(body: str) -> Marker | None:
     """A comment's needs-decision marker, the pair that opens it; None for no question"""
     return _first(body, QUESTION_KIND)

@@ -85,14 +85,14 @@ def turns(
 def _turn(comment: Node, bots: frozenset[str], read: Mapping[int, Marker]) -> answers.Turn:
     body, found = str(comment.get("body") or ""), comment_id(comment)
     who, id_ = str((comment.get("author") or {}).get("login") or ""), None if found is None else int(found)
-    app, mark = from_bot(comment, bots), question_family.opening(body)
+    app, mark = from_bot(comment, bots), answers.opening(body)
     kind = None if mark is None else mark.kind
     if kind in (question_family.QUESTION_KIND, question_family.WITHDRAWN_KIND):
         if not trusted(comment, bots):
             return answers.Turn(who, id_)
         if kind == question_family.WITHDRAWN_KIND:
             return answers.Turn(who, id_, withdraws=True)
-        asks = question_family.asked_for(body)
+        asks = answers.asked_for(body)
         return answers.Turn(who, id_, mark, own=own_question(comment, bots), app=app, asks=asks)
     if app:
         return answers.Turn(who, id_, relay=relay_of(comment, bots))

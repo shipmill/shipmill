@@ -1369,7 +1369,7 @@ def turns(comments: Sequence[Comment], bot_login: str | None) -> list[answers.Tu
 def comment_turn(comment: Comment, bot_login: str | None) -> answers.Turn:
     """One comment as `answers.Turn`; its author's trust, which may read a permission, is asked only
     for a question, a withdrawn marker or a reading that answers"""
-    who, mark = comment.login, question_family.opening(comment.body)
+    who, mark = comment.login, answers.opening(comment.body)
     kind = None if mark is None else mark.kind
     app = bot_login is not None and same_login(who, bot_login)
     if kind in (question_family.QUESTION_KIND, question_family.WITHDRAWN_KIND):
@@ -1377,7 +1377,7 @@ def comment_turn(comment: Comment, bot_login: str | None) -> answers.Turn:
             return answers.Turn(who, comment.id)
         if kind == question_family.WITHDRAWN_KIND:
             return answers.Turn(who, comment.id, withdraws=True)
-        asks = question_family.asked_for(comment.body)
+        asks = answers.asked_for(comment.body)
         return answers.Turn(who, comment.id, mark, own=app or bot_login is None, app=app, asks=asks)
     if app:
         relay = question_family.of_relay(mark) if mark is not None and kind == question_family.RELAY_KIND else None
@@ -1421,11 +1421,18 @@ def relay_left(
 def by_person(author: str, association: str, body: str, bot_login: str | None) -> bool:
     """Whether a comment can be a person's decision (D-62): by an OWNER, MEMBER, or
     COLLABORATOR other than the --bot-login, with a readable author (a deleted account's
-    counts as an agent's) and no agent marker. Where the --bot-login names the App, a text the App
-    didn't write is its author's, whatever marker it quotes (S-160-6, S-171-47)"""
+    counts as an agent's) and no agent marker"""
     if same_login(author, GHOST) or (bot_login is not None and same_login(author, bot_login)):
         return False
-    return (authors.app_of(bot_login) is not None or not by_agent(body)) and authors.trusted(association, author)
+    return not by_agent(body) and authors.trusted(association, author)
+
+
+def may_veto(comment: Comment, bot_login: str | None) -> bool:
+    """Whether a comment can be a person's veto: by_person, and where the --bot-login names the App
+    one that quotes an agent's line too, since a text the App didn't write is its author's (S-160-6,
+    S-171-47) and a missed veto is the worse mistake"""
+    body = "" if authors.app_of(bot_login) is not None else comment.body
+    return by_person(comment.login, comment.association, body, bot_login)
 
 
 def relayed_after(comments: Sequence[Comment], bot_login: str, asked: int) -> tuple[int, str] | None:
@@ -1492,10 +1499,9 @@ def apps(issue: dict[str, Any], bot_login: str | None) -> bool:
 def vetoes(comment: Comment, bot_login: str | None) -> bool:
     """A veto (spec 030): a comment by an OWNER, MEMBER, or COLLABORATOR other than the
     --bot-login whose reading records `veto=yes` (spec 160 section 3); an outsider's never
-    counts (D-16), nor does one carrying the agent marker where no App is set, a deleted account's (spec 050), or a
-    typed "veto" no reading covers"""
-    by = by_person(comment.login, comment.association, comment.body, bot_login)
-    return by and readings.says(comment.read, "veto")
+    counts (D-16), nor does a deleted account's or, where no App is set, one carrying the agent
+    marker (spec 050, may_veto), or a typed "veto" no reading covers"""
+    return may_veto(comment, bot_login) and readings.says(comment.read, "veto")
 
 
 def relayed_veto(comment: Comment, bot_login: str | None, maintainers: answers.Maintainers) -> str | None:
@@ -1579,16 +1585,13 @@ def comment_tuples(issue: Mapping[str, Any], bot_login: str | None) -> list[Comm
 def unread_after_decided(issue: Mapping[str, Any], bot_login: str | None) -> str | None:
     """unread_decided over an issue's or pull request's node, each comment owed a reading as
     readings.node_unread reads it. One read without its databaseId can bind no reading, so a
-    person's (by_person) is owed one"""
+    person's (may_veto) is owed one"""
     comments = comment_tuples(issue, bot_login)
     owing = readings.node_unread(issue["comments"]["nodes"], item_marks.HOME, bot_login)
     return unread_decided(
         comments,
         bot_login,
-        [
-            by_person(c.login, c.association, c.body, bot_login) if owed is None else owed
-            for c, owed in zip(comments, owing, strict=True)
-        ],
+        [may_veto(c, bot_login) if owed is None else owed for c, owed in zip(comments, owing, strict=True)],
     )
 
 

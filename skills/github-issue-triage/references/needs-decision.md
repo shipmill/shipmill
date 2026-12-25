@@ -220,7 +220,7 @@ A command that isn't on the list is different. Don't retry it in another form or
 
 ## The agent marker
 
-`shipmill gh` ends every body it writes with the line `<!-- shipmill:agent -->` under its visible line `Written by shipmill.` (spec 160), after a blank line, as the App and as the host's login alike (spec 050, D-62). A session never writes the marker itself and never removes it: it posts through `shipmill gh`, and an edit keeps the marker the record has. Where the App is set, a comment is an agent's when the App wrote it, so a person's reply or veto that quotes the marker still counts for `triage_state.py` (S-160-6, S-171-47); elsewhere a comment carrying the marker is an agent's, whoever its author, so it is never a reply and never a veto. A comment whose author GitHub gives as null (a deleted account) is neither a reply nor a veto either, since its origin can't be read.
+`shipmill gh` ends every body it writes with the line `<!-- shipmill:agent -->` under its visible line `Written by shipmill.` (spec 160), after a blank line, as the App and as the host's login alike (spec 050, D-62). A session never writes the marker itself and never removes it: it posts through `shipmill gh`, and an edit keeps the marker the record has. Where the App is set, a comment is an agent's when the App wrote it, so a person's veto that quotes the marker counts (S-160-6, S-171-47). Otherwise a comment carrying the marker is an agent's, whoever its author, so it is never a reply and never a veto. A comment whose author GitHub gives as null (a deleted account) is neither a reply nor a veto either, since its origin can't be read.
 
 ## While it waits
 
@@ -228,7 +228,7 @@ The scripts read a labelled item as waiting, not as work: `triage_state.py` repo
 
 | | The question | A reply |
 |---|---|---|
-| With `--bot-login` (the gate's App, spec 004) | The newest comment by that login carrying the needs-decision marker | A newer comment by an OWNER, MEMBER, or COLLABORATOR other than that login, without the marker, whatever agent marker it quotes (S-171-47) |
+| With `--bot-login` (the gate's App, spec 004) | The newest comment by that login carrying the needs-decision marker | A newer comment by an OWNER, MEMBER, or COLLABORATOR other than that login, without the marker and without the [agent marker](#the-agent-marker) |
 | Without it | The newest comment carrying the needs-decision marker and the agent marker, by an OWNER, MEMBER, or COLLABORATOR | A newer comment by an OWNER, MEMBER, or COLLABORATOR without the marker and without the [agent marker](#the-agent-marker) |
 
 A marker comment from any other author never counts, so an outsider can't re-park an answered item, and with `--bot-login` the bot's comment without the marker (a triage comment) is no question. With `--bot-login`, when an OWNER, MEMBER, or COLLABORATOR posts a marker comment after the bot's, the person asked after the bot did, and the item reads as labelled with no question. A comment from any other author association never counts as a reply, so an outsider can't wake an item. A labelled item with no question waits until a person takes the label off: someone parked it on purpose.

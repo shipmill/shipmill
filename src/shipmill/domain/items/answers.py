@@ -12,11 +12,12 @@ from collections.abc import Container, Iterator, Sequence
 from dataclasses import dataclass
 
 from shipmill.domain.items import readings
-from shipmill.domain.marks import question_family
+from shipmill.domain.marks import codec, question_family
 from shipmill.domain.marks.codec import CommentRef, Marker
 
 OTHER_QUESTION = "it names another question"
 NO_MAINTAINER = "it names no maintainer"
+ASKED_FOR = "Asked for:"  # a question's line naming an ask the gate holds the pull request on
 
 type Maintainers = Container[str] | None
 """The maintainer's logins, lowercased; None where the run knows none (`answerers`), so whom a relay
@@ -64,6 +65,19 @@ class Reply:
     @property
     def counts(self) -> bool:
         return self.refused is None
+
+
+def opening(body: str) -> Marker | None:
+    """The marker of the pair that opens a comment, whatever its kind; None when no pair does or the
+    first is malformed"""
+    first = next(iter(codec.opening(body, question_family.REPO)), None)
+    return first if isinstance(first, Marker) else None
+
+
+def asked_for(question: str) -> tuple[str, ...]:
+    """The asks a question names on its `Asked for: <ask>` lines (needs-decision.md, Asking), each once"""
+    lines = (line.strip() for line in question.splitlines())
+    return tuple(dict.fromkeys(line[len(ASKED_FOR) :].strip() for line in lines if line.startswith(ASKED_FOR)))
 
 
 def skipped(relay: question_family.Relay, question: int | None, maintainers: Maintainers) -> str | None:
