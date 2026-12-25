@@ -62,7 +62,7 @@ jobs:
       sha: ${{ needs.prepare.outputs.sha }}
       base: ${{ needs.prepare.outputs.base }}
       tool: "."
-      land-environment: shipmill-land
+      land-environment: shipmill-release
     secrets: inherit # a called workflow reads no secret, its environment's included, unless the caller passes it (#1180)
     permissions:
       contents: write
