@@ -1,0 +1,195 @@
+"""#2857: under `[autonomy] land = "propose"`, a pull request labelled shipmill-ready is a person's merge
+(PRS_PARKED's TO_MERGE, S-061-11) only when the merge gate wouldn't read it UNREVIEWED (S-055-13,
+S-118-11): for an agent's code pull request, a review record covering its head that names a writer.
+Otherwise the watch lists it in PRS_OPEN, so a session reviews and records it, and `shipmill status`
+no longer tells the maintainer to merge what `shipmill gh pr merge` refuses. The watch asks the gate's
+own check (`pr_gate.review_owed`), here with a stand-in gh passed in"""
+
+import json
+import subprocess
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from shipmill.commands import state_watch
+from shipmill.domain.gate.merge_verdict import GateError
+from shipmill.domain.gate.watch_facts import WatchRefused
+from shipmill.domain.items.item import MergeState
+from shipmill.scripts import pr_gate
+from shipmill.status import Pull, Row, Verdict, report
+
+from . import reviews, watch_out
+from .test_status_picture import REPO as STATUS_REPO
+from .test_status_picture import URL, facts, lines
+
+REPO = "o/r"
+BOT = "shipmill-demo[bot]"
+HEAD = "a" * 40
+OLDER = "b" * 40
+AUTHOR = "author-1"  # the session that pushed the pull request's commit (spec 118)
+
+
+def listed(number: int, *labels: str, author: str = "app/shipmill-demo") -> dict[str, Any]:
+    """One open pull request as `gh pr list --json` prints it, with what it depends on"""
+    return {
+        "number": number,
+        "isDraft": False,
+        "isCrossRepository": False,
+        "labels": [{"name": label} for label in labels],
+        "headRefOid": HEAD,
+        "assignees": [],
+        "author": {"login": author, "is_bot": author.startswith("app/")},
+        "depends": [],
+    }
+
+
+def viewed(author: str = "app/shipmill-demo", body: str = "Fixes #7") -> dict[str, Any]:
+    """The pull request as the merge gate's `gh pr view` reads it (pr_gate.FIELDS): one code file"""
+    return {
+        "state": "OPEN",
+        "isDraft": False,
+        "mergeable": "MERGEABLE",
+        "baseRefName": "main",
+        "headRefOid": HEAD,
+        "statusCheckRollup": [],
+        "author": {"login": author, "is_bot": author.startswith("app/")},
+        "body": body,
+        "files": [{"path": "src/app.py"}],
+        "changedFiles": 1,
+        "commits": [],
+        "title": "Change the app",
+        "updatedAt": "2026-12-01T10:00:00Z",
+    }
+
+
+def record(commit: str = HEAD, writer: str | None = reviews.WRITER) -> dict[str, Any]:
+    """The App's merge record, as `GET pulls/<n>/reviews` lists it, by session writer (None: naming none)"""
+    return {
+        "user": {"login": BOT, "type": "Bot"},
+        "author_association": "NONE",
+        "state": "COMMENTED",
+        "body": reviews.body("merge", writer=writer),
+        "commit_id": commit,
+    }
+
+
+class Gh:
+    """A stand-in gh for the merge gate's reads: each pull request's view, reviews, and commits by
+    number, and every call it answered"""
+
+    def __init__(self, views: dict[int, dict[str, Any]], records: dict[int, list[dict[str, Any]]]) -> None:
+        self.views = views
+        self.records = records
+        self.calls: list[list[str]] = []
+
+    def __call__(self, words: list[str], env: dict[str, str] | None) -> subprocess.CompletedProcess[str]:
+        self.calls.append(words)
+        out = self.answer(words[1:])
+        return subprocess.CompletedProcess(words, 0, out, "")
+
+    def answer(self, args: list[str]) -> str:
+        if args[:2] == ["pr", "view"]:
+            return json.dumps(self.views[int(args[2])])
+        path = next((a for a in args if a.startswith("repos/")), "")
+        number = int(path.split("/pulls/")[1].split("/")[0]) if "/pulls/" in path else 0
+        if "/reviews?" in path:
+            return "".join(json.dumps(r) + "\n" for r in self.records[number])
+        if "/commits?" in path:
+            message = f"Change the app\n\nShipmill-Session: {AUTHOR}"
+            return json.dumps({"sha": "c" * 40, "message": message, "parents": 1}) + "\n"
+        raise AssertionError(f"unexpected gh call: {args}")
+
+
+def owed(gh: Gh, checkout: Path) -> Callable[[int], bool]:
+    """The watch's unreviewed read through the gate's own check, on gh"""
+    return lambda number: bool(pr_gate.review_owed(number, REPO, BOT, str(checkout), execute=gh))
+
+
+def test_2857_the_gates_check_reads_an_agents_pr_without_a_record_naming_a_writer_at_its_head(
+    tmp_path: Path,
+) -> None:
+    gh = Gh(
+        {7: viewed(), 8: viewed(), 9: viewed(), 10: viewed()},
+        {7: [record(writer=None)], 8: [record(OLDER)], 9: [], 10: [record()]},
+    )
+    for number in (7, 8, 9):  # no writer, an older head, no record at all
+        assert pr_gate.review_owed(number, REPO, BOT, str(tmp_path), execute=gh) != "", number
+    assert pr_gate.review_owed(10, REPO, BOT, str(tmp_path), execute=gh) == ""
+
+
+def test_2857_a_persons_pr_needs_no_record_and_its_reviews_are_not_read(tmp_path: Path) -> None:
+    gh = Gh({4: viewed(author="amy", body="A fix by hand")}, {})
+    assert pr_gate.review_owed(4, REPO, BOT, str(tmp_path), execute=gh) == ""
+    assert [c[1:3] for c in gh.calls] == [["pr", "view"]]  # one read: the pull request itself
+
+
+def rows_of(prs: list[dict[str, Any]], land: str | None, unreviewed: Callable[[int], bool]) -> list[tuple[str, str]]:
+    found = watch_out.intake(REPO, 0, "", prs, lambda n: [], bot_login=BOT, land=land, unreviewed=unreviewed)
+    return [(r.state, r.detail) for r in found]
+
+
+def test_2857_under_propose_a_ready_pr_the_gate_reads_unreviewed_is_prs_open_not_to_merge(tmp_path: Path) -> None:
+    prs = [
+        listed(7, "shipmill-ready"),  # its record names no writer
+        listed(8, "shipmill-ready"),  # its record covers an older head
+        listed(10, "shipmill-ready"),  # a record naming a writer at its head
+        listed(4, "shipmill-ready", author="amy"),  # a person's
+        listed(3),  # not labelled
+    ]
+    gh = Gh(
+        {7: viewed(), 8: viewed(), 10: viewed(), 4: viewed(author="amy", body="By hand")},
+        {7: [record(writer=None)], 8: [record(OLDER)], 10: [record()]},
+    )
+    assert rows_of(prs, "propose", owed(gh, tmp_path)) == [
+        ("PRS_OPEN", "#7 #8 #3"),
+        ("PRS_PARKED", "TO_MERGE #4 #10"),
+    ]
+    viewed_prs = sorted(int(c[3]) for c in gh.calls if c[1:3] == ["pr", "view"])
+    assert viewed_prs == [4, 7, 8, 10]  # the labelled ones alone: #3 costs no read
+
+
+@pytest.mark.parametrize("land", ["act", "observe", None])
+def test_2857_at_every_other_level_nothing_changes_and_nothing_is_read(tmp_path: Path, land: str | None) -> None:
+    gh = Gh({}, {})
+    prs = [listed(7, "shipmill-ready"), listed(3)]
+    assert rows_of(prs, land, owed(gh, tmp_path)) == [("PRS_OPEN", "#7 #3")]
+    assert gh.calls == []
+
+
+def test_2857_the_watch_asks_the_gates_check_for_its_repo_and_bot_and_refuses_what_it_cant_judge(
+    tmp_path: Path,
+) -> None:
+    w = watch_out.watch(tmp_path / "work", repo=REPO, bot_login=BOT)
+    asked: list[tuple[int, str, str | None, str]] = []
+
+    def check(number: int, repo: str, bot_login: str | None, checkout: str) -> str:
+        asked.append((number, repo, bot_login, checkout))
+        return "no review of aaaaaaa on record" if number == 7 else ""
+
+    unreviewed = state_watch.gate_review(w, check)
+    assert (unreviewed(7), unreviewed(10)) == (True, False)
+    assert asked == [(7, REPO, BOT, str(w.root)), (10, REPO, BOT, str(w.root))]
+
+    def stops(number: int, repo: str, bot_login: str | None, checkout: str) -> str:
+        raise GateError("origin/main is not in the checkout")
+
+    def exits(number: int, repo: str, bot_login: str | None, checkout: str) -> str:
+        raise SystemExit("pr_gate: gh failed for #7: HTTP 502")
+
+    for failing in (stops, exits):
+        with pytest.raises(WatchRefused, match="review read of #7"):
+            state_watch.gate_review(w, failing)(7)
+
+
+def test_2857_status_reads_a_ready_pr_the_watch_lists_open_as_the_gates_work_not_yours_to_merge() -> None:
+    pulls = [Pull(409, False, MergeState.CLEAN, "main", ready=True), Pull(408, False, MergeState.CLEAN, "main")]
+    found = facts(Row("PRS_OPEN", STATUS_REPO, "#408 #409", False), pulls=pulls)
+    done = report(found)
+    assert (done.verdict, done.reasons, done.working) == (Verdict.WORKING, [], ["pull request #409 #408 to land"])
+    assert not any(line.startswith("  to merge") for line in lines(found))
+    # the one the watch lists TO_MERGE is still yours
+    parked = Row("PRS_PARKED", STATUS_REPO, "TO_MERGE #409", False)
+    text = lines(facts(Row("PRS_OPEN", STATUS_REPO, "#408", False), parked, pulls=pulls))
+    assert f"  to merge       #409 {URL}/pull/409" in text
