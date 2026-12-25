@@ -1,15 +1,12 @@
 """Spec 030: the [decisions] section of .github/shipmill.toml and its validation"""
 
-import importlib.util
-import sys
 import tomllib
 
 import pytest
 
-from shipmill.decide import CleanReleases, DecisionPolicy, Earned, Level, VetoHours, Zone, zones
 from shipmill.errors import ReleaseError
-from shipmill.gate import skills_dir
 from shipmill.policy import Policy
+from shipmill.policy.decide import CleanReleases, DecisionPolicy, Earned, Level, VetoHours, Zone, zones
 
 from .conftest import POLICY
 
@@ -321,18 +318,6 @@ def test_every_zone_has_a_rule_and_its_default_meets_its_floor() -> None:
     assert list(zones()) == list(Zone)
     for rule in zones().values():
         assert rule.floor is None or not rule.default.below(rule.floor)
-
-
-def test_the_zone_table_is_the_skill_scripts_one() -> None:
-    script = skills_dir() / "github-issue-triage" / "scripts" / "decisions.py"
-    spec = importlib.util.spec_from_file_location("decisions_for_test", script)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    assert {zone.value: (rule.default.value, rule.floor and rule.floor.value) for zone, rule in zones().items()} == (
-        module.ZONES
-    )
 
 
 def test_the_strictest_level_has_the_most_human_involvement() -> None:

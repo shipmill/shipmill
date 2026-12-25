@@ -12,10 +12,9 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import area_record, cli_command
+from shipmill import cli_command
 from shipmill.autonomy import HOLD_LABEL
 from shipmill.cli import main
-from shipmill.decide import CleanReleases
 from shipmill.doctor import OPERATE_CALLER, doctor
 from shipmill.errors import ReleaseError
 from shipmill.github import (
@@ -55,10 +54,13 @@ from shipmill.operate import (
     summary,
     tag_of,
 )
+from shipmill.ops import area_record
 from shipmill.planner import Decision, Event, Planner
 from shipmill.policy import Lane
+from shipmill.policy.decide import CleanReleases
 from shipmill.release_marks import Cause, IncidentState
 from shipmill.release_marks import incident as said
+from shipmill.store.release_tree import ReleaseTree
 from shipmill.version import Version
 
 from . import releases
@@ -2055,8 +2057,8 @@ def test_s125_7_the_area_record_reads_a_commit_incident_and_raises_no_area(repo:
     body = releases.incident("production", "rolled-back", commit=BAD, to_commit=GOOD, text="failing")
     listed = [AuthoredIssue(Issue(9, f"Incident: production fails its health checks on {BAD[:7]}", body), True, "NONE")]
     assert area_record.counted(listed) == []
-    record = area_record.read(repo.git, Listed(listed), "incident", CleanReleases())
-    assert record.areas == () and record.text() == area_record.NO_RECORD + "\n"
+    record = area_record.read(ReleaseTree(repo.git), Listed(listed), "incident", CleanReleases())
+    assert record.areas == ()
 
 
 def test_s125_8_healthy_on_the_rollbacks_commit_comments_once(pushing: tuple[Repo, FakeHttp]) -> None:

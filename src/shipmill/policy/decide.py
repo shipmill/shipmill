@@ -10,18 +10,14 @@ A zone's floor is the lowest level [decisions] may set it to. The release side's
 the agent stages (triage, fix, land; spec 040) keep their levels in [autonomy]: [decisions]
 can't set them, nor the fixed zones.
 
-The settings and their parser, lifted from `decide.py` (spec 166 section 1), which imports each
-name back and keeps `decide levels`' rows and the D-n candidates of a change."""
+The one parser of [decisions] and the one table of the zones, which the decisions log's script reads too."""
 
-import functools
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
-from types import ModuleType
 
 from shipmill.domain import ShipmillError
 from shipmill.policy.table import Table
-from shipmill.scripts import decisions as _decisions
 
 VETO_HOURS_KEY = "veto_hours"
 
@@ -107,41 +103,37 @@ class ZoneRule:
             raise ShipmillError(f"a zone's default {self.default} is below its floor {self.floor}")
 
 
-# Why a zone has its floor, for the refusal's fix; the floors themselves are the table's
-_WHY = {
-    Zone.DIRECTION: "only the maintainer changes the direction (D-34)",
-    Zone.DECISION_POLICY: "only the maintainer changes [decisions] (D-48)",
-    Zone.SCOPE: "only the maintainer accepts an opportunity, approves a spec, or plans a goal (D-10)",
-    Zone.ACCEPTED_SPEC: "the maintainer may always veto the spec of work they accepted (D-48)",
-    Zone.RULE_DEPARTURE: "a departure from a D-n or a spec's criterion needs the maintainer's approval (Q-5)",
-    Zone.SECURITY: "a change to workflows, secrets, or permissions is always told (D-48)",
-    Zone.UNKNOWN: "a decision no zone covers waits for the maintainer (D-48)",
+ZONES: Mapping[Zone, ZoneRule] = {
+    Zone.DIRECTION: ZoneRule(Level.NEVER, Level.ASK, "only the maintainer changes the direction (D-34)"),
+    Zone.DECISION_POLICY: ZoneRule(Level.NEVER, Level.NEVER, "only the maintainer changes [decisions] (D-48)"),
+    Zone.SCOPE: ZoneRule(
+        Level.ASK, Level.ASK, "only the maintainer accepts an opportunity, approves a spec, or plans a goal (D-10)"
+    ),
+    Zone.ACCEPTED_SPEC: ZoneRule(
+        Level.ASK, Level.NOTIFY, "the maintainer may always veto the spec of work they accepted (D-48)"
+    ),
+    Zone.RULE_DEPARTURE: ZoneRule(
+        Level.ASK, Level.ASK, "a departure from a D-n or a spec's criterion needs the maintainer's approval (Q-5)"
+    ),
+    Zone.CONTRACT_CHANGE: ZoneRule(Level.ASK),
+    Zone.CONTRACT_ADDITION: ZoneRule(Level.NOTIFY),
+    Zone.SECURITY: ZoneRule(
+        Level.ASK, Level.NOTIFY, "a change to workflows, secrets, or permissions is always told (D-48)"
+    ),
+    Zone.DEPLOY_STEP: ZoneRule(Level.ASK),
+    Zone.PROTECTED: ZoneRule(Level.ASK),
+    Zone.AREA_RECORD: ZoneRule(Level.ACT),
+    Zone.INTERPRETATION: ZoneRule(Level.NOTIFY),
+    Zone.TRIAGE_VERDICT: ZoneRule(Level.NOTIFY),
+    Zone.IMPLEMENTATION: ZoneRule(Level.ACT),
+    Zone.UNKNOWN: ZoneRule(Level.ASK, Level.ASK, "a decision no zone covers waits for the maintainer (D-48)"),
 }
+"""Each zone's default level and floor, in the zone table's order"""
 
 
-def _log() -> ModuleType:
-    """shipmill.scripts.decisions, the decisions log's module (decisions.py's logic since spec
-    148, S-148-8): the zone table and the log's parser live there"""
-    return _decisions
-
-
-@functools.cache
 def zones() -> Mapping[Zone, ZoneRule]:
-    """Each zone's rule, in the zone table's order. The table (ids, defaults, floors) has one
-    copy, decisions.py's ZONES and LEVELS, which the skill scripts read too; a table that
-    disagrees with Zone or Level stops here rather than being guessed at"""
-    module = _log()
-    script = module.__file__
-    levels, table = tuple(module.LEVELS), dict(module.ZONES)
-    if levels != tuple(Level):
-        raise ShipmillError(f"{script}: LEVELS {list(levels)} are not {[level.value for level in Level]}")
-    if list(table) != list(Zone):
-        raise ShipmillError(f"{script}: ZONES {list(table)} are not {[zone.value for zone in Zone]}")
-    rules = {}
-    for zone in Zone:
-        default, floor = table[zone.value]
-        rules[zone] = ZoneRule(Level(default), None if floor is None else Level(floor), _WHY.get(zone, ""))
-    return rules
+    """Each zone's rule, in the zone table's order"""
+    return ZONES
 
 
 # Zones [decisions] can't set at all, whatever the value

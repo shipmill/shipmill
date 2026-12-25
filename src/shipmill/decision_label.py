@@ -29,8 +29,8 @@ from types import ModuleType
 
 from shipmill import cli_command, item_rules, question_family
 from shipmill.app_gh import DECISION_LABEL, GhCapture, LabelEdit
-from shipmill.decide import ReleaseZone, zones
 from shipmill.errors import ReleaseError
+from shipmill.policy.decide import ReleaseZone, zones
 from shipmill.pr_plan import _gate as _pr_gate
 from shipmill.state import triage
 

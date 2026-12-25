@@ -12,11 +12,11 @@ from pathlib import Path
 import pytest
 
 from shipmill.agents import AgentsConfig
-from shipmill.classify import _changelog as classify_changelog
 from shipmill.config import CONFIG_PATH, Series, Table, TrendsConfig, branch_in
 from shipmill.deprecations import warnings
 from shipmill.doctor import Check, doctor
 from shipmill.errors import ReleaseError
+from shipmill.ops.classify import _changelog as classify_changelog
 from shipmill.policy import BumpFrom, HooksConfig, Lane, NoticesConfig, Policy, Style, VersionFiles
 from shipmill.version import Part
 

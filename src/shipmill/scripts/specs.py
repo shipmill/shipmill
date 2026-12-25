@@ -143,9 +143,9 @@ from pathlib import Path
 from typing import Any
 
 from shipmill import item_marks
+from shipmill.domain.gate.decision_log import HEADING as DECISION_HEADING
+from shipmill.domain.gate.decision_log import parse as parse_log
 from shipmill.scripts.decisions import CANDIDATES as DECISION_LOGS
-from shipmill.scripts.decisions import HEADING as DECISION_HEADING
-from shipmill.scripts.decisions import parse as parse_log
 
 PROG = "specs.py"  # the usage's name, as the script printed it wherever it ran from
 

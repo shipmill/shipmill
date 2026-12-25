@@ -415,3 +415,15 @@ def glob_regex(path: str) -> re.Pattern[str]:
             parts.append(re.escape(path[i]))
             i += 1
     return re.compile("".join(parts), re.DOTALL)
+
+
+# A change's zones (spec 030, `domain.gate.change_text` and `ops`' classification): a unified diff's hunk
+# header, a plan's `Proof:` line after an optional bullet, the Actions run a URL on it names, and a
+# spec's file name, never TEMPLATE.md
+PATCH_HUNK = re.compile(r"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")
+PROOF_LINE = re.compile(r"^\s*(?:[-*]\s+)?Proof:(.*)$")
+RUN_URL = re.compile(
+    r"https://github\.com/(?P<repo>[\w.-]+/[\w.-]+)/actions/runs/(?P<run>\d+)"
+    r"(?:/attempts/(?P<attempt>\d+)|/job/\d+)?/?(?![\w/])"
+)
+SPEC_NAME = re.compile(r"[0-9]{3,}-[a-z0-9]+(?:-[a-z0-9]+)*\.md")

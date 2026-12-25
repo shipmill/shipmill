@@ -5,7 +5,7 @@ question without one (spec 150, tests in test_s150_ask_decide.py)"""
 import re
 from pathlib import Path
 
-from shipmill.decide import ReleaseZone, Zone
+from shipmill.policy.decide import ReleaseZone, Zone
 
 # Every needs-decision template in the skills names its zone in its marker
 

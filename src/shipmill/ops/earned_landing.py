@@ -13,17 +13,16 @@ zone's floor, and without [decisions.earned] nothing earns (D-63). The rule is a
 of classify's zones, the change's line counts, the base's [decisions], the raised areas, and
 the merge-checks reading, so tests/landing/seeded.toml scores it without GitHub."""
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
-from pathlib import PurePosixPath
-from typing import Any
 
-from shipmill import merge_checks
-from shipmill.classify import Classification, Detected, PathLevel, PathSource, matches
-from shipmill.decide import EARNED_ZONES, DecisionPolicy, Earned, Level, Zone, zones
-from shipmill.errors import ReleaseError
-from shipmill.github import PullChange
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.pull_change import PullChange
+from shipmill.domain.release.area_record import areas_of
+from shipmill.ops.change_zones import Classification, Detected
+from shipmill.policy.change_base import PathLevel, PathSource, matches
+from shipmill.policy.decide import EARNED_ZONES, ZONES, DecisionPolicy, Earned, Level, Zone
 
 NOT_READ = "not read: [decisions.earned] is not set"
 
@@ -90,11 +89,6 @@ def ceiling_kind(path: str) -> Kind | None:
     return next((kind for kind, globs in CEILING if any(_matches(g, path) for g in globs)), None)
 
 
-def areas_of(paths: Iterable[str]) -> frozenset[str]:
-    """The parent directory of each path, `.` for a file at the root (spec 083's area)"""
-    return frozenset(str(PurePosixPath(p).parent) for p in paths)
-
-
 @dataclass(frozen=True, slots=True)
 class Changed:
     """A changed path and its added plus deleted lines"""
@@ -104,7 +98,7 @@ class Changed:
 
     def __post_init__(self) -> None:
         if not isinstance(self.lines, int) or isinstance(self.lines, bool) or self.lines < 0:
-            raise ReleaseError(f"{self.path}'s changed lines are a count from 0, got {self.lines!r}")
+            raise ShipmillError(f"{self.path}'s changed lines are a count from 0, got {self.lines!r}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,7 +111,7 @@ class Proof:
 
     def __post_init__(self) -> None:
         if (self.check is None) == (not self.why):
-            raise ReleaseError("a merge-checks reading names a proving check, or else why none proves")
+            raise ShipmillError("a merge-checks reading names a proving check, or else why none proves")
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,9 +119,6 @@ class Evidence:
     name: str
     holds: bool
     detail: str
-
-    def record(self) -> dict[str, object]:
-        return {"name": self.name, "holds": self.holds, "detail": self.detail}
 
     def text(self) -> str:
         return f"{self.name}: {'holds' if self.holds else 'fails'}: {self.detail}"
@@ -161,33 +152,10 @@ class Landing:
     def earned(self) -> bool:
         return bool(self.lowered)
 
-    def record(self) -> dict[str, object]:
-        return {
-            "level": None if self.level is None else self.level.value,
-            "earned": self.earned,
-            "evidence": [e.record() for e in self.evidence],
-        }
-
-    def classified(self, found: Classification) -> dict[str, Any]:
-        """`decide classify --pr --json`: classify's record at the landing's zones, each one a
-        bound lowered gaining `"earned": {"from", "to"}`, and the top-level `landing`"""
-        record = Classification(self.zones, found.candidates).record()
-        lowered = {low.zone.value: low for low in self.lowered}
-        for zone in record["zones"]:
-            low = lowered.get(zone["zone"])
-            if low is not None:
-                zone["earned"] = {"from": low.before.value, "to": low.after.value}
-        return record | {"landing": self.record()}
-
     def lines(self) -> list[str]:
         """The landing level, then one line per piece of evidence, in the table's order"""
         level = "none, no zone detected" if self.level is None else self.level.value
         return [f"landing: {level}", *(e.text() for e in self.evidence)]
-
-    def text(self, found: Classification) -> str:
-        """`decide classify --pr`'s text: classify's at the landing's zones, then the landing
-        level and one line per piece of evidence"""
-        return Classification(self.zones, found.candidates).text() + "\n".join(self.lines()) + "\n"
 
 
 def changed_of(change: PullChange) -> tuple[tuple[Changed, ...], str | None]:
@@ -207,19 +175,6 @@ def changed_of(change: PullChange) -> tuple[tuple[Changed, ...], str | None]:
     elif change.changed != len(change.files):
         unmeasured = f"GitHub lists {len(change.files)} of the {change.changed} files the pull request changes"
     return tuple(changed), unmeasured
-
-
-def proof_of(found: merge_checks.Report) -> Proof:
-    """The merge-checks reading (spec 080) as evidence: the first required check that proves;
-    none when any read failed, since a rules read that fails does not hold"""
-    if found.unread:
-        return Proof(None, f"the required checks can't be read: {'; '.join(found.unread)}")
-    if found.proving:
-        return Proof(found.proving[0].required.context)
-    if not found.checks:
-        return Proof(None, f"{found.branch} requires no status check")
-    listed = ", ".join(f"{c.label()} {c.coverage}" for c in found.checks)
-    return Proof(None, f"no check {found.branch} requires proves ({listed})")
 
 
 def evidence(
@@ -283,7 +238,7 @@ def _earn(detected: Detected, decisions: DecisionPolicy) -> Detected:
     bound = decisions.bound(detected.zone)
     if detected.zone not in EARNED_ZONES or bound is None or not detected.paths:
         return detected
-    floor = zones()[detected.zone].floor
+    floor = ZONES[detected.zone].floor
     to = bound if floor is None or not bound.below(floor) else floor
     paths = tuple(_lowered(p, to) for p in detected.paths)
     before = Level.strictest(p.level for p in detected.paths)

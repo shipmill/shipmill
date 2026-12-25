@@ -5,10 +5,11 @@ do, as shipmill's own body counts by its `item` pair"""
 
 from typing import Any
 
-from shipmill import classify, item_marks
+from shipmill import item_marks
 from shipmill.domain.items import upstream_reports
 from shipmill.domain.items.upstream_reports import Child
 from shipmill.model import GoalRef
+from shipmill.ops import spec_approval
 from shipmill.pr_plan import _gate
 from shipmill.state import intake, triage
 
@@ -90,7 +91,7 @@ def test_s160_a_persons_serves_line_serves_nothing_and_its_reading_does() -> Non
 
 def test_s160_a_persons_spec_for_line_names_no_issue_and_its_reading_does() -> None:
     gate = _gate()
-    assert triage.spec_for(SPEC_FOR) is None and classify.spec_refs(SPEC_FOR) == []
+    assert triage.spec_for(SPEC_FOR) is None and spec_approval.spec_refs(SPEC_FOR) == []
     assert gate.spec_refs(SPEC_FOR, gate.body_reading(pull(SPEC_FOR), BOT)) == []
     reading = gate.body_reading(pull(SPEC_FOR, spec_for="#3"), BOT)
     assert gate.spec_refs(SPEC_FOR, reading) == [(None, 3)]
@@ -101,7 +102,7 @@ def test_s160_a_persons_spec_for_line_names_no_issue_and_its_reading_does() -> N
 def test_s160_the_agents_spec_for_pair_names_its_issue_whatever_a_reading_says() -> None:
     gate = _gate()
     own = items.spec_pull("#3")
-    assert triage.spec_for(own) == (None, 3) and classify.spec_refs(own) == [(None, 3)]
+    assert triage.spec_for(own) == (None, 3) and spec_approval.spec_refs(own) == [(None, 3)]
     assert gate.spec_refs(own, gate.body_reading(pull(SPEC_FOR, spec_for="#4"), BOT)) == [(None, 3)]
 
 

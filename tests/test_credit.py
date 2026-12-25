@@ -17,6 +17,7 @@ from shipmill.app import Answer
 from shipmill.app_gh import with_body
 from shipmill.cli import main
 from shipmill.config import CONFIG_PATH, Table
+from shipmill.domain.gate.pull_change import FileChange
 from shipmill.domain.items.credit import (
     Account,
     Actor,
@@ -50,7 +51,7 @@ from shipmill.forge.credit_reads import (
     messages_of,
     review_of,
 )
-from shipmill.github import FileChange, GhCli
+from shipmill.github import GhCli
 from shipmill.model import Labels
 
 from . import questions

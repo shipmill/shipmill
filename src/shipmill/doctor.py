@@ -72,7 +72,6 @@ from shipmill.claude_token import FLAG as TOKEN_FLAG
 from shipmill.claude_token import KEY_FLAG, LIFETIME, MAX_AGE, SETUP, Credential, KeySource, Kind, Token
 from shipmill.config import config_path, policy_branch
 from shipmill.config import read as read_config
-from shipmill.decide import PART_ZONES, VETO_HOURS_KEY, DecisionPolicy, Zone, zones
 from shipmill.domain import ShipmillError
 from shipmill.downstream import (
     INPUTS,
@@ -113,6 +112,7 @@ from shipmill.model import ItemRef, LabelName, Labels
 from shipmill.plugin import PLUGIN, USER_UPDATE, Fetch, GateCli, PyPI, publish_fix
 from shipmill.plugin import pypi as ask_pypi
 from shipmill.policy import BumpFrom, Lane, Mode, Policy, VersionFiles
+from shipmill.policy.decide import PART_ZONES, VETO_HOURS_KEY, DecisionPolicy, Zone, zones
 from shipmill.product import DIRECTION
 from shipmill.product import check as check_product
 from shipmill.product import read as read_product

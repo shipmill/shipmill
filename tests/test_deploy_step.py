@@ -7,7 +7,8 @@ from typing import Any
 import pytest
 
 from shipmill.config import CONFIG_PATH
-from shipmill.github import FileChange, GhCli, RunAttempt, RunJob
+from shipmill.domain.gate.pull_change import FileChange, RunAttempt, RunJob
+from shipmill.github import GhCli
 from shipmill.workflows import jobs
 
 from .conftest import POLICY, Repo
@@ -82,21 +83,19 @@ def reasons(found: dict[str, Any]) -> list[str]:
     return [] if zone is None else str(zone["reason"]).split("; ")
 
 
-def changed(repo: Repo, capsys: pytest.CaptureFixture[str], pulls: FakePulls) -> list[str]:
+def changed(repo: Repo, pulls: FakePulls) -> list[str]:
     """The job ids deploy-step names"""
     prefix = f"{DEPLOY}: job "
-    found = run(repo, capsys, "classify", "--pr", "7", pulls=pulls)
+    found = run(repo, "--pr", "7", pulls=pulls)
     return [r[len(prefix) :].split()[0] for r in reasons(found) if r.startswith(prefix)]
 
 
 # -- S-063-2, S-063-3: a deploy workflow ------------------------------------------------------
 
 
-def test_s063_2_a_changed_job_of_an_environments_workflow_with_no_proof_is_deploy_step(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s063_2_a_changed_job_of_an_environments_workflow_with_no_proof_is_deploy_step(repo: Repo) -> None:
     commit(repo, POLICY + ENVIRONMENTS)
-    found = run(repo, capsys, "classify", "--pr", "7", pulls=change(IN_BUILD))  # no environment: key at all
+    found = run(repo, "--pr", "7", pulls=change(IN_BUILD))  # no environment: key at all
     assert zones_of(found) == {"security": "ask", "deploy-step": "ask"}
     assert [z["zone"] for z in found["zones"]] == ["security", "deploy-step"]  # after security
     assert reasons(found) == [f"{DEPLOY}: job build changed and no Proof: run ran it at this content"]
@@ -108,92 +107,86 @@ def test_s063_2_a_changed_job_of_an_environments_workflow_with_no_proof_is_deplo
     }
 
 
-def test_s063_2_the_level_is_the_bases_never_the_changes(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s063_2_the_level_is_the_bases_never_the_changes(repo: Repo) -> None:
     commit(repo, POLICY + ENVIRONMENTS + '\n[decisions]\ndeploy-step = "notify"\n')
     repo.write(CONFIG, POLICY + ENVIRONMENTS + '\n[decisions]\ndeploy-step = "act"\n')  # the change's own
-    found = run(repo, capsys, "classify", "--pr", "7", pulls=change(IN_BUILD))
+    found = run(repo, "--pr", "7", pulls=change(IN_BUILD))
     assert zones_of(found)["deploy-step"] == "notify"
 
 
-def test_s063_3_an_environment_key_at_the_base_or_the_head_makes_a_deploy_workflow(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s063_3_an_environment_key_at_the_base_or_the_head_makes_a_deploy_workflow(repo: Repo) -> None:
     commit(repo)  # no [environments]
     at_head = change(IN_BUILD, base=workflow(), head=workflow(environment=True))
-    assert changed(repo, capsys, at_head) == ["build"]
+    assert changed(repo, at_head) == ["build"]
     removed = hunk(15, 15, "     runs-on: [self-hosted]", "-    environment: production")
     at_base = change(removed, base=workflow(environment=True), head=workflow())
-    assert changed(repo, capsys, at_base) == ["deploy"]
-    neither = run(repo, capsys, "classify", "--pr", "7", pulls=change(IN_BUILD))
+    assert changed(repo, at_base) == ["deploy"]
+    neither = run(repo, "--pr", "7", pulls=change(IN_BUILD))
     assert zones_of(neither) == {"security": "ask"}  # a workflow with neither gets no deploy-step
 
 
-def test_s063_3_a_workflow_with_neither_beside_a_deploy_workflow_names_only_the_deploy_one(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s063_3_a_workflow_with_neither_beside_a_deploy_workflow_names_only_the_deploy_one(repo: Repo) -> None:
     commit(repo)
     ci = "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n"
     pulls = FakePulls(
         (FileChange(DEPLOY, "modified", IN_BUILD), FileChange(CI, "modified", hunk(4, 4, "+    timeout-minutes: 5"))),
         {(BASE, DEPLOY): workflow(True), (HEAD, DEPLOY): workflow(True), (BASE, CI): ci, (HEAD, CI): ci},
     )
-    found = run(repo, capsys, "classify", "--pr", "7", pulls=pulls)
+    found = run(repo, "--pr", "7", pulls=pulls)
     assert reasons(found) == [f"{DEPLOY}: job build changed and no Proof: run ran it at this content"]
 
 
 # -- S-063-4: the changed jobs follow the patch -----------------------------------------------
 
 
-def test_s063_4_a_change_inside_one_job_names_that_job_alone(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s063_4_a_change_inside_one_job_names_that_job_alone(repo: Repo) -> None:
     commit(repo, POLICY + ENVIRONMENTS)
-    assert changed(repo, capsys, change(IN_BUILD)) == ["build"]
+    assert changed(repo, change(IN_BUILD)) == ["build"]
     head = workflow().replace("    needs: build\n", "    needs: build\n    timeout-minutes: 9\n")
-    assert changed(repo, capsys, change(IN_DEPLOY, head=head)) == ["deploy"]
+    assert changed(repo, change(IN_DEPLOY, head=head)) == ["deploy"]
 
 
-def test_s063_4_a_removed_line_is_placed_by_the_bases_numbers(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s063_4_a_removed_line_is_placed_by_the_bases_numbers(repo: Repo) -> None:
     """The base has two more lines in build, so its deploy block starts at line 14, the head's at 12"""
     commit(repo, POLICY + ENVIRONMENTS)
     base = workflow().replace("      - run: make\n", "      - run: make\n      - run: lint\n      - run: test\n")
     head = workflow().replace("    needs: build\n", "")
     patch = "\n".join([hunk(12, 12, "-      - run: lint", "-      - run: test"), hunk(16, 14, "-    needs: build")])
-    assert changed(repo, capsys, change(patch, base=base, head=head)) == ["build", "deploy"]
+    assert changed(repo, change(patch, base=base, head=head)) == ["build", "deploy"]
     only_deploy = hunk(15, 15, "     name: Deploy app  # shown in the run", "-    needs: build")
     base_deploy = workflow().replace("      - run: make\n", "      - run: make\n      - run: lint\n      - run: test\n")
     head_deploy = base_deploy.replace("    needs: build\n", "")
-    assert changed(repo, capsys, change(only_deploy, base=base_deploy, head=head_deploy)) == ["deploy"]
+    assert changed(repo, change(only_deploy, base=base_deploy, head=head_deploy)) == ["deploy"]
 
 
-def test_s063_4_a_change_outside_every_job_names_every_job(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s063_4_a_change_outside_every_job_names_every_job(repo: Repo) -> None:
     commit(repo, POLICY + ENVIRONMENTS)
     head = workflow().replace("  workflow_dispatch:", "  workflow_call:")
-    assert changed(repo, capsys, change(IN_ON, head=head)) == ["build", "deploy"]
+    assert changed(repo, change(IN_ON, head=head)) == ["build", "deploy"]
     env = hunk(1, 1, " name: Deploy", "+env:", "+  A: 1")
     with_env = workflow().replace("name: Deploy\n", "name: Deploy\nenv:\n  A: 1\n")
-    assert changed(repo, capsys, change(env, head=with_env)) == ["build", "deploy"]
+    assert changed(repo, change(env, head=with_env)) == ["build", "deploy"]
     after = hunk(17, 17, "       - run: ./deploy.sh", "+concurrency: deploy")  # a top-level key after jobs:
-    assert changed(repo, capsys, change(after, head=workflow() + "concurrency: deploy\n")) == ["build", "deploy"]
+    assert changed(repo, change(after, head=workflow() + "concurrency: deploy\n")) == ["build", "deploy"]
 
 
-def test_s063_4_an_added_renamed_or_unpatched_file_names_every_job(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s063_4_an_added_renamed_or_unpatched_file_names_every_job(repo: Repo) -> None:
     commit(repo, POLICY + ENVIRONMENTS)
-    assert changed(repo, capsys, change(IN_BUILD, status="added")) == ["build", "deploy"]
+    assert changed(repo, change(IN_BUILD, status="added")) == ["build", "deploy"]
     renamed = change("", status="renamed", previous=".github/workflows/old.yml")
-    assert changed(repo, capsys, renamed) == ["build", "deploy"]
-    assert changed(repo, capsys, change(None)) == ["build", "deploy"]  # GitHub gives no patch
+    assert changed(repo, renamed) == ["build", "deploy"]
+    assert changed(repo, change(None)) == ["build", "deploy"]  # GitHub gives no patch
 
 
-def test_s063_4_a_removed_file_or_a_removed_job_names_none(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s063_4_a_removed_file_or_a_removed_job_names_none(repo: Repo) -> None:
     commit(repo, POLICY + ENVIRONMENTS)
     removed = FakePulls((FileChange(DEPLOY, "removed", "@@ -1,2 +0,0 @@\n-name: Deploy\n-on:"),))
-    assert zones_of(run(repo, capsys, "classify", "--pr", "7", pulls=removed)) == {"security": "ask"}
+    assert zones_of(run(repo, "--pr", "7", pulls=removed)) == {"security": "ask"}
     notify = "  notify:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./notify.sh\n"
     patch = hunk(17, 17, "       - run: ./deploy.sh", *(f"-{line}" for line in notify.splitlines()))
     gone = change(patch, base=workflow(extra=notify), head=workflow())
-    assert changed(repo, capsys, gone) == []
-    assert zones_of(run(repo, capsys, "classify", "--pr", "7", pulls=gone)) == {"security": "ask"}
+    assert changed(repo, gone) == []
+    assert zones_of(run(repo, "--pr", "7", pulls=gone)) == {"security": "ask"}
 
 
 # -- S-063-5, S-063-6: a Proof: run covers a job ----------------------------------------------
@@ -221,15 +214,13 @@ PLAN = f"## Plan\n\n- Serves: G-1\n- Files: {DEPLOY}\n- Order: one\n- Proof: the
 OK = "completed", "success"
 
 
-def test_s063_5_a_run_of_the_same_file_and_content_with_every_leg_green_covers_the_jobs(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s063_5_a_run_of_the_same_file_and_content_with_every_leg_green_covers_the_jobs(repo: Repo) -> None:
     commit(repo, POLICY + ENVIRONMENTS)
     head = workflow().replace("  workflow_dispatch:", "  workflow_call:")
     legs = (RunJob("build", *OK), RunJob("Deploy app (eu)", *OK), RunJob("Deploy app (us)", *OK))
     pulls = proved(IN_ON, PLAN, listed=legs)
     pulls.texts[(HEAD, DEPLOY)] = head
-    found = run(repo, capsys, "classify", "--pr", "7", pulls=pulls)
+    found = run(repo, "--pr", "7", pulls=pulls)
     assert zones_of(found) == {"security": "ask"}  # no deploy-step reason names either job
     assert pulls.run_reads == [
         ("run", (55, None)),
@@ -241,18 +232,16 @@ def test_s063_5_a_run_of_the_same_file_and_content_with_every_leg_green_covers_t
     reusable.texts[(HEAD, DEPLOY)] = workflow().replace(
         "    needs: build\n", "    needs: build\n    timeout-minutes: 9\n"
     )
-    assert zones_of(run(repo, capsys, "classify", "--pr", "7", pulls=reusable)) == {"security": "ask"}
+    assert zones_of(run(repo, "--pr", "7", pulls=reusable)) == {"security": "ask"}
 
 
-def test_s063_5_an_attempt_url_reads_that_attempt_and_a_job_url_the_latest(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s063_5_an_attempt_url_reads_that_attempt_and_a_job_url_the_latest(repo: Repo) -> None:
     commit(repo, POLICY + ENVIRONMENTS)
     attempt = proved(IN_BUILD, f"Proof: {RUN}/attempts/1", listed=(RunJob("build", *OK),), attempt=1)
-    assert deploy_step(run(repo, capsys, "classify", "--pr", "7", pulls=attempt)) is None
+    assert deploy_step(run(repo, "--pr", "7", pulls=attempt)) is None
     assert ("jobs", (55, 1)) in attempt.run_reads
     job = proved(IN_BUILD, f"* Proof: {RUN}/job/9876.", listed=(RunJob("build", *OK),))
-    assert deploy_step(run(repo, capsys, "classify", "--pr", "7", pulls=job)) is None
+    assert deploy_step(run(repo, "--pr", "7", pulls=job)) is None
     assert job.run_reads[0] == ("run", (55, None))
 
 
@@ -289,9 +278,7 @@ def test_s063_5_every_request_classify_makes_is_a_get(
         encoding="utf-8",
     )
     script.chmod(0o755)
-    found = run(
-        repo, capsys, "classify", "--pr", "7", pulls=GhCli(repo.root, gh=str(script), ledger=tmp_path / "host-ledger")
-    )
+    found = run(repo, "--pr", "7", pulls=GhCli(repo.root, gh=str(script), ledger=tmp_path / "host-ledger"))
     assert zones_of(found) == {"security": "ask"}  # the run covers build
     calls = (tmp_path / "args").read_text(encoding="utf-8").splitlines()
     assert any("actions/runs/55/attempts/2/jobs" in c for c in calls)
@@ -314,48 +301,42 @@ def test_s063_5_every_request_classify_makes_is_a_get(
         ((RunJob("builder", *OK),), "run 55 has no successful job build"),
     ],
 )
-def test_s063_6_a_run_whose_job_didnt_succeed_doesnt_cover_it(
-    repo: Repo, capsys: pytest.CaptureFixture[str], listed: tuple[RunJob, ...], why: str
-) -> None:
+def test_s063_6_a_run_whose_job_didnt_succeed_doesnt_cover_it(repo: Repo, listed: tuple[RunJob, ...], why: str) -> None:
     commit(repo, POLICY + ENVIRONMENTS)
-    found = run(repo, capsys, "classify", "--pr", "7", pulls=proved(IN_BUILD, PLAN, listed=listed))
+    found = run(repo, "--pr", "7", pulls=proved(IN_BUILD, PLAN, listed=listed))
     assert reasons(found) == [f"{DEPLOY}: job build changed and no Proof: run ran it at this content", why]
 
 
-def test_s063_6_a_run_of_another_path_content_or_repo_doesnt_count_and_says_why(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s063_6_a_run_of_another_path_content_or_repo_doesnt_count_and_says_why(repo: Repo) -> None:
     commit(repo, POLICY + ENVIRONMENTS)
     job = f"{DEPLOY}: job build changed and no Proof: run ran it at this content"
     green = (RunJob("build", *OK),)
     other_path = proved(IN_BUILD, PLAN, path=CI, listed=green)
-    assert reasons(run(repo, capsys, "classify", "--pr", "7", pulls=other_path)) == [job, f"run 55 ran {CI}"]
+    assert reasons(run(repo, "--pr", "7", pulls=other_path)) == [job, f"run 55 ran {CI}"]
     other_content = proved(IN_BUILD, PLAN, sha="o" * 40, listed=green)
-    found = run(repo, capsys, "classify", "--pr", "7", pulls=other_content)
+    found = run(repo, "--pr", "7", pulls=other_content)
     assert reasons(found) == [job, f"run 55 ran another content of {DEPLOY}"]
     elsewhere = proved(IN_BUILD, "Proof: https://github.com/x/other/actions/runs/55", listed=green)
-    assert reasons(run(repo, capsys, "classify", "--pr", "7", pulls=elsewhere)) == [job, "run 55 is not in o/demo"]
+    assert reasons(run(repo, "--pr", "7", pulls=elsewhere)) == [job, "run 55 is not in o/demo"]
     assert elsewhere.run_reads == []  # another repo's run is never read
 
 
-def test_s063_6_a_run_url_outside_a_proof_line_or_in_a_fence_isnt_read(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s063_6_a_run_url_outside_a_proof_line_or_in_a_fence_isnt_read(repo: Repo) -> None:
     commit(repo, POLICY + ENVIRONMENTS)
     job = f"{DEPLOY}: job build changed and no Proof: run ran it at this content"
     for body in (f"It ran: {RUN}\n", f"```\n- Proof: {RUN}\n```\n", f"~~~~\nProof: {RUN}\n~~~~\n"):
         pulls = proved(IN_BUILD, body, listed=(RunJob("build", *OK),))
-        assert reasons(run(repo, capsys, "classify", "--pr", "7", pulls=pulls)) == [job], body
+        assert reasons(run(repo, "--pr", "7", pulls=pulls)) == [job], body
         assert pulls.run_reads == []
 
 
-def test_s063_6_a_job_another_named_run_covers_is_not_named(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s063_6_a_job_another_named_run_covers_is_not_named(repo: Repo) -> None:
     """build runs in 55, deploy in neither: only deploy is named, and only 55's missing deploy"""
     commit(repo, POLICY + ENVIRONMENTS)
     head = workflow().replace("  workflow_dispatch:", "  workflow_call:")
     pulls = proved(IN_ON, PLAN, listed=(RunJob("build", *OK), RunJob("Deploy app", "completed", "skipped")))
     pulls.texts[(HEAD, DEPLOY)] = head
-    assert reasons(run(repo, capsys, "classify", "--pr", "7", pulls=pulls)) == [
+    assert reasons(run(repo, "--pr", "7", pulls=pulls)) == [
         f"{DEPLOY}: job deploy changed and no Proof: run ran it at this content",
         "run 55 has no successful job Deploy app",
     ]
@@ -364,19 +345,17 @@ def test_s063_6_a_job_another_named_run_covers_is_not_named(repo: Repo, capsys: 
 # -- S-063-7: paths alone ---------------------------------------------------------------------
 
 
-def test_s063_7_files_names_a_deploy_workflow_at_the_ref(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s063_7_files_names_a_deploy_workflow_at_the_ref(repo: Repo) -> None:
     commit(repo, **{DEPLOY: workflow(environment=True), CI: "on: push\njobs:\n  test:\n    runs-on: x\n"})
-    found = run(repo, capsys, "classify", "--files", DEPLOY)
+    found = run(repo, "--files", DEPLOY)
     assert zones_of(found) == {"security": "ask", "deploy-step": "ask"}
     assert reasons(found) == [f"{DEPLOY} is a deploy workflow, and paths alone show no run"]
-    assert deploy_step(run(repo, capsys, "classify", "--files", CI)) is None
+    assert deploy_step(run(repo, "--files", CI)) is None
     repo.write(CI, workflow(environment=True))  # the working tree's isn't the ref's
-    assert deploy_step(run(repo, capsys, "classify", "--files", CI)) is None
+    assert deploy_step(run(repo, "--files", CI)) is None
     repo.write(CI, "on: push\njobs:\n  test:\n    runs-on: x\n")
     commit(repo, POLICY + ENVIRONMENTS.replace("deploy.yml", "ci.yml"))  # named, with no environment: key
-    assert reasons(run(repo, capsys, "classify", "--files", "./" + CI)) == [
-        f"{CI} is a deploy workflow, and paths alone show no run"
-    ]
+    assert reasons(run(repo, "--files", "./" + CI)) == [f"{CI} is a deploy workflow, and paths alone show no run"]
 
 
 # -- S-063-11: what the agents read -----------------------------------------------------------

@@ -11,8 +11,9 @@ import pytest
 
 from shipmill import question_family
 from shipmill.agent_marker import MARKER, marked
+from shipmill.domain.gate.pull_change import IssueParent, SpecIssue
 from shipmill.errors import ReleaseError
-from shipmill.github import GhCli, IssueParent, Missing, SpecIssue, issue_parent_of, read_plan_state
+from shipmill.github import GhCli, Missing, issue_parent_of, read_plan_state
 from shipmill.model import Labels
 
 from . import items, plans, threads
@@ -40,9 +41,9 @@ OPPORTUNITY = parent("opportunity", "Planned")
 PLAN = parent("goal-plan")
 
 
-def classify(repo: Repo, capsys: pytest.CaptureFixture[str], pulls: FakePulls) -> tuple[dict[str, str], str]:
+def classify(repo: Repo, pulls: FakePulls) -> tuple[dict[str, str], str]:
     commit(repo, NOTIFY)
-    found = run(repo, capsys, "classify", "--pr", "8", pulls=pulls)
+    found = run(repo, "--pr", "8", pulls=pulls)
     return zones_of(found), found["zones"][0]["reason"]
 
 
@@ -71,13 +72,12 @@ def under(spec_issue: SpecIssue, above: IssueParent | None, plan: str | None = N
 )
 def test_s122_5_an_apps_issue_under_an_accepted_opportunity_or_plan_is_accepted_spec(
     repo: Repo,
-    capsys: pytest.CaptureFixture[str],
     spec_issue: SpecIssue,
     above: IssueParent,
     plan: str | None,
     why: str,
 ) -> None:
-    zones, reason = classify(repo, capsys, under(spec_issue, above, plan))
+    zones, reason = classify(repo, under(spec_issue, above, plan))
     assert zones == {"accepted-spec": "notify"}
     assert reason == f"{ACCEPTED}#12 {why}"
 
@@ -136,21 +136,18 @@ BOT = f"#12 was filed by {APP}, a bot"
 )
 def test_s122_6_any_other_parent_or_author_stays_scope(
     repo: Repo,
-    capsys: pytest.CaptureFixture[str],
     spec_issue: SpecIssue,
     above: IssueParent | None,
     plan: str | None,
     why: str | None,
 ) -> None:
-    zones, reason = classify(repo, capsys, under(spec_issue, above, plan))
+    zones, reason = classify(repo, under(spec_issue, above, plan))
     assert zones == {"scope": "ask"}
     if why is not None:
         assert reason == f"{SCOPE}{why}"
 
 
-def test_s122_6_an_outside_contributors_issue_never_reads_its_parent(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s122_6_an_outside_contributors_issue_never_reads_its_parent(repo: Repo) -> None:
     @dataclass
     class Outsider(FakePulls):
         def issue_parent(self, number: int) -> IssueParent | None:
@@ -158,13 +155,11 @@ def test_s122_6_an_outside_contributors_issue_never_reads_its_parent(
 
     base = approving(items.spec_pull("#12"), issue(12, login="someone", association="NONE", body=f"x\n\n{MARKER}"))
     pulls = Outsider(base.files, base.texts, body=items.spec_pull("#12"), issues=base.issues)
-    assert classify(repo, capsys, pulls)[0] == {"scope": "ask"}
+    assert classify(repo, pulls)[0] == {"scope": "ask"}
 
 
 @pytest.mark.parametrize("missing", ["parent", "plan"])
-def test_s122_6_a_parent_or_plan_github_has_none_of_stays_scope(
-    repo: Repo, capsys: pytest.CaptureFixture[str], missing: str
-) -> None:
+def test_s122_6_a_parent_or_plan_github_has_none_of_stays_scope(repo: Repo, missing: str) -> None:
     @dataclass
     class Gone(FakePulls):
         def issue_parent(self, number: int) -> IssueParent | None:
@@ -177,7 +172,7 @@ def test_s122_6_a_parent_or_plan_github_has_none_of_stays_scope(
 
     base = approving(items.spec_pull("#12"), filed())
     pulls = Gone(base.files, base.texts, body=items.spec_pull("#12"), issues=base.issues)
-    zones, reason = classify(repo, capsys, pulls)
+    zones, reason = classify(repo, pulls)
     assert zones == {"scope": "ask"}
     what = "its parent" if missing == "parent" else "its parent plan #5"
     assert reason == f"{SCOPE}{BOT}, and {what} can't be read"

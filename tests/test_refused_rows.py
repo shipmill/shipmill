@@ -19,7 +19,8 @@ from shipmill.status import Verdict, report
 
 from . import test_app_install
 from .conftest import POLICY, Repo, at_day
-from .test_decide_cli import FakePulls, commit
+from .moved_commands import answer, refused_by
+from .test_decide_cli import classified, commit
 from .test_milestone_status import on_github
 from .test_refused import AGENTS, soaked
 from .test_s169_status import Reads, checkout, shipmill
@@ -133,12 +134,6 @@ def printed(capsys: pytest.CaptureFixture[str]) -> dict[str, Any]:
     return found
 
 
-def decide_classify(repo: Repo, capsys: pytest.CaptureFixture[str], tmp_path: Path) -> dict[str, Any]:
-    argv = ["--repo", str(repo.root), "decide", "classify", "--files", "src/x.py", "--json"]
-    assert main(argv, pulls=FakePulls()) == 0  # the levels, and the refusals, of the config at origin/HEAD
-    return printed(capsys)
-
-
 def milestones(repo: Repo, capsys: pytest.CaptureFixture[str], tmp_path: Path) -> dict[str, Any]:
     argv = ["--repo", str(repo.root), "milestones", "--now", at_day(5).isoformat(), "--json"]
     assert main(argv, github=repo.github) == 0
@@ -155,7 +150,7 @@ def app_install(repo: Repo, capsys: pytest.CaptureFixture[str], tmp_path: Path) 
     return printed(capsys)
 
 
-COMMANDS: list[Runner] = [decide_classify, milestones, app_install]
+COMMANDS: list[Runner] = [milestones, app_install]
 
 
 @pytest.mark.parametrize("command", COMMANDS, ids=lambda c: c.__name__)
@@ -170,13 +165,26 @@ def test_s052_11_each_json_object_lists_the_refused_keys_and_none_without_one(
     refusals: tuple[Refusal, ...],
 ) -> None:
     on_github(repo)  # milestones reads a GitHub origin; the others don't mind
-    commit(repo, without)  # decide classify reads the config at origin/HEAD
+    commit(repo, without)
     plain = command(repo, capsys, tmp_path)
     assert plain["refused"] == []
     commit(repo, config)
     found = command(repo, capsys, tmp_path)
     assert found["refused"] == [r.record() for r in refusals]
     assert found | {"refused": []} == plain  # additive: every other key as without the refused key
+
+
+@pytest.mark.parametrize(("config", "without", "refusals"), CASES)
+def test_s052_11_decide_classify_refuses_a_removed_key_at_its_ref_with_exit_2(
+    repo: Repo, config: str, without: str, refusals: tuple[Refusal, ...]
+) -> None:
+    """Spec 171 slice 2: `decide classify` reads the settings at its ref through `policy.load`, as every v2
+    command does (D-224), so a removed key is refused where its `refused` list named it"""
+    commit(repo, without)
+    assert answer(classified(repo, "--files", "src/x.py"))["refused"] == []
+    commit(repo, config)
+    message = refused_by(classified(repo, "--files", "src/x.py"))
+    assert any(r.key in message for r in refusals)
 
 
 def test_s052_11_a_refusal_is_its_key_spec_what_it_turns_off_and_fix() -> None:

@@ -14,7 +14,10 @@ from types import ModuleType
 
 import pytest
 
-from shipmill import decide, script_commands, spec_open
+from shipmill import script_commands, spec_open
+from shipmill.domain.gate import decision_log
+from shipmill.policy import decide
+from shipmill.policy.decide import ZONES, Level, Part, Zone
 from shipmill.scripts import decisions as decisions_module
 from shipmill.scripts import specs as specs_module
 
@@ -46,7 +49,7 @@ def by_path(name: str, script: Path, register: bool) -> ModuleType:
 def test_s148_8_the_logic_is_in_the_package_and_the_script_is_the_guard_and_the_shim(stem: str) -> None:
     package = MOVED[stem]
     assert Path(inspect.getfile(package.main)) == ROOT / "src" / "shipmill" / "scripts" / f"{stem}.py"
-    for name in ("main", "parse", "check" if stem == "decisions" else "load"):
+    for name in ("main", "check") if stem == "decisions" else ("main", "parse", "load"):
         assert inspect.isfunction(getattr(package, name)) and getattr(package, name).__module__ == package.__name__
     text = (SCRIPTS / f"{stem}.py").read_text(encoding="utf-8")
     tree = ast.parse(text, feature_version=(3, 10))
@@ -65,7 +68,7 @@ def test_s148_8_a_script_loaded_by_its_path_gets_the_package_modules_names_as_th
     package = MOVED[stem]
     loaded = by_path(f"shipmill_test_{stem}_{register}", SCRIPTS / f"{stem}.py", register)
     names = own_names(package)
-    assert {"main", "parse", "re", "Path"} <= set(names)
+    assert {"main", "Path"} <= set(names)
     for name in names:
         assert getattr(loaded, name) is getattr(package, name), name
     assert own_names(loaded) == []
@@ -73,12 +76,11 @@ def test_s148_8_a_script_loaded_by_its_path_gets_the_package_modules_names_as_th
 
 
 def test_s148_8_specs_reads_the_decisions_log_through_the_package_module() -> None:
-    assert vars(specs_module)["parse_log"] is decisions_module.parse
+    assert vars(specs_module)["parse_log"] is decision_log.parse
     assert vars(specs_module)["DECISION_LOGS"] is decisions_module.CANDIDATES
 
 
 def test_s148_8_decide_and_spec_open_import_the_package_loading_no_script() -> None:
-    assert decide._log() is decisions_module
     assert vars(spec_open)["_specs"] is specs_module
     assert spec_open._specs_command("check") == [sys.executable, "-P", "-m", "shipmill.scripts.specs", "check"]
     for module in (decide, spec_open):
@@ -159,8 +161,8 @@ def test_s148_8_the_311_half_of_s057_10_holds(tmp_path: Path) -> None:
     path = tmp_path / "shipmill.toml"
     path.write_text('[decisions.paths.security]\n".github/workflows/**" = "notify"\n', encoding="utf-8")
     found = decisions_module.policy(path)
-    assert found.levels == {zone: default for zone, (default, _) in decisions_module.ZONES.items()}
-    assert found.parts == {"security": ((".github/workflows/**", "notify"),)}
+    assert {zone: found.level(zone) for zone in Zone} == {zone: rule.default for zone, rule in ZONES.items()}
+    assert found.parts_of(Zone.SECURITY) == (Part(Zone.SECURITY, ".github/workflows/**", Level.NOTIFY),)
     path.write_text('[decisions.paths.security]\n"src/**" = "notify"\n', encoding="utf-8")
     with pytest.raises(decisions_module.LogError, match="a security glob starts .github/"):
         decisions_module.policy(path)

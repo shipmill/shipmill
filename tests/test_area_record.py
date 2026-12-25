@@ -1,19 +1,20 @@
 """Spec 083's production record of an area: `shipmill decide record`"""
 
 import datetime as dt
-import json
 from dataclasses import dataclass, field
 from typing import Any
 
 import pytest
 
-from shipmill.cli import main
+from shipmill.commands import decide_record
 from shipmill.config import CONFIG_PATH
 from shipmill.errors import ReleaseError
 from shipmill.github import AuthoredIssue, Deployment, DeploymentState, DeploymentStatus, Issue, authored_of
 
 from . import releases
 from .conftest import POLICY, Repo, at_day
+from .moved_commands import Ran, answer, command, refused_by
+from .moved_commands import text as text_of
 
 
 def line(tag: str = "v1.4.0", to: str | None = "v1.3.2", env: str = "production", state: str = "rolled-back") -> str:
@@ -76,15 +77,17 @@ def history(repo: Repo) -> None:
     release(repo, "v1.4.0", at_day(-2), **{"src/app/a.py": "A = 1\n", "docs/notes.md": "notes\n"})
 
 
-def record(repo: Repo, reads: FakeReads, capsys: pytest.CaptureFixture[str]) -> dict[str, Any]:
-    assert main(["--repo", str(repo.root), "decide", "record", "--json"], record_reads=reads) == 0
-    found: dict[str, Any] = json.loads(capsys.readouterr().out)
-    return found
+def recorded(repo: Repo, reads: Any, *args: str) -> Ran:
+    """`decide record` run on the checkout, what it reads of GitHub given"""
+    return command(decide_record, "--repo", str(repo.root), *args, reads=lambda root: reads)
 
 
-def text(repo: Repo, reads: FakeReads, capsys: pytest.CaptureFixture[str]) -> str:
-    assert main(["--repo", str(repo.root), "decide", "record"], record_reads=reads) == 0
-    return capsys.readouterr().out
+def record(repo: Repo, reads: FakeReads) -> dict[str, Any]:
+    return answer(recorded(repo, reads))
+
+
+def text(repo: Repo, reads: FakeReads) -> str:
+    return text_of(recorded(repo, reads, "--text"))
 
 
 def areas(found: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -94,13 +97,11 @@ def areas(found: dict[str, Any]) -> dict[str, dict[str, Any]]:
 # -- S-083-4: what a failed release raises -----------------------------------------------------
 
 
-def test_s083_4_a_bots_incident_raises_the_parent_directories_of_its_diff(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s083_4_a_bots_incident_raises_the_parent_directories_of_its_diff(repo: Repo) -> None:
     history(repo)
     reads = FakeReads()
     reads.incident(212, releases.incident("production", "rolled-back", tag="v1.4.0", to="v1.3.2", text="Fails."))
-    found = record(repo, reads, capsys)
+    found = record(repo, reads)
     assert reads.labels == ["incident"]
     assert found["clean_releases"] == 3
     assert sorted(areas(found)) == ["docs", "src/app"]  # src/web and src/lib changed before v1.3.2
@@ -114,17 +115,15 @@ def test_s083_4_a_bots_incident_raises_the_parent_directories_of_its_diff(
     }
 
 
-def test_s083_4_a_file_at_the_root_raises_the_root_area(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s083_4_a_file_at_the_root_raises_the_root_area(repo: Repo) -> None:
     release(repo, "v1.3.2", at_day(-3))
     release(repo, "v1.4.0", at_day(-2), **{"setup.cfg": "[x]\n"})
     reads = FakeReads()
     reads.incident(212, LINE)
-    assert sorted(areas(record(repo, reads, capsys))) == ["."]
+    assert sorted(areas(record(repo, reads))) == ["."]
 
 
-def test_s083_4_to_dash_diffs_from_the_newest_earlier_tag_by_version_not_by_date(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s083_4_to_dash_diffs_from_the_newest_earlier_tag_by_version_not_by_date(repo: Repo) -> None:
     release(repo, "v1.3.1", at_day(-5), **{"src/lib/b.py": "B = 1\n"})
     release(repo, "v1.3.9", at_day(-5), **{"src/web/c.py": "C = 1\n"})
     web = repo.git.sha()
@@ -134,42 +133,36 @@ def test_s083_4_to_dash_diffs_from_the_newest_earlier_tag_by_version_not_by_date
     reads = FakeReads()
     reads.incident(212, line(to=None))
     # by date the tag before v1.4.0 is v1.3.1, whose diff would hold src/web too
-    assert sorted(areas(record(repo, reads, capsys))) == ["src/app"]
+    assert sorted(areas(record(repo, reads))) == ["src/app"]
 
 
 @pytest.mark.parametrize("association", ["NONE", "CONTRIBUTOR", "FIRST_TIME_CONTRIBUTOR"])
-def test_s083_4_the_same_issue_by_an_untrusted_person_raises_nothing(
-    repo: Repo, capsys: pytest.CaptureFixture[str], association: str
-) -> None:
+def test_s083_4_the_same_issue_by_an_untrusted_person_raises_nothing(repo: Repo, association: str) -> None:
     history(repo)
     reads = FakeReads()
     reads.incident(212, LINE, bot=False, association=association)
-    assert record(repo, reads, capsys) == {"clean_releases": 3, "areas": []}
+    assert record(repo, reads) == {"clean_releases": 3, "areas": []}
     reads.labels.clear()
-    assert text(repo, reads, capsys) == "no failed release on record\n"
+    assert text(repo, reads) == "no failed release on record\n"
     assert reads.env_reads == []  # no incident counts: no deployment is read
 
 
 @pytest.mark.parametrize("association", ["OWNER", "MEMBER", "COLLABORATOR"])
-def test_s083_4_a_trusted_persons_incident_counts(
-    repo: Repo, capsys: pytest.CaptureFixture[str], association: str
-) -> None:
+def test_s083_4_a_trusted_persons_incident_counts(repo: Repo, association: str) -> None:
     history(repo)
     reads = FakeReads()
     reads.incident(212, LINE, bot=False, association=association)
-    assert sorted(areas(record(repo, reads, capsys))) == ["docs", "src/app"]
+    assert sorted(areas(record(repo, reads))) == ["docs", "src/app"]
 
 
-def test_s083_4_an_incident_without_the_line_raises_nothing(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s083_4_an_incident_without_the_line_raises_nothing(repo: Repo) -> None:
     history(repo)
     reads = FakeReads()
     reads.incident(212, "Production is down after v1.4.0, rolled back to v1.3.2.")
-    assert text(repo, reads, capsys) == "no failed release on record\n"
+    assert text(repo, reads) == "no failed release on record\n"
 
 
-def test_s160_d4_a_malformed_or_legacy_incident_line_raises_nothing_and_stops_no_read(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s160_d4_a_malformed_or_legacy_incident_line_raises_nothing_and_stops_no_read(repo: Repo) -> None:
     # spec 160 D4: area_record's fail-fast goes; a malformed pair is MARKER_MALFORMED's, a legacy
     # line holds none (D-199), and neither stops the area record, so the gate's zone still reads
     history(repo)
@@ -178,24 +171,22 @@ def test_s160_d4_a_malformed_or_legacy_incident_line_raises_nothing_and_stops_no
     reads = FakeReads()
     reads.incident(212, malformed)
     reads.incident(213, legacy + "\n<!-- shipmill:agent -->")
-    assert text(repo, reads, capsys) == "no failed release on record\n"
+    assert text(repo, reads) == "no failed release on record\n"
     reads.incident(214, LINE)
-    assert sorted(areas(record(repo, reads, capsys))) == ["docs", "src/app"]
+    assert sorted(areas(record(repo, reads))) == ["docs", "src/app"]
 
 
-def test_s083_4_a_tag_the_checkout_lacks_exits_2_naming_it(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s083_4_a_tag_the_checkout_lacks_exits_2_naming_it(repo: Repo) -> None:
     history(repo)
     reads = FakeReads()
     reads.incident(212, line(tag="v1.5.0"))
-    with pytest.raises(ReleaseError, match=r"incident #212 names v1\.5\.0, which the checkout lacks"):
-        main(["--repo", str(repo.root), "decide", "record", "--json"], record_reads=reads)
-    assert capsys.readouterr().out == ""
+    assert refused_by(recorded(repo, reads)).startswith("incident #212 names v1.5.0, which the checkout lacks")
 
 
-def test_s083_4_the_incident_label_comes_from_operate(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s083_4_the_incident_label_comes_from_operate(repo: Repo) -> None:
     repo.write(str(CONFIG_PATH), POLICY + '\n[operate]\nincident_label = "outage"\n')
     reads = FakeReads()
-    record(repo, reads, capsys)
+    record(repo, reads)
     assert reads.labels == ["outage"]
 
 
@@ -251,9 +242,7 @@ def later(repo: Repo) -> None:
 S, F = DeploymentState.SUCCESS, DeploymentState.FAILURE
 
 
-def test_s083_5_one_clean_release_that_touched_the_area_reads_raised_1_of_3(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s083_5_one_clean_release_that_touched_the_area_reads_raised_1_of_3(repo: Repo) -> None:
     history(repo)
     later(repo)
     reads = FakeReads()
@@ -263,37 +252,33 @@ def test_s083_5_one_clean_release_that_touched_the_area_reads_raised_1_of_3(
     reads.deploy("production", "v1.4.2", S)  # touched docs, not src/app
     reads.deploy("production", "v1.4.3", DeploymentState.IN_PROGRESS, F)  # never reached success
     reads.deploy("staging", "v1.4.4", S)  # reached success, but not in production
-    found = record(repo, reads, capsys)
+    found = record(repo, reads)
     assert areas(found)["src/app"]["state"] == "raised"
     assert areas(found)["src/app"]["clean"] == ["v1.4.1"]
     assert areas(found)["docs"]["clean"] == ["v1.4.2"]
-    assert text(repo, reads, capsys) == (
+    assert text(repo, reads) == (
         "RAISED  docs  v1.4.0 failed in production (#212), 1 of 3 clean releases since (v1.4.2)\n"
         "RAISED  src/app  v1.4.0 failed in production (#212), 1 of 3 clean releases since (v1.4.1)\n"
     )
 
 
-def test_s083_5_three_clean_releases_clear_the_area_and_raised_areas_come_first(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s083_5_three_clean_releases_clear_the_area_and_raised_areas_come_first(repo: Repo) -> None:
     history(repo)
     later(repo)
     reads = FakeReads()
     reads.incident(212, LINE)
     for tag in ("v1.4.1", "v1.4.2", "v1.4.3", "v1.4.4", "v1.4.5"):
         reads.deploy("production", tag, S)
-    found = record(repo, reads, capsys)
+    found = record(repo, reads)
     assert areas(found)["src/app"]["state"] == "cleared"
     assert areas(found)["src/app"]["clean"] == ["v1.4.1", "v1.4.3", "v1.4.4"]  # the first three
-    assert text(repo, reads, capsys) == (
+    assert text(repo, reads) == (
         "RAISED  docs  v1.4.0 failed in production (#212), 1 of 3 clean releases since (v1.4.2)\n"
         "CLEARED src/app  v1.4.0 failed in production (#212), 3 of 3 clean releases since (v1.4.1, v1.4.3, v1.4.4)\n"
     )
 
 
-def test_s083_5_a_later_tag_with_its_own_incident_is_not_counted(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s083_5_a_later_tag_with_its_own_incident_is_not_counted(repo: Repo) -> None:
     history(repo)
     later(repo)
     reads = FakeReads()
@@ -302,28 +287,28 @@ def test_s083_5_a_later_tag_with_its_own_incident_is_not_counted(
         reads.deploy("production", tag, S)
     own = line(tag="v1.4.3", to=None, env="staging", state="failing")
     reads.incident(230, own, bot=False, association="NONE")  # untrusted: counts for nothing
-    assert areas(record(repo, reads, capsys))["src/app"]["clean"] == ["v1.4.1", "v1.4.3", "v1.4.4"]
+    assert areas(record(repo, reads))["src/app"]["clean"] == ["v1.4.1", "v1.4.3", "v1.4.4"]
     reads.incident(231, own)
-    app = areas(record(repo, reads, capsys))["src/app"]
+    app = areas(record(repo, reads))["src/app"]
     # v1.4.3 failed in staging: the area's newest failed release, never one of its clean ones
     assert (app["tag"], app["env"], app["incident"], app["state"]) == ("v1.4.3", "staging", 231, "raised")
     assert "v1.4.3" not in app["clean"]
     reads.deploy("staging", "v1.4.3", S)
     reads.deploy("staging", "v1.4.5", S)
-    app = areas(record(repo, reads, capsys))["src/app"]
+    app = areas(record(repo, reads))["src/app"]
     assert app["clean"] == ["v1.4.5"]  # v1.4.4 reached success in production, not in staging
 
 
-def test_s083_5_clean_releases_1_clears_the_area_after_one(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s083_5_clean_releases_1_clears_the_area_after_one(repo: Repo) -> None:
     repo.write(str(CONFIG_PATH), POLICY + "\n[decisions]\nclean_releases = 1\n")
     history(repo)
     later(repo)
     reads = FakeReads()
     reads.incident(212, LINE)
     reads.deploy("production", "v1.4.1", S)
-    found = record(repo, reads, capsys)
+    found = record(repo, reads)
     assert found["clean_releases"] == 1
     assert (areas(found)["src/app"]["state"], areas(found)["src/app"]["clean"]) == ("cleared", ["v1.4.1"])
     assert "CLEARED src/app  v1.4.0 failed in production (#212), 1 of 1 clean releases since (v1.4.1)\n" in text(
-        repo, reads, capsys
+        repo, reads
     )

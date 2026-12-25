@@ -30,14 +30,14 @@ from typing import Protocol
 from shipmill import command_marks, item_marks
 from shipmill.app_gh import pull_url
 from shipmill.autonomy import Autonomy
-from shipmill.classify import policy_at
 from shipmill.command_marks import RevertMark
-from shipmill.config import CONFIG_PATH
+from shipmill.config import CONFIG_PATH, loads
 from shipmill.domain.items.origin import OriginLines, with_origin
 from shipmill.errors import ReleaseError
 from shipmill.gitrepo import REMOTE, Git
 from shipmill.label_registry import REVERT, look
 from shipmill.model import Labels
+from shipmill.policy import Policy
 from shipmill.spec_open import Leaks, SessionFlag
 
 _MODULE = "shipmill.scripts.base_red"  # base_red.py's logic (spec 148, S-148-9)
@@ -58,6 +58,18 @@ query($owner: String!, $name: String!, $number: Int!) {
   }
 }
 """
+
+
+def policy_at(git: Git, ref: str) -> Policy:
+    """The config at ref, as the commands still on the old reader read it; a ref the checkout lacks, no
+    config there, or one that doesn't parse stops it"""
+    if not git.ok("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"):
+        raise ReleaseError(f"{ref} is not in {git.root}: run `git -C {git.root} fetch origin`, or pass --ref")
+    where = f"{CONFIG_PATH.as_posix()} at {ref}"
+    text = git.show(ref, CONFIG_PATH.as_posix())
+    if text is None:
+        raise ReleaseError(f"no {CONFIG_PATH.as_posix()} at {ref}, so no levels to read")
+    return Policy.parse(loads(text, where), where)
 
 
 def _base_red() -> ModuleType:

@@ -1,18 +1,19 @@
 """Spec 083's area-record zone: `decide classify` reads the production record only when the
 base asks for it, and both `decide record` and `decide classify` fail closed when it can't be read"""
 
-import json
+import re
 from typing import Any, NoReturn
 
 import pytest
 
-from shipmill.cli import main
+from shipmill.domain.gate.pull_change import FileChange
 from shipmill.errors import ReleaseError
-from shipmill.github import AuthoredIssue, Deployment, DeploymentStatus, FileChange
+from shipmill.github import AuthoredIssue, Deployment, DeploymentStatus
 
 from .conftest import POLICY, Repo
-from .test_area_record import LINE, FakeReads, S, history, later, line
-from .test_decide_cli import FakePulls, commit
+from .moved_commands import answer, refused_by, text
+from .test_area_record import LINE, FakeReads, S, history, later, line, recorded
+from .test_decide_cli import FakePulls, classified, commit
 
 ASK = POLICY + '\n[decisions]\narea-record = "ask"\n'
 EARNED = POLICY + '\n[decisions.earned]\nprotected = "act"\n'
@@ -62,23 +63,19 @@ def raised_app(repo: Repo, config: str, reads: FakeReads, *clean: str) -> None:
     commit(repo, config)
 
 
-def classify(repo: Repo, capsys: pytest.CaptureFixture[str], reads: Any, *args: str) -> dict[str, Any]:
-    argv = ["--repo", str(repo.root), "decide", "classify", *args, "--json"]
+def classify(repo: Repo, reads: Any, *args: str) -> dict[str, Any]:
     pulls = FakePulls((FileChange("src/app/a.py", "modified", "@@ -1 +1 @@\n+A = 9"),))
-    assert main(argv, pulls=pulls, record_reads=reads) == 0
-    found: dict[str, Any] = json.loads(capsys.readouterr().out)
-    return found
+    return answer(classified(repo, *args, pulls=pulls, record=reads))
 
 
 def zones(found: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return {z["zone"]: z for z in found["zones"]}
 
 
-def refused(repo: Repo, capsys: pytest.CaptureFixture[str], reads: Any, command: str, match: str) -> None:
-    args = ["classify", "--files", "src/app/a.py"] if command == "classify" else ["record"]
-    with pytest.raises(ReleaseError, match=match):
-        main(["--repo", str(repo.root), "decide", *args, "--json"], pulls=FakePulls(), record_reads=reads)
-    assert capsys.readouterr().out == ""  # no area, no zone
+def refused(repo: Repo, reads: Any, command: str, match: str) -> None:
+    asked = command == "classify"
+    ran = classified(repo, "--files", "src/app/a.py", record=reads) if asked else recorded(repo, reads)
+    assert re.search(match, refused_by(ran))  # the refusal alone: no area, no zone
 
 
 # -- S-083-6: fail closed, and no new read without the settings ---------------------------------
@@ -94,21 +91,19 @@ def refused(repo: Repo, capsys: pytest.CaptureFixture[str], reads: Any, command:
     ],
 )
 def test_s083_6_a_failed_issues_or_deployments_read_exits_2_naming_it_and_printing_no_area(
-    repo: Repo, capsys: pytest.CaptureFixture[str], command: str, failing: type[FakeReads], match: str
+    repo: Repo, command: str, failing: type[FakeReads], match: str
 ) -> None:
     reads = failing()
     raised_app(repo, ASK, reads, "v1.4.1")
-    refused(repo, capsys, reads, command, match)
+    refused(repo, reads, command, match)
 
 
 @pytest.mark.parametrize("command", ["record", "classify"])
-def test_s083_6_a_tag_an_incident_names_that_the_checkout_lacks_exits_2(
-    repo: Repo, capsys: pytest.CaptureFixture[str], command: str
-) -> None:
+def test_s083_6_a_tag_an_incident_names_that_the_checkout_lacks_exits_2(repo: Repo, command: str) -> None:
     reads = FakeReads()
     raised_app(repo, ASK, reads)
     reads.incident(213, line(tag="v1.9.0"))
-    refused(repo, capsys, reads, command, r"incident #213 names v1\.9\.0, which the checkout lacks")
+    refused(repo, reads, command, r"incident #213 names v1\.9\.0, which the checkout lacks")
 
 
 @pytest.mark.parametrize(
@@ -120,40 +115,34 @@ def test_s083_6_a_tag_an_incident_names_that_the_checkout_lacks_exits_2(
     ],
 )
 def test_s083_6_classify_exits_2_naming_why_it_read_the_record_when_the_base_asks_for_it(
-    repo: Repo, capsys: pytest.CaptureFixture[str], config: str, why: str
+    repo: Repo, config: str, why: str
 ) -> None:
     reads = IssuesFail()
     raised_app(repo, config, reads)
-    refused(repo, capsys, reads, "classify", f"the production record can't be read, and {why}")
+    refused(repo, reads, "classify", f"the production record can't be read, and {why}")
 
 
-def test_s083_6_classify_makes_no_record_read_when_the_base_sets_neither(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s083_6_classify_makes_no_record_read_when_the_base_sets_neither(repo: Repo) -> None:
     raised_app(repo, POLICY + '\n[decisions]\narea-record = "act"\n', FakeReads())
-    assert zones(classify(repo, capsys, Refusing(), "--files", "src/app/a.py")) == {}
-    assert zones(classify(repo, capsys, Refusing(), "--pr", "7")) == {}
+    assert zones(classify(repo, Refusing(), "--files", "src/app/a.py")) == {}
+    assert zones(classify(repo, Refusing(), "--pr", "7")) == {}
     commit(repo, POLICY)  # no [decisions] at all
-    assert zones(classify(repo, capsys, Refusing(), "--files", "src/app/a.py")) == {}
+    assert zones(classify(repo, Refusing(), "--files", "src/app/a.py")) == {}
 
 
-def test_s083_6_a_config_on_the_working_tree_alone_doesnt_make_classify_read(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s083_6_a_config_on_the_working_tree_alone_doesnt_make_classify_read(repo: Repo) -> None:
     raised_app(repo, POLICY, FakeReads())
     repo.write(".github/shipmill.toml", ASK)  # D-48: the base's levels, never the change's
-    assert zones(classify(repo, capsys, Refusing(), "--files", "src/app/a.py")) == {}
+    assert zones(classify(repo, Refusing(), "--files", "src/app/a.py")) == {}
 
 
 # -- S-083-7: the area-record zone --------------------------------------------------------------
 
 
-def test_s083_7_a_path_in_a_raised_area_reports_area_record_at_the_bases_level(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s083_7_a_path_in_a_raised_area_reports_area_record_at_the_bases_level(repo: Repo) -> None:
     reads = FakeReads()
     raised_app(repo, ASK, reads, "v1.4.1")
-    found = classify(repo, capsys, reads, "--files", "src/app/a.py")
+    found = classify(repo, reads, "--files", "src/app/a.py")
     assert found["level"] == "ask"
     assert zones(found)["area-record"] == {
         "zone": "area-record",
@@ -164,33 +153,28 @@ def test_s083_7_a_path_in_a_raised_area_reports_area_record_at_the_bases_level(
     assert reads.labels == ["incident"]
 
 
-def test_s083_7_a_pull_request_touching_a_raised_area_reports_it_too(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s083_7_a_pull_request_touching_a_raised_area_reports_it_too(repo: Repo) -> None:
     reads = FakeReads()
     raised_app(repo, ASK, reads)
-    found = zones(classify(repo, capsys, reads, "--pr", "7"))
+    found = zones(classify(repo, reads, "--pr", "7"))
     assert found["area-record"]["reason"] == (
         "src/app is raised: v1.4.0 failed in production (#212), 0 of 3 clean releases since"
     )
 
 
-def test_s083_7_text_names_the_zone_and_its_reason(repo: Repo, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s083_7_text_names_the_zone_and_its_reason(repo: Repo) -> None:
     reads = FakeReads()
     raised_app(repo, ASK, reads, "v1.4.1")
-    assert main(["--repo", str(repo.root), "decide", "classify", "--files", "src/app/a.py"], record_reads=reads) == 0
-    assert capsys.readouterr().out == (
+    assert text(classified(repo, "--files", "src/app/a.py", "--text", record=reads)) == (
         "level: ask\n"
         "zone: area-record at ask: src/app is raised: v1.4.0 failed in production (#212), 1 of 3 clean releases"
         " since\n"
     )
 
 
-def test_s083_7_no_zone_for_a_cleared_area_or_an_area_with_no_record(
-    repo: Repo, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s083_7_no_zone_for_a_cleared_area_or_an_area_with_no_record(repo: Repo) -> None:
     reads = FakeReads()
     raised_app(repo, ASK, reads, "v1.4.1", "v1.4.3", "v1.4.4")
-    assert zones(classify(repo, capsys, reads, "--files", "src/app/a.py")) == {}  # cleared
-    assert zones(classify(repo, capsys, reads, "--files", "src/lib/b.py")) == {}  # no record
-    assert set(zones(classify(repo, capsys, reads, "--files", "docs/notes.md"))) == {"area-record"}  # still raised
+    assert zones(classify(repo, reads, "--files", "src/app/a.py")) == {}  # cleared
+    assert zones(classify(repo, reads, "--files", "src/lib/b.py")) == {}  # no record
+    assert set(zones(classify(repo, reads, "--files", "docs/notes.md"))) == {"area-record"}  # still raised

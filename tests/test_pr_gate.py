@@ -23,12 +23,14 @@ import pytest
 
 from shipmill import question_family
 from shipmill.agent_marker import MARKER, marked
-from shipmill.classify import Base, RepoPath, classify_change, classify_paths
 from shipmill.config import loads
+from shipmill.domain.gate.pull_change import FileChange, RepoPath, SpecIssue
 from shipmill.domain.measures import thread_answers
-from shipmill.github import FileChange, SpecIssue
 from shipmill.model import CommentRef, ItemRef
+from shipmill.ops.change_zones import Classification
+from shipmill.ops.classify import classify_change, classify_paths
 from shipmill.policy import Policy
+from shipmill.policy.change_base import ChangeBase
 from shipmill.review import parse as parse_review
 from shipmill.workflows import events
 
@@ -2863,12 +2865,17 @@ def test_s030_12_an_ask_zone_needs_a_decision_until_the_maintainer_accepts(tmp_p
 DEPLOY_WORKFLOW = ".github/workflows/deploy.yml"
 
 
+def printed_zones(found: Classification) -> list[dict[str, Any]]:
+    """What the gate reads of each zone `decide classify --json` prints"""
+    return [{"zone": z.zone.value, "level": z.level.value, "reason": z.reason} for z in found.zones]
+
+
 def test_s063_8_a_deploy_step_zone_needs_a_decision_until_the_maintainer_accepts(tmp_path: Path, agents: Path) -> None:
     """The zone and its reason as shipmill's own classify gives them, at the default levels"""
     text = "on: workflow_dispatch\njobs:\n  deploy:\n    environment: production\n    runs-on: x\n"
     policy = Policy.parse(loads(POLICY, "base"), "base")
-    found = classify_paths(Base(policy, {}, None, {DEPLOY_WORKFLOW: text}), [RepoPath(DEPLOY_WORKFLOW)])
-    zones: list[dict[str, Any]] = found.record()["zones"]
+    found = classify_paths(ChangeBase(policy, {}, None, {DEPLOY_WORKFLOW: text}), [RepoPath(DEPLOY_WORKFLOW)])
+    zones = printed_zones(found)
     [deploy] = [z for z in zones if z["zone"] == "deploy-step"]
     assert deploy["level"] == "ask"
     classify_as(tmp_path, {7: zones})
@@ -2949,9 +2956,8 @@ def part_zones(config: str, *paths: str) -> list[dict[str, Any]]:
     rubric, problems = parse_review("## Protected areas\n\n- `src/land.py`: pushes\n", PurePosixPath("REVIEW.md"))
     assert problems == ()
     policy = Policy.parse(loads(POLICY + config, "base"), "base")
-    found = classify_paths(Base(policy, {"REVIEW.md": rubric.protected}, None), [RepoPath(p) for p in paths])
-    zones: list[dict[str, Any]] = found.record()["zones"]
-    return zones
+    found = classify_paths(ChangeBase(policy, {"REVIEW.md": rubric.protected}, None), [RepoPath(p) for p in paths])
+    return printed_zones(found)
 
 
 def test_s057_9_a_protected_part_at_never_is_maintainer_only(tmp_path: Path, agents: Path) -> None:
@@ -5163,8 +5169,8 @@ def draft_spec_zones(config: str, filed: SpecIssue) -> list[dict[str, Any]]:
     texts = {(decide_cli.HEAD, SPEC): decide_cli.spec_text("draft")}
     added = (FileChange(SPEC, "added", decide_cli.patch("x")),)
     pulls = decide_cli.FakePulls(added, texts, body=SPEC_BODY, issues={12: filed})
-    zones: list[dict[str, Any]] = classify_change(Base(policy, {}, None), pulls, pulls.pull_change(7)).record()["zones"]
-    return zones
+    found = classify_change(ChangeBase(policy, {}, None), pulls, pulls.pull_change(7))
+    return printed_zones(found)
 
 
 def test_2479_an_unanswered_draft_spec_pr_needs_a_decision_and_the_answer_lands_it(
