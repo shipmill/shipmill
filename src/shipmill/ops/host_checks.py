@@ -23,6 +23,7 @@ from shipmill.domain.gate.gate_records import (
     LiveRunning,
     PruneRecord,
     TickRecord,
+    ago,
     minutes_between,
     refused_suffix,
     upgrade_fix,
@@ -95,15 +96,6 @@ def load_fix(uid: int, plist: Path) -> str:
 
 
 WIDTH = 14  # the widest label, "needs decision"
-
-
-def ago(span: dt.timedelta) -> str:
-    minutes = int(span.total_seconds() // 60)
-    if minutes < 60:
-        return f"{max(minutes, 0)} min"
-    if minutes < 48 * 60:
-        return f"{minutes // 60} h"
-    return f"{minutes // (24 * 60)} days"
 
 
 def github(repo: str) -> str:

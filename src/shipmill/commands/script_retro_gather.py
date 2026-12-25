@@ -8,7 +8,7 @@ import datetime as dt
 import hashlib
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from shipmill import ops, policy
@@ -17,6 +17,7 @@ from shipmill.commands.script_metrics import Counted
 from shipmill.commands.script_metrics import read as measures_of
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import RepoName
+from shipmill.domain.items.label import INCIDENT
 from shipmill.domain.measures import decision_tally, review_tally
 from shipmill.domain.measures.decision_tally import DecisionsReport, ZoneLevel
 from shipmill.domain.measures.goal_rows import NO_DIRECTION, GoalsReport
@@ -54,15 +55,28 @@ DAYS = 7
 
 MEASURED_IN = (
     "commands/script_metrics.py",
-    "domain/measures/deciders.py",
+    "domain/author.py",
+    "domain/errors.py",
     "domain/grammar.py",
+    "domain/items/closing.py",
+    "domain/items/credit.py",
+    "domain/items/label.py",
+    "domain/items/label_registry.py",
+    "domain/items/origin.py",
+    "domain/items/plan_section.py",
+    "domain/marks/agent_marker.py",
+    "domain/marks/codec.py",
+    "domain/marks/question_family.py",
+    "domain/measures/deciders.py",
     "domain/measures/measured.py",
     "domain/measures/weekly.py",
-    "domain/items/plan_section.py",
+    "domain/reference.py",
     "forge/graphql_pages.py",
     "forge/measure_reads.py",
+    "forge/permission.py",
 )
-"""The package's files that work a week's measures out, whose content a kept week's key hashes"""
+"""The package's files that work a week's measures out, whose content a kept week's key hashes: the
+domain's modules the measures reach, and the reads that say what is counted and whom the repo trusts"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,13 +115,15 @@ class Decisions:
 @dataclass(frozen=True, slots=True)
 class Asked:
     """What a report is asked for: the week's length, what its measures count, and each report
-    besides, None when not asked"""
+    besides, None when not asked. With configured, incidents are counted by the config's label at
+    origin/HEAD, whatever counted says"""
 
     days: int = DAYS
     counted: Counted = Counted()
     goals: goal_report.Bounds | None = None
     decisions: Decisions | None = None
     reviews: bool = False
+    configured: bool = False
 
     @property
     def bots(self) -> frozenset[str]:
@@ -162,6 +178,11 @@ def read(repo: RepoName, asked: Asked, checkout: Path, sources: Sources | None =
 
 def _gathered(repo: RepoName, asked: Asked, checkout: Path, at: Sources) -> Gathered:
     moment = at.now()
+    head = None
+    if asked.goals is not None or asked.decisions is not None or asked.configured:
+        head = origin_head(checkout, (str(DIRECTION), DIRECTION_FOLDER, SPECS, requires.FILE), at.git)
+    if head is not None and asked.configured:
+        asked = labelled(asked, head)
     state = state_folder(checkout, at.git)
     folder = None if state is None else state / week_measures.FOLDER
 
@@ -170,9 +191,6 @@ def _gathered(repo: RepoName, asked: Asked, checkout: Path, at: Sources) -> Gath
 
     week = WeekMeasures(repo, asked.arguments(), at.digest(), folder, moment, measure)
     week.prune()
-    head = None
-    if asked.goals is not None or asked.decisions is not None:
-        head = origin_head(checkout, (str(DIRECTION), DIRECTION_FOLDER, SPECS, requires.FILE), at.git)
     served_by = None if head is None or asked.goals is None else product(head)
     levels = None if head is None or asked.decisions is None else policy_at(head)
 
@@ -217,6 +235,14 @@ def policy_at(head: OriginHead) -> DecisionPolicy:
     every zone's default without a config"""
     text = head.text(requires.FILE)
     return DecisionPolicy() if text is None else policy.load(text, head.where(requires.FILE)).decisions
+
+
+def labelled(asked: Asked, head: OriginHead) -> Asked:
+    """The report counting incidents by [operate] incident_label of the config at the commit, by the
+    default without a config"""
+    text = head.text(requires.FILE)
+    label = INCIDENT if text is None else policy.load(text, head.where(requires.FILE)).operate.incident_label
+    return replace(asked, counted=replace(asked.counted, incident_label=label))
 
 
 def _goals(

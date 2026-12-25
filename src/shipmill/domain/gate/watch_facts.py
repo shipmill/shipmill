@@ -62,15 +62,6 @@ def parse_time(text: str) -> dt.datetime:
     return dt.datetime.fromisoformat(text.replace("Z", "+00:00"))
 
 
-def ago(span: dt.timedelta) -> str:
-    minutes = int(span.total_seconds() // 60)
-    if minutes < 120:
-        return f"{minutes} min"
-    if minutes < 48 * 60:
-        return f"{minutes // 60} h"
-    return f"{minutes // (24 * 60)} d"
-
-
 # the open pull requests' fields gh pr list reads; assignees: whom a person's one waits on (#853); author:
 # whether a draft is the App's own (D-67, #914)
 PR_FIELDS = "number,isDraft,isCrossRepository,labels,headRefOid,assignees,author"

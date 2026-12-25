@@ -56,7 +56,7 @@ def read(
     reads = settled(checkout.resolve(), repo.value)
     if reads.line is not None:
         print(reads.line, file=sys.stderr)
-    asked = Asked(counted=Counted(bots=bots), goals=goal_report.Bounds())
+    asked = Asked(counted=Counted(bots=bots), goals=goal_report.Bounds(), configured=True)
     with gh_call.environment(reads.env):
         return Goals.of(gather(repo, asked, checkout, sources))
 

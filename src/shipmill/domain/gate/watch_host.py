@@ -10,7 +10,8 @@ import shlex
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from shipmill.domain.gate.watch_facts import WatchRefused, ago
+from shipmill.domain.gate.gate_records import age
+from shipmill.domain.gate.watch_facts import WatchRefused
 from shipmill.domain.gate.watch_row import WatchRow, made
 from shipmill.domain.grammar import (
     GATE_DECISION,
@@ -78,7 +79,7 @@ def session_rows(text: str, repo: str, repo_dir: Path, now: dt.datetime) -> list
         started = dt.datetime.fromtimestamp(s["startedAt"] / 1000, tz=dt.UTC)
         status = "/".join(str(s[k]) for k in ("status", "state") if s.get(k))
         who = "gate" if gate else str(s.get("kind") or "session")
-        detail = f"{who} {status}, started {ago(now - started)} ago: {name or s.get('sessionId', '')}"
+        detail = f"{who} {status}, started {age(now - started)} ago: {name or s.get('sessionId', '')}"
         rows.append(made("AGENT_SESSION", str(s.get("id") or s.get("pid") or ""), detail))
     return rows
 
@@ -97,7 +98,7 @@ def loop_row(
     if plist is None:
         return made("LOOP", "none", "no launchd job runs shipmill gate for this repo (shipmill launchd)")
     interval = plist.get("StartInterval")
-    parts = [f"launchd every {ago(dt.timedelta(seconds=interval))}" if isinstance(interval, int) else "launchd"]
+    parts = [f"launchd every {age(dt.timedelta(seconds=interval))}" if isinstance(interval, int) else "launchd"]
     if printed is None:
         parts.append("installed but not loaded")
     else:

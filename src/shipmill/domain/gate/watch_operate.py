@@ -11,7 +11,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
-from shipmill.domain.gate.watch_facts import Issue, Run, WatchRefused, ago
+from shipmill.domain.gate.gate_records import age
+from shipmill.domain.gate.watch_facts import Issue, Run, WatchRefused
 from shipmill.domain.gate.watch_release import version_key
 from shipmill.domain.gate.watch_row import WatchRow, made
 from shipmill.domain.gate.watch_tiers import ACTIVE, skill_fix
@@ -108,7 +109,7 @@ def operate_idle(caller: tuple[str, bool] | None, runs: list[Run], now: dt.datet
     if not runs:
         return f"{name} has never run"
     if now - runs[0].created >= OPERATE_SILENT:
-        return f"{name} last ran {ago(now - runs[0].created)} ago"
+        return f"{name} last ran {age(now - runs[0].created)} ago"
     return None
 
 
@@ -118,7 +119,7 @@ def unhealthy_row(env: str, current: Current | None, now: dt.datetime) -> WatchR
         return None
     why = ours[-1].description[len(HEALTH_PREFIX) :].lstrip(": ")
     fix = f"operate rolls {env} back after [operate] rollback_after failures; check its health check if it persists"
-    return made("UNHEALTHY", env, f"{current.tag}: {why}, since {ago(now - ours[-1].created)} ago", fix)
+    return made("UNHEALTHY", env, f"{current.tag}: {why}, since {age(now - ours[-1].created)} ago", fix)
 
 
 def proposal_issues(labelled: list[Issue], search: Callable[[], list[Issue]]) -> list[Issue]:
@@ -193,7 +194,7 @@ def unpromoted_row(
     since = bake_start(source)
     if since is None or now - since < dt.timedelta(minutes=env.bake_minutes):
         return None
-    healthy = f"{source.tag} healthy on {env.source} for {ago(now - since)}"
+    healthy = f"{source.tag} healthy on {env.source} for {age(now - since)}"
     if env.deploy == "act" and not held:
         would = f"operate would promote {source.tag} to {env.name} ({healthy})"
     else:  # propose, or act under the hold: operate opens a proposal issue
@@ -253,7 +254,7 @@ def postmortem_rows(issues: list[Issue], label: str, texts: list[str], repo: str
         line = f"Incident: {repo}#{i.number}"
         draft = f"{skill_fix('github-ship-watch', repo)} (drafts the postmortem with its {line} line)"
         rows.append(
-            made("POSTMORTEM_DUE", f"#{i.number}", f"{i.title}; closed {ago(now - i.closed)} ago, {missing}", draft)
+            made("POSTMORTEM_DUE", f"#{i.number}", f"{i.title}; closed {age(now - i.closed)} ago, {missing}", draft)
         )
     return rows
 
@@ -292,7 +293,7 @@ def active_rows(
         made(
             "RUNS_ACTIVE",
             r.workflow,
-            f"{r.status} {ago(now - r.created)}: {r.event} on {r.branch}, {r.url}; {jobs_note(jobs(r))}",
+            f"{r.status} {age(now - r.created)}: {r.event} on {r.branch}, {r.url}; {jobs_note(jobs(r))}",
         )
         for r in sorted(runs, key=lambda r: r.created)
         if r.status in ACTIVE

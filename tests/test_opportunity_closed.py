@@ -13,6 +13,7 @@ import pytest
 
 from shipmill import item_rules
 from shipmill.commands import state_triage
+from shipmill.forge import item_facts
 from shipmill.state import triage as triage_state
 
 from . import items, verdicts
@@ -74,6 +75,16 @@ def test_2054_the_newest_trusted_opportunity_verdict_names_the_opportunity(ts: M
     # another repo's issue is no opportunity of this one
     other = request(7, verdicts.grouped("acme/web#8"))
     assert ts.grouped_opportunity(other, "Triage:", None, REPO) is None
+
+
+def test_3491_the_facts_name_the_opportunity_of_the_items_own_repo_as_the_text_does(ts: ModuleType) -> None:
+    """A verdict may name another repo's item first: the own repo's one is the opportunity"""
+    for named, own in ((("acme/web#8", "#9"), 9), (("acme/web#8",), None), (("#7", "#9"), None)):
+        node = request(7, verdicts.verdict("opportunity", ": grouped.", grouped=named))
+        facts = item_facts.issue_facts(node, REPO)
+        said_by_facts = item_rules.opportunity_rule(facts, None)
+        assert said_by_facts == ts.grouped_opportunity(node, "Triage:", None, REPO)
+        assert said_by_facts == (None if own is None else ("o", "r", own))
 
 
 def test_2054_an_untrusted_authors_grouped_into_comment_is_ignored(ts: ModuleType) -> None:

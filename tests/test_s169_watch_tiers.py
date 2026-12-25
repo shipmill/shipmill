@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from shipmill.commands import state_watch
-from shipmill.domain.gate import watch_facts, watch_landing, watch_tiers
+from shipmill.domain.gate import watch_facts, watch_landing, watch_operate, watch_tiers
 from shipmill.domain.gate.watch_facts import WatchRefused
 from shipmill.forge import watch_reads
 from shipmill.policy.settings import load
@@ -165,3 +165,16 @@ def test_s169_29_a_rule_refuses_in_domain() -> None:
 def test_s169_29_a_read_refuses_an_answer_of_another_shape() -> None:
     with pytest.raises(WatchRefused, match="not a JSON array"):
         watch_reads.fetch_unfinished(lambda cmd: json.dumps({}), "o/r", "release.yml")
+
+
+def test_3491_a_base_reading_takes_the_commit_of_a_sha_256_repo() -> None:
+    said = {"state": "GREEN", "branch": "main", "sha": "a" * 64, "pending": [], "candidates": []}
+    said |= {key: [] for key in watch_tiers.BASE_KEYS - set(said)}
+    assert watch_tiers.base_reading(json.dumps(said), "main").sha == "a" * 64
+
+
+def test_3491_a_time_ahead_of_the_clock_is_no_negative_age() -> None:
+    now = dt.datetime(2026, 12, 25, tzinfo=dt.UTC)
+    ahead = watch_operate.ActiveRun("CI", "queued", "push", "main", now + dt.timedelta(minutes=9), "u", 1)
+    [row] = watch_operate.active_rows([ahead], now, lambda run: None)
+    assert "queued 0 min" in str(row)

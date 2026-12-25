@@ -4,7 +4,6 @@ import pytest
 
 from shipmill.config import CONFIG_PATH
 from shipmill.doctor import CLAIMS, Check, doctor, job_every
-from shipmill.errors import ReleaseError
 
 from .conftest import Repo
 
@@ -37,10 +36,9 @@ def test_s102_15_no_row_when_the_lease_outlasts_the_jobs_every_or_there_is_no_jo
     assert rows(repo, every) == []
 
 
-def test_s102_15_the_jobs_every_is_its_gates_flag_else_its_start_interval() -> None:
+def test_s102_15_the_jobs_every_is_its_start_interval() -> None:
+    """Nothing reads the --every an older job passes its gate (D-179)"""
     gate = ["uvx", "shipmill@latest", "--repo", "/w", "gate", "acme/web"]
-    assert job_every({"ProgramArguments": [*gate, "--every", "30"], "StartInterval": 300}) == 30
-    assert job_every({"ProgramArguments": gate, "StartInterval": 900}) == 15  # written before spec 103
+    assert job_every({"ProgramArguments": [*gate, "--every", "30"], "StartInterval": 300}) == 5
+    assert job_every({"ProgramArguments": gate, "StartInterval": 900}) == 15
     assert job_every({"ProgramArguments": gate}) is None
-    with pytest.raises(ReleaseError, match="not whole minutes"):
-        job_every({"ProgramArguments": [*gate, "--every", "soon"], "Label": "x"})

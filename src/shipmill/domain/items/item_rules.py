@@ -2860,10 +2860,8 @@ def opportunity_rule(facts: ItemFacts, bot_login: str | None) -> Ref | None:
     verdict = newest_trusted(facts, bot_login)
     if verdict is None or verdict.word != "opportunity":
         return None
-    grouped = verdict.grouped
-    if grouped:
-        return None if grouped[0].number == facts.number else ref_of(grouped[0])
-    return None
+    own = next((g for g in verdict.grouped if g.repo.lower() == facts.ref.repo.lower()), None)
+    return None if own is None or own.number == facts.number else ref_of(own)
 
 
 def direction_rule_facts(

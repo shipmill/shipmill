@@ -108,7 +108,6 @@ from shipmill.land import BLOCKING_BRANCH, WORK_PREFIX, blocked
 from shipmill.land_job import LOCAL_LAND, calls_local_land, copy_check
 from shipmill.landing import ROW as LANDING
 from shipmill.landing import Branch, Landing, RulesReader, land_environment, landing_checks, opts_in_to_bot_land
-from shipmill.launchd import EVERY_FLAG
 from shipmill.leaks import PRIVATE_FILE, Private, Visibility, checkout_dotenvs, secrets
 from shipmill.model import ItemRef, LabelName, Labels
 from shipmill.plugin import PLUGIN, USER_UPDATE, Fetch, GateCli, PyPI, publish_fix
@@ -1705,14 +1704,8 @@ def sessions_check(agents: AgentsConfig) -> Check | None:
 
 
 def job_every(job: Mapping[str, object]) -> int | None:
-    """The minutes a launchd job's gate runs its change check at most every: its --every, else
-    (a job written before spec 103) its StartInterval; None when it names neither"""
-    args = job.get("ProgramArguments")
-    if isinstance(args, list) and EVERY_FLAG in args[:-1]:
-        value = args[args.index(EVERY_FLAG) + 1]
-        if isinstance(value, str) and value.isascii() and value.isdecimal():
-            return int(value)
-        raise ReleaseError(f"the launchd job {job.get('Label')!r} passes {EVERY_FLAG} {value!r}, not whole minutes")
+    """The minutes between two ticks of a launchd job, its StartInterval; None when it names none.
+    The --every an older job passes its gate is read by nothing (D-179)"""
     interval = job.get("StartInterval")
     if isinstance(interval, int) and not isinstance(interval, bool):
         return interval // 60

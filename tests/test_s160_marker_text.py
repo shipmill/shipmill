@@ -636,6 +636,7 @@ def test_s160_6_a_grammar_line_in_a_person_comment_is_no_marker() -> None:
     line = "Waits on #12.\n<!-- shipmill:waits-on item=#12 -->"
     assert parsed(line, author=PERSON) == ()  # no agent marker: a person's prose
     assert parsed(own(line), author=PERSON) == ()  # the agent marker, but the App is set and another wrote it
+    assert parsed(own(line), app=APP.upper()) == parsed(own(line))  # a login is one in any case
     found = parsed(own(line), author=PERSON, app=None)  # no App: the agent marker alone tells (D-62)
     assert [m.kind for m in found if isinstance(m, Marker)] == ["waits-on", "agent"]
 
