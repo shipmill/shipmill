@@ -8,10 +8,10 @@ from pathlib import Path
 import pytest
 
 from shipmill.agents import AgentsConfig, MergeMethod, gh_identity_of
-from shipmill.app_gh import with_body
 from shipmill.config import CONFIG_PATH, Table
 from shipmill.domain.items.credit import Message, Messages
 from shipmill.errors import ReleaseError
+from shipmill.forge.gh_merge import with_body
 from shipmill.github import MergeMethods
 
 from .conftest import POLICY, Repo

@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_cache, item_list, merge_gate, model, verdict_row
+from shipmill import item_cache, item_list, model, script_commands, verdict_row
 from shipmill.commands import window as window_command
 from shipmill.commands.items_show import verdict_inputs
 from shipmill.commands.script_pr__gate import stored
@@ -440,7 +440,7 @@ def test_s159_4_one_verdicts_row_per_pull_request_in_the_cache(tmp_path: Path) -
 
 
 def test_s159_5_the_listings_run_records_every_verdict_and_writes_no_items_row(tmp_path: Path) -> None:
-    listing = merge_gate.gates_command([7, 8], REPO, tmp_path, pg.BOT, cache=False)
+    listing = script_commands.gates_command([7, 8], REPO, tmp_path, pg.BOT, cache=False)
     assert "--no-cache" in listing and "--park" not in listing and "--wait" not in listing
     store = Cache(tmp_path / "shipmill", item_cache.NoReads(), Clock(NOW), listed_mounts=LOCAL)
     try:
@@ -820,7 +820,7 @@ def test_s159_12_the_merge_runs_pr_gate_fresh_with_a_stored_ready_present(repo: 
     blocked = FakeGate(stdout=gate_line("BLOCKED") + "\n", returncode=4)
     _, refused = merge(repo, tmp_path, ["pr", "merge", "7", "--squash"], blocked)
     assert refused is not None and "BLOCKED" in refused and len(blocked.calls) == 1
-    for name in ("merge_gate.py", "app_gh.py"):
+    for name in ("ops/merge.py", "forge/gh_merge.py", "app_gh.py"):
         imported = imports(SRC / name)
         assert not imported & {"shipmill.verdict_row", "verdict_row"}, name
 

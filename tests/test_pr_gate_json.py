@@ -678,14 +678,6 @@ def test_s154_4_a_pending_pull_requests_fix_is_the_gates_wait(repo: Repo, tmp_pa
     assert (found.code, found.fix, found.next) == (Code.GATE_NOT_READY, WAIT, Next.YOU)
 
 
-class NoConvert(FakeGate):
-    """pr_gate.py answering stdout as given, --json or not"""
-
-    def __call__(self, cmd: Any, env: Any) -> subprocess.CompletedProcess[str]:
-        self.calls.append((list(cmd), dict(env)))
-        return subprocess.CompletedProcess(list(cmd), self.returncode, self.stdout, self.stderr)
-
-
 @pytest.mark.parametrize(
     ("stdout", "said"),
     [
@@ -706,7 +698,6 @@ class NoConvert(FakeGate):
             "printed no verdict for #7",
             id="another pull request's entry",
         ),
-        pytest.param("#7 READY state=OPEN head=" + "0" * 40 + "\n", "printed no verdict for #7", id="no object"),
         pytest.param(
             json.dumps(
                 {
@@ -723,7 +714,7 @@ class NoConvert(FakeGate):
 def test_s154_4_an_object_with_no_entry_for_the_pull_request_is_gate_no_verdict(
     repo: Repo, tmp_path: Path, stdout: str, said: str
 ) -> None:
-    found = merge_refused(repo, tmp_path, ["pr", "merge", "7"], gate=NoConvert(stdout, 2 if "can't" in said else 0))
+    found = merge_refused(repo, tmp_path, ["pr", "merge", "7"], gate=FakeGate(stdout, 2 if "can't" in said else 0))
     assert (found.code, found.source, found.fix, found.next) == (Code.GATE_NO_VERDICT, "S-055-3", None, Next.YOU)
     assert said in found.message
 

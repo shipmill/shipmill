@@ -14,7 +14,6 @@ from shipmill import question_family
 from shipmill.agent_marker import carries, marked
 from shipmill.agents import AgentsConfig, Credit, gh_identity_of
 from shipmill.app import Answer
-from shipmill.app_gh import with_body
 from shipmill.cli import main
 from shipmill.config import CONFIG_PATH, Table
 from shipmill.domain.gate.pull_change import FileChange
@@ -51,6 +50,7 @@ from shipmill.forge.credit_reads import (
     messages_of,
     review_of,
 )
+from shipmill.forge.gh_merge import with_body
 from shipmill.github import GhCli
 from shipmill.model import Labels
 

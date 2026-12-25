@@ -110,6 +110,7 @@ import datetime as dt
 import functools
 import importlib
 import importlib.metadata
+import io
 import json
 import os
 import re
@@ -117,14 +118,16 @@ import shutil
 import sqlite3
 import sys
 import time
+import traceback
 import webbrowser
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
-from typing import Any, TextIO
+from typing import Any, Protocol, TextIO
 
 from shipmill import (
+    UVX,
     agent_as_person,
     cli_command,
     deprecations,
@@ -148,7 +151,6 @@ from shipmill.agents import (
     AgentsConfig,
     Author,
     GhIdentity,
-    MergeMethod,
     ProductConfig,
     WriteAs,
     app_id_of,
@@ -216,9 +218,6 @@ from shipmill.app_gh import (
     GhProbe,
     GhRunner,
     GhTee,
-    Merge,
-    MergeReader,
-    MergeReads,
     body_reader,
     bundled_repo_flag,
     capture_gh,
@@ -226,22 +225,13 @@ from shipmill.app_gh import (
     creates_issue,
     feed_gh,
     has_agents,
-    hold_method,
-    hold_short_head,
     is_read,
-    merge_flags,
-    merge_of,
-    named_method,
-    named_repo,
-    on_github,
     origin_args,
     person_args,
     probe_gh,
     probe_through,
     product_refusal,
-    pull_url,
     read_refusal,
-    repo_value,
     route_write,
     run_gh,
     run_routed,
@@ -249,14 +239,12 @@ from shipmill.app_gh import (
     status_write,
     stdin_bytes,
     tee_gh,
-    with_body,
-    without_author_email,
     write_command,
     write_repo,
 )
 from shipmill.app_install import WAIT_SECONDS, guide
 from shipmill.app_install import check as app_install_check
-from shipmill.app_login import AsApp, UrllibWeb, UserLogin, Web, Writer, remove_login, store_login
+from shipmill.app_login import AsApp, UrllibWeb, UserLogin, Web, remove_login, store_login
 from shipmill.autonomy import Autonomy, AutonomyPolicy, Stage, StageKind
 from shipmill.claude_auth import ClaudeAuth, preflight_auth
 from shipmill.claude_pause import pauses_dir, usage_probe
@@ -275,6 +263,7 @@ from shipmill.claude_token import (
     read_token,
 )
 from shipmill.commands import entry
+from shipmill.commands import script_pr__gate as pr_gate
 from shipmill.commands.frame import Desk
 from shipmill.config import CONFIG_PATH, Table, config_path
 from shipmill.config import read as read_config
@@ -299,23 +288,14 @@ from shipmill.domain.items.credit import (
     Account,
     CreditReads,
     Named,
-    Pull,
     closed_by,
-    credited_body,
     deciders,
-    default_body,
     issue_deciders,
-    opened_by,
     with_parents,
 )
 from shipmill.domain.items.origin import (
     GATE_ENV,
-    ORIGIN_METHODS,
     Origin,
-    OriginLines,
-    merge_origin,
-    with_origin_trailers,
-    without_origin,
 )
 from shipmill.downstream import (
     AppDispatcher,
@@ -332,8 +312,24 @@ from shipmill.downstream import (
     start,
 )
 from shipmill.errors import ReleaseError
+from shipmill.forge import gh_call as forge_gh_call
 from shipmill.forge.claim_refs import ClaimRefs
 from shipmill.forge.credit_reads import CreditReader, GitHubCredit
+from shipmill.forge.gh_merge import (
+    full_sha,
+    head_pins,
+    label_args,
+    merge_flags,
+    merge_of,
+    merge_pins,
+    merge_words,
+    named_method,
+    named_repo,
+    on_github,
+    pull_url,
+    repo_value,
+    unlabel_args,
+)
 from shipmill.forge.gh_text import DECIDED_IN, GROUP_FLAGS, BodyRead, TextCall, TextHub, decided_in, text_call
 from shipmill.forge.item_hub import VIEWER, ItemHub
 from shipmill.forge.repo_gh import RepoGh
@@ -452,7 +448,6 @@ from shipmill.leaks import (
     account_home,
 )
 from shipmill.lineedit import LineText
-from shipmill.merge_gate import GateRun, Queued, hold_gate, label_args, run_gate, unlabel_args
 from shipmill.operate import (
     Http,
     RollbackNotStarted,
@@ -464,7 +459,7 @@ from shipmill.operate import (
     summary,
 )
 from shipmill.ops import Effect, progress, reported, text_write
-from shipmill.ops.classify import classify_change
+from shipmill.ops import merge as merge_op
 from shipmill.permission_notice import Seams, api_reads
 from shipmill.planner import Actor, Event, Hotfix, Planner, Proposal
 from shipmill.plugin import (
@@ -479,7 +474,7 @@ from shipmill.plugin import (
 )
 from shipmill.policy import Lane, Policy
 from shipmill.policy import judged as judged_settings
-from shipmill.policy.decide import Level
+from shipmill.policy.change_base import ChangeBase
 from shipmill.policy.settings import retired
 from shipmill.pr_plan import hold_plan
 from shipmill.product import DIRECTION, GitRef, GoalEnd, Horizon, Inherited, ItemId, Measure, Section, Serves
@@ -502,7 +497,7 @@ from shipmill.tick_read import settle as tick_settle
 from shipmill.upgrades import UpgradeId, apply, find, offers, pending
 from shipmill.upgrades import propose as propose_upgrades
 from shipmill.version import Version
-from shipmill.walk import DECISION_LABEL, VIEWS
+from shipmill.walk import VIEWS
 from shipmill.worktrees import ClaudeSessions, Sessions, judge, prune, table
 from shipmill.worktrees import report as worktrees_report
 
@@ -1220,7 +1215,7 @@ def main(
     today: dt.date | None = None,
     now: dt.datetime | None = None,
     rules_reader: RulesReader | None = None,
-    merge_gate: GateRun | None = None,
+    merge_gate: GateRead | None = None,
     gh_feed: GhFeed | None = None,
     gh_tee: GhTee | None = None,
     execute: Exec | None = None,
@@ -1242,10 +1237,10 @@ def main(
     051), deprecation_reads for what `deprecations` reads of each repo and today for the date its
     report names (spec 047), now for the moment a command reads
     the clock at, and rules_reader for the branch rules
-    doctor's landing row reads (spec 054), and merge_gate for the pr_gate.py a `shipmill gh` merge
-    runs (spec 055), and gh_feed for running `shipmill gh`'s gh with the stdin the leak check read
-    (spec 081), gh_tee for its `issue create`'s gh, whose printed URL names the item (S-158-37),
-    and git_env for the variables `queue`'s refusal runs its
+    doctor's landing row reads (spec 054), and merge_gate for `script pr-gate`'s read a `shipmill gh`
+    merge asks in this process (spec 055, S-171-40), and gh_feed for running `shipmill gh`'s gh with
+    the stdin the leak check read (spec 081), gh_tee for its `issue create`'s gh, whose printed URL
+    names the item (S-158-37), and git_env for the variables `queue`'s refusal runs its
     checkout's git with over this process's environment, apart from environ (D-208), as tests pass
     fakes; stdin is also a `shipmill gh` merge's --body-file -"""
     refused.begin()  # each refused key is said once per command, however often it loads the config
@@ -1281,7 +1276,7 @@ def main(
             credit_reader or _credit_reader,
             stdin or sys.stdin,
             gh_capture or capture_gh,
-            merge_gate or run_gate,
+            merge_gate or _gate_read,
             private_home,
             feed,
             probe,
@@ -1444,7 +1439,7 @@ def main(
             credit_reader or _credit_reader,
             stdin or sys.stdin,
             gh_capture or capture_gh,
-            merge_gate or run_gate,
+            merge_gate or _gate_read,
             private_home,
             feed,
             probe,
@@ -2188,11 +2183,8 @@ def _gh(
     (S-055-17, `hold_plan`); so does one whose body's `Shipmill-Session:` and `Shipmill-Origin:`
     lines don't hold, and in a gate session a body with neither gets both (S-119-1, S-119-2,
     S-119-4, `origin_args`), and a pull request's body edit keeps its current lines (S-119-6).
-    As the App, a merge runs the wheel's pr_gate.py after those holds,
-    exits 2 unless it reads READY, and merges only the head it judged (S-055-1 to S-055-3,
-    `hold_gate`); on QUEUED it first adds the base's [land.window] queued_label as the App, and
-    a merge gh ran that exited 0 removes that label, as the App, when the pull request carries
-    it (S-056-8). In every mode a write whose
+    As the App, a merge is `ops.merge`'s operation (spec 171 section 3), which asks `script pr-gate`
+    in this process and merges only the head it judged READY (S-171-40). In every mode a write whose
     text holds a private term (to a public repo), a secret's value, or a known token format
     exits 2 right before gh would run
     (spec 081, `_leak_check`). shipmill's own `--status` of `issue|pr comment <n>` never reaches gh:
@@ -2233,7 +2225,9 @@ def _gh(
             composed_pairs=composed_pairs,
             hand=settles,
         )
-    hold_short_head(gh_args)  # S-030-24: before any token, App or not; --product refuses a merge whole
+    merge = merge_of(gh_args)
+    if merge is not None:  # S-030-24: before any token, App or not; --product refuses a merge whole
+        merge_op.hold_short_head(merge, *head_pins(gh_args), full_sha)
     if not root.is_dir():  # a mistyped --repo must not read as a repo with no App
         raise ReleaseError(f"--repo {root} is not a folder")
     folder = Folder.of(root)
@@ -2304,7 +2298,6 @@ def _gh(
     repo = named_repo(gh_args) or _origin_repo(top)
     if repo is None:
         raise ReleaseError(f"{top}'s origin isn't a GitHub repo; name the repo with gh's -R owner/name")
-    merge = merge_of(gh_args)
     trailer = identity.trailer  # S-051-3, S-051-4: author, else the deprecated credit; None: as before (S-051-2)
     if merge is not None and gh_args[0] == "api":  # S-049-10, S-119-9: before any token
         why = (
@@ -2338,43 +2331,28 @@ def _gh(
         effect = text_write.text_write(_text_hub(call, place, runner, readers, read, settles), call.write, rules)
         return _text_settled(top if settles else None, effect, _settle_login(environ, home, signer, api))
     assisted = identity.author is Author.DECIDER  # whose trailer is set (S-051-3)
-    held: _Held | None = None
-    if merge is not None:
-        held = _hold_never(top, merge, gh_args, identity.merge, env, binary, readers.merge)
-        pull = held.repo, held.number
-        # S-055-1 to S-055-3: after the holds above, with the App's token, before any author's
-        try:
-            gh_args = hold_gate(
-                merge, held.number, held.repo, top, _gate_login(merge, bot_login), gh_args, env, readers.gate
-            )
-        except Queued as exc:  # S-056-8: labelled queued_label as the App, and still refused
-            _queue(held, exc, binary, env, readers.current)
-            raise
-        # spec 049's records and spec 119's origin read the pull request once, as the App
-        record = _merge_record(top, pull, gh_args, env, binary, readers, trailer is not None)
-        provenance = _provenance(record, gh_args)
-        if trailer is not None and app is not None:
-            credit = _merge_credit(record, app, assisted)
-            author = Speaker(dict(env))
-            if assisted:  # S-051-7: the pull request's deciders, by spec 049
-                found = [] if credit is None else credit.found
-                author = speaker.speaker(_decided(found, f"no trusted person decided pull request #{pull[1]}"), env)
-            if credit is not None:
-                bot = None
-                # S-051-11, D-170: the App's bot on a merge commit, whose author GitHub makes the person
-                # merging; on a squash only when the App, which GitHub makes its author, didn't open it
-                merge_commit = named_method(gh_args) is MergeMethod.MERGE
-                if author.person is not None and (merge_commit or not opened_by(credit.record, app())):
-                    try:
-                        bot = _bot_account(app(), app_id, api, token, author.person.login)
-                    except AsApp as exc:  # S-051-9: as the App, with autonomous mode's trailer
-                        author = Speaker(dict(env), None, f"author: the App; {exc}")
-                gh_args = _credit(gh_args, credit, readers, trailer, identity.merge_method, author.person, bot)
-            author.say()
-            env = author.env
-        if record is not None and provenance is not None:  # S-119-7: after any credit trailer
-            gh_args = with_body(gh_args, with_origin_trailers(_merge_base(gh_args, record, readers), provenance))
-    elif assisted and app is not None and write_command(gh_args) == PR_CREATE:
+    if merge is not None:  # spec 171 section 3: the merge's operation, as the App
+        gh_repo = env.get("GH_REPO")  # [HOST/]OWNER/REPO, as gh reads it
+        origin = _origin_repo(top)
+        ask = merge_op.Ask(
+            merge=merge,
+            flags=merge_flags(gh_args),
+            named=named_method(gh_args),
+            pins=tuple(merge_pins(gh_args)),  # before the gate: a pin that can't be read refuses the merge
+            setting=identity.merge,
+            method=identity.merge_method,
+            trailer=trailer,
+            assisted=assisted,
+            origin=origin,
+            picked=(named_repo(["-R", gh_repo]) if gh_repo else None) or origin,
+            uvx=UVX,
+        )
+        merging = _MergePlace(top, binary, env, token, repo, speaker, app_id, api, runner, readers, read)
+        merging.budget = _gh_budget(environ, home, speaker.bucket(repo))
+        merging.default = _gh_default(environ, _known_origin(top))
+        effect = merge_op.merge(_MergeHub(merging, gh_args), ask)
+        return _text_settled(top if settles else None, effect, _settle_login(environ, home, signer, api))
+    if assisted and app is not None and write_command(gh_args) == PR_CREATE:
         credit_reads = readers.credit(top, binary, {**env, "GH_REPO": repo})
         found, none = _pull_deciders(credit_reads, created_body(gh_args), repo, app)
         author = speaker.speaker(_decided(found, none), env)
@@ -2392,8 +2370,6 @@ def _gh(
     budget = _gh_budget(environ, home, speaker.bucket(repo))
     argv = [str(binary), *gh_args]
     code = _run_checked(runner, readers.feed, argv, env, fed, budget if as_the_app else None)
-    if held is not None and code == 0:  # S-056-8: as the App, whoever the merge went out as
-        _unqueue(held, binary, speaker.env(token, repo), readers.current)
     if settles:
         route = _RouteRun(route_args, _gh_default(environ, _known_origin(top)), code)
         _route_settled(top, route, _settle_login(environ, home, signer, api))
@@ -2543,51 +2519,6 @@ def _write_status(top: Path, writer: ForgeWriter, number: int, text: str) -> str
     return str(written.result.comment)
 
 
-@dataclass(frozen=True, slots=True)
-class _Held:
-    """The pull request a merge names, once the holds of spec 030 let it through: its repo and
-    number, the base's [land.window] queued_label (None without the section), and that label as
-    the pull request carries it (None when it doesn't), for S-056-8"""
-
-    repo: str
-    number: int
-    queued_label: str | None
-    carried: str | None
-
-
-def _queue(held: _Held, refused: Queued, binary: Path, env: Mapping[str, str], current: GhCapture) -> None:
-    """S-056-8: add queued_label to the pull request pr_gate.py read QUEUED, with the App's env;
-    nothing when it carries it already. The merge stays refused either way: a label that can't
-    be added says so beside the refusal"""
-    label = held.queued_label
-    if label is None or held.carried is not None:
-        return
-    code, _ = current([str(binary), *label_args(held.repo, held.number, label)], env)
-    if code != 0:  # still GATE_QUEUED (S-154-3), now with the label's step the caller's own
-        add = f"{cli_command()} gh pr edit {held.number} -R {held.repo} --add-label {label}"
-        raise operations.refuse(
-            operations.Code.GATE_QUEUED,
-            f"{refused}\nand adding {label} to #{held.number} failed (gh exited {code}), so the land window's "
-            f"queue doesn't list it; add it with `{add}`",
-            add,
-        ) from None
-
-
-def _unqueue(held: _Held, binary: Path, env: Mapping[str, str], current: GhCapture) -> None:
-    """S-056-8: remove queued_label, with the App's env, from the pull request a merge exited 0
-    on; nothing when it doesn't carry it. One that can't be removed exits 2 naming the merge as
-    done, so nothing merges it again"""
-    if held.carried is None:
-        return
-    code, _ = current([str(binary), *unlabel_args(held.repo, held.number, held.carried)], env)
-    if code != 0:
-        raise ReleaseError(
-            f"the merge of #{held.number} in {held.repo} went through, but removing its {held.carried} label failed "
-            f"(gh exited {code}), so the land window's queue still lists it; remove it with "
-            f"`{cli_command()} gh pr edit {held.number} -R {held.repo} --remove-label {held.carried}`"
-        )
-
-
 def _pull_deciders(reads: CreditReads, body: str, repo: str, app: Callable[[], str]) -> tuple[list[Named], str]:
     """S-051-7: the deciders of the issues of repo a new pull request's body closes, and their parents,
     and why there are none. A record that can't be read names none, so the write goes as the App"""
@@ -2641,20 +2572,32 @@ def _bot_account(login: str, app_id: int, api: Api, token: str, decider: UserLog
         ) from None
 
 
+class _MergeReads(merge_op.MergeReads, Protocol):
+    """What a merge reads of its pull request: GhCli is one, tests pass a fake"""
+
+    def pull_of(self, selector: str | None) -> str:
+        """The pull request's URL, as `gh pr view <selector> --json url` prints it"""
+        ...
+
+
+MergeReader = Callable[[Path, Path, Mapping[str, str]], _MergeReads]  # checkout, gh, and env in
+GateRead = Callable[[pr_gate.Asked, Mapping[str, str]], merge_op.Judgment]  # `script pr-gate`'s read, with gh's env
+
+
 @dataclass(frozen=True, slots=True)
 class _GhReaders:
     """What `shipmill gh` reads besides gh's arguments: the pull request a merge names (spec
     030), its deciders (spec 049), stdin, for a `--body-file -`, and an edit's current body
-    through gh (spec 050), the pr_gate.py a merge as the App runs (spec 055), and the home whose
-    ~/.config/shipmill/private.toml the leak check reads, and the runner that feeds gh the stdin
-    it read (spec 081), and the gh whose stderr a read keeps when its 404 is an expected answer
-    (#2067)"""
+    through gh (spec 050), `script pr-gate`'s read a merge as the App asks in this process (spec 055,
+    S-171-40), and the home whose ~/.config/shipmill/private.toml the leak check reads, and the runner
+    that feeds gh the stdin it read (spec 081), and the gh whose stderr a read keeps when its 404 is an
+    expected answer (#2067)"""
 
     merge: MergeReader
     credit: CreditReader
     stdin: TextIO
     current: GhCapture
-    gate: GateRun
+    gate: GateRead
     private_home: Path
     feed: GhFeed
     probe: GhProbe
@@ -2680,251 +2623,146 @@ def _app_login(login: Callable[[], str], trailer: str) -> str:
         ) from None
 
 
-def _gate_login(merge: Merge, login: Callable[[], str]) -> str:
-    """S-055-1: the App's bot login pr_gate.py reads the agents' pull requests by; exit 2 when it
-    can't be read, so the merge fails closed"""
-    try:
-        return login()
-    except ReleaseError as exc:  # S-154-3: a read that failed (S-143-5)
-        raise operations.refuse(
-            operations.Code.FAILED,
-            f"{merge.command} is refused: pr_gate.py needs the App's bot login, which can't be read: {exc}",
-        ) from None
-
-
-@dataclass(frozen=True, slots=True)
-class _MergeRecord:
-    """The pull request a merge names, as spec 049 and spec 119 read it: its number, the reads
-    of its records, and the pull request itself"""
-
-    number: int
-    reads: CreditReads
-    record: Pull
-
-
-@dataclass(frozen=True, slots=True)
-class _MergeCredit:
-    """What spec 049 read of a merge's pull request: its records and its deciders, in order"""
-
-    number: int
-    reads: CreditReads
-    record: Pull
-    found: list[Named]
-
-
-def _origin_merge(gh_args: Sequence[str]) -> bool:
-    """S-119-7: whether gh writes a body for the merge, so spec 119 writes its origin there: a
-    `--squash` or `--merge` that doesn't only turn auto-merge off"""
-    flags = merge_flags(gh_args)
-    return not flags.disable_auto and flags.method in ORIGIN_METHODS
-
-
-def _merge_record(
-    top: Path,
-    pull: tuple[str, int],
-    gh_args: list[str],
-    env: Mapping[str, str],
-    binary: Path,
-    readers: _GhReaders,
-    credit: bool,
-) -> _MergeRecord | None:
-    """The pull request (repo, number) of `gh pr merge`, read with env, the App's, when spec 049
-    credits it (credit) or spec 119 writes its origin (_origin_merge); None for a rebase (spec
-    026 refuses it) and for --disable-auto, which read none, and for a merge naming no method
-    with the credit off"""
-    repo, number = pull
-    flags = merge_flags(gh_args)
-    if flags.disable_auto or flags.method == "rebase" or not (credit or _origin_merge(gh_args)):
-        return None
-    reads = readers.credit(top, binary, {**env, "GH_REPO": repo})
-    return _MergeRecord(number, reads, reads.credit_pull(number))
-
-
-def _merge_credit(record: _MergeRecord | None, app: Callable[[], str], assisted: bool) -> _MergeCredit | None:
-    """Spec 049: the records and deciders of the merge's pull request; None when none was read.
-    app reads the App's bot login, once the merge's records are read. In assisted mode
-    (S-051-11, D-133) the deciders keep the pull request's author, so its decider is named
-    whoever opened it"""
-    if record is None:
-        return None
-    found = deciders(record.reads, record.record, app(), keep_author=assisted)
-    return _MergeCredit(record.number, record.reads, record.record, found)
-
-
-def _merge_base(gh_args: list[str], record: _MergeRecord, readers: _GhReaders) -> str:
-    """The body a `--squash` or `--merge` would have had: the one given by --body or
-    --body-file, else the one GitHub writes for the repo's setting (S-049-8)"""
-    flags = merge_flags(gh_args)
-    if flags.body is not None:
-        return flags.body
-    if flags.body_file is not None:
-        return readers.stdin.read() if flags.body_file == "-" else _body_file(flags.body_file)
-    squash = flags.method == "squash"
-    messages = record.reads.credit_messages()
-    setting = messages.squash if squash else messages.merge
-    return default_body(setting, record.record, record.reads.credit_commits(record.number), squash)
-
-
-def _provenance(record: _MergeRecord | None, gh_args: Sequence[str]) -> OriginLines | None:
-    """S-119-8: the origin a `--squash` or `--merge` writes, read from its pull request, with the
-    stderr line when it reads as unknown, said before any other; None for any other merge, which
-    gets no body. gh then runs with one `--body`, the body it would have had (any credit's in
-    it) less its last paragraph's origin lines and with these two in its trailer block, and
-    --subject and every other argument as given (S-119-7)"""
-    if record is None or not _origin_merge(gh_args):
-        return None
-    provenance, unknown = merge_origin(record.record)
-    if unknown is not None:
-        print(unknown, file=sys.stderr)
-    return provenance
-
-
-def _credit(
-    gh_args: list[str],
-    credit: _MergeCredit,
-    readers: _GhReaders,
-    trailer: str,
-    method: MergeMethod,
-    writer: Writer | None,
-    bot: Account | None,
-) -> list[str]:
-    """Spec 049: gh's arguments for the merge credit read, with one `--body` in place of any
-    given, the body it would have had followed by a Co-authored-by trailer for each decider it
-    doesn't name yet, and one stderr line per decider; unchanged when no record names one.
-    trailer names the setting that asked for the credit (spec 051), and method the one
-    [agents] merge names, which a merge naming none is told to add (S-072-7). Written as a person
-    (writer, S-051-11), a squash's author is the pull request's opener and a merge commit's the
-    writer, as GitHub writes them (D-133, D-170), so the trailers name every decider, the writer
-    first, and then the App's bot (bot, None on a squash the App opened); as the App, the
-    deciders but the pull request's author, as autonomous mode names them"""
-    number, reads, record, found = credit.number, credit.reads, credit.record, credit.found
-    if writer is None:  # S-051-9: autonomous mode's trailers, even when assisted mode kept the author
-        found = [n for n in found if n.person.login.lower() != record.author.login.lower()]
-    if not found:
-        return gh_args
-    flags = merge_flags(gh_args)
-    if flags.method is None and flags.body is None and flags.body_file is None:
-        add = "--merge" if method is MergeMethod.MERGE else "--squash (or --merge for a stack's base, D-96)"
-        raise ReleaseError(
-            f"gh pr merge names no method, and {trailer} in {CONFIG_PATH} needs it to write the "
-            f"body GitHub would: add {add}"
-        )
-    base = _merge_base(gh_args, _MergeRecord(number, reads, record), readers)
-    if _origin_merge(gh_args):  # S-119-7: the origin lines go after the credit, so none stays above it
-        base = without_origin(base)
-    accounts = [reads.credit_account(named.person.login) for named in found]
-    for named in found:  # S-049-9: a code span, so no email goes out for it (D-61)
-        print(f"credit: `@{named.person.login}` {named.why}", file=sys.stderr)
-    if writer is not None and bot is not None:  # S-051-11: the App's bot, last
-        accounts.append(bot)
-    body = credited_body(base, accounts)
-    # stdin is read to its end, so gh can't read it again; and the origin (S-119-7) is written on
-    # this body, so neither the setting nor the commits are read a second time for it
-    if body is None and (flags.body_file == "-" or _origin_merge(gh_args)):
-        body = base
-    credited = gh_args if body is None else with_body(gh_args, body)
-    return credited if writer is None else without_author_email(credited)
-
-
-def _body_file(path: str) -> str:
-    try:
-        return Path(path).read_text(encoding="utf-8")
-    except OSError as exc:
-        raise ReleaseError(f"gh pr merge's --body-file {path} can't be read: {exc.strerror}") from None
-
-
-def _gh_reader(top: Path, binary: Path, env: Mapping[str, str]) -> MergeReads:
+def _gh_reader(top: Path, binary: Path, env: Mapping[str, str]) -> _MergeReads:
     """The pull request a merge names, read through the gh shipmill runs, with its env"""
     return GhCli(top, gh=str(binary), env=env)
 
 
-def _hold_never(
-    top: Path,
-    merge: Merge,
-    gh_args: Sequence[str],
-    setting: MergeMethod | None,
-    env: Mapping[str, str],
-    binary: Path,
-    reader: MergeReader,
-) -> _Held:
-    """S-030-13: a merge of a pull request whose classification, by the levels at origin/HEAD,
-    has a `never` zone exits 2, naming the zone and the maintainer's hand merge; approval in
-    chat changes nothing, since nothing here reads it (D-48). S-030-23: so does one labelled
-    needs-decision, whose question waits on an answer (D-21, D-49), read in the same call.
-    S-072-6: so does one naming a method the repo's settings don't allow, setting being
-    [agents] merge (None without the key). Read with the App's token, in the checkout's own
-    repo only, whose levels it holds. The pull request held, with the queued_label of the same
-    base's [land.window] (spec 056)"""
-    origin = _origin_repo(top)
-    if origin is None:
-        raise operations.refuse(  # S-154-3
-            operations.Code.LEVELS_UNREADABLE,
-            f"{top}'s origin isn't a GitHub repo, so {merge.command}'s pull request can't be classified",
-        )
-    gh_repo = env.get("GH_REPO")  # [HOST/]OWNER/REPO, as gh reads it
-    target = merge.target(origin if not gh_repo else named_repo(["-R", gh_repo]) or origin)
-    reads: MergeReads = reader(top, binary, {**env, "GH_REPO": target})
-    number = merge.number
-    if number is None:
-        target, number = pull_url(reads.pull_of(merge.selector))
-    if target.lower() != origin.lower():
-        raise operations.refuse(  # S-154-3
-            operations.Code.MERGE_OTHER_REPO,
-            f"{merge.command} names a pull request in {target}, and the levels that decide who merges it are "
-            f"{target}'s: merge it from a checkout of {target}, whose origin it is (spec 030); this one's is {origin}",
-        )
-    git = Git(top)
-    if not git.ok("rev-parse", "--verify", "--quiet", f"{DEFAULT_REF}^{{commit}}"):
-        set_head = f"git -C {top} remote set-head origin --auto"
-        raise operations.refuse(  # S-154-3
-            operations.Code.LEVELS_UNREADABLE,
-            f"{DEFAULT_REF} is not set in {top}, so the levels that decide who merges #{number} can't be read: run "
-            f"`{set_head}`",
-            set_head,
-        )
-    if git.show(DEFAULT_REF, CONFIG_PATH.as_posix()) is None:
-        raise operations.refuse(  # S-154-3: the config lands only through the maintainer's merge
-            operations.Code.LEVELS_UNREADABLE,
-            f"{DEFAULT_REF} has no {CONFIG_PATH}, so the levels that decide who merges #{number} can't be read: land "
-            f"the config on the default branch through a pull request the maintainer merges, then run "
-            f"`git -C {top} fetch origin`",
-            None,
-            operations.Next.MAINTAINER,
-        )
-    change = reads.pull_change(number)
-    if DECISION_LABEL in model.Labels.of(change.labels):  # S-030-23, D-21, D-49, S-151-7
-        raise operations.refuse(  # S-154-3
-            operations.Code.DECISION_LABELLED,
-            f"{merge.command} is refused: #{number} in {target} is labelled {DECISION_LABEL}, so its question still "
-            "waits on an answer; answer its question and remove the label first, then merge (D-21, D-49)",
-            None,
-            operations.Next.MAINTAINER,
-        )
-    # as the gate reads it, so a pull request it calls READY is not held here by a key shipmill doesn't know (#3550)
-    judged = checkout.settings_at(top, DEFAULT_REF, partial(judged_settings, tables=("land",)))
-    refused.report(key for key in judged.refused if not retired(key))  # such as [agents] credit, which it reads
-    base = change_base.read(git, DEFAULT_REF, judged)
-    found = classify_change(base, reads, change)
-    never = [z for z in found.zones if z.level is Level.NEVER]
-    if never:
-        zones = "; ".join(f"{z.zone.value}: {z.reason}" for z in never)
-        raise operations.refuse(  # S-154-3
-            operations.Code.ZONE_NEVER,
-            f"{merge.command} is refused: #{number} in {target} has a never zone ({zones}), so only the maintainer "
-            "merges it, by hand; an approval in chat doesn't change that (spec 030, D-48). Assign it to the "
-            "maintainer and leave it",
-            None,
-            operations.Next.MAINTAINER,
-            "S-030-13",
-        )
-    if named_method(gh_args) is not None:  # S-072-6: the repo's settings read only for a named method
-        hold_method(merge, gh_args, reads.merge_methods(), setting)
-    window = base.settings.land_window
-    if window is None:
-        return _Held(target, number, None, None)
-    label = window.queued_label
-    carried = next((name for name in change.labels if model.LabelName(name) == model.LabelName(label)), None)
-    return _Held(target, number, label, carried)
+def _gate_read(asked: pr_gate.Asked, env: Mapping[str, str]) -> pr_gate.PrGate:
+    """S-171-40: `script pr-gate`'s verdict, read in this process, every command it starts run with env (the
+    App's), and nothing said on stderr, as its --json run says nothing there (S-154-7)"""
+    with forge_gh_call.environment(env):
+        return pr_gate.read(asked, pr_gate.Place(notes=io.StringIO()))
+
+
+@dataclass
+class _MergePlace:
+    """Where a merge as the App reads and writes: the checkout, gh and the App's env with its token for repo,
+    whom it goes out as (speaker, and author once the decider is chosen), the App's id and API for its bot's
+    account, gh's runner and `shipmill gh`'s readers; budget is the App's bucket, default the repo gh works on"""
+
+    top: Path
+    binary: Path
+    env: Mapping[str, str]
+    token: str
+    repo: str
+    speaker: App
+    app_id: int
+    api: Api
+    runner: GhRunner
+    readers: _GhReaders
+    read: BodyRead
+    budget: _GhBudget | None = None
+    default: str | None = None
+    author: Speaker | None = None
+
+
+@dataclass
+class _MergeHub:
+    """`ops.merge`'s hub over one `gh pr merge`: its reads as the App, `script pr-gate` in this process, and gh
+    run on its words once the leak check passed them"""
+
+    place: _MergePlace
+    args: list[str]
+
+    @property
+    def top(self) -> Path:
+        return self.place.top
+
+    def reads(self, repo: str) -> _MergeReads:
+        at = self.place
+        return at.readers.merge(at.top, at.binary, {**at.env, "GH_REPO": repo})
+
+    def pull_of(self, repo: str, selector: str | None) -> tuple[str, int]:
+        return pull_url(self.reads(repo).pull_of(selector))
+
+    def default_set(self) -> bool:
+        return Git(self.place.top).ok("rev-parse", "--verify", "--quiet", f"{DEFAULT_REF}^{{commit}}")
+
+    def default_config(self) -> bool:
+        return Git(self.place.top).show(DEFAULT_REF, CONFIG_PATH.as_posix()) is not None
+
+    def base(self) -> ChangeBase:
+        # as the gate reads it, so a pull request it calls READY is not held here by a key shipmill doesn't know
+        # (#3550)
+        top = self.place.top
+        judged = checkout.settings_at(top, DEFAULT_REF, partial(judged_settings, tables=("land",)))
+        refused.report(key for key in judged.refused if not retired(key))  # such as [agents] credit, which it reads
+        return change_base.read(Git(top), DEFAULT_REF, judged)
+
+    def bot(self) -> str:
+        return self.place.speaker.login()
+
+    def judge(self, number: int, repo: str, bot: str) -> merge_op.Judgment:
+        """S-171-40: in this process, with the App's env, never in a child; what makes it judge nothing is said as
+        its own command would have said it"""
+        asked = pr_gate.Asked(prs=(number,), repo=repo, checkout=str(self.place.top), bot_login=bot)
+        try:
+            return self.place.readers.gate(asked, self.place.env)
+        except operations.Refused as exc:
+            raise merge_op.Unjudged(2, "\n".join(f"pr_gate: {r.message}" for r in exc.refusals)) from None
+        except ReleaseError as exc:
+            raise merge_op.Unjudged(2, f"pr_gate: {exc}") from None
+        except OSError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - fails closed, as a gate that crashed did (spec 055)
+            raise merge_op.Unjudged(1, "".join(traceback.format_exception(exc)).strip()) from None
+
+    def add_label(self, repo: str, number: int, label: str) -> int:
+        at = self.place
+        code, _ = at.readers.current([str(at.binary), *label_args(repo, number, label)], at.env)
+        return code
+
+    def remove_label(self, repo: str, number: int, label: str) -> int:
+        at = self.place  # as the App, whoever the merge went out as
+        code, _ = at.readers.current([str(at.binary), *unlabel_args(repo, number, label)], at.env)
+        return code
+
+    def credit(self, repo: str) -> CreditReads:
+        at = self.place
+        return at.readers.credit(at.top, at.binary, {**at.env, "GH_REPO": repo})
+
+    def body_file(self, path: str) -> str:
+        if path == "-":
+            return self.place.readers.stdin.read()
+        try:
+            return Path(path).read_text(encoding="utf-8")
+        except OSError as exc:
+            raise ReleaseError(f"gh pr merge's --body-file {path} can't be read: {exc.strerror}") from None
+
+    def author(self, found: Sequence[Named], none: str) -> str | None:
+        at = self.place
+        at.author = at.speaker.speaker(_decided(found, none), at.env)
+        return None if at.author.person is None else at.author.person.login.value
+
+    def co_author(self, person: str, bot: str) -> Account | None:
+        at = self.place
+        writer = None if at.author is None else at.author.person
+        if writer is None or writer.login.value != person:
+            raise ReleaseError(f"a merge as `@{person}` names the App's bot, but it goes out as someone else")
+        try:
+            return _bot_account(bot, at.app_id, at.api, at.token, writer.login)
+        except AsApp as exc:  # S-051-9: as the App, with autonomous mode's trailer
+            at.author = Speaker(dict(at.env), None, f"author: the App; {exc}")
+            return None
+
+    def say(self, line: str) -> None:
+        print(line, file=sys.stderr)
+
+    def send(self, head: str | None, body: str | None, as_person: bool) -> int:
+        at = self.place
+        author = at.author or Speaker(dict(at.env))
+        author.say()
+        env = author.env
+        words = merge_words(self.args, head, body, as_person)
+        # spec 081: the text as gh would send it, the repo's visibility read as the App
+        sent = _Sent(words, at.read, at.readers.stdin, at.top, at.default)
+        leaks_read = _Reach(at.binary, at.speaker.env(at.token, at.repo), at.readers.current, at.readers.probe)
+        fed = _leak_check(sent, leaks_read, at.readers.private_home)
+        # spec 114: the App's bucket on the repo's owner; a decider's own token spends none of shipmill's
+        as_the_app = env.get("GH_TOKEN") == at.token
+        argv = [str(at.binary), *words]
+        return _run_checked(at.runner, at.readers.feed, argv, env, fed, at.budget if as_the_app else None)
 
 
 def _gh_product(

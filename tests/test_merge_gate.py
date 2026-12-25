@@ -7,12 +7,10 @@ from typing import Any
 
 import pytest
 
-from shipmill.app_gh import merge_pins, pinned
 from shipmill.domain.gate.merge_verdict import Check, Gate
 from shipmill.errors import ReleaseError
-from shipmill.merge_gate import gate_command
+from shipmill.forge.gh_merge import merge_pins, pinned
 from shipmill.ops.gate_lines import lines
-from shipmill.script_commands import SCRIPT, child
 
 from .conftest import POLICY, Repo
 from .test_agent_marker import HOST_IDENTITY
@@ -35,9 +33,6 @@ from .test_app_gh_merge import (
     with_origin_body,
 )
 from .test_credit import APP_LOGIN, NoSlugApi
-
-# `script pr-gate`, run as its own process with the App's env (S-148-9)
-PR_GATE = [*child(SCRIPT, "pr-gate")]
 
 
 def run(repo: Repo, tmp_path: Path, args: list[str], gate: FakeGate, **kwargs: Any) -> tuple[Runner, str | None]:
@@ -62,12 +57,9 @@ def test_s055_1_every_spelling_of_a_merge_runs_the_wheels_pr_gate_with_the_apps_
     gate = FakeGate()
     runner, refused = run(repo, tmp_path, args, gate)
     assert refused is None and len(runner.calls) == 1
-    [(cmd, env)] = gate.calls
-    start, given = cmd[: len(PR_GATE)], cmd[len(PR_GATE) :]
-    assert start == PR_GATE
-    assert given[:4] == ["7", "-R", REPO, "--checkout"]
-    assert Path(given[4]).resolve() == repo.root.resolve()
-    assert given[5:] == ["--bot-login", APP_LOGIN, "--json"]  # its refusals' fix and next (S-154-4)
+    [(asked, env)] = gate.calls  # `script pr-gate`'s read, in this process (S-171-40)
+    assert (asked.prs, asked.repo, asked.bot_login) == ((7,), REPO, APP_LOGIN)
+    assert asked.checkout is not None and Path(asked.checkout).resolve() == repo.root.resolve()
     assert env["GH_TOKEN"] == "token-1"  # the App's token
 
 
@@ -83,7 +75,7 @@ def test_s055_1_a_branch_auto_and_a_pinned_merge_run_the_gate_too(repo: Repo, tm
     gate = FakeGate(verdict("PENDING", FULL) + "\n  pending: test (running)\n", 3)
     _, refused = run(repo, tmp_path, args, gate)
     assert refused is not None and "is refused: pr_gate.py reads #7 PENDING" in refused
-    assert [cmd[len(PR_GATE)] for cmd, _ in gate.calls] == ["7"]
+    assert [asked.prs for asked, _ in gate.calls] == [(7,)]
 
 
 @pytest.mark.parametrize(
@@ -131,11 +123,6 @@ def test_s055_1_the_lines_pr_gate_renders_are_the_ones_read(repo: Repo, tmp_path
     _, refused = run(repo, tmp_path, ["pr", "merge", "7"], FakeGate(held + "\n", 5), key=key)
     assert refused is not None and refused.splitlines()[1:] == held.splitlines()
     assert "is refused: pr_gate.py reads #7 NEEDS_DECISION" in refused
-
-
-def test_s055_1_gate_command_names_a_script_the_wheel_ships(tmp_path: Path) -> None:
-    cmd = gate_command(7, REPO, tmp_path, APP_LOGIN)
-    assert cmd == [*PR_GATE, "7", "-R", REPO, "--checkout", str(tmp_path), "--bot-login", APP_LOGIN, "--json"]
 
 
 def test_s055_1_a_merge_as_the_host_runs_no_gate(repo: Repo, tmp_path: Path) -> None:

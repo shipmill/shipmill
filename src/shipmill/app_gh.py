@@ -2,9 +2,8 @@
 sets [agents] app_id, so a session a person starts writes as the App too (D-14).
 
 The arguments reach gh as given, but for the texts `ops.text_write` checks and marks (spec 050, spec
-171). Only the repo gh's `-R`/`--repo` names is read from them
-besides, to limit the token to it, and a merge they ask for (`merge_of`), which spec 030
-holds when the pull request has a `never` zone. shipmill's own `--decided-in <n>` of `issue
+171) and a merge as the App, which is `ops.merge`'s (spec 171 section 3). Only the repo gh's
+`-R`/`--repo` names is read from them besides, to limit the token to it. shipmill's own `--decided-in <n>` of `issue
 create` is taken out (spec 051, `forge.gh_text.decided_in`), and so is its `--status` of `issue|pr comment`,
 which turns the comment into a create or an edit of the item's one status comment (spec 090,
 `status_write`). A write's text gh would read from stdin is read
@@ -23,12 +22,10 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol, TextIO, cast
-from urllib.parse import unquote
+from typing import TextIO, cast
 
-from shipmill import UVX, cli_command, gh_call
+from shipmill import gh_call
 from shipmill.agent_marker import BODY_LIMIT, closed_with, decided_by
-from shipmill.agents import MergeMethod
 from shipmill.config import CONFIG_PATH, read_unchecked
 from shipmill.domain.items.origin import sent_origin
 from shipmill.domain.marks.hand import OPERATION_WRITES
@@ -47,8 +44,12 @@ from shipmill.forge.gh_kind import reads_stdin as reads_stdin
 from shipmill.forge.gh_kind import retried as retried
 from shipmill.forge.gh_kind import scan as _scan
 from shipmill.forge.gh_kind import unsure as unsure
-from shipmill.forge.gh_output import API_HOST as _API_HOST
+from shipmill.forge.gh_merge import MERGE_LONG as _PR_MERGE_LONG
+from shipmill.forge.gh_merge import MERGE_SHORT as _PR_MERGE_SHORT
+from shipmill.forge.gh_merge import REPO_FLAGS as _REPO_FLAGS
+from shipmill.forge.gh_merge import merge_of, named_repo, repo_value
 from shipmill.forge.gh_output import ITEM_URL, NUMBER
+from shipmill.forge.gh_output import REPO_NAMED as _REPO
 from shipmill.forge.gh_text import (
     API,
     BODY_FLAGS,
@@ -67,20 +68,14 @@ from shipmill.forge.gh_text import (
 )
 from shipmill.forge.gh_text import ISSUE_CREATE as ISSUE_CREATE_FLAGS
 from shipmill.forge.gh_text import PR_CREATE as PR_CREATE_FLAGS
-from shipmill.github import MergeMethods
 from shipmill.leaks import Text
 from shipmill.model import (
     Change,
     ItemClosed,
     ItemRef,
 )
-from shipmill.operations import Code, Next, refuse
-from shipmill.ops.change_zones import Pulls
 
 GhRunner = Callable[[Sequence[str], Mapping[str, str]], int]  # argv and env in, gh's exit code out
-
-_REPO_FLAGS = ("-R", "--repo")
-_REPO = re.compile(r"(?:github\.com/)?([A-Za-z0-9-]+/[A-Za-z0-9._-]+)", re.IGNORECASE)
 
 
 def _code(code: int) -> int:
@@ -218,49 +213,6 @@ def _say_unsure(argv: Sequence[str], code: int, stderr: str) -> None:
     print(line, file=sys.stderr)
 
 
-def named_repo(args: Sequence[str]) -> str | None:
-    """The owner/name gh's `-R`/`--repo` names in args (`-R x`, `--repo x`, `--repo=x`, `-Rx`,
-    `-R=x`), the last when given twice, as gh takes it; None when no flag names one. Nothing
-    after `--` is a flag"""
-    found = repo_value(args)
-    if found is None:
-        return None
-    named = on_github(found)
-    if named is None:
-        raise ReleaseError(f"gh's -R/--repo is {found!r}; the App's token needs owner/name on github.com")
-    return named
-
-
-def on_github(repo: str) -> str | None:
-    """The owner/name a -R value names on github.com; None for any other"""
-    matched = _REPO.fullmatch(repo)
-    if matched is None or any(part in {".", ".."} for part in matched.group(1).split("/")):
-        return None
-    return matched.group(1)
-
-
-def repo_value(args: Sequence[str]) -> str | None:
-    """The value of gh's last `-R`/`--repo` in args as written, unchecked; None without one"""
-    found: str | None = None
-    index = 0
-    while index < len(args):
-        arg = args[index]
-        if arg == "--":
-            break
-        if arg in _REPO_FLAGS:
-            if index + 1 == len(args):
-                raise ReleaseError(f"gh's {arg} needs a repo, such as owner/name")
-            found = args[index + 1]
-            index += 2
-            continue
-        if arg.startswith("--repo="):
-            found = arg.removeprefix("--repo=")
-        elif arg.startswith("-R") and len(arg) > 2:
-            found = arg[2:].removeprefix("=")
-        index += 1
-    return found
-
-
 def bundled_repo_flag(args: Sequence[str]) -> str | None:
     """The first short-flag cluster in args that holds -R after another flag (`-sR x`, `-dRx`),
     which gh's flag parser reads as -R naming a repo, though `named_repo` can't tell its value
@@ -344,354 +296,6 @@ def read_refusal(args: Sequence[str]) -> str | None:
     if sub is None or sub not in subs:
         return f"gh {group}" if sub is None else f"gh {group} {sub}"
     return None
-
-
-# -- S-030-13: the merges `shipmill gh` holds ---------------------------------------------------
-
-# The flags that take a value, as gh's own parser reads them; any other flag is a switch, so
-# a value never reads as the pull request, and a flag between `pr` and `merge` is skipped
-_PR_MERGE_LONG = frozenset({"--author-email", "--body", "--body-file", "--match-head-commit", "--subject", "--repo"})
-_PR_MERGE_SHORT = frozenset("AbFtR")
-# `gh api`'s value flags (_API_LONG, _API_SHORT), _METHOD_FLAGS, _API_HOST and `_scan` are
-# `forge.gh_kind`'s since spec 166 (F-4)
-_PULL_URL = re.compile(r"https?://github\.com/([A-Za-z0-9-]+/[A-Za-z0-9._-]+)/pull/([1-9][0-9]*)(?:[/?#].*)?")
-# GitHub reads the number with leading zeros (pulls/007 is #7), so they don't hide a merge
-_MERGE_PATH = re.compile(r"repos/([^/]+)/([^/]+)/pulls/0*([1-9][0-9]*)/merge/?")
-
-
-@dataclass(frozen=True, slots=True)
-class Merge:
-    """A merge gh's arguments ask for: the pull request by number, or by the selector gh
-    resolves (a branch; None for the current branch's), in repo (owner/name; None for the
-    repo gh picks: GH_REPO, else the checkout's)"""
-
-    command: str  # as the refusal names it, such as `gh pr merge`
-    number: int | None
-    selector: str | None
-    repo: str | None  # gh api's {owner} and {repo} placeholders kept, for target to fill
-
-    def target(self, default: str) -> str:
-        """The repo the merge is in: repo, its placeholders filled from default, else default"""
-        if self.repo is None:
-            return default
-        owner, name = self.repo.split("/")
-        default_owner, default_name = default.split("/")
-        owner = default_owner if owner == PLACEHOLDER[0] else owner
-        return f"{owner}/{default_name if name == PLACEHOLDER[1] else name}"
-
-
-class MergeReads(Pulls, Protocol):
-    """What the hold reads of the pull request; GhCli is one, tests pass a fake"""
-
-    def pull_of(self, selector: str | None) -> str:
-        """The pull request's URL, as `gh pr view <selector> --json url` prints it"""
-        ...
-
-    def merge_methods(self) -> MergeMethods:
-        """The merge methods the repo's settings allow (spec 072)"""
-        ...
-
-
-MergeReader = Callable[[Path, Path, Mapping[str, str]], MergeReads]  # checkout, gh, and env in
-
-
-def merge_of(args: Sequence[str]) -> Merge | None:
-    """The merge gh's args ask for: `pr merge [<number> | <url> | <branch>]`, flags anywhere,
-    or `api` with `-X`/`--method PUT` on `repos/<owner>/<repo>/pulls/<n>/merge`; None for any
-    other gh call, read from the arguments alone"""
-    if not args or args[0] not in ("pr", "api"):
-        return None
-    if args[0] == "pr":
-        positional, _ = _scan(args[1:], _PR_MERGE_LONG, _PR_MERGE_SHORT)
-        if not positional or positional[0] != "merge":
-            return None
-        selector = positional[1] if len(positional) > 1 else None
-        named = named_repo(args)
-        url = None if selector is None else _PULL_URL.fullmatch(selector)
-        if url is not None:
-            return Merge("gh pr merge", int(url.group(2)), None, url.group(1))
-        numbered = None if selector is None else NUMBER.fullmatch(selector)
-        if numbered is not None:
-            return Merge("gh pr merge", int(numbered.group(1)), None, named)
-        return Merge("gh pr merge", None, selector, named)
-    positional, flags = _scan(args[1:], _API_LONG, _API_SHORT)
-    methods = [value for name, value in flags if name in _METHOD_FLAGS]
-    if not positional or not methods or methods[-1].upper() != "PUT":
-        return None
-    # percent-decoded as GitHub decodes it: pulls/%37/merge merges #7
-    path = unquote(_API_HOST.sub("", positional[0]).lstrip("/").partition("?")[0])
-    found = _MERGE_PATH.fullmatch(path)
-    if found is None:
-        return None
-    owner, name, number = found.groups()
-    return Merge("gh api -X PUT .../merge", int(number), None, f"{owner}/{name}")
-
-
-# -- S-030-24: a head commit named by less than its full SHA -------------------------------------
-
-_FULL_SHA = re.compile(r"[0-9a-fA-F]{40}")
-_FIELD_FLAGS = frozenset({"-f", "-F", "--field", "--raw-field"})
-
-
-def hold_short_head(args: Sequence[str]) -> None:
-    """S-030-24: a merge whose `--match-head-commit` of `gh pr merge`, or `sha` field of the
-    merge API's PUT, isn't 40 hex characters exits 2, naming the value and the command that
-    prints the full SHA, since GitHub refuses a short one with nothing to act on; nothing is
-    expanded. Read from the arguments alone; any other call passes"""
-    merge = merge_of(args)
-    if merge is None:
-        return
-    flag, given = _pins(args)
-    short = next((value for value in given if _FULL_SHA.fullmatch(value) is None), None)
-    if short is None:
-        return
-    pull = merge.number if merge.number is not None else merge.selector
-    view = "gh pr view" if pull is None else f"gh pr view {pull}"
-    fix = f"{view} --json headRefOid -q .headRefOid"
-    raise refuse(  # S-154-2
-        Code.SHORT_HEAD,
-        f"{merge.command} is refused: GitHub matches the head commit only by its full 40-character SHA, got "
-        f"{short!r} for {flag}; `{fix}` prints it (spec 030)",
-        fix,
-    )
-
-
-def _pins(args: Sequence[str]) -> tuple[str, list[str]]:
-    """The pin a merge's args name, as the refusal names it, and each value given for it:
-    `gh pr merge`'s --match-head-commit, or the merge API's sha field"""
-    if args[0] == "pr":
-        flag = "--match-head-commit"
-        _, flags = _scan(args[1:], _PR_MERGE_LONG, _PR_MERGE_SHORT)
-        return flag, [value for name, value in flags if name == flag]
-    _, flags = _scan(args[1:], _API_LONG, _API_SHORT)
-    fields = [value.partition("=") for name, value in flags if name in _FIELD_FLAGS]
-    return "the sha field", [value for key, equals, value in fields if key == "sha" and equals]
-
-
-def merge_pins(args: Sequence[str]) -> list[str]:
-    """S-055-2: the head SHAs a merge's args pin it to, in order; none when they pin none. The
-    merge API's PUT with --input is refused: its body may hold a sha the args don't show, so
-    the head the gate judged can't be pinned. `shipmill gh` refuses that PUT as the App before
-    the gate (S-119-9, S-049-10), so only `gh pr merge` reaches here from it"""
-    if args[0] == "api":
-        _, flags = _scan(args[1:], _API_LONG, _API_SHORT)
-        if any(name == "--input" for name, _ in flags):
-            raise ReleaseError(
-                "gh api -X PUT .../merge is refused: with --input its sha can't be read, so the head pr_gate.py "
-                f"judged can't be pinned (spec 055); pass the fields with -f, or run `{cli_command()} gh pr merge <n>`"
-            )
-    return _pins(args)[1]
-
-
-def pinned(args: Sequence[str], head: str) -> list[str]:
-    """S-055-2: a merge's args pinned to head: `--match-head-commit <head>` for `gh pr merge`,
-    `-f sha=<head>` for the merge API's PUT, added before any `--`. `shipmill gh` refuses that
-    PUT as the App before the gate (S-119-9, S-049-10), so only `gh pr merge` reaches here from it"""
-    pr = args[0] == "pr"
-    longs, shorts = (_PR_MERGE_LONG, _PR_MERGE_SHORT) if pr else (_API_LONG, _API_SHORT)
-    end = _flags_end(args, longs, shorts)
-    added = ["--match-head-commit", head] if pr else ["-f", f"sha={head}"]
-    return [*args[:end], *added, *args[end:]]
-
-
-def _flags_end(args: Sequence[str], long_values: frozenset[str], short_values: frozenset[str]) -> int:
-    """The index of the `--` after which gh reads no flag, as `_scan` reads args (a flag's value
-    is never it); len(args) when there is none"""
-    index = 1
-    while index < len(args):
-        arg = args[index]
-        index += 1
-        if arg == "--":
-            return index - 1
-        if arg.startswith("--"):
-            name, equals, _ = arg.partition("=")
-            index += 1 if name in long_values and not equals else 0
-        elif arg.startswith("-") and len(arg) > 1:
-            letter = next((at for at, c in enumerate(arg[1:], start=2) if c in short_values), None)
-            index += 1 if letter is not None and not arg[letter:] else 0
-    return len(args)
-
-
-# -- S-049-8: the flags of `gh pr merge` the credit reads and rewrites ---------------------------
-
-_BODY_LONG = frozenset({"--body", "--body-file"})
-_BODY_SHORT = frozenset("bF")
-_METHODS = {
-    "-s": "squash",
-    "--squash": "squash",
-    "-m": "merge",
-    "--merge": "merge",
-    "-r": "rebase",
-    "--rebase": "rebase",
-}
-
-
-@dataclass(frozen=True, slots=True)
-class MergeFlags:
-    """What the credit reads of `gh pr merge`'s flags: the method, the body given by --body or
-    by --body-file (its path, `-` for stdin), and whether it only turns auto-merge off"""
-
-    method: str | None  # squash, merge, or rebase; None when no flag names one
-    body: str | None
-    body_file: str | None
-    disable_auto: bool
-
-
-def merge_flags(args: Sequence[str]) -> MergeFlags:
-    """The flags of `gh pr merge` in args, read as `merge_of` reads them; the last of a flag
-    given twice counts, as gh takes it. Two methods, or --body with --body-file, exit 2, as
-    gh refuses them too"""
-    _, flags = _scan(args[1:], _PR_MERGE_LONG, _PR_MERGE_SHORT)
-    switched = [(name, value) for name, value in flags if value.lower() != "false"]  # --squash=false is off
-    methods = {_METHODS[name] for name, _ in switched if name in _METHODS}
-    if len(methods) > 1:
-        raise ReleaseError(f"gh pr merge takes one of --merge, --rebase, or --squash; got {sorted(methods)}")
-    bodies = [value for name, value in flags if name in ("--body", "-b")]
-    files = [value for name, value in flags if name in ("--body-file", "-F")]
-    if bodies and files:
-        raise ReleaseError("gh pr merge takes --body or --body-file, not both")
-    return MergeFlags(
-        next(iter(methods), None),
-        bodies[-1] if bodies else None,
-        files[-1] if files else None,
-        any(name == "--disable-auto" for name, _ in switched),
-    )
-
-
-# -- S-072-6: a method the repo's settings don't allow -------------------------------------------
-
-_ALLOWS = {
-    MergeMethod.SQUASH: ("allow_squash_merge", "squash merges"),
-    MergeMethod.MERGE: ("allow_merge_commit", "merge commits"),
-}
-
-
-def named_method(args: Sequence[str]) -> MergeMethod | None:
-    """The method a merge's args name: `gh pr merge`'s --squash/-s or --merge/-m, read as
-    `merge_flags` reads them, or the merge API's merge_method field, the last given; None for a
-    rebase and when they name none"""
-    if args[0] == "pr":
-        method = merge_flags(args).method
-    else:
-        _, flags = _scan(args[1:], _API_LONG, _API_SHORT)
-        fields = [value.partition("=") for name, value in flags if name in _FIELD_FLAGS]
-        given = [value for key, equals, value in fields if key == "merge_method" and equals]
-        method = given[-1] if given else None
-    return MergeMethod(method) if method in {m.value for m in MergeMethod} else None
-
-
-def method_flag(args: Sequence[str], method: MergeMethod) -> str:
-    """How a merge of args names method: `--squash` for `gh pr merge`, `merge_method=squash`
-    for the merge API"""
-    return f"--{method}" if args[0] == "pr" else f"merge_method={method}"
-
-
-def hold_method(merge: Merge, args: Sequence[str], allowed: MergeMethods, setting: MergeMethod | None) -> None:
-    """S-072-6: a merge naming a method the repo's settings don't allow exits 2 before gh runs,
-    naming the repo setting, and [agents] merge when that names the method; never retried with
-    the other method (D-96). setting is the key's value, None without it. A merge naming no
-    method, or a rebase, passes"""
-    method = named_method(args)
-    if method is None or (allowed.squash if method is MergeMethod.SQUASH else allowed.merge):
-        return
-    key, what = _ALLOWS[method]
-    where = f"{key}, Settings > General > Pull Requests"
-    other = MergeMethod.MERGE if method is MergeMethod.SQUASH else MergeMethod.SQUASH
-    if setting is method:  # S-154-2: only a setting clears it (D-96)
-        raise refuse(
-            Code.METHOD_NOT_ALLOWED,
-            f'{merge.command} is refused: [agents] merge = "{method}" in {CONFIG_PATH}, but the repo doesn\'t allow '
-            f'{what} ({where}); allow them, or set [agents] merge = "{other}" (D-96)',
-            None,
-            Next.MAINTAINER,
-        )
-    landed: str | None = None  # the other method's merge, when one lands it
-    step = Next.YOU  # the other method lands it
-    if (setting or MergeMethod.SQUASH) is method:  # no key: the default, squash
-        fix = f'allow them, or set [agents] merge = "{other}" in {CONFIG_PATH}'
-        step = Next.MAINTAINER
-    elif method is MergeMethod.MERGE:  # a stack's base under "squash"
-        fix = f"allow them, or land the stack's base with {method_flag(args, other)} and rebase its child"
-        landed = _other_merge(merge, other)
-    else:
-        fix = f'allow them, or land with {method_flag(args, other)}, which [agents] merge = "{other}" names'
-        landed = _other_merge(merge, other)
-    raise refuse(
-        Code.METHOD_NOT_ALLOWED,
-        f"{merge.command} is refused: {method_flag(args, method)} needs {what}, which the repo doesn't allow "
-        f"({where}); {fix} (D-96)",
-        landed,
-        step,
-    )
-
-
-def _other_merge(merge: Merge, other: MergeMethod) -> str | None:
-    """S-154-2: the pinned `shipmill gh pr merge <n> --<other>` that lands a merge refused for its
-    method; None when the merge names no pull request by number"""
-    if merge.number is None:
-        return None
-    return f"{UVX} gh pr merge {merge.number} --{other}"
-
-
-def with_body(args: Sequence[str], body: str) -> list[str]:
-    """`gh pr merge`'s args with every --body/-b and --body-file/-F and its value dropped, as
-    `_scan` reads them, and one `--body <body>` in their place, before any `--`; every other
-    argument is kept as written, a short flag bundled with a dropped one too (`-sb x` keeps `-s`)"""
-    return _merge_replaced(args, _BODY_LONG, _BODY_SHORT, ("--body", body))
-
-
-def without_author_email(args: Sequence[str]) -> list[str]:
-    """S-051-11: `gh pr merge`'s args with every --author-email/-A and its value dropped, as
-    `with_body` drops a body: GitHub refuses it with a user access token and keeps the pull
-    request's opener as the merge's author (D-133)"""
-    return _merge_replaced(args, frozenset({"--author-email"}), frozenset("A"), ())
-
-
-def _merge_replaced(
-    args: Sequence[str], longs: frozenset[str], shorts: frozenset[str], added: Sequence[str]
-) -> list[str]:
-    """`gh pr merge`'s args with each of the flags longs and shorts name dropped with its
-    value, and added before any `--`"""
-    kept: list[str] = []
-    index = 0
-    while index < len(args):
-        arg = args[index]
-        index += 1
-        if arg == "--":
-            index -= 1
-            break
-        if arg.startswith("--"):
-            name, equals, _ = arg.partition("=")
-            takes = name in _PR_MERGE_LONG and not equals and index < len(args)
-            if name not in longs:
-                kept.append(arg)
-                kept.extend(args[index : index + 1] if takes else [])
-            index += 1 if takes else 0
-        elif arg.startswith("-") and len(arg) > 1:
-            for at, letter in enumerate(arg[1:], start=2):
-                if letter not in _PR_MERGE_SHORT:
-                    continue
-                takes = not arg[at:] and index < len(args)
-                if letter in shorts:
-                    kept.extend([arg[: at - 1]] if at > 2 else [])
-                else:
-                    kept.append(arg)
-                    kept.extend(args[index : index + 1] if takes else [])
-                index += 1 if takes else 0
-                break
-            else:
-                kept.append(arg)
-        else:
-            kept.append(arg)
-    return [*kept, *added, *args[index:]]
-
-
-def pull_url(url: str) -> tuple[str, int]:
-    """owner/name and the number of a pull request's URL on github.com"""
-    found = _PULL_URL.fullmatch(url.strip())
-    if found is None:
-        raise ReleaseError(f"gh pr view named the pull request {url.strip()!r}, not a github.com pull request URL")
-    return found.group(1), int(found.group(2))
 
 
 # -- S-037-4, S-037-5: the reads `shipmill gh` runs as the host without an App --------------------

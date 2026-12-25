@@ -478,7 +478,9 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
             "shipmill.ops.project_check",
             "shipmill.ops.pool_record",
             "shipmill.ops.pool_take",
+            "shipmill.ops.merge",
             "shipmill.forge.writer",
+            "shipmill.forge.gh_merge",
         )
     ),
     *(

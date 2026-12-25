@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from shipmill.errors import ReleaseError
-from shipmill.merge_gate import unlabel_args
+from shipmill.forge.gh_merge import unlabel_args
 from shipmill.operations import Refused
 
 from .conftest import POLICY, Repo

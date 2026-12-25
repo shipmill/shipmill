@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from shipmill import UVX, merge_gate, verdict_row
+from shipmill import UVX, script_commands, verdict_row
 from shipmill.gate import pr_gate_verdicts
 from shipmill.model import VerdictKey
 
@@ -111,9 +111,9 @@ def judged(verdict: str) -> str:
 
 
 def test_s171_20_the_merge_reads_the_verdict_from_the_json_not_the_lines() -> None:
-    assert merge_gate.verdicts(judged("READY"), [7]) == {7: ("READY", pg.HEAD_SHA, [MISLEADING])}
+    assert script_commands.verdicts(judged("READY"), [7]) == {7: ("READY", pg.HEAD_SHA, [MISLEADING])}
     lines_alone = MISLEADING.replace("REFUSED", "READY")
-    assert merge_gate.verdicts(lines_alone, [7]) == {}
+    assert script_commands.verdicts(lines_alone, [7]) == {}
 
 
 def test_s171_20_the_ticks_listing_says_why_the_gate_judged_nothing(tmp_path: Path) -> None:

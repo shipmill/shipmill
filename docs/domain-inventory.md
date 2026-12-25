@@ -148,10 +148,11 @@ Writes to an item:
 | `domain.items.area_history.PullText` | `number`, `title`, `body`, `merged`, `author`, `comments` | `forge.area_reads` | `domain.items.area_history` |
 | `domain.items.area_history.OpenPull` | `number`, `title`, `head`, `created`, `author`, `files` | `forge.area_reads` | `domain.items.area_history` |
 | `ops.review_record.Review` | the pull request `number`, `head`, `verdict`, `writer`, `report`, `findings` | `commands.review_record` | `ops.review_record` |
-| `app_gh.Merge` | `number` or `selector`, `repo` a merge names | `app_gh` | `cli`, `merge_gate` |
-| `cli._Held` | `repo`, `number`, the `[land.window]` queued label | `cli` | `cli` |
-| `cli._MergeRecord`, `cli._MergeCredit` | `number`, the `domain.items.credit.Pull` record, its deciders | `cli` | `cli` |
-| `classify.Pulls` | Protocol: what classify reads of a pull request | none | `app_gh`, `cli` |
+| `domain.items.merge.Merge`, `domain.items.merge.MergeFlags` | `number` or `selector`, `repo` a merge names; its method, body and body file | `forge.gh_merge` | `ops.merge`, `cli` |
+| `ops.merge.Ask` | the merge, its flags, the method and heads its args name, `[agents] merge`, the credit's key, the origin | `cli` | `ops.merge` |
+| `ops.merge.Held` | `repo`, `number`, the `[land.window]` queued label | `ops.merge` | `ops.merge` |
+| `ops.merge._Record` | `number`, the `domain.items.credit.Pull` record, its reads | `ops.merge` | `ops.merge` |
+| `classify.Pulls` | Protocol: what classify reads of a pull request | none | `ops.merge`, `cli` |
 | `domain/gate/gate_records.Flight` | the open pull requests in flight by number: `ci`, `landing`, `failing`, `with_person`, `drafts`, `decision`, `conflicting`, and `landed` (spec 048) | `walk` | `gate` |
 | `domain/gate/gate_records.InFlight` | the same fields as `tick.json` keeps them, plus `result` and `handed` | `gate` | `gate` |
 | `status.Parked` | the parked pull requests, the people each waits on, and the merges | `status` | `status` |
@@ -878,7 +879,8 @@ the issue that splits it.
 | `commands/marker_render` | Operations | `shipmill marker render <kind> key=value...` (spec 160): the pair a session puts in a text it posts, refusing what the registry refuses |
 | `marker_text` | Adapter | the marker codec (spec 160): `parse` and `render` between a `model.Marker` and its marker line under its visible line; no rule, every kind, key and template from `model.MARKS` |
 | `merge_checks` | Model | what the checks gating a merge prove (spec 080) |
-| `merge_gate` | Guardrails | runs `pr_gate.py` inside `shipmill gh pr merge` and merges only the head it read READY (spec 055) |
+| `ops.merge` | Guardrails | `shipmill gh pr merge` as the App: the holds of spec 030 and S-072-6, `script pr-gate`'s verdict read in this process, the head it judged READY alone merged (spec 055, S-171-40), the queued label (spec 056), and the body's credit and origin (specs 049, 051, 119) |
+| `forge.gh_merge` | Adapter | gh's words for a merge, read once into `domain.items.merge` and said again with the head, the body and the author the operation chose |
 | `milestones` | Model | whether a milestone's goal is done (spec 022) |
 | `model` | Model | the one `Holder`, the open item record, and the rules that fill its holder and chain (spec 146) |
 | `operate` | Reconciler | environments: promotes, records health, rolls back |
@@ -965,9 +967,9 @@ from the package; #2645 moves the state scripts' logic into the package:
   `shipmill gh` refuses each by hand; only `ops.label_move.held` still reads the thread
 - **A session's progress and a pull request's wait are comments.** The status comment (spec
   090) and a pull request's wait (spec 137) have no operation: #2730
-- **The holds that read no body answer in prose.** `hold_short_head`, `hold_method`,
-  `cli._hold_never` (a `never` zone, a `needs-decision` label, or a merge method the repo
-  doesn't allow, on `gh pr merge`), the merge gate (`merge_gate`), `ops.text_write`
+- **The holds that read no body answer in prose.** The merge's holds (a short head, a `never`
+  zone, a `needs-decision` label, or a merge method the repo doesn't allow, on `gh pr merge`)
+  and its gate, `ops.merge` since spec 171, `ops.text_write`
   and `pr_gate.py`'s refusals sit in the write
   path of a `gh` command `shipmill gh` passes through, and refuse with text a session reads:
   #2732 gives them spec 143's coded shape, and #2727 makes each write an operation

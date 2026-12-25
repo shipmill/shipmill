@@ -8,6 +8,7 @@ file. The CLI hands a command here before argparse reads a word of it."""
 
 import importlib
 import json
+import re
 import subprocess
 import sys
 from collections.abc import Callable, Mapping, Sequence
@@ -199,3 +200,77 @@ def exit_code(code: object) -> int:
         return code
     print(code, file=sys.stderr)
     return 1
+
+
+# -- S-141-5: the gate's tick runs `script pr-gate` in a child, its JSON read back ----------------
+# (the merge asks it in its own process since spec 171's slice 24; the tick's run moves with 4.3)
+
+_HEAD = re.compile(r"[0-9a-fA-F]{40}")
+
+# the command and gh's env in, its exit code, stdout, and stderr out; OSError when it can't start
+GateRun = Callable[[Sequence[str], Mapping[str, str]], subprocess.CompletedProcess[str]]
+
+
+def run_gate(cmd: Sequence[str], env: Mapping[str, str]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(list(cmd), capture_output=True, text=True, env=dict(env), check=False)
+
+
+def gates_command(numbers: Sequence[int], repo: str, top: Path, bot: str | None, *, cache: bool = True) -> list[str]:
+    """`script pr-gate` on every pull request of numbers in one process (S-141-5), reading the checkout top's
+    default branch, as JSON, with no --bot-login when the tick passes none, in a child of its own (`child`);
+    never --park or --wait, so it writes nothing to GitHub; without cache, --no-cache: the tick writes no item
+    cache row (S-158-8)"""
+    if not numbers:
+        raise ValueError("pr_gate.py reads at least one pull request")
+    login = [] if bot is None else ["--bot-login", bot]
+    rows = [] if cache else ["--no-cache"]
+    where = ["-R", repo, "--checkout", str(top)]
+    return [*child(SCRIPT, "pr-gate"), *map(str, numbers), *where, *rows, *login, "--json"]
+
+
+def _entries(stdout: str) -> tuple[list[dict[str, object]], list[str]]:
+    """The entries of `script pr-gate`'s JSON that hold a number, a verdict and its lines, and the messages
+    of its refusals (a state it can't judge, a gh failure); neither when it printed no object"""
+    try:
+        found = json.loads(stdout)
+    except ValueError:
+        return [], []
+    if not isinstance(found, dict):
+        return [], []
+    said = [str(r["message"]) for r in found.get("refusals") or [] if isinstance(r, dict) and "message" in r]
+    prs = found.get("prs")
+    read = [
+        entry
+        for entry in (prs if isinstance(prs, list) else [])
+        if isinstance(entry, dict)
+        and isinstance(entry.get("number"), int)
+        and isinstance(entry.get("verdict"), str)
+        and isinstance(entry.get("lines"), list)
+        and entry["lines"]
+        and all(isinstance(line, str) for line in entry["lines"])
+    ]
+    return read, said
+
+
+def verdicts(stdout: str, numbers: Sequence[int]) -> dict[int, tuple[str, str | None, list[str]]]:
+    """S-141-5, S-171-20: the verdict of each pull request of numbers in `script pr-gate`'s JSON: its word,
+    its full head (None for any other) and its lines; one with no entry is left out"""
+    entries, _ = _entries(stdout)
+    found: dict[int, tuple[str, str | None, list[str]]] = {}
+    for entry in reversed(entries):
+        number, word, lines = entry["number"], entry["verdict"], entry["lines"]
+        if isinstance(number, int) and number in numbers and isinstance(word, str) and isinstance(lines, list):
+            found[number] = (word, _head(entry), [str(line) for line in lines])
+    return found
+
+
+def refusal(stdout: str) -> str:
+    """What `script pr-gate` refused with when it judged nothing, from its JSON; empty without one"""
+    _, said = _entries(stdout)
+    return said[0] if said else ""
+
+
+def _head(entry: Mapping[str, object]) -> str | None:
+    """The full head SHA the entry was judged at; None for anything else"""
+    head = entry.get("head")
+    return head.lower() if isinstance(head, str) and _HEAD.fullmatch(head) else None
