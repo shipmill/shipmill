@@ -5,6 +5,7 @@ import json
 import re
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -12,6 +13,7 @@ from shipmill.agent_marker import PAIR
 from shipmill.commands import decide_classify
 from shipmill.commands.decide_classify import Reads
 from shipmill.domain.gate.pull_change import PullChange
+from shipmill.domain.marks import review_marks
 from shipmill.errors import ReleaseError
 from shipmill.gitrepo import Git
 from shipmill.ops.change_zones import Pulls
@@ -29,6 +31,8 @@ from .write_world import BOT, REPO, Answered, World, app_env, landed
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
+RECORDS = json.loads((ROOT / "tests" / "fixtures" / "review_records.json").read_text(encoding="utf-8"))
+COUNTED = ("confirmed", "rejected", "minor")
 HEAD = "abcdef0123456789abcdef0123456789abcdef01"
 OTHER = "0123456789abcdef0123456789abcdef01234567"
 PULL = 7
@@ -200,6 +204,19 @@ def test_s118_6_a_session_id_of_64_characters_in_any_case_is_kept_in_lowercase(t
     world, writer = reviewing(tmp_path), "AB-" + "c" * 61
     assert record(world, writer=writer).code == 0
     assert posted(world) == [body("merge", writer=writer.lower())]
+
+
+# proves: S-171-31
+@pytest.mark.parametrize("kept", RECORDS, ids=lambda kept: kept["url"].rpartition("-")[2])
+def test_s171_31_a_stored_record_reads_as_the_release_read_it(kept: dict[str, Any]) -> None:
+    """Reviews on GitHub, `read` what 0.409.0's `review_marks` made of each: two posted since that
+    release, a merge with no findings, a refusal, and one written before spec 160, which is no record"""
+    found = review_marks.read(kept["body"])
+    counts = None if found is None or found.findings is None else [getattr(found.findings, k) for k in COUNTED]
+    assert (None if found is None else [found.verdict, counts, found.writer]) == kept["read"]
+    assert gate.record_of({"state": "COMMENTED", "body": kept["body"], "user": {"login": BOT}}, BOT, gate) == (
+        None if found is None else found.verdict
+    )
 
 
 # --- a rerun ----------------------------------------------------------------------------------------
