@@ -18,21 +18,23 @@ though the release side works without the agents (Q-6).
 
 ## Behaviour
 
-Adds: `[bot] app_id`, `land_app_id`, `shipmill-release`
+Adds: `[release] app_id`, `land_app_id`, `shipmill-release`
 
 ### The setting
 
-`[bot]` in `.github/shipmill.toml` holds the release's git author, `name` and `email`. It gains
-one optional key, `app_id`: the id of the GitHub App the release pushes protected branches as.
+`.github/shipmill.toml` gains an optional top-level section, `[release]`, with one key, `app_id`:
+the id of the GitHub App the release pushes protected branches as. The release commit's git
+author stays in `[bot]` (`name`, `email`), which works as today.
 
 ```toml
-[bot]
+[release]
 app_id = 234567   # releases land as this App; unset: the App in [agents] app_id
 ```
 
-- An integer of 1 or more; any other value exits 2 naming `[bot]` and the key, as
-  `[agents] app_id` does. A wrong value never reads as unset
-- The landing App is `[bot] app_id` when set, else `[agents] app_id`.
+- An integer of 1 or more; any other value exits 2 naming `[release]` and the key, as
+  `[agents] app_id` does. A wrong value never reads as unset, and any other key in `[release]`
+  exits 2 as an unknown key
+- The landing App is `[release] app_id` when set, else `[agents] app_id`.
   `src/shipmill/policy/settings.py` answers it in one place, `land_app_id`, for every reader in
   the package. `move-major-tag.yml` reads the config before it has a shipmill to ask, so its key
   step applies the same rule itself
@@ -44,16 +46,16 @@ app_id = 234567   # releases land as this App; unset: the App in [agents] app_id
 
 ### Who takes the App from it
 
-| Reader | Today | With `[bot] app_id` |
+| Reader | Today | With `[release] app_id` |
 |---|---|---|
-| `shipmill land --app-key` (`src/shipmill/cli.py`) | mints as `[agents] app_id` | mints as `[bot] app_id`, with the same two permissions, and never falls back to another App or to the workflow token |
-| `.github/workflows/move-major-tag.yml` | reads `[agents] app_id` from the config | reads `[bot] app_id`, else `[agents] app_id`; a `[bot] app_id` that is no positive integer fails the step with nothing pushed |
-| `shipmill ruleset` (`src/shipmill/ruleset.py`) | its one bypass actor is `[agents] app_id` | its one bypass actor is `[bot] app_id` |
+| `shipmill land --app-key` (`src/shipmill/cli.py`) | mints as `[agents] app_id` | mints as `[release] app_id`, with the same two permissions, and never falls back to another App or to the workflow token |
+| `.github/workflows/move-major-tag.yml` | reads `[agents] app_id` from the config | reads `[release] app_id`, else `[agents] app_id`; a `[release] app_id` that is no positive integer fails the step with nothing pushed |
+| `shipmill ruleset` (`src/shipmill/ruleset.py`) | its one bypass actor is `[agents] app_id` | its one bypass actor is `[release] app_id` |
 | `shipmill init --caller --land-as-app` (`src/shipmill/init.py`) | needs `[agents] app_id` | needs either |
-| `shipmill doctor`'s `landing` row (`src/shipmill/doctor.py`, `src/shipmill/landing.py`) | judges the rules for `[agents] app_id` | judges them for `[bot] app_id` |
+| `shipmill doctor`'s `landing` row (`src/shipmill/doctor.py`, `src/shipmill/landing.py`) | judges the rules for `[agents] app_id` | judges them for `[release] app_id` |
 
 Where neither is set, each still exits 2 or fails as today; its message names both keys,
-`[bot] app_id` and `[agents] app_id`.
+`[release] app_id` and `[agents] app_id`.
 
 `.github/workflows/land.yml` doesn't change: it hands `shipmill land` the key's path and names
 no App, and `shipmill land` reads the config. Its text stays byte for byte, comments included,
@@ -81,7 +83,7 @@ that name, and the next step `init` prints names it. Otherwise it writes `shipmi
 
 ### `doctor` says when the agents' App still has the bypass
 
-When `[bot] app_id` is set and differs from `[agents] app_id`, the `landing` row adds a WARN for
+When `[release] app_id` is set and differs from `[agents] app_id`, the `landing` row adds a WARN for
 each ruleset it reads whose bypass list names the agents' App, in any `bypass_mode`, and for a
 classic protection whose bypass allowances or push restrictions name it. The WARN names the
 branch, the ruleset, the agents' App and the fix: take it off the list once a release has landed
@@ -103,7 +105,7 @@ one revert switches them back:
    default branch, with the release App's private key as its `SHIPMILL_LAND_KEY`
 4. Add the release App to the ruleset's bypass list with `bypass_mode` `always`, beside the
    agents' App
-5. While no Release run is in progress, merge one pull request that sets `[bot] app_id` and
+5. While no Release run is in progress, merge one pull request that sets `[release] app_id` and
    changes `land-environment` to `shipmill-release` in `.github/workflows/release.yml`, and in
    any other workflow that names it. A run started before the merge reads the old key and the
    new id: it stops before its first push, and the next run plans the release again
@@ -115,30 +117,31 @@ The way back: before step 7, revert the pull request of step 5. After it, first 
 App back on the bypass list, and its key back in the old environment if step 8 deleted it.
 
 `docs/install.md`'s prerequisites row and `skills/shipmill-setup/SKILL.md`'s Branch protection
-row name the setting.
+row name the setting. `docs/release-lanes.md`'s config reference describes `[release]` and
+`[bot]`, which has no description today.
 
 ## Acceptance criteria
 
-- S-172-1: A config with `[bot] app_id` loads with and without an `[agents]` section, and `land_app_id` is `[bot] app_id` when set, `[agents] app_id` when only that is set, and none when neither is
-- S-172-2: A `[bot] app_id` that is 0, negative, a string, a boolean or a float exits 2 naming `[bot]` and `app_id`, though `[agents] app_id` is set
-- S-172-3: `shipmill land --app-key <path>` with `[bot] app_id` set mints its token as that App, with `contents: write` and `workflows: write` only, whether or not `[agents] app_id` is set, and when GitHub refuses the key for that App it exits 2 saying `land can't push as the App <id>, so it pushed nothing` and naming App <id>'s own private key as the fix, with no other App tried
+- S-172-1: A config with `[release] app_id` loads with and without an `[agents]` section, and `land_app_id` is `[release] app_id` when set, `[agents] app_id` when only that is set, and none when neither is
+- S-172-2: A `[release] app_id` that is 0, negative, a string, a boolean or a float, and any other key in `[release]`, exits 2 naming `[release]` and the key, though `[agents] app_id` is set
+- S-172-3: `shipmill land --app-key <path>` with `[release] app_id` set mints its token as that App, with `contents: write` and `workflows: write` only, whether or not `[agents] app_id` is set, and when GitHub refuses the key for that App it exits 2 saying `land can't push as the App <id>, so it pushed nothing` and naming App <id>'s own private key as the fix, with no other App tried
 - S-172-4: `shipmill land --app-key <path>` with only `[agents] app_id` set mints as that App, and with neither set exits 2 naming both keys and pushes nothing
-- S-172-5: `.github/workflows/move-major-tag.yml`'s key step outputs `[bot] app_id` when set, else `[agents] app_id`, and fails naming the key, writing no key file, when `[bot] app_id` is no positive integer or neither is set
-- S-172-6: `shipmill ruleset` prints `[bot] app_id` as its one bypass actor when set, `[agents] app_id` when only that is set, and exits 2 naming both keys when neither is
-- S-172-7: `shipmill init --caller --land-as-app` writes the release workflow with only `[bot] app_id` set, and exits 2 naming both keys, writing nothing, when neither is set
+- S-172-5: `.github/workflows/move-major-tag.yml`'s key step outputs `[release] app_id` when set, else `[agents] app_id`, and fails naming the key, writing no key file, when `[release] app_id` is no positive integer or neither is set
+- S-172-6: `shipmill ruleset` prints `[release] app_id` as its one bypass actor when set, `[agents] app_id` when only that is set, and exits 2 naming both keys when neither is
+- S-172-7: `shipmill init --caller --land-as-app` writes the release workflow with only `[release] app_id` set, and exits 2 naming both keys, writing nothing, when neither is set
 - S-172-8: `shipmill init --caller --land-as-app --force` keeps the `land-environment` that `.github/workflows/release.yml` names and prints it in the next step, and writes `shipmill-land` when the file is missing or names none
-- S-172-9: Under the opt-in, `shipmill doctor`'s `landing` row passes when every refusing ruleset lists `[bot] app_id` with `bypass_mode` `always`, fails naming `[bot] app_id`'s App when one lists only the agents' App, and fails naming both keys when neither is set
-- S-172-10: With `[bot] app_id` set and different from `[agents] app_id`, the `landing` row adds a WARN naming the ruleset and the agents' App for each ruleset it reads that lists that App in any `bypass_mode`, and for a classic protection that names it; `doctor` still exits 0 when nothing else fails
-- S-172-11: With `[bot] app_id` unset, or equal to `[agents] app_id`, the `landing` row prints no such WARN
+- S-172-9: Under the opt-in, `shipmill doctor`'s `landing` row passes when every refusing ruleset lists `[release] app_id` with `bypass_mode` `always`, fails naming `[release] app_id`'s App when one lists only the agents' App, and fails naming both keys when neither is set
+- S-172-10: With `[release] app_id` set and different from `[agents] app_id`, the `landing` row adds a WARN naming the ruleset and the agents' App for each ruleset it reads that lists that App in any `bypass_mode`, and for a classic protection that names it; `doctor` still exits 0 when nothing else fails
+- S-172-11: With `[release] app_id` unset, or equal to `[agents] app_id`, the `landing` row prints no such WARN
 - S-172-12: `.github/workflows/land.yml` is byte for byte what it was before this spec
-- S-172-13: `docs/release-lanes.md` gives the steps in the order above with the way back, and `docs/install.md`'s prerequisites row and `skills/shipmill-setup/SKILL.md`'s Branch protection row name `[bot] app_id`
+- S-172-13: `docs/release-lanes.md` gives the steps in the order above with the way back, and `docs/install.md`'s prerequisites row and `skills/shipmill-setup/SKILL.md`'s Branch protection row name `[release] app_id`; `docs/release-lanes.md`'s config reference describes `[release]` and `[bot]`
 
 ## Out of scope
 
 - Creating the App, storing its key and changing a ruleset: the maintainer's steps, with rights
   shipmill doesn't have. `shipmill app-create` keeps creating the agents' App
-- Setting `[bot] app_id` in this repository: it comes with those steps
-- Checking that the environment's key belongs to `[bot] app_id`: only the two jobs that
+- Setting `[release] app_id` in this repository: it comes with those steps
+- Checking that the environment's key belongs to `[release] app_id`: only the two jobs that
   push read the key, and each stops before its first push when it doesn't
 - Two keys in one environment, or a second secret name: a second environment does the same with
   no change to `land.yml`
