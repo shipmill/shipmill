@@ -116,11 +116,14 @@ such as the reader of a gate's job beside its record, is split between them.
 | What a checkout says at a ref: its settings, the merge base, a spec's or a release's tree, a branch's state, two heads compared | 13 modules of `store` that read git |
 | What a push would send, and the leak scan of it | `forge/push.py`, `forge/gitleaks.py` |
 | A session's process: its start, whether it lives, its stop | `gate.py`, and the `ps` read of `store/launches.py` |
-| Worktrees: listing, adding and removing them | `worktrees.py`, `gate.py` |
+| Worktrees: listing, adding and removing them, and what git says of one: its changes, the branches that hold its head | `worktrees.py`, `gate.py`, and `tree_kept` of `store/launches.py` |
 | launchd, the sandbox, the free disk, Claude's credential and login | `launchd.py`, `sandbox.py`, `host_pause.py`, `claude_token.py`, `claude_auth.py` |
 
 What those modules decide, such as whether a worktree has landed or a pause still holds, is a rule and
-goes to `domain`; the records they write go to `store`.
+goes to `domain`; the records they write go to `store`. So `tree_kept`, which says why a session's
+worktree stays, is split: its reads go to `host` and its rule to `domain`, and `store/launches.py`
+keeps the launch records alone. A type that names what git told, such as `gitrepo.py`'s `Tag`, which
+`ops/area_record.py` takes, goes to `domain` too (`domain/release/`), since `ops` can't import `host`.
 
 - **One adapter, not two.** A session started beside another needs a worktree and a process, and judging
   a worktree reads git and the live sessions. With two adapters each such step would be joined outside
@@ -468,7 +471,7 @@ two reads don't bear it out: their v2 code is as long as the old.
 
 | Risk | Containment |
 |---|---|
-| **The second-system effect**: v2 grows features and generality the old code never needed, and the move never ends | The scope is this page: no new feature, command, flag or config key lands in v2 during the move, only what the old command does, in the new shape. A wish found on the way becomes an issue for after 4.6. One phase's spec at a time, merged before its build. The generic interfaces listed here (`Result`, `Kept`, `ItemSource`, `Hub`) are the only ones; another needs its own decision |
+| **The second-system effect**: v2 grows features and generality the old code never needed, and the move never ends | The scope is this page: no new feature, command, flag or config key lands in v2 during the move, only what the old command does, in the new shape. A wish found on the way becomes an issue for after 4.6. One phase's spec at a time, merged before its build. The generic interfaces listed here (`Result`, `Kept`, `ItemSource`, `Hub`) and D-237's four protocols of `host` are the only ones; another needs its own decision |
 | **Lost hard-won fixes**: the old code's shape records incidents (D-35, D-56, the postmortem's actions, the fix commits behind many tests), and a fresh rewrite forgets them | Four nets. Every decision is classified in the appendix, and a kept rule names the v2 place that enforces it in its phase's spec. Every old test's cases are extracted into a case list before the move, v2's tests are written fresh from it, and a struck case is named with its reason. The move pull request lists the `fix:` and `Fixes #N` commits that touched the old command's modules (`git log` over them) and says, per fix, where v2 holds it. Every action of `docs/postmortems/` is checked the same way in the phase that touches its area |
 | **Two trees at once**: a fix must go into old and new | A command lives in exactly one tree; its old code goes in the pull request that moves it. A shared concept lives in v2 from 4.0, imported by old code, so it is fixed once |
 | **shipmill can't release itself** (its own release runs `main`'s checkout) | Release workflow commands move last (4.4), one per pull request, each followed by a dev-lane release; revert on red before anything else lands |
