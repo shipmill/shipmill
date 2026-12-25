@@ -10,8 +10,11 @@ import datetime as dt
 from collections.abc import Mapping
 from typing import Any
 
-from shipmill import pool
+import pytest
+
+from shipmill import item_marks, pool
 from shipmill.agent_marker import marked
+from shipmill.model import ItemRef
 from shipmill.operations import Refused
 from tests.test_pool import NOW, RECORD, REPO, Forge, Hub, codes, gnode, pnode, reader, settings
 
@@ -118,6 +121,44 @@ def test_s165_9_one_an_open_pull_request_closes_is_not_held_and_its_take_refuses
         assert codes(exc) == ["PROPOSAL_STALE"] and hub.writes == []
     else:
         raise AssertionError("an issue an open pull request closes was closed as not planned")
+    result = review(forge, hub)
+    assert result["held"] == [] and stale_ids(result) == []
+
+
+def on_100(keys: Mapping[str, str], author: Mapping[str, str], association: str) -> dict[str, Any]:
+    """An open pull request whose body opens with an `item` pair of keys, signed, by author"""
+    body = marked(f"{item_marks.pair(REPO, **{k: ItemRef.parse(v, home=REPO) for k, v in keys.items()})}\nThe work.")
+    return pnode(7, body) | {"author": dict(author), "authorAssociation": association}
+
+
+@pytest.mark.parametrize(
+    ("keys", "author", "association", "is_held"),
+    [
+        ({"part_of": "#100"}, APP, "NONE", False),
+        ({"part_of": "#100"}, PERSON, "OWNER", True),  # D-62: a pair a person pasted is prose
+        ({"part_of": "#101"}, APP, "NONE", True),  # another issue's
+        ({"spec_for": "#100"}, APP, "NONE", False),
+        ({"spec_for": "#100"}, PERSON, "OWNER", False),
+        ({"spec_for": "#100"}, {"login": "someone", "__typename": "User"}, "NONE", True),  # #2478
+        ({"spec_for": "#101"}, APP, "NONE", True),
+    ],
+)
+def test_s165_9_one_an_open_pull_request_builds_part_of_or_specifies_is_not_held_and_its_take_refuses(
+    keys: dict[str, str], author: dict[str, str], association: str, is_held: bool
+) -> None:
+    """The triage read's own rules: covers_part reads it IN_PROGRESS, spec_prs BLOCKED on its spec"""
+    forge = HeldForge([found(100, 45)])
+    hub = Hub(forge)
+    pid = review(forge, hub)["proposals"][0]["id"]
+    forge.pulls[7] = on_100(keys, author, association)
+    forge.later(60)
+    hub.writes.clear()
+    if is_held:
+        assert [h["number"] for h in review(forge, hub)["held"]] == ["#100"]
+        return
+    with pytest.raises(Refused) as refused:
+        pool.take(dataclasses.replace(held_settings(), now=forge.clock), reader(forge), hub, pid, False)
+    assert codes(refused.value) == ["PROPOSAL_STALE"] and hub.writes == []
     result = review(forge, hub)
     assert result["held"] == [] and stale_ids(result) == []
 

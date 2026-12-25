@@ -24,7 +24,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, Protocol
 
-from shipmill import agent_marker, cli_command, item_list, item_rules, link, model, pool_marks, verdicts
+from shipmill import agent_marker, cli_command, item_list, item_marks, item_rules, link, model, pool_marks, verdicts
 from shipmill.app_gh import ADVISORY
 from shipmill.asking import decided_body
 from shipmill.autonomy import HOLD_LABEL, Autonomy, AutonomyPolicy, Hold, Stage, StageKind
@@ -164,7 +164,8 @@ ISSUE_FIELDS = (
     f" comments(last: {COMMENTS}) {{ {triage.WINDOW_INFO} nodes {{ {triage.COMMENT} }} }}"
 )
 PULL_FIELDS = (
-    f"number title body createdAt updatedAt headRefOid labels(first: {LABELS}) {{ nodes {{ name }} }}"
+    f"number title body createdAt updatedAt headRefOid {AUTHOR} authorAssociation"
+    f" labels(first: {LABELS}) {{ nodes {{ name }} }}"
     f" closingIssuesReferences(first: {CLOSERS}) {{ nodes {{ number repository {{ nameWithOwner }} }} }}"
 )
 FULL = (
@@ -220,7 +221,8 @@ class Item:
     comments: tuple[Said, ...] = ()
     head: str | None = None  # a pull request's headRefOid
     closes: tuple[ItemRef, ...] = ()  # the issues a pull request closes
-    author: str = "ghost"  # an issue's body's author, a Bot's with [bot] (spec 165: who filed it)
+    author: str = "ghost"  # the body's author, a Bot's with [bot] (spec 165: who filed an issue)
+    association: str = "NONE"  # a pull request's author's (D-16: whose spec holds an issue)
 
     def node(self) -> dict[str, Any]:
         """The item as triage_state.py reads one from GraphQL, its body's author unread"""
@@ -291,7 +293,13 @@ def item_of(node: object, repo: str, kind: ItemKind) -> Item:
         if not isinstance(head, str):
             raise refused("a pull request needs its headRefOid", node)
         closes = tuple(_ref(n) for n in _nodes(node, "closingIssuesReferences"))
-        return Item(*common, head=head, closes=closes)
+        return Item(
+            *common,
+            head=head,
+            closes=closes,
+            author=author(node.get("author")),
+            association=str(node.get("authorAssociation") or "NONE"),
+        )
     parent = node.get("parent")
     blockers = tuple(_ref(n) for n in _nodes(node, "blockedBy") if isinstance(n, dict) and n.get("state") == "OPEN")
     said = []
@@ -1399,6 +1407,25 @@ def _facts(item: Item, read: Mapping[str, Any], bot: str) -> model.ItemFacts:
     )
 
 
+def pulled(pool: Pool, bot: str) -> set[ItemRef]:
+    """The home's issues an open pull request of it is on, as the triage read reads one off an
+    issue's timeline (S-165-3 keeps such an issue's state): it closes the issue, builds part of it
+    (covers_part), or is its spec by an author D-16 trusts (item_rules.spec_prs)"""
+    found: set[ItemRef] = set()
+    for pull in pool.pulls():
+        found.update(pull.closes)
+        if pull.ref.repo != pool.home:
+            continue
+        node = {**pull.node(), "author": {"login": pull.author}, "authorAssociation": pull.association}
+        part = item_marks.part_of(pull.body)
+        if part is not None and item_rules.covers_part(node, part, bot):
+            found.add(ref_of(pool.home, part))
+        spec = item_rules.spec_for(pull.body)
+        if spec is not None and item_rules.trusted(pull.author, pull.association, bot):
+            found.add(ref_of(spec[0] or pool.home, spec[1]))
+    return found
+
+
 def held(
     pool: Pool, settings: Settings, bot: str, graphql: GraphQL, only: Iterable[ItemRef] | None = None
 ) -> list[Held]:
@@ -1406,20 +1433,19 @@ def held(
     (item_rules.self_found): those the App filed on or after `[agents] self_found_held_since`,
     whose `+1` reactions and what they block are read in a query of their own, as the triage read
     reads them, and whose accepted work Settings.work reads; none without the key. With ``only``,
-    of those issues alone (a take's check). One an open pull request closes is no held one: the
-    triage read reads it as having its pull request, not held (S-165-3 keeps that state). The
-    least recently updated first"""
+    of those issues alone (a take's check). One an open pull request is on is no held one (pulled).
+    The least recently updated first"""
     since = settings.self_found_since
     if since is None:
         return []
     wanted = None if only is None else set(only)
-    pulled = {r for p in pool.pulls() for r in p.closes}
+    on = pulled(pool, bot)
     candidates = [
         i
         for i in pool.issues()
         if i.ref.repo == settings.home
         and (wanted is None or i.ref in wanted)
-        and i.ref not in pulled
+        and i.ref not in on
         and triage.same_login(i.author, bot)
         and i.created.astimezone(dt.UTC).date() >= since
     ]
