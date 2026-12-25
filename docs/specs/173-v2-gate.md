@@ -46,7 +46,7 @@ Adds: `src/shipmill/reconcile/`, `src/shipmill/reconcile/tick.py`, `src/shipmill
 
 The page had v2's tick land in the switch itself. Here it lands before, unused, and the page is
 amended with this spec. Nothing runs it, so it is no second gate. Otherwise its 2,200
-new lines would be reviewed together with what the switch deletes and the 50 test files it repoints.
+new lines would be reviewed together with what the switch deletes and the 52 test files it repoints.
 
 The tick's own reads stay as they are: the pre-check, the change check, and the rows of `state watch`
 and `state triage`, tier by tier. The tick takes rows through a protocol of `domain`, as it does today,
@@ -64,7 +64,7 @@ of 46 parameters.
 858 tests (1,118 cases) already run a whole tick, `gate.gate`, against a real checkout and fakes. They
 are the inputs. Only what the tick did is recorded.
 
-- `tests/tick_cases.py` exports `gate`, `tick_walk` and `walk` with the old signatures. The 50 test
+- `tests/tick_cases.py` exports `gate`, `tick_walk` and `walk` with the old signatures. The 52 test
   files that call one of them, 38 of them a whole tick, import it from there, one import line each. No
   attribute is swapped (D-208)
 - For each call it keeps, under the test's id and the call's number: the decision as `--json` prints
@@ -76,7 +76,7 @@ are the inputs. Only what the tick did is recorded.
   test gives none, and writes a temporary path, a commit or a credential's id as a placeholder. A
   token's value is never kept. The slice proves this by recording twice and comparing
 - CI compares every run with `tests/golden/gate/`, so each lift is judged by them too
-- **They outlive the switch.** It points `tests/tick_cases.py` at v2's tick, and those 50 files' other
+- **They outlive the switch.** It points `tests/tick_cases.py` at v2's tick, and those 52 files' other
   imports at the names' v2 homes. The cases and golden files then judge slices 19 to 21, each of which
   records again only the cases it names. Slice 22 deletes both
 - **The tests that stay** are written fresh, as the page asks: 16 and 17 write v2's tick tests from the
@@ -153,7 +153,8 @@ worktree left behind, or a repository with work and no launch for longer than it
 ### 4. The slices
 
 One row is one pull request and one build issue. "Moved" counts lines lifted, "new" lines written,
-without tests; both are rough. Lines were counted at `d990c061c`.
+without tests; both are rough. Lines were counted at
+`d990c061c` and again at `eaba76a6c`, once phase 4.2 was built: they are the same.
 
 | # | Slice | Takes from | Criteria | Moved | New | After |
 |---|---|---|---|---|---|---|
@@ -184,14 +185,12 @@ That is 22 pull requests, about 14,300 lines moved and 6,300 new. The page had e
 requests and 12,000 to 18,000 lines. The size is as estimated; the pull requests are smaller on
 purpose, about 900 lines each, since slice 25 of spec 171 was too large to review and had to be split.
 
-- **First, and alone:** 1. It moves files whole and changes import lines alone, in 75 files of `src/` and
-  145 of `tests/`, so anything open beside it would conflict. It is built and merged in one go, right
-  after #3598, before any other slice starts
+- **First, and alone:** 1. It moves files whole and changes import lines alone, in 77 files of `src/` and
+  145 of `tests/`, so anything open beside it would conflict. It is built and merged in one go, before
+  any other slice starts
 - **Then alone:** 2, so that every lift after it is judged by the golden files
 - **After 2:** 3, 4, 5, 7, 9, 10, 11 and 13: eight at once
 - **The longest chain:** 1, 2, 9 (or 10, or 11), 14, 15, 16, 17, 18, 19 (or 20, or 21), 22: ten pull requests
-- **The sizes** are counted again on `main` when the build issues are filed, since the last two slices of
-  phase 4.2 (#3535, #3598) still change `cli.py` and `forge`
 - **One after another, and why:** 16 to 18 are one flow. 14 and 15 share the walk's types
 
 **The 16 modules of slice 1:** `src/shipmill/gitrepo.py`; `src/shipmill/forge/push.py` and
