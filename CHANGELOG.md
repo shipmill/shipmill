@@ -7,6 +7,25 @@ bot.
 
 ## [Unreleased]
 
+## [0.415.0] - 2026-12-25
+
+### Fixed
+
+- Triage: a postponed issue with revisit paths comes back only when a stable release changed one of them, also when the releases since changed 300 files or more, past what GitHub's compare lists: `state triage` and `items show` list the changed files from the checkout's own tags, and ask GitHub only when the checkout can't answer (#3167)
+- The skills' rule for writes says that a pull request opens with `shipmill pr open`, `shipmill spec open` or `shipmill revert open`, since `shipmill gh` refuses to open one (#3598)
+
+### Changed
+
+- v2 design: git and the host are one adapter, `host`, beside `forge` and `store`, with the protocols `domain` declares for it (D-237, #3433)
+- `shipmill gh` runs from the new core: gh's output, byte for byte, its exit code and every refusal are as before, and it starts without loading the old CLI. Every write of a session now goes to GitHub through one writer, which chooses the identity and checks the text for leaks (S-171-41, S-171-43, S-171-49, #3535)
+- `shipmill gh pr create`, and the `gh api` calls that open a pull request, exit 2 with `PULL_REQUEST_BY_OPERATION` in every mode, App or host, before any token or read and whatever the body holds. Open one with `shipmill pr open`, a spec's with `shipmill spec open`, and a revert with `shipmill revert open`: they check the plan and write the origin lines, which `shipmill gh` no longer reads from a new pull request's body (S-156-8, S-171-42, #2869, #2800, #3597)
+- `shipmill init --caller --land-as-app` keeps the `land-environment` the release workflow already names, instead of always writing `shipmill-land` (#3602)
+
+### Added
+
+- Spec 172: an optional `[release] app_id` lets releases land as a GitHub App of their own instead of the agents' App; the spec alone, no code yet (#3595)
+- An optional `[release] app_id` lets releases land as a GitHub App of their own instead of the agents' App: `shipmill land`, `shipmill ruleset`, `init --land-as-app` and `doctor` take the App from it, and `doctor` warns while the ruleset still lets the agents' App past (spec 172) (#3602)
+
 ## [0.414.0] - 2026-12-25
 
 ### Fixed
@@ -6079,7 +6098,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.414.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.415.0...HEAD
+[0.415.0]: https://github.com/shipmill/shipmill/compare/v0.414.0...v0.415.0
 [0.414.0]: https://github.com/shipmill/shipmill/compare/v0.413.0...v0.414.0
 [0.413.0]: https://github.com/shipmill/shipmill/compare/v0.412.0...v0.413.0
 [0.412.0]: https://github.com/shipmill/shipmill/compare/v0.411.0...v0.412.0
