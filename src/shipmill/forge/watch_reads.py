@@ -47,6 +47,7 @@ type Checked = Callable[[list[str], subprocess.CompletedProcess[str]], str]
 """A command's output from its answer, or the watch stopped when it failed"""
 
 ISSUE_LIMIT = 1000  # per label or search; no repo has that many holds, incidents, or proposals
+PULL_LIMIT = 1000  # open pull requests listed; gh asks for 100 a page, so a short list costs one page
 COMMENTS_CHUNK = 50  # items one batched comment query reads, so a long list never asks too much of one query
 LABELED_LAST = 100  # a queued pull request's newest label events read, for when its queued_label was added
 CLOSING_FIRST = 50  # the issues a pull request closes, read for whether one is an expedite outcome's
@@ -681,8 +682,12 @@ def listed_prs(read: Read, repo: str, bot_login: str | None, trusted_only: bool)
     """The open pull requests as gh pr list prints PR_FIELDS, each with what it depends on as
     --known holds it (S-160-23): its reading's depends= and its waits-on pairs, with trusted_only
     a trusted author's pair alone, read by triage's pull_depends from one GraphQL query per
-    COMMENTS_CHUNK of them, as owner/repo#N; no query without one"""
-    prs: list[dict[str, Any]] = json.loads(read(["gh", "pr", "list", "-R", repo, "--json", PR_FIELDS, "-L", "100"]))
+    COMMENTS_CHUNK of them, as owner/repo#N; no query without one. As many as PULL_LIMIT may be
+    a list gh cut, so it is refused (#3486)"""
+    cmd = ["gh", "pr", "list", "-R", repo, "--json", PR_FIELDS, "-L", str(PULL_LIMIT)]
+    prs: list[dict[str, Any]] = json.loads(read(cmd))
+    if len(prs) >= PULL_LIMIT:
+        raise WatchRefused(f"{repo} has {PULL_LIMIT}+ open pull requests")
     owner, _, name = repo.partition("/")
     wanted = sorted({int(pr["number"]) for pr in prs})
     depends: dict[int, list[str]] = {}

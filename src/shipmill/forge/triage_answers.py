@@ -56,7 +56,8 @@ def native_refused(response: dict[str, Any]) -> str | None:
     return lines[0] if lines else json.dumps(errors[0])
 
 
-NUMBERED_ALIAS = re.compile(r"i\d+")
+# an issue read by number: `i<N>`, and `a<N>` for its reactions (triage_queries, #3486)
+NUMBERED_ALIAS = re.compile(r"[ai]\d+")
 
 
 def gone(error: object) -> bool:
