@@ -4,14 +4,16 @@ prints a session's pair, and `shipmill gh` refuses a text holding a malformed pa
 
 import pytest
 
-from shipmill import item_rules, marker_text, spec_open
+from shipmill import item_rules, marker_text
 from shipmill import verdicts as verdict_marks
 from shipmill.agent_marker import marked
 from shipmill.commands import marker_render
+from shipmill.domain.gate.spec_file import SpecHead, SpecPath
 from shipmill.domain.items import triage_text
 from shipmill.domain.items.allowed_files import ALLOWING, allowing_line, files_lines
 from shipmill.model import GoalRef, ItemRef, Marker
 from shipmill.operations import Code, Refused
+from shipmill.ops.spec_open import verdict
 from shipmill.ops.triage_verdict import Verdict, Word, verdict_body
 
 from . import threads, verdicts
@@ -49,8 +51,8 @@ def test_s160_7_each_verdict_command_opens_its_comment_with_the_verdict_pair() -
     implement = verdict_body(given, REPO)
     assert implement.splitlines()[:2] == verdicts.pair("implement", serves=("G-2",)).splitlines()
     assert read(marked(implement)).serves == (GoalRef.parse("G-2"),)
-    spec = spec_open.Spec("A thing", "draft", ("G-1",))
-    feature = spec_open.verdict(spec, spec_open.SpecPath.parse("docs/specs/042-a-thing.md"), REPO, 40)
+    spec = SpecHead("A thing", "draft", ("G-1",))
+    feature = verdict(spec, SpecPath.parse("docs/specs/042-a-thing.md"), REPO, 40)
     assert (read(marked(feature)).word, read(marked(feature)).serves) == ("feature", (GoalRef.parse("G-1"),))
     assert read(verdicts.duplicate(3)).word == "duplicate"
 

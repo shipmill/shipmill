@@ -33,8 +33,6 @@ from .test_app_token import FAKE_GH, MintApi, executable
 from .test_contributors import FAKE_SETUP_GH, check, run_setup, setup_repo, states
 from .test_gate_github_auth import ACCESS, REPO_PATH, SECRET, ReachApi
 from .test_gh_refuses_without_app import COMMENT, PR_CREATE, choices, one_call, refusal, run
-from .test_spec_open import FakeCheckout, FakeGh, repo_files, spec_text
-from .test_spec_open import cli as spec_open
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "shipmill-setup" / "scripts" / "setup_state.py"
 AGENTS = '[agents]\nprompt = "/t"\n'
@@ -568,29 +566,6 @@ def test_s082_4_identity_host_still_writes_as_the_host(tmp_path: Path, host: Hos
     [(argv, env)] = runner.calls
     assert argv[:3] == [host.gh, "issue", "comment"] and "GH_TOKEN" not in env
     assert (api.calls, api.posts, signer.signed) == ([], [], [])
-
-
-def test_s082_5_spec_open_refuses_identity_none_before_its_first_write(tmp_path: Path, host: Host) -> None:
-    root = checkout(tmp_path, NONE)
-    repo_files(root, spec_text())
-    gh, fake, api = FakeGh(), FakeCheckout(), MintApi()
-    with pytest.raises(ReleaseError) as raised:
-        spec_open(root, host, gh, fake, api)
-    assert str(raised.value).split("\n") == owners_choice(REPO)
-    assert (gh.calls, fake.published, api.posts) == ([], [], [])
-
-
-@pytest.mark.parametrize("text", [AGENTS, AGENTS + 'identity = "app"\n'])
-def test_s082_5_spec_open_not_chosen_names_the_choices_and_no_one_call(tmp_path: Path, host: Host, text: str) -> None:
-    root = checkout(tmp_path, text)
-    repo_files(root, spec_text())
-    gh, fake, api = FakeGh(), FakeCheckout(), MintApi()
-    with pytest.raises(ReleaseError) as raised:
-        spec_open(root, host, gh, fake, api)
-    first, *rest = str(raised.value).split("\n")
-    assert first == f"refusing a write to {REPO} as the host's gh login: .github/shipmill.toml sets no [agents] app_id"
-    assert rest == choices(REPO)  # no --as-host line: no one call allows a command of shipmill's own
-    assert (gh.calls, fake.published, api.posts) == ([], [], [])
 
 
 def test_s082_6_check_with_identity_host_exits_0_naming_the_hosts_login(

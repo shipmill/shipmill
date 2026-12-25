@@ -1,0 +1,523 @@
+{
+ "version": "0.411.0",
+ "text": true,
+ "app_id": 4242,
+ "config": "name = \"demo\"\nmode = \"release\"\nbranch = \"main\"\nversion_files = \"pyproject\"\n\n[changelog]\nstyle = \"keep-a-changelog\"\n\n[bump]\nfrom = \"headings\"\nmajor = [\"Breaking\"]\nminor = [\"Added\", \"Changed\"]\npatch = [\"Fixed\"]\n\n[lanes.dev]\nquiet_minutes = 30\n\n[lanes.rc]\nschedule = [\"daily 07:00 UTC\"]\ngithub_release = true\n\n[lanes.stable]\npromote_from = \"rc\"\nschedule = [\"Mon 07:00 UTC\"]\ngithub_release = true\ndispatch = [\"publish.yml\"]\n\n[lanes.hotfix]\ngithub_release = true\n\n[[version_lines]]\nfile = \"README.md\"\npattern = 'demo \\S+$'\nreplace = \"demo {version}\"\n\n[agents]\nprompt = \"/t\"\napp_id = 4242\n",
+ "files": {
+  "docs/decisions.md": "# Decisions\n\n## D-1: Old\n\n- Decided: 2026-10-03, in o/r#1\n- Rule: r\n- Why: w\n- Applies to: x\n- Enforced by: review\n- Superseded by: D-2\n\n## D-2: New\n\n- Decided: 2026-10-03, in o/r#2\n- Rule: r\n- Why: w\n- Applies to: x\n- Enforced by: review\n- Supersedes: D-1\n"
+ },
+ "work": {
+  "docs/specs/001-dry-run.md": "# S-001: Dry run for the tool\n\nstatus: approved\nserves: G-1\n\n## Problem\n\nRuns write files.\n\n## Behaviour\n\nAdds the `--dry-run` flag.\n\n## Acceptance criteria\n\n- S-001-1: tool run --dry-run writes nothing\n\n## Out of scope\n\n- Undo\n\n## Decisions relied on\n\n- D-2\n\n## Issues\n\n## Verification\n",
+  "docs/notes.md": "Notes\n"
+ },
+ "recording": {
+  "repo": "romamo/demo",
+  "viewer": "shipmill-demo[bot]",
+  "items": {
+   "7": {
+    "issue": {
+     "number": 7,
+     "state": "open",
+     "title": "Which way?",
+     "body": "",
+     "labels": [],
+     "user": {
+      "login": "shipmill-demo[bot]",
+      "type": "Bot"
+     },
+     "author_association": "NONE",
+     "created_at": "2026-12-20T10:00:00Z"
+    },
+    "comments": []
+   },
+   "8": {
+    "issue": {
+     "number": 8,
+     "state": "closed",
+     "title": "Which way?",
+     "body": "",
+     "labels": [],
+     "user": {
+      "login": "shipmill-demo[bot]",
+      "type": "Bot"
+     },
+     "author_association": "NONE",
+     "created_at": "2026-12-20T10:00:00Z"
+    },
+    "comments": []
+   },
+   "9": {
+    "issue": {
+     "number": 9,
+     "state": "open",
+     "title": "Which way?",
+     "body": "",
+     "labels": [],
+     "user": {
+      "login": "shipmill-demo[bot]",
+      "type": "Bot"
+     },
+     "author_association": "NONE",
+     "created_at": "2026-12-20T10:00:00Z",
+     "pull_request": {}
+    },
+    "comments": []
+   }
+  },
+  "reads": {}
+ },
+ "runs": [
+  {
+   "name": "opens",
+   "args": [
+    "spec",
+    "open",
+    "docs/specs/001-dry-run.md",
+    "--issue",
+    "7",
+    "--session",
+    "none"
+   ],
+   "code": 0,
+   "answer": {
+    "lines": [
+     "https://github.com/romamo/demo/pull/10"
+    ]
+   },
+   "at": "2026-12-25T10:34Z",
+   "left": {
+    "refs": {},
+    "commits": {}
+   },
+   "pushed": {
+    "spec/001-dry-run": [
+     "ea2b05e3b8c2f2b949b0aa5df95f5696b28bb411",
+     "Spec 001: dry run for the tool"
+    ]
+   },
+   "writes": [
+    {
+     "method": "CREATE",
+     "target": "pulls",
+     "body": {
+      "labels": [],
+      "draft": false,
+      "head": "spec/001-dry-run",
+      "base": "main",
+      "title": "Spec 001: Dry run for the tool",
+      "body": "Filed by shipmill; spec for #7.\n<!-- shipmill:item spec_for=#7 -->\nSpec for #7\n\nShipmill-Session: none\nShipmill-Origin: hand\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/7/comments",
+     "body": {
+      "body": "Triage verdict: feature; serves G-1.\n<!-- shipmill:verdict word=feature serves=G-1 -->\nTriage: **feature**. Serves: G-1. The behaviour is new, so spec 001 sets it, with its acceptance criteria, before anything is built.\n\nThe spec is in #10 (`docs/specs/001-dry-run.md`), with its acceptance criteria. Merging it is the approval, as is an answer on it that takes every recommendation, after which shipmill merges it once it is green; the build starts once it merges.\n\nOn hold: the build waits on romamo/demo#10, the spec PR.\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/7/comments",
+     "body": {
+      "body": "Waits on #10.\n<!-- shipmill:waits-on item=#10 -->\nWaits for: the spec pull request merging.\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    }
+   ]
+  },
+  {
+   "name": "twice",
+   "then": true,
+   "args": [
+    "spec",
+    "open",
+    "docs/specs/001-dry-run.md",
+    "--issue",
+    "7",
+    "--session",
+    "none"
+   ],
+   "code": 2,
+   "answer": {
+    "lines": [],
+    "refused": "origin already has the branch spec/001-dry-run: a pull request for this spec may be open; update that branch, or delete it once nothing needs it"
+   },
+   "at": "2026-12-25T10:34Z",
+   "left": {
+    "refs": {},
+    "commits": {}
+   },
+   "pushed": {
+    "spec/001-dry-run": [
+     "ea2b05e3b8c2f2b949b0aa5df95f5696b28bb411",
+     "Spec 001: dry run for the tool"
+    ]
+   },
+   "writes": []
+  },
+  {
+   "name": "with a file and a body",
+   "args": [
+    "spec",
+    "open",
+    "docs/specs/001-dry-run.md",
+    "--issue",
+    "7",
+    "--session",
+    "0b9e6a52-3c1f-4d8e-9a7b-2f5c8d1e4a60",
+    "--with",
+    "docs/notes.md",
+    "--body-file",
+    "@report"
+   ],
+   "report": "\n## Decisions for you\n\n- None\n",
+   "code": 0,
+   "answer": {
+    "lines": [
+     "https://github.com/romamo/demo/pull/10"
+    ]
+   },
+   "at": "2026-12-25T10:34Z",
+   "left": {
+    "refs": {},
+    "commits": {}
+   },
+   "pushed": {
+    "spec/001-dry-run": [
+     "9910c9e556f0511d55fce93ce3e488d2113bbf8d",
+     "Spec 001: dry run for the tool"
+    ]
+   },
+   "writes": [
+    {
+     "method": "CREATE",
+     "target": "pulls",
+     "body": {
+      "labels": [],
+      "draft": false,
+      "head": "spec/001-dry-run",
+      "base": "main",
+      "title": "Spec 001: Dry run for the tool",
+      "body": "Filed by shipmill; spec for #7.\n<!-- shipmill:item spec_for=#7 -->\nSpec for #7\n\n## Decisions for you\n\n- None\n\nShipmill-Session: 0b9e6a52-3c1f-4d8e-9a7b-2f5c8d1e4a60\nShipmill-Origin: steered\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/7/comments",
+     "body": {
+      "body": "Triage verdict: feature; serves G-1.\n<!-- shipmill:verdict word=feature serves=G-1 -->\nTriage: **feature**. Serves: G-1. The behaviour is new, so spec 001 sets it, with its acceptance criteria, before anything is built.\n\nThe spec is in #10 (`docs/specs/001-dry-run.md`), with its acceptance criteria. Merging it is the approval, as is an answer on it that takes every recommendation, after which shipmill merges it once it is green; the build starts once it merges.\n\nOn hold: the build waits on romamo/demo#10, the spec PR.\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/7/comments",
+     "body": {
+      "body": "Waits on #10.\n<!-- shipmill:waits-on item=#10 -->\nWaits for: the spec pull request merging.\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    }
+   ]
+  },
+  {
+   "name": "no issue",
+   "args": [
+    "spec",
+    "open",
+    "docs/specs/001-dry-run.md",
+    "--session",
+    "none"
+   ],
+   "code": 2,
+   "answer": {
+    "lines": [],
+    "refused": "a spec pull request needs its feature issue: pass --issue N, the issue the maintainer filed or the accepted opportunity the spec is for; spec open never files it (spec 053), and nothing was written"
+   },
+   "at": "2026-12-25T10:34Z",
+   "left": {
+    "refs": {},
+    "commits": {}
+   },
+   "pushed": {},
+   "writes": []
+  },
+  {
+   "name": "no session",
+   "args": [
+    "spec",
+    "open",
+    "docs/specs/001-dry-run.md",
+    "--issue",
+    "7"
+   ],
+   "code": 2,
+   "answer": {
+    "lines": [],
+    "refused": "spec open needs --session outside a session shipmill gate started, to write its pull request's origin lines (spec 119): --session <your Claude Code session's id> writes `Shipmill-Origin: steered`, --session none writes `Shipmill-Origin: hand` for a person with no session. Nothing was written"
+   },
+   "at": "2026-12-25T10:34Z",
+   "left": {
+    "refs": {},
+    "commits": {}
+   },
+   "pushed": {},
+   "writes": []
+  },
+  {
+   "name": "closed issue",
+   "args": [
+    "spec",
+    "open",
+    "docs/specs/001-dry-run.md",
+    "--issue",
+    "8",
+    "--session",
+    "none"
+   ],
+   "code": 2,
+   "answer": {
+    "lines": [],
+    "refused": "#8 in romamo/demo is closed; --issue names the spec's open feature issue"
+   },
+   "at": "2026-12-25T10:34Z",
+   "left": {
+    "refs": {},
+    "commits": {}
+   },
+   "pushed": {},
+   "writes": []
+  },
+  {
+   "name": "pull request",
+   "args": [
+    "spec",
+    "open",
+    "docs/specs/001-dry-run.md",
+    "--issue",
+    "9",
+    "--session",
+    "none"
+   ],
+   "code": 2,
+   "answer": {
+    "lines": [],
+    "refused": "#9 in romamo/demo is a pull request; --issue names the spec's open feature issue"
+   },
+   "at": "2026-12-25T10:34Z",
+   "left": {
+    "refs": {},
+    "commits": {}
+   },
+   "pushed": {},
+   "writes": []
+  },
+  {
+   "name": "no spec file",
+   "args": [
+    "spec",
+    "open",
+    "docs/specs/002-gone.md",
+    "--issue",
+    "7",
+    "--session",
+    "none"
+   ],
+   "code": 2,
+   "answer": {
+    "lines": [],
+    "refused": "no spec file at docs/specs/002-gone.md in /private/var/folders/xs/zp4mlwfs337789mt3pkl5vn40000gn/T/tmpe7w6cpbm/checkout; write it with specs.py new first"
+   },
+   "at": "2026-12-25T10:34Z",
+   "left": {
+    "refs": {},
+    "commits": {}
+   },
+   "pushed": {},
+   "writes": []
+  },
+  {
+   "name": "path",
+   "args": [
+    "spec",
+    "open",
+    "specs/001-dry-run.md",
+    "--issue",
+    "7",
+    "--session",
+    "none"
+   ],
+   "code": 2,
+   "answer": {
+    "lines": [],
+    "refused": "a spec's path is docs/specs/NNN-<slug>.md, relative to the repo's root, its slug lowercase words joined by '-'; got 'specs/001-dry-run.md'"
+   },
+   "at": "2026-12-25T10:34Z",
+   "left": {
+    "refs": {},
+    "commits": {}
+   },
+   "pushed": {},
+   "writes": []
+  },
+  {
+   "name": "create fails",
+   "args": [
+    "spec",
+    "open",
+    "docs/specs/001-dry-run.md",
+    "--issue",
+    "7",
+    "--session",
+    "none"
+   ],
+   "fail": {
+    "0": {
+     "stderr": "gh: Validation Failed (HTTP 422)",
+     "landed": false
+    }
+   },
+   "code": 2,
+   "answer": {
+    "lines": [],
+    "refused": "the branch spec/001-dry-run is pushed, but its pull request isn't open"
+   },
+   "at": "2026-12-25T10:34Z",
+   "left": {
+    "refs": {},
+    "commits": {}
+   },
+   "pushed": {
+    "spec/001-dry-run": [
+     "ea2b05e3b8c2f2b949b0aa5df95f5696b28bb411",
+     "Spec 001: dry run for the tool"
+    ]
+   },
+   "writes": [
+    {
+     "method": "CREATE",
+     "target": "pulls",
+     "body": {
+      "labels": [],
+      "draft": false,
+      "head": "spec/001-dry-run",
+      "base": "main",
+      "title": "Spec 001: Dry run for the tool",
+      "body": "Filed by shipmill; spec for #7.\n<!-- shipmill:item spec_for=#7 -->\nSpec for #7\n\nShipmill-Session: none\nShipmill-Origin: hand\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    }
+   ]
+  },
+  {
+   "name": "create retry",
+   "then": true,
+   "args": [
+    "spec",
+    "open",
+    "docs/specs/001-dry-run.md",
+    "--issue",
+    "7",
+    "--session",
+    "none"
+   ],
+   "code": 2,
+   "answer": {
+    "lines": [],
+    "refused": "origin already has the branch spec/001-dry-run: a pull request for this spec may be open; update that branch, or delete it once nothing needs it"
+   },
+   "at": "2026-12-25T10:34Z",
+   "left": {
+    "refs": {},
+    "commits": {}
+   },
+   "pushed": {
+    "spec/001-dry-run": [
+     "ea2b05e3b8c2f2b949b0aa5df95f5696b28bb411",
+     "Spec 001: dry run for the tool"
+    ]
+   },
+   "writes": []
+  },
+  {
+   "name": "verdict fails",
+   "args": [
+    "spec",
+    "open",
+    "docs/specs/001-dry-run.md",
+    "--issue",
+    "7",
+    "--session",
+    "none"
+   ],
+   "fail": {
+    "1": {
+     "stderr": "gh: Validation Failed (HTTP 422)",
+     "landed": false
+    }
+   },
+   "code": 2,
+   "answer": {
+    "lines": [],
+    "refused": "the pull request https://github.com/romamo/demo/pull/10 is open, but #7 carries no verdict"
+   },
+   "at": "2026-12-25T10:34Z",
+   "left": {
+    "refs": {},
+    "commits": {}
+   },
+   "pushed": {
+    "spec/001-dry-run": [
+     "ea2b05e3b8c2f2b949b0aa5df95f5696b28bb411",
+     "Spec 001: dry run for the tool"
+    ]
+   },
+   "writes": [
+    {
+     "method": "CREATE",
+     "target": "pulls",
+     "body": {
+      "labels": [],
+      "draft": false,
+      "head": "spec/001-dry-run",
+      "base": "main",
+      "title": "Spec 001: Dry run for the tool",
+      "body": "Filed by shipmill; spec for #7.\n<!-- shipmill:item spec_for=#7 -->\nSpec for #7\n\nShipmill-Session: none\nShipmill-Origin: hand\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/7/comments",
+     "body": {
+      "body": "Triage verdict: feature; serves G-1.\n<!-- shipmill:verdict word=feature serves=G-1 -->\nTriage: **feature**. Serves: G-1. The behaviour is new, so spec 001 sets it, with its acceptance criteria, before anything is built.\n\nThe spec is in #10 (`docs/specs/001-dry-run.md`), with its acceptance criteria. Merging it is the approval, as is an answer on it that takes every recommendation, after which shipmill merges it once it is green; the build starts once it merges.\n\nOn hold: the build waits on romamo/demo#10, the spec PR.\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    }
+   ]
+  },
+  {
+   "name": "verdict retry",
+   "then": true,
+   "args": [
+    "spec",
+    "open",
+    "docs/specs/001-dry-run.md",
+    "--issue",
+    "7",
+    "--session",
+    "none"
+   ],
+   "code": 2,
+   "answer": {
+    "lines": [],
+    "refused": "origin already has the branch spec/001-dry-run: a pull request for this spec may be open; update that branch, or delete it once nothing needs it"
+   },
+   "at": "2026-12-25T10:34Z",
+   "left": {
+    "refs": {},
+    "commits": {}
+   },
+   "pushed": {
+    "spec/001-dry-run": [
+     "ea2b05e3b8c2f2b949b0aa5df95f5696b28bb411",
+     "Spec 001: dry run for the tool"
+    ]
+   },
+   "writes": []
+  }
+ ]
+}

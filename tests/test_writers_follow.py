@@ -21,8 +21,10 @@ from shipmill.github import GhCli
 
 from . import test_relay_commands as relays
 from . import test_s171_project_check as check
+from . import test_spec_adopt as adopt
+from . import test_spec_open as spec
 from .replay_runs import args_of, kept, replays, world_of
-from .write_world import CACHED_AT, REPO, World
+from .write_world import CACHED_AT, NUMBER, REPO, World
 
 NOT_ON_ITEMS = {
     "claim": "writes a claim's ref, which is no row's fact (spec 158 section 11)",
@@ -80,6 +82,15 @@ def checked(tmp_path: Path) -> Run:
     return check.world(tmp_path, check.head()), tuple(check.argv(tmp_path)), ItemRef(REPO, 7)
 
 
+def spec_opened(tmp_path: Path) -> Run:
+    argv = ("spec", "open", spec.SPEC, "--issue", str(NUMBER), "--session", "none")
+    return spec.on_origin(tmp_path), argv, ItemRef(REPO, NUMBER)
+
+
+def spec_adopted(tmp_path: Path) -> Run:
+    return adopt.pull_world(tmp_path), ("spec", "adopt", str(adopt.PULL)), ItemRef(REPO, adopt.PULL)
+
+
 RUNS: dict[str, Callable[[Path], Run]] = {
     **{name.replace("-", "__").replace(" ", "_"): relayed(name) for name in relays.RELAYS},
     **{name: recorded(name) for name in ("decision_ask", "decision_decide", "link", "progress", "triage_verdict")},
@@ -90,6 +101,8 @@ RUNS: dict[str, Callable[[Path], Run]] = {
     "review_record": recorded("review_record", number=3548),
     "script_chains_link": recorded("link", "script", "chains", "link"),
     "script_chains_unlink": recorded("unlink", "script", "chains", "unlink"),
+    "spec_adopt": spec_adopted,
+    "spec_open": spec_opened,
 }
 
 

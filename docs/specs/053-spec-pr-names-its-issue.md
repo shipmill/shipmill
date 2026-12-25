@@ -50,7 +50,7 @@ filed or an accepted opportunity, and writes nothing. It never files the feature
 an issue an agent files is not the maintainer's filing (D-62, spec-gate.md, Where features
 come from).
 
-The command lives in `src/shipmill/cli.py` with its module `src/shipmill/spec_open.py`, and
+The command lives in `src/shipmill/commands/spec_open.py` with its operation `src/shipmill/ops/spec_open.py`, and
 reads the spec through `skills/github-issue-triage/scripts/specs.py`, which the wheel ships.
 It asks no needs-decision question: the spec pull request's question stays the skill's.
 
@@ -100,7 +100,7 @@ the manual steps 4 and 5 of `spec-gate.md`.
 - S-053-3: `shipmill spec open` without `--issue` exits 2 with a message naming `--issue` and the feature issue, and creates no branch, pushes nothing, and writes nothing to GitHub
 - S-053-4: `shipmill spec open` exits 2 and writes nothing when `--issue` names a closed issue, a pull request, or no issue of the repo
 - S-053-5: `shipmill spec open` exits 2 and writes nothing when the path isn't `docs/specs/NNN-<slug>.md`, the spec fails `specs.py check` (printing its messages), or its status isn't `approved`
-- S-053-6: `shipmill spec open` exits 2 and writes nothing when `spec/NNN-<slug>` already exists on origin
+- S-053-6: `shipmill spec open` exits 2 and writes nothing when `spec/NNN-<slug>` already exists on origin. Amended by spec 171 (S-171-3): the branch an earlier run of the same command pushed, one commit with this message that holds these files alone as they read now, is no refusal; the run finds or opens its pull request and posts what the issue lacks
 - S-053-7: Every write of `shipmill spec open` to GitHub goes through the App, as `shipmill gh` does; without the App available it exits 2 with `shipmill gh`'s reason before any push
 - S-053-8: After `shipmill spec open`, `triage_state.py` reads issue N BLOCKED on the spec pull request, and UNBLOCKED once it merges
 - S-053-9: `pr_gate.py` reads a ready pull request that adds `docs/specs/NNN-<slug>.md` and has no line starting `Spec for #N` naming an open issue of the repo REFUSED, exit 6, with the `spec: names no feature issue` line, for an agent's and a person's pull request alike

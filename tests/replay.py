@@ -25,9 +25,11 @@ SUBS = re.compile(r"repos/[^/]+/[^/]+/issues/(\d+)/sub_issues")
 COMMENT = re.compile(r"repos/([^/]+/[^/]+)/issues/comments/(\d+)")
 REVIEWS = re.compile(r"repos/([^/]+/[^/]+)/pulls/(\d+)/reviews(?:\?.*)?")
 PULLS = re.compile(r"repos/([^/]+/[^/]+)/pulls\?(.*)")
+PULL = re.compile(r"repos/([^/]+/[^/]+)/pulls/(\d+)")
 ITEM = re.compile(r"repos/([^/]+/[^/]+)/(?:issues|pulls)/(\d+)")
 CALL = re.compile(r"\n[^\n]*\n<!-- shipmill:call [^\n]*-->\s*\Z")
 NEW_ID = 9_000_000_000
+_NONE: dict[str, Any] = {"issue": {}}
 LABELS = re.compile(r"repos/([^/]+/[^/]+)/issues/(\d+)/labels(?:/([^/]+))?")
 REPO = re.compile(r"repos/([^/]+/[^/]+)")
 ASKED = re.compile(
@@ -53,6 +55,7 @@ class Replay:
     An item of another repo is keyed `owner/name#N`; `private` names the private repos. `blocked_by` and
     `children` hold pairs of references: the item that waits and the one it waits on, a parent and its
     sub-issue. `refused` is GitHub's error for a relation by its mutation's name, such as `addBlockedBy`.
+    A pull request's `pull_request` holds its `head` and `base`, and a `sha` where `pulls/<n>` answers.
     `fail` breaks a write by its place, from 0: `{"0": {"stderr": ..., "landed": bool}}`"""
 
     def __init__(self, state: dict[str, Any]) -> None:
@@ -109,6 +112,10 @@ class Replay:
             filed = {"title": dict(flags)["--title"], "body": dict(flags)["--body"], "labels": named}
             code, out, err = self._api(["api", f"repos/{self.state['repo']}/issues", "--input", "-"], json.dumps(filed))
             return code, json.loads(out)["html_url"] + "\n" if code == 0 else "", err
+        if words[:2] == ["issue", "comment"] and words[3:4] == ["-R"] and words[5:6] == ["--body"]:
+            route = f"repos/{words[4]}/issues/{words[2]}/comments"
+            said = json.dumps({"body": words[6]})
+            return self._api(["api", "-X", "POST", route, "--input", "-", "--jq", ".html_url"], said)
         if words[:2] == ["label", "create"]:
             return self._write("LABEL", words[2], {}, lambda: self.state["labels"].append(words[2]), "")
         if words[:2] == ["pr", "create"]:
@@ -197,6 +204,14 @@ class Replay:
         elif (found := PULLS.fullmatch(route)) and method == "GET":
             wanted = dict(parse_qsl(found[2]))
             return 0, _jq(self._pulls(wanted["head"].partition(":")[2], wanted["base"]), jq), ""
+        elif (found := PULL.fullmatch(route)) and "sha" in (self._item(found[2], found[1]) or _NONE)["issue"].get(
+            "pull_request", {}
+        ):
+            pull = self._item(found[2], found[1])["issue"]  # type: ignore[index]
+            ends = {"head": {"sha": pull["pull_request"]["sha"]}, "base": {"ref": pull["pull_request"]["base"]}}
+            if method == "GET":
+                return 0, _jq({**pull, **ends}, jq), ""
+            return self._write(method, route, fields, lambda: pull.update(fields), "")
         elif (found := ITEM.fullmatch(route)) and ("/issues/" in route or self.state.get("typed")):
             item = self._item(found[2], found[1])
             if item is not None and method == "GET":
@@ -331,12 +346,15 @@ class Replay:
         return 0, json.dumps({"data": {"repository": found or {"id": "R_1"}}}), ""
 
     def _edit(self, words: list[str]) -> tuple[int, str, str]:
-        """`gh issue|pr edit <n>` with labels, the one form an operation writes"""
+        """`gh issue|pr edit <n>` with labels, or a pull request's body, kept as the route that sets it"""
         item = self._item(words[2])
         flags = dict(zip(words[3::2], words[4::2], strict=False))
         target = flags.pop("-R", None)
         if item is not None and target is None:
             return self._typed(words, None)
+        if words[0] == "pr" and set(flags) == {"--body"}:
+            fields = json.dumps({"body": flags["--body"]})
+            return self._api(["api", f"repos/{target}/pulls/{words[2]}", "-X", "PATCH", "--input", "-"], fields)
         if item is None or target != self.state["repo"] or not set(flags) <= {"--add-label", "--remove-label"}:
             return self._recorded(words)
         labels = item["issue"]["labels"]

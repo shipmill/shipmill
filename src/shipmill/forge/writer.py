@@ -46,10 +46,11 @@ from shipmill.domain.reference import ItemRef
 from shipmill.forge.call_ledger import host_ledger
 from shipmill.forge.call_path import BUCKET_ENV, call
 from shipmill.forge.gh_kind import is_read, unsure
+from shipmill.forge.push import Push, outgoing
 from shipmill.forge.repo_gh import INSTALL
 from shipmill.forge.vet import Vet
 from shipmill.forge.visibility import visibility_of
-from shipmill.gitrepo import Git
+from shipmill.gitrepo import REMOTE, Git
 from shipmill.policy.agents import Author, WriteAs
 from shipmill.policy.private_file import Private
 from shipmill.policy.table import CONFIG_PATH, raw
@@ -476,6 +477,12 @@ class Writer:
     def leaks(self, texts: Sequence[Text]) -> tuple[Finding, ...]:
         """What the leak check would refuse the texts for, for a caller that names every rule at once"""
         return self._vet().read(self._name, texts, self.repo).findings
+
+    def push_leaks(self, refspec: str) -> tuple[Finding, ...]:
+        """What the leak check would refuse a push of refspec to origin for, as `leaks push` reads one: a
+        push that shipmill makes runs no hook"""
+        sent = outgoing(Git(self._top), Push(REMOTE, (refspec,)))
+        return self._vet().read(self._name, sent.texts, sent.repo, sent.placed).findings
 
     @property
     def _name(self) -> str:

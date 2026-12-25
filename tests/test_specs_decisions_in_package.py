@@ -1,7 +1,7 @@
 """Spec 148, slice 6 (S-148-8): specs.py's and decisions.py's logic is the package's
 shipmill.scripts.specs and shipmill.scripts.decisions; each script holds the guard and the shim
 alone, a script that loads one by its path gets the package module's names as the same objects, and
-decide.py and spec_open.py reach them by importing the package"""
+decide.py and store/spec_tree.py reach them by importing the package"""
 
 import ast
 import importlib.util
@@ -14,13 +14,14 @@ from types import ModuleType
 
 import pytest
 
-from shipmill import script_commands, spec_open
+from shipmill import script_commands
 from shipmill.domain.gate import decision_log
 from shipmill.domain.gate.same_spec import TEMPLATE
 from shipmill.policy import decide
 from shipmill.policy.decide import ZONES, Level, Part, Zone
 from shipmill.scripts import decisions as decisions_module
 from shipmill.scripts import specs as specs_module
+from shipmill.store import spec_tree
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "skills" / "github-issue-triage" / "scripts"
@@ -81,34 +82,34 @@ def test_s148_8_specs_reads_the_decisions_log_through_the_package_module() -> No
     assert vars(specs_module)["DECISION_LOGS"] is decisions_module.CANDIDATES
 
 
-def test_s148_8_decide_and_spec_open_import_the_package_loading_no_script() -> None:
-    assert vars(spec_open)["_specs"] is specs_module
-    assert spec_open._specs_command("check") == [sys.executable, "-P", "-m", "shipmill.scripts.specs", "check"]
-    for module in (decide, spec_open):
+def test_s148_8_decide_and_spec_tree_import_the_package_loading_no_script() -> None:
+    assert vars(spec_tree)["_specs"] is specs_module
+    assert spec_tree.specs_command("check") == [sys.executable, "-P", "-m", "shipmill.scripts.specs", "check"]
+    for module in (decide, spec_tree):
         source = inspect.getsource(module)
         assert "spec_from_file_location" not in source and "skills_dir" not in source, module.__name__
 
 
-def test_s148_8_spec_open_reads_a_spec_through_the_package(tmp_path: Path) -> None:
+def test_s148_8_spec_tree_reads_a_spec_through_the_package(tmp_path: Path) -> None:
     spec = tmp_path / "docs" / "specs" / "007-a-thing.md"
     spec.parent.mkdir(parents=True)
     spec.write_text(TEMPLATE.replace("S-NNN", "S-007").replace("<title>", "A thing"), encoding="utf-8")
-    found = spec_open.read_spec(tmp_path, PurePosixPath("docs/specs/007-a-thing.md"))
+    found = spec_tree.SpecTree(tmp_path).head(PurePosixPath("docs/specs/007-a-thing.md"))
     assert (found.title, found.status) == ("A thing", "draft")
 
 
-def test_s148_8_spec_open_runs_specs_check_as_the_package_module(tmp_path: Path) -> None:
+def test_s148_8_spec_tree_runs_specs_check_as_the_package_module(tmp_path: Path) -> None:
     """The module run with -m in a folder with no specs, as `specs.py check` ran there"""
-    done = subprocess.run(spec_open._specs_command("check"), cwd=tmp_path, capture_output=True, text=True)
+    done = subprocess.run(spec_tree.specs_command("check"), cwd=tmp_path, capture_output=True, text=True)
     assert (done.returncode, done.stdout, done.stderr) == (0, "no specs\n", "")
-    spec_open.check_specs(tmp_path)
+    assert spec_tree.SpecTree(tmp_path).problems() is None
 
 
-def test_s148_8_a_repos_own_module_shadows_nothing_spec_open_runs(tmp_path: Path) -> None:
+def test_s148_8_a_repos_own_module_shadows_nothing_spec_tree_runs(tmp_path: Path) -> None:
     """The repo's root is the child's current directory, never on its sys.path, as the script's
     folder, not the repo's root, was when specs.py ran by its path"""
     (tmp_path / "argparse.py").write_text("raise SystemExit('the repo shadowed argparse')\n", encoding="utf-8")
-    spec_open.check_specs(tmp_path)
+    assert spec_tree.SpecTree(tmp_path).problems() is None
 
 
 @pytest.mark.parametrize(

@@ -8,10 +8,12 @@ from `shipmill marker render verdict` and posts through `shipmill gh`, which mar
 
 from collections.abc import Sequence
 
-from shipmill import pool, spec_open, verdicts
+from shipmill import pool, verdicts
 from shipmill.agent_marker import marked
+from shipmill.domain.gate.spec_file import SpecHead, SpecPath
 from shipmill.domain.items.pool_proposal import Fingerprint, Proposal, ProposalId, ProposalKind
 from shipmill.model import ItemRef
+from shipmill.ops import spec_open
 from shipmill.ops.triage_verdict import Verdict, Word, verdict_body
 
 REPO = "o/r"
@@ -155,8 +157,8 @@ def proposed(plan_text: str = "The plan:\n\n- read the flag", *, to: str = "roma
 def feature(pull: int, *, goals: Sequence[str] = (), path: str = "docs/specs/042-a-thing.md", repo: str = REPO) -> str:
     """The feature verdict `shipmill spec open` posts on the issue, its hold sentence naming the
     spec pull request, marked"""
-    spec = spec_open.Spec("A thing", "draft", tuple(goals))
-    return marked(spec_open.verdict(spec, spec_open.SpecPath.parse(path), repo, pull))
+    spec = SpecHead("A thing", "draft", tuple(goals))
+    return marked(spec_open.verdict(spec, SpecPath.parse(path), repo, pull))
 
 
 def duplicate(of: int, closed: int = 2, *, phrase: str = "the parser drops the last line", home: str = REPO) -> str:
