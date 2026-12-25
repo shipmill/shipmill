@@ -11,12 +11,13 @@ from typing import Any
 
 import pytest
 
+from shipmill.commands import script_pr__gate
 from shipmill.domain.gate.merge_verdict import GateError
 from shipmill.domain.gate.protected import areas_over
+from shipmill.forge import gate_shipmill
 from shipmill.gitrepo import Git
 from shipmill.policy.autonomy import Autonomy
 from shipmill.policy.merge_base import BaseSettings
-from shipmill.scripts import pr_gate
 from shipmill.store import change_base, merge_base
 from shipmill.store import checkout as store_checkout
 
@@ -73,8 +74,8 @@ def test_s171_12_the_gate_reads_the_config_at_the_merge_base_through_one_policy_
 
 
 def test_s171_12_no_reader_of_the_config_is_left_in_the_gate() -> None:
-    """neither `tomllib` nor `policy`'s parse is reached from pr_gate.py, and no pattern of it names a table"""
-    tree = ast.parse(inspect.getsource(pr_gate))
+    """neither `tomllib` nor `policy`'s parse is reached from the gate, and no pattern of it names a table"""
+    tree = ast.parse(inspect.getsource(script_pr__gate))
     names = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
     imports = [n for n in ast.walk(tree) if isinstance(n, ast.Import | ast.ImportFrom)]
     imported = {f"{getattr(n, 'module', '')}.{a.name}" for n in imports for a in n.names}
@@ -87,7 +88,7 @@ def test_s171_12_no_reader_of_the_config_is_left_in_the_gate() -> None:
         for arg in call.args
         if isinstance(arg, ast.Constant)
     ]
-    assert patterns and not [p for p in patterns if any(t in p for t in ("land", "lanes", "agents", "environments"))]
+    assert not [p for p in patterns if any(t in p for t in ("land", "lanes", "agents", "environments"))]
 
 
 def test_s171_12_a_repo_with_no_config_reads_as_the_defaults(tmp_path: Path) -> None:
@@ -179,5 +180,5 @@ def test_s171_12_a_refusal_of_shipmill_is_read_from_stdout_before_stderr(
     """v2 prints its refusals on stdout, and uvx its own lines on stderr, which hid them until now"""
     script = f"import sys\nsys.stdout.write({stdout!r})\nsys.stderr.write({stderr!r})\nsys.exit(2)\n"
     ran = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, cwd=tmp_path)
-    assert pr_gate.failure_of(ran) == said
-    assert inspect.getsource(pr_gate).count("failure_of(proc)") == 3  # the zones, the window and --park
+    assert gate_shipmill.failure_of(ran) == said
+    assert inspect.getsource(gate_shipmill).count("failure_of(proc)") == 3  # the zones, the window and --park

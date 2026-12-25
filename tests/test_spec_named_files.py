@@ -11,8 +11,9 @@ import pytest
 from shipmill import agent_marker, item_marks
 from shipmill.domain.gate.spec_text import spec_paths
 
+from . import gate_command as gate
 from .test_allowed_files import answered, gated, held, outside, ready, verdict
-from .test_pr_gate import SCRIPT, at, body_read, branched, checkout, gate, headed, ready_line, thread
+from .test_pr_gate import SCRIPT, at, body_read, branched, checkout, headed, ready_line, thread
 
 SPEC = "docs/specs/054-release-digest.md"
 NAMING = """\

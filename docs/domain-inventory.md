@@ -26,8 +26,8 @@ How to read the tables:
 - A declaration is named `module.Class`, the module's file stem in `src/shipmill/`, or
   `folder/module.Class` for a module under `src/shipmill/scripts/` or `src/shipmill/state/`, or
   `skill/script.Class` for a skill script's class as first inventoried, whose logic now lives
-  in the package (spec 148: `chains.py`, `pr_gate.py`, `base_red.py`, `decisions.py`,
-  `precheck.py`, `metrics.py` and `retro.py` in `scripts/`, and `fleet.py` in `commands/` since spec 169;
+  in the package (spec 148: `chains.py`, `decisions.py`,
+  `precheck.py`, `metrics.py` and `retro.py` in `scripts/`, and `fleet.py`, `base_red.py` and `pr_gate.py` in `commands/` since specs 169 and 171;
   `triage_state.py`, `watch_state.py` and `intake_state.py` in `state/` as `triage`, `watch` and
   `intake`, the triage read's rules and state table in `item_rules`, #3114), or a dict shape,
   named by the JSON it is
@@ -68,7 +68,7 @@ The item as read:
 |---|---|---|---|
 | `model.ItemFacts` | one item's facts as GitHub holds them, and nothing derived (spec 158): `ref`, `kind`, `open`, `title`, `updated_at`, `closed_at`, `project`, the relations `waits_on`, `parent`, `children`, `closes`, `labels`, `author`, each comment's `model.Remark` (its author, time, `databaseId`, `lastEditedAt`, whether it is shipmill's own, its markers and malformed lines as `marker_text.parse` reads them, and a hash of each ask a question names, spec 160 S-160-18), its `body` as `model.TextFacts`, and a pull request's `model.PullFacts` (head, base, draft, merge state, check rollup); `model.Item` holds it as `facts` | `walk`, `item_cache`, `state/triage` | `model.derive`, `item_cache`, `walk`, `ops/item_answer` |
 | `model.Known` | an item's `model.ItemFacts` and their `read_at`, the read path's answer (`model.ItemSource`, spec 158) | `item_cache` | the readers of `model.ItemSource` |
-| `model.VerdictKey`, `model.StoredVerdict` | a `pr_gate.py` verdict kept for reuse (spec 159): every input its judgment read (`pull`, `head`, `checks`, `updated`, `threads`, `base`, `policy`, `rules`, `args`, `schema`), and the verdict as printed before the land window's step, with its held labels, `last_held_merge` and `judged_at`; kept through `model.VerdictStore`, the window applied on read by `model.queued` | `pr_gate`, `item_cache` (`verdicts` rows through `verdict_row`) | `ops/item_answer` |
+| `model.VerdictKey`, `model.StoredVerdict` | a `pr_gate.py` verdict kept for reuse (spec 159): every input its judgment read (`pull`, `head`, `checks`, `updated`, `threads`, `base`, `policy`, `rules`, `args`, `schema`), and the verdict as printed before the land window's step, with its held labels, `last_held_merge` and `judged_at`; kept through `model.VerdictStore`, the window applied on read by `model.queued` | `script pr-gate`, `item_cache` (`verdicts` rows through `verdict_row`) | `ops/item_answer` |
 | `item_list.Listed` | `number`, `kind: Kind`, `title`, `updated`, `labels`, `blockers` (spec 123's list read) | `item_list` | `history`, and `walk` through `item_list` |
 | `domain.items.thread.Thread` | an item and its comments as a write reads them: `ref`, `kind: Kind`, `open`, `labels`, `title`, `body`, `turns` | `forge.item_hub` | the relays' operations (`ops/`) |
 | `triage_line.Issue` | `number`, `state` (a triage state name), `note`, `assignees`, `verdict`, `parent`, `holder`; moved from `status.Issue` by #3178, and into `domain/gate/triage_line.py` as `TriageIssue` by spec 169 slice 20 (`watch_facts.Issue` holds the name in the gate area, S-170-9) | `status` from `state triage`'s rows in its process; `item_status.parse_issues`, a line `state.triage.answered` gives | `item_records`, `item_status`, `status` |
@@ -88,7 +88,7 @@ The item as read:
 | `commands.state_triage.Triage`, `TriageRow`, `Room`, `StateTable`, `Asked` | `state triage`'s result: its `rows` (each field null, or false for a flag, where it doesn't apply), the `room` under `--wip`, its `notes`, and whether a row needs `action`; `--states`' table; and what one read is asked (S-169-19) | `commands.state_triage` | `views.state_triage`; `state.triage.answered` for the old readers |
 | `domain.RepoReads` | a repo's reads that are no item's facts: tags, compares, the direction's history, the decided pull requests, the direction and the two logins, each with its `max_age` (S-169-15) | `forge.repo_reads.GitHubRepoReads`, `store.answers.KeptRepoReads` | `domain.items.item_rules.RuleReads` |
 | `commands/items_show.Sources` | the readers `items show`, `claim N --build` and `progress N --holds` read an item's graph through | `commands/items_show`, `cli` | `commands/items_show`, `cli` |
-| `scripts/pr_gate.Incident` | an incident issue: `number`, `text`, `opened`, beside `domain.items.area_history.IncidentIssue` | `scripts/pr_gate` | `scripts/pr_gate` |
+| `domain/gate/incident.OpenIncident` | an incident issue: `number`, `text`, `opened`, beside `domain.items.area_history.IncidentIssue` | `forge/gate_incidents` | `script pr-gate` |
 | `scripts/precheck.Comment` | the attribution read's newest issue comment: `number`, `updated_at`, author, `association` (#2209) | `scripts/precheck` | `scripts/precheck` |
 | `scripts/specs.BuildIssue` | a spec's build issue: `ref` (text), the `criteria` it builds, its `line` | `scripts/specs` | `scripts/specs` |
 | `model.GoalRef` | a goal named by `items show G-n` or an issue's `Serves:` line (moved from `item_status` by spec 158) | `ops/item_answer`, `item_cache` | `cli`, `ops/item_answer`, `item_cache` |
@@ -157,8 +157,8 @@ Writes to an item:
 | `domain/gate/gate_records.InFlight` | the same fields as `tick.json` keeps them, plus `result` and `handed` | `gate` | `gate` |
 | `status.Parked` | the parked pull requests, the people each waits on, and the merges | `status` | `status` |
 | `domain/gate/gate_records.HandedPull` | `number`, `until`, `why`, `waits` of a handed pull request (spec 138) | `gate` | `gate` |
-| `github-pr-triage/pr_gate.Gate` | `number`, `state`, `mergeable`, `base`, `head`, `checks`, `draft`, `own`, `files`, `questions`, `parked` | `pr_gate.py` | `pr_gate.py` |
-| `github-pr-triage/pr_gate.PullCommit` | `sha`, `sessions` (lowercase), `parents` | `pr_gate.py` | `pr_gate.py` |
+| `domain/gate/merge_verdict.Gate` | `number`, `state`, `mergeable`, `base`, `head`, `checks`, `draft`, `own`, `files`, `questions`, `parked` | `script pr-gate` | `script pr-gate` |
+| `domain/gate/review_facts.PullCommit` | `sha`, `sessions` (lowercase), `parents` | `forge/gate_pulls` | `script pr-gate` |
 | `domain/gate/red_base.BlamedMerge` | `sha`, `pull`, `merged_by` of a merge that may have turned the base red | `forge/merge_reads.candidate` | `script base-red`, `state watch`, `revert open` |
 | `domain.measures.retro_weeks.PullWhy` | `number`, `title`, `url`, `why` of a refused or reworked pull request | `script retro gather` | `script retro gather` |
 | `model.MergeState`, `model.PullState`, `model.PullLink` | a pull request's `mergeStateStatus`, its `state` (`OPEN`, `CLOSED`, `MERGED`), and how it names the issue it links (`WHOLE`, `PART`, #2920) | `item_cache`, `item_facts` | `item_cache`, `item_facts`, `item_rules` |
@@ -291,7 +291,7 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 | `domain/gate/gate_records.Launched` | `session`, `item`, `at`, `start` of a launch | `history` | `commands/_history/chart` |
 | `domain.items.origin.OriginLines` | the `session` a pull request's body and its merge name and their `origin` (`gate`, `steered`, `hand`, and for a merge `unknown`) | `domain.items.origin` | `app_gh`, `ops.pr_open`, `spec_open`, `revert`, `cli` |
 | `str` session id | `gate_files.Hand.session`, `start.Hand.session`, `model.Detail.session`, `history.Wait.session`, `claim_lease.Holder` | their modules | their modules |
-| `github-pr-triage/pr_gate.PullCommit.sessions` | the `Shipmill-Session` trailers, lowercase | `pr_gate.py` | `pr_gate.py` |
+| `domain/gate/review_facts.PullCommit.sessions` | the `Shipmill-Session` trailers, lowercase | `pr_gate.py` | `pr_gate.py` |
 | `domain.measures.weekly.OriginMerge` | `number`, `sha`, `origin`, `session` of a merge: the measures' reading of `domain.items.origin.OriginLines` | `script metrics` | `script metrics` |
 
 ### 1.10 Decision (a question to the maintainer, and its answer)
@@ -353,8 +353,7 @@ record.
 
 **Status: closed** by spec 151 (`status: built`) and spec 148's move of the scripts into the
 package: `model.LabelName` (`model.py:642`) and `model.Labels` (`model.py:676`) are the one
-comparison, and the moved scripts read labels through them too (`scripts/pr_gate.py:1459`,
-`:1763`). The case below no longer reproduces: `status.Pull`'s two labels and `walk.Pull.asked`
+comparison, and the moved scripts and `script pr-gate` read labels through them too. The case below no longer reproduces: `status.Pull`'s two labels and `walk.Pull.asked`
 compare through `model.Labels`. No item label's name is lowercased by hand in `src/shipmill/`
 (`deploy_runner.py:31` lowercases a runner's labels, another concept).
 
@@ -945,7 +944,7 @@ from the package; #2645 moves the state scripts' logic into the package:
 | `github-pr-triage/changelog_guard.py` | Guardrails | a CI and rebase check of the CHANGELOG and its fragments; its logic is `src/shipmill/scripts/changelog_guard.py` since spec 148, the script a guard and a shim |
 | `github-pr-triage/failed_tests.py` | Adapter | a report: the failing tests of a run; its logic is `src/shipmill/scripts/failed_tests.py` since spec 148, the script a guard and a shim |
 | `github-pr-triage/landed.py` | Adapter | whether commits landed on a ref, by patch id; it runs `script landed`, `src/shipmill/commands/script_landed.py` since spec 171 |
-| `github-pr-triage/pr_gate.py` | Guardrails | the merge gate: CI, review, plan, allowed files, approved specs, questions; its logic is `src/shipmill/scripts/pr_gate.py` since spec 148, the script a guard and a shim |
+| `github-pr-triage/pr_gate.py` | Guardrails | the merge gate: CI, review, plan, allowed files, approved specs, questions; the command is `src/shipmill/commands/script_pr__gate.py` since spec 171's slice 8, the script a guard that runs it |
 | `github-pr-triage/release_ready.py` | Guardrails | whether a release commit is ready to tag; its logic is `src/shipmill/scripts/release_ready.py` since spec 148, the script a guard and a shim |
 | `github-pr-triage/shipped.py` | Adapter | a report: the closed issues a release fixed; it runs `script shipped`, `commands/script_shipped.py` since spec 169, over `domain/release/shipped.py`, `domain/items/closing.py` and `forge/shipped_reads.py` |
 | `github-pr-triage/test_proof.py` | Guardrails | whether a change's tests prove it, from its history (spec 076); its logic is `src/shipmill/scripts/test_proof.py` since spec 148, the script a guard and a shim |

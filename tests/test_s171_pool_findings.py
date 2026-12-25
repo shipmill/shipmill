@@ -16,8 +16,8 @@ from shipmill.domain.items.label import Labels
 from shipmill.domain.items.pool_findings import PoolDirection
 from shipmill.domain.items.pool_item import Pool, PoolItem
 from shipmill.domain.items.pool_proposal import is_proposal_id, ref_of
+from shipmill.domain.items.pull_plan import plan_serves
 from shipmill.errors import ReleaseError
-from shipmill.pr_plan import _gate
 
 from .test_pool import FIXTURE, fixture_pool, pull
 
@@ -42,7 +42,7 @@ def moved(pool: Pool) -> Pool:
 
 
 def found(pool: Pool, viewer: str, direction: PoolDirection | None, slots: int | None) -> pool_findings.Findings:
-    return pool_findings.find(pool, viewer, direction, slots, _gate().plan_serves)
+    return pool_findings.find(pool, viewer, direction, slots, plan_serves)
 
 
 def as_kept(value: object) -> Any:
@@ -93,9 +93,7 @@ def test_s171_36_changed_a_number_past_eighteen_digits_names_no_item_and_no_goal
     with pytest.raises(ReleaseError, match="no owner/name#N"):
         pool_record.parse_ref(f"Acme/App#{longer}")
     body = f"## Plan\n\n- Serves: G-{longer}, G-{longest}, G-12\n"
-    assert pool_findings.plan_serves(pull(9, body), _gate().plan_serves) == pool_findings.Serves(
-        (f"G-{longest}", "G-12")
-    )
+    assert pool_findings.plan_serves(pull(9, body), plan_serves) == pool_findings.Serves((f"G-{longest}", "G-12"))
 
 
 def test_s171_36_changed_a_fence_is_the_grammars() -> None:

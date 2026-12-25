@@ -263,23 +263,24 @@ The `shipmill gh` part needs no move and is built first, reading the gate's pros
   written as `#N` (#1321). An issue waiting on its question holds the pull request in
   NEEDS_DECISION (#1942). A thread cut off at 100 comments that may hold an unhandled veto reads
   BLOCKED (#1330), and so does an open incident on the latest deploy (#1481)
-- S-154-6: Without `--json`, `pr_gate.py`'s stdout, stderr, and exit code are byte for byte what
-  they are on `origin/main` before this spec, for every existing fixture of its tests: no line
-  carries a code
-- S-154-7: `pr_gate.py <n> --json` prints one JSON object with `ok`, `operation` `pr-gate`,
-  `exit`, and `prs`. Each pull request's object holds `number`, `verdict`, `exit`, `state`,
+- S-154-6: With `--text`, `pr_gate.py`'s stdout and a verdict's exit code are byte for byte what they
+  are on `origin/main` before this spec, for every existing fixture of its tests: no line carries a
+  code. Off a terminal it prints the JSON object without a flag, and a refusal goes to stdout as every
+  command's does (amended in #3518, spec 171)
+- S-154-7: `pr_gate.py <n> --json` prints one JSON object with `ok`, true whenever it judged, `command`
+  `script pr-gate` (`operation` `pr-gate` until #3518), `exit`, and `prs`. Each pull request's object holds `number`, `verdict`, `exit`, `state`,
   `mergeable`, `base`, `head`, `refusals`, and `lines`, and each refusal holds `code`, `rule`,
   `message`, `fix`, and `next` as the table gives them. `lines` equals the lines the same run
-  prints for that pull request without `--json`. Nothing goes to stderr, and the exit code is the
-  one the same run exits with without `--json`, `--wait` and `--park` included. A
+  prints for that pull request with `--text`. Nothing goes to stderr, and the exit code is the
+  one the same run exits with on `--text`, `--wait` and `--park` included. A
   `no checks:` pull request's `NO_CHECKS` has `next` `gate`, and `maintainer` when `--park`
   parked it in that run
 - S-154-8: With `--json`, a closed pull request lists `PR_CLOSED`, a conflicting one
   `HEAD_CONFLICTS`, and one whose mergeability is `UNKNOWN` `MERGEABILITY_PENDING`, each before
   the refusals of its lines, and the refusals of the lines follow in the order the lines print
-- S-154-9: With `--json`, a state the gate can't judge prints the object with `prs` empty and a
-  top-level `refusals` holding one `FAILED` refusal with today's message, and exits 2; a gh
-  failure does the same and exits 1
+- S-154-9: With `--json`, a state the gate can't judge prints `ok` false, `command` and a top-level
+  `refusals` holding one `FAILED` refusal with today's message, with no `exit` or `prs`, and exits 2; a
+  gh failure does the same, and exits 2 as well, no longer 1 (amended in #3518, spec 171)
 - S-154-10: An UNREVIEWED pull request whose newest merge record names no writer lists
   `REVIEW_NO_WRITER` with `rule` `S-118-11`, `fix` null, and `next` `gate`, in `--json`, its
   `message` the text of its `unreviewed:` line, and that line in `lines` as the prose prints it

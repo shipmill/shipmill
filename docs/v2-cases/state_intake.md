@@ -399,7 +399,7 @@ now, so a title can't start a line of its own
 | `tests/test_s169_plan_section.py::test_s169_12_changed_two_plans_for_intake_and_test_proof` | `tests/test_s169_plan_section.py::test_s169_12_changed_two_plans_for_intake_and_test_proof` |
 | `tests/test_s3415_refusal_reason.py::test_3415_intake_names_why_product_show_refused` | struck: `state intake` reads the direction in this process, with no `product show` child to refuse |
 | `tests/test_scripts_all_in_package.py::test_s148_9_fleet_runs_each_child_as_its_package_command` | `tests/test_scripts_all_in_package.py::test_s148_9_fleet_runs_each_child_as_its_package_command` |
-| `tests/test_scripts_all_in_package.py::test_s148_9_the_merge_gate_and_intake_read_their_siblings_by_import` | `tests/test_scripts_all_in_package.py::test_s148_9_the_merge_gate_reads_its_siblings_by_import` |
+| `tests/test_scripts_all_in_package.py::test_s148_9_the_merge_gate_and_intake_read_their_siblings_by_import` | struck: the merge gate is a command since spec 171, with no sibling scripts |
 | `tests/test_state_triage.py::test_s169_19_intake_stops_on_a_room_it_cant_read` | struck: the room is a field of the triage read's result, never parsed |
 | `tests/test_state_triage.py::test_s169_19_no_other_module_runs_the_command` | `tests/test_state_triage.py::test_s169_19_no_other_module_runs_the_command` |
 | `tests/test_state_triage.py::test_s169_19_intake_hands_its_config_to_the_room_read` | `tests/test_state_intake.py::test_s169_26_under_wip_the_room_is_triages` |

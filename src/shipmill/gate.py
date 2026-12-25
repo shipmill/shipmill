@@ -4440,8 +4440,9 @@ def pr_gate_verdicts(
         if len(read) == len(numbers):
             return Verdicts(read)
         missing = ", ".join(f"#{n}" for n in numbers if n not in read)
-        # its own error, never another pull request's verdict line
-        said = proc.stderr.strip().splitlines()[0] if proc.stderr.strip() else f"printed no verdict for {missing}"
+        # its own error, never another pull request's verdict line: its JSON's refusal, else what stderr says
+        told = merge_gate.refusal(proc.stdout) or proc.stderr.strip()
+        said = told.splitlines()[0] if told else f"printed no verdict for {missing}"
         return Verdicts(read, f"pr_gate.py exited {proc.returncode}: {said}")
 
     return verdicts

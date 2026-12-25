@@ -1,17 +1,14 @@
 """Spec 085: the skills write and keep to an issue's allowed files (S-085-11, S-085-12), text
 checks over the files that say so"""
 
-import inspect
 import re
-from pathlib import Path
 
 from shipmill.bundle import skills_dir
-from shipmill.scripts import pr_gate
 
 TRIAGE = skills_dir() / "github-issue-triage" / "references"
 RESOLVE = skills_dir() / "github-issue-resolve" / "SKILL.md"
 LANDING = skills_dir() / "github-pr-triage" / "references" / "landing.md"
-PR_GATE = Path(inspect.getfile(pr_gate))  # pr_gate.py's logic and docstring (spec 148, S-148-9)
+RULES = skills_dir() / "github-pr-triage" / "references" / "merge-gate.md"
 
 
 def section(text: str, heading: str) -> str:
@@ -62,8 +59,8 @@ def test_s085_12_landing_asks_a_files_hold_with_the_needs_decision_question() ->
     assert "never on a new verdict on the issue" in line
 
 
-def test_s085_12_pr_gates_docstring_names_the_files_lines_and_exit_5() -> None:
-    doc = PR_GATE.read_text(encoding="utf-8").split('"""', 2)[1]
+def test_s085_12_merge_gate_reference_names_the_files_lines_and_exit_5() -> None:
+    doc = RULES.read_text(encoding="utf-8")
     flat = " ".join(doc.split())  # its lines wrap anywhere, the lines' two leading spaces read as one
     assert "A path none covers reads NEEDS_DECISION, exit 5, ` files: <path> is outside what #A allows`" in flat
     assert "` files: and <k> more outside the allowed files`" in flat

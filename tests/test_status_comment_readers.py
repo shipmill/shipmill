@@ -46,7 +46,7 @@ READERS = {
     "triage_state.py": SCRIPTS / "triage_state.py",
     "upstream_reports.py": ROOT / "src" / "shipmill" / "domain" / "items" / "upstream_reports.py",
     "watch_state.py": SKILLS / "github-ship-watch" / "scripts" / "watch_state.py",
-    "pr_gate.py": ROOT / "src" / "shipmill" / "scripts" / "pr_gate.py",  # its logic (S-148-9)
+    "pr_gate.py": ROOT / "src" / "shipmill" / "commands" / "script_pr__gate.py",  # its logic (S-171-18)
 }
 REPO = ("o", "r")
 BOT = "shipmill-o[bot]"

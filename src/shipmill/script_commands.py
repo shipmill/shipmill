@@ -28,7 +28,6 @@ COMMANDS: Mapping[str, Mapping[str, Path]] = {
         "suite-lock": Path("github-issue-triage/scripts/suite_lock.py"),
         "changelog-guard": Path("github-pr-triage/scripts/changelog_guard.py"),
         "failed-tests": Path("github-pr-triage/scripts/failed_tests.py"),
-        "pr-gate": Path("github-pr-triage/scripts/pr_gate.py"),
         "release-ready": Path("github-pr-triage/scripts/release_ready.py"),
         "test-proof": Path("github-pr-triage/scripts/test_proof.py"),
         "gh-call": Path("github-ship-watch/scripts/gh_call.py"),
@@ -52,7 +51,6 @@ MOVED: Mapping[str, Mapping[str, str]] = {
         # github-pr-triage's (S-148-9)
         "changelog-guard": "shipmill.scripts.changelog_guard",
         "failed-tests": "shipmill.scripts.failed_tests",
-        "pr-gate": "shipmill.scripts.pr_gate",
         "release-ready": "shipmill.scripts.release_ready",
         "test-proof": "shipmill.scripts.test_proof",
     },
@@ -60,7 +58,7 @@ MOVED: Mapping[str, Mapping[str, str]] = {
 
 HELP = {
     STATE: "run a skill's state reader: triage, upstream, watch, intake, or setup, with its arguments (spec 148)",
-    SCRIPT: "run another skill script by its name, its file's stem with - for _, such as pr-gate or specs check,"
+    SCRIPT: "run another skill script by its name, its file's stem with - for _, such as chains or specs check,"
     " with its arguments (spec 148)",
 }
 

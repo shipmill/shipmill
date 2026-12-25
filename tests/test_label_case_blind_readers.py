@@ -11,9 +11,10 @@ from typing import Any
 import pytest
 
 from shipmill import item_rules, model
+from shipmill.domain.gate.zone_reads import WindowRead
 from shipmill.domain.items import closed_rules, triage_text, upstream_reports
+from shipmill.domain.items.window import WindowNow, queued
 from shipmill.ops.gate_answer import label_names
-from shipmill.scripts import pr_gate
 from shipmill.state import setup
 
 from . import questions, threads, triage_rules, verdicts
@@ -139,9 +140,9 @@ def test_s151_11_upstream_reads_a_report_labelled_needs_decision_in_another_case
     assert upstream_reports.decision(issue(*comments, labels=("Upstream", spelling)), None) == lower
 
 
-def window(labels: tuple[str, ...], bypass: tuple[str, ...] = ()) -> pr_gate.Window:
+def window(labels: tuple[str, ...], bypass: tuple[str, ...] = ()) -> WindowRead:
     moment = dt.datetime(2026, 11, 16, 9, 0, tzinfo=dt.UTC)
-    return pr_gate.Window("UTC", False, moment, labels, bypass, moment)
+    return WindowRead(WindowNow("UTC", False, moment, moment), labels, bypass)
 
 
 def test_s151_12_the_land_window_holds_a_pr_labelled_in_another_case() -> None:
@@ -151,9 +152,8 @@ def test_s151_12_the_land_window_holds_a_pr_labelled_in_another_case() -> None:
     assert held.held(("Rollout:High", "Full-CI")) == ()
     assert held.held(("docs",)) == ()
     now = dt.datetime(2026, 11, 16, 8, 0, tzinfo=dt.UTC)
-    assert held.queued(("Rollout:High",), now) == (
-        "held by the land window (rollout:high); opens 2026-11-16 09:00 UTC",
-    )
+    [line] = queued(held.now, held.held(("Rollout:High",)), now)
+    assert line.text == "held by the land window (rollout:high); opens 2026-11-16 09:00 UTC"
 
 
 def test_s151_12_the_gate_reads_an_issues_labels_case_blind() -> None:

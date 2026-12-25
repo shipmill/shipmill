@@ -447,3 +447,22 @@ RUN_URL = re.compile(
     r"(?:/attempts/(?P<attempt>\d+)|/job/\d+)?/?(?![\w/])"
 )
 SPEC_NAME = re.compile(r"[0-9]{3,}-[a-z0-9]+(?:-[a-z0-9]+)*\.md")
+
+# the merge gate's (spec 171, slice 8): the base branches a hotfix lands in, `hotfix/<name>` and, with
+# [lanes.hotfix], `release/X.Y`; the release a plugin.json names; a workflow's pull-request event named
+# anywhere in it; and a requirement and a version as `uvx --from` reads one (F-7, #3076)
+HOTFIX_BASE = re.compile(r"hotfix/.+")
+RELEASE_BASE = re.compile(r"release/[0-9]+\.[0-9]+")
+PLUGIN_VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)")
+PULL_REQUEST_EVENT = re.compile(r"\b(?:pull_request(?:_target)?|merge_group)\b")
+TOOL_REQUIREMENT = re.compile(
+    r"(?P<name>[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)\s*(?P<extras>\[[^\]]*\])?\s*(?P<spec>(?:[=<>!~]|@).*)?"
+)
+TOOL_VERSION = re.compile(r"[0-9]+(?:\.[0-9]+)*(?:(?:a|b|rc)[0-9]+)?(?:\.post[0-9]+)?(?:\.dev[0-9]+)?")
+TOOL_SEPARATORS = re.compile(r"[-_.]+")  # one `-` in a normalised package name (PEP 503)
+NAMED_COMMIT = re.compile(r"(?<![\w])[0-9a-f]{7,40}(?![\w])")  # a commit an incident's text names
+
+
+def whole_tag(tag: str) -> re.Pattern[str]:
+    """tag as a whole word of an incident's text: v1.2 isn't named by v1.2.3 or by a path (#1481)"""
+    return re.compile(rf"(?<![\w.\-/]){re.escape(tag)}(?![\w\-/]|\.\w)")

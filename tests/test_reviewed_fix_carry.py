@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from . import gate_command as gate
 from . import questions
 from . import reviews as records
 from .test_allowed_files import outside, verdict
@@ -21,7 +22,6 @@ from .test_pr_gate import (
     classify_as,
     comment,
     committed,
-    gate,
     git,
     headed,
     recorded,

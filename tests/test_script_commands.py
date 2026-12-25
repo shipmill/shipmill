@@ -61,7 +61,7 @@ def script_help(script: Path) -> subprocess.CompletedProcess[str]:
 def test_s148_1_the_table_names_every_script_and_only_scripts_that_exist() -> None:
     on_disk = {p.relative_to(SKILLS) for p in SKILLS.glob("*/scripts/*.py")}
     named = [path for _, _, path in EVERY]
-    assert len(named) == len(set(named)) == 11
+    assert len(named) == len(set(named)) == 10
     moved = {Path("github-ship-watch", "scripts", f"{name}.py") for name in ("metrics", "trends")}  # spec 169, slice 12
     moved |= {Path("github-ship-watch", "scripts", "retro.py")}  # slices 13 and 14
     moved |= {Path("product-intake", "scripts", "plans.py")}  # slice 16
@@ -69,7 +69,9 @@ def test_s148_1_the_table_names_every_script_and_only_scripts_that_exist() -> No
     moved |= {UPSTREAM_SCRIPT, Path("github-pr-triage", "scripts", "shipped.py")}  # slice 9
     moved |= {Path("github-ship-watch", "scripts", "watch_state.py")}  # slice 19
     moved |= {Path("github-ship-watch", "scripts", "fleet.py")}  # slice 21
-    moved |= {Path("github-pr-triage", "scripts", f"{name}.py") for name in ("landed", "base_red")}  # spec 171
+    moved |= {
+        Path("github-pr-triage", "scripts", f"{name}.py") for name in ("landed", "base_red", "pr_gate")
+    }  # spec 171
     moved |= {Path("github-issue-triage", "scripts", "chains.py")}  # spec 171, slice 15
     assert set(named) | moved == on_disk
     assert set(COMMANDS[STATE]) == {"setup"}
@@ -239,7 +241,7 @@ def test_s148_2_on_python_310_a_script_beside_the_package_runs_the_pinned_comman
 def test_s148_2_without_uvx_a_script_exits_2_naming_the_command_and_uv(plugin: Path, tmp_path: Path) -> None:
     empty = tmp_path / "empty"
     empty.mkdir()
-    script = plugin / "skills" / COMMANDS[SCRIPT]["pr-gate"]
+    script = plugin / "skills" / "github-pr-triage/scripts/pr_gate.py"
     ran = subprocess.run(
         [sys.executable, str(script), "7", "--wait"],
         env={**os.environ, "PATH": str(empty)},

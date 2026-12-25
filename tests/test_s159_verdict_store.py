@@ -20,18 +20,27 @@ import pytest
 from shipmill import item_cache, item_list, merge_gate, model, verdict_row
 from shipmill.commands import window as window_command
 from shipmill.commands.items_show import verdict_inputs
+from shipmill.commands.script_pr__gate import stored
 from shipmill.config import Table, loads
-from shipmill.domain.gate.verdict_inputs import cut_off
+from shipmill.domain.gate.merge_verdict import VERDICT_NAMES, Check
+from shipmill.domain.gate.verdict_inputs import INPUTS, Inputs, cut_off
+from shipmill.domain.items.window import queued
 from shipmill.errors import ReleaseError
 from shipmill.forge.gate_base import docs_since
+from shipmill.forge.gate_gh import EXECUTE
+from shipmill.forge.gate_incidents import Incidents, open_holds
+from shipmill.forge.gate_shipmill import parse_window
 from shipmill.forge.maintainers import Maintainers
 from shipmill.item_cache import Cache
 from shipmill.model import BaseHead, GateRecord, ItemRef, Rollup, StoredRefusal, StoredVerdict, VerdictKey
 from shipmill.ops import item_answer
+from shipmill.ops.refusal import HOLD_CODES
+from shipmill.ops.verdict_key import BaseTip, Rules, verdict_key
 from shipmill.policy.land_window import read as read_window
 from shipmill.policy.merge_base import BaseSettings
 from shipmill.present import json_of
 
+from . import gate_command as gate
 from . import item_commands, source_tree
 from . import test_pr_gate as pg
 from .conftest import Repo, at_origin_head
@@ -41,7 +50,6 @@ from .test_land_window import pr as merged_pull
 from .test_s158_item_cache import GIT_ENV, LOCAL, T0, Clock, Forge, pull
 from .test_s158_items_show import NOW, S149_3, Store
 
-gate = pg.gate
 SRC = Path(model.__file__).parent
 ROOT = SRC.parent.parent
 REPO = "demo/app"
@@ -178,10 +186,7 @@ def test_3260_a_fork_judged_beside_another_keeps_the_inputs_it_keeps_alone(tmp_p
 
 
 # what a judgment read of the head's and the base's checks, agreeing with keyed()'s rollups
-GREEN_READS: dict[str, Any] = {
-    "head_checks": [gate.Check("test", True, "SUCCESS")],
-    "base_checks": [gate.Check("test", True, "SUCCESS")],
-}
+GREEN = (Check("test", True, "SUCCESS"),)
 
 
 def person() -> dict[str, Any]:
@@ -288,26 +293,26 @@ class Answers:
 @contextmanager
 def judging(answers: dict[str, str]) -> Iterator[Any]:
     """One judgment in progress, its gh answered by answers: what it reads goes to its inputs"""
-    inputs = gate.Inputs()
-    executed = gate.EXECUTE.set(Answers(answers))
-    reading = gate.INPUTS.set(inputs)
+    inputs = Inputs()
+    executed = EXECUTE.set(Answers(answers))
+    reading = INPUTS.set(inputs)
     try:
         yield inputs
     finally:
-        gate.INPUTS.reset(reading)
-        gate.EXECUTE.reset(executed)
+        INPUTS.reset(reading)
+        EXECUTE.reset(executed)
 
 
 S159_3_READS: dict[str, tuple[dict[str, str], Callable[[], object]]] = {
     "a deployment": (
         {"deployments": "[]"},
-        lambda: gate.Incidents(REPO).holds(gate.Base(settings=BaseSettings(environments=("production",))), 7),
+        lambda: Incidents(REPO).holds(BaseSettings(environments=("production",)), 7),
     ),
     "a collaborator's permission": (
         {"permission": json.dumps({"permission": "admin"})},
         lambda: Maintainers(frozenset(), REPO).admin_or_unread("roman"),
     ),
-    "the open shipmill-hold issues": ({"shipmill-hold": "[]"}, lambda: gate.revert_hold("act", 7, REPO)),
+    "the open shipmill-hold issues": ({"shipmill-hold": "[]"}, lambda: open_holds(7, REPO)),
     "a thread cut off at 100 comments": ({}, lambda: cut_off(7, keyed(whole=False))),
     "a compare of 300 files": (
         {"compare": json.dumps([[f"docs/{i}.md", None, None] for i in range(300)])},
@@ -322,9 +327,9 @@ def test_s159_3_a_judgment_that_read_an_input_no_key_names_has_no_key(read: str)
     with judging(answers) as inputs:
         reads()
     assert inputs.unkeyed, read
-    found = gate.verdict_key(7, person(), keyed(), BASE40, inputs, POLICY40, RULES, (), **GREEN_READS)
-    assert found is None
-    assert gate.verdict_key(7, person(), keyed(), BASE40, gate.Inputs(), POLICY40, RULES, (), **GREEN_READS) is not None
+    rest = (POLICY40, Rules(RULES, ()), BaseTip(BASE40, GREEN), GREEN)
+    assert verdict_key(7, person(), keyed(), inputs, *rest) is None
+    assert verdict_key(7, person(), keyed(), Inputs(), *rest) is not None
 
 
 def test_s159_3_a_run_that_read_a_cut_off_thread_records_nothing(tmp_path: Path) -> None:
@@ -362,7 +367,7 @@ def test_s159_1_no_key_part_is_read_later_than_the_input_it_stands_for(tmp_path:
     assert [(k.checks, k.base.rollup if k.base else None) for _, k, _ in store.puts] == [
         (Rollup.SUCCESS, Rollup.FAILURE)
     ]
-    assert store.puts[0][2].word == gate.VERDICT_NAMES[proc.returncode]
+    assert store.puts[0][2].word == VERDICT_NAMES[proc.returncode]
 
 
 @pytest.mark.parametrize(
@@ -384,7 +389,7 @@ def test_s159_3_a_source_checkout_is_an_editable_install_or_a_dev_or_local_versi
 def test_s159_3_a_run_from_a_source_checkout_records_nothing(tmp_path: Path) -> None:
     assert item_cache.source_checkout()  # the tests run from the editable install
     clone = pg.checkout(tmp_path, {})
-    gate.stored(str(clone), [(key(), verdict())])
+    stored(str(clone), [(key(), verdict())])
     folder = item_cache.state_folder(clone)
     assert folder is not None
     assert not folder.exists() or not list(folder.glob("items-v*.db"))
@@ -555,12 +560,12 @@ def test_s159_8_a_reader_applies_the_window_with_its_own_clock(now: dt.datetime,
     # what pr_gate.py prints at now, from `shipmill window --json` at now
     settings: Any = SimpleNamespace(land_window=window, refused=())
     merges = FakeGraphql({"rollout:high": [merged_pull(last.isoformat())]})
-    printed = gate.parse_window(json.dumps(json_of(window_command.read(settings, merges, now))), "origin/main")
+    printed = parse_window(json.dumps(json_of(window_command.read(settings, merges, now))), "origin/main")
     assert printed is not None
-    expected = [f"  queued: {line}" for line in printed.queued(stored.held, now)]
+    expected = [f"  queued: {line.text}" for line in queued(printed.now, stored.held, now)]
     assert list(shown.lines[1:]) == expected
     assert shown.lines[0].startswith(f"#7 {word} ")
-    codes = [getattr(line, "code", None) for line in printed.queued(stored.held, now)]
+    codes = [HOLD_CODES[line.hold] for line in queued(printed.now, stored.held, now)]
     assert [r["code"] for r in shown.refusals] == codes
 
 
@@ -875,11 +880,10 @@ def test_s159_15_the_store_is_a_protocol_and_the_logic_imports_no_cache() -> Non
     banned = {"sqlite3", "shipmill.item_cache"}
     for path in (SRC / "model.py", SRC / "verdict_row.py", SRC / "ops" / "item_answer.py"):
         assert not imports(path) & banned, path.name
-    # pr_gate.py's judgment: everything but its entry point's adapter (`stored`) and spec 158's
-    # facts write (`record_pull`)
-    pr_gate = SRC / "scripts" / "pr_gate.py"
-    assert not imports(pr_gate, frozenset({"stored", "record_pull"})) & banned
-    assert "shipmill.item_cache" in imports(pr_gate)  # and those two alone build it
+    # the gate's judgment: everything but its adapter for the store, `stored`
+    pr_gate = SRC / "commands" / "script_pr__gate.py"
+    assert not imports(pr_gate, frozenset({"stored"})) & banned
+    assert "shipmill.item_cache" in imports(pr_gate)
     fake: model.VerdictStore = Kept()  # the tests above run on this fake, a VerdictStore for mypy too
     assert fake.get(ItemRef(REPO, 7), key()) is None
 
@@ -905,13 +909,7 @@ def test_s159_16_every_column_is_verdict_rows_and_a_verdict_round_trips(cache: C
 
 
 def test_s159_17_model_queued_is_the_one_window_rule() -> None:
-    method = next(
-        n
-        for n in ast.walk(ast.parse((SRC / "scripts" / "pr_gate.py").read_text(encoding="utf-8")))
-        if isinstance(n, ast.FunctionDef) and n.name == "queued"
-    )
-    calls = {ast.unparse(c.func) for c in ast.walk(method) if isinstance(c, ast.Call)}
-    assert "model.queued" in calls
+    assert "shipmill.domain.items.window.queued" in imports(SRC / "commands" / "script_pr__gate.py")
     for path in source_tree.files():  # the queued: line is built in domain/items/window.py alone (spec 166)
         built = [
             n

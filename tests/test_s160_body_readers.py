@@ -7,12 +7,11 @@ from typing import Any
 
 from shipmill import item_facts, item_marks
 from shipmill.domain.items import closed_rules, intake_answers, item_rules, item_text, upstream_reports
-from shipmill.domain.items.pull_text import spec_refs
+from shipmill.domain.items.pull_text import repairs_of, spec_refs
 from shipmill.domain.items.upstream_reports import Child
 from shipmill.model import GoalRef
 from shipmill.ops import spec_approval
 from shipmill.ops.gate_thread import body_reading
-from shipmill.pr_plan import _gate
 from shipmill.state import triage
 
 from . import items, threads, triage_rules
@@ -107,11 +106,10 @@ def test_s160_the_agents_spec_for_pair_names_its_issue_whatever_a_reading_says()
 
 
 def test_s160_a_persons_repairs_line_repairs_nothing_and_its_reading_does() -> None:
-    gate = _gate()
-    assert gate.repairs_of(REPAIRS) == []
-    assert gate.repairs_of(REPAIRS, body_reading(pull(REPAIRS), BOT)) == []
-    assert gate.repairs_of(REPAIRS, body_reading(pull(REPAIRS, repairs=RUN), BOT)) == [RUN]
-    assert gate.repairs_of(items.repair(RUN)) == [RUN]
+    assert repairs_of(REPAIRS) == []
+    assert repairs_of(REPAIRS, body_reading(pull(REPAIRS), BOT)) == []
+    assert repairs_of(REPAIRS, body_reading(pull(REPAIRS, repairs=RUN), BOT)) == [RUN]
+    assert repairs_of(items.repair(RUN)) == [RUN]
 
 
 def test_s160_a_reading_a_person_pasted_counts_for_nothing_where_the_app_is_set() -> None:

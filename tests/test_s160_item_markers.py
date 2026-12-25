@@ -16,12 +16,11 @@ from shipmill.app_gh import BodyEdit, hold_edit_by_operation, hold_malformed_mar
 from shipmill.commands import marker_render
 from shipmill.domain.items import intake_answers, intake_rows, item_rules, item_text, triage_text
 from shipmill.domain.items.origin import Origin
-from shipmill.domain.items.pull_text import spec_refs
+from shipmill.domain.items.pull_text import repairs_of, spec_refs
 from shipmill.forge import item_facts
 from shipmill.model import Association, Author, CommentRef, GoalRef, ItemRef, Marker, TextFacts
 from shipmill.operations import Code, Refused
 from shipmill.ops import spec_approval
-from shipmill.pr_plan import _gate
 from shipmill.state import intake
 
 from . import items
@@ -58,7 +57,7 @@ def test_s160_7_revert_open_opens_its_body_with_the_repairs_pair() -> None:
     )
     assert read(marked(body)).repairs == RUN
     assert f"Repairs: {RUN}" in body and "Reverts #5" in body
-    assert _gate().repairs_of(marked(body)) == [RUN]
+    assert repairs_of(marked(body)) == [RUN]
 
 
 def test_s160_7_permission_notice_opens_with_the_check_pair_above_its_marker() -> None:
@@ -162,7 +161,7 @@ def test_s160_7_shipmills_own_item_prose_counts_for_nothing(prose: str) -> None:
     assert intake_rows.evidence(body, "o", "r") == set() and intake_answers.served_goals(node, None) == []
     assert item_text.spec_for(body) is None
     assert spec_refs(body) == [] and spec_approval.spec_refs(body) == []
-    assert _gate().repairs_of(body) == []
+    assert repairs_of(body) == []
 
 
 def test_s160_7_shipmills_own_pair_is_what_the_readers_read() -> None:
@@ -179,7 +178,7 @@ def test_s160_7_shipmills_own_pair_is_what_the_readers_read() -> None:
     ) == ["G-2"]
     assert item_text.spec_for(items.spec_pull("#3")) == (None, 3)
     assert spec_refs(items.spec_pull("#3")) == [(None, 3)] == spec_approval.spec_refs(items.spec_pull("#3"))
-    assert _gate().repairs_of(items.repair(RUN)) == [RUN]
+    assert repairs_of(items.repair(RUN)) == [RUN]
 
 
 # -- marker render and shipmill gh -------------------------------------------------------------

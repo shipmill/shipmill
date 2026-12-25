@@ -17,7 +17,6 @@ import pytest
 from shipmill.domain.grammar import RepoName
 from shipmill.forge import fleet_reads
 from shipmill.script_commands import COMMANDS, MOVED, SCRIPT, STATE, child, child_failure
-from shipmill.scripts import pr_gate
 
 from . import fleet_out, source_tree
 
@@ -49,7 +48,7 @@ COMMANDED = {Path("github-ship-watch", "scripts", f"{name}.py") for name in ("fl
 COMMANDED |= {Path("product-intake", "scripts", "plans.py"), Path("github-pr-triage", "scripts", "shipped.py")}
 COMMANDED |= {Path("github-issue-triage", "scripts", f"{name}_state.py") for name in ("triage", "upstream")}
 COMMANDED |= {Path("product-intake", "scripts", "intake_state.py")}
-COMMANDED |= {Path("github-pr-triage", "scripts", f"{name}.py") for name in ("landed", "base_red")}
+COMMANDED |= {Path("github-pr-triage", "scripts", f"{name}.py") for name in ("landed", "base_red", "pr_gate")}
 COMMANDED |= {Path("github-ship-watch", "scripts", "watch_state.py")}
 COMMANDED |= {Path("github-issue-triage", "scripts", "chains.py")}
 """The scripts of commands that moved to shipmill.commands (specs 169 and 171), which run the command"""
@@ -116,12 +115,6 @@ def test_s148_9_fleet_runs_each_child_as_its_package_command() -> None:
         (*child(SCRIPT, "chains"), "impact"): fleet_reads.impact_command([repo], None),
     }
     assert all(tuple(cmd[: len(prefix)]) == prefix for prefix, cmd in given.items())
-
-
-def test_s148_9_the_merge_gate_reads_its_siblings_by_import() -> None:
-    assert child(SCRIPT, "specs") == pr_gate.SPECS_COMMAND
-    assert pr_gate.specs_script() is importlib.import_module("shipmill.scripts.specs")
-    assert pr_gate.triage_state() is importlib.import_module("shipmill.state.triage")
 
 
 def test_s148_9_a_child_command_prints_and_exits_as_the_cli_in_any_folder(tmp_path: Path) -> None:

@@ -11,6 +11,7 @@ from typing import Any
 from shipmill.domain.items import item_rules, item_text
 from shipmill.state import triage
 
+from . import gate_command as gate
 from . import items
 from .test_pr_gate import (
     BOT,
@@ -19,7 +20,6 @@ from .test_pr_gate import (
     MAIN_READY,
     REFUSED_LINE,
     body_read,
-    gate,
     part_of,
     pr,
     read_part,

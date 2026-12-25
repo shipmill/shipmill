@@ -2,17 +2,17 @@
 pr_gate.py and merge only the head it reads READY (S-055-1, S-055-2, S-055-3). No test reaches
 the network: the pull request is FakeReads, pr_gate.py FakeGate, GitHub MintApi"""
 
-import importlib.util
-import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from shipmill.app_gh import merge_pins, pinned
+from shipmill.domain.gate.merge_verdict import Check, Gate
 from shipmill.errors import ReleaseError
 from shipmill.merge_gate import gate_command
-from shipmill.pr_plan import _gate
+from shipmill.ops.gate_lines import lines
+from shipmill.script_commands import SCRIPT, child
 
 from .conftest import POLICY, Repo
 from .test_agent_marker import HOST_IDENTITY
@@ -36,8 +36,8 @@ from .test_app_gh_merge import (
 )
 from .test_credit import APP_LOGIN, NoSlugApi
 
-# pr_gate.py's logic, run as its own process with the App's env: the package module (S-148-9)
-PR_GATE = [sys.executable, "-P", "-m", "shipmill.scripts.pr_gate"]
+# `script pr-gate`, run as its own process with the App's env (S-148-9)
+PR_GATE = [*child(SCRIPT, "pr-gate")]
 
 
 def run(repo: Repo, tmp_path: Path, args: list[str], gate: FakeGate, **kwargs: Any) -> tuple[Runner, str | None]:
@@ -63,10 +63,11 @@ def test_s055_1_every_spelling_of_a_merge_runs_the_wheels_pr_gate_with_the_apps_
     runner, refused = run(repo, tmp_path, args, gate)
     assert refused is None and len(runner.calls) == 1
     [(cmd, env)] = gate.calls
-    assert cmd[:4] == PR_GATE
-    assert cmd[4:8] == ["7", "-R", REPO, "--checkout"]
-    assert Path(cmd[8]).resolve() == repo.root.resolve()
-    assert cmd[9:] == ["--bot-login", APP_LOGIN, "--json"]  # its refusals' fix and next (S-154-4)
+    start, given = cmd[: len(PR_GATE)], cmd[len(PR_GATE) :]
+    assert start == PR_GATE
+    assert given[:4] == ["7", "-R", REPO, "--checkout"]
+    assert Path(given[4]).resolve() == repo.root.resolve()
+    assert given[5:] == ["--bot-login", APP_LOGIN, "--json"]  # its refusals' fix and next (S-154-4)
     assert env["GH_TOKEN"] == "token-1"  # the App's token
 
 
@@ -82,7 +83,7 @@ def test_s055_1_a_branch_auto_and_a_pinned_merge_run_the_gate_too(repo: Repo, tm
     gate = FakeGate(verdict("PENDING", FULL) + "\n  pending: test (running)\n", 3)
     _, refused = run(repo, tmp_path, args, gate)
     assert refused is not None and "is refused: pr_gate.py reads #7 PENDING" in refused
-    assert [cmd[4] for cmd, _ in gate.calls] == ["7"]
+    assert [cmd[len(PR_GATE)] for cmd, _ in gate.calls] == ["7"]
 
 
 @pytest.mark.parametrize(
@@ -122,11 +123,11 @@ def test_s055_1_the_never_zone_and_label_holds_refuse_before_the_gate_runs(
 
 
 def test_s055_1_the_lines_pr_gate_renders_are_the_ones_read(repo: Repo, tmp_path: Path) -> None:
-    gate, key = _gate(), connected(repo, tmp_path)
-    ready = gate.Gate(7, "OPEN", "MERGEABLE", "main", FULL, (gate.Check("test", True, "SUCCESS"),))
-    runner, refused = run(repo, tmp_path, ["pr", "merge", "7"], FakeGate(gate.render(ready) + "\n"), key=key)
+    key = connected(repo, tmp_path)
+    ready = Gate(7, "OPEN", "MERGEABLE", "main", FULL, (Check("test", True, "SUCCESS"),))
+    runner, refused = run(repo, tmp_path, ["pr", "merge", "7"], FakeGate("\n".join(lines(ready)) + "\n"), key=key)
     assert refused is None and runner.calls[0][1:] == pinned_to(["pr", "merge", "7"])
-    held = gate.render(gate.Gate(7, "OPEN", "MERGEABLE", "main", FULL, (), asks=("scope: x",)))
+    held = "\n".join(lines(Gate(7, "OPEN", "MERGEABLE", "main", FULL, (), asks=("scope: x",))))
     _, refused = run(repo, tmp_path, ["pr", "merge", "7"], FakeGate(held + "\n", 5), key=key)
     assert refused is not None and refused.splitlines()[1:] == held.splitlines()
     assert "is refused: pr_gate.py reads #7 NEEDS_DECISION" in refused
@@ -134,8 +135,7 @@ def test_s055_1_the_lines_pr_gate_renders_are_the_ones_read(repo: Repo, tmp_path
 
 def test_s055_1_gate_command_names_a_script_the_wheel_ships(tmp_path: Path) -> None:
     cmd = gate_command(7, REPO, tmp_path, APP_LOGIN)
-    assert importlib.util.find_spec(cmd[3]) is not None  # the wheel's own module, S-148-9
-    assert cmd == [*PR_GATE, "7", "-R", REPO, "--checkout", str(tmp_path), "--bot-login", APP_LOGIN]
+    assert cmd == [*PR_GATE, "7", "-R", REPO, "--checkout", str(tmp_path), "--bot-login", APP_LOGIN, "--json"]
 
 
 def test_s055_1_a_merge_as_the_host_runs_no_gate(repo: Repo, tmp_path: Path) -> None:

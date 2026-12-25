@@ -1,0 +1,52 @@
+{
+ "ready": {
+  "pull": "demo/app#7",
+  "repo": "demo/app",
+  "key": "{\"args\":[],\"base\":{\"branch\":\"main\",\"commit\":\"ba5e000000000000000000000000000000000000\",\"rollup\":\"SUCCESS\"},\"checks\":\"SUCCESS\",\"head\":\"abcdef0123456789abcdef0123456789abcdef01\",\"policy\":null,\"pull\":\"demo/app#7\",\"rules\":[\"shipmill 0.411.0\",\"uvx shipmill==0.411.0\"],\"schema\":1,\"threads\":[],\"updated\":\"2026-12-15T09:00:00+00:00\"}",
+  "word": "READY",
+  "lines": "[\"#7 READY state=OPEN mergeable=MERGEABLE base=main head=abcdef0123456789abcdef0123456789abcdef01 checks=1 green=1 pending=0 failed=0\"]",
+  "refusals": "[]",
+  "held": "[]",
+  "last_held_merge": null
+ },
+ "blocked": {
+  "pull": "demo/app#7",
+  "repo": "demo/app",
+  "key": "{\"args\":[],\"base\":{\"branch\":\"main\",\"commit\":\"ba5e000000000000000000000000000000000000\",\"rollup\":\"SUCCESS\"},\"checks\":\"SUCCESS\",\"head\":\"abcdef0123456789abcdef0123456789abcdef01\",\"policy\":null,\"pull\":\"demo/app#7\",\"rules\":[\"shipmill 0.411.0\",\"uvx shipmill==0.411.0\"],\"schema\":1,\"threads\":[],\"updated\":\"2026-12-15T09:00:00+00:00\"}",
+  "word": "BLOCKED",
+  "lines": "[\"#7 BLOCKED state=OPEN mergeable=CONFLICTING base=main head=abcdef0123456789abcdef0123456789abcdef01 checks=1 green=1 pending=0 failed=0\"]",
+  "refusals": "[{\"code\": \"HEAD_CONFLICTS\", \"rule\": \"S-154-5\", \"message\": \"mergeable=CONFLICTING: the head conflicts with its base\", \"fix\": null, \"next\": \"gate\"}]",
+  "held": "[]",
+  "last_held_merge": null
+ },
+ "closing an issue": {
+  "pull": "demo/app#7",
+  "repo": "demo/app",
+  "key": "{\"args\":[],\"base\":{\"branch\":\"main\",\"commit\":\"ba5e000000000000000000000000000000000000\",\"rollup\":\"SUCCESS\"},\"checks\":\"SUCCESS\",\"head\":\"abcdef0123456789abcdef0123456789abcdef01\",\"policy\":\"6194000fcac970fa99e771f2fa55e51e3c91a355\",\"pull\":\"demo/app#7\",\"rules\":[\"shipmill 0.411.0\",\"uvx shipmill==0.411.0\"],\"schema\":1,\"threads\":[[\"demo/app#7\",\"2026-12-15T09:00:00+00:00\"]],\"updated\":\"2026-12-15T09:00:00+00:00\"}",
+  "word": "READY",
+  "lines": "[\"#7 READY state=OPEN mergeable=MERGEABLE base=main head=abcdef0123456789abcdef0123456789abcdef01 checks=1 green=1 pending=0 failed=0\"]",
+  "refusals": "[]",
+  "held": "[\"rollout:high\"]",
+  "last_held_merge": "2026-11-13T15:40:00+00:00"
+ },
+ "running and red base": {
+  "pull": "demo/app#7",
+  "repo": "demo/app",
+  "key": "{\"args\":[],\"base\":{\"branch\":\"main\",\"commit\":\"ba5e000000000000000000000000000000000000\",\"rollup\":\"FAILURE\"},\"checks\":\"SUCCESS\",\"head\":\"abcdef0123456789abcdef0123456789abcdef01\",\"policy\":null,\"pull\":\"demo/app#7\",\"rules\":[\"shipmill 0.411.0\",\"uvx shipmill==0.411.0\"],\"schema\":1,\"threads\":[],\"updated\":\"2026-12-15T09:00:00+00:00\"}",
+  "word": "FAILED",
+  "lines": "[\"#7 FAILED state=OPEN mergeable=MERGEABLE base=main head=abcdef0123456789abcdef0123456789abcdef01 checks=1 green=1 pending=0 failed=0\", \"  base: red: test failed on main@ba5e000\"]",
+  "refusals": "[{\"code\": \"BASE_CHECK_FAILED\", \"rule\": \"D-75\", \"message\": \"test failed on main@ba5e000\", \"fix\": null, \"next\": \"gate\"}]",
+  "held": "[]",
+  "last_held_merge": null
+ },
+ "a tool": {
+  "pull": "demo/app#7",
+  "repo": "demo/app",
+  "key": "{\"args\":[\"--agent\",\"--tool\",\"shipmill==0.411.0\"],\"base\":{\"branch\":\"main\",\"commit\":\"ba5e000000000000000000000000000000000000\",\"rollup\":\"SUCCESS\"},\"checks\":\"SUCCESS\",\"head\":\"abcdef0123456789abcdef0123456789abcdef01\",\"policy\":null,\"pull\":\"demo/app#7\",\"rules\":[\"shipmill 0.411.0\",\"uvx --from shipmill==0.411.0 shipmill\"],\"schema\":1,\"threads\":[],\"updated\":\"2026-12-15T09:00:00+00:00\"}",
+  "word": "READY",
+  "lines": "[\"#7 READY state=OPEN mergeable=MERGEABLE base=main head=abcdef0123456789abcdef0123456789abcdef01 checks=1 green=1 pending=0 failed=0\"]",
+  "refusals": "[]",
+  "held": "[]",
+  "last_held_merge": null
+ }
+}

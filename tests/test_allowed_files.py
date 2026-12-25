@@ -11,6 +11,7 @@ from shipmill.ops import gate_files
 from shipmill.ops.gate_answer import NO_HEAD
 from shipmill.policy import merge_base
 
+from . import gate_command as gate
 from . import items
 from .conftest import Repo
 from .test_app_gh_merge import FakeGate
@@ -29,7 +30,6 @@ from .test_pr_gate import (
     checkout,
     comment,
     committed,
-    gate,
     git,
     headed,
     pr,
