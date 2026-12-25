@@ -67,7 +67,6 @@ def row(state: str) -> Row:
 EVERY_REASON = [
     *(facts(row(s)) for s in STUCK_ROWS),
     *(facts(row(s)) for s in YOURS_ROWS),
-    facts(gate=gate(job=job(loaded=False))),
     facts(gate=gate(job=job(last_exit="2"))),
     facts(gate=gate(job=job(last_run=NOW - dt.timedelta(hours=1)))),
     facts(gate=gate(job=job(last="shipmill: the gate needs a clean checkout", failed=True))),
@@ -166,7 +165,6 @@ def test_s011_13_the_landing_line_carries_the_fix_only_when_no_gate_lands() -> N
 @pytest.mark.parametrize(
     ("changed", "fix"),
     [
-        (gate(job=job(loaded=False)), "launchctl bootstrap gui/501 /u/Library/LaunchAgents/web.plist"),
         (gate(job=job(last_run=NOW - dt.timedelta(hours=1))), f"launchctl kickstart gui/501/{label(REPO)}"),
         (gate(job=job(last_exit="2")), "tail -n 50 /u/gate.log"),
         (gate(job=job(last="shipmill: the gate needs a clean checkout", failed=True)), "tail -n 50 /u/gate.log"),

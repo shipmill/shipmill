@@ -62,17 +62,18 @@ def test_the_gate_checks_state_comes_from_the_jobs_facts(found: Gate, state: Gat
         assert record["state"] == state.value
 
 
-def test_an_unloaded_job_keeps_its_ok_value_and_fix_and_reads_off() -> None:
-    # the "off reads ok" part waits on #2005: only the state is new
+def test_an_unloaded_job_reads_off_and_ok_with_no_fix() -> None:
+    # #2592, the maintainer's answer (option 1): unloading the gate is the maintainer's choice, not a fault
     check = gate_check(gate(job=job(loaded=False)), REPO, NOW, "shipmill")
     assert check.record() == {
         "check": "gate",
-        "ok": False,
+        "ok": True,
         "value": "not loaded, launchd every 15 min",
-        "fixes": [load_fix(FILES.uid, FILES.plist)],
+        "fixes": [],
         "state": "off",
     }
-    assert check.stuck and not check.yours
+    assert not check.stuck and not check.yours
+    assert load_fix(FILES.uid, FILES.plist) not in "\n".join(check.lines())
 
 
 def unread_host(found: Gate) -> Reads:
@@ -100,8 +101,13 @@ def test_only_gate_runs_the_gate_check_alone() -> None:
     found = factory.checks(
         REPO, unread_host(gate(job=job(loaded=False))), "0.26.0", Path("/src/web"), NOW, "x", CheckName.GATE
     )
-    assert [(c.check, c.ok, c.state) for c in found] == [("gate", False, GateState.OFF)]
-    assert exit_code(found) == 1
+    assert [(c.check, c.ok, c.state) for c in found] == [("gate", True, GateState.OFF)]
+    assert exit_code(found) == 0  # #2592: an unloaded gate is off, not a fault
+    failed = factory.checks(
+        REPO, unread_host(gate(job=job(last_exit="2"))), "0.26.0", Path("/src/web"), NOW, "x", CheckName.GATE
+    )
+    assert [(c.check, c.ok, c.state) for c in failed] == [("gate", False, GateState.FAILING)]
+    assert exit_code(failed) == 1
     assert exit_code(factory.checks(REPO, unread_host(gate()), "0.26.0", Path("/"), NOW, "x", CheckName.GATE)) == 0
 
 
@@ -164,11 +170,13 @@ def test_only_gate_json_reads_the_launchd_job_and_nothing_of_github(tmp_path: Pa
     ran = shipmill(replace(given, apps=no_apps, gate_cli=no_gate_cli), "factory", "--repo", str(root), "--only", "gate")
     code, printed = ran.code, ran.answer
     (entry,) = printed["checks"]
-    assert (entry["check"], entry["state"]) == ("gate", state)
-    assert code == (0 if loaded else 1)
+    assert (entry["check"], entry["state"], entry["ok"]) == ("gate", state, True)
+    assert code == 0  # #2592: an unloaded gate is the maintainer's choice, so --json reads ok
     if not loaded:
         plist = home / "Library" / "LaunchAgents" / f"{label(test_app.REPO)}.plist"
-        assert entry["fixes"] == [load_fix(os.getuid(), plist)]
+        assert entry["fixes"] == []
+        assert load_fix(os.getuid(), plist) not in str(entry)
+        assert str(entry["value"]).startswith("not loaded")
     assert [c[0] for c in runner.seen] == ["launchctl", "sysctl"]
 
 
