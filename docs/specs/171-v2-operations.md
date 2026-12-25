@@ -255,7 +255,7 @@ answer is compared field by field, with section 5's changes named.
 | `link` and `unlink --json` | `{"ok", "link"}`, or `{"ok", "code", "message"}` | the same two shapes as every operation |
 | `script pr-gate` | lines; `--json` gives `operation`, `exit` and `prs` | JSON off a terminal: `ok`, `command`, `exit` and `prs`, each pull request as before, its `lines` too. The exit codes stay: 0, 1, and 3 to 10 for a verdict, 2 for a refusal |
 | An unexpected error | a traceback, or `gh`'s code | `INTERNAL`, exit 1 |
-| An unknown key in `.github/shipmill.toml` | ignored | an operation that reads a setting refuses, naming the key. The writer reads `[agents]` alone, so `shipmill gh` and `pr open` still work in that repo, and the fix can be sent (choice 4) |
+| An unknown key in `.github/shipmill.toml` | ignored | an operation that reads a setting refuses, naming the key. The writer reads `[agents]` alone, so `shipmill gh` and `pr open` still work in that repo, and the fix can be sent (choice 4). The merge gate's read of the default branch is left out: it refuses only a malformed field it uses, since refusing an unknown key would hold every pull request, the one that removes the key included |
 | Anything else typed as `shipmill gh ...` | `gh`'s stdout, a refusal on stderr, and `gh`'s exit code or 2 | the same, though an operation runs behind it: a create still prints the new item's URL, never a JSON object |
 | `claim --list --json`, `readings show --json`, `script chains show --json` | a bare array; `{"item", "texts"}`; `{"rows"}` | one object with `ok` and `command`: the claims under `claims`, the others under the names they have |
 | `marker render` | the pair alone, to paste into a body | the same on a terminal and off one: its view is bare |
@@ -394,7 +394,7 @@ the gate afterwards.
 
 | Slice | Issues |
 |---|---|
-| 1 | #3432, #3226 |
+| 1 | #3432, #3226's part in `decision answer` and `decision note` |
 | 3 | #2631 |
 | 4 | #3260 |
 | 5 | #3335, #3203, #2829 (the reader's half), #2902, #3317, #3318, #2983 |
@@ -402,7 +402,7 @@ the gate afterwards.
 | 9 | #2858 |
 | 11 | #3015 |
 | 13 | #2860, #3228, #3217 |
-| 14 | #3242's code half: the rule each relay code names |
+| 14 | #3242's code half: the rule each relay code names; the rest of #3226, the repeats of `goal-plan answer`: its relay is always written, since a note moves no plan, and a later note with the same choice is the one skipped |
 | 15 | #3238, #2862, #3117, #2580, #3354 |
 | 16 | #2815, #3225, #3309, #3335 (the writer's half); #2968, unless its open pull request #2971 lands first |
 | 18 | #3021, #3020, #3124 |
@@ -599,5 +599,33 @@ states above.
 - D-231
 
 ## Issues
+
+- shipmill/shipmill#3509: S-171-1, S-171-2, S-171-3, S-171-4, S-171-5, S-171-6, S-171-7, S-171-8, S-171-48
+- shipmill/shipmill#3510: S-171-45
+- shipmill/shipmill#3511: S-171-9, S-171-10
+- shipmill/shipmill#3512: S-171-11
+- shipmill/shipmill#3513: S-171-12, S-171-13
+- shipmill/shipmill#3514: S-171-46, S-171-47
+- shipmill/shipmill#3515: S-171-14
+- shipmill/shipmill#3516: S-171-15
+- shipmill/shipmill#3517: S-171-16, S-171-17
+- shipmill/shipmill#3518: S-171-18, S-171-19, S-171-20
+- shipmill/shipmill#3519: S-171-21
+- shipmill/shipmill#3520: S-171-22
+- shipmill/shipmill#3521: S-171-23
+- shipmill/shipmill#3522: S-171-24
+- shipmill/shipmill#3523: S-171-25
+- shipmill/shipmill#3524: S-171-26
+- shipmill/shipmill#3525: S-171-27, S-171-28
+- shipmill/shipmill#3526: S-171-29, S-171-30
+- shipmill/shipmill#3527: S-171-31
+- shipmill/shipmill#3528: S-171-32, S-171-33
+- shipmill/shipmill#3529: S-171-34
+- shipmill/shipmill#3530: S-171-35
+- shipmill/shipmill#3531: S-171-36
+- shipmill/shipmill#3532: S-171-37
+- shipmill/shipmill#3533: S-171-38, S-171-39
+- shipmill/shipmill#3534: S-171-40
+- shipmill/shipmill#3535: S-171-41, S-171-42, S-171-43, S-171-44, S-171-49
 
 ## Verification

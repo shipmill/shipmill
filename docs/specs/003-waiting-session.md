@@ -84,7 +84,7 @@ A second file next to the launch record, `$(git rev-parse --git-common-dir)/ship
 that was sent for it, `null` while none was. `gate.json` keeps its format. An entry is
 dropped once its session is no longer blocked (answered, finished, stopped, or gone), so a
 session that blocks again starts a new wait. A file that isn't this shape exits 2 naming
-its path and saying to delete it, as `load_launch` does for `gate.json`. Losing the file
+its path and saying to delete it. Losing the file
 restarts every wait at the next tick: at most one extra notification and a later stop.
 
 ### Each tick
