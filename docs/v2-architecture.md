@@ -299,15 +299,17 @@ What the lifted modules break of section 2's rules, and where each fix belongs: 
 
 Aligned with spec 161 (#3001), whose answer objects are v2's first results:
 
-1. `items show`, `status --item`: one `ItemAnswer`; spec 161's first build pull request is this
-   move if it lands first, and v2 only relocates it
-2. `queue`, `status --summary`: `ListingAnswer`, `SummaryAnswer`
-3. the state readers the skills call (`state triage`, `state intake`, and the rest of
-   `shipmill state`), as results over `derive`, so a session reads what the gate reads
-4. the other reports: `goals report`, `product plans`, `budget spend`, `levels`, `doctor`,
-   `leaks`, `evals`, `roles`, `factory`, `show`, `ids`
+1. `items show`: one `ItemGraph` (D-213), where every question about one item is answered
+2. the state readers the skills call (`state triage`, `state intake`, `state upstream` and
+   `state watch`), as results over `derive`, so a session reads what the gate reads
+3. the other reports: `status`, `factory`, `history`, `states`, `goals report`, `product plans`,
+   `product show`, `product ids`, `review history`, `budget spend`, `decide levels`, `autonomy`,
+   `window`, `roles`, `usage`, `leaks`, `evals`, and of `shipmill script`: `metrics`, `trends`,
+   `retro`, `plans`, `shipped` and `fleet`
 
-When `queue` moves, `gate --dry-run --walk` remains the gate's own listing until 4.3.
+Built by spec 169 ([169-v2-reads.md](specs/169-v2-reads.md)). `status --item`, `queue` and
+`status --summary` are not moved: D-205 deleted them, and `gate --dry-run --walk` is the gate's own
+listing until 4.3. `doctor` and `state setup` move in 4.5, with the setup code they check.
 
 ### 4.2 Operations
 

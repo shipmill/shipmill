@@ -1,6 +1,6 @@
 # S-169: v2 phase 4.1, the reads: every read command on the core, in slices that run in parallel
 
-status: approved
+status: built
 serves: G-23, G-15
 
 ## Problem
@@ -433,3 +433,47 @@ states above.
 - shipmill/shipmill#3379: S-169-36
 
 ## Verification
+
+Checked on `main` at 32e5871fd, after the last slice merged: every test that names a criterion ran and
+passed (`shipmill script specs coverage --spec 169` lists them), and the code named below was read. Each
+line gives the pull request that built it. An old-against-new comparison is the one that pull request
+records; it can't be run again, since the old code is gone.
+
+- S-169-1: shipmill/shipmill#3396: `tests/test_v2_routing.py`; each of the 36 commands of `MOVED`, run with `--help` through the entry in a process of its own, loads neither `shipmill.cli` nor `shipmill.gate`, holds
+- S-169-2: shipmill/shipmill#3396: `tests/test_v2_routing.py`: `MOVED` equals the 36 command modules, and neither the old parser nor `script_commands` knows their words, holds
+- S-169-3: shipmill/shipmill#3396: `tests/test_s169_frame.py` (one view module per command, a result type with none fails) and `tests/test_v2_routing.py` (a run loads its own view alone), holds
+- S-169-4: shipmill/shipmill#3396: `tests/test_s169_frame.py`: a missing outcome raises at import, and a declared one sets the exit code, holds
+- S-169-5: shipmill/shipmill#3396: `tests/test_s169_frame.py`: the `bare`, `stream` and `rows` forms, holds
+- S-169-6: shipmill/shipmill#3396: `tests/test_s169_frame.py` and `tests/test_s166_ops.py`: both objects' keys, and exits 2 and 1, holds
+- S-169-7: shipmill/shipmill#3396: `tests/test_v2_routing.py`: `--repo` before a moved command, and the help of the CLI, of a half-moved group and of a wholly moved one, holds
+- S-169-8: shipmill/shipmill#3396: `tests/test_v2_imports.py` and `tests/test_v2_cases.py` pass on the tree and fail on each breach they are given; spec 170 since lets a command import its own helper package `commands/_<owner>/`, holds
+- S-169-9: shipmill/shipmill#3396: `tests/test_budget_spend.py`: the rows, the refusals, and `docs/retry-policy.md` against the constants, holds
+- S-169-10: shipmill/shipmill#3389: `tests/test_s169_upgrades.py`: each key alone, all six in any order, and `policy.load` on the result, holds
+- S-169-11: shipmill/shipmill#3390: `tests/test_s169_closing.py`; the module is `domain.items.closing` since spec 170, holds
+- S-169-12: shipmill/shipmill#3390: `tests/test_s169_plan_section.py`; `domain.items.plan_section` since spec 170, holds
+- S-169-13: shipmill/shipmill#3390: `tests/test_s169_direction.py`: each break named with its line and its rule, holds
+- S-169-14: shipmill/shipmill#3423: `tests/test_s169_item_rules.py`; `domain/items/item_rules.py` since spec 170, and `ALLOWED` has no entry for `domain.items.triage_states`, holds
+- S-169-15: shipmill/shipmill#3428: `tests/test_s169_repo_reads.py`: one protocol, live in `forge`, kept by age in `store`, the direction read each time, and each read asked once and only when needed, holds
+- S-169-16: shipmill/shipmill#3437: `tests/test_s169_items_show.py`, and `tests/test_s166_domain_concepts_two.py` for the text and the graph against the output saved before 4.0; the pull request compared 45 runs, old against new: the same but for the two new keys and the time, holds
+- S-169-17: shipmill/shipmill#3437: `tests/test_s169_items_show.py`; section 5 read: 4.0, #3408 and #3411 measured, and 4.1 to 4.6 revised, holds
+- S-169-18: shipmill/shipmill#3436: `tests/test_s169_triage_read.py`; the pull request compared a live read of 239 lines and 160 altered copies of one recording: only the changes it lists differ, holds
+- S-169-19: shipmill/shipmill#3440: `tests/test_state_triage.py` and `tests/test_triage_state_in_package.py`, the mid-line commit's `SUSPECT_CLOSE` among them; the pull request compared four sets of flags on one recording: byte for byte the same as the old readers take it, holds
+- S-169-20: shipmill/shipmill#3459: `tests/test_upstream_state.py` and `tests/test_shipped.py`, a keyword mid-line among them, holds
+- S-169-21: shipmill/shipmill#3393: `tests/test_s169_gate_records.py`, on files the previous release wrote; the types are in `domain/gate/gate_records.py` since spec 170, the codec in `store/gate_records.py`, holds
+- S-169-22: shipmill/shipmill#3408: `tests/test_s169_history_states.py`: neither imports the gate, and a process that loaded both has loaded none of it, holds
+- S-169-23: shipmill/shipmill#3411: `tests/test_metrics.py` and `tests/test_trends.py`; `domain/measures/weekly.py` reads the plan through `domain.items.plan_section`, holds
+- S-169-24: shipmill/shipmill#3425: `tests/test_retro_gather.py` and `tests/test_goals_report.py`; `goals_report.py` calls `script_retro_gather.read`, holds
+- S-169-25: shipmill/shipmill#3448: `tests/test_retro_findings.py`; `scripts/retro.py` read: a docstring and import lines, holds
+- S-169-26: shipmill/shipmill#3468 and shipmill/shipmill#3471: `tests/test_state_intake.py` and `tests/test_intake_plans_in_package.py`; `state_intake.py` calls the `read` of `state_triage` and of `script_retro_gather`, `product_plans.py` calls `state_intake`'s, and `domain/items/plan_rows.py` reads through `domain.items.plan_section` and `domain.items.goal_plan`, holds
+- S-169-27: shipmill/shipmill#3426: `tests/test_plans.py`, `tests/test_s169_goal_plan.py` and `tests/test_intake_plans_in_package.py`; the pull request compared the readers on 56 test bodies and 20,000 generated plans: no difference, holds
+- S-169-28: shipmill/shipmill#3405: `tests/test_s169_watch_row.py`: 176 rows, 11 start records and 138 hands against the output saved from the code before it, but for the six reworded refusals it names, holds
+- S-169-29: shipmill/shipmill#3435: `tests/test_s169_watch_tiers.py` and `tests/test_watch_tiers.py`; the pull request compared 18,000 whole reads of tiers 1 to 3 on made-up repositories: no difference, holds
+- S-169-30: shipmill/shipmill#3469 and shipmill/shipmill#3475: `tests/test_state_watch.py`; `state/watch.py` read: a docstring, import lines and `__all__`; the pull request compared a full report of 64 rows on one recording: equal, holds
+- S-169-31: shipmill/shipmill#3478: `tests/test_s169_status.py`: a process that ran it loaded no gate, and it exits 1 exactly when a row needs action, holds
+- S-169-32: shipmill/shipmill#3477: `tests/test_script_fleet.py`; the three modules read: they refuse through `ops.refuse`, holds
+- S-169-33: shipmill/shipmill#3480: `tests/test_s169_factory.py`; the pull request compared old and new on three public repositories: the same but for a config with a removed key, which now fails the checks that need it, holds
+- S-169-34: shipmill/shipmill#3413: `tests/test_s169_settings_readers.py`; `roles --flags` and `product ids` run off a terminal: bare text, and the object with `--json`, holds
+- S-169-35: shipmill/shipmill#3406: `tests/test_evals_check.py`, `tests/test_evals_compare.py`, `tests/test_evals_explain.py` and `tests/test_evals_workflow.py`, holds
+- S-169-36: shipmill/shipmill#3420: `tests/test_leaks_commands.py`, `tests/test_leaks_places.py` and `tests/test_leaks_hook.py`: exit 2 on a finding, and no secret in any place a refusal names, holds
+- S-169-37: shipmill/shipmill#3404: `tests/test_s169_mark_readers.py`; the nine modules read: import lines alone, but for the part of `readings.py` that records and shows; the pull request compared the code with `main`'s statement by statement, holds
+- S-169-38: shipmill/shipmill#3427: `tests/test_review_history.py`; the pull request compared eight pull requests read live: the same items and text, holds
