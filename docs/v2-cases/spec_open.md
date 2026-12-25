@@ -63,4 +63,4 @@
 | f16fa6925, a `--with` path through a symlinked folder | `tests/test_spec_open.py::test_s053_2_a_with_path_through_a_symlinked_folder_or_named_twice_is_refused` |
 | 7be2307b2, what a failed create leaves behind is said | `tests/test_spec_open.py::test_s171_34_a_create_that_fails_says_the_branch_is_pushed` |
 | #1422, the leak check of a push no hook sees | `tests/test_spec_open.py::test_s081_12_a_leak_in_the_commit_is_refused_before_the_push` |
-| a second run was refused by the branch the first pushed (S-171-3) | `tests/test_spec_open.py::test_s171_34_a_run_after_a_write_that_failed_finishes_and_repeats_nothing`, `tests/test_spec_open.py::test_s171_34_a_second_run_writes_nothing_and_says_already` |
+| a second run was refused by the branch the first pushed (S-171-3) | `tests/test_spec_open.py::test_s171_34_a_run_after_a_write_that_failed_finishes_and_repeats_nothing`, `tests/test_spec_open.py::test_s171_34_a_second_run_writes_nothing_and_says_already`, `tests/test_spec_open.py::test_s171_34_the_gates_next_session_finishes_the_run_of_one_that_failed` |

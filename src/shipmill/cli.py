@@ -355,6 +355,7 @@ from shipmill.forge.vet import Vet
 from shipmill.forge.visibility import visibility_of
 from shipmill.forge.writer import (
     AS_HOST,
+    App,
     AppReach,
     Decided,
     Folder,

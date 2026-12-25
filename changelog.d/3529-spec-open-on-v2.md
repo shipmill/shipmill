@@ -4,5 +4,5 @@
 
 ### Fixed
 
-- `spec open` run again after a failure finishes the job: it finds the branch and the pull request the first run left, and posts the verdict or the hold the issue lacks, where it refused the branch it had pushed itself. A run with nothing left to do says so (#3529)
+- `spec open` run again after a failure finishes the job: it finds the branch and the pull request the first run left, and posts the verdict or the hold the issue lacks, where it refused the branch it had pushed itself. A run under another session's id finishes it too, such as the gate's next session's, and the pull request keeps the origin lines of the session that opened it. A run with another `--body-file` is refused. A run with nothing left to do says so (#3529)
 - `spec open` refuses a body over GitHub's size before it pushes the branch, where the refusal came after the push (#3529)

@@ -3,7 +3,7 @@ commit on `spec/NNN-<slug>`, opens the pull request, posts the feature verdict o
 issue until the pull request merges. It never files the issue, and asks no question"""
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import PurePosixPath
 from typing import Protocol
 
@@ -13,7 +13,7 @@ from shipmill.domain.gate.spec_file import SpecHead, SpecPath
 from shipmill.domain.items import item_marks
 from shipmill.domain.items.item_text import same_login
 from shipmill.domain.items.kind import Kind
-from shipmill.domain.items.origin import OriginLines, with_origin
+from shipmill.domain.items.origin import OriginLines, read_origin, with_origin
 from shipmill.domain.items.pull_hub import PullDraft
 from shipmill.domain.items.spec_hub import SpecWrites
 from shipmill.domain.items.thread import Thread
@@ -127,6 +127,8 @@ def spec_open(hub: SpecWrites, tree: SpecBranch, given: SpecOpen, environ: Mappi
     if thread is None:
         raise ValueError("the issue was not read, and no rule said why")
     draft = PullDraft(title=f"Spec {spec.number}: {head.title}", body=body, head=spec.branch, base=ready.base)
+    if ready.pushed:
+        draft = _first_origin(hub, draft, thread.ref.number, text)
     hub.vet_pull(draft)
     hub.vet(verdict(head, spec, hub.repo, thread.ref.number))  # the pull request has no number yet
     with Writes() as writes:
@@ -135,8 +137,10 @@ def spec_open(hub: SpecWrites, tree: SpecBranch, given: SpecOpen, environ: Mappi
         try:
             pull = open_pull(hub, draft, writes)
         except ShipmillError as error:
-            said = f"{error}; the branch {spec.branch} is pushed, and #{thread.ref.number} carries no verdict"
-            raise Partial(refuse(Code.FAILED, said, RETRY), writes.done) from error
+            said = f"{error}; the branch {spec.branch} is pushed"
+            if not ready.pushed:  # an earlier run that pushed it may have posted the verdict too
+                said += f", and #{thread.ref.number} carries no verdict"
+            raise Partial(refuse(Code.FAILED, said, error.fix or RETRY), writes.done) from error
         for comment in (verdict(head, spec, hub.repo, pull.ref.number), hold(hub.repo, pull.ref)):
             if not _posted(thread, comment):
                 writes.made(hub.comment(thread.ref, comment))
@@ -172,6 +176,14 @@ def _ready(
     found.append(_taken(spec.branch) if ours is False else None)
     found.append(pull_rules.leaked(NAME, hub.push_leaks(refspec), PUSH_FIX))
     return _Ready(base, refspec, ours is True)
+
+
+def _first_origin(hub: SpecWrites, draft: PullDraft, issue: int, text: str) -> PullDraft:
+    """The draft with the origin lines of the pull request an earlier run opened: the gate's next session runs
+    the same command under another id, and the lines name the session that opened it (spec 119)"""
+    found = hub.open_pull_of(draft.head, draft.base)
+    origin = None if found is None else read_origin(found.body)[0]
+    return draft if origin is None else replace(draft, body=_body(hub.repo, issue, text, origin))
 
 
 # -- what it writes ------------------------------------------------------------------------------

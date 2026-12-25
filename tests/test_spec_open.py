@@ -419,6 +419,29 @@ def test_s171_34_a_run_after_a_write_that_failed_finishes_and_repeats_nothing(
     assert HOLD in world.bodies[0] and world.bodies[1].startswith(f"Waits on #{PULL}.")
 
 
+# proves: S-171-3, S-171-34
+def test_s171_34_the_gates_next_session_finishes_the_run_of_one_that_failed(world: World) -> None:
+    """The same command under another session's id; the pull request keeps the id of the one that opened it"""
+    world.environ = dict(GATE)
+    world.fail(1)
+    assert opened(world, session=None).codes == ["FAILED"]
+    first = body_of(world)
+    assert f"Shipmill-Session: {SESSION}" in first
+    world.environ = GATE | {"SHIPMILL_SESSION": SESSION.replace("0b9e", "1c8d")}
+    assert opened(world, session=None).code == 0
+    assert (body_of(world), len(world.bodies), world.steps) == (first, 2, ["CREATE pulls", COMMENT, COMMENT, COMMENT])
+
+
+def test_s171_34_a_run_with_another_text_is_refused_with_a_fix_that_ends_it(world: World) -> None:
+    opened(world, body="One text.")
+    done = opened(world, body="Another text.")
+    [refusal] = done.json["refusals"]
+    assert (done.code, world.steps) == (2, EVERY)
+    assert f"already has an open pull request into main with another title or text: {URL}" in refusal["message"]
+    assert "carries no verdict" not in refusal["message"]
+    assert refusal["fix"] == "edit that pull request, or close it and run this again"
+
+
 def test_s171_34_a_create_that_fails_says_the_branch_is_pushed(world: World) -> None:
     world.fail(0, "gh: HTTP 502")
     message = opened(world).json["refusals"][0]["message"]
