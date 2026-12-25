@@ -7,6 +7,8 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+from shipmill.scripts import gh_call
+
 from .test_pr_gate import BOT, HEAD_SHA, environ, gate, in_process, pr, thread
 
 WAITING = {**pr(), "statusCheckRollup": [{"name": "test", "status": "IN_PROGRESS", "conclusion": None}]}
@@ -63,7 +65,7 @@ class Probed:
             elif "/status?" in path:  # the judgment reads the base head's statuses by this path too (D-75)
                 body = {"sha": HEAD_SHA if HEAD_SHA in path else "ba5e0123456789", "total_count": 0, "statuses": []}
             out = "" if status == 304 else json.dumps(body)
-            answer: subprocess.CompletedProcess[str] = gate.gh_call.Response(
+            answer: subprocess.CompletedProcess[str] = gh_call.Response(
                 cmd, 0 if status == 200 else 1, out, "", status, {"etag": etag}
             )
             return answer

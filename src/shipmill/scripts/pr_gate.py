@@ -536,7 +536,6 @@ from shipmill.ops.refusal import HOLD_CODES
 from shipmill.plugin_pin import shipmill_cli
 from shipmill.policy.direction import edits as direction_edits
 from shipmill.script_commands import SCRIPT, child, child_failure
-from shipmill.scripts import gh_call as gh_call  # base_red.py runs gh through it too
 from shipmill.store.merge_base import Base, Bases, git, quiet
 from shipmill.store.same_change import (
     HeadChange,
