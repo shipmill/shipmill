@@ -7,6 +7,43 @@ bot.
 
 ## [Unreleased]
 
+## [0.412.0] - 2026-12-25
+
+### Removed
+
+- About 1,290 lines no command read: the names `state/triage.py` and `state/intake.py` still gave to readers that have since moved to `domain` and `forge`, and the unused names of the layers. The tests that checked a rule through an old name check it where the rule lives; no output changes (#3487)
+
+### Changed
+
+- `script base-red` prints one flat JSON object unless stdout is a terminal or the run is told `--text`: `ok` and `command` beside the keys `--json` gave (`state`, `branch`, `sha`, `failed`, `pending`, `rerun`, `candidates`, `repair`, `asked`). With `--text` it prints the lines it printed. It still exits 0 with a reading; a read that fails exits 2 with the refusal every moved command prints on stdout, where it wrote a `base_red:` line on stderr (S-171-17, #3517)
+- `state watch` takes the default branch's reading as `script base-red` made it, no longer through its JSON. A reading that fails stops the watch with `script base-red failed: <reason>` (#3517)
+- `link`, `unlink`, `wait` and `project check` run on the v2 core as one operation each, with a code for every refusal; `script chains link` and `unlink` are the same operation. Their JSON is one flat object: `link` and `unlink` gain `other`, `error` and `lines`, and lose `comment`, `dry_run` and `label_removed`, which were always null or false. `wait --linked` and `link --by-wait`, which the two called each other with, are gone. The settings are the default branch's (#3525)
+- In a repo whose config sets no identity (no `.github/shipmill.toml`, no `[agents]`, or neither `app_id` nor `identity` in it), `link`, `unlink` and their `script chains` forms are refused, where without `[agents]` they wrote with plain gh: add `--as-host` to write that one call as your own gh login, as `shipmill gh` has it. It is refused where `app_id` is set or `identity = "none"`. The same refusal of `pr open` names its own `--as-host` form (#3525)
+- Where the config sets no identity, the refusal of `decision note`, `decision veto`, `goal-plan answer`, `project add`, `focus`, `unfocus`, `continue`, `hold`, `resume`, `stop` and `check`, `opportunity accept` and `decline`, and `wait` no longer ends with a `gh --as-host` line to allow the one call: it named a temporary file the command had deleted. The three identity choices and the setup command stay (#3524, #3525)
+- A command that writes as the App asks for its key before any read of GitHub, so on a host without the key it exits 2 at once, a rerun with nothing left to write included. A dry run skips this check, but still needs the key for what it reads as the App (#3525)
+- `decision ask`, `decision decide` and `triage verdict` print one flat JSON object unless stdout is a terminal or the run is told to print text: `ok`, `command`, `item`, `comment`, `dry_run`, `label_added`, `label_removed`, `already` and `lines`, with `head` for the first two, `until` for `decision decide` and `files` for `triage verdict`, where `--json` gave `operation` and `result`. A refusal is the object every moved command prints, names every broken rule and exits 2 (S-171-29, #3526)
+- `decision ask` on an item whose newest question still waits for a person refuses with `OPEN_QUESTION` and writes nothing, also when the pull request got a new push since. The refusal names the open question and prints the comment that takes it back, after which the question is asked at once (S-171-30, #3526)
+- `decision ask --new` names the issue it filed in `item`, where it wrote `#new`, and refuses a `--label` the repo doesn't have before it files anything (#3526)
+- `shipmill pr open` takes `--repairs <URL>`, which opens the body with the pair that names the failed run a pull request repairs, and refuses a branch that adds a spec, naming `shipmill spec open`, whose pair names the issue the spec is for. Run again after a lost answer, it finds the pull request the first run opened and prints `already`, where it tried to open a second one. `--json` prints one flat object: `ok`, `command`, `item`, `comment`, `dry_run`, `label_removed`, `plan`, `already` and `lines`, where it nested them under `result` and named the command `operation`. The skills' steps that open a pull request for a config upgrade, a direction, a met goal or a red check now use it (#3528, #3020, #3021, #3124)
+- `shipmill window`, `shipmill roles` and `shipmill gh pr merge` go on past a config key shipmill doesn't read, or has removed, on the default branch, as `decide classify` does: the key is dropped and named, in the command's `refused` list or on the merge's stderr. `roles --config` still refuses it (D-234, #3550)
+- A mistyped name of the table `[decisions]` or `[land.window]`, such as `[decision]` or `[lnad.window]`, stops the commands the merge gate runs and the merge, since its levels or its hours would be lost unseen. An unknown key of `[land.window]` still does. Each refusal names the key and what it was probably meant to be (D-234, #3550)
+
+### Fixed
+
+- `wait` in a repo whose config sets no identity is refused before it writes anything, where it linked the two items with plain gh and then had its comment refused (#3525)
+- `wait` names the link it made when its comment then fails, a `link` or `unlink` that fails between two writes names what landed, and each run again finishes the job; `project check` run again links the check issue it already filed, where it filed a second one (#3525)
+- A link the forge refuses says why by its code: the blocker the token can't read, a goal plan whose body stays as accepted, a private item that no text on a public one may name, or the forge's own refusal (#3238)
+- Every caller of `link`, `pool take` among them, tells shipmill's own text by the App's login, so a body or a comment a person pasted never counts as a record of a wait (#3117)
+- A marker with a number longer than 18 digits is refused when it is written, where it was written and then read as malformed, and the gate's journal and walk read none (#3354)
+- `decision ask`, `decision decide` or `triage verdict` that stopped after its comment is finished by the same command again: it adds the label that is left and posts no second comment. The same command given twice posts one comment and answers `already` (S-171-3, #3526)
+- `decision ask` no longer emails the maintainer again about a question already open (#3225)
+- `decision ask` counts the newest run of each check, so a cancelled run that a newer one replaced holds no question (#2968)
+- The `CI on` line of a question counts as green only the checks that passed and names the others, as `5 checks green, 1 skipped` (#2815)
+- `decision decide` with a stage's zone, such as `release`, refuses with `NOT_NOTIFY` and the zone's level, where it had no code (#2815)
+- `decision ask` refuses a text that cites an option by its number when the recommended option moves to the top and changes the numbers (#3309)
+- One unknown or removed config key no longer stops the merge gate in a repo with a land window, nor the merge of a pull request the gate reads READY (#3550)
+- `roles`, `autonomy`, `decide levels` and `decide classify` no longer end in `INTERNAL` when their text form names a removed key (#3550)
+
 ## [0.411.0] - 2026-12-25
 
 ### Changed
@@ -5994,7 +6031,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.411.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.412.0...HEAD
+[0.412.0]: https://github.com/shipmill/shipmill/compare/v0.411.0...v0.412.0
 [0.411.0]: https://github.com/shipmill/shipmill/compare/v0.410.0...v0.411.0
 [0.410.0]: https://github.com/shipmill/shipmill/compare/v0.409.0...v0.410.0
 [0.409.0]: https://github.com/shipmill/shipmill/compare/v0.408.0...v0.409.0
