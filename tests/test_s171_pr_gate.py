@@ -72,7 +72,9 @@ KEEPS: dict[str, Callable[[Path, Kept], object]] = {
         threads={7: keyed(base_rollup="FAILURE")},
         base_runs=[pg.base_run("failure")],
     ),
-    "a tool": lambda t, s: run(t, None, {7: keyed_person()}, "--agent", "--tool", "Shipmill @ 0.411.0", store=s),
+    "a tool": lambda t, s: run(
+        t, None, {7: keyed_person()}, "--agent", "--tool", f"Shipmill @ {version('shipmill')}", store=s
+    ),
 }
 
 
