@@ -4,7 +4,7 @@ from shipmill.commands.window import NoWindow, Window
 from shipmill.views.base import View
 
 VIEWS = (
-    View(NoWindow, ("configured",)),
+    View(NoWindow, ("configured", "refused")),
     View(
         Window,
         (
@@ -19,6 +19,7 @@ VIEWS = (
             "spacing_minutes",
             "last_held_merge",
             "next_merge",
+            "refused",
         ),
     ),
 )

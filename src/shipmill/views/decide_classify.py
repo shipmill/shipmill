@@ -2,7 +2,7 @@
 the level it lands at with a line per piece of evidence"""
 
 from shipmill.commands.decide_classify import DecideClassify, DecideClassifyPull
-from shipmill.views.base import View
+from shipmill.views.base import View, refused_lines
 
 NONE = "none, no zone detected"
 
@@ -12,7 +12,7 @@ def lines(answer: DecideClassify, asked: tuple[str, ...]) -> list[str]:
         f"level: {answer.level or NONE}",
         *(f"zone: {z.zone} at {z.level}: {z.reason}" for z in answer.zones),
         *(f"candidate: {c.decision}: {c.title}" for c in answer.candidates),
-        *(f"refused: {key['key']} {key['why']}; {key['fix']}" for key in answer.refused),
+        *refused_lines(answer.refused),
     ]
 
 

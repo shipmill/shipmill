@@ -71,6 +71,6 @@ def run(
     args = parser.parse_args(argv)
     root = checkout.top(args.repo)
     answer = read_flags if args.flags else read
-    return answer(
-        checkout.landed_settings(root, args.config), login or RepoGh(root).login, environ.get(GATE_MAINTAINER, "")
-    )
+    # read as the merge gate reads the config, since its --park runs this (#3550)
+    settings = checkout.landed_settings(root, args.config, policy.judged)
+    return answer(settings, login or RepoGh(root).login, environ.get(GATE_MAINTAINER, ""))

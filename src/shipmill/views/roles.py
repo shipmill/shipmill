@@ -1,7 +1,7 @@
 """`roles`' views: a line per role with its fillers, or the `--role` arguments bare"""
 
 from shipmill.commands.roles import RoleFillers, Roles, RolesFlags
-from shipmill.views.base import View
+from shipmill.views.base import View, refused_lines
 
 
 def role_line(name: str, role: RoleFillers) -> str:
@@ -12,7 +12,7 @@ def role_line(name: str, role: RoleFillers) -> str:
 def lines(answer: Roles, asked: tuple[str, ...]) -> list[str]:
     return [
         *(role_line(name, role) for name, role in answer.roles.items()),
-        *(f"refused: {key['key']} {key['why']}; {key['fix']}" for key in answer.refused),
+        *refused_lines(answer.refused),
     ]
 
 

@@ -1,7 +1,7 @@
 """`autonomy`'s view: the open holds, then a line per stage: its level, its level now and its source"""
 
 from shipmill.commands.autonomy import Autonomy
-from shipmill.views.base import View
+from shipmill.views.base import View, refused_lines
 
 
 def lines(answer: Autonomy, asked: tuple[str, ...]) -> list[str]:
@@ -9,7 +9,7 @@ def lines(answer: Autonomy, asked: tuple[str, ...]) -> list[str]:
     return [
         *(f"hold: {issue}" for issue in answer.hold),
         *(row.text(width) for row in answer.stages),
-        *(f"refused: {key['key']} {key['why']}; {key['fix']}" for key in answer.refused),
+        *refused_lines(answer.refused),
     ]
 
 
