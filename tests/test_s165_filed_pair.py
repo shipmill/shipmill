@@ -13,10 +13,10 @@ import pytest
 from shipmill import item_marks, marker_text
 from shipmill.agent_marker import carries, marked
 from shipmill.agents import AgentsConfig, gh_identity_of
-from shipmill.app_gh import GATE_ENV, NO_PAIRS, filed_body, hold_writer_by_operation, marked_args
+from shipmill.app_gh import NO_PAIRS, filed_body, hold_writer_by_operation, marked_args
 from shipmill.cli import main
 from shipmill.config import Table
-from shipmill.credit import Origin
+from shipmill.domain.items.origin import GATE_ENV, Origin
 from shipmill.errors import ReleaseError
 from shipmill.model import FILED_KIND, Marker
 from shipmill.operations import Code, Refused

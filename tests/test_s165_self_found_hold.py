@@ -18,7 +18,8 @@ from typing import Any
 import pytest
 
 from shipmill import item_marks, item_rules, model, plan_marks, start
-from shipmill.app_gh import GATE_ENV, marked_args
+from shipmill.app_gh import marked_args
+from shipmill.domain.items.origin import GATE_ENV
 from shipmill.state import triage
 
 from . import questions, threads, verdicts

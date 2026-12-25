@@ -14,8 +14,10 @@ from shipmill import cli_command
 from shipmill.agent_marker import MARKER, PAIR, carries, closed_with, decided_by, marked, unmarked
 from shipmill.app import Answer
 from shipmill.app_gh import filed_body, person_args, without_author_email
-from shipmill.credit import Comment, Origin, Person, answers, issue_deciders, issue_of
+from shipmill.domain.items.credit import Actor, ThreadComment, answers, issue_deciders
+from shipmill.domain.items.origin import Origin
 from shipmill.errors import ReleaseError
+from shipmill.forge.credit_reads import comment_of, issue_of
 from shipmill.state import triage as triage_state
 
 from . import threads, watch_out
@@ -138,7 +140,7 @@ def test_s051_10_a_body_the_line_would_push_past_githubs_limit_exits_2() -> None
         (ISSUE, FakeCredit(), "no --decided-in names the issue or pull request that decided it"),
         (
             ["pr", "create", "--body", f"Fixes #9\n\n{HAND}"],
-            FakeCredit(issues={9: filed(9, Person("hubot", False))}),
+            FakeCredit(issues={9: filed(9, Actor("hubot", False))}),
             None,
         ),
     ],
@@ -205,7 +207,7 @@ def test_s051_11_a_merge_as_a_person_of_a_pull_request_a_person_opened_names_the
     runner = EnvRunner(capsys)
     reviews = [approved("octocat", "MEMBER"), approved("hubot", "MEMBER")]
     api = UserApi()
-    reader = CreditReader(FakeCredit(record=pull(author=Person("mona", False)), reviews=reviews))
+    reader = CreditReader(FakeCredit(record=pull(author=Actor("mona", False)), reviews=reviews))
     assert gh(repo, tmp_path, key, MERGE, runner, reader, api) == 0
     as_person(runner, "approved the pull request")
     [argv] = runner.calls
@@ -224,7 +226,7 @@ def test_s051_11_a_pull_request_its_decider_opened_merges_as_them_naming_them_an
     store(tmp_path)
     runner = EnvRunner(capsys)
     # octocat opened the pull request and filed the issue it closes: the decider, never dropped as its author
-    reads = FakeCredit(record=pull(author=Person("octocat", False)), closes=[filed(9)])
+    reads = FakeCredit(record=pull(author=Actor("octocat", False)), closes=[filed(9)])
     assert gh(repo, tmp_path, key, MERGE, runner, CreditReader(reads), UserApi()) == 0
     as_person(runner, "filed #9")
     [argv] = runner.calls
@@ -237,11 +239,11 @@ def test_s051_11_a_pull_request_its_decider_opened_merges_as_them_naming_them_an
     [
         ("--merge", APP, True),  # GitHub makes the merging person a merge commit's author (#2254)
         ("--squash", APP, False),  # a squash keeps the App, its opener, as the author (D-133)
-        ("--merge", Person("mona", False), True),  # named once, never twice
+        ("--merge", Actor("mona", False), True),  # named once, never twice
     ],
 )
 def test_s051_11_a_merge_commit_as_a_person_names_the_apps_bot_whoever_opened_it(
-    repo: Repo, tmp_path: Path, capsys: pytest.CaptureFixture[str], method: str, opener: Person, names_app: bool
+    repo: Repo, tmp_path: Path, capsys: pytest.CaptureFixture[str], method: str, opener: Actor, names_app: bool
 ) -> None:
     key = connected(repo, tmp_path, ASSISTED)
     store(tmp_path)
@@ -287,7 +289,7 @@ def test_s051_9_a_merge_that_falls_back_to_the_app_drops_the_opener_its_assisted
     runner = EnvRunner(capsys)
     # octocat opened the pull request and filed the issue it closes; hubot approved it
     reads = FakeCredit(
-        record=pull(author=Person("octocat", False)), closes=[filed(9)], reviews=[approved("hubot", "MEMBER")]
+        record=pull(author=Actor("octocat", False)), closes=[filed(9)], reviews=[approved("hubot", "MEMBER")]
     )
     assert gh(repo, tmp_path, key, MERGE, runner, CreditReader(reads)) == 0
     [argv] = runner.calls
@@ -315,9 +317,7 @@ def test_s051_11_a_bot_id_that_cant_be_read_merges_as_the_app_with_autonomous_mo
     store(tmp_path)
     runner = EnvRunner(capsys)
     # a person opened it, so the merge names the App's bot, whose id is read
-    reader = CreditReader(
-        FakeCredit(record=pull(author=Person("mona", False)), reviews=[approved("octocat", "MEMBER")])
-    )
+    reader = CreditReader(FakeCredit(record=pull(author=Actor("mona", False)), reviews=[approved("octocat", "MEMBER")]))
     api = UserApi(bot=Answer(404, '{"message": "Not Found"}'))
     assert gh(repo, tmp_path, key, MERGE, runner, reader, api) == 0  # no exit 2: S-051-9's fallback
     as_app(runner, f"a merge as `@octocat` names the App's bot {BOT} in Co-authored-by, whose user id can't be "
@@ -382,10 +382,10 @@ def test_s051_13_credit_names_no_one_for_a_person_written_issue_or_answer(person
         "labels": {"pageInfo": {"hasNextPage": False}, "nodes": []},
     }
     found = issue_of({"data": {"repository": {"nameWithOwner": "o/r", "issueOrPullRequest": node}}}, 9)
-    assert found is not None and found.agent and found.author == Person("octocat", False)
+    assert found is not None and found.agent and found.author == Actor("octocat", False)
     assert issue_deciders(FakeCredit(), [found], APP.login) == []  # no filing, whoever its author
-    reply = Comment.parse(
+    reply = comment_of(
         {"user": {"login": "octocat", "type": "User"}, "author_association": "OWNER", "body": person_body}
     )
-    question = Comment(APP, "NONE", QUESTION, False)
+    question = ThreadComment(APP, "NONE", QUESTION, False)
     assert reply.agent and answers([question, reply], "#9", APP.login) == []

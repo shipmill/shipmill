@@ -26,16 +26,18 @@ from pathlib import Path, PurePosixPath
 from typing import Protocol
 
 from shipmill import item_marks, verdicts, wait
-from shipmill.app_gh import (
+from shipmill.app_gh import pull_url
+from shipmill.domain.items.origin import (
     GATE_ENV,
+    NO_SESSION,
+    ORIGIN_KEY,
     SESSION_ENV,
+    Origin,
     OriginLines,
     SessionId,
     carries_origin,
-    pull_url,
     with_origin,
 )
-from shipmill.credit import NO_SESSION, ORIGIN_KEY, Origin
 from shipmill.errors import ReleaseError
 from shipmill.gitrepo import REMOTE, Git
 from shipmill.model import Kind

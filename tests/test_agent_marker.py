@@ -15,7 +15,7 @@ import pytest
 from shipmill.agent_marker import BODY_LIMIT, PAIR, carries, marked, stripped, unmarked
 from shipmill.app_gh import BodyEdit, BodyRead, body_edit, body_reader, current_body, filed_body, marked_args
 from shipmill.cli import main
-from shipmill.credit import Origin
+from shipmill.domain.items.origin import Origin
 from shipmill.errors import ReleaseError
 from shipmill.github import CUT_MARK, PROPOSAL_LABEL
 from shipmill.policy import Lane

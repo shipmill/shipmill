@@ -15,8 +15,9 @@ import pytest
 
 from shipmill import command_marks, item_marks
 from shipmill.agent_marker import PAIR, marked
-from shipmill.app_gh import SessionId, origin_args
+from shipmill.app_gh import origin_args
 from shipmill.cli import main
+from shipmill.domain.items.origin import SessionId
 from shipmill.errors import ReleaseError
 from shipmill.gitrepo import Git
 from shipmill.model import ItemRef, Kind

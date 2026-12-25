@@ -19,7 +19,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
-from shipmill.credit import Person
+from shipmill.domain.items.credit import Actor
 from shipmill.errors import ReleaseError
 from shipmill.model import LabelName
 from shipmill.sandbox import GrantKind, SandboxConfig
@@ -31,7 +31,7 @@ UNKNOWN = "unknown"  # the actor of an event the gate couldn't read
 
 # One `labeled` or `unlabeled` event of an item: the label's name, its actor (None when GitHub
 # names no actor, a deleted account), and whether it added the label (True) or removed it (False)
-type LabelEvent = tuple[str, Person | None, bool]
+type LabelEvent = tuple[str, Actor | None, bool]
 
 
 class GrantReads(Protocol):
@@ -115,7 +115,7 @@ def declares(table: SandboxConfig | None, kind: GrantKind) -> bool:
             return table.local_ports
 
 
-def labeler(events: Sequence[LabelEvent], label: str) -> Person | None:
+def labeler(events: Sequence[LabelEvent], label: str) -> Actor | None:
     """The actor of label's newest `labeled` or `unlabeled` event (GitHub's label names ignore
     case) when that event added it; None without one, when it removed the label, or when it
     names no actor"""

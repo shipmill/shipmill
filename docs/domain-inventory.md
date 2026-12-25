@@ -105,7 +105,7 @@ The item as read:
 | `github.IssueComment` | `author`, `bot`, `association`, `created_at`, `body` | `github` | `agent_as_person`, `app_gh`, `milestones`, `veto` |
 | `domain.items.area_history.IncidentIssue` | `number`, `title`, `body`, `created`, `closed`, `author` of an issue labelled as an incident | `forge.area_reads` | `domain.items.area_history` |
 | `github.LabelledItems` | the `numbers` and `total` carrying a label | `github` | `github` |
-| `credit.Filed` | `number`, author, `labels` (lowercased), `parent` of an issue a merge closes | `credit` | `github` |
+| `domain.items.credit.FiledIssue` | `number`, author, `labels`, `parent` of an issue a merge closes | `forge.credit_reads` | `domain.items.credit`, `cli` |
 | `label_waits.TextWait` | `number`, `body`, `recorded` blocked-by items of a `text-wait` issue | `label_waits` | `label_waits` |
 | `label_waits.LabelWaits` | the repo's `text-wait` and `blocked` items | `label_waits` | `github` |
 | `permission_notice.Filed` | `repo`, `number`, `marker`, `open` of a permission notice | `permission_notice` | `permission_notice` |
@@ -142,8 +142,8 @@ Writes to an item:
 | `github.MergedPull` | `number`, `head`, `heads`, `base`, `commits`, `merged` | `github` | `worktrees` |
 | `github.PullChange` | `number`, merge `base`, `head`, `files`, `labels` (as GitHub spells them), `body` | `github` | `classify`, `cli`, `earned` |
 | `github.ShippedPull` | `number`, `merge`, `merged_at`, `comments`, `closes` | `github` | `veto` |
-| `credit.Pull` | `number`, `author`, `title`, `body`, `author_type` | `github` (through `CreditReads`) | `cli`, `github` |
-| `credit.Review` | a review's `user`, `state`, `association`, `agent` | `github` | `github` |
+| `domain.items.credit.Pull` | `number`, `author`, `title`, `body`, `author_type` | `forge.credit_reads` (through `CreditReads`) | `cli`, `domain.items.origin` |
+| `domain.items.credit.Review` | a review's `user`, `state`, `association`, `agent` | `forge.credit_reads` | `domain.items.credit` |
 | `downstream.Pull` | `number`, `head_sha`, `head_repo`, `repo`, `default_branch` | `downstream` | `downstream` |
 | `revert.Reverted` | `number`, `title`, `body`, merge `sha`, `index` on the first-parent path | `revert` | `revert` |
 | `domain.items.area_history.PullText` | `number`, `title`, `body`, `merged`, `author`, `comments` | `forge.area_reads` | `domain.items.area_history` |
@@ -151,7 +151,7 @@ Writes to an item:
 | `review_record.Request` | the pull request `number`, `head`, `verdict`, `writer` | `cli` | `cli` |
 | `app_gh.Merge` | `number` or `selector`, `repo` a merge names | `app_gh` | `cli`, `merge_gate` |
 | `cli._Held` | `repo`, `number`, the `[land.window]` queued label | `cli` | `cli` |
-| `cli._MergeRecord`, `cli._MergeCredit` | `number`, the `credit.Pull` record, its deciders | `cli` | `cli` |
+| `cli._MergeRecord`, `cli._MergeCredit` | `number`, the `domain.items.credit.Pull` record, its deciders | `cli` | `cli` |
 | `classify.Pulls` | Protocol: what classify reads of a pull request | none | `app_gh`, `cli` |
 | `domain/gate/gate_records.Flight` | the open pull requests in flight by number: `ci`, `landing`, `failing`, `with_person`, `drafts`, `decision`, `conflicting`, and `landed` (spec 048) | `walk` | `gate` |
 | `domain/gate/gate_records.InFlight` | the same fields as `tick.json` keeps them, plus `result` and `handed` | `gate` | `gate` |
@@ -279,8 +279,8 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 | Declaration | Carries | Written by | Read by |
 |---|---|---|---|
 | `review_record.SessionId` | a session id, 1 to 64 letters, digits, dashes, lowercased (S-118) | `review_record` | `cli` |
-| `app_gh.SessionId` | the `Shipmill-Session` value: a lowercase UUID, or none (spec 119); a second typed id that refuses what the first accepts (2.11) | `app_gh`, `pr_open`, `spec_open` | `pr_open`, `spec_open` |
-| `spec_open.SessionFlag` | the `--session` given to `spec open` or `revert open`, and in a gate session its `gate: app_gh.SessionId` (S-119-5) | `spec_open` | `cli`, `revert` |
+| `domain.items.origin.SessionId` | the `Shipmill-Session` value: a lowercase UUID, or none (spec 119); a second typed id that refuses what the first accepts (2.11) | `domain.items.origin`, `pr_open`, `spec_open` | `pr_open`, `spec_open` |
+| `spec_open.SessionFlag` | the `--session` given to `spec open` or `revert open`, and in a gate session its `gate: domain.items.origin.SessionId` (S-119-5) | `spec_open` | `cli`, `revert` |
 | `gate.Session` | `id`, `name`, `status`, `state`, as `claude agents --json` lists it | `gate` | `gate` |
 | `worktrees.LiveSession` | `name`, `cwd`, from the same listing | `worktrees` | `worktrees` |
 | `worktrees.Sessions`, `worktrees.ClaudeSessions` | the listing's Protocol and its reader | `cli` | `cli`, `gate` |
@@ -290,10 +290,10 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 | `gate.Wait`, `gate.Waiting` | a blocked session in `waiting.json`, and what a tick did for it | `gate` | `gate` |
 | `domain/gate/gate_records.SessionEnd` | a line of `sessions.jsonl`: `session`, `item`, `launched`, `ended`, `cost_usd`, `touched` | `history` | `commands/history`, `commands/_history/chart`, `gate` |
 | `domain/gate/gate_records.Launched` | `session`, `item`, `at`, `start` of a launch | `history` | `commands/_history/chart` |
-| `credit.Provenance` | the `session` a merge's commits name and its `origin` (`gate`, `steered`, `hand`) | `credit` | `cli` |
+| `domain.items.origin.OriginLines` | the `session` a pull request's body and its merge name and their `origin` (`gate`, `steered`, `hand`, and for a merge `unknown`) | `domain.items.origin` | `app_gh`, `pr_open`, `spec_open`, `revert`, `cli` |
 | `str` session id | `gate_files.Hand.session`, `start.Hand.session`, `model.Detail.session`, `history.Wait.session`, `claim_lease.Holder` | their modules | their modules |
 | `github-pr-triage/pr_gate.PullCommit.sessions` | the `Shipmill-Session` trailers, lowercase | `pr_gate.py` | `pr_gate.py` |
-| `domain.measures.weekly.OriginMerge` | `number`, `sha`, `origin`, `session` of a merge: the measures' copy of `credit.Provenance` | `script metrics` | `script metrics` |
+| `domain.measures.weekly.OriginMerge` | `number`, `sha`, `origin`, `session` of a merge: the measures' reading of `domain.items.origin.OriginLines` | `script metrics` | `script metrics` |
 
 ### 1.10 Decision (a question to the maintainer, and its answer)
 
@@ -310,7 +310,7 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 | `asking.AskRequest`, `asking.DecideRequest`, `asking.VerdictRequest` | `decision ask` (`number`, `to`, `question`, `options`, `recommended`, `zone`, ...), `decision decide` (`number`, `to`, `zone`, `text`, `why`, `not_taken`) and `triage verdict` (`number`, `verdict`, `plan`, `files`, ...), spec 150; they replaced `app_gh.DecidedComment` and `RelayComment`, which `app_gh` now tests with `question_family.is_decided` and `is_relay` | `cli` | `cli` |
 | `decision_note.NoteRequest`, `decision_veto.VetoRequest` | a note on a decision (`number`, `by`, `text`, `until`, `relayed_by`) and a veto of a decided item (`number`, `by`, `text`, `note`, `relayed_by`) | `cli` | `cli` |
 | `github-issue-triage/decisions.Entry` | a `D-n` entry: `number`, `title`, `fields` | `decisions.py` | `decisions.py` |
-| `domain.measures.weekly.Decided` | a merge's deciders: `people` and its `DecidedMerge` (`number`, `sha`, `credited`); the measures' copy of what `cli._MergeCredit` and `credit` read | `script metrics` | `script metrics` |
+| `domain.measures.weekly.Decided` | a merge's deciders: `people` and its `DecidedMerge` (`number`, `sha`, `credited`); the measures' copy of what `cli._MergeCredit` and `domain.items.credit` read | `script metrics` | `script metrics` |
 
 ### 1.11 Opportunity
 
@@ -359,7 +359,7 @@ comparison, and the moved scripts read labels through them too (`scripts/pr_gate
 compare through `model.Labels`. No item label's name is lowercased by hand in `src/shipmill/`
 (`deploy_runner.py:31` lowercases a runner's labels, another concept).
 
-`status.Pull.maintainer`, `walk.py` (`HUMAN_LABEL`, `ROLE_PREFIX`), `credit.Filed.labels` and
+`status.Pull.maintainer`, `walk.py` (`HUMAN_LABEL`, `ROLE_PREFIX`), `domain.items.credit.FiledIssue.labels` and
 `pr_gate.py`'s role check lowercase a label's name before comparing it. `status.Pull.ready`,
 `item_list.Listed` (`needs-decision`, `text-wait`), `walk.Pull.asked` and `triage_state.py`
 (`needs-decision`) compare it as GitHub spells it. `github.PullChange.labels` keeps GitHub's
@@ -568,13 +568,13 @@ be a `model.Holder`.
 ### 2.11 Two session ids
 
 **Status: open** (new in #3246). `review_record.SessionId` (`review_record.py:116`) takes 1 to 64
-letters, digits and dashes, lowercased (`review_record.py:27`, S-118); `app_gh.SessionId`
-(`app_gh.py:1848`) takes a lowercase UUID or none (spec 119), and is the type of
+letters, digits and dashes, lowercased (`review_record.py:27`, S-118); `domain.items.origin.SessionId`
+takes a lowercase UUID or none (spec 119), and is the type of
 `spec_open.SessionFlag.gate`. Both name a Claude Code session, the one that wrote a commit or a
 review and the one a pull request's origin names.
 
 Case: `abc-1` is a `review_record.SessionId`, so `shipmill review record --writer abc-1`
-takes it, while `app_gh.SessionId` refuses it as no session id (`app_gh.py:1854`). Claude Code's
+takes it, while `domain.items.origin.SessionId` refuses it as no session id. Claude Code's
 ids are UUIDs, so no session in use reads differently today; the two
 forms disagree on the type, not on a session's id.
 
@@ -638,7 +638,7 @@ The declarations in 1.1 and 1.2 repeat a few fields, each with its own type:
 | Labels | `model.Labels` (`model.Labels \| None` where they can't be read), compared through `model.LabelName` (2.1, spec 151); `github.PullChange.labels` stays `tuple[str, ...]` (S-030-23), and so does `model.Node.labels`, the item graph's (spec 162), which nothing compares |
 | A head | `gate_files.Head`, `str` (`github.PullRequest.head`, `downstream.Pull.head_sha`), `(int, str)` pairs (`WatchRow.heads`) |
 | A state | a triage state name, a watch row state, a `GOAL_*`, `PLAN_*` or project state, all `str` outside `triage_states.State` |
-| A session | `review_record.SessionId`, `app_gh.SessionId` (2.11), `str` |
+| A session | `review_record.SessionId`, `domain.items.origin.SessionId` (2.11), `str` |
 
 ## Part 5: Proposed order for the domain types module (proposal)
 
@@ -846,7 +846,6 @@ the issue that splits it.
 | `command_forms` | Guardrails | CI's check that every command form a skill prescribes passes the allowlist and the hook (spec 132) |
 | `config` | Adapter | the strict reader of `.github/shipmill.toml` |
 | `config_marks` | Model | the config and setup issues' markers (spec 160): the one reader of the `upgrade`, `direction` and `permission` pairs, their writers' pairs, and the unread issue with none (D3) |
-| `credit` | Operations | the merge's Co-authored-by trailers for its deciders (spec 049) |
 | `decide` | Policy | `[decisions]`: each zone's level (spec 030, D-48) |
 | `decision_label` | Guardrails | the needs-decision label's add and remove, read from the thread (`hold_label`), and the zone and head readers |
 | `asking` | Operations | asking, deciding, and the allowing verdict: `decision ask`, `decision decide`, `triage verdict` (spec 150) |

@@ -18,8 +18,8 @@ D-79 stands: `commit_closes` is the merge gate's reading, `line_closes` that of 
 | `Fixes #` and more than 4,300 digits | `script shipped` and the title raise `ValueError` | Names nothing | 4.1 slices 7 to 9 | `tests/test_s169_closing.py::test_s169_11_changed_a_number_int_refuses_no_longer_raises` |
 | `Fixes #09` at the start of a line | Until slice 7 `state triage` looked for `#9` as written and found none, so an issue 9 closed by that commit read `SUSPECT_CLOSE`; the gate, `script shipped` and the title read 9 | All read 9 | 4.1 slice 7 | `tests/test_s169_closing.py::test_s169_11_changed_a_leading_zero_for_state_triage` |
 
-`credit.py` reads a body its own way, with all three reference forms at the start of a line. Phase
-4.2's spec says which reading it takes, so it has no row here
+The credit's reading of a pull request's body before it is sent is the fourth, `body_closes`
+(D-227); its cases are in [credit-origin.md](credit-origin.md)
 
 ## The `## Plan` section: `domain.plan_section`
 

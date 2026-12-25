@@ -13,8 +13,8 @@ from pathlib import Path
 import pytest
 
 from shipmill.agent_marker import PAIR
-from shipmill.app_gh import carries_origin, read_origin
 from shipmill.cli import main
+from shipmill.domain.items.origin import carries_origin, read_origin
 from shipmill.errors import ReleaseError
 from shipmill.gate import GATE_SESSION, SESSION_ENV, ClaudeCli
 
@@ -196,7 +196,7 @@ def test_s119_1_lines_are_read_one_to_a_line_and_well_formed() -> None:
 
 
 def test_s119_1_a_key_is_read_without_case_as_the_merge_reads_it() -> None:
-    """A body read alike at create and at merge (credit.carried_origin reads keys without case)"""
+    """A key is read without case, at create and at merge alike"""
     assert read_origin(f"shipmill-session: {SESSION}\nSHIPMILL-ORIGIN: steered")[0] is not None
     assert read_origin(f"shipmill-session: none\n\n{HAND}")[1] == ["Shipmill-Session: given 2 times; write it once"]
 

@@ -15,10 +15,11 @@ import pytest
 
 from shipmill import item_marks
 from shipmill.agent_marker import marked
-from shipmill.app_gh import SessionId, origin_args
+from shipmill.app_gh import origin_args
 from shipmill.cli import main
 from shipmill.command_marks import RevertMark, reverted_pair
 from shipmill.config import CONFIG_PATH
+from shipmill.domain.items.origin import SessionId
 from shipmill.errors import ReleaseError
 from shipmill.gitrepo import Git
 from shipmill.revert import LABEL, Opened, Request, _base_red, open_revert

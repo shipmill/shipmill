@@ -18,22 +18,10 @@ from shipmill import gh_call
 from shipmill.agent_marker import BODY_LIMIT as AGENT_BODY_LIMIT
 from shipmill.agent_marker import ROOM as MARKER_ROOM
 from shipmill.agent_marker import marked
-from shipmill.credit import (
-    CLOSES_QUERY,
-    ISSUE_QUERY,
-    Account,
-    Comment,
-    Commit,
-    Filed,
-    Messages,
-    Person,
-    Pull,
-    Review,
-    closes_of,
-    issue_of,
-)
+from shipmill.domain.items.credit import Actor
 from shipmill.errors import ReleaseError
 from shipmill.forge import plan_reads
+from shipmill.forge.credit_reads import actor_of
 from shipmill.label_registry import (
     EXPEDITE,
     FIXED_DATE,
@@ -1410,6 +1398,10 @@ class GhCli:
         issues = [Issue(int(i["number"]), i["title"], i["body"]) for i in found]
         return sorted(issues, key=lambda i: i.number, reverse=True)
 
+    def text(self, *args: str) -> str:
+        """What gh printed, for a reader of `forge` that takes the gh to run"""
+        return self._gh(*args)
+
     def _api(self, *args: str) -> Any:
         return json.loads(self._gh("api", *args))
 
@@ -1533,49 +1525,6 @@ class GhCli:
         listed = self._gh("api", "--paginate", path, "--jq", ".[]")
         return [json.loads(line) for line in listed.splitlines() if line.strip()]
 
-    def credit_pull(self, number: int) -> Pull:
-        """The pull request's author, title, and body (spec 049)"""
-        return Pull.parse(self._api(f"repos/{{owner}}/{{repo}}/pulls/{number}"))
-
-    def credit_reviews(self, number: int) -> list[Review]:
-        found = self._pages(f"repos/{{owner}}/{{repo}}/pulls/{number}/reviews?per_page=100")
-        return [Review.parse(r) for r in found if r["state"] != "PENDING"]  # a draft review isn't one yet
-
-    def credit_commits(self, number: int) -> list[Commit]:
-        return [Commit.parse(c) for c in self._pages(f"repos/{{owner}}/{{repo}}/pulls/{number}/commits?per_page=100")]
-
-    def credit_account(self, login: str) -> Account:
-        return Account.parse(self._api(f"users/{quote(login)}"))
-
-    def credit_messages(self) -> Messages:
-        return Messages.parse(self._api("repos/{owner}/{repo}"))
-
-    def credit_closes(self, number: int) -> list[Filed]:
-        found = self._gh(
-            "api", "graphql", "-F", "owner={owner}", "-F", "name={repo}", "-F", f"number={number}",
-            "-f", f"query={CLOSES_QUERY}",
-        )  # fmt: skip
-        return closes_of(json.loads(found), number)
-
-    def credit_issue(self, number: int) -> Filed | None:
-        found = self._gh(
-            "api", "graphql", "-F", "owner={owner}", "-F", "name={repo}", "-F", f"number={number}",
-            "-f", f"query={ISSUE_QUERY}",
-        )  # fmt: skip
-        return issue_of(json.loads(found), number)
-
-    def credit_comments(self, number: int) -> list[Comment]:
-        found = self._pages(f"repos/{{owner}}/{{repo}}/issues/{number}/comments?per_page=100")
-        return [Comment.parse(c) for c in found]
-
-    def credit_labelers(self, number: int, label: str) -> list[Person | None]:
-        found = self._pages(f"repos/{{owner}}/{{repo}}/issues/{number}/events?per_page=100")
-        return [
-            None if e["actor"] is None else Person.parse(e["actor"])
-            for e in found
-            if e["event"] == "labeled" and LabelName(str(e["label"]["name"])) == LabelName(label)
-        ]
-
     def item_labels(self, number: int) -> tuple[str, ...]:
         """The names of the labels issue or pull request number carries now (spec 087, Per item)"""
         labels = self._api(f"repos/{{owner}}/{{repo}}/issues/{number}").get("labels")
@@ -1584,7 +1533,7 @@ class GhCli:
             raise ReleaseError(f"gh api of #{number} gave no list of named labels: {labels!r}")
         return tuple(str(x["name"]) for x in labels)
 
-    def label_events(self, number: int) -> tuple[tuple[str, Person | None, bool], ...]:
+    def label_events(self, number: int) -> tuple[tuple[str, Actor | None, bool], ...]:
         """Every `labeled` and `unlabeled` event of issue or pull request number, oldest first as
         GitHub lists them: the label's name, its actor (None when GitHub names none), and whether
         it added the label (spec 087, Per item)"""
@@ -1597,7 +1546,7 @@ class GhCli:
                 raise ReleaseError(f"a {e['event']} event of #{number} names no label: {label!r}")
             if actor is not None and not (isinstance(actor, dict) and isinstance(actor.get("login"), str)):
                 raise ReleaseError(f"a {e['event']} event of #{number} names no actor's login: {actor!r}")
-            person = None if actor is None else Person.parse(actor)
+            person = None if actor is None else actor_of(actor)
             found.append((str(label["name"]), person, e["event"] == "labeled"))
         return tuple(found)
 

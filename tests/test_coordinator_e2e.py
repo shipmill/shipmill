@@ -29,7 +29,7 @@ from shipmill.agent_marker import MARKER, PAIR, carries
 from shipmill.app_gh import filed_body, named_repo, product_refusal
 from shipmill.cli import main
 from shipmill.commands import state_upstream
-from shipmill.credit import Origin
+from shipmill.domain.items.origin import Origin
 from shipmill.forge import upstream_reads
 from shipmill.views import View
 

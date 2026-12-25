@@ -11,13 +11,13 @@ from typing import Any
 
 import pytest
 
-from shipmill import commands, credit, present
+from shipmill import commands, present
 from shipmill.agent_marker import marked
 from shipmill.commands import entry
 from shipmill.commands.script_metrics import Metrics, MetricsTable, bounds, days_of
-from shipmill.domain import ShipmillError, author, grammar
+from shipmill.domain import ShipmillError
 from shipmill.domain.grammar import RepoName
-from shipmill.domain.measures.deciders import NO_STATE, deciders
+from shipmill.domain.measures.deciders import deciders
 from shipmill.domain.measures.measured import (
     Data,
     Decision,
@@ -1300,12 +1300,6 @@ def test_s109_7_the_records_are_read_only_for_prs_merged_in_the_window() -> None
     d = fetch(REPO, window(), frozenset(), "incident", "release-blocker", run=quiet)
     assert not {"DECIDED", "THREAD_COMMENTS", "LABELERS", "PERMISSION"} & {name for name, _ in quiet.calls}
     assert d.decisions == {}
-
-
-def test_spec_109_reads_deciders_as_credit_does() -> None:
-    assert author.WRITE == credit.WRITERS
-    assert NO_STATE == credit._NO_STATE
-    assert grammar.CO_AUTHOR_EMAIL.pattern == credit._TRAILER_EMAIL.pattern
 
 
 # -- spec 119: merges by origin ----------------------------------------------------------------------
