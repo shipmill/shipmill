@@ -91,7 +91,7 @@ REFUSAL_KEY = re.compile(r"(\[[^\]\s]+\]) (\S+)")
 # path), and a row's name in `states`, a triage state or a tier 6 kind, never an item's text
 BUCKET = re.compile(r"host|app-[1-9][0-9]*-[a-z0-9](?:[a-z0-9_-]*[a-z0-9])?")  # EMU owners carry `_`
 SPAN = re.compile(r"([1-9][0-9]*)([hd])")  # ASCII digits alone: \d takes `1\u0660d` as 10 days
-GITHUB_ORIGIN = re.compile(r"github\.com[:/]([^/]+/[^/]+?)(?:\.git)?/?$")
+GITHUB_ORIGIN = re.compile(r"(?:^|[/@.])github\.com[:/]([^/]+/[^/]+?)(?:\.git)?/?$")
 HOST_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,252}")
 KIND_NAME = re.compile(r"[A-Z][A-Z0-9_]*")
 # The watch's row (spec 169, `domain.gate.watch_row`): the triage state an ISSUES row's detail starts with

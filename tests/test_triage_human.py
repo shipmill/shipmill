@@ -17,7 +17,7 @@ from shipmill.model import ItemRef
 from shipmill.state import triage as triage_state
 
 from . import threads, watch_out
-from .in_process import gh_answering, triage_run
+from .in_process import GhFailed, gh_answering, triage_run
 from .test_triage_state import FakeGitHub, backward, first_page, forward, open_issue
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
@@ -298,6 +298,8 @@ def run_script(tmp_path: Path, first: dict[str, Any], *flags: str) -> subprocess
     fake = json.loads(json.dumps({"first": first, "comments": {"issue": {"comments": backward([])}}}))
 
     def answer(args: list[str]) -> str:
+        if any(a.endswith("/permission") for a in args):
+            raise GhFailed("gh: Not Found (HTTP 404)")  # nobody here has a permission (D-223)
         query = next(a[len("query=") :] for a in args if a.startswith("query="))
         return json.dumps({"data": {"repository": fake["comments" if "issue(number" in query else "first"]}})
 

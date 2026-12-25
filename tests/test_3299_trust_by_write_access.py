@@ -11,6 +11,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from shipmill import item_facts, veto
 from shipmill.commands import state_upstream
 from shipmill.doctor import TRUST_ROW, TrustRead, trust_check
@@ -142,6 +144,15 @@ def test_3299_a_refused_permission_read_falls_back_to_untrusted() -> None:
     with permission.reading("o/r", broken) as read:
         assert not author.trusted("NONE", "amy")
         assert read.refused == {"amy": None}
+
+
+def test_3492_a_defect_in_the_read_is_raised_and_reads_as_no_refusal() -> None:
+    def defective(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+        raise TypeError("a defect of shipmill's own")
+
+    with permission.reading("o/r", defective) as read, pytest.raises(TypeError, match="defect"):
+        author.trusted("NONE", "amy")
+    assert read.refused == {}
 
 
 def test_3299_a_reader_with_no_run_reads_the_association_alone() -> None:

@@ -11,6 +11,7 @@ It imports no gate, no walk and no GitHub client, so a read of a gate loads none
 
 import datetime as dt
 import json
+import math
 import os
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import replace
@@ -932,7 +933,9 @@ def session_of(data: Mapping[str, object]) -> SessionEnd:
         raise ValueError("subtype must be a string or null")
     if seconds is not None and (isinstance(seconds, bool) or not isinstance(seconds, int) or seconds < 0):
         raise ValueError("seconds must be a whole number or null")
-    if cost is not None and (isinstance(cost, bool) or not isinstance(cost, int | float) or cost < 0):
+    if cost is not None and (
+        isinstance(cost, bool) or not isinstance(cost, int | float) or not math.isfinite(cost) or cost < 0
+    ):
         raise ValueError("cost_usd must be a number or null")
     how, is_error = data.get("end"), data.get("is_error")
     if how is not None and not isinstance(how, str):

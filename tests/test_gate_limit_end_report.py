@@ -322,3 +322,12 @@ def test_s157_7_another_end_writes_no_unpushed_and_posts_nothing(
     assert progress.written == {} and trees.asked == []
     line = session_line(checkout)
     assert line["end"] == end.value and history.UNPUSHED not in line
+
+
+@pytest.mark.parametrize("cost", [float("nan"), float("inf")])
+def test_3492_a_cost_that_is_no_finite_number_fails_naming_its_line(tmp_path: Path, cost: float) -> None:
+    end = history.SessionEnd("abc", None, LAUNCHED, LOG_END, 540, None, cost, "limit", None, None, None)
+    path = tmp_path / history.SESSIONS_JOURNAL
+    history.append(path, end.record())
+    with pytest.raises(ReleaseError, match="line 1 is malformed.*cost_usd"):
+        history.load_sessions(path)
