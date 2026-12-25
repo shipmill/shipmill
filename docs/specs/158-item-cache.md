@@ -618,7 +618,9 @@ Freshness without `updatedAt`:
   S-158-3 does for this one
 - S-158-29: a write of a row whose `updated_at` is older than the stored row's, or of an item
   with a tombstone newer than the write's read, is refused and leaves the stored state; a
-  tombstone is dropped by the next list read of its repo
+  tombstone is dropped by a list read of its repo that is kept and began over an hour after it, and
+  the newest time dropped stays for the whole repo, so a read begun before it is refused for any
+  item however late it ends (amended by S-171-45)
 
 One declaration each:
 
