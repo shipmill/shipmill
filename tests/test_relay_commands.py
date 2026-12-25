@@ -353,3 +353,12 @@ def test_s107_9_a_repo_whose_owner_lets_no_agent_write_is_refused_before_any_cal
     assert (done.code, world.replay.state["calls"]) == (2, [])
     assert "owner chose that agents don't write" in done.json["refusals"][0]["message"]
     assert world.run(*argv(relay, "--dry-run")).code == 0  # it writes nothing, so it needs nobody's leave
+
+
+# proves: S-107-9, S-108-11
+@every
+def test_s107_9_an_app_with_no_key_here_is_refused_before_any_call(tmp_path: Path, relay: Relay) -> None:
+    world = world_of(tmp_path, relay, config=CONFIG.replace('identity = "host"', "app_id = 1"))
+    done = world.run(*argv(relay))
+    assert (done.code, world.replay.state["calls"]) == (2, [])
+    assert "no App private key at" in done.json["refusals"][0]["message"]
