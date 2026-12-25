@@ -40,7 +40,7 @@ Adds: `src/shipmill/forge/writer.py`, `src/shipmill/store/follow.py`, `src/shipm
 | `link`, `unlink`, `wait`, `project check`, `script chains` with its six subcommands | `src/shipmill/link.py`, `src/shipmill/wait.py`, `src/shipmill/scripts/chains.py` |
 | `claim`, with `--list`, `--release` and `--build` | `src/shipmill/claims.py` |
 | `progress`, and `shipmill gh`'s comment with `--status` | `src/shipmill/progress.py` |
-| `readings record`, `readings show`, `marker render`, `marker lines` | `src/shipmill/readings.py`, `src/shipmill/marker_render.py` |
+| `readings record`, `readings show`, `marker render` | `src/shipmill/readings.py`, `src/shipmill/marker_render.py` |
 | `review record` | `src/shipmill/review_record.py`, `src/shipmill/review_marks.py` |
 | `pr open`, `spec open`, `spec adopt`, `revert open` | `src/shipmill/pr_open.py`, `src/shipmill/pr_plan.py`, `src/shipmill/spec_open.py`, `src/shipmill/spec_adopt.py`, `src/shipmill/revert.py` |
 | `pool review`, `pool propose cluster`, `pool take` | `src/shipmill/pool.py`, `src/shipmill/pool_marks.py` |
@@ -156,16 +156,17 @@ Two pieces stand beside the frame, since every write leans on them and neither n
   | A repeat of a question already answered | answered | open | open | answered while D-182's conditions hold, else open |
 
   So a pull request can wait for an answer that `decision answer` says nobody asked for. One function
-  in `domain/items/` gives the newest relay or reading that names a question and whether it counts, and
-  every reader calls it. A refused relay that is the newest reopens the question, as the merge gate
-  reads it today. D-182's conditions for a repeat are part of it: the same zone, the same asks or head,
+  in `domain/items/` gives the newest answer to a question and whether it counts, and every reader calls
+  it. A relay in the name of someone who is no maintainer, or an answer naming another question, is
+  skipped and leaves an earlier answer standing. A maintainer's refused relay is the newest answer and
+  doesn't count, so the question is open, as the merge gate reads it today. D-182's conditions for a repeat are part of it: the same zone, the same asks or head,
   no other question between, and the recommended option taken by a counted relay. Whether the answer
   covers the judged head stays the gate's own check on top. The rule on when the `needs-decision` label
   may come off keeps its own reading, where a refused relay is enough (#1331).
 
   4a adds the function and moves the readers in `domain`, which the triage read, `items show` and `state
   upstream` use. 6 switches the merge gate to it and 14 `decision answer`, each in the file it has open
-  anyway. `area_history.py` keeps its own rule: it shows what a thread said, and decides nothing. The
+  anyway. Until 14 lands, `decision answer` reads as it does today, slice 1's move included. `area_history.py` keeps its own rule: it shows what a thread said, and decides nothing. The
   same goes for a veto: where the App is set, a text the App didn't write is its author's, whatever
   marker it quotes (S-160-6), so a maintainer's veto that quotes an agent's line counts (choice 9)
 
@@ -257,7 +258,7 @@ answer is compared field by field, with section 5's changes named.
 | An unknown key in `.github/shipmill.toml` | ignored | an operation that reads a setting refuses, naming the key. The writer reads `[agents]` alone, so `shipmill gh` and `pr open` still work in that repo, and the fix can be sent (choice 4) |
 | Anything else typed as `shipmill gh ...` | `gh`'s stdout, a refusal on stderr, and `gh`'s exit code or 2 | the same, though an operation runs behind it: a create still prints the new item's URL, never a JSON object |
 | `claim --list --json`, `readings show --json`, `script chains show --json` | a bare array; `{"item", "texts"}`; `{"rows"}` | one object with `ok` and `command`: the claims under `claims`, the others under the names they have |
-| `marker render`, `marker lines` | the pair alone, to paste into a body | the same on a terminal and off one: their views are bare |
+| `marker render` | the pair alone, to paste into a body | the same on a terminal and off one: its view is bare |
 | `shipmill gh pr create` | sent, when its plan holds | refused, naming `shipmill pr open` |
 | The maintainers and the other settings an operation reads | the working tree's | `origin/HEAD`'s, as `status` reads them (choice 10) |
 | A `Files:` path that names a folder without its slash | allows nothing under it (#3335) | `triage verdict` refuses it, naming the folder with its slash |
@@ -289,7 +290,7 @@ frame, and there the pull request states how many lines went.
 | 7 | The merge gate's checks, and `script base-red` | `pr_gate.py`: checks, bases, forks; `base_red.py` | S-171-16, S-171-17 | 1,350 | 350 | 4 |
 | 8 | `script pr-gate` | the rest of `pr_gate.py`, `review_marks.py` | S-171-18, S-171-19, S-171-20 | 1,450 | 650 | 2, 5, 6, 7 |
 | 9 | `script chains`' four reads | `chains.py`: `show`, `impact`, `stalled`, `path` | S-171-21 | 1,500 | 450 | this spec |
-| 10 | `script landed`, `marker render`, `marker lines` | `landed.py`, `marker_render.py` | S-171-22 | 180 | 250 | this spec |
+| 10 | `script landed`, `marker render` | `landed.py`, `marker_render.py` | S-171-22 | 180 | 250 | this spec |
 | 11 | `readings record`, `readings show` | `readings.py`, `_ReadingsHub` | S-171-23 | 400 | 300 | 1 |
 | 12 | `progress` and `--status` | `progress.py`, `_ProgressHub`, the status part of `app_gh.py` | S-171-24 | 450 | 300 | 1 |
 | 13 | `claim` | `claims.py` | S-171-25 | 650 | 350 | 1 |
@@ -499,7 +500,7 @@ states above.
 - S-171-20: the tick and the merge read `script pr-gate`'s result as JSON, and nothing parses its lines
 - S-171-21: `script chains show`, `impact`, `stalled` and `path` run from `commands/`, and `state watch`
   calls their `read`
-- S-171-22: `script landed`, `marker render` and `marker lines` run from `commands/`, `script landed`
+- S-171-22: `script landed` and `marker render` run from `commands/`, `script landed`
   with exit 1 when a commit didn't land, and `marker render` prints its pair bare off a terminal too
 - S-171-23: `readings record` and `readings show` run from `commands/`, and a readings comment counts
   only from the App or a trusted author
