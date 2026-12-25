@@ -1,7 +1,6 @@
 """Spec 057: [decisions.paths.<zone>], a level for part of a zone, and `decide levels` listing it"""
 
 import tomllib
-from pathlib import Path
 
 import pytest
 
@@ -198,12 +197,10 @@ def test_s057_4_a_part_built_in_code_holds_the_same_rules() -> None:
 # -- exit 2 from the CLI ----------------------------------------------------------------------
 
 
-def test_s067_3_accepted_spec_under_paths_exits_2_saying_it_takes_no_paths(tmp_path: Path) -> None:
+def test_s067_3_accepted_spec_under_paths_exits_2_saying_it_takes_no_paths(repo: Repo) -> None:
     assert refused(part("accepted-spec", "docs/specs/**", "notify")) == (
         f"{WHERE}: [decisions.paths] accepted-spec takes no paths: {TAKES}"
     )
-    path = tmp_path / ".github" / "shipmill.toml"
-    path.parent.mkdir()
-    path.write_text(POLICY + "\n" + part("accepted-spec", "docs/specs/**", "notify"), encoding="utf-8")
-    said = refused_by(command(decide_levels, "--repo", str(tmp_path)))
-    assert f"{WHERE}: [decisions.paths] accepted-spec takes no paths: {TAKES}" in said
+    commit(repo, POLICY + "\n" + part("accepted-spec", "docs/specs/**", "notify"))
+    said = refused_by(command(decide_levels, "--repo", str(repo.root)))
+    assert f"shipmill.toml at origin/HEAD [decisions]: [decisions.paths] accepted-spec takes no paths: {TAKES}" in said
