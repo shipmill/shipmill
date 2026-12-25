@@ -16,7 +16,7 @@ each one touches.
 Phase 4.1 also taught what a spec of this size must settle. A slice whose allowed files missed one
 module stopped until the maintainer answered. The spec did name most of those modules, but in a
 short form, such as `state/triage.py`, and the merge gate reads only a full path in a code span
-(S-122-8). Old modules left behind to import names back had to be cleaned up by later slices. And a
+(S-122-7). Old modules left behind to import names back had to be cleaned up by later slices. And a
 comparison of a whole report, old against new, cost up to half of an hour's GraphQL limit.
 
 Read on `main` at `32e5871fd`: about 25,000 lines of old modules, a quarter of them the merge gate.
@@ -59,7 +59,7 @@ Left for a later phase:
 |---|---|---|
 | `gate`, `worktrees`, `script precheck`, S-155-12, and what a tick decides and starts | 4.3 | the tick's own work. A write the tick makes through an operation of this phase, such as a claim or a progress comment, calls the moved operation from here on |
 | `src/shipmill/start.py`, `src/shipmill/walk.py`, `src/shipmill/gate.py` | 4.3 | `claim --build` and the stored verdict read `start.py` through an `ALLOWED` entry until then |
-| `propose`, `prepare`, `land`, `close-proposal`, `cleanup`, `sync`, `notes`, `plan`, `ruleset`, `operate`, `upgrade`, `milestones`, `downstream`, `script changelog-guard`, `script release-ready`, `src/shipmill/veto.py` | 4.4 | the release workflows run them, and they write through `src/shipmill/github.py`, not through `_gh` |
+| `propose`, `prepare`, `land`, `close-proposal`, `cleanup`, `sync`, `notes`, `plan`, `ruleset`, `operate`, `upgrade`, `milestones`, `close-milestone`, `settle-minutes`, `downstream`, `script changelog-guard`, `script release-ready`, `src/shipmill/veto.py` | 4.4 | the release workflows run them, and they write through `src/shipmill/github.py`, not through `_gh` |
 | `doctor`, `state setup`, `init`, the App's commands, `launchd`, `plugin-clean`, `merge-checks`, `review show`, `review check`, `product check`, the edits of the product and review files, `script specs`, `script decisions`, `script test-proof`, `script suite-lock`, `script failed-tests` | 4.5 | setup, and checks of a repo's own files |
 | `deprecations`, `script gh-call` | 4.6 | D-220 (2), and the scripts' own loader |
 
@@ -76,7 +76,9 @@ between the two writes, the retry after it, and both writes followed in the item
   (O-4). The slice that first needs another, such as opening a pull request, a relation or a ref,
   adds it in a module of its own beside `hub.py`, so no two slices edit one file
 - **One writer.** `src/shipmill/forge/writer.py` is the only way an operation reaches GitHub to write.
-  It chooses the identity (the App, the host, `--as-host`, or the refusal when the owner chose none),
+  It chooses the identity: the App, the host, `--as-host`, the refusal when the owner chose none, or,
+  with `[agents] author = "decider"`, the token of the person who decided, with one line on stderr and
+  the App where there is none (spec 051). The operation says who decided; the writer finds the token. It
   names the budget's bucket, puts the agent marker on a body, checks its size and leaks (`forge.vet`),
   and calls `forge.call`, which runs a write by its kind (D-188). The code is lifted from `_gh`, which
   then calls it too, so the identity rule has one copy from the first slice on. It says of each write
@@ -106,7 +108,9 @@ between the two writes, the retry after it, and both writes followed in the item
   Today `decision answer`, `decision note` and `decision veto` read the maintainers from the working tree,
   so a branch that names one more maintainer is believed before it is merged. Where `origin/HEAD` names
   no commit the operation refuses, with the two git commands that set it (choice 10). The merge gate
-  goes on reading the merge base
+  goes on reading the merge base. The writer reads the identity keys of `[agents]` from the working
+  tree, as `_gh` does, and the plain text writes of section 3 read no other setting, so a clone with no
+  `origin/HEAD` can still comment and send a fix
 - **One frame per shape of command, never a copy.** The checkout, the repo, the maintainers and the
   shared arguments (`number`, `--by`, `--relayed-by`, `--dry-run`, a flag that holds one line) are read
   in one place. A comment written or shown has one result type and one view, in `views.base.BASE`. So
@@ -114,7 +118,8 @@ between the two writes, the retry after it, and both writes followed in the item
   lines, with no view module. Another write's arguments, checkout, result and view take about 40 lines
   beside its rules
 - **One adapter in `forge`** answers the item hubs above, in place of the 12 classes of
-  `src/shipmill/cli.py` that do it now, `_AnswerHub` to `_SpecHub`. A slice that adds a hub in a module of its own adds its adapter the same way
+  `src/shipmill/cli.py` that do it now, `_AnswerHub` to `_SpecHub`. A slice
+  that adds a hub in a module of its own adds its adapter the same way
 - **An operation reads through typed facts alone.** It imports `domain` directly, never
   `shipmill.state` or `src/shipmill/item_rules.py`, and calls the form of a rule that takes facts, never
   the one that takes GitHub's raw answer
@@ -146,11 +151,21 @@ Two pieces stand beside the frame, since every write leans on them and neither n
   |---|---|---|---|---|
   | A person's reading that names another question | open | answered | nothing open | open |
   | A relay that names another question | open | asks again | nothing open | open (D-231) |
-  | A relay in the name of someone who is no maintainer | open | asks again | nothing open | open (D-68) |
-  | A repeat of a question already answered | answered | open | open | answered (D-182) |
+  | A relay in the name of someone who is no maintainer | open | asks again | nothing open | open (D-228) |
+  | A relay whose marker says `refused=` | open | asks again | nothing open | open (D-228) |
+  | A repeat of a question already answered | answered | open | open | answered while D-182's conditions hold, else open |
 
   So a pull request can wait for an answer that `decision answer` says nobody asked for. One function
-  in `domain/items/` gives the newest counted answer to a question, and every reader calls it. The
+  in `domain/items/` gives the newest relay or reading that names a question and whether it counts, and
+  every reader calls it. A refused relay that is the newest reopens the question, as the merge gate
+  reads it today. D-182's conditions for a repeat are part of it: the same zone, the same asks or head,
+  no other question between, and the recommended option taken by a counted relay. Whether the answer
+  covers the judged head stays the gate's own check on top. The rule on when the `needs-decision` label
+  may come off keeps its own reading, where a refused relay is enough (#1331).
+
+  4a adds the function and moves the readers in `domain`, which the triage read, `items show` and `state
+  upstream` use. 6 switches the merge gate to it and 14 `decision answer`, each in the file it has open
+  anyway. `area_history.py` keeps its own rule: it shows what a thread said, and decides nothing. The
   same goes for a veto: where the App is set, a text the App didn't write is its author's, whatever
   marker it quotes (S-160-6), so a maintainer's veto that quotes an agent's line counts (choice 9)
 
@@ -186,9 +201,19 @@ names who decided (spec 049, 051), and merges only the head it judged. The perso
 | What it is given | What happens |
 |---|---|
 | A write an operation owns: a question, a decided comment, a verdict, a relay, a wait, a reading, a pull request | refused before any read, with that operation's code and command, as today |
-| `pr merge`, a comment with `--status`, and the plain text writes (create, comment, edit, label, close and reopen of an issue or a pull request) | parsed into typed arguments and run by the operation, which holds the rules `_gh` checks today: the marker an edit keeps, the `needs-decision` label's moves, a close with a person's sub-issue open |
-| Any other write | sent by the writer: the identity, the marker, the leak check, nothing else |
+| A merge by the API (`gh api -X PUT .../pulls/<n>/merge`), where the App is set | refused before any token, naming `shipmill gh pr merge`, as today (S-049-10, S-119-9) |
+| `pr merge`, a comment with `--status`, and the plain text writes (create, comment, edit, label, close and reopen of an issue or a pull request), typed as `issue`, `pr` or the `api` call that does the same | parsed into typed arguments and run by the operation, which holds the rules `_gh` checks today: the marker an edit keeps, the `needs-decision` label's moves, a close with a person's sub-issue open |
+| Any other write, `pr review` among them | its text, if it has one, is read by one function of `domain.marks`: a pair an operation owns is refused by that operation's name, and a malformed pair with `MARKER_MALFORMED`. Then the writer sends it |
 | A read | run as today, `gh`'s own output and exit code passed through unchanged |
+
+A write is told by what it writes, not by how it is spelled, so no spelling loses a check. A flag of
+`gh` that no typed argument holds, such as `--milestone`, `--reviewer` or `--reason`, is passed on.
+
+What stands around the routes has an owner too:
+
+- **`--product`, and a component's own limits** (D-84, S-038-3, S-065-7, a merge refused) stay with the
+  route, in slice 25. It picks the repo and says which writes may go there, and the writer sends them
+- **`--decided-in`** is an argument of the create, in slice 23, which asks 3's credit reader who decided
 
 Opening a pull request by hand is refused with `PULL_REQUEST_BY_OPERATION`. Spec 156 decided that on
 2026-12-13 (S-156-8 to S-156-11, #2869) and it was never built. The three skill steps that still
@@ -222,7 +247,7 @@ answer is compared field by field, with section 5's changes named.
 
 | What | Today | After its move |
 |---|---|---|
-| An operation's JSON | `{"ok", "operation", "item", "result": {...}}` | one flat object: `ok`, `command`, `item`, and the result's own fields under the names they have |
+| An operation's JSON, called by its own command | `{"ok", "operation", "item", "result": {...}}` | one flat object: `ok`, `command`, `item`, and the result's own fields under the names they have |
 | Its refusal | a line on stderr without `--json`; with it `code`, `rule`, `message`, `fix`, `next` | the refusal object of every v2 command on stdout. `next` is kept: `Reported` gains it for every command, `you` where none is named |
 | JSON or text | text unless `--json` | JSON unless stdout is a terminal or `--text` is given |
 | A write that failed after another one landed | exit with `gh`'s own code | exit 2 with `FAILED` and `written` |
@@ -230,6 +255,9 @@ answer is compared field by field, with section 5's changes named.
 | `script pr-gate` | lines; `--json` gives `operation`, `exit` and `prs` | JSON off a terminal: `ok`, `command`, `exit` and `prs`, each pull request as before, its `lines` too. The exit codes stay: 0, 1, and 3 to 10 for a verdict, 2 for a refusal |
 | An unexpected error | a traceback, or `gh`'s code | `INTERNAL`, exit 1 |
 | An unknown key in `.github/shipmill.toml` | ignored | an operation that reads a setting refuses, naming the key. The writer reads `[agents]` alone, so `shipmill gh` and `pr open` still work in that repo, and the fix can be sent (choice 4) |
+| Anything else typed as `shipmill gh ...` | `gh`'s stdout, a refusal on stderr, and `gh`'s exit code or 2 | the same, though an operation runs behind it: a create still prints the new item's URL, never a JSON object |
+| `claim --list --json`, `readings show --json`, `script chains show --json` | a bare array; `{"item", "texts"}`; `{"rows"}` | one object with `ok` and `command`: the claims under `claims`, the others under the names they have |
+| `marker render`, `marker lines` | the pair alone, to paste into a body | the same on a terminal and off one: their views are bare |
 | `shipmill gh pr create` | sent, when its plan holds | refused, naming `shipmill pr open` |
 | The maintainers and the other settings an operation reads | the working tree's | `origin/HEAD`'s, as `status` reads them (choice 10) |
 | A `Files:` path that names a folder without its slash | allows nothing under it (#3335) | `triage verdict` refuses it, naming the folder with its slash |
@@ -274,7 +302,7 @@ frame, and there the pull request states how many lines went.
 | 20 | `revert open` | `revert.py`, `_RevertHub` | S-171-35 | 650 | 250 | 2, 7, 18 |
 | 21 | What a pool review finds | `pool.py`: its findings, `pool_marks.py` | S-171-36 | 1,500 | 200 | 2, #3444 |
 | 22 | `pool review`, `pool propose cluster`, `pool take` | the rest of `pool.py`, `_PoolHub` | S-171-37 | 900 | 450 | 15, 16, 21 |
-| 23 | The plain text writes | `app_gh.py`: create, comment, edit, label, close; `handoff_close.py`, the rest of `decision_label.py` | S-171-38, S-171-39 | 1,200 | 500 | 1, 12, 16 |
+| 23 | The plain text writes | `app_gh.py`: create, comment, edit, label, close; `handoff_close.py`, the rest of `decision_label.py` | S-171-38, S-171-39 | 1,200 | 500 | 1, 3, 12, 16 |
 | 24 | The merge | `merge_gate.py`, the merge part of `app_gh.py` and of `_gh` | S-171-40 | 1,000 | 350 | 1, 3, 8 |
 | 25 | `shipmill gh` | the rest of `app_gh.py`, `_gh`, `_through_gh` | S-171-41 to S-171-44, S-171-49 | 1,500 | 600 | every other slice |
 
@@ -290,7 +318,7 @@ frame, and there the pull request states how many lines went.
 
 #### What a slice may edit
 
-The merge gate lets a build change each file this section names by its full path (S-122-8), so no
+The merge gate lets a build change each file this section names by its full path (S-122-7), so no
 slice stops on a module of the list. The list holds every old module a slice deletes and every module
 that imports one, read by a script from the imports on `main`:
 
@@ -328,6 +356,9 @@ What keeps two slices apart is the rule for a shared file, which the independent
   `src/shipmill/gate.py` and `src/shipmill/walk.py` it changes import lines and the one function that
   calls what it moved: `claim_each` and its kin for 13, `progress.run` for 12, the child run of the
   merge gate for 8
+- In `_gh`'s body: 1 takes the choice of identity and its token, the decider's included. 3 changes only
+  the calls to the credit reader and the origin lines. 23 takes the checks of a text, an edit, a label
+  and a close, 24 the merge's branch, and 25 what is left, `--product` and the component included
 - In `src/shipmill/scripts/pr_gate.py`, 5, 6 and 7 each delete their own region
 - In `tests/test_v2_imports.py` and `tests/test_v2_names.py` it adds and drops its own entries. A new
   `domain` class takes a name its area doesn't have yet, which `tests/test_v2_names.py` checks
@@ -419,7 +450,7 @@ states above.
    refuses that pair in a body, and once opening by hand is refused there is no other way to send it
 9. **One rule says whether a question is answered and a veto counts.** Recommended: the last column of
    section 2's table, and a maintainer's veto counts even when it quotes an agent's line. Both follow
-   decisions already made (D-68, D-182, S-160-6); where they leave a doubt, a missed veto is the worse
+   decisions already made (D-89, D-182, S-160-6); where they leave a doubt, a missed veto is the worse
    mistake. An item that reads answered today may ask again once
 10. **An operation reads its settings from `origin/HEAD`, not from the working tree.** Recommended: yes. A
     branch can't then name its own maintainer. A changed setting counts once it is merged and fetched
@@ -437,7 +468,8 @@ states above.
   refused before any read of GitHub
 - S-171-5: after a write the item cache's rows show it, after a partial failure the writes that
   landed, and a cache that can't be written changes neither the result nor the exit code
-- S-171-6: `forge.writer` picks the App, the host or `--as-host` as `_gh` did, refuses with no identity
+- S-171-6: `forge.writer` picks the App, the host, `--as-host` or the decider's own token as `_gh` did,
+  falls back to the App with one line where the decider has none, refuses with no identity
   before any call, and `_gh` takes its identity from it
 - S-171-7: a file name's two underscores read as a hyphen in `commands.MOVED`, the help and the routing
 - S-171-8: `tests/replay.py` runs one command against a recording, stops on a read the recording lacks
@@ -455,7 +487,9 @@ states above.
   verdict` and `pr open` share (a plan by `domain.items.plan_section`, so one quoted in a fence counts for
   none), and a `Files:` folder without its slash is refused by the writer
 - S-171-15: the merge gate's answers are read from markers alone (D-228 to D-231), and an answer counts
-  at each head it counted at before, save the cases of the issues section 7 gives slice 6
+  at each head it counted at before, save the cases of the issues section 7 gives slice 6; the gate
+  asks S-171-46's function whether a question is answered, and an answer to an earlier head that
+  doesn't cover the judged one still leaves a repeat open
 - S-171-16: the checks, base and fork rules give for each case the line and code they gave
 - S-171-17: `script base-red` runs from `commands/` with its states, lines and exit codes
 - S-171-18: `script pr-gate` runs from `commands/`, and for each recorded pull request gives the same
@@ -466,7 +500,7 @@ states above.
 - S-171-21: `script chains show`, `impact`, `stalled` and `path` run from `commands/`, and `state watch`
   calls their `read`
 - S-171-22: `script landed`, `marker render` and `marker lines` run from `commands/`, `script landed`
-  with exit 1 when a commit didn't land
+  with exit 1 when a commit didn't land, and `marker render` prints its pair bare off a terminal too
 - S-171-23: `readings record` and `readings show` run from `commands/`, and a readings comment counts
   only from the App or a trusted author
 - S-171-24: `progress`, with `--holds`, and `shipmill gh`'s comment with `--status` are one operation, and
@@ -474,7 +508,8 @@ states above.
 - S-171-25: `claim` runs from `commands/`, one of two claims at once wins, the other exits 1 naming the
   holder, and the tick claims, renews and releases through the same operation
 - S-171-26: `decision note`, `decision veto`, `goal-plan answer`, the seven moves of `project` and the
-  two of `opportunity` run from `commands/`, each with S-171-2 to S-171-5's behaviour
+  two of `opportunity` run from `commands/`, each with S-171-2 to S-171-5's behaviour, and `decision
+  answer` finds a question open by S-171-46's function
 - S-171-27: `link`, `unlink`, `script chains link` and `script chains unlink` are one operation with
   `Code` refusals, refuse a cycle before any write, and keep the `text-wait` label as D-149 says
 - S-171-28: `wait` and `project check` run from `commands/`, and `link` on a pull request posts its wait
@@ -494,14 +529,15 @@ states above.
   last release gave for the same pool
 - S-171-37: `pool review`, `pool propose cluster` and `pool take` run from `commands/`, and `pool take`
   writes through the operations of `link`, `decision decide` and the close
-- S-171-38: an edit through `shipmill gh` can't drop, add or change a pair an operation owns, by any
-  route, and is refused before the write
+- S-171-38: a text or an edit through `shipmill gh`, `api` calls and `pr review` included, can't add, drop or
+  change a pair an operation owns, nor hold a malformed one, and is refused before the write
 - S-171-39: a create, comment, edit, label or close through `shipmill gh` runs as an operation whose
-  `Done` the item cache follows
+  `Done` the item cache follows, prints what `gh` printed, and passes on a flag it has no argument for
 - S-171-40: `shipmill gh pr merge` merges only the head `script pr-gate` judged READY, in one process,
-  and every merge the last release refused is refused with the same code
+  and every merge the last release refused, one by the API included, is refused with the same code
 - S-171-41: `shipmill gh` runs from `commands/`, passes a read's stdout, byte for byte, and its exit code
-  through, and holds no check of a text beyond naming the operation that owns it
+  through, keeps the refusals of `--product` and of a component, and holds no check of a text beyond
+  naming the operation that owns it or a malformed pair
 - S-171-42: `shipmill gh pr create`, and the API call that does the same, exit 2 with
   `PULL_REQUEST_BY_OPERATION` before any token or read (S-156-8)
 - S-171-43: the modules of section 6's first list are gone, `src/shipmill/cli.py` holds no `_gh`, no
@@ -511,8 +547,9 @@ states above.
 - S-171-45: a read begun before a write and ended after it never serves the row as it was before the
   write, an older list never replaces a newer one, and a locked or damaged cache is reported as a
   shipmill error
-- S-171-46: the merge gate, the triage read, `items show`, `decision answer` and `state upstream` ask one
-  function whether a question is answered, and give the last column of section 2's table for its rows
+- S-171-46: one function in `domain/items/` says whether a question is answered, with the last column of
+  section 2's table for its rows and a case per condition of D-182, and the triage read, `items show` and
+  `state upstream` ask it
 - S-171-47: a veto counts alike for the triage read and the merge gate, a maintainer's veto quoting an
   agent's line included where the App is set
 - S-171-48: `decision answer` takes the maintainers from `origin/HEAD`'s config, whatever the working tree
@@ -538,7 +575,7 @@ states above.
 - D-5
 - D-39
 - D-62
-- D-68
+- D-89
 - D-78
 - D-79
 - D-139
