@@ -16,7 +16,6 @@ from shipmill.agent_marker import marked
 from shipmill.domain.items import item_text, readings, triage_text
 from shipmill.errors import ReleaseError
 from shipmill.ops.relay import relay_body
-from shipmill.state import triage
 
 from . import questions, threads, triage_rules, verdicts
 from .test_s158_pull_facts import OWN_PART, cross, pr
@@ -208,7 +207,7 @@ def test_a_persons_item_and_its_decisions_read_from_the_facts_as_from_the_text(t
         for read in (facts, kept):
             assert item_text.person_facts(read, bot, item_rules.parent_read(node)) == person, bot
             assert item_rules.decisions_facts(read, bot) == decisions, bot
-        assert triage_text.remark_notes(kept.comments, bot) == triage.decision_notes(node, bot)
+        assert triage_text.remark_notes(kept.comments, bot) == triage_text.decision_notes(node, bot)
 
 
 @pytest.mark.parametrize("name", sorted(NODES))

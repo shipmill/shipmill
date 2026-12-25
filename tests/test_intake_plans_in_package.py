@@ -1,7 +1,7 @@
 """Spec 169, slice 15 (S-169-26): intake_state.py runs `shipmill state intake`, whose module is
-shipmill.commands.state_intake; cli.py reaches shipmill.state.intake, the names and the
-JSON lines its old readers keep, by importing the package, with no load from a file and no child
-process for it. plans.py runs `script plans` (S-169-27)"""
+shipmill.commands.state_intake, run in this process with no load from a file and no child process
+for it; the JSON lines its old readers took are `tests/intake_out.py`'s since #3585. plans.py runs
+`script plans` (S-169-27)"""
 
 import ast
 import importlib.util
@@ -14,10 +14,9 @@ from pathlib import Path
 import pytest
 
 from shipmill.domain.items import goal_plan, plan_rows
-from shipmill.state import intake as intake_package
 
 from .conftest import at_origin_head, inited_checkout
-from .intake_out import intake_run
+from .intake_out import answered, in_process, intake_run
 from .test_intake_plans import plan
 from .test_intake_projects import head
 from .test_intake_reads_parallel import BOT, FAKE_GH, FLAGS, SERIAL_JSON, direction
@@ -48,8 +47,9 @@ def test_s169_26_a_script_loaded_by_its_path_holds_no_names() -> None:
         spec.loader.exec_module(importlib.util.module_from_spec(spec))
 
 
-def test_s169_26_the_module_the_old_readers_import_runs_no_command_of_its_own() -> None:
-    assert not hasattr(intake_package, "main")
+def test_s169_26_the_module_the_old_readers_imported_is_gone() -> None:
+    """#3585: `state/intake.py` held no command of its own, and once its last readers moved it went"""
+    assert importlib.util.find_spec("shipmill.state.intake") is None
 
 
 def fakes(tmp_path: Path) -> tuple[Path, Path, dict[str, str]]:
@@ -93,7 +93,7 @@ def fakes(tmp_path: Path) -> tuple[Path, Path, dict[str, str]]:
 
 
 def test_s169_26_the_old_readers_run_reads_as_the_scripts_process_did(tmp_path: Path) -> None:
-    """state.intake.in_process: no child for the read, its gh a child of this process in the checkout,
+    """in_process: no child for the read, its gh a child of this process in the checkout,
     with the placed environment, and the answer the script's own process gave"""
     checkout, folder, env = fakes(tmp_path)
     args = ["o/r", "--bot-login", BOT, *FLAGS]
@@ -104,21 +104,21 @@ def test_s169_26_the_old_readers_run_reads_as_the_scripts_process_did(tmp_path: 
     environ, argv, cwd = dict(os.environ), list(sys.argv), os.getcwd()
     proc = intake_run(checkout, env, *args)
     assert (proc.returncode, proc.stdout, proc.stderr) == (1, SERIAL_JSON, "")
-    assert intake_package.answered(alone).stdout == SERIAL_JSON
+    assert answered(alone).stdout == SERIAL_JSON
     ran = [json.loads(line) for line in (folder / "ran.log").read_text(encoding="utf-8").splitlines()]
     assert ran and all(row[1:] == [os.getpid(), "the tick's"] for row in ran), ran
     assert (dict(os.environ), sys.argv, os.getcwd()) == (environ, argv, cwd)
 
 
 def test_s148_6_a_projects_read_runs_intake_in_process_in_the_checkout(tmp_path: Path) -> None:
-    """state.intake.in_process: a config intake refuses is the checkout's, and the current
+    """in_process: a config intake refuses is the checkout's, and the current
     directory is left as it was"""
     (tmp_path / ".github").mkdir()
     config = 'name = "demo"\nmode = "off"\n[autonomy]\nintake = "act"\n'
     (tmp_path / ".github" / "shipmill.toml").write_text(config, encoding="utf-8")
     at_origin_head(tmp_path)
     cwd = os.getcwd()
-    proc = intake_package.in_process(["o/r", "--projects", "--json"], tmp_path)
+    proc = in_process(["o/r", "--projects", "--json"], tmp_path)
     assert proc.returncode == 2 and proc.stdout == ""
     assert "only the maintainer accepts an opportunity" in proc.stderr
     assert os.getcwd() == cwd
@@ -140,4 +140,4 @@ def test_s169_27_the_old_module_holds_no_plan_reader_of_its_own() -> None:
     """`domain.items.goal_plan` is the one reader of a goal's plan: `scripts/plans.py`, which held it
     until intake's rules moved (slice 15), is gone, and intake's rules read plans through it"""
     assert importlib.util.find_spec("shipmill.scripts.plans") is None
-    assert vars(plan_rows)["goal_plan"] is goal_plan and not hasattr(intake_package, "PLANS")
+    assert vars(plan_rows)["goal_plan"] is goal_plan

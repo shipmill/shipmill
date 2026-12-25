@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from shipmill.errors import ReleaseError
+from shipmill.forge.triage_reads import read_states
 from shipmill.gate import StateRead, WatchState, state_dir
 from shipmill.gitrepo import Git
 from shipmill.model import ItemRef
@@ -40,7 +41,7 @@ def graphql_states(ws: ModuleType, state: str) -> Any:
         closed = None if state == "OPEN" else "2026-12-10T10:00:00Z"
         node = {"__typename": "PullRequest", "state": state, "closedAt": closed}
         data = {f"r{i}": {"issueOrPullRequest": node} for i, ref in enumerate(ordered) if ref == BLOCKER}
-        states: dict[Any, str] = ws.TRIAGE.read_states(data, ordered)[0]
+        states: dict[Any, str] = read_states(data, ordered)[0]
         return states
 
     return read

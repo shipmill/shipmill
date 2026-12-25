@@ -12,6 +12,7 @@ from typing import Any
 from shipmill import command_marks, walk
 from shipmill.agent_marker import marked
 from shipmill.domain.items import item_rules
+from shipmill.forge import item_facts
 from shipmill.forge.chain_reads import item_of
 from shipmill.gate import cleared_pulls, held_items, pull_waits
 from shipmill.model import ItemRef
@@ -85,13 +86,13 @@ def fact_node(pull: dict[str, Any]) -> dict[str, Any]:
 
 def test_s160_23_a_depends_on_line_alone_holds_nothing() -> None:
     assert depends(node()) == []
-    assert triage.pull_facts(fact_node(node()), ("o", "r"), bot_login=BOT).waits_on == ()
+    assert item_facts.pull_facts(fact_node(node()), ("o", "r"), bot_login=BOT).waits_on == ()
 
 
 def test_s160_23_a_persons_pull_request_depends_on_what_its_reading_says() -> None:
     pull = read(node(body="Adds the parser."), "#12", "x/y#3")
     assert depends(pull) == ["o/r#12", "x/y#3"]
-    facts = triage.pull_facts(fact_node(pull), ("o", "r"), bot_login=BOT)
+    facts = item_facts.pull_facts(fact_node(pull), ("o", "r"), bot_login=BOT)
     assert [str(r) for r in facts.waits_on] == ["o/r#12", "x/y#3"]
     assert [str(r) for r in item_rules.recorded_facts(facts, BOT)] == ["o/r#12", "x/y#3"]
 

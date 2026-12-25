@@ -11,7 +11,6 @@ import pytest
 from shipmill.domain.items import closed_rules
 from shipmill.domain.items.closing import commit_closes, line_closes, title_closes
 from shipmill.domain.reference import ItemRef
-from shipmill.state import triage
 
 E18 = "9" * 18
 HOME = "home/repo"
@@ -21,10 +20,17 @@ HOME = "home/repo"
 OLD_TRAILER = re.compile(
     r"^\s*(?:[-*]\s*)?(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+#(\d+)\b", re.IGNORECASE | re.MULTILINE
 )
+# the triage read's title reading before spec 169, which `state/triage.py` kept until #3585
+OLD_TITLE = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+#(\d+)\b", re.IGNORECASE)
+OLD_CODE_SPAN = re.compile(r"`+[^`]*`+")
 
 
 def old_line(text: str) -> set[int]:
     return {int(n) for n in OLD_TRAILER.findall(text)}
+
+
+def old_title(text: str) -> set[int]:
+    return {int(n) for n in OLD_TITLE.findall(OLD_CODE_SPAN.sub("", text))}
 
 
 def new_commit(text: str) -> list[tuple[str | None, int]]:
@@ -89,13 +95,13 @@ def test_s169_11_the_readings_are_todays_on_the_same_texts() -> None:
         for parts in itertools.product(PARTS, repeat=size):
             for text in ("".join(parts), "Fixes" + "".join(parts)):
                 assert line_closes(text) == old_line(text), text
-                assert title_closes(text) == triage.title_closes(text), text
+                assert title_closes(text) == old_title(text), text
 
 
 @pytest.mark.parametrize("text", ["Fixes #0", "Fixes #00"])
 def test_s169_11_changed_zero_names_nothing(text: str) -> None:
     """A changed case: today's three read issue 0, which no repo has"""
-    assert (old_line(text), triage.title_closes(text)) == ({0}, {0})
+    assert (old_line(text), old_title(text)) == ({0}, {0})
     assert (new_commit(text), line_closes(text), title_closes(text)) == ([], frozenset(), frozenset())
 
 
@@ -105,7 +111,7 @@ def test_s169_11_changed_a_number_off_the_grammar_names_nothing(digits: str) -> 
     another script's digits, which the gate's never did"""
     text = f"Fixes #{digits}"
     assert new_commit(text) == []
-    assert old_line(text) == triage.title_closes(text) == {int(digits)}
+    assert old_line(text) == old_title(text) == {int(digits)}
     assert line_closes(text) == title_closes(text) == frozenset()
 
 
@@ -113,7 +119,7 @@ def test_s169_11_changed_a_number_int_refuses_no_longer_raises() -> None:
     """A changed case: past Python's 4,300 digits today's title and line readings raise"""
     text = f"Fixes #{'9' * 5000}"
     with pytest.raises(ValueError, match="4300 digits"):
-        triage.title_closes(text)
+        old_title(text)
     with pytest.raises(ValueError, match="4300 digits"):
         old_line(text)
     assert (new_commit(text), line_closes(text), title_closes(text)) == ([], frozenset(), frozenset())

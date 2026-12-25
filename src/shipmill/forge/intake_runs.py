@@ -1,7 +1,7 @@
 """How product intake's GraphQL calls run: one call's answer, a connection's pages, and the reads started
 ahead beside each other (#1979).
 
-Lifted from `state/intake.py` (spec 169, slice 15), which imports each name back.
+Lifted from `state/intake.py` (spec 169, slice 15).
 """
 
 import concurrent.futures

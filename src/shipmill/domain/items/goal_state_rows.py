@@ -1,6 +1,6 @@
 """The goal rows (spec 106): a goal's state from the direction, its plans and its projects.
 
-Lifted from `state/intake.py` (spec 169, slice 15), which imports each name back.
+Lifted from `state/intake.py` (spec 169, slice 15).
 """
 
 from dataclasses import dataclass

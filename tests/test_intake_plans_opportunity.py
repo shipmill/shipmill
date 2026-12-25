@@ -22,13 +22,10 @@ from .test_intake_plans import (
     comment,
     full_plan,
     issue,
-    ist,
     open_plan,
     owner,
     plan_states,
 )
-
-__all__ = ["ist"]  # the module fixture
 
 ROOT = Path(__file__).resolve().parents[1] / "skills" / "product-intake"
 AFTER = dt.datetime(2026, 11, 28, tzinfo=dt.UTC)  # accepted after spec 106's build

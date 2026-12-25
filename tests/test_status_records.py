@@ -9,11 +9,11 @@ from pathlib import Path
 
 import pytest
 
+from shipmill.domain.items.item_rules import held_by
 from shipmill.errors import ReleaseError
 from shipmill.item_records import waits_on
 from shipmill.item_status import accepts
 from shipmill.model import Condition, Holder, ItemRef, Who, own_holder
-from shipmill.state import triage
 from shipmill.status import Issue, parse_issues
 from tests import items as bodies
 from tests import verdicts
@@ -24,7 +24,6 @@ from tests.test_triage_state import first_page, open_issue
 pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
 
 OTHER = "other/lib"
-TS = triage  # triage_state.py's logic, whose held_by computes S-094-4 (#2485)
 
 
 def test_s094_3_waits_on_names_the_open_targets() -> None:
@@ -57,9 +56,9 @@ def test_s094_4_an_item_assigned_to_the_maintainer_waits_on_them(
 ) -> None:
     # #2485: triage_state.py reads S-094-4 into the line's holder; held_by is its rule
     line = {"state": "WITH_PERSON", "assignees": list(assignees), "teams": list(teams)}
-    read = TS.held_by(line, {"maintainer": (("octocat",), ("@acme/core",))})
+    read = held_by(line, {"maintainer": (("octocat",), ("@acme/core",))})
     assert Holder(read) is holder
-    assert TS.held_by(line, None) == "people"  # no --role flags: no maintainer is resolved
+    assert held_by(line, None) == "people"  # no --role flags: no maintainer is resolved
 
 
 @pytest.mark.parametrize(

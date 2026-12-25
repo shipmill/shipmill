@@ -16,7 +16,6 @@ from shipmill.domain import ShipmillError
 from shipmill.domain.items import intake_rows, plan_rows
 from shipmill.forge import intake_reads, plan_reads
 from shipmill.gate import Action, decide, parse_findings
-from shipmill.state import intake as intake_module
 from shipmill.state import triage as triage_state
 
 from . import plans, triage_rules, verdicts, watch_out
@@ -42,11 +41,6 @@ def load(path: Path, name: str) -> ModuleType:
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
     return watch_out
-
-
-@pytest.fixture(scope="module")
-def ist() -> ModuleType:
-    return intake_module
 
 
 @pytest.fixture(scope="module")

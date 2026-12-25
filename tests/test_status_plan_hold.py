@@ -8,7 +8,6 @@ from types import ModuleType
 import pytest
 
 from shipmill.domain.items import plan_rows
-from shipmill.state import intake as intake_module
 from shipmill.status import Row, Verdict, report
 
 from . import watch_out
@@ -24,11 +23,6 @@ UNANSWERED = "triaged as plan: waits on the maintainer's answer to the plan"
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
     return watch_out
-
-
-@pytest.fixture(scope="module")
-def ist() -> ModuleType:
-    return intake_module
 
 
 def held_line(number: int, state: str, note: str, until: str, met_at: str | None) -> str:

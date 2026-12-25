@@ -10,7 +10,6 @@ import pytest
 from shipmill.domain.items import intake_rows, plan_rows
 from shipmill.forge import intake_reads, plan_reads
 from shipmill.gate import Action, decide, parse_findings
-from shipmill.state import intake as intake_module
 
 from . import watch_out
 from .test_intake_plan_hold import Held
@@ -21,11 +20,6 @@ from .test_watch_plans import BOT, NOW, intake_lines, plan_row
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
     return watch_out
-
-
-@pytest.fixture(scope="module")
-def ist() -> ModuleType:
-    return intake_module
 
 
 def held_line(number: int, state: str, note: str, met_at: str | None) -> str:

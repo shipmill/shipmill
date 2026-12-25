@@ -17,7 +17,6 @@ from shipmill.domain.items.intake_shown import GoalReportShown
 from shipmill.findings import Finding
 from shipmill.gate import Action, decide, parse_findings
 from shipmill.gitrepo import Git
-from shipmill.state import intake as intake_module
 
 from . import watch_out
 from .test_gate_walk import NOW, PLANS, Source, cfg, checkout, tick
@@ -32,11 +31,6 @@ WATCH_FIX = "/shipmill:github-ship-watch o/r"
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
     return watch_out
-
-
-@pytest.fixture(scope="module")
-def ist() -> ModuleType:
-    return intake_module
 
 
 def report(

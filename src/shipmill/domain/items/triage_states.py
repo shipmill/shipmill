@@ -1,7 +1,6 @@
 """Spec 127: the state table, `STATES` in `shipmill.item_rules` (the triage read's rules, moved
 out of triage_state.py's logic by #3114), as the package reads it. Spec 166 section 1: lifted from
-`triage_states.py`, which imports each name back; it still reads `item_rules` and `state.triage`
-until the state readers move (4.1, `tests/test_v2_imports.py`'s `ALLOWED`).
+`triage_states.py`, which imports each name back.
 
 It turns each row's `holder` and `step` into `Holder` and `Step` at load, refusing a value it
 doesn't know with a `ReleaseError`, so the package's types never see a bare string (S-127-11). An

@@ -18,12 +18,11 @@ from shipmill.domain.items.plan_rows import GoalReport
 from shipmill.forge import gh_call
 from shipmill.forge.person_reads import PersonReads
 from shipmill.gitrepo import Git
-from shipmill.state import intake
 from shipmill.store import checkout as checkouts
 
 from .conftest import at_origin_head, inited_checkout
 from .in_process import GhFailed, gh_answering
-from .intake_out import NOW, intake_with
+from .intake_out import NOW, answered, in_process, intake_with
 from .moved_commands import Ran, command, ran, refused_by
 from .test_goals_report import Seen
 from .test_intake_plans import plan
@@ -253,14 +252,14 @@ def test_s169_26_under_wip_the_room_is_triages(tmp_path: Path) -> None:
 @pytest.mark.parametrize("out", ["", "not json", "[]", '{"ok": false, "refusals": []}'])
 def test_s169_26_a_run_with_no_answer_is_no_empty_read_for_an_old_reader(code: int, out: str) -> None:
     """Exit 0 or 1 with no result would read as a repo with no feedback (Q-1)"""
-    proc = intake.answered(subprocess.CompletedProcess(["x"], code, out, ""))
+    proc = answered(subprocess.CompletedProcess(["x"], code, out, ""))
     assert (proc.returncode, proc.stdout) == (2, "") and proc.stderr.strip()
 
 
 def test_s169_26_the_old_readers_get_the_lines_the_script_printed(tmp_path: Path) -> None:
     root = checkout(tmp_path, config=CONFIG + '[agents]\nprompt = "/t"\noutcomes = 3\n')
     with gh_call.executing(gh(opened=[issue(1)], opportunities=[opportunity(10, "- #1")])):
-        proc = intake.in_process(["o/r"], root)
+        proc = in_process(["o/r"], root)
     first, *rows = map(json.loads, proc.stdout.splitlines())
     assert (proc.returncode, proc.stderr) == (0, "")
     assert first == {"autonomy": "propose", "outcomes": {"limit": 3, "in_flight": 1, "room": 2}}

@@ -22,7 +22,6 @@ from .test_gate_catch_up import repo as repo  # the fixture, used by the tests b
 from .test_gate_fetch_once import CONFIG, Counting, first
 from .test_goal_report_sweep import WATCH_STATE
 from .test_goal_report_sweep import ws as ws  # the fixture, used by the tests below
-from .test_intake_plans import ist as ist  # the fixture, used by the tests below
 from .test_product_kinds import direction
 
 pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)

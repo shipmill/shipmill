@@ -3,8 +3,8 @@ for (issue_fields, PULL_FACTS, PULL_DEPENDS) and the extraction that turns its a
 (issue_facts, pull_facts, person_facts), with the thread paging (complete_thread) and the reads
 of what an item depends on (item_depends) they need.
 
-Moved as it was from the triage read (state/triage.py), which re-exports each name, so the item
-cache and the list read take it without importing that script module (#3113). It runs no process
+Moved as it was from the triage read (state/triage.py), so the item cache and the list read take
+it without importing that script module (#3113). It runs no process
 and exits nothing: a read it can't take raises a ShipmillError, and a page of older comments is
 read through the GraphQL runner its caller passes in (complete_thread's graphql).
 

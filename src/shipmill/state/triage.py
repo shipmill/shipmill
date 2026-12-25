@@ -1,10 +1,9 @@
-"""What the old readers still take from the triage read (spec 148, S-148-5): the names lifted into `domain`
-and `forge`, each imported back, the roles' table and the runners. The command is `shipmill state triage`,
-`commands/state_triage.py`, whose docstring defines each state.
+"""What the old readers still take from the triage read (spec 148, S-148-5): the item codec's names and
+the holder rule that `label_waits` and `walk` read here, the roles' table, the runners and the reads of
+accepted work. The command is `shipmill state triage`, `commands/state_triage.py`, whose docstring
+defines each state.
 """
 
-import datetime as dt
-import importlib
 import re
 import subprocess
 import sys
@@ -13,41 +12,22 @@ from types import ModuleType
 from typing import Any, NoReturn
 
 from shipmill import gh_call as gh_call_bridge
-from shipmill import item_facts, model
-from shipmill.domain.items.triage_text import decided_note as decided_note
-from shipmill.domain.items.triage_text import decision_notes as decision_notes
-from shipmill.domain.items.triage_text import replies as replies
+from shipmill import model
 from shipmill.domain.items.triage_text import spec_status_of
 from shipmill.errors import ReleaseError
 from shipmill.forge import triage_answers, triage_reads
-from shipmill.forge.triage_queries import states_query as states_query
-from shipmill.forge.triage_reads import read_states as read_states
-from shipmill.forge.watch_reads import REST_COMMENT as REST_COMMENT
-from shipmill.forge.watch_reads import rest_comments as rest_comments
 
-# #3113: the item codec moved to item_facts; each name re-exported for the triage read's callers
+# #3113: the item codec moved to item_facts; each name re-exported for the readers that still take it here
 from shipmill.item_facts import ANY_APP as ANY_APP
-from shipmill.item_facts import COMMENT as COMMENT
-from shipmill.item_facts import MAINTAINER as MAINTAINER
+from shipmill.item_facts import MAINTAINER
 from shipmill.item_facts import PULL_DEPENDS as PULL_DEPENDS
-from shipmill.item_facts import TRUSTED as TRUSTED
 from shipmill.item_facts import WINDOW_INFO as WINDOW_INFO
 from shipmill.item_facts import ThreadRead as ThreadRead
-from shipmill.item_facts import app_texts as app_texts
-from shipmill.item_facts import by_agent as by_agent
-from shipmill.item_facts import comment_id as comment_id
 from shipmill.item_facts import complete_thread as complete_thread
-from shipmill.item_facts import holding_waits as holding_waits
-from shipmill.item_facts import issue_waits as issue_waits
 from shipmill.item_facts import item_depends as item_depends
-from shipmill.item_facts import login as login
-from shipmill.item_facts import own_waits as own_waits
 from shipmill.item_facts import pull_depends as pull_depends
-from shipmill.item_facts import pull_facts as pull_facts
-from shipmill.item_facts import same_login as same_login
-from shipmill.item_facts import trusted as trusted
 
-# #3114: the item rules moved to item_rules; each name this read uses, as its readers find it
+# #3114: the item rules moved to item_rules; held_by as `walk` reads it here
 from shipmill.item_rules import Roles, unique
 from shipmill.item_rules import held_by as held_by
 
@@ -64,12 +44,6 @@ ROLE_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,44}")
 LOGIN_PATTERN = r"[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}"
 USER = model.PERSON  # a role is filled by people, never an App's bot
 TEAM = re.compile(r"@" + LOGIN_PATTERN + r"/[A-Za-z0-9][A-Za-z0-9_-]{0,99}")
-KEYWORDS = r"(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)"
-# A PR title's closing keyword outside code spans (#987): the squash commit's subject the title
-# becomes, which closes the issue once merged (D-96), as pr_gate.py and shipped.py read it. A body's
-# keyword links only by GitHub's closing reference, never its text (spec 160 E5)
-TITLE_CLOSER = re.compile(rf"\b{KEYWORDS}:?\s+#(\d+)\b", re.IGNORECASE)
-CODE_SPAN = re.compile(r"`+[^`]*`+")
 
 
 def gh_graphql(query: str, variables: Variables, execute: Execute | None = None) -> dict[str, Any]:
@@ -84,15 +58,6 @@ def gh_graphql(query: str, variables: Variables, execute: Execute | None = None)
 def fail(message: str) -> NoReturn:
     sys.stderr.write(f"error: {message}\n")
     raise SystemExit(2)
-
-
-def timestamp(text: str) -> dt.datetime:
-    """A GitHub ISO 8601 time, as item_facts.timestamp reads it; one it refuses fails the read
-    (exit 2) with its line"""
-    try:
-        return item_facts.timestamp(text)
-    except ReleaseError as error:
-        fail(str(error))
 
 
 def parse_roles(values: list[str]) -> Roles:
@@ -135,19 +100,6 @@ def roles_table(given: Iterable[tuple[str, Sequence[str]]]) -> Roles:
     if MAINTAINER not in roles:
         raise ValueError(f"--role flags must include {MAINTAINER}=FILLER[,FILLER...]")
     return roles
-
-
-def title_closes(title: str) -> set[int]:
-    """The issue numbers a pull request's title closes, outside code spans: the squash commit's
-    subject it becomes, which closes them once merged (D-96, #987). A body's closing keyword is
-    read by GitHub's closing reference alone (spec 160 E5), never here"""
-    return {int(n) for n in TITLE_CLOSER.findall(CODE_SPAN.sub("", title))}
-
-
-def retro_module() -> ModuleType:
-    """retro.py's logic: the package's shipmill.scripts.retro (S-148-9), loading no file; a
-    script loading retro.py's shim shares its names"""
-    return importlib.import_module("shipmill.scripts.retro")
 
 
 def gh_call_module() -> ModuleType:

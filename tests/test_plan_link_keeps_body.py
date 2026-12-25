@@ -4,7 +4,6 @@ its answer date from the edit; without gh or the network"""
 
 from . import triage_rules, verdicts
 from .test_intake_plans import full_plan, open_plan, owner
-from .test_intake_plans import ist as ist  # noqa: F401  (the fixture)
 from .test_intake_plans_answer_by import on, read
 from .test_status_comment_readers import HOLDS, by_bot, day, issue
 from .test_status_comment_readers import ts as ts  # noqa: F401  (the fixture)

@@ -1,7 +1,7 @@
 """The reads of the goal rows (S-106-5): which release horizons are tagged, and which overdue goals the
 App's reviews name.
 
-Lifted from `state/intake.py` (spec 169, slice 15), which imports each name back.
+Lifted from `state/intake.py` (spec 169, slice 15).
 """
 
 import json

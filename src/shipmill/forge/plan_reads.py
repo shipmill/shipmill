@@ -1,7 +1,7 @@
 """The reads of the plan rows: the plan issues, the open pull requests and specs that serve a goal, and
 what a held plan waits for (spec 098).
 
-Lifted from `state/intake.py` (spec 169, slice 15), which imports each name back.
+Lifted from `state/intake.py` (spec 169, slice 15).
 """
 
 import datetime as dt

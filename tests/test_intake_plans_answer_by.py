@@ -15,9 +15,7 @@ from shipmill.forge import plan_filing, plan_reads
 from . import fleet_out, plans, watch_out
 from .test_fleet_queue import FakeGh, intake_line, run_queue
 from .test_fleet_queue_plan_hold import plan_item
-from .test_intake_plans import BOT, MAINTAINERS, comment, ist, open_plan, owner, relay
-
-__all__ = ["ist"]  # the module fixture
+from .test_intake_plans import BOT, MAINTAINERS, comment, open_plan, owner, relay
 
 # open_plan's plans are opened on 2026-10-01 at 09:00 UTC: their answer is due by 2026-10-08
 DUE = "2026-10-08"

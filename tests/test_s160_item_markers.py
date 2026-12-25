@@ -18,7 +18,6 @@ from shipmill.forge import item_facts
 from shipmill.model import Association, Author, CommentRef, GoalRef, ItemRef, Marker, TextFacts
 from shipmill.operations import Code, Refused
 from shipmill.ops import spec_approval
-from shipmill.state import intake
 
 from . import items
 from .moved_commands import pair_printed
@@ -143,7 +142,7 @@ def test_s160_7_shipmills_own_item_prose_counts_for_nothing(prose: str) -> None:
     assert goal_of(body) is None
     assert triage_text.evidence_refs(body, ItemRef(REPO, 9)) == ()
     assert triage_text.grouped_text(node, ("o", "r")) == []
-    assert not item_rules.is_check(node) and not intake.is_check(node)
+    assert not item_rules.is_check(node)
     assert intake_rows.evidence(body, "o", "r") == set() and intake_answers.served_goals(node, None) == []
     assert item_text.spec_for(body) is None
     assert spec_refs(body) == [] and spec_approval.spec_refs(body) == []
@@ -155,7 +154,6 @@ def test_s160_7_shipmills_own_pair_is_what_the_readers_read() -> None:
     assert item_rules.has_check({"body": items.checked("run it")}, None)
     assert triage_text.build_spec({**node, "body": items.build("docs/specs/160-x.md")}) == "docs/specs/160-x.md"
     assert item_rules.is_check({**node, "body": items.checked("run it")})
-    assert intake.is_check({**node, "body": items.checked("run it")})
     opportunity = items.opportunity(("#4", "#9", "a/b#5"), ("G-2",))
     assert goal_of(opportunity) == GoalRef.parse("G-2")
     assert triage_text.grouped_text({**node, "body": opportunity}, ("o", "r")) == [4]

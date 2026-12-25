@@ -16,7 +16,7 @@ import pytest
 from shipmill import item_cache, label_waits, model
 from shipmill.domain.items import item_text
 from shipmill.errors import ReleaseError
-from shipmill.forge import item_facts
+from shipmill.forge import item_facts, watch_reads
 from shipmill.state import triage
 
 from . import test_s160_issue_depends as waits
@@ -92,7 +92,7 @@ def test_2960_the_guard_fails_a_reader_handed_a_thread_no_read_completed() -> No
     reads: list[Callable[[], object]] = [
         lambda: item_facts.issue_facts(node, REPO, bot_login=BOT),
         lambda: triage.pull_depends(node, REPO, BOT),
-        lambda: triage.own_waits(node, REPO, BOT),
+        lambda: item_facts.own_waits(node, REPO, BOT),
         lambda: item_text.body_depends(node, REPO, BOT),
     ]
     for read in reads:
@@ -170,9 +170,9 @@ def test_f3_a_rest_comment_updated_since_its_reading_reads_unread_and_answers_no
             ]
         )
 
-    stale = triage.rest_comments(rows(edited), BOT)
+    stale = watch_reads.rest_comments(rows(edited), BOT)
     assert stale[1].read is None and "nothing answers it" in str(label_kept(stale, BOT))
-    bound = triage.rest_comments(rows(updated), BOT)
+    bound = watch_reads.rest_comments(rows(updated), BOT)
     assert bound[1].read is not None and label_kept(bound, BOT) is None
 
 

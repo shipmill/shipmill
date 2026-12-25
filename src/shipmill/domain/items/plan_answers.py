@@ -1,7 +1,7 @@
 """A goal plan's issue as its comments leave it (specs 028, 096, 097, 098 and 106): its pair, its newest
 answer, what an accept keeps, a hold, and its outcome.
 
-Lifted from `state/intake.py` (spec 169, slice 15), which imports each name back.
+Lifted from `state/intake.py` (spec 169, slice 15).
 """
 
 import datetime as dt

@@ -2,7 +2,6 @@
 gets a `stalled` plan, and a goal whose measure it reads met gets no `no-work` plan"""
 
 from collections.abc import Sequence
-from types import ModuleType
 from typing import Any
 
 import pytest
@@ -10,16 +9,10 @@ import pytest
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items import intake_rows, plan_rows
 from shipmill.forge import intake_reads, plan_reads
-from shipmill.state import intake as intake_module
 
 from . import intake_out
 from .given import some
 from .test_intake_plans import BOT, GOALS, PLANS_NOW, Fake, issue, plan, triaged, undated
-
-
-@pytest.fixture(scope="module")
-def ist() -> ModuleType:
-    return intake_module
 
 
 def goal_entry(goal: str, status: str = "no measure", *, stalled: bool = False) -> dict[str, Any]:

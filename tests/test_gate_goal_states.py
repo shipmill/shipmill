@@ -7,7 +7,6 @@ from types import ModuleType
 import pytest
 
 from shipmill.gate import Action, decide, parse_findings
-from shipmill.state import intake as intake_module
 
 from . import watch_out
 from .test_gate import DAY, NOW, OBSERVE
@@ -28,11 +27,6 @@ ACTIONS = (
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
     return watch_out
-
-
-@pytest.fixture(scope="module")
-def ist() -> ModuleType:
-    return intake_module
 
 
 def test_s106_26_the_gate_starts_a_session_for_each_spec_106_action(ws: ModuleType) -> None:

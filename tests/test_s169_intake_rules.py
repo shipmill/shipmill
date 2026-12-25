@@ -1,6 +1,6 @@
-"""Spec 169, slice 15: the intake read's rules are in `domain/` and its GitHub reads in `forge/`,
-and `state/intake.py` imports them back. A rule or a read refuses by raising `IntakeStopped`, which
-the command turns into the line on stderr and the exit code it always gave"""
+"""Spec 169, slice 15: the intake read's rules are in `domain/` and its GitHub reads in `forge/`.
+A rule or a read refuses by raising `IntakeStopped`, whose `said` is the line on stderr it always
+gave: `error: <message>` for a rule's refusal, gh's own words for a gh run that failed"""
 
 import subprocess
 from typing import Any
@@ -12,7 +12,6 @@ from shipmill.agent_marker import marked
 from shipmill.domain.items import intake_rows, intake_text
 from shipmill.domain.marks import intake_marks
 from shipmill.forge import intake_runs, plan_filing
-from shipmill.state import intake
 
 BOT = "shipmill-app"
 
@@ -23,43 +22,22 @@ def test_s169_a_rule_that_refuses_raises_and_the_command_prints_its_line(
     with pytest.raises(intake_text.IntakeStopped) as stopped:
         intake_runs.split_repo("no-slash")
     assert capsys.readouterr().err == ""
-    with pytest.raises(SystemExit) as ended:
-        intake.refusing(intake_runs.split_repo)("no-slash")
-    assert ended.value.code == 2
-    assert capsys.readouterr().err == stopped.value.said == f"error: {stopped.value}\n"
+    assert stopped.value.said == f"error: {stopped.value}\n"
 
 
-def test_s169_a_gh_run_that_failed_prints_what_gh_said_alone(capsys: pytest.CaptureFixture[str]) -> None:
-    def failed() -> None:
-        raise intake_runs.GhStopped("gh: Bad credentials (HTTP 401)\n")
-
-    with pytest.raises(SystemExit) as ended:
-        intake.refusing(failed)()
-    assert ended.value.code == 2
-    assert capsys.readouterr().err == "gh: Bad credentials (HTTP 401)\n"
+def test_s169_a_gh_run_that_failed_prints_what_gh_said_alone() -> None:
+    assert intake_runs.GhStopped("gh: Bad credentials (HTTP 401)\n").said == "gh: Bad credentials (HTTP 401)\n"
 
 
-def test_s169_gh_failing_under_a_plans_filing_read_prints_what_gh_said_alone(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
+def test_s169_gh_failing_under_a_plans_filing_read_prints_what_gh_said_alone() -> None:
     """The filing read names a refusal of its own with `error: `, never gh's"""
 
     def run(query: str, variables: dict[str, str | int]) -> dict[str, Any]:
         raise intake_runs.GhStopped("gh: Not Found (HTTP 404)\n")
 
-    with pytest.raises(SystemExit) as ended:
-        intake.refusing(plan_filing.gh_filing("o/r", BOT, run))({"number": 20}, ())
-    assert ended.value.code == 2
-    assert capsys.readouterr().err == "gh: Not Found (HTTP 404)\n"
-
-
-def test_s169_the_triage_prefix_a_caller_still_passes_changes_nothing() -> None:
-    """`--marker` is read by nothing since spec 160: past_marker drops it, by name or by position"""
-    assert intake_text.own_text("words") is intake_text.own_text("words")
-    assert intake.past_marker(lambda *args, **kwargs: (args, kwargs), 1)("a", "Triage:", "b", marker="x", c=1) == (
-        ("a", "b"),
-        {"c": 1},
-    )
+    with pytest.raises(intake_text.IntakeStopped) as stopped:
+        plan_filing.gh_filing("o/r", BOT, run)({"number": 20}, ())
+    assert stopped.value.said == "gh: Not Found (HTTP 404)\n"
 
 
 def test_s169_the_direction_is_read_once_and_only_when_an_id_is_asked_for() -> None:

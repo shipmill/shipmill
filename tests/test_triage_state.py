@@ -113,10 +113,9 @@ def test_the_latest_stable_tag_is_picked_by_instant() -> None:
     assert some(triage_rules.latest_stable(tags))[1] == "v1.1.0"
 
 
-def test_a_time_without_a_timezone_fails(ts: ModuleType) -> None:
-    with pytest.raises(SystemExit) as exc:
-        ts.timestamp("2026-09-10T10:00:00")
-    assert exc.value.code == 2
+def test_a_time_without_a_timezone_fails() -> None:
+    with pytest.raises(ShipmillError, match="without a timezone"):
+        item_facts.timestamp("2026-09-10T10:00:00")
 
 
 # Paging (#19): the fetch takes its GraphQL runner as a parameter, so these serve recorded

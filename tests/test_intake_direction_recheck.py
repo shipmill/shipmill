@@ -6,14 +6,12 @@ import subprocess
 import sys
 from dataclasses import replace
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
 import pytest
 
 from shipmill.domain.items import intake_rows
 from shipmill.forge import intake_reads
-from shipmill.state import intake as intake_module
 
 from . import items, questions, verdicts
 from .conftest import inited_checkout
@@ -27,11 +25,6 @@ pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its ch
 BOT = "shipmill-app[bot]"
 CLOSED = "2026-11-20T10:00:00Z"
 REASON = "Declined: it hits N-4, not a hosted service."
-
-
-@pytest.fixture(scope="module")
-def ist() -> ModuleType:
-    return intake_module
 
 
 def serving(number: int, serves: str, member: int, *comments: dict[str, Any], **kwargs: Any) -> dict[str, Any]:

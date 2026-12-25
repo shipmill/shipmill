@@ -3,7 +3,6 @@
 
 import json
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
 import pytest
@@ -12,7 +11,6 @@ from shipmill import release_marks
 from shipmill.agent_marker import PAIR as AGENT
 from shipmill.domain.items import intake_rows
 from shipmill.forge import intake_reads
-from shipmill.state import intake as intake_module
 
 from . import plans, releases, threads, verdicts
 from .test_intake_outcomes import BOT, HELD, Checkout
@@ -25,11 +23,6 @@ APP = ("NONE", "shipmill-app", "Bot")  # the --bot-login, as GitHub returns its 
 STRANGER = ("NONE", "stranger", "User")
 MEMBER = ("MEMBER", "maintainer", "User")
 HANDED = verdicts.verdict("opportunity", ". Handed to product intake\n<!-- shipmill:agent -->")
-
-
-@pytest.fixture(scope="module")
-def ist() -> ModuleType:
-    return intake_module
 
 
 def request(number: int, *comments: tuple[str, str, tuple[str, str, str]]) -> dict[str, Any]:

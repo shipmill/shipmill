@@ -10,7 +10,6 @@ from typing import Any
 
 import pytest
 
-from shipmill.state import intake as intake_module
 from shipmill.state import triage as triage_state
 
 from . import triage_rules, verdicts
@@ -40,11 +39,6 @@ def load(name: str, path: Path) -> ModuleType:
 @pytest.fixture(scope="module")
 def ts() -> ModuleType:
     return triage_state
-
-
-@pytest.fixture(scope="module")
-def ist() -> ModuleType:
-    return intake_module
 
 
 def said(body: str, at: str, login: str, association: str, bot: bool = False) -> dict[str, Any]:

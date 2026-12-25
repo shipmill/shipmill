@@ -18,7 +18,6 @@ from shipmill import verdicts as verdict_marks
 from shipmill.agent_marker import marked
 from shipmill.errors import ReleaseError
 from shipmill.forge import triage_facts
-from shipmill.state import triage
 from shipmill.thread_marks import CheckKind, CheckMark
 
 from . import threads, triage_rules, verdicts
@@ -308,8 +307,8 @@ def test_a_pull_requests_facts_say_whether_it_merged(tmp_path: Path) -> None:
         "commits": {"nodes": []},
         "comments": {"nodes": []},
     }
-    refused = triage.pull_facts(pull, REPO)
-    merged = triage.pull_facts({**pull, "state": "MERGED"}, REPO)
+    refused = item_facts.pull_facts(pull, REPO)
+    merged = item_facts.pull_facts({**pull, "state": "MERGED"}, REPO)
     assert (refused.closed_as, merged.closed_as) == (model.Closed.UNMERGED, model.Closed.MERGED)
     assert round_trip(tmp_path / "shipmill", merged) == merged
     assert item_rules.hold_state(merged) == ("MERGED", CLOSED_LATE)

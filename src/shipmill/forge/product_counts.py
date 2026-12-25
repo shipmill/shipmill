@@ -1,7 +1,7 @@
 """What a product's other repos hold (specs 101 and 106), read through `shipmill gh --product`: the open
 opportunities, the active projects and the open plans.
 
-Lifted from `state/intake.py` (spec 169, slice 15), which imports each name back.
+Lifted from `state/intake.py` (spec 169, slice 15).
 """
 
 import json

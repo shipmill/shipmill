@@ -4,16 +4,14 @@ import datetime as dt
 import re
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
 import pytest
 
 from shipmill import plan_marks, question_family
 from shipmill.agent_marker import marked, stripped
-from shipmill.domain.items import intake_rows, plan_answers, plan_rows
+from shipmill.domain.items import intake_answers, intake_rows, plan_answers, plan_rows
 from shipmill.forge import intake_reads, plan_filing, plan_reads
-from shipmill.state import intake as intake_module
 
 from . import intake_out, items, pairs, plans, questions, threads, verdicts
 from .given import some
@@ -23,11 +21,6 @@ BOT = "shipmill-app[bot]"
 # #3067, D-62: with no --bot-login, shipmill writes as the maintainer's own login, so a plan of
 # shipmill's own is a trusted person's body with the agent marker, not the App's
 BY_HAND: dict[str, Any] = {"author": "maintainer", "bot": False, "association": "OWNER"}
-
-
-@pytest.fixture(scope="module")
-def ist() -> ModuleType:
-    return intake_module
 
 
 def at(hour: int) -> str:
@@ -692,13 +685,13 @@ def test_s028_18_a_relayed_declines_reason_leaves_the_agent_marker_out() -> None
     assert state_of(bare, maintainers=MAINTAINERS) == ("PLAN_DECLINED", "closed as not planned with no reason")
 
 
-def test_d93_a_relays_note_is_prose_no_reader_reads(ist: ModuleType) -> None:
+def test_d93_a_relays_note_is_prose_no_reader_reads() -> None:
     """#1261: a relay's `Note:` line is prose under its marker, never its answer"""
     closed = {"state": "CLOSED", "reason": "NOT_PLANNED"}
     noted = open_plan(20, relay("decline", 10, prose="\n\nNote: the maintainer said so in chat"), **closed)
     assert state_of(noted, maintainers=MAINTAINERS) == ("PLAN_DECLINED", "closed as not planned with no reason")
     split = relay("Split W-2 in two", 10, prose="\n\nNote: relayed from the session")
-    assert ist.relayed_answer(split, BOT, "Triage:", MAINTAINERS) == "Split W-2 in two"
+    assert intake_answers.relayed_answer(split, BOT, MAINTAINERS) == "Split W-2 in two"
 
 
 def test_s028_18_a_relay_older_than_the_newest_revision_is_stale() -> None:

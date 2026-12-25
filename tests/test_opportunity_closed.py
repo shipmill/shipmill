@@ -6,7 +6,6 @@ import json
 import re
 import subprocess
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
 import pytest
@@ -14,8 +13,7 @@ import pytest
 from shipmill import item_rules
 from shipmill.commands import state_triage
 from shipmill.domain.items import triage_rows, triage_text
-from shipmill.forge import item_facts
-from shipmill.state import triage as triage_state
+from shipmill.forge import item_facts, triage_queries
 
 from . import items, verdicts
 from .in_process import gh_answering, triage_run
@@ -33,11 +31,6 @@ def grouped(n: int) -> str:
 
 
 HANDED = verdicts.verdict("opportunity", ". A new capability: it goes to product intake.")
-
-
-@pytest.fixture(scope="module")
-def ts() -> ModuleType:
-    return triage_state
 
 
 def said(body: str, by: str = "MEMBER", at: str = "2026-11-03T09:00:00Z") -> dict[str, Any]:
@@ -145,12 +138,12 @@ def test_2054_it_is_an_action_named_in_the_help_and_the_docstring() -> None:
     assert "OPPORTUNITY_CLOSED" in help_of("state", "triage")
 
 
-def test_2054_the_states_read_asks_labels_only_of_the_opportunities(ts: ModuleType) -> None:
+def test_2054_the_states_read_asks_labels_only_of_the_opportunities() -> None:
     held, opportunity = ("other", "lib", 5), ("o", "r", 8)
-    query = ts.states_query([held, opportunity], labelled=frozenset({opportunity}))
+    query = triage_queries.states_query([held, opportunity], labelled=frozenset({opportunity}))
     parts = query.split("r1:")
     assert "labels" not in parts[0] and "labels(first:" in parts[1]
-    assert ts.states_query([held]) == ts.states_query([held], labelled=frozenset())
+    assert triage_queries.states_query([held]) == triage_queries.states_query([held], labelled=frozenset())
 
 
 # -- the script, end to end over a fake gh -------------------------------------------------------

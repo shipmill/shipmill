@@ -9,7 +9,6 @@ import pytest
 
 from shipmill.domain.items import project_rows
 from shipmill.model import GOAL_HOLDER, HEAD_HOLDER, GoalState, Holder
-from shipmill.state import intake as intake_module
 
 from . import source_tree, watch_out
 from .test_goal_holder_outputs import HEADS
@@ -20,11 +19,6 @@ from .test_watch_goal_states import first, head
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
     return watch_out
-
-
-@pytest.fixture(scope="module")
-def ist() -> ModuleType:
-    return intake_module
 
 
 def test_s152_1_the_tables_map_each_word_to_a_holder() -> None:

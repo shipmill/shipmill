@@ -21,7 +21,6 @@ from .given import some
 from .test_chains_show import Forge, forge, shown
 from .test_chains_show import ch as ch
 from .test_intake_projects import BOT, CHECK, Gh, check, head, read, sub
-from .test_intake_projects import ist as ist
 from .test_status_picture import REPO
 
 __all__ = ["forge"]
@@ -114,7 +113,7 @@ def test_s106_30_a_head_read_without_its_prs_or_with_more_than_a_page() -> None:
     assert "prs: timelineItems" not in intake_queries.CLOSED_HEADS
 
 
-def test_s106_30_a_done_head_of_another_repo_counts_nothing(ist: ModuleType) -> None:
+def test_s106_30_a_done_head_of_another_repo_counts_nothing() -> None:
     summed = check()
     del summed["subIssues"]
     summed["subIssuesSummary"] = {"total": 0, "completed": 0}
@@ -123,7 +122,7 @@ def test_s106_30_a_done_head_of_another_repo_counts_nothing(ist: ModuleType) -> 
     building = head(6, (dict(summed),))
     building["prs"] = {"pageInfo": {"hasNextPage": False}, "nodes": [linked(81, "OPEN", part="#6")]}
     product = project_rows.Product("o/home", ("o/home", "o/api"), 3)
-    assert some(product_counts.projects_active(product, [], Gh(ist, {"o/api": [done, building]}), BOT)).active == 1
+    assert some(product_counts.projects_active(product, [], Gh({"o/api": [done, building]}), BOT)).active == 1
 
 
 def test_s106_30_a_pr_linked_to_the_head_moves_its_tree() -> None:

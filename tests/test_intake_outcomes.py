@@ -6,12 +6,9 @@ import os
 import subprocess
 import sys
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
 import pytest
-
-from shipmill.state import intake as intake_module
 
 from . import releases, threads, verdicts
 from .conftest import at_origin_head, inited_checkout
@@ -67,11 +64,6 @@ for alias, owner, name in re.findall(r'(r\\d+): repository\\(owner: "([^"]+)", n
     found[alias] = {"issues": {"totalCount": data["counts"][repo]}}
 print(json.dumps({"data": found}))
 """
-
-
-@pytest.fixture(scope="module")
-def ist() -> ModuleType:
-    return intake_module
 
 
 def opportunities() -> list[dict[str, Any]]:

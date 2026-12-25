@@ -10,12 +10,10 @@ import pytest
 from shipmill.agent_marker import marked
 from shipmill.domain.items import plan_answers
 from shipmill.github import read_plan_state
-from shipmill.state import intake
 
 from . import plans, verdicts
 from .test_accepted_plan_work import PlanReads
 from .test_intake_plans import BOT, Fake, due, issue, plan, plan_states, triaged
-from .test_intake_plans import ist as ist  # noqa: F401  (the fixture)
 
 APP = {"__typename": "Bot", "login": "shipmill-app"}
 OWNER = {"__typename": "User", "login": "maintainer"}
@@ -45,7 +43,7 @@ def test_s160_6_intake_reads_a_plan_pair_in_shipmills_own_body_alone(
     author: dict[str, str], association: str, body: str, bot_login: str | None, goal: str | None
 ) -> None:
     node = plan_node(author, association, body)
-    found = intake.plan_pair(node, bot_login)
+    found = plan_answers.plan_pair(node, bot_login)
     assert (None if found is None else found.goal) == goal
     assert plan_answers.plan_goal(node, bot_login) == goal
 

@@ -2,7 +2,7 @@
 question or a veto still stands on it, no fix explains the close (SUSPECT_CLOSE), and whether the
 non-goal it was declined on is gone (DECLINE_RECHECK).
 
-Lifted from `state/triage.py` (spec 169, slice 7), which imports each name back.
+Lifted from `state/triage.py` (spec 169, slice 7).
 """
 
 import datetime as dt

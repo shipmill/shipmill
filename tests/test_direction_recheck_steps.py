@@ -18,7 +18,6 @@ from shipmill.agent_marker import marked
 from shipmill.domain.items import intake_rows
 from shipmill.findings import Finding
 from shipmill.gate import parse_findings
-from shipmill.state import intake as intake_module
 
 from . import intake_out, watch_out
 from .test_intake_direction_recheck import GONE, REASON, declined, recheck, serving
@@ -51,11 +50,6 @@ def load(name: str, path: Path) -> ModuleType:
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
     return watch_out
-
-
-@pytest.fixture(scope="module")
-def ist() -> ModuleType:
-    return intake_module
 
 
 def flat(path: Path) -> str:
