@@ -1,6 +1,6 @@
 # S-172: Releases land as a GitHub App of their own
 
-status: approved
+status: built
 serves: G-2
 
 ## Problem
@@ -161,4 +161,20 @@ row name the setting. `docs/release-lanes.md`'s config reference describes `[rel
 
 ## Issues
 
+- shipmill/shipmill#3602: S-172-1, S-172-2, S-172-3, S-172-4, S-172-5, S-172-6, S-172-7, S-172-8, S-172-9, S-172-10, S-172-11, S-172-12, S-172-13
+
 ## Verification
+
+- S-172-1: ran tests/test_s172_release_app.py's `test_s172_1_*`: `policy.load` and the checkout's reader both give `[release] app_id` first, with and without `[agents]`, holds
+- S-172-2: ran tests/test_s172_release_app.py's `test_s172_2_*`: 0, -1, a string, true, a float and an unknown key are each refused naming `[release]` and the key beside a good `[agents] app_id`, holds
+- S-172-3: ran tests/test_s172_release_app.py's `test_s172_3_*`: the JWT's issuer is the release App, one token with the two permissions; with GitHub answering 401, exit 2 with the words the criterion quotes, no other issuer tried and origin unchanged, holds
+- S-172-4: ran tests/test_s172_release_app.py's `test_s172_4_*` and the `agents-alone` case, and tests/test_land_as_app.py's `test_s054_4_*` for the message, holds
+- S-172-5: ran tests/test_s172_release_app.py's `test_s172_5_*`, which run the key step's own script with bash: the App's id for each config, and a failure with no key file for each bad value, a quoted number included; ran actionlint on the file, clean, holds
+- S-172-6: ran tests/test_s172_release_app.py's `test_s172_6_*`; `shipmill ruleset` in this repository, which sets no `[release]`, prints the same bytes as `origin/main`'s, holds
+- S-172-7: ran tests/test_s172_release_app.py's `test_s172_7_*`, holds
+- S-172-8: ran tests/test_s172_release_app.py's `test_s172_8_*`: a second environment's name survives `--force` and is the one the next step names, a missing file or a commented line gives `shipmill-land`, holds
+- S-172-9: ran tests/test_s172_release_app.py's `test_s172_9_*`, and tests/test_doctor_landing.py for a config without `[release]`, holds
+- S-172-10: ran tests/test_s172_release_app.py's `test_s172_10_*`: a WARN beside the PASS for `always` and `pull_request`, one for a ruleset over two branches, and one for classic protection's reviews and restrictions; `doctor` exits 1 on a FAIL alone, holds
+- S-172-11: ran tests/test_s172_release_app.py's `test_s172_11_*`, holds
+- S-172-12: `git diff 4031e4fe7 -- .github/workflows/land.yml` prints nothing; `test_s172_12_*` pins that the file names no release App and hands over the key's path alone, holds
+- S-172-13: ran tests/test_s172_release_app.py's `test_s172_13_*` and read the section, the config reference, and both rows, holds

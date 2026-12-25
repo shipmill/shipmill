@@ -19,6 +19,7 @@ from shipmill.gitrepo import Git
 from shipmill.land_job import LOCAL_LAND
 from shipmill.land_job import text as local_land_text
 from shipmill.landing import ENVIRONMENT, other_owner
+from shipmill.landing import land_environment as named_environment
 from shipmill.policy import Policy, Style, Unparsed, VersionFiles
 from shipmill.policy import raw as raw_config
 from shipmill.requires import Requires
@@ -445,7 +446,7 @@ def init(
     runner, and its schedule is the one the written policy needs from today, by default the
     UTC date (spec 015). The policy or the caller already there refuses without force; with
     force, they are overwritten. A README.md already in the folder is kept. land_as_app
-    refuses before any write: the policy init writes sets no [agents] app_id (spec 054)"""
+    refuses before any write: the policy init writes names no App to land as (spec 054)"""
     d = detect(root)
     policy = policy_text(d, fragments)
     parsed = Policy.parse(loads(policy, str(CONFIG_PATH)), CONFIG_PATH.name)
@@ -465,27 +466,31 @@ def init(
     return Initialized(tuple(path for path, _ in files))
 
 
-def land_as(policy: Policy, land_as_app: bool, which: str) -> str | None:
-    """The environment the caller's land job names under `--land-as-app`, None without it;
-    the opt-in needs the App in [agents] app_id, which `which` policy must set (spec 054)"""
+def land_as(policy: Policy, land_as_app: bool, which: str, caller: str = "") -> str | None:
+    """The environment the caller's land job names under `--land-as-app`, None without it: the
+    one the release workflow there, caller, names already (S-172-8), else shipmill-land. The
+    opt-in needs an App to land as, in [release] app_id or [agents] app_id, one of which
+    `which` policy must set (spec 054, S-172-7)"""
     if not land_as_app:
         return None
-    if policy.agents is None or policy.agents.app_id is None:
+    if policy.land_app_id is None:
         raise ReleaseError(
-            f"--land-as-app lands as the App in [agents] app_id, but {which} sets no [agents] app_id;"
-            f" set it in {CONFIG_PATH}, then run `{cli_command()} init --caller --land-as-app --force`."
-            " Nothing was written"
+            f"--land-as-app lands as the App in [release] app_id, else [agents] app_id, but {which} sets no"
+            f" [agents] app_id and no [release] app_id; set one in {CONFIG_PATH}, then run"
+            f" `{cli_command()} init --caller --land-as-app --force`. Nothing was written"
         )
-    return ENVIRONMENT
+    return named_environment(caller) or ENVIRONMENT
 
 
 @dataclass(frozen=True, slots=True)
 class CallerWritten:
     """What init --caller wrote; unused_local_land: the checkout holds the local land job,
-    which the release workflow it wrote doesn't call (S-121-6)"""
+    which the release workflow it wrote doesn't call (S-121-6); environment: the one its land
+    job names, None without --land-as-app"""
 
     written: tuple[Path, ...]
     unused_local_land: bool
+    environment: str | None
 
 
 def init_caller(
@@ -499,12 +504,14 @@ def init_caller(
 ) -> CallerWritten:
     """Write only the caller workflow, from the policy already in .github/shipmill.toml, so
     its schedule follows an edited policy (spec 015); a policy that isn't there or doesn't
-    load refuses, and so does land_as_app with a policy that sets no [agents] app_id (spec
-    054). repo: origin's owner/name; under land_as_app, one whose owner isn't shipmill gets
+    load refuses, and so does land_as_app with a policy that names no App to land as
+    (spec 054). repo: origin's owner/name; under land_as_app, one whose owner isn't shipmill gets
     the local land job too, .github/workflows/shipmill-land.yml, which its land job calls
     (spec 121). A file already there refuses without force, before anything is written"""
     policy = Policy.load(config_path(root))
-    environment = land_as(policy, land_as_app, str(CONFIG_PATH))
+    there = root / CALLER
+    named = there.read_text(encoding="utf-8") if there.is_file() else ""
+    environment = land_as(policy, land_as_app, str(CONFIG_PATH), named)
     local = environment is not None and other_owner(repo) is not None
     d = Detected(policy.name, policy.branch, policy.style, policy.version_files)
     text = caller_text(d, ci, runs_on, needed(policy, today or _today()), environment, local_land=local)
@@ -516,7 +523,7 @@ def init_caller(
     for path, content in files:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding="utf-8")
-    return CallerWritten(tuple(path for path, _ in files), not local and (root / LOCAL_LAND).is_file())
+    return CallerWritten(tuple(path for path, _ in files), not local and (root / LOCAL_LAND).is_file(), environment)
 
 
 def _today() -> dt.date:

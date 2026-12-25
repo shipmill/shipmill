@@ -78,13 +78,14 @@ def check_names(workflow: Path) -> tuple[str, ...]:
 
 
 def ruleset(policy: Policy, root: Path) -> dict[str, Any]:
-    """S-054-17: the ruleset's body. Without [agents] app_id it raises ReleaseError (exit 2):
+    """S-054-17: the ruleset's body, its bypass actor the App releases land as (S-172-6).
+    Without [release] app_id and [agents] app_id it raises ReleaseError (exit 2):
     a protected branch on an organization repository lands unattended only through an App"""
-    app_id = None if policy.agents is None else policy.agents.app_id
+    app_id = policy.land_app_id
     if app_id is None:
         raise ReleaseError(
-            "the ruleset lets the App land past its rules, and the config sets no [agents] app_id: set it in"
-            " .github/shipmill.toml to the App's id"
+            "the ruleset lets the App land past its rules, and the config sets no [release] app_id and no"
+            " [agents] app_id: set one in .github/shipmill.toml to the App's id"
         )
     include = ["~DEFAULT_BRANCH"] + ([RELEASE_BRANCHES] if Lane.HOTFIX in policy.lanes else [])
     checks = [{"context": name} for name in check_names(ci_workflow(root))]

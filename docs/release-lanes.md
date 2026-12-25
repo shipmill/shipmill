@@ -151,7 +151,19 @@ github_release = true
 file = "README.md"
 pattern = 'demo v\d+\.\d+\.\d+'
 replace = "demo v{version}"       # also {name}, {semver}, {minor} (X.Y), {date}
+
+[release]                         # optional: who a release lands as
+app_id = 234567                   # the GitHub App; unset: the one in [agents] app_id (spec 172)
+
+[bot]                             # optional: the git author of the commits shipmill makes
+name = "github-actions[bot]"      # the default
+email = "41898282+github-actions[bot]@users.noreply.github.com"
 ```
+
+`[release] app_id` names the GitHub App a release pushes protected branches as, when the
+repository [lands as an App](#protected-default-branch); without that opt-in it changes
+nothing. It needs no `[agents]` section. `[bot]` sets only the name and email git records as
+the author of the release commit, whichever identity pushes it.
 
 With `mode = "release"` or `"dry-run"`, `version_files`, `[changelog]` (and its `style`),
 `[bump]` (and its `from`), and at least one `[lanes.*]` are required. With `mode = "off"`,
@@ -896,8 +908,9 @@ Land pushes the release commit to the default branch, a hotfix to `release/X.Y`,
 stable release made off a moved branch back into it as a `Sync X.Y.Z into <branch>` commit.
 By default it pushes them with the workflow token, as `github-actions[bot]`, which an
 organization repository can't let past a rule requiring a pull request or a status check
-(see [Limits](#limits)). A repository that sets `[agents] app_id` can opt in to landing those three
-pushes as its App instead, which a ruleset accepts as a bypass actor (spec 054). The rule
+(see [Limits](#limits)). A repository that names an App, in `[release] app_id` or else
+`[agents] app_id`, can opt in to landing those three
+pushes as that App instead, which a ruleset accepts as a bypass actor (spec 054). The rule
 then reads "pull request and `checks` required; bypass: the App", and the App is the one
 identity that writes the default branch without a pull request. A repository that doesn't
 opt in lands exactly as before. GitHub passes `secrets: inherit` only to a reusable workflow
@@ -917,7 +930,7 @@ land job](#the-local-land-job)).
 
 ### The opt-in
 
-1. Install the App in `[agents] app_id` on the repository with Contents: read and write and
+1. Install the App on the repository, its id in `[release] app_id` or `[agents] app_id`, with Contents: read and write and
    Workflows: read and write (a hotfix's cherry-picked merges may touch
    `.github/workflows/`)
 2. Create a GitHub environment, `shipmill-land`, whose deployment branches are limited to
@@ -928,7 +941,9 @@ land job](#the-local-land-job)).
    `.github/workflows/release.yml`, and `secrets: inherit` to that job: a called workflow
    reads no secret, its environment's included, unless the caller passes it.
    `shipmill init --caller --land-as-app --force` rewrites the calling workflow with both,
-   and exits 2 naming `[agents] app_id` when the config sets none, writing nothing. When
+   and exits 2 naming both keys when the config sets neither, writing nothing. It keeps the
+   `land-environment` the workflow already names, and writes `shipmill-land` when it names
+   none. When
    origin's owner isn't `shipmill` it also writes the local land job,
    `.github/workflows/shipmill-land.yml`, and points the `land` job at it
 4. Create the ruleset: `uvx shipmill==<plugin version> ruleset | gh api -X POST repos/<owner>/<repo>/rulesets
@@ -954,6 +969,44 @@ exits 2 naming the problem and its fix, having pushed nothing: it never falls ba
 workflow token. The token reaches git through its environment, never a process argument or
 a line of output.
 
+### A release App of its own
+
+With `[agents] app_id` alone, one App has two roles: agents write issues, comments and pull
+requests as it, and the ruleset lets it past for the release commit. `[release] app_id` gives
+releases an App of their own (spec 172), so the ruleset names an App that does nothing but
+release. `shipmill land`, `shipmill ruleset`, `init --land-as-app` and `doctor`'s `landing`
+row then take that App; agents go on writing as the one in `[agents] app_id`.
+
+To move a repository over with no release failing in between, take the steps in this order.
+The new key goes into a second environment, so one commit switches the App's id and its key
+together:
+
+1. Update shipmill everywhere the config is read, each host's plugin included: a shipmill
+   that doesn't know `[release]` refuses it. Set `requires` to that version in the commit of
+   step 5
+2. Create the App with Contents: read and write and Workflows: read and write, and install it
+   on this repository alone
+3. Create a second environment, `shipmill-release`, whose deployment branches are limited to
+   the default branch, and add the release App's private key to it as `SHIPMILL_LAND_KEY`
+4. Add the release App to the ruleset's bypass list with `bypass_mode` `always`, beside the
+   agents' App
+5. While no Release run is in progress, merge one pull request that sets `[release] app_id`
+   and changes `land-environment` to `shipmill-release` in `.github/workflows/release.yml`,
+   and in any other workflow that names it. A run started before the merge reads the old key
+   and the new id: it stops before its first push, and the next run plans the release again
+6. Let one release land, and check on the default branch's activity page that the release App
+   pushed its commit
+7. Take the agents' App off the bypass list. Until then `doctor`'s `landing` row warns that
+   it is still there
+8. Delete the `SHIPMILL_LAND_KEY` of the old environment
+
+The way back: before step 7, revert the pull request of step 5; the old key and the old bypass
+are still in place. After it, first put the agents' App back on the bypass list, and its key
+back in the old environment if step 8 deleted it, then revert.
+
+A key that isn't the named App's fails before the first push: `shipmill land` exits 2 with
+`land can't push as the App <id>, so it pushed nothing`, and never tries another App.
+
 ### The local land job
 
 A repository whose owner isn't `shipmill` lands as the App through a local copy of
@@ -961,7 +1014,7 @@ A repository whose owner isn't `shipmill` lands as the App through a local copy 
 calls as `uses: ./.github/workflows/shipmill-land.yml` with `land-environment:
 shipmill-land` and `secrets: inherit`. GitHub passes the caller's secrets to a reusable
 workflow of the same repository, so the copy's `land` job reads `SHIPMILL_LAND_KEY` from the
-environment, which still admits only the default branch. With `[agents] app_id` set,
+environment, which still admits only the default branch. With an App to land as set,
 `shipmill init --caller --land-as-app --force` writes both files when origin's owner isn't
 `shipmill`; without `--force`, either file already there exits 2 naming it, and nothing is
 written. A repository owned by `shipmill`, or a checkout with no known origin, keeps calling
@@ -986,8 +1039,8 @@ default branch (`~DEFAULT_BRANCH`), plus `refs/heads/release/*` when the policy 
 lane. Its rules refuse a deletion and a force push, require a pull request (with 0 approving
 reviews; raise it to taste), and require one status check per job of the CI workflow
 `.github/workflows/release.yml` calls, by the name a pull request reports. Its one bypass
-actor is the App in `[agents] app_id`, as an `Integration` with `bypass_mode` `always`.
-Without `[agents] app_id` it exits 2: a protected branch on an organization repository
+actor is the App in `[release] app_id`, else `[agents] app_id`, as an `Integration` with
+`bypass_mode` `always`. With neither it exits 2: a protected branch on an organization repository
 lands unattended only through an App. A CI job whose check name its text doesn't tell (a
 matrix, a reusable workflow's call, a name with an expression) exits 2 too, naming the job:
 give it a plain `name:`, or add its checks to the printed body by hand.
@@ -1023,8 +1076,10 @@ identity, the App under the opt-in and `github-actions[bot]` without it, and:
   restrictions (unless they name the App) refuse it, with the fix: without the opt-in, the
   steps above; with it, adding the App to the named ruleset's bypass list, or replacing the
   classic protection with the ruleset `shipmill ruleset` prints
-- FAIL when the release workflow sets `land-environment` and the config sets no
-  `[agents] app_id`
+- FAIL when the release workflow sets `land-environment` and the config sets neither
+  `[release] app_id` nor `[agents] app_id`
+- WARN when `[release] app_id` is set and a ruleset, or classic protection, still names the
+  agents' App, in any `bypass_mode`: take it off once a release has landed as the release App
 - FAIL when the release workflow sets `land-environment` on a job calling
   `shipmill/shipmill/.github/workflows/land.yml` and the repository's owner isn't
   `shipmill` (compared without case): the key can't reach the called workflow across owners,
@@ -1051,8 +1106,8 @@ branch is cleaned up as on any failed landing, so the next run plans the release
 
 - The tag is pushed with the workflow token: a branch ruleset doesn't cover tags, and a tag
   ruleset must let the GitHub Actions integration bypass it; shipmill doesn't create one
-- The opt-in needs `[agents]`: a repository where shipmill only cuts releases has no App id
-  to land as
+- The opt-in needs an App: a repository where shipmill only cuts releases, with no `[agents]`
+  section, names it in `[release] app_id`
 - A repository whose owner isn't `shipmill` can't opt in on a job calling
   `shipmill/shipmill`'s `land.yml`: GitHub passes `secrets: inherit` only to a reusable
   workflow in the caller's own organization or enterprise, so `SHIPMILL_LAND_KEY` reaches

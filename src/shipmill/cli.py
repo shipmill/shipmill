@@ -605,8 +605,8 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--app-key",
         type=Path,
-        help="the private key of the App in [agents] app_id: push the release and sync commits to their"
-        " branches as the App, for a protected default branch (spec 054)",
+        help="the private key of the App in [release] app_id, else [agents] app_id: push the release and"
+        " sync commits to their branches as the App, for a protected default branch (spec 054)",
     )
 
     p = sub.add_parser("close-proposal", help="close the lane's proposal issue once land released it")
@@ -776,8 +776,9 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--land-as-app",
         action="store_true",
-        help=f"set land-environment: {LAND_ENVIRONMENT} on {CALLER}'s land job, so land pushes the protected"
-        " branches as the App in [agents] app_id with the environment's SHIPMILL_LAND_KEY; needs app_id. A"
+        help=f"set land-environment on {CALLER}'s land job, the name it has already or {LAND_ENVIRONMENT}, so land"
+        " pushes the protected branches as the App in [release] app_id, else [agents] app_id, with the"
+        " environment's SHIPMILL_LAND_KEY; needs one of the two. A"
         f" repository whose owner isn't shipmill gets the local land job, {LOCAL_LAND}, which its land job calls",
     )
     p.add_argument(
@@ -1341,7 +1342,7 @@ def main(
                 print(f"left {LOCAL_LAND} as it is: {CALLER} no longer calls it, so it can be deleted")
             if args.land_as_app:
                 print(
-                    f"next: create the {LAND_ENVIRONMENT} environment, limited to the default branch, with the App's"
+                    f"next: create the {caller.environment} environment, limited to the default branch, with the App's"
                     f" private key as its SHIPMILL_LAND_KEY secret, then run `{cli_command()} doctor`"
                 )
                 if LOCAL_LAND in (p.relative_to(root) for p in caller.written):
@@ -1516,7 +1517,7 @@ def main(
         _outputs(args.github_output, {"sha": sha})
     elif args.command == "land":
         # minted before land reads or pushes anything: a failure pushes nothing (S-054-5)
-        pusher = None if args.app_key is None else _land_app(root, args.app_key, env, api, signer)
+        pusher = None if args.app_key is None else _land_app(root, policy, args.app_key, env, api, signer)
         landed = land(
             git,
             policy,
@@ -3511,14 +3512,17 @@ def _known_origin(root: Path) -> str | None:
         return None
 
 
-def _land_app(root: Path, key: Path, environ: Mapping[str, str], api: Api | None, signer: Signer | None) -> AppPush:
+def _land_app(
+    root: Path, policy: Policy, key: Path, environ: Mapping[str, str], api: Api | None, signer: Signer | None
+) -> AppPush:
     """`land --app-key`: the App's token for the protected branches' pushes (spec 054). The App
-    is [agents] app_id, and the repository the one the Actions job runs for, else origin's"""
-    app_id = app_id_of(root)
+    is [release] app_id, else [agents] app_id (spec 172), and the repository the one the Actions
+    job runs for, else origin's"""
+    app_id = policy.land_app_id
     if app_id is None:  # S-054-4
         raise ReleaseError(
-            f"--app-key names an App's key, but [agents] in {CONFIG_PATH} sets no app_id; set [agents] app_id"
-            f" in {CONFIG_PATH}, or drop --app-key; nothing was pushed"
+            f"--app-key names an App's key, but {CONFIG_PATH} sets no [release] app_id and no [agents] app_id;"
+            f" set one there, or drop --app-key; nothing was pushed"
         )
     repo = environ.get("GITHUB_REPOSITORY") or _origin_repo(root)
     if not repo:

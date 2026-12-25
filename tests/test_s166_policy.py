@@ -346,7 +346,7 @@ def test_s166_20_the_old_reader_reads_each_deprecated_key_as_main_did() -> None:
 MAIN_TOP = (
     "['after_stamp', 'agents', 'autonomy', 'bot', 'branch', 'bump', 'changelog', 'decisions', 'downstream',"
     " 'environments', 'gates', 'hooks', 'land', 'lanes', 'mode', 'name', 'notices', 'operate', 'product',"
-    " 'publish', 'requires', 'roadmap', 'trends', 'version_files', 'version_lines']"
+    " 'publish', 'release', 'requires', 'roadmap', 'trends', 'version_files', 'version_lines']"
 )
 MAIN_AGENTS = (
     "['app_id', 'author', 'cache_days', 'catch_up', 'claim_minutes', 'credit', 'fanout_usage', 'identity',"

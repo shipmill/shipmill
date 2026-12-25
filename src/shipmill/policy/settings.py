@@ -61,6 +61,7 @@ KEYS = (
     "gates",
     "publish",
     "bot",
+    "release",
     "lanes",
     "version_lines",
     "environments",
@@ -138,6 +139,15 @@ class Settings:
     # the top-level branch as the config sets it, None without the key: the watch then reads GitHub's
     # default branch (#694), where `branch` reads main
     set_branch: str | None = None
+    release_app_id: int | None = None  # [release] app_id: the App releases land as (spec 172)
+
+    @property
+    def land_app_id(self) -> int | None:
+        """The App a release pushes protected branches as (spec 172): [release] app_id, else
+        [agents] app_id; None with neither"""
+        if self.release_app_id is not None:
+            return self.release_app_id
+        return None if self.agents is None else self.agents.app_id
 
     def lane_off(self, lane: Lane) -> RefusedKey | None:
         """The refusal that turns the lane off, configured as it is (S-052-6), or None"""
@@ -278,6 +288,8 @@ def read_settings(
     publish.allow("tag_message", "release_title")
     bot = top.table("bot", optional=True)
     bot.allow("name", "email")
+    release = top.table("release", optional=True)
+    release.allow("app_id")
     lanes: dict[Lane, LaneRule] = {}
     if needed or "lanes" in raw:
         lanes_table = top.table("lanes")
@@ -336,6 +348,7 @@ def read_settings(
         trends=TrendsConfig.parse(top.table("trends")) if "trends" in raw else None,
         refused=() if agents is None else agents.refused,
         set_branch=top.string("branch") if "branch" in raw else None,
+        release_app_id=release.integer("app_id", default=None, low=1, high=None),
     )
 
 
