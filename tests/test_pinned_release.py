@@ -255,8 +255,14 @@ def setup_state():
 
 
 def chains():
-    sys.path.insert(0, str(root / "skills/github-issue-triage/scripts"))
-    return load("chains", "skills/github-issue-triage/scripts/chains.py").writer(checkout)
+    try:
+        load("chains", "skills/github-issue-triage/scripts/chains.py")
+    except ImportError as found:  # past its guard, it only runs the command and holds no name
+        if "only runs `shipmill script chains`" not in str(found):
+            raise
+    from shipmill.scripts import chains as links
+
+    return links.writer(checkout)
 
 
 names = ["setup_state", "chains"] if only == "all" else [only]

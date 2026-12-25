@@ -1,15 +1,14 @@
 """Spec 041, #714, narrowed by spec 160 (#2960): a `Depends on` line holds nothing, in any shape, and
 no state reads it"""
 
-import importlib.util
 import json
-import sys
 from pathlib import Path
 from types import ModuleType
 from typing import Any
 
 import pytest
 
+from shipmill.scripts import chains
 from shipmill.state import triage as triage_state
 
 from . import threads, verdicts
@@ -93,17 +92,7 @@ def test_s160_23_unfilled_and_malformed_lines_never_come_before_the_holds(ts: Mo
 
 @pytest.fixture(scope="module")
 def ch() -> ModuleType:
-    scripts = SCRIPT.parent
-    sys.path.insert(0, str(scripts))  # chains imports triage_state, as when run from its folder
-    try:
-        spec = importlib.util.spec_from_file_location("chains_integrity", scripts / "chains.py")
-        assert spec is not None and spec.loader is not None
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[spec.name] = module
-        spec.loader.exec_module(module)
-    finally:
-        sys.path.remove(str(scripts))
-    return module
+    return chains
 
 
 def test_s041_6_s160_23_a_relation_in_place_is_already_linked_whatever_the_lines_say(

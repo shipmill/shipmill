@@ -222,7 +222,7 @@ Work that spans repos and people is a chain of issues, each waiting on the one b
 4. The person does it and replies `done`: item 3 reads VERIFY_DUE, and a session runs the `## Check`. It holds: the session closes item 3. It fails: a new hand-off says what came back
 5. Item 3 closes: item 4 reads UNBLOCKED in `acme/site`, and that gate takes it up
 
-The person acts once, on item 3. `chains.py show acme/app#3` prints the whole chain with each item's executor and state, and NO_GATE on a ready item in a repo with no gate; `github-ship-watch` reports that as CHAIN_NO_GATE, since nothing would take it up.
+The person acts once, on item 3. `shipmill script chains show acme/app#3` prints the whole chain with each item's executor and state, and NO_GATE on a ready item in a repo with no gate; `github-ship-watch` reports that as CHAIN_NO_GATE, since nothing would take it up.
 
 A parent over such a chain can carry a `## Check` of its own: what must hold in production once the whole chain is in, and how to see it. After its last child closes it reads VERIFY_DUE, not UNBLOCKED, and a session runs the check, which only reads. It holds: the parent closes, with the check and what came back. It fails: a check-failed comment, then the fix filed as a new child, and the parent waits on that before it checks again. A check the session can't run goes to you as a needs-decision question. A feature issue whose build deploys gets one from the spec gate, and an `upstream` report may carry one for its coordinator (spec 042).
 

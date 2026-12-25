@@ -68,7 +68,7 @@ The summary's lines are the same, each with the words it had. What changes aroun
 | `tests/test_chain_stalled.py::test_s086_8_a_head_idle_a_week_gives_one_chain_stalled_row_from_the_one_walk` | `tests/test_chain_stalled.py::test_s086_8_a_head_idle_a_week_gives_one_chain_stalled_row_from_the_one_walk` |
 | `tests/test_chain_stalled.py::test_s086_8_no_row_under_a_tier_or_the_sweep` | `tests/test_chain_stalled.py::test_s086_8_no_row_under_a_tier_or_the_sweep` |
 | `tests/test_chain_stalled.py::test_s086_8_only_a_head_idle_7_days_or_more_gives_a_row` | `tests/test_chain_stalled.py::test_s086_8_only_a_head_idle_7_days_or_more_gives_a_row` |
-| `tests/test_chain_stalled.py::test_s086_8_a_malformed_field_is_chain_unreadable` | `tests/test_chain_stalled.py::test_s086_8_a_malformed_field_is_chain_unreadable` |
+| `tests/test_chain_stalled.py::test_s086_8_a_malformed_field_is_chain_unreadable` | struck: the watch takes `script chains show`'s typed rows, so no printed field is parsed (S-171-21) |
 | `tests/test_chain_stalled.py::test_s086_8_status_lists_it_on_stalled_chains_with_the_same_verdict` | `tests/test_chain_stalled.py::test_s086_8_status_lists_it_on_stalled_chains_with_the_same_verdict` |
 | `tests/test_chains_show.py::test_s017_18_show_lists_every_item_it_waits_on_and_that_waits_on_it_each_once` | `tests/test_chains_show.py::test_s017_18_show_lists_every_item_it_waits_on_and_that_waits_on_it_each_once` |
 | `tests/test_chains_show.py::test_s017_18_a_person_item_without_assignees_and_a_pull_request_it_names` | `tests/test_chains_show.py::test_s017_18_a_person_item_without_assignees_and_a_pull_request_it_names` |
@@ -92,7 +92,7 @@ The summary's lines are the same, each with the words it had. What changes aroun
 | `tests/test_chains_show.py::test_the_collaborator_check_is_one_rest_call_and_only_a_404_means_no` | `tests/test_chains_show.py::test_the_collaborator_check_is_one_rest_call_and_only_a_404_means_no` |
 | `tests/test_chains_show.py::test_show_with_trusted_only_reads_an_outsiders_issue_for_its_state_alone` | `tests/test_chains_show.py::test_show_with_trusted_only_reads_an_outsiders_issue_for_its_state_alone` |
 | `tests/test_chains_show.py::test_a_failed_chain_walk_is_one_chain_unreadable_row_and_the_watch_goes_on` | `tests/test_chains_show.py::test_a_failed_chain_walk_is_one_chain_unreadable_row_and_the_watch_goes_on` |
-| `tests/test_chains_show.py::test_s017_20_no_open_issue_runs_no_walk_and_a_malformed_reference_is_refused` | `tests/test_chains_show.py::test_s017_20_no_open_issue_runs_no_walk_and_a_malformed_reference_is_refused` |
+| `tests/test_chains_show.py::test_s017_20_no_open_issue_runs_no_walk_and_a_malformed_reference_is_refused` | `tests/test_chains_show.py::test_s017_20_no_open_issue_runs_no_walk` |
 | `tests/test_chains_show.py::test_a_malformed_agents_header_is_refused` | `tests/test_chains_show.py::test_a_malformed_agents_header_is_refused` |
 | `tests/test_class_of_service.py::test_s070_1_an_expedite_label_a_person_added_reads_as_expedite` | `tests/test_class_of_service.py::test_s070_1_an_expedite_label_a_person_added_reads_as_expedite` |
 | `tests/test_class_of_service.py::test_s070_1_a_fixed_date_label_a_person_added_reads_as_fixed_date` | `tests/test_class_of_service.py::test_s070_1_a_fixed_date_label_a_person_added_reads_as_fixed_date` |

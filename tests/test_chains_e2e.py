@@ -4,11 +4,9 @@ chains.py over a scripted forge, with no network"""
 
 import contextlib
 import functools
-import importlib.util
 import io
 import json
 import re
-import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import ModuleType
@@ -16,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from . import threads, verdicts
+from . import chains_out, threads, verdicts
 from .in_process import GhFailed, gh_answering, triage_run
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -372,16 +370,7 @@ def gh_answer(fake: dict[str, Any], argv: list[str]) -> str:
 
 @pytest.fixture(scope="module")
 def ch() -> ModuleType:
-    sys.path.insert(0, str(SCRIPTS))  # chains imports triage_state, as when run from its folder
-    try:
-        spec = importlib.util.spec_from_file_location("chains_e2e", SCRIPTS / "chains.py")
-        assert spec is not None and spec.loader is not None
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[spec.name] = module
-        spec.loader.exec_module(module)
-    finally:
-        sys.path.remove(str(SCRIPTS))
-    return module
+    return chains_out
 
 
 # -- the sessions, as the docs tell them to act ------------------------------------------

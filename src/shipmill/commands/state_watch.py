@@ -31,6 +31,8 @@ from typing import Any
 from shipmill import ops, policy
 from shipmill.bundle import skills_dir
 from shipmill.commands import arguments
+from shipmill.commands.script_chains_show import Chain
+from shipmill.commands.script_chains_show import read as read_chain
 from shipmill.commands.script_trends import Trends
 from shipmill.commands.script_trends import read as read_trends
 from shipmill.commands.state_intake import Asked as IntakeAsked
@@ -75,12 +77,14 @@ from shipmill.domain.gate.watch_tiers import TIERS, Due
 from shipmill.domain.gate.watch_waits import Subject
 from shipmill.domain.grammar import RepoName
 from shipmill.domain.items import item_rules
+from shipmill.domain.items.chain import ChainScope
 from shipmill.domain.items.item_rules import Setup
 from shipmill.domain.items.label import HOLD as HOLD_LABEL
 from shipmill.domain.items.triage_patch import PATCH_KEYS
 from shipmill.domain.items.triage_shown import TriageRow
 from shipmill.domain.items.triage_text import added_by_person, direction_issue, replies, waits_on_decision
 from shipmill.domain.measures import drift
+from shipmill.domain.reference import ItemRef
 from shipmill.forge import gh_call, permission, watch_reads
 from shipmill.forge.pinned_cli import no_version, pinned, unserved
 from shipmill.forge.repo_gh import RepoGh
@@ -122,7 +126,10 @@ type Spawn = Callable[[list[str], Path | None, dict[str, str] | None], subproces
 """A child process's run, in a folder and with an environment"""
 
 type Words = Callable[[list[str]], subprocess.CompletedProcess[str]]
-"""A moved script's main run in this process on its words"""
+"""A script's main run in this process on its words"""
+
+type ChainsRead = Callable[[ChainScope], Chain]
+"""`script chains show`'s read"""
 
 
 # -- the commands the watch runs ----------------------------------------------------------------
@@ -216,13 +223,6 @@ def main_in_process(
             traceback.print_exc()
             code = 1
     return subprocess.CompletedProcess([program, *words], code, out.getvalue(), err.getvalue())
-
-
-def chains_words(words: list[str], root: Path | None = None) -> subprocess.CompletedProcess[str]:
-    """`script chains` run in this process on the checkout root, the working folder when None"""
-    from shipmill.scripts import chains  # noqa: PLC0415 - a report with no open issue walks no chain
-
-    return main_in_process(CHAINS.name, functools.partial(chains.main, checkout=root), words)
 
 
 def base_red_words(words: list[str]) -> subprocess.CompletedProcess[str]:
@@ -1003,47 +1003,38 @@ class ChainRead:
 
 
 def chain_read(
-    repo: str,
-    starts: Sequence[str],
-    bot_login: str | None = None,
-    execute: Words = chains_words,
-    stalled: bool = False,
+    repo: str, starts: Sequence[str], bot_login: str | None = None, read: ChainsRead = read_chain, stalled: bool = False
 ) -> ChainRead:
-    """One chain walk over the starts, which reads each item once and each repo's config
-    once, and never reads or follows an untrusted author's issue (--trusted-only, D-16). A walk
-    that fails, or prints a malformed row, is one CHAIN_UNREADABLE row and no held, never the
-    watch's exit 2; no start runs no walk"""
+    """One chain walk over the starts, which reads each item and each repo's config once, and never follows an
+    untrusted author's issue (D-16). A walk that fails, on a refused read or on an error nobody foresaw, is one
+    CHAIN_UNREADABLE row naming the cause and no held, never the watch's exit; no start runs no walk"""
     if not starts:
         return ChainRead([], {})
-
-    def unreadable(error: str) -> ChainRead:
-        return ChainRead([watch_chains.chain_unreadable_row(repo, list(starts), error, CHAINS)], {})
-
-    bot = ["--bot-login", bot_login] if bot_login is not None else []
-    proc = execute(["show", "--json", "--trusted-only", *bot, *starts])
-    if proc.returncode not in (0, 1):
-        return unreadable(proc.stderr or f"error: chains.py show exited {proc.returncode}")
+    refs = tuple(ItemRef.parse(start) for start in starts)
     try:
-        shown = json.loads(proc.stdout)
+        shown = read(ChainScope(refs, trusted_only=True, bot_login=bot_login)).rows
+    except ShipmillError as exc:
+        why = reason(exc)
+    except Exception as exc:  # noqa: BLE001 - the rest of the watch stands: the row names it, stderr has its traceback
+        traceback.print_exc()
+        why = f"{type(exc).__name__}: {exc}"
+    else:
         rows = watch_chains.chain_no_gate_rows(shown) + watch_chains.chain_cycle_rows(repo, shown, CHAINS)
         rows += watch_chains.chain_stalled_rows(shown, CHAINS) if stalled else []
         return ChainRead(rows, watch_chains.held_counts(repo, shown))
-    except json.JSONDecodeError as exc:
-        return unreadable(f"error: chains.py show --json printed no JSON: {exc}")
-    except WatchRefused as refused:
-        return unreadable(f"error: {refused}")
+    return ChainRead([watch_chains.chain_unreadable_row(repo, list(starts), f"error: {why}", CHAINS)], {})
 
 
 def chain_rows(
     repo: str,
     issues: Sequence[TriageRow],
     bot_login: str | None = None,
-    execute: Words = chains_words,
+    read: ChainsRead = read_chain,
     stalled: bool = False,
 ) -> list[WatchRow]:
     """The rows of the chains the repo's open issues belong to, with stalled in the full report only
     (spec 086)"""
-    return chain_read(repo, watch_chains.chain_starts(repo, issues), bot_login, execute, stalled).rows
+    return chain_read(repo, watch_chains.chain_starts(repo, issues), bot_login, read, stalled).rows
 
 
 def tier_impact(
@@ -1051,7 +1042,7 @@ def tier_impact(
     bot_login: str | None,
     rows: list[WatchRow],
     starts: Callable[[], list[str]],
-    execute: Words = chains_words,
+    read: ChainsRead = read_chain,
 ) -> list[WatchRow]:
     """A tier 4 or 6 read's rows with each ISSUES row's impact (spec 086), from one chain walk over the
     repo's open issues (starts); a walk that fails adds its CHAIN_UNREADABLE row
@@ -1067,9 +1058,9 @@ def tier_impact(
         own = [f"{repo}#{n}" for n in named]
         unread = watch_chains.chain_unreadable_row(repo, own, f"error: {refused}", CHAINS)
         return [*watch_chains.with_impact(rows, {}), unread]
-    read = chain_read(repo, listed, bot_login, execute)
-    unreadable = [r for r in read.rows if r.state == "CHAIN_UNREADABLE"]
-    return [*watch_chains.with_impact(rows, read.held), *unreadable]
+    walk = chain_read(repo, listed, bot_login, read)
+    unreadable = [r for r in walk.rows if r.state == "CHAIN_UNREADABLE"]
+    return [*watch_chains.with_impact(rows, walk.held), *unreadable]
 
 
 # -- the product's upstream reports (spec 038) ------------------------------------------------------
@@ -1470,8 +1461,7 @@ def item_rows(
         default,
     )
     # spec 086: CHAIN_STALLED from the same walk, in the full report only
-    walk = functools.partial(chains_words, root=w.root)
-    rows += chain_rows(repo, read.rows, bot, walk, stalled=True)
+    rows += chain_rows(repo, read.rows, bot, stalled=True)
     return rows + spec_rows(repo, w.root, branch, read.rows)  # spec 053, at the branch fetched
 
 
@@ -1607,8 +1597,7 @@ def asked_rows(w: Watch) -> list[WatchRow]:
     decided = watch_issues.asked_issues(watch_issues.split_issues(rows, decided=True), triage.rows)
     found = [r for r in decided if r.state in TIERS[4]]
     # spec 086: each ISSUES row's impact, from one chain walk over the repo's open issues
-    walk = functools.partial(chains_words, root=w.root)
-    return tier_impact(repo, bot, found, lambda: watch_reads.open_starts(output, repo), walk)
+    return tier_impact(repo, bot, found, lambda: watch_reads.open_starts(output, repo))
 
 
 def drift_notes(notes: Sequence[str]) -> list[str]:
@@ -1638,8 +1627,7 @@ def issue_rows(w: Watch) -> list[WatchRow]:
     found += watch_issues.relayed_rows(placed.rows, triage.rows)
     found = tier_expedite(w, found) + spec_rows(repo, w.root, branch, triage.rows)
     # spec 086: each row's impact, from one chain walk over the open issues triage read
-    walk = functools.partial(chains_words, root=w.root)
-    found = tier_impact(repo, bot, found, lambda: watch_chains.chain_starts(repo, triage.rows), walk)
+    found = tier_impact(repo, bot, found, lambda: watch_chains.chain_starts(repo, triage.rows))
     # S-130-11: every candidate's start record, a BLOCKED one's in a row of its own that is no action
     skipped = untrusted | owned.owned | directions
     found = watch_issues.with_start(found, watch_issues.start_records(triage.rows), skipped, repo)

@@ -120,7 +120,7 @@ def run_chains(
                 code = chains.main(cmd[2:], run=graphql, checkout=cwd)
         except SystemExit as exc:
             code = script_commands.exit_code(exc.code)
-        except OSError:  # gh or uvx missing: as the child ended, its traceback on stderr and exit 1
+        except Exception:  # noqa: BLE001 - #2858: as the child ended on any error, its traceback on stderr and exit 1
             traceback.print_exc()
             code = 1
     return subprocess.CompletedProcess(cmd, code, out.getvalue(), err.getvalue())

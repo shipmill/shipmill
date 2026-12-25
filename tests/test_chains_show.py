@@ -2,12 +2,8 @@
 stalls for want of a gate; and github-ship-watch's CHAIN_NO_GATE row from it (spec 017)"""
 
 import base64
-import contextlib
-import importlib.util
-import io
 import json
 import subprocess
-import sys
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -15,8 +11,12 @@ from typing import Any
 import pytest
 
 from shipmill import config
+from shipmill.commands import script_chains_show
+from shipmill.commands.state_watch import ChainsRead
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.items.chain import ChainScope
 
-from . import threads, watch_out
+from . import chains_out, threads, watch_out
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "skills" / "github-issue-triage" / "scripts"
@@ -29,16 +29,7 @@ Key = tuple[str, str, int]
 
 @pytest.fixture(scope="module")
 def ch() -> ModuleType:
-    sys.path.insert(0, str(SCRIPTS))  # chains imports triage_state, as when run from its folder
-    try:
-        spec = importlib.util.spec_from_file_location("chains", SCRIPTS / "chains.py")
-        assert spec is not None and spec.loader is not None
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[spec.name] = module
-        spec.loader.exec_module(module)
-    finally:
-        sys.path.remove(str(SCRIPTS))
-    return module
+    return chains_out
 
 
 @pytest.fixture(scope="module")
@@ -71,7 +62,7 @@ class Forge:
         self.errors: list[dict[str, Any]] = []  # added to every response
         self.refuse_native = False  # a forge without issue relations
         self.queries: list[bool] = []  # whether each query asked for the relations
-        self.ran: list[list[str]] = []  # the chains.py command lines watch_state.py ran
+        self.ran: list[ChainScope] = []  # what each walk of the watch asked
         self.collaborators: set[tuple[str, str]] = set()  # (owner/name, login)
         self.checked: list[tuple[str, str]] = []  # each collaborator check asked
         # who posts the waits-on comment of an item's depends (S-160-23): the session as the
@@ -362,9 +353,8 @@ def test_the_config_is_read_through_the_contents_api_and_only_a_404_means_none(c
         proc(0, json.dumps({"type": "file", "encoding": "none", "content": ""})),  # over 1 MB
         proc(0, "not json"),
     ):
-        with pytest.raises(SystemExit) as failed:
+        with pytest.raises(ShipmillError):
             ch.gh_contents("x/b", answer(failure))
-        assert failed.value.code == 2
 
 
 def test_an_item_it_cannot_read_is_one_row_and_the_chain_goes_on(
@@ -451,21 +441,14 @@ def test_a_forge_without_relations_walks_on_text_holds_with_one_note(
     assert forge.queries == [True, False, False, False]  # asked once with them, never again
 
 
-def trusted_only(ch: ModuleType, forge: Forge) -> Any:
-    """watch_state.py's runner for chains.py: the script's main on the fake forge, its exit 2
-    as a failed process"""
+def trusted_only(ch: ModuleType, forge: Forge) -> ChainsRead:
+    """The watch's read of `script chains show`, over the fake forge"""
 
-    def execute(cmd: list[str]) -> subprocess.CompletedProcess[str]:
-        forge.ran.append(cmd)
-        out, err = io.StringIO(), io.StringIO()
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            try:
-                code = ch.main(cmd[2:], run=forge, contents=forge.config, standing=forge.standing)
-            except SystemExit as exited:
-                code = int(exited.code or 0)
-        return proc(code, out.getvalue(), err.getvalue())
+    def read(scope: ChainScope) -> script_chains_show.Chain:
+        forge.ran.append(scope)
+        return script_chains_show.read(scope, chains_out.gh_of(forge, no_permission))
 
-    return execute
+    return read
 
 
 def triage_lines(*rows: tuple[int, str]) -> str:
@@ -488,8 +471,8 @@ def test_ship_watch_reports_chain_no_gate_from_what_chains_show_prints(
     forge.writer = ("app[bot]", "Bot", "NONE")  # the App posts the waits-on comments
     rows = ws.chain_rows("o/r", triage, "app[bot]", trusted_only(ch, forge))
     # every open issue but the UNTRUSTED one starts a chain, in one run that follows no outsider
-    cmd = [sys.executable, str(ws.CHAINS), "show", "--json", "--trusted-only", "--bot-login", "app[bot]"]
-    assert forge.ran == [[*cmd, "o/r#3", "o/r#5", "o/r#12"]]
+    asked = ChainScope(chains_out.refs(["o/r#3", "o/r#5", "o/r#12"]), trusted_only=True, bot_login="app[bot]")
+    assert forge.ran == [asked]
     assert [(r.state, r.subject) for r in rows] == [("CHAIN_NO_GATE", "x/b#2")]
     assert "x/b" in rows[0].detail
     assert rows[0].fix == "set up a gate on x/b (/shipmill:shipmill-setup x/b), or do x/b#2 by hand"
@@ -628,9 +611,8 @@ def test_the_collaborator_check_is_one_rest_call_and_only_a_404_means_no(ch: Mod
         proc(1, err="gh: API rate limit exceeded (HTTP 429)"),
         proc(1, err="error connecting to api.github.com"),
     ):
-        with pytest.raises(SystemExit) as failed:
+        with pytest.raises(ShipmillError):
             ch.gh_collaborator("o/r", "bob", answer(failure))
-        assert failed.value.code == 2
 
 
 def test_show_with_trusted_only_reads_an_outsiders_issue_for_its_state_alone(
@@ -660,33 +642,39 @@ def test_a_failed_chain_walk_is_one_chain_unreadable_row_and_the_watch_goes_on(
     forge.collaborators = {("o/r", "alice")}
     rows = ws.chain_rows("o/r", triage_lines((3, "NEW")), None, trusted_only(ch, forge))
     assert [(r.state, r.subject, r.detail) for r in rows] == [
-        ("CHAIN_UNREADABLE", "x/b#2", "error: x/b#2 has more than 100 labels, which chains.py does not page")
+        ("CHAIN_UNREADABLE", "x/b#2", "error: x/b#2 has more than 100 labels, which a chain does not page")
     ]
     assert rows[0].fix == f"see why: uv run --no-project python {ws.CHAINS} show --trusted-only x/b#2"
     assert rows[0].json()["agent"] is False
     assert "CHAIN_UNREADABLE" in ws.ACTION and "CHAIN_UNREADABLE" not in ws.AGENT
     # an error naming no item names the repo, and the fix reruns the walk on its open issues
-    failed = ws.chain_rows("o/r", triage_lines((3, "NEW")), None, lambda cmd: proc(2, err="error: gh: boom\n"))
+    failed = ws.chain_rows("o/r", triage_lines((3, "NEW")), None, failing(ShipmillError("gh: boom")))
     assert [(r.state, r.subject, r.detail) for r in failed] == [("CHAIN_UNREADABLE", "o/r", "error: gh: boom")]
     assert failed[0].fix.endswith("show --trusted-only o/r#3")
-    garbled = ws.chain_rows("o/r", triage_lines((3, "NEW")), None, lambda cmd: proc(0, "not json"))
-    assert [r.state for r in garbled] == ["CHAIN_UNREADABLE"]
 
 
-def test_s017_20_no_open_issue_runs_no_walk_and_a_malformed_reference_is_refused(ws: ModuleType) -> None:
-    def never(cmd: list[str]) -> subprocess.CompletedProcess[str]:
-        raise AssertionError("chains.py ran with no open issue")
+def failing(error: Exception) -> ChainsRead:
+    """A walk that ends in error"""
 
+    def read(scope: ChainScope) -> script_chains_show.Chain:
+        raise error
+
+    return read
+
+
+def test_s171_21_a_crash_in_the_walk_is_a_row_naming_it_with_its_traceback_on_stderr(
+    ws: ModuleType, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rows = ws.chain_rows("o/r", triage_lines((3, "NEW")), None, failing(KeyError("pageInfo")))
+    assert [(r.state, r.subject, r.detail) for r in rows] == [
+        ("CHAIN_UNREADABLE", "o/r", "error: KeyError: 'pageInfo'")
+    ]
+    assert "Traceback" in capsys.readouterr().err
+
+
+def test_s017_20_no_open_issue_runs_no_walk(ws: ModuleType) -> None:
+    never = failing(AssertionError("a chain was walked with no open issue"))
     assert ws.chain_rows("o/r", triage_lines((4, "SUSPECT_CLOSE"), (5, "VERIFY_CLOSED")), None, never) == []
-    bad = {"rows": [{"ref": "x/b#2 or; rm -rf", "gate": "NO_GATE", "waits_on": ["o/r#1"], "waited_on_by": []}]}
-    with pytest.raises(ws.Refused, match="malformed reference"):
-        ws.chain_no_gate_rows(bad)
-    with pytest.raises(ws.Refused):
-        ws.chain_no_gate_rows([])
-    rows = ws.chain_rows("o/r", triage_lines((3, "NEW")), None, lambda cmd: proc(0, json.dumps(bad)))
-    # only the checked owner/repo#N part of what it printed is named, never the rest
-    assert [(r.state, r.subject) for r in rows] == [("CHAIN_UNREADABLE", "x/b#2")]
-    assert rows[0].fix is not None and "rm -rf" not in rows[0].fix
 
 
 def test_a_malformed_agents_header_is_refused(ws: ModuleType) -> None:

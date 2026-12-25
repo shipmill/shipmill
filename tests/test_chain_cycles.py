@@ -1,7 +1,6 @@
 """Spec 041, #715: chains.py show marks a cycle; link
 refuses a link that would close a cycle, before any write"""
 
-import importlib.util
 import subprocess
 import sys
 from pathlib import Path
@@ -9,7 +8,7 @@ from types import ModuleType
 
 import pytest
 
-from . import items
+from . import chains_out, items
 from .test_chains import COORDINATOR, Forge, link, run_link
 from .test_chains_show import GATED, shown
 from .test_chains_show import Forge as ShowForge
@@ -20,16 +19,7 @@ SCRIPTS = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage"
 
 @pytest.fixture(scope="module")
 def ch() -> ModuleType:
-    sys.path.insert(0, str(SCRIPTS))  # chains imports triage_state, as when run from its folder
-    try:
-        spec = importlib.util.spec_from_file_location("chains_cycles", SCRIPTS / "chains.py")
-        assert spec is not None and spec.loader is not None
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[spec.name] = module
-        spec.loader.exec_module(module)
-    finally:
-        sys.path.remove(str(SCRIPTS))
-    return module
+    return chains_out
 
 
 @pytest.fixture

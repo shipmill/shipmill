@@ -87,11 +87,11 @@ The rows are the same, each with the keys it had. What changes around them:
 | `tests/test_chain_stalled.py::test_s086_8_a_head_idle_a_week_gives_one_chain_stalled_row_from_the_one_walk` | `tests/test_chain_stalled.py::test_s086_8_a_head_idle_a_week_gives_one_chain_stalled_row_from_the_one_walk` |
 | `tests/test_chain_stalled.py::test_s086_8_no_row_under_a_tier_or_the_sweep` | `tests/test_chain_stalled.py::test_s086_8_no_row_under_a_tier_or_the_sweep` |
 | `tests/test_chain_stalled.py::test_s086_8_only_a_head_idle_7_days_or_more_gives_a_row` | `tests/test_chain_stalled.py::test_s086_8_only_a_head_idle_7_days_or_more_gives_a_row` |
-| `tests/test_chain_stalled.py::test_s086_8_a_malformed_field_is_chain_unreadable` | `tests/test_chain_stalled.py::test_s086_8_a_malformed_field_is_chain_unreadable` |
+| `tests/test_chain_stalled.py::test_s086_8_a_malformed_field_is_chain_unreadable` | struck: the watch takes `script chains show`'s typed rows, so no printed field is parsed (S-171-21) |
 | `tests/test_chains_show.py::test_ship_watch_reports_chain_no_gate_from_what_chains_show_prints` | `tests/test_chains_show.py::test_ship_watch_reports_chain_no_gate_from_what_chains_show_prints` |
 | `tests/test_chains_show.py::test_s017_20_the_watch_never_reads_or_follows_an_outsiders_issue` | `tests/test_chains_show.py::test_s017_20_the_watch_never_reads_or_follows_an_outsiders_issue` |
 | `tests/test_chains_show.py::test_a_failed_chain_walk_is_one_chain_unreadable_row_and_the_watch_goes_on` | `tests/test_chains_show.py::test_a_failed_chain_walk_is_one_chain_unreadable_row_and_the_watch_goes_on` |
-| `tests/test_chains_show.py::test_s017_20_no_open_issue_runs_no_walk_and_a_malformed_reference_is_refused` | `tests/test_chains_show.py::test_s017_20_no_open_issue_runs_no_walk_and_a_malformed_reference_is_refused` |
+| `tests/test_chains_show.py::test_s017_20_no_open_issue_runs_no_walk_and_a_malformed_reference_is_refused` | `tests/test_chains_show.py::test_s017_20_no_open_issue_runs_no_walk` |
 | `tests/test_chains_show.py::test_a_malformed_agents_header_is_refused` | `tests/test_chains_show.py::test_a_malformed_agents_header_is_refused` |
 | `tests/test_changelog_guard.py::test_union_keeps_a_blank_line_under_a_release_heading_and_move_fixes_the_rest` | `tests/test_changelog_guard.py::test_union_keeps_a_blank_line_under_a_release_heading_and_move_fixes_the_rest` |
 | `tests/test_changelog_guard.py::test_move_carries_entries_into_a_new_and_an_existing_heading_in_order` | `tests/test_changelog_guard.py::test_move_carries_entries_into_a_new_and_an_existing_heading_in_order` |
@@ -448,7 +448,7 @@ The rows are the same, each with the keys it had. What changes around them:
 | `tests/test_s148_reads_in_process.py::test_a_pool_threads_error_line_lands_in_its_submitters_capture` | `tests/test_s148_reads_in_process.py::test_a_pool_threads_error_line_lands_in_its_submitters_capture` |
 | `tests/test_s148_reads_in_process.py::test_intake_in_process_takes_its_own_threads_output_alone` | `tests/test_s148_reads_in_process.py::test_intake_in_process_takes_its_own_threads_output_alone` |
 | `tests/test_s148_reads_in_process.py::test_the_watch_reads_intake_in_process_in_its_checkout` | `tests/test_s148_reads_in_process.py::test_the_watch_reads_intake_in_process_in_its_checkout` |
-| `tests/test_s148_reads_in_process.py::test_the_watch_reads_chains_in_process` | `tests/test_s148_reads_in_process.py::test_the_watch_reads_chains_in_process` |
+| `tests/test_s148_reads_in_process.py::test_the_watch_reads_chains_in_process` | struck: the watch takes `script chains show`'s typed rows, so no printed field is parsed (S-171-21) |
 | `tests/test_s148_reads_in_process.py::test_the_watch_reads_upstream_in_process` | `tests/test_s148_reads_in_process.py::test_the_watch_reads_upstream_in_process` |
 | `tests/test_s148_reads_in_process.py::test_upstream_reads_the_rows_of_the_folder_it_was_given` | `tests/test_s148_reads_in_process.py::test_the_watch_reads_upstream_in_process` |
 | `tests/test_s158_pull_rows.py::test_a_pull_requests_waiting_row_is_the_one_status_item_reads` | `tests/test_s158_pull_rows.py::test_a_pull_requests_waiting_row_is_the_one_status_item_reads` |

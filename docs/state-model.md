@@ -37,10 +37,10 @@ shipmill==<plugin version> <command>`, the plugin's release (D-160).
 
 | # | Form | Marker | Written by | Read by | Rule in |
 |---|---|---|---|---|---|
-| W1 | `Depends on` line, issue body | `Depends on #N`, `owner/repo#N` or a URL, strict shape (spec 041); `#{Bk}` before a split | `chains.py link --blocked-by`; `specs.py split` (placeholders); `shipmill link` runs `chains.py` | TS (BLOCKED, UNBLOCKED, CYCLE; UNFILLED and MALFORMED_DEPENDS retired in #2960); `chains.py show`; `upstream_state.py`; `item_links.py` | script |
+| W1 | `Depends on` line, issue body | `Depends on #N`, `owner/repo#N` or a URL, strict shape (spec 041); `#{Bk}` before a split | `chains.py link --blocked-by`; `specs.py split` (placeholders); `shipmill link` runs `chains.py` | TS (BLOCKED, UNBLOCKED, CYCLE; UNFILLED and MALFORMED_DEPENDS retired in #2960); `script chains show`; `upstream_state.py`; `item_links.py` | script |
 | W2 | `Depends on` line, pull request body | the same line on a pull request | `chains.py link` when the waiting item is a pull request (S-041-18) | `watch_state.py` (PRS_PARKED); `gate.py` `held_items` in the change check (D-135); `chains.py`; `item_status.py`; `walk.py` (the listing) | code and script |
 | W3 | Hold sentence in a comment | "On hold", "blocked by", "waits on", "depends on", "decided in", with a reference in the same sentence | sessions, by the templates in `github-issue-triage/references/comments.md` | TS `hold_refs` (BLOCKED), and `unlinked_holds` (HOLD_UNLINKED, #1645); `watch_state.py` on a pull request (AGENT_DRAFT, AGENT_DRAFT_HELD) | script reads, prose writes |
-| W4 | Native blocked-by | GitHub's `blockedBy` relation | `chains.py link --blocked-by` (`addBlockedBy`) | TS `native_holds`; `chains.py show`; `upstream_state.py`; `item_list.py`, the spec 123 list read, and from it `walk.py` (`freed`) | code and script |
+| W4 | Native blocked-by | GitHub's `blockedBy` relation | `chains.py link --blocked-by` (`addBlockedBy`) | TS `native_holds`; `script chains show`; `upstream_state.py`; `item_list.py`, the spec 123 list read, and from it `walk.py` (`freed`) | code and script |
 | W5 | Sub-issue | GitHub's `subIssues` and `parent` | `chains.py link --child`; `moves.py` (a project's check issue); intake plans (D-114) | TS (a parent reads BLOCKED with `children K/N closed`); `chains.py`; `upstream_state.py`; `handoff_close.py`; `watch_state.py`; `intake_state.py`; `plans.py`; `classify.py` | code and script |
 | W6 | `Part of #N` | in a pull request's title or body | sessions (github-issue-resolve, D-76) | TS (a partial pull request is not the fix); `pr_gate.py` (an open question on the named issue holds the pull request, #1942) | script |
 | W7 | Stacked pull request | its base is the dependency's pull request branch, its body says `Stacked on #PR` | sessions, by the "Ready to stack" rule (github-issue-triage `SKILL.md`, `references/spec-gate.md`, `references/implementer-brief.md`; github-pr-triage `references/landing.md` for the landing order) | nothing reads the `Stacked on` text; `baseRefName` is read for rebase, behind and landing checks (`pr_gate.py`, `item_links.py`, `status.py`, `land_window.py`, `github.py`); `app_gh.py` lands a stack's base with a merge commit (D-96) | prose to start, code to land |
@@ -51,14 +51,14 @@ shipmill==<plugin version> <command>`, the plugin's release (D-160).
 | W12 | Revert hold | `<!-- shipmill:reverted #N by #R -->` | `revert.py` (spec 079) | TS (BLOCKED while the revert is open) | script |
 | W13 | waits-on marker | a comment whose first line is `<!-- shipmill:waits-on owner/repo#N -->` | `shipmill wait` (spec 147), which sessions run by `comments.md` and `landing.md`; `shipmill gh` refuses one by hand (`WAIT_BY_OPERATION`) | `walk.py` (an idle hand's `waits`); `gate.py` (`waited_items`, read in any repo); `item_status.py` | code writes, code reads |
 | W14 | `blocked` label | the label | a person, or a session by triage prose | TS (BLOCKED, "labelled blocked") | script |
-| W15 | Cycle | derived from W1, W4 and W5 | none: `link` refuses to close one (S-041-11) | TS (CYCLE); `chains.py show`; `walk.py` (the listing) | script |
+| W15 | Cycle | derived from W1, W4 and W5 | none: `link` refuses to close one (S-041-11) | TS (CYCLE); `script chains show`; `walk.py` (the listing) | script |
 
 Who reads which forms:
 
 | Reader | W1 | W2 | W3 | W4 | W5 | W13 | A closed blocker in another repo |
 |---|---|---|---|---|---|---|---|
 | `triage_state.py` (tier 6, `gate --dry-run --walk`) | yes | no | yes | yes | yes | no | seen on every read |
-| `chains.py show` | yes | yes | no | yes | yes | no | seen when run |
+| `script chains show` | yes | yes | no | yes | yes | no | seen when run |
 | `upstream_state.py` | yes | no | no | yes | yes | no | seen on every read |
 | The list read (spec 123: the pick, `gate --dry-run --walk`) | no | no | no | yes | no | no | seen only through W4 |
 | The change check (`gate.py`, D-135, spec 092) | no | yes | no | no | no | yes | seen through W2 and W13 |

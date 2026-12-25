@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from shipmill import release_marks, script_commands
-from shipmill.commands import state_intake, state_triage, state_watch
+from shipmill.commands import script_chains_show, state_intake, state_triage, state_watch
 from shipmill.commands.state_intake import Intake
 from shipmill.commands.state_triage import Triage
 from shipmill.commands.state_watch import CHAINS as CHAINS
@@ -29,7 +29,6 @@ from shipmill.commands.state_watch import PypiWait as PypiWait
 from shipmill.commands.state_watch import answer_version as answer_version
 from shipmill.commands.state_watch import asked_of as asked_of
 from shipmill.commands.state_watch import asked_upgrades as asked_upgrades
-from shipmill.commands.state_watch import chains_words as chains_words
 from shipmill.commands.state_watch import checked as checked
 from shipmill.commands.state_watch import direction_problems as direction_problems
 from shipmill.commands.state_watch import direction_state as direction_state
@@ -191,6 +190,7 @@ from shipmill.domain.gate.watch_upstream import upstream_unreadable_row as upstr
 from shipmill.domain.gate.watch_waits import host_paused_rows as host_paused_rows
 from shipmill.domain.grammar import LOGIN as LOGIN
 from shipmill.domain.grammar import WORK_BRANCH as WORK_BRANCH
+from shipmill.domain.items.chain import ChainRow
 from shipmill.domain.items.intake_shown import GoalReportShown, GoalStateShown, HeadShown, IntakeRow, PlanShown
 from shipmill.domain.items.triage_shown import Room, TriageRow
 from shipmill.domain.items.triage_text import DIRECTION_LABEL as DIRECTION_LABEL
@@ -452,32 +452,32 @@ def chain_starts(repo: str, triage: str) -> list[str]:
     return watch_chains.chain_starts(repo, triaged(triage))
 
 
-def chains_run(execute: Execute) -> state_watch.Words:
-    """The walk's words run by a test's runner of the whole command line"""
-    return lambda words: execute([sys.executable, str(CHAINS), *words])
-
-
 def chain_rows(
-    repo: str, triage: str, bot_login: str | None = None, execute: Execute | None = None, stalled: bool = False
+    repo: str,
+    triage: str,
+    bot_login: str | None = None,
+    read: state_watch.ChainsRead = script_chains_show.read,
+    stalled: bool = False,
 ) -> list[WatchRow]:
-    run = state_watch.chains_words if execute is None else chains_run(execute)
-    return state_watch.chain_rows(repo, triaged(triage), bot_login, run, stalled)
+    return state_watch.chain_rows(repo, triaged(triage), bot_login, read, stalled)
 
 
 def chain_unreadable_row(repo: str, starts: list[str], error: str) -> WatchRow:
     return watch_chains.chain_unreadable_row(repo, starts, error, CHAINS)
 
 
-def chain_stalled_rows(shown: object) -> list[WatchRow]:
-    return watch_chains.chain_stalled_rows(shown, CHAINS)
+def chain_stalled_rows(rows: Sequence[ChainRow]) -> list[WatchRow]:
+    return watch_chains.chain_stalled_rows(rows, CHAINS)
 
 
-def tier_impact(w: Watch, rows: list[WatchRow], starts: Callable[[], list[str]], execute: Execute) -> list[WatchRow]:
-    return state_watch.tier_impact(w.repo, w.asked.bot_login, rows, starts, chains_run(execute))
+def tier_impact(
+    w: Watch, rows: list[WatchRow], starts: Callable[[], list[str]], read: state_watch.ChainsRead
+) -> list[WatchRow]:
+    return state_watch.tier_impact(w.repo, w.asked.bot_login, rows, starts, read)
 
 
-def chain_cycle_rows(repo: str, found: object) -> list[WatchRow]:
-    return watch_chains.chain_cycle_rows(repo, found, state_watch.CHAINS)
+def chain_cycle_rows(repo: str, rows: Sequence[ChainRow]) -> list[WatchRow]:
+    return watch_chains.chain_cycle_rows(repo, rows, state_watch.CHAINS)
 
 
 # -- the reads, their runner last as the tests give it --------------------------------------------------

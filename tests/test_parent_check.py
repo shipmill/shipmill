@@ -1,9 +1,7 @@
 """Spec 042, #717: a parent with a ## Check reads VERIFY_DUE, CHECK_FAILED, and, closed
 before its check ran, VERIFY_CLOSED, without gh or the network"""
 
-import importlib.util
 import json
-import sys
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -12,7 +10,7 @@ import pytest
 
 from shipmill.state import triage as triage_state
 
-from . import items, threads, verdicts
+from . import chains_out, items, threads, verdicts
 from .test_chains_e2e import World
 from .test_triage_human import by, node, person, read, run_script, said
 from .test_triage_state import FakeGitHub, backward, first_page, forward, open_issue
@@ -373,17 +371,7 @@ class ParentWorld(World):
 
 @pytest.fixture(scope="module")
 def ch() -> ModuleType:
-    scripts = SCRIPT.parent
-    sys.path.insert(0, str(scripts))  # chains imports triage_state, as when run from its folder
-    try:
-        spec = importlib.util.spec_from_file_location("chains_parent_check", scripts / "chains.py")
-        assert spec is not None and spec.loader is not None
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[spec.name] = module
-        spec.loader.exec_module(module)
-    finally:
-        sys.path.remove(str(scripts))
-    return module
+    return chains_out
 
 
 def test_s042_12_a_parent_closes_on_its_check_over_a_scripted_forge(tmp_path: Path, ch: ModuleType) -> None:

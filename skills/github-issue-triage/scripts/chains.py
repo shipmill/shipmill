@@ -1,12 +1,10 @@
 #!/usr/bin/env python3
-"""Write and show the links of a chain of work across issues and repos (spec 017): its logic is the
-package's shipmill.scripts.chains (src/shipmill/scripts/chains.py, spec 148, S-148-9), whose
-docstring is its usage.
+"""The links of a chain of work across issues and repos (spec 017): `shipmill script chains <command>`, run
+with this script's arguments. `show`, `impact`, `stalled` and `path` read a chain, each with its own `--help`;
+`link` and `unlink` write it, and their usage is the docstring of src/shipmill/scripts/chains.py.
 
-This file keeps the guard and the shim alone. A script or test that loads it by path gets the
-package module's names, private ones too, as the same objects; a rebinding through it is the
-package module's. Run as a program, or as `shipmill script chains`, it calls that module's main.
-Python 3.10, standard library only.
+This file keeps the guard and the command alone, and holds no name to read. Python 3.10, standard
+library only.
 """
 
 from __future__ import annotations
@@ -19,4 +17,4 @@ if str(Path(__file__).resolve().parents[2]) not in sys.path:  # the skills folde
 import _shipmill_guard
 
 _shipmill_guard.check(__file__, ("script", "chains"), __name__ == "__main__")  # spec 148
-_shipmill_guard.shim(globals(), "shipmill.scripts.chains")
+_shipmill_guard.command(globals(), ("script", "chains"))

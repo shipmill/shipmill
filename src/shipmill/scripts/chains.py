@@ -1,4 +1,4 @@
-"""Write and show the links of a chain of work across issues and repos (spec 017).
+"""Write the links of a chain of work across issues and repos (spec 017).
 
 Usage:
   chains.py link <owner/repo#N> --blocked-by <owner/repo#M> [--no-text] [--by-wait] [--json] [--bot-login LOGIN]
@@ -7,11 +7,6 @@ Usage:
   chains.py link --product <owner/repo#N> --blocked-by <owner/repo#M> [--no-text]
   chains.py unlink <owner/repo#N> --blocked-by <owner/repo#M> [--json] [--bot-login LOGIN]
   chains.py unlink <owner/repo#P> --child <owner/repo#C> [--json] [--bot-login LOGIN]
-  chains.py show <owner/repo#N>... [--json] [--trusted-only] [--bot-login LOGIN]
-  chains.py impact [<owner/repo#N>...] [--repo OWNER/NAME]... [--json] [--trusted-only] [--bot-login LOGIN]
-  chains.py stalled [<owner/repo#N>...] [--repo OWNER/NAME]... [--days N] [--json] [--trusted-only]
-                    [--bot-login LOGIN]
-  chains.py path --repo OWNER/NAME --milestone TITLE [--json] [--trusted-only] [--bot-login LOGIN]
 
 link  writes a link as the native relation triage_state.py reads (S-160-23):
       --blocked-by  GitHub's native relation (GraphQL addBlockedBy: N is blocked by M)
@@ -87,7 +82,7 @@ link  writes a link as the native relation triage_state.py reads (S-160-23):
       its waits-on comment.
 
       A link that would close a cycle is refused before any write (spec 041): link walks
-      what the other issue waits on, its open holds recursively as show reads them (the
+      what the other issue waits on, its open holds recursively as `script chains show` reads them (the
       fewest steps first), and when that reaches the issue it exits 2 with "error: linking
       <N> to <M> closes a cycle: <N> -> <M> -> ... -> <N>". So does a link whose two halves
       are already in place on a cycle: link never exits 0 on one. A closed item holds
@@ -154,114 +149,16 @@ unlink removes what link writes (spec 041, #1645): the native relation when the 
       --blocked-by on an issue that carries text-wait, a record it takes off that leaves no
       record naming an item no relation records removes the label in the same call (spec 126).
 
-show prints the chain an issue belongs to, one row per item, each once (by owner/repo#N,
-      whatever case it is spelled in), so a cycle ends where it closes:
-      - every issue it waits on, recursively: what it depends on beyond its relations as
-        triage_state.py reads it (S-160-23: its own body's `item depends=` pair, a person's
-        body's reading's depends=, the App's waits-on comments), an issue GitHub records it
-        blocked by (blockedBy), and its sub-issues
-      - every issue that waits on it, recursively: one GitHub records it blocking, and its
-        parent
-      Each row: the reference, the title, the executor ("agent", or "person: @login,..."
-      from the assignees of a person's item, an issue labelled human or role:<name> in any
-      case; with no assignee, its role:<name> labels, sorted and joined by commas, or
-      "person: none" for one labelled human alone; "pull request" for a
-      pull request an item depends on; what an open one depends on is its holds (its body's
-      reading's depends= and its trusted waits-on pairs, S-160-23), read from a trusted
-      author's pull request alone with --trusted-only, and the walk follows them, spec 041),
-      and the state: CLOSED (an issue closed in
-      any way, a pull request merged or closed), CYCLE (<loop>) for an open issue on a
-      cycle, BLOCKED with the holds still open, READY (an open issue nothing open holds),
-      or OPEN (a pull request still open). A hold that can't be read counts as open.
-      A cycle (spec 041) is a loop of open issues each holding the next through an open
-      hold of any kind, among the items read; a closed, UNTRUSTED, or UNREADABLE item is on
-      none. An item's loop is the shortest through it, rotated to start at its least
-      reference (owner, repo, number, case ignored), ties broken by the least sequence,
-      printed "a -> b -> a"; an item that waits on a cycle without being on it stays
-      BLOCKED. A READY issue whose repo has no [agents] table in
-      .github/shipmill.toml on its default branch, or no such file (404), ends in NO_GATE:
-      nothing will take it up. The config is read once per repo, only for a repo with a
-      READY issue. An item that can't be read (no access, no such issue) is one row,
-      owner/repo#N UNREADABLE, and the chain goes on past what could be read. Several
-      references print the union of their chains, each item once, the GitHub reads shared.
-      With --trusted-only, an issue whose author is neither the --bot-login nor trusted by
-      an origin, the repo of one of the references the walk starts from, is one row,
-      owner/repo#N UNTRUSTED: its state still holds what waits on it, but nothing it says
-      is read or followed (D-16). An origin trusts the author of one of its own issues who
-      is an OWNER, MEMBER, or COLLABORATOR there; an issue in any other repo, where an
-      outsider may own their own, is trusted only when its author is an origin's owner or
-      its collaborator (one "gh api repos/<origin>/collaborators/<login>" per origin and
-      login, 204 trusted, 404 not; a deleted author or another App's bot never). When
-      the forge refuses the relation fields (a GitHub Enterprise Server without issue
-      dependencies or sub-issues), the walk reads the records of waits alone and prints one
-      "note: native relations unavailable: <first error line>" line to stderr.
-      --json prints the rows as one JSON object, {"rows": [...]}, each row with ref, title,
-      executor, state, holds (the open ones), waits_on and waited_on_by (every item it is
-      linked to, open or closed), gate ("NO_GATE" or null), cycle (a CYCLE row's loop, the
-      first reference repeated at the end, else null), kind ("issue", "pull", or
-      null for an UNREADABLE item), and trusted (false for an item, issue or pull request, whose
-      author --trusted-only doesn't trust, null for an UNREADABLE item, else true; spec 153: an
-      UNTRUSTED row's kind is "issue", its state still UNTRUSTED). Each row also says what
-      it holds and waits for (spec 086), computed from the items read:
-      - held: how many distinct open issues wait on it, directly or through others, along
-        open holds (a record of a wait, blockedBy, a sub-issue); never itself, so its own
-        cycle adds nothing, and only an issue whose holds were read counts: an UNTRUSTED,
-        UNREADABLE, or closed issue adds nothing
-      - held_direct: how many of those name it among their own open holds
-      - milestones: the milestones of the issues counted in held, "owner/repo title",
-        sorted, each once
-      - waiting_for: for an open issue the first that applies of "decision" (labelled
-        needs-decision), "cycle", "items" (an open hold), "upstream", "postponed" (each
-        labelled so), "maintainer" (a person's item labelled human or role:maintainer),
-        "person" (any other person's item), "pull request" (an open pull request closes it),
-        "no gate" (NO_GATE), else "agent"; "pull request" for an open pull request,
-        "untrusted" and "unreadable" for those items, null for a closed item
-      - idle_days: whole days since the newest of the issue's updatedAt and each open
-        closing pull request's updatedAt; null for an item that isn't an open issue
-      The table lines and the exit codes don't show them.
-
-      Exit 1 when any row is NO_GATE or CYCLE, else 0; 2 on a
-      malformed reference, a starting reference that can't be read or is a pull request,
-      an issue it follows with more than 100 labels, assignees, or relations of one kind
-      (not paged; an UNTRUSTED one's are never read), a config that can't be parsed, or any gh failure other than an
-      unreadable item, a missing config, or a 404 from the collaborator check.
-
-impact, stalled, and path are three views of show's one walk and its rows (spec 086): they
-      take show's --trusted-only and --bot-login, write nothing on GitHub, and exit 2 on what
-      show exits 2 on. --repo OWNER/NAME (repeatable) adds every open issue of the repo as a
-      start, read in pages of 100, beside any references; its repo is an origin as a
-      reference's is. A view's line shows "-" for an idle_days or waiting_for that is null,
-      and no title for an UNTRUSTED or UNREADABLE item.
-      - impact prints the items with held of 1 or more, most held first, then held_direct,
-        then the reference: "<ref> holds <held> (<held_direct> directly), waits for
-        <waiting_for>, idle <d>d", then " milestones: <list>" when it has any, then two spaces
-        and the title. --json prints {"rows": [...]} with show's row fields. Exit 0
-      - stalled prints the heads (an open issue with held of 1 or more whose waiting_for is
-        neither items nor cycle) idle --days N or more (default 7; below 1 exits 2), most
-        held first, then the longest idle, then the reference, in impact's shapes. Exit 1
-        when it prints a row, else 0
-      - path prints a milestone's path to release: every open issue in the open milestone of
-        that exact title in --repo (exactly one, and no references), and every open item they
-        wait on, recursively, each once. decision items first, then maintainer ones, then the
-        rest; within each, by held_in_path (how many items of the path wait on it) most
-        first, then the reference: "<ref> waits for <waiting_for>, holds <n> in the path,
-        idle <d>d", two spaces and the title. --json prints {"milestone": TITLE, "rows":
-        [...]}, show's row fields and held_in_path. No open milestone of that title exits 2,
-        'error: no open milestone "<TITLE>" in OWNER/NAME'; one with nothing open prints
-        "milestone <TITLE>: nothing open". Exit 0
-
 Needs the gh CLI, authenticated, and for link with an [agents] section uvx.
 
-The logic of github-issue-triage's chains.py, moved as it is (spec 148, S-148-9): the script keeps
-the guard and the shim, and `shipmill script chains` and `shipmill link` call main here.
+The logic of github-issue-triage's chains.py, moved as it is (spec 148, S-148-9): `shipmill link`
+calls main here. The reads, `script chains show`, `impact`, `stalled` and `path`, are commands of their own.
 """
 
 from __future__ import annotations
 
 import argparse
-import base64
 import contextlib
-import datetime as dt
 import importlib.util
 import io
 import json
@@ -270,38 +167,23 @@ import subprocess
 import sys
 import tempfile
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
 from typing import Any, NoReturn
 from urllib.parse import quote
 
-from shipmill import cli_command, command_marks, item_marks, item_rules, plan_marks, readings
+from shipmill import cli_command, command_marks, item_marks, plan_marks, readings
 from shipmill.agent_marker import marked
-from shipmill.domain import author as author_rules
+from shipmill.domain.items.chain import ChainItem, linked
 from shipmill.errors import ReleaseError
-from shipmill.forge import permission
-from shipmill.model import ItemRef, Kind, Labels
+from shipmill.forge.chain_reads import ChainReader, named
+from shipmill.model import ItemRef, Kind
 from shipmill.scripts import gh_call
 from shipmill.state import triage as _triage
 
-# What an item depends on beyond its relations (S-160-23), and the holds GitHub records, as
-# triage_state.py reads them: its logic is shipmill.state.triage since spec 148 (S-148-5), its
-# rules shipmill.item_rules since #3114
-DECISION_LABEL = item_rules.DECISION_LABEL
-MAINTAINER = _triage.MAINTAINER
-PROJECT_HELD_LABEL = item_rules.PROJECT_HELD_LABEL
-PROJECT_LABEL = item_rules.PROJECT_LABEL
-TRUSTED = _triage.TRUSTED
-UPSTREAM_LABEL = item_rules.UPSTREAM_LABEL
-is_check = item_rules.is_check
-item_roles = item_rules.item_roles
+# What an item depends on beyond its relations (S-160-23), as the triage read reads it
 login = _triage.login
-native_holds = item_rules.native_holds
-ref_state = item_rules.ref_state
-same_login = _triage.same_login
-shortest_loop = item_rules.shortest_loop
-timestamp = _triage.timestamp
 pull_depends = _triage.pull_depends
 own_waits = _triage.own_waits
 comment_id = _triage.comment_id
@@ -309,18 +191,11 @@ item_depends = _triage.item_depends
 app_texts = _triage.app_texts
 ANY_APP = _triage.ANY_APP
 PULL_DEPENDS = _triage.PULL_DEPENDS
-COMMENT = _triage.COMMENT
 
 Variables = dict[str, str | int]
 # Runs one GraphQL query with its variables and returns the parsed response, errors and
 # all; a failure with no GraphQL response (auth, network) exits 2
 Runner = Callable[[str, Variables], dict[str, Any]]
-# Reads a repo's .github/shipmill.toml on its default branch: its text, or None when there
-# is no such file; any other failure exits 2
-Contents = Callable[[str], str | None]
-# Whether a login is a collaborator of a repo (owner/name): True or False, exit 2 on any
-# failure other than GitHub's answer
-Standing = Callable[[str, str], bool]
 Execute = Callable[[list[str]], subprocess.CompletedProcess[str]]
 # Sets an issue's body to the text given; any failure exits 2
 Edit = Callable[[ItemRef, str], None]
@@ -334,8 +209,6 @@ Delete = Callable[[ItemRef, int], None]
 # Adds (True) or removes (False) a label on an issue; any failure exits 2
 Label = Callable[[ItemRef, str, bool], None]
 
-# a user's login, as a URL path segment; an Enterprise Managed User's is handle_shortcode
-LOGIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,38}")
 # GraphQL errors that are no refusal of the relation: the run fails instead
 TRANSIENT = frozenset({"RATE_LIMITED"})
 # The forge refusing the relation: a schema without the field or mutation (GitHub
@@ -346,6 +219,7 @@ TRANSIENT = frozenset({"RATE_LIMITED"})
 REFUSAL_TYPES = frozenset({"UNPROCESSABLE", "FORBIDDEN"})
 UNDEFINED = re.compile(r"doesn't exist on type|isn't a defined input type")
 PAGE = 100
+CONFIG = ".github/shipmill.toml"
 ORIGIN = re.compile(r"github\.com[:/]([^/]+/[^/]+?)(?:\.git)?/?$")  # an origin URL's owner/name, as shipmill reads it
 
 # S-160-23: an issue or a pull request with what item_depends reads, so link finds a record of the
@@ -419,71 +293,6 @@ mutation($issue: ID!, $sub: ID!) {
 }
 """
 
-# -- show: the items of a chain, read CHUNK at a time in one query, each under an alias
-CHUNK = 20
-LINKS = 100  # a connection's one page; an issue with more fails rather than read short
-HUMAN_LABEL = "human"  # a person's item: its assignees do it (spec 017)
-ROLE_PREFIX = "role:"  # a role's item, a person's item as a human one (spec 036)
-CONFIG = ".github/shipmill.toml"
-UNREADABLE_TYPES = frozenset({"NOT_FOUND", "FORBIDDEN"})  # no such repo or issue, or no access
-HELD = "pageInfo { hasNextPage } nodes { number state stateReason repository { nameWithOwner } }"
-LINKED = "pageInfo { hasNextPage } nodes { number repository { nameWithOwner } }"
-# The forge's relations, asked for until it refuses them (a GitHub Enterprise Server
-# without issue dependencies or sub-issues): then the walk reads text holds alone
-NATIVE_SHOW = ("blockedBy", "subIssues", "blocking", "parent")
-# a sub-issue's title and body tell a project's check issue (S-106-29), and a parent's state
-# and labels a started project's head, which no walk reads as held on its check issue
-SUB = "pageInfo { hasNextPage } nodes { number state stateReason title body repository { nameWithOwner } }"
-PARENT_FIELDS = (
-    "number state repository { nameWithOwner } "
-    f"labels(first: {LINKS}) {{ pageInfo {{ hasNextPage }} nodes {{ name }} }}"
-)
-NATIVE_ITEM = f"""
-        blockedBy(first: {LINKS}) {{ {HELD} }}
-        subIssues(first: {LINKS}) {{ {SUB} }}
-        blocking(first: {LINKS}) {{ {LINKED} }}
-        parent {{ {PARENT_FIELDS} }}"""
-NATIVE_NAMED = re.compile(r"\b(?:" + "|".join(NATIVE_SHOW) + r")\b")
-CLOSERS = "closedByPullRequestsReferences"  # the pull requests that close an issue (spec 086)
-CLOSING = "pageInfo { hasNextPage } nodes { state updatedAt }"
-
-
-def item_fields(native: bool) -> str:
-    """An item's fields; without native, a forge's that has no issue relations"""
-    return f"""
-      __typename
-      ... on Issue {{
-        number title state stateReason body updatedAt createdAt lastEditedAt
-        author {{ __typename login }} authorAssociation
-        repository {{ nameWithOwner }}
-        comments(last: 50) {{ {_triage.WINDOW_INFO} nodes {{ {COMMENT} }} }}
-        milestone {{ title }}
-        labels(first: {LINKS}) {{ pageInfo {{ hasNextPage }} nodes {{ name }} }}
-        assignees(first: {LINKS}) {{ pageInfo {{ hasNextPage }} nodes {{ login }} }}
-        {CLOSERS}(first: {LINKS}) {{ {CLOSING} }}{NATIVE_ITEM if native else ""}
-      }}
-      ... on PullRequest {{
-        title state repository {{ nameWithOwner }} {PULL_DEPENDS}
-      }}
-"""
-
-
-def items_query(count: int, native: bool = True) -> str:
-    """One query reading count items, the i-th under alias i<i> with variables $o<i>,
-    $n<i>, $k<i>"""
-    fields = item_fields(native)
-    params = ", ".join(f"$o{i}: String!, $n{i}: String!, $k{i}: Int!" for i in range(count))
-    aliases = "\n".join(
-        f"  i{i}: repository(owner: $o{i}, name: $n{i}) {{ issueOrPullRequest(number: $k{i}) {{{fields}  }} }}"
-        for i in range(count)
-    )
-    return f"query({params}) {{\n{aliases}\n}}\n"
-
-
-# S-153-5: an item's reference is model.ItemRef: its equality and hash (the repo compared case-blind,
-# the number) find one item however it is spelled, its str keeps the spelling read, and its owner and
-# name are its repo's two parts
-
 
 def owner_name(ref: ItemRef) -> tuple[str, str]:
     """ref's owner and name, as spelled"""
@@ -494,14 +303,6 @@ def owner_name(ref: ItemRef) -> tuple[str, str]:
 def in_repo(ref: ItemRef, repo: str) -> bool:
     """Whether ref is an item of repo (owner/name), case ignored as GitHub ignores it"""
     return ref.repo.casefold() == repo.casefold()
-
-
-def order(ref: ItemRef) -> tuple[str, str, int]:
-    """The order rows, ties and loops keep: the owner, then the name, each case ignored, then the
-    number. Not ItemRef's own order, which compares the whole repo, where a "-" or "." after an
-    owner sorts before its "/" (ab-c/x before ab/x)"""
-    owner, name = owner_name(ref)
-    return owner.lower(), name.lower(), ref.number
 
 
 @dataclass(frozen=True)
@@ -1082,7 +883,7 @@ def blockers(run: Runner, issue: Issue) -> set[ItemRef]:
         if "blockedBy" not in node:
             raise Refused(f"{issue.ref} has no blockedBy")
         page = node["blockedBy"]
-        found.update(ref_of(n) for n in page["nodes"])
+        found.update(named(n) for n in page["nodes"])
         cursor = page["pageInfo"]["endCursor"] if page["pageInfo"]["hasNextPage"] else None
         if cursor is None:
             return found
@@ -1429,367 +1230,40 @@ def unlink(
     return 0
 
 
-# -- show ----------------------------------------------------------------------------------
-
-UNREADABLE = "UNREADABLE"
-UNTRUSTED = "UNTRUSTED"
-OPEN_HOLDS = frozenset({"OPEN", UNREADABLE})  # a hold that can't be read may still be open
-
-
-@dataclass
-class Reader:
-    """How the walk reads items: the runner; with trusted_only, an item whose author the
-    origins (the repos of the references the walk starts from, owner/name) don't trust is
-    read for its state alone and never followed (D-16, see trusts); standing looks up an
-    author's standing in an origin, each (origin, login) once; native turns False, for the
-    rest of the run, once the forge refuses the relation fields"""
-
-    run: Runner
-    standing: Standing
-    trusted_only: bool = False
-    bot_login: str | None = None
-    origins: tuple[str, ...] = ()
-    native: bool = True
-    standings: dict[tuple[str, str], bool] = field(default_factory=dict)
-    # D-223: an origin's permission read, for an author its association reads as an outsider; each
-    # origin's made once (forge.permission), None for none (an association alone, as before)
-    permission_of: Callable[[str], author_rules.Permission] | None = None
-    permissions: dict[str, author_rules.Permission] = field(default_factory=dict)
-
-    def origin_permission(self, origin: str) -> author_rules.Permission:
-        """The origin's permission read, made once this run; `unread` without permission_of"""
-        if self.permission_of is None:
-            return author_rules.unread
-        if origin.lower() not in self.permissions:
-            self.permissions[origin.lower()] = self.permission_of(origin)
-        return self.permissions[origin.lower()]
-
-    def trusts(self, ref: ItemRef, author: str, association: str) -> bool:
-        """D-16 against the origins, not the item's own repo, where an outsider owns their
-        own: the bot_login, or an author trusted by any origin. In an origin, the item's
-        authorAssociation answers; elsewhere the author's login is the origin's owner or
-        the origin's collaborator (one standing lookup, cached). A deleted author, or an
-        App's bot other than bot_login, is trusted by no other repo"""
-        if self.bot_login is not None and same_login(author, self.bot_login):
-            return True
-        home = [o for o in self.origins if in_repo(ref, o)]
-        if home and association in TRUSTED:
-            return True
-        # D-223: in its own origin, an author the association reads as an outsider is asked of
-        # that origin's permission read (write, maintain or admin trusts)
-        if any(author_rules.trusted(association, author, permission=self.origin_permission(o)) for o in home):
-            return True
-        if author == "ghost" or author.endswith("[bot]"):
-            return False
-        for origin in self.origins:
-            if origin in home:
-                continue
-            if same_login(author, origin.split("/")[0]):
-                return True
-            if LOGIN.fullmatch(author) is None:
-                fail(f"{ref}: GitHub gave its author as no login it can check")  # the text not echoed
-            known = (origin.lower(), author.lower())
-            if known not in self.standings:
-                self.standings[known] = self.standing(origin, author)
-            if self.standings[known]:
-                return True
-        return False
-
-
-@dataclass(frozen=True)
-class Item:
-    """An item of a chain as GitHub reads it (S-153-5). kind is the item's kind, issue or pull, or
-    None for one that couldn't be read (ref then as asked, the rest empty); trusted is the read's
-    trust (D-16, S-153-6): False for an item, issue or pull request, whose author the origins don't
-    trust under --trusted-only, True for every other item read, None for an unreadable one. An
-    untrusted issue is read for its state alone; an untrusted pull request as any, what it
-    depends on unread. state is ref_state's; holds are the items it waits on, each with the state GitHub
-    gave along (a native relation) or None (a record of a wait, S-160-23); waited_on_by, the issues it
-    blocks and its parent"""
-
-    ref: ItemRef
-    kind: Kind | None
-    title: str = ""
-    state: str = ""
-    executor: str = ""
-    holds: tuple[tuple[ItemRef, str | None], ...] = ()
-    waited_on_by: tuple[ItemRef, ...] = ()
-    # An issue's, for spec 086: its label names, its person's-item roles (item_roles), its
-    # milestone's title, its updatedAt, and the updatedAt of each open pull request closing it
-    labels: frozenset[str] = frozenset()
-    roles: tuple[str, ...] = ()
-    milestone: str | None = None
-    updated: dt.datetime | None = None
-    closers: tuple[dt.datetime, ...] = ()
-    trusted: bool | None = True
-
-    @property
-    def withheld(self) -> str | None:
-        """UNREADABLE for an item that couldn't be read, UNTRUSTED for an issue the read didn't
-        trust: its row's state, nothing else of it shown; None for any other item"""
-        if self.kind is None:
-            return UNREADABLE
-        if self.kind is Kind.ISSUE and self.trusted is False:
-            return UNTRUSTED
-        return None
-
-    @property
-    def open_issue(self) -> bool:
-        """An open issue whose holds are read: the only items a cycle runs through (spec 041)"""
-        return self.kind is Kind.ISSUE and self.trusted is True and self.state == "OPEN"
-
-
-def ref_of(node: dict[str, Any]) -> ItemRef:
-    """The item a node names, its repo as GitHub spells it"""
-    return ItemRef(str(node["repository"]["nameWithOwner"]), int(node["number"]))
-
-
-def connection(node: dict[str, Any], field: str, ref: ItemRef) -> list[dict[str, Any]]:
-    """A connection's nodes; one with more than a page fails rather than read short"""
-    found = node[field]
-    if found["pageInfo"]["hasNextPage"]:
-        fail(f"{ref} has more than {LINKS} {field}, which chains.py does not page")
-    nodes: list[dict[str, Any]] = found["nodes"]
-    return nodes
-
-
-def started_head(node: dict[str, Any], labels: set[str]) -> bool:
-    """S-106-29, as triage_state.py's started_projects reads one: an open head labelled
-    `project` and not `held`, whose open check issue of its repo (own_check) it is never held on"""
-    return node.get("state") == "OPEN" and PROJECT_LABEL in labels and PROJECT_HELD_LABEL not in labels
-
-
-def own_check(node: dict[str, Any], head: ItemRef) -> bool:
-    """An open check issue (spec 042: titled `Check: `, a `## Check` section) in head's repo;
-    a head and its check issue in different repos read as any parent and sub-issue (S-106-29)"""
-    return node.get("state") == "OPEN" and is_check(node) and in_repo(ref_of(node), head.repo)
-
-
-def parent_labels(parent: dict[str, Any], ref: ItemRef) -> set[str]:
-    """A sub-issue's parent's label names; none when the parent was read without them"""
-    return {str(n["name"]) for n in connection(parent, "labels", ref)} if "labels" in parent else set()
-
-
-def parse_item(node: dict[str, Any], reader: Reader) -> Item:
-    ref = ref_of(node)
-    title = str(node["title"])
-    association = str(node.get("authorAssociation") or "NONE")
-    trusted = not reader.trusted_only or reader.trusts(ref, login(node.get("author")), association)
-    if node["__typename"] == "PullRequest":
-        # S-160-23: what a pull request depends on (its reading's depends= and its newest waits-on
-        # pair) is its holds, and only a trusted author's with --trusted-only (D-16)
-        held = [
-            ItemRef(f"{o}/{n}", k)
-            for o, n, k in pull_depends(node, owner_name(ref), reader.bot_login, reader.trusted_only)
-        ]
-        holds_of = {r: (r, None) for r in (held if trusted else []) if r != ref}
-        return Item(ref, Kind.PULL, title, ref_state(node), "pull request", tuple(holds_of.values()), trusted=trusted)
-    if not trusted:
-        return Item(ref, Kind.ISSUE, state=ref_state(node), trusted=False)  # nothing it says is read or followed
-    labels = {n["name"] for n in connection(node, "labels", ref)}
-    logins = [str(n["login"]) for n in connection(node, "assignees", ref)]
-    executor = "agent"
-    # A person's item: labelled human (spec 017) or role:<name> (spec 036), names in any case.
-    # Another repo's roles can't be read here, so one with no assignee shows its role labels,
-    # compared and shown by `model.LabelName.key` (spec 151)
-    named = Labels.of(str(n) for n in labels)
-    roles = sorted({label.key for label in named.prefixed(ROLE_PREFIX)})
-    if HUMAN_LABEL in named or roles:
-        people = ",".join(f"@{login}" for login in logins)
-        executor = f"person: {people}" if people else ",".join(roles) or "person: none"
-    holds: dict[ItemRef, tuple[ItemRef, str | None]] = {}
-    # S-160-23: what it depends on beyond its relations (its own body's item pair, a person's
-    # reading's depends=, the App's waits-on comments), a trusted author's comment alone (D-16);
-    # a Depends on line holds nothing
-    for owner, name, number in item_depends(node, owner_name(ref), reader.bot_login):
-        hold = ItemRef(f"{owner}/{name}", number)
-        holds.setdefault(hold, (hold, None))
-    for relation in ("blockedBy", "subIssues"):
-        if relation in node:  # absent when the forge refused the relations
-            connection(node, relation, ref)  # fails past a page; native_holds reads them
-    for (owner, name, number), (_, state, _) in native_holds(node).items():
-        hold = ItemRef(f"{owner}/{name}", number)
-        holds[hold] = (holds.get(hold, (hold, None))[0], state)  # the text's spelling, GitHub's state
-    holds.pop(ref, None)
-    if "subIssues" in node and started_head(node, labels):  # S-106-29: never held on its check issue
-        for sub in node["subIssues"]["nodes"]:
-            if own_check(sub, ref):
-                holds.pop(ref_of(sub), None)
-    waiting = [ref_of(n) for n in connection(node, "blocking", ref)] if "blocking" in node else []
-    parent = node.get("parent")
-    if parent and not (own_check(node, ref_of(parent)) and started_head(parent, parent_labels(parent, ref))):
-        waiting.append(ref_of(parent))
-    downstream = {r: r for r in waiting if r != ref}
-    milestone = node["milestone"]
-    if milestone is not None and not (isinstance(milestone, dict) and isinstance(milestone.get("title"), str)):
-        fail(f"gh: {ref}'s milestone has no title")
-    closers = tuple(timestamp(str(n["updatedAt"])) for n in connection(node, CLOSERS, ref) if n["state"] == "OPEN")
-    return Item(
-        ref,
-        Kind.ISSUE,
-        title,
-        ref_state(node),
-        executor,
-        tuple(holds.values()),
-        tuple(downstream.values()),
-        frozenset(str(n) for n in labels),
-        tuple(item_roles(node)),
-        None if milestone is None else str(milestone["title"]),
-        timestamp(str(node["updatedAt"])),
-        closers,
-        trusted=True,
-    )
-
-
-def unreadable_alias(error: object, count: int) -> int | None:
-    """The alias index an error says can't be read (no such repo or issue, or no access to
-    it); None for any other error, which fails the run. An error deeper in an item (one of
-    its relations) is no unreadable item"""
-    if not isinstance(error, dict) or error.get("type") not in UNREADABLE_TYPES:
-        return None
-    path = error.get("path")
-    if not isinstance(path, list) or not 1 <= len(path) <= 2 or not isinstance(path[0], str):
-        return None
-    alias = re.fullmatch(r"i(\d+)", path[0])
-    index = int(alias.group(1)) if alias else count
-    return index if index < count else None
-
-
-def native_refusal(error: object) -> bool:
-    """Whether a GraphQL error is the schema refusing one of the relation fields: an
-    undefinedField naming one, or a message saying one "doesn't exist on type", as
-    triage_state.py's names_native reads it for blockedBy and subIssues"""
-    if not isinstance(error, dict):
-        return False
-    extensions = error.get("extensions")
-    message = str(error.get("message", ""))
-    if isinstance(extensions, dict) and extensions.get("code") == "undefinedField":
-        return extensions.get("fieldName") in NATIVE_SHOW or NATIVE_NAMED.search(message) is not None
-    return UNDEFINED.search(message) is not None and NATIVE_NAMED.search(message) is not None
-
-
-def answer(reader: Reader, count: int, variables: Variables) -> dict[str, Any]:
-    """One query's response; when the forge refuses the relation fields, one stderr note,
-    then this query and every later one without them (spec 017's text holds alone)"""
-    response = reader.run(items_query(count, reader.native), variables)
-    errors = response.get("errors") or []
-    if reader.native and errors and all(native_refusal(e) for e in errors):
-        sys.stderr.write(f"note: native relations unavailable: {first_line(errors)}\n")
-        reader.native = False
-        response = reader.run(items_query(count, reader.native), variables)
-    return response
-
-
-def read_items(reader: Reader, refs: list[ItemRef]) -> dict[ItemRef, Item]:
-    """The items refs name, CHUNK per query, each under the reference it was asked by"""
-    found: dict[ItemRef, Item] = {}
-    for start in range(0, len(refs), CHUNK):
-        chunk = refs[start : start + CHUNK]
-        variables: Variables = {}
-        for i, ref in enumerate(chunk):
-            owner, name = owner_name(ref)
-            variables.update({f"o{i}": owner, f"n{i}": name, f"k{i}": ref.number})
-        response = answer(reader, len(chunk), variables)
-        unreadable: set[int] = set()
-        for error in errors_of(response):
-            index = unreadable_alias(error, len(chunk))
-            if index is None:
-                fail(f"gh: {first_line([error])}")
-            unreadable.add(index)
-        data = response.get("data") or {}
-        for i, ref in enumerate(chunk):
-            node = (data.get(f"i{i}") or {}).get("issueOrPullRequest")
-            if i in unreadable:
-                found[ref] = Item(ref, None, trusted=None)
-            elif node is None:
-                fail(f"gh: no item {ref} in the response and no error naming it")
-            else:
-                # #2960: its older comments, its readings comment and waits-on pairs among them; a
-                # page that can't be read fails as resolve's does, link's cycle walk included (#3110)
-                try:
-                    _triage.complete_thread(node, owner_name(ref), lambda query, names: reader.run(query, dict(names)))
-                except ReleaseError as exc:
-                    fail(str(exc))
-                found[ref] = parse_item(node, reader)
-    return found
-
-
-def walk(reader: Reader, starts: list[ItemRef]) -> tuple[list[Item], dict[ItemRef, Item]]:
-    """The chain of starts, each item once in the order found, and every item read (by the
-    reference it was asked by and by its own): the chain's, and the holds of the issues that
-    wait on a start, read for their states only"""
-    items: dict[ItemRef, Item] = {}
-
-    def read(refs: list[ItemRef]) -> None:
-        missing = {r: r for r in refs if r not in items}
-        for asked, item in read_items(reader, list(missing.values())).items():
-            items[asked] = item
-            items.setdefault(item.ref, item)  # a renamed repo answers under its new name
-
-    read(starts)
-    for ref in starts:
-        if items[ref].kind is None:
-            fail(f"can't read {ref}: no such issue, or no access to it")
-        if items[ref].kind is Kind.PULL:
-            fail(f"{ref} is a pull request, not an issue")
-    chain: dict[ItemRef, Item] = {}
-    up, down = list(starts), list(starts)
-    seen_up: set[ItemRef] = set()
-    seen_down: set[ItemRef] = set()
-    while up or down:
-        read(up + down)
-        later_up: list[ItemRef] = []
-        later_down: list[ItemRef] = []
-        for refs, seen, later, upstream in ((up, seen_up, later_up, True), (down, seen_down, later_down, False)):
-            for ref in refs:
-                item = items[ref]
-                if item.ref in seen:
-                    continue
-                seen.add(item.ref)
-                chain.setdefault(item.ref, item)
-                later += [hold for hold, _ in item.holds] if upstream else list(item.waited_on_by)
-        up, down = later_up, later_down
-    read([hold for item in chain.values() for hold, state in item.holds if state is None])
-    return list(chain.values()), items
-
-
-def no_standing(repo: str, user: str) -> bool:
-    """link's walk reads every author's item, as show does without --trusted-only"""
-    fail(f"link's walk asked whether {user} is a collaborator of {repo}")
-
-
 def closed_loop(
     read_for: Callable[[ItemRef], Runner], target: ItemRef, other: ItemRef, pulls: bool = False
 ) -> list[ItemRef] | None:
     """The cycle linking target to other would close (spec 041): when other already waits on
     target through open holds (a record of a wait, blockedBy, or a sub-issue, each an open
-    issue, as show reads them), target, other, the fewest items between them along those
-    holds, and target again; None when it doesn't. With pulls (S-137-3: a pull request
+    issue, as `script chains show` reads them), target, other, the fewest items between them along
+    those holds, and target again; None when it doesn't. With pulls (S-137-3: a pull request
     linked to a pull request), the holds are what open pull requests depend on (S-160-23),
     each an open pull request, instead. Each item is read through read_for(its ref), the items of
     one runner in one query, each item once, so a cycle already there ends the walk"""
-    holds_of = open_pull_holds if pulls else open_holds
-    walked: Callable[[Item], bool] = open_pull if pulls else (lambda item: item.open_issue)
-    readers: list[Reader] = []
-    items: dict[ItemRef, Item] = {}
+    readers: list[ChainReader] = []
+    items: dict[ItemRef, ChainItem] = {}
+
+    def walked(item: ChainItem) -> bool:
+        return item.open_pull if pulls else item.open_issue
 
     def read(refs: list[ItemRef]) -> None:
-        groups: list[tuple[Reader, list[ItemRef]]] = []
-        for ref in {r: r for r in refs if r not in items}.values():
+        groups: dict[int, list[ItemRef]] = {}
+        for ref in dict.fromkeys(r for r in refs if r not in items):
             run = read_for(ref)
-            reader = next((r for r in readers if r.run is run), None)
-            if reader is None:
-                reader = Reader(run, no_standing)
-                readers.append(reader)
-            group = next((g for g in groups if g[0] is reader), None)
-            if group is None:
-                group = (reader, [])
-                groups.append(group)
-            group[1].append(ref)
-        for reader, chunk in groups:
-            for asked, item in read_items(reader, chunk).items():
-                items[asked] = item
-                items.setdefault(item.ref, item)
+            at = next((i for i, reader in enumerate(readers) if reader.graphql is run), len(readers))
+            if at == len(readers):
+                readers.append(ChainReader(run))
+            groups.setdefault(at, []).append(ref)
+        for at, group in groups.items():
+            told = len(readers[at].notes)
+            try:
+                found = readers[at].read(group)
+            except ReleaseError as exc:
+                fail(str(exc))
+            for note in readers[at].notes[told:]:
+                sys.stderr.write(f"note: {note}\n")
+            for ref, item in found.items():
+                items.setdefault(ref, item)
 
     read([other])
     came: dict[ItemRef, ItemRef] = {}
@@ -1797,9 +1271,9 @@ def closed_loop(
     seen = {items[other].ref}
     while frontier:
         read([hold for item in frontier if walked(item) for hold, _ in item.holds])
-        later: list[Item] = []
+        later: list[ChainItem] = []
         for item in frontier:
-            for hold in holds_of(item, items):
+            for hold in linked(item, items, walked):
                 if hold.ref in seen:
                     continue
                 seen.add(hold.ref)
@@ -1816,487 +1290,19 @@ def closed_loop(
     return None
 
 
-def gh_contents(repo: str, execute: Execute = capture) -> str | None:
-    """The repo's shipmill config on its default branch, through the contents API; None when
-    GitHub answers 404 (no such file), exit 2 on any other failure"""
-    proc = execute(["gh", "api", f"repos/{repo}/contents/{CONFIG}"])
-    if proc.returncode != 0:
-        if re.search(r"\bHTTP 404\b", proc.stderr):
-            return None
-        fail(f"reading {CONFIG} of {repo}: {proc.stderr.strip() or f'gh api exited {proc.returncode}'}")
-    try:
-        data = json.loads(proc.stdout)
-    except ValueError:
-        fail(f"reading {CONFIG} of {repo}: gh api printed no JSON")
-    if not isinstance(data, dict) or data.get("encoding") != "base64" or not isinstance(data.get("content"), str):
-        fail(f"reading {CONFIG} of {repo}: not a base64 file in the contents API's answer")
-    try:
-        return base64.b64decode(data["content"]).decode("utf-8")
-    except ValueError as exc:
-        fail(f"reading {CONFIG} of {repo}: {exc}")
-
-
-def gh_collaborator(repo: str, user: str, execute: Execute = capture) -> bool:
-    """Whether user is a collaborator of repo, through the REST check (an owner, an outside
-    collaborator, or an org member with access to it): True on GitHub's 204, False on its
-    404, exit 2 on any other failure (no access to the check, a rate limit, the network)"""
-    proc = execute(["gh", "api", f"repos/{repo}/collaborators/{user}"])
-    if proc.returncode == 0:
-        return True
-    if re.search(r"\bHTTP 404\b", proc.stderr):
-        return False
-    why = proc.stderr.strip() or f"gh api exited {proc.returncode}"
-    fail(f"reading whether {user} is a collaborator of {repo}: {why}")
-
-
 def watch_module() -> ModuleType:
     """github-ship-watch's watch_state.py's logic, for its reading of [agents], one reading for
     the watch and the chain: the package's shipmill.state.watch (S-148-7), loading no file"""
     return importlib.import_module("shipmill.state.watch")
 
 
-def has_gate(text: str, repo: str) -> bool:
-    """Whether a config has an [agents] table: a gate takes up the repo's ready items. A
-    config the reader refuses exits 2 rather than reading as no gate"""
-    ws = watch_module()
-    try:
-        return bool(ws.agents_table(text, Path(f"{repo}:{CONFIG}")) is not None)
-    except ws.Refused as refused:
-        sys.stderr.write(f"{refused}\n")
-        raise SystemExit(2) from None
-
-
-def open_holds(item: Item, items: dict[ItemRef, Item]) -> list[Item]:
-    """The open issues an open issue holds on, as read: the links a cycle runs along (spec
-    041). A closed item, a pull request, an UNTRUSTED item, and an UNREADABLE one hold
-    nothing and are held on by nothing here, so no cycle runs through one"""
-    if not item.open_issue:
-        return []
-    found = {items[hold].ref: items[hold] for hold, _ in item.holds if hold in items}
-    return [found[ref] for ref in sorted(found, key=order) if found[ref].open_issue]
-
-
-def open_pull(item: Item) -> bool:
-    """An open pull request, which what it depends on holds (S-160-23)"""
-    return item.kind is Kind.PULL and item.state == "OPEN"
-
-
-def open_pull_holds(item: Item, items: dict[ItemRef, Item]) -> list[Item]:
-    """The open pull requests an open pull request depends on, as read (S-160-23): the links
-    link's cycle refusal of a pull request on a pull request runs along (S-137-3)"""
-    if not open_pull(item):
-        return []
-    found = {items[hold].ref: items[hold] for hold, _ in item.holds if hold in items}
-    return [found[ref] for ref in sorted(found, key=order) if open_pull(found[ref])]
-
-
-def loops(chain: list[Item], items: dict[ItemRef, Item]) -> dict[ItemRef, list[ItemRef]]:
-    """Each item of the chain on a cycle of open issues, with its loop (triage_state.py's
-    shortest_loop over every item read, each item by its order, so the loop starts at its least
-    reference, owner then name then number), the first item repeated at the end"""
-    named = {order(item.ref): item for item in items.values() if item.open_issue}
-    graph = {at: [order(hold.ref) for hold in open_holds(item, items)] for at, item in named.items()}
-    found: dict[ItemRef, list[ItemRef]] = {}
-    for item in chain:
-        at = order(item.ref)
-        loop = shortest_loop(graph, at) if at in named else None
-        if loop is not None:
-            found[item.ref] = [named[step].ref for step in [*loop, loop[0]]]
-    return found
-
-
-def hold_state(items: dict[ItemRef, Item], ref: ItemRef, given: str | None) -> str:
-    """A hold's state: the one GitHub gave along (a native relation), else the item's as read,
-    UNREADABLE for one that can't be read"""
-    if given is not None:
-        return given
-    item = items[ref]
-    return UNREADABLE if item.kind is None else item.state
-
-
-# -- what an item holds (spec 086): the fields of show --json's rows that impact, stalled,
-# path, the watch, and the fleet's queue read; each is defined here and nowhere else
-
-POSTPONED_LABEL = "postponed"  # triage_state.py's --postponed-label default
-DAY = dt.timedelta(days=1)
-
-
-@dataclass(frozen=True)
-class Weight:
-    """What waits on an item: held, every open issue with a path of open holds to it (itself
-    never); direct, those holding on it themselves; milestones, theirs as "owner/repo title",
-    sorted, each once"""
-
-    held: int
-    direct: int
-    milestones: tuple[str, ...]
-
-
-def weights(chain: list[Item], items: dict[ItemRef, Item]) -> dict[ItemRef, Weight]:
-    """Each chain item's Weight over every item read. A link runs from an open issue whose
-    holds were read (never a closed, UNTRUSTED, or UNREADABLE item, D-16) to each hold still
-    open (OPEN_HOLDS) that was read; each waiter counts once, however many paths reach it, and
-    an item on a cycle never counts for itself"""
-    read = {item.ref: item for item in items.values()}
-    waiters: dict[ItemRef, set[ItemRef]] = {}
-    for item in read.values():
-        if not item.open_issue:
-            continue
-        for hold, given in item.holds:
-            target = items.get(hold)
-            if target is not None and hold_state(items, hold, given) in OPEN_HOLDS:
-                waiters.setdefault(target.ref, set()).add(item.ref)
-    found: dict[ItemRef, Weight] = {}
-    for item in chain:
-        start = item.ref
-        seen: set[ItemRef] = set()
-        frontier = [start]
-        while frontier:
-            later = [k for ref in frontier for k in waiters.get(ref, ()) if k not in seen]
-            seen.update(later)
-            frontier = later
-        seen.discard(start)
-        direct = waiters.get(start, set()) - {start}
-        milestones = {f"{read[k].ref.repo} {read[k].milestone}" for k in seen if read[k].milestone is not None}
-        found[start] = Weight(len(seen), len(direct), tuple(sorted(milestones)))
-    return found
-
-
-def waiting_for(item: Item, row: dict[str, Any]) -> str | None:
-    """What an item waits for, from its show row (state, cycle, holds, gate): for an open
-    issue the first that applies of decision, cycle, items, upstream, postponed, maintainer,
-    person, pull request, no gate, agent; "pull request" for an open pull request,
-    "untrusted" and "unreadable" for those items, and None for a closed one"""
-    if item.withheld == UNTRUSTED:
-        return "untrusted"
-    if item.withheld == UNREADABLE:
-        return "unreadable"
-    if item.state != "OPEN":
-        return None
-    if item.kind is Kind.PULL:
-        return "items" if row["holds"] else "pull request"
-    if DECISION_LABEL in item.labels:
-        return "decision"
-    if row["cycle"] is not None:
-        return "cycle"
-    if row["holds"]:
-        return "items"
-    if UPSTREAM_LABEL in item.labels:
-        return "upstream"
-    if POSTPONED_LABEL in item.labels:
-        return "postponed"
-    if MAINTAINER in item.roles:
-        return "maintainer"
-    if item.roles:
-        return "person"
-    if item.closers:
-        return "pull request"
-    if row["gate"] == "NO_GATE":
-        return "no gate"
-    return "agent"
-
-
-def idle_days(item: Item, now: dt.datetime) -> int | None:
-    """Whole days since the newest of an open issue's updatedAt and its open closing pull
-    requests' (0 for a time after now); None for any item that isn't an open issue"""
-    if not item.open_issue or item.updated is None:
-        return None
-    return max(0, (now - max((item.updated, *item.closers))) // DAY)
-
-
-def show_rows(
-    chain: list[Item], items: dict[ItemRef, Item], contents: Contents, now: dt.datetime
-) -> list[dict[str, Any]]:
-    """One row per item of the chain; a READY issue's repo config is read once per repo. Each
-    row says the item's kind (issue, pull, or null for an unreadable one) and the read's trust
-    (S-153-6): an UNTRUSTED or UNREADABLE row's state stays that word"""
-
-    def named(ref: ItemRef) -> ItemRef:
-        item = items.get(ref)
-        return item.ref if item is not None and item.kind is not None else ref
-
-    def state_of(ref: ItemRef, given: str | None) -> str:
-        return hold_state(items, ref, given)
-
-    # what waits on an item: what GitHub records it blocking or as its parent, and every
-    # item of the chain that names it as a hold (a record of a wait has no reverse)
-    waiting: dict[ItemRef, dict[ItemRef, ItemRef]] = {}
-    for item in chain:
-        waiting.setdefault(item.ref, {}).update((named(r), named(r)) for r in item.waited_on_by)
-        for hold, _ in item.holds:
-            waiting.setdefault(named(hold), {})[item.ref] = item.ref
-    cycles = loops(chain, items)
-    weighed = weights(chain, items)
-    gates: dict[str, bool] = {}
-    rows: list[dict[str, Any]] = []
-    for item in chain:
-        withheld = item.withheld  # neither an UNREADABLE nor an UNTRUSTED item's text is shown
-        loop = cycles.get(item.ref)
-        row: dict[str, Any] = {
-            "ref": str(item.ref),
-            "kind": None if item.kind is None else item.kind.value,
-            "trusted": item.trusted,
-            "title": item.title if withheld is None else None,
-            "executor": item.executor if withheld is None else None,
-            "holds": [],
-            "waits_on": [str(named(hold)) for hold, _ in item.holds],
-            "waited_on_by": [str(ref) for ref in waiting.get(item.ref, {}).values()],
-            "gate": None,
-            "cycle": None if loop is None else [str(ref) for ref in loop],
-        }
-        if withheld is not None:
-            row["state"] = withheld
-        elif item.kind is Kind.PULL:
-            row["state"] = "OPEN" if item.state == "OPEN" else "CLOSED"
-            if item.state == "OPEN":  # S-160-23: the open items it depends on
-                row["holds"] = [str(named(hold)) for hold, state in item.holds if state_of(hold, state) in OPEN_HOLDS]
-        elif item.state != "OPEN":
-            row["state"] = "CLOSED"
-        else:
-            row["holds"] = [str(named(hold)) for hold, state in item.holds if state_of(hold, state) in OPEN_HOLDS]
-            row["state"] = "CYCLE" if loop is not None else "BLOCKED" if row["holds"] else "READY"
-        if row["state"] == "READY":
-            repo = item.ref.repo.lower()
-            if repo not in gates:
-                text = contents(item.ref.repo)
-                gates[repo] = text is not None and has_gate(text, item.ref.repo)
-            row["gate"] = None if gates[repo] else "NO_GATE"
-        weight = weighed[item.ref]
-        row["held"], row["held_direct"], row["milestones"] = weight.held, weight.direct, list(weight.milestones)
-        row["waiting_for"], row["idle_days"] = waiting_for(item, row), idle_days(item, now)
-        rows.append(row)
-    return rows
-
-
-def show_line(row: dict[str, Any]) -> str:
-    if row["state"] in (UNREADABLE, UNTRUSTED):
-        return f"{row['ref']} {row['state']}"
-    if row["cycle"] is not None:
-        state = f"{row['state']} ({' -> '.join(row['cycle'])})"
-    else:
-        state = row["state"] + (f" ({' '.join(row['holds'])})" if row["holds"] else "")
-    last = [row["gate"]] if row["gate"] else []
-    return "  ".join([row["ref"], row["title"], row["executor"], state, *last])
-
-
-def show(reader: Reader, contents: Contents, starts: list[ItemRef], as_json: bool, now: dt.datetime) -> int:
-    chain, items = walk(reader, starts)
-    rows = show_rows(chain, items, contents, now)
-    if as_json:
-        print(json.dumps({"rows": rows}, sort_keys=True))
-    else:
-        print("\n".join(show_line(row) for row in rows))
-    acting = (row["gate"] == "NO_GATE" or row["state"] == "CYCLE" for row in rows)
-    return 1 if any(acting) else 0
-
-
-# -- impact, stalled, path (spec 086): three views of show's one walk, reads only -----------
-
-REPO = re.compile(r"^(?P<owner>[\w.-]+)/(?P<name>[\w.-]+)$")
-STALLED_DAYS = 7
-PATH_FIRST = ("decision", "maintainer")  # what waits on the maintainer leads a milestone's path
-OPEN_ISSUES = """
-query($owner: String!, $name: String!, $cursor: String) {
-  repository(owner: $owner, name: $name) {
-    issues(states: OPEN, first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { number } }
-  }
-}
-"""
-OPEN_MILESTONES = """
-query($owner: String!, $name: String!, $cursor: String) {
-  repository(owner: $owner, name: $name) {
-    milestones(states: OPEN, first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { number title } }
-  }
-}
-"""
-MILESTONE_ISSUES = """
-query($owner: String!, $name: String!, $number: Int!, $cursor: String) {
-  repository(owner: $owner, name: $name) {
-    milestone(number: $number) {
-      issues(states: OPEN, first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { number } }
-    }
-  }
-}
-"""
-
-
-def parse_repo(text: str) -> tuple[str, str]:
-    m = REPO.match(text.strip())
-    if m is None:
-        fail(f"malformed repo {text!r}: want OWNER/NAME")
-    return m["owner"], m["name"]
-
-
-def pages(run: Runner, query: str, variables: Variables, where: str, steps: Sequence[str]) -> list[dict[str, Any]]:
-    """Every node of a connection, a page of 100 at a time: steps lead from the response's
-    data to the connection. Any error, or a step GitHub answers null, exits 2 naming where"""
-    nodes: list[dict[str, Any]] = []
-    seen: set[str] = set()
-    asked = dict(variables)
-    while True:
-        response = run(query, asked)
-        errors = errors_of(response)
-        if errors:
-            fail(f"reading {where}: {first_line(errors)}")
-        found: Any = response.get("data")
-        for step in steps:
-            found = (found or {}).get(step)
-        if not isinstance(found, dict):
-            fail(f"reading {where}: GitHub answered no {steps[-1]}")
-        nodes += found["nodes"]
-        cursor = found["pageInfo"]["endCursor"] if found["pageInfo"]["hasNextPage"] else None
-        if cursor is None:
-            return nodes
-        if cursor in seen:
-            fail(f"reading {where}: GitHub reported more, but the page cursor did not advance")
-        seen.add(cursor)
-        asked["cursor"] = cursor
-
-
-def open_issues(run: Runner, owner: str, name: str) -> list[ItemRef]:
-    """Every open issue of a repo, as --repo spells it"""
-    nodes = pages(
-        run, OPEN_ISSUES, {"owner": owner, "name": name}, f"the open issues of {owner}/{name}", ("repository", "issues")
-    )
-    return [ItemRef(f"{owner}/{name}", int(n["number"])) for n in nodes]
-
-
-def milestone_issues(run: Runner, owner: str, name: str, title: str) -> list[ItemRef]:
-    """Every open issue in the open milestone of exactly that title; exit 2 naming it when
-    the repo has none"""
-    variables: Variables = {"owner": owner, "name": name}
-    milestones = pages(
-        run, OPEN_MILESTONES, variables, f"the milestones of {owner}/{name}", ("repository", "milestones")
-    )
-    number = next((int(m["number"]) for m in milestones if m["title"] == title), None)
-    if number is None:
-        fail(f'no open milestone "{title}" in {owner}/{name}')
-    where = f'the open issues of milestone "{title}" in {owner}/{name}'
-    nodes = pages(run, MILESTONE_ISSUES, {**variables, "number": number}, where, ("repository", "milestone", "issues"))
-    return [ItemRef(f"{owner}/{name}", int(n["number"])) for n in nodes]
-
-
-def walked(
-    reader: Reader, contents: Contents, starts: list[ItemRef], now: dt.datetime
-) -> tuple[list[tuple[Item, dict[str, Any]]], dict[ItemRef, Item]]:
-    """show's walk and rows, each row beside its item, and every item read"""
-    chain, items = walk(reader, starts)
-    return list(zip(chain, show_rows(chain, items, contents, now), strict=True)), items
-
-
-def idle_text(days: int | None) -> str:
-    return "-" if days is None else f"{days}d"
-
-
-def impact_line(row: dict[str, Any]) -> str:
-    line = (
-        f"{row['ref']} holds {row['held']} ({row['held_direct']} directly), "
-        f"waits for {row['waiting_for'] or '-'}, idle {idle_text(row['idle_days'])}"
-    )
-    if row["milestones"]:
-        line += f" milestones: {', '.join(row['milestones'])}"
-    return line + (f"  {row['title']}" if row["title"] is not None else "")  # an UNTRUSTED item's text never shows
-
-
-def print_rows(rows: list[dict[str, Any]], as_json: bool, line: Callable[[dict[str, Any]], str], **extra: str) -> None:
-    if as_json:
-        print(json.dumps({**extra, "rows": rows}, sort_keys=True))
-    elif rows:
-        print("\n".join(line(row) for row in rows))
-
-
-def impact(reader: Reader, contents: Contents, starts: list[ItemRef], as_json: bool, now: dt.datetime) -> int:
-    """The items of the walk with held of 1 or more, most held first, then held_direct, then
-    the reference. Exit 0"""
-    pairs, _ = walked(reader, contents, starts, now)
-    chosen = sorted(
-        ((item, row) for item, row in pairs if row["held"] >= 1),
-        key=lambda pair: (-pair[1]["held"], -pair[1]["held_direct"], order(pair[0].ref)),
-    )
-    print_rows([row for _, row in chosen], as_json, impact_line)
-    return 0
-
-
-def is_head(item: Item, row: dict[str, Any]) -> bool:
-    """The item a chain waits on first: an open issue others wait on that waits on no item
-    itself (spec 086)"""
-    return item.open_issue and row["held"] >= 1 and row["waiting_for"] not in ("items", "cycle")
-
-
-def stalled(
-    reader: Reader, contents: Contents, starts: list[ItemRef], as_json: bool, now: dt.datetime, days: int
-) -> int:
-    """The heads idle days or more, most held first, then the longest idle, then the
-    reference, in impact's shapes. Exit 1 with a row, else 0"""
-    pairs, _ = walked(reader, contents, starts, now)
-    chosen = sorted(
-        ((item, row) for item, row in pairs if is_head(item, row) and row["idle_days"] >= days),
-        key=lambda pair: (-pair[1]["held"], -pair[1]["idle_days"], order(pair[0].ref)),
-    )
-    print_rows([row for _, row in chosen], as_json, impact_line)
-    return 1 if chosen else 0
-
-
-def path_line(row: dict[str, Any]) -> str:
-    line = (
-        f"{row['ref']} waits for {row['waiting_for'] or '-'}, holds {row['held_in_path']} in the path, "
-        f"idle {idle_text(row['idle_days'])}"
-    )
-    return line + (f"  {row['title']}" if row["title"] is not None else "")
-
-
-def path(reader: Reader, contents: Contents, owner: str, name: str, title: str, as_json: bool, now: dt.datetime) -> int:
-    """A milestone's path to release: its open issues and every open item they wait on,
-    recursively, each once; decision then maintainer items first, then by how many items of
-    the path wait on each (held_in_path), most first, then the reference. Exit 0"""
-    starts = milestone_issues(reader.run, owner, name, title)
-    if not starts:
-        print(f"milestone {title}: nothing open")
-        return 0
-    pairs, items = walked(reader, contents, starts, now)
-    rows = {item.ref: (item, row) for item, row in pairs}
-    on_path: set[ItemRef] = set()
-    frontier = [items[ref] for ref in starts]
-    while frontier:
-        later: list[Item] = []
-        for item in frontier:
-            if item.ref in on_path:
-                continue
-            on_path.add(item.ref)
-            if item.open_issue:
-                later += [
-                    items[hold]
-                    for hold, given in item.holds
-                    if hold in items and hold_state(items, hold, given) in OPEN_HOLDS
-                ]
-        frontier = later
-    members = [rows[ref][0] for ref in sorted(on_path, key=order)]
-    within = weights(members, {ref: item for ref, item in items.items() if item.ref in on_path})
-
-    def place(item: Item) -> tuple[int, int, tuple[str, str, int]]:
-        waits = rows[item.ref][1]["waiting_for"]
-        first = PATH_FIRST.index(waits) if waits in PATH_FIRST else len(PATH_FIRST)
-        return (first, -within[item.ref].held, order(item.ref))
-
-    chosen = []
-    for item in sorted(members, key=place):
-        row = rows[item.ref][1]
-        row["held_in_path"] = within[item.ref].held
-        chosen.append(row)
-    print_rows(chosen, as_json, path_line, milestone=title)
-    return 0
-
-
 def main(
     argv: Sequence[str] | None = None,
     run: Runner = gh_graphql,
-    contents: Contents = gh_contents,
-    standing: Standing = gh_collaborator,
     write: Runner | None = None,
     checkout: Path | None = None,
     execute: Execute = capture,
     edit: Edit | None = None,
-    now: dt.datetime | None = None,
     comment: Comment | None = None,
     label: Label | None = None,
     wait: Wait | None = None,
@@ -2308,8 +1314,7 @@ def main(
     write (wait, `shipmill wait`) and unlink's delete of one too; None for both
     reads the checkout for the gh command they go through (see writer and product_writer).
     checkout is the folder whose config link reads, the current one when None; execute runs git
-    (its origin) and the writes' gh. now is the moment show's idle_days count to, the clock's
-    when None. app is whether link's and unlink's writes post as the App, so without --bot-login a
+    (its origin) and the writes' gh. app is whether link's and unlink's writes post as the App, so without --bot-login a
     Bot's texts alone are shipmill's own (ANY_APP, D-62); None reads it from the checkout's config
     (app_writes) when write isn't given or checkout is, else False"""
     # prog: the script's name, as its usage read when the script held this code
@@ -2363,77 +1368,7 @@ def main(
             "the relation for, write no comment of its own (S-160-23)"
         ),
     )
-    show_parser = commands.add_parser("show", help="print the chain an issue belongs to")
-    show_parser.add_argument("issues", nargs="+", metavar="OWNER/REPO#N", help="the issue (or issues) to start from")
-    show_parser.add_argument("--json", action="store_true", help="the rows as one JSON object")
-    show_parser.add_argument(
-        "--trusted-only",
-        action="store_true",
-        help="read an issue the starting repos don't trust the author of for its state alone (D-16)",
-    )
-    show_parser.add_argument("--bot-login", help="the login shipmill's sessions write as, such as <slug>[bot]")
-    walked_by = argparse.ArgumentParser(add_help=False)  # what impact, stalled, and path share with show
-    walked_by.add_argument("--json", action="store_true", help="the rows as one JSON object")
-    walked_by.add_argument(
-        "--trusted-only",
-        action="store_true",
-        help="read an issue the starting repos don't trust the author of for its state alone (D-16)",
-    )
-    walked_by.add_argument("--bot-login", help="the login shipmill's sessions write as, such as <slug>[bot]")
-    walked_by.add_argument(
-        "--repo", action="append", default=[], metavar="OWNER/NAME", help="start from every open issue of the repo"
-    )
-    for view, what in (
-        ("impact", "print the items others wait on, most held first (spec 086)"),
-        ("stalled", "print the heads of chains idle for days, most held first (spec 086)"),
-    ):
-        view_parser = commands.add_parser(view, parents=[walked_by], help=what)
-        view_parser.add_argument("issues", nargs="*", metavar="OWNER/REPO#N", help="an issue to start from")
-        if view == "stalled":
-            view_parser.add_argument("--days", type=int, default=STALLED_DAYS, help="idle for at least N days (7)")
-    path_parser = commands.add_parser(
-        "path", parents=[walked_by], help="print a milestone's open issues and what they wait on (spec 086)"
-    )
-    path_parser.add_argument("issues", nargs="*", help=argparse.SUPPRESS)  # none: refused below
-    path_parser.add_argument("--milestone", required=True, metavar="TITLE", help="the open milestone's exact title")
     args = parser.parse_args(argv)
-    if args.command not in ("link", "unlink"):
-        if args.bot_login is not None and not args.bot_login.strip():
-            parser.error("--bot-login must not be empty")
-        starts = [parse_ref(issue) for issue in args.issues]
-        repos = [parse_repo(repo) for repo in getattr(args, "repo", [])]
-        if args.command == "path" and (len(repos) != 1 or starts):
-            fail("path takes exactly one --repo OWNER/NAME and no references")
-        if args.command in ("impact", "stalled") and not starts and not repos:
-            fail(f"{args.command} needs a reference or --repo OWNER/NAME to start from")
-        if args.command == "stalled" and args.days < 1:
-            fail(f"--days must be 1 or more, not {args.days}")
-        origins: dict[str, str] = {}
-        for owner, name in [owner_name(ref) for ref in starts] + repos:
-            origins.setdefault(f"{owner}/{name}".lower(), f"{owner}/{name}")  # each repo once, as first spelled
-        reader = Reader(
-            run,
-            standing,
-            args.trusted_only,
-            args.bot_login,
-            tuple(origins.values()),
-            permission_of=lambda origin: permission.RepoPermission(origin, execute),
-        )
-        moment = now if now is not None else dt.datetime.now(dt.timezone.utc)  # noqa: UP017 (dt.UTC needs 3.11)
-        if args.command == "show":
-            return show(reader, contents, starts, args.json, moment)
-        if args.command == "path":
-            owner, name = repos[0]
-            return path(reader, contents, owner, name, args.milestone, args.json, moment)
-        known = set(starts)
-        for owner, name in repos:
-            for ref in open_issues(run, owner, name):
-                if ref not in known:
-                    known.add(ref)
-                    starts.append(ref)
-        if args.command == "impact":
-            return impact(reader, contents, starts, args.json, moment)
-        return stalled(reader, contents, starts, args.json, moment, args.days)
     CODED[0] = True
     said = io.StringIO()
     try:

@@ -4,7 +4,6 @@ the App's waits-on comment, through `shipmill wait`, on a person's"""
 
 import ast
 import functools
-import importlib.util
 import inspect
 import itertools
 import json
@@ -18,6 +17,7 @@ import pytest
 
 from shipmill import command_marks, item_marks
 from shipmill.agent_marker import marked
+from shipmill.forge.chain_reads import items_query
 from shipmill.model import ItemRef
 from shipmill.scripts import chains
 
@@ -30,16 +30,7 @@ SCRIPTS = ROOT / "skills" / "github-issue-triage" / "scripts"
 
 @pytest.fixture(scope="module")
 def ch() -> ModuleType:
-    sys.path.insert(0, str(SCRIPTS))  # chains imports triage_state, as when run from its folder
-    try:
-        spec = importlib.util.spec_from_file_location("chains", SCRIPTS / "chains.py")
-        assert spec is not None and spec.loader is not None
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[spec.name] = module
-        spec.loader.exec_module(module)
-    finally:
-        sys.path.remove(str(SCRIPTS))
-    return module
+    return chains
 
 
 # The body edit as the fake forge records it: REST's PATCH, never a GraphQL mutation (spec
@@ -176,8 +167,8 @@ class Forge:
     def items(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
         """show's item query, which link's cycle walk reads with"""
         count = sum(1 for k in variables if k.startswith("o"))
-        native = query == self.ch.items_query(count)
-        assert native or query == self.ch.items_query(count, native=False), f"unexpected query {query}"
+        native = query == items_query(count)
+        assert native or query == items_query(count, native=False), f"unexpected query {query}"
         if native and self.refuse_read:
             undefined = {"code": "undefinedField", "typeName": "Issue", "fieldName": "blockedBy"}
             return {"errors": [{**error(self.refuse_read), "extensions": undefined}]}

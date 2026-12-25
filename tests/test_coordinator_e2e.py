@@ -31,6 +31,8 @@ from shipmill.cli import main
 from shipmill.commands import state_upstream
 from shipmill.domain.items.origin import Origin
 from shipmill.forge import upstream_reads
+from shipmill.forge.chain_reads import items_query
+from shipmill.scripts import chains
 from shipmill.views import View
 
 from . import watch_out
@@ -73,7 +75,7 @@ def scripts() -> ModuleType:
     """chains.py, as the skills run it"""
     sys.path.insert(0, str(SCRIPTS))  # they import each other, as when run from their folder
     try:
-        return load("chains_coordinator_e2e", SCRIPTS / "chains.py")
+        return chains
     finally:
         sys.path.remove(str(SCRIPTS))
 
@@ -320,7 +322,7 @@ class Forge:
             }
             return {"data": {"repository": {"issue": issue}}}
         count = sum(1 for key in variables if key.startswith("o"))
-        if query == ch.items_query(count):  # chains.py link's cycle walk (spec 041)
+        if query == items_query(count):  # chains.py link's cycle walk (spec 041)
             return {"data": {f"i{i}": {"issueOrPullRequest": self.item(variables, i)} for i in range(count)}}
         assert query == upstream_reads.children_query(count), f"an unexpected query: {query[:80]}"
         data = {}

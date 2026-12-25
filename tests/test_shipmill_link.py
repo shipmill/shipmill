@@ -19,8 +19,8 @@ from shipmill.errors import ReleaseError
 from shipmill.model import ItemRef
 from shipmill.status import Row, parked
 
+from . import chains_out, questions, threads, verdicts
 from . import items as fixture_items
-from . import questions, threads, verdicts
 from .test_chain_integrity import triaged
 from .test_chains import Forge, link
 from .test_chains import ch as ch  # noqa: F401  (the fixture)
@@ -252,7 +252,7 @@ def test_s041_20_show_reads_an_open_pull_requests_depends_on_lines_as_holds(
     forge.wait("o/r#115", "x/y#116")
     forge.add("x/y#116")
     forge.add("x/y#117", state="CLOSED")
-    ch.main(["show", "o/r#3", "--json", "--bot-login", "shipmill[bot]"], run=forge, contents=lambda repo: None)
+    chains_out.main(["show", "o/r#3", "--json", "--bot-login", "shipmill[bot]"], run=forge, contents=lambda repo: None)
     rows = {r["ref"]: r for r in json.loads(capsys.readouterr().out)["rows"]}
     pull = rows["o/r#115"]
     assert pull["state"] == "OPEN"
@@ -271,7 +271,7 @@ def test_s041_20_show_reads_an_open_pull_requests_depends_on_lines_as_holds(
         return node
 
     forge.item = item  # type: ignore[method-assign]
-    ch.main(
+    chains_out.main(
         ["show", "o/r#3", "--json", "--trusted-only", "--bot-login", "shipmill[bot]"],
         run=forge,
         contents=lambda repo: None,

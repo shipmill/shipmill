@@ -14,8 +14,8 @@ import pytest
 from shipmill.state import triage as triage_state
 from shipmill.status import Row, Verdict, parse_issues, report
 
-from . import fleet_out, questions, threads, verdicts, watch_out
-from .test_chains_show import GATED, proc, triage_lines, trusted_only
+from . import chains_out, fleet_out, questions, threads, verdicts, watch_out
+from .test_chains_show import GATED, triage_lines, trusted_only
 from .test_chains_show import Forge as ShowForge
 from .test_status_picture import URL, facts, lines
 from .test_triage_human import BOT, node, person, run_script, said
@@ -49,7 +49,7 @@ def ts() -> ModuleType:
 
 @pytest.fixture(scope="module")
 def ch() -> ModuleType:
-    return load("chains_cycle_states", TRIAGE / "scripts" / "chains.py")
+    return chains_out
 
 
 @pytest.fixture(scope="module")
@@ -255,13 +255,6 @@ def test_s041_15_ship_watch_reports_one_chain_cycle_per_loop_through_another_rep
     assert rows[0].fix == f"answer which link is wrong and remove it: uv run --no-project python {ws.CHAINS} show o/r#3"
     assert rows[0].json()["agent"] is False
     assert "CHAIN_CYCLE" in ws.ACTION and "CHAIN_CYCLE" not in ws.AGENT
-    # A malformed reference in "cycle" is CHAIN_UNREADABLE, naming only its checked part
-    bad = {"rows": [{"ref": "o/r#3", "gate": None, "cycle": ["o/r#3", "x/b#2; rm -rf ~", "o/r#3"]}]}
-    garbled = ws.chain_rows("o/r", starts, None, lambda cmd: proc(1, json.dumps(bad)))
-    assert [(r.state, r.subject) for r in garbled] == [("CHAIN_UNREADABLE", "x/b#2")]
-    assert garbled[0].fix is not None and "rm -rf" not in garbled[0].fix
-    with pytest.raises(ws.Refused, match="malformed cycle"):
-        ws.chain_cycle_rows("o/r", {"rows": [{"ref": "o/r#3", "cycle": "o/r#3"}]})
 
 
 def test_s041_15_status_and_the_fleet_count_chain_cycle_with_the_chain_rows(fl: ModuleType) -> None:

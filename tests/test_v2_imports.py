@@ -559,8 +559,8 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
     (
         "shipmill.commands.state_watch",
         "shipmill.scripts",
-        ("base_red", "chains", "precheck", "specs"),
-        "`script base-red`, `script chains` and `script specs`, which have not moved, and the pre-check that tells"
+        ("base_red", "precheck", "specs"),
+        "`script base-red` and `script specs`, which have not moved, and the pre-check that tells"
         " whether a snapshot is fresh. Removed as each moves, by 4.2 and 4.3",
     ),
     (
@@ -601,6 +601,7 @@ RE_ALLOWED: tuple[tuple[str, str], ...] = (
     ("shipmill.commands.state_triage", "the pattern `--stable-tag-regex` gives"),
     ("shipmill.commands.state_intake", "the pattern `--stable-tag-regex` gives"),
     ("shipmill.commands._script_fleet.waiting", "the watch's and the triage read's own printed details (S-069-1)"),
+    ("shipmill.forge.chain_reads", "GitHub's error naming a relation its schema lacks, and gh's `HTTP 404`"),
     ("shipmill.ops.host_checks", "a gate log's lines, as the gate check reads them (spec 009)"),
     ("shipmill.store.gate_job", "a gate log's lines and launchd's (spec 009)"),
     ("shipmill.store.repo_checkout", "the origin's URL against the repo named"),
