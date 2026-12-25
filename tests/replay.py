@@ -197,7 +197,7 @@ class Replay:
         elif (found := PULLS.fullmatch(route)) and method == "GET":
             wanted = dict(parse_qsl(found[2]))
             return 0, _jq(self._pulls(wanted["head"].partition(":")[2], wanted["base"]), jq), ""
-        elif found := ITEM.fullmatch(route):
+        elif (found := ITEM.fullmatch(route)) and ("/issues/" in route or self.state.get("typed")):
             item = self._item(found[2], found[1])
             if item is not None and method == "GET":
                 return 0, _jq(item["issue"], jq), ""
