@@ -421,4 +421,27 @@ The first five are the maintainer's. The rest are technical, with their reasons 
 
 ## Issues
 
+- shipmill/shipmill#3613: S-173-4
+- shipmill/shipmill#3614: S-173-1, S-173-2, S-173-3
+- shipmill/shipmill#3615: S-173-5
+- shipmill/shipmill#3616: S-173-6
+- shipmill/shipmill#3620: S-173-7
+- shipmill/shipmill#3621: S-173-8
+- shipmill/shipmill#3622: S-173-9
+- shipmill/shipmill#3623: S-173-10, S-173-11
+- shipmill/shipmill#3624: S-173-12, S-173-13
+- shipmill/shipmill#3625: S-173-14
+- shipmill/shipmill#3626: S-173-15
+- shipmill/shipmill#3627: S-173-16, S-173-17
+- shipmill/shipmill#3628: S-173-18
+- shipmill/shipmill#3629: S-173-19
+- shipmill/shipmill#3630: S-173-20
+- shipmill/shipmill#3631: S-173-21, S-173-22
+- shipmill/shipmill#3633: S-173-23, S-173-24
+- shipmill/shipmill#3634: S-173-25, S-173-26, S-173-27, S-173-28
+- shipmill/shipmill#3635: S-173-29, S-173-30
+- shipmill/shipmill#3636: S-173-31, S-173-32, S-173-33
+- shipmill/shipmill#3637: S-173-34
+- shipmill/shipmill#3638: S-173-35, S-173-36, S-173-37
+
 ## Verification
