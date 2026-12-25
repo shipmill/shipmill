@@ -24,11 +24,14 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, Protocol
 
-from shipmill import agent_marker, cli_command, item_list, item_rules, link, model, pool_marks, verdicts
+from shipmill import agent_marker, cli_command, item_list, item_marks, item_rules, link, model, pool_marks, verdicts
 from shipmill.app_gh import ADVISORY
 from shipmill.asking import decided_body
 from shipmill.autonomy import HOLD_LABEL, Autonomy, AutonomyPolicy, Hold, Stage, StageKind
+from shipmill.domain.author import app_of
 from shipmill.errors import ReleaseError
+from shipmill.forge import item_facts as forge_facts
+from shipmill.forge import triage_reads
 from shipmill.item_list import GraphQL
 from shipmill.label_registry import DECIDED, FOCUS, GOAL_PLAN, HELD, PLANNED, POOL_REVIEW, PROJECT, look
 from shipmill.link import ChainsRunner
@@ -85,11 +88,12 @@ class Kind(StrEnum):
     FOCUS = "focus"
     NO_GOAL = "no-goal"
     IDLE_GOAL = "idle-goal"
+    HELD_STALE = "held-stale"  # spec 165: a self-found issue held and not updated for STALE_DAYS
 
 
 # The order the record lists the kinds in, the most evidenced first: a cluster is a session's
 # judgment with its case, a duplicate the command's count of shared phrases
-KIND_RANK = {Kind.CLUSTER: 0, Kind.DUPLICATE: 1, Kind.FOCUS: 2, Kind.NO_GOAL: 3, Kind.IDLE_GOAL: 4}
+KIND_RANK = {Kind.CLUSTER: 0, Kind.DUPLICATE: 1, Kind.FOCUS: 2, Kind.NO_GOAL: 3, Kind.IDLE_GOAL: 4, Kind.HELD_STALE: 5}
 MAINTAINER_KINDS = frozenset({Kind.FOCUS, Kind.NO_GOAL, Kind.IDLE_GOAL})  # spec 108: the maintainer's moves
 
 
@@ -152,7 +156,7 @@ CLOSERS = 10
 COMMENTS = 10
 AUTHOR = "author { login __typename }"
 ISSUE_FIELDS = (
-    f"number title body createdAt updatedAt lastEditedAt labels(first: {LABELS}) {{ nodes {{ name }} }}"
+    f"number title body createdAt updatedAt lastEditedAt {AUTHOR} labels(first: {LABELS}) {{ nodes {{ name }} }}"
     " parent { number repository { nameWithOwner } }"
     f" blockedBy(first: {BLOCKERS}) {{ nodes {{ number state closedAt repository {{ nameWithOwner }} }} }}"
     # its newest comments, where its verdict and hold sentences are, with where older ones start:
@@ -160,7 +164,8 @@ ISSUE_FIELDS = (
     f" comments(last: {COMMENTS}) {{ {triage.WINDOW_INFO} nodes {{ {triage.COMMENT} }} }}"
 )
 PULL_FIELDS = (
-    f"number title body createdAt updatedAt headRefOid labels(first: {LABELS}) {{ nodes {{ name }} }}"
+    f"number title body createdAt updatedAt headRefOid {AUTHOR} authorAssociation"
+    f" labels(first: {LABELS}) {{ nodes {{ name }} }}"
     f" closingIssuesReferences(first: {CLOSERS}) {{ nodes {{ number repository {{ nameWithOwner }} }} }}"
 )
 FULL = (
@@ -216,6 +221,8 @@ class Item:
     comments: tuple[Said, ...] = ()
     head: str | None = None  # a pull request's headRefOid
     closes: tuple[ItemRef, ...] = ()  # the issues a pull request closes
+    author: str = "ghost"  # the body's author, a Bot's with [bot] (spec 165: who filed an issue)
+    association: str = "NONE"  # a pull request's author's (D-16: whose spec holds an issue)
 
     def node(self) -> dict[str, Any]:
         """The item as triage_state.py reads one from GraphQL, its body's author unread"""
@@ -286,7 +293,13 @@ def item_of(node: object, repo: str, kind: ItemKind) -> Item:
         if not isinstance(head, str):
             raise refused("a pull request needs its headRefOid", node)
         closes = tuple(_ref(n) for n in _nodes(node, "closingIssuesReferences"))
-        return Item(*common, head=head, closes=closes)
+        return Item(
+            *common,
+            head=head,
+            closes=closes,
+            author=author(node.get("author")),
+            association=str(node.get("authorAssociation") or "NONE"),
+        )
     parent = node.get("parent")
     blockers = tuple(_ref(n) for n in _nodes(node, "blockedBy") if isinstance(n, dict) and n.get("state") == "OPEN")
     said = []
@@ -301,7 +314,13 @@ def item_of(node: object, repo: str, kind: ItemKind) -> Item:
                 c["createdAt"],
             )
         )
-    return Item(*common, parent=None if parent is None else _ref(parent), blockers=blockers, comments=tuple(said))
+    return Item(
+        *common,
+        parent=None if parent is None else _ref(parent),
+        blockers=blockers,
+        comments=tuple(said),
+        author=author(node.get("author")),
+    )
 
 
 def _page(answer: Mapping[str, Any], connection: str) -> tuple[list[object], str | None]:
@@ -933,6 +952,8 @@ def summary(p: Proposal) -> str:
             return f"{e['pull']} serves {', '.join(e['serves'])}, none of them an open goal"
         case Kind.IDLE_GOAL:
             return f"{e['goal']}: no open verdict or plan serves it"
+        case Kind.HELD_STALE:
+            return f"close {e['issue']} as not planned: self-found, held, and not updated for {e['days']} days"
 
 
 def serialized(p: Proposal) -> dict[str, Any]:
@@ -984,12 +1005,21 @@ def event_line(event: Event, p: Proposal, suffix: str = "") -> str:
     return f"- {event} {p.id} (fingerprint {p.fingerprint}){suffix}: {summary(p)} {_hidden(data)}"
 
 
-def run_comment(at: dt.datetime, open_digest: str, direction: str | None, count: int, lines: Sequence[str]) -> str:
+def run_comment(
+    at: dt.datetime,
+    open_digest: str,
+    direction: str | None,
+    count: int,
+    lines: Sequence[str],
+    found: Sequence[Held] | None = None,
+) -> str:
     """A run comment: its pairs, the run's minute and the digests it ran on (direction None for a
-    repo with no direction), then what became of the proposals"""
+    repo with no direction), with the self-found hold the held issues it listed (spec 165), then
+    what became of the proposals"""
     head = [
         pool_marks.run_pairs(pool_marks.Run(pool_marks.minute(at), open_digest, direction)),
         f"Pool review run: {count} open proposals.",
+        *([] if found is None else [held_line(found)]),
         "",
     ]
     return "\n".join([*head, *(lines or ["Nothing proposed, taken, declined, or lapsed."])]) + "\n"
@@ -1007,6 +1037,9 @@ class Run:
     body: str
     open_digest: str | None
     direction: str | None
+    # spec 165: the held issues its run listed, by number, with each one's creation and last
+    # update; None for a comment with no `Held:` line
+    held: Mapping[int, tuple[dt.datetime, dt.datetime]] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1166,7 +1199,7 @@ def read_record(repo: str, graphql: GraphQL) -> Record:
             ident = c.get("databaseId")
             if not item_list.whole(ident):
                 raise refused("a run comment needs its databaseId", c)
-            runs.append(Run(str(ident), created, run.at, said, run.open, run.direction))
+            runs.append(Run(str(ident), created, run.at, said, run.open, run.direction, held_of(said)))
             events += _events(said)
         declines: dict[ProposalId, Fingerprint | None] = {}
         nodes = [
@@ -1250,6 +1283,10 @@ class Hub(Protocol):
         """Close the issue with GitHub's `duplicate` state reason"""
         ...
 
+    def close_not_planned(self, number: int) -> None:
+        """Close the issue with GitHub's `not_planned` state reason (spec 165, held-stale)"""
+        ...
+
     def add_label(self, number: int, label: str) -> None: ...
 
     def repo_labels(self) -> frozenset[str]: ...
@@ -1295,10 +1332,248 @@ class Settings:
     plan_serves: PlanServes
     now: dt.datetime
     product: tuple[str, ...] = ()
+    # spec 165: [agents] self_found_held_since (None: no held pool), every login the maintainer
+    # role resolves (whose `+1` accepts a self-found issue), and the reader of accepted work
+    self_found_since: dt.date | None = None
+    maintainers: tuple[str, ...] = ()
+    work: Callable[[], item_rules.WorkReads] = triage.LiveWork
 
     @property
     def home(self) -> str:
         return self.repo.lower()
+
+
+# -- the held pool (spec 165) ---------------------------------------------------------------------
+
+STALE_DAYS = 30  # days without an update after which a held issue is proposed held-stale (S-165-9)
+STALE = dt.timedelta(days=STALE_DAYS)
+
+
+@dataclass(frozen=True, slots=True)
+class Held:
+    """One open self-found issue: its reference, title, creation and last update"""
+
+    ref: ItemRef
+    title: str
+    created: dt.datetime
+    updated: dt.datetime
+
+    def days(self, now: dt.datetime) -> int:
+        return (now - self.updated).days
+
+    def shown(self, home: str, now: dt.datetime) -> dict[str, Any]:
+        """S-165-9: the issue as `held` lists it"""
+        return {
+            "number": self.ref.shown(home),
+            "title": self.title,
+            "created": _stamp(self.created),
+            "days": self.days(now),
+        }
+
+
+def _stamp(at: dt.datetime) -> str:
+    return at.astimezone(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _accepted_reads(graphql: GraphQL, repo: str, numbers: Sequence[int]) -> dict[int, dict[str, Any]]:
+    """Spec 165: the candidates' `+1` reactions and the open issues each blocks, as the triage
+    read asks them of its self-found candidates (triage_reads.accepted_reads)"""
+    owner, _, name = repo.partition("/")
+
+    def run(query: str, variables: Mapping[str, str | int]) -> dict[str, Any]:
+        return graphql(query, {k: str(v) for k, v in variables.items()})
+
+    return triage_reads.accepted_reads(run, (owner, name), numbers, True)
+
+
+def _facts(item: Item, read: Mapping[str, Any], bot: str) -> model.ItemFacts:
+    """The facts the self-found rule reads of an issue the full read gave, its acceptance from read"""
+    owner, _, name = item.ref.repo.partition("/")
+    login = item.author
+    node = {
+        "body": item.body,
+        "createdAt": _stamp(item.created),
+        "author": {"login": login, "__typename": "Bot" if login.endswith("[bot]") else "User"},
+    }
+    return model.ItemFacts(
+        item.ref,
+        ItemKind.ISSUE,
+        title=item.title,
+        parent=item.parent,
+        labels=item.labels,
+        body=forge_facts.body_facts(node, (owner, name), app_of(bot)),
+        accepted_by=forge_facts.accepted_logins(read),
+        blocking=tuple(r for r in forge_facts.open_blocking(read) if r != item.ref),
+    )
+
+
+def pulled(pool: Pool, bot: str) -> set[ItemRef]:
+    """The home's issues an open pull request of it is on, as the triage read reads one off an
+    issue's timeline (S-165-3 keeps such an issue's state): it closes the issue, builds part of it
+    (covers_part), or is its spec by an author D-16 trusts (item_rules.spec_prs)"""
+    found: set[ItemRef] = set()
+    for pull in pool.pulls():
+        found.update(pull.closes)
+        if pull.ref.repo != pool.home:
+            continue
+        node = {**pull.node(), "author": {"login": pull.author}, "authorAssociation": pull.association}
+        part = item_marks.part_of(pull.body)
+        if part is not None and item_rules.covers_part(node, part, bot):
+            found.add(ref_of(pool.home, part))
+        spec = item_rules.spec_for(pull.body)
+        if spec is not None and item_rules.trusted(pull.author, pull.association, bot):
+            found.add(ref_of(spec[0] or pool.home, spec[1]))
+    return found
+
+
+def held(
+    pool: Pool, settings: Settings, bot: str, graphql: GraphQL, only: Iterable[ItemRef] | None = None
+) -> list[Held]:
+    """S-165-9: the home's open issues the triage read's rule reads as self-found
+    (item_rules.self_found): those the App filed on or after `[agents] self_found_held_since`,
+    whose `+1` reactions and what they block are read in a query of their own, as the triage read
+    reads them, and whose accepted work Settings.work reads; none without the key. With ``only``,
+    of those issues alone (a take's check). One an open pull request is on is no held one (pulled).
+    The least recently updated first"""
+    since = settings.self_found_since
+    if since is None:
+        return []
+    wanted = None if only is None else set(only)
+    on = pulled(pool, bot)
+    candidates = [
+        i
+        for i in pool.issues()
+        if i.ref.repo == settings.home
+        and (wanted is None or i.ref in wanted)
+        and i.ref not in on
+        and triage.same_login(i.author, bot)
+        and i.created.astimezone(dt.UTC).date() >= since
+    ]
+    if not candidates:
+        return []
+    reads = _accepted_reads(graphql, settings.repo, [i.ref.number for i in candidates])
+    parents = {
+        i.parent: model.ItemFacts(i.parent, ItemKind.ISSUE, labels=pool.items[i.parent].labels)
+        for i in candidates
+        if i.parent is not None and i.parent in pool.items
+    }
+    owner, _, name = settings.home.partition("/")
+    context = item_rules.ReadContext(  # the rule reads only its items (a parent's labels) and work here
+        repo=(owner, name),
+        gates={},
+        loops={},
+        states={},
+        closes={},
+        issues=(),
+        planned=(),
+        windows={},
+        held={},
+        started={},
+        opportunities={},
+        stable=None,
+        revisits=None,
+        ids=None,
+        items=item_rules.KnownItems(parents, settings.now),
+        work=settings.work(),
+    )
+    roles = triage.roles_table([(item_rules.MAINTAINER, settings.maintainers)]) if settings.maintainers else None
+    setup = item_rules.Setup(bot_login=bot, roles=roles, self_found_since=since)
+    found = [
+        Held(i.ref, i.title, i.created, i.updated)
+        for i in candidates
+        if item_rules.self_found(_facts(i, reads.get(i.ref.number, {}), bot), setup, context)
+    ]
+    return sorted(found, key=lambda h: (h.updated, h.ref))
+
+
+def stale_print(ref: ItemRef, updated: dt.datetime) -> Fingerprint:
+    """A held-stale proposal's fingerprint: its issue and its last update, so an update, a reopen
+    among them, changes it"""
+    return fingerprint(str(ref), _stamp(updated))
+
+
+def held_stale(found: Sequence[Held], home: str, now: dt.datetime) -> list[Proposal]:
+    """S-165-9: held-stale for each held issue not updated for STALE_DAYS, the least recently
+    updated ranking first (its score the days since its update)"""
+    proposals = []
+    for h in found:
+        days = h.days(now)
+        if now - h.updated < STALE:
+            continue
+        evidence = {"issue": h.ref.shown(home), "title": h.title, "updated": _stamp(h.updated), "days": days}
+        proposals.append(
+            Proposal(
+                proposal_id(Kind.HELD_STALE, (h.ref,)),
+                Kind.HELD_STALE,
+                (h.ref,),
+                evidence,
+                stale_print(h.ref, h.updated),
+                (now - h.updated).total_seconds() / 86400,
+            )
+        )
+    return proposals
+
+
+def held_line(found: Sequence[Held]) -> str:
+    """The run comment's line naming the held issues the run listed, with each one's creation and
+    last update, which the next run's unchanged short-cut reads (S-165-13)"""
+    data = {"held": {str(h.ref.number): [_stamp(h.created), _stamp(h.updated)] for h in found}}
+    return f"Held: {len(found)} self-found issues, held until the maintainer accepts them. {_hidden(data)}"
+
+
+def held_of(text: str) -> dict[int, tuple[dt.datetime, dt.datetime]] | None:
+    """The held issues a run comment's `Held:` line lists, by number; None without the line"""
+    for line in text.splitlines():
+        if not line.startswith("Held: "):
+            continue
+        data = _read_hidden(line)
+        listed = data.get("held") if data is not None else None
+        if not isinstance(listed, dict):
+            return None
+        found: dict[int, tuple[dt.datetime, dt.datetime]] = {}
+        for number, times in listed.items():
+            if not str(number).isdigit() or not isinstance(times, list) or len(times) != 2:
+                raise refused("a run comment's held issue needs its number, creation and update", listed)
+            found[int(number)] = (
+                item_list.moment(times[0], "a held issue's createdAt"),
+                item_list.moment(times[1], "a held issue's updatedAt"),
+            )
+        return found
+    return None
+
+
+def crossed(
+    record: Record, listing: item_list.Listing, now: dt.datetime, since: dt.date | None = None
+) -> list[int] | None:
+    """S-165-13: the held issues the newest run comment lists, open in the list read, that crossed
+    STALE_DAYS without an update since that run, by number; read from the list read alone. None
+    when the newest run read the held pool under another setting of the key (a `Held:` line with
+    since None, or none with since set), so the key's change reads in full"""
+    if not record.runs:
+        return []
+    run = record.runs[-1]
+    if (run.held is None) != (since is None):
+        return None
+    found = []
+    for number in sorted(run.held or {}):
+        listed = listing.items.get(number)
+        if listed is None or listed.kind is not ItemKind.ISSUE:
+            continue
+        if run.time - listed.updated < STALE <= now - listed.updated:
+            found.append(number)
+    return found
+
+
+def held_listed(record: Record, listing: item_list.Listing, home: str, now: dt.datetime) -> list[dict[str, Any]]:
+    """The held issues an unchanged run lists: the newest run comment's, still open in the list
+    read, with their titles and updates from it, the least recently updated first"""
+    run = record.runs[-1] if record.runs else None
+    found = []
+    for number, (created, _) in (run.held or {}).items() if run is not None else ():
+        listed = listing.items.get(number)
+        if listed is not None and listed.kind is ItemKind.ISSUE:
+            found.append(Held(ref_of(home, number), listed.title, created, listed.updated))
+    return [h.shown(home, now) for h in sorted(found, key=lambda h: (h.updated, h.ref))]
 
 
 def level(settings: Settings, listing: item_list.Listing) -> Autonomy:
@@ -1364,6 +1639,8 @@ def current(p: Proposal, pool: Pool) -> Proposal | None:
         return Proposal(
             p.id, p.kind, p.items, p.evidence, _duplicate_print(pool.items[p.items[0]], pool.items[p.items[1]]), p.score
         )
+    if p.kind is Kind.HELD_STALE:
+        return Proposal(p.id, p.kind, p.items, p.evidence, stale_print(p.items[0], pool.items[p.items[0]].updated))
     return p
 
 
@@ -1397,6 +1674,9 @@ def settle(record: Record, pool: Pool, found: Sequence[Proposal]) -> Settled:
         elif last.kind is Kind.DUPLICATE:  # the App closed it, and it is open again
             print_ = _duplicate_print(pool.items[last.items[0]], pool.items[last.items[1]])
             again = Proposal(pid, Kind.DUPLICATE, last.items, {}, print_)
+        elif last.kind is Kind.HELD_STALE:  # S-165-10: the App closed it, and the reopen is the veto
+            print_ = stale_print(last.items[0], pool.items[last.items[0]].updated)
+            again = Proposal(pid, Kind.HELD_STALE, last.items, {}, print_)
         else:
             continue
         undone[pid] = again.fingerprint
@@ -1431,6 +1711,8 @@ def _by_hand(p: Proposal, pool: Pool) -> bool:
         return p.items[0] not in pool.items and p.items[1] in pool.items
     if p.kind is Kind.FOCUS:
         return p.items[0] in pool.items and FOCUS in pool.items[p.items[0]].labels
+    if p.kind is Kind.HELD_STALE:
+        return p.items[0] not in pool.items
     return False
 
 
@@ -1535,9 +1817,10 @@ def _spend(meters: Iterable[Meter], hub: Hub, start: int) -> dict[str, int]:
 
 def review(settings: Settings, reader: Reader, hub: Hub, dry_run: bool) -> dict[str, Any]:
     """`pool review`: reads the record and the list query first, and when nothing changed since
-    the newest run prints the open proposals as they stand and writes nothing (S-145-13); else
-    one full read, the proposals, what became of the earlier ones, and under propose or act the
-    record's body and one run comment (S-145-11)"""
+    the newest run, and no held issue its run comment lists crossed STALE_DAYS since (S-165-13),
+    prints the open proposals as they stand and writes nothing (S-145-13); else one full read, the
+    proposals, the held pool and its held-stale proposals (S-165-9), what became of the earlier
+    ones, and under propose or act the record's body and one run comment (S-145-11)"""
     start = hub.rest_calls
     repos = (settings.repo, *settings.product)
     meters = {repo: Meter(reader(repo)) for repo in repos}
@@ -1549,7 +1832,11 @@ def review(settings: Settings, reader: Reader, hub: Hub, dry_run: bool) -> dict[
     )
     stage = level(settings, listings[settings.repo])
     common = {"record": record.number, "level": stage.value, "dry_run": dry_run or stage is Autonomy.OBSERVE}
-    if unchanged(record, listings, *digests, settings.home):
+    home = listings[settings.repo]
+    if (
+        unchanged(record, listings, *digests, settings.home)
+        and crossed(record, home, settings.now, settings.self_found_since) == []
+    ):
         return _result(
             settings,
             record.proposals,
@@ -1557,6 +1844,7 @@ def review(settings: Settings, reader: Reader, hub: Hub, dry_run: bool) -> dict[
             references=[],
             near=[],
             items=[],
+            held=held_listed(record, home, settings.home, settings.now),
             unchanged=True,
             partial=False,
             spend=_spend(meters.values(), hub, start),
@@ -1565,10 +1853,13 @@ def review(settings: Settings, reader: Reader, hub: Hub, dry_run: bool) -> dict[
         )
     pool = _pool(settings, meters, record)
     findings = find(pool, record.bot, settings.direction, settings.slots, settings.plan_serves)
-    settled = settle(record, pool, findings.proposals)
+    found = held(pool, settings, record.bot, meters[settings.repo])
+    proposals = ranked([*findings.proposals, *held_stale(found, settings.home, settings.now)])
+    settled = settle(record, pool, proposals)
     writer = Writer(hub, settings.repo, bool(common["dry_run"]))
     number = writer.record(record, settled.open)
-    writer.run(number, run_comment(settings.now, *digests, len(settled.open), settled.lines))
+    listed = None if settings.self_found_since is None else found
+    writer.run(number, run_comment(settings.now, *digests, len(settled.open), settled.lines, listed))
     return _result(
         settings,
         settled.open,
@@ -1576,6 +1867,7 @@ def review(settings: Settings, reader: Reader, hub: Hub, dry_run: bool) -> dict[
         references=findings.references,
         near=findings.near,
         items=findings.items,
+        held=[h.shown(settings.home, settings.now) for h in found],
         unchanged=False,
         partial=pool.partial,
         spend=_spend(meters.values(), hub, start),
@@ -1699,7 +1991,8 @@ def maintainer_fix(p: Proposal, settings: Settings, pool: Pool) -> str | None:
 
 def take(settings: Settings, reader: Reader, hub: Hub, pid_text: str, dry_run: bool) -> dict[str, Any]:
     """`pool take`: checks every rule before any write (S-145-8 to S-145-10), then writes a
-    cluster's links and its root's comment, or a duplicate's close, and the record"""
+    cluster's links and its root's comment, a duplicate's close, or a held-stale issue's close as
+    not planned (S-165-10), and the record"""
     if not _PROPOSAL_ID.fullmatch(pid_text):
         raise refuse(Code.BAD_ARGUMENTS, f"{pid_text!r} is no proposal id: P- and eight hex digits", rule="S-145-10")
     pid = ProposalId(pid_text)
@@ -1730,6 +2023,8 @@ def take(settings: Settings, reader: Reader, hub: Hub, pid_text: str, dry_run: b
     done = now is not None and found.kind is Kind.CLUSTER and linked(pool, found.items[0], found.items[1:])
     root = found.items[0]
     cycle = [m for m in found.items[1:] if m in waits_on(pool, root)] if found.kind is Kind.CLUSTER and not gone else []
+    stale_take = found.kind is Kind.HELD_STALE and not gone and not others
+    unheld = stale_take and _unheld(pool, settings, record.bot, meter, root)
     collect(
         Refusal(Code.OTHER_REPO, f"{pid} names {', '.join(map(str, others))}, another repository's", rule="S-145-10")
         if others
@@ -1738,6 +2033,14 @@ def take(settings: Settings, reader: Reader, hub: Hub, pid_text: str, dry_run: b
         if gone and not others
         else None,
         Refusal(Code.PROPOSAL_STALE, f"every member of {pid} already waits on its root") if done else None,
+        Refusal(
+            Code.PROPOSAL_STALE,
+            f"{root.shown(home)} is no longer held, or was updated in the last {STALE_DAYS} days, since {pid} was"
+            " proposed",
+            rule="S-165-10",
+        )
+        if unheld
+        else None,
         Refusal(
             Code.LINK_CYCLE,
             f"{root.shown(home)} now waits on {', '.join(m.shown(home) for m in cycle)}: linking would cycle",
@@ -1797,6 +2100,8 @@ def take(settings: Settings, reader: Reader, hub: Hub, pid_text: str, dry_run: b
 
     if now.kind is Kind.CLUSTER:
         _take_cluster(now, pool, writer, settings, decided, recorded)
+    elif now.kind is Kind.HELD_STALE:
+        _take_held_stale(now, settings, decided, writer, recorded)
     else:
         _take_duplicate(now, settings, decided, writer, recorded)
     return {
@@ -1863,9 +2168,10 @@ def quoted(line: str) -> str:
     return f"{ticks}{line}{ticks}" if len(ticks) == 1 else f"{ticks} {line} {ticks}"
 
 
-DECIDED_AT = {  # the levels at which a take posts the decided comment (D-184; spec 145, cluster)
+DECIDED_AT = {  # the levels at which a take posts the decided comment (D-184; spec 145, cluster; S-165-10)
     Kind.DUPLICATE: frozenset({Level.NOTIFY, Level.ASK}),
     Kind.CLUSTER: frozenset({Level.NOTIFY}),
+    Kind.HELD_STALE: frozenset({Level.NOTIFY, Level.ASK}),
 }
 
 
@@ -1879,6 +2185,13 @@ def decided_comment(p: Proposal, settings: Settings, zone: Zone) -> str:
         did = f"linked {', '.join(e['members'])} to {e['root']} as their root cause"
         why = f"the session's case, {quoted(e['case'])} (S-145-4)"
         instead = "leave the members unlinked, so each is worked as its own cause"
+    elif p.kind is Kind.HELD_STALE:
+        did = f"closed {p.items[0].shown(home)} as not planned"
+        why = (
+            f"it is self-found, held until the maintainer accepts it, and was not updated for {e['days']} days"
+            " (S-165-10, D-184); reopen it to keep it"
+        )
+        instead = "keep it open and held, so the held pool grows with no end"
     else:
         did = f"closed {p.items[0].shown(home)} as a duplicate of {p.items[1].shown(home)}"
         why = f"the two share {e['shared']} eight-word phrases no other open item holds (S-145-9, D-184)"
@@ -1902,6 +2215,46 @@ def _take_duplicate(
         (
             f"comment: {close.shown(home)}: Triage: **duplicate** of {p.items[1].shown(home)}.",
             lambda: writer.hub.comment(close.number, verdict_comment(p, home)),
+        ),
+    ]
+    if decided:
+        steps += _decided_steps(p, settings, Zone.TRIAGE_VERDICT, close, writer)
+    writer.steps(steps)
+
+
+def _unheld(pool: Pool, settings: Settings, bot: str, graphql: GraphQL, ref: ItemRef) -> bool:
+    """S-165-10: whether a held-stale proposal's issue no longer reads held and stale: the
+    maintainer's `+1` (which moves no updatedAt) or accepted work freed it, or it was updated"""
+    stale = [h for h in held(pool, settings, bot, graphql, (ref,)) if settings.now - h.updated >= STALE]
+    return not stale
+
+
+def stale_comment(p: Proposal) -> str:
+    """S-165-10: the comment a held-stale close carries, naming the proposal"""
+    e = p.evidence
+    return (
+        f"Pool review {p.id}: closed as not planned. This issue is self-found, held until the maintainer accepts "
+        f"it (spec 165), and was not updated for {e['days']} days.\n\n"
+        "Reopen it to keep it: the pool review then records the close as undone, and the issue stays held until "
+        "the maintainer's +1 on its body.\n"
+    )
+
+
+def _take_held_stale(
+    p: Proposal, settings: Settings, decided: bool, writer: Writer, recorded: Callable[[str], Callable[[], object]]
+) -> None:
+    """S-165-10, D-184: at act the close as not planned, then its comment naming the proposal; at
+    notify and at ask the decided comment and the `decided` label too; never a needs-decision
+    question. The close goes first and the record right after it, as a duplicate's"""
+    close = p.items[0]
+    home = settings.home
+    wrote = f"closed {close.shown(home)} as not planned"
+    steps: list[tuple[str | None, Callable[[], object]]] = [
+        (f"close: {close.shown(home)} as not planned", lambda: writer.hub.close_not_planned(close.number)),
+        (None, recorded(wrote + (f", decided at {settings.decisions.level(Zone.TRIAGE_VERDICT)}" if decided else ""))),
+        (
+            f"comment: {close.shown(home)}: Pool review {p.id}: closed as not planned.",
+            lambda: writer.hub.comment(close.number, stale_comment(p)),
         ),
     ]
     if decided:

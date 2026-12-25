@@ -593,6 +593,10 @@ class Hub:
         self.wrote("close", number)
         self.forge.closed[number] = self.forge.issues.pop(number)
 
+    def close_not_planned(self, number: int) -> None:
+        self.wrote("close not planned", number)
+        self.forge.closed[number] = self.forge.issues.pop(number)
+
     def add_label(self, number: int, label: str) -> None:
         self.wrote("label", number, label)
 
