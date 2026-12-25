@@ -32,6 +32,7 @@ from shipmill import UVX, cli_command, command_marks, gh_call, item_marks, marke
 from shipmill.agent_marker import BODY_LIMIT, carries, closed_with, decided_by, marked, stripped
 from shipmill.agents import MergeMethod
 from shipmill.config import CONFIG_PATH, read_unchecked
+from shipmill.domain.items.allowed_files import ALLOWING, allowing_line
 from shipmill.domain.items.origin import GATE_ENV, Origin, OriginLines, edited_origin, sent_origin, with_origin
 from shipmill.domain.marks.hand import OPERATION_WRITES
 from shipmill.errors import ReleaseError
@@ -2269,7 +2270,6 @@ def hold_record_by_operation(args: Sequence[str], composed_record: bool, edit: B
     passes; any other edit reads nothing"""
     if composed_record:
         return
-    from shipmill.pr_plan import _gate  # pr_plan imports this module
 
     cli = cli_command()
     if edit is not None:
@@ -2306,9 +2306,8 @@ def hold_record_by_operation(args: Sequence[str], composed_record: bool, edit: B
             "zone's level and the item for a known vulnerability first (spec 150, D-104), never by hand",
             f'{cli} decision decide {n} --to <login> --zone <id> --text "<decision>" --why "<why>" --not-taken "<x>"',
         )
-    gate = _gate()
     # spec 160: the readers read an implement verdict from its pair, so a pair by hand is one too
-    if gate.allowing_line(written.body).startswith(gate.ALLOWING) or verdicts.word(body) == "implement":
+    if allowing_line(written.body).startswith(ALLOWING) or verdicts.word(body) == "implement":
         raise refuse(
             Code.VERDICT_BY_OPERATION,
             f"{written.what} is refused: a `Triage: **implement**` or `Proposed plan:` verdict, or a `verdict "

@@ -28,6 +28,7 @@ from shipmill.domain.items.pool_findings import Findings, PoolDirection
 from shipmill.domain.items.pool_item import Pool, PoolComment, PoolItem
 from shipmill.domain.items.pool_proposal import Proposal, ProposalKind, proposal_id, ref_of
 from shipmill.domain.items.pool_record import OPEN_CAP, PoolRecord
+from shipmill.domain.items.pull_plan import plan_serves
 from shipmill.domain.marks import pool_marks
 from shipmill.domain.marks.mention import bare_mention
 from shipmill.errors import ReleaseError
@@ -36,7 +37,6 @@ from shipmill.forge.pool_reads import Meter
 from shipmill.model import ItemRef, Kind
 from shipmill.operations import Refused
 from shipmill.policy.decide import DecisionPolicy, Level, Zone
-from shipmill.pr_plan import _gate
 from tests import threads, verdicts
 from tests.test_app import REPO as GH_REPO
 from tests.test_app import FakeSigner, key_file
@@ -130,7 +130,7 @@ def plan(serves: str) -> str:
 
 
 def find(p: Pool, direction: PoolDirection | None = None, slots: int | None = None) -> Findings:
-    return pool_findings.find(p, BOT, direction, slots, _gate().plan_serves)
+    return pool_findings.find(p, BOT, direction, slots, plan_serves)
 
 
 def dupes(p: Pool) -> list[tuple[int, int, int]]:
@@ -146,7 +146,7 @@ def dupes(p: Pool) -> list[tuple[int, int, int]]:
 
 def test_s145_2_the_fixture_proposes_2700_as_a_duplicate_of_2622_first_and_seeds_2727() -> None:
     p, viewer = fixture_pool()
-    found = pool_findings.find(p, viewer, None, None, _gate().plan_serves)
+    found = pool_findings.find(p, viewer, None, None, plan_serves)
     duplicates = [x for x in found.proposals if x.kind is ProposalKind.DUPLICATE]
     assert duplicates[0].items == (
         ref_of("shipmill/shipmill", 2700),
@@ -167,7 +167,7 @@ def test_s145_19_an_accepted_opportunity_or_a_goal_plan_is_never_a_duplicate() -
 
 def test_s145_19_the_fixture_proposes_2700_and_2622_as_its_only_duplicate() -> None:
     p, viewer = fixture_pool()
-    found = pool_findings.find(p, viewer, None, None, _gate().plan_serves)
+    found = pool_findings.find(p, viewer, None, None, plan_serves)
     duplicates = [x.items for x in found.proposals if x.kind is ProposalKind.DUPLICATE]
     assert duplicates == [(ref_of("shipmill/shipmill", 2700), ref_of("shipmill/shipmill", 2622))]
 
@@ -653,7 +653,7 @@ def settings(
         None,
         "romamo",
         direction,
-        _gate().plan_serves,
+        plan_serves,
         NOW,
         product,
     )

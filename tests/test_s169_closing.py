@@ -10,15 +10,10 @@ import pytest
 
 from shipmill.domain.items.closing import commit_closes, line_closes, title_closes
 from shipmill.domain.reference import ItemRef
-from shipmill.scripts import pr_gate
 from shipmill.state import triage
 
 E18 = "9" * 18
 HOME = "home/repo"
-
-
-def old_commit(text: str) -> list[tuple[str | None, int]]:
-    return pr_gate.commit_closes(triage, text)
 
 
 # `script shipped`'s trailer before spec 169's slice 9
@@ -87,12 +82,11 @@ PARTS = ("Fixes", "closed:", "prefix", " ", "\n", "- ", "`", "#9", "#09", "#12x"
 
 def test_s169_11_the_readings_are_todays_on_the_same_texts() -> None:
     """S-169-11, D-79: over every text of up to four of these parts, and each after a keyword, the
-    three readings are the merge gate's `commit_closes`, `script shipped`'s trailer and
-    `title_closes`"""
+    line and the title reading are `script shipped`'s trailer and `title_closes`. The merge gate's own
+    commit reading was held to `commit_closes` here until spec 171's slice 5 deleted it"""
     for size in range(1, 5):
         for parts in itertools.product(PARTS, repeat=size):
             for text in ("".join(parts), "Fixes" + "".join(parts)):
-                assert new_commit(text) == old_commit(text), text
                 assert line_closes(text) == old_line(text), text
                 assert title_closes(text) == triage.title_closes(text), text
 
@@ -100,7 +94,7 @@ def test_s169_11_the_readings_are_todays_on_the_same_texts() -> None:
 @pytest.mark.parametrize("text", ["Fixes #0", "Fixes #00"])
 def test_s169_11_changed_zero_names_nothing(text: str) -> None:
     """A changed case: today's three read issue 0, which no repo has"""
-    assert (old_commit(text), old_line(text), triage.title_closes(text)) == ([(None, 0)], {0}, {0})
+    assert (old_line(text), triage.title_closes(text)) == ({0}, {0})
     assert (new_commit(text), line_closes(text), title_closes(text)) == ([], frozenset(), frozenset())
 
 
@@ -109,7 +103,7 @@ def test_s169_11_changed_a_number_off_the_grammar_names_nothing(digits: str) -> 
     """A changed case: the line and the title reading take a number past 18 digits, or one in
     another script's digits, which the gate's never did"""
     text = f"Fixes #{digits}"
-    assert old_commit(text) == new_commit(text) == []
+    assert new_commit(text) == []
     assert old_line(text) == triage.title_closes(text) == {int(digits)}
     assert line_closes(text) == title_closes(text) == frozenset()
 

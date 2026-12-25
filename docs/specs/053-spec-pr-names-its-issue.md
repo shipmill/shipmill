@@ -64,6 +64,12 @@ issue of the repo reads REFUSED, exit 6, with the line
 opened it. A draft stays DRAFT (D-67). A pull request that only edits an existing spec is not
 checked: a revision may follow a closed feature issue.
 
+A pull request that adds a spec closes no open issue of the repo but the one the spec was written for,
+the issue its `spec_for=` pair or its body's reading names (S-053-15, #3318). A closing word in the
+title, a commit or GitHub's own closing references that names another reads REFUSED, exit 6, and the
+line gives the words, where they stand and what to write instead. `Fixes #N` with the spec's own issue
+passes.
+
 ### The watch reports an approved spec nobody split
 
 `skills/github-ship-watch/scripts/watch_state.py` reads each spec on the checkout's default
@@ -103,6 +109,7 @@ the manual steps 4 and 5 of `spec-gate.md`.
 - S-053-12: `watch_state.py` reports no SPEC_UNSPLIT for a `draft` or `built` spec, an approved spec with Issues lines, one an open issue holds on through its pull request, or one an open issue's body links
 - S-053-13: `shipmill gate` takes a SPEC_UNSPLIT row up in tier 6 and hands it to github-issue-triage
 - S-053-14: `spec-gate.md` names `shipmill spec open` for opening a spec pull request and says how triage takes up SPEC_UNSPLIT; github-ship-watch's `SKILL.md` lists the row
+- S-053-15: `pr_gate.py` reads a pull request that adds a spec REFUSED, exit 6, when its title, a commit or a closing reference closes an open issue of the repo other than the one its `spec_for=` names, with a line that gives the closing words, where they stand and what to write instead; one that closes only its spec's own issue, a closed issue or another repo's isn't refused for this, nor is a pull request that adds no spec (#3318)
 
 ## Out of scope
 
@@ -125,6 +132,7 @@ the manual steps 4 and 5 of `spec-gate.md`.
 - shipmill/shipmill#895: S-053-1, S-053-2, S-053-3, S-053-4, S-053-5, S-053-6, S-053-7, S-053-8
 - shipmill/shipmill#896: S-053-9, S-053-10
 - shipmill/shipmill#897: S-053-11, S-053-12, S-053-13, S-053-14
+- shipmill/shipmill#3515: S-053-15
 
 ## Verification
 
@@ -142,3 +150,4 @@ the manual steps 4 and 5 of `spec-gate.md`.
 - S-053-12: on the same main the 48 other specs gave no row: drafts and built specs are skipped, approved ones with Issues lines too, and spec 053 itself, approved with Issues lines; an issue reading BLOCKED or UNBLOCKED on the adding pull request, or whose body names the file (`specs` in `triage_state.py --json`), drops the row; holds
 - S-053-13: `src/shipmill/walk.py` places `ISSUES SPEC_UNSPLIT` in tier 6 after UNBLOCKED, `Finding.kind` reads it from the detail's first word, the handed fingerprint is the row's, and the session's prompt names `ISSUES SPEC_UNSPLIT docs/specs/NNN-<slug>.md (tier 6)` with the fix `/shipmill:github-issue-triage <owner/repo>`; holds
 - S-053-14: read `skills/github-issue-triage/references/spec-gate.md`: step 4 opens the spec PR with `shipmill spec open` in place of the manual steps 4 and 5, and "An approved spec nobody split" says how triage takes SPEC_UNSPLIT up; `skills/github-ship-watch/SKILL.md` lists the row and `skills/github-issue-triage/SKILL.md`'s step 7 names it; holds
+- S-053-15: `tests/test_s171_spec_closes.py` runs the gate on a spec pull request whose title, commit, body or hand-made link closes another open issue (REFUSED, exit 6, with the words and the way out), and on one that closes its own issue, a closed one, another repo's or adds no spec (READY); holds

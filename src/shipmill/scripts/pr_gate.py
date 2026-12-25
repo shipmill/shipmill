@@ -331,7 +331,9 @@ the title's or a commit's keyword names that issue, and `  refused: <the title, 
 the body> closes #N, an open issue with a ## Check: link it with --part-of N instead` when one, or
 a closing reference, names an open issue of the repo with a check, and `  refused: <where> closes
 #N, an open pull request` when one names an open pull request of the repo other than
-this one (#1321). The issues and pull requests are read in one GraphQL query, only when a keyword
+this one (#1321). A PR that adds a spec closes no open issue but the one its `item spec_for=` pair, or its
+body's `read spec_for=` reading, names: `  refused: <where> closes #N by <the words>, and ...` (S-053-15).
+The issues and pull requests are read in one GraphQL query, only when a keyword
 names one, or a commit names owner/repo#N or a URL. Read from the text alone, a title or a commit
 message that writes a Dependabot alert as #N (`Dependabot #N`, `Dependabot alert #N`, `Dependabot
 alerts #N and #M`, in any case), which GitHub reads as the repo's issue or pull request #N, is
@@ -387,8 +389,9 @@ or gh failed; 3 a check is still pending, on the PR's head or a base check rerun
 below [autonomy] revert = "act" (spec 079), or an open incident on the latest deploy holds it
 (#1481), or its head lacks its base's current head (#1944); 5 a PR needs the
 maintainer's decision; 6 an agent's PR is refused for its plan, a spec PR names no open feature
-issue, or a PR's closing keyword names the issue it builds part of, an open one with a ## Check (D-76), or an
-open pull request, or its title or a commit writes a Dependabot alert as #N (#1321); 7 a PR only
+issue, or a PR's closing keyword names the issue it builds part of, an open one with a ## Check (D-76), an
+open pull request, or, for a spec PR, another open issue than its spec's (#3318), or its title or a commit
+writes a Dependabot alert as #N (#1321); 7 a PR only
 the maintainer merges, by hand (a `never` zone); 8 a draft PR (D-67); 9 an agent's code PR no review record
 covers (spec 055); 10 a held PR waits for the land window or its spacing (spec 056), or for a fork's
 approved PR to land first (D-218); 2 bad
@@ -448,10 +451,10 @@ import subprocess
 import sys
 import time
 import urllib.parse
-from collections.abc import Callable, Container, Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timezone
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from types import ModuleType
 from typing import Any, NoReturn, TextIO
 
@@ -460,11 +463,9 @@ from shipmill import (
     agent_marker,
     item_marks,
     item_rules,
-    marker_text,
     model,
     question_family,
     review_marks,
-    verdicts,
 )
 from shipmill.config import Refused
 from shipmill.domain import author as author_rules
@@ -494,11 +495,14 @@ from shipmill.domain.gate.merge_verdict import (
 )
 from shipmill.domain.gate.merge_verdict import FAILED as FAILED
 from shipmill.domain.gate.merge_verdict import REFUSED as REFUSED
+from shipmill.domain.gate.spec_text import APPROVED_STATUSES, SPEC_PATH, spec_status
 from shipmill.domain.gate.verdict_inputs import INPUTS, Inputs, unkeyed
-from shipmill.domain.grammar import BACKTICKED, FILES_LINE, SHA
-from shipmill.domain.items import readings
-from shipmill.domain.measures.weekly import covered
+from shipmill.domain.grammar import SHA
+from shipmill.domain.items.plan_section import unfenced
+from shipmill.domain.items.pull_plan import plan_problems, plan_serves
+from shipmill.domain.items.pull_text import spec_refs
 from shipmill.errors import ReleaseError
+from shipmill.forge.gate_files import added_specs, all_files, changed_paths, files_api, modified_specs
 from shipmill.forge.gate_gh import (
     EXECUTE,
     PAUSE,
@@ -513,18 +517,28 @@ from shipmill.forge.gate_gh import (
 from shipmill.forge.gate_threads import ISSUE_BODY, threads_of
 from shipmill.forge.maintainers import Maintainers, gate_permission
 from shipmill.operations import Code, Next, Refusal
-from shipmill.ops import gate_answer
+from shipmill.ops import gate_answer, gate_closing, gate_files, gate_plan, gate_specs
 from shipmill.ops.gate_answer import ACCEPTED_SPEC
+from shipmill.ops.gate_files import Outside
 from shipmill.ops.gate_reason import Reason
-from shipmill.ops.gate_thread import Issues, comments_of, dig_repo
+from shipmill.ops.gate_specs import CHANGES_APPROVED
+from shipmill.ops.gate_thread import (
+    Issues,
+    body_reading,
+    branch_issue,
+    closing_refs,
+    dig_repo,
+    named_issues,
+    parts_of,
+    scoped_issues,
+)
 from shipmill.ops.gate_vetoes import unread_of, vetoes_of
 from shipmill.ops.refusal import HOLD_CODES
 from shipmill.plugin_pin import shipmill_cli
 from shipmill.policy.direction import edits as direction_edits
 from shipmill.script_commands import SCRIPT, child, child_failure
 from shipmill.scripts import gh_call as gh_call  # base_red.py runs gh through it too
-from shipmill.store.merge_base import DIRECTION, NO_BASE, Base, Bases, git, quiet
-from shipmill.store.merge_base import direction_ids as direction_ids  # revert.py and pr_open.py ask the gate's
+from shipmill.store.merge_base import NO_BASE, Base, Bases, git, quiet
 from shipmill.store.same_change import (
     HeadChange,
     file_in,
@@ -543,159 +557,15 @@ REVERT_TITLE = 'Revert "'  # GitHub's own revert pull request's title (#1481)
 HOTFIX_BRANCH = re.compile(r"hotfix/.+")  # a hotfix's base branch, whatever the config (#1481)
 RELEASE_BRANCH = re.compile(r"release/[0-9]+\.[0-9]+")  # the [lanes.hotfix] lane's branch, release/X.Y
 
-PLAN_FIELDS = ("Serves", "Files", "Order", "Proof")
-QUALITY_BAR = "quality bar"
-
-_HEADING = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$")
-_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
-_PLAN_FIELD = re.compile(r"^\s*(?:[-*]\s+)?(" + "|".join(PLAN_FIELDS) + r"):(.*)$")
-_GOAL = re.compile(r"G-[1-9][0-9]*")
-_QUALITY = re.compile(r"Q-[1-9][0-9]*")
-# `quality bar (Q-4, Q-6)` in a `Serves:` line, read before the line is split on commas (#1016)
-_QUALITY_IDS = re.compile(r"quality bar \(([^()]*)\)")
-# a changed file's path that is a spec file, as specs.py's NAME names one, under docs/specs/ (spec 053)
-SPEC_PATH = re.compile(r"docs/specs/[0-9]{3,}-[a-z0-9]+(?:-[a-z0-9]+)*\.md")
 SPEC_BUILT = re.compile(r"\+status: built")  # a patch's added line setting a spec built, as specs.py's STATUS reads it
-NO_ISSUE = (
-    "names no feature issue: open it with the `spec open` command, or record the reading of a person's body "
-    "(`readings record <PR> --of body ... spec_for=#N`) for the open issue it specifies"
-)
-# shipmill's own body (D-62), which holds no prose to record a reading of (#3441): what clears it
-# depends on whether `spec adopt` can write the pair into it
-ADOPT = (
-    "names no feature issue: no `item spec_for=` pair opens its body; run `spec adopt`, which checks the spec and the "
-    "issue its `Spec for #N` line names and writes the pair"
-)
-NOT_OPEN = (
-    "names no feature issue: the `item spec_for=` pair that opens its body names no open issue of the repo; reopen "
-    "that issue, or open the spec's pull request for another with `spec open`"
-)
-NOT_THE_APPS = (
-    "names no feature issue: its body carries the agent marker with no `item spec_for=` pair, and shipmill's App "
-    "didn't open it, so no command writes the pair; open the spec's pull request with `spec open`"
-)
-GRAPHQL_INT = 2**31 - 1  # an issue number past it is no issue, and GraphQL refuses the query
 # the ids an Actions or check run URL names, as a repairs= URL names the failed base run
 _ACTIONS_URL = re.compile(r"https://[^/]+/[^/]+/[^/]+/actions/runs/([0-9]+)(?:/job/([0-9]+)|/attempts/[0-9]+)?/?")
 _CHECK_RUN_URL = re.compile(r"https://[^/]+/[^/]+/[^/]+/runs/([0-9]+)/?")
 
 
-def sections(text: str) -> list[tuple[int, str | None, list[tuple[int, str]]]]:
-    """Split at level-one and level-two headings outside fenced code, as review.py does; the
-    first entry, level 0 and headed None, holds the text before the first heading"""
-    found: list[tuple[int, str | None, list[tuple[int, str]]]] = [(0, None, [])]
-    fence: str | None = None
-    for number, line in enumerate(text.splitlines(), start=1):
-        opened = _FENCE.match(line)
-        if fence is not None:
-            if opened is not None and opened.group(1)[0] == fence[0] and len(opened.group(1)) >= len(fence):
-                fence = None
-        elif opened is not None:
-            fence = opened.group(1)
-        else:
-            heading = _HEADING.match(line)
-            if heading is not None and len(heading.group(1)) <= 2:
-                found.append((len(heading.group(1)), (heading.group(2) or "").strip(), []))
-                continue
-        found[-1][2].append((number, line))
-    return found
-
-
-def plan_fields(body: str) -> dict[str, list[str]] | str:
-    """The `## Plan` section's field lines, each field's values in order, or why there is no one
-    section to read them from"""
-    plans = [lines for level, heading, lines in sections(body) if level == 2 and heading == "Plan"]
-    if not plans:
-        return "no `## Plan` section; an agent's pull request carries its plan (Serves, Files, Order, Proof)"
-    if len(plans) > 1:
-        return "a second `## Plan` section; the body holds one"
-    fields: dict[str, list[str]] = {}
-    for _, line in plans[0]:
-        field = _PLAN_FIELD.match(line)
-        if field is not None:
-            fields.setdefault(field.group(1), []).append(field.group(2).strip())
-    return fields
-
-
-def plan_serves(body: str) -> str | None:
-    """The plan's one non-empty `Serves:` line, or None when plan_problems refuses it for that line"""
-    fields = plan_fields(body)
-    if isinstance(fields, str) or len(fields.get("Serves", [])) != 1:
-        return None
-    return fields["Serves"][0] or None
-
-
-def plan_problems(body: str, ids: frozenset[str]) -> list[str]:
-    """Why a PR body's plan doesn't hold: no `## Plan` section, a missing field, or a
-    `Serves:` naming something other than listed goal ids, `quality bar`, or listed quality-bar
-    ids, alone (`Q-6`) or in `quality bar (Q-4, Q-6)`"""
-    fields = plan_fields(body)
-    if isinstance(fields, str):
-        return [fields]
-    problems = [f"the plan has no `{name}:` line" for name in PLAN_FIELDS if name not in fields]
-    problems += [f"the plan has {len(v)} `{k}:` lines; it holds one" for k, v in fields.items() if len(v) > 1]
-    serves = fields.get("Serves", [""])[0]
-    if "Serves" in fields and not serves:
-        problems.append(f"`Serves:` is empty; it names goal ids from {DIRECTION}, `{QUALITY_BAR}`, or quality-bar ids")
-    grouped = [part.strip() for found in _QUALITY_IDS.finditer(serves) for part in found.group(1).split(",")]
-    for name in (part.strip() for part in _QUALITY_IDS.sub(QUALITY_BAR, serves).split(",") if serves):
-        if name == QUALITY_BAR:
-            continue
-        if not (_GOAL.fullmatch(name) or _QUALITY.fullmatch(name)):
-            problems.append(
-                f"`Serves:` names {name!r}; it names goal ids (G-n), `{QUALITY_BAR}`, or quality-bar ids (Q-n)"
-            )
-        elif name not in ids:
-            problems.append(f"`Serves:` names {name}, which {DIRECTION} doesn't list")
-    for name in grouped:
-        if not _QUALITY.fullmatch(name):
-            problems.append(f"`Serves:` names {name!r} in `{QUALITY_BAR} (...)`; it holds quality-bar ids (Q-n)")
-        elif name not in ids:
-            problems.append(f"`Serves:` names {name}, which {DIRECTION} doesn't list")
-    return problems
-
-
-def unfenced(text: str) -> list[str]:
-    """The lines of a body outside fenced code, with sections()' fence rule"""
-    found: list[str] = []
-    fence: str | None = None
-    for line in text.splitlines():
-        opened = _FENCE.match(line)
-        if fence is not None:
-            if opened is not None and opened.group(1)[0] == fence[0] and len(opened.group(1)) >= len(fence):
-                fence = None
-        elif opened is not None:
-            fence = opened.group(1)
-        else:
-            found.append(line)
-    return found
-
-
-def spec_refs(body: str, reading: model.Marker | None = None) -> list[tuple[str | None, int]]:
-    """The issue a spec pull request is for, its owner/repo (None for a plain #N) and number:
-    shipmill's own body (D-62) names it by the `item spec_for=` pair that opens it as spec open
-    writes it (spec 160); a person's body by the `read spec_for=` of the reading bound to it
-    (body_reading), read against item_marks.HOME as the pair is. A `Spec for` line counts for
-    nothing"""
-    if item_marks.signed(body):
-        own = item_marks.spec_for(body)
-        return [] if own is None else [own]
-    ref = None if reading is None else reading.values.get("spec_for")
-    if not isinstance(ref, model.ItemRef):
-        return []
-    return [(None if ref.repo == item_marks.HOME else ref.repo, ref.number)]
-
-
 def thread_reading(threads: Callable[[], tuple[dict[str, Any], Issues]], bot_login: str | None) -> model.Marker | None:
     """body_reading of the thread threads reads, read when first asked (spec_problems)"""
     return body_reading(threads()[0], bot_login)
-
-
-def body_reading(thread: dict[str, Any] | None, bot_login: str | None) -> model.Marker | None:
-    """The reading bound to the pull request's body (spec 160 section 3), from its thread's read,
-    which gives its body and comments; its refs read against item_marks.HOME, so a plain #N reads
-    as the pull request's own repo. None without a thread or a reading"""
-    return None if thread is None else readings.node_reading(thread, item_marks.HOME, bot_login)
 
 
 def is_revert(body: str) -> bool:
@@ -1285,53 +1155,6 @@ def fetch(number: int, repo: str | None) -> dict[str, Any]:
     return data
 
 
-def all_files(data: dict[str, Any], number: int, repo: str | None) -> tuple[str, ...]:
-    """Every file the PR changes: gh pr view lists the first 100, so past them the files API is
-    read, which pages where `gh pr diff` refuses a diff over 300 files (#630). Each file is its
-    path after the change, as gh pr view's `path` is; the API lists at most 3000, and a partial
-    list stops the gate rather than being judged"""
-    files: tuple[str, ...] = data["files"]
-    if len(files) >= int(data.get("changedFiles") or 0):
-        return files
-    data["statuses"] = files_api(data, number, repo)
-    return tuple(data["statuses"])
-
-
-def files_api(data: dict[str, Any], number: int, repo: str | None) -> dict[str, str]:
-    """Every file the PR changes, from the files API, each with its status (added, modified,
-    renamed, ...); a list short of changedFiles stops the gate. A renamed file's old path is kept
-    in data["previous"]: the review check reads it as a file the PR touches too (spec 055)"""
-    changed = int(data.get("changedFiles") or 0)
-    cmd, env = api(["--paginate", f"repos/{{owner}}/{{repo}}/pulls/{number}/files?per_page=100", "--jq", ".[]"], repo)
-    entries = [json.loads(line) for line in gh(cmd, number, env).splitlines() if line.strip()]
-    statuses = {str(e["filename"]): str(e["status"]) for e in entries}
-    data["previous"] = tuple(str(e["previous_filename"]) for e in entries if e.get("previous_filename"))
-    # a file's patch, None where GitHub omits it past its size limit; a pure rename changes no line (#1486)
-    data["patch_of"] = {
-        str(e["filename"]): str(e["patch"]) if "patch" in e else "" if e.get("changes") == 0 else None for e in entries
-    }
-    if len(statuses) < changed:
-        sys.exit(
-            f"pr_gate: #{number} changes {changed} files but GitHub lists {len(statuses)} (its files API stops at "
-            "3000); the gate judges no partial list: review and land it by hand"
-        )
-    return statuses
-
-
-def added_specs(data: dict[str, Any], number: int, repo: str | None) -> tuple[str, ...]:
-    """The spec files the PR adds (spec 053). The files API is read only when a listed file has a
-    spec's path, or gh pr view lists only part of the files, and not again after all_files read it"""
-    statuses: dict[str, str] | None = data.get("statuses")
-    if statuses is None:
-        files: tuple[str, ...] = data["files"]
-        whole = len(files) >= int(data.get("changedFiles") or 0)
-        if whole and not any(SPEC_PATH.fullmatch(f) for f in files):
-            return ()
-        statuses = files_api(data, number, repo)
-    data["statuses"] = statuses  # read once: the answer's spec comparison asks again (spec 055)
-    return tuple(f for f, status in statuses.items() if status == "added" and SPEC_PATH.fullmatch(f))
-
-
 # the state read of a spec PR's `Spec for` issues (spec 053) with its updatedAt, which a stored
 # verdict's key holds (S-159-1); what a closing keyword names reads CLOSED_ISSUE, its updatedAt too,
 # and a pull request it names reads its state alone, without updatedAt, so nothing is kept
@@ -1345,39 +1168,13 @@ def spec_problems(
     reading: Callable[[], model.Marker | None] = lambda: None,
     bot_login: str | None = None,
 ) -> list[str]:
-    """Why a spec PR is refused (spec 053): it adds a spec file, and its body names no open issue
-    of the repo it is the spec for (spec_refs: its `item spec_for=` pair, or a person's `read
-    spec_for=` reading, read only for a person's body that adds one); a PR that adds none, or
-    edits a spec, isn't checked"""
+    """Why a spec PR is refused (spec 053): it adds a spec file, and its body names no open issue of the
+    repo; a PR that adds none, or edits a spec, isn't checked"""
     if not added_specs(data, number, repo):
         return []
-    body = str(data.get("body") or "")
-    own = item_marks.signed(body)
-    refs = spec_refs(body, None if own else reading())
-    refused = [own_refusal(data, body, number, bot_login) if own else NO_ISSUE]
-    numbers = sorted({n for _, n in refs if 0 < n <= GRAPHQL_INT})
-    if not numbers:
-        return refused
-    name, nodes = issues_of(numbers, number, repo, SPEC_STATE)
-    for owner_repo, n in refs:
-        if owner_repo is not None and owner_repo.lower() != name.lower():
-            continue  # another repo's issue: the spec's feature issue is this repo's
-        node = nodes.get(n)
-        if isinstance(node, dict) and node.get("__typename") == "Issue" and node.get("state") == "OPEN":
-            return []
-    return refused
-
-
-def own_refusal(data: dict[str, Any], body: str, number: int, bot_login: str | None) -> Reason:
-    """Why shipmill's own spec pull request names no open issue, with the command that clears it
-    (#3441), "" when none does: `spec adopt` only on a body with no pair, in a pull request the App
-    opened. Its `Spec for` line is prose, which `spec adopt` reads and this doesn't (S-160-21)"""
-    if item_marks.spec_for(body) is not None:
-        return Reason(Code.SPEC_NO_ISSUE, NOT_OPEN, "")
-    author = author_of(data.get("author") or {})
-    if author != bot_login if bot_login is not None else not author.endswith("[bot]"):
-        return Reason(Code.SPEC_NO_ISSUE, NOT_THE_APPS, "")
-    return Reason(Code.SPEC_NO_ISSUE, ADOPT, f"{shipmill.UVX} spec adopt {number}")
+    body, author = str(data.get("body") or ""), author_of(data.get("author") or {})
+    refusal = functools.partial(gate_specs.own_refusal, body, author, number, bot_login, shipmill.UVX)
+    return gate_specs.spec_problems(body, refusal, reading, lambda named: issues_of(named, number, repo, SPEC_STATE))
 
 
 @dataclass(frozen=True)
@@ -1863,20 +1660,6 @@ def triage_state() -> ModuleType:
     return importlib.import_module("shipmill.state.triage")
 
 
-def commit_messages(data: dict[str, Any], number: int) -> list[tuple[str, str]]:
-    """Each of the PR's commits, its short sha and its whole message, as gh pr view lists them"""
-    commits = data.get("commits")
-    if not isinstance(commits, list):
-        raise GateError(f"gh pr view {number} listed no commits")
-    found = []
-    for commit in commits:
-        if not isinstance(commit, dict) or not isinstance(commit.get("oid"), str):
-            raise GateError(f"a commit of #{number} is not {{oid, messageHeadline, messageBody}}: {commit!r}")
-        message = f"{commit.get('messageHeadline') or ''}\n{commit.get('messageBody') or ''}"
-        found.append((commit["oid"][:7], message))
-    return found
-
-
 # An issue a closing keyword names, read with its body's facts and its comments, so a person's body
 # is told to have a check by its `read check=yes` reading alone (spec 160 section 3)
 CLOSED_ISSUE = (
@@ -1885,95 +1668,32 @@ CLOSED_ISSUE = (
 )
 
 
+def spec_issue(
+    data: dict[str, Any], number: int, repo: str | None, thread: dict[str, Any], bot_login: str | None
+) -> int | None:
+    """The issue of its repo a pull request that adds a spec was written for (S-053-15); None for one that
+    adds none, or names none, which spec_problems refuses"""
+    if not added_specs(data, number, repo):
+        return None
+    home = dig_repo(thread, number).lower()
+    refs = spec_refs(str(data.get("body") or ""), body_reading(thread, bot_login))
+    return next((n for of, n in refs if of is None or of.lower() == home), None)
+
+
 def closing_problems(
-    data: dict[str, Any], number: int, repo: str | None, thread: dict[str, Any], bot_login: str | None = None
-) -> list[str]:
-    """Why the PR is refused for its closing keywords (D-76, D-79). A commit's keyword counts
-    anywhere in its message, as GitHub closes by it: commit_closes' rule (#988). The title is read
-    by triage_state.py's title_closes, the rule shipped.py reads too: one anywhere outside a code
-    span, naming owner/repo#N naming nothing, as the squash commit it becomes (D-96, #987). The body
-    closes by GitHub's closing references alone (closing_refs, spec 160 E5), never its keywords'
-    text. The title's or a commit's keyword naming the issue the pull request builds part of
-    (parts_of: the `item part_of=` pair, or a person's `read part_of=`), then the title's, a
-    commit's, or a closing reference's naming an open issue of the repo with a check (the
-    `item check=yes` pair of shipmill's body, the `read check=yes` reading of a person's, as
-    triage_state.py's has_check reads it, never a `## Check` section), read once in GraphQL for
-    every number the keywords name; a commit naming owner/repo#N or an issue's URL takes that
-    read even when nothing else is named, since it names the PR's repo. In the same read, a keyword
-    naming an open pull request other than this one (#1321). And, read
-    from the text alone, a title or a commit writing a Dependabot alert as #N (dependabot_alerts)"""
-    ts = triage_state()
-    title_text = str(data.get("title") or "")
-    messages = commit_messages(data, number)
-    alerts = [("the title", n) for n in dependabot_alerts(title_text)]
-    alerts += [(f"commit {sha}", n) for sha, text in messages for n in dependabot_alerts(text)]
-    parts = parts_of(data, thread, bot_login)
-    title = [("the title", n) for n in sorted(ts.title_closes(title_text))]
-    commits = [(f"commit {sha}", ref) for sha, text in messages for ref in commit_closes(ts, text)]
-    in_body = [("the body", n) for n in closing_refs(thread, number)]
-    read: tuple[str, dict[int, dict[str, Any] | None]] | None = None
-    if any(owner is not None for _, (owner, _) in commits):
-        every = {n for _, n in title + in_body} | {n for _, (_, n) in commits}
-        wanted = sorted(n for n in every if 0 < n <= GRAPHQL_INT)
-        read = issues_of(wanted, number, repo, CLOSED_ISSUE, "state") if wanted else ("", {})
-    own = read[0].lower() if read is not None else ""
-    # the title and the commits: what lands as commits under a squash merge
-    landed = title + [(where, n) for where, (owner, n) in commits if owner is None or owner.lower() == own]
-    parted = [(where, n) for where, n in landed if n in parts]
-    problems: list[str] = [
-        Reason(Code.CLOSES_PART_OF, f"{where} closes #{n}, which the pull request builds part of")
-        for where, n in parted
-    ]
-    problems += [
-        Reason(Code.DEPENDABOT_NUMBER, f"{where} writes Dependabot alert #{n}: write alert {n} or its URL")
-        for where, n in alerts
-    ]
-    named = [pair for pair in landed if pair not in parted] + in_body
-    numbers = sorted({n for _, n in named if 0 < n <= GRAPHQL_INT})
-    if not numbers:
-        return problems
-    _, nodes = read if read is not None else issues_of(numbers, number, repo, CLOSED_ISSUE, "state")
-    for where, n in named:
-        node = nodes.get(n)
-        if not isinstance(node, dict) or node.get("state") != "OPEN":
-            continue
-        if node.get("__typename") == "PullRequest" and n != number:
-            problems.append(Reason(Code.CLOSES_PULL_REQUEST, f"{where} closes #{n}, an open pull request"))
-        elif node.get("__typename") == "Issue" and item_rules.has_check(node, bot_login):
-            checked = f"{where} closes #{n}, an open issue with a ## Check: link it with --part-of {n} instead"
-            problems.append(Reason(Code.CLOSES_CHECKED_ISSUE, checked))
-    return problems
+    data: dict[str, Any],
+    number: int,
+    repo: str | None,
+    thread: dict[str, Any],
+    bot_login: str | None = None,
+    spec_issue: int | None = None,
+) -> list[Reason]:
+    """gate_closing's refusals, the numbers a closer names read once in GraphQL"""
 
+    def read(numbers: list[int]) -> Issues:
+        return issues_of(numbers, number, repo, CLOSED_ISSUE, "state")[1]
 
-# a Dependabot alert written as #N (#1321): `Dependabot #N`, `Dependabot alert #N`, `Dependabot
-# alerts #N and #M`, `#N, #M` and `#N, and #M` too, in any case; each #N of it is an alert's number,
-# which GitHub reads as the repo's issue or pull request of that number
-DEPENDABOT = re.compile(
-    r"\bdependabot(?:\s+alerts?)?:?\s+#[0-9]+\b(?:\s*(?:,\s*(?:and\s+)?|and\s+|&\s*)#[0-9]+\b)*", re.IGNORECASE
-)
-
-
-def dependabot_alerts(text: str) -> list[int]:
-    """The alert numbers a text writes as #N after Dependabot, in order, each once"""
-    found: list[int] = []
-    for match in DEPENDABOT.finditer(text):
-        found += [n for n in map(int, re.findall(r"#([0-9]+)", match.group(0))) if n not in found]
-    return found
-
-
-def commit_closes(ts: ModuleType, message: str) -> list[tuple[str | None, int]]:
-    """Each issue a commit message's closing keywords name, as GitHub closes by them once the
-    commit reaches the default branch (D-79, #988): any of triage_state.py's KEYWORDS as a whole
-    word, in any case, an optional colon, whitespace, then #N, owner/repo#N, or an issue's URL
-    https://github.com/owner/repo/issues/N (#993; a /pull/N URL names nothing), anywhere in the
-    message, mid-line, in backticks, and in a fence too. Each with its owner/repo, None for #N; a
-    number past 18 digits (`domain.grammar`'s NUMBER) names nothing"""
-    closer = re.compile(
-        rf"\b{ts.KEYWORDS}:?\s+(?:([\w.-]+/[\w.-]+)?#([0-9]{{1,18}})"
-        r"|https://github\.com/([\w.-]+/[\w.-]+)/issues/([0-9]{1,18}))\b",
-        re.IGNORECASE,
-    )
-    return [(owner or url_owner or None, int(n or url_n)) for owner, n, url_owner, url_n in closer.findall(message)]
+    return gate_closing.closing_problems(data, number, thread, read, bot_login, spec_issue)
 
 
 def retro() -> ModuleType:
@@ -2014,199 +1734,6 @@ def record_pull(
         err.write(f"item cache: read-only: {why}\n")
 
 
-def named_issues(data: dict[str, Any], number: int, thread: dict[str, Any], bot_login: str | None) -> list[int]:
-    """The issues the pull request names (spec 160 E1, E5): those GitHub's closing references link
-    (closing_refs), those its title closes as the squash commit it becomes (triage_state.py's
-    title_closes, D-96), and the one it builds part of (parts_of). A body's closing keyword or
-    `Part of #N` line counts for nothing beyond what GitHub links"""
-    refs = triage_state().title_closes(str(data.get("title") or ""))
-    refs |= {*closing_refs(thread, number), *parts_of(data, thread, bot_login)}
-    return sorted(n for n in refs if 0 < n <= GRAPHQL_INT and n != number)
-
-
-def closing_refs(thread: dict[str, Any], number: int) -> list[int]:
-    """The issues of the pull request's own repo GitHub's closing references link (spec 160 E5):
-    what GitHub reads in its body, or a link by hand, never a keyword's text. The first 100; a
-    shape the gate can't read stops it"""
-    found = thread.get("closingIssuesReferences")
-    nodes = found.get("nodes") if isinstance(found, dict) else None
-    if not isinstance(nodes, list):
-        raise GateError(f"the thread of #{number} has no closingIssuesReferences nodes: {found!r}")
-    own = dig_repo(thread, number).lower()
-    named: set[int] = set()
-    for node in nodes:
-        repository = node.get("repository") if isinstance(node, dict) else None
-        name = repository.get("nameWithOwner") if isinstance(repository, dict) else None
-        if not isinstance(name, str) or not isinstance(node.get("number"), int):
-            raise GateError(f"a closing reference of #{number} names no issue: {node!r}")
-        if name.lower() == own:
-            named.add(node["number"])
-    return sorted(named)
-
-
-def parts_of(data: dict[str, Any], thread: dict[str, Any] | None, bot_login: str | None) -> set[int]:
-    """The issue the pull request builds part of (spec 160 E1): shipmill's own body (D-62) by the
-    `item part_of=` pair opening it, as `shipmill pr open --part-of` writes it; a person's by the
-    `read part_of=` of the reading bound to it (body_reading), a plain #N, as spec_refs reads a
-    spec pull request. A `Part of #N` line counts for nothing"""
-    body = str(data.get("body") or "")
-    if item_marks.signed(body):
-        own = item_marks.part_of(body)
-        return set() if own is None else {own}
-    reading = body_reading(thread, bot_login)
-    ref = None if reading is None else reading.values.get("part_of")
-    return {ref.number} if isinstance(ref, model.ItemRef) and ref.repo == item_marks.HOME else set()
-
-
-# spec 085: the comments whose first line gives an issue's allowed files, and the gate's lines for them
-ALLOWING = ("Triage: **implement**", "Proposed plan:")
-FILES_SHOWN = 20  # the outside paths printed one a line; the rest are counted
-OUTSIDE = "{path} is outside what {issues} {verb}"
-OUTSIDE_MORE = "and {more} more outside the allowed files"
-CHANGED_SINCE = ", and changed since the answer at {sha7}"  # S-085-14, D-131: why it asks again
-FILES_UNREAD = "#{issue}'s allowed files can't be read: {why}"
-FILES_CUT_OFF = "the thread of #{issue} is cut off at 100 comments: its allowed files can't be read, so a person looks"
-FILES_EDITED = "the allowance on #{issue} changed after this pull request opened"  # S-085-13, D-106
-
-
-@dataclass(frozen=True)
-class Allowance:
-    """What an issue lets an agent's pull request change (spec 085): the paths of its counting
-    comment's `Files:` lines, None when it declares no allowance, or the line saying why they can't
-    be read, which holds the pull request (fail closed)"""
-
-    issue: int
-    paths: tuple[str, ...] | None = None
-    unread: str = ""
-
-
-def allowance(node: object, issue: int, opened: datetime, bot_login: str | None) -> Allowance:
-    """Issue's allowed files, read from its thread as GraphQL gives it (THREAD): the newest comment
-    whose first line past its leading marker lines (allowing_line) starts `Triage: **implement**` or
-    `Proposed plan:`, by the --bot-login or an
-    OWNER, MEMBER, or COLLABORATOR (retro.py's trusted), created before the pull request opened
-    (opened). Each of its lines outside a fence that starts `Files:`, after an optional list bullet,
-    adds its backticked paths (metrics.py's FILES_LINE and BACKTICKED, the plan's reading); such a
-    line naming no path, or an empty, absolute, or `..` one, can't be read. A counting comment with
-    no `Files:` line, no counting comment, or a number that is no issue declares none, save a thread
-    cut off at its newest 100 comments with no counting comment among them, which can't be read.
-    A counting comment edited when or after the pull request opened (its lastEditedAt; absent or
-    null, never edited) holds it with FILES_EDITED, whatever the edit says (S-085-13, D-106)"""
-    if not isinstance(node, dict) or node.get("__typename") != "Issue":
-        return Allowance(issue)
-    rt = retro()
-    bots = frozenset({bot_login}) if bot_login else frozenset()
-    comments, whole = comments_of(node, f"#{issue}")
-    counting = [
-        c
-        for c in comments
-        if allowing_line(c["body"]).startswith(ALLOWING)
-        and rt.trusted(c, bots)
-        and moment(c["createdAt"], f"a comment of #{issue}'s createdAt") < opened
-    ]
-    if not counting:
-        cut_off = Reason(Code.ALLOWANCE_CUT_OFF, FILES_CUT_OFF.format(issue=issue))
-        return Allowance(issue) if whole else Allowance(issue, unread=cut_off)
-    if any(edited_since(c, issue, opened) for c in counting):
-        return Allowance(issue, unread=Reason(Code.ALLOWANCE_EDITED, FILES_EDITED.format(issue=issue)))
-    paths, why = files_lines(counting[-1]["body"])
-    if why:
-        return Allowance(issue, unread=Reason(Code.ALLOWANCE_UNREADABLE, FILES_UNREAD.format(issue=issue, why=why)))
-    return Allowance(issue, paths)
-
-
-def files_lines(body: str) -> tuple[tuple[str, ...] | None, str]:
-    """The allowed files a counting comment's body names, and why they can't be read ("" when
-    they can): each of its lines outside a fence that starts `Files:`, after an optional list
-    bullet (metrics.py's FILES_LINE), adds its backticked paths (BACKTICKED); the first such line
-    files_problem refuses gives the why. None with no `Files:` line. shipmill gh's write-side check
-    reads a verdict by it too, before it is posted (#2708)"""
-    paths: list[str] = []
-    count = 0
-    for line in unfenced(body):
-        found = FILES_LINE.match(line)
-        if found is None:
-            continue
-        count += 1
-        named = BACKTICKED.findall(found.group("paths"))
-        why = files_problem(named)
-        if why:
-            return None, why
-        paths += named
-    return (tuple(paths) if count else None), ""
-
-
-def allowing_line(body: str) -> str:
-    """The line of a comment ALLOWING is matched against: its first line past the leading
-    `<!-- shipmill:... -->` marker lines (marker_text.marker_line), each with the visible line
-    right above it (spec 160), so a `Proposed plan:` written under the needs-decision pair, as
-    `shipmill triage verdict plan` writes it, counts (#1594); a marker after text, or another HTML
-    comment, is the line itself"""
-    lines = body.lstrip().split("\n")
-    lead = 0
-    while lead < len(lines):
-        if marker_text.marker_line(lines[lead]):
-            lead += 1
-        elif lead + 1 < len(lines) and lines[lead].strip() and marker_text.marker_line(lines[lead + 1]):
-            lead += 2  # a marker's visible line, then the marker
-        else:
-            break
-    first: str = retro().first_line("\n".join(lines[lead:]))
-    return first
-
-
-def edited_since(comment: dict[str, Any], issue: int, opened: datetime) -> bool:
-    """Whether comment was edited when or after the pull request opened: its lastEditedAt, which
-    THREAD asks and GitHub gives as null for a comment never edited; a value that is no timestamp
-    stops the gate"""
-    raw = comment.get("lastEditedAt")
-    return raw is not None and moment(raw, f"a comment of #{issue}'s lastEditedAt") >= opened
-
-
-def files_problem(named: list[str]) -> str:
-    """Why a `Files:` line's backticked paths can't be read, or "" when they can"""
-    if not named:
-        return "`Files:` names no path in backticks"
-    for path in named:
-        if not path.strip():
-            return "`Files:` names an empty path"
-        if path.startswith("/"):
-            return f"`Files:` names an absolute path, `{path}`"
-        if ".." in path:
-            return f"`Files:` names a path holding `..`, `{path}`"
-    return ""
-
-
-# #1943: an agent branch's name, <prefix>/<N>-<slug> (D-91's shape, such as fix/1943-y), names issue N
-BRANCH_ISSUE = re.compile(r"[A-Za-z0-9._-]+/([1-9][0-9]*)-[A-Za-z0-9._-]+")
-
-
-def branch_issue(thread: dict[str, Any], number: int) -> int | None:
-    """The issue the pull request's head branch names, `<prefix>/<N>-<slug>` (BRANCH_ISSUE), from its
-    headRefName, which pull_field asks and GitHub answers whenever asked: a thread without the field
-    (a read that didn't ask it), a name of another shape, or the pull request's own number names
-    none, and a name that is no string stops the gate (#1943)"""
-    if "headRefName" not in thread:
-        return None
-    name = thread["headRefName"]
-    if not isinstance(name, str):
-        raise GateError(f"#{number}'s headRefName is not a branch name: {name!r}")
-    found = BRANCH_ISSUE.fullmatch(name)
-    if found is None:
-        return None
-    issue = int(found.group(1))
-    return issue if issue <= GRAPHQL_INT and issue != number else None
-
-
-def scoped_issues(data: dict[str, Any], number: int, thread: dict[str, Any], bot_login: str | None) -> list[int]:
-    """The issues whose allowed files hold the pull request (spec 085): those it closes or builds
-    part of (named_issues) and the one its head branch names (branch_issue), whatever the body
-    links, so a body edited to drop its link drops no hold (#1943)"""
-    named = named_issues(data, number, thread, bot_login)
-    extra = branch_issue(thread, number)
-    return named if extra is None or extra in named else sorted({*named, extra})
-
-
 def with_branch_issue(
     data: dict[str, Any], number: int, repo: str | None, thread: dict[str, Any], issues: Issues
 ) -> Issues:
@@ -2218,30 +1745,6 @@ def with_branch_issue(
     return {**issues, **issues_of([extra], number, repo, ISSUE_BODY)[1]}
 
 
-@dataclass(frozen=True)
-class Outside:
-    """The changed paths no declared allowance covers (spec 085), and the issues declaring one"""
-
-    paths: tuple[str, ...]
-    issues: tuple[int, ...]
-
-    def lines(self, lifted: Container[str] = (), answered: str | None = None) -> tuple[str, ...]:
-        """A files: line for each path not lifted, naming every issue that declares an allowance,
-        and, past an answer at the head answered, that the path changed since (S-085-14, D-131),
-        FILES_SHOWN of them, then how many more"""
-        kept = [path for path in self.paths if path not in lifted]
-        names = ", ".join(f"#{issue}" for issue in self.issues)
-        verb = "allows" if len(self.issues) == 1 else "allow"
-        tail = CHANGED_SINCE.format(sha7=answered[:7]) if answered else ""
-        lines = [
-            Reason(Code.FILE_OUTSIDE, OUTSIDE.format(path=path, issues=names, verb=verb) + tail)
-            for path in kept[:FILES_SHOWN]
-        ]
-        if len(kept) > FILES_SHOWN:
-            lines.append(Reason(Code.FILE_OUTSIDE, OUTSIDE_MORE.format(more=len(kept) - FILES_SHOWN)))
-        return tuple(lines)
-
-
 def files_hold(
     data: dict[str, Any],
     number: int,
@@ -2251,114 +1754,12 @@ def files_hold(
     bot_login: str | None,
     base: Base,
 ) -> tuple[tuple[str, ...], Outside | None]:
-    """The files: lines of an agent's open pull request (spec 085), from the threads threads_of read
-    and with_branch_issue's: each scoped issue's (scoped_issues: named, or its branch's) allowance
-    that can't be read, else the changed paths outside the declared allowances (outside_of), with
-    those paths, which an answer may lift one by one (S-085-14, D-131); none when no scoped issue
-    declares one, and then the files aren't read"""
+    """The files: lines of an agent's open pull request (spec 085), by the allowances of its scoped_issues"""
     opened = moment(thread.get("createdAt"), f"#{number}'s createdAt")
-    found = [allowance(issues.get(n), n, opened, bot_login) for n in scoped_issues(data, number, thread, bot_login)]
-    unread = tuple(a.unread for a in found if a.unread)
-    if unread:
-        return unread, None
-    if all(a.paths is None for a in found):
-        return (), None
-    outside = outside_of(found, changed_paths(data, number, repo), base.settings.fragments)
-    return (outside.lines() if outside else ()), outside
-
-
-def outside_of(allowances: Iterable[Allowance], changed: Iterable[str], fragments: str | None) -> Outside | None:
-    """Each changed path no declared allowance covers (metrics.py's covered: equal, under a path
-    ending in `/`, or a match by spec 061's grammar), a file directly inside the fragments folder
-    always covered, with every issue that declares one; None when none declares one"""
-    declared = [a for a in allowances if a.paths is not None]
-    if not declared:
-        return None
-    union = [p for a in declared for p in a.paths or ()]
-
-    def fragment(path: str) -> bool:
-        return fragments is not None and PurePosixPath(path).parent.as_posix() == fragments
-
-    outside = [path for path in dict.fromkeys(changed) if not covered(path, union) and not fragment(path)]
-    return Outside(tuple(outside), tuple(sorted(a.issue for a in declared)))
-
-
-# S-122-7, S-122-8, D-139: the files an approved spec its issue builds allows to its build
-SPEC_PATH = re.compile(r"docs/specs/[0-9]{3,}-[a-z0-9]+(?:-[a-z0-9]+)*\.md")
-NAMING_SECTIONS = frozenset({"Behaviour", "Acceptance criteria"})
-SECTION_HEADING = re.compile(r"^## (.+?)\s*$")
-GLOB_CHARS = ("*", "?", "[", "{")
-
-
-def spec_paths(text: str) -> list[str]:
-    """The relative paths a spec writes in code spans in its Behaviour or Acceptance criteria
-    section: a span with no white space or glob character that files_problem reads as a path, and
-    holds a `/` or ends in a file's extension (specs.py's EXTENSION); a folder, ending in `/`, is none"""
-    sp = specs_script()
-    section, lines = "", []
-    for line in text.splitlines():
-        heading = SECTION_HEADING.match(line)
-        if heading is not None:
-            section = heading.group(1)
-        elif section in NAMING_SECTIONS:
-            lines.append(line)
-    found = []
-    for _, span in sp.SPAN.findall("\n".join(lines)):
-        span = span.strip()
-        if not span or any(c.isspace() for c in span) or any(c in span for c in GLOB_CHARS):
-            continue
-        if files_problem([span]) or span.startswith("-") or span.endswith("/"):
-            continue
-        if "/" in span or sp.EXTENSION.match(span):
-            found.append(span)
-    return found
-
-
-NOT_TESTS = frozenset({"conftest.py", "__init__.py"})  # fixtures and package setup every test runs
-
-
-def is_test_file(path: str) -> bool:
-    """A test file (S-122-8): under a tests/ directory, or named test_* or *_test.*; never one
-    under .github/ (a workflow), nor a conftest.py or __init__.py, which other tests import"""
-    pure = PurePosixPath(path)
-    if pure.parts[0] == ".github" or pure.name in NOT_TESTS:
-        return False
-    return "tests" in pure.parts[:-1] or pure.name.startswith("test_") or pure.stem.endswith("_test")
-
-
-def proven_ids(text: str) -> set[str]:
-    """The criterion ids text's lines name as specs.py coverage reads a test's name or a
-    `proves:` line"""
-    sp = specs_script()
-    ids = set()
-    for pattern in (sp.PY_NAME, sp.GO_NAME, sp.RS_NAME):
-        ids |= {f"S-{int(m.group(2)):03d}-{int(m.group(3))}" for m in pattern.finditer(text)}
-    for m in sp.JS_NAME.finditer(text):
-        spec, k = (m.group(2), m.group(3)) if m.group(1) else (m.group(5), m.group(6))
-        ids.add(f"S-{int(spec):03d}-{int(k)}")
-    for pattern in (sp.HASH_PROVES, sp.SLASH_PROVES):
-        for line in pattern.finditer(text):
-            ids |= {f"S-{int(a):03d}-{int(b)}" for a, b in sp.PROVEN_ID.findall(line.group(1))}
-    return ids
-
-
-def issue_builds(node: dict[str, Any], bot_login: str | None) -> str | None:
-    """The spec file an issue builds part of (S-122-7, #3039): the `item builds=` pair opening
-    shipmill's own body (D-62, the App's where a --bot-login names it), or the `read builds=`
-    reading bound to a person's body at its edited time, so an edit after the reading binds none;
-    never a path its prose names. None for any other issue, or a path that is no spec file"""
-    texts = readings.node_texts(node, item_marks.HOME, bot_login)
-    body = next((text for text in texts if text.of.id is None), None)
-    if body is None:
-        return None
-    if body.own:
-        found = item_marks.of_text(body)
-        path = None if found is None else found.builds
-    else:
-        reading = readings.body_reading(texts)
-        named = None if reading is None else reading.values.get("builds")
-        path = named.text if isinstance(named, model.Token) else None
-    return path if path is not None and SPEC_PATH.fullmatch(path) else None
+    nodes = {n: issues.get(n) for n in scoped_issues(data, number, thread, bot_login)}
+    changed = functools.partial(changed_paths, data, number, repo)
+    ask = f"{shipmill.UVX} decision ask {number} --to <maintainer> --zone {gate_answer.SCOPE}"
+    return gate_files.files_hold(nodes, opened, changed, base.settings.fragments, bot_login, ask)
 
 
 def spec_allowed(
@@ -2370,95 +1771,18 @@ def spec_allowed(
     checkout: str,
     bot_login: str | None,
 ) -> Outside:
-    """outside without the paths an approved spec allows its build (S-122-7, S-122-8, D-139): for
-    each scoped issue that builds a spec file (issue_builds) whose text on origin/<base> says
-    `status: approved` or `status: built`, each path its Behaviour or Acceptance criteria name in a
-    code span (spec_paths), covered as an allowed path is, and a test file whose own change adds a
-    test named for one of its criteria. A head the checkout can't read lifts no test file"""
+    """outside without the paths an approved spec on origin/<base> allows its build (S-122-7, S-122-8). A
+    head the checkout can't read lifts no test file"""
     base_ref = base_of(data, checkout)
     read = file_in(checkout)
-    named: list[str] = []
-    criteria: set[str] = set()
-    sp = specs_script()
-    bots = frozenset({bot_login}) if bot_login else frozenset()
-    for n in scoped_issues(data, number, thread, bot_login):
-        node = issues.get(n)
-        if not isinstance(node, dict) or node.get("__typename") != "Issue":
-            continue
-        # an outsider's body widens nothing, read or not (S-085-13's reading, D-106)
-        if not retro().trusted(node, bots):
-            continue
-        spec = issue_builds(node, bot_login)
-        if spec is not None:
-            text = read(base_ref, spec)
-            if text is None or spec_status(text) not in APPROVED_STATUSES:
-                continue
-            named += spec_paths(text)
-            spec_id = f"S-{int(spec.split('/')[-1].split('-')[0]):03d}"
-            for line in text.splitlines():
-                found = sp.CRITERION.match(line)
-                if found is not None and f"S-{found.group(1)}" == spec_id:
-                    criteria.add(f"{spec_id}-{int(found.group(2))}")
-    if not named and not criteria:
-        return outside
-    own: list[dict[bytes, patch.LineChange] | None] = []
+    own = functools.cache(lambda: own_lines(checkout, base_ref, str(data["headRefOid"])) or {})
 
-    def proves(path: str) -> bool:
-        if not criteria or not is_test_file(path):
-            return False
-        if not own:
-            own.append(own_lines(checkout, base_ref, str(data["headRefOid"])))
-        lines = own[0]
-        change = lines.get(patch.diff_key(path)) if lines is not None else None
-        if change is None:
-            return False
-        added = b"\n".join(change[2]).decode("utf-8", "replace")
-        return bool(proven_ids(added) & criteria)
+    def added(path: str) -> str:
+        change = own().get(patch.diff_key(path))
+        return "" if change is None else b"\n".join(change[2]).decode("utf-8", "replace")
 
-    kept = tuple(p for p in outside.paths if not covered(p, named) and not proves(p))
-    return Outside(kept, outside.issues)
-
-
-def files_outside(allowances: Iterable[Allowance], changed: Iterable[str], fragments: str | None) -> tuple[str, ...]:
-    """outside_of's files: lines, FILES_SHOWN of them, then how many more"""
-    outside = outside_of(allowances, changed, fragments)
-    return outside.lines() if outside else ()
-
-
-def changed_paths(data: dict[str, Any], number: int, repo: str | None) -> tuple[str, ...]:
-    """Every path the pull request changes, past gh pr view's first hundred too, and each renamed
-    file's old path, from the files API (spec 085)"""
-    data["files"] = all_files(data, number, repo)
-    if "previous" not in data:
-        data["statuses"] = files_api(data, number, repo)
-    return (*data["files"], *data["previous"])
-
-
-# #1767: the gate's line for a plan that misses the goals its issue's triage verdict serves
-SERVES_MISSED = "`Serves:` names {serves}, but the triage verdict on #{issue} serves {goals}: name one of its goals"
-
-
-def verdict_goals(node: object, issue: int, opened: datetime, bot_login: str | None) -> tuple[str, ...]:
-    """The goals issue's triage verdict serves (#1767), read from its thread as GraphQL gives it
-    (THREAD): the newest comment a verdict pair opens (spec 160, `verdicts`), by the --bot-login or
-    an OWNER, MEMBER, or COLLABORATOR (retro.py's trusted), created before the pull request opened,
-    the allowance's newest-wins rule (spec 085, D-106); the goal ids its marker's `serves` names.
-    None without such a comment (a thread cut off at 100 comments with none among them too), a
-    verdict naming no goal (a bug fix), or a number that is no issue: the plan is then read as
-    before"""
-    if not isinstance(node, dict) or node.get("__typename") != "Issue":
-        return ()
-    rt = retro()
-    bots = frozenset({bot_login}) if bot_login else frozenset()
-    comments, _ = comments_of(node, f"#{issue}")
-    found = [
-        read
-        for c in comments
-        if (read := verdicts.read(c["body"], verdicts.REPO)) is not None
-        and rt.trusted(c, bots)
-        and moment(c["createdAt"], f"a comment of #{issue}'s createdAt") < opened
-    ]
-    return tuple(goal.goal for goal in found[-1].serves) if found else ()
+    nodes = [issues.get(n) for n in scoped_issues(data, number, thread, bot_login)]
+    return gate_files.spec_allowed(outside, nodes, bot_login, functools.partial(read, base_ref), added)
 
 
 def serves_missed(
@@ -2468,75 +1792,35 @@ def serves_missed(
     issues: Issues,
     bot_login: str | None,
     ids: frozenset[str],
-) -> tuple[str, ...]:
-    """The refused: lines of an agent's pull request whose plan's `Serves:` names none of the goals
-    an issue's triage verdict serves (verdict_goals) that the direction still lists (ids; a plan
-    can't name an unlisted one), one for each such issue it closes or builds part of, from the
-    threads threads_of read (#1767); none for a plan without one `Serves:` line, which
-    plan_problems refuses already"""
-    serves = plan_serves(str(data.get("body") or ""))
-    if serves is None:
-        return ()
-    named = {part.strip() for part in _QUALITY_IDS.sub(QUALITY_BAR, serves).split(",")}
+) -> tuple[Reason, ...]:
+    """The refused: lines of a plan that serves none of the goals its issues' verdicts name (#1767)"""
     opened = moment(thread.get("createdAt"), f"#{number}'s createdAt")
-    found: list[str] = []
-    for n in named_issues(data, number, thread, bot_login):
-        goals = tuple(g for g in verdict_goals(issues.get(n), n, opened, bot_login) if g in ids)
-        if goals and not named.intersection(goals):
-            missed = SERVES_MISSED.format(serves=serves, issue=n, goals=", ".join(goals))
-            found.append(Reason(Code.SERVES_OTHER_GOAL, missed))
-    return tuple(found)
-
-
-APPROVED_STATUSES = ("approved", "built")  # a spec whose Behaviour a change asks about (D-81, #1311)
-CHANGES_APPROVED = "{spec} changes approved Behaviour"
-
-
-def modified_specs(data: dict[str, Any], number: int, repo: str | None) -> tuple[str, ...]:
-    """The spec files the PR modifies (the files API's `status: modified`), read as added_specs
-    reads the ones it adds, and from the same read"""
-    added_specs(data, number, repo)
-    statuses: dict[str, str] = data.get("statuses") or {}
-    return tuple(f for f, status in statuses.items() if status == "modified" and SPEC_PATH.fullmatch(f))
-
-
-def spec_status(text: str) -> str | None:
-    """A spec's status, its first `status: <word>` line, as specs.py reads it; None without one"""
-    for line in text.splitlines():
-        found = specs_script().STATUS.match(line)
-        if found is not None:
-            status: str = found.group(1)
-            return status
-    return None
+    nodes = {n: issues.get(n) for n in named_issues(data, number, thread, bot_login)}
+    return gate_plan.serves_missed(plan_serves(str(data.get("body") or "")), nodes, opened, bot_login, ids)
 
 
 def approved_edits(data: dict[str, Any], number: int, repo: str | None, checkout: str) -> list[str]:
-    """Each approved or built spec the PR changes past its format (D-81, #1311): for every spec file
-    it modifies whose text on origin/<base> says `status: approved` or `status: built`, specs.py
-    same-approval --base origin/<base> compares the PR's own change to it, base against head (the
-    merge-base as the answered head, whose own change is none). Exit 0, only format, the status:
-    line, or what the split's docs PR and the build PR fill in under Issues and Verification (D-233),
-    keeps the verdict; exit 1 asks. An approved spec the PR renames (the files API's
-    previous_filename) asks by its old path, unread: same-approval reads one path at both
-    commits. A spec PR's added spec is spec_problems'"""
+    """Each approved or built spec on origin/<base> the PR changes past its format (D-81, #1311), as specs.py
+    same-approval compares its own change to it, base against head (the merge-base as the answered head,
+    whose own change is none): exit 1 asks (D-233)"""
     approved, moved = approved_on_base(data, number, repo, checkout)
-    found = [CHANGES_APPROVED.format(spec=s) for s in moved]
     if not approved:
-        return found
+        return gate_specs.approved_edits((), moved, lambda spec: False)
     base_ref = base_of(data, checkout)
     head = str(data["headRefOid"])
     if not has_commit(checkout, head):
         fetch = f"git -C {checkout} fetch origin refs/pull/{number}/head"  # a fork's head is on no branch (#3260)
         raise GateError(f"#{number}'s head {head[:7]} is not in {checkout}: run `{fetch}`")
     merge_base = git(checkout, "merge-base", base_ref, head).strip()
-    for spec in approved:
+
+    def changed(spec: str) -> bool:
         cmd = [*SPECS_COMMAND, "same-approval", "--base", base_ref, spec, merge_base, head]
         proc = subprocess.run(cmd, capture_output=True, text=True, cwd=checkout)
         if proc.returncode not in (0, 1):
             raise GateError(f"specs.py same-approval {spec} failed for #{number}: {proc.stderr.strip()}")
-        if proc.returncode == 1:
-            found.append(CHANGES_APPROVED.format(spec=spec))
-    return found
+        return proc.returncode == 1
+
+    return gate_specs.approved_edits(approved, moved, changed)
 
 
 def changes_approved(spec: str) -> str:
@@ -3524,8 +2808,9 @@ def judge_all(
         bases = Bases(args.checkout, args.repo, cwd or ".", io.StringIO() if args.json else err)
         classifier = Classifier(bases.checkout, args.tool)
         specs: dict[tuple[int, str, str], tuple[str, ...]] = {}  # by PR, head, and body: a --wait reads each once
-        # the same, the title, and its closing references and part_of, for its closing keywords (D-76, #987)
-        closings: dict[tuple[int, str, str, str, tuple[tuple[int, ...], tuple[int, ...]]], tuple[str, ...]] = {}
+        # the same, the title, its closing references and part_of, and the issue a spec is for (D-76, #987, #3318)
+        links_of = tuple[tuple[int, ...], tuple[int, ...]]
+        closings: dict[tuple[int, str, str, str, links_of, int | None], tuple[str, ...]] = {}
         edits: dict[tuple[int, str], tuple[str, ...]] = {}  # the approved specs each head changes (#1311)
         maintainers: dict[frozenset[str], Maintainers] = {}  # who a relayed answer may name (spec 055)
         pushed: dict[tuple[int, str], tuple[PullCommit, ...]] = {}  # each head's commits, read once (S-118-15)
@@ -3572,9 +2857,12 @@ def judge_all(
                 spec = specs[key]
                 pulled, _ = read_threads()  # its closing references and part_of (spec 160 E1, E5)
                 links = (tuple(closing_refs(pulled, number)), tuple(parts_of(data, pulled, args.bot_login)))
-                closing = (*key, str(data.get("title") or ""), links)
+                written_for = spec_issue(data, number, args.repo, pulled, args.bot_login)
+                closing = (*key, str(data.get("title") or ""), links, written_for)
                 if closing not in closings:
-                    closings[closing] = tuple(closing_problems(data, number, args.repo, pulled, args.bot_login))
+                    closings[closing] = tuple(
+                        closing_problems(data, number, args.repo, pulled, args.bot_login, written_for)
+                    )
                 data["closes"] = closings[closing]
             zones = None
             if base.settings.agents and base.ref is not None:

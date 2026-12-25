@@ -59,6 +59,16 @@ def commit_closes(message: str, home: str) -> tuple[ItemRef, ...]:
     )
 
 
+def closing_words(text: str, home: str, number: int) -> str | None:
+    """The words with which a text closes issue number of home, as written (`close #12`), to name in a
+    refusal; None when no keyword of it does. They decide nothing: what closes is read by the others"""
+    for found in _ANYWHERE.finditer(text):
+        repo = found["repo"] or found["url_repo"] or home
+        if repo.lower() == home.lower() and int(found["number"] or found["url_number"]) == number:
+            return " ".join(found[0].split())
+    return None
+
+
 def line_closes(message: str) -> frozenset[int]:
     """The issues the message's keywords name at the start of a line, after a list bullet or none,
     as `#N` alone (#416)"""

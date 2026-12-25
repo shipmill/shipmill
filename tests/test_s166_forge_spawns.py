@@ -169,7 +169,7 @@ SITES = {
     ("spec_open.py", "check_specs"): "specs.py",
     ("spec_open.py", "GitCheckout.contradictions"): "specs.py",
     ("forge/gate_gh.py", "tool_run"): "uvx shipmill",
-    ("scripts/pr_gate.py", "approved_edits"): "specs.py",
+    ("scripts/pr_gate.py", "approved_edits.changed"): "specs.py",
     ("store/same_change.py", "own_merge"): "git",
     ("scripts/suite_lock.py", "run"): "the test suite",
     ("scripts/test_proof.py", "run_on"): "the test command",

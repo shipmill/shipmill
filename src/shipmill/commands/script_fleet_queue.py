@@ -22,6 +22,7 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.merge_verdict import GateError
 from shipmill.domain.grammar import LOGIN, RepoName
 from shipmill.domain.items.answers import answerers
+from shipmill.domain.items.pull_text import spec_refs
 from shipmill.forge import fleet_reads
 from shipmill.forge.fleet_reads import Clones
 from shipmill.ops.gate_answer import ACCEPTED_SPEC, newest_question
@@ -102,9 +103,6 @@ def now() -> dt.datetime:
 
 def gate_readers() -> specs.GateReaders:
     """The merge gate's own readers of a spec pull request"""
-    from shipmill.scripts.pr_gate import (  # noqa: PLC0415 - the merge gate, loaded only when a queue is read
-        spec_refs,
-    )
 
     def comments(node: dict[str, Any], where: str) -> list[dict[str, Any]]:
         try:

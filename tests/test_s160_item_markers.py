@@ -15,6 +15,7 @@ from shipmill.agent_marker import marked
 from shipmill.app_gh import BodyEdit, hold_edit_by_operation, hold_malformed_markers, hold_record_by_operation
 from shipmill.commands import marker_render
 from shipmill.domain.items.origin import Origin
+from shipmill.domain.items.pull_text import spec_refs
 from shipmill.model import Association, Author, CommentRef, GoalRef, ItemRef, Marker, TextFacts
 from shipmill.operations import Code, Refused
 from shipmill.ops import spec_approval
@@ -158,7 +159,7 @@ def test_s160_7_shipmills_own_item_prose_counts_for_nothing(prose: str) -> None:
     assert not triage.is_check(node) and not intake.is_check(node)
     assert intake.evidence(body, "o", "r") == set() and intake.served_goals(node, None) == []
     assert triage.spec_for(body) is None
-    assert _gate().spec_refs(body) == [] and spec_approval.spec_refs(body) == []
+    assert spec_refs(body) == [] and spec_approval.spec_refs(body) == []
     assert _gate().repairs_of(body) == []
 
 
@@ -175,7 +176,7 @@ def test_s160_7_shipmills_own_pair_is_what_the_readers_read() -> None:
         "G-2"
     ]
     assert triage.spec_for(items.spec_pull("#3")) == (None, 3)
-    assert _gate().spec_refs(items.spec_pull("#3")) == [(None, 3)] == spec_approval.spec_refs(items.spec_pull("#3"))
+    assert spec_refs(items.spec_pull("#3")) == [(None, 3)] == spec_approval.spec_refs(items.spec_pull("#3"))
     assert _gate().repairs_of(items.repair(RUN)) == [RUN]
 
 

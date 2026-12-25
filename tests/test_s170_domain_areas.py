@@ -162,8 +162,8 @@ def test_s170_3_domain_exports_the_six_names_it_exported() -> None:
 
 def test_s170_8_the_weekly_measures_and_the_drift_series_are_measures_and_read_there() -> None:
     """S-170-8: `domain/measures/weekly.py` and `domain/measures/drift.py` hold the weekly measures
-    and the drift series, and `script metrics`, `script trends`, `policy/trends.py` and
-    `scripts/pr_gate.py` import them there"""
+    and the drift series, and `script metrics`, `script trends` and `policy/trends.py` import them
+    there. The merge gate took only the path rule `covered`, in `domain.items` since spec 171"""
     weekly = importlib.import_module("shipmill.domain.measures.weekly")
     drift = importlib.import_module("shipmill.domain.measures.drift")
     assert weekly.Measure.__module__ == "shipmill.domain.measures.weekly"
@@ -172,7 +172,6 @@ def test_s170_8_the_weekly_measures_and_the_drift_series_are_measures_and_read_t
         "commands/script_metrics.py": {"shipmill.domain.measures.weekly"},
         "commands/script_trends.py": {"shipmill.domain.measures.weekly", "shipmill.domain.measures.drift"},
         "policy/trends.py": {"shipmill.domain.measures.drift"},
-        "scripts/pr_gate.py": {"shipmill.domain.measures.weekly"},
     }
     for rel, wanted in readers.items():
         taken = {imp.target for imp in imports(SRC, SRC / rel)}

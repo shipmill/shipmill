@@ -7,9 +7,11 @@ from typing import Any
 
 from shipmill import item_marks
 from shipmill.domain.items import upstream_reports
+from shipmill.domain.items.pull_text import spec_refs
 from shipmill.domain.items.upstream_reports import Child
 from shipmill.model import GoalRef
 from shipmill.ops import spec_approval
+from shipmill.ops.gate_thread import body_reading
 from shipmill.pr_plan import _gate
 from shipmill.state import intake, triage
 
@@ -90,35 +92,32 @@ def test_s160_a_persons_serves_line_serves_nothing_and_its_reading_does() -> Non
 
 
 def test_s160_a_persons_spec_for_line_names_no_issue_and_its_reading_does() -> None:
-    gate = _gate()
     assert triage.spec_for(SPEC_FOR) is None and spec_approval.spec_refs(SPEC_FOR) == []
-    assert gate.spec_refs(SPEC_FOR, gate.body_reading(pull(SPEC_FOR), BOT)) == []
-    reading = gate.body_reading(pull(SPEC_FOR, spec_for="#3"), BOT)
-    assert gate.spec_refs(SPEC_FOR, reading) == [(None, 3)]
-    other = gate.body_reading(pull("The spec.", spec_for="a/b#3"), BOT)
-    assert gate.spec_refs("The spec.", other) == [("a/b", 3)]
+    assert spec_refs(SPEC_FOR, body_reading(pull(SPEC_FOR), BOT)) == []
+    reading = body_reading(pull(SPEC_FOR, spec_for="#3"), BOT)
+    assert spec_refs(SPEC_FOR, reading) == [(None, 3)]
+    other = body_reading(pull("The spec.", spec_for="a/b#3"), BOT)
+    assert spec_refs("The spec.", other) == [("a/b", 3)]
 
 
 def test_s160_the_agents_spec_for_pair_names_its_issue_whatever_a_reading_says() -> None:
-    gate = _gate()
     own = items.spec_pull("#3")
     assert triage.spec_for(own) == (None, 3) and spec_approval.spec_refs(own) == [(None, 3)]
-    assert gate.spec_refs(own, gate.body_reading(pull(SPEC_FOR, spec_for="#4"), BOT)) == [(None, 3)]
+    assert spec_refs(own, body_reading(pull(SPEC_FOR, spec_for="#4"), BOT)) == [(None, 3)]
 
 
 def test_s160_a_persons_repairs_line_repairs_nothing_and_its_reading_does() -> None:
     gate = _gate()
     assert gate.repairs_of(REPAIRS) == []
-    assert gate.repairs_of(REPAIRS, gate.body_reading(pull(REPAIRS), BOT)) == []
-    assert gate.repairs_of(REPAIRS, gate.body_reading(pull(REPAIRS, repairs=RUN), BOT)) == [RUN]
+    assert gate.repairs_of(REPAIRS, body_reading(pull(REPAIRS), BOT)) == []
+    assert gate.repairs_of(REPAIRS, body_reading(pull(REPAIRS, repairs=RUN), BOT)) == [RUN]
     assert gate.repairs_of(items.repair(RUN)) == [RUN]
 
 
 def test_s160_a_reading_a_person_pasted_counts_for_nothing_where_the_app_is_set() -> None:
-    gate = _gate()
     forged = pull(SPEC_FOR, spec_for="#3")
     forged["comments"]["nodes"][0] = {**forged["comments"]["nodes"][0], "author": author("amy")}
-    assert gate.body_reading(forged, BOT) is None
+    assert body_reading(forged, BOT) is None
 
 
 # #3018 F-1: the readings comment, written at triage's first read, most often lies before the close

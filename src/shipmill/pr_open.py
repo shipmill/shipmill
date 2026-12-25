@@ -19,6 +19,7 @@ from typing import Protocol
 from shipmill import cli_command, item_marks, marker_text
 from shipmill.agent_marker import BODY_LIMIT, marked
 from shipmill.asking import path_problem
+from shipmill.domain.gate.merge_verdict import GateError
 from shipmill.domain.grammar import SESSION_ID
 from shipmill.domain.items.origin import (
     GATE_ENV,
@@ -31,10 +32,12 @@ from shipmill.domain.items.origin import (
     carries_origin,
     with_origin,
 )
+from shipmill.domain.items.plan_section import plans
+from shipmill.domain.items.pull_plan import plan_problems
 from shipmill.domain.marks.mention import bare_mention
 from shipmill.errors import ReleaseError
 from shipmill.operations import Code, Done, Refusal, collect
-from shipmill.pr_plan import _gate as _pr_gate
+from shipmill.store.merge_base import DIRECTION, direction_ids
 
 WHAT = "shipmill pr open"
 OPERATION = "pr open"
@@ -225,7 +228,6 @@ _PART_OF_LINE = re.compile(r"^\s*(?:[-*]\s+)?Part of:?\s+(?:[\w.-]+/[\w.-]+)?#[0
 def _recorded(body: str) -> list[Refusal]:
     """RECORD_MARKER (S-150-11): a line of the body file that the operation, or another command,
     writes itself, each kind reported once naming its first case"""
-    gate = _pr_gate()
     found: list[Refusal] = []
     marker = next((line for line in body.splitlines() if marker_text.marker_like(line)), None)
     if marker is not None:
@@ -236,7 +238,7 @@ def _recorded(body: str) -> list[Refusal]:
                 "shipmill writes itself (S-150-11); take it out",
             )
         )
-    if any(level == 2 and heading == "Plan" for level, heading, _ in gate.sections(body)):
+    if plans(body):
         found.append(
             Refusal(
                 Code.RECORD_MARKER,
@@ -336,7 +338,6 @@ def _texts(request: OpenRequest) -> list[tuple[str, str]]:
 def run(request: OpenRequest, hub: Hub, environ: Mapping[str, str], say: Callable[[str], None]) -> Done:
     """Open the pull request; with --dry-run, print the body it would send. Every rule is checked
     before the write, and a refusal raises `Refused` naming each that failed (S-143-4)"""
-    gate = _pr_gate()
     given = request.plan_given()
     arguments = _arguments(request, hub.app())
     found: list[Refusal | None] = [*arguments]
@@ -360,10 +361,10 @@ def run(request: OpenRequest, hub: Hub, environ: Mapping[str, str], say: Callabl
     direction = False
     if branch is not None:
         try:
-            direction = branch.read(gate.DIRECTION) is not None
+            direction = branch.read(DIRECTION) is not None
             if direction:
-                ids = gate.direction_ids(branch.read)
-        except gate.GateError as exc:
+                ids = direction_ids(branch.read)
+        except GateError as exc:
             found.append(
                 Refusal(
                     Code.DIRECTION_UNREADABLE,
@@ -376,7 +377,7 @@ def run(request: OpenRequest, hub: Hub, environ: Mapping[str, str], say: Callabl
     missing = [flag for flag, value in given.items() if not value]
     if branch is not None and missing and (direction or len(missing) < len(given)):
         why = (
-            f"the default branch has {gate.DIRECTION}, so an agent's pull request carries its plan (D-34)"
+            f"the default branch has {DIRECTION}, so an agent's pull request carries its plan (D-34)"
             if direction
             else "a plan gives all four of its lines, or none of them"
         )
@@ -397,7 +398,7 @@ def run(request: OpenRequest, hub: Hub, environ: Mapping[str, str], say: Callabl
             order=request.order if request.order is not None else "-",
             proof=request.proof if request.proof is not None else "-",
         )
-        problems: list[str] = gate.plan_problems(compose(probe, True, origin), ids)
+        problems = plan_problems(compose(probe, True, origin), ids)
         if problems:
             listed = "\n".join(f"  {problem}" for problem in problems)
             found.append(

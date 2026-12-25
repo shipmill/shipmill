@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from shipmill.domain import grammar
+from shipmill.domain.items.allowed_files import covered
 from shipmill.domain.items.origin import Origin
 from shipmill.domain.items.plan_section import PlanField, plan
 from shipmill.domain.marks import codec, question_family
@@ -474,14 +475,6 @@ def plan_paths(body: str) -> tuple[str, ...]:
     found = plan(body)
     lines = () if found is None else found.values(PlanField.FILES)
     return tuple(path for line in lines for path in grammar.BACKTICKED.findall(line))
-
-
-def covered(changed: str, paths: Sequence[str]) -> bool:
-    """The changed file equals a path, is under one ending in "/", or matches one as a glob"""
-    return any(
-        changed == p or (p.endswith("/") and changed.startswith(p)) or grammar.path_glob(p).fullmatch(changed)
-        for p in paths
-    )
 
 
 def plan_match(data: Data, window: Window) -> PlanMatch:

@@ -18,10 +18,10 @@ from shipmill.domain.gate import pull_change
 from shipmill.domain.items import pool_findings, pool_record
 from shipmill.domain.items.pool_item import PoolItem
 from shipmill.domain.items.pool_proposal import ProposalKind, proposal_id, ref_of
+from shipmill.domain.items.pull_plan import plan_serves
 from shipmill.errors import ReleaseError
 from shipmill.item_records import waits_on
 from shipmill.model import ItemFacts, ItemRef, Kind
-from shipmill.pr_plan import _gate
 from shipmill.status import parse_issues
 
 from . import source_tree
@@ -252,7 +252,7 @@ POOL_DIGEST = "470eabaadc2aa4ed6ec7d5c0824637e825171714bfd06838566970297871bd64"
 
 def test_s153_8_the_pool_record_and_proposal_ids_are_byte_for_byte_main() -> None:
     p, viewer = fixture_pool()
-    found = pool_findings.find(p, viewer, None, None, _gate().plan_serves)
+    found = pool_findings.find(p, viewer, None, None, plan_serves)
     data = {
         "serialized": [pool_record.serialized(x) for x in found.proposals],
         "records": [x.record(p.home, "open") for x in found.proposals],

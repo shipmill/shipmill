@@ -33,18 +33,20 @@ from shipmill.autonomy import Autonomy
 from shipmill.command_marks import RevertMark
 from shipmill.config import CONFIG_PATH, loads
 from shipmill.domain.items.origin import OriginLines, with_origin
+from shipmill.domain.items.plan_section import plans
+from shipmill.domain.items.pull_plan import QUALITY_BAR, plan_problems
 from shipmill.errors import ReleaseError
 from shipmill.gitrepo import REMOTE, Git
 from shipmill.label_registry import REVERT, look
 from shipmill.model import Labels
 from shipmill.policy import Policy
 from shipmill.spec_open import Leaks, SessionFlag
+from shipmill.store.merge_base import DIRECTION, direction_ids
 
 _MODULE = "shipmill.scripts.base_red"  # base_red.py's logic (spec 148, S-148-9)
 LABEL = REVERT
 LABEL_COLOR, LABEL_DESCRIPTION = look(LABEL)  # spec 128: the registry's
 LIMIT = 100  # the newest first-parent commits a reverted merge commit is looked for in
-QUALITY_BAR = "quality bar"
 _IDS = re.compile(r"\b[GQ]-[1-9][0-9]*\b")
 _SERVES = re.compile(r"^\s*(?:[-*]\s+)?Serves:(.*)$")
 CLOSING_QUERY = """
@@ -281,10 +283,10 @@ def _prepare(
     title = (
         f'Revert "{ordered[0].title}"' if len(ordered) == 1 else "Revert " + ", ".join(f"#{n}" for n in request.pulls)
     )
-    ids = _direction(git, gate, tracking)
+    ids = _direction(git, tracking)
     body = _body(ordered, request.run, check, base, head, files, _serves(ordered, ids), origin)
     if ids is not None:
-        problems = gate.plan_problems(body, ids)
+        problems = plan_problems(body, ids)
         if problems:
             raise ReleaseError("the revert's plan doesn't hold:\n" + "\n".join(f"  {p}" for p in problems))
     labels = api.lines("repos/{owner}/{repo}/labels?per_page=100", ".[]")
@@ -417,13 +419,12 @@ def _reverts(git: Git, head: str, reverted: Sequence[Reverted]) -> tuple[str, tu
     return current, files
 
 
-def _direction(git: Git, gate: ModuleType, ref: str) -> frozenset[str] | None:
+def _direction(git: Git, ref: str) -> frozenset[str] | None:
     """The ids docs/product.md lists at origin's default branch; None without it, where no plan
     is checked, as pr_gate.py checks none"""
-    if git.show(ref, gate.DIRECTION) is None:
+    if git.show(ref, DIRECTION) is None:
         return None
-    ids: frozenset[str] = gate.direction_ids(lambda path: git.show(ref, path))
-    return ids
+    return direction_ids(lambda path: git.show(ref, path))
 
 
 def _serves(reverted: Sequence[Reverted], ids: frozenset[str] | None) -> str:
@@ -431,7 +432,7 @@ def _serves(reverted: Sequence[Reverted], ids: frozenset[str] | None) -> str:
     the direction still lists; `quality bar` when none names one"""
     found: list[str] = []
     for r in reverted:
-        for line in _plan_lines(r.body):
+        for line in next((plan.lines for plan in plans(r.body)), ()):
             serves = _SERVES.match(line)
             if serves is None:
                 continue
@@ -439,12 +440,6 @@ def _serves(reverted: Sequence[Reverted], ids: frozenset[str] | None) -> str:
                 if name not in found and (ids is None or name in ids):
                     found.append(name)
     return ", ".join(found) or QUALITY_BAR
-
-
-def _plan_lines(body: str) -> list[str]:
-    gate = _base_red().gate
-    plans = [lines for level, heading, lines in gate.sections(body) if level == 2 and heading == "Plan"]
-    return [line for _, line in plans[0]] if plans else []
 
 
 def _body(

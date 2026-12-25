@@ -27,7 +27,7 @@ and a `next` field would have told it so.
 
 ## Behaviour
 
-Adds: `pr_gate.py --json`, `SHORT_HEAD`, `METHOD_NOT_ALLOWED`, `LEVELS_UNREADABLE`, `MERGE_OTHER_REPO`, `DECISION_LABELLED`, `ZONE_NEVER`, `GATE_NO_VERDICT`, `GATE_NOT_READY`, `GATE_QUEUED`, `HEAD_MOVED`, `HEAD_CHECK_FAILED`, `HEAD_CHECK_PENDING`, `NO_CHECKS`, `MERGEABILITY_PENDING`, `PR_CLOSED`, `HEAD_CONFLICTS`, `BASE_CHECK_FAILED`, `BASE_CHECK_RERUNNING`, `PLAN_REFUSED`, `SERVES_OTHER_GOAL`, `CLOSES_PART_OF`, `CLOSES_CHECKED_ISSUE`, `CLOSES_PULL_REQUEST`, `DEPENDABOT_NUMBER`, `SPEC_NO_ISSUE`, `APPROVED_SPEC_CHANGED`, `ZONE_ASK`, `DIRECTION_EDIT`, `PROTECTED_AREA`, `ISSUE_QUESTION_OPEN`, `ANSWER_DIFFERS`, `ANSWER_NOT_RECOMMENDED`, `RELAY_UNCOUNTED`, `QUESTION_NO_HEAD`, `ACCEPTED_SPEC_UNDECIDED`, `FILE_OUTSIDE`, `ALLOWANCE_UNREADABLE`, `ALLOWANCE_CUT_OFF`, `ALLOWANCE_EDITED`, `VETO_OPEN`, `VETO_CUT_OFF`, `UNREVIEWED_HEAD`, `REVIEW_REFUSES`, `REVIEW_UNCONFIRMED`, `REVIEW_NO_WRITER`, `COMMITS_UNREAD`, `REVIEWER_PUSHED`, `COMMIT_WITHOUT_SESSION`, `BEHIND_BASE`, `REVERT_HELD`, `INCIDENT_HOLDS`, `WINDOW_CLOSED`, `WINDOW_SPACING`, `DRAFT_OWN`, `DRAFT_PERSON`.
+Adds: `pr_gate.py --json`, `SHORT_HEAD`, `METHOD_NOT_ALLOWED`, `LEVELS_UNREADABLE`, `MERGE_OTHER_REPO`, `DECISION_LABELLED`, `ZONE_NEVER`, `GATE_NO_VERDICT`, `GATE_NOT_READY`, `GATE_QUEUED`, `HEAD_MOVED`, `HEAD_CHECK_FAILED`, `HEAD_CHECK_PENDING`, `NO_CHECKS`, `MERGEABILITY_PENDING`, `PR_CLOSED`, `HEAD_CONFLICTS`, `BASE_CHECK_FAILED`, `BASE_CHECK_RERUNNING`, `PLAN_REFUSED`, `SERVES_OTHER_GOAL`, `CLOSES_PART_OF`, `CLOSES_CHECKED_ISSUE`, `CLOSES_PULL_REQUEST`, `CLOSES_OTHER_ISSUE`, `DEPENDABOT_NUMBER`, `SPEC_NO_ISSUE`, `APPROVED_SPEC_CHANGED`, `ZONE_ASK`, `DIRECTION_EDIT`, `PROTECTED_AREA`, `ISSUE_QUESTION_OPEN`, `ANSWER_DIFFERS`, `ANSWER_NOT_RECOMMENDED`, `RELAY_UNCOUNTED`, `QUESTION_NO_HEAD`, `ACCEPTED_SPEC_UNDECIDED`, `FILE_OUTSIDE`, `ALLOWANCE_UNREADABLE`, `ALLOWANCE_CUT_OFF`, `ALLOWANCE_EDITED`, `VETO_OPEN`, `VETO_CUT_OFF`, `UNREVIEWED_HEAD`, `REVIEW_REFUSES`, `REVIEW_UNCONFIRMED`, `REVIEW_NO_WRITER`, `COMMITS_UNREAD`, `REVIEWER_PUSHED`, `COMMIT_WITHOUT_SESSION`, `BEHIND_BASE`, `REVERT_HELD`, `INCIDENT_HOLDS`, `WINDOW_CLOSED`, `WINDOW_SPACING`, `DRAFT_OWN`, `DRAFT_PERSON`.
 
 Every code here joins `Code` in `src/shipmill/operations.py` with its rule source in `RULES`, and
 each refusal is a `Refusal` with spec 143's fields: `code`, `rule`, `message`, `fix`, `next`
@@ -135,6 +135,7 @@ written `<pr-gate>` here:
 | `CLOSES_PART_OF` | `refused:`, a keyword closes a `Part of` issue | D-79 | null | gate |
 | `CLOSES_CHECKED_ISSUE` | `refused:`, a keyword closes an open issue with a `## Check` | D-79 | null | gate |
 | `CLOSES_PULL_REQUEST` | `refused:`, a keyword closes an open pull request | S-154-5 | null | gate |
+| `CLOSES_OTHER_ISSUE` | `refused:`, a pull request that adds a spec closes an open issue other than the one the spec was written for (#3318) | S-053-15 | null | gate |
 | `DEPENDABOT_NUMBER` | `refused:`, a Dependabot alert written as `#N` | S-154-5 | null | gate |
 | `SPEC_NO_ISSUE` | `spec:`, a spec pull request naming no open feature issue | S-053-9 | `uvx shipmill==<version> gh pr edit <n> --body-file <file>` | gate |
 | `APPROVED_SPEC_CHANGED` | `spec:`, a change to approved Behaviour | D-81 | null | maintainer |
@@ -148,7 +149,7 @@ written `<pr-gate>` here:
 | `RELAY_UNCOUNTED` | `needs-decision:`, `relay not counted: <reason>` | D-93 | null | gate |
 | `QUESTION_NO_HEAD` | `needs-decision:`, the question names no head | S-055-5 | null | gate |
 | `ACCEPTED_SPEC_UNDECIDED` | `needs-decision: accepted-spec:` | S-067-8 | null | gate |
-| `FILE_OUTSIDE` | `files:`, a path outside the allowed files, and the `and <k> more` line | S-085-4 | null | maintainer |
+| `FILE_OUTSIDE` | `files:`, a path outside the allowed files, and the `and <k> more` line | S-085-4 | `uvx shipmill==<version> decision ask <n> --to <maintainer> --zone scope --question '<the files>' --option ... --option ...` (amended in #3515) | maintainer |
 | `ALLOWANCE_UNREADABLE` | `files:`, `#N's allowed files can't be read` | S-085-8 | null | maintainer |
 | `ALLOWANCE_CUT_OFF` | `files:`, the thread cut off at 100 comments | S-085-8 | null | maintainer |
 | `ALLOWANCE_EDITED` | `files:`, the allowance changed after the pull request opened | D-106 | null | maintainer |

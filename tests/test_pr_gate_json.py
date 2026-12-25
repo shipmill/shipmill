@@ -193,6 +193,9 @@ SCENARIOS: dict[Code, Callable[[Path], Run]] = {
     Code.CLOSES_PULL_REQUEST: lambda t: gate_on(
         t, None, {7: person(body="Fixes #15")}, issues={15: {"__typename": "PullRequest", "state": "OPEN"}}
     ),
+    Code.CLOSES_OTHER_ISSUE: lambda t: gate_on(
+        t, None, {7: spec_pr(commits=("Add the spec\n\nThen close #13",))}, issues={12: thread(), 13: thread()}
+    ),
     Code.DEPENDABOT_NUMBER: lambda t: gate_on(t, None, {7: person(title="Bump the lockfile for Dependabot #5")}),
     Code.SPEC_NO_ISSUE: lambda t: gate_on(t, None, {7: spec_pr(body="Fixes #7", login="amy")}, issues=ISSUES),
     Code.ZONE_NEVER: lambda t: zoned(t, DIRECTION_ZONE, ("docs/product.md",)),
@@ -300,6 +303,11 @@ FIXES = {
     Code.PLAN_REFUSED: EDIT,
     Code.SERVES_OTHER_GOAL: EDIT,
     Code.SPEC_NO_ISSUE: f"{UVX} readings record 7 --of body --edited <time> spec_for=#<issue>",  # spec 160
+    Code.FILE_OUTSIDE: (  # #3317
+        f"{UVX} decision ask 7 --to <maintainer> --zone scope "
+        "--question 'May this pull request change `src/b.py` too?' "
+        "--option 'Yes: merge it with these files' --option 'No: take them out of it'"
+    ),
     Code.BEHIND_BASE: f"{UVX} gh pr update-branch 7",
     Code.DRAFT_OWN: f"{UVX} gh pr ready 7",
 }
@@ -337,6 +345,7 @@ TABLE = {
     Code.CLOSES_PART_OF: "D-79",
     Code.CLOSES_CHECKED_ISSUE: "D-79",
     Code.CLOSES_PULL_REQUEST: "S-154-5",
+    Code.CLOSES_OTHER_ISSUE: "S-053-15",
     Code.DEPENDABOT_NUMBER: "S-154-5",
     Code.SPEC_NO_ISSUE: "S-053-9",
     Code.APPROVED_SPEC_CHANGED: "D-81",

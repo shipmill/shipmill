@@ -24,6 +24,7 @@ from shipmill.errors import ReleaseError
 from shipmill.gitrepo import Git
 from shipmill.revert import LABEL, Opened, Request, _base_red, open_revert
 from shipmill.spec_open import SessionFlag
+from shipmill.store.merge_base import DIRECTION, direction_ids
 
 from . import items
 from .conftest import POLICY
@@ -416,7 +417,7 @@ def test_s079_10_the_pull_request_is_labelled_titled_and_carries_reverts_repairs
     assert "- Files: `a.txt`, `b.txt`" in lines
     assert "- Proof: `test` green on this pull request's head" in lines
     gate = _base_red().gate
-    ids = gate.direction_ids(lambda path: PRODUCT if path == gate.DIRECTION else None)
+    ids = direction_ids(lambda path: PRODUCT if path == DIRECTION else None)
     assert gate.plan_problems(body, ids) == []
     # what pr_gate.py reads as the revert (S-079-12), as shipmill gh posts it, marked: unmarked
     # it is a person's prose, its Repairs: line naming nothing (spec 160)
@@ -546,7 +547,7 @@ def test_s119_5_outside_the_gate_session_writes_the_origin_lines_as_the_last_par
     args = ["pr", "create", "--body", body, "--label", LABEL]
     assert origin_args(args, {}) == args  # the body S-119-1 accepts outside a gate session
     gate = _base_red().gate
-    ids = gate.direction_ids(lambda path: PRODUCT if path == gate.DIRECTION else None)
+    ids = direction_ids(lambda path: PRODUCT if path == DIRECTION else None)
     assert gate.plan_problems(body, ids) == []
     assert gate.is_revert(marked(body)) and gate.repairs_of(marked(body)) == [RUN]
 

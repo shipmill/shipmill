@@ -8,7 +8,7 @@ import pytest
 
 from shipmill.domain.items.plan_section import PlanField, PlanSection, plan, plans
 from shipmill.domain.measures import goal_work
-from shipmill.scripts import pr_gate, test_proof
+from shipmill.scripts import test_proof
 from shipmill.state import intake
 
 PLAN = "- Serves: G-1\n- Files: `a.py`\n- Order: one\n- Proof: S-001-1"
@@ -16,16 +16,11 @@ GATE = (PlanField.SERVES, PlanField.FILES, PlanField.ORDER, PlanField.PROOF)
 
 
 def fields(body: str) -> dict[str, list[str]] | None:
-    """The gate's fields of the body's one plan, as `pr_gate.plan_fields` gives them"""
+    """The four lines the merge gate asks for (`pull_plan`), of the body's one plan"""
     found = plan(body)
     if found is None:
         return None
     return {field.value: list(values) for field in GATE if (values := found.values(field))}
-
-
-def old_fields(body: str) -> dict[str, list[str]] | None:
-    found = pr_gate.plan_fields(body)
-    return None if isinstance(found, str) else found
 
 
 @pytest.mark.parametrize(
@@ -34,7 +29,6 @@ def old_fields(body: str) -> dict[str, list[str]] | None:
 def test_s169_12_a_heading_as_commonmark_writes_it(heading: str) -> None:
     """S-169-12: `## Plan ##` is a plan's heading, as the gate reads it"""
     body = f"Why\n\n{heading}\n\n{PLAN}\n\n## Test plan\n\nServes: G-9"
-    assert fields(body) == old_fields(body)
     assert fields(body) == {"Serves": ["G-1"], "Files": ["`a.py`"], "Order": ["one"], "Proof": ["S-001-1"]}
 
 
@@ -42,7 +36,6 @@ def test_s169_12_a_heading_as_commonmark_writes_it(heading: str) -> None:
 def test_s169_12_another_heading_is_no_plan(heading: str) -> None:
     body = f"{heading}\n\n{PLAN}"
     assert plan(body) is None
-    assert old_fields(body) is None
 
 
 @pytest.mark.parametrize(
@@ -81,13 +74,12 @@ def test_s169_12_a_fields_values() -> None:
 LINES = ("## Plan", "## Plan ##", "## Other", "- Serves: G-1", "Files: `a`", "```", "````", "~~~", "    ```", "")
 
 
-def test_s169_12_the_reading_is_the_gates_on_the_same_bodies() -> None:
-    """S-169-12: over every body of up to four of these lines, the plan and its fields are the
-    gate's, and `script retro` reads the same goals"""
+def test_s169_12_the_reading_is_the_retros_on_the_same_bodies() -> None:
+    """S-169-12: over every body of up to four of these lines, `script retro` reads the plan's goals. The
+    gate's own reader was held to it here until spec 171's slice 5 deleted it"""
     for size in range(1, 5):
         for lines in itertools.product(LINES, repeat=size):
             body = "\n".join(lines)
-            assert fields(body) == old_fields(body), body
             found = plan(body)
             serves = () if found is None else found.values(PlanField.SERVES)
             assert goal_work.plan_serves(body) == ({"G-1"} if len(serves) == 1 else set()), body
@@ -104,7 +96,6 @@ def test_s169_12_the_reading_is_the_gates_on_the_same_bodies() -> None:
 def test_s169_12_changed_a_fence_is_commonmarks(body: str, read: bool) -> None:
     """A changed case: the gate's fence opens on a line of code spans and closes on a line with an
     info string, so it misses a plan GitHub shows as one, and reads one GitHub shows as quoted"""
-    assert (old_fields(body) is not None) is not read
     assert (plan(body) is not None) is read
 
 
@@ -121,4 +112,4 @@ def test_s169_12_changed_a_fenced_field_for_test_proof() -> None:
     the gate reads"""
     body = "## Plan\n```\nServes: G-1\n```"
     assert test_proof.plan_lines(body) == []
-    assert fields(body) == old_fields(body) == {"Serves": ["G-1"]}
+    assert fields(body) == {"Serves": ["G-1"]}

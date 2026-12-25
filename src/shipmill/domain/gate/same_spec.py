@@ -9,6 +9,7 @@ from dataclasses import dataclass
 
 from shipmill.domain.gate.decision_log import CITED
 from shipmill.domain.gate.renumbering import renumbered
+from shipmill.domain.gate.spec_text import CRITERION
 
 SECTIONS = (
     "Problem",
@@ -22,7 +23,6 @@ SECTIONS = (
 FILLED_AFTER_APPROVAL = frozenset({"Issues", "Verification"})
 """The sections an approved spec is given after its approval, by its split and by its last build, so a
 change to them asks nothing (#1311, #2967, D-233), but for what outline() finds there"""
-CRITERION = re.compile(r"^- S-(\d{3,})-(\d+): (\S.*)$")
 PREAMBLE = "(title)"  # the lines before the first section
 OUTLINE = "(headings and criteria)"  # what outline() finds, compared as a section of its own
 _STATUS = re.compile(r"^status:")

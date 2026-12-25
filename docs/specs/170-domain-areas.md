@@ -256,8 +256,9 @@ recommendation is what the spec states above.
   reads of the counts is in that view, and `history --chart`, `states` and the three `evals`
   commands print what they printed
 - S-170-8: `domain/measures/weekly.py` and `domain/measures/drift.py` hold the weekly measures and
-  the drift series, and `script metrics`, `script trends`, `policy/trends.py` and
-  `scripts/pr_gate.py` import them there
+  the drift series, and `script metrics`, `script trends` and `policy/trends.py` import them there.
+  `scripts/pr_gate.py` took only the path rule `covered`, which is `domain/items/allowed_files.py`'s
+  (amended in #3515)
 - S-170-9: `tests/test_v2_names.py` fails on a class name declared twice in one area of `domain`,
   the base counting as one, unless `REPEATED` lists it with its area and modules; `REPEATED`
   starts with `Answer` and `Said` in `items`, and fails on an entry whose name is declared once in

@@ -330,7 +330,7 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 | `domain/items/goal_plan.GoalPlan`, `goal_plan.PlanItem` | a goal's plan: `goal`, `rev`, `items` (`id`, `kind`, `text`, `after`), `milestone`, `follows` | `domain/items/goal_plan` | `script plans`, `commands.state_intake` |
 | `domain.items.plan_rows.PlanRow` | `goal`, `state` (`PLAN_*`), `number`, `answer_by` | `domain.items.plan_rows` | `watch_state.py` (PLAN_STATE), `item_status` (`PLAN_PART`) |
 | `github-ship-watch/watch_state.Plans` | the PLAN rows and their untrusted ones | `watch_state.py` | `watch_state.py` |
-| A pull request's `## Plan` section | `Serves:`, `Files:`, `Order:`, `Proof:` (D-34, spec 024) | sessions | `pr_gate.py` |
+| A pull request's `## Plan` section | `Serves:`, `Files:`, `Order:`, `Proof:` (D-34, spec 024) | sessions | `domain.items.pull_plan`, for `pr_gate.py`, `pr open` and `revert open` |
 | `plan_rule.Open` | an open plan's row, `PLAN_OPEN` or `PLAN_OVERDUE` (`state`), and its answer `day` (S-160-25) | `plan_rule` | `plan_rule` |
 | `forge/goal_plan.Carrier` | the issue carrying a plan item's pair: `number`, `milestone`, `linked` | `forge/goal_plan` | `script plans`, `commands.state_intake` |
 

@@ -431,12 +431,15 @@ git's grammar; and a branch's name. Writers that act on a text's content, such a
 plan's Work items from its body or a session quoting a comment, read the text as an agent does;
 they are not state readers.
 
-Four readers of shipmill's own text on a pull request stay as they are until shipmill/shipmill#2983
-moves them onto markers or native fields: the body's `Files:` line (D-177), its `## Plan`
-section and `Serves:` line (spec 024), the spec paths it names (`spec_files`), and a revert's
-`Reverts #N` line. `ItemFacts` carries no goal (S-160-18), so until then `items show` names a
-pull request's goal only from its markers and readings, not its `Serves:` line, which only the
-deciding readers above read (amended in #2960). `plans.py` finds a plan's filed items by the sub-issue relation, not by
+Shipmill's own text on a pull request stays text for good (shipmill/shipmill#2983, amended in #3515):
+its `## Plan` section and `Serves:` line (spec 024), a verdict's `Files:` line (D-177), the spec paths
+it names (`spec_files`), and a revert's `Reverts #N` line. A person writes and edits these lines and a
+reviewer reads them, so a marker would be a second copy that can disagree with the first. The merge
+gate, `pr open`, `revert open` and `triage verdict` read them by one module each: a plan by
+`domain.items.pull_plan`, allowed files by `domain.items.allowed_files`, both outside a fence as
+CommonMark reads it. `ItemFacts` carries no goal (S-160-18), so `items show` names a pull request's
+goal only from its markers and readings, not its `Serves:` line, which only the deciding readers above
+read (amended in #2960). `plans.py` finds a plan's filed items by the sub-issue relation, not by
 searching for the `plan-item` marker's text.
 
 Amended in #2960: a reader may also keep reading words shipmill writes itself where D-62 says

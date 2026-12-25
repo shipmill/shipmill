@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 
 from shipmill import question_family
+from shipmill.ops import gate_files
 from shipmill.ops.gate_answer import NO_HEAD
 from shipmill.policy import merge_base
 
@@ -234,8 +235,8 @@ def test_s085_2_a_comment_after_the_pr_opened_alone_declares_no_allowance(tmp_pa
     ],
 )
 def test_s085_3_a_path_is_covered_by_spec_061s_grammar(allowed: str, path: str, covered: bool) -> None:
-    lines = gate.files_outside([gate.Allowance(12, (allowed,))], [path], None)
-    assert lines == (() if covered else (f"{path} is outside what #12 allows",))
+    found = gate_files.outside_of([gate_files.Allowance(12, (allowed,))], [path], None)
+    assert found.paths == (() if covered else (path,))
 
 
 def test_s085_3_a_renamed_files_old_path_must_be_covered_too(tmp_path: Path) -> None:

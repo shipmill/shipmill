@@ -158,9 +158,11 @@ them:
   with your own.` naming the `--to` login bare (the proposal waits on that person, D-61), and
   the agent marker; with the label `needs-decision`, as `decision ask` adds it
 - **Checks**, before any write:
-  - `FILES_UNREADABLE` (D-177): a `--files` path is empty, absolute, or holds `..`, or the
-    composed body's `Files:` line is one `pr_gate.py`'s `files_lines` can't read; `pr_gate.py`'s
-    own reading decides, so the two never drift
+  - `FILES_UNREADABLE` (D-177): a `--files` path is empty, absolute, or holds `..`, or names a
+    folder of the default branch without its `/` (S-171-14, amended in #3515; not checked where the
+    checkout holds no `origin/HEAD` or the item is another repo's), or the composed body's `Files:`
+    line is one the merge gate's reader, `domain.items.allowed_files.files_lines`, can't read; the
+    gate's own reading decides, so the two never drift
   - `BAD_ARGUMENTS`: an empty plan file; `--waits` or `--when` with `plan`; `plan` without
     `--to`, or `implement` with it; a `--serves` that is no goal id the direction lists
   - `RECORD_MARKER`: a line of the plan file is a marker, or starts `Files:` (the operation

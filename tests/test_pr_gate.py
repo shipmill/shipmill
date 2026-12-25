@@ -30,15 +30,18 @@ from shipmill.domain.gate.protected import matches, protected_areas
 from shipmill.domain.gate.pull_change import FileChange, RepoPath, SpecIssue
 from shipmill.domain.gate.renumbering import log_change
 from shipmill.domain.gate.renumbering import renumbered as with_ids
+from shipmill.domain.items.pull_plan import plan_problems
+from shipmill.domain.items.pull_text import spec_refs
 from shipmill.domain.measures import thread_answers
 from shipmill.forge.gate_gh import issues_read
 from shipmill.forge.gate_threads import thread_read
 from shipmill.model import CommentRef, ItemRef
+from shipmill.ops import gate_specs
 from shipmill.ops.change_zones import Classification
 from shipmill.ops.classify import classify_change, classify_paths
 from shipmill.policy import Policy
 from shipmill.policy.change_base import ChangeBase
-from shipmill.store.merge_base import release_workflows
+from shipmill.store.merge_base import direction_ids, release_workflows
 from shipmill.store.same_change import same_change
 from shipmill.workflows import events
 
@@ -707,8 +710,8 @@ def test_s076_14_kind_and_tests_changed_lines_leave_the_plans_problems_as_they_a
     extended = extended.replace("Kind: fix", f"Kind: {kind}")
     assert extended != body
     ids = frozenset({"G-1", "G-3"})
-    assert gate.plan_problems(extended, ids) == gate.plan_problems(body, ids)
-    assert (gate.plan_problems(extended, ids) == []) == (serves in ("G-3", "quality bar"))
+    assert plan_problems(extended, ids) == plan_problems(body, ids)
+    assert (plan_problems(extended, ids) == []) == (serves in ("G-3", "quality bar"))
 
 
 @pytest.mark.parametrize("serves", ["G-3", "G-2"])
@@ -739,7 +742,7 @@ MEASURED = DIRECTION.replace(
 
 
 def ids_of(files: dict[str, str]) -> frozenset[str]:
-    ids: frozenset[str] = gate.direction_ids(files.get)
+    ids: frozenset[str] = direction_ids(files.get)
     return ids
 
 
@@ -1713,9 +1716,9 @@ ISSUES = {
     13: {"__typename": "Issue", "state": "CLOSED"},
     14: {"__typename": "PullRequest"},
 }
-NO_ISSUE = "  spec: " + gate.NO_ISSUE
+NO_ISSUE = "  spec: " + gate_specs.NO_ISSUE
 MAIN_REFUSED = MAIN_READY.replace("READY", "REFUSED") + NO_ISSUE + "\n"
-NOT_OPEN_REFUSED = MAIN_REFUSED.replace(gate.NO_ISSUE, gate.NOT_OPEN)  # a pair of no open issue (#3441)
+NOT_OPEN_REFUSED = MAIN_REFUSED.replace(gate_specs.NO_ISSUE, gate_specs.NOT_OPEN)  # a pair of no open issue (#3441)
 
 
 def spec_pr(body: str = SPEC_BODY, files: tuple[str, ...] = (SPEC,), **kw: Any) -> dict[str, Any]:
@@ -2149,13 +2152,13 @@ def test_988_a_commit_closing_an_open_issue_with_a_check_anywhere_is_refused(tmp
     ("commit", "reads"),
     [
         pytest.param("Serve it, which fixes #12", ["graphql"], id="an issue with neither, mid-line"),
-        pytest.param("Serve it, which fixes other/repo#12 and closes other/repo#13", ["graphql"], id="another repo"),
+        pytest.param("Serve it, which fixes other/repo#12 and closes other/repo#13", [], id="another repo"),
     ],
 )
 def test_988_a_commit_naming_no_part_of_or_checked_issue_is_ready(
     tmp_path: Path, commit: str, reads: list[str]
 ) -> None:
-    """another repo's owner/repo#N names nothing here, the read naming the PR's repo"""
+    """another repo's owner/repo#N names nothing here: the PR's thread names its repo, so nothing is read"""
     proc = run_gate(tmp_path, None, {7: part_of((commit,), body="Serves it\n\nPart of #14")}, issues=CLOSING)
     assert (proc.returncode, proc.stdout, proc.stderr) == (0, MAIN_READY, "")
     assert [c for c in calls_of(tmp_path) if c == "graphql"] == reads
@@ -2439,7 +2442,7 @@ def test_s053_9_the_eval_cases_record_a_spec_prs_reads() -> None:
         files_read = ["api", "--paginate", FILES_API.replace("/7/", f"/{args[2]}/"), "--jq", ".[]"]
         # a person's `Spec for #N` names nothing (spec 160): such a case reads no issue until its
         # fixture records the body's reading
-        numbers = sorted({n for _, n in gate.spec_refs(shown["body"])})
+        numbers = sorted({n for _, n in spec_refs(shown["body"])})
         for read in (files_read, *([["api", *issues_read(numbers, gate.SPEC_STATE)]] if numbers else [])):
             assert [r for r in recorded if r["args"] == read and r["exit"] == 0], (path.parent, read[:3])
     assert found
@@ -3006,7 +3009,7 @@ def test_a_glob_matches_as_decisions_scopes_do(glob: str, path: str, hit: bool) 
 def test_s024_7_serves_names_listed_goals_or_the_quality_bar(serves: str, problem: str | None) -> None:
     """#1016: a listed quality-bar id serves too, alone or as `quality bar (Q-n[, Q-m])`"""
     body = PLAN.replace("- Serves: G-3", f"- Serves: {serves}")
-    found = gate.plan_problems(body, frozenset({"G-1", "G-2", "G-3", "N-1", "Q-1", "Q-4", "Q-6"}))
+    found = plan_problems(body, frozenset({"G-1", "G-2", "G-3", "N-1", "Q-1", "Q-4", "Q-6"}))
     if problem is None:
         assert found == []
     else:
@@ -3015,12 +3018,12 @@ def test_s024_7_serves_names_listed_goals_or_the_quality_bar(serves: str, proble
 
 def test_s024_7_every_plan_field_is_required() -> None:
     body = PLAN.replace("- Proof: tests/test_app.py\n", "")
-    assert gate.plan_problems(body, frozenset({"G-3"})) == ["the plan has no `Proof:` line"]
+    assert plan_problems(body, frozenset({"G-3"})) == ["the plan has no `Proof:` line"]
 
 
 def test_a_plan_inside_a_code_fence_is_not_a_plan() -> None:
     body = "```\n## Plan\n- Serves: G-3\n```\n"
-    assert gate.plan_problems(body, frozenset({"G-3"}))[0].startswith("no `## Plan` section")
+    assert plan_problems(body, frozenset({"G-3"}))[0].startswith("no `## Plan` section")
 
 
 # Spec 055: the maintainer's acceptance is read from the answer on GitHub
