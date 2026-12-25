@@ -20,6 +20,7 @@ from shipmill.app import Openssl, UrllibApi
 from shipmill.commands.items_show import ItemsShown
 from shipmill.domain.items import item_rules, item_text
 from shipmill.errors import ReleaseError
+from shipmill.gitrepo import Git
 from shipmill.item_cache import ANSWER_AGE, Cache, Mode
 from shipmill.model import EdgeType, GateRecord, Holder, ItemFacts, ItemGraph, ItemRef, Kind, Node, PullRow, Triaged
 from shipmill.ops import item_answer
@@ -979,3 +980,17 @@ def test_3176_a_parents_open_sub_issue_is_never_its_stack_base(
     assert not [e for e in found.edges if e.type is EdgeType.STACK]
     members = {e.src for e in found.edges if e.type is EdgeType.PART_OF and e.dst == ref(PARENT)}
     assert {ref(n) for n in children} <= members
+
+
+def test_3167_items_show_reads_the_checkouts_tags_before_the_compare(checkout: Path, cache: Cache) -> None:
+    """The rules list the files changed between two tags from the --repo checkout: no process of gh runs"""
+    git = Git(checkout, "ana", "ana@example.com")
+    for tag, path in (("v1.2.0", "one.py"), ("v1.3.0", "two.py")):
+        (checkout / path).write_text("x = 1\n", encoding="utf-8")
+        git.run("add", path)
+        git.run("commit", "-q", "-m", tag)
+        git.run("tag", tag)
+    rules = item_commands.rules_on(lambda: "maint", "", Openssl(), UrllibApi(), checkout, execute=no_process)(
+        checkout, REPO, cache, False
+    )
+    assert rules.reads.revisits(REPO).changed("v1.2.0", "v1.3.0") == ["two.py"]  # type: ignore[attr-defined]

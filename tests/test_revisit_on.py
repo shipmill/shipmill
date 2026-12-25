@@ -259,3 +259,100 @@ def test_s061_14_the_script_reads_the_compare_for_a_postponed_issue(tmp_path: Pa
         }
     ]
     assert compared == ["repos/o/r/compare/v1.2.0...v1.3.0?per_page=100&page=1"]
+
+
+def git(root: Path, *args: str) -> None:
+    named = ("-c", "user.name=ana", "-c", "user.email=ana@example.com", "-c", "commit.gpgsign=false")
+    subprocess.run(["git", "-C", str(root), *named, *args], check=True, capture_output=True)
+
+
+def released(
+    root: Path, origin: str = "https://github.com/o/r.git", moves: bool = False, touches: bool = False
+) -> None:
+    """The checkout at root with the stable tags v1.2.0 and v1.3.0, 301 files under docs/ changed between
+    them, past GitHub's 300-file cap; ``touches`` changes src/a/x.py too, ``moves`` renames it out of src/a"""
+    git(root, "remote", "set-url", "origin", origin)
+    (root / "src" / "a").mkdir(parents=True)
+    (root / "src" / "a" / "x.py").write_text("one = 1\ntwo = 2\nthree = 3\n", encoding="utf-8")
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "base")
+    git(root, "tag", "v1.2.0")
+    (root / "docs").mkdir()
+    for number in range(301):
+        (root / "docs" / f"{number}.md").write_text(f"{number}\n", encoding="utf-8")
+    if touches:
+        (root / "src" / "a" / "x.py").write_text("one = 2\n", encoding="utf-8")
+    if moves:
+        (root / "lib").mkdir()
+        (root / "src" / "a" / "x.py").rename(root / "lib" / "x.py")
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "next")
+    git(root, "tag", "v1.3.0")
+
+
+def triaged(root: Path) -> tuple[str, str, list[str]]:
+    """The postponed issue's state and note as `state triage` reads them from the checkout at root, and the
+    compares it asked GitHub for, each answered with a full 300 files, none under src/a"""
+    page = {
+        "open": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": [postponed()]},
+        "tags": tags(),
+        "closed": {"nodes": []},
+        "vetoable": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []},
+    }
+    page["open"]["nodes"][0]["labels"]["pageInfo"] = {"hasNextPage": False}
+    page["open"]["nodes"][0]["timelineItems"]["pageInfo"] = {"hasNextPage": False, "endCursor": None}
+    compared: list[str] = []
+
+    def answer(args: list[str]) -> str:
+        if args[0:2] == ["api", "graphql"]:
+            return json.dumps({"data": {"repository": page}})
+        compared.append(args[1])
+        return json.dumps({"files": [{"filename": f"docs/{number}.md"} for number in range(300)]})
+
+    proc = triage_run(root, gh_answering(answer), "o/r", "--json")
+    assert proc.returncode in (0, 1), proc.stderr
+    (row,) = [json.loads(line) for line in proc.stdout.splitlines()]
+    return row["state"], row["note"], compared
+
+
+def test_3167_past_300_files_the_checkouts_tags_say_the_paths_did_not_change(tmp_path: Path) -> None:
+    released(tmp_path)
+    assert triaged(tmp_path) == ("POSTPONED", "waits on src/a/**", [])
+
+
+def test_3167_past_300_files_a_changed_path_is_still_named(tmp_path: Path) -> None:
+    released(tmp_path, touches=True)
+    assert triaged(tmp_path) == ("REVISIT", "postponed before v1.3.0; src/a/x.py changed", [])
+
+
+def test_3167_a_file_renamed_out_of_a_path_matches_by_its_old_name(tmp_path: Path) -> None:
+    released(tmp_path, moves=True)
+    assert triaged(tmp_path) == ("REVISIT", "postponed before v1.3.0; src/a/x.py changed", [])
+
+
+def test_3167_another_repos_checkout_leaves_the_answer_to_the_compare(tmp_path: Path) -> None:
+    """A fork's or another repo's tags say nothing of o/r's: GitHub is asked, and its cap reads REVISIT"""
+    released(tmp_path, origin="https://github.com/ana/r.git")
+    state, note, compared = triaged(tmp_path)
+    assert (state, note) == ("REVISIT", "postponed before v1.3.0")
+    assert compared[0] == "repos/o/r/compare/v1.2.0...v1.3.0?per_page=100&page=1"
+
+
+@pytest.mark.parametrize("missing", ["v1.2.0", "v1.3.0"])
+def test_3167_a_tag_the_checkout_lacks_leaves_the_answer_to_the_compare(tmp_path: Path, missing: str) -> None:
+    released(tmp_path)
+    git(tmp_path, "tag", "-d", missing)
+    state, note, compared = triaged(tmp_path)
+    assert (state, note) == ("REVISIT", "postponed before v1.3.0")
+    assert compared[0] == "repos/o/r/compare/v1.2.0...v1.3.0?per_page=100&page=1"
+
+
+def test_3167_a_tag_whose_files_the_checkout_lacks_leaves_the_answer_to_the_compare(tmp_path: Path) -> None:
+    """A clone without trees that can't reach origin has the tag's commit alone: the read goes on"""
+    released(tmp_path)
+    asked = ["git", "-C", str(tmp_path), "rev-parse", "v1.2.0^{tree}"]
+    tree = subprocess.run(asked, check=True, capture_output=True, text=True).stdout.strip()
+    (tmp_path / ".git" / "objects" / tree[:2] / tree[2:]).unlink()
+    state, note, compared = triaged(tmp_path)
+    assert (state, note) == ("REVISIT", "postponed before v1.3.0")
+    assert compared[0] == "repos/o/r/compare/v1.2.0...v1.3.0?per_page=100&page=1"
