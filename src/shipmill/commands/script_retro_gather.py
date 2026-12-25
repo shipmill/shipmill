@@ -17,7 +17,7 @@ from shipmill.commands.script_metrics import Counted
 from shipmill.commands.script_metrics import read as measures_of
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import RepoName
-from shipmill.domain.items.label import INCIDENT
+from shipmill.domain.items.label import BLOCKER, INCIDENT
 from shipmill.domain.measures import decision_tally, review_tally
 from shipmill.domain.measures.decision_tally import DecisionsReport, ZoneLevel
 from shipmill.domain.measures.goal_rows import NO_DIRECTION, GoalsReport
@@ -115,8 +115,8 @@ class Decisions:
 @dataclass(frozen=True, slots=True)
 class Asked:
     """What a report is asked for: the week's length, what its measures count, and each report
-    besides, None when not asked. With configured, incidents are counted by the config's label at
-    origin/HEAD, whatever counted says"""
+    besides, None when not asked. With configured, incidents and blockers are counted by the config's
+    labels at origin/HEAD, whatever counted says"""
 
     days: int = DAYS
     counted: Counted = Counted()
@@ -132,7 +132,11 @@ class Asked:
     def arguments(self) -> tuple[str, ...]:
         """What the measures were asked with, as a kept week's key holds it"""
         named = [f"--environment={e}" for e in self.counted.environments]
-        return (*named, *(f"--bot={b}" for b in self.bots), f"--incident-label={self.counted.incident_label}")
+        labels = (
+            f"--incident-label={self.counted.incident_label}",
+            f"--blocker-label={self.counted.blocker_label or ''}",
+        )
+        return (*named, *(f"--bot={b}" for b in self.bots), *labels)
 
 
 def digest() -> str:
@@ -238,11 +242,15 @@ def policy_at(head: OriginHead) -> DecisionPolicy:
 
 
 def labelled(asked: Asked, head: OriginHead) -> Asked:
-    """The report counting incidents by [operate] incident_label of the config at the commit, by the
-    default without a config"""
+    """The report counting incidents by [operate] incident_label and blockers by [gates] blocker_label of
+    the config at the commit, by the defaults without a config"""
     text = head.text(requires.FILE)
-    label = INCIDENT if text is None else policy.load(text, head.where(requires.FILE)).operate.incident_label
-    return replace(asked, counted=replace(asked.counted, incident_label=label))
+    incident: str = INCIDENT
+    blocker: str | None = BLOCKER
+    if text is not None:
+        settings = policy.load(text, head.where(requires.FILE))
+        incident, blocker = settings.operate.incident_label, settings.blocker_label
+    return replace(asked, counted=replace(asked.counted, incident_label=incident, blocker_label=blocker))
 
 
 def _goals(

@@ -318,14 +318,15 @@ def fetch(
     window: Window,
     environments: frozenset[str],
     incident: str,
-    blocker: str,
+    blocker: str | None,
     run: Runner = gh_graphql,
     bots: frozenset[str] = frozenset(),
     decided: bool = False,
 ) -> Data:
     """What the measures read; decided adds spec 109's records of each PR merged in the
     window, which only Decided work credited and written as the decider and Merges by origin
-    (its merge commit's message) read (`script trends` leaves them out)"""
+    (its merge commit's message) read (`script trends` leaves them out). A blocker of None, the gate
+    off, is no issue's label"""
     owner, _, name = repo.value.partition("/")
     base: Variables = {"owner": owner, "name": name}
     sizes = dict(SIZES)
@@ -347,7 +348,8 @@ def fetch(
                 timestamp(n["createdAt"]) < window.start and (not environments or n["environment"] in environments)
             ),
         )
-        return deploys, labelled(run, base, sizes, incident, since), labelled(run, base, sizes, blocker, since)
+        incidents = labelled(run, base, sizes, incident, since)
+        return deploys, incidents, [] if blocker is None else labelled(run, base, sizes, blocker, since)
 
     with ThreadPoolExecutor(max_workers=1) as side:
         later = side.submit(beside)

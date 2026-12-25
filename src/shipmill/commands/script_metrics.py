@@ -54,11 +54,12 @@ class MetricsTable(ops.Result):
 @dataclass(frozen=True, slots=True)
 class Counted:
     """What a repo's own setup changes in the count: the environments whose deployments count, every
-    one for none, its incident and blocker labels, and the logins that are machines"""
+    one for none, its incident and blocker labels, the blocker's None where its gate is off, and the logins that are
+    machines"""
 
     environments: frozenset[str] = frozenset()
     incident_label: str = "incident"
-    blocker_label: str = "release-blocker"
+    blocker_label: str | None = "release-blocker"
     bots: frozenset[str] = frozenset()
 
 
