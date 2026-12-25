@@ -2,6 +2,7 @@
 and one that says more of its spec's work (#3152), a spec's sections filled in since the answer (#2967),
 and a stacked spec whose decision its base landed (#3143)"""
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -152,6 +153,47 @@ def test_s171_15_a_heading_or_a_criterion_beside_the_filled_sections_asks_again(
     out = same(root, answered)
     assert out.returncode == 1, out.stdout + out.stderr
     assert said in out.stdout
+
+
+MISREAD = "\n```shipmill x``` passes\n"  # inline code, which a loose reader takes for a fence
+NO_SCOPE = "\n## Out of scope\n\n- Undo\n"
+
+
+@pytest.mark.parametrize(
+    ("approved", "later"),
+    [
+        pytest.param(
+            lambda t: t.replace(NO_SCOPE, ""),
+            lambda t: f"{t}{MISREAD}\n## Out of scope\n\nIt also deletes\n",
+            id="a template section the spec lacked",
+        ),
+        pytest.param(
+            lambda t: t.replace("- D-2: New\n", "").replace("as D-2 says", "as said"),
+            lambda t: f"{t}{MISREAD}\n## Decisions relied on\n\n- D-9: More\n",
+            id="a second Decisions relied on",
+        ),
+        pytest.param(
+            lambda t: f"{t}{MISREAD}\n## Notes\n\nIt reads files\n",
+            lambda t: t.replace("It reads files", "It deletes files"),
+            id="the text of a section after them",
+        ),
+        pytest.param(
+            lambda t: t.replace(NO_SCOPE, f"\n````\n```\n## Issues\nIt reads files\n```\n````\n{NO_SCOPE}"),
+            lambda t: t.replace("It reads files", "It deletes files"),
+            id="the text under a quoted Issues",
+        ),
+    ],
+)
+def test_s171_15_text_a_misread_fence_puts_under_the_filled_sections_asks_again(
+    tmp_path: Path, approved: Callable[[str], str], later: Callable[[str], str]
+) -> None:
+    before = ANSWERED.split("## Issues", 1)[0].rstrip() + "\n" + FILLED
+    text = approved(before)
+    root, answered = answered_repo(tmp_path, text)
+    assert later(text) != text
+    commit(root, {SPEC_PATH: later(text)})
+    out = same(root, answered)
+    assert out.returncode == 1, out.stdout + out.stderr
 
 
 # #3143: a spec stacked on another, whose decision the base lands

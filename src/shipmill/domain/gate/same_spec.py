@@ -117,36 +117,40 @@ def blocks(text: str) -> dict[str, list[str]]:
 
 
 def outline(text: str, spec_id: str, bodies: Mapping[str, list[str]]) -> list[str]:
-    """The spec's headings in their order, and what Issues and Verification may not bring in unasked
-    (D-233): a heading of any level under one of them, and a criterion's line, which under
-    Verification is one whose id the spec's criteria lack, since a result is written the same way.
-    Left out are the headings of a template section with nothing in bodies, which counts as absent
-    (D-81), and Issues and Verification themselves, once each and in this order at the spec's end.
-    It reads no code fence: a line misread as one would hide the headings after it, and nothing else
-    compares these two sections, so a heading quoted in a code block there asks too"""
-    known = criteria_in(text, spec_id)
-    found: list[str] = []
-    ending: list[str] = []  # Issues and Verification, while no other section follows them
-    current, above = PREAMBLE, ""
+    """What a comparison that leaves Issues and Verification out must still see (D-233). Only the two that
+    end the spec are left out, once each and in this order, and of them this gives a heading of any level,
+    and a criterion's line, which under Verification is one whose id the spec's criteria lack, since a
+    result is written the same way. Any other text from the first of the two on is given whole, and
+    before it each section's heading, but for a template section with nothing in bodies, which counts
+    as absent (D-81).
+    It reads no code fence: a line misread as one would hide what follows it, and nothing else compares
+    that text, so a heading quoted in a code block there asks too"""
+    parts: list[tuple[str, list[str]]] = [(PREAMBLE, [])]
     for line in text.splitlines():
         if line.startswith("## "):
-            current = line[3:].strip()
-            if current in FILLED_AFTER_APPROVAL:
-                ending.append(current)
-            elif current not in SECTIONS or bodies.get(current):
-                found += [*(f"## {name}" for name in ending), f"## {current}"]
-                ending = []
-        elif current in FILLED_AFTER_APPROVAL:
+            parts.append((line[3:].strip(), []))
+        else:
+            parts[-1][1].append(line)
+    end = len(parts)
+    for name in ("Verification", "Issues"):
+        if parts[end - 1][0] == name:
+            end -= 1
+    first = next((at for at, (name, _) in enumerate(parts[:end]) if name in FILLED_AFTER_APPROVAL), end)
+    found = [f"## {name}" for name, _ in parts[1:first] if name not in SECTIONS or bodies.get(name)]
+    for name, lines in parts[first:end]:
+        found += [f"## {name}", *(" ".join(line.split()) for line in lines if line.strip())]
+    known = criteria_in(text, spec_id)
+    for name, lines in parts[end:]:
+        above = ""
+        for line in lines:
             criterion = _ANY_CRITERION.match(line)
             if _ANY_HEADING.match(line):
-                found.append(f"{current}: {line.strip()}")
+                found.append(f"{name}: {line.strip()}")
             elif above and _UNDERLINE.match(line):
-                found.append(f"{current}: {above}")
-            elif criterion and not (current == "Verification" and int(criterion.group(1)) in known):
-                found.append(f"{current}: {line.strip()}")
-        above = line.strip()
-    if ending not in ([], ["Issues"], ["Verification"], ["Issues", "Verification"]):
-        found += [f"## {name}" for name in ending]
+                found.append(f"{name}: {above}")
+            elif criterion and not (name == "Verification" and int(criterion.group(1)) in known):
+                found.append(f"{name}: {line.strip()}")
+            above = line.strip()
     return found
 
 
