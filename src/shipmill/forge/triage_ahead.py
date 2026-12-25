@@ -16,6 +16,7 @@ from typing import Any
 from shipmill.domain.items.closed_rules import closed_comments_due
 from shipmill.domain.items.item_rules import DIRECTION_PATHS
 from shipmill.domain.items.item_text import by_trusted, dig, loose_labels
+from shipmill.domain.items.repo_reads import TagDiff, no_checkout
 from shipmill.domain.items.triage_context import stable_in_hand, tag_moment
 from shipmill.domain.items.triage_text import moment_or_none
 from shipmill.domain.marks import verdicts
@@ -154,6 +155,7 @@ class RevisitsAhead:
     tags: dict[str, Any]
     stable_tag: Callable[[str], bool]
     steered: bool
+    local: TagDiff = no_checkout  # #3167: the rules ask the checkout first, so what it lists starts no compare
 
     def start(self, issues: list[dict[str, Any]], postponed: str, bot_login: str | None, history_read: bool) -> None:
         """Start the compares the rules are likely to read: each postponed issue's whose newest
@@ -223,7 +225,9 @@ class RevisitsAhead:
 
     def compare(self, base: str, newest: str, page: int) -> None:
         """Start one page of a compare, and its next page once this one is full, as GitHubRepoReads
-        reads them"""
+        reads them; none when the checkout lists the files"""
+        if page == 1 and self.local(self.repo, base, newest) is not None:
+            return
 
         def more(proc: subprocess.CompletedProcess[str]) -> None:
             nodes = dig(answer_of(proc), "files")

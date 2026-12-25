@@ -1,6 +1,7 @@
 """What a read takes from a checkout: its settings, from the working tree or at a ref, its GitHub
 repo, and the direction's files in the working tree. It runs git and reads files, never GitHub"""
 
+import os
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
@@ -118,6 +119,37 @@ def origin(root: Path) -> str | None:
     asked = git(root, "remote", "get-url", "origin")
     found = GITHUB_ORIGIN.search(asked.stdout.decode().strip()) if asked.returncode == 0 else None
     return None if found is None else found[1]
+
+
+class TagDiffs:
+    """#3167: the files changed between two tags as the checkout at root has them, every one of them, where
+    GitHub's compare lists at most 300; a renamed file under both names. None when the checkout can't say:
+    its origin isn't the repo asked for, or it lacks one of the tags. Each pair of tags is read once"""
+
+    def __init__(self, root: Path) -> None:
+        self._root = root
+        self._found: dict[tuple[str, str, str], tuple[str, ...] | None] = {}
+
+    def __call__(self, repo: str, base: str, head: str) -> tuple[str, ...] | None:
+        key = (repo.casefold(), base, head)
+        if key not in self._found:
+            self._found[key] = self._read(*key)
+        return self._found[key]
+
+    def _read(self, repo: str, base: str, head: str) -> tuple[str, ...] | None:
+        own = origin(self._root)
+        if own is None or own.casefold() != repo:
+            return None
+        tags = [f"refs/tags/{name}" for name in (base, head)]
+        if any(git(self._root, "rev-parse", "--verify", "--quiet", f"{t}^{{commit}}").returncode for t in tags):
+            return None
+        # diff-tree, not diff: a user's diff.* settings (relative, renames) change nothing it lists
+        listing = ("diff-tree", "-r", "-z", "--name-only", "--no-renames", "--ignore-submodules=none")
+        listed = git(self._root, *listing, *tags, "--")
+        if listed.returncode != 0:
+            why = listed.stderr.decode(errors="replace").strip()
+            raise ShipmillError(f"git diff-tree {base} {head} in {self._root}: {why}")
+        return tuple(os.fsdecode(name) for name in listed.stdout.split(b"\0") if name)
 
 
 def given_settings(path: Path) -> policy.Settings:

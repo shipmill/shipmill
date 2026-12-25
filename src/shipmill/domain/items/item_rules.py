@@ -62,7 +62,7 @@ from shipmill.domain.items.item_text import (
 )
 from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.label import LabelName, Labels
-from shipmill.domain.items.repo_reads import DECIDED_WINDOW, Answer, RepoReads
+from shipmill.domain.items.repo_reads import DECIDED_WINDOW, Answer, RepoReads, TagDiff, no_checkout
 from shipmill.domain.items.source import ItemSource, Known, Unread
 from shipmill.domain.items.state import PLAN_ROW, UNREAD, Derivation, PullRow, Triaged
 from shipmill.domain.marks import codec, config_marks, plan_marks, question_family, thread_marks
@@ -93,7 +93,7 @@ class RevisitReads(Protocol):
     """#3114: what a postponed issue's ``Revisit on:`` line is read against (spec 061), as the
     triage read's Revisits reads it: the direction's history when the checkout holds the
     direction, the paths read against the tags, the newest stable tag before a moment, and the
-    files changed between two tags (None when the compare can't list them all)"""
+    files changed between two tags (None when neither the checkout nor the compare can list them all)"""
 
     @property
     def direction(self) -> DirectionHistoryReads | None: ...
@@ -3300,13 +3300,20 @@ def answered[Found](read: Callable[[], Found]) -> Found:
 class RepoRevisits:
     """RevisitReads of one repo over `domain.RepoReads` (spec 061): its tags, paged back only until
     the stable tag asked for is in hand, and one compare per base tag, whatever the number of
-    issues that share it; `newest` is the direction's history (DirectionHistoryReads)"""
+    issues that share it, made only when the checkout can't list the files itself (``local``, #3167);
+    `newest` is the direction's history (DirectionHistoryReads)"""
 
     def __init__(
-        self, repo: str, reads: RepoReads, stable_tag: Callable[[str], bool], steered: bool, max_age: dt.timedelta
+        self,
+        repo: str,
+        reads: RepoReads,
+        stable_tag: Callable[[str], bool],
+        steered: bool,
+        max_age: dt.timedelta,
+        local: TagDiff = no_checkout,
     ) -> None:
         self._repo, self._reads, self._stable_tag, self._steered = repo, reads, stable_tag, steered
-        self._max_age = max_age
+        self._max_age, self._local = max_age, local
         self._stable: list[tuple[dt.datetime, str]] = []
         self._older: str | None = None
         self._begun = False
@@ -3364,7 +3371,9 @@ class RepoRevisits:
     def changed(self, base: str, newest: str) -> list[str] | None:
         key = (base, newest)
         if key not in self._compares:
-            files = answered(lambda: self._reads.compare(self._repo, base, newest, max_age=self._max_age))
+            files = answered(lambda: self._local(self._repo, base, newest))
+            if files is None:
+                files = answered(lambda: self._reads.compare(self._repo, base, newest, max_age=self._max_age))
             self._compares[key] = None if files is None else list(files)
         return self._compares[key]
 
@@ -3374,7 +3383,8 @@ class RuleReads:
     an issue needs it, its answers no older than ``max_age``: which tag is stable (``stable_tag``)
     and which decided pull requests are recent enough at ``now`` are the rules' to say, so a kept
     answer reads as a live one. ``steered`` is whether the checkout holds the direction; ``work``
-    answers what tells accepted work"""
+    answers what tells accepted work; ``local`` lists the files changed between two tags from the
+    checkout, asked before GitHub's compare (#3167)"""
 
     def __init__(
         self,
@@ -3383,7 +3393,9 @@ class RuleReads:
         stable_tag: Callable[[str], bool],
         steered: bool = False,
         max_age: dt.timedelta = dt.timedelta(0),
+        local: TagDiff = no_checkout,
     ) -> None:
+        self.local = local
         self.reads, self.work, self.stable_tag, self.steered, self.max_age = reads, work, stable_tag, steered, max_age
         self._revisits: dict[str, RepoRevisits] = {}
         self._decided: dict[str, list[dict[str, Any]]] = {}
@@ -3400,7 +3412,9 @@ class RuleReads:
 
     def revisits(self, repo: str) -> RepoRevisits:
         if repo not in self._revisits:
-            self._revisits[repo] = RepoRevisits(repo, self.reads, self.stable_tag, self.steered, self.max_age)
+            self._revisits[repo] = RepoRevisits(
+                repo, self.reads, self.stable_tag, self.steered, self.max_age, self.local
+            )
         return self._revisits[repo]
 
     def decided(self, repo: str, now: dt.datetime) -> Sequence[dict[str, Any]]:

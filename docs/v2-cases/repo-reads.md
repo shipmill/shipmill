@@ -37,6 +37,15 @@ later with a `max_age` of an hour, and under `--fresh`. The 243 readings and 20 
 in all six, and so were the calls to GitHub: 9 for the readings live, on an empty store and past the
 hour, none on a warm one. The live triage read printed the same 237 lines with 42 calls before and after
 
+#3167 changes one reading: a postponed issue's revisit paths are read against the checkout's own tags first,
+and against GitHub's compare only when the checkout can't list the files
+
+| Change | Held by |
+|---|---|
+| Past GitHub's 300 files, a path that did not change reads POSTPONED, and one that did is named | `tests/test_revisit_on.py::test_3167_past_300_files_the_checkouts_tags_say_the_paths_did_not_change`, `tests/test_revisit_on.py::test_3167_past_300_files_a_changed_path_is_still_named` |
+| Another repo's checkout, or one without a tag, asks the compare as before | `tests/test_revisit_on.py::test_3167_another_repos_checkout_leaves_the_answer_to_the_compare`, `tests/test_revisit_on.py::test_3167_a_tag_the_checkout_lacks_leaves_the_answer_to_the_compare` |
+| The checkout's answer is never kept (D-196), and `items show` reads it too | `tests/test_s169_repo_reads.py::test_3167_the_checkouts_answer_comes_first_and_is_never_kept`, `tests/test_s161_items_show.py::test_3167_items_show_reads_the_checkouts_tags_before_the_compare` |
+
 ## Lost fixes
 
 The fixes in `git log` over `store/answers.py` and over the reads lifted from `state/triage.py`

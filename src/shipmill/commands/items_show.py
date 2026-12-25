@@ -347,6 +347,7 @@ def triage_rules(
             lambda tag: STABLE_TAG.match(tag) is not None,
             (top / DIRECTION).is_file(),
             max_age,
+            checkout.TagDiffs(top),
         )
         return TriageRules(
             setup, answers, dt.timedelta(hours=settings.retry_hours), None if land is None else land.value

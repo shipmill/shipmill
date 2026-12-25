@@ -12,7 +12,7 @@ are the caller's to read from it.
 """
 
 import datetime as dt
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Protocol
 
 type Answer = Mapping[str, object]
@@ -21,6 +21,15 @@ type Answer = Mapping[str, object]
 DECIDED_WINDOW = dt.timedelta(days=14)
 """How far back a merged decided pull request's last update is read: one whose veto window is still
 open was updated in its last 168 hours (spec 067)"""
+
+type TagDiff = Callable[[str, str, str], Sequence[str] | None]
+"""#3167: the files changed in a repo from one tag to another as the checkout has them, a renamed file under
+both names; None when the checkout can't say. A read of the checkout, so it is never kept (D-196)"""
+
+
+def no_checkout(repo: str, base: str, head: str) -> None:
+    """The TagDiff of a reader with no checkout to ask"""
+    return None
 
 
 class RepoReads(Protocol):

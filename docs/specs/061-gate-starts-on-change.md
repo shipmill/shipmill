@@ -211,6 +211,12 @@ a postponed issue whose newest triage comment has a `Revisit on:` line:
 
 The changed files come from `gh api repos/<repo>/compare/<base>...<newest>`, paged with
 `per_page=100`, read once per base tag in a run whatever the number of issues that share it.
+
+Amended by #3167: they come from git in the checkout the read runs in, once per base tag, when its
+`origin` is the repo read and it has both tags; the compare is asked only when the checkout can't
+answer. GitHub's compare lists at most 300 files, so past them every postponed issue read REVISIT
+whatever its paths did, while git lists every file and spends no GitHub call.
+
 A postponed issue whose newest triage comment has no `Revisit on:` line reads REVISIT and
 POSTPONED as today, so an issue postponed before this spec isn't lost; the session that takes
 up its next REVISIT adds the line when it postpones again.
@@ -249,6 +255,7 @@ up its next REVISIT adds the line when it postpones again.
 - S-061-13: When no subject still reads HANDOFF_DUE on that read, the tick starts no session, writes no `cursor.json` or `handed.json`, and decides QUIET with `HANDOFF_DUE #N read again: no longer due; the next tick walks again`, which `tick.json` records
 - S-061-14: `triage_state.py` reads a postponed issue whose newest triage comment has `` Revisit on: `src/a/**` `` as POSTPONED with the note `waits on src/a/**` when no file under `src/a/` changed between the newest stable tag before the comment and the newest stable tag, and as REVISIT naming the changed path when one did
 - S-061-15: The compare is read once per base tag in a run, however many postponed issues share it, and paged with `per_page=100`; a compare that can't list every changed file, and an issue with no stable tag before its comment, read REVISIT as today
+  - Amended by #3167: a checkout whose `origin` is the repo and that has both tags lists the changed files itself, every one of them, and no compare is read; the compare, with its cap, answers for any other checkout
 - S-061-16: A postponed issue whose newest triage comment has no `Revisit on:` line reads REVISIT and POSTPONED exactly as before this spec
 - S-061-17: A `Revisit on:` line that names no path in backticks reads REVISIT with the note `revisit line unreadable: <the line>`
 - S-061-18: A `Revisit on:` path matches with `**` across `/`, `*` and `?` within one path segment, and every other character as itself: `src/**` matches `src/a/b.py`, `src/*.py` matches `src/a.py` and not `src/a/b.py`
@@ -318,7 +325,7 @@ are below; pass for every one.
 - S-061-12: verified, `test_s061_12_a_hand_off_is_read_again_and_started_for_what_is_still_due`
 - S-061-13: verified, `test_s061_13_a_hand_off_no_longer_due_starts_nothing_and_writes_no_cursor`
 - S-061-14: verified, `test_s061_14_a_postpone_whose_paths_did_not_change_waits`, `test_s061_14_a_postpone_whose_path_changed_is_revisited_naming_it`, `test_s061_14_the_script_reads_the_compare_for_a_postponed_issue` and the rest of `tests/test_revisit_on.py`'s S-061-14 tests
-- S-061-15: verified, `test_s061_15_the_compare_is_read_once_per_base_tag`, `test_s061_15_a_full_page_of_files_reads_the_next_page`, `test_s061_15_a_compare_at_githubs_cap_of_300_files_reads_revisit`, `test_s061_15_no_stable_tag_before_the_comment_reads_revisit`
+- S-061-15: verified, `test_s061_15_the_compare_is_read_once_per_base_tag`, `test_s061_15_a_full_page_of_files_reads_the_next_page`, `test_s061_15_a_compare_at_githubs_cap_of_300_files_reads_revisit`, `test_s061_15_no_stable_tag_before_the_comment_reads_revisit`; as amended by #3167, the `test_3167_*` tests of `tests/test_revisit_on.py`
 - S-061-16: verified, `test_s061_16_without_the_line_it_reads_as_before`
 - S-061-17: verified, `test_s061_17_an_unreadable_line_reads_revisit_quoting_it`, `test_s061_17_the_unreadable_line_is_cut_to_100_characters`
 - S-061-18: verified, `test_s061_18_a_path_matches_by_its_own_glob_rules`
