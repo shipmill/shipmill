@@ -2136,6 +2136,46 @@ def unreviewed(
     return why
 
 
+def head_review(
+    data: dict[str, Any],
+    number: int,
+    repo: str | None,
+    bot_login: str | None,
+    checkout: str,
+    inside: bool,
+    agent: bool,
+    commits: Callable[[], tuple[PullCommit, ...]],
+) -> str:
+    """The gate's review step (spec 055): why pull request number, data its read, reads UNREVIEWED, or ""
+    for a person's pull request (agent false), one touching documentation alone, or one a review record
+    covers (unreviewed); a person's needs no read, and its reviews are read only past its files"""
+    if not agent or docs_only(data, number, repo):
+        return ""
+    return unreviewed(data, number, repo, bot_login, checkout, inside, commits)
+
+
+def review_owed(
+    number: int, repo: str | None, bot_login: str | None, checkout: str, execute: Execute | None = None
+) -> str:
+    """#2857: why the gate would read open pull request number UNREVIEWED, by its own read (fetch) and its
+    own review step (head_review), or "" when it would not; for a caller outside a gate run, `shipmill
+    state watch`, which hands no PR in with --agent: an agent's PR is the --bot-login's own or one
+    carrying the agent marker. checkout is read as the gate reads its cwd; execute runs its gh calls
+    (default: each as a process, through gh_call). A failed gh read exits through SystemExit with its
+    message, and a PR it can't judge raises GateError, as in the gate"""
+    token = EXECUTE.set(execute) if execute is not None else None
+    try:
+        bases = Bases(None, repo, checkout, io.StringIO())
+        data = fetch(number, repo)
+        own = bot_login is not None and author_of(data.get("author") or {}) == bot_login
+        agent = own or triage_state().by_agent(str(data.get("body") or ""))
+        commits = functools.cache(functools.partial(pull_commits, number, repo))
+        return head_review(data, number, repo, bot_login, bases.checkout, bases.inside, agent, commits)
+    finally:
+        if token is not None:
+            EXECUTE.reset(token)
+
+
 def base_of(data: dict[str, Any], checkout: str) -> str:
     """origin/<the PR's base>, which a head's own change is read against; one the checkout lacks
     stops the gate"""
@@ -2996,11 +3036,10 @@ def judge_all(
                 judged = replace(judged, base_red=red, base_repairs=repairs, base_pending=rerun)
 
             def review() -> str:
-                if not agent or docs_only(data, number, args.repo):
-                    return ""
                 at_head = (number, str(data["headRefOid"]))
                 commits = commits_once(pushed, at_head, functools.partial(pull_commits, number, args.repo))
-                return unreviewed(data, number, args.repo, args.bot_login, bases.checkout, bases.inside, commits)
+                checkout, inside = bases.checkout, bases.inside
+                return head_review(data, number, args.repo, args.bot_login, checkout, inside, agent, commits)
 
             def lacks() -> str:
                 branch = str(data["baseRefName"])

@@ -680,6 +680,14 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         " whether a snapshot is fresh. Removed as each moves, by 4.2 and 4.3",
     ),
     (
+        "shipmill.commands.state_watch",
+        "shipmill.scripts.pr_gate",
+        ("review_owed",),
+        "the merge gate's own review check, so a shipmill-ready pull request under propose it reads UNREVIEWED"
+        " is no person's merge (#2857), imported inside the function that needs it. Removed by 4.2, when the"
+        " merge gate moves",
+    ),
+    (
         "shipmill.forge.fleet_reads",
         "shipmill.plugin_pin",
         ("shipmill_cli",),

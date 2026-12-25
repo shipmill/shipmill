@@ -85,6 +85,10 @@ elif args[:2] == ["api", "graphql"]:
     print(json.dumps({"data": {"repository": repository}}))
 elif args[:2] == ["pr", "list"]:
     print(os.environ.get("FAKE_PRS", "[]"))
+elif args[:2] == ["pr", "view"]:  # the merge gate's read of a shipmill-ready one under propose (#2857): a person's
+    print(json.dumps({"state": "OPEN", "isDraft": False, "mergeable": "MERGEABLE", "baseRefName": "main",
+        "headRefOid": "a" * 40, "statusCheckRollup": [], "author": {"login": "amy", "is_bot": False}, "body": "",
+        "files": [{"path": "src/app.py"}], "changedFiles": 1, "commits": [], "title": "x", "updatedAt": ""}))
 elif args[:2] == ["issue", "list"] and "expedite" in args:  # spec 070's expedite outcomes
     print("[]")
 else:
@@ -285,7 +289,9 @@ def test_s061_11_tier_3_parks_a_ready_pull_request_to_merge_under_propose_alone(
 ) -> None:
     rows, calls = tier(tmp_path, 3, known(prs=READY_PRS, held=held), config=CONFIG + autonomy)
     assert [(r["state"], r["detail"]) for r in rows] == expected
-    assert calls == []  # the labels the change check read are enough: no read of its own
+    # the labels the change check read are enough, save the merge gate's read of the ready one under
+    # propose, a person's here, which needs no review record (#2857)
+    assert [c[:3] for c in calls] == ([["pr", "view", "12"]] if expected == TO_MERGE else [])
     parked = [f for f in parse_findings("\n".join(json.dumps(r) for r in rows)) if f.state == "PRS_PARKED"]
     assert [f.agent for f in parked] == [False]  # report only: the gate's walk hands no session for it
 
