@@ -1,10 +1,15 @@
 # shipmill releases itself with its own workflows, at the commit being released
-requires = ">=0.337.0"  # spec 160's grammar writers (D-199, D-204): an older shipmill writes legacy texts (#3054)
+requires = ">=0.415.0"  # knows [release] app_id (spec 172, #3602); an older shipmill refuses the section
 name = "shipmill"
 mode = "release"
 branch = "main"
 version_files = "pyproject"
 after_stamp = ["uv lock --check"]
+
+# Releases land as an App of their own (spec 172); its key is SHIPMILL_LAND_KEY in the
+# environment release.yml's land job and move-major-tag.yml name, so id and key change together
+[release]
+app_id = 6397360
 
 [changelog]
 style = "keep-a-changelog"

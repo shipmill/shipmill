@@ -119,7 +119,7 @@ def test_s054_3_shipmills_own_release_workflow_passes_its_land_job_the_secrets()
     """shipmill's own caller opts in, so its land job inherits the secrets, or land.yml reads
     an empty SHIPMILL_LAND_KEY and no release lands (#1180)"""
     caller = (ROOT / CALLER).read_text(encoding="utf-8")
-    assert land_environment(caller) == "shipmill-land"
+    assert land_environment(caller) == "shipmill-release"
     doc: Any = Yaml(caller, "release.yml").mapping()
     assert doc["jobs"]["land"]["secrets"] == "inherit"
 
