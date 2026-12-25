@@ -112,6 +112,19 @@ def test_3491_goals_report_counts_the_incidents_the_configs_label_names(tmp_path
         assert {counted.incident_label for counted in seen.counted} == {label}
 
 
+@pytest.mark.parametrize(("line", "label"), [('"stop"', "stop"), ('""', None), (None, "release-blocker")])
+def test_3553_goals_report_counts_the_blockers_the_configs_label_names(
+    tmp_path: Path, line: str | None, label: str | None
+) -> None:
+    """[gates] blocker_label at origin/HEAD: none with the gate off, the default where it isn't set"""
+    gates = "" if line is None else f"\n[gates]\nblocker_label = {line}\n"
+    config = f'name = "demo"\nmode = "off"\n{gates}'
+    seen = Seen()
+    given = sources(tmp_path, measure=seen, git=FakeGit({**SERVED, ".github/shipmill.toml": config}))
+    goals_report.read(RepoName(REPO), tmp_path, frozenset(), lambda checkout, slug: PersonReads(None, None), given)
+    assert {counted.blocker_label for counted in seen.counted} == {label}
+
+
 def test_s112_17_goals_reports_reads_get_the_read_token_and_os_environ_gains_none(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

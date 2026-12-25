@@ -357,6 +357,13 @@ def test_3491_the_goals_report_counts_the_incidents_the_configs_label_names(tmp_
     assert set(found) == {"G-1"} and {counted.incident_label for counted in seen.counted} == {"outage"}
 
 
+def test_3553_the_goals_report_counts_the_blockers_the_configs_label_names(tmp_path: Path) -> None:
+    seen = Seen()
+    git = FakeGit({**product("G-1: Ship"), ".github/shipmill.toml": f'{CONFIG}\n[gates]\nblocker_label = "stop"\n'})
+    state_intake.report_of(Asked("o/r"), tmp_path, gather_sources(tmp_path, measure=seen, git=git))
+    assert {counted.blocker_label for counted in seen.counted} == {"stop"}
+
+
 def test_s169_26_the_read_uses_the_time_it_is_given(tmp_path: Path) -> None:
     root = checkout(tmp_path, direction("G-1"))
     words = ("o/r", "--plans", "--no-goal-triggers", "--bot-login", BOT)

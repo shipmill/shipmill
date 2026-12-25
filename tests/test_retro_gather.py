@@ -1554,7 +1554,7 @@ def test_s112_3_a_closed_week_is_measured_once_and_the_next_gather_reads_its_fil
         "repo": "o/r",
         "start": "2026-09-20T00:00:00Z",
         "end": "2026-09-27T00:00:00Z",
-        "arguments": [f"--bot={BOT}[bot]", "--incident-label=incident"],
+        "arguments": ["--blocker-label=release-blocker", f"--bot={BOT}[bot]", "--incident-label=incident"],
         "metrics": retro.digest(),
     }
     canonical = json.dumps(kept["key"], sort_keys=True, separators=(",", ":"))
@@ -1604,6 +1604,12 @@ def test_s112_4_the_key_changes_with_the_repo_bounds_arguments_and_the_codes_dig
     assert len(measured.asked) == 6  # other bounds
     cached(folder, measured, repo=RepoName("O/R"))(week)
     assert len(measured.asked) == 6  # the repo is lowercased
+
+
+def test_3553_the_key_names_the_blocker_label() -> None:
+    """A week counted by one label is never served for another"""
+    asked = {Asked(counted=Counted(blocker_label=label)).arguments() for label in ("release-blocker", "stop", None)}
+    assert len(asked) == 3
 
 
 def test_s112_5_the_open_week_and_one_ended_under_an_hour_ago_are_always_measured_and_never_written(
