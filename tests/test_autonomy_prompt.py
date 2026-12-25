@@ -17,8 +17,9 @@ from shipmill.doctor import doctor
 from shipmill.errors import ReleaseError
 from shipmill.github import UPGRADE_LABEL
 from shipmill.ops.config_zones import stage_policy
+from shipmill.ops.upgrade_issue import propose
 from shipmill.policy import Policy, load
-from shipmill.upgrades import UpgradeId, body, find, propose, title
+from shipmill.upgrades import UpgradeId, body, find, title
 
 from .conftest import POLICY, FakeGitHub, Repo
 from .test_autonomy_cli import levels

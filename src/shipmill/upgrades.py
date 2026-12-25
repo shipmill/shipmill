@@ -46,19 +46,16 @@ whose pair names an id it doesn't know and hasn't withdrawn (a newer shipmill's 
 import copy
 import json
 import re
-from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
 from shipmill import UVX, config_marks, requires
-from shipmill.agent_marker import unmarked
 from shipmill.autonomy import Autonomy, AutonomyPolicy, StageKind
 from shipmill.config import CONFIG_PATH, Table
 from shipmill.errors import ReleaseError
-from shipmill.github import UPGRADE_LABEL, UPGRADE_LATER_LABEL, GitHub, Issue
+from shipmill.github import UPGRADE_LATER_LABEL, Issue
 from shipmill.policy import Style, Unparsed
 from shipmill.policy import raw as raw_config
 from shipmill.policy.agents import Author, Credit, credit_of
@@ -667,7 +664,7 @@ class Offer:
     issue: int | None
 
 
-def _issues(issues: Sequence[Issue], upgrade: Upgrade) -> tuple[list[Issue], list[Issue]]:
+def issues_of(issues: Sequence[Issue], upgrade: Upgrade) -> tuple[list[Issue], list[Issue]]:
     """The upgrade's open issues and its closed ones, each by number"""
     mine = sorted((i for i in issues if marked(i) == upgrade.id), key=lambda i: i.number)
     return [i for i in mine if not i.closed], [i for i in mine if i.closed]
@@ -687,7 +684,7 @@ def offers(raw: Mapping[str, Any], issues: Sequence[Issue]) -> tuple[Offer, ...]
     (GitHub.labelled_issues)"""
     found = []
     for upgrade in pending(raw):
-        opened, closed = _issues(issues, upgrade)
+        opened, closed = issues_of(issues, upgrade)
         if opened:
             found.append(Offer(upgrade, opened[0].number))
         elif not closed and not held_back(upgrade, issues):
@@ -809,147 +806,6 @@ def body(upgrade: Upgrade, raw: Mapping[str, Any] | None = None) -> str:
         f" {_decided_text(upgrade)}.",
     ]
     return "\n".join(lines) + "\n"
-
-
-class Outcome(StrEnum):
-    OPENED = "opened"
-    UPDATED = "updated"
-    UNCHANGED = "unchanged"
-    RENEWED = "renewed"  # updated, and shipmill-upgrade-later taken off: the question is asked again
-    CLOSED = "closed"  # the config holds the key: closed as completed
-    WITHDRAWN = "withdrawn"  # shipmill no longer offers the upgrade: closed, naming why
-
-
-@dataclass(frozen=True, slots=True)
-class Proposed:
-    id: UpgradeId
-    issue: int
-    outcome: Outcome
-
-    def record(self) -> dict[str, object]:
-        return {"id": str(self.id), "issue": self.issue, "outcome": str(self.outcome)}
-
-
-@dataclass(frozen=True, slots=True)
-class Proposals:
-    """What the gate's sweep's proposal did (spec 047), as sweep.json's upgrades holds it: each
-    issue it wrote or left, or the first line of the error that stopped it"""
-
-    done: tuple[Proposed, ...] = ()
-    error: str | None = None
-
-    def record(self) -> dict[str, object]:
-        if self.error is not None:
-            return {"error": self.error}
-        return {"proposed": [d.record() for d in self.done]}
-
-    @classmethod
-    def of(cls, data: object) -> Proposals:
-        """sweep.json's upgrades; anything but one of the two shapes raises ValueError"""
-        if not isinstance(data, dict) or set(data) not in ({"error"}, {"proposed"}):
-            raise ValueError(f"upgrades needs exactly error or proposed, got {data!r}")
-        if "error" in data:
-            if not isinstance(data["error"], str) or not data["error"]:
-                raise ValueError(f"upgrades' error must be a non-empty string: {data!r}")
-            return cls(error=data["error"])
-        if not isinstance(data["proposed"], list):
-            raise ValueError(f"upgrades' proposed must be a list: {data!r}")
-        done = []
-        for entry in data["proposed"]:
-            if not isinstance(entry, dict) or set(entry) != {"id", "issue", "outcome"}:
-                raise ValueError(f"a proposal needs exactly id, issue, and outcome, got {entry!r}")
-            number, outcome = entry["issue"], entry["outcome"]
-            if not isinstance(number, int) or isinstance(number, bool) or number < 1:
-                raise ValueError(f"a proposal's issue must be a positive number: {entry!r}")
-            if not isinstance(entry["id"], str) or outcome not in {o.value for o in Outcome}:
-                raise ValueError(f"a proposal needs a string id and a known outcome: {entry!r}")
-            try:
-                done.append(Proposed(UpgradeId(entry["id"]), number, Outcome(outcome)))
-            except ReleaseError as exc:
-                raise ValueError(str(exc)) from None
-        return cls(tuple(done))
-
-    def line(self) -> str:
-        """The swept tick's decision line's part: `upgrades: 1 opened`, `upgrades: none`, or
-        `upgrades failed: <first line>`"""
-        if self.error is not None:
-            return f"upgrades failed: {self.error}"
-        counts = {o: sum(1 for d in self.done if d.outcome is o) for o in Outcome}
-        shown = ", ".join(f"{n} {o}" for o, n in counts.items() if n)
-        return f"upgrades: {shown or 'none'}"
-
-
-def propose(raw: Mapping[str, Any], level: Autonomy, github: GitHub, fix: str) -> list[Proposed]:
-    """Close as completed the open issue of each upgrade the config decided, and the open issue
-    of each WITHDRAWN upgrade, naming why; then, unless the
-    upgrade autonomy is observe, open or update one issue per offer, taking shipmill-upgrade-later
-    off an issue whose upgrade is newer than the version its pair records (before the update
-    rewrites the pair). A run never moves an issue backwards (spec 047): it rewrites no issue
-    whose pair records a newer version than its catalogue's, reporting it unchanged, and leaves
-    out of the result, open and as it is, an issue whose id neither CATALOGUE nor WITHDRAWN knows.
-    A failure names the upgrade, and fix says how to grant `issues: write` when GitHub refused it"""
-    waiting = pending(raw)  # first: a malformed config fails before GitHub is asked
-    try:
-        issues = github.labelled_issues(UPGRADE_LABEL)
-    except ReleaseError as exc:
-        named = ", ".join(str(u.id) for u in waiting) or "no pending upgrade"
-        raise ReleaseError(f"can't read the {UPGRADE_LABEL} issues ({named}): {exc}") from exc
-    done: list[Proposed] = []
-    for upgrade in CATALOGUE:
-        if not upgrade.decided(raw):
-            continue
-        for issue in _issues(issues, upgrade)[0]:
-            settled = "no longer sets" if upgrade.removes is not None else "sets"
-            table = upgrade.section(raw) or {}
-            keys = [upgrade.removes] if upgrade.removes is not None else [k for k in upgrade.keys if k in table]
-            named = ", ".join(f"`{k}`" for k in keys)  # the keys that decided it, not only the first
-            where = f"`[{upgrade.table}]` in `{CONFIG_PATH.as_posix()}` {settled} {named}"
-            if upgrade.drops:
-                where = f"`{CONFIG_PATH.as_posix()}` has no `[{upgrade.table}]` table"
-            text = f"{where}: {upgrade.id} is decided, so this issue is done."
-            with _named(upgrade.id, fix):
-                github.close_issue(issue.number, text)
-            done.append(Proposed(upgrade.id, issue.number, Outcome.CLOSED))
-    for issue in sorted(issues, key=lambda i: i.number):  # S-031-21: an id no catalogue entry has any more
-        name = marked(issue)
-        if issue.closed or name is None or name not in WITHDRAWN:
-            continue
-        with _named(name, fix):
-            github.close_issue(issue.number, f"shipmill no longer offers {name}: {WITHDRAWN[name]}.")
-        done.append(Proposed(name, issue.number, Outcome.WITHDRAWN))
-    if level is Autonomy.OBSERVE:
-        return done
-    for offer in offers(raw, issues):
-        upgrade = offer.upgrade
-        wanted_title, wanted = title(upgrade), body(upgrade, raw)
-        with _named(upgrade.id, fix):
-            if offer.issue is None:
-                number = github.create_issue(wanted_title, wanted, (UPGRADE_LABEL,))
-                done.append(Proposed(upgrade.id, number, Outcome.OPENED))
-                continue
-            issue = next(i for i in issues if i.number == offer.issue)
-            if ahead(upgrade, issue):  # S-047-7: a newer shipmill wrote it; never move it backwards
-                done.append(Proposed(upgrade.id, issue.number, Outcome.UNCHANGED))
-                continue
-            renew = renewed(upgrade, issue)
-            if renew:  # first: a failed update after it leaves the old pair to compare again
-                github.remove_label(issue.number, UPGRADE_LATER_LABEL)
-            stored = unmarked(issue.body.replace("\r\n", "\n")).strip()  # less GhCli's marker (spec 050)
-            same = (issue.title, stored) == (wanted_title, wanted.strip())
-            if not same:
-                github.update_issue(issue.number, wanted_title, wanted)
-            outcome = Outcome.RENEWED if renew else Outcome.UNCHANGED if same else Outcome.UPDATED
-            done.append(Proposed(upgrade.id, issue.number, outcome))
-    return done
-
-
-@contextmanager
-def _named(upgrade: UpgradeId, fix: str) -> Iterator[None]:
-    """Re-raise a GitHub failure naming the upgrade, with the fix for a refused write"""
-    try:
-        yield
-    except ReleaseError as exc:
-        raise ReleaseError(f"upgrade {upgrade}: {exc}; if GitHub refused it (403): {fix}") from exc
 
 
 @dataclass(frozen=True, slots=True)

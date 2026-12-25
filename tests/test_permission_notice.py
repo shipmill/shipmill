@@ -24,23 +24,21 @@ from shipmill.app import (
     Identity,
     Installation,
 )
+from shipmill.domain.gate.sweep_writes import Notice
+from shipmill.domain.items.permission_item import Filed, Listed
 from shipmill.errors import ReleaseError
+from shipmill.forge.installation_reads import ApiReads, open_reads
 from shipmill.gate import Action, Decision, state_dir, tick_lines
 from shipmill.github import PROPOSAL_LABEL, Forbidden
 from shipmill.host.git import Git
-from shipmill.permission_notice import (
+from shipmill.ops.permission_issue import (
     LABEL,
     NO_APP,
     ROLE_LABEL,
-    ApiReads,
     Candidate,
-    Filed,
-    Listed,
-    Notice,
     Seams,
     carrier,
     notice,
-    open_reads,
     sweep_permissions,
 )
 from shipmill.roles import ResolvedRole
@@ -145,7 +143,7 @@ class Opened:
     writer: FakeWriter
     opened: list[str] = field(default_factory=list)
 
-    def seams(self) -> Seams:
+    def seams(self) -> Seams[Identity]:
         def reads(identity: Identity) -> FakeReads:
             self.opened.append("reads")
             return self.reads
@@ -562,7 +560,7 @@ def test_s060_15_a_refused_read_files_nothing() -> None:
 
     reads = Unreadable({REPO: NEEDING})
     writer = FakeWriter(reads, REPO)
-    seams = Seams(lambda who: reads, lambda who: writer)
+    seams: Seams[Identity] = Seams(lambda who: reads, lambda who: writer)
     done = sweep_permissions(seams, APP, REPO, (), False)
     assert writer.created == [] and done.line.startswith("permissions failed: GET /installation/repositories")
     assert done.stored == Notice(error=done.line.removeprefix("permissions failed: "))

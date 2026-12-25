@@ -11,19 +11,20 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import config_marks, marker_text, model, permission_notice, upgrades
+from shipmill import config_marks, marker_text, model, upgrades
 from shipmill.agent_marker import marked
 from shipmill.cli import main
 from shipmill.commands import marker_render
 from shipmill.config import CONFIG_PATH
 from shipmill.deprecations_report import StateKind, UpgradeState, upgrade_state
 from shipmill.domain.items import triage_text
+from shipmill.domain.items.permission_item import Filed
 from shipmill.domain.marks.hand import held
 from shipmill.errors import ReleaseError
 from shipmill.github import UPGRADE_LABEL, Issue
 from shipmill.model import Labels
 from shipmill.operations import Code, Refused
-from shipmill.permission_notice import Filed
+from shipmill.ops import permission_issue
 from shipmill.upgrades import LEGACY_THROUGH, UpgradeId, find, held_back, marker, offers
 from shipmill.version import Version
 
@@ -315,7 +316,7 @@ def test_s160_3_a_hand_upgrade_or_permission_pair_is_refused_on_create_and_edit(
     "body",
     [
         configs.upgrade("changelog-fragments", "0.37.0", "text"),
-        marked(permission_notice.body(notices.DEPLOYMENTS, notices.USER_APP, notices.PAGE, [], HOME)),
+        marked(permission_issue.body(notices.DEPLOYMENTS, notices.USER_APP, notices.PAGE, [], HOME)),
     ],
     ids=["upgrade", "permission"],
 )

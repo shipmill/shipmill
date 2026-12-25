@@ -13,22 +13,20 @@ from typing import Any
 import pytest
 
 from shipmill.domain.gate.change_check import Changes
+from shipmill.domain.gate.proposed import ConfigDigest, Proposed, Proposes
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
 from shipmill.gate import (
-    PROPOSED,
     RECORD,
     WHY_VERSION,
     Action,
-    ConfigDigest,
     Decision,
-    Proposed,
-    Proposes,
     gate_side,
     state_dir,
 )
 from shipmill.github import UPGRADE_LABEL
 from shipmill.host.git import Git
+from shipmill.store.proposed import PROPOSED, load
 from shipmill.version import Version
 
 from .conftest import FakeGitHub
@@ -203,7 +201,7 @@ def test_s047_21_s060_16_an_unreadable_proposed_json_runs_both_again(checkout: G
     gate.tick()
     gate.clear()
     (state_dir(checkout) / PROPOSED).write_text("{not json", encoding="utf-8")
-    assert Proposed.load(state_dir(checkout) / PROPOSED) == Proposed()
+    assert load(state_dir(checkout) / PROPOSED) == Proposed()
     gate.tick(LATER)
     assert gate.ran() == (1, 1)
     assert recorded(checkout)["permissions"] == {"version": "1.0.0", "config": None, "failed": False}

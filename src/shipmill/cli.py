@@ -237,6 +237,7 @@ from shipmill.errors import ReleaseError
 from shipmill.forge.claim_refs import ClaimRefs
 from shipmill.forge.gh_product import coordinator
 from shipmill.forge.host_rate import rate_probe
+from shipmill.forge.installation_reads import api_reads
 from shipmill.forge.repo_gh import RepoGh
 from shipmill.forge.worktree_pulls import WorktreePulls
 from shipmill.forge.writer import (
@@ -255,12 +256,10 @@ from shipmill.gate import (
     Every,
     StateRunner,
     StatusWriter,
-    Upgrader,
     check_checkout,
     failing,
     gate,
     gate_precheck,
-    head_config,
     host_login,
     job_credential,
     pr_gate_verdicts,
@@ -309,6 +308,7 @@ from shipmill.host.claude import (
 from shipmill.host.disk import free_space
 from shipmill.host.gate_checkout import GitCheckout
 from shipmill.host.git import Git
+from shipmill.host.landing_config import head_config
 from shipmill.host.origin_head import state_folder
 from shipmill.host.sandbox import EXPERIMENTAL as SANDBOX_EXPERIMENTAL
 from shipmill.host.sandbox_grant import Deferred
@@ -366,7 +366,9 @@ from shipmill.operate import (
     summary,
 )
 from shipmill.ops.checkout import refresh
-from shipmill.permission_notice import Seams, api_reads
+from shipmill.ops.permission_issue import Seams
+from shipmill.ops.upgrade_issue import Upgrader
+from shipmill.ops.upgrade_issue import propose as propose_upgrades
 from shipmill.planner import Actor, Event, Hotfix, Planner, Proposal
 from shipmill.plugin import (
     SWITCHED,
@@ -395,7 +397,6 @@ from shipmill.tick_read import Reader as ReadIdentity
 from shipmill.tick_read import ReadsAs, TickReads
 from shipmill.tick_read import settle as tick_settle
 from shipmill.upgrades import UpgradeId, apply, find, offers, pending
-from shipmill.upgrades import propose as propose_upgrades
 from shipmill.version import Version
 from shipmill.walk import VIEWS
 

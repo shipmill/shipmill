@@ -19,7 +19,6 @@ tick either (#886, D-66).
 import contextlib
 import datetime as dt
 import functools
-import hashlib
 import json
 import os
 import re
@@ -45,7 +44,7 @@ from shipmill.agents import AgentsConfig, Mode, ProductConfig, RolesConfig, app_
 from shipmill.app import BOT_IDS, HELPERS, AppCheck, Identity
 from shipmill.autonomy import AGENT_STAGES, Autonomy, AutonomyPolicy, Hold, Stage, StageKind
 from shipmill.bundle import skills_dir as skills_dir
-from shipmill.config import CONFIG_PATH, Table, config_path, loads, read
+from shipmill.config import CONFIG_PATH, Table, config_path, read
 from shipmill.domain.gate import session_state
 from shipmill.domain.gate.change_check import Changes, Marker, Pull, Source, base_read, base_reading, queued
 from shipmill.domain.gate.checkout import Detached
@@ -121,6 +120,7 @@ from shipmill.domain.gate.host_pause import HOST_CAUSES, HostHeld, HostPause
 from shipmill.domain.gate.item_identity import claimable, cut, hand_subject, item_key, stack_on, subject_key
 from shipmill.domain.gate.item_identity import subjects as subjects_of
 from shipmill.domain.gate.preflight_pause import LiveNoted, Preflight, PreflightPause, PreflightReads
+from shipmill.domain.gate.proposed import Proposes
 from shipmill.domain.gate.row_lists import waiting_items
 from shipmill.domain.gate.session_end import UNAUTHORIZED
 from shipmill.domain.gate.session_state import DEAD_STREAK, Dead, Working, counted
@@ -154,7 +154,7 @@ from shipmill.errors import ReleaseError
 from shipmill.forge.budget import BudgetRecord
 from shipmill.forge.change_check import ChangeReads, through_gh
 from shipmill.forge.host_rate import at_reserve
-from shipmill.github import UPGRADE_LABEL, GhCli, GitHub
+from shipmill.github import GhCli
 from shipmill.github_auth import GH_MISSING_FIX, GitHubAuth, GitHubPreflight
 from shipmill.github_budget import SHIMS as BUDGET_SHIMS
 from shipmill.github_budget import TIMED_OUT, Bucket
@@ -182,8 +182,10 @@ from shipmill.ops.claim import (
     release_held,
     renew_each,
 )
+from shipmill.ops.due_writes import Proposing
+from shipmill.ops.permission_issue import Seams, SweptPermissions, sweep_permissions
+from shipmill.ops.upgrade_issue import SweptUpgrades, Upgrader, config_digest, sweep_upgrades
 from shipmill.ops.worktrees import add_session, clear_sessions, drop_session, prune
-from shipmill.permission_notice import Seams, SweptPermissions, sweep_permissions
 from shipmill.plugin import (
     CLI_RECORD,
     Loaded,
@@ -268,6 +270,9 @@ from shipmill.store.preflight_pauses import (
     preflight_held,
     start_preflight,
 )
+from shipmill.store.proposed import PROPOSED
+from shipmill.store.proposed import load as load_proposed
+from shipmill.store.proposed import save as save_proposed
 from shipmill.store.session_log import SESSIONS, SessionLog, ended_dead, hand_died, hand_end, session_ended
 from shipmill.store.session_waits import (
     DECISIONS,
@@ -310,8 +315,6 @@ from shipmill.store.walk_records import (
     save_swept,
 )
 from shipmill.tick_read import ReadsAs, TickReads
-from shipmill.upgrades import Proposals, offers, propose
-from shipmill.upgrades import pending as pending_upgrades
 from shipmill.verify import Planner, Verified
 from shipmill.version import Version
 from shipmill.walk import (
@@ -336,7 +339,6 @@ PRECHECK = "precheck.json"  # the pre-check's reads, when the change check last 
 GOAL_REPORT = "goal-report.json"  # an older sweep's kept goal report (D-125); no sweep writes it since D-165
 METRICS = "metrics"  # the metrics windows the sweep's goal report caches, retro.py's CACHE_DIR (spec 112)
 CONFIG_COPY = "config.toml"  # #2502: the config the tick read at its landing branch, for watch_state.py --config
-PROPOSED = "proposed.json"  # #2503: the version and config the last upgrade proposal and permission notice ran at
 DRY_RUN_FIX = "shipmill gate --dry-run"  # an error's fix when it names none: the same tick, printing it again
 
 # The tools a headless session may use without a prompt (spec 005): the file tools, skills and
@@ -2317,29 +2319,6 @@ def pruner(git: Git, pulls: TreePulls, sessions: OpenSessions) -> Pruner:
     return run
 
 
-@dataclass(frozen=True, slots=True)
-class Upgrader:
-    """What a sweep's config-upgrade proposal reads and writes with (spec 047), as tests pass
-    fakes: the config at the default branch's head (head_config), GitHub writing as the App,
-    and GitHub for a dry run's read, which writes nothing and mints no token"""
-
-    config: Callable[[], Mapping[str, Any]]
-    as_app: Callable[[Identity], GitHub]
-    reader: Callable[[], GitHub]
-
-
-def head_config(git: Git) -> Mapping[str, Any]:
-    """S-047-2: the config at the head of the branch releases land on (Git.landing_branch, the
-    branch the gate's refresh moves to), fetched first and read from git at that ref, never
-    from the working tree, which a session may have left on another branch"""
-    branch = git.landing_branch()
-    where = f"{CONFIG_PATH} at origin/{branch}"
-    text = git.config_at(branch)  # fetched and read once a tick (D-158); the branch only inside a refspec (#889)
-    if text is None:
-        raise ReleaseError(f"no {where} to propose config upgrades from")
-    return loads(text, where)
-
-
 # The entries the gate writes in its state dir, which a sandboxed session may not write whether
 # or not they exist yet (S-087-6): the gate reads them unsandboxed. Every name the code joins
 # onto the state dir is here, save the session's token caches and gh-config (#2029)
@@ -2376,189 +2355,6 @@ STATE_FILES = (
     HELD,  # S-130-14
     LISTED,  # spec 123
 )
-
-
-@dataclass(frozen=True, slots=True)
-class SweptUpgrades:
-    """What a sweep's proposal did: the decision line's part (S-047-10), and what sweep.json
-    keeps, None for a gate without an App and for a dry run, which propose nothing"""
-
-    line: str
-    stored: Proposals | None
-
-
-def sweep_upgrades(upgrader: Upgrader, identity: Identity | None, repo: str, dry_run: bool) -> SweptUpgrades:
-    """Spec 047: upgrades.propose() for the config at the default branch's head, at its
-    [autonomy] upgrade level, writing as the App; without one (no [agents] app_id, D-14, D-54)
-    it reads and writes nothing. A dry run proposes nothing and says what it would, from the
-    list `shipmill upgrade --json` prints. A shipmill error is the result's, never the tick's
-    (S-047-9, as the prune's is, D-56)"""
-    if identity is None:
-        return SweptUpgrades("upgrades: none proposed, [agents] sets no app_id", None)
-    try:
-        raw = upgrader.config()
-        level = AutonomyPolicy.parse(Table(raw, str(CONFIG_PATH)).table("autonomy", optional=True)).upgrade
-        observed = ", [autonomy] upgrade = observe" if level is Autonomy.OBSERVE else ""
-        if dry_run:
-            found = offers(raw, upgrader.reader().labelled_issues(UPGRADE_LABEL)) if pending_upgrades(raw) else ()
-            would = [str(o.upgrade.id) if o.issue is None else f"{o.upgrade.id} (#{o.issue})" for o in found]
-            shown = ", ".join(would) if would and level is not Autonomy.OBSERVE else "none"
-            return SweptUpgrades(f"upgrades: would propose {shown}{observed}", None)
-        done = propose(raw, level, upgrader.as_app(identity), upgrade_fix(repo))
-    except ReleaseError as exc:
-        failed = Proposals(error=error_line(exc))
-        return SweptUpgrades(failed.line(), None if dry_run else failed)
-    proposals = Proposals(tuple(done))
-    return SweptUpgrades(f"{proposals.line()}{observed}", proposals)
-
-
-@dataclass(frozen=True, slots=True)
-class ConfigDigest:
-    """#2503: the SHA-256 of the config an upgrade proposal read at the default branch's head,
-    as sorted JSON, so an edit that changes no key or value (a comment, the layout) is no change"""
-
-    value: str
-
-    def __post_init__(self) -> None:
-        if re.fullmatch(r"[0-9a-f]{64}", self.value) is None:
-            raise ValueError(f"a config digest is 64 lowercase hex digits, got {self.value!r}")
-
-    @classmethod
-    def of(cls, raw: Mapping[str, Any]) -> ConfigDigest:
-        text = json.dumps(raw, sort_keys=True, default=str, separators=(",", ":"))
-        return cls(hashlib.sha256(text.encode("utf-8")).hexdigest())
-
-
-@dataclass(frozen=True, slots=True)
-class Ran:
-    """#2503: what the gate's upgrade proposal or permission notice last ran at: the gate's
-    version, the config digest the proposal read (None: it read none, as without an App, or a
-    config it couldn't read, and always for the notice), and whether it failed"""
-
-    version: Version
-    config: ConfigDigest | None
-    failed: bool
-
-    def due(self, now: Ran, sweeping: bool) -> bool:
-        """Whether a tick at now runs it again: another version or config, or a failure the
-        tick's sweep retries (#2503)"""
-        return (self.version, self.config) != (now.version, now.config) or (self.failed and sweeping)
-
-    def record(self) -> dict[str, object]:
-        config = None if self.config is None else self.config.value
-        return {"version": str(self.version), "config": config, "failed": self.failed}
-
-    @classmethod
-    def of(cls, data: object) -> Ran:
-        """proposed.json's entry; anything else raises ValueError"""
-        if not isinstance(data, dict) or set(data) != {"version", "config", "failed"}:
-            raise ValueError(f"expected exactly version, config, and failed, got {data!r}")
-        version, config, failed = data["version"], data["config"], data["failed"]
-        if not isinstance(version, str) or not isinstance(failed, bool):
-            raise ValueError(f"version must be a string and failed a boolean: {data!r}")
-        if config is not None and not isinstance(config, str):
-            raise ValueError(f"config must be a string or null: {data!r}")
-        return cls(Version.parse(version), None if config is None else ConfigDigest(config), failed)
-
-
-@dataclass(frozen=True, slots=True)
-class Proposed:
-    """proposed.json (#2503): what the gate's last upgrade proposal (spec 047) and permission
-    notice (spec 060) ran at, each None until it ran"""
-
-    upgrades: Ran | None = None
-    permissions: Ran | None = None
-
-    @classmethod
-    def load(cls, path: Path) -> Proposed:
-        """A missing file, or one this release can't read (written by another, or damaged),
-        reads as neither ran, so the next tick runs both and writes it again: a proposal is
-        never lost to the file, and running one twice writes nothing new (S-047-6)"""
-        if not path.is_file():
-            return cls()
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-            if not isinstance(data, dict) or set(data) != {"upgrades", "permissions"}:
-                raise ValueError("expected exactly upgrades and permissions")
-            ups, perms = data["upgrades"], data["permissions"]
-            return cls(None if ups is None else Ran.of(ups), None if perms is None else Ran.of(perms))
-        except ReleaseError, ValueError:  # json.JSONDecodeError is a ValueError
-            return cls()
-
-    def save(self, path: Path) -> None:
-        ups = None if self.upgrades is None else self.upgrades.record()
-        perms = None if self.permissions is None else self.permissions.record()
-        write(path, {"upgrades": ups, "permissions": perms})
-
-    def behind(self, proposes: Proposes) -> bool:
-        """One the gate runs never ran, or ran at another version than the gate's: the
-        pre-check's gate side runs the change check for it (#2503)"""
-        ran = [r for r, on in ((self.upgrades, proposes.upgrades), (self.permissions, proposes.permissions)) if on]
-        return any(r is None or r.version != proposes.version for r in ran)
-
-
-@dataclass(frozen=True, slots=True)
-class Proposes:
-    """#2503: the gate's version, and which of the upgrade proposal and the permission notice
-    it runs, as the pre-check reads proposed.json against them"""
-
-    version: Version
-    upgrades: bool
-    permissions: bool
-
-
-@dataclass(slots=True)
-class Proposing:
-    """#2503 (D-171): a tick's upgrade proposal and permission notice, each run on the first
-    tick after what it last ran at changed, and on a sweep after a failure, never just because
-    the tick sweeps. The proposal follows the gate's version and the config at the default
-    branch's head (config gives its digest, None without one); the notice the version alone.
-    Without an App each runs on the same trigger, reads nothing, and says so. ran is
-    proposed.json as the tick leaves it, saved once the tick stands"""
-
-    last: Proposed
-    version: Version
-    upgrade: Callable[[], SweptUpgrades] | None
-    config: Callable[[], ConfigDigest | None]
-    notice: Callable[[], SweptPermissions] | None
-    ran: Proposed = field(init=False)
-
-    def __post_init__(self) -> None:
-        self.ran = self.last
-
-    def upgrades(self, sweeping: bool) -> SweptUpgrades | None:
-        if self.upgrade is None:
-            return None
-        now = Ran(self.version, self.config(), False)
-        if self.last.upgrades is not None and not self.last.upgrades.due(now, sweeping):
-            return None
-        found = self.upgrade()
-        failed = found.stored is not None and found.stored.error is not None
-        self.ran = replace(self.ran, upgrades=replace(now, failed=failed))
-        return found
-
-    def permissions(self, sweeping: bool) -> SweptPermissions | None:
-        if self.notice is None:
-            return None
-        now = Ran(self.version, None, False)
-        if self.last.permissions is not None and not self.last.permissions.due(now, sweeping):
-            return None
-        found = self.notice()
-        failed = found.stored is not None and found.stored.error is not None
-        self.ran = replace(self.ran, permissions=replace(now, failed=failed))
-        return found
-
-
-def config_digest(upgrader: Upgrader, identity: Identity | None) -> ConfigDigest | None:
-    """#2503: the digest of the config an upgrade proposal reads, read once a tick (D-158);
-    None without an App, which reads none (D-14), or without a config to read, whose proposal
-    fails and says so"""
-    if identity is None:
-        return None
-    try:
-        return ConfigDigest.of(upgrader.config())
-    except ReleaseError:  # the proposal reads it again and records the failure (S-047-9)
-        return None
 
 
 @dataclass(frozen=True, slots=True)
@@ -4055,7 +3851,7 @@ def gate_side(
     )
     if due:
         return WHY_SWEEP
-    if proposes is not None and Proposed.load(state / PROPOSED).behind(proposes):
+    if proposes is not None and load_proposed(state / PROPOSED).behind(proposes):
         return WHY_VERSION
     return WHY_WINDOW if queued(now) else None
 
@@ -4214,9 +4010,9 @@ def gate(
     github: GitHubPreflight | None = None,
     stop: Stop | None = None,
     catch_up: Callable[[], bool] | None = None,
-    upgrades: Upgrader | None = None,
+    upgrades: Upgrader[Identity] | None = None,
     verify: Planner | None = None,
-    permissions: Seams | None = None,
+    permissions: Seams[Identity] | None = None,
     pauses: Path | None = None,
     usage: UsageProbe | None = None,
     sandbox: Sandboxer | None = None,
@@ -4886,9 +4682,9 @@ def decided(
     sweep_now: bool = False,
     github: GitHubPreflight | None = None,
     stop: Stop | None = None,
-    upgrades: Upgrader | None = None,
+    upgrades: Upgrader[Identity] | None = None,
     verify: Planner | None = None,
-    permissions: Seams | None = None,
+    permissions: Seams[Identity] | None = None,
     pauses: Path | None = None,
     usage: UsageProbe | None = None,
     sandbox: Sandboxer | None = None,
@@ -5212,7 +5008,7 @@ def decided(
     # spec 060: the item goes to the users the maintainer role resolves to on this tick
     maintainers = tuple(str(u) for r in resolved if r.name.value == MAINTAINER_ROLE for u in r.users)
     proposing = Proposing(  # D-171: each runs once per gate version, the proposal once per config too
-        Proposed.load(state / PROPOSED),
+        load_proposed(state / PROPOSED),
         version(),
         None if upgrades is None else partial(sweep_upgrades, upgrades, identity, repo, dry_run),
         (lambda: None) if upgrades is None else partial(config_digest, upgrades, identity),
@@ -5222,7 +5018,7 @@ def decided(
     def proposed_step() -> None:
         """D-171: proposed.json once what ran did, so one that raised runs again; a dry run writes none"""
         if not dry_run and proposing.ran != proposing.last:
-            proposing.ran.save(state / PROPOSED)
+            save_proposed(state / PROPOSED, proposing.ran)
 
     # an end that paused the host above releases its claims on the first tick the pause lets this far
     last = released_last(hub, last, record, timing, now, dry_run, report)
