@@ -18,6 +18,7 @@ from shipmill.forge.repo_gh import RepoGh
 from shipmill.launchd import label
 from shipmill.ops.item_answer import Limits
 from shipmill.policy import Invalid
+from shipmill.policy.triage_settings import TriageSettings
 from shipmill.store.gates import app_login
 
 from .test_s158_item_cache import Forge
@@ -137,7 +138,7 @@ def test_the_settings_are_read_strictly_and_a_retired_key_is_refused(tmp_path: P
     """Spec 169 section 4: `policy.load` alone; a checkout with no config has the defaults"""
     assert ReadSettings.read(tmp_path) == ReadSettings()
     found = ReadSettings.read(written(tmp_path, CONFIG))
-    assert (found.limits, found.parked_days, found.retry_hours) == (Limits(2, 5), 3, 6)
+    assert (found.limits, found.triage.parked_days, found.retry_hours) == (Limits(2, 5), 3, 6)
     with pytest.raises(Invalid, match="unknown keys"):
         ReadSettings.read(written(tmp_path, CONFIG + OLD_KEYS))
 
@@ -155,9 +156,9 @@ def test_the_writes_that_read_the_graph_keep_the_old_reader(tmp_path: Path) -> N
 
 def test_a_home_repo_routes_its_own_upstream_reports() -> None:
     """#1487: the component's home, or the repo itself in the home repo"""
-    assert ReadSettings(home="acme/home").home_of(REPO) == "acme/home"
-    assert ReadSettings(coordinates=True).home_of(REPO) == REPO
-    assert ReadSettings().home_of(REPO) is None
+    assert TriageSettings(home="acme/home").home_of(REPO) == "acme/home"
+    assert TriageSettings(coordinates=True).home_of(REPO) == REPO
+    assert TriageSettings().home_of(REPO) is None
 
 
 def test_a_checkout_that_cant_be_read_is_refused(tmp_path: Path) -> None:
