@@ -579,12 +579,10 @@ def _raise(found: _Found, change: PullChange, before: Mapping[str, Any], after: 
 
 
 def stage_policy(raw: Mapping[str, Any], where: str) -> tuple[AutonomyPolicy, tuple[EnvironmentName, ...]]:
-    """The config's [autonomy] as `shipmill autonomy` resolves it: its defaults, the legacy
-    reading of [agents] prompt (S-040-6), and the environments [environments] names"""
+    """The config's [autonomy] as `shipmill autonomy` resolves it: its defaults, and the
+    environments [environments] names"""
     top = Table(raw, where)
     policy = AutonomyPolicy.parse(top.table(AUTONOMY_TABLE, optional=True))
-    if AGENTS_TABLE in raw:
-        policy = policy.read_prompt(top.table(AGENTS_TABLE).string("prompt", default=""))
     return policy, tuple(EnvironmentName(name) for name in top.table(ENVIRONMENTS_TABLE, optional=True).raw)
 
 

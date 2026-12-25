@@ -110,7 +110,7 @@ class Config:
     environments: list[Environment]
     incident_label: str
     upgrade: str = "propose"  # [autonomy] upgrade: observe, propose (the default), or act (spec 014)
-    land: str = "propose"  # [autonomy] land, with the legacy reading of [agents] prompt (spec 040)
+    land: str = "propose"  # [autonomy] land (spec 040)
     revert: str = "observe"  # [autonomy] revert: observe (the default), propose, or act (spec 079)
 
 
@@ -170,14 +170,12 @@ def upgrade_autonomy_toml(raw: dict[str, object], policy: Path) -> str:
 AGENT_STAGES = ("triage", "fix", "land")  # shipmill's autonomy.AGENT_STAGES
 # shipmill's AutonomyPolicy defaults (D-51): a pull request waits for a person to merge it
 AGENT_DEFAULTS = {"triage": "act", "fix": "act", "land": "propose"}
-# the legacy reading's words (S-040-6): shipmill's autonomy._LANDS
-LANDS = re.compile(r"\b(?:merge\s+when\s+green|land)\b", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
 class AgentLevel:
     """One agent stage's row of `shipmill autonomy`: its configured level and where that
-    comes from, config, default, or prompt (the legacy reading); the hold is applied on read"""
+    comes from, config or default; the hold is applied on read"""
 
     stage: str
     configured: str
@@ -204,37 +202,28 @@ def agent_level(value: object, stage: str, policy: Path) -> str:
     return value
 
 
-def agent_levels(found: dict[str, object], sets_stage: bool, prompt: object, policy: Path) -> tuple[AgentLevel, ...]:
+def agent_levels(found: dict[str, object], policy: Path) -> tuple[AgentLevel, ...]:
     """The agent stages' levels from the keys [autonomy] sets (found), each checked, the rest at
-    their default; and S-040-6, with no end date (D-63): a config that sets none of triage, fix,
-    and land reads land as act from an [agents] prompt holding "merge when green" or "land" as a
-    word"""
-    levels = {
-        stage: AgentLevel(stage, agent_level(found[stage], stage, policy), "config")
+    their default. The words of [agents] prompt set none (#3490)"""
+    return tuple(
+        AgentLevel(stage, agent_level(found[stage], stage, policy), "config")
         if stage in found
         else AgentLevel(stage, AGENT_DEFAULTS[stage], "default")
         for stage in AGENT_STAGES
-    }
-    if not sets_stage and isinstance(prompt, str) and LANDS.search(prompt) is not None:
-        levels["land"] = AgentLevel("land", "act", "prompt")
-    return tuple(levels[stage] for stage in AGENT_STAGES)
+    )
 
 
 def agent_levels_toml(raw: dict[str, object], policy: Path) -> tuple[AgentLevel, ...]:
-    """[autonomy] triage, fix, and land of the parsed config, with the legacy reading of
-    [agents] prompt (S-040-6)"""
+    """[autonomy] triage, fix, and land of the parsed config"""
     table = raw.get("autonomy", {})
     if not isinstance(table, dict):
         raise Refused(f"error: {policy}: autonomy is not a table")
     found = {stage: table[stage] for stage in AGENT_STAGES if stage in table}
-    agents = raw.get("agents")
-    prompt = agents.get("prompt") if isinstance(agents, dict) else None
-    return agent_levels(found, bool(found), prompt, policy)
+    return agent_levels(found, policy)
 
 
 def land_autonomy_toml(raw: dict[str, object], policy: Path) -> str:
-    """[autonomy] land of the parsed config, or its default, propose, with the legacy reading
-    of [agents] prompt (S-040-6)"""
+    """[autonomy] land of the parsed config, or its default, propose"""
     return agent_levels_toml(raw, policy)[-1].configured
 
 

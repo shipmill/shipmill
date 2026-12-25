@@ -1,6 +1,6 @@
 """The old reader's entry points (spec 166 section 6). No command reads `policy.load` in 4.0: the
-old tree's commands call `Settings.load`, `Settings.parse`, `AgentsConfig.parse`,
-`AgentsConfig.load` and `AutonomyPolicy.read_prompt` as before, and each hands its work here, to
+old tree's commands call `Settings.load`, `Settings.parse`, `AgentsConfig.parse` and
+`AgentsConfig.load` as before, and each hands its work here, to
 `refused.py`, the old reader's wrapper, which drops the catalogued keys with their refusals and
 reads the deprecated keys and readings (D-63, D-64) around the strict parsers. So `policy/` holds
 no catalogued key, and the settings types are declared once.
@@ -15,7 +15,6 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from shipmill.policy.agents import AgentsConfig
-    from shipmill.policy.autonomy import AutonomyPolicy
     from shipmill.policy.settings import Settings
     from shipmill.policy.table import Table
 
@@ -46,20 +45,6 @@ def agents_load(root: Path, repo: str | None, platform: str = sys.platform) -> A
     from shipmill import refused
 
     return refused.agents_load(root, repo, platform)
-
-
-def with_autonomy(agents: AgentsConfig, autonomy: AutonomyPolicy) -> AgentsConfig:
-    """`AgentsConfig.with_autonomy`: [autonomy] with spec 040's reading of the prompt"""
-    from shipmill import refused
-
-    return refused.with_autonomy(agents, autonomy)
-
-
-def read_prompt(autonomy: AutonomyPolicy, prompt: str) -> AutonomyPolicy:
-    """`AutonomyPolicy.read_prompt`: spec 040's legacy reading of [agents] prompt (S-040-6)"""
-    from shipmill import refused
-
-    return refused.read_prompt(autonomy, prompt)
 
 
 def soak_removed() -> str:

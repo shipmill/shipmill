@@ -52,7 +52,7 @@ def test_s040_10_the_autonomy_line_follows_the_repo_line_with_every_stage() -> N
         "  autonomy       triage propose · fix act · land propose · release act · deploy.production propose"
         " · deploy.staging act · rollback act · intake propose · upgrade propose · revert observe"
     )
-    assert not shown[3].startswith(FIX)  # nothing to fix: no stage comes from the prompt
+    assert not shown[3].startswith(FIX)
 
 
 def test_s040_10_a_held_stage_says_so_and_the_hold_line_keeps_its_fix() -> None:
@@ -65,16 +65,6 @@ def test_s040_10_a_held_stage_says_so_and_the_hold_line_keeps_its_fix() -> None:
     assert text[at + 1] == f"{FIX}gh issue close 3 -R {REPO}"
 
 
-def test_s040_10_a_stage_from_the_prompt_says_so_with_the_upgrade_as_its_fix() -> None:
-    legacy = AutonomyPolicy().read_prompt("/shipmill:github-issue-triage {repo} triage; merge when green")
-    text = lines(facts(autonomy=legacy))
-    at = autonomy_line(text)
-    assert "land act (from the prompt)" in text[at]
-    assert text[at + 1] == f"{FIX}shipmill upgrade --apply agent-autonomy"
-    held = lines(facts(HOLD, autonomy=legacy))
-    assert "land propose (held) (from the prompt)" in held[autonomy_line(held)]
-
-
 def test_s040_10_status_reads_the_autonomy_committed_at_origin_head(tmp_path: Path) -> None:
     """Spec 169 slice 20, #3237: the settings policy.load reads at origin/HEAD, [autonomy] alone setting a
     level (R-9); a level it doesn't know is refused, naming the key"""
@@ -84,7 +74,7 @@ def test_s040_10_status_reads_the_autonomy_committed_at_origin_head(tmp_path: Pa
     root = checkout(tmp_path / "set", config=text)
     settings = config_at(root).settings
     assert settings is not None
-    assert (settings.autonomy.land, settings.autonomy.from_prompt) == (Autonomy.OBSERVE, frozenset())
+    assert settings.autonomy.land is Autonomy.OBSERVE
     root = checkout(tmp_path / "bad", config=f'{NEEDED}[autonomy]\nland = "merge"\n')
     with pytest.raises(ShipmillError, match="land"):
         config_at(root)

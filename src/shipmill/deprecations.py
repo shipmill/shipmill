@@ -67,13 +67,18 @@ def _prs(policy: Policy) -> str | None:
     )
 
 
+# spec 040's words, which read land as act until #3490: "merge when green", or "land" as a word
+_LANDS = re.compile(r"\b(?:merge\s+when\s+green|land)\b", re.IGNORECASE)
+
+
 def _prompt_land(policy: Policy) -> str | None:
-    if not policy.autonomy.is_read_from_prompt(_LAND):
+    """A config that relied on the ended reading: no agent stage set, and the words in its prompt"""
+    if policy.agents is None or policy.autonomy.sets_agent_stage() or not _LANDS.search(policy.agents.prompt):
         return None
     level = policy.autonomy.configured(_LAND)
     return (
-        f'{_LAND} reads {level} from [agents] prompt ("merge when green" or "land"), which nothing'
-        f' checks: add {_LAND} = "{level}" to [autonomy], or run'
+        f'{_LAND} is {level}: "merge when green" or "land" in [agents] prompt sets no level any more.'
+        f' For the gate to merge, add {_LAND} = "act" to [autonomy]; to keep {level}, run'
         f" `{cli_command()} upgrade --apply agent-autonomy`"
     )
 
@@ -161,7 +166,7 @@ CATALOGUE: tuple[Deprecation, ...] = (
     ),
     Deprecation(
         id=DeprecationId("agents-prompt-land"),
-        subject='[agents] prompt read as land = "act" ("merge when green" or "land")',
+        subject='[agents] prompt says "merge when green" or "land", with no level in [autonomy]',
         since=Version.parse("0.78.0"),  # #661
         replacement="[autonomy] land",
         upgrade=AGENT_AUTONOMY,
