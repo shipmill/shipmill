@@ -204,3 +204,12 @@ def test_s171_3_a_gh_killed_during_a_write_leaves_it_unknown(tmp_path: Path) -> 
     writer = Writer(world.root, REPO, "decision answer", environ={}, home=world.home, gh=killed)
     with pytest.raises(Unsettled):
         writer.write(REF, ["issue", "edit", "7", "--add-label", "held"])
+
+
+def test_s171_6_a_desk_hands_its_writer_to_an_adapter_of_the_commands_own(tmp_path: Path) -> None:
+    """A call beside `ItemHub`'s, such as a review, goes through the same writer, so as the same identity"""
+    world = World.at(tmp_path)
+    found = world.desk(world.root, "review record", write=True)
+    ItemHub(found.writer).comment(ItemRef(REPO, NUMBER), "by an adapter of its own")
+    assert world.steps == [f"POST repos/{REPO}/issues/{NUMBER}/comments"]
+    assert found.writer.identity() == found.hub._writer.identity()

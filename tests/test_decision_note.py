@@ -119,6 +119,7 @@ def test_3226_a_note_that_says_something_else_is_a_new_one() -> None:
         [noted(3, "33", text="go on")],
         [noted(3, "33", until="the release")],
         [noted(3, "33"), noted(4, "44", text="go on")],  # decided again after another decision
+        [noted(3, "33"), Comment("amy", "OWNER", "no, go on", at(4), "44")],  # their own words since
         [noted(3, "33"), asked(), Comment(BOT, "NONE", questions.relay(1, by="amy"), at(5), "55")],
     ):
         hub = FakeHub(item((), thread))

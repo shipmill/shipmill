@@ -28,12 +28,14 @@ from shipmill.store.follow import follow
 class Desk[H]:
     """The checkout a write runs in: its top, its GitHub repo, and the hub that writes there.
     `settings` and `maintainers`, whose logins are in lower case, are those of `origin/HEAD`, read
-    when asked; `bot` is the App's bot login, by which the item cache reads a row"""
+    when asked; `bot` is the App's bot login, by which the item cache reads a row. `writer` is the
+    one under `hub`, for a command whose call needs an adapter of its own, such as a review"""
 
     command: str
     top: Path
     repo: str
     hub: H
+    writer: Writer
     settings: Callable[[], policy.Settings | None]
     maintainers: Callable[[], frozenset[str]]
     bot: Callable[[], str | None] = lambda: None
@@ -91,7 +93,7 @@ def desk(
         return frozenset(str(user).lower() for user in resolved[0].users)
 
     hub = ItemHub(out)
-    return Desk(command, top, repo, hub, settings, functools.cache(maintainers), hub.bot)
+    return Desk(command, top, repo, hub, out, settings, functools.cache(maintainers), hub.bot)
 
 
 def item_number(text: str) -> int:

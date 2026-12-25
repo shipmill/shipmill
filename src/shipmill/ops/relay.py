@@ -80,6 +80,8 @@ def noted_already(
     says something else, since a decision taken again after another is a new one"""
     for index in range(len(texts) - 1, -1, -1):
         author, body = texts[index]
+        if same_login(author, by):
+            return None  # they wrote since, and may have chosen otherwise
         if not same_login(author, viewer):
             continue
         if question_family.question(body) is not None:
