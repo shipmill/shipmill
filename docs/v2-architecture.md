@@ -529,6 +529,9 @@ amendment on how tests move (answer 9); the sections above now say so:
    golden files of the old tick's decisions, recorded in a pull request before the switch, which
    v2's tick must reproduce, and one `gate --once --dry-run` on shipmill's own repo from a
    dev-lane release before stable (4.3)
+   Spec 173 amends it in two points, for the maintainer to confirm with that spec: v2's tick lands before
+   the switch with nothing running it, and a comparison of dry runs on every repository with a gate
+   takes the place of the dev-lane one
 6. **D-63:** retired, with no backward compatibility: an old config key is an error, with no
    deprecation path (section 2, Policy)
 7. **Version:** the release that removes the old tree is `1.0.0` and moves the major tag (4.6)
