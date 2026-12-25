@@ -77,8 +77,8 @@ def desk(
     if not root.is_dir():
         raise ShipmillError(f"--repo {root} is not a folder")
     top, git = repo_checkout.top_of(root, {}, f"shipmill {command}")
-    own = checkout.origin(top) if repo else repo_checkout.repo_of(top, git, None, f"shipmill {command}")
-    target = str(RepoName(repo)) if repo else str(own)
+    own = checkout.origin(top) if repo is not None else repo_checkout.repo_of(top, git, None, f"shipmill {command}")
+    target = str(RepoName(repo)) if repo is not None else str(own)
     out = writer(top, target, command)
     if write:
         out.identity()
@@ -97,7 +97,7 @@ def desk(
         resolved = resolve(roles, login or RepoGh(top).login, environ.get(GATE_MAINTAINER, ""))
         return frozenset(str(user).lower() for user in resolved[0].users)
 
-    if repo:
+    if repo is not None:
         settings()  # a component writes to its own repo alone
     hub = ItemHub(out)
     return Desk(command, top, target, hub, out, settings, functools.cache(maintainers), hub.bot)

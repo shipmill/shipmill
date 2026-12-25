@@ -17,6 +17,7 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items.status_comment import STILL_OPEN, status_text, with_holds
 from shipmill.domain.marks.agent_marker import BODY_LIMIT, PAIR, marked
 from shipmill.domain.marks.mention import bare_mention
+from shipmill.gitrepo import Git
 from shipmill.model import Detail, Edge, EdgeType, Holder, ItemGraph, ItemRef, Kind, Node, Triaged
 from shipmill.ops import Refused
 from shipmill.ops.progress import ProgressHub
@@ -180,6 +181,14 @@ def test_s090_4_status_is_refused_with_no_write(tmp_path: Path, argv: list[str],
 )
 def test_s090_4_a_bare_mention_is_one_github_emails(text: str, found: str | None) -> None:
     assert bare_mention(text) == found
+
+
+def test_the_item_may_be_another_repos_than_the_checkouts(tmp_path: Path) -> None:
+    world = World.at(tmp_path)
+    Git(world.root, "t", "t@example.com").run("remote", "set-url", "origin", "https://github.com/romamo/other.git")
+    assert world.run("progress", "7", "--text", "a", "-R", REPO, "--json").json["item"] == f"{REPO}#7"
+    assert world.run("progress", "7", "--text", "a", "-R", "").code == 2
+    assert len(world.steps) == 1
 
 
 def test_d84_a_component_writes_to_its_own_repo_alone(tmp_path: Path) -> None:
