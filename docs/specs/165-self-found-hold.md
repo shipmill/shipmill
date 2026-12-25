@@ -1,6 +1,6 @@
 # S-165: Work an agent finds itself waits until the maintainer accepts it, by a setting the gate reads
 
-status: approved
+status: built
 serves: G-15, G-22
 
 ## Problem
@@ -221,3 +221,41 @@ the maintainer role resolves; `shipmill gh issue create` writes its `filed origi
 - shipmill/shipmill#3325: S-165-11, S-165-12
 
 ## Verification
+
+Checked on the default branch plus #3325's build, 2026-12-25. The criteria's tests
+(`specs.py coverage --spec 165`) ran: 92 passed.
+
+- S-165-1: `tests/test_s165_filed_pair.py` test_s165_1_*, and `AgentsConfig.load` of this repo's
+  own config reads 2026-12-12 with no refusal (`tests/test_s165_move_off_2683.py`); passes
+- S-165-2: `tests/test_s165_filed_pair.py` test_s165_2_* run `shipmill gh issue create` on a fake
+  gh with and without `SHIPMILL_GATE=1`, and refuse a hand-written `filed` pair; passes
+- S-165-3: `tests/test_s165_self_found_hold.py` test_s165_3_*; and read-only on this repo,
+  `shipmill state triage shipmill/shipmill --self-found-since 2026-12-12 --bot-login
+  'shipmill-romamo[bot]' --role maintainer=romamo --trusted-only --json` read 132 of 221 rows with
+  the self-found note, every one BLOCKED; passes
+- S-165-4: `tests/test_s165_self_found_hold.py` test_s165_4_* cover each exemption and the draft
+  spec that is none; this build's own issue, which builds this approved spec, read UNBLOCKED in the
+  repo read above; passes
+- S-165-5: `tests/test_s165_self_found_hold.py` test_s165_5_*; passes
+- S-165-6: `tests/test_s165_self_found_hold.py` test_s165_6_* read `start.holds`, the walk and
+  `items show`; passes
+- S-165-7: `tests/test_s165_self_found_hold.py`
+  test_s165_7_an_issue_the_gate_filed_stays_held_through_the_apps_writes_until_the_maintainers_plus_one,
+  on a fake hub; passes. #3244's own check runs on GitHub after this merges
+- S-165-8: `tests/test_s165_self_found_hold.py` test_s165_8_* compare the query text with the
+  base's; passes
+- S-165-9: `tests/test_pool_held.py` test_s165_9_*; passes
+- S-165-10: `tests/test_pool_held.py` test_s165_10_*; passes
+- S-165-11: the file half holds: `.github/shipmill.toml` sets `self_found_held_since = 2026-12-12`
+  and its prompt names neither #2683 nor a sub-issue (`tests/test_s165_move_off_2683.py`). The repo
+  read above, before any link is removed: of the 96 open issues #2683 held (sub-issues and
+  blocked-by links), 94 read the self-found note, and the 2 that don't, #3167 (NEEDS_DECISION) and
+  #3225 (IN_PROGRESS), keep a state the rule leaves as it is; both are named in #3325's pull
+  request. The GitHub half (each sub-issue and blocked-by link removed, so no issue reads
+  `project #2683 held` or a hold on `shipmill/shipmill#2683`, and #2683 closed) is step 4 of
+  "Moving off #2683", the coordinating session's after this build merges
+- S-165-12: `tests/test_s165_move_off_2683.py` test_s165_12_* read `docs/install.md`, the triage
+  skill's "Review the pool" and D-235 in `docs/decisions.md`; passes
+- S-165-13: `tests/test_pool_held.py` test_s165_13_*; passes
+- S-165-14: `tests/test_s165_self_found_hold.py`
+  test_s165_14_a_patched_read_notices_a_plus_one_that_left_updated_at_as_it_was; passes
