@@ -21,8 +21,9 @@ GAINED = {"decision_answer": {"already", "lines"}}
 
 # the runs that end otherwise than the release's did, by name, each with the rule that says so
 CHANGED = {
+    ("decision_answer", "twice"): "#3226: the same answer again is `already`, where the release found no open question",
     ("decision_answer", "refused"): "S-171-2: every broken rule, where the release stopped at the first",
-    ("decision_answer", "label fails"): "S-171-3: FAILED with `written`, where the release printed gh's error",
+    ("decision_answer", "label fails"): "S-171-3: `written` is a list, and `fix` says a rerun finishes",
     ("decision_answer", "retry"): "S-171-3: a retry finishes, where the release found no open question",
 }
 
@@ -51,12 +52,11 @@ def test_s171_8_a_command_writes_what_the_release_wrote(tmp_path: Path, name: st
     for run, replay in replays(held):
         done = world_of(held, tmp_path, replay).run(*run["args"])
         assert replay.state["unknown"] == [], run["name"]
-        now = {key: value for key, value in done.json.items() if not (done.json["ok"] and key in GAINED[name])}
-        same = (
-            not differences(run["writes"], replay.sent())
-            and done.code == run["code"]
-            and unversioned(now) == unversioned(flat(run["answer"]))
-        )
+        was = unversioned(flat(run["answer"]))
+        gained = GAINED[name] - set(was) if done.json["ok"] else set()
+        assert gained <= set(done.json), run["name"]
+        now = {key: value for key, value in done.json.items() if key not in gained}
+        same = not differences(run["writes"], replay.sent()) and done.code == run["code"] and unversioned(now) == was
         if not same:
             changed.add((name, run["name"]))
             assert (name, run["name"]) in CHANGED, (run["name"], differences(run["writes"], replay.sent()), now)
