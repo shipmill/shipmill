@@ -2651,11 +2651,20 @@ def _landing(
     if Lane.HOTFIX in policy.lanes and stable:
         branches.append(Branch(f"release/{max(stable).series}", release=True))
     next_tag = max(stable).bump(Part.PATCH).tag if stable else Version(0, 1, 0).tag
-    app_id = None if policy.agents is None else policy.agents.app_id
+    app_id, agents_app = policy.land_app_id, None if policy.agents is None else policy.agents.app_id
     text = _uncommented(caller)
     copy = copy_check(root) if calls_local_land(text) else None
     found = Landing(
-        repo, policy.branch, tuple(branches), next_tag, land_environment(text), app_id, opts_in_to_bot_land(text), copy
+        repo,
+        policy.branch,
+        tuple(branches),
+        next_tag,
+        land_environment(text),
+        app_id,
+        opts_in_to_bot_land(text),
+        copy,
+        release_app=policy.release_app_id is not None,
+        agents_app=agents_app if agents_app != app_id else None,
     )
     return [Check(status, LANDING, detail) for status, detail in landing_checks(found, reader)]
 

@@ -199,6 +199,13 @@ def _apps(allowances: object) -> set[int]:
     return {a["id"] for a in apps if isinstance(a, Mapping) and isinstance(a.get("id"), int)}
 
 
+def classic_apps(body: Mapping[str, Any]) -> set[int]:
+    """The Apps a classic protection lets past its reviews or its push restrictions"""
+    reviews = body.get("required_pull_request_reviews")
+    allowed = reviews.get("bypass_pull_request_allowances") if isinstance(reviews, Mapping) else None
+    return _apps(allowed) | _apps(body.get("restrictions"))
+
+
 def classic_refusals(body: Mapping[str, Any], app_id: int) -> list[str]:
     """The parts of a classic protection that refuse a push by the App app_id: required reviews
     unless its pull request bypass allowances name it, required status checks, required
@@ -227,7 +234,8 @@ class Branch:
 @dataclass(frozen=True, slots=True)
 class Landing:
     """What the row checks: the branches land pushes, the next release tag's ref, and the
-    release workflow's opt-in with the config's [agents] app_id"""
+    release workflow's opt-in with the App the config lands as, [release] app_id or [agents]
+    app_id (spec 172)"""
 
     repo: str | None
     default_branch: str
@@ -238,6 +246,14 @@ class Landing:
     bot_land: bool  # the opt-in is on a job that calls shipmill's own land.yml, not a local copy
     # the land job calls the local land job: land_job.copy_check's (status, detail) (spec 121)
     copy: tuple[str, str] | None = None
+    release_app: bool = False  # app_id is [release] app_id
+    # [agents] app_id when [release] app_id is set and another: the App whose bypass is left over
+    agents_app: int | None = None
+
+    @property
+    def setting(self) -> str:
+        """The key a fix names for the App to land as"""
+        return "[release] app_id" if self.release_app else "[agents] app_id"
 
 
 def _fix(landing: Landing, who: Identity, ruleset: str | None) -> str:
@@ -254,13 +270,13 @@ def _fix(landing: Landing, who: Identity, ruleset: str | None) -> str:
         )
     if other_owner(landing.repo) is not None:  # S-121-9: the local land job is its way to the App
         return (
-            "fix: land as the App: install an App, set [agents] app_id in .github/shipmill.toml, run"
+            f"fix: land as the App: install an App, set {landing.setting} in .github/shipmill.toml, run"
             f" `{cli_command()} {REFRESH}`, which writes the local land job {LOCAL_LAND} and the land job calling"
             f" it, create the environment {ENVIRONMENT} limited to {landing.default_branch} with the App's private"
             f" key as its secret {SECRET}, and add the App to the bypass list; {ruleset_cmd} prints the ruleset"
         )
     return (
-        "fix: land as the App: install an App, set [agents] app_id in .github/shipmill.toml, create the environment"
+        f"fix: land as the App: install an App, set {landing.setting} in .github/shipmill.toml, create the environment"
         f" {ENVIRONMENT} limited to {landing.default_branch} with the App's private key as its secret {SECRET},"
         f" add `land-environment: {ENVIRONMENT}` to the land job in .github/workflows/release.yml, and add the App"
         f" to the bypass list; {ruleset_cmd} prints the ruleset"
@@ -271,13 +287,14 @@ def landing_checks(landing: Landing, reader: RulesReader | None) -> list[tuple[s
     """The row's (status, detail) pairs (spec 054): per branch, a PASS when no rule refuses
     land's push or the landing identity bypasses each, a FAIL per ruleset or classic
     protection that refuses it, a WARN per read that failed; a WARN for an active tag ruleset
-    matching the next release tag that doesn't bypass github-actions[bot]. A FAIL alone when the
-    release workflow opts in and the config sets no [agents] app_id, or when it opts in on a job
+    matching the next release tag that doesn't bypass github-actions[bot]; a WARN per ruleset or
+    classic protection that still names the agents' App beside a release App (S-172-10). A FAIL
+    alone when the release workflow opts in and the config names no App to land as, or when it opts in on a job
     calling shipmill's land.yml from a repository of another owner (#1967). reader None: no gh"""
     if landing.environment is not None and landing.app_id is None:
         detail = (
             f"the land job in .github/workflows/release.yml sets land-environment: {landing.environment}, so land"
-            " pushes as the App, but the config sets no [agents] app_id: set [agents] app_id in"
+            " pushes as the App, but the config sets no [agents] app_id and no [release] app_id: set one in"
             " .github/shipmill.toml to the App's id, or drop land-environment"
         )
         return [("FAIL", detail)]
@@ -312,15 +329,37 @@ def landing_checks(landing: Landing, reader: RulesReader | None) -> list[tuple[s
             rulesets[ruleset_id] = reader.ruleset(repo, ruleset_id)
         return rulesets[ruleset_id]
 
+    still: dict[str, list[str]] = {}  # what names the agents' App -> the branches it covers
     for branch in landing.branches:
-        rows.extend(_branch(landing, branch, who, reader, ruleset))
+        rows.extend(_branch(landing, branch, who, reader, ruleset, still))
+    rows.extend(_left_over(landing, still))
     rows.extend(_tags(landing, reader, ruleset))
     return rows
 
 
+def _left_over(landing: Landing, still: Mapping[str, Sequence[str]]) -> list[tuple[str, str]]:
+    """S-172-10: a WARN per ruleset or classic protection that lets the agents' App past, though
+    releases land as an App of their own"""
+    return [
+        (
+            "WARN",
+            f"{', '.join(branches)}: {label} still lets the agents' App {landing.agents_app} past, though"
+            f" [release] app_id names the App {landing.app_id} for releases; fix: once a release has"
+            f" landed as the App {landing.app_id}, take the App {landing.agents_app} off that list",
+        )
+        for label, branches in still.items()
+    ]
+
+
 def _branch(
-    landing: Landing, branch: Branch, who: Identity, reader: RulesReader, ruleset: ReadRuleset
+    landing: Landing,
+    branch: Branch,
+    who: Identity,
+    reader: RulesReader,
+    ruleset: ReadRuleset,
+    still: dict[str, list[str]],
 ) -> list[tuple[str, str]]:
+    """The branch's rows; what names the agents' App beside a release App goes to still"""
     repo, name = landing.repo or "", branch.name
     unread = "landing may be refused there"
     warns: list[tuple[str, str]] = []
@@ -357,6 +396,8 @@ def _branch(
             )
             warns.append(("WARN", detail))
             continue
+        if landing.agents_app is not None and _bypasses(actors, landing.agents_app) is not None:
+            still.setdefault(label, []).append(name)
         mode = _bypasses(actors, who.app_id)
         if mode == ALWAYS:
             passed.append(label)
@@ -368,6 +409,8 @@ def _branch(
         )
         fails.append(("FAIL", detail))
     if classic is not None and classic.body is not None:
+        if landing.agents_app is not None and landing.agents_app in classic_apps(classic.body):
+            still.setdefault("classic branch protection", []).append(name)
         parts = classic_refusals(classic.body, who.app_id)
         if parts:
             detail = (
