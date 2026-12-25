@@ -9,7 +9,7 @@ from pathlib import Path
 from tests.test_watch_item import FAKE_GH, Host
 
 ROOT = Path(__file__).resolve().parents[1]
-BASE_RED = ROOT / "skills" / "github-pr-triage" / "scripts" / "base_red.py"
+READERS = ("commands/script_base__red.py", "forge/branch_gh.py", "forge/merge_reads.py", "forge/red_checks.py")
 GREEN = 'elif args[:1] == ["api"] and "/commits/" in joined:'
 # base_red.py's first read of the default branch's head fails, for good (no transient retry)
 RED = (
@@ -30,10 +30,10 @@ def base_red_calls(calls: list[list[str]]) -> list[list[str]]:
 
 
 def test_1995_base_red_reads_no_git() -> None:
-    """base_red.py runs no git of its own: it reads the branch through gh, which needs the
-    checkout's remote, never the fetched refs"""
-    text = BASE_RED.read_text(encoding="utf-8")
-    assert '"git"' not in text and "'git'" not in text
+    """`script base-red` runs no git of its own: it reads the branch through gh, never the fetched refs"""
+    for name in READERS:
+        text = (ROOT / "src" / "shipmill" / name).read_text(encoding="utf-8")
+        assert '"git"' not in text and "gitrepo" not in text, name
 
 
 def test_1995_a_failing_base_red_stops_the_watch_with_its_own_message(tmp_path: Path) -> None:
@@ -42,7 +42,7 @@ def test_1995_a_failing_base_red_stops_the_watch_with_its_own_message(tmp_path: 
     proc, calls = host.watch()
     assert proc.returncode == 2
     assert proc.stdout == ""
-    assert "error: base_red.py failed with exit" in proc.stderr
+    assert "error: script base-red failed: gh api" in proc.stderr
     assert "Not Found (HTTP 404)" in proc.stderr
     assert base_red_calls(calls)
 
@@ -57,4 +57,4 @@ def test_1995_a_failed_fetch_still_wins_over_a_failing_base_red(tmp_path: Path) 
     assert proc.stdout == ""
     errors = [line for line in proc.stderr.splitlines() if line.startswith("error: ")]
     assert len(errors) == 1 and errors[0].startswith("error: git fetch"), proc.stderr
-    assert "base_red.py" not in proc.stderr
+    assert "base-red" not in proc.stderr

@@ -69,11 +69,11 @@ The rows are the same, each with the keys it had. What changes around them:
 | `tests/test_base_red_row.py::test_s079_6_a_repair_or_a_question_open_is_no_agents_row` | `tests/test_base_red_row.py::test_s079_6_a_repair_or_a_question_open_is_no_agents_row` |
 | `tests/test_base_red_row.py::test_s079_6_green_again_closes_the_question_and_green_alone_is_no_row` | `tests/test_base_red_row.py::test_s079_6_green_again_closes_the_question_and_green_alone_is_no_row` |
 | `tests/test_base_red_row.py::test_s079_6_the_row_reads_as_the_gates_finding` | `tests/test_base_red_row.py::test_s079_6_the_row_reads_as_the_gates_finding` |
-| `tests/test_base_red_row.py::test_s079_6_the_watch_reads_base_red_pys_json_as_it_prints_it` | `tests/test_base_red_row.py::test_s079_6_the_watch_reads_base_red_pys_json_as_it_prints_it` |
-| `tests/test_base_red_row.py::test_s079_6_a_failed_or_malformed_reading_stops_the_watch` | `tests/test_base_red_row.py::test_s079_6_a_failed_or_malformed_reading_stops_the_watch` |
+| `tests/test_base_red_row.py::test_s079_6_the_watch_reads_base_red_pys_json_as_it_prints_it` | `tests/test_base_red_row.py::test_s079_6_the_watch_takes_base_reds_own_reading` |
+| `tests/test_base_red_row.py::test_s079_6_a_failed_or_malformed_reading_stops_the_watch` | `tests/test_base_red_row.py::test_s079_6_a_failed_reading_stops_the_watch` |
 | `tests/test_base_red_row.py::test_s079_6_the_level_is_the_configs_autonomy_revert` | `tests/test_base_red_row.py::test_s079_6_the_level_is_the_configs_autonomy_revert` |
 | `tests/test_base_red_row.py::test_s079_6_any_other_revert_level_stops_the_watch` | `tests/test_base_red_row.py::test_s079_6_any_other_revert_level_stops_the_watch` |
-| `tests/test_base_red_row.py::test_s079_7_tier_2_reads_base_red_py_only_when_known_asks` | `tests/test_base_red_row.py::test_s079_7_tier_2_reads_base_red_py_only_when_known_asks` |
+| `tests/test_base_red_row.py::test_s079_7_tier_2_reads_base_red_py_only_when_known_asks` | `tests/test_base_red_row.py::test_s079_7_tier_2_reads_base_red_only_when_known_asks` |
 | `tests/test_base_red_row.py::test_s079_7_known_json_holds_base_read_or_not` | `tests/test_base_red_row.py::test_s079_7_known_json_holds_base_read_or_not` |
 | `tests/test_base_red_row.py::test_s079_7_base_red_comes_first_in_tier_2_in_both_tables` | `tests/test_base_red_row.py::test_s079_7_base_red_comes_first_in_tier_2_in_both_tables` |
 | `tests/test_chain_impact_order.py::test_s086_9_tier_6_rows_carry_their_subjects_impact_most_held_first` | `tests/test_chain_impact_order.py::test_s086_9_tier_6_rows_carry_their_subjects_impact_most_held_first` |

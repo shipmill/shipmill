@@ -6,9 +6,11 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.gate.merge_verdict import GREEN, Check, GateError, newest_checks
+from shipmill.domain.gate.check_entries import newest_checks
+from shipmill.domain.gate.merge_verdict import GREEN, Check, GateError
 from shipmill.domain.grammar import SHA
 from shipmill.domain.items.head_hub import HeadChecks, PullHead
+from shipmill.forge.check_reads import rollup_entries
 from shipmill.forge.writer import Writer
 
 
@@ -38,7 +40,7 @@ class HeadHub:
 def _tally(rollup: Sequence[Mapping[str, Any]]) -> HeadChecks:
     """The newest run of each check, as the merge gate picks it, so a run that a newer one replaced
     counts for nothing (#2968)"""
-    ends = Counter(_end(check) for check in newest_checks(dict(entry) for entry in rollup))
+    ends = Counter(_end(check) for check in newest_checks(rollup_entries(dict(entry) for entry in rollup)))
     return HeadChecks(**ends)
 
 

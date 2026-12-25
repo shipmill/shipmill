@@ -269,7 +269,7 @@ def test_2117_no_skill_script_runs_gh_but_through_gh_call() -> None:
     for script in scripts:
         text = script.read_text(encoding="utf-8")
         assert not OWN_GH.search(text), script
-        if re.search(r'\["gh", "(?:api|pr|issue|run|repo|label|release)"', text) and script.name != "base_red.py":
+        if re.search(r'\["gh", "(?:api|pr|issue|run|repo|label|release)"', text):
             assert SHARED.search(text), f"{script} runs gh without gh_call"
 
 

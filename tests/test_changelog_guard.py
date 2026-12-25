@@ -10,11 +10,12 @@ from types import ModuleType
 
 import pytest
 
-from shipmill.commands.state_watch import main_in_process
 from shipmill.errors import ReleaseError
 from shipmill.fragments import InCheckout, read
 from shipmill.policy import Style
 from shipmill.scripts import changelog_guard
+
+from .in_process import main_in_process
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-pr-triage" / "scripts" / "changelog_guard.py"
 

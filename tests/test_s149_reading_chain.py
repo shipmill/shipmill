@@ -26,7 +26,6 @@ OTHER_RECORDS = {
     ("pool", "Item"),  # an item as the pool review's full read gives it
     ("chains", "Item"),  # an item of a chain as chains.py show reads it
     ("waiting", "Item"),  # one row of `script fleet queue`
-    ("base_red", "Reading"),  # a default branch's CI runs as the base-red check reads them
     ("merge_checks", "Reading"),  # a CI job's commands as read from its workflow
 }
 WALK_VALUES = {"hand", "due", "running", "handed", "backoff", "idle", "claimed", "held", "observe", "waiting"}

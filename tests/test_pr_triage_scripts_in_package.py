@@ -17,14 +17,13 @@ import pytest
 from shipmill import script_commands
 from shipmill.merge_gate import gate_command
 from shipmill.pr_plan import _gate
-from shipmill.revert import _base_red
 
 from . import source_tree
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "skills" / "github-pr-triage" / "scripts"
 SRC = ROOT / "src" / "shipmill"
-STEMS = ("pr_gate", "base_red", "changelog_guard", "test_proof", "failed_tests", "release_ready")
+STEMS = ("pr_gate", "changelog_guard", "test_proof", "failed_tests", "release_ready")
 
 
 def command(stem: str) -> str:
@@ -81,11 +80,10 @@ def test_s148_9_no_src_module_loads_or_runs_a_pr_triage_script() -> None:
     }
     assert named == {}
     assert paths_named({"github-pr-triage", "scripts", "pr_gate.py"}) == {"pr_gate.py"}  # merge_gate's, before
-    assert paths_named({"x/github-pr-triage/scripts/base_red.py"}) == {"x/github-pr-triage/scripts/base_red.py"}
+    assert paths_named({"x/github-pr-triage/scripts/pr_gate.py"}) == {"x/github-pr-triage/scripts/pr_gate.py"}
     for stem in STEMS:
         assert script_commands.MOVED[script_commands.SCRIPT][command(stem)] == f"shipmill.scripts.{stem}"
     assert _gate() is package("pr_gate")
-    assert _base_red() is package("base_red") and _base_red().gate is package("pr_gate")
 
 
 @pytest.mark.parametrize("stem", STEMS)

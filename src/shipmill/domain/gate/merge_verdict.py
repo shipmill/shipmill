@@ -1,11 +1,9 @@
 """The merge gate's verdict of one pull request: its words and exit codes, their rank, the reasons
-found and the word they make (`Gate`), and the head's checks as GitHub's rollup gives them. Pure: each
-reason comes from the read that found it, a text, with its code as `ops.gate_reason.Reason`"""
+found and the word they make (`Gate`). Pure: each reason comes from the read that found it, a text, with
+its code as `ops.gate_reason.Reason`"""
 
-from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import UTC, datetime
-from typing import Any
+from datetime import datetime
 
 from shipmill.domain.grammar import CHECK_TIME
 
@@ -114,39 +112,6 @@ class Gate:
         return READY
 
 
-def check_of(entry: dict[str, Any]) -> Check:
-    """A CheckRun (status, conclusion) or a StatusContext (state)"""
-    if "state" in entry and "status" not in entry:
-        state = str(entry["state"])
-        pending = state == "PENDING"
-        return Check(str(entry.get("context", "?")), not pending, state, "pending" if pending else "")
-    status = str(entry.get("status", ""))
-    done = status == "COMPLETED"
-    return Check(str(entry.get("name", "?")), done, str(entry.get("conclusion") or ""), "" if done else waits_of(entry))
-
-
-def waits_of(entry: dict[str, Any]) -> str:
-    """What a CheckRun not completed does, from its own status and startedAt: running since
-    its start, else its status (queued, waiting, ...) lowercased"""
-    status = str(entry.get("status", ""))
-    if status != "IN_PROGRESS":
-        return status.lower() or "pending"
-    started = started_of(entry)
-    if started is None:
-        return "running"
-    return f"running since {started.astimezone(UTC).strftime('%H:%M UTC')}"
-
-
-def started_of(entry: dict[str, Any]) -> datetime | None:
-    """When the entry started, as gh gives it for both shapes (a StatusContext's createdAt);
-    None when it hasn't (missing, or gh's zero time for a queued run)"""
-    raw = entry.get("startedAt")
-    if raw is None or raw == "":
-        return None
-    started = moment(raw, "a check's startedAt")
-    return None if started.year == 1 else started
-
-
 def moment(raw: object, what: str) -> datetime:
     """A GitHub timestamp, with its zone; anything else stops the gate"""
     if not isinstance(raw, str) or CHECK_TIME.fullmatch(raw) is None:
@@ -155,35 +120,3 @@ def moment(raw: object, what: str) -> datetime:
         return datetime.fromisoformat(raw)
     except ValueError as error:
         raise GateError(f"{what} is not a timestamp: {raw!r}") from error
-
-
-def newest_checks(rollup: Iterable[dict[str, Any]]) -> tuple[Check, ...]:
-    return tuple(check_of(entry) for entry in newest_entries(rollup))
-
-
-def key_of(entry: dict[str, Any]) -> tuple[str, ...]:
-    """Which check an entry is a run of: a CheckRun's (workflowName, name), a StatusContext's context"""
-    if "state" in entry and "status" not in entry:
-        return ("status", str(entry.get("context", "?")))
-    return ("run", str(entry.get("workflowName") or ""), str(entry.get("name", "?")))
-
-
-def newest_entries(rollup: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
-    """One check per CheckRun (workflowName, name) or StatusContext context: a head checked
-    twice (a PR closed and reopened) lists both runs, and only the newest counts (#962). The
-    later start wins; without both starts the later rollup entry does, except that a run
-    not started and not done is never replaced by a started one, so a run in flight is
-    never hidden behind an older pass wherever the rollup lists it"""
-    newest: dict[tuple[str, ...], tuple[datetime | None, dict[str, Any]]] = {}
-    for entry in rollup:
-        key = key_of(entry)
-        started = started_of(entry)
-        kept = newest.get(key)
-        if kept is None or started is None:
-            newest[key] = (started, entry)
-        elif kept[0] is None:
-            if check_of(kept[1]).done:
-                newest[key] = (started, entry)
-        elif started >= kept[0]:
-            newest[key] = (started, entry)
-    return [entry for _, entry in newest.values()]

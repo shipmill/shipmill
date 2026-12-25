@@ -4,7 +4,7 @@ Every check runs before the first write, and any failure raises with nothing wri
 `[autonomy] revert` at origin's default branch is propose or act, the App is available and
 names its bot, `--run` names a failed completed check of the default head (`pr_gate.py`'s
 `head_checks` and `repaired`), origin's default branch is that head, each pull request is
-revertable by `base_red.py`'s rule (merged into the default branch by the App's bot, its merge
+revertable by `script base-red`'s rule (merged into the default branch by the App's bot, its merge
 commit on the branch's first-parent history, in no tag), no open pull request has a `Repairs:`
 line naming the run, the reverts apply, and the body's plan holds by `plan_problems`.
 
@@ -13,18 +13,17 @@ holding one revert commit per pull request, newest first, is pushed; the pull re
 labelled `revert`; and each issue a reverted pull request closed as completed is reopened with
 one comment the `reverted pull=#N by=#R` pair opens (spec 160, `command_marks`). The reverts are built from git objects
 alone (`git merge-tree`, `git commit-tree`), so the checkout's working tree, index, and branch
-stay as they were. The wheel's `base_red.py` and its `pr_gate.py` are the one reading of a red
-head and of a revertable merge: nothing here judges a check or a merge on its own.
+stay as they were. `domain.gate.check_entries` and `forge.merge_reads`, which the merge gate and `script
+base-red` read by, are the one reading of a red head and of a revertable merge: nothing here judges a
+check or a merge on its own.
 """
 
-import importlib
 import json
 import re
 import subprocess
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from types import ModuleType
 from typing import Protocol
 
 from shipmill import command_marks, item_marks
@@ -32,10 +31,15 @@ from shipmill.app_gh import pull_url
 from shipmill.autonomy import Autonomy
 from shipmill.command_marks import RevertMark
 from shipmill.config import CONFIG_PATH, loads
+from shipmill.domain.gate.check_entries import CheckEntry
+from shipmill.domain.gate.merge_verdict import GateError
+from shipmill.domain.gate.red_base import Suspect, repairing
 from shipmill.domain.items.origin import OriginLines, with_origin
 from shipmill.domain.items.plan_section import plans
 from shipmill.domain.items.pull_plan import QUALITY_BAR, plan_problems
 from shipmill.errors import ReleaseError
+from shipmill.forge.check_reads import head_checks
+from shipmill.forge.merge_reads import History, Tags, candidate, open_items
 from shipmill.gitrepo import REMOTE, Git
 from shipmill.label_registry import REVERT, look
 from shipmill.model import Labels
@@ -43,7 +47,6 @@ from shipmill.policy import Policy
 from shipmill.spec_open import Leaks, SessionFlag
 from shipmill.store.merge_base import DIRECTION, direction_ids
 
-_MODULE = "shipmill.scripts.base_red"  # base_red.py's logic (spec 148, S-148-9)
 LABEL = REVERT
 LABEL_COLOR, LABEL_DESCRIPTION = look(LABEL)  # spec 128: the registry's
 LIMIT = 100  # the newest first-parent commits a reverted merge commit is looked for in
@@ -72,12 +75,6 @@ def policy_at(git: Git, ref: str) -> Policy:
     if text is None:
         raise ReleaseError(f"no {CONFIG_PATH.as_posix()} at {ref}, so no levels to read")
     return Policy.parse(loads(text, where), where)
-
-
-def _base_red() -> ModuleType:
-    """base_red.py's logic, imported on first use, as the file was loaded only then; it imports
-    pr_gate.py's as its gate: no load from a file (S-148-9)"""
-    return importlib.import_module(_MODULE)
 
 
 class Reads(Protocol):
@@ -148,7 +145,7 @@ class Opened:
 
 
 class _Api:
-    """base_red.py's GitHub (text, json, lines, and the repo's owner and name) on Reads"""
+    """`forge.branch_gh.BranchReads` (text beside them) on Reads"""
 
     def __init__(self, reads: Reads, repo: str) -> None:
         self._reads = reads
@@ -200,12 +197,10 @@ def open_revert(
         )
     bot = app()
     origin = request.session.lines("revert open")  # S-119-5: once the App is known, before any write
-    module = _base_red()
-    gate = module.gate
     api = _Api(reads, repo)
     try:
-        prepared = _prepare(git, api, module, request, base, tracking, bot, origin)
-    except (ReleaseError, module.BaseRedError, gate.GateError, json.JSONDecodeError) as exc:
+        prepared = _prepare(git, api, request, base, tracking, bot, origin)
+    except (ReleaseError, GateError, json.JSONDecodeError) as exc:
         raise ReleaseError(f"{exc}\nnothing was written") from None
     return _write(git, api, writes, leaks, prepared, repo, base, request.run, bot)
 
@@ -235,43 +230,37 @@ def _level(git: Git, ref: str, base: str) -> Autonomy:
 def _prepare(
     git: Git,
     api: _Api,
-    module: ModuleType,
     request: Request,
     base: str,
     tracking: str,
     bot: str,
     origin: OriginLines,
 ) -> _Prepared:
-    gate = module.gate
-    head, entries = gate.head_checks(base, api.text)
-    failed = [e for e in entries if gate.check_of(e).done and gate.check_of(e).conclusion not in gate.NOT_RED]
-    named = [e for e in failed if gate.repaired(e, [request.run]) and _same_repo(request.run, e)]
+    read = head_checks(base, api.text)
+    head = read.sha
+    failed = [e for e in read.entries if e.red]
+    named = [e for e in failed if e.repaired_by([request.run]) and _same_repo(request.run, e)]
     if not named:
-        listed = ", ".join(f"{gate.check_of(e).name} ({_url(e)})" for e in failed) or "none"
+        listed = ", ".join(f"{e.name} ({_url(e)})" for e in failed) or "none"
         raise ReleaseError(
             f"--run {request.run} names no failed completed check on {base}@{head[:7]}; failed there: {listed}"
         )
-    check = str(gate.check_of(named[0]).name)
+    check = named[0].name
     tip = git.sha(tracking)
     if tip != head:
         raise ReleaseError(
             f"{REMOTE}/{base} is at {tip[:7]} but GitHub reads {base}'s head as {head[:7]}: the branch moved, so run "
             "revert open again on its new head"
         )
-    items = module.open_items(api)
-    repairing = sorted(
-        int(item["number"])
-        for item in items
-        if "pull_request" in item and any(gate.repaired(e, gate.repairs_of(str(item.get("body") or ""))) for e in named)
-    )
-    if repairing:
+    repairs = repairing(open_items(api), named)
+    if repairs:
         raise ReleaseError(
-            f"#{repairing[0]} already repairs {request.run} by its `item repairs=` pair: it repairs {base}, so "
+            f"#{repairs[0]} already repairs {request.run} by its `item repairs=` pair: it repairs {base}, so "
             "no second revert opens"
         )
-    history = module.History(api, head, LIMIT)
-    tags = module.Tags(api)
-    found = [_revertable(api, module, number, base, bot, history, tags) for number in request.pulls]
+    history = History(api, head, LIMIT)
+    tags = Tags(api)
+    found = [_revertable(api, number, base, bot, history, tags) for number in request.pulls]
     reverted = tuple(sorted(found, key=lambda r: r.index))  # newest first
     branch = f"revert/{reverted[-1].number}-{head[:7]}"
     if git.remote_branch(branch) is not None:
@@ -294,14 +283,11 @@ def _prepare(
     return _Prepared(head, check, branch, commit, title, body, missing, reverted, closes)
 
 
-def _same_repo(run: str, entry: dict[str, object]) -> bool:
-    """Whether run sits on the host and in the repo of one of the check's own URLs: pr_gate.py's
-    `repaired` matches an Actions run by its id alone, whatever host and repo the URL names, and
+def _same_repo(run: str, entry: CheckEntry) -> bool:
+    """Whether run sits on the host and in the repo of one of the check's own URLs: `repaired_by`
+    matches an Actions run by its id alone, whatever host and repo the URL names, and
     the URL is written into the pull request and each reopened issue"""
-    urls = entry.get("urls")
-    if not isinstance(urls, list):
-        return False
-    return _repo_of(run) in {_repo_of(str(u)) for u in urls if u}
+    return _repo_of(run) in {_repo_of(url) for url in entry.urls if url}
 
 
 def _repo_of(url: str) -> tuple[str, ...]:
@@ -309,15 +295,12 @@ def _repo_of(url: str) -> tuple[str, ...]:
     return tuple(part.lower() for part in url.split("/", 5)[:5])
 
 
-def _url(entry: dict[str, object]) -> str:
-    urls = entry.get("urls")
-    return next((str(u) for u in urls if u), "no URL") if isinstance(urls, list) else "no URL"
+def _url(entry: CheckEntry) -> str:
+    return next((url for url in entry.urls if url), "no URL")
 
 
-def _revertable(
-    api: _Api, module: ModuleType, number: int, base: str, bot: str, history: _History, tags: object
-) -> Reverted:
-    """The pull request when base_red.py's rule reverts it: merged into base, its merge commit
+def _revertable(api: _Api, number: int, base: str, bot: str, history: History, tags: Tags) -> Reverted:
+    """The pull request when `script base-red`'s rule reverts it: merged into base, its merge commit
     on base's first-parent history, merged by the App's bot, and in no tag"""
     data = api.json([f"repos/{{owner}}/{{repo}}/pulls/{number}"])
     if not isinstance(data, dict):
@@ -336,19 +319,12 @@ def _revertable(
         raise ReleaseError(
             f"#{number}'s merge commit {sha[:7]} isn't on {base}'s first-parent history in its newest {LIMIT} commits"
         )
-    candidate = module.Candidate(sha, index)
-    module.judge_candidate(api, candidate, bot, tags, history)
-    if candidate.reason is not None:
-        raise ReleaseError(f"#{number} is not revertable: {candidate.reason}")
-    if candidate.pull != number:
-        raise ReleaseError(f"{sha[:7]} is the merge commit of #{candidate.pull}, not of #{number}")
+    found = candidate(api, Suspect(index, sha), bot, tags, history)
+    if found.reason is not None:
+        raise ReleaseError(f"#{number} is not revertable: {found.reason}")
+    if found.pull != number:
+        raise ReleaseError(f"{sha[:7]} is the merge commit of #{found.pull}, not of #{number}")
     return Reverted(number, str(data.get("title") or ""), str(data.get("body") or ""), sha, index)
-
-
-class _History(Protocol):
-    """base_red.py's History: the branch's first-parent path from the head"""
-
-    def at(self, index: int) -> str | None: ...
 
 
 def _closed_issues(api: _Api, number: int) -> list[int]:

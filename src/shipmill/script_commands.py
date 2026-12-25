@@ -26,7 +26,6 @@ COMMANDS: Mapping[str, Mapping[str, Path]] = {
         "decisions": Path("github-issue-triage/scripts/decisions.py"),
         "specs": Path("github-issue-triage/scripts/specs.py"),
         "suite-lock": Path("github-issue-triage/scripts/suite_lock.py"),
-        "base-red": Path("github-pr-triage/scripts/base_red.py"),
         "changelog-guard": Path("github-pr-triage/scripts/changelog_guard.py"),
         "failed-tests": Path("github-pr-triage/scripts/failed_tests.py"),
         "pr-gate": Path("github-pr-triage/scripts/pr_gate.py"),
@@ -51,7 +50,6 @@ MOVED: Mapping[str, Mapping[str, str]] = {
         "suite-lock": "shipmill.scripts.suite_lock",
         "specs": "shipmill.scripts.specs",
         # github-pr-triage's (S-148-9)
-        "base-red": "shipmill.scripts.base_red",
         "changelog-guard": "shipmill.scripts.changelog_guard",
         "failed-tests": "shipmill.scripts.failed_tests",
         "pr-gate": "shipmill.scripts.pr_gate",

@@ -127,6 +127,12 @@ HELD_HEAD = re.compile(r"\Aproject #(\d+) held\Z")
 HOLD_ITEM = re.compile(r"(?P<repo>[\w.-]+/[\w.-]+)#(?P<number>[1-9]\d*)")
 HOLD_PULL = re.compile(r"#(?P<number>[1-9]\d*)")
 START_NUMBER = re.compile(r"[1-9]\d*")
+# The merge gate's checks (`domain.gate.check_entries`): the run and the job an Actions URL names, `page` the
+# run's own URL, and the check run another app's URL names, as a `repairs=` URL names a base's failed run
+WORKFLOW_RUN_URL = re.compile(
+    r"(?P<page>https://[^/]+/[^/]+/[^/]+/actions/runs/(?P<run>[0-9]+))(?:/job/(?P<job>[0-9]+)|/attempts/[0-9]+)?/?"
+)
+CHECK_RUN_URL = re.compile(r"https://[^/]+/[^/]+/[^/]+/runs/([0-9]+)/?")
 # The watch's tiers 1 to 3 (spec 169, `domain.gate.watch_tiers`): the run a workflow run's URL names, a version
 # tag (never a moving major one such as v0), a release's work branch, land.WORK_PREFIX and a version tag, a
 # commit as base_red.py prints it, and a pull request or an issue as a row lists it

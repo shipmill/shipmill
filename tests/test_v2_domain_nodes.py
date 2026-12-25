@@ -358,23 +358,13 @@ RAW_NODES_BY_MODULE: dict[str, tuple[str, ...]] = {
         "is_direction",
     ),
     "gate.watch_release": ("milestone_item",),
-    "gate.watch_tiers": ("base_numbers",),
     "gate.watch_waits": (
         "hand_name",
         "no_github_rows",
         "pause_times",
         "retry_rows",
     ),
-    # The merge gate's inputs: a check rollup's entries and a pull request's own thread, moved as
-    # they were with the gate's base (#3513)
-    "gate.merge_verdict": (
-        "check_of",
-        "key_of",
-        "newest_checks",
-        "newest_entries",
-        "started_of",
-        "waits_of",
-    ),
+    # The merge gate's input, a pull request's own thread, moved as it was with the gate's base (#3513)
     "gate.verdict_inputs": ("cut_off",),
     # Other raw answers read in `domain`: a pull request's reviews and decisions, CI runs, the
     # retro's measures, a repo read's answer. Removed with their readers

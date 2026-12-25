@@ -461,7 +461,6 @@ from typing import Any, NoReturn, TextIO
 import shipmill
 from shipmill import (
     agent_marker,
-    item_marks,
     item_rules,
     model,
     question_family,
@@ -469,13 +468,15 @@ from shipmill import (
 from shipmill.config import Refused
 from shipmill.domain import author as author_rules
 from shipmill.domain.gate import patch
+from shipmill.domain.gate.check_entries import base_checks, newest_checks
+from shipmill.domain.gate.documentation import builds_spec, documentation
+from shipmill.domain.gate.fork_first import FORK_FIRST, First, ready
 from shipmill.domain.gate.merge_verdict import BLOCKED as BLOCKED
 from shipmill.domain.gate.merge_verdict import (
     DRAFT,
     GREEN,
     MAINTAINER_ONLY,
     NEEDS_DECISION,
-    NOT_RED,
     PENDING,
     QUEUED,
     RANK,
@@ -485,12 +486,7 @@ from shipmill.domain.gate.merge_verdict import (
     Check,
     Gate,
     GateError,
-    check_of,
-    key_of,
     moment,
-    newest_checks,
-    newest_entries,
-    started_of,
 )
 from shipmill.domain.gate.merge_verdict import FAILED as FAILED
 from shipmill.domain.gate.merge_verdict import REFUSED as REFUSED
@@ -499,17 +495,19 @@ from shipmill.domain.gate.verdict_inputs import INPUTS, Inputs, unkeyed
 from shipmill.domain.grammar import SHA
 from shipmill.domain.items.plan_section import unfenced
 from shipmill.domain.items.pull_plan import plan_problems, plan_serves
-from shipmill.domain.items.pull_text import spec_refs
+from shipmill.domain.items.pull_text import repairs_of, spec_refs
 from shipmill.domain.marks import review_marks
 from shipmill.errors import ReleaseError
+from shipmill.forge.check_reads import rollup_entries
+from shipmill.forge.gate_base import BaseRead, base_head, behind
 from shipmill.forge.gate_files import added_specs, all_files, changed_paths, files_api, modified_specs
+from shipmill.forge.gate_forks import GateForks
 from shipmill.forge.gate_gh import (
     EXECUTE,
     PAUSE,
     Execute,
     api,
     gh,
-    gh_json,
     gh_run,
     issues_of,
     tool_run,
@@ -520,6 +518,7 @@ from shipmill.operations import Code, Next, Refusal
 from shipmill.ops import gate_answer, gate_closing, gate_files, gate_plan, gate_specs
 from shipmill.ops.gate_answer import ACCEPTED_SPEC
 from shipmill.ops.gate_files import Outside
+from shipmill.ops.gate_forks import fork_first
 from shipmill.ops.gate_reason import Reason
 from shipmill.ops.gate_specs import CHANGES_APPROVED
 from shipmill.ops.gate_thread import (
@@ -537,8 +536,7 @@ from shipmill.ops.refusal import HOLD_CODES
 from shipmill.plugin_pin import shipmill_cli
 from shipmill.policy.direction import edits as direction_edits
 from shipmill.script_commands import SCRIPT, child, child_failure
-from shipmill.scripts import gh_call as gh_call  # base_red.py runs gh through it too
-from shipmill.store.merge_base import NO_BASE, Base, Bases, git, quiet
+from shipmill.store.merge_base import Base, Bases, git, quiet
 from shipmill.store.same_change import (
     HeadChange,
     file_in,
@@ -556,11 +554,6 @@ INCIDENT_LIMIT = 1000  # the open incidents read; as many stops the gate rather 
 REVERT_TITLE = 'Revert "'  # GitHub's own revert pull request's title (#1481)
 HOTFIX_BRANCH = re.compile(r"hotfix/.+")  # a hotfix's base branch, whatever the config (#1481)
 RELEASE_BRANCH = re.compile(r"release/[0-9]+\.[0-9]+")  # the [lanes.hotfix] lane's branch, release/X.Y
-
-SPEC_BUILT = re.compile(r"\+status: built")  # a patch's added line setting a spec built, as specs.py's STATUS reads it
-# the ids an Actions or check run URL names, as a repairs= URL names the failed base run
-_ACTIONS_URL = re.compile(r"https://[^/]+/[^/]+/[^/]+/actions/runs/([0-9]+)(?:/job/([0-9]+)|/attempts/[0-9]+)?/?")
-_CHECK_RUN_URL = re.compile(r"https://[^/]+/[^/]+/[^/]+/runs/([0-9]+)/?")
 
 
 def thread_reading(threads: Callable[[], tuple[dict[str, Any], Issues]], bot_login: str | None) -> model.Marker | None:
@@ -1178,275 +1171,6 @@ def spec_problems(
 
 
 @dataclass(frozen=True)
-class BaseRead:
-    """base_head's read of a base branch: its head commit, the checks that count (a release job
-    left out, #1485) and every check it read, which GitHub's rollup of the head counts too, so the
-    verdict key compares that rollup with them (#3076 N-1)"""
-
-    sha: str
-    entries: list[dict[str, Any]]
-    read: list[dict[str, Any]]
-
-
-def base_head(branch: str, number: int, repo: str | None, base: Base = NO_BASE) -> BaseRead:
-    """The base branch's head commit and its checks, the newest run of each as newest_checks reads
-    the PR's (#962): one read of the commit's statuses, which names the commit, then one of its
-    check runs, every page, every attempt (filter=all; the default lists only the latest). Each
-    check is rollup-shaped, with the URLs a repairs= URL may name, and marked rerunning when it
-    is not done and its previous attempt on the head failed (#1310). A failed job of a release
-    workflow the default branch's config dispatches is left out of the checks that count (#1485,
-    not_released), and kept among those read"""
-
-    def read(args: list[str]) -> str:
-        cmd, env = api(args, repo)
-        return gh(cmd, number, env)
-
-    sha, entries = head_checks(branch, read)
-    return BaseRead(sha, not_released(entries, base.release_workflows, read), entries)
-
-
-def behind(branch: str, tip: str, head: str, number: int, repo: str | None) -> str:
-    """The `behind:` line when head lacks tip, the base branch's current head, else "" (#1944):
-    GitHub's compare of tip with head, whose behind_by counts the tip's commits the head lacks. A
-    compare that isn't a count stops the gate, so no head reads READY on it. A head behind only by
-    commits that change documentation alone reads as current (D-151, docs_since)"""
-    cmd, env = api([f"repos/{{owner}}/{{repo}}/compare/{tip}...{head}", "--jq", ".behind_by"], repo)
-    out = gh(cmd, number, env).strip()
-    if not out.isascii() or not out.isdigit():
-        raise GateError(f"GitHub's compare of {branch}@{tip[:7]} with the head {head[:7]} is not a count: {out!r}")
-    if not int(out) or docs_since(tip, head, number, repo):
-        return ""
-    return f"the head lacks origin/{branch} at {tip[:7]}"
-
-
-# D-151: the files GitHub's compare of a head with the base's tip lists, the base's change since
-# their merge-base, each as [its path, a renamed file's old path or null, its patch or null], the
-# patch read only under docs/specs/, where builds_spec reads it (#2406); GitHub lists at most 300
-GAINED = (
-    "[(.files // [])[] | [.filename, .previous_filename,"
-    ' (if (.filename | startswith("docs/specs/")) then .patch else null end)]]'
-)
-COMPARE_FILES_CAP = 300
-
-
-def docs_since(tip: str, head: str, number: int, repo: str | None) -> bool:
-    """Whether every file the base changed since the head's merge-base with it is documentation,
-    as docs_only reads a path, a renamed file's old path too, and none a spec it sets to built
-    (D-151, #2406): one read of GitHub's compare of the head with the tip. A list of 300 files may
-    be cut, and an empty list or one the gate can't read shows nothing, so each reads as code: the
-    behind: line stays"""
-    cmd, env = api([f"repos/{{owner}}/{{repo}}/compare/{head}...{tip}", "--jq", GAINED], repo)
-    try:
-        entries = json.loads(gh(cmd, number, env))
-    except json.JSONDecodeError:
-        return False
-    if isinstance(entries, list) and len(entries) >= COMPARE_FILES_CAP:
-        unkeyed(f"a compare of {len(entries)} files, which may be cut")  # S-159-3
-    if not isinstance(entries, list) or not entries or len(entries) >= COMPARE_FILES_CAP:
-        return False
-    for entry in entries:
-        if not isinstance(entry, list) or len(entry) != 3 or not isinstance(entry[0], str) or not entry[0]:
-            return False
-        path, previous, patch = entry
-        if not isinstance(previous, str | None) or not isinstance(patch, str | None):
-            return False
-        if not all(documentation(name) for name in (path, previous) if name):
-            return False
-        if builds_spec(path, patch):
-            return False
-    return True
-
-
-# D-218, #3166: a fork's approved pull request lands before any other into its base
-FORK_FIRST = "fork #{fork} lands first: its approved run at {sha7} holds every other landing and branch update (D-218)"
-FORK_FIELDS = FIELDS + ",labels,closingIssuesReferences"  # its judgment's read too, one per pass
-OPEN_PRS_CAP = 1000  # gh pr list --limit: a list this long may be cut, which stops the gate
-DECISION_LABEL = "needs-decision"  # a fork waiting on the maintainer holds nothing
-
-
-def open_forks(branch: str, number: int, repo: str | None) -> list[int]:
-    """The open pull requests into branch whose head is in another repo, not drafts, by number
-    (D-218): one gh pr list; a list that isn't one, or one at the cap, stops the gate"""
-    cmd = ["gh", "pr", "list", "--state", "open", "--base", branch]
-    cmd += ["--json", "number,isCrossRepository,isDraft", "--limit", str(OPEN_PRS_CAP)]
-    if repo:
-        cmd += ["-R", repo]
-    data = gh_json(cmd, number, f"gh pr list --base {branch}")
-    shaped = isinstance(data, list) and all(
-        isinstance(e, dict)
-        and isinstance(e.get("number"), int)
-        and isinstance(e.get("isCrossRepository"), bool)
-        and isinstance(e.get("isDraft"), bool)
-        for e in data
-    )
-    if not shaped:
-        raise GateError(f"gh pr list --base {branch} printed no list of pull requests: {str(data)[:200]}")
-    if len(data) >= OPEN_PRS_CAP:
-        raise GateError(f"gh pr list --base {branch} listed {len(data)} open pull requests, which may be cut")
-    return sorted(e["number"] for e in data if e["isCrossRepository"] and not e["isDraft"])
-
-
-def approved_fork(
-    fork: int, repo: str | None, judged: Callable[[int, dict[str, Any]], Judgment], bot_login: str | None
-) -> str | None:
-    """The fork's head when its pull request holds the base (D-218): open, not a draft, not
-    conflicting, waiting on no person (a needs-decision, role:maintainer or human label on it, or
-    needs-decision on an issue it closes), its head's checks all green or pending with at least
-    one, its head's pull_request workflow runs approved (approved_runs), and its own judgment,
-    judged's on the one read of it and without this step, letting it land (lands_itself), its
-    head holding the base's tip included, and no item it waits on still open (waits_on_an_item);
-    None otherwise"""
-    cmd = ["gh", "pr", "view", str(fork), "--json", FORK_FIELDS]
-    if repo:
-        cmd += ["-R", repo]
-    data = gh_json(cmd, fork, f"gh pr view {fork}")
-    head = data.get("headRefOid") if isinstance(data, dict) else None
-    labels = data.get("labels") if isinstance(data, dict) else None
-    closing = data.get("closingIssuesReferences") if isinstance(data, dict) else None
-    if (
-        not isinstance(head, str)
-        or not head
-        or not isinstance(labels, list)
-        or not all(isinstance(e, dict) and isinstance(e.get("name"), str) for e in labels)
-        or not isinstance(closing, list)
-        or not all(isinstance(e, dict) and isinstance(e.get("url"), str) and e["url"] for e in closing)
-    ):
-        raise GateError(f"gh pr view {fork} printed no head, labels and closing issues: {str(data)[:200]}")
-    if data.get("state") != "OPEN" or data.get("isDraft") is not False or data.get("mergeable") == "CONFLICTING":
-        return None
-    if waits_on_a_person(model.Labels.of(e["name"] for e in labels if e["name"])):
-        return None
-    checks = newest_checks(data.get("statusCheckRollup") or ())
-    if not checks or any(c.done and c.conclusion not in GREEN for c in checks):
-        return None
-    if not approved_runs(head, fork, repo):
-        return None
-    if any(DECISION_LABEL in issue_labels(str(e["url"]), fork) for e in closing):  # #1942: its question
-        return None
-    data["files"] = tuple(str(f["path"]) for f in data.get("files") or ())  # as fetch reads them
-    own = judged(fork, data)
-    if not lands_itself(own.gate) or own.thread is None:
-        return None
-    return None if waits_on_an_item(own.thread, fork, repo, bot_login) else head
-
-
-def waits_on_an_item(thread: dict[str, Any], fork: int, repo: str | None, bot_login: str | None) -> bool:
-    """Whether a fork's pull request depends on an item still open, by its waits-on record or its
-    body's reading, as the watch parks it WAITS_ON (pull_depends, S-160-23; #3385): nobody lands it
-    until that item closes, so it can't hold its base meanwhile, least of all from the pull request
-    it waits on. The states are one read, only when it names an item; an item GitHub gives no state
-    for counts as open, as the watch reads it, and an answer with no data stops the gate"""
-    ts = triage_state()
-    owner, _, name = dig_repo(thread, fork).partition("/")
-    refs = sorted(set(ts.pull_depends({**thread, "number": fork}, (owner, name), bot_login)))
-    if not refs:
-        return False
-    cmd, env = api(["graphql", "-f", f"query={ts.states_query(refs)}"], repo)
-    proc = gh_run(cmd, env)  # an item it can't read is an error beside the others' states, exit 1
-    try:
-        answer = json.loads(proc.stdout) if proc.stdout.strip() else None
-    except json.JSONDecodeError:
-        answer = None
-    data = answer.get("data") if isinstance(answer, dict) else None
-    if not isinstance(data, dict):
-        why = proc.stderr.strip() or proc.stdout.strip()[:200]
-        raise GateError(f"the states of what fork #{fork} waits on can't be read: {why}")
-    states, _ = ts.read_states(data, refs)
-    return any(states[ref] not in item_rules.HOLD_CLOSED for ref in refs)
-
-
-def lands_itself(g: Gate) -> bool:
-    """Whether a fork's own judgment, without the fork-first step, lets it land (D-219): READY, or
-    PENDING only on checks still running. A fork refused, held, asked about, or waiting on its
-    review can't land itself, so it holds no other pull request"""
-    return g.verdict == READY or (g.verdict == PENDING and running_only(g))
-
-
-def running_only(g: Gate) -> bool:
-    """Whether g reads PENDING only for checks still running: with them green it reads READY"""
-    if not g.checks or all(c.done for c in g.checks):
-        return False
-    green = tuple(c if c.done else replace(c, done=True, conclusion="SUCCESS") for c in g.checks)
-    return replace(g, checks=green).verdict == READY
-
-
-def ready(g: Gate, fork_step: bool) -> bool:
-    """Whether the READY-only steps (the review, behind, the revert, an incident) judge g: READY,
-    or, in a fork's own judgment (fork_step False, D-219), PENDING only on checks still running"""
-    return g.verdict == READY or (not fork_step and running_only(g))
-
-
-def waits_on_a_person(labels: model.Labels) -> bool:
-    """A fork's pull request that waits on its question or a hand merge holds nothing (D-218):
-    needs-decision, role:maintainer, or human, case-blind (spec 151)"""
-    return any(name in labels for name in (DECISION_LABEL, MAINTAINER_LABEL, LEGACY_LABEL))
-
-
-# D-218: a fork's head's runs of the repo's pull_request workflows, every page, each run's conclusion
-HEAD_RUNS = "repos/{{owner}}/{{repo}}/actions/runs?head_sha={head}&event=pull_request&per_page=100"
-
-
-def approved_runs(head: str, fork: int, repo: str | None) -> bool:
-    """Whether a maintainer approved the fork's run at head (D-218): its head has at least one run
-    of a pull_request workflow and none waits on approval (conclusion action_required), read on
-    every page. A check another app or a pull_request_target workflow writes on the head runs
-    without approval, so green checks alone prove nothing; a list the gate can't read stops it"""
-    what = f"the workflow runs of #{fork}'s head {head[:7]}"
-    cmd, env = api(["--paginate", HEAD_RUNS.format(head=head), "--jq", ".workflow_runs[] | {conclusion}"], repo)
-    found: list[object] = []
-    for line in gh(cmd, fork, env).splitlines():
-        if not line.strip():
-            continue
-        try:
-            run_ = json.loads(line)
-        except json.JSONDecodeError:
-            raise GateError(f"{what} printed no JSON: {line[:200]!r}") from None
-        if not isinstance(run_, dict) or "conclusion" not in run_:
-            raise GateError(f"{what} are no list of conclusions: {line[:200]}")
-        found.append(run_["conclusion"])
-    if not all(c is None or isinstance(c, str) for c in found):
-        raise GateError(f"{what} are no list of conclusions: {found!r:.200}")
-    return bool(found) and "action_required" not in found
-
-
-def issue_labels(url: str, fork: int) -> model.Labels:
-    """The labels of an issue a fork's pull request closes, by its URL (D-218)"""
-    data = gh_json(["gh", "issue", "view", url, "--json", "labels"], fork, f"gh issue view {url}")
-    found = data.get("labels") if isinstance(data, dict) else None
-    if not isinstance(found, list) or not all(isinstance(e, dict) and isinstance(e.get("name"), str) for e in found):
-        raise GateError(f"gh issue view {url} --json labels printed no labels list: {str(data)[:200]}")
-    return model.Labels.of(e["name"] for e in found if e["name"])
-
-
-@dataclass(frozen=True)
-class First:
-    """fork_first's read of a base (D-218, #3166): whether a fork's pull request is open there
-    (then the read is an input no verdict key names, S-159-3), and the one that lands first, with
-    its head, if one holds the base"""
-
-    forks: bool
-    holder: tuple[int, str] | None
-
-
-def fork_first(
-    branch: str,
-    number: int,
-    repo: str | None,
-    judged: Callable[[int, dict[str, Any]], Judgment],
-    bot_login: str | None,
-) -> First:
-    """The fork's pull request that lands first into branch, with its head (D-218, #3166): the
-    lowest-numbered one approved_fork reads as holding the base; number is the pull request whose
-    judgment reads it; judged, a fork's own judgment without this step, once a pass"""
-    forks = open_forks(branch, number, repo)
-    for fork in forks:
-        head = approved_fork(fork, repo, judged, bot_login)
-        if head is not None:
-            return First(True, (fork, head))
-    return First(bool(forks), None)
-
-
-@dataclass(frozen=True)
 class Judgment:
     """One pull request's judgment in a pass (gate_main's judged_pr): its gate and base, the thread
     it read, and, but for a draft (None: nothing kept), the verdict before the land window's step,
@@ -1489,170 +1213,6 @@ class PassReads:
     heads: dict[str, BaseRead] = field(default_factory=dict)
     firsts: dict[str, First] = field(default_factory=dict)
     early: dict[tuple[int, str], Early] = field(default_factory=dict)  # by number and its read
-
-
-def not_released(
-    entries: list[dict[str, Any]], dispatched: Callable[[], frozenset[str]], read: Callable[[list[str]], str]
-) -> list[dict[str, Any]]:
-    """The head's checks but each failed job of a lane's release workflow or an environment's
-    deploy workflow dispatched (#1485, #2198): shipmill dispatches it on the branch for a tag, so
-    GitHub records its run on the head though the run tests or deploys the tag; github-ship-watch
-    reports its failure. A failed job's workflow run is read, once, only when the config names
-    such a workflow"""
-    failed = {run for e in entries if is_red(e) and (run := run_of(e)) is not None}
-    workflows = dispatched() if failed else frozenset()
-    if not workflows:
-        return entries
-    runs = {r for r in sorted(failed) if dispatched_release(read_run(r, read), workflows)}
-    return [e for e in entries if not (is_red(e) and run_of(e) in runs)]
-
-
-def read_run(run: int, read: Callable[[list[str]], str]) -> dict[str, Any]:
-    data = json.loads(read([f"repos/{{owner}}/{{repo}}/actions/runs/{run}"]))
-    if not isinstance(data, dict):
-        raise GateError(f"workflow run {run} is not an object: {str(data)[:200]}")
-    return data
-
-
-def is_red(entry: dict[str, Any]) -> bool:
-    """A check that completed failed, as base_failures reads red"""
-    check = check_of(entry)
-    return check.done and check.conclusion not in NOT_RED
-
-
-def run_of(entry: dict[str, Any]) -> int | None:
-    """The workflow run an Actions job's check run belongs to, from its URLs"""
-    for url in entry.get("urls") or ():
-        found = _ACTIONS_URL.fullmatch(url)
-        if found is not None:
-            return int(found.group(1))
-    return None
-
-
-def dispatched_release(run: dict[str, Any], workflows: frozenset[str]) -> bool:
-    """Whether a workflow run is one of release_workflows, started by workflow_dispatch: its path
-    is .github/workflows/<the file a lane or an environment names>. The same workflow on a push,
-    a pull request, or a schedule tests the head, and so does a dispatched workflow none names"""
-    path = run.get("path")
-    if run.get("event") != "workflow_dispatch" or not isinstance(path, str):
-        return False
-    return path.split("@", 1)[0] in {f".github/workflows/{w}" for w in workflows}
-
-
-def head_checks(branch: str, read: Callable[[list[str]], str]) -> tuple[str, list[dict[str, Any]]]:
-    """base_head's reading of a branch's head and its checks, through read, which runs `gh api`
-    with the arguments given and returns its output; base_red.py reads a red default branch by
-    it (spec 079), so the two never disagree on which check is red or rerunning"""
-    ref = urllib.parse.quote(branch, safe="")
-    combined = json.loads(read([f"repos/{{owner}}/{{repo}}/commits/{ref}/status?per_page=100"]))
-    sha = combined.get("sha") if isinstance(combined, dict) else None
-    statuses = combined.get("statuses") if isinstance(combined, dict) else None
-    if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{7,64}", sha) or not isinstance(statuses, list):
-        raise GateError(f"the status of {branch}'s head is not a combined status: {combined!r}")
-    if len(statuses) < int(combined.get("total_count") or 0):
-        raise GateError(f"{branch}@{sha[:7]} has more than 100 commit statuses; the gate judges no partial list")
-    entries = [status_entry(s, branch) for s in statuses]
-    path = f"repos/{{owner}}/{{repo}}/commits/{sha}/check-runs?per_page=100&filter=all"
-    lines = read(["--paginate", path, "--jq", ".check_runs[]"]).splitlines()
-    entries += [run_entry(json.loads(line), branch) for line in lines if line.strip()]
-    return sha, [{**entry, "rerunning": rerunning(entry, entries)} for entry in newest_entries(entries)]
-
-
-def rerunning(entry: dict[str, Any], entries: list[dict[str, Any]]) -> bool:
-    """Whether a check not done is a rerun of a failure (#1310): the newest earlier attempt of the
-    same check (its check suite and name) that completed failed, as base_failures reads red. A
-    commit status lists its newest state alone, so it is never a rerun here"""
-    if check_of(entry).done:
-        return False
-    earlier = [e for e in entries if e is not entry and key_of(e) == key_of(entry) and check_of(e).done]
-    if not earlier:
-        return False
-    oldest = datetime.min.replace(tzinfo=timezone.utc)  # noqa: UP017 (3.10)
-    previous = max(earlier, key=lambda e: started_of(e) or oldest)
-    return check_of(previous).conclusion not in NOT_RED
-
-
-def status_entry(status: object, branch: str) -> dict[str, Any]:
-    """A commit status as the rollup's StatusContext, with its target URL"""
-    if not isinstance(status, dict) or not all(isinstance(status.get(k), str) for k in ("context", "state")):
-        raise GateError(f"a commit status on {branch}'s head is not {{context, state}}: {status!r}")
-    return {
-        "context": status["context"],
-        "state": status["state"].upper(),
-        "startedAt": status.get("created_at"),
-        "urls": [str(status.get("target_url") or "")],
-    }
-
-
-def run_entry(run_: object, branch: str) -> dict[str, Any]:
-    """A check run as the rollup's CheckRun, keyed by its check suite, which a rerun of its jobs
-    stays in, with its id (an Actions job's) and its URLs"""
-    suite = run_.get("check_suite") if isinstance(run_, dict) else None
-    if (
-        not isinstance(run_, dict)
-        or not isinstance(run_.get("id"), int)
-        or not all(isinstance(run_.get(k), str) for k in ("name", "status"))
-        or not isinstance(suite, dict)
-        or not isinstance(suite.get("id"), int)
-    ):
-        raise GateError(f"a check run on {branch}'s head is not {{id, name, status, check_suite}}: {run_!r}")
-    return {
-        "workflowName": f"suite {suite['id']}",
-        "name": run_["name"],
-        "status": run_["status"].upper(),
-        "conclusion": str(run_.get("conclusion") or "").upper(),
-        "startedAt": run_.get("started_at"),
-        "urls": [str(run_.get(k) or "") for k in ("html_url", "details_url")],
-        "id": run_["id"],
-        "app": app.get("id") if isinstance(app := run_.get("app"), dict) else None,  # base_red.py's (spec 079)
-    }
-
-
-def repairs_of(body: str, reading: model.Marker | None = None) -> list[str]:
-    """The failed run's URL a pull request repairs: shipmill's own body (D-62) by the `item
-    repairs=` pair that opens it (spec 160); a person's body by the `read repairs=` of the
-    reading bound to it (body_reading). A `Repairs:` line counts for nothing"""
-    if item_marks.signed(body):
-        found = item_marks.read(body, item_marks.HOME)
-        return [] if found is None or found.repairs is None else [found.repairs]
-    named = None if reading is None else reading.values.get("repairs")
-    return [] if not isinstance(named, model.Token) else [named.text]
-
-
-def repaired(entry: dict[str, Any], named: list[str]) -> bool:
-    """Whether a repairs= URL names the failed check: its workflow run's URL, its job's, its check
-    run's, or, for a commit status, its exact target URL"""
-    urls = {u for u in entry["urls"] if u}
-    runs = {int(found.group(1)) for found in map(_ACTIONS_URL.fullmatch, urls) if found is not None}
-    for url in named:
-        actions, check_run = _ACTIONS_URL.fullmatch(url), _CHECK_RUN_URL.fullmatch(url)
-        if url in urls:
-            return True
-        if actions is not None and actions.group(2) is not None:
-            if int(actions.group(2)) == entry.get("id"):
-                return True
-        elif actions is not None and int(actions.group(1)) in runs:
-            return True
-        if check_run is not None and int(check_run.group(1)) == entry.get("id"):
-            return True
-    return False
-
-
-def base_failures(
-    branch: str, sha: str, entries: list[dict[str, Any]], named: list[str]
-) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
-    """The base head's failed checks no run the pull request repairs names (repairs_of), those one
-    does, and the checks rerunning after a failure there, which are not green yet (D-75, #1310)"""
-    red: list[str] = []
-    repairs: list[str] = []
-    pending: list[str] = []
-    for entry in entries:
-        check = check_of(entry)
-        if check.done and check.conclusion not in NOT_RED:
-            (repairs if repaired(entry, named) else red).append(f"{check.name} failed on {branch}@{sha[:7]}")
-        elif entry.get("rerunning"):
-            pending.append(f"{check.name} rerunning on {branch}@{sha[:7]}")
-    return tuple(red), tuple(repairs), tuple(pending)
 
 
 def triage_state() -> ModuleType:
@@ -1857,10 +1417,6 @@ def notify_zone(zones: tuple[Zone, ...] | None, zone: str) -> bool:
 # a review of the merging head (spec 055): the records the App writes with `shipmill review record`,
 # read from their opening pairs (`review_marks`, spec 160 part 3d)
 TRUSTED = author_rules.TRUSTED  # D-16, D-29: whose approval is a record; with write access too (D-223)
-DOC_SUFFIXES = (".md", ".mdx", ".rst")  # outside docs/: a .txt there is code (#2406)
-TEST_FOLDERS = frozenset({"tests", "test", "fixtures", "fixture"})  # their markdown is what a test reads (#2406)
-INSTRUCTION_DIRS = ("skills/", ".claude/", ".claude-plugin/")  # the agents' instructions: code to review
-INSTRUCTION_NAMES = frozenset({"CLAUDE.md", "AGENTS.md", "REVIEW.md"})
 # S-167-2, S-167-4: a record of the judged head that refuses keeps the files: lines asked; any other
 # reason it isn't reviewed yet waits on the review instead
 REVIEW_REFUSALS = (Code.REVIEW_REFUSES, Code.REVIEW_UNCONFIRMED)
@@ -1966,32 +1522,6 @@ def not_independent(writer: str | None, commits: Callable[[], tuple[PullCommit, 
         if commit.parents < 2 and not commit.sessions:
             return Reason(Code.COMMIT_WITHOUT_SESSION, NO_SESSION.format(c7=commit.sha[:7], sha7=sha7))
     return ""
-
-
-def documentation(path: str) -> bool:
-    """Whether a changed file is documentation (spec 055): a path under docs/, or, outside it, a
-    name ending .md, .mdx, or .rst with no folder named tests, test, fixtures, or fixture on its
-    path (#2406: requirements.txt and a test's fixture are code); never the agents' instructions"""
-    folders, _, name = path.rpartition("/")
-    if path.startswith(INSTRUCTION_DIRS) or name in INSTRUCTION_NAMES:
-        return False
-    if path.startswith("docs/"):
-        return True
-    return name.endswith(DOC_SUFFIXES) and TEST_FOLDERS.isdisjoint(folders.split("/"))
-
-
-def sets_built(patch: str | None) -> bool:
-    """Whether a spec's patch adds a `status: built` line, as specs.py reads a status (#1486); a
-    patch GitHub omitted (None) reads as one, so a spec the gate can't read needs a review"""
-    if patch is None:
-        return True
-    return any(SPEC_BUILT.fullmatch(line) for line in patch.splitlines())
-
-
-def builds_spec(path: str, patch: str | None) -> bool:
-    """Whether a changed file is a spec its patch sets to built (#1486), the one check docs_only
-    and docs_since both apply to documentation (#2406)"""
-    return bool(SPEC_PATH.fullmatch(path)) and sets_built(patch)
 
 
 def docs_only(data: dict[str, Any], number: int, repo: str | None) -> bool:
@@ -2158,7 +1688,7 @@ def judge(
     the maintainer's answer doesn't lift (spec 053); the asks are lifted only by acceptance, read
     after this (spec 055). A draft is judged for nothing else (D-67); agent, for a draft, says the
     --bot-login authored it, so its line says to mark it ready"""
-    checks = newest_checks(data.get("statusCheckRollup") or ())
+    checks = newest_checks(rollup_entries(data.get("statusCheckRollup")))
     if data["isDraft"]:
         head = data["headRefOid"]
         return Gate(number, data["state"], data["mergeable"], data["baseRefName"], head, checks, draft=True, own=agent)
@@ -2990,10 +2520,12 @@ def judge_all(
             if data["state"] == "OPEN":
                 branch = str(data["baseRefName"])
                 if branch not in reads.heads:
-                    reads.heads[branch] = base_head(branch, number, args.repo, base)
+                    reads.heads[branch] = base_head(branch, number, args.repo, base.release_workflows)
                 named = repairs_of(str(data.get("body") or ""), body_reading(thread, args.bot_login))
-                red, repairs, rerun = base_failures(branch, reads.heads[branch].sha, reads.heads[branch].entries, named)
-                judged = replace(judged, base_red=red, base_repairs=repairs, base_pending=rerun)
+                on_base = base_checks(branch, reads.heads[branch].sha, reads.heads[branch].entries, named)
+                judged = replace(
+                    judged, base_red=on_base.red, base_repairs=on_base.repairs, base_pending=on_base.pending
+                )
 
             def review() -> str:
                 if not agent or docs_only(data, number, args.repo):
@@ -3032,7 +2564,8 @@ def judge_all(
                 branch = str(data["baseRefName"])
                 if branch not in reads.firsts:
                     judging = functools.partial(own_judgment, reads)
-                    reads.firsts[branch] = fork_first(branch, number, args.repo, judging, args.bot_login)
+                    forks = GateForks(branch, number, args.repo, args.bot_login, FIELDS)
+                    reads.firsts[branch] = fork_first(forks, judging)
                 first = reads.firsts[branch]
                 if first.forks:  # S-159-3: with no fork's PR open the list holds nothing a key misses
                     unkeyed(f"the open fork pull requests into {branch}")
@@ -3095,7 +2628,7 @@ def judge_all(
                     continue
                 judged_reads[number] = (data, found.base)
                 based = reads.heads.get(str(data["baseRefName"]))
-                tip, base_entries = (None, []) if based is None else (based.sha, based.read)
+                tip, base_entries = (None, ()) if based is None else (based.sha, based.read)
                 keyed = verdict_key(
                     number,
                     data,
@@ -3106,7 +2639,7 @@ def judge_all(
                     rules,
                     words,
                     head_checks=found.before.checks,
-                    base_checks=[check_of(e) for e in base_entries],
+                    base_checks=[e.check for e in base_entries],
                 )
                 if keyed is not None:  # S-159-4: kept, and recorded once the run's last pass is done
                     kept[number] = (keyed, stored_verdict(found.before, found.held, found.last, read_at))

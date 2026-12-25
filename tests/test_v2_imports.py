@@ -677,22 +677,22 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
     (
         "shipmill.commands.state_watch",
         "shipmill.script_commands",
-        ("CHAINS_SCRIPT", "TRENDS_SCRIPT", "child_failure", "exit_code"),
+        ("CHAINS_SCRIPT", "TRENDS_SCRIPT", "child_failure"),
         "why a child command failed, and the scripts' paths a row's fix names. Removed by 4.6, with the old CLI",
     ),
     (
         "shipmill.commands.state_watch",
         "shipmill.thread_output",
         ("Pool", "captured"),
-        "a thread's own output, for the scripts the watch still runs in this process by their main. Removed by 4.6,"
-        " with the last of them",
+        "a thread's own output, for the scripts the watch still runs in this process. Removed by 4.6, with the"
+        " last of them",
     ),
     (
         "shipmill.commands.state_watch",
         "shipmill.scripts",
-        ("base_red", "precheck", "specs"),
-        "`script base-red` and `script specs`, which have not moved, and the pre-check that tells"
-        " whether a snapshot is fresh. Removed as each moves, by 4.2 and 4.3",
+        ("precheck", "specs"),
+        "`script specs`, which has not moved, and the pre-check that tells whether a snapshot is fresh."
+        " Removed as each moves, by 4.2 and 4.3",
     ),
     (
         "shipmill.forge.fleet_reads",
