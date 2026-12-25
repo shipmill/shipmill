@@ -7,6 +7,22 @@ bot.
 
 ## [Unreleased]
 
+## [0.414.0] - 2026-12-25
+
+### Fixed
+
+- `shipmill factory`'s gate check, with `--json` and `--only gate`, and `shipmill status` read a gate launchd job that is installed but not loaded as off (`state: off`, `ok: true`), with no `launchctl bootstrap` fix, rather than as STUCK: unloading the gate is the maintainer's choice; the gate line still says "not loaded" (#2592)
+- `shipmill gh` as the App: a merge or a direct write to the default branch is refused unless it passes the merge's checks, and so are a direct write to a `release/` branch, a change of which branch is the default, and a call that can't be read for certain. The refusal names `shipmill gh pr merge` and comes before any token, except where only the pull request tells the branch: that takes one read. Under `--product` they are refused too. Reads and all other writes run as before, and a release's own commit doesn't go through `shipmill gh` (#3589)
+- The delivery hook's `app-writes` rule holds every write of gh's own commands and every `gh api` write however its flags are written, each refused with its `shipmill gh` form. Reads pass as before (#3593)
+
+### Changed
+
+- `shipmill gh pr merge` as the App asks `script pr-gate` for its verdict in its own process rather than in a child process, and still merges only the head it judged READY; what it prints, its exit code and each refusal's code stay as they were, the merge API's PUT still refused before any token. A gate that breaks while it reads fails closed with `GATE_NO_VERDICT`, its traceback where a child's stderr stood (S-171-40, #3534)
+
+### Removed
+
+- `state/intake.py`, which no command read, and the names `state/triage.py` still gave that no command read since their readers moved to `domain` and `forge`; the tests that checked a rule through an old name check it where the rule lives, and no command prints anything different (#3585)
+
 ## [0.413.0] - 2026-12-25
 
 ### Changed
@@ -6063,7 +6079,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.413.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.414.0...HEAD
+[0.414.0]: https://github.com/shipmill/shipmill/compare/v0.413.0...v0.414.0
 [0.413.0]: https://github.com/shipmill/shipmill/compare/v0.412.0...v0.413.0
 [0.412.0]: https://github.com/shipmill/shipmill/compare/v0.411.0...v0.412.0
 [0.411.0]: https://github.com/shipmill/shipmill/compare/v0.410.0...v0.411.0
