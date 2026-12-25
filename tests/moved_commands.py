@@ -71,6 +71,13 @@ def ran(*argv: str, tty: bool = False) -> Ran:
     return Ran(code, out.getvalue(), err.getvalue())
 
 
+def pair_printed(*argv: str) -> str:
+    """What `marker render` prints off a terminal: its pair, as a session pastes it (S-171-22)"""
+    done = ran("marker", "render", *argv)
+    assert (done.code, done.err) == (0, ""), done
+    return done.out
+
+
 def refusal(*argv: str) -> str:
     """The one refusal's message of a command that exits 2"""
     done = ran(*argv)

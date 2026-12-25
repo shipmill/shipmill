@@ -152,7 +152,6 @@ from shipmill import (
     item_cache,
     item_list,
     link,
-    marker_render,
     merge_checks,
     model,
     moves,
@@ -1130,20 +1129,6 @@ def _parser() -> argparse.ArgumentParser:
     q.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
 
     p = sub.add_parser(
-        "marker",
-        help="print a marker's pair, its visible line and its marker line, for a text a session posts (spec 160)",
-    )
-    marker = p.add_subparsers(dest="marker_command", required=True)
-    q = marker.add_parser(
-        "render",
-        help="print the pair of a kind a session writes, refusing what the registry refuses (model.MARKS)",
-    )
-    q.add_argument("kind", help="the marker's kind, such as verdict")
-    q.add_argument("keys", nargs="*", metavar="KEY=VALUE", help="its keys; a list's values joined by commas")
-    q.add_argument("-R", dest="item_repo", metavar="OWNER/NAME", help="the item's repo (default: the checkout's)")
-    q.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
-
-    p = sub.add_parser(
         "claim",
         help=(
             "claim an issue or pull request for a session, as a ref on GitHub that lapses by itself (spec 102); "
@@ -1874,12 +1859,6 @@ def main(
         if args.spec == "adopt":
             return _spec_adopt(root, args, through)
         return _spec_open(root, args, through, spec_checkout)
-    if args.command == "marker":  # spec 160: prints a pair, reads no config and no GitHub
-        repo = args.item_repo or _known_origin(root)
-        if repo is None:
-            raise ReleaseError(f"{root} has no GitHub origin to read refs against; name the item's repo with -R")
-        print(marker_render.render(args.kind, args.keys, repo))
-        return 0
     if args.command in ("link", "unlink"):  # chains.py reads the checkout's config for its writes
         origin = _origin_repo(root)
         request = link.LinkRequest(

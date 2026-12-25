@@ -892,7 +892,7 @@ the issue that splits it.
 | `leaks` | Guardrails | the leak check's names for the old tree; the rules are `domain.leaks` and the one check, run by the two commands and inside every write, `forge.vet` (spec 081) |
 | `lineedit` | Operations | the line edits of `docs/product.md` and `REVIEW.md` (spec 024) |
 | `link` | Operations | `shipmill link` and `unlink`, over `chains.py`'s link (spec 041) |
-| `marker_render` | Operations | `shipmill marker render <kind> key=value...` (spec 160): the pair a session puts in a text it posts, refusing what the registry refuses |
+| `commands/marker_render` | Operations | `shipmill marker render <kind> key=value...` (spec 160): the pair a session puts in a text it posts, refusing what the registry refuses |
 | `marker_text` | Adapter | the marker codec (spec 160): `parse` and `render` between a `model.Marker` and its marker line under its visible line; no rule, every kind, key and template from `model.MARKS` |
 | `merge_checks` | Model | what the checks gating a merge prove (spec 080) |
 | `merge_gate` | Guardrails | runs `pr_gate.py` inside `shipmill gh pr merge` and merges only the head it read READY (spec 055) |
@@ -957,7 +957,7 @@ from the package; #2645 moves the state scripts' logic into the package:
 | `github-pr-triage/base_red.py` | Model | a red default branch and the merges that may have turned it red (spec 079); its logic is `src/shipmill/scripts/base_red.py` since spec 148, the script a guard and a shim |
 | `github-pr-triage/changelog_guard.py` | Guardrails | a CI and rebase check of the CHANGELOG and its fragments; its logic is `src/shipmill/scripts/changelog_guard.py` since spec 148, the script a guard and a shim |
 | `github-pr-triage/failed_tests.py` | Adapter | a report: the failing tests of a run; its logic is `src/shipmill/scripts/failed_tests.py` since spec 148, the script a guard and a shim |
-| `github-pr-triage/landed.py` | Adapter | whether commits landed on a ref, by patch id; its logic is `src/shipmill/scripts/landed.py` since spec 148, the script a guard and a shim |
+| `github-pr-triage/landed.py` | Adapter | whether commits landed on a ref, by patch id; it runs `script landed`, `src/shipmill/commands/script_landed.py` since spec 171 |
 | `github-pr-triage/pr_gate.py` | Guardrails | the merge gate: CI, review, plan, allowed files, approved specs, questions; its logic is `src/shipmill/scripts/pr_gate.py` since spec 148, the script a guard and a shim |
 | `github-pr-triage/release_ready.py` | Guardrails | whether a release commit is ready to tag; its logic is `src/shipmill/scripts/release_ready.py` since spec 148, the script a guard and a shim |
 | `github-pr-triage/shipped.py` | Adapter | a report: the closed issues a release fixed; it runs `script shipped`, `commands/script_shipped.py` since spec 169, over `domain/release/shipped.py`, `domain/items/closing.py` and `forge/shipped_reads.py` |

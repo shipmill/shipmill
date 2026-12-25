@@ -8,7 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import cli, marker_text
+from shipmill import marker_text
+from shipmill.commands import marker_render
 from shipmill.errors import ReleaseError
 from shipmill.model import (
     MARKS,
@@ -28,6 +29,8 @@ from shipmill.model import (
     Writer,
 )
 from shipmill.operations import Code, Refused
+
+from .moved_commands import pair_printed
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO = "acme/widgets"
@@ -785,11 +788,8 @@ def test_s160_9_each_row_of_the_foundations_markers_list_has_its_four_cells() ->
         ["intake-held"],
     ],
 )
-def test_s160_9_marker_render_prints_the_kinds_a_session_writes(
-    argv: list[str], capsys: pytest.CaptureFixture[str]
-) -> None:
-    assert cli.main(["marker", "render", *argv, "-R", REPO]) == 0
-    visible, line = capsys.readouterr().out.splitlines()
+def test_s160_9_marker_render_prints_the_kinds_a_session_writes(argv: list[str]) -> None:
+    visible, line = pair_printed(*argv, "-R", REPO).splitlines()
     found = first(own(visible, line))
     assert isinstance(found, Marker) and found.kind == argv[0]
 
@@ -806,6 +806,6 @@ def test_s160_9_marker_render_prints_the_kinds_a_session_writes(
 )
 def test_s160_9_marker_render_refuses_the_kinds_an_operation_alone_writes(argv: list[str]) -> None:
     with pytest.raises(Refused) as refused:
-        cli.main(["marker", "render", *argv, "-R", REPO])
+        marker_render.run([*argv, "-R", REPO])
     assert refused.value.refusals[0].code is Code.BAD_ARGUMENTS
     assert "never by a session" in refused.value.refusals[0].message

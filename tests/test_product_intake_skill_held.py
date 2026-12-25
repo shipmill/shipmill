@@ -7,8 +7,9 @@ from types import ModuleType
 
 import pytest
 
-from shipmill import marker_render, release_marks
+from shipmill import release_marks
 from shipmill.agent_marker import marked
+from shipmill.commands import marker_render
 from shipmill.state import intake as intake_module
 
 ROOT = Path(__file__).resolve().parents[1]

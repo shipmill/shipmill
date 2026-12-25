@@ -14,9 +14,9 @@ from typing import Any
 
 import pytest
 
-from shipmill import cli, item_marks, plan_marks, question_family, readings
+from shipmill import item_marks, plan_marks, question_family, readings
 from shipmill.agent_marker import marked
-from shipmill.commands import script_plans
+from shipmill.commands import marker_render, script_plans
 from shipmill.domain.items import goal_plan
 from shipmill.errors import ReleaseError
 from shipmill.forge.goal_plan import filed_plan
@@ -25,6 +25,7 @@ from shipmill.operations import Code, Refused
 from shipmill.state import intake
 
 from . import plans
+from .moved_commands import pair_printed
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILL = ROOT / "skills" / "product-intake"
@@ -33,9 +34,8 @@ BOT = "shipmill-app[bot]"
 MAINTAINERS = frozenset({"amy"})
 
 
-def render(capsys: pytest.CaptureFixture[str], kind: str, *keys: str) -> str:
-    assert cli.main(["marker", "render", kind, *keys, "-R", REPO]) == 0
-    return capsys.readouterr().out.strip()
+def render(kind: str, *keys: str) -> str:
+    return pair_printed(kind, *keys, "-R", REPO).strip()
 
 
 # -- the writers: the skills' templates print each pair with marker render
@@ -56,9 +56,9 @@ RENDERED = [
 
 @pytest.mark.parametrize(("kind", "args", "keys"), RENDERED, ids=[f"{k}-{' '.join(a)}" for k, a, _ in RENDERED])
 def test_s160_3_marker_render_prints_each_plan_pair_plan_marks_writes(
-    capsys: pytest.CaptureFixture[str], kind: str, args: tuple[str, ...], keys: dict[str, object]
+    kind: str, args: tuple[str, ...], keys: dict[str, object]
 ) -> None:
-    assert render(capsys, kind, *args) == plan_marks.pair(kind, REPO, **keys)
+    assert render(kind, *args) == plan_marks.pair(kind, REPO, **keys)
 
 
 def test_s160_7_the_skills_print_every_plan_pair_with_marker_render() -> None:
@@ -75,14 +75,14 @@ def test_s160_7_the_skills_print_every_plan_pair_with_marker_render() -> None:
 def test_s160_3_marker_render_refuses_a_work_list_of_no_w_ids() -> None:
     for work in ("work=W-1,#3", "work=W-1,W-1", "work=1"):
         with pytest.raises(Refused) as refused:
-            cli.main(["marker", "render", "plan", "goal=G-1", "rev=1", work, "-R", REPO])
+            marker_render.run(["plan", "goal=G-1", "rev=1", work, "-R", REPO])
         assert refused.value.refusals[0].code is Code.BAD_ARGUMENTS
 
 
 @pytest.mark.parametrize("keys", [("goal=G-1",), ("goal=G-1", "by=2026-12-31", "release=yes")], ids=["none", "both"])
 def test_s160_3_goal_overdue_takes_exactly_one_of_by_and_release(keys: tuple[str, ...]) -> None:
     with pytest.raises(Refused, match="exactly one of by, release"):
-        cli.main(["marker", "render", "goal-overdue", *keys, "-R", REPO])
+        marker_render.run(["goal-overdue", *keys, "-R", REPO])
 
 
 def test_s160_7_a_goal_overdue_line_with_both_or_neither_is_malformed() -> None:

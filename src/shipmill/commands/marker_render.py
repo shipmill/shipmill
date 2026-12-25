@@ -1,19 +1,31 @@
-"""Spec 160 section 2: `shipmill marker render <kind> key=value...`, the pair a session puts in a
-text it posts, so it never spells a marker by hand. It prints the visible line and the marker line
-`marker_text.render` gives, and refuses what the registry refuses: a kind no session writes, a key
-the kind doesn't have, a key given twice, a value its type refuses, a missing required key. An
-implement verdict is refused too (S-150-12): `shipmill triage verdict <n> implement` writes it with
-its `Files:` line, which pr_gate.py reads as the allowed files (D-177); and an item naming the
-issue a spec pull request is for (`spec_for`): `shipmill spec open` writes it (spec 053)"""
+"""`shipmill marker render <kind> key=value...` (spec 160 section 2): the pair a session puts in a
+text it posts, its visible line and its marker line, so it never spells a marker by hand. It refuses
+what the registry refuses: a kind no session writes, a key the kind doesn't have or given twice, a
+value its type refuses, a missing required key. A pair an operation alone writes is refused too: an
+implement verdict (`triage verdict` writes it with its `Files:` line, D-177) and an item naming the
+issue a spec pull request is for (`spec open`, spec 053). It reads no config and no GitHub"""
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 
-from shipmill import cli_command, marker_text
-from shipmill.errors import ReleaseError
-from shipmill.model import MARKS, Marker, Writer
-from shipmill.operations import Code, refuse
+from shipmill import cli_command, ops
+from shipmill.commands import arguments
+from shipmill.domain.errors import ShipmillError
+from shipmill.domain.marks import codec
+from shipmill.domain.marks.codec import MARKS, Marker, Writer
+from shipmill.ops import Code, refuse
+from shipmill.store import checkout
 
+NAME = "marker render"
+HELP = "a marker's pair, its visible line and its marker line, for a text a session posts (spec 160)"
 RULE = "S-160-3"
+
+
+@dataclass(frozen=True, slots=True)
+class Rendered(ops.Result):
+    """The pair, to paste into a body"""
+
+    pair: str
 
 
 def render(kind: str, pairs: Sequence[str], repo: str) -> str:
@@ -62,7 +74,19 @@ def render(kind: str, pairs: Sequence[str], repo: str) -> str:
             f"{cli} spec open docs/specs/NNN-<slug>.md --issue <n>",
         )
     try:
-        visible, line = marker_text.render(Marker.of(kind, repo, **values))
-    except ReleaseError as error:
+        visible, line = codec.render(Marker.of(kind, repo, **values))
+    except ShipmillError as error:
         raise refuse(Code.BAD_ARGUMENTS, f"{what} is refused: {error}", rule=RULE) from None
     return f"{visible}\n{line}"
+
+
+def run(argv: Sequence[str]) -> Rendered:
+    parser = arguments(NAME, f"Print {HELP}, refusing what the registry refuses.")
+    parser.add_argument("kind", help="the marker's kind, such as verdict")
+    parser.add_argument("keys", nargs="*", metavar="KEY=VALUE", help="its keys; a list's values joined by commas")
+    parser.add_argument("-R", dest="item_repo", metavar="OWNER/NAME", help="the item's repo (default: the checkout's)")
+    args = parser.parse_args(argv)
+    repo = args.item_repo or checkout.origin(args.repo)
+    if repo is None:
+        raise ShipmillError(f"{args.repo} has no GitHub origin to read refs against; name the item's repo with -R")
+    return Rendered(NAME, render(args.kind, args.keys, repo))

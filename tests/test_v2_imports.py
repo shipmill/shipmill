@@ -327,7 +327,14 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
             "shipmill.forge.shipped_reads",
             "shipmill.commands.leaks_check",
             "shipmill.commands.leaks_push",
+            "shipmill.commands.script_landed",
         )
+    ),
+    (
+        "shipmill.commands.marker_render",
+        "shipmill.cli_command",
+        (),
+        "the CLI's form a refusal names (#236), the package root's, as `policy.agents` reads it. Removed by 4.5",
     ),
     (
         "shipmill.ops.item_answer",

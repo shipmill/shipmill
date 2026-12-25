@@ -4,16 +4,18 @@ prints a session's pair, and `shipmill gh` refuses a text holding a malformed pa
 
 import pytest
 
-from shipmill import asking, cli, item_rules, marker_text, spec_open
+from shipmill import asking, item_rules, marker_text, spec_open
 from shipmill import verdicts as verdict_marks
 from shipmill.agent_marker import marked
 from shipmill.app_gh import hold_malformed_markers, hold_record_by_operation
+from shipmill.commands import marker_render
 from shipmill.model import GoalRef, ItemRef, Marker
 from shipmill.operations import Code, Refused
 from shipmill.pr_plan import _gate
 from shipmill.state import triage
 
 from . import threads, verdicts
+from .moved_commands import pair_printed
 
 REPO = "o/r"
 
@@ -108,10 +110,9 @@ def test_the_triage_read_takes_the_newest_verdicts_word_from_its_pair() -> None:
 # -- shipmill marker render ----------------------------------------------------------------------
 
 
-def test_s160_3_marker_render_prints_a_pair_that_reads_back(capsys: pytest.CaptureFixture[str]) -> None:
+def test_s160_3_marker_render_prints_a_pair_that_reads_back() -> None:
     keys = ["word=postponed", "revisit=docs/product.md,src/a b/**", "kept=a team asks", "grouped=#12"]
-    assert cli.main(["marker", "render", "verdict", *keys, "-R", REPO]) == 0
-    printed = capsys.readouterr().out
+    printed = pair_printed("verdict", *keys, "-R", REPO)
     visible, line = printed.splitlines()
     assert (visible, line) == marker_text.render(
         Marker.of(
@@ -141,7 +142,7 @@ def test_s160_3_marker_render_prints_a_pair_that_reads_back(capsys: pytest.Captu
 )
 def test_s160_3_marker_render_refuses_what_the_registry_refuses(argv: list[str], why: str) -> None:
     with pytest.raises(Refused) as refused:
-        cli.main(["marker", "render", *argv, "-R", REPO])
+        marker_render.run([*argv, "-R", REPO])
     assert refused.value.refusals[0].code is Code.BAD_ARGUMENTS
     assert why in refused.value.refusals[0].message
 
@@ -149,7 +150,7 @@ def test_s160_3_marker_render_refuses_what_the_registry_refuses(argv: list[str],
 def test_s150_12_marker_render_refuses_an_implement_verdict() -> None:
     # an implement verdict carries its allowed files (D-177), so only its command writes it
     with pytest.raises(Refused) as refused:
-        cli.main(["marker", "render", "verdict", "word=implement", "serves=G-1", "-R", REPO])
+        marker_render.run(["verdict", "word=implement", "serves=G-1", "-R", REPO])
     assert refused.value.refusals[0].code is Code.VERDICT_BY_OPERATION
     assert "triage verdict <n> implement" in (refused.value.refusals[0].fix or "")
 
