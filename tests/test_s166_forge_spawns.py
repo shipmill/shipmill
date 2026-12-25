@@ -17,13 +17,14 @@ from pathlib import Path
 import pytest
 
 from shipmill import agent_marker, forge, gate
-from shipmill.app_gh import as_app, as_person, capture_gh, feed_gh, probe_gh, run_routed, tee_gh
+from shipmill.app_gh import capture_gh, feed_gh, probe_gh, run_routed, tee_gh
 from shipmill.cli import _GhReaders, main
 from shipmill.domain.marks import codec
 from shipmill.forge import marked
 from shipmill.forge.budget import Priority, Ran, call_ran
 from shipmill.forge.call_ledger import CallLedger, CallLine, Result
 from shipmill.forge.call_path import BUCKET_ENV
+from shipmill.forge.writer import as_app, as_person
 from shipmill.github_budget import Bucket, ledger_dir
 from shipmill.scripts import pr_gate, precheck
 from shipmill.tick_read import AS_APP, WITHOUT_APP, TickReads

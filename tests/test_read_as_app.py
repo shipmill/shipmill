@@ -39,10 +39,11 @@ from shipmill.store.origin_head import state_folder
 
 from . import writes as wt
 from .conftest import guarded_home
-from .test_answer import QUESTION, at
+from .test_answer import at
 from .test_app import APP_ID, BOT, BOT_PATH, REPO, FakeSigner
 from .test_app_gh import WITH_APP, Host, checkout
 from .test_app_token import FAKE_GH, MintApi, executable
+from .test_s158_settle import DECIDED
 from .test_s169_status import NEEDED
 from .test_s169_status import Reads as StatusReads
 from .test_s169_status import checkout as status_checkout
@@ -195,8 +196,8 @@ def test_s112_18_the_login_reads_apart_and_os_environ_gains_no_token(
 
 @dataclass
 class DecisionGh:
-    """gh as `decision answer`'s `shipmill gh` runs it: the viewer, an open issue #7 with the
-    App's needs-decision question, then the comment's URL; each environment is kept"""
+    """gh as `decision veto`'s `shipmill gh` runs it: the viewer, an open issue #7 with the
+    App's decided comment, then the comment's URL; each environment is kept"""
 
     envs: list[dict[str, str]] = field(default_factory=list)
     calls: list[list[str]] = field(default_factory=list)
@@ -209,7 +210,7 @@ class DecisionGh:
         if args[:2] == ["api", "graphql"]:
             return 0, f"{BOT}\n"
         if args[:2] == ["api", "--paginate"]:
-            rows = [(BOT, "NONE", marked(QUESTION), at(1))]
+            rows = [(BOT, "NONE", marked(DECIDED), at(1))]
             if self.relay is not None:
                 rows.append((BOT, "NONE", self.relay, at(2)))
             if ".user.type" not in args[-1]:  # answer's read
@@ -225,9 +226,7 @@ class DecisionGh:
         return 0, "https://github.com/o/r/issues/7#issuecomment-1\n"
 
 
-def test_s112_18_decision_answers_move_writes_with_no_read_token(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s112_18_a_decisions_move_writes_with_no_read_token(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     fakes = tmp_path / "fakes"
     fakes.mkdir()
     executable(fakes / "gh", FAKE_GH)
@@ -242,7 +241,7 @@ def test_s112_18_decision_answers_move_writes_with_no_read_token(
     github = MintApi(expires_from=dt.datetime.now(dt.UTC))
     before = os.environ.get("GH_TOKEN")
     code = main(
-        ["--repo", str(root), "decision", "answer", "7", "1", "--by", "amy"],
+        ["--repo", str(root), "decision", "veto", "7", "--by", "amy"],
         api=github,
         signer=FakeSigner(),
         environ=answer_host.env(),

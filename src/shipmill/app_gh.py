@@ -38,7 +38,6 @@ from shipmill.config import CONFIG_PATH, read_unchecked
 from shipmill.domain.items.origin import GATE_ENV, Origin, OriginLines, edited_origin, sent_origin, with_origin
 from shipmill.errors import ReleaseError
 from shipmill.forge.budget import run_relayed
-from shipmill.forge.call_path import BUCKET_ENV
 from shipmill.forge.gh_kind import API_FIELDS as _API_FIELDS
 from shipmill.forge.gh_kind import API_LONG as _API_LONG
 from shipmill.forge.gh_kind import API_SHORT as _API_SHORT
@@ -337,31 +336,6 @@ def read_refusal(args: Sequence[str]) -> str | None:
     if sub is None or sub not in subs:
         return f"gh {group}" if sub is None else f"gh {group} {sub}"
     return None
-
-
-def as_host(environ: Mapping[str, str]) -> dict[str, str]:
-    """gh's env with no App: the caller's, less a GH_TOKEN set but empty, so gh uses the
-    host's login as the repo chose rather than by a silent fallback"""
-    env = dict(environ)
-    if env.get("GH_TOKEN") == "":
-        del env["GH_TOKEN"]
-    return env
-
-
-def as_app(environ: Mapping[str, str], token: str, bucket: str | None = None) -> dict[str, str]:
-    """gh's env as the App: the caller's, with GH_TOKEN replaced by the App's token and, given,
-    SHIPMILL_GH_BUCKET naming the App's bucket beside it (`app-<id>-<owner>`, S-155-3), so
-    `forge.call` charges its calls to that bucket"""
-    env = {**environ, "GH_TOKEN": token}
-    if bucket is not None:
-        env[BUCKET_ENV] = bucket
-    return env
-
-
-def as_person(environ: Mapping[str, str], token: str) -> dict[str, str]:
-    """gh's env as a person, with their own token: the App's env less its bucket, since a
-    person's token spends none of shipmill's (spec 051, D-188)"""
-    return {**{name: value for name, value in environ.items() if name != BUCKET_ENV}, "GH_TOKEN": token}
 
 
 # -- S-030-13: the merges `shipmill gh` holds ---------------------------------------------------

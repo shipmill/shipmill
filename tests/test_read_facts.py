@@ -13,12 +13,13 @@ from shipmill.agent_marker import marked
 from shipmill.cli import main
 from shipmill.decision_label import Comment, known_zones, question_zone
 
+from . import questions
 from .test_answer import FakeGh as PlanGh
 from .test_app_gh import Host, checkout
 from .test_app_token import MintApi
 from .test_moves import URL, FakeGh, cli
 from .test_moves import host as host
-from .test_read_as_app import DecisionGh
+from .write_world import CONFIG, World, comment
 
 BASE = '[agents]\nprompt = "/t"\nidentity = "host"\n'
 KEYS = {"unset": "", "false": "state_labels = false\n", "true": "state_labels = true\n"}
@@ -74,22 +75,17 @@ def test_s131_6_project_and_opportunity_print_no_state_line_and_run_no_label_com
 
 
 @pytest.mark.parametrize("key", list(KEYS))
-def test_s131_6_decision_answer_prints_no_state_line_and_runs_no_label_command(
-    tmp_path: Path, host: Host, capsys: pytest.CaptureFixture[str], key: str
-) -> None:
-    root = checkout(tmp_path, BASE + KEYS[key])
-    gh = DecisionGh()
-    code = main(
-        ["--repo", str(root), "decision", "answer", "7", "1", "--by", "amy"],
-        api=MintApi(expires_from=dt.datetime.now(dt.UTC)),
-        environ=host.env(),
-        home=host.home,
-        gh_capture=gh,
-        login=lambda: "amy",
-    )
-    assert code == 0
-    assert not any(line.startswith("state:") for line in capsys.readouterr().out.splitlines())
-    assert no_label_command(gh.calls)
+def test_s131_6_decision_answer_prints_no_state_line_and_runs_no_label_command(tmp_path: Path, key: str) -> None:
+    """The deprecated key, which the old reader passed over, is refused with its edit (spec 171, choice 4)"""
+    config = CONFIG.replace('identity = "host"\n', f'identity = "host"\n{KEYS[key]}')
+    posed = comment(101, BOT, questions.question("which way?", ("Take it", "Keep it"), to="amy"))
+    world = World.at(tmp_path, labels=("needs-decision",), comments=(posed,), config=config)
+    done = world.run("decision", "answer", "7", "1", "--by", "amy", tty=True)
+    if KEYS[key]:
+        assert (done.code, world.steps) == (2, []) and "take state_labels out of" in done.out
+        return
+    assert (done.code, done.out.count("\n")) == (0, 1) and done.out.startswith("https://")
+    assert no_label_command(world.replay.state["calls"])
 
 
 @pytest.mark.parametrize("key", list(KEYS))

@@ -679,7 +679,7 @@ def test_s150_15_every_code_this_spec_adds_has_a_rule_source() -> None:
         Code.FILES_UNREADABLE,
         Code.RECORD_MARKER,
     ]
-    assert all(operations.RULES[code] is not None for code in added)
+    assert all(code.rule is not None for code in added)
 
 
 def test_s150_16_the_skills_name_the_operations() -> None:

@@ -1,0 +1,605 @@
+{
+ "note": "shipmill/shipmill#2683 cut at its question of comment 7980272964, answered since, with needs-decision put back as it was then; shipmill/shipmill#2631 whole. Recorded 2026-12-25 by six reads",
+ "version": "0.409.0",
+ "config": "name = \"demo\"\nmode = \"release\"\nbranch = \"main\"\nversion_files = \"pyproject\"\n\n[changelog]\nstyle = \"keep-a-changelog\"\n\n[bump]\nfrom = \"headings\"\nmajor = [\"Breaking\"]\nminor = [\"Added\", \"Changed\"]\npatch = [\"Fixed\"]\n\n[lanes.dev]\nquiet_minutes = 30\n\n[lanes.rc]\nschedule = [\"daily 07:00 UTC\"]\ngithub_release = true\n\n[lanes.stable]\npromote_from = \"rc\"\nschedule = [\"Mon 07:00 UTC\"]\ngithub_release = true\ndispatch = [\"publish.yml\"]\n\n[lanes.hotfix]\ngithub_release = true\n\n[[version_lines]]\nfile = \"README.md\"\npattern = 'demo \\S+$'\nreplace = \"demo {version}\"\n\n[agents]\nprompt = \"/t\"\nidentity = \"host\"\n\n[agents.roles]\nmaintainer = [\"romamo\"]\n",
+ "recording": {
+  "repo": "shipmill/shipmill",
+  "viewer": "shipmill-romamo[bot]",
+  "items": {
+   "2683": {
+    "issue": {
+     "number": 2683,
+     "state": "open",
+     "title": "Self-found work waits until the maintainer takes it",
+     "body": "Decision by @romamo, relayed by Claude Code (2026-12-12): in this repository the gate works only on what the maintainer filed or accepted, and on bugs a connected repository's gate is blocked on. Work an agent finds itself in shipmill's own code waits here as a sub-issue of this project.\n\nWhy: in the week to 2026-12-12 the App filed 216 issues here and the gate ran 282 sessions on this repository, about half of the maintainer's weekly Claude use, against 11% for the 25 connected product repositories together. About 90 of those issues were bugs and follow-ups agents found in shipmill itself, not work the maintainer asked for.\n\nHow it works: this project is labelled `held`, so each sub-issue reads BLOCKED `project #<this> held` and no session starts on it (spec 106, S-106-16). To take one, the maintainer removes it from this project's sub-issues.\n\nDepends on shipmill/shipmill#2716\n\nDepends on shipmill/shipmill#2717\n\nDepends on shipmill/shipmill#2722\n\nDepends on shipmill/shipmill#2740\n\nDepends on shipmill/shipmill#2750\n\nDepends on shipmill/shipmill#2763\n\nDepends on shipmill/shipmill#2776\n\nDepends on shipmill/shipmill#2792\n\nDepends on shipmill/shipmill#2789\n\nDepends on shipmill/shipmill#2809\n\nDepends on shipmill/shipmill#2813\n\nDepends on shipmill/shipmill#2814\n\nDepends on shipmill/shipmill#2815\n\nDepends on shipmill/shipmill#2829\n\nDepends on shipmill/shipmill#2856\n\nDepends on shipmill/shipmill#2858\n\nDepends on shipmill/shipmill#2859\n\nDepends on shipmill/shipmill#2860\n\nDepends on shipmill/shipmill#2862\n\nDepends on shipmill/shipmill#2861\n\nDepends on shipmill/shipmill#2864\n\n\nDepends on shipmill/shipmill#2891\n\nDepends on shipmill/shipmill#2895\n\nDepends on shipmill/shipmill#2896\n\nDepends on shipmill/shipmill#2902\n\nDepends on shipmill/shipmill#2905\n\nDepends on shipmill/shipmill#2916\n\nDepends on shipmill/shipmill#2934\n\nDepends on shipmill/shipmill#2944\n\nDepends on shipmill/shipmill#2945\n\nDepends on shipmill/shipmill#2946\n\nDepends on shipmill/shipmill#2948\n\nDepends on shipmill/shipmill#2955\n\nDepends on shipmill/shipmill#2956\n\nDepends on shipmill/shipmill#2964\n\nDepends on shipmill/shipmill#2967\n\nDepends on shipmill/shipmill#2968\n\nDepends on shipmill/shipmill#2976\n\nDepends on shipmill/shipmill#2979\n\nDepends on shipmill/shipmill#2981\n\nDepends on shipmill/shipmill#2983\n\nDepends on shipmill/shipmill#2987\n\nDepends on shipmill/shipmill#2990\n\nDepends on shipmill/shipmill#2991\n\nDepends on shipmill/shipmill#3000\n\nDepends on shipmill/shipmill#3003\n\nDepends on shipmill/shipmill#3006\n\nDepends on shipmill/shipmill#3008\n\nDepends on shipmill/shipmill#3012\n\nDepends on shipmill/shipmill#3015\n\nDepends on shipmill/shipmill#3020\n\nDepends on shipmill/shipmill#3021\n\nDepends on shipmill/shipmill#3022\n\nDepends on shipmill/shipmill#3031\n\nDepends on shipmill/shipmill#3028\n\nDepends on shipmill/shipmill#3035\n\nDepends on shipmill/shipmill#3039\n\nDepends on shipmill/shipmill#3041\n\nDepends on shipmill/shipmill#3044\n\nDepends on shipmill/shipmill#3045\n\n<!-- shipmill:agent -->",
+     "labels": [
+      {
+       "name": "decided"
+      },
+      {
+       "name": "project"
+      },
+      {
+       "name": "held"
+      },
+      {
+       "name": "needs-decision"
+      }
+     ],
+     "user": {
+      "login": "shipmill-romamo[bot]",
+      "type": "Bot"
+     },
+     "author_association": "CONTRIBUTOR",
+     "created_at": "2026-12-12T10:44:27Z"
+    },
+    "comments": [
+     {
+      "id": 7669991890,
+      "user": {
+       "login": "shipmill-romamo[bot]",
+       "type": "Bot"
+      },
+      "author_association": "CONTRIBUTOR",
+      "body": "Unlinked from shipmill/shipmill#2744: it no longer holds this item (`shipmill unlink`).\n\n<!-- shipmill:agent -->\n",
+      "created_at": "2026-12-13T09:46:04Z",
+      "updated_at": "2026-12-13T09:46:04Z",
+      "html_url": "https://github.com/shipmill/shipmill/issues/2683#issuecomment-7669991890"
+     },
+     {
+      "id": 7731946079,
+      "user": {
+       "login": "shipmill-romamo[bot]",
+       "type": "Bot"
+      },
+      "author_association": "CONTRIBUTOR",
+      "body": "Unlinked from shipmill/shipmill#2889: it no longer holds this item (`shipmill unlink`).\n\n<!-- shipmill:agent -->\n",
+      "created_at": "2026-12-15T10:36:41Z",
+      "updated_at": "2026-12-15T10:36:41Z",
+      "html_url": "https://github.com/shipmill/shipmill/issues/2683#issuecomment-7731946079"
+     },
+     {
+      "id": 7811920709,
+      "user": {
+       "login": "shipmill-romamo[bot]",
+       "type": "Bot"
+      },
+      "author_association": "CONTRIBUTOR",
+      "body": "Triage verdict: postponed; kept open until the maintainer takes its work.\n<!-- shipmill:verdict word=postponed kept=the%20maintainer%20takes%20its%20work -->\n\nTriage: **postponed**, restated in spec 160's grammar so the project no longer reads LEGACY. It stays as `@romamo` decided on 2026-12-12: work an agent finds in shipmill's own code waits here as a sub-issue, and the `held` label keeps every sub-issue from starting until the maintainer takes it out of this project. This pass linked no new sub-issue: every self-found issue it restated was already here.\n\nWritten by shipmill.\n<!-- shipmill:agent -->\n",
+      "created_at": "2026-12-17T15:59:07Z",
+      "updated_at": "2026-12-17T15:59:07Z",
+      "html_url": "https://github.com/shipmill/shipmill/issues/2683#issuecomment-7811920709"
+     },
+     {
+      "id": 7812873066,
+      "user": {
+       "login": "shipmill-romamo[bot]",
+       "type": "Bot"
+      },
+      "author_association": "CONTRIBUTOR",
+      "body": "Unlinked from shipmill/shipmill#3044: it no longer holds this item (`shipmill unlink`).\n\nWritten by shipmill.\n<!-- shipmill:agent -->\n",
+      "created_at": "2026-12-17T16:32:03Z",
+      "updated_at": "2026-12-17T16:32:03Z",
+      "html_url": "https://github.com/shipmill/shipmill/issues/2683#issuecomment-7812873066"
+     },
+     {
+      "id": 7860171467,
+      "user": {
+       "login": "shipmill-romamo[bot]",
+       "type": "Bot"
+      },
+      "author_association": "CONTRIBUTOR",
+      "body": "Unlinked from shipmill/shipmill#3039: it no longer holds this item (`shipmill unlink`).\n\nWritten by shipmill.\n<!-- shipmill:agent -->\n",
+      "created_at": "2026-12-19T03:36:09Z",
+      "updated_at": "2026-12-19T03:36:09Z",
+      "html_url": "https://github.com/shipmill/shipmill/issues/2683#issuecomment-7860171467"
+     },
+     {
+      "id": 7860173473,
+      "user": {
+       "login": "shipmill-romamo[bot]",
+       "type": "Bot"
+      },
+      "author_association": "CONTRIBUTOR",
+      "body": "Unlinked from shipmill/shipmill#3041: it no longer holds this item (`shipmill unlink`).\n\nWritten by shipmill.\n<!-- shipmill:agent -->\n",
+      "created_at": "2026-12-19T03:36:17Z",
+      "updated_at": "2026-12-19T03:36:17Z",
+      "html_url": "https://github.com/shipmill/shipmill/issues/2683#issuecomment-7860173473"
+     },
+     {
+      "id": 7860175474,
+      "user": {
+       "login": "shipmill-romamo[bot]",
+       "type": "Bot"
+      },
+      "author_association": "CONTRIBUTOR",
+      "body": "Unlinked from shipmill/shipmill#3045: it no longer holds this item (`shipmill unlink`).\n\nWritten by shipmill.\n<!-- shipmill:agent -->\n",
+      "created_at": "2026-12-19T03:36:26Z",
+      "updated_at": "2026-12-19T03:36:26Z",
+      "html_url": "https://github.com/shipmill/shipmill/issues/2683#issuecomment-7860175474"
+     },
+     {
+      "id": 7860177430,
+      "user": {
+       "login": "shipmill-romamo[bot]",
+       "type": "Bot"
+      },
+      "author_association": "CONTRIBUTOR",
+      "body": "Unlinked from shipmill/shipmill#3069: it no longer holds this item (`shipmill unlink`).\n\nWritten by shipmill.\n<!-- shipmill:agent -->\n",
+      "created_at": "2026-12-19T03:36:34Z",
+      "updated_at": "2026-12-19T03:36:34Z",
+      "html_url": "https://github.com/shipmill/shipmill/issues/2683#issuecomment-7860177430"
+     },
+     {
+      "id": 7866882019,
+      "user": {
+       "login": "shipmill-romamo[bot]",
+       "type": "Bot"
+      },
+      "author_association": "CONTRIBUTOR",
+      "body": "Unlinked from shipmill/shipmill#3065: it no longer holds this item (`shipmill unlink`).\n\nWritten by shipmill.\n<!-- shipmill:agent -->\n",
+      "created_at": "2026-12-19T12:16:25Z",
+      "updated_at": "2026-12-19T12:16:25Z",
+      "html_url": "https://github.com/shipmill/shipmill/issues/2683#issuecomment-7866882019"
+     },
+     {
+      "id": 7897000185,
+      "user": {
+       "login": "shipmill-romamo[bot]",
+       "type": "Bot"
+      },
+      "author_association": "CONTRIBUTOR",
+      "body": "Decided in zone interpretation, open to a veto until 2026-12-21 23:49.\n<!-- shipmill:decided zone=interpretation until=2026-12-21T23:49:19Z -->\n@romamo Decided without waiting: This project has reached GitHub's limit of 100 sub-issues, so self-found work that can't be added as a sub-issue is held by a blocked-by link on this project instead, starting with #3265.\n\nWhy: The 2026-12-12 decision holds self-found work here until the maintainer takes it; a blocked-by link on this held project keeps the item BLOCKED just as a sub-issue does, and GitHub refuses a 101st sub-issue.\nNot taken: Opening a second holding project would split the list across two issues; leaving #3265 unlinked would let a gate session start on it against the 2026-12-12 decision.\n\nReply with a comment starting with `veto` before 2026-12-21 23:49 UTC to reverse it, adding what you want instead if you like. A later veto still counts and gets a follow-up.\n\nWritten by shipmill.\n<!-- shipmill:agent -->",
+      "created_at": "2026-12-20T23:49:24Z",
+      "updated_at": "2026-12-20T23:49:24Z",
+      "html_url": "https://github.com/shipmill/shipmill/issues/2683#issuecomment-7897000185"
+     },
+     {
+      "id": 7899276352,
+      "user": {
+       "login": "shipmill-romamo[bot]",
+       "type": "Bot"
+      },
+      "author_association": "CONTRIBUTOR",
+      "body": "Unlinked from shipmill/shipmill#3281: it no longer holds this item (`shipmill unlink`).\n\nWritten by shipmill.\n<!-- shipmill:agent -->\n",
+      "created_at": "2026-12-21T02:07:40Z",
+      "updated_at": "2026-12-21T02:07:40Z",
+      "html_url": "https://github.com/shipmill/shipmill/issues/2683#issuecomment-7899276352"
+     },
+     {
+      "id": 7974645950,
+      "user": {
+       "login": "shipmill-romamo[bot]",
+       "type": "Bot"
+      },
+      "author_association": "CONTRIBUTOR",
+      "body": "Reopened: the squash merge of #3251 (spec 165) closed this by accident. Its body's decision 5 quotes \"close #2683 as completed\" as a step of the future build, and GitHub read that as a closing keyword. Spec 165 is approved, not built, so this project still holds the self-found work until its build moves off it.\n\nWritten by shipmill.\n<!-- shipmill:agent -->\n",
+      "created_at": "2026-12-23T01:16:15Z",
+      "updated_at": "2026-12-23T01:16:15Z",
+      "html_url": "https://github.com/shipmill/shipmill/issues/2683#issuecomment-7974645950"
+     },
+     {
+      "id": 7980272964,
+      "user": {
+       "login": "shipmill-romamo[bot]",
+       "type": "Bot"
+      },
+      "author_association": "CONTRIBUTOR",
+      "body": "Asks @romamo to decide in zone scope.\n<!-- shipmill:needs-decision zone=scope to=romamo -->\n@romamo Decision needed: #2683 holds GitHub's limit of 100 sub-issues, so self-found issues #3330 and #3331 can't go under it: where should they go?\n\n1. Open a second parent for self-found work, link #3330, #3331 and later finds under it, and point the gate's prompt at it (recommended)\n2. Close or detach finished sub-issues of #2683 to make room, and keep using it\n3. Leave self-found issues standalone, with no parent\n\nThe gate's prompt says an issue a session finds in shipmill's own code goes under #2683 as a sub-issue and isn't worked on. Today's pass filed two such follow-ups, #3330 (RepoPermission records no HTTP status) and #3331 (spec 166 still names product.GoalEnd.parse). GitHub refused both links: \"Parent cannot have more than 100 sub-issues\". Both stay open with no parent, and nobody works on them.\n\nThe same limit will refuse every later session's self-found issue until it's settled.\n\nReply here with a number or your own answer; shipmill takes this up on the tick after your reply.\n\nWritten by shipmill.\n<!-- shipmill:agent -->",
+      "created_at": "2026-12-23T05:07:30Z",
+      "updated_at": "2026-12-23T05:07:30Z",
+      "html_url": "https://github.com/shipmill/shipmill/issues/2683#issuecomment-7980272964"
+     }
+    ]
+   },
+   "2631": {
+    "issue": {
+     "number": 2631,
+     "state": "open",
+     "title": "The never-zone hand-merge hint names plain gh pr merge, so the merge reads Shipmill-Origin: unknown against spec 119",
+     "body": "Found while building #2627 (PR #2629).\n\nFor a pull request whose merge is in a `never` zone, `who_merges` in `src/shipmill/item_status.py` (around lines 2165-2172) prints `gh pr merge <n> -R <repo> --<method>` as the maintainer's own merge, and the \"land is not act\" row prints plain `gh pr merge` too. `shipmill gh pr merge` refuses that merge as the App (S-030-13), so the maintainer merges with plain `gh`, the merge commit carries no origin trailers, and `metrics.py` counts it `Shipmill-Origin: unknown`.\n\nSpec 119's out-of-scope note says \"A maintainer's own merge goes through `shipmill gh pr merge` too\", which the hint contradicts.\n\nExpected: the hint and spec 119 agree. Either the hint's command carries the trailers that mark a hand merge (for example `Shipmill-Session: none` and `Shipmill-Origin: hand` in its `--body`), so the merge is counted as a person's, or spec 119's out-of-scope note names a `never`-zone hand merge as `unknown`.\n\nServes: quality bar\n\nDepends on shipmill/shipmill#2727\n\n<!-- shipmill:agent -->",
+     "labels": [],
+     "user": {
+      "login": "shipmill-romamo[bot]",
+      "type": "Bot"
+     },
+     "author_association": "CONTRIBUTOR",
+     "created_at": "2026-12-11T12:19:31Z"
+    },
+    "comments": [
+     {
+      "id": 7622806422,
+      "user": {
+       "login": "shipmill-romamo[bot]",
+       "type": "Bot"
+      },
+      "author_association": "CONTRIBUTOR",
+      "body": "Triage: **implement** (bug against spec 119; serves the quality bar). Waits on your decision below.\n\nVerified on main at 12331ec: `who_merges` in `src/shipmill/item_status.py:2165` builds `gh pr merge <n> -R <repo> --<method>` for every maintainer merge it prints (the `never`-zone row and the \"land is not act\" row alike, lines 2168-2181), and the parked person's pull request row at line 2001 does the same. A `never`-zone pull request is refused by `shipmill gh pr merge` as the App (S-030-13), so the maintainer merges with plain `gh`, GitHub writes the message with no `Shipmill-Origin` trailer, and `metrics.py` counts it `unknown` (S-119-11). Spec 119's Out of scope says \"A maintainer's own merge goes through `shipmill gh pr merge` too\", which the hint contradicts, and each such merge counts against #2172's \"none unknown\" check.\n\nPlan, once the design is settled:\n\n- Files: `src/shipmill/item_status.py`, `tests/test_item_status.py`, `docs/specs/119-merge-origin.md`, `changelog.d/2631-hand-merge-origin.md`\n- With option 1: the printed command carries `--body` with the merge commit's trailer block, the pull request's own `Shipmill-Session`/`Shipmill-Origin` pair as S-119-7 and S-119-8 read it (`hand`/`none` for a person's pull request without one), so `git interpret-trailers --parse` on the merge reads exactly one of each; a test pins the command for a `never`-zone App pull request, a person's parked pull request, and the land-not-act row\n- With option 2: no code change; spec 119's Out of scope names a `never`-zone hand merge as `unknown`\n\n<!-- shipmill:agent -->",
+      "created_at": "2026-12-11T13:59:56Z",
+      "updated_at": "2026-12-11T13:59:56Z",
+      "html_url": "https://github.com/shipmill/shipmill/issues/2631#issuecomment-7622806422"
+     },
+     {
+      "id": 7622808519,
+      "user": {
+       "login": "shipmill-romamo[bot]",
+       "type": "Bot"
+      },
+      "author_association": "CONTRIBUTOR",
+      "body": "<!-- shipmill:needs-decision -->\n<!-- shipmill:zone rule-departure -->\n@romamo Decision needed: should the maintainer's hand-merge hint (`never` zone, and land not at act) print a `gh pr merge` whose `--body` carries the pull request's origin trailers, or should spec 119 instead accept those merges as `unknown`?\n\n1. Carry the trailers in the hint (recommended): the command you paste writes `Shipmill-Origin` and `Shipmill-Session` from the pull request's body (S-119-7, S-119-8), so your hand merges count by origin and #2172's \"none unknown\" check stays reachable; it costs a longer printed command\n2. Amend spec 119's Out of scope to say a `never`-zone hand merge reads `unknown`: no code change and the hint stays short, but every such merge counts against #2172's check, which then can't read none unknown while `never` zones exist\n\nReply here with a number or your own answer; shipmill takes this up on the tick after your reply.\n\n<!-- shipmill:agent -->",
+      "created_at": "2026-12-11T14:00:01Z",
+      "updated_at": "2026-12-11T14:00:01Z",
+      "html_url": "https://github.com/shipmill/shipmill/issues/2631#issuecomment-7622808519"
+     },
+     {
+      "id": 7656200492,
+      "user": {
+       "login": "shipmill-romamo[bot]",
+       "type": "Bot"
+      },
+      "author_association": "CONTRIBUTOR",
+      "body": "Decision by `@romamo`, relayed by Claude Code\n\n1. Carry the trailers in the hint\n\nBasis: item\n\n<!-- shipmill:agent -->",
+      "created_at": "2026-12-12T17:09:54Z",
+      "updated_at": "2026-12-12T17:09:54Z",
+      "html_url": "https://github.com/shipmill/shipmill/issues/2631#issuecomment-7656200492"
+     },
+     {
+      "id": 7658513006,
+      "user": {
+       "login": "shipmill-romamo[bot]",
+       "type": "Bot"
+      },
+      "author_association": "CONTRIBUTOR",
+      "body": "Triage: **implement**, on `@romamo`'s answer (option 1: carry the trailers in the hint). Serves: quality bar.\n\nVerified on main at 4c045ff: `src/shipmill/item_status.py` still prints plain `gh pr merge <n> -R <repo> --<method>` at lines 1969, 2017 and 2183 (the parked person's pull request, the read-it-first row, and `who_merges`' `never`-zone and land-not-act rows).\n\nThe plan:\n\n- Each printed maintainer merge command carries `--body` with the merge commit's trailer block: the pull request's own `Shipmill-Session` and `Shipmill-Origin` (S-119-7, S-119-8), or `Shipmill-Session: none` and `Shipmill-Origin: hand` for a person's pull request without them, so `git interpret-trailers --parse` on the merge reads exactly one of each and `metrics.py` counts it by origin\n- Spec 119's Out of scope says a maintainer's hand merge from the printed hint carries those trailers\n- Tests pin the command for a `never`-zone App pull request, a person's parked pull request, and the land-not-act row\n- Files: `src/shipmill/item_status.py`, `tests/test_item_status.py`, `docs/specs/119-merge-origin.md`, `changelog.d/2631-hand-merge-origin.md`\n\nI'll link the PR here.\n\n<!-- shipmill:agent -->\n",
+      "created_at": "2026-12-12T19:39:40Z",
+      "updated_at": "2026-12-12T19:39:40Z",
+      "html_url": "https://github.com/shipmill/shipmill/issues/2631#issuecomment-7658513006"
+     },
+     {
+      "id": 7658932842,
+      "user": {
+       "login": "shipmill-romamo[bot]",
+       "type": "Bot"
+      },
+      "author_association": "CONTRIBUTOR",
+      "body": "<!-- shipmill:needs-decision -->\n<!-- shipmill:zone scope -->\n@romamo Decision needed: the hand-merge hint can only carry the pull request's origin trailers if it reads the pull request's body, and that touches files outside this issue's allowed files; may the build widen to them?\n\nThe implementer stopped before writing code. The trailers can be built with the existing `credit.merge_origin` and `Provenance.trailers` (`src/shipmill/credit.py`). But none of the three hint paths in `src/shipmill/item_status.py` (lines 1969, 2017 and 2183 on main at 4c045ff) reads the pull request's body or author. Adding `body,author` to the two reads `item_status` already makes (`read_pull_details`' `gh pr list` for summary and queue, and `read_pull_detail`'s `gh pr view` for `status --item`) adds no read per item (S-094-10, D-153 hold). Those two argument lists are pinned in four test files.\n\n1. Widen the allowed files to `src/shipmill/credit.py`, `tests/test_status_item.py`, `tests/test_status_item_overlap.py`, `tests/test_status_records.py`, `tests/test_status_summary.py` and `tests/test_status_item_merge.py` (recommended). The two existing reads gain `body,author`, each edited test goes on the plan's `Tests changed:` line, and the hint's `--body` holds just the trailer block (`Shipmill-Session` and `Shipmill-Origin`). The merge lines `status --item` prints for an issue's linked pull requests stay plain, since their query (`item_links.PULL_FIELDS`) reads no body.\n2. Also widen to `src/shipmill/item_links.py`, so those linked pull requests' merge lines carry the trailers too, through `PULL_FIELDS` reading `body,author`.\n3. Keep the allowed files as they are. Nothing is built, and #2631 waits for a narrower design.\n\nReply here with a number or your own answer; shipmill takes this up on the tick after your reply.\n\n<!-- shipmill:agent -->\n",
+      "created_at": "2026-12-12T20:06:31Z",
+      "updated_at": "2026-12-12T20:06:31Z",
+      "html_url": "https://github.com/shipmill/shipmill/issues/2631#issuecomment-7658932842"
+     },
+     {
+      "id": 7775999041,
+      "user": {
+       "login": "shipmill-romamo[bot]",
+       "type": "Bot"
+      },
+      "author_association": "CONTRIBUTOR",
+      "body": "Triage: **postponed to v2 phase 4.2** (operations), on `@romamo`'s acceptance of 2026-12-16 of the shipmill v2 backlog sort (`docs/v2-architecture.md`, #3005). The hint for a never-zone hand merge is written by v2's merge operation (4.2), which records its origin; the old hint is not changed under the freeze. Revisit on: `src/shipmill/ops/**`\n\n<!-- shipmill:agent -->",
+      "created_at": "2026-12-16T15:24:57Z",
+      "updated_at": "2026-12-16T15:24:57Z",
+      "html_url": "https://github.com/shipmill/shipmill/issues/2631#issuecomment-7775999041"
+     },
+     {
+      "id": 7776045364,
+      "user": {
+       "login": "shipmill-romamo[bot]",
+       "type": "Bot"
+      },
+      "author_association": "CONTRIBUTOR",
+      "body": "Triage: **postponed to v2 phase 4.1** (reads), on `@romamo`'s acceptance of 2026-12-16 of the shipmill v2 backlog sort (`docs/v2-architecture.md`, #3005); this corrects the phase in the verdict above. The never-zone merge hint is a field of the answer status gives for the item (4.1), built with spec 119's origin trailers so a hand merge never reads `Shipmill-Origin: unknown`; the old hint is not changed under the freeze. Revisit on: `src/shipmill/commands/**status**`\n\n<!-- shipmill:agent -->",
+      "created_at": "2026-12-16T15:26:09Z",
+      "updated_at": "2026-12-16T15:26:09Z",
+      "html_url": "https://github.com/shipmill/shipmill/issues/2631#issuecomment-7776045364"
+     },
+     {
+      "id": 7776427156,
+      "user": {
+       "login": "shipmill-romamo[bot]",
+       "type": "Bot"
+      },
+      "author_association": "CONTRIBUTOR",
+      "body": "Decision by `@romamo`, relayed by Claude Code\n\n3. Keep the allowed files as they are. Nothing is built, and #2631 waits for a narrower design.\n\nBasis: round\n\nNote: Roman accepted the backlog sort's recommendations in chat on 2026-12-16\n\n<!-- shipmill:answers 7658932842 -->\n\n<!-- shipmill:agent -->",
+      "created_at": "2026-12-16T15:38:14Z",
+      "updated_at": "2026-12-16T15:38:14Z",
+      "html_url": "https://github.com/shipmill/shipmill/issues/2631#issuecomment-7776427156"
+     },
+     {
+      "id": 7811211225,
+      "user": {
+       "login": "shipmill-romamo[bot]",
+       "type": "Bot"
+      },
+      "author_association": "CONTRIBUTOR",
+      "body": "Triage verdict: postponed; revisit on src/shipmill/commands/**status**.\n<!-- shipmill:verdict word=postponed revisit=src/shipmill/commands/**status** -->\n\nTriage: **postponed to v2 phase 4.1** (reads), restated in spec 160's verdict grammar so the issue no longer reads LEGACY. The never-zone merge hint is a field of the answer status gives for the item (4.1), built with spec 119's origin trailers so a hand merge never reads `Shipmill-Origin: unknown`; the old hint isn't changed under the freeze.\n\nChecked again on `main` at 5e913faac: `src/shipmill/commands/` doesn't exist and `docs/v2-architecture.md` is unchanged since #3005.\n\nRevisit on: `src/shipmill/commands/**status**`\n\nWritten by shipmill.\n<!-- shipmill:agent -->",
+      "created_at": "2026-12-17T15:36:33Z",
+      "updated_at": "2026-12-17T15:36:33Z",
+      "html_url": "https://github.com/shipmill/shipmill/issues/2631#issuecomment-7811211225"
+     },
+     {
+      "id": 8054081091,
+      "user": {
+       "login": "shipmill-romamo[bot]",
+       "type": "Bot"
+      },
+      "author_association": "CONTRIBUTOR",
+      "body": "Triage verdict: implement.\n<!-- shipmill:verdict word=implement -->\nTriage: **implement**.\n\nThis replaces the postponement of 2026-12-17, whose condition has come: spec 171, which the maintainer approved, names #2631 in slice 3 of phase 4.2 (section 7).\n\nBasis, as recorded on this issue:\n\n- 2026-12-12: option 1, carry the trailers in the hint. The verdict on that answer already listed spec 119's Out of scope sentence\n- 2026-12-16: option 3, keep the allowed files as they were and wait for a narrower design\n\nThe code that printed the hint went with `status --item` (#3078), so the narrower design touches no code: the hint is now the comment in which an agent hands a `never` zone's pull request to the maintainer.\n\nThe plan:\n\n- The `never` step of the needs-decision skill gives the maintainer the whole merge command, its body carrying the pull request's `Shipmill-Session:` and `Shipmill-Origin:` lines\n- Only well-formed lines are copied; otherwise the comment writes what S-119-8 gives\n- `skills/command-forms.toml` lists the command as one only a person runs\n- One sentence under spec 119's Out of scope says what is then true. No criterion changes. Since the sentence is in an approved spec, the pull request asks the maintainer before it merges\n- Tests hold the step, and read the merge the command makes as its origin\n\nServes the quality bar. Left out: the text of the refusal `shipmill gh pr merge` gives, which slice 24 of spec 171 moves\n- Files: `skills/github-issue-triage/references/needs-decision.md`, `skills/command-forms.toml`, `docs/specs/119-merge-origin.md`, `docs/v2-cases/credit-origin.md`, `tests/test_skills_merge_origin.py`\n\nWritten by shipmill.\n<!-- shipmill:agent -->\n\nSent as write d58f8580a241134d.\n<!-- shipmill:call id=d58f8580a241134d -->",
+      "created_at": "2026-12-25T02:59:44Z",
+      "updated_at": "2026-12-25T02:59:44Z",
+      "html_url": "https://github.com/shipmill/shipmill/issues/2631#issuecomment-8054081091"
+     }
+    ]
+   }
+  }
+ },
+ "runs": [
+  {
+   "name": "option",
+   "args": [
+    "decision",
+    "answer",
+    "2683",
+    "3",
+    "--by",
+    "romamo",
+    "--basis",
+    "standing"
+   ],
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "decision answer",
+    "item": "shipmill/shipmill#2683",
+    "result": {
+     "comment": "https://github.com/shipmill/shipmill/issues/2683#issuecomment-9000000000",
+     "dry_run": false,
+     "label_removed": true
+    }
+   },
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/shipmill/shipmill/issues/2683/comments",
+     "body": {
+      "body": "Decision by `@romamo` on comment 7980272964: option 3, basis standing.\n<!-- shipmill:relay by=romamo question=7980272964 option=3 basis=standing -->\n\nRelayed by Claude Code.\nOption 3. Leave self-found issues standalone, with no parent\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    },
+    {
+     "method": "EDIT",
+     "target": "issue 2683",
+     "body": {
+      "--remove-label": "needs-decision"
+     }
+    }
+   ]
+  },
+  {
+   "name": "twice",
+   "then": true,
+   "args": [
+    "decision",
+    "answer",
+    "2683",
+    "3",
+    "--by",
+    "romamo",
+    "--basis",
+    "standing"
+   ],
+   "code": 2,
+   "answer": {
+    "ok": false,
+    "operation": "decision answer",
+    "item": "shipmill/shipmill#2683",
+    "refusals": [
+     {
+      "code": "NO_OPEN_QUESTION",
+      "rule": "S-107-3",
+      "message": "#2683 carries no open needs-decision question, so `decision answer` answers nothing shipmill reads: comment 7669991890, 7731946079 of shipmill's own is a legacy text, written by a shipmill older than its marker grammar (0.337.0), which every reader reads as nothing (D-199), so a question there isn't read; ask it again through this release",
+      "fix": "uvx shipmill==0.409.0 decision ask 2683 --to romamo --question \"<the question>\"",
+      "next": "you"
+     }
+    ]
+   },
+   "writes": []
+  },
+  {
+   "name": "own words",
+   "args": [
+    "decision",
+    "answer",
+    "2683",
+    "--own",
+    "take the first two",
+    "--note",
+    "said in the session",
+    "--by",
+    "romamo"
+   ],
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "decision answer",
+    "item": "shipmill/shipmill#2683",
+    "result": {
+     "comment": "https://github.com/shipmill/shipmill/issues/2683#issuecomment-9000000000",
+     "dry_run": false,
+     "label_removed": true
+    }
+   },
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/shipmill/shipmill/issues/2683/comments",
+     "body": {
+      "body": "Decision by `@romamo` on comment 7980272964: their own answer.\n<!-- shipmill:relay by=romamo question=7980272964 own=yes -->\n\nRelayed by Claude Code.\nTheir own answer: take the first two\nNote: said in the session\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    },
+    {
+     "method": "EDIT",
+     "target": "issue 2683",
+     "body": {
+      "--remove-label": "needs-decision"
+     }
+    }
+   ]
+  },
+  {
+   "name": "dry run",
+   "args": [
+    "decision",
+    "answer",
+    "2683",
+    "1",
+    "--by",
+    "romamo",
+    "--dry-run"
+   ],
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "decision answer",
+    "item": "shipmill/shipmill#2683",
+    "result": {
+     "comment": null,
+     "dry_run": true,
+     "label_removed": true,
+     "lines": [
+      "Decision by `@romamo` on comment 7980272964: option 1.\n<!-- shipmill:relay by=romamo question=7980272964 option=1 -->\n\nRelayed by Claude Code.\nOption 1. Open a second parent for self-found work, link #3330, #3331 and later finds under it, and point the gate's prompt at it",
+      "needs-decision: comes off"
+     ]
+    }
+   },
+   "writes": []
+  },
+  {
+   "name": "refused",
+   "args": [
+    "decision",
+    "answer",
+    "2683",
+    "9",
+    "--by",
+    "nobody"
+   ],
+   "code": 2,
+   "answer": {
+    "ok": false,
+    "operation": "decision answer",
+    "item": "shipmill/shipmill#2683",
+    "refusals": [
+     {
+      "code": "NOT_MAINTAINER",
+      "rule": "D-68",
+      "message": "--by nobody is not the maintainer (`uvx shipmill==0.409.0 roles` gives romamo), and no reader counts a relay naming anyone else (D-68)",
+      "fix": null,
+      "next": "maintainer"
+     }
+    ]
+   },
+   "writes": []
+  },
+  {
+   "name": "no question",
+   "args": [
+    "decision",
+    "answer",
+    "2631",
+    "1",
+    "--by",
+    "romamo"
+   ],
+   "code": 2,
+   "answer": {
+    "ok": false,
+    "operation": "decision answer",
+    "item": "shipmill/shipmill#2631",
+    "refusals": [
+     {
+      "code": "NO_OPEN_QUESTION",
+      "rule": "S-107-3",
+      "message": "#2631 carries no open needs-decision question, so `decision answer` answers nothing shipmill reads: comment 7622806422, 7622808519, 7656200492, 7658513006, 7658932842, 7775999041, 7776045364, 7776427156 of shipmill's own is a legacy text, written by a shipmill older than its marker grammar (0.337.0), which every reader reads as nothing (D-199), so a question there isn't read; ask it again through this release",
+      "fix": "uvx shipmill==0.409.0 decision ask 2631 --to romamo --question \"<the question>\"",
+      "next": "you"
+     }
+    ]
+   },
+   "writes": []
+  },
+  {
+   "name": "label fails",
+   "args": [
+    "decision",
+    "answer",
+    "2683",
+    "2",
+    "--by",
+    "romamo"
+   ],
+   "fail": {
+    "1": {
+     "stderr": "gh: Validation Failed (HTTP 422)"
+    }
+   },
+   "code": 2,
+   "answer": {
+    "ok": false,
+    "operation": "decision answer",
+    "item": "shipmill/shipmill#2683",
+    "refusals": [
+     {
+      "code": "FAILED",
+      "rule": null,
+      "message": "the answer is posted at https://github.com/shipmill/shipmill/issues/2683#issuecomment-9000000000, but needs-decision is still on: gh issue edit exited 1",
+      "fix": null,
+      "next": "you"
+     }
+    ],
+    "written": "https://github.com/shipmill/shipmill/issues/2683#issuecomment-9000000000"
+   },
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/shipmill/shipmill/issues/2683/comments",
+     "body": {
+      "body": "Decision by `@romamo` on comment 7980272964: option 2.\n<!-- shipmill:relay by=romamo question=7980272964 option=2 -->\n\nRelayed by Claude Code.\nOption 2. Close or detach finished sub-issues of #2683 to make room, and keep using it\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    },
+    {
+     "method": "EDIT",
+     "target": "issue 2683",
+     "body": {
+      "--remove-label": "needs-decision"
+     }
+    }
+   ]
+  },
+  {
+   "name": "retry",
+   "then": true,
+   "args": [
+    "decision",
+    "answer",
+    "2683",
+    "2",
+    "--by",
+    "romamo"
+   ],
+   "code": 2,
+   "answer": {
+    "ok": false,
+    "operation": "decision answer",
+    "item": "shipmill/shipmill#2683",
+    "refusals": [
+     {
+      "code": "NO_OPEN_QUESTION",
+      "rule": "S-107-3",
+      "message": "#2683 carries no open needs-decision question, so `decision answer` answers nothing shipmill reads: comment 7669991890, 7731946079 of shipmill's own is a legacy text, written by a shipmill older than its marker grammar (0.337.0), which every reader reads as nothing (D-199), so a question there isn't read; ask it again through this release",
+      "fix": "uvx shipmill==0.409.0 decision ask 2683 --to romamo --question \"<the question>\"",
+      "next": "you"
+     }
+    ]
+   },
+   "writes": []
+  }
+ ]
+}

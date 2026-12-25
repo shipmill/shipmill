@@ -20,7 +20,6 @@ from dataclasses import dataclass
 
 from shipmill.errors import ReleaseError
 from shipmill.model import Change, ItemRef, ItemWrites
-from shipmill.ops import RULES as RULES
 from shipmill.ops import Code as Code
 from shipmill.ops import Next as Next
 from shipmill.ops import Refusal as Refusal

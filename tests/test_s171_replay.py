@@ -1,0 +1,98 @@
+"""Spec 171 section 4: a command that writes, against what the last release wrote on the same
+recording. `RUNS` holds each recorded run; `CHANGED` names the runs whose outcome a rule changed"""
+
+import re
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from .replay import Replay, differences
+from .replay_runs import FOLDER, kept, replays, world_of
+from .write_world import BOT, REPO, World, comment, item
+
+NAMES = sorted(path.stem for path in FOLDER.glob("*.json"))
+CLI = re.compile(r"shipmill==[\w.]+")
+
+# what section 5 changes in every operation's object, and what the result gained: a new field here
+# is a change its callers see
+GAINED = {"decision_answer": {"already", "lines"}}
+
+# the runs that end otherwise than the release's did, by name, each with the rule that says so
+CHANGED = {
+    ("decision_answer", "twice"): "#3226: the same answer again is `already`, where the release found no open question",
+    ("decision_answer", "refused"): "S-171-2: every broken rule, where the release stopped at the first",
+    ("decision_answer", "label fails"): "S-171-3: `written` is a list, and `fix` says a rerun finishes",
+    ("decision_answer", "retry"): "S-171-3: a retry finishes, where the release found no open question",
+}
+
+
+def flat(answer: Mapping[str, Any]) -> dict[str, Any]:
+    """A release's object as section 5 has it: flat, under `command`; a refusal names no item"""
+    found = {"ok": answer["ok"], "command": answer["operation"]}
+    if answer["ok"]:
+        return {**found, "item": answer["item"], **answer["result"]}
+    return found | {name: value for name, value in answer.items() if name in ("refusals", "written")}
+
+
+def unversioned(value: Any) -> Any:
+    """value with no version in the CLI's form, which each release writes with its own"""
+    if isinstance(value, str):
+        return CLI.sub("shipmill", value)
+    if isinstance(value, list):
+        return [unversioned(one) for one in value]
+    return {name: unversioned(one) for name, one in value.items()} if isinstance(value, dict) else value
+
+
+# proves: S-171-8
+@pytest.mark.parametrize("name", NAMES)
+def test_s171_8_a_command_writes_what_the_release_wrote(tmp_path: Path, name: str) -> None:
+    held, changed = kept(name), set()
+    for run, replay in replays(held):
+        done = world_of(held, tmp_path, replay).run(*run["args"])
+        assert replay.state["unknown"] == [], run["name"]
+        was = unversioned(flat(run["answer"]))
+        gained = GAINED[name] - set(was) if done.json["ok"] else set()
+        assert gained <= set(done.json), run["name"]
+        now = {key: value for key, value in done.json.items() if key not in gained}
+        same = not differences(run["writes"], replay.sent()) and done.code == run["code"] and unversioned(now) == was
+        if not same:
+            changed.add((name, run["name"]))
+            assert (name, run["name"]) in CHANGED, (run["name"], differences(run["writes"], replay.sent()), now)
+    assert changed == {key for key in CHANGED if key[0] == name}  # a named change that is none is stale
+
+
+def world(tmp_path: Path) -> World:
+    return World.at(tmp_path, comments=(comment(101, BOT, "a question"),))
+
+
+def test_s171_8_a_read_the_recording_lacks_stops_the_run_and_is_named(tmp_path: Path) -> None:
+    held = world(tmp_path)
+    done = held.run("decision", "answer", "8", "1", "--by", "amy")
+    assert done.code == 2
+    assert f"repos/{REPO}/issues/8" in done.json["refusals"][0]["message"]
+    assert held.steps == [] and any(f"repos/{REPO}/issues/8" in key for key in held.replay.state["unknown"])
+
+
+def test_s171_8_a_write_out_of_order_elsewhere_or_with_another_body_differs() -> None:
+    post = {"method": "POST", "target": "a/comments", "body": {"body": "x"}}
+    edit = {"method": "EDIT", "target": "issue 7", "body": {"--remove-label": "l"}}
+    assert differences([post, edit], [dict(post), dict(edit)]) == []
+    assert differences([post, edit], [edit, post])[0] == "write 0: method is 'EDIT', was 'POST'"
+    assert differences([post], [{**post, "target": "b"}]) == ["write 0: target is 'b', was 'a/comments'"]
+    assert differences([post], [{**post, "body": {"body": "y"}}]) == [
+        "write 0: body is {'body': 'y'}, was {'body': 'x'}"
+    ]
+    assert differences([post, edit], [post]) == ["1 writes, were 2"]
+
+
+def test_s171_8_a_later_read_answers_as_if_the_write_landed() -> None:
+    held = {"7": {"issue": item(("l",)), "comments": []}}
+    replay = Replay({"repo": REPO, "viewer": BOT, "items": held, "fail": {"0": {"stderr": "HTTP 502", "landed": True}}})
+    route = f"repos/{REPO}/issues/7/comments"
+    assert replay.answer(["api", route, "-f", "body=x"])[0] == 1
+    assert replay.answer(["api", route, "--jq", ".[].body"]) == (0, "x\n", "")
+    assert replay.answer(["issue", "edit", "7", "-R", REPO, "--remove-label", "l"])[0] == 0
+    assert replay.answer(["api", f"repos/{REPO}/issues/7", "--jq", ".labels"]) == (0, "[]\n", "")
+    assert [write["landed"] for write in replay.writes] == [False, True]

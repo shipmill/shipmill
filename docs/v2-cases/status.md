@@ -596,7 +596,7 @@ The summary's lines are the same, each with the words it had. What changes aroun
 | `tests/test_queue_answer_by.py::test_s094_17_the_date_comes_from_the_row_not_from_the_prose` | `tests/test_queue_answer_by.py::test_s094_17_the_date_comes_from_the_row_not_from_the_prose` |
 | `tests/test_read_as_app.py::test_s112_17_every_gh_read_and_script_gets_the_read_token` | `tests/test_read_as_app.py::test_s112_17_every_gh_read_and_script_gets_the_read_token` |
 | `tests/test_read_as_app.py::test_s112_18_the_login_reads_apart_and_os_environ_gains_no_token` | `tests/test_read_as_app.py::test_s112_18_the_login_reads_apart_and_os_environ_gains_no_token` |
-| `tests/test_read_as_app.py::test_s112_18_decision_answers_move_writes_with_no_read_token` | `tests/test_read_as_app.py::test_s112_18_decision_answers_move_writes_with_no_read_token` |
+| `tests/test_read_as_app.py::test_s112_18_decision_answers_move_writes_with_no_read_token` | `tests/test_read_as_app.py::test_s112_18_a_decisions_move_writes_with_no_read_token` |
 | `tests/test_read_as_app.py::test_s112_19_asked_with_the_tick_table_over_tick_repos_and_cached_with_the_tick` | `tests/test_read_as_app.py::test_s112_19_asked_with_the_tick_table_over_tick_repos_and_cached_with_the_tick` |
 | `tests/test_read_as_app.py::test_s112_19_the_token_never_reaches_stdout_stderr_or_a_processs_arguments` | `tests/test_read_as_app.py::test_s112_19_the_token_never_reaches_stdout_stderr_or_a_processs_arguments` |
 | `tests/test_read_as_app.py::test_s112_20_one_reads_as_line_and_the_same_stdout_as_app_as_host_and_without_app` | `tests/test_read_as_app.py::test_s112_20_one_reads_as_line_and_the_same_stdout_as_app_as_host_and_without_app` |

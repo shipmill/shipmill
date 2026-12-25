@@ -359,7 +359,7 @@ now, so a title can't start a line of its own
 | `tests/test_open_items_skip_goals.py::test_1866_without_the_goal_triggers_the_goal_states_are_the_proposals_alone` | `tests/test_open_items_skip_goals.py::test_1866_without_the_goal_triggers_the_goal_states_are_the_proposals_alone` |
 | `tests/test_open_items_skip_goals.py::test_1866_no_goal_triggers_goes_with_plans` | `tests/test_state_intake.py::test_s169_26_a_flag_it_cant_take_is_refused_before_any_call` |
 | `tests/test_operations.py::test_s143_6_every_code_has_a_test_that_triggers_it` | `tests/test_operations.py::test_s143_6_every_code_has_a_test_that_triggers_it` |
-| `tests/test_operations.py::test_s143_2_decision_answer_json_prints_one_result` | `tests/test_operations.py::test_s143_2_decision_answer_json_prints_one_result` |
+| `tests/test_operations.py::test_s143_2_decision_answer_json_prints_one_result` | `tests/test_operations.py::test_s143_2_note_and_veto_json_print_one_result` |
 | `tests/test_operations.py::test_s143_2_note_and_veto_json_print_one_result` | `tests/test_operations.py::test_s143_2_note_and_veto_json_print_one_result` |
 | `tests/test_operations.py::test_s143_2_a_dry_run_json_carries_the_lines` | `tests/test_operations.py::test_s143_2_a_dry_run_json_carries_the_lines` |
 | `tests/test_operations.py::test_s143_2_project_and_opportunity_moves_take_json` | `tests/test_operations.py::test_s143_2_project_and_opportunity_moves_take_json` |

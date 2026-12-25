@@ -633,7 +633,7 @@ def test_s156_codes_have_their_rule_sources() -> None:
         Code.DIRECTION_UNREADABLE: "S-055-17",
         Code.ORIGIN_SESSION: "S-119-5",
     }
-    assert {code: operations.RULES[code] for code in added} == added
+    assert {code: code.rule for code in added} == added
 
 
 def test_s156_a_request_is_frozen() -> None:

@@ -91,7 +91,7 @@ def origin_head(checkout: Path, paths: Sequence[str], git: Git = run_git) -> Ori
         raise ShipmillError(
             f"{checkout}: {why}",
             f"run `git -C {checkout} fetch origin` and `git -C {checkout} remote set-head origin --auto`,"
-            " then gather again",
+            " then run the command again",
         )
     return _files(checkout, commit, paths, git)
 

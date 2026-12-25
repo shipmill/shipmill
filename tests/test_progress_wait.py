@@ -14,7 +14,7 @@ from types import ModuleType
 
 import pytest
 
-from shipmill import command_marks, operations
+from shipmill import command_marks
 from shipmill.agent_marker import BODY_LIMIT, MARKER, PAIR
 from shipmill.app_gh import STATUS_MARKER
 from shipmill.cli import main
@@ -656,7 +656,7 @@ def test_s147_11_every_code_this_spec_adds_has_a_rule_source() -> None:
         Code.WAITS_ON_ITSELF,
         Code.WAITED_CLOSED,
     ]
-    assert all(operations.RULES[code] is not None for code in added)
+    assert all(code.rule is not None for code in added)
 
 
 # -- S-147-12: the skills and the state model ---------------------------------------------------

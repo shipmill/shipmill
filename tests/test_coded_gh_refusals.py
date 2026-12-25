@@ -10,7 +10,7 @@ import pytest
 
 from shipmill import UVX
 from shipmill.github import MergeMethods
-from shipmill.operations import RULES, Code, Next, Refusal, Refused
+from shipmill.operations import Code, Next, Refusal, Refused
 
 from .conftest import POLICY, Repo
 from .test_app_gh_merge import (
@@ -75,7 +75,7 @@ def refused(
 
 
 def test_s154_1_each_merge_hold_is_a_code_with_its_rule_source() -> None:
-    assert {code: RULES[code] for code in MERGE_HOLDS} == MERGE_HOLDS
+    assert {code: code.rule for code in MERGE_HOLDS} == MERGE_HOLDS
 
 
 # -- S-154-2 -----------------------------------------------------------------------------------

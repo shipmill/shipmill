@@ -19,6 +19,7 @@ from shipmill.domain.measures.decision_tally import Talk, tally
 from shipmill.domain.measures.retro_weeks import weeks
 from shipmill.model import Kind as ItemKind
 from shipmill.model import Labels, Marker
+from shipmill.ops.decision_answer import Basis
 
 from . import questions, source_tree
 from .test_plans import POSTED as PLAN
@@ -179,7 +180,7 @@ def test_s160_31_an_opportunity_accept_is_one_relay_marker(goal: str, expected: 
 
 # proves: S-160-31
 def test_s160_31_a_questions_relay_names_the_question_only_when_it_was_read() -> None:
-    named = questions.relay(2, basis=answer.Basis.ROUND, question_id="3141592653")
+    named = questions.relay(2, basis=Basis.ROUND, question_id="3141592653")
     assert keys(named) == {"by": questions.MAINTAINER, "question": "3141592653", "option": "2", "basis": "round"}
     assert keys(questions.relay(own="only h2")) == {"by": questions.MAINTAINER, "own": "yes"}
     assert "question" not in keys(questions.relay(1))

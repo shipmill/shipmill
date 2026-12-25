@@ -5,7 +5,7 @@ them into a `Code` and a `Next`, refusing one `ops` doesn't hold, so no second e
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items.verdict import StoredRefusal, StoredVerdict
-from shipmill.ops.refusal import RULES, Code, Next, Refusal
+from shipmill.ops.refusal import Code, Next, Refusal
 
 
 def refusal(stored: StoredRefusal) -> Refusal:
@@ -22,7 +22,7 @@ def refusal(stored: StoredRefusal) -> Refusal:
     if stored.next not in {n.value for n in Next}:
         raise ShipmillError(f"a stored verdict's refusal names the next step {stored.next!r}, which isn't one of Next")
     code = Code(stored.code)
-    rule = None if stored.rule == RULES[code] else stored.rule
+    rule = None if stored.rule == code.rule else stored.rule
     return Refusal(code, stored.message, stored.fix, Next(stored.next), rule)
 
 

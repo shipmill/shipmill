@@ -17,6 +17,7 @@ from shipmill.answer import AGENT, Comment, Hub, Item, _after, not_maintainer, o
 from shipmill.decision_label import _triage
 from shipmill.model import ItemRef
 from shipmill.operations import Code, Done, Refusal, collect, refuse
+from shipmill.ops.relay import noted_already
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,6 +88,14 @@ def run(request: NoteRequest, hub: Hub, maintainers: frozenset[str], say: Callab
     bot_login = hub.viewer()
     item = hub.item(request.number)
     body = compose(item, request, bot_login, maintainers)
+    texts = [(c.login, c.body) for c in item.comments]
+    # #3226: two sessions recording one decision leave one record
+    at = noted_already(texts, bot_login, item.repo, request.by, request.text.strip(), request.until)
+    if at is not None:
+        comment = item.comments[at]
+        url = f"https://github.com/{hub.repo}/issues/{item.number}#issuecomment-{comment.database_id}"
+        say(f"already recorded: {url}")
+        return Done(url, request.dry_run, False, touched=())
     if request.dry_run:
         say(body)
         return Done(None, True, False, (body,), touched=())

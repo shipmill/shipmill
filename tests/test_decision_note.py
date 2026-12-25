@@ -2,6 +2,7 @@
 needs-decision question, triage and intake read it, and `shipmill gh` reads a relay's question
 before its grammar, naming the command. No test reaches the network"""
 
+import dataclasses
 import json
 import re
 from pathlib import Path
@@ -16,11 +17,13 @@ from shipmill.decision_label import _triage
 from shipmill.decision_note import NoteRequest
 from shipmill.domain.items import intake_rows
 from shipmill.errors import ReleaseError
+from shipmill.item_marks import HOME
+from shipmill.model import CommentRef
 from shipmill.operations import Refused
 
-from . import intake_out, questions
+from . import intake_out, questions, threads
 from . import writes as wt
-from .test_answer import BOT, MAINTAINERS, FakeHub, asked, at, item, read_reply
+from .test_answer import BOT, MAINTAINERS, FakeHub, asked, at, item
 from .test_app_gh import Host, ItemReads, Runner, as_app_1484, checkout, host
 from .test_app_gh_relay_question import DECIDED, HEADER, HOST_CONFIG, QUESTION, RELAY, VETO_RELAY, _as_host
 from .test_moves import URL, FakeGh, cli
@@ -75,8 +78,9 @@ def test_s144_1_without_until_the_note_has_no_until_line() -> None:
 
 def test_s144_1_an_answered_question_leaves_the_item_open_to_a_note() -> None:
     # the maintainer's reply settles the question, as the App's reading of it says (spec 160 section 3)
-    answered = read_reply(Comment("amy", "OWNER", "1", at(2), "12"), 1)
-    hub = FakeHub(item(("needs-decision",), [asked(), *answered]))
+    reading = threads.reading(12, at(2), repo=HOME, question=CommentRef(1), option=1)
+    replied = [Comment("amy", "OWNER", "1", at(2), "12"), Comment(BOT, "NONE", reading, at(59), "99")]
+    hub = FakeHub(item(("needs-decision",), [asked(), *replied]))
     run(hub, note())
     assert [kind for kind, _ in hub.written] == ["comment"]
 
@@ -89,6 +93,49 @@ def test_s144_1_through_the_cli_it_prints_the_url_alone(
     assert cli(root, host, gh, "note", "7", "--text", "keep it", entity="decision") == 0
     assert wt.writes(gh.calls) == [wt.COMMENT]  # no label step
     assert capsys.readouterr().out.splitlines() == [URL]  # D-192: no state line after it
+
+
+# -- #3226: one decision, one record ----------------------------------------------------------
+
+
+def noted(minute: int, id_: str, **flags: str) -> Comment:
+    request = NoteRequest(7, **{"by": "amy", "text": "hold until 2027-01-05", **flags})  # type: ignore[arg-type]
+    return Comment(BOT, "NONE", marked(decision_note.compose(item(), request, BOT, MAINTAINERS)), at(minute), id_)
+
+
+def test_3226_a_note_that_repeats_the_newest_record_posts_nothing() -> None:
+    again = NoteRequest(7, "Amy", " hold until 2027-01-05 ")
+    relayed = Comment(BOT, "NONE", questions.relay(own="hold until 2027-01-05", by="amy"), at(3), "33")
+    for thread in ([noted(3, "33"), Comment("bob", "OWNER", "seen", at(4), "44")], [asked(), relayed]):
+        hub = FakeHub(item((), thread))
+        assert run(hub, again) == ["already recorded: https://github.com/o/r/issues/7#issuecomment-33"]
+        assert hub.written == []
+
+
+def test_3226_a_note_that_says_something_else_is_a_new_one() -> None:
+    same = NoteRequest(7, "amy", "hold until 2027-01-05")
+    by_ann = Comment(BOT, "NONE", noted(3, "33").body.replace("amy", "ann"), at(3), "33")
+    for thread in (
+        [by_ann],
+        [noted(3, "33", text="go on")],
+        [noted(3, "33", until="the release")],
+        [noted(3, "33"), noted(4, "44", text="go on")],  # decided again after another decision
+        [noted(3, "33"), Comment("amy", "OWNER", "no, go on", at(4), "44")],  # their own words since
+        [noted(3, "33"), asked(), Comment(BOT, "NONE", questions.relay(1, by="amy"), at(5), "55")],
+    ):
+        hub = FakeHub(item((), thread))
+        run(hub, same)
+        assert [kind for kind, _ in hub.written] == ["comment"]
+
+
+@pytest.mark.parametrize(("since", "posts"), [((), 0), (("no, go on",), 1)], ids=["repeated", "their-words-since"])
+def test_3226_a_note_written_as_its_own_maintainer_is_no_word_of_theirs(since: tuple[str, ...], posts: int) -> None:
+    """With `identity = "host"` shipmill's comments are the maintainer's by login; the agent marker
+    tells the two apart (D-62)"""
+    recorded = dataclasses.replace(noted(3, "33"), login="amy", association="OWNER")
+    hub = FakeHub(item((), [recorded, *(Comment("amy", "OWNER", text, at(4), "44") for text in since)]), "amy")
+    run(hub, NoteRequest(7, "amy", "hold until 2027-01-05"))
+    assert len(hub.written) == posts
 
 
 # -- S-144-2 ---------------------------------------------------------------------------------

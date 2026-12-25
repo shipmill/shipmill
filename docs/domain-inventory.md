@@ -826,7 +826,7 @@ the issue that splits it.
 | `agent_as_person` | Adapter | a report: writes under a person's login that carry the agent marker (spec 012) |
 | `agent_marker` | Model | the agent marker that tells an agent's text from a person's (spec 050); declared in `domain/marks/agent_marker.py` since spec 169, which the flat module imports back |
 | `agents` | Policy | `[agents]`: what the gate starts a session for, and the scope its prompt grants |
-| `answer` | Operations | the relay family: `decision answer`, `goal-plan answer`, `project`, `opportunity accept` (spec 107, spec 143) |
+| `answer` | Operations | the relay family: `goal-plan answer`, `project`, `opportunity accept` (spec 107, spec 143); `decision answer` is `ops.decision_answer` on `ops.relay` (spec 171) |
 | `app` | Adapter | the App's key, JWT and installation checks |
 | `app_create` | Adapter | setup: creates the App (spec 006) |
 | `app_gh` | Mixed: Adapter and Guardrails, #2729, #2731, #2732 | `shipmill gh`'s passthrough to `gh` as the App, and the routing that refuses a record an operation writes (`hold_relay_by_operation`, `hold_wait_by_operation`, `hold_record_by_operation`) and the holds that read a write's arguments (`hold_short_head`, `hold_method`) |

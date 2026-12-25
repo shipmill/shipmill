@@ -1,10 +1,12 @@
 """v2's commands (spec 166 section 2, spec 169 section 2, D-224): one module per command, named by
-its words joined by `_`, such as `commands/state_triage.py` for `state triage`. A command module
-holds:
+its words joined by `_`, such as `commands/state_triage.py` for `state triage`. A hyphen in a word is
+two underscores: `commands/script_pr__gate.py` is `script pr-gate`. A command module holds:
 
 - `HELP`: its one line in `shipmill --help` and its group's
 - `read(...)`: the typed result, which another command may call
-- `run(argv)`: parses the arguments with `arguments` and returns `read`'s result
+- `run(argv)`: parses the arguments with `arguments` and returns `read`'s result, or the
+  `ops.Effect` of an operation that writes, which `commands.frame` runs
+- `OWN_TEXT = True` where its `--text` takes a value, so it chooses no output
 
 It prints nothing: the runner, `commands.entry`, finds the result's view and prints it. `MOVED`
 is read from the names of the folder's own files, so adding a command edits no table.
@@ -17,14 +19,18 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
-from typing import NoReturn, Protocol
+from typing import Any, NoReturn, Protocol
 
 from shipmill import ops
 
 type Words = tuple[str, ...]
 """A command's words, such as `("state", "triage")`"""
 
-NOT_COMMANDS = frozenset({"__init__", "entry"})
+NOT_COMMANDS = frozenset({"__init__", "entry", "frame"})
+
+
+type Answer = ops.Result | ops.Effect[Any] | Iterable[ops.Result]
+"""What a command returns: its result, what its operation did, or a stream's results"""
 
 
 class Command(Protocol):
@@ -32,14 +38,19 @@ class Command(Protocol):
 
     HELP: str
 
-    def run(self, argv: Sequence[str], /) -> ops.Result | Iterable[ops.Result]:
-        """The result of the command given the arguments after its words, or a stream's results"""
+    def run(self, argv: Sequence[str], /) -> Answer:
+        """What the command answers to the arguments after its words"""
+
+
+def words_of(module: str) -> Words:
+    """A module's name as its command's words: `script_pr__gate` is `script pr-gate`"""
+    return tuple(module.replace("__", "-").split("_"))
 
 
 def modules(folder: Path) -> Mapping[Words, str]:
     """Each command of the folder by its words, with its module's name in the package"""
     names = sorted(path.stem for path in folder.glob("*.py") if path.stem not in NOT_COMMANDS)
-    return MappingProxyType({tuple(name.split("_")): name for name in names})
+    return MappingProxyType({words_of(name): name for name in names})
 
 
 MOVED: Mapping[Words, str] = modules(Path(__file__).parent)
@@ -93,14 +104,16 @@ class Arguments(argparse.ArgumentParser):
         raise ops.refuse(ops.Code.BAD_ARGUMENTS, message, " ".join(self.format_usage().split()))
 
 
-def arguments(command: str, about: str, *, checkout: bool = True) -> Arguments:
+def arguments(command: str, about: str, *, checkout: bool = True, own_text: bool = False) -> Arguments:
     """A moved command's parser, with the options every one takes: `--repo`, and `--json` or
     `--text`, which the runner reads. No option is read by its first letters. With checkout False
-    it takes no `--repo PATH`, for a command that reads none and whose own `--repo` names a repo"""
+    it takes no `--repo PATH`, for a command that reads none and whose own `--repo` names a repo. With
+    own_text it takes no output `--text`, for a command that declares `OWN_TEXT`"""
     parser = Arguments(prog=f"shipmill {command}", description=about, allow_abbrev=False)
     if checkout:
         parser.add_argument("--repo", type=Path, default=Path("."), help="the repository checkout (default: .)")
     how = parser.add_mutually_exclusive_group()
     how.add_argument("--json", action="store_true", help="print JSON, the default when stdout is not a terminal")
-    how.add_argument("--text", action="store_true", help="print text, the default on a terminal")
+    if not own_text:
+        how.add_argument("--text", action="store_true", help="print text, the default on a terminal")
     return parser

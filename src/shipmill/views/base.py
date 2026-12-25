@@ -13,7 +13,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from shipmill.ops.done import Done
-from shipmill.ops.result import Failure, Result
+from shipmill.ops.effect import Recorded
+from shipmill.ops.result import Failure, Result, Unfinished
 
 type Lines[T] = Callable[[T, tuple[str, ...]], list[str]]
 """A text exception: the result and the tree headings the reader asked for, to its text's lines,
@@ -169,4 +170,17 @@ FAILURE = View(Failure, text=("command", "refusals"))
 DONE = View(Done, text=("touched", "wrote"))
 """An operation's result (O-3): what it wrote on and its writes"""
 
-BASE: tuple[View[Any], ...] = (RESULT, FAILURE, DONE)
+UNFINISHED = View(Unfinished, text=("command", "refusals", "written"))
+"""A command that failed after a write: each refusal, and the URLs of what it wrote"""
+
+
+def _recorded(answer: Recorded, asked: tuple[str, ...]) -> list[str]:
+    if answer.dry_run:
+        return [line for text in answer.lines for line in text.split("\n")]
+    return [f"already posted: {answer.comment}" if answer.already else str(answer.comment)]
+
+
+RECORDED = View(Recorded, text=("item", "comment", "dry_run", "label_removed", "already", "lines"), exception=_recorded)
+"""An operation whose text is one comment: the comment's URL, or on a dry run what it would write"""
+
+BASE: tuple[View[Any], ...] = (RESULT, FAILURE, UNFINISHED, DONE, RECORDED)

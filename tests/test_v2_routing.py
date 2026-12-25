@@ -90,7 +90,7 @@ def test_s169_1_s169_3_a_run_loads_its_own_view_alone(tmp_path: Path) -> None:
         ("--repo", ".", "settle-minutes"),
         ("state", "setup", "--help"),
         ("--version",),
-        ("decision", "--help"),
+        ("pool", "--help"),
         ("no-such-command",),
         ("--repo",),
         ("--repo", ".", "state", "setup"),
@@ -181,17 +181,33 @@ def test_s169_1_python_m_shipmill_runs_a_moved_command_too(tmp_path: Path) -> No
 
 
 def test_s169_2_moved_names_exactly_the_command_modules() -> None:
-    """S-169-2: `MOVED` is `commands/`'s files by their names' words, the entry point left out,
-    and can't be changed in place"""
-    files = {path.stem for path in FOLDER.glob("*.py")} - {"__init__", "entry"}
+    """S-169-2: `MOVED` is `commands/`'s files by their names' words, the entry point
+    and the write frame left out, and can't be changed in place"""
+    files = {path.stem for path in FOLDER.glob("*.py")} - {"__init__", "entry", "frame"}
     assert set(commands.MOVED.values()) == files
-    assert all("_".join(words) == name for words, name in commands.MOVED.items())
+    assert all("_".join(words).replace("-", "__") == name for words, name in commands.MOVED.items())
     assert ("budget", "spend") in commands.MOVED
     with pytest.raises(TypeError):
         commands.MOVED[("status",)] = "status"  # type: ignore[index]
     for name in files:
         module = entry.load_module(name)
         assert module.HELP and callable(module.run), name
+
+
+# proves: S-171-7
+def test_s171_7_two_underscores_in_a_files_name_are_a_hyphen(tmp_path: Path) -> None:
+    for name in ("script_pr__gate", "script_pr"):
+        (tmp_path / f"{name}.py").touch()
+    names = commands.modules(tmp_path)
+    assert dict(names) == {("script", "pr"): "script_pr", ("script", "pr-gate"): "script_pr__gate"}
+    found = commands.find(["--repo", "x", "script", "pr-gate", "12"], names)
+    assert found is not None
+    assert (found.module, found.rest) == ("script_pr__gate", ("--repo", "x", "12"))
+    assert commands.find(["script", "pr__gate"], names) is None
+
+    here = {words: lambda rest: ops.Result("script pr-gate") for words in names}
+    ran = moved(here, ["script", "--help"], old=lambda given: 0, knows=lambda words: words == ("script",))
+    assert "  script pr-gate  help of script pr-gate\n" in ran.out
 
 
 def test_s169_2_a_new_file_is_a_moved_command(tmp_path: Path) -> None:

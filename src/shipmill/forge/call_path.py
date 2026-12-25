@@ -104,7 +104,7 @@ def wrapped(gh: Path) -> bool:
 
 def _put_token(environ: Mapping[str, str], own: Mapping[str, str]) -> bool:
     """Whether the call's GH_TOKEN is one shipmill's code put there rather than the process's own:
-    an App token (`app_gh.as_app`, TickReads, a product read token) or a decider's. D-188 has the
+    an App token (`forge.writer.as_app`, TickReads, a product read token) or a decider's. D-188 has the
     place that puts an App token name its bucket in SHIPMILL_GH_BUCKET (S-155-3); one that names
     none, a decider's, is not the host's login, so its call is not charged to `host`"""
     token = environ.get("GH_TOKEN", "")

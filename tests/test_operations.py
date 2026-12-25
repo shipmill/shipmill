@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import answer, decision_note, decision_veto, model, moves, operations, question_family
+from shipmill import answer, decision_note, decision_veto, moves, operations, question_family
 from shipmill.agent_marker import marked
 from shipmill.answer import Comment, Composed, Kind
 from shipmill.cli import main
@@ -24,7 +24,7 @@ from shipmill.operations import Code, Done, Next, Refusal, Refused
 
 from . import questions
 from . import writes as wt
-from .test_answer import BOT, MAINTAINERS, QUESTION, FakeHub, asked, at, compose, decision, goal_plan, item, opportunity
+from .test_answer import BOT, MAINTAINERS, FakeHub, asked, at, compose, goal_plan, item, opportunity
 from .test_app import FakeSigner
 from .test_app_gh import Host, checkout, host
 from .test_app_gh_relay_question import HOST_CONFIG
@@ -46,8 +46,7 @@ def codes(raised: pytest.ExceptionInfo[Refused]) -> list[Code]:
 
 
 def test_s143_1_every_code_has_a_rule_source_and_only_failed_has_none() -> None:
-    assert set(operations.RULES) == set(Code)
-    assert [code for code, rule in operations.RULES.items() if rule is None] == [Code.FAILED]
+    assert [code for code in Code if code.rule is None] == [Code.FAILED]
     with pytest.raises(ReleaseError, match="names no rule"):
         Refusal(Code.FAILED, "a read failed", rule="D-1")
 
@@ -75,29 +74,15 @@ GOALS = frozenset({"G-1"})
 
 
 def _not_maintainer() -> None:
-    answer.compose(
-        item(["needs-decision"], [asked()]),
-        dataclasses.replace(decision("1"), by="zed"),
-        BOT,
-        MAINTAINERS,
-        lambda: GOALS,
-    )
-
-
-def _no_open_question() -> None:
-    compose(item(), decision("1"))
+    compose(item(["goal-plan"], body=PLAN), dataclasses.replace(goal_plan("accept"), by="zed"))
 
 
 def _open_question() -> None:
     decision_note.compose(item(["needs-decision"], [asked()]), NoteRequest(7, "amy", "keep it"), BOT, MAINTAINERS)
 
 
-def _no_such_option() -> None:
-    compose(item(["needs-decision"], [asked()]), decision("9"))
-
-
 def _bad_arguments() -> None:
-    compose(item(["needs-decision"], [asked()]), decision(None, own="  "))
+    compose(item(["goal-plan"], body=PLAN), goal_plan("decline", reason="a\nb"))
 
 
 def _not_this_kind() -> None:
@@ -134,9 +119,7 @@ def _no_decided_comment() -> None:
 # each code and the case that raises it; RELAY_BY_OPERATION and FAILED have their own tests below
 TRIGGERS: dict[Code, Callable[[], None]] = {
     Code.NOT_MAINTAINER: _not_maintainer,
-    Code.NO_OPEN_QUESTION: _no_open_question,
     Code.OPEN_QUESTION: _open_question,
-    Code.NO_SUCH_OPTION: _no_such_option,
     Code.BAD_ARGUMENTS: _bad_arguments,
     Code.NOT_THIS_KIND: _not_this_kind,
     Code.ITEM_CLOSED: _item_closed,
@@ -153,6 +136,10 @@ PR_GATE = "tests/test_pr_gate_json.py::"  # spec 154's pr_gate.py part
 PR_GATE_CODES = tuple(SCENARIOS)
 PR_OPEN = "tests/test_pr_open.py::"
 ELSEWHERE = {
+    Code.NO_OPEN_QUESTION: (
+        "tests/test_decision_answer.py::test_s107_3_an_item_with_no_question_names_the_command_that_fits"
+    ),
+    Code.NO_SUCH_OPTION: "tests/test_decision_answer.py::test_s107_3_an_answer_no_reader_counts_is_refused",
     Code.TEXT_EDITED: (
         "tests/test_s160_reading_once.py::"
         "test_s160_10_record_refuses_a_text_that_is_not_there_or_is_shipmills_own_or_was_edited_since"
@@ -242,16 +229,6 @@ def test_s143_6_each_relay_refusal_carries_its_code(code: Code) -> None:
 
 
 # -- S-143-4 ---------------------------------------------------------------------------------
-
-
-def test_s143_4_decision_answer_reports_every_independent_rule_at_once() -> None:
-    req = dataclasses.replace(decision("1"), by="zed")
-    with pytest.raises(Refused) as raised:
-        answer.compose(item(), req, BOT, MAINTAINERS, lambda: GOALS)
-    assert codes(raised) == [Code.NOT_MAINTAINER, Code.NO_OPEN_QUESTION]
-    first, second = raised.value.refusals
-    assert (first.next, second.next) == (Next.MAINTAINER, Next.YOU)
-    assert second.fix is not None and "decision note 7 --by zed" in second.fix
 
 
 def test_s143_4_decision_note_and_veto_report_both_too() -> None:
@@ -364,23 +341,6 @@ def _writes(gh: FakeGh) -> list[list[str]]:
     return [call for call in gh.calls if wt.step(call) in (wt.COMMENT, ["issue", "edit"], ["pr", "comment"])]
 
 
-def test_s143_2_decision_answer_json_prints_one_result(
-    tmp_path: Path, host: Host, capsys: pytest.CaptureFixture[str]
-) -> None:
-    root = checkout(tmp_path, HOST_CONFIG)
-    gh = ThreadGh(labels=("needs-decision",), thread=((BOT, "NONE", marked(QUESTION)),))
-    assert _run(root, host, gh, "decision", "answer", "7", "1", "--json") == 0
-    out, err = capsys.readouterr()
-    found = json.loads(out)
-    assert found["ok"] is True and found["operation"] == "decision answer" and found["item"].endswith("#7")
-    assert found["result"] == {
-        "comment": "https://github.com/o/r/issues/7#issuecomment-1",
-        "dry_run": False,
-        "label_removed": True,
-    }
-    assert err == ""
-
-
 @pytest.mark.parametrize(
     ("args", "thread", "removed"),
     [
@@ -430,15 +390,15 @@ def test_s143_3_a_refusal_json_prints_every_refusal_writes_nothing_and_exits_2(
 ) -> None:
     root = checkout(tmp_path, HOST_CONFIG)
     gh = ThreadGh(labels=())
-    assert _run(root, host, gh, "decision", "answer", "7", "1", "--json", by="zed") == 2
+    assert _run(root, host, gh, "decision", "veto", "7", "--json", by="zed") == 2
     out, err = capsys.readouterr()
     found = json.loads(out)
-    assert (found["ok"], found["operation"]) == (False, "decision answer")
-    assert [r["code"] for r in found["refusals"]] == ["NOT_MAINTAINER", "NO_OPEN_QUESTION"]
+    assert (found["ok"], found["operation"]) == (False, "decision veto")
+    assert [r["code"] for r in found["refusals"]] == ["NOT_MAINTAINER", "NO_DECIDED_COMMENT"]
     for refusal in found["refusals"]:
         assert set(refusal) == {"code", "rule", "message", "fix", "next"}
     assert [r["next"] for r in found["refusals"]] == ["maintainer", "you"]
-    assert found["refusals"][1]["rule"] == "S-107-3"
+    assert found["refusals"][1]["rule"] == Code.NO_DECIDED_COMMENT.rule
     assert err == "" and _writes(gh) == []
 
 
@@ -448,7 +408,7 @@ def test_s143_3_without_json_each_refusal_line_starts_with_its_code(
     root = checkout(tmp_path, HOST_CONFIG)
     gh = ThreadGh(labels=())
     with pytest.raises(Refused) as raised:
-        _run(root, host, gh, "decision", "answer", "7", "1", by="zed")
+        _run(root, host, gh, "decision", "veto", "7", by="zed")
     assert raised.value.lines()[0].startswith("NOT_MAINTAINER: --by zed")
     assert _writes(gh) == []
 
@@ -457,20 +417,8 @@ def test_s143_3_a_failure_after_the_relay_names_what_it_wrote() -> None:
     found = json.loads(operations.as_json("project focus", "o/r#7", ReleaseError("label failed"), "https://x/1"))
     assert (found["ok"], found["written"], found["refusals"][0]["code"]) == (False, "https://x/1", "FAILED")
     written = operations.Written("needs-decision is still on", "https://x/2", touched=(ItemRef("o/r", 7),))
-    assert json.loads(operations.as_json("decision answer", "o/r#7", written))["written"] == "https://x/2"
-    assert "written" not in json.loads(operations.as_json("decision answer", "o/r#7", ReleaseError("read failed")))
-
-
-def test_s143_3_decision_answer_raises_written_when_the_label_stays() -> None:
-    @dataclass
-    class StuckHub(FakeHub):
-        def unlabel(self, found: answer.Item) -> model.Labelled:
-            raise ReleaseError("HTTP 502")
-
-    hub = StuckHub(item(["needs-decision"], [asked()]))
-    with pytest.raises(operations.Written) as raised:
-        answer.run(decision("1"), hub, MAINTAINERS, lambda: GOALS, lambda _line: None)
-    assert raised.value.comment == "https://github.com/o/r/issues/7#issuecomment-1"
+    assert json.loads(operations.as_json("project hold", "o/r#7", written))["written"] == "https://x/2"
+    assert "written" not in json.loads(operations.as_json("project hold", "o/r#7", ReleaseError("read failed")))
 
 
 def test_s143_5_a_failed_read_is_refused_as_failed(

@@ -666,7 +666,7 @@ def test_s158_33_an_operate_hold_issue_shows_on_the_next_read(tmp_path: Path) ->
 @pytest.mark.parametrize(
     ("operation", "shows"),
     [
-        ("decision answer", "relay"),
+        ("decision veto", "relay"),
         ("project hold", "held"),
         ("opportunity accept", "planned"),
         ("link", "blocked"),
@@ -703,7 +703,6 @@ def test_s158_33_an_operations_write_shows_on_the_next_read_with_no_read_of_gith
     facts = found.facts
     if shows == "relay":
         assert any(m.kind == "relay" for c in facts.comments for m in c.marks)
-        assert "needs-decision" not in facts.labels
     elif shows == "blocked":
         assert facts.blocked_by == (ItemRef(APP_REPO, 8),)
     else:
