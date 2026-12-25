@@ -343,6 +343,19 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         "git on the checkout, as `forge.push` reads it. Removed by 4.4, the releases",
     ),
     (
+        "shipmill.store.spec_tree",
+        "shipmill.gitrepo",
+        ("Git", "REMOTE"),
+        "git on the checkout, as `forge.push` reads it. Removed by 4.4, the releases",
+    ),
+    (
+        "shipmill.store.spec_tree",
+        "shipmill.scripts",
+        ("specs",),
+        "a spec's format, as `specs.py check` reads it, and the module its checks run as in a child. Removed by 4.6,"
+        " with the old tree",
+    ),
+    (
         "shipmill.commands.marker_render",
         "shipmill.cli_command",
         (),
@@ -451,6 +464,9 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
             "shipmill.ops.claim",
             "shipmill.ops.readings",
             "shipmill.ops.pr_open",
+            "shipmill.ops.pull_rules",
+            "shipmill.ops.spec_open",
+            "shipmill.ops.spec_adopt",
             "shipmill.ops.link",
             "shipmill.ops.wait",
             "shipmill.ops.project_check",
@@ -493,7 +509,7 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
                 "4.5, with `app-login`",
             ),
             ("app_login", ("Writer",), "the same", "4.5, with `app-login`"),
-            ("gitrepo", ("Git",), "git on the checkout, as `forge.push` reads it", "4.4, the releases"),
+            ("gitrepo", ("REMOTE", "Git"), "git on the checkout, as `forge.push` reads it", "4.4, the releases"),
         )
     ),
     (

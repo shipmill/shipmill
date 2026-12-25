@@ -1,4 +1,4 @@
-"""What a `git push` would send, under its old name for `spec open` and `revert open`:
+"""What a `git push` would send, under its old name for `revert open`:
 `forge.push` (spec 169, slice 25). It goes with its last importer"""
 
 from shipmill.forge.push import MISSING_REF as MISSING_REF

@@ -66,7 +66,7 @@ send, before any token, as S-055-17 reads the plan; so does a pull request the A
 - A refusal exits 2 without running gh, naming each line that is missing, given twice, or out
   of form, by its key
 
-`shipmill spec open` (`src/shipmill/spec_open.py`) and `shipmill revert open`
+`shipmill spec open` (`src/shipmill/ops/spec_open.py`) and `shipmill revert open`
 (`src/shipmill/revert.py`) open their pull request through shipmill gh, so their bodies carry
 the two lines too: in a gate session as above, and elsewhere from a new `--session <id|none>`
 flag (a UUID writes `steered`, `none` writes `hand`). Outside a gate session without

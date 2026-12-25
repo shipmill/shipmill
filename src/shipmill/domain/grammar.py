@@ -113,8 +113,9 @@ TRIAGE_STATE = re.compile(r"[A-Z][A-Z_]*")
 # a held project's head
 SPEC_FILE = re.compile(r"(?<![\w.-])docs/specs/\d{3,}-[a-z0-9]+(?:-[a-z0-9]+)*\.md(?![\w-]|\.\w)")
 # A line typed in a pull request's body that counts for nothing since spec 160: `Spec for #N`, whose pair
-# `spec open` writes, and `Part of #N`, whose pair `pr open --part-of` writes
-TYPED_SPEC_FOR = re.compile(r"^\s*(?:[-*]\s+)?Spec for\s+(?:[\w.-]+/[\w.-]+)?#[0-9]+\b")
+# `spec open` writes, its repo and number read by `spec adopt`, and `Part of #N`, whose pair `pr open --part-of`
+# writes
+TYPED_SPEC_FOR = re.compile(r"^\s*(?:[-*]\s+)?Spec for\s+([\w.-]+/[\w.-]+)?#([0-9]+)\b")
 TYPED_PART_OF = re.compile(r"^\s*(?:[-*]\s+)?Part of:?\s+(?:[\w.-]+/[\w.-]+)?#[0-9]+\b", re.IGNORECASE)
 SPEC_TITLE = re.compile(r"^# S-\d{3,}: \S")
 SPEC_STATUS = re.compile(r"^status: (\S+)$")

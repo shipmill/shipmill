@@ -221,7 +221,9 @@ their operation makes, and keeps D-34's rule that an agent's pull request carrie
   checkout with no identity chosen, spec 037's refusal still comes first
 - S-156-9: `shipmill spec open` opens its `Spec for #N` pull request with no plan through
   `src/shipmill/pr_open.py`, and `shipmill revert open` opens its pull request with its plan
-  through it, each with its origin lines; neither is refused by `PULL_REQUEST_BY_OPERATION`
+  through it, each with its origin lines; neither is refused by `PULL_REQUEST_BY_OPERATION`.
+  Amended by spec 171 (S-171-34): the shared operation is `open_pull` of
+  `src/shipmill/ops/pull_open.py`
 - S-156-10: `hold_plan` is gone from `src/shipmill/pr_plan.py` and `src/shipmill/cli.py`, and
   `shipmill gh` reads no `pr create` body for a plan
 - S-156-11: every code this spec adds is in `Code` with a rule source in `RULES`, and a test

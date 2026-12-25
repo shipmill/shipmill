@@ -98,7 +98,7 @@ Adds: `specs.py contradictions --new-only`
 
 ### Where it runs
 
-- **`shipmill spec open`** (`src/shipmill/spec_open.py`, spec 053) runs `specs.py
+- **`shipmill spec open`** (`src/shipmill/ops/spec_open.py`, spec 053) runs `specs.py
   contradictions --new-only` on the spec against origin's default branch after `specs.py
   check` and before its first write. A finding stops it: it exits 2, prints each finding, and
   pushes, opens, and comments nothing, as its other checks do. A finding the default branch's

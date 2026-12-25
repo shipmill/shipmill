@@ -1,0 +1,618 @@
+{
+ "version": "0.411.0",
+ "text": true,
+ "app_id": 4242,
+ "config": "name = \"demo\"\nmode = \"release\"\nbranch = \"main\"\nversion_files = \"pyproject\"\n\n[changelog]\nstyle = \"keep-a-changelog\"\n\n[bump]\nfrom = \"headings\"\nmajor = [\"Breaking\"]\nminor = [\"Added\", \"Changed\"]\npatch = [\"Fixed\"]\n\n[lanes.dev]\nquiet_minutes = 30\n\n[lanes.rc]\nschedule = [\"daily 07:00 UTC\"]\ngithub_release = true\n\n[lanes.stable]\npromote_from = \"rc\"\nschedule = [\"Mon 07:00 UTC\"]\ngithub_release = true\ndispatch = [\"publish.yml\"]\n\n[lanes.hotfix]\ngithub_release = true\n\n[[version_lines]]\nfile = \"README.md\"\npattern = 'demo \\S+$'\nreplace = \"demo {version}\"\n\n[agents]\nprompt = \"/t\"\napp_id = 4242\n",
+ "files": {
+  "docs/decisions.md": "# Decisions\n\n## D-1: Old\n\n- Decided: 2026-10-03, in o/r#1\n- Rule: r\n- Why: w\n- Applies to: x\n- Enforced by: review\n- Superseded by: D-2\n\n## D-2: New\n\n- Decided: 2026-10-03, in o/r#2\n- Rule: r\n- Why: w\n- Applies to: x\n- Enforced by: review\n- Supersedes: D-1\n"
+ },
+ "work": {},
+ "heads": {
+  "41": {
+   "docs/specs/001-dry-run.md": "# S-001: Dry run for the tool\n\nstatus: approved\nserves: G-1\n\n## Problem\n\nRuns write files.\n\n## Behaviour\n\nAdds the `--dry-run` flag.\n\n## Acceptance criteria\n\n- S-001-1: tool run --dry-run writes nothing\n\n## Out of scope\n\n- Undo\n\n## Decisions relied on\n\n- D-2\n\n## Issues\n\n## Verification\n"
+  },
+  "42": {
+   "docs/specs/001-dry-run.md": "# S-001: Dry run for the tool\n\nstatus: approved\nserves: G-1\n\n## Problem\n\nRuns write files.\n\n## Behaviour\n\nAdds the `--dry-run` flag.\n\n## Acceptance criteria\n\n- S-001-1: tool run --dry-run writes nothing\n\n## Out of scope\n\n- Undo\n\n## Decisions relied on\n\n- D-2\n\n## Issues\n\n## Verification\n"
+  },
+  "43": {
+   "docs/specs/001-dry-run.md": "# S-001: Dry run for the tool\n\nstatus: approved\nserves: G-1\n\n## Problem\n\nRuns write files.\n\n## Behaviour\n\nAdds the `--dry-run` flag.\n\n## Acceptance criteria\n\n- S-001-1: tool run --dry-run writes nothing\n\n## Out of scope\n\n- Undo\n\n## Decisions relied on\n\n- D-2\n\n## Issues\n\n## Verification\n"
+  },
+  "44": {
+   "docs/specs/001-dry-run.md": "# S-001: Dry run for the tool\n\nstatus: approved\nserves: G-1\n\n## Problem\n\nRuns write files.\n\n## Behaviour\n\nAdds the `--dry-run` flag.\n\n## Acceptance criteria\n\n- S-001-1: tool run --dry-run writes nothing\n\n## Out of scope\n\n- Undo\n\n## Decisions relied on\n\n- D-2\n\n## Issues\n\n## Verification\n"
+  },
+  "45": {
+   "docs/specs/001-dry-run.md": "# S-001: Dry run for the tool\n\nstatus: approved\nserves: G-1\n\n## Problem\n\nRuns write files.\n\n## Behaviour\n\nAdds the `--dry-run` flag.\n\n## Acceptance criteria\n\n- S-001-1: tool run --dry-run writes nothing\n\n## Out of scope\n\n- Undo\n\n## Decisions relied on\n\n- D-2\n\n## Issues\n\n## Verification\n"
+  },
+  "46": {
+   "docs/specs/001-dry-run.md": "# S-001: Dry run for the tool\n\nstatus: draft\nserves: G-1\n\n## Problem\n\nRuns write files.\n\n## Behaviour\n\nAdds the `--dry-run` flag.\n\n## Acceptance criteria\n\n- S-001-1: tool run --dry-run writes nothing\n\n## Out of scope\n\n- Undo\n\n## Decisions relied on\n\n- D-2\n\n## Issues\n\n## Verification\n"
+  },
+  "47": {
+   "notes.md": "No spec\n"
+  },
+  "48": {
+   "docs/specs/001-dry-run.md": "# S-001: Dry run for the tool\n\nstatus: approved\nserves: G-1\n\n## Problem\n\nRuns write files.\n\n## Behaviour\n\nAdds the `--dry-run` flag.\n\n## Acceptance criteria\n\n- S-001-1: tool run --dry-run writes nothing\n\n## Out of scope\n\n- Undo\n\n## Decisions relied on\n\n- D-2\n\n## Issues\n\n## Verification\n"
+  },
+  "49": {
+   "docs/specs/001-dry-run.md": "# S-001: Dry run for the tool\n\nstatus: approved\nserves: G-1\n\n## Problem\n\nRuns write files.\n\n## Behaviour\n\nAdds the `--dry-run` flag to `src/missing.py`.\n\n## Acceptance criteria\n\n- S-001-1: tool run --dry-run writes nothing\n\n## Out of scope\n\n- Undo\n\n## Decisions relied on\n\n- D-2\n\n## Issues\n\n## Verification\n"
+  },
+  "50": {
+   "docs/specs/001-dry-run.md": "# S-001: Dry run for the tool\n\nstatus: approved\nserves: G-1\n\n## Problem\n\nRuns write files.\n\n## Behaviour\n\nAdds the `--dry-run` flag.\n\n## Acceptance criteria\n\n- S-001-1: tool run --dry-run writes nothing\n\n## Out of scope\n\n- Undo\n\n## Decisions relied on\n\n- D-2\n\n## Issues\n\n## Verification\n"
+  }
+ },
+ "recording": {
+  "repo": "romamo/demo",
+  "viewer": "shipmill-demo[bot]",
+  "items": {
+   "7": {
+    "issue": {
+     "number": 7,
+     "state": "open",
+     "title": "Which way?",
+     "body": "",
+     "labels": [],
+     "user": {
+      "login": "shipmill-demo[bot]",
+      "type": "Bot"
+     },
+     "author_association": "NONE",
+     "created_at": "2026-12-20T10:00:00Z"
+    },
+    "comments": []
+   },
+   "8": {
+    "issue": {
+     "number": 8,
+     "state": "closed",
+     "title": "Which way?",
+     "body": "",
+     "labels": [],
+     "user": {
+      "login": "shipmill-demo[bot]",
+      "type": "Bot"
+     },
+     "author_association": "NONE",
+     "created_at": "2026-12-20T10:00:00Z"
+    },
+    "comments": []
+   },
+   "41": {
+    "issue": {
+     "number": 41,
+     "state": "open",
+     "title": "Which way?",
+     "body": "Spec for #7\n\nAdds the dry run.\n\nWritten by shipmill.\n<!-- shipmill:agent -->",
+     "labels": [],
+     "user": {
+      "login": "shipmill-demo[bot]",
+      "type": "Bot"
+     },
+     "author_association": "NONE",
+     "created_at": "2026-12-20T10:00:00Z",
+     "pull_request": {
+      "head": "spec/41",
+      "base": "main"
+     }
+    },
+    "comments": []
+   },
+   "42": {
+    "issue": {
+     "number": 42,
+     "state": "open",
+     "title": "Which way?",
+     "body": "Spec for #7\n\nAdds the dry run.\n\nWritten by shipmill.\n<!-- shipmill:agent -->",
+     "labels": [],
+     "user": {
+      "login": "amy",
+      "type": "User"
+     },
+     "author_association": "NONE",
+     "created_at": "2026-12-20T10:00:00Z",
+     "pull_request": {
+      "head": "spec/42",
+      "base": "main"
+     }
+    },
+    "comments": []
+   },
+   "43": {
+    "issue": {
+     "number": 43,
+     "state": "open",
+     "title": "Which way?",
+     "body": "Spec for #7\n\nAdds the dry run.",
+     "labels": [],
+     "user": {
+      "login": "shipmill-demo[bot]",
+      "type": "Bot"
+     },
+     "author_association": "NONE",
+     "created_at": "2026-12-20T10:00:00Z",
+     "pull_request": {
+      "head": "spec/43",
+      "base": "main"
+     }
+    },
+    "comments": []
+   },
+   "44": {
+    "issue": {
+     "number": 44,
+     "state": "open",
+     "title": "Which way?",
+     "body": "Adds the spec\n\nWritten by shipmill.\n<!-- shipmill:agent -->",
+     "labels": [],
+     "user": {
+      "login": "shipmill-demo[bot]",
+      "type": "Bot"
+     },
+     "author_association": "NONE",
+     "created_at": "2026-12-20T10:00:00Z",
+     "pull_request": {
+      "head": "spec/44",
+      "base": "main"
+     }
+    },
+    "comments": []
+   },
+   "45": {
+    "issue": {
+     "number": 45,
+     "state": "open",
+     "title": "Which way?",
+     "body": "Spec for #8\n\nWritten by shipmill.\n<!-- shipmill:agent -->",
+     "labels": [],
+     "user": {
+      "login": "shipmill-demo[bot]",
+      "type": "Bot"
+     },
+     "author_association": "NONE",
+     "created_at": "2026-12-20T10:00:00Z",
+     "pull_request": {
+      "head": "spec/45",
+      "base": "main"
+     }
+    },
+    "comments": []
+   },
+   "46": {
+    "issue": {
+     "number": 46,
+     "state": "open",
+     "title": "Which way?",
+     "body": "Spec for #7\n\nAdds the dry run.\n\nWritten by shipmill.\n<!-- shipmill:agent -->",
+     "labels": [],
+     "user": {
+      "login": "shipmill-demo[bot]",
+      "type": "Bot"
+     },
+     "author_association": "NONE",
+     "created_at": "2026-12-20T10:00:00Z",
+     "pull_request": {
+      "head": "spec/46",
+      "base": "main"
+     }
+    },
+    "comments": []
+   },
+   "47": {
+    "issue": {
+     "number": 47,
+     "state": "open",
+     "title": "Which way?",
+     "body": "Spec for #7\n\nAdds the dry run.\n\nWritten by shipmill.\n<!-- shipmill:agent -->",
+     "labels": [],
+     "user": {
+      "login": "shipmill-demo[bot]",
+      "type": "Bot"
+     },
+     "author_association": "NONE",
+     "created_at": "2026-12-20T10:00:00Z",
+     "pull_request": {
+      "head": "spec/47",
+      "base": "main"
+     }
+    },
+    "comments": []
+   },
+   "48": {
+    "issue": {
+     "number": 48,
+     "state": "closed",
+     "title": "Which way?",
+     "body": "Spec for #7\n\nAdds the dry run.\n\nWritten by shipmill.\n<!-- shipmill:agent -->",
+     "labels": [],
+     "user": {
+      "login": "shipmill-demo[bot]",
+      "type": "Bot"
+     },
+     "author_association": "NONE",
+     "created_at": "2026-12-20T10:00:00Z",
+     "pull_request": {
+      "head": "spec/48",
+      "base": "main"
+     }
+    },
+    "comments": []
+   },
+   "49": {
+    "issue": {
+     "number": 49,
+     "state": "open",
+     "title": "Which way?",
+     "body": "Filed by shipmill; depends on #8.\n<!-- shipmill:item depends=#8 -->\n\nSpec for #7\n\nAdds the dry run.\n\nWritten by shipmill.\n<!-- shipmill:agent -->",
+     "labels": [],
+     "user": {
+      "login": "shipmill-demo[bot]",
+      "type": "Bot"
+     },
+     "author_association": "NONE",
+     "created_at": "2026-12-20T10:00:00Z",
+     "pull_request": {
+      "head": "spec/49",
+      "base": "main"
+     }
+    },
+    "comments": []
+   },
+   "50": {
+    "issue": {
+     "number": 50,
+     "state": "open",
+     "title": "Which way?",
+     "body": "Spec for #7\nSpec for #8\n\nWritten by shipmill.\n<!-- shipmill:agent -->",
+     "labels": [],
+     "user": {
+      "login": "shipmill-demo[bot]",
+      "type": "Bot"
+     },
+     "author_association": "NONE",
+     "created_at": "2026-12-20T10:00:00Z",
+     "pull_request": {
+      "head": "spec/50",
+      "base": "main"
+     }
+    },
+    "comments": []
+   }
+  },
+  "reads": {}
+ },
+ "runs": [
+  {
+   "name": "dry run",
+   "args": [
+    "spec",
+    "adopt",
+    "41",
+    "--dry-run"
+   ],
+   "code": 0,
+   "answer": {
+    "lines": [
+     "would write into romamo/demo#41's body:",
+     "Filed by shipmill; spec for #7.",
+     "<!-- shipmill:item spec_for=#7 -->",
+     "",
+     "Spec for #7",
+     "",
+     "Adds the dry run.",
+     "",
+     "Written by shipmill.",
+     "<!-- shipmill:agent -->"
+    ]
+   },
+   "at": "2026-12-25T10:35Z",
+   "left": {
+    "refs": {},
+    "commits": {}
+   },
+   "pushed": {},
+   "writes": []
+  },
+  {
+   "name": "adopts",
+   "args": [
+    "spec",
+    "adopt",
+    "41"
+   ],
+   "code": 0,
+   "answer": {
+    "lines": [
+     "romamo/demo#41 names #7 as its feature issue"
+    ]
+   },
+   "at": "2026-12-25T10:35Z",
+   "left": {
+    "refs": {},
+    "commits": {}
+   },
+   "pushed": {},
+   "writes": [
+    {
+     "method": "PATCH",
+     "target": "repos/romamo/demo/pulls/41",
+     "body": {
+      "body": "Filed by shipmill; spec for #7.\n<!-- shipmill:item spec_for=#7 -->\n\nSpec for #7\n\nAdds the dry run.\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    }
+   ]
+  },
+  {
+   "name": "twice",
+   "then": true,
+   "args": [
+    "spec",
+    "adopt",
+    "41"
+   ],
+   "code": 0,
+   "answer": {
+    "lines": [
+     "romamo/demo#41 names #7 by its `item spec_for=` pair already; nothing was written"
+    ]
+   },
+   "at": "2026-12-25T10:35Z",
+   "left": {
+    "refs": {},
+    "commits": {}
+   },
+   "pushed": {},
+   "writes": []
+  },
+  {
+   "name": "a pair with other keys, and a contradiction",
+   "args": [
+    "spec",
+    "adopt",
+    "49"
+   ],
+   "code": 0,
+   "answer": {
+    "lines": [
+     "romamo/demo#49 names #7 as its feature issue"
+    ]
+   },
+   "at": "2026-12-25T10:35Z",
+   "left": {
+    "refs": {},
+    "commits": {}
+   },
+   "pushed": {},
+   "writes": [
+    {
+     "method": "PATCH",
+     "target": "repos/romamo/demo/pulls/49",
+     "body": {
+      "body": "Filed by shipmill; spec for #7; depends on #8.\n<!-- shipmill:item spec_for=#7 depends=#8 -->\n\nSpec for #7\n\nAdds the dry run.\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    }
+   ]
+  },
+  {
+   "name": "a person's pull request",
+   "args": [
+    "spec",
+    "adopt",
+    "42"
+   ],
+   "code": 2,
+   "answer": {
+    "lines": [],
+    "refused": "#42 was opened by amy, not by shipmill's App, and spec adopt writes into the App's own pull request alone; open the spec's pull request with `spec open`"
+   },
+   "at": "2026-12-25T10:35Z",
+   "left": {
+    "refs": {},
+    "commits": {}
+   },
+   "pushed": {},
+   "writes": []
+  },
+  {
+   "name": "a person's body",
+   "args": [
+    "spec",
+    "adopt",
+    "43"
+   ],
+   "code": 2,
+   "answer": {
+    "lines": [],
+    "refused": "#43's body carries no agent marker, so it is a person's prose (D-62): read it with `readings record 43 --of body --edited <time> spec_for=#<issue>`"
+   },
+   "at": "2026-12-25T10:35Z",
+   "left": {
+    "refs": {},
+    "commits": {}
+   },
+   "pushed": {},
+   "writes": []
+  },
+  {
+   "name": "no line",
+   "args": [
+    "spec",
+    "adopt",
+    "44"
+   ],
+   "code": 2,
+   "answer": {
+    "lines": [],
+    "refused": "#44's body has no `Spec for #N` line, so nothing says which issue it is for: add the line for its open feature issue with `gh pr edit 44 --body-file <file>` through shipmill, then run it again"
+   },
+   "at": "2026-12-25T10:35Z",
+   "left": {
+    "refs": {},
+    "commits": {}
+   },
+   "pushed": {},
+   "writes": []
+  },
+  {
+   "name": "two issues",
+   "args": [
+    "spec",
+    "adopt",
+    "50"
+   ],
+   "code": 2,
+   "answer": {
+    "lines": [],
+    "refused": "#50's `Spec for` lines name romamo/demo#7, romamo/demo#8, not one issue of romamo/demo alone"
+   },
+   "at": "2026-12-25T10:35Z",
+   "left": {
+    "refs": {},
+    "commits": {}
+   },
+   "pushed": {},
+   "writes": []
+  },
+  {
+   "name": "closed issue",
+   "args": [
+    "spec",
+    "adopt",
+    "45"
+   ],
+   "code": 2,
+   "answer": {
+    "lines": [],
+    "refused": "#8 in romamo/demo is closed; --issue names the spec's open feature issue"
+   },
+   "at": "2026-12-25T10:35Z",
+   "left": {
+    "refs": {},
+    "commits": {}
+   },
+   "pushed": {},
+   "writes": []
+  },
+  {
+   "name": "draft",
+   "args": [
+    "spec",
+    "adopt",
+    "46"
+   ],
+   "code": 2,
+   "answer": {
+    "lines": [],
+    "refused": "docs/specs/001-dry-run.md is draft, and a spec pull request opens for an approved spec: set `status: approved` once it holds what the maintainer approves by merging it"
+   },
+   "at": "2026-12-25T10:36Z",
+   "left": {
+    "refs": {},
+    "commits": {}
+   },
+   "pushed": {},
+   "writes": []
+  },
+  {
+   "name": "no spec",
+   "args": [
+    "spec",
+    "adopt",
+    "47"
+   ],
+   "code": 2,
+   "answer": {
+    "lines": [],
+    "refused": "#47 adds no docs/specs/NNN-<slug>.md, so it is no spec pull request"
+   },
+   "at": "2026-12-25T10:36Z",
+   "left": {
+    "refs": {},
+    "commits": {}
+   },
+   "pushed": {},
+   "writes": []
+  },
+  {
+   "name": "closed",
+   "args": [
+    "spec",
+    "adopt",
+    "48"
+   ],
+   "code": 2,
+   "answer": {
+    "lines": [],
+    "refused": "#48 in romamo/demo is not open, so it needs no feature issue to land"
+   },
+   "at": "2026-12-25T10:36Z",
+   "left": {
+    "refs": {},
+    "commits": {}
+   },
+   "pushed": {},
+   "writes": []
+  },
+  {
+   "name": "write fails",
+   "args": [
+    "spec",
+    "adopt",
+    "41"
+   ],
+   "fail": {
+    "0": {
+     "stderr": "gh: Validation Failed (HTTP 422)",
+     "landed": false
+    }
+   },
+   "code": 2,
+   "answer": {
+    "lines": [],
+    "refused": "gh: Validation Failed (HTTP 422)shipmill: gh pr edit 41 exited 1, so its body may be as it was: run it again"
+   },
+   "at": "2026-12-25T10:36Z",
+   "left": {
+    "refs": {},
+    "commits": {}
+   },
+   "pushed": {},
+   "writes": [
+    {
+     "method": "PATCH",
+     "target": "repos/romamo/demo/pulls/41",
+     "body": {
+      "body": "Filed by shipmill; spec for #7.\n<!-- shipmill:item spec_for=#7 -->\n\nSpec for #7\n\nAdds the dry run.\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    }
+   ]
+  },
+  {
+   "name": "retry",
+   "then": true,
+   "args": [
+    "spec",
+    "adopt",
+    "41"
+   ],
+   "code": 0,
+   "answer": {
+    "lines": [
+     "romamo/demo#41 names #7 as its feature issue"
+    ]
+   },
+   "at": "2026-12-25T10:36Z",
+   "left": {
+    "refs": {},
+    "commits": {}
+   },
+   "pushed": {},
+   "writes": [
+    {
+     "method": "PATCH",
+     "target": "repos/romamo/demo/pulls/41",
+     "body": {
+      "body": "Filed by shipmill; spec for #7.\n<!-- shipmill:item spec_for=#7 -->\n\nSpec for #7\n\nAdds the dry run.\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    }
+   ]
+  }
+ ]
+}

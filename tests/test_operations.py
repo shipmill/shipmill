@@ -152,6 +152,9 @@ ELSEWHERE = {
     Code.SERVES_UNLISTED: PR_OPEN + "test_s156_2_a_missing_line_and_an_unlisted_goal_are_named_in_one_call",
     Code.DIRECTION_UNREADABLE: PR_OPEN + "test_s156_4_an_unreadable_direction_names_product_check",
     Code.ORIGIN_SESSION: PR_OPEN + "test_s156_5_a_session_that_names_no_origin_is_refused",
+    # spec 171 slice 19: spec open, each triggered in tests/test_spec_open.py
+    Code.SPEC_UNREADY: "tests/test_spec_open.py::test_s053_5_a_spec_not_approved_is_refused",
+    Code.BRANCH_TAKEN: "tests/test_spec_open.py::test_s053_6_a_spec_branch_on_origin_is_refused_and_left_alone",
     # spec 171 slice 17: review record in a checkout with no App, triggered in tests/test_review_record.py
     Code.APP_ALONE: "tests/test_review_record.py::test_s055_16_without_app_id_it_is_refused_even_as_the_host",
 }

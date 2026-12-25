@@ -1,7 +1,7 @@
 """`domain.items.pull_hub` on GitHub, through one `Writer`"""
 
 import json
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from urllib.parse import quote
 
 from shipmill.domain.errors import ShipmillError
@@ -12,7 +12,7 @@ from shipmill.domain.items.hub import Unsettled
 from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.label import LabelName, Labels
 from shipmill.domain.items.pull_hub import HeadPull, PullDraft
-from shipmill.domain.leaks import LeakRefused, Text
+from shipmill.domain.leaks import Finding, LeakRefused, Text
 from shipmill.domain.marks.agent_marker import closed_with, decided_by
 from shipmill.domain.reference import ItemRef
 from shipmill.forge.credit_reads import GitHubCredit
@@ -37,11 +37,11 @@ class PullHub:
 
     def leaks(self, texts: Sequence[tuple[str, str]]) -> tuple[tuple[str, str], ...]:
         """Each leak in the texts, given as (field, text), as its field and its kind"""
-        try:
-            found = self._writer.leaks([Text(where, text) for where, text in texts])
-        except LeakRefused as error:  # a check that can't be made, such as with no private file
-            return tuple(("the pull request", kind) for kind in error.kinds or ("a leak",))
-        return tuple(dict.fromkeys((leak.where, leak.detector.value) for leak in found))
+        return _named("the pull request", lambda: self._writer.leaks([Text(where, text) for where, text in texts]))
+
+    def push_leaks(self, refspec: str) -> tuple[tuple[str, str], ...]:
+        """Each leak in the commits a push of refspec to origin would send, as `leaks` gives them"""
+        return _named("the commit", lambda: self._writer.push_leaks(refspec))
 
     def open_pull_of(self, head: str, base: str) -> HeadPull | None:
         named = quote(head if ":" in head else f"{self.repo.partition('/')[0]}:{head}", safe=":")
@@ -114,3 +114,12 @@ class PullHub:
         """gh's answer, about the writer's repo where gh would take the checkout's"""
         owner, _, name = self.repo.partition("/")
         return self._writer.read(*(word.replace("{owner}", owner).replace("{repo}", name) for word in args))
+
+
+def _named(what: str, read: Callable[[], tuple[Finding, ...]]) -> tuple[tuple[str, str], ...]:
+    """Each finding as its field and its kind; a check that can't be made is one of what"""
+    try:
+        found = read()
+    except LeakRefused as error:  # such as with no private file
+        return tuple((what, kind) for kind in error.kinds or ("a leak",))
+    return tuple(dict.fromkeys((leak.where, leak.detector.value) for leak in found))

@@ -13,7 +13,7 @@ from shipmill.commands.decide_classify import Reads
 from shipmill.github import GhCli
 
 from .replay import Replay, differences
-from .replay_runs import FOLDER, args_of, kept, replays, world_of
+from .replay_runs import FOLDER, args_of, kept, pushed, replays, world_of
 from .write_world import BOT, REPO, World, comment, item
 
 HELD = {path.stem: kept(path.stem) for path in FOLDER.glob("*.json")}
@@ -123,6 +123,34 @@ SAID = {
     "retry": "S-171-3: the rerun finds the review the lost answer left, where the release posted a second",
 }
 
+REWORDED_RULE = "S-171-2: the message says the rule alone, `fix` what to run, and the item is named whole"
+FINISHES = "S-171-3: a rerun finishes what the failed run left, where the release refused the branch it had pushed"
+
+# the runs of `spec open` and `spec adopt`, which printed text alone too, by command and name
+SPECS = {
+    "spec_open": {
+        "twice": "S-171-3: a rerun is `already`, where the release refused the branch it had pushed",
+        "no issue": REWORDED_RULE,
+        "no session": REWORDED_RULE,
+        "closed issue": REWORDED_RULE,
+        "pull request": REWORDED_RULE,
+        "no spec file": REWORDED_RULE,
+        "create fails": "S-171-3: the message says what GitHub answered",
+        "create retry": FINISHES,
+        "verdict fails": "S-171-3: the message says what GitHub answered, and `written` names the pull request",
+        "verdict retry": FINISHES,
+    },
+    "spec_adopt": {
+        "a person's pull request": REWORDED_RULE,
+        "a person's body": REWORDED_RULE,
+        "no line": REWORDED_RULE,
+        "closed issue": REWORDED_RULE,
+        "no spec": REWORDED_RULE,
+        "closed": REWORDED_RULE,
+        "write fails": "S-171-3: the message says what GitHub answered",
+    },
+}
+
 
 def flat(answer: Mapping[str, Any]) -> dict[str, Any]:
     """A release's object as section 5 has it: flat, under `command`; a refusal names no item"""
@@ -190,6 +218,24 @@ def test_s171_31_review_record_writes_the_bytes_the_release_wrote(tmp_path: Path
             assert run["name"] in SAID, (run["name"], differences(run["writes"], written), done.out)
         assert written == run["writes"] or run["name"] == "retry"
     assert changed == set(SAID)
+
+
+# proves: S-171-34, S-171-8, S-156-9
+@pytest.mark.parametrize("name", sorted(SPECS))
+def test_s171_34_a_spec_command_writes_and_pushes_what_the_release_did(tmp_path: Path, name: str) -> None:
+    held, changed = kept(name), set()
+    for run, replay in replays(held):
+        world = world_of(held, tmp_path, replay)
+        done = world.run(*args_of(run, tmp_path), "--text")
+        assert replay.state["unknown"] == [], run["name"]
+        assert pushed(world.root) == run["pushed"], run["name"]  # the branch, its tree and its subject
+        lines = [run["answer"].get("refused")] if run["code"] else run["answer"]["lines"]
+        differs = differences(unversioned(run["writes"]), unversioned(replay.sent()))
+        if differs or done.code != run["code"] or any(line not in done.out for line in lines):
+            changed.add(run["name"])
+            assert run["name"] in SPECS[name], (run["name"], differs, done.out)
+            assert not differs or run.get("then"), (run["name"], differs)  # a rerun alone writes otherwise
+    assert changed == set(SPECS[name])
 
 
 def world(tmp_path: Path) -> World:

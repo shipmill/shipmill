@@ -277,8 +277,8 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 
 | Declaration | Carries | Written by | Read by |
 |---|---|---|---|
-| `domain.items.origin.SessionId` | the `Shipmill-Session` value: a lowercase UUID, or none (spec 119) | `domain.items.origin`, `ops.pr_open`, `spec_open` | `ops.pr_open`, `spec_open` |
-| `spec_open.SessionFlag` | the `--session` given to `spec open` or `revert open`, and in a gate session its `gate: domain.items.origin.SessionId` (S-119-5) | `spec_open` | `cli`, `revert` |
+| `domain.items.origin.SessionId` | the `Shipmill-Session` value: a lowercase UUID, or none (spec 119) | `domain.items.origin`, `ops.pull_rules`, `spec_open` | `ops.pr_open`, `ops.spec_open`, `spec_open` |
+| `spec_open.SessionFlag` | the `--session` given to `revert open`, and in a gate session its `gate: domain.items.origin.SessionId` (S-119-5) | `spec_open` | `cli`, `revert` |
 | `gate.Session` | `id`, `name`, `status`, `state`, as `claude agents --json` lists it | `gate` | `gate` |
 | `worktrees.LiveSession` | `name`, `cwd`, from the same listing | `worktrees` | `worktrees` |
 | `worktrees.Sessions`, `worktrees.ClaudeSessions` | the listing's Protocol and its reader | `cli` | `cli`, `gate` |
@@ -288,7 +288,7 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 | `gate.Wait`, `gate.Waiting` | a blocked session in `waiting.json`, and what a tick did for it | `gate` | `gate` |
 | `domain/gate/gate_records.SessionEnd` | a line of `sessions.jsonl`: `session`, `item`, `launched`, `ended`, `cost_usd`, `touched` | `history` | `commands/history`, `commands/_history/chart`, `gate` |
 | `domain/gate/gate_records.Launched` | `session`, `item`, `at`, `start` of a launch | `history` | `commands/_history/chart` |
-| `domain.items.origin.OriginLines` | the `session` a pull request's body and its merge name and their `origin` (`gate`, `steered`, `hand`, and for a merge `unknown`) | `domain.items.origin` | `app_gh`, `ops.pr_open`, `spec_open`, `revert`, `cli` |
+| `domain.items.origin.OriginLines` | the `session` a pull request's body and its merge name and their `origin` (`gate`, `steered`, `hand`, and for a merge `unknown`) | `domain.items.origin` | `app_gh`, `ops.pr_open`, `ops.spec_open`, `spec_open`, `revert`, `cli` |
 | `str` session id | `gate_files.Hand.session`, `start.Hand.session`, `model.Detail.session`, `history.Wait.session`, `claim_lease.Holder` | their modules | their modules |
 | `domain/gate/review_facts.PullCommit.sessions` | the `Shipmill-Session` trailers, lowercase | `pr_gate.py` | `pr_gate.py` |
 | `domain.measures.weekly.OriginMerge` | `number`, `sha`, `origin`, `session` of a merge: the measures' reading of `domain.items.origin.OriginLines` | `script metrics` | `script metrics` |
@@ -602,7 +602,7 @@ the one session id type.
 | `Check` | `ops/host_checks.Check` | one check of the host's machinery |
 | `Request` | `ops.project_check.Check` | a project's check issue to file |
 | Session-shaped | `sandbox.Where`, `sandbox_grant.Grant` | a sandboxed launch's paths, and its item's grant |
-| Number-shaped | `milestones.SpecId`, `spec_open.SpecPath`, `review.RuleId`, `github.OpenMilestone` | a spec, a review rule, a milestone |
+| Number-shaped | `milestones.SpecId`, `domain.gate.spec_file.SpecPath`, `review.RuleId`, `github.OpenMilestone` | a spec, a review rule, a milestone |
 | Item-shaped | `commands.review_history.ReviewHistory` | a reviewer's pack of history for one pull request |
 | Flow | `app_create._Flow`, `app_create.Handler` | the App creation's callback server |
 | `holds` | `commands/_script_fleet/waiting.Item.holds` | a count of items waiting on it, the opposite direction of `chain.ChainItem.holds` |
@@ -873,7 +873,7 @@ the issue that splits it.
 | `landing` | Adapter | a doctor row: whether the rules refuse land's pushes (spec 054) |
 | `lanes` | Model | the release lanes |
 | `launchd` | Adapter | setup: the host's launchd job for the gate |
-| `leak_push` | Guardrails | `forge.push`'s names for `spec open` and `revert open`: what a push would send, for the leak check (spec 081) |
+| `leak_push` | Guardrails | `forge.push`'s names for `revert open`: what a push would send, for the leak check (spec 081) |
 | `leaks` | Guardrails | the leak check's names for the old tree; the rules are `domain.leaks` and the one check, run by the two commands and inside every write, `forge.vet` (spec 081) |
 | `lineedit` | Operations | the line edits of `docs/product.md` and `REVIEW.md` (spec 024) |
 | `link` | Operations | `shipmill link` and `unlink`, one operation, `ops/link` (spec 041, S-171-27) |
@@ -910,8 +910,7 @@ the issue that splits it.
 | `sandbox_grant` | Policy | the sandbox grants a trusted person gave one item (spec 087) |
 | `schedule` | Policy | release windows: when a lane's schedule is due |
 | `snapshot` | Reconciler | what the launching walk read, handed to its session (spec 103) |
-| `spec_adopt` | Operations | `spec adopt`: writes the `item spec_for=` pair into the body of a spec pull request the App opened before the pair (#3441) |
-| `spec_open` | Operations | `spec open`: every check before the first write (spec 053) |
+| `spec_open` | Operations | `revert open`'s session flag, until that command moves (spec 171, slice 20) |
 | `stamp` | Operations | writes a release into a checkout |
 | `status` | Mixed: Adapter and Model, #2648 | `shipmill status`'s report, with its own item and pull request records (`status.Issue`, `status.Pull`) |
 | `tick_read` | Adapter | the tick's read-only token (spec 093) |

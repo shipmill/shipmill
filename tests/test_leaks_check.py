@@ -1,31 +1,20 @@
-"""Spec 081: `shipmill leaks check` over a file or stdin (S-081-13), and the leak check `spec
-open` runs before its first write (S-081-12). No test reaches the network:
-gh's reads are captures, origin a local bare repo. Names are invented: `Acme`, `example` hosts"""
+"""Spec 081: `shipmill leaks check` over a file or stdin (S-081-13). No test reaches the network:
+gh's reads are captures. Names are invented: `Acme`, `example` hosts"""
 
 from pathlib import Path
 
 import pytest
 
-from shipmill.cli import SPEC_PUSH_FIX, _SpecLeaks, main
-from shipmill.forge.vet import Vet
-from shipmill.leaks import FIX, WARNING, LeakRefused, Private
-from shipmill.spec_open import GitCheckout, open_spec
+from shipmill.leaks import FIX, WARNING
 
 from .leak_commands import failed, found, ran
 from .moved_commands import Ran
 from .test_app import REPO as ORIGIN
-from .test_app import FakeSigner
 from .test_app_gh import Host, checkout
-from .test_app_token import MintApi
-from .test_gh_refuses_without_app import HOST_IDENTITY
 from .test_leak_push import RANDOM
 from .test_leaks import CLEAN, GITHUB_TOKEN, LEAKED, PUBLIC, TERM, Reads, host, private, with_term
-from .test_spec_open import BRANCH, SPEC, FakeCheckout, FakeHub, available, git, repo_files, request, spec_text
-from .test_spec_open import REPO as SPEC_REPO
-from .test_spec_open import FakeGh as SpecGh
-from .test_spec_open import clone as clone
 
-__all__ = ["clone", "host"]  # pytest's fixtures, imported for this module
+__all__ = ["host"]  # pytest's fixtures, imported for this module
 
 OTHER_TERM = "Acme Orbit"  # listed, never in a text: no output names it
 VISIBILITY = ["--jq", ".visibility"]
@@ -163,82 +152,3 @@ def test_s081_13_a_file_that_cant_be_read_exits_2_naming_it(tmp_path: Path, host
 def test_s081_13_a_malformed_private_file_exits_2(host: Host) -> None:
     private(host, "terms = [1]\n")
     assert "terms must be a list of strings" in failed(check(host, "--to", PUBLIC, stdin="x\n"))
-
-
-# -- S-081-12: spec open -------------------------------------------------------------------------
-
-
-def spec_open_cli(root: Path, host: Host, gh: SpecGh, fake: FakeCheckout, body: Path) -> int:
-    return main(
-        ["--repo", str(root), "spec", "open", SPEC, "--issue", "7", "--session", "none", "--body-file", str(body)],
-        api=MintApi(),
-        signer=FakeSigner(),
-        environ=host.env(GH_TOKEN=""),
-        home=host.home,
-        gh_capture=gh,
-        spec_checkout=fake,
-    )
-
-
-def test_s081_12_spec_open_refuses_a_body_file_before_its_first_write(tmp_path: Path, host: Host) -> None:
-    with_term(host)
-    root = checkout(tmp_path, HOST_IDENTITY)
-    repo_files(root, spec_text())
-    gh, fake = SpecGh(), FakeCheckout()
-    with pytest.raises(LeakRefused) as caught:
-        spec_open_cli(root, host, gh, fake, text_file(tmp_path, f"Context.\n\n{LEAKED}\n"))
-    lines = str(caught.value).splitlines()
-    assert lines[0] == f"shipmill spec open: refused, nothing was sent ({ORIGIN}, checked as public)"
-    assert f'  term: the body, line 3, names the private term "{TERM}"' in lines
-    assert fake.published == []  # no commit pushed
-    assert [args for args, _ in gh.calls] == [["api", f"repos/{ORIGIN}", *VISIBILITY]]  # the read alone
-
-
-def test_s081_12_spec_open_refuses_a_token_in_its_body_file_with_no_private_file(tmp_path: Path, host: Host) -> None:
-    root = checkout(tmp_path, HOST_IDENTITY)
-    repo_files(root, spec_text())
-    gh, fake = SpecGh(), FakeCheckout()
-    with pytest.raises(LeakRefused, match="secret-format: the body holds a GitHub token"):
-        spec_open_cli(root, host, gh, fake, text_file(tmp_path, f"key {GITHUB_TOKEN}\n"))
-    assert (fake.published, gh.calls) == ([], [])
-
-
-def test_s081_12_spec_open_with_a_clean_body_file_goes_on(tmp_path: Path, host: Host) -> None:
-    with_term(host)
-    root = checkout(tmp_path, HOST_IDENTITY)
-    repo_files(root, spec_text())
-    gh, fake = SpecGh(), FakeCheckout()
-    assert spec_open_cli(root, host, gh, fake, text_file(tmp_path, f"{CLEAN}\n")) == 0
-    assert len(fake.published) == 1
-
-
-def spec_leaks(top: Path, home: Path, reads: list[str]) -> _SpecLeaks:
-    """spec open's leak check as the CLI builds it, the visibility read recorded and failing"""
-
-    def visibility(repo: str) -> None:
-        reads.append(repo)
-
-    return _SpecLeaks(top, SPEC_REPO, Vet(Private.load(home), top, visibility, {"PATH": ""}))
-
-
-def test_s081_12_spec_open_refuses_the_commit_it_would_push_before_the_push(clone: Path, host: Host) -> None:
-    with_term(host)
-    (clone / SPEC).write_text(spec_text().replace("Runs write files.", f"Runs write {LEAKED} files."), encoding="utf-8")
-    hub, reads = FakeHub(), list[str]()
-    with pytest.raises(LeakRefused) as caught:
-        open_spec(clone, SPEC_REPO, request(), GitCheckout(clone), hub, available, spec_leaks(clone, host.home, reads))
-    said = str(caught.value)
-    lines = said.splitlines()
-    assert lines[0].startswith("shipmill spec open: refused, nothing was sent (it goes to no repo on github.com")
-    assert any(line.endswith(f'{SPEC}, line 8, names the private term "{TERM}"') for line in lines)
-    assert said.endswith(SPEC_PUSH_FIX)
-    assert git(clone, "ls-remote", "--heads", "origin", BRANCH).strip() == ""  # nothing pushed
-    assert hub.writes == []
-    assert reads == []  # origin off github.com: no repo, no visibility read
-
-
-def test_s081_12_spec_open_pushes_a_clean_commit(clone: Path, host: Host) -> None:
-    with_term(host)
-    hub = FakeHub()
-    open_spec(clone, SPEC_REPO, request(), GitCheckout(clone), hub, available, spec_leaks(clone, host.home, []))
-    assert git(clone, "ls-remote", "--heads", "origin", BRANCH).strip() != ""

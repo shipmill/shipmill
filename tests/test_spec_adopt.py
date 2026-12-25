@@ -1,34 +1,25 @@
-"""#3441: `shipmill spec adopt` names the feature issue of a spec pull request the App opened
-before the `item spec_for=` pair, so the fix pr_gate.py prints for it works. git runs on a local
-bare origin, GitHub is a recording fake or `shipmill gh`'s own path with the App faked, and
-nothing reaches the network"""
+"""#3441: `shipmill spec adopt` names the feature issue of a spec pull request the App opened before the
+`item spec_for=` pair, so the fix the merge gate prints for it works. Each test runs the command in a scratch
+checkout whose origin is a bare repo on this machine, GitHub answered by `write_world`"""
 
-import datetime as dt
 import json
 import subprocess
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field, replace
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from shipmill import UVX, item_marks
 from shipmill.agent_marker import marked
-from shipmill.cli import main
 from shipmill.domain.gate import merge_verdict
-from shipmill.errors import ReleaseError
-from shipmill.model import Kind
 from shipmill.ops import gate_specs
 from shipmill.ops.gate_reason import Reason
-from shipmill.spec_adopt import Pull, Request, adopt
-from shipmill.spec_open import Record
 
-from .conftest import guarded_home
-from .test_app import BOT as APP_BOT
-from .test_app import REPO as APP_REPO
-from .test_app import FakeSigner, key_file
-from .test_app_gh import WITH_APP, Host
-from .test_app_token import FAKE_GH, MintApi, executable
+from .conftest import POLICY
+from .test_app import key_file
+from .test_app_gh import WITH_APP
+from .test_decider_token import APP_TOKEN
+from .test_forge_writer import reach
 from .test_pr_gate import (
     AGENTS,
     BOT,
@@ -45,91 +36,59 @@ from .test_pr_gate import (
     spec_pr,
     thread,
 )
-from .test_spec_open import SPEC, git, repo_files, spec_text
+from .test_spec_open import LOG, SPEC, git, spec_text
+from .test_specs import DECISIONS
+from .write_world import BOT as APP
+from .write_world import CONFIG, REPO, Answered, World, item, pull_head, with_origin
 
-REPO = "o/r"
 PULL = 41
 ISSUE = 12
-APP = "shipmill-demo[bot]"
 REST = PLAN.replace("Fixes #7\n\n", "")
 # as `spec open` wrote a body before spec 160: the line, no pair, the agent marker
 OLD_BODY = marked(f"Spec for #{ISSUE}\n\n{REST}")
 
 
-@dataclass
-class FakeHub:
-    """GitHub: the pull request #41, the issue #12, and every body written"""
-
-    found: Pull | None
-    records: dict[int, Record | None] = field(default_factory=lambda: {ISSUE: Record(kind=Kind.ISSUE, open=True)})
-    writes: list[tuple[int, str]] = field(default_factory=list)
-
-    def record(self, number: int) -> Record | None:
-        return self.records.get(number)
-
-    def pull(self, number: int) -> Pull | None:
-        return self.found if number == PULL else None
-
-    def edit_body(self, number: int, body: str) -> None:
-        self.writes.append((number, body))
-
-
-def available() -> None:
-    """The App is available"""
-
-
-def pushed(root: Path, spec: str | None) -> str:
-    """The head of #41, one commit on main adding the spec, served at refs/pull/41/head alone"""
-    git(root, "switch", "-q", "--detach", "main")
-    if spec is None:
-        (root / "notes.md").write_text("No spec\n", encoding="utf-8")
-    else:
-        (root / SPEC).parent.mkdir(exist_ok=True)  # git drops the folder with its last file
-        (root / SPEC).write_text(spec, encoding="utf-8")
-    git(root, "add", ".")
-    git(root, "commit", "-q", "-m", "Spec 001")
-    head = git(root, "rev-parse", "HEAD").strip()
-    git(root, "push", "-q", "origin", f"+{head}:refs/pull/{PULL}/head")
-    git(root, "switch", "-q", "main")
-    return head
+def pull_world(
+    tmp_path: Path,
+    body: str = OLD_BODY,
+    files: dict[str, str] | None = None,
+    author: str = APP,
+    config: str = POLICY + WITH_APP,
+    **issue: Any,
+) -> World:
+    """The pull request #41 of the App, its head one commit on main that adds the spec, served at
+    refs/pull/41/head alone, and the issue #12"""
+    world = World.at(tmp_path, files={LOG: DECISIONS}, config=config)
+    with_origin(world.root)
+    if config != CONFIG:
+        world.environ, world.reach = {"SHIPMILL_APP_KEY": str(key_file(tmp_path))}, reach()
+    head = pull_head(world.root, PULL, {SPEC: spec_text()} if files is None else files)
+    pull = item(pull=True, body=body) | {"number": PULL, "user": {"login": author, "type": "User"}}
+    pull["pull_request"] = {"head": "spec/001-dry-run", "base": "main", "sha": head}
+    world.replay.state["items"] = {
+        str(PULL): {"issue": pull, "comments": []},
+        str(ISSUE): {"issue": item(**issue) | {"number": ISSUE}, "comments": []},
+    }
+    return world
 
 
-@pytest.fixture
-def clone(tmp_path: Path) -> Path:
-    """A checkout whose main holds the decisions log and the App's config; its origin is a local
-    bare repo at a path that reads as a GitHub repo's, so the CLI takes it for one"""
-    origin, root = tmp_path / "github.com" / f"{APP_REPO}.git", tmp_path / "clone"
-    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True)
-    subprocess.run(["git", "init", "-q", "-b", "main", str(root)], check=True)
-    for key, value in (("user.name", "Dev"), ("user.email", "dev@example.com"), ("commit.gpgsign", "false")):
-        git(root, "config", key, value)
-    git(root, "remote", "add", "origin", str(origin))
-    repo_files(root, None)
-    (root / ".github").mkdir()
-    (root / ".github" / "shipmill.toml").write_text(WITH_APP, encoding="utf-8")
-    git(root, "add", "docs", ".github")
-    git(root, "commit", "-q", "-m", "Start")
-    git(root, "push", "-q", "origin", "main")
-    return root
+def adopted(world: World, *flags: str, tty: bool = False) -> Answered:
+    return world.run("spec", "adopt", str(PULL), *flags, tty=tty)
 
 
-def hub_on(root: Path, body: str = OLD_BODY, spec: str | None = None, author: str = APP) -> FakeHub:
-    return FakeHub(Pull(author, body, True, pushed(root, spec or spec_text()), "main"))
+def written(world: World) -> str:
+    found = world.replay.state["items"][str(PULL)]["issue"]["body"]
+    assert isinstance(found, str)
+    return found
 
 
-def adopted(root: Path, hub: FakeHub, dry_run: bool = False, bot: str | None = APP) -> str:
-    warned: list[str] = []
-    said = adopt(root, REPO, Request(PULL, dry_run), hub, available, lambda: bot, warned.append)
-    return "\n".join([*warned, said])
-
-
-def refused(root: Path, hub: FakeHub, bot: str | None = APP) -> str:
-    """The refusal's message; nothing was written, and no worktree is left"""
-    with pytest.raises(ReleaseError) as raised:
-        adopted(root, hub, bot=bot)
-    assert hub.writes == []
-    assert len(git(root, "worktree", "list").splitlines()) == 1
-    return str(raised.value)
+def said(world: World) -> str:
+    """The one refusal, as its code, message and fix; nothing was written, and no worktree is left"""
+    done = adopted(world)
+    assert (done.code, world.steps, done.err) == (2, [], "")
+    assert len(git(world.root, "worktree", "list").splitlines()) == 1
+    [refusal] = done.json["refusals"]
+    return f"{refusal['code']}: {refusal['message']} {refusal['fix']}"
 
 
 def gate(tmp_path: Path, work: Path, body: str, *words: str) -> subprocess.CompletedProcess[str]:
@@ -146,7 +105,7 @@ def gate(tmp_path: Path, work: Path, body: str, *words: str) -> subprocess.Compl
 
 
 def test_3441_the_fix_the_gate_prints_lands_the_approved_pull_request_on_the_same_answer(
-    tmp_path: Path, clone: Path
+    tmp_path: Path,
 ) -> None:
     work = checkout(tmp_path, {"docs/product.md": DIRECTION, ".github/shipmill.toml": AGENTS})
     before = gate(tmp_path, work, OLD_BODY, "--json")
@@ -156,13 +115,14 @@ def test_3441_the_fix_the_gate_prints_lands_the_approved_pull_request_on_the_sam
     assert refusal["fix"] == f"{UVX} spec adopt 7"
     assert "readings record" not in refusal["message"]
 
-    hub = hub_on(clone)
-    head = hub.found.head if hub.found else ""
-    assert adopted(clone, hub) == f"{REPO}#{PULL} names #{ISSUE} as its feature issue"
-    [(number, body)] = hub.writes
-    assert number == PULL and item_marks.spec_for(body) == (None, ISSUE)
+    world = pull_world(tmp_path)
+    head = world.replay.state["items"][str(PULL)]["issue"]["pull_request"]["sha"]
+    assert adopted(world, tty=True).out == f"{REPO}#{PULL} names #{ISSUE} as its feature issue\n"
+    assert world.steps == [f"PATCH repos/{REPO}/pulls/{PULL}"]
+    body = written(world)
+    assert item_marks.spec_for(body) == (None, ISSUE)
     assert body.endswith(OLD_BODY)  # the rest byte for byte
-    assert git(clone, "ls-remote", "origin", f"refs/pull/{PULL}/head").split()[0] == head  # nothing pushed
+    assert git(world.root, "ls-remote", "origin", f"refs/pull/{PULL}/head").split()[0] == head  # nothing pushed
 
     # the same head and the same thread: the answer given before the edit still accepts it
     after = gate(tmp_path, work, body)
@@ -199,201 +159,184 @@ def test_3441_a_refusal_no_command_clears_prints_no_fix(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("author", ["amy", "other-app[bot]"])
-def test_3441_a_pull_request_the_app_didnt_open_gains_no_pair(clone: Path, author: str) -> None:
-    assert f"was opened by {author}, not by shipmill's App" in refused(clone, hub_on(clone, author=author))
+def test_3441_a_pull_request_the_app_didnt_open_gains_no_pair(tmp_path: Path, author: str) -> None:
+    assert f"was opened by {author}, not by shipmill's App" in said(pull_world(tmp_path, author=author))
 
 
-def test_3441_without_an_app_login_no_author_is_the_apps(clone: Path) -> None:
-    assert "not by shipmill's App" in refused(clone, hub_on(clone), bot=None)
+def test_3441_where_no_app_writes_no_author_is_the_apps(tmp_path: Path) -> None:
+    assert "not by shipmill's App" in said(pull_world(tmp_path, config=CONFIG))
 
 
-def test_3441_a_body_without_the_agent_marker_is_a_persons(clone: Path) -> None:
-    said = refused(clone, hub_on(clone, body=f"Spec for #{ISSUE}\n"))
-    assert "carries no agent marker" in said and "readings record" in said
+def test_3441_a_body_without_the_agent_marker_is_a_persons(tmp_path: Path) -> None:
+    refusal = said(pull_world(tmp_path, body=f"Spec for #{ISSUE}\n"))
+    assert "carries no agent marker" in refusal and "readings record 41 --of body" in refusal
 
 
 @pytest.mark.parametrize(
-    ("body", "said"),
+    ("body", "why"),
     [
         ("Adds the spec for #12", "has no `Spec for #N` line"),
         ("```\nSpec for #12\n```", "has no `Spec for #N` line"),
-        ("Spec for x/y#12", "name x/y#12, not one issue of o/r"),
-        ("Spec for #12\nSpec for #13", "name o/r#12, o/r#13, not one issue of o/r"),
+        ("Spec for x/y#12", f"name x/y#12, not one issue of {REPO}"),
+        ("Spec for #12\nSpec for #13", f"name {REPO}#12, {REPO}#13, not one issue of {REPO}"),
     ],
 )
-def test_3441_the_line_must_name_one_issue_of_the_repo_alone(clone: Path, body: str, said: str) -> None:
-    assert said in refused(clone, hub_on(clone, body=marked(body)))
+def test_3441_the_line_must_name_one_issue_of_the_repo_alone(tmp_path: Path, body: str, why: str) -> None:
+    refusal = said(pull_world(tmp_path, body=marked(body)))
+    assert refusal.startswith("SPEC_NO_ISSUE: ") and why in refusal
 
 
-def test_3441_a_closed_or_missing_pull_request_is_refused(clone: Path) -> None:
-    hub = hub_on(clone)
-    assert hub.found is not None
-    assert "is not open" in refused(clone, replace(hub, found=replace(hub.found, open=False)))
-    assert "is no pull request" in refused(clone, replace(hub, found=None))
+def test_3441_a_closed_or_missing_pull_request_is_refused(tmp_path: Path) -> None:
+    world = pull_world(tmp_path)
+    world.replay.state["items"][str(PULL)]["issue"]["state"] = "closed"
+    assert said(world).startswith(f"ITEM_CLOSED: {REPO}#{PULL} is not open")
+    del world.replay.state["items"][str(PULL)]
+    assert said(world).startswith("FAILED: ")
 
 
 # --- the pair the body opens with -------------------------------------------------------------------
 
 
-def test_3441_a_body_that_names_the_issue_already_is_left_alone(clone: Path) -> None:
-    named = item_marks.with_spec_for(OLD_BODY, REPO, ISSUE)
-    assert named is not None
-    hub = hub_on(clone, body=named)
-    assert (
-        adopted(clone, hub) == f"{REPO}#{PULL} names #{ISSUE} by its `item spec_for=` pair already; nothing was written"
-    )
-    assert hub.writes == []
+def test_3441_a_body_that_names_the_issue_already_is_left_alone(tmp_path: Path) -> None:
+    world = pull_world(tmp_path)
+    assert adopted(world).json["already"] is False
+    body = written(world)
+    again = adopted(world)
+    assert (again.code, again.json["already"], again.json["issue"]) == (0, True, f"{REPO}#{ISSUE}")
+    assert (len(world.steps), written(world)) == (1, body)
+    assert "already; nothing was written" in adopted(world, tty=True).out
 
 
-def test_3441_an_item_pair_keeps_its_other_keys_and_another_kind_is_refused(clone: Path) -> None:
-    held = f"{item_marks.pair(REPO, depends=['#5'])}\n\n{OLD_BODY}"
-    hub = hub_on(clone, body=held)
-    adopted(clone, hub)
-    [(_, body)] = hub.writes
+def test_3441_an_item_pair_keeps_its_other_keys_and_another_kind_is_refused(tmp_path: Path) -> None:
+    world = pull_world(tmp_path, body=f"{item_marks.pair(REPO, depends=['#5'])}\n\n{OLD_BODY}")
+    assert adopted(world).code == 0
+    body = written(world)
     assert item_marks.spec_for(body) == (None, ISSUE)
     assert [ref.number for ref in item_marks.depends(body, REPO)] == [5]
     assert body.endswith(OLD_BODY) and body.count("shipmill:item") == 1
+
+
+def test_3441_a_body_that_opens_with_another_kinds_pair_is_refused(tmp_path: Path) -> None:
     other = f"Waits on #5.\n<!-- shipmill:waits-on item=#5 -->\n\n{OLD_BODY}"
-    assert "opens with a marker pair" in refused(clone, hub_on(clone, body=other))
+    assert "opens with a marker pair" in said(pull_world(tmp_path, body=other))
 
 
 # --- spec open's checks, at the pull request's head -------------------------------------------------
 
 
 @pytest.mark.parametrize(
-    ("record", "said"),
+    ("issue", "why"),
     [
-        (Record(kind=Kind.ISSUE, open=False), "#12 in o/r is closed"),
-        (Record(kind=Kind.PULL, open=True), "#12 in o/r is a pull request"),
-        (None, "#12 is no issue of o/r"),
+        ({"state": "closed"}, f"ITEM_CLOSED: {REPO}#12 is closed"),
+        ({"pull": True}, f"NOT_THIS_KIND: {REPO}#12 is a pull request"),
     ],
 )
-def test_3441_the_issue_must_be_an_open_issue_of_the_repo(clone: Path, record: Record | None, said: str) -> None:
-    assert said in refused(clone, replace(hub_on(clone), records={ISSUE: record}))
+def test_3441_the_issue_must_be_an_open_issue_of_the_repo(tmp_path: Path, issue: dict[str, Any], why: str) -> None:
+    assert said(pull_world(tmp_path, **issue)).startswith(why)
 
 
-def test_3441_the_spec_at_the_head_must_pass_check_and_be_approved(clone: Path) -> None:
-    assert "is draft" in refused(clone, hub_on(clone, spec=spec_text("draft")))
+def test_3441_an_issue_that_cant_be_read_is_refused(tmp_path: Path) -> None:
+    world = pull_world(tmp_path)
+    del world.replay.state["items"][str(ISSUE)]
+    assert said(world).startswith("FAILED: #12, the spec's feature issue, can't be read")
+
+
+def test_3441_the_spec_at_the_head_must_be_approved(tmp_path: Path) -> None:
+    world = pull_world(tmp_path, files={SPEC: spec_text("draft")})
+    assert said(world).startswith(f"SPEC_UNREADY: {SPEC} is draft")
+    assert adopted(world, "--dry-run").codes == ["SPEC_UNREADY"]
+
+
+def test_3441_the_spec_at_the_head_must_pass_check(tmp_path: Path) -> None:
     broken = spec_text().replace("## Out of scope", "## Other")
-    assert "don't pass specs.py check" in refused(clone, hub_on(clone, spec=broken))
+    assert "don't pass specs.py check" in said(pull_world(tmp_path, files={SPEC: broken}))
 
 
-def test_3441_a_pull_request_adding_no_spec_is_refused(clone: Path) -> None:
-    hub = FakeHub(Pull(APP, OLD_BODY, True, pushed(clone, None), "main"))
-    assert "is no spec pull request" in refused(clone, hub)
+def test_3441_a_pull_request_adding_no_spec_is_refused(tmp_path: Path) -> None:
+    refusal = said(pull_world(tmp_path, files={"notes.md": "No spec\n"}))
+    assert refusal.startswith(f"NOT_THIS_KIND: {REPO}#{PULL} adds no docs/specs/")
 
 
-def test_3441_a_symlinked_spec_is_refused(clone: Path, tmp_path: Path) -> None:
-    outside = tmp_path / "outside.md"
+# proves: S-171-2, S-171-34
+def test_s171_34_adopt_names_every_broken_rule(tmp_path: Path) -> None:
+    done = adopted(pull_world(tmp_path, files={SPEC: spec_text("draft")}, state="closed"))
+    assert done.codes == ["ITEM_CLOSED", "SPEC_UNREADY"]
+    world = pull_world(tmp_path / "other", body="Prose", author="amy")
+    world.replay.state["items"][str(PULL)]["issue"]["state"] = "closed"
+    assert adopted(world).codes == ["ITEM_CLOSED", "BAD_ARGUMENTS"]
+
+
+def test_3441_a_symlinked_spec_is_refused(tmp_path: Path) -> None:
+    world, outside = pull_world(tmp_path), tmp_path / "outside.md"
     outside.write_text(spec_text(), encoding="utf-8")
-    git(clone, "switch", "-q", "--detach", "main")
-    (clone / SPEC).parent.mkdir(exist_ok=True)
-    (clone / SPEC).symlink_to(outside)
-    git(clone, "add", ".")
-    git(clone, "commit", "-q", "-m", "Link the spec")
-    head = git(clone, "rev-parse", "HEAD").strip()
-    git(clone, "push", "-q", "origin", f"{head}:refs/pull/{PULL}/head")
-    git(clone, "switch", "-q", "main")
-    assert "is no regular file" in refused(clone, FakeHub(Pull(APP, OLD_BODY, True, head, "main")))
+    git(world.root, "switch", "-q", "--detach", "main")
+    (world.root / SPEC).parent.mkdir(exist_ok=True)
+    (world.root / SPEC).symlink_to(outside)
+    world.replay.state["items"][str(PULL)]["issue"]["pull_request"]["sha"] = pull_head(world.root, PULL, {})
+    assert "is no regular file" in said(world)
 
 
-def test_3441_a_shallow_clone_is_told_what_to_run(clone: Path, tmp_path: Path) -> None:
-    hub = hub_on(clone)
-    (clone / "later.md").write_text("Later\n", encoding="utf-8")
-    git(clone, "add", "later.md")
-    git(clone, "commit", "-q", "-m", "Later")
-    git(clone, "push", "-q", "origin", "main")
-    origin = git(clone, "remote", "get-url", "origin").strip()
+def test_3441_a_shallow_clone_is_told_what_to_run(tmp_path: Path) -> None:
+    world = pull_world(tmp_path)
+    git(world.root, "commit", "-q", "--allow-empty", "-m", "Later")
+    git(world.root, "push", "-q", "origin", "main")
+    origin = git(world.root, "remote", "get-url", "origin").strip()
     shallow = tmp_path / "shallow"
     subprocess.run(["git", "clone", "-q", "--depth", "1", f"file://{origin}", str(shallow)], check=True)
     # the head as a shallow fetch leaves it: its commit alone, without the parent it shares with main
     git(shallow, "fetch", "-q", "--depth", "1", "origin", f"refs/pull/{PULL}/head")
-    assert "git fetch --unshallow" in refused(shallow, hub)
+    world.root = shallow
+    assert "git fetch --unshallow" in said(world)
 
 
-@dataclass
-class EditedHub(FakeHub):
-    """Someone edits the pull request's body while it is checked"""
+def test_3441_a_body_edited_while_it_is_checked_is_not_overwritten(tmp_path: Path) -> None:
+    world = pull_world(tmp_path)
+    pull, answer = world.replay.state["items"][str(PULL)]["issue"], world.replay.answer
 
-    reads: int = 0
+    class Edited(type(world.replay)):  # type: ignore[misc]
+        """Someone adds a line to the body after the first read of the pull request"""
 
-    def pull(self, number: int) -> Pull | None:
-        self.reads += 1
-        assert self.found is not None
-        return self.found if self.reads == 1 else replace(self.found, body=f"{self.found.body}\n\nOne more line")
+        def answer(self, args: list[str], stdin: str | None = None) -> tuple[int, str, str]:
+            found = answer(args, stdin)
+            if f"repos/{REPO}/pulls/{PULL}" in args:
+                pull["body"] = f"{OLD_BODY}\n\nOne more line"
+            return found
+
+    world.replay = Edited(world.replay.state)
+    assert "changed while it was checked" in said(world)
 
 
-def test_3441_a_body_edited_while_it_is_checked_is_not_overwritten(clone: Path) -> None:
-    assert "changed while it was checked" in refused(clone, EditedHub(hub_on(clone).found))
-
-
-def test_3441_a_contradiction_is_said_and_stops_nothing(clone: Path) -> None:
+def test_3441_a_contradiction_is_said_and_stops_nothing(tmp_path: Path) -> None:
     """clearing it would edit the spec the maintainer approved, and void the answer"""
     names = spec_text().replace("Adds the `--dry-run` flag.", "Adds the `--dry-run` flag to `src/missing.py`.")
-    hub = hub_on(clone, spec=names)
-    said = adopted(clone, hub)
-    assert said.startswith(f"warning: {SPEC} names what origin/main") and "src/missing.py" in said
-    assert len(hub.writes) == 1
+    world = pull_world(tmp_path, files={SPEC: names})
+    shown = adopted(world, "--dry-run", tty=True).out
+    assert shown.startswith(f"warning: {SPEC} names what origin/main") and "src/missing.py" in shown
+    [warning] = adopted(world).json["warnings"]
+    assert "src/missing.py" in warning and len(world.steps) == 1
 
 
-def test_3441_a_dry_run_makes_the_checks_and_writes_nothing(clone: Path) -> None:
-    hub = hub_on(clone)
-    said = adopted(clone, hub, dry_run=True)
-    assert "<!-- shipmill:item spec_for=#12 -->" in said and hub.writes == []
-    assert "is draft" in refused(clone, hub_on(clone, spec=spec_text("draft")))
+def test_3441_a_dry_run_makes_the_checks_and_writes_nothing(tmp_path: Path) -> None:
+    world = pull_world(tmp_path)
+    shown = adopted(world, "--dry-run", tty=True).out
+    assert shown.startswith(f"would write into {REPO}#{PULL}'s body:\n")
+    assert "<!-- shipmill:item spec_for=#12 -->" in shown and world.steps == []
+    assert adopted(world, "--dry-run").json["dry_run"] is True
 
 
-# --- through the CLI ---------------------------------------------------------------------------------
+def test_3441_the_body_is_edited_as_the_app(tmp_path: Path) -> None:
+    world = pull_world(tmp_path)
+    assert adopted(world).code == 0
+    [write] = world.replay.writes
+    assert write["token"] == APP_TOKEN
+    assert write["body"] == {"body": item_marks.with_spec_for(OLD_BODY, REPO, ISSUE)}
 
 
-@dataclass
-class FakeGh:
-    """gh as `shipmill gh` runs it: #41's REST object at both paths, #12 open, every argv kept"""
-
-    pull: dict[str, object]
-    calls: list[list[str]] = field(default_factory=list)
-    tokens: set[str] = field(default_factory=set)
-
-    def __call__(self, argv: Sequence[str], env: Mapping[str, str]) -> tuple[int, str]:
-        args = list(argv[1:])
-        self.calls.append(args)
-        self.tokens.add(env.get("GH_TOKEN", ""))
-        if args[0] == "api":
-            wanted = args[-1].rsplit("/", 1)[-1]
-            return 0, json.dumps(self.pull if wanted == str(PULL) else {"number": ISSUE, "state": "open"})
-        return 0, f"https://github.com/{APP_REPO}/pull/{PULL}\n"
-
-
-def test_3441_the_cli_edits_the_body_as_the_app(
-    tmp_path: Path, clone: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    fakes, record = tmp_path / "fakes", tmp_path / "record"
-    fakes.mkdir()
-    record.mkdir()
-    executable(fakes / "gh", FAKE_GH)
-    host = Host(fakes, record, guarded_home(tmp_path / "home"))
-    head = pushed(clone, spec_text())
-    gh = FakeGh(
-        {
-            "number": PULL,
-            "state": "open",
-            "user": {"login": APP_BOT},
-            "body": OLD_BODY,
-            "head": {"sha": head},
-            "base": {"ref": "main"},
-        }
-    )
-    api = MintApi(expires_from=dt.datetime.now(dt.UTC))
-    done = main(
-        ["--repo", str(clone), "spec", "adopt", str(PULL)],
-        api=api,
-        signer=FakeSigner(),
-        environ=host.env(SHIPMILL_APP_KEY=str(key_file(tmp_path))),
-        home=host.home,
-        gh_capture=gh,
-    )
-    assert (done, capsys.readouterr().out) == (0, f"{APP_REPO}#{PULL} names #{ISSUE} as its feature issue\n")
-    [edit] = [args for args in gh.calls if args[0] == "pr"]
-    assert edit[:5] == ["pr", "edit", str(PULL), "-R", APP_REPO]
-    assert edit[edit.index("--body") + 1] == item_marks.with_spec_for(OLD_BODY, APP_REPO, ISSUE)
-    assert all(token.startswith("token-") for token in gh.tokens)  # the App's, never the host's
+# proves: S-171-3, S-171-34
+def test_s171_34_an_edit_that_failed_is_made_by_the_next_run(tmp_path: Path) -> None:
+    world = pull_world(tmp_path)
+    world.fail(0, "gh: Validation Failed (HTTP 422)")
+    failed = adopted(world)
+    assert (failed.code, failed.codes) == (2, ["FAILED"]) and written(world) == OLD_BODY
+    assert adopted(world).json["already"] is False
+    assert item_marks.spec_for(written(world)) == (None, ISSUE)
