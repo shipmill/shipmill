@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from shipmill import cli, marker_text, pool, pool_marks
+from shipmill import cli, marker_text, pool
 from shipmill.agent_marker import marked
 from shipmill.app_gh import (
     NO_PAIRS,
@@ -26,7 +26,10 @@ from shipmill.app_gh import (
 )
 from shipmill.commands._script_retro import proposals
 from shipmill.commands.marker_render import render
+from shipmill.domain.items import pool_record
+from shipmill.domain.marks import pool_marks, rule_proposal
 from shipmill.errors import ReleaseError
+from shipmill.forge import pool_reads
 from shipmill.model import Malformed
 from shipmill.operations import Code, Refused
 from shipmill.scripts import base_red
@@ -59,7 +62,7 @@ def code_of(raised: pytest.ExceptionInfo[Refused]) -> Code:
 
 
 def test_s160_7_the_record_opens_with_its_pair_and_reads_back() -> None:
-    body = pool.body(RECORD, [])
+    body = pool_record.body(RECORD, [], "shipmill")
     assert body.startswith("Pool review.\n<!-- shipmill:pool-review -->\n")
     assert pool_marks.is_record(marked(body))
     assert not pool_marks.is_record(body)  # unmarked: a person's prose holds no pair (D-62)
@@ -68,7 +71,7 @@ def test_s160_7_the_record_opens_with_its_pair_and_reads_back() -> None:
 
 
 def test_s160_7_a_run_comment_opens_with_its_time_and_digests_and_reads_back() -> None:
-    text = pool.run_comment(AT.replace(second=41), "0f3a9c2e", "1b2c3d4e", 2, ["- a line"])
+    text = pool_record.run_comment(AT.replace(second=41), "0f3a9c2e", "1b2c3d4e", 2, ["- a line"])
     assert text.splitlines()[:4] == [
         "Pool run at 2026-12-13 09:00.",
         "<!-- shipmill:pool-run at=2026-12-13T09:00:00Z -->",  # the run's minute, its seconds 00 (D14)
@@ -77,7 +80,7 @@ def test_s160_7_a_run_comment_opens_with_its_time_and_digests_and_reads_back() -
     ]
     assert pool_marks.run(marked(text)) == pool_marks.Run(AT, "0f3a9c2e", "1b2c3d4e")
     # a repo with no direction leaves the key out, in place of `none` (D14)
-    plain = pool.run_comment(AT, "0f3a9c2e", None, 0, [])
+    plain = pool_record.run_comment(AT, "0f3a9c2e", None, 0, [])
     assert "<!-- shipmill:pool-state open=0f3a9c2e -->" in plain.splitlines()
     assert pool_marks.run(marked(plain)) == pool_marks.Run(AT, "0f3a9c2e", None)
 
@@ -88,7 +91,7 @@ def test_s160_7_a_run_comment_opens_with_its_time_and_digests_and_reads_back() -
         "<!-- shipmill:pool-run 2026-12-13T09:00Z -->\n"
         "<!-- shipmill:pool-state open=0f3a9c2e direction=none -->\nPool review run: 0 open proposals.",
         "Pool run at 2026-12-13 09:00.\n<!-- shipmill:pool-run at=2026-12-13T09:00Z -->\nPool review run.",
-        "Pool review run: 0 open proposals.\n\n" + pool.run_comment(AT, "0f3a9c2e", None, 0, []),
+        "Pool review run: 0 open proposals.\n\n" + pool_record.run_comment(AT, "0f3a9c2e", None, 0, []),
     ],
     ids=["legacy", "a minute for a time", "quoted below prose"],
 )
@@ -97,7 +100,7 @@ def test_s160_7_a_legacy_or_malformed_run_is_no_run(text: str) -> None:
 
 
 def test_s160_7_a_run_whose_state_pair_is_legacy_reads_its_time_alone() -> None:
-    head = pool.run_comment(AT, "0f3a9c2e", None, 0, []).split("\n", 2)
+    head = pool_record.run_comment(AT, "0f3a9c2e", None, 0, []).split("\n", 2)
     text = f"{head[0]}\n{head[1]}\n<!-- shipmill:pool-state open=0f3a9c2e direction=none -->\nPool review run."
     assert pool_marks.run(marked(text)) == pool_marks.Run(AT)
 
@@ -119,17 +122,17 @@ def test_s160_7_the_record_reader_skips_a_legacy_record_and_a_legacy_run() -> No
     hub = Hub(forge)
     run_review(forge, hub)
     assert forge.record is not None
-    record = pool.read_record(REPO, pool.Meter(forge.graphql))
+    record = pool_reads.read_record(REPO, pool_reads.Meter(forge.graphql))
     assert record.number == RECORD and [r.time for r in record.runs] == [NOW]
     assert record.runs[0].direction is None and record.runs[0].open_digest is not None
     # the same run in its legacy spelling is no run
     forge.record_comments[0]["body"] = marked(
         "<!-- shipmill:pool-run 2026-12-13T10:00Z -->\n<!-- shipmill:pool-state open=0f3a9c2e direction=none -->\n"
     )
-    assert pool.read_record(REPO, pool.Meter(forge.graphql)).runs == ()
+    assert pool_reads.read_record(REPO, pool_reads.Meter(forge.graphql)).runs == ()
     # D3: a record in its legacy spelling is not found, so the next review opens a second one beside it, once
     forge.record["body"] = marked("<!-- shipmill:pool-review -->\nThe pool review's open proposals")
-    assert pool.read_record(REPO, pool.Meter(forge.graphql)).number is None
+    assert pool_reads.read_record(REPO, pool_reads.Meter(forge.graphql)).number is None
 
 
 def test_s160_7_a_base_red_ask_opens_with_its_pair_and_reads_back() -> None:
@@ -163,22 +166,22 @@ def test_s160_7_a_rule_proposal_opens_with_its_pair_and_reads_back() -> None:
         head
         == "Rule proposal from pull requests 41, 57, for lint.\n<!-- shipmill:rule-proposal pulls=41,57 place=lint -->"
     )
-    assert pool_marks.rule_proposal(asks.filed(head, "## Rule")) == pool_marks.RuleProposal((41, 57), "lint")
-    assert pool_marks.rule_proposal(f"{head}\n## Rule") is None  # unmarked: a person's prose
+    assert rule_proposal.rule_proposal(asks.filed(head, "## Rule")) == rule_proposal.RuleProposal((41, 57), "lint")
+    assert rule_proposal.rule_proposal(f"{head}\n## Rule") is None  # unmarked: a person's prose
     legacy = "<!-- shipmill:rule-proposal pulls=41,57 place=lint -->"
-    assert pool_marks.rule_proposal(asks.filed(legacy, "## Rule")) is None  # D3
-    assert pool_marks.PLACES == ("lint", "type", "import", "test", "prose")  # D15: a word of five
+    assert rule_proposal.rule_proposal(asks.filed(legacy, "## Rule")) is None  # D3
+    assert rule_proposal.PLACES == ("lint", "type", "import", "test", "prose")  # D15: a word of five
     with pytest.raises(ReleaseError):
-        pool_marks.RuleProposal((41, 57), "docs")
+        rule_proposal.RuleProposal((41, 57), "docs")
 
 
 def test_s160_7_a_rule_proposals_body_file_is_read_as_it_will_be_filed() -> None:
     """Its body has no agent marker until `shipmill gh` files it, so its reader marks it first"""
     head = asks.rule_proposal("41,57", "prose")
-    assert pool_marks.proposal_file(f"{head}\n## Rule\n\nx") == pool_marks.RuleProposal((41, 57), "prose")
-    assert pool_marks.proposal_file("## Rule\n\nx") is None
-    assert pool_marks.proposal_file(asks.base_red("main") + "\n## Rule") is None  # another kind opens it
-    found = pool_marks.proposal_file(head.replace("place=prose", "place=docs") + "\n## Rule")
+    assert rule_proposal.proposal_file(f"{head}\n## Rule\n\nx") == rule_proposal.RuleProposal((41, 57), "prose")
+    assert rule_proposal.proposal_file("## Rule\n\nx") is None
+    assert rule_proposal.proposal_file(asks.base_red("main") + "\n## Rule") is None  # another kind opens it
+    found = rule_proposal.proposal_file(head.replace("place=prose", "place=docs") + "\n## Rule")
     assert isinstance(found, Malformed) and "key place" in found.why
     assert proposals.fault(head.replace("place=prose", "place=docs"), "the pair") is not None
 
@@ -325,5 +328,5 @@ def test_s160_3_a_session_files_its_ask_through_shipmill_gh(head: str) -> None:
 
 
 def test_s160_7_marker_text_reads_the_pools_pairs_alike() -> None:
-    found = marker_text.opening(marked(pool.run_comment(AT, "0f3a9c2e", "1b2c3d4e", 0, [])), pool_marks.REPO)
+    found = marker_text.opening(marked(pool_record.run_comment(AT, "0f3a9c2e", "1b2c3d4e", 0, [])), pool_marks.REPO)
     assert [m.kind for m in found if not isinstance(m, Malformed)] == ["pool-run", "pool-state"]

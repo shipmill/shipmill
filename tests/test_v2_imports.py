@@ -709,6 +709,11 @@ RE_ALLOWED: tuple[tuple[str, str], ...] = (
         "shipmill.domain.items.plan_section",
         "a body's `## ` headings and fences: a pull request's `## Plan`, a goal's plan (D-224)",
     ),
+    (
+        "shipmill.domain.items.pool_text",
+        "an item's prose, compared and never read for a state: its phrases, code spans and sentences (S-145-3)",
+    ),
+    ("shipmill.domain.items.pool_record", "the pool review's own record: its event lines and a decline's choice"),
     ("shipmill.domain.gate.claim", "the claim ref's commit message, a git object and not GitHub text (C-8)"),
     ("shipmill.commands.state_triage", "the pattern `--stable-tag-regex` gives"),
     ("shipmill.commands.state_intake", "the pattern `--stable-tag-regex` gives"),

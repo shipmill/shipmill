@@ -14,6 +14,7 @@ import pytest
 
 from shipmill import item_marks, pool
 from shipmill.agent_marker import marked
+from shipmill.domain.items import pool_held
 from shipmill.model import ItemRef
 from shipmill.operations import Refused
 from tests.test_pool import NOW, RECORD, REPO, Forge, Hub, codes, gnode, pnode, reader, settings
@@ -238,7 +239,7 @@ def test_s165_10_after_a_reopen_the_next_run_records_it_declined_undone_and_it_s
     assert stale_ids(again) == [] and "#100" in [h["number"] for h in again["held"]]
 
 
-STALE_MINUTES = pool.STALE_DAYS * 24 * 60 + 60
+STALE_MINUTES = pool_held.STALE_DAYS * 24 * 60 + 60
 
 
 def test_s165_10_take_refuses_one_a_maintainers_plus_one_accepted_since() -> None:

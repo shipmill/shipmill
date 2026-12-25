@@ -3,8 +3,10 @@ each opening with its pair as `shipmill marker render` prints it, a visible line
 line through `marker_text.render`. `filed` marks a body as `shipmill gh` marks the issue it
 files, so a reader counts it (D-62); a rule proposal's body file is checked unmarked"""
 
-from shipmill import marker_text, pool_marks
+from shipmill import marker_text
 from shipmill.agent_marker import marked
+from shipmill.domain.marks import pool_marks
+from shipmill.domain.marks.rule_proposal import KIND as RULE_KIND
 from shipmill.model import Marker
 
 
@@ -21,7 +23,7 @@ def base_red(branch: str) -> str:
 
 def rule_proposal(pulls: str, place: str) -> str:
     """A rule proposal's pair; pulls as `41,57`"""
-    return pair(pool_marks.RULE_KIND, pulls=pulls.split(","), place=place)
+    return pair(RULE_KIND, pulls=pulls.split(","), place=place)
 
 
 def filed(head: str, text: str) -> str:

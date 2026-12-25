@@ -303,6 +303,13 @@ RAW_NODES_BY_MODULE: dict[str, tuple[str, ...]] = {
         "plan_state",
         "read_product_plans",
     ),
+    # The nodes the pool review builds from its typed items for the item rules above, which still take
+    # one (item_depends, trusted_holds, trusted_verdict, covers_part): removed with their entries
+    "items.pool_item": (
+        "PoolComment.node",
+        "PoolItem.depends_node",
+        "PoolItem.node",
+    ),
     "items.project_rows": (
         "cleanup_of",
         "complete",

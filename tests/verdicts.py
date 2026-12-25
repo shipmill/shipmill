@@ -10,6 +10,7 @@ from collections.abc import Sequence
 
 from shipmill import asking, pool, spec_open, verdicts
 from shipmill.agent_marker import marked
+from shipmill.domain.items.pool_proposal import Fingerprint, Proposal, ProposalId, ProposalKind
 from shipmill.model import ItemRef
 
 REPO = "o/r"
@@ -154,12 +155,12 @@ def feature(pull: int, *, goals: Sequence[str] = (), path: str = "docs/specs/042
 
 def duplicate(of: int, closed: int = 2, *, phrase: str = "the parser drops the last line", home: str = REPO) -> str:
     """A pool review's duplicate verdict (S-145-9), `Triage: **duplicate** of #N.`, marked"""
-    found = pool.Proposal(
-        pool.ProposalId(POOL_ID),
-        pool.Kind.DUPLICATE,
+    found = Proposal(
+        ProposalId(POOL_ID),
+        ProposalKind.DUPLICATE,
         (ItemRef(home, closed), ItemRef(home, of)),
         {"shared": 3, "phrase": phrase},
-        pool.Fingerprint("0123abcd"),
+        Fingerprint("0123abcd"),
     )
     return marked(pool.verdict_comment(found, home))
 

@@ -1,7 +1,7 @@
 """Spec 145: the pool review.
 
 tests/fixtures/pool/2026-12-13.json holds shipmill/shipmill's open issues and pull requests as
-the full read's query (`pool.ISSUE_FIELDS`, `pool.PULL_FIELDS`) returned them on 2026-12-13,
+the full read's query (`pool_reads.ISSUE_FIELDS`, `pool_reads.PULL_FIELDS`) returned them on 2026-12-13,
 with #2700 (closed that day) added back, then turned into the pool before that day's hand
 moves: the blocked-by relations and `Depends on` lines #2631, #2549 and #2622 gained on #2727,
 #2722 on #2645 and #2407 on #2649 removed; `focus` on #2279 instead of #2646 (and the `held`
@@ -19,12 +19,20 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_list, link, model, pool, pool_marks, question_family
+from shipmill import item_list, link, model, pool, question_family
 from shipmill.agent_marker import marked
 from shipmill.autonomy import Autonomy, AutonomyPolicy
 from shipmill.cli import main
+from shipmill.domain.items import pool_findings, pool_proposal, pool_record, pool_settle
+from shipmill.domain.items.pool_findings import Findings, PoolDirection
+from shipmill.domain.items.pool_item import Pool, PoolComment, PoolItem
+from shipmill.domain.items.pool_proposal import Proposal, ProposalKind, proposal_id, ref_of
+from shipmill.domain.items.pool_record import OPEN_CAP, PoolRecord
+from shipmill.domain.marks import pool_marks
 from shipmill.domain.marks.mention import bare_mention
 from shipmill.errors import ReleaseError
+from shipmill.forge import pool_reads
+from shipmill.forge.pool_reads import Meter
 from shipmill.model import ItemRef, Kind
 from shipmill.operations import Refused
 from shipmill.policy.decide import DecisionPolicy, Level, Zone
@@ -55,15 +63,15 @@ def fixture() -> dict[str, Any]:
     return found
 
 
-def fixture_pool() -> tuple[pool.Pool, str]:
+def fixture_pool() -> tuple[Pool, str]:
     data = fixture()
-    items = [pool.item_of(n, data["repo"], Kind.ISSUE) for n in data["issues"]]
-    items += [pool.item_of(n, data["repo"], Kind.PULL) for n in data["pulls"]]
-    return pool.Pool(data["repo"], {i.ref: i for i in items}), data["viewer"]
+    items = [pool_reads.item_of(n, data["repo"], Kind.ISSUE) for n in data["issues"]]
+    items += [pool_reads.item_of(n, data["repo"], Kind.PULL) for n in data["pulls"]]
+    return Pool(data["repo"], {i.ref: i for i in items}), data["viewer"]
 
 
 def ref(number: int, repo: str = REPO) -> ItemRef:
-    return pool.ref_of(repo, number)
+    return ref_of(repo, number)
 
 
 def issue(
@@ -74,11 +82,11 @@ def issue(
     labels: tuple[str, ...] = (),
     parent: int | None = None,
     blockers: tuple[int, ...] = (),
-    comments: tuple[pool.Said, ...] = (),
+    comments: tuple[PoolComment, ...] = (),
     edited: str | None = None,
-) -> pool.Item:
+) -> PoolItem:
     at = T0 + dt.timedelta(days=day)
-    return pool.Item(
+    return PoolItem(
         ref(number),
         Kind.ISSUE,
         f"issue {number}",
@@ -93,8 +101,8 @@ def issue(
     )
 
 
-def pull(number: int, body: str = "", *, closes: tuple[int, ...] = (), head: str = "a" * 40) -> pool.Item:
-    return pool.Item(
+def pull(number: int, body: str = "", *, closes: tuple[int, ...] = (), head: str = "a" * 40) -> PoolItem:
+    return PoolItem(
         ref(number),
         Kind.PULL,
         f"pull {number}",
@@ -108,8 +116,8 @@ def pull(number: int, body: str = "", *, closes: tuple[int, ...] = (), head: str
     )
 
 
-def pool_of(*items: pool.Item) -> pool.Pool:
-    return pool.Pool(REPO, {i.ref: i for i in items})
+def pool_of(*items: PoolItem) -> Pool:
+    return Pool(REPO, {i.ref: i for i in items})
 
 
 def words(start: int, count: int) -> str:
@@ -121,15 +129,15 @@ def plan(serves: str) -> str:
     return f"## Plan\n\nServes: {serves}\nFiles: a\nOrder: b\nProof: c\n"
 
 
-def find(p: pool.Pool, direction: pool.Direction | None = None, slots: int | None = None) -> pool.Findings:
-    return pool.find(p, BOT, direction, slots, _gate().plan_serves)
+def find(p: Pool, direction: PoolDirection | None = None, slots: int | None = None) -> Findings:
+    return pool_findings.find(p, BOT, direction, slots, _gate().plan_serves)
 
 
-def dupes(p: pool.Pool) -> list[tuple[int, int, int]]:
+def dupes(p: Pool) -> list[tuple[int, int, int]]:
     return [
         (x.items[0].number, x.items[1].number, int(x.evidence["shared"]))
         for x in find(p).proposals
-        if x.kind is pool.Kind.DUPLICATE
+        if x.kind is ProposalKind.DUPLICATE
     ]
 
 
@@ -138,9 +146,12 @@ def dupes(p: pool.Pool) -> list[tuple[int, int, int]]:
 
 def test_s145_2_the_fixture_proposes_2700_as_a_duplicate_of_2622_first_and_seeds_2727() -> None:
     p, viewer = fixture_pool()
-    found = pool.find(p, viewer, None, None, _gate().plan_serves)
-    duplicates = [x for x in found.proposals if x.kind is pool.Kind.DUPLICATE]
-    assert duplicates[0].items == (pool.ref_of("shipmill/shipmill", 2700), pool.ref_of("shipmill/shipmill", 2622))
+    found = pool_findings.find(p, viewer, None, None, _gate().plan_serves)
+    duplicates = [x for x in found.proposals if x.kind is ProposalKind.DUPLICATE]
+    assert duplicates[0].items == (
+        ref_of("shipmill/shipmill", 2700),
+        ref_of("shipmill/shipmill", 2622),
+    )
     assert duplicates[0].evidence["shared"] == 99
     assert all(d.score <= duplicates[0].score for d in duplicates)
     assert {"item": "#2727", "names": "#2622"} in [{k: r[k] for k in ("item", "names")} for r in found.references]
@@ -156,9 +167,9 @@ def test_s145_19_an_accepted_opportunity_or_a_goal_plan_is_never_a_duplicate() -
 
 def test_s145_19_the_fixture_proposes_2700_and_2622_as_its_only_duplicate() -> None:
     p, viewer = fixture_pool()
-    found = pool.find(p, viewer, None, None, _gate().plan_serves)
-    duplicates = [x.items for x in found.proposals if x.kind is pool.Kind.DUPLICATE]
-    assert duplicates == [(pool.ref_of("shipmill/shipmill", 2700), pool.ref_of("shipmill/shipmill", 2622))]
+    found = pool_findings.find(p, viewer, None, None, _gate().plan_serves)
+    duplicates = [x.items for x in found.proposals if x.kind is ProposalKind.DUPLICATE]
+    assert duplicates == [(ref_of("shipmill/shipmill", 2700), ref_of("shipmill/shipmill", 2622))]
 
 
 # -- S-145-3: duplicates -------------------------------------------------------------------------
@@ -192,8 +203,8 @@ def test_s145_3_the_older_is_closed_when_only_the_newer_has_an_open_pull_request
 def test_s145_3_a_joined_pair_is_never_a_duplicate() -> None:
     text = words(0, 30)
     wait = threads.waits_on(f"{REPO}#1", "#1 landing first", repo=REPO)  # S-160-23: the one hold a comment gives
-    hold = pool.Said(BOT, "NONE", wait, "2026-12-03T00:00:00Z")  # D-62: the App writes the pair
-    outsider = pool.Said("someone", "NONE", wait, "2026-12-03T00:00:00Z")
+    hold = PoolComment(BOT, "NONE", wait, "2026-12-03T00:00:00Z")  # D-62: the App writes the pair
+    outsider = PoolComment("someone", "NONE", wait, "2026-12-03T00:00:00Z")
     joined = {
         "parent": issue(2, text, day=2, parent=1),
         "blocked-by": issue(2, text, day=2, blockers=(1,)),
@@ -220,7 +231,7 @@ def test_s145_3_fences_and_depends_lines_are_left_out() -> None:
 # -- S-145-6: focus ------------------------------------------------------------------------------
 
 
-def project(head: int, sub: int, held: tuple[int, ...], *, labels: tuple[str, ...] = ()) -> list[pool.Item]:
+def project(head: int, sub: int, held: tuple[int, ...], *, labels: tuple[str, ...] = ()) -> list[PoolItem]:
     """A head, one sub-issue of it, and the open items outside it that the sub-issue holds"""
     return [
         issue(head, labels=("project", *labels)),
@@ -229,8 +240,8 @@ def project(head: int, sub: int, held: tuple[int, ...], *, labels: tuple[str, ..
     ]
 
 
-def focus(*items: pool.Item, slots: int | None = None) -> list[dict[str, Any]]:
-    return [dict(x.evidence) for x in find(pool_of(*items), slots=slots).proposals if x.kind is pool.Kind.FOCUS]
+def focus(*items: PoolItem, slots: int | None = None) -> list[dict[str, Any]]:
+    return [dict(x.evidence) for x in find(pool_of(*items), slots=slots).proposals if x.kind is ProposalKind.FOCUS]
 
 
 def test_s145_6_focus_is_proposed_on_the_head_that_holds_three_when_none_is_in_focus() -> None:
@@ -270,23 +281,23 @@ def test_s145_6_items_inside_the_project_dont_count() -> None:
 # -- S-145-7: the pool against the direction ------------------------------------------------------
 
 
-def verdict(goals: str) -> pool.Said:
-    return pool.Said(
+def verdict(goals: str) -> PoolComment:
+    return PoolComment(
         BOT, "NONE", verdicts.verdict("implement", " Why.", serves=goals.split(", ")), "2026-12-02T00:00:00Z"
     )
 
 
 # its digest 8 hex digits, as a run comment's pool-state pair names it
-DIRECTION = pool.Direction(frozenset({"G-1", "G-2", "G-3"}), frozenset({"G-9"}), "d" * 8)
+DIRECTION = PoolDirection(frozenset({"G-1", "G-2", "G-3"}), frozenset({"G-9"}), "d" * 8)
 
 
-def kinds(p: pool.Pool, kind: pool.Kind) -> list[dict[str, Any]]:
+def kinds(p: Pool, kind: ProposalKind) -> list[dict[str, Any]]:
     return [dict(x.evidence) for x in find(p, DIRECTION).proposals if x.kind is kind]
 
 
 def test_s145_7_an_open_goal_no_verdict_or_plan_serves_is_idle() -> None:
     p = pool_of(issue(1, comments=(verdict("G-1"),)), pull(5, plan("G-2")))
-    assert [e["goal"] for e in kinds(p, pool.Kind.IDLE_GOAL)] == ["G-3"]
+    assert [e["goal"] for e in kinds(p, ProposalKind.IDLE_GOAL)] == ["G-3"]
 
 
 def test_s145_7_a_pull_request_serving_only_goals_not_open_is_no_goal() -> None:
@@ -298,11 +309,11 @@ def test_s145_7_a_pull_request_serving_only_goals_not_open_is_no_goal() -> None:
         pull(9, plan("G-7, quality bar (Q-4)")),
         pull(10, "no plan"),
     )
-    assert [e["pull"] for e in kinds(p, pool.Kind.NO_GOAL)] == ["#5"]
+    assert [e["pull"] for e in kinds(p, ProposalKind.NO_GOAL)] == ["#5"]
 
 
 def test_s145_7_without_a_direction_nothing_is_proposed_against_it() -> None:
-    assert [x for x in find(pool_of(pull(5, plan("G-7")))).proposals if x.kind is pool.Kind.NO_GOAL] == []
+    assert [x for x in find(pool_of(pull(5, plan("G-7")))).proposals if x.kind is ProposalKind.NO_GOAL] == []
 
 
 # -- the ids, fingerprints and seeds --------------------------------------------------------------
@@ -314,7 +325,7 @@ def test_a_proposal_keeps_its_id_and_its_fingerprint_follows_its_evidence() -> N
     again = find(pool_of(issue(1, text), issue(2, text, day=2))).proposals[0]
     edited = find(pool_of(issue(1, text), issue(2, text, day=2, edited="2026-12-05T00:00:00Z"))).proposals[0]
     assert first.id == again.id == edited.id and first.fingerprint == again.fingerprint != edited.fingerprint
-    assert first.id == pool.proposal_id(pool.Kind.DUPLICATE, (ref(1), ref(2)))
+    assert first.id == proposal_id(ProposalKind.DUPLICATE, (ref(1), ref(2)))
 
 
 def test_near_seeds_pair_issues_by_their_rare_code_spans_and_skip_joined_ones() -> None:
@@ -341,7 +352,7 @@ def test_the_digest_lists_every_item_with_its_joins_pulls_and_spans() -> None:
 
 def record_node(author: str, association: str) -> dict[str, Any]:
     node = triage_issue(7, labels=("shipmill-pool-review",))
-    node["body"] = marked(pool.body(7, []))
+    node["body"] = marked(pool_record.body(7, [], "shipmill"))
     node["author"] = {
         "__typename": "Bot" if author.endswith("[bot]") else "User",
         "login": author.removesuffix("[bot]"),
@@ -629,7 +640,7 @@ def settings(
     triage: str = "act",
     verdict: str | None = None,
     implementation: str | None = None,
-    direction: pool.Direction | None = None,
+    direction: PoolDirection | None = None,
     product: tuple[str, ...] = (),
 ) -> pool.Settings:
     configured = {} if verdict is None else {Zone.TRIAGE_VERDICT: Level(verdict)}
@@ -678,7 +689,7 @@ def dup_forge(*extra: dict[str, Any], pulls: tuple[dict[str, Any], ...] = ()) ->
 
 
 def dup_id() -> str:
-    return pool.proposal_id(pool.Kind.DUPLICATE, (ref(1), ref(2))).value
+    return proposal_id(ProposalKind.DUPLICATE, (ref(1), ref(2))).value
 
 
 # -- S-145-1: the review's JSON -------------------------------------------------------------------
@@ -801,7 +812,7 @@ def test_s145_5_a_declined_cluster_is_refused_with_every_other_failing_rule() ->
     hub = Hub(forge)
     pid = propose(forge, hub, "1", "2")["proposal"]["id"]
     forge.note("romamo", f"decline {pid}: not one cause", None)
-    hub.link(pool.ref_of(REPO, 2), pool.ref_of(REPO, 1))  # linked by hand since
+    hub.link(ref_of(REPO, 2), ref_of(REPO, 1))  # linked by hand since
     assert codes(refused(lambda: propose(forge, hub, "1", "2"))) == ["ALREADY_LINKED", "PROPOSAL_DECLINED"]
 
 
@@ -826,7 +837,7 @@ def test_s145_8_focus_no_goal_and_idle_goal_are_the_maintainers_moves() -> None:
     ]
     forge = Forge(REPO, issues, [pnode(20, plan("G-7"))])
     hub = Hub(forge)
-    direction = pool.Direction(frozenset({"G-1"}), frozenset(), "d" * 8)
+    direction = PoolDirection(frozenset({"G-1"}), frozenset(), "d" * 8)
     s = settings(direction=direction)
     found = run_review(forge, hub, s)["proposals"]
     assert sorted(p["kind"] for p in found) == ["focus", "idle-goal", "no-goal"]
@@ -968,7 +979,7 @@ def test_s145_10_a_cycle_that_appeared_since_the_proposal_is_refused_before_any_
     forge = cluster_forge()
     hub = Hub(forge)
     pid = propose(forge, hub, "1", "2", "5")["proposal"]["id"]
-    hub.link(pool.ref_of(REPO, 1), pool.ref_of(REPO, 5))  # the root now waits on a member
+    hub.link(ref_of(REPO, 1), ref_of(REPO, 5))  # the root now waits on a member
     hub.writes.clear()
     error = refused(lambda: pool.take(settings(), reader(forge), hub, pid, False))
     assert codes(error) == ["LINK_CYCLE"] and [w for w in hub.writes if w[0] == "link"] == []
@@ -1157,8 +1168,8 @@ def test_s145_14_a_full_read_costs_at_most_three_points_per_hundred_and_reads_no
 
 def test_s145_14_a_run_stops_at_four_thousand_open_items_and_says_partial() -> None:
     forge = Forge(REPO, [gnode(n, updated=f"2026-12-01T{n % 24:02d}:00:00Z") for n in range(1, 4101)], [pnode(9000)])
-    meter = pool.Meter(forge.graphql)
-    items, partial = pool.read_full(REPO, meter)
+    meter = Meter(forge.graphql)
+    items, partial = pool_reads.read_full(REPO, meter)
     assert len(items) == 4000 and partial is True and meter.calls == 41  # 40 pages of issues, 1 of pulls
     assert all(i.kind is Kind.ISSUE for i in items)
 
@@ -1166,13 +1177,13 @@ def test_s145_14_a_run_stops_at_four_thousand_open_items_and_says_partial() -> N
 def test_s145_14_the_cap_keeps_the_most_recently_updated_of_issues_and_pull_requests_alike() -> None:
     old = [gnode(n, updated="2026-11-01T00:00:00Z") for n in range(1, 151)]
     forge = Forge(REPO, old, [pnode(9000 + n, updated="2026-12-01T00:00:00Z") for n in range(20)])
-    items, partial = pool.read_full(REPO, pool.Meter(forge.graphql), limit=150)
+    items, partial = pool_reads.read_full(REPO, Meter(forge.graphql), limit=150)
     assert len(items) == 150 and sum(i.kind is Kind.PULL for i in items) == 20 and partial is True
 
 
 def test_s145_14_exactly_the_cap_of_open_items_is_not_partial() -> None:
     forge = Forge(REPO, [gnode(n) for n in range(1, 151)], [])
-    items, partial = pool.read_full(REPO, pool.Meter(forge.graphql), limit=150)
+    items, partial = pool_reads.read_full(REPO, Meter(forge.graphql), limit=150)
     assert len(items) == 150 and partial is False
 
 
@@ -1398,17 +1409,17 @@ def test_s145_17_through_the_cli_a_component_is_read_with_the_product_token(
 
 
 def test_s145_13_new_proposals_take_only_the_room_left_so_a_kept_one_is_never_cut() -> None:
-    def proposal(kind: pool.Kind, n: int) -> pool.Proposal:
-        items = (pool.ref_of(GH_REPO, n),)
+    def proposal(kind: ProposalKind, n: int) -> Proposal:
+        items = (ref_of(GH_REPO, n),)
         said = {"close": f"#{n}", "keep": "#1", "shared": 1, "phrase": "p", "goal": f"#{n}"}
-        return pool.Proposal(pool.proposal_id(kind, items), kind, items, said, pool.fingerprint(str(n)))
+        return Proposal(proposal_id(kind, items), kind, items, said, pool_proposal.fingerprint(str(n)))
 
-    kept = [proposal(pool.Kind.IDLE_GOAL, n) for n in range(1, 26)]
-    better = [proposal(pool.Kind.DUPLICATE, n) for n in range(100, 110)]
-    record = pool.Record(1, "shipmill-app[bot]", tuple(kept))
-    settled = pool.settle(record, pool_of(), [*kept, *better])
+    kept = [proposal(ProposalKind.IDLE_GOAL, n) for n in range(1, 26)]
+    better = [proposal(ProposalKind.DUPLICATE, n) for n in range(100, 110)]
+    record = PoolRecord(1, "shipmill-app[bot]", tuple(kept))
+    settled = pool_settle.settle(record, pool_of(), [*kept, *better])
     assert {p.id for p in kept} <= {p.id for p in settled.open}
-    assert len(settled.open) == pool.OPEN_CAP and len(settled.proposed) == pool.OPEN_CAP - len(kept)
+    assert len(settled.open) == OPEN_CAP and len(settled.proposed) == OPEN_CAP - len(kept)
 
 
 def test_s145_9_the_cited_line_is_quoted_in_a_code_span_so_it_mentions_no_one() -> None:
@@ -1438,19 +1449,19 @@ def test_s145_13_a_judged_cluster_at_the_cap_lapses_the_lowest_ranked_kept_one_w
 def test_s145_11_a_run_comment_someone_else_edited_last_is_ignored() -> None:
     forge = dup_forge()
     run_review(forge, Hub(forge))
-    assert len(pool.read_record(REPO, pool.Meter(forge.graphql)).runs) == 1
+    assert len(pool_reads.read_record(REPO, Meter(forge.graphql)).runs) == 1
     forge.record_comments[-1]["editor"] = {"login": "mallory", "__typename": "User"}  # D-16
-    assert pool.read_record(REPO, pool.Meter(forge.graphql)).runs == ()
+    assert pool_reads.read_record(REPO, Meter(forge.graphql)).runs == ()
 
 
 def test_s145_14_under_partial_an_unread_item_is_unknown_not_closed() -> None:
     forge = dup_forge()
     run_review(forge, Hub(forge))
-    record = pool.read_record(REPO, pool.Meter(forge.graphql))
-    items, _ = pool.read_full(REPO, pool.Meter(forge.graphql))
+    record = pool_reads.read_record(REPO, Meter(forge.graphql))
+    items, _ = pool_reads.read_full(REPO, Meter(forge.graphql))
     keep = {i.ref: i for i in items if i.ref.number == 1}  # the duplicate #2 fell outside the cap
     for read in ({}, keep):
-        settled = pool.settle(record, pool.Pool(REPO, read, True), [])
+        settled = pool_settle.settle(record, Pool(REPO, read, True), [])
         assert [p.id.value for p in settled.open] == [dup_id()] and settled.lines == []
 
 

@@ -11,9 +11,10 @@ from typing import Any
 import pytest
 
 from shipmill import answer as answer_mod
-from shipmill import github, item_list, model, pool
+from shipmill import github, item_list, model
 from shipmill.domain.gate import pull_change
 from shipmill.domain.items.credit import FiledIssue
+from shipmill.domain.items.pool_item import PoolItem
 from shipmill.errors import ReleaseError
 from shipmill.forge.credit_reads import issue_of
 from shipmill.label_registry import (
@@ -234,7 +235,7 @@ DECLARED: list[tuple[type, object]] = [
     (item_list.Listed, Labels),
     (answer_mod.Item, Labels),
     (FiledIssue, Labels),
-    (pool.Item, Labels),
+    (PoolItem, Labels),
     (github.Issue, Labels),
     (github.OpenIssue, Labels),
     (github.Outcome, Labels),
