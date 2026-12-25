@@ -51,8 +51,9 @@ summary (Each line):
 - **STUCK**: the pipeline can't move without a repair. A release run failed or stalled
   (`BOT_FAILED`, `BOT_STALLED`, `WORK_BRANCH_STALE`), a release is missing from its
   registry (`NOT_PUBLISHED`), operate failed, an environment is unhealthy, or an incident
-  is open. With `[agents]` in the config, on a Mac: the gate's launchd job is installed
-  but not loaded; it isn't running and the later of its last run and the host's last wake
+  is open. With `[agents]` in the config, on a Mac, of a loaded launchd job of the gate's
+  (one installed but not loaded is off, the maintainer's choice, and no reason: #2592, the
+  maintainer's answer of 2026-12-10, option 1 `off`): it isn't running and the later of its last run and the host's last wake
   (`sysctl -n kern.waketime`, since launchd skips the ticks a sleeping Mac misses) is more
   than twice its interval ago; its last exit code is a number other than 0 (`(never
   exited)` before the first run is not); the log's last line is a failed tick's; or its
@@ -105,7 +106,7 @@ Always shown, in this order around the item lines:
   (`src/shipmill/launchd.py`'s label) is loaded, ran within twice its interval (or since
   the last wake), last exited 0, and the log's last line is no failed tick and no
   `UNCHANGED` decision; otherwise the problem in place of `OK`, with the schedule after
-  it: `not loaded`, `stale: last run <age> ago`, `failed: exit <code>`, `failed: <the
+  it: `not loaded` (no problem, no fix, #2592), `stale: last run <age> ago`, `failed: exit <code>`, `failed: <the
   error line>` (a failed tick's `shipmill:`, `error:`, or traceback line), `offline at last
   tick, next in <N> min` (no problem, fix `launchctl kickstart`) for a non-zero exit whose
   log ends in uv's `Failed to fetch` caused by a `dns error` or `client error (Connect)`
@@ -194,6 +195,7 @@ names no slug.
   interval ago while it isn't running, its last exit code is a number other than 0, or the
   log's last line is a failed tick's or an `UNCHANGED` decision; not before the first run,
   after a wake, or off a Mac; and no job on this Mac waits on you instead
+  - Amended by #2592 (the maintainer's answer of 2026-12-10, option 1 `off`): a job that isn't loaded is no reason; unloading the gate is the maintainer's choice, so the factory's gate check reads `off`, `ok` true, with no fix, and its line still says `not loaded` (S-009-20)
 - S-009-4: the verdict is STUCK when `[agents] app_id` is set and the App check fails, and
   the app line shows the check's error; a key missing on this host is no reason, and the
   line says so
@@ -235,6 +237,7 @@ names no slug.
   problem in place of `OK` when it is not loaded, stale, last exited non-zero, failed its
   last tick, or sits in an `UNCHANGED` cooldown, or when its last decision is `WAITING`;
   `none: no [agents] in the config` without `[agents]`
+  - Amended by #2592: `not loaded` in place of `OK` is no problem and has no fix (S-009-3)
 - S-009-21: the mode line shows `interactive`, `headless`, or `interactive (not set)`, and
   the github app line shows `active`, `not active` without an app_id, or the App check's
   problem

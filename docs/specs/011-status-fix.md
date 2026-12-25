@@ -129,7 +129,9 @@ Lines whose fix `status.py` builds itself:
   (and the `to land` reason) is followed by `fix: set prs = true under [agents] in
   .github/shipmill.toml, or land them by hand: /shipmill:github-pr-triage <repo>`. With
   `[agents] prs = true`, or no pull request waiting, there is no fix
-- **gate**, by its problem: not loaded, `launchctl bootstrap gui/<uid> <plist>`; stale,
+- **gate**, by its problem: not loaded, no fix, since a job installed but not loaded is off,
+  the maintainer's choice, and no problem (#2592, the maintainer's answer of 2026-12-10,
+  option 1 `off`; `launchctl bootstrap gui/<uid> <plist>` before it); stale,
   `launchctl kickstart gui/<uid>/<label>`; a failed run or tick, `tail -n 50 <log>` to read
   the error; an `UNCHANGED` cooldown, the decision that the same findings came back after
   the session the line names, so read it (`claude --resume <id>`) or wait for the retry
@@ -216,6 +218,7 @@ waiting it is unchanged.
   tick, `claude --resume <id>` in an `UNCHANGED` cooldown, `claude attach <id>` when
   `WAITING`, and `<cli> launchd <repo>` with no job on this Mac; a failed App check's fix
   is `<cli> app-install <repo>` and a missing App's names `app-create`
+  - Amended by #2592 (the maintainer's answer of 2026-12-10, option 1 `off`): a job that isn't loaded is no gate problem and has no fix, in place of `launchctl bootstrap`
 - S-011-15: an outdated CLI's fix is `uv tool upgrade shipmill` when `cli_command()` returns
   `shipmill`, and `uv tool install shipmill` when it returns the uvx form
 - S-011-16: the repo line reads `N behind: git -C <checkout> pull --ff-only` with the

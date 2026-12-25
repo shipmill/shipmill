@@ -119,7 +119,7 @@ def test_s044_2_the_factory_line_reads_ok_or_the_problems_with_the_first() -> No
 @pytest.mark.parametrize(
     ("changed", "verdict"),
     [
-        (gate(job=job(loaded=False)), Verdict.STUCK),  # S-009-3
+        (gate(job=job(loaded=False)), Verdict.IDLE),  # #2592: an unloaded gate is off, the maintainer's choice
         (gate(job=job(last_run=NOW - dt.timedelta(hours=1))), Verdict.STUCK),
         (gate(job=None), Verdict.WAITS),  # no job on this Mac waits on you
         (gate(app=None, app_error="the App isn't installed"), Verdict.STUCK),  # S-009-4

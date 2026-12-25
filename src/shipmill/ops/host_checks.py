@@ -124,7 +124,7 @@ class GateState(enum.StrEnum):
     """#2592: the gate check's `state` in factory's --json, from the facts job_problems reads"""
 
     ON = "on"  # a loaded job none of whose problems brings a verdict
-    OFF = "off"  # a job installed but not loaded
+    OFF = "off"  # a job installed but not loaded: the maintainer's choice, so the check is ok
     MISSING = "missing"  # no launchd job for the repo on this Mac
     FAILING = "failing"  # a loaded job whose first problem with a verdict isn't a stall
     STALLED = "stalled"  # a loaded job whose first problem with a verdict is a stall
@@ -232,9 +232,8 @@ def offline_shown(job: Job, now: dt.datetime) -> str:
 
 
 def job_problems(gate: Gate, job: Job, repo: str, now: dt.datetime) -> list[JobProblem]:
-    if not job.loaded:
-        load = load_fix(job.files.uid, job.files.plist)
-        return [JobProblem(Verdict.STUCK, "the gate's launchd job is installed but not loaded", "not loaded", load)]
+    if not job.loaded:  # #2592: unloading the gate is the maintainer's choice, so it reads off: no verdict, no fix
+        return [JobProblem(None, "", "not loaded", None)]
     found = []
     record = current_tick(gate.tick, job)
     ticked = None if record is None else tick_problem(record, job, repo, now)
