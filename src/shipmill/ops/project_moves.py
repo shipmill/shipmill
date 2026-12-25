@@ -118,25 +118,31 @@ def _head(hub: MoveHub, thread: Thread, verb: Verb, heads: Heads) -> list[Refusa
     head = heads.rows.get(number)
     if head is None:
         return [Refusal(Code.NOT_THIS_KIND, f"#{number} is no project head as intake reads one")]
-    said, fix = [], None
+    found: list[Refusal | None] = []
+
+    def conflict(said: str, fix: str | None = None) -> None:
+        found.append(Refusal(Code.MOVE_CONFLICT, f"project #{number} {said}", fix))
+
     if head.state == STOP_DUE:
-        said.append("has a stop pending, which a newer relay would lift")
+        conflict("has a stop pending, which a newer relay would lift")
     if verb is Verb.FOCUS and FOCUS in thread.labels:
-        said.append("is in focus already")
+        conflict("is in focus already")
     if verb is Verb.UNFOCUS and FOCUS not in thread.labels:
-        said.append(f"isn't labelled `{FOCUS}`, so it has no focus to take off")
+        conflict(f"isn't labelled `{FOCUS}`, so it has no focus to take off")
     if verb is Verb.HOLD and HELD in thread.labels:
-        said.append(f"is labelled `{HELD}` already")
+        conflict(f"is labelled `{HELD}` already")
     if verb is Verb.RESUME:
         slots = heads.slots
         if HELD not in thread.labels:
-            said.append(f"isn't labelled `{HELD}`, so there is no hold to lift")
+            conflict(f"isn't labelled `{HELD}`, so there is no hold to lift")
         elif head.check is None or not hub.thread(head.check).open:
-            said.append("has no open check issue, so it would not read active: file it first")
-            fix = f"{cli_command()} project check {number} --title <what will be true> --check-file <file>"
+            conflict(
+                "has no open check issue, so it would not read active: file it first",
+                f"{cli_command()} project check {number} --title <what will be true> --check-file <file>",
+            )
         if slots is not None and slots.room == 0:
-            said.append(
+            conflict(
                 f"finds no slot free under [agents] projects ({slots.active} of {slots.limit} active), so it starts"
                 " in its turn"
             )
-    return [Refusal(Code.MOVE_CONFLICT, f"project #{number} {one}", fix) for one in said]
+    return found

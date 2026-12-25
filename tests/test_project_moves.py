@@ -85,6 +85,14 @@ def test_s108_2_an_answer_to_the_idle_question_takes_its_label_off(tmp_path: Pat
     assert "needs-decision" in stale.labels
 
 
+# proves: S-171-3
+def test_s171_3_changed_a_second_continue_posts_nothing(tmp_path: Path) -> None:
+    world = world_of(tmp_path, ("project",))
+    assert not world.run("project", "continue", "7", "--by", "amy").json["already"]
+    again = world.run("project", "continue", "7", "--by", "amy")
+    assert (again.code, again.json["already"], len(world.bodies)) == (0, True, 1)
+
+
 # proves: S-108-3, S-108-4, S-171-2
 @pytest.mark.parametrize(
     ("verb", "kw", "heads", "code", "said"),
@@ -132,6 +140,14 @@ def test_s171_2_a_move_names_every_rule_it_breaks_at_once(tmp_path: Path) -> Non
     world = world_of(tmp_path, ("project",), comments=(ASKED,), heads=heads_in("PROJECT_STOP_DUE"))
     done = world.run("project", "resume", "7", "--by", "bob", "--note", "a\nb")
     assert done.codes == ["NOT_MAINTAINER", "BAD_ARGUMENTS", "OPEN_QUESTION", "MOVE_CONFLICT", "MOVE_CONFLICT"]
+
+
+def test_s171_2_each_refusal_of_a_resume_has_its_own_fix(tmp_path: Path) -> None:
+    world = world_of(tmp_path, ("project", "held"), heads=heads_in("PROJECT_HELD", None, room=0))
+    done = world.run("project", "resume", "7", "--by", "amy")
+    check, slot = done.json["refusals"]
+    assert "no open check" in check["message"] and "project check 7 --title" in check["fix"]
+    assert "no slot free" in slot["message"] and slot["fix"] is None
 
 
 def test_s108_4_resume_with_a_slot_free_starts_the_head(tmp_path: Path) -> None:

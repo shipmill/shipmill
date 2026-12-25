@@ -15,3 +15,9 @@
 |---|---|
 | #1790, a stale `needs-decision` label with no question open blocked the answer | `tests/test_project_moves.py::test_s108_2_an_answer_to_the_idle_question_takes_its_label_off` |
 | #2906, a move read the item's state again after its writes | `tests/test_relay_commands.py::test_1947_a_run_reads_the_comments_once_and_nothing_after_its_first_write` |
+
+## Changed cases
+
+| Given | Before | Now | Test |
+|---|---|---|---|
+| `project continue` a second time, with no question asked in between | A second relay, whose comment restarted the head's idle clock | `already`, and nothing is written, so the clock runs on from the first (S-171-3) | `tests/test_project_moves.py::test_s171_3_changed_a_second_continue_posts_nothing` |
