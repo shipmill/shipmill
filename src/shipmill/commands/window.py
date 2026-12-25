@@ -73,5 +73,5 @@ def run(
     parser = arguments(NAME, f"Print {HELP}.")
     parser.add_argument("--ref", default="origin/HEAD", help="the ref whose config is read (default: origin/HEAD)")
     args = parser.parse_args(argv)
-    root: Path = args.repo
+    root = checkout.top(args.repo)
     return read(checkout.settings_at(root, args.ref), github(root), now or dt.datetime.now(dt.UTC))

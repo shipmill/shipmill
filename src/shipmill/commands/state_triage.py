@@ -1185,7 +1185,7 @@ def run(argv: Sequence[str], execute: Execute | None = None, now: dt.datetime | 
         if args.name is not None:
             parser.error("--states takes no repo")
         return StateTable(NAME, tuple(STATES))
-    root: Path = args.repo
+    root = checkout.top(args.repo)
     asked = asked_of(parser, args)
     # read strictly before any call: a config that can't be read refuses the read (D-224). What the read
     # takes of it, its caller gives as flags

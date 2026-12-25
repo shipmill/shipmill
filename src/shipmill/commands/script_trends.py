@@ -19,6 +19,7 @@ from shipmill.forge.measure_reads import fetch
 from shipmill.forge.run_reads import Command, bucket_runs, default_branch, run_command
 from shipmill.policy import requires
 from shipmill.policy.trends import TrendsConfig
+from shipmill.store import checkout
 
 NAME = "script trends"
 HELP = "a repo's CI and review series against their own recent past, as its config's [trends] sets them"
@@ -102,4 +103,4 @@ def run(argv: Sequence[str]) -> Trends:
         end = ending(args.until, dt.datetime.now(dt.UTC))
     except ShipmillError as exc:
         raise ops.refuse(ops.Code.BAD_ARGUMENTS, str(exc)) from exc
-    return read(repo, configured(args.repo), end)
+    return read(repo, configured(checkout.top(args.repo)), end)

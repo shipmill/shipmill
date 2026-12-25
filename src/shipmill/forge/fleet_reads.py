@@ -23,7 +23,7 @@ type Ran = subprocess.CompletedProcess[str]
 
 
 class Run(Protocol):
-    """Runs a command, in cwd when given (the intake read and the roles read run in the clone)"""
+    """Runs a command, in cwd when given (the triage, intake and roles reads run in the clone)"""
 
     def __call__(self, cmd: Sequence[str], cwd: Path | None = None) -> Ran: ...
 
@@ -122,8 +122,8 @@ def triage_command(
     repo: RepoName, bot_login: str | None, roles: Sequence[str], home: str | None, config: Path | None
 ) -> list[str]:
     """The triage read, with the watch's trust (D-16), the clone's roles (spec 036), the --home the watch
-    passes, whose coordinator routes the upstream reports (#1487), and the clone's config, since the read runs
-    in this host's folder"""
+    passes, whose coordinator routes the upstream reports (#1487), and the clone's config. It runs in the
+    clone, whose direction it reads"""
     cmd = [*child(STATE, "triage"), repo.value, "--json", "--trusted-only", *bot(bot_login), *role_flags(roles)]
     cmd += [] if home is None else ["--home", home]
     return cmd + ([] if config is None else ["--config", str(config)])

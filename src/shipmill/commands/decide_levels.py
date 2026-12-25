@@ -3,7 +3,6 @@ committed at origin/HEAD or at `--ref`, never the working tree's"""
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from pathlib import Path
 
 from shipmill import ops, policy
 from shipmill.commands import arguments
@@ -61,5 +60,5 @@ def run(argv: Sequence[str]) -> DecideLevels:
     parser = arguments(NAME, f"Print {HELP}.")
     parser.add_argument("--ref", default="origin/HEAD", help="the ref whose config is read (default: origin/HEAD)")
     args = parser.parse_args(argv)
-    root: Path = args.repo
+    root = checkout.top(args.repo)
     return read(checkout.settings_at(root, args.ref))

@@ -4,7 +4,6 @@
 import os
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from pathlib import Path
 
 from shipmill import ops, policy
 from shipmill.commands import arguments
@@ -63,6 +62,6 @@ def run(
     parser = arguments(NAME, f"Print {HELP}.")
     parser.add_argument("--flags", action="store_true", help="print the roles as --role arguments, bare on one line")
     args = parser.parse_args(argv)
-    root: Path = args.repo
+    root = checkout.top(args.repo)
     answer = read_flags if args.flags else read
     return answer(checkout.settings(root), login or RepoGh(root).login, environ.get(GATE_MAINTAINER, ""))

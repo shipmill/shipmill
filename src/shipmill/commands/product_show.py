@@ -214,4 +214,4 @@ def run(argv: Sequence[str], reach: HomeReach | None = None, now: dt.datetime | 
     args = parser.parse_args(argv)
     sections = tuple(Section.named(option) for option in args.section)
     at = reach or HomeReach.of_host(os.environ, Path.home())
-    return show(args.repo, sections, args.local, at, now or dt.datetime.now(dt.UTC))
+    return show(checkout.top(args.repo), sections, args.local, at, now or dt.datetime.now(dt.UTC))

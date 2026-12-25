@@ -2,7 +2,6 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from pathlib import Path
 
 from shipmill import ops
 from shipmill.commands import arguments
@@ -31,7 +30,7 @@ def read(found: Direction) -> ProductIds:
 
 
 def run(argv: Sequence[str]) -> ProductIds:
-    root: Path = arguments(NAME, f"Print {HELP}.").parse_args(argv).repo
+    root = checkout.top(arguments(NAME, f"Print {HELP}.").parse_args(argv).repo)
 
     def product() -> ProductConfig | None:
         found = checkout.settings(root)

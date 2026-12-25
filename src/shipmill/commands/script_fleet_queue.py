@@ -155,7 +155,7 @@ class RepoRead:
         config = None if settings is None else (self.clone / CONFIG_PATH).absolute()
         home = triage_home(settings, self.entry.repo)
         cmd = fleet_reads.triage_command(self.entry.repo, bot, roles, home, config)
-        triaged = ended(steps.TRIAGE, self.execute(cmd)).answer("rows", "room", "notes")["rows"]
+        triaged = ended(steps.TRIAGE, self.execute(cmd, cwd=self.clone)).answer("rows", "room", "notes")["rows"]
         cmd = fleet_reads.intake_command(self.entry.repo, bot, (self.clone / DIRECTION).is_file(), roles)
         answer = ended(steps.INTAKE, self.execute(cmd, cwd=self.clone)).answer("autonomy", "rows", "notes")
         taken_in = [*answer["rows"], *(answer.get("plans") or ())]

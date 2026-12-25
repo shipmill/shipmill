@@ -78,9 +78,10 @@ def run(
         repo = RepoName(args.planned)
     except ShipmillError as exc:
         raise ops.refuse(ops.Code.BAD_ARGUMENTS, str(exc)) from exc
-    root: Path = args.checkout or args.repo
-    if not root.is_dir():
-        parser.error(f"--checkout {root} is not a folder")
+    given: Path = args.checkout or args.repo
+    if not given.is_dir():
+        parser.error(f"--checkout {given} is not a folder")
+    root = checkout.top(given)
     if args.wip is not None and args.wip < 1:
         parser.error("--wip must be at least 1")
     if args.bot_login is not None and not args.bot_login.strip():

@@ -28,9 +28,18 @@ def _utf8(data: bytes, where: str) -> str:
 
 
 def top(root: Path) -> Path:
-    """The checkout's top folder, found from a subfolder: the nearest folder holding a .git, else root"""
-    here = root.resolve()
-    return next((folder for folder in (here, *here.parents) if (folder / ".git").exists()), here)
+    """The top folder of the checkout root is in, which a command finds before it reads anything of it
+    (#3489): a subfolder has no settings of its own, and one read there says nothing is configured. A
+    folder that doesn't exist, or that is in no checkout, is refused"""
+    if not root.is_dir():
+        raise ShipmillError(f"--repo {root} is not a folder", "pass --repo PATH, the repo's checkout")
+    asked = git(root, "rev-parse", "--show-toplevel")
+    if asked.returncode != 0:
+        why = asked.stderr.decode(errors="replace").strip()
+        raise ShipmillError(
+            f"{root} is not a git checkout: {why}", "run it in the repo's checkout, or pass --repo PATH"
+        )
+    return Path(asked.stdout.decode().rstrip("\n"))
 
 
 def settings(root: Path) -> policy.Settings | None:
