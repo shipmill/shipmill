@@ -317,8 +317,8 @@ def _job(text: str, name: str) -> str:
 def test_s014_8_land_yml_proposes_in_its_own_job_after_a_release_landed() -> None:
     text = (WORKFLOWS / "land.yml").read_text(encoding="utf-8")
     job = _job(text, "upgrade")
-    assert job.startswith("\n  upgrade:\n    needs: land\n")  # only after a release landed, never a dry run
-    assert "    if:" not in job  # the default: land succeeded
+    # only after a release landed, never a dry run, nor a land that found nothing to land (#3600)
+    assert job.startswith("\n  upgrade:\n    needs: land\n    if: needs.land.outputs.landed != 'false'\n")
     # no permissions: the caller's land grant, `issues: write` included; a nested job asking
     # for more than the caller grants fails the whole run, release included
     assert "permissions:" not in job

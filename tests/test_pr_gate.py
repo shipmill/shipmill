@@ -1239,6 +1239,41 @@ def test_1485_the_lanes_release_workflows_are_read_from_every_lane() -> None:
         release_workflows('[lanes.stable]\ndispatch = "publish.yml"\n', "cfg")
 
 
+# #3600: a job of shipmill's own prepare or land workflow in a run of the release workflow is a
+# release failure, whatever started the run; that run's ci job tests the head's code and stays red
+
+
+@pytest.mark.parametrize("event", ["schedule", "push", "workflow_dispatch"])
+@pytest.mark.parametrize("name", ["land / land", "prepare / prepare"])
+def test_3600_a_failed_release_job_on_the_base_is_not_red(tmp_path: Path, event: str, name: str) -> None:
+    run = workflow_run(900, event, "release.yml")
+    proc = gate_on_release_base(tmp_path, [base_run("failure", name=name)], run)
+    assert (proc.returncode, proc.stdout, proc.stderr) == (0, MAIN_READY, "")
+
+
+def test_3600_a_failed_release_job_is_left_out_without_a_config(tmp_path: Path) -> None:
+    base = {
+        "check_runs": [base_run("failure", name="land / land")],
+        "runs": {"900": workflow_run(900, "schedule", "release.yml")},
+    }
+    proc = run_gate(tmp_path, None, {7: pr(body="Fixes #7", login="amy")}, base=base)
+    assert (proc.returncode, proc.stdout, proc.stderr) == (0, MAIN_READY, "")
+
+
+def test_3600_a_failed_ci_job_of_the_same_release_run_stays_red(tmp_path: Path) -> None:
+    runs = [base_run("failure", name="ci / test"), base_run("failure", name="land / land", job=902)]
+    proc = gate_on_release_base(tmp_path, runs, workflow_run(900, "schedule", "release.yml"))
+    assert proc.returncode == 1, proc.stdout + proc.stderr
+    assert proc.stdout.splitlines()[1:] == ["  base: red: ci / test failed on main@ba5e012"]
+
+
+def test_3600_a_job_named_land_in_another_workflow_stays_red(tmp_path: Path) -> None:
+    runs = [base_run("failure", name="land / land")]
+    proc = gate_on_release_base(tmp_path, runs, workflow_run(900, "schedule", "nightly.yml"))
+    assert proc.returncode == 1, proc.stdout + proc.stderr
+    assert proc.stdout.splitlines()[1:] == ["  base: red: land / land failed on main@ba5e012"]
+
+
 # #2198: land dispatches each [environments.<name>] deploy workflow on the release tag, so GitHub
 # records its run on the base's head though it deploys the tag: its failure is not the head's
 

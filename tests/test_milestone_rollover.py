@@ -291,8 +291,7 @@ def test_land_yml_runs_the_rollover_after_land_with_the_callers_grant() -> None:
     other job waits on it, so a failed write skips none of them"""
     text = LAND_YML.read_text(encoding="utf-8")
     job = _job(text, "milestone")
-    assert job.startswith("\n  milestone:\n    needs: land\n")
-    assert "    if:" not in job  # the default: land succeeded
+    assert job.startswith("\n  milestone:\n    needs: land\n    if: needs.land.outputs.landed != 'false'\n")
     assert "permissions:" not in job
     assert "GH_TOKEN: ${{ github.token }}" in job
     assert 'shipmill close-milestone --lane "$LANE" --version "$VERSION" | tee -a "$GITHUB_STEP_SUMMARY"' in job
