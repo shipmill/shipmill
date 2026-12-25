@@ -39,6 +39,8 @@ from . import threads, verdicts
 from .in_process import GhFailed, gh_answering, triage_run
 from .moved_commands import Ran, help_of, ran
 
+pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
+
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
 SPEC = ROOT / "docs" / "specs" / "127-state-table.md"

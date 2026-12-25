@@ -21,6 +21,8 @@ from . import threads, verdicts
 from .test_triage_state import comment, first_page, forward, open_issue
 from .test_triage_upstream import COORDINATOR, HOME, REPO, TRIAGE
 
+pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
+
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
 

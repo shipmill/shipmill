@@ -13,6 +13,8 @@ from shipmill.state import triage as triage_state
 from .test_triage_human import BOT, REPO, closed_by_hand, handoff, node, person, run_script, said
 from .test_triage_state import first_page, forward
 
+pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
+
 MAINTAINER = {"maintainer": (("maria",), ())}
 
 

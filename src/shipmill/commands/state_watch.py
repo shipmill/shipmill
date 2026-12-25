@@ -2020,10 +2020,10 @@ def read(
     """The watch asked of the checkout at root, its config read once before any call: the checkout's, or
     --config's, or what configured gives, the config its caller read once: `status` reads it at origin/HEAD
     (#3237). home is the home folder the host's rows read, this process's when None (#3136)"""
-    top = root.resolve()
-    if asked.host is not None:
-        found = host_rows(asked.host, asked.repo, top, now, host_wide=asked.host_wide, home=home)
+    if asked.host is not None:  # this host's rows, which need no checkout
+        found = host_rows(asked.host, asked.repo, root.resolve(), now, host_wide=asked.host_wide, home=home)
         return watched(asked.repo, found)
+    top = checkout.top(root)
     config = config_of(top, asked.config) if configured is None else configured(top)
     notes: list[str] = []
     if asked.snapshot is not None:  # spec 103: the gate's rows when nothing moved since it read them
@@ -2087,7 +2087,7 @@ def gate_read(
             parser = parser_of()
             args = parser.parse_args(words)
             asked = asked_of(parser, args)
-            root = args.repo.resolve()
+            root = checkout.top(args.repo)
             config = config_of(root, asked.config)
             given = None if known is None else watch_facts.known_of(dict(known), "the change check's read")
             w = Watch(asked, root, args.now or dt.datetime.now(dt.UTC), config, given)

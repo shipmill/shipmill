@@ -24,6 +24,8 @@ from .test_watch_tiers import FAKE_GH, HEAD, NOW, known, pr
 from .test_watch_tiers import checkout as tier_checkout
 from .test_watch_tiers import tier as child_tier
 
+pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
+
 __all__ = ["checkout"]  # the fixture, imported for the tests below
 
 
@@ -145,9 +147,9 @@ def test_s148_11_a_tier_read_that_raises_fails_the_tick_naming_the_tier_and_is_r
     assert str(record["reason"]).startswith("watch_state.py --tier 3 failed (exit 2): ")
 
 
-def test_s148_11_a_refused_read_is_a_failed_read_with_its_exit_code_not_the_gates_exit() -> None:
+def test_s148_11_a_refused_read_is_a_failed_read_with_its_exit_code_not_the_gates_exit(tmp_path: Path) -> None:
     with pytest.raises(watch.GateReadFailed) as caught:
-        watch.gate_read(["o/r", "--repo-dir", "/nonexistent/x", "--json", "--tier", "1"], known={"bad": 1})
+        watch.gate_read(["o/r", "--repo-dir", str(tmp_path), "--json", "--tier", "1"], known={"bad": 1})
     assert caught.value.code == 2 and "the change check's read" in caught.value.stderr
 
 

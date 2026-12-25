@@ -20,6 +20,7 @@ from shipmill.forge.person_reads import PersonReads
 from shipmill.state import intake
 from shipmill.store import checkout as checkouts
 
+from .conftest import inited_checkout
 from .in_process import GhFailed, gh_answering
 from .intake_out import NOW, intake_with
 from .moved_commands import Ran, command, ran, refused_by
@@ -70,7 +71,7 @@ def never(cmd: list[str]) -> subprocess.CompletedProcess[str]:
 
 def checkout(tmp_path: Path, text: str | None = None, config: str | None = None) -> Path:
     root = tmp_path / "checkout"
-    root.mkdir()
+    inited_checkout(root)
     if text is not None:
         (root / "docs").mkdir()
         (root / "docs" / "product.md").write_text(text, encoding="utf-8")
@@ -339,7 +340,7 @@ def test_s112_17_product_plans_reads_get_the_read_token_and_one_line_says_whose_
     ],
 )
 def test_s169_26_product_plans_refuses_a_flag_it_cant_take(tmp_path: Path, words: tuple[str, ...], said: str) -> None:
-    assert said in refused_by(ran("product", "plans", "--repo", str(tmp_path), *words))
+    assert said in refused_by(ran("product", "plans", "--repo", str(checkout(tmp_path)), *words))
 
 
 def test_s169_26_a_report_of_no_direction_is_a_refusal(tmp_path: Path) -> None:

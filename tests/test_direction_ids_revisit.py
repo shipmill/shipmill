@@ -14,7 +14,10 @@ from shipmill import item_rules
 from shipmill.state import triage as triage_state
 
 from . import verdicts, watch_out
+from .conftest import inited_checkout
 from .test_triage_state import SCRIPT, depends_read, first_page, forward, open_issue
+
+pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
 
 
 @pytest.fixture(scope="module")
@@ -441,6 +444,7 @@ def run_script(tmp_path: Path, cwd: Path, *flags: str) -> tuple[subprocess.Compl
 
 def test_s111_7_the_script_reads_decline_recheck_and_revisit_and_exits_1(tmp_path: Path) -> None:
     checkout = tmp_path / "checkout"
+    inited_checkout(checkout)
     (checkout / "docs").mkdir(parents=True)
     (checkout / "docs" / "product.md").write_text(DIRECTION, encoding="utf-8")
     proc, calls = run_script(tmp_path, checkout)
@@ -458,6 +462,7 @@ def test_s111_7_the_script_reads_decline_recheck_and_revisit_and_exits_1(tmp_pat
 def test_s111_7_a_label_run_makes_no_search(tmp_path: Path) -> None:
     # --label reads only the open issues carrying one (the gate's tier 4): no closed request's line
     checkout = tmp_path / "checkout"
+    inited_checkout(checkout)
     (checkout / "docs").mkdir(parents=True)
     (checkout / "docs" / "product.md").write_text(DIRECTION, encoding="utf-8")
     proc, calls = run_script(tmp_path, checkout, "--label", "needs-decision")
@@ -479,7 +484,7 @@ def test_s111_7_a_decline_recheck_issue_starts_no_chain() -> None:
 def test_without_docs_product_md_the_script_runs_no_search_and_reads_no_direction(tmp_path: Path) -> None:
     # S-111-11's triage_state.py half; intake_state.py's is #1891's
     bare = tmp_path / "bare"
-    bare.mkdir()
+    inited_checkout(bare)
     proc, calls = run_script(tmp_path, bare)
     assert proc.returncode == 1, proc.stderr
     rows = [(r["number"], r["state"], r["note"]) for r in map(json.loads, proc.stdout.splitlines())]

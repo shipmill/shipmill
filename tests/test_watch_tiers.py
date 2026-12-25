@@ -17,6 +17,9 @@ from shipmill.gate import StateRead, parse_findings, watch_command
 from shipmill.state import triage
 
 from . import configs, questions, threads, watch_out
+from .conftest import inited_checkout
+
+pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "skills" / "github-ship-watch" / "scripts" / "watch_state.py"
@@ -97,6 +100,7 @@ def ws() -> ModuleType:
 
 def checkout(tmp_path: Path) -> Path:
     work = tmp_path / "work"
+    inited_checkout(work)
     (work / ".github" / "workflows").mkdir(parents=True)
     (work / ".github" / "shipmill.toml").write_text(CONFIG, encoding="utf-8")
     (work / ".github" / "workflows" / "ops.yml").write_text(OPERATE, encoding="utf-8")

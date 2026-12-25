@@ -10,7 +10,7 @@ is well formed, without a model, so a malformed case shows on the pull request t
     commit = "f8c08ec"
 
 A malformed `cases.toml` is refused; every other fault is a violation naming the case and the
-rule it breaks. It reads no settings and no GitHub"""
+rule it breaks. It reads no settings and no GitHub, and refuses a folder in no checkout"""
 
 import subprocess
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -35,6 +35,7 @@ from shipmill.commands._evals.suite import (
     settings,
 )
 from shipmill.domain.errors import ShipmillError
+from shipmill.store import checkout
 
 NAME = "evals check"
 HELP = "whether the agents' eval suite, evals/, is well formed, without a model (spec 025)"
@@ -329,4 +330,4 @@ def run(argv: Sequence[str]) -> EvalsCheck:
         f" ({', '.join(f'{need} {kind}' for kind, need in GATE.items())})",
     )
     args = parser.parse_args(argv)
-    return read(args.repo, args.gate)
+    return read(checkout.top(args.repo), args.gate)

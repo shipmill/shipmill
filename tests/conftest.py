@@ -508,7 +508,7 @@ DEMO_ORIGIN = "https://github.com/romamo/demo.git"
 
 
 def _inited(tree: Path, origin: str) -> None:
-    subprocess.run(["git", "init", "-q", str(tree)], check=True)
+    subprocess.run(["git", "init", "-q", "-b", "main", str(tree)], check=True)
     Git(tree).run("remote", "add", "origin", origin)
 
 
@@ -517,6 +517,14 @@ def inited_checkout(root: Path, origin: str = DEMO_ORIGIN) -> Git:
     one per origin instead of a `git init` and `remote add` per call (#3137)"""
     TEMPLATES.copy(root, ("inited_checkout", origin), lambda tree: _inited(tree, origin))
     return Git(root)
+
+
+@pytest.fixture
+def tmp_checkout(tmp_path: Path) -> Path:
+    """tmp_path as a git checkout, for a test whose command reads the settings of the checkout it
+    runs in (#3489): `pytestmark = pytest.mark.usefixtures("tmp_checkout")` for a whole module"""
+    inited_checkout(tmp_path)
+    return tmp_path
 
 
 @pytest.fixture(scope="session", autouse=True)

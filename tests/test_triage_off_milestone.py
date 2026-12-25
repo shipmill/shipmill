@@ -13,6 +13,8 @@ from . import verdicts
 from .in_process import gh_answering, triage_run
 from .test_triage_state import comment, first_page, open_issue
 
+pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
+
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
 REPO = ("o", "r")
 TRIAGED = comment(verdicts.verdict("implement"))

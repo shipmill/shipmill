@@ -24,6 +24,8 @@ from .test_base_red import API, BOT, HEAD, SHAS, GitHubAnswers, at, in_process, 
 from .test_intake_state import issue, opportunity
 from .test_triage_state_ahead import postponed
 
+pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
+
 TRIAGE = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
 DELAY = 0.3  # each stand-in read's time: two reads one after another take twice it
 

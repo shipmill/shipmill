@@ -18,7 +18,7 @@ from shipmill.commands import usage as usage_command
 from shipmill.config import Table
 from shipmill.errors import ReleaseError
 
-from .conftest import POLICY
+from .conftest import POLICY, inited_checkout
 from .moved_commands import Ran, answer, command, refused_by, text
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -49,7 +49,8 @@ class Claude:
 def checkout(tmp_path: Path, agents: str | None) -> Path:
     """A checkout whose config has an [agents] section with these lines; None: no config file"""
     root = tmp_path / "repo"
-    (root / ".github").mkdir(parents=True)
+    inited_checkout(root)
+    (root / ".github").mkdir()
     if agents is not None:
         (root / ".github" / "shipmill.toml").write_text(
             f'{POLICY}\n[agents]\nprompt = "/t"\nmode = "headless"\n{agents}', encoding="utf-8"

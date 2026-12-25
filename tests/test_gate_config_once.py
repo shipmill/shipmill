@@ -25,6 +25,8 @@ from .test_goal_report_sweep import ws as ws  # the fixture, used by the tests b
 from .test_intake_plans import ist as ist  # the fixture, used by the tests below
 from .test_product_kinds import direction
 
+pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
+
 NOW = dt.datetime(2026, 12, 9, 10, 0, tzinfo=dt.UTC)
 TEXT = '[agents]\nprompt = "/t"\nretry_hours = 5\n'
 

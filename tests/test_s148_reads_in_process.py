@@ -22,6 +22,8 @@ from .test_intake_plans_in_package import fakes
 from .test_intake_reads_parallel import BOT, FLAGS
 from .test_s148_gate_reads_in_process import a_watch_child, started
 
+pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
+
 INTAKE = Path(__file__).resolve().parents[1] / "skills" / "product-intake" / "scripts" / "intake_state.py"
 
 

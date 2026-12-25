@@ -17,6 +17,8 @@ import pytest
 
 from shipmill.commands._evals.suite import Yaml
 
+from .conftest import inited_checkout
+
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "tests" / "fixtures" / "evals"
 WORKFLOW = ROOT / ".github" / "workflows" / "evals.yml"
@@ -626,7 +628,7 @@ def test_s169_35_the_gate_step_reads_the_checks_json(tmp_path: Path) -> None:
     assert (code, outputs) == (0, {"on": "true"})
     assert said.splitlines()[-1].startswith("gate on: verdict 8 of 8, decision ")
     empty = tmp_path / "empty"
-    empty.mkdir()
+    inited_checkout(empty)
     code, said, outputs = _bash_in(empty, step, tmp_path, env)
     assert (code, outputs) == (0, {"on": "false"})
     short = "gate off: verdict 0 of 8, decision 0 of 4, finding 0 of 4, fix 0 of 4"

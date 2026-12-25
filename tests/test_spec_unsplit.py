@@ -26,6 +26,8 @@ from .in_process import GhFailed, gh_answering, triage_run
 from .test_status_picture import REPO, facts
 from .test_triage_state import first_page, forward, open_issue
 
+pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
+
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
 WATCH = SKILLS / "github-ship-watch" / "scripts" / "watch_state.py"

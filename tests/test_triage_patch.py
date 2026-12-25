@@ -20,6 +20,8 @@ from shipmill.state import triage as triage_state
 from . import items, questions, threads, verdicts
 from .in_process import GhFailed, gh_answering, triage_run
 
+pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
+
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
 UTC = dt.timezone.utc  # noqa: UP017 (the script runs under 3.10 too)
 

@@ -32,6 +32,7 @@ from shipmill.forge.measure_reads import fetch
 from shipmill.policy import Invalid
 from shipmill.policy.trends import TrendsConfig
 
+from .conftest import inited_checkout
 from .test_metrics import END, REPO, agent, day, ok, page, pull, release, review, through
 
 CI = ".github/workflows/ci.yml"
@@ -162,6 +163,8 @@ def ran(runs: Runs | None, forge: Forge | None, *argv: str) -> tuple[int, str]:
 
 
 def config(tmp_path: Path, body: str) -> Path:
+    if not (tmp_path / ".git").exists():
+        inited_checkout(tmp_path)
     (tmp_path / ".github").mkdir(exist_ok=True)
     (tmp_path / ".github" / "shipmill.toml").write_text(f'name = "demo"\nmode = "off"\n{body}', encoding="utf-8")
     return tmp_path
@@ -480,7 +483,9 @@ FIX = "add a [trends] section with its series to .github/shipmill.toml on the de
 def test_s078_15_no_section_or_no_config_exits_2_naming_the_fix_and_reads_nothing(
     tmp_path: Path, body: str | None, said: str
 ) -> None:
-    repo = tmp_path if body is None else config(tmp_path, body)
+    repo = config(tmp_path, body or "")
+    if body is None:
+        (repo / ".github" / "shipmill.toml").unlink()
     code, out = ran(None, None, "o/r", "--repo-dir", str(repo))
     (refusal,) = json.loads(out)["refusals"]
     assert (code, refusal["code"]) == (2, "FAILED")

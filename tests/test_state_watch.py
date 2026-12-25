@@ -19,6 +19,8 @@ from shipmill.forge import product_gh
 
 from .test_app_token import executable
 
+pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
+
 ROOT = Path(__file__).resolve().parents[1]
 ROW = {"state": "PRS_OPEN", "subject": "o/r", "detail": "#3", "agent": False, "fix": None}
 

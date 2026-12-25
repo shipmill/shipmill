@@ -17,6 +17,8 @@ from . import plans, releases, threads, verdicts
 from .test_intake_outcomes import BOT, HELD, Checkout
 from .test_intake_state import Fake, issue, opportunity, said
 
+pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
+
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "product-intake" / "scripts" / "intake_state.py"
 APP = ("NONE", "shipmill-app", "Bot")  # the --bot-login, as GitHub returns its author
 STRANGER = ("NONE", "stranger", "User")

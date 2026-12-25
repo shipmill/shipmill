@@ -15,6 +15,8 @@ from .in_process import cli_run
 from .moved_commands import asked
 from .moved_commands import product as product_command
 
+pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
+
 ROOT = Path(__file__).resolve().parents[1]
 
 WELL_FORMED = """\
@@ -564,8 +566,8 @@ def test_s034_1_check_ref_exits_2_through_the_cli(tmp_path: Path) -> None:
     assert absent.returncode == 1 and absent.stdout == "docs/product.md:1: no docs/product.md at main\n"
 
 
-def test_s034_1_check_ref_exits_2_outside_a_git_checkout(tmp_path: Path) -> None:
-    root = write(tmp_path, WELL_FORMED)
+def test_s034_1_check_ref_exits_2_outside_a_git_checkout(tmp_path_factory: pytest.TempPathFactory) -> None:
+    root = write(tmp_path_factory.mktemp("bare"), WELL_FORMED)
     with pytest.raises(ReleaseError) as refused:  # Q-1: the message names the fix, not git's own error
         run(root, "check", "--ref", "HEAD")
     assert str(refused.value) == (

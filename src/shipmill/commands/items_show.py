@@ -72,6 +72,7 @@ from shipmill.policy.land_window import read as land_window
 from shipmill.policy.roles import GATE_MAINTAINER, resolve
 from shipmill.policy.table import CONFIG_PATH, Table, loads
 from shipmill.policy.triage_settings import TriageSettings
+from shipmill.store import checkout
 from shipmill.store.answers import ANSWER_AGE, KeptRepoReads
 from shipmill.store.cache import Mode, Reads
 from shipmill.store.files import state_folder
@@ -468,16 +469,6 @@ def opened(reading: Sources, settings: ReadSettings, top: Path, ref: ItemRef, fr
         cache.close()
 
 
-def checkout_top(root: Path) -> Path:
-    """The checkout's top folder; refused when root is no folder or git can't read it"""
-    if not root.is_dir():
-        raise ShipmillError(f"--repo {root} is not a folder")
-    git = Git(root)
-    if not git.ok("rev-parse", "--show-toplevel"):
-        raise ShipmillError(f"{NAME} runs in the repo's checkout, and git can't read {root}: `git -C {root} status`")
-    return Path(git.run("rev-parse", "--show-toplevel").strip())
-
-
 def read(
     root: Path,
     number: int | str,
@@ -493,7 +484,7 @@ def read(
     GitHub, the repo's list, the item, its links, the open set and the holds, and every repo they
     reach listed once (S-161-40). An item that can't be read is refused; a link that can't is a
     node of the graph, unread"""
-    top = checkout_top(root.resolve())
+    top = checkout.top(root)
     settings = ReadSettings.read(top)
     repo = repo or origin_repo(top)
     if repo is None:

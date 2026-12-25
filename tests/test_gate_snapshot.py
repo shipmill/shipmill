@@ -13,6 +13,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from shipmill.agents import Mode, RolesConfig
 from shipmill.autonomy import Autonomy
 from shipmill.claude_token import Token
@@ -32,6 +34,8 @@ from .test_gate_precheck import Forge, at, kept, tick
 from .test_gate_walk import NOW, PRS, REPO, Source, cfg
 from .test_watch_snapshot import FAKE_GH, WATCH, session
 from .test_watch_tiers import checkout as watch_checkout
+
+pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
 
 # The details line's command at the gate's own version, as a tick that read no plugin names it (spec 148)
 WATCH_COMMAND = ["uvx", f"shipmill=={running()}", "state", "watch"]

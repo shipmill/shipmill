@@ -21,6 +21,8 @@ from tests.in_process import gh_answering, triage_run
 from tests.test_status_picture import REPO, facts
 from tests.test_triage_state import first_page, open_issue
 
+pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
+
 OTHER = "other/lib"
 TS = triage  # triage_state.py's logic, whose held_by computes S-094-4 (#2485)
 

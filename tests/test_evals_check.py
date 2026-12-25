@@ -12,6 +12,7 @@ import pytest
 
 from shipmill.commands import evals_check
 
+from .conftest import inited_checkout
 from .moved_commands import ran, refusal
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -145,6 +146,7 @@ def test_s025_1_graders_in_files_and_block_lists_are_read(repo: Path) -> None:
 
 
 def test_s025_1_no_evals_directory_is_an_empty_suite(tmp_path: Path) -> None:
+    inited_checkout(tmp_path)
     code, record = _record(tmp_path)
     assert (code, record["outcome"], record["cases"], record["violations"]) == (0, "empty", 0, [])
 
@@ -157,12 +159,14 @@ def _shared_tools(root: Path) -> None:
 
 
 def test_s025_1_shared_tools_without_cases_are_an_empty_suite(tmp_path: Path) -> None:
+    inited_checkout(tmp_path)
     _shared_tools(tmp_path)
     code, record = _record(tmp_path)
     assert (code, record["outcome"], record["cases"], record["violations"]) == (0, "empty", 0, [])
 
 
 def test_s025_1_a_case_without_the_manifest_still_fails(tmp_path: Path) -> None:
+    inited_checkout(tmp_path)
     _shared_tools(tmp_path)
     _write(tmp_path, f"evals/{CASE}/prompt.md", PROMPT)
     code, lines = _check(tmp_path)
@@ -526,6 +530,7 @@ def test_s025_16_gate_is_on_at_the_first_suite_counts(repo: Path) -> None:
 
 
 def test_s025_16_gate_off_without_a_suite(tmp_path: Path) -> None:
+    inited_checkout(tmp_path)
     code, outcome, counts = _gate(tmp_path)
     assert (code, outcome) == (1, "short")
     assert counts == {"verdict": (0, 8), "decision": (0, 4), "finding": (0, 4), "fix": (0, 4)}

@@ -17,6 +17,7 @@ from shipmill.scripts import gh_call
 from shipmill.state import triage
 
 from . import verdicts
+from .conftest import inited_checkout
 from .in_process import GhFailed, gh_answering, triage_run
 from .moved_commands import Ran, command, ran
 from .moved_commands import refusal as refused
@@ -27,6 +28,8 @@ from .test_s169_status import checkout as status_checkout
 from .test_s169_status import host as status_host
 from .test_s169_status import shipmill
 from .test_triage_state import commit_closed, first_page, hand_closed, open_issue
+
+pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
 
 Execute = Callable[[list[str]], subprocess.CompletedProcess[str]]
 AT = "2026-09-01T10:00:00Z"
@@ -222,6 +225,7 @@ STALE = f'{CLEAN}[agents]\nprompt = "/t"\nnotify = true\n'
 def two_configs(tmp_path: Path, own: str, given: str) -> tuple[Path, Path]:
     """A checkout with its own config, and the other one its caller read, such as the gate's copy"""
     root, other = tmp_path / "checkout", tmp_path / "state" / "config.toml"
+    inited_checkout(root)
     for path, text in ((root / ".github" / "shipmill.toml", own), (other, given)):
         path.parent.mkdir(parents=True)
         path.write_text(text, encoding="utf-8")
@@ -274,7 +278,7 @@ def test_s169_19_the_direction_and_its_product_stay_the_checkouts(tmp_path: Path
 
 
 def test_s169_19_the_fleet_queue_hands_the_clones_config_to_the_triage_read(tmp_path: Path) -> None:
-    """The read runs in the host's folder, whose own config says nothing of the clone's repo"""
+    """The read runs in the clone, whose settings and direction are the repo's (#3489)"""
     fake = FakeGh(configs={"o/r": CLEAN})
     code, found = fleet_queue(tmp_path, fake)
     assert (code, found["errors"]) == (0, [])
@@ -282,6 +286,7 @@ def test_s169_19_the_fleet_queue_hands_the_clones_config_to_the_triage_read(tmp_
     given = Path(cmd[cmd.index("--config") + 1])
     (clone,) = [c for c in fake.calls if c[:3] == ["gh", "repo", "clone"]]
     assert given == Path(clone[4], ".github", "shipmill.toml")
+    assert fake.folders["triage_state.py", "o/r"] == Path(clone[4])
 
 
 def test_s169_19_status_has_the_triage_read_the_config_of_the_repo_it_was_given(tmp_path: Path) -> None:

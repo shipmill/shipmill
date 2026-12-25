@@ -29,6 +29,8 @@ from .test_app_gh_relay_question import DECIDED, HEADER, HOST_CONFIG, QUESTION, 
 from .test_moves import URL, FakeGh, cli
 from .test_triage_upstream import run_triage, said
 
+pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
+
 __all__ = ["host"]  # the fixture, shared with test_app_gh
 
 SKILLS = Path(__file__).resolve().parents[1] / "skills"

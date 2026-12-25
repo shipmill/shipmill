@@ -21,6 +21,8 @@ from . import questions, threads, verdicts, watch_out
 from .in_process import gh_answering, triage_run
 from .test_triage_state import comment, depends_read, first_page, forward, open_issue
 
+pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
+
 SKILLS = Path(__file__).resolve().parents[1] / "skills"
 TRIAGE = SKILLS / "github-issue-triage" / "scripts" / "triage_state.py"
 WATCH = SKILLS / "github-ship-watch" / "scripts" / "watch_state.py"
