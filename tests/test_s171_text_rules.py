@@ -166,7 +166,7 @@ def test_an_edit_by_post_keeps_what_an_edit_by_patch_keeps() -> None:
         ("-X", "PATCH", f"{ITEM}?state=closed"),
         ("-X", "PATCH", f"{ITEM}?labels%5B%5D=needs-decision"),
         (LABELS, "-F", "labels[]=@file"),
-        (f"{ITEM}/comments?body=x",),
+        ("-X", "POST", f"{ITEM}/comments?body=x"),
         ("-X", "PATCH", "repositories/12/issues/7", "-f", "state=closed"),
     ],
 )
