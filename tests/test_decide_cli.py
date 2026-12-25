@@ -196,14 +196,19 @@ def test_s030_5_levels_json_names_every_zone_with_its_level_floor_and_source(
     assert (rows["intake"]["level"], rows["intake"]["source"]) == ("ask", "autonomy")  # propose by default
 
 
-def test_s030_5_levels_read_the_working_tree_or_the_ref(repo: Repo) -> None:
+def test_s030_5_levels_read_origin_head_or_the_ref(repo: Repo) -> None:
+    """A branch that sets a level is read by the level it would replace (#3546), committed or not"""
     commit(repo)
-    repo.write(CONFIG, POLICY + '\n[decisions]\ntriage-verdict = "ask"\n')  # not committed
-    tree = {r["zone"]: r for r in zone_levels(repo)["zones"]}
-    assert (tree["triage-verdict"]["level"], tree["triage-verdict"]["source"]) == ("ask", "config")
-    at_ref = {r["zone"]: r for r in zone_levels(repo, "--ref", "origin/HEAD")["zones"]}
-    assert (at_ref["triage-verdict"]["level"], at_ref["triage-verdict"]["source"]) == ("notify", "default")
-    assert zone_levels(repo)["veto_hours"] == 24
+
+    def verdict(*args: str) -> tuple[object, object]:
+        [row] = [r for r in zone_levels(repo, *args)["zones"] if r["zone"] == "triage-verdict"]
+        return row["level"], row["source"]
+
+    repo.write(CONFIG, POLICY + '\n[decisions]\ntriage-verdict = "act"\n')
+    assert verdict() == ("notify", "default")
+    repo.git.run("commit", "-q", "-a", "-m", "a level of its own")
+    assert verdict() == ("notify", "default")
+    assert verdict("--ref", "HEAD") == ("act", "config")
 
 
 def test_s030_5_the_deploy_row_shows_its_most_held_back_environment(

@@ -130,7 +130,7 @@ A new command group in `src/shipmill/cli.py`:
 
 - `shipmill decide levels [--repo DIR] [--ref REF] [--json]` prints every zone with its
   level, its floor, and where the level comes from (`default`, `config`, `autonomy`, or
-  `fixed`), reading the config in the working tree, or at `REF` when given. JSON:
+  `fixed`), reading the config at `origin/HEAD`, or at `REF` when given. JSON:
   `{"veto_hours": 24, "zones": [{"zone", "level", "floor", "source"}]}`
 - `shipmill decide classify [--repo DIR] [--ref REF] (--pr N | --files PATH ...) [--json]`
   prints the zones code detects for a change, each with its level and the reason, the
