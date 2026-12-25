@@ -617,11 +617,12 @@ def land_stage(facts: Facts) -> StageLevel:
 def to_merge(facts: Facts) -> list[int]:
     """S-040-11: under land = "propose", with a gate, the pull requests to land that are
     labelled shipmill-ready: a person's to merge, which watch_state.py lists in PRS_PARKED as
-    TO_MERGE (S-061-11). None under observe, act, or without [agents]"""
+    TO_MERGE (S-061-11). One it lists in PRS_OPEN with the label is one the merge gate reads
+    UNREVIEWED, so a session's to review, not yours to merge (#2857). None under observe, act, or
+    without [agents]"""
     if facts.gate.agents is None or land_stage(facts).effective is not Autonomy.PROPOSE:
         return []
-    ready = {p.number for p in facts.pulls if p.ready}
-    return sorted({*(n for n in to_land(facts.rows) if n in ready), *parked(facts.rows).merge}, reverse=True)
+    return sorted(parked(facts.rows).merge, reverse=True)
 
 
 def landing_fix(facts: Facts) -> str | None:

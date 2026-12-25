@@ -63,9 +63,10 @@ from shipmill.domain.gate import (
     watch_upstream,
     watch_waits,
 )
+from shipmill.domain.gate.merge_verdict import GateError
 from shipmill.domain.gate.watch_facts import Issue, Known, Run, WatchRefused
 from shipmill.domain.gate.watch_feedback import Feedback
-from shipmill.domain.gate.watch_landing import Comments, HoldStates, Queue, Window
+from shipmill.domain.gate.watch_landing import Comments, HoldStates, Queue, Unreviewed, Window, none_unreviewed
 from shipmill.domain.gate.watch_operate import Current, Deployment, Status
 from shipmill.domain.gate.watch_plans import IntakeShown, Plans
 from shipmill.domain.gate.watch_plugin import PathCli
@@ -822,9 +823,11 @@ def intake(
     hold_states: HoldStates = held_on_states,
     queue: Queue | None = None,
     maintainers: Maintainers = None,
+    unreviewed: Unreviewed = none_unreviewed,
 ) -> list[WatchRow]:
     """The rows of the open issues (watch_issues.issue_rows) and of the open pull requests
-    (watch_landing.placed), and the ones they share. closed_prs are the closed and merged pull requests
+    (watch_landing.placed, unreviewed the merge gate's review read, #2857), and the ones they share.
+    closed_prs are the closed and merged pull requests
     labelled decided in the veto window: each with an unanswered trusted veto (spec 030), or a trusted
     comment after its decided marker no reading covers yet, which may be one (unread_decided), is VETOED
     too, save a fork's with trusted_only (D-16)"""
@@ -840,6 +843,7 @@ def intake(
         land=land,
         queue=queue,
         maintainers=maintainers,
+        unreviewed=unreviewed,
     )
     vetoed = [*placed.vetoed, *pulls.vetoed]
     for pr in closed_prs:
@@ -867,10 +871,12 @@ def intake_rows(
     directions: frozenset[int],
     branch: str,
     read: watch_reads.Read = output,
+    unreviewed: Unreviewed | None = None,
 ) -> list[WatchRow]:
     """The full report's issue and pull request rows. The comments of every pull request a rule may ask
     about, a labelled open one or a closed one, save a fork's with trusted_only, are one batched read, not
-    one each (#842); branch, GitHub's default, is where the land window is read"""
+    one each (#842); branch, GitHub's default, is where the land window is read; unreviewed, the merge
+    gate's review read (default: gate_review's, #2857)"""
     asked = w.asked
     prs = watch_reads.listed_prs(read, w.repo, asked.bot_login, asked.trusted_only)
     closed = watch_reads.decided_prs(read, w.repo, w.now)
@@ -892,7 +898,38 @@ def intake_rows(
         directions,
         queue=land_queue(w, branch, prs, read),
         maintainers=asked.answerers,
+        unreviewed=gate_review(w) if unreviewed is None else unreviewed,
     )
+
+
+type ReviewOwed = Callable[[int, str, str | None, str], str]
+"""The merge gate's review read of one open pull request in a repo, by a --bot-login, from a checkout: why
+it reads UNREVIEWED, or "" (`pr_gate.review_owed`)"""
+
+
+def gate_review(w: Watch, owed: ReviewOwed | None = None) -> Unreviewed:
+    """#2857: whether the merge gate reads open pull request N UNREVIEWED, by its own check (owed, default
+    `pr_gate.review_owed`, never a second copy of the rule), so a shipmill-ready one under land = "propose"
+    is a person's merge only once a review record covers its head. `placed` asks it only for such a pull
+    request, so other repos and levels read nothing; each ask reads the pull request (gh pr view) and,
+    for an agent's code one, its reviews, and its commits past a record naming a writer. A read that
+    fails, or a pull request the gate can't judge, refuses the watch"""
+
+    def unreviewed(number: int) -> bool:
+        if owed is None:
+            from shipmill.scripts.pr_gate import review_owed  # noqa: PLC0415 - loaded for its first ask alone
+
+            check: ReviewOwed = review_owed
+        else:
+            check = owed
+        try:
+            return bool(check(number, w.repo, w.asked.bot_login, str(w.root)))
+        except GateError as exc:
+            raise WatchRefused(f"the merge gate's review read of #{number}: {exc}") from exc
+        except SystemExit as exc:  # pr_gate's failed gh read exits with its message
+            raise WatchRefused(f"the merge gate's review read of #{number}: {exc}") from None
+
+    return unreviewed
 
 
 def spec_rows(
@@ -1501,11 +1538,12 @@ def lane_rows(w: Watch, execute: Words = base_red_words) -> list[WatchRow]:
     return rows + [r for r in published_rows(w, 1) if r.state == "NOT_PUBLISHED"]
 
 
-def landing_rows(w: Watch) -> list[WatchRow]:
+def landing_rows(w: Watch, unreviewed: Unreviewed | None = None) -> list[WatchRow]:
     """Tier 3: LAND_DUE (spec 056), PRS_OPEN, and AGENT_DRAFT from the change check's pull
     requests, and the ones waiting on a decision, whose comments, with those labelled decided
     and the --bot-login's drafts (D-67), are one batched read. The land window and its queue's
-    label events are read only with a queued pull request open"""
+    label events are read only with a queued pull request open; unreviewed, the merge gate's
+    review read (default: gate_review's, #2857)"""
     asked = w.asked
     prs = open_prs(w)
     wanted = [
@@ -1528,6 +1566,7 @@ def landing_rows(w: Watch) -> list[WatchRow]:
         land=land,
         queue=queue,
         maintainers=asked.maintainers,
+        unreviewed=gate_review(w) if unreviewed is None else unreviewed,
     )
     rows = watch_landing.pull_rows(w.repo, pulls, land, queue)
     rows += watch_landing.shared_rows(w.repo, pulls.vetoed, pulls.waiting, pulls.untrusted)

@@ -81,7 +81,7 @@ EVERY_REASON = [
     facts(cli="0.25.0"),
     facts(Row("PRS_OPEN", REPO, "#8", False), autonomy=OBSERVE),
     facts(Row("PRS_OPEN", REPO, "#8", False), gate=gate(agents=None)),
-    facts(Row("PRS_OPEN", REPO, "#8", False), pulls=[Pull(8, False, MergeState.CLEAN, "main", ready=True)]),
+    facts(Row("PRS_PARKED", REPO, "TO_MERGE #8", False), pulls=[Pull(8, False, MergeState.CLEAN, "main", ready=True)]),
 ]
 
 
