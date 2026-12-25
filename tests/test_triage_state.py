@@ -150,6 +150,8 @@ def open_issue(
     timeline: dict[str, Any] | None = None,
     more_labels: bool = False,
 ) -> dict[str, Any]:
+    # a verdict given with no author is a maintainer's, as comment() writes it
+    comments = [{**comment(c["body"]), **c} for c in comments or []]
     return {
         "number": number,
         "title": f"issue {number}",
