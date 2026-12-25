@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from shipmill.domain.gate.check_entries import CheckEntry, dispatched_release, head_entries
+from shipmill.domain.gate.check_entries import CheckEntry, head_entries, release_job, released
 from shipmill.domain.gate.merge_verdict import GateError, moment
 from shipmill.domain.grammar import SHORT_OID
 
@@ -116,18 +116,24 @@ def not_released(
     entries: Sequence[CheckEntry], dispatched: Callable[[], frozenset[str]], read: Api
 ) -> tuple[CheckEntry, ...]:
     """The head's checks but each failed job of a lane's release workflow or an environment's deploy
-    workflow dispatched (#1485, #2198); github-ship-watch reports its failure. A failed job's workflow run
-    is read, once, only when the config names such a workflow"""
-    failed = {run for e in entries if e.red and (run := e.workflow_run) is not None}
+    workflow dispatched (#1485, #2198), and each of shipmill's own prepare and land jobs in a run of the
+    release workflow, whatever started it (#3600); github-ship-watch reports its failure. A failed job's
+    workflow run is read, once, only when the config names such a workflow or the job is one of shipmill's"""
+    failed = [e for e in entries if e.red and e.workflow_run is not None]
     workflows = dispatched() if failed else frozenset()
-    if not workflows:
-        return tuple(entries)
-    released = {run for run in sorted(failed) if _released(run, workflows, read)}
-    return tuple(e for e in entries if not (e.red and e.workflow_run in released))
+    runs = sorted({run for e in failed if (run := e.workflow_run) is not None and (workflows or release_job(e.name))})
+    started = {run: _started(run, read) for run in runs}
+    return tuple(e for e in entries if not (e.red and e.workflow_run in started and _left_out(e, started, workflows)))
 
 
-def _released(run: int, workflows: frozenset[str], read: Api) -> bool:
+def _left_out(entry: CheckEntry, started: dict[int, tuple[object, object]], workflows: frozenset[str]) -> bool:
+    run = entry.workflow_run
+    return run is not None and released(entry.name, *started[run], workflows)
+
+
+def _started(run: int, read: Api) -> tuple[object, object]:
+    """What started a workflow run and its workflow's path"""
     data = json.loads(read([f"repos/{{owner}}/{{repo}}/actions/runs/{run}"]))
     if not isinstance(data, dict):
         raise GateError(f"workflow run {run} is not an object: {str(data)[:200]}")
-    return dispatched_release(data.get("event"), data.get("path"), workflows)
+    return data.get("event"), data.get("path")

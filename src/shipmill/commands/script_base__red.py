@@ -3,7 +3,8 @@
 It reads GitHub alone (D-6): the branch's head, its checks as the merge gate reads a base (D-75), and, for a
 red head, the runs and merges behind it, at most `--limit` commits back. `domain.gate.red_base.BaseState`
 says each state. A job of a workflow the head's config names for a tag, dispatched, isn't counted: it tests
-the tag (#1485, #2198). `repair` names the open pull requests whose `item repairs=` pair names a failed
+the tag (#1485, #2198); nor is shipmill's own prepare or land job in a run of the release workflow, whatever
+started it, a release's failure (#3600). `repair` names the open pull requests whose `item repairs=` pair names a failed
 check, `asked` the open issues of `--bot-login` that open with the branch's base-red pair. It exits 0 with a
 reading, whatever its state, and 2 when a read fails"""
 
