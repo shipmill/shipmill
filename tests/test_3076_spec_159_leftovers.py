@@ -180,7 +180,7 @@ def test_3076_f5_a_base_read_that_failed_says_so(clone: Path, tmp_path: Path) ->
             S149_3,
             NOW,
             dt.timedelta(days=1),
-            start_of=lambda facts, known, now: None,
+            start_of=lambda derivation: lambda facts: None,
             listed=cache.refresh,
             later=item_cache.ANSWER_AGE,
             open_age=dt.timedelta(days=1),

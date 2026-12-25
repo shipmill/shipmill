@@ -711,7 +711,7 @@ def test_s159_9_items_show_answer_carries_the_stored_verdict_whose_key_matches(t
             S149_3,
             NOW,
             dt.timedelta(days=1),
-            start_of=lambda facts, known, now: None,
+            start_of=lambda derivation: lambda facts: None,
             listed=cache.refresh,
             later=item_cache.ANSWER_AGE,
             open_age=dt.timedelta(days=1),

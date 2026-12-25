@@ -109,6 +109,7 @@ from shipmill.domain.items.state import NOTE_LISTS as NOTE_LISTS
 from shipmill.domain.items.state import PLAN_ROW as PLAN_ROW
 from shipmill.domain.items.state import UNREAD as UNREAD
 from shipmill.domain.items.state import WAITING as WAITING
+from shipmill.domain.items.state import Derivation as Derivation
 from shipmill.domain.items.state import Handed as Handed
 from shipmill.domain.items.state import PullRow as PullRow
 from shipmill.domain.items.state import Rules as Rules

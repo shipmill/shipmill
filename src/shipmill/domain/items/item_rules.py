@@ -65,7 +65,7 @@ from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.label import LabelName, Labels
 from shipmill.domain.items.repo_reads import DECIDED_WINDOW, Answer, RepoReads
 from shipmill.domain.items.source import ItemSource, Known, Unread
-from shipmill.domain.items.state import PLAN_ROW, UNREAD, PullRow, Triaged
+from shipmill.domain.items.state import PLAN_ROW, UNREAD, Derivation, PullRow, Triaged
 from shipmill.domain.marks import codec, config_marks, plan_marks, question_family, thread_marks
 from shipmill.domain.marks import verdicts as verdict_marks
 from shipmill.domain.marks.codec import FILED_KIND, READINGS_KIND, CommentRef, Marker, Token
@@ -989,7 +989,6 @@ def off_milestone(issue: dict[str, Any], repo: tuple[str, str]) -> str | None:
 
 def classify_open(
     issue: dict[str, Any] | None,
-    marker: str,
     postponed: str,
     states: dict[tuple[str, str, int], str],
     stable: tuple[dt.datetime, str] | None,
@@ -1067,7 +1066,7 @@ def classify_open(
     if person is None:
         person = person_text(node(), repo, bot_login)
     if decisions is None:
-        decisions = decisions_text(node(), marker, bot_login)
+        decisions = decisions_text(node(), bot_login)
     if person.stale is not None:
         return "STALE_HANDOFF", person.stale
     if project is not None:  # S-106-16: a held project is not split into issues
@@ -1454,7 +1453,7 @@ def relay_refused_to(comments: Sequence[Comment], asked: int, at: int) -> str | 
     return None if found is None else found.refused
 
 
-def goal_plan(issue: dict[str, Any], marker: str, bot_login: str | None) -> bool:
+def goal_plan(issue: dict[str, Any], bot_login: str | None) -> bool:
     """S-097-5: whether the issue is a goal's plan (spec 028): labelled goal-plan, and its
     newest triage comment by a trusted author (D-16) is product intake's plan verdict, its
     verdict marker's word plan (spec 160). An outsider's triage comment neither makes a plan nor
@@ -1779,12 +1778,10 @@ class Decisions:
     relay: tuple[int, str, str | None] | None
 
 
-def decisions_text(
-    issue: dict[str, Any], marker: str, bot_login: str | None, maintainers: answers.Maintainers = None
-) -> Decisions:
+def decisions_text(issue: dict[str, Any], bot_login: str | None, maintainers: answers.Maintainers = None) -> Decisions:
     """Decisions from an issue's node, its comments' text"""
     return Decisions(
-        goal_plan(issue, marker, bot_login),
+        goal_plan(issue, bot_login),
         goal_proposal(issue, bot_login),
         pool_record(issue, bot_login),
         apps(issue, bot_login),
@@ -2408,7 +2405,7 @@ PARKED_FIX = "plan, postpone, or close"
 MAX_PARKED_DAYS = 90  # shipmill's [agents] parked_days ceiling
 
 
-def handed_to_intake(issue: dict[str, Any], marker: str, bot_login: str | None) -> bool:
+def handed_to_intake(issue: dict[str, Any], bot_login: str | None) -> bool:
     """Spec 092 (S-092-12): whether the issue is a request triage handed to product intake: the
     verdict of its newest triage comment by a trusted author (D-16), its verdict marker's word,
     is opportunity. An outsider's triage comment neither hands a request over nor takes it back"""
@@ -2431,7 +2428,7 @@ def parked_due(
     goal-plan, opportunity, or goal-proposal), and a request handed to product intake (its
     newest trusted triage verdict opportunity), wait on the maintainer's answer and keep
     reading TRIAGED"""
-    returns = parked_returns(issue, found, marker, days, bot_login)
+    returns = parked_returns(issue, found, days, bot_login)
     if returns is None or now < returns:
         return found
     span = now - timestamp(issue["updatedAt"])
@@ -2443,7 +2440,6 @@ def parked_due(
 def parked_returns(
     issue: dict[str, Any],
     found: tuple[str, str],
-    marker: str,
     days: int,
     bot_login: str | None = None,
 ) -> dt.datetime | None:
@@ -2451,7 +2447,7 @@ def parked_returns(
     PARKED_DUE, ``days`` after its updatedAt, should nothing happen on it: None unless it
     reads TRIAGED with a triage comment, ``days`` is not 0, and it is no proposal or request
     handed to product intake, which parked_due keeps TRIAGED"""
-    if found[0] != "TRIAGED" or days == 0 or proposal(issue) or handed_to_intake(issue, marker, bot_login):
+    if found[0] != "TRIAGED" or days == 0 or proposal(issue) or handed_to_intake(issue, bot_login):
         return None
     if not triage_comments(issue["comments"]["nodes"], bot_login):
         return None
@@ -3097,7 +3093,6 @@ def read_state(
     parent = None if facts is None else parent_facts(facts, context.items, issue or {})
     found = classify_open(
         issue,
-        setup.marker,
         setup.postponed,
         context.states,
         context.stable,
@@ -3605,20 +3600,23 @@ def maintainer_fillers(roles: Roles | None) -> tuple[str, ...]:
     return () if roles is None else (*roles[MAINTAINER][0], *roles[MAINTAINER][1])
 
 
-def same_facts(kept: Mapping[ItemRef, ItemFacts], known: Mapping[ItemRef, ItemFacts]) -> bool:
-    """Whether two readers' facts are the same records: the same mapping, or the same refs each
-    bound to the same facts object, so whatever was read over one holds for the other (#3192)"""
-    return kept is known or (len(kept) == len(known) and all(known.get(r) is f for r, f in kept.items()))
+type StateRead = Callable[[int], tuple[str, str]]
+"""The triage state rule's read of one open issue of a repo, by number: its state and note"""
+
+type Reader = Callable[[str], tuple[ReadContext, StateRead]]
+"""Each repo's context among one derivation's facts and the read of its open issues, by repo"""
 
 
 class TriageRules:
     """#2924, S-158-6, S-158-21: domain.items.state.Rules of this version: an open issue's reading by the
-    triage read's state rule (read_state) over the facts a reader holds, each issue's context
+    triage read's state rule (read_state) over the facts a reader holds, each repo's context
     from those facts (facts_context, once per derivation), its holder as the triage read's
     --json line gives it (held_by) and its state's watch row and tier (spec 127); a pull
     request's waiting row from its facts (pull_row, #2939), under the [autonomy] land level
     ``land``; and the gate's retry_hours. S-160-25: an open goal plan that waits on the
-    maintainer's answer reads its plan row instead (plan_rule.open_plan, intake's rule)"""
+    maintainer's answer reads its plan row instead (plan_rule.open_plan, intake's rule).
+    #3430: it keeps nothing between calls: a derivation's readings are its caller's
+    (`domain.items.state.Derivation`), handed back to `start`"""
 
     def __init__(self, setup: Setup, reads: RuleAnswers, retry: dt.timedelta, land: str | None = None) -> None:
         if land is not None and land not in LANDS:
@@ -3627,26 +3625,16 @@ class TriageRules:
         self.reads = reads
         self._retry = retry
         self.land = land
-        self._last: (
-            tuple[Mapping[ItemRef, ItemFacts], dt.datetime, str, ReadContext, Callable[[int], tuple[str, str]]] | None
-        ) = None
-        # #3192: each issue's reading of the last derivation, which its start record reads again
-        self._triaged: tuple[Mapping[ItemRef, ItemFacts], dt.datetime, dict[ItemRef, Triaged]]
-        self._triaged = ({}, dt.datetime.min.replace(tzinfo=dt.UTC), {})
 
     @property
     def retry(self) -> dt.timedelta:
         return self._retry
 
-    def reader(
+    def repo_reader(
         self, known: Mapping[ItemRef, ItemFacts], repo: str, now: dt.datetime
-    ) -> tuple[ReadContext, Callable[[int], tuple[str, str]]]:
+    ) -> tuple[ReadContext, StateRead]:
         """The context of ``repo``'s open issues among ``known`` and the read of each, by number,
-        kept while derive asks with the same facts and clock"""
-        last = self._last
-        if last is not None and same_facts(last[0], known) and last[1] == now and last[2] == repo.casefold():
-            self._last = (known, *last[1:])  # the next ask with these facts is one `is` away
-            return last[3], last[4]
+        each read once for as long as the caller keeps the read"""
         context, opens = facts_context(known, repo, self.setup, self.reads, now)
         source = context.items
         breakers = breaking(context.loops, {n: f.labels for n, f in opens.items()})
@@ -3658,36 +3646,41 @@ class TriageRules:
                 read_of[n] = read_state(self.setup, context, n, opens[n], None, source, now, cycle)
             return read_of[n]
 
-        self._last = (known, now, repo.casefold(), context, read)
         return context, read
 
-    def issue(self, facts: ItemFacts, known: Mapping[ItemRef, ItemFacts], now: dt.datetime) -> Triaged:
-        if facts.kind is not Kind.ISSUE or not facts.open:
-            raise ValueError(f"{facts.ref}: the triage state rule reads an open issue")
-        if known.get(facts.ref) is not facts:
-            known = {**known, facts.ref: facts}
-        found = self.triaged(known, now)
-        found[facts.ref] = self.read_issue(facts, known, now)
-        return found[facts.ref]
+    def reader(self, known: Mapping[ItemRef, ItemFacts], now: dt.datetime) -> Reader:
+        """Each repo's `repo_reader` over known, made the first time the repo is asked for and
+        kept for as long as the caller keeps this reader: one derivation reads a repo's context
+        once (#3192)"""
+        readers: dict[str, tuple[ReadContext, StateRead]] = {}
+
+        def reader(repo: str) -> tuple[ReadContext, StateRead]:
+            here = repo.casefold()
+            if here not in readers:
+                readers[here] = self.repo_reader(known, repo, now)
+            return readers[here]
+
+        return reader
 
     def triaged(self, known: Mapping[ItemRef, ItemFacts], now: dt.datetime) -> dict[ItemRef, Triaged]:
-        """#3192: the readings `issue` gave over these facts at now, by ref, kept while it is asked
-        with the same facts and clock: an issue's start record reads its derivation's reading
-        rather than reading it again"""
-        kept, at, found = self._triaged
-        if at != now or not same_facts(kept, known):
-            found = {}
-        self._triaged = (known, now, found)
-        return found
+        """Each open issue's reading among known, by ref, ascending: one derivation, which reads
+        each repo's context once, the first time one of its issues needs it"""
+        reader = self.reader(known, now)
+        return {
+            ref: self.read_issue(facts, known, now, reader)
+            for ref, facts in sorted(known.items())
+            if facts.kind is Kind.ISSUE and facts.open
+        }
 
-    def state_of(self, facts: ItemFacts, known: Mapping[ItemRef, ItemFacts], now: dt.datetime) -> str:
-        """An open issue's state over known, which holds it: its derivation's when `issue` read it
-        over the same facts at now, else `issue`'s (#3192)"""
-        reading = self.triaged(known, now).get(facts.ref)
-        return (reading if reading is not None else self.issue(facts, known, now)).state
-
-    def read_issue(self, facts: ItemFacts, known: Mapping[ItemRef, ItemFacts], now: dt.datetime) -> Triaged:
-        """An open issue's reading by the triage state rule over known, which holds it"""
+    def read_issue(
+        self,
+        facts: ItemFacts,
+        known: Mapping[ItemRef, ItemFacts],
+        now: dt.datetime,
+        reader: Reader,
+    ) -> Triaged:
+        """An open issue's reading by the triage state rule over known, which holds it, through
+        ``reader``, a repo's context and read, which an open goal plan doesn't ask for"""
         plan = plan_rule.open_plan(
             facts,
             known,
@@ -3700,7 +3693,7 @@ class TriageRules:
             # S-160-25, S-149-8: PLAN_OPEN or PLAN_OVERDUE, on the watch's PLAN_OPEN row, which no
             # tier hands and only the maintainer answers, as the walk reads a plan intake reads so
             return Triaged(plan.state, plan.note, Holder.MAINTAINER, PLAN_ROW, None, plan.day.isoformat())
-        _, read = self.reader(known, facts.ref.repo, now)
+        _, read = reader(facts.ref.repo)
         state, note = read(facts.number)
         row: dict[str, Any] = {"number": facts.number, "state": state}
         bot = self.setup.bot_login
@@ -3718,19 +3711,30 @@ class TriageRules:
     def pull(self, facts: ItemFacts, known: Mapping[ItemRef, ItemFacts], now: dt.datetime) -> PullRow:
         return pull_row(facts, known, self.setup, self.land)
 
-    def start(self, facts: ItemFacts, known: Mapping[ItemRef, ItemFacts], now: dt.datetime) -> dict[str, Any] | None:
+    def start(self, facts: ItemFacts, derivation: Derivation, reader: Reader | None = None) -> dict[str, Any] | None:
         """Spec 161 section 1, S-130-11: an open issue's start record from the facts a reader
         holds, as the triage read's own start record is built (its `start_of`): None for an issue
         that is no candidate; else the state it reads without its holds and every hold, the veto
         windows of its spec's decided pull requests among them, and a blocker of this repo that
         reads IN_PROGRESS through its one open non-draft closer named with that pull request as
-        its stack base (`stacked`)"""
+        its stack base (`stacked`). #3192, #3430: an issue's state, and its blockers', is the
+        reading of the caller's derivation, read here only for one it doesn't hold, and its
+        repo's context is ``reader``'s, the derivation's own, when given"""
         if facts.kind is not Kind.ISSUE or not facts.open:
             raise ValueError(f"{facts.ref}: a start record is an open issue's")
+        known, now = derivation.known, derivation.now
+        derived = derivation.triaged
         if known.get(facts.ref) is not facts:
-            known = {**known, facts.ref: facts}
-        state = self.state_of(facts, known, now)
-        context, _ = self.reader(known, facts.ref.repo, now)
+            # other facts than the derivation's: neither its readings nor its contexts hold
+            known, derived, reader = {**known, facts.ref: facts}, {}, None
+        repos = self.reader(known, now) if reader is None else reader
+
+        def state_of(found: ItemFacts) -> str:
+            reading = derived.get(found.ref)
+            return (reading if reading is not None else self.read_issue(found, known, now, repos)).state
+
+        state = state_of(facts)
+        context, _ = repos(facts.ref.repo)
         number = facts.number
         if state not in (*CANDIDATES, "BLOCKED") or context.gates[number] is not None:
             return None
@@ -3745,7 +3749,6 @@ class TriageRules:
         holds: list[dict[str, Any]] = []
         unheld = classify_open(
             None,
-            setup.marker,
             setup.postponed,
             context.states,
             context.stable,
@@ -3786,7 +3789,7 @@ class TriageRules:
             blocker = known.get(ItemRef(where, int(on))) if hold["kind"] == "blocker" else None
             if blocker is None or blocker.kind is not Kind.ISSUE or not blocker.open:
                 continue
-            if where.casefold() == facts.ref.repo.casefold() and self.state_of(blocker, known, now) == "IN_PROGRESS":
+            if where.casefold() == facts.ref.repo.casefold() and state_of(blocker) == "IN_PROGRESS":
                 base = stack_base(pulls_rule(blocker, bot))
                 if base is not None:
                     bases[blocker.number] = base

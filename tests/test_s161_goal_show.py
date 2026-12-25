@@ -5,7 +5,7 @@ moved onto S-162-15, S-162-17 and S-162-19)"""
 
 import datetime as dt
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -320,8 +320,8 @@ def test_s162_10_a_goals_member_is_held_by_the_wip_clause_as_items_show_n_holds_
     forge.put(issue(70, parent=ref(60)))  # a build candidate under the project
     record = {"unheld": "NEEDS_PR", "holds": []}
 
-    def start_of(facts: ItemFacts, known: Mapping[ItemRef, ItemFacts], now: dt.datetime) -> Mapping[str, object] | None:
-        return record if facts.number == 70 else None
+    def start_of(derivation: model.Derivation) -> Callable[[ItemFacts], Mapping[str, object] | None]:
+        return lambda facts: record if facts.number == 70 else None
 
     found = show(cache, direction, start_of=start_of, limits=item_answer.Limits(wip=1))
     take = found.nodes[ref(70)].take

@@ -278,7 +278,7 @@ def derive(
 ) -> tuple[tuple[Reading, ...], dict[ItemRef, Triaged]]:
     """S-158-5, S-158-20, S-158-21: the readings of the open items among facts, ascending by ref,
     from their facts, the gate's own state and the clock, with the reader's rules: an issue's
-    state from `rules.issue`, its walk reading from the last tick unless it lapsed by now (then
+    state from `rules.triaged`, its walk reading from the last tick unless it lapsed by now (then
     it reads as one the tick didn't walk), and an unwalked item's own holder by
     `waiting_holder`. No GitHub read: whatever changes with the clock alone is applied here, so
     facts read a week ago give today's reading. Also each issue's triage reading, by ref.
@@ -288,12 +288,13 @@ def derive(
     if len(known) != len(facts):
         raise ValueError("derive reads one facts record per item")
     readings: list[Reading] = []
+    issues = rules.triaged(known, now)
     triaged: dict[ItemRef, Triaged] = {}
     for ref in sorted(known):
         item_facts = known[ref]
         if not item_facts.open:
             continue
-        reading = rules.issue(item_facts, known, now) if item_facts.kind is Kind.ISSUE else None
+        reading = issues[ref] if item_facts.kind is Kind.ISSUE else None
         pull = rules.pull(item_facts, known, now) if item_facts.kind is Kind.PULL else None
         if reading is not None:
             triaged[ref] = reading

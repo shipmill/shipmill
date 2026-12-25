@@ -93,6 +93,6 @@ def test_s169_14_the_rule_takes_its_time_and_the_read_gives_it() -> None:
     now = inspect.signature(item_rules.classify_open).parameters["now"]
     assert now.default is inspect.Parameter.empty and now.kind is inspect.Parameter.KEYWORD_ONLY
     with pytest.raises(TypeError, match="now"):
-        item_rules.classify_open(issue(), "Triage", "postponed", {}, None, REPO)  # type: ignore[call-arg]
-    read = item_rules.classify_open(issue(), "Triage", "postponed", {}, None, REPO, now=NOW)
+        item_rules.classify_open(issue(), "postponed", {}, None, REPO)  # type: ignore[call-arg]
+    read = item_rules.classify_open(issue(), "postponed", {}, None, REPO, now=NOW)
     assert read[0] == "NEW" and triage_rules.classify_open(issue(), "Triage", "postponed", {}, None, REPO) == read

@@ -103,19 +103,33 @@ class Triaged:
     answer_by: str | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class Derivation:
+    """#3430: one derivation, which its caller keeps while it reads it: the facts a reader holds,
+    by ref, its clock, and each open issue's reading among them that the rules gave (`triaged`).
+    An issue's start record reads its own reading and its blockers' from here, so the rules
+    keep no state between calls"""
+
+    known: Mapping[ItemRef, ItemFacts]
+    now: dt.datetime
+    triaged: Mapping[ItemRef, Triaged]
+
+
 class Rules(Protocol):
     """S-158-21: the rules a reader derives with, its own version's: the triage state rule over
-    an issue's facts and a pull request's waiting row, each given every fact the reader holds and
-    its clock, and the hand's retry. Two readers with different rules derive different holders
-    from the same facts"""
+    the open issues' facts and a pull request's waiting row, each given every fact the reader
+    holds and its clock, and the hand's retry. Two readers with different rules derive different
+    holders from the same facts. #3430: the rules hold no state between calls; what one
+    derivation gave is its caller's to keep (`Derivation`)"""
 
     @property
     def retry(self) -> dt.timedelta:
         """A hand's retry_hours: a hand older than this no longer holds its item"""
         ...
 
-    def issue(self, facts: ItemFacts, known: Mapping[ItemRef, ItemFacts], now: dt.datetime) -> Triaged:
-        """An open issue's reading from its facts and the facts of the items they name"""
+    def triaged(self, known: Mapping[ItemRef, ItemFacts], now: dt.datetime) -> Mapping[ItemRef, Triaged]:
+        """Each open issue's reading among known, by ref, from its facts and the facts of the
+        items they name"""
         ...
 
     def pull(self, facts: ItemFacts, known: Mapping[ItemRef, ItemFacts], now: dt.datetime) -> PullRow:

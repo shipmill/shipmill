@@ -221,7 +221,10 @@ class Rules:
     def retry(self) -> dt.timedelta:
         return self._retry
 
-    def issue(self, facts: ItemFacts, known: Mapping[ItemRef, ItemFacts], now: dt.datetime) -> Triaged:
+    def triaged(self, known: Mapping[ItemRef, ItemFacts], now: dt.datetime) -> Mapping[ItemRef, Triaged]:
+        return {r: self.issue(f, now) for r, f in known.items() if f.kind is Kind.ISSUE and f.open}
+
+    def issue(self, facts: ItemFacts, now: dt.datetime) -> Triaged:
         verdict = next((c for c in reversed(facts.comments) if verdicts.of(c.opening) is not None), None)
         said = None if verdict is None else verdicts.of(verdict.opening)
         postponed = said is not None and said.word == "postponed"

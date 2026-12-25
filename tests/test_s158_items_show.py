@@ -45,8 +45,12 @@ class Rules:
     def retry(self) -> dt.timedelta:
         return dt.timedelta(hours=24)
 
-    def issue(self, facts: ItemFacts, known: Mapping[ItemRef, ItemFacts], now: dt.datetime) -> Triaged:
-        return self.issues.get(facts.number, Triaged("TRIAGED", None, Holder.AGENT))
+    def triaged(self, known: Mapping[ItemRef, ItemFacts], now: dt.datetime) -> Mapping[ItemRef, Triaged]:
+        return {
+            r: self.issues.get(f.number, Triaged("TRIAGED", None, Holder.AGENT))
+            for r, f in known.items()
+            if f.kind is Kind.ISSUE and f.open
+        }
 
     def pull(self, facts: ItemFacts, known: Mapping[ItemRef, ItemFacts], now: dt.datetime) -> PullRow:
         return self.pulls.get(facts.number, PullRow(None))

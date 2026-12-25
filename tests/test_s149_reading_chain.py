@@ -4,6 +4,7 @@ reading's holder with spec 146's `placed` and `carrier`"""
 import ast
 import dataclasses
 import datetime as dt
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
@@ -179,8 +180,8 @@ class NeedsPr:
 
     retry = dt.timedelta(hours=4)
 
-    def issue(self, facts: ItemFacts, known: object, now: dt.datetime) -> model.Triaged:
-        return model.Triaged("NEEDS_PR", MERGED_PART, Holder.AGENT, "ISSUES", 6)
+    def triaged(self, known: Mapping[ItemRef, ItemFacts], now: dt.datetime) -> Mapping[ItemRef, model.Triaged]:
+        return {r: model.Triaged("NEEDS_PR", MERGED_PART, Holder.AGENT, "ISSUES", 6) for r in known}
 
     def pull(self, facts: ItemFacts, known: object, now: dt.datetime) -> model.PullRow:
         raise AssertionError("no pull request here")
