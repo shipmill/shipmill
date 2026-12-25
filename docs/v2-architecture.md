@@ -368,9 +368,11 @@ tick's own work, so it moves in 4.3, and `script specs` checks a repo's own file
 
 `reconcile.tick`: read the cache (refreshing what its age bound requires), derive, decide what to
 start, start it through operations, record its own state (`tick.json`, `handed.json`). There is
-no shadow period: the old gate is switched off as soon as v2's tick lands, and the walk
-(`walk.py`) and `gate.py` are deleted in the same pull request. The launchd job runs one tick,
-v2's.
+no shadow period: one pull request routes `shipmill gate` to v2's tick and deletes the walk
+(`walk.py`) and `gate.py`. The launchd job runs one tick, v2's.
+
+Spec 173 ([173-v2-gate.md](specs/173-v2-gate.md)) lists the slices. Their parts move first and the
+old gate calls them, v2's tick lands unused, and the switch follows alone.
 
 What replaces a side-by-side run as the net:
 
@@ -378,10 +380,12 @@ What replaces a side-by-side run as the net:
   tick tests are written fresh
 - golden files: in a pull request before the switch, the old tick's decide runs over each case (its
   tests' inputs and each case its fix commits record: an item's facts, the gate's state files, the
-  time, the policy) and its decisions are recorded as golden files; v2's tick must reproduce each,
-  or the switch pull request says, by case, why the old decision was wrong
-- one `gate --once --dry-run` on shipmill's own repo from a dev-lane release carrying v2's tick,
-  before the next stable release
+  time, the policy) and its decisions are recorded as golden files; v2's tick must reproduce each.
+  An old decision that looks wrong is repeated too, and fixed after the switch (spec 173)
+- one `gate --dry-run --walk` on each repository with a gate on the maintainer's Mac, by the last
+  release and by the switch's build, compared before the switch merges. It takes the place of a dry
+  run from a dev-lane release: shipmill has no dev lane, and such a release would replace itself with
+  the plugin's version (D-164)
 - a wrong tick after the switch is handled as any bad merge: the pull request is reverted and a
   release cut, which brings back the old gate whole
 
@@ -454,11 +458,11 @@ they were:
 |---|---|---|
 | 4.1 reads | 27 | 40,000 to 48,000 |
 | 4.2 operations | 27 (spec 171) | about 36,000: 25,500 moved, 10,700 new |
-| 4.3 gate and tick | 8 to 12 | 12,000 to 18,000 |
+| 4.3 gate and tick | 22 (spec 173) | about 20,600: 14,300 moved, 6,300 new |
 | 4.4 release workflows | 10 to 14 | 14,000 to 20,000 |
 | 4.5 setup and the rest | 8 to 12 | 12,000 to 18,000 |
 | 4.6 removal | 2 to 3 | minus the old tree |
-| Total, 4.0 included in the pull requests alone | 93 to 106 | 114,000 to 140,000 |
+| Total, 4.0 included in the pull requests alone | 107 to 116 | 122,600 to 142,600 |
 
 4.2 is built. Its pull requests were measured on 2026-12-25, one for each build issue of spec 171 but the
 last, which holds the docs and this row:
@@ -490,7 +494,7 @@ two reads don't bear it out: their v2 code is as long as the old.
 | **Lost hard-won fixes**: the old code's shape records incidents (D-35, D-56, the postmortem's actions, the fix commits behind many tests), and a fresh rewrite forgets them | Four nets. Every decision is classified in the appendix, and a kept rule names the v2 place that enforces it in its phase's spec. Every old test's cases are extracted into a case list before the move, v2's tests are written fresh from it, and a struck case is named with its reason. The move pull request lists the `fix:` and `Fixes #N` commits that touched the old command's modules (`git log` over them) and says, per fix, where v2 holds it. Every action of `docs/postmortems/` is checked the same way in the phase that touches its area |
 | **Two trees at once**: a fix must go into old and new | A command lives in exactly one tree; its old code goes in the pull request that moves it. A shared concept lives in v2 from 4.0, imported by old code, so it is fixed once |
 | **shipmill can't release itself** (its own release runs `main`'s checkout) | Release workflow commands move last (4.4), one per pull request, each followed by a dev-lane release; revert on red before anything else lands |
-| **The gate's tick acts wrongly on real repos** | No shadow period (the maintainer's call): the old tick's decisions on its cases are recorded as golden files in a pull request before the switch, v2's tick must reproduce them, and one `gate --once --dry-run` on shipmill's own repo runs from a dev-lane release before stable (4.3); a wrong tick after the switch is reverted with a release, which brings back the old gate whole |
+| **The gate's tick acts wrongly on real repos** | No shadow period (the maintainer's call): the old tick's decisions on its cases are recorded as golden files in a pull request before the switch, v2's tick must reproduce them, and a dry run of both is compared on every repository with a gate before the switch merges (4.3); a wrong tick after the switch is reverted with a release, which brings back the old gate whole |
 | **Skills read outputs that changed** | Each move updates the skill lines that read the command in the same pull request; spec 132's command-forms check runs in CI; JSON by default off a terminal gives skills the full result |
 | **Parallel work collides** | One phase's moves are split by command, so two build sessions never edit one command; the core (4.0) is built by one session at a time, and starts only after spec 160 and spec 161 merge |
 | **The estimate is wrong** | After 4.0 and the first two reads, the actual pull requests and lines are compared with this table, and the table is revised in this page before 4.2 starts |

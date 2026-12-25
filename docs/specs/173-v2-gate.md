@@ -1,0 +1,387 @@
+# S-173: v2 phase 4.3, the gate and its tick: moved in slices the old gate runs on, then switched in one pull request
+
+status: approved
+serves: G-23, G-15
+
+## Problem
+
+shipmill/shipmill#3605, part of #2646. After phase 4.2 (spec 171) every write of a session runs on
+v2, and the gate does not. `src/shipmill/gate.py` (7,697 lines) and `src/shipmill/walk.py` (3,109)
+decide on each tick, for every repository with a gate, whether to start a session and on what.
+`docs/v2-architecture.md` section 4.3 says where they go. It leaves open how to move them without a
+second gate running beside the first, in pieces a person can review.
+
+What makes this phase the riskiest of v2:
+
+- the gate starts work by itself, and a release reaches every repository's gate within a tick or two
+- there is no shadow run (the maintainer's answer 5), and the switch deletes the old gate
+- one function, `decided`, holds 741 lines, 42 parameters and about 18 early returns, whose order is
+  the behaviour
+- 140 commits on the two files say `Fixes #N`: that much was learnt on live repositories
+
+The page planned a dry run from a dev release, which can't be done. The repository has no dev lane. A dev
+release run by hand would replace itself with the plugin's version (D-164) and so test the old gate.
+And `gate` has no `--once`: each run is one tick already.
+
+## Behaviour
+
+The gate keeps its command, flags, decisions, texts, exit codes, state files and what it writes on
+GitHub. No feature, flag or config key is added. Section 5 names the only changes, each made after
+the switch in a pull request of its own.
+
+Adds: `src/shipmill/reconcile/`, `src/shipmill/reconcile/tick.py`, `src/shipmill/reconcile/walk.py`, `src/shipmill/host/`, `src/shipmill/commands/gate.py`, `src/shipmill/commands/worktrees.py`, `src/shipmill/commands/script_precheck.py`, `src/shipmill/views/gate.py`, `src/shipmill/views/worktrees.py`, `src/shipmill/domain/gate/prompt.py`, `src/shipmill/domain/gate/session_end.py`, `src/shipmill/domain/gate/start.py`, `src/shipmill/ops/upgrade_issue.py`, `src/shipmill/ops/permission_issue.py`, `tests/tick_cases.py`, `tests/golden/gate/`, `docs/v2-cases/gate.md`
+
+### 1. The approach
+
+1. **Record.** Before any part of the gate moves, the old tick's results are recorded as golden files (section 2)
+2. **Lift.** Each part of the two files moves to its v2 layer, and the old gate calls it there. It
+   ships with the next release, runs on real repositories, and can be reverted alone. By the switch,
+   more than two thirds of the two files have been running from v2 for days
+3. **Rewrite the rest.** `gate`, `decided`, `tick_walk` and the launch, about 2,700 lines, are the
+   order of the steps. They are written anew in `reconcile`, called by tests alone
+4. **Switch.** One pull request routes `shipmill gate` to v2 and deletes what is left of the old gate
+   (section 3)
+5. **Only then change anything.** Until the switch has held, no pull request of this phase changes a
+   decision of the tick, so any difference is a fault of the move
+
+The page had v2's tick land in the switch itself. Here it lands before, unused, and the page is
+amended with this spec. Nothing runs it, so it is no second gate. Otherwise its 2,000
+new lines would be reviewed among about 25,000 deleted ones, tests included.
+
+The tick's own reads stay as they are: the pre-check, the change check, and the rows of `state watch`
+and `state triage`, tier by tier. The tick takes rows through a protocol of `domain`, as it does today,
+so the same cases can be put to both.
+
+The layers, by D-237 and the page: `reconcile` decides and orders the steps, calls operations, and
+reads through protocols. A session started or stopped, a worktree removed and a branch moved are
+operations too, in `ops`. `host` holds git, worktrees, processes, the sandbox and the credential.
+`store` holds the state files, `forge` the reads of GitHub, `domain` the rules and types.
+`src/shipmill/commands/gate.py` builds the adapters and passes them in: about ten typed ports in place
+of 46 parameters.
+
+### 2. The golden files
+
+858 tests (1,118 cases) already run a whole tick, `gate.gate`, against a real checkout and fakes. They
+are the inputs. Only what the tick did is recorded.
+
+- `tests/tick_cases.py` exports `gate`, `tick_walk` and `walk` with the old signatures. The 38 test
+  files that call it import them from there, one import line each. No attribute is swapped
+  (D-208)
+- For each call it keeps, under the test's id and the call's number: the decision as `--json` prints
+  it, the printed lines, the exit code or the refusal with its fix, each state file the call changed,
+  and the effects in order: sessions started (arguments, folder, prompt, names of the environment's
+  variables) and stopped, claims taken, renewed and released, worktrees made and removed, comments and
+  issues written
+- What varies between runs is fixed or named: the module passes a clock, ids and a version where the
+  test gives none, and writes a temporary path, a commit or a credential's id as a placeholder. A
+  token's value is never kept. The slice proves this by recording twice and comparing
+- CI compares every run with `tests/golden/gate/` until the switch, so each lift is judged by them too
+- **Each fix has a case.** `docs/v2-cases/gate.md` lists the fixes of the two files' log with the test
+  that holds each one. A fix no whole-tick case shows, and no test of a moved function either, gets a
+  test on the old gate first
+- The other 862 tests call one function. Each goes with its function, as spec 171 section 7 says: a
+  case list, fresh tests, the old ones deleted
+
+**How a difference is judged.** The same tests run with v2's tick behind `tests/tick_cases.py`.
+
+| What differs | Verdict |
+|---|---|
+| A session, claim, worktree, write, action, reason, fix, exit code, printed line or state file | v2 is wrong and is fixed, even where the old decision looks wrong: that gets an issue, and its fix comes after the switch |
+| The order of reads, or fewer reads | allowed, and listed in the pull request |
+| More reads of GitHub, or a read on a tick that makes none today | v2 is wrong |
+
+This is stricter than the page was, which let the switch explain a difference. An explained difference
+is one more thing to judge on the riskiest day, and waiting for its fix costs days at most.
+
+### 3. The switch
+
+**Before it merges**, on its green head, from a wheel built from that head:
+
+- the golden cases pass with v2's tick
+- on each repository with a gate on the maintainer's Mac, one at a time, `gate --dry-run --walk --json`
+  runs with the last release and then with the wheel. The two answers are compared field by field;
+  only times and ages may differ. A repository that moved between the two runs is run again. A dry run
+  starts nothing and writes no state. `SHIPMILL_GATE_SWITCHED` is set for both, or each would replace
+  itself with the plugin's version. The pull request gives the counts, and names no repository but
+  shipmill's own
+- one full tick of v2 runs in a scratch checkout with a stand-in for `claude` on `PATH`: it starts it,
+  finds it ended on the next tick, and records its end
+
+This is not a shadow run: no second gate decides anything, and it happens once.
+
+**The merge** waits for the maintainer's word given for it by name, on a morning they can look at the
+gates that day. Nothing else of this phase goes in that release.
+
+**While versions change on a Mac with gates:**
+
+| What | What happens |
+|---|---|
+| A tick that is running | ends on the version it started with; launchd starts no second one for the same job |
+| A session that is running | goes on. It is a process of its own, known by its pid and start time in the gate's record, which v2 reads as the old gate wrote it. v2 stops it, records its end, frees its claims and prunes its worktree by the same rules |
+| That session's `gh` and git helpers | call the shipmill that started it. `app-token` and `python -m shipmill.github_budget run` keep their names and arguments in this phase |
+| The state files | keep names, keys and values. v2 adds no key: all but the records of launches and ticks refuse one they don't know, so a new key would stop the old gate after a revert |
+| The pauses of the host, shared by all gates | same files, same form, so gates on the two versions read each other's |
+| The launchd job | unchanged. Its arguments stay valid, and nobody reinstalls a job |
+
+**The way back.** The switch is reverted and a release cut, on the hotfix lane, which brings the old
+gate back whole; it reads the files v2 left. Pinning a job to an older version doesn't work, since
+the tick follows the plugin's version (D-164). Until that release is out, a gate is stopped by
+unloading its job, and the pull request gives the command. The switch is one commit, and no slice after
+it merges until it has run for two days, so the revert stays clean.
+
+**What makes it wrong**, read from the gates' own records on that day: a tick that ends `ERROR` where
+the day before had none, a session started on an item that had one, a claim held by no live session, a
+worktree left behind, or a repository with work and no launch for longer than its last week shows.
+
+### 4. The slices
+
+One row is one pull request and one build issue. "Moved" counts lines lifted, "new" lines written,
+without tests; both are rough. Lines were counted at `d990c061c`.
+
+| # | Slice | Takes from | Criteria | Moved | New | After |
+|---|---|---|---|---|---|---|
+| 1 | Git on the checkout moves to `host` | the 16 modules D-237 names, `gitrepo.py`'s `Tag`, `tree_kept` of `store/launches.py` | S-173-4 | 2,350 | 100 | this spec |
+| 2 | The golden files | tests alone | S-173-1, S-173-2, S-173-3 | 0 | 700 | 1 |
+| 3 | Worktrees and the checkout | `worktrees.py`, `catch_up.py`; `gate.py`: session worktrees, refresh | S-173-5 | 1,000 | 250 | 2 |
+| 4 | The sandbox | `sandbox.py`, `sandbox_grant.py`; `gate.py`: sandbox | S-173-6 | 930 | 100 | 2 |
+| 5 | Claude's credential and its pause | `claude_auth.py`, `claude_token.py`, `claude_pause.py`; `gate.py`: credential pause | S-173-7 | 940 | 100 | 2 |
+| 6 | The host's pauses | `host_pause.py`; `gate.py`: host pauses | S-173-8 | 1,010 | 100 | 5 |
+| 7 | How a session ended | `gate.py`: session log, dead and stalled rules | S-173-9 | 830 | 100 | 2 |
+| 8 | Starting a session, and which ones live | `gate.py`: arguments, prompt, spawn, live sessions, launch preflights | S-173-10, S-173-11 | 1,000 | 150 | 4, 7 |
+| 9 | The state files | `walk.py`: records and codecs, snapshot readings; `gate.py`: waiting, question and denied records; `gate_files.py`, `snapshot.py` | S-173-12, S-173-13 | 800 | 150 | 2 |
+| 10 | The start predicate | `start.py`, `item_records.py`; `walk.py`: item identity | S-173-14 | 780 | 150 | 2 |
+| 11 | The change check | `walk.py`: query, readers, `Changes`; `gate.py`: tier source | S-173-15 | 940 | 150 | 2 |
+| 12 | The pre-check and the tick's reads | `scripts/precheck.py`, `tick_read.py`, `item_cache.py`; `gate.py`: pre-check | S-173-16, S-173-17 | 1,270 | 200 | 11 |
+| 13 | The two writes with no operation | `permission_notice.py`; `gate.py`: proposals; the issue writes of `upgrades.py` | S-173-18 | 620 | 250 | 2 |
+| 14 | The walk | `walk.py`: `walk`, tiers, hands, sweep clock; `findings.py` | S-173-19 | 1,080 | 200 | 9, 10 |
+| 15 | The listing | `walk.py`: listing, its rows and tick items | S-173-20 | 560 | 150 | 14 |
+| 16 | The tick decides | `decided` without its launch, `tick_walk`, claims, walk to decision; about 1,500 old lines written anew | S-173-21, S-173-22 | 0 | 1,300 | 3, 5, 6, 8, 9, 12 to 15 |
+| 17 | The tick launches and records | the launch, `gate`, tick record and journal; about 1,200 old lines written anew | S-173-23, S-173-24 | 0 | 900 | 16 |
+| 18 | The switch | deletes `gate.py`, `walk.py` and their tests | S-173-25 to S-173-28 | 0 | 500 | 17, and every slice above |
+| 19 | A tick the limit stops | section 5 | S-173-29, S-173-30 | 0 | 250 | 18 |
+| 20 | What the gate's record says | section 5 | S-173-31 to S-173-33 | 0 | 250 | 18 |
+| 21 | The `text-wait` label goes | `label_waits.py`, and its readers and writers | S-173-34 | 0 | 150 | 18 |
+| 22 | What is left | `ALLOWED`'s entries for 4.3, the page, the check of the whole | S-173-35 to S-173-37 | 200 | 100 | 19, 20, 21 |
+
+That is 22 pull requests, about 14,300 lines moved and 6,300 new. The page had estimated 8 to 12 pull
+requests and 12,000 to 18,000 lines. The size is as estimated; the pull requests are smaller on
+purpose, about 900 lines each, since slice 25 of spec 171 was too large to review and had to be split.
+
+- **First, and alone:** 1. It moves files whole and changes import lines alone, in 75 files of `src/` and
+  145 of `tests/`, so anything open beside it would conflict. It is built and merged in one go, right
+  after #3598, before any other slice starts
+- **Then alone:** 2, so that every lift after it is judged by the golden files
+- **After 2:** 3, 4, 5, 7, 9, 10, 11 and 13: eight at once
+- **The longest chain:** 1, 2, 9 (or 10), 14, 15, 16, 17, 18, 19 (or 20, or 21), 22: ten pull requests
+- **The sizes** are counted again on `main` when the build issues are filed, since the last two slices of
+  phase 4.2 (#3535, #3598) still change `cli.py` and `forge`
+- **One after another, and why:** 16 to 18 are one flow. 14 and 15 share the walk's types
+
+#### What a slice may edit
+
+The merge gate lets a build change each file this section names by its full path (S-122-7):
+
+- **Deleted in this phase:** `src/shipmill/gate.py`, `src/shipmill/walk.py`, `src/shipmill/start.py`,
+  `src/shipmill/snapshot.py`, `src/shipmill/findings.py`, `src/shipmill/item_records.py`,
+  `src/shipmill/item_cache.py`, `src/shipmill/tick_read.py`, `src/shipmill/gate_files.py`,
+  `src/shipmill/worktrees.py`, `src/shipmill/catch_up.py`, `src/shipmill/sandbox.py`,
+  `src/shipmill/sandbox_grant.py`, `src/shipmill/host_pause.py`, `src/shipmill/claude_auth.py`,
+  `src/shipmill/claude_token.py`, `src/shipmill/claude_pause.py`, `src/shipmill/permission_notice.py`,
+  `src/shipmill/label_waits.py`, `src/shipmill/scripts/precheck.py`, `src/shipmill/gitrepo.py`
+- **Shared, for a narrow edit:** `src/shipmill/cli.py`, `src/shipmill/script_commands.py`,
+  `src/shipmill/command_forms.py`, `src/shipmill/deprecations_report.py`, `src/shipmill/doctor.py`,
+  `src/shipmill/fragments.py`, `src/shipmill/github.py`, `src/shipmill/github_budget.py`,
+  `src/shipmill/history.py`, `src/shipmill/init.py`, `src/shipmill/item_list.py`,
+  `src/shipmill/label_registry.py`, `src/shipmill/land.py`, `src/shipmill/launchd.py`,
+  `src/shipmill/leaks.py`, `src/shipmill/lineedit.py`, `src/shipmill/milestones.py`,
+  `src/shipmill/operate.py`, `src/shipmill/planner.py`, `src/shipmill/plugin.py`,
+  `src/shipmill/product.py`, `src/shipmill/product_home.py`, `src/shipmill/propose.py`,
+  `src/shipmill/review.py`, `src/shipmill/scripts/specs.py`, `src/shipmill/stamp.py`,
+  `src/shipmill/state/setup.py`, `src/shipmill/state/triage.py`, `src/shipmill/state/watch.py`,
+  `src/shipmill/upgrades.py`, `src/shipmill/verify.py`, `src/shipmill/veto.py`, `pyproject.toml`
+- **Folders every build issue lists in its `Files:` line, each with its slash:** `tests/`, `docs/`,
+  `skills/`, `changelog.d/`, and v2's own packages, `src/shipmill/domain/`, `src/shipmill/ops/`,
+  `src/shipmill/policy/`, `src/shipmill/forge/`, `src/shipmill/store/`, `src/shipmill/host/`,
+  `src/shipmill/reconcile/`, `src/shipmill/present/`, `src/shipmill/commands/` and
+  `src/shipmill/views/`
+
+Spec 171 section 6's rules for a shared file hold here: a slice changes its own part and import lines
+alone, no old module is left to import names back, and the importers are read again when a build issue
+is filed. In `gate.py` and `walk.py` a lift deletes its functions and changes their callers' names,
+never the order of a step.
+
+#### What each move owes
+
+Spec 171 section 7's list, but for the replay, whose place the golden files take. Besides:
+
+- **The spec lines it amends.** Where a criterion of an older spec names a function of the old gate, the
+  slice changes the name and nothing else
+- `docs/gate-walk.md` is the page on how a tick decides. Each slice changes the module names it moved,
+  and 18 checks the page step by step against v2's tick
+- **What earlier specs left to this phase.** Spec 166's rows: the holder and the start record to 10,
+  `SessionId` to 7 and 9, the text forms of an item in the gate's records and the `handed.json` codec to
+  9, `walk.Flight` and `gate.InFlight` to 16, `walk`'s state names to 14, `walk.Pull` to 11. Its findings
+  S-4 to 11, and R-3 and R-16 to 16
+
+### 5. What changes after the switch
+
+Each item was approved before, or repairs what the gate's record says. None changes which item the
+walk hands. The switch has run for two days before the first one merges.
+
+| Slice | What | Why here |
+|---|---|---|
+| 19 | A tick whose read the limit refuses ends `PAUSED`, not `ERROR` (#2819, S-155-12) | approved in spec 155, left to this phase |
+| 19 | The end of any session that pauses the host frees no claim while the pause holds (#3145, S-157-1) | approved in spec 157; built for the newest session alone |
+| 20 | A handed time on another day names its date, and `status` keeps what an idle hand waits on (#2641, S-138-10, S-138-11) | approved in spec 138 |
+| 20 | A waiting issue names what clears it, not its merged pull requests (#3128), and a self-found issue names the maintainer as its holder (#3334) | the record contradicts what `items show` says |
+| 20 | The rule that a pull request is handed again once its question was answered gets a decision of its own (#3353) | the rule is in code and in no decision |
+| 21 | The `text-wait` label is neither written nor read, and a decision the slice adds supersedes D-149 | v2 reads an issue's waits from its relations and marks in the item cache. The page's ledger retires D-149 and asks the phase to confirm it; this does |
+
+### 6. Every point and issue left to this phase
+
+"Later" needs its own answer or spec, and the issue stays open. "Not here" is no work of the tick.
+
+| Point | Where | Why |
+|---|---|---|
+| #3433, where git and the host live | slice 1 | D-237 |
+| #2819, #3145, #2641, #3128, #3334, #3353 | slices 19 and 20 | section 5 |
+| #2568 | closes with #2641 | its other parts are built |
+| `items_show.live` in a place commands share; a project head's holder typed as `Holder`; the pre-check inside `state watch` | slice 22, slice 22, slice 12 | they end `ALLOWED`'s entries for this phase |
+| #2735, one declaration per concept | slice 22 runs its check | the last second copies, `TIERS` and `SWEPT`, go in 14 |
+| `classify_open` split into facts and rules; #3430; one road for an item's state | 4.5, with `state triage`'s old module | it changes how a row is computed. Done beside the tick, a difference could come from either |
+| Reads that stand in `ops` | 4.5 | it changes the page's layers and needs a decision; the tick needs none |
+| #3129, two readers of the settings | 4.4 and 4.5 | the old reader's last users are the release commands and setup |
+| #3228, #3227, #2862, #3255, #3461, #3312, #2336 | later | each is a new rule for who gets which item or what counts as an answer. After the switch each is a small change to one module |
+| #2353 (S-137-15) | later | it needs a mark that section 6 of the page keeps out of the move |
+| #3311, #3315, #2874, #2020, #2500, #2496, #2221, #842 | later | what a session does or may do, not the tick |
+| #2480, #2481, #1773, #1882, #2185, #2233, #2277, #2614 | later | new features; the freeze holds until v2 is out |
+| #1439 with #1536, #1589, #2017, #2036, #2056, #2079, #2080, #2081 | later | the sandbox moves as it is, faults included, and stays experimental |
+| #2556 | not here | built by spec 137; its check has an answer |
+| #2857, #2814, #2996, #3231; an answer on a spec's table row (`src/shipmill/domain/gate/same_spec.py`); `readings show`, `src/shipmill/veto.py`, `script retro gather` and spec 158's text | not here | the merge gate, setup, intake and reports. Those with no issue get one when this spec merges |
+
+### 7. The choices this spec makes
+
+The first four are the maintainer's. The rest are technical, with their reasons above.
+
+1. **Compare the old and new gate once on every repository with a gate, in place of a dev release's dry
+   run.** Recommended: yes. One repository shows few of the cases, and shipmill has no dev lane. Cost: up to an hour, once, of reads that share the gates' GitHub limit
+2. **The switch merges only on the maintainer's word, on a morning.** Recommended: yes, though other green
+   reviewed pull requests of v2 merge without asking. Cost: a wait of up to a day or two
+3. **No new rule for the gate in this phase.** Recommended: yes. Section 5 holds what was approved
+   before; the seven rules marked "later" wait until after the switch. Cost: their known faults, such
+   as a draft handed while its session still works on it (#3255), stay some weeks longer
+4. **22 smaller pull requests instead of 8 to 12.** Recommended: yes. Cost: about ten more reviews, each
+   of about 900 lines
+5. v2's tick lands before the switch, unused (section 1)
+6. The switch explains no difference: v2 repeats the old decision, and the fix comes later (section 2)
+7. Two days pass between the switch and the next change to the gate (section 3)
+8. `gate` prints its lines off a terminal too, and JSON with `--json` alone, unlike other v2 commands:
+   launchd writes them to a log that `status`, `factory` and the watch read. Its view declares it
+9. A session's environment and rights stay as they are
+
+## Acceptance criteria
+
+- S-173-1: `tests/tick_cases.py` runs each whole-tick case of the old tests and compares its decision,
+  printed lines, refusal, changed state files and ordered effects with `tests/golden/gate/`, and a run
+  that differs fails naming the case and the field
+- S-173-2: recording twice gives the same files byte for byte, and no golden file holds a token, a
+  temporary path or the host's name
+- S-173-3: `docs/v2-cases/gate.md` names, for each commit on `gate.py` and `walk.py` that says
+  `Fixes #N`, the test that holds it or why it is struck
+- S-173-4: the 16 modules D-237 names are in `src/shipmill/host/`, `src/shipmill/gitrepo.py` is gone, and
+  the import test holds D-237's rules for `host`, `store` and `forge`
+- S-173-5: `worktrees` runs from `commands/`, and for each recorded worktree gives the verdict, reason
+  and removal it gave
+- S-173-6: the sandbox's settings and the grants read from labels are built in `host` and equal the last
+  release's for each case
+- S-173-7: the credential is read, checked and paused from `host`, `store` and `domain`, and a pause
+  written by the last release reads the same
+- S-173-8: a host pause written by v2 holds a gate on the last release, and the other way round
+- S-173-9: for each recorded session log, how the session ended, its denials and its sandbox refusals
+  are those the last release read
+- S-173-10: a headless session starts with the same arguments, settings, prompt, folder and environment
+  as before, in the names and the values, tokens aside
+- S-173-11: a live, dead or stalled session is told by its pid and start time as before, and a pid
+  another process took is never signalled
+- S-173-12: each state file the last release wrote is read, and written back byte for byte, by v2's codec
+- S-173-13: no state file gains, loses or renames a key in slices 1 to 18
+- S-173-14: one start predicate in `domain` serves the walk, `claim --build` and `items show`, with one
+  parse of the start record and a holder typed as `Holder`, and answers each case as before
+- S-173-15: the change check reads what it read, in as many calls, and names the same change for each
+  case
+- S-173-16: `script precheck` runs from `commands/`, and `state watch` and the tick call its `read`
+- S-173-17: a tick that finds a session running makes no GitHub read but the renewal of its claims
+- S-173-18: the upgrade issue and the permission issue are written, updated and closed by operations,
+  with the same titles, bodies and labels
+- S-173-19: the walk runs from `reconcile` with its inputs and trace typed, and hands the same item of
+  the same tier for each case
+- S-173-20: the listing of `gate --dry-run --walk` equals the last release's in both views and in JSON
+- S-173-21: v2's tick gives the golden decision for each case that starts no session
+- S-173-22: `reconcile` imports no adapter and starts no process, and each write of a tick to GitHub or
+  effect on the machine is an operation's
+- S-173-23: v2's tick gives the golden effects, in their order, for each case that starts a session, a
+  start that fails, a claim lost to another holder and `max_sessions` above 1 included
+- S-173-24: a tick that fails records `ERROR` with its fix, and a prune, catch-up or journal that fails
+  changes neither the decision nor the exit code
+- S-173-25: `shipmill gate` runs from `commands/` with its flags, exit codes and lines, on a terminal and
+  off one, and `src/shipmill/gate.py`, `src/shipmill/walk.py` and the tests that import them are gone
+- S-173-26: the switch's pull request gives the counts of the comparison on every repository with a
+  gate, with no field left that differs but times and ages
+- S-173-27: from state files the last release wrote with a session running, v2's tick reads that session
+  as running, then records its end and frees its claims
+- S-173-28: from state files v2's tick wrote, the last release's gate decides without an error
+- S-173-29: a tick whose read is refused by the GitHub limit ends `PAUSED` as S-155-12 says, starts no
+  session and never ends `ERROR` for it
+- S-173-30: with two live sessions, one whose end pauses the host has none of its claims freed while the
+  pause holds (S-157-1)
+- S-173-31: S-138-10 and S-138-11 hold in v2's records and in `status`
+- S-173-32: a waiting NEEDS_PR issue names a pull request that closes it as what clears it, and a
+  self-found issue held by the `found` clause names the maintainer, in the walk's listing and in
+  `state triage`
+- S-173-33: a decision states when an ended session's pull request is handed again after its question,
+  and `docs/gate-walk.md` names both cases
+- S-173-34: no command reads or writes the `text-wait` label, and an issue that carries it waits on what
+  its relations and marks name
+- S-173-35: `ALLOWED` has no entry marked for 4.3
+- S-173-36: the modules of section 4's first list are gone
+- S-173-37: `docs/v2-architecture.md` states the phase's measured pull requests and lines
+
+## Out of scope
+
+- Any change to which item the walk hands, or when a session starts, beyond section 5
+- What section 6 marks "later" or "not here"
+- `src/shipmill/launchd.py`, `src/shipmill/plugin.py`, `src/shipmill/verify.py`,
+  `src/shipmill/doctor.py` and the App's commands but for import lines: 4.5. The tick reaches them
+  through ports, by entries of `ALLOWED` marked for 4.5
+- The release planner and `operate`, the other two parts of `reconcile`: 4.4
+- What a session may do, its environment and its rights
+- A lock between two ticks of one repository: none has overlapped in its record, and launchd runs one
+
+## Decisions relied on
+
+- D-5
+- D-14
+- D-15
+- D-17
+- D-56
+- D-58
+- D-87
+- D-124
+- D-149
+- D-157
+- D-164
+- D-167
+- D-169
+- D-188
+- D-195
+- D-207
+- D-208
+- D-217
+- D-220
+- D-224
+- D-226
+- D-237
+
+## Issues
+
+## Verification
