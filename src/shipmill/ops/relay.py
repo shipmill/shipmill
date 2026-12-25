@@ -9,7 +9,7 @@ from shipmill import cli_command
 from shipmill.domain.items.hub import Comments, ItemLabels, Threads
 from shipmill.domain.items.item_text import same_login
 from shipmill.domain.items.thread import Post, Thread
-from shipmill.domain.marks import question_family
+from shipmill.domain.marks import agent_marker, question_family
 from shipmill.ops.done import NOTHING
 from shipmill.ops.effect import Effect, Recorded, Writes
 from shipmill.ops.refusal import Code, Next, Refusal
@@ -80,7 +80,7 @@ def noted_already(
     says something else, since a decision taken again after another is a new one"""
     for index in range(len(texts) - 1, -1, -1):
         author, body = texts[index]
-        if same_login(author, by):
+        if same_login(author, by) and not agent_marker.carries(body):
             return None  # they wrote since, and may have chosen otherwise
         if not same_login(author, viewer):
             continue

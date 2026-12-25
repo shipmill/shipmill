@@ -2,6 +2,7 @@
 needs-decision question, triage and intake read it, and `shipmill gh` reads a relay's question
 before its grammar, naming the command. No test reaches the network"""
 
+import dataclasses
 import json
 import re
 from pathlib import Path
@@ -125,6 +126,16 @@ def test_3226_a_note_that_says_something_else_is_a_new_one() -> None:
         hub = FakeHub(item((), thread))
         run(hub, same)
         assert [kind for kind, _ in hub.written] == ["comment"]
+
+
+@pytest.mark.parametrize(("since", "posts"), [((), 0), (("no, go on",), 1)], ids=["repeated", "their-words-since"])
+def test_3226_a_note_written_as_its_own_maintainer_is_no_word_of_theirs(since: tuple[str, ...], posts: int) -> None:
+    """With `identity = "host"` shipmill's comments are the maintainer's by login; the agent marker
+    tells the two apart (D-62)"""
+    recorded = dataclasses.replace(noted(3, "33"), login="amy", association="OWNER")
+    hub = FakeHub(item((), [recorded, *(Comment("amy", "OWNER", text, at(4), "44") for text in since)]), "amy")
+    run(hub, NoteRequest(7, "amy", "hold until 2027-01-05"))
+    assert len(hub.written) == posts
 
 
 # -- S-144-2 ---------------------------------------------------------------------------------
