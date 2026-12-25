@@ -266,12 +266,13 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 
 | Declaration | Carries | Written by | Read by |
 |---|---|---|---|
-| `claim_lease.ClaimNumber` | the issue or pull request number; moved from `claims` by #3178, which re-exports it | `claims`, `cli` | `cli` |
-| `claim_lease.Holder` | `gate <session id>`, or the id `shipmill claim` printed; moved from `claims` | `claims`, `cli`, `gate` | `cli`, `gate` |
-| `claim_lease.Claim` | `number`, `holder`, `until`; moved from `claims` | `claims`, `cli` | `cli`, `gate`, `ops/item_answer`, `start`, `walk` |
-| `claims.ClaimRead` | `number`, `tip`, `claim` of a claim ref | `claims` | `gate` |
-| `claims.Answer` | `outcome`, `number`, `claim` of `shipmill claim` | `claims` | `claims` |
-| `claims.ClaimsHub` | Protocol: the git reads and writes claims need | none | `cli`, `gate` |
+| `domain/gate/claim.ClaimNumber` | the issue or pull request number | `ops/claim` | `ops/claim` |
+| `domain/gate/claim.Holder` | `gate <session id>`, or the id `shipmill claim` printed | `commands/claim`, `gate` | `ops/claim`, `gate` |
+| `domain/gate/claim.Claim` | `number`, `holder`, `until` | `ops/claim` | `gate`, `ops/item_answer`, `start`, `walk` |
+| `ops/claim.ClaimRead` | `number`, `tip`, `claim` of a claim ref | `ops/claim` | `gate` |
+| `ops/claim.Claimed` | `item`, `outcome`, `holder`, `until` of `shipmill claim`, and the `take` read for `--build` | `ops/claim` | `views/claim` |
+| `ops/claim.ClaimList` | the `claims` of `shipmill claim --list` | `ops/claim` | `views/claim` |
+| `domain/gate/claim_hub.ClaimsHub` | Protocol: the git reads and writes claims need | `forge/claim_refs` | `ops/claim`, `cli`, `gate` |
 | `store/launches.Claimed` | `holder`, `numbers`, `until` a launch wrote (`gate.json`) | `gate` | `gate` |
 | `gate.ClaimsOnce` | a tick's claims, read at most once | `gate` | `gate` |
 
@@ -838,7 +839,7 @@ the issue that splits it.
 | `bundle` | Adapter | where the bundled skills live |
 | `catch_up` | Reconciler | the tick's fast-forward of the local default branch (D-66) |
 | `changelog` | Model | a CHANGELOG's entries and release sections, and the edit a stable release makes |
-| `claims` | Operations | take, renew and release a claim as a ref, each a compare-and-swap (spec 102) |
+| `ops/claim` | Operations | take, renew and release a claim as a ref, each by one compare-and-swap (spec 102) |
 | `classify` | Policy | the zones and levels a change falls in (spec 030) |
 | `claude_auth` | Adapter | whether Claude Code can authenticate on the host |
 | `claude_pause` | Reconciler | a credential's pause, read before every launch (spec 089) |

@@ -535,7 +535,7 @@ The ## Check can't run before then: {what in it names the time, such as "it need
 The ## Check waits: `{the check}` returned {what came back}, and it must return {what the ## Check asks}. {Why it waits, such as "the deploy run for #{PR} is still going"}.
 ```
 
-`--holds` appends the rest itself, from its own live read, only when a hold is still open:
+`--holds` appends the rest itself, from its own live read, only when a hold is still open or unread:
 
 ```markdown
 Still open, as shipmill read them when it wrote this comment:

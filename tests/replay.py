@@ -24,6 +24,7 @@ COMMENT = re.compile(r"repos/([^/]+/[^/]+)/issues/comments/(\d+)")
 ITEM = re.compile(r"repos/([^/]+/[^/]+)/issues/(\d+)")
 CALL = re.compile(r"\n[^\n]*\n<!-- shipmill:call [^\n]*-->\s*\Z")
 NEW_ID = 9_000_000_000
+OBJECT = re.compile(r'(c\d+): object\(oid: "([0-9a-f]{40})"\)')
 
 
 class Unrecorded(AssertionError):
@@ -32,13 +33,16 @@ class Unrecorded(AssertionError):
 
 class Replay:
     """state holds the recording and grows with the writes: `viewer`, `repo`, `items` by number
-    (`{"issue": ..., "comments": [...]}`), `reads` by the arguments joined, `writes`, `calls` and
-    `unknown`. `fail` breaks a write by its place, from 0: `{"0": {"stderr": ..., "landed": bool}}`"""
+    (`{"issue": ..., "comments": [...]}`), `refs` by name and `commits` by sha, `reads` by the arguments
+    joined, `writes`, `calls` and `unknown`. `fail` breaks a write by its place, from 0:
+    `{"0": {"stderr": ..., "landed": bool}}`"""
 
     def __init__(self, state: dict[str, Any]) -> None:
         self.state = state
-        for name, empty in (("items", {}), ("reads", {}), ("writes", []), ("calls", []), ("unknown", []), ("fail", {})):
-            state.setdefault(name, empty)
+        for name in ("items", "refs", "commits", "reads", "fail"):
+            state.setdefault(name, {})
+        for name in ("writes", "calls", "unknown"):
+            state.setdefault(name, [])
 
     @classmethod
     def of(cls, path: Path) -> Self:
@@ -81,6 +85,9 @@ class Replay:
 
     def _api(self, words: list[str], stdin: str | None) -> tuple[int, str, str]:
         route, method, jq, fields = _parsed(words, stdin)
+        route = route.replace("{owner}/{repo}", self.state["repo"])
+        if route.startswith(f"repos/{self.state['repo']}/git/") or (route == "graphql" and _of_git(fields)):
+            return self._git(route.partition("/git/")[2], method, jq, fields)
         if route == "graphql" and "viewer{login}" in re.sub(r"\s", "", str(fields.get("query"))):
             return 0, _jq({"data": {"viewer": {"login": self.state["viewer"]}}}, jq), ""
         if route == "graphql" and "rateLimit" in str(fields.get("query")):
@@ -120,6 +127,41 @@ class Replay:
                 method, route, fields, lambda: self.state["items"].update({str(number): held}), _jq(filed, jq)
             )
         return self._recorded(words)
+
+    def _git(self, route: str, method: str, jq: str | None, fields: dict[str, Any]) -> tuple[int, str, str]:
+        """git's commits and refs; a commit's sha is its place, so two runs with the same writes agree"""
+        refs, commits = self.state["refs"], self.state["commits"]
+        where = f"repos/{self.state['repo']}/git/{route}"
+        if route == "commits":
+            sha = f"{len(commits) + 1:040x}"
+            return self._write(method, where, fields, lambda: commits.update({sha: fields}), json.dumps({"sha": sha}))
+        if route == "refs":
+            ref = fields["ref"]
+            if ref in refs:
+                return 1, "", "gh: Reference already exists (HTTP 422)"
+            return self._write(method, where, fields, lambda: refs.update({ref: fields["sha"]}), json.dumps(fields))
+        if route.startswith("ref/"):
+            ref = "refs/" + route.removeprefix("ref/")
+            if ref not in refs:
+                return 1, "", "gh: Not Found (HTTP 404)"
+            return 0, _jq(_ref(ref, refs[ref]), jq), ""
+        if route.startswith("matching-refs/"):
+            prefix = "refs/" + route.removeprefix("matching-refs/").partition("?")[0]
+            return 0, _jq([_ref(ref, sha) for ref, sha in refs.items() if ref.startswith(prefix)], jq), ""
+        if "updateRefs" in fields["query"]:
+            moves = fields["variables"]["input"]["refUpdates"]
+            if any(refs.get(m["name"]) != m["beforeOid"] for m in moves):
+                return 1, "", "gh: Something went wrong while executing your query"
+
+            def land() -> None:
+                refs.update({m["name"]: m["afterOid"] for m in moves})
+                for ref in [ref for ref, sha in refs.items() if sha == "0" * 40]:
+                    del refs[ref]
+
+            return self._write("MOVE", "updateRefs", {"refUpdates": moves}, land, '{"data": {"updateRefs": {}}}')
+        asked = {alias: commits.get(sha) for alias, sha in OBJECT.findall(fields["query"])}
+        found = {alias: commit and {"message": commit["message"]} for alias, commit in asked.items()}
+        return 0, json.dumps({"data": {"repository": found or {"id": "R_1"}}}), ""
 
     def _edit(self, words: list[str]) -> tuple[int, str, str]:
         """`gh issue|pr edit <n>` with labels, the one form an operation writes"""
@@ -254,6 +296,15 @@ def _parsed(words: list[str], stdin: str | None) -> tuple[str, str, str | None, 
             route = word
     given = method or ("POST" if fields and route != "graphql" else "GET")
     return route, given, jq, fields
+
+
+def _of_git(fields: Mapping[str, Any]) -> bool:
+    query = str(fields.get("query"))
+    return "updateRefs" in query or "object(oid" in query or "{ id }" in query
+
+
+def _ref(ref: str, sha: str) -> dict[str, Any]:
+    return {"ref": ref, "object": {"sha": sha, "type": "commit"}}
 
 
 def _uncalled(value: Any) -> Any:

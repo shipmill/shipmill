@@ -37,7 +37,8 @@ class RepoGh:
         env = None if self._environ is os.environ else dict(self._environ)
         return call(cmd, self._root, env, folder=lambda given: host_ledger(given, Path.home()).folder.parent)
 
-    def _read(self, *args: str) -> str:
+    def read(self, *args: str) -> str:
+        """gh's output"""
         done = self._run(["gh", *args])
         if done.returncode != 0:
             said = (done.stderr or done.stdout).strip()[:500]
@@ -45,7 +46,7 @@ class RepoGh:
         return done.stdout
 
     def _json(self, *args: str) -> Any:
-        text = self._read(*args)
+        text = self.read(*args)
         try:
             return json.loads(text)
         except json.JSONDecodeError:
@@ -64,7 +65,7 @@ class RepoGh:
 
     def login(self) -> str:
         """The login gh is signed in as, a person's"""
-        login = self._read("api", "user", "-q", ".login").strip()
+        login = self.read("api", "user", "-q", ".login").strip()
         if LOGIN.fullmatch(login) is None or login.endswith("[bot]"):
             raise ShipmillError(f"gh api user -q .login printed {login[:100]!r}, not a GitHub login")
         return login

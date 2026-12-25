@@ -12,7 +12,7 @@ from .replay import Replay, differences
 from .replay_runs import FOLDER, kept, replays, world_of
 from .write_world import BOT, REPO, World, comment, item
 
-NAMES = sorted(path.stem for path in FOLDER.glob("*.json"))
+NAMES = sorted(path.stem for path in FOLDER.glob("*.json") if "text" not in kept(path.stem))
 CLI = re.compile(r"shipmill==[\w.]+")
 CLOCK = re.compile(r"^Updated \d{4}-\d\d-\d\d \d\d:\d\d UTC$", re.MULTILINE)  # a status comment's
 

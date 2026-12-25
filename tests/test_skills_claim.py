@@ -27,7 +27,7 @@ def test_s102_17_resolve_claims_before_any_code_and_renews_and_releases() -> Non
     assert phase3.index("**Claim the issue before any code") < phase3.index("git worktree add")
     assert "`shipmill claim <n>` (the pinned CLI, as `shipmill gh` runs" in claim
     # exit 1 stops the session on the issue, naming the holder, with no comment
-    assert "Exit 1 prints `#<n> claimed by <holder> until <time>`" in claim
+    assert "Exit 1 with `outcome` `held` names the `holder` whose claim is live" in claim
     assert "stop the session on it, name that holder in the report, and post no comment" in claim
     assert "`shipmill claim <n> --holder <holder>` before each push" in claim
     assert "`shipmill claim <n> --release --holder <holder>` once the pull request is open" in claim
@@ -71,7 +71,7 @@ def test_s102_17_an_identity_refusal_goes_on_without_a_claim_and_another_exit_2_
     assert "claims can't be written here: brief the agent without the Claim line" in brief
     for text in (resolve, triage):
         assert "Any other exit 2 is a stop like `shipmill gh`'s" in text
-        assert "claimed by another holder meanwhile`" in text
+        assert "`outcome` `held`" in text and "null when" in text  # a winner whose claim can't be read
 
 
 def test_s102_17_setup_and_install_document_claim_minutes_and_shared_claims() -> None:

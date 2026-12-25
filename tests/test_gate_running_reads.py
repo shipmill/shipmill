@@ -18,7 +18,8 @@ import pytest
 
 from shipmill.agents import AgentsConfig
 from shipmill.app import TICK_CACHE, ProductToken, save_product_token
-from shipmill.claims import Claim, ClaimNumber, ClaimsHub, Holder, Until
+from shipmill.domain.gate.claim import Claim, ClaimNumber, Holder, Until
+from shipmill.domain.gate.claim_hub import ClaimsHub
 from shipmill.findings import Finding
 from shipmill.gate import (
     RECORD,
@@ -38,8 +39,8 @@ from shipmill.snapshot import SNAPSHOT
 from shipmill.tick_read import Reader, ReadsAs, Settle, TickReads, settle
 from shipmill.walk import End
 
+from .claims_hub import FakeHub
 from .test_app import APP_ID, FakeSigner, key_file
-from .test_claims import FakeHub
 from .test_gate import NO_PRUNE, FakeClaude, checkout, host
 from .test_gate_claims import EARLIER, claimed, headless, replace_claims, tip, until
 from .test_gate_ended_hands import ENDS, logged

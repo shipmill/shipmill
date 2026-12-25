@@ -5,7 +5,7 @@ start and agents loads none of them, and the moved names keep their old homes"""
 import subprocess
 import sys
 
-HEAVY = ("shipmill.gate", "shipmill.walk", "shipmill.claims", "shipmill.app", "shipmill.github", "shipmill.status")
+HEAVY = ("shipmill.gate", "shipmill.walk", "shipmill.ops.claim", "shipmill.app", "shipmill.github", "shipmill.status")
 LIGHT = ("shipmill.commands.items_show", "shipmill.start", "shipmill.agents")
 
 # Run in a fresh interpreter, since another test may have imported the heavy modules already

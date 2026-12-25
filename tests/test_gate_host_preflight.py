@@ -19,11 +19,11 @@ from shipmill import gh_call
 from shipmill.agents import AgentsConfig, Mode
 from shipmill.app import Answer, app_check
 from shipmill.autonomy import Hold
-from shipmill.claims import Claim, ClaimNumber, Until, take
 from shipmill.claude_auth import ClaudeAuth
 from shipmill.claude_pause import LOGIN, credential_id
 from shipmill.claude_token import Credential, Token, TokenSource
 from shipmill.doctor import host_pause_check
+from shipmill.domain.gate.claim import Claim, ClaimNumber, Until
 from shipmill.errors import ReleaseError
 from shipmill.gate import LAST_RESULT, Action, Claimed, Decision, StateRead, gate, load_last_result, state_dir
 from shipmill.github_auth import host_reach
@@ -33,8 +33,8 @@ from shipmill.host_pause import HostSeams, Preflight, PreflightPause, start_pref
 from shipmill.status import HOST_PREFLIGHT
 from shipmill.walk import CURSOR, End
 
+from .claims_hub import FakeHub, take
 from .test_app import APP_ID, FakeSigner, key_file
-from .test_claims import FakeHub
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, checkout
 from .test_gate_app import Prepared, gh_path
 from .test_gate_claims import EARLIER, claimed, tip

@@ -11,15 +11,22 @@ import pytest
 
 from shipmill import cli
 from shipmill.cli import _gate_progress
+from shipmill.policy.table import CONFIG_PATH
 
 from .conftest import Repo
-from .test_claim_cli import SLUG, gate_path, with_agents
+from .test_claim import gate_path
+
+SLUG = "acme/web"
 
 
 @pytest.fixture
 def checkout(repo: Repo) -> Repo:
     repo.git.run("remote", "set-url", "origin", f"https://github.com/{SLUG}.git")
     return repo
+
+
+def with_agents(checkout: Repo, agents: str) -> None:
+    checkout.write(str(CONFIG_PATH), checkout.read(str(CONFIG_PATH)) + f'\n[agents]\nprompt = "/t"\n{agents}\n')
 
 
 @pytest.mark.parametrize("agents", ["", 'identity = "none"'])

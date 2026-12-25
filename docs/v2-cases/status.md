@@ -666,7 +666,7 @@ The summary's lines are the same, each with the words it had. What changes aroun
 | `tests/test_s169_items_show.py::test_s169_16_the_help_says_when_the_hold_is_read_live` | `tests/test_s169_items_show.py::test_s169_16_the_help_says_when_the_hold_is_read_live` |
 | `tests/test_s169_items_show.py::test_s169_16_the_old_command_is_gone_from_the_old_parser` | `tests/test_s169_items_show.py::test_s169_16_the_old_command_is_gone_from_the_old_parser` |
 | `tests/test_s169_items_show.py::test_the_settings_are_read_strictly_and_a_retired_key_is_refused` | `tests/test_s169_items_show.py::test_the_settings_are_read_strictly_and_a_retired_key_is_refused` |
-| `tests/test_s169_items_show.py::test_the_writes_that_read_the_graph_keep_the_old_reader` | `tests/test_s169_items_show.py::test_the_writes_that_read_the_graph_keep_the_old_reader` |
+| `tests/test_s169_items_show.py::test_the_writes_that_read_the_graph_keep_the_old_reader` | struck: `claim --build` reads its settings by `policy.load`, as `items show` does |
 | `tests/test_s169_items_show.py::test_a_home_repo_routes_its_own_upstream_reports` | `tests/test_s169_items_show.py::test_a_home_repo_routes_its_own_upstream_reports` |
 | `tests/test_s169_items_show.py::test_a_checkout_that_cant_be_read_is_refused` | `tests/test_s169_items_show.py::test_a_checkout_that_cant_be_read_is_refused` |
 | `tests/test_s169_items_show.py::test_an_old_reads_own_exit_is_a_refusal` | `tests/test_s169_items_show.py::test_an_old_reads_own_exit_is_a_refusal` |

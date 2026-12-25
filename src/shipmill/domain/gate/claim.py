@@ -2,10 +2,10 @@
 message that carries them, and the lease's default and bounds.
 
 A `domain` module (#3178, spec 166's C-8): it reads no GitHub, no cache and no clock, so `start`
-and `agents` read a claim and its lease without importing `claims`, which writes the refs on
+and `agents` read a claim and its lease without importing `ops.claim`, which writes the refs on
 GitHub. The claim message is a git object, not GitHub text, so its grammar is here and not in
 the marker codec, and the module is on the import test's RE_ALLOWED by name. `claim_lease.py`
-and `claims` import every name back, so a claim is the same class read from any of them.
+imports every name back, so a claim is the same class read from either.
 """
 
 import datetime as dt

@@ -363,6 +363,13 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         "the CLI's form a refusal names (#236), the package root's, as `policy.agents` reads it. Removed by 4.5",
     ),
     (
+        "shipmill.commands.claim",
+        "shipmill.commands.items_show",
+        ("live",),
+        "the issue's graph read live, which `--build` starts by (S-161-37). Removed by 4.3, when the read leaves"
+        " `items_show` for a shared place",
+    ),
+    (
         "shipmill.commands.progress",
         "shipmill.commands.items_show",
         ("live",),
@@ -415,6 +422,7 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
             "shipmill.ops.relay",
             "shipmill.ops.decision_answer",
             "shipmill.ops.progress",
+            "shipmill.ops.claim",
             "shipmill.forge.writer",
         )
     ),

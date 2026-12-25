@@ -67,11 +67,6 @@
                   code; --help is the script's usage (spec 148)
   script          run any other skill script the same way, by its stem with - for _: `script pr-gate ...`,
                   `script specs check`, `script chains link ...` (spec 148)
-  claim           claim an issue or pull request for a session, as a ref on GitHub whose lease lapses by
-                  itself (spec 102): `claim <N>` takes, takes over, or renews it for [agents] claim_minutes
-                  (or --minutes) as --holder, else $SHIPMILL_CLAIM_HOLDER, else a new id, and exits 1
-                  naming the holder of another live claim; --release ends the holder's claim; --list
-                  prints the live and unreadable claims (--json for a list); writes as gh does
   app-create      create the gate's GitHub App in one click: owner and visibility planned from the
                   repos holding .github/shipmill.toml, the key saved with mode 0600
   app-install     guide installing the App on more repos: the App's Install App page and what to pick
@@ -130,7 +125,6 @@ import subprocess
 import sys
 import tempfile
 import time
-import uuid
 import webbrowser
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -150,14 +144,12 @@ from shipmill import (
     deprecations_report,
     fragments,
     item_cache,
-    item_list,
     link,
     merge_checks,
     model,
     moves,
     operations,
     plugin_clean,
-    present,
     product,
     refused,
     requires,
@@ -171,7 +163,6 @@ from shipmill import (
     spec_open,
     status,
 )
-from shipmill import claims as claims_mod
 from shipmill import pool as pool_mod
 from shipmill import pr_open as pr_open_mod
 from shipmill import readings as readings_mod
@@ -303,18 +294,6 @@ from shipmill.app_install import check as app_install_check
 from shipmill.app_login import AsApp, UrllibWeb, UserLogin, Web, Writer, remove_login, store_login
 from shipmill.autonomy import Autonomy, AutonomyPolicy, Stage, StageKind
 from shipmill.bundle import skills_dir
-from shipmill.claims import (
-    CLAIM_MINUTES,
-    HOLDER_ENV,
-    MINUTES_MAX,
-    MINUTES_MIN,
-    Claim,
-    ClaimNumber,
-    ClaimsHub,
-    Holder,
-    SplitHub,
-    Until,
-)
 from shipmill.claude_auth import ClaudeAuth, preflight_auth
 from shipmill.claude_pause import pauses_dir, usage_probe
 from shipmill.claude_token import FLAG as TOKEN_FLAG
@@ -331,7 +310,7 @@ from shipmill.claude_token import (
     read_key,
     read_token,
 )
-from shipmill.commands import decide_classify, entry, items_show
+from shipmill.commands import decide_classify, entry
 from shipmill.commands.frame import Desk
 from shipmill.config import CONFIG_PATH, Table, config_path
 from shipmill.config import read as read_config
@@ -351,6 +330,7 @@ from shipmill.doctor import (
     session_app_on_host,
     trust_on_host,
 )
+from shipmill.domain.gate.claim_hub import ClaimsHub
 from shipmill.domain.grammar import RepoName
 from shipmill.domain.items.credit import (
     Account,
@@ -387,8 +367,10 @@ from shipmill.downstream import (
     start,
 )
 from shipmill.errors import ReleaseError
+from shipmill.forge.claim_refs import ClaimRefs
 from shipmill.forge.credit_reads import CreditReader, GitHubCredit
 from shipmill.forge.item_hub import ItemHub
+from shipmill.forge.repo_gh import RepoGh
 from shipmill.forge.vet import Vet
 from shipmill.forge.visibility import visibility_of
 from shipmill.forge.writer import (
@@ -528,7 +510,6 @@ from shipmill.ops import progress, reported
 from shipmill.ops.area_record import RecordReads
 from shipmill.ops.change_zones import Pulls
 from shipmill.ops.classify import classify_change
-from shipmill.ops.item_answer import Limits
 from shipmill.permission_notice import Seams, api_reads
 from shipmill.planner import Actor, Event, Hotfix, Planner, Proposal
 from shipmill.plugin import (
@@ -565,7 +546,6 @@ from shipmill.tick_read import settle as tick_settle
 from shipmill.upgrades import UpgradeId, apply, find, offers, pending
 from shipmill.upgrades import propose as propose_upgrades
 from shipmill.version import Version
-from shipmill.views import items_show as graph_view
 from shipmill.views.decide_classify import landing_lines
 from shipmill.walk import DECISION_LABEL, VIEWS
 from shipmill.worktrees import ClaudeSessions, Sessions, judge, prune, table
@@ -1129,39 +1109,6 @@ def _parser() -> argparse.ArgumentParser:
     q.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
 
     p = sub.add_parser(
-        "claim",
-        help=(
-            "claim an issue or pull request for a session, as a ref on GitHub that lapses by itself (spec 102); "
-            "exit 1 naming the holder when another holder's claim is live"
-        ),
-    )
-    p.add_argument("number", nargs="?", type=_claim_number, help="the issue or pull request number")
-    p.add_argument(
-        "--holder",
-        help=f"who claims: renews this holder's live claim (default: ${HOLDER_ENV}, else a new id, printed)",
-    )
-    p.add_argument(
-        "--minutes",
-        type=_claim_minutes,
-        help=f"the lease, {MINUTES_MIN}..{MINUTES_MAX} minutes (default: [agents] claim_minutes, {CLAIM_MINUTES})",
-    )
-    p.add_argument("--release", action="store_true", help="release the holder's claim; needs a holder")
-    p.add_argument("--list", action="store_true", help="print the live claims, oldest until first, and unreadable ones")
-    p.add_argument(
-        "--build",
-        action="store_true",
-        help=(
-            "a session the gate didn't start claiming an issue to build: read its start live from GitHub and "
-            "claim it only when the start's take is yes with the action build; else exit 1 naming what holds it "
-            "(spec 161 section 10)"
-        ),
-    )
-    p.add_argument(
-        "--json", action="store_true", help="with --list, print them as a JSON list; with --build, print the take"
-    )
-    p.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
-
-    p = sub.add_parser(
         "plugin-clean",
         help=(
             "list the project- and local-scope installs of shipmill@shipmill that shadow the user install;"
@@ -1676,11 +1623,7 @@ def main(
     gh_tee: GhTee | None = None,
     record_reads: RecordReads | None = None,
     chains: link.ChainsRunner | None = None,
-    claims: _ClaimsOf | None = None,
     execute: Exec | None = None,
-    item_reads: items_show.ReadsOf | None = None,
-    item_rules: items_show.RulesOf | None = None,
-    item_graphql: Callable[[Path], item_list.GraphQL] | None = None,
     git_env: Mapping[str, str] | None = None,
     gh_writer: Callable[..., ForgeWriter] = ForgeWriter,
 ) -> int:
@@ -1707,8 +1650,7 @@ def main(
     and record_reads for the issues and deployments it reads when the base's levels ask for the
     production record (spec 083),
     and chains for the chains.py `link` and `unlink` run (spec 041),
-    and claims for the claim refs `claim` reads and writes, given the checkout, its repo, and
-    whether the call writes (spec 102), and git_env for the variables `queue`'s refusal runs its
+    and git_env for the variables `queue`'s refusal runs its
     checkout's git with over this process's environment, apart from environ (D-208), as tests pass
     fakes; stdin is also a `shipmill gh` merge's --body-file -, and gh_capture also the gh whose
     output `spec open` reads"""
@@ -1736,21 +1678,6 @@ def main(
     tee = gh_tee or (tee_gh if gh_runner is None else _tee_through(gh_runner))
     # #2067: a read whose 404 is an expected answer, by the gh a capture given alone stands in for
     probe = probe_gh if gh_capture is None else probe_through(gh_capture)
-
-    def item_reading() -> items_show.Sources:
-        """What `claim --build` and `progress --holds` read an item's graph through, live (spec 161
-        section 10); the maintainer as #1314 reads it below"""
-        boss = "" if login is not None and environ is None else env.get(roles.GATE_MAINTAINER, "")
-        reader = host_login if login is None else lambda top: login()
-        app = app_login(signer or Openssl(), api or UrllibApi())
-        host = items_show.Host(reader, boss, app, user_home)
-        through = items_show.Sources.of(host, lambda: now or dt.datetime.now(dt.UTC))
-        return replace(
-            through,
-            reads=item_reads or through.reads,
-            rules_of=item_rules or through.rules_of,
-            graphql_of=item_graphql or through.graphql_of,
-        )
 
     if args.command == "gh":
         if passed is None:  # such as `shipmill -- gh ...`
@@ -1899,11 +1826,6 @@ def main(
             relation = operations.Done(None, False, False, touched=both, wrote=_link_wrote(request, linked_as))
             _settled(root, args.command, relation, settling)
         return code
-    if args.command == "claim":  # spec 102: as `shipmill gh` would write, the App where app_id is set
-        reach = AppReach(api or UrllibApi(), signer or Openssl(), web or UrllibWeb())
-        hub_of = claims or functools.partial(_claims_gh, environ=env, home=user_home, hub=reach)
-        live = functools.partial(_live_graph, item_reading())
-        return _claim(root, args, env, now or dt.datetime.now(dt.UTC), hub_of, live)
     if args.command == "plugin-clean":  # needs no --repo and no config (spec 039)
         where = stdin or sys.stdin
         return plugin_clean.clean(claude or run_command, user_home, args.apply, where.isatty(), print)
@@ -2486,7 +2408,7 @@ def _gate(
         grants=Deferred(lambda: GhCli(root, env=reads.env())) if args.sandbox else None,
         # spec 102: the claim refs, read as the tick reads (#2201) and written as `shipmill claim`
         # writes them, with --app-key's key
-        claims=_gate_claims(root, args.slug, _gate_writes(through, args.app_key), args.dry_run, reads.env),
+        claims=_gate_claims(root, args.slug, _gate_writes(through, args.app_key), reads.env),
         # spec 157: a limit end's status comments, written as the claims are, with --app-key's key (S-157-6)
         progress=_gate_progress(root, args.slug, _gate_writes(through, args.app_key)),
         switched=switched,  # D-164
@@ -5612,39 +5534,6 @@ def _checkout_top(root: Path, command: str) -> Path:
     return Path(git.run("rev-parse", "--show-toplevel").strip())
 
 
-def _live_graph(reading: items_show.Sources, top: Path, ref: model.ItemRef, claim: Claim | None) -> model.ItemGraph:
-    """`items show`'s graph read live at a write, with the settings this CLI's reader gives, which
-    takes the keys `policy.load` refuses until `claim` and `progress` move in 4.2"""
-    return items_show.live(reading, _read_settings(top), top, ref, claim)
-
-
-def _read_settings(top: Path) -> items_show.ReadSettings:
-    """The checkout's settings an item's graph reads, each by the old reader of its section"""
-    from shipmill import config as reader
-    from shipmill.policy.triage_settings import TriageSettings
-
-    path = top / CONFIG_PATH
-    if not path.is_file():
-        return items_show.ReadSettings()
-    text = path.read_text(encoding="utf-8")
-    product = items_show.ReadSettings(
-        triage=TriageSettings(reader.product_home(text, path), reader.product_repos(text, path) is not None)
-    )
-    if "agents" not in read_config(path):
-        return product
-    agents = AgentsConfig.load(top)
-    return replace(
-        product,
-        limits=Limits(agents.wip, agents.questions),
-        app_id=agents.app_id,
-        roles=agents.roles,
-        retry_hours=agents.retry_hours,
-        cache_days=agents.cache_days,
-        land=Autonomy(reader.config(text, path).land),
-        triage=replace(product.triage, parked_days=agents.parked_days, self_found_since=agents.self_found_held_since),
-    )
-
-
 def _login_or_none(root: Path) -> str | None:
     """The host's gh login, None when gh can't tell it (D-223's doctor row then checks nothing)"""
     try:
@@ -5804,144 +5693,6 @@ class _WaitHub:
         return _post_comment(
             self._top, self._path, self._repo, subject.number, body, composed_wait=True, composed_pairs=WAIT_PAIRS
         )
-
-
-# What `claim` reads and writes the claim refs through, given the checkout, its repo, and whether
-# the call writes (spec 102)
-type _ClaimsOf = Callable[[Path, str, bool], ClaimsHub]
-# Spec 161 section 10: the checkout, the item, and another holder's live claim on it -> the item's
-# graph read live, as `claim N --build` and `progress N --holds` read it (`_live_graph`)
-type _LiveGraph = Callable[[Path, model.ItemRef, Claim | None], model.ItemGraph]
-
-
-def _claim(
-    root: Path,
-    args: argparse.Namespace,
-    environ: Mapping[str, str],
-    now: dt.datetime,
-    hub_of: _ClaimsOf,
-    live: _LiveGraph | None = None,
-) -> int:
-    """Spec 102: `claim <N>` takes, takes over, or renews #N's claim, `--release` releases it,
-    and `--list` prints the live and unreadable claims; exit 1 when another holder's live claim
-    stops it. Every flag, the number, and the holder are checked before any read or write
-    (S-102-14). Spec 161 section 10 (D-217): `--build` reads N's start live (live) before the
-    claim and takes it only when the take is yes with the action build, else exits 1 printing
-    the take; without it, no start is read"""
-    number: ClaimNumber | None = args.number
-    if args.list:
-        given = [
-            flag
-            for flag, set_ in (
-                ("a number", number is not None),
-                ("--holder", args.holder is not None),
-                ("--minutes", args.minutes is not None),
-                ("--release", args.release),
-                ("--build", args.build),
-            )
-            if set_
-        ]
-        if given:
-            raise ReleaseError(f"claim --list takes no {', '.join(given)}: it lists every claim and writes none")
-    elif number is None:
-        raise ReleaseError("claim needs the issue or pull request number, or --list")
-    elif args.release and args.build:
-        raise ReleaseError("claim --release takes no --build: a release reads no start; nothing was read or written")
-    elif args.json and not args.build:
-        raise ReleaseError("claim takes --json with --list or --build alone")
-    elif args.release and args.minutes is not None:
-        raise ReleaseError("claim --release takes no --minutes: a release ends the claim now")
-    named: str | None = args.holder if args.holder is not None else environ.get(HOLDER_ENV)
-    if args.release and named is None:
-        raise ReleaseError(
-            f"claim --release needs the holder whose claim it releases: --holder <id>, or {HOLDER_ENV} in the "
-            "environment; nothing was written"
-        )
-    holder = None if args.list else Holder(named if named is not None else str(uuid.uuid4()))
-    top, repo = _claim_checkout(root)
-    minutes: int = args.minutes if args.minutes is not None else gh_identity_of(top).claim_minutes
-    hub = hub_of(top, repo, not args.list)
-    if number is None or holder is None:  # --list
-        found = claims_mod.listed(claims_mod.read_claims(hub), now)
-        if args.json:
-            print(json.dumps([claims_mod.list_record(r) for r in found], indent=2))
-        else:
-            for read in found:
-                print(claims_mod.list_line(read))
-        return 0
-    if args.release:
-        answer = claims_mod.release_claim(hub, number, holder, now)
-        print(answer.line())
-        return answer.code
-    take: model.Take | None = None
-    item = model.ItemRef(repo, number.value)
-    if args.build:
-        if live is None:
-            raise ReleaseError("claim --build has no live read of the item's start")
-        take = _build_take(top, item, holder, now, hub, live)
-        if not (take.answer is model.Answer.YES and take.action is model.Action.BUILD):
-            _print_take(item, take, None, args.json)
-            return 1
-    until = Until.at(now + dt.timedelta(minutes=minutes))
-    answer = claims_mod.claim(hub, Claim(number, holder, until), now)
-    if take is not None and args.json:
-        _print_take(item, take, answer, True)
-    else:
-        print(answer.line())
-    return answer.code
-
-
-def _build_take(
-    top: Path, item: model.ItemRef, holder: Holder, now: dt.datetime, hub: claims_mod.ClaimsHub, live: _LiveGraph
-) -> model.Take:
-    """Spec 161 section 10 (D-217): N's start take for `claim N --build`, read live: N's claim
-    refs without holder's own claim (so a renewal is not held by itself), then N's graph from the
-    live read, which writes the rows and the listing it read to the item cache. A pull request
-    exits 2 after the read of N, writing no claim"""
-    other = claims_mod.others(claims_mod.read_claims(hub), (holder,), now).get(item.number)
-    found = live(top, item, other)
-    node = found.nodes[found.root]
-    if node.kind is not model.Kind.ISSUE:
-        kind = "an unread item" if node.kind is None else f"a {node.kind.value}"
-        raise ReleaseError(f"claim --build takes an issue, and {item} is {kind}; no claim was written")
-    if node.take is None:
-        raise ReleaseError(f"{item}'s graph gave its root no take; no claim was written")
-    return node.take
-
-
-def _print_take(item: model.ItemRef, take: model.Take, answer: claims_mod.Answer | None, as_json: bool) -> None:
-    """S-161-37: the take `claim N --build` read, as `items show`'s text prints a take (each
-    `because` with its clause, item, why, clears and who), or with --json one object: the item,
-    the take, and the claim line when it took the claim (null when the take held it)"""
-    if as_json:
-        claimed = None if answer is None else answer.line()
-        print(json.dumps({"item": str(item), "take": present.plain(take), "claim": claimed}, indent=2))
-        return
-    print(f"{item} is not claimed to build: its start's take is {take.answer.value}/{take.action.value}")
-    sys.stdout.write(present.printed(graph_view.take_lines(take, item)))
-
-
-def _claim_checkout(root: Path) -> tuple[Path, str]:
-    """The checkout `claim` runs in and its origin's owner/name, whose claim refs it reads"""
-    if not root.is_dir():
-        raise ReleaseError(f"--repo {root} is not a folder")
-    git = Git(root)
-    if not git.ok("rev-parse", "--show-toplevel"):
-        raise ReleaseError(f"claim runs in the repo's checkout, and git can't read {root}: `git -C {root} status`")
-    top = Path(git.run("rev-parse", "--show-toplevel").strip())
-    repo = _origin_repo(top)
-    if repo is None:
-        raise ReleaseError(f"{top}'s origin isn't a GitHub repo, so claim has no repo to read the claims of")
-    return top, repo
-
-
-def _claims_gh(top: Path, repo: str, writes: bool, *, environ: Mapping[str, str], home: Path, hub: AppReach) -> GhCli:
-    """D-14, D-54: gh on repo as `shipmill gh` writes: as the App where [agents] app_id is set,
-    its key missing or its token not had exiting 2 before any call; without app_id a write only
-    where [agents] identity = "host", as the host's login, and a read as the host's login"""
-    speaker = _writer_identity(top, environ, home, hub, write=writes, repo=repo)
-    env = speaker.env if isinstance(speaker, HostLogin) else speaker.env(speaker.token(repo), repo)
-    return GhCli(top, env={**env, "GH_REPO": repo})
 
 
 def _review_record(
@@ -6131,26 +5882,22 @@ def _gate_writes(path: _GhPath, app_key: Path | None) -> _GhPath:
 
 
 def _gate_claims(
-    top: Path, repo: str, path: _GhPath, dry_run: bool, reads_env: Callable[[], Mapping[str, str] | None]
+    top: Path, repo: str, path: _GhPath, reads_env: Callable[[], Mapping[str, str] | None]
 ) -> Callable[[], ClaimsHub | None]:
-    """Spec 102: what a gate tick reads and writes the claim refs through, made at the tick's
-    first use from the config as its refresh left it, as `shipmill claim` writes them: as the App
-    where [agents] app_id is set, else the host's login where [agents] identity = "host" (D-14,
-    D-54). A repo with neither has no writer of claims, so the factory gives None and the tick
-    reads and writes none, as before spec 102. The claims are read as the tick's reads go (spec
-    093); a real tick's writer is made at its first claim write (#2201), so a tick that writes
-    no claim, a dry run's included, mints no write token"""
+    """The claims of a gate's tick, made at its first use: read as the tick's reads go, and written as
+    `shipmill claim` writes them, by a writer made at the first write, so a tick that writes no claim,
+    a dry run's included, mints no write token (#2201). None for a repo no identity writes to (D-54)"""
 
     def made() -> ClaimsHub | None:
         identity = gh_identity_of(top)
         if identity.app_id is None and identity.identity is not WriteAs.HOST:
             return None
-        reader = GhCli(top, env=reads_env())
-        if dry_run:
-            return reader
-        return SplitHub(
-            reader, lambda: _claims_gh(top, repo, True, environ=path.environ, home=path.home, hub=path.reach)
+        reads = reads_env()
+        reader = RepoGh(top, environ=os.environ if reads is None else reads)
+        write = functools.partial(
+            ForgeWriter, top, repo, "gate", environ=path.environ, home=path.home, reach=path.reach
         )
+        return ClaimRefs(repo, reader, write)
 
     return made
 
@@ -6555,26 +6302,12 @@ def _queue_dropped(argv: Sequence[str], git_env: Mapping[str, str] | None = None
     return f"queue is dropped (spec 161): run `{cli_command()} gate {repo} --dry-run --walk`, the gate's own listing"
 
 
-def _claim_number(text: str) -> ClaimNumber:
-    """S-102-14: `shipmill claim`'s number, a positive whole number"""
-    if not re.fullmatch(r"[1-9][0-9]*", text, re.ASCII):
-        raise argparse.ArgumentTypeError(f"an issue or pull request number, such as 12; got {text!r}")
-    return ClaimNumber(int(text))
-
-
 def _session_id(text: str) -> review_record.SessionId:
     """S-118-6: `review record --writer`, a session id, checked with the other arguments"""
     try:
         return review_record.SessionId.parse(text)
     except ReleaseError as exc:
         raise argparse.ArgumentTypeError(str(exc)) from None
-
-
-def _claim_minutes(text: str) -> int:
-    """S-102-14: `shipmill claim --minutes`, whole minutes within 15..1440"""
-    if not re.fullmatch(r"[0-9]+", text, re.ASCII) or not MINUTES_MIN <= int(text) <= MINUTES_MAX:
-        raise argparse.ArgumentTypeError(f"whole minutes, {MINUTES_MIN}..{MINUTES_MAX}; got {text!r}")
-    return int(text)
 
 
 def _upgrade(root: Path, args: argparse.Namespace, github: GitHub) -> int:

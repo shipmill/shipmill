@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 
 from shipmill.autonomy import Autonomy
-from shipmill.claims import Claim, ClaimNumber, Holder, Until
+from shipmill.domain.gate.claim import Claim, ClaimNumber, Holder, Until
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
 from shipmill.gate import (

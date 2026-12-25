@@ -2,7 +2,7 @@
 credential pause decides the tick, so a limit end gives the session's items back at once, and
 it releases every claim whose holder is the session's, not only gate.json's numbers. The
 bucket's and the host's pauses, read before any GitHub read, still release none. GitHub's
-claim refs are test_claims.py's FakeHub, in memory"""
+claim refs are claims_hub.py's FakeHub, in memory"""
 
 import datetime as dt
 from pathlib import Path
@@ -12,17 +12,19 @@ import pytest
 
 from shipmill.agents import Mode
 from shipmill.autonomy import Hold
-from shipmill.claims import Claim, ClaimNumber, Holder, Until, claim, take
 from shipmill.claude_auth import ClaudeAuth
 from shipmill.claude_pause import credential_id, load_pause
 from shipmill.claude_token import Credential, Token
+from shipmill.domain.gate.claim import Claim, ClaimNumber, Holder, Until
+from shipmill.domain.reference import ItemRef
 from shipmill.gate import RECORD, Action, Claimed, Decision, Launch, Process, gate, load_launch, save_launch, state_dir
 from shipmill.github_budget import Bucket
 from shipmill.gitrepo import Git
 from shipmill.host_pause import HostPause, HostSeams, Preflight, PreflightPause, save_host_pause, start_preflight
+from shipmill.ops.claim import Outcome, claim
 from shipmill.walk import End
 
-from .test_claims import Commit, FakeHub
+from .claims_hub import Commit, FakeHub, take
 from .test_gate import NO_PRUNE, FakeClaude, checkout, host
 from .test_gate_claims import EARLIER, OTHER, claimed, issue, tip, until
 from .test_gate_ended_hands import ENDS, logged
@@ -115,8 +117,8 @@ def test_s157_1_a_limit_ends_tick_reads_paused_and_releases_the_sessions_claims(
     assert tip(hub, 842) == (Claim(ClaimNumber(842), MINE, Until.at(NOW)), (held,))  # lapses at the write
     launch = load_launch(state_dir(checkout) / RECORD)
     assert launch is not None and launch.claims is None
-    taken = claim(hub, Claim(ClaimNumber(842), OTHER, until(60)), NOW + dt.timedelta(minutes=1))
-    assert taken.code == 0  # `shipmill claim 842` by another holder takes it
+    taken = claim(hub, ItemRef(REPO, 842), OTHER, until(60), NOW + dt.timedelta(minutes=1))
+    assert taken.outcome is Outcome.CLAIMED  # `shipmill claim 842` by another holder takes it
 
     hub.calls.clear()
     again, _ = tick(checkout, hub, folder, found, NOW + dt.timedelta(minutes=5))
