@@ -487,6 +487,72 @@ def test_land_refuses_an_existing_tag(repo: Repo) -> None:
         land(repo.git, repo.policy, repo.github, decision.lane, decision.version, prepared.sha, decision.base, day)
 
 
+def test_3600_a_rerun_after_cleanup_deleted_the_work_branch_lands_nothing(repo: Repo) -> None:
+    """A release run whose CI was cancelled: land.yml's cleanup deleted the work branch, and a
+    re-run of the run reaches land, which ends with nothing to land and says why"""
+    repo.merge(1, "Added", "Feature A")
+    decision = plan(repo, at_day(1))
+    assert decision.version is not None and decision.lane is not None
+    day = at_day(1).date()
+    prepared = prepare(
+        repo.git, repo.policy, decision.lane, decision.version, decision.base, day, commit=True, push=True
+    )
+    assert cleanup(repo.git, decision.version)
+    landed = land(repo.git, repo.policy, repo.github, decision.lane, decision.version, prepared.sha, decision.base, day)
+    work = work_branch(decision.version)
+    assert (landed.tag, landed.synced, landed.published) == ("", False, ())
+    assert landed.placed == (
+        f"nothing to land: {work} is gone from origin, deleted by an earlier attempt of this run;"
+        f" the next release run plans {decision.version.tag} again"
+    )
+    assert not repo.git.remote_tag(decision.version.tag)
+    assert repo.github.releases == []
+
+
+def test_3600_land_yml_runs_no_job_after_a_land_with_nothing_to_land() -> None:
+    """The land step's output says whether it landed, from land's empty tag; the jobs that say a
+    release happened skip on a land that found nothing, and cleanup runs whatever happened"""
+    text = (Path(__file__).parents[1] / ".github" / "workflows" / "land.yml").read_text(encoding="utf-8")
+    jobs = text.split("\njobs:\n", 1)[1]
+    land_job = jobs.split("\n  close-proposal:\n", 1)[0]
+    assert "    outputs:\n      landed: ${{ steps.land.outputs.landed }}\n" in land_job
+    assert "        id: land\n" in land_job
+    assert """grep -q '"tag": ""'""" in land_job and 'echo "landed=' in land_job
+    for name in ("close-proposal", "upgrade", "milestone"):
+        assert f"\n  {name}:\n    needs: land\n    if: needs.land.outputs.landed != 'false'\n" in jobs, name
+    assert "\n  cleanup:\n    needs: land\n    if: always()\n" in jobs
+
+
+def test_3600_a_rerun_after_a_land_that_pushed_its_tag_still_refuses(repo: Repo) -> None:
+    """An earlier attempt pushed the tag and failed after it; cleanup deleted the work branch. The
+    re-run must not read that as nothing to land: the release is half out, and no new run plans it"""
+    repo.merge(1, "Added", "Feature A")
+    decision = plan(repo, at_day(1))
+    assert decision.version is not None and decision.lane is not None
+    day = at_day(1).date()
+    prepared = prepare(
+        repo.git, repo.policy, decision.lane, decision.version, decision.base, day, commit=True, push=True
+    )
+    repo.git.run("push", "-q", "origin", f"{prepared.sha}:refs/tags/{decision.version.tag}")
+    assert cleanup(repo.git, decision.version)
+    with pytest.raises(ReleaseError, match="exists on origin"):
+        land(repo.git, repo.policy, repo.github, decision.lane, decision.version, prepared.sha, decision.base, day)
+
+
+def test_3600_land_refuses_a_work_branch_another_run_replaced(repo: Repo) -> None:
+    repo.merge(1, "Added", "Feature A")
+    decision = plan(repo, at_day(1))
+    assert decision.version is not None and decision.lane is not None
+    day = at_day(1).date()
+    prepared = prepare(
+        repo.git, repo.policy, decision.lane, decision.version, decision.base, day, commit=True, push=True
+    )
+    work = work_branch(decision.version)
+    repo.git.run("push", "-q", "-f", "origin", f"{decision.base}:refs/heads/{work}")
+    with pytest.raises(ReleaseError, match="another run replaced it"):
+        land(repo.git, repo.policy, repo.github, decision.lane, decision.version, prepared.sha, decision.base, day)
+
+
 def test_prepare_names_a_branch_that_blocks_the_work_branch(repo: Repo) -> None:
     repo.merge(1, "Added", "Feature A")
     repo.git.run("push", "-q", "origin", "main:refs/heads/shipmill", "main:refs/heads/shipmill-x")

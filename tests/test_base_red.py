@@ -331,6 +331,48 @@ def test_1485_a_head_without_the_config_reads_a_dispatched_run_red(tmp_path: Pat
     assert (proc.returncode, proc.stdout) == (0, f"RERUN_DUE main@{at(0)}\nrerun: {run_url(900)}\n"), proc.stderr
 
 
+# -- #3600: shipmill's own prepare and land jobs in a run of the release workflow fail as a release,
+# whatever started the run; that run's ci job tests the head's code ----------------------------
+
+
+@pytest.mark.parametrize("event", ["schedule", "push"])
+@pytest.mark.parametrize("name", ["land / land", "prepare / prepare"])
+def test_3600_a_failed_release_job_on_the_head_reads_green(tmp_path: Path, event: str, name: str) -> None:
+    github = GitHubAnswers()
+    github.head([job("failure", name=name)])
+    dispatched(github, 900, event, "release.yml")
+    proc = base_red(tmp_path, github)
+    assert (proc.returncode, proc.stdout, proc.stderr) == (0, GREEN_LINE, "")
+    assert not [e for e in endpoints(tmp_path) if "/contents/" in e]  # no config is read for it
+
+
+def test_3600_a_failed_release_job_of_a_dispatched_run_reads_green_without_a_config(tmp_path: Path) -> None:
+    github = GitHubAnswers()
+    github.head([job("failure", name="land / land")])
+    dispatched(github, 900, "workflow_dispatch", "release.yml")
+    github.config(None)
+    proc = base_red(tmp_path, github)
+    assert (proc.returncode, proc.stdout, proc.stderr) == (0, GREEN_LINE, "")
+
+
+def test_3600_a_failed_ci_job_of_the_same_release_run_stays_red(tmp_path: Path) -> None:
+    github = GitHubAnswers()
+    github.head([job("failure", name="ci / test"), job("failure", name="land / land", job_id=902)])
+    dispatched(github, 900, "schedule", "release.yml")
+    proc = base_red(tmp_path, github, "--json")
+    assert proc.returncode == 0, proc.stderr
+    reading = json.loads(proc.stdout)
+    assert (reading["state"], reading["failed"]) == ("RERUN_DUE", [{"check": "ci / test", "url": run_url(900)}])
+
+
+def test_3600_a_job_named_land_in_another_workflow_stays_red(tmp_path: Path) -> None:
+    github = GitHubAnswers()
+    github.head([job("failure", name="land / land")])
+    dispatched(github, 900, "schedule", "nightly.yml")
+    proc = base_red(tmp_path, github)
+    assert (proc.returncode, proc.stdout) == (0, f"RERUN_DUE main@{at(0)}\nrerun: {run_url(900)}\n"), proc.stderr
+
+
 # -- #2198: an [environments.<name>] deploy workflow dispatched on the branch deploys a tag ------
 
 DEPLOY_CONFIG = (

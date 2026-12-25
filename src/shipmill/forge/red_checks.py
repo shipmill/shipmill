@@ -9,7 +9,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.gate.check_entries import CheckEntry, dispatched_release
+from shipmill.domain.gate.check_entries import CheckEntry, released
 from shipmill.domain.gate.red_base import Ran, Suspect, passed, suspects
 from shipmill.forge.branch_gh import BranchGh, int_of, list_of, str_of
 from shipmill.forge.check_reads import run_entry, status_entry, suite_of
@@ -70,16 +70,15 @@ def not_released(
     gh: BranchGh, sha: str, failed: list[FailedCheck], workflows: Callable[[str, str], frozenset[str]]
 ) -> list[FailedCheck]:
     """The failed checks but each job of a lane's release workflow or an environment's deploy workflow
-    dispatched (#1485, #2198): they test or deploy a tag, not the head. The head's config, whose release
-    workflows `workflows` names from its text and its place, is read only when a failed job's run was
-    dispatched; no config leaves none out"""
-    if not any(f.job is not None and f.job.event == "workflow_dispatch" for f in failed):
-        return failed
-    text = config_at(gh, sha)
-    if text is None:
-        return failed
-    named = workflows(text, f"{CONFIG} at {sha[:7]}")
-    return [f for f in failed if f.job is None or not dispatched_release(f.job.event, f.job.path, named)]
+    dispatched (#1485, #2198), which tests or deploys a tag, not the head, and each of shipmill's own
+    prepare and land jobs in a run of the release workflow, whatever started it (#3600). The head's config,
+    whose release workflows `workflows` names from its text and its place, is read only when a failed job's
+    run was dispatched; no config leaves out only shipmill's own jobs"""
+    named: frozenset[str] = frozenset()
+    if any(f.job is not None and f.job.event == "workflow_dispatch" for f in failed):
+        text = config_at(gh, sha)
+        named = frozenset() if text is None else workflows(text, f"{CONFIG} at {sha[:7]}")
+    return [f for f in failed if f.job is None or not released(f.entry.name, f.job.event, f.job.path, named)]
 
 
 def config_at(gh: BranchGh, sha: str) -> str | None:

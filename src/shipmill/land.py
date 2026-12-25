@@ -223,10 +223,19 @@ class Rollover:
 
 @dataclass(frozen=True, slots=True)
 class Landed:
-    tag: str
-    placed: str  # where the release commit went: main, release/X.Y, or the tag alone
+    tag: str  # empty when there was nothing to land
+    placed: str  # where the release commit went: main, release/X.Y, the tag alone, or why nothing landed
     synced: bool  # a sync commit brought the release into main
     published: tuple[str, ...]
+
+
+def nothing_to_land(work: str, version: Version) -> str:
+    """Why land landed nothing with no work branch on origin: land.yml's cleanup job runs whatever
+    happened, so an earlier attempt of the run deleted it, and only a new run prepares it again (#3600)"""
+    return (
+        f"nothing to land: {work} is gone from origin, deleted by an earlier attempt of this run;"
+        f" the next release run plans {version.tag} again"
+    )
 
 
 def land(
@@ -246,10 +255,16 @@ def land(
     workflows only once each dispatch run succeeded and, under version_files = 'pyproject',
     PyPI serves the version (D-50); waiting is how land waits, needed for such a lane. With
     app, the release commit's push to its branch and the sync commit's go as the App, while
-    the tag keeps the workflow token (spec 054)"""
+    the tag keeps the workflow token (spec 054). With no work branch on origin, as on a re-run of a
+    run whose cleanup job deleted it once its CI was cancelled, it lands nothing: its tag is empty and
+    placed says why (#3600), unless the version's tag is on origin, which an earlier attempt pushed"""
     branched = _branch_config(app)
     rule = policy.rule(lane)
     work = work_branch(version)
+    if git.remote_branch(work) is None:
+        if git.remote_tag(version.tag):  # an earlier attempt landed it in part: never nothing to land
+            raise ReleaseError(f"{version.tag} exists on origin already, and {work} is gone from it")
+        return Landed("", nothing_to_land(work, version), False, ())
     git.fetch(f"+refs/heads/{work}:refs/remotes/origin/{work}")
     if git.sha(f"origin/{work}") != sha:
         raise ReleaseError(f"{work_branch(version)} is not at {sha[:12]}: another run replaced it")

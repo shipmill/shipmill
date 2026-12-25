@@ -6,7 +6,8 @@ name: shipmill land
 # sync commit on main). It tags, publishes, and starts the lane's dispatch workflows; a lane
 # with after_publish then waits, up to 30 minutes within the job's default 6-hour limit, for
 # those runs to pass and PyPI to serve the version before it starts those workflows (D-50).
-# Whatever happened, the work branch is deleted: a failed release is planned again. Under
+# Whatever happened, the work branch is deleted: a failed release is planned again, and a re-run
+# of the run finds no work branch, lands nothing, and runs none of the jobs after land. Under
 # release = "propose", or for a stable lane that can hold a breaking change (spec 029), it
 # then closes the lane's proposal issue, and it proposes the config upgrades the repo hasn't
 # decided (spec 014). A lane with close_milestone then closes the release's milestone, moving
@@ -64,6 +65,10 @@ jobs:
     permissions:
       contents: write # main, release branches, tags, and releases
       actions: write # starts dispatch workflows; a push with this token starts none
+    # false when land found no work branch, as on a re-run after cleanup deleted it (#3600): the
+    # jobs that say a release happened skip
+    outputs:
+      landed: ${{ steps.land.outputs.landed }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -97,6 +102,7 @@ jobs:
           echo "path=$key" >> "$GITHUB_OUTPUT"
 
       - name: Land, tag, and publish
+        id: land
         shell: bash # -eo pipefail: a failed land fails the step, though its output goes through tee
         env:
           GH_TOKEN: ${{ github.token }}
@@ -109,7 +115,14 @@ jobs:
         run: |
           args=(land --lane "$LANE" --version "$VERSION" --sha "$SHA" --base "$BASE")
           if [ -n "$APP_KEY" ]; then args+=(--app-key "$APP_KEY"); fi
-          uvx --from "$TOOL" shipmill "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+          landed="$RUNNER_TEMP/shipmill-landed.json"
+          uvx --from "$TOOL" shipmill "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY" "$landed"
+          # an empty tag: no work branch, so nothing landed, and its placed says why (#3600)
+          if grep -q '"tag": ""' "$landed"; then
+            echo "landed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "landed=true" >> "$GITHUB_OUTPUT"
+          fi
 
   # Closes the lane's "Ready to release" issue, with the tag and this run. It sets no
   # permissions, so it runs with the caller's grant: under release = "propose", or on a stable
@@ -118,6 +131,7 @@ jobs:
   # GitHub
   close-proposal:
     needs: land
+    if: needs.land.outputs.landed != 'false'
     runs-on: ${{ startsWith(inputs.runs-on, '[') && fromJSON(inputs.runs-on) || inputs.runs-on }}
     steps:
       - uses: actions/checkout@v7
@@ -167,6 +181,7 @@ jobs:
   # fails this job only, naming the upgrade, after the release landed
   upgrade:
     needs: land
+    if: needs.land.outputs.landed != 'false'
     concurrency:
       group: shipmill-upgrade
       cancel-in-progress: false
@@ -196,6 +211,7 @@ jobs:
   # needs it, so a failed write fails this job only, naming the command, after the release landed
   milestone:
     needs: land
+    if: needs.land.outputs.landed != 'false'
     runs-on: ${{ startsWith(inputs.runs-on, '[') && fromJSON(inputs.runs-on) || inputs.runs-on }}
     steps:
       - uses: actions/checkout@v7

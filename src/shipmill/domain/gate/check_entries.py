@@ -1,7 +1,7 @@
 """One commit's checks as the merge gate and `script base-red` read them: a run of a check or a commit
 status (`CheckEntry`, which `forge.check_reads` makes), the newest run of each, which are red or rerunning
-after a failure, and which one a `repairs=` URL names (D-75). Both read a base by these rules, so they
-never disagree on it"""
+after a failure, which one a `repairs=` URL names (D-75), and which failure is a release's rather than the
+head's (`released`). Both read a base by these rules, so they never disagree on it"""
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
@@ -157,3 +157,24 @@ def dispatched_release(event: object, path: object, workflows: frozenset[str]) -
     if event != "workflow_dispatch" or not isinstance(path, str):
         return False
     return path.split("@", 1)[0] in {f".github/workflows/{name}" for name in workflows}
+
+
+RELEASE_CALLER = ".github/workflows/release.yml"
+"""The release workflow the init command writes, which calls shipmill's prepare and land workflows"""
+RELEASE_JOBS = ("prepare / ", "land / ")
+"""How GitHub names a job of those called workflows: the caller's job, ` / `, then the called job"""
+
+
+def release_job(name: str) -> bool:
+    """Whether a check's name is one of shipmill's own prepare or land jobs, so its run is worth reading"""
+    return name.startswith(RELEASE_JOBS)
+
+
+def released(name: str, event: object, path: object, workflows: frozenset[str]) -> bool:
+    """Whether a failed job is a release's failure, not the head's: any job of a run `dispatched_release`
+    names, or one of shipmill's own prepare and land jobs in a run of the release workflow, whatever event
+    started it (#3600). A failed land is reported as a release failure, as a re-run of it can't repair the
+    head; the same run's ci job tests the head's code under the release commit, and stays"""
+    if dispatched_release(event, path, workflows):
+        return True
+    return isinstance(path, str) and path.split("@", 1)[0] == RELEASE_CALLER and release_job(name)
