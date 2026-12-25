@@ -1,7 +1,6 @@
 """How far shipmill goes by itself at each stage, from the config's [autonomy] section, and the
 stop switch, lifted into `policy.autonomy` (spec 166 section 1); every name is imported back, so
-its importers keep working. Spec 040's legacy reading of [agents] prompt is the old reader's
-(`refused.py`, R-9)"""
+its importers keep working"""
 
 from shipmill.policy.autonomy import _ENVIRONMENT as _ENVIRONMENT
 from shipmill.policy.autonomy import AGENT_STAGES as AGENT_STAGES
@@ -21,5 +20,3 @@ from shipmill.policy.autonomy import StageLevel as StageLevel
 from shipmill.policy.autonomy import _intake as _intake
 from shipmill.policy.autonomy import _Issues as _Issues
 from shipmill.policy.autonomy import _level as _level
-from shipmill.refused import _LANDS as _LANDS
-from shipmill.refused import lands as lands

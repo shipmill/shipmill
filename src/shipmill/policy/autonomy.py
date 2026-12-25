@@ -16,9 +16,8 @@ the config upgrades a release adds. Revert autonomy (spec 079) says how far ship
 backing out the merge that turned the default branch red: observe by default, so no repo
 changes behaviour by upgrading (D-63).
 
-Lifted from `autonomy.py` (spec 166 section 1), which imports each name back. `policy.load` reads
-[autonomy] alone (R-9): spec 040's legacy reading of [agents] prompt is the old reader's, in
-`refused.py`, which `read_prompt` hands to until it goes at 4.6."""
+Lifted from `autonomy.py` (spec 166 section 1), which imports each name back. Every reader reads
+[autonomy] alone (R-9): the words of [agents] prompt set no level (#3490)."""
 
 import re
 from collections.abc import Collection, Mapping
@@ -29,7 +28,6 @@ from typing import Protocol
 from shipmill.domain import ShipmillError
 from shipmill.domain.items.label import HOLD
 from shipmill.domain.items.stage import StageKind as StageKind  # spec 166: lifted with triage_states
-from shipmill.policy import legacy
 from shipmill.policy.table import Table
 
 HOLD_LABEL = HOLD
@@ -122,7 +120,6 @@ class Source(StrEnum):
 
     DEFAULT = "default"
     CONFIG = "config"
-    PROMPT = "prompt"  # the legacy reading of [agents] prompt, with no end date (D-63)
     HOLD = "hold"  # the hold lowers the configured level, wherever it came from
 
 
@@ -168,8 +165,6 @@ class AutonomyPolicy:
     revert: Autonomy = Autonomy.OBSERVE  # spec 079: no repo reverts a merge by upgrading (D-63)
     # the keys the config sets, as `shipmill autonomy` names them (deploy.<env> for a deploy level)
     explicit: frozenset[str] = field(default=frozenset(), compare=False)
-    # the agent stages read from [agents] prompt by the legacy reading (spec 040), by name
-    from_prompt: frozenset[str] = field(default=frozenset(), compare=False)
 
     @classmethod
     def parse(cls, t: Table) -> AutonomyPolicy:
@@ -239,18 +234,8 @@ class AutonomyPolicy:
         return (Stage.release(), *(Stage.deploy(e) for e in envs), Stage.rollback())
 
     def sets_agent_stage(self) -> bool:
-        """Whether the config sets any of triage, fix, and land, which ends the legacy reading"""
+        """Whether the config sets any of triage, fix, and land"""
         return any(kind.value in self.explicit for kind in AGENT_STAGES)
-
-    def read_prompt(self, prompt: str) -> AutonomyPolicy:
-        """S-040-6, with no end date (D-63): a config that sets none of triage, fix, and land
-        reads land as act from a prompt that says "merge when green" or "land"; one that sets
-        any of them reads nothing from the prompt. The old reader's reading, which `policy.load`
-        never applies (R-9)"""
-        return legacy.read_prompt(self, prompt)
-
-    def is_read_from_prompt(self, stage: Stage) -> bool:
-        return str(stage) in self.from_prompt
 
     def is_set(self, stage: Stage) -> bool:
         """Whether the config sets the stage's key, rather than leaving it to its default"""
@@ -272,8 +257,6 @@ class AutonomyPolicy:
     def _row(self, stage: str, configured: Autonomy, effective: Autonomy) -> StageLevel:
         if effective is not configured:
             source = Source.HOLD
-        elif stage in self.from_prompt:
-            source = Source.PROMPT
         else:
             source = Source.CONFIG if stage in self.explicit else Source.DEFAULT
         return StageLevel(stage, configured, effective, source)

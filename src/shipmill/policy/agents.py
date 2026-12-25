@@ -13,7 +13,7 @@ import datetime as dt
 import re
 import sys
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
@@ -402,7 +402,7 @@ class AgentsConfig:
     # [agents] self_found_held_since: an issue the App filed on or after it waits until the
     # maintainer accepts it (spec 165); no default (D-63), None: no hold, and none without app_id
     self_found_held_since: dt.date | None = None
-    # [autonomy] with spec 040's legacy reading of the prompt, as `shipmill autonomy` reads it;
+    # [autonomy], as `shipmill autonomy` reads it;
     # load and Policy.parse set it, parse alone can't, as it sees [agents] only
     autonomy: AutonomyPolicy = AutonomyPolicy()
     # [agents.sandbox]: what a sandboxed headless session may reach beyond the default (spec 087)
@@ -437,10 +437,9 @@ class AgentsConfig:
         return legacy.agents_load(root, repo, platform)
 
     def with_autonomy(self, autonomy: AutonomyPolicy) -> AgentsConfig:
-        """The section with the config's [autonomy], read with spec 040's legacy reading of
-        this prompt (S-040-6), so the gate's levels are the ones `shipmill autonomy` prints. The
-        old reader's: `policy.load` reads [autonomy] alone (R-9)"""
-        return legacy.with_autonomy(self, autonomy)
+        """The section with the config's [autonomy], so the gate's levels are the ones `shipmill
+        autonomy` prints"""
+        return replace(self, autonomy=autonomy)
 
 
 def read_agents(table: Table, platform: str = sys.platform) -> AgentsConfig:

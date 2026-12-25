@@ -881,17 +881,12 @@ level, its level under the hold, and where it comes from (`default`, `config`, o
 read from the config at `origin/HEAD` (or `--ref`), so a pull request that raises a level
 is read by the level it would replace; `--json` lists the open hold issues too.
 
-A config with `[agents]` that sets none of `triage`, `fix`, and
-`land` reads `land` from `[agents] prompt`: "merge when green", or "land" as a word, in any
-case, reads `land = "act"` with source `prompt`, so no repo changes behaviour on upgrade;
-otherwise each stage takes its default. `shipmill autonomy` and `shipmill decide levels` read
-no level from the prompt (spec 166, R-9): there such a config's `land` is its default,
-`propose`, until the keys are set. A config that sets any of the three keys reads
-nothing from the prompt. `doctor` warns for a stage read from the prompt, naming the line
-to add, and `shipmill upgrade --apply agent-autonomy` writes the three keys with the levels
-the prompt gives today, at the end of `[autonomy]` (or as a new `[autonomy]` table at the
-end of the file), keeping every other byte. The reading has no end date (D-63): a config
-that was valid keeps working, and `doctor` keeps warning until the keys are set. Each `deploy.<name>`
+A config with `[agents]` that sets none of `triage`, `fix`, and `land` gives each its
+default, so `land` is `propose`. The words of `[agents] prompt` set no level (D-232): "merge
+when green" there merges nothing. `doctor` warns while such a prompt says "merge when green",
+or "land" as a word, naming the line to add for the gate to merge, and `shipmill upgrade
+--apply agent-autonomy` writes the three keys at their defaults, at the end of `[autonomy]`
+(or as a new `[autonomy]` table at the end of the file), keeping every other byte. Each `deploy.<name>`
 must name an environment in `[environments]`. `deploy` and `rollback` take effect in
 `shipmill operate` (see Operate above).
 

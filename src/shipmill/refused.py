@@ -11,7 +11,6 @@ the rest goes to `policy`'s parsers, and spec 040's reading of [agents] prompt i
 config that loaded before loads the same, with the same refusals and the same messages
 (S-166-20). `Refusal` is `policy.RefusedKey` (O-10). This module goes with the old tree at 4.6"""
 
-import re
 import sys
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
@@ -22,7 +21,7 @@ from shipmill.config import CONFIG_PATH, Table, config_path, read
 from shipmill.errors import ReleaseError
 from shipmill.lanes import Lane
 from shipmill.policy.agents import _MAX_HOURS, AgentsConfig, ProductConfig, credit_of, read_agents
-from shipmill.policy.autonomy import Autonomy, AutonomyPolicy, StageKind
+from shipmill.policy.autonomy import AutonomyPolicy
 from shipmill.policy.refused_key import NOTHING as NOTHING
 from shipmill.policy.refused_key import RefusedKey
 from shipmill.policy.release import NoticesConfig
@@ -105,29 +104,6 @@ def report(refusals: Iterable[Refusal]) -> None:
 AGENTS = "[agents]"
 DEPRECATED = ("roadmap", "notices")  # D-32, D-69: validated, read by nothing
 DEPRECATED_AGENTS = ("prs", "notify", "remind_hours", "credit", "state_labels")  # specs 040, 051, D-154, D-161
-_LANDS = re.compile(r"\b(?:merge\s+when\s+green|land)\b", re.IGNORECASE)
-
-
-def lands(prompt: str) -> bool:
-    """The legacy reading's words (spec 040): "merge when green", or "land" as a word, in any
-    case. A word match, so "landing", "landed", "lands", and "island" are not "land"; and a
-    literal one, so "do not land" holds "land" too"""
-    return _LANDS.search(prompt) is not None
-
-
-def read_prompt(autonomy: AutonomyPolicy, prompt: str) -> AutonomyPolicy:
-    """S-040-6, with no end date (D-63): a config that sets none of triage, fix, and land
-    reads land as act from a prompt that says "merge when green" or "land"; one that sets
-    any of them reads nothing from the prompt"""
-    if autonomy.sets_agent_stage() or not lands(prompt):
-        return autonomy
-    return replace(autonomy, land=Autonomy.ACT, from_prompt=frozenset({StageKind.LAND.value}))
-
-
-def with_autonomy(agents: AgentsConfig, autonomy: AutonomyPolicy) -> AgentsConfig:
-    """The section with the config's [autonomy], read with spec 040's legacy reading of its
-    prompt (S-040-6), so the gate's levels are the ones `shipmill autonomy` prints"""
-    return replace(agents, autonomy=read_prompt(autonomy, agents.prompt))
 
 
 def _split(raw: Mapping[str, Any], keys: Sequence[str]) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -196,10 +172,9 @@ def policy(raw: Mapping[str, Any], where: str, platform: str = sys.platform) -> 
         raise _widened(exc, {where: DEPRECATED, f"{where} [agents]": DEPRECATED_AGENTS}) from None
     top = Table(raw, where)
     autonomy, found_agents = settings.autonomy, settings.agents
-    if found_agents is not None:  # spec 040's legacy reading; a config without [agents] has no prompt
+    if found_agents is not None:
         found_agents = _deprecated_agents(found_agents, Table(agents_old, f"{where} [agents]"), agent_refusals)
-        found_agents = with_autonomy(found_agents, autonomy)
-        autonomy = found_agents.autonomy
+        found_agents = found_agents.with_autonomy(autonomy)
     return replace(
         settings,
         autonomy=autonomy,
@@ -237,4 +212,4 @@ def agents_load(root: Path, repo: str | None = None, platform: str = sys.platfor
         product.refuse_self(repo)
         product.refuse_outcomes(found.outcomes)
         product.refuse_projects(found.projects)
-    return with_autonomy(found, AutonomyPolicy.parse(top.table("autonomy", optional=True)))
+    return found.with_autonomy(AutonomyPolicy.parse(top.table("autonomy", optional=True)))

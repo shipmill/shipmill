@@ -8,7 +8,7 @@ included), and creates the files it owns; it commits nothing. A top-level `requi
 the upgrade's version is raised to it, in place (spec 031); a higher one stays.
 
 An upgrade may add several keys to one top-level table, with values it reads from the config
-(agent-autonomy writes triage, fix, and land as spec 040's legacy reading gives them); setting
+(agent-autonomy writes triage, fix, and land at their defaults); setting
 any of them decides it, and one that creates its table appends it at the end of a file without
 its header line.
 
@@ -319,15 +319,10 @@ def _shown(table: str, key: str, value: object) -> str:
     return _toml(value)
 
 
-def _legacy_levels(raw: Mapping[str, Any]) -> tuple[str | bool | int, ...]:
-    """triage, fix, and land as spec 040's legacy reading gives them for the config: the
-    defaults, and land act when [agents] prompt says "merge when green" or "land" """
-    agents = raw.get(AGENTS_TABLE)
-    prompt = agents.get("prompt", "") if isinstance(agents, dict) else ""
-    if not isinstance(prompt, str):
-        raise ReleaseError(f"{CONFIG_PATH}: [{AGENTS_TABLE}] prompt must be a string, got {prompt!r}")
-    read = AutonomyPolicy().read_prompt(prompt)
-    return (read.triage.value, read.fix.value, read.land.value)
+def _agent_defaults(raw: Mapping[str, Any]) -> tuple[str | bool | int, ...]:
+    """triage, fix, and land at their defaults, the levels a config that sets none of them has"""
+    default = AutonomyPolicy()
+    return (default.triage.value, default.fix.value, default.land.value)
 
 
 def _author_for_credit(raw: Mapping[str, Any]) -> tuple[str | bool | int, ...] | None:
@@ -444,20 +439,20 @@ CATALOGUE: tuple[Upgrade, ...] = (
         key=StageKind.TRIAGE.value,
         also=(StageKind.FIX.value, StageKind.LAND.value),
         value=Autonomy.ACT.value,
-        reads=_legacy_levels,
+        reads=_agent_defaults,
         needs_table=False,
         when=AGENTS_TABLE,
         creates=True,
         changes=(
-            "[autonomy] sets triage, fix, and land, the stages agent sessions run, to the levels they have today:"
-            ' land acts when [agents] prompt says "merge when green" or "land", and proposes otherwise'
+            "[autonomy] sets triage, fix, and land, the stages agent sessions run, to the levels they have today,"
+            " their defaults: triage and fix act, and land proposes"
         ),
         why=(
-            "the levels move from the prompt's words, which nothing checks, to checked keys, and doctor"
-            " stops warning (spec 040)"
+            "how far a session goes is then a level someone chose, not a default (spec 040), and doctor stops"
+            " warning of a prompt whose words set none"
         ),
         off='set each key to "observe", "propose", or "act" in [autonomy]',
-        declined="`land` keeps being read from the prompt, and doctor keeps warning (D-63).",
+        declined="the three keep their defaults, and doctor keeps warning while the prompt says to merge.",
     ),
     Upgrade(
         id=UpgradeId("drop-agents-prs"),

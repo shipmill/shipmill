@@ -516,21 +516,14 @@ def stage_levels(
     return policy.levels(hold_of(rows), environments)
 
 
-def stage_text(policy: AutonomyPolicy, level: StageLevel) -> str:
-    """S-040-10: a stage and its effective level, marked when the hold lowers it or the
-    legacy reading took it from the prompt"""
+def stage_text(level: StageLevel) -> str:
+    """S-040-10: a stage and its effective level, marked when the hold lowers it"""
     held = " (held)" if level.source is Source.HOLD else ""
-    prompt = " (from the prompt)" if level.stage in policy.from_prompt else ""
-    return f"{level.stage} {level.effective}{held}{prompt}"
+    return f"{level.stage} {level.effective}{held}"
 
 
-def autonomy_value(policy: AutonomyPolicy, levels: Sequence[StageLevel]) -> str:
-    return " · ".join(stage_text(policy, level) for level in levels)
-
-
-def autonomy_fix(policy: AutonomyPolicy, command: str) -> str | None:
-    """A stage read from the prompt is written into [autonomy] by spec 040's upgrade"""
-    return f"{command} upgrade --apply agent-autonomy" if policy.from_prompt else None
+def autonomy_value(levels: Sequence[StageLevel]) -> str:
+    return " · ".join(stage_text(level) for level in levels)
 
 
 def describe(git: Git, rev: str) -> Described:
@@ -1007,11 +1000,9 @@ def landing_value(land: StageLevel) -> str:
 
 
 def autonomy_lines(facts: Facts) -> list[str]:
-    """S-040-10: every stage's effective level, after the repo line, always shown; a stage
-    read from the prompt brings the upgrade that writes it into [autonomy]"""
+    """S-040-10: every stage's effective level, after the repo line, always shown"""
     levels = stage_levels(facts.autonomy, facts.environments, facts.rows)
-    fix = autonomy_fix(facts.autonomy, facts.command)
-    return with_fixes(line_of("autonomy", autonomy_value(facts.autonomy, levels)), [] if fix is None else [fix])
+    return with_fixes(line_of("autonomy", autonomy_value(levels)), [])
 
 
 def agents_lines(facts: Facts) -> list[str]:

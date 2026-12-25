@@ -43,7 +43,7 @@ so the one PR that sets app_id sets mode too. One more row follows it when it ap
 And one more after it (spec 040):
   AUTONOMY_IMPLICIT  an [agents] section, but [autonomy] sets none of triage, fix, and
                    land: how far a session goes was never chosen, so it comes from the
-                   defaults (or from the prompt's words, with no end date: D-63).
+                   defaults.
                    shipmill-setup's Autonomy step asks and writes all three. --fix leaves it
 
 Identity (spec 082: whom agents write to GitHub as, from [agents] app_id and identity; one
@@ -350,7 +350,7 @@ PREFIX = PLUGIN.partition("@")[0]
 AGENT_STAGES = ("triage", "fix", "land")
 IMPLICIT = (
     "[autonomy] sets none of triage, fix, and land: how far a gate session goes was never chosen, so it"
-    " comes from the defaults or the prompt's words; run shipmill-setup's Autonomy step, which writes all three"
+    " comes from the defaults; run shipmill-setup's Autonomy step, which writes all three"
 )
 
 
