@@ -3103,11 +3103,8 @@ def _gh_product(
     app_id = app_id_of(top)
     if app_id is None:
         raise ReleaseError(f"{what} needs [agents] app_id in {CONFIG_PATH}; the product's token comes from that App")
-    call = text_call(gh_args, target, read)
     rules = _text_rules(environ, composed_pairs.kinds, record=composed_record, hand=hand)
-    if call is not None:  # before any token
-        body = text_write.vetted(call.write, rules)
-        gh_args = gh_args if call.write.operated else call.words(body)
+    call, gh_args = _text_asked(gh_args, target, read, rules, None)  # before any token
     # In the coordinator's session the session's gh helper comes first on PATH, and would put
     # the session's token over the product token: skip it, as the helper itself does
     binary = resolve_gh(state_dir(Git(top)) / HELPERS, environ.get("PATH", ""))
@@ -3120,7 +3117,7 @@ def _gh_product(
         raise ReleaseError(f"{exc}; install it with `{cli_command()} app-install {' '.join(covered)}`") from None
     product_bucket = Bucket.app(app_id, target.partition("/")[0])  # spec 114, S-155-3
     env = {**as_app(environ, token, product_bucket.name), "GH_REPO": target}
-    if call is not None and call.write.operated:
+    if call is not None:
         place = _TextPlace(top, target, binary, env, _gh_budget(environ, home, product_bucket))
         return text_write.text_write(
             _text_hub(call, place, runner, readers, read, False), call.write, rules
