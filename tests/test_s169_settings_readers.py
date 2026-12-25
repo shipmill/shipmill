@@ -48,6 +48,9 @@ BROKEN = {
     "a key nobody reads": ("foo = 1\n" + POLICY, "unknown keys ['foo']"),
 }
 
+JUDGING = ("window", "roles")
+"""The commands the merge gate runs, which list a key shipmill doesn't read"""
+
 
 def run_claude(cmd: list[str], env: Mapping[str, str]) -> subprocess.CompletedProcess[str]:
     return subprocess.CompletedProcess(cmd, 0, stdout="Current session: 24% used\n", stderr="")
@@ -125,10 +128,13 @@ def test_s169_34_the_others_print_json_off_a_terminal_and_text_on_one(repo: Repo
 @pytest.mark.parametrize("key", sorted(OLD_KEYS))
 def test_s169_34_a_config_with_a_removed_key_is_refused(repo: Repo, path: str, key: str) -> None:
     """The old reader dropped the key and warned; `policy.load` refuses it, exit 2, naming the key and
-    the way out (spec 166, R-4). `product ids` reads no config where no goal has a serves line"""
+    the way out (spec 166, R-4). `product ids` reads no config where no goal has a serves line, and the two
+    the merge gate runs list the key (#3550)"""
     with_direction(repo, OLD_KEYS[key])
     ran = every(repo, path)
     assert ran.pop("product ids").code == 0
+    for name in JUDGING:
+        assert [found["key"].endswith(key) for found in answer(ran.pop(name))["refused"]] == [True], name
     for name, found in ran.items():
         said = refused_by(found)
         assert key in said and "; fix: " in said, name
@@ -150,6 +156,8 @@ def test_s169_34_a_broken_config_is_refused_with_its_break(repo: Repo, path: str
     with_direction(repo, config)
     ran = every(repo, path)
     assert ran.pop("product ids").code == 0
+    for name in JUDGING if case == "a key nobody reads" else ():
+        assert [found["key"] for found in answer(ran.pop(name))["refused"]] == ["top level foo"], name
     for name, found in ran.items():
         assert why in refused_by(found), name
 

@@ -553,7 +553,7 @@ def test_s159_8_a_reader_applies_the_window_with_its_own_clock(now: dt.datetime,
     shown = item_answer.applied(stored, window, now)
     assert shown.word == word
     # what pr_gate.py prints at now, from `shipmill window --json` at now
-    settings: Any = SimpleNamespace(land_window=window)
+    settings: Any = SimpleNamespace(land_window=window, refused=())
     merges = FakeGraphql({"rollout:high": [merged_pull(last.isoformat())]})
     printed = gate.parse_window(json.dumps(json_of(window_command.read(settings, merges, now))), "origin/main")
     assert printed is not None

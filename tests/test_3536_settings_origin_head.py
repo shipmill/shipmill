@@ -69,10 +69,14 @@ def test_3536_the_config_is_read_at_origin_head_whatever_the_working_tree_has(
     module: Any, words: Sequence[str], root: Path
 ) -> None:
     """origin/HEAD's has a key no reader knows, and the branch's working tree a clean one"""
-    written(root, b"no_such_key = 1\n" + POLICY.encode())
+    written(root, b"no_such_key = 1\n" + naming("amy"))
     at_origin_head(root)
     written(root, POLICY.encode())
-    said = refused_by(command(module, "--repo", str(root), "--json", *words))
+    found = command(module, "--repo", str(root), "--json", *words)
+    if module is roles:  # the merge gate runs it, so it lists the key (#3550)
+        assert [key["key"] for key in answer(found)["refused"]] == ["top level no_such_key"]
+        return
+    said = refused_by(found)
     assert "no_such_key" in said and f"{CONFIG_PATH} at origin/HEAD" in said
 
 
