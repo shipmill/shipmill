@@ -146,6 +146,8 @@ ELSEWHERE = {
     + "test_s160_3_shipmill_gh_refuses_a_spec_for_pair_by_hand_but_not_spec_opens_own",
     Code.WRITER_BY_OPERATION: "tests/test_s160_writer_guard.py::"
     + "test_s160_3_a_hand_pair_of_each_kind_no_session_writes_is_refused_on_create",
+    Code.PULL_REQUEST_BY_OPERATION: "tests/test_s156_pull_by_operation.py::"
+    + "test_s156_8_opening_a_pull_request_by_hand_is_refused_by_its_command",
     Code.MARKER_MALFORMED: "tests/test_s160_verdict_markers.py::"
     + "test_s160_7_shipmill_gh_refuses_a_malformed_pair_with_its_line_and_why",
     # spec 156: pr open, each triggered in tests/test_pr_open.py

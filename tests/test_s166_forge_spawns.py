@@ -86,6 +86,15 @@ def test_s166_28_feed_and_tee_run_a_write_through_forge_call_on_the_apps_bucket(
     ]
 
 
+def test_s158_37_the_tee_writes_ghs_stdout_back_byte_for_byte(
+    tmp_path: Path, capfdbinary: pytest.CaptureFixture[bytes]
+) -> None:
+    gh = executable(tmp_path / "gh", "#!/bin/sh\nprintf 'https://x/1 \\377\\n'\n")
+    code, read = tee_gh([str(gh), "issue", "create"], calls_env(tmp_path, gh), None, terminal=no_terminal)
+    assert (code, read) == (0, "https://x/1 \udcff\n")
+    assert capfdbinary.readouterr().out == b"https://x/1 \xff\n"
+
+
 def test_s166_28_from_a_terminal_feed_and_tee_run_once_with_the_terminals_streams(tmp_path: Path) -> None:
     """Spec 155's exception: `shipmill gh` from a terminal, whose output can't be captured"""
     gh = fake_gh(tmp_path / "bin")

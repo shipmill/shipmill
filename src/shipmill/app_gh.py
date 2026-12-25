@@ -25,9 +25,7 @@ from pathlib import Path
 from typing import TextIO, cast
 
 from shipmill import gh_call
-from shipmill.agent_marker import BODY_LIMIT, closed_with, decided_by
 from shipmill.config import CONFIG_PATH, read_unchecked
-from shipmill.domain.items.origin import sent_origin
 from shipmill.domain.marks.hand import OPERATION_WRITES
 from shipmill.errors import ReleaseError
 from shipmill.forge.budget import run_relayed
@@ -47,7 +45,7 @@ from shipmill.forge.gh_kind import unsure as unsure
 from shipmill.forge.gh_merge import MERGE_LONG as _PR_MERGE_LONG
 from shipmill.forge.gh_merge import MERGE_SHORT as _PR_MERGE_SHORT
 from shipmill.forge.gh_merge import REPO_FLAGS as _REPO_FLAGS
-from shipmill.forge.gh_merge import merge_of, named_repo, repo_value
+from shipmill.forge.gh_merge import named_repo, repo_value
 from shipmill.forge.gh_output import ITEM_URL, NUMBER
 from shipmill.forge.gh_output import REPO_NAMED as _REPO
 from shipmill.forge.gh_text import (
@@ -59,15 +57,11 @@ from shipmill.forge.gh_text import (
     BodyRead,
     Flags,
     endpoint,
-    field,
     helped,
     item_ref,
-    method,
     split,
     switched,
 )
-from shipmill.forge.gh_text import ISSUE_CREATE as ISSUE_CREATE_FLAGS
-from shipmill.forge.gh_text import PR_CREATE as PR_CREATE_FLAGS
 from shipmill.leaks import Text
 from shipmill.model import (
     Change,
@@ -324,92 +318,6 @@ def body_reader(stdin: TextIO) -> BodyRead:
 # -- #1491, #1484: the comment a write posts, for the relay and needs-decision holds (D-61) -------
 
 
-# -- S-051-7, S-051-12: the three writes assisted mode makes as the decider ----------------------
-
-ISSUE_CREATE = "issue create"
-PR_CREATE = "pr create"
-PR_MERGE = "pr merge"
-_SUBCOMMANDS = {"create": "create", "new": "create"}  # gh's alias of create
-
-
-def write_command(args: Sequence[str]) -> str | None:
-    """The write gh's args run that assisted mode makes as the decider: ISSUE_CREATE (or `issue
-    new`), PR_CREATE (or `pr new`), or PR_MERGE, read as `text_call` and `merge_of` read the
-    command; None for any other command, and for one asking for help, which writes nothing"""
-    if not args or args[0] not in GROUP_FLAGS:
-        return None
-    if args[0] == "pr" and merge_of(args) is not None:
-        _, flags = _scan(args[1:], _PR_MERGE_LONG, _PR_MERGE_SHORT)
-        return None if helped(flags) else PR_MERGE
-    group = GROUP_FLAGS[args[0]]
-    positional, flags = _scan(args[1:], group.long, group.short)
-    if not positional or positional[0] not in _SUBCOMMANDS or helped(flags):
-        return None
-    return f"{args[0]} {_SUBCOMMANDS[positional[0]]}"
-
-
-def created_body(args: Sequence[str]) -> str:
-    """The body `gh pr create`'s args give once `ops.text_write` made them: its last --body"""
-    _, flags = _scan(args[1:], PR_CREATE_FLAGS.long, PR_CREATE_FLAGS.short)
-    bodies = [value for name, value in flags if name in ("--body", "-b")]
-    if not bodies:
-        raise ReleaseError("gh pr create has no --body to read the issues it closes from")
-    return bodies[-1]
-
-
-_API_PULL_CREATE = re.compile(r"repos/[^/]+/[^/]+/pulls/?", re.IGNORECASE)  # as _API_CREATES reads it
-
-
-def created_pull_body(args: Sequence[str]) -> tuple[str, str] | None:
-    """S-055-17: a pull request `gh api` creates, a POST on `repos/<owner>/<repo>/pulls` (named
-    or implied by a field), read from gh's args once `ops.text_write` made them: the command as a
-    refusal names it, and the body its last `body` field sends, which `ops.text_write` made the one
-    inline field; None for every other call"""
-    if not args or args[0] != "api":
-        return None
-    positional, flags = _scan(args[1:], _API_LONG, _API_SHORT)
-    if not positional or method(flags) != "POST" or _API_PULL_CREATE.fullmatch(endpoint(positional[0])) is None:
-        return None
-    what = f"gh api {positional[0]}"
-    bodies = [(name, value.partition("=")[2]) for name, value in flags if field(name, value) == "body"]
-    if [name for name, _ in bodies] != ["-f"]:
-        raise ReleaseError(f"{what} has no one -f body= to read its plan from (spec 055)")
-    return what, bodies[0][1]
-
-
-# the switches and flags of `gh pr create` by which gh may send a body other than its --body
-_OTHER_BODY = ("--fill", "-f", "--fill-first", "--fill-verbose", "--template", "-T", "--recover")
-
-
-def other_body(args: Sequence[str]) -> str | None:
-    """S-055-17: the first flag of `gh pr create`'s args that would let gh send a body from
-    commits, a template, or a recovery file rather than its --body; None when there is none"""
-    _, flags = _scan(args[1:], PR_CREATE_FLAGS.long, PR_CREATE_FLAGS.short)
-    return next((name for name in _OTHER_BODY if switched(flags, name)), None)
-
-
-def person_args(args: Sequence[str], login: str) -> list[str]:
-    """S-051-10: `gh issue create`'s or `gh pr create`'s args once `ops.text_write` made them, with
-    their one --body kept marked and ended with `decided_by` login, before the marker; a body
-    that ends with it already keeps it once. Refused, as `ops.text_write` refuses it, when GitHub
-    would cut the marker off"""
-    command = write_command(args)
-    if command not in (ISSUE_CREATE, PR_CREATE):
-        raise ReleaseError(f"gh {' '.join(args[:2])} is no issue or pull request create to write as a person")
-    table = ISSUE_CREATE_FLAGS if command == ISSUE_CREATE else PR_CREATE_FLAGS
-    kept, taken, tail = split(args, table, lambda name, _: name in BODY_FLAGS)
-    if [name for name, _ in taken] != ["--body"]:
-        raise ReleaseError(f"gh {command} has no one --body to end with the line naming its decider")
-    body = closed_with(taken[0][1], decided_by(login))
-    if len(body) > BODY_LIMIT:
-        raise ReleaseError(
-            f"gh {command}'s body, marked as an agent's and naming `@{login}`'s decision (spec 051), is "
-            f"{len(body):,} characters, over GitHub's limit of {BODY_LIMIT:,}, which would cut the marker off; "
-            "shorten it"
-        )
-    return [*kept, "--body", body, *tail]
-
-
 # -- S-050-3: an edit keeps the marker its record was created with, or its lack ------------------
 
 GhCapture = Callable[[Sequence[str], Mapping[str, str]], tuple[int, str]]  # argv and env in, exit code and stdout out
@@ -472,37 +380,6 @@ class ComposedPairs:
 
 
 NO_PAIRS = ComposedPairs()
-
-
-# -- Spec 119: a pull request's body carries its origin -------------------------------------------
-
-
-def origin_args(args: Sequence[str], environ: Mapping[str, str]) -> list[str]:
-    """S-119-1, S-119-2, S-119-4: gh's args once `ops.text_write` made them, for a pull request
-    `gh pr create` or `gh api`'s POST on `repos/<owner>/<repo>/pulls` opens, with the body
-    `sent_origin` gives it. Every other call's args are returned as given, and a refusal comes
-    before gh runs"""
-    api = created_pull_body(args)
-    if api is not None:
-        what, body = api
-    elif write_command(args) == PR_CREATE:
-        what, body = "gh pr create", created_body(args)
-        flag = other_body(args)
-        if flag is not None:
-            raise ReleaseError(
-                f"gh pr create {flag} is refused: gh may send a body from it rather than the one whose origin lines "
-                "shipmill gh reads (spec 119); write the body to a file and pass --body-file"
-            )
-    else:
-        return list(args)
-    text = sent_origin(what, body, environ)
-    if text is None:
-        return list(args)
-    if api is not None:
-        kept, _, tail = split(args[1:], API, lambda n, v: field(n, v) == "body")
-        return ["api", *kept, "-f", f"body={text}", *tail]
-    kept, _, tail = split(args, PR_CREATE_FLAGS, lambda name, _: name in BODY_FLAGS)
-    return [*kept, "--body", text, *tail]
 
 
 # -- #1313: a parent closes only once no person's sub-issue is left open under it ----------------

@@ -183,12 +183,12 @@ def test_s160_3_marker_render_refuses_spec_for_by_hand() -> None:
 
 
 def test_s160_3_shipmill_gh_refuses_a_spec_for_pair_by_hand_but_not_spec_opens_own() -> None:
-    args = ["pr", "create", "--title", "t", "--body", f"{items.pair(spec_for='#3')}\nSpec for #3"]
+    args = ["issue", "create", "--title", "t", "--body", f"{items.pair(spec_for='#3')}\nSpec for #3"]
     with pytest.raises(Refused) as refused:
         checked(args)
     assert refused.value.refusals[0].code is Code.SPEC_FOR_BY_OPERATION
-    checked(args, record=True)  # spec open's own route
-    checked(["pr", "create", "--title", "t", "--body", items.pair(repairs=RUN)])
+    checked(args, record=True)  # an operation's own route
+    checked(["issue", "create", "--title", "t", "--body", items.pair(repairs=RUN)])
 
 
 SPEC_PR = marked(f"{items.pair(spec_for='#5')}\n\nSpec for #5\n\nA spec.")

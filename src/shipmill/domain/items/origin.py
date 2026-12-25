@@ -9,7 +9,7 @@ from enum import StrEnum
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import SESSION_ID
 from shipmill.domain.items.credit import Pull, with_trailers
-from shipmill.domain.marks.agent_marker import BODY_LIMIT, carries, marked, stripped
+from shipmill.domain.marks.agent_marker import carries, marked, stripped
 
 SESSION_KEY = "Shipmill-Session"
 ORIGIN_KEY = "Shipmill-Origin"
@@ -149,39 +149,6 @@ def _refused_origin(what: str, problems: Sequence[str]) -> ShipmillError:
         f"`{SESSION_KEY}: <its session id>` and `{ORIGIN_KEY}: steered`, a person with no session "
         f"`{SESSION_KEY}: none` and `{ORIGIN_KEY}: hand`, each on a line of its own:\n{listed}"
     )
-
-
-def sent_origin(what: str, body: str, environ: Mapping[str, str]) -> str | None:
-    """S-119-1, S-119-2, S-119-4: the body a pull request opens with in body's place, None to send
-    it as given. In a gate session (GATE_ENV is `1`) a body with neither line gets both above the
-    agent marker, the session from SESSION_ENV with origin gate, and one whose lines name another
-    session or origin is refused. Elsewhere the body must carry both lines well formed, and origin
-    gate is refused. what names the call a refusal is of"""
-    in_gate = environ.get(GATE_ENV) == "1"
-    gate = OriginLines(SessionId.of_env(environ), Origin.GATE) if in_gate else None
-    if gate is not None and not carries_origin(body):
-        text = with_origin(body, gate)
-        if len(text) > BODY_LIMIT:
-            raise ShipmillError(
-                f"{what}'s body, with its origin lines (spec 119), is {len(text):,} characters, over GitHub's limit "
-                f"of {BODY_LIMIT:,}; shorten it"
-            )
-        return text
-    found, problems = read_origin(body)
-    if found is None:
-        raise _refused_origin(what, problems)
-    if gate is None and found.origin is Origin.GATE:
-        raise ShipmillError(
-            f"{what} is refused: `{ORIGIN_KEY}: gate` is written only by a session shipmill gate started "
-            f"({GATE_ENV}=1), and this one isn't (spec 119); write steered with your session's id, or hand "
-            "with none"
-        )
-    if gate is not None and found != gate:
-        raise ShipmillError(
-            f"{what} is refused: the body names {found.named}, but this session shipmill gate started is "
-            f"{gate.named} (spec 119); drop the two lines and shipmill gh writes them"
-        )
-    return None
 
 
 def edited_origin(what: str, was: str, now: str) -> OriginLines | None:

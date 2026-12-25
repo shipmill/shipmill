@@ -13,7 +13,6 @@ import pytest
 from shipmill import cli_command
 from shipmill.agent_marker import MARKER, PAIR, carries, closed_with, decided_by, marked, unmarked
 from shipmill.app import Answer
-from shipmill.app_gh import person_args
 from shipmill.domain.items import item_rules, triage_text
 from shipmill.domain.items.credit import Actor, ThreadComment, answers, issue_deciders
 from shipmill.domain.items.origin import Origin
@@ -30,7 +29,6 @@ from .test_agent_marker_readers import QUESTION, issue
 from .test_agent_marker_readers import bot as gql_bot
 from .test_agent_marker_readers import comment as gql_comment
 from .test_app import APP_ID, BOT, BOT_ID, BOT_PATH
-from .test_app_gh import HAND
 from .test_app_gh_merge import connected
 from .test_credit import (
     APP,
@@ -81,8 +79,6 @@ def written(repo: Repo, tmp_path: Path, capsys: pytest.CaptureFixture[str], args
         [*ISSUE, "--decided-in", "9"],
         ["issue", "create", "-t", "t", "-b", "x", "--decided-in=9"],
         ["issue", "new", "--title", "t", "--body", "x", "--decided-in", "#9"],
-        ["pr", "create", "--title", "t", "--body", f"x\n\nFixes #9\n\n{HAND}"],
-        ["pr", "new", "-t", "t", "-b", f"x\n\nFixes #9\n\n{HAND}", "-B", "main"],
     ],
 )
 def test_s051_10_a_create_written_as_a_person_keeps_the_marker_and_ends_with_the_line(
@@ -101,9 +97,9 @@ def test_s051_10_a_body_file_gets_the_line_too(
     repo: Repo, tmp_path: Path, capsys: pytest.CaptureFixture[str], flag: str
 ) -> None:
     path = tmp_path / "body.md"
-    path.write_text(f"From a file\n\nFixes #9\n\n{HAND}\n", encoding="utf-8")
-    body = written(repo, tmp_path, capsys, ["pr", "create", "--title", "t", flag, str(path)])
-    assert body == f"From a file\n\nFixes #9\n\n{HAND}\n\n{LINE}\n\n{PAIR}"
+    path.write_text("From a file\n", encoding="utf-8")
+    body = written(repo, tmp_path, capsys, ["issue", "create", "--title", "t", flag, str(path), "--decided-in", "9"])
+    assert body == f"{filed_body('', Origin.STEERED)}\n\nFrom a file\n\n{LINE}\n\n{PAIR}"
 
 
 @pytest.mark.parametrize(
@@ -131,10 +127,13 @@ def test_s051_10_the_line_goes_before_a_last_marker_and_after_any_other_text() -
     assert decided_by("octocat") == LINE
 
 
-def test_s051_10_a_body_the_line_would_push_past_githubs_limit_exits_2() -> None:
-    body = marked("x" * 65_450)
+def test_s051_10_a_body_the_line_would_push_past_githubs_limit_exits_2(
+    repo: Repo, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    body = marked("x" * 65_370)  # with its `filed` pair, under the limit until the line is added
+    assert len(marked(filed_body(body, Origin.STEERED))) <= 65_536
     with pytest.raises(ReleaseError, match="over GitHub's limit of 65,536, which would cut the marker off"):
-        person_args(["issue", "create", "--title", "t", "--body", body], "octocat")
+        written(repo, tmp_path, capsys, ["issue", "create", "--title", "t", "--body", body, "--decided-in", "9"])
 
 
 @pytest.mark.parametrize(
@@ -142,7 +141,7 @@ def test_s051_10_a_body_the_line_would_push_past_githubs_limit_exits_2() -> None
     [
         (ISSUE, FakeCredit(), "no --decided-in names the issue or pull request that decided it"),
         (
-            ["pr", "create", "--body", f"Fixes #9\n\n{HAND}"],
+            [*ISSUE, "--decided-in", "9"],
             FakeCredit(issues={9: filed(9, Actor("hubot", False))}),
             None,
         ),
@@ -172,8 +171,8 @@ def test_s051_10_autonomous_mode_and_no_author_add_no_line(
     key = connected(repo, tmp_path, POLICY + WITH_APP + ("" if author is None else f'author = "{author}"\n'))
     store(tmp_path)
     runner = EnvRunner(capsys)
-    assert gh(repo, tmp_path, key, ["pr", "create", "--title", "t", "--body", f"Fixes #9\n\n{HAND}"], runner) == 0
-    assert body_of(runner.calls[0]) == f"Fixes #9\n\n{HAND}\n\n{PAIR}"
+    assert gh(repo, tmp_path, key, ISSUE, runner) == 0
+    assert body_of(runner.calls[0]) == f"{filed_body('x', Origin.STEERED)}\n\n{PAIR}"
 
 
 # -- S-051-11: a merge written as a person -----------------------------------------------------

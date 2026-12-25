@@ -65,6 +65,7 @@ _ACTS = {
 }
 _REASONS = {"not planned": Closed.NOT_PLANNED, "not_planned": Closed.NOT_PLANNED, "duplicate": Closed.DUPLICATE}
 PLACEHOLDER = ("{owner}", "{repo}")  # gh api fills them with the current repo
+OPENS_PULL = "createPullRequest"  # the GraphQL mutation that opens a pull request
 LABEL_KEYS = ("labels[]", "labels", "labels[][name]")  # gh api's fields that name a label
 DECIDED_IN = "--decided-in"  # shipmill's own flag of `gh issue create`, never passed to gh
 
@@ -133,6 +134,20 @@ def field(name: str, value: str) -> str | None:
 def endpoint(given: str) -> str:
     """gh api's endpoint as GitHub reads it: no host, leading slash, query or fragment, percent-decoded"""
     return unquote(gh_output.QUERY.split(gh_output.API_HOST.sub("", given).lstrip("/"), maxsplit=1)[0])
+
+
+def path_parts(path: str) -> tuple[str, ...]:
+    """An endpoint's parts as a server may read them, a host's among them: percent-decoded to the end, and empty,
+    `.` and `..` parts resolved"""
+    while (decoded := unquote(path)) != path:
+        path = decoded
+    found: list[str] = []
+    for part in map(str.strip, path.replace("\\", "/").split("/")):
+        if part == "..":
+            del found[-1:]
+        elif part not in ("", "."):
+            found.append(part)
+    return tuple(found)
 
 
 def method(flags: Sequence[tuple[str, str]]) -> str:
@@ -221,6 +236,8 @@ def text_call(args: Sequence[str], default: str | None, read: BodyRead) -> TextC
     if helped(flags):
         return None
     what = f"gh {args[0]} {positional[0]}"
+    if act is Act.CREATE and args[0] == "pr":
+        return _opening(what, args, default)
     if act in (Act.COMMENT, Act.CREATE):
         _refuse_unread(what, flags)
     targets = () if act is Act.CREATE else tuple(positional[1:])
@@ -270,6 +287,17 @@ def text_call(args: Sequence[str], default: str | None, read: BodyRead) -> TextC
     )
 
 
+def _opening(what: str, args: Sequence[str], repo: str | None) -> TextCall:
+    """A pull request's opening, which is refused by its command: nothing else of it is read (S-156-8)"""
+    return TextCall(TextWrite(what=what, act=Act.CREATE, kind=Kind.PULL, repo=repo), tuple(args), (), ())
+
+
+def _opens_pull(given: str) -> bool:
+    """Whether a POST on this endpoint opens a pull request, its repo named or by its numeric id"""
+    parts = tuple(part.lower() for part in path_parts(gh_output.QUERY.split(given, maxsplit=1)[0]))
+    return parts[-1:] == ("pulls",) and (parts[-4:-3] == ("repos",) or parts[-3:-2] == ("repositories",))
+
+
 def item_ref(given: str, default: str | None) -> ItemRef | None:
     """The item gh's words name, by its URL or its number in default; None for a branch, or a number
     with no repo to place it in"""
@@ -316,9 +344,11 @@ def _api_call(args: Sequence[str], default: str | None, read: BodyRead) -> TextC
         return None
     path = _placed(endpoint(positional[0]), default).rstrip("/")
     if path.lower() == "graphql":
-        _refuse_mutation(flags, read)
-        return None
+        opens = _body_mutation(flags, read)
+        return None if opens is None else _opening(f"gh api graphql with {opens}", args, default)
     verb = method(flags)
+    if verb == "POST" and _opens_pull(positional[0]):
+        return _opening(f"gh api {positional[0]}", args, default)
     if verb not in ("POST", "PUT", "PATCH", "DELETE"):
         return None
     creates = gh_output.API_CREATES.fullmatch(path) if verb == "POST" else None
@@ -462,18 +492,19 @@ def query_texts(flags: Sequence[tuple[str, str]], read: BodyRead) -> list[str]:
     return texts
 
 
-def _refuse_mutation(flags: Sequence[tuple[str, str]], read: BodyRead) -> None:
-    """A GraphQL mutation that writes a body can neither be marked nor keep its record's marker, so each
-    takes the REST form"""
+def _body_mutation(flags: Sequence[tuple[str, str]], read: BodyRead) -> str | None:
+    """The GraphQL mutation that opens a pull request, None for a call that writes no body. Any other that
+    writes one can neither be marked nor keep its record's marker, so it is refused: each takes the REST form"""
     texts = query_texts(flags, read)
     found = next((m.group(1) for m in map(gh_output.MUTATIONS.search, texts) if m is not None), None)
-    if found is not None:
+    if found is not None and found != OPENS_PULL:
         raise ShipmillError(
             f"gh api graphql with {found} is refused: it writes a body shipmill gh can't mark as an agent's "
             "or keep as its record's (spec 050); use the REST form instead, such as `gh api "
             "repos/<owner>/<repo>/issues/<n>/comments -f body=...` for a comment or `gh api -X PATCH "
             "repos/<owner>/<repo>/issues/<n> -F body=@<file>` for an edit"
         )
+    return found
 
 
 # -- the hub -------------------------------------------------------------------------------------

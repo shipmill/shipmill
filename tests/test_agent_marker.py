@@ -135,7 +135,6 @@ def test_marking_keeps_the_first_line_and_ends_with_the_marker() -> None:
         (["issue", "comment", "250", "-bb", "-R", REPO], "b"),
         (["issue", "comment", "250", "--body", "--title"], "--title"),  # a value is never a flag
         (["issue", "create", "--title", "-h", "--body", "b"], "b"),  # nor a help flag
-        (["pr", "create", "-B", "main", "-H", "x", "--title", "t", "--body", "b", "--label", "l"], "b"),
         (["pr", "comment", "7", "-b", "first", "-b", "last"], "last"),  # the last, as gh takes it
         (["pr", "review", "7", "--comment", "--body", "b"], "b"),
         (["pr", "review", "7", "-r", "-b", "b"], "b"),
@@ -158,9 +157,9 @@ def test_s050_1_a_body_file_is_read_and_marked(tmp_path: Path, flag: list[str]) 
 
 
 def test_s050_1_a_body_file_on_stdin_is_read_and_marked() -> None:
-    args = ["pr", "create", "-t", "t", "--body-file", "-", "--draft"]
+    args = ["pr", "review", "7", "--body-file", "-", "--comment"]
     out = checked(args, read=body_reader(io.StringIO("from stdin")))
-    assert out == ["pr", "create", "-t", "t", "--draft", "--body", f"from stdin\n\n{PAIR}"]
+    assert out == ["pr", "review", "7", "--comment", "--body", f"from stdin\n\n{PAIR}"]
 
 
 def test_s050_1_a_body_file_that_cant_be_read_exits_2(tmp_path: Path) -> None:
@@ -215,8 +214,8 @@ def test_s050_1_a_review_other_than_an_approval_needs_a_body(kind: str | None) -
 
 
 def test_s050_1_past_dashes_nothing_is_read_as_a_body() -> None:
-    out = checked(["pr", "create", "--title", "t", "--body", "", "--", "--body", "x"])
-    assert out == ["pr", "create", "--title", "t", "--body", PAIR, "--", "--body", "x"]
+    out = checked(["pr", "review", "7", "--comment", "--body", "", "--", "--body", "x"])
+    assert out == ["pr", "review", "7", "--comment", "--body", PAIR, "--", "--body", "x"]
 
 
 @pytest.mark.parametrize(
@@ -256,11 +255,10 @@ def test_s050_1_through_the_real_gh_the_marked_body_is_one_argument(tmp_path: Pa
     [
         ["issue", "create", "--title", "t"],
         ["issue", "comment", "1"],
-        ["pr", "create", "--fill"],
         ["pr", "comment", "1", "-R", REPO],
         ["issue", "create", "--title", "t", "--body", "b", "--web"],
         ["issue", "comment", "1", "-e"],
-        ["pr", "create", "-wt", "t"],
+        ["issue", "create", "-wt", "t"],
         ["pr", "comment", "1", "--editor", "--body", "b"],
     ],
 )
@@ -611,10 +609,6 @@ COMMENTS = f"repos/{REPO}/issues/250/comments"
             ["api", "repos/{owner}/{repo}/issues", "-f", "title=t", "-F", "body=b"],
             ["api", "repos/{owner}/{repo}/issues", "-f", "title=t"],
         ),
-        (
-            ["api", f"repos/{REPO}/pulls", "-f", "head=x", "-f", "base=main", "-f", "body=b", "-f", "title=t"],
-            ["api", f"repos/{REPO}/pulls", "-f", "head=x", "-f", "base=main", "-f", "title=t"],
-        ),
         (["api", f"repos/{REPO}/pulls/7/comments", "-f", "body=b"], ["api", f"repos/{REPO}/pulls/7/comments"]),
         (
             ["api", f"repos/{REPO}/pulls/7/comments/9/replies", "-f", "body=b"],
@@ -671,7 +665,6 @@ MUTATIONS = [
     "updateIssueComment",
     "createIssue",
     "updateIssue",
-    "createPullRequest",
     "updatePullRequest",
     "addPullRequestReview",
     "submitPullRequestReview",

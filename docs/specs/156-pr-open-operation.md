@@ -1,6 +1,6 @@
 # S-156: Opening an agent's pull request as an operation, so shipmill gh parses no plan body
 
-status: approved
+status: built
 serves: G-23
 
 ## Problem
@@ -269,3 +269,21 @@ their operation makes, and keeps D-34's rule that an agent's pull request carrie
 - shipmill/shipmill#2869: S-156-8, S-156-9, S-156-10, S-156-11
 
 ## Verification
+
+Each criterion was checked on the code of shipmill/shipmill#3597's pull request: the tests named here ran, and
+the code they stand on was read. `pr open` runs from `src/shipmill/commands/pr_open.py` since spec 171.
+
+- S-156-1: `tests/test_pr_open.py`: the body is the text, the plan and the origin lines, the merge gate's own reader takes the plan, and a dry run writes nothing, holds
+- S-156-2: `tests/test_pr_open.py`: a missing line and an unlisted goal are named in one call, before any write, holds
+- S-156-3: `tests/test_pr_open.py`: without a direction no plan is needed, a whole one is written unchecked, and a part of one is refused, holds
+- S-156-4: `tests/test_pr_open.py`: a direction that can't be read names `product check`, and a default branch that can't be resolved is `FAILED`, holds
+- S-156-5: `tests/test_pr_open.py`: the origin is the gate's, or the one `--session` names, and any other call is `ORIGIN_SESSION`, holds
+- S-156-6: `tests/test_pr_open.py`: each line an operation writes, each bad argument, a mention, a text too long and a leak are refused before any write, holds
+- S-156-7: `tests/test_pr_open.py`: the kind, the changed tests, the labels and the draft reach the write, holds
+- S-156-8: `tests/test_s156_pull_by_operation.py`: 28 forms of the call, as the App and as the host's login, reach no token, no read and no gh, and a checkout with no identity is refused for that first, holds
+- S-156-9: `tests/test_spec_open.py` and `tests/test_revert.py`: both commands open their pull request through `open_pull`, with their origin lines, holds
+- S-156-10: `tests/test_s156_pull_by_operation.py`: `src/shipmill/pr_plan.py` is gone, `src/shipmill/cli.py` has no `hold_plan`, and the call is refused with its body unread, holds
+- S-156-11: `tests/test_operations.py` holds every `Code` to a rule and a test that triggers it, holds
+- S-156-12: `tests/test_s156_skills.py`: the skills name `pr open`, and none tells a session to run `gh pr create`, holds
+- S-156-13: `tests/test_s156_skills.py`: D-189 is in `docs/decisions.md`, holds
+- S-156-14: `tests/test_pr_open.py`: the host's login, `--as-host`, the decider's token and the App without a decider, holds

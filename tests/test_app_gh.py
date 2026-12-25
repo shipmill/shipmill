@@ -201,13 +201,13 @@ def test_s012_2_gh_runs_with_exactly_its_arguments_and_origins_token(
     root = checkout(tmp_path, WITH_APP)
     default_branch(root)
     key_file(tmp_path)
-    args = ["pr", "create", "--title", "two words", "--body", HAND, "--", "--repo", "x/y", "--app-key", "k", "-h"]
+    args = ["pr", "review", "7", "--comment", "--body", "two words", "--", "--repo", "x/y", "--app-key", "k", "-h"]
     api = MintApi()
     runner = Runner()
     assert gh(root, ["--app-key", str(tmp_path / "app.pem"), *args], host, api, runner) == 7
     [(argv, env)] = runner.calls
     # past `--` nothing is read as a flag; the body ends with the agent marker (spec 050)
-    assert argv == [host.gh, *args[:5], f"{HAND}\n\n{PAIR}", *args[6:]]
+    assert argv == [host.gh, *args[:5], f"two words\n\n{PAIR}", *args[6:]]
     assert env["GH_TOKEN"] == "token-1"
     assert env["PATH"] == host.env()["PATH"]
     [(_, _, body)] = api.posts

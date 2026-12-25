@@ -97,7 +97,10 @@ def text_write(hub: TextHub, write: TextWrite, rules: Rules) -> Effect[Sent]:
 
 def vetted(write: TextWrite, rules: Rules) -> str | None:
     """The body to send, marked, or an edit's as given until its record is read; None for a write that
-    sends none. Every refusal its text alone can meet comes here, before any token or read"""
+    sends none. Every refusal its text alone can meet comes here, before any token or read, and so does a
+    pull request's opening, whatever its text (S-156-8)"""
+    if write.opens_pull:
+        raise _opening(write)
     if write.body is None:
         return None
     files = write.act is Act.CREATE and write.kind is Kind.ISSUE
@@ -261,6 +264,18 @@ def _verdict(write: TextWrite, why: str) -> Refused:
         f"{write.what} is refused: {why} `{cli} triage verdict`, which writes its `Files:` line so pr_gate.py reads "
         "the allowed files (spec 150, D-177), never by hand",
         f"{cli} triage verdict <n> implement --plan-file <file> --files <path>...",
+    )
+
+
+def _opening(write: TextWrite) -> Refused:
+    cli = cli_command()
+    return refuse(
+        Code.PULL_REQUEST_BY_OPERATION,
+        f"{write.what} is refused: a pull request is opened by `{cli} pr open`, which checks its plan and writes its "
+        f"origin lines (spec 156), never by hand. A spec pull request opens with `{cli} spec open`, and a revert with "
+        f"`{cli} revert open`",
+        f"{cli} pr open --title <title> --body-file <file> --serves <ids> --files <path>... --order <steps> "
+        "--proof <tests> --session <id>",
     )
 
 

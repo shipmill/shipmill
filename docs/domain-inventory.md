@@ -892,7 +892,6 @@ the issue that splits it.
 | `plugin` | Adapter | a report: the plugin install a session would load (spec 031) |
 | `plugin_clean` | Adapter | setup: removes shadowing plugin installs (spec 039) |
 | `policy` | Policy | the release policy: lanes, triggers, gates, what a release rewrites |
-| `pr_plan` | Guardrails | checks a pull request's plan inside `shipmill gh pr create`, before `gh` runs (S-055-17) |
 | `product` | Model | `docs/product.md`'s direction, with its edits |
 | `product_home` | Adapter | reads the home's direction through the read token (spec 071) |
 | `propose` | Operations | opens or updates the release proposal issue of a lane |
@@ -976,7 +975,7 @@ from the package; #2645 moves the state scripts' logic into the package:
   #2732 gives them spec 143's coded shape, and #2727 makes each write an operation
 - **`pr_gate.py` reads a pull request's text after it was written.** Its review record, plan,
   allowed files and questions are read when a session runs the script and at the merge.
-  `pr_plan` already checks the plan when the pull request opens; the rest waits on #2727's
+  `ops.pr_open` checks the plan when the pull request opens; the rest waits on #2727's
   operations and #2732's codes
 - **The gate reaches the model through subprocesses.** `gate.py` runs the state scripts and
   parses their stdout: #2645 moves their logic into the package, and #2733 has the gate call

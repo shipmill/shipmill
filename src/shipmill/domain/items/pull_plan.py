@@ -1,5 +1,5 @@
 """What the plan of an agent's pull request must hold (D-34, spec 024): its four lines, and a `Serves:`
-naming what the direction lists. The merge gate, `pr open`, `gh pr create` and `revert open` judge a
+naming what the direction lists. The merge gate, `pr open` and `revert open` judge a
 body by it, so no body opens that the gate would refuse. The section itself is `plan_section`'s"""
 
 from shipmill.domain.grammar import GOAL_ID, QUALITY_ID, QUALITY_IDS

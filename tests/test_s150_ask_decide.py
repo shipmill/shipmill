@@ -87,12 +87,11 @@ def routes(body: str) -> list[list[str]]:
         ["pr", "close", "5", "--comment", body],
         ["api", COMMENTS, "-f", f"body={body}"],
         ["issue", "create", "--title", "t", "--body", body],
-        ["pr", "create", "--title", "t", "--body", body, "--head", "b"],
         ["pr", "review", "5", "--comment", "--body", body],
     ]
 
 
-ROUTE_IDS = ["issue", "pr", "issue-close", "pr-close", "api", "issue-create", "pr-create", "review"]
+ROUTE_IDS = ["issue", "pr", "issue-close", "pr-close", "api", "issue-create", "review"]
 
 
 @pytest.mark.parametrize(
@@ -104,7 +103,7 @@ ROUTE_IDS = ["issue", "pr", "issue-close", "pr-close", "api", "issue-create", "p
     ],
     ids=["question", "decided", "verdict"],
 )
-@pytest.mark.parametrize("route", range(8), ids=ROUTE_IDS)
+@pytest.mark.parametrize("route", range(7), ids=ROUTE_IDS)
 @pytest.mark.parametrize("as_the_app", [True, False], ids=["app", "host"])
 def test_s150_12_a_record_by_hand_is_refused_before_any_read(
     tmp_path: Path, host: Host, body: str, code: Code, route: int, as_the_app: bool

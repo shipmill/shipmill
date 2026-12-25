@@ -1,8 +1,8 @@
 # The plain text writes of `shipmill gh`
 
 Spec 171's slice 23 (S-171-38, S-171-39): `issue|pr create`, `comment`, `edit`, `close` and `reopen`, and
-their `gh api` forms, run as `ops.text_write` over `forge.gh_text`. A pull request's opening and a review
-have their text checked there and go on through `gh`. What 0.409.0 printed and wrote for each of the
+their `gh api` forms, run as `ops.text_write` over `forge.gh_text`. A review has its text checked there and
+goes on through `gh`; a pull request's opening is refused there ([its page](gh-pr-create.md)). What 0.409.0 printed and wrote for each of the
 recorded calls is in `tests/fixtures/replay/gh_texts.json`, refusals and their codes included, and
 `tests/test_s171_texts.py` holds the branch to it
 
