@@ -2,9 +2,11 @@
 each tested once with a row per command. A command that moves onto `commands.frame.relay` adds its
 row to `RELAYS` and tests here nothing else"""
 
+import datetime as dt
 import io
 import json
 import os
+import re
 import sqlite3
 import subprocess
 import sys
@@ -19,7 +21,8 @@ from shipmill.gitrepo import Git
 from shipmill.store.files import state_folder
 
 from . import questions
-from .write_world import BOT, CONFIG, REPO, World, comment, landed
+from .test_plans import POSTED as PLAN
+from .write_world import BOT, CONFIG, REPO, World, comment, item, landed
 
 TESTS = Path(__file__).resolve().parent
 
@@ -31,21 +34,59 @@ class Relay:
     args: tuple[str, ...]
     item: Mapping[str, Any] = field(default_factory=dict)
     label: str | None = "needs-decision"
+    steps: tuple[str, ...] = ()  # what a dry run says of the writes after it
+
+    @property
+    def writes(self) -> int:
+        """How many writes a whole run makes"""
+        return 1 + (self.label is not None) + len(self.steps)
 
 
 ASKED = comment(101, BOT, questions.question("which way?", ("Take it: lands", "Keep it: waits"), to="amy"))
+DECIDED = comment(
+    102, BOT, questions.decided("contract-change", dt.datetime(2026, 12, 27, tzinfo=dt.UTC), "drop it", to="amy")
+)
+HEAD = {"labels": ("project",)}
+IN_FOCUS = {"labels": ("project", "focus")}
+HELD = {"labels": ("project", "held")}
+IDLE = {"labels": ("project", "needs-decision"), "comments": (ASKED,)}
+WISH = {"labels": ("opportunity",)}
 RELAYS = {
     "decision answer": Relay(("decision", "answer", "7", "1"), {"labels": ("needs-decision",), "comments": (ASKED,)}),
+    "decision veto": Relay(("decision", "veto", "7", "--text", "keep it"), {"comments": (DECIDED,)}, None),
+    "goal-plan answer": Relay(
+        ("goal-plan", "answer", "7", "hold", "--until", "2027-01-15"),
+        {"labels": ("goal-plan", "needs-decision"), "comments": (ASKED,), "body": PLAN},
+    ),
+    "project add": Relay(("project", "add", "7"), label=None, steps=("label: add `project`",)),
+    "project focus": Relay(("project", "focus", "7"), HEAD, None, ("label: add `focus`",)),
+    "project unfocus": Relay(("project", "unfocus", "7"), IN_FOCUS, None, ("label: remove `focus`",)),
+    "project continue": Relay(("project", "continue", "7"), IDLE),
+    "project hold": Relay(("project", "hold", "7"), IDLE, steps=("label: add `held`",)),
+    "project resume": Relay(("project", "resume", "7"), HELD, None, ("label: remove `held`",)),
+    "project stop": Relay(("project", "stop", "7", "--reason", "done elsewhere"), IDLE),
+    "opportunity accept": Relay(("opportunity", "accept", "7", "new"), WISH, None, ("label: add `planned`",)),
+    "opportunity decline": Relay(
+        ("opportunity", "decline", "7", "--reason", "a tool covers it"), WISH, None, ("close: as not planned",)
+    ),
+    "decision note": Relay(("decision", "note", "7", "--text", "keep it"), label=None),
 }
+HEADS = ("project focus", "project unfocus", "project hold", "project resume")  # those that read the heads
 LABELLED = {name: relay for name, relay in RELAYS.items() if relay.label is not None}
+BY_AMY = re.compile(r"^<!-- shipmill:(relay|decision-note) by=amy ", re.MULTILINE)
 POST = f"POST repos/{REPO}/issues/7/comments"
 
 every = pytest.mark.parametrize("relay", RELAYS.values(), ids=RELAYS)
+every_whole = pytest.mark.parametrize(
+    "relay", [relay for name, relay in RELAYS.items() if name not in HEADS], ids=[n for n in RELAYS if n not in HEADS]
+)
 every_labelled = pytest.mark.parametrize("relay", LABELLED.values(), ids=LABELLED)
 
 
 def world_of(tmp_path: Path, relay: Relay, **kw: Any) -> World:
-    return World.at(tmp_path, **{**relay.item, **kw})
+    world = World.at(tmp_path, **{**relay.item, **kw})
+    world.replay.state["items"]["50"] = {"issue": {**item(), "number": 50}, "comments": []}  # a head's check issue
+    return world
 
 
 def argv(relay: Relay, *more: str, by: str = "amy") -> tuple[str, ...]:
@@ -64,7 +105,7 @@ def test_s107_1_with_no_maintainer_role_the_hosts_login_is_the_maintainer(tmp_pa
     world = world_of(tmp_path, relay, config=CONFIG.replace('maintainer = ["amy"]', ""))
     assert world.run(*argv(relay, by="bob")).codes == ["NOT_MAINTAINER"]
     assert world.run(*argv(relay, "--relayed-by", "Codex", by="@Amy")).code == 0  # `World`'s host is amy
-    assert "Relayed by Codex." in world.bodies[-1]
+    assert "ed by Codex." in world.bodies[-1]  # relayed, or a note recorded
 
 
 @every
@@ -87,7 +128,8 @@ def test_s171_4_a_dry_run_shows_the_comment_and_writes_nothing(tmp_path: Path, r
     assert (world.steps, world.row()) == ([], before)
     assert world.run(*argv(relay)).code == 0
     assert world.bodies[-1].startswith(found["lines"][0])  # what it showed is what it writes
-    assert found["lines"][1:] == ([] if relay.label is None else [f"{relay.label}: comes off"])
+    off = [] if relay.label is None else [f"{relay.label}: comes off"]
+    assert found["lines"][1:] == [*off, *relay.steps]
 
 
 @every
@@ -114,9 +156,27 @@ def test_s171_3_a_label_that_fails_names_the_comment_and_a_retry_finishes(
     again = world.run(*argv(relay))
     assert (again.code, again.json["comment"], again.json["already"]) == (0, posted, True)
     assert again.json["label_removed"] is not landed
-    assert world.steps.count(POST) == 1 and world.labels == []
+    assert world.steps.count(POST) == 1 and relay.label not in world.labels
     last = world.run(*argv(relay))
     assert (last.code, last.json["label_removed"]) == (0, False)  # nothing is left
+
+
+# proves: S-171-3, S-171-26
+@every
+@pytest.mark.parametrize("landed", [False, True], ids=["not made", "made, its answer lost"])
+def test_s171_3_the_last_write_that_fails_is_the_one_a_retry_makes(tmp_path: Path, relay: Relay, landed: bool) -> None:
+    world, last = world_of(tmp_path, relay), relay.writes - 1
+    if last:
+        world.fail(last, "HTTP 502: Bad Gateway", landed=landed)
+        broken = world.run(*argv(relay))
+        assert (broken.code, broken.codes, broken.json["written"]) == (2, ["FAILED"], [url_of(world)])
+    assert world.run(*argv(relay)).code == 0
+    made = [step for step in world.steps if step != POST]
+    assert world.steps.count(POST) == 1 and len(made) == last + (1 if last and not landed else 0)
+    before = list(world.steps)
+    again = world.run(*argv(relay))
+    assert (again.code, again.json["already"], again.json["comment"]) == (0, True, url_of(world))
+    assert world.steps == before  # nothing is left
 
 
 @every
@@ -138,7 +198,12 @@ def test_s171_3_a_first_write_that_may_have_landed_says_so_and_a_retry_finds_it(
         assert world.run(*argv(relay)).json["already"] and world.steps.count(POST) == 2
     else:
         assert not world.run(*argv(relay)).json["already"] and world.steps.count(POST) == 3
-    assert len([body for body in world.bodies if "shipmill:relay" in body]) == 1
+    assert len([body for body in world.bodies if BY_AMY.search(body)]) == 1
+
+
+def url_of(world: World) -> str:
+    """The comment the run posted"""
+    return str(world.item["comments"][-1]["html_url"])
 
 
 class Shut(io.StringIO):
@@ -156,7 +221,7 @@ def test_s171_3_a_stdout_that_takes_nothing_still_says_what_was_written(tmp_path
     assert json.loads(done.err)["written"] == [world.item["comments"][-1]["html_url"]]
 
 
-@every
+@every_whole
 def test_s171_3_a_closed_pipe_ends_the_process_with_the_same_code(tmp_path: Path, relay: Relay) -> None:
     """The whole path: the console script, `forge.call`, and a gh on `PATH`"""
     world = world_of(tmp_path, relay)
@@ -172,7 +237,18 @@ def test_s171_3_a_closed_pipe_ends_the_process_with_the_same_code(tmp_path: Path
     assert done.returncode == 2, done.stderr
     state = json.loads((tmp_path / "gh" / "state.json").read_text(encoding="utf-8"))
     assert state["items"]["7"]["comments"][-1]["html_url"] in done.stderr
-    assert len(state["writes"]) == (1 if relay.label is None else 2) and state["unknown"] == []
+    assert len(state["writes"]) == relay.writes and state["unknown"] == []
+
+
+# proves: S-158-7, S-108-15
+@every
+def test_1947_a_run_reads_the_comments_once_and_nothing_after_its_first_write(tmp_path: Path, relay: Relay) -> None:
+    world = world_of(tmp_path, relay)
+    assert world.run(*argv(relay)).code == 0
+    calls = [" ".join(call) for call in world.replay.state["calls"]]
+    assert sum(call.startswith(f"api --paginate repos/{REPO}/issues/7/comments") for call in calls) == 1
+    first = calls.index(f"api repos/{REPO}/issues/7/comments --input -")
+    assert len(calls) - first == relay.writes
 
 
 # -- the item cache ----------------------------------------------------------------------------
@@ -189,7 +265,7 @@ def test_s171_5_the_caches_row_shows_the_writes_that_landed(tmp_path: Path, rela
     assert world.run(*argv(relay)).code == (2 if breaks else 0)
     row = world.row()
     assert row is not None
-    [posted] = row.comments
+    posted = row.comments[-1]
     assert posted.opening is not None and posted.author.login == BOT
     assert (relay.label in [str(name) for name in row.labels]) is breaks
 
@@ -216,7 +292,7 @@ def test_s171_5_a_cache_that_cant_be_written_changes_neither_result_nor_code(tmp
     held.close()
     done = world.run(*argv(relay), "--json")
     assert (done.code, done.json["ok"]) == (0, True), done
-    assert len(world.steps) == (1 if relay.label is None else 2)
+    assert len(world.steps) == relay.writes
 
 
 # -- the settings ------------------------------------------------------------------------------

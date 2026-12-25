@@ -2,23 +2,18 @@
 zone is the newest trusted question's. S-131-7 and S-131-8 (`queue`, `status --summary` and
 `status --item --json`) are dropped in #3048, see D-205"""
 
-import datetime as dt
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from shipmill import question_family
 from shipmill.agent_marker import marked
-from shipmill.cli import main
 from shipmill.decision_label import Comment, known_zones, question_zone
 
 from . import questions
-from .test_answer import FakeGh as PlanGh
-from .test_app_gh import Host, checkout
-from .test_app_token import MintApi
-from .test_moves import URL, FakeGh, cli
-from .test_moves import host as host
+from .test_plans import POSTED as PLAN
 from .write_world import CONFIG, World, comment
 
 BASE = '[agents]\nprompt = "/t"\nidentity = "host"\n'
@@ -52,59 +47,31 @@ def no_label_command(calls: Sequence[Sequence[str]]) -> bool:
 # -- S-131-6: the moves
 
 
+POSED = comment(101, BOT, questions.question("which way?", ("Take it", "Keep it"), to="amy"))
+
+
 @pytest.mark.parametrize("key", list(KEYS))
 @pytest.mark.parametrize(
-    ("entity", "args"),
-    [("project", ("focus",)), ("opportunity", ("accept", "7", "G-6"))],
+    ("args", "item"),
+    [
+        (("decision", "answer", "7", "1"), {"labels": ("needs-decision",), "comments": (POSED,)}),
+        (("goal-plan", "answer", "7", "accept"), {"labels": ("goal-plan",), "body": PLAN}),
+        (("project", "focus", "7"), {"labels": ("project",)}),
+        (("opportunity", "accept", "7", "new"), {"labels": ("opportunity",)}),
+    ],
 )
-def test_s131_6_project_and_opportunity_print_no_state_line_and_run_no_label_command(
-    tmp_path: Path,
-    host: Host,
-    capsys: pytest.CaptureFixture[str],
-    key: str,
-    entity: str,
-    args: tuple[str, ...],
+def test_s131_6_a_move_prints_no_state_line_and_runs_no_label_command(
+    tmp_path: Path, args: tuple[str, ...], item: dict[str, Any], key: str
 ) -> None:
-    root = checkout(tmp_path, BASE + KEYS[key])
-    (root / "docs").mkdir(exist_ok=True)
-    (root / "docs" / "product.md").write_text(GOALS, encoding="utf-8")
-    gh = FakeGh(labels=(entity,))
-    assert cli(root, host, gh, *args, entity=entity) == 0
-    assert capsys.readouterr().out.splitlines() == [URL]
-    assert no_label_command(gh.calls)
-
-
-@pytest.mark.parametrize("key", list(KEYS))
-def test_s131_6_decision_answer_prints_no_state_line_and_runs_no_label_command(tmp_path: Path, key: str) -> None:
     """The deprecated key, which the old reader passed over, is refused with its edit (spec 171, choice 4)"""
     config = CONFIG.replace('identity = "host"\n', f'identity = "host"\n{KEYS[key]}')
-    posed = comment(101, BOT, questions.question("which way?", ("Take it", "Keep it"), to="amy"))
-    world = World.at(tmp_path, labels=("needs-decision",), comments=(posed,), config=config)
-    done = world.run("decision", "answer", "7", "1", "--by", "amy", tty=True)
+    world = World.at(tmp_path, config=config, **item)
+    done = world.run(*args, "--by", "amy", tty=True)
     if KEYS[key]:
         assert (done.code, world.steps) == (2, []) and "take state_labels out of" in done.out
         return
     assert (done.code, done.out.count("\n")) == (0, 1) and done.out.startswith("https://")
     assert no_label_command(world.replay.state["calls"])
-
-
-@pytest.mark.parametrize("key", list(KEYS))
-def test_s131_6_goal_plan_answer_prints_no_state_line_and_runs_no_label_command(
-    tmp_path: Path, host: Host, capsys: pytest.CaptureFixture[str], key: str
-) -> None:
-    root = checkout(tmp_path, BASE + KEYS[key])
-    gh = PlanGh()
-    code = main(
-        ["--repo", str(root), "goal-plan", "answer", "7", "accept", "--by", "amy"],
-        api=MintApi(expires_from=dt.datetime.now(dt.UTC)),
-        environ=host.env(),
-        home=host.home,
-        gh_capture=gh,
-        login=lambda: "amy",
-    )
-    assert code == 0
-    assert not any(line.startswith("state:") for line in capsys.readouterr().out.splitlines())
-    assert no_label_command(gh.calls)
 
 
 def test_s117_5_the_zone_is_the_newest_trusted_questions() -> None:

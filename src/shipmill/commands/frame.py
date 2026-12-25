@@ -140,6 +140,15 @@ type Record = Callable[[RelayHub, frozenset[str], Relay, argparse.Namespace], op
 
 def relay(parser: Arguments, record: Record, argv: Sequence[str], at: At[RelayHub]) -> ops.Effect[ops.Recorded]:
     """The operation of a command whose parser `relay_arguments` made, run at the desk of its `--repo`"""
+    return desk_relay(parser, lambda here, given, args: record(here.hub, here.maintainers(), given, args), argv, at)
+
+
+type DeskRecord[H] = Callable[[Desk[H], Relay, argparse.Namespace], ops.Effect[ops.Recorded]]
+"""A relay's operation, given the whole desk, for one that reads more than the item"""
+
+
+def desk_relay[H](parser: Arguments, record: DeskRecord[H], argv: Sequence[str], at: At[H]) -> ops.Effect[ops.Recorded]:
+    """`relay` for an operation that takes the desk"""
     args = parser.parse_args(argv)
     given = Relay(
         command=parser.prog.removeprefix("shipmill "),
@@ -149,4 +158,4 @@ def relay(parser: Arguments, record: Record, argv: Sequence[str], at: At[RelayHu
         dry_run=args.dry_run,
     )
     here = at(args.repo, given.command, write=not given.dry_run)
-    return here.carry(lambda: record(here.hub, here.maintainers(), given, args))
+    return here.carry(lambda: record(here, given, args))

@@ -20,6 +20,7 @@ from typing import Any, Self
 
 NOW = "2026-12-24T12:00:00Z"
 COMMENTS = re.compile(r"repos/([^/]+/[^/]+)/issues/(\d+)/comments(?:\?.*)?")
+SUBS = re.compile(r"repos/[^/]+/[^/]+/issues/(\d+)/sub_issues")
 COMMENT = re.compile(r"repos/([^/]+/[^/]+)/issues/comments/(\d+)")
 REVIEWS = re.compile(r"repos/([^/]+/[^/]+)/pulls/(\d+)/reviews(?:\?.*)?")
 ITEM = re.compile(r"repos/([^/]+/[^/]+)/issues/(\d+)")
@@ -35,14 +36,15 @@ class Unrecorded(AssertionError):
 class Replay:
     """state holds the recording and grows with the writes: `viewer`, `repo`, `items` by number
     (`{"issue": ..., "comments": [...]}`), a pull request's `reviews` by its number, `refs` by name and
-    `commits` by sha, `reads` by the arguments joined, `writes`, `calls` and `unknown`. `fail` breaks a
-    write by its place, from 0: `{"0": {"stderr": ..., "landed": bool}}`"""
+    `commits` by sha, `reads` by the arguments joined, `labels`, the repo's own, `writes`, `calls` and
+    `unknown`. An item's `subs` are its sub-issues as REST gives them, and `edited` its body's last edit.
+    `fail` breaks a write by its place, from 0: `{"0": {"stderr": ..., "landed": bool}}`"""
 
     def __init__(self, state: dict[str, Any]) -> None:
         self.state = state
         for name in ("items", "reviews", "refs", "commits", "reads", "fail"):
             state.setdefault(name, {})
-        for name in ("writes", "calls", "unknown"):
+        for name in ("writes", "calls", "unknown", "labels"):
             state.setdefault(name, [])
 
     @classmethod
@@ -75,6 +77,14 @@ class Replay:
             return code, ("HTTP/2.0 200 OK\r\n\r\n" + out if "--include" in words and code == 0 else out), err
         if words[:1] in (["issue"], ["pr"]) and words[1:2] == ["edit"]:
             return self._edit(words)
+        if words[:2] == ["issue", "close"] and words[3:] == ["-R", self.state["repo"], "--reason", "not planned"]:
+            route = f"repos/{self.state['repo']}/issues/{words[2]}"
+            fields = {"state": "closed", "state_reason": "not_planned"}
+            return self._api(
+                ["api", "-X", "PATCH", route, *(w for f in fields.items() for w in ("-f", "=".join(f)))], None
+            )
+        if words[:2] == ["label", "create"]:
+            return self._write("LABEL", words[2], {}, lambda: self.state["labels"].append(words[2]), "")
         return self._recorded(words)
 
     def _recorded(self, words: list[str]) -> tuple[int, str, str]:
@@ -98,6 +108,13 @@ class Replay:
             item = self._item(str(fields["number"]))
             if item is not None and f"{fields['owner']}/{fields['name']}" == self.state["repo"]:
                 return 0, _jq({"data": {"repository": {"issueOrPullRequest": _texts(item)}}}, jq), ""
+        if route == "graphql" and "lastEditedAt" in str(fields.get("query")):
+            edited = (self._item(str(fields["number"])) or {}).get("edited")
+            return 0, _jq({"data": {"repository": {"issue": {"lastEditedAt": edited}}}}, jq), ""
+        if route == f"repos/{self.state['repo']}/labels" and method == "GET":
+            return 0, _jq([{"name": name} for name in self.state["labels"]], jq), ""
+        if (found := SUBS.fullmatch(route)) and method == "GET":
+            return 0, _jq((self._item(found[1]) or {}).get("subs", []), jq), ""
         if route == "user":
             return 0, _jq({"login": self.state["viewer"]}, jq), ""
         if route == f"repos/{self.state['repo']}" and method == "GET":

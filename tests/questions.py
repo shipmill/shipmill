@@ -1,23 +1,24 @@
 """The needs-decision family's comments as shipmill writes them, for tests: each body comes from the
 writer that posts it (`asking.ask_body`, `asking.decided_body`, `ops.decision_answer`,
-`decision_note.compose`), marked as `shipmill gh` marks it, so a test's fixture follows when a
+`ops.decision_note`), marked as `shipmill gh` marks it, so a test's fixture follows when a
 writer's format changes (spec 160, #2960). A test that checks a format itself keeps its own text"""
 
 import datetime as dt
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from shipmill import answer, asking, decision_note
+from shipmill import asking
 from shipmill.agent_marker import marked
 from shipmill.decision_label import WITHDRAWN
 from shipmill.domain.author import Association, Author
 from shipmill.domain.items import item_text
 from shipmill.domain.items.thread import Post, Thread
 from shipmill.domain.marks import question_family
-from shipmill.model import Commented, CommentEdited, ItemRef, Kind, Labelled, LabelName, Labels
+from shipmill.model import Commented, CommentEdited, ItemRef, Kind, Labelled, Labels
 from shipmill.ops.decision_answer import Answer, Basis
 from shipmill.ops.decision_answer import answer as answer_question
-from shipmill.ops.relay import Relay
+from shipmill.ops.decision_note import note_body
+from shipmill.ops.relay import AGENT, Relay
 
 BOT = "shipmill-demo[bot]"
 MAINTAINER = "romamo"
@@ -79,24 +80,6 @@ def withdrawn(text: str = "The ask moved to another pull request") -> str:
     return marked(f"{WITHDRAWN}\n{text}")
 
 
-def item(*comments: answer.Comment, labels: Sequence[str] = ("needs-decision",)) -> answer.Item:
-    """An open issue holding comments, as `decision answer` and `decision note` read one"""
-    return answer.Item(
-        NUMBER,
-        Kind.ISSUE,
-        True,
-        Labels.of(LabelName(name) for name in labels),
-        "",
-        "2026-11-01T10:00:00Z",
-        tuple(comments),
-    )
-
-
-def asked(body: str | None = None, *, at: str = ASKED_AT, database_id: str = "") -> answer.Comment:
-    """The App's question comment"""
-    return answer.Comment(BOT, "NONE", question() if body is None else body, at, database_id)
-
-
 @dataclass(frozen=True)
 class Shown:
     """The hub of a dry run on one item: it reads the item and writes nothing"""
@@ -145,5 +128,4 @@ def relay(
 
 def note(choice: str = "ship it", *, by: str = MAINTAINER, until: str | None = None) -> str:
     """A decision note as `shipmill decision note` writes it (S-144-3)"""
-    request = decision_note.NoteRequest(NUMBER, by, choice, until)
-    return marked(decision_note.compose(item(labels=()), request, BOT, frozenset({by})))
+    return marked(note_body(question_family.Note(by, choice, until), AGENT))

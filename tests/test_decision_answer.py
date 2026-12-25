@@ -197,9 +197,8 @@ def test_s107_3_a_legacy_question_is_asked_again_and_a_persons_own_is_none(tmp_p
     [
         read_reply(2),
         [ours(12, WITHDRAWN, 2)],
-        [comment(12, BOT, questions.relay(1, by="bob", asked_body=QUESTION), at(2))],
     ],
-    ids=["a reply that was read", "taken back", "another person's relay"],
+    ids=["a reply that was read", "taken back"],
 )
 def test_s107_3_a_settled_question_is_no_open_one(tmp_path: Path, after: list[dict[str, Any]]) -> None:
     world = opened(tmp_path, *after)
@@ -214,8 +213,9 @@ def test_s107_3_a_settled_question_is_no_open_one(tmp_path: Path, after: list[di
         ([asked(), asked(102, minute=2)], 102),
         ([asked(), asked(102, minute=2), ours(103, WITHDRAWN, 3)], 101),  # D-182
         ([comment(101, "bob", QUESTION, at(1), "OWNER")], 101),  # a trusted person's question counts (#1340)
+        ([asked(), comment(12, BOT, questions.relay(1, by="bob", asked_body=QUESTION), at(2))], 101),  # S-171-46
     ],
-    ids=["unread reply", "the newest", "the newest taken back", "a person's"],
+    ids=["unread reply", "the newest", "the newest taken back", "a person's", "a relay of no maintainer"],
 )
 def test_2737_the_relay_names_the_newest_question_that_stands_whatever_the_label(
     tmp_path: Path, comments: list[dict[str, Any]], question: int

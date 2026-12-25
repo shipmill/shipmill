@@ -22,12 +22,7 @@ CLOCK = re.compile(r"^Updated \d{4}-\d\d-\d\d \d\d:\d\d UTC$", re.MULTILINE)  # 
 
 # what section 5 changes in every operation's object, and what the result gained: a new field here
 # is a change its callers see
-GAINED = {
-    "decision_answer": {"already", "lines"},
-    "progress": {"already", "lines"},
-    "readings_record": {"already", "lines"},
-    "readings_show": set[str](),
-}
+GAINED = {name: set[str]() if name == "readings_show" else {"already", "lines"} for name in NAMES}
 
 # the runs that end otherwise than the release's did, by name, each with the rule that says so
 CHANGED = {
@@ -43,6 +38,28 @@ CHANGED = {
     ("readings_record", "the body again"): "the comment already says it, where the release wrote it once more",
     ("readings_record", "edited since"): "`fix` names the command in the form this shipmill runs as",
     ("readings_record", "the write fails"): "`message` says what GitHub answered",
+    **{
+        (name, "refused"): "S-171-2: every broken rule, a fix in `fix`, and the rule that stands now (#3242)"
+        for name in ("decision_note", "decision_veto", "goal__plan_answer", "opportunity_moves", "project_moves")
+    },
+    **{
+        (name, "twice"): "S-171-3, #3226: the same words again are `already`, and nothing is written twice"
+        for name in ("decision_note", "decision_veto", "goal__plan_answer", "opportunity_moves", "project_moves")
+    },
+    **{
+        (name, step): "S-171-3: `written` is a list, the message says what GitHub answered, `fix` that a rerun finishes"
+        for name, step in (
+            ("decision_note", "write fails"),
+            ("decision_veto", "write fails"),
+            ("goal__plan_answer", "label fails"),
+            ("opportunity_moves", "close fails"),
+            ("project_moves", "label fails"),
+        )
+    },
+    **{
+        (name, "retry"): "S-171-3: a retry makes the step that is left, where the release posted a second relay"
+        for name in ("goal__plan_answer", "opportunity_moves", "project_moves")
+    },
 }
 
 # the runs of `review record`, which printed text alone, that say otherwise than the release did

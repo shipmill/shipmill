@@ -3,11 +3,13 @@
 import datetime as dt
 from dataclasses import dataclass, replace
 
-from shipmill.domain.author import Author
-from shipmill.domain.items.item import Remark
+from shipmill.domain.author import Association, Author
+from shipmill.domain.items.item import ItemFacts, Remark, TextFacts
 from shipmill.domain.items.item_text import own_text, same_login, text_asks, text_marks
 from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.label import Labels
+from shipmill.domain.marks.agent_marker import marked
+from shipmill.domain.marks.codec import CommentRef
 from shipmill.domain.reference import ItemRef
 
 
@@ -50,9 +52,25 @@ class Thread:
             found.append(Remark(post.author, post.at, own, post.id, post.edited, marks, malformed, asks))
         return tuple(found)
 
+    def facts(self, app: str | None = None) -> ItemFacts:
+        """The item as a rule over facts reads it: its body and its comments, as `remarks` gives them"""
+        opened, (owner, name) = self.opened, self.ref.repo.split("/")
+        marks, malformed = text_marks(opened.body, opened.author, opened.at, (owner, name), app)
+        own = own_text(opened.body, opened.author, app)
+        body = TextFacts(CommentRef(None), opened.author, opened.at, opened.edited, own, marks, malformed)
+        said = self.remarks(app)
+        return ItemFacts(
+            self.ref, self.kind, self.open, labels=self.labels, author=opened.author, comments=said, body=body
+        )
+
     def with_post(self, post: Post) -> Thread:
         """The thread once `post` is its newest comment"""
         return replace(self, posts=(*self.posts, post))
+
+    def as_posted(self, body: str) -> Thread:
+        """The thread as its readers find it once shipmill's writer has posted `body`"""
+        writer = Author(self.viewer, Association.NONE, self.viewer.endswith("[bot]"))
+        return self.with_post(Post(writer, self.after(), marked(body)))
 
     def after(self) -> dt.datetime:
         """A time after every comment, when the next one is posted at the earliest"""

@@ -6,7 +6,6 @@ gh is stood in for, so no test reaches the network"""
 import ast
 import dataclasses
 import datetime as dt
-import functools
 import json
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -14,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import cli, item_cache, moves, operations
+from shipmill import cli, item_cache, operations
 from shipmill.agent_marker import marked
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
@@ -23,26 +22,26 @@ from shipmill.model import Change, ItemFacts, ItemRef, Kind, Known, Unread
 from . import questions
 from . import writes as wt
 from .conftest import POLICY
-from .test_answer import QUESTION, at
 from .test_app import REPO, FakeSigner, key_file
 from .test_app_gh import WITH_APP, Host, checkout, default_branch, host
 from .test_app_token import MintApi
 from .test_moves import intake
-from .test_plans import POSTED as PLAN
 from .test_progress_wait import Chains, Item, shipmill
 
 __all__ = ["host"]  # the fixture, shared with test_app_gh
 
 BOT = "shipmill-demo[bot]"
 HOST_CONFIG = '[agents]\nprompt = "/t"\nidentity = "host"\n'
+QUESTION = questions.question(
+    "which way?", ("Take every recommendation: it lands", "Keep it open: nothing lands"), to="amy"
+)
 READ_AT = dt.datetime(2026, 12, 15, 9, 0, tzinfo=dt.UTC)
 CONTROL = ItemRef(REPO, 99)  # an item no operation here writes on: its row stays
 DECIDED = questions.decided("contract-change", dt.datetime(2026, 12, 2, 14, tzinfo=dt.UTC), "x", to="amy")
-GOALS = (
-    "# Demo\n\n## Mission\n\nShip widgets.\n\n## Users\n\n- U-1: Buyers\n\n## Goals\n\n"
-    "- G-6: Buyers can track a widget. Check: `track` names its van. By: 2026-12-31\n\n"
-    "## Non-goals\n\n- N-1: Vans\n\n## Quality bar\n\n- Q-1: Tests pass\n"
-)
+
+
+def at(minute: int) -> str:
+    return f"2026-11-20T10:{minute:02d}:00Z"
 
 
 @dataclass
@@ -159,11 +158,6 @@ def plan_file(root: Path) -> str:
     return str(path)
 
 
-def goals(root: Path) -> None:
-    (root / "docs").mkdir(exist_ok=True)
-    (root / "docs" / "product.md").write_text(GOALS, encoding="utf-8")
-
-
 def notify(root: Path) -> None:
     """The default branch's config letting agents decide an interpretation and tell (S-150-8)"""
     config = POLICY + HOST_CONFIG + '\n[decisions]\ninterpretation = "notify"\n'
@@ -188,13 +182,8 @@ def _asked() -> tuple[tuple[str, str, str], ...]:
 
 ASK = ("--to", "amy", "--question", "keep it?", "--option", "Keep: x", "--option", "Drop: y", "--zone", "scope")
 BY = ("--by", "amy")
-LABELS = {"add": (), "resume": ("project", "held"), "unfocus": ("project", "focus")}
 # S-158-23: each operation cli.OPERATIONS registers, run so that it writes
 CASES: dict[str, Case] = {
-    "decision note": Case(("decision", "note", "7", "--text", "keep it", *BY)),
-    "decision veto": Case(
-        ("decision", "veto", "7", "--text", "keep it", *BY), lambda: Gh(thread=((BOT, "NONE", DECIDED),))
-    ),
     "decision ask": Case(("decision", "ask", "7", *ASK)),
     "decision decide": Case(
         (
@@ -214,20 +203,6 @@ CASES: dict[str, Case] = {
         ),
         setup=notify,
     ),
-    "goal-plan answer": Case(("goal-plan", "answer", "7", "accept", *BY), lambda: Gh(labels=("goal-plan",), body=PLAN)),
-    "opportunity accept": Case(
-        ("opportunity", "accept", "7", "G-6", *BY), lambda: Gh(labels=("opportunity",)), setup=goals
-    ),
-    "opportunity decline": Case(
-        ("opportunity", "decline", "7", "--reason", "no", *BY), lambda: Gh(labels=("opportunity",))
-    ),
-    **{
-        f"project {verb}": Case(
-            ("project", verb, "7", *BY, *(("--reason", "done") if verb == "stop" else ())),
-            functools.partial(Gh, labels=LABELS.get(verb, ("project",))),
-        )
-        for verb in ("add", "focus", "unfocus", "continue", "hold", "resume", "stop")
-    },
     "triage verdict": Case(("triage", "verdict", "7", "implement")),
     "wait": Case(
         ("wait", "5", "--on", f"{REPO}#7", "--why", "the parser lands first"),
@@ -275,7 +250,7 @@ def test_s158_23_each_operations_run_deletes_the_rows_of_the_items_it_touched(
 def test_s158_23_a_dry_run_touches_nothing_and_drops_no_row(tmp_path: Path, host: Host) -> None:
     root = checkout(tmp_path, HOST_CONFIG)
     folder = seed(root, [ItemRef(REPO, 7)])
-    assert run(root, host, Gh(), ["decision", "note", "7", "--text", "keep it", *BY, "--dry-run", "--json"]) == 0
+    assert run(root, host, Gh(), ["decision", "ask", "7", *ASK, "--dry-run", "--json"]) == 0
     assert cached(folder, [ItemRef(REPO, 7), CONTROL]) == {ItemRef(REPO, 7), CONTROL}
 
 
@@ -327,7 +302,7 @@ def test_s158_23_an_unregistered_operation_is_refused_by_the_shared_path(tmp_pat
         cli._settled(tmp_path, "pool take", operations.Done("u", False, False, touched=()), lambda root, cache: None)
 
 
-OPERATION_MODULES = ("answer", "moves", "decision_note", "decision_veto", "asking", "wait", "link")
+OPERATION_MODULES = ("moves", "asking", "wait", "link")
 
 
 # proves: S-158-23
@@ -343,30 +318,3 @@ def test_s158_23_no_operation_deletes_a_row_itself(module: str) -> None:
         node.func.attr for node in ast.walk(tree) if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
     }
     assert not calls & {"forget", "settle"}
-
-
-# -- S-158-7: a lifecycle move ----------------------------------------------------------------
-
-
-# proves: S-158-7
-def test_s158_7_a_lifecycle_moves_done_names_its_item() -> None:
-    from .test_moves import FakeHub, issue
-
-    hub = FakeHub(issue())
-    done = moves.run(moves.Request(moves.Verb.HOLD, 7, "amy"), hub, frozenset({"amy"}), lambda _line: None)
-    assert done.touched == (ItemRef("o/r", 7),)
-
-
-# proves: S-158-7
-@pytest.mark.parametrize("verb", ["hold", "focus"])
-def test_s158_7_the_row_goes_after_the_moves_writes_and_the_move_reads_nothing_after_them(
-    tmp_path: Path, host: Host, verb: str
-) -> None:
-    root = checkout(tmp_path, HOST_CONFIG)
-    folder = seed(root, [ItemRef(REPO, 7)])
-    gh = Gh(labels=("project",), folder=folder)
-    assert run(root, host, gh, ["project", verb, "7", *BY]) == 0
-    writes = gh.writes()
-    assert writes and writes == list(range(writes[0], len(gh.calls)))  # nothing read after the first write
-    assert all(gh.rows)  # the row held through every call, the writes included
-    assert cached(folder, [ItemRef(REPO, 7), CONTROL]) == {CONTROL}  # and is gone once they are done

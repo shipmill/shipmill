@@ -10,7 +10,6 @@ from typing import Any
 
 import pytest
 
-from shipmill import answer as answer_mod
 from shipmill import github, item_list, model
 from shipmill.domain.gate import pull_change
 from shipmill.domain.items.credit import FiledIssue
@@ -233,7 +232,6 @@ def test_s151_5_the_list_read_holds_github_s_spelling() -> None:
 
 DECLARED: list[tuple[type, object]] = [
     (item_list.Listed, Labels),
-    (answer_mod.Item, Labels),
     (FiledIssue, Labels),
     (PoolItem, Labels),
     (github.Issue, Labels),

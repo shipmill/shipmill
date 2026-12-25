@@ -5,7 +5,6 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from shipmill import cli_command
-from shipmill.domain.author import Association, Author
 from shipmill.domain.grammar import OPTION, RECOMMENDED
 from shipmill.domain.items import answers, item_rules
 from shipmill.domain.items.item_text import same_login
@@ -13,7 +12,6 @@ from shipmill.domain.items.label import NEEDS_DECISION
 from shipmill.domain.items.label_registry import GOAL_PLAN
 from shipmill.domain.items.thread import Post, Thread
 from shipmill.domain.marks import question_family
-from shipmill.domain.marks.agent_marker import marked
 from shipmill.ops.effect import Effect, Recorded
 from shipmill.ops.refusal import Code, Refusal, collect, refuse
 from shipmill.ops.relay import OWN, Relay, RelayHub, not_maintainer, one_line, record, relay_body
@@ -46,8 +44,7 @@ class Answer:
 
 @dataclass(frozen=True, slots=True)
 class Asked:
-    """An item's newest standing question: its comment, what came after it, and whether anything
-    there answers it or takes it back"""
+    """An item's newest standing question: its comment, what came after it, and whether an answer settles it"""
 
     post: Post
     after: tuple[Post, ...]
@@ -64,9 +61,9 @@ class Asked:
         return found
 
 
-def asked(thread: Thread) -> Asked | None:
+def asked(thread: Thread, maintainers: frozenset[str]) -> Asked | None:
     """The newest question the App or a trusted person asked, each one taken back left out; None
-    without one. The label is no part of it"""
+    without one. `answers.answer`, the one rule, says whether it is settled; the label is no part of it"""
     remarks, viewer = thread.remarks(), thread.viewer
     turns = item_rules.remark_turns(remarks, viewer)
     kept = answers.standing(turns)
@@ -75,8 +72,7 @@ def asked(thread: Thread) -> Asked | None:
     at = item_rules.asked_at(live, None) if at is None else at
     if at is None:
         return None
-    after = [turns[i] for i in kept[at + 1 :]]
-    settled = any(turn.relay is not None or turn.reading is not None or turn.withdraws for turn in after)
+    settled = answers.answer([turns[i] for i in kept], at, answers.answerers(maintainers)) is not None
     posts = [thread.posts[i] for i in kept[at:]]
     return Asked(posts[0], tuple(posts[1:]), settled)
 
@@ -105,7 +101,7 @@ def answer(hub: RelayHub, maintainers: frozenset[str], given: Answer) -> Effect[
     makes the step that is left, or none"""
     relay = given.relay
     thread = hub.thread(relay.number)
-    found = asked(thread)
+    found = asked(thread, maintainers)
     posted = None if found is None else recorded(given, found, thread)
     options = {} if found is None else found.options()
     is_open = found is not None and (posted is not None or not found.settled)
@@ -121,7 +117,7 @@ def answer(hub: RelayHub, maintainers: frozenset[str], given: Answer) -> Effect[
     assert found is not None  # no_question refused an item without one
     body = _body(given, found, options, thread)
     if posted is None:
-        _read_back(given, body, thread)
+        _read_back(given, body, thread, maintainers)
     return record(hub, relay, thread, body, posted, NEEDS_DECISION)
 
 
@@ -180,11 +176,10 @@ def _body(given: Answer, found: Asked, options: dict[int, str], thread: Thread) 
     return relay_body(thread.ref.repo, keys, prose, given.relay.relayed_by)
 
 
-def _read_back(given: Answer, body: str, thread: Thread) -> None:
+def _read_back(given: Answer, body: str, thread: Thread, maintainers: frozenset[str]) -> None:
     """Refuse a comment its own readers wouldn't count as this answer"""
-    viewer = Author(thread.viewer, Association.NONE, thread.viewer.endswith("[bot]"))
-    after = thread.with_post(Post(viewer, thread.after(), marked(body)))
-    found = asked(after)
+    after = thread.as_posted(body)
+    found = asked(after, maintainers)
     if found is None or not found.settled or recorded(given, found, after) != after.posts[-1]:
         said = f"#{thread.ref.number}'s readers wouldn't count the relay as this answer; nothing was written"
         raise refuse(Code.NOT_READ_BACK, said)

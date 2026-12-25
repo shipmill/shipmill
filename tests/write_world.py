@@ -5,6 +5,7 @@ through the runner, as the console script does"""
 import datetime as dt
 import functools
 import importlib
+import inspect
 import io
 import json
 from collections.abc import Sequence
@@ -14,6 +15,7 @@ from typing import Any
 
 from shipmill import commands
 from shipmill.commands import entry, frame
+from shipmill.domain.items.intake_shown import Active, HeadShown
 from shipmill.domain.items.item import ItemFacts
 from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.label import Labels
@@ -21,6 +23,7 @@ from shipmill.domain.reference import ItemRef
 from shipmill.forge.item_hub import ItemHub
 from shipmill.forge.writer import AppReach, Writer
 from shipmill.gitrepo import Git
+from shipmill.ops.project_moves import Heads
 from shipmill.store.cache import Cache, NoReads
 from shipmill.store.files import state_folder
 
@@ -36,6 +39,15 @@ QUESTION_ID = 101
 CACHED_AT = dt.datetime(2026, 12, 20, 11, tzinfo=dt.UTC)
 
 
+REPO_LABELS = ("project", "focus", "held", "planned")
+
+
+def heads_in(state: str, check: int | None = 50, room: int | None = None) -> Heads:
+    """Item 7 as a head in this state, with its check issue, and the free slots under a limit of 2"""
+    head = HeadShown(NUMBER, state, "Which way?", "", None, check, {})
+    return Heads({NUMBER: head}, None if room is None else Active(REPO, 2, 2 - room, room))
+
+
 def comment(id_: int, login: str, body: str, at: str = ASKED_AT, association: str = "NONE") -> dict[str, Any]:
     """A comment as REST gives it"""
     return {
@@ -49,12 +61,14 @@ def comment(id_: int, login: str, body: str, at: str = ASKED_AT, association: st
     }
 
 
-def item(labels: Sequence[str] = (), *, state: str = "open", pull: bool = False, body: str = "") -> dict[str, Any]:
+def item(
+    labels: Sequence[str] = (), *, state: str = "open", pull: bool = False, body: str = "", title: str = "Which way?"
+) -> dict[str, Any]:
     """An issue, or a pull request, as REST's issues route gives it"""
     found = {
         "number": NUMBER,
         "state": state,
-        "title": "Which way?",
+        "title": title,
         "body": body,
         "labels": [{"name": name} for name in labels],
         "user": {"login": BOT, "type": "Bot"},
@@ -126,6 +140,8 @@ class World:
     environ: dict[str, str] = field(default_factory=dict)
     reach: AppReach | None = None
     given: dict[str, dict[str, Any]] = field(default_factory=dict)  # what a command's `run` takes, by module
+    heads: Heads = field(default_factory=lambda: heads_in("PROJECT_ACTIVE"))  # what a project move reads
+    now: dt.datetime = dt.datetime(2026, 12, 24, 12, 0, 30, tzinfo=dt.UTC)  # just after replay.NOW
 
     @classmethod
     def at(
@@ -137,7 +153,8 @@ class World:
         config = kw.pop("config", CONFIG)
         TEMPLATES.copy(root, ("write_world", config), lambda tree: scratch(tree, config))
         held = {str(NUMBER): {"issue": item(labels, **kw), "comments": list(comments)}}
-        return cls(root, guarded_home(tmp_path / "home"), Replay({"repo": REPO, "viewer": BOT, "items": held}))
+        state = {"repo": REPO, "viewer": BOT, "items": held, "labels": list(REPO_LABELS)}
+        return cls(root, guarded_home(tmp_path / "home"), Replay(state))
 
     @property
     def item(self) -> dict[str, Any]:
@@ -158,6 +175,40 @@ class World:
     def steps(self) -> list[str]:
         """Each write asked for, in order: its method and target"""
         return [f"{w['method']} {w['target']}" for w in self.replay.writes]
+
+    def node(self) -> dict[str, Any]:
+        """The item as intake reads an issue from GraphQL"""
+
+        def author(user: dict[str, Any]) -> dict[str, str]:
+            return {"login": user["login"].removesuffix("[bot]"), "__typename": user["type"]}
+
+        issue = self.item["issue"]
+        closed = {"stateReason": "NOT_PLANNED", "closedAt": "2026-12-24T12:05:00Z"}
+        return {
+            "number": NUMBER,
+            "url": f"https://github.com/{REPO}/issues/{NUMBER}",
+            "title": issue["title"],
+            "body": issue["body"],
+            "createdAt": issue["created_at"],
+            "state": issue["state"].upper(),
+            **(closed if issue["state"] == "closed" else {"stateReason": None, "closedAt": None}),
+            "reactions": {"totalCount": 0},
+            "author": author(issue["user"]),
+            "authorAssociation": issue["author_association"],
+            "labels": {"pageInfo": {"hasNextPage": False}, "nodes": [{"name": name} for name in self.labels]},
+            "comments": {
+                "nodes": [
+                    {
+                        "author": author(found["user"]),
+                        "authorAssociation": found["author_association"],
+                        "body": found["body"],
+                        "createdAt": found["created_at"],
+                        "databaseId": found["id"],
+                    }
+                    for found in self.item["comments"]
+                ]
+            },
+        }
 
     def fail(self, write: int, stderr: str = "gh: HTTP 422", *, landed: bool = False) -> None:
         """Break the write at this place, from 0; landed for one that went through all the same"""
@@ -180,11 +231,12 @@ class World:
 
     def load(self, name: str) -> commands.Command:
         module = importlib.import_module(f"shipmill.commands.{name}")
-        return _Placed(
-            module.HELP,
-            functools.partial(module.run, at=self.desk, **self.given.get(name, {})),
-            getattr(module, "OWN_TEXT", False),
+        asked = inspect.signature(module.run).parameters
+        ours = {"at": self.desk, "heads": lambda desk, viewer: self.heads, "now": self.now}
+        run = functools.partial(
+            module.run, **{key: value for key, value in ours.items() if key in asked}, **self.given.get(name, {})
         )
+        return _Placed(module.HELP, run, getattr(module, "OWN_TEXT", False))
 
     def cache(self) -> Cache:
         folder = state_folder(self.root)

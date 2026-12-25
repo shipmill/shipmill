@@ -13,12 +13,13 @@ from typing import Any
 
 import pytest
 
-from shipmill import answer, item_cache, item_rules, model, question_family
+from shipmill import item_cache, item_rules, model, question_family
 from shipmill.agent_marker import carries, marked
 from shipmill.decision_label import WITHDRAWN
 from shipmill.domain.items import readings
 from shipmill.errors import ReleaseError
 from shipmill.item_cache import Cache
+from shipmill.ops.relay import relay_body
 from shipmill.state import triage
 
 from . import configs, questions, threads
@@ -50,7 +51,7 @@ def author(login: str, bot: bool = False) -> dict[str, str]:
 def vetoed(by: str, prose: Sequence[str] = (), **keys: object) -> str:
     """A relayed veto as `shipmill decision veto` writes it: own=yes veto=yes (spec 160 section 2)"""
     marks: dict[str, object] = {"by": by, "own": True, "veto": True, **keys}
-    return marked(answer.relay_body(question_family.REPO, marks, list(prose), "Claude Code"))
+    return marked(relay_body(question_family.REPO, marks, list(prose), "Claude Code"))
 
 
 def said(body: str, who: str | None = None, association: str | None = None, minute: int = 0) -> dict[str, Any]:
