@@ -9,9 +9,9 @@ from shipmill import verdicts as verdict_marks
 from shipmill.agent_marker import marked
 from shipmill.app_gh import hold_malformed_markers, hold_record_by_operation
 from shipmill.commands import marker_render
+from shipmill.domain.items.allowed_files import ALLOWING, allowing_line, files_lines
 from shipmill.model import GoalRef, ItemRef, Marker
 from shipmill.operations import Code, Refused
-from shipmill.pr_plan import _gate
 from shipmill.state import triage
 
 from . import threads, verdicts
@@ -57,9 +57,8 @@ def test_s160_7_each_verdict_command_opens_its_comment_with_the_verdict_pair() -
 def test_s160_7_the_implement_verdict_keeps_its_allowed_files_under_the_pair() -> None:
     """The allowance (spec 085) still reads the `Triage: **implement**` line past the leading pair"""
     body = verdicts.implement(files=("src/a.py",))
-    gate = _gate()
-    assert gate.allowing_line(body).startswith(gate.ALLOWING)
-    assert gate.files_lines(body)[0] == ("src/a.py",)
+    assert allowing_line(body).startswith(ALLOWING)
+    assert files_lines(body)[0] == ("src/a.py",)
 
 
 # -- the reader ----------------------------------------------------------------------------------

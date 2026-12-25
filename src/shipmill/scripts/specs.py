@@ -149,7 +149,21 @@ from shipmill import item_marks
 from shipmill.domain.gate.decision_log import CITED
 from shipmill.domain.gate.decision_log import parse as parse_log
 from shipmill.domain.gate.merge_verdict import GateError
-from shipmill.domain.gate.same_spec import CRITERION, SECTIONS, TEMPLATE
+from shipmill.domain.gate.same_spec import SECTIONS, TEMPLATE
+from shipmill.domain.gate.spec_text import (
+    CHECKED_SECTIONS,
+    CRITERION,
+    EXTENSION,
+    GO_NAME,
+    HASH_PROVES,
+    JS_NAME,
+    PROVEN_ID,
+    PY_NAME,
+    RS_NAME,
+    SLASH_PROVES,
+    SPAN,
+    STATUS,
+)
 from shipmill.scripts.decisions import CANDIDATES as DECISION_LOGS
 from shipmill.store.same_change import spec_comparison
 
@@ -160,7 +174,6 @@ NOT_SPECS = ("TEMPLATE.md", "README.md")
 NAME = re.compile(r"^(\d{3,})-([a-z0-9]+(?:-[a-z0-9]+)*)\.md$")
 SLUG = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 TITLE = re.compile(r"^# S-(\d{3,}): (\S.*)$")
-STATUS = re.compile(r"^status: (\S+)$")
 # stopped (spec 106): its project was stopped; it needs no Verification and is never split
 STATUSES = ("draft", "approved", "built", "stopped")
 # The goals a spec serves, on the line right after its status (spec 024): goal ids, or the
@@ -196,19 +209,6 @@ ProblemSink = Callable[[int, str], None]
 
 # Coverage: a test names the criterion it proves, S-007-2, as test_s007_2_... (group 1 the
 # test, 2 the spec, 3 the criterion), or a comment line says "proves: S-007-2, S-007-3"
-PY_NAME = re.compile(r"^[ \t]*(?:async[ \t]+)?def[ \t]+(test_s(\d{3,})_(\d+)(?!\d)\w*)[ \t]*\(", re.MULTILINE)
-JS_NAME = re.compile(
-    r"^[ \t]*(?:(?:it|test)(?:\.\w+)*[ \t]*\([ \t]*['\"`]((?:test_)?s(\d{3,})_(\d+)(?!\d)[^'\"`\n]*)"
-    r"|(?:export[ \t]+)?(?:async[ \t]+)?function[ \t]+(test_s(\d{3,})_(\d+)(?!\d)\w*)[ \t]*\()",
-    re.MULTILINE,
-)
-GO_NAME = re.compile(r"^[ \t]*func[ \t]+(Test_?[Ss](\d{3,})_(\d+)(?!\d)\w*)[ \t]*\(", re.MULTILINE)
-RS_NAME = re.compile(
-    r"^[ \t]*(?:pub[ \t]+)?(?:async[ \t]+)?fn[ \t]+(test_s(\d{3,})_(\d+)(?!\d)\w*)[ \t]*\(", re.MULTILINE
-)
-HASH_PROVES = re.compile(r"^[ \t]*#[ \t]*proves:[ \t]*(.+)$", re.MULTILINE)
-SLASH_PROVES = re.compile(r"^[ \t]*//[ \t]*proves:[ \t]*(.+)$", re.MULTILINE)
-PROVEN_ID = re.compile(r"S-(\d{3,})-(\d+)(?!\d)")
 JS_SUFFIXES = (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts")
 SKIP_DIRS = {"node_modules", "target", "vendor", "venv", "dist", "build", "__pycache__"}
 SKIP_ROOT_DIRS = {"tmp"}  # scratch space: agents' worktrees and drafts, whose tests aren't the repo's
@@ -1021,19 +1021,8 @@ def same_approval(path: str, answered_ref: str, head_ref: str, base_ref: str, cw
 
 # contradictions (spec 099): what a spec's Behaviour and Acceptance criteria name in code spans
 # that the code at REF or the decisions log lacks
-CHECKED_SECTIONS = ("Behaviour", "Acceptance criteria")
-SPAN = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)", re.DOTALL)
 ADDS = "Adds:"
 NOT_A_PATH = ("<", ">", "{", "}", "*", "?", "[", "#", "://")
-# A name, a dot, and a file's extension, so that a code name (`Policy.parse`), a host
-# (`github.com`), or a version (`0.19.0`, `X.Y.Z`) reads as no path
-EXTENSION = re.compile(
-    r"^.+\.(?:md|mdx|rst|txt|py|pyi|json|jsonl|toml|ya?ml|lock|cfg|ini|conf|env|sh|bash|zsh|ps1|[cm]?js|jsx|"
-    r"[cm]?ts|tsx|vue|svelte|html|s?css|svg|png|jpe?g|gif|ico|pdf|xml|plist|[ct]sv|sql|log|t?gz|tar|zip|whl|"
-    r"rs|go|mod|sum|rb|pl|php|lua|java|kt|swift|[ch]|cc|[ch]pp|cs|tf|hcl|pem|crt|patch|diff|tmpl|j2|ipynb|"
-    r"service|timer)$",
-    re.IGNORECASE,
-)
 OUTSIDE = ("~", "/")  # a home or absolute path: never in the repo's tree
 UVX_PIN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*(?:\[[^\]]*\])?==\S+$")
 PYTHONS = ("python", "python3")

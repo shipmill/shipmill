@@ -7,6 +7,7 @@ It takes any text, an outsider's included, and never raises. What a field's valu
 as the goal ids of `Serves:`, is its reader's rule"""
 
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -60,22 +61,34 @@ def sections(text: str) -> tuple[Section, ...]:
     text's end"""
     lines: list[tuple[int, str]] = []
     found: list[tuple[int, int, str | None, list[tuple[int, str]]]] = [(0, 0, None, lines)]
+    for number, line, fenced in _read(text):
+        heading = None if fenced else _HEADING.fullmatch(line)
+        if heading is not None and len(heading["hashes"]) <= 2:
+            lines = []
+            found.append((number, len(heading["hashes"]), _title(heading["title"] or ""), lines))
+            continue
+        lines.append((number, line))
+    return tuple(Section(at, level, title, tuple(under)) for at, level, title, under in found)
+
+
+def unfenced(text: str) -> tuple[str, ...]:
+    """The text's lines outside a fence, by the fence rule of `sections`"""
+    return tuple(line for _, line, fenced in _read(text) if not fenced)
+
+
+def _read(text: str) -> Iterator[tuple[int, str, bool]]:
+    """Each line with its number, and whether it stands in a fence, the fence's own two lines included"""
     fence: str | None = None
     for number, line in enumerate(text.splitlines(), start=1):
         mark = _FENCE.fullmatch(line)
         if fence is not None:
+            yield number, line, True
             if mark is not None and mark["fence"].startswith(fence) and not mark["info"].strip():
                 fence = None
-        elif mark is not None and not (mark["fence"][0] == "`" and "`" in mark["info"]):
+            continue
+        if mark is not None and not (mark["fence"][0] == "`" and "`" in mark["info"]):
             fence = mark["fence"]
-        else:
-            heading = _HEADING.fullmatch(line)
-            if heading is not None and len(heading["hashes"]) <= 2:
-                lines = []
-                found.append((number, len(heading["hashes"]), _title(heading["title"] or ""), lines))
-                continue
-        lines.append((number, line))
-    return tuple(Section(at, level, title, tuple(under)) for at, level, title, under in found)
+        yield number, line, fence is not None
 
 
 def plans(body: str) -> tuple[PlanSection, ...]:

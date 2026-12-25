@@ -48,12 +48,14 @@ def test_s166_9_only_the_grammar_the_codec_and_the_claim_read_text_in_domain() -
     and since spec 171 `domain.gate.decision_log` (the decisions log's lines, a repo file),
     `domain.items.pool_text` (an item's prose, compared and never read for a state),
     `domain.items.pool_record` (the pool review's own record), `domain.gate.patch` (a git patch's
-    lines) and `domain.gate.same_spec` (a spec file's)"""
+    lines), `domain.gate.same_spec` (a spec file's) and `domain.gate.spec_text`
+    (a spec's lines and the tests that prove it, repo files)"""
     assert re_users() == {
         "shipmill.domain.grammar",
         "shipmill.domain.marks.codec",
         "shipmill.domain.gate.claim",
         "shipmill.domain.gate.decision_log",
+        "shipmill.domain.gate.spec_text",
         "shipmill.domain.gate.patch",
         "shipmill.domain.gate.same_spec",
         "shipmill.domain.release.version",

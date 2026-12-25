@@ -352,6 +352,7 @@ from shipmill.domain.items.origin import (
     without_origin,
 )
 from shipmill.domain.items.pool_findings import PoolDirection
+from shipmill.domain.items.pull_plan import plan_serves
 from shipmill.downstream import (
     AppDispatcher,
     AppRuns,
@@ -524,7 +525,6 @@ from shipmill.plugin import (
 from shipmill.policy import Lane, Policy, zone_levels
 from shipmill.policy.decide import Level
 from shipmill.pr_plan import DEFAULT_REF, default_ref, hold_plan
-from shipmill.pr_plan import _gate as _plan_gate
 from shipmill.product import DIRECTION, GitRef, GoalEnd, Horizon, Inherited, ItemId, Measure, Section, Serves
 from shipmill.product import check as check_product
 from shipmill.product import read as read_product
@@ -4283,7 +4283,7 @@ def _pool(
             None if policy.agents is None else policy.agents.projects,
             maintainers[0] if maintainers else None,
             _pool_direction(top),
-            _plan_gate().plan_serves,
+            plan_serves,
             now or dt.datetime.now(dt.UTC),
             product_repos,
             self_found_since=None if policy.agents is None else policy.agents.self_found_held_since,  # spec 165
@@ -5101,7 +5101,7 @@ class _PrOpenHub:
         self._path = path
 
     def default_branch(self) -> pr_open_mod.DefaultBranch:
-        ref = default_ref(self._top, str(_plan_gate().DIRECTION), pr_open_mod.WHAT)
+        ref = default_ref(self._top, str(DIRECTION), pr_open_mod.WHAT)
         git = Git(self._top)
         named = git.run("rev-parse", "--abbrev-ref", ref).strip() if ref == DEFAULT_REF else ref
         branch = named.removeprefix(f"{REMOTE}/")
@@ -5300,6 +5300,12 @@ class _AskingHub:
 
     def goals(self) -> frozenset[str]:
         return frozenset(str(item.id) for item in product.read(self._top).goals)
+
+    def is_folder(self, path: str) -> bool:
+        if self._lead:  # another repo's item, whose tree this checkout doesn't hold
+            return False
+        git, name = Git(self._top), f"{DEFAULT_REF}:{path}"
+        return git.ok("rev-parse", "--verify", "--quiet", name) and git.run("cat-file", "-t", name).strip() == "tree"
 
     def vet(self, number: int, pull: bool, body: str) -> list[operations.Refusal]:
         argv = ["pr" if pull else "issue", "comment", str(number), "-R", self._repo, "--body", body]

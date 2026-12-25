@@ -18,13 +18,13 @@ from typing import Protocol
 
 from shipmill import agent_marker, cli_command, marker_text, model, question_family, verdicts
 from shipmill.app_gh import ADVISORY
+from shipmill.domain.items.allowed_files import files_lines, unslashed
 from shipmill.domain.marks.mention import bare_mention
 from shipmill.errors import ReleaseError
 from shipmill.label_registry import DECIDED, NEEDS_DECISION
 from shipmill.model import LOGIN, ItemRef, Kind
 from shipmill.operations import Code, Done, Next, Refusal, Written, collect
 from shipmill.policy.decide import Level
-from shipmill.pr_plan import _gate as _pr_gate
 from shipmill.state import triage
 
 CLOSING = "Reply here with a number or your own answer; shipmill takes this up on the tick after your reply."
@@ -131,6 +131,10 @@ class Hub(Protocol):
 
     def goals(self) -> frozenset[str]:
         """The goal ids the direction lists"""
+        ...
+
+    def is_folder(self, path: str) -> bool:
+        """Whether path is a folder on the default branch; False where the checkout can't tell"""
         ...
 
     def vet(self, number: int, pull: bool, body: str) -> list[Refusal]:
@@ -740,6 +744,8 @@ def verdict(request: VerdictRequest, hub: Hub, say: Callable[[str], None]) -> Do
                 "file (spec 085, D-177); give each path relative to the repo's root",
             )
         )
+    elif bare := unslashed(request.files, hub.is_folder):
+        found.append(Refusal(Code.FILES_UNREADABLE, f"{what} is refused: --files: {bare} (S-171-14)", rule="S-171-14"))
     files_line = next((line for line in request.plan.splitlines() if FILES_START.match(line)), None)
     if files_line is not None:
         found.append(
@@ -755,8 +761,7 @@ def verdict(request: VerdictRequest, hub: Hub, say: Callable[[str], None]) -> Do
         collect(*found)  # the plan's question names the login it asks, so no body is composed without one
     body = verdict_body(request, hub.repo)
     if request.files and not problems:
-        gate = _pr_gate()
-        read, why = gate.files_lines(body)
+        read, why = files_lines(body)
         if why or read is None or tuple(read) != request.files:
             found.append(
                 Refusal(

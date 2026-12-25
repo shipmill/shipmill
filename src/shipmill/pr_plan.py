@@ -1,10 +1,10 @@
 """Spec 055: the plan is written when the pull request opens (S-055-17).
 
 `shipmill gh pr create`, and `shipmill gh api`'s POST on `repos/<owner>/<repo>/pulls`, as the
-App read the body they would send with `pr_gate.py`'s `plan_problems` and the ids its
+App read the body they would send with `domain.items.pull_plan` and the ids its
 `direction_ids` reads from the default branch, so a body the merge gate would refuse for its
-plan never opens. The wheel's `pr_gate.py` is the one reading:
-nothing here parses a plan or the direction itself.
+plan never opens. The gate reads a plan by the same module: nothing here parses a plan or the
+direction itself.
 """
 
 import importlib
@@ -15,6 +15,8 @@ from types import ModuleType
 
 from shipmill.app_gh import PR_CREATE, created_body, created_pull_body, other_body, write_command
 from shipmill.domain.gate.merge_verdict import GateError
+from shipmill.domain.items.pull_plan import plan_problems
+from shipmill.domain.items.pull_text import spec_refs
 from shipmill.errors import ReleaseError
 from shipmill.gitrepo import REMOTE, Git
 from shipmill.store.merge_base import DIRECTION, direction_ids
@@ -87,9 +89,8 @@ def hold_plan(top: Path, gh_args: Sequence[str], repo: str) -> None:
         flag = other_body(gh_args)
     else:
         return
-    gate = _gate()
     direction = DIRECTION
-    if any(owner is None or owner.lower() == repo.lower() for owner, _ in gate.spec_refs(body)):
+    if any(owner is None or owner.lower() == repo.lower() for owner, _ in spec_refs(body)):
         return
     ref = default_ref(top, direction, what)
     git = Git(top)
@@ -104,7 +105,7 @@ def hold_plan(top: Path, gh_args: Sequence[str], repo: str) -> None:
         ids = direction_ids(lambda path: git.show(ref, path))
     except GateError as exc:
         raise ReleaseError(f"{what} is refused: the plan can't be checked: {exc}") from None
-    problems: list[str] = gate.plan_problems(body, ids)
+    problems = plan_problems(body, ids)
     if problems:
         listed = "\n".join(f"  {problem}" for problem in problems)
         raise ReleaseError(

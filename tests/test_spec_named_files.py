@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from shipmill import agent_marker, item_marks
+from shipmill.domain.gate.spec_text import spec_paths
 
 from .test_allowed_files import answered, gated, held, outside, ready, verdict
 from .test_pr_gate import SCRIPT, at, body_read, branched, checkout, gate, headed, ready_line, thread
@@ -84,7 +85,7 @@ def test_s122_7_a_glob_or_folder_in_a_code_span_allows_nothing(tmp_path: Path) -
     """`docs/` and `*.toml` are no file a spec names: a span with a glob character, or a folder,
     would allow far more than the spec's build"""
     work = checkout(tmp_path, {SPEC: NAMING})
-    assert gate.spec_paths(NAMING) == ["src/b.py", "src/cli.py"]
+    assert spec_paths(NAMING) == ["src/b.py", "src/cli.py"]
     proc = gated(tmp_path, ("src/a.py", "docs/x.md", "pyproject.toml"), {12: issue()}, work=work)
     assert held(proc) == [outside("docs/x.md"), outside("pyproject.toml")]
 

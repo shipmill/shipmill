@@ -13,12 +13,13 @@ import pytest
 from shipmill import cli_command, operations, pr_open
 from shipmill.agent_marker import BODY_LIMIT, MARKER, PAIR, VISIBLE
 from shipmill.cli import main
+from shipmill.domain.items.pull_plan import plan_problems
 from shipmill.errors import ReleaseError
 from shipmill.gitrepo import Git
 from shipmill.leaks import PRIVATE_FILE
 from shipmill.operations import Code, Refused
 from shipmill.pr_open import DefaultBranch, Leak, OpenRequest, PlanKind
-from shipmill.pr_plan import _gate
+from shipmill.store.merge_base import direction_ids
 
 from .conftest import Repo, guarded_home
 from .test_app import REPO, FakeSigner, key_file
@@ -99,7 +100,7 @@ def codes(refusals: Sequence[operations.Refusal]) -> list[Code]:
 
 
 def ids() -> frozenset[str]:
-    found: frozenset[str] = _gate().direction_ids(PRODUCT.get)
+    found: frozenset[str] = direction_ids(PRODUCT.get)
     return found
 
 
@@ -115,7 +116,7 @@ def test_s156_1_the_body_is_the_text_then_the_plan_then_the_origin_lines() -> No
         "Adds the thing.\n\nFixes #9\n\n## Plan\n\n- Serves: G-1\n- Files: `src/a.py`\n- Order: o\n- Proof: p\n\n"
         f"Shipmill-Session: {SESSION}\nShipmill-Origin: steered"
     )
-    assert _gate().plan_problems(body, ids()) == []
+    assert plan_problems(body, ids()) == []
     assert (write["head"], write["base"], write["title"]) == ("feat/x", "main", "Add the thing")
     found = json.loads(operations.as_json(pr_open.OPERATION, f"{REPO}#new", done))
     assert (found["ok"], found["operation"]) == (True, "pr open")
@@ -127,7 +128,7 @@ def test_s156_1_files_are_each_in_backticks_comma_separated_and_pr_gate_reads_th
     opened(hub, request(files=("src/a.py", "tests/test_a.py")))
     body = str(hub.writes[0]["body"])
     assert "- Files: `src/a.py`, `tests/test_a.py`" in body.splitlines()
-    assert _gate().plan_problems(body, ids()) == []
+    assert plan_problems(body, ids()) == []
 
 
 def test_s156_1_a_dry_run_prints_the_body_and_writes_nothing() -> None:
@@ -453,7 +454,7 @@ def test_s156_1_pr_open_opens_one_pull_request_as_the_app_on_the_composed_route(
         "Adds the thing.\n\nFixes #9\n\n## Plan\n\n- Serves: G-1\n- Files: `src/a.py`\n- Order: o\n- Proof: p\n\n"
         f"Shipmill-Session: {SESSION}\nShipmill-Origin: steered\n\n{PAIR}"
     )
-    assert _gate().plan_problems(body, ids()) == []
+    assert plan_problems(body, ids()) == []
     assert fake.env()["GH_TOKEN"] == APP_TOKEN  # as the App
     created = fake.created()
     assert created[created.index("--head") + 1] == "feat/x" and created[created.index("--base") + 1] == "main"

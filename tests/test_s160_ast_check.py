@@ -34,6 +34,14 @@ READERS = (
     "walk.py",
     "gate.py",
     "scripts/pr_gate.py",
+    "domain/items/allowed_files.py",  # spec 171 slice 5: the plan, allowed files and closing readers
+    "domain/items/pull_plan.py",
+    "domain/items/pull_text.py",
+    "ops/gate_closing.py",
+    "ops/gate_files.py",
+    "ops/gate_plan.py",
+    "ops/gate_specs.py",
+    "ops/gate_thread.py",
     "state/intake.py",
     "domain/items/intake_text.py",  # spec 169: the intake read's rules, moved out of it into domain
     "domain/items/intake_answers.py",
@@ -177,10 +185,10 @@ ALIASES = {"ts": "triage", "rt": "retro", "triage": "triage", "intake": "intake"
 # The readers spec 160 section 4 keeps over a text, by (module, function), with why. A read
 # passes when it flows into one of them, or stands in one
 KEPT = {
-    ("scripts/pr_gate.py", "files_lines"): "a pull request's `Files:` line (D-177), kept until #2983",
-    ("scripts/pr_gate.py", "allowing_line"): "the `Files:` comment's first line (D-177), kept until #2983",
-    ("scripts/pr_gate.py", "plan_problems"): "a pull request's `## Plan` (spec 024), kept until #2983",
-    ("scripts/pr_gate.py", "plan_serves"): "a pull request's `Serves:` line (spec 024), kept until #2983",
+    ("domain/items/allowed_files.py", "files_lines"): "a verdict's `Files:` line (D-177), kept until #2983",
+    ("domain/items/allowed_files.py", "allowing_line"): "the `Files:` comment's first line (D-177), kept until #2983",
+    ("domain/items/pull_plan.py", "plan_problems"): "a pull request's `## Plan` (spec 024), kept until #2983",
+    ("domain/items/pull_plan.py", "plan_serves"): "a pull request's `Serves:` line (spec 024), kept until #2983",
     ("domain/measures/goal_work.py", "plan_serves"): "a pull request's `Serves:` line (spec 024), kept until #2983",
     ("domain/items/plan_rows.py", "plan_serves"): "a pull request's `Serves:` line (spec 024), kept until #2983",
     ("scripts/pr_gate.py", "is_revert"): "a revert's `Reverts #N` line, kept until #2983",

@@ -686,13 +686,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         ("SCRIPT", "STATE", "child", "child_failure"),
         "the command line of a shipmill command run in a child, and why one failed. Removed by 4.6, with the old CLI",
     ),
-    (
-        "shipmill.commands.script_fleet_queue",
-        "shipmill.scripts.pr_gate",
-        ("spec_refs",),
-        "the merge gate's own readers of a spec pull request, so the queue and the gate judge one alike (S-069-4)."
-        " Removed by 4.2, with `script pr-gate`",
-    ),
 )
 """`(v2 module, old module, names, reason)`: an old flat module a v2 module still imports, each
 named with the phase that removes it (spec 166 section 3)"""
@@ -703,6 +696,10 @@ RE_ALLOWED: tuple[tuple[str, str], ...] = (
     ("shipmill.domain.gate.decision_log", "the decisions log's lines, a repo file and not GitHub text"),
     ("shipmill.domain.gate.patch", "git's patch of the checkout, a pin in its lines (S-122-1)"),
     ("shipmill.domain.gate.same_spec", "a spec file's headings, criteria and placeholders (D-81)"),
+    (
+        "shipmill.domain.gate.spec_text",
+        "a spec file's lines and the names of the tests that prove it, files of the repo (spec 030)",
+    ),
     (
         "shipmill.domain.items.closing",
         "a closing keyword in a commit, a title or a body to be sent (D-79, D-227)",

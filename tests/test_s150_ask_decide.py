@@ -16,13 +16,13 @@ from shipmill import asking, decision_label, operations, question_family
 from shipmill.agent_marker import BODY_LIMIT, marked
 from shipmill.asking import AskRequest, Checks, DecideRequest, Facts, RelayRefused, Row, Verdict, VerdictRequest
 from shipmill.cli import main
+from shipmill.domain.items.allowed_files import ALLOWING, allowing_line, files_lines
 from shipmill.domain.measures import thread_answers
 from shipmill.errors import ReleaseError
 from shipmill.item_marks import HOME
 from shipmill.model import Commented, CommentRef, Created, Kind, Labelled
 from shipmill.operations import Code, Refusal, Refused, Written
 from shipmill.policy.decide import Level
-from shipmill.pr_plan import _gate
 
 from . import threads
 from . import writes as wt
@@ -78,6 +78,9 @@ class Hub:
 
     def goals(self) -> frozenset[str]:
         return frozenset({"G-23"})
+
+    def is_folder(self, path: str) -> bool:
+        return path.rstrip("/") in {"tests", "docs", "src/shipmill"}
 
     def vet(self, number: int, pull: bool, body: str) -> list[Refusal]:
         return (
@@ -379,9 +382,8 @@ def test_s150_9_an_implement_verdict_names_files_pr_gate_reads() -> None:
         "<!-- shipmill:verdict word=implement serves=G-23 -->",
         "Triage: **implement**. Serves: G-23.",
     ]
-    gate = _gate()
-    assert gate.allowing_line(body).startswith(gate.ALLOWING)
-    assert gate.files_lines(body) == (("src/a.py", "tests/test_a*.py"), "")
+    assert allowing_line(body).startswith(ALLOWING)
+    assert files_lines(body) == (("src/a.py", "tests/test_a*.py"), "")
     assert done.as_dict() == {
         "comment": f"https://github.com/{REPO}/issues/5#issuecomment-101",
         "dry_run": False,
@@ -402,8 +404,7 @@ def test_s150_9_a_proposed_plan_waits_on_its_person_with_the_label() -> None:
         "Proposed plan:",
     ]
     assert lines[-1] == "@amy Reply `apply` to build it, or reply with your own."
-    gate = _gate()
-    assert gate.allowing_line(body).startswith("Proposed plan:")
+    assert allowing_line(body).startswith("Proposed plan:")
     assert label == ("label", "5", "needs-decision")
 
 

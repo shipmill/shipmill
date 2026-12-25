@@ -24,6 +24,8 @@ from pathlib import Path
 from typing import Protocol
 
 from shipmill import item_marks
+from shipmill.domain.gate.spec_text import SPEC_PATH
+from shipmill.domain.items.plan_section import unfenced
 from shipmill.errors import ReleaseError
 from shipmill.gitrepo import REMOTE, Git
 from shipmill.spec_open import (
@@ -144,9 +146,7 @@ def _own(repo: str, number: int, found: Pull, bot: str | None) -> int | None:
 def _named_by_line(repo: str, number: int, body: str) -> int:
     """The issue of repo the body's `Spec for` lines, none quoted in a fence, name; exits 2 unless
     they name one alone, so the pair says what the maintainer read there"""
-    from shipmill.pr_plan import _gate  # pr_gate.py, imported only when a command needs it
-
-    lines = (_LINE.match(line) for line in _gate().unfenced(body))
+    lines = (_LINE.match(line) for line in unfenced(body))
     names = {(m.group(1) or repo, int(m.group(2))) for m in lines if m is not None}
     if not names:
         raise ReleaseError(
@@ -195,9 +195,7 @@ def _check_head(top: Path, number: int, found: Pull, warn: Callable[[str], None]
 
 def _is_spec(path: str) -> bool:
     """Whether pr_gate.py reads an added file as a spec's (SPEC_PATH)"""
-    from shipmill.pr_plan import _gate
-
-    return _gate().SPEC_PATH.fullmatch(path) is not None
+    return SPEC_PATH.fullmatch(path) is not None
 
 
 @contextmanager

@@ -300,6 +300,11 @@ FIXES = {
     Code.PLAN_REFUSED: EDIT,
     Code.SERVES_OTHER_GOAL: EDIT,
     Code.SPEC_NO_ISSUE: f"{UVX} readings record 7 --of body --edited <time> spec_for=#<issue>",  # spec 160
+    Code.FILE_OUTSIDE: (  # #3317
+        f"{UVX} decision ask 7 --to <maintainer> --zone scope "
+        "--question 'May this pull request change `src/b.py` too?' "
+        "--option 'Yes: merge it with these files' --option 'No: take them out of it'"
+    ),
     Code.BEHIND_BASE: f"{UVX} gh pr update-branch 7",
     Code.DRAFT_OWN: f"{UVX} gh pr ready 7",
 }

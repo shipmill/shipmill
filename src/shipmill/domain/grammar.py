@@ -220,6 +220,13 @@ SESSION_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-
 # A `Files:` line of a verdict (spec 085), and a path it or a plan names in backticks
 FILES_LINE = re.compile(r"^[ \t]*(?:[-*+][ \t]+)?Files:(?P<paths>.*)$")
 BACKTICKED = re.compile(r"`([^`]+)`")
+# The merge gate's (spec 171 slice 5): the issue an agent's branch names, `<prefix>/<N>-<slug>` (D-91, #1943),
+# and a Dependabot alert written as #N, which GitHub reads as the issue of that number (#1321), alone or in
+# a list: `Dependabot alerts #N, #M and #K`
+BRANCH_ISSUE = re.compile(r"[A-Za-z0-9._-]+/([1-9][0-9]*)-[A-Za-z0-9._-]+")
+DEPENDABOT = re.compile(
+    r"\bdependabot(?:\s+alerts?)?:?\s+#[0-9]+\b(?:\s*(?:,\s*(?:and\s+)?|and\s+|&\s*)#[0-9]+\b)*", re.IGNORECASE
+)
 # The weekly retro's texts (specs 027, 030 and 058): a comment's id at the end of its url, the line
 # GitHub's Revert button writes in a revert's body, the quality bar's ids in a plan's `Serves:`, and
 # a spec's file name, its `serves:` line and an item of its `## Issues`

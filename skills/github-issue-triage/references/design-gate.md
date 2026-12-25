@@ -23,6 +23,8 @@ A bug fix that restores documented behaviour skips the gate. So does an internal
    - At most two alternatives, and why this one
    - Compatibility: who breaks, and the migration or deprecation
    - The decisions it relies on (`D-n`), and how it will be tested
+
+   When the answer will be recorded as a `D-n` (Recording a decision, below), list `docs/decisions.md` in the verdict's `Files:` too: the pull request that records it names the issue, so the merge gate holds it to the same allowed files, and without the path the maintainer is asked a second time about a decision they already made (#2902)
 3. **Decide who decides.** In a repo whose config has `[agents]`, the design's zone and its level decide it, as [Who decides](needs-decision.md#who-decides) says (`contract-change` asks, `contract-addition` notifies, a departure is `rule-departure`); how to ask, below, holds for an `ask` level. Without `[agents]`: dispatch without asking only when the design follows from the spec and the log. Ask with AskUserQuestion, before dispatch, when:
    - it departs from a `D-n` entry or the spec
    - two designs are both reasonable and users would see the difference

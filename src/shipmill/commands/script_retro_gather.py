@@ -58,6 +58,7 @@ MEASURED_IN = (
     "domain/author.py",
     "domain/errors.py",
     "domain/grammar.py",
+    "domain/items/allowed_files.py",
     "domain/items/closing.py",
     "domain/items/credit.py",
     "domain/items/label.py",

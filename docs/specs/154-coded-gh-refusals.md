@@ -148,7 +148,7 @@ written `<pr-gate>` here:
 | `RELAY_UNCOUNTED` | `needs-decision:`, `relay not counted: <reason>` | D-93 | null | gate |
 | `QUESTION_NO_HEAD` | `needs-decision:`, the question names no head | S-055-5 | null | gate |
 | `ACCEPTED_SPEC_UNDECIDED` | `needs-decision: accepted-spec:` | S-067-8 | null | gate |
-| `FILE_OUTSIDE` | `files:`, a path outside the allowed files, and the `and <k> more` line | S-085-4 | null | maintainer |
+| `FILE_OUTSIDE` | `files:`, a path outside the allowed files, and the `and <k> more` line | S-085-4 | `uvx shipmill==<version> decision ask <n> --to <maintainer> --zone scope --question '<the files>' --option ... --option ...` (amended in #3515) | maintainer |
 | `ALLOWANCE_UNREADABLE` | `files:`, `#N's allowed files can't be read` | S-085-8 | null | maintainer |
 | `ALLOWANCE_CUT_OFF` | `files:`, the thread cut off at 100 comments | S-085-8 | null | maintainer |
 | `ALLOWANCE_EDITED` | `files:`, the allowance changed after the pull request opened | D-106 | null | maintainer |
