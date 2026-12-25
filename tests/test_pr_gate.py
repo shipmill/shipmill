@@ -23,6 +23,8 @@ import pytest
 
 from shipmill import question_family
 from shipmill.agent_marker import MARKER, marked
+from shipmill.commands import decide_classify
+from shipmill.commands.decide_classify import Reads
 from shipmill.config import loads
 from shipmill.domain.gate.pull_change import FileChange, RepoPath, SpecIssue
 from shipmill.domain.measures import thread_answers
@@ -39,6 +41,8 @@ from . import test_decide_cli as decide_cli
 from . import threads as thread_texts
 from .conftest import POLICY, copy_tree, no_auto_maintenance
 from .gh_fakes import ARGS, without_include
+from .moved_commands import answer, command
+from .test_area_record import FakeReads
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "github-pr-triage" / "scripts" / "pr_gate.py"
 BOT = "shipmill-demo[bot]"
@@ -2917,6 +2921,21 @@ def test_s030_12_without_agents_on_the_base_a_direction_edit_gates_as_before(
     proc = run_gate(tmp_path, work, {7: pr(files=("docs/product.md",))}, "--bot-login", BOT)
     assert (proc.returncode, proc.stdout, proc.stderr) == (5, DIRECTION_ASK, "")
     assert uvx_calls(record) == []
+
+
+def test_s171_9_a_stray_key_on_the_default_branch_leaves_the_gate_judging(tmp_path: Path, agents: Path) -> None:
+    """D-64, spec 171 section 5: `decide classify` itself, run on the base the gate names, whose config holds
+    a key shipmill doesn't know, gives the zones the gate judges an agent's pull request by"""
+    based(tmp_path, agents, "zzz = 1\n" + POLICY + "\n" + AGENTS + "state_labels = true\n")
+    pulls = decide_cli.FakePulls((FileChange("src/x.py", "modified", "@@ -1 +1 @@\n+x"),))
+    reads = Reads(pulls, FakeReads(), None)
+    argv = ["--repo", str(agents), "--pr", "7", "--ref", "origin/main"]
+    found = answer(command(decide_classify, *argv, reads=lambda root: reads))
+    assert [r["key"] for r in found["refused"]] == ["top level zzz", "[agents] state_labels"]
+    record = classify_as(tmp_path, {7: found["zones"]})
+    proc = run_gate(tmp_path, agents, {7: pr()}, "--bot-login", BOT)
+    assert (proc.returncode, proc.stdout) == (0, MAIN_READY), proc.stderr
+    assert uvx_calls(record)[0][-6:] == ["classify", "--pr", "7", "--ref", "origin/main", "--json"]
 
 
 def test_s030_11_a_failing_classify_stops_the_gate(tmp_path: Path, agents: Path) -> None:

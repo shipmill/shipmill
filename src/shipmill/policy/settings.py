@@ -8,7 +8,7 @@ No command reads `load` in 4.0. The old tree's commands read `Settings.load` and
 the old reader, which keeps D-63's and D-64's path (`refused.py`) until it goes at 4.6"""
 
 import sys
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -25,7 +25,7 @@ from shipmill.policy.decide import DecisionPolicy
 from shipmill.policy.downstream import DownstreamConfig
 from shipmill.policy.environments import Environment, OperateConfig
 from shipmill.policy.land_window import LandWindow
-from shipmill.policy.refused_key import RefusedKey
+from shipmill.policy.refused_key import NOTHING, RefusedKey
 from shipmill.policy.release import (
     BumpConfig,
     BumpFrom,
@@ -46,7 +46,7 @@ from shipmill.policy.release import (
 )
 from shipmill.policy.roadmap import RoadmapConfig
 from shipmill.policy.schedule import Freeze
-from shipmill.policy.table import Invalid, Table, UnknownKeys, branch_name, raw
+from shipmill.policy.table import Invalid, LooseTable, Table, UnknownKeys, branch_name, raw
 from shipmill.policy.trends import TrendsConfig
 
 KEYS = (
@@ -75,6 +75,23 @@ KEYS = (
     "trends",
 )
 """The top-level keys the settings declare"""
+
+JUDGED = (
+    requires.KEY,
+    "name",
+    "mode",
+    "branch",
+    "version_files",
+    "changelog",
+    "bump",
+    "lanes",
+    "environments",
+    "autonomy",
+    "agents",
+    "operate",
+    "decisions",
+)
+"""The top-level keys a change is judged by, and those their parsers need"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -235,13 +252,19 @@ Policy = Settings
 """The settings under the name the old tree imports them by (S-166-1)"""
 
 
-def read_settings(raw: Mapping[str, Any], where: str, platform: str = sys.platform) -> Settings:
+def read_settings(
+    raw: Mapping[str, Any],
+    where: str,
+    platform: str = sys.platform,
+    table: Callable[[Mapping[str, Any], str], Table] = Table,
+) -> Settings:
     """A config's TOML read strictly into settings (R-2): every table through its parser, a key
     no parser declares refused naming it, [autonomy] alone setting the levels (R-9). Raises the
     parser's own error, whose message the old reader keeps; `load` turns it into `Invalid`.
-    platform is the host's, which [agents.sandbox] local_ports and tunnels depend on (S-087-26)"""
+    platform is the host's, which [agents.sandbox] local_ports and tunnels depend on (S-087-26);
+    table is how the tables are read, `Table` refusing a key no parser declares"""
     requires.check(raw)  # first: a config newer than this CLI says so, not "unknown keys" (spec 031)
-    top = Table(raw, where)
+    top = table(raw, where)
     top.allow(*KEYS)
     mode = top.enum("mode", Mode)
     # releases off: the release side's tables may be left out, and one that is there is read as ever (#856)
@@ -329,3 +352,21 @@ def load(text: str, where: str = requires.FILE, platform: str = sys.platform) ->
         raise Invalid(str(exc), fix) from None
     except ShipmillError as exc:
         raise Invalid(str(exc), exc.fix or f"correct the value the message names in {where}") from None
+
+
+def judged(text: str, where: str, platform: str = sys.platform) -> Settings:
+    """The settings of the default branch a change is judged by, for the merge gate (spec 171 section 5,
+    D-64): a key no parser declares is dropped and listed in `refused`, since refusing it would hold every
+    pull request, the one that removes it included. A malformed value of `JUDGED`, a key of [decisions] that
+    is no zone among them, still raises `Invalid`; the other tables aren't read"""
+    dropped: list[tuple[str, str]] = []
+    try:
+        found = raw(text, where)
+        strays = [("", key) for key in sorted(set(found) - set(KEYS))]
+        kept = {key: value for key, value in found.items() if key in JUDGED}
+        settings = read_settings(kept, where, platform, lambda table, name: LooseTable(table, name, dropped))
+    except ShipmillError as exc:
+        raise Invalid(str(exc), exc.fix or f"correct the value the message names in {where}") from None
+    strays += [(table.removeprefix(where).strip().replace("] [", "."), key) for table, key in dropped]
+    refused = tuple(RefusedKey(table or "top level", key, "166", NOTHING, "delete it") for table, key in strays)
+    return replace(settings, refused=settings.refused + refused)

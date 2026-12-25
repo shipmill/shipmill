@@ -49,15 +49,16 @@ def required(root: Path) -> policy.Settings:
     return found
 
 
-def settings_at(root: Path, ref: str) -> policy.Settings:
+def settings_at(root: Path, ref: str, read: Callable[[str, str], policy.Settings] = policy.load) -> policy.Settings:
     """The settings committed at ref, never the working tree's, so a change to a level is read by
-    the level it would replace. A ref the checkout lacks, or one with no config, is refused"""
+    the level it would replace. A ref the checkout lacks, or one with no config, is refused. read is
+    how the text is read, strictly unless given"""
     if git(root, "rev-parse", "--verify", "--quiet", "--end-of-options", f"{ref}^{{commit}}").returncode != 0:
         raise ShipmillError(f"{ref} is not in {root}", f"run `git -C {root} fetch origin`, or pass --ref")
     shown = git(root, "show", "--end-of-options", f"{ref}:{CONFIG_PATH.as_posix()}")
     if shown.returncode != 0:
         raise ShipmillError(f"no {CONFIG_PATH} at {ref}, so no settings to read")
-    return policy.load(_utf8(shown.stdout, f"{CONFIG_PATH} at {ref}"), f"{CONFIG_PATH} at {ref}")
+    return read(_utf8(shown.stdout, f"{CONFIG_PATH} at {ref}"), f"{CONFIG_PATH} at {ref}")
 
 
 def landed_settings(root: Path) -> policy.Settings | None:

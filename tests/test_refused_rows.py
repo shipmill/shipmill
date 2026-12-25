@@ -19,7 +19,7 @@ from shipmill.status import Verdict, report
 
 from . import test_app_install
 from .conftest import POLICY, Repo, at_day
-from .moved_commands import answer, refused_by
+from .moved_commands import answer
 from .test_decide_cli import classified, commit
 from .test_milestone_status import on_github
 from .test_refused import AGENTS, soaked
@@ -175,16 +175,18 @@ def test_s052_11_each_json_object_lists_the_refused_keys_and_none_without_one(
 
 
 @pytest.mark.parametrize(("config", "without", "refusals"), CASES)
-def test_s052_11_decide_classify_refuses_a_removed_key_at_its_ref_with_exit_2(
+def test_s052_11_decide_classify_lists_a_removed_key_at_its_ref_and_judges_by_the_rest(
     repo: Repo, config: str, without: str, refusals: tuple[Refusal, ...]
 ) -> None:
-    """Spec 171 slice 2: `decide classify` reads the settings at its ref through `policy.load`, as every v2
-    command does (D-224), so a removed key is refused where its `refused` list named it"""
+    """D-64, spec 171 section 5: the merge gate runs `decide classify`, so a key shipmill dropped is listed
+    and stops nothing"""
     commit(repo, without)
-    assert answer(classified(repo, "--files", "src/x.py"))["refused"] == []
+    plain = answer(classified(repo, "--files", ".github/a.yml"))
+    assert plain["refused"] == []
     commit(repo, config)
-    message = refused_by(classified(repo, "--files", "src/x.py"))
-    assert any(r.key in message for r in refusals)
+    found = answer(classified(repo, "--files", ".github/a.yml"))
+    assert [r["key"] for r in found["refused"]] == [r.record()["key"] for r in refusals]
+    assert found | {"refused": []} == plain
 
 
 def test_s052_11_a_refusal_is_its_key_spec_what_it_turns_off_and_fix() -> None:

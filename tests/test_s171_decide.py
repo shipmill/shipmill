@@ -76,6 +76,38 @@ def test_s171_9_classify_gives_each_recorded_change_its_level_zones_and_exit_cod
     assert (found["level"], {z["zone"]: z["level"] for z in found["zones"]}) == (change.level, change.zones)
 
 
+STRAYS = {
+    "top": ("zzz = 1\n" + POLICY, "top level zzz"),
+    "a table": (POLICY + "\n[zzz]\na = 1\n", "top level zzz"),
+    "in [autonomy]": (POLICY + "\n[autonomy]\nzzz = 1\n", "[autonomy] zzz"),
+    "in [operate]": (POLICY + "\n[operate]\nzzz = 1\n", "[operate] zzz"),
+    "removed from [agents]": (POLICY + '\n[agents]\nprompt = "/t"\nstate_labels = true\n', "[agents] state_labels"),
+}
+
+
+@pytest.mark.parametrize("name", STRAYS)
+def test_s171_9_a_key_shipmill_doesnt_know_is_listed_and_stops_no_classify(repo: Repo, name: str) -> None:
+    """Spec 171 section 5, D-64: the merge gate runs the command on each pull request, the one that removes
+    the key included"""
+    config, key = STRAYS[name]
+    commit(repo, config)
+    found = answer(classified(repo, "--files", ".github/a.yml"))
+    assert (found["level"], [r["key"] for r in found["refused"]]) == ("ask", [key])
+
+
+@pytest.mark.parametrize(
+    ("config", "says"),
+    [
+        (POLICY + '\n[decisions]\nsecurity = "maybe"\n', "security must be one of"),
+        (POLICY + '\n[decisions]\nsecurty = "never"\n', "unknown key 'securty'"),
+        (POLICY + '\n[autonomy]\nland = "maybe"\n', "land"),
+    ],
+)
+def test_s171_9_a_malformed_setting_classify_uses_is_still_refused(repo: Repo, config: str, says: str) -> None:
+    commit(repo, config)
+    assert says in refused_by(classified(repo, "--files", ".github/a.yml"))
+
+
 # proves: S-171-9
 def test_s171_9_both_commands_run_from_commands_and_the_old_parser_knows_neither() -> None:
     for module in (decide_classify, decide_record):

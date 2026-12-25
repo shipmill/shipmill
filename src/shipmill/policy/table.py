@@ -174,13 +174,32 @@ class Table:
 
     def table(self, key: str, optional: bool = False) -> Table:
         value = self._get(key, {} if optional else _REQUIRED, dict, "a table")
-        return Table(value, f"{self.where} [{key}]")
+        return self._child(value, f"{self.where} [{key}]")
 
     def tables(self, key: str) -> list[Table]:
         value = self._get(key, [], list, "an array of tables")
         if not all(isinstance(v, dict) for v in value):
             raise ShipmillError(f"{self.where}: {key} must be an array of tables, [[{key}]]")
-        return [Table(v, f"{self.where} [[{key}]][{i}]") for i, v in enumerate(value)]
+        return [self._child(v, f"{self.where} [[{key}]][{i}]") for i, v in enumerate(value)]
+
+    def _child(self, raw: Mapping[str, Any], where: str) -> Table:
+        return Table(raw, where)
+
+
+class LooseTable(Table):
+    """A table whose undeclared keys are dropped, each added to `dropped` as its table and its name, where
+    `Table` refuses them. A declared key's value is checked as there"""
+
+    def __init__(self, raw: Mapping[str, Any], where: str, dropped: list[tuple[str, str]]) -> None:
+        super().__init__(raw, where)
+        self.dropped = dropped
+
+    def allow(self, *keys: str) -> None:
+        self.dropped += [(self.where, key) for key in sorted(set(self.raw) - {str(k) for k in keys})]
+        self.raw = {key: value for key, value in self.raw.items() if key in {str(k) for k in keys}}
+
+    def _child(self, raw: Mapping[str, Any], where: str) -> Table:
+        return LooseTable(raw, where, self.dropped)
 
 
 _REQUIRED = object()

@@ -7,7 +7,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from shipmill import merge_checks, ops
+from shipmill import merge_checks, ops, policy
 from shipmill.commands import arguments
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.decision_log import Candidate
@@ -108,9 +108,10 @@ class PullFound:
 
 
 def base_at(root: Path, ref: str, record: RecordReads) -> ChangeBase:
-    """The base at ref, with the production record when its levels ask for it (spec 083)"""
+    """The base at ref, with the production record when its levels ask for it (spec 083). A key shipmill
+    doesn't know is listed in `refused` and stops nothing: the merge gate runs this command (D-64)"""
     git = Git(root)
-    base = change_base.read(git, ref, checkout.settings_at(root, ref))
+    base = change_base.read(git, ref, checkout.settings_at(root, ref, policy.judged))
     return base if base.record_reason() is None else with_record(base, ReleaseTree(git), record)
 
 
