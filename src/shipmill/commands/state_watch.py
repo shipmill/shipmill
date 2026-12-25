@@ -310,22 +310,23 @@ class Config:
 
 
 def config_of(root: Path, given: Path | None = None) -> Config | None:
-    """The checkout's config, or given, --config: the copy the gate read once at the branch its tick has
-    current (#2502), read in the checkout's place and refused when it is no file. None without a config. A
-    key no parser declares, a bad value or an unmet `requires` is refused, naming the key and the fix
-    (D-224)"""
-    path = root / CONFIG_PATH if given is None else given.absolute()
-    where = str(CONFIG_PATH) if given is None else f"--config {given}"
-    if not path.is_file():
-        if given is None:
+    """The config committed at origin/HEAD, None without one; or given, --config: the copy the gate read
+    once at the branch its tick has current (#2502), refused when it is no file. A key no parser declares,
+    a bad value or an unmet `requires` is refused, naming the key and the fix (D-224)"""
+    if given is None:
+        where = f"{CONFIG_PATH} at {checkout.ORIGIN_HEAD}"
+        text = checkout.text_at(root)
+        if text is None:
             return None
+        return Config(root / CONFIG_PATH, policy.load(text, where), raw(text, where).get("agents"))
+    path, where = given.absolute(), f"--config {given}"
+    if not path.is_file():
         raise WatchRefused(f"{where}: no such file")
     try:
         text = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as exc:
         raise WatchRefused(f"{where}: {exc}") from None
-    settings = policy.load(text, where)
-    return Config(path, settings, raw(text, where).get("agents"))
+    return Config(path, policy.load(text, where), raw(text, where).get("agents"))
 
 
 @dataclass(frozen=True)
@@ -1912,7 +1913,7 @@ def parser_of() -> argparse.ArgumentParser:
         type=Path,
         metavar="FILE",
         help="the config the caller read, such as the gate's copy at the landing branch (#2502), read in the"
-        " place of the checkout's .github/shipmill.toml; docs/product.md stays the checkout's",
+        " place of the one at origin/HEAD; docs/product.md stays the checkout's",
     )
     parser.add_argument(
         "--now",

@@ -21,6 +21,7 @@ from shipmill.status import Row as StatusRow
 from shipmill.status import report
 
 from . import verdicts, watch_out
+from .conftest import at_origin_head
 from .test_status_picture import REPO as STATUS_REPO
 from .test_status_picture import facts
 from .test_watch_gate_idle import Host
@@ -169,6 +170,7 @@ def feedback_host(tmp_path: Path, level: str = "propose", *, outsider: bool = Fa
     (fakes / "gh").write_text(FEEDBACK_GH.replace("{python}", sys.executable), encoding="utf-8")
     config = f'name = "demo"\nmode = "off"\n\n[autonomy]\nintake = "{level}"\n'
     (host.work / ".github" / "shipmill.toml").write_text(config, encoding="utf-8")
+    at_origin_head(host.work)
     opportunity = node(30, "opportunity", "planned")
     open_issues = [
         node(31, association="NONE" if outsider else "OWNER", comments=handed(48)),

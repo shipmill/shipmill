@@ -12,7 +12,7 @@ from shipmill.policy import direction
 from shipmill.policy.agents import ProductConfig
 from shipmill.policy.direction import DIRECTION, Direction, OutsideRepo, Text
 from shipmill.policy.table import CONFIG_PATH
-from shipmill.store.origin_head import OriginHead, fetched_head, origin_head
+from shipmill.store.origin_head import OriginHead, fetched_head
 
 
 def git(root: Path, *args: str) -> subprocess.CompletedProcess[bytes]:
@@ -70,12 +70,36 @@ def settings_at(root: Path, ref: str, read: Callable[[str, str], policy.Settings
     return read(_utf8(shown.stdout, f"{CONFIG_PATH} at {ref}"), f"{CONFIG_PATH} at {ref}")
 
 
-def landed_settings(root: Path) -> policy.Settings | None:
-    """The settings an operation goes by, those of `origin/HEAD` whatever the working tree says; None
-    where it has no config file. Refused where `origin/HEAD` names no commit"""
-    where = CONFIG_PATH.as_posix()
-    text = origin_head(root, (where,)).text(where)
-    return None if text is None else policy.load(text, f"{where} at origin/HEAD")
+ORIGIN_HEAD = "origin/HEAD"
+
+
+def text_at(root: Path, ref: str = ORIGIN_HEAD) -> str | None:
+    """The config's text as committed at ref; None when ref has no config. A ref that names no commit is
+    refused with the commands that set origin/HEAD, never read as a repo without a config"""
+    found = git(root, "rev-parse", "--verify", "--quiet", "--end-of-options", f"{ref}^{{commit}}")
+    if found.returncode != 0:
+        fix = f"run `git -C {root} fetch origin` and `git -C {root} remote set-head origin --auto`"
+        raise ShipmillError(f"{ref} names no commit in {root}, so no settings to read", fix)
+    path = CONFIG_PATH.as_posix()
+    listed = git(root, "ls-tree", "--name-only", "--end-of-options", ref, "--", path)
+    if listed.returncode != 0:
+        raise ShipmillError(f"git ls-tree {ref} in {root}: {listed.stderr.decode(errors='replace').strip()}")
+    if not listed.stdout.strip():
+        return None
+    shown = git(root, "show", "--end-of-options", f"{ref}:{path}")
+    if shown.returncode != 0:
+        raise ShipmillError(f"git show {ref}:{path} in {root}: {shown.stderr.decode(errors='replace').strip()}")
+    return _utf8(shown.stdout, f"{path} at {ref}")
+
+
+def landed_settings(root: Path, given: Path | None = None) -> policy.Settings | None:
+    """The settings a read or an operation goes by: those the default branch has, at origin/HEAD, whatever
+    the working tree says, so a branch can't set the rules it is read by (#3536); given, --config's file, in
+    their place. None when origin/HEAD has no config"""
+    if given is not None:
+        return given_settings(given)
+    text = text_at(root)
+    return None if text is None else policy.load(text, f"{CONFIG_PATH} at {ORIGIN_HEAD}")
 
 
 def origin(root: Path) -> str | None:

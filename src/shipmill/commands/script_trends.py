@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from shipmill import ops, policy
+from shipmill import ops
 from shipmill.commands import arguments
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import RepoName
@@ -81,15 +81,14 @@ def read(
     )
 
 
-def configured(checkout: Path) -> TrendsConfig:
-    """The checkout's `[trends]`, its config read whole and strictly"""
-    path = checkout / requires.FILE
-    if not path.is_file():
-        raise ShipmillError(f"no {path}", FIX)
-    config = policy.load(path.read_text(encoding="utf-8"), str(path)).trends
-    if config is None:
-        raise ShipmillError(f"{path} has no [trends] section", FIX)
-    return config
+def configured(root: Path) -> TrendsConfig:
+    """`[trends]` of the checkout's config at origin/HEAD, read whole and strictly"""
+    settings, where = checkout.landed_settings(root), f"{requires.FILE} at {checkout.ORIGIN_HEAD}"
+    if settings is None:
+        raise ShipmillError(f"no {where} in {root}", FIX)
+    if settings.trends is None:
+        raise ShipmillError(f"{where} has no [trends] section", FIX)
+    return settings.trends
 
 
 def run(argv: Sequence[str]) -> Trends:

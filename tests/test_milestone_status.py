@@ -20,7 +20,7 @@ from shipmill.policy import Lane
 from shipmill.status import MilestoneRow, Row, Verdict, read_milestones, report
 
 from . import watch_out
-from .conftest import Repo, Repos, at_day
+from .conftest import Repo, Repos, at_day, at_origin_head
 from .test_lanes import plan, release
 from .test_milestones import closed, in_milestone, land_on_main, milestone_policy, plan_stable, rc_cut, spec
 from .test_status_picture import facts, lines
@@ -289,10 +289,10 @@ def test_s022_8_without_a_milestone_lane_nothing_is_run_or_read(repo: Repo, caps
         return json.dumps({"milestones": [], "error": None})
 
     ws = watch_state()
-    assert ws.milestones(ws.watch(repo.root, tool="TOOL"), execute) == []
+    assert ws.milestones(ws.watch(at_origin_head(repo.root), tool="TOOL"), execute) == []
     assert ran == []
     milestone_policy(repo)
-    assert ws.milestones(ws.watch(repo.root, tool="TOOL"), execute) == []
+    assert ws.milestones(ws.watch(at_origin_head(repo.root), tool="TOOL"), execute) == []
     assert ran == [["uvx", "--from", "TOOL", "shipmill", "--repo", str(repo.root), "milestones", "--json"]]
 
 

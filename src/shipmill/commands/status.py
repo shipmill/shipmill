@@ -436,32 +436,12 @@ class Config:
         return WatchConfig(root / CONFIG_PATH, self.settings, agents if isinstance(agents, Mapping) else None)
 
 
-ORIGIN_HEAD = "origin/HEAD"
-
-
-def config_at(root: Path, ref: str = ORIGIN_HEAD) -> Config:
+def config_at(root: Path, ref: str = checkout.ORIGIN_HEAD) -> Config:
     """The config committed at ref, origin/HEAD for status (#3237), as `autonomy` and `window` read it:
     a checkout behind origin reports origin's autonomy and fixes. A ref the checkout lacks is refused,
     naming the commands that set it; a config `policy.load` can't read is refused, naming the key"""
-    found = checkout.git(root, "rev-parse", "--verify", "--quiet", "--end-of-options", f"{ref}^{{commit}}")
-    if found.returncode != 0:
-        fix = f"run `git -C {root} fetch origin` and `git -C {root} remote set-head origin --auto`"
-        raise ShipmillError(f"{ref} names no commit in {root}, so no settings to read", fix)
-    path = CONFIG_PATH.as_posix()
-    listed = checkout.git(root, "ls-tree", "--name-only", "--end-of-options", ref, "--", path)
-    if listed.returncode != 0:
-        raise ShipmillError(f"git ls-tree {ref} in {root}: {listed.stderr.decode(errors='replace').strip()}")
-    if not listed.stdout.strip():
-        return Config(None, None)
-    shown = checkout.git(root, "show", "--end-of-options", f"{ref}:{path}")
-    where = f"{CONFIG_PATH} at {ref}"
-    if shown.returncode != 0:
-        raise ShipmillError(f"git show {ref}:{path} in {root}: {shown.stderr.decode(errors='replace').strip()}")
-    try:
-        text = shown.stdout.decode("utf-8")
-    except UnicodeDecodeError as exc:
-        raise ShipmillError(f"{where} is not UTF-8 text: {exc}") from None
-    return Config(text, policy.load(text, where))
+    text = checkout.text_at(root, ref)
+    return Config(None, None) if text is None else Config(text, policy.load(text, f"{CONFIG_PATH} at {ref}"))
 
 
 def read_upgrades(repo: str, config: Config, run: Runner | None = None) -> tuple[Offer, ...]:

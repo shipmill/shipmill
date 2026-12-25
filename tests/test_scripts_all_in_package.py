@@ -161,7 +161,7 @@ def test_s169_23_a_child_of_a_moved_command_runs_it_and_its_failure_is_read_from
     refused = subprocess.run([*child(SCRIPT, "trends"), "o/r"], capture_output=True, text=True, cwd=tmp_path)
     assert (refused.returncode, refused.stderr) == (2, "")
     why = child_failure(refused)
-    assert why.startswith("no ") and ".github/shipmill.toml; add a [trends] section" in why
+    assert why.startswith("no .github/shipmill.toml at origin/HEAD in ") and "; add a [trends] section" in why
 
 
 @pytest.mark.parametrize(

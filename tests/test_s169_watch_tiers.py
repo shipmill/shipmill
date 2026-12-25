@@ -11,12 +11,14 @@ from pathlib import Path
 import pytest
 
 from shipmill.commands import state_watch
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate import watch_facts, watch_landing, watch_operate, watch_tiers
 from shipmill.domain.gate.watch_facts import WatchRefused
 from shipmill.forge import watch_reads
 from shipmill.policy.settings import load
 
 from . import watch_out as ws
+from .conftest import at_origin_head
 
 NOW = dt.datetime(2026, 12, 24, 1, 0, tzinfo=dt.UTC)
 MINIMAL = 'name = "app"\nmode = "off"\n'
@@ -46,7 +48,7 @@ def repo_with(tmp_path: Path, config: str | None) -> Path:
     (tmp_path / ".github").mkdir()
     if config is not None:
         (tmp_path / ".github" / "shipmill.toml").write_text(config, encoding="utf-8")
-    return tmp_path
+    return at_origin_head(tmp_path)
 
 
 def known(**fields: object) -> watch_facts.Known:
@@ -104,7 +106,8 @@ def test_s169_29_a_config_policy_load_refuses_ends_the_read_with_exit_2(
 def test_s169_29_a_config_that_is_not_utf_8_is_refused(tmp_path: Path) -> None:
     repo = repo_with(tmp_path, MINIMAL)
     (repo / ".github" / "shipmill.toml").write_bytes(b'name = "\xff"\n')
-    with pytest.raises(ws.Refused, match=r"^\.github/shipmill\.toml: "):
+    at_origin_head(repo)
+    with pytest.raises(ShipmillError, match=r"^\.github/shipmill\.toml at origin/HEAD is not UTF-8 text: "):
         rows(repo, 1, known())
 
 
@@ -133,7 +136,9 @@ def test_s169_29_tier_2_fetches_the_branch_as_set_else_githubs_default(tmp_path:
     git(repo, "init", "-q")
     git(repo, "remote", "add", "origin", str(origin))
     assert rows(repo_with(repo, MINIMAL + line), 2, known()) == []
-    assert git(repo, "for-each-ref", "--format=%(refname:short)", "refs/remotes") == f"origin/{fetched}"
+    refs = git(repo, "for-each-ref", "--format=%(refname)", "refs/remotes").splitlines()
+    ours = ["refs/remotes/origin/HEAD", "refs/remotes/origin/main"]  # what the config is read at
+    assert [ref for ref in refs if ref not in ours] == [f"refs/remotes/origin/{fetched}"]
 
 
 def test_s169_29_settings_say_whether_the_branch_is_set() -> None:

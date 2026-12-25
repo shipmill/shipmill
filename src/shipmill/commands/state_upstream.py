@@ -14,7 +14,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from shipmill import ops
+from shipmill import ops, policy
 from shipmill.commands import arguments
 from shipmill.domain import author
 from shipmill.domain.errors import ShipmillError
@@ -44,22 +44,20 @@ class UpstreamReports(ops.Result):
     rows: tuple[ReportRow, ...]
 
 
-def component_repos(home: str, top: Path) -> tuple[str, ...]:
-    """[product] repos of the checkout's settings; a checkout without them, or whose list has the home
-    repo, is refused"""
-    settings = checkout.settings(top)
-    path = top / CONFIG_PATH
+def component_repos(home: str, top: Path, settings: policy.Settings | None) -> tuple[str, ...]:
+    """[product] repos of the settings the checkout at top has at origin/HEAD; a checkout without them, or
+    whose list has the home repo, is refused"""
+    where = f"{CONFIG_PATH} at {checkout.ORIGIN_HEAD}"
     if settings is None:
         raise ShipmillError(
-            f"no {CONFIG_PATH} in {top}: run `state upstream` in the home repo's checkout, whose [product] repos"
-            " lists them"
+            f"no {where} in {top}: run `state upstream` in the home repo's checkout, whose [product] repos lists them"
         )
     if settings.product is None or not settings.product.repos:
         raise ShipmillError(
-            f"{path} has no [product] repos: only the product's home repo, the coordinator, reads its reports"
+            f"{where} has no [product] repos: only the product's home repo, the coordinator, reads its reports"
         )
     if home.lower() in {r.lower() for r in settings.product.repos}:
-        raise ShipmillError(f"{path}: [product] repos lists the home repo {home} itself")
+        raise ShipmillError(f"{where}: [product] repos lists the home repo {home} itself")
     return settings.product.repos
 
 
@@ -88,10 +86,9 @@ class Found:
         return f"{self.repo}#{self.issue['number']}"
 
 
-def maintainers_in(top: Path) -> Maintainers:
-    """The logins the checkout's [agents.roles] lists as the maintainer, whose relayed answer counts;
+def maintainers_in(settings: policy.Settings | None) -> Maintainers:
+    """The logins the settings' [agents.roles] lists as the maintainer, whose relayed answer counts;
     None where it lists none (`answers.Maintainers`), so the host's gh login is read for nothing"""
-    settings = checkout.settings(top)
     role = None if settings is None or settings.agents is None else settings.agents.roles.get(MAINTAINER)
     return None if role is None or not role.users else frozenset(login.key for login in role.users)
 
@@ -131,11 +128,12 @@ def read(
     """Every open report of the product whose home repo's checkout root is in. readers gives each repo's
     runner; None reads through gh and `shipmill gh --product`, each run by execute"""
     top = checkout.top(root)
-    repos = component_repos(home, top)
+    settings = checkout.landed_settings(top)  # read once: a branch's own names no maintainer (#3536)
+    repos = component_repos(home, top, settings)
     if readers is None:
         readers = product_readers(home, partial(product_gh, top), execute)
     try:
-        rows = rows_of(Product(home, repos, readers), bot_login, maintainers_in(top))
+        rows = rows_of(Product(home, repos, readers), bot_login, maintainers_in(settings))
     except RulesFailed as failed:
         raise ShipmillError(str(failed)) from failed
     return UpstreamReports(NAME, home, upstream_reports.action(rows), rows)

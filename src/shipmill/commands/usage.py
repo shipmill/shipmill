@@ -43,4 +43,4 @@ def read(settings: policy.Settings | None, environ: Mapping[str, str], run: EnvA
 def run(argv: Sequence[str], environ: Mapping[str, str] = os.environ, claude: EnvAuthRunner = run_auth_in) -> Usage:
     args = arguments(NAME, f"Print {HELP}.").parse_args(argv)
     root = checkout.top(args.repo)
-    return read(checkout.settings(root), environ, claude)
+    return read(checkout.landed_settings(root), environ, claude)

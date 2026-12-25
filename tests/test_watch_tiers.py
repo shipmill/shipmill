@@ -17,7 +17,7 @@ from shipmill.gate import StateRead, parse_findings, watch_command
 from shipmill.state import triage
 
 from . import configs, questions, threads, watch_out
-from .conftest import inited_checkout
+from .conftest import at_origin_head, inited_checkout
 
 pytestmark = pytest.mark.usefixtures("tmp_checkout")  # the command reads its checkout's settings (#3489)
 
@@ -103,6 +103,7 @@ def checkout(tmp_path: Path) -> Path:
     inited_checkout(work)
     (work / ".github" / "workflows").mkdir(parents=True)
     (work / ".github" / "shipmill.toml").write_text(CONFIG, encoding="utf-8")
+    at_origin_head(work)
     (work / ".github" / "workflows" / "ops.yml").write_text(OPERATE, encoding="utf-8")
     return work
 
@@ -173,6 +174,7 @@ def tier(
     and label events. The config is committed at origin/main too, where the land window is read"""
     work = checkout(tmp_path)
     (work / ".github" / "shipmill.toml").write_text(config, encoding="utf-8")
+    at_origin_head(work)
     committed(work)
     fakes = tmp_path / "fakes"
     fakes.mkdir()

@@ -22,6 +22,7 @@ from shipmill.item_cache import Cache
 from shipmill.state import triage
 
 from . import configs, questions, threads
+from .conftest import inited_checkout
 from .in_process import keep_facts
 from .test_triage_state import comment, first_page, forward, open_issue
 from .test_triage_upstream import FAKE_GH, FAKE_UVX, TRIAGE
@@ -329,7 +330,7 @@ def test_model_a_relay_marker_refuses_what_is_no_login() -> None:
 
 
 def checkout(path: Path) -> Path:
-    subprocess.run(["git", "init", "-q", str(path)], check=True)
+    inited_checkout(path)
     return path
 
 

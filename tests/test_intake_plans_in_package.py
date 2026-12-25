@@ -18,7 +18,7 @@ from shipmill import answer, cli
 from shipmill.domain.items import goal_plan, plan_rows
 from shipmill.state import intake as intake_package
 
-from .conftest import inited_checkout
+from .conftest import at_origin_head, inited_checkout
 from .intake_out import intake_run
 from .test_intake_plans import plan
 from .test_intake_projects import head
@@ -124,6 +124,7 @@ def test_s148_6_the_moves_projects_read_runs_intake_in_process_in_the_checkout(t
     (tmp_path / ".github").mkdir()
     config = 'name = "demo"\nmode = "off"\n[autonomy]\nintake = "act"\n'
     (tmp_path / ".github" / "shipmill.toml").write_text(config, encoding="utf-8")
+    at_origin_head(tmp_path)
     cwd = os.getcwd()
     proc = cli._intake_runner(None)(["o/r", "--projects", "--json"], tmp_path)
     assert proc.returncode == 2 and proc.stdout == ""

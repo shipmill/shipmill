@@ -16,7 +16,7 @@ from shipmill.doctor import doctor
 from shipmill.errors import ReleaseError
 from shipmill.roles import GATE_MAINTAINER
 
-from .conftest import POLICY, Repo
+from .conftest import POLICY, Repo, at_origin_head
 from .moved_commands import Ran, answer, command, refused_by, text
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -42,6 +42,7 @@ def unreadable() -> str:
 
 
 def ran(repo: Repo, *flags: str, login: Callable[[], str] = HOST, environ: dict[str, str] | None = None) -> Ran:
+    at_origin_head(repo.root)
     return command(roles_command, "--repo", str(repo.root), *flags, login=login, environ=environ or {})
 
 
@@ -55,6 +56,7 @@ def roles_json(repo: Repo, login: Callable[[], str] = HOST) -> dict[str, object]
 
 
 def cli(repo: Repo, name: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    at_origin_head(repo.root)
     return subprocess.run(
         [sys.executable, "-c", "from shipmill.cli import run; run()", "--repo", str(repo.root), name],
         capture_output=True,

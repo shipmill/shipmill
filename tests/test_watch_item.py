@@ -171,6 +171,7 @@ class Host:
         self.git("add", ".github/shipmill.toml")
         self.git("commit", "-q", "-m", "start")
         self.git("push", "-q", "origin", "main")
+        self.git("remote", "set-head", "origin", "main")
         handed = self.work / ".git" / "shipmill" / "handed.json"
         handed.parent.mkdir(parents=True)
         handed.write_text(json.dumps(HANDS), encoding="utf-8")

@@ -17,10 +17,11 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items.plan_rows import GoalReport
 from shipmill.forge import gh_call
 from shipmill.forge.person_reads import PersonReads
+from shipmill.gitrepo import Git
 from shipmill.state import intake
 from shipmill.store import checkout as checkouts
 
-from .conftest import inited_checkout
+from .conftest import at_origin_head, inited_checkout
 from .in_process import GhFailed, gh_answering
 from .intake_out import NOW, intake_with
 from .moved_commands import Ran, command, ran, refused_by
@@ -78,6 +79,7 @@ def checkout(tmp_path: Path, text: str | None = None, config: str | None = None)
     if config is not None:
         (root / ".github").mkdir()
         (root / ".github" / "shipmill.toml").write_text(config, encoding="utf-8")
+        at_origin_head(root)
     return root
 
 
@@ -345,8 +347,10 @@ def test_s169_26_product_plans_refuses_a_flag_it_cant_take(tmp_path: Path, words
 
 def test_s169_26_a_report_of_no_direction_is_a_refusal(tmp_path: Path) -> None:
     """The retro's gather reads the direction at origin/HEAD: a checkout without one has no report"""
+    root = checkout(tmp_path, direction("G-1"))
+    Git(root).run("symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
     with pytest.raises(ShipmillError), gh_call.executing(never):
-        state_intake.report_of(Asked("o/r"), checkout(tmp_path, direction("G-1")))
+        state_intake.report_of(Asked("o/r"), root)
 
 
 def test_3491_the_goals_report_counts_the_incidents_the_configs_label_names(tmp_path: Path) -> None:

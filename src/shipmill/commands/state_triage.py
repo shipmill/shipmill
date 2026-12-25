@@ -1159,7 +1159,7 @@ def run(argv: Sequence[str], execute: Execute | None = None, now: dt.datetime | 
         metavar="FILE",
         help=(
             "the config the caller read, such as the gate's copy at the landing branch (#2502), checked in the"
-            " place of the checkout's .github/shipmill.toml; docs/product.md stays the checkout's"
+            " place of the one at origin/HEAD; docs/product.md stays the checkout's"
         ),
     )
     parser.add_argument(
@@ -1189,10 +1189,7 @@ def run(argv: Sequence[str], execute: Execute | None = None, now: dt.datetime | 
     asked = asked_of(parser, args)
     # read strictly before any call: a config that can't be read refuses the read (D-224). What the read
     # takes of it, its caller gives as flags
-    if args.config is None:
-        checkout.settings(root)
-    else:
-        checkout.given_settings(args.config)
+    checkout.landed_settings(root, args.config)
     return read(asked, root, now or dt.datetime.now(dt.UTC), execute)
 
 

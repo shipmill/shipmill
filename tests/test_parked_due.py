@@ -20,6 +20,7 @@ from shipmill.state import triage as triage_state
 from shipmill.triage_states import issue_bucket
 
 from . import items, verdicts, watch_out
+from .conftest import at_origin_head
 from .moved_commands import help_of
 from .moved_commands import refusal as refused
 from .test_spec_unsplit import native, origin
@@ -209,6 +210,7 @@ def tier_6(tmp_path: Path, agents: str, nodes: list[dict[str, Any]]) -> tuple[in
     (work / ".github" / "shipmill.toml").write_text(
         f'name = "demo"\nmode = "off"\n[agents]\nprompt = "/t"\n{agents}', encoding="utf-8"
     )
+    at_origin_head(work)
     fakes = tmp_path / "fakes"
     fakes.mkdir()
     (fakes / "gh").write_text(FAKE_GH.format(python=sys.executable), encoding="utf-8")

@@ -17,6 +17,7 @@ from shipmill.gitrepo import Git
 from shipmill.status import Row, Verdict, report
 
 from . import watch_out
+from .conftest import at_origin_head
 from .test_gate import checkout
 from .test_gate_walk import Source, cfg, tick
 from .test_status_picture import URL, facts, lines
@@ -308,6 +309,7 @@ def test_1377_only_the_reads_with_the_host_rows_read_the_classes(ws: ModuleType,
     host.env |= {"FAKE_LOG": str(host.tmp / "gh.log"), "FAKE_GH": str(fakes / "gh-full")}
     config = 'name = "demo"\nmode = "off"\n\n[agents]\nprompt = "/triage {repo}"\n'
     (host.work / ".github" / "shipmill.toml").write_text(config, encoding="utf-8")
+    at_origin_head(host.work)
     known = host.tmp / "known.json"
     empty = {"default_branch": "main", "held": False, "prs": [], "incidents": [], "runs": []}
     known.write_text(json.dumps(empty), encoding="utf-8")

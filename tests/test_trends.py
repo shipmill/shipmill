@@ -32,7 +32,7 @@ from shipmill.forge.measure_reads import fetch
 from shipmill.policy import Invalid
 from shipmill.policy.trends import TrendsConfig
 
-from .conftest import inited_checkout
+from .conftest import at_origin_head, inited_checkout
 from .test_metrics import END, REPO, agent, day, ok, page, pull, release, review, through
 
 CI = ".github/workflows/ci.yml"
@@ -167,6 +167,7 @@ def config(tmp_path: Path, body: str) -> Path:
         inited_checkout(tmp_path)
     (tmp_path / ".github").mkdir(exist_ok=True)
     (tmp_path / ".github" / "shipmill.toml").write_text(f'name = "demo"\nmode = "off"\n{body}', encoding="utf-8")
+    at_origin_head(tmp_path)
     return tmp_path
 
 
@@ -238,6 +239,7 @@ def test_s169_23_a_config_with_a_removed_key_is_refused_until_the_upgrade_takes_
     assert (code, refusal["code"]) == (2, "BAD_ARGUMENTS")
     assert key in refusal["message"]
     upgrades.apply(repo, upgrades.find(upgrades.UpgradeId(upgrade)))
+    at_origin_head(repo)
     assert configured(repo) == TrendsConfig((Series.FLAKY_RERUNS,), baseline=4)
 
 
@@ -486,10 +488,11 @@ def test_s078_15_no_section_or_no_config_exits_2_naming_the_fix_and_reads_nothin
     repo = config(tmp_path, body or "")
     if body is None:
         (repo / ".github" / "shipmill.toml").unlink()
+        at_origin_head(repo)
     code, out = ran(None, None, "o/r", "--repo-dir", str(repo))
     (refusal,) = json.loads(out)["refusals"]
     assert (code, refusal["code"]) == (2, "FAILED")
-    assert said in refusal["message"] and str(repo / ".github" / "shipmill.toml") in refusal["message"]
+    assert said in refusal["message"] and ".github/shipmill.toml at origin/HEAD" in refusal["message"]
     assert refusal["fix"].startswith(FIX)
 
 

@@ -54,5 +54,5 @@ def read(root: Path, reads: RecordReads) -> DecideRecord:
 
 
 def run(argv: Sequence[str], reads: Callable[[Path], RecordReads] = GhCli) -> DecideRecord:
-    root: Path = arguments(NAME, f"Print {HELP}.").parse_args(argv).repo
+    root = checkout.top(arguments(NAME, f"Print {HELP}.").parse_args(argv).repo)
     return read(root, reads(root))

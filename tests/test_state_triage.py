@@ -17,7 +17,7 @@ from shipmill.scripts import gh_call
 from shipmill.state import triage
 
 from . import verdicts
-from .conftest import inited_checkout
+from .conftest import at_origin_head, inited_checkout
 from .in_process import GhFailed, gh_answering, triage_run
 from .moved_commands import Ran, command, ran
 from .moved_commands import refusal as refused
@@ -162,6 +162,7 @@ def test_s169_19_settings_it_cant_read_refuse_the_read(tmp_path: Path) -> None:
     """D-224: a command reads the checkout's settings strictly, before any call; `--states` reads none"""
     (tmp_path / ".github").mkdir()
     (tmp_path / ".github" / "shipmill.toml").write_text('name = "demo"\nmode = "off"\nnope = 1\n', encoding="utf-8")
+    at_origin_head(tmp_path)
 
     def never(cmd: list[str]) -> subprocess.CompletedProcess[str]:
         raise AssertionError(cmd)
@@ -229,7 +230,7 @@ def two_configs(tmp_path: Path, own: str, given: str) -> tuple[Path, Path]:
     for path, text in ((root / ".github" / "shipmill.toml", own), (other, given)):
         path.parent.mkdir(parents=True)
         path.write_text(text, encoding="utf-8")
-    return root, other
+    return at_origin_head(root), other
 
 
 @pytest.mark.parametrize("tier", ["4", "6"])

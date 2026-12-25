@@ -15,17 +15,28 @@ import pytest
 
 from shipmill import ops, policy, present
 from shipmill.asking import RelayRefused
-from shipmill.commands.review_history import ReviewHistory
+from shipmill.commands.review_history import Configured, ReviewHistory
+from shipmill.commands.review_history import read as history
 from shipmill.commands.review_history import run as command
 from shipmill.domain.author import Association, Author
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.items.area_history import ANSWER_CHARS, UNTRUSTED, IncidentIssue, OpenPull, PullText, sentence
+from shipmill.domain.items.area_history import (
+    ANSWER_CHARS,
+    UNTRUSTED,
+    IncidentIssue,
+    OpenPull,
+    PullText,
+    Span,
+    sentence,
+)
 from shipmill.domain.items.item_marks import HOME
 from shipmill.domain.items.readings import Text
 from shipmill.domain.marks.codec import CommentRef
 from shipmill.forge.area_reads import Gh, GhReads, Repository, open_page
+from shipmill.store.area_log import AreaLog
 
 from . import questions, threads
+from .conftest import at_origin_head
 from .moved_commands import ran, refusal
 
 NOW = dt.datetime(2026, 11, 19, 12, 0, tzinfo=dt.UTC)
@@ -69,6 +80,7 @@ class Checkout:
 
     def publish(self) -> None:
         git(self.root, "update-ref", "refs/remotes/origin/main", "HEAD")
+        at_origin_head(self.root)
 
 
 @pytest.fixture
@@ -222,6 +234,7 @@ def with_app(checkout: Checkout) -> None:
     (checkout.root / ".github/shipmill.toml").write_text(
         f'{CONFIG}[agents]\nprompt = "/t"\napp_id = 7\n', encoding="utf-8"
     )
+    at_origin_head(checkout.root)
 
 
 COLLABORATOR = Author("carol", Association.COLLABORATOR)
@@ -382,6 +395,7 @@ def test_s073_3_the_configured_incident_label_is_read(checkout: Checkout) -> Non
     (checkout.root / ".github/shipmill.toml").write_text(
         f'{CONFIG}[operate]\nincident_label = "sev"\n', encoding="utf-8"
     )
+    at_origin_head(checkout.root)
     reads = FakeReads(incident_issues=(incident(5, "a.py broke", 3),))
 
     assert [i["issue"] for i in as_json(checkout, reads)["incidents"]] == [5]
@@ -506,6 +520,7 @@ def test_s073_6_an_untrusted_authors_text_is_left_out(checkout: Checkout) -> Non
     (checkout.root / ".github/shipmill.toml").write_text(
         f'{CONFIG}[agents]\nprompt = "/t"\napp_id = 7\n', encoding="utf-8"
     )
+    at_origin_head(checkout.root)
 
     text = text_of(checkout, reads)
     found = as_json(checkout, reads)
@@ -616,7 +631,7 @@ def test_s073_8_a_failed_github_read_fails_whole(checkout: Checkout, failing: st
 
 def test_s073_8_a_checkout_without_the_default_branch_names_the_fetch(checkout: Checkout) -> None:
     with pytest.raises(ShipmillError, match="has no origin/main: `git -C .* fetch origin main` first"):
-        read(checkout, FakeReads())
+        history(PULL, AreaLog.of(checkout.root), Span(ago(180), NOW), 10, Configured(), FakeReads())
 
 
 def test_s073_8_a_folder_that_is_no_checkout_is_refused_before_github_is_asked(tmp_path: Path) -> None:
@@ -643,6 +658,7 @@ def test_s169_38_a_config_is_read_strictly(checkout: Checkout) -> None:
     checkout.publish()
     (checkout.root / ".github").mkdir()
     (checkout.root / ".github/shipmill.toml").write_text(f"{CONFIG}[operate]\nold_key = 1\n", encoding="utf-8")
+    at_origin_head(checkout.root)
     reads = FakeReads()
 
     with pytest.raises(policy.Invalid, match="old_key"):

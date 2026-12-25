@@ -160,9 +160,9 @@ class ReadSettings:
 
     @classmethod
     def read(cls, top: Path) -> Self:
-        """The checkout's config read once and strictly (spec 169 section 4)"""
-        path = top / CONFIG_PATH
-        return cls.of(policy.load(path.read_text(encoding="utf-8"), str(path))) if path.is_file() else cls()
+        """The config at origin/HEAD, read once and strictly (spec 169 section 4)"""
+        settings = checkout.landed_settings(top)
+        return cls() if settings is None else cls.of(settings)
 
 
 type Login = Callable[[], str | None]

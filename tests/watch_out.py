@@ -224,6 +224,7 @@ from shipmill.store.watch_host import pauses_folder as pauses_folder
 from shipmill.store.watch_host import shadow_rows as shadow_rows
 from shipmill.store.watch_host import token_file as token_file
 
+from .conftest import at_origin_head, inited_checkout
 from .moved_commands import command
 
 Refused = ShipmillError
@@ -297,8 +298,14 @@ def intaken(text: str) -> IntakeShown:
 
 
 def watch(root: Path = Path(), now: dt.datetime = NOW, repo: str = "o/r", **asked: Any) -> Watch:
-    """A run on the checkout root, its config read as the command reads it"""
-    return Watch(Asked(repo, **asked), root, now, config_of(root, asked.get("config")))
+    """A run on the checkout root, its config read as the command reads it; this repo's own from its file,
+    since CI's checkout has no origin/HEAD. A bare folder becomes a checkout"""
+    given = asked.get("config")
+    if root == Path() and given is None:
+        given = POLICY
+    elif not (root / ".git").exists():
+        inited_checkout(root)
+    return Watch(Asked(repo, **asked), root, now, config_of(root, given))
 
 
 def whole(text: str) -> str:
@@ -337,7 +344,7 @@ def configured(text: str, root: Path, now: dt.datetime = NOW, **asked: Any) -> W
     path = root / POLICY
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
-    return watch(root, now, **asked)
+    return watch(at_origin_head(root), now, **asked)
 
 
 def answering(proc: subprocess.CompletedProcess[str]) -> subprocess.CompletedProcess[str]:

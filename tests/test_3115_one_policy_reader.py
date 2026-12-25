@@ -9,6 +9,7 @@ from pathlib import Path
 from shipmill import config
 from shipmill.state import watch
 
+from .conftest import at_origin_head
 from .test_s158_item_cache import GIT_ENV, LOCAL, REPO
 
 # Run in a fresh interpreter, since another test may have imported the watch already: the rules
@@ -52,6 +53,7 @@ def test_items_show_reads_the_config_without_the_watch(tmp_path: Path) -> None:
         '\n[product]\nhome = "acme/home"\n',
         encoding="utf-8",
     )
+    at_origin_head(top)
     args = [str(top), str(tmp_path / "shipmill"), REPO, LOCAL]
     found = subprocess.run([sys.executable, "-c", RULES_OF, *args], capture_output=True, text=True, check=False)
     assert found.returncode == 0, found.stderr

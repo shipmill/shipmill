@@ -87,6 +87,7 @@ def origin(tmp_path: Path, specs: dict[str, str] = SPECS) -> tuple[Path, dict[st
         git("commit", "-q", "-m", f"add {path}", cwd=work)
         added[path] = git("rev-parse", "HEAD", cwd=work)
     git("push", "-q", "origin", "main", cwd=work)
+    git("remote", "set-head", "origin", "main", cwd=work)
     git("rm", "-q", "-r", "docs", cwd=work)  # the working tree is never read
     return work, added
 

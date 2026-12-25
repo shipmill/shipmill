@@ -16,6 +16,7 @@ from typing import Any
 import pytest
 
 from . import fleet_out, watch_out
+from .conftest import at_origin_head
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "skills" / "github-ship-watch" / "scripts"
 
@@ -458,6 +459,7 @@ def test_s001_8_a_config_without_operate_means_incident(fl: ModuleType, tmp_path
     checkout = tmp_path / "checkout"
     (checkout / ".github").mkdir(parents=True)
     (checkout / ".github" / "shipmill.toml").write_text(ws.whole('mode = "release"\n'), encoding="utf-8")
+    at_origin_head(checkout)
     assert fl.incident_label(fl.Entry("o/r", None), checkout) == "incident"
     assert fl.incident_label(fl.Entry("o/r", None), tmp_path / "none") == "incident"  # no config at all
     assert fl.incident_label(fl.Entry("o/r", "sev"), tmp_path / "none") == "sev"
@@ -483,7 +485,8 @@ def test_s001_8_a_config_the_watch_refuses_is_refused_for_the_metrics_too(
     assert code == 2
     shipmill, other = json.loads(out)["repos"]
     assert shipmill["metrics"] is None
-    assert shipmill["rows"][-1] == reported(row("REPO_ERROR", "incident label", str(refused.value).splitlines()[0]))
+    said = str(refused.value).splitlines()[0].replace(" at origin/HEAD", "")  # the report reads the fresh clone's file
+    assert shipmill["rows"][-1] == reported(row("REPO_ERROR", "incident label", said))
     assert other["metrics"] == fake.metrics["owner/other"]  # the other repos are still reported
     assert metrics_labels(fl, fake) == {"owner/other": "sev"}
 
