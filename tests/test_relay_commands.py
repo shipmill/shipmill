@@ -120,17 +120,25 @@ def test_s171_3_a_label_that_fails_names_the_comment_and_a_retry_finishes(
 
 
 @every
-def test_s171_3_a_comment_that_fails_wrote_nothing_and_one_that_may_have_landed_says_where(
-    tmp_path: Path, relay: Relay
+@pytest.mark.parametrize("landed", [False, True], ids=["not made", "made, its answer lost"])
+def test_s171_3_a_first_write_that_may_have_landed_says_so_and_a_retry_finds_it(
+    tmp_path: Path, relay: Relay, landed: bool
 ) -> None:
     world = world_of(tmp_path, relay)
     world.fail(0, "gh: Validation Failed (HTTP 422)")
     refused = world.run(*argv(relay))
     assert (refused.code, refused.codes, "written" in refused.json) == (2, ["FAILED"], False)
-    world.fail(1, "HTTP 502: Bad Gateway", landed=True)
+    world.fail(1, "HTTP 502: Bad Gateway", landed=landed)
     unsure = world.run(*argv(relay))
-    assert unsure.json["written"] == [f"https://github.com/{REPO}/issues/7"]
-    assert world.run(*argv(relay)).json["already"] and world.steps.count(POST) == 2
+    [refusal] = unsure.json["refusals"]
+    assert (unsure.code, refusal["code"], unsure.json["written"]) == (2, "FAILED", [])
+    assert f"on {REPO}#7 failed and may have gone through" in refusal["message"]
+    assert refusal["fix"].startswith("run the same command again: it looks for what this run wrote")
+    if landed:
+        assert world.run(*argv(relay)).json["already"] and world.steps.count(POST) == 2
+    else:
+        assert not world.run(*argv(relay)).json["already"] and world.steps.count(POST) == 3
+    assert len([body for body in world.bodies if "shipmill:relay" in body]) == 1
 
 
 class Shut(io.StringIO):

@@ -353,16 +353,17 @@ class Writer:
         self, ref: ItemRef | None, args: Sequence[str], stdin: str | None = None, speaker: Speaker | None = None
     ) -> str:
         """gh's output for one write on ref, None for one that makes the item. A failure is refused, and
-        one after which the write may have landed is `Unsettled` where ref names the item. Its text is
-        the caller's to give marked and vetted, by `sent`"""
+        one after which the write may have landed is `Unsettled`. Its text is the caller's to give marked
+        and vetted, by `sent`"""
         if speaker is not None:
             speaker.say()
         done = self._gh(args, self._env(True) if speaker is None else speaker.env, stdin)
         if done.returncode == 0:
             return done.stdout
         what = f"gh {' '.join(args[:2])}"
-        if ref is not None and unsure(["gh", *args], done.returncode, done.stderr):
-            why = f"{what} on {ref} failed and may have gone through: {_said(done)}"
+        killed = done.returncode < 0  # by a signal, so nobody read GitHub's answer
+        if killed or unsure(["gh", *args], done.returncode, done.stderr):
+            why = f"{what} on {ref or self.repo} failed and may have gone through: {_said(done)}"
             raise Unsettled(ref, why, landed=False)
         raise ShipmillError(f"{what} exited {done.returncode}: {_said(done)}")
 

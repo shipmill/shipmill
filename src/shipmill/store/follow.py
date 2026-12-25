@@ -2,7 +2,6 @@
 covers is dropped and read again"""
 
 import datetime as dt
-import sqlite3
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -45,7 +44,7 @@ def follow(
                 cache.forget(ref for ref in touched if ref not in updated)
         finally:
             cache.close()
-    except (ShipmillError, sqlite3.Error, OSError) as error:
+    except (ShipmillError, OSError) as error:
         print(
             f"shipmill: {command} wrote on {', '.join(map(str, touched))}, but the item cache in {folder} couldn't"
             f" follow the writes ({error}); their rows age out by a reader's max_age",

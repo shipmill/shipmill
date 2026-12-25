@@ -17,11 +17,12 @@ from shipmill.domain.reference import ItemRef
 
 
 class Unsettled(ShipmillError):
-    """A write on `ref` whose answer can't be read: it landed, or with `landed` False it may have.
-    It is never safe to read as a write that wasn't made"""
+    """A write on `ref`, None for one that makes an item, whose answer can't be read: it landed, or
+    with `landed` False it may have. It is never safe to read as a write that wasn't made"""
 
-    def __init__(self, ref: ItemRef, message: str, *, landed: bool) -> None:
-        super().__init__(message, "read the item before running it again")
+    def __init__(self, ref: ItemRef | None, message: str, *, landed: bool) -> None:
+        look = "the repo's newest items" if ref is None else "the item"
+        super().__init__(message, f"read {look} before running it again")
         self.ref = ref
         self.landed = landed
 

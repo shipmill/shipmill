@@ -14,7 +14,7 @@ from shipmill.ops.refusal import Code, Refusal, Refused
 from shipmill.ops.result import Failure, Result, Unfinished, refused
 from shipmill.policy import Invalid
 
-RETRY = "run the same command again: it posts nothing twice and makes the step that failed"
+RETRY = "run the same command again: it looks for what this run wrote, and makes only the steps that are left"
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,12 +42,18 @@ class Recorded(Result):
 
 class Partial(Refused):
     """An operation that failed after a write: why, the URLs of what it wrote, and the `Done` of
-    those writes"""
+    those writes. A write that may have landed is in the message and in `done.touched`, never in
+    `written`"""
 
     def __init__(self, error: BaseException, done: Done) -> None:
         found = reported(error).refusals
-        super().__init__([replace(r, fix=RETRY) if r.code is Code.FAILED and r.fix is None else r for r in found])
+        again = isinstance(error, Unsettled) and error.ref is not None  # a rerun finds it on its item
+        super().__init__(
+            [replace(r, fix=RETRY) if r.code is Code.FAILED and (again or r.fix is None) else r for r in found]
+        )
         self.written = urls(done)
+        if isinstance(error, Unsettled) and error.landed and error.ref is not None:
+            self.written = tuple(dict.fromkeys((*self.written, _page(error.ref))))
         self.done = done
 
 
@@ -78,10 +84,14 @@ def failed(command: str, error: Exception, done: Done = NOTHING) -> Failure:
 
 
 def urls(done: Done) -> tuple[str, ...]:
-    """Where to read the writes: each text's own URL, or the item's for a write with none"""
+    """Where to read the writes: each text's own URL, or the item's for writes with none"""
     texts = [change.url for change in done.wrote if isinstance(change, Commented | CommentEdited | Created)]
-    items = [f"https://github.com/{ref.repo}/issues/{ref.number}" for ref in done.touched]
+    items = [_page(ref) for change in done.wrote for ref in changed(change)]
     return tuple(dict.fromkeys(texts or items))
+
+
+def _page(ref: ItemRef) -> str:
+    return f"https://github.com/{ref.repo}/issues/{ref.number}"
 
 
 class Writes:
@@ -92,7 +102,8 @@ class Writes:
             writes.made(hub.remove_label(thread, label))
         return ops.Effect(result, writes.done)
 
-    A failure inside after the first write leaves as a `Partial`; one before it leaves as it is"""
+    A failure inside leaves as a `Partial` once a write landed or may have; one before that leaves as
+    it is. An operation reads for its earlier run's writes first, so running it again repeats none"""
 
     def __init__(self) -> None:
         self._wrote: list[Change] = []
@@ -111,7 +122,8 @@ class Writes:
         return self
 
     def __exit__(self, kind: type[BaseException] | None, error: BaseException | None, at: TracebackType | None) -> None:
-        if isinstance(error, Unsettled):
+        unsettled = isinstance(error, Unsettled)
+        if isinstance(error, Unsettled) and error.ref is not None:
             self._touched.append(error.ref)
-        if isinstance(error, Exception) and not isinstance(error, Partial) and self._touched:
+        if isinstance(error, Exception) and not isinstance(error, Partial) and (self._touched or unsettled):
             raise Partial(error, self.done) from error

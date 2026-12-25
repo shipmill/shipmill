@@ -106,10 +106,11 @@ class ItemHub:
         sent = self._writer.sent(body)
         route = f"repos/{self.repo}/issues"
         given = {"title": title, "body": sent, "labels": list(labels)}
-        answer = write_answer(self._writer.write(None, _api([route]), json.dumps(given)), f"gh api {route}")
+        out = self._writer.write(None, _api([route]), json.dumps(given))
+        answer = _change(None, lambda: write_answer(out, f"gh api {route}"))
         number = answer.get("number")
         if type(number) is not int:
-            raise ShipmillError(f"gh api {route} filed an issue and named no number: read the repo's newest issues")
+            raise Unsettled(None, f"gh api {route} filed an issue and named no number", landed=True)
         ref = ItemRef(self.repo, number)
         return _change(ref, lambda: created(ref, title, sent, answer, f"gh api {route}"))
 
@@ -132,12 +133,12 @@ def _api(words: list[str]) -> list[str]:
     return ["api", *words, "--input", "-"]
 
 
-def _change[C: Change](ref: ItemRef, read: Callable[[], C]) -> C:
+def _change[T](ref: ItemRef | None, read: Callable[[], T]) -> T:
     """What read makes of the answer to a write that went through"""
     try:
         return read()
     except ShipmillError as error:
-        raise Unsettled(ref, f"the write on {ref} went through, but {error}", landed=True) from error
+        raise Unsettled(ref, f"the write on {ref or 'a new item'} went through, but {error}", landed=True) from error
 
 
 def _author(login: str, association: object) -> Author:

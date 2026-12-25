@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from shipmill import ops
 from shipmill.agents import gh_identity_of
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items.hub import Unsettled
@@ -180,3 +181,26 @@ def test_the_item_hub_edits_labels_files_and_closes(tmp_path: Path) -> None:
     assert world.replay.sent()[-1]["body"]["labels"] == ["held"]
     assert filed.ref.repo == REPO and hub.close_issue(REF, Closed.NOT_PLANNED).ref == REF
     assert world.item["issue"]["state_reason"] == "not_planned"
+
+
+@pytest.mark.parametrize("stderr", ["HTTP 502: Bad Gateway", "gh: Validation Failed (HTTP 422)"])
+def test_s171_3_an_issue_that_may_have_been_filed_says_where_to_look(tmp_path: Path, stderr: str) -> None:
+    world = World.at(tmp_path)
+    world.fail(0, stderr)
+    hub = ItemHub(world.writer(world.root, REPO, "decision answer"))
+    with pytest.raises(ShipmillError) as raised, ops.Writes() as writes:
+        writes.made(hub.create_issue("A title", "Its text"))
+    assert isinstance(raised.value, ops.Partial) is ("502" in stderr)
+    if isinstance(raised.value, ops.Partial):
+        assert "may have gone through" in str(raised.value) and raised.value.written == ()
+        assert raised.value.refusals[0].fix == "read the repo's newest items before running it again"
+
+
+def test_s171_3_a_gh_killed_during_a_write_leaves_it_unknown(tmp_path: Path) -> None:
+    def killed(args: list[str], env: Mapping[str, str], stdin: str | None) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(args, -9, "", "")
+
+    world = World.at(tmp_path)
+    writer = Writer(world.root, REPO, "decision answer", environ={}, home=world.home, gh=killed)
+    with pytest.raises(Unsettled):
+        writer.write(REF, ["issue", "edit", "7", "--add-label", "held"])
