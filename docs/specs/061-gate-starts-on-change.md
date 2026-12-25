@@ -214,7 +214,8 @@ The changed files come from `gh api repos/<repo>/compare/<base>...<newest>`, pag
 
 Amended by #3167: they come from git in the checkout the read runs in, once per base tag, when its
 `origin` is the repo read and it has both tags; the compare is asked only when the checkout can't
-answer. GitHub's compare lists at most 300 files, so past them every postponed issue read REVISIT
+answer. A file changed when it differs between the two tags themselves, so one a hotfix base already
+had as the newest tag has it did not change. GitHub's compare lists at most 300 files, so past them every postponed issue read REVISIT
 whatever its paths did, while git lists every file and spends no GitHub call.
 
 A postponed issue whose newest triage comment has no `Revisit on:` line reads REVISIT and

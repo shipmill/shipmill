@@ -345,3 +345,14 @@ def test_3167_a_tag_the_checkout_lacks_leaves_the_answer_to_the_compare(tmp_path
     state, note, compared = triaged(tmp_path)
     assert (state, note) == ("REVISIT", "postponed before v1.3.0")
     assert compared[0] == "repos/o/r/compare/v1.2.0...v1.3.0?per_page=100&page=1"
+
+
+def test_3167_a_tag_whose_files_the_checkout_lacks_leaves_the_answer_to_the_compare(tmp_path: Path) -> None:
+    """A clone without trees that can't reach origin has the tag's commit alone: the read goes on"""
+    released(tmp_path)
+    asked = ["git", "-C", str(tmp_path), "rev-parse", "v1.2.0^{tree}"]
+    tree = subprocess.run(asked, check=True, capture_output=True, text=True).stdout.strip()
+    (tmp_path / ".git" / "objects" / tree[:2] / tree[2:]).unlink()
+    state, note, compared = triaged(tmp_path)
+    assert (state, note) == ("REVISIT", "postponed before v1.3.0")
+    assert compared[0] == "repos/o/r/compare/v1.2.0...v1.3.0?per_page=100&page=1"

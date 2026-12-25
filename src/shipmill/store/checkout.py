@@ -1,7 +1,6 @@
 """What a read takes from a checkout: its settings, from the working tree or at a ref, its GitHub
 repo, and the direction's files in the working tree. It runs git and reads files, never GitHub"""
 
-import os
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
@@ -124,7 +123,8 @@ def origin(root: Path) -> str | None:
 class TagDiffs:
     """#3167: the files changed between two tags as the checkout at root has them, every one of them, where
     GitHub's compare lists at most 300; a renamed file under both names. None when the checkout can't say:
-    its origin isn't the repo asked for, or it lacks one of the tags. Each pair of tags is read once"""
+    its origin isn't the repo asked for, or it lacks one of the tags or their files. A tag is the one the
+    last fetch brought: one moved on GitHub since reads as it was. Each pair of tags is read once"""
 
     def __init__(self, root: Path) -> None:
         self._root = root
@@ -146,10 +146,9 @@ class TagDiffs:
         # diff-tree, not diff: a user's diff.* settings (relative, renames) change nothing it lists
         listing = ("diff-tree", "-r", "-z", "--name-only", "--no-renames", "--ignore-submodules=none")
         listed = git(self._root, *listing, *tags, "--")
-        if listed.returncode != 0:
-            why = listed.stderr.decode(errors="replace").strip()
-            raise ShipmillError(f"git diff-tree {base} {head} in {self._root}: {why}")
-        return tuple(os.fsdecode(name) for name in listed.stdout.split(b"\0") if name)
+        if listed.returncode != 0:  # a partial clone may hold a tag and not its files, and origin be out of reach
+            return None
+        return tuple(name.decode(errors="replace") for name in listed.stdout.split(b"\0") if name)
 
 
 def given_settings(path: Path) -> policy.Settings:
