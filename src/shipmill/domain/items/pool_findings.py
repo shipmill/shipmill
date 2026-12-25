@@ -1,7 +1,6 @@
 """What a pool review finds, from what was read alone (spec 145, S-171-36): duplicates, focus moves and
 the pool against the direction, with the seeds and the digest a session judges clusters from"""
 
-import itertools
 import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -27,12 +26,17 @@ from shipmill.domain.marks import verdicts
 from shipmill.domain.reference import ItemRef
 
 SHARED = 20  # phrases two issues share, and no third open item holds, to be a duplicate
+CITED = 300  # characters of the line a duplicate cites, so 30 proposals fit the record's body (#2776)
 ACCEPTED = frozenset({PLANNED, GOAL_PLAN})  # S-145-19: the maintainer's accepted work is never a copy
 
 
 def duplicate_print(close: PoolItem, keep: PoolItem) -> Fingerprint:
     """A duplicate's fingerprint: its two issues and when each was last edited"""
     return fingerprint(str(close.ref), close.edited or "", str(keep.ref), keep.edited or "")
+
+
+def _cut(line: str) -> str:
+    return line if len(line) <= CITED else f"{line[: CITED - 3]}..."
 
 
 def duplicates(pool: Pool, joined: Mapping[ItemRef, set[ItemRef]]) -> list[Proposal]:
@@ -78,7 +82,7 @@ def duplicates(pool: Pool, joined: Mapping[ItemRef, set[ItemRef]]) -> list[Propo
             "keep": keep.ref.shown(home),
             "shared": shared,
             "phrase": phrase,
-            "cites": cites,
+            "cites": None if cites is None else _cut(cites),
         }
         items = (close.ref, keep.ref)
         print_ = duplicate_print(close, keep)
@@ -140,6 +144,22 @@ class Near(TypedDict):
     spans: list[str]
 
 
+def _telling(held: Spans, ref: ItemRef, total: int, norm: float) -> list[str]:
+    """The rarest of an issue's spans, down to where the ones left out can't reach NEAR alone. Two issues
+    that are near share one of both their lists: the rarest they share is outside a list only when all
+    they share is, whose cosine is then under NEAR. So a span most issues hold pairs none of them"""
+    if not norm:
+        return []
+    left = norm**2
+    kept = []
+    for span in held.rarest(ref, len(held.of[ref])):
+        if math.sqrt(max(left, 0.0)) < NEAR * norm * (1 - 1e-9):
+            break
+        kept.append(span)
+        left -= held.weight(span, total) ** 2
+    return kept
+
+
 def near(pool: Pool, joined: Mapping[ItemRef, set[ItemRef]], held: Spans) -> list[Near]:
     """Two open issues with no join whose code spans give a cosine of at least NEAR, each span
     weighted by its inverse frequency over the open issues, with the spans they share, rarest
@@ -148,10 +168,12 @@ def near(pool: Pool, joined: Mapping[ItemRef, set[ItemRef]], held: Spans) -> lis
     total = len(issues)
     norms = {r: math.sqrt(sum(held.weight(s, total) ** 2 for s in held.of[r])) for r in issues}
     holders: dict[str, list[ItemRef]] = {}
-    for r in issues:
-        for span in held.of[r]:
-            holders.setdefault(span, []).append(r)
-    pairs = {pair for refs in holders.values() for pair in itertools.combinations(sorted(refs), 2)}
+    pairs: set[tuple[ItemRef, ItemRef]] = set()
+    for r in issues:  # in order, so a pair's first is the lower
+        for span in _telling(held, r, total, norms[r]):
+            before = holders.setdefault(span, [])
+            pairs.update((a, r) for a in before)
+            before.append(r)
     found: list[tuple[float, ItemRef, ItemRef, list[str]]] = []
     for a, b in sorted(pairs):
         shared = held.of[a] & held.of[b]

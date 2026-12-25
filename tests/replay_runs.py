@@ -4,12 +4,12 @@
 scratch checkout and the `files` beside it, the `version` of the release and its `runs`. A run is its
 `args`, the writes it breaks (`fail`), and what the release did: its exit `code`, its `writes` and the
 object it printed, `answer`. A recording that says `text` is of a command whose release printed lines,
-kept as `lines`, a refusal as `refused`, and keeps the minute it ran `at` and the git refs and commits it
-`left`. `{root}` in an argument is the checkout, and a run's `report` is a file its arguments name
-`@report`. A recording with `work`, files the checkout holds and its commit
-doesn't, has an origin on this machine, and with `heads` that origin serves each pull request's head by its
-number; a run keeps what it `pushed`. A run with `then` starts where the run before it ended; any other
-starts from the recording.
+kept as `lines`, a refusal as `refused`, and keeps the minute it ran `at` and the git refs and commits
+it `left`. One that says `clock` keeps `at` too, for a command that writes the time. `{root}` in an
+argument is the checkout, and a run's `report` is a file its arguments name `@report`. A recording with
+`work`, files the checkout holds and its commit doesn't, has an origin on this machine, and with `heads`
+that origin serves each pull request's head by its number; a run keeps what it `pushed`. A run with
+`then` starts where the run before it ended; any other starts from the recording.
 
 After a change of a recording or of its runs, a developer has the release answer again, which reads no
 GitHub: `uv run python -m tests.replay_runs decision_answer`"""
@@ -22,6 +22,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
@@ -149,12 +150,16 @@ def main(name: str) -> None:
             world = world_of(held, Path(tmp), replay)
             text = held.get("text", False)
             at_ = dt.datetime.now(dt.UTC)
+            if held.get("clock") and at_.second > 40:  # so that the minute doesn't turn while the release runs
+                time.sleep(60 - at_.second)
+                at_ = dt.datetime.now(dt.UTC)
             args = args_of(run, Path(tmp))
             run["code"], run["answer"] = released(
                 held["version"], world, args, Path(tmp) / str(at), text=text, app="heads" in held
             )
-            if text:
+            if text or held.get("clock"):
                 run["at"] = at_.strftime("%Y-%m-%dT%H:%MZ")
+            if text:
                 run["left"] = {name: copy.deepcopy(world.replay.state[name]) for name in ("refs", "commits")}
             if "work" in held:
                 run["pushed"] = pushed(world.root)

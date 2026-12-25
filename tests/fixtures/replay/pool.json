@@ -1,0 +1,1242 @@
+{
+ "config": "name = \"demo\"\nmode = \"release\"\nbranch = \"main\"\nversion_files = \"pyproject\"\n\n[changelog]\nstyle = \"keep-a-changelog\"\n\n[bump]\nfrom = \"headings\"\nmajor = [\"Breaking\"]\nminor = [\"Added\", \"Changed\"]\npatch = [\"Fixed\"]\n\n[lanes.dev]\nquiet_minutes = 30\n\n[lanes.rc]\nschedule = [\"daily 07:00 UTC\"]\ngithub_release = true\n\n[lanes.stable]\npromote_from = \"rc\"\nschedule = [\"Mon 07:00 UTC\"]\ngithub_release = true\ndispatch = [\"publish.yml\"]\n\n[lanes.hotfix]\ngithub_release = true\n\n[[version_lines]]\nfile = \"README.md\"\npattern = 'demo \\S+$'\nreplace = \"demo {version}\"\n\n[agents]\nprompt = \"/t\"\nidentity = \"host\"\n\n[agents.roles]\nmaintainer = [\"amy\"]\n\n[decisions]\ntriage-verdict = \"notify\"\n",
+ "version": "0.411.0",
+ "clock": true,
+ "recording": {
+  "repo": "romamo/demo",
+  "viewer": "shipmill-demo[bot]",
+  "labels": [
+   "project"
+  ],
+  "items": {
+   "7": {
+    "issue": {
+     "number": 7,
+     "state": "open",
+     "title": "Item 7",
+     "body": "w0 w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12 w13 w14 w15 w16 w17 w18 w19 w20 w21 w22 w23 w24 w25 w26 w27 w28 w29",
+     "labels": [],
+     "user": {
+      "login": "amy",
+      "type": "User"
+     },
+     "author_association": "OWNER",
+     "created_at": "2026-12-20T10:00:00Z"
+    },
+    "comments": []
+   },
+   "8": {
+    "issue": {
+     "number": 8,
+     "state": "open",
+     "title": "Item 8",
+     "body": "w0 w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12 w13 w14 w15 w16 w17 w18 w19 w20 w21 w22 w23 w24 w25 w26 w27 w28 w29\n\ncc @bob: `#7` again",
+     "labels": [],
+     "user": {
+      "login": "amy",
+      "type": "User"
+     },
+     "author_association": "OWNER",
+     "created_at": "2026-12-21T10:00:00Z"
+    },
+    "comments": []
+   },
+   "9": {
+    "issue": {
+     "number": 9,
+     "state": "open",
+     "title": "Item 9",
+     "body": "The operations have no typed refusal",
+     "labels": [],
+     "user": {
+      "login": "amy",
+      "type": "User"
+     },
+     "author_association": "OWNER",
+     "created_at": "2026-12-20T10:00:00Z"
+    },
+    "comments": []
+   },
+   "10": {
+    "issue": {
+     "number": 10,
+     "state": "open",
+     "title": "Item 10",
+     "body": "A traceback in `walk.py`",
+     "labels": [],
+     "user": {
+      "login": "amy",
+      "type": "User"
+     },
+     "author_association": "OWNER",
+     "created_at": "2026-12-20T10:00:00Z"
+    },
+    "comments": []
+   },
+   "11": {
+    "issue": {
+     "number": 11,
+     "state": "open",
+     "title": "Item 11",
+     "body": "Another traceback in `walk.py`",
+     "labels": [],
+     "user": {
+      "login": "amy",
+      "type": "User"
+     },
+     "author_association": "OWNER",
+     "created_at": "2026-12-20T10:00:00Z"
+    },
+    "comments": []
+   }
+  }
+ },
+ "runs": [
+  {
+   "name": "review",
+   "args": [
+    "pool",
+    "review"
+   ],
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "pool review",
+    "item": "romamo/demo",
+    "result": {
+     "proposals": [
+      {
+       "id": "P-8335b580",
+       "kind": "duplicate",
+       "items": [
+        "#8",
+        "#7"
+       ],
+       "evidence": {
+        "close": "#8",
+        "keep": "#7",
+        "shared": 23,
+        "phrase": "w0 w1 w2 w3 w4 w5 w6 w7",
+        "cites": "cc @bob: `#7` again"
+       },
+       "fingerprint": "063a8930",
+       "state": "open"
+      }
+     ],
+     "events": [
+      "proposed P-8335b580 (fingerprint 063a8930): close #8 as a duplicate of #7: 23 shared phrases, such as \"w0 w1 w2 w3 w4 w5 w6 w7\""
+     ],
+     "references": [
+      {
+       "item": "#8",
+       "names": "#7",
+       "sentence": "cc @bob: `#7` again"
+      }
+     ],
+     "near": [
+      {
+       "items": [
+        "#10",
+        "#11"
+       ],
+       "cosine": 1.0,
+       "spans": [
+        "walk.py"
+       ]
+      }
+     ],
+     "items": [
+      {
+       "number": "#7",
+       "kind": "issue",
+       "title": "Item 7",
+       "serves": [],
+       "labels": [],
+       "project": null,
+       "joins": [],
+       "pulls": [],
+       "spans": []
+      },
+      {
+       "number": "#8",
+       "kind": "issue",
+       "title": "Item 8",
+       "serves": [],
+       "labels": [],
+       "project": null,
+       "joins": [],
+       "pulls": [],
+       "spans": []
+      },
+      {
+       "number": "#9",
+       "kind": "issue",
+       "title": "Item 9",
+       "serves": [],
+       "labels": [],
+       "project": null,
+       "joins": [],
+       "pulls": [],
+       "spans": []
+      },
+      {
+       "number": "#10",
+       "kind": "issue",
+       "title": "Item 10",
+       "serves": [],
+       "labels": [],
+       "project": null,
+       "joins": [],
+       "pulls": [],
+       "spans": [
+        "walk.py"
+       ]
+      },
+      {
+       "number": "#11",
+       "kind": "issue",
+       "title": "Item 11",
+       "serves": [],
+       "labels": [],
+       "project": null,
+       "joins": [],
+       "pulls": [],
+       "spans": [
+        "walk.py"
+       ]
+      }
+     ],
+     "held": [],
+     "unchanged": false,
+     "partial": false,
+     "spend": {
+      "graphql_points": 4,
+      "graphql_calls": 4,
+      "rest_calls": 5
+     },
+     "writes": [
+      "label: create `shipmill-pool-review`",
+      "comment: Pool run at 2026-12-25 10:45."
+     ],
+     "record": 12,
+     "level": "act",
+     "dry_run": false
+    }
+   },
+   "writes": [
+    {
+     "method": "LABEL",
+     "target": "shipmill-pool-review",
+     "body": {}
+    },
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues",
+     "body": {
+      "title": "Pool review",
+      "body": "Pool review.\n<!-- shipmill:pool-review -->\nThe pool review's open proposals, ranked (spec 145). `uvx shipmill==0.411.0 pool take <P-id>` takes one the App may take; decline one with `uvx shipmill==0.411.0 decision note <this issue> --by <login> --text \"decline P-<id>: <why>\" --until \"the evidence of P-<id> changes from <fingerprint>\"`.\n\n- **P-8335b580** duplicate: close #8 as a duplicate of #7: 23 shared phrases, such as \"w0 w1 w2 w3 w4 w5 w6 w7\"; fingerprint 063a8930 <!-- pool:{\"evidence\":{\"cites\":\"cc @bob: `#7` again\",\"close\":\"#8\",\"keep\":\"#7\",\"phrase\":\"w0 w1 w2 w3 w4 w5 w6 w7\",\"shared\":23},\"fingerprint\":\"063a8930\",\"id\":\"P-8335b580\",\"items\":[\"romamo/demo#8\",\"romamo/demo#7\"],\"kind\":\"duplicate\",\"score\":23} -->\n\nWritten by shipmill.\n<!-- shipmill:agent -->",
+      "labels": [
+       "shipmill-pool-review"
+      ]
+     }
+    },
+    {
+     "method": "PATCH",
+     "target": "repos/romamo/demo/issues/12",
+     "body": {
+      "body": "Pool review.\n<!-- shipmill:pool-review -->\nThe pool review's open proposals, ranked (spec 145). `uvx shipmill==0.411.0 pool take <P-id>` takes one the App may take; decline one with `uvx shipmill==0.411.0 decision note 12 --by <login> --text \"decline P-<id>: <why>\" --until \"the evidence of P-<id> changes from <fingerprint>\"`.\n\n- **P-8335b580** duplicate: close #8 as a duplicate of #7: 23 shared phrases, such as \"w0 w1 w2 w3 w4 w5 w6 w7\"; fingerprint 063a8930 <!-- pool:{\"evidence\":{\"cites\":\"cc @bob: `#7` again\",\"close\":\"#8\",\"keep\":\"#7\",\"phrase\":\"w0 w1 w2 w3 w4 w5 w6 w7\",\"shared\":23},\"fingerprint\":\"063a8930\",\"id\":\"P-8335b580\",\"items\":[\"romamo/demo#8\",\"romamo/demo#7\"],\"kind\":\"duplicate\",\"score\":23} -->\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/12/comments",
+     "body": {
+      "body": "Pool run at 2026-12-25 10:45.\n<!-- shipmill:pool-run at=2026-12-25T10:45:00Z -->\nPool state: open 0ad6b739.\n<!-- shipmill:pool-state open=0ad6b739 -->\nPool review run: 1 open proposals.\n\n- proposed P-8335b580 (fingerprint 063a8930): close #8 as a duplicate of #7: 23 shared phrases, such as \"w0 w1 w2 w3 w4 w5 w6 w7\" <!-- pool:{\"items\":[\"romamo/demo#8\",\"romamo/demo#7\"],\"kind\":\"duplicate\"} -->\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    }
+   ],
+   "at": "2026-12-25T10:45Z"
+  },
+  {
+   "name": "review again",
+   "args": [
+    "pool",
+    "review"
+   ],
+   "then": true,
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "pool review",
+    "item": "romamo/demo",
+    "result": {
+     "proposals": [
+      {
+       "id": "P-8335b580",
+       "kind": "duplicate",
+       "items": [
+        "#8",
+        "#7"
+       ],
+       "evidence": {
+        "cites": "cc @bob: `#7` again",
+        "close": "#8",
+        "keep": "#7",
+        "phrase": "w0 w1 w2 w3 w4 w5 w6 w7",
+        "shared": 23
+       },
+       "fingerprint": "063a8930",
+       "state": "open"
+      }
+     ],
+     "events": [],
+     "references": [],
+     "near": [],
+     "items": [],
+     "held": [],
+     "unchanged": true,
+     "partial": false,
+     "spend": {
+      "graphql_points": 2,
+      "graphql_calls": 2,
+      "rest_calls": 0
+     },
+     "writes": [],
+     "record": 12,
+     "level": "act",
+     "dry_run": false
+    }
+   },
+   "writes": [],
+   "at": "2026-12-25T10:45Z"
+  },
+  {
+   "name": "propose",
+   "args": [
+    "pool",
+    "propose",
+    "cluster",
+    "--root",
+    "9",
+    "--member",
+    "10",
+    "--member",
+    "#11",
+    "--case",
+    "one cause"
+   ],
+   "then": true,
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "pool propose cluster",
+    "item": "romamo/demo#9",
+    "result": {
+     "proposal": {
+      "id": "P-749200c4",
+      "kind": "cluster",
+      "items": [
+       "#9",
+       "#10",
+       "#11"
+      ],
+      "evidence": {
+       "root": "#9",
+       "members": [
+        "#10",
+        "#11"
+       ],
+       "pulls": {
+        "#10": [],
+        "#11": []
+       },
+       "case": "one cause"
+      },
+      "fingerprint": "1da7fa64",
+      "state": "open"
+     },
+     "record": 12,
+     "level": "act",
+     "dry_run": false,
+     "writes": [
+      "body: #12 lists 2 open proposals",
+      "edit: run comment 9000000000: 1 lines"
+     ]
+    }
+   },
+   "writes": [
+    {
+     "method": "PATCH",
+     "target": "repos/romamo/demo/issues/12",
+     "body": {
+      "body": "Pool review.\n<!-- shipmill:pool-review -->\nThe pool review's open proposals, ranked (spec 145). `uvx shipmill==0.411.0 pool take <P-id>` takes one the App may take; decline one with `uvx shipmill==0.411.0 decision note 12 --by <login> --text \"decline P-<id>: <why>\" --until \"the evidence of P-<id> changes from <fingerprint>\"`.\n\n- **P-749200c4** cluster: #10, #11 wait on #9 as their root cause: `one cause`; fingerprint 1da7fa64 <!-- pool:{\"evidence\":{\"case\":\"one cause\",\"members\":[\"#10\",\"#11\"],\"pulls\":{\"#10\":[],\"#11\":[]},\"root\":\"#9\"},\"fingerprint\":\"1da7fa64\",\"id\":\"P-749200c4\",\"items\":[\"romamo/demo#9\",\"romamo/demo#10\",\"romamo/demo#11\"],\"kind\":\"cluster\",\"score\":2} -->\n- **P-8335b580** duplicate: close #8 as a duplicate of #7: 23 shared phrases, such as \"w0 w1 w2 w3 w4 w5 w6 w7\"; fingerprint 063a8930 <!-- pool:{\"evidence\":{\"cites\":\"cc @bob: `#7` again\",\"close\":\"#8\",\"keep\":\"#7\",\"phrase\":\"w0 w1 w2 w3 w4 w5 w6 w7\",\"shared\":23},\"fingerprint\":\"063a8930\",\"id\":\"P-8335b580\",\"items\":[\"romamo/demo#8\",\"romamo/demo#7\"],\"kind\":\"duplicate\",\"score\":23.0} -->\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    },
+    {
+     "method": "PATCH",
+     "target": "repos/romamo/demo/issues/comments/9000000000",
+     "body": {
+      "body": "Pool run at 2026-12-25 10:45.\n<!-- shipmill:pool-run at=2026-12-25T10:45:00Z -->\nPool state: open 0ad6b739.\n<!-- shipmill:pool-state open=0ad6b739 -->\nPool review run: 1 open proposals.\n\n- proposed P-8335b580 (fingerprint 063a8930): close #8 as a duplicate of #7: 23 shared phrases, such as \"w0 w1 w2 w3 w4 w5 w6 w7\" <!-- pool:{\"items\":[\"romamo/demo#8\",\"romamo/demo#7\"],\"kind\":\"duplicate\"} -->\n- proposed P-749200c4 (fingerprint 1da7fa64): #10, #11 wait on #9 as their root cause: `one cause` <!-- pool:{\"items\":[\"romamo/demo#9\",\"romamo/demo#10\",\"romamo/demo#11\"],\"kind\":\"cluster\"} -->\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    }
+   ],
+   "at": "2026-12-25T10:45Z"
+  },
+  {
+   "name": "take a duplicate",
+   "args": [
+    "pool",
+    "take",
+    "P-8335b580"
+   ],
+   "then": true,
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "pool take",
+    "item": "P-8335b580",
+    "result": {
+     "proposal": {
+      "id": "P-8335b580",
+      "kind": "duplicate",
+      "items": [
+       "#8",
+       "#7"
+      ],
+      "evidence": {
+       "cites": "cc @bob: `#7` again",
+       "close": "#8",
+       "keep": "#7",
+       "phrase": "w0 w1 w2 w3 w4 w5 w6 w7",
+       "shared": 23
+      },
+      "fingerprint": "063a8930",
+      "state": "taken"
+     },
+     "record": 12,
+     "level": "act",
+     "zone": {
+      "zone": "triage-verdict",
+      "level": "notify"
+     },
+     "dry_run": false,
+     "writes": [
+      "close: #8 as a duplicate",
+      "body: #12 lists 1 open proposals",
+      "edit: run comment 9000000000: 1 lines",
+      "comment: #8: Triage: **duplicate** of #7.",
+      "comment: #8: decided zone=triage-verdict",
+      "label: create `decided`",
+      "label: #8 add `decided`"
+     ]
+    }
+   },
+   "writes": [
+    {
+     "method": "PATCH",
+     "target": "repos/romamo/demo/issues/8",
+     "body": {
+      "state": "closed",
+      "state_reason": "duplicate"
+     }
+    },
+    {
+     "method": "PATCH",
+     "target": "repos/romamo/demo/issues/12",
+     "body": {
+      "body": "Pool review.\n<!-- shipmill:pool-review -->\nThe pool review's open proposals, ranked (spec 145). `uvx shipmill==0.411.0 pool take <P-id>` takes one the App may take; decline one with `uvx shipmill==0.411.0 decision note 12 --by <login> --text \"decline P-<id>: <why>\" --until \"the evidence of P-<id> changes from <fingerprint>\"`.\n\n- **P-749200c4** cluster: #10, #11 wait on #9 as their root cause: `one cause`; fingerprint 1da7fa64 <!-- pool:{\"evidence\":{\"case\":\"one cause\",\"members\":[\"#10\",\"#11\"],\"pulls\":{\"#10\":[],\"#11\":[]},\"root\":\"#9\"},\"fingerprint\":\"1da7fa64\",\"id\":\"P-749200c4\",\"items\":[\"romamo/demo#9\",\"romamo/demo#10\",\"romamo/demo#11\"],\"kind\":\"cluster\",\"score\":2.0} -->\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    },
+    {
+     "method": "PATCH",
+     "target": "repos/romamo/demo/issues/comments/9000000000",
+     "body": {
+      "body": "Pool run at 2026-12-25 10:45.\n<!-- shipmill:pool-run at=2026-12-25T10:45:00Z -->\nPool state: open 0ad6b739.\n<!-- shipmill:pool-state open=0ad6b739 -->\nPool review run: 1 open proposals.\n\n- proposed P-8335b580 (fingerprint 063a8930): close #8 as a duplicate of #7: 23 shared phrases, such as \"w0 w1 w2 w3 w4 w5 w6 w7\" <!-- pool:{\"items\":[\"romamo/demo#8\",\"romamo/demo#7\"],\"kind\":\"duplicate\"} -->\n- proposed P-749200c4 (fingerprint 1da7fa64): #10, #11 wait on #9 as their root cause: `one cause` <!-- pool:{\"items\":[\"romamo/demo#9\",\"romamo/demo#10\",\"romamo/demo#11\"],\"kind\":\"cluster\"} -->\n- taken P-8335b580 (fingerprint 063a8930) by the App (closed #8 as a duplicate of #7, decided at notify): close #8 as a duplicate of #7: 23 shared phrases, such as \"w0 w1 w2 w3 w4 w5 w6 w7\" <!-- pool:{\"items\":[\"romamo/demo#8\",\"romamo/demo#7\"],\"kind\":\"duplicate\"} -->\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/8/comments",
+     "body": {
+      "body": "Triage verdict: duplicate.\n<!-- shipmill:verdict word=duplicate -->\nTriage: **duplicate** of #7.\n\nPool review P-8335b580: 23 eight-word phrases these two issues share and no other open item holds, such as \"w0 w1 w2 w3 w4 w5 w6 w7\".\n\nThe line that names the other: `` cc @bob: `#7` again ``\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/8/comments",
+     "body": {
+      "body": "Decided in zone triage-verdict, open to a veto until 2026-12-26 10:45.\n<!-- shipmill:decided zone=triage-verdict until=2026-12-26T10:45:41Z -->\n@amy Decided without waiting: closed #8 as a duplicate of #7 (P-8335b580)\n\nWhy: the two share 23 eight-word phrases no other open item holds (S-145-9, D-184)\nNot taken: keep both open, so the same report is worked twice\n\nReply with a comment starting with `veto` before 2026-12-26 10:45 UTC to reverse it, adding what you want instead if you like. A later veto still counts and gets a follow-up.\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    },
+    {
+     "method": "LABEL",
+     "target": "decided",
+     "body": {}
+    },
+    {
+     "method": "EDIT",
+     "target": "issue 8",
+     "body": {
+      "--add-label": "decided"
+     }
+    }
+   ],
+   "at": "2026-12-25T10:45Z"
+  },
+  {
+   "name": "take a cluster",
+   "args": [
+    "pool",
+    "take",
+    "P-749200c4"
+   ],
+   "then": true,
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "pool take",
+    "item": "P-749200c4",
+    "result": {
+     "proposal": {
+      "id": "P-749200c4",
+      "kind": "cluster",
+      "items": [
+       "#9",
+       "#10",
+       "#11"
+      ],
+      "evidence": {
+       "root": "#9",
+       "members": [
+        "#10",
+        "#11"
+       ],
+       "pulls": {
+        "#10": [],
+        "#11": []
+       },
+       "case": "one cause"
+      },
+      "fingerprint": "1da7fa64",
+      "state": "taken"
+     },
+     "record": 12,
+     "level": "act",
+     "zone": {
+      "zone": "implementation",
+      "level": "act"
+     },
+     "dry_run": false,
+     "writes": [
+      "link: #10 --blocked-by #9",
+      "link: #11 --blocked-by #9",
+      "body: #12 lists 0 open proposals",
+      "edit: run comment 9000000000: 1 lines",
+      "comment: #9: Pool review P-749200c4: #10, #11 wait on this issue as their root cause, each now blocked by it."
+     ]
+    }
+   },
+   "writes": [
+    {
+     "method": "RELATE",
+     "target": "addBlockedBy",
+     "body": {
+      "issue": "romamo/demo#10",
+      "other": "romamo/demo#9"
+     }
+    },
+    {
+     "method": "RELATE",
+     "target": "addBlockedBy",
+     "body": {
+      "issue": "romamo/demo#11",
+      "other": "romamo/demo#9"
+     }
+    },
+    {
+     "method": "PATCH",
+     "target": "repos/romamo/demo/issues/12",
+     "body": {
+      "body": "Pool review.\n<!-- shipmill:pool-review -->\nThe pool review's open proposals, ranked (spec 145). `uvx shipmill==0.411.0 pool take <P-id>` takes one the App may take; decline one with `uvx shipmill==0.411.0 decision note 12 --by <login> --text \"decline P-<id>: <why>\" --until \"the evidence of P-<id> changes from <fingerprint>\"`.\n\nNo open proposals.\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    },
+    {
+     "method": "PATCH",
+     "target": "repos/romamo/demo/issues/comments/9000000000",
+     "body": {
+      "body": "Pool run at 2026-12-25 10:45.\n<!-- shipmill:pool-run at=2026-12-25T10:45:00Z -->\nPool state: open 0ad6b739.\n<!-- shipmill:pool-state open=0ad6b739 -->\nPool review run: 1 open proposals.\n\n- proposed P-8335b580 (fingerprint 063a8930): close #8 as a duplicate of #7: 23 shared phrases, such as \"w0 w1 w2 w3 w4 w5 w6 w7\" <!-- pool:{\"items\":[\"romamo/demo#8\",\"romamo/demo#7\"],\"kind\":\"duplicate\"} -->\n- proposed P-749200c4 (fingerprint 1da7fa64): #10, #11 wait on #9 as their root cause: `one cause` <!-- pool:{\"items\":[\"romamo/demo#9\",\"romamo/demo#10\",\"romamo/demo#11\"],\"kind\":\"cluster\"} -->\n- taken P-8335b580 (fingerprint 063a8930) by the App (closed #8 as a duplicate of #7, decided at notify): close #8 as a duplicate of #7: 23 shared phrases, such as \"w0 w1 w2 w3 w4 w5 w6 w7\" <!-- pool:{\"items\":[\"romamo/demo#8\",\"romamo/demo#7\"],\"kind\":\"duplicate\"} -->\n- taken P-749200c4 (fingerprint 1da7fa64) by the App (linked #10, #11 to #9): #10, #11 wait on #9 as their root cause: `one cause` <!-- pool:{\"items\":[\"romamo/demo#9\",\"romamo/demo#10\",\"romamo/demo#11\"],\"kind\":\"cluster\"} -->\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/9/comments",
+     "body": {
+      "body": "Pool review P-749200c4: #10, #11 wait on this issue as their root cause, each now blocked by it.\n\nCase: `one cause`\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    }
+   ],
+   "at": "2026-12-25T10:46Z"
+  },
+  {
+   "name": "take again",
+   "args": [
+    "pool",
+    "take",
+    "P-749200c4"
+   ],
+   "then": true,
+   "code": 2,
+   "answer": {
+    "ok": false,
+    "operation": "pool take",
+    "item": "P-749200c4",
+    "refusals": [
+     {
+      "code": "PROPOSAL_UNKNOWN",
+      "rule": "S-145-10",
+      "message": "P-749200c4 is no open proposal of the record",
+      "fix": "uvx shipmill==0.411.0 pool review --json",
+      "next": "you"
+     }
+    ]
+   },
+   "writes": [],
+   "at": "2026-12-25T10:46Z"
+  },
+  {
+   "name": "review, dry",
+   "args": [
+    "pool",
+    "review",
+    "--dry-run"
+   ],
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "pool review",
+    "item": "romamo/demo",
+    "result": {
+     "proposals": [
+      {
+       "id": "P-8335b580",
+       "kind": "duplicate",
+       "items": [
+        "#8",
+        "#7"
+       ],
+       "evidence": {
+        "close": "#8",
+        "keep": "#7",
+        "shared": 23,
+        "phrase": "w0 w1 w2 w3 w4 w5 w6 w7",
+        "cites": "cc @bob: `#7` again"
+       },
+       "fingerprint": "063a8930",
+       "state": "open"
+      }
+     ],
+     "events": [
+      "proposed P-8335b580 (fingerprint 063a8930): close #8 as a duplicate of #7: 23 shared phrases, such as \"w0 w1 w2 w3 w4 w5 w6 w7\""
+     ],
+     "references": [
+      {
+       "item": "#8",
+       "names": "#7",
+       "sentence": "cc @bob: `#7` again"
+      }
+     ],
+     "near": [
+      {
+       "items": [
+        "#10",
+        "#11"
+       ],
+       "cosine": 1.0,
+       "spans": [
+        "walk.py"
+       ]
+      }
+     ],
+     "items": [
+      {
+       "number": "#7",
+       "kind": "issue",
+       "title": "Item 7",
+       "serves": [],
+       "labels": [],
+       "project": null,
+       "joins": [],
+       "pulls": [],
+       "spans": []
+      },
+      {
+       "number": "#8",
+       "kind": "issue",
+       "title": "Item 8",
+       "serves": [],
+       "labels": [],
+       "project": null,
+       "joins": [],
+       "pulls": [],
+       "spans": []
+      },
+      {
+       "number": "#9",
+       "kind": "issue",
+       "title": "Item 9",
+       "serves": [],
+       "labels": [],
+       "project": null,
+       "joins": [],
+       "pulls": [],
+       "spans": []
+      },
+      {
+       "number": "#10",
+       "kind": "issue",
+       "title": "Item 10",
+       "serves": [],
+       "labels": [],
+       "project": null,
+       "joins": [],
+       "pulls": [],
+       "spans": [
+        "walk.py"
+       ]
+      },
+      {
+       "number": "#11",
+       "kind": "issue",
+       "title": "Item 11",
+       "serves": [],
+       "labels": [],
+       "project": null,
+       "joins": [],
+       "pulls": [],
+       "spans": [
+        "walk.py"
+       ]
+      }
+     ],
+     "held": [],
+     "unchanged": false,
+     "partial": false,
+     "spend": {
+      "graphql_points": 4,
+      "graphql_calls": 4,
+      "rest_calls": 0
+     },
+     "writes": [
+      "open: `Pool review`, labelled `shipmill-pool-review`, with 1 open proposals",
+      "comment: Pool run at 2026-12-25 10:46."
+     ],
+     "record": null,
+     "level": "act",
+     "dry_run": true
+    }
+   },
+   "writes": [],
+   "at": "2026-12-25T10:46Z"
+  },
+  {
+   "name": "propose first",
+   "args": [
+    "pool",
+    "propose",
+    "cluster",
+    "--root",
+    "9",
+    "--member",
+    "10",
+    "--member",
+    "#11",
+    "--case",
+    "one cause"
+   ],
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "pool propose cluster",
+    "item": "romamo/demo#9",
+    "result": {
+     "proposal": {
+      "id": "P-749200c4",
+      "kind": "cluster",
+      "items": [
+       "#9",
+       "#10",
+       "#11"
+      ],
+      "evidence": {
+       "root": "#9",
+       "members": [
+        "#10",
+        "#11"
+       ],
+       "pulls": {
+        "#10": [],
+        "#11": []
+       },
+       "case": "one cause"
+      },
+      "fingerprint": "1da7fa64",
+      "state": "open"
+     },
+     "record": 12,
+     "level": "act",
+     "dry_run": false,
+     "writes": [
+      "label: create `shipmill-pool-review`",
+      "comment: Pool run at 2026-12-25 10:46."
+     ]
+    }
+   },
+   "writes": [
+    {
+     "method": "LABEL",
+     "target": "shipmill-pool-review",
+     "body": {}
+    },
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues",
+     "body": {
+      "title": "Pool review",
+      "body": "Pool review.\n<!-- shipmill:pool-review -->\nThe pool review's open proposals, ranked (spec 145). `uvx shipmill==0.411.0 pool take <P-id>` takes one the App may take; decline one with `uvx shipmill==0.411.0 decision note <this issue> --by <login> --text \"decline P-<id>: <why>\" --until \"the evidence of P-<id> changes from <fingerprint>\"`.\n\n- **P-749200c4** cluster: #10, #11 wait on #9 as their root cause: `one cause`; fingerprint 1da7fa64 <!-- pool:{\"evidence\":{\"case\":\"one cause\",\"members\":[\"#10\",\"#11\"],\"pulls\":{\"#10\":[],\"#11\":[]},\"root\":\"#9\"},\"fingerprint\":\"1da7fa64\",\"id\":\"P-749200c4\",\"items\":[\"romamo/demo#9\",\"romamo/demo#10\",\"romamo/demo#11\"],\"kind\":\"cluster\",\"score\":2} -->\n\nWritten by shipmill.\n<!-- shipmill:agent -->",
+      "labels": [
+       "shipmill-pool-review"
+      ]
+     }
+    },
+    {
+     "method": "PATCH",
+     "target": "repos/romamo/demo/issues/12",
+     "body": {
+      "body": "Pool review.\n<!-- shipmill:pool-review -->\nThe pool review's open proposals, ranked (spec 145). `uvx shipmill==0.411.0 pool take <P-id>` takes one the App may take; decline one with `uvx shipmill==0.411.0 decision note 12 --by <login> --text \"decline P-<id>: <why>\" --until \"the evidence of P-<id> changes from <fingerprint>\"`.\n\n- **P-749200c4** cluster: #10, #11 wait on #9 as their root cause: `one cause`; fingerprint 1da7fa64 <!-- pool:{\"evidence\":{\"case\":\"one cause\",\"members\":[\"#10\",\"#11\"],\"pulls\":{\"#10\":[],\"#11\":[]},\"root\":\"#9\"},\"fingerprint\":\"1da7fa64\",\"id\":\"P-749200c4\",\"items\":[\"romamo/demo#9\",\"romamo/demo#10\",\"romamo/demo#11\"],\"kind\":\"cluster\",\"score\":2} -->\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/12/comments",
+     "body": {
+      "body": "Pool run at 2026-12-25 10:46.\n<!-- shipmill:pool-run at=2026-12-25T10:46:00Z -->\nPool state: open 00000000.\n<!-- shipmill:pool-state open=00000000 -->\nPool review run: 0 open proposals.\n\n- proposed P-749200c4 (fingerprint 1da7fa64): #10, #11 wait on #9 as their root cause: `one cause` <!-- pool:{\"items\":[\"romamo/demo#9\",\"romamo/demo#10\",\"romamo/demo#11\"],\"kind\":\"cluster\"} -->\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    }
+   ],
+   "at": "2026-12-25T10:46Z"
+  },
+  {
+   "name": "propose, refused",
+   "args": [
+    "pool",
+    "propose",
+    "cluster",
+    "--root",
+    "9",
+    "--member",
+    "77",
+    "--member",
+    "o/c#1",
+    "--case",
+    "c"
+   ],
+   "code": 2,
+   "answer": {
+    "ok": false,
+    "operation": "pool propose cluster",
+    "item": "romamo/demo#9",
+    "refusals": [
+     {
+      "code": "OTHER_REPO",
+      "rule": "S-145-5",
+      "message": "o/c#1 is in another repository; a review writes only in romamo/demo",
+      "fix": null,
+      "next": "you"
+     },
+     {
+      "code": "NOT_OPEN",
+      "rule": "S-145-5",
+      "message": "#77 is no open issue",
+      "fix": null,
+      "next": "you"
+     }
+    ]
+   },
+   "writes": [],
+   "at": "2026-12-25T10:46Z"
+  },
+  {
+   "name": "propose, no item",
+   "args": [
+    "pool",
+    "propose",
+    "cluster",
+    "--root",
+    "x",
+    "--member",
+    "9",
+    "--case",
+    "a\nb"
+   ],
+   "code": 2,
+   "answer": {
+    "ok": false,
+    "operation": "pool propose cluster",
+    "item": "romamo/demo#x",
+    "refusals": [
+     {
+      "code": "BAD_ARGUMENTS",
+      "rule": "S-145-5",
+      "message": "x is no item: write N, #N, or owner/name#N",
+      "fix": null,
+      "next": "you"
+     },
+     {
+      "code": "BAD_ARGUMENTS",
+      "rule": "S-145-5",
+      "message": "--case is empty or on several lines; give the session's case on one line",
+      "fix": null,
+      "next": "you"
+     }
+    ]
+   },
+   "writes": [],
+   "at": "2026-12-25T10:46Z"
+  },
+  {
+   "name": "take, unknown",
+   "args": [
+    "pool",
+    "take",
+    "P-00000000"
+   ],
+   "code": 2,
+   "answer": {
+    "ok": false,
+    "operation": "pool take",
+    "item": "P-00000000",
+    "refusals": [
+     {
+      "code": "PROPOSAL_UNKNOWN",
+      "rule": "S-145-10",
+      "message": "P-00000000 is no open proposal of the record",
+      "fix": "uvx shipmill==0.411.0 pool review --json",
+      "next": "you"
+     }
+    ]
+   },
+   "writes": [],
+   "at": "2026-12-25T10:46Z"
+  },
+  {
+   "name": "take, no id",
+   "args": [
+    "pool",
+    "take",
+    "8"
+   ],
+   "code": 2,
+   "answer": {
+    "ok": false,
+    "operation": "pool take",
+    "item": "8",
+    "refusals": [
+     {
+      "code": "BAD_ARGUMENTS",
+      "rule": "S-145-10",
+      "message": "'8' is no proposal id: P- and eight hex digits",
+      "fix": null,
+      "next": "you"
+     }
+    ]
+   },
+   "writes": [],
+   "at": "2026-12-25T10:46Z"
+  },
+  {
+   "name": "review for a take",
+   "args": [
+    "pool",
+    "review"
+   ],
+   "code": 0,
+   "answer": {
+    "ok": true,
+    "operation": "pool review",
+    "item": "romamo/demo",
+    "result": {
+     "proposals": [
+      {
+       "id": "P-8335b580",
+       "kind": "duplicate",
+       "items": [
+        "#8",
+        "#7"
+       ],
+       "evidence": {
+        "close": "#8",
+        "keep": "#7",
+        "shared": 23,
+        "phrase": "w0 w1 w2 w3 w4 w5 w6 w7",
+        "cites": "cc @bob: `#7` again"
+       },
+       "fingerprint": "063a8930",
+       "state": "open"
+      }
+     ],
+     "events": [
+      "proposed P-8335b580 (fingerprint 063a8930): close #8 as a duplicate of #7: 23 shared phrases, such as \"w0 w1 w2 w3 w4 w5 w6 w7\""
+     ],
+     "references": [
+      {
+       "item": "#8",
+       "names": "#7",
+       "sentence": "cc @bob: `#7` again"
+      }
+     ],
+     "near": [
+      {
+       "items": [
+        "#10",
+        "#11"
+       ],
+       "cosine": 1.0,
+       "spans": [
+        "walk.py"
+       ]
+      }
+     ],
+     "items": [
+      {
+       "number": "#7",
+       "kind": "issue",
+       "title": "Item 7",
+       "serves": [],
+       "labels": [],
+       "project": null,
+       "joins": [],
+       "pulls": [],
+       "spans": []
+      },
+      {
+       "number": "#8",
+       "kind": "issue",
+       "title": "Item 8",
+       "serves": [],
+       "labels": [],
+       "project": null,
+       "joins": [],
+       "pulls": [],
+       "spans": []
+      },
+      {
+       "number": "#9",
+       "kind": "issue",
+       "title": "Item 9",
+       "serves": [],
+       "labels": [],
+       "project": null,
+       "joins": [],
+       "pulls": [],
+       "spans": []
+      },
+      {
+       "number": "#10",
+       "kind": "issue",
+       "title": "Item 10",
+       "serves": [],
+       "labels": [],
+       "project": null,
+       "joins": [],
+       "pulls": [],
+       "spans": [
+        "walk.py"
+       ]
+      },
+      {
+       "number": "#11",
+       "kind": "issue",
+       "title": "Item 11",
+       "serves": [],
+       "labels": [],
+       "project": null,
+       "joins": [],
+       "pulls": [],
+       "spans": [
+        "walk.py"
+       ]
+      }
+     ],
+     "held": [],
+     "unchanged": false,
+     "partial": false,
+     "spend": {
+      "graphql_points": 4,
+      "graphql_calls": 4,
+      "rest_calls": 5
+     },
+     "writes": [
+      "label: create `shipmill-pool-review`",
+      "comment: Pool run at 2026-12-25 10:46."
+     ],
+     "record": 12,
+     "level": "act",
+     "dry_run": false
+    }
+   },
+   "writes": [
+    {
+     "method": "LABEL",
+     "target": "shipmill-pool-review",
+     "body": {}
+    },
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues",
+     "body": {
+      "title": "Pool review",
+      "body": "Pool review.\n<!-- shipmill:pool-review -->\nThe pool review's open proposals, ranked (spec 145). `uvx shipmill==0.411.0 pool take <P-id>` takes one the App may take; decline one with `uvx shipmill==0.411.0 decision note <this issue> --by <login> --text \"decline P-<id>: <why>\" --until \"the evidence of P-<id> changes from <fingerprint>\"`.\n\n- **P-8335b580** duplicate: close #8 as a duplicate of #7: 23 shared phrases, such as \"w0 w1 w2 w3 w4 w5 w6 w7\"; fingerprint 063a8930 <!-- pool:{\"evidence\":{\"cites\":\"cc @bob: `#7` again\",\"close\":\"#8\",\"keep\":\"#7\",\"phrase\":\"w0 w1 w2 w3 w4 w5 w6 w7\",\"shared\":23},\"fingerprint\":\"063a8930\",\"id\":\"P-8335b580\",\"items\":[\"romamo/demo#8\",\"romamo/demo#7\"],\"kind\":\"duplicate\",\"score\":23} -->\n\nWritten by shipmill.\n<!-- shipmill:agent -->",
+      "labels": [
+       "shipmill-pool-review"
+      ]
+     }
+    },
+    {
+     "method": "PATCH",
+     "target": "repos/romamo/demo/issues/12",
+     "body": {
+      "body": "Pool review.\n<!-- shipmill:pool-review -->\nThe pool review's open proposals, ranked (spec 145). `uvx shipmill==0.411.0 pool take <P-id>` takes one the App may take; decline one with `uvx shipmill==0.411.0 decision note 12 --by <login> --text \"decline P-<id>: <why>\" --until \"the evidence of P-<id> changes from <fingerprint>\"`.\n\n- **P-8335b580** duplicate: close #8 as a duplicate of #7: 23 shared phrases, such as \"w0 w1 w2 w3 w4 w5 w6 w7\"; fingerprint 063a8930 <!-- pool:{\"evidence\":{\"cites\":\"cc @bob: `#7` again\",\"close\":\"#8\",\"keep\":\"#7\",\"phrase\":\"w0 w1 w2 w3 w4 w5 w6 w7\",\"shared\":23},\"fingerprint\":\"063a8930\",\"id\":\"P-8335b580\",\"items\":[\"romamo/demo#8\",\"romamo/demo#7\"],\"kind\":\"duplicate\",\"score\":23} -->\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/12/comments",
+     "body": {
+      "body": "Pool run at 2026-12-25 10:46.\n<!-- shipmill:pool-run at=2026-12-25T10:46:00Z -->\nPool state: open 0ad6b739.\n<!-- shipmill:pool-state open=0ad6b739 -->\nPool review run: 1 open proposals.\n\n- proposed P-8335b580 (fingerprint 063a8930): close #8 as a duplicate of #7: 23 shared phrases, such as \"w0 w1 w2 w3 w4 w5 w6 w7\" <!-- pool:{\"items\":[\"romamo/demo#8\",\"romamo/demo#7\"],\"kind\":\"duplicate\"} -->\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    }
+   ],
+   "at": "2026-12-25T10:46Z"
+  },
+  {
+   "name": "close fails",
+   "args": [
+    "pool",
+    "take",
+    "P-8335b580"
+   ],
+   "then": true,
+   "fail": {
+    "0": {
+     "stderr": "gh: HTTP 422"
+    }
+   },
+   "code": 2,
+   "answer": {
+    "ok": false,
+    "operation": "pool take",
+    "item": "P-8335b580",
+    "refusals": [
+     {
+      "code": "FAILED",
+      "rule": null,
+      "message": "gh api PATCH repos/romamo/demo/issues/8 exited 1: ",
+      "fix": null,
+      "next": "you"
+     }
+    ]
+   },
+   "writes": [
+    {
+     "method": "PATCH",
+     "target": "repos/romamo/demo/issues/8",
+     "body": {
+      "state": "closed",
+      "state_reason": "duplicate"
+     }
+    }
+   ],
+   "at": "2026-12-25T10:46Z"
+  },
+  {
+   "name": "third write fails",
+   "args": [
+    "pool",
+    "take",
+    "P-8335b580"
+   ],
+   "then": true,
+   "fail": {
+    "2": {
+     "stderr": "gh: HTTP 422"
+    }
+   },
+   "code": 2,
+   "answer": {
+    "ok": false,
+    "operation": "pool take",
+    "item": "P-8335b580",
+    "refusals": [
+     {
+      "code": "FAILED",
+      "rule": null,
+      "message": "gh api PATCH exited 1: ; already written: close: #8 as a duplicate",
+      "fix": null,
+      "next": "you"
+     }
+    ]
+   },
+   "writes": [
+    {
+     "method": "PATCH",
+     "target": "repos/romamo/demo/issues/8",
+     "body": {
+      "state": "closed",
+      "state_reason": "duplicate"
+     }
+    },
+    {
+     "method": "PATCH",
+     "target": "repos/romamo/demo/issues/12",
+     "body": {
+      "body": "Pool review.\n<!-- shipmill:pool-review -->\nThe pool review's open proposals, ranked (spec 145). `uvx shipmill==0.411.0 pool take <P-id>` takes one the App may take; decline one with `uvx shipmill==0.411.0 decision note 12 --by <login> --text \"decline P-<id>: <why>\" --until \"the evidence of P-<id> changes from <fingerprint>\"`.\n\nNo open proposals.\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    },
+    {
+     "method": "PATCH",
+     "target": "repos/romamo/demo/issues/comments/9000000000",
+     "body": {
+      "body": "Pool run at 2026-12-25 10:46.\n<!-- shipmill:pool-run at=2026-12-25T10:46:00Z -->\nPool state: open 0ad6b739.\n<!-- shipmill:pool-state open=0ad6b739 -->\nPool review run: 1 open proposals.\n\n- proposed P-8335b580 (fingerprint 063a8930): close #8 as a duplicate of #7: 23 shared phrases, such as \"w0 w1 w2 w3 w4 w5 w6 w7\" <!-- pool:{\"items\":[\"romamo/demo#8\",\"romamo/demo#7\"],\"kind\":\"duplicate\"} -->\n- taken P-8335b580 (fingerprint 063a8930) by the App (closed #8 as a duplicate of #7, decided at notify): close #8 as a duplicate of #7: 23 shared phrases, such as \"w0 w1 w2 w3 w4 w5 w6 w7\" <!-- pool:{\"items\":[\"romamo/demo#8\",\"romamo/demo#7\"],\"kind\":\"duplicate\"} -->\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    }
+   ],
+   "at": "2026-12-25T10:46Z"
+  },
+  {
+   "name": "take, retry",
+   "args": [
+    "pool",
+    "take",
+    "P-8335b580"
+   ],
+   "then": true,
+   "code": 2,
+   "answer": {
+    "ok": false,
+    "operation": "pool take",
+    "item": "P-8335b580",
+    "refusals": [
+     {
+      "code": "PROPOSAL_UNKNOWN",
+      "rule": "S-145-10",
+      "message": "P-8335b580 is no open proposal of the record",
+      "fix": "uvx shipmill==0.411.0 pool review --json",
+      "next": "you"
+     }
+    ]
+   },
+   "writes": [],
+   "at": "2026-12-25T10:46Z"
+  }
+ ]
+}

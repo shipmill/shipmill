@@ -2,8 +2,8 @@
 
 Spec 171's slice 21 (S-171-36): `domain.items` `pool_proposal`, `pool_text`, `pool_item`,
 `pool_findings`, `pool_held`, `pool_record` and `pool_settle`, `domain.marks.pool_marks` and
-`forge.pool_reads`. `shipmill pool` moves in slice 22, so its old tests keep their files and names and
-run on these modules; this list holds what reads differently, and the old fixes over the lines that
+`forge.pool_reads`. The commands moved in slice 22 (`pool_review.md`), and the old tests of the findings keep
+their files and names; this list holds what reads differently, and the old fixes over the lines that
 moved
 
 ## Changed cases

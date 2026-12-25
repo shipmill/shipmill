@@ -90,7 +90,7 @@ def test_s169_1_s169_3_a_run_loads_its_own_view_alone(tmp_path: Path) -> None:
         ("--repo", ".", "settle-minutes"),
         ("state", "setup", "--help"),
         ("--version",),
-        ("pool", "--help"),
+        ("revert", "--help"),
         ("no-such-command",),
         ("--repo",),
         ("--repo", ".", "state", "setup"),

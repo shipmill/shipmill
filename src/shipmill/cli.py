@@ -114,7 +114,6 @@ import argparse
 import dataclasses
 import datetime as dt
 import functools
-import hashlib
 import importlib
 import importlib.metadata
 import json
@@ -123,7 +122,6 @@ import re
 import shutil
 import sqlite3
 import sys
-import tempfile
 import time
 import webbrowser
 from collections.abc import Callable, Collection, Mapping, Sequence
@@ -153,7 +151,6 @@ from shipmill import (
     spec_open,
     status,
 )
-from shipmill import pool as pool_mod
 from shipmill import verify as verifying
 from shipmill.agents import (
     AgentsConfig,
@@ -286,7 +283,7 @@ from shipmill.claude_token import (
     read_token,
 )
 from shipmill.commands import entry
-from shipmill.commands.frame import Desk, desk
+from shipmill.commands.frame import Desk
 from shipmill.config import CONFIG_PATH, Table, config_path
 from shipmill.config import read as read_config
 from shipmill.doctor import (
@@ -328,8 +325,6 @@ from shipmill.domain.items.origin import (
     with_origin_trailers,
     without_origin,
 )
-from shipmill.domain.items.pool_findings import PoolDirection
-from shipmill.domain.items.pull_plan import plan_serves
 from shipmill.downstream import (
     AppDispatcher,
     AppRuns,
@@ -349,7 +344,6 @@ from shipmill.forge.claim_refs import ClaimRefs
 from shipmill.forge.credit_reads import CreditReader, GitHubCredit
 from shipmill.forge.gh_text import DECIDED_IN, GROUP_FLAGS, BodyRead, TextCall, TextHub, decided_in, text_call
 from shipmill.forge.item_hub import VIEWER, ItemHub
-from shipmill.forge.relation import Reach, Relations
 from shipmill.forge.repo_gh import RepoGh
 from shipmill.forge.vet import Vet
 from shipmill.forge.visibility import visibility_of
@@ -424,7 +418,6 @@ from shipmill.gitrepo import REMOTE, Git
 from shipmill.hooks import HookTest, run_hook, self_test
 from shipmill.host_pause import HostSeams, host_dir, rate_probe
 from shipmill.init import RunsOn, init, init_caller, init_downstream, init_operate
-from shipmill.item_list import GraphQL as ItemGraphQL
 from shipmill.item_rules import RulesFailed
 from shipmill.land import (
     ActionsRun,
@@ -480,11 +473,8 @@ from shipmill.operate import (
     operate,
     summary,
 )
-from shipmill.operations import Refused
 from shipmill.ops import Effect, progress, reported, text_write
 from shipmill.ops.classify import classify_change
-from shipmill.ops.link import Link
-from shipmill.ops.link import link as link_items
 from shipmill.permission_notice import Seams, api_reads
 from shipmill.planner import Actor, Event, Hotfix, Planner, Proposal
 from shipmill.plugin import (
@@ -1138,29 +1128,6 @@ def _parser() -> argparse.ArgumentParser:
     ):  # also after it: `product check --repo DIR`
         each.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
 
-    # spec 145: the pool review, triage's, under [autonomy] triage
-    p = sub.add_parser("pool", help="review the open pool and propose its moves (spec 145)")
-    pooling = p.add_subparsers(dest="pool", required=True)
-    q = pooling.add_parser("review", help="read the pool, propose, and print the open proposals with their seeds")
-    q.add_argument("--product", action="store_true", help="in a product's home, read each [product] repos repo too")
-    q.add_argument("--dry-run", action="store_true", help="print what it would write; write nothing")
-    q.add_argument("--json", action="store_true", help="one JSON object in spec 143's shape")
-    q.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
-    q = pooling.add_parser("propose", help="record a proposal a session judged")
-    proposing = q.add_subparsers(dest="kind", required=True)
-    q = proposing.add_parser("cluster", help="record a root-cause cluster, with the session's case")
-    q.add_argument("--root", required=True, metavar="N", help="the issue whose work removes the cause")
-    q.add_argument("--member", required=True, action="append", metavar="N", help="a symptom issue (repeatable)")
-    q.add_argument("--case", required=True, help="why they share the cause, on one line")
-    q.add_argument("--dry-run", action="store_true", help="print what it would write; write nothing")
-    q.add_argument("--json", action="store_true", help="one JSON object in spec 143's shape")
-    q.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
-    q = pooling.add_parser("take", help="take an open proposal the App may take: its links, or its duplicate's close")
-    q.add_argument("id", metavar="P-id", help="the proposal's id, as the record lists it")
-    q.add_argument("--dry-run", action="store_true", help="print what it would write; write nothing")
-    q.add_argument("--json", action="store_true", help="one JSON object in spec 143's shape")
-    q.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
-
     p = sub.add_parser("revert", help="back out the merges that turned the default branch red (spec 079)")
     reverting = p.add_subparsers(dest="revert", required=True)
     q = reverting.add_parser(
@@ -1281,7 +1248,6 @@ def main(
     merge_gate: GateRun | None = None,
     gh_feed: GhFeed | None = None,
     gh_tee: GhTee | None = None,
-    link: pool_mod.Link | None = None,
     execute: Exec | None = None,
     git_env: Mapping[str, str] | None = None,
     gh_writer: Callable[..., ForgeWriter] = ForgeWriter,
@@ -1304,7 +1270,6 @@ def main(
     doctor's landing row reads (spec 054), and merge_gate for the pr_gate.py a `shipmill gh` merge
     runs (spec 055), and gh_feed for running `shipmill gh`'s gh with the stdin the leak check read
     (spec 081), gh_tee for its `issue create`'s gh, whose printed URL names the item (S-158-37),
-     and link for the link a `pool take` writes (spec 145),
     and git_env for the variables `queue`'s refusal runs its
     checkout's git with over this process's environment, apart from environ (D-208), as tests pass
     fakes; stdin is also a `shipmill gh` merge's --body-file -"""
@@ -1351,10 +1316,7 @@ def main(
         )
         reach = AppReach(api or UrllibApi(), signer or Openssl(), web or UrllibWeb())
         return _gh(root, passed, reach, env, user_home, gh_runner or run_gh, readers)
-    if args.command in (
-        "revert",
-        "pool",
-    ):
+    if args.command == "revert":
         readers = _GhReaders(
             merge_reader or _gh_reader,
             credit_reader or _credit_reader,
@@ -1370,9 +1332,6 @@ def main(
         )
         reach = AppReach(api or UrllibApi(), signer or Openssl(), web or UrllibWeb())
         through = _GhPath(reach, env, user_home, readers)
-        if args.command == "pool":  # spec 145: its reads and writes through shipmill gh's path
-            reader = login or (lambda: host_login(root))
-            return _pool(root, args, through, link or _pool_link(env, user_home, api, signer), reader, env, now)
         return _revert_open(root, args, through)
     if args.command == "plugin-clean":  # needs no --repo and no config (spec 039)
         where = stdin or sys.stdin
@@ -3493,251 +3452,6 @@ def _follow(
         return done
 
 
-def _pool_direction(top: Path) -> PoolDirection | None:
-    """Spec 145: the direction's goals from docs/product.md on the default branch (origin/HEAD,
-    else the working tree when the checkout has no remote default), None without the file"""
-    git = Git(top)
-    at = GitRef.resolve(top, "origin/HEAD") if git.ok("rev-parse", "--verify", "-q", "origin/HEAD") else None
-    if at is not None:
-        if not git.ok("cat-file", "-e", f"{at.commit}:{DIRECTION}"):
-            return None
-        text = git.run("show", f"{at.commit}:{DIRECTION}")
-    elif (top / DIRECTION).is_file():
-        text = (top / DIRECTION).read_text(encoding="utf-8")
-    else:
-        return None
-    goals = read_product(top, at).goals
-    return PoolDirection(
-        frozenset(str(g.id) for g in goals if isinstance(g.form, product.GoalForm) and g.form.end is None),
-        frozenset(str(g.id) for g in goals if isinstance(g.form, product.MeasureForm)),
-        hashlib.sha256(text.encode("utf-8")).hexdigest()[:8],
-    )
-
-
-def _pool(
-    root: Path,
-    args: argparse.Namespace,
-    path: _GhPath,
-    link: pool_mod.Link,
-    login: Callable[[], str],
-    environ: Mapping[str, str],
-    now: dt.datetime | None,
-) -> int:
-    """Spec 145: `pool review`, `pool propose cluster`, and `pool take`, in the checkout's own
-    repo, each GitHub read and write through `shipmill gh`'s path; with --json one JSON object in
-    spec 143's shape and exit 2 on a refusal"""
-    git = Git(root)
-    if not git.ok("rev-parse", "--show-toplevel"):
-        raise ReleaseError(f"pool runs in the repo's checkout, and git can't read {root}: `git -C {root} status`")
-    top = Path(git.run("rev-parse", "--show-toplevel").strip())
-    repo = _origin_repo(top)
-    if repo is None:
-        raise ReleaseError(f"{top}'s origin isn't a GitHub repo, so pool has no pool to read")
-    operation = {"review": "pool review", "propose": "pool propose cluster", "take": "pool take"}[args.pool]
-    item = repo if args.pool == "review" else f"{repo}#{args.root}" if args.pool == "propose" else args.id
-    try:
-        policy = Policy.load(config_path(top))
-        product_repos: tuple[str, ...] = ()
-        if getattr(args, "product", False):
-            if policy.product is None or not policy.product.repos:
-                raise ReleaseError(
-                    f"pool review --product runs in a product's home, whose {CONFIG_PATH} sets [product] repos"
-                )
-            product_repos = policy.product.repos
-        resolved = roles.resolve(roles.configured(top), login, environ.get(roles.GATE_MAINTAINER, ""))
-        maintainers = sorted(str(user) for user in resolved[0].users)
-        settings = pool_mod.Settings(
-            repo,
-            policy.autonomy,
-            policy.decisions,
-            None if policy.agents is None else policy.agents.projects,
-            maintainers[0] if maintainers else None,
-            _pool_direction(top),
-            plan_serves,
-            now or dt.datetime.now(dt.UTC),
-            product_repos,
-            self_found_since=None if policy.agents is None else policy.agents.self_found_held_since,  # spec 165
-            maintainers=tuple(maintainers),  # S-165-5: any maintainer's +1 accepts a self-found issue
-        )
-        hub = _PoolHub(top, repo, path, link)
-
-        def reader(target: str) -> ItemGraphQL:
-            # S-145-17, D-84: a component is read with the product's read token, `shipmill gh --product`
-            lead = [] if target.lower() == repo.lower() else ["--product", target]
-            return lambda query, variables: _pool_graphql(top, path, query, variables, lead)
-
-        if args.pool == "review":
-            result = pool_mod.review(settings, reader, hub, args.dry_run)
-        elif args.pool == "propose":
-            result = pool_mod.propose_cluster(settings, reader, hub, args.root, args.member, args.case, args.dry_run)
-        else:
-            result = pool_mod.take(settings, reader, hub, args.id, args.dry_run)
-    except ReleaseError as exc:
-        if not args.json:
-            if isinstance(exc, Refused):
-                for line in exc.lines():
-                    print(f"shipmill: {line}", file=sys.stderr)
-                return 2
-            raise
-        print(pool_mod.as_json(operation, item, exc))
-        return 2
-    if args.json:
-        print(pool_mod.as_json(operation, item, result))
-        return 0
-    for line in _pool_text(result):
-        print(line)
-    return 0
-
-
-def _pool_link(environ: Mapping[str, str], home: Path, api: Api | None, signer: Signer | None) -> pool_mod.Link:
-    """S-145-4: a member's blocked-by link to its cluster's root, by the operation `shipmill link` runs"""
-    reach = AppReach(api or UrllibApi(), signer or Openssl(), UrllibWeb())
-
-    def written(top: Path, member: model.ItemRef, root: model.ItemRef) -> None:
-        here = desk(
-            top, "pool take", write=True, writer=functools.partial(ForgeWriter, environ=environ, home=home, reach=reach)
-        )
-        given = Link(command=here.command, item=member, other=root)
-        try:
-            here.carry(lambda: link_items(Relations(Reach(here.writer)), given))
-        except (Refused, ReleaseError) as refused:
-            raise pool_mod.LinkRefused(f"{member} --blocked-by {root}: {refused}") from None
-
-    return written
-
-
-def _pool_text(result: Mapping[str, Any]) -> list[str]:
-    """A pool command's result as lines: its proposals, its events, then what it wrote or would"""
-    lines: list[str] = []
-    found = result.get("proposals", [result["proposal"]] if "proposal" in result else [])
-    for p in found:
-        lines.append(f"{p['id']} {p['kind']} {', '.join(p['items'])} ({p['state']}, fingerprint {p['fingerprint']})")
-    if result.get("unchanged"):
-        lines.append("unchanged since the last run: nothing read past the list, nothing written")
-    lines += [f"event: {e}" for e in result.get("events", [])]
-    if "references" in result:
-        lines.append(f"seeds: {len(result['references'])} references, {len(result['near'])} near pairs")
-    verb = "would write" if result.get("dry_run") else "wrote"
-    lines += [f"{verb}: {w}" for w in result.get("writes", [])]
-    return lines
-
-
-def _pool_graphql(
-    top: Path, path: _GhPath, query: str, variables: Mapping[str, str], lead: Sequence[str] = ()
-) -> dict[str, Any]:
-    """One GraphQL read through `shipmill gh [lead] api graphql`, lead being `--product <repo>` for
-    a component; a failure with no GraphQL answer raises"""
-    argv = [*lead, "api", "graphql", "-f", f"query={query}"]
-    for key, value in variables.items():
-        argv += ["-f", f"{key}={value}"]
-    code, out = _through_gh(top, path, argv)
-    try:
-        response = json.loads(out)
-    except json.JSONDecodeError:
-        response = None
-    if isinstance(response, dict) and (code == 0 or response.get("errors")):
-        return response
-    raise ReleaseError(f"gh api graphql exited {code}: {out.strip()[:200]}")
-
-
-class _PoolHub:
-    """The pool commands' writes, each one `shipmill gh`'s, gh's output read through the capture;
-    rest_calls counts the gh calls they made. link writes a member's link as `shipmill link` does"""
-
-    def __init__(self, top: Path, repo: str, path: _GhPath, link: pool_mod.Link) -> None:
-        self._top = top
-        self._repo = repo
-        self._path = path
-        self._link = link
-        self.rest_calls = 0
-
-    def _run(self, gh_args: list[str], what: str) -> str:
-        self.rest_calls += 1  # S-150-12: every write the pool makes is one it composed, its decided comment too
-        code, out = _through_gh(self._top, self._path, gh_args, composed_record=True, composed_pairs=POOL_PAIRS)
-        if code != 0:
-            raise ReleaseError(f"gh {what} exited {code}: {out.strip()[:200]}")
-        return out
-
-    def _with_file(self, text: str, gh_args: Callable[[str], list[str]], what: str) -> str:
-        folder = self._top / "tmp"
-        folder.mkdir(exist_ok=True)
-        with tempfile.NamedTemporaryFile("w", suffix=".md", dir=folder, delete=False, encoding="utf-8") as file:
-            file.write(text)
-        written = Path(file.name)
-        try:
-            return self._run(gh_args(str(written)), what)
-        finally:
-            written.unlink(missing_ok=True)
-
-    @staticmethod
-    def _last(out: str, what: str) -> str:
-        lines = [line.strip() for line in out.splitlines() if line.strip()]
-        if not lines:
-            raise ReleaseError(f"gh {what} printed no URL")
-        return lines[-1]
-
-    def open_issue(self, title: str, text: str, label: str) -> int:
-        def argv(file: str) -> list[str]:
-            return ["issue", "create", "-R", self._repo, "--title", title, "--body-file", file, "--label", label]
-
-        url = self._last(self._with_file(text, argv, "issue create"), "issue create")
-        number = url.rsplit("/", 1)[-1]
-        if not number.isdigit():
-            raise ReleaseError(f"gh issue create printed {url!r}, which names no issue")
-        return int(number)
-
-    def edit_body(self, number: int, text: str) -> None:
-        self._with_file(
-            text, lambda file: ["issue", "edit", str(number), "-R", self._repo, "--body-file", file], "issue edit"
-        )
-
-    def comment(self, number: int, text: str) -> str:
-        out = self._with_file(
-            text, lambda file: ["issue", "comment", str(number), "-R", self._repo, "--body-file", file], "issue comment"
-        )
-        return self._last(out, "issue comment")
-
-    def edit_comment(self, comment_id: str, text: str) -> None:
-        route = f"repos/{self._repo}/issues/comments/{comment_id}"
-        self._with_file(
-            text, lambda file: ["api", "--silent", "-X", "PATCH", route, "-F", f"body=@{file}"], "api PATCH"
-        )
-
-    def close_duplicate(self, number: int) -> None:
-        route = f"repos/{self._repo}/issues/{number}"
-        argv = ["api", "--silent", "-X", "PATCH", route, "-f", "state=closed", "-f", "state_reason=duplicate"]
-        self._run(argv, f"api PATCH {route}")
-
-    def close_not_planned(self, number: int) -> None:
-        route = f"repos/{self._repo}/issues/{number}"
-        argv = ["api", "--silent", "-X", "PATCH", route, "-f", "state=closed", "-f", "state_reason=not_planned"]
-        self._run(argv, f"api PATCH {route}")
-
-    def add_label(self, number: int, label: str) -> None:
-        self._run(["issue", "edit", str(number), "-R", self._repo, "--add-label", label], "issue edit")
-
-    def repo_labels(self) -> frozenset[str]:
-        out = self._run(["api", "--paginate", f"repos/{self._repo}/labels", "--jq", ".[].name"], "api labels")
-        return frozenset(line.strip() for line in out.splitlines() if line.strip())
-
-    def create_label(self, name: str, color: str, description: str) -> None:
-        argv = ["label", "create", name, "-R", self._repo, "--color", color, "--description", description]
-        self.rest_calls += 1
-        code, out = _through_gh(self._top, self._path, argv)
-        # a concurrent run's create reads as made, as _MoveHub's does
-        if code != 0 and model.LabelName(name) not in model.Labels.of(self.repo_labels()):
-            raise ReleaseError(f"gh label create {name} exited {code}: {out.strip()[:200]}; nothing was written")
-
-    def thread(self, number: int) -> str:
-        route = f"repos/{self._repo}/issues/{number}"
-        body = self._run(["api", route, "--jq", '.body // ""'], f"api {route}")
-        comments = self._run(["api", "--paginate", f"{route}/comments", "--jq", '.[] | (.body // "")'], "api comments")
-        return body + "\n" + comments
-
-    def link(self, member: model.ItemRef, root: model.ItemRef) -> None:
-        self._link(self._top, member, root)
-
-
 def _revert_open(root: Path, args: argparse.Namespace, path: _GhPath) -> int:
     """Spec 079: `revert open`, in the checkout's own repo, its GitHub reads and writes through
     `shipmill gh`'s path, as the App only; prints the pull request's URL and each reopened issue"""
@@ -3845,7 +3559,6 @@ class _RevertHub:
 
 # S-160-3 (D2): the kinds no session writes that each operation's own route composes, which
 # WRITER_BY_OPERATION passes on that route alone; the status comment's is `--status`'s own
-POOL_PAIRS = ComposedPairs.of("pool-review", "pool-run", "pool-state", "decided")
 REVERT_PAIRS = ComposedPairs.of("reverted")
 WAIT_PAIRS = ComposedPairs.of("waits-on")
 

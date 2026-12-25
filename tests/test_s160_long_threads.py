@@ -23,9 +23,10 @@ from shipmill.model import ItemRef, Kind, Labels
 from shipmill.state import triage
 
 from . import chains_out, threads
+from . import pool_world as pools
 from . import test_gate_walk as gate
-from . import test_pool as pools
 from . import test_s160_issue_depends as waits
+from .test_pool import verdict
 from .test_s160_slim_model import noise, older_answer
 from .test_s171_link import long_thread
 from .write_world import BOT, REPO
@@ -74,7 +75,7 @@ def test_3041_an_older_page_without_its_page_info_fails_naming_the_item() -> Non
 
 
 def test_3041_pool_reads_a_long_thread_back() -> None:
-    said = pools.verdict("G-1").node()
+    said = verdict("G-1").node()
     newest, older = windowed([{**said, "author": {"__typename": "Bot", "login": "app"}}])
     issue = {**pools.gnode(4), "comments": newest}
     queries: list[str] = []

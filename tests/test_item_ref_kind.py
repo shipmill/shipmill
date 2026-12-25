@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import item_list, milestones, model, pool, status, walk
+from shipmill import item_list, milestones, model, status, walk
 from shipmill.domain.gate import pull_change
 from shipmill.domain.items import pool_findings, pool_record
 from shipmill.domain.items.pool_item import PoolItem
@@ -59,7 +59,7 @@ def test_s153_1_only_item_ref_declares_a_repo_and_a_number() -> None:
 
 
 def test_s153_1_the_other_reference_types_are_gone() -> None:
-    gone = [(milestones, "IssueRef"), (walk, "Waited"), (pool, "Ref"), (status, "PARENT_REF")]
+    gone = [(milestones, "IssueRef"), (walk, "Waited"), (status, "PARENT_REF")]
     assert [name for module, name in gone if hasattr(module, name)] == []
 
 
@@ -221,8 +221,9 @@ def test_s153_8_the_walk_ignores_a_marker_it_ignored_an_underscore_owner_among_t
 # the sha256 of the proposals, their record lines and the digest on test_pool's fixture, as main
 # printed them before spec 153, re-recorded in spec 160 part 3c (#2960): the fixture's verdicts are
 # prose with no verdict marker, which counts for nothing, so the goals its items serve changed;
-# and in part 3d-7: its "On hold: ... waits on" sentences are prose, which holds nothing (S-160-23)
-POOL_DIGEST = "470eabaadc2aa4ed6ec7d5c0824637e825171714bfd06838566970297871bd64"
+# and in part 3d-7: its "On hold: ... waits on" sentences are prose, which holds nothing (S-160-23);
+# and in slice 22 of spec 171: the line a duplicate cites is cut at 300 characters (#2776), no other change
+POOL_DIGEST = "5415ad11b9e03978898859a835a20275bcd7ed555527a9391ae5dadb3ff57a2c"
 
 
 def test_s153_8_the_pool_record_and_proposal_ids_are_byte_for_byte_main() -> None:
