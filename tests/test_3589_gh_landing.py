@@ -257,3 +257,15 @@ def test_3589_as_the_app_every_other_call_reaches_gh_as_given(repo: Repo, tmp_pa
     key, runner = connected(repo, tmp_path, POLICY + WITH_APP), Runner()
     assert gh(repo, tmp_path, key, args, Reader(FakeReads((CODE,))), runner) == 0
     assert [argv[1:] for argv in runner.calls] == [args]
+
+
+@pytest.mark.parametrize(
+    "args",
+    [MERGES["graphql"], ["api", f"{R}/merges", "-f", "base=main"], UNREAD["an alias"]],
+    ids=["graphql", "a branch", "an alias"],
+)
+def test_3589_a_repo_whose_merges_are_not_held_sees_no_new_refusal(repo: Repo, tmp_path: Path, args: list[str]) -> None:
+    connected(repo, tmp_path, POLICY + '\n[agents]\nprompt = "x"\nidentity = "host"\n')  # its merges run no gate
+    runner = Runner()
+    assert gh(repo, tmp_path, None, args, Reader(FakeReads((CODE,))), runner) == 0
+    assert [argv[1:] for argv in runner.calls] == [args]
