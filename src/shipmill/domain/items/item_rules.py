@@ -830,7 +830,7 @@ class VerdictSeen:
     verdict: verdict_marks.Verdict
 
 
-def verdicts_seen(comments: list[dict[str, Any]], bot_login: str | None, marker: str = "Triage:") -> list[VerdictSeen]:
+def verdicts_seen(comments: list[dict[str, Any]], bot_login: str | None) -> list[VerdictSeen]:
     """The triage comments (triage_comments), oldest first, as VerdictSeen reads their verdict markers (spec 160);
     their `grouped` items, which these rules don't read, are read against a placeholder repo"""
     return [
@@ -865,14 +865,14 @@ class Checks:
     verdicts: tuple[VerdictSeen, ...]
 
 
-def checks_text(issue: dict[str, Any], marker: str, bot_login: str | None) -> Checks:
+def checks_text(issue: dict[str, Any], bot_login: str | None) -> Checks:
     """Checks from an issue's node, its body's and comments' text: checks_facts' reading of the
     issue's facts gives the same (tests/test_s158_triage_checks.py)"""
     comments = issue["comments"]["nodes"]
     return Checks(
         has_check(issue, bot_login),
         tuple(check_seen(comments, bot_login)),
-        tuple(verdicts_seen(comments, bot_login, marker)),
+        tuple(verdicts_seen(comments, bot_login)),
     )
 
 
@@ -894,21 +894,19 @@ INTAKE_VERDICTS = ("opportunity", "plan")
 DECLINE_RECHECK = "DECLINE_RECHECK"
 
 
-def trusted_verdict(comments: list[dict[str, Any]], marker: str, bot_login: str | None) -> str | None:
+def trusted_verdict(comments: list[dict[str, Any]], bot_login: str | None) -> str | None:
     """The newest triage comment by an OWNER, MEMBER, or COLLABORATOR or the --bot-login
     (D-16), its body; None without one"""
     found = triage_comments(comments, bot_login)
     return found[-1][1]["body"] if found else None
 
 
-def direction_gone(
-    comments: list[dict[str, Any]], marker: str, bot_login: str | None, direction: DirectionIdReads
-) -> str | None:
+def direction_gone(comments: list[dict[str, Any]], bot_login: str | None, direction: DirectionIdReads) -> str | None:
     """Spec 111: why an open issue's newest trusted verdict names an id the direction no longer
     lists, the first goal of its `Serves:` no longer listed or dropped, or the non-goal its
     Won't fix hits no longer listed; None otherwise, and for product intake's own verdict, a
     `plan` or an `opportunity`. The direction is read only when the verdict names an id"""
-    body = trusted_verdict(comments, marker, bot_login)
+    body = trusted_verdict(comments, bot_login)
     verdict = None if body is None else verdict_marks.read(body, verdict_marks.REPO)
     if verdict is None or verdict.word in INTAKE_VERDICTS:
         return None
@@ -936,7 +934,7 @@ def direction_revisit(
     every state without ``direction``, as given"""
     if direction is None or state[0] not in DIRECTION_REVISITED:
         return state
-    gone = direction_gone(issue["comments"]["nodes"], marker, bot_login, direction)
+    gone = direction_gone(issue["comments"]["nodes"], bot_login, direction)
     return state if gone is None else ("REVISIT", gone)
 
 
@@ -1095,7 +1093,7 @@ def classify_open(
     # implementer, so no PR state applies, and it counts as triaged from the start (spec 017)
     own_roles = list(person.roles)
     human = bool(own_roles)
-    read = checks_by if checks_by is not None else checks_text(node(), marker, bot_login)
+    read = checks_by if checks_by is not None else checks_text(node(), bot_login)
     verdicts = read.verdicts
     triage = bool(verdicts)
     # #1766: the postponed label holds the issue only once a trusted triage comment gives its
@@ -1467,7 +1465,7 @@ def goal_plan(issue: dict[str, Any], marker: str, bot_login: str | None) -> bool
     takes one away"""
     if PLAN_LABEL not in issue_labels(issue):
         return False
-    body = trusted_verdict(issue["comments"]["nodes"], marker, bot_login)
+    body = trusted_verdict(issue["comments"]["nodes"], bot_login)
     verdict = None if body is None else verdict_marks.read(body, verdict_marks.REPO)
     return verdict is not None and verdict.plan
 
@@ -2418,7 +2416,7 @@ def handed_to_intake(issue: dict[str, Any], marker: str, bot_login: str | None) 
     """Spec 092 (S-092-12): whether the issue is a request triage handed to product intake: the
     verdict of its newest triage comment by a trusted author (D-16), its verdict marker's word,
     is opportunity. An outsider's triage comment neither hands a request over nor takes it back"""
-    body = trusted_verdict(issue["comments"]["nodes"], marker, bot_login)
+    body = trusted_verdict(issue["comments"]["nodes"], bot_login)
     return body is not None and verdict_marks.word(body) == "opportunity"
 
 

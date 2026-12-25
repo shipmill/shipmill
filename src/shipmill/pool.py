@@ -373,8 +373,6 @@ class Pool:
 
 # -- joins: two items already tied in any form (S-145-3) ----------------------------------------
 
-_MARKER = "Triage:"  # triage_state.py's default --marker
-
 
 def _same(repo: str, match: re.Match[str]) -> ItemRef:
     owner, name = match["owner"], match["name"]
@@ -636,7 +634,7 @@ type PlanServes = Callable[[str], str | None]  # a pull request body's plan's on
 
 def verdict_serves(item: Item, bot_login: str | None) -> Serves:
     """An issue's newest trusted triage verdict's goals, its verdict marker's `serves` (spec 160)"""
-    body = item_rules.trusted_verdict([c.node() for c in item.comments], _MARKER, bot_login)
+    body = item_rules.trusted_verdict([c.node() for c in item.comments], bot_login)
     found = None if body is None else verdicts.read(body, verdicts.REPO)
     return Serves(() if found is None else tuple(goal.goal for goal in found.serves))
 
