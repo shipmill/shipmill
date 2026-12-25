@@ -158,3 +158,8 @@ reason = "a synopsis of four moves, `|` between them"
 file = "skills/product-intake/references/plan.md"
 form = "shipmill goal-plan answer <plan> accept [--only W-1,W-3 | --except W-2]"
 reason = "a synopsis: [...] holds the optional flags, `|` between them"
+
+[[exempt]]
+file = "skills/github-issue-triage/references/needs-decision.md"
+form = "gh pr merge <n> -R <owner/repo> --<method> --body '<origin lines>'"
+reason = "The maintainer runs it by hand for a never zone, which shipmill gh pr merge refuses (S-030-13); the session only writes it in a comment"
