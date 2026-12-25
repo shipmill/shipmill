@@ -156,8 +156,6 @@ verdicts each keeps for five runs are the same rows, so either reads the other's
 | `tests/test_pr_gate.py::test_673_a_closed_draft_reads_blocked` | `tests/test_pr_gate.py::test_673_a_closed_draft_reads_blocked` |
 | `tests/test_pr_gate.py::test_673_a_draft_reads_neither_its_files_nor_its_zones` | `tests/test_pr_gate.py::test_673_a_draft_reads_neither_its_files_nor_its_zones` |
 | `tests/test_pr_gate.py::test_673_draft_ranks_above_blocked_and_below_needs_decision` | `tests/test_pr_gate.py::test_673_draft_ranks_above_blocked_and_below_needs_decision` |
-| `tests/test_pr_gate.py::test_673_the_eval_cases_record_the_read_the_gate_makes` | `tests/test_pr_gate.py::test_673_the_eval_cases_record_the_read_the_gate_makes` |
-| `tests/test_pr_gate.py::test_s053_9_the_eval_cases_record_a_spec_prs_reads` | `tests/test_pr_gate.py::test_s053_9_the_eval_cases_record_a_spec_prs_reads` |
 | `tests/test_pr_gate.py::test_a_gh_failure_exits_1_as_before` | `tests/test_pr_gate.py::test_a_gh_failure_is_a_refusal` |
 | `tests/test_pr_gate.py::test_a_checkout_of_another_repo_is_not_read` | `tests/test_pr_gate.py::test_a_checkout_of_another_repo_is_not_read` |
 | `tests/test_pr_gate.py::test_a_checkout_of_the_repo_r_names_is_read_whatever_its_case` | `tests/test_pr_gate.py::test_a_checkout_of_the_repo_r_names_is_read_whatever_its_case` |
