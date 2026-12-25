@@ -59,6 +59,21 @@ def test_s171_2_only_a_maintainers_words_on_one_line_are_recorded(tmp_path: Path
     assert (done.code, done.codes, world.steps) == (2, ["NOT_MAINTAINER", "BAD_ARGUMENTS"], [])
 
 
+@every
+def test_s107_1_with_no_maintainer_role_the_hosts_login_is_the_maintainer(tmp_path: Path, relay: Relay) -> None:
+    world = world_of(tmp_path, relay, config=CONFIG.replace('maintainer = ["amy"]', ""))
+    assert world.run(*argv(relay, by="bob")).codes == ["NOT_MAINTAINER"]
+    assert world.run(*argv(relay, "--relayed-by", "Codex", by="@Amy")).code == 0  # `World`'s host is amy
+    assert "Relayed by Codex." in world.bodies[-1]
+
+
+@every
+def test_s038_3_a_product_that_names_its_own_repo_as_home_is_refused(tmp_path: Path, relay: Relay) -> None:
+    world = world_of(tmp_path, relay, config=f'{CONFIG}\n[product]\nhome = "{REPO}"\n')
+    done = world.run(*argv(relay))
+    assert (done.code, world.steps) == (2, []) and "[product]" in done.json["refusals"][0]["message"]
+
+
 # proves: S-107-10, S-171-4
 @every
 def test_s171_4_a_dry_run_shows_the_comment_and_writes_nothing(tmp_path: Path, relay: Relay) -> None:

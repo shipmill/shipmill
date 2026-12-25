@@ -148,7 +148,7 @@ class Replay:
         return self.state["items"].get(number)  # type: ignore[no-any-return]
 
     def _comment(self, repo: str, number: str, body: str) -> dict[str, Any]:
-        id_ = NEW_ID + len(self.writes)
+        id_ = NEW_ID + sum(c["id"] >= NEW_ID for item in self.state["items"].values() for c in item["comments"])
         viewer = self.state["viewer"]
         return {
             "id": id_,
@@ -187,6 +187,49 @@ class Replay:
 
     def save(self, folder: Path) -> None:
         (folder / "state.json").write_text(json.dumps(self.state, indent=1), encoding="utf-8")
+
+
+def differences(kept: Sequence[Mapping[str, Any]], now: Sequence[Mapping[str, Any]]) -> list[str]:
+    """How the writes of a run differ from the ones kept, in order: a method, a target or a body field"""
+    found = [
+        f"write {at}: {name} is {new.get(name)!r}, was {old.get(name)!r}"
+        for at, (old, new) in enumerate(zip(kept, now, strict=False))
+        for name in ("method", "target", "body")
+        if old.get(name) != new.get(name)
+    ]
+    if len(kept) != len(now):
+        found.append(f"{len(now)} writes, were {len(kept)}")
+    return found
+
+
+def recorded(repo: str, number: int, until: int | None = None) -> dict[str, Any]:
+    """A public item and its comments as REST gives them now, the fields an operation reads alone: two
+    reads or more of GitHub, no write. until cuts the thread after that comment"""
+    issue = _live(f"repos/{repo}/issues/{number}")
+    comments = _live(f"repos/{repo}/issues/{number}/comments?per_page=100")
+    if until is not None:
+        comments = comments[: [c["id"] for c in comments].index(until) + 1]
+    kept = ("number", "state", "title", "body", "labels", "user", "author_association", "created_at", "pull_request")
+    return {
+        "issue": {name: _slim(issue[name]) for name in kept if name in issue},
+        "comments": [{name: _slim(c[name]) for name in COMMENT_FIELDS} for c in comments],
+    }
+
+
+COMMENT_FIELDS = ("id", "user", "author_association", "body", "created_at", "updated_at", "html_url")
+
+
+def _live(route: str) -> Any:
+    ran = subprocess.run(["gh", "api", "--paginate", route], capture_output=True, text=True, check=True)
+    return json.loads(ran.stdout)
+
+
+def _slim(value: Any) -> Any:
+    if isinstance(value, list):
+        return [{"name": label["name"]} for label in value]
+    if isinstance(value, dict):
+        return {name: value[name] for name in ("login", "type") if name in value}
+    return value
 
 
 def _parsed(words: list[str], stdin: str | None) -> tuple[str, str, str | None, dict[str, Any]]:

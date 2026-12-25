@@ -64,11 +64,12 @@ def item(labels: Sequence[str] = (), *, state: str = "open", pull: bool = False,
     return found | ({"pull_request": {}} if pull else {})
 
 
-def _repo(tree: Path, config: str) -> None:
+def scratch(tree: Path, config: str, repo: str = REPO) -> None:
+    """A checkout of repo at tree, whose `origin/HEAD` holds config"""
     git = Git(tree, "t", "t@example.com")
     tree.mkdir(exist_ok=True)
     git.run("init", "-q", "-b", "main")
-    git.run("remote", "add", "origin", f"https://github.com/{REPO}.git")
+    git.run("remote", "add", "origin", f"https://github.com/{repo}.git")
     landed(tree, config)
 
 
@@ -118,7 +119,7 @@ class World:
         is `item`'s"""
         root = tmp_path / "demo"
         config = kw.pop("config", CONFIG)
-        TEMPLATES.copy(root, ("write_world", config), lambda tree: _repo(tree, config))
+        TEMPLATES.copy(root, ("write_world", config), lambda tree: scratch(tree, config))
         held = {str(NUMBER): {"issue": item(labels, **kw), "comments": list(comments)}}
         return cls(root, guarded_home(tmp_path / "home"), Replay({"repo": REPO, "viewer": BOT, "items": held}))
 
