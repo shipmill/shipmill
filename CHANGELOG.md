@@ -7,6 +7,16 @@ bot.
 
 ## [Unreleased]
 
+## [0.409.0] - 2026-12-25
+
+### Changed
+
+- Spec 169, v2's phase 4.1, is marked built, its Verification naming what proves each criterion, and `docs/v2-architecture.md` section 4.1 lists the commands that phase moved (#2646)
+
+### Fixed
+
+- An accepted opportunity whose goal question is already open no longer starts a product-intake session on every gate tick: while a needs-decision question on it waits for an answer, or it carries the `needs-decision` label, `state intake` notes it `asked which goal it serves` and the watch leaves it out of PLANS. `queue` lists it as before, and an answer that names no open goal makes it an action again (#3170)
+
 ## [0.408.0] - 2026-12-25
 
 ### Changed
@@ -5886,7 +5896,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.408.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.409.0...HEAD
+[0.409.0]: https://github.com/shipmill/shipmill/compare/v0.408.0...v0.409.0
 [0.408.0]: https://github.com/shipmill/shipmill/compare/v0.407.0...v0.408.0
 [0.407.0]: https://github.com/shipmill/shipmill/compare/v0.406.0...v0.407.0
 [0.406.0]: https://github.com/shipmill/shipmill/compare/v0.405.0...v0.406.0
