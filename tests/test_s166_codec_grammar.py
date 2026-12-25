@@ -203,3 +203,20 @@ def test_a_marker_with_a_number_past_the_grammars_length_is_malformed() -> None:
     found = codec.parse(text, SHIPMILL, AT, HOME, app="shipmill[bot]")
     assert isinstance(found[0], codec.Malformed)
     assert isinstance(codec.opening(text, HOME)[0], codec.Malformed)
+
+
+@pytest.mark.parametrize(
+    ("url", "repo"),
+    [
+        ("git@github.com:acme/app.git", "acme/app"),
+        ("https://github.com/acme/app", "acme/app"),
+        ("https://user@github.com/acme/app.git", "acme/app"),
+        ("ssh://git@github.com/acme/app.git", "acme/app"),
+        ("github.com:acme/app", "acme/app"),
+        ("https://notgithub.com/acme/app", None),
+        ("git@my-github.com:acme/app.git", None),
+    ],
+)
+def test_3492_an_origin_on_another_host_is_no_github_one(url: str, repo: str | None) -> None:
+    found = grammar.GITHUB_ORIGIN.search(url)
+    assert (None if found is None else found[1]) == repo

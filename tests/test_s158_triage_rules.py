@@ -26,7 +26,7 @@ from . import test_s158_triage_context as context
 from . import test_s158_triage_facts as gate
 from . import test_s158_triage_holds as holds
 from . import test_s158_triage_person as person
-from .in_process import gh_answering, triage_run
+from .in_process import GhFailed, gh_answering, triage_run
 from .test_s158_triage_facts import BOT, REPO, T0, author, issue, round_trip, said
 from .test_triage_state import backward, first_page, tag
 
@@ -197,6 +197,8 @@ def run_read(tmp_path: Path, group: Group) -> dict[int, dict[str, Any]]:
     fake = json.loads(json.dumps({"first": first, "states": states, "decided": list(group.decided)}))
 
     def answer(args: list[str]) -> str:
+        if any(a.endswith("/permission") for a in args):
+            raise GhFailed("gh: Not Found (HTTP 404)")  # nobody here has a permission (D-223)
         query = next(a[len("query=") :] for a in args if a.startswith("query="))
         found = ALIAS.findall(query)
         data: dict[str, Any]

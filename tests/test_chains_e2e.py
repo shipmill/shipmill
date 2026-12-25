@@ -17,7 +17,7 @@ from typing import Any
 import pytest
 
 from . import threads, verdicts
-from .in_process import gh_answering, triage_run
+from .in_process import GhFailed, gh_answering, triage_run
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILL = ROOT / "skills" / "github-issue-triage"
@@ -353,6 +353,8 @@ class World:
 def gh_answer(fake: dict[str, Any], argv: list[str]) -> str:
     """The stand-in gh: triage_state.py's first query per repo, its query for the states of the
     issues named on Depends on lines, and a closed issue's comments"""
+    if any(a.endswith("/permission") for a in argv):
+        raise GhFailed("gh: Not Found (HTTP 404)")  # nobody here has a permission (D-223)
     args = dict(a.split("=", 1) for a in argv if "=" in a)
     query = args["query"]
     if "issueOrPullRequest" in query:

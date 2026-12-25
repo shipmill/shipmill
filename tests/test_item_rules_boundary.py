@@ -4,15 +4,20 @@ readers that run gh stay in shipmill.state.triage and fit the protocols the rule
 a rule refuses fails the triage read as its fail did: `error: <message>` on stderr, exit 2."""
 
 import datetime as dt
+import io
 import json
 import subprocess
 import sys
+from collections.abc import Sequence
 from pathlib import Path
+from typing import Never
 
 import pytest
 
 from shipmill import item_rules
+from shipmill.commands import Found, entry
 from shipmill.state import triage
+from shipmill.views import View
 
 LOADED = """
 import json, sys
@@ -45,6 +50,23 @@ def test_3114_a_time_the_rules_refuse_raises_and_does_not_exit() -> None:
     with pytest.raises(item_rules.RulesFailed, match="without a timezone"):
         item_rules.timestamp("2026-01-02T03:04:05")
     assert item_rules.timestamp("2026-01-02T03:04:05Z") == dt.datetime(2026, 1, 2, 3, 4, 5, tzinfo=dt.UTC)
+
+
+def test_3492_a_rules_refusal_is_the_commands_refusal() -> None:
+    """Every moved command refuses with its message and exits 2, one that names no RulesFailed too"""
+
+    class Refusing:
+        HELP = "refuses"
+
+        @staticmethod
+        def run(argv: Sequence[str]) -> Never:
+            item_rules.fail("no time without a timezone")
+
+    out, err = io.StringIO(), io.StringIO()
+    code = entry.execute(Found(("roles",), "roles", ()), out, err, lambda name: Refusing, View.of)
+    [refusal] = json.loads(out.getvalue())["refusals"]
+    assert (code, refusal["code"], refusal["message"]) == (2, "FAILED", "no time without a timezone")
+    assert err.getvalue() == ""
 
 
 def test_3114_the_triage_read_fails_on_it_as_before(capsys: pytest.CaptureFixture[str]) -> None:
