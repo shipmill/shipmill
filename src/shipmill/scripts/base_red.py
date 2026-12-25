@@ -69,9 +69,9 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, cast
 
-from shipmill import pool_marks
 from shipmill.domain.gate.merge_verdict import GREEN as PASSED
 from shipmill.domain.gate.merge_verdict import NOT_RED, GateError, check_of, moment, newest_entries
+from shipmill.domain.marks import pool_marks
 from shipmill.forge.gate_gh import api
 
 # pr_gate.py, whose reading of the base this shares (D-75, #1310)

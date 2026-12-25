@@ -9,7 +9,7 @@ import inspect
 from pathlib import Path
 
 from shipmill import item_cache, item_facts, item_list, label_registry
-from shipmill.domain.items import label, listing
+from shipmill.domain.items import label, listing, pool_text
 from shipmill.forge import item_facts as forge_facts
 from shipmill.forge import item_list as forge_list
 from shipmill.forge import reads
@@ -84,7 +84,7 @@ def test_s166_23_the_forge_extraction_takes_no_marker() -> None:
 
 def test_s166_24_the_forge_extraction_runs_no_process() -> None:
     """#3113 for the lifted module: `forge.item_facts` imports no subprocess, argparse, sys or os
-    and names no SystemExit, and `item_list` keeps pool's prose patterns out of `forge`"""
+    and names no SystemExit, and pool's prose patterns stay out of `forge`"""
     tree = ast.parse((SRC / "forge" / "item_facts.py").read_text(encoding="utf-8"))
     imported = {
         alias.name.split(".")[0]
@@ -95,4 +95,4 @@ def test_s166_24_the_forge_extraction_runs_no_process() -> None:
     assert not imported & {"subprocess", "argparse", "sys", "os"}
     assert "SystemExit" not in {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
     assert not hasattr(forge_list, "REFERENCE") and not hasattr(forge_list, "FENCE")
-    assert item_list.REFERENCE.search("see acme/widget#12") is not None
+    assert pool_text.REFERENCE.search("see acme/widget#12") is not None

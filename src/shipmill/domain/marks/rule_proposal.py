@@ -1,6 +1,5 @@
 """A rule proposal's opening pair (spec 077, D15): the `rule-proposal` pair's one reader (spec 160 part
-3d). The pool review's kinds (`pool_marks`) and the weekly retro's `findings` and `proposal` both read
-it, so it is the model's (D-226 (4)); `pool_marks` imports it back as the same objects"""
+3d), which the weekly retro's `findings` and `proposal` both read"""
 
 from dataclasses import dataclass
 

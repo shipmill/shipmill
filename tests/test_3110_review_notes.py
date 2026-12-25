@@ -15,7 +15,8 @@ from typing import Any
 
 import pytest
 
-from shipmill import link, pool, walk
+from shipmill import link, walk
+from shipmill.forge import pool_reads
 from shipmill.model import ItemRef
 from shipmill.state import triage
 
@@ -236,8 +237,8 @@ def test_3110_f4_the_pool_reads_a_small_first_page_and_pages_a_long_thread_back(
         page = {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []}
         return {"data": {"repository": {"pullRequests": page}}}
 
-    assert "comments(last: 10)" in pool.ISSUE_FIELDS
-    found, cut = pool.read_full(pools.REPO, graphql)
+    assert "comments(last: 10)" in pool_reads.ISSUE_FIELDS
+    found, cut = pool_reads.read_full(pools.REPO, graphql)
     assert not cut
     read = {i.ref.number: [c.body for c in i.comments] for i in found}
     assert read == {n: [c["body"] for c in thread] for n, thread in threads.items()}  # no comment lost

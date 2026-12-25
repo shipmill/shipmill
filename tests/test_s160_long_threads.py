@@ -14,8 +14,11 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_list, pool, walk
+from shipmill import item_list, walk
+from shipmill.domain.items import pool_findings
+from shipmill.domain.items.pool_findings import Serves
 from shipmill.errors import ReleaseError
+from shipmill.forge import pool_reads
 from shipmill.item_list import Blocker, Listed, Source
 from shipmill.model import ItemRef, Kind, Labels
 from shipmill.state import triage
@@ -89,11 +92,11 @@ def test_3041_pool_reads_a_long_thread_back() -> None:
         page = {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": nodes}
         return {"data": {"repository": {name: page}}}
 
-    assert triage.WINDOW_INFO in pool.ISSUE_FIELDS
-    found, cut = pool.read_full(pools.REPO, graphql)
+    assert triage.WINDOW_INFO in pool_reads.ISSUE_FIELDS
+    found, cut = pool_reads.read_full(pools.REPO, graphql)
     assert not cut and [i.ref.number for i in found] == [4]
     assert len(found[0].comments) == triage.THREAD_WINDOW + 2
-    assert pool.verdict_serves(found[0], pools.BOT) == pool.Serves(("G-1",))
+    assert pool_findings.verdict_serves(found[0], pools.BOT) == Serves(("G-1",))
     assert len(queries) == 3  # the issues, the pull requests, #4's older page
 
 

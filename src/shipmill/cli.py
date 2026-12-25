@@ -351,6 +351,7 @@ from shipmill.domain.items.origin import (
     with_origin_trailers,
     without_origin,
 )
+from shipmill.domain.items.pool_findings import PoolDirection
 from shipmill.downstream import (
     AppDispatcher,
     AppRuns,
@@ -4222,7 +4223,7 @@ def _veto(
     return decision_veto.run(request, _AnswerHub(top, repo, path), maintainers, say)
 
 
-def _pool_direction(top: Path) -> pool_mod.Direction | None:
+def _pool_direction(top: Path) -> PoolDirection | None:
     """Spec 145: the direction's goals from docs/product.md on the default branch (origin/HEAD,
     else the working tree when the checkout has no remote default), None without the file"""
     git = Git(top)
@@ -4236,7 +4237,7 @@ def _pool_direction(top: Path) -> pool_mod.Direction | None:
     else:
         return None
     goals = read_product(top, at).goals
-    return pool_mod.Direction(
+    return PoolDirection(
         frozenset(str(g.id) for g in goals if isinstance(g.form, product.GoalForm) and g.form.end is None),
         frozenset(str(g.id) for g in goals if isinstance(g.form, product.MeasureForm)),
         hashlib.sha256(text.encode("utf-8")).hexdigest()[:8],
