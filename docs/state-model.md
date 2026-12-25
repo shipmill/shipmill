@@ -420,7 +420,7 @@ outside the predicate:
 - `wip`: room under `wip`, while a repo still sets it (3.4)
 - `questions`: the questions limit isn't reached (spec 120), when the repo sets one
 - `hold`: no open `shipmill-hold` issue holds the repo (spec 161, D-15)
-- `found`: the issue isn't self-found (spec 165, D-235): with `[agents] self_found_held_since`, an
+- `found`: the issue isn't self-found (spec 165, D-236): with `[agents] self_found_held_since`, an
   issue the App filed in a gate session on or after that date, outside accepted work, carries a
   `found` hold on itself and the note `self-found, held until the maintainer accepts it` until a
   `+1` on its body by a login the maintainer role resolves; no link to any issue holds it

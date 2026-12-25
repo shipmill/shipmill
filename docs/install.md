@@ -476,7 +476,7 @@ modes](design/agent-modes.md) has the details.
    opportunity, and a request handed to product intake. Each is an integer from 0 to 90; a
    config without them loads with the defaults.
 
-   Work the agents find themselves waits for you (spec 165, D-235). With `[agents]
+   Work the agents find themselves waits for you (spec 165, D-236). With `[agents]
    self_found_held_since = <date>` (a TOML date; it needs `app_id`, and without it the config
    refuses the key), an open issue the App filed in a gate session on or after that date,
    outside accepted work (a build of an approved spec, an item of an accepted plan, a

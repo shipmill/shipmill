@@ -255,7 +255,7 @@ Checked on the default branch plus #3325's build, 2026-12-25. The criteria's tes
   `project #2683 held` or a hold on `shipmill/shipmill#2683`, and #2683 closed) is step 4 of
   "Moving off #2683", the coordinating session's after this build merges
 - S-165-12: `tests/test_s165_move_off_2683.py` test_s165_12_* read `docs/install.md`, the triage
-  skill's "Review the pool" and D-235 in `docs/decisions.md`; passes
+  skill's "Review the pool" and D-236 in `docs/decisions.md`; passes
 - S-165-13: `tests/test_pool_held.py` test_s165_13_*; passes
 - S-165-14: `tests/test_s165_self_found_hold.py`
   test_s165_14_a_patched_read_notices_a_plus_one_that_left_updated_at_as_it_was; passes

@@ -1978,7 +1978,7 @@ entry that supersedes it, never by editing an old one.
 - Enforced by: review, and tests/test_rule_in_code.py
 - Supersedes: D-74
 
-## D-235: Work the App finds itself waits for the maintainer's +1, by [agents] self_found_held_since
+## D-236: Work the App finds itself waits for the maintainer's +1, by [agents] self_found_held_since
 
 - Decided: 2026-12-25, in shipmill/shipmill#3325
 - Rule: In a repository with `[agents] self_found_held_since`, an issue the App filed in a gate session on or after that date, outside accepted work, is held until a `+1` on its body by a login the maintainer role resolves; `shipmill gh issue create` writes its `filed origin=` pair, and a `held-stale` one is closed by the pool review at notify (spec 165). The triage read notes it `self-found, held until the maintainer accepts it` and the start predicate holds it with the clause `found`; no link to any issue holds it. shipmill's own repository sets the key to 2026-12-12 and no longer sends self-found work under a held project
