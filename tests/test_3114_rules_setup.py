@@ -18,6 +18,7 @@ import pytest
 from shipmill import item_rules
 from shipmill.commands import items_show
 from shipmill.errors import ReleaseError
+from shipmill.policy.triage_settings import TriageSettings
 from shipmill.state import triage
 
 BOT = "shipmill-app[bot]"
@@ -71,7 +72,8 @@ def test_no_argparse_runs_on_the_typed_path() -> None:
     built = tree_of(items_show.triage_rules)
     flags = [n.value for n in ast.walk(built) if isinstance(n, ast.Constant) and str(n.value).startswith("--")]
     assert flags == []
-    assert "arguments" not in names_in(built) and "Setup" in names_in(built)
+    assert "arguments" not in names_in(built)
+    assert "Setup" in names_in(tree_of(TriageSettings.setup))  # the one builder (#3505)
 
 
 @pytest.mark.parametrize(

@@ -46,7 +46,6 @@ from shipmill.domain.items import label as label_names
 from shipmill.domain.items import label_registry
 from shipmill.domain.items.holder import Holder
 from shipmill.domain.items.item import MergeState
-from shipmill.domain.items.item_rules import Setup
 from shipmill.domain.items.label import Labels
 from shipmill.domain.items.triage_shown import TriageRow
 from shipmill.domain.items.triage_states import ISSUE_BUCKETS, issue_bucket
@@ -98,6 +97,7 @@ from shipmill.policy.gate_job import first_line as first_line
 from shipmill.policy.refused_key import RefusedKey
 from shipmill.policy.roles import GATE_MAINTAINER, LoginReader, ResolvedRole, resolve
 from shipmill.policy.table import CONFIG_PATH, raw
+from shipmill.policy.triage_settings import TriageSettings
 from shipmill.store import checkout
 from shipmill.store.gate_job import DECISION as DECISION
 from shipmill.store.gate_job import (
@@ -1286,8 +1286,9 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusR
         people = None if app_id is None else read_agent_as_person(repo, gh_call.run, now, app_id)
         main = read_main(git, landing_branch(repo, config.settings))
         roles_table = role_table.parsed(list(flags)) if flags else None
-        triage = host.triage(TriageAsked(repo, Setup(bot_login=bot, roles=roles_table), roles=flags), top, now)
         settings = config.settings
+        setup = TriageSettings.of(settings).setup(repo, bot, roles_table)
+        triage = host.triage(TriageAsked(repo, setup, roles=flags), top, now)
         facts = Facts(
             repo=repo,
             rows=rows,
