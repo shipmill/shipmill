@@ -313,6 +313,7 @@ from shipmill.downstream import (
 )
 from shipmill.errors import ReleaseError
 from shipmill.forge import gh_call as forge_gh_call
+from shipmill.forge import gh_landing
 from shipmill.forge.claim_refs import ClaimRefs
 from shipmill.forge.credit_reads import CreditReader, GitHubCredit
 from shipmill.forge.gh_merge import (
@@ -2310,6 +2311,9 @@ def _gh(
             f"{merge.command} is refused: {why}; run `{cli_command()} gh pr merge {merge.number} "
             f"--{identity.merge_method}` instead"
         )
+    heads = None
+    if merge is None:  # #3589: any other form of a merge, or a direct write to a protected branch
+        heads = gh_landing.hold(gh_args, default, functools.partial(_default_branch, top), read)
     binary = find_gh(environ)
     # S-033-11: the key at --app-key, else SHIPMILL_APP_KEY, else the default path; none there
     # exits 2 before any token, cached or not, and gh never runs (D-14)
@@ -2321,6 +2325,8 @@ def _gh(
     token = speaker.token(repo)
     env = speaker.env(token, repo)
     app = functools.partial(_app_login, bot_login, trailer) if trailer else None
+    if heads is not None:  # #3589: the head it writes takes a read, so a token
+        _hold_head(heads, readers, top, binary, {**env, "GH_REPO": heads.repo or repo})
     if call is not None:
         budget = _gh_budget(environ, home, speaker.bucket(repo))
         place = _TextPlace(top, default, binary, env, budget, bot_login)
@@ -2815,6 +2821,11 @@ def _gh_product(
     if app_id is None:
         raise ReleaseError(f"{what} needs [agents] app_id in {CONFIG_PATH}; the product's token comes from that App")
     rules = _text_rules(environ, composed_pairs.kinds, record=composed_record, hand=hand)
+    if gh_landing.hold(gh_args, target, lambda _: None, read) is not None:  # #3589: the coordinator lands nothing
+        raise ReleaseError(
+            f"{what} is refused: it writes a pull request's branch, and the coordinator lands nothing (D-47); in "
+            f"that repo's own checkout, `{cli_command()} gh pr merge <number>` lands it"
+        )
     call, gh_args = _text_asked(gh_args, target, read, rules, None)  # before any token
     # In the coordinator's session the session's gh helper comes first on PATH, and would put
     # the session's token over the product token: skip it, as the helper itself does
@@ -3495,6 +3506,35 @@ def _doctor_repo(root: Path) -> str | None:
     """The repo doctor reads the plugin's installs for: the origin's, or None without a GitHub
     origin, which doctor's remote check reports"""
     return _known_origin(root)
+
+
+def _hold_head(
+    write: gh_landing.HeadWrite, readers: _GhReaders, top: Path, binary: Path, env: Mapping[str, str]
+) -> None:
+    """Read the head of the pull request write names, as gh resolves it, and refuse a protected one"""
+    if write.repo is None:
+        repo, number = pull_url(readers.merge(top, binary, env).pull_of(write.selector))
+    else:
+        repo, number = write.repo, int(write.selector or "")
+    code, pull = readers.current([str(binary), "api", f"repos/{repo}/pulls/{number}"], env)
+    if code != 0:
+        raise ReleaseError(
+            f"{write.what} is refused: gh couldn't read pull request {number} of {repo} (exit {code}), so the branch "
+            "it writes isn't known; run it again"
+        )
+    gh_landing.hold_head(write, pull)
+
+
+def _default_branch(top: Path, repo: str) -> str | None:
+    """repo's default branch by the checkout's origin/HEAD; None for another repo than its origin, or unset"""
+    origin, git = _known_origin(top), Git(top)
+    if (
+        origin is None
+        or repo.lower() != origin.lower()
+        or not git.ok("symbolic-ref", "-q", f"refs/remotes/{DEFAULT_REF}")
+    ):
+        return None
+    return git.run("symbolic-ref", "--short", f"refs/remotes/{DEFAULT_REF}").strip().removeprefix("origin/")
 
 
 def _known_origin(root: Path) -> str | None:

@@ -83,3 +83,22 @@ MUTATIONS = re.compile(  # each writes a body
     r"|addPullRequestReviewThread|addDiscussionComment|updateDiscussionComment|createDiscussion"
     r"|updateDiscussion)\b"
 )
+
+# -- what lands on a branch, for `forge.gh_landing` ------------------------------------------------
+
+HEADS = re.compile(r"^(?:(?:refs/)?heads/)+", re.IGNORECASE)
+NO_BRANCH = re.compile(  # what `git check-ref-format` refuses in a branch's name, or gh fills in
+    r"[\x00-\x20\x7f~^:?*\[\\{]|\.\.|//|^/|[/.]$|\.lock$"
+)
+TYPED = re.compile(r"true|false|null|[+-]?\d+")  # what -F sends as JSON's own value, not as text
+FILLED = re.compile(r"\{(?:owner|repo|branch)\}|:(?:owner|repo|branch)\b")  # gh's placeholders, old form too
+FILLED_BRANCH = re.compile(r"\{branch\}|:branch\b")
+GRAPHQL_TEXT = re.compile(  # a block string, a string, a comment
+    r'"""(?:\\"""|.)*?"""|"(?:\\.|[^"\\\n\r])*"|#[^\n\r]*', re.DOTALL
+)
+GRAPHQL_MUTATION = re.compile(r"\bmutation\b")
+PULL_LANDINGS = frozenset({"mergePullRequest", "enablePullRequestAutoMerge", "enqueuePullRequest"})
+LANDINGS = re.compile(
+    r"\b(?:mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest|mergeBranch|createCommitOnBranch"
+    r"|createRef|updateRefs?|deleteRef|createLinkedBranch|updatePullRequestBranch)\b"
+)
