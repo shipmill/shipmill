@@ -118,7 +118,7 @@ A new command in `src/shipmill/cli.py`:
 `shipmill autonomy [--repo DIR] [--ref REF] [--json]` prints every stage (triage, fix,
 land, release, each configured `deploy.<env>`, rollback, intake, upgrade) with its
 configured level, its effective level under the hold, and its source: `default`, `config`,
-`prompt` (the legacy reading below), or `hold`. It reads the config at `REF` when given,
+or `hold`. It reads the config at `REF` when given,
 default `origin/HEAD`, as `shipmill decide classify` does (S-030-9), so a pull request that
 raises a level is judged by the level it would replace. JSON:
 
@@ -137,20 +137,15 @@ shipmill-hold #88)` under a hold.
 `shipmill decide levels` (spec 030) lists `triage`, `fix`, and `land` beside the
 release-side zones with source `autonomy`, mapped as `release` is.
 
-### Legacy reading
+### The prompt sets no level
 
-A config that sets none of `triage`, `fix`, and `land` reads them from the prompt, so no
-repo changes behaviour on upgrade:
+A config that sets none of `triage`, `fix`, and `land` has their defaults, whatever its
+prompt says (D-232). Until then "merge when green" or "land" in the prompt read `land` as
+`act`, a legacy reading D-63 kept while a connected repo might rely on it.
 
-- "merge when green" or "land" in the prompt: `land = "act"`, source `prompt`
-- otherwise every stage takes its default
-
-`doctor` warns for each stage whose source is `prompt`, naming the line to add. A spec 014
-upgrade, `agent-autonomy` in `src/shipmill/upgrades.py`, proposes the three keys with the
-values the legacy reading gives, so the maintainer accepts the current behaviour in one
-merge. The reading has no end date (D-63): it stops for a repo once its config sets any of
-the three keys, and for every repo only by a later decision taken once no connected repo
-relies on it.
+`doctor` warns while such a config's prompt holds one of those words, naming the line to
+add. A spec 014 upgrade, `agent-autonomy` in `src/shipmill/upgrades.py`, proposes the three
+keys at their defaults.
 
 ### Setup asks the levels
 
@@ -188,8 +183,6 @@ autonomy   triage act · fix act · land propose · release act · deploy.produc
 
 - Under a hold, each stage that the hold lowers reads `propose (held)`, and the existing
   hold line keeps its fix
-- A stage whose source is `prompt` reads `act (from the prompt)`, with the fix `shipmill
-  upgrade --apply agent-autonomy`
 - `--json` gains `"autonomy"`, the `stages` list `shipmill autonomy --json` prints
 
 The "to land" reason (S-009-26, S-011-13) reads `land` instead of `prs`: under `observe`
@@ -200,7 +193,7 @@ on you to merge, each a link; under `act` they are the gate's work.
 ### `doctor`
 
 `src/shipmill/doctor.py`'s autonomy check adds the three stages to its PASS line, warns
-for each stage read from the prompt, warns for `prs`, and
+for a prompt whose words once set `land` (above), warns for `prs`, and
 warns when `[agents]` is absent while `triage`, `fix`, or `land` is set, since nothing
 reads them.
 
@@ -220,11 +213,11 @@ reads them.
 - S-040-3: `AutonomyPolicy.effective` under an open `shipmill-hold` issue gives `propose` for `triage`, `fix`, and `land` configured `act`, and leaves `observe` and `propose` as they are
 - S-040-4: `shipmill autonomy --json` lists every stage with `configured`, `effective`, and `source`, where a set key reads `config`, an absent one `default`, a stage the hold lowers `hold`, and lists the open hold issues under `hold`
 - S-040-5: `shipmill autonomy --ref REF` reads the config at `REF`, defaulting to `origin/HEAD`, and exits 2 for a ref the checkout lacks
-- S-040-6: A config that sets none of `triage`, `fix`, and `land` and whose `[agents] prompt` holds "merge when green" or "land" reads `land` as `act` with source `prompt`; one that sets any of the three keys reads no stage from the prompt. The reading has no end date (D-63)
-- S-040-7: `shipmill upgrade` lists `agent-autonomy` for a config without the three keys, and `--apply agent-autonomy` writes them with the values the legacy reading gives, leaving the rest of the file byte for byte
+- S-040-6: A config that sets none of `triage`, `fix`, and `land` and whose `[agents] prompt` holds "merge when green" or "land" reads `land` as `propose` with source `default` in every reader, and `doctor` warns that the words set no level, naming the line to add (D-232)
+- S-040-7: `shipmill upgrade` lists `agent-autonomy` for a config without the three keys, and `--apply agent-autonomy` writes them at their defaults, leaving the rest of the file byte for byte
 - S-040-8: A gate launch prompt carries an `Autonomy:` line with each agent stage's effective level, naming the hold issue when one is open
 - S-040-9: The gate counts open pull requests as work when `land` is `propose` or `act` and not under `observe`, whatever `[agents] prs` says; `prs` in the config makes `doctor` warn naming `[autonomy] land`, and the config still loads (D-63)
-- S-040-10: `shipmill status` prints an `autonomy` line with every stage's effective level, `(held)` beside each stage the hold lowers and `(from the prompt)` beside each stage read from the prompt, and `--json` carries the same stages
+- S-040-10: `shipmill status` prints an `autonomy` line with every stage's effective level, `(held)` beside each stage the hold lowers, and `--json` carries the same stages
 - S-040-11: `shipmill status` reports open pull requests as waiting on you under `land = "observe"` with the `[autonomy] land` fix, lists those labelled `shipmill-ready` as waiting to merge under `propose`, and as the gate's work under `act`
 - S-040-12: `shipmill decide levels --json` lists `triage`, `fix`, and `land` with source `autonomy`, mapped as `release` is
 - S-040-13: `setup_state.py` reports `AUTONOMY_IMPLICIT` for a config with `[agents]` that sets none of the three keys, and not once any is set
@@ -251,7 +244,8 @@ reads them.
 - D-10: intake stays `observe` or `propose`
 - D-15: the gate starts nothing under a hold; this spec extends the hold to the skills
 - D-21: a `propose` step that needs an answer uses the needs-decision protocol
-- D-63: a deprecated key or reading warns and is never refused on a release count; it replaces D-32's path for `prs` and the prompt reading
+- D-63: a deprecated key or reading warns and is never refused on a release count; it replaces D-32's path for `prs`
+- D-232: the prompt's words set no level, which ends the legacy reading D-63 kept
 - D-48: `[decisions]` keeps deciding inside a stage; `[autonomy]` stays the stage-level switch
 - D-50: the skills run the CLI as `uvx shipmill==<version>`
 
@@ -278,7 +272,7 @@ from `default` and `land` as `act` from `prompt`, with no hold.
 - S-040-3: `tests/test_autonomy.py` (`test_s040_3_the_hold_turns_an_agent_stage_act_into_propose_only`), passing
 - S-040-4: `tests/test_autonomy_cli.py` (`test_s040_4_*`) and `tests/test_ship_watch.py` (`test_s040_4_*`), passing; the live run above printed every stage with `configured`, `effective`, and `source`, and an empty `hold`
 - S-040-5: `tests/test_autonomy_cli.py` (`test_s040_5_*`), passing; the live run read the config at `origin/HEAD`
-- S-040-6: `tests/test_autonomy_prompt.py` (`test_s040_6_*`), passing; the live run read `land` from the prompt
+- S-040-6: `tests/test_autonomy_prompt.py` (`test_s040_6_*`), passing; the live run read `land` from the prompt, as S-040-6 had it before D-232
 - S-040-7: `tests/test_autonomy_prompt.py` (`test_s040_7_*`), passing; the release workflow opened #684, the `agent-autonomy` upgrade for this repo
 - S-040-8: `tests/test_gate.py` (`test_s040_8_*`), passing; this repo's gate prompts carry an `Autonomy:` line
 - S-040-9: `tests/test_gate.py`, `tests/test_autonomy_prompt.py`, and `tests/test_ship_watch.py` (`test_s040_9_*`), passing
