@@ -73,7 +73,8 @@ src/shipmill/
   ops/         the operations: typed input, every rule checked before the first write, Done or Refused
   policy/      .github/shipmill.toml read once into typed settings; never written by code that acts
   forge/       the one gh path, the call ledger, GitHub's reads and writes (an adapter)
-  store/       the item cache and the verdict store over SQLite (an adapter)
+  store/       shipmill's own files: the item cache and the verdict store over SQLite, the gate's records (an adapter)
+  host/        git on the checkout, and this machine: processes, launchd, worktrees, the sandbox (an adapter, D-237)
   reconcile/   the gate's tick, the release planner, operate
   commands/    one module per command: arguments in, a typed result out
     _<owner>/  a helper package: the pure logic of the command or family its owner names (spec 170)
@@ -91,7 +92,8 @@ A test reads every v2 module's imports (an AST walk, no new dependency) and hold
 - `ops` imports `domain` and `policy`, and reaches GitHub, git and the store only through
   protocols `domain` declares (`ItemSource`, `Hub`, `VerdictStore`), so an operation is tested
   with a fake and no network
-- `forge` and `store` implement those protocols and hold no rule
+- `forge`, `store` and `host` implement those protocols and hold no rule. `store` and `host` import
+  neither each other nor `forge`; `forge` may import `host`, which it asks what a push would send
 - `reconcile` and `commands` call `ops` and read through `domain`'s protocols; neither writes
   GitHub except through an operation
 - `views` imports the result types and nothing else; `present` imports only the result base
@@ -101,6 +103,43 @@ A test reads every v2 module's imports (an AST walk, no new dependency) and hold
 
 Old code may import v2. That is how a moved concept stays declared once while unmoved commands
 still use it.
+
+### Git and the host (D-237)
+
+One adapter, `host`, holds what shipmill asks of the machine it runs on and didn't write itself.
+`store` keeps the files shipmill writes for itself, whatever their format. A module that needs both,
+such as the reader of a gate's job beside its record, is split between them.
+
+| In `host` | From |
+|---|---|
+| `host/git.py`: git on the checkout, `Git` | `gitrepo.py` |
+| What a checkout says at a ref: its settings, the merge base, a spec's or a release's tree, a branch's state, two heads compared | 13 modules of `store` that read git |
+| What a push would send, and the leak scan of it | `forge/push.py`, `forge/gitleaks.py` |
+| A session's process: its start, whether it lives, its stop | `gate.py`, and the `ps` read of `store/launches.py` |
+| Worktrees: listing, adding and removing them, and what git says of one: its changes, the branches that hold its head | `worktrees.py`, `gate.py`, and `tree_kept` of `store/launches.py` |
+| launchd, the sandbox, the free disk, Claude's credential and login | `launchd.py`, `sandbox.py`, `host_pause.py`, `claude_token.py`, `claude_auth.py` |
+
+What those modules decide, such as whether a worktree has landed or a pause still holds, is a rule and
+goes to `domain`; the records they write go to `store`. So `tree_kept`, which says why a session's
+worktree stays, is split: its reads go to `host` and its rule to `domain`, and `store/launches.py`
+keeps the launch records alone. A type that names what git told, such as `gitrepo.py`'s `Tag`, which
+`ops/area_record.py` takes, goes to `domain` too (`domain/release/`), since `ops` can't import `host`.
+
+- **One adapter, not two.** A session started beside another needs a worktree and a process, and judging
+  a worktree reads git and the live sessions. With two adapters each such step would be joined outside
+  them, and the import test would need a second set of rules for no gain. The seam stays inside:
+  `host/git.py` imports no other module of `host`, so a release job that needs git alone loads no
+  launchd
+- **The protocols.** `domain/gate/host.py` declares one small protocol per thing asked, as
+  `domain/items/hub.py` does for GitHub: `Checkout` (a commit, a file at a ref, ancestry, changed
+  paths, a fetch, a fast-forward), `Worktrees` (list, add, remove), `Sessions` (start, alive, stop) and
+  `Machine` (free disk, whether the sandbox confines). `host` implements all four. The slice that first
+  needs one declares it with the calls that slice makes, and no more
+- **An effect on the machine is a write.** `reconcile` starts or stops a session, removes a worktree or
+  moves a branch only through an operation, as it writes GitHub
+- **The import test** gains the layer `host` (it may import `domain`, `policy` and itself), `host` in
+  the rows of `forge` and `commands`, and a rule of its own: outside `host`, no v2 module starts a
+  process, save `forge`'s calls of `gh` and a list of today's others that only shrinks
 
 ### Domain model (the Foundation)
 
@@ -432,7 +471,7 @@ two reads don't bear it out: their v2 code is as long as the old.
 
 | Risk | Containment |
 |---|---|
-| **The second-system effect**: v2 grows features and generality the old code never needed, and the move never ends | The scope is this page: no new feature, command, flag or config key lands in v2 during the move, only what the old command does, in the new shape. A wish found on the way becomes an issue for after 4.6. One phase's spec at a time, merged before its build. The generic interfaces listed here (`Result`, `Kept`, `ItemSource`, `Hub`) are the only ones; another needs its own decision |
+| **The second-system effect**: v2 grows features and generality the old code never needed, and the move never ends | The scope is this page: no new feature, command, flag or config key lands in v2 during the move, only what the old command does, in the new shape. A wish found on the way becomes an issue for after 4.6. One phase's spec at a time, merged before its build. The generic interfaces listed here (`Result`, `Kept`, `ItemSource`, `Hub`) and D-237's four protocols of `host` are the only ones; another needs its own decision |
 | **Lost hard-won fixes**: the old code's shape records incidents (D-35, D-56, the postmortem's actions, the fix commits behind many tests), and a fresh rewrite forgets them | Four nets. Every decision is classified in the appendix, and a kept rule names the v2 place that enforces it in its phase's spec. Every old test's cases are extracted into a case list before the move, v2's tests are written fresh from it, and a struck case is named with its reason. The move pull request lists the `fix:` and `Fixes #N` commits that touched the old command's modules (`git log` over them) and says, per fix, where v2 holds it. Every action of `docs/postmortems/` is checked the same way in the phase that touches its area |
 | **Two trees at once**: a fix must go into old and new | A command lives in exactly one tree; its old code goes in the pull request that moves it. A shared concept lives in v2 from 4.0, imported by old code, so it is fixed once |
 | **shipmill can't release itself** (its own release runs `main`'s checkout) | Release workflow commands move last (4.4), one per pull request, each followed by a dev-lane release; revert on red before anything else lands |
