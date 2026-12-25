@@ -22,7 +22,7 @@ import shutil
 import subprocess
 import sys
 import traceback
-from collections.abc import Callable, Container, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -77,11 +77,12 @@ from shipmill.domain.gate.watch_tiers import TIERS, Due
 from shipmill.domain.gate.watch_waits import Subject
 from shipmill.domain.grammar import RepoName
 from shipmill.domain.items import item_rules
+from shipmill.domain.items.answers import Maintainers, answerers
 from shipmill.domain.items.chain import ChainScope
 from shipmill.domain.items.label import HOLD as HOLD_LABEL
 from shipmill.domain.items.triage_patch import PATCH_KEYS
 from shipmill.domain.items.triage_shown import TriageRow
-from shipmill.domain.items.triage_text import added_by_person, direction_issue, replies, waits_on_decision
+from shipmill.domain.items.triage_text import added_by_person, direction_issue, waits_on_decision
 from shipmill.domain.measures import drift
 from shipmill.domain.reference import ItemRef
 from shipmill.forge import gh_call, permission, watch_reads
@@ -273,6 +274,11 @@ class Asked:
     def maintainers(self) -> frozenset[str]:
         """The maintainer's users the --role flags give, whose relayed veto counts (D-103)"""
         return item_rules.maintainers_of(self.roles)
+
+    @property
+    def answerers(self) -> Maintainers:
+        """Whose relayed answer or veto counts; None where no login is known (`answers.answerers`)"""
+        return answerers(self.maintainers)
 
     def flags(self) -> list[str]:
         """The flags a row depends on, in the order the gate's StateRead.flags() writes them:
@@ -661,7 +667,8 @@ def upgrade_rows(w: Watch, held: bool) -> Upgrades:
         lambda name: watch_reads.declined_prs(output, w.repo, name),
         w.repo,
         w.asked.bot_login,
-        waits_on_decision,
+        functools.partial(waits_on_decision, maintainers=w.asked.answerers),
+        w.asked.answerers,
     )
 
 
@@ -707,8 +714,9 @@ def direction_state(w: Watch, branch: str, execute: Spawn = spawn, read: watch_r
             lambda n: watch_reads.pr_comments(read, w.repo, n, w.asked.bot_login),
             w.asked.bot_login,
             lambda n: watch_reads.direction_reopened(read, w.repo, n),
-            waits_on_decision,
+            functools.partial(waits_on_decision, maintainers=w.asked.answerers),
             direction_issue,
+            w.asked.answerers,
         )
     except PypiWait as wait:
         return Direction([pypi_wait_row(wait.version, "the direction")])
@@ -812,7 +820,7 @@ def intake(
     directions: frozenset[int] = frozenset(),
     hold_states: HoldStates = held_on_states,
     queue: Queue | None = None,
-    maintainers: Container[str] = frozenset(),
+    maintainers: Maintainers = None,
 ) -> list[WatchRow]:
     """The rows of the open issues (watch_issues.issue_rows) and of the open pull requests
     (watch_landing.placed), and the ones they share. closed_prs are the closed and merged pull requests
@@ -825,8 +833,7 @@ def intake(
         prs,
         comments_of,
         states_of=hold_states,
-        waits_on=waits_on_decision,
-        replied=replies,
+        waits_on=functools.partial(waits_on_decision, maintainers=maintainers),
         bot_login=bot_login,
         trusted_only=trusted_only,
         land=land,
@@ -883,7 +890,7 @@ def intake_rows(
         closed,
         directions,
         queue=land_queue(w, branch, prs, read),
-        maintainers=asked.maintainers,
+        maintainers=asked.answerers,
     )
 
 
@@ -1514,8 +1521,7 @@ def landing_rows(w: Watch) -> list[WatchRow]:
         prs,
         comments.__getitem__,
         states_of=held_on_states,
-        waits_on=waits_on_decision,
-        replied=replies,
+        waits_on=functools.partial(waits_on_decision, maintainers=asked.answerers),
         bot_login=asked.bot_login,
         trusted_only=asked.trusted_only,
         land=land,
@@ -1571,7 +1577,7 @@ def asked_rows(w: Watch) -> list[WatchRow]:
     closed = watch_reads.decided_prs(output, repo, w.now)
     numbers = [*waiting, *(int(pr["number"]) for pr in prs), *(int(pr["number"]) for pr in closed)]
     comments = watch_reads.batched_comments(output, repo, numbers, bot)
-    pending = [n for n in waiting if waits_on_decision(comments[n], bot)]
+    pending = [n for n in waiting if waits_on_decision(comments[n], bot, w.asked.answerers)]
     rows = intake(
         repo,
         triage.rows,
@@ -1585,7 +1591,7 @@ def asked_rows(w: Watch) -> list[WatchRow]:
         untrusted,
         closed,
         watch_questions.triage_directions(triage.rows) if w.agents else frozenset(),
-        maintainers=w.asked.maintainers,
+        maintainers=w.asked.answerers,
     )
     decided = watch_issues.asked_issues(watch_issues.split_issues(rows, decided=True), triage.rows)
     found = [r for r in decided if r.state in TIERS[4]]

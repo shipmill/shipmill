@@ -13,6 +13,7 @@ from shipmill.commands._script_fleet.steps import GRAPHQL, INTAKE, ROLES, TRIAGE
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import DATE
 from shipmill.domain.items import item_rules, item_text, label_registry, triage_text
+from shipmill.domain.items.answers import Maintainers
 from shipmill.domain.marks import plan_marks, question_family
 
 
@@ -275,7 +276,12 @@ def revised_since(comments: Sequence[Mapping[str, Any]], bot_login: str | None, 
 
 
 def queue_item(
-    repo: str, kind: Kind, node: Mapping[str, Any], bot_login: str | None, given: dt.datetime | None = None
+    repo: str,
+    kind: Kind,
+    node: Mapping[str, Any],
+    bot_login: str | None,
+    given: dt.datetime | None = None,
+    maintainers: Maintainers = None,
 ) -> Item | None:
     """The row for one item as GitHub has it now, or None: closed (open, for NO_REASON), untrusted
     (S-069-9), its label gone, or its question answered since the watch read it (S-069-1). given is the time
@@ -303,7 +309,7 @@ def queue_item(
             comments = nodes(node, "comments", where)
             thread = item_rules.comment_tuples({"comments": {"nodes": comments}}, bot_login)
             label = item_rules.DECISION_LABEL
-            if label not in labels or not triage_text.waits_on_decision(thread, bot_login):
+            if label not in labels or not triage_text.waits_on_decision(thread, bot_login, maintainers):
                 return None
             since = asked_since(comments, bot_login) or labelled_since(node, label, where) or since
         case Kind.TO_MERGE | Kind.UPSTREAM:

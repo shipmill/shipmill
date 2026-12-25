@@ -21,6 +21,7 @@ from shipmill.commands._script_fleet.waiting import Kind as Kind
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.merge_verdict import GateError
 from shipmill.domain.grammar import LOGIN, RepoName
+from shipmill.domain.items.answers import answerers
 from shipmill.forge import fleet_reads
 from shipmill.forge.fleet_reads import Clones
 from shipmill.policy import direction
@@ -167,20 +168,22 @@ class RepoRead:
             kinds.setdefault(number, kind)
         given = {**waiting.plan_holds_met(taken_in, self.repo), **mine}  # in both: YOUR_ITEM, as kinds has it
         notes = waiting.intake_notes(taken_in, self.repo)
+        with steps.step(steps.ROLES):
+            maintainers = maintainer_logins(roles)
         with steps.step(steps.GRAPHQL):
             found = [
                 # S-106-26: a note is its intake row's only, never a QUESTION's
                 replace(item, note=notes.get(item.number)) if intake.get(item.number) is item.kind else item
-                for item in self.timed(kinds, given)
+                for item in self.timed(kinds, given, maintainers)
             ]
-            return (*found, *self.spec_items(roles, {item.number for item in found}))
+            return (*found, *self.spec_items(maintainers, {item.number for item in found}))
 
     def roles(self) -> list[str]:
         with steps.step(steps.ROLES):
             ran = fleet_reads.roles(self.execute, self.clone)
         return waiting.role_values(ended(steps.ROLES, ran).printed(), self.repo)
 
-    def timed(self, kinds: dict[int, Kind], given: dict[int, dt.datetime]) -> list[Item]:
+    def timed(self, kinds: dict[int, Kind], given: dict[int, dt.datetime], maintainers: frozenset[str]) -> list[Item]:
         """The rows of the items the state reads named, from batched GraphQL reads; given holds the times a
         state read already gave"""
         found: list[Item] = []
@@ -194,15 +197,16 @@ class RepoRead:
                 node = nodes.get(f"i{number}")
                 if not isinstance(node, dict):
                     raise StepFailed(steps.GRAPHQL, f"#{number} is no issue or pull request")
-                item = waiting.queue_item(self.repo, kinds[number], node, self.reader.bot_login, given.get(number))
+                bot = self.reader.bot_login
+                item = waiting.queue_item(
+                    self.repo, kinds[number], node, bot, given.get(number), answerers(maintainers)
+                )
                 found += [] if item is None else [item]
         return found
 
-    def spec_items(self, roles: Sequence[str], taken: set[int]) -> list[Item]:
+    def spec_items(self, maintainers: frozenset[str], taken: set[int]) -> list[Item]:
         """The SPEC_TO_MERGE rows of every open pull request, a page at a time, save the items another row
         already holds"""
-        with steps.step(steps.ROLES):
-            maintainers = maintainer_logins(roles)
         found: list[Item] = []
         cursor: str | None = None
         while True:

@@ -7,8 +7,8 @@ from enum import StrEnum
 from shipmill import cli_command
 from shipmill.domain.author import Association, Author
 from shipmill.domain.grammar import OPTION, RECOMMENDED
-from shipmill.domain.items import item_rules, readings
-from shipmill.domain.items.item_text import opens_as, same_login, trusted
+from shipmill.domain.items import answers, item_rules
+from shipmill.domain.items.item_text import same_login
 from shipmill.domain.items.label import NEEDS_DECISION
 from shipmill.domain.items.label_registry import GOAL_PLAN
 from shipmill.domain.items.thread import Post, Thread
@@ -68,18 +68,15 @@ def asked(thread: Thread) -> Asked | None:
     """The newest question the App or a trusted person asked, each one taken back left out; None
     without one. The label is no part of it"""
     remarks, viewer = thread.remarks(), thread.viewer
-    kept = item_rules.live_at(remarks, viewer)
+    turns = item_rules.remark_turns(remarks, viewer)
+    kept = answers.standing(turns)
     live = [remarks[i] for i in kept]
     at = item_rules.asked_at(live, viewer)
     at = item_rules.asked_at(live, None) if at is None else at
     if at is None:
         return None
-    read = readings.remark_readings(remarks, viewer)
-    settled = item_rules.remark_relay(live, viewer, at) is not None or any(
-        item_rules.remark_replies(r, viewer, read)
-        or (opens_as(r, question_family.WITHDRAWN_KIND) and trusted(r.author.login, r.author.association.value, viewer))
-        for r in live[at + 1 :]
-    )
+    after = [turns[i] for i in kept[at + 1 :]]
+    settled = any(turn.relay is not None or turn.reading is not None or turn.withdraws for turn in after)
     posts = [thread.posts[i] for i in kept[at:]]
     return Asked(posts[0], tuple(posts[1:]), settled)
 

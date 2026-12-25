@@ -7,7 +7,7 @@ items' states and the two reply rules `state/triage.py` still holds come in from
 
 import datetime as dt
 import json
-from collections.abc import Callable, Container, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -15,6 +15,7 @@ from shipmill.domain.gate.watch_facts import WatchRefused
 from shipmill.domain.gate.watch_row import WatchRow, made
 from shipmill.domain.gate.watch_tiers import VETOED, skill_fix
 from shipmill.domain.grammar import LOGIN, SHA
+from shipmill.domain.items import answers
 from shipmill.domain.items import item_rules as rules
 from shipmill.domain.items.item_rules import HOLD_CLOSED, Comment
 from shipmill.domain.items.item_text import GHOST, Ref, fold, ref_of, same_login, trusted
@@ -167,9 +168,6 @@ Comments = list[Comment]  # oldest first
 type Waits = Callable[[Sequence[Comment], str | None], bool]
 """Whether a needs-decision item still waits for its answer: the triage read's `waits_on_decision`"""
 
-type Replied = Callable[[Comment, str | None], bool]
-"""Whether a comment is a person's reply to a question: the triage read's `replies`"""
-
 HoldStates = Callable[[set[Ref]], dict[Ref, str]]  # each held-on item's state, as triage_state.py's ref_state reads it
 
 
@@ -272,18 +270,15 @@ def open_hold(
     return None if not still else f"{still[0][0]}/{still[0][1]}#{still[0][2]}"
 
 
-def reply_time(comments: Comments, bot_login: str | None, replied: Replied) -> dt.datetime | None:
-    """S-122-4: the time of the first trusted reply (a person's, as triage_state.py's replies
-    reads one) to a needs-decision item's newest question, from the comments NEEDS_DECISION
-    already read; None when it has no such reply or its read gave no time"""
+def reply_time(comments: Comments, bot_login: str | None) -> dt.datetime | None:
+    """S-122-4: the time of the first answer to a needs-decision item's open question
+    (`answers.replies`), from the comments NEEDS_DECISION already read; None when it has none of its
+    own or its read gave no time"""
     comments = rules.live(comments, bot_login)  # D-182: a withdrawn question is no question
-    asked = rules.question(comments, bot_login)
-    if asked is None:
-        return None
-    for comment in comments[asked + 1 :]:
-        if replied(comment, bot_login):
-            return comment.at
-    return None
+    said = rules.turns(comments, bot_login)
+    asked = answers.open_question(said, bot_login)
+    first = None if asked is None else next(answers.replies(said, asked + 1, said[asked].id), None)
+    return None if first is None else comments[first.at].at
 
 
 def land_fix(land: str | None, repo: str) -> str | None:
@@ -326,12 +321,11 @@ def placed(
     *,
     states_of: HoldStates,
     waits_on: Waits,
-    replied: Replied,
     bot_login: str | None = None,
     trusted_only: bool = False,
     land: str | None = None,
     queue: Queue | None = None,
-    maintainers: Container[str] = frozenset(),
+    maintainers: answers.Maintainers = None,
 ) -> Placed:
     """The one place of each open pull request (number, isDraft, isCrossRepository, labels, headRefOid,
     assignees, author, depends): UNTRUSTED (with trusted_only, a head in a fork), else waiting on a
@@ -355,7 +349,7 @@ def placed(
     to_merge: list[int] = []
     in_queue: list[int] = []
     ready: list[tuple[int, str]] = []
-    answers: dict[int, dt.datetime | None] = {}
+    replied: dict[int, dt.datetime | None] = {}
     linked = depends_holds([p for p in prs if not (trusted_only and p["isCrossRepository"])], repo, states_of)
     for pr in prs:
         number = int(pr["number"])
@@ -396,10 +390,10 @@ def placed(
         else:
             ready.append((number, head_sha(pr)))
             if rules.DECISION_LABEL in labels:  # S-122-4: its question has a reply, so it is not waiting
-                answers[number] = reply_time(asked_in, bot_login, replied)
+                replied[number] = reply_time(asked_in, bot_login)
     return Placed(
         tuple(ready),
-        answers,
+        replied,
         tuple(in_queue),
         tuple(parked),
         tuple(to_merge),

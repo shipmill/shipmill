@@ -360,7 +360,7 @@ def opportunity_goals(
             else:
                 why = f"{goal} is no goal still open"
             note = f"{why}: answer `accept G-<n>` or `accept new goal`"
-            if goal_asked(issue, bot_login, read.at):
+            if goal_asked(issue, bot_login, read.at, maintainers):
                 note = f"{GOAL_ASKED}; {note}"
             item = replace(item, state="NEEDS_GOAL", note=note)
         rows.append(item)

@@ -24,7 +24,7 @@ from shipmill.domain import author as authors
 from shipmill.domain.author import Association, Author
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import GOAL_ID, NON_GOAL_ID, SEGMENT, glob_regex
-from shipmill.domain.items import command_marks, item_marks, item_text, label_registry, plan_rule, readings
+from shipmill.domain.items import answers, command_marks, item_marks, item_text, label_registry, plan_rule, readings
 from shipmill.domain.items import label as labels_of
 from shipmill.domain.items.holder import Holder
 from shipmill.domain.items.item import Closed, ItemFacts, PullLink, PullState, Remark, TextFacts
@@ -1351,84 +1351,88 @@ class Comment(NamedTuple):
     """A comment as the decision rules read it: its author's login (a Bot's with "[bot]", as
     --bot-login spells it) and association, its text, which only the marker checks read, the
     reading bound to it (spec 160 section 3, None for none: a person's prose no reading covers
-    counts for nothing), and when it was posted, None where the read gave no time"""
+    counts for nothing), when it was posted, and its databaseId, None where the read gave none"""
 
     login: str
     association: str
     body: str
     read: Marker | None = None
     at: dt.datetime | None = None
+    id: int | None = None
+
+
+def turns(comments: Sequence[Comment], bot_login: str | None) -> list[answers.Turn]:
+    """Comments as the one rule for an answer reads them (`answers.Turn`), from their text"""
+    return [comment_turn(comment, bot_login) for comment in comments]
+
+
+def comment_turn(comment: Comment, bot_login: str | None) -> answers.Turn:
+    """One comment as `answers.Turn`; its author's trust, which may read a permission, is asked only
+    for a question, a withdrawn marker or a reading that answers"""
+    who, mark = comment.login, question_family.opening(comment.body)
+    kind = None if mark is None else mark.kind
+    app = bot_login is not None and same_login(who, bot_login)
+    if kind in (question_family.QUESTION_KIND, question_family.WITHDRAWN_KIND):
+        if not trusted(who, comment.association, bot_login):
+            return answers.Turn(who, comment.id)
+        if kind == question_family.WITHDRAWN_KIND:
+            return answers.Turn(who, comment.id, withdraws=True)
+        asks = question_family.asked_for(comment.body)
+        return answers.Turn(who, comment.id, mark, own=app or bot_login is None, app=app, asks=asks)
+    if app:
+        relay = question_family.of_relay(mark) if mark is not None and kind == question_family.RELAY_KIND else None
+        return answers.Turn(who, comment.id, relay=relay)
+    says = readings.answers(comment.read) and by_person(who, comment.association, comment.body, bot_login)
+    return answers.Turn(who, comment.id, reading=comment.read if says else None)
 
 
 def question(comments: Sequence[Comment], bot_login: str | None) -> int | None:
-    """The index of an item's question, or None; comments are oldest first. A question's first
-    line is the marker. Without --bot-login it is the newest such comment by an OWNER, MEMBER,
-    or COLLABORATOR; with it, the newest such comment by that login, unless an OWNER, MEMBER, or
-    COLLABORATOR wrote a newer one: a person asked after the bot, so the item has no question. A
-    marker comment by any other author never counts, so an outsider can't re-park an answered
-    item (#184)"""
-    for i in range(len(comments) - 1, -1, -1):
-        comment = comments[i]
-        if not is_question(comment.body):
-            continue
-        if bot_login is not None and same_login(comment.login, bot_login):
-            return i
-        if authors.trusted(comment.association, comment.login):
-            return None if bot_login is not None else i
-    return None
-
-
-def standing(said: Iterable[tuple[bool, bool]]) -> list[int]:
-    """D-182 (#2737, #3386): the indexes of an item's comments that stand once each withdrawn
-    question is left out, as retro.py's `live` leaves it: ``said`` is, for each comment, oldest
-    first, whether it is a trusted author's question and whether it is one's withdrawn marker.
-    The marker takes back the newest question before it still standing: that question, what came
-    after it, and the marker go. A marker with no question before it takes back nothing"""
-    kept: list[int] = []
-    asked: list[int] = []  # the places in kept of the questions still standing
-    for i, (asks, withdraws) in enumerate(said):
-        if withdraws and asked:
-            del kept[asked.pop() :]
-            continue
-        if asks:
-            asked.append(len(kept))
-        kept.append(i)
-    return kept
+    """The index of an item's question, or None (`answers.open_question`); comments are oldest
+    first. A marker comment by an outsider never counts, so none can re-park an answered item (#184)"""
+    return answers.open_question(turns(comments, bot_login), bot_login)
 
 
 def live(comments: Sequence[Comment], bot_login: str | None) -> list[Comment]:
-    """The comments every reader of an item's open question reads (D-182, standing). The label's
-    rule (decision_label) reads them all, so a withdrawn marker still lets the label come off"""
-    said = ((c, trusted(c.login, c.association, bot_login)) for c in comments)
-    kept = standing((by and is_question(c.body), by and question_family.withdrawn(c.body)) for c, by in said)
-    return [comments[i] for i in kept]
+    """The comments every reader of an item's open question reads (D-182, `answers.standing`). The
+    label's rule (decision_label) reads them all, so a withdrawn marker still lets the label come off"""
+    return [comments[i] for i in answers.standing(turns(comments, bot_login))]
+
+
+def settled(said: Sequence[answers.Turn], bot_login: str | None, maintainers: answers.Maintainers) -> str | None:
+    """S-171-46: who answered an item's open question, a withdrawn one left out, or None while it
+    waits, with no question at all too"""
+    kept = [said[i] for i in answers.standing(said)]
+    asked = answers.open_question(kept, bot_login)
+    found = None if asked is None else answers.answer(kept, asked, maintainers)
+    return None if found is None else found.who
+
+
+def relay_left(
+    said: Sequence[answers.Turn], bot_login: str | None, maintainers: answers.Maintainers
+) -> tuple[int, str, str | None] | None:
+    """`answers.left_relay` for an item whose needs-decision label is off, its place among ``said``"""
+    kept = answers.standing(said)
+    still = [said[i] for i in kept]
+    asked = answers.open_question(still, bot_login)
+    found = None if asked is None else answers.left_relay(still, asked, maintainers)
+    return None if found is None else (kept[found[0]], found[1], found[2])
 
 
 def by_person(author: str, association: str, body: str, bot_login: str | None) -> bool:
     """Whether a comment can be a person's decision (D-62): by an OWNER, MEMBER, or
     COLLABORATOR other than the --bot-login, with a readable author (a deleted account's
-    counts as an agent's) and no agent marker"""
+    counts as an agent's) and no agent marker. Where the --bot-login names the App, a text the App
+    didn't write is its author's, whatever marker it quotes (S-160-6, S-171-47)"""
     if same_login(author, GHOST) or (bot_login is not None and same_login(author, bot_login)):
         return False
-    return not by_agent(body) and authors.trusted(association, author)
-
-
-def relayed(comments: Sequence[Comment], bot_login: str | None) -> tuple[int, str] | None:
-    """The newest relay after an item's question, as (its index, who answered), or None;
-    comments are oldest first. A relay is a comment by the
-    --bot-login that opens with a relay marker (spec 160 section 2), its by= the person: an
-    answer given in a session, which carries the agent marker, so it is no reply, and the session
-    that posts it removes the label (needs-decision.md). Without --bot-login nothing is a relay"""
-    asked = question(comments, bot_login)
-    if asked is None or bot_login is None:
-        return None
-    return relayed_after(comments, bot_login, asked)
+    return (authors.app_of(bot_login) is not None or not by_agent(body)) and authors.trusted(association, author)
 
 
 def relayed_after(comments: Sequence[Comment], bot_login: str, asked: int) -> tuple[int, str] | None:
     """The newest relay after the question at index asked, as (its index, who answered), or
-    None: relayed's reading for a question its caller found, such as a person's asked after the
-    bot (#1340); comments are oldest first"""
+    None, whether it counts or not: the label's rule (decision_label, #1331), for a question its
+    caller found, such as a person's asked after the bot (#1340); comments are oldest first. A relay
+    is a comment by the --bot-login that opens with a relay marker (spec 160 section 2)"""
     if not 0 <= asked < len(comments):
         fail(f"relayed_after wants a question's index, got {asked} for {len(comments)} comments")
     for i in range(len(comments) - 1, asked, -1):
@@ -1440,21 +1444,9 @@ def relayed_after(comments: Sequence[Comment], bot_login: str, asked: int) -> tu
     return None
 
 
-def relay_refused(comments: Sequence[Comment], bot_login: str | None, at: int) -> str | None:
-    """Why the relay at index at isn't counted against its question, as pr_gate.py's acceptance
-    reads it (D-93): its marker's refused=, a reason such as "format", or None when it counts;
-    comments are oldest first, and at is relayed's index, so
-    the item has a question"""
-    asked = question(comments, bot_login)
-    if asked is None:
-        fail(f"relay_refused wants a relay after a question, got index {at} with none")
-    return relay_refused_to(comments, asked, at)
-
-
 def relay_refused_to(comments: Sequence[Comment], asked: int, at: int) -> str | None:
-    """Why the relay at index at isn't counted against the question at index asked, as
-    relay_refused reads it (D-93), for a question its caller found, such as a person's asked
-    after the bot (#1340); at is relayed_after's index"""
+    """Why the relay at index at isn't counted against the question at index asked: its marker's
+    refused= (D-228); at is relayed_after's index"""
     if not 0 <= asked < at < len(comments):
         fail(f"relay_refused_to wants a relay after its question, got question {asked} and relay {at}")
     found = question_family.relay(comments[at].body, question_family.REPO)
@@ -1500,13 +1492,13 @@ def apps(issue: dict[str, Any], bot_login: str | None) -> bool:
 def vetoes(comment: Comment, bot_login: str | None) -> bool:
     """A veto (spec 030): a comment by an OWNER, MEMBER, or COLLABORATOR other than the
     --bot-login whose reading records `veto=yes` (spec 160 section 3); an outsider's never
-    counts (D-16), nor does one carrying the agent marker, a deleted account's (spec 050), or a
+    counts (D-16), nor does one carrying the agent marker where no App is set, a deleted account's (spec 050), or a
     typed "veto" no reading covers"""
     by = by_person(comment.login, comment.association, comment.body, bot_login)
     return by and readings.says(comment.read, "veto")
 
 
-def relayed_veto(comment: Comment, bot_login: str | None, maintainers: Container[str]) -> str | None:
+def relayed_veto(comment: Comment, bot_login: str | None, maintainers: answers.Maintainers) -> str | None:
     """D-103 (#1482): the maintainer a relayed veto names, or None. A relayed veto is a comment by
     the --bot-login that opens with a relay marker (spec 160 section 2) whose by= is a login in
     maintainers (lowercased), with veto=yes and no refused=; a relay refused, naming anyone else,
@@ -1518,7 +1510,7 @@ def relayed_veto(comment: Comment, bot_login: str | None, maintainers: Container
         return None
     named = relay.by
     # asked last: pr_gate.py's maintainers may read a permission from GitHub (spec 055)
-    return named if named.lower() in maintainers else None
+    return named if maintainers is not None and named.lower() in maintainers else None
 
 
 def maintainers_of(roles: Roles | None) -> frozenset[str]:
@@ -1527,7 +1519,7 @@ def maintainers_of(roles: Roles | None) -> frozenset[str]:
     return frozenset() if roles is None else frozenset(u.lower() for u in roles[MAINTAINER][0])
 
 
-def vetoed(comments: Sequence[Comment], bot_login: str | None, maintainers: Container[str]) -> str | None:
+def vetoed(comments: Sequence[Comment], bot_login: str | None, maintainers: answers.Maintainers) -> str | None:
     """Who vetoed a decided item and is still unanswered, or None; comments are oldest first, as
     unhandled_veto reads them. A relayed veto's is the
     maintainer it names, not the bot (D-103)"""
@@ -1537,12 +1529,12 @@ def vetoed(comments: Sequence[Comment], bot_login: str | None, maintainers: Cont
     return relayed_veto(comments[veto], bot_login, maintainers) or comments[veto].login
 
 
-def vetoes_or_relays(comment: Comment, bot_login: str | None, maintainers: Container[str]) -> bool:
+def vetoes_or_relays(comment: Comment, bot_login: str | None, maintainers: answers.Maintainers) -> bool:
     """A veto (vetoes) or a maintainer's relayed veto (relayed_veto, D-103)"""
     return vetoes(comment, bot_login) or relayed_veto(comment, bot_login, maintainers) is not None
 
 
-def unhandled_veto(comments: Sequence[Comment], bot_login: str | None, maintainers: Container[str]) -> int | None:
+def unhandled_veto(comments: Sequence[Comment], bot_login: str | None, maintainers: answers.Maintainers) -> int | None:
     """The index of the newest veto of a decided item still unanswered, or None; comments are
     oldest first. A veto counts after the first decided marker
     (its first line, by the --bot-login or an OWNER, MEMBER, or COLLABORATOR, as D-29's markers),
@@ -1578,6 +1570,7 @@ def comment_tuples(issue: Mapping[str, Any], bot_login: str | None) -> list[Comm
             c["body"],
             reading,
             timestamp(str(c["createdAt"])).astimezone(UTC) if c.get("createdAt") else None,
+            item_text.comment_id(c),
         )
         for c, reading in zip(nodes, read, strict=True)
     ]
@@ -1778,10 +1771,9 @@ def person_text(issue: dict[str, Any], repo: tuple[str, str], bot_login: str | N
 class Decisions:
     """#2922: what classify_open reads of an issue's decisions: whether it is a goal's plan
     (goal_plan), a proposed goal (goal_proposal), the pool review's record (pool_record), opened
-    by the App (apps), and the newest relay after its question with who answered and why it is
-    not counted against that question, or None when it counts (relayed, relay_refused; D-93).
-    decisions_text reads them from an issue's text, decisions_facts from its facts, the relay's
-    refusal bound to each question when the facts were extracted"""
+    by the App (apps), and the relay after its question with who answered and why it is not
+    counted, or None when it is (relay_left). decisions_text reads them from an issue's text,
+    decisions_facts from its facts"""
 
     plan: bool
     proposal: bool
@@ -1790,34 +1782,30 @@ class Decisions:
     relay: tuple[int, str, str | None] | None
 
 
-def decisions_text(issue: dict[str, Any], marker: str, bot_login: str | None) -> Decisions:
+def decisions_text(
+    issue: dict[str, Any], marker: str, bot_login: str | None, maintainers: answers.Maintainers = None
+) -> Decisions:
     """Decisions from an issue's node, its comments' text"""
-    tuples = comment_tuples(issue, bot_login)
-    relay = relayed(tuples, bot_login)
     return Decisions(
         goal_plan(issue, marker, bot_login),
         goal_proposal(issue, bot_login),
         pool_record(issue, bot_login),
         apps(issue, bot_login),
-        None if relay is None else (*relay, relay_refused(tuples, bot_login, relay[0])),
+        relay_left(turns(comment_tuples(issue, bot_login), bot_login), bot_login, maintainers),
     )
 
 
-def decisions_facts(facts: ItemFacts, bot_login: str | None) -> Decisions:
-    """#2922, S-158-6: Decisions from an issue's facts, reading no text: the question by the
-    reader's trust rule (asked_at, D-16), and the relay's refusal against it as its remark holds
-    it, bound to the question comments before it when the facts were extracted"""
+def decisions_facts(facts: ItemFacts, bot_login: str | None, maintainers: answers.Maintainers = None) -> Decisions:
+    """#2922, S-158-6: Decisions from an issue's facts, reading no text"""
     author = facts.author or Author(GHOST, Association.NONE)
     opened_by = trusted(author.login, author.association.value, bot_login)
     verdicts = [verdict for _, _, verdict in triage_remarks(facts.comments, bot_login)]
-    asked = asked_at(facts.comments, bot_login)
-    relay = None if asked is None else remark_relay(facts.comments, bot_login, asked)
     return Decisions(
         PLAN_LABEL in facts.labels and bool(verdicts) and verdicts[-1].plan,
         GOAL_PROPOSAL_LABEL in facts.labels and opened_by,
         POOL_REVIEW_LABEL in facts.labels and opened_by,
         bot_login is not None and same_login(author.login, bot_login),
-        relay,
+        relay_left(remark_turns(facts.comments, bot_login), bot_login, maintainers),
     )
 
 
@@ -2228,7 +2216,7 @@ def gate_rule(
     bot_login: str | None,
     trusted_only: bool,
     home: str | None = None,
-    maintainers: Container[str] = frozenset(),
+    maintainers: answers.Maintainers = None,
 ) -> tuple[str, str] | None:
     """#2915, S-158-6: the triage read's gate over an issue's facts, reading no GitHub and no
     text. UNTRUSTED (with trusted_only), then UPSTREAM, then NEEDS_DECISION or DECIDED, then
@@ -2236,7 +2224,7 @@ def gate_rule(
     classify_open says. DECIDED comes first so the reply is acted on, whatever its text links
     (#309). An upstream report waits outside whatever its labels and holds (spec 038); ``home``
     words its note. VETOED is an item labelled decided with an unanswered veto (spec 030), a
-    relayed one naming one of ``maintainers`` too (D-103)"""
+    relayed one naming one of ``maintainers`` too (D-103), which with None, no roles given, is nobody's"""
     author = facts.author if facts.author is not None else Author(GHOST, Association.NONE)
     association = author.association.value
     if trusted_only and not trusted(author.login, association, bot_login) and not upgrade_issue(facts):
@@ -2245,13 +2233,13 @@ def gate_rule(
     if UPSTREAM_LABEL in labels or DECISION_LABEL in labels or DECIDED_LABEL in labels:
         remarks = facts.comments
         if UPSTREAM_LABEL in labels:
-            asks = DECISION_LABEL in labels and remarks_wait(remarks, bot_login)
+            asks = DECISION_LABEL in labels and remarks_wait(remarks, bot_login, maintainers)
             return "UPSTREAM", upstream_note(home, asks)
         if DECISION_LABEL in labels:
-            answered = remarks_answered(remarks, bot_login)
+            answered = remarks_answered(remarks, bot_login, maintainers)
             if answered is not None:
                 return "DECIDED", f"answered by @{answered}"
-            asked = asked_at([remarks[i] for i in live_at(remarks, bot_login)], bot_login)
+            asked = asked_at(remarks, bot_login)
             return "NEEDS_DECISION", "waits on a reply" if asked is not None else "labelled, no question"
         who = remarks_vetoed(remarks, bot_login, maintainers)
         if who is not None:
@@ -2286,61 +2274,45 @@ def remark_reading(remark: Remark, read: Mapping[int, Marker]) -> Marker | None:
     return None if remark.id is None else read.get(remark.id)
 
 
-def remark_replies(remark: Remark, bot_login: str | None, read: Mapping[int, Marker]) -> bool:
-    """replies over a remark: a person's comment that is no question, whose reading records a
-    direct answer to a needs-decision question (spec 160 section 3)"""
-    person = remark_person(remark, bot_login) and not opens_as(remark, question_family.QUESTION_KIND)
-    return person and readings.answers(remark_reading(remark, read))
+def remark_turns(remarks: Sequence[Remark], bot_login: str | None) -> list[answers.Turn]:
+    """Remarks as the one rule for an answer reads them (`answers.Turn`), as `turns` reads a text; a
+    remark holds no text, so a question's asks are unknown"""
+    read = readings.remark_readings(remarks, bot_login)
+    return [remark_turn(remark, bot_login, read) for remark in remarks]
+
+
+def remark_turn(remark: Remark, bot_login: str | None, read: Mapping[int, Marker]) -> answers.Turn:
+    """comment_turn over a remark"""
+    who, mark = remark.author.login, remark.opening
+    kind = None if mark is None else mark.kind
+    app = bot_login is not None and same_login(who, bot_login)
+    if kind in (question_family.QUESTION_KIND, question_family.WITHDRAWN_KIND):
+        if not trusted(who, remark.author.association.value, bot_login):
+            return answers.Turn(who, remark.id)
+        if kind == question_family.WITHDRAWN_KIND:
+            return answers.Turn(who, remark.id, withdraws=True)
+        return answers.Turn(who, remark.id, mark, own=app or bot_login is None, app=app, asks=None)
+    if app:
+        relay = question_family.of_relay(mark) if mark is not None and kind == question_family.RELAY_KIND else None
+        return answers.Turn(who, remark.id, relay=relay)
+    reading = remark_reading(remark, read)
+    says = readings.answers(reading) and remark_person(remark, bot_login)
+    return answers.Turn(who, remark.id, reading=reading if says else None)
 
 
 def asked_at(remarks: Sequence[Remark], bot_login: str | None) -> int | None:
-    """question over remarks: the index of the item's question, or None"""
-    for i in range(len(remarks) - 1, -1, -1):
-        remark = remarks[i]
-        if not opens_as(remark, question_family.QUESTION_KIND):
-            continue
-        if bot_login is not None and same_login(remark.author.login, bot_login):
-            return i
-        if authors.trusted(remark.author.association, remark.author.login, remark.author.bot):
-            return None if bot_login is not None else i
-    return None
+    """The index of the item's open question among all its remarks, a withdrawn one left out, or None"""
+    said = remark_turns(remarks, bot_login)
+    kept = answers.standing(said)
+    asked = answers.open_question([said[i] for i in kept], bot_login)
+    return None if asked is None else kept[asked]
 
 
-def live_at(remarks: Sequence[Remark], bot_login: str | None) -> list[int]:
-    """live over remarks: the index of each one that stands (D-182)"""
-    said = ((r, trusted(r.author.login, r.author.association.value, bot_login)) for r in remarks)
-    return standing(
-        (by and opens_as(r, question_family.QUESTION_KIND), by and opens_as(r, question_family.WITHDRAWN_KIND))
-        for r, by in said
-    )
-
-
-def remark_relay(remarks: Sequence[Remark], bot_login: str | None, asked: int) -> tuple[int, str, str | None] | None:
-    """relayed_after over remarks: the newest relay by the --bot-login after the question at asked,
-    as its index, who answered, and why it isn't counted (its refused=, D-93), None when it is"""
-    if bot_login is None:
-        return None
-    for i in range(len(remarks) - 1, asked, -1):
-        r = remarks[i]
-        if opens_as(r, question_family.RELAY_KIND) and r.opening is not None and same_login(r.author.login, bot_login):
-            said = question_family.of_relay(r.opening)
-            return i, said.by, said.refused
-    return None
-
-
-def remarks_answered(remarks: Sequence[Remark], bot_login: str | None) -> str | None:
-    """answered over remarks: who answered the item's open question, or None while it waits"""
-    kept = [remarks[i] for i in live_at(remarks, bot_login)]
-    asked = asked_at(kept, bot_login)
-    if asked is None:
-        return None
-    # bound over every remark: a withdrawn question's span may hold the readings comment
-    read = readings.remark_readings(remarks, bot_login)
-    reply = next((r for r in reversed(kept[asked + 1 :]) if remark_replies(r, bot_login, read)), None)
-    if reply is not None:
-        return reply.author.login
-    relay = remark_relay(kept, bot_login, asked) if len(kept) < len(remarks) else None
-    return relay[1] if relay is not None and relay[2] is None else None
+def remarks_answered(
+    remarks: Sequence[Remark], bot_login: str | None, maintainers: answers.Maintainers = None
+) -> str | None:
+    """settled over remarks: who answered the item's open question, or None while it waits"""
+    return settled(remark_turns(remarks, bot_login), bot_login, maintainers)
 
 
 def answer_unread(found: tuple[str, str], facts: ItemFacts, bot_login: str | None) -> bool:
@@ -2353,9 +2325,7 @@ def answer_unread(found: tuple[str, str], facts: ItemFacts, bot_login: str | Non
     its newest hand-off, trusted or not (spec 160 section 1), never another outsider's"""
     remarks = facts.comments
     if found[0] == "NEEDS_DECISION":
-        kept = live_at(remarks, bot_login)
-        asked = asked_at([remarks[i] for i in kept], bot_login)
-        at = None if asked is None else kept[asked]
+        at = asked_at(remarks, bot_login)
     elif found[0] == "WITH_PERSON":
         handoffs = [
             i
@@ -2368,13 +2338,13 @@ def answer_unread(found: tuple[str, str], facts: ItemFacts, bot_login: str | Non
     return at is not None and readings.unread_after(facts, at, bot_login)
 
 
-def remarks_wait(remarks: Sequence[Remark], bot_login: str | None) -> bool:
+def remarks_wait(remarks: Sequence[Remark], bot_login: str | None, maintainers: answers.Maintainers = None) -> bool:
     """waits_on_decision over remarks: it waits until its open question is answered, and with no
     question at all"""
-    return remarks_answered(remarks, bot_login) is None
+    return remarks_answered(remarks, bot_login, maintainers) is None
 
 
-def remark_relayed_veto(remark: Remark, bot_login: str | None, maintainers: Container[str]) -> str | None:
+def remark_relayed_veto(remark: Remark, bot_login: str | None, maintainers: answers.Maintainers) -> str | None:
     """relayed_veto over a remark (D-103): the maintainer a counted relayed veto by the
     --bot-login names, or None"""
     found = remark.opening
@@ -2385,10 +2355,10 @@ def remark_relayed_veto(remark: Remark, bot_login: str | None, maintainers: Cont
     if not relay.veto or relay.refused is not None:
         return None
     # asked last: pr_gate.py's maintainers may read a permission from GitHub (spec 055)
-    return relay.by if relay.by.lower() in maintainers else None
+    return relay.by if maintainers is not None and relay.by.lower() in maintainers else None
 
 
-def remarks_vetoed(remarks: Sequence[Remark], bot_login: str | None, maintainers: Container[str]) -> str | None:
+def remarks_vetoed(remarks: Sequence[Remark], bot_login: str | None, maintainers: answers.Maintainers) -> str | None:
     """vetoed over remarks: who vetoed a decided item and is still unanswered, or None. A veto
     counts after the first trusted decided marker until a newer trusted veto-handled marker"""
     decided = next(
@@ -2947,6 +2917,10 @@ class Setup:
     def maintainers(self) -> frozenset[str]:
         return maintainers_of(self.roles)
 
+    def answerers(self) -> answers.Maintainers:
+        """Whose relayed answer counts; None where no login is known (`answers.answerers`)"""
+        return answers.answerers(self.maintainers())
+
 
 @dataclass(frozen=True)
 class ReadContext:
@@ -3146,7 +3120,7 @@ def read_state(
         held_by=held_by,
         pulls=None if facts is None else pulls_rule(facts, bot),
         person=None if facts is None else person_facts(facts, bot, parent),
-        decisions=None if facts is None else decisions_facts(facts, bot),
+        decisions=None if facts is None else decisions_facts(facts, bot, setup.answerers()),
         checks_by=None if facts is None else checks_facts(facts, bot),
         facts=facts,
     )
@@ -3505,7 +3479,7 @@ def facts_context(
     }
     bot = setup.bot_login
     gates = {
-        n: owned_rule(gate_rule(f, bot, setup.trusted_only, setup.home, setup.maintainers()), f, setup.home, bot)
+        n: owned_rule(gate_rule(f, bot, setup.trusted_only, setup.home, setup.answerers()), f, setup.home, bot)
         for n, f in opens.items()
     }
     untrusted = {n for n, g in gates.items() if g is not None and g[0] == "UNTRUSTED"}
@@ -3602,7 +3576,8 @@ def pull_row(
     if setup.trusted_only and facts.pull is not None and facts.pull.fork:
         return PullRow("UNTRUSTED")
     waiting = ("NEEDS_DECISION", "")
-    if DECISION_LABEL in labels and remarks_wait(facts.comments, bot) and not answer_unread(waiting, facts, bot):
+    asks = DECISION_LABEL in labels and remarks_wait(facts.comments, bot, setup.answerers())
+    if asks and not answer_unread(waiting, facts, bot):
         return PullRow("NEEDS_DECISION")
     if DECIDED_LABEL in labels and remarks_vetoed(facts.comments, bot, setup.maintainers()) is not None:
         return PullRow(None)
@@ -3792,7 +3767,7 @@ class TriageRules:
             held_by=holds_facts(facts, bot, relation_reads(facts, context.items, HOLD_AGE)),
             pulls=pulls_rule(facts, bot),
             person=person_facts(facts, bot, parent),
-            decisions=decisions_facts(facts, bot),
+            decisions=decisions_facts(facts, bot, setup.answerers()),
             checks_by=checks_facts(facts, bot),
             facts=facts,
         )

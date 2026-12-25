@@ -12,7 +12,6 @@ from shipmill.decision_label import WITHDRAWN, removing_refusal
 from shipmill.domain.items import item_rules
 from shipmill.domain.marks import question_family
 from shipmill.domain.marks.codec import CommentRef
-from shipmill.domain.measures import thread_answers
 
 from . import questions, threads
 from .test_plans import POSTED as PLAN
@@ -116,9 +115,8 @@ def test_s107_2_every_reader_counts_the_relay(
     comments = [
         item_rules.Comment(c["user"]["login"], c["author_association"], c["body"]) for c in world.item["comments"]
     ]
-    index, who = item_rules.relayed(comments, BOT) or (None, None)
-    assert (index, who) == (1, "amy") and item_rules.relay_refused(comments, BOT, 1) is None
-    reply = thread_answers.relayed_answer({"author": {"login": BOT}, "body": body}, frozenset({BOT}), {"amy"})
+    assert item_rules.relay_left(item_rules.turns(comments, BOT), BOT, {"amy"}) == (1, "amy", None)
+    reply = threads.answer_to({"author": {"login": BOT}, "body": body}, frozenset({BOT}), {"amy"})
     assert reply == ("" if line == "own" else line)  # pr_gate.py reads an option, and own=yes takes none
     # shipmill gh's label rule lets needs-decision come off after it (#1312)
     assert removing_refusal(comments, BOT, LabelEdit("gh issue edit", None, 7, False, True), REPO) is None

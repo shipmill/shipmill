@@ -9,7 +9,8 @@ from collections.abc import Mapping
 from typing import Any
 
 from shipmill.domain.grammar import ACCEPT_GOAL, ACCEPT_NEW_GOAL, OPTION_LINE
-from shipmill.domain.items import item_marks, item_rules, item_text, plan_rule, readings
+from shipmill.domain.items import answers, item_marks, item_rules, item_text, plan_rule, readings
+from shipmill.domain.items.answers import Maintainers
 from shipmill.domain.items.intake_text import (
     answerer,
     is_question,
@@ -157,7 +158,9 @@ def accept_named(issue: dict[str, Any], bot_login: str | None, maintainers: froz
 GOAL_ASKED = "asked which goal it serves"  # #3170: how the note of a NEEDS_GOAL opportunity that waits opens
 
 
-def goal_asked(issue: dict[str, Any], bot_login: str | None, accepted: dt.datetime) -> bool:
+def goal_asked(
+    issue: dict[str, Any], bot_login: str | None, accepted: dt.datetime, maintainers: Maintainers = None
+) -> bool:
     """#3170: whether an accepted opportunity that names no open goal waits on the maintainer's
     answer, by the rules triage reads a needs-decision item by: its question (item_rules.question,
     a withdrawn one left out) is not answered yet, and it is newer than the accept or the issue is
@@ -172,10 +175,9 @@ def goal_asked(issue: dict[str, Any], bot_login: str | None, accepted: dt.dateti
     for comment in comments[asked + 1 :]:
         if not item_rules.by_person(comment.login, comment.association, comment.body, bot_login):
             continue
-        if readings.answers(comment.read) or (comment.read is not None and "answer" in comment.read.values):
+        if comment.read is not None and "answer" in comment.read.values:
             return False
-    relay = None if bot_login is None else item_rules.relayed_after(comments, bot_login, asked)
-    if relay is not None and item_rules.relay_refused_to(comments, asked, relay[0]) is None:
+    if answers.answer(item_rules.turns(comments, bot_login), asked, maintainers) is not None:
         return False
     at = comments[asked].at
     return labelled or (at is not None and at > accepted)

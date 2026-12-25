@@ -8,6 +8,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from shipmill.domain.items.answers import Maintainers
 from shipmill.domain.items.item import ItemFacts
 from shipmill.domain.items.item_rules import (
     CANDIDATES,
@@ -164,7 +165,7 @@ class OpenRead:
         # Spec 079: the reverts the --bot-login reopened an issue over, whose state decides its reading
         return refs | {(*self.repo, r) for issue in self.issues for r in reverts(issue, bot).values()}
 
-    def gate_of(self, issue: dict[str, Any], maintainers: frozenset[str]) -> tuple[str, str] | None:
+    def gate_of(self, issue: dict[str, Any], maintainers: Maintainers) -> tuple[str, str] | None:
         """#2915, S-158-6: the gate reads each issue's facts, never its node's text; an issue whose
         facts the model refuses reads by its text instead, and the read goes on"""
         setup, facts = self.setup, self.facts[issue["number"]]
@@ -295,7 +296,7 @@ class OpenRules:
             else holds_facts(facts, bot, relation_reads(facts, self.read.relations(issue), HOLD_AGE)),
             pulls=self.pulls_of(issue),
             person=None if facts is None else person_facts(facts, bot, parent_facts(facts, self.read.items, issue)),
-            decisions=None if facts is None else decisions_facts(facts, bot),
+            decisions=None if facts is None else decisions_facts(facts, bot, setup.answerers()),
             checks_by=None if facts is None else checks_facts(facts, bot),
             **given,
         )

@@ -15,6 +15,7 @@ from shipmill.domain.gate.watch_landing import Comments, Waits
 from shipmill.domain.gate.watch_row import WatchRow, made
 from shipmill.domain.gate.watch_tiers import skill_fix
 from shipmill.domain.items import item_rules, triage_text
+from shipmill.domain.items.answers import Maintainers
 from shipmill.domain.items.label import HOLD
 from shipmill.domain.items.triage_shown import TriageRow
 
@@ -55,15 +56,14 @@ def unread_upgrade(issue: Issue) -> bool:
 ANSWERED = "answered; take up the answer"  # an upgrade or direction issue's answer, a reply or a relay
 
 
-def relay_pending(comments: Comments, bot_login: str | None) -> str | None:
+def relay_pending(comments: Comments, bot_login: str | None, maintainers: Maintainers = None) -> str | None:
     """What an upgrade or direction issue with the needs-decision label off owes a relay by the
-    App after its question (triage_state.py's relayed): ANSWERED, or for one out of the relay
-    grammar (D-93, triage_state.py's relay_refused) "relay not counted: <reason>; ask again"
-    (#1302); None without such a relay"""
-    relay = item_rules.relayed(comments, bot_login)
+    App after its question (item_rules.relay_left): ANSWERED, or for one that isn't counted
+    "relay not counted: <reason>; ask again" (#1302); None without such a relay"""
+    relay = item_rules.relay_left(item_rules.turns(comments, bot_login), bot_login, maintainers)
     if relay is None:
         return None
-    refused: str | None = item_rules.relay_refused(comments, bot_login, relay[0])
+    refused = relay[2]
     return ANSWERED if refused is None else f"{item_rules.RELAY_NOT_COUNTED.format(reason=refused)}; ask again"
 
 
@@ -82,6 +82,7 @@ def upgrade_rows(
     repo: str,
     bot_login: str | None,
     waits: Waits,
+    maintainers: Maintainers = None,
 ) -> Upgrades:
     """The open shipmill-upgrade issues (S-014-10): level is [autonomy] upgrade, held whether
     a shipmill-hold issue is open (act then reads as propose, D-8). Under observe none is
@@ -118,7 +119,7 @@ def upgrade_rows(
             detail = f"{name}: pull request {pr} closed unmerged, a decline: close #{issue.number} as not planned"
         elif asked:
             detail = f"{name}: {ANSWERED}"
-        elif (taken := relay_pending(comments_of(issue.number), bot_login)) is not None:
+        elif (taken := relay_pending(comments_of(issue.number), bot_login, maintainers)) is not None:
             detail = f"{name}: {taken}"
         elif level == "act" and not held:
             detail = f"{name}: open the pull request (upgrade = act)"
@@ -191,6 +192,7 @@ def direction_rows(
     reopened_of: Callable[[int], dt.datetime | None],
     waits: Waits,
     is_question: IsQuestion,
+    maintainers: Maintainers = None,
 ) -> Direction:
     """DIRECTION_MISSING and DIRECTION_PENDING for a repo with [agents] (spec 034). present is
     whether origin/<branch> holds docs/product.md; problems, what `shipmill product check`
@@ -245,7 +247,7 @@ def direction_rows(
         pending = f"pull request #{pr} closed unmerged, a decline: close #{number} as not planned"
     elif asked:
         stands, pending = f"#{number} has the maintainer's answer", ANSWERED
-    elif (taken := relay_pending(comments_of(number), bot_login)) is not None:
+    elif (taken := relay_pending(comments_of(number), bot_login, maintainers)) is not None:
         answered = taken == ANSWERED
         stands = f"#{number} has the maintainer's answer" if answered else f"#{number}'s relay was not counted"
         pending = taken

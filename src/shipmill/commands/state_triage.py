@@ -207,6 +207,7 @@ For each open issue:
                    maintainer", and "goal proposal: waits on the maintainer; opened by
                    the App" for the --bot-login's own (#2073); an outsider's issue with
                    the label reads as any other.
+                   A verdict counts only from a trusted author, here and in every state.
                    Its row carries "verdict", the word of its newest
                    triage comment when it is one the skills write (opportunity, feature,
                    clarify, needs a decision, plan, postponed, won't fix, duplicate,
@@ -255,12 +256,18 @@ For each open issue:
                    or with --bot-login the newest such comment by that login, unless an
                    OWNER, MEMBER, or COLLABORATOR wrote a newer one (then there is no
                    question); a reply is a newer comment without the marker by an OWNER,
-                   MEMBER, or COLLABORATOR (other than the --bot-login) that carries no
-                   agent marker, <!-- shipmill:agent --> on any line (spec 050), whose
+                   MEMBER, or COLLABORATOR (other than the --bot-login) whose
                    reading (spec 160 section 3) records a direct answer, `question=`
                    with its `option=`, or `own=yes`: a typed reply no reading covers
-                   answers nothing; a deleted account's comment is never one. A marker comment by anyone
-                   else never counts. A labelled issue with no question waits too, until
+                   answers nothing; a deleted account's comment is never one. Without a
+                   <slug>[bot] --bot-login a comment with the agent marker,
+                   <!-- shipmill:agent --> on any line (spec 050), is an agent's, never a
+                   reply. A relay by the --bot-login that counts is a reply too. A reading
+                   or a relay that names another question (D-231), or a relay whose by= is
+                   no --role maintainer's (D-228; unchecked where the role lists no login,
+                   a team alone), is skipped, an earlier reply standing; a
+                   maintainer's relay with refused= leaves the question open (S-171-46).
+                   A marker comment by anyone else never counts. A labelled issue with no question waits too, until
                    the label comes off
   DECIDED          labelled needs-decision and its question has a reply: act on the
                    reply and remove the label (references/needs-decision.md), after
@@ -271,14 +278,16 @@ For each open issue:
                    read NEW, NEEDS_PR, or TRIAGED, when a relay by the --bot-login
                    came after its question and no triage comment after the relay: a
                    comment that opens with a relay marker (spec 160 section 2), an
-                   answer given in a session. A relay its marker says isn't counted
-                   (refused=format|zone, D-93) reads RELAY_REFUSED instead
+                   answer given in a session. A relay that isn't counted reads
+                   RELAY_REFUSED instead
   RELAY_REFUSED    the label is off and a relay by the --bot-login came after its
-                   question, no triage comment after it, but its marker says it isn't
-                   counted (D-93, #1302): ask again by the
+                   question, no triage comment after it, but it isn't counted: its marker
+                   says so (refused=format|zone, D-93, #1302), or, no other reply given, it
+                   names another question or no maintainer (S-171-46): ask again by the
                    needs-decision protocol, `shipmill decision ask --relay-refused`, which
                    writes the relay-refused marker under the needs-decision one. Its note
-                   is "relay not counted: <reason>", such as "format", as pr_gate.py words it. Once the new question is
+                   is "relay not counted: <reason>": "format" or "zone", as pr_gate.py words it,
+                   "it names another question", or "it names no maintainer". Once the new question is
                    posted the relay is older than it, so the item reads NEEDS_DECISION as
                    any asked item does
   VETOED           labelled decided (spec 030, a decision taken at notify) and a veto
@@ -289,8 +298,9 @@ For each open issue:
                    (references/needs-decision.md). A veto is a comment by an OWNER,
                    MEMBER, or COLLABORATOR other than the --bot-login whose reading
                    (spec 160 section 3) records veto=yes; an outsider's, a deleted
-                   account's, one carrying the agent marker, or a typed "veto" no reading
-                   covers never counts.
+                   account's, or a typed "veto" no reading covers never counts. One that
+                   quotes the agent marker counts where the --bot-login is <slug>[bot], and
+                   elsewhere is an agent's (D-62, S-171-47).
                    A relay counts as the veto of the maintainer it names (D-103, #1482):
                    a comment by the --bot-login that opens with a relay marker whose by=
                    names a user the --role maintainer flag gives, with own=yes veto=yes
@@ -916,7 +926,7 @@ class Run:
             asked.hold_label,
             asked.incident_label,
             bot,
-            asked.maintainers,
+            asked.setup.answerers(),
             [triage_facts.readable_closed(issue, asked.pair, bot) for issue in recent],
             asked.setup.trusted_only,
         )
@@ -979,7 +989,7 @@ class Run:
         for issue in issues:
             if facts_of[issue["number"]] is None:
                 self.say(f"#{issue['number']}: its facts are refused, its gate reads its text")
-        gates = {issue["number"]: read.gate_of(issue, asked.maintainers) for issue in issues}
+        gates = {issue["number"]: read.gate_of(issue, asked.setup.answerers()) for issue in issues}
         # #3092: an issue whose own author the model refuses was gated by that login above; the
         # text its readers fall back on from here on leaves the author out
         for issue in issues:

@@ -100,7 +100,7 @@ def live_indexes(comments: list[Comment], bot_login: str | None) -> list[int]:
             "body": body,
             "index": i,
         }
-        for i, (login, association, body, _, _) in enumerate(comments)
+        for i, (login, association, body, *_) in enumerate(comments)
     ]
     return [int(node["index"]) for node in rt.live(nodes, bots)]
 

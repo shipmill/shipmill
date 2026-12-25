@@ -236,11 +236,14 @@ def test_s050_9_a_deleted_authors_comment_is_neither_a_reply_nor_a_veto(
     assert ts.vetoed(threads.rows(("amy", "OWNER", DECIDED), ("ghost", association, VETO)), None, frozenset()) is None
 
 
-def test_s050_9_a_closed_decided_issue_reports_no_marked_or_deleted_authors_veto(ts: ModuleType) -> None:
-    for veto in (comment(marked(VETO)), comment(VETO, by=None, association="COLLABORATOR")):
+def test_s050_9_s171_47_a_closed_decided_issue_reports_a_veto_quoting_the_marker_and_no_deleted_authors(
+    ts: ModuleType,
+) -> None:
+    for veto, reported in ((comment(marked(VETO)), True), (comment(VETO, by=None, association="COLLABORATOR"), False)):
         node = read({"number": 9, "title": "t", "comments": {"nodes": [bot(DECIDED), veto]}})
         data = {"vetoable": {"nodes": [node]}}
-        assert ts.closed_rows({**data, "closed": {"nodes": []}}, 20, "release-blocker", "incident", BOT) == []
+        rows = ts.closed_rows({**data, "closed": {"nodes": []}}, 20, "release-blocker", "incident", BOT)
+        assert [r["state"] for r in rows] == (["VETOED"] if reported else [])
 
 
 # -- S-050-10: with --bot-login, nothing changes

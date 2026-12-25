@@ -3437,7 +3437,7 @@ def test_s055_8_an_answer_before_a_newer_question_still_answers_nothing(tmp_path
 def test_s055_8_a_relay_is_read_by_its_marker(reply: dict[str, Any], said: str | None) -> None:
     """a relay is read by its marker alone (S-160-24), the prose under it no words of the person's;
     only option=1 takes the recommended option"""
-    assert thread_answers.relayed_answer(reply, frozenset({BOT}), {"romamo"}) == said
+    assert thread_texts.answer_to(reply, frozenset({BOT}), {"romamo"}) == said
     assert gate.takes_recommended_reply(said or "") is (said == "1")
 
 
@@ -3455,7 +3455,7 @@ def test_s160_21_a_persons_answer_is_read_by_its_reading(keys: dict[str, Any] | 
     node = thread_texts.with_readings(thread(reply), BOT, repo="demo/app")
     rt = gate.retro()
     read = rt.readings_of(node["comments"]["nodes"], frozenset({BOT}))
-    assert thread_answers.person_answer(node["comments"]["nodes"][-1], read, None) == said
+    assert thread_texts.answer_to(node["comments"]["nodes"][-1], frozenset({BOT}), set(), read=read) == said
 
 
 @pytest.mark.parametrize(

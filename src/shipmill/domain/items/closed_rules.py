@@ -6,11 +6,12 @@ Lifted from `state/triage.py` (spec 169, slice 7), which imports each name back.
 """
 
 import datetime as dt
-from collections.abc import Container, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
 from shipmill.domain.items import item_marks, readings
+from shipmill.domain.items.answers import Maintainers
 from shipmill.domain.items.closing import line_closes
 from shipmill.domain.items.item import Closed, ItemFacts
 from shipmill.domain.items.item_rules import (
@@ -171,7 +172,11 @@ def closed_comments_due(issue: dict[str, Any]) -> bool:
 
 
 def closed_decision(
-    issue: dict[str, Any], bot_login: str | None, trusted_only: bool, facts: ItemFacts | None = None
+    issue: dict[str, Any],
+    bot_login: str | None,
+    trusted_only: bool,
+    facts: ItemFacts | None = None,
+    maintainers: Maintainers = None,
 ) -> tuple[str, str] | None:
     """#2455: a closed issue labelled needs-decision reads as an open one does (decision), so a
     question about its check waits on the maintainer instead of reading VERIFY_CLOSED; None
@@ -187,7 +192,7 @@ def closed_decision(
     author, association = login(issue.get("author")), str(issue.get("authorAssociation") or "NONE")
     if trusted_only and not trusted(author, association, bot_login) and not workflow_upgrade(issue):
         return None
-    found = decision(comment_tuples(issue, bot_login), bot_login)
+    found = decision(comment_tuples(issue, bot_login), bot_login, maintainers)
     if found[0] != "NEEDS_DECISION" or facts is None or not answer_unread(found, facts, bot_login):
         return found
     prose = readings.item_rule(facts, bot_login)
@@ -370,7 +375,7 @@ def closed_rows(
     hold: str,
     incident: str,
     bot_login: str | None,
-    maintainers: Container[str] = frozenset(),
+    maintainers: Maintainers = None,
     facts: Sequence[ItemFacts | None] | None = None,
     trusted_only: bool = False,
 ) -> list[dict[str, Any]]:
@@ -386,7 +391,7 @@ def closed_rows(
     recent = [without_refused_ids(i) for i in data["closed"]["nodes"][:closed]]
     known = [None] * len(recent) if facts is None else facts
     for issue, its in zip(recent, known, strict=True):
-        verdict = closed_decision(issue, bot_login, trusted_only, its)
+        verdict = closed_decision(issue, bot_login, trusted_only, its, maintainers)
         if verdict is not None:
             read.add(issue["number"])
             row = {"number": issue["number"], "state": verdict[0], "title": issue["title"], "note": verdict[1]}

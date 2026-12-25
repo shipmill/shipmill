@@ -14,14 +14,13 @@ from shipmill.agent_marker import marked
 from shipmill.answer import Comment, Item, Kind, Request
 from shipmill.decision_label import _triage
 from shipmill.domain.items import item_text
-from shipmill.domain.measures import thread_answers
 from shipmill.domain.measures.decision_tally import Talk, tally
 from shipmill.domain.measures.retro_weeks import weeks
 from shipmill.model import Kind as ItemKind
 from shipmill.model import Labels, Marker
 from shipmill.ops.decision_answer import Basis
 
-from . import questions, source_tree
+from . import questions, source_tree, threads
 from .test_plans import POSTED as PLAN
 from .test_pr_gate import load as load_pr_gate
 
@@ -204,13 +203,13 @@ def test_s160_24_pr_gates_answer_and_refusal_come_from_the_relay_marker(
     pg = load_pr_gate()
     bots = frozenset({BOT})
     reply = {"author": {"login": BOT}, "body": marked(qf.relay_pair(REPO, by="amy", **relay) + "\n\n1. Land it")}
-    said = thread_answers.relayed_answer(reply, bots, {"amy"})
+    said = threads.answer_to(reply, bots, {"amy"})
     assert (said or None) == answer_
     assert pg.retro().relay_refused(reply, bots) == refusal
     assert pg.takes_recommended_reply(said or "") is (answer_ == "1")
     # a legacy relay is prose no reader reads: no answer, no refusal
     legacy = {"author": {"login": BOT}, "body": marked("Decision by `@amy`, relayed by Claude Code\n\n1. Land it")}
-    assert (thread_answers.relayed_answer(legacy, bots, {"amy"}), pg.retro().relay_refused(legacy, bots)) == (
+    assert (threads.answer_to(legacy, bots, {"amy"}), pg.retro().relay_refused(legacy, bots)) == (
         None,
         None,
     )

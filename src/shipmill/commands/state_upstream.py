@@ -19,12 +19,14 @@ from shipmill.commands import arguments
 from shipmill.domain import author
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items import upstream_reports
+from shipmill.domain.items.answers import Maintainers
 from shipmill.domain.items.item_rules import RulesFailed, home_repo
 from shipmill.domain.items.item_text import Ref
 from shipmill.domain.items.upstream_reports import Child, ReportRow, ReportState
 from shipmill.forge import gh_call, pinned_cli
 from shipmill.forge.repo_reads import Execute
 from shipmill.forge.upstream_reads import Product, Readers, product_readers, report, reports
+from shipmill.policy.agents import MAINTAINER
 from shipmill.policy.table import CONFIG_PATH
 from shipmill.store import checkout
 
@@ -86,7 +88,15 @@ class Found:
         return f"{self.repo}#{self.issue['number']}"
 
 
-def rows_of(product: Product, bot_login: str | None) -> tuple[ReportRow, ...]:
+def maintainers_in(top: Path) -> Maintainers:
+    """The logins the checkout's [agents.roles] lists as the maintainer, whose relayed answer counts;
+    None where it lists none (`answers.Maintainers`), so the host's gh login is read for nothing"""
+    settings = checkout.settings(top)
+    role = None if settings is None or settings.agents is None else settings.agents.roles.get(MAINTAINER)
+    return None if role is None or not role.users else frozenset(login.key for login in role.users)
+
+
+def rows_of(product: Product, bot_login: str | None, maintainers: Maintainers = None) -> tuple[ReportRow, ...]:
     """A row per open report. An untrusted report is read for its author alone (D-16), and each repo's
     reports are judged by that repo's own permission (D-223)"""
     found: list[Found | ReportRow] = []
@@ -109,7 +119,7 @@ def rows_of(product: Product, bot_login: str | None) -> tuple[ReportRow, ...]:
         if isinstance(each, Found):
             kids = {**each.known, **{ref: states[ref] for ref in each.pending}}
             with author.judging(each.repo):
-                state, note = upstream_reports.classify(each.issue, kids, bot_login, each.ref)
+                state, note = upstream_reports.classify(each.issue, kids, bot_login, each.ref, maintainers)
             each = ReportRow(each.ref, state, note)
         rows.append(each)
     return tuple(rows)
@@ -125,7 +135,7 @@ def read(
     if readers is None:
         readers = product_readers(home, partial(product_gh, top), execute)
     try:
-        rows = rows_of(Product(home, repos, readers), bot_login)
+        rows = rows_of(Product(home, repos, readers), bot_login, maintainers_in(top))
     except RulesFailed as failed:
         raise ShipmillError(str(failed)) from failed
     return UpstreamReports(NAME, home, upstream_reports.action(rows), rows)

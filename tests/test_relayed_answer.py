@@ -82,10 +82,10 @@ def test_no_relay_after_the_question_still_reads_ask(ws: ModuleType, thread: lis
     assert upgrades.pending == [("#12", "changelog-fragments: ask the maintainer (upgrade = propose)")]
 
 
-def test_a_relay_with_the_label_still_on_waits_for_the_label_to_come_off(ws: ModuleType) -> None:
+def test_s171_46_a_relay_that_counts_answers_an_upgrade_with_the_label_still_on(ws: ModuleType) -> None:
     thread = [(BOT, "NONE", UPGRADE_QUESTION), (BOT, "NONE", SPAN)]
     upgrades = Upgrades(ws, [upgrade_issue(ws, 12, labels=("needs-decision",))], comments={12: threads.rows(*thread)})
-    assert upgrades.found.rows == [] and upgrades.found.waiting == [12]
+    assert upgrades.pending == [("#12", "changelog-fragments: answered; take up the answer")]
 
 
 # -- direction issues --------------------------------------------------------------------------
@@ -218,9 +218,9 @@ def test_without_bot_login_nothing_is_a_relay(ts: ModuleType) -> None:
     assert state(ts, item, None) == ("TRIAGED", "")
 
 
-def test_a_relay_with_the_label_on_still_waits(ts: ModuleType) -> None:
+def test_s171_46_a_relay_that_counts_answers_an_issue_with_the_label_still_on(ts: ModuleType) -> None:
     item = issue(VERDICT, comment(QUESTION, BOT, "NONE"), comment(SPAN, BOT, "NONE"))
-    assert state(ts, item) == ("NEEDS_DECISION", "waits on a reply")
+    assert state(ts, item) == ("DECIDED", "answered by @romamo")
 
 
 def test_an_open_pull_request_reads_in_progress_over_a_relay(ts: ModuleType) -> None:

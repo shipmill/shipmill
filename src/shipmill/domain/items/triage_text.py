@@ -5,12 +5,13 @@ Lifted from `state/triage.py` (spec 169, slice 7), which imports each name back.
 """
 
 import datetime as dt
-from collections.abc import Container, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import SPEC_FILE, SPEC_STATUS, SPEC_TITLE
-from shipmill.domain.items import item_marks, readings
+from shipmill.domain.items import item_marks
+from shipmill.domain.items.answers import Maintainers
 from shipmill.domain.items.item import Remark
 from shipmill.domain.items.item_rules import (
     DECIDED_LABEL,
@@ -23,18 +24,18 @@ from shipmill.domain.items.item_rules import (
     WORKFLOW_BOT,
     Comment,
     assignees,
-    by_person,
     check_seen,
     comment_tuples,
+    comment_turn,
     hold_refs,
     live,
     native_holds,
     person_item,
     proposal,
     question,
-    relay_refused_to,
-    relayed_after,
+    settled,
     timestamp,
+    turns,
     unread_after_decided,
     upstream_note,
     vetoed,
@@ -57,7 +58,6 @@ from shipmill.domain.items.item_text import (
 from shipmill.domain.items.label import Labels
 from shipmill.domain.marks import config_marks, question_family
 from shipmill.domain.marks import verdicts as verdict_marks
-from shipmill.domain.marks.question_family import is_question
 from shipmill.domain.reference import ItemRef
 
 # shipmill's question for a repo's missing direction (spec 034), by its label; github-ship-watch
@@ -132,42 +132,26 @@ def triage_verdict(issue: dict[str, Any], marker: str, bot_login: str | None = N
 
 
 def replies(comment: Comment, bot_login: str | None) -> bool:
-    """A reply: a comment without the needs-decision marker by a person, as by_person reads
-    one (an OWNER, MEMBER, or COLLABORATOR other than the --bot-login, without the agent
-    marker), whose reading records a direct answer to a needs-decision question (S-055-8,
-    spec 160 section 3: `question=` with its `option=`, or `own=yes`); a person's comment no
-    such reading covers answers nothing"""
-    by = by_person(comment.login, comment.association, comment.body, bot_login)
-    return by and not is_question(comment.body) and readings.answers(comment.read)
+    """A person's reply to some question, as the label's rule asks (decision_label): a comment by a
+    person (by_person) whose reading records a direct answer (S-055-8, spec 160 section 3)"""
+    return comment_turn(comment, bot_login).reading is not None
 
 
-def answered(comments: Sequence[Comment], bot_login: str | None) -> str | None:
-    """Who answered an item's open question, or None while it waits; comments are oldest first,
-    each withdrawn question left out (live, D-182): the newest reply's author. After a
-    withdrawal, a counted relay answers too (D-93): the session that posted it took the label off,
-    so the label is back for the withdrawn question alone"""
-    kept = live(comments, bot_login)
-    asked = question(kept, bot_login)
-    if asked is None:
-        return None
-    reply = next((c for c in reversed(kept[asked + 1 :]) if replies(c, bot_login)), None)
-    if reply is not None:
-        return reply.login
-    if bot_login is None or len(kept) == len(comments):
-        return None
-    relay = relayed_after(kept, bot_login, asked)
-    return relay[1] if relay is not None and relay_refused_to(kept, asked, relay[0]) is None else None
+def answered(comments: Sequence[Comment], bot_login: str | None, maintainers: Maintainers = None) -> str | None:
+    """Who answered an item's open question, or None while it waits (settled); comments are oldest
+    first"""
+    return settled(turns(comments, bot_login), bot_login, maintainers)
 
 
-def waits_on_decision(comments: Sequence[Comment], bot_login: str | None) -> bool:
+def waits_on_decision(comments: Sequence[Comment], bot_login: str | None, maintainers: Maintainers = None) -> bool:
     """Whether a needs-decision item still waits; comments are oldest first. It waits until its
     open question is answered (answered); with no question at all, a person parked it, so it
     waits too"""
-    return answered(comments, bot_login) is None
+    return answered(comments, bot_login, maintainers) is None
 
 
 def closed_vetoed(
-    issue: dict[str, Any], bot_login: str | None, maintainers: Container[str] = frozenset()
+    issue: dict[str, Any], bot_login: str | None, maintainers: Maintainers = None
 ) -> tuple[str, str] | None:
     """VETOED for a closed issue labelled decided (the query picks those updated in the veto
     window) that holds an unanswered trusted veto, a maintainer's relayed one too (D-103); None
@@ -358,7 +342,7 @@ def gated(
     bot_login: str | None,
     trusted_only: bool,
     home: str | None = None,
-    maintainers: Container[str] = frozenset(),
+    maintainers: Maintainers = None,
 ) -> tuple[str, str] | None:
     """gate_rule's reading of an issue's node, from its text: the triage read itself reads
     gate_rule over the node's facts (#2915), and this stays for a caller holding a node with no
@@ -371,20 +355,20 @@ def gated(
     if UPSTREAM_LABEL in labels or DECISION_LABEL in labels or DECIDED_LABEL in labels:
         comments = comment_tuples(issue, bot_login)
         if UPSTREAM_LABEL in labels:
-            asks = DECISION_LABEL in labels and waits_on_decision(comments, bot_login)
+            asks = DECISION_LABEL in labels and waits_on_decision(comments, bot_login, maintainers)
             return "UPSTREAM", upstream_note(home, asks)
         if DECISION_LABEL in labels:
-            return decision(comments, bot_login)
+            return decision(comments, bot_login, maintainers)
         who = vetoed(comments, bot_login, maintainers)
         if who is not None:
             return "VETOED", f"vetoed by @{who}"
     return None
 
 
-def decision(comments: Sequence[Comment], bot_login: str | None) -> tuple[str, str]:
+def decision(comments: Sequence[Comment], bot_login: str | None, maintainers: Maintainers = None) -> tuple[str, str]:
     """An item labelled needs-decision, open or closed (#2455): NEEDS_DECISION while its
-    question waits on a reply (or it has no question), else DECIDED, by the newest reply"""
-    by = answered(comments, bot_login)
+    question waits on a reply (or it has no question), else DECIDED, by who answered it"""
+    by = answered(comments, bot_login, maintainers)
     if by is not None:
         return "DECIDED", f"answered by @{by}"
     asked = question(live(comments, bot_login), bot_login)
