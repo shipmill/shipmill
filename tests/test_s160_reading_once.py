@@ -3,15 +3,16 @@ S-160-14 to S-160-17). The rule is the model's and still dormant: the third pull
 it into the triage read, the gate and pr_gate.py (S-160-13)."""
 
 import datetime as dt
-import json
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable
 from pathlib import Path
 
 import pytest
 
-from shipmill import UVX, cli, marker_text, operations, readings
+from shipmill import UVX, marker_text
 from shipmill.asking import Verdict, VerdictRequest, verdict_body
+from shipmill.domain.items import readings
+from shipmill.domain.items.texts import ItemTexts
 from shipmill.errors import ReleaseError
 from shipmill.model import (
     MARKER_MALFORMED,
@@ -21,22 +22,20 @@ from shipmill.model import (
     UNREAD,
     Association,
     Author,
-    Change,
     Commented,
     CommentEdited,
     CommentRef,
     Holder,
     ItemRef,
-    Known,
     Marker,
     TextFacts,
-    Unread,
     bound,
     handed,
     prose_rule,
     read_marks,
 )
 from shipmill.operations import Code, Refused
+from shipmill.ops import readings as op
 
 from . import writes as wt
 
@@ -70,32 +69,30 @@ class Hub:
         self._viewer = viewer
         self.people = people
         self.writes: list[tuple[str, int, str]] = []
+        self.vetted: list[str] = []
         self._next = 9000
 
     @property
     def repo(self) -> str:
         return REPO
 
-    def viewer(self) -> str:
-        return self._viewer
+    def texts(self, number: int) -> ItemTexts:
+        person = None if self._app else self._viewer
+        return ItemTexts(ItemRef(REPO, number), tuple(self.items), self.people, self._app, person)
 
-    def app(self) -> str | None:
-        return self._app
+    def vet(self, body: str) -> None:
+        self.vetted.append(body)
 
-    def texts(self, number: int) -> Sequence[readings.Text]:
-        return tuple(self.items)
-
-    def assignees(self, number: int) -> tuple[str, ...]:
-        return self.people
-
-    def create(self, number: int, body: str) -> Commented:
+    def comment(self, ref: ItemRef, body: str) -> Commented:
+        number = ref.number
         self._next += 1
         self.writes.append(("create", self._next, body))
         author = APP_AUTHOR if self._app else Author(self._viewer, Association.OWNER)
         self.items.append(readings.Text(CommentRef(self._next), author, T0 + dt.timedelta(hours=1), None, body))
         return wt.posted(f"https://github.com/{REPO}/issues/{number}#issuecomment-{self._next}", body, author)
 
-    def edit(self, number: int, comment: int, body: str) -> CommentEdited:
+    def edit_comment(self, ref: ItemRef, comment: int, body: str) -> CommentEdited:
+        number = ref.number
         self.writes.append(("edit", comment, body))
         self.items = [
             readings.Text(t.of, t.author, t.at, T0 + dt.timedelta(hours=2), body) if t.of.id == comment else t
@@ -110,13 +107,12 @@ def text(
     return readings.Text(CommentRef(of), author, T0, edited, body)
 
 
-def record(hub: Hub, of: str, edited: dt.datetime, *keys: str, dry_run: bool = False) -> operations.Done:
-    return readings.record(readings.RecordRequest(1, of, stamp(edited), keys, dry_run), hub, lambda _line: None)
+def record(hub: Hub, of: str, edited: dt.datetime, *keys: str, dry_run: bool = False) -> op.Kept:
+    return op.record(hub, op.TextReading(1, of, stamp(edited), keys, dry_run))
 
 
 def facts_of(hub: Hub) -> tuple[TextFacts, ...]:
-    app = hub.app()
-    return readings.facts(hub.texts(1), REPO, app, None if app is not None else hub.viewer())
+    return hub.texts(1).facts
 
 
 def read_lines(body: str) -> list[str]:
@@ -142,7 +138,7 @@ def test_s160_10_record_writes_one_read_pair_and_its_visible_line_into_the_readi
         == "Read as (comment 101, edited 2026-12-15 09:12, readings v1): holds on #12; until the next stable release."
     )
     assert body.rstrip("\n").endswith(agent_pair())
-    assert done.touched == (ItemRef(REPO, 1),) and not done.dry_run
+    assert done.done.touched == (ItemRef(REPO, 1),) and not done.lines
     parsed = marker_text.parse(body, APP_AUTHOR, T0, REPO, app=APP)
     assert [m.kind for m in parsed if isinstance(m, Marker)] == ["readings", "read", "agent"]
 
@@ -169,7 +165,7 @@ def test_s160_10_record_drops_the_lines_of_texts_that_are_gone() -> None:
     done = record(hub, "body", T0, "check=yes")
     body = hub.writes[-1][2]
     assert [re.search(r"of=(\S+)", line)[1] for line in read_lines(body)] == ["102", "body"]  # type: ignore[index]
-    assert dict(done.extra)["dropped"] == 1
+    assert done.dropped == 1
 
 
 @pytest.mark.parametrize(
@@ -211,7 +207,7 @@ def test_s160_10_record_refuses_a_text_that_is_not_there_or_is_shipmills_own_or_
 def test_s160_10_a_dry_run_prints_the_comment_and_writes_nothing() -> None:
     hub = Hub([text(None), text(101)])
     done = record(hub, "101", T0, "holds=#3,#4", dry_run=True)
-    assert hub.writes == [] and done.touched == () and done.dry_run
+    assert hub.writes == [] and done.done.touched == () and done.comment is None and hub.vetted == list(done.lines)
     assert read_lines(done.lines[0]) == [f"<!-- shipmill:read of=101 edited={stamp(T0)} v=1 holds=#3,#4 -->"]
 
 
@@ -223,33 +219,6 @@ def test_s160_10_a_readings_list_past_a_comment_continues_in_the_next() -> None:
         m for body in bodies for m in marker_text.parse(body, APP_AUTHOR, T0, REPO, app=APP) if isinstance(m, Marker)
     ]
     assert [m.values["of"] for m in found if m.kind == READ_KIND] == [CommentRef(n) for n in range(1, 40)]
-
-
-class Source:
-    def __init__(self) -> None:
-        self.forgotten: list[ItemRef] = []
-
-    def read(
-        self, refs: Sequence[ItemRef], *, max_age: dt.timedelta, list_age: dt.timedelta | None = None
-    ) -> Mapping[ItemRef, Known | Unread]:
-        return {}
-
-    def listed_at(self, repo: str) -> dt.datetime | None:
-        return None
-
-    def forget(self, refs: Iterable[ItemRef]) -> None:
-        self.forgotten.extend(refs)
-
-    def apply(self, changes: Sequence[Change]) -> frozenset[ItemRef]:
-        return frozenset()
-
-
-def test_s160_10_record_settles_the_items_cache_row_through_the_shared_path() -> None:
-    hub = Hub([text(None), text(101)])
-    source = Source()
-    operations.settle(record(hub, "101", T0), source)
-    assert source.forgotten == [ItemRef(REPO, 1)]
-    assert "readings record" in cli.OPERATIONS
 
 
 # S-160-11: an owed text with no bound reading holds the item UNREAD, by the agent
@@ -395,27 +364,19 @@ def test_s160_15_a_second_reading_replaces_the_first_and_the_rule_follows_it() -
 # S-160-16: readings show prints each owed text with its reading's keys or unread
 
 
-def test_s160_16_show_prints_each_owed_text_with_its_keys_or_unread_and_json_carries_the_same() -> None:
+def test_s160_16_each_owed_text_comes_with_its_keys_or_none() -> None:
     hub = Hub([text(None), text(101), text(102, OUTSIDER), text(103, Author("bob", Association.COLLABORATOR))])
     record(hub, "101", T0, "holds=#12,#13", "until=2026-12-31")
-    owed = readings.show(1, hub)
-    assert [one.line for one in owed] == [
-        "@alice's body of 2026-12-15: unread",
-        "@alice's comment 101 of 2026-12-15: Read as (comment 101, edited 2026-12-15 09:12, readings v1): "
-        "holds on #12, #13; until 2026-12-31.",
-        "@bob's comment 103 of 2026-12-15: unread",
+    owing = op.owing(hub.texts(1))
+    assert [(str(one.text.of), one.text.author.login) for one in owing] == [
+        ("body", "alice"),
+        ("101", "alice"),
+        ("103", "bob"),
     ]
-    rows = json.loads(json.dumps(readings.as_json(owed)))
-    assert rows == [
-        {"of": "body", "author": "alice", "edited": stamp(T0), "state": "unread", "reading": None},
-        {
-            "of": "101",
-            "author": "alice",
-            "edited": stamp(T0),
-            "state": "read",
-            "reading": {"holds": ["#12", "#13"], "until": "2026-12-31"},
-        },
-        {"of": "103", "author": "bob", "edited": stamp(T0), "state": "unread", "reading": None},
+    assert [None if one.reading is None else dict(op.said(one.reading)) for one in owing] == [
+        None,
+        {"holds": ["#12", "#13"], "until": "2026-12-31"},
+        None,
     ]
 
 
@@ -445,7 +406,7 @@ def test_s160_11_an_untrusted_assignees_comment_after_the_hand_off_is_owed_a_rea
     # her comment before the hand-off, and another outsider's after it, are owed nothing
     assert reading is not None and reading.note == "unread: @ana's comment 102 of 2026-12-15"
     assert prose_rule(texts, None) is None  # no assignee rule without the hand-off
-    assert [one.line for one in readings.show(1, hub)] == ["@ana's comment 102 of 2026-12-15: unread"]
+    assert [(one.text.of.id, one.reading) for one in op.owing(hub.texts(1))] == [(102, None)]
     assert handed(texts, ()) is None and handed(facts_of(Hub([text(101, ANA)])), ("ana",)) is None
 
 
@@ -465,7 +426,7 @@ def test_s160_11_an_untrusted_assignees_reading_counts_for_done_alone() -> None:
         "done": True,
     }
     assert alice is not None and alice.values["veto"] is True  # a trusted author's reading counts whole
-    shown = {one.text.of.id: one.as_dict()["reading"] for one in readings.show(1, hub)}
+    shown = {one.text.of.id: one.reading and dict(op.said(one.reading)) for one in op.owing(hub.texts(1))}
     assert shown == {102: {"done": "yes"}, 103: {"veto": "yes"}}
 
 

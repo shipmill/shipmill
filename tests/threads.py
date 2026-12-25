@@ -16,9 +16,10 @@ import re
 from collections.abc import Container, Mapping, Sequence
 from typing import Any
 
-from shipmill import command_marks, item_marks, readings, thread_marks, wait
+from shipmill import command_marks, item_marks, thread_marks, wait
 from shipmill.agent_marker import PAIR, carries, marked
 from shipmill.command_marks import RevertMark
+from shipmill.domain.items import readings
 from shipmill.domain.items.status_comment import status_text
 from shipmill.domain.measures import thread_answers
 from shipmill.model import (

@@ -106,26 +106,6 @@ class Gh:
         ]
 
 
-@dataclass
-class ReadingsGh(Gh):
-    """Gh, answering spec 160's read of item 7's texts: its body and comment 101, both amy's"""
-
-    def __call__(self, argv: Sequence[str], env: Mapping[str, str]) -> tuple[int, str]:
-        args = list(argv[1:])
-        if args[:2] == ["api", "graphql"] and any("issueOrPullRequest" in arg for arg in args):
-            self.calls.append(args)
-            text = {
-                "body": "Fix it.",
-                "createdAt": at(0),
-                "lastEditedAt": None,
-                "author": {"__typename": "User", "login": "amy"},
-                "authorAssociation": "OWNER",
-            }
-            page = {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": [{**text, "databaseId": 101}]}
-            return 0, json.dumps({"data": {"repository": {"issueOrPullRequest": {**text, "comments": page}}}})
-        return super().__call__(argv, env)
-
-
 def facts(ref: ItemRef) -> ItemFacts:
     return ItemFacts(ref, Kind.ISSUE, title=f"issue {ref.number}", updated_at="2026-12-15T08:00:00Z")
 
@@ -249,7 +229,6 @@ CASES: dict[str, Case] = {
         for verb in ("add", "focus", "unfocus", "continue", "hold", "resume", "stop")
     },
     "triage verdict": Case(("triage", "verdict", "7", "implement")),
-    "readings record": Case(("readings", "record", "7", "--of", "101", "--edited", at(0), "veto=yes"), ReadingsGh),
     "wait": Case(
         ("wait", "5", "--on", f"{REPO}#7", "--why", "the parser lands first"),
         touched=(5, 7),

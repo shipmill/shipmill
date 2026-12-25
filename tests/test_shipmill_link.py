@@ -216,7 +216,7 @@ def test_s041_19_unlinks_comment_takes_the_hold_up_so_triage_asks_no_link_again(
     assert unlink(ch, forge, "o/r#7", "--blocked-by", "o/r#12") == 0
     [(ref, note)] = forge.comments
     assert ref == "o/r#7" and note.startswith("Unlinked from o/r#12: it no longer holds this item")
-    assert ts.hold_refs({"number": 7, "comments": {"nodes": [{"body": note}]}}, ("o", "r")) == {}
+    assert ts.hold_refs({"number": 7, "comments": {"nodes": [{"body": note}]}}, ("o", "r"), None) == {}
     hold_line = by_bot(HOLD, day(2))
     before = issue(by_bot(IMPLEMENT, day(1)), hold_line)
     assert unlinked(ts, before, HOLDS)[0] == "BLOCKED"  # the comment records the hold (S-169-18)

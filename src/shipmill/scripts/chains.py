@@ -173,8 +173,9 @@ from types import ModuleType
 from typing import Any, NoReturn
 from urllib.parse import quote
 
-from shipmill import cli_command, command_marks, item_marks, plan_marks, readings
+from shipmill import cli_command, command_marks, item_marks, plan_marks
 from shipmill.agent_marker import marked
+from shipmill.domain.items import readings
 from shipmill.domain.items.chain import ChainItem, linked
 from shipmill.errors import ReleaseError
 from shipmill.forge.chain_reads import ChainReader, named

@@ -276,6 +276,17 @@ def test_s158_6_derive_gives_the_triage_reads_states(tmp_path: Path, name: str) 
         assert (found.row, found.tier) == (triage.STATE_ROWS[row["state"]].row, row["tier"])
 
 
+@pytest.mark.parametrize(
+    ("name", "state", "note"),
+    [("read as a hold", "BLOCKED", "o/r#5:open"), ("read, its item closed", "UNBLOCKED", "o/r#4:closed")],
+)
+def test_3015_the_read_asks_for_the_state_of_what_the_apps_readings_hold(
+    tmp_path: Path, name: str, state: str, note: str
+) -> None:
+    row = run_read(tmp_path, GROUPS[f"holds: a hold sentence by the owner, {name}"])[7]
+    assert (row["state"], row["note"]) == (state, note)
+
+
 def test_the_groups_reach_the_states_the_rule_gives(tmp_path: Path) -> None:
     """The fixtures reach every state the open issues' rule decides from these reads"""
     now = dt.datetime.now(UTC)

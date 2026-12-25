@@ -19,13 +19,13 @@ bound to a person's text, never from prose: `holds` gives both for one item's co
 """
 
 import datetime as dt
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
-from shipmill.domain.author import Author
+from shipmill.domain.author import Author, app_of
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.items.item import Remark, TextFacts
-from shipmill.domain.items.state import bound, read_marks
+from shipmill.domain.items import readings
+from shipmill.domain.items.item import Remark
 from shipmill.domain.marks import codec
 from shipmill.domain.marks.codec import CommentRef, Marker
 from shipmill.domain.reference import ItemRef
@@ -183,60 +183,41 @@ class Said:
             return False
         return app is None or (self.author is not None and self.author.login.lower() == app.lower())
 
-    def facts(self, repo: str, app: str | None = None) -> TextFacts | None:
-        """The comment as the prose rule reads it; None without the facts a reading binds to"""
+    @property
+    def text(self) -> readings.Text | None:
+        """The comment as the readings read it; None without the facts a reading binds to"""
         if self.author is None or self.id is None or self.at is None:
             return None
-        own = self.own(app)
-        parsed = codec.parse(self.body, self.author, self.at, repo, app=app) if own else ()
-        marks = tuple(m for m in parsed if isinstance(m, Marker))
-        return TextFacts(CommentRef(self.id), self.author, self.at, self.edited, own, marks)
+        return readings.Text(CommentRef(self.id), self.author, self.at, self.edited, self.body)
 
 
-def holds(said: Sequence[Said], repo: str, app: str | None = None) -> Mapping[int, tuple[ItemRef, ...]]:
+def holds(said: Sequence[Said], repo: str, bot_login: str | None) -> Mapping[int, tuple[ItemRef, ...]]:
     """S-160-23: the items each comment holds the item on, by its index: a waits-on pair without
-    `turn` that opens a comment of shipmill's own, and the `holds` of the `read` marker bound to a
-    person's comment (`state.bound`, from the item's readings comment). No prose holds anything:
-    a person's hold sentence holds once a reading says so. Whose comment counts is the reader's
-    rule (D-16); where the App is set (``app``), a comment by anyone else is a person's, its pairs
-    none (D-62), so a pasted waits-on or readings pair holds nothing"""
-    texts = [s.facts(repo, app) for s in said]
-    marks = read_marks([t for t in texts if t is not None])
-    found: dict[int, tuple[ItemRef, ...]] = {}
-    for index, (one, text) in enumerate(zip(said, texts, strict=True)):
-        refs: list[ItemRef] = []
-        wait = waits_on(one.body, repo) if one.own(app) else None
-        if wait is not None and wait.holds:
-            refs.append(wait.item)
-        if text is not None and not text.own:
-            reading = bound(text, marks)
-            named = () if reading is None else reading.values.get("holds", ())
-            refs.extend(r for r in (named if isinstance(named, tuple) else (named,)) if isinstance(r, ItemRef))
-        if refs:
-            found[index] = tuple(dict.fromkeys(refs))
-    return found
+    `turn` that opens a comment of shipmill's own, and the `holds` of the reading bound to a
+    person's comment, from a readings comment that counts (`readings.bound_each`: the App's or a
+    trusted author's). No prose holds anything. Whose waits-on pair counts is the reader's rule
+    (D-16); where the --bot-login names the App, a pair by anyone else is a person's text (D-62)"""
+    app = app_of(bot_login)
+    bound = readings.bound_each([s.text for s in said], repo, app, readings.person_of(bot_login))
+    waits = (waits_on(s.body, repo) if s.own(app) else None for s in said)
+    return _held(zip(waits, bound, strict=True))
 
 
-def remark_holds(remarks: Sequence[Remark]) -> Mapping[int, tuple[ItemRef, ...]]:
-    """`holds` over an item's facts, reading no text (S-160-18): a waits-on marker without `turn`
-    opening a comment of shipmill's own (`item.Remark.opening`), and the `holds` of the `read`
-    marker bound to a person's comment, each comment's facts as the read gave them (its own flag
-    already D-62's App check). A comment read without its databaseId binds no reading"""
-    texts = [
-        None if r.id is None else TextFacts(CommentRef(r.id), r.author, r.at, r.edited, r.agent, r.marks)
-        for r in remarks
-    ]
-    marks = read_marks([t for t in texts if t is not None])
+def remark_holds(remarks: Sequence[Remark], bot_login: str | None) -> Mapping[int, tuple[ItemRef, ...]]:
+    """`holds` over an item's facts, reading no text (S-160-18): a comment read without its
+    databaseId binds no reading"""
+    bound = readings.remark_readings(remarks, bot_login)
+    waits = (wait_of(r.opening) if r.agent else None for r in remarks)
+    return _held((wait, None if r.id is None else bound.get(r.id)) for wait, r in zip(waits, remarks, strict=True))
+
+
+def _held(comments: Iterable[tuple[WaitMark | None, Marker | None]]) -> Mapping[int, tuple[ItemRef, ...]]:
+    """What each comment's waits-on pair and the reading bound to it hold, by its index"""
     found: dict[int, tuple[ItemRef, ...]] = {}
-    for index, (remark, text) in enumerate(zip(remarks, texts, strict=True)):
-        refs: list[ItemRef] = []
-        wait = wait_of(remark.opening) if remark.agent else None
-        if wait is not None and wait.holds:
-            refs.append(wait.item)
-        if text is not None and not text.own:
-            reading = bound(text, marks)
-            named = () if reading is None else reading.values.get("holds", ())
-            refs.extend(r for r in (named if isinstance(named, tuple) else (named,)) if isinstance(r, ItemRef))
+    for index, (wait, reading) in enumerate(comments):
+        refs = [wait.item] if wait is not None and wait.holds else []
+        named = () if reading is None else reading.values.get("holds", ())
+        refs.extend(r for r in (named if isinstance(named, tuple) else (named,)) if isinstance(r, ItemRef))
         if refs:
             found[index] = tuple(dict.fromkeys(refs))
     return found

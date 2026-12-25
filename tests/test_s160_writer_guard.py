@@ -18,11 +18,11 @@ from shipmill.app_gh import (
     hold_wait_by_operation,
     hold_writer_by_operation,
 )
+from shipmill.domain.items.readings import bodies
 from shipmill.domain.marks.hand import OPERATION_WRITES
 from shipmill.errors import ReleaseError
 from shipmill.model import MARKS, Marker, MarkKind, Writer
 from shipmill.operations import Code, Refused
-from shipmill.readings import bodies
 from shipmill.review_record import Request, Verdict, record
 
 from . import reviews
@@ -179,7 +179,6 @@ ROUTES = {
     "relay": (cli.RELAY_PAIRS, ("relay", "decision-note")),
     "asking": (cli.ASKING_PAIRS, ("needs-decision", "relay-refused", "decided")),
     "revert": (cli.REVERT_PAIRS, ("reverted",)),
-    "readings": (cli.READINGS_PAIRS, ("readings", "read")),
     "wait": (cli.WAIT_PAIRS, ("waits-on",)),
     "review": (cli.REVIEW_PAIRS, ("review", "findings", "writer")),
 }
@@ -203,15 +202,14 @@ def test_s160_3_each_route_passes_its_own_kinds_on_create_and_later_edits(route:
     assert f"a `{other}` pair" in raised.value.refusals[0].message
 
 
-def test_s160_3_readings_records_own_comments_pass_on_create_and_on_their_patch() -> None:
+def test_s160_3_a_readings_comment_written_or_changed_by_hand_is_refused() -> None:
     first = Marker.of("read", REPO, of="3141592653", edited="2026-12-15T09:12:44Z", v=1, holds=["#12"])
     second = Marker.of("read", REPO, of="3141592653", edited="2026-12-16T09:00:00Z", v=1)
     (created,), (patched,) = bodies([first], REPO), bodies([second], REPO)
-    hold_writer_by_operation(["issue", "comment", "41", "--body", created], cli.READINGS_PAIRS, unread)
-    route = f"repos/{REPO}/issues/comments/9"
-    hold_edit_by_operation(edit_of(patched, route), created, composed=cli.READINGS_PAIRS)
-    with pytest.raises(Refused):  # the same reading changed by hand
-        hold_edit_by_operation(edit_of(patched, route), created)
+    with pytest.raises(Refused):
+        hold_writer_by_operation(["issue", "comment", "41", "--body", created], NO_PAIRS, unread)
+    with pytest.raises(Refused):
+        hold_edit_by_operation(edit_of(patched, f"repos/{REPO}/issues/comments/9"), created)
 
 
 # -- the status comment: `--status` creates it and PATCHes it on every write ---------------------

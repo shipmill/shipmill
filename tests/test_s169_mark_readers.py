@@ -1,6 +1,5 @@
-"""Spec 169 slice 4a (S-169-37): the nine modules that read shipmill's marks are declared in `domain/`,
-and each old module imports its names back; `readings.py` alone keeps code, the two commands that
-record and show a reading. What each reader answers is held by the tests written before the lift,
+"""Spec 169 slice 4a (S-169-37): eight of the modules that read shipmill's marks are declared in `domain/`,
+and each old module imports its names back. What each reader answers is held by the tests written before the lift,
 which reach it by its old name"""
 
 import ast
@@ -26,33 +25,11 @@ LIFTED = (
     "plan_marks",
     "plan_rule",
     "question_family",
-    "readings",
     "thread_marks",
     "verdicts",
 )
-AREA = {
-    name: "items" if name in ("command_marks", "item_marks", "plan_rule", "readings") else "marks" for name in LIFTED
-}
+AREA = {name: "items" if name in ("command_marks", "item_marks", "plan_rule") else "marks" for name in LIFTED}
 """Each lifted module's area of `domain` (spec 170 section 1)"""
-RECORDS_AND_SHOWS = {
-    "LIMIT",
-    "_BOUND",
-    "ReadingsHub",
-    "RecordRequest",
-    "Owed",
-    "_stamp",
-    "_said",
-    "_one",
-    "_key",
-    "_logins",
-    "show",
-    "_reading",
-    "bodies",
-    "_readings_comments",
-    "record",
-    "as_json",
-}
-"""What `readings.py` keeps until phase 4.2: `shipmill readings record` and `readings show`"""
 
 # Each a text no marker reader may take for its kind: no text, a marker line cut short, with no
 # visible line, under another kind's line, with a key twice, quoted, or with no agent marker
@@ -76,7 +53,6 @@ READS: dict[str, Callable[[ModuleType, str], bool]] = {
     "item_marks": lambda m, body: m.read(body, "o/r") is None and m.depends(body, "o/r") == (),
     "plan_marks": lambda m, body: m.plan(body) is None and m.revised(body) is None,
     "question_family": lambda m, body: not (m.is_question(body) or m.is_decided(body) or m.is_relay(body)),
-    "readings": lambda m, body: not m.readings_comment(body),
     "thread_marks": lambda m, body: m.opening(body) is None and m.check(body) is None,
     "verdicts": lambda m, body: m.read(body, "o/r") is None and not m.is_verdict(body),
 }
@@ -98,11 +74,7 @@ def declared(path: str) -> set[str]:
 
 @pytest.mark.parametrize("name", LIFTED)
 def test_s169_37_the_old_module_holds_import_lines_alone(name: str) -> None:
-    """S-169-37: the old module declares nothing, save the part of `readings.py` that records and
-    shows, and takes its names from `domain`"""
-    if name == "readings":
-        assert declared("readings.py") == RECORDS_AND_SHOWS
-        return
+    """S-169-37: the old module declares nothing and takes its names from `domain`"""
     assert declared(f"{name}.py") == set()
     targets = {imp.target for imp in imports(SRC, SRC / f"{name}.py")}
     assert targets and all(under(target, ("shipmill.domain",)) for target in targets), targets
@@ -118,7 +90,7 @@ def test_s169_37_the_reader_is_the_domains_and_imported_back(name: str) -> None:
     names = {
         one for one in declared(f"domain/{AREA[name]}/{name}.py") if one.isidentifier() and not one.startswith("_")
     }
-    assert names and not names & RECORDS_AND_SHOWS
+    assert names
     for one in names:
         assert getattr(old, one) is getattr(new, one), one
     ours = {

@@ -422,6 +422,7 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
             "shipmill.ops.decision_answer",
             "shipmill.ops.progress",
             "shipmill.ops.claim",
+            "shipmill.ops.readings",
             "shipmill.forge.writer",
         )
     ),

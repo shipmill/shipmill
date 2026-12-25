@@ -56,7 +56,8 @@ class Desk[H]:
 
 
 class At[H](Protocol):
-    """Finds the desk of a folder; write is False on a dry run, which needs no identity to write"""
+    """Finds the desk of a folder; write is False on a dry run, which needs no identity to write.
+    repo is another repo to write to than the checkout's own"""
 
     def __call__(self, root: Path, command: str, *, write: bool, repo: str | None = None) -> Desk[H]: ...
 
@@ -108,6 +109,11 @@ def item_number(text: str) -> int:
     if not text.isascii() or not text.isdigit() or int(text) < 1:
         raise argparse.ArgumentTypeError(f"{text!r} is no issue or pull request number")
     return int(text)
+
+
+def item_repo(parser: Arguments) -> None:
+    """The option of a command that takes an item of another repo"""
+    parser.add_argument("-R", dest="item_repo", metavar="OWNER/NAME", help="the item's repo (default: the checkout's)")
 
 
 def relay_arguments(command: str, about: str, *, own_text: bool = False) -> Arguments:

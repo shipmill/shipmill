@@ -7,7 +7,7 @@ from pathlib import Path
 
 from shipmill import ops
 from shipmill.commands import arguments
-from shipmill.commands.frame import At, Desk, desk, item_number
+from shipmill.commands.frame import At, Desk, desk, item_number, item_repo
 from shipmill.commands.items_show import Host, ReadSettings, Sources, live
 from shipmill.domain.items.graph import ItemGraph
 from shipmill.domain.reference import ItemRef
@@ -32,7 +32,7 @@ def run(argv: Sequence[str], at: At[ProgressHub] = desk, holds: Holds = held_by)
     text = parser.add_mutually_exclusive_group(required=True)
     text.add_argument("--body-file", metavar="FILE", type=Path, help="the progress text, read from FILE")
     text.add_argument("--text", help="the progress text")
-    parser.add_argument("-R", dest="item_repo", metavar="OWNER/NAME", help="the item's repo (default: the checkout's)")
+    item_repo(parser)
     parser.add_argument(
         "--holds",
         action="store_true",

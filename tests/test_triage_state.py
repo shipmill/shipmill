@@ -233,7 +233,7 @@ def test_a_verdict_and_hold_older_than_50_comments_are_read(ts: ModuleType) -> N
     )
     item = ts.fetch("o/r", 20, run=gh)["open"]["nodes"][0]
     assert item["comments"]["nodes"] == [held, *newest]
-    assert ts.upstream_refs(item, REPO) == [("other", "lib", 5)]
+    assert ts.upstream_refs(item, REPO, None) == [("other", "lib", 5)]
     states = {("other", "lib", 5): "OPEN"}
     assert ts.classify_open(item, "Triage:", "postponed", states, None, REPO)[0] == "BLOCKED"
 
@@ -244,7 +244,7 @@ def test_a_hold_on_a_spec_pr_lifts_only_when_it_merges(ts: ModuleType) -> None:
         ("2026-09-01T10:01:00Z", waits("o/r#60")),
     )
     ref = ("o", "r", 60)
-    assert ts.upstream_refs(item, REPO) == [ref]
+    assert ts.upstream_refs(item, REPO, None) == [ref]
     # issueOrPullRequest answers for a PR's number as for an issue's: they share one sequence
     for node, state in (
         ({"__typename": "PullRequest", "state": "OPEN"}, "BLOCKED"),
@@ -259,7 +259,7 @@ def test_a_hold_on_a_spec_pr_lifts_only_when_it_merges(ts: ModuleType) -> None:
 
 def test_a_plain_hash_number_waited_on_holds_until_it_closes(ts: ModuleType) -> None:
     item = issue(("2026-09-01T10:00:00Z", verdicts.verdict("clarify")), ("2026-09-01T10:01:00Z", waits("o/r#12")))
-    assert ts.upstream_refs(item, REPO) == [("o", "r", 12)]
+    assert ts.upstream_refs(item, REPO, None) == [("o", "r", 12)]
     for state, expected in (("OPEN", "BLOCKED"), ("CLOSED", "UNBLOCKED")):
         assert ts.classify_open(item, "Triage:", "postponed", {("o", "r", 12): state}, None, REPO)[0] == expected
 
@@ -275,7 +275,7 @@ def test_1005_a_hold_naming_the_issue_itself_holds_nothing(ts: ModuleType) -> No
         ),
         "number": 125,
     }
-    assert ts.upstream_refs(item, REPO) == [("o", "r", 130)]
+    assert ts.upstream_refs(item, REPO, None) == [("o", "r", 130)]
     for state, expected in (("OPEN", "BLOCKED"), ("MERGED", "UNBLOCKED")):
         states = {("o", "r", 130): state, ("o", "r", 125): "OPEN"}
         assert ts.classify_open(item, "Triage:", "postponed", states, None, REPO) == (
@@ -284,7 +284,7 @@ def test_1005_a_hold_naming_the_issue_itself_holds_nothing(ts: ModuleType) -> No
         )
     # the same number in another repo is another item: it still holds
     other = {**issue(("2026-09-01T10:00:00Z", waits("other/lib#125"))), "number": 125}
-    assert ts.upstream_refs(other, REPO) == [("other", "lib", 125)]
+    assert ts.upstream_refs(other, REPO, None) == [("other", "lib", 125)]
 
 
 REFUSED_SPEC = {("o", "r", 60): "CLOSED_UNMERGED"}
@@ -1125,7 +1125,7 @@ def test_backward_pages_back_off_mid_pagination(ts: ModuleType) -> None:
 def test_a_hold_comments_plain_number_holds_nothing(ts: ModuleType) -> None:
     # #68, narrowed by spec 160 (#2960): no line of prose holds, a body's or a comment's
     comment = issue(("2026-09-01T10:00:00Z", "On hold: depends on the parser (#3)"))
-    assert ts.upstream_refs(comment, ("o", "r")) == []
+    assert ts.upstream_refs(comment, ("o", "r"), None) == []
 
 
 def test_s160_23_an_unfilled_dependency_line_holds_nothing(ts: ModuleType) -> None:
@@ -1287,16 +1287,16 @@ def template(section: str, index: int = 0) -> str:
 
 def test_a_request_handed_to_intake_reads_triaged(ts: ModuleType) -> None:
     item = issue(("2026-09-01T10:00:00Z", template("Opportunity")))
-    assert ts.upstream_refs(item, REPO) == []
+    assert ts.upstream_refs(item, REPO, None) == []
     assert classify(ts, item) == "TRIAGED"
 
 
 def test_a_request_an_accepted_opportunity_covers_holds_on_it(ts: ModuleType) -> None:
     # the template's hold line is prose (S-160-23): the link or the wait holds it
-    assert ts.upstream_refs(issue(("2026-09-01T10:00:00Z", template("Feature", 1))), REPO) == []
+    assert ts.upstream_refs(issue(("2026-09-01T10:00:00Z", template("Feature", 1))), REPO, None) == []
     item = issue(("2026-09-01T10:00:00Z", template("Feature", 1)), ("2026-09-01T10:01:00Z", waits("o/r#40")))
     ref = ("o", "r", 40)
-    assert ts.upstream_refs(item, REPO) == [ref]
+    assert ts.upstream_refs(item, REPO, None) == [ref]
     for state, expected in (("OPEN", "BLOCKED"), ("CLOSED", "UNBLOCKED")):
         assert ts.classify_open(item, "Triage:", "postponed", {ref: state}, None, REPO)[0] == expected
 
@@ -1313,14 +1313,14 @@ PARAGRAPH = (
 
 def test_309_a_hold_word_in_another_sentence_of_the_line_holds_nothing(ts: ModuleType) -> None:
     item = issue(("2026-10-08T10:00:00Z", verdicts.verdict("implement", f", unblocked.\n\n{PARAGRAPH}\n")))
-    assert ts.upstream_refs(item, REPO) == []
+    assert ts.upstream_refs(item, REPO, None) == []
     states = {("spec", "spec", 83): "OPEN"}
     assert ts.classify_open(item, "Triage:", "postponed", states, None, REPO)[0] == "NEEDS_PR"
     # a closing sentence about the decision doesn't hold on the refs of the sentence before
     verdict = verdicts.verdict(
         "implement", ", unblocked: o/up#82 closed with o/up#85 merged. Waits on your decision below."
     )
-    assert ts.upstream_refs(issue(("2026-10-08T10:00:00Z", verdict)), REPO) == []
+    assert ts.upstream_refs(issue(("2026-10-08T10:00:00Z", verdict)), REPO, None) == []
 
 
 # #1868: a check-result comment on #1828 quoted a label's description ("... put on hold") in
@@ -1348,7 +1348,7 @@ REPORTED_HOLD = (
 )
 def test_1868_a_report_on_another_items_hold_holds_nothing(ts: ModuleType, line: str) -> None:
     item = issue(("2026-11-28T10:00:00Z", line))
-    assert ts.upstream_refs(item, REPO) == []
+    assert ts.upstream_refs(item, REPO, None) == []
     states = {("cloudfall-dev", "cloudfall", 618): "OPEN", ("o", "up", 5): "OPEN", ("o", "up", 4): "OPEN"}
     assert ts.classify_open(item, "Triage:", "postponed", states, None, REPO)[0] != "BLOCKED"
 
@@ -1370,7 +1370,7 @@ def test_s160_23_the_feature_templates_hold_line_holds_nothing(ts: ModuleType) -
     """A hold line is prose: the spec pull request holds the issue through its `item spec_for=`
     pair"""
     body = f"{template('Feature')} It is the spec for o/home#10."
-    assert ts.upstream_refs(issue(("2026-10-28T10:00:00Z", body)), REPO) == []
+    assert ts.upstream_refs(issue(("2026-10-28T10:00:00Z", body)), REPO, None) == []
 
 
 # A right close says so (#332, D-29): a trusted comment after the last close whose first

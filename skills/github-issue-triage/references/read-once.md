@@ -18,7 +18,7 @@ A text is owed again when it is edited, since its reading is bound to the text's
 
 Run each `shipmill` command below as `uvx shipmill==0.409.0 <command>`, the release this plugin pins (spec 031).
 
-1. Run `shipmill readings show <n>` (`--json` for one object). It prints each owed text, `@<login>'s comment <id> of <date>` or `body`, with its reading's keys or `unread`
+1. Run `shipmill readings show <n>` (one JSON object where stdout is no terminal, `--text` for lines). It gives each owed text, `@<login>'s comment <id> of <date>` or `body`, with its reading's keys or `unread`
 2. Read each `unread` text once, in full, as it stands now
 3. Record what it says that a reader acts on, and nothing else: `shipmill readings record <n> --of <id|body> --edited <YYYY-MM-DDTHH:MM:SSZ> [key=value ...]`, with the text's `databaseId` or `body` and its `lastEditedAt`, else its `createdAt`. A reading with no key says the text holds nothing a reader acts on; record it all the same, so the text is read and owes nothing
 4. To correct a reading, read the text again and record it again. The new reading replaces the old one of the same `--of`, and the visible line beside it changes with it

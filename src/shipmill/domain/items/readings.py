@@ -4,7 +4,7 @@ the reading recorded on the item, never from the prose.
 An item's texts (`Text`, from GitHub's nodes by `text_of`) are parsed with the codec into the facts
 the prose rule reads (`facts`); which texts are owed a reading and which reading binds to each is
 `domain.items.state`'s rule (`owed`, `bound`). `shipmill readings record` and `show`, which write and
-print the readings, are in `shipmill.readings`."""
+print the readings, are in `ops.readings`."""
 
 import datetime as dt
 from collections.abc import Mapping, Sequence
@@ -18,6 +18,7 @@ from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.state import Handed, Triaged, bound, prose_rule, read_marks, unread
 from shipmill.domain.marks import codec, thread_marks
 from shipmill.domain.marks.codec import (
+    AGENT_KIND,
     READINGS_KIND,
     CommentRef,
     Marker,
@@ -360,3 +361,40 @@ def readings_comment(body: str) -> bool:
     lines = body.splitlines()
     head = pair_lines(Marker.of(READINGS_KIND, "o/r"))[1]  # the pair names no repo: any one spells it
     return len(lines) > 1 and lines[1].strip() == head
+
+
+LIMIT = 65_536  # GitHub's longest comment, in characters
+
+
+def pages(marks: Sequence[Marker], repo: str, limit: int = LIMIT) -> tuple[tuple[Marker, ...], ...]:
+    """S-160-10: the readings each readings comment holds, in order: a list past limit goes on in
+    the next comment. One comment, empty, for no reading"""
+    room = limit - len(comment_of((), repo))
+    found: list[list[Marker]] = [[]]
+    left = room
+    for mark in marks:
+        size = sum(len(line) + 1 for line in pair_lines(mark))
+        if size > room:
+            raise ShipmillError(f"a reading of {mark.values['of']} is longer than a comment can hold")
+        if size > left:
+            found.append([])
+            left = room
+        found[-1].append(mark)
+        left -= size
+    return tuple(tuple(page) for page in found)
+
+
+def comment_of(marks: Sequence[Marker], repo: str) -> str:
+    """A readings comment: the `readings` pair, each reading's, then the agent pair"""
+    pairs = (Marker.of(READINGS_KIND, repo), *marks, Marker.of(AGENT_KIND, repo))
+    return "".join(f"{line}\n" for mark in pairs for line in pair_lines(mark))
+
+
+def bodies(marks: Sequence[Marker], repo: str, limit: int = LIMIT) -> tuple[str, ...]:
+    """The readings comments that hold marks, in order"""
+    return tuple(comment_of(page, repo) for page in pages(marks, repo, limit))
+
+
+def holds_readings(text: TextFacts) -> bool:
+    """Whether a text is a readings comment that counts: shipmill's own, with the `readings` marker"""
+    return text.own and text.of.id is not None and any(mark.kind == READINGS_KIND for mark in text.marks)

@@ -1,0 +1,222 @@
+{
+ "note": "shipmill/shipmill#2496 whole. Recorded 2026-12-25 by two reads",
+ "version": "0.409.0",
+ "config": "name = \"demo\"\nmode = \"release\"\nbranch = \"main\"\nversion_files = \"pyproject\"\n\n[changelog]\nstyle = \"keep-a-changelog\"\n\n[bump]\nfrom = \"headings\"\nmajor = [\"Breaking\"]\nminor = [\"Added\", \"Changed\"]\npatch = [\"Fixed\"]\n\n[lanes.dev]\nquiet_minutes = 30\n\n[lanes.rc]\nschedule = [\"daily 07:00 UTC\"]\ngithub_release = true\n\n[lanes.stable]\npromote_from = \"rc\"\nschedule = [\"Mon 07:00 UTC\"]\ngithub_release = true\ndispatch = [\"publish.yml\"]\n\n[lanes.hotfix]\ngithub_release = true\n\n[[version_lines]]\nfile = \"README.md\"\npattern = 'demo \\S+$'\nreplace = \"demo {version}\"\n\n[agents]\nprompt = \"/t\"\nidentity = \"host\"\n\n[agents.roles]\nmaintainer = [\"romamo\"]\n",
+ "recording": {
+  "repo": "shipmill/shipmill",
+  "viewer": "shipmill-romamo[bot]",
+  "items": {
+   "2496": {
+    "issue": {
+     "number": 2496,
+     "state": "open",
+     "title": "A gate session is denied the tools an unattended session never needs; measure its start with and without the user's own skills",
+     "body": "\n## Problem\n\nA headless gate session starts with the whole user scope of the user it runs as: their personal skills, scheduling and notification tools, user hooks, and an auto-memory folder per gate checkout. One session's start: 51 skills, 87 slash commands, 30 tools, among them `CronCreate`, `RemoteTrigger`, `PushNotification`, `Workflow`; its first turn reads 55.5 K tokens. Neither the work nor the delivery hooks need them, and an unattended session can schedule a job with `CronCreate` or start a remote one.\n\n## Direction\n\n- (A) The headless session's `--disallowedTools` gains the tools an unattended gate session never needs: `CronCreate`, `CronDelete`, `ScheduleWakeup`, `RemoteTrigger`, `PushNotification`, `Workflow`, `SendMessage`, beside `AskUserQuestion`\n- (C) Measure the start's tokens on one real launch with the user's personal skills and one without, and decide on full isolation (project settings only, the plugin by `--plugin-dir`, the hooks in the wheel; #2233) by that number\n- The user scope stays meanwhile: it carries the plugin, the user's global rules and their hooks\n\n## Success\n\n- A gate session can't call any of the listed tools\n- The two measurements are recorded on this issue, with the decision on full isolation\n\n## Notes\n\n- #2233 and #2220 (a gate session loads shipmill and only the plugins its repo declares) are the full-isolation outcome; this issue is the cheap part and the number that decides it\n\nPart of shipmill/shipmill#2480",
+     "labels": [
+      {
+       "name": "postponed"
+      }
+     ],
+     "user": {
+      "login": "romamo",
+      "type": "User"
+     },
+     "author_association": "MEMBER",
+     "created_at": "2026-12-08T15:39:58Z"
+    },
+    "comments": [
+     {
+      "id": 7526186679,
+      "user": {
+       "login": "shipmill-romamo[bot]",
+       "type": "Bot"
+      },
+      "author_association": "CONTRIBUTOR",
+      "body": "Triage: **implement**. Serves: G-15. Waits on your decision below.\n\nConfirmed on main: `gate.ClaudeCli.start` launches a headless session with `--allowedTools` `HEADLESS_TOOLS` and `--disallowedTools AskUserQuestion` alone (S-005-3), so every other tool of the user's scope (`CronCreate`, `RemoteTrigger`, `PushNotification`, ...) is there. `HEADLESS_TOOLS` itself lists `SendMessage` and `ListAgents`, and the skills use `SendMessage`: github-issue-triage sends a revision to the implementer agent it started, which keeps its context, and github-pr-triage's landing messages another session on the repo before it merges. That is the question below.\n\nThe plan:\n\n- `--disallowedTools` becomes one constant, `HEADLESS_DENIED`: `AskUserQuestion`, `CronCreate`, `CronDelete`, `ScheduleWakeup`, `RemoteTrigger`, `PushNotification`, `Workflow`, and `SendMessage` as the answer decides (dropped from `HEADLESS_TOOLS` too when denied); the sandboxed launch and `shipmill verify`'s simulation (`verify.py`) read the same constant\n- The docs that list the headless tools (`docs/install.md`, `docs/design/agent-modes.md`, shipmill-setup's SKILL.md) name the deny list beside them\n- The build PR records the new D-n that supersedes S-005-3's `--disallowedTools AskUserQuestion` alone\n- (C) is a step on the host: one real launch's first turn with the user's own skills and one without, read from the session's stream-json (`system` init's tool and skill counts, the first turn's input tokens); the build PR says `Part of #2496`, and the two numbers and the full-isolation decision are posted here, for #2233\n- Tests: the launch's argv carries the deny list as one argument; a sandboxed launch carries the same\n- Files: `src/shipmill/gate.py`, `src/shipmill/verify.py`, `docs/install.md`, `docs/design/agent-modes.md`, `skills/shipmill-setup/SKILL.md`, `docs/decisions.md`, `tests/`\n\nRisks: this changes what a headless session may run, the gate's tool allowlist (zone `security`), so the build PR asks before it lands. A tool name the host's Claude Code doesn't know (`Workflow` and `ScheduleWakeup` ship only in some builds) must not fail the launch: the build checks it on the host's Claude Code, and the delivery hook's self-test (S-026-16) still runs on every launch. The delivery hook's rules are unchanged.\n\nOut of scope: full isolation (project settings only, the plugin by `--plugin-dir`), which #2233 and #2220 decide on this issue's numbers. I'll link the PR here.\n\n<!-- shipmill:agent -->",
+      "created_at": "2026-12-08T18:03:02Z",
+      "updated_at": "2026-12-08T18:03:02Z",
+      "html_url": "https://github.com/shipmill/shipmill/issues/2496#issuecomment-7526186679"
+     },
+     {
+      "id": 7526188713,
+      "user": {
+       "login": "shipmill-romamo[bot]",
+       "type": "Bot"
+      },
+      "author_association": "CONTRIBUTOR",
+      "body": "<!-- shipmill:needs-decision -->\n<!-- shipmill:zone security -->\n@romamo Decision needed: should an unattended gate session keep `SendMessage`, which this issue lists among the tools to deny?\n\n1. Keep it (recommended): deny the other six tools; a gate session still revises a pull request through the implementer agent it started, which keeps its context, and still tells another session on the repo before it merges, as the triage and landing skills say. It can still message the host's other local sessions\n2. Deny it, as the issue lists: a gate session can't message any other session; the triage skill briefs a fresh agent with the pull request and the change instead (its existing fallback), which costs that agent's context again, and the landing skill's message before a merge is skipped in gate sessions\n\nReply here with a number or your own answer; shipmill takes this up on the tick after your reply.\n\n<!-- shipmill:agent -->",
+      "created_at": "2026-12-08T18:03:07Z",
+      "updated_at": "2026-12-08T18:03:07Z",
+      "html_url": "https://github.com/shipmill/shipmill/issues/2496#issuecomment-7526188713"
+     },
+     {
+      "id": 7541962232,
+      "user": {
+       "login": "romamo",
+       "type": "User"
+      },
+      "author_association": "MEMBER",
+      "body": "1",
+      "created_at": "2026-12-09T05:58:51Z",
+      "updated_at": "2026-12-09T05:58:51Z",
+      "html_url": "https://github.com/shipmill/shipmill/issues/2496#issuecomment-7541962232"
+     },
+     {
+      "id": 7547422466,
+      "user": {
+       "login": "shipmill-romamo[bot]",
+       "type": "Bot"
+      },
+      "author_association": "CONTRIBUTOR",
+      "body": "Triage: **implement**, on `@romamo`'s answer (option 1). Serves: G-15.\n\n`SendMessage` stays: `HEADLESS_DENIED` is `AskUserQuestion`, `CronCreate`, `CronDelete`, `ScheduleWakeup`, `RemoteTrigger`, `PushNotification`, `Workflow`, and `HEADLESS_TOOLS` keeps `SendMessage` and `ListAgents`. The rest of the plan above is unchanged; the build PR records the D-n that supersedes S-005-3's `--disallowedTools AskUserQuestion` alone, notes that `SendMessage` was kept on this answer, and says `Part of #2496`, since (C)'s two measurements are a step on the host that follows it.\n\nFiles: `src/shipmill/gate.py`, `src/shipmill/verify.py`, `docs/install.md`, `docs/design/agent-modes.md`, `skills/shipmill-setup/SKILL.md`, `docs/decisions.md`, `tests/`\n\n<!-- shipmill:agent -->\n",
+      "created_at": "2026-12-09T10:04:31Z",
+      "updated_at": "2026-12-09T10:04:31Z",
+      "html_url": "https://github.com/shipmill/shipmill/issues/2496#issuecomment-7547422466"
+     },
+     {
+      "id": 7547585899,
+      "user": {
+       "login": "shipmill-romamo[bot]",
+       "type": "Bot"
+      },
+      "author_association": "CONTRIBUTOR",
+      "body": "<!-- shipmill:status -->\nUpdated 2026-12-09 10:10 UTC\n\nThe build is in #2517 (`Part of #2496`): `HEADLESS_DENIED` is passed as the `--disallowedTools` argument of every headless launch, sandboxed or not, and is read by `shipmill verify`'s simulation; `SendMessage` and `ListAgents` stay allowed; D-156 records the rule. It asks before it lands (zone `security`) and waits for another session's review.\n\nStill open on this issue after it merges: (C), the two start measurements on the host and the full-isolation decision for #2233.\n\n<!-- shipmill:agent -->",
+      "created_at": "2026-12-09T10:10:57Z",
+      "updated_at": "2026-12-09T10:10:57Z",
+      "html_url": "https://github.com/shipmill/shipmill/issues/2496#issuecomment-7547585899"
+     },
+     {
+      "id": 7774512142,
+      "user": {
+       "login": "shipmill-romamo[bot]",
+       "type": "Bot"
+      },
+      "author_association": "CONTRIBUTOR",
+      "body": "Triage: **postponed to v2 phase 4.3** (the gate and its tick), on `@romamo`'s decision of 2026-12-16 accepting the shipmill v2 architecture (`docs/v2-architecture.md`, #3005). Its build merged (#2517); the rest, measuring a session's start with and without the user's skills, belongs to 4.3's session launch.\n\nNothing new starts on a command's old code once its move is scheduled; the move writes it fresh on the core and deletes the old code (section 4). It comes back when that phase's package first changes in a stable release.\n\nRevisit on: `src/shipmill/reconcile/**`\n\n<!-- shipmill:agent -->",
+      "created_at": "2026-12-16T14:40:24Z",
+      "updated_at": "2026-12-16T14:40:24Z",
+      "html_url": "https://github.com/shipmill/shipmill/issues/2496#issuecomment-7774512142"
+     },
+     {
+      "id": 7774710272,
+      "user": {
+       "login": "shipmill-romamo[bot]",
+       "type": "Bot"
+      },
+      "author_association": "CONTRIBUTOR",
+      "body": "Unlinked from shipmill/shipmill#2532: it no longer holds this item (`shipmill unlink`).\n\n<!-- shipmill:agent -->\n",
+      "created_at": "2026-12-16T14:46:53Z",
+      "updated_at": "2026-12-16T14:46:53Z",
+      "html_url": "https://github.com/shipmill/shipmill/issues/2496#issuecomment-7774710272"
+     },
+     {
+      "id": 7809807303,
+      "user": {
+       "login": "shipmill-romamo[bot]",
+       "type": "Bot"
+      },
+      "author_association": "CONTRIBUTOR",
+      "body": "How shipmill read this item's prose:\n<!-- shipmill:readings -->\nRead as (the body, edited 2026-12-08 15:39, readings v1): nothing shipmill acts on.\n<!-- shipmill:read of=body edited=2026-12-08T15:39:58Z v=1 -->\nRead as (comment 7541962232, edited 2026-12-09 05:58, readings v1): answers comment 7526188713; with option 1.\n<!-- shipmill:read of=7541962232 edited=2026-12-09T05:58:51Z v=1 question=7526188713 option=1 -->\n\nWritten by shipmill.\n<!-- shipmill:agent -->",
+      "created_at": "2026-12-17T14:50:52Z",
+      "updated_at": "2026-12-17T14:51:10Z",
+      "html_url": "https://github.com/shipmill/shipmill/issues/2496#issuecomment-7809807303"
+     },
+     {
+      "id": 7811163472,
+      "user": {
+       "login": "shipmill-romamo[bot]",
+       "type": "Bot"
+      },
+      "author_association": "CONTRIBUTOR",
+      "body": "Triage verdict: postponed; revisit on src/shipmill/reconcile/**.\n<!-- shipmill:verdict word=postponed revisit=src/shipmill/reconcile/** -->\n\nTriage: **postponed to v2 phase 4.3** (the gate and its tick), restated in spec 160's verdict grammar so the issue no longer reads LEGACY. Its build merged (#2517); the rest, measuring a session's start with and without the user's own skills, belongs to 4.3's session launch.\n\nChecked again on `main` at 5e913faac: `src/shipmill/reconcile/` doesn't exist and `docs/v2-architecture.md` is unchanged since #3005, so phase 4.3 hasn't started.\n\nRevisit on: `src/shipmill/reconcile/**`\n\nWritten by shipmill.\n<!-- shipmill:agent -->",
+      "created_at": "2026-12-17T15:34:59Z",
+      "updated_at": "2026-12-17T15:34:59Z",
+      "html_url": "https://github.com/shipmill/shipmill/issues/2496#issuecomment-7811163472"
+     },
+     {
+      "id": 7879759255,
+      "user": {
+       "login": "shipmill-romamo[bot]",
+       "type": "Bot"
+      },
+      "author_association": "CONTRIBUTOR",
+      "body": "Triage verdict: postponed; revisit on src/shipmill/reconcile/**.\n<!-- shipmill:verdict word=postponed revisit=src/shipmill/reconcile/** -->\n\nTriage: **postponed** still, decided again at v0.355.0. This read REVISIT because the range from v0.338.0 to v0.355.0 changed 322 files, past GitHub's 300-file compare cap, so the revisit path went unchecked (#3167). Nothing it was postponed on moved: `src/shipmill/reconcile/` doesn't exist on `main` at b7885f71e yet. The reason and the plan in the verdict of 2026-12-17 stand.\n\nRevisit on: `src/shipmill/reconcile/**`\n\nWritten by shipmill.\n<!-- shipmill:agent -->\n",
+      "created_at": "2026-12-20T03:30:02Z",
+      "updated_at": "2026-12-20T03:30:02Z",
+      "html_url": "https://github.com/shipmill/shipmill/issues/2496#issuecomment-7879759255"
+     },
+     {
+      "id": 7937110426,
+      "user": {
+       "login": "shipmill-romamo[bot]",
+       "type": "Bot"
+      },
+      "author_association": "CONTRIBUTOR",
+      "body": "Triage verdict: postponed; revisit on src/shipmill/reconcile/**.\n<!-- shipmill:verdict word=postponed revisit=src/shipmill/reconcile/** -->\n\nTriage: **postponed** still, decided again at v0.375.0. This read REVISIT because the range from v0.355.0 to v0.375.0 changed 310 files, past GitHub's 300-file compare cap, so the revisit path went unchecked (#3167, open under #2683). Nothing it was postponed on moved: `git diff --name-only v0.355.0 v0.375.0 -- src/shipmill/reconcile` lists nothing, and `src/shipmill/reconcile/` doesn't exist on `main` at 61dc61a7c (v2 is in phase 4.0, the core). The reason and the plan in the verdict of 2026-12-17 stand.\n\nRevisit on: `src/shipmill/reconcile/**`\n\nWritten by shipmill.\n<!-- shipmill:agent -->\n",
+      "created_at": "2026-12-22T04:30:43Z",
+      "updated_at": "2026-12-22T04:30:43Z",
+      "html_url": "https://github.com/shipmill/shipmill/issues/2496#issuecomment-7937110426"
+     },
+     {
+      "id": 8009736791,
+      "user": {
+       "login": "shipmill-romamo[bot]",
+       "type": "Bot"
+      },
+      "author_association": "CONTRIBUTOR",
+      "body": "Triage verdict: postponed; revisit on src/shipmill/reconcile/**.\n<!-- shipmill:verdict word=postponed revisit=src/shipmill/reconcile/** -->\n\nTriage: **postponed** still, decided again at v0.390.0. This read REVISIT for the same reason as at v0.375.0: the range from v0.375.0 to v0.390.0 changed 331 files, past GitHub's 300-file compare cap, so the revisit path went unchecked (#3167, open under #2683). Nothing it was postponed on moved: `git diff --name-only v0.375.0 v0.390.0 -- src/shipmill/reconcile` lists nothing, and `src/shipmill/reconcile/` doesn't exist on `main` at e503b6171 (v2 is in phase 4.1, the reads of spec 169; the gate's tick is 4.3). The reason and the plan in the verdict of 2026-12-17 stand.\n\nRevisit on: `src/shipmill/reconcile/**`\n\nWritten by shipmill.\n<!-- shipmill:agent -->\n",
+      "created_at": "2026-12-23T21:35:57Z",
+      "updated_at": "2026-12-23T21:35:57Z",
+      "html_url": "https://github.com/shipmill/shipmill/issues/2496#issuecomment-8009736791"
+     },
+     {
+      "id": 8044218583,
+      "user": {
+       "login": "shipmill-romamo[bot]",
+       "type": "Bot"
+      },
+      "author_association": "CONTRIBUTOR",
+      "body": "Triage verdict: postponed; revisit on src/shipmill/reconcile/**.\n<!-- shipmill:verdict word=postponed revisit=src/shipmill/reconcile/** -->\n\nTriage: **postponed** still, decided again at v0.402.0.\n\nThis read REVISIT because the range from the stable tag before the last verdict to v0.402.0 lists 671 files, past GitHub's 300-file compare cap, so the revisit paths went unchecked (#3167; asked on it whether to build it now).\nChecked with `git diff --name-only e503b6171 v0.402.0` (`main` at the last verdict) on the revisit paths: nothing under them changed; `src/shipmill/reconcile/` doesn't exist. The reason and the plan in the last verdict stand.\n\nRevisit on: `src/shipmill/reconcile/**`\n\nWritten by shipmill.\n<!-- shipmill:agent -->\n",
+      "created_at": "2026-12-24T19:35:55Z",
+      "updated_at": "2026-12-24T19:35:55Z",
+      "html_url": "https://github.com/shipmill/shipmill/issues/2496#issuecomment-8044218583"
+     }
+    ]
+   }
+  }
+ },
+ "runs": [
+  {
+   "name": "read",
+   "args": [
+    "readings",
+    "show",
+    "2496"
+   ],
+   "code": 0,
+   "answer": {
+    "item": "shipmill/shipmill#2496",
+    "texts": [
+     {
+      "of": "body",
+      "author": "romamo",
+      "edited": "2026-12-08T15:39:58Z",
+      "state": "read",
+      "reading": {}
+     },
+     {
+      "of": "7541962232",
+      "author": "romamo",
+      "edited": "2026-12-09T05:58:51Z",
+      "state": "read",
+      "reading": {
+       "question": "7526188713",
+       "option": "1"
+      }
+     }
+    ]
+   },
+   "writes": []
+  }
+ ]
+}

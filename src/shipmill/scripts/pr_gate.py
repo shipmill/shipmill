@@ -463,7 +463,6 @@ from shipmill import (
     marker_text,
     model,
     question_family,
-    readings,
     review_marks,
     thread_marks,
     verdicts,
@@ -497,6 +496,7 @@ from shipmill.domain.gate.merge_verdict import FAILED as FAILED
 from shipmill.domain.gate.merge_verdict import REFUSED as REFUSED
 from shipmill.domain.gate.verdict_inputs import INPUTS, Inputs, cut_off, unkeyed
 from shipmill.domain.grammar import BACKTICKED, FILES_LINE
+from shipmill.domain.items import readings
 from shipmill.domain.measures.weekly import covered
 from shipmill.errors import ReleaseError
 from shipmill.forge import permission

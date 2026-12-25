@@ -20,9 +20,9 @@ from .test_v2_imports import RE_ALLOWED, SRC, imports, under
 
 T0 = dt.datetime(2026, 12, 15, 9, 0, tzinfo=dt.UTC)
 LOCAL = "/dev/disk3s5 on / (apfs, local, journaled)\n"
-TRIAGE_READS = ("shipmill.state", "shipmill.item_facts", "shipmill.readings", "shipmill.item_cache")
-"""The triage read (`state.triage`), its extraction of an item's facts and texts, the readings
-it derives, and the old cache module that reads through them"""
+TRIAGE_READS = ("shipmill.state", "shipmill.item_facts", "shipmill.item_cache")
+"""The triage read (`state.triage`), its extraction of an item's facts and texts, and the old cache module
+that reads through them"""
 
 
 def modules(*packages: str) -> list[Path]:

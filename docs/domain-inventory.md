@@ -340,9 +340,10 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 |---|---|---|---|
 | `model.MARKS`, `model.MarkKind`, `model.MarkKey`, `model.KeyType`, `model.Writer` | the one registry of marker kinds (spec 160): each kind's typed keys, who may write it, its meaning and its visible line's template; append-only, listed in `docs/foundation.md`'s Markers | `model` | `marker_text` |
 | `model.Marker`, `model.MarkSpot`, `model.Malformed`, `model.Token`, `model.CommentRef` | one marker's kind and typed values, where it stood, and a line that breaks the grammar | `marker_text.parse`, a writer through `Marker.of` | `marker_text.render` |
-| `model.TextFacts`, `model.owed`, `model.bound`, `model.read_marks`, `model.prose_rule` | a body's or comment's facts without its text, and the rule that holds an item `UNREAD` for a text owed a reading or `MARKER_MALFORMED` for a malformed line of shipmill's own (spec 160, D-198), or `LEGACY` for a text of shipmill's own written before the grammar (`model.is_legacy`, `model.legacy_rule`, D-199); dormant until the triage read takes it | `readings.facts` | `readings.show`, `readings.record` |
+| `model.TextFacts`, `model.owed`, `model.bound`, `model.read_marks`, `model.prose_rule` | a body's or comment's facts without its text, and the rule that holds an item `UNREAD` for a text owed a reading or `MARKER_MALFORMED` for a malformed line of shipmill's own (spec 160, D-198), or `LEGACY` for a text of shipmill's own written before the grammar (`model.is_legacy`, `model.legacy_rule`, D-199); dormant until the triage read takes it | `domain.items.readings.facts` | `ops.readings` |
 | about 90 regexes over `<!-- shipmill` lines in 36 modules | each marker kind's own spelling and parse (spec 160's Problem) | their modules | their modules, until spec 160's build moves them onto `marker_text` |
-| `readings.RecordRequest` | `readings record`: the item `number`, the text it reads (`of`), `edited`, `keys` (spec 160) | `cli` | `cli` |
+| `ops.readings.TextReading` | `readings record`: the item `number`, the text it reads (`of`), `edited`, `keys` (spec 160) | `commands.readings_record` | `ops.readings` |
+| `domain.items.texts.ItemTexts` | an item's body and comments with the times a reading binds to, its assignees, and the App's or the person's login (spec 171) | `forge.item_texts` | `ops.readings` |
 
 ## Part 2: Where declarations of one concept disagree
 
@@ -912,7 +913,7 @@ the issue that splits it.
 | `product` | Model | `docs/product.md`'s direction, with its edits |
 | `product_home` | Adapter | reads the home's direction through the read token (spec 071) |
 | `propose` | Operations | opens or updates the release proposal issue of a lane |
-| `readings` | Operations | `shipmill readings record` and `show` (spec 160): a person's prose read once, its reading recorded in the item's one readings comment; its readers are declared in `domain/items/readings.py` since spec 169, which the flat module imports back |
+| `ops.readings` | Operations | `shipmill readings record` and `show` (spec 160): a person's prose read once, its reading recorded in the item's one readings comment; its readers are declared in `domain/items/readings.py` since spec 169, and the flat module is gone since spec 171 slice 11 |
 | `refused` | Adapter | the catalogue of refused config keys (D-64) |
 | `release_marks` | Model | the release and intake kinds' markers (spec 160): the one reader of the `propose`, `tag`, `incident`, `project-stopped` and `intake-held` pairs, and their writers' pairs |
 | `requires` | Adapter | the config's oldest shipmill (spec 031) |
