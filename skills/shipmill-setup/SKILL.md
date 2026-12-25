@@ -555,7 +555,7 @@ outlast the tick interval (`shipmill doctor` warns when it isn't more than the l
 interval, or the `--every` a job written before spec 138 carries); github-issue-resolve and github-issue-triage take theirs with `$CR claim <N>`.
 The claims are the repo's, not a gate's: two gates on one repo, or a gate and a session
 started by hand, share them, and a subject another holder claims is taken until its claim is
-released or lapses. `$CR claim --list` prints the live claims with their holders, under `claims`.
+released or lapses. `$CR claim --list` prints the live claims of open items with their holders, under `claims`.
 
 A gate runs up to `[agents] max_sessions` sessions at once (spec 116; default 1, 1 to 8).
 It applies in headless mode only (`mode = "headless"`), where the gate tracks each session

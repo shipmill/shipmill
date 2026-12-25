@@ -46,11 +46,15 @@ def run(
     parser.add_argument("--holder", type=Holder, help=f"who claims (default: ${HOLDER_ENV}, else a new id, printed)")
     default = f"[agents] claim_minutes, {CLAIM_MINUTES} when not set"
     parser.add_argument(
-        "--minutes", type=minutes, help=f"the lease, {MINUTES_MIN} to {MINUTES_MAX} (default: {default})"
+        "--minutes",
+        type=minutes,
+        help=f"the lease, {MINUTES_MIN} to {MINUTES_MAX} (default: {default}; a renewal without it never ends sooner)",
     )
     what = parser.add_mutually_exclusive_group()
     what.add_argument("--release", action="store_true", help="end the holder's claim")
-    what.add_argument("--list", action="store_true", help="the live claims, the first to lapse at the top")
+    what.add_argument(
+        "--list", action="store_true", help="the live claims of open items, the first to lapse at the top"
+    )
     what.add_argument(
         "--build",
         action="store_true",
@@ -60,7 +64,8 @@ def run(
     if args.list:
         if args.number is not None or args.holder is not None or args.minutes is not None:
             parser.error("--list takes no number, --holder or --minutes: it lists every claim")
-        return listing(ClaimRefs.of(at(args.repo, NAME, write=False).writer), clock())
+        refs = ClaimRefs.of(at(args.repo, NAME, write=False).writer)
+        return listing(refs, refs.closed, clock())
     if args.number is None:
         parser.error("give the issue's or pull request's number, or --list")
     if args.release and args.minutes is not None:
@@ -75,7 +80,8 @@ def run(
         return release(hub, item, holder, clock())
     now = clock()
     until = Until.at(now + dt.timedelta(minutes=args.minutes or lease(here)))
-    return claim(hub, item, holder, until, now, functools.partial(start, here, item) if args.build else None)
+    ready = functools.partial(start, here, item) if args.build else None
+    return claim(hub, item, holder, until, now, ready, asked=args.minutes)
 
 
 def lease(here: Desk[object]) -> int:

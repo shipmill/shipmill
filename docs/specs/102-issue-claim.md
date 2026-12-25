@@ -189,11 +189,14 @@ A new command (`src/shipmill/cli.py`):
   <time>`, and exits 1
 - `shipmill claim <N> --holder <id>` (or the environment's `SHIPMILL_CLAIM_HOLDER`): renews that
   holder's live claim, or takes `#N` when it is free or lapsed, exit 0; exits 1 as above when
-  another holder's claim is live
+  another holder's claim is live. Without `--minutes` a renewal never ends the claim sooner than it
+  did; `--minutes` sets the lease asked for (#2860)
 - `shipmill claim <N> --release --holder <id>`: releases that holder's claim, exit 0; exits 1
   when the live claim is another holder's, and 0 with `#<N> not claimed` when there is none
-- `shipmill claim --list`: prints each live claim as `#<N> <holder> until <time>`, and each
-  unreadable one, oldest `until` first; `--json` prints them as a list of objects
+- `shipmill claim --list`: prints each live claim of an open item as `#<N> <holder> until <time>`,
+  and each unreadable one, oldest `until` first; `--json` prints one object with them under `claims`
+  (spec 171). It reads which items are closed in one query per 100 of them; when that read fails it
+  lists every claim and says why it can't tell (#2860)
 - `--repo owner/name` as the other commands take it; it writes as the App where `[agents]
   app_id` is set, else as `[agents] identity` says, as `shipmill gh` does (D-14, D-54), and
   exits 2 on a malformed `N` or `--minutes`, a failed read, or a failed write that doesn't read
@@ -225,9 +228,9 @@ A new command (`src/shipmill/cli.py`):
 - S-102-8: a LAUNCH claims each subject of its cut item with holder `gate <session id>` (an interactive launch: a UUID the gate takes, kept in `gate.json`'s `claims`) and `until` now plus `claim_minutes` before it starts the session, and the session's env carries `SHIPMILL_CLAIM_HOLDER` with that holder; `shipmill gate` writes them as `shipmill claim` does, and on a repo with no writer of claims reads and writes none; a dry run writes no claim
 - S-102-9: a tick that finds its session still working, headless or interactive, renews each of its live claims less than half of `claim_minutes` from its `until`, and none further out; the first tick that walks after the session's end releases its claims, before its walk, by a move whose `until` is the time of the write
 - S-102-10: a walk that meets no item with subjects runs no claims query, and the claims read is REST `git/matching-refs/shipmill/claims/`, paged, plus one GraphQL `object(oid:)` query per 100 claims for their messages
-- S-102-11: `shipmill claim <N>` exits 0 and prints `claimed #<N> until <time> as <holder>` on a free or lapsed number; exits 1 printing `#<N> claimed by <holder> until <time>` with no write on another holder's live claim; and with `--holder` or `SHIPMILL_CLAIM_HOLDER` naming the live claim's own holder renews it, exit 0
+- S-102-11: `shipmill claim <N>` exits 0 and prints `claimed #<N> until <time> as <holder>` on a free or lapsed number; exits 1 printing `#<N> claimed by <holder> until <time>` with no write on another holder's live claim; and with `--holder` or `SHIPMILL_CLAIM_HOLDER` naming the live claim's own holder renews it, exit 0; without `--minutes` that renewal keeps the later of the claim's `until` and now plus `claim_minutes`, and with `--minutes` it sets the lease asked for, a shorter one included (amended in #2860)
 - S-102-12: `shipmill claim <N> --release --holder <id>` releases that holder's claim (exit 0), exits 1 on another holder's live claim, and exits 0 printing `#<N> not claimed` when there is none
-- S-102-13: `shipmill claim --list` prints the live claims as `#<N> <holder> until <time>`, oldest `until` first, leaves lapsed ones out, names a claim commit whose message isn't the three lines as `unreadable`, and `--json` prints the same as a list
+- S-102-13: `shipmill claim --list` prints the live claims as `#<N> <holder> until <time>`, oldest `until` first, leaves lapsed ones and those of closed items out, names a claim commit whose message isn't the three lines as `unreadable`, and `--json` prints the same under `claims`; it reads the items' states in one query per 100 listed claims, none when there is no claim to list, and when that read fails it lists every claim and says why in `unread` (amended in #2860)
 - S-102-14: `shipmill claim` exits 2 on a malformed number, a `--minutes` outside 15 to 1440, or `--release` without a holder, before any write
 - S-102-15: `[agents] claim_minutes` defaults to 60 and the config refuses a value that isn't an integer from 15 to 1440; `shipmill doctor` warns when it isn't more than the launchd job's interval
 - S-102-16: a claim's create, renewal, take-over, release, and delete (S-102-18) call only the `git/commits` and `git/refs` endpoints, GraphQL's `updateRefs` mutation, the one GraphQL `repository { id }` read per client that `updateRefs` needs, and the REST read-back of the ref after a failed `updateRefs` move, and no issue, comment, label, or pull request endpoint, and a subject whose only writes since its hand are its claim's still reads idle under S-061-4

@@ -269,7 +269,7 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 | `domain/gate/claim.Claim` | `number`, `holder`, `until` | `ops/claim` | `gate`, `ops/item_answer`, `start`, `walk` |
 | `ops/claim.ClaimRead` | `number`, `tip`, `claim` of a claim ref | `ops/claim` | `gate` |
 | `ops/claim.Claimed` | `item`, `outcome`, `holder`, `until` of `shipmill claim`, and the `take` read for `--build` | `ops/claim` | `views/claim` |
-| `ops/claim.ClaimList` | the `claims` of `shipmill claim --list` | `ops/claim` | `views/claim` |
+| `ops/claim.ClaimList` | the `claims` of `shipmill claim --list`, and why the items' states are `unread` | `ops/claim` | `views/claim` |
 | `domain/gate/claim_hub.ClaimsHub` | Protocol: the git reads and writes claims need | `forge/claim_refs` | `ops/claim`, `cli`, `gate` |
 | `store/launches.Claimed` | `holder`, `numbers`, `until` a launch wrote (`gate.json`) | `gate` | `gate` |
 | `gate.ClaimsOnce` | a tick's claims, read at most once | `gate` | `gate` |

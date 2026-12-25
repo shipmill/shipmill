@@ -128,13 +128,24 @@ type Start = Callable[[Claim | None], ItemGraph]
 
 
 def claim(
-    hub: ClaimsHub, item: ItemRef, holder: Holder, until: Until, now: dt.datetime, start: Start | None = None
+    hub: ClaimsHub,
+    item: ItemRef,
+    holder: Holder,
+    until: Until,
+    now: dt.datetime,
+    start: Start | None = None,
+    asked: int | None = None,
 ) -> Claimed:
-    """Take the item's claim, take over one that holds nothing, or renew the holder's own. With start, only
-    when the item may be built now"""
-    wanted = Claim(ClaimNumber(item.number), holder, until)
+    """Take the item's claim, take over one that holds nothing, or renew the holder's own, which ends no
+    sooner than it did unless until is the minutes asked for by name. With start, only when the item may be
+    built now"""
+    number = ClaimNumber(item.number)
     reads = read_claims(hub)
-    read = _of(reads, wanted.number)
+    read = _of(reads, number)
+    own = read.claim if read is not None and read.held_by(holder, now) else None
+    if own is not None and asked is None:
+        until = max(until, own.until, key=lambda end: end.value)
+    wanted = Claim(number, holder, until)
     take = None
     if start is not None:
         take = _start_take(start(others(reads, (holder,), now).get(item.number)), item)
@@ -145,13 +156,14 @@ def claim(
     try:
         if swap(hub, read, wanted) is not None:
             return _ended(item, Outcome.CLAIMED, wanted, take)
-        stands = _standing(hub, wanted.number, now)
+        stands = _standing(hub, number, now)
     except ShipmillError as error:  # a rerun with another holder would read this run's own claim as someone's
         build = "" if start is None else " --build"  # the rerun reads the start again
-        again = f"run `{cli_command()} claim {item.number}{build} --holder {shlex.quote(str(holder))}` again"
+        minutes = "" if asked is None else f" --minutes {asked}"  # without them it keeps a longer lease
+        again = f"run `{cli_command()} claim {item.number}{build}{minutes} --holder {shlex.quote(str(holder))}` again"
         raise ShipmillError(str(error), error.fix or again) from error
-    own = stands is not None and stands.holder == holder  # the holder's other renewal won
-    return _ended(item, Outcome.CLAIMED if own else Outcome.HELD, stands, take)
+    renewed = stands is not None and stands.holder == holder  # the holder's other renewal won
+    return _ended(item, Outcome.CLAIMED if renewed else Outcome.HELD, stands, take)
 
 
 def release(hub: ClaimsHub, item: ItemRef, holder: Holder, now: dt.datetime) -> Claimed:
@@ -206,16 +218,30 @@ class Listed:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ClaimList(Result):
+    """The claims of open items. `unread` is why the items' states couldn't be read, and then every claim is
+    listed"""
+
     claims: tuple[Listed, ...]
+    unread: str | None = None
 
 
-def listing(hub: ClaimsHub, now: dt.datetime) -> ClaimList:
-    """The live claims, the one that lapses first at the top, then the unreadable ones by number"""
+type Closed = Callable[[Sequence[int]], Collection[int]]
+"""Which of the numbers are closed items"""
+
+
+def listing(hub: ClaimsHub, closed: Closed, now: dt.datetime) -> ClaimList:
+    """The live claims of open items, the one that lapses first at the top, then the unreadable ones by number"""
     reads = read_claims(hub)
     live = sorted((r.claim for r in reads if r.claim and r.claim.live(now)), key=lambda c: c.until.value)
     rows = [Listed(c.number.value, c.holder, c.until, False) for c in live]
     rows += [Listed(r.number.value, None, None, True) for r in reads if r.claim is None]
-    return ClaimList(NAME, claims=tuple(rows))
+    if not rows:
+        return ClaimList(NAME, claims=())
+    try:
+        done = closed([row.number for row in rows])
+    except ShipmillError as error:
+        return ClaimList(NAME, claims=tuple(rows), unread=str(error))
+    return ClaimList(NAME, claims=tuple(row for row in rows if row.number not in done))
 
 
 # -- a gate's tick -------------------------------------------------------------------------------

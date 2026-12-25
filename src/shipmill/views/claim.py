@@ -22,9 +22,10 @@ def claimed_lines(found: Claimed, asked: tuple[str, ...] = ()) -> list[str]:
 
 
 def list_lines(found: ClaimList, asked: tuple[str, ...] = ()) -> list[str]:
-    return [
+    rows = [
         f"#{c.number} unreadable" if c.unreadable else f"#{c.number} {c.holder} until {c.until}" for c in found.claims
     ]
+    return rows if found.unread is None else [*rows, f"can't tell which of these items are closed: {found.unread}"]
 
 
 CLAIMED = View(
@@ -34,6 +35,6 @@ CLAIMED = View(
     exits=Exits("outcome", {o: int(o in (Outcome.HELD, Outcome.NOT_READY)) for o in Outcome}),
 )
 
-LISTED = View(ClaimList, text=("claims",), exception=list_lines)
+LISTED = View(ClaimList, text=("claims", "unread"), exception=list_lines)
 
 VIEWS = (CLAIMED, LISTED)

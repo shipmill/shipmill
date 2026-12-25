@@ -403,7 +403,7 @@ the gate afterwards.
 | 6 | #3152, #2967, #3143 |
 | 9 | #2858 |
 | 11 | #3015 |
-| 13 | #2860, #3228, #3217 |
+| 13 | #2860, #3217 |
 | 14 | #3242's code half: the rule each relay code names; the rest of #3226, the repeats of `goal-plan answer`: its relay is always written, since a note moves no plan, and a later note with the same choice is the one skipped |
 | 15 | #3238, #2862, #3117, #2580, #3354 |
 | 16 | #2815, #3225, #3309, #3335 (the writer's half); #2968, unless its open pull request #2971 lands first |
@@ -411,6 +411,9 @@ the gate afterwards.
 | 22 | #2776 |
 | 23 | #3310, #3229, #3316 |
 | 25 | #3214, #2869, #2800 |
+
+#3228 left slice 13 for the spec of 4.3: refusing a write because the item changed since its claim is a
+new rule.
 
 A bug whose fix would need a new rule is not decided in a move. Its issue gets a new body naming the
 new module and waits for its own answer: #2813, #2981, #2987 and #3247. #3227 left slice 6 for the spec of
