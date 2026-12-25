@@ -153,9 +153,9 @@ No proposal reads these counts, and the retro still never edits `[decisions]`.
 - D-48
 - D-68
 - D-70
-- D-85
+- D-229
 - D-89
-- D-93
+- D-228
 
 ## Issues
 

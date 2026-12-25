@@ -723,6 +723,7 @@ entry that supersedes it, never by editing an old one.
 - Why: A relay writes the option the maintainer picked as AskUserQuestion lists it, 1. Take every recommendation, which took neither the number-alone nor the text-alone path, so shipmill gh pr merge refused spec pull requests the maintainer had approved with the answer doesn't take the recommended option (#1150). The number and the text naming the same option is the same answer, said twice; `@romamo` chose this reading on #1150
 - Applies to: skills/github-ship-watch/scripts/retro.py, skills/github-pr-triage/scripts/pr_gate.py, skills/github-issue-triage/references/needs-decision.md, docs/specs/055-landing-rules-in-code.md, docs/specs/030-decision-policy.md
 - Enforced by: tests/test_retro.py and tests/test_pr_gate.py (test_s055_19_*)
+- Superseded by: D-229
 
 ## D-86: The permission notice reads its App's whole installation, read only and outside sessions
 
@@ -790,6 +791,7 @@ entry that supersedes it, never by editing an old one.
 - Why: Any note in a relay made it the person's own words, so the gate asked again with no fixed reason: relaying 1. Take every recommendation: items 1-7 as written read as the answer doesn't take the recommended option (#1222). A relaying session needs to keep what it verified on the thread, and a refusal the maintainer can read beats a silent re-ask. Decided by `@romamo` on #1222 (option 1, relayed 2026-11-18); making Basis: decide per zone is a later policy
 - Applies to: skills/github-ship-watch/scripts/retro.py, skills/github-pr-triage/scripts/pr_gate.py, skills/github-issue-triage/references/needs-decision.md, skills/github-pr-triage/SKILL.md, docs/specs/055-landing-rules-in-code.md, needs-decision answers, Decision by
 - Enforced by: tests/test_pr_gate.py and tests/test_retro.py (test_d93_*)
+- Superseded by: D-228
 
 ## D-94: Private terms and secret sources live in a machine file outside every repo, and no session can switch the leak check off
 
@@ -873,6 +875,7 @@ entry that supersedes it, never by editing an old one.
 - Why: A relayed answer to a question already counts (D-93), but a relayed veto did not, so a vetoed security default nearly landed with nothing holding it (#1482); a veto given in chat should stop a merge as one written on the item does. Decided by `@romamo` on #1482 (option 1, relayed 2026-11-24)
 - Applies to: skills/github-issue-triage/scripts/triage_state.py, skills/github-pr-triage/scripts/pr_gate.py, skills/github-ship-watch/scripts/retro.py, docs/specs/030-decision-policy.md, skills/github-issue-triage/references/needs-decision.md
 - Enforced by: the triage_state.py and pr_gate.py tests (with the implementing PR)
+- Superseded by: D-230
 
 ## D-104: An agent never decides on its own on an item that names a published vulnerability
 
@@ -1520,6 +1523,7 @@ entry that supersedes it, never by editing an old one.
 - Why: A session relayed the lifting of a shipmill:waits-on hold in the Decision by grammar, its answer line prose that takes no option; the gate read it as the newest answer to the PR's open question, asked that question again though the maintainer had answered 1, and the PR missed its land window (#2625). Decided by `@romamo` on #2625 (option 1, relayed 2026-12-12); a separate form for lifting a hold (option 2) was not taken
 - Applies to: skills/github-ship-watch/scripts/retro.py, skills/github-pr-triage/scripts/pr_gate.py, src/shipmill/answer.py, src/shipmill/cli.py, src/shipmill/item_status.py, skills/github-issue-triage/references/needs-decision.md, skills/github-pr-triage/SKILL.md, docs/specs/055-landing-rules-in-code.md, needs-decision answers, Decision by
 - Enforced by: tests/test_relay_names_question.py
+- Superseded by: D-231
 
 ## D-181: A decision note records the maintainer's choice on an item with no question
 
@@ -1895,3 +1899,47 @@ entry that supersedes it, never by editing an old one.
 - Why: domain took every pure module because a command had nowhere else to put logic of its own (every file of commands/ is a command, and S-169-8 lets a command take only another's read and result types), so one flat package of 67 modules repeated 19 class names and held a chart, a count table and an eval case only one command reads. Areas with a checked import table keep a neighbour's import a stated need, and the rename is cheapest before the rest of phase 4.1 lifts its rules (#3431)
 - Applies to: src/shipmill/domain/, src/shipmill/commands/, src/shipmill/views/states.py, src/shipmill/marker_text.py, tests/test_v2_imports.py, tests/test_v2_names.py, docs/v2-architecture.md, docs/specs/170-domain-areas.md
 - Enforced by: tests/test_v2_imports.py and tests/test_v2_names.py, with spec 170's build issues
+
+## D-227: v2's operations write through one writer, return what they print apart from what they wrote, and a spec built by several sessions names every file a build may edit by its full path
+
+- Decided: 2026-12-24, in shipmill/shipmill#3482
+- Rule: Spec 171 builds phase 4.2 of `docs/v2-architecture.md`. (1) Every write of an operation reaches GitHub through `forge.writer`, which chooses the identity (D-14, D-54, D-65), the budget's bucket (D-188), the agent marker and the leak check, and holds no rule about what a text says; the rules are the operation's. An operation returns an `ops.Effect`, its result beside its `Done`, and `store` follows the second. (2) Rewords D-224 (3) and S-169-6: a refusal's object keeps `next` (`you`, `maintainer` or `gate`) beside its four keys, for every command, and has `written` when a step failed after another write landed. (3) Rewords D-187 and D-189 in this alone: `shipmill gh` is routing, so the rules it still held about a plain comment, an edit, a label, a close and a merge are those operations', reached through `shipmill gh`; it refuses by naming the operation that owns a text or a malformed pair, whatever call writes it, as before, and prints what gh prints. (4) An answer's rules on its marker are D-228 to D-231. (5) Adds to D-224 (7): the closing-keyword module holds a fourth reading, a pull request's body before it is sent, for the credit of who decided: a keyword at the start of a line outside a fence and code, with all three reference forms. D-79 stands. (6) A spec whose build several sessions share names every file a build may edit by its full path in Behaviour, the importers of each module it deletes included, since that is what S-122-7 reads (D-139). (7) An unknown key of `.github/shipmill.toml` refuses an operation that reads a setting, and never the writer, which reads `[agents]` alone, so a pull request that fixes the config can be sent. (8) An operation reads its settings from origin/HEAD, never from the working tree, so a branch can't name its own maintainer; the merge gate goes on reading the merge base, and the writer reads the identity keys of [agents] in the working tree, so a plain comment needs no origin/HEAD
+- Why: thirteen hubs in one file and rules read back from a write's text kept every write on the old CLI (#3432, #2727); a caller needs whose step a refusal is, which v2's refusal object had dropped; and in phase 4.1 a build stopped until the maintainer answered because its spec named a module by a short path the merge gate doesn't read
+- Applies to: `src/shipmill/ops/`, `src/shipmill/forge/writer.py`, `src/shipmill/store/follow.py`, `src/shipmill/commands/`, `src/shipmill/commands/gh.py`, `src/shipmill/domain/items/closing.py`, `src/shipmill/ops/refusal.py`, `docs/specs/171-v2-operations.md`, `docs/v2-architecture.md`
+- Enforced by: tests of spec 171 (test_s171_*) and `tests/test_v2_imports.py`, with spec 171's build issues
+
+## D-228: A relayed answer is its relay marker alone, and one its marker refuses is asked again
+
+- Decided: 2026-12-24, in shipmill/shipmill#3482
+- Rule: Supersedes D-93, whose grammar read a relay line by line. A relayed answer is its `relay` marker (D-197): `by=` names who answered and counts only when it is a maintainer of the repo (D-89), `option=` the option taken, `own=yes` says the answer is the person's own words and takes no option, and `basis=` is recorded and changes no zone's outcome (a `never` zone stays the maintainer's own merge, S-055-11). The visible lines, a note among them, are for people and no reader reads them. A relay whose marker carries `refused=` counts as no answer, and as a maintainer's newest relay to its question it leaves the question open whatever an earlier one said: the question is asked again, and the session that asks says on the thread that the relay wasn't counted, never putting the `needs-decision` label back in silence
+- Why: since spec 160 every reader takes a relay by its marker (D-198), so D-93 described a grammar nothing parses, and a session that read it wrote relays by hand that no reader counts (#3242)
+- Applies to: `src/shipmill/domain/marks/question_family.py`, `src/shipmill/domain/items/item_rules.py`, `src/shipmill/scripts/pr_gate.py`, `src/shipmill/answer.py`, `skills/github-issue-triage/references/needs-decision.md`, needs-decision answers, Decision by
+- Enforced by: tests of spec 160 (test_s160_24*) and of spec 171 (test_s171_15*)
+- Supersedes: D-93
+
+## D-229: The option an answer takes is its marker's option key, never matched from its words
+
+- Decided: 2026-12-24, in shipmill/shipmill#3482
+- Rule: Supersedes D-85, which matched an answer's number and text to the option as listed. A relay's `option=`, or the `option=` of the `read` marker an agent recorded for a person's direct reply (D-198), names the option; no reader matches a number, an option's text or both. The operation that writes the key refuses an option the question doesn't list. The merge gate and the retro's count read the same key
+- Why: an agent reads a person's reply once and records what it concludes, so the matching D-85 fixed for one wording is done by no reader any more (D-198)
+- Applies to: `src/shipmill/domain/marks/question_family.py`, `src/shipmill/domain/items/item_rules.py`, `src/shipmill/scripts/pr_gate.py`, `src/shipmill/answer.py`, `src/shipmill/readings.py`, `skills/github-issue-triage/references/needs-decision.md`, needs-decision answers
+- Enforced by: tests of spec 160 (test_s160_24*) and of spec 171 (test_s171_15*)
+- Supersedes: D-85
+
+## D-230: A relayed veto counts as the maintainer's own, read from its marker
+
+- Decided: 2026-12-24, in shipmill/shipmill#3482
+- Rule: Supersedes D-103 in how the veto is read, and keeps what it decided. A relay by the App whose marker says `veto=yes` and names a maintainer in `by=`, posted after an item's `decided` marker, is that maintainer's veto: the item reads VETOED, and the merge gate holds every pull request on the vetoed decision until a veto-handled comment follows it. A relay naming nobody the repo trusts, or whose marker is malformed, is no veto. `shipmill decision veto` writes it. Rewords D-62 in this alone: where the App is set, a veto the App didn't write is its author's own whatever agent marker it quotes (S-160-6), so a quoted line never loses a maintainer's veto; without the App, D-62 stands
+- Why: a veto given in chat stops a merge as one written on the item does (#1482), and D-103 named an answer line, `own: veto`, that nothing reads since spec 160 (#3242)
+- Applies to: `src/shipmill/domain/marks/question_family.py`, `src/shipmill/domain/items/item_rules.py`, `src/shipmill/scripts/pr_gate.py`, `src/shipmill/decision_veto.py`, `src/shipmill/veto.py`, `skills/github-issue-triage/references/needs-decision.md`
+- Enforced by: tests of spec 160 (test_s160_24*) and of spec 143 (test_s143_7*)
+- Supersedes: D-103
+
+## D-231: A relay names the question it answers in its marker, and a reader skips one naming another
+
+- Decided: 2026-12-24, in shipmill/shipmill#3482
+- Rule: Supersedes D-180 in where the name stands, and keeps what it decided. A relay's marker names the question comment it answers in `question=`, the id at the end of that comment's URL, and `shipmill decision answer` writes it. The merge gate, its issue-question hold, the retro's count and `items show` skip a relay naming another comment than the open question: it answers that question not and replaces no earlier answer. A relay without `question=`, written when the question's id couldn't be read, counts by its place, as an answer to the newest question before it. The hidden `shipmill:answers` line D-180 described is written and read by nothing
+- Why: a relay about something else once read as the newest answer, so the gate asked an answered question again (#2625); the marker's key holds that rule since spec 160, and the separate line is gone (#3242)
+- Applies to: `src/shipmill/domain/marks/question_family.py`, `src/shipmill/domain/items/item_rules.py`, `src/shipmill/scripts/pr_gate.py`, `src/shipmill/answer.py`, `skills/github-issue-triage/references/needs-decision.md`, needs-decision answers
+- Enforced by: tests/test_relay_names_question.py
+- Supersedes: D-180
