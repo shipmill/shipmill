@@ -13,7 +13,6 @@ import pytest
 
 from shipmill import question_family
 from shipmill.agent_marker import marked
-from shipmill.app_gh import BodyEdit, hold_relay_by_operation
 from shipmill.cli import main
 from shipmill.operations import Code, Refused
 from shipmill.question_family import relay_pair
@@ -22,6 +21,7 @@ from .test_app import BOT, FakeSigner, key_file
 from .test_app_gh import Host, ItemReads, Runner, as_app_1484, checkout, host
 from .test_app_token import MintApi
 from .test_product_token import HOME, ProductApi
+from .text_rules import checked, edit
 
 __all__ = ["host"]  # the fixture, shared with test_app_gh
 
@@ -117,15 +117,12 @@ def test_s143_8_a_veto_relay_by_hand_under_a_question_alone_is_refused(tmp_path:
 
 def test_s143_8_a_pull_request_review_comment_edit_is_no_relay() -> None:
     # no relay reader reads a review comment, so only an issue comment's edit can make a relay
-    argv = ["api", "-X", "PATCH", "repos/romamo/demo/pulls/comments/9", "-f", f"body={RELAY}"]
-    review = BodyEdit("gh api", "romamo/demo", "pulls/comments/9", RELAY, tuple(argv), (), (), True, True)
-    hold_relay_by_operation(argv, False, review)
-    issue = BodyEdit("gh api", "romamo/demo", "issues/comments/9", RELAY, tuple(argv), (), (), True, True)
-    with pytest.raises(Refused, match=r"a relay is written by its operation"):
-        hold_relay_by_operation(argv, False, issue)
-    shouted = BodyEdit("gh api", "romamo/demo", "Issues/Comments/9", RELAY, tuple(argv), (), (), True, True)
-    with pytest.raises(Refused, match=r"a relay is written by its operation"):  # gh api's path in any case
-        hold_relay_by_operation(argv, False, shouted)
+    with pytest.raises(Refused) as raised:  # its pair is still one no session writes
+        checked(edit(RELAY, "pulls/comments/9"), was="Before.")
+    assert raised.value.refusals[0].code is Code.WRITER_BY_OPERATION
+    for path in ("issues/comments/9", "Issues/Comments/9"):  # gh api's path in any case
+        with pytest.raises(Refused, match=r"a relay is written by its operation"):
+            checked(edit(RELAY, path))
 
 
 def test_s143_9_a_relay_by_hand_that_is_no_veto_never_reaches_the_question_hold(tmp_path: Path, host: Host) -> None:

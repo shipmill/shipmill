@@ -5,7 +5,6 @@ reaches the network: gh is a Runner, the comments read a Comments fake, GitHub M
 openssl FakeSigner"""
 
 import io
-import json
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -15,10 +14,11 @@ import pytest
 
 from shipmill import question_family
 from shipmill.agent_marker import PAIR
-from shipmill.app_gh import LabelEdit, label_edit
 from shipmill.cli import main
-from shipmill.decision_label import WITHDRAWN as WITHDRAWN_PAIR
+from shipmill.domain.items.label import LabelName
 from shipmill.errors import ReleaseError
+from shipmill.forge.gh_text import text_call
+from shipmill.ops.label_move import WITHDRAWN as WITHDRAWN_PAIR
 
 from . import threads
 from .conftest import guarded_home
@@ -26,6 +26,7 @@ from .test_agent_marker import HOST_IDENTITY
 from .test_app import BOT, REPO, FakeSigner, key_file
 from .test_app_gh import WITH_APP, Host, Runner, checkout
 from .test_app_token import FAKE_GH, MintApi, executable
+from .text_rules import unread
 
 
 @pytest.fixture
@@ -68,8 +69,8 @@ ASKED_BY_PERSON = [(BOT, "NONE", QUESTION), (MAINTAINER, "OWNER", QUESTION)]
 @dataclass
 class Comments:
     """Stands in for the gh that reads an item's comments: records each argv and env, and
-    prints each (login, association, body) as the jq filter would, one JSON line each; the
-    GraphQL read of the item's type (#1484) reads an issue"""
+    prints each (login, association, body) as the jq filter would, one JSON line each; the item
+    itself is an issue"""
 
     thread: list[tuple[str, str, str]] = field(default_factory=list)
     code: int = 0
@@ -77,8 +78,8 @@ class Comments:
 
     def __call__(self, argv: Sequence[str], env: Mapping[str, str]) -> tuple[int, str]:
         self.calls.append((list(argv), dict(env)))
-        if "graphql" in argv:
-            return self.code, json.dumps(["Issue", ""]) + "\n"
+        if argv[2].endswith("/issues/41"):
+            return self.code, threads.rest_item(41)
         return self.code, threads.rest_thread(self.thread, BOT, repo=REPO)  # each reply read as a session reads it
 
 
@@ -100,11 +101,11 @@ def gh(root: Path, args: list[str], host: Host, comments: Comments, key: Path | 
 
 
 def as_app(tmp_path: Path, args: list[str], host: Host, thread: list[tuple[str, str, str]]) -> Runner:
-    """args through shipmill gh as the App; gh ran them as given, after one read of the comments
-    (and, adding the label, one of the item's type, #1484)"""
+    """args through shipmill gh as the App; gh ran them as given, after one read of the item and
+    its comments"""
     comments = Comments(thread)
     runner = gh(checkout(tmp_path, WITH_APP), args, host, comments, key_file(tmp_path))
-    [(read, read_env)] = [(argv, env) for argv, env in comments.calls if "graphql" not in argv]
+    [(read, read_env)] = [(argv, env) for argv, env in comments.calls if "--paginate" in argv]
     [(argv, env)] = runner.calls
     assert read[1:4] == ["api", "--paginate", f"repos/{REPO}/issues/{args[2]}/comments"]
     assert argv[1:] == args
@@ -329,7 +330,7 @@ def test_1312_removing_the_label_from_an_item_a_person_parked_exits_2(tmp_path: 
 
 
 def test_1312_comments_that_cant_be_read_refuse_the_edit(tmp_path: Path, host: Host) -> None:
-    refused_as_app(tmp_path, ADD, host, [], "its comments can't be read.*exited 1.*the edit didn't run", code=1)
+    refused_as_app(tmp_path, ADD, host, [], "issues/41 exited 1, so the write didn't run", code=1)
 
 
 # -- every other edit, and other identities ------------------------------------------------------
@@ -345,7 +346,9 @@ def test_1312_comments_that_cant_be_read_refuse_the_edit(tmp_path: Path, host: H
     ],
 )
 def test_1312_other_edits_read_nothing(args: list[str]) -> None:
-    assert label_edit(args) is None
+    call = text_call(args, REPO, unread)
+    moved = None if call is None else call.write.labels
+    assert moved is None or LabelName("needs-decision") not in (*moved.adds, *moved.removes)
 
 
 def test_1312_as_the_host_the_label_moves_unread(tmp_path: Path, host: Host) -> None:
@@ -358,10 +361,10 @@ def test_1312_as_the_host_the_label_moves_unread(tmp_path: Path, host: Host) -> 
 @pytest.mark.parametrize(
     ("args", "edit"),
     [
-        (ADD, LabelEdit("gh issue edit", None, 41, True, False)),
+        (ADD, ("gh issue edit", REPO, 41, True, False)),
         (
-            ["pr", "edit", "-R", "o/r", "#7", "--remove-label", "x, needs-decision"],
-            LabelEdit("gh pr edit", "o/r", 7, False, True),
+            ["pr", "edit", "https://github.com/o/r/pull/7", "--remove-label", "x, needs-decision"],
+            ("gh pr edit", "o/r", 7, False, True),
         ),
         (
             [
@@ -373,15 +376,25 @@ def test_1312_as_the_host_the_label_moves_unread(tmp_path: Path, host: Host) -> 
                 "--remove-label",
                 "needs-decision",
             ],
-            LabelEdit("gh issue edit", "o/r", 9, True, True),
+            ("gh issue edit", "o/r", 9, True, True),
         ),
     ],
 )
-def test_1312_the_edit_names_its_item_and_the_way_the_label_goes(args: list[str], edit: LabelEdit) -> None:
-    assert label_edit(args) == edit
+def test_1312_the_edit_names_its_item_and_the_way_the_label_goes(
+    args: list[str], edit: tuple[str, str, int, bool, bool]
+) -> None:
+    call = text_call(args, REPO, unread)
+    assert call is not None and call.write.labels is not None
+    label, moved, ref = LabelName("needs-decision"), call.write.labels, call.write.one("the question")
+    assert (call.write.what, str(ref.repo), ref.number, label in moved.adds, label in moved.removes) == edit
 
 
 @pytest.mark.parametrize("targets", [[], ["41", "42"], ["main"]])
-def test_1312_an_edit_naming_no_one_item_exits_2(targets: list[str]) -> None:
-    with pytest.raises(ReleaseError, match="needs one issue by its number or URL"):
-        label_edit(["issue", "edit", *targets, "--add-label", "needs-decision"])
+def test_1312_an_edit_naming_no_one_item_exits_2(tmp_path: Path, host: Host, targets: list[str]) -> None:
+    refused_as_app(
+        tmp_path,
+        ["issue", "edit", *targets, "--add-label", "needs-decision"],
+        host,
+        [],
+        "one issue by its number or URL",
+    )

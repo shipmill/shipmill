@@ -2,10 +2,22 @@
 writes each. `held` is asked of every text that goes to GitHub as an agent's (S-160-3, S-160-7)"""
 
 from collections.abc import Collection, Mapping
+from dataclasses import dataclass
 from types import MappingProxyType
 
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.marks.codec import AGENT_KIND, FILED_KIND, MARKS, Malformed, Writer, written
+from shipmill.domain.marks.codec import (
+    AGENT_KIND,
+    FILED_KIND,
+    MARKS,
+    Malformed,
+    Marker,
+    Writer,
+    opening_lines,
+    signed,
+    spelled,
+    written,
+)
 
 OPERATION_WRITES: Mapping[str, str] = MappingProxyType(
     {
@@ -59,3 +71,56 @@ def held(text: str, composed: Collection[str] = ()) -> tuple[list[tuple[int, str
         elif kind in OPERATION_WRITES and kind not in composed:
             hand.append((line, kind))
     return hand, broken
+
+
+@dataclass(frozen=True, slots=True)
+class _Pair:
+    line: int
+    kind: str
+    keys: frozenset[tuple[str, str]]
+    opens: bool  # among the pairs that open the text, where alone a pair counts
+
+
+def _pairs(text: str) -> list[_Pair]:
+    opens = opening_lines(text)
+    return [
+        _Pair(line, found.kind, frozenset(spelled(found).items()), line in opens)
+        for line, _, found in written(text, ANY)
+        if isinstance(found, Marker)
+    ]
+
+
+def added(text: str, was: str, composed: Collection[str] = ()) -> list[tuple[int, str]]:
+    """The pairs an edit of `was` into `text` writes by hand, each with its line's number: a kind an
+    operation alone writes, with keys `was` doesn't hold in the same place. One quoted further down
+    and moved among the opening pairs is written, since a pair counts only there"""
+    held = {(one.kind, one.keys, opens) for one in _pairs(was) for opens in {one.opens, False}}
+    return [
+        (one.line, one.kind)
+        for one in _pairs(text)
+        if one.kind in OPERATION_WRITES and one.kind not in composed and (one.kind, one.keys, one.opens) not in held
+    ]
+
+
+def dropped(text: str, was: str) -> list[tuple[str, str]]:
+    """The pairs that open shipmill's own text `was` and that an edit into `text` drops or changes,
+    each as its kind and its two lines: a kind an operation alone writes, an item's `spec_for`, and a
+    verdict, whose word a session may change unless `triage verdict` wrote it"""
+    kept = {fact for one in _pairs(text) if one.opens for fact in _facts(one)}
+    lines = was.splitlines()
+    return [
+        (one.kind, "\n".join(lines[one.line - 2 : one.line]))
+        for one in (_pairs(was) if signed(was) else [])
+        if one.opens and (facts := _facts(one)) and facts[-1] not in kept
+    ]
+
+
+def _facts(pair: _Pair) -> list[tuple[str, frozenset[tuple[str, str]]]]:
+    """What a pair records that an edit has to keep, the narrowest last; none for one a session may drop"""
+    if pair.kind in OPERATION_WRITES:
+        return [(pair.kind, pair.keys)]
+    if pair.kind == "verdict":
+        by_operation = pair.keys & {("word", "implement")}
+        return [(pair.kind, frozenset()), *([(pair.kind, by_operation)] if by_operation else [])]
+    spec_for = frozenset(key for key in pair.keys if key[0] == "spec_for") if pair.kind == "item" else None
+    return [(pair.kind, spec_for)] if spec_for else []

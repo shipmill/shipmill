@@ -125,7 +125,7 @@ import sys
 import tempfile
 import time
 import webbrowser
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
@@ -218,11 +218,9 @@ from shipmill.app_create import (
     plan,
 )
 from shipmill.app_gh import (
-    DECIDED_IN,
     ISSUE_CREATE,
     NO_PAIRS,
     PR_CREATE,
-    BodyRead,
     ComposedPairs,
     GhCapture,
     GhFeed,
@@ -232,30 +230,21 @@ from shipmill.app_gh import (
     Merge,
     MergeReader,
     MergeReads,
-    body_edit,
     body_reader,
     bundled_repo_flag,
     capture_gh,
     created_body,
     creates_issue,
-    decided_in,
-    edited_args,
     feed_gh,
     has_agents,
-    hold_malformed_markers,
     hold_method,
-    hold_record_by_operation,
-    hold_relay_by_operation,
     hold_short_head,
-    hold_wait_by_operation,
-    hold_writer_by_operation,
     is_read,
-    label_edit,
-    marked_args,
     merge_flags,
     merge_of,
     named_method,
     named_repo,
+    on_github,
     origin_args,
     person_args,
     probe_gh,
@@ -300,7 +289,6 @@ from shipmill.commands import entry
 from shipmill.commands.frame import Desk, desk
 from shipmill.config import CONFIG_PATH, Table, config_path
 from shipmill.config import read as read_config
-from shipmill.decision_label import hold_label
 from shipmill.doctor import (
     CALLER,
     DOWNSTREAM_CALLER,
@@ -332,7 +320,9 @@ from shipmill.domain.items.credit import (
     with_parents,
 )
 from shipmill.domain.items.origin import (
+    GATE_ENV,
     ORIGIN_METHODS,
+    Origin,
     OriginLines,
     merge_origin,
     with_origin_trailers,
@@ -357,7 +347,8 @@ from shipmill.downstream import (
 from shipmill.errors import ReleaseError
 from shipmill.forge.claim_refs import ClaimRefs
 from shipmill.forge.credit_reads import CreditReader, GitHubCredit
-from shipmill.forge.item_hub import ItemHub
+from shipmill.forge.gh_text import DECIDED_IN, GROUP_FLAGS, BodyRead, TextCall, TextHub, decided_in, text_call
+from shipmill.forge.item_hub import VIEWER, ItemHub
 from shipmill.forge.relation import Reach, Relations
 from shipmill.forge.repo_gh import RepoGh
 from shipmill.forge.vet import Vet
@@ -430,7 +421,6 @@ from shipmill.github_budget import (
 )
 from shipmill.github_budget import SHIMS as BUDGET_SHIMS
 from shipmill.gitrepo import REMOTE, Git
-from shipmill.handoff_close import hold_close, issue_close
 from shipmill.hooks import HookTest, run_hook, self_test
 from shipmill.host_pause import HostSeams, host_dir, rate_probe
 from shipmill.init import RunsOn, init, init_caller, init_downstream, init_operate
@@ -491,7 +481,7 @@ from shipmill.operate import (
     summary,
 )
 from shipmill.operations import Refused
-from shipmill.ops import progress, reported
+from shipmill.ops import Effect, progress, reported, text_write
 from shipmill.ops.classify import classify_change
 from shipmill.ops.link import Link
 from shipmill.ops.link import link as link_items
@@ -2318,10 +2308,8 @@ def _gh(
     "decider", `issue create`, `pr create`, and `pr merge` run with the decider's stored user
     access token, and as the App after one stderr line saying why when there is none; every
     other command runs as the App (spec 051). shipmill's own `--decided-in <n>` of `issue
-    create` never reaches gh, in any mode. In every mode, the body a create writes ends with the agent
-    marker, and one that can't be marked exits 2 and gh never runs; an edit's body carries it
-    exactly when the record's current body does, read first with the same token, and one whose
-    current body can't be read exits 2 and gh never edits (spec 050). As the App, a `pr create`,
+    create` never reaches gh, in any mode. What a text, an edit, a label or a close may do is
+    `ops.text_write`'s to say, in every mode (S-171-38, S-171-39). As the App, a `pr create`,
     or `api`'s POST on `repos/<owner>/<repo>/pulls`, whose body's plan pr_gate.py's
     plan_problems refuses, by the default branch's docs/product.md, exits 2 before any token
     (S-055-17, `hold_plan`); so does one whose body's `Shipmill-Session:` and `Shipmill-Origin:`
@@ -2331,30 +2319,14 @@ def _gh(
     exits 2 unless it reads READY, and merges only the head it judged (S-055-1 to S-055-3,
     `hold_gate`); on QUEUED it first adds the base's [land.window] queued_label as the App, and
     a merge gh ran that exited 0 removes that label, as the App, when the pull request carries
-    it (S-056-8). As the App, an `issue edit` or `pr edit` that adds needs-decision exits 2
-    unless the item carries a question, and one that removes it unless a reply, a counted relay,
-    or a withdrawn marker follows the newest question, read with the App's token before gh runs
-    (#1312, `hold_label`); on a pull request it adds the label only under a question naming its
-    current head (#1484). In every mode a body whose first line is the needs-decision marker or a
-    decided marker, an edit writing a decided marker into a comment, and an allowing verdict exit 2
-    before any token or gh, save the ones spec 150's operations composed, which pass
-    composed_record (S-150-12, `hold_record_by_operation`); a write whose
+    it (S-056-8). In every mode a write whose
     text holds a private term (to a public repo), a secret's value, or a known token format
     exits 2 right before gh would run
     (spec 081, `_leak_check`). shipmill's own `--status` of `issue|pr comment <n>` never reaches gh:
     refused from the args alone before any token (S-090-4), it reads the item's comments as the
     identity the write goes out as and turns the comment into the create, or the PATCH, of the
-    writer's one status comment, which then runs every hold and check above (spec 090). In every
-    mode a comment whose first line is a `Decision by` header exits 2 with RELAY_BY_OPERATION
-    before any token or gh (S-143-8, S-150-13). In every mode a comment
-    whose first line is a waits-on marker exits 2 with WAIT_BY_OPERATION before any token or gh,
-    save the one `shipmill wait` composed, which passes composed_wait (S-147-10). In every mode a
-    text holding a line that claims a moved kind of spec 160's grammar and fails it exits 2 with
-    MARKER_MALFORMED before any token or gh (`hold_malformed_markers`), and a text, or an edit
-    against the body it replaces, holding a pair of a kind no session writes exits 2 with
-    WRITER_BY_OPERATION, save the kinds composed_pairs names, its operation's route's own (S-160-3,
-    `hold_writer_by_operation`). A comment with `--status` is `shipmill progress`'s operation
-    (S-171-24)"""
+    writer's one status comment, which then runs every hold and check above (spec 090). A
+    comment with `--status` is `shipmill progress`'s operation (S-171-24)"""
     api, signer = hub.api, hub.signer
     leading = _leading(passed)
     key = leading.key
@@ -2383,13 +2355,10 @@ def _gh(
             environ,
             home,
             runner,
-            readers.current,
-            readers.private_home,
-            readers.feed,
-            readers.stdin,
-            readers.probe,
+            readers,
             composed_record=composed_record,
             composed_pairs=composed_pairs,
+            hand=settles,
         )
     hold_short_head(gh_args)  # S-030-24: before any token, App or not; --product refuses a merge whole
     if not root.is_dir():  # a mistyped --repo must not read as a repo with no App
@@ -2439,35 +2408,24 @@ def _gh(
         out = readers.writer(top or root, written, "gh --status", environ=keyed, home=home, reach=hub, once=once)
         print(_write_status(top or root, out, status.number, status.text))
         return 0
+    origin = _known_origin(top) if top is not None and readable else None
+    default = _text_repo(gh_args, environ, origin)
+    composed = composed_pairs.kinds | ({"waits-on"} if composed_wait else set())
+    rules = _text_rules(environ, composed, record=composed_record, hand=settles)
     if top is None or app_id is None or isinstance(speaker, HostLogin):
-        edit = body_edit(gh_args, read)
-        # S-165-2: a session's issue gets the filed pair, an operation's record none
-        gh_args = marked_args(gh_args, read, environ, operation=composed_record) if edit is None else gh_args
-        hold_relay_by_operation(gh_args, False, edit)  # S-143-8, S-150-13: a relay goes through its operation
-        hold_wait_by_operation(gh_args, composed_wait, edit)  # S-147-10: a wait goes through `shipmill wait`
-        hold_record_by_operation(gh_args, composed_record, edit)  # S-150-12: a question, decided, or verdict too
-        hold_writer_by_operation(gh_args, composed_pairs, read)  # S-160-3: a kind no session writes
-        hold_malformed_markers(gh_args, edit)  # spec 160: a malformed pair never reaches GitHub
+        call, gh_args = _text_asked(gh_args, default, read, rules, decided)
         binary, env = find_gh(environ), as_host(environ)
-        origin = _known_origin(top) if top is not None and readable else None
-        if edit is not None:
-            gh_args = edited_args(
-                edit,
-                _gh_default(environ, origin),
-                binary,
-                env,
-                readers.current,
-                composed_record=composed_record,
-                composed=composed_pairs,
-            )
+        if call is not None:
+            place = _TextPlace(top if readable else None, default, binary, env, _gh_budget(environ, home, HOST))
+            effect = text_write.text_write(_text_hub(call, place, runner, readers, read, settles), call.write, rules)
+            return _text_settled(top if settles else None, effect, _settle_login(environ, home, signer, api))
         sent = _Sent(gh_args, read, readers.stdin, top if readable else None, _gh_default(environ, origin))
         fed = _leak_check(sent, _Reach(binary, env, readers.current, readers.probe), readers.private_home)
         budget = _gh_budget(environ, home, HOST)  # spec 114: the host login's bucket
         routed = settles and top is not None  # S-158-37: a hand-run route names its changes
-        teed = routed and creates_issue(route_args)
-        code, printed = _run_route(runner, readers, [str(binary), *gh_args], env, fed, budget, teed=teed)
+        code = _run_checked(runner, readers.feed, [str(binary), *gh_args], env, fed, budget)
         if routed and top is not None:
-            route = _RouteRun(route_args, _gh_default(environ, origin), code, printed)
+            route = _RouteRun(route_args, _gh_default(environ, origin), code)
             _route_settled(top, route, _settle_login(environ, home, signer, api))
         return code
     repo = named_repo(gh_args) or _origin_repo(top)
@@ -2490,46 +2448,22 @@ def _gh(
     # S-033-11: the key at --app-key, else SHIPMILL_APP_KEY, else the default path; none there
     # exits 2 before any token, cached or not, and gh never runs (D-14)
     require_key(speaker.key)
+    call, gh_args = _text_asked(gh_args, default, read, rules, decided)  # before any token
     bot_login = speaker.login
-    # spec 050: before any token; a merge's args pass as given, and an edit's wait for its record
-    edit = body_edit(gh_args, read)
-    # S-165-2: a session's issue gets the filed pair, an operation's record none
-    gh_args = marked_args(gh_args, read, environ, operation=composed_record) if edit is None else gh_args
-    hold_relay_by_operation(gh_args, False, edit)  # S-143-8, S-150-13: a relay goes through its operation
-    hold_wait_by_operation(gh_args, composed_wait, edit)  # S-147-10: a wait goes through `shipmill wait`
-    hold_record_by_operation(gh_args, composed_record, edit)  # S-150-12: a question, decided, or verdict too
-    hold_writer_by_operation(gh_args, composed_pairs, read)  # S-160-3: a kind no session writes
-    hold_malformed_markers(gh_args, edit)  # spec 160: a malformed pair never reaches GitHub
     hold_plan(top, gh_args, repo)  # S-055-17: `pr create` and the api's create, before any token, so gh never runs
     gh_args = origin_args(gh_args, environ)  # S-119-1, S-119-2, S-119-4: before any token, so gh never runs
-    labelled = label_edit(gh_args)  # #1312: read from the args before any token, checked once it is had
     token = speaker.token(repo)
-    if edit is not None:
-        default = _gh_default(environ, _known_origin(top))
-        # S-119-6: a pull request's body edit keeps its origin lines
-        gh_args = edited_args(
-            edit,
-            default,
-            binary,
-            speaker.env(token, repo),
-            readers.current,
-            composed_record=composed_record,
-            composed=composed_pairs,
-            keep_origin=True,
-        )
-    closing = issue_close(gh_args)
-    if closing is not None:  # #1313: as the App, no parent closes over a person's open sub-issue
-        hold_close(
-            closing,
-            _gh_default(environ, _known_origin(top)),
-            binary,
-            speaker.env(token, repo),
-            readers.current,
-        )
     env = speaker.env(token, repo)
-    if labelled is not None:  # #1312: as the App, before gh runs, by triage_state.py's readers
-        hold_label(labelled, _gh_default(environ, _known_origin(top)), binary, env, readers.current, bot_login)
     app = functools.partial(_app_login, bot_login, trailer) if trailer else None
+    if call is not None:
+        budget = _gh_budget(environ, home, speaker.bucket(repo))
+        place = _TextPlace(top, default, binary, env, budget, bot_login)
+        if identity.author is Author.DECIDER and app is not None and write_command(gh_args) == ISSUE_CREATE:
+            place.author = functools.partial(
+                _issue_author, readers.credit(top, binary, {**env, "GH_REPO": repo}), app, speaker, env
+            )
+        effect = text_write.text_write(_text_hub(call, place, runner, readers, read, settles), call.write, rules)
+        return _text_settled(top if settles else None, effect, _settle_login(environ, home, signer, api))
     assisted = identity.author is Author.DECIDER  # whose trailer is set (S-051-3)
     held: _Held | None = None
     if merge is not None:
@@ -2567,9 +2501,9 @@ def _gh(
             env = author.env
         if record is not None and provenance is not None:  # S-119-7: after any credit trailer
             gh_args = with_body(gh_args, with_origin_trailers(_merge_base(gh_args, record, readers), provenance))
-    elif assisted and app is not None and write_command(gh_args) in (ISSUE_CREATE, PR_CREATE):
+    elif assisted and app is not None and write_command(gh_args) == PR_CREATE:
         credit_reads = readers.credit(top, binary, {**env, "GH_REPO": repo})
-        found, none = _create_deciders(credit_reads, gh_args, decided, repo, app)
+        found, none = _pull_deciders(credit_reads, created_body(gh_args), repo, app)
         author = speaker.speaker(_decided(found, none), env)
         if author.person is not None:  # S-051-10: the marker kept, and the line naming whose decision it was
             gh_args = person_args(gh_args, author.person.login.value)
@@ -2584,12 +2518,11 @@ def _gh(
     as_the_app = env.get("GH_TOKEN") == token
     budget = _gh_budget(environ, home, speaker.bucket(repo))
     argv = [str(binary), *gh_args]
-    teed = settles and creates_issue(route_args)  # S-158-37: a hand-run route names its changes
-    code, printed = _run_route(runner, readers, argv, env, fed, budget if as_the_app else None, teed=teed)
+    code = _run_checked(runner, readers.feed, argv, env, fed, budget if as_the_app else None)
     if held is not None and code == 0:  # S-056-8: as the App, whoever the merge went out as
         _unqueue(held, binary, speaker.env(token, repo), readers.current)
     if settles:
-        route = _RouteRun(route_args, _gh_default(environ, _known_origin(top)), code, printed)
+        route = _RouteRun(route_args, _gh_default(environ, _known_origin(top)), code)
         _route_settled(top, route, _settle_login(environ, home, signer, api))
     return code
 
@@ -2619,12 +2552,88 @@ def _run_route(
 @dataclass(frozen=True, slots=True)
 class _RouteRun:
     """S-158-37: a hand-run route gh ran: its args as written, the repo gh works on when they
-    name none, gh's exit code, and what it printed when it was read (an `issue create`'s URL)"""
+    name none, and gh's exit code"""
 
     args: Sequence[str]
     default: str | None
     code: int
-    printed: str
+
+
+@dataclass(slots=True)
+class _TextPlace:
+    """Where a text write goes out: the checkout whose secrets the leak check reads, the repo gh works
+    on, the gh, the identity's env and its bucket; and the App's bot login and who decided a new issue,
+    each None without one"""
+
+    top: Path | None
+    default: str | None
+    binary: Path
+    env: Mapping[str, str]
+    budget: _GhBudget
+    bot: Callable[[], str] | None = None
+    author: Callable[[int | None], Speaker] | None = None
+
+
+def _text_rules(environ: Mapping[str, str], composed: Collection[str], *, record: bool, hand: bool) -> text_write.Rules:
+    origin = Origin.GATE if environ.get(GATE_ENV) == "1" else Origin.STEERED
+    return text_write.Rules(origin=origin, composed=frozenset(composed), record=record, hand=hand)
+
+
+def _text_asked(
+    gh_args: list[str], default: str | None, read: BodyRead, rules: text_write.Rules, decided: int | None
+) -> tuple[TextCall | None, list[str]]:
+    """The text write gh's args make, for its operation to run, its text checked; None, with the args gh
+    gets, for any other call, a pull request's opening and a review among them, whose text is checked here"""
+    call = text_call(gh_args, default, read)
+    if call is None:
+        return None, gh_args
+    call = replace(call, write=replace(call.write, decided=decided))
+    body = text_write.vetted(call.write, rules)
+    return (call, gh_args) if call.write.operated else (None, call.words(body))
+
+
+def _text_hub(
+    call: TextCall, place: _TextPlace, runner: GhRunner, readers: _GhReaders, read: BodyRead, settles: bool
+) -> TextHub:
+    """The hub a text write goes through: its reads as the identity that writes, and gh run on its words
+    once the leak check passed every text in them, its output passed on as it came"""
+    speaks = Speaker(dict(place.env))
+
+    def reads(*args: str) -> str:
+        code, out = readers.current([str(place.binary), *args], place.env)
+        if code != 0:
+            path = next(word for word in args[1:] if not word.startswith("-"))
+            raise ReleaseError(f"gh api {path} exited {code}, so the write didn't run")
+        return out
+
+    def author(decided: int | None) -> str | None:
+        nonlocal speaks
+        if place.author is None:
+            return None
+        speaks = place.author(decided)
+        speaks.say()
+        return None if speaks.person is None else str(speaks.person.login)
+
+    def send(words: list[str]) -> tuple[int, str]:
+        sent = _Sent(words, read, readers.stdin, place.top, place.default)
+        reach = _Reach(place.binary, place.env, readers.current, readers.probe)
+        fed = _leak_check(sent, reach, readers.private_home)
+        budget = place.budget if speaks.person is None else None  # a person's token spends no bucket of shipmill's
+        teed = settles and creates_issue(words)
+        return _run_route(runner, readers, [str(place.binary), *words], speaks.env, fed, budget, teed=teed)
+
+    login = place.bot or functools.cache(lambda: reads(*VIEWER).strip())
+    return TextHub(call, reads, send, author, login, place.bot is not None)
+
+
+def _text_settled(top: Path | None, effect: Effect[text_write.Sent], login: _SettleLogin) -> int:
+    """gh's exit code, once the item cache followed a hand-run text write; a checkout with none yet
+    gets none (S-038-4), and top is None for a write its operation settles"""
+    folder = None if top is None else item_cache.state_folder(top)
+    if top is not None and folder is not None and (folder / item_cache.NAME).exists():
+        done = operations.Done(None, False, False, touched=effect.done.touched, wrote=effect.done.wrote)
+        _follow(top, "shipmill gh", done, login, unlisted=effect.result.unlisted, texts=effect.result.texts)
+    return effect.result.code
 
 
 def _route_settled(top: Path, route: _RouteRun, login: _SettleLogin) -> None:
@@ -2637,7 +2646,7 @@ def _route_settled(top: Path, route: _RouteRun, login: _SettleLogin) -> None:
     folder = item_cache.state_folder(top)
     if folder is None or not (folder / item_cache.NAME).exists():
         return
-    found = route_write(route.args, route.default, route.printed)
+    found = route_write(route.args, route.default)
     wrote, unlisted = found.wrote, found.unlisted
     if route.code != 0:
         moved = (ref.repo for change in found.wrote for ref in model.changed(change))
@@ -2706,31 +2715,39 @@ def _unqueue(held: _Held, binary: Path, env: Mapping[str, str], current: GhCaptu
         )
 
 
-def _create_deciders(
-    reads: CreditReads, gh_args: list[str], decided: int | None, repo: str, app: Callable[[], str]
-) -> tuple[list[Named], str]:
-    """S-051-7: the deciders of `gh issue create` (the record --decided-in names: a pull
-    request's by spec 049, an issue's and its parent's by its sources 2 to 4) or of `gh pr
-    create` (those of the issues of repo its body closes, and their parents), and why there
-    are none, for the stderr line. A record that can't be read names none, so the write goes
-    as the App, never as the host's login"""
+def _pull_deciders(reads: CreditReads, body: str, repo: str, app: Callable[[], str]) -> tuple[list[Named], str]:
+    """S-051-7: the deciders of the issues of repo a new pull request's body closes, and their parents,
+    and why there are none. A record that can't be read names none, so the write goes as the App"""
     try:
-        if write_command(gh_args) == PR_CREATE:
-            numbers = closed_by(created_body(gh_args), repo)
-            if not numbers:
-                return [], "the pull request's body closes no issue of the repo"
-            issues = [issue for issue in map(reads.credit_issue, numbers) if issue is not None]
-            listed = ", ".join(f"#{n}" for n in numbers)
-            return issue_deciders(reads, with_parents(issues), app()), f"no trusted person decided {listed}"
-        if decided is None:
-            return [], f"no {DECIDED_IN} names the issue or pull request that decided it"
-        issue = reads.credit_issue(decided)
-        if issue is None:
-            found = deciders(reads, reads.credit_pull(decided), app())
-            return found, f"no trusted person decided pull request #{decided}"
-        return issue_deciders(reads, with_parents([issue]), app()), f"no trusted person decided #{decided}"
+        numbers = closed_by(body, repo)
+        if not numbers:
+            return [], "the pull request's body closes no issue of the repo"
+        issues = [issue for issue in map(reads.credit_issue, numbers) if issue is not None]
+        listed = ", ".join(f"#{n}" for n in numbers)
+        return issue_deciders(reads, with_parents(issues), app()), f"no trusted person decided {listed}"
     except ReleaseError as exc:
         return [], f"its decider can't be read: {exc}"
+
+
+def _issue_author(
+    reads: CreditReads, app: Callable[[], str], speaker: App, env: Mapping[str, str], decided: int | None
+) -> Speaker:
+    """S-051-7: whom a new issue goes out as: the decider of the record --decided-in names, a pull
+    request's by spec 049 and an issue's by its sources 2 to 4, else the App, saying why"""
+    found: Sequence[Named] = ()
+    if decided is None:
+        none = f"no {DECIDED_IN} names the issue or pull request that decided it"
+    else:
+        try:  # the record's reads alone: who can't be written as is the speaker's to say
+            issue = reads.credit_issue(decided)
+            if issue is None:
+                found, none = deciders(reads, reads.credit_pull(decided), app()), f"pull request #{decided}"
+            else:
+                found, none = issue_deciders(reads, with_parents([issue]), app()), f"#{decided}"
+            none = f"no trusted person decided {none}"
+        except ReleaseError as exc:
+            found, none = (), f"its decider can't be read: {exc}"
+    return speaker.speaker(_decided(found, none), env)
 
 
 def _decided(found: Sequence[Named], none: str) -> Decided:
@@ -3048,14 +3065,11 @@ def _gh_product(
     environ: Mapping[str, str],
     home: Path,
     runner: GhRunner,
-    current: GhCapture,
-    private_home: Path,
-    feed: GhFeed,
-    stdin: TextIO,
-    probe: GhProbe,
+    readers: _GhReaders,
     *,
     composed_record: bool = False,
     composed_pairs: ComposedPairs = NO_PAIRS,
+    hand: bool = True,
 ) -> int:
     """S-038-9: gh with the coordinator's token over the listed repos of coordinated's owner,
     and the home repo when it has that owner (S-038-8, #1032), so a write that names both a
@@ -3089,15 +3103,8 @@ def _gh_product(
     app_id = app_id_of(top)
     if app_id is None:
         raise ReleaseError(f"{what} needs [agents] app_id in {CONFIG_PATH}; the product's token comes from that App")
-    edit = body_edit(gh_args, read)  # spec 050: before any token
-    # S-165-2: a session's issue gets the filed pair, an operation's record none
-    gh_args = marked_args(gh_args, read, environ, operation=composed_record) if edit is None else gh_args
-    hold_relay_by_operation(gh_args, False, edit)  # S-143-8, S-150-13: a relay goes through its operation
-    hold_wait_by_operation(gh_args, False, edit)  # S-147-10: a wait goes through `shipmill wait`
-    # S-150-12: a question, decided, or verdict too; `decision ask -R` on a listed repo's item composes its own
-    hold_record_by_operation(gh_args, composed_record, edit)
-    hold_writer_by_operation(gh_args, composed_pairs, read)  # S-160-3: by its operation
-    hold_malformed_markers(gh_args, edit)  # spec 160: a malformed pair never reaches GitHub
+    rules = _text_rules(environ, composed_pairs.kinds, record=composed_record, hand=hand)
+    call, gh_args = _text_asked(gh_args, target, read, rules, None)  # before any token
     # In the coordinator's session the session's gh helper comes first on PATH, and would put
     # the session's token over the product token: skip it, as the helper itself does
     binary = resolve_gh(state_dir(Git(top)) / HELPERS, environ.get("PATH", ""))
@@ -3110,13 +3117,18 @@ def _gh_product(
         raise ReleaseError(f"{exc}; install it with `{cli_command()} app-install {' '.join(covered)}`") from None
     product_bucket = Bucket.app(app_id, target.partition("/")[0])  # spec 114, S-155-3
     env = {**as_app(environ, token, product_bucket.name), "GH_REPO": target}
-    if edit is not None:
-        gh_args = edited_args(
-            edit, target, binary, env, current, composed_record=composed_record, composed=composed_pairs
-        )
-    fed = _leak_check(_Sent(gh_args, read, stdin, top, target), _Reach(binary, env, current, probe), private_home)
+    if call is not None:
+        place = _TextPlace(top, target, binary, env, _gh_budget(environ, home, product_bucket))
+        return text_write.text_write(
+            _text_hub(call, place, runner, readers, read, False), call.write, rules
+        ).result.code
+    fed = _leak_check(
+        _Sent(gh_args, read, readers.stdin, top, target),
+        _Reach(binary, env, readers.current, readers.probe),
+        readers.private_home,
+    )
     budget = _gh_budget(environ, home, product_bucket)  # spec 114
-    return _run_checked(runner, feed, [str(binary), *gh_args], env, fed, budget)
+    return _run_checked(runner, readers.feed, [str(binary), *gh_args], env, fed, budget)
 
 
 def _component_checkout(root: Path) -> tuple[Path, str] | None:
@@ -3256,6 +3268,17 @@ def _gh_default(environ: Mapping[str, str], origin: str | None) -> str | None:
     the checkout's origin; None when neither names one"""
     gh_repo = environ.get("GH_REPO")
     return (named_repo(["-R", gh_repo]) if gh_repo else None) or origin
+
+
+def _text_repo(args: Sequence[str], environ: Mapping[str, str], origin: str | None) -> str | None:
+    """The repo a text write names or gh works on; None for a call that can't be one, and for a -R that
+    is no repo of github.com, whose items shipmill can't name"""
+    if not args or args[0] not in ("api", *GROUP_FLAGS):
+        return None
+    given = repo_value(args)
+    if given is None:
+        return _gh_default(environ, origin)
+    return on_github(given)
 
 
 @dataclass(frozen=True, slots=True)

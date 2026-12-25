@@ -9,9 +9,9 @@ import pytest
 
 from shipmill import release_marks
 from shipmill.agent_marker import marked
-from shipmill.app_gh import NO_PAIRS, BodyEdit, hold_edit_by_operation, hold_malformed_markers, hold_writer_by_operation
 from shipmill.commands import marker_render
 from shipmill.doctor import incident_checks
+from shipmill.domain.marks.hand import held
 from shipmill.errors import ReleaseError
 from shipmill.github import PROPOSAL_LABEL, Issue
 from shipmill.operate import Incident, approve, deploy_marker, read_incident
@@ -25,6 +25,7 @@ from .conftest import Repo, at_day
 from .test_app import REPO
 from .test_autonomy import proposed, set_autonomy
 from .test_operate import FakeHttp, configure, fail_three_times, failing, incident, minutes, run, setup
+from .text_rules import checked, edit
 
 __all__ = ["failing", "setup"]  # test_operate's fixtures, used here by name
 
@@ -40,8 +41,8 @@ def created(body: str) -> list[str]:
     return ["issue", "create", "-R", REPO, "--title", "Ready to", "--body", body]
 
 
-def edit_of(body: str) -> BodyEdit:
-    return BodyEdit("gh issue edit", REPO, "issues/9", body, (), (), (), False, True)
+def edit_of(body: str) -> list[str]:
+    return edit(body, "issues/9")
 
 
 # -- writers: the pairs, and the lookups' byte-identical marker line ------------------------------
@@ -63,7 +64,7 @@ def test_s160_3d_a_lane_proposal_opens_with_its_propose_and_tag_pairs(repo: Repo
     rc, _ = propose(repo.git, repo.policy, repo.github, proposed(repo, at_day(1)).proposals)
     body = repo.github.issues[rc.issue].body
     assert body.startswith(release_marks.lane_pairs("rc", Version.parse("1.1.0rc1")) + "\n")
-    hold_malformed_markers(created(body))  # every pair it writes parses
+    assert held(body)[1] == []  # every pair it writes parses
 
 
 def test_s160_3d_a_legacy_lane_proposal_is_found_and_rewritten_in_place(repo: Repo) -> None:
@@ -122,7 +123,7 @@ def test_s160_d10_an_incident_moves_its_opening_pair_and_keeps_the_rest(failing:
     fail_three_times(repo, http)
     body = incident(repo).body
     assert release_marks.incident(body) == releases.mark("production", "proposed", tag="v1.1.0rc1", to="v1.0.0")
-    hold_malformed_markers(created(body))
+    assert held(body)[1] == []
     found = Incident.read(incident(repo))
     assert found is not None
     moved = found.moved(release_marks.IncidentState.ROLLED_BACK, found.to)
@@ -165,10 +166,10 @@ def test_s160_d3_doctor_checks_no_incident_without_environments(repo: Repo) -> N
 )
 def test_s160_3d_a_hand_written_release_pair_is_refused_on_create_and_on_edit(body: str) -> None:
     with pytest.raises(Refused) as raised:
-        hold_writer_by_operation(created(body), NO_PAIRS, unread)
+        checked(created(body))
     assert raised.value.refusals[0].code is Code.WRITER_BY_OPERATION
     with pytest.raises(Refused) as raised:
-        hold_edit_by_operation(edit_of(body), marked("A note."))
+        checked(edit_of(body), was=marked("A note."))
     assert raised.value.refusals[0].code is Code.WRITER_BY_OPERATION
 
 
@@ -176,23 +177,23 @@ def test_s160_3d_an_edit_of_an_incidents_state_by_hand_is_refused_and_one_keepin
     current = releases.incident("production", "failing", tag="v1.1.0", to="v1.0.0", text="Failing.")
     stopped = releases.incident("production", "stopped", tag="v1.1.0", to="v1.0.0", text="Failing.")
     with pytest.raises(Refused) as raised:
-        hold_edit_by_operation(edit_of(stopped), current)  # operate moves the state, through the GitHub client
+        checked(edit_of(stopped), was=current)  # operate moves the state, through the GitHub client
     assert raised.value.refusals[0].code is Code.WRITER_BY_OPERATION
-    hold_edit_by_operation(edit_of(current.replace("Failing.", "Failing; a hotfix is on its way.")), current)
+    checked(edit_of(current.replace("Failing.", "Failing; a hotfix is on its way.")), was=current)
 
 
 @pytest.mark.parametrize(("kind", "keys"), [("project-stopped", ["reason=out of budget"]), ("intake-held", [])])
 def test_s160_d1_the_session_renders_and_posts_its_intake_pairs(kind: str, keys: list[str]) -> None:
     body = marked(f"{marker_render.render(kind, keys, REPO)}\nWhy, for people.")
-    hold_writer_by_operation(created(body), NO_PAIRS, unread)
-    hold_malformed_markers(created(body))
+    checked(created(body))
+    checked(created(body))
     assert release_marks.stop_reason(body) == "out of budget" if kind == "project-stopped" else release_marks.held(body)
 
 
 @pytest.mark.parametrize("line", ["<!-- shipmill:intake-held -->", "<!-- shipmill:project-stopped -->"])
 def test_s160_3d_the_legacy_intake_spellings_are_refused_as_malformed(line: str) -> None:
     with pytest.raises(Refused) as raised:
-        hold_malformed_markers(created(f"{line}\nWaits for room."))
+        checked(created(f"{line}\nWaits for room."))
     assert raised.value.refusals[0].code is Code.MARKER_MALFORMED
 
 

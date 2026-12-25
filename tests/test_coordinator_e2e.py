@@ -26,7 +26,7 @@ from typing import Any
 import pytest
 
 from shipmill.agent_marker import MARKER, PAIR, carries
-from shipmill.app_gh import filed_body, named_repo, product_refusal
+from shipmill.app_gh import named_repo, product_refusal
 from shipmill.app_login import UrllibWeb
 from shipmill.cli import main
 from shipmill.commands import state_upstream
@@ -34,7 +34,9 @@ from shipmill.domain.items.link import LinkKind
 from shipmill.domain.items.origin import Origin
 from shipmill.forge import upstream_reads
 from shipmill.forge.chain_reads import items_query
+from shipmill.forge.item_hub import VIEWER
 from shipmill.forge.writer import AppReach
+from shipmill.ops.text_write import filed as filed_body
 from shipmill.views import View
 
 from . import verdicts, watch_out
@@ -192,6 +194,16 @@ class Forge:
             self.calls.append(Call(env["GH_TOKEN"], env.get("GH_REPO"), tuple(args)))
             if args[2:] == ["--jq", ".visibility"]:  # the leak check's read of a repo a body names (S-081-18)
                 return 0, "public\n"
+            if args == list(VIEWER):
+                return 0, f"{SLUG}[bot]\n"
+            if args[:2] == ["api", "--paginate"]:  # the thread a close reads its verdict from (#3229)
+                owner, name, _, at, _ = args[2].removeprefix("repos/").split("/")
+                notes = self.find(owner, name, int(at)).comments
+                rows = [
+                    [f"{n.login}[bot]" if n.bot else n.login, n.association, n.body, n.at, str(i), n.at]
+                    for i, n in enumerate(notes, start=1)
+                ]
+                return 0, "".join(f"{json.dumps(row)}\n" for row in rows)
             if args[:2] == ["issue", "comment"]:  # an operation's own write, whose URL it reads (spec 150)
                 flags = dict(zip(args[3::2], args[4::2], strict=False))
                 owner, name = flags["-R"].split("/")
@@ -208,7 +220,8 @@ class Forge:
             owner, name, kind, number = args[1].removeprefix("repos/").split("/")
             assert kind == "issues", args
             ticket = self.find(owner, name, int(number))  # `triage verdict` reads its state too (spec 150)
-            return 0, json.dumps({"number": int(number), "body": ticket.body or None, "state": ticket.state.lower()})
+            found = {"number": int(number), "body": ticket.body or None, "state": ticket.state.lower()}
+            return 0, json.dumps({**found, "created_at": self.now()})
 
         return read
 
@@ -668,6 +681,8 @@ def test_s038_26_a_fault_in_one_component_is_routed_to_another_and_closed_back(p
             assert c.args[3].startswith(f"repos/{A}/issues/"), c
         elif c.args[2:] == ("--jq", ".visibility"):  # the leak check's read of a repo a body names (S-081-18)
             assert c.args[1] in {f"repos/{repo}" for repo in (A, B)}, c
+        elif c.args[:2] == ("api", "--paginate"):  # the thread a close reads its verdict from (#3229)
+            assert c.args[2].startswith(f"repos/{A}/issues/"), c
         elif c.args[0] == "api":  # a GET: no -X, -f, or --input; a file, or the body an edit reads first
             assert len(c.args) == 2 and ("/contents/" in c.args[1] or c.args[1].startswith(f"repos/{A}/issues/")), c
         else:

@@ -16,11 +16,11 @@ import pytest
 
 from shipmill import model, question_family
 from shipmill.agent_marker import marked
-from shipmill.decision_label import WITHDRAWN
 from shipmill.domain.items import item_rules
 from shipmill.errors import ReleaseError
 from shipmill.item_cache import ANSWER_AGE, Cache, Mode, StoredReads
 from shipmill.model import GateRecord, Holder, ItemFacts, ItemRef, Kind
+from shipmill.ops.label_move import WITHDRAWN
 from shipmill.state import triage
 
 from . import answer_shown, questions, threads, triage_rules, verdicts

@@ -259,7 +259,7 @@ With `[agents] app_id` set, `shipmill gh issue edit` and `shipmill gh pr edit` r
 In every mode, App or host, a body written by hand with `shipmill gh issue comment`, `pr comment`, `issue|pr close --comment`, `issue|pr create`, `pr review`, or `gh api` on an item's comments (and, for a relay, a wait, or a decided marker, an edit that writes one), is refused with exit 2 before any token or read, gh never running, when it is a record an operation writes (spec 143, spec 150); the refusal names the command:
 
 - **A relay** (`RELAY_BY_OPERATION`): a body that opens with a relay marker, a veto relay too. A relay is written by its command, `shipmill decision answer`, `decision note`, `decision veto`, `goal-plan answer`, `project`, or `opportunity`
-- **A question** (`QUESTION_BY_OPERATION`): a body carrying the needs-decision marker, a proposed plan's too. Ask with `shipmill decision ask`, or `shipmill triage verdict <n> plan` for a proposed plan
+- **A question** (`QUESTION_BY_OPERATION`): a body carrying the needs-decision marker, a proposed plan's too. Ask with `shipmill decision ask`, or `shipmill triage verdict <n> plan` for a proposed plan. Any edit by hand of a comment that is a question is refused the same way, since an answer picks from the options as they were asked (#3310)
 - **A decided comment** (`DECIDED_BY_OPERATION`): a body carrying a decided marker, or an edit that writes one. Write it with `shipmill decision decide`
 - **An allowing verdict** (`VERDICT_BY_OPERATION`): an allowing line that starts `Triage: **implement**`. Write it with `shipmill triage verdict <n> implement` ([comments.md](comments.md#implement))
 

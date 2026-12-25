@@ -21,7 +21,7 @@ from shipmill.store.pull_branch import default_ref
 
 
 def hold_plan(top: Path, gh_args: Sequence[str], repo: str) -> None:
-    """S-055-17: exit 2, before gh runs, when gh's args (once `marked_args` made them, so the
+    """S-055-17: exit 2, before gh runs, when gh's args (once `ops.text_write` made them, so the
     body is the one gh gets) open a pull request, by `gh pr create` or by `gh api`'s POST on
     `repos/<owner>/<repo>/pulls` (`created_pull_body`), whose body's plan `plan_problems`
     doesn't accept, by the ids of docs/product.md on the default branch (`default_ref`),

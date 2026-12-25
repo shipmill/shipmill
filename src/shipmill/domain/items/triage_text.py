@@ -132,7 +132,7 @@ def triage_verdict(issue: dict[str, Any], marker: str, bot_login: str | None = N
 
 
 def replies(comment: Comment, bot_login: str | None) -> bool:
-    """A person's reply to some question, as the label's rule asks (decision_label): a comment by a
+    """A person's reply to some question, as the label's rule asks (`ops.label_move`): a comment by a
     person (by_person) whose reading records a direct answer (S-055-8, spec 160 section 3)"""
     return comment_turn(comment, bot_login).reading is not None
 

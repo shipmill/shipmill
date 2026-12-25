@@ -1387,7 +1387,7 @@ def question(comments: Sequence[Comment], bot_login: str | None) -> int | None:
 
 def live(comments: Sequence[Comment], bot_login: str | None) -> list[Comment]:
     """The comments every reader of an item's open question reads (D-182, `answers.standing`). The
-    label's rule (decision_label) reads them all, so a withdrawn marker still lets the label come off"""
+    label's rule (`ops.label_move`) reads them all, so a withdrawn marker still lets the label come off"""
     return [comments[i] for i in answers.standing(turns(comments, bot_login))]
 
 
@@ -1430,7 +1430,7 @@ def may_veto(comment: Comment, bot_login: str | None) -> bool:
 
 def relayed_after(comments: Sequence[Comment], bot_login: str, asked: int) -> tuple[int, str] | None:
     """The newest relay after the question at index asked, as (its index, who answered), or
-    None, whether it counts or not: the label's rule (decision_label, #1331), for a question its
+    None, whether it counts or not: the label's rule (`ops.label_move`, #1331), for a question its
     caller found, such as a person's asked after the bot (#1340); comments are oldest first. A relay
     is a comment by the --bot-login that opens with a relay marker (spec 160 section 2)"""
     if not 0 <= asked < len(comments):

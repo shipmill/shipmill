@@ -551,8 +551,10 @@ class ItemReads:
 
     def __call__(self, argv: Sequence[str], env: Mapping[str, str]) -> tuple[int, str]:
         self.calls.append(list(argv))
-        if "graphql" in argv:
-            return 0, json.dumps([self.kind, self.head if self.kind == "PullRequest" else ""]) + "\n"
+        if argv[2].endswith("/pulls/41"):
+            return 0, json.dumps({"head": {"sha": self.head}})
+        if argv[2].endswith("/issues/41"):
+            return 0, threads.rest_item(41, pull=self.kind == "PullRequest")
         return 0, threads.rest_thread(self.thread, BOT, repo=REPO)  # each reply read as a session reads it
 
 

@@ -15,11 +15,11 @@ import pytest
 
 from shipmill import item_cache, item_facts, item_rules, model, question_family
 from shipmill.agent_marker import carries, marked
-from shipmill.decision_label import WITHDRAWN
 from shipmill.domain.items import item_text, readings, triage_text
 from shipmill.errors import ReleaseError
 from shipmill.forge import triage_facts
 from shipmill.item_cache import Cache
+from shipmill.ops.label_move import WITHDRAWN
 from shipmill.ops.relay import relay_body
 
 from . import configs, questions, threads

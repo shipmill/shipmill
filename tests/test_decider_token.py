@@ -11,12 +11,13 @@ import urllib.parse
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import cast
 
 import pytest
 
 from shipmill import cli_command
 from shipmill.app import Answer
-from shipmill.app_gh import GhCapture, decided_in, write_command
+from shipmill.app_gh import GhCapture, write_command
 from shipmill.app_login import (
     ACCESS_TOKEN,
     CLIENT_SECRET,
@@ -33,14 +34,16 @@ from shipmill.app_login import (
     save_user_token,
     user_file,
 )
-from shipmill.cli import main
+from shipmill.cli import _issue_author, main
 from shipmill.domain.items.credit import Actor, FiledIssue, ThreadComment, closed_by
 from shipmill.errors import ReleaseError
 from shipmill.forge.credit_reads import issue_of
+from shipmill.forge.gh_text import decided_in
+from shipmill.forge.writer import App, Speaker
 from shipmill.leaks import PRIVATE_FILE
 from shipmill.model import Labels
 
-from . import questions
+from . import questions, threads
 from .conftest import POLICY, Repo, guarded_home
 from .test_app import APP_ID, REPO, FakeSigner
 from .test_app_gh import HAND
@@ -171,14 +174,16 @@ class EnvRunner:
 
 @dataclass
 class SubIssueReads:
-    """gh's reads: an issue's open sub-issues (#1313) read as none; any other read exits 7, as
-    FAKE_GH does. Records each argv and env"""
+    """gh's reads: issue 9 with no comment (#3229) and no open sub-issue (#1313); any other read exits
+    7, as FAKE_GH does. Records each argv and env"""
 
     calls: list[tuple[list[str], dict[str, str]]] = field(default_factory=list)
 
     def __call__(self, argv: Sequence[str], env: Mapping[str, str]) -> tuple[int, str]:
         self.calls.append((list(argv), dict(env)))
-        return (0, "") if any(a.endswith("/sub_issues") for a in argv) else (7, "")
+        if argv[-1].endswith("/issues/9"):
+            return 0, threads.rest_item(9)
+        return (0, "") if any(a.endswith(("/sub_issues", "/issues/9/comments")) for a in argv) else (7, "")
 
 
 def gh(
@@ -305,6 +310,18 @@ def test_s051_7_issue_create_runs_as_the_decider_decided_in_names_and_the_flag_n
     [argv] = runner.calls
     assert not any(arg.startswith("--decided-in") for arg in argv)
     assert argv[1:5] == ISSUE[:4]
+
+
+def test_s051_9_an_error_of_the_decider_s_token_stops_the_issue_and_never_falls_back_to_the_app() -> None:
+    """Only a record that can't be read, or `AsApp`, sends the write as the App"""
+
+    class Broken:
+        def speaker(self, decided: object, env: object) -> Speaker:
+            raise ReleaseError("the token store broke")
+
+    reads = FakeCredit(issues={9: filed(9)})
+    with pytest.raises(ReleaseError, match="the token store broke"):
+        _issue_author(reads, lambda: "shipmill-demo[bot]", cast(App, Broken()), {}, 9)
 
 
 def test_s051_7_issue_create_decided_in_a_pull_request_takes_spec_049s_deciders(

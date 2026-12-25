@@ -1,0 +1,953 @@
+{
+ "version": "0.409.0",
+ "runs": {
+  "comment": {
+   "code": 0,
+   "out": "https://github.com/romamo/demo/issues/7#issuecomment-9000000000\n",
+   "err": "",
+   "writes": [
+    {
+     "method": "GH",
+     "target": "issue comment",
+     "body": {
+      "words": [
+       "issue",
+       "comment",
+       "7",
+       "--body",
+       "Rebased\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+      ],
+      "stdin": null
+     }
+    }
+   ],
+   "unknown": []
+  },
+  "comment, short flags": {
+   "code": 0,
+   "out": "https://github.com/romamo/demo/issues/7#issuecomment-9000000000\n",
+   "err": "",
+   "writes": [
+    {
+     "method": "GH",
+     "target": "issue comment",
+     "body": {
+      "words": [
+       "issue",
+       "comment",
+       "7",
+       "-R",
+       "romamo/demo",
+       "--body",
+       "Rebased\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+      ],
+      "stdin": null
+     }
+    }
+   ],
+   "unknown": []
+  },
+  "comment by URL": {
+   "code": 0,
+   "out": "https://github.com/romamo/demo/issues/8#issuecomment-9000000000\n",
+   "err": "",
+   "writes": [
+    {
+     "method": "GH",
+     "target": "pr comment",
+     "body": {
+      "words": [
+       "pr",
+       "comment",
+       "https://github.com/romamo/demo/pull/8",
+       "--body",
+       "Rebased\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+      ],
+      "stdin": null
+     }
+    }
+   ],
+   "unknown": []
+  },
+  "comment from a file": {
+   "code": 0,
+   "out": "https://github.com/romamo/demo/issues/7#issuecomment-9000000000\n",
+   "err": "",
+   "writes": [
+    {
+     "method": "GH",
+     "target": "issue comment",
+     "body": {
+      "words": [
+       "issue",
+       "comment",
+       "7",
+       "--body",
+       "From a file\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+      ],
+      "stdin": null
+     }
+    }
+   ],
+   "unknown": []
+  },
+  "comment from stdin": {
+   "code": 0,
+   "out": "https://github.com/romamo/demo/issues/7#issuecomment-9000000000\n",
+   "err": "",
+   "writes": [
+    {
+     "method": "GH",
+     "target": "issue comment",
+     "body": {
+      "words": [
+       "issue",
+       "comment",
+       "7",
+       "--body",
+       "From stdin\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+      ],
+      "stdin": null
+     }
+    }
+   ],
+   "unknown": []
+  },
+  "comment by api": {
+   "code": 0,
+   "out": "{\"id\": 9000000000, \"user\": {\"login\": \"shipmill-demo[bot]\", \"type\": \"Bot\"}, \"author_association\": \"NONE\", \"body\": \"Rebased\\n\\nWritten by shipmill.\\n<!-- shipmill:agent -->\", \"created_at\": \"2026-12-24T12:00:00Z\", \"updated_at\": \"2026-12-24T12:00:00Z\", \"html_url\": \"https://github.com/romamo/demo/issues/7#issuecomment-9000000000\"}",
+   "err": "",
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues/7/comments",
+     "body": {
+      "body": "Rebased\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    }
+   ],
+   "unknown": []
+  },
+  "create": {
+   "code": 0,
+   "out": "https://github.com/romamo/demo/issues/11\n",
+   "err": "",
+   "writes": [
+    {
+     "method": "GH",
+     "target": "issue create",
+     "body": {
+      "words": [
+       "issue",
+       "create",
+       "--title",
+       "T",
+       "--body",
+       "Filed from a steered session.\n<!-- shipmill:filed origin=steered -->\n\nWhy\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+      ],
+      "stdin": null
+     }
+    }
+   ],
+   "unknown": []
+  },
+  "create with other flags": {
+   "code": 0,
+   "out": "https://github.com/romamo/demo/issues/11\n",
+   "err": "",
+   "writes": [
+    {
+     "method": "GH",
+     "target": "issue new",
+     "body": {
+      "words": [
+       "issue",
+       "new",
+       "-t",
+       "T",
+       "--label",
+       "bug",
+       "--milestone",
+       "v2",
+       "--body",
+       "Filed from a steered session.\n<!-- shipmill:filed origin=steered -->\n\nFrom a file\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+      ],
+      "stdin": null
+     }
+    }
+   ],
+   "unknown": []
+  },
+  "create under an item pair": {
+   "code": 0,
+   "out": "https://github.com/romamo/demo/issues/11\n",
+   "err": "",
+   "writes": [
+    {
+     "method": "GH",
+     "target": "issue create",
+     "body": {
+      "words": [
+       "issue",
+       "create",
+       "-t",
+       "T",
+       "--body",
+       "Filed by shipmill; part of #7.\n<!-- shipmill:item part_of=#7 -->\nFiled from a steered session.\n<!-- shipmill:filed origin=steered -->\n\nB\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+      ],
+      "stdin": null
+     }
+    }
+   ],
+   "unknown": []
+  },
+  "create by api": {
+   "code": 0,
+   "out": "{\"number\": 11, \"state\": \"open\", \"title\": \"T\", \"body\": \"Why\\n\\nWritten by shipmill.\\n<!-- shipmill:agent -->\", \"labels\": [], \"user\": {\"login\": \"shipmill-demo[bot]\", \"type\": \"Bot\"}, \"author_association\": \"NONE\", \"created_at\": \"2026-12-24T12:00:00Z\", \"html_url\": \"https://github.com/romamo/demo/issues/11\"}",
+   "err": "",
+   "writes": [
+    {
+     "method": "POST",
+     "target": "repos/romamo/demo/issues",
+     "body": {
+      "title": "T",
+      "body": "Why\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    }
+   ],
+   "unknown": []
+  },
+  "close": {
+   "code": 0,
+   "out": "",
+   "err": "",
+   "writes": [
+    {
+     "method": "GH",
+     "target": "issue close",
+     "body": {
+      "words": [
+       "issue",
+       "close",
+       "9"
+      ],
+      "stdin": null
+     }
+    }
+   ],
+   "unknown": []
+  },
+  "close with a comment": {
+   "code": 0,
+   "out": "",
+   "err": "",
+   "writes": [
+    {
+     "method": "GH",
+     "target": "issue close",
+     "body": {
+      "words": [
+       "issue",
+       "close",
+       "9",
+       "--reason",
+       "completed",
+       "--comment",
+       "Done\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+      ],
+      "stdin": null
+     }
+    }
+   ],
+   "unknown": []
+  },
+  "close a pull request": {
+   "code": 0,
+   "out": "",
+   "err": "",
+   "writes": [
+    {
+     "method": "GH",
+     "target": "pr close",
+     "body": {
+      "words": [
+       "pr",
+       "close",
+       "8",
+       "--delete-branch",
+       "--comment",
+       "Replaced\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+      ],
+      "stdin": null
+     }
+    }
+   ],
+   "unknown": []
+  },
+  "close by api": {
+   "code": 0,
+   "out": "{\"number\": 9, \"state\": \"closed\", \"title\": \"Which way?\", \"body\": \"Mine.\", \"labels\": [], \"user\": {\"login\": \"shipmill-demo[bot]\", \"type\": \"Bot\"}, \"author_association\": \"NONE\", \"created_at\": \"2026-12-20T10:00:00Z\", \"closed_at\": \"2026-12-24T12:00:00Z\", \"closed_by\": {\"login\": \"shipmill-demo[bot]\"}}",
+   "err": "",
+   "writes": [
+    {
+     "method": "PATCH",
+     "target": "repos/romamo/demo/issues/9",
+     "body": {
+      "state": "closed"
+     }
+    }
+   ],
+   "unknown": []
+  },
+  "reopen": {
+   "code": 0,
+   "out": "",
+   "err": "",
+   "writes": [
+    {
+     "method": "GH",
+     "target": "issue reopen",
+     "body": {
+      "words": [
+       "issue",
+       "reopen",
+       "9",
+       "--comment",
+       "Back\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+      ],
+      "stdin": null
+     }
+    }
+   ],
+   "unknown": []
+  },
+  "edit a title": {
+   "code": 0,
+   "out": "",
+   "err": "",
+   "writes": [
+    {
+     "method": "GH",
+     "target": "issue edit",
+     "body": {
+      "words": [
+       "issue",
+       "edit",
+       "7",
+       "--title",
+       "New"
+      ],
+      "stdin": null
+     }
+    }
+   ],
+   "unknown": []
+  },
+  "edit labels": {
+   "code": 0,
+   "out": "",
+   "err": "",
+   "writes": [
+    {
+     "method": "GH",
+     "target": "issue edit",
+     "body": {
+      "words": [
+       "issue",
+       "edit",
+       "7",
+       "--add-label",
+       "bug",
+       "--remove-label",
+       "held"
+      ],
+      "stdin": null
+     }
+    }
+   ],
+   "unknown": []
+  },
+  "edit needs-decision as the host": {
+   "code": 0,
+   "out": "",
+   "err": "",
+   "writes": [
+    {
+     "method": "GH",
+     "target": "issue edit",
+     "body": {
+      "words": [
+       "issue",
+       "edit",
+       "7",
+       "--remove-label",
+       "Needs-Decision"
+      ],
+      "stdin": null
+     }
+    }
+   ],
+   "unknown": []
+  },
+  "edit an agent's body": {
+   "code": 0,
+   "out": "",
+   "err": "",
+   "writes": [
+    {
+     "method": "GH",
+     "target": "issue edit",
+     "body": {
+      "words": [
+       "issue",
+       "edit",
+       "7",
+       "--body",
+       "The bug, again.\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+      ],
+      "stdin": null
+     }
+    }
+   ],
+   "unknown": []
+  },
+  "edit a person's body": {
+   "code": 0,
+   "out": "",
+   "err": "",
+   "writes": [
+    {
+     "method": "GH",
+     "target": "issue edit",
+     "body": {
+      "words": [
+       "issue",
+       "edit",
+       "9",
+       "--body",
+       "Mine, again."
+      ],
+      "stdin": null
+     }
+    }
+   ],
+   "unknown": []
+  },
+  "edit a pull request's body": {
+   "code": 0,
+   "out": "",
+   "err": "",
+   "writes": [
+    {
+     "method": "GH",
+     "target": "pr edit",
+     "body": {
+      "words": [
+       "pr",
+       "edit",
+       "8",
+       "--body",
+       "From a file\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+      ],
+      "stdin": null
+     }
+    }
+   ],
+   "unknown": []
+  },
+  "edit a body by api": {
+   "code": 0,
+   "out": "{\"number\": 7, \"state\": \"open\", \"title\": \"Which way?\", \"body\": \"From a file\\n\\nWritten by shipmill.\\n<!-- shipmill:agent -->\", \"labels\": [{\"name\": \"needs-decision\"}], \"user\": {\"login\": \"shipmill-demo[bot]\", \"type\": \"Bot\"}, \"author_association\": \"NONE\", \"created_at\": \"2026-12-20T10:00:00Z\", \"closed_at\": \"2026-12-24T12:00:00Z\", \"closed_by\": {\"login\": \"shipmill-demo[bot]\"}}",
+   "err": "",
+   "writes": [
+    {
+     "method": "PATCH",
+     "target": "repos/romamo/demo/issues/7",
+     "body": {
+      "body": "From a file\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    }
+   ],
+   "unknown": []
+  },
+  "edit a comment": {
+   "code": 0,
+   "out": "{\"id\": 104, \"user\": {\"login\": \"amy\", \"type\": \"User\"}, \"author_association\": \"OWNER\", \"body\": \"Right\", \"created_at\": \"2026-12-20T10:01:00Z\", \"updated_at\": \"2026-12-24T12:00:00Z\", \"html_url\": \"https://github.com/romamo/demo/issues/7#issuecomment-104\"}",
+   "err": "",
+   "writes": [
+    {
+     "method": "PATCH",
+     "target": "repos/romamo/demo/issues/comments/104",
+     "body": {
+      "body": "Right"
+     }
+    }
+   ],
+   "unknown": []
+  },
+  "edit keeping its pair": {
+   "code": 2,
+   "out": "",
+   "err": "shipmill: WAIT_BY_OPERATION: gh api -X PATCH repos/romamo/demo/issues/comments/103 is refused: a waits-on marker is written by `uvx shipmill==0.409.0 wait`, which links the item first and names the waited item as GitHub spells it (spec 147), never by hand. Record the wait with `uvx shipmill==0.409.0 wait <n> --on <owner/repo#M> --why \"<what it waits for>\"`, or `uvx shipmill==0.409.0 wait <n> --on <owner/repo#M> --turn` for a pull request waiting its turn\n",
+   "writes": [],
+   "unknown": []
+  },
+  "a review": {
+   "code": 0,
+   "out": "",
+   "err": "",
+   "writes": [
+    {
+     "method": "GH",
+     "target": "pr review",
+     "body": {
+      "words": [
+       "pr",
+       "review",
+       "8",
+       "--comment",
+       "--body",
+       "Fine\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+      ],
+      "stdin": null
+     }
+    }
+   ],
+   "unknown": []
+  },
+  "an approval": {
+   "code": 0,
+   "out": "",
+   "err": "",
+   "writes": [
+    {
+     "method": "GH",
+     "target": "pr review",
+     "body": {
+      "words": [
+       "pr",
+       "review",
+       "8",
+       "--approve",
+       "--body",
+       "Written by shipmill.\n<!-- shipmill:agent -->"
+      ],
+      "stdin": null
+     }
+    }
+   ],
+   "unknown": []
+  },
+  "a session's own pair": {
+   "code": 0,
+   "out": "https://github.com/romamo/demo/issues/7#issuecomment-9000000000\n",
+   "err": "",
+   "writes": [
+    {
+     "method": "GH",
+     "target": "issue comment",
+     "body": {
+      "words": [
+       "issue",
+       "comment",
+       "7",
+       "--body",
+       "Triage verdict: clarify.\n<!-- shipmill:verdict word=clarify -->\n\nWhich?\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+      ],
+      "stdin": null
+     }
+    }
+   ],
+   "unknown": []
+  },
+  "relay by hand": {
+   "code": 2,
+   "out": "",
+   "err": "shipmill: RELAY_BY_OPERATION: gh issue comment is refused: a relay is written by its operation, which renders its relay marker and reads its item first (specs 143, 150), never by hand. Record the maintainer's answer with `uvx shipmill==0.409.0 decision answer 7 <option> --by <login>` (or `--own <text>`) on an open question, `uvx shipmill==0.409.0 decision note 7 --by <login> --text \"<choice>\"` on an item with none, `uvx shipmill==0.409.0 decision veto 7 --by <login>` for a veto, and `uvx shipmill==0.409.0 goal-plan answer 7 accept|decline|hold|send-back --by <login>`, `uvx shipmill==0.409.0 project`, or `uvx shipmill==0.409.0 opportunity` for a plan, a project, or an opportunity\n",
+   "writes": [],
+   "unknown": []
+  },
+  "relay header by hand": {
+   "code": 2,
+   "out": "",
+   "err": "shipmill: RELAY_BY_OPERATION: gh issue comment is refused: a relay is written by its operation, which renders its relay marker and reads its item first (specs 143, 150), never by hand. Record the maintainer's answer with `uvx shipmill==0.409.0 decision answer 7 <option> --by <login>` (or `--own <text>`) on an open question, `uvx shipmill==0.409.0 decision note 7 --by <login> --text \"<choice>\"` on an item with none, `uvx shipmill==0.409.0 decision veto 7 --by <login>` for a veto, and `uvx shipmill==0.409.0 goal-plan answer 7 accept|decline|hold|send-back --by <login>`, `uvx shipmill==0.409.0 project`, or `uvx shipmill==0.409.0 opportunity` for a plan, a project, or an opportunity\n",
+   "writes": [],
+   "unknown": []
+  },
+  "relay in a close": {
+   "code": 2,
+   "out": "",
+   "err": "shipmill: RELAY_BY_OPERATION: gh issue close is refused: a relay is written by its operation, which renders its relay marker and reads its item first (specs 143, 150), never by hand. Record the maintainer's answer with `uvx shipmill==0.409.0 decision answer 7 <option> --by <login>` (or `--own <text>`) on an open question, `uvx shipmill==0.409.0 decision note 7 --by <login> --text \"<choice>\"` on an item with none, `uvx shipmill==0.409.0 decision veto 7 --by <login>` for a veto, and `uvx shipmill==0.409.0 goal-plan answer 7 accept|decline|hold|send-back --by <login>`, `uvx shipmill==0.409.0 project`, or `uvx shipmill==0.409.0 opportunity` for a plan, a project, or an opportunity\n",
+   "writes": [],
+   "unknown": []
+  },
+  "relay by an edit": {
+   "code": 2,
+   "out": "",
+   "err": "shipmill: RELAY_BY_OPERATION: gh api -X PATCH repos/romamo/demo/issues/comments/104 is refused: a relay is written by its operation, which renders its relay marker and reads its item first (specs 143, 150), never by hand. Record the maintainer's answer with `uvx shipmill==0.409.0 decision answer <n> <option> --by <login>` (or `--own <text>`) on an open question, `uvx shipmill==0.409.0 decision note <n> --by <login> --text \"<choice>\"` on an item with none, `uvx shipmill==0.409.0 decision veto <n> --by <login>` for a veto, and `uvx shipmill==0.409.0 goal-plan answer <n> accept|decline|hold|send-back --by <login>`, `uvx shipmill==0.409.0 project`, or `uvx shipmill==0.409.0 opportunity` for a plan, a project, or an opportunity\n",
+   "writes": [],
+   "unknown": []
+  },
+  "question by hand": {
+   "code": 2,
+   "out": "",
+   "err": "shipmill: QUESTION_BY_OPERATION: gh issue comment is refused: a needs-decision question is written by `uvx shipmill==0.409.0 decision ask`, which names its zone, a pull request's head and CI, and its options, and checks that it asks nothing already answered (spec 150, D-130, D-182), never by hand. A proposed plan is `uvx shipmill==0.409.0 triage verdict <n> plan`\n",
+   "writes": [],
+   "unknown": []
+  },
+  "question in an issue": {
+   "code": 2,
+   "out": "",
+   "err": "shipmill: QUESTION_BY_OPERATION: gh issue create is refused: a needs-decision question is written by `uvx shipmill==0.409.0 decision ask`, which names its zone, a pull request's head and CI, and its options, and checks that it asks nothing already answered (spec 150, D-130, D-182), never by hand. A proposed plan is `uvx shipmill==0.409.0 triage verdict <n> plan`\n",
+   "writes": [],
+   "unknown": []
+  },
+  "decided by hand": {
+   "code": 2,
+   "out": "",
+   "err": "shipmill: DECIDED_BY_OPERATION: gh issue comment is refused: a decided comment is written by `uvx shipmill==0.409.0 decision decide`, which checks the zone's level and the item for a known vulnerability first (spec 150, D-104), never by hand\n",
+   "writes": [],
+   "unknown": []
+  },
+  "implement by hand": {
+   "code": 2,
+   "out": "",
+   "err": "shipmill: VERDICT_BY_OPERATION: gh issue comment is refused: a `Triage: **implement**` or `Proposed plan:` verdict, or a `verdict word=implement` pair, is written by `uvx shipmill==0.409.0 triage verdict`, which writes its `Files:` line so pr_gate.py reads the allowed files (spec 150, D-177), never by hand\n",
+   "writes": [],
+   "unknown": []
+  },
+  "implement in prose": {
+   "code": 2,
+   "out": "",
+   "err": "shipmill: VERDICT_BY_OPERATION: gh api repos/romamo/demo/issues/7/comments is refused: a `Triage: **implement**` or `Proposed plan:` verdict, or a `verdict word=implement` pair, is written by `uvx shipmill==0.409.0 triage verdict`, which writes its `Files:` line so pr_gate.py reads the allowed files (spec 150, D-177), never by hand\n",
+   "writes": [],
+   "unknown": []
+  },
+  "plan in prose": {
+   "code": 2,
+   "out": "",
+   "err": "shipmill: VERDICT_BY_OPERATION: gh issue comment is refused: a `Triage: **implement**` or `Proposed plan:` verdict, or a `verdict word=implement` pair, is written by `uvx shipmill==0.409.0 triage verdict`, which writes its `Files:` line so pr_gate.py reads the allowed files (spec 150, D-177), never by hand\n",
+   "writes": [],
+   "unknown": []
+  },
+  "implement by an edit": {
+   "code": 2,
+   "out": "",
+   "err": "shipmill: VERDICT_BY_OPERATION: gh api -X PATCH repos/romamo/demo/issues/comments/104 is refused: it writes a `verdict word=implement` pair into a comment, and an implement verdict is written by `uvx shipmill==0.409.0 triage verdict`, which writes its `Files:` line so pr_gate.py reads the allowed files (spec 150, D-177), never by hand\n",
+   "writes": [],
+   "unknown": []
+  },
+  "wait by hand": {
+   "code": 2,
+   "out": "",
+   "err": "shipmill: WAIT_BY_OPERATION: gh issue comment is refused: a waits-on marker is written by `uvx shipmill==0.409.0 wait`, which links the item first and names the waited item as GitHub spells it (spec 147), never by hand. Record the wait with `uvx shipmill==0.409.0 wait 7 --on <owner/repo#M> --why \"<what it waits for>\"`, or `uvx shipmill==0.409.0 wait 7 --on <owner/repo#M> --turn` for a pull request waiting its turn\n",
+   "writes": [],
+   "unknown": []
+  },
+  "wait lower down": {
+   "code": 2,
+   "out": "",
+   "err": "shipmill: WAIT_BY_OPERATION: gh issue comment is refused: a waits-on marker is written by `uvx shipmill==0.409.0 wait`, which links the item first and names the waited item as GitHub spells it (spec 147), never by hand. Record the wait with `uvx shipmill==0.409.0 wait 7 --on <owner/repo#M> --why \"<what it waits for>\"`, or `uvx shipmill==0.409.0 wait 7 --on <owner/repo#M> --turn` for a pull request waiting its turn\n",
+   "writes": [],
+   "unknown": []
+  },
+  "spec_for by hand": {
+   "code": 2,
+   "out": "",
+   "err": "shipmill: SPEC_FOR_BY_OPERATION: gh issue comment is refused: an `item spec_for=` pair names the issue a spec pull request is for, and `uvx shipmill==0.409.0 spec open` writes it, after checking the spec and the issue (spec 053), never by hand\n",
+   "writes": [],
+   "unknown": []
+  },
+  "spec_for by an edit": {
+   "code": 2,
+   "out": "",
+   "err": "shipmill: SPEC_FOR_BY_OPERATION: gh pr edit is refused: it writes an `item spec_for=` pair the body doesn't open with, which names the issue a spec pull request is for, and `uvx shipmill==0.409.0 spec open` writes it, after checking the spec and the issue (spec 053), never by hand; into a pull request the App opened before the pair, `uvx shipmill==0.409.0 spec adopt <PR>` writes it\n",
+   "writes": [],
+   "unknown": []
+  },
+  "status by hand": {
+   "code": 2,
+   "out": "",
+   "err": "shipmill: WRITER_BY_OPERATION: gh issue comment is refused: it holds a pair no session writes (line 2, a `status` pair, which `uvx shipmill==0.409.0 progress` writes). Such a pair is written by its operation, which checks what it records first, never by hand (spec 160 section 2); run the operation, and quote a marker in prose without its `<!--` line\n",
+   "writes": [],
+   "unknown": []
+  },
+  "filed by hand": {
+   "code": 2,
+   "out": "",
+   "err": "shipmill: WRITER_BY_OPERATION: gh issue create is refused: it holds a pair no session writes (line 2, a `filed` pair, which `uvx shipmill==0.409.0 gh issue create` writes). Such a pair is written by its operation, which checks what it records first, never by hand (spec 160 section 2); run the operation, and quote a marker in prose without its `<!--` line\n",
+   "writes": [],
+   "unknown": []
+  },
+  "status in a review": {
+   "code": 2,
+   "out": "",
+   "err": "shipmill: WRITER_BY_OPERATION: gh pr review is refused: it holds a pair no session writes (line 2, a `status` pair, which `uvx shipmill==0.409.0 progress` writes). Such a pair is written by its operation, which checks what it records first, never by hand (spec 160 section 2); run the operation, and quote a marker in prose without its `<!--` line\n",
+   "writes": [],
+   "unknown": []
+  },
+  "malformed": {
+   "code": 2,
+   "out": "",
+   "err": "shipmill: MARKER_MALFORMED: gh issue comment is refused: line 1 '<!-- shipmill:verdict word=maybe -->': key word: key word is one of implement, opportunity, feature, clarify, needs-decision, plan, postponed, wont-fix, duplicate, upstream, got 'maybe'. A marker is written as the pair `uvx shipmill==0.409.0 marker render <kind> key=value...` prints, its visible line right above its marker line, so every reader reads it (spec 160)\n",
+   "writes": [],
+   "unknown": []
+  },
+  "malformed by an edit": {
+   "code": 2,
+   "out": "",
+   "err": "shipmill: MARKER_MALFORMED: gh issue edit is refused: line 1 '<!-- shipmill:verdict word=maybe -->': key word: key word is one of implement, opportunity, feature, clarify, needs-decision, plan, postponed, wont-fix, duplicate, upstream, got 'maybe'. A marker is written as the pair `uvx shipmill==0.409.0 marker render <kind> key=value...` prints, its visible line right above its marker line, so every reader reads it (spec 160)\n",
+   "writes": [],
+   "unknown": []
+  },
+  "malformed in a review": {
+   "code": 2,
+   "out": "",
+   "err": "shipmill: MARKER_MALFORMED: gh pr review is refused: line 1 '<!-- shipmill:verdict word=maybe -->': key word: key word is one of implement, opportunity, feature, clarify, needs-decision, plan, postponed, wont-fix, duplicate, upstream, got 'maybe'. A marker is written as the pair `uvx shipmill==0.409.0 marker render <kind> key=value...` prints, its visible line right above its marker line, so every reader reads it (spec 160)\n",
+   "writes": [],
+   "unknown": []
+  },
+  "comment without a body": {
+   "code": 2,
+   "out": "",
+   "err": "shipmill: gh issue comment with no --body or --body-file is refused: shipmill gh marks the body it writes as an agent's (spec 050), and gh would ask for it in an editor or prompt; write it to a file and pass --body-file\n",
+   "writes": [],
+   "unknown": []
+  },
+  "comment in an editor": {
+   "code": 2,
+   "out": "",
+   "err": "shipmill: gh issue comment --editor is refused: shipmill gh marks the body it writes as an agent's (spec 050), and can't mark one written in a browser or an editor; write it to a file and pass --body-file\n",
+   "writes": [],
+   "unknown": []
+  },
+  "comment on the web": {
+   "code": 2,
+   "out": "",
+   "err": "shipmill: gh issue comment --web is refused: shipmill gh marks the body it writes as an agent's (spec 050), and can't mark one written in a browser or an editor; write it to a file and pass --body-file\n",
+   "writes": [],
+   "unknown": []
+  },
+  "edit the last comment": {
+   "code": 2,
+   "out": "",
+   "err": "shipmill: gh issue comment --edit-last is refused: it edits a comment shipmill gh can't mark (spec 050); edit it with `gh api -X PATCH repos/<owner>/<repo>/issues/comments/<id> -f body=...` instead\n",
+   "writes": [],
+   "unknown": []
+  },
+  "two bodies": {
+   "code": 2,
+   "out": "",
+   "err": "shipmill: gh issue comment takes --body or --body-file, not both\n",
+   "writes": [],
+   "unknown": []
+  },
+  "a file that isn't there": {
+   "code": 2,
+   "out": "",
+   "err": "shipmill: gh's --body-file /nowhere.md can't be read: No such file or directory\n",
+   "writes": [],
+   "unknown": []
+  },
+  "too long": {
+   "code": 2,
+   "out": "",
+   "err": "shipmill: gh issue comment's body, marked as an agent's (spec 050), is 65,646 characters, over GitHub's limit of 65,536, which would cut the marker off; shorten it\n",
+   "writes": [],
+   "unknown": []
+  },
+  "create by api with input": {
+   "code": 2,
+   "out": "",
+   "err": "shipmill: gh api repos/romamo/demo/issues/7/comments with --input is refused: shipmill gh marks the body it creates as an agent's (spec 050) and can't read one from --input; pass the body with -F body=@<file> instead\n",
+   "writes": [],
+   "unknown": []
+  },
+  "edit by api with input": {
+   "code": 2,
+   "out": "",
+   "err": "shipmill: gh api -X PATCH repos/romamo/demo/issues/comments/104 with --input is refused: shipmill gh keeps the agent marker an edit's record was created with, or its lack (spec 050), and can't read a body from --input; pass it with -F body=@<file> instead\n",
+   "writes": [],
+   "unknown": []
+  },
+  "a mutation": {
+   "code": 2,
+   "out": "",
+   "err": "shipmill: gh api graphql with addComment is refused: it writes a body shipmill gh can't mark as an agent's or keep as its record's (spec 050); use the REST form instead, such as `gh api repos/<owner>/<repo>/issues/<n>/comments -f body=...` for a comment or `gh api -X PATCH repos/<owner>/<repo>/issues/<n> -F body=@<file>` for an edit\n",
+   "writes": [],
+   "unknown": []
+  },
+  "edit two bodies at once": {
+   "code": 2,
+   "out": "",
+   "err": "shipmill: gh issue edit with a body flag names 7 9: shipmill gh reads the issue's current body before it edits it (spec 050), and needs one issue by its number or URL; edit each on its own\n",
+   "writes": [],
+   "unknown": []
+  },
+  "a token": {
+   "code": 2,
+   "out": "",
+   "err": "shipmill gh: refused, nothing was sent (romamo/demo is public)\n  secret-format: the body, line 1, holds a GitHub token (ghp_…)\nRewrite the text in general terms: describe the case by its traits, never by the project,\ncustomer, or host it came from, and take the secret out. A person can post it with plain gh\n",
+   "writes": [],
+   "unknown": []
+  },
+  "decided-in on a comment": {
+   "code": 2,
+   "out": "",
+   "err": "shipmill: --decided-in is refused on gh issue comment: it names the record that decided an issue, and only `gh issue create` takes it (spec 051); a pull request's decider comes from the issues its body closes, a merge's from its pull request\n",
+   "writes": [],
+   "unknown": []
+  },
+  "#3310, a question rewritten": {
+   "code": 0,
+   "out": "{\"id\": 101, \"user\": {\"login\": \"shipmill-demo[bot]\", \"type\": \"Bot\"}, \"author_association\": \"NONE\", \"body\": \"Asks @amy to decide in zone scope.\\n<!-- shipmill:needs-decision zone=scope to=amy -->\\n\\nWhich way?\\n\\n1. Left\\n2. Right Or not?\\n\\nWritten by shipmill.\\n<!-- shipmill:agent -->\", \"created_at\": \"2026-12-20T10:01:00Z\", \"updated_at\": \"2026-12-24T12:00:00Z\", \"html_url\": \"https://github.com/romamo/demo/issues/7#issuecomment-101\"}",
+   "err": "",
+   "writes": [
+    {
+     "method": "PATCH",
+     "target": "repos/romamo/demo/issues/comments/101",
+     "body": {
+      "body": "Asks @amy to decide in zone scope.\n<!-- shipmill:needs-decision zone=scope to=amy -->\n\nWhich way?\n\n1. Left\n2. Right Or not?\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    }
+   ],
+   "unknown": []
+  },
+  "#3229, completed after wont-fix": {
+   "code": 0,
+   "out": "",
+   "err": "",
+   "writes": [
+    {
+     "method": "GH",
+     "target": "issue close",
+     "body": {
+      "words": [
+       "issue",
+       "close",
+       "10",
+       "--reason",
+       "completed"
+      ],
+      "stdin": null
+     }
+    }
+   ],
+   "unknown": []
+  },
+  "#3229, no reason after wont-fix": {
+   "code": 0,
+   "out": "",
+   "err": "",
+   "writes": [
+    {
+     "method": "GH",
+     "target": "issue close",
+     "body": {
+      "words": [
+       "issue",
+       "close",
+       "10"
+      ],
+      "stdin": null
+     }
+    }
+   ],
+   "unknown": []
+  },
+  "#3229, not planned after wont-fix": {
+   "code": 0,
+   "out": "",
+   "err": "",
+   "writes": [
+    {
+     "method": "GH",
+     "target": "issue close",
+     "body": {
+      "words": [
+       "issue",
+       "close",
+       "10",
+       "--reason",
+       "not planned"
+      ],
+      "stdin": null
+     }
+    }
+   ],
+   "unknown": []
+  },
+  "#3316, a verdict dropped": {
+   "code": 0,
+   "out": "{\"id\": 102, \"user\": {\"login\": \"shipmill-demo[bot]\", \"type\": \"Bot\"}, \"author_association\": \"NONE\", \"body\": \"Which one?\\n\\nWritten by shipmill.\\n<!-- shipmill:agent -->\", \"created_at\": \"2026-12-20T10:01:00Z\", \"updated_at\": \"2026-12-24T12:00:00Z\", \"html_url\": \"https://github.com/romamo/demo/issues/7#issuecomment-102\"}",
+   "err": "",
+   "writes": [
+    {
+     "method": "PATCH",
+     "target": "repos/romamo/demo/issues/comments/102",
+     "body": {
+      "body": "Which one?\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    }
+   ],
+   "unknown": []
+  },
+  "#3316, a wait dropped": {
+   "code": 0,
+   "out": "{\"id\": 103, \"user\": {\"login\": \"shipmill-demo[bot]\", \"type\": \"Bot\"}, \"author_association\": \"NONE\", \"body\": \"Never mind\\n\\nWritten by shipmill.\\n<!-- shipmill:agent -->\", \"created_at\": \"2026-12-20T10:01:00Z\", \"updated_at\": \"2026-12-24T12:00:00Z\", \"html_url\": \"https://github.com/romamo/demo/issues/7#issuecomment-103\"}",
+   "err": "",
+   "writes": [
+    {
+     "method": "PATCH",
+     "target": "repos/romamo/demo/issues/comments/103",
+     "body": {
+      "body": "Never mind\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+     }
+    }
+   ],
+   "unknown": []
+  },
+  "close, refused by GitHub": {
+   "code": 1,
+   "out": "",
+   "err": "gh: HTTP 422",
+   "writes": [
+    {
+     "method": "GH",
+     "target": "issue close",
+     "body": {
+      "words": [
+       "issue",
+       "close",
+       "9"
+      ],
+      "stdin": null
+     }
+    }
+   ],
+   "unknown": []
+  },
+  "comment, refused by GitHub": {
+   "code": 1,
+   "out": "",
+   "err": "gh: HTTP 422",
+   "writes": [
+    {
+     "method": "GH",
+     "target": "issue comment",
+     "body": {
+      "words": [
+       "issue",
+       "comment",
+       "7",
+       "--body",
+       "Rebased\n\nWritten by shipmill.\n<!-- shipmill:agent -->"
+      ],
+      "stdin": null
+     }
+    }
+   ],
+   "unknown": []
+  }
+ }
+}

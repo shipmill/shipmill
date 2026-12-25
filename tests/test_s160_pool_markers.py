@@ -14,16 +14,7 @@ import pytest
 
 from shipmill import cli, marker_text, pool
 from shipmill.agent_marker import marked
-from shipmill.app_gh import (
-    NO_PAIRS,
-    ComposedPairs,
-    body_edit,
-    hold_edit_by_operation,
-    hold_malformed_markers,
-    hold_record_by_operation,
-    hold_writer_by_operation,
-    marked_args,
-)
+from shipmill.app_gh import NO_PAIRS, ComposedPairs
 from shipmill.commands._script_retro import proposals
 from shipmill.commands.marker_render import render
 from shipmill.domain.gate import red_base
@@ -52,6 +43,7 @@ from .test_pool import (
     settings,
     touch,
 )
+from .text_rules import checked
 
 AT = dt.datetime(2026, 12, 13, 9, 0, tzinfo=dt.UTC)
 
@@ -209,14 +201,7 @@ class GuardedHub(Hub):
         file = self.folder / f"body-{len(self.guarded)}.md"
         file.write_text(text, encoding="utf-8")
         args = [part.replace("{file}", str(file)) for part in argv]
-        edit = body_edit(args, read_file)
-        args = marked_args(args, read_file, {}, operation=True) if edit is None else args  # S-165-2: no filed pair
-        hold_record_by_operation(args, True, edit)
-        hold_writer_by_operation(args, self.composed, read_file)
-        hold_malformed_markers(args, edit)
-        if edit is not None:
-            assert current is not None, argv
-            hold_edit_by_operation(edit, current, composed_record=True, composed=self.composed)
+        checked(args, self.composed, was=current, record=True, read=read_file)
         self.guarded.append(" ".join(argv[:2]))
 
     def open_issue(self, title: str, text: str, label: str) -> int:
@@ -284,23 +269,22 @@ def test_s160_3_a_hand_pool_pair_is_refused_on_create_and_on_edit(tmp_path: Path
     pair = pairs if isinstance(pairs, str) else "\n".join(pairs)
     body = f"{pair}\n\nWritten by hand."
     with pytest.raises(Refused) as raised:
-        hold_writer_by_operation(["issue", "comment", "41", "-R", REPO, "--body", marked(body)], NO_PAIRS, read_file)
+        checked(["issue", "comment", "41", "-R", REPO, "--body", marked(body)], read=read_file)
     assert code_of(raised) is Code.WRITER_BY_OPERATION
     route = f"repos/{REPO}/issues/comments/9"
     args = ["api", "-X", "PATCH", route, "-f", f"body={body}"]
-    edit = body_edit(args, read_file)
-    assert edit is not None
+    edit = args
     with pytest.raises(Refused) as raised:  # an edit adding the pair
-        hold_edit_by_operation(edit, marked("The comment before."))
+        checked(edit, was=marked("The comment before."))
     assert code_of(raised) is Code.WRITER_BY_OPERATION
-    hold_edit_by_operation(edit, marked(body))  # an edit keeping the pair as it was passes
-    hold_edit_by_operation(edit, marked("The comment before."), composed=cli.POOL_PAIRS)  # the pool's own
+    checked(edit, was=marked(body))  # an edit keeping the pair as it was passes
+    checked(edit, cli.POOL_PAIRS, was=marked("The comment before."))  # the pool's own
 
 
 def test_s160_7_a_malformed_pool_pair_never_reaches_github() -> None:
     hand = "Pool run at 2026-12-13 09:00.\n<!-- shipmill:pool-run at=2026-12-13T09:00Z -->"
     with pytest.raises(Refused) as raised:
-        hold_malformed_markers(["issue", "comment", "41", "-R", REPO, "--body", marked(hand)])
+        checked(["issue", "comment", "41", "-R", REPO, "--body", marked(hand)])
     assert code_of(raised) is Code.MARKER_MALFORMED
 
 
@@ -321,11 +305,11 @@ def test_s160_3_marker_render_prints_the_asks_and_refuses_the_pools_kinds() -> N
 @pytest.mark.parametrize("head", [asks.base_red("main"), asks.rule_proposal("41,57", "lint")])
 def test_s160_3_a_session_files_its_ask_through_shipmill_gh(head: str) -> None:
     args = ["issue", "create", "-R", REPO, "--title", "t", "--body", marked(f"{head}\nThe ask.")]
-    hold_writer_by_operation(args, NO_PAIRS, read_file)
-    hold_malformed_markers(args)
+    checked(args, read=read_file)
+    checked(args)
     legacy = ["issue", "create", "-R", REPO, "--title", "t", "--body", "<!-- shipmill:base-red main -->\nAsk."]
     with pytest.raises(Refused) as raised:  # the legacy spelling no longer passes as written
-        hold_malformed_markers(legacy)
+        checked(legacy)
     assert code_of(raised) is Code.MARKER_MALFORMED
 
 

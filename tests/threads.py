@@ -307,9 +307,18 @@ def with_readings_by(node: dict[str, Any], *by: str, repo: str = REPO) -> dict[s
     return found
 
 
+def rest_item(number: int, *labels: str, pull: bool = False, body: str = "") -> str:
+    """An open item as `gh api repos/<repo>/issues/<number>` prints it"""
+    import json
+
+    held = {"number": number, "state": "open", "title": "t", "body": body, "labels": [{"name": n} for n in labels]}
+    held |= {"user": {"login": "amy"}, "author_association": "OWNER", "created_at": "2026-11-01T09:00:00Z"}
+    return json.dumps(held | ({"pull_request": {}} if pull else {}))
+
+
 def rest_thread(thread: Sequence[tuple[str, str, str]], *by: str, repo: str = REPO) -> str:
     """thread, each (login as REST spells it, association, body), as `gh api --paginate` prints it
-    through triage.REST_COMMENT, a JSON line each with its databaseId, times and author type, each
+    through item_hub.COMMENTS, a JSON line each with its times and id, each
     person's comment read as `typed` reads it in a readings comment by each of by (read_typed)"""
     import json
 
@@ -331,7 +340,7 @@ def rest_thread(thread: Sequence[tuple[str, str, str]], *by: str, repo: str = RE
         bot = c["author"]["__typename"] == "Bot"
         login = c["author"]["login"] + ("[bot]" if bot else "")
         at = c["createdAt"]
-        row = [login, c["authorAssociation"], c["body"], c["databaseId"], at, at, "Bot" if bot else "User"]
+        row = [login, c["authorAssociation"], c["body"], at, str(c["databaseId"]), at]
         lines.append(json.dumps(row) + "\n")
     return "".join(lines)
 

@@ -11,13 +11,13 @@ import pytest
 from shipmill import marker_text
 from shipmill import question_family as qf
 from shipmill.agent_marker import marked
-from shipmill.decision_label import _triage
 from shipmill.domain.items import answers, triage_text
 from shipmill.domain.measures.decision_tally import Talk, tally
 from shipmill.domain.measures.retro_weeks import weeks
 from shipmill.domain.measures.thread_answers import relay_refused
 from shipmill.model import Marker
 from shipmill.ops.decision_answer import Basis
+from shipmill.state import triage
 
 from . import questions, source_tree, threads
 
@@ -111,7 +111,7 @@ def test_s160_32_decision_note_writes_its_marker_and_triage_reads_its_decided() 
         "until": "the%201.0%20release",
     }
     assert body.splitlines()[0] == f"Decision note by `@{questions.MAINTAINER}`: keep the flags, until the 1.0 release."
-    ts = _triage()
+    ts = triage
     node = {
         "comments": {
             "nodes": [

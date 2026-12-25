@@ -5,14 +5,12 @@ tests/test_s160_body_readers.py), `shipmill marker render item` prints a session
 `spec_for` is written by `shipmill spec open` alone"""
 
 import datetime as dt
-from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import pytest
 
 from shipmill import config_marks, item_marks, marker_text, model, revert
 from shipmill.agent_marker import marked
-from shipmill.app_gh import BodyEdit, hold_edit_by_operation, hold_malformed_markers, hold_record_by_operation
 from shipmill.commands import marker_render
 from shipmill.domain.items import intake_answers, intake_rows, item_rules, item_text, triage_text
 from shipmill.domain.items.origin import Origin
@@ -26,6 +24,7 @@ from shipmill.state import intake
 from . import items
 from .moved_commands import pair_printed
 from .test_specs import on_main, repo, spec, specs
+from .text_rules import checked, edit
 
 REPO = "o/r"
 RUN = "https://github.com/o/r/actions/runs/42"
@@ -201,39 +200,27 @@ def test_s160_3_marker_render_refuses_spec_for_by_hand() -> None:
 def test_s160_3_shipmill_gh_refuses_a_spec_for_pair_by_hand_but_not_spec_opens_own() -> None:
     args = ["pr", "create", "--title", "t", "--body", f"{items.pair(spec_for='#3')}\nSpec for #3"]
     with pytest.raises(Refused) as refused:
-        hold_record_by_operation(args, False)
+        checked(args)
     assert refused.value.refusals[0].code is Code.SPEC_FOR_BY_OPERATION
-    hold_record_by_operation(args, True)  # spec open's own route
-    hold_record_by_operation(["pr", "create", "--title", "t", "--body", items.pair(repairs=RUN)], False)
+    checked(args, record=True)  # spec open's own route
+    checked(["pr", "create", "--title", "t", "--body", items.pair(repairs=RUN)])
 
 
 SPEC_PR = marked(f"{items.pair(spec_for='#5')}\n\nSpec for #5\n\nA spec.")
 
 
-def edit_of(body: str, path: str = "issues/12") -> BodyEdit:
-    return BodyEdit("gh api", REPO, path, body, (), (), (), True, True)
+def edit_of(body: str, path: str = "issues/12") -> list[str]:
+    return edit(body, path)
 
 
-def test_s160_3_edited_args_reads_the_current_body_before_it_checks_the_pair() -> None:
-    # the route `shipmill wait` and `shipmill link` take: `shipmill gh api -X PATCH .../issues/N -F body=@file`
-    import json
-
-    from shipmill.app_gh import edited_args
-
-    def gh(argv: Sequence[str], env: Mapping[str, str]) -> tuple[int, str]:
-        return 0, json.dumps({"body": SPEC_PR, "pull_request": {}})
-
-    kept = edit_of(f"{SPEC_PR}\n\nWaits on o/r#9.")
-    edited_args(kept, REPO, Path("gh"), {}, gh, composed_record=False)
+def test_s160_3_spec_opens_own_edit_may_name_another_issue() -> None:
     changed = edit_of(marked(f"{items.pair(spec_for='#6')}\n\nSpec for #6"))
-    with pytest.raises(Refused):
-        edited_args(changed, REPO, Path("gh"), {}, gh, composed_record=False)
-    edited_args(changed, REPO, Path("gh"), {}, gh, composed_record=True)  # spec open's own route
+    checked(changed, was=SPEC_PR, record=True)
 
 
 def test_s160_3_an_edit_that_keeps_spec_opens_pair_passes() -> None:
     # `shipmill wait` and `shipmill link` rewrite a spec pull request's body through `shipmill gh`
-    hold_edit_by_operation(edit_of(f"{SPEC_PR}\n\nWaits on o/r#9."), SPEC_PR)
+    checked(edit_of(f"{SPEC_PR}\n\nWaits on o/r#9."), was=SPEC_PR)
 
 
 @pytest.mark.parametrize(
@@ -246,7 +233,7 @@ def test_s160_3_an_edit_that_keeps_spec_opens_pair_passes() -> None:
 )
 def test_s160_3_an_edit_that_adds_or_changes_a_spec_for_pair_is_refused(current: str, body: str) -> None:
     with pytest.raises(Refused) as refused:
-        hold_edit_by_operation(edit_of(body), current)
+        checked(edit_of(body), was=current)
     assert refused.value.refusals[0].code is Code.SPEC_FOR_BY_OPERATION
 
 
@@ -255,10 +242,10 @@ def test_s150_12_an_edit_that_writes_an_implement_verdict_into_a_comment_is_refu
 
     implement = marked(f"{verdicts.pair(REPO, 'implement')}\n\nWill fix it.")
     with pytest.raises(Refused) as refused:
-        hold_edit_by_operation(edit_of(implement, "issues/comments/9"), marked("A note."))
+        checked(edit_of(implement, "issues/comments/9"), was=marked("A note."))
     assert refused.value.refusals[0].code is Code.VERDICT_BY_OPERATION
-    hold_edit_by_operation(edit_of(f"{implement}\nEdited.", "issues/comments/9"), implement)  # keeps it
-    hold_edit_by_operation(edit_of(verdicts.pair(REPO, "plan"), "issues/comments/9"), marked("A note."))
+    checked(edit_of(f"{implement}\nEdited.", "issues/comments/9"), was=implement)  # keeps it
+    checked(edit_of(verdicts.pair(REPO, "plan"), "issues/comments/9"), was=marked("A note."))
 
 
 @pytest.mark.parametrize(
@@ -271,6 +258,6 @@ def test_s150_12_an_edit_that_writes_an_implement_verdict_into_a_comment_is_refu
 )
 def test_s160_7_shipmill_gh_refuses_a_malformed_item_pair(body: str, why: str) -> None:
     with pytest.raises(Refused) as refused:
-        hold_malformed_markers(["issue", "create", "--title", "t", "--body", body])
+        checked(["issue", "create", "--title", "t", "--body", body])
     assert refused.value.refusals[0].code is Code.MARKER_MALFORMED
     assert why in refused.value.refusals[0].message

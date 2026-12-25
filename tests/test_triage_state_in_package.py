@@ -13,7 +13,7 @@ from types import ModuleType
 
 import pytest
 
-from shipmill import decision_label, pool, triage_states, walk
+from shipmill import pool, triage_states, walk
 from shipmill.domain.items import item_rules
 from shipmill.state import triage as package
 
@@ -24,7 +24,7 @@ from .moved_commands import refusal as refused
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "skills" / "github-issue-triage" / "scripts" / "triage_state.py"
 # link.py reads no triage since its --migrate went (#2960)
-CALLERS = (walk, decision_label, pool, triage_states)
+CALLERS = (walk, pool, triage_states)
 
 
 def by_path(name: str, register: bool) -> ModuleType:
@@ -57,12 +57,11 @@ def test_s169_19_a_script_loaded_by_its_path_holds_no_names(register: bool) -> N
 
 
 def test_s148_5_triage_states_script_is_gone_and_the_callers_import_the_module() -> None:
-    """walk.py, decision_label.py and the others hold the imported module itself; no
+    """walk.py, pool.py and the others hold the imported module itself; no
     module under src/shipmill loads triage_state.py from a file"""
     assert not hasattr(triage_states, "script")
     for module in CALLERS:
         assert module.triage is package, module.__name__
-    assert decision_label._triage() is package
     # a loader of it names its file as the last part of a path: `... / "triage_state.py")` or
     # `_TRIAGE = (..., "scripts", "triage_state.py")`; fleet's step name in a REPO_ERROR is no path
     loaders = [

@@ -13,7 +13,6 @@ from typing import Any
 
 import pytest
 
-from shipmill.app_gh import IssueClose, issue_close
 from shipmill.cli import main
 from shipmill.domain.items import triage_rows, triage_text
 from shipmill.errors import ReleaseError
@@ -194,6 +193,10 @@ class SubIssues:
 
     def __call__(self, argv: Sequence[str], env: Mapping[str, str]) -> tuple[int, str]:
         self.calls.append((list(argv), dict(env)))
+        if argv[2].endswith("/issues/12"):
+            return 0, threads.rest_item(12)
+        if argv[-3].endswith("/comments"):
+            return 0, ""
         return self.code, "".join(json.dumps(list(row)) + "\n" for row in self.found)
 
 
@@ -244,7 +247,7 @@ def test_1313_closing_a_parent_with_an_open_persons_sub_issue_exits_2(
         close(tmp_path, host, ["issue", "close", "12", "--reason", "completed"], subs)
     item = "romamo/demo#13 (role:maintainer)" if found[0][1] == ["role:maintainer"] else "acme/lib#2 (Human)"
     assert item in str(err.value)
-    [(read, env)] = subs.calls
+    [(read, env)] = [call for call in subs.calls if call[0][-3].endswith("/sub_issues")]
     assert read[1:4] == ["api", "--paginate", f"repos/{REPO}/issues/12/sub_issues"]
     assert env["GH_TOKEN"].startswith("token-")  # read as the App
 
@@ -261,35 +264,20 @@ def test_1313_closing_a_parent_with_no_open_persons_sub_issue_runs(
 
 def test_1313_sub_issues_that_cant_be_read_refuse_the_close(tmp_path: Path, host: Host) -> None:
     runner = Runner()
-    with pytest.raises(ReleaseError, match="its sub-issues can't be read.*the close didn't run"):
+    with pytest.raises(ReleaseError, match="sub_issues exited 1, so the write didn't run"):
         close(tmp_path, host, ["issue", "close", "12"], SubIssues(code=1), runner=runner)
     assert runner.calls == []
 
 
-def test_1313_as_the_host_the_close_reads_nothing(tmp_path: Path, host: Host) -> None:
+def test_1313_as_the_host_the_close_reads_no_sub_issue(tmp_path: Path, host: Host) -> None:
     subs = SubIssues([(f"{URL}/13", ["role:maintainer"])])
     runner = close(
         tmp_path, host, ["issue", "close", "12"], subs, config='[agents]\nprompt = "/t"\nidentity = "host"\n'
     )
-    assert subs.calls == [] and len(runner.calls) == 1
-
-
-@pytest.mark.parametrize(
-    ("args", "found"),
-    [
-        (["issue", "close", "12"], IssueClose(None, 12)),
-        (["issue", "-R", "o/r", "close", "#12", "-r", "not planned"], IssueClose("o/r", 12)),
-        (["issue", "close", "https://github.com/o/r/issues/3", "-c", "x"], IssueClose("o/r", 3)),
-        (["issue", "reopen", "12"], None),
-        (["pr", "close", "12"], None),
-        (["issue", "close", "12", "--help"], None),
-    ],
-)
-def test_1313_the_close_names_its_issue(args: list[str], found: IssueClose | None) -> None:
-    assert issue_close(args) == found
+    assert not any("sub_issues" in word for argv, _ in subs.calls for word in argv) and len(runner.calls) == 1
 
 
 @pytest.mark.parametrize("targets", [[], ["12", "13"], ["main"]])
-def test_1313_a_close_naming_no_one_issue_exits_2(targets: list[str]) -> None:
-    with pytest.raises(ReleaseError, match="needs one issue by its number or URL"):
-        issue_close(["issue", "close", *targets])
+def test_1313_a_close_naming_no_one_issue_exits_2(tmp_path: Path, host: Host, targets: list[str]) -> None:
+    with pytest.raises(ReleaseError, match="one issue by its number or URL"):
+        close(tmp_path, host, ["issue", "close", *targets], SubIssues())
