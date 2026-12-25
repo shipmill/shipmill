@@ -394,7 +394,7 @@ the gate afterwards.
 
 | Slice | Issues |
 |---|---|
-| 1 | #3432, #3226 |
+| 1 | #3432, #3226's part in `decision answer` and `decision note` |
 | 3 | #2631 |
 | 4 | #3260 |
 | 5 | #3335, #3203, #2829 (the reader's half), #2902, #3317, #3318, #2983 |
@@ -402,7 +402,7 @@ the gate afterwards.
 | 9 | #2858 |
 | 11 | #3015 |
 | 13 | #2860, #3228, #3217 |
-| 14 | #3242's code half: the rule each relay code names |
+| 14 | #3242's code half: the rule each relay code names; the rest of #3226, the repeats of `goal-plan answer`: its relay is always written, since a note moves no plan, and a later note with the same choice is the one skipped |
 | 15 | #3238, #2862, #3117, #2580, #3354 |
 | 16 | #2815, #3225, #3309, #3335 (the writer's half); #2968, unless its open pull request #2971 lands first |
 | 18 | #3021, #3020, #3124 |
