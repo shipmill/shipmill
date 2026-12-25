@@ -677,6 +677,24 @@ def test_s038_9_gh_product_refuses_the_commands_that_write_code_or_pull_requests
 @pytest.mark.parametrize(
     "args",
     [
+        ["api", "-X", "PUT", "repos/romamo/api/pulls/1/merge"],
+        ["api", "graphql", "-f", "query=mutation { mergePullRequest(input: {}) { clientMutationId } }"],
+        ["api", "-X", "PUT", "repos/romamo/api/contents/a.md", "-f", "branch=dev"],
+        ["land", "1"],
+    ],
+    ids=["a merge", "a merge by graphql", "a commit", "an alias"],
+)
+def test_3589_gh_product_lands_nothing(tmp_path: Path, host: Host, args: list[str]) -> None:
+    root = checkout(tmp_path, HOME)
+    api, runner = ProductApi(), Runner()
+    with pytest.raises(ReleaseError, match="is refused.*gh pr merge"):
+        gh(root, tmp_path, ["--product", "romamo/api", *args], host, api, runner)
+    assert (api.posts, runner.calls) == ([], [])
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
         ["pr", "list"],
         ["pr", "view", "1"],
         ["pr", "diff", "1"],

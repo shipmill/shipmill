@@ -16,6 +16,10 @@ other than its JSON object, is struck. Each row names the test that holds it.
 
 | Case | Held by |
 |---|---|
+| As the App and under `--product`, a merge in any form but `gh pr merge` is refused before any token, naming it (#3589) | `tests/test_3589_gh_landing.py::test_3589_a_merge_in_any_other_form_is_refused_naming_gh_pr_merge`, `tests/test_3589_gh_landing.py::test_3589_as_the_app_it_is_refused_before_any_token`, `tests/test_product_token.py::test_3589_gh_product_lands_nothing` |
+| A direct write to the default branch or a `release/` one is refused; any other branch is written (#3589) | `tests/test_3589_gh_landing.py::test_3589_a_direct_write_to_a_branch_that_takes_merges_is_refused`, `tests/test_3589_gh_landing.py::test_3589_a_moved_ref_is_held_by_its_branch` |
+| A call that can't be read for certain is refused (#3589) | `tests/test_3589_gh_landing.py::test_3589_what_cant_be_read_for_certain_is_refused` |
+| Reads, GraphQL ones too, and other writes reach gh as given (#3589) | `tests/test_3589_gh_landing.py::test_3589_a_read_and_any_other_write_is_not_held`, `tests/test_3589_gh_landing.py::test_3589_as_the_app_every_other_call_reaches_gh_as_given` |
 | Every spelling of a merge asks the gate, with the App's token | `tests/test_merge_gate.py::test_s055_1_every_spelling_of_a_merge_runs_the_wheels_pr_gate_with_the_apps_token`, `tests/test_s171_merge.py::test_s171_40_the_merge_asks_pr_gate_in_its_own_process_and_merges_the_head_it_judged` |
 | A branch, an auto-merge and a pinned merge ask it too | `tests/test_merge_gate.py::test_s055_1_a_branch_auto_and_a_pinned_merge_run_the_gate_too` |
 | Any verdict but READY refuses with the gate's lines | `tests/test_merge_gate.py::test_s055_1_any_verdict_but_ready_exits_2_printing_the_gates_lines` |

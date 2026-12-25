@@ -434,9 +434,8 @@ def _api_labels(path: str, verb: str, flags: Sequence[tuple[str, str]]) -> Label
     return LabelMove(adds=adds, whole=verb == "PUT", unread=unread)
 
 
-def _refuse_mutation(flags: Sequence[tuple[str, str]], read: BodyRead) -> None:
-    """A GraphQL mutation that writes a body can neither be marked nor keep its record's marker, so each
-    takes the REST form"""
+def query_texts(flags: Sequence[tuple[str, str]], read: BodyRead) -> list[str]:
+    """The GraphQL a call sends, from its fields and from its --input's JSON object, its escapes decoded"""
     inputs = [value for name, value in flags if name == "--input"]
     queries = [(name, value.partition("=")[2]) for name, value in flags if field(name, value) in ("query", "mutation")]
     if "-" in inputs or any(name in ("-F", "--field") and query == "@-" for name, query in queries):
@@ -449,7 +448,24 @@ def _refuse_mutation(flags: Sequence[tuple[str, str]], read: BodyRead) -> None:
         read(name, query[1:]) if name in ("-F", "--field") and query.startswith("@") else query
         for name, query in queries
     ]
-    texts.extend(read("--input", path) for path in inputs)
+    for path in inputs:
+        try:
+            pairs = json.loads(read("--input", path), object_pairs_hook=tuple)
+        except ValueError:
+            pairs = None
+        if not isinstance(pairs, tuple):
+            raise ShipmillError(
+                f"gh api graphql with --input {path} is refused: it holds no JSON object, so shipmill gh can't read "
+                "its query; pass the query inline (-f query=...) or from a file (-F query=@<file>)"
+            )
+        texts.extend(str(value) for key, value in pairs if key == "query")
+    return texts
+
+
+def _refuse_mutation(flags: Sequence[tuple[str, str]], read: BodyRead) -> None:
+    """A GraphQL mutation that writes a body can neither be marked nor keep its record's marker, so each
+    takes the REST form"""
+    texts = query_texts(flags, read)
     found = next((m.group(1) for m in map(gh_output.MUTATIONS.search, texts) if m is not None), None)
     if found is not None:
         raise ShipmillError(

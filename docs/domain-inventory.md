@@ -880,6 +880,7 @@ the issue that splits it.
 | `marker_text` | Adapter | the marker codec (spec 160): `parse` and `render` between a `model.Marker` and its marker line under its visible line; no rule, every kind, key and template from `model.MARKS` |
 | `merge_checks` | Model | what the checks gating a merge prove (spec 080) |
 | `ops.merge` | Guardrails | `shipmill gh pr merge` as the App: the holds of spec 030 and S-072-6, `script pr-gate`'s verdict read in this process, the head it judged READY alone merged (spec 055, S-171-40), the queued label (spec 056), and the body's credit and origin (specs 049, 051, 119) |
+| `forge.gh_landing` | Adapter | What a gh call would land on a branch, by any form of a merge but `gh pr merge` or a direct write; refused, as is a call it can't read for certain |
 | `forge.gh_merge` | Adapter | gh's words for a merge, read once into `domain.items.merge` and said again with the head, the body and the author the operation chose |
 | `milestones` | Model | whether a milestone's goal is done (spec 022) |
 | `model` | Model | the one `Holder`, the open item record, and the rules that fill its holder and chain (spec 146) |

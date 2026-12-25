@@ -83,3 +83,16 @@ MUTATIONS = re.compile(  # each writes a body
     r"|addPullRequestReviewThread|addDiscussionComment|updateDiscussionComment|createDiscussion"
     r"|updateDiscussion)\b"
 )
+
+# -- what lands on a branch, for `forge.gh_landing` ------------------------------------------------
+
+HEADS = re.compile(r"^(?:refs/)?heads/", re.IGNORECASE)
+GRAPHQL_TEXT = re.compile(  # a block string, a string, a comment
+    r'"""(?:\\"""|.)*?"""|"(?:\\.|[^"\\\n\r])*"|#[^\n\r]*', re.DOTALL
+)
+GRAPHQL_MUTATION = re.compile(r"\bmutation\b")
+PULL_LANDINGS = frozenset({"mergePullRequest", "enablePullRequestAutoMerge", "enqueuePullRequest"})
+LANDINGS = re.compile(
+    r"\b(?:mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest|mergeBranch|createCommitOnBranch"
+    r"|createRef|updateRefs?)\b"
+)
