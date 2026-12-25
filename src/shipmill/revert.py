@@ -28,11 +28,12 @@ from types import ModuleType
 from typing import Protocol
 
 from shipmill import command_marks, item_marks
-from shipmill.app_gh import OriginLines, pull_url, with_origin
+from shipmill.app_gh import pull_url
 from shipmill.autonomy import Autonomy
 from shipmill.classify import policy_at
 from shipmill.command_marks import RevertMark
 from shipmill.config import CONFIG_PATH
+from shipmill.domain.items.origin import OriginLines, with_origin
 from shipmill.errors import ReleaseError
 from shipmill.gitrepo import REMOTE, Git
 from shipmill.label_registry import REVERT, look

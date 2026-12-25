@@ -15,7 +15,7 @@ import pytest
 
 from shipmill.agents import AgentsConfig
 from shipmill.autonomy import Hold
-from shipmill.credit import Person
+from shipmill.domain.items.credit import Actor
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
 from shipmill.gate import (
@@ -51,10 +51,10 @@ DECLARED = SandboxConfig(
 )
 ITEM = Finding("ISSUES", REPO, "NEEDS_PR #7", True, (), "triage")
 OTHER = Finding("ISSUES", REPO, "NEEDS_PR #9", True, (), "triage")
-AMY = Person("amy", False)
-BOB = Person("bob", False)
-APP_BOT = Person("shipmill-demo[bot]", True)
-DEPENDABOT = Person("dependabot[bot]", True)
+AMY = Actor("amy", False)
+BOB = Actor("bob", False)
+APP_BOT = Actor("shipmill-demo[bot]", True)
+DEPENDABOT = Actor("dependabot[bot]", True)
 
 
 @dataclass
@@ -86,7 +86,7 @@ class FakeGrantReads:
         return found
 
 
-def labelled(*pairs: tuple[str, Person | None], number: int = 7, **permissions: str) -> FakeGrantReads:
+def labelled(*pairs: tuple[str, Actor | None], number: int = 7, **permissions: str) -> FakeGrantReads:
     """Item number carrying each label, added by its actor; each login's permission"""
     return FakeGrantReads(
         labels={number: tuple(label for label, _ in pairs)},
@@ -230,7 +230,7 @@ def test_s087_23_an_untrusted_or_unread_label_opens_nothing_and_the_session_star
 
 
 def test_s087_23_the_gates_own_app_is_refused_even_typed_as_a_user() -> None:
-    reads = labelled(("sandbox:domains", Person("shipmill-demo[bot]", False)))
+    reads = labelled(("sandbox:domains", Actor("shipmill-demo[bot]", False)))
     reads.permissions["shipmill-demo[bot]"] = "write"
     found = granted(7, DECLARED.grant, reads, app_login="shipmill-demo[bot]")
     assert found == Grant(7, (), ("sandbox grant refused: sandbox:domains by @shipmill-demo[bot]",))

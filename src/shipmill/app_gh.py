@@ -35,7 +35,7 @@ from shipmill.agent_marker import BODY_LIMIT, carries, closed_with, decided_by, 
 from shipmill.agents import MergeMethod
 from shipmill.classify import Pulls
 from shipmill.config import CONFIG_PATH, read_unchecked
-from shipmill.credit import NO_SESSION, ORIGIN_KEY, SESSION_ID, SESSION_KEY, Origin
+from shipmill.domain.items.origin import GATE_ENV, Origin, OriginLines, edited_origin, sent_origin, with_origin
 from shipmill.errors import ReleaseError
 from shipmill.forge.budget import run_relayed
 from shipmill.forge.call_path import BUCKET_ENV
@@ -1779,139 +1779,15 @@ def hold_edit_by_operation(
 
 # -- Spec 119: a pull request's body carries its origin -------------------------------------------
 
-GATE_ENV = "SHIPMILL_GATE"  # `1` in a session `shipmill gate` started, as the delivery hook reads it (D-82)
-SESSION_ENV = "SHIPMILL_SESSION"  # the id `shipmill gate` started its headless session with
-# its key read without case, as credit.carried_origin reads a merge's, so a body reads alike at create and merge
-_ORIGIN_LINE = re.compile(rf"({SESSION_KEY}|{ORIGIN_KEY}):(.*)", re.IGNORECASE)
-_ORIGIN_KEYS = {SESSION_KEY.lower(): SESSION_KEY, ORIGIN_KEY.lower(): ORIGIN_KEY}
-_WRITTEN = frozenset({Origin.GATE, Origin.STEERED, Origin.HAND})  # a body names these; unknown only a merge writes
 # the end of an issue's or a pull request's REST path, `repos/<owner>/<name>/<kind>/<n>`, as `BodyEdit.record` gives it
 _RECORD_PATH = re.compile(r"/(issues|pulls)/[0-9]+\Z", re.IGNORECASE)  # as _API_EDITS reads it
 
 
-@dataclass(frozen=True, slots=True)
-class SessionId:
-    """The `Shipmill-Session` value: a session's id as a lowercase UUID, or none"""
-
-    value: str | None
-
-    def __post_init__(self) -> None:
-        if self.value is not None and SESSION_ID.fullmatch(self.value) is None:
-            raise ReleaseError(f"{self.value!r} is no session id: a lowercase UUID (8-4-4-4-12 hex) or {NO_SESSION}")
-
-    @classmethod
-    def of_env(cls, environ: Mapping[str, str]) -> SessionId:
-        """The id the gate put in SESSION_ENV, none without one (a session of an older gate);
-        a UUID in either case is the same id, written lowercase; anything else exits 2"""
-        given = environ.get(SESSION_ENV)
-        if given is None:
-            return cls(None)
-        if SESSION_ID.fullmatch(given.lower()) is None:
-            raise ReleaseError(
-                f"{SESSION_ENV} is {given!r}, no session id; shipmill gate sets it to its session's UUID (spec 119)"
-            )
-        return cls(given.lower())
-
-    def __str__(self) -> str:
-        return NO_SESSION if self.value is None else self.value
-
-
-@dataclass(frozen=True, slots=True)
-class OriginLines:
-    """A pull request's origin as its body carries it, `Shipmill-Session:` and `Shipmill-Origin:`
-    lines (spec 119)"""
-
-    session: SessionId
-    origin: Origin
-
-    @property
-    def text(self) -> str:
-        return f"{SESSION_KEY}: {self.session}\n{ORIGIN_KEY}: {self.origin}"
-
-    @property
-    def named(self) -> str:
-        """The two values as a refusal names them"""
-        return f"`{SESSION_KEY}: {self.session}` and `{ORIGIN_KEY}: {self.origin}`"
-
-
-def _origin_values(body: str) -> dict[str, list[str]]:
-    """The values of every line of body that is, stripped, a `Shipmill-Session:` or
-    `Shipmill-Origin:` line, its key read without case, by key, each value stripped"""
-    found: dict[str, list[str]] = {SESSION_KEY: [], ORIGIN_KEY: []}
-    for line in body.splitlines():
-        matched = _ORIGIN_LINE.fullmatch(line.strip())
-        if matched is not None:
-            found[_ORIGIN_KEYS[matched.group(1).lower()]].append(matched.group(2).strip())
-    return found
-
-
-def carries_origin(body: str) -> bool:
-    """Whether any line of body is a `Shipmill-Session:` or `Shipmill-Origin:` line"""
-    return any(_origin_values(body).values())
-
-
-def read_origin(body: str) -> tuple[OriginLines | None, list[str]]:
-    """S-119-1: the origin lines of body, each key on a line of its own once and well formed;
-    else None and each problem, led by its key: a line missing or given more than once, an
-    origin other than gate, steered, or hand, a session other than a lowercase UUID or none,
-    steered with none, and hand with a UUID"""
-    found = _origin_values(body)
-    problems: list[str] = []
-    for key in (SESSION_KEY, ORIGIN_KEY):
-        if not found[key]:
-            problems.append(f"{key}: missing")
-        elif len(found[key]) > 1:
-            problems.append(f"{key}: given {len(found[key])} times; write it once")
-    session: SessionId | None = None
-    origin: Origin | None = None
-    if len(found[SESSION_KEY]) == 1:
-        value = found[SESSION_KEY][0]
-        if value == NO_SESSION or SESSION_ID.fullmatch(value) is not None:
-            session = SessionId(None if value == NO_SESSION else value)
-        else:
-            problems.append(
-                f"{SESSION_KEY}: {value!r} is out of form; write the session's id as a lowercase UUID, or none"
-            )
-    if len(found[ORIGIN_KEY]) == 1:
-        value = found[ORIGIN_KEY][0]
-        if value in _WRITTEN:
-            origin = Origin(value)
-        else:
-            problems.append(f"{ORIGIN_KEY}: {value!r} is out of form; write gate, steered, or hand")
-    if session is not None and origin is Origin.STEERED and session.value is None:
-        problems.append(f"{SESSION_KEY}: none with {ORIGIN_KEY}: steered; a steered session writes its own id")
-    if session is not None and origin is Origin.HAND and session.value is not None:
-        problems.append(f"{SESSION_KEY}: a session's id with {ORIGIN_KEY}: hand; by hand, write none")
-    if problems or session is None or origin is None:
-        return None, problems
-    return OriginLines(session, origin), []
-
-
-def with_origin(body: str, lines: OriginLines) -> str:
-    """body with lines as its text's last paragraph, above the agent marker when body carries
-    it, which then ends the body as `marked` writes it"""
-    text = stripped(body).rstrip()
-    out = f"{text}\n\n{lines.text}" if text else lines.text
-    return marked(out) if carries(body) else out
-
-
-def _refused_origin(what: str, problems: Sequence[str]) -> ReleaseError:
-    listed = "\n".join(f"  {problem}" for problem in problems)
-    return ReleaseError(
-        f"{what} is refused: the body's origin lines don't hold (spec 119); a person's session writes "
-        f"`{SESSION_KEY}: <its session id>` and `{ORIGIN_KEY}: steered`, a person with no session "
-        f"`{SESSION_KEY}: none` and `{ORIGIN_KEY}: hand`, each on a line of its own:\n{listed}"
-    )
-
-
 def origin_args(args: Sequence[str], environ: Mapping[str, str]) -> list[str]:
     """S-119-1, S-119-2, S-119-4: gh's args once `marked_args` made them, for a pull request
-    `gh pr create` or `gh api`'s POST on `repos/<owner>/<repo>/pulls` opens, by the origin lines
-    of the body it would send. In a gate session (GATE_ENV is `1`) a body with neither line gets
-    both above the agent marker, the session from SESSION_ENV with origin gate, and one whose
-    lines name another session or origin exits 2. Elsewhere the body must carry both lines well
-    formed, and origin gate exits 2. Every other call's args are returned as given, and a
-    refusal comes before gh runs"""
+    `gh pr create` or `gh api`'s POST on `repos/<owner>/<repo>/pulls` opens, with the body
+    `sent_origin` gives it. Every other call's args are returned as given, and a refusal comes
+    before gh runs"""
     api = created_pull_body(args)
     if api is not None:
         what, body = api
@@ -1925,34 +1801,9 @@ def origin_args(args: Sequence[str], environ: Mapping[str, str]) -> list[str]:
             )
     else:
         return list(args)
-    if environ.get(GATE_ENV) != "1":
-        found, problems = read_origin(body)
-        if found is None:
-            raise _refused_origin(what, problems)
-        if found.origin is Origin.GATE:
-            raise ReleaseError(
-                f"{what} is refused: `{ORIGIN_KEY}: gate` is written only by a session shipmill gate started "
-                f"({GATE_ENV}=1), and this one isn't (spec 119); write steered with your session's id, or hand "
-                "with none"
-            )
+    text = sent_origin(what, body, environ)
+    if text is None:
         return list(args)
-    gate = OriginLines(SessionId.of_env(environ), Origin.GATE)
-    if carries_origin(body):
-        found, problems = read_origin(body)
-        if found is None:
-            raise _refused_origin(what, problems)
-        if found != gate:
-            raise ReleaseError(
-                f"{what} is refused: the body names {found.named}, but this session shipmill gate started is "
-                f"{gate.named} (spec 119); drop the two lines and shipmill gh writes them"
-            )
-        return list(args)
-    text = with_origin(body, gate)
-    if len(text) > BODY_LIMIT:
-        raise ReleaseError(
-            f"{what}'s body, with its origin lines (spec 119), is {len(text):,} characters, over GitHub's limit of "
-            f"{BODY_LIMIT:,}; shorten it"
-        )
     if api is not None:
         kept, _, tail = _split(args[1:], _Flags(_API_LONG, _API_SHORT), lambda n, v: _field(n, v) == "body")
         return ["api", *kept, "-f", f"body={text}", *tail]
@@ -1961,28 +1812,10 @@ def origin_args(args: Sequence[str], environ: Mapping[str, str]) -> list[str]:
 
 
 def kept_origin(edit: BodyEdit, current: CurrentRecord) -> OriginLines | None:
-    """S-119-6: the origin lines a pull request's body edit adds back: the current body's, when
-    it carries a well-formed pair and the new body names neither key; None when there is
-    nothing to add, for an edit of any other record, and for a pull request whose current body
-    carries no pair (opened before spec 119). A pull request's body edited at the issues path
-    is a pull request's edit too (#2744). A new body whose lines aren't the current body's pair
-    exits 2"""
-    if current.kind is not Kind.PULL:
-        return None
-    was, _ = read_origin(current.body)
-    if was is None:
-        return None
-    if not carries_origin(edit.body):
-        return was
-    now, problems = read_origin(edit.body)
-    if now is None:
-        raise _refused_origin(edit.what, problems)
-    if now != was:
-        raise ReleaseError(
-            f"{edit.what} is refused: the new body names {now.named}, but the pull request's current body names "
-            f"{was.named}, and an edit keeps its origin (spec 119); drop the two lines and shipmill gh keeps them"
-        )
-    return None
+    """S-119-6: the origin lines `edited_origin` adds back to a pull request's body edit; None for an
+    edit of any other record. A pull request's body edited at the issues path is a pull request's
+    edit too (#2744)"""
+    return edited_origin(edit.what, current.body, edit.body) if current.kind is Kind.PULL else None
 
 
 # -- #1313: a parent closes only once no person's sub-issue is left open under it ----------------

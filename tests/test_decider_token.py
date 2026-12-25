@@ -34,8 +34,9 @@ from shipmill.app_login import (
     user_file,
 )
 from shipmill.cli import main
-from shipmill.credit import Comment, Filed, Person, closed_by, issue_of
+from shipmill.domain.items.credit import Actor, FiledIssue, ThreadComment, closed_by
 from shipmill.errors import ReleaseError
+from shipmill.forge.credit_reads import issue_of
 from shipmill.leaks import PRIVATE_FILE
 from shipmill.model import Labels
 
@@ -64,7 +65,7 @@ NEW_REFRESH = "ghr_octocat-new-refresh-secret"
 CLIENT = "cs_the-apps-client-secret"  # the App's client secret, in its file beside the App's key
 SECRETS = (ACCESS, REFRESH, NEW_ACCESS, NEW_REFRESH, CLIENT)
 APP_TOKEN = "token-1"  # the App's installation token MintApi mints
-OCTO = Person("octocat", False)
+OCTO = Actor("octocat", False)
 MERGE = ["pr", "merge", "7", "--squash"]
 ISSUE = ["issue", "create", "--title", "t", "--body", "x"]
 
@@ -216,8 +217,8 @@ def gh(
     )
 
 
-def filed(number: int, author: Person | None = OCTO, association: str = "OWNER", agent: bool = False) -> Filed:
-    return Filed(number, author, association, Labels(), None, agent)
+def filed(number: int, author: Actor | None = OCTO, association: str = "OWNER", agent: bool = False) -> FiledIssue:
+    return FiledIssue(number, author, association, Labels(), None, agent)
 
 
 def as_person(runner: EnvRunner, why: str) -> None:
@@ -277,9 +278,9 @@ def test_s051_7_pr_create_takes_an_answerer_before_the_issues_author(
 ) -> None:
     key = connected(repo, tmp_path, ASSISTED)
     store(tmp_path)
-    question = Comment(APP, "NONE", questions.question("which?", to="octocat"), True)
-    answer = Comment(OCTO, "OWNER", "1", False)
-    credit = FakeCredit(issues={9: filed(9, Person("hubot", False))}, comments={9: [question, answer]})
+    question = ThreadComment(APP, "NONE", questions.question("which?", to="octocat"), True)
+    answer = ThreadComment(OCTO, "OWNER", "1", False)
+    credit = FakeCredit(issues={9: filed(9, Actor("hubot", False))}, comments={9: [question, answer]})
     runner = EnvRunner(capsys)
     args = ["pr", "create", "--title", "t", "--body", f"Resolves #9\n\n{HAND}"]
     assert gh(repo, tmp_path, key, args, runner, CreditReader(credit)) == 0
@@ -443,8 +444,8 @@ def test_s051_7_one_issue_parses_with_its_parent_or_reads_as_a_pull_request() ->
     def answer(found: object) -> dict[str, object]:
         return {"data": {"repository": {"nameWithOwner": REPO, "issueOrPullRequest": found}}}
 
-    parent = Filed(3, OCTO, "OWNER", Labels.of(["planned"]), None, False)
-    assert issue_of(answer({"__typename": "Issue", **node(9, parent=node(3))}), 9) == Filed(
+    parent = FiledIssue(3, OCTO, "OWNER", Labels.of(["planned"]), None, False)
+    assert issue_of(answer({"__typename": "Issue", **node(9, parent=node(3))}), 9) == FiledIssue(
         9, OCTO, "OWNER", Labels.of(["planned"]), parent, False
     )
     assert issue_of(answer({"__typename": "PullRequest"}), 7) is None
@@ -735,7 +736,7 @@ def test_s051_9_a_create_with_no_decider_goes_as_the_app_saying_why(
 
 @dataclass
 class Unreadable(FakeCredit):
-    def credit_issue(self, number: int) -> Filed | None:
+    def credit_issue(self, number: int) -> FiledIssue | None:
         raise ReleaseError(f"gh api graphql printed errors or no object for #{number}: {{'errors': [...]}}")
 
 

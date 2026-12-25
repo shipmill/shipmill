@@ -17,31 +17,39 @@ from shipmill.app import Answer
 from shipmill.app_gh import with_body
 from shipmill.cli import main
 from shipmill.config import CONFIG_PATH, Table
-from shipmill.credit import (
-    CLOSES_QUERY,
+from shipmill.domain.items.credit import (
     Account,
-    Comment,
-    Commit,
+    Actor,
     CreditReads,
-    Filed,
+    FiledIssue,
     Message,
     Messages,
     Named,
-    Person,
     Pull,
+    PullCommit,
     Review,
+    ThreadComment,
     accepters,
     answerers,
     approvers,
     authors,
     by_agent,
-    closes_of,
     credited_body,
     deciders,
     default_body,
     with_trailers,
 )
 from shipmill.errors import ReleaseError
+from shipmill.forge.credit_reads import (
+    CLOSES_QUERY,
+    GitHubCredit,
+    account_of,
+    actor_of,
+    closes_of,
+    comment_of,
+    messages_of,
+    review_of,
+)
 from shipmill.github import FileChange, GhCli
 from shipmill.model import Labels
 
@@ -59,17 +67,17 @@ OCTOCAT = Account(583231, "octocat", "The Octocat")
 OCTOCAT_TRAILER = "Co-authored-by: The Octocat <583231+octocat@users.noreply.github.com>"
 HUBOT = Account(7, "hubot", None)
 HUBOT_TRAILER = "Co-authored-by: hubot <7+hubot@users.noreply.github.com>"
-APP = Person(APP_LOGIN, True)
+APP = Actor(APP_LOGIN, True)
 PIN = ["--match-head-commit", FULL]  # the head FakeGate reads READY, which shipmill gh pins the merge to (S-055-2)
 
 
 def approved(
     login: str, association: str = "OWNER", state: str = "APPROVED", bot: bool = False, body: str = ""
 ) -> Review:
-    return Review(Person(login, bot), state, association, by_agent(body))
+    return Review(Actor(login, bot), state, association, by_agent(body))
 
 
-def pull(body: str = "The change.\n\nFixes #9", author: Person = APP) -> Pull:
+def pull(body: str = "The change.\n\nFixes #9", author: Actor = APP) -> Pull:
     return Pull(7, author, "Add the thing", body, "Bot" if author.bot else "User")
 
 
@@ -85,18 +93,20 @@ def merged(body: str, pair: str = PAIR) -> str:
 
 @dataclass
 class FakeCredit:
-    """The pull request's records, as GhCli reads them for the credit; its body carries the
+    """The pull request's records, as GitHubCredit reads them for the credit; its body carries the
     origin a person's session writes (spec 119)"""
 
     record: Pull = field(default_factory=lambda: pull(f"The change.\n\nFixes #9\n\n{PAIR}"))
     reviews: list[Review] = field(default_factory=list)
-    commits: list[Commit] = field(default_factory=lambda: [Commit("Add the thing\n\nIts body.", "A", "a@x", None)])
+    commits: list[PullCommit] = field(
+        default_factory=lambda: [PullCommit("Add the thing\n\nIts body.", "A", "a@x", None)]
+    )
     accounts: dict[str, Account] = field(default_factory=lambda: {"octocat": OCTOCAT, "hubot": HUBOT})
     messages: Messages = Messages(Message.PR_BODY, Message.PR_TITLE)
-    closes: list[Filed] = field(default_factory=list)
-    issues: dict[int, Filed | None] = field(default_factory=dict)  # None: the number is a pull request
-    comments: dict[int, list[Comment]] = field(default_factory=dict)
-    labelers: dict[int, list[Person | None]] = field(default_factory=dict)
+    closes: list[FiledIssue] = field(default_factory=list)
+    issues: dict[int, FiledIssue | None] = field(default_factory=dict)  # None: the number is a pull request
+    comments: dict[int, list[ThreadComment]] = field(default_factory=dict)
+    labelers: dict[int, list[Actor | None]] = field(default_factory=dict)
     permissions: dict[str, str] = field(default_factory=dict)
     read: list[str] = field(default_factory=list)
 
@@ -108,7 +118,7 @@ class FakeCredit:
         self.read.append(f"reviews {number}")
         return self.reviews
 
-    def credit_commits(self, number: int) -> list[Commit]:
+    def credit_commits(self, number: int) -> list[PullCommit]:
         self.read.append(f"commits {number}")
         return self.commits
 
@@ -120,19 +130,19 @@ class FakeCredit:
         self.read.append("repo")
         return self.messages
 
-    def credit_closes(self, number: int) -> list[Filed]:
+    def credit_closes(self, number: int) -> list[FiledIssue]:
         self.read.append(f"closes {number}")
         return self.closes
 
-    def credit_issue(self, number: int) -> Filed | None:
+    def credit_issue(self, number: int) -> FiledIssue | None:
         self.read.append(f"issue {number}")
         return self.issues[number]
 
-    def credit_comments(self, number: int) -> list[Comment]:
+    def credit_comments(self, number: int) -> list[ThreadComment]:
         self.read.append(f"comments {number}")
         return self.comments.get(number, [])
 
-    def credit_labelers(self, number: int, label: str) -> list[Person | None]:
+    def credit_labelers(self, number: int, label: str) -> list[Actor | None]:
         self.read.append(f"labeled {number} {label}")
         return self.labelers.get(number, [])
 
@@ -312,7 +322,7 @@ def test_s049_3_a_trusted_approver_gets_the_trailer_named_by_profile_or_login(
 @pytest.mark.parametrize("association", ["OWNER", "MEMBER", "COLLABORATOR"])
 def test_s049_3_each_trusted_association_approves(association: str) -> None:
     reads = FakeCredit(reviews=[approved("octocat", association)])
-    assert deciders(reads, pull(), APP_LOGIN) == [Named(Person("octocat", False), True, "approved the pull request")]
+    assert deciders(reads, pull(), APP_LOGIN) == [Named(Actor("octocat", False), True, "approved the pull request")]
 
 
 def test_s049_3_only_the_latest_review_of_each_person_counts() -> None:
@@ -344,16 +354,16 @@ def test_s049_3_a_comment_after_an_approval_keeps_it_as_github_reads_it() -> Non
 
 
 def test_s049_3_the_account_parses_as_users_gives_it() -> None:
-    assert Account.parse({"id": 583231, "login": "octocat", "name": "The Octocat"}).trailer == OCTOCAT_TRAILER
-    assert Account.parse({"id": 7, "login": "hubot", "name": None}).trailer == HUBOT_TRAILER
-    assert Account.parse({"id": 7, "login": "hubot", "name": "  "}).trailer == HUBOT_TRAILER
+    assert account_of({"id": 583231, "login": "octocat", "name": "The Octocat"}).trailer == OCTOCAT_TRAILER
+    assert account_of({"id": 7, "login": "hubot", "name": None}).trailer == HUBOT_TRAILER
+    assert account_of({"id": 7, "login": "hubot", "name": "  "}).trailer == HUBOT_TRAILER
 
 
 # -- S-049-7: who never gets it ------------------------------------------------------------------
 
 
 def test_s049_7_bots_the_app_the_untrusted_and_the_author_never_get_the_trailer() -> None:
-    author = Person("alice", False)
+    author = Actor("alice", False)
     reads = FakeCredit(
         record=pull(author=author),
         reviews=[
@@ -372,9 +382,9 @@ def test_s049_7_bots_the_app_the_untrusted_and_the_author_never_get_the_trailer(
 def test_s049_7_each_person_is_named_once_by_the_first_source_that_names_them() -> None:
     def second(reads: CreditReads, record: Pull, app: str) -> list[Named]:
         return [
-            Named(Person("OctoCat", False), True, "answered the question"),
-            Named(Person("mona", False), False, "answered the question"),
-            Named(Person("hubot", False), True, "filed #9"),
+            Named(Actor("OctoCat", False), True, "answered the question"),
+            Named(Actor("mona", False), False, "answered the question"),
+            Named(Actor("hubot", False), True, "filed #9"),
         ]
 
     reads = FakeCredit(reviews=[approved("octocat"), approved("octocat")])
@@ -383,9 +393,9 @@ def test_s049_7_each_person_is_named_once_by_the_first_source_that_names_them() 
 
 
 def test_s049_7_a_person_is_parsed_a_bot_by_type_or_login() -> None:
-    assert Person.parse({"login": "x", "type": "Bot"}).bot
-    assert Person.parse({"login": "x[bot]", "type": "User"}).bot
-    assert not Person.parse({"login": "x", "type": "User"}).bot
+    assert actor_of({"login": "x", "type": "Bot"}).bot
+    assert actor_of({"login": "x[bot]", "type": "User"}).bot
+    assert not actor_of({"login": "x", "type": "User"}).bot
 
 
 @pytest.mark.parametrize(
@@ -472,10 +482,10 @@ def test_s049_8_the_default_body_follows_the_repos_squash_setting(
 ) -> None:
     key = connected(repo, tmp_path, POLICY + ON)
     commits = [
-        Commit("Add a\n\nWhy a.", "Bot", "4242+shipmill-demo[bot]@users.noreply.github.com", APP_LOGIN),
-        Commit("Add b", "Bea", "Bea@Example.com", "bea"),
-        Commit("Fix b", "Bea", "bea@example.com", "bea"),  # the same author, by email without case
-        Commit("Add c", "Cy", "cy@example.com", None),
+        PullCommit("Add a\n\nWhy a.", "Bot", "4242+shipmill-demo[bot]@users.noreply.github.com", APP_LOGIN),
+        PullCommit("Add b", "Bea", "Bea@Example.com", "bea"),
+        PullCommit("Fix b", "Bea", "bea@example.com", "bea"),  # the same author, by email without case
+        PullCommit("Add c", "Cy", "cy@example.com", None),
     ]
     reads = FakeCredit(
         reviews=[approved("octocat")], commits=commits, messages=Messages(Message.COMMIT_MESSAGES, Message.PR_TITLE)
@@ -503,8 +513,8 @@ def test_s049_8_a_merge_commit_follows_the_repos_merge_setting(
     assert body_of(argv) == merged(f"The change.\n\nFixes #9\n\n{OCTOCAT_TRAILER}")
 
 
-def commit_by(name: str, email: str, login: str | None = None, message: str = "Add it\n\nThe body.") -> Commit:
-    return Commit(message, name, email, login)
+def commit_by(name: str, email: str, login: str | None = None, message: str = "Add it\n\nThe body.") -> PullCommit:
+    return PullCommit(message, name, email, login)
 
 
 @pytest.mark.parametrize(
@@ -523,7 +533,7 @@ def commit_by(name: str, email: str, login: str | None = None, message: str = "A
         ),
     ],
 )
-def test_s049_8_the_default_body_is_githubs(setting: Message, commits: list[Commit], body: str) -> None:
+def test_s049_8_the_default_body_is_githubs(setting: Message, commits: list[PullCommit], body: str) -> None:
     assert default_body(setting, pull(), commits, squash=True) == body
 
 
@@ -660,25 +670,25 @@ def test_s049_10_the_never_zone_hold_still_comes_first(
 
 # -- S-049-4, S-049-5, S-049-6: answerers, issue authors, accepters ------------------------------
 
-OCTO = Person("octocat", False)
+OCTO = Actor("octocat", False)
 QUESTION_BODY = questions.question("which?", to="octocat", zone="scope")
-QUESTION = Comment(APP, "NONE", QUESTION_BODY, True)
+QUESTION = ThreadComment(APP, "NONE", QUESTION_BODY, True)
 LEGACY = "<!-- shipmill:needs-decision -->"  # the question's first line before spec 160
 
 
-def said(login: str, body: str = "1", association: str = "OWNER", bot: bool = False) -> Comment:
-    return Comment(Person(login, bot), association, body, by_agent(body))
+def said(login: str, body: str = "1", association: str = "OWNER", bot: bool = False) -> ThreadComment:
+    return ThreadComment(Actor(login, bot), association, body, by_agent(body))
 
 
 def issue(
     number: int,
-    author: Person | None = OCTO,
+    author: Actor | None = OCTO,
     association: str = "OWNER",
     labels: tuple[str, ...] = (),
-    parent: Filed | None = None,
+    parent: FiledIssue | None = None,
     agent: bool = False,
-) -> Filed:
-    return Filed(number, author, association, Labels.of(labels), parent, agent)
+) -> FiledIssue:
+    return FiledIssue(number, author, association, Labels.of(labels), parent, agent)
 
 
 def named(found: list[Named]) -> list[tuple[str, bool, str]]:
@@ -723,7 +733,7 @@ def test_s049_4_a_question_needs_the_app_or_a_trusted_asker_and_the_needs_decisi
 
 
 def test_s049_4_answers_on_a_closed_issue_and_its_parent_count_each_issue_once() -> None:
-    parent = issue(3, Person("lead", False))
+    parent = issue(3, Actor("lead", False))
     reads = FakeCredit(
         closes=[issue(9, parent=parent), issue(10, parent=parent)],
         comments={9: [QUESTION, said("mona")], 3: [QUESTION, said("lead", "Go", "MEMBER")], 10: []},
@@ -781,7 +791,7 @@ def test_s049_4_a_legacy_relay_header_names_nobody(first: str) -> None:
         said(APP_LOGIN, "Decision by @octocat's call", "NONE", bot=True),
     ],
 )
-def test_s049_4_only_the_apps_first_line_relays_a_decision(comment: Comment) -> None:
+def test_s049_4_only_the_apps_first_line_relays_a_decision(comment: ThreadComment) -> None:
     reads = FakeCredit(comments={7: [comment]})
     assert answerers(reads, reads.record, APP_LOGIN) == []
 
@@ -831,9 +841,9 @@ def test_s049_4_an_answerer_gets_the_trailer_on_the_merge(
 def test_s049_5_the_trusted_author_of_a_closed_issue_or_its_parent_files_the_decision() -> None:
     reads = FakeCredit(
         closes=[
-            issue(9, Person("mona", False), "MEMBER", parent=issue(3, Person("lead", False), "COLLABORATOR")),
-            issue(10, Person("stranger", False), "CONTRIBUTOR", parent=issue(4, None, "NONE")),
-            issue(11, Person("dependabot[bot]", True), "NONE"),
+            issue(9, Actor("mona", False), "MEMBER", parent=issue(3, Actor("lead", False), "COLLABORATOR")),
+            issue(10, Actor("stranger", False), "CONTRIBUTOR", parent=issue(4, None, "NONE")),
+            issue(11, Actor("dependabot[bot]", True), "NONE"),
         ]
     )
     assert named(authors(reads, reads.record, APP_LOGIN)) == [
@@ -849,7 +859,7 @@ def test_s049_5_an_issue_author_gets_the_trailer_on_the_merge(
     repo: Repo, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     key = connected(repo, tmp_path, POLICY + ON)
-    credit, runner = CreditReader(FakeCredit(closes=[issue(9, Person("hubot", False))])), Runner(capsys)
+    credit, runner = CreditReader(FakeCredit(closes=[issue(9, Actor("hubot", False))])), Runner(capsys)
     assert gh(repo, tmp_path, key, ["pr", "merge", "7", "--squash", "--body", "Given."], runner, credit) == 0
     assert body_of(runner.calls[0]) == merged(f"Given.\n\n{HUBOT_TRAILER}")
     assert runner.stderr == ["credit: `@hubot` filed #9\n"]
@@ -860,7 +870,7 @@ def test_s049_6_who_added_planned_to_an_opportunity_with_write_accepted_it(permi
     opportunity = issue(3, APP, "NONE", ("opportunity", "planned"))
     reads = FakeCredit(
         closes=[issue(9, APP, "NONE", parent=opportunity)],
-        labelers={3: [Person("mona", False), None, Person("octocat", False)]},
+        labelers={3: [Actor("mona", False), None, Actor("octocat", False)]},
         permissions={"octocat": permission},
     )
     assert named(accepters(reads, reads.record, APP_LOGIN)) == [
@@ -872,17 +882,17 @@ def test_s049_6_who_added_planned_to_an_opportunity_with_write_accepted_it(permi
 @pytest.mark.parametrize(
     ("labels", "labelers", "permission"),
     [
-        (("opportunity", "planned"), [Person("octocat", False)], "read"),
-        (("opportunity", "planned"), [Person("octocat", False)], "none"),
-        (("opportunity", "planned"), [Person("renovate", True)], "write"),  # a bot never accepts
+        (("opportunity", "planned"), [Actor("octocat", False)], "read"),
+        (("opportunity", "planned"), [Actor("octocat", False)], "none"),
+        (("opportunity", "planned"), [Actor("renovate", True)], "write"),  # a bot never accepts
         (("opportunity", "planned"), [None], "write"),  # a deleted account
         (("opportunity", "planned"), [], "write"),
-        (("planned",), [Person("octocat", False)], "write"),  # no opportunity
-        (("opportunity",), [Person("octocat", False)], "write"),  # not accepted
+        (("planned",), [Actor("octocat", False)], "write"),  # no opportunity
+        (("opportunity",), [Actor("octocat", False)], "write"),  # not accepted
     ],
 )
 def test_s049_6_an_accepter_without_write_or_an_issue_not_an_accepted_opportunity_gives_none(
-    labels: tuple[str, ...], labelers: list[Person | None], permission: str
+    labels: tuple[str, ...], labelers: list[Actor | None], permission: str
 ) -> None:
     reads = FakeCredit(
         closes=[issue(9, APP, "NONE", labels)], labelers={9: labelers}, permissions={"octocat": permission}
@@ -910,10 +920,10 @@ def test_s049_7_the_sources_run_in_the_specs_order_and_the_first_names_a_person(
     reads = FakeCredit(
         reviews=[approved("mona")],
         closes=[
-            issue(9, Person("mona", False), parent=issue(3, Person("lead", False), labels=("opportunity", "planned")))
+            issue(9, Actor("mona", False), parent=issue(3, Actor("lead", False), labels=("opportunity", "planned")))
         ],
         comments={7: [QUESTION, said("hubot"), said("mona")]},
-        labelers={3: [Person("octocat", False)]},
+        labelers={3: [Actor("octocat", False)]},
         permissions={"octocat": "write"},
     )
     assert named(deciders(reads, reads.record, APP_LOGIN)) == [
@@ -954,15 +964,15 @@ def test_s049_5_closing_references_parse_with_parents_in_the_repo_only() -> None
         filed_node(10, author=None, parent=filed_node(4, repo="other/repo")),  # a deleted author
     ]
     assert closes_of(answer(nodes), 7) == [
-        Filed(
+        FiledIssue(
             9,
             OCTO,
             "OWNER",
             Labels.of(["Opportunity"]),
-            Filed(3, Person("renovate[bot]", True), "OWNER", Labels(), None, False),
+            FiledIssue(3, Actor("renovate[bot]", True), "OWNER", Labels(), None, False),
             False,
         ),
-        Filed(10, None, "OWNER", Labels(), None, False),
+        FiledIssue(10, None, "OWNER", Labels(), None, False),
     ]
 
 
@@ -981,11 +991,11 @@ def test_s049_5_a_malformed_or_cut_closing_reference_answer_exits_2(found: dict[
         closes_of(found, 7)
 
 
-# -- GhCli reads the records ---------------------------------------------------------------------
+# -- GitHubCredit reads the records ---------------------------------------------------------------------
 
 
 def test_s049_3_gh_reads_the_pull_request_its_reviews_commits_accounts_and_settings(tmp_path: Path) -> None:
-    """GhCli's credit reads, against a gh that answers from a script; proves: S-049-3, S-049-8"""
+    """GitHubCredit's credit reads, against a gh that answers from a script; proves: S-049-3, S-049-8"""
     user = {"login": APP_LOGIN, "type": "Bot"}
     answers = {
         "pulls/7/reviews": [
@@ -1022,21 +1032,21 @@ def test_s049_3_gh_reads_the_pull_request_its_reviews_commits_accounts_and_setti
         encoding="utf-8",
     )
     script.chmod(0o755)
-    hub = GhCli(tmp_path, gh=str(script), ledger=tmp_path / "host-ledger")
+    hub = GitHubCredit(GhCli(tmp_path, gh=str(script), ledger=tmp_path / "host-ledger").text)
     assert hub.credit_pull(7) == Pull(7, APP, "Add it", "", "Bot")
     assert hub.credit_reviews(7) == [approved("octocat"), Review(None, "APPROVED", "NONE", False)]  # no draft
-    assert hub.credit_commits(7) == [Commit("Add it", "A", "a@x", None)]
+    assert hub.credit_commits(7) == [PullCommit("Add it", "A", "a@x", None)]
     assert hub.credit_account("octocat") == OCTOCAT
     assert hub.credit_messages() == Messages(Message.COMMIT_MESSAGES, Message.PR_TITLE)
 
 
 def test_s049_8_an_unknown_merge_message_setting_exits_2() -> None:
     with pytest.raises(ReleaseError, match="squash_merge_commit_message as 'NEW'"):
-        Messages.parse({"squash_merge_commit_message": "NEW", "merge_commit_message": "PR_TITLE"})
+        messages_of({"squash_merge_commit_message": "NEW", "merge_commit_message": "PR_TITLE"})
 
 
 def test_s049_4_gh_reads_the_comments_closing_issues_label_events_and_permission(tmp_path: Path) -> None:
-    """GhCli's reads for answerers, issue authors, and accepters; proves: S-049-4, S-049-5, S-049-6"""
+    """GitHubCredit's reads for answerers, issue authors, and accepters; proves: S-049-4, S-049-5, S-049-6"""
     comment = {"user": {"login": "octocat", "type": "User"}, "author_association": "OWNER", "body": None}
     events = [
         {"event": "labeled", "label": {"name": "Planned"}, "actor": {"login": "octocat", "type": "User"}},
@@ -1058,9 +1068,9 @@ def test_s049_4_gh_reads_the_comments_closing_issues_label_events_and_permission
         encoding="utf-8",
     )
     script.chmod(0o755)
-    hub = GhCli(tmp_path, gh=str(script), ledger=tmp_path / "host-ledger")
-    assert hub.credit_comments(7) == [Comment(OCTO, "OWNER", "", True)]  # a null body can't be read: an agent's
-    assert hub.credit_closes(7) == [Filed(9, OCTO, "OWNER", Labels(), None, False)]
+    hub = GitHubCredit(GhCli(tmp_path, gh=str(script), ledger=tmp_path / "host-ledger").text)
+    assert hub.credit_comments(7) == [ThreadComment(OCTO, "OWNER", "", True)]  # a null body can't be read: an agent's
+    assert hub.credit_closes(7) == [FiledIssue(9, OCTO, "OWNER", Labels(), None, False)]
     assert hub.credit_labelers(9, "planned") == [OCTO, None]
     assert hub.credit_permission("octocat") == "write"
 
@@ -1100,9 +1110,9 @@ def test_s050_11_a_body_that_isnt_a_string_is_an_agents(body: object) -> None:
 def test_s050_11_a_marked_closed_issue_or_parent_names_no_decider_whatever_its_author() -> None:
     reads = FakeCredit(
         closes=[
-            issue(9, Person("mona", False), "MEMBER", agent=True, parent=issue(3, Person("lead", False), agent=True)),
-            issue(10, Person("hubot", False), "OWNER", parent=issue(4, Person("lead2", False), "COLLABORATOR")),
-            issue(11, OCTO, "OWNER", parent=issue(5, Person("boss", False), "OWNER", agent=True)),
+            issue(9, Actor("mona", False), "MEMBER", agent=True, parent=issue(3, Actor("lead", False), agent=True)),
+            issue(10, Actor("hubot", False), "OWNER", parent=issue(4, Actor("lead2", False), "COLLABORATOR")),
+            issue(11, OCTO, "OWNER", parent=issue(5, Actor("boss", False), "OWNER", agent=True)),
         ]
     )
     assert named(authors(reads, reads.record, APP_LOGIN)) == [
@@ -1161,7 +1171,7 @@ def test_s050_12_a_reply_carrying_the_marker_names_no_one() -> None:
 
 
 def test_s050_12_a_comment_whose_body_isnt_a_string_is_no_reply() -> None:
-    comment = Comment.parse({"user": {"login": "octocat", "type": "User"}, "author_association": "OWNER", "body": None})
+    comment = comment_of({"user": {"login": "octocat", "type": "User"}, "author_association": "OWNER", "body": None})
     assert answerers(FakeCredit(comments={7: [QUESTION, comment]}), pull(), APP_LOGIN) == []
 
 
@@ -1190,7 +1200,7 @@ def test_s050_12_a_review_is_parsed_an_agents_by_its_body() -> None:
     user = {"login": "octocat", "type": "User"}
 
     def review(**body: object) -> Review:
-        return Review.parse({"user": user, "state": "APPROVED", "author_association": "OWNER", **body})
+        return review_of({"user": user, "state": "APPROVED", "author_association": "OWNER", **body})
 
     assert not review(body="").agent
     assert not review(body="LGTM").agent
@@ -1211,7 +1221,7 @@ def test_s050_12_only_the_unmarked_records_get_the_trailer_on_the_merge(
     key = connected(repo, tmp_path, POLICY + ON)
     reads = FakeCredit(
         reviews=[approved("mona", body=AGENT)],
-        closes=[issue(9, Person("lead", False), agent=True)],
+        closes=[issue(9, Actor("lead", False), agent=True)],
         comments={
             9: [
                 QUESTION,
@@ -1233,7 +1243,7 @@ def test_s108_10_a_relayed_accept_the_app_labelled_credits_the_maintainer_it_nam
     reads = FakeCredit(
         closes=[issue(9, APP, "NONE", parent=opportunity)],
         labelers={3: [APP]},
-        comments={3: [said("octocat", "Looks good"), Comment(APP, "NONE", relay, True)]},
+        comments={3: [said("octocat", "Looks good"), ThreadComment(APP, "NONE", relay, True)]},
         permissions={"octocat": "write"},
     )
     assert named(accepters(reads, reads.record, APP_LOGIN)) == [("octocat", True, "accepted #3 (planned, relayed)")]
@@ -1244,13 +1254,17 @@ def test_s108_10_a_relayed_accept_the_app_labelled_credits_the_maintainer_it_nam
     "comments",
     [
         [],  # no relay
-        [Comment(APP, "NONE", relay_body(by="octocat", answer="decline", reason="no"), True)],
-        [Comment(Person("renovate[bot]", True), "NONE", relay_body(by="octocat", answer="accept", goal="G-2"), True)],
+        [ThreadComment(APP, "NONE", relay_body(by="octocat", answer="decline", reason="no"), True)],
+        [
+            ThreadComment(
+                Actor("renovate[bot]", True), "NONE", relay_body(by="octocat", answer="accept", goal="G-2"), True
+            )
+        ],
         # a legacy relay of an accept is prose no reader reads (spec 160 section 6)
-        [Comment(APP, "NONE", marked("Decision by `@octocat`, relayed by Claude Code\n\naccept G-2"), True)],
+        [ThreadComment(APP, "NONE", marked("Decision by `@octocat`, relayed by Claude Code\n\naccept G-2"), True)],
     ],
 )
-def test_s108_10_an_app_label_with_no_relay_of_an_accept_credits_nobody(comments: list[Comment]) -> None:
+def test_s108_10_an_app_label_with_no_relay_of_an_accept_credits_nobody(comments: list[ThreadComment]) -> None:
     opportunity = issue(3, APP, "NONE", ("opportunity", "planned"))
     reads = FakeCredit(closes=[issue(9, APP, "NONE", parent=opportunity)], labelers={3: [APP]}, comments={3: comments})
     assert accepters(reads, reads.record, APP_LOGIN) == []
@@ -1260,7 +1274,7 @@ def test_s108_10_a_hand_labelled_accept_is_credited_as_before() -> None:
     opportunity = issue(3, APP, "NONE", ("opportunity", "planned"))
     reads = FakeCredit(
         closes=[issue(9, APP, "NONE", parent=opportunity)],
-        labelers={3: [Person("octocat", False)]},
+        labelers={3: [Actor("octocat", False)]},
         permissions={"octocat": "write"},
     )
     assert named(accepters(reads, reads.record, APP_LOGIN)) == [("octocat", True, "accepted #3 (planned)")]
@@ -1272,7 +1286,7 @@ def test_s108_10_a_relayed_accept_naming_someone_without_write_credits_nobody() 
     reads = FakeCredit(
         closes=[issue(9, APP, "NONE", parent=opportunity)],
         labelers={3: [APP]},
-        comments={3: [Comment(APP, "NONE", relay, True)]},
+        comments={3: [ThreadComment(APP, "NONE", relay, True)]},
         permissions={"stranger": "read"},
     )
     assert named(accepters(reads, reads.record, APP_LOGIN)) == [("stranger", False, "accepted #3 (planned, relayed)")]

@@ -1,15 +1,17 @@
 """A closing keyword in a commit message or a pull request's title, read by one module (spec 169
-section 5). D-79 gives it three readings, so there are three functions and no default:
+section 5). D-79 gives it three readings and D-227 a fourth, so there are four functions and no default:
 
 - `commit_closes`: a commit message as GitHub closes by it, for the merge gate, which must see
   every issue a merge would close
 - `line_closes`: a commit message's keyword at the start of a line, for `state triage` and
   `script shipped`, where a keyword quoted mid-line names no fix (#416)
 - `title_closes`: a pull request's title, a keyword anywhere outside code (#987, D-96)
+- `body_closes`: a pull request's body before it is sent, for the credit of who decided it (spec 171)
 
 Each takes any text, an outsider's included, and never raises: a number of more than 18 digits
-names nothing, and neither does `#0`. A number's leading zeros are dropped, as before (`#09` is 9).
-A pull request's body has no reading here: GitHub's closing references give it (spec 160).
+names nothing, and neither does `#0`. A number's leading zeros are dropped (`#09` is 9), save by
+`body_closes`, where such a number names nothing. Once a pull request is open its body has no reading
+here: GitHub's closing references give it (spec 160).
 
 `named_issues` puts the last two together for a release: the issues its commits and their merged pull
 requests close (spec 021, D-25)"""
@@ -22,10 +24,12 @@ from typing import Any
 from shipmill.domain.grammar import NUMBER
 from shipmill.domain.reference import ItemRef
 
-_KEYWORD = r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+"
+_WORD = r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?"
+_KEYWORD = rf"{_WORD}\s+"
 # An issue's number, 18 ASCII digits at most with its leading zeros, whole and not zero
 _NUMBER = rf"(?=[0-9]{{1,18}}\b)0*(?a:{NUMBER})\b"
 _REPO = r"[\w.-]+/[\w.-]+"
+_OWNED = r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+"  # a repo as `body_closes` reads it
 _ANYWHERE = re.compile(
     rf"{_KEYWORD}(?:(?P<repo>{_REPO})?#(?P<number>{_NUMBER})"
     rf"|https://github\.com/(?P<url_repo>{_REPO})/issues/(?P<url_number>{_NUMBER}))",
@@ -34,7 +38,13 @@ _ANYWHERE = re.compile(
 # The indent stops at the line's end: `\s*` there would read a run of blank lines once per line
 _LINE_START = re.compile(rf"^[^\S\n]*(?:[-*]\s*)?{_KEYWORD}#(?P<number>{_NUMBER})", re.IGNORECASE | re.MULTILINE)
 _IN_TITLE = re.compile(rf"{_KEYWORD}#(?P<number>{_NUMBER})", re.IGNORECASE)
+_IN_BODY = re.compile(
+    rf"^\s*(?:[-*]\s*)?{_WORD}[ \t]+"
+    rf"(?:(?P<repo>{_OWNED})?#|https://github\.com/(?P<url>{_OWNED})/issues/)(?P<number>(?a:{NUMBER}))\b",
+    re.IGNORECASE,
+)
 _CODE_SPAN = re.compile(r"`+[^`]*`+")
+_FENCE = re.compile(r"^[ \t]*(?:```|~~~)")
 
 
 def commit_closes(message: str, home: str) -> tuple[ItemRef, ...]:
@@ -59,6 +69,21 @@ def title_closes(title: str) -> frozenset[int]:
     """The issues a pull request's title names, its code spans left out, as `#N` alone: the
     subject of the squash commit it becomes, which closes them once merged (D-96, #987)"""
     return frozenset(int(found["number"]) for found in _IN_TITLE.finditer(_CODE_SPAN.sub("", title)))
+
+
+def body_closes(body: str, home: str) -> tuple[ItemRef, ...]:
+    """The issues a pull request's body names before it is sent, when GitHub links none of them yet,
+    each once, in order: a keyword at the start of a line, after a list bullet or none, outside a
+    fence and code, then `#N`, `owner/name#N` or an issue's URL (D-227, #416). A plain `#N` is an
+    issue of `home`"""
+    found: dict[ItemRef, None] = {}
+    fenced = False
+    for line in body.splitlines():
+        if _FENCE.match(line):
+            fenced = not fenced
+        elif not fenced and (named := _IN_BODY.match(_CODE_SPAN.sub("", line))) is not None:
+            found[ItemRef(named["repo"] or named["url"] or home, int(named["number"]))] = None
+    return tuple(found)
 
 
 @dataclass(frozen=True, slots=True)

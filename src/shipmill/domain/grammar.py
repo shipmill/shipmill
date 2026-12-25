@@ -204,7 +204,10 @@ CLAUDE_CO_AUTHOR = re.compile(r"^Co-Authored-By: Claude\b", re.IGNORECASE | re.M
 CLAUDE_SESSION = re.compile(r"^Claude-Session:", re.IGNORECASE | re.MULTILINE)
 CO_AUTHOR_EMAIL = re.compile(r"^co-authored-by:.*<([^<>\s]+)>\s*$", re.IGNORECASE | re.MULTILINE)
 TRAILER_LINE = re.compile(r"^([A-Za-z0-9][A-Za-z0-9-]*):[ \t]*(.*?)\s*$")
+WRITTEN_TRAILER = re.compile(r"[A-Za-z0-9-]+: .+")  # a trailer's line as git and shipmill write it
 PARAGRAPH_BREAK = re.compile(r"\n(?:[ \t]*\n)+")
+# The id a change's `Shipmill-Session:` line names, a lowercase UUID (spec 119)
+SESSION_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 # A `Files:` line of a verdict (spec 085), and a path it or a plan names in backticks
 FILES_LINE = re.compile(r"^[ \t]*(?:[-*+][ \t]+)?Files:(?P<paths>.*)$")
 BACKTICKED = re.compile(r"`([^`]+)`")

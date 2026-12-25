@@ -533,7 +533,10 @@ named with the phase that removes it (spec 166 section 3)"""
 RE_ALLOWED: tuple[tuple[str, str], ...] = (
     ("shipmill.domain.marks.codec", "the marker codec: keys' value shapes and the visible lines' templates (M-3)"),
     ("shipmill.domain.grammar", "refs, ids, logins, SHAs, times, dates, owner/name (M-2, R-7)"),
-    ("shipmill.domain.items.closing", "a closing keyword in a commit message or a title (D-79, D-224)"),
+    (
+        "shipmill.domain.items.closing",
+        "a closing keyword in a commit, a title or a body to be sent (D-79, D-227)",
+    ),
     (
         "shipmill.domain.items.plan_section",
         "a body's `## ` headings and fences: a pull request's `## Plan`, a goal's plan (D-224)",

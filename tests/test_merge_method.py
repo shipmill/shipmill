@@ -10,7 +10,7 @@ import pytest
 from shipmill.agents import AgentsConfig, MergeMethod, gh_identity_of
 from shipmill.app_gh import with_body
 from shipmill.config import CONFIG_PATH, Table
-from shipmill.credit import Message, Messages
+from shipmill.domain.items.credit import Message, Messages
 from shipmill.errors import ReleaseError
 from shipmill.github import MergeMethods
 

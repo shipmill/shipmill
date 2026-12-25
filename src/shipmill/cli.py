@@ -364,25 +364,6 @@ from shipmill.claude_token import (
 from shipmill.commands import entry, items_show
 from shipmill.config import CONFIG_PATH, Table, config_path
 from shipmill.config import read as read_config
-from shipmill.credit import (
-    ORIGIN_METHODS,
-    Account,
-    CreditReader,
-    CreditReads,
-    Named,
-    Provenance,
-    Pull,
-    closed_by,
-    credited_body,
-    deciders,
-    default_body,
-    issue_deciders,
-    merge_origin,
-    opened_by,
-    with_origin,
-    with_parents,
-    without_origin,
-)
 from shipmill.decision_label import hold_label
 from shipmill.doctor import (
     CALLER,
@@ -400,6 +381,26 @@ from shipmill.doctor import (
     trust_on_host,
 )
 from shipmill.domain.grammar import RepoName
+from shipmill.domain.items.credit import (
+    Account,
+    CreditReads,
+    Named,
+    Pull,
+    closed_by,
+    credited_body,
+    deciders,
+    default_body,
+    issue_deciders,
+    opened_by,
+    with_parents,
+)
+from shipmill.domain.items.origin import (
+    ORIGIN_METHODS,
+    OriginLines,
+    merge_origin,
+    with_origin_trailers,
+    without_origin,
+)
 from shipmill.downstream import (
     AppDispatcher,
     AppRuns,
@@ -415,6 +416,7 @@ from shipmill.downstream import (
     start,
 )
 from shipmill.errors import ReleaseError
+from shipmill.forge.credit_reads import CreditReader, GitHubCredit
 from shipmill.forge.vet import Vet
 from shipmill.forge.visibility import visibility_of
 from shipmill.gate import (
@@ -3198,7 +3200,7 @@ def _gh(
             author.say()
             env = author.env
         if record is not None and provenance is not None:  # S-119-7: after any credit trailer
-            gh_args = with_body(gh_args, with_origin(_merge_base(gh_args, record, readers), provenance))
+            gh_args = with_body(gh_args, with_origin_trailers(_merge_base(gh_args, record, readers), provenance))
     elif assisted and app is not None and write_command(gh_args) in (ISSUE_CREATE, PR_CREATE):
         credit_reads = readers.credit(top, binary, {**env, "GH_REPO": repo})
         found, none = _create_deciders(credit_reads, gh_args, decided, repo, app)
@@ -3507,7 +3509,7 @@ class _GhReaders:
 
 def _credit_reader(top: Path, binary: Path, env: Mapping[str, str]) -> CreditReads:
     """The records a merge's credit reads, through the gh shipmill runs, with its env"""
-    return GhCli(top, gh=str(binary), env=env)
+    return GitHubCredit(GhCli(top, gh=str(binary), env=env).text)
 
 
 def _app_login(login: Callable[[], str], trailer: str) -> str:
@@ -3607,7 +3609,7 @@ def _merge_base(gh_args: list[str], record: _MergeRecord, readers: _GhReaders) -
     return default_body(setting, record.record, record.reads.credit_commits(record.number), squash)
 
 
-def _provenance(record: _MergeRecord | None, gh_args: Sequence[str]) -> Provenance | None:
+def _provenance(record: _MergeRecord | None, gh_args: Sequence[str]) -> OriginLines | None:
     """S-119-8: the origin a `--squash` or `--merge` writes, read from its pull request, with the
     stderr line when it reads as unknown, said before any other; None for any other merge, which
     gets no body. gh then runs with one `--body`, the body it would have had (any credit's in

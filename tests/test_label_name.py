@@ -11,8 +11,10 @@ from typing import Any
 import pytest
 
 from shipmill import answer as answer_mod
-from shipmill import credit, github, item_list, model, pool
+from shipmill import github, item_list, model, pool
+from shipmill.domain.items.credit import FiledIssue
 from shipmill.errors import ReleaseError
+from shipmill.forge.credit_reads import issue_of
 from shipmill.label_registry import (
     NAME_LIMIT,
     NEEDS_DECISION,
@@ -230,7 +232,7 @@ def test_s151_5_the_list_read_holds_github_s_spelling() -> None:
 DECLARED: list[tuple[type, object]] = [
     (item_list.Listed, Labels),
     (answer_mod.Item, Labels),
-    (credit.Filed, Labels),
+    (FiledIssue, Labels),
     (pool.Item, Labels),
     (github.Issue, Labels),
     (github.OpenIssue, Labels),
@@ -256,7 +258,7 @@ def test_s151_6_credit_keeps_the_spelling_and_holds_the_lowercase_names() -> Non
         "labels": {"pageInfo": {"hasNextPage": False}, "nodes": [{"name": "Opportunity"}, {"name": "Planned"}]},
         "parent": None,
     }
-    found = credit.issue_of({"data": {"repository": {"nameWithOwner": REPO, "issueOrPullRequest": node}}}, 5)
+    found = issue_of({"data": {"repository": {"nameWithOwner": REPO, "issueOrPullRequest": node}}}, 5)
     assert found is not None
     assert found.labels.names == ("Opportunity", "Planned")
     assert "opportunity" in found.labels and "planned" in found.labels

@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from shipmill.domain import grammar
+from shipmill.domain.items.origin import Origin
 from shipmill.domain.items.plan_section import PlanField, plan
 from shipmill.domain.marks import codec, question_family
 from shipmill.domain.measures.deciders import credited, deciders, written_as_decider
@@ -135,15 +136,6 @@ class DecidedWork(Measure):
     written_as_decider: int
     people: tuple[DecidedBy, ...]
     pulls: tuple[DecidedMerge, ...]
-
-
-class Origin(StrEnum):
-    """What a merge's `Shipmill-Origin` trailer says made it (spec 119); anything else is unknown"""
-
-    GATE = "gate"
-    STEERED = "steered"
-    HAND = "hand"
-    UNKNOWN = "unknown"
 
 
 @dataclass(frozen=True, slots=True)

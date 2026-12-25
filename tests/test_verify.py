@@ -16,8 +16,8 @@ from pathlib import Path
 import pytest
 
 from shipmill.agents import AgentsConfig
-from shipmill.app_gh import SessionId
 from shipmill.config import CONFIG_PATH, Table
+from shipmill.domain.items.origin import SessionId
 from shipmill.errors import ReleaseError
 from shipmill.gate import GATE_SESSION, HEADLESS_DENIED, HEADLESS_TOOLS, SESSION_ENV, run_command
 from shipmill.verify import (

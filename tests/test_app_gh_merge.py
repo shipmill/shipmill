@@ -13,7 +13,17 @@ import pytest
 from shipmill.app_gh import GhCapture, Merge, merge_flags, merge_of, with_body
 from shipmill.cli import main
 from shipmill.config import CONFIG_PATH
-from shipmill.credit import Account, Comment, Commit, Filed, Message, Messages, Person, Pull, Review
+from shipmill.domain.items.credit import (
+    Account,
+    Actor,
+    FiledIssue,
+    Message,
+    Messages,
+    Pull,
+    PullCommit,
+    Review,
+    ThreadComment,
+)
 from shipmill.errors import ReleaseError
 from shipmill.github import FileChange, IssueParent, MergeMethods, PullChange, RunAttempt, RunJob, SpecIssue
 
@@ -99,12 +109,12 @@ class OriginReads:
 
     def credit_pull(self, number: int) -> Pull:
         self.read.append(f"pull {number}")
-        return Pull(number, Person("mona", False), "Add the thing", "", "User")
+        return Pull(number, Actor("mona", False), "Add the thing", "", "User")
 
     def credit_messages(self) -> Messages:
         return Messages(Message.BLANK, Message.BLANK)
 
-    def credit_commits(self, number: int) -> list[Commit]:
+    def credit_commits(self, number: int) -> list[PullCommit]:
         return []
 
     def credit_reviews(self, number: int) -> list[Review]:
@@ -113,16 +123,16 @@ class OriginReads:
     def credit_account(self, login: str) -> Account:
         raise AssertionError("with credit off no account is read")
 
-    def credit_closes(self, number: int) -> list[Filed]:
+    def credit_closes(self, number: int) -> list[FiledIssue]:
         raise AssertionError("with credit off no closing issue is read")
 
-    def credit_issue(self, number: int) -> Filed | None:
+    def credit_issue(self, number: int) -> FiledIssue | None:
         raise AssertionError("with credit off no issue is read")
 
-    def credit_comments(self, number: int) -> list[Comment]:
+    def credit_comments(self, number: int) -> list[ThreadComment]:
         raise AssertionError("with credit off no comment is read")
 
-    def credit_labelers(self, number: int, label: str) -> list[Person | None]:
+    def credit_labelers(self, number: int, label: str) -> list[Actor | None]:
         raise AssertionError("with credit off no label event is read")
 
     def credit_permission(self, login: str) -> str:

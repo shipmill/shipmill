@@ -13,7 +13,7 @@ import pytest
 from shipmill import classify, cli, config_marks, item_marks, marker_text, model, revert
 from shipmill.agent_marker import marked
 from shipmill.app_gh import BodyEdit, hold_edit_by_operation, hold_malformed_markers, hold_record_by_operation
-from shipmill.credit import Origin
+from shipmill.domain.items.origin import Origin
 from shipmill.model import Association, Author, CommentRef, GoalRef, ItemRef, Marker, TextFacts
 from shipmill.operations import Code, Refused
 from shipmill.pr_plan import _gate
@@ -44,7 +44,7 @@ def test_s160_7_specs_split_opens_each_build_issue_with_its_builds_pair(tmp_path
 
 
 def test_s160_7_revert_open_opens_its_body_with_the_repairs_pair() -> None:
-    from shipmill.app_gh import OriginLines, SessionId
+    from shipmill.domain.items.origin import OriginLines, SessionId
 
     gone = revert.Reverted(5, "t", "", "a" * 40, 0)
     body = revert._body(

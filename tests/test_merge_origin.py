@@ -11,17 +11,8 @@ from pathlib import Path
 import pytest
 
 from shipmill.agent_marker import MARKER
-from shipmill.credit import (
-    Message,
-    Messages,
-    Origin,
-    Person,
-    Provenance,
-    Pull,
-    carried_origin,
-    merge_origin,
-    with_origin,
-)
+from shipmill.domain.items.credit import Actor, Message, Messages, Pull
+from shipmill.domain.items.origin import Origin, OriginLines, SessionId, merge_origin, read_origin, with_origin_trailers
 from shipmill.errors import ReleaseError
 
 from .conftest import POLICY, Repo
@@ -45,7 +36,7 @@ from .test_credit import (
     pull,
 )
 
-STEERED = Provenance(SESSION_ID, Origin.STEERED)
+STEERED = OriginLines(SessionId(SESSION_ID), Origin.STEERED)
 
 
 def trailers(subject: str, body: str) -> list[str]:
@@ -149,23 +140,23 @@ def test_s119_7_a_merge_whose_decider_is_named_already_builds_its_default_body_o
 
 
 def test_s119_7_with_origin_replaces_the_last_paragraphs_lines_only() -> None:
-    assert with_origin("", STEERED) == PAIR
-    assert with_origin("Body.", STEERED) == f"Body.\n\n{PAIR}"
-    assert with_origin(f"Body.\n\n{OCTOCAT_TRAILER}", STEERED) == f"Body.\n\n{OCTOCAT_TRAILER}\n{PAIR}"
+    assert with_origin_trailers("", STEERED) == PAIR
+    assert with_origin_trailers("Body.", STEERED) == f"Body.\n\n{PAIR}"
+    assert with_origin_trailers(f"Body.\n\n{OCTOCAT_TRAILER}", STEERED) == f"Body.\n\n{OCTOCAT_TRAILER}\n{PAIR}"
     stale = "Body.\n\nshipmill-origin: hand\nShipmill-Session: none"  # read without case, as git does
-    assert with_origin(stale, STEERED) == f"Body.\n\n{PAIR}"
+    assert with_origin_trailers(stale, STEERED) == f"Body.\n\n{PAIR}"
     quoted = "Shipmill-Origin: gate\n\nBody."
-    assert with_origin(quoted, STEERED) == f"{quoted}\n\n{PAIR}"
+    assert with_origin_trailers(quoted, STEERED) == f"{quoted}\n\n{PAIR}"
 
 
 def test_s119_7_a_last_paragraph_of_origin_lines_leaves_none_above_the_new_pair() -> None:
     """Regression: dropping a last paragraph of origin lines makes the one above it last, where
     the pair is written, so its origin lines go too and git reads exactly one of each"""
     given = "Text\n\nShipmill-Origin: gate\n\nShipmill-Session: none\nShipmill-Origin: hand"
-    found = trailers("Subject", with_origin(given, STEERED))
+    found = trailers("Subject", with_origin_trailers(given, STEERED))
     assert keyed(found, "Shipmill-Origin") == ["Shipmill-Origin: steered"]
     assert keyed(found, "Shipmill-Session") == [f"Shipmill-Session: {SESSION_ID}"]
-    assert with_origin("Shipmill-Origin: gate\n\nShipmill-Session: none", STEERED) == PAIR
+    assert with_origin_trailers("Shipmill-Origin: gate\n\nShipmill-Session: none", STEERED) == PAIR
 
 
 # -- S-119-8: a pull request naming no origin --------------------------------------------------------
@@ -189,47 +180,47 @@ MALFORMED = [
     ("body", "origin"),
     [
         (f"Text\n\nShipmill-Session: {UUID}\nShipmill-Origin: steered\n\n{MARKER}", STEERED),
-        (f"Shipmill-Session: {UUID}\nShipmill-Origin: gate", Provenance(UUID, Origin.GATE)),
-        ("Shipmill-Session: none\nShipmill-Origin: gate", Provenance("none", Origin.GATE)),
-        ("  Shipmill-Origin: hand  \nShipmill-Session: none", Provenance("none", Origin.HAND)),
+        (f"Shipmill-Session: {UUID}\nShipmill-Origin: gate", OriginLines(SessionId(UUID), Origin.GATE)),
+        ("Shipmill-Session: none\nShipmill-Origin: gate", OriginLines(SessionId(None), Origin.GATE)),
+        ("  Shipmill-Origin: hand  \nShipmill-Session: none", OriginLines(SessionId(None), Origin.HAND)),
     ],
 )
-def test_s119_8_a_well_formed_pair_is_the_one_written(body: str, origin: Provenance) -> None:
-    assert carried_origin(body) == origin
+def test_s119_8_a_well_formed_pair_is_the_one_written(body: str, origin: OriginLines) -> None:
+    assert read_origin(body)[0] == origin
     assert merge_origin(pull(body, APP)) == (origin, None)  # whoever opened it
 
 
 @pytest.mark.parametrize("body", MALFORMED)
 def test_s119_8_a_persons_pull_request_without_a_pair_or_a_marker_is_by_hand(body: str) -> None:
-    assert carried_origin(body) is None
-    assert merge_origin(pull(body, Person("mona", False))) == (Provenance("none", Origin.HAND), None)
+    assert read_origin(body)[0] is None
+    assert merge_origin(pull(body, Actor("mona", False))) == (OriginLines(SessionId(None), Origin.HAND), None)
 
 
 @pytest.mark.parametrize(
     ("body", "author", "kind"),
     [
         ("Text", APP, "Bot"),  # the App's, or another bot's
-        ("Text", Person("renovate[bot]", True), "User"),  # a login ending in [bot]
-        ("Text", Person("acme", False), "Organization"),  # no GitHub User
-        (f"Text\n\n{MARKER}", Person("mona", False), "User"),  # an agent marker as a line of its own
-        ("Text\n\n  <!-- shipmill:agent via=gh -->", Person("mona", False), "User"),
+        ("Text", Actor("renovate[bot]", True), "User"),  # a login ending in [bot]
+        ("Text", Actor("acme", False), "Organization"),  # no GitHub User
+        (f"Text\n\n{MARKER}", Actor("mona", False), "User"),  # an agent marker as a line of its own
+        ("Text\n\n  <!-- shipmill:agent via=gh -->", Actor("mona", False), "User"),
         *((body, APP, "Bot") for body in MALFORMED),
     ],
 )
-def test_s119_8_any_other_pull_request_without_a_pair_is_unknown(body: str, author: Person, kind: str) -> None:
+def test_s119_8_any_other_pull_request_without_a_pair_is_unknown(body: str, author: Actor, kind: str) -> None:
     found = merge_origin(dataclasses.replace(pull(body, author), author_type=kind))
-    assert found == (Provenance("none", Origin.UNKNOWN), "origin: #7 names none; written as unknown")
+    assert found == (OriginLines(SessionId(None), Origin.UNKNOWN), "origin: #7 names none; written as unknown")
 
 
 def test_s119_8_a_marker_quoted_mid_line_still_reads_as_by_hand() -> None:
     body = f"See `{MARKER}` in the docs"
-    assert merge_origin(pull(body, Person("mona", False))) == (Provenance("none", Origin.HAND), None)
+    assert merge_origin(pull(body, Actor("mona", False))) == (OriginLines(SessionId(None), Origin.HAND), None)
 
 
 @pytest.mark.parametrize(
     ("record", "origin", "said"),
     [
-        (pull("Fixes #9", Person("mona", False)), "hand", ""),
+        (pull("Fixes #9", Actor("mona", False)), "hand", ""),
         (pull("Fixes #9", APP), "unknown", "origin: #7 names none; written as unknown\n"),
     ],
 )

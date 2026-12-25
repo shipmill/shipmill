@@ -1,16 +1,15 @@
 """Spec 109: who decided a merged pull request, by spec 049's sources, and whether its merge commit
-credits them. `credit.py` reads the same rule for one pull request at its merge; here the App is any
+credits them. `domain.items.credit` reads the same rule for one pull request at its merge; here the App is any
 Bot, "[bot]" or --bot account, since a measure knows no App login"""
 
 from collections.abc import Sequence
 
 from shipmill.domain import grammar
 from shipmill.domain.author import WRITE
+from shipmill.domain.items.credit import NO_STATE
 from shipmill.domain.items.label_registry import OPPORTUNITY, PLANNED
 from shipmill.domain.marks import agent_marker, question_family
 from shipmill.domain.measures.measured import Decision, Node, Thread, bot_author, trusted_by
-
-NO_STATE = frozenset({"COMMENTED", "PENDING"})  # reviews that leave a person's state as it was
 
 AGENT_EMAIL = "[bot]@users.noreply.github.com"  # an App's bot, the co-author spec 051 writes
 

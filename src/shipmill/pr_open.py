@@ -18,9 +18,20 @@ from typing import Protocol
 
 from shipmill import cli_command, item_marks, marker_text
 from shipmill.agent_marker import BODY_LIMIT, marked
-from shipmill.app_gh import GATE_ENV, SESSION_ENV, OriginLines, SessionId, bare_mention, carries_origin, with_origin
+from shipmill.app_gh import bare_mention
 from shipmill.asking import path_problem
-from shipmill.credit import NO_SESSION, ORIGIN_KEY, SESSION_ID, Origin
+from shipmill.domain.grammar import SESSION_ID
+from shipmill.domain.items.origin import (
+    GATE_ENV,
+    NO_SESSION,
+    ORIGIN_KEY,
+    SESSION_ENV,
+    Origin,
+    OriginLines,
+    SessionId,
+    carries_origin,
+    with_origin,
+)
 from shipmill.errors import ReleaseError
 from shipmill.operations import Code, Done, Refusal, collect
 from shipmill.pr_plan import _gate as _pr_gate
