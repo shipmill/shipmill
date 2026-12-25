@@ -21,7 +21,9 @@ from shipmill import item_cache, item_list, merge_gate, model, verdict_row
 from shipmill.commands import window as window_command
 from shipmill.commands.items_show import verdict_inputs
 from shipmill.config import Table, loads
+from shipmill.domain.gate.verdict_inputs import cut_off
 from shipmill.errors import ReleaseError
+from shipmill.forge.maintainers import Maintainers
 from shipmill.item_cache import Cache
 from shipmill.model import BaseHead, GateRecord, ItemRef, Rollup, StoredRefusal, StoredVerdict, VerdictKey
 from shipmill.ops import item_answer
@@ -302,10 +304,10 @@ S159_3_READS: dict[str, tuple[dict[str, str], Callable[[], object]]] = {
     ),
     "a collaborator's permission": (
         {"permission": json.dumps({"permission": "admin"})},
-        lambda: gate.Maintainers(frozenset(), REPO).admin_or_unread("roman"),
+        lambda: Maintainers(frozenset(), REPO).admin_or_unread("roman"),
     ),
     "the open shipmill-hold issues": ({"shipmill-hold": "[]"}, lambda: gate.revert_hold("act", 7, REPO)),
-    "a thread cut off at 100 comments": ({}, lambda: gate.cut_off(7, keyed(whole=False))),
+    "a thread cut off at 100 comments": ({}, lambda: cut_off(7, keyed(whole=False))),
     "a compare of 300 files": (
         {"compare": json.dumps([[f"docs/{i}.md", None, None] for i in range(300)])},
         lambda: gate.docs_since(BASE40, pg.HEAD_SHA, 7, REPO),

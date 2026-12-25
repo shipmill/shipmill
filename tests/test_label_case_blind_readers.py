@@ -12,6 +12,7 @@ import pytest
 
 from shipmill import item_rules, model
 from shipmill.domain.items import upstream_reports
+from shipmill.ops.gate_answer import label_names
 from shipmill.scripts import pr_gate
 from shipmill.state import setup, triage
 
@@ -156,10 +157,10 @@ def test_s151_12_the_land_window_holds_a_pr_labelled_in_another_case() -> None:
 
 
 def test_s151_12_the_gate_reads_an_issues_labels_case_blind() -> None:
-    labels = pr_gate.label_names({"labels": {"nodes": [{"name": "Needs-Decision"}]}}, "#12")
+    labels = label_names({"labels": {"nodes": [{"name": "Needs-Decision"}]}}, "#12")
     assert "needs-decision" in labels
     assert labels.names == ("Needs-Decision",)
-    assert not pr_gate.label_names({}, "#12")
+    assert not label_names({}, "#12")
 
 
 class FakeGh:

@@ -4,6 +4,7 @@ from pathlib import PurePosixPath
 
 from shipmill import cli_command
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.decision_log import LOGS
 from shipmill.domain.gate.merge_verdict import GateError
 from shipmill.domain.gate.protected import REVIEW, Protected, protected_areas
 from shipmill.gitrepo import Git
@@ -11,8 +12,6 @@ from shipmill.policy.change_base import ChangeBase
 from shipmill.policy.settings import Settings
 from shipmill.review import parse
 from shipmill.workflows import is_workflow
-
-LOGS = ("DECISIONS.md", "docs/decisions.md")  # the decisions log, the first that exists
 
 
 def read(git: Git, ref: str, settings: Settings) -> ChangeBase:

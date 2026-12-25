@@ -28,14 +28,18 @@ from shipmill.commands.decide_classify import Reads
 from shipmill.config import loads
 from shipmill.domain.gate.protected import matches, protected_areas
 from shipmill.domain.gate.pull_change import FileChange, RepoPath, SpecIssue
+from shipmill.domain.gate.renumbering import log_change
+from shipmill.domain.gate.renumbering import renumbered as with_ids
 from shipmill.domain.measures import thread_answers
 from shipmill.forge.gate_gh import issues_read
+from shipmill.forge.gate_threads import thread_read
 from shipmill.model import CommentRef, ItemRef
 from shipmill.ops.change_zones import Classification
 from shipmill.ops.classify import classify_change, classify_paths
 from shipmill.policy import Policy
 from shipmill.policy.change_base import ChangeBase
 from shipmill.store.merge_base import release_workflows
+from shipmill.store.same_change import same_change
 from shipmill.workflows import events
 
 from . import items, questions, releases, reviews
@@ -3215,11 +3219,11 @@ def test_s055_5_the_answer_is_read_once_and_only_for_a_pr_needing_a_decision(tmp
     run_gate(tmp_path, directed, {7: headed()}, "--bot-login", BOT)
     # a READY PR reads its thread once, for a veto (#1309), and no answer
     reads = [c for c in gh_calls(tmp_path) if "pullRequest(number:" in " ".join(c["args"])]
-    assert [c["args"] for c in reads] == [["api", *gate.thread_read(7)]]
+    assert [c["args"] for c in reads] == [["api", *thread_read(7)]]
     (tmp_path / "gh-calls").unlink()
     protected(tmp_path, directed, headed(files=("src/land.py",)), thread(asked(), comment("1", at(12))))
     reads = [c for c in gh_calls(tmp_path) if "pullRequest(number:" in " ".join(c["args"])]
-    assert [c["args"] for c in reads] == [["api", *gate.thread_read(7)]]
+    assert [c["args"] for c in reads] == [["api", *thread_read(7)]]
 
 
 def test_s055_9_the_apps_relay_counts_as_a_trusted_answer(tmp_path: Path, directed: Path) -> None:
@@ -3438,7 +3442,7 @@ def test_s055_8_a_relay_is_read_by_its_marker(reply: dict[str, Any], said: str |
     """a relay is read by its marker alone (S-160-24), the prose under it no words of the person's;
     only option=1 takes the recommended option"""
     assert thread_texts.answer_to(reply, frozenset({BOT}), {"romamo"}) == said
-    assert gate.takes_recommended_reply(said or "") is (said == "1")
+    assert thread_answers.takes(said or "") is (said == "1")
 
 
 @pytest.mark.parametrize(
@@ -3946,14 +3950,14 @@ def test_1271_a_covering_answer_clears_the_accepted_spec_ask_with_a_stricter_zon
 def test_1265_an_id_not_moved_keeps_its_spelling() -> None:
     """Renumbering rewrites only the ids moved: a zero-padded D-01 the PR didn't move stays as
     written, so a log entry citing it reads the same on both heads"""
-    assert gate.renumbered("D-01, D-2 and D-07", {2: 3}) == "D-01, D-3 and D-07"
+    assert with_ids("D-01, D-2 and D-07", {2: 3}) == "D-01, D-3 and D-07"
     log = "# Decisions\n\n## D-1: First\n\n- Rule: as D-01 says\n"
     texts = {("base", LOG): "# Decisions\n", ("answered", LOG): log, ("head", LOG): log}
 
     def read(commit: str, path: str) -> str | None:
         return texts.get((commit, path))
 
-    assert gate.log_change(read, "base", "answered", LOG, {}) == gate.log_change(read, "base", "head", LOG, {})
+    assert log_change(read, "base", "answered", LOG, {}) == log_change(read, "base", "head", LOG, {})
 
 
 # #2389: a claimed D-n renumbered by a rebase over a main that also changed a file citing it
@@ -3998,7 +4002,7 @@ def test_2389_a_renumber_only_rebase_over_a_main_that_changed_a_citing_file_is_t
         {LOG: THEIRS, "src/app.py": "v0 = 0\n" + MAINS_CITING},
     )
     head = again(work, {**head_files, LOG: THEIRS + entry(3, "Digest")})
-    assert gate.same_change(str(work), "origin/main", answered, head, ()) is same
+    assert same_change(str(work), "origin/main", answered, head, ()) is same
 
 
 def both_citing(own: int, mains: int) -> str:
@@ -4028,7 +4032,7 @@ def test_2389_a_line_of_mains_written_as_the_prs_is_mains_by_its_place(tmp_path:
         {LOG: THEIRS, "src/app.py": "v0 = 0\n" + CITING.replace("v9 = 9\n", "v9 = 9\n# see D-2\n")},
     )
     head = again(work, {"src/app.py": app, LOG: THEIRS + entry(3, "Digest")})
-    assert gate.same_change(str(work), "origin/main", answered, head, ()) is same
+    assert same_change(str(work), "origin/main", answered, head, ()) is same
 
 
 # S-055-12 to S-055-15: an agent's code pull request needs a review record of its head

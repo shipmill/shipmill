@@ -29,9 +29,9 @@ from types import ModuleType
 
 from shipmill import cli_command, item_rules, question_family
 from shipmill.app_gh import DECISION_LABEL, GhCapture, LabelEdit
+from shipmill.domain.grammar import SHA
 from shipmill.errors import ReleaseError
 from shipmill.policy.decide import ReleaseZone, zones
-from shipmill.pr_plan import _gate as _pr_gate
 from shipmill.state import triage
 
 # a comment taking a question back opens with the withdrawn pair (D-182, spec 160)
@@ -259,7 +259,7 @@ def read_head(capture: GhCapture, binary: Path, env: Mapping[str, str], repo: st
         and len(row) == 2
         and row[0] == "PullRequest"
         and isinstance(row[1], str)
-        and _pr_gate().FULL_SHA.fullmatch(row[1]) is not None
+        and SHA.fullmatch(row[1]) is not None
     ):
         return row[1]
     raise refused(f"gh printed {out.strip()[:80]!r}, not an issue or a pull request's head")
@@ -267,9 +267,9 @@ def read_head(capture: GhCapture, binary: Path, env: Mapping[str, str], repo: st
 
 def head_refusal(question: str, head: str, edit: LabelEdit, repo: str) -> str | None:
     """#1484: why adding the label to a pull request is refused, or None: its newest question,
-    question, names head in full in its needs-decision marker's `head` key, read by pr_gate.py's
-    asked_at, or pr_gate.py discards the answer (S-055-5)"""
-    named: str | None = _pr_gate().asked_at(question)
+    question, names head in full in its needs-decision marker's `head` key, the one the
+    merge gate reads, or pr_gate.py discards the answer (S-055-5)"""
+    named = question_family.head(question)
     if named == head:
         return None
     found = "names no head" if named is None else f"names {named}, not its head"

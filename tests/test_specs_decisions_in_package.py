@@ -16,6 +16,7 @@ import pytest
 
 from shipmill import script_commands, spec_open
 from shipmill.domain.gate import decision_log
+from shipmill.domain.gate.same_spec import TEMPLATE
 from shipmill.policy import decide
 from shipmill.policy.decide import ZONES, Level, Part, Zone
 from shipmill.scripts import decisions as decisions_module
@@ -91,7 +92,7 @@ def test_s148_8_decide_and_spec_open_import_the_package_loading_no_script() -> N
 def test_s148_8_spec_open_reads_a_spec_through_the_package(tmp_path: Path) -> None:
     spec = tmp_path / "docs" / "specs" / "007-a-thing.md"
     spec.parent.mkdir(parents=True)
-    spec.write_text(specs_module.TEMPLATE.replace("S-NNN", "S-007").replace("<title>", "A thing"), encoding="utf-8")
+    spec.write_text(TEMPLATE.replace("S-NNN", "S-007").replace("<title>", "A thing"), encoding="utf-8")
     found = spec_open.read_spec(tmp_path, PurePosixPath("docs/specs/007-a-thing.md"))
     assert (found.title, found.status) == ("A thing", "draft")
 

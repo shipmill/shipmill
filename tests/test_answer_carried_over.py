@@ -5,6 +5,8 @@ from pathlib import Path
 
 import pytest
 
+from shipmill.store.same_change import main_change_only
+
 from .test_allowed_files import answered as answer_gate
 from .test_allowed_files import verdict
 from .test_pr_gate import (
@@ -20,7 +22,6 @@ from .test_pr_gate import (
     checkout,
     comment,
     committed,
-    gate,
     git,
     headed,
     protected,
@@ -139,8 +140,8 @@ def test_s055_20_an_approved_spec_that_fails_same_approval_asks_again(tmp_path: 
     work, answered, head = rebased(tmp_path, {SPEC: OUR_SPEC}, {SPEC: MAIN_SPEC}, {SPEC: misplaced})
     assert judged(tmp_path, work, answered, head, (SPEC,)) == (5, [CHANGES_BEHAVIOUR, differs(answered)])
     # the lines alone are main's: same-approval is what asks again
-    assert gate.main_change_only(str(work), "origin/main", answered, head, ()) is True
-    assert gate.main_change_only(str(work), "origin/main", answered, head, (SPEC,)) is False
+    assert main_change_only(str(work), "origin/main", answered, head, ()) is True
+    assert main_change_only(str(work), "origin/main", answered, head, (SPEC,)) is False
 
 
 def test_s055_20_s085_14_a_carried_over_answer_lifts_the_asks_and_the_unchanged_files_line(tmp_path: Path) -> None:
@@ -168,6 +169,6 @@ def test_s055_20_a_head_git_cant_read_carries_nothing_over(tmp_path: Path) -> No
         {"src/land.py": "tag = 1\n", SHARED: RESOLVED},
     )
     missing = "0" * 40
-    assert gate.main_change_only(str(work), "origin/main", answered, head, ()) is True
-    assert gate.main_change_only(str(work), "origin/main", missing, head, ()) is False
-    assert gate.main_change_only(str(work), "origin/nowhere", answered, head, ()) is False
+    assert main_change_only(str(work), "origin/main", answered, head, ()) is True
+    assert main_change_only(str(work), "origin/main", missing, head, ()) is False
+    assert main_change_only(str(work), "origin/nowhere", answered, head, ()) is False

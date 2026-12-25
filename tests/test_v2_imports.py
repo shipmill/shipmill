@@ -689,7 +689,7 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
     (
         "shipmill.commands.script_fleet_queue",
         "shipmill.scripts.pr_gate",
-        ("ACCEPTED_SPEC", "comments_of", "newest_question", "spec_refs"),
+        ("spec_refs",),
         "the merge gate's own readers of a spec pull request, so the queue and the gate judge one alike (S-069-4)."
         " Removed by 4.2, with `script pr-gate`",
     ),
@@ -701,6 +701,8 @@ RE_ALLOWED: tuple[tuple[str, str], ...] = (
     ("shipmill.domain.marks.codec", "the marker codec: keys' value shapes and the visible lines' templates (M-3)"),
     ("shipmill.domain.grammar", "refs, ids, logins, SHAs, times, dates, owner/name (M-2, R-7)"),
     ("shipmill.domain.gate.decision_log", "the decisions log's lines, a repo file and not GitHub text"),
+    ("shipmill.domain.gate.patch", "git's patch of the checkout, a pin in its lines (S-122-1)"),
+    ("shipmill.domain.gate.same_spec", "a spec file's headings, criteria and placeholders (D-81)"),
     (
         "shipmill.domain.items.closing",
         "a closing keyword in a commit, a title or a body to be sent (D-79, D-227)",

@@ -38,9 +38,24 @@ def is_spec(path: str) -> bool:
 
 
 def becomes_approved(path: str) -> str:
-    """The ask for a spec whose status line becomes approved (spec 067), which pr_gate.py composes
-    again to lift it on an answer (S-122-10), so neither reads it back as text"""
+    """The ask for a spec whose status line becomes approved (spec 067)"""
     return f"{path}'s status line becomes approved"
+
+
+# what an ask says after its spec of the work the spec is for, before why
+WORK_ACCEPTED = ", and its work is accepted: "
+WORK_NOT_ACCEPTED = "; its work is not accepted: "
+
+
+def asks_approval(reason: str, path: str) -> bool:
+    """Whether a zone's reason asks for the spec's approval and for nothing else, so an answer lifts it
+    (S-122-10), whatever it says of the spec's work (#3152). A zone's reasons are joined by "; ", so one
+    left after the work's holds another ask"""
+    asked = becomes_approved(path)
+    if reason == asked:
+        return True
+    works = [reason.removeprefix(asked + work) for work in (WORK_ACCEPTED, WORK_NOT_ACCEPTED)]
+    return any(why != reason and ";" not in why for why in works)
 
 
 def spec_hold(pulls: Pulls, change: PullChange, file: FileChange) -> str | None:
@@ -84,9 +99,9 @@ class SpecWork:
 def approval(found: Found, reason: str, work: SpecWork) -> None:
     """accepted-spec for a spec of accepted work, scope for any other (spec 067)"""
     if work.accepted:
-        found.add(Zone.ACCEPTED_SPEC, f"{reason}, and its work is accepted: {work.why}")
+        found.add(Zone.ACCEPTED_SPEC, f"{reason}{WORK_ACCEPTED}{work.why}")
     else:
-        found.add(Zone.SCOPE, reason if work.why is None else f"{reason}; its work is not accepted: {work.why}")
+        found.add(Zone.SCOPE, reason if work.why is None else f"{reason}{WORK_NOT_ACCEPTED}{work.why}")
 
 
 def spec_refs(body: str) -> list[tuple[str | None, int]]:
