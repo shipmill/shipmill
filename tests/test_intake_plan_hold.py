@@ -71,7 +71,8 @@ class Held(Fake):
         if 'refPrefix: "refs/tags/"' in query:
             self.reads.append("tags")
             nodes = [{"name": n, "target": {"tagger": {"date": t}}} for n, t in self.tags]
-            return {"data": {"repository": {"tags": {"nodes": nodes}}}}
+            info = {"hasPreviousPage": False, "startCursor": None}
+            return {"data": {"repository": {"tags": {"pageInfo": info, "nodes": nodes}}}}
         return super().__call__(query, variables)
 
 

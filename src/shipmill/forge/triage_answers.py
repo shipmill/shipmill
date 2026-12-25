@@ -9,6 +9,7 @@ import re
 from typing import Any
 
 from shipmill.domain.errors import ShipmillError
+from shipmill.forge import whole_reads
 from shipmill.forge.graphql_pages import Runner, Variables, resource_limited
 from shipmill.forge.repo_reads import Execute
 from shipmill.forge.triage_queries import NATIVE_SCHEMA
@@ -63,22 +64,12 @@ NUMBERED_ALIAS = re.compile(r"[ai]\d+")
 def gone(error: object) -> bool:
     """A numbered read's error for one alias GitHub can't resolve (spec 103): an issue deleted
     or moved since the read that named it, which drops out as a closed one does"""
-    if not isinstance(error, dict) or error.get("type") != "NOT_FOUND":
-        return False
-    path = error.get("path")
-    return (
-        isinstance(path, list)
-        and len(path) == 2
-        and path[0] == "repository"
-        and isinstance(path[1], str)
-        and NUMBERED_ALIAS.fullmatch(path[1]) is not None
-    )
+    return whole_reads.gone(error, NUMBERED_ALIAS.fullmatch, ("repository",))
 
 
 def gone_only(response: dict[str, Any]) -> bool:
     """Whether every error of an answer is one gone() reads, with the repository still there"""
-    errors = response.get("errors")
-    return isinstance(errors, list) and bool(errors) and all(gone(e) for e in errors)
+    return whole_reads.gone_only(response, NUMBERED_ALIAS.fullmatch, ("repository",))
 
 
 class GhFailed(ShipmillError):

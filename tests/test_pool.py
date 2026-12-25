@@ -489,7 +489,7 @@ class Forge:
             "title": n["title"],
             "updatedAt": n["updatedAt"],
             "labels": n["labels"],
-            "blockedBy": n["blockedBy"],
+            "blockedBy": {**n["blockedBy"], "pageInfo": {"hasNextPage": False, "endCursor": None}},
         }
 
     def record_as_issue(self) -> dict[str, Any]:

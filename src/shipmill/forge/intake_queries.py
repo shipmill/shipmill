@@ -100,6 +100,7 @@ TAGS = (
 query($owner: String!, $name: String!) {
   repository(owner: $owner, name: $name) {
     tags: refs(refPrefix: "refs/tags/", last: 50, orderBy: {field: TAG_COMMIT_DATE, direction: ASC}) {
+      pageInfo { hasPreviousPage startCursor }
       """
     + TAG_NODES
     + """

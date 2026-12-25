@@ -190,7 +190,8 @@ def test_s131_3_without_state_labels_a_tick_that_read_both_tiers_writes_listed_j
 
 def test_s131_9_the_list_read_gives_an_item_no_holder_step_kind_or_zone() -> None:
     labels = ("holder:agent", "step:build", "zone:scope", "bug")
-    found = item_list.read(REPO, Pages([page([node(4, labels=labels, blockedBy={"nodes": []})], [])]))
+    none = {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []}
+    found = item_list.read(REPO, Pages([page([node(4, labels=labels, blockedBy=none)], [])]))
     four = found.items[4]
     assert four.labels.names == labels
     for attribute in ("holder", "step", "zone"):
