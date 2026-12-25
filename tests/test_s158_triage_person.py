@@ -10,9 +10,10 @@ from typing import Any
 
 import pytest
 
-from shipmill import answer, item_cache, item_rules, model, question_family, readings
+from shipmill import answer, item_cache, item_rules, model, question_family
 from shipmill import verdicts as verdict_marks
 from shipmill.agent_marker import marked
+from shipmill.domain.items import readings
 from shipmill.errors import ReleaseError
 from shipmill.state import triage
 

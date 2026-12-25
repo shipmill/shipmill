@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from shipmill import readings
+from shipmill.domain.items import readings
 from shipmill.findings import Finding
 from shipmill.walk import subjects
 

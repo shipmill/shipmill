@@ -18,7 +18,12 @@ CLOCK = re.compile(r"^Updated \d{4}-\d\d-\d\d \d\d:\d\d UTC$", re.MULTILINE)  # 
 
 # what section 5 changes in every operation's object, and what the result gained: a new field here
 # is a change its callers see
-GAINED = {"decision_answer": {"already", "lines"}, "progress": {"already", "lines"}}
+GAINED = {
+    "decision_answer": {"already", "lines"},
+    "progress": {"already", "lines"},
+    "readings_record": {"already", "lines"},
+    "readings_show": set[str](),
+}
 
 # the runs that end otherwise than the release's did, by name, each with the rule that says so
 CHANGED = {
@@ -28,11 +33,19 @@ CHANGED = {
     ("decision_answer", "retry"): "S-171-3: a retry finishes, where the release found no open question",
     ("progress", "refused"): "S-171-2: the advice is in `fix`, and the message names no `gh` call",
     ("progress", "write fails"): "S-171-3: the message says what GitHub answered, and `fix` that a rerun finishes",
+    ("readings_record", "first again"): "the comment already says it, where the release wrote it once more",
+    ("readings_record", "the body"): "an edit is written as the comment was, with no blank line above its last",
+    ("readings_record", "another reading"): "an edit is written as the comment was, with no blank line above its last",
+    ("readings_record", "the body again"): "the comment already says it, where the release wrote it once more",
+    ("readings_record", "edited since"): "`fix` names the command in the form this shipmill runs as",
+    ("readings_record", "the write fails"): "`message` says what GitHub answered",
 }
 
 
 def flat(answer: Mapping[str, Any]) -> dict[str, Any]:
     """A release's object as section 5 has it: flat, under `command`; a refusal names no item"""
+    if "operation" not in answer:  # `readings show --json` gave its item and texts alone
+        return {"ok": True, "command": "readings show", **answer}
     found = {"ok": answer["ok"], "command": answer["operation"]}
     if answer["ok"]:
         return {**found, "item": answer["item"], **answer["result"]}

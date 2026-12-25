@@ -93,6 +93,10 @@ class Replay:
         if route == "graphql" and "rateLimit" in str(fields.get("query")):
             limit = {"cost": 1, "limit": 5000, "remaining": 4999, "used": 1, "resetAt": NOW}
             return 0, _jq({"data": {"rateLimit": limit}}, jq), ""
+        if route == "graphql" and "issueOrPullRequest" in str(fields.get("query")):
+            item = self._item(str(fields["number"]))
+            if item is not None and f"{fields['owner']}/{fields['name']}" == self.state["repo"]:
+                return 0, _jq({"data": {"repository": {"issueOrPullRequest": _texts(item)}}}, jq), ""
         if route == "user":
             return 0, _jq({"login": self.state["viewer"]}, jq), ""
         if route == f"repos/{self.state['repo']}" and method == "GET":
@@ -229,6 +233,27 @@ class Replay:
 
     def save(self, folder: Path) -> None:
         (folder / "state.json").write_text(json.dumps(self.state, indent=1), encoding="utf-8")
+
+
+def _texts(item: Mapping[str, Any]) -> dict[str, Any]:
+    """An item as GraphQL gives its texts, on one page, from what REST gave: a comment updated since it
+    was made reads as edited then"""
+    issue = item["issue"]
+    nodes = [{**_text(c), "databaseId": c["id"]} for c in item["comments"]]
+    comments = {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": nodes}
+    people = {} if "pull_request" in issue else {"assignees": {"nodes": issue.get("assignees", [])}}
+    return {**_text(issue), "comments": comments, **people}
+
+
+def _text(text: Mapping[str, Any]) -> dict[str, Any]:
+    updated = text.get("updated_at") if "id" in text else None  # an issue's is any change of it
+    return {
+        "body": text["body"],
+        "createdAt": text["created_at"],
+        "lastEditedAt": None if updated == text["created_at"] else updated,
+        "author": {"__typename": text["user"]["type"], "login": text["user"]["login"].removesuffix("[bot]")},
+        "authorAssociation": text["author_association"],
+    }
 
 
 def differences(kept: Sequence[Mapping[str, Any]], now: Sequence[Mapping[str, Any]]) -> list[str]:

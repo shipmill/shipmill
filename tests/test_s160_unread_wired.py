@@ -8,7 +8,8 @@ import datetime as dt
 from pathlib import Path
 from typing import Any
 
-from shipmill import item_rules, model, readings, walk
+from shipmill import item_rules, model, walk
+from shipmill.domain.items import readings
 from shipmill.model import CommentRef
 from shipmill.state import triage
 

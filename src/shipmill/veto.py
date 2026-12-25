@@ -17,8 +17,9 @@ import datetime as dt
 from collections.abc import Callable, Container, Sequence
 from dataclasses import dataclass, field
 
-from shipmill import agent_marker, item_marks, marker_text, model, question_family, readings, thread_marks
+from shipmill import agent_marker, item_marks, marker_text, model, question_family, thread_marks
 from shipmill.domain import author as author_rules
+from shipmill.domain.items import readings
 from shipmill.errors import ReleaseError
 from shipmill.github import GitHub, IssueComment, ShippedPull
 from shipmill.gitrepo import Git, Tag

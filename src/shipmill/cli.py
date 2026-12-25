@@ -165,7 +165,6 @@ from shipmill import (
 )
 from shipmill import pool as pool_mod
 from shipmill import pr_open as pr_open_mod
-from shipmill import readings as readings_mod
 from shipmill import verify as verifying
 from shipmill import wait as wait_mod
 from shipmill.agents import (
@@ -423,7 +422,6 @@ from shipmill.github import (
     GhCli,
     GitHub,
     WriteThrough,
-    comment_edited,
     commented,
     find_gh,
     write_answer,
@@ -1082,33 +1080,6 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
 
     p = sub.add_parser(
-        "readings",
-        help="record how a session read a person's comment or body, once, in the item's readings comment (spec 160)",
-    )
-    reading = p.add_subparsers(dest="readings_command", required=True)
-    q = reading.add_parser(
-        "record",
-        help="write one reading of a text into the item's one readings comment, replacing the text's earlier one",
-    )
-    q.add_argument("number", type=_item_number, help="the issue or pull request number")
-    q.add_argument("--of", required=True, metavar="ID", help="the comment's databaseId, or body for the item's body")
-    q.add_argument(
-        "--edited", required=True, metavar="TIME", help="the text's lastEditedAt, else createdAt: YYYY-MM-DDTHH:MM:SSZ"
-    )
-    q.add_argument(
-        "keys", nargs="*", metavar="KEY=VALUE", help="what the text says that a reader acts on; none: nothing"
-    )
-    q.add_argument("-R", dest="item_repo", metavar="OWNER/NAME", help="the item's repo (default: the checkout's)")
-    q.add_argument("--dry-run", action="store_true", help="read the item and print the comments; write nothing")
-    q.add_argument("--json", action="store_true", help="print one JSON object: the result or its refusals")
-    q.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
-    q = reading.add_parser("show", help="print each text of the item owed a reading, with its reading or unread")
-    q.add_argument("number", type=_item_number, help="the issue or pull request number")
-    q.add_argument("-R", dest="item_repo", metavar="OWNER/NAME", help="the item's repo (default: the checkout's)")
-    q.add_argument("--json", action="store_true", help="print one JSON object")
-    q.add_argument("--repo", type=Path, default=argparse.SUPPRESS, help="the repository checkout (default: .)")
-
-    p = sub.add_parser(
         "plugin-clean",
         help=(
             "list the project- and local-scope installs of shipmill@shipmill that shadow the user install;"
@@ -1702,7 +1673,6 @@ def main(
         "revert",
         "pool",
         "wait",
-        "readings",
         "triage",
         "pr",
         "decision",
@@ -1728,8 +1698,6 @@ def main(
             return _pool(root, args, through, chains or link.run_chains, reader, env, now)
         if args.command == "wait":  # spec 147: through shipmill gh's path
             return _wait(root, args, through, chains or link.run_chains)
-        if args.command == "readings":  # spec 160: through shipmill gh's path
-            return _readings(root, args, through)
         if args.command == "triage" or (args.command == "decision" and args.move in ("ask", "decide")):
             return _asking(root, args, through)  # spec 150: through shipmill gh's path
         if args.command == "pr":
@@ -4024,7 +3992,6 @@ OPERATIONS = frozenset(
         *(f"project {verb}" for verb in (*moves.Verb, *answer.VERBS[answer.Kind.PROJECT])),
         "triage verdict",
         "wait",
-        "readings record",
         "link",
         "unlink",
     }
@@ -4934,7 +4901,6 @@ POOL_PAIRS = ComposedPairs.of("pool-review", "pool-run", "pool-state", "decided"
 RELAY_PAIRS = ComposedPairs.of("relay", "decision-note")  # decision answer, note and veto, and the moves
 ASKING_PAIRS = ComposedPairs.of("needs-decision", "relay-refused", "decided")  # decision ask and decide
 REVERT_PAIRS = ComposedPairs.of("reverted")
-READINGS_PAIRS = ComposedPairs.of("readings", "read")
 WAIT_PAIRS = ComposedPairs.of("waits-on")
 REVIEW_PAIRS = ComposedPairs.of(*review_marks.KINDS)
 
@@ -5011,146 +4977,6 @@ def _wait(root: Path, args: argparse.Namespace, path: _GhPath, chains: link.Chai
     if as_json:
         print(operations.as_json(args.command, item, done))
     return 0
-
-
-def _readings(root: Path, args: argparse.Namespace, path: _GhPath) -> int:
-    """Spec 160: `shipmill readings record` and `show`, in the checkout's repo (or -R's), their
-    reads and writes through `shipmill gh`'s path; --json prints one object"""
-    as_json = bool(args.json)
-    say: Callable[[str], None] = (lambda _line: None) if as_json else print
-    operation = f"readings {args.readings_command}"
-    item = f"{args.item_repo or _known_origin(root) or '<repo>'}#{args.number}"
-    top: Path | None = None
-    try:
-        top = _checkout_top(root, operation)
-        repo = args.item_repo or _origin_repo(top)
-        if repo is None:
-            raise ReleaseError(f"{top}'s origin isn't a GitHub repo; name the item's repo with -R owner/name")
-        item = f"{repo}#{args.number}"
-        hub = _ReadingsHub(top, repo, path)
-        if args.readings_command == "show":
-            owed = readings_mod.show(args.number, hub)
-            if as_json:
-                print(json.dumps({"item": item, "texts": readings_mod.as_json(owed)}))
-            else:
-                for one in owed:
-                    print(one.line)
-                if not owed:
-                    print(f"{item} has no text owed a reading")
-            return 0
-        request = readings_mod.RecordRequest(args.number, args.of, args.edited, tuple(args.keys), args.dry_run)
-        done = _settled(top, operation, readings_mod.record(request, hub, say), path.settle_login())
-    except ReleaseError as exc:
-        if top is not None:
-            _settled_partial(top, operation, exc, path.settle_login())
-        if not as_json:
-            raise
-        print(operations.as_json(operation, item, exc))
-        return 2
-    if as_json:
-        print(operations.as_json(operation, item, done))
-    return 0
-
-
-def _assigned(node: Mapping[str, object]) -> tuple[str, ...]:
-    """The logins GitHub's GraphQL node of an issue is assigned to; none for a pull request's,
-    read without them. One GitHub gives malformed is refused"""
-    if "assignees" not in node:
-        return ()
-    assigned = node["assignees"]
-    nodes = assigned.get("nodes") if isinstance(assigned, Mapping) else None
-    if not isinstance(nodes, list) or not all(
-        isinstance(n, Mapping) and isinstance(n.get("login"), str) for n in nodes
-    ):
-        raise ReleaseError(f"an issue's assignees are {{nodes {{login}}}}, got {assigned!r}")
-    return tuple(str(n["login"]) for n in nodes)
-
-
-class _ReadingsHub:
-    """readings' GitHub calls, each one `shipmill gh`'s (`_gh`)"""
-
-    _QUERY = (
-        "query($owner: String!, $name: String!, $number: Int!, $after: String) { repository(owner: $owner, "
-        "name: $name) { issueOrPullRequest(number: $number) { ... on Issue { %s } ... on PullRequest { %s } } } }"
-    )
-    _TEXT = "body createdAt lastEditedAt author { __typename login } authorAssociation"
-    _FIELDS = (
-        _TEXT
-        + " comments(first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { databaseId "
-        + _TEXT
-        + " } }"
-    )
-    # spec 160 section 1: an issue's assignees, read in the same query, since their comments after
-    # its newest hand-off are owed a reading; a pull request's are no such
-    _ISSUE = _FIELDS + " assignees(first: 100) { nodes { login } }"
-
-    def __init__(self, top: Path, repo: str, path: _GhPath) -> None:
-        self._top = top
-        self._repo = repo
-        self._path = path
-        self._assignees: dict[int, tuple[str, ...]] = {}
-
-    @property
-    def repo(self) -> str:
-        return self._repo
-
-    def viewer(self) -> str:
-        return _AnswerHub(self._top, self._repo, self._path).viewer()
-
-    def app(self) -> str | None:
-        if app_id_of(self._top) is None:
-            return None
-        login = self.viewer()
-        return login if login.endswith("[bot]") else f"{login}[bot]"
-
-    def texts(self, number: int) -> list[readings_mod.Text]:
-        owner, name = self._repo.split("/", 1)
-        query = self._QUERY % (self._ISSUE, self._FIELDS)
-        found: list[readings_mod.Text] = []
-        after: str | None = None
-        while True:
-            argv = ["api", "graphql", "-f", f"query={query}", "-f", f"owner={owner}", "-f", f"name={name}"]
-            argv += ["-F", f"number={number}"] + ([] if after is None else ["-f", f"after={after}"])
-            code, out = _through_gh(self._top, self._path, argv)
-            if code != 0:
-                raise ReleaseError(f"{self._repo}#{number}'s texts can't be read (gh api graphql exited {code})")
-            try:
-                node = json.loads(out)["data"]["repository"]["issueOrPullRequest"]
-            except json.JSONDecodeError, KeyError, TypeError:
-                raise ReleaseError(f"gh api graphql answered no item for {self._repo}#{number}") from None
-            if not isinstance(node, dict) or "comments" not in node:
-                raise ReleaseError(f"{self._repo}#{number} is no issue or pull request")
-            if after is None:
-                found.append(readings_mod.text_of(node, None))
-                self._assignees[number] = _assigned(node)
-            comments = node["comments"]
-            for comment in comments["nodes"]:
-                found.append(readings_mod.text_of(comment, comment.get("databaseId")))
-            if not comments["pageInfo"]["hasNextPage"]:
-                return found
-            after = str(comments["pageInfo"]["endCursor"])
-
-    def assignees(self, number: int) -> tuple[str, ...]:
-        if number not in self._assignees:
-            self.texts(number)
-        return self._assignees[number]
-
-    def create(self, number: int, body: str) -> model.Commented:
-        return _post_comment(self._top, self._path, self._repo, number, body, composed_pairs=READINGS_PAIRS)
-
-    def edit(self, number: int, comment: int, body: str) -> model.CommentEdited:
-        written = _comment_file(self._top, body)
-        route = f"repos/{self._repo}/issues/comments/{comment}"
-        try:
-            argv = ["api", "-X", "PATCH", route, "-F", f"body=@{written}"]
-            code, out = _through_gh(self._top, self._path, argv, composed_pairs=READINGS_PAIRS)
-        finally:
-            written.unlink(missing_ok=True)
-        if code != 0:
-            raise ReleaseError(f"gh api -X PATCH {route} exited {code}")
-        what = f"gh api -X PATCH {route}"
-        ref = model.ItemRef(self._repo, number)
-        return _answered(ref, out, what, lambda found: comment_edited(ref, body, found, what))
 
 
 def _asking(root: Path, args: argparse.Namespace, path: _GhPath) -> int:

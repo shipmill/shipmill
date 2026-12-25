@@ -11,7 +11,8 @@ from typing import Any, cast
 
 import pytest
 
-from shipmill import item_rules, marker_text, model, readings, verdicts, veto, walk
+from shipmill import item_rules, marker_text, model, verdicts, veto, walk
+from shipmill.domain.items import readings
 from shipmill.errors import ReleaseError
 from shipmill.github import GitHub, IssueComment, parse_shipped_pulls
 from shipmill.item_marks import HOME

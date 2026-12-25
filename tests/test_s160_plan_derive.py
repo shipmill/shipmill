@@ -13,8 +13,9 @@ from typing import Any
 
 import pytest
 
-from shipmill import model, plan_rule, question_family, readings
+from shipmill import model, plan_rule, question_family
 from shipmill.agent_marker import marked
+from shipmill.domain.items import readings
 from shipmill.item_cache import Cache
 from shipmill.model import GateRecord, Holder, Marker, Walk, WalkReading
 from shipmill.ops import item_answer

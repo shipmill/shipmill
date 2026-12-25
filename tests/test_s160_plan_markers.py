@@ -14,10 +14,10 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_marks, plan_marks, question_family, readings
+from shipmill import item_marks, plan_marks, question_family
 from shipmill.agent_marker import marked
 from shipmill.commands import marker_render, script_plans
-from shipmill.domain.items import goal_plan
+from shipmill.domain.items import goal_plan, readings
 from shipmill.errors import ReleaseError
 from shipmill.forge.goal_plan import filed_plan
 from shipmill.model import ItemRef, Marker

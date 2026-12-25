@@ -13,9 +13,10 @@ from typing import Any
 
 import pytest
 
-from shipmill import answer, item_cache, item_rules, model, question_family, readings
+from shipmill import answer, item_cache, item_rules, model, question_family
 from shipmill.agent_marker import carries, marked
 from shipmill.decision_label import WITHDRAWN
+from shipmill.domain.items import readings
 from shipmill.errors import ReleaseError
 from shipmill.item_cache import Cache
 from shipmill.state import triage

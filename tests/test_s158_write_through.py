@@ -13,10 +13,10 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_cache, item_facts, item_list, model, operations, readings
+from shipmill import item_cache, item_facts, item_list, model, operations
 from shipmill.agent_marker import marked
 from shipmill.cli import _link_wrote
-from shipmill.domain.items import answers
+from shipmill.domain.items import answers, readings
 from shipmill.errors import ReleaseError
 from shipmill.github import GhCli, WriteThrough
 from shipmill.item_cache import Cache

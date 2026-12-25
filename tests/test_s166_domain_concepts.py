@@ -11,9 +11,9 @@ import typing
 
 import pytest
 
-from shipmill import autonomy, domain, item_list, label_registry, model, readings, start, triage_states
+from shipmill import autonomy, domain, item_list, label_registry, model, start, triage_states
 from shipmill.domain import author
-from shipmill.domain.items import clause, hub, label, repo_reads, source, stage, verdict
+from shipmill.domain.items import clause, hub, label, readings, repo_reads, source, stage, verdict
 from shipmill.domain.items import triage_states as domain_triage_states
 
 from .test_v2_imports import SRC, imports, under, v2_files
@@ -169,13 +169,9 @@ def test_s166_10_domain_reads_no_old_module() -> None:
     [("shipmill[bot]", "shipmill[bot]"), ("Shipmill[BOT]", "Shipmill[BOT]"), ("alice", None), (None, None)],
 )
 def test_s166_11_app_of_is_a_login_rule_of_domain(login: str | None, app: str | None) -> None:
-    """S-166-11 (S-3): `readings.app_of`, the login rule that tells the App's login from a
-    person's, is `domain.author`'s; `readings` imports it back, and it reads as before"""
-    assert readings.app_of is author.app_of
+    """S-166-11 (S-3): the login rule that tells the App's login from a person's is `domain.author`'s"""
     assert author.app_of(login) == app
     assert readings.person_of(login) == (None if app is not None else login)
-    tree = ast.parse((SRC / "readings.py").read_text(encoding="utf-8"))
-    assert "app_of" not in {n.name for n in tree.body if isinstance(n, ast.FunctionDef)}
 
 
 def test_s166_11_the_text_wait_labels_name_is_domains() -> None:
