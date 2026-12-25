@@ -915,7 +915,7 @@ The summary's lines are the same, each with the words it had. What changes aroun
 | `tests/test_state_triage.py::test_s169_19_refusals_of_another_shape_are_still_a_refusal` | `tests/test_state_triage.py::test_s169_19_refusals_of_another_shape_are_still_a_refusal` |
 | `tests/test_status_autonomy.py::test_s040_10_the_autonomy_line_follows_the_repo_line_with_every_stage` | `tests/test_status_autonomy.py::test_s040_10_the_autonomy_line_follows_the_repo_line_with_every_stage` |
 | `tests/test_status_autonomy.py::test_s040_10_a_held_stage_says_so_and_the_hold_line_keeps_its_fix` | `tests/test_status_autonomy.py::test_s040_10_a_held_stage_says_so_and_the_hold_line_keeps_its_fix` |
-| `tests/test_status_autonomy.py::test_s040_10_a_stage_from_the_prompt_says_so_with_the_upgrade_as_its_fix` | `tests/test_status_autonomy.py::test_s040_10_a_stage_from_the_prompt_says_so_with_the_upgrade_as_its_fix` |
+| `tests/test_status_autonomy.py::test_s040_10_a_stage_from_the_prompt_says_so_with_the_upgrade_as_its_fix` | struck: the prompt's words set no level, so no stage comes from the prompt (D-232, #3490) |
 | `tests/test_status_autonomy.py::test_s040_10_status_reads_the_checkouts_autonomy_and_the_prompt` | `tests/test_status_autonomy.py::test_s040_10_status_reads_the_autonomy_committed_at_origin_head` |
 | `tests/test_status_autonomy.py::test_s040_10_status_refuses_environments_shipmill_autonomy_refuses` | `tests/test_status_autonomy.py::test_s040_10_status_refuses_environments_shipmill_autonomy_refuses` |
 | `tests/test_status_autonomy.py::test_s040_10_json_carries_the_same_stages_after_watch_states_lines` | `tests/test_status_autonomy.py::test_s040_10_json_carries_every_stage_under_the_hold_its_rows_show` |
