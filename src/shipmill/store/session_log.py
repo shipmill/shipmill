@@ -10,9 +10,12 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.gate import session_end
-from shipmill.domain.gate.gate_records import End, Hand, SandboxRefused
+from shipmill.domain.gate import session_end, session_state
+from shipmill.domain.gate.credential_pause import limit_resets, newest_reset
+from shipmill.domain.gate.gate_records import End, Hand, LastResult, SandboxRefused
+from shipmill.domain.gate.gate_session import GateSession, ItemLine
 from shipmill.domain.gate.launch import Launch
+from shipmill.domain.gate.session_launch import Session
 from shipmill.domain.gate.session_log import (
     Denial,
     checked_event,
@@ -185,3 +188,53 @@ def ended_dead(last: Launch | None, state: Path) -> Dead | None:
     return Dead(
         last.session, log.path, seconds, auth, log.last_line(), counted(last.deaths, last.at), end=end, refused=refused
     )
+
+
+def listed_dead(last: Launch | None, sessions: Sequence[Session], now: dt.datetime) -> Dead | None:
+    """#500: the last interactive launch, when `claude agents` lists it finished and it ended
+    dead: its state is failed, or done by a tick within DEAD_WITHIN of its launch. Claude Code
+    shows no time a session became done, so a later tick can't tell a quick death from a long
+    run, and reads it as one that ran; so does a session `claude agents` no longer lists"""
+    if last is None or last.process is not None:
+        return None
+    found = next((s for s in sessions if s.id == last.session), None)
+    if found is None or not found.finished:
+        return None
+    return session_state.listed_dead(last.session, last.at, found.state, counted(last.deaths, last.at), now)
+
+
+def ended_with_result(
+    last: Launch | None, state: Path, sessions: Sequence[Session], now: dt.datetime
+) -> LastResult | None:
+    """Spec 048: the last launch, once it ended, when it ended with a result: a headless one
+    whose stream-json log holds a successful `result` event, ended at the log's last write; an
+    interactive one `claude agents` lists done, ended by now, the tick that saw it. The caller
+    asks only when it didn't end dead (ended_dead, listed_dead), which a quick done is"""
+    if last is None:
+        return None
+    if last.process is not None:
+        log = SessionLog.of(state, last.session)
+        return (
+            LastResult(GateSession(last.session), ItemLine(last.named), log.written(last.at))
+            if log.ended_with_result()
+            else None
+        )
+    found = next((s for s in sessions if s.id == last.session), None)
+    if found is None or not found.finished or found.state != "done":
+        return None
+    return LastResult(GateSession(last.session), ItemLine(last.named), now)
+
+
+def session_resets(state: Path, session: str) -> dt.datetime | None:
+    """Spec 089 (S-089-5): the newest resetsAt a headless session's log carries, None when its
+    log carries none or isn't stream-json"""
+    log = SessionLog.of(state, session)
+    if not log.exists or not log.streams():
+        return None
+    events = log.events(log.lines())
+    try:
+        return newest_reset(limit_resets(events))
+    except ValueError as exc:
+        raise ShipmillError(
+            f"session {session}'s log {log.path} is malformed: {exc}", f"tail -n 20 {log.path}"
+        ) from None

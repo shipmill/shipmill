@@ -10,15 +10,26 @@ from pathlib import Path
 import pytest
 
 from shipmill.domain.gate.change_check import Changes
-from shipmill.domain.gate.gate_records import End, Flight, Hand, Handed, Landed
+from shipmill.domain.gate.gate_records import (
+    End,
+    Flight,
+    Hand,
+    Handed,
+    HandedPull,
+    HandWhy,
+    InFlight,
+    Landed,
+    TickRecord,
+    handed_pulls,
+)
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.walk_records import CURSOR_OVERLAP
 from shipmill.errors import ReleaseError
-from shipmill.gate import TICK, HandedPull, HandWhy, InFlight, TickRecord, handed_pulls, load_tick, save_tick, state_dir
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 from shipmill.model import ItemRef
-from shipmill.store.gate_records import HANDED, save_handed
+from shipmill.store.gate_records import HANDED, TICK, save_handed, save_tick
 
+from .old_tick import load_tick
 from .test_gate_in_flight import answering, in_flight_answer
 from .test_gate_live_launches import NEWEST, running
 from .test_gate_max_sessions import headless, one_live

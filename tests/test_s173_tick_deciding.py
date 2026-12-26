@@ -167,6 +167,7 @@ ASKS = WatchRow("NEEDS_DECISION", REPO, "#5 #6", False)
 
 
 @holds(
+    "test_gate_decisions::test_s005_12_a_launching",
     "test_gate_decisions::test_s005_12_a_newly",
     "test_gate_decisions::test_s005_15_json",
     "test_gate_decisions::test_s005_13_an_item",
@@ -284,6 +285,8 @@ class Probe:
     skipped: bool = False
     outage: bool = False
     fix: str | None = None
+    unread: bool = False
+    notices: tuple[str, ...] = ()
 
     @property
     def ok(self) -> bool:
@@ -296,8 +299,18 @@ class Probe:
     def reason(self) -> str:
         return f"it fails: {self.problem}"
 
+    def line(self) -> str:
+        return f"{self.problem}: {self.fix}"
 
-@holds("test_gate_github_auth::test_s048_1_a_launch", "test_gate_github_auth::test_s048_2")
+    def record(self) -> dict[str, object]:
+        return {"ok": self.ok, "problem": self.problem}
+
+
+@holds(
+    "test_hooks_selftest::test_s026_16_a_passing",
+    "test_gate_github_auth::test_s048_1_a_launch",
+    "test_gate_github_auth::test_s048_2",
+)
 @pytest.mark.parametrize("mode", list(Mode))
 def test_a_launch_every_check_lets_through_is_ready_and_leaves_its_walk_unwritten(mode: Mode) -> None:
     world = due(3)
@@ -361,7 +374,11 @@ def test_a_check_that_fails_stops_the_launch_pauses_the_host_and_leaves_the_chan
     assert [r.digest for r in world.prechecks[-1].reads] == ["old"]
 
 
-@holds("test_hooks_selftest::test_s026_16_a_headless_gate", "test_hooks_selftest::test_s062_12")
+@holds(
+    "test_hooks_selftest::test_s026_16_an_interactive",
+    "test_hooks_selftest::test_s026_16_a_headless_gate",
+    "test_hooks_selftest::test_s062_12",
+)
 @pytest.mark.parametrize(("mode", "tested"), [(m, p) for m in Mode for p in (Probe("exit 1"), Probe(skipped=True))])
 def test_a_failed_hooks_test_stops_a_headless_launch_alone(mode: Mode, tested: Probe) -> None:
     world = due(3)

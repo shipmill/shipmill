@@ -6,9 +6,11 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.gate import STATE_FILES
+from shipmill.host.sandbox_grant import granted
+from shipmill.policy.sandbox import GrantKind, SandboxConfig
 
 from . import sandbox_cases
+from .old_tick import STATE_FILES
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "shipmill"
 RELEASE = Path(__file__).parent / "fixtures" / "sandbox"
@@ -34,3 +36,15 @@ def test_s173_6_a_session_is_denied_every_state_file_the_last_release_denied() -
 @pytest.mark.parametrize("name", ["sandbox.py", "sandbox_grant.py"])
 def test_s173_6_the_sandbox_is_in_host_and_no_old_module_is_left(name: str) -> None:
     assert (SRC / "host" / name).is_file() and not (SRC / name).exists()
+
+
+# proves: S-173-6
+def test_s173_6_a_refused_label_takes_nothing_from_the_granted_one_beside_it() -> None:
+    table, _ = SandboxConfig.parse({"grant": sandbox_cases.GRANT}, "[agents]")
+    pairs = (("sandbox:domains", sandbox_cases.AMY, True), ("sandbox:write", sandbox_cases.BOT, True))
+    found = granted(7, table.grant, sandbox_cases.Reads(("sandbox:domains", "sandbox:write"), pairs, "write"))
+    assert found.kinds == (GrantKind.DOMAINS,)
+    assert found.lines == (
+        "sandbox grant #7: domains by @amy",
+        f"sandbox grant refused: sandbox:write by @{sandbox_cases.BOT.login}",
+    )

@@ -12,9 +12,10 @@ import pytest
 
 from shipmill.agents import AgentsConfig, RolesConfig
 from shipmill.autonomy import Autonomy, AutonomyPolicy, Hold
+from shipmill.bundle import skills_dir
+from shipmill.domain.gate.gate_records import Action
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
-from shipmill.gate import Action, decide, skills_dir
 from shipmill.host.git import Git
 from shipmill.reconcile.state_read import StateRead, watch_words
 from shipmill.requires import running
@@ -23,6 +24,7 @@ from shipmill.state import triage as triage_state
 from shipmill.status import TEAM, Issue, parse_issues, report
 
 from . import watch_out
+from .old_tick import decide
 from .prompt_text import headless_prompt, interactive_prompt, role_line
 from .test_gate import DAY, ISSUES, NO_PRUNE, NOW, QUIET_ROWS, FakeClaude, bg
 from .test_gate import checkout as checkout  # the fixture

@@ -12,13 +12,14 @@ from shipmill.agents import Mode
 from shipmill.app import OPTIONAL_PERMISSIONS, PERMISSIONS, Answer, OptionalPermission, mint
 from shipmill.cli import _gate_exit
 from shipmill.doctor import APP, doctor, optional_permission_checks, session_app_on_host
+from shipmill.domain.gate.gate_records import Action
 from shipmill.downstream import DISPATCH_PERMISSIONS
-from shipmill.gate import Action, tick_lines
 from shipmill.github_auth import github_auth
 from shipmill.host.git import Git
 from shipmill.policy import Policy
 
 from .conftest import POLICY, Repo
+from .old_tick import tick_lines
 from .test_app import APP_ID, GRANTED, REPO, FakeSigner, key_file
 from .test_app_gh import WITH_APP
 from .test_gate import NOW, FakeClaude

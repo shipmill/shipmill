@@ -10,11 +10,12 @@ from typing import Any
 
 import pytest
 
+from shipmill.domain.gate.gate_records import Action
 from shipmill.domain.items import plan_rows
-from shipmill.gate import Action, decide
 from shipmill.status import Row
 
 from . import watch_out
+from .old_tick import decide
 from .test_status_picture import REPO
 from .test_status_plan_waits import BOT, intake_lines
 from .watch_lines import parse_findings

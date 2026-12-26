@@ -12,8 +12,7 @@ from types import ModuleType
 import pytest
 
 from shipmill.autonomy import Hold
-from shipmill.domain.gate.gate_records import CatchUp, How
-from shipmill.gate import Action, Decision, Prechecker
+from shipmill.domain.gate.gate_records import Action, CatchUp, How
 from shipmill.host.gate_checkout import GitCheckout
 from shipmill.host.git import Git
 from shipmill.host.landing_config import head_config
@@ -21,6 +20,7 @@ from shipmill.host.session_sandbox import trusted_sandbox
 from shipmill.ops.checkout import catch_up as fast_forward
 from shipmill.reconcile.state_read import StateRead, watch_words
 
+from .old_tick import Decision, Prechecker
 from .test_gate import ISSUES, FakeClaude, cfg, host, on_hold
 from .test_gate_catch_up import GATE, REPO, Repo, no_prune
 from .test_gate_catch_up import repo as repo  # the fixture, used by the tests below

@@ -19,8 +19,11 @@ import pytest
 from shipmill.agents import AgentsConfig, Mode
 from shipmill.app import AppCheck, app_check
 from shipmill.autonomy import Hold
+from shipmill.bundle import skills_dir
 from shipmill.config import Table
+from shipmill.domain.gate.gate_records import Action
 from shipmill.domain.gate.item_identity import fingerprint
+from shipmill.domain.gate.launch import Launch, Process
 from shipmill.domain.gate.prompt import gate_paragraph, headless_paragraph
 from shipmill.domain.gate.session_launch import BG_WAIT_CEILING, HEADLESS_DENIED, HEADLESS_REFUSED, HEADLESS_TOOLS
 from shipmill.domain.gate.session_waits import Waiting
@@ -29,31 +32,18 @@ from shipmill.domain.gate.worktrees import Judged
 from shipmill.domain.items.origin import GATE_ENV as GATE_SESSION
 from shipmill.domain.items.origin import SESSION_ENV
 from shipmill.errors import ReleaseError
-from shipmill.gate import (
-    RECORD,
-    Action,
-    Decision,
-    Launch,
-    Process,
-    SessionEnv,
-    host_login,
-    load_launch,
-    save_launch,
-    skills_dir,
-    start_time,
-    state_dir,
-    tick_lines,
-)
 from shipmill.host.claude_session import ClaudeCli, spawn_detached
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 from shipmill.launchd import build
 from shipmill.policy.roles import GATE_MAINTAINER as MAINTAINER
 from shipmill.reconcile.state_read import StateRead, watch_words
 from shipmill.requires import running
+from shipmill.store.launches import RECORD, load_launch, save_launch, start_time
 from shipmill.store.session_log import SESSIONS
 
 from . import watch_out
 from .conftest import TEMPLATES
+from .old_tick import Decision, SessionEnv, host_login, tick_lines
 from .prompt_text import prompt
 from .test_app import APP_ID, BOT, REPO, FakeApi, FakeSigner, key_file
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, bg

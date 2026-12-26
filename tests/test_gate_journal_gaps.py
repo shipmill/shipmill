@@ -12,12 +12,12 @@ from typing import Any
 import pytest
 
 from shipmill.autonomy import Hold
+from shipmill.domain.gate.gate_records import Action
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
-from shipmill.gate import Action
-from shipmill.gate import state_dir as state_of
 from shipmill.hooks import HookTest
 from shipmill.host.git import Git
+from shipmill.host.git import state_dir as state_of
 from shipmill.plugin import Switch
 from shipmill.roles import resolve
 from shipmill.version import Version

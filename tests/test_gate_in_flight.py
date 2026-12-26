@@ -13,33 +13,21 @@ import pytest
 
 from shipmill.agents import Mode
 from shipmill.domain.gate.change_check import Changes
-from shipmill.domain.gate.gate_records import Flight, Landed
+from shipmill.domain.gate.gate_records import Action, Flight, InFlight, Landed, LastResult, TickRecord
 from shipmill.domain.gate.gate_session import GateSession, ItemLine
 from shipmill.domain.gate.item_identity import item_key
+from shipmill.domain.gate.launch import Launch, Process
 from shipmill.domain.gate.session_launch import Session
 from shipmill.domain.gate.walk_records import CURSOR_OVERLAP
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
 from shipmill.forge.change_check import check
-from shipmill.gate import (
-    RECORD,
-    TICK,
-    Action,
-    InFlight,
-    LastResult,
-    Launch,
-    Process,
-    TickRecord,
-    load_tick,
-    save_launch,
-    save_tick,
-    state_dir,
-    tick_lines,
-    tick_record,
-)
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
+from shipmill.store.gate_records import TICK, save_tick
+from shipmill.store.launches import RECORD, save_launch
 from shipmill.store.session_waits import LAST_RESULT
 
+from .old_tick import load_tick, tick_lines, tick_record
 from .test_gate import FakeClaude, checkout
 from .test_gate_headless import PID, STARTED, log_of
 from .test_gate_walk import (

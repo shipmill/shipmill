@@ -13,25 +13,22 @@ from typing import Any
 import pytest
 
 from shipmill.domain.gate.change_check import Changes
+from shipmill.domain.gate.gate_records import Action
 from shipmill.domain.gate.precheck import WHY_VERSION
 from shipmill.domain.gate.proposed import Proposes, WriteRuns
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
-from shipmill.gate import (
-    RECORD,
-    Action,
-    Decision,
-    GateSide,
-    state_dir,
-)
 from shipmill.github import UPGRADE_LABEL
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 from shipmill.ops.upgrade_issue import digest_of
 from shipmill.reconcile.precheck import side_reason
+from shipmill.store.launches import RECORD
+from shipmill.store.precheck_side import GateSide
 from shipmill.store.proposed import PROPOSED, load
 from shipmill.version import Version
 
 from .conftest import FakeGitHub
+from .old_tick import Decision
 from .test_gate import checkout
 from .test_gate_upgrades import APP, OBSERVED, PENDING, Refusing, Seams, UpgradeSource, stored
 from .test_gate_walk import LATER, NOW, REPO, cfg, tick

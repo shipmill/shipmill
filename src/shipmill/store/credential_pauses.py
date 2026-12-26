@@ -10,10 +10,12 @@ from pathlib import Path
 from shipmill.domain.gate.credential import Token
 from shipmill.domain.gate.credential_pause import CAUSES, AuthProbe, CredentialPause, UsageProbe, holding, writes
 from shipmill.domain.gate.gate_records import End
+from shipmill.domain.gate.launch import Launch
 from shipmill.domain.grammar import CREDENTIAL_NAME
 from shipmill.domain.grammar import zoned as moment
 from shipmill.store.gate_records import malformed, write
 from shipmill.store.host_pauses import host_folder
+from shipmill.store.session_log import SessionLog, session_resets
 
 KEYS = frozenset({"cause", "session", "at", "resets_at", "notified", "lifted"})
 
@@ -97,3 +99,26 @@ def held_pause(
     if reason is None and not dry_run:
         save_pause(folder, credential, found.lifting(now))
     return reason
+
+
+def noted_end(
+    folder: Path, state: Path, launch: Launch | None, end: End | None, dry_run: bool
+) -> CredentialPause | None:
+    """Spec 089 (S-089-5): a launch's limit or auth end pauses the credential gate.json recorded it ran with,
+    once per session; the newest launch's end, or a live one's (S-116-13). A launch from before spec 089
+    recorded no credential, so its end pauses none. #2493: an auth end that is Claude's API 403
+    writes none, since no new token lifts it: it pauses the host (noted_by_end)"""
+    if end not in CAUSES or launch is None or launch.credential is None:
+        return None
+    if end is End.AUTH and SessionLog.of(state, launch.session).account_refused():
+        return None
+    log = SessionLog.of(state, launch.session)
+    return note_pause(
+        folder,
+        launch.credential,
+        launch.session,
+        end,
+        lambda: session_resets(state, launch.session),
+        lambda: log.written(launch.at),
+        dry_run,
+    )

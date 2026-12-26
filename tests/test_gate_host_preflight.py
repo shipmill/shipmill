@@ -23,15 +23,15 @@ from shipmill.doctor import host_pause_check
 from shipmill.domain.gate.claim import Claim, ClaimNumber, Until
 from shipmill.domain.gate.credential import ClaudeAuth, Credential, Token, TokenSource
 from shipmill.domain.gate.credential_pause import LOGIN
-from shipmill.domain.gate.gate_records import End
+from shipmill.domain.gate.gate_records import Action, End
+from shipmill.domain.gate.launch import Claimed
 from shipmill.domain.gate.preflight_pause import Preflight, PreflightPause
 from shipmill.errors import ReleaseError
-from shipmill.gate import Action, Claimed, Decision, state_dir
 from shipmill.github_auth import host_reach
 from shipmill.hooks import HookTest
 from shipmill.host.claude import credential_id
 from shipmill.host.disk import free_space
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 from shipmill.reconcile.state_read import StateRead
 from shipmill.status import HOST_PREFLIGHT
 from shipmill.store.host_pause import HostSeams
@@ -40,6 +40,7 @@ from shipmill.store.session_waits import LAST_RESULT, load_last_result
 from shipmill.store.walk_records import CURSOR
 
 from .claims_hub import FakeHub, take
+from .old_tick import Decision
 from .test_app import APP_ID, FakeSigner, key_file
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, checkout
 from .test_gate_app import Prepared, gh_path

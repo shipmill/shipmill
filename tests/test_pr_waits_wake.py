@@ -13,17 +13,17 @@ import pytest
 
 from shipmill.autonomy import Autonomy
 from shipmill.domain.gate.change_check import Changes, Pull
-from shipmill.domain.gate.gate_records import End, Hand, Handed, Head, WaitedItem
+from shipmill.domain.gate.gate_records import Action, End, Hand, Handed, Head, WaitedItem
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.walk_records import CURSOR_OVERLAP, Cursor, Swept
 from shipmill.domain.gate.walked import Live
 from shipmill.domain.gate.watch_row import WatchRow as Finding
-from shipmill.gate import Action, Decision, cleared_pulls, state_dir
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 from shipmill.model import ItemRef
 from shipmill.store.gate_records import HAND_EXTRA, HAND_KEYS, HANDED, PULL_KEYS, save_handed
 from shipmill.store.walk_records import CURSOR, save_cursor
 
+from .old_tick import Decision, cleared_pulls
 from .test_gate import checkout
 from .test_gate_parked_holds import pr
 from .test_gate_walk import NOW, REPO, Source, cfg, handed, tick

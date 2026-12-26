@@ -10,10 +10,10 @@ import pytest
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.reference import ItemRef
-from shipmill.gate import watch_state
 from shipmill.reconcile.state_read import StateRead, WatchState
 
 from .change_check_cases import BOT, NOW, RECORD, REPO, Case, Gh, answer, cases, held, pull, ran
+from .old_tick import watch_state
 
 RECORDED: dict[str, Any] = {found["case"]: found for found in json.loads(RECORD.read_text(encoding="utf-8"))}
 

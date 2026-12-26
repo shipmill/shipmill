@@ -32,8 +32,7 @@ from shipmill.commands.status import LoginOf
 from shipmill.forge import gh_call, person_reads
 from shipmill.forge.person_reads import PersonReads
 from shipmill.forge.writer import AppReach
-from shipmill.gate import state_dir
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 from shipmill.host.origin_head import state_folder
 from shipmill.store.gate_job import host_run
 

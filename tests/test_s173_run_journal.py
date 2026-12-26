@@ -294,9 +294,17 @@ class Failed:
     fix = "update the plugin"
     skipped = False
     failed = True
+    ok = False
+    unread = False
 
     def reason(self) -> str:
         return "the hooks' self-test failed"
+
+    def line(self) -> str:
+        return self.reason()
+
+    def record(self) -> dict[str, object]:
+        return {"problem": self.problem, "fix": self.fix}
 
 
 @holds("test_gate_journal_gaps::test_s173_24_a_tick_whose")

@@ -34,7 +34,7 @@ from shipmill.domain.gate.tick_report import TickReport, TickTold
 from shipmill.domain.gate.walk_records import Snapshot
 from shipmill.domain.gate.worktrees import Judged
 from shipmill.domain.items.item_rules import Roles
-from shipmill.host.gate_checkout import GitCheckout
+from shipmill.host.gate_checkout import GitCheckout, clear_drafts
 from shipmill.host.sandbox import Sandbox
 from shipmill.host.sandbox_grant import Grant
 from shipmill.host.session_sandbox import item_granting
@@ -54,7 +54,9 @@ from shipmill.store.gate_records import HANDED, load_handed
 from shipmill.store.launches import RECORD, load_launches
 from shipmill.store.live_sessions import live_record, live_sessions
 from shipmill.store.session_log import SESSIONS, SessionLog
+from shipmill.store.session_waits import unread_sandboxed
 from shipmill.store.tick_journal import entry_record, log_result
+from shipmill.store.walk_records import restored
 from shipmill.verify import Planned, Verified
 
 from . import tick_v2
@@ -105,7 +107,7 @@ class Starts:
         return Confined(box, tuple(grant[0].lines) if grant else ())
 
     def clear_drafts(self) -> None:
-        old.clear_drafts(self.call.git.root)
+        clear_drafts(self.call.git.root)
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,7 +134,7 @@ class LaunchedFiles:
     def put_back(self) -> Callable[[], None]:
         state = self.call.state
         kept = {name: (state / name).read_bytes() for name in WALK_FILES if (state / name).is_file()}
-        return partial(old.restored, state, kept)
+        return partial(restored, state, kept)
 
 
 @dataclass(frozen=True, slots=True)
@@ -219,7 +221,7 @@ class RunFiles:
         gate_records.save_tick(self.state / gate_records.TICK, record)
 
     def unread_sandbox(self) -> UnreadSandbox | None:
-        last = old.unread_sandboxed(self.state, self.call.started)
+        last = unread_sandboxed(self.state, self.call.started)
         return None if last is None else UnreadSandbox(last.session, SessionLog.of(self.state, last.session).refused())
 
     def keep_sandbox_read(self, session: str) -> None:
@@ -349,10 +351,9 @@ def run_ports(
     )
 
 
-def as_old(
-    report: TickReport, decision: old.Decision
-) -> tuple[old.Decision, str | None, tuple[Any, ...], tuple[Any, ...]]:
-    """The old gate's return, for `--json` and the lines until slice 18 has v2's"""
+def as_old(report: TickReport) -> tuple[old.Decision, str | None, tuple[Any, ...], tuple[Any, ...]]:
+    """The old gate's return, which the cases' own asserts read"""
+    decision = tick_v2.as_old(report.decision)
     one, told, beside, launch = report.launch.chosen, report.told, report.beside, report.launch
     shown = replace(
         decision,
@@ -380,8 +381,8 @@ def as_old(
 TICK = frozenset(field.name for field in fields(Call)) - {"token", "env", "loaded"}
 
 
-def gate(**given: Any) -> tuple[old.Decision, str | None, tuple[Any, ...], tuple[Any, ...]]:
-    """`shipmill.gate.gate` by v2's run"""
+def gate(**given: Any) -> TickReport:
+    """`shipmill.gate.gate`'s arguments, run by v2"""
     git, reads, unpushed = given["git"], given.get("reads"), given.get("unpushed", unpushed_trees)
     refused: list[tuple[Refusal, ...]] = []  # of the last config the tick read
     ran: list[PrecheckRun] = []
@@ -422,5 +423,4 @@ def gate(**given: Any) -> tuple[old.Decision, str | None, tuple[Any, ...], tuple
     host = old.once(call.login)
     tick = Given(call.repo, call.now, call.dry_run, call.walk_now, call.sweep_now, call.app_key_named)
     around = run_ports(call, given, told, phases, snapshot_folder)
-    report = run(ports(call, host), launch_ports(call, host), around, tick)
-    return as_old(report, tick_v2.as_old(report.decision))
+    return run(ports(call, host), launch_ports(call, host), around, tick)

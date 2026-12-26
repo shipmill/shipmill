@@ -17,12 +17,12 @@ from shipmill.domain.items import item_rules
 from shipmill.forge import item_facts
 from shipmill.forge.chain_reads import item_of
 from shipmill.forge.change_check import CONNECTIONS, change_query, changes_of, waits_on
-from shipmill.gate import cleared_pulls, held_items, pull_waits
 from shipmill.model import ItemRef
 from shipmill.state import triage
 
 from . import items, threads
 from . import watch_out as watch
+from .old_tick import cleared_pulls, held_items, pull_waits
 from .test_gate_parked_holds import BEFORE, HEAD
 
 REPO = "o/r"

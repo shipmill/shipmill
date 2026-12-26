@@ -33,9 +33,9 @@ from shipmill.domain.items.clause import Clause, HoldState, Kind
 from shipmill.domain.reference import ItemRef
 from shipmill.errors import ReleaseError
 from shipmill.forge.change_check import head_branch
-from shipmill.gate import walked_decision
 from shipmill.item_list import Blocker, Listing, Source
 
+from .old_tick import walked_decision
 from .prompt_text import prompt
 from .test_gate_walk import DECIDED, NEEDS_PR, NOW, REPO, WAITING
 from .test_gate_walk import Source as Tiers

@@ -14,27 +14,17 @@ import pytest
 
 from shipmill import history as journal
 from shipmill.agents import AgentsConfig, Mode
+from shipmill.domain.gate.gate_records import LIVE, MAX_SESSIONS, Action, LiveRecord, LiveRunning, Running, TickRecord
+from shipmill.domain.gate.launch import Launches
 from shipmill.errors import ReleaseError
-from shipmill.gate import (
-    LIVE,
-    MAX_SESSIONS,
-    RECORD,
-    TICK,
-    Action,
-    Launches,
-    LiveRecord,
-    LiveRunning,
-    Running,
-    TickRecord,
-    load_tick,
-    save_launches,
-    tick_record,
-)
-from shipmill.gate import state_dir as state_of
 from shipmill.host.git import Git
+from shipmill.host.git import state_dir as state_of
 from shipmill.status import Gate, Row, sessions_check
+from shipmill.store.gate_records import TICK
+from shipmill.store.launches import RECORD, save_launches
 from shipmill.store.session_log import SESSIONS, SessionLog
 
+from .old_tick import load_tick, tick_record
 from .test_factory import fake_host, run_checks
 from .test_gate_live_launches import MINUTE, NEWEST, OTHER, launch, logged, running
 from .test_gate_max_sessions import FIRST, NEW_ONE, NEW_SIX, NEW_TWO, SECOND, ids, tick

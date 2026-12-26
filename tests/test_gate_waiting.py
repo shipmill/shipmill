@@ -14,14 +14,17 @@ import pytest
 
 from shipmill.agents import AgentsConfig
 from shipmill.autonomy import Hold
+from shipmill.domain.gate.gate_records import Action
 from shipmill.domain.gate.item_identity import fingerprint
+from shipmill.domain.gate.launch import Launch
 from shipmill.domain.gate.session_launch import Session
 from shipmill.domain.gate.session_waits import Waiting
 from shipmill.errors import ReleaseError
-from shipmill.gate import RECORD, Action, Decision, Launch, save_launch, state_dir, tick_lines, tick_record
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
+from shipmill.store.launches import RECORD, save_launch
 from shipmill.store.session_waits import WAITING
 
+from .old_tick import Decision, tick_lines, tick_record
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, bg, host, on_hold
 from .tick_cases import gate
 

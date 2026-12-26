@@ -11,10 +11,11 @@ from pathlib import Path
 import pytest
 
 from shipmill.errors import ReleaseError
-from shipmill.gate import state_dir, to_stderr, utc_now
 from shipmill.host.gate_checkout import GitCheckout
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 from shipmill.ops.checkout import refresh
+
+from .old_tick import to_stderr, utc_now
 
 RESET = "fatal: unable to access 'https://github.com/o/r.git/': Connection reset by peer"
 AUTH = "remote: Invalid username or password.\nfatal: Authentication failed for 'https://github.com/o/r.git/'"
@@ -95,6 +96,21 @@ def test_2491_a_fetch_that_keeps_failing_ends_the_tick_naming_the_failure(tmp_pa
     with pytest.raises(ReleaseError, match=r"git ls-remote .*failed, run again after 5 s: .*Connection reset by peer"):
         refresh(GitCheckout(Git(root, sleep=slept.append)), utc_now, to_stderr)
     assert slept == [5.0] and calls(tmp_path) == 2
+
+
+def test_a_checkout_with_tracked_changes_is_refused_until_they_go(tmp_path: Path) -> None:
+    root, pusher = checkout(tmp_path)
+    git = Git(root)
+    before = git.run("rev-parse", "HEAD")
+    (root / "by-hand.txt").write_text("x", encoding="utf-8")
+    git.run("add", "by-hand.txt")
+    for _ in range(2):
+        with pytest.raises(ReleaseError, match=r"has tracked changes \(by-hand.txt\): commit them"):
+            refresh(GitCheckout(git), utc_now, to_stderr)
+    assert git.run("rev-parse", "HEAD") == before
+    git.run("rm", "-q", "-f", "by-hand.txt")
+    refresh(GitCheckout(git), utc_now, to_stderr)
+    assert git.run("rev-parse", "HEAD") == git_("rev-parse", "HEAD", cwd=pusher)
 
 
 @pytest.mark.parametrize(("stderr", "named"), [(AUTH, "Authentication failed"), (GONE, "couldn't find remote ref")])

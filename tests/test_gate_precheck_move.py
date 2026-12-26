@@ -12,14 +12,15 @@ import pytest
 
 from shipmill import history
 from shipmill.agents import WriteAs
+from shipmill.domain.gate.gate_records import Action, PrecheckRun
 from shipmill.domain.gate.precheck import WHY_MOVED
 from shipmill.domain.gate.walk_records import CURSOR_OVERLAP
 from shipmill.errors import ReleaseError
-from shipmill.gate import TICK, Action, PrecheckRun, load_tick, state_dir
-from shipmill.host.git import Git
-from shipmill.store.gate_records import precheck_run_of
+from shipmill.host.git import Git, state_dir
+from shipmill.store.gate_records import TICK, precheck_run_of
 from shipmill.store.precheck import PRECHECK
 
+from .old_tick import load_tick
 from .test_gate import HOST, checkout
 from .test_gate_precheck import Failing, Forge, Holds, at, first, kept, paths, stamp, stopped_by, tick
 from .test_gate_walk import INCIDENT, NOW, REPO, Source, cfg

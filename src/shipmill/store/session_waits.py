@@ -11,9 +11,11 @@ from typing import Protocol
 
 from shipmill.domain.gate.gate_records import LastResult
 from shipmill.domain.gate.gate_session import GateSession
+from shipmill.domain.gate.launch import Launch, StartTime
 from shipmill.domain.gate.session_waits import Asked, Denied, Wait, denied_body
 from shipmill.domain.grammar import zoned as moment
 from shipmill.store.gate_records import LAST_RESULT_KEYS, last_result_of, malformed, read, write
+from shipmill.store.launches import RECORD, load_launch
 
 WAITING = "waiting.json"  # one entry per blocked gate session (spec 003)
 DECISIONS = "needs-decision.json"  # one entry per item that waits on a decision (spec 005)
@@ -224,3 +226,13 @@ def note_login(path: Path, passes: bool, now: dt.datetime, dry_run: bool) -> Non
     episode = load_waiting(path).get("claude") or Wait(now, None)
     if not dry_run:
         save_waiting(path, {"claude": episode})
+
+
+def unread_sandboxed(state: Path, started: StartTime) -> Launch | None:
+    """S-087-14: the last launch when it was a sandboxed headless one, its process is gone (its
+    pid with another start time, or none recorded, as still_working reads it), and no tick read
+    its log yet (sandbox-read.json); None otherwise"""
+    last = load_launch(state / RECORD)
+    if last is None or not last.sandboxed or last.process is None or last.runs(started):
+        return None
+    return None if load_sandbox_read(state / SANDBOX_READ) == last.session else last

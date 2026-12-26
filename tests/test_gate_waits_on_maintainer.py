@@ -11,16 +11,16 @@ from typing import Any
 
 from shipmill.agents import Login, RoleName
 from shipmill.domain.gate.change_check import Changes, Pull
-from shipmill.domain.gate.gate_records import Hand, Handed, Head, WaitedItem
+from shipmill.domain.gate.gate_records import Action, Hand, Handed, Head, WaitedItem
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.watch_row import WatchRow as Finding
-from shipmill.gate import Action, Decision, state_dir
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 from shipmill.model import ItemRef
 from shipmill.roles import ResolvedRole
 from shipmill.status import gate_check
 from shipmill.store.gate_records import HANDED, save_handed
 
+from .old_tick import Decision
 from .test_gate import checkout
 from .test_gate_walk import NOW, REPO, Source, cfg, handed, tick
 from .test_status_picture import NOW as STATUS_NOW

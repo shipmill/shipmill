@@ -13,8 +13,8 @@ from pathlib import Path
 from typing import Any
 
 from shipmill import script_commands
+from shipmill.bundle import skills_dir
 from shipmill.commands.state_triage import ALWAYS
-from shipmill.gate import skills_dir
 
 from .moved_commands import ran
 

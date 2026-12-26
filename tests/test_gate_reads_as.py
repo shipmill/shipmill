@@ -23,35 +23,30 @@ from shipmill.app import TICK_CACHE, ProductToken, load_product_token, save_prod
 from shipmill.autonomy import Hold
 from shipmill.cli import _gate_exit
 from shipmill.domain.gate.credential import Credential
-from shipmill.domain.gate.gate_records import NO_APP, Reader, ReadsAs
+from shipmill.domain.gate.gate_records import ERROR, NO_APP, Action, Reader, ReadsAs, TickRecord
 from shipmill.domain.gate.precheck import KeptRead, PrecheckReads
 from shipmill.domain.gate.watch_row import GateRead
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
 from shipmill.forge.precheck import through_tick
 from shipmill.forge.tick_read import AS_APP, WITHOUT_APP, TickReads, settle
-from shipmill.gate import (
-    ERROR,
-    TICK,
-    Action,
+from shipmill.host.claude_session import ClaudeCli
+from shipmill.host.git import Git, state_dir
+from shipmill.reconcile.state_read import StateRead
+from shipmill.store.gate_records import TICK, save_tick
+
+from .old_tick import (
     Decision,
     Prechecker,
-    TickRecord,
     host_login,
     load_tick,
     run_command,
     run_state,
-    save_tick,
-    state_dir,
     tick_hold,
     tick_lines,
     tick_record,
     tick_state,
 )
-from shipmill.host.claude_session import ClaudeCli
-from shipmill.host.git import Git
-from shipmill.reconcile.state_read import StateRead
-
 from .test_app import APP_ID, FakeSigner, key_file
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, cfg, checkout, host
 from .test_gate_walk import graphql_answer

@@ -15,29 +15,18 @@ from shipmill.agents import AgentsConfig
 from shipmill.autonomy import Hold
 from shipmill.cli import _gate_exit
 from shipmill.config import Table
+from shipmill.domain.gate.gate_records import Action, PruneDue, PruneRecord, PruneRun
 from shipmill.domain.gate.session_waits import Waiting
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.domain.gate.worktrees import Judged, LiveSession, TreeVerdict
 from shipmill.errors import ReleaseError
-from shipmill.gate import (
-    PRUNE,
-    Action,
-    Decision,
-    PruneDue,
-    PruneRecord,
-    PruneRun,
-    load_prune,
-    prune_step,
-    pruner,
-    save_prune,
-    state_dir,
-    tick_lines,
-    tick_record,
-)
+from shipmill.host.git import state_dir
 from shipmill.reconcile.state_read import StateRead
 from shipmill.status import Verdict as StatusVerdict
 from shipmill.status import host_checks, report
+from shipmill.store.gate_records import PRUNE, load_prune, save_prune
 
+from .old_tick import Decision, prune_step, pruner, tick_lines, tick_record
 from .test_factory import fake_host, run_checks, tree
 from .test_gate import ISSUES, FakeClaude, bg, cfg, host, on_hold
 from .test_status_picture import facts

@@ -11,14 +11,16 @@ from pathlib import Path
 
 import pytest
 
+from shipmill.doctor import host_pause_check
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.bucket import Bucket
-from shipmill.domain.gate.gate_records import End
+from shipmill.domain.gate.gate_records import Action, End
 from shipmill.domain.gate.host_pause import DISK_FLOOR, HostHeld, HostPause, Rate, still_held
 from shipmill.domain.gate.launch import Launch
 from shipmill.domain.gate.preflight_pause import Preflight, PreflightPause, PreflightReads, check_key, network_pause
-from shipmill.gate import bucket_held
 from shipmill.host.disk import free_space
+from shipmill.ops.host_checks import HOST_PREFLIGHT
+from shipmill.policy.agents import AgentsConfig, Mode
 from shipmill.store.host_pause import HostSeams, host_paused, lift_host_pause, load_host_pause, noted_host
 from shipmill.store.preflight_pauses import (
     PREFLIGHT_LOCK,
@@ -35,6 +37,9 @@ from shipmill.store.preflight_pauses import (
     preflight_held,
     start_preflight,
 )
+
+from .old_cases import holds
+from .old_tick import bucket_held
 
 FIXTURES = Path(__file__).parent / "fixtures" / "host_pauses"
 FILES = FIXTURES / "files"
@@ -217,3 +222,25 @@ def test_s173_8_a_lifted_pause_is_kept_and_holds_no_gate(tmp_path: Path) -> None
     kept = load_host_pause(tmp_path, End.DISK)
     assert kept is not None and kept.lifted == NOW + MINUTE
     assert noted_host(seams(tmp_path), End.DISK, "s1", NOW, False, HOST) is None  # the same end writes no second one
+
+
+# -- another command's answer
+
+
+@holds("test_gate_host_preflight::test_status")
+def test_status_and_doctor_name_the_pause_a_tick_stops_on_and_lift_nothing(tmp_path: Path) -> None:
+    agents, folder = AgentsConfig(prompt="/t", prs=False, retry_hours=24, mode=Mode.HEADLESS), tmp_path / "host"
+
+    def row() -> tuple[str, str]:
+        found = host_pause_check(agents, REPO, None, tmp_path / "claude", tmp_path)  # the folder beside the host's
+        return found.status, found.detail
+
+    assert row()[0] == "PASS"
+    start_preflight(folder, refusal(Preflight.HOOKS, None, "0.417.0"))
+    held = preflight_held(folder, "login", PreflightReads(lambda: "0.417.0", lambda: True), NOW, False, repo=REPO)
+    assert held is not None and row() == ("WARN", held.reason)
+    shown = HOST_PREFLIGHT.match(f"{Action.PAUSED.value}: {held.reason}")
+    assert shown is not None and shown.group(1) == "hooks_failed"
+    assert shown.group(2).startswith("the installed shipmill@shipmill is no longer 0.417.0")
+    kept = load_preflight(folder, Preflight.HOOKS)
+    assert kept is not None and kept.holds

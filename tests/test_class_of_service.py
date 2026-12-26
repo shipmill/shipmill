@@ -11,8 +11,8 @@ from typing import Any
 
 import pytest
 
+from shipmill.domain.gate.gate_records import Action
 from shipmill.domain.gate.watch_row import WatchRow as Finding
-from shipmill.gate import Action
 from shipmill.host.git import Git
 from shipmill.status import Row, Verdict, report
 

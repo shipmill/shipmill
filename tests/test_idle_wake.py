@@ -10,15 +10,15 @@ from types import ModuleType
 
 import pytest
 
-from shipmill.domain.gate.gate_records import Hand, Handed, WaitedItem
+from shipmill.domain.gate.gate_records import Action, Hand, Handed, WaitedItem
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.prompt import idle_line
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
-from shipmill.gate import RECORD, Action, state_dir
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 from shipmill.model import ItemRef
 from shipmill.store.gate_records import HANDED, load_handed, save_handed
+from shipmill.store.launches import RECORD
 
 from .prompt_text import prompt
 from .test_gate import FakeClaude, checkout

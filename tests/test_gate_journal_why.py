@@ -10,9 +10,11 @@ from typing import Any
 
 from shipmill import history
 from shipmill.agents import Mode
-from shipmill.gate import TICK, Action, Decision, TickRecord, history_step, load_tick, state_dir, tick_lines
-from shipmill.host.git import Git
+from shipmill.domain.gate.gate_records import Action, TickRecord
+from shipmill.host.git import Git, state_dir
+from shipmill.store.gate_records import TICK
 
+from .old_tick import Decision, history_step, load_tick, tick_lines
 from .test_gate import checkout
 from .test_gate_precheck import Forge, at, first, sweep_due
 from .test_gate_precheck import tick as precheck_tick

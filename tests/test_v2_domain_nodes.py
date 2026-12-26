@@ -526,6 +526,12 @@ RAW_NODES_BY_MODULE: dict[str, tuple[str, ...]] = {
         "snapshot_rows",
     ),
     "gate.walk_records": ("Questions.record",),
+    # a rate limit event of a session's log, moved with the old gate's `limit_status`
+    "gate.credential_pause": ("limit_resets",),
+    # `gate --json`, written from v2's report (spec 173, slice 18)
+    "gate.decision": ("PluginRead.record",),
+    "gate.launch_preflight": ("HookVerdict.record",),
+    "gate.tick_answer": ("answer", "walked"),
     "items.triage_shown": ("TriageRow.of",),
 }
 """Today's exceptions, by module under `shipmill.domain` and qualified function name (#3430)"""

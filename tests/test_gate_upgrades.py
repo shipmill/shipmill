@@ -17,13 +17,13 @@ from shipmill.app import Identity
 from shipmill.commands.status import Config, read_upgrades
 from shipmill.config import CONFIG_PATH
 from shipmill.domain.gate.change_check import Changes
+from shipmill.domain.gate.gate_records import Action, upgrade_fix
 from shipmill.domain.gate.sweep_writes import Outcome, Proposals, ProposedUpgrade
 from shipmill.domain.gate.walk_records import Swept
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
-from shipmill.gate import Action, Decision, state_dir, tick_lines, upgrade_fix
 from shipmill.github import UPGRADE_LABEL, Forbidden
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 from shipmill.host.landing_config import head_config
 from shipmill.ops.upgrade_issue import Upgrader
 from shipmill.store.gate_job import with_tick
@@ -32,6 +32,7 @@ from shipmill.upgrades import Offer, UpgradeId, find, marker, title
 
 from . import configs
 from .conftest import POLICY, FakeGitHub, inited_checkout
+from .old_tick import Decision, tick_lines
 from .test_factory import fake_host, run_checks
 from .test_gate import checkout, git_
 from .test_gate_walk import INCIDENT, LATER, NOW, REPO, Source, cfg, tick

@@ -3,12 +3,14 @@
 import datetime as dt
 
 from shipmill.autonomy import Autonomy, AutonomyPolicy, Hold
+from shipmill.domain.gate.gate_records import Action
 from shipmill.domain.gate.item_identity import item_key
+from shipmill.domain.gate.launch import Launch
 from shipmill.domain.gate.prompt import headless_paragraph
 from shipmill.domain.gate.watch_row import WatchRow as Finding
-from shipmill.gate import Action, Launch, decide
 from shipmill.policy.autonomy import Levels
 
+from .old_tick import decide
 from .prompt_text import headless_prompt, prompt
 
 NOW = dt.datetime(2026, 12, 15, 12, 0, tzinfo=dt.UTC)

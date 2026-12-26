@@ -16,16 +16,17 @@ from shipmill.agents import Mode
 from shipmill.domain.gate.credential import ClaudeAuth, Credential, Token, TokenSource
 from shipmill.domain.gate.credential_pause import LOGIN, UsageProbe
 from shipmill.domain.gate.credential_pause import CredentialPause as Pause
-from shipmill.domain.gate.gate_records import End
+from shipmill.domain.gate.gate_records import Action, End
 from shipmill.domain.gate.session_state import DEAD_STREAK
 from shipmill.errors import ReleaseError
-from shipmill.gate import RECORD, Action, Decision, load_launch, state_dir
 from shipmill.host.claude import credential_id
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 from shipmill.store.credential_pauses import load_pause, pause_path, save_pause
+from shipmill.store.launches import RECORD, load_launch
 from shipmill.store.session_log import SessionLog
 
 from .conftest import inited_checkout
+from .old_tick import Decision
 from .test_gate import FakeClaude, checkout
 from .test_gate_walk import INCIDENT, NOW, ONE, Source, cfg, tick
 

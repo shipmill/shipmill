@@ -30,8 +30,7 @@ from shipmill.app import (
 )
 from shipmill.cli import main
 from shipmill.errors import ReleaseError
-from shipmill.gate import state_dir
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 
 from .test_app import APP_ID, REPO, FakeApi, FakeSigner, key_file
 from .test_gate import NOW

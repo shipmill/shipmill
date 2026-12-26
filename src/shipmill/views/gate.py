@@ -1,10 +1,15 @@
-"""The text of `gate --dry-run --walk`'s listing (S-141-6), in its two views. Lifted from `walk.py`
-(spec 173, slice 15); the command's own text comes with it in slice 18"""
+"""What `shipmill gate` prints: a tick's report as lines a person reads in the gate's log (spec 173, slice 18),
+and the listing of `gate --dry-run --walk` in its two views (S-141-6; lifted from `walk.py`, slice 15)"""
 
+import datetime as dt
 from collections.abc import Sequence
 from typing import Any
 
+from shipmill.domain.gate.credential import CredentialKind
+from shipmill.domain.gate.gate_records import Action, refused_suffix
 from shipmill.domain.gate.listing import Listed
+from shipmill.domain.gate.tick_answer import work
+from shipmill.domain.gate.tick_report import TickReport
 from shipmill.domain.gate.walk_records import counted
 from shipmill.domain.items.holder import LINES, PRECEDENCE
 from shipmill.domain.items.walk import Placement, Reading
@@ -12,6 +17,97 @@ from shipmill.views.base import View
 
 VIEWS: tuple[View[Any], ...] = ()  # none until the command gives a result type (slice 18)
 LISTING_VIEWS = ("holder", "tier")  # S-141-6: the text's views, the first the default
+
+RUNS_AS = {CredentialKind.TOKEN_FILE: " as token file", CredentialKind.API_KEY: " as API key file"}
+"""What a launch says of a credential that is no login: its kind, never its value or path (S-035, S-100-16)"""
+
+
+def stamped(found: Sequence[str], when: dt.datetime) -> list[str]:
+    """S-113-7: each line starts with its UTC time, so a line of the log has its place in the day"""
+    stamp = when.astimezone(dt.UTC).isoformat(timespec="seconds")
+    return [f"{stamp} {line}" for line in found]
+
+
+def tick_lines(report: TickReport, dry_run: bool, view: str = LISTING_VIEWS[0]) -> list[str]:
+    """The decision's line, then what goes with it, each indented, then a dry run's listing"""
+    told = [*_known(report, dry_run), *_checked(report), *_launched(report, dry_run), *_after(report, dry_run)]
+    walk = report.decision.walk
+    listing = [] if walk is None or walk.listing is None else lines(walk.listing, view)
+    return [decided(report), *(f"  {line}" for line in told), *listing]
+
+
+def decided(report: TickReport) -> str:
+    """The first line, its parts in the order the log's readers know: the action and reason, whom a launch writes
+    as and runs as, the config keys the tick ran without (S-052-10), what a sandbox refused and an item opened in
+    it (S-087-14, S-087-22), what a sweep proposed (S-047-10, S-060-8), the check of [agents] verify (S-064-6),
+    whose budget it read on when the App's failed (S-093-9), a sweep's back-off (S-112-16) and its pre-check"""
+    decision, told, walk, run = report.decision, report.told, report.decision.walk, report.walk
+    launch, boxed = report.launch.chosen, report.beside.sandbox_refused
+    who = "" if decision.writes_as is None else f" as {decision.writes_as}"
+    if decision.action is Action.LAUNCH:
+        who += RUNS_AS.get(decision.facts.credential, "")
+    parts = [] if boxed is None else [boxed.line()]
+    parts += launch.grant
+    if walk is not None:
+        parts += [said for said in (walk.said.upgrades, walk.said.permissions) if said is not None]
+    parts += [] if launch.verify is None else [f"verify: {launch.verify}"]
+    if told.reads_as is not None and told.reads_as.fell_back:
+        parts.append(f"reads as host: {told.reads_as.why}")
+    parts += [] if run is None or run.backoff is None else [run.backoff.line()]
+    checked = "" if run is None or run.precheck is None else run.precheck.line()
+    beside = "".join(f"; {part}" for part in parts)
+    return f"{decision.action.value}: {decision.reason}{who}{refused_suffix(told.refused)}{beside}{checked}"
+
+
+def _known(report: TickReport, dry_run: bool) -> list[str]:
+    """What the tick knew before its checks: the version it runs as (D-164), what the last session was denied
+    (S-095-7), the session that died, unless the decision names it, and the sessions that wait"""
+    decision, facts = report.decision, report.decision.facts
+    found = [] if report.told.switched is None else [report.told.switched.line()]
+    found += report.beside.denied
+    if facts.dead is not None and decision.action not in (Action.SESSION_DEAD, Action.QUIET):
+        found.append(facts.dead.line())
+    found += [] if facts.detached is None else [facts.detached.line()]
+    if decision.asks_as is not None:
+        found.append(f"no app_id: needs-decision comments post as {decision.asks_as}, so GitHub won't notify you")
+    return found + [one.line(dry_run) for one in report.waiting]
+
+
+def _checked(report: TickReport) -> list[str]:
+    """What the checks before a launch found and did not stop it for"""
+    checks = report.decision.checks
+    found = [] if checks.plugin is None else checks.plugin.lines()
+    found += [] if checks.github is None else [f"warning: {notice}" for notice in checks.github.notices]
+    hooks = checks.hooks
+    if hooks is not None and not hooks.ok and report.decision.action is not Action.HOOKS_FAILED:
+        verb = "couldn't run" if hooks.unread else "failed"
+        found.append(f"hooks self-test {verb}, the session starts anyway: {hooks.line()}")
+    return found
+
+
+def _launched(report: TickReport, dry_run: bool) -> list[str]:
+    decision, launch = report.decision, report.launch.chosen
+    found = [item.line() for item in work(report)]
+    if dry_run and decision.writes_as is not None:
+        found.append(f"would launch as {decision.writes_as}")
+    if launch.session is not None:
+        found.append(f"launched {launch.session}: {launch.follow or f'claude attach {launch.session}'}")
+    return found
+
+
+def _after(report: TickReport, dry_run: bool) -> list[str]:
+    """What ran after the decision and changed nothing of it (D-56): the prune, the journal, the item cache and the
+    default branch's catch-up"""
+    prune, walk = report.prune, report.decision.walk
+    verb = "would prune" if dry_run else "pruned"
+    found = [f"{verb} {one.path} ({one.worktree.branch})" for one in report.pruned]
+    if prune.due is not None and not prune.due.due and prune.due.at is not None:  # S-045-9: a dry run's alone
+        found.append(f"prune due at {prune.due.at.isoformat(timespec='minutes')}")
+    found += [] if prune.error is None else [f"prune failed: {prune.error}"]
+    found += [] if report.history_error is None else [f"history failed: {report.history_error}"]
+    found += [] if walk is None or walk.unkept is None else [walk.unkept]
+    caught = None if report.catch_up is None else report.catch_up.line(dry_run)
+    return found if caught is None else [*found, caught]
 
 
 def lines(listed: Listed, view: str) -> list[str]:

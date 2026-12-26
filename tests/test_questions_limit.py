@@ -12,18 +12,18 @@ import pytest
 
 from shipmill.agents import Mode
 from shipmill.autonomy import Autonomy
-from shipmill.domain.gate.gate_records import Hand, Handed
+from shipmill.domain.gate.gate_records import Action, Hand, Handed
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.walk_records import CURSOR_OVERLAP, Questions
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.domain.items.item import MergeState
 from shipmill.errors import ReleaseError
-from shipmill.gate import Action, state_dir, tick_record
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 from shipmill.status import Facts, Issue, Pull, QuestionsRoom, Row, questions_room
 from shipmill.store.gate_records import HANDED, save_handed
 from shipmill.store.walk_records import QUESTIONS, load_questions
 
+from .old_tick import tick_record
 from .prompt_text import prompt
 from .test_gate import FakeClaude, checkout
 from .test_gate_precheck import Forge, at

@@ -18,10 +18,7 @@ from shipmill import history as journal
 from shipmill.autonomy import Hold
 from shipmill.changelog import Changelog
 from shipmill.cli import main
-from shipmill.errors import ReleaseError
-from shipmill.gate import (
-    AFTER_KEYS,
-    LIVE_KEYS,
+from shipmill.domain.gate.gate_records import (
     PATCH_DRIFTED,
     PHASES_KEY,
     PRECHECKED,
@@ -31,26 +28,21 @@ from shipmill.gate import (
     SANDBOX_REFUSALS,
     SWEPT_KEY,
     SWITCHED_KEY,
-    TICK,
-    TICK_KEYS,
     Action,
-    load_tick,
-    run_command,
-    save_tick,
-    state_dir,
-    tick_lines,
-    tick_record,
 )
+from shipmill.errors import ReleaseError
 from shipmill.hooks import run_hook, self_test
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 from shipmill.planner import Planner
 from shipmill.plugin import SWITCH_FLOOR, SWITCHED, PluginHost, Switch, loaded, switch
 from shipmill.policy import Policy
 from shipmill.requires import running
+from shipmill.store.gate_records import AFTER_KEYS, LIVE_KEYS, TICK, TICK_KEYS, save_tick
 from shipmill.verify import plugin_root
 from shipmill.version import Version
 
 from .conftest import FakeGitHub
+from .old_tick import load_tick, run_command, tick_lines, tick_record
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, cfg, checkout, host
 from .tick_cases import gate
 

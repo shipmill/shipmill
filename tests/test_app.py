@@ -28,11 +28,12 @@ from shipmill.app import (
 )
 from shipmill.autonomy import Hold
 from shipmill.cli import main
+from shipmill.domain.gate.gate_records import Action
 from shipmill.domain.gate.session_launch import Session
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
-from shipmill.gate import RECORD, Action, state_dir
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
+from shipmill.store.launches import RECORD
 
 from .conftest import inited_checkout
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, bg, host, write_config

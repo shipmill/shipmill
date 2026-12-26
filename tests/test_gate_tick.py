@@ -17,30 +17,20 @@ from shipmill.cli import _gate_exit
 from shipmill.domain.gate.credential import AUTH_FIX as LOGIN_FIX
 from shipmill.domain.gate.credential import ClaudeAuth, Token
 from shipmill.domain.gate.credential import CredentialKind as Kind
+from shipmill.domain.gate.gate_records import ERROR, Action, Failing, TickRecord
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.domain.gate.worktrees import Judged
 from shipmill.errors import ReleaseError
-from shipmill.gate import (
-    DRY_RUN_FIX,
-    ERROR,
-    RECORD,
-    TICK,
-    Action,
-    Decision,
-    Failing,
-    TickRecord,
-    decision_fix,
-    load_tick,
-    save_tick,
-    state_dir,
-)
 from shipmill.github_auth import GitHubAuth
 from shipmill.hooks import HookTest
 from shipmill.host.gate_checkout import GitCheckout
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 from shipmill.ops.checkout import require_dedicated
 from shipmill.reconcile.state_read import StateRead
+from shipmill.store.gate_records import TICK, save_tick
+from shipmill.store.launches import RECORD
 
+from .old_tick import DRY_RUN_FIX, Decision, decision_fix, load_tick
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, cfg, checkout, host, on_hold
 from .tick_cases import gate
 

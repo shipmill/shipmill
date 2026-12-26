@@ -192,9 +192,17 @@ class Probe:
     skipped: bool = False
     failed: bool = True
     ok: bool = False
+    unread: bool = False
+    notices: tuple[str, ...] = ()
 
     def reason(self) -> str:
         return "it can't start"
+
+    def line(self) -> str:
+        return self.reason()
+
+    def record(self) -> dict[str, object]:
+        return {"problem": self.problem, "fix": self.fix}
 
 
 @holds(

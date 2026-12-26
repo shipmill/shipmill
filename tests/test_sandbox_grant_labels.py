@@ -15,19 +15,32 @@ import pytest
 
 from shipmill.agents import AgentsConfig
 from shipmill.autonomy import Hold
+from shipmill.domain.gate.gate_records import Action
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.domain.items.credit import Actor
 from shipmill.errors import ReleaseError
-from shipmill.gate import TICK, Action, Decision, load_tick, state_dir, tick_lines
 from shipmill.host.claude_session import ClaudeCli
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 from shipmill.host.sandbox_grant import Deferred, Grant, LabelEvent, granted
 from shipmill.host.session_sandbox import item_granting
 from shipmill.policy.sandbox import MACOS, Domain, GrantKind, SandboxConfig, SandboxPath
+from shipmill.store.gate_records import TICK
 
-from .test_app import REPO
+from .old_tick import Decision, load_tick, tick_lines
+from .test_app import APP_ID, BOT, REPO
 from .test_gate import NO_PRUNE, NOW
-from .test_gate_headless import SESSION, STARTED, Reads, Spawned, headless, interactive, login, same
+from .test_gate_app import Prepared, gh_path
+from .test_gate_headless import (
+    SESSION,
+    STARTED,
+    Reads,
+    Spawned,
+    app_check_for,
+    headless,
+    interactive,
+    login,
+    same,
+)
 from .test_sandbox_launch import checkout, home, sandboxer
 from .tick_cases import gate
 
@@ -227,6 +240,40 @@ def test_s087_23_the_gates_own_app_is_refused_even_typed_as_a_user() -> None:
     reads.permissions["shipmill-demo[bot]"] = "write"
     found = granted(7, DECLARED.grant, reads, app_login="shipmill-demo[bot]")
     assert found == Grant(7, (), ("sandbox grant refused: sandbox:domains by @shipmill-demo[bot]",))
+
+
+def test_s087_23_a_launch_refuses_a_label_its_own_app_set_though_typed_as_a_user(
+    checkout: Git, home: Path, tmp_path: Path
+) -> None:
+    """proves: S-173-23. The login the tick reads as reaches the grant"""
+    spawned = Spawned()
+
+    decision, launched, _, _ = gate(
+        checkout,
+        REPO,
+        lambda: headless(APP_ID),
+        ClaudeCli([], run=spawned.runner, spawn=spawned),
+        Reads(rows=[ITEM]),
+        NOW,
+        Hold,
+        NO_PRUNE,
+        login=login,
+        started=same(STARTED),
+        new_session=lambda: SESSION,
+        app=app_check_for(tmp_path),
+        app_env=Prepared(checkout, gh_path(tmp_path)),
+        sandbox=sandboxer(checkout, home, DECLARED),
+        grants=FakeGrantReads(
+            labels={7: ("sandbox:domains",)},
+            events={7: (("sandbox:domains", Actor(BOT, False), True),)},
+            permissions={BOT: "write"},
+        ),
+    )
+
+    assert (decision.action, launched) == (Action.LAUNCH, str(SESSION))
+    assert decision.sandbox_grant == (f"sandbox grant refused: sandbox:domains by @{BOT}",)
+    [(cmd, _, _)] = spawned.commands
+    assert GRANTED_DOMAIN not in cmd[cmd.index("--settings") + 1]
 
 
 def test_s087_23_a_label_renamed_onto_the_item_after_a_trusted_removal_grants_nothing() -> None:

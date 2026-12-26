@@ -11,19 +11,20 @@ import pytest
 from shipmill.autonomy import Hold
 from shipmill.domain.gate.change_check import Pull
 from shipmill.domain.gate.credential import ClaudeAuth, Credential
-from shipmill.domain.gate.gate_records import End, Hand, WaitedItem
+from shipmill.domain.gate.gate_records import Action, End, Hand, WaitedItem
 from shipmill.domain.gate.gate_session import GateSession
+from shipmill.domain.gate.launch import Claimed, Launches
 from shipmill.domain.gate.session_state import Deaths
 from shipmill.domain.gate.walk_records import ListedMark
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
-from shipmill.gate import RECORD, Action, Claimed, Launches, save_launches, state_dir
 from shipmill.hooks import HookTest
 from shipmill.host.disk import free_space
-from shipmill.host.git import Git
+from shipmill.host.git import Git, state_dir
 from shipmill.item_list import Listed, Listing
 from shipmill.model import Kind, Labels
 from shipmill.store.host_pause import HostSeams
+from shipmill.store.launches import RECORD, save_launches
 from shipmill.store.walk_records import LISTED, save_listed
 
 from .claims_hub import FakeHub

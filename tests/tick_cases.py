@@ -63,6 +63,8 @@ from shipmill.domain.gate.gate_records import Handed, WaitedItem
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.session_launch import Session
 from shipmill.domain.gate.start import Held
+from shipmill.domain.gate.tick_answer import answer
+from shipmill.domain.gate.tick_report import TickReport
 from shipmill.domain.gate.walked import Live, Met, Pick, Sweep, Walked
 from shipmill.domain.items.clause import Clause
 from shipmill.domain.items.holder import Holder
@@ -76,7 +78,7 @@ from shipmill.reconcile import walk as v2_walk
 from shipmill.reconcile.walk import WalkInput
 from shipmill.requires import running as running_version
 from shipmill.version import Version
-from shipmill.views.gate import LISTING_VIEWS
+from shipmill.views.gate import LISTING_VIEWS, tick_lines
 
 from . import tick_reads, tick_v2_launch
 
@@ -824,7 +826,6 @@ def _gate(case: Case, given: dict[str, Any]) -> Any:
     case.decided_by_v2 = runs_v2(case)
     if case.decided_by_v2:
         effects.v2 = True
-    run = tick_v2_launch.gate if case.decided_by_v2 else old_gate.gate
     seams = given.get("host_seams")
     folders = {
         "state": state_of(git),
@@ -844,7 +845,21 @@ def _gate(case: Case, given: dict[str, Any]) -> Any:
             record["listing_by"] = {v: shown(v) for v in LISTING_VIEWS[1:]}
         return record
 
-    return call(case, folders, Given(git.root, now, secrets), effects, lambda: run(**given), told, counts)
+    def told_by_v2(report: TickReport) -> Json:
+        record: Json = {
+            "decision": plain(answer(report, dry_run)),
+            "lines": tick_lines(report, dry_run),
+            "exit": 2 if report.failing else 0,
+        }
+        if report.decision.walk is not None and report.decision.walk.listing is not None:
+            record["listing_by"] = {v: tick_lines(report, dry_run, v) for v in LISTING_VIEWS[1:]}
+        return record
+
+    case_of = Given(git.root, now, secrets)
+    if case.decided_by_v2:
+        report = call(case, folders, case_of, effects, lambda: tick_v2_launch.gate(**given), told_by_v2, counts)
+        return tick_v2_launch.as_old(report)
+    return call(case, folders, case_of, effects, lambda: old_gate.gate(**given), told, counts)
 
 
 def state_of(git: Git) -> Path | None:
