@@ -2,10 +2,10 @@
 entry that would allow it, for the tick and the check of [agents] verify (#1535). Lifted from
 `sandbox.py` (spec 173)"""
 
-import re
 from dataclasses import dataclass
 
 from shipmill.domain.gate.watch_landing import CONFIG
+from shipmill.domain.grammar import SANDBOX_BLOCK, SANDBOX_DENY
 
 TABLE = "[agents.sandbox]"
 DOMAINS = "domains"  # the table's keys a refusal names; `policy.sandbox` reads them under these names
@@ -16,10 +16,7 @@ WRITE = "write"
 # host leaves a <sandbox_violations> block of `deny <operation> <target> (<why>)` lines in the
 # tool result, and the proxy's own answer reads BLOCKED. A refused path leaves only the
 # program's own error (EPERM on macOS; ENOENT or EROFS on Linux), with no block
-VIOLATIONS = "<sandbox_violations>"
 BLOCKED = "Connection blocked by network allowlist"
-_BLOCK = re.compile(rf"{VIOLATIONS}[ \t]*\r?\n((?:[ \t]*deny [^\n]*(?:\n|$))+)")
-_DENY = re.compile(r"[ \t]*deny (?P<operation>[\w*-]+) (?P<target>\S+)(?: \([^)]*\))?[ \t]*\r?")
 _SAID = {DOMAINS: "a connection to", READ: "reading", WRITE: "writing"}
 _REFUSED = "the sandbox refused "  # the start of a refused command's detail in the verify check
 
@@ -73,9 +70,9 @@ def violations(text: str) -> tuple[Violation, ...]:
     """Each `deny` line of each <sandbox_violations> block in text, in order; none in a text
     that only quotes the tag, as a document about it does"""
     found: list[Violation] = []
-    for block in _BLOCK.finditer(text):
+    for block in SANDBOX_BLOCK.finditer(text):
         for line in block.group(1).splitlines():
-            if (m := _DENY.fullmatch(line)) is not None:
+            if (m := SANDBOX_DENY.fullmatch(line)) is not None:
                 found.append(Violation(m["operation"], m["target"]))
     return tuple(found)
 
