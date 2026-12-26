@@ -405,14 +405,14 @@ def test_a_dry_runs_launch_after_a_death_says_the_session_died() -> None:
 
 @holds("test_gate_hands::test_s061_12")
 @pytest.mark.parametrize(
-    ("again", "detail"),
-    [((3, 4), "HANDOFF_DUE #3 #4"), ((4,), "HANDOFF_DUE #4"), ((), None)],
+    ("again", "detail", "cut"),
+    [((3, 4), "HANDOFF_DUE #3 #4", ()), ((4,), "HANDOFF_DUE #4", (4,)), ((), None, ())],
     ids=["all due", "one due", "none due"],
 )
 def test_a_dry_runs_hand_off_is_read_again_and_cut_to_what_is_still_due(
-    again: tuple[int, ...], detail: str | None
+    again: tuple[int, ...], detail: str | None, cut: tuple[int, ...]
 ) -> None:
-    """S-061-12, S-061-13"""
+    """S-061-12, S-061-13. One still due whole names no subjects: a prompt reads them as a cut"""
     world = due()
 
     def rows(numbers: tuple[int, ...]) -> list[WatchRow]:
@@ -426,6 +426,7 @@ def test_a_dry_runs_hand_off_is_read_again_and_cut_to_what_is_still_due(
         assert found.reason == "HANDOFF_DUE #3 #4 read again: no longer due; the next tick walks again"
         return
     assert found.action is Action.LAUNCH and found.handing is not None and found.handing.item.detail == detail
+    assert found.handing.subjects == cut
 
 
 def test_a_swept_record_stands_though_a_check_stops_the_launch() -> None:
