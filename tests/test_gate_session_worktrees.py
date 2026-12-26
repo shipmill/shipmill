@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 
 from shipmill.commands.factory import Worktrees, sessions_kept, worktrees_check
+from shipmill.domain.gate.worktrees import Judged, Verdict, Worktree, session_tree, tree_session
 from shipmill.errors import ReleaseError
 from shipmill.gate import (
     PRUNE,
@@ -18,18 +19,15 @@ from shipmill.gate import (
     Action,
     Launches,
     PruneRecord,
-    add_session_tree,
     load_launches,
-    removed_trees,
     save_launches,
     save_prune,
-    session_tree,
     state_dir,
-    tree_session,
 )
 from shipmill.host.git import Git
+from shipmill.host.worktrees import GitWorktrees
+from shipmill.ops.worktrees import add_session, remove_sessions
 from shipmill.policy.sandbox import SandboxConfig
-from shipmill.worktrees import Judged, Verdict, Worktree
 
 from .test_gate_live_launches import NEWEST, OTHER, Where, launch, running
 from .test_gate_max_sessions import FIRST, NEW_TWO, SECOND, FailsSecond, headless, ids, tick
@@ -95,7 +93,7 @@ def test_s116_10_each_session_starts_in_its_own_worktree_detached_at_the_gates_c
 
 def test_s116_10_a_tick_with_live_sessions_under_the_cap_refreshes_the_gates_checkout(checkout: Git) -> None:
     old = gate_checkout(checkout)
-    live = add_session_tree(checkout, str(NEWEST))
+    live = add_session(GitWorktrees(checkout), str(NEWEST))
     (live / "draft.md").write_text("the live session's work\n", encoding="utf-8")
     save_launches(state_dir(checkout) / RECORD, Launches(launch(NEWEST, "NEW #842", worktree=live), ()))
     checkout.run("switch", "-q", "main")  # origin/main moves on, as another landing moves it
@@ -179,8 +177,8 @@ def ended(checkout: Git) -> Path:
     """OTHER's worktree, at the gate's commit, which main holds; OTHER is a live launch whose
     process is gone and NEWEST runs on"""
     gate_checkout(checkout)
-    tree = add_session_tree(checkout, str(OTHER))
-    newest = launch(NEWEST, "NEW #842", worktree=add_session_tree(checkout, str(NEWEST)))
+    tree = add_session(GitWorktrees(checkout), str(OTHER))
+    newest = launch(NEWEST, "NEW #842", worktree=add_session(GitWorktrees(checkout), str(NEWEST)))
     save_launches(state_dir(checkout) / RECORD, Launches(newest, (launch(OTHER, "NEW #900", worktree=tree),)))
     return tree
 
@@ -230,11 +228,11 @@ def test_s116_12_each_prune_step_tries_a_kept_one_again(checkout: Git, ended: Pa
 
 def test_s116_12_a_nested_worktree_keeps_it(checkout: Git) -> None:
     gate_checkout(checkout)
-    tree = add_session_tree(checkout, str(OTHER))
+    tree = add_session(GitWorktrees(checkout), str(OTHER))
     nested = tree / ".claude" / "worktrees" / "fix"
     checkout.run("worktree", "add", "-q", "--detach", str(nested))
 
-    found = removed_trees(checkout, None, (), lambda: "main")
+    found = remove_sessions(GitWorktrees(checkout), None, ())
 
     (kept,) = found.kept
     assert (kept.session, kept.path.resolve()) == (str(OTHER), tree.resolve())
@@ -244,10 +242,10 @@ def test_s116_12_a_nested_worktree_keeps_it(checkout: Git) -> None:
 
 def test_s116_12_a_head_on_no_local_branch_and_not_in_origin_keeps_it(checkout: Git) -> None:
     gate_checkout(checkout)
-    tree = add_session_tree(checkout, str(OTHER))
+    tree = add_session(GitWorktrees(checkout), str(OTHER))
     lone = commit(tree, "a commit no branch holds")
 
-    found = removed_trees(checkout, None, (), lambda: "main")
+    found = remove_sessions(GitWorktrees(checkout), None, ())
 
     assert [k.why for k in found.kept] == [f"HEAD {lone[:12]} is on no local branch and not in origin/main"]
     assert tree.is_dir() and found.removed == ()
@@ -255,31 +253,31 @@ def test_s116_12_a_head_on_no_local_branch_and_not_in_origin_keeps_it(checkout: 
 
 def test_s116_12_a_head_in_origin_default_and_on_no_local_branch_is_removed(checkout: Git) -> None:
     gate_checkout(checkout)
-    tree = add_session_tree(checkout, str(OTHER))
+    tree = add_session(GitWorktrees(checkout), str(OTHER))
     landed = commit(tree, "landed")
     Git(tree).run("push", "-q", "origin", "HEAD:refs/heads/main")
     checkout.run("fetch", "-q", "origin", "+refs/heads/main:refs/remotes/origin/main")
     assert checkout.run("for-each-ref", "--contains", landed, "refs/heads").strip() == ""  # local main is behind
 
-    found = removed_trees(checkout, None, (), lambda: "main")
+    found = remove_sessions(GitWorktrees(checkout), None, ())
 
     assert [s for s, _ in found.removed] == [str(OTHER)] and found.kept == () and not tree.exists()
 
 
 def test_s116_12_a_running_sessions_worktree_is_never_tried(checkout: Git) -> None:
     gate_checkout(checkout)
-    tree = add_session_tree(checkout, str(OTHER))
+    tree = add_session(GitWorktrees(checkout), str(OTHER))
 
-    found = removed_trees(checkout, None, (str(OTHER),), lambda: "main")
+    found = remove_sessions(GitWorktrees(checkout), None, (str(OTHER),))
 
     assert found.removed == () and found.kept == () and tree.is_dir()
 
 
 def test_s116_12_factory_lists_a_kept_one_as_kept_gate_session_why(checkout: Git) -> None:
     gate_checkout(checkout)
-    kept = add_session_tree(checkout, str(OTHER))
+    kept = add_session(GitWorktrees(checkout), str(OTHER))
     (kept / "notes.txt").write_text("unlanded\n", encoding="utf-8")
-    alive = add_session_tree(checkout, str(NEWEST))
+    alive = add_session(GitWorktrees(checkout), str(NEWEST))
     (alive / "work.txt").write_text("in progress\n", encoding="utf-8")
     save_launches(state_dir(checkout) / RECORD, Launches(launch(NEWEST, "NEW #842", worktree=alive), ()))
 

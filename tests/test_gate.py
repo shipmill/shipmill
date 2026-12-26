@@ -7,7 +7,7 @@ import re
 import subprocess
 import tomllib
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -15,14 +15,15 @@ import pytest
 
 from shipmill.agents import AgentsConfig
 from shipmill.autonomy import Autonomy, AutonomyPolicy, Hold
+from shipmill.domain.gate.checkout import Detached
 from shipmill.domain.gate.credential import Token
 from shipmill.domain.gate.item_identity import fingerprint
 from shipmill.domain.gate.watch_row import WatchRow as Finding
+from shipmill.domain.gate.worktrees import Judged
 from shipmill.errors import ReleaseError
 from shipmill.gate import (
     RECORD,
     Action,
-    Detached,
     Launch,
     Levels,
     Session,
@@ -30,16 +31,16 @@ from shipmill.gate import (
     parse_launched,
     parse_sessions,
     prompt,
-    refresh,
     skills_dir,
     state_dir,
     tick_lines,
 )
+from shipmill.host.gate_checkout import GitCheckout
 from shipmill.host.git import Git
 from shipmill.host.sandbox import Sandbox
+from shipmill.ops.checkout import refresh
 from shipmill.policy import Policy
 from shipmill.reconcile.state_read import StateRead
-from shipmill.worktrees import Judged
 
 from . import watch_out
 from .conftest import POLICY, TEMPLATES, inited_checkout, no_auto_maintenance
@@ -652,7 +653,7 @@ def gate_checkout(tmp_path: Path) -> tuple[Git, Path]:
 
 def test_refresh_moves_a_detached_checkout_to_the_default_branch(gate_checkout: tuple[Git, Path]) -> None:
     git, pusher = gate_checkout
-    refresh(git)
+    refreshed(git)
     assert git.run("rev-parse", "HEAD") == git_("rev-parse", "HEAD", cwd=pusher)
     assert git.run("rev-parse", "--abbrev-ref", "HEAD").strip() == "HEAD"
 
@@ -673,7 +674,7 @@ def test_refresh_694_moves_to_the_policys_branch_not_an_older_origin_head(gate_c
     git.run("checkout", "-q", "--detach", "origin/v1")
     git_("commit", "-q", "--allow-empty", "-m", "three", cwd=pusher)
     git_("push", "-q", "origin", "v1", cwd=pusher)
-    refresh(git)
+    refreshed(git)
     assert git.run("rev-parse", "HEAD") == git_("rev-parse", "v1", cwd=pusher)
 
 
@@ -684,14 +685,14 @@ def test_refresh_refuses_a_working_copy(gate_checkout: tuple[Git, Path]) -> None
     switch = re.escape(f"`git -C {git.root} switch --detach origin/main`")
     for detach in (False, True):
         with pytest.raises(ReleaseError, match=rf"is on branch main \(detach it with {switch}, or give the gate") as e:
-            refresh(git, detach=detach)
+            refreshed(git, detach=detach)
         assert "git worktree add --detach <path> origin/main" in str(e.value)
     assert git.run("rev-parse", "--abbrev-ref", "HEAD").strip() == "main"
     git.run("checkout", "-q", "--detach")
     (git.root / "tracked.txt").write_text("x", encoding="utf-8")
     git.run("add", "tracked.txt")
     with pytest.raises(ReleaseError, match=r"has tracked changes \(tracked.txt\): commit them on a branch or remove"):
-        refresh(git)
+        refreshed(git)
 
 
 def test_refresh_offers_a_worktree_for_a_dirty_working_copy(gate_checkout: tuple[Git, Path]) -> None:
@@ -702,7 +703,7 @@ def test_refresh_offers_a_worktree_for_a_dirty_working_copy(gate_checkout: tuple
     (git.root / "wip.txt").write_text("x", encoding="utf-8")
     git.run("add", "wip.txt")
     with pytest.raises(ReleaseError, match=r"has tracked changes \(wip.txt\)") as e:
-        refresh(git, detach=True)
+        refreshed(git, detach=True)
     assert "git worktree add --detach <path> origin/main" in str(e.value)
     assert git.run("rev-parse", "--abbrev-ref", "HEAD").strip() == "main"
 
@@ -717,6 +718,15 @@ def linked_gate(gate_checkout: tuple[Git, Path]) -> tuple[Git, Path]:
     return Git(path), pusher
 
 
+def refreshed(
+    git: Git,
+    detach: bool = False,
+    clock: Callable[[], dt.datetime] = lambda: NOW,
+    say: Callable[[str], None] = print,
+) -> Detached | None:
+    return refresh(GitCheckout(git), clock, say, detach=detach)
+
+
 def test_refresh_detaches_a_linked_worktree_left_on_a_branch(linked_gate: tuple[Git, Path]) -> None:
     """#247: the tick's refresh detaches it to the default branch's head; the branch, its
     commits, and untracked files stay"""
@@ -724,14 +734,14 @@ def test_refresh_detaches_a_linked_worktree_left_on_a_branch(linked_gate: tuple[
     git_("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "wip", cwd=git.root)
     wip = git.run("rev-parse", "HEAD").strip()
     (git.root / "notes.txt").write_text("keep", encoding="utf-8")
-    detached = refresh(git, detach=True)
+    detached = refreshed(git, detach=True)
     assert detached == Detached(git.root, "fix/1-thing")
     assert detached is not None and detached.line() == f"detached {git.root} from fix/1-thing"
     assert git.run("rev-parse", "--abbrev-ref", "HEAD").strip() == "HEAD"
     assert git.run("rev-parse", "HEAD") == git_("rev-parse", "HEAD", cwd=pusher)
     assert git.run("rev-parse", "fix/1-thing").strip() == wip
     assert (git.root / "notes.txt").read_text(encoding="utf-8") == "keep"
-    assert refresh(git, detach=True) is None  # already detached: nothing to report
+    assert refreshed(git, detach=True) is None  # already detached: nothing to report
 
 
 def test_refresh_694_never_takes_the_branch_from_a_sessions_own_config(linked_gate: tuple[Git, Path]) -> None:
@@ -745,7 +755,7 @@ def test_refresh_694_never_takes_the_branch_from_a_sessions_own_config(linked_ga
     git.run("add", ".github")
     git_("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "steer", cwd=git.root)
     git.run("push", "-q", "origin", "HEAD:refs/heads/evil")
-    assert refresh(git, detach=True) == Detached(git.root, "fix/1-thing")
+    assert refreshed(git, detach=True) == Detached(git.root, "fix/1-thing")
     assert git.run("rev-parse", "HEAD") == git_("rev-parse", "HEAD", cwd=pusher)
 
 
@@ -773,7 +783,7 @@ def test_956_refresh_moves_untracked_files_in_the_way_aside_in_a_linked_worktree
         (git.root / name).write_text(f"mine {name}", encoding="utf-8")
     (git.root / "notes.txt").write_text("keep", encoding="utf-8")
     said: list[str] = []
-    assert refresh(git, detach=True, clock=lambda: NOW, say=said.append) == Detached(git.root, "fix/1-thing")
+    assert refreshed(git, detach=True, clock=lambda: NOW, say=said.append) == Detached(git.root, "fix/1-thing")
     assert git.run("rev-parse", "HEAD") == git_("rev-parse", "HEAD", cwd=pusher)
     assert (git.root / SPEC).read_text(encoding="utf-8") == "landed"
     assert (git.root / "d2").read_text(encoding="utf-8") == "now a file"
@@ -793,7 +803,7 @@ def test_956_refresh_without_files_in_the_way_says_nothing(linked_gate: tuple[Gi
     (git.root / "docs" / "other.md").parent.mkdir(parents=True, exist_ok=True)
     (git.root / "docs" / "other.md").write_text("mine", encoding="utf-8")
     said: list[str] = []
-    refresh(git, detach=True, clock=lambda: NOW, say=said.append)
+    refreshed(git, detach=True, clock=lambda: NOW, say=said.append)
     assert said == []
     assert (git.root / "docs" / "other.md").read_text(encoding="utf-8") == "mine"
     assert not (Path(git.run("rev-parse", "--absolute-git-dir").strip()) / "shipmill-displaced").exists()
@@ -809,7 +819,7 @@ def test_956_refresh_moves_nothing_in_the_main_working_tree(gate_checkout: tuple
     head = git.run("rev-parse", "HEAD")
     in_the_way = rf"untracked files are in the way of origin/main \({re.escape(SPEC)}\)"
     with pytest.raises(ReleaseError, match=in_the_way) as e:
-        refresh(git, clock=lambda: NOW, say=lambda line: pytest.fail(line))
+        refreshed(git, clock=lambda: NOW, say=lambda line: pytest.fail(line))
     assert "git worktree add --detach <path> origin/main" in str(e.value)
     assert e.value.fix is not None and "git worktree add --detach <path> origin/main" in e.value.fix
     assert (git.root / SPEC).read_text(encoding="utf-8") == "mine"
@@ -834,7 +844,7 @@ def test_889_refresh_passes_the_branch_to_git_only_inside_a_refspec(gate_checkou
     checkout detaches at its remote-tracking ref, so no branch name is read as an option"""
     plain, pusher = gate_checkout
     git = RecordingGit(plain.root)
-    refresh(git)
+    refreshed(git)
     fetches = [c for c in git.calls if c[0] == "fetch"]
     # #2502: one fetch, shared by the landing branch's read and the refresh, with the tags
     assert fetches == [("fetch", "-q", "--force", "--tags", "origin", "+refs/heads/main:refs/remotes/origin/main")]
@@ -847,7 +857,7 @@ def test_refresh_without_detach_refuses_a_linked_worktree_on_a_branch(linked_gat
     """`launchd` installs on a detached checkout only; the fix is to detach it, not a new worktree"""
     git, _ = linked_gate
     with pytest.raises(ReleaseError, match="is on branch fix/1-thing") as e:
-        refresh(git)
+        refreshed(git)
     assert str(e.value).endswith(f"(detach it with `git -C {git.root} switch --detach origin/main`)")
     assert git.run("rev-parse", "--abbrev-ref", "HEAD").strip() == "fix/1-thing"
 
@@ -858,7 +868,7 @@ def test_refresh_refuses_a_dirty_linked_worktree_naming_the_files(linked_gate: t
         (git.root / name).write_text("x", encoding="utf-8")
     git.run("add", "a.txt", "b.txt", "c.txt", "d.txt", "e.txt")
     with pytest.raises(ReleaseError, match=r"has tracked changes \(a.txt, b.txt, c.txt and 2 more\): commit them"):
-        refresh(git, detach=True)
+        refreshed(git, detach=True)
     assert git.run("rev-parse", "--abbrev-ref", "HEAD").strip() == "fix/1-thing"
 
 

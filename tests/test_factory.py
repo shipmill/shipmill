@@ -14,6 +14,8 @@ from shipmill.app import Identity
 from shipmill.commands import factory
 from shipmill.commands.factory import Factory, Worktrees, worktrees_check
 from shipmill.commands.factory import Reads as FactoryReads
+from shipmill.domain.gate.worktrees import Judged, Worktree
+from shipmill.domain.gate.worktrees import Verdict as Kept
 from shipmill.domain.items.triage_shown import TriageRow
 from shipmill.errors import ReleaseError
 from shipmill.launchd import label
@@ -22,8 +24,6 @@ from shipmill.present.render import json_of
 from shipmill.status import Check, Gate, Main, Row, Verdict, host_checks, report
 from shipmill.version import Version
 from shipmill.views.base import View
-from shipmill.worktrees import Judged, Worktree
-from shipmill.worktrees import Verdict as Kept
 from tests import test_app
 from tests.test_s169_status import Reads, shipmill
 from tests.test_s169_status import host as new_host

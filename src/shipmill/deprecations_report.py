@@ -25,20 +25,19 @@ from typing import Any, Protocol
 
 from shipmill.config import CONFIG_PATH, loads
 from shipmill.deprecations import CATALOGUE, Deprecation
+from shipmill.domain.gate.worktrees import OpenPull as PullRequest
 from shipmill.domain.grammar import OWNER_NAME
 from shipmill.domain.grammar import RepoName as RepoName  # R-7: moved into domain.grammar
 from shipmill.domain.items.label import NEEDS_DECISION as DECISION_LABEL
 from shipmill.errors import ReleaseError
+from shipmill.forge.worktree_pulls import open_pulls_command, parse_open_pulls
 from shipmill.gate import StateRunner
 from shipmill.github import (
     UPGRADE_LABEL,
     UPGRADE_LATER_LABEL,
     Issue,
-    PullRequest,
     labelled_command,
-    open_pulls_command,
     parse_labelled,
-    parse_open_pulls,
 )
 from shipmill.policy import Policy
 from shipmill.status import gh_read

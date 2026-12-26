@@ -9,8 +9,8 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from shipmill.catch_up import Main
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.checkout import Main
 from shipmill.domain.gate.credential import AUTH_FIX, MISSING_FIX, KeySource, shown
 from shipmill.domain.gate.gate_records import (
     ERROR,

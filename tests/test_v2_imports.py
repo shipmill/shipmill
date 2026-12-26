@@ -158,8 +158,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
                 " (#1034), imported inside the function that needs them",
                 "4.5, with setup's App commands",
             ),
-            ("catch_up", ("Main",), "the landing branch against GitHub's, as the gate's catch-up reads it", "4.3"),
-            ("catch_up", ("read_main",), "the same", "4.3"),
             ("plugin", ("GateCli",), "the version the gate last ran as, with its fix (S-031-17)", "4.4, the gate"),
             (
                 "upgrades",
@@ -181,13 +179,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
             ("policy.gate_job", "app", ("Identity",), "the App check's identity (spec 005)", "4.5"),
             ("policy.gate_job", "plugin", ("GateCli",), "the version the gate last ran as (S-031-17)", "4.4, the gate"),
             ("policy.gate_job", "upgrades", ("Proposals",), "the last sweep's config-upgrade proposal", "4.5"),
-            (
-                "ops.host_checks",
-                "catch_up",
-                ("Main",),
-                "the landing branch against GitHub's, as the gate's catch-up reads it",
-                "4.3",
-            ),
             ("ops.host_checks", "launchd", ("label",), "the gate job's launchd label, which a fix names", "4.5"),
             ("ops.host_checks", "plugin", ("GateCli",), "the version the gate last ran as, with its fix", "4.4"),
             (
@@ -214,35 +205,7 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
                 "4.4, the gate's pass",
             ),
             ("commands.factory", "cli_command", (), "the CLI's form a fix names (#236), the package root's", "4.5"),
-            (
-                "commands.factory",
-                "catch_up",
-                ("Main", "read_main"),
-                "the landing branch against GitHub's, as the gate's catch-up reads it",
-                "4.3",
-            ),
             ("commands.factory", "plugin", ("GateCli",), "the version the gate last ran as, with its fix", "4.4"),
-            (
-                "commands.factory",
-                "worktrees",
-                ("Judged", "Verdict"),
-                "`shipmill worktrees`'s judging, which the worktrees check reads",
-                "4.3, the gate",
-            ),
-            (
-                "commands.factory",
-                "worktrees",
-                ("ClaudeSessions", "judge"),
-                "the same, imported inside the function that reads it",
-                "4.3, the gate",
-            ),
-            (
-                "commands.factory",
-                "github",
-                ("GhCli",),
-                "the pull requests the judging asks for, imported inside the function that needs it",
-                "4.3, the gate",
-            ),
         )
     ),
     (
@@ -657,6 +620,10 @@ RE_ALLOWED: tuple[tuple[str, str], ...] = (
     ("shipmill.domain.marks.codec", "the marker codec: keys' value shapes and the visible lines' templates (M-3)"),
     ("shipmill.domain.grammar", "refs, ids, logins, SHAs, times, dates, owner/name (M-2, R-7)"),
     ("shipmill.domain.gate.decision_log", "the decisions log's lines, a repo file and not GitHub text"),
+    (
+        "shipmill.domain.gate.worktrees",
+        "a branch's name: the pull request `review-<N>`, `push-<N>` or `land-<N>` is of (#1207)",
+    ),
     ("shipmill.domain.gate.patch", "git's patch of the checkout, a pin in its lines (S-122-1)"),
     ("shipmill.domain.gate.same_spec", "a spec file's headings, criteria and placeholders (D-81)"),
     (

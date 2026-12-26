@@ -17,11 +17,11 @@ from shipmill import history
 from shipmill.commands import history as command
 from shipmill.domain.gate.claim import Until
 from shipmill.domain.gate.credential import Credential
-from shipmill.domain.gate.gate_records import End
+from shipmill.domain.gate.gate_records import End, Unpushed
 from shipmill.errors import ReleaseError
 from shipmill.gate import Action, limit_status, state_dir
 from shipmill.host.git import Git
-from shipmill.worktrees import Unpushed, unpushed
+from shipmill.host.worktrees import unpushed
 
 from .claims_hub import FakeHub
 from .test_gate import checkout
@@ -164,8 +164,8 @@ def test_s157_4_unpushed_reads_the_worktrees_made_in_the_window_with_commits_not
     }
     asked: list[Path] = []
 
-    def created(common: Path) -> dict[Path, dt.datetime]:
-        asked.append(common)
+    def created(git: Git) -> dict[Path, dt.datetime]:
+        asked.append(git.root)
         return {path.resolve(): when for path, when in made.items()}
 
     found = unpushed(repo.git(), launched, launched + dt.timedelta(hours=1), created)
@@ -174,8 +174,7 @@ def test_s157_4_unpushed_reads_the_worktrees_made_in_the_window_with_commits_not
         Unpushed(".claude/worktrees/agent-a", "feat/842-a", head, 2),
         Unpushed("tmp/wt-ahead", "feat/845-ahead", later, 1),
     ]
-    common = repo.git().run("rev-parse", "--path-format=absolute", "--git-common-dir").strip()
-    assert asked == [Path(common)]  # the creation times kept under the repository's common dir
+    assert asked == [repo.root]  # the creation times git keeps in this repository
     assert unpushed(repo.git(), launched + dt.timedelta(hours=2), launched + dt.timedelta(hours=3), created) == []
 
 

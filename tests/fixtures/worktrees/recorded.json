@@ -1,0 +1,1229 @@
+{
+ "listed": [
+  {
+   "path": ".",
+   "branch": "main",
+   "head": "f9806cfa4c9e103e34c000ef727834be76aa1e35",
+   "verdict": "KEPT",
+   "reason": "main checkout",
+   "created": null,
+   "age_hours": null
+  },
+  {
+   "path": ".claude/worktrees/closed",
+   "branch": "feat/closed",
+   "head": "1d8a7454ee236e921a1391ccd84f1669995a041e",
+   "verdict": "REMOVABLE",
+   "reason": "branch feat/closed kept: 1 commit(s) not proven landed (1d8a7454ee23)",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": ".claude/worktrees/empty",
+   "branch": "feat/empty",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "REMOVABLE",
+   "reason": null,
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": ".claude/worktrees/holder",
+   "branch": "feat/holder",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "holds worktree .claude/worktrees/holder/.claude/worktrees/held",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": ".claude/worktrees/holder/.claude/worktrees/held",
+   "branch": "feat/held",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "REMOVABLE",
+   "reason": null,
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": ".claude/worktrees/live",
+   "branch": "feat/live",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "live session a session",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": ".claude/worktrees/r21",
+   "branch": "review-21",
+   "head": "0779d1b5cec5a80d40e161316029e8b6ef725d6a",
+   "verdict": "REMOVABLE",
+   "reason": null,
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": ".claude/worktrees/r22",
+   "branch": "land-22-0a1b2c3d",
+   "head": "abe76b48691c50828577ca43f3ee2434ba4682b7",
+   "verdict": "REMOVABLE",
+   "reason": null,
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": ".claude/worktrees/r25",
+   "branch": "review-25",
+   "head": "f3094f12a606a312a1520211be128604f58b84c7",
+   "verdict": "REMOVABLE",
+   "reason": "branch review-25 kept: 1 commit(s) not proven landed (f3094f12a606)",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/shipmill-gate",
+   "branch": null,
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "not a shipmill worktree",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-ahead",
+   "branch": "feat/ahead",
+   "head": "1289ac609018cc9238532b8b334f97beb02bce6b",
+   "verdict": "KEPT",
+   "reason": "2 commit(s) not landed",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-ancestor",
+   "branch": "feat/ancestor",
+   "head": "a359f7f5c5cfbfd091d8220a434200571555ed7c",
+   "verdict": "REMOVABLE",
+   "reason": null,
+   "created": "2026-11-01T12:00:00+00:00",
+   "age_hours": 720
+  },
+  {
+   "path": "tmp/wt-day-old",
+   "branch": "feat/day-old",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "created 23h ago",
+   "created": "2026-11-30T12:06:00+00:00",
+   "age_hours": 23
+  },
+  {
+   "path": "tmp/wt-default",
+   "branch": "main",
+   "head": "f9806cfa4c9e103e34c000ef727834be76aa1e35",
+   "verdict": "KEPT",
+   "reason": "holds the default branch",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-detached",
+   "branch": null,
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "detached HEAD",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-edited",
+   "branch": "feat/edited",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "uncommitted changes",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-gone",
+   "branch": "feat/gone",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "directory missing",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-headed",
+   "branch": "feat/headed",
+   "head": "4bbbaf5ec6129fcfa574df5bcfa234008e6f7f22",
+   "verdict": "REMOVABLE",
+   "reason": null,
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-locked",
+   "branch": "feat/locked",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "locked",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-more",
+   "branch": "feat/more",
+   "head": "208b4c4dcf68593749ef73aab2d40a88b110f2b4",
+   "verdict": "REMOVABLE",
+   "reason": "branch feat/more kept: 1 commit(s) not proven landed (208b4c4dcf68)",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-open",
+   "branch": "feat/open",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "open PR #11",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-picked",
+   "branch": "feat/picked",
+   "head": "38fbb08b65e470dce3f31a3b3f70adc92ca60c55",
+   "verdict": "REMOVABLE",
+   "reason": null,
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-reason",
+   "branch": "feat/reason",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "locked: in use",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-rewritten",
+   "branch": "feat/rewritten",
+   "head": "1e2ad171a74d6cbddaa53e4f7764e26743566c98",
+   "verdict": "REMOVABLE",
+   "reason": "branch feat/rewritten kept: 1 commit(s) not proven landed (1e2ad171a74d)",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-squashed",
+   "branch": "feat/squashed",
+   "head": "2ded14791dc2d94e2428d271dcebc396ee0ddcf8",
+   "verdict": "REMOVABLE",
+   "reason": null,
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-stacked",
+   "branch": "feat/stacked",
+   "head": "63dbcdac7900f9bea1cd04533fde841bf1cfaacc",
+   "verdict": "KEPT",
+   "reason": "1 commit(s) not landed",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-untracked",
+   "branch": "feat/untracked",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "uncommitted changes",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-upstream",
+   "branch": "local-name",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "open PR #12",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-young",
+   "branch": "feat/young",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "created 5h ago",
+   "created": "2026-12-01T07:00:00+00:00",
+   "age_hours": 5
+  }
+ ],
+ "listed_from_wt_ahead": [
+  {
+   "path": ".",
+   "branch": "main",
+   "head": "f9806cfa4c9e103e34c000ef727834be76aa1e35",
+   "verdict": "KEPT",
+   "reason": "main checkout",
+   "created": null,
+   "age_hours": null
+  },
+  {
+   "path": ".claude/worktrees/closed",
+   "branch": "feat/closed",
+   "head": "1d8a7454ee236e921a1391ccd84f1669995a041e",
+   "verdict": "REMOVABLE",
+   "reason": "branch feat/closed kept: 1 commit(s) not proven landed (1d8a7454ee23)",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": ".claude/worktrees/empty",
+   "branch": "feat/empty",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "REMOVABLE",
+   "reason": null,
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": ".claude/worktrees/holder",
+   "branch": "feat/holder",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "holds worktree .claude/worktrees/holder/.claude/worktrees/held",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": ".claude/worktrees/holder/.claude/worktrees/held",
+   "branch": "feat/held",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "REMOVABLE",
+   "reason": null,
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": ".claude/worktrees/live",
+   "branch": "feat/live",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "live session a session",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": ".claude/worktrees/r21",
+   "branch": "review-21",
+   "head": "0779d1b5cec5a80d40e161316029e8b6ef725d6a",
+   "verdict": "REMOVABLE",
+   "reason": null,
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": ".claude/worktrees/r22",
+   "branch": "land-22-0a1b2c3d",
+   "head": "abe76b48691c50828577ca43f3ee2434ba4682b7",
+   "verdict": "REMOVABLE",
+   "reason": null,
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": ".claude/worktrees/r25",
+   "branch": "review-25",
+   "head": "f3094f12a606a312a1520211be128604f58b84c7",
+   "verdict": "REMOVABLE",
+   "reason": "branch review-25 kept: 1 commit(s) not proven landed (f3094f12a606)",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/shipmill-gate",
+   "branch": null,
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "not a shipmill worktree",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-ahead",
+   "branch": "feat/ahead",
+   "head": "1289ac609018cc9238532b8b334f97beb02bce6b",
+   "verdict": "KEPT",
+   "reason": "current checkout",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-ancestor",
+   "branch": "feat/ancestor",
+   "head": "a359f7f5c5cfbfd091d8220a434200571555ed7c",
+   "verdict": "REMOVABLE",
+   "reason": null,
+   "created": "2026-11-01T12:00:00+00:00",
+   "age_hours": 720
+  },
+  {
+   "path": "tmp/wt-day-old",
+   "branch": "feat/day-old",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "created 23h ago",
+   "created": "2026-11-30T12:06:00+00:00",
+   "age_hours": 23
+  },
+  {
+   "path": "tmp/wt-default",
+   "branch": "main",
+   "head": "f9806cfa4c9e103e34c000ef727834be76aa1e35",
+   "verdict": "KEPT",
+   "reason": "holds the default branch",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-detached",
+   "branch": null,
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "detached HEAD",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-edited",
+   "branch": "feat/edited",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "uncommitted changes",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-gone",
+   "branch": "feat/gone",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "directory missing",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-headed",
+   "branch": "feat/headed",
+   "head": "4bbbaf5ec6129fcfa574df5bcfa234008e6f7f22",
+   "verdict": "REMOVABLE",
+   "reason": null,
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-locked",
+   "branch": "feat/locked",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "locked",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-more",
+   "branch": "feat/more",
+   "head": "208b4c4dcf68593749ef73aab2d40a88b110f2b4",
+   "verdict": "REMOVABLE",
+   "reason": "branch feat/more kept: 1 commit(s) not proven landed (208b4c4dcf68)",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-open",
+   "branch": "feat/open",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "open PR #11",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-picked",
+   "branch": "feat/picked",
+   "head": "38fbb08b65e470dce3f31a3b3f70adc92ca60c55",
+   "verdict": "REMOVABLE",
+   "reason": null,
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-reason",
+   "branch": "feat/reason",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "locked: in use",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-rewritten",
+   "branch": "feat/rewritten",
+   "head": "1e2ad171a74d6cbddaa53e4f7764e26743566c98",
+   "verdict": "REMOVABLE",
+   "reason": "branch feat/rewritten kept: 1 commit(s) not proven landed (1e2ad171a74d)",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-squashed",
+   "branch": "feat/squashed",
+   "head": "2ded14791dc2d94e2428d271dcebc396ee0ddcf8",
+   "verdict": "REMOVABLE",
+   "reason": null,
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-stacked",
+   "branch": "feat/stacked",
+   "head": "63dbcdac7900f9bea1cd04533fde841bf1cfaacc",
+   "verdict": "KEPT",
+   "reason": "1 commit(s) not landed",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-untracked",
+   "branch": "feat/untracked",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "uncommitted changes",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-upstream",
+   "branch": "local-name",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "open PR #12",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-young",
+   "branch": "feat/young",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "created 5h ago",
+   "created": "2026-12-01T07:00:00+00:00",
+   "age_hours": 5
+  }
+ ],
+ "dry_run": [
+  {
+   "path": ".",
+   "branch": "main",
+   "head": "f9806cfa4c9e103e34c000ef727834be76aa1e35",
+   "verdict": "KEPT",
+   "reason": "main checkout",
+   "created": null,
+   "age_hours": null
+  },
+  {
+   "path": ".claude/worktrees/closed",
+   "branch": "feat/closed",
+   "head": "1d8a7454ee236e921a1391ccd84f1669995a041e",
+   "verdict": "WOULD_REMOVE",
+   "reason": "branch feat/closed kept: 1 commit(s) not proven landed (1d8a7454ee23)",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": ".claude/worktrees/empty",
+   "branch": "feat/empty",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "WOULD_REMOVE",
+   "reason": null,
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": ".claude/worktrees/holder",
+   "branch": "feat/holder",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "holds worktree .claude/worktrees/holder/.claude/worktrees/held",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": ".claude/worktrees/holder/.claude/worktrees/held",
+   "branch": "feat/held",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "WOULD_REMOVE",
+   "reason": null,
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": ".claude/worktrees/live",
+   "branch": "feat/live",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "live session a session",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": ".claude/worktrees/r21",
+   "branch": "review-21",
+   "head": "0779d1b5cec5a80d40e161316029e8b6ef725d6a",
+   "verdict": "WOULD_REMOVE",
+   "reason": null,
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": ".claude/worktrees/r22",
+   "branch": "land-22-0a1b2c3d",
+   "head": "abe76b48691c50828577ca43f3ee2434ba4682b7",
+   "verdict": "WOULD_REMOVE",
+   "reason": null,
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": ".claude/worktrees/r25",
+   "branch": "review-25",
+   "head": "f3094f12a606a312a1520211be128604f58b84c7",
+   "verdict": "WOULD_REMOVE",
+   "reason": "branch review-25 kept: 1 commit(s) not proven landed (f3094f12a606)",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/shipmill-gate",
+   "branch": null,
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "not a shipmill worktree",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-ahead",
+   "branch": "feat/ahead",
+   "head": "1289ac609018cc9238532b8b334f97beb02bce6b",
+   "verdict": "KEPT",
+   "reason": "2 commit(s) not landed",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-ancestor",
+   "branch": "feat/ancestor",
+   "head": "a359f7f5c5cfbfd091d8220a434200571555ed7c",
+   "verdict": "WOULD_REMOVE",
+   "reason": null,
+   "created": "2026-11-01T12:00:00+00:00",
+   "age_hours": 720
+  },
+  {
+   "path": "tmp/wt-day-old",
+   "branch": "feat/day-old",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "created 23h ago",
+   "created": "2026-11-30T12:06:00+00:00",
+   "age_hours": 23
+  },
+  {
+   "path": "tmp/wt-default",
+   "branch": "main",
+   "head": "f9806cfa4c9e103e34c000ef727834be76aa1e35",
+   "verdict": "KEPT",
+   "reason": "holds the default branch",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-detached",
+   "branch": null,
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "detached HEAD",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-edited",
+   "branch": "feat/edited",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "uncommitted changes",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-gone",
+   "branch": "feat/gone",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "directory missing",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-headed",
+   "branch": "feat/headed",
+   "head": "4bbbaf5ec6129fcfa574df5bcfa234008e6f7f22",
+   "verdict": "WOULD_REMOVE",
+   "reason": null,
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-locked",
+   "branch": "feat/locked",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "locked",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-more",
+   "branch": "feat/more",
+   "head": "208b4c4dcf68593749ef73aab2d40a88b110f2b4",
+   "verdict": "WOULD_REMOVE",
+   "reason": "branch feat/more kept: 1 commit(s) not proven landed (208b4c4dcf68)",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-open",
+   "branch": "feat/open",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "open PR #11",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-picked",
+   "branch": "feat/picked",
+   "head": "38fbb08b65e470dce3f31a3b3f70adc92ca60c55",
+   "verdict": "WOULD_REMOVE",
+   "reason": null,
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-reason",
+   "branch": "feat/reason",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "locked: in use",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-rewritten",
+   "branch": "feat/rewritten",
+   "head": "1e2ad171a74d6cbddaa53e4f7764e26743566c98",
+   "verdict": "WOULD_REMOVE",
+   "reason": "branch feat/rewritten kept: 1 commit(s) not proven landed (1e2ad171a74d)",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-squashed",
+   "branch": "feat/squashed",
+   "head": "2ded14791dc2d94e2428d271dcebc396ee0ddcf8",
+   "verdict": "WOULD_REMOVE",
+   "reason": null,
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-stacked",
+   "branch": "feat/stacked",
+   "head": "63dbcdac7900f9bea1cd04533fde841bf1cfaacc",
+   "verdict": "KEPT",
+   "reason": "1 commit(s) not landed",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-untracked",
+   "branch": "feat/untracked",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "uncommitted changes",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-upstream",
+   "branch": "local-name",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "open PR #12",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-young",
+   "branch": "feat/young",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "created 5h ago",
+   "created": "2026-12-01T07:00:00+00:00",
+   "age_hours": 5
+  }
+ ],
+ "pruned": [
+  {
+   "path": ".",
+   "branch": "main",
+   "head": "f9806cfa4c9e103e34c000ef727834be76aa1e35",
+   "verdict": "KEPT",
+   "reason": "main checkout",
+   "created": null,
+   "age_hours": null
+  },
+  {
+   "path": ".claude/worktrees/closed",
+   "branch": "feat/closed",
+   "head": "1d8a7454ee236e921a1391ccd84f1669995a041e",
+   "verdict": "REMOVED",
+   "reason": "branch feat/closed kept: 1 commit(s) not proven landed (1d8a7454ee23)",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": ".claude/worktrees/empty",
+   "branch": "feat/empty",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "REMOVED",
+   "reason": null,
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": ".claude/worktrees/holder",
+   "branch": "feat/holder",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "holds worktree .claude/worktrees/holder/.claude/worktrees/held",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": ".claude/worktrees/holder/.claude/worktrees/held",
+   "branch": "feat/held",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "REMOVED",
+   "reason": null,
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": ".claude/worktrees/live",
+   "branch": "feat/live",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "live session a session",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": ".claude/worktrees/r21",
+   "branch": "review-21",
+   "head": "0779d1b5cec5a80d40e161316029e8b6ef725d6a",
+   "verdict": "REMOVED",
+   "reason": null,
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": ".claude/worktrees/r22",
+   "branch": "land-22-0a1b2c3d",
+   "head": "abe76b48691c50828577ca43f3ee2434ba4682b7",
+   "verdict": "REMOVED",
+   "reason": null,
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": ".claude/worktrees/r25",
+   "branch": "review-25",
+   "head": "f3094f12a606a312a1520211be128604f58b84c7",
+   "verdict": "REMOVED",
+   "reason": "branch review-25 kept: 1 commit(s) not proven landed (f3094f12a606)",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/shipmill-gate",
+   "branch": null,
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "not a shipmill worktree",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-ahead",
+   "branch": "feat/ahead",
+   "head": "1289ac609018cc9238532b8b334f97beb02bce6b",
+   "verdict": "KEPT",
+   "reason": "2 commit(s) not landed",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-ancestor",
+   "branch": "feat/ancestor",
+   "head": "a359f7f5c5cfbfd091d8220a434200571555ed7c",
+   "verdict": "REMOVED",
+   "reason": null,
+   "created": "2026-11-01T12:00:00+00:00",
+   "age_hours": 720
+  },
+  {
+   "path": "tmp/wt-day-old",
+   "branch": "feat/day-old",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "created 23h ago",
+   "created": "2026-11-30T12:06:00+00:00",
+   "age_hours": 23
+  },
+  {
+   "path": "tmp/wt-default",
+   "branch": "main",
+   "head": "f9806cfa4c9e103e34c000ef727834be76aa1e35",
+   "verdict": "KEPT",
+   "reason": "holds the default branch",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-detached",
+   "branch": null,
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "detached HEAD",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-edited",
+   "branch": "feat/edited",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "uncommitted changes",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-gone",
+   "branch": "feat/gone",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "directory missing",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-headed",
+   "branch": "feat/headed",
+   "head": "4bbbaf5ec6129fcfa574df5bcfa234008e6f7f22",
+   "verdict": "REMOVED",
+   "reason": null,
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-locked",
+   "branch": "feat/locked",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "locked",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-more",
+   "branch": "feat/more",
+   "head": "208b4c4dcf68593749ef73aab2d40a88b110f2b4",
+   "verdict": "REMOVED",
+   "reason": "branch feat/more kept: 1 commit(s) not proven landed (208b4c4dcf68)",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-open",
+   "branch": "feat/open",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "open PR #11",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-picked",
+   "branch": "feat/picked",
+   "head": "38fbb08b65e470dce3f31a3b3f70adc92ca60c55",
+   "verdict": "REMOVED",
+   "reason": null,
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-reason",
+   "branch": "feat/reason",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "locked: in use",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-rewritten",
+   "branch": "feat/rewritten",
+   "head": "1e2ad171a74d6cbddaa53e4f7764e26743566c98",
+   "verdict": "REMOVED",
+   "reason": "branch feat/rewritten kept: 1 commit(s) not proven landed (1e2ad171a74d)",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-squashed",
+   "branch": "feat/squashed",
+   "head": "2ded14791dc2d94e2428d271dcebc396ee0ddcf8",
+   "verdict": "REMOVED",
+   "reason": null,
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-stacked",
+   "branch": "feat/stacked",
+   "head": "63dbcdac7900f9bea1cd04533fde841bf1cfaacc",
+   "verdict": "KEPT",
+   "reason": "1 commit(s) not landed",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-untracked",
+   "branch": "feat/untracked",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "uncommitted changes",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-upstream",
+   "branch": "local-name",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "open PR #12",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-young",
+   "branch": "feat/young",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "created 5h ago",
+   "created": "2026-12-01T07:00:00+00:00",
+   "age_hours": 5
+  }
+ ],
+ "branches_left": [
+  "feat/ahead",
+  "feat/closed",
+  "feat/day-old",
+  "feat/edited",
+  "feat/gone",
+  "feat/holder",
+  "feat/live",
+  "feat/locked",
+  "feat/more",
+  "feat/open",
+  "feat/reason",
+  "feat/rewritten",
+  "feat/stacked",
+  "feat/untracked",
+  "feat/young",
+  "local-name",
+  "main",
+  "review-25"
+ ],
+ "listed_after": [
+  {
+   "path": ".",
+   "branch": "main",
+   "head": "f9806cfa4c9e103e34c000ef727834be76aa1e35",
+   "verdict": "KEPT",
+   "reason": "main checkout",
+   "created": null,
+   "age_hours": null
+  },
+  {
+   "path": ".claude/worktrees/holder",
+   "branch": "feat/holder",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "REMOVABLE",
+   "reason": null,
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": ".claude/worktrees/live",
+   "branch": "feat/live",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "live session a session",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/shipmill-gate",
+   "branch": null,
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "not a shipmill worktree",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-ahead",
+   "branch": "feat/ahead",
+   "head": "1289ac609018cc9238532b8b334f97beb02bce6b",
+   "verdict": "KEPT",
+   "reason": "2 commit(s) not landed",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-day-old",
+   "branch": "feat/day-old",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "created 23h ago",
+   "created": "2026-11-30T12:06:00+00:00",
+   "age_hours": 23
+  },
+  {
+   "path": "tmp/wt-default",
+   "branch": "main",
+   "head": "f9806cfa4c9e103e34c000ef727834be76aa1e35",
+   "verdict": "KEPT",
+   "reason": "holds the default branch",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-detached",
+   "branch": null,
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "detached HEAD",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-edited",
+   "branch": "feat/edited",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "uncommitted changes",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-gone",
+   "branch": "feat/gone",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "directory missing",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-locked",
+   "branch": "feat/locked",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "locked",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-open",
+   "branch": "feat/open",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "open PR #11",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-reason",
+   "branch": "feat/reason",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "locked: in use",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-stacked",
+   "branch": "feat/stacked",
+   "head": "63dbcdac7900f9bea1cd04533fde841bf1cfaacc",
+   "verdict": "KEPT",
+   "reason": "1 commit(s) not landed",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-untracked",
+   "branch": "feat/untracked",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "uncommitted changes",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-upstream",
+   "branch": "local-name",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "open PR #12",
+   "created": "2026-11-28T12:00:00+00:00",
+   "age_hours": 72
+  },
+  {
+   "path": "tmp/wt-young",
+   "branch": "feat/young",
+   "head": "dc7c5c1cc13ac0c7b72bbbd336750478a69f06ca",
+   "verdict": "KEPT",
+   "reason": "created 5h ago",
+   "created": "2026-12-01T07:00:00+00:00",
+   "age_hours": 5
+  }
+ ]
+}

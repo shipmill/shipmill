@@ -28,8 +28,6 @@ from shipmill.agent_as_person import NAME as AGENT_AS_PERSON
 from shipmill.agent_as_person import Flagged
 from shipmill.agent_as_person import read as read_agent_as_person
 from shipmill.app import Identity
-from shipmill.catch_up import Main as Main  # the gate's catch-up reads the branch the same way (#886)
-from shipmill.catch_up import read_main as read_main
 from shipmill.commands import arguments
 from shipmill.commands.state_triage import Asked as TriageAsked
 from shipmill.commands.state_triage import Triage
@@ -39,6 +37,7 @@ from shipmill.commands.state_watch import Config as WatchConfig
 from shipmill.commands.state_watch import Watched
 from shipmill.commands.state_watch import read as read_watch
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.checkout import Main as Main  # the gate's catch-up reads the branch the same way (#886)
 from shipmill.domain.gate.start_record import start_of
 from shipmill.domain.gate.triage_line import TriageIssue, kept_of
 from shipmill.domain.gate.watch_row import WatchRow
@@ -58,6 +57,7 @@ from shipmill.forge.landing_branch import read_branch as read_branch
 from shipmill.forge.repo_gh import RepoGh
 from shipmill.host import checkout
 from shipmill.host.claude import inspect
+from shipmill.host.gate_checkout import read_main as read_main
 from shipmill.host.git import Git
 from shipmill.host.origin_head import state_folder
 from shipmill.host.repo_checkout import repo_of, top_of

@@ -4,6 +4,7 @@ its own throwaway repository under tmp_path"""
 import datetime as dt
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -13,25 +14,38 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.cli import main
+from shipmill import gh_call
+from shipmill.commands import worktrees
 from shipmill.commands.factory import Worktrees, worktrees_check
-from shipmill.errors import ReleaseError
-from shipmill.github import BRANCHES_PER_QUERY, GhCli, MergedPull, PullRequest
-from shipmill.host.git import Git
-from shipmill.worktrees import (
-    ClaudeSessions,
+from shipmill.commands.worktrees import Machine
+from shipmill.domain.gate.worktrees import (
+    EndedPull,
     Judged,
     LiveSession,
+    OpenPull,
+    OpenSessions,
+    TreePulls,
     Verdict,
     judge,
+    pull_number,
+)
+from shipmill.errors import ReleaseError
+from shipmill.forge.worktree_pulls import BRANCHES_PER_QUERY, WorktreePulls
+from shipmill.host.git import Git
+from shipmill.host.worktrees import (
+    ClaudeSessions,
+    GitTreeReads,
+    GitWorktrees,
     parse_live_sessions,
     parse_worktrees,
-    prune,
-    pull_number,
     verbatim_patch_ids,
 )
+from shipmill.ops.worktrees import prune
+from shipmill.views.worktrees import age
 
-from .conftest import FakeGitHub, copy_tree, no_auto_maintenance
+from .conftest import FakePulls, copy_tree, no_auto_maintenance
+from .fixtures.worktrees import scene
+from .moved_commands import Ran, answer, command, refused_by, text
 
 CHANGELOG = "# Changelog\n\n## [Unreleased]\n\n### Added\n\n"
 OLD = 72  # hours: past the 24-hour floor
@@ -50,7 +64,7 @@ class Checkout:
     """A main checkout of a repository whose origin is a bare repository beside it"""
 
     root: Path
-    github: FakeGitHub = field(default_factory=FakeGitHub)
+    pulls: FakePulls = field(default_factory=FakePulls)
     sessions: FakeSessions = field(default_factory=FakeSessions)
 
     def git(self, where: Path | None = None) -> Git:
@@ -69,8 +83,8 @@ class Checkout:
         os.utime(admin / "commondir", (when, when))
 
     def commit(self, where: Path, files: dict[str, str], message: str) -> str:
-        for name, text in files.items():
-            (where / name).write_text(text, encoding="utf-8")
+        for name, content in files.items():
+            (where / name).write_text(content, encoding="utf-8")
         git = self.git(where)
         if files:
             git.run("add", "--", *files)  # never -A: the main checkout holds the worktrees under it
@@ -81,7 +95,8 @@ class Checkout:
         self.git().run("push", "-q", "origin", "main")
 
     def judge(self, where: Path | None = None) -> dict[str, Judged]:
-        return {j.path: j for j in judge(self.git(where), self.github, self.sessions, dt.datetime.now(dt.UTC))}
+        reads = GitTreeReads(self.git(where))
+        return {j.path: j for j in judge(reads, self.pulls, self.sessions, dt.datetime.now(dt.UTC))}
 
     def reasons(self, where: Path | None = None) -> dict[str, str | None]:
         return {path: j.reason for path, j in self.judge(where).items()}
@@ -118,18 +133,34 @@ def repo(tmp_path: Path, template: Path) -> Checkout:
     return Checkout(tmp_path / "work")
 
 
+def listing(
+    repo: Checkout,
+    *flags: str,
+    pulls: TreePulls | None = None,
+    sessions: OpenSessions | None = None,
+    tty: bool = False,
+) -> Ran:
+    """`shipmill worktrees` on repo's main checkout, run as the runner runs it"""
+    machine = Machine(lambda root: pulls or repo.pulls, lambda root: sessions or repo.sessions)
+    return command(worktrees, "--repo", str(repo.root), *flags, tty=tty, machine=machine)
+
+
+def gh_at(root: Path, bin_dir: Path) -> WorktreePulls:
+    """The pull requests read with the gh in bin_dir"""
+    return WorktreePulls(
+        root, lambda cmd: gh_call.run([str(bin_dir / "gh"), *cmd[1:]], root, ledger=root / "host-ledger")
+    )
+
+
 def changelog(*entries: str) -> str:
     return CHANGELOG + "".join(f"- {e}\n" for e in entries)
 
 
-def test_s002_1_the_table_lists_every_worktree_and_removes_nothing(
-    repo: Checkout, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s002_1_the_table_lists_every_worktree_and_removes_nothing(repo: Checkout) -> None:
     repo.add(".claude/worktrees/done", "-b", "feat/done")
     repo.add("tmp/wt-young", "-b", "feat/young", hours=5)
     before = repo.state()
-    assert main(["--repo", str(repo.root), "worktrees"], repo.github, sessions=repo.sessions) == 0
-    lines = capsys.readouterr().out.splitlines()
+    lines = text(listing(repo, tty=True)).splitlines()
     assert lines[0].split() == ["verdict", "path", "branch", "age", "reason"]
     rows = [line.split(None, 4) for line in lines[1:]]
     assert rows == [
@@ -145,14 +176,13 @@ def test_s002_1_age_is_whole_hours_under_two_days_then_days(repo: Checkout) -> N
     repo.add("tmp/wt-b", "-b", "b", hours=47.9)
     repo.add("tmp/wt-c", "-b", "c", hours=49)
     judged = repo.judge()
-    assert [judged[p].age for p in ("tmp/wt-a", "tmp/wt-b", "tmp/wt-c")] == ["30h", "47h", "2d"]
+    assert [age(judged[p].age_hours) for p in ("tmp/wt-a", "tmp/wt-b", "tmp/wt-c")] == ["30h", "47h", "2d"]
 
 
-def test_s002_2_json_holds_each_worktrees_fields(repo: Checkout, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s002_2_json_holds_each_worktrees_fields(repo: Checkout) -> None:
     done = repo.add(".claude/worktrees/done", "-b", "feat/done")
     repo.add("tmp/wt-detached", "--detach")
-    assert main(["--repo", str(repo.root), "worktrees", "--json"], repo.github, sessions=repo.sessions) == 0
-    found = json.loads(capsys.readouterr().out)
+    found = answer(listing(repo))
     assert list(found) == ["worktrees"]
     rows = {row["path"]: row for row in found["worktrees"]}
     assert set(rows) == {".", ".claude/worktrees/done", "tmp/wt-detached"}
@@ -426,7 +456,7 @@ def test_s002_9_694_a_branch_merged_into_the_policys_branch_is_removable(repo: C
     assert repo.git().default_branch() == "main"
     judged = repo.judge()["tmp/wt-feat"]
     assert (judged.verdict, judged.reason) == (Verdict.REMOVABLE, None)
-    assert [j.verdict for j in prune(repo.git(), [judged], dry_run=True)] == [Verdict.WOULD_REMOVE]
+    assert [j.verdict for j in prune(GitWorktrees(repo.git()), [judged], dry_run=True)] == [Verdict.WOULD_REMOVE]
 
 
 def test_s002_20_694_a_pr_merged_into_the_policys_branch_proves_landing(repo: Checkout) -> None:
@@ -434,9 +464,9 @@ def test_s002_20_694_a_pr_merged_into_the_policys_branch_proves_landing(repo: Ch
     head = repo.commit(feat, {"b.py": "B = 1\n"}, "Fixed in review")
     repo.commit(repo.root, {"b.py": "B = 2\n"}, "Feature, reviewed (#5)")
     repo.git().run("push", "-q", "origin", "v1")
-    repo.github.merged = [MergedPull(5, "feat", frozenset({head}), "main")]
+    repo.pulls.merged = [EndedPull(5, "feat", frozenset({head}), "main")]
     assert repo.reasons()["tmp/wt-feat"] == "1 commit(s) not landed"  # merged into GitHub's default, not v1
-    repo.github.merged = [MergedPull(5, "feat", frozenset({head}), "v1")]
+    repo.pulls.merged = [EndedPull(5, "feat", frozenset({head}), "v1")]
     assert repo.reasons()["tmp/wt-feat"] is None
 
 
@@ -497,10 +527,10 @@ def test_s002_20_a_force_pushed_head_squash_merged_is_removable(repo: Checkout) 
     repo.commit(repo.root, {"audit.py": "AUDIT = False  # reviewed\n"}, "Audit off (#75)")
     repo.push_main()
     assert repo.reasons()[".claude/worktrees/audit"] == "1 commit(s) not landed"  # S-002-8 alone
-    repo.github.merged = [MergedPull(75, "feat/54-audit-false", frozenset({fake_sha(1), old}), "main")]
+    repo.pulls.merged = [EndedPull(75, "feat/54-audit-false", frozenset({fake_sha(1), old}), "main")]
     judged = repo.judge()[".claude/worktrees/audit"]
     assert (judged.verdict, judged.reason) == (Verdict.REMOVABLE, None)
-    assert repo.github.merged_reads[-1] == ("feat/54-audit-false",)
+    assert repo.pulls.merged_reads[-1] == ("feat/54-audit-false",)
 
 
 def test_s002_20_a_rebased_and_fixed_pr_squash_merged_is_removable(repo: Checkout) -> None:
@@ -514,7 +544,7 @@ def test_s002_20_a_rebased_and_fixed_pr_squash_merged_is_removable(repo: Checkou
     repo.commit(repo.root, {"a.py": "A = 1\n", "b.py": "B = 2\n"}, "Feature (#9)")
     repo.push_main()
     rebased, fix = fake_sha(2), fake_sha(3)
-    repo.github.merged = [MergedPull(9, "feat/remote-name", frozenset({tip, rebased, fake_sha(4), fix}), "main")]
+    repo.pulls.merged = [EndedPull(9, "feat/remote-name", frozenset({tip, rebased, fake_sha(4), fix}), "main")]
     assert repo.reasons()["tmp/wt-local"] is None
 
 
@@ -532,7 +562,7 @@ def test_s002_20_a_commit_after_the_merged_head_keeps_the_branch(repo: Checkout)
     after = repo.commit(feat, {"c.py": "C = 1\n"}, "After the merge")
     repo.commit(repo.root, {"a.py": "A = 2\n"}, "One, fixed in review (#5)")
     repo.push_main()
-    repo.github.merged = [MergedPull(5, "feat/more", frozenset({head, fake_sha(5)}), "main")]
+    repo.pulls.merged = [EndedPull(5, "feat/more", frozenset({head, fake_sha(5)}), "main")]
     judged = repo.judge()["tmp/wt-more"]
     assert (judged.verdict, judged.reason) == (Verdict.REMOVABLE, branch_kept("feat/more", after))
 
@@ -542,10 +572,10 @@ def test_s002_20_a_merged_pr_from_a_reused_branch_name_proves_nothing(repo: Chec
     isn't proven landed, so its branch is kept (#1926)"""
     feat = repo.add("tmp/wt-reused", "-b", "feat/reused")
     new = repo.commit(feat, {"r.py": "R = 1\n"}, "New work on an old name")
-    repo.github.merged = [MergedPull(2, "feat/reused", frozenset({fake_sha(6), fake_sha(7)}), "main")]
+    repo.pulls.merged = [EndedPull(2, "feat/reused", frozenset({fake_sha(6), fake_sha(7)}), "main")]
     other = repo.add("tmp/wt-other", "-b", "feat/other")
     sha = repo.commit(other, {"o.py": "O = 1\n"}, "Other")
-    repo.github.merged.append(MergedPull(3, "feat/unrelated", frozenset({sha}), "main"))  # another branch's PR
+    repo.pulls.merged.append(EndedPull(3, "feat/unrelated", frozenset({sha}), "main"))  # another branch's PR
     reasons = repo.reasons()
     assert reasons["tmp/wt-reused"] == branch_kept("feat/reused", new)
     assert reasons["tmp/wt-other"] == "1 commit(s) not landed"
@@ -555,7 +585,7 @@ def test_s002_20_a_pr_merged_into_another_branch_proves_nothing(repo: Checkout) 
     """A stacked PR merged into its parent branch, which never reached main, didn't land"""
     feat = repo.add("tmp/wt-child", "-b", "feat/child")
     tip = repo.commit(feat, {"c.py": "C = 1\n"}, "Child")
-    repo.github.merged = [MergedPull(8, "feat/child", frozenset({tip}), "feat/parent")]
+    repo.pulls.merged = [EndedPull(8, "feat/child", frozenset({tip}), "feat/parent")]
     assert repo.reasons()["tmp/wt-child"] == "1 commit(s) not landed"
 
 
@@ -587,14 +617,14 @@ def test_s002_20_1207_a_review_worktree_at_the_merged_head_is_removable(repo: Ch
     second = repo.commit(again, {"r.py": "R = 1\n"}, "Second round")
     squash_on_main(repo, {"a.py": "A = 1\n", "p.py": "P = 1\n", "r.py": "R = 1\n"}, "Features (#5, #6, #7)")
     assert repo.reasons()[".claude/worktrees/r"] == "1 commit(s) not landed"  # S-002-8 alone
-    repo.github.merged = [
-        MergedPull(5, "feat/a", frozenset({tip}), "main", frozenset({tip})),
-        MergedPull(6, "feat/p", frozenset({pushed}), "main", frozenset({pushed})),
-        MergedPull(7, "feat/r", frozenset({second}), "main", frozenset({second})),
+    repo.pulls.merged = [
+        EndedPull(5, "feat/a", frozenset({tip}), "main", frozenset({tip})),
+        EndedPull(6, "feat/p", frozenset({pushed}), "main", frozenset({pushed})),
+        EndedPull(7, "feat/r", frozenset({second}), "main", frozenset({second})),
     ]
     reasons = repo.reasons()
     assert (reasons[".claude/worktrees/r"], reasons["tmp/wt-push"], reasons["tmp/wt-again"]) == (None, None, None)
-    assert repo.github.merged_reads[-1] == ("push-6", "review-5", "review-7-r2", "#5", "#6", "#7")
+    assert repo.pulls.merged_reads[-1] == ("push-6", "review-5", "review-7-r2", "#5", "#6", "#7")
 
 
 def test_s002_20_1207_a_locally_rebased_copy_of_the_merged_commits_is_removable(repo: Checkout) -> None:
@@ -607,7 +637,7 @@ def test_s002_20_1207_a_locally_rebased_copy_of_the_merged_commits_is_removable(
     repo.commit(review, {"a.py": "A = 1\n"}, "One, rebased")
     repo.commit(review, {"b.py": "B = 1\n", "CHANGELOG.md": changelog("Other (#4)", "B (#7)")}, "Two, rebased")
     squash_on_main(repo, {"a.py": "A = 1\n", "b.py": "B = 1\n"}, "Feature (#7)")
-    repo.github.merged = [MergedPull(7, "feat/7", frozenset({pr[-1]}), "main", frozenset(pr))]
+    repo.pulls.merged = [EndedPull(7, "feat/7", frozenset({pr[-1]}), "main", frozenset(pr))]
     assert repo.reasons()[".claude/worktrees/r7"] is None
     assert not repo.git().ok("rev-parse", "--verify", "-q", "refs/pull/7/head")  # objects only, no ref
 
@@ -622,7 +652,7 @@ def test_s002_20_1207_a_rebased_copy_with_a_commit_of_its_own_keeps_its_branch(r
     repo.commit(review, {"a.py": "A = 1\n"}, "One, rebased")
     fix = repo.commit(review, {"fix.py": "F = 1\n"}, "Review fix, never pushed")
     squash_on_main(repo, {"a.py": "A = 1\n"}, "Feature (#7)")
-    repo.github.merged = [MergedPull(7, "feat/7", frozenset(pr), "main", frozenset(pr))]
+    repo.pulls.merged = [EndedPull(7, "feat/7", frozenset(pr), "main", frozenset(pr))]
     assert repo.reasons()[".claude/worktrees/r7"] == branch_kept("review-7", fix)
 
 
@@ -633,7 +663,7 @@ def test_s002_20_1207_a_changelog_only_difference_is_the_only_one_forgiven(repo:
     review = repo.add(".claude/worktrees/r7", "-b", "review-7")
     changed = repo.commit(review, {"a.py": "A = 2\n", "CHANGELOG.md": changelog("A (#7)")}, "One, changed")
     squash_on_main(repo, {"a.py": "A = 1\n"}, "Feature (#7)")
-    repo.github.merged = [MergedPull(7, "feat/7", frozenset(pr), "main", frozenset(pr))]
+    repo.pulls.merged = [EndedPull(7, "feat/7", frozenset(pr), "main", frozenset(pr))]
     assert repo.reasons()[".claude/worktrees/r7"] == branch_kept("review-7", changed)
 
 
@@ -645,8 +675,8 @@ def test_s002_20_1207_an_open_or_elsewhere_merged_number_proves_nothing(repo: Ch
         tree = repo.add(f"tmp/wt-{name}", "-b", name)
         repo.commit(tree, {"c.py": "C = 1\n"}, name)
     squash_on_main(repo, {"c.py": "C = 1\n"}, "Feature (#8)")
-    repo.github.pulls = [PullRequest(8, "feat/8")]  # open: GitHub lists no merged #8
-    repo.github.merged = [MergedPull(9, "feat/9", frozenset(pr), "feat/parent", frozenset(pr))]
+    repo.pulls.pulls = [OpenPull(8, "feat/8")]  # open: GitHub lists no merged #8
+    repo.pulls.merged = [EndedPull(9, "feat/9", frozenset(pr), "feat/parent", frozenset(pr))]
     reasons = repo.reasons()
     assert reasons["tmp/wt-review-8"] == "1 commit(s) not landed"
     assert reasons["tmp/wt-review-9"] == "1 commit(s) not landed"
@@ -659,7 +689,7 @@ def test_s002_20_1207_a_pull_head_that_cannot_be_fetched_keeps_the_branch(repo: 
     review = repo.add(".claude/worktrees/r7", "-b", "review-7")
     one = repo.commit(review, {"a.py": "A = 1\n"}, "One, rebased")
     squash_on_main(repo, {"a.py": "A = 1\n"}, "Feature (#7)")
-    repo.github.merged = [MergedPull(7, "feat/7", frozenset({fake_sha(9)}), "main", frozenset({fake_sha(9)}))]
+    repo.pulls.merged = [EndedPull(7, "feat/7", frozenset({fake_sha(9)}), "main", frozenset({fake_sha(9)}))]
     assert repo.reasons()[".claude/worktrees/r7"] == branch_kept("review-7", one)
 
 
@@ -690,7 +720,7 @@ def test_s002_21_1213_a_whitespace_only_change_of_a_merged_prs_commit_is_kept(re
     moved = repo.add(".claude/worktrees/l7", "-b", "land-7")
     indented = repo.commit(moved, {"w.py": REINDENTED}, "One, re-indented")
     squash_on_main(repo, {"w.py": INDENTED}, "Feature (#7)")
-    repo.github.merged = [MergedPull(7, "feat/7", frozenset(pr), "main", frozenset(pr))]
+    repo.pulls.merged = [EndedPull(7, "feat/7", frozenset(pr), "main", frozenset(pr))]
     reasons = repo.reasons()
     assert reasons[".claude/worktrees/r7"] is None
     assert reasons[".claude/worktrees/l7"] == branch_kept("land-7", indented)  # #1926: #7 merged
@@ -713,18 +743,20 @@ def test_s002_22_1213_a_git_without_verbatim_matches_no_commit_by_patch_id(repo:
     squash_on_main(repo, {"p.py": "P = 1\n"}, "Feature (#7)")
     headed = repo.add("tmp/wt-headed", "-b", "headed")
     head = repo.commit(headed, {"h.py": "H = 1\n"}, "Head")
-    repo.github.merged = [
-        MergedPull(7, "feat/7", frozenset(pr), "main", frozenset(pr)),
-        MergedPull(8, "headed", frozenset({head}), "main"),
+    repo.pulls.merged = [
+        EndedPull(7, "feat/7", frozenset(pr), "main", frozenset(pr)),
+        EndedPull(8, "headed", frozenset({head}), "main"),
     ]
     now = dt.datetime.now(dt.UTC)
-    reasons = {j.path: j.reason for j in judge(repo.git(), repo.github, repo.sessions, now, verbatim=False)}
+    reasons = {
+        j.path: j.reason for j in judge(GitTreeReads(repo.git(), verbatim=False), repo.pulls, repo.sessions, now)
+    }
     assert reasons["tmp/wt-rebased"] == "1 commit(s) not landed"
     assert reasons[".claude/worktrees/r7"] == branch_kept("review-7", copy)  # #1926: #7 merged
     assert reasons["tmp/wt-ancestor"] is None
     assert reasons["tmp/wt-headed"] is None
     assert not repo.git().ok("cat-file", "-e", f"{pr[0]}^{{commit}}")  # nothing fetched for a patch id
-    found = {j.path: j.reason for j in judge(repo.git(), repo.github, repo.sessions, now)}
+    found = {j.path: j.reason for j in judge(GitTreeReads(repo.git()), repo.pulls, repo.sessions, now)}
     assert (found["tmp/wt-rebased"], found[".claude/worktrees/r7"]) == (None, None)
 
 
@@ -764,11 +796,11 @@ def test_s002_20_merged_prs_are_read_once_for_the_branches_ahead_only(repo: Chec
     repo.git(ahead).run("push", "-q", "-u", "origin", "ahead:feat/ahead-up")
     repo.add("tmp/wt-even", "-b", "even")
     repo.judge()
-    assert repo.github.merged_reads == [("ahead", "feat/ahead-up")]
-    repo.github.merged_reads.clear()
+    assert repo.pulls.merged_reads == [("ahead", "feat/ahead-up")]
+    repo.pulls.merged_reads.clear()
     repo.git(ahead).run("reset", "-q", "--hard", "origin/main")
     repo.judge()
-    assert repo.github.merged_reads == []  # nothing ahead: no read at all
+    assert repo.pulls.merged_reads == []  # nothing ahead: no read at all
 
 
 def test_s002_20_merged_prs_are_read_only_for_worktrees_the_local_checks_leave(repo: Checkout) -> None:
@@ -784,7 +816,7 @@ def test_s002_20_merged_prs_are_read_only_for_worktrees_the_local_checks_leave(r
     reasons = repo.reasons()
     assert (reasons["tmp/wt-young"], reasons["tmp/wt-dirty"]) == ("created 5h ago", "uncommitted changes")
     assert reasons["tmp/wt-ahead"] == "1 commit(s) not landed"
-    assert repo.github.merged_reads == [("ahead",)]
+    assert repo.pulls.merged_reads == [("ahead",)]
 
 
 def test_s002_11_a_failing_merged_pr_read_judges_nothing(repo: Checkout) -> None:
@@ -792,10 +824,9 @@ def test_s002_11_a_failing_merged_pr_read_judges_nothing(repo: Checkout) -> None
     repo.commit(feat, {"x.py": "X = 1\n"}, "Ahead")
     repo.add(".claude/worktrees/done", "-b", "feat/done")
     before = repo.state()
-    repo.github.merged_error = "HTTP 502"
+    repo.pulls.merged_error = "HTTP 502"
     for flags in ([], ["--prune"]):
-        with pytest.raises(ReleaseError, match="gh api graphql failed: HTTP 502"):
-            main(["--repo", str(repo.root), "worktrees", *flags], repo.github, sessions=repo.sessions)
+        assert "gh api graphql failed: HTTP 502" in refused_by(listing(repo, *flags))
     assert repo.state() == before
 
 
@@ -832,14 +863,14 @@ def test_s002_20_gh_reads_each_merged_heads_history(tmp_path: Path) -> None:
     out.write_text(json.dumps(GRAPHQL), encoding="utf-8")
     args = tmp_path / "args.txt"
     bin_dir = fake_tool(tmp_path, "gh", f'printf "%s\\n" "$@" > "{args}"\ncat "{out}"\n')
-    gh = GhCli(tmp_path, str(bin_dir / "gh"), ledger=tmp_path / "host-ledger")
-    assert gh.merged_pull_requests(["feat/54", "feat/x", "feat/54"]) == [
-        MergedPull(75, "feat/54", frozenset({"a" * 40, "b" * 40, "c" * 40}), "main", frozenset({"c" * 40}))
+    gh = gh_at(tmp_path, bin_dir)
+    assert gh.ended(["feat/54", "feat/x", "feat/54"]) == [
+        EndedPull(75, "feat/54", frozenset({"a" * 40, "b" * 40, "c" * 40}), "main", frozenset({"c" * 40}))
     ]
     sent = args.read_text(encoding="utf-8").splitlines()
     assert sent[:2] == ["api", "graphql"]
     assert "b0=feat/54" in sent and "b1=feat/x" in sent and "owner={owner}" in sent
-    assert gh.merged_pull_requests([]) == []
+    assert gh.ended([]) == []
 
 
 def test_s002_20_gh_reads_many_branches_in_queries_github_accepts(tmp_path: Path) -> None:
@@ -858,9 +889,7 @@ def test_s002_20_gh_reads_many_branches_in_queries_github_accepts(tmp_path: Path
         "printf '}}}'\n"
     )
     bin_dir = fake_tool(tmp_path, "gh", script)
-    pulls = GhCli(tmp_path, str(bin_dir / "gh"), ledger=tmp_path / "host-ledger").merged_pull_requests(
-        [f"feat/{n}" for n in range(126)]
-    )
+    pulls = gh_at(tmp_path, bin_dir).ended([f"feat/{n}" for n in range(126)])
     assert [p.number for p in pulls] == [9]
     sizes = [int(line) for line in calls.read_text(encoding="utf-8").split()]
     assert sizes == [BRANCHES_PER_QUERY, BRANCHES_PER_QUERY, 26]
@@ -896,10 +925,10 @@ def test_s002_11_a_merged_pr_answer_shipmill_cannot_read_is_refused(
     out.write_text(json.dumps(answer), encoding="utf-8")
     bin_dir = fake_tool(tmp_path, "gh", f'cat "{out}"\n')
     with pytest.raises(ReleaseError, match=message):
-        GhCli(tmp_path, str(bin_dir / "gh"), ledger=tmp_path / "host-ledger").merged_pull_requests(["a", "b"])
+        gh_at(tmp_path, bin_dir).ended(["a", "b"])
     bin_dir = fake_tool(tmp_path, "gh", "echo 'HTTP 401' >&2\nexit 1\n")
     with pytest.raises(ReleaseError, match="HTTP 401"):
-        GhCli(tmp_path, str(bin_dir / "gh"), ledger=tmp_path / "host-ledger").merged_pull_requests(["a"])
+        gh_at(tmp_path, bin_dir).ended(["a"])
 
 
 def numbered_node(number: int, merged: bool, state: str = "") -> dict[str, object]:
@@ -934,16 +963,16 @@ def test_s002_20_1207_gh_reads_pull_requests_by_number_in_the_same_request(tmp_p
     out.write_text(json.dumps(answer), encoding="utf-8")
     args = tmp_path / "args.txt"
     bin_dir = fake_tool(tmp_path, "gh", f'printf "%s\\n" "$@" > "{args}"\ncat "{out}"\necho Could not >&2\nexit 1\n')
-    gh = GhCli(tmp_path, str(bin_dir / "gh"), ledger=tmp_path / "host-ledger")
-    assert gh.merged_pull_requests(["review-5"], [6, 5, 404, 5]) == [
-        MergedPull(5, "feat/5", frozenset({"d" * 40, "e" * 40}), "main", frozenset({"d" * 40, "e" * 40}))
+    gh = gh_at(tmp_path, bin_dir)
+    assert gh.ended(["review-5"], [6, 5, 404, 5]) == [
+        EndedPull(5, "feat/5", frozenset({"d" * 40, "e" * 40}), "main", frozenset({"d" * 40, "e" * 40}))
     ]
     sent = args.read_text(encoding="utf-8").splitlines()
     assert sent.count("api") == 1 and "b0=review-5" in sent
     assert [a for a in sent if a[:1] == "n" and a[1:2].isdigit()] == ["n0=5", "n1=6", "n2=404"]
     query = next(a for a in sent if a.startswith("query="))
     assert "n0: pullRequest(number: $n0)" in query and "$n0: Int!" in query
-    assert gh.merged_pull_requests([], []) == []
+    assert gh.ended([], []) == []
 
 
 def test_s002_20_a_query_of_numbers_alone_defines_no_unused_fragment(tmp_path: Path) -> None:
@@ -957,7 +986,7 @@ def test_s002_20_a_query_of_numbers_alone_defines_no_unused_fragment(tmp_path: P
         f'cat "{out}"\n'
     )
     bin_dir = fake_tool(tmp_path, "gh", script)
-    pulls = GhCli(tmp_path, str(bin_dir / "gh"), ledger=tmp_path / "host-ledger").merged_pull_requests([], [5])
+    pulls = gh_at(tmp_path, bin_dir).ended([], [5])
     assert [p.number for p in pulls] == [5]
 
 
@@ -979,7 +1008,7 @@ def test_s002_11_1207_any_other_error_on_a_number_is_refused(tmp_path: Path, ans
     code = "exit 1\n" if "errors" in answer else ""
     bin_dir = fake_tool(tmp_path, "gh", f'cat "{out}"\necho boom >&2\n{code}')
     with pytest.raises(ReleaseError):
-        GhCli(tmp_path, str(bin_dir / "gh"), ledger=tmp_path / "host-ledger").merged_pull_requests([], [5])
+        gh_at(tmp_path, bin_dir).ended([], [5])
 
 
 def test_s002_10_an_open_pull_request_keeps_a_worktree(repo: Checkout) -> None:
@@ -987,7 +1016,7 @@ def test_s002_10_an_open_pull_request_keeps_a_worktree(repo: Checkout) -> None:
     upstream = repo.add("tmp/wt-up", "-b", "local-name")
     repo.git(upstream).run("push", "-q", "-u", "origin", "local-name:feat/remote-name")
     repo.add("tmp/wt-free", "-b", "feat/free")
-    repo.github.pulls = [PullRequest(9, "feat/remote-name"), PullRequest(7, "feat/head"), PullRequest(8, "other")]
+    repo.pulls.pulls = [OpenPull(9, "feat/remote-name"), OpenPull(7, "feat/head"), OpenPull(8, "other")]
     reasons = repo.reasons()
     assert reasons["tmp/wt-head"] == "open PR #7"
     assert reasons["tmp/wt-up"] == "open PR #9"
@@ -1003,7 +1032,7 @@ def test_the_checks_run_in_the_spec_order(repo: Checkout) -> None:
     dirty = repo.add("tmp/wt-dirty", "-b", "dirty")
     repo.commit(dirty, {"y.py": "Y = 1\n"}, "Unlanded")
     (dirty / "x.txt").write_text("x\n", encoding="utf-8")
-    repo.github.pulls = [PullRequest(1, "dirty")]
+    repo.pulls.pulls = [OpenPull(1, "dirty")]
     reasons = repo.reasons()
     assert reasons == {
         ".": "main checkout",
@@ -1067,31 +1096,30 @@ def test_s002_11_the_command_exits_2_and_removes_nothing_when_claude_fails(repo:
         cmd = [sys.executable, "-c", "from shipmill.cli import run; run()", "--repo", str(repo.root), "worktrees"]
         proc = subprocess.run(cmd, capture_output=True, text=True, env=env)
         assert proc.returncode == 2, proc.stderr
-        assert proc.stderr.startswith("shipmill: ") and "claude" in proc.stderr
-        assert proc.stdout == ""
+        [refusal] = json.loads(proc.stdout)["refusals"]
+        assert "claude" in refusal["message"] and proc.stderr == ""
     assert repo.state() == before
 
 
 def test_s002_11_a_failing_gh_pr_list_judges_nothing(repo: Checkout) -> None:
     repo.add(".claude/worktrees/done", "-b", "feat/done")
     before = repo.state()
-    repo.github.pulls_error = "HTTP 502"
-    with pytest.raises(ReleaseError, match="gh pr list failed: HTTP 502"):
-        main(["--repo", str(repo.root), "worktrees"], repo.github, sessions=repo.sessions)
+    repo.pulls.pulls_error = "HTTP 502"
+    assert "gh pr list failed: HTTP 502" in refused_by(listing(repo))
     assert repo.state() == before
 
 
 def test_s002_11_gh_pr_list_fails_or_prints_bad_rows(tmp_path: Path) -> None:
     bin_dir = fake_tool(tmp_path, "gh", "echo 'HTTP 401' >&2\nexit 1\n")
     with pytest.raises(ReleaseError, match="HTTP 401"):
-        GhCli(tmp_path, str(bin_dir / "gh"), ledger=tmp_path / "host-ledger").open_pull_requests()
+        gh_at(tmp_path, bin_dir).open()
     fake_tool(tmp_path, "gh", 'echo \'[{"number": "7", "headRefName": "a"}]\'\n')
     with pytest.raises(ReleaseError, match="needs a number and a headRefName"):
-        GhCli(tmp_path, str(bin_dir / "gh"), ledger=tmp_path / "host-ledger").open_pull_requests()
+        gh_at(tmp_path, bin_dir).open()
     fake_tool(tmp_path, "gh", 'echo \'[{"number": 9, "headRefName": "b"}, {"number": 7, "headRefName": "a"}]\'\n')
-    assert GhCli(tmp_path, str(bin_dir / "gh"), ledger=tmp_path / "host-ledger").open_pull_requests() == [
-        PullRequest(7, "a"),
-        PullRequest(9, "b"),
+    assert gh_at(tmp_path, bin_dir).open() == [
+        OpenPull(7, "a"),
+        OpenPull(9, "b"),
     ]
 
 
@@ -1148,9 +1176,7 @@ def rows_by_path(out: str) -> dict[str, list[str]]:
     return {r[1]: r for r in rows}
 
 
-def test_s002_12_prune_removes_each_removable_worktree_and_its_branch_only(
-    repo: Checkout, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s002_12_prune_removes_each_removable_worktree_and_its_branch_only(repo: Checkout) -> None:
     done = repo.add(".claude/worktrees/done", "-b", "feat/done")
     pushed = repo.add("tmp/wt-pushed", "-b", "feat/pushed")
     repo.git(pushed).run("push", "-q", "-u", "origin", "feat/pushed")
@@ -1161,8 +1187,7 @@ def test_s002_12_prune_removes_each_removable_worktree_and_its_branch_only(
     repo.git().run("branch", "landed-alone", "origin/main")  # landed, but no worktree holds it
     remotes = remote_branches(repo)
     assert "origin/feat/pushed" in remotes
-    assert main(["--repo", str(repo.root), "worktrees", "--prune"], repo.github, sessions=repo.sessions) == 0
-    assert rows_by_path(capsys.readouterr().out) == {
+    assert rows_by_path(text(listing(repo, "--prune", "--text"))) == {
         ".": ["KEPT", ".", "main", "-", "main checkout"],
         ".claude/worktrees/done": ["REMOVED", ".claude/worktrees/done", "feat/done", "3d"],
         "tmp/wt-pushed": ["REMOVED", "tmp/wt-pushed", "feat/pushed", "3d"],
@@ -1179,29 +1204,23 @@ def test_s002_12_prune_removes_each_removable_worktree_and_its_branch_only(
     assert "wt-pushed" not in listed and ".claude/worktrees/done" not in listed
 
 
-def test_s002_12_prune_json_marks_the_removed_rows(repo: Checkout, capsys: pytest.CaptureFixture[str]) -> None:
+def test_s002_12_prune_json_marks_the_removed_rows(repo: Checkout) -> None:
     repo.add(".claude/worktrees/done", "-b", "feat/done")
     repo.add("tmp/wt-detached", "--detach")
-    argv = ["--repo", str(repo.root), "worktrees", "--prune", "--json"]
-    assert main(argv, repo.github, sessions=repo.sessions) == 0
-    rows = {row["path"]: row for row in json.loads(capsys.readouterr().out)["worktrees"]}
+    rows = {row["path"]: row for row in answer(listing(repo, "--prune"))["worktrees"]}
     assert (rows[".claude/worktrees/done"]["verdict"], rows[".claude/worktrees/done"]["reason"]) == ("REMOVED", None)
     assert rows["tmp/wt-detached"]["verdict"] == "KEPT"
     assert rows["."]["verdict"] == "KEPT"
 
 
-def test_s002_13_dry_run_prints_would_remove_and_touches_nothing(
-    repo: Checkout, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_s002_13_dry_run_prints_would_remove_and_touches_nothing(repo: Checkout) -> None:
     done = repo.add(".claude/worktrees/done", "-b", "feat/done")
     repo.add("tmp/wt-young", "-b", "feat/young", hours=5)
     before = repo.state()
-    argv = ["--repo", str(repo.root), "worktrees", "--prune", "--dry-run"]
-    assert main(argv, repo.github, sessions=repo.sessions) == 0
-    verdicts = {path: row[0] for path, row in rows_by_path(capsys.readouterr().out).items()}
+    shown = text(listing(repo, "--prune", "--dry-run", "--text"))
+    verdicts = {path: row[0] for path, row in rows_by_path(shown).items()}
     assert verdicts == {".": "KEPT", ".claude/worktrees/done": "WOULD_REMOVE", "tmp/wt-young": "KEPT"}
-    assert main([*argv, "--json"], repo.github, sessions=repo.sessions) == 0
-    found = json.loads(capsys.readouterr().out)["worktrees"]
+    found = answer(listing(repo, "--prune", "--dry-run"))["worktrees"]
     assert {row["path"]: row["verdict"] for row in found}[".claude/worktrees/done"] == "WOULD_REMOVE"
     assert done.is_dir()
     assert repo.state() == before
@@ -1210,12 +1229,8 @@ def test_s002_13_dry_run_prints_would_remove_and_touches_nothing(
 def test_s002_13_dry_run_without_prune_exits_2_before_judging(repo: Checkout) -> None:
     repo.add(".claude/worktrees/done", "-b", "feat/done")
     before = repo.state()
-    repo.github.pulls_error = "gh must not be called"
-    with pytest.raises(ReleaseError, match="--dry-run goes with --prune"):
-        main(["--repo", str(repo.root), "worktrees", "--dry-run"], repo.github, sessions=repo.sessions)
-    cmd = [sys.executable, "-c", "from shipmill.cli import run; run()", "--repo", str(repo.root), "worktrees"]
-    proc = subprocess.run([*cmd, "--dry-run"], capture_output=True, text=True)
-    assert proc.returncode == 2 and "--dry-run goes with --prune" in proc.stderr
+    repo.pulls.pulls_error = "gh must not be called"
+    assert "--dry-run goes with --prune" in refused_by(listing(repo, "--dry-run"))
     assert repo.state() == before
 
 
@@ -1237,8 +1252,7 @@ def test_s002_14_a_branch_git_cannot_delete_stops_the_prune(repo: Checkout) -> N
         rf"(?s)prune stopped at {os.path.relpath(second, root)} \({held}\): git branch -D {held} failed: .+; "
         rf"removed before it: {os.path.relpath(first, root)}$"
     )
-    with pytest.raises(ReleaseError, match=message):
-        main(["--repo", str(repo.root), "worktrees", "--prune"], repo.github, sessions=repo.sessions)
+    assert re.search(message, refused_by(listing(repo, "--prune")))
     assert not first.exists() and not second.exists()  # its worktree went before its branch failed
     assert third.is_dir()
     assert branches(repo) == {"main", held, third.name.removeprefix("wt-")}
@@ -1248,11 +1262,11 @@ def test_s002_14_a_worktree_git_refuses_to_remove_stops_the_prune(repo: Checkout
     """A worktree that changed between the judgement and its removal: git refuses it
     without --force, and nothing after it is touched"""
     first, second, third = removable_in_order(repo, "a", "b", "c")
-    judged = judge(repo.git(), repo.github, repo.sessions, dt.datetime.now(dt.UTC))
+    judged = judge(GitTreeReads(repo.git()), repo.pulls, repo.sessions, dt.datetime.now(dt.UTC))
     (second / "late.txt").write_text("written after the check\n", encoding="utf-8")
     rel = os.path.relpath(second, repo.root.resolve())
     with pytest.raises(ReleaseError, match=rf"prune stopped at {rel} \(.+\): git worktree remove .+ failed: .+"):
-        prune(repo.git(), judged, dry_run=False)
+        prune(GitWorktrees(repo.git()), judged, dry_run=False)
     assert not first.exists()
     assert (second / "late.txt").is_file() and third.is_dir()
     assert branches(repo) == {"main", second.name.removeprefix("wt-"), third.name.removeprefix("wt-")}
@@ -1267,13 +1281,13 @@ def rewritten(repo: Checkout, rel: str, branch: str, number: int) -> str:
     local = repo.commit(tree, {name: "X = 1\n"}, "Before the rewrite")
     repo.git(tree).run("push", "-q", "-u", "origin", branch)
     pr = pull_in_origin(repo, number, [{name: "X = 2\n"}])
-    repo.github.merged.append(MergedPull(number, branch, frozenset(pr), "main", frozenset(pr)))
+    repo.pulls.merged.append(EndedPull(number, branch, frozenset(pr), "main", frozenset(pr)))
     squash_on_main(repo, {name: "X = 2\n"}, f"Feature (#{number})")
     return local
 
 
 def test_s002_23_1926_a_rewritten_branch_whose_pr_merged_loses_its_worktree_and_keeps_its_branch(
-    repo: Checkout, capsys: pytest.CaptureFixture[str]
+    repo: Checkout,
 ) -> None:
     """#1926: the merged pull request finds it, but nothing proves its commit landed: the
     listing shows it REMOVABLE with the note, the prune removes its directory only, and a
@@ -1284,12 +1298,11 @@ def test_s002_23_1926_a_rewritten_branch_whose_pr_merged_loses_its_worktree_and_
     judged = repo.judge()[".claude/worktrees/rw"]
     assert (judged.verdict, judged.reason) == (Verdict.REMOVABLE, note)
     before = repo.state()
-    argv = ["--repo", str(repo.root), "worktrees", "--prune"]
-    assert main([*argv, "--dry-run"], repo.github, sessions=repo.sessions) == 0
-    assert rows_by_path(capsys.readouterr().out)[".claude/worktrees/rw"][0] == "WOULD_REMOVE"
+    assert (
+        rows_by_path(text(listing(repo, "--prune", "--dry-run", "--text")))[".claude/worktrees/rw"][0] == "WOULD_REMOVE"
+    )
     assert repo.state() == before
-    assert main(argv, repo.github, sessions=repo.sessions) == 0
-    rows = rows_by_path(capsys.readouterr().out)
+    rows = rows_by_path(text(listing(repo, "--prune", "--text")))
     assert rows[".claude/worktrees/rw"] == ["REMOVED", ".claude/worktrees/rw", "feat/rw", "3d", note]
     assert rows["tmp/wt-landed"] == ["REMOVED", "tmp/wt-landed", "feat/landed", "3d"]
     assert not (repo.root / ".claude/worktrees/rw").exists() and not landed.exists()
@@ -1308,7 +1321,7 @@ def test_s002_23_1926_a_rewritten_branch_with_an_uncommitted_change_is_kept(repo
     assert reasons[".claude/worktrees/edited"] == "uncommitted changes"
     assert reasons[".claude/worktrees/untracked"] == "uncommitted changes"
     before = repo.state()
-    assert main(["--repo", str(repo.root), "worktrees", "--prune"], repo.github, sessions=repo.sessions) == 0
+    text(listing(repo, "--prune", "--text"))
     assert repo.state() == before
     assert (untracked / "notes.txt").is_file()
 
@@ -1316,11 +1329,11 @@ def test_s002_23_1926_a_rewritten_branch_with_an_uncommitted_change_is_kept(repo
 def test_s002_23_1926_a_rewritten_branch_with_an_open_pr_is_kept(repo: Checkout) -> None:
     """A merged pull request from the branch, then another one opened from it: still in use"""
     rewritten(repo, ".claude/worktrees/again", "feat/again", 7)
-    repo.github.pulls = [PullRequest(9, "feat/again")]
+    repo.pulls.pulls = [OpenPull(9, "feat/again")]
     assert repo.reasons()[".claude/worktrees/again"] == "open PR #9"
 
 
-# a fake gh answering `gh pr list` and the pull request read of GhCli.merged_pull_requests
+# a fake gh answering `gh pr list` and the pull request read of WorktreePulls.ended
 # from a JSON file of pull requests, as GitHub would: a `b<i>` connection holds the merged
 # ones with that head, a `c<i>` the closed unmerged ones, and an `n<i>` pull request #N in
 # any state; each call's arguments go to a log, one JSON line each
@@ -1371,8 +1384,8 @@ def pull(number: int, head: str, state: str, oid: str = "", base: str = "main") 
     return {"number": number, "head": head, "state": state, "oid": oid or fake_sha(number), "base": base}
 
 
-def gh_answering(tmp_path: Path, root: Path, pulls: list[dict[str, object]]) -> tuple[GhCli, Path]:
-    """A GhCli whose gh is FAKE_GH answering from pulls, and the log of its calls"""
+def gh_answering(tmp_path: Path, root: Path, pulls: list[dict[str, object]]) -> tuple[WorktreePulls, Path]:
+    """A WorktreePulls whose gh is FAKE_GH answering from pulls, and the log of its calls"""
     where = tmp_path / "fake-gh"
     where.mkdir()
     log = where / "calls.jsonl"
@@ -1382,7 +1395,9 @@ def gh_answering(tmp_path: Path, root: Path, pulls: list[dict[str, object]]) -> 
     tool = where / "gh"
     tool.write_text(f'#!/bin/sh\nexec "{sys.executable}" -I "{where / "gh.py"}" "{data}" "$@"\n', encoding="utf-8")
     tool.chmod(tool.stat().st_mode | stat.S_IXUSR)
-    return GhCli(root, str(tool), ledger=tmp_path / "host-ledger"), log
+    return WorktreePulls(
+        root, lambda cmd: gh_call.run([str(tool), *cmd[1:]], root, ledger=tmp_path / "host-ledger")
+    ), log
 
 
 def graphql_calls(log: Path) -> int:
@@ -1391,7 +1406,7 @@ def graphql_calls(log: Path) -> int:
 
 
 def test_s002_24_2062_a_worktree_whose_pr_closed_unmerged_loses_its_directory_and_keeps_its_branch(
-    repo: Checkout, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    repo: Checkout, tmp_path: Path
 ) -> None:
     """#2062 (D-127): a clean worktree whose pull request closed unmerged, found by its head
     branch or by the number in a `review-<N>` name, is REMOVABLE with its branch kept, as the
@@ -1401,7 +1416,7 @@ def test_s002_24_2062_a_worktree_whose_pr_closed_unmerged_loses_its_directory_an
     review = repo.add(".claude/worktrees/r7", "-b", "review-7")
     reviewed = repo.commit(review, {"r7.py": "R = 1\n"}, "Review of #7")
     gh, log = gh_answering(tmp_path, repo.root, [pull(6, "feat/gone", "CLOSED"), pull(7, "feat/7", "CLOSED")])
-    judged = {j.path: j for j in judge(repo.git(), gh, repo.sessions, dt.datetime.now(dt.UTC))}
+    judged = {j.path: j for j in judge(GitTreeReads(repo.git()), gh, repo.sessions, dt.datetime.now(dt.UTC))}
     notes = {
         ".claude/worktrees/gone": branch_kept("feat/gone", abandoned),
         ".claude/worktrees/r7": branch_kept("review-7", reviewed),
@@ -1409,8 +1424,7 @@ def test_s002_24_2062_a_worktree_whose_pr_closed_unmerged_loses_its_directory_an
     for path, note in notes.items():
         assert (judged[path].verdict, judged[path].reason) == (Verdict.REMOVABLE, note)
     assert graphql_calls(log) == 1  # the closed pull requests come in the same read
-    assert main(["--repo", str(repo.root), "worktrees", "--prune"], gh, sessions=repo.sessions) == 0
-    rows = rows_by_path(capsys.readouterr().out)
+    rows = rows_by_path(text(listing(repo, "--prune", "--text", pulls=gh)))
     for path, note in notes.items():
         assert rows[path][0] == "REMOVED" and rows[path][-1] == note
         assert not (repo.root / path).exists()
@@ -1428,11 +1442,11 @@ def test_s002_24_2062_a_closed_unmerged_pr_with_an_uncommitted_change_is_kept(re
     repo.commit(untracked, {"u.py": "U = 1\n"}, "Untracked")
     (untracked / "notes.txt").write_text("unsaved\n", encoding="utf-8")
     gh, _ = gh_answering(tmp_path, repo.root, [pull(6, "feat/edited", "CLOSED"), pull(7, "feat/untracked", "CLOSED")])
-    reasons = {j.path: j.reason for j in judge(repo.git(), gh, repo.sessions, dt.datetime.now(dt.UTC))}
+    reasons = {j.path: j.reason for j in judge(GitTreeReads(repo.git()), gh, repo.sessions, dt.datetime.now(dt.UTC))}
     assert reasons[".claude/worktrees/edited"] == "uncommitted changes"
     assert reasons[".claude/worktrees/untracked"] == "uncommitted changes"
     before = repo.state()
-    assert main(["--repo", str(repo.root), "worktrees", "--prune"], gh, sessions=repo.sessions) == 0
+    text(listing(repo, "--prune", "--text", pulls=gh))
     assert repo.state() == before
     assert (untracked / "notes.txt").is_file()
 
@@ -1459,7 +1473,7 @@ def test_s002_24_2062_a_reopened_or_newer_open_pr_or_another_base_keeps_the_work
             pull(11, "feat/child", "CLOSED", base="feat/parent"),
         ],
     )
-    judged = {j.path: j for j in judge(repo.git(), gh, repo.sessions, dt.datetime.now(dt.UTC))}
+    judged = {j.path: j for j in judge(GitTreeReads(repo.git()), gh, repo.sessions, dt.datetime.now(dt.UTC))}
     assert {p: (judged[p].verdict, judged[p].reason) for p in judged if p != "."} == {
         ".claude/worktrees/r8": (Verdict.KEPT, "1 commit(s) not landed"),
         ".claude/worktrees/again": (Verdict.KEPT, "open PR #10"),
@@ -1475,7 +1489,7 @@ def test_s002_24_2062_a_merged_pr_by_the_same_name_takes_precedence(repo: Checko
     gh, _ = gh_answering(
         tmp_path, repo.root, [pull(12, "feat/both", "CLOSED"), pull(13, "feat/both", "MERGED", oid=tip)]
     )
-    judged = {j.path: j for j in judge(repo.git(), gh, repo.sessions, dt.datetime.now(dt.UTC))}
+    judged = {j.path: j for j in judge(GitTreeReads(repo.git()), gh, repo.sessions, dt.datetime.now(dt.UTC))}
     both = judged[".claude/worktrees/both"]
     assert (both.verdict, both.reason, both.keeps_branch) == (Verdict.REMOVABLE, None, False)
 
@@ -1497,9 +1511,7 @@ def test_s002_24_2062_gh_reads_closed_unmerged_prs_in_the_same_request(tmp_path:
     out.write_text(json.dumps(answer), encoding="utf-8")
     args = tmp_path / "args.txt"
     bin_dir = fake_tool(tmp_path, "gh", f'printf "%s\\n" "$@" > "{args}"\ncat "{out}"\n')
-    pulls = GhCli(tmp_path, str(bin_dir / "gh"), ledger=tmp_path / "host-ledger").merged_pull_requests(
-        ["feat/x"], [6, 8]
-    )
+    pulls = gh_at(tmp_path, bin_dir).ended(["feat/x"], [6, 8])
     assert [p.number for p in pulls] == [6, 7]
     assert [(p.number, p.head, p.base, p.heads, p.merged) for p in pulls] == [
         (6, "feat/6", "main", frozenset(), False),
@@ -1513,13 +1525,11 @@ def test_s002_24_2062_gh_reads_closed_unmerged_prs_in_the_same_request(tmp_path:
 def test_s002_11_prune_removes_nothing_when_claude_or_gh_fails(repo: Checkout, flags: list[str]) -> None:
     repo.add(".claude/worktrees/done", "-b", "feat/done")
     before = repo.state()
-    argv = ["--repo", str(repo.root), "worktrees", *flags]
-    repo.github.pulls_error = "HTTP 502"
-    with pytest.raises(ReleaseError, match="gh pr list failed: HTTP 502"):
-        main(argv, repo.github, sessions=repo.sessions)
-    repo.github.pulls_error = ""
-    with pytest.raises(ReleaseError, match="claude agents"):
-        main(argv, repo.github, sessions=ClaudeSessions(repo.root, str(repo.root / "no-claude")))
+    repo.pulls.pulls_error = "HTTP 502"
+    assert "gh pr list failed: HTTP 502" in refused_by(listing(repo, *flags))
+    repo.pulls.pulls_error = ""
+    no_claude = ClaudeSessions(repo.root, str(repo.root / "no-claude"))
+    assert "claude agents" in refused_by(listing(repo, *flags, sessions=no_claude))
     assert repo.state() == before
 
 
@@ -1543,3 +1553,34 @@ def test_s044_12_the_factory_counts_kept_shipmill_worktrees_over_seven_days(repo
     )
     assert not found.ok
     assert (found.fixes, found.details) == (("see each kept worktree and why it is kept: shipmill worktrees",), ())
+
+
+# -- S-173-5: the last release's answers, recorded ------------------------------------------------
+
+RECORDED = Path(__file__).parent / "fixtures" / "worktrees" / "recorded.json"
+
+
+def test_s173_5_each_recorded_worktree_gets_the_verdict_reason_and_removal_it_had(tmp_path: Path) -> None:
+    """`recorded.json` is what shipmill 0.415.1's wheel said of the scene's worktrees, listed from two
+    checkouts, on a dry run, pruned and listed again (`fixtures/worktrees/write.py`)"""
+    built = scene.build(tmp_path)
+    recorded = json.loads(RECORDED.read_text(encoding="utf-8"))
+    ended = [EndedPull(p.number, p.head, p.heads, p.base, p.commits, p.merged) for p in built.ended]
+    pulls = FakePulls([OpenPull(*one) for one in built.opened], merged=ended)
+    sessions = FakeSessions([LiveSession(*one) for one in built.live])
+    machine = Machine(lambda root: pulls, lambda root: sessions, lambda: scene.NOW)
+
+    def rows(where: Path, *flags: str) -> list[dict[str, object]]:
+        found = answer(command(worktrees, "--repo", str(where), *flags, machine=machine))["worktrees"]
+        for row in found:
+            if row["created"] is not None:
+                row["created"] = dt.datetime.fromisoformat(row["created"]).isoformat(timespec="seconds")
+        return sorted(found, key=lambda row: str(row["path"]))
+
+    assert rows(built.root) == recorded["listed"]
+    assert rows(built.root / "tmp" / "wt-ahead") == recorded["listed_from_wt_ahead"]
+    assert rows(built.root, "--prune", "--dry-run") == recorded["dry_run"]
+    assert rows(built.root, "--prune") == recorded["pruned"]
+    left = scene.git(built.root, "for-each-ref", "--format=%(refname:short)", "refs/heads").split()
+    assert left == recorded["branches_left"]
+    assert rows(built.root) == recorded["listed_after"]
