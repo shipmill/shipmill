@@ -609,3 +609,8 @@ OPPORTUNITY_PART = re.compile(
     r"#(?P<number>[1-9]\d*) (?:ACCEPTED_INTO goal=(?P<goal>G-[1-9]\d*)"
     r"|GOAL_PROPOSED proposal=#(?P<proposal>[1-9]\d*)|(?P<state>GOAL_PROPOSAL_DUE|NEEDS_GOAL))"
 )
+
+REFS_NAMED = re.compile(rf"#({NUMBER})(?!\d)")  # each `#N` a row names
+REFS_ONLY = re.compile(rf"#{NUMBER}(?: #{NUMBER})*")  # a row's detail that is only `#N` tokens (#1972)
+MARKDOWN_LEAD = re.compile(r"(?:#+|[>*-]) ")  # one leading markdown marker (S-138-2)
+UNPRINTED = re.compile(r"[\x00-\x1f\x7f-\x9f]")  # control characters, C0 and C1
