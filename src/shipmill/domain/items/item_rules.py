@@ -25,6 +25,7 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import GOAL_ID, NON_GOAL_ID, SEGMENT, glob_regex
 from shipmill.domain.items import answers, command_marks, item_marks, item_text, label_registry, plan_rule, readings
 from shipmill.domain.items import label as labels_of
+from shipmill.domain.items.clause import UNHELD, HoldState
 from shipmill.domain.items.holder import Holder
 from shipmill.domain.items.item import Closed, ItemFacts, PullLink, PullState, Remark, TextFacts
 from shipmill.domain.items.item_text import (
@@ -165,15 +166,14 @@ RELAYED = "relayed"  # the end of a DECIDED note read from a relay, which tier 6
 
 
 CLOSED_STATES = ("CLOSED", "NOT_PLANNED", "MERGED")  # a hold in one of these holds nothing
-# Spec 130 (S-130-11): the states a candidate for build work reads without its holds, and a hold's
-# state as its start record names it; a hold read in no such state (unread) holds, so reads open
-CANDIDATES = ("NEEDS_PR", "UNBLOCKED")
+# Spec 130 (S-130-11): a hold's state as its start record names it; one read in no such state (unread)
+# holds, so reads open
 HOLD_STATES = {
-    "OPEN": "open",
-    "MERGED": "merged",
-    "CLOSED": "closed",
-    "NOT_PLANNED": "closed",
-    "CLOSED_UNMERGED": "closed",
+    "OPEN": HoldState.OPEN.value,
+    "MERGED": HoldState.MERGED.value,
+    "CLOSED": HoldState.CLOSED.value,
+    "NOT_PLANNED": HoldState.CLOSED.value,
+    "CLOSED_UNMERGED": HoldState.CLOSED.value,
 }
 
 
@@ -456,7 +456,7 @@ def start_hold(
     return {
         "kind": kind,
         "on": f"{ref[0]}/{ref[1]}#{ref[2]}",
-        "state": HOLD_STATES.get(state or "", "open"),
+        "state": HOLD_STATES.get(state or "", HoldState.OPEN.value),
         "until": until,
         "vetoed": vetoed,
         "pr": None,
@@ -468,9 +468,9 @@ def start_record(state: str, unheld: str, holds: list[dict[str, Any]]) -> dict[s
     candidate reads NEEDS_PR or UNBLOCKED, or reads BLOCKED where its read without its holds
     (unheld) reads one of them; the record names that state and every hold. Data for the gate:
     the issue's state and note stay as read"""
-    if state in CANDIDATES:
+    if state in UNHELD:
         return {"unheld": state, "holds": holds}
-    if state == "BLOCKED" and unheld in CANDIDATES:
+    if state == "BLOCKED" and unheld in UNHELD:
         return {"unheld": unheld, "holds": holds}
     return None
 
@@ -3749,7 +3749,7 @@ class TriageRules:
         state = state_of(facts)
         context, _ = repos(facts.ref.repo)
         number = facts.number
-        if state not in (*CANDIDATES, "BLOCKED") or context.gates[number] is not None:
+        if state not in (*UNHELD, "BLOCKED") or context.gates[number] is not None:
             return None
         setup, bot = self.setup, self.setup.bot_login
         opens = {

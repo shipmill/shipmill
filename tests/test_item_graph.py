@@ -14,7 +14,9 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_facts, item_list, marker_text, model, present, start
+from shipmill import item_facts, item_list, marker_text, model, present
+from shipmill.domain.gate import start
+from shipmill.domain.gate.start_record import Start, parse_start
 from shipmill.domain.items import graph_build
 from shipmill.domain.items.graph_build import DEPTH
 from shipmill.model import (
@@ -220,9 +222,9 @@ def root_node() -> dict[str, Any]:
     }
 
 
-def record(*holds: Mapping[str, object]) -> start.Start:
+def record(*holds: Mapping[str, object]) -> Start:
     found = {"unheld": "NEEDS_PR", "holds": [{"until": None, "vetoed": None, "pr": None} | dict(h) for h in holds]}
-    ((_, parsed),) = start.parse_start({"10": found})
+    ((_, parsed),) = parse_start({"10": found})
     return parsed
 
 
@@ -496,7 +498,7 @@ FORBIDDEN = {
     "shipmill.item_cache",
     "shipmill.item_list",
     "shipmill.items_show",
-    "shipmill.start",
+    "shipmill.domain.gate.start",
     "shipmill.ops.claim",
     "shipmill.gate",
     "shipmill.walk",

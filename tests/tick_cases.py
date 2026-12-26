@@ -55,6 +55,9 @@ from shipmill import walk as old_walk
 from shipmill.claude_pause import credential_id
 from shipmill.claude_token import ApiKey, Token
 from shipmill.cli import _gate_exit
+from shipmill.domain.gate.start import Held
+from shipmill.domain.items.clause import Clause
+from shipmill.domain.items.holder import Holder
 from shipmill.errors import ReleaseError
 from shipmill.host.git import Git
 from shipmill.policy.sandbox import MACOS
@@ -66,6 +69,10 @@ GOLDEN = ROOT / "tests" / "golden" / "gate"
 RECORD = "SHIPMILL_TICK_RECORD"  # set: write the golden files instead of comparing with them
 VERSION = Version(9, 9, 9)  # the gate's version where a test gives none
 SHOWN = 8  # the differences a failure names
+# S-173-14 typed a hold's holder. For these clauses it was the text of the item when that item is of the same
+# repo, which now reads nobody with the item in `on`. The golden files keep the text, so the comparison
+# writes it the old way; any other holder is compared as it is. It goes with the golden files (slice 22)
+ITEMS_OWN = (Clause.BLOCKER, Clause.SPEC, Clause.REVERT)
 
 type Json = Any
 type Effect = dict[str, Json]
@@ -289,6 +296,8 @@ def plain(value: object) -> Json:
         if len(names) == 1:
             return plain(getattr(value, names[0]))
         held = {n: plain(getattr(value, n)) for n in names}
+        if isinstance(value, Held) and value.clause in ITEMS_OWN and value.holder is Holder.NOBODY and value.on:
+            held["holder"] = str(value.on)
         return {n: v for n, v in held.items() if v is not None and v is not False and v not in ("", [], {})}
     raise TypeError(f"a tick's record can't hold {type(value).__name__}: {value!r}")
 

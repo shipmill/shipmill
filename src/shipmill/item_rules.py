@@ -5,7 +5,6 @@ from shipmill.domain.grammar import glob_regex as glob_regex
 from shipmill.domain.items.item_rules import ACCEPTED_PLANS as ACCEPTED_PLANS
 from shipmill.domain.items.item_rules import ACCEPTED_SPECS as ACCEPTED_SPECS
 from shipmill.domain.items.item_rules import APP_GOAL_PROPOSAL_NOTE as APP_GOAL_PROPOSAL_NOTE
-from shipmill.domain.items.item_rules import CANDIDATES as CANDIDATES
 from shipmill.domain.items.item_rules import CHECK_AFTER_FORMAT as CHECK_AFTER_FORMAT
 from shipmill.domain.items.item_rules import CHECK_TITLE as CHECK_TITLE
 from shipmill.domain.items.item_rules import CLOSABLE as CLOSABLE

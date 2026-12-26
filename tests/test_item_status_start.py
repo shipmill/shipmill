@@ -6,8 +6,9 @@ import json
 
 import pytest
 
+from shipmill.domain.gate.start_record import Hold, Start
+from shipmill.domain.items.clause import HoldState, Kind
 from shipmill.errors import ReleaseError
-from shipmill.start import Hold, HoldState, Kind, Start
 from shipmill.status import parse_issues
 from tests.test_status_picture import REPO
 

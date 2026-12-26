@@ -12,10 +12,10 @@ from shipmill.model import PRECEDENCE, Condition, Holder, Who, carrier, own_hold
 
 SRC = Path(model.__file__).parent
 MOVED = {"Holder", "Step", "Kind", "Who", "Condition", "ItemRef", "Waiter", "Item"}
-FORMER = ("triage_states", "item_status", "item_links", "item_records")  # status_summary went with #3048
+FORMER = ("triage_states", "item_status", "item_links")  # status_summary went with #3048, item_records with spec 173
 # S-146-1: item_links.Step is the hand-off's sentence (S-088-13, inventory 2.4), another concept
 OTHER_CONCEPT = {("item_links", "Step")}
-READERS = {"item_status", "item_links", "item_records", "status_summary", "status", "walk", "gate"}
+READERS = {"item_status", "item_links", "status_summary", "status", "walk", "gate"}
 FOLDED_ORDER = (Holder.ATTENTION, Holder.MAINTAINER, Holder.AGENT, Holder.NOBODY)  # spec 091's four
 
 

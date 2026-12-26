@@ -128,6 +128,16 @@ HELD_HEAD = re.compile(r"\Aproject #(\d+) held\Z")
 HOLD_ITEM = re.compile(r"(?P<repo>[\w.-]+/[\w.-]+)#(?P<number>[1-9]\d*)")
 HOLD_PULL = re.compile(r"#(?P<number>[1-9]\d*)")
 START_NUMBER = re.compile(r"[1-9]\d*")
+# The start predicate (`domain.gate.start`): a head branch a `Stack on:` line may name, a ref-safe token with
+# no `..`, `//`, `@{`, leading `-` or `/`; a state note that lists the item's linked pull requests and nothing
+# else (`#P:open #Q:merged(part)`, #3119), and its first open one
+STACK_BRANCH = re.compile(r"(?!-)(?!/)(?!.*\.\.)(?!.*//)[A-Za-z0-9._/-]+")
+PULL_LIST = re.compile(r"#[1-9]\d*:[a-z_]+(?:\(part\))?(?: #[1-9]\d*:[a-z_]+(?:\(part\))?)*")
+OPEN_LISTED = re.compile(r"#(?P<number>[1-9]\d*):open\b")
+# A state note's waits (`domain.gate.triage_line.note_waits`): an open or draft pull request of an issue in
+# progress, and an item a blocked one waits on with its state
+NOTE_PULL = re.compile(r"(?<![\w/])#(\d+):(?:open|draft)\b")
+NOTE_WAIT = re.compile(r"(?P<ref>[\w.-]+/[\w.-]+#\d+):(?P<state>\w+)")
 # The merge gate's checks (`domain.gate.check_entries`): the run and the job an Actions URL names, `page` the
 # run's own URL, and the check run another app's URL names, as a `repairs=` URL names a base's failed run
 WORKFLOW_RUN_URL = re.compile(

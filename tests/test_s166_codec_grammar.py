@@ -17,10 +17,10 @@ from shipmill import (
     history,
     marker_text,
     model,
-    walk,
 )
 from shipmill.domain import grammar
 from shipmill.domain.gate import claim
+from shipmill.domain.gate.item_identity import subjects
 from shipmill.domain.marks import codec
 from shipmill.domain.marks import config_marks as domain_config_marks
 from shipmill.errors import ReleaseError
@@ -251,6 +251,6 @@ def test_3354_the_gates_own_rows_name_no_number_over_the_bound() -> None:
     long = grammar.LARGEST + 1
     row = Finding("PRS_OPEN", "pulls", f"#7 #{grammar.LARGEST}", True, ())
     over = dataclasses.replace(row, detail=f"#7 #{long}")
-    assert history.numbers(row) == [7, grammar.LARGEST] == list(walk.subjects(row) or ())
-    assert history.numbers(over) == [] and walk.subjects(over) is None
+    assert history.numbers(row) == [7, grammar.LARGEST] == list(subjects(row) or ())
+    assert history.numbers(over) == [] and subjects(over) is None
     assert history.numbers(dataclasses.replace(row, state="ISSUES", detail=f"NEW #{long} #8")) == [8]

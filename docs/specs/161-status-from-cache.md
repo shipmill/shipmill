@@ -407,7 +407,7 @@ The build, in three pull requests, after spec 158 section 11's first:
   `present.text_of` of it by `views.ITEM`, on the same cache, gate state and clock
   - Amended by spec 162 (D-213): `items show N --json` prints `present.json_of` of a `model.ItemGraph` and its text
     `present.graph_text` of it (S-162-16, S-162-17)
-- S-161-4: the answer's `start` is `src/shipmill/start.py`'s answer over the derived readings of
+- S-161-4: the answer's `start` is `src/shipmill/domain/gate/start.py`'s answer over the derived readings of
   the repo's open set: on a fixture at the `wip` limit and one at the `questions` limit, a
   candidate's `start.holds` names that clause, its holder and what clears it, as `status --item
   --json`'s `start` did before this spec; a non-candidate's is `candidate` false
@@ -439,10 +439,10 @@ The build, in three pull requests, after spec 158 section 11's first:
   `model.AS_IS` lists no repo and `max_age` `model.AS_IS` serves a row of any age, as `items show`
   reads by default
 - S-161-16: an AST check finds that `items show` reaches its answer through `items_show.answer`
-  alone, that no module but `src/shipmill/start.py` computes a start predicate clause, and that
+  alone, that no module but `src/shipmill/domain/gate/start.py` computes a start predicate clause, and that
   `src/shipmill/present.py` imports no module that reads GitHub, the cache or the clock and names
   no field of any answer
-  - Amended by spec 162 (D-213): the check also finds that no module but `src/shipmill/start.py` builds a `model.Take` and no module but `src/shipmill/item_graph.py` a `model.Edge`; `present.graph_text` reads the graph alone and knows the graph's shape, D-213 refining D-201 for it (S-162-4, S-162-9, S-162-18)
+  - Amended by spec 162 (D-213): the check also finds that no module but `src/shipmill/domain/gate/start.py` builds a `model.Take` and no module but `src/shipmill/item_graph.py` a `model.Edge`; `present.graph_text` reads the graph alone and knows the graph's shape, D-213 refining D-201 for it (S-162-4, S-162-9, S-162-18)
   - Amended by spec 169 (slice 6): the answer is `src/shipmill/ops/item_answer.py`'s `answer` and `goal_graph`, which `read` of `src/shipmill/commands/items_show.py` alone calls for the command, and the module that builds a `model.Edge` is `src/shipmill/domain/graph_build.py`
 - S-161-17: `shipmill status --item N`, `shipmill status --item G-n`, `shipmill queue` and
   `shipmill status --summary` each exit 2 naming `shipmill items show N`, `shipmill items show

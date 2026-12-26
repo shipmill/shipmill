@@ -18,6 +18,7 @@ import pytest
 from shipmill.agents import AgentsConfig, Mode
 from shipmill.autonomy import Hold
 from shipmill.claude_pause import LOGIN, Pause, save_pause
+from shipmill.domain.gate.item_identity import item_key
 from shipmill.domain.gate.walk_records import SweepFailed
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
@@ -37,7 +38,7 @@ from shipmill.host.git import Git
 from shipmill.host_pause import HostPause, HostSeams, save_host_pause
 from shipmill.model import ItemRef
 from shipmill.store.walk_records import CURSOR, SWEEP, SWEEP_FAILED, Swept, save_sweep_failed, save_swept
-from shipmill.walk import CURSOR_OVERLAP, HANDED, Changes, End, Flight, Hand, Handed, WaitedItem, item_key
+from shipmill.walk import CURSOR_OVERLAP, HANDED, Changes, End, Flight, Hand, Handed, WaitedItem
 
 from .test_gate import NO_PRUNE, FakeClaude, checkout, host
 from .test_gate_parked_holds import BEFORE, HEAD, SHA, Bodies

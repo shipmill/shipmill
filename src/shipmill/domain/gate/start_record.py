@@ -1,36 +1,15 @@
 """Spec 169 section 6: a candidate's start record (S-130-11), as the triage read and `state watch`
 print it and the start predicate reads it: the state the issue reads without its holds, and each
-hold. Lifted from `start.py`, which imports each name back, so the watch's row carries it with no
-import of the predicate.
+hold, and the one parse of it (`start_of`). Apart from the predicate (`domain.gate.start`), so the
+watch's row carries it with no import of the clauses.
 """
 
 import datetime as dt
 from dataclasses import dataclass
-from enum import StrEnum
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import HOLD_ITEM, HOLD_PULL, START_NUMBER
-
-
-class Kind(StrEnum):
-    """A start record's hold kind, as triage_state.py --json gives it (S-130-11)"""
-
-    BLOCKER = "blocker"
-    SPEC = "spec"
-    REVERT = "revert"
-    VETO = "veto"
-    FOUND = "found"  # spec 165: a self-found issue's hold on itself, until the maintainer's +1 (S-165-6)
-
-
-class HoldState(StrEnum):
-    """The state of the item a hold is on (S-130-11)"""
-
-    OPEN = "open"
-    CLOSED = "closed"
-    MERGED = "merged"
-
-
-UNHELD = frozenset({"NEEDS_PR", "UNBLOCKED"})  # the states a candidate reads without its holds
+from shipmill.domain.items.clause import UNHELD, HoldState, Kind
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,6 +107,16 @@ def start_json(records: tuple[tuple[int, Start], ...]) -> dict[str, object]:
     return {str(n): {"unheld": r.unheld, "holds": [hold_json(h) for h in r.holds]} for n, r in records}
 
 
+def start_of(number: str, value: object) -> Start:
+    """One candidate's start record, {unheld, holds}; anything else is refused, never guessed. The one
+    parse of it (S-173-14): the watch, the gate, `status` and `items show` read a record here"""
+    if not isinstance(value, dict) or set(value) != {"unheld", "holds"} or not isinstance(value["holds"], list):
+        raise refused(number, value, "a record needs exactly unheld and holds")
+    if not isinstance(value["unheld"], str) or value["unheld"] not in UNHELD:
+        raise refused(number, value, "unheld must be NEEDS_PR or UNBLOCKED")
+    return Start(value["unheld"], tuple(hold_of(number, h) for h in value["holds"]))
+
+
 def parse_start(found: object) -> tuple[tuple[int, Start], ...]:
     """A row's start records (S-130-11): an object mapping each candidate's number, as a string,
     to {unheld, holds}; anything else is refused, never guessed"""
@@ -137,9 +126,5 @@ def parse_start(found: object) -> tuple[tuple[int, Start], ...]:
     for key, value in found.items():
         if not isinstance(key, str) or START_NUMBER.fullmatch(key) is None:
             raise ShipmillError(f"watch_state.py's start names {str(key)[:50]!r}, not an issue number")
-        if not isinstance(value, dict) or set(value) != {"unheld", "holds"} or not isinstance(value["holds"], list):
-            raise refused(key, value, "a record needs exactly unheld and holds")
-        if not isinstance(value["unheld"], str) or value["unheld"] not in UNHELD:
-            raise refused(key, value, "unheld must be NEEDS_PR or UNBLOCKED")
-        records.append((int(key), Start(value["unheld"], tuple(hold_of(key, h) for h in value["holds"]))))
+        records.append((int(key), start_of(key, value)))
     return tuple(records)  # in the order printed, so the snapshot prints them back as they were

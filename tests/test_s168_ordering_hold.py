@@ -9,27 +9,16 @@ from pathlib import Path
 import pytest
 
 from shipmill import item_rules
+from shipmill.domain.gate.start import Candidate, IssueTake, clauses, gather, holds, take
+from shipmill.domain.gate.start_record import Hold, Start, parse_start
 from shipmill.domain.gate.walk_records import ListedMark
+from shipmill.domain.items.clause import Clause, HoldState, Kind
 from shipmill.findings import Finding
 from shipmill.gate import Action, state_dir
 from shipmill.host.git import Git
 from shipmill.item_list import Blocker, Listed, Listing
 from shipmill.model import Action as TakeAction
 from shipmill.model import Answer, ItemRef, Take
-from shipmill.start import (
-    Candidate,
-    Clause,
-    Hold,
-    HoldState,
-    IssueTake,
-    Kind,
-    Start,
-    clauses,
-    gather,
-    holds,
-    parse_start,
-    take,
-)
 from shipmill.store.walk_records import Swept
 from shipmill.walk import Changes, Hand, Handed, Pick, Walked, due_items, freed_issue
 

@@ -10,7 +10,8 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Any, Protocol
 
-from shipmill.domain.gate.start_record import Start, parse_start
+from shipmill.domain.gate.start_record import Start
+from shipmill.domain.gate.start_record import start_of as record_of
 from shipmill.domain.gate.triage_line import TriageIssue as Issue
 from shipmill.domain.gate.triage_line import kept_of
 from shipmill.domain.grammar import LOGIN, REF
@@ -93,8 +94,7 @@ def start_of(raw: Mapping[str, Any], number: int) -> Start | None:
     """S-130-11: a line's start record, read as watch_state.py reads it; None without one"""
     if "start" not in raw:
         return None
-    ((_, record),) = parse_start({str(number): raw["start"]})
-    return record
+    return record_of(str(number), raw["start"])
 
 
 def holder_of(raw: Mapping[str, Any]) -> Holder | None:
@@ -268,6 +268,3 @@ def opportunity_states(facts: Rowed) -> dict[int, re.Match[str]]:
             raise unreadable(OPPORTUNITY_STATE, part)
         found[int(state["number"])] = state
     return found
-
-
-WAIT = re.compile(r"(?P<ref>[\w.-]+/[\w.-]+#\d+):(?P<state>\w+)")

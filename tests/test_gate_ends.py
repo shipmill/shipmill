@@ -11,11 +11,12 @@ from types import ModuleType
 import pytest
 
 from shipmill.agents import Mode
+from shipmill.domain.gate.item_identity import item_key
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
 from shipmill.gate import RECORD, Action, Launch, Process, save_launch, session_end, session_log, state_dir
 from shipmill.host.git import Git
-from shipmill.walk import HANDED, End, Hand, Handed, Head, item_key
+from shipmill.walk import HANDED, End, Hand, Handed, Head
 
 from .test_gate import FakeClaude, checkout
 from .test_gate_headless import PID, STARTED

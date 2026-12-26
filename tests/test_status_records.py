@@ -1,5 +1,5 @@
 """Spec 094's rules that outlive `shipmill queue`'s records (dropped in #3048, see D-205): what an
-issue waits on (item_records.waits_on, which the gate's walk reads), triage_state.py's holder of
+issue waits on (triage_line.waits_on, which the gate's walk reads), triage_state.py's holder of
 an item assigned to the maintainer, the first holder in order, which verdicts are the
 maintainer's to accept (item_status.accepts), and triage_state.py's parent, proposal and grouped
 fields"""
@@ -9,9 +9,9 @@ from pathlib import Path
 
 import pytest
 
+from shipmill.domain.gate.triage_line import waits_on
 from shipmill.domain.items.item_rules import held_by
 from shipmill.errors import ReleaseError
-from shipmill.item_records import waits_on
 from shipmill.item_status import accepts
 from shipmill.model import Condition, Holder, ItemRef, Who, own_holder
 from shipmill.status import Issue, parse_issues

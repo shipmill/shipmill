@@ -8,11 +8,13 @@ import ast
 import datetime as dt
 import importlib
 import typing
+from pathlib import Path
 
 import pytest
 
-from shipmill import autonomy, domain, item_list, label_registry, model, start, triage_states
+from shipmill import autonomy, domain, item_list, label_registry, model, triage_states
 from shipmill.domain import author
+from shipmill.domain.gate import start
 from shipmill.domain.items import clause, hub, label, readings, repo_reads, source, stage, verdict
 from shipmill.domain.items import triage_states as domain_triage_states
 
@@ -56,14 +58,17 @@ def test_s166_10_clause_hub_item_source_repo_reads_and_verdict_store_are_declare
     assert model.ItemSource is domain.ItemSource and model.VerdictStore is domain.VerdictStore
 
 
+START = Path(start.__file__)
+
+
 def test_s166_10_start_imports_clause_from_domain() -> None:
     """S-166-10 (M-4): `start.py` declares no `Clause` and imports it from `domain`; the model
     names it with no type-only import of `start`, so `ClauseHold`'s annotations resolve"""
-    tree = ast.parse((SRC / "start.py").read_text(encoding="utf-8"))
+    tree = ast.parse(START.read_text(encoding="utf-8"))
     assert "Clause" not in {n.name for n in ast.walk(tree) if isinstance(n, ast.ClassDef)}
-    found = {imp.target for imp in imports(SRC, SRC / "start.py") if "Clause" in imp.names}
+    found = {imp.target for imp in imports(SRC, START) if "Clause" in imp.names}
     assert found == {"shipmill.domain.items.clause"}
-    assert start.Clause is domain.Clause
+    assert typing.get_type_hints(start.Held)["clause"] is domain.Clause
     assert [c.value for c in domain.Clause] == [
         "blocker",
         "spec",
@@ -77,7 +82,7 @@ def test_s166_10_start_imports_clause_from_domain() -> None:
         "found",  # spec 165 (S-165-6): last
     ]
     model_imports = {imp.target for imp in imports(SRC, SRC / "model.py")}
-    assert "shipmill.start" not in model_imports
+    assert "shipmill.domain.gate.start" not in model_imports
     assert typing.get_type_hints(model.ClauseHold)["clause"] is domain.Clause
 
 

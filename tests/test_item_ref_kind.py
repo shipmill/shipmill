@@ -15,12 +15,12 @@ import pytest
 
 from shipmill import item_list, milestones, model, status, walk
 from shipmill.domain.gate import pull_change
+from shipmill.domain.gate.triage_line import waits_on
 from shipmill.domain.items import pool_findings, pool_record
 from shipmill.domain.items.pool_item import PoolItem
 from shipmill.domain.items.pool_proposal import ProposalKind, proposal_id, ref_of
 from shipmill.domain.items.pull_plan import plan_serves
 from shipmill.errors import ReleaseError
-from shipmill.item_records import waits_on
 from shipmill.model import ItemFacts, ItemRef, Kind
 from shipmill.status import parse_issues
 
@@ -155,7 +155,7 @@ def test_s153_4_the_records_references_are_item_refs() -> None:
 
 
 def blocked(note: str) -> status.Issue:
-    """#3, as the gate's walk reads it (item_records.waits_on gives its record's waits_on)"""
+    """#3, as the gate's walk reads it (triage_line.waits_on gives its record's waits_on)"""
     return lines(note)[0]
 
 

@@ -186,7 +186,7 @@ Writes to an item:
 | `model.Placement` | a reading placed through its chain: `holder: Holder`, `chain`, `root`, `clears`, `blocks` (S-149-3) | `model` | `ops/item_answer`, `walk` |
 | `model.PullRow` | what decides a waiting pull request's holder: its watch `row`, `draft`, `maintainers`, `elsewhere` (S-141-4) | `item_rules`, `walk` | `item_rules`, `walk` |
 | `start.IssueTake`, `start.PullTake`, `start.GoalTake` | what an issue's, a pull request's and a goal's take reads for the item graph (spec 162 section 3); an issue's `own: Holder`, a goal's `holder: Holder \| None` | `ops/item_answer` | `ops/item_answer` |
-| `start.Held.holder` | the holder of a clause that holds a start candidate, as text: a holder word, or the waited item's reference (2.10) | `start` | `walk` |
+| `start.Held.holder` | the holder of a clause that holds a start candidate, a `Holder`; `nobody` with an item in `on` is that item's own (2.10) | `start` | `walk` |
 
 ### 1.4 State
 
@@ -243,9 +243,9 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 | `command_marks.WaitMark` | a waits-on pair: the `item: ItemRef` waited on, and `turn` (a turn behind it in the merge order, which holds nothing) | `command_marks`, `ops/link` | `item_facts`, `ops/link`, `forge/relation` |
 | `ops.wait.Wait`, `domain/items/relations.RelationHub` | `shipmill wait`'s request (`number`, `on` as text, `why`, `turn`, spec 147), and the GitHub calls a link needs, which `forge.relation.Relations` makes | `commands/wait`, `forge/relation` | `ops/link`, `ops/wait`, `ops/project_check` |
 | `start.Candidate` | an issue the start predicate is asked about: `number` and its start record | `ops/item_answer`, `walk` | `ops/item_answer`, `walk` |
-| `domain/gate/start_record.Hold`, `domain/gate/start_record.HoldState` | one hold of a start record: `kind: Kind` (blocker, spec, revert, veto, found), `on` (`owner/repo#N` text), `state: HoldState` (open, closed, merged), `until`, `vetoed`, `pr: int` (S-130-11) | `start` (`hold_of`) | `start` |
-| `domain/gate/start_record.Start` | a candidate's start record, `unheld` (the state it reads without its holds) and its `holds`, one type for the start predicate and the watch (2.9); `start` imports the names back (#3416) | `domain/gate/start_record`, `state/watch` | `start`, `state/watch`, `domain/gate/watch_row` |
-| `start.Held` | a clause that holds a candidate: `clause`, `reason`, `clears`, `holder` (text, 2.10), `on: ItemRef` (spec 162 section 3) | `start` | `walk` |
+| `domain/gate/start_record.Hold`, `domain/items/clause.HoldState` | one hold of a start record: `kind: Kind` (blocker, spec, revert, veto, found), `on` (`owner/repo#N` text), `state: HoldState` (open, closed, merged), `until`, `vetoed`, `pr: int` (S-130-11) | `domain/gate/start_record` (`hold_of`) | `start` |
+| `domain/gate/start_record.Start` | a candidate's start record, `unheld` (the state it reads without its holds) and its `holds`, one type for the start predicate and the watch (2.9); its words are `domain/items/clause`'s (#3625) | `domain/gate/start_record`, `state/watch` | `start`, `state/watch`, `domain/gate/watch_row` |
+| `start.Held` | a clause that holds a candidate: `clause`, `reason`, `clears`, `holder: Holder`, `on: ItemRef` (spec 162 section 3) | `start` | `walk` |
 | `domain/items/chain.ChainItem.holds` | the items it waits on, each with its state | `forge/chain_reads` | `domain/items/chain` |
 | Dict: `triage_state.py`'s note | `owner/repo#5:open` on a BLOCKED line | `triage_state.py` | `triage_line.Issue.note` |
 
@@ -413,7 +413,7 @@ by one table (`model.WHO_HOLDER`); Part 5 step 2 allowed either. Left over, not 
 the state table's row keeps its holder as text (`item_rules.StateRow.holder: str`,
 `item_rules.py:2501`, and `item_rules.held_by` returns `str`, `item_rules.py:2760`), typed only
 when `triage_states` loads it; since #3114 the table lives in the package, so the text is no
-longer a script boundary (Part 5 step 8). A start clause's holder is text of its own (2.10).
+longer a script boundary (Part 5 step 8).
 
 Since spec 146 (#2648) `model.Holder` is the one item holder, with spec 091's fold as its `line`:
 `status_summary.Holder` and `FOLD` are gone. Since spec 161 (#3048) `queue`, `status --summary`,
@@ -539,32 +539,16 @@ keeps them: `walk.Pull.asked` and `.conflicting` carry the same two facts per pu
 
 ### 2.9 A start record's hold, parsed twice
 
-**Status: partly closed** (new in #3246): the watch reads the part into the
-start predicate's own types, with no types or vocabularies of its own (S-169-28), and they live in
-`domain/gate/start_record.py`, which `start.py` imports back (#3416). The `start` part of the triage read's JSON line, which
-`item_rules.start_hold` and `start_record` write (`item_rules.py:450`, `:466`), is read twice. The
-start predicate reads it, from the triage line through `status.start_of` (`status.py:512`) or from
-the watch's `--json` (`start_record.parse_start`), into `start_record.Start` and its
-`start_record.Hold`s through `start_record.hold_of` (`kind: Kind`, `state: HoldState`, `until` a time, `pr` an `int`), and the watch builds the
-same types from the triage line in its own `start_of`, which words its refusals for a person.
-`item_rules` writes from a second pair of vocabularies, `CANDIDATES` and `HOLD_STATES`
-(`item_rules.py:170`, `:171`), the first the same set as `start_record.UNHELD`. They agree today: no case
-shows a disagreement. A kind or state added to one reaches the other only by hand, as in 2.8, and
-both are package code, so no script boundary keeps the second.
+**Status: resolved** by #3625. `domain/gate/start_record.start_of` is the one parse of a start record
+into `Start` and its `Hold`s: the watch, the gate, `status` and `items show` read a record there. Its
+vocabularies, `Kind`, `HoldState` and `UNHELD`, are declared once, in `domain/items/clause.py`, and
+`domain/items/item_rules.py`, which writes the records, names them from there.
 
 ### 2.10 A start clause's holder: a holder word or an item
 
-**Status: open** (new in #3246). `start.Held.holder` is text (`start.py:177`): the clauses write
-`maintainer`, `agent`, `elsewhere` or `nobody` (`start.py:33` to `36`, the words of `model.Holder`),
-but a blocker, spec or revert clause on an item of the same repo writes the item's reference
-instead, as written, through `holder_of` (`start.py:181` to `183`, called at `start.py:218`,
-`:230`, `:244`, `:260`), and the walk parses the field back into the item's number
-(`walk.clause_of`, `walk.py:2751` to `2755`).
-
-Case: a NEEDS_PR issue blocked by an open issue `#12` of its own repo reads a `Held` whose
-`holder` is the item's reference as text (`owner/repo#12`), while the same blocker in another
-repo reads `elsewhere`, a `model.Holder` value. Since spec 162 the clause carries the item apart, as `Held.on: ItemRef`, so the holder can
-be a `model.Holder`.
+**Status: resolved** by #3625. `start.Held.holder` is a `Holder`. A blocker, spec or revert on an item of
+the same repo reads `nobody` with the item in `Held.on`, and the walk takes the item from there; on another
+repo's item it reads `elsewhere`.
 
 ### 2.11 Two session ids
 
@@ -654,7 +638,7 @@ nothing.
    concept; a goal's `projects` and `none` become values or are mapped at the script's boundary.
    **Done** (specs 146, 152, 161: `model.Holder`, `Who` a concept of its own mapped by
    `model.WHO_HOLDER`, the words mapped by `GOAL_HOLDER` and `HEAD_HOLDER`); the state table's
-   holder as text goes with step 8, and a start clause's holder as text (2.10) is left
+   holder as text goes with step 8
 3. **Item kind and reference** (2.2, 2.6): one `ItemRef` (repo, number) with one comparison and a
    kind enum, trust carried apart from the kind; replaces `LinkRef`, `IssueRef`, `chains.Ref`,
    `Waited` and the `owner/repo#N` strings in JSON. **Partly done**: `model.ItemRef` and
@@ -696,9 +680,7 @@ nothing.
     script boundary); moved as they are. **Partly done**: the claim's types moved into
     `claim_lease` (#3178); the decision's, opportunity's and plan's are where Part 1 finds them
 12. **Start record** (2.9): one start record and one parse of it, read by the start predicate
-    and the watch alike, with one copy of its vocabularies (today `start_record.Kind`, `HoldState` and
-    `UNHELD`, and `item_rules.CANDIDATES` and `HOLD_STATES`). **Partly done**: the watch
-    has no copy left (S-169-28); `item_rules` has its own
+    and the watch alike, with one copy of its vocabularies. **Done** (#3625)
 
 ## Part 6: How the class list was checked
 

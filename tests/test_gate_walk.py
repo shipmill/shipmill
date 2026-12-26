@@ -18,6 +18,7 @@ import pytest
 from shipmill.agents import AgentsConfig, Mode
 from shipmill.autonomy import Autonomy, AutonomyPolicy, Hold
 from shipmill.config import Table
+from shipmill.domain.gate.item_identity import item_key
 from shipmill.domain.gate.walk_records import Cursor, SweepFailed, phase_point
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
@@ -61,7 +62,6 @@ from shipmill.walk import (
     Pull,
     WaitedItem,
     check,
-    item_key,
     sweep_due,
     window_change,
 )

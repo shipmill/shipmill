@@ -114,7 +114,10 @@ from shipmill.domain.gate.gate_records import minutes_between as minutes_between
 from shipmill.domain.gate.gate_records import refused_suffix as refused_suffix
 from shipmill.domain.gate.gate_records import upgrade_fix as upgrade_fix
 from shipmill.domain.gate.gate_session import GateSession, ItemLine
+from shipmill.domain.gate.item_identity import claimable, cut, hand_subject, item_key, stack_on, subject_key
+from shipmill.domain.gate.item_identity import subjects as subjects_of
 from shipmill.domain.gate.session_waits import Asked, Wait, Waiting
+from shipmill.domain.gate.start import Room, clauses, safe_branch
 from shipmill.domain.gate.walk_records import (
     WAITING_TIER,
     Cursor,
@@ -130,7 +133,6 @@ from shipmill.findings import ISSUES
 from shipmill.findings import NEEDS_DECISION as NEEDS_DECISION
 from shipmill.findings import PRS_OPEN as PRS_OPEN
 from shipmill.findings import Finding as Finding
-from shipmill.findings import fingerprint as fingerprint
 from shipmill.findings import parse_findings as parse_findings
 from shipmill.findings import waiting_items as waiting_items
 from shipmill.forge.held_merges import last_held_merge
@@ -205,7 +207,6 @@ from shipmill.sandbox import (
 from shipmill.sandbox import launch as sandbox_launch
 from shipmill.sandbox_grant import Grant, GrantReads, granted
 from shipmill.scripts import precheck
-from shipmill.start import Room, clauses
 from shipmill.store import gate_records
 from shipmill.store.gate_records import AFTER_KEYS as AFTER_KEYS
 from shipmill.store.gate_records import LAST_RESULT_KEYS as LAST_RESULT_KEYS
@@ -338,18 +339,11 @@ from shipmill.walk import (
     base_read,
     base_reading,
     check,
-    claimable,
-    cut,
-    hand_subject,
     issue_updates,
-    item_key,
     malformed,
     pushed,
     queued,
-    safe_branch,
-    stack_on,
     still_items,
-    subject_key,
     sweep_due,
     tick_items,
     tier_of,
@@ -362,7 +356,6 @@ from shipmill.walk import (
 )
 from shipmill.walk import listing as listing_of
 from shipmill.walk import span as tier_span
-from shipmill.walk import subjects as subjects_of
 from shipmill.worktrees import Judged, Sessions, Unpushed, Verdict, judge, parse_worktrees, prune
 from shipmill.worktrees import unpushed as unpushed_trees
 

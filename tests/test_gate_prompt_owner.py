@@ -3,6 +3,7 @@
 import datetime as dt
 
 from shipmill.autonomy import Autonomy, AutonomyPolicy, Hold
+from shipmill.domain.gate.item_identity import item_key
 from shipmill.gate import (
     Action,
     Finding,
@@ -13,7 +14,6 @@ from shipmill.gate import (
     headless_prompt,
     prompt,
 )
-from shipmill.walk import item_key
 
 NOW = dt.datetime(2026, 12, 15, 12, 0, tzinfo=dt.UTC)
 DAY = dt.timedelta(hours=24)

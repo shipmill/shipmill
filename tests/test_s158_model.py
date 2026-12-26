@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from shipmill import model, verdicts
+from shipmill.domain.items.clause import Clause
 from shipmill.errors import ReleaseError
 from shipmill.model import (
     Association,
@@ -31,7 +32,6 @@ from shipmill.model import (
     Walk,
     WalkReading,
 )
-from shipmill.start import Clause
 
 from . import source_tree
 

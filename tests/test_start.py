@@ -1,4 +1,4 @@
-"""Spec 130 (#2656): the start predicate, src/shipmill/start.py, and the walk handing a build row
+"""Spec 130 (#2656): the start predicate, `domain.gate.start`, and the walk handing a build row
 only when it holds nothing"""
 
 import datetime as dt
@@ -9,31 +9,26 @@ import pytest
 
 from shipmill.autonomy import Autonomy
 from shipmill.domain.gate.claim import Claim, ClaimNumber, Holder, Until
+from shipmill.domain.gate.item_identity import stack_on, subjects
+from shipmill.domain.gate.start import (
+    Asked,
+    Candidate,
+    Facts,
+    Room,
+    clauses,
+    holds,
+)
+from shipmill.domain.gate.start_record import Hold, Start, parse_start
 from shipmill.domain.gate.watch_snapshot import printed
+from shipmill.domain.items import holder
+from shipmill.domain.items.clause import Clause, HoldState, Kind
+from shipmill.domain.reference import ItemRef
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding, in_progress, parse_findings
 from shipmill.gate import prompt, stack_line, stacked, walked_decision
 from shipmill.item_list import Blocker, Listing, Source
-from shipmill.start import (
-    AGENT,
-    ELSEWHERE,
-    MAINTAINER,
-    NOBODY,
-    Asked,
-    Candidate,
-    Clause,
-    Facts,
-    Hold,
-    HoldState,
-    Kind,
-    Room,
-    Start,
-    clauses,
-    holds,
-    parse_start,
-)
 from shipmill.store.walk_records import Swept
-from shipmill.walk import Changes, Hand, Handed, Head, Pick, Pull, Walked, head_branch, stack_on, subjects
+from shipmill.walk import Changes, Hand, Handed, Head, Pick, Pull, Walked, head_branch
 
 from .test_gate_walk import DECIDED, NEEDS_PR, NOW, REPO, WAITING
 from .test_gate_walk import Source as Tiers
@@ -102,7 +97,12 @@ def test_s130_1_every_holding_clause_comes_in_its_order_with_reason_clears_and_h
         Clause.QUESTIONS,
     )
     assert all(h.reason and h.clears and h.holder for h in found)
-    assert [h.holder for h in found] == [f"{REPO}#10", f"{REPO}#20", f"{REPO}#30", NOBODY, ELSEWHERE, MAINTAINER]
+    assert [h.holder for h in found] == [
+        *[holder.Holder.NOBODY] * 3,
+        holder.Holder.NOBODY,
+        holder.Holder.ELSEWHERE,
+        holder.Holder.MAINTAINER,
+    ]
 
 
 # -- S-130-2: the blocker clause, from the list read's relations and text-wait lines
@@ -112,7 +112,7 @@ def test_s130_1_every_holding_clause_comes_in_its_order_with_reason_clears_and_h
 def test_s130_2_an_open_wait_of_either_source_holds_and_a_closed_one_does_not(source: Source) -> None:
     waiting = Blocker(REPO, 10, False, None, source)
     [found] = holds(FREE, facts(waiting), NOW)
-    assert (found.clause, found.holder) == (Clause.BLOCKER, f"{REPO}#10")
+    assert (found.clause, found.on) == (Clause.BLOCKER, ItemRef(REPO, 10))
     assert source.value in found.reason
     closed = replace(waiting, closed=True, closed_at=NOW - DAY)
     assert holds(FREE, facts(closed), NOW) == ()
@@ -121,7 +121,7 @@ def test_s130_2_an_open_wait_of_either_source_holds_and_a_closed_one_does_not(so
 def test_s130_2_the_start_records_open_blocker_holds_and_names_it_once() -> None:
     candidate = record(held(Kind.BLOCKER, f"{REPO}#10"), held(Kind.BLOCKER, f"{REPO}#11", HoldState.CLOSED))
     found = holds(candidate, facts(Blocker(REPO, 10, False, None)), NOW)
-    assert [(h.clause, h.holder) for h in found] == [(Clause.BLOCKER, f"{REPO}#10")]
+    assert [(h.clause, h.on) for h in found] == [(Clause.BLOCKER, ItemRef(REPO, 10))]
 
 
 def test_s130_2_the_walk_holds_a_build_row_with_an_open_wait_on_the_list_read() -> None:
@@ -138,7 +138,7 @@ def test_s130_2_the_walk_holds_a_build_row_with_an_open_wait_on_the_list_read() 
 
 def test_s130_3_an_open_spec_pull_request_holds_and_a_merged_one_does_not() -> None:
     [found] = holds(record(held(Kind.SPEC, f"{REPO}#20")), facts(), NOW)
-    assert (found.clause, found.holder) == (Clause.SPEC, f"{REPO}#20")
+    assert (found.clause, found.on) == (Clause.SPEC, ItemRef(REPO, 20))
     assert holds(record(held(Kind.SPEC, f"{REPO}#20", HoldState.MERGED)), facts(), NOW) == ()
 
 
@@ -170,14 +170,14 @@ def test_s130_4_a_standing_revert_holds_only_while_open(state: HoldState, holdin
 def test_s130_5_the_veto_window_holds_before_until_and_nothing_at_it() -> None:
     window = record(held(Kind.VETO, f"{REPO}#40", HoldState.MERGED, until=NOW + DAY))
     [found] = holds(window, facts(), NOW)
-    assert (found.clause, found.holder) == (Clause.VETO, NOBODY)
+    assert (found.clause, found.holder) == (Clause.VETO, holder.Holder.NOBODY)
     assert holds(window, facts(), NOW + DAY) == ()
 
 
 def test_s130_5_an_unanswered_veto_holds_whenever_it_came() -> None:
     vetoed = record(held(Kind.VETO, f"{REPO}#40", HoldState.MERGED, vetoed="amy"))
     [found] = holds(vetoed, facts(), NOW + 30 * DAY)
-    assert (found.clause, found.holder) == (Clause.VETO, MAINTAINER)
+    assert (found.clause, found.holder) == (Clause.VETO, holder.Holder.MAINTAINER)
 
 
 def test_s130_5_the_window_ending_hands_the_issue_on_the_first_walk_after_it() -> None:
@@ -202,7 +202,8 @@ def test_s130_5_the_window_ending_hands_the_issue_on_the_first_walk_after_it() -
 def test_s130_7_an_open_blocker_with_no_stack_base_holds_by_blocker(blocker: Hold) -> None:
     [found] = holds(record(blocker), facts(), NOW)
     assert found.clause is Clause.BLOCKER
-    assert found.holder == (ELSEWHERE if blocker.repo == OTHER else blocker.on)
+    assert found.holder == (holder.Holder.ELSEWHERE if blocker.repo == OTHER else holder.Holder.NOBODY)
+    assert found.on == ItemRef.parse(blocker.on)
 
 
 def test_s130_7_a_blocked_candidate_is_never_handed_as_a_stack() -> None:
@@ -216,7 +217,7 @@ def test_s130_7_a_blocked_candidate_is_never_handed_as_a_stack() -> None:
 
 def test_s130_8_a_live_claim_by_another_holder_holds_a_candidate() -> None:
     [found] = holds(FREE, facts(claim=CLAIM), NOW)
-    assert (found.clause, found.holder) == (Clause.CLAIM, ELSEWHERE)
+    assert (found.clause, found.holder) == (Clause.CLAIM, holder.Holder.ELSEWHERE)
     assert holds(Candidate(8, Start("NEEDS_PR")), facts(claim=CLAIM), NOW) == ()  # another number's claim
 
 
@@ -233,7 +234,7 @@ def test_s130_8_the_walk_holds_a_claimed_candidate_and_a_claim_keeps_holding_any
 
 def test_s130_10_the_questions_clause_holds_at_the_limit() -> None:
     [found] = holds(FREE, facts(asked=Asked(2, (8, 12))), NOW)
-    assert (found.clause, found.holder) == (Clause.QUESTIONS, MAINTAINER)
+    assert (found.clause, found.holder) == (Clause.QUESTIONS, holder.Holder.MAINTAINER)
     assert "1 answer" in found.clears
 
 
@@ -382,7 +383,7 @@ def handed_items(found: Walked) -> list[str]:
 @pytest.mark.parametrize("asked", [12, 10])  # the base pull request, or the issue it closes
 def test_s130_6_a_stack_whose_base_waits_on_an_answer_is_held_by_stack(asked: int) -> None:
     [found] = holds(Candidate(7, STACKED), stack_facts(asked_items=frozenset({asked})), NOW)
-    assert (found.clause, found.holder) == (Clause.STACK, MAINTAINER)
+    assert (found.clause, found.holder) == (Clause.STACK, holder.Holder.MAINTAINER)
     assert found.reason == "stacked on #12, which waits on your answer"
     assert found.clears == f"the answer on #{asked}"
     assert holds(Candidate(7, STACKED), stack_facts(), NOW) == ()  # neither: no clause holds it
@@ -413,7 +414,7 @@ def test_s130_6_a_stack_no_clause_holds_is_handed_noted_and_its_prompt_names_the
 
 def test_s130_6_a_base_and_another_open_blocker_hold_by_blocker_alone() -> None:
     candidate = Candidate(7, Start("UNBLOCKED", (BASE, held(Kind.BLOCKER, f"{REPO}#11"))))
-    assert [(h.clause, h.holder) for h in holds(candidate, stack_facts(), NOW)] == [(Clause.BLOCKER, f"{REPO}#11")]
+    assert [(h.clause, h.on) for h in holds(candidate, stack_facts(), NOW)] == [(Clause.BLOCKER, ItemRef(REPO, 11))]
     listed = stack_facts(Blocker(REPO, 11, False, None), asked_items=frozenset({12}))  # the list read's, too
     assert clauses(holds(Candidate(7, STACKED), listed, NOW)) == (Clause.BLOCKER,)
     found = stack_walk(blocked_row((7, candidate.start)))
@@ -482,7 +483,7 @@ def flying(*numbers: int) -> Finding:
 
 def test_s130_9_the_wip_clause_holds_at_the_limit_and_never_without_the_key() -> None:
     [found] = holds(FREE, Facts(REPO, wip=Room(2, (1, 2))), NOW)
-    assert (found.clause, found.holder) == (Clause.WIP, AGENT)
+    assert (found.clause, found.holder) == (Clause.WIP, holder.Holder.AGENT)
     assert (
         found.reason == "waits for room under wip: 2 of your agents' issues are in progress (#1 #2) at the limit of 2"
     )

@@ -17,8 +17,11 @@ from typing import Any
 
 import pytest
 
-from shipmill import item_facts, item_marks, model, plan_marks, start
+from shipmill import item_facts, item_marks, model, plan_marks
+from shipmill.domain.gate import start
+from shipmill.domain.gate.start_record import Hold, Start, parse_start
 from shipmill.domain.items import item_rules, triage_context
+from shipmill.domain.items.clause import Clause, HoldState, Kind
 from shipmill.domain.items.origin import GATE_ENV
 from shipmill.forge import triage_queries
 
@@ -304,11 +307,11 @@ def test_s165_6_a_self_found_candidate_carries_a_found_hold_and_start_holds_retu
         "vetoed": None,
         "pr": None,
     }
-    ((number, parsed),) = start.parse_start({"7": record})
+    ((number, parsed),) = parse_start({"7": record})
     found = start.holds(start.Candidate(number, parsed), start.Facts("o/r", held=(90,)), NOW)
-    assert start.clauses(found) == (start.Clause.HOLD, start.Clause.FOUND)
+    assert start.clauses(found) == (Clause.HOLD, Clause.FOUND)
     last = found[-1]
-    assert (last.clause, last.holder, last.clears) == (start.Clause.FOUND, "maintainer", "the maintainer's +1 on #7")
+    assert (last.clause, last.holder, last.clears) == (Clause.FOUND, "maintainer", "the maintainer's +1 on #7")
     assert last.reason == NOTE == start.SELF_FOUND
 
 
@@ -318,15 +321,15 @@ def test_s165_6_an_accepted_candidate_carries_no_found_hold() -> None:
 
 
 def test_s165_6_the_walk_hands_no_row_for_it() -> None:
-    record = start.Start("NEEDS_PR", (start.Hold(start.Kind.FOUND, "o/r#7", start.HoldState.OPEN),))
+    record = Start("NEEDS_PR", (Hold(Kind.FOUND, "o/r#7", HoldState.OPEN),))
     found = walked(blocked_row((7, record)))
     assert found.item is None and found.taken is None
-    assert held_clauses(found) == {7: (start.Clause.FOUND,)}
+    assert held_clauses(found) == {7: (Clause.FOUND,)}
     assert not any(key.endswith("#7") for key in found.handed.hands)
 
 
 def test_s165_6_items_show_names_the_clause_and_its_holder() -> None:
-    record = start.Start("NEEDS_PR", (start.Hold(start.Kind.FOUND, "o/r#7", start.HoldState.OPEN),))
+    record = Start("NEEDS_PR", (Hold(Kind.FOUND, "o/r#7", HoldState.OPEN),))
     subject = start.IssueTake(
         model.ItemRef("o/r", 7), True, "BLOCKED", candidate=start.Candidate(7, record), facts=start.Facts("o/r")
     )
