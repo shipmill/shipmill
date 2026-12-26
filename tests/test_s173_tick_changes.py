@@ -11,11 +11,13 @@ from shipmill.domain.gate.change_check import Changes, Pull
 from shipmill.domain.gate.depends import ListedPull, held_items
 from shipmill.domain.gate.gate_records import End, Hand, Handed, Head
 from shipmill.domain.gate.gate_session import GateSession
+from shipmill.domain.gate.session_state import DEAD_STREAK, Dead, Deaths
 from shipmill.domain.gate.walk_records import Cursor
 from shipmill.domain.gate.walked import Live
 from shipmill.domain.items.label import Labels
 from shipmill.domain.reference import ItemRef
 from shipmill.forge.open_pulls import open_pulls
+from shipmill.reconcile.deciding import at_streak
 from shipmill.reconcile.walking import Before, Hands, Limits, Read, changed
 
 NOW = dt.datetime(2026, 10, 4, 12, tzinfo=dt.UTC)
@@ -125,3 +127,13 @@ def test_a_pull_request_waits_on_a_maintainer_only_when_its_label_asks_for_one(
     label: str, assignee: str, merger: str | None
 ) -> None:
     assert ListedPull(4, (), Labels.of([label]), (assignee,)).merger({"amy"}) == merger
+
+
+@pytest.mark.parametrize(
+    ("end", "count", "held"),
+    [(End.ERROR, DEAD_STREAK, True), (End.ERROR, DEAD_STREAK - 1, False), (End.LIMIT, DEAD_STREAK, False)],
+    ids=["at the streak", "below it", "ends no attempt caused"],
+)
+def test_only_deaths_of_the_sessions_own_making_hold_an_item_at_their_streak(end: End, count: int, held: bool) -> None:
+    """S-046-15; a limit, auth or host end counts no attempt (S-089-6, S-095-2)"""
+    assert at_streak(Dead(MINE, None, 60, False, "", Deaths(count, NOW), end=end)) is held
