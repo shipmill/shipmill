@@ -11,6 +11,7 @@ import uuid
 from pathlib import Path
 
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.claim import Holder
 from shipmill.domain.gate.gate_records import LIVE
 from shipmill.domain.gate.launch import Claimed, Launch, Launches, Process, StartTime
 from shipmill.domain.gate.session_state import Deaths
@@ -19,6 +20,23 @@ from shipmill.policy.agents import Mode
 from shipmill.store.gate_records import text, write
 
 RECORD = "gate.json"
+
+
+def claims_of(data: object) -> Claimed:
+    """A launch's claims, exactly holder, numbers and until"""
+    if not isinstance(data, dict) or set(data) != {"holder", "numbers", "until"}:
+        raise ValueError("claims: expected exactly holder, numbers, and until")
+    if not isinstance(data["holder"], str) or not isinstance(data["numbers"], list):
+        raise ValueError("claims: holder must be a string and numbers a list")
+    try:
+        holder = Holder(data["holder"])
+    except ShipmillError as exc:
+        raise ValueError(f"claims: {exc}") from None
+    return Claimed(holder, tuple(data["numbers"]), moment(data["until"], "claims.until"))
+
+
+def claims_record(claims: Claimed) -> dict[str, object]:
+    return {"holder": str(claims.holder), "numbers": list(claims.numbers), "until": claims.until.isoformat()}
 
 
 def launch_of(data: object) -> Launch:
@@ -45,7 +63,7 @@ def launch_of(data: object) -> Launch:
     stopped = moment(data["stopped"], "stopped") if "stopped" in data else None
     credential = data.get("credential")  # spec 089: absent in one written before it
     sandboxed = data.get("sandboxed", False)  # spec 087: absent in one written before it, or unsandboxed
-    claims = Claimed.of(data["claims"]) if "claims" in data else None  # spec 102
+    claims = claims_of(data["claims"]) if "claims" in data else None  # spec 102
     worktree = None
     if "worktree" in data:  # spec 116: absent at max_sessions 1, and in one written before it
         if not isinstance(data["worktree"], str) or not data["worktree"]:
@@ -141,7 +159,7 @@ def launch_record(launch: Launch) -> dict[str, object]:
     if launch.sandboxed:  # spec 087: an unsandboxed launch's record is the one before it
         record["sandboxed"] = True
     if launch.claims is not None:  # spec 102: a launch that claimed nothing has the record before it
-        record["claims"] = launch.claims.record()
+        record["claims"] = claims_record(launch.claims)
     if launch.worktree is not None:  # spec 116: written only with max_sessions above 1
         record["worktree"] = str(launch.worktree)
     return record

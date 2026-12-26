@@ -6,12 +6,10 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.claim import Holder
 from shipmill.domain.gate.gate_records import minutes_between
 from shipmill.domain.gate.session_state import Deaths
 from shipmill.domain.grammar import CREDENTIAL_NAME as CREDENTIAL_NAMED
-from shipmill.domain.grammar import zoned as moment
 
 type StartTime = Callable[[int], str | None]
 """pid -> its process's start time; None when no such process"""
@@ -53,21 +51,6 @@ class Claimed:
         moment = self.until
         if moment.utcoffset() != dt.timedelta(0) or moment.second or moment.microsecond:
             raise ValueError(f"claims.until must be a UTC time to the minute, got {moment.isoformat()}")
-
-    def record(self) -> dict[str, object]:
-        return {"holder": str(self.holder), "numbers": list(self.numbers), "until": self.until.isoformat()}
-
-    @classmethod
-    def of(cls, data: object) -> Claimed:
-        if not isinstance(data, dict) or set(data) != {"holder", "numbers", "until"}:
-            raise ValueError("claims: expected exactly holder, numbers, and until")
-        if not isinstance(data["holder"], str) or not isinstance(data["numbers"], list):
-            raise ValueError("claims: holder must be a string and numbers a list")
-        try:
-            holder = Holder(data["holder"])
-        except ShipmillError as exc:
-            raise ValueError(f"claims: {exc}") from None
-        return cls(holder, tuple(data["numbers"]), moment(data["until"], "claims.until"))
 
     def due(self, now: dt.datetime, minutes: int) -> bool:
         """S-102-9: the claims are less than half of claim_minutes from their until"""
