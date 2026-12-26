@@ -311,3 +311,22 @@ def test_a_hold_names_the_sessions_still_open_and_no_ended_one() -> None:
     found = ended(tick(world.ports(), world.given())).decision
     assert found.action is Action.HELD
     assert found.reason.endswith("; still open: claude stop x, claude stop b")
+
+
+def test_above_max_sessions_1_an_ended_live_launch_is_recorded_before_the_hosts_own_pause_decides() -> None:
+    """#2492: its end is read on this tick alone, so the pause waits for it"""
+    world, last, live = World(config(max_sessions=3)), launched(), launched("s2", pid=8)
+    world.launches.kept = Launches(last, (live,))
+    world.machine.runs["s1"] = runs(last)
+    world.pauses.host = world.host
+    world.host.late = "claude_auth: logged out"
+    found = ended(tick(world.ports(), world.given())).decision
+    assert found.action is Action.PAUSED and "session s1" in found.reason and "s2" not in found.reason
+    assert world.launches.kept == Launches(last, ())
+
+
+def test_a_pre_check_that_wants_nothing_keeps_what_it_read_though_no_hold_stands() -> None:
+    world = World()
+    prechecked(world, runs=False)
+    assert ended(tick(world.ports(), world.given())).decision.action is Action.QUIET
+    assert world.precheck is not None and world.prechecks == [world.precheck.kept]
