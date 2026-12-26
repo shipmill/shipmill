@@ -158,7 +158,7 @@ def test_s052_10_a_tick_json_refusal_must_be_well_formed(tmp_path: Path) -> None
 
 def test_s052_10_status_and_factory_read_a_refused_tick_as_its_decision() -> None:
     """The gate log's line ends with the suffix; the record is still the tick behind it"""
-    flight = InFlight((771,), (), (), None, LastResult(GateSession("s5"), ItemLine("PRS_OPEN #770"), SINCE))
+    flight = InFlight((771,), (), (), None, result=LastResult(GateSession("s5"), ItemLine("PRS_OPEN #770"), SINCE))
     reason = f"no change since 2026-10-07T09:00; {flight.line(AT)}"
     record = TickRecord(AT, "QUIET", reason, None, None, None, flight, (PLUGIN_UPDATE,))
     check = gate_line(ticked(record, f"QUIET: {reason}{SUFFIX}", exit_code="0"))

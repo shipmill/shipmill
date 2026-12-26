@@ -8,6 +8,7 @@ import tempfile
 from collections.abc import Callable, Generator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+from types import ModuleType
 from typing import Concatenate
 
 import pytest
@@ -44,6 +45,8 @@ from shipmill.policy import Policy
 
 from . import selection, testmap
 from .shards import Shard
+
+type MadeItems = pytest.Item | pytest.Collector | list[pytest.Item | pytest.Collector] | None
 
 POLICY = """\
 name = "demo"
@@ -675,6 +678,34 @@ def pytest_runtest_call(item: pytest.Item) -> Generator[None]:
     record = bool(os.environ.get(cases.RECORD))
     with cases.running(cases.Case(item.nodeid, TEMPLATES.root.parent, record=record)):
         return (yield)
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_pycollect_makeitem(
+    collector: pytest.Module | pytest.Class,
+) -> Generator[None, MadeItems, MadeItems]:
+    """Beside each gate case with a tick that starts no session, a second item in which v2's tick decides it
+    (spec 173, S-173-21)"""
+    made = yield
+    cases = sys.modules.get(f"{__package__}.tick_cases")
+    if cases is None or os.environ.get(cases.RECORD) or not isinstance(made, list):
+        return made
+    return [twin for item in made for twin in with_v2(item, cases)]
+
+
+def with_v2(item: pytest.Item | pytest.Collector, cases: ModuleType) -> list[pytest.Item | pytest.Collector]:
+    if not isinstance(item, pytest.Function) or not cases.again_by_v2(item.nodeid):
+        return [item]
+    spec = getattr(item, "callspec", None)
+    again = pytest.Function.from_parent(
+        item.parent,
+        name=f"{item.name}{cases.V2}",
+        callspec=spec,
+        fixtureinfo=item._fixtureinfo,
+        keywords=None if spec is None else {spec.id: True},
+        originalname=item.originalname,
+    )
+    return [item, again]
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:

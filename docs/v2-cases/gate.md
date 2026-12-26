@@ -2,9 +2,11 @@
 
 The host's tick, `src/shipmill/gate.py`, and its walk, once `src/shipmill/walk.py`, which spec 173 moves
 
-The golden files hold no count of the reads a tick makes of GitHub, so they prove nothing of it: slices 11 and 12 hold the change check's and the pre-check's, and slice 16 compares a whole tick's with the old gate
+The golden files hold no count of the reads a tick makes of GitHub, so they prove nothing of it: slices 11 and 12 hold the change check's and the pre-check's, and `tests/golden/gate-reads.json` holds each whole tick's, recorded with the gate of v0.417.0: v2's tick may read less, never more
 
 The golden files keep a hold's holder as the text it was before slice 10 typed it (S-173-14). The comparison in `tests/tick_cases.py` writes a blocker, spec or revert hold that is nobody's by itself with the item of its `on`, and compares any other holder as it is: `tests/test_s173_start.py::test_s173_14_a_wrong_holder_or_item_still_differs_from_the_golden_file`. Slice 22 deletes it with the golden files
+
+A case with a tick that starts no session runs a second time, as `<test>@v2`, with v2's tick deciding each such tick (S-173-21). `LEFT` in `tests/tick_cases.py` names the cases whose tick starts none and still reaches the launch, which slice 17 takes
 
 ## Cases
 
