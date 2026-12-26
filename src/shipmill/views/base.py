@@ -49,6 +49,9 @@ class View[T]:
     - `stream`: the command returns results one after another: a JSON line each off a terminal, a
       text line each on one, or the lines of its `exception`
     - `rows`: a list printed one line per row, after `text`'s lines
+    - `record`: the field `--json` prints alone, as it is and indented, with no `ok` or `command` beside
+      it. Without `--json` the lines of the `exception` are printed, on a terminal or off one, unescaped.
+      For a command whose output a log keeps, such as `gate` (spec 173, choice 8)
     - `passed`: the field with the exit code of a program whose output already went out as the
       command's own, so nothing is printed"""
 
@@ -60,6 +63,7 @@ class View[T]:
     stream: bool = False
     rows: Rows | None = None
     passed: str | None = None
+    record: str | None = None
 
     def __post_init__(self) -> None:
         if not dataclasses.is_dataclass(self.model):
@@ -76,6 +80,12 @@ class View[T]:
         if (needed and not self.text) or len(set(self.text)) != len(self.text):
             raise TypeError(f"{self._name}'s view names each field its text shows once, not {self.text!r}")
         self._known(self.model, self.text, "view")
+        if self.record is not None:
+            if self.exception is None or self.stream:
+                raise TypeError(
+                    f"{self._name}'s view prints {self.record} for --json, so its text is an exception's lines"
+                )
+            self._known(self.model, (self.record,), "record")
         if self.bare is not None:
             self._known(self.model, (self.bare,), "bare")
         if self.passed is not None:
