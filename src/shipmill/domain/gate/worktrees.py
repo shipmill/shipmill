@@ -6,7 +6,6 @@ here and in `domain.gate.host`; judging changes nothing"""
 
 import datetime as dt
 import enum
-import re
 import uuid
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -14,16 +13,11 @@ from pathlib import Path
 from typing import Protocol
 
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.grammar import PULL_BRANCH
 
 FLOOR = dt.timedelta(hours=24)  # a younger worktree may belong to a session that hasn't committed yet
 SESSION_TREES = Path(".claude") / "worktrees"  # spec 116: under the gate's checkout, each session's worktree
 SESSION_TREE = "gate-"  # a session's worktree's name, before its session id
-# github-pr-triage's local branches for pull request #N, which have no upstream (#1207); at
-# most 9 digits, as GitHub refuses the whole read for a number GraphQL's Int can't hold
-_N = "[1-9][0-9]{0,8}"
-# since #2875 a branch carries the first 8 characters of its session's id, `land-<N>-<session8>`,
-# so no two sessions fetch into one; the old names still read, for worktrees left before it
-NUMBERED = re.compile(rf"review-(?P<review>{_N})(?:-.+)?|push-(?P<push>{_N})|land-(?P<land>{_N})(?:-[0-9a-f]{{8}})?")
 type PatchIds = tuple[frozenset[str], frozenset[str]]
 """Commits' patch ids: exact, and without CHANGELOG.md"""
 NO_IDS: PatchIds = (frozenset(), frozenset())
@@ -130,17 +124,6 @@ class Judged:
     reason: str | None
     keeps_branch: bool = False  # its pull request merged or closed, but not every commit is proven landed (#1926)
 
-    def record(self) -> dict[str, object]:
-        return {
-            "path": self.path,
-            "branch": self.worktree.branch,
-            "head": self.worktree.head,
-            "verdict": self.verdict.value,
-            "reason": self.reason,
-            "created": None if self.created is None else self.created.isoformat(timespec="seconds"),
-            "age_hours": self.age_hours,
-        }
-
 
 # -- what judging reads -----------------------------------------------------------------------
 
@@ -229,7 +212,7 @@ class TreeReads(Protocol):
 def pull_number(branch: str) -> int | None:
     """The pull request a local branch named `review-<N>`, `review-<N>-<suffix>`, `push-<N>`,
     `land-<N>`, or `land-<N>-<session8>` is for; None for any other name"""
-    found = NUMBERED.fullmatch(branch)
+    found = PULL_BRANCH.fullmatch(branch)
     if found is None:
         return None
     return int(next(n for n in found.groups() if n is not None))

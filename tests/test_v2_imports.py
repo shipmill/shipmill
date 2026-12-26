@@ -620,10 +620,6 @@ RE_ALLOWED: tuple[tuple[str, str], ...] = (
     ("shipmill.domain.marks.codec", "the marker codec: keys' value shapes and the visible lines' templates (M-3)"),
     ("shipmill.domain.grammar", "refs, ids, logins, SHAs, times, dates, owner/name (M-2, R-7)"),
     ("shipmill.domain.gate.decision_log", "the decisions log's lines, a repo file and not GitHub text"),
-    (
-        "shipmill.domain.gate.worktrees",
-        "a branch's name: the pull request `review-<N>`, `push-<N>` or `land-<N>` is of (#1207)",
-    ),
     ("shipmill.domain.gate.patch", "git's patch of the checkout, a pin in its lines (S-122-1)"),
     ("shipmill.domain.gate.same_spec", "a spec file's headings, criteria and placeholders (D-81)"),
     (
