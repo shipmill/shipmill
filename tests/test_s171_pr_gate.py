@@ -3,16 +3,16 @@ verdicts that release kept and writes ones it can read, and its readers take its
 tests/fixtures/pr_gate/ holds what that release printed and kept for the scenarios used here"""
 
 import json
-import subprocess
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable
 from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from shipmill import UVX, script_commands, verdict_row
-from shipmill.gate import pr_gate_verdicts
+from shipmill import UVX, verdict_row
+from shipmill.commands.script_pr__gate import NAME, Exit, PrGate, PullVerdict, listing_verdicts
+from shipmill.domain.gate.listing import GateVerdict
 from shipmill.model import VerdictKey
 
 from . import test_pr_gate as pg
@@ -104,37 +104,7 @@ def with_policy(key: VerdictKey, policy: str | None) -> VerdictKey:
 MISLEADING = "#7 REFUSED state=OPEN mergeable=MERGEABLE base=main head=none checks=0 green=0 pending=0 failed=9"
 
 
-def judged(verdict: str) -> str:
-    """The gate's JSON for pull request 7, its lines saying something else than its fields"""
-    pull = {"number": 7, "verdict": verdict, "exit": 0, "head": pg.HEAD_SHA, "refusals": [], "lines": [MISLEADING]}
-    return json.dumps({"ok": True, "command": "script pr-gate", "exit": 0, "prs": [pull]})
-
-
-def test_s171_20_the_merge_reads_the_verdict_from_the_json_not_the_lines() -> None:
-    assert script_commands.verdicts(judged("READY"), [7]) == {7: ("READY", pg.HEAD_SHA, [MISLEADING])}
-    lines_alone = MISLEADING.replace("REFUSED", "READY")
-    assert script_commands.verdicts(lines_alone, [7]) == {}
-
-
-def test_s171_20_the_ticks_listing_says_why_the_gate_judged_nothing(tmp_path: Path) -> None:
-    refused = {"code": "FAILED", "message": "gh failed for #7: rate limited\nmore"}
-    said = json.dumps({"ok": False, "command": "script pr-gate", "refusals": [refused]})
-
-    def answers(cmd: Sequence[str], env: Mapping[str, str]) -> subprocess.CompletedProcess[str]:
-        return subprocess.CompletedProcess(cmd, 2, said, "")
-
-    read = pr_gate_verdicts(REPO, lambda: {}, answers)([7], tmp_path, None)
-    assert read.read == {} and read.error == "pr_gate.py exited 2: gh failed for #7: rate limited"
-
-
-def test_s171_20_the_tick_asks_for_the_json_and_reads_its_verdict_from_it(tmp_path: Path) -> None:
-    ran: list[Sequence[str]] = []
-
-    def answers(cmd: Sequence[str], env: Mapping[str, str]) -> subprocess.CompletedProcess[str]:
-        ran.append(cmd)
-        return subprocess.CompletedProcess(cmd, 0, judged("READY"), "")
-
-    read = pr_gate_verdicts(REPO, lambda: {}, answers)([7], tmp_path, None)
-    assert "--json" in ran[0]
-    found = read.read[7]
-    assert (found.word, found.head) == ("READY", pg.HEAD_SHA)
+def test_s171_20_the_ticks_listing_reads_the_verdict_not_the_lines(tmp_path: Path) -> None:
+    pull = PullVerdict(7, "READY", 0, "OPEN", "MERGEABLE", "main", pg.HEAD_SHA, (), (MISLEADING,))
+    read = listing_verdicts(REPO, lambda: None, lambda asked, place: PrGate(NAME, Exit.READY, (pull,)))
+    assert read([7], tmp_path, None).read == {7: GateVerdict("READY", pg.HEAD_SHA, (MISLEADING,))}

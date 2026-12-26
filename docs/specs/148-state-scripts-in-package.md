@@ -209,7 +209,7 @@ A slice that touches a file another session is changing waits for that one to la
   guard and the shim, and a script that loads it by its path gets the package module's names as
   the same objects, private ones included
 - S-148-5: `triage_state.py` moves to `src/shipmill/state/triage.py` as S-148-4 says;
-  `triage_states.script()` is gone, and `walk.py`, `decision_label.py`, `answer.py` and
+  `triage_states.script()` is gone, and `decision_label.py`, `answer.py` and
   `status.py` reach it by importing the package, with no load from a file and no subprocess
 - S-148-6: `intake_state.py` and `plans.py` move as S-148-4 says, and `answer.py` and `cli.py`
   call `src/shipmill/state/intake.py` in process

@@ -11,23 +11,26 @@ import sqlite3
 import subprocess
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
-from shipmill import item_list, model, script_commands, verdict_row
+from shipmill import item_list, model, verdict_row
 from shipmill.commands import window as window_command
 from shipmill.commands.items_show import verdict_inputs
-from shipmill.commands.script_pr__gate import stored
+from shipmill.commands.script_pr__gate import Asked, Place, PrGate, listing_verdicts, stored
+from shipmill.commands.script_pr__gate import read as pr_gate_read
 from shipmill.config import Table, loads
+from shipmill.domain.gate.listing import Verdicts
 from shipmill.domain.gate.merge_verdict import VERDICT_NAMES, Check
 from shipmill.domain.gate.verdict_inputs import INPUTS, Inputs, cut_off
 from shipmill.domain.items.window import queued
 from shipmill.errors import ReleaseError
 from shipmill.forge.gate_base import docs_since
-from shipmill.forge.gate_gh import EXECUTE
+from shipmill.forge.gate_gh import EXECUTE, Execute
 from shipmill.forge.gate_incidents import Incidents, open_holds
 from shipmill.forge.gate_shipmill import parse_window
 from shipmill.forge.maintainers import Maintainers
@@ -134,9 +137,11 @@ def run(
     issues: dict[int, dict[str, Any]] | None = None,
     base_runs: list[dict[str, Any]] | None = None,
     opened: tuple[dict[str, Any], ...] = (),
+    read: Callable[[Execute, dict[str, str], Path], None] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """pr_gate.py in process, as test_pr_gate's run_gate runs it, with store as its verdict store
-    (None: its own, which a source checkout, as the tests run from, never opens)"""
+    (None: its own, which a source checkout, as the tests run from, never opens); read, given what it runs
+    commands through, its environment and its folder, judges in place of the command"""
     tmp_path.mkdir(parents=True, exist_ok=True)
     fake: dict[str, Any] = {
         **{str(n): {"updatedAt": UPDATED, **p} for n, p in prs.items()},  # gh pr view's, as the thread's (F-1)
@@ -170,6 +175,9 @@ def run(
     argv = [*map(str, prs), *where, *args]
     out, err = io.StringIO(), io.StringIO()
     execute = pg.in_process(fake, tmp_path / "gh-calls", env, cwd)
+    if read is not None:
+        read(execute, env, cwd)
+        return subprocess.CompletedProcess(argv, 0, "", "")
     with pg.environ(env):
         code = gate.main(argv, execute=execute, cwd=str(cwd), out=out, err=err, store=store)
     return subprocess.CompletedProcess(argv, code, out.getvalue(), err.getvalue())
@@ -444,12 +452,25 @@ def test_s159_4_one_verdicts_row_per_pull_request_in_the_cache(tmp_path: Path) -
 
 
 def test_s159_5_the_listings_run_records_every_verdict_and_writes_no_items_row(tmp_path: Path) -> None:
-    listing = script_commands.gates_command([7, 8], REPO, tmp_path, pg.BOT, cache=False)
-    assert "--no-cache" in listing and "--park" not in listing and "--wait" not in listing
+    """S-173-20: with the listing's own arguments, in this process, and no command but gh and uvx"""
     store = Cache(tmp_path / "shipmill", NoReads(), Clock(NOW), listed_mounts=LOCAL)
+    ran: list[str] = []
+    found: list[Verdicts] = []
+
+    def listing(execute: Execute, env: dict[str, str], cwd: Path) -> None:
+        def told(cmd: list[str], given: dict[str, str] | None) -> subprocess.CompletedProcess[str]:
+            ran.append(Path(cmd[0]).name)
+            return execute(cmd, given)
+
+        def judge(asked: Asked, place: Place) -> PrGate:
+            assert not asked.park and not asked.wait
+            outside = replace(asked, checkout=None)  # the fake base has no checkout, as in every run here
+            return pr_gate_read(outside, replace(place, execute=told, cwd=str(cwd), store=store))
+
+        found.append(listing_verdicts(REPO, lambda: env, judge)([7, 8], cwd, pg.BOT))
+
     try:
-        args = listing[listing.index("--no-cache") :]
-        run(tmp_path / "run", None, {7: person(), 8: conflicting()}, *args, store=store)
+        run(tmp_path / "run", None, {7: person(), 8: conflicting()}, store=None, read=listing)
         db = sqlite3.connect(tmp_path / "shipmill" / NAME)
         verdicts = db.execute("SELECT COUNT(*) FROM verdicts").fetchone()[0]
         items = db.execute("SELECT COUNT(*) FROM items").fetchone()[0]
@@ -457,6 +478,8 @@ def test_s159_5_the_listings_run_records_every_verdict_and_writes_no_items_row(t
     finally:
         store.close()
     assert (verdicts, items) == (2, 0)
+    assert {n: v.word for n, v in found[0].read.items()} == {7: "READY", 8: "BLOCKED"} and found[0].error is None
+    assert "gh" in ran and set(ran) <= {"gh", "uvx"}
 
 
 def test_s159_5_a_run_with_park_records_nothing(tmp_path: Path) -> None:

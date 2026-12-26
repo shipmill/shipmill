@@ -171,7 +171,6 @@ SITES = {
     ("hooks.py", "run_hook"): "the repo's own hook command",
     ("stamp.py", "run_after_stamp"): "the repo's own after_stamp command",
     ("verify.py", "run_shell"): "the repo's own check command",
-    ("script_commands.py", "run_gate"): "pr_gate.py, whose gh calls go through gh_call",
     ("host/sandbox.py", "_probe"): "the sandbox's bwrap and socat probes",
     ("store/files.py", "mounts"): "mount",
     ("store/watch_host.py", "answer_version"): "`<program> --version`, gh's too, which asks GitHub nothing",

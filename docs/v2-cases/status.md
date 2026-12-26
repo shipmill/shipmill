@@ -2,7 +2,7 @@
 
 Moved in spec 169's slice 20 (S-169-31) to `commands/status.py`, its view `views/status.py`; `status.py`
 holds only import lines, for `factory`, the walk and `deprecations`, and `triage_line.py` went to
-`domain/gate/triage_line.py`, its line reader to `item_status.parse_issues`. The watch, its host sections
+`domain/gate/triage_line.py`, its line reader to `domain.gate.item_status.parse_issues`. The watch, its host sections
 and triage are read in status's process, the settings once at origin/HEAD through `policy.load`. The
 table lists each test of `origin/main` that read status: imported `shipmill.status` or
 `shipmill.triage_line`, built its facts through `tests/test_status_picture.py`, or ran it

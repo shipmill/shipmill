@@ -503,6 +503,18 @@ RAW_NODES_BY_MODULE: dict[str, tuple[str, ...]] = {
         "Next.record",
         "Placement.record",
     ),
+    # the triage read's printed lines and the listing's own records, moved with `walk.py` and `item_status.py`
+    # (spec 173, slice 15)
+    "gate.item_status": (
+        "holder_of",
+        "intake_of",
+        "parent_of",
+        "parked_of",
+        "person_logins",
+        "start_of",
+    ),
+    "gate.listing": ("GateVerdict.record", "Listed.record", "reading_record"),
+    "gate.tick_items": ("TickItems.record", "tick_record_of"),
     "gate.watch_row": (
         "WatchRow.json",
         "WatchRow.of",

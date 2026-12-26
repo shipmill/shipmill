@@ -290,6 +290,7 @@ GITHUB_LIMITED = re.compile(
 DISK_FULL = re.compile(r"No space left on device")
 # A tool call Claude Code refused, as its result reads, and a character no printed line holds
 CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+UNSHOWN = re.compile(r"[\x00-\x1f\x7f-\x9f]")  # C0, DEL and C1: a comment's escape sequence never reaches the terminal
 DENIED = re.compile(r"Permission for this tool use was denied|Permission to use \S+ has been denied")
 
 # What the watch reads of an intake row's note (D-114, spec 106): the plan's items with
@@ -589,3 +590,22 @@ SKILL_TOKEN = re.compile(r"/(?:[\w.-]+:)?([\w.-]+)(?=\s|$)")
 def whole_tag(tag: str) -> re.Pattern[str]:
     """tag as a whole word of an incident's text: v1.2 isn't named by v1.2.3 or by a path (#1481)"""
     return re.compile(rf"(?<![\w.\-/]){re.escape(tag)}(?![\w\-/]|\.\w)")
+
+
+# What the gate's listing and a tick's items read (spec 173, slice 15): a report row's `#N` or `#N (...)`
+# part, a `#N` of this repo in a row and never one of owner/repo#N, a team as a WITH_PERSON line names it,
+# the triage read's notes on a started project (S-106-29), and the watch's PLAN_STATE and OPPORTUNITY_STATE parts
+ROW_PART = re.compile(r"#(\d+)(?: \(([^)]*)\))?")
+OWN_NUMBER = re.compile(r"(?<![\w/#])#(\d+)\b")
+TEAM = re.compile(rf"@{_LOGIN}/[A-Za-z0-9][A-Za-z0-9_-]{{0,99}}")
+PROJECT_WORK = re.compile(r"project #(?P<head>[1-9]\d*): check waits on its work\b")
+PROJECT_DUE = re.compile(r"project #[1-9]\d*: check #(?P<check>[1-9]\d*) due\b")
+PLAN_PART = re.compile(
+    r"#(?P<number>[1-9]\d*) (?:(?P<state>PLAN_OPEN|PLAN_OVERDUE) answer_by=(?P<date>\d{4}-\d{2}-\d{2})"
+    r"(?P<edited> edited)?"  # #2100: its body edited after its accept, which reads unread
+    r"|PLAN_REPLACED replaced_by=#(?P<by>[1-9]\d*)|PLAN_ANSWERED answer=(?P<answer>edit))"
+)
+OPPORTUNITY_PART = re.compile(
+    r"#(?P<number>[1-9]\d*) (?:ACCEPTED_INTO goal=(?P<goal>G-[1-9]\d*)"
+    r"|GOAL_PROPOSED proposal=#(?P<proposal>[1-9]\d*)|(?P<state>GOAL_PROPOSAL_DUE|NEEDS_GOAL))"
+)

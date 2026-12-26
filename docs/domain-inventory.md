@@ -39,6 +39,10 @@ How to read the tables:
   it goes by is in `domain/gate/`: the tiers' kinds and the order in `walk_order.py`, over the watch's table in
   `watch_tiers.py`; what a hand says of an item in `hands.py`; the list read's choice of tiers, the live
   sessions, and what a walk found (`Pick`, `Live`, `Picked`, `Met`, `Walked`) in `walked.py`
+- The listing of `gate --dry-run --walk` and a tick's items are in `domain/gate/listing.py` and
+  `domain/gate/tick_items.py` since spec 173's slice 15 (#3630), the listing's text in `views/gate.py`. Below,
+  `walk` names the walk with them. What reads the watch's plan rows and the triage read's printed lines is
+  `domain/gate/item_status.py`, and what waits on an item is `domain/items/item_links.py`
 - The other files a tick leaves for the next one have their types in `domain/gate/walk_records.py` and
   `domain/gate/session_waits.py` and their codecs in `store/walk_records.py`, `store/session_waits.py`
   and `store/gate_snapshot.py` since spec 173 (S-173-12); `gate_files.py` and `snapshot.py` are gone
@@ -80,8 +84,8 @@ The item as read:
 | `triage_line.Issue` | `number`, `state` (a triage state name), `note`, `assignees`, `verdict`, `parent`, `holder`; moved from `status.Issue` by #3178, and into `domain/gate/triage_line.py` as `TriageIssue` by spec 169 slice 20 (`watch_facts.Issue` holds the name in the gate area, S-170-9) | `status` from `state triage`'s rows in its process; `item_status.parse_issues` | `item_records`, `item_status`, `status` |
 | `item_list.Listing` | the list read's `items` | `item_list` | `gate`, `walk` |
 | `domain/gate/change_check.Marker`, `domain/gate/walked.Picked`, `domain/gate/walked.Walked`, `domain/gate/gate_records.NotTaken` | the item a walk read, picked, handed or left, with its tier | `walk` | `gate` |
-| `walk.Listed` | the walk's listing: `repo`, `checkout`, `readings`, `places`, `placed`, `next` (S-141-1) | `walk` | `gate` |
-| `walk.TickItems` | a tick's records of the open items: `readings`, each `model.Placement` by number, `read_at`, `next` (S-149-10) | `walk` | `gate` |
+| `domain/gate/listing.Listed` | the walk's listing: `repo`, `checkout`, `readings`, `places`, `placed`, `next` (S-141-1) | `walk` | `gate` |
+| `domain/gate/tick_items.TickItems` | a tick's records of the open items: `readings`, each `model.Placement` by number, `read_at`, `next` (S-149-10) | `walk` | `gate` |
 | `asking.Facts` | `number`, `kind: Kind`, `open`, `body`, a pull request's `head` and `checks`, as `decision ask` and `triage verdict` read it | `cli` | `cli` |
 | `item_facts.Parent` | a sub-issue parent's own `state` (text), `closed_at`, `milestone`, as the triage read gives it beside its ref (#2922) | `item_rules` | `item_rules` |
 | `domain/items/pool_item.PoolItem` | one open item as the pool review reads it: `ref: ItemRef`, `kind: Kind`, `title`, `body`, `labels`, `parent`, `blockers`, `comments`, `head`, `closes` | `forge/pool_reads` | `domain/items/pool_findings`, `domain/items/pool_held`, `domain/items/pool_settle`, `ops/pool_take` |
@@ -861,10 +865,8 @@ the issue that splits it.
 | `host/disk` | Adapter | the free disk a `disk` pause lifts on |
 | `init` | Adapter | setup: writes a starting policy and workflow |
 | `store/cache` | Adapter | the item cache (spec 158): `model.ItemSource` over SQLite, `items-v<N>.db` in the gate's state folder, and its codec between `model.ItemFacts` and its rows: `items`, `links`, and spec 160's `texts` (a body's or comment's native facts) and `marks` (a marker's kind and keys as its line spells them, typed on read through `model.MARKS` by `marker_text.typed`); and spec 159's `model.VerdictStore` over its `verdicts` table, whose columns `verdict_row` alone writes and reads |
-| `item_links` | Model | what waits on an item (spec 088) |
 | `item_marks` | Model | the `item` marker of a body shipmill files (spec 160): the one reader of the pair that opens it (builds, spec_for, serves, evidence, check, repairs), and its writers' pair; declared in `domain/items/item_marks.py` since spec 169, which the flat module imports back |
 | `item_list` | Model | the open items and their blockers in one list read (spec 123) |
-| `item_status` | Model | the watch rows' plan and opportunity parts an item's state reads (spec 088); its explanations went with `status --item` (spec 161) |
 | `label_docs` | Adapter | the docs' label tables, generated from the registry |
 | `label_registry` | Model | every label shipmill reads or writes (spec 128); declared in `domain/items/label_registry.py` since spec 166, which the flat module imports back |
 | `label_waits` | Model | the waits of `text-wait` and `blocked` items, as doctor reads them (spec 126) |
@@ -922,7 +924,6 @@ the issue that splits it.
 | `version` | Model | the versions shipmill reads and cuts |
 | `veto` | Guardrails | the open veto windows, a gate the planner holds a lane on (spec 059) |
 | `reconcile/walk` | Reconciler | the walk of the tiers, over `domain/gate/walk_order`, `hands` and `walked` (#3629) |
-| `walk` | Mixed: Reconciler and Model, #2649, #2352 | the walk's listing and a tick's items |
 | `workflows` | Adapter | a workflow's jobs, read from its text (spec 063) |
 
 `skills/*/scripts/`. A script runs on Python 3.10 with no dependencies, so it imports nothing

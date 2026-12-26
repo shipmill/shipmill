@@ -1,6 +1,6 @@
 # `gate`
 
-The host's tick, `src/shipmill/gate.py` and its walk, `src/shipmill/walk.py`, which spec 173 moves
+The host's tick, `src/shipmill/gate.py`, and its walk, once `src/shipmill/walk.py`, which spec 173 moves
 
 The golden files hold no count of the reads a tick makes of GitHub, so they prove nothing of it: slices 11 and 12 hold the change check's and the pre-check's, and slice 16 compares a whole tick's with the old gate
 
@@ -38,7 +38,7 @@ Each commit on the two files that says `Fixes #N` (S-173-3), newest first
 | `76ed75e49`, #2960: a pull request's older comments were left unread, its readings comment among them | `tests/test_s160_slim_model.py::test_2960_the_reads_of_an_items_thread_ask_whether_it_holds_more` |
 | `cafcd1343`, #2880: a usage limit's end left the ended session's claims standing | `tests/test_gate_limit_end_claims.py::test_s157_2_the_ending_tick_releases_every_claim_of_the_sessions_holder_and_leaves_another_holders` |
 | `032d9f48c`, #2934: a login GitHub serves was refused by the gate's own pattern | `tests/test_2934_review_leftovers.py::test_the_gates_host_may_be_any_login_github_serves`, `tests/test_2934_review_leftovers.py::test_the_walk_reads_an_assignee_of_any_login_github_serves` |
-| `0126517b2`, #2912: the item cache's types; the listing's verdict run writes no row | `tests/test_s141_listing.py::test_s141_5_the_run_is_one_pr_gate_process_without_park_or_wait` |
+| `0126517b2`, #2912: the item cache's types; the listing's verdict run writes no row | `tests/test_s141_listing.py::test_s141_5_the_verdicts_are_one_read_without_park_or_wait` |
 | `dd2b23054`, #2839: the tick's record names every item, its holder and what comes next | `tests/test_s149_walk_items.py::test_s149_10_a_tick_that_didnt_walk_writes_the_issues_of_the_snapshot_alone`, `tests/test_s149_walk_items.py::test_s149_9_the_listing_carries_next_and_prints_it_after_the_decision` |
 | `4160da26a`, #2851: a dry run's tier reads wrote in the state folder | `tests/test_s141_queue.py::test_s141_8_a_dry_runs_tier_reads_write_nothing_in_the_state_directory` |
 | `8a7cdb10d`, #2770, #2771, #2772: the tiers and the sweep are read in process | `tests/test_s148_gate_reads_in_process.py::test_s148_10_a_tier_read_starts_no_process_for_the_watch_and_gives_typed_findings`, `tests/test_s148_gate_reads_in_process.py::test_s148_11_a_tier_read_that_raises_fails_the_tick_naming_the_tier_and_is_recorded` |

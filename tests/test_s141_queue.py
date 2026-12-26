@@ -10,13 +10,14 @@ from pathlib import Path
 
 from shipmill.domain.gate.gate_records import End, Hand
 from shipmill.domain.gate.gate_session import GateSession
+from shipmill.domain.gate.listing import GateVerdict, Verdicts
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.gate import state_dir, watch_state
 from shipmill.host.git import Git
 from shipmill.roles import resolve
 from shipmill.store.gate_snapshot import SNAPSHOT
 from shipmill.store.tick_reads import KNOWN
-from shipmill.walk import GateVerdict, Verdicts
+from shipmill.views.gate import lines
 
 from .test_gate import NOW
 from .test_gate import checkout as checkout
@@ -101,7 +102,7 @@ def test_s141_13_2407s_evidence_reads_handed_on_the_agent_in_the_listing(tmp_pat
     printed = json.loads(json.dumps(found.record()))
     record = next(i for i in printed["items"] if i["number"] == 9)
     assert (record["walk"], record["holder"], record["until"]) == ("handed", "agent", (AT + RETRY).isoformat())
-    text = found.lines("holder")  # the walk's text
+    text = lines(found, "holder")  # the walk's text
     agent, you = text.index("  agent takes it"), text.index("  waits on you: none")
     at9 = next(i for i, line in enumerate(text) if line.startswith("    #9 pull handed: "))
     assert at9 > agent and you < agent  # under agent takes it; waits on you lists nothing

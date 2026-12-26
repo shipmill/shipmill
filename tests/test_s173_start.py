@@ -14,9 +14,8 @@ from typing import Any
 
 import pytest
 
-from shipmill import walk
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.gate import item_identity, start
+from shipmill.domain.gate import item_identity, listing, start
 from shipmill.domain.gate.claim import Claim, ClaimNumber, Until
 from shipmill.domain.gate.claim import Holder as ClaimHolder
 from shipmill.domain.gate.start_record import parse_start, start_json
@@ -81,7 +80,7 @@ def answer(named: tuple[str, ...], given: str) -> dict[str, object]:
         "answer": took.answer.value,
     }
     if found:
-        status = walk.held_status(found, Holder.PEOPLE, None, REPO)
+        status = listing.held_status(found, Holder.PEOPLE, None, REPO)
         assert status.clause is not None
         said["status"] = [status.reason, status.own.value, status.clause.clause.value, status.clause.on]
     return said
@@ -142,7 +141,7 @@ def test_s173_14_a_hold_goes_through_its_item_only_when_nobody_holds_it_by_itsel
 ) -> None:
     [found] = start.holds(candidate_of((hold,)), facts_of(fixture.FACTS[facts]), NOW)
     assert found.holder is holder
-    assert walk.clause_of(found, REPO).on == through
+    assert listing.clause_of(found, REPO).on == through
 
 
 # -- the golden files keep the holder's old text, which the comparison writes from `on`
@@ -214,7 +213,7 @@ def test_s173_14_one_module_declares_the_predicate_and_one_the_records_parse() -
     )
     assert imports_it == {"start.py"}  # which names the type and builds none
     assert "start.py" not in declaring(makes("Hold")) and "start_record.py" in declaring(makes("Hold"))
-    asks = {"walk.py", "item_answer.py"}
+    asks = {"listing.py", "item_answer.py"}
     assert asks <= declaring(
         lambda n: (
             isinstance(n, ast.ImportFrom)

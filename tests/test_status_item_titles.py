@@ -6,8 +6,8 @@ import json
 
 import pytest
 
+from shipmill.domain.items.item_links import TITLE_LIMIT, title_of
 from shipmill.errors import ReleaseError
-from shipmill.item_links import TITLE_LIMIT, title_of
 from shipmill.status import parse_issues
 
 LONG = "Deploy the ledger reader " + "and its migration " * 6  # past TITLE_LIMIT

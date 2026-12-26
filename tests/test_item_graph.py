@@ -501,7 +501,7 @@ FORBIDDEN = {
     "shipmill.domain.gate.start",
     "shipmill.ops.claim",
     "shipmill.gate",
-    "shipmill.walk",
+    "shipmill.domain.gate.listing",
     "shipmill.reconcile.walk",
 }
 

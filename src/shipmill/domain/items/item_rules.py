@@ -2580,7 +2580,7 @@ class StateRow:
     """Spec 127: one state this script reads, open or closed, and what reads from it. tier is
     the walk tier that hands it and place its place among that tier's triage states, the hand
     order (None for a state the gate never hands); row the watch row that hands it; holder a
-    Holder value of shipmill's item_status.py, who takes its next step when nothing else holds
+    Holder value of shipmill's domain/gate/item_status.py, who takes its next step when nothing else holds
     the item, and step a Step value, the kind of that step; refined whether its note or verdict
     may change the holder; fact the fact on GitHub that produces it and writer who writes that
     fact (session, person, event, or clock). A state is read from facts, never stored and moved:

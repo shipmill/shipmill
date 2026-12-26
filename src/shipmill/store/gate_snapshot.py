@@ -23,6 +23,7 @@ from typing import Any
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.gate_records import NotTaken, Waits
+from shipmill.domain.gate.item_status import parse_issues
 from shipmill.domain.gate.walk_records import Snapshot
 from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.domain.gate.watch_snapshot import snapshot_rows
@@ -31,7 +32,6 @@ from shipmill.domain.items import item_rules
 from shipmill.domain.items.holder import Holder
 from shipmill.domain.items.triage_patch import FLAGS_KEY, PATCH_KEYS, READ_KEY, TRIAGE_KEY
 from shipmill.domain.items.triage_states import states
-from shipmill.item_status import parse_issues
 from shipmill.policy import role_table
 from shipmill.store.gate_records import write
 
@@ -129,6 +129,11 @@ def roles_of(values: Sequence[str]) -> item_rules.Roles | None:
         return role_table.parsed(values) if values else None
     except ShipmillError as exc:
         raise ValueError(str(exc)) from None
+
+
+def snapshot_roles(found: Snapshot | None) -> item_rules.Roles | None:
+    """The roles tier 6's readings were read with, None without a snapshot or a --role flag"""
+    return None if found is None else roles_of(role_values(list(found.flags)))
 
 
 def not_taken(path: Path) -> NotTaken | None:

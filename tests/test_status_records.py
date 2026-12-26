@@ -9,10 +9,10 @@ from pathlib import Path
 
 import pytest
 
+from shipmill.domain.gate.item_status import accepts
 from shipmill.domain.gate.triage_line import waits_on
 from shipmill.domain.items.item_rules import held_by
 from shipmill.errors import ReleaseError
-from shipmill.item_status import accepts
 from shipmill.model import Condition, Holder, ItemRef, Who, own_holder
 from shipmill.status import Issue, parse_issues
 from tests import items as bodies

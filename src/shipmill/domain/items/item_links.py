@@ -1,22 +1,16 @@
 """What waits on an item in this repo, from triage_state.py's BLOCKED notes and a project's
 check waits (spec 086's holds), and a waiter's title cut to one line (S-104-7): read by the
 gate's walk. The rest of spec 088's links went with `status --item` (spec 161, D-205). It only
-reads"""
+reads. Moved whole from `item_links.py` (spec 173, slice 15)"""
 
-import re
 from collections.abc import Callable, Sequence
 
-from shipmill.model import ItemRef, Waiter
-from shipmill.triage_states import issue_bucket
+from shipmill.domain.grammar import NOTE_WAIT, PROJECT_DUE, PROJECT_WORK, UNSHOWN
+from shipmill.domain.items.item import Waiter
+from shipmill.domain.items.triage_states import issue_bucket
+from shipmill.domain.reference import ItemRef
 
 TITLE_LIMIT = 80  # S-104-7: a waiter's title longer than this is cut, with an ellipsis
-WAIT = re.compile(r"(?P<ref>[\w.-]+/[\w.-]+#\d+):(?P<state>\w+)")  # item_status.py's WAIT
-CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")  # C0, DEL, and C1: a comment's escape sequence never reaches the terminal
-# triage_state.py's notes on a started project (S-106-29): its check issue waits on the head's
-# work, and once the work is done the head waits on its due check
-PROJECT_WORK = re.compile(r"project #(?P<head>[1-9]\d*): check waits on its work\b")
-PROJECT_DUE = re.compile(r"project #[1-9]\d*: check #(?P<check>[1-9]\d*) due\b")
-
 
 # each open issue held by an open item: its reference, chains.py's state, what holds it, and
 # its title as blocks: shows it (S-104-7), None when no read gave one
@@ -24,9 +18,9 @@ Holds = dict[tuple[str, int | str], tuple[ItemRef, str, tuple[ItemRef, ...], str
 
 
 def cleaned(text: str) -> str:
-    """An author's text as a line shows it: its control characters (CONTROL) become spaces and
+    """An author's text as a line shows it: its control characters (UNSHOWN) become spaces and
     its whitespace collapses, so its escape sequences never reach the terminal"""
-    return " ".join(CONTROL.sub(" ", text).split())
+    return " ".join(UNSHOWN.sub(" ", text).split())
 
 
 def title_of(text: str | None) -> str | None:
@@ -52,7 +46,7 @@ def local_holds(repo: str, notes: Sequence[tuple[int, str, str, str | None]]) ->
             continue
         holds = tuple(
             ItemRef.parse(w["ref"])
-            for w in WAIT.finditer(note)
+            for w in NOTE_WAIT.finditer(note)
             if w["state"].lower() not in ("closed", "merged", "not_planned")
         )
         project = PROJECT_WORK.match(note) or PROJECT_DUE.match(note)
