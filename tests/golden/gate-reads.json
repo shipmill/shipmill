@@ -1166,6 +1166,7 @@
 "test_sandbox_grant_labels::test_an_item_of_several_subjects_reads_no_label_and_grants_nothing": [{"hold": 1, "login": 1, "state": 1}],
 "test_sandbox_grant_labels::test_s087_22_a_trusted_users_label_opens_exactly_its_kind": [{"hold": 1, "login": 1, "state": 1}],
 "test_sandbox_grant_labels::test_s087_22_each_granted_kind_opens_and_one_line_names_them_by_their_labeler": [{"hold": 1, "login": 1, "state": 1}],
+"test_sandbox_grant_labels::test_s087_23_a_launch_refuses_a_label_its_own_app_set_though_typed_as_a_user": [{"app": 1, "hold": 1, "login": 1, "state": 1}],
 "test_sandbox_grant_labels::test_s087_23_a_refused_label_beside_a_granted_one_takes_nothing_from_it": [{"hold": 1, "login": 1, "state": 1}],
 "test_sandbox_grant_labels::test_s087_23_an_untrusted_or_unread_label_opens_nothing_and_the_session_starts[another bot]": [{"hold": 1, "login": 1, "state": 1}],
 "test_sandbox_grant_labels::test_s087_23_an_untrusted_or_unread_label_opens_nothing_and_the_session_starts[no actor]": [{"hold": 1, "login": 1, "state": 1}],
