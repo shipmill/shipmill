@@ -29,10 +29,13 @@ from shipmill.domain.gate.preflight_pause import PreflightPause
 from shipmill.domain.gate.session_launch import Session, session_name
 from shipmill.domain.gate.session_state import Dead, StillRuns
 from shipmill.domain.gate.session_waits import Asked, Waiting
+from shipmill.domain.gate.sweep_writes import Notice, Proposals
 from shipmill.domain.gate.walk_records import Cursor, ListedMark, Questions, Snapshot, StartHeld, SweepFailed, Swept
 from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.domain.items.item_rules import Roles
-from shipmill.domain.items.listing import Listing, ListingRead
+from shipmill.domain.items.kind import Kind
+from shipmill.domain.items.label import Labels
+from shipmill.domain.items.listing import Listed, Listing, ListingRead
 from shipmill.domain.reference import ItemRef
 from shipmill.ops.claim import read_claims
 from shipmill.ops.limit_report import LimitReport
@@ -40,6 +43,7 @@ from shipmill.policy.agents import AgentsConfig, Mode, RolesConfig
 from shipmill.policy.autonomy import Hold
 from shipmill.policy.roles import ResolvedRole
 from shipmill.reconcile.claims import TickClaims
+from shipmill.reconcile.deciding import Ready
 from shipmill.reconcile.pausing import CredentialPauses, HostPauses
 from shipmill.reconcile.precheck import Prechecked
 from shipmill.reconcile.state_read import Lister, StateRead
@@ -212,6 +216,7 @@ class Files:
     asked: tuple[int, ...] = ()
     held: ShipmillError | None = None
     kept_walk: WalkedTick | None = None
+    recorded: list[tuple[int, ...]] = field(default_factory=list)  # the items each tick said wait on a decision
 
     def last_result(self) -> LastResult | None:
         return self.result
@@ -231,7 +236,8 @@ class Files:
         return self.asked
 
     def ask(self, items: Sequence[int]) -> tuple[Asked, ...]:
-        return ()
+        self.recorded.append(tuple(items))
+        return tuple(Asked(n, NOW, 0) for n in items)
 
     def keep_sweep_failed(self, failed: SweepFailed | None) -> None:
         self.seen.append("write sweep-failed.json")
@@ -365,18 +371,37 @@ class State:
         return {i: self.items[i] for i in items if i in self.items}
 
 
+class ListingState(State):
+    """A state read that can list the open items, as the gate's own does"""
+
+    def listing(self) -> Listing:
+        raise AssertionError("the tick lists through its port")
+
+
+@dataclass(frozen=True, slots=True)
+class Did[T]:
+    """What one of the two due writes did"""
+
+    stored: T | None
+    line: str | None
+
+
 @dataclass
 class Writes:
     """D-171's two writes, neither due"""
 
-    def upgrades(self, sweeping: bool) -> None:
-        return None
+    seen: list[str]
+    proposal: Did[Proposals] | None = None
+    notice: Did[Notice] | None = None
 
-    def permissions(self, sweeping: bool) -> None:
-        return None
+    def upgrades(self, sweeping: bool) -> Did[Proposals] | None:
+        return self.proposal
+
+    def permissions(self, sweeping: bool) -> Did[Notice] | None:
+        return self.notice
 
     def keep(self) -> None:
-        return None
+        self.seen.append("write proposed.json")
 
 
 @dataclass(frozen=True, slots=True)
@@ -394,6 +419,12 @@ class GitHub:
     app_verdict: GitHubVerdict | None = None
     resolved: tuple[ResolvedRole, ...] = ()
     pulled: tuple[ListedPull, ...] = ()
+    items: Listing = field(default_factory=lambda: Listing({}))
+    unkept: str | None = None
+
+    def __post_init__(self) -> None:
+        self.due = Writes(self.seen)
+        self.met: list[WalkMet] = []  # each walk that a listing was made of
 
     def hold(self) -> Hold:
         self.seen.append("hold")
@@ -421,12 +452,14 @@ class GitHub:
         return self.pulled
 
     def listing(self, lister: Lister, read: StateRead) -> ListingRead:
-        return ListingRead(Listing({}), None)
+        self.seen.append("list")
+        return ListingRead(self.items, self.unkept)
 
     def writes(self, identity: Identity | None, maintainers: tuple[str, ...]) -> Writes:
-        return Writes()
+        return self.due
 
     def listing_reads(self, source: Source, met: WalkMet, read: StateRead) -> ListingReads:
+        self.met.append(met)
         return ListingReads("/gates/app", MappingProxyType({}), None, MappingProxyType({}), Verdicts({}))
 
 
@@ -526,6 +559,17 @@ class World:
             self.timed,
         )
 
+    def walked_before(self) -> None:
+        """An hour ago a walk read all there is, and the sweep isn't due: a tick now has nothing to do"""
+        self.files.cursor_kept = Cursor(NOW - HOUR, "sig", base_red=False)
+        self.files.swept_kept = Swept(NOW, (), None)
+
+    def lists(self, *items: Listed) -> None:
+        """GitHub's list of the open items, which the state read can now ask for"""
+        self.state = ListingState(**vars(self.state))
+        self.github.source = self.state
+        self.github.items = Listing({i.number: i for i in items})
+
     def given(self, *, dry_run: bool = False, walk: bool = False, sweep: bool = False) -> Given:
         return Given(REPO, NOW, dry_run, walk, sweep)
 
@@ -548,9 +592,24 @@ def listed(session: str, state: str | None = "working") -> Session:
     return Session(session, session_name(REPO), None, state)
 
 
-def ended(found: Ended | object) -> Ended:
+def ended(found: Ended | Ready) -> Ended:
     assert isinstance(found, Ended), f"the tick went on to {type(found).__name__}"
     return found
+
+
+def ready(found: Ended | Ready) -> Ready:
+    assert isinstance(found, Ready), f"the tick ended: {found.decision.action}: {found.decision.reason}"
+    return found
+
+
+def issue(number: int, state: str = "NEW") -> WatchRow:
+    """A tier 6 row that names one issue"""
+    return WatchRow("ISSUES", REPO, f"{state} #{number}", True)
+
+
+def an_issue(number: int, updated: dt.datetime) -> Listed:
+    """An open issue as GitHub's list gives it"""
+    return Listed(number, Kind.ISSUE, "t", updated, Labels())
 
 
 def prechecked(
@@ -595,3 +654,44 @@ def standing(hub: FakeHub) -> dict[int, tuple[str, int]]:
         for r in read_claims(hub)
         if r.claim is not None and r.claim.live(NOW)
     }
+
+
+class Failing(State):
+    """A state whose sweep fails"""
+
+    def __init__(self, state: State, error: ShipmillError) -> None:
+        super().__init__(**vars(state))
+        self.error = error
+
+    def sweep(self, changes: Changes) -> list[WatchRow]:
+        raise self.error
+
+
+class Asking(State):
+    """A state that says which waited items it was asked for"""
+
+    def __init__(self, state: State, asked: list[tuple[ItemRef, ...]]) -> None:
+        super().__init__(**vars(state))
+        self.asked = asked
+
+    def waited_items(self, items: Sequence[ItemRef]) -> Mapping[ItemRef, WaitedItem]:
+        self.asked.append(tuple(items))
+        return super().waited_items(items)
+
+
+class NoHands(Files):
+    """State files from before `handed.json`"""
+
+    def handed(self) -> Handed | None:
+        return None
+
+
+class Rereading(State):
+    """A state whose tier 6 gives other rows at each read, the last of them first"""
+
+    def __init__(self, state: State, given: list[list[WatchRow]]) -> None:
+        super().__init__(**vars(state))
+        self.given = given
+
+    def tier(self, number: int, changes: Changes) -> list[WatchRow]:
+        return self.given.pop() if number == 6 else super().tier(number, changes)
