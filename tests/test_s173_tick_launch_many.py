@@ -174,7 +174,9 @@ def test_s173_23_the_second_launch_leads_when_the_first_lost_its_claim() -> None
     raced(made, 5)
     found = only(made)
     assert (found.decision.action, found.session, made.trees.there) == (Action.LAUNCH, SECOND, [tree(SECOND)])
+    assert found.decision.reason.startswith("ISSUES NEW acme/app needs an agent (tier 6)")
     assert "#5 claimed by another holder meanwhile" in found.decision.reason
+    assert found.decision.handing is not None and found.decision.handing.finished == ("old",)
     kept = made.world.launches.kept
     assert kept is not None and (kept.newest.session, kept.others) == (SECOND, ())
     assert made.world.seen.count("stop old") == made.world.seen.count("write snapshot.json") == 1

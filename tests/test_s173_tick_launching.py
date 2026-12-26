@@ -2,6 +2,8 @@
 sandbox and claims, and what the gate records of it. `holds` names the old whole-tick cases each test holds"""
 
 import datetime as dt
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 
 import pytest
@@ -23,6 +25,8 @@ from shipmill.policy.agents import Login, RoleName
 from shipmill.policy.agents import Mode as SessionMode
 from shipmill.policy.autonomy import Autonomy, AutonomyPolicy
 from shipmill.policy.roles import ResolvedRole
+from shipmill.reconcile.launching import launch_all
+from shipmill.reconcile.tick import tick
 
 from .claims_hub import FakeHub
 from .launch_world import FIRST, STARTED, LaunchWorld, handing, issues, launch, only, raced, verifying
@@ -40,6 +44,7 @@ from .tick_world import (
     launched,
     listed,
     prechecked,
+    ready,
     standing,
 )
 
@@ -650,3 +655,30 @@ def test_s173_23_the_sandbox_is_told_the_apps_login_whose_labels_grant_nothing()
     made = handing(issue(3), agents={"app_id": 7})
     only(made)
     assert made.starts.asked == [(3, "app-bot[bot]", None)]
+
+
+@pytest.mark.parametrize("mode", list(SessionMode))
+def test_s173_23_a_launch_times_its_check_its_claims_and_its_start(mode: SessionMode) -> None:
+    made = handing(issue(3), agents={"mode": mode, "verify": COMMANDS})
+    verifying(made)
+    claimed_by(made)
+    phases: list[str] = []
+
+    @contextmanager
+    def timed(phase: str) -> Iterator[None]:
+        phases.append(phase)
+        yield
+
+    given = made.world.given()
+    found = ready(tick(made.world.ports(), given))
+    launch_all(replace(made.world.ports(), timed=timed), made.ports(), given, found)
+    assert phases == ["verify", "claims", "session_start"]
+
+
+def test_s173_23_the_hand_of_a_subject_handed_after_idle_days_says_so() -> None:
+    made = handing(issue(3), agents={"idle_days": 7})
+    made.world.hands.kept = Handed({"ISSUES NEW #3": hand("s0", 24 * 8, idle=True, ended=End.OK)})
+    made.world.state.updated[3] = NOW - 24 * 9 * HOUR
+    only(made)
+    walk = made.world.files.kept_walk
+    assert walk is not None and walk.handed.hands["ISSUES NEW #3"] == Hand(GateSession(FIRST), NOW, wake=True)
