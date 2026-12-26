@@ -190,6 +190,7 @@ from shipmill.host.claude_session import Claude, Runner
 from shipmill.host.claude_session import run_command as host_run
 from shipmill.host.gate_checkout import GitCheckout
 from shipmill.host.git import Git
+from shipmill.host.git import state_dir as state_dir
 from shipmill.host.sandbox_grant import Grant, GrantReads
 from shipmill.host.session_sandbox import Sandboxer, item_granting
 from shipmill.host.session_tree import tree_kept as tree_kept
@@ -349,6 +350,7 @@ from shipmill.store.walk_records import (
     save_sweep_failed,
     save_swept,
 )
+from shipmill.verify import VERIFY as VERIFY
 from shipmill.verify import Planner, Verified
 from shipmill.version import Version
 from shipmill.views.gate import LISTING_VIEWS
@@ -358,7 +360,6 @@ if TYPE_CHECKING:
     pass
 
 AUTH = "claude-auth.json"  # the failing Claude Code login's episode: since, and its one notification (#500)
-VERIFY = "verify.json"  # the last check of [agents] verify: its fingerprint, time, and entries (spec 064)
 GOAL_REPORT = "goal-report.json"  # an older sweep's kept goal report (D-125); no sweep writes it since D-165
 METRICS = "metrics"  # the metrics windows the sweep's goal report caches, retro.py's CACHE_DIR (spec 112)
 CONFIG_COPY = "config.toml"  # #2502: the config the tick read at its landing branch, for watch_state.py --config
@@ -955,7 +956,6 @@ def run_state(cmd: list[str], env: Mapping[str, str] | None = None) -> subproces
     return gh_call.run(cmd, env=env)  # its own gh reads, too, run once more on a transient error (#2117)
 
 
-StateRunner = Callable[[list[str]], subprocess.CompletedProcess[str]]
 StateReader = Reader
 
 
@@ -1080,11 +1080,6 @@ def tick_hold(
 def as_source(found: Source | Sequence[Finding]) -> Source:
     """A state read's source; rows read whole, as a test hands them, read as Rows"""
     return Rows(tuple(found)) if isinstance(found, Sequence) else found
-
-
-def state_dir(git: Git) -> Path:
-    """Shared by every worktree of the checkout, and never committed"""
-    return git.common_dir() / "shipmill"
 
 
 def clear_drafts(root: Path) -> None:
