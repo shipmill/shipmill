@@ -79,7 +79,7 @@ IDLE = Hand(MINE, NOW - 73 * HOUR, idle=True)
         pytest.param({"read": {"stirred": True}}, id="an item a hand waits on moved"),
         pytest.param({"read": {"moved": True}}, id="an item a pull request depends on moved"),
         pytest.param({"hand": PUSHED, "fresh": True}, id="a push finished its checks while the session ran"),
-        pytest.param({"freed": True}, id="a session freed its room"),
+        pytest.param({"freed": True}, id="an issue that an open one links was closed"),
         pytest.param({"hand": IDLE}, id="an idle hand is due"),
     ],
 )
