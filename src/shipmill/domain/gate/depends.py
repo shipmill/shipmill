@@ -15,7 +15,7 @@ MAINTAINER_LABELS = frozenset({HUMAN_LABEL, f"{ROLE_PREFIX}{MAINTAINER}"})  # D-
 
 
 @dataclass(frozen=True, slots=True)
-class OpenPull:
+class ListedPull:
     """An open pull request as the change check listed it. depends: none for a draft or a fork's, whose body is
     an outsider's text (D-16)"""
 
@@ -41,7 +41,7 @@ def by_number(ref: ItemRef) -> tuple[str, int]:
     return ref.repo, ref.number
 
 
-def held_items(pulls: Sequence[OpenPull], listed: Collection[int], repo: str) -> list[ItemRef]:
+def held_items(pulls: Sequence[ListedPull], listed: Collection[int], repo: str) -> list[ItemRef]:
     """S-092-17: each item to read, once. A pull request of the repo in listed, the change check's
     open ones, is left out, since its signature carries that state"""
     found = {
@@ -53,7 +53,7 @@ def held_items(pulls: Sequence[OpenPull], listed: Collection[int], repo: str) ->
     return sorted(found, key=by_number)
 
 
-def pull_waits(pulls: Sequence[OpenPull], read: Mapping[ItemRef, WaitedItem]) -> dict[int, tuple[ItemRef, ...]]:
+def pull_waits(pulls: Sequence[ListedPull], read: Mapping[ItemRef, WaitedItem]) -> dict[int, tuple[ItemRef, ...]]:
     """S-141-1, S-094-3: each pull request's dependencies that weren't read closed"""
 
     def closed(ref: ItemRef) -> bool:
@@ -64,7 +64,7 @@ def pull_waits(pulls: Sequence[OpenPull], read: Mapping[ItemRef, WaitedItem]) ->
     return {number: tuple(dict.fromkeys(refs)) for number, refs in waits.items() if refs}
 
 
-def cleared_pulls(pulls: Sequence[OpenPull], read: Mapping[ItemRef, WaitedItem]) -> dict[int, dt.datetime]:
+def cleared_pulls(pulls: Sequence[ListedPull], read: Mapping[ItemRef, WaitedItem]) -> dict[int, dt.datetime]:
     """S-137-7, S-137-8: the latest close of each pull request's dependencies, once every one closed"""
 
     def close(ref: ItemRef) -> dt.datetime | None:

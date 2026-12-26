@@ -5,12 +5,12 @@ from typing import Any
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.change_check import Changes
-from shipmill.domain.gate.depends import OpenPull
+from shipmill.domain.gate.depends import ListedPull
 from shipmill.domain.items.label import Labels
 from shipmill.domain.reference import ItemRef
 
 
-def open_pulls(changes: Changes) -> tuple[OpenPull, ...]:
+def open_pulls(changes: Changes) -> tuple[ListedPull, ...]:
     """None from a source that reads none"""
     listed = changes.known.get("prs", [])
     if not isinstance(listed, list):
@@ -18,8 +18,8 @@ def open_pulls(changes: Changes) -> tuple[OpenPull, ...]:
     return tuple(_open_pull(node) for node in listed)
 
 
-def _open_pull(node: Mapping[str, Any]) -> OpenPull:
-    return OpenPull(
+def _open_pull(node: Mapping[str, Any]) -> ListedPull:
+    return ListedPull(
         int(node["number"]),
         () if node["isDraft"] or node["isCrossRepository"] else _depends(node),
         Labels.of(str(label["name"]) for label in node["labels"]),

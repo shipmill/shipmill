@@ -13,7 +13,7 @@ from shipmill.domain.gate.change_check import Changes, Source
 from shipmill.domain.gate.checkout import Detached
 from shipmill.domain.gate.credential import Credential
 from shipmill.domain.gate.decision import TickDecision
-from shipmill.domain.gate.depends import OpenPull
+from shipmill.domain.gate.depends import ListedPull
 from shipmill.domain.gate.gate_records import End, LastResult
 from shipmill.domain.gate.launch import Launch
 from shipmill.domain.gate.launch_preflight import GitHubVerdict
@@ -157,7 +157,7 @@ class GitHubSide(Protocol):
 
     def state(self, read: StateRead) -> Source: ...
 
-    def pulls(self, changes: Changes) -> tuple[OpenPull, ...]:
+    def pulls(self, changes: Changes) -> tuple[ListedPull, ...]:
         """The open pull requests that change check listed; no read of its own"""
         ...
 

@@ -12,7 +12,7 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.change_check import Changes, Marker, Source, base_read, base_reading
 from shipmill.domain.gate.claim import Claim
 from shipmill.domain.gate.decision import WalkDecision, WalkSaid, walk_decided
-from shipmill.domain.gate.depends import OpenPull, by_number, cleared_pulls, held_items, pull_waits
+from shipmill.domain.gate.depends import ListedPull, by_number, cleared_pulls, held_items, pull_waits
 from shipmill.domain.gate.gate_records import Action, End, Hand, Handed, WaitedItem, WalkRun
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.hands import pushed, still_found, unasked
@@ -155,7 +155,7 @@ class WalkedTick:
     unlisted: bool = False
     own: WalkMet | None = None
     listing: WalkMet | None = None
-    pulls: tuple[OpenPull, ...] = ()
+    pulls: tuple[ListedPull, ...] = ()
 
     def waits_outside(self, repo: str) -> bool:
         """#2483: a wait on another repo's item, whose close moves no pre-check read (D-135)"""
@@ -240,7 +240,7 @@ class Read:
     asked: bool
     stirred: bool
     moved: bool
-    pulls: tuple[OpenPull, ...]
+    pulls: tuple[ListedPull, ...]
 
 
 def read_changes(reads: Reads, cursor: Cursor | None, hands: Hands, before: Before, repo: str) -> Read:
@@ -349,7 +349,7 @@ class Reads:
     """What a walk may read of GitHub, each at most once and only when it is asked"""
 
     source: Source
-    pulls: Callable[[Changes], tuple[OpenPull, ...]]
+    pulls: Callable[[Changes], tuple[ListedPull, ...]]
     claimed: Callable[[], Mapping[int, Claim]] | None = None
     listing: Callable[[], Listing] | None = None
 

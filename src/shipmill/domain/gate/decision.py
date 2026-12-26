@@ -10,7 +10,7 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.change_check import Changes
 from shipmill.domain.gate.checkout import Detached
 from shipmill.domain.gate.credential import ClaudeAuth, CredentialKind
-from shipmill.domain.gate.depends import OpenPull
+from shipmill.domain.gate.depends import ListedPull
 from shipmill.domain.gate.gate_records import HOLDS_ON_MAINTAINER, Action, Hand, Handed, InFlight, Running, WalkRun
 from shipmill.domain.gate.item_identity import hand_subject, subject_key
 from shipmill.domain.gate.item_identity import subjects as subjects_of
@@ -145,7 +145,7 @@ def newest_idle(item: WatchRow, handed: Handed, subject: str, hand: Hand) -> tup
 
 
 def maintainer_holds(
-    handed: Handed, changes: Changes, pulls: Sequence[OpenPull], maintainers: Collection[str]
+    handed: Handed, changes: Changes, pulls: Sequence[ListedPull], maintainers: Collection[str]
 ) -> str | None:
     """#2602: how an UNCHANGED walk's line ends when every hand it keeps holds on the maintainer: an idle hand
     whose item waits on another (spec 092), a pull request with a question, or a merge only the maintainer makes
@@ -163,7 +163,7 @@ def maintainer_holds(
 
 
 def _waits_on(
-    number: int, hand: Hand, changes: Changes, listed: Mapping[int, OpenPull], mine: Collection[str]
+    number: int, hand: Hand, changes: Changes, listed: Mapping[int, ListedPull], mine: Collection[str]
 ) -> str | None:
     if hand.idle and hand.waits is not None:
         return str(hand.waits)

@@ -23,6 +23,10 @@ To record again, on purpose only (a slice records the cases it names, spec 173 s
 
     SHIPMILL_TICK_RECORD=1 uv run pytest -q tests/test_gate_tick.py
 
+A test with a call that starts no session has a second item, `<test>@v2` (tests/conftest.py makes it): the
+same body, each such call decided by v2's tick (tests/tick_v2.py, S-173-21) and any other by the old gate, on
+the same state files, all held to the same record. `runs_v2` picks the calls.
+
 A test recorded replaces its own record alone, and `uv run python -m tests.tick_cases` then drops the
 records of tests that are gone. Slice 22 of spec 173 deletes this file and the golden files."""
 
@@ -74,7 +78,7 @@ from shipmill.requires import running as running_version
 from shipmill.version import Version
 from shipmill.views.gate import LISTING_VIEWS
 
-from . import tick_reads
+from . import tick_reads, tick_v2
 
 ROOT = Path(__file__).resolve().parent.parent
 GOLDEN = ROOT / "tests" / "golden" / "gate"
@@ -93,6 +97,11 @@ type Effect = dict[str, Json]
 # --- One test's calls ---------------------------------------------------------------------------
 
 
+V2 = "@v2"  # ends the id of a test's second item
+LEFT = frozenset[str]()
+"""Tests whose calls start no session and yet reach a launch, which slice 17 of spec 173 writes (S-173-23)"""
+
+
 @dataclasses.dataclass
 class Case:
     """One test: its id, the folder pytest gives its temporary paths under, and its calls so far"""
@@ -105,6 +114,11 @@ class Case:
     commits: dict[str, str] = dataclasses.field(default_factory=dict)  # a commit -> its placeholder
     sessions: int = 0  # the session ids given out
     reads: list[tick_reads.Record | None] = dataclasses.field(default_factory=list)  # of GitHub, by call
+    decided_by_v2: bool = False  # the call that runs, or ran last
+
+    @property
+    def v2(self) -> bool:
+        return self.id.endswith(V2)
 
     @property
     def file(self) -> Path:
@@ -127,6 +141,10 @@ class Case:
             return
         kept = tick_reads.load().get(self.test, [])
         number = len(self.reads)
+        if self.decided_by_v2 and number <= len(kept):
+            if above := list(tick_reads.more(kept[number - 1] or {}, counts)):
+                raise AssertionError(f"{self.id}, tick {number} read more of GitHub: {'; '.join(above)}")
+            return
         if number > len(kept) or kept[number - 1] != self.reads[-1]:
             said = kept[number - 1] if number <= len(kept) else "no record"
             raise AssertionError(f"{self.id}, tick {number} read {self.reads[-1]} of GitHub, not {said}")
@@ -187,7 +205,33 @@ def _version() -> re.Pattern[str]:
 
 def record_name(test: str) -> str:
     """A test's name in its golden file; a parameter may hold the running version"""
-    return unversioned(test.partition("::")[2])
+    return unversioned(test.partition("::")[2].removesuffix(V2))
+
+
+def starts_none(record: Json) -> bool:
+    """Whether a whole-tick call's record names no session, a start that failed included"""
+    decision = record.get("decision")
+    if decision is not None and decision["launched"] is not None:
+        return False
+    return not any("start" in effect for effect in record.get("effects", []))
+
+
+def again_by_v2(test: str) -> bool:
+    """Whether a test has a call for v2's tick to decide"""
+    case = Case(test, Path())
+    if case.test in LEFT:
+        return False
+    calls = load(case.file).get(case.name, [])
+    whole = tick_reads.load().get(case.test, [])  # None for a call of the walk alone
+    return any(reads is not None and starts_none(call) for call, reads in zip(calls, whole, strict=False))
+
+
+def runs_v2(case: Case) -> bool:
+    """Whether v2's tick decides the case's next call: one whose record names no session"""
+    if not case.v2:
+        return False
+    kept, number = load(case.file).get(case.name, []), len(case.calls)
+    return number < len(kept) and starts_none(kept[number])
 
 
 def again(test: str) -> str:
@@ -773,6 +817,9 @@ def _gate(case: Case, given: dict[str, Any]) -> Any:
     given.setdefault("version", lambda: VERSION)
     given.setdefault("started", lambda pid: None)  # a fake's pid may be a real process here
     given["git"] = watched_git(git, effects)
+    case.decided_by_v2 = runs_v2(case)
+    if case.decided_by_v2:
+        given["decide"] = tick_v2.decided
     seams = given.get("host_seams")
     folders = {
         "state": state_of(git),

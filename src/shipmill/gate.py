@@ -2656,6 +2656,7 @@ def gate(
     progress: ProgressWriter | None = None,
     unpushed: Callable[[Git, dt.datetime, dt.datetime], Sequence[Unpushed]] = unpushed_trees,
     cache: ListingReader | None = None,
+    decide: Callable[..., tuple[Decision, str | None, tuple[Waiting, ...]]] | None = None,
 ) -> tuple[Decision, str | None, tuple[Waiting, ...], tuple[Judged, ...]]:
     """Decide, and on LAUNCH stop the finished sessions and start a new one. Returns the
     decision, the launched session's id, what the waiting step did for each blocked
@@ -2911,7 +2912,7 @@ def gate(
         # S-087-14: read before the tick acts, beside its decision, never in it
         ended = unread_sandboxed(tick.parent, started)
         refusal = None if ended is None else SessionLog.of(tick.parent, ended.session).refused()
-        decision, launched, waiting = decided(
+        decision, launched, waiting = (decide or decided)(
             git,
             repo,
             reading,
