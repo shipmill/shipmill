@@ -1423,15 +1423,3 @@ class WalkRun:
     sweep: bool
     precheck: PrecheckRun | None = None
     backoff: Backoff | None = None  # S-112-16: a due sweep it skipped for the back-off
-
-    def record(self) -> dict[str, object]:
-        backoff = None if self.backoff is None else self.backoff.record()
-        found: dict[str, object] = {
-            "change": self.change,
-            "tiers": list(self.tiers),
-            "sweep": self.sweep,
-            "sweep_backoff": backoff,
-        }
-        if self.precheck is not None:
-            found["precheck"] = self.precheck.record()  # S-103-11
-        return found

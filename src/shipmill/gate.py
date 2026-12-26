@@ -1989,6 +1989,20 @@ def load_tick(path: Path) -> TickRecord | None:
     return gate_records.load_tick(path, CATALOGUE)
 
 
+def walk_record(walk: WalkRun) -> dict[str, object]:
+    """A walk in the tick's `--json`, its pre-check only when it ran one"""
+    backoff = None if walk.backoff is None else walk.backoff.record()
+    found: dict[str, object] = {
+        "change": walk.change,
+        "tiers": list(walk.tiers),
+        "sweep": walk.sweep,
+        "sweep_backoff": backoff,
+    }
+    if walk.precheck is not None:
+        found["precheck"] = walk.precheck.record()  # S-103-11
+    return found
+
+
 def sweep_mark(walk: WalkRun | None) -> SweepMark:
     """#2484: whether a decision's walk swept: false for a tick that walked nothing"""
     return SweepMark(False) if walk is None else SweepMark(walk.sweep, walk.backoff)
@@ -4138,7 +4152,7 @@ def tick_record(
         "auth": decision.credential.value,  # token-file or login (spec 035), api-key (spec 100)
         "preflight": None if decision.auth is None else decision.auth.record(),
         "dead": None if decision.dead is None else decision.dead.record(),
-        "walk": None if decision.walk is None else decision.walk.record(),  # spec 046: how far the walk went
+        "walk": None if decision.walk is None else walk_record(decision.walk),  # spec 046: how far the walk went
         "item": decision.work[0].brief() if len(decision.work) == 1 else None,
         "running": None if decision.running is None else decision.running.record(),  # S-048-16
         "in_flight": None if decision.in_flight is None else decision.in_flight.record(),  # S-048-25

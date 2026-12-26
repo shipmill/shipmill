@@ -4,13 +4,13 @@
 import datetime as dt
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import Any, Protocol
+from typing import Protocol
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.change_check import Changes
 from shipmill.domain.gate.checkout import Detached
 from shipmill.domain.gate.credential import ClaudeAuth, CredentialKind
-from shipmill.domain.gate.depends import pulls_known
+from shipmill.domain.gate.depends import OpenPull
 from shipmill.domain.gate.gate_records import HOLDS_ON_MAINTAINER, Action, Hand, Handed, InFlight, Running, WalkRun
 from shipmill.domain.gate.item_identity import hand_subject, subject_key
 from shipmill.domain.gate.item_identity import subjects as subjects_of
@@ -25,8 +25,6 @@ from shipmill.domain.gate.walk_order import span, tier_of
 from shipmill.domain.gate.walk_records import Questions, StartHeld
 from shipmill.domain.gate.walked import Picked, Walked
 from shipmill.domain.gate.watch_row import PRS_OPEN, WatchRow
-from shipmill.domain.items.item_text import HUMAN_LABEL, MAINTAINER, ROLE_PREFIX
-from shipmill.domain.items.label import Labels
 
 
 @dataclass(frozen=True, slots=True)
@@ -146,19 +144,18 @@ def newest_idle(item: WatchRow, handed: Handed, subject: str, hand: Hand) -> tup
     return subject, hand
 
 
-MAINTAINER_LABELS = frozenset({HUMAN_LABEL, f"{ROLE_PREFIX}{MAINTAINER}"})  # D-153: human counts as it
-
-
-def maintainer_holds(handed: Handed, changes: Changes, maintainers: Collection[str]) -> str | None:
+def maintainer_holds(
+    handed: Handed, changes: Changes, pulls: Sequence[OpenPull], maintainers: Collection[str]
+) -> str | None:
     """#2602: how an UNCHANGED walk's line ends when every hand it keeps holds on the maintainer: an idle hand
     whose item waits on another (spec 092), a pull request with a question, or a merge only the maintainer makes
     (D-153). None when one holds on nobody, or there is none. It reads nothing more"""
-    nodes = {int(p["number"]): p for p in pulls_known(changes)}
+    listed = {p.number: p for p in pulls}
     mine = {m.lower() for m in maintainers}
     found: dict[int, str] = {}
     for key, hand in handed.hands.items():
         named = hand_subject(key)
-        waits = None if named is None else _waits_on(named[1], hand, changes, nodes, mine)
+        waits = None if named is None else _waits_on(named[1], hand, changes, listed, mine)
         if named is None or waits is None:
             return None
         found[named[1]] = f"#{named[1]} waits on {waits}"
@@ -166,23 +163,14 @@ def maintainer_holds(handed: Handed, changes: Changes, maintainers: Collection[s
 
 
 def _waits_on(
-    number: int, hand: Hand, changes: Changes, nodes: Mapping[int, Mapping[str, Any]], mine: Collection[str]
+    number: int, hand: Hand, changes: Changes, listed: Mapping[int, OpenPull], mine: Collection[str]
 ) -> str | None:
     if hand.idle and hand.waits is not None:
         return str(hand.waits)
     if (pull := changes.pulls.get(number)) is not None and pull.asked:
         return "a decision"
-    merger = maintainer_merge(nodes[number], mine) if number in nodes else None
+    merger = listed[number].merger(mine) if number in listed else None
     return None if merger is None else f"its merge by @{merger}"
-
-
-def maintainer_merge(pull: Mapping[str, Any], maintainers: Collection[str]) -> str | None:
-    """D-153: the maintainer a pull request labelled role:maintainer or human is assigned to; None for any other"""
-    labels = Labels.of(str(label["name"]) for label in pull["labels"])
-    if not any(name in labels for name in MAINTAINER_LABELS):
-        return None
-    logins = (str(assignee["login"]) for assignee in pull["assignees"])
-    return next((login for login in logins if login.lower() in maintainers), None)
 
 
 class PluginRead(Protocol):

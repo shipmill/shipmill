@@ -93,7 +93,7 @@ def walk_and_decide(ports: Ports, given: Given, opened: Opened, found: Found, se
     ends = ports.sessions.hand_end(settled.last) if settled.headless else None
     try:
         walked = tick_walk(
-            Reads(source, others_claims(ports, settled, running), listing),
+            Reads(source, ports.github.pulls, others_claims(ports, settled, running), listing),
             ports.files,
             Before(settled.last, lived.dead, at_streak(lived.dead), ends, live, max(room, 1), opened.sessions),
             Limits(
@@ -234,7 +234,7 @@ def explained(
         return replace(decision, action=Action.SESSION_DEAD, reason=reason)
     if walked.cursor is None or walked.cursor.claims_until is not None:
         return decision
-    holds = maintainer_holds(walked.handed, walked.changes, settled.maintainers)
+    holds = maintainer_holds(walked.handed, walked.changes, walked.pulls, settled.maintainers)
     return decision if holds is None else replace(decision, reason=f"{decision.reason}; {holds}")
 
 

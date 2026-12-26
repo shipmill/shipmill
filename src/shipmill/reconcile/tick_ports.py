@@ -9,10 +9,11 @@ from pathlib import Path
 from typing import Protocol
 
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.gate.change_check import Source
+from shipmill.domain.gate.change_check import Changes, Source
 from shipmill.domain.gate.checkout import Detached
 from shipmill.domain.gate.credential import Credential
 from shipmill.domain.gate.decision import TickDecision
+from shipmill.domain.gate.depends import OpenPull
 from shipmill.domain.gate.gate_records import End, LastResult
 from shipmill.domain.gate.launch import Launch
 from shipmill.domain.gate.launch_preflight import GitHubVerdict
@@ -155,6 +156,10 @@ class GitHubSide(Protocol):
     def roles(self, roles: RolesConfig) -> tuple[ResolvedRole, ...]: ...
 
     def state(self, read: StateRead) -> Source: ...
+
+    def pulls(self, changes: Changes) -> tuple[OpenPull, ...]:
+        """The open pull requests that change check listed; no read of its own"""
+        ...
 
     def listing(self, lister: Lister, read: StateRead) -> ListingRead:
         """The list read, through the item cache"""

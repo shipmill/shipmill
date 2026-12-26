@@ -12,7 +12,7 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.change_check import Changes, Marker, Source, base_read, base_reading
 from shipmill.domain.gate.claim import Claim
 from shipmill.domain.gate.decision import WalkDecision, WalkSaid, walk_decided
-from shipmill.domain.gate.depends import by_number, cleared_pulls, held_items, pull_waits
+from shipmill.domain.gate.depends import OpenPull, by_number, cleared_pulls, held_items, pull_waits
 from shipmill.domain.gate.gate_records import Action, End, Hand, Handed, WaitedItem, WalkRun
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.hands import pushed, still_found, unasked
@@ -155,10 +155,11 @@ class WalkedTick:
     unlisted: bool = False
     own: WalkMet | None = None
     listing: WalkMet | None = None
+    pulls: tuple[OpenPull, ...] = ()
 
     def waits_outside(self, repo: str) -> bool:
         """#2483: a wait on another repo's item, whose close moves no pre-check read (D-135)"""
-        items = (*held_items(self.changes, repo), *self.handed.waiting())
+        items = (*held_items(self.pulls, self.changes.pulls, repo), *self.handed.waiting())
         return any(w.repo.lower() != repo.lower() for w in items)
 
 
@@ -239,21 +240,23 @@ class Read:
     asked: bool
     stirred: bool
     moved: bool
+    pulls: tuple[OpenPull, ...]
 
 
-def read_changes(source: Source, cursor: Cursor | None, hands: Hands, before: Before, repo: str) -> Read:
+def read_changes(reads: Reads, cursor: Cursor | None, hands: Hands, before: Before, repo: str) -> Read:
     since = None if cursor is None else cursor.at
-    changes = base_read(source.changes(since), None if cursor is None else cursor.base_red)
+    changes = base_read(reads.source.changes(since), None if cursor is None else cursor.base_red)
     handed = hands.handed
     if before.last is not None and before.dead is None:
         handed = unasked(handed, GateSession(before.last.session), changes.pulls)
     asked = len(handed.hands) < len(hands.handed.hands)
-    holds = held_items(changes, repo)
+    pulls = reads.pulls(changes)
+    holds = held_items(pulls, changes.pulls, repo)
     items = sorted({*handed.waiting(), *holds}, key=by_number)
-    waited = source.waited_items(items) if items else {}
+    waited = reads.source.waited_items(items) if items else {}
     moved = since is not None and any(h in waited and waited[h].updated > since for h in holds)
     stirred = handed.stirred(waited)
-    return Read(changes, handed.unmarked(stirred), waited, asked, bool(stirred), moved)
+    return Read(changes, handed.unmarked(stirred), waited, asked, bool(stirred), moved, pulls)
 
 
 def changed(
@@ -346,13 +349,15 @@ class Reads:
     """What a walk may read of GitHub, each at most once and only when it is asked"""
 
     source: Source
+    pulls: Callable[[Changes], tuple[OpenPull, ...]]
     claimed: Callable[[], Mapping[int, Claim]] | None = None
     listing: Callable[[], Listing] | None = None
 
     def twice(self) -> Reads:
         """For a tick that walks a second time over the same reads (S-141-1)"""
         claimed = None if self.claimed is None else cache(self.claimed)
-        return Reads(KeptTiers(self.source), claimed, None if self.listing is None else cache(self.listing))
+        listing = None if self.listing is None else cache(self.listing)
+        return Reads(KeptTiers(self.source), self.pulls, claimed, listing)
 
 
 def tick_walk(
@@ -370,7 +375,7 @@ def tick_walk(
     cursor = records.cursor()
     hands = hands_now(records, before, now, limits.retry)
     known = records.swept()
-    read = read_changes(reads.source, cursor, hands, before, repo)
+    read = read_changes(reads, cursor, hands, before, repo)
     changes = read.changes
     freed = bool(changes.closed) and not records.linked().isdisjoint(changes.closed)
     failed = records.sweep_failed()
@@ -383,7 +388,13 @@ def tick_walk(
         noted = None
         if known is not None and wrote.ran:
             noted = replace(known, upgrades=wrote.stored[0], permissions=wrote.stored[1])
-        return WalkedTick(unchanged(cursor, records.questions(), limits, run, wrote), changes, read.handed, swept=noted)
+        return WalkedTick(
+            unchanged(cursor, records.questions(), limits, run, wrote),
+            changes,
+            read.handed,
+            swept=noted,
+            pulls=read.pulls,
+        )
     swept = swept_now(reads.source, changes, sweeping, known, failed, wrote, now)
     pick = None
     if reads.listing is not None:
@@ -406,12 +417,12 @@ def tick_walk(
         room=before.room,
         one_each=limits.one_each,
         live=before.live,
-        cleared=cleared_pulls(changes, read.waited),
+        cleared=cleared_pulls(read.pulls, read.waited),
         wip=limits.wip,
     )
     trace: dict[int, Met] = {}
     found = walk(given, trace)
-    waits = pull_waits(changes, read.waited)
+    waits = pull_waits(read.pulls, read.waited)
     listing = None
     if asked.listing:  # the tick's own list read, so its blockers hold the same subjects, and every tier
         every = None if reads.listing is None else Pick(reads.listing, None, always=True, whole=True)
@@ -434,6 +445,7 @@ def tick_walk(
         unlisted,
         WalkMet(found, found, trace, changes, waits),
         listing,
+        read.pulls,
     )
 
 
