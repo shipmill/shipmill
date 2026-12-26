@@ -23,6 +23,7 @@ from shipmill.domain.gate.gate_records import (
     WaitFrom,
 )
 from shipmill.domain.gate.launch import Launches
+from shipmill.domain.gate.session_state import Dead, Deaths
 from shipmill.domain.gate.tick_journal import (
     SUMMARY_CUT,
     LaunchedItem,
@@ -315,6 +316,10 @@ def test_a_tick_that_got_past_the_running_sessions_finds_the_ends_and_no_other_d
     taken = due(3)
     taken.tick.hands.kept = replace(taken.tick.hands.kept, hands={"ISSUES NEW #3": hand()})
     assert settles(taken, Action.UNCHANGED)
+    died = due(3)
+    died.tick.launches.kept = Launches(launched(THREE))
+    died.tick.sessions.dead = Dead(THREE, Path("/log"), 5, False, "", Deaths(1, BEGAN), end=End.ERROR)
+    assert settles(died, Action.SESSION_DEAD)
     held = RunWorld()
     held.tick.github.holding = Hold(("#1 Stop the gate",))
     assert not settles(held, Action.HELD)
