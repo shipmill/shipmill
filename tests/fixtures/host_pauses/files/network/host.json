@@ -1,0 +1,8 @@
+{
+  "at": "2026-12-26T09:15:00+00:00",
+  "cause": "network",
+  "fix": "check the host's network connection; the gates launch again by themselves once GitHub answers",
+  "problem": "a network failure stopped session 0b5f7c1e-5555-4555-8555-555555555555",
+  "repo": "acme/widgets",
+  "session": "0b5f7c1e-5555-4555-8555-555555555555"
+}

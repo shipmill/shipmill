@@ -23,8 +23,6 @@ touched, the numbers of the gate repo's items its `shipmill gh` writes named; a 
 both reads as both null."""
 
 import datetime as dt
-import json
-import os
 import re
 import time
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
@@ -60,10 +58,9 @@ from shipmill.store.gate_records import WAITS as WAITS
 from shipmill.store.gate_records import append as append
 from shipmill.store.gate_records import journal_moment
 from shipmill.store.gate_records import launched_numbers as launched_numbers
-from shipmill.store.gate_records import lines_of as _lines
 from shipmill.store.gate_records import load_sessions as load_sessions
 from shipmill.store.gate_records import load_ticks as load_ticks
-from shipmill.store.gate_records import malformed_line as _malformed
+from shipmill.store.gate_records import prune_journal as prune_journal
 from shipmill.store.host_pauses import PAUSES as PAUSES
 
 moment = journal_moment  # a journal's time, under the name old code reads it by
@@ -247,29 +244,6 @@ def result_end(
 
 
 # -- retention ---------------------------------------------------------------------------------
-
-
-def prune_journal(path: Path, key: str, now: dt.datetime, keep: dt.timedelta = RETENTION) -> int:
-    """Drop the lines whose key is older than keep, rewriting the file through a temporary one
-    only when its first line is; returns how many it dropped"""
-    lines = list(_lines(path))
-    if not lines:
-        return 0
-    cutoff = now - keep
-
-    def old(data: Mapping[str, object], number: int) -> bool:
-        try:
-            return moment(data.get(key), key) < cutoff
-        except ValueError as exc:
-            raise _malformed(path, number, str(exc)) from None
-
-    if not old(lines[0][1], lines[0][0]):
-        return 0
-    kept = [data for number, data in lines if not old(data, number)]
-    temp = path.with_name(f".{path.name}.tmp")
-    temp.write_text("".join(json.dumps(d, separators=(",", ":")) + "\n" for d in kept), encoding="utf-8")
-    os.replace(temp, path)
-    return len(lines) - len(kept)
 
 
 def prune_logs(folder: Path, now: dt.datetime, named: Iterable[str], keep: dt.timedelta = RETENTION) -> int:

@@ -103,9 +103,9 @@ def idle_rows(
 
 LOGIN_CREDENTIAL = "login"  # a gate with no token file: the host's Claude Code login
 PAUSE_KEYS = frozenset({"cause", "session", "at", "resets_at", "notified", "lifted"})
-HOST_KEYS = frozenset({"cause", "session", "at", "resets_at", "lifted", "bucket"})  # host_pause.KEYS
-GITHUB_WINDOW_HOURS = 1  # shipmill's host_pause.GITHUB_WINDOW
-DISK_FLOOR_GIB = 2  # shipmill's host_pause.DISK_FLOOR, in GiB
+HOST_KEYS = frozenset({"cause", "session", "at", "resets_at", "lifted", "bucket"})  # store.host_pause.KEYS
+GITHUB_WINDOW_HOURS = 1  # domain.gate.host_pause.GITHUB_WINDOW
+DISK_FLOOR_GIB = 2  # domain.gate.host_pause.DISK_FLOOR, in GiB
 
 
 @dataclass(frozen=True)
@@ -145,7 +145,7 @@ def credential_pause(path: Path, data: object) -> Pause:
 
 
 def host_pause(path: Path, data: object, cause: str) -> Pause:
-    """A host pause as shipmill's host_pause.load_host_pause reads it, from its file's JSON; anything
+    """A host pause as store.host_pause.load_host_pause reads it, from its file's JSON; anything
     else the gate never writes is refused"""
     if not isinstance(data, dict) or not {"cause", "session", "at"} <= set(data) <= HOST_KEYS:
         raise WatchRefused(f"{path}: expected cause, session, at, and resets_at and lifted or not")

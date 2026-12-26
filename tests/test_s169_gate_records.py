@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from shipmill import catch_up, gate, history, plugin, tick_read, worktrees
+from shipmill import gate, history, plugin, tick_read
 from shipmill.domain.gate import gate_records as records
 from shipmill.errors import ReleaseError
 from shipmill.refused import CATALOGUE
@@ -114,8 +114,6 @@ def test_s169_21_the_types_are_in_domain_and_the_codec_in_store() -> None:
         (history, "TickLine SessionEnd Launched Phases Ready Wait WaitFrom"),
         (tick_read, "ReadsAs Reader"),
         (plugin, "Switch"),
-        (catch_up, "CatchUp How"),
-        (worktrees, "Unpushed"),
     ):
         found = names(module, moved.split())
         assert found == names(records, moved.split())

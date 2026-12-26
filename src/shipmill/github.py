@@ -23,6 +23,7 @@ from shipmill.domain.items.credit import Actor
 from shipmill.errors import ReleaseError
 from shipmill.forge import plan_reads
 from shipmill.forge.credit_reads import actor_of
+from shipmill.forge.worktree_pulls import commit_oid, missing_numbers_only
 from shipmill.label_registry import (
     EXPEDITE,
     FIXED_DATE,
@@ -65,13 +66,6 @@ PLANNED_LABEL = PLANNED  # an accepted opportunity carries both (D-10)
 EXPEDITE_LABEL = EXPEDITE
 FIXED_DATE_LABEL = FIXED_DATE
 OPEN_LIMIT = 100  # open issues read per label: proposals are one per lane and per environment
-PULL_LIMIT = 1000  # open pull requests read at once; gh's own default is 30
-MERGED_PER_BRANCH = 20  # merged pull requests read per head branch name, the newest
-HISTORY_LIMIT = 100  # a merged pull request's commits, and its force-pushes, read: the last ones
-# head branch names read per GraphQL query by merged_pull_requests: each costs GitHub up to
-# 20 + 20 * 2 * 100 = 4,020 nodes of the 500,000 a query may ask for, so 126 local branches
-# in one query were refused; the closed unmerged ones of the name add 20 more (#2062)
-BRANCHES_PER_QUERY = 50
 MILESTONE_LIMIT = 1000  # a milestone's issues read at once; one with more is refused
 OPEN_MILESTONE_LIMIT = 100  # open milestones read at once, one page; a repository with more is refused
 COMMENTS_READ = 30  # an issue's newest comments read for a close-confirmed marker (D-29)
@@ -85,17 +79,6 @@ _CLOSE_FRAGMENT = (
     "{ nodes { merged mergeCommit { oid } } } "
     f"comments(last: {COMMENTS_READ}) "
     "{ nodes { databaseId createdAt lastEditedAt body authorAssociation author { __typename login } } } }"
-)
-# apart, since GitHub refuses a query that defines a fragment it doesn't use: a batch of pull
-# request numbers alone has no connection to spread `merged` on
-_MERGED_FRAGMENT = "fragment merged on PullRequestConnection { nodes { ...pull } } "
-# a pull request closed unmerged proves no commit landed, so only where it was found is read (#2062)
-_UNMERGED_FRAGMENT = "fragment unmerged on PullRequestConnection { nodes { number headRefName baseRefName } } "
-_PULL_FRAGMENT = (
-    "fragment pull on PullRequest { number merged state headRefName baseRefName headRefOid "
-    f"commits(last: {HISTORY_LIMIT}) {{ nodes {{ commit {{ oid }} }} }} "
-    f"timelineItems(itemTypes: [HEAD_REF_FORCE_PUSHED_EVENT], last: {HISTORY_LIMIT}) "
-    "{ nodes { ... on HeadRefForcePushedEvent { beforeCommit { oid } afterCommit { oid } } } } }"
 )
 # what shipped_pulls reads (spec 059): merged pull requests a page, an item's newest comments,
 # and a pull request's closing issues; an item with more comments or closing issues is refused,
@@ -495,26 +478,6 @@ def authored_of(entries: Sequence[Any]) -> list[AuthoredIssue]:
     return sorted(found, key=lambda a: a.issue.number, reverse=True)
 
 
-@dataclass(frozen=True, slots=True)
-class PullRequest:
-    number: int
-    head: str  # the head branch's name
-
-
-@dataclass(frozen=True, slots=True)
-class MergedPull:
-    """A merged pull request and every commit known to have been its head: its head when
-    merged, its commits, and each force-push's commit before and after. One closed unmerged
-    (merged False, #2062) has no heads and no commits: it proves nothing landed"""
-
-    number: int
-    head: str  # the head branch's name
-    heads: frozenset[str]  # full commit SHAs
-    base: str  # the branch it merged into: only a merge into the default branch landed
-    commits: frozenset[str] = frozenset()  # its commits' full SHAs (the last HISTORY_LIMIT), a subset of heads
-    merged: bool = True  # False for one closed without merging
-
-
 class DeploymentState(StrEnum):
     """A deployment status's state, as GitHub's REST API names it"""
 
@@ -750,19 +713,6 @@ class GitHub(Protocol):
         """Where the workflow run with the id stands"""
         ...
 
-    def open_pull_requests(self) -> list[PullRequest]:
-        """The open pull requests, by number (the newest PULL_LIMIT)"""
-        ...
-
-    def merged_pull_requests(self, branches: Sequence[str], numbers: Sequence[int] = ()) -> list[MergedPull]:
-        """The merged pull requests whose head branch is named one of branches, or whose number
-        is one of numbers, by number, with their head history (the newest MERGED_PER_BRANCH per
-        name, the last HISTORY_LIMIT commits and force-pushes of each), and beside them the ones
-        closed unmerged, found the same way (merged False, no history; #2062); one request for
-        all the names and numbers, none for neither. A number with no pull request, or an open
-        one, finds nothing"""
-        ...
-
     def active_runs(self, workflow: str) -> list[WorkflowRun]:
         """The workflow's runs on any branch that haven't finished (ACTIVE_STATUSES), newest
         first (the newest 100 of each status); Forbidden when the token can't read Actions"""
@@ -858,28 +808,6 @@ def parse_labelled(text: str) -> list[Issue]:
         for i in found
     ]
     return sorted(issues, key=lambda i: i.number, reverse=True)
-
-
-def open_pulls_command() -> tuple[str, ...]:
-    """gh's arguments that list the open pull requests with their head branches, the newest PULL_LIMIT"""
-    return ("pr", "list", "--state", "open", "--json", "number,headRefName", "--limit", str(PULL_LIMIT))
-
-
-def parse_open_pulls(text: str) -> list[PullRequest]:
-    """open_pulls_command's output, by number; anything but a list of numbers and head branches is refused"""
-    found = json.loads(text)
-    if not isinstance(found, list):
-        raise ReleaseError(f"gh pr list printed {type(found).__name__}, not a JSON array")
-    pulls = []
-    for pr in found:
-        if (
-            not isinstance(pr, dict)
-            or not isinstance(pr.get("number"), int)
-            or not isinstance(pr.get("headRefName"), str)
-        ):
-            raise ReleaseError(f"gh pr list printed {pr!r}: a pull request needs a number and a headRefName")
-        pulls.append(PullRequest(pr["number"], pr["headRefName"]))
-    return sorted(pulls, key=lambda p: p.number)
 
 
 _INSTALL_GH = "install GitHub's CLI, https://cli.github.com"
@@ -1085,7 +1013,7 @@ class GhCli:
         instead of failing; any other error fails (spec 073)"""
         args = ("api", "graphql", "-F", "owner={owner}", "-F", "name={repo}", "-f", f"query={query}")
         proc = self._run(*args)
-        if proc.returncode != 0 and not _missing_numbers_only(_json_or_none(proc.stdout), numbers):
+        if proc.returncode != 0 and not missing_numbers_only(proc.stdout, numbers):
             raise _failure(args, proc.stderr)
         return json.loads(proc.stdout)
 
@@ -1512,46 +1440,6 @@ class GhCli:
         found = self._api("-X", "GET", f"repos/{{owner}}/{{repo}}/actions/runs/{run}")
         return RunState(str(found["status"]), str(found["conclusion"] or ""))
 
-    def open_pull_requests(self) -> list[PullRequest]:
-        return parse_open_pulls(self._gh(*open_pulls_command()))
-
-    def merged_pull_requests(self, branches: Sequence[str], numbers: Sequence[int] = ()) -> list[MergedPull]:
-        # a number alias costs GitHub less than a name's, so both count against one limit
-        wanted: list[str | int] = [*sorted(set(branches)), *sorted(set(numbers))]
-        pulls: dict[int, MergedPull] = {}
-        for start in range(0, len(wanted), BRANCHES_PER_QUERY):
-            chunk = wanted[start : start + BRANCHES_PER_QUERY]
-            names = [w for w in chunk if isinstance(w, str)]
-            nums = [w for w in chunk if isinstance(w, int)]
-            params = "".join(f", $b{i}: String!" for i in range(len(names)))
-            params += "".join(f", $n{i}: Int!" for i in range(len(nums)))
-            aliases = " ".join(
-                [
-                    f"b{i}: pullRequests(headRefName: $b{i}, states: MERGED, last: {MERGED_PER_BRANCH}) "
-                    "{ ...merged } "
-                    f"c{i}: pullRequests(headRefName: $b{i}, states: CLOSED, last: {MERGED_PER_BRANCH}) "
-                    "{ ...unmerged }"
-                    for i in range(len(names))
-                ]
-                + [f"n{i}: pullRequest(number: $n{i}) {{ ...pull }}" for i in range(len(nums))]
-            )
-            fragments = f"{_MERGED_FRAGMENT}{_UNMERGED_FRAGMENT}{_PULL_FRAGMENT}" if names else _PULL_FRAGMENT
-            query = (
-                f"query($owner: String!, $name: String!{params}) "
-                f"{{ repository(owner: $owner, name: $name) {{ {aliases} }} }} {fragments}"
-            )
-            variables = [a for i, n in enumerate(names) for a in ("-f", f"b{i}={n}")]
-            variables += [a for i, n in enumerate(nums) for a in ("-F", f"n{i}={n}")]
-            args = ("api", "graphql", "-F", "owner={owner}", "-F", "name={repo}", "-f", f"query={query}", *variables)
-            proc = self._run(*args)
-            # gh exits 1 on any GraphQL error, printing the answer: a number GitHub has no pull
-            # request for is one (NOT_FOUND on its alias), and only such answers are read on
-            if proc.returncode != 0 and not _missing_numbers_only(_json_or_none(proc.stdout), len(nums)):
-                raise _failure(args, proc.stderr)
-            found = json.loads(proc.stdout)
-            pulls.update((pull.number, pull) for pull in parse_merged_pulls(found, len(names), len(nums)))
-        return [pulls[n] for n in sorted(pulls)]
-
     def shipped_pulls(self, since: dt.datetime) -> list[ShippedPull]:
         pulls: dict[int, ShippedPull] = {}
         after: str | None = None
@@ -1652,7 +1540,7 @@ def _closing(node: Any, here: str, refuse: Callable[[str], ReleaseError]) -> Clo
     closer = events[0].get("closer")
     merge = None
     if isinstance(closer, dict) and closer.get("__typename") == "PullRequest" and closer.get("merged") is True:
-        merge = _oid(closer, "mergeCommit")
+        merge = commit_oid(closer, "mergeCommit")
     elif closer is not None and not isinstance(closer, dict):
         raise refuse(f"#{number} with closer {closer!r}")
     return Closing(number, str(repo["nameWithOwner"]).lower() == here, _time(events[0]["createdAt"]), merge)
@@ -1748,7 +1636,7 @@ def parse_shipped_pulls(found: Any) -> ShippedPage:
             raise refuse(f"#{number} without updatedAt or mergedAt")
         when = _time(updated)
         oldest = when if oldest is None or when < oldest else oldest
-        merge = _oid(node, "mergeCommit")
+        merge = commit_oid(node, "mergeCommit")
         if merge is None:
             raise refuse(f"#{number}, merged, without a mergeCommit")
         closes = []
@@ -1838,155 +1726,6 @@ def _failure(args: Sequence[str], stderr: str) -> ReleaseError:
     if re.search(r"\bHTTP (?:404|410)\b", error):
         return Missing(message)
     return ReleaseError(message)
-
-
-def _json_or_none(text: str) -> Any:
-    try:
-        return json.loads(text)
-    except json.JSONDecodeError:
-        return None
-
-
-def _missing_numbers(found: Any, numbers: int) -> set[str] | None:
-    """The `n<i>` aliases a GraphQL answer's errors say GitHub has no pull request for; None when
-    it holds an error of any other kind, or for no alias of the numbers asked"""
-    errors = found.get("errors") if isinstance(found, dict) else None
-    if not errors:
-        return set()
-    if not isinstance(errors, list):
-        return None
-    missing = set()
-    aliases = {f"n{i}" for i in range(numbers)}
-    for error in errors:
-        if not isinstance(error, dict):
-            return None
-        path = error.get("path")
-        if error.get("type") != "NOT_FOUND" or not isinstance(path, list) or len(path) != 2:
-            return None
-        if path[0] != "repository" or path[1] not in aliases:
-            return None
-        missing.add(str(path[1]))
-    return missing
-
-
-def _missing_numbers_only(found: Any, numbers: int) -> bool:
-    """An answer whose every error is a number GitHub has no pull request for, and that has some"""
-    missing = _missing_numbers(found, numbers)
-    return bool(missing) and isinstance(found, dict) and isinstance(found.get("data"), dict)
-
-
-def parse_merged_pulls(found: Any, aliases: int, numbers: int = 0) -> list[MergedPull]:
-    """The `b<i>` connections (merged), `c<i>` connections (closed unmerged, #2062), and `n<i>`
-    pull requests of merged_pull_requests' GraphQL answer; an `n<i>` that is null with
-    GitHub's NOT_FOUND error for it, or open, finds nothing, and one closed unmerged is read as
-    a `c<i>` one is. Anything else is refused, since a pull request misread could prove a
-    branch landed that didn't, or remove a worktree still in use"""
-
-    def refuse(what: str) -> ReleaseError:
-        return ReleaseError(f"gh api graphql printed {what} for the merged pull requests: {str(found)[:300]}")
-
-    missing = _missing_numbers(found, numbers)
-    if not isinstance(found, dict) or missing is None:
-        raise refuse("errors or no object")
-    data = found.get("data")
-    repository = data.get("repository") if isinstance(data, dict) else None
-    if not isinstance(repository, dict):
-        raise refuse("no repository")
-    unreadable = "a pull request without a number, headRefName, baseRefName, headRefOid, commits, or timeline"
-    pulls: dict[int, MergedPull] = {}
-    for i in range(aliases):
-        connection = repository.get(f"b{i}")
-        if not isinstance(connection, dict) or not isinstance(connection.get("nodes"), list):
-            raise refuse(f"no b{i} connection")
-        for node in connection["nodes"]:
-            pull = _merged_pull(node)
-            if pull is None:
-                raise refuse(unreadable)
-            pulls[pull.number] = pull
-    for i in range(aliases):
-        connection = repository.get(f"c{i}")
-        if not isinstance(connection, dict) or not isinstance(connection.get("nodes"), list):
-            raise refuse(f"no c{i} connection")
-        for node in connection["nodes"]:
-            closed = _closed_pull(node)
-            if closed is None:
-                raise refuse("a closed pull request without a number, headRefName, or baseRefName")
-            pulls.setdefault(closed.number, closed)
-    for i in range(numbers):
-        node = repository.get(f"n{i}")
-        if node is None:
-            if f"n{i}" not in missing:
-                raise refuse(f"no n{i} pull request and no NOT_FOUND error for it")
-            continue
-        merged = node.get("merged") if isinstance(node, dict) else None
-        state = node.get("state") if isinstance(node, dict) else None
-        pull = _merged_pull(node)
-        if pull is None or not isinstance(merged, bool) or state not in PULL_STATES:
-            raise refuse(unreadable + ", merged, or state")
-        if merged:
-            pulls[pull.number] = pull
-        elif state == "CLOSED":
-            pulls.setdefault(pull.number, MergedPull(pull.number, pull.head, frozenset(), pull.base, merged=False))
-    return [pulls[n] for n in sorted(pulls)]
-
-
-PULL_STATES = ("OPEN", "CLOSED", "MERGED")  # GraphQL's PullRequestState
-
-
-def _closed_pull(node: Any) -> MergedPull | None:
-    """A `c<i>` node: a pull request closed unmerged, with no history, as it proves nothing landed"""
-    if not isinstance(node, dict):
-        return None
-    number, head, base = node.get("number"), node.get("headRefName"), node.get("baseRefName")
-    if not isinstance(number, int) or not isinstance(head, str) or not isinstance(base, str):
-        return None
-    return MergedPull(number, head, frozenset(), base, merged=False)
-
-
-def _oid(holder: Any, key: str) -> str | None:
-    """holder[key]["oid"]; None when holder[key] is null (a commit GitHub no longer has)"""
-    if not isinstance(holder, dict):
-        raise ReleaseError(f"gh api graphql printed {holder!r} where an object holds {key}")
-    value = holder.get(key)
-    if value is None:
-        return None
-    if not isinstance(value, dict) or not isinstance(value.get("oid"), str) or not value["oid"]:
-        raise ReleaseError(f"gh api graphql printed {holder!r}: {key} needs an oid")
-    return str(value["oid"])
-
-
-def _merged_pull(node: Any) -> MergedPull | None:
-    if not isinstance(node, dict):
-        return None
-    number, head, oid = node.get("number"), node.get("headRefName"), node.get("headRefOid")
-    base, commits, timeline = node.get("baseRefName"), node.get("commits"), node.get("timelineItems")
-    if (
-        not isinstance(number, int)
-        or not isinstance(head, str)
-        or not isinstance(base, str)
-        or not isinstance(oid, str)
-        or not isinstance(commits, dict)
-        or not isinstance(commits.get("nodes"), list)
-        or not isinstance(timeline, dict)
-        or not isinstance(timeline.get("nodes"), list)
-    ):
-        return None
-    heads = {oid}
-    own = set()
-    for c in commits["nodes"]:
-        sha = _oid(c, "commit")
-        if sha is None:
-            raise ReleaseError(f"gh api graphql printed {c!r} for #{number}: a commit needs an oid")
-        own.add(sha)
-    heads |= own
-    for event in timeline["nodes"]:
-        if not isinstance(event, dict):
-            raise ReleaseError(f"gh api graphql printed {event!r} for #{number}: not a force-push event")
-        for key in ("beforeCommit", "afterCommit"):
-            sha = _oid(event, key)
-            if sha is not None:
-                heads.add(sha)
-    return MergedPull(number, head, frozenset(heads), base, frozenset(own))
 
 
 _ISSUE_URL = re.compile(r"^https://[^/]+/([\w.-]+/[\w.-]+)/issues/(\d+)$")
@@ -2094,7 +1833,7 @@ def _merged_oid(pr: Any, number: int) -> str | None:
         raise ReleaseError(f"gh api graphql printed {pr!r} for #{number}: a pull request needs merged")
     if not pr["merged"]:
         return None
-    oid = _oid(pr, "mergeCommit")
+    oid = commit_oid(pr, "mergeCommit")
     if oid is None:
         raise ReleaseError(f"gh api graphql printed {pr!r} for #{number}: a merged pull request needs a mergeCommit")
     return oid

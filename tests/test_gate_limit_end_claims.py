@@ -15,14 +15,18 @@ from shipmill.autonomy import Hold
 from shipmill.domain.gate.claim import Claim, ClaimNumber, Holder, Until
 from shipmill.domain.gate.credential import ClaudeAuth, Credential, Token
 from shipmill.domain.gate.gate_records import End
+from shipmill.domain.gate.host_pause import HostPause
+from shipmill.domain.gate.preflight_pause import Preflight, PreflightPause
 from shipmill.domain.reference import ItemRef
 from shipmill.gate import RECORD, Action, Claimed, Decision, Launch, Process, load_launch, save_launch, state_dir
 from shipmill.github_budget import Bucket
 from shipmill.host.claude import credential_id
+from shipmill.host.disk import free_space
 from shipmill.host.git import Git
-from shipmill.host_pause import HostPause, HostSeams, Preflight, PreflightPause, save_host_pause, start_preflight
 from shipmill.ops.claim import Outcome, claim
 from shipmill.store.credential_pauses import load_pause
+from shipmill.store.host_pause import HostSeams, save_host_pause
+from shipmill.store.preflight_pauses import start_preflight
 
 from .claims_hub import Commit, FakeHub, take
 from .test_gate import NO_PRUNE, FakeClaude, checkout, host
@@ -132,7 +136,7 @@ def test_s157_1_a_tick_held_by_the_buckets_pause_releases_none(checkout: Git, fo
     hub = FakeHub()
     claimed(hub, 842, MINE, minutes=40)
     ended(checkout, found.token, (842,), *ENDS[End.LIMIT])
-    seams = HostSeams(folder.parent / "host", lambda bucket: None)
+    seams = HostSeams(folder.parent / "host", lambda bucket: None, free_space)
     bucket = Bucket.of_gate(None, REPO)
     resets = NOW + dt.timedelta(hours=1)
     save_host_pause(seams.folder, HostPause(End.GITHUB_LIMIT, "another-gates-session", ENDED, resets, bucket=bucket))
@@ -148,7 +152,7 @@ def test_s157_1_a_tick_held_by_the_hosts_pause_releases_none(checkout: Git, fold
     hub = FakeHub()
     claimed(hub, 842, MINE, minutes=40)
     ended(checkout, found.token, (842,), *ENDS[End.LIMIT])
-    seams = HostSeams(folder.parent / "host", lambda bucket: None)
+    seams = HostSeams(folder.parent / "host", lambda bucket: None, free_space)
     named = credential_id(found.token)
     assert start_preflight(seams.folder, PreflightPause(Preflight.CLAUDE, named, ENDED, "romamo/other", "out", "fix"))
 
@@ -170,7 +174,7 @@ def test_s157_1_a_github_limit_end_pausing_the_bucket_on_its_tick_releases_none(
     hub = FakeHub()
     claimed(hub, 842, MINE, minutes=40)
     ended(checkout, found.token, (842,), INIT, GH_LIMIT, OK)
-    seams = HostSeams(folder.parent / "host", lambda bucket: None)
+    seams = HostSeams(folder.parent / "host", lambda bucket: None, free_space)
 
     decision, _ = tick(checkout, hub, folder, found, host_seams=seams)
 

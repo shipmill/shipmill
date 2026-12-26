@@ -151,7 +151,6 @@ SITES = {
     ("forge/budget.py", "spawn"): "gh_call's spawn under the budget: _attempts' one runner",
     ("forge/budget.py", "gh_probe.probe"): "exception: the rate probe, `gh api rate_limit`",
     ("forge/budget.py", "graphql_probe.probe"): "exception: the rate probe, GraphQL's rateLimit",
-    ("host_pause.py", "rate_probe.probe"): "exception: the host pause's rate probe",
     ("app_create.py", "host_token.gh"): "exception: `gh auth token`, which asks GitHub nothing",
     (
         "forge/gh_run.py",
@@ -166,7 +165,7 @@ SITES = {
     ("app.py", "Openssl.sign"): "openssl",
     ("host/claude.py", "run_auth"): "claude",
     ("host/claude.py", "run_auth_in"): "claude",
-    ("worktrees.py", "ClaudeSessions.live"): "claude",
+    ("host/worktrees.py", "ClaudeSessions.live"): "claude",
     ("doctor.py", "gitleaks_version"): "gitleaks",
     ("host/gitleaks.py", "Gitleaks.find"): "gitleaks",
     ("host/gitleaks.py", "Gitleaks._report"): "gitleaks",

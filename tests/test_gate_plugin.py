@@ -17,6 +17,7 @@ import pytest
 from shipmill.agents import AgentsConfig, Mode
 from shipmill.autonomy import Hold
 from shipmill.domain.gate.session_waits import Waiting
+from shipmill.domain.gate.worktrees import Judged
 from shipmill.errors import ReleaseError
 from shipmill.gate import Action, ClaudeCli, Decision, state_dir, tick_lines, tick_record
 from shipmill.host.git import Git
@@ -35,7 +36,6 @@ from shipmill.plugin import (
 )
 from shipmill.requires import Requires, running
 from shipmill.version import Version
-from shipmill.worktrees import Judged
 
 from .conftest import TEMPLATES, inited_checkout, no_auto_maintenance
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, bg, host

@@ -11,8 +11,10 @@ from pathlib import Path
 import pytest
 
 from shipmill.errors import ReleaseError
-from shipmill.gate import refresh, state_dir
+from shipmill.gate import state_dir, to_stderr, utc_now
+from shipmill.host.gate_checkout import GitCheckout
 from shipmill.host.git import Git
+from shipmill.ops.checkout import refresh
 
 RESET = "fatal: unable to access 'https://github.com/o/r.git/': Connection reset by peer"
 AUTH = "remote: Invalid username or password.\nfatal: Authentication failed for 'https://github.com/o/r.git/'"
@@ -80,7 +82,7 @@ def test_2491_the_tick_goes_on_past_one_reset_connection(tmp_path: Path) -> None
     git_("config", "remote.origin.uploadpack", str(flaky(tmp_path, 1, RESET)), cwd=root)
     slept: list[float] = []
     git = Git(root, sleep=slept.append)
-    refresh(git)
+    refresh(GitCheckout(git), utc_now, to_stderr)
     assert slept == [5.0]
     assert git.run("rev-parse", "HEAD") == git_("rev-parse", "HEAD", cwd=pusher)
 
@@ -91,7 +93,7 @@ def test_2491_a_fetch_that_keeps_failing_ends_the_tick_naming_the_failure(tmp_pa
     git_("config", "remote.origin.uploadpack", str(flaky(tmp_path, 99, RESET)), cwd=root)
     slept: list[float] = []
     with pytest.raises(ReleaseError, match=r"git ls-remote .*failed, run again after 5 s: .*Connection reset by peer"):
-        refresh(Git(root, sleep=slept.append))
+        refresh(GitCheckout(Git(root, sleep=slept.append)), utc_now, to_stderr)
     assert slept == [5.0] and calls(tmp_path) == 2
 
 

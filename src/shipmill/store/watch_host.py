@@ -151,7 +151,7 @@ def launch_record(record: Path) -> dict[str, object]:
 
 # spec 089: the credentials' pauses every gate on the host shares, `store.credential_pauses`'s
 PAUSES = Path("shipmill") / "claude"  # under $XDG_STATE_HOME, ~/.local/state without it
-HOST_PAUSES = Path("shipmill") / "host"  # shipmill's host_pause.host_dir, under $XDG_STATE_HOME
+HOST_PAUSES = Path("shipmill") / "host"  # store.host_pauses.host_folder, under $XDG_STATE_HOME
 
 
 def pauses_folder(environ: Mapping[str, str], home: Path) -> Path:

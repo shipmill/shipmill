@@ -23,6 +23,7 @@ from shipmill.config import Table
 from shipmill.domain.gate.item_identity import fingerprint
 from shipmill.domain.gate.session_waits import Waiting
 from shipmill.domain.gate.watch_row import WatchRow as Finding
+from shipmill.domain.gate.worktrees import Judged
 from shipmill.errors import ReleaseError
 from shipmill.gate import (
     BG_WAIT_CEILING,
@@ -56,7 +57,6 @@ from shipmill.launchd import build
 from shipmill.reconcile.state_read import StateRead, watch_words
 from shipmill.requires import running
 from shipmill.store.session_log import SESSIONS
-from shipmill.worktrees import Judged
 
 from . import watch_out
 from .conftest import TEMPLATES

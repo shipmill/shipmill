@@ -217,6 +217,7 @@ from shipmill.doctor import (
 )
 from shipmill.domain.gate.claim_hub import ClaimsHub
 from shipmill.domain.gate.credential import KEY_FLAG, TOKEN_FLAG, ClaudeAuth, Credential, Token, TokenSource
+from shipmill.domain.gate.worktrees import OpenSessions, TreePulls
 from shipmill.domain.grammar import RepoName
 from shipmill.downstream import (
     AppDispatcher,
@@ -235,7 +236,9 @@ from shipmill.downstream import (
 from shipmill.errors import ReleaseError
 from shipmill.forge.claim_refs import ClaimRefs
 from shipmill.forge.gh_product import coordinator
+from shipmill.forge.host_rate import rate_probe
 from shipmill.forge.repo_gh import RepoGh
+from shipmill.forge.worktree_pulls import WorktreePulls
 from shipmill.forge.writer import (
     AppReach,
     Folder,
@@ -262,7 +265,6 @@ from shipmill.gate import (
     job_credential,
     pr_gate_verdicts,
     pruner,
-    refresh,
     run_command,
     run_state,
     state_dir,
@@ -271,7 +273,9 @@ from shipmill.gate import (
     tick_lines,
     tick_record,
     tick_state,
+    to_stderr,
     unsandboxed,
+    utc_now,
 )
 from shipmill.github import (
     UPGRADE_LABEL,
@@ -302,12 +306,14 @@ from shipmill.host.claude import (
     token_source,
     usage_probe,
 )
+from shipmill.host.disk import free_space
+from shipmill.host.gate_checkout import GitCheckout
 from shipmill.host.git import Git
 from shipmill.host.origin_head import state_folder
 from shipmill.host.sandbox import EXPERIMENTAL as SANDBOX_EXPERIMENTAL
 from shipmill.host.sandbox_grant import Deferred
 from shipmill.host.session_sandbox import Sandboxer, sandbox_for
-from shipmill.host_pause import HostSeams, host_dir, rate_probe
+from shipmill.host.worktrees import ClaudeSessions
 from shipmill.init import RunsOn, init, init_caller, init_downstream, init_operate
 from shipmill.item_rules import RulesFailed
 from shipmill.land import (
@@ -359,6 +365,7 @@ from shipmill.operate import (
     operate,
     summary,
 )
+from shipmill.ops.checkout import refresh
 from shipmill.permission_notice import Seams, api_reads
 from shipmill.planner import Actor, Event, Hotfix, Planner, Proposal
 from shipmill.plugin import (
@@ -382,6 +389,8 @@ from shipmill.ruleset import ruleset as branch_ruleset
 from shipmill.stamp import notes, sync
 from shipmill.store.credential_pauses import pauses_dir
 from shipmill.store.gate_job import gate_cli_of
+from shipmill.store.host_pause import HostSeams
+from shipmill.store.host_pauses import host_folder
 from shipmill.tick_read import Reader as ReadIdentity
 from shipmill.tick_read import ReadsAs, TickReads
 from shipmill.tick_read import settle as tick_settle
@@ -389,8 +398,6 @@ from shipmill.upgrades import UpgradeId, apply, find, offers, pending
 from shipmill.upgrades import propose as propose_upgrades
 from shipmill.version import Version
 from shipmill.walk import VIEWS
-from shipmill.worktrees import ClaudeSessions, Sessions, judge, prune, table
-from shipmill.worktrees import report as worktrees_report
 
 
 def _outputs(path: Path | None, values: Mapping[str, str]) -> None:
@@ -764,22 +771,6 @@ def _parser() -> argparse.ArgumentParser:
     )
 
     p = sub.add_parser(
-        "worktrees", help="list every worktree of the repository as REMOVABLE once its work landed, or KEPT and why"
-    )
-    p.add_argument(
-        "--prune",
-        action="store_true",
-        help=(
-            "remove each REMOVABLE worktree (never forced) and the local branch it held, keeping the branch "
-            "when its commits aren't proven landed (its note says so); print them REMOVED"
-        ),
-    )
-    p.add_argument(
-        "--dry-run", action="store_true", help="with --prune: print the REMOVABLE ones as WOULD_REMOVE, remove nothing"
-    )
-    p.add_argument("--json", action="store_true", help="print the worktrees as one JSON object")
-
-    p = sub.add_parser(
         "app-token",
         help=(
             "print an installation token of a GitHub App, limited to one repo; cached in the checkout, "
@@ -1072,7 +1063,8 @@ def main(
     argv: list[str],
     github: GitHub | None = None,
     http: Http | None = None,
-    sessions: Sessions | None = None,
+    sessions: OpenSessions | None = None,
+    pulls: TreePulls | None = None,
     api: Api | None = None,
     signer: Signer | None = None,
     stdin: TextIO | None = None,
@@ -1094,7 +1086,8 @@ def main(
 ) -> int:
     """execute stands in for the exec that replaces a gate tick with the plugin's version, and
     claude also for the plugin read and the uvx probe before it (D-164); github stands in for
-    gh, http for the health checks, sessions for `claude agents`, api for GitHub's REST API,
+    gh, http for the health checks, sessions for `claude agents`, pulls for the pull requests a
+    tick's prune reads, api for GitHub's REST API,
     signer for openssl, stdin for git's credential request, state for watch_state.py (and
     doctor's AGENT_AS_PERSON read), environ for this process's env, home for the user's home,
     library for the library's repository
@@ -1281,19 +1274,17 @@ def main(
         switched = _gate_switch(root, list(argv), env, execute or _execute, claude or _switch_run)
         if environ is None:  # read once: the sessions this tick starts don't inherit the marker
             os.environ.pop(SWITCHED, None)
-        return _gate(root, args, github or GhCli(root), sessions or ClaudeSessions(root), through, switched)
+        return _gate(
+            root,
+            args,
+            github or GhCli(root),
+            pulls or WorktreePulls(root),
+            sessions or ClaudeSessions(root),
+            through,
+            switched,
+        )
     if args.command == "launchd":
         return _launchd(root, args)
-    if args.command == "worktrees":
-        if args.dry_run and not args.prune:
-            raise ReleaseError("--dry-run goes with --prune")
-        git = Git(root)
-        judged = judge(git, github or GhCli(root), sessions or ClaudeSessions(root), dt.datetime.now(dt.UTC))
-        if args.prune:
-            judged = prune(git, judged, args.dry_run)
-        sys.stdout.write(json.dumps(worktrees_report(judged), indent=2) + "\n" if args.json else table(judged))
-        return 0
-
     policy = Policy.load(config_path(root))
 
     def hub() -> GitHub:
@@ -1567,7 +1558,8 @@ def _gate(
     root: Path,
     args: argparse.Namespace,
     github: GitHub,
-    sessions: Sessions,
+    pulls: TreePulls,
+    sessions: OpenSessions,
     through: _GhPath,
     switched: Switch | None = None,
 ) -> int:
@@ -1652,7 +1644,7 @@ def _gate(
         tick_state(args.slug, root, state_dir(git), now, reads, dry_run=args.dry_run),  # S-141-8
         now,
         tick_hold(root, reads),
-        pruner(git, github, sessions),
+        pruner(git, pulls, sessions),
         args.refresh,
         args.dry_run,
         app_check(
@@ -1687,8 +1679,9 @@ def _gate(
         sandbox=confine,
         # spec 095: a GitHub limit or a full disk pauses every gate on the host
         host_seams=HostSeams(
-            host_dir(os.environ, Path.home()),
+            host_folder(os.environ, Path.home()),
             rate_probe(bucket_env, real_gh, None if args.dry_run else Ledger(ledger_dir(os.environ, Path.home()))),
+            free_space,
         ),
         reads=reads,
         precheck=gate_precheck(git, args.slug, state_dir(git), reads),  # spec 103; --every is read by nothing
@@ -2703,7 +2696,8 @@ def _launchd(root: Path, args: argparse.Namespace) -> int:
     if args.print:
         sys.stdout.write(job.document.decode())
         return 0
-    refresh(git)  # a dedicated checkout, at the default branch's head; strict: one on a branch is refused
+    # a dedicated checkout, at the default branch's head; strict: one on a branch is refused
+    refresh(GitCheckout(git), utc_now, to_stderr)
     agents = AgentsConfig.load(root)  # the job would fail on every run without it
     if key is not None:  # as would a key for no App, or one the gate refuses
         if agents.app_id is None:

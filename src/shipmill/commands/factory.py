@@ -17,21 +17,25 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from shipmill import cli_command, ops, policy
-from shipmill.catch_up import Main, read_main
 from shipmill.commands import arguments
 from shipmill.commands.state_watch import Asked as WatchAsked
 from shipmill.commands.status import Config
 from shipmill.commands.status import Host as StatusHost
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.checkout import Main
 from shipmill.domain.gate.gate_records import PruneRecord
 from shipmill.domain.gate.watch_row import WatchRow
+from shipmill.domain.gate.worktrees import Judged, TreeVerdict, judge, tree_session
 from shipmill.forge import gh_call
 from shipmill.forge.landing_branch import landing_branch
+from shipmill.forge.worktree_pulls import WorktreePulls
 from shipmill.host.claude import inspect
+from shipmill.host.gate_checkout import read_main
 from shipmill.host.git import Git
 from shipmill.host.origin_head import state_folder
 from shipmill.host.repo_checkout import repo_of, top_of
 from shipmill.host.session_tree import tree_kept
+from shipmill.host.worktrees import ClaudeSessions, GitTreeReads
 from shipmill.ops.host_checks import (
     Check,
     Detail,
@@ -50,8 +54,7 @@ from shipmill.policy.gate_job import CHECK_FAILURES, Gate, first_line
 from shipmill.policy.table import CONFIG_PATH
 from shipmill.store.gate_job import gate_of, with_tick
 from shipmill.store.gate_records import PRUNE, load_prune
-from shipmill.store.launches import RECORD, StartTime, load_launches, running_launches, start_time, tree_session
-from shipmill.worktrees import Judged, Verdict
+from shipmill.store.launches import RECORD, StartTime, load_launches, running_launches, start_time
 
 NAME = "factory"
 HELP = "this host's machinery for the repo, one line per check (spec 044)"
@@ -112,10 +115,7 @@ type Judge = Callable[[Git, dt.datetime], Sequence[Judged]]
 
 
 def judged(git: Git, now: dt.datetime) -> Sequence[Judged]:
-    from shipmill.github import GhCli
-    from shipmill.worktrees import ClaudeSessions, judge
-
-    return judge(git, GhCli(git.root), ClaudeSessions(git.root), now)
+    return judge(GitTreeReads(git), WorktreePulls(git.root), ClaudeSessions(git.root), now)
 
 
 @dataclass(frozen=True)
@@ -196,7 +196,7 @@ def sessions_kept(found: Worktrees, now: dt.datetime, started: StartTime = start
     no longer runs and which the gate's rule keeps, `kept: gate session <id8>: <why>`, as the
     gate's prune step would judge it, without its fetch: origin/<branch> as the checkout holds
     it. Reads nothing when no such worktree is listed"""
-    trees = [j.worktree.path for j in found.judged if j.verdict is Verdict.KEPT and tree_session(j.worktree.path)]
+    trees = [j.worktree.path for j in found.judged if j.verdict is TreeVerdict.KEPT and tree_session(j.worktree.path)]
     state = state_folder(found.main) if trees else None
     if state is None:
         return ()
@@ -224,10 +224,10 @@ def worktrees_check(found: Worktrees, command: str, sessions: Sequence[Detail] =
     (#1674: a line and a fix per stale worktree buried the other checks). sessions, a line per
     gate session's worktree the gate keeps (S-116-12), follow it"""
     judged = found.judged
-    removable = sum(1 for j in judged if j.verdict is Verdict.REMOVABLE)
-    kept = sum(1 for j in judged if j.verdict is Verdict.KEPT)
+    removable = sum(1 for j in judged if j.verdict is TreeVerdict.REMOVABLE)
+    kept = sum(1 for j in judged if j.verdict is TreeVerdict.KEPT)
     value = f"{removable} removable, {kept} kept"
-    ours = [j for j in judged if j.verdict is Verdict.KEPT and j.reason not in NOT_SHIPMILL]
+    ours = [j for j in judged if j.verdict is TreeVerdict.KEPT and j.reason not in NOT_SHIPMILL]
     if not ours:
         return Check("worktrees", True, value, details=tuple(sessions))
     # the reasons `shipmill worktrees` gives, by their text

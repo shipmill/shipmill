@@ -9,8 +9,8 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from shipmill.catch_up import Main
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.checkout import Main
 from shipmill.domain.gate.credential import AUTH_FIX, MISSING_FIX, KeySource, shown
 from shipmill.domain.gate.gate_records import (
     ERROR,
@@ -35,7 +35,7 @@ from shipmill.policy.table import CONFIG_PATH
 
 Row = WatchRow
 NO_GITHUB_FIX = re.compile(NO_GITHUB_SHAPE)
-# #2492: a PAUSED line of a preflight's pause of the host, as host_pause.PreflightPause.reason writes it
+# #2492: a PAUSED line of a preflight's pause of the host, as preflight_pause.PreflightPause.reason writes it
 # #2492's preflight pauses, and #2493's that a session's end writes
 HOST_PREFLIGHT = re.compile(
     r"^PAUSED: (hooks_failed|claude_auth|github_auth|network|claude_refused): .*? reads GitHub until (.*)$"

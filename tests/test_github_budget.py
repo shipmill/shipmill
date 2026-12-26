@@ -18,8 +18,12 @@ from types import ModuleType
 import pytest
 
 from shipmill.domain.gate.gate_records import End
+from shipmill.domain.gate.host_pause import HostPause, Rate
 from shipmill.errors import ReleaseError
+from shipmill.forge.budget import BudgetRecord
 from shipmill.forge.gh_run import admitted
+from shipmill.forge.host_rate import rate_of, rate_probe
+from shipmill.gate import bucket_held
 from shipmill.github_budget import (
     BUDGET_ENV,
     HOST,
@@ -45,19 +49,8 @@ from shipmill.github_budget import (
 )
 from shipmill.host.git import Git
 from shipmill.host.sandbox import Where, write_scope
-from shipmill.host_pause import (
-    HostPause,
-    HostSeams,
-    Rate,
-    bucket_held,
-    host_paused,
-    load_host_pause,
-    noted_host,
-    rate_of,
-    rate_probe,
-    save_host_pause,
-)
 from shipmill.policy.sandbox import SandboxConfig
+from shipmill.store.host_pause import HostSeams, host_paused, load_host_pause, noted_host, save_host_pause
 from shipmill.store.session_log import SessionLog
 from shipmill.store.watch_host import host_pauses
 from shipmill.tick_read import AS_APP, WITHOUT_APP, TickReads
@@ -586,7 +579,7 @@ def test_s114_9_a_bucket_at_the_ticks_reserve_reads_nothing_and_starts_nothing(c
     first(checkout, source, forge)
     folder = tmp_path / "host"
     seams = HostSeams(folder, Probes(), lambda _: 10**12)
-    seams.ledger.save(rate_record(HOST, 100, at(60), at(5)))
+    BudgetRecord(folder / "github").save(rate_record(HOST, 100, at(60), at(5)))
     forge.head = "h2"
     paused = tick(checkout, source, forge, at(5), holds, host_seams=seams)
     assert paused.action.value == "PAUSED" and "budget of host is at the tick's reserve" in paused.reason

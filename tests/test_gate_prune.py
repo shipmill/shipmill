@@ -17,6 +17,7 @@ from shipmill.cli import _gate_exit
 from shipmill.config import Table
 from shipmill.domain.gate.session_waits import Waiting
 from shipmill.domain.gate.watch_row import WatchRow as Finding
+from shipmill.domain.gate.worktrees import Judged, LiveSession, TreeVerdict
 from shipmill.errors import ReleaseError
 from shipmill.gate import (
     PRUNE,
@@ -36,7 +37,6 @@ from shipmill.gate import (
 from shipmill.reconcile.state_read import StateRead
 from shipmill.status import Verdict as StatusVerdict
 from shipmill.status import host_checks, report
-from shipmill.worktrees import Judged, LiveSession, Verdict
 
 from .test_factory import fake_host, run_checks, tree
 from .test_gate import ISSUES, FakeClaude, bg, cfg, host, on_hold
@@ -117,7 +117,7 @@ def tick(
         rows or (lambda _: list(findings)),
         now,
         hold,
-        pruner(git, c.github, c.sessions),
+        pruner(git, c.pulls, c.sessions),
         refresh_checkout=refresh,
         dry_run=dry_run,
         login=host,
@@ -238,7 +238,7 @@ def test_s045_1_a_launch_prints_its_pruned_line_after_the_launch(repo: Checkout)
 
 
 def test_s045_2_a_launch_tick_whose_prune_fails_still_launches(repo: Checkout) -> None:
-    repo.github.pulls_error = "HTTP 502"
+    repo.pulls.pulls_error = "HTTP 502"
     claude = FakeClaude()
     decision, launched, _, pruned = tick(repo, claude)
     assert (decision.action, launched, pruned) == (Action.LAUNCH, "s1", ())
@@ -299,7 +299,7 @@ def test_s045_6_a_failing_prune_prints_its_first_line_and_changes_nothing_else(r
     clean = tick(repo, FakeClaude(), hold=on_hold)
     assert clean[0].prune == PruneRun(True)
     repo.add("tmp/wt-again", "-b", "feat/again")
-    repo.github.pulls_error = "HTTP 502\nmore detail"
+    repo.pulls.pulls_error = "HTTP 502\nmore detail"
     decision, launched, waiting, pruned = tick(repo, FakeClaude(), hold=on_hold)
     assert pruned == () and (repo.root / "tmp/wt-again").is_dir()
     lines = tick_lines(decision, launched, waiting, pruned, dry_run=False)
@@ -336,7 +336,7 @@ def test_s045_7_json_prints_whether_the_prune_ran_and_its_error(repo: Checkout) 
     skipped = tick(repo, FakeClaude(), hold=on_hold, prune_hours=6)
     record = tick_record(*skipped, dry_run=False)
     assert (record["prune"], record["pruned"]) == ({"ran": False, "error": None}, [])
-    repo.github.pulls_error = "HTTP 502"
+    repo.pulls.pulls_error = "HTTP 502"
     failed = tick(repo, FakeClaude(), hold=on_hold, prune_hours=0)
     record = tick_record(*failed, dry_run=False)
     assert (record["prune"], record["pruned"]) == ({"ran": True, "error": "gh pr list failed: HTTP 502"}, [])
@@ -347,7 +347,7 @@ NOW = dt.datetime(2026, 10, 27, 9, 0, tzinfo=dt.UTC)
 
 def test_s045_8_prune_json_records_each_attempt_and_the_first_failure(tmp_path: Path) -> None:
     path = tmp_path / PRUNE
-    removed = tree("tmp/wt-x", Verdict.REMOVED, None, 30)
+    removed = tree("tmp/wt-x", TreeVerdict.REMOVED, None, 30)
 
     def works(now: dt.datetime, dry_run: bool) -> list[Judged]:
         return [removed, removed]

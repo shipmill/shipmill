@@ -15,25 +15,18 @@ from shipmill.agents import Mode
 from shipmill.commands import history as command
 from shipmill.domain.gate.gate_records import End, Hand, Handed, Head
 from shipmill.domain.gate.gate_session import GateSession
+from shipmill.domain.gate.host_pause import DISK_FLOOR, GITHUB_WINDOW, HostPause, Rate
 from shipmill.domain.gate.session_state import DEAD_STREAK
 from shipmill.domain.items.item import MergeState
 from shipmill.errors import ReleaseError
+from shipmill.forge.host_rate import rate_of
 from shipmill.gate import RECORD, Action, Decision, load_launch, state_dir
 from shipmill.github_budget import HOST, Bucket, Budget
 from shipmill.host.git import Git
-from shipmill.host_pause import (
-    DISK_FLOOR,
-    GITHUB_WINDOW,
-    HostPause,
-    HostSeams,
-    Rate,
-    host_dir,
-    load_host_pause,
-    rate_of,
-    save_host_pause,
-)
 from shipmill.status import Pull, Row, Verdict, report
 from shipmill.store.gate_records import HANDED, load_handed, save_handed
+from shipmill.store.host_pause import HostSeams, load_host_pause, save_host_pause
+from shipmill.store.host_pauses import host_folder
 from shipmill.store.session_log import LOG_TAIL
 from shipmill.store.session_waits import DENIED_RECORD
 from shipmill.store.watch_host import host_pauses
@@ -153,10 +146,10 @@ def test_s095_2_a_session_that_was_denied_a_tool_keeps_its_ok_hand_and_is_not_ha
 
 
 def test_s095_3_the_host_pause_lives_beside_the_credentials(tmp_path: Path) -> None:
-    assert host_dir({"XDG_STATE_HOME": str(tmp_path)}, Path("/home/u")) == tmp_path / "shipmill" / "host"
-    assert host_dir({}, Path("/home/u")) == Path("/home/u/.local/state/shipmill/host")
+    assert host_folder({"XDG_STATE_HOME": str(tmp_path)}, Path("/home/u")) == tmp_path / "shipmill" / "host"
+    assert host_folder({}, Path("/home/u")) == Path("/home/u/.local/state/shipmill/host")
     with pytest.raises(ReleaseError, match="absolute"):
-        host_dir({"XDG_STATE_HOME": "rel"}, Path("/home/u"))
+        host_folder({"XDG_STATE_HOME": "rel"}, Path("/home/u"))
 
 
 def test_s095_3_a_github_limit_end_writes_the_hosts_pause_with_the_spent_resets_reset(

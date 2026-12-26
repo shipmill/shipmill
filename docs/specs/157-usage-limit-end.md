@@ -34,7 +34,7 @@ Adds: `shipmill usage`, `shipmill usage --json`, `[agents] fanout_usage`, the `u
 
 This amends spec 102 (when a gate session's claims are released) and spec 089 (what a limit end
 does besides pausing the credential), in `src/shipmill/gate.py`, `src/shipmill/claims.py`,
-`src/shipmill/domain/gate/usage_windows.py`, `src/shipmill/worktrees.py`, `src/shipmill/agents.py`, and the
+`src/shipmill/domain/gate/usage_windows.py`, `src/shipmill/host/worktrees.py`, `src/shipmill/agents.py`, and the
 skills `skills/github-issue-triage/SKILL.md` and `skills/github-pr-triage/SKILL.md`.
 
 ### Claims come back on the tick that records the end
@@ -55,7 +55,7 @@ When a session ended on a usage limit (End `limit`, spec 089), the same tick:
 
 - finds its agents' worktrees: each worktree of the gate's checkout created between the session's
   launch and its end, whose branch has commits not on `origin` (no upstream, or ahead of it), as
-  `src/shipmill/worktrees.py` reads worktrees and their creation times
+  `src/shipmill/host/worktrees.py` reads worktrees and their creation times
 - writes them under the `unpushed` key of the session's line in `sessions.jsonl`, one object per
   worktree with `path`, `branch`, `head` (the full SHA), and `ahead` (the commits not on
   `origin`); an empty list when there are none. `shipmill history` prints them on the session's
