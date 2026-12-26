@@ -350,6 +350,12 @@ Verified on Claude Code 2.1:
   landed 1 of 11 PRs that way (#246). The gate sets it to `0` in the process environment
   of every headless launch (not argv, not `--settings`, so S-005-3's command line is
   unchanged), and a value already in the gate's own environment passes through
+- A `claude -p` session is told that a background subagent finished while its turn is still
+  open, between two tool calls, and acts on it. In the logs of 36 gate sessions that launched
+  80 agents in the background, all 80 notices came before the turn ended (read 2026-12-26 for
+  #3654, Claude Code 2.1.330). A foreground Bash call writes a `tool_progress` line to the log
+  every 30 seconds, so a session that waits for its reviewers with one never reads STALLED;
+  `max_wait_minutes` doesn't apply to it
 - The sandbox (spec 087, S-087-1). macOS half verified on Claude Code 2.1.330 (#1524) on
   2026-11-25; Linux half verified on Claude Code 2.1.332 (#1586) on 2026-11-25, recorded in its
   own point at the end, which names where Linux differs. The points before it are the macOS
