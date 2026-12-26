@@ -14,8 +14,9 @@ import pytest
 
 from shipmill.agent_marker import marked, unmarked
 from shipmill.autonomy import Autonomy
+from shipmill.domain.gate.item_identity import fingerprint
 from shipmill.domain.items import closed_rules, item_rules, triage_rows, triage_text
-from shipmill.gate import Action, Launch, decide, fingerprint, parse_findings
+from shipmill.gate import Action, Launch, decide, parse_findings
 from shipmill.state import triage as triage_state
 
 from . import configs, questions, threads, triage_rules, verdicts, watch_out

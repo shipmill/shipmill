@@ -10,8 +10,8 @@ from pathlib import Path
 import pytest
 
 from shipmill import model
+from shipmill.domain.items.clause import Clause
 from shipmill.model import ClauseHold, Holder, Item, ItemFacts, ItemRef, Kind, Placement, Reading, Walk, chain
-from shipmill.start import Clause
 
 from . import source_tree
 

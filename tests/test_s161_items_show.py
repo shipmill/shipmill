@@ -15,16 +15,17 @@ from typing import Any
 import pytest
 
 from shipmill import marker_text, model, present
-from shipmill import start as start_rules
 from shipmill.app import Openssl, UrllibApi
 from shipmill.commands.items_show import ItemsShown
+from shipmill.domain.gate import start as start_rules
+from shipmill.domain.gate.start_record import Hold, parse_start
 from shipmill.domain.items import item_rules, item_text
+from shipmill.domain.items.clause import Clause
 from shipmill.errors import ReleaseError
 from shipmill.host.git import Git
 from shipmill.item_cache import ANSWER_AGE, Cache, Mode
 from shipmill.model import EdgeType, GateRecord, Holder, ItemFacts, ItemGraph, ItemRef, Kind, Node, PullRow, Triaged
 from shipmill.ops import item_answer
-from shipmill.start import Clause
 
 from . import item_commands, source_tree, threads, triage_rules
 from . import test_s158_triage_context as context
@@ -392,11 +393,13 @@ def test_s162_9_only_start_py_builds_a_start_hold() -> None:
     """No module but start.py builds a `start.Held` (milestones.py's own Held is a milestone's)"""
     builders = []
     for path in source_tree.files():
-        if path.name == "start.py":
+        if path == Path(start_rules.__file__):
             continue
         walked = source_tree.nodes(path)
         imported = any(
-            isinstance(n, ast.ImportFrom) and n.module == "shipmill.start" and any(a.name == "Held" for a in n.names)
+            isinstance(n, ast.ImportFrom)
+            and n.module == start_rules.__name__
+            and any(a.name == "Held" for a in n.names)
             for n in walked
         )
         for node in walked:
@@ -923,12 +926,10 @@ def on_forge(record: Mapping[str, Any]) -> dict[str, Any]:
     return dict(json.loads(json.dumps(record).replace('"o/r#', f'"{REPO}#')))
 
 
-def gate_holds(
-    number: int, record: Mapping[str, Any]
-) -> tuple[tuple[start_rules.Hold, ...], tuple[start_rules.Held, ...]]:
+def gate_holds(number: int, record: Mapping[str, Any]) -> tuple[tuple[Hold, ...], tuple[start_rules.Held, ...]]:
     """What the gate's walk reads of a start record (start.gather, as walk.py gathers it, with
     CLOSER open on a branch a stack can build from): its stack bases and its holding clauses"""
-    ((_, parsed),) = start_rules.parse_start({str(number): dict(record)})
+    ((_, parsed),) = parse_start({str(number): dict(record)})
     candidate = start_rules.Candidate(number, parsed)
     facts = start_rules.gather(REPO, [start_rules.OpenPull(CLOSER, f"fix/{BUSY}", False, False)], ())
     return start_rules.stack_bases(candidate, facts), start_rules.holds(candidate, facts, NOW)

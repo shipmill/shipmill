@@ -10,11 +10,12 @@ import os
 import pytest
 
 from shipmill.agents import Mode
+from shipmill.domain.gate.item_identity import item_key
 from shipmill.findings import Finding
 from shipmill.gate import RECORD, Action, Deaths, Launch, Process, save_launch, session_log, state_dir
 from shipmill.host.git import Git
 from shipmill.store.walk_records import Swept
-from shipmill.walk import HANDED, Changes, End, Hand, Handed, Head, Pull, item_key
+from shipmill.walk import HANDED, Changes, End, Hand, Handed, Head, Pull
 
 from .test_gate import FakeClaude, checkout
 from .test_gate_headless import PID, STARTED

@@ -17,6 +17,7 @@ from shipmill.agents import Mode
 from shipmill.claude_auth import ClaudeAuth
 from shipmill.claude_pause import LOGIN, load_pause
 from shipmill.claude_token import Token
+from shipmill.domain.gate.item_identity import item_key
 from shipmill.gate import (
     DEAD_STREAK,
     RECORD,
@@ -52,7 +53,7 @@ from shipmill.host_pause import (
     probe_passed,
 )
 from shipmill.status import HOST_PREFLIGHT
-from shipmill.walk import CAUSED, End, Hand, Handed, item_key, write
+from shipmill.walk import CAUSED, End, Hand, Handed, write
 
 from .test_gate import FakeClaude, checkout
 from .test_gate_ends import INIT, OK, SESSION, launch, logged

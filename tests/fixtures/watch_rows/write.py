@@ -13,8 +13,9 @@ from typing import Any
 
 from shipmill import walk
 from shipmill.domain.gate import watch_waits
+from shipmill.domain.gate.item_identity import fingerprint, item_key
 from shipmill.domain.gate.watch_snapshot import printed
-from shipmill.findings import Finding, fingerprint
+from shipmill.findings import Finding
 from shipmill.store.walk_records import record_of
 from tests import watch_out as watch
 
@@ -103,7 +104,7 @@ def shown(row: Any) -> dict[str, Any]:
             "first": item.first_by_impact,
             "started": repr([(n, item.started(n)) for n in (1, 2)]),
             "fingerprint": fingerprint([item]),
-            "key": walk.item_key(item),
+            "key": item_key(item),
             "kept": record_of(item),
             "snapshot": printed(item),
         },

@@ -18,6 +18,7 @@ from shipmill.autonomy import Hold
 from shipmill.claude_auth import ClaudeAuth
 from shipmill.claude_token import Token
 from shipmill.cli import _gate_exit
+from shipmill.domain.gate.item_identity import fingerprint
 from shipmill.errors import ReleaseError
 from shipmill.gate import (
     RECORD,
@@ -28,7 +29,6 @@ from shipmill.gate import (
     Running,
     busy,
     ended_dead,
-    fingerprint,
     load_launch,
     save_launch,
     state_dir,

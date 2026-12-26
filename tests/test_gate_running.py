@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from shipmill.domain.gate.item_identity import fingerprint
 from shipmill.errors import ReleaseError
 from shipmill.gate import (
     DEAD_WITHIN,
@@ -20,7 +21,6 @@ from shipmill.gate import (
     Process,
     busy,
     ended_dead,
-    fingerprint,
     load_launch,
     save_launch,
     session_log,

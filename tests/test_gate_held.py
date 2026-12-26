@@ -11,13 +11,14 @@ from typing import Any
 import pytest
 
 from shipmill.autonomy import Autonomy
+from shipmill.domain.gate.start_record import Start
 from shipmill.domain.gate.walk_records import ListedMark, StartHeld
+from shipmill.domain.items.clause import Clause, Kind
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
 from shipmill.gate import Action, state_dir, tick_record
 from shipmill.host.git import Git
 from shipmill.roles import resolve
-from shipmill.start import Clause, Kind, Start
 from shipmill.store.walk_records import HELD, LISTED, load_held, save_listed
 
 from .test_gate_not_taken import SUMMARY, WAITING, keep

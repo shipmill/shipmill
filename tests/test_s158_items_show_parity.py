@@ -2,7 +2,7 @@
 clears `status --item` gave for an issue held through a comment's hold sentence: one blocked on an
 open pull request, one blocked on an issue in progress through its pull request, and an umbrella
 whose holds and sub-issues all closed and whose check waits on the maintainer. `status --item`, dropped in
-#3048, chained a BLOCKED issue through the targets its note names (`item_records.waits_on`); `items show`
+#3048, chained a BLOCKED issue through the targets its note names (`triage_line.waits_on`); `items show`
 reads the same note with the same parser, once the drill reads the items the holds name"""
 
 import datetime as dt
@@ -12,9 +12,9 @@ from pathlib import Path
 import pytest
 
 from shipmill import model, status
+from shipmill.domain.gate.triage_line import note_waits, waits_on
 from shipmill.domain.items import item_rules
 from shipmill.item_cache import Cache
-from shipmill.item_records import note_waits, waits_on
 from shipmill.model import GateRecord, ItemFacts, ItemRef
 from shipmill.ops import item_answer
 

@@ -21,6 +21,8 @@ from typing import Protocol
 
 from shipmill.domain import author as author_rules
 from shipmill.domain.items import command_marks, label, label_registry, readings
+from shipmill.domain.items.clause import HoldState
+from shipmill.domain.items.clause import Kind as HoldKind
 from shipmill.domain.items.goal import GoalFacts
 from shipmill.domain.items.graph import Detail, Edge, EdgeType, ItemGraph, Node, Take
 from shipmill.domain.items.holder import Holder
@@ -33,12 +35,11 @@ from shipmill.domain.reference import GoalRef, ItemRef
 
 DEPTH = 20  # S-158-14, spec 162 section 2: the drill's bound, and the graph's depth cap
 
-# a start record's hold kinds, as `start.Kind` spells them (S-130-11), each with the edge type it
-# gives: a blocker `waits_on` (or `stack` on a stack base), the others their own; and the state of
-# an open hold, as `start.HoldState` spells it. Read here by value, since `start` reads claims
+# a start record's hold kinds by value (S-130-11), each with the edge type it gives: a blocker
+# `waits_on` (or `stack` on a stack base), the others their own
 HOLD_TYPES = {kind.value: kind for kind in (EdgeType.SPEC, EdgeType.REVERT, EdgeType.VETO)}
-HOLD_TYPES["blocker"] = EdgeType.WAITS_ON
-OPEN = "open"
+HOLD_TYPES[HoldKind.BLOCKER.value] = EdgeType.WAITS_ON
+OPEN = HoldState.OPEN.value
 
 type Placed = tuple[str | None, Holder | None]  # a node's state and holder, placed through its chain
 type Facts = ItemFacts | GoalFacts | Unread  # what the read path gave for one node

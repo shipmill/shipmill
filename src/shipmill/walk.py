@@ -20,7 +20,6 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from shipmill import command_marks, item_rules, label_registry, model, triage_states
-from shipmill.domain import grammar
 from shipmill.domain.gate import gate_records
 from shipmill.domain.gate.claim import Claim
 from shipmill.domain.gate.gate_records import BACKOFF as BACKOFF
@@ -42,6 +41,28 @@ from shipmill.domain.gate.gate_records import Landed as Landed
 from shipmill.domain.gate.gate_records import NotTaken as NotTaken
 from shipmill.domain.gate.gate_records import WaitedItem as WaitedItem
 from shipmill.domain.gate.gate_records import Waits as Waits
+from shipmill.domain.gate.item_identity import (
+    candidate,
+    cut,
+    hand_subject,
+    item_key,
+    landing_number,
+    subject_key,
+    subjects,
+)
+from shipmill.domain.gate.start import (
+    Candidate,
+    Facts,
+    Held,
+    OpenPull,
+    Room,
+    blocker,
+    clauses,
+    gather,
+    holds,
+    stack_bases,
+)
+from shipmill.domain.gate.triage_line import waits_on as issue_waits_on
 from shipmill.domain.gate.walk_records import (
     WAITING_TIER,
     Cursor,
@@ -51,31 +72,18 @@ from shipmill.domain.gate.walk_records import (
     SweepFailed,
     counted,
 )
+from shipmill.domain.gate.watch_row import AGENT_DRAFT, LAND_DUE
 from shipmill.domain.grammar import SUBJECT_KEY as SUBJECT_KEY
 from shipmill.domain.grammar import WAITED as WAITED
 from shipmill.domain.grammar import WAITED_REPO as WAITED_REPO
+from shipmill.domain.items.clause import Clause
 from shipmill.errors import ReleaseError
-from shipmill.findings import HELD_ISSUES, ISSUES, PRS_OPEN, Finding, fingerprint, in_progress, waiting_items
+from shipmill.findings import HELD_ISSUES, ISSUES, PRS_OPEN, Finding, in_progress, waiting_items
 from shipmill.forge.graphql_pages import advance
 from shipmill.item_list import Listed as ListedItem
 from shipmill.item_list import Listing
 from shipmill.model import ItemRef
 from shipmill.policy.land_window import LandWindow
-from shipmill.start import (
-    Candidate,
-    Clause,
-    Facts,
-    Held,
-    OpenPull,
-    Room,
-    Start,
-    blocker,
-    clauses,
-    gather,
-    holds,
-    stack_bases,
-)
-from shipmill.start import safe_branch as safe_branch  # spec 130's, which the gate's Stack on: lines read
 from shipmill.state import triage
 from shipmill.store.gate_records import ENDS as ENDS
 from shipmill.store.gate_records import HAND_EXTRA as HAND_EXTRA
@@ -107,10 +115,7 @@ ROLE_PREFIX = label_registry.ROLE
 # #914: a pull request's author as GraphQL prints it, an Enterprise Managed User's login with its
 # _shortcode too (octocat_acme); never a "/", so only a Bot's reads as app/<slug>
 AUTHOR = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?")
-# D-67 (#914): watch_state.py's row for the App's own draft with nothing open on it, a session's to resume
-AGENT_DRAFT = "AGENT_DRAFT"
 BASE_RED = "BASE_RED"  # spec 079: watch_state.py's row for a default branch base_red.py reads anything but GREEN
-LAND_DUE = "LAND_DUE"  # spec 056: watch_state.py's head of the land window's queue, due to land
 # land-stage items: a walk takes them only when land isn't observe
 LANDING = frozenset({LAND_DUE, PRS_OPEN, AGENT_DRAFT})
 
@@ -242,15 +247,6 @@ def order(findings: Iterable[Finding]) -> list[Finding]:
     return sorted(findings, key=key)
 
 
-AGEING = frozenset({"INCIDENT_OPEN"})  # a detail that names how long it has been open, so changes every tick
-
-
-def item_key(item: Finding) -> str:
-    """The fingerprint handed.json and gate.json keep for an item (S-046-13): its own, less a
-    detail that only ages, so an incident open 2 h is the item that was open 1 h"""
-    return fingerprint([replace(item, detail="") if item.state in AGEING else item])
-
-
 def span(tiers: Sequence[int]) -> str:
     """The tiers a walk read, ascending, as the decision line names them: each run of consecutive
     tiers as `1-3`, a lone tier as `5`, a gap as `, ` (#2665): `1-3, 5, 7` when the walk skipped
@@ -280,93 +276,6 @@ def sweep_due(
         return True, None
     until = failed.until(hours)
     return (True, None) if now >= until else (False, Backoff(until, failed.count))
-
-
-# -- subjects (spec 061) ----------------------------------------------------------------------
-
-SUBJECTED = frozenset({PRS_OPEN, AGENT_DRAFT, "VETOED"})  # with each ISSUES row of a triage state
-NUMBER = re.compile(rf"#({grammar.NUMBER})")
-
-
-def subjects(item: Finding) -> tuple[int, ...] | None:
-    """The issues and pull requests an item of tier 3, 4, or 6 names (spec 061): the `#N` of
-    a PRS_OPEN, AGENT_DRAFT, or VETOED row's detail, or of an ISSUES row's after its triage
-    state, digits the gate parsed (D-16). None for every other item, and for a detail with any
-    other word in it (SPEC_UNSPLIT names a spec, not an issue): it is handed by its fingerprint"""
-    if item.state == ISSUES and item.kind != ISSUES:
-        words = noted(item.detail.split(" ")[1:])[0]
-    elif item.state in SUBJECTED:
-        words = item.detail.split(" ")
-    else:
-        return None
-    found = [NUMBER.fullmatch(w) for w in words]
-    if not words or not all(found):
-        return None
-    return tuple(dict.fromkeys(int(m.group(1)) for m in found if m is not None))
-
-
-def landing_number(item: Finding) -> int | None:
-    """The pull request a LAND_DUE row names by its subject, `#N` (spec 056), None for any other
-    row: a whole item, handed by its fingerprint so one queued again is handed again, but one a
-    live session or another holder's claim holds as it holds a PRS_OPEN row's subject (#3383)"""
-    own = NUMBERED.fullmatch(item.subject) if item.state == LAND_DUE else None
-    return None if own is None else int(own[1])
-
-
-def claimable(item: Finding) -> tuple[int, ...]:
-    """The issues and pull requests a launch of the item claims (S-102-8): its subjects, or the
-    pull request a LAND_DUE row names; none for any other whole item"""
-    numbers = subjects(item)
-    if numbers is not None:
-        return numbers
-    landing = landing_number(item)
-    return () if landing is None else (landing,)
-
-
-STACK_NOTE = ["stack", "on"]  # spec 130: an ISSUES row's ` stack on #P` note, after its subjects
-
-
-def noted(words: list[str]) -> tuple[list[str], tuple[int, ...]]:
-    """The words of an ISSUES row's detail after its triage state less the ` stack on #P` notes
-    they end in (spec 130), and those notes' pull request numbers, in order"""
-    found: list[int] = []
-    while len(words) >= 4 and words[-3:-1] == STACK_NOTE and (m := NUMBER.fullmatch(words[-1])) is not None:
-        found.insert(0, int(m.group(1)))
-        words = words[:-3]
-    return words, tuple(found)
-
-
-def stack_on(item: Finding) -> tuple[int, ...]:
-    """Spec 130 (S-130-6): the pull requests a stack row's detail notes as `stack on #P`, digits
-    the gate parsed (D-16); () for any other row"""
-    if item.state != ISSUES or item.kind == ISSUES:
-        return ()
-    return noted(item.detail.split(" ")[1:])[1]
-
-
-def subject_key(item: Finding, number: int) -> str:
-    """A handed subject's key in handed.json: `ISSUES VERIFY_DUE #842`, `PRS_OPEN #12`"""
-    return f"{item.kind} #{number}"
-
-
-def cut(item: Finding, numbers: Sequence[int]) -> Finding:
-    """The item cut to these of its subjects: its detail keeps only their `#N`, after an ISSUES
-    row's triage state, a PRS_OPEN row only their heads, and its impact only theirs (spec 086)"""
-    state = f"{item.detail.split(' ', 1)[0]} " if item.state == ISSUES else ""
-    heads = tuple((n, sha) for n, sha in item.heads if n in numbers)
-    impact = tuple((n, held) for n, held in item.impact if n in numbers)
-    records = tuple((n, record) for n, record in item.start if n in numbers)
-    return replace(item, detail=state + " ".join(f"#{n}" for n in numbers), heads=heads, impact=impact, start=records)
-
-
-def candidate(item: Finding, number: int) -> Candidate:
-    """Spec 130: one of a build row's issues, or of tier 6's BLOCKED candidates, as the start
-    predicate reads it: its start record, or, on a build row without one, a record of no holds
-    that reads unheld as the row's triage state"""
-    record = item.started(number)
-    if record is None:
-        record = Start(item.kind.split(" ", 1)[1], ())
-    return Candidate(number, record)
 
 
 @dataclass(frozen=True, slots=True)
@@ -1185,14 +1094,6 @@ class Pick:
     listed: ListedMark | None
     always: bool = False
     whole: bool = False  # S-141-3: a dry run's listing walk reads tiers 4 and 6 whatever the list shows
-
-
-def hand_subject(key: str) -> tuple[str, int] | None:
-    """A subject's hand key, `<kind> #<N>`, as its kind and number; None for an item's fingerprint"""
-    if SUBJECT_KEY.fullmatch(key) is None:
-        return None
-    kind, _, number = key.rpartition(" #")
-    return kind, int(number)
 
 
 def listed_tier(kind: str) -> bool:
@@ -2159,15 +2060,13 @@ def met_status(
 
 def clause_of(held: Held, repo: str) -> model.ClauseHold:
     """S-149-1: a held reading's clause, with the open item of this repo its holder comes through
-    when spec 130 names one: a start record's holder is a direct holder, or the item, `#N` or
-    owner/name#N, another repo's waiting elsewhere"""
+    when spec 130 names one: a clause whose holder is nobody by itself is held through its item, and
+    one with a holder of its own (a stack's maintainer, another repo's elsewhere) through none"""
     if str(held.clause) in model.DIRECT_CLAUSES:
         return model.ClauseHold(held.clause)
-    on = held.holder
-    if (m := NUMBERED.fullmatch(on)) is not None:
-        return model.ClauseHold(held.clause, int(m[1]))
-    if (ref := model.REF.fullmatch(on)) is not None and ref["repo"].casefold() == repo.casefold():
-        return model.ClauseHold(held.clause, int(ref["number"]))
+    on = held.on
+    if held.holder is model.Holder.NOBODY and on is not None and on.repo.casefold() == repo.casefold():
+        return model.ClauseHold(held.clause, on.number)
     return model.ClauseHold(held.clause)
 
 
@@ -2181,8 +2080,8 @@ def held_status(held: tuple[Held, ...], waiting: model.Holder, questions: Questi
     else:
         reason = f"{first.clause}: {first.reason}"
     if str(first.clause) in model.DIRECT_CLAUSES:
-        own = model.Holder(first.holder)
-    elif clause.on is None and first.holder == model.Holder.ELSEWHERE.value:
+        own = first.holder
+    elif clause.on is None and first.holder is model.Holder.ELSEWHERE:
         own = model.Holder.ELSEWHERE
     else:
         own = waiting
@@ -2386,7 +2285,6 @@ def listing(
     it didn't reach it, which reads walk None"""
     from shipmill import item_status, status  # they import modules that import this one
     from shipmill.item_links import local_holds, waiters
-    from shipmill.item_records import waits_on
 
     script = triage
     values = role_values(list(reads.flags))
@@ -2441,7 +2339,7 @@ def listing(
             row_name = named[n][1]
         if n in plans:  # S-149-8: a plan reads its PLAN_OPEN row, whatever row met or named it first
             row_name = model.PLAN_ROW
-        waits = waits_on(repo, issue) if issue is not None else reads.pull_waits.get(n, ())
+        waits = issue_waits_on(repo, issue) if issue is not None else reads.pull_waits.get(n, ())
         since = reading.get("updated") if kind is model.Kind.ISSUE else None if pull is None else iso(pull.updated)
         facts = model.ItemFacts(
             model.ItemRef(repo, n),
@@ -2637,7 +2535,6 @@ def still_items(repo: str, snapshot: Snapshot | None) -> TickItems | None:
     None and reason `no walk this tick`, own its state's held_by, chained with model.chain over
     that set; None when snapshot.json keeps no readings"""
     from shipmill import status  # it imports modules that import this one
-    from shipmill.item_records import waits_on
 
     if snapshot is None:
         return None
@@ -2653,7 +2550,7 @@ def still_items(repo: str, snapshot: Snapshot | None) -> TickItems | None:
             model.Kind.ISSUE,
             title=issue.title,
             updated_at=updated if isinstance(updated, str) else None,
-            waits_on=waits_on(repo, issue),
+            waits_on=issue_waits_on(repo, issue),
             parent=issue.parent,
         )
         item = model.Item(facts, held, None, None, NO_WALK, NO_WALK, None, (), state=issue.state, note=issue.note)

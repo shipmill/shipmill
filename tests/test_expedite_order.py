@@ -14,9 +14,10 @@ from typing import Any
 
 import pytest
 
+from shipmill.domain.gate.item_identity import fingerprint
 from shipmill.domain.items import triage_context, triage_rows
 from shipmill.errors import ReleaseError
-from shipmill.findings import Finding, fingerprint, parse_findings
+from shipmill.findings import Finding, parse_findings
 from shipmill.forge import triage_reads
 from shipmill.state import triage as triage_state
 from shipmill.store.walk_records import Swept

@@ -1,12 +1,12 @@
-"""What the gate makes of the watch's rows: their fingerprint, the items they name, and
+"""What the gate makes of the watch's rows: the items they name, and
 `parse_findings`, watch_state.py --json's lines read back. The row's type is the watch's own,
 `domain.gate.watch_row.WatchRow` (S-169-28); old code imports it from here as `Finding`"""
 
-import hashlib
 import json
 import re
 from collections.abc import Iterable, Mapping
 
+from shipmill.domain.gate.start_record import parse_start
 from shipmill.domain.gate.watch_row import HELD_ISSUES as HELD_ISSUES
 from shipmill.domain.gate.watch_row import IN_PROGRESS_ISSUES as IN_PROGRESS_ISSUES
 from shipmill.domain.gate.watch_row import ISSUES as ISSUES
@@ -15,22 +15,10 @@ from shipmill.domain.gate.watch_row import PRS_OPEN as PRS_OPEN
 from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.domain.grammar import TRIAGE_STATE as TRIAGE_STATE
 from shipmill.errors import ReleaseError
-from shipmill.start import parse_start
 
 Finding = WatchRow  # the gate's name for the row, which its callers and the walk still use
 HEAD_SHA = re.compile(r"[0-9a-f]{40}")  # a PRS_OPEN row's head SHA, as --json prints it (#546)
 LISTED = re.compile(r"(?:#[1-9][0-9]*(?: #[1-9][0-9]*)*)?")
-
-
-def fingerprint(work: Iterable[Finding]) -> str:
-    """A finding's heads join its line only when it has some (#546), so a row without them
-    hashes as it did before"""
-    lines = sorted(f"{f.state}\x00{f.subject}\x00{f.detail}{heads_part(f.heads)}" for f in work)
-    return hashlib.sha256("\n".join(lines).encode()).hexdigest()[:16]
-
-
-def heads_part(heads: tuple[tuple[int, str], ...]) -> str:
-    return "".join(f"\x00#{number}={sha}" for number, sha in heads)
 
 
 def parse_findings(text: str) -> list[Finding]:

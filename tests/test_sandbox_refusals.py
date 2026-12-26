@@ -15,6 +15,7 @@ import pytest
 
 from shipmill.agents import Mode
 from shipmill.doctor import verify_checks
+from shipmill.domain.gate.item_identity import item_key
 from shipmill.gate import (
     RECORD,
     STATE_FILES,
@@ -54,7 +55,7 @@ from shipmill.verify import (
     plan,
     srt_settings,
 )
-from shipmill.walk import HANDED, Hand, Handed, item_key
+from shipmill.walk import HANDED, Hand, Handed
 
 from .test_gate import FakeClaude
 from .test_gate_headless import PID, STARTED

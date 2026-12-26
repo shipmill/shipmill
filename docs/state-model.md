@@ -278,8 +278,8 @@ for every linked hold; W13 and W4 when an idle hand waits on an issue.
 ### 2.2 Whether an item may start: gate code against skill prose (F3)
 
 **Status: closed** by spec 130 (`status: built`, D-186): the start predicate
-(`src/shipmill/start.py`) holds every rule of the table below as a clause, `wip`, `questions` and
-`stack` included (`start.Clause`, `start.py:24` to `35`), and the walk reads it before it hands a
+(`src/shipmill/domain/gate/start.py`) holds every rule of the table below as a clause, `wip`, `questions` and
+`stack` included (`domain.items.clause.Clause`), and the walk reads it before it hands a
 build subject (S-130-9), so the #2312 and #2336 cases no longer hand under a full `wip`. The
 stack clause holds a dependent on a pull request that waits on an answer before it starts.
 
@@ -407,7 +407,7 @@ Three rules carry the model:
 ### 3.2 The start predicate
 
 The walk hands a build row (ISSUES NEEDS_PR or UNBLOCKED) only when all hold, in code, with one
-test per clause (spec 130, `src/shipmill/start.py`). Every hold is a clause, so no hold is decided
+test per clause (spec 130, `src/shipmill/domain/gate/start.py`). Every hold is a clause, so no hold is decided
 outside the predicate:
 
 - `blocker`: every W4 blocker, and every W1 line of an issue labelled `text-wait`, is closed (spec 126)

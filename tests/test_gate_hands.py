@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 
 from shipmill.agents import Mode
+from shipmill.domain.gate.item_identity import item_key, subjects
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
 from shipmill.gate import CUT_LINE, RECORD, TICK, Action, Deaths, Decision, Launch, save_launch, state_dir
@@ -28,8 +29,6 @@ from shipmill.walk import (
     change_query,
     issue_query,
     issue_updates,
-    item_key,
-    subjects,
 )
 
 from .test_gate import FakeClaude, checkout

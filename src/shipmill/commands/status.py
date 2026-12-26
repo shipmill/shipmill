@@ -38,7 +38,7 @@ from shipmill.commands.state_watch import Config as WatchConfig
 from shipmill.commands.state_watch import Watched
 from shipmill.commands.state_watch import read as read_watch
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.gate.start_record import parse_start
+from shipmill.domain.gate.start_record import start_of
 from shipmill.domain.gate.triage_line import TriageIssue, kept_of
 from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.domain.grammar import LOGIN
@@ -460,7 +460,7 @@ def issue_of(row: TriageRow) -> Issue:
     waits on, and what an intake or a start record adds; its title is shown text, never compared"""
     parent = None if row.parent is None else ItemRef.parse(row.parent)
     parked = None if row.parked is None else dt.date.fromisoformat(row.parked)
-    start = None if row.start is None else parse_start({str(row.number): dict(row.start)})[0][1]
+    start = None if row.start is None else start_of(str(row.number), dict(row.start))
     holder = Holder(row.holder) if row.holder else None
     return Issue(
         row.number,

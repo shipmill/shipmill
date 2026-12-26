@@ -338,19 +338,6 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
     ),
     (
         "shipmill.ops.item_answer",
-        "shipmill.start",
-        (),
-        "the start predicate, whose record is `domain.gate.start_record`'s and whose clauses the gate's walk asks too"
-        " (spec 130). Removed by 4.3, the gate",
-    ),
-    (
-        "shipmill.ops.item_answer",
-        "shipmill.item_records",
-        ("note_waits",),
-        "what an issue's state note says it waits on, as the gate's walk reads it (S-094-3). Removed by 4.3, the gate",
-    ),
-    (
-        "shipmill.ops.item_answer",
         "shipmill.cli_command",
         (),
         "the CLI's form a refusal names (#236), the package root's, as `policy.agents` reads it. Removed by 4.5",

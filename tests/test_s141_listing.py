@@ -15,6 +15,7 @@ import pytest
 
 from shipmill.autonomy import Autonomy
 from shipmill.domain.gate.claim import Claim, ClaimNumber, Holder, Until
+from shipmill.domain.gate.item_identity import item_key
 from shipmill.domain.gate.walk_records import ListedMark
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
@@ -39,7 +40,6 @@ from shipmill.walk import (
     Live,
     Pull,
     Verdicts,
-    item_key,
     listing,
 )
 

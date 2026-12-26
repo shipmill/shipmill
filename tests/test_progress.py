@@ -14,6 +14,7 @@ from shipmill.commands import frame, items_show
 from shipmill.commands import progress as command
 from shipmill.commands.frame import Desk
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.start import unread_take
 from shipmill.domain.items.status_comment import STILL_OPEN, status_text, with_holds
 from shipmill.domain.marks.agent_marker import BODY_LIMIT, PAIR, marked
 from shipmill.domain.marks.mention import bare_mention
@@ -24,7 +25,6 @@ from shipmill.model import Detail, Edge, EdgeType, Holder, ItemGraph, ItemRef, K
 from shipmill.ops import Refused
 from shipmill.ops.progress import ProgressHub
 from shipmill.policy.private_file import PRIVATE_FILE
-from shipmill.start import unread_take
 
 from .gh_main import main
 from .test_app import key_file

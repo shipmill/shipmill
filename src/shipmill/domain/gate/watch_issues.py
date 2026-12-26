@@ -9,7 +9,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.gate.start_record import Start, hold_of
+from shipmill.domain.gate.start_record import Start
+from shipmill.domain.gate.start_record import start_of as record_of
 from shipmill.domain.gate.watch_chains import issue_numbers
 from shipmill.domain.gate.watch_facts import WatchRefused
 from shipmill.domain.gate.watch_questions import Upgrades
@@ -17,6 +18,7 @@ from shipmill.domain.gate.watch_row import HELD_ISSUES, ISSUES, NEEDS_DECISION, 
 from shipmill.domain.gate.watch_tiers import VETOED, skill_fix
 from shipmill.domain.grammar import noted_state
 from shipmill.domain.items import item_rules
+from shipmill.domain.items.clause import UNHELD
 from shipmill.domain.items.triage_shown import Room, TriageRow
 
 UNTRUSTED = "UNTRUSTED"
@@ -201,11 +203,10 @@ def start_records(issues: Sequence[TriageRow]) -> dict[int, tuple[str, Start]]:
 
 def start_of(value: Mapping[str, object], number: int) -> Start:
     """One start record as state triage gives it: unheld NEEDS_PR or UNBLOCKED, and its holds"""
-    unheld, holds = value["unheld"], value["holds"]
-    if unheld not in item_rules.CANDIDATES or not isinstance(holds, list | tuple):
+    if value["unheld"] not in UNHELD or not isinstance(value["holds"], list):
         raise WatchRefused(f"state triage's #{number} has start {str(dict(value))[:200]}")
     try:
-        return Start(str(unheld), tuple(hold_of(str(number), hold) for hold in holds))
+        return record_of(str(number), dict(value))
     except ShipmillError as exc:
         raise WatchRefused(f"state triage's #{number} has a malformed hold: {exc}") from None
 

@@ -14,8 +14,9 @@ from typing import Any
 
 import pytest
 
-from shipmill.domain.gate.start_record import Hold, HoldState, Kind, Start
+from shipmill.domain.gate.start_record import Hold, Start
 from shipmill.domain.gate.watch_row import WatchRow
+from shipmill.domain.items.clause import HoldState, Kind
 from shipmill.errors import ReleaseError
 from shipmill.store import gate_snapshot, session_waits, walk_records
 from shipmill.store.gate_snapshot import SNAPSHOT, kept_links, not_taken, save_snapshot, snapshot_of, state_counts

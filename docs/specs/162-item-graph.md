@@ -485,7 +485,7 @@ views, builds after part 2. No part needs a hold of its own.
 - S-162-8: an item the read path couldn't read is a node with `unread` its why and `open`,
   `state` and `holder` null, and the edges that reach it are kept; `item_graph` imports no module
   that reads GitHub, the cache or the clock (an AST check)
-- S-162-9: an AST check finds that no module but `src/shipmill/start.py` builds a `model.Take` or
+- S-162-9: an AST check finds that no module but `src/shipmill/domain/gate/start.py` builds a `model.Take` or
   a `model.Because`; `start.Held` carries `on`, set by each clause, and the `hold` clause gives
   one `Held` per open `shipmill-hold` issue
 - S-162-10: on fixtures of each issue row of section 3's table (closed; an unread relation; open

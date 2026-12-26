@@ -13,6 +13,7 @@ import pytest
 
 from shipmill.agents import Mode
 from shipmill.domain.gate.gate_session import GateSession, ItemLine
+from shipmill.domain.gate.item_identity import item_key
 from shipmill.errors import ReleaseError
 from shipmill.findings import Finding
 from shipmill.gate import (
@@ -34,7 +35,7 @@ from shipmill.gate import (
 )
 from shipmill.host.git import Git
 from shipmill.store.session_waits import LAST_RESULT
-from shipmill.walk import CURSOR_OVERLAP, Changes, Flight, Landed, check, item_key
+from shipmill.walk import CURSOR_OVERLAP, Changes, Flight, Landed, check
 
 from .test_gate import FakeClaude, checkout
 from .test_gate_headless import PID, STARTED, log_of

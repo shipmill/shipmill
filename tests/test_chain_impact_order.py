@@ -14,12 +14,13 @@ import pytest
 from shipmill.autonomy import Autonomy
 from shipmill.commands.state_watch import Watch
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.item_identity import cut, fingerprint, item_key
 from shipmill.domain.items.chain import ChainScope
 from shipmill.errors import ReleaseError
-from shipmill.findings import Finding, fingerprint, parse_findings
+from shipmill.findings import Finding, parse_findings
 from shipmill.gate import prompt, walked_decision
 from shipmill.store.walk_records import Swept
-from shipmill.walk import Handed, Rows, Walked, cut, item_key, order
+from shipmill.walk import Handed, Rows, Walked, order
 
 from . import chains_out, watch_out
 from .test_chains_show import GATED, failing, trusted_only

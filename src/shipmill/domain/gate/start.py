@@ -6,41 +6,26 @@ returns every clause that holds a candidate, in the order CLAUSES names, each a 
 one-line reason, what clears it, and the holder that clears it; a candidate may start when it
 returns nothing (S-130-1). No other code or prose decides whether build work starts (D-186).
 
-The walk imports this module, so it imports neither the walk nor the gate.
+The gate's walk, `claim --build` and `items show` all ask it here, `take` among them (S-173-14).
 """
 
 import datetime as dt
-import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 
-from shipmill.claim_lease import Claim
-from shipmill.domain.gate.start_record import UNHELD as UNHELD
-from shipmill.domain.gate.start_record import Hold as Hold
-from shipmill.domain.gate.start_record import HoldState as HoldState
-from shipmill.domain.gate.start_record import Kind as Kind
-from shipmill.domain.gate.start_record import Start as Start
-from shipmill.domain.gate.start_record import hold_json as hold_json
-from shipmill.domain.gate.start_record import hold_of as hold_of
-from shipmill.domain.gate.start_record import moment as moment
-from shipmill.domain.gate.start_record import parse_start as parse_start
-from shipmill.domain.gate.start_record import refused as refused
-from shipmill.domain.gate.start_record import start_json as start_json
-from shipmill.domain.items.clause import Clause as Clause  # M-4: the model names it, so domain declares it
-from shipmill.item_list import Blocker
-from shipmill.model import Action, Answer, Because, Holder, ItemRef, Take
-
-ELSEWHERE = "elsewhere"  # the holder of what another repo's item or another holder clears
-NOBODY = "nobody"  # the veto window's holder: the clock
-MAINTAINER = "maintainer"
-AGENT = "agent"  # the wip clause's holder: an in-progress pull request of the agents' landing
-# spec 130: a head branch a Stack on: line may name, a git ref-safe token: no `..`, `//`, `@{`,
-# leading `-` or `/`, trailing `/`, `.` or `.lock`, and nothing but letters, digits, `._/-`
-BRANCH = re.compile(r"(?!-)(?!/)(?!.*\.\.)(?!.*//)[A-Za-z0-9._/-]+")
+from shipmill.domain.gate.claim import Claim
+from shipmill.domain.gate.start_record import Hold, Start
+from shipmill.domain.grammar import OPEN_LISTED, PULL_LIST, STACK_BRANCH
+from shipmill.domain.items.clause import Clause, HoldState, Kind
+from shipmill.domain.items.graph import Action, Answer, Because, Take
+from shipmill.domain.items.holder import Holder
+from shipmill.domain.items.listing import Blocker
+from shipmill.domain.reference import ItemRef
 
 
 def safe_branch(name: str) -> bool:
-    return BRANCH.fullmatch(name) is not None and not name.endswith(("/", ".", ".lock"))
+    """Spec 130: a head branch a Stack on: line may name, a git ref-safe token"""
+    return STACK_BRANCH.fullmatch(name) is not None and not name.endswith(("/", ".", ".lock"))
 
 
 @dataclass(frozen=True, slots=True)
@@ -169,18 +154,21 @@ def gather(
 class Held:
     """A clause that holds a candidate: the clause, a one-line reason, what clears it, the holder
     that clears it, and the item its hold is on (spec 162 section 3: set by each clause from the
-    hold it read, so a reader never parses a reason; None for wip, questions and claim)"""
+    hold it read, so a reader never parses a reason; None for wip, questions, claim and found). A
+    holder of NOBODY with an item of the candidate's own repo is that item's own holder, which the
+    clause can't know (`item_holder`)"""
 
     clause: Clause
     reason: str
     clears: str
-    holder: str
+    holder: Holder
     on: ItemRef | None = None
 
 
-def holder_of(item_repo: str, repo: str, named: str) -> str:
-    """As today's waits on condition: elsewhere for another repo's item, else the item's own"""
-    return named if item_repo.lower() == repo.lower() else ELSEWHERE
+def item_holder(item_repo: str, repo: str) -> Holder:
+    """Who holds a wait on an item: elsewhere for another repo's, else nobody by itself, since the
+    item's own holder is its reading's (`who_of`)"""
+    return Holder.NOBODY if item_repo.lower() == repo.lower() else Holder.ELSEWHERE
 
 
 def stack_bases(candidate: Candidate, facts: Facts) -> tuple[Hold, ...]:
@@ -215,7 +203,7 @@ def blocker(candidate: Candidate, facts: Facts) -> list[Held]:
                 Clause.BLOCKER,
                 f"waits on {shown} ({b.source.value})",
                 f"{shown} closing",
-                holder_of(b.repo, facts.repo, shown),
+                item_holder(b.repo, facts.repo),
                 ItemRef(b.repo, b.number),
             ),
         )
@@ -227,7 +215,7 @@ def blocker(candidate: Candidate, facts: Facts) -> list[Held]:
                     Clause.BLOCKER,
                     f"waits on {h.on}",
                     f"{h.on} closing",
-                    holder_of(h.repo, facts.repo, h.on),
+                    item_holder(h.repo, facts.repo),
                     ItemRef.parse(h.on),
                 ),
             )
@@ -241,7 +229,7 @@ def spec(candidate: Candidate, facts: Facts) -> list[Held]:
             Clause.SPEC,
             f"its spec pull request {h.on} is open",
             f"{h.on} merging (closing it unmerged refuses the spec)",
-            holder_of(h.repo, facts.repo, h.on),
+            item_holder(h.repo, facts.repo),
             ItemRef.parse(h.on),
         )
         for h in candidate.start.holds
@@ -257,7 +245,7 @@ def revert(candidate: Candidate, facts: Facts) -> list[Held]:
             Clause.REVERT,
             f"the revert {h.on} of its merged pull request is open",
             f"{h.on} merging or closing",
-            holder_of(h.repo, facts.repo, h.on),
+            item_holder(h.repo, facts.repo),
             ItemRef.parse(h.on),
         )
         for h in candidate.start.holds
@@ -278,7 +266,7 @@ def veto(candidate: Candidate, now: dt.datetime) -> list[Held]:
                     Clause.VETO,
                     f"{h.on}'s approval carries a veto by `@{h.vetoed}`",
                     "the veto's take-up, which closes the issue",
-                    MAINTAINER,
+                    Holder.MAINTAINER,
                     ItemRef.parse(h.on),
                 )
             )
@@ -289,7 +277,7 @@ def veto(candidate: Candidate, now: dt.datetime) -> list[Held]:
                     Clause.VETO,
                     f"the veto window of {h.on} is open until {until}",
                     f"{until} passing with no veto",
-                    NOBODY,
+                    Holder.NOBODY,
                     ItemRef.parse(h.on),
                 )
             )
@@ -311,7 +299,7 @@ def stack(candidate: Candidate, facts: Facts, blocked: bool) -> list[Held]:
                     Clause.STACK,
                     f"stacked on #{h.pr}, which waits on your answer",
                     f"the answer on #{h.pr if h.pr in facts.asked_items else h.number}",
-                    MAINTAINER,
+                    Holder.MAINTAINER,
                     None if h.pr is None else ItemRef(h.repo, h.pr),
                 ),
             )
@@ -328,7 +316,7 @@ def claim(candidate: Candidate, facts: Facts) -> list[Held]:
             Clause.CLAIM,
             f"claimed by {held.holder} until {held.until}",
             "the claim's release or lapse",
-            ELSEWHERE,
+            Holder.ELSEWHERE,
         )
     ]
 
@@ -346,7 +334,7 @@ def wip(facts: Facts) -> list[Held]:
             f"waits for room under wip: {room.count} of your agents' issues are in progress{named}"
             f" at the limit of {room.limit}",
             "an in-progress pull request merging or closing",
-            AGENT,
+            Holder.AGENT,
         )
     ]
 
@@ -362,7 +350,7 @@ def questions(facts: Facts) -> list[Held]:
             Clause.QUESTIONS,
             f"the questions limit holds build work: {count} item(s) wait on your answer, the limit is {asked.limit}",
             f"{count - asked.limit + 1} answer(s)",
-            MAINTAINER,
+            Holder.MAINTAINER,
         )
     ]
 
@@ -371,7 +359,7 @@ def hold(facts: Facts) -> list[Held]:
     """Spec 161 section 3, D-15: an open shipmill-hold issue holds build work until it closes;
     spec 162 section 3: one `Held` per open hold issue, in number order"""
     return [
-        Held(Clause.HOLD, f"the release hold #{n} is open", f"#{n} closing", MAINTAINER, ItemRef(facts.repo, n))
+        Held(Clause.HOLD, f"the release hold #{n} is open", f"#{n} closing", Holder.MAINTAINER, ItemRef(facts.repo, n))
         for n in facts.held
     ]
 
@@ -386,7 +374,7 @@ def found(candidate: Candidate) -> list[Held]:
     maintainer's `+1` on its body; the hold needs no link to any issue, so it names no item (on
     None) and the maintainer holds it, never the issue's own holder"""
     return [
-        Held(Clause.FOUND, SELF_FOUND, f"the maintainer's +1 on #{h.number}", MAINTAINER)
+        Held(Clause.FOUND, SELF_FOUND, f"the maintainer's +1 on #{h.number}", Holder.MAINTAINER)
         for h in candidate.start.holds
         if h.kind is Kind.FOUND and h.state is HoldState.OPEN
     ]
@@ -416,12 +404,8 @@ def clauses(found: tuple[Held, ...]) -> tuple[Clause, ...]:
 
 
 # -- Spec 162 section 3 (D-213): the take, will the gate take a node. `take` alone builds a
-# `model.Take` or a `model.Because` (S-162-9); it reads its inputs as arguments and reads nothing
+# `graph.Take` or a `graph.Because` (S-162-9); it reads its inputs as arguments and reads nothing
 
-# #3119: a state note that lists the item's linked pull requests (`#P:open #Q:merged(part)`), never
-# what clears it; an issue in progress clears by its open pull request merging
-PULL_LIST = re.compile(r"#[1-9]\d*:[a-z_]+(?:\(part\))?(?: #[1-9]\d*:[a-z_]+(?:\(part\))?)*")
-OPEN_LISTED = re.compile(r"#(?P<number>[1-9]\d*):open\b")
 LINKED = frozenset({"IN_PROGRESS", "AGENT_DRAFT", "AGENT_DRAFT_HELD"})
 REFUSER = {"maintainer": Holder.MAINTAINER, "gate": Holder.AGENT, "you": Holder.AGENT}
 CLOSED_CLEARS = "nothing: it is closed"
@@ -491,7 +475,7 @@ class PullTake:
 
 @dataclass(frozen=True, slots=True)
 class GoalTake:
-    """What a goal's take reads: `model.goal_state`'s needs and holder"""
+    """What a goal's take reads: `goal_state`'s needs and holder"""
 
     ref: ItemRef
     needs: str
@@ -568,16 +552,9 @@ def issue_take(subject: IssueTake, now: dt.datetime, holders: Mapping[ItemRef, H
     if not held:
         return Take(Answer.YES, Action.BUILD, when, ())
     because = tuple(
-        Because(h.clause.value, h.on, h.reason, h.clears, who_of(ref, h.on, said_holder(h.holder), holders))
-        for h in held
+        Because(h.clause.value, h.on, h.reason, h.clears, who_of(ref, h.on, h.holder, holders)) for h in held
     )
     return Take(Answer.NO, Action.BUILD, when, because)
-
-
-def said_holder(holder: str) -> Holder:
-    """A `Held` holder read as a `model.Holder`: an item's own ref (`holder_of`'s, an item of the
-    repo with no node placed) holds as nobody, its holder being unknown here"""
-    return Holder(holder) if holder in set(Holder) else Holder.NOBODY
 
 
 def pull_take(subject: PullTake, holders: Mapping[ItemRef, Holder | None]) -> Take:

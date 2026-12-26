@@ -19,6 +19,8 @@ HELD_ISSUES = "ISSUES_OPEN"  # S-130-11: tier 6's row of the candidates triage r
 # S-130-9: tier 6's row of the agents' issues in progress under [agents] wip, `#N ...` or empty, no action
 IN_PROGRESS_ISSUES = "ISSUES_IN_PROGRESS"
 PRS_OPEN = "PRS_OPEN"  # the open pull requests: work unless [autonomy] land is observe (S-040-9)
+AGENT_DRAFT = "AGENT_DRAFT"  # D-67 (#914): the App's own draft with nothing open on it, a session's to resume
+LAND_DUE = "LAND_DUE"  # spec 056: the head of the land window's queue, due to land
 NEEDS_DECISION = "NEEDS_DECISION"  # the items waiting on a reply, `#N` only (S-005-9)
 FEEDBACK_DUE = "FEEDBACK_DUE"  # spec 074: handed-over requests
 BASE_RED = "BASE_RED"  # spec 079: the default branch read anything but GREEN by base_red.py

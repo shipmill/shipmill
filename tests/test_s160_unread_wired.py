@@ -10,6 +10,7 @@ from typing import Any
 
 from shipmill import item_facts, item_rules, model, walk
 from shipmill.domain.items import readings, triage_rows
+from shipmill.domain.items.clause import UNHELD
 from shipmill.model import CommentRef
 
 from . import test_pr_gate as gate
@@ -120,7 +121,7 @@ def test_s160_13_the_walk_hands_marker_malformed_and_unread_first_in_tier_6() ->
     for state in (model.MARKER_MALFORMED, model.UNREAD):
         row = item_rules.STATE_ROWS[state]
         assert (row.holder, row.step, row.row) == ("agent", "triage", item_rules.ISSUES_ROW)
-        assert state in triage_rows.ACTION and state not in item_rules.CANDIDATES
+        assert state in triage_rows.ACTION and state not in UNHELD
 
 
 # -- pr_gate.py (S-160-13) ----------------------------------------------------------------------------
