@@ -193,7 +193,10 @@ def died(count: int = 1, end: End = End.ERROR) -> Dead:
     return Dead("s1", Path("/log"), 40, False, "boom", Deaths(count, NOW - HOUR), end=end)
 
 
-@holds("test_gate_ends::test_s089_2_a_quiet")
+@holds(
+    "test_gate_ends::test_s089_2_a_headless",
+    "test_gate_ends::test_s089_2_a_quiet",
+)
 def test_a_sessions_end_is_recorded_on_every_hand_it_had_and_no_other() -> None:
     world = after((ISSUE, hand()), ("ISSUES NEW #4", hand()), ("ISSUES NEW #5", hand("s0", ended=End.OK)))
     tick(world.ports(), world.given())
@@ -264,7 +267,11 @@ def test_an_end_that_never_reached_github_walks_once() -> None:
     assert "tier 6" in world.seen
 
 
-@holds("test_gate_max_sessions::test_s116_8_a_tick_beside", "test_gate_max_sessions::test_s116_7_a_live_sessions")
+@holds(
+    "test_gate_max_sessions::test_s116_7_the_live",
+    "test_gate_max_sessions::test_s116_8_a_tick_beside",
+    "test_gate_max_sessions::test_s116_7_a_live_sessions",
+)
 def test_a_live_sessions_hands_get_no_end_and_stay_past_retry_hours() -> None:
     world = moved(after((ISSUE, hand("s2", hours=30))))
     live = launched("s2", minutes=30 * 60, pid=8)
@@ -351,7 +358,12 @@ def test_a_hand_past_retry_hours_reads_its_marker_and_turns_idle() -> None:
 # -- the tick's two walks, and the files a walk leaves
 
 
-@holds("test_gate_walk::test_s046_14", "test_gate_walk::test_926")
+@holds(
+    "test_gate_walk::test_s046_4_a_walk",
+    "test_gate_walk::test_s046_5_an",
+    "test_gate_walk::test_s046_14",
+    "test_gate_walk::test_926",
+)
 def test_a_walk_that_read_every_tier_drops_the_hand_of_an_item_it_no_longer_finds() -> None:
     world = moved(calm())
     world.hands.kept = Handed({ISSUE: hand(ended=End.OK), "ISSUES NEW #4": hand(ended=End.OK)})

@@ -95,8 +95,13 @@ def test_an_issue_nobody_wrote_on_since_its_hand_turns_idle_once_retry_hours_pas
     assert walk_of(world).handed.hands[ISSUE].idle
 
 
-def test_an_issue_somebody_wrote_on_since_its_hand_is_handed_again() -> None:
-    assert decided(one_issue(hand("s0", hours=30, ended=End.OK), NOW - HOUR)).action is Action.LAUNCH
+@holds("test_gate_hands::test_s061_6")
+@pytest.mark.parametrize("wrote", [NOW - HOUR, None], ids=["written on", "GitHub gives no date"])
+def test_an_issue_somebody_wrote_on_since_its_hand_is_handed_again(wrote: dt.datetime | None) -> None:
+    world = one_issue(hand("s0", hours=30, ended=End.OK), NOW - HOUR)
+    if wrote is None:
+        world.state.updated.clear()
+    assert decided(world).action is Action.LAUNCH
 
 
 @holds("test_gate_hands::test_s061_7")
@@ -178,6 +183,7 @@ def test_a_hold_after_deaths_outlives_a_later_session_on_another_item() -> None:
 
 
 @holds(
+    "test_idle_wake::test_s092_10",
     "test_idle_wake::test_s092_5",
     "test_idle_wake::test_s092_7",
     "test_idle_wake::test_s092_8_with_idle_days_0_no",
@@ -230,7 +236,12 @@ def test_a_pull_request_is_free_once_all_it_depends_on_closed_after_its_hand(
         assert walk_of(world).handed.hands[PULL].idle is past
 
 
-@holds("test_pr_waits_wake::test_s137_11", "test_pr_waits_wake::test_s137_12", "test_pr_waits_wake::test_s137_13")
+@holds(
+    "test_pr_waits_wake::test_s137_10",
+    "test_pr_waits_wake::test_s137_11",
+    "test_pr_waits_wake::test_s137_12",
+    "test_pr_waits_wake::test_s137_13",
+)
 @pytest.mark.parametrize(
     ("rollup", "end", "action", "names"),
     [
@@ -367,6 +378,7 @@ def test_an_idle_hand_the_limit_holds_drops_once_it_is_due(days: int, kept: bool
     "test_gate_auth::test_an_interactive_session_done",
     "test_gate_auth::test_an_interactive_launch_claude",
     "test_gate_auth::test_a_healthy",
+    "test_gate_outside_ends::test_s095_2",
 )
 @pytest.mark.parametrize("mode", list(Mode))
 def test_a_session_that_ended_and_didnt_die_holds_its_item(mode: Mode) -> None:

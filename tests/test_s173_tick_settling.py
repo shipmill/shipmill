@@ -77,7 +77,12 @@ def test_the_first_tick_after_a_result_records_it_and_says_it() -> None:
     assert "write last-result.json" not in world.seen
 
 
-@holds("test_gate_in_flight::test_s048_24_a_dead", "test_gate_in_flight::test_s048_24_a_session_without")
+@holds(
+    "test_gate_api_key_pause::test_s100_12_a_dead",
+    "test_gate_token::test_s035_13",
+    "test_gate_in_flight::test_s048_24_a_dead",
+    "test_gate_in_flight::test_s048_24_a_session_without",
+)
 def test_a_session_that_died_or_gave_no_result_records_none() -> None:
     dead = after(end=End.ERROR)
     dead.sessions.result = RESULT
@@ -183,7 +188,7 @@ def test_a_malformed_held_json_fails_a_walking_tick_and_a_quiet_one(runs_check: 
 # -- the refreshed config
 
 
-@holds("test_app::test_s004_2_app_key_without_app_id")
+@holds("test_app::test_s004_2_app_key_is", "test_app::test_s004_2_app_key_without_app_id")
 def test_an_app_key_without_an_app_id_fails_the_tick_after_the_refresh() -> None:
     world = World()
     with pytest.raises(ShipmillError, match="sets no app_id") as failed:
@@ -200,6 +205,7 @@ def test_a_refresh_that_makes_the_gate_interactive_stops_an_api_key() -> None:
     assert (found.action, found.facts.headless, read) == (Action.CLAUDE_AUTH, False, [])
 
 
+@holds("test_gate_prune::test_a_refresh")
 def test_a_gate_worktree_the_refresh_detached_is_said() -> None:
     """#247"""
     world = World()
@@ -207,12 +213,17 @@ def test_a_gate_worktree_the_refresh_detached_is_said() -> None:
     assert ended(tick(world.ports(), world.given())).decision.facts.detached == world.checkout.detached
 
 
-@holds("test_gate_config_once::test_2502_a_walk", "test_gate_fetch_once::test_2502_a_tick_whose_head")
+@holds(
+    "test_gate_config_once::test_2502_a_walk",
+    "test_gate_fetch_once::test_2502_a_tick_whose_head",
+    "test_gate_uncovered::test_2502_a_checkout",
+)
 def test_a_pre_check_that_saw_origins_head_spares_the_state_read_its_fetch() -> None:
     """D-158: the landing branch is current when the kept digest is the head's"""
     world = World()
-    world.checkout.origin.shas["refs/remotes/origin/main"] = "abc"
-    for head, settled in ((digest_of("abc"), True), ("another", False), (None, False)):
+    read, seen = {"refs/remotes/origin/main": "abc"}, digest_of("abc")
+    for shas, head, settled in ((read, seen, True), ({}, seen, False), (read, "another", False), (read, None, False)):
+        world.checkout.origin.shas = shas
         prechecked(world, head=head)
         world.seen.clear()
         tick(world.ports(), world.given())
@@ -426,6 +437,7 @@ def test_the_host_holds_by_the_pause_this_tick_wrote_the_newests_first(newest: b
     assert world.host.noted == [own if newest else live]
 
 
+@holds("test_gate_live_pauses::test_s116_13_an_ok")
 @pytest.mark.parametrize(
     ("last", "end", "asked"),
     [
