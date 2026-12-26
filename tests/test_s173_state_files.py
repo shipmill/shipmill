@@ -76,8 +76,9 @@ ENTRY_KEYS: dict[str, set[str]] = {
 
 
 def plain(shown: str) -> str:
-    """A repr with an upgrade's id as its text: slice 13 keeps it as `str`, 0.415.1 as `UpgradeId`"""
-    return re.sub(r"UpgradeId\(value=('[^']*')\)", r"\1", shown)
+    """A repr with an upgrade's id as its text, which slice 13 keeps as `str` and 0.415.1 as `UpgradeId`,
+    and with 0.415.1's name of the proposal's class, `Proposed`"""
+    return re.sub(r"UpgradeId\(value=('[^']*')\)", r"\1", shown).replace("(ProposedUpgrade(", "(Proposed(")
 
 
 def the_walk(path: Path) -> None:
