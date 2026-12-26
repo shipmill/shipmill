@@ -472,8 +472,8 @@ Adds: `model.Change`, `model.Commented`, `model.CommentEdited`, `model.Labelled`
   `--add-label` or `--remove-label`, `pr comment`, `pr close`, `pr reopen`, and `pr merge`,
   which closes the pull request and the issues it fixes and so drops its row and the repo's kept
   listing. Each names its changes, so an operation added later writes through by naming its own.
-  Apart from `issue|pr comment --status` (`_status_settled`), no `shipmill gh` route drops a row
-  today, so the routes' drops are new. `shipmill claim` writes a claim ref, which is the gate's
+  Apart from `issue|pr comment --status`, which runs `ops.progress` through the write frame, no
+  `shipmill gh` route drops a row today, so the routes' drops are new. `shipmill claim` writes a claim ref, which is the gate's
   state and no row's fact, and changes nothing here
 - **The gate's tick.** A real tick's list read (`gate.py`'s `listing`, the same
   `item_list.read` the cache's own list read runs) is kept in the cache as that repo's listing,
