@@ -18,7 +18,8 @@ from shipmill.agents import AgentsConfig
 from shipmill.autonomy import Hold
 from shipmill.config import Table
 from shipmill.errors import ReleaseError
-from shipmill.gate import TICK, Action, ClaudeCli, load_tick, state_dir, tick_lines
+from shipmill.gate import TICK, Action, load_tick, state_dir, tick_lines
+from shipmill.host.claude_session import ClaudeCli
 from shipmill.host.sandbox import DEFAULT_DOMAINS, Where, launch
 from shipmill.policy.sandbox import (
     CREDENTIALS,

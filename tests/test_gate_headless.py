@@ -21,45 +21,40 @@ from shipmill.app import AppCheck, app_check
 from shipmill.autonomy import Hold
 from shipmill.config import Table
 from shipmill.domain.gate.item_identity import fingerprint
+from shipmill.domain.gate.prompt import gate_paragraph, headless_paragraph
+from shipmill.domain.gate.session_launch import BG_WAIT_CEILING, HEADLESS_DENIED, HEADLESS_REFUSED, HEADLESS_TOOLS
 from shipmill.domain.gate.session_waits import Waiting
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.domain.gate.worktrees import Judged
+from shipmill.domain.items.origin import GATE_ENV as GATE_SESSION
+from shipmill.domain.items.origin import SESSION_ENV
 from shipmill.errors import ReleaseError
 from shipmill.gate import (
-    BG_WAIT_CEILING,
-    GATE_SESSION,
-    HEADLESS_DENIED,
-    HEADLESS_REFUSED,
-    HEADLESS_TOOLS,
-    MAINTAINER,
     RECORD,
-    SESSION_ENV,
     Action,
-    ClaudeCli,
     Decision,
     Launch,
     Process,
     SessionEnv,
-    gate_paragraph,
-    headless_paragraph,
     host_login,
     load_launch,
-    prompt,
     save_launch,
     skills_dir,
-    spawn_detached,
     start_time,
     state_dir,
     tick_lines,
 )
+from shipmill.host.claude_session import ClaudeCli, spawn_detached
 from shipmill.host.git import Git
 from shipmill.launchd import build
+from shipmill.policy.roles import GATE_MAINTAINER as MAINTAINER
 from shipmill.reconcile.state_read import StateRead, watch_words
 from shipmill.requires import running
 from shipmill.store.session_log import SESSIONS
 
 from . import watch_out
 from .conftest import TEMPLATES
+from .prompt_text import prompt
 from .test_app import APP_ID, BOT, REPO, FakeApi, FakeSigner, key_file
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, bg
 from .test_gate_app import Prepared, gh_path

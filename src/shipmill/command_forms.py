@@ -29,8 +29,9 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
+from shipmill.domain.gate.session_launch import HEADLESS_DENIED, HEADLESS_TOOLS
+from shipmill.domain.items.origin import GATE_ENV as GATE_SESSION
 from shipmill.errors import ReleaseError
-from shipmill.gate import GATE_SESSION, HEADLESS_DENIED, HEADLESS_TOOLS
 from shipmill.hooks import HookRun, run_hook
 from shipmill.verify import Allowlist, DeliveryHook, Hook, every_part, rules, substitutions
 

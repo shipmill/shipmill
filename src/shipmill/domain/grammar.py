@@ -581,6 +581,9 @@ NAMED_COMMIT = re.compile(r"(?<![\w])[0-9a-f]{7,40}(?![\w])")  # a commit an inc
 # spec 087: the block Claude Code's sandbox leaves in a refused command's output, and one line of it
 SANDBOX_BLOCK = re.compile(r"<sandbox_violations>[ \t]*\r?\n((?:[ \t]*deny [^\n]*(?:\n|$))+)")
 SANDBOX_DENY = re.compile(r"[ \t]*deny (?P<operation>[\w*-]+) (?P<target>\S+)(?: \([^)]*\))?[ \t]*\r?")
+ATTACH_HINT = re.compile(r"claude attach (\S+)")  # the hint `claude --bg` prints, with its session's id
+# #2877: a command's leading skill, `/plugin:skill` or `/skill`, followed by a space or its end
+SKILL_TOKEN = re.compile(r"/(?:[\w.-]+:)?([\w.-]+)(?=\s|$)")
 
 
 def whole_tag(tag: str) -> re.Pattern[str]:

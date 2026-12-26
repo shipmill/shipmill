@@ -18,13 +18,15 @@ import pytest
 
 from shipmill.agents import AgentsConfig, Mode
 from shipmill.autonomy import Hold
-from shipmill.gate import StateScripts, bot_line, details_line, headless_paragraph, role_line, state_dir
+from shipmill.domain.gate.prompt import StateScripts, headless_paragraph
+from shipmill.gate import state_dir, state_scripts
 from shipmill.host.git import Git
 from shipmill.plugin import CACHE, READ_MARKETPLACE, GateCli, Listed, Loaded, PluginHost, Scope
 from shipmill.requires import running
 from shipmill.store.gate_snapshot import SNAPSHOT
 from shipmill.version import Version
 
+from .prompt_text import bot_line, details_line, role_line
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude
 from .test_gate_plugin import marketplace
 from .tick_cases import gate
@@ -149,11 +151,11 @@ def loaded(version: str) -> Loaded:
 
 def test_s148_3_the_pin_is_the_plugins_unless_it_is_older_than_the_gate() -> None:
     gate_version = Version.parse("0.310.0")
-    assert StateScripts.of(loaded("0.311.0"), gate_version) == StateScripts("0.311.0")  # the skills' pin
-    assert StateScripts.of(loaded("0.310.0"), gate_version) == StateScripts("0.310.0")
+    assert state_scripts(loaded("0.311.0"), gate_version) == StateScripts("0.311.0")  # the skills' pin
+    assert state_scripts(loaded("0.310.0"), gate_version) == StateScripts("0.310.0")
     # a plugin older than the gate may predate `state`: the gate's own release has it
-    assert StateScripts.of(loaded("0.300.0"), gate_version) == StateScripts("0.310.0")
-    assert StateScripts.of(None, gate_version) == StateScripts("0.310.0")
+    assert state_scripts(loaded("0.300.0"), gate_version) == StateScripts("0.310.0")
+    assert state_scripts(None, gate_version) == StateScripts("0.310.0")
 
 
 @pytest.mark.parametrize("case", ["read failed", "no plugin read"])
@@ -176,7 +178,7 @@ def test_2219_the_bot_and_role_lines_name_both_commands(tmp_path: Path) -> None:
     line = details_line(REPO, snapshot, flags, scripts)
     assert details_argv(line) == [*pinned("watch"), REPO, "--snapshot", str(snapshot), *flags]
     # none read: the gate's own version
-    assert StateScripts.of(None) == StateScripts(str(running()))
+    assert state_scripts(None) == StateScripts(str(running()))
 
 
 def test_2219_the_headless_paragraph_says_how_to_keep_files_and_wait() -> None:

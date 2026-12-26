@@ -20,9 +20,10 @@ from typing import Any
 
 import pytest
 
+from shipmill.domain.gate.session_launch import HEADLESS_TOOLS
+from shipmill.domain.items.origin import GATE_ENV as GATE_SESSION
 from shipmill.forge import gh_landing
 from shipmill.forge.gh_kind import HOST_READS
-from shipmill.gate import GATE_SESSION, HEADLESS_TOOLS
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "hooks" / "delivery.py"

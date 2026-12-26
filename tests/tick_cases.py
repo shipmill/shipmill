@@ -58,6 +58,7 @@ from shipmill.domain.gate.claim import Claim
 from shipmill.domain.gate.credential import ApiKey, Token
 from shipmill.domain.gate.gate_records import Handed, WaitedItem
 from shipmill.domain.gate.gate_session import GateSession
+from shipmill.domain.gate.session_launch import Session
 from shipmill.domain.gate.start import Held
 from shipmill.domain.gate.walked import Live, Met, Pick, Sweep, Walked
 from shipmill.domain.items.clause import Clause
@@ -65,6 +66,7 @@ from shipmill.domain.items.holder import Holder
 from shipmill.domain.reference import ItemRef
 from shipmill.errors import ReleaseError
 from shipmill.host.claude import credential_id
+from shipmill.host.claude_session import Claude, ClaudeCli
 from shipmill.host.git import Git
 from shipmill.policy.sandbox import MACOS
 from shipmill.reconcile import walk as v2_walk
@@ -527,17 +529,17 @@ class WatchedClaude:
     """Claude Code, each session it starts or stops noted. A start holds the command line too, as
     ClaudeCli builds it from the same call, with the names of the variables it adds"""
 
-    def __init__(self, real: old_gate.Claude, effects: Effects) -> None:
+    def __init__(self, real: Claude, effects: Effects) -> None:
         self._real, self._effects = real, effects
 
     @property
     def args(self) -> tuple[str, ...]:
         return self._real.args
 
-    def sessions(self, workspace: Path, repo: str) -> list[old_gate.Session]:
+    def sessions(self, workspace: Path, repo: str) -> list[Session]:
         return self._real.sessions(workspace, repo)
 
-    def _command(self, text: str, start: Callable[[old_gate.ClaudeCli], object]) -> Json:
+    def _command(self, text: str, start: Callable[[ClaudeCli], object]) -> Json:
         """The command and the names of its environment. Its prompt is kept beside it, once"""
         found: Json = {}
 
@@ -557,7 +559,7 @@ class WatchedClaude:
             found.update(argv=shown(cmd), folder=str(cwd), env=sorted(env or {}))
             return "claude attach 00000000"
 
-        start(old_gate.ClaudeCli(self._real.args, run=run, spawn=spawn, environ={}, run_in=run))
+        start(ClaudeCli(self._real.args, run=run, spawn=spawn, environ={}, run_in=run))
         return found | {"prompt": text.split("\n")}
 
     def launch(

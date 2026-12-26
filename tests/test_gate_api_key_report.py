@@ -17,9 +17,17 @@ from shipmill import status
 from shipmill.app import Identity
 from shipmill.config import CONFIG_PATH
 from shipmill.doctor import doctor
-from shipmill.domain.gate.credential import KEY_FLAG, ClaudeAuth, Credential, KeySource, TokenSource, job_source
+from shipmill.domain.gate.credential import (
+    HEADLESS_ONLY,
+    HEADLESS_ONLY_FIX,
+    KEY_FLAG,
+    ClaudeAuth,
+    Credential,
+    KeySource,
+    TokenSource,
+    job_source,
+)
 from shipmill.domain.gate.credential import CredentialKind as Kind
-from shipmill.gate import HEADLESS_ONLY, HEADLESS_ONLY_FIX
 from shipmill.host.claude import inspect
 from shipmill.launchd import SANDBOX_FLAG, label
 from tests.conftest import Repo

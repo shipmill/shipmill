@@ -18,32 +18,23 @@ from shipmill.autonomy import Autonomy, AutonomyPolicy, Hold
 from shipmill.domain.gate.checkout import Detached
 from shipmill.domain.gate.credential import Token
 from shipmill.domain.gate.item_identity import fingerprint
+from shipmill.domain.gate.session_launch import Session
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.domain.gate.worktrees import Judged
 from shipmill.errors import ReleaseError
-from shipmill.gate import (
-    RECORD,
-    Action,
-    Launch,
-    Levels,
-    Session,
-    decide,
-    parse_launched,
-    parse_sessions,
-    prompt,
-    skills_dir,
-    state_dir,
-    tick_lines,
-)
+from shipmill.gate import RECORD, Action, Launch, decide, skills_dir, state_dir, tick_lines
+from shipmill.host.claude_session import parse_launched, parse_sessions
 from shipmill.host.gate_checkout import GitCheckout
 from shipmill.host.git import Git
 from shipmill.host.sandbox import Sandbox
 from shipmill.ops.checkout import refresh
 from shipmill.policy import Policy
+from shipmill.policy.autonomy import Levels
 from shipmill.reconcile.state_read import StateRead
 
 from . import watch_out
 from .conftest import POLICY, TEMPLATES, inited_checkout, no_auto_maintenance
+from .prompt_text import prompt
 from .tick_cases import gate
 from .watch_lines import parse_findings
 

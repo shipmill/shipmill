@@ -17,11 +17,12 @@ import pytest
 
 from shipmill import cli as shipmill_cli
 from shipmill import script_commands
+from shipmill.domain.gate.prompt import StateScripts
 from shipmill.errors import ReleaseError
-from shipmill.gate import StateScripts, bot_line, details_line, role_line
 from shipmill.script_commands import COMMANDS, SCRIPT, STATE, exit_code
 
 from .in_process import main_in_process
+from .prompt_text import bot_line, details_line, role_line
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"

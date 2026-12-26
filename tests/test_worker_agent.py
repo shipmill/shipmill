@@ -3,7 +3,7 @@
 import re
 from pathlib import Path
 
-from shipmill.gate import HEADLESS_TOOLS
+from shipmill.domain.gate.session_launch import HEADLESS_TOOLS
 
 ROOT = Path(__file__).parents[1]
 WORKER = ROOT / "agents" / "worker.md"

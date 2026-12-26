@@ -23,7 +23,7 @@ from shipmill.app import APP_KEY, Answer, Helpers, Identity, app_check, session_
 from shipmill.config import CONFIG_PATH, Table
 from shipmill.doctor import app_writes, doctor
 from shipmill.errors import ReleaseError
-from shipmill.gate import ClaudeCli
+from shipmill.host.claude_session import ClaudeCli
 from shipmill.host.git import Git
 from shipmill.init import init
 

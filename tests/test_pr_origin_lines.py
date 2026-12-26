@@ -12,9 +12,10 @@ from pathlib import Path
 import pytest
 
 from shipmill.agent_marker import PAIR
-from shipmill.domain.items.origin import carries_origin, read_origin
+from shipmill.domain.items.origin import GATE_ENV as GATE_SESSION
+from shipmill.domain.items.origin import SESSION_ENV, carries_origin, read_origin
 from shipmill.errors import ReleaseError
-from shipmill.gate import GATE_SESSION, SESSION_ENV, ClaudeCli
+from shipmill.host.claude_session import ClaudeCli
 
 from .conftest import TEMPLATES, guarded_home, no_auto_maintenance
 from .gh_main import main

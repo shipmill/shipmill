@@ -254,7 +254,6 @@ from shipmill.forge.writer import Writer as ForgeWriter
 from shipmill.gate import (
     NEEDS_SANDBOX,
     STATE_FILES,
-    ClaudeCli,
     Decision,
     Every,
     StateRunner,
@@ -270,7 +269,6 @@ from shipmill.gate import (
     run_command,
     run_state,
     state_dir,
-    stop_group,
     tick_hold,
     tick_lines,
     tick_record,
@@ -308,6 +306,7 @@ from shipmill.host.claude import (
     token_source,
     usage_probe,
 )
+from shipmill.host.claude_session import ClaudeCli, stop_group
 from shipmill.host.disk import free_space
 from shipmill.host.gate_checkout import GitCheckout
 from shipmill.host.git import Git

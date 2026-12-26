@@ -39,6 +39,11 @@ class Process:
         if self.started is not None and (not isinstance(self.started, str) or not self.started.strip()):
             raise ValueError(f"started must be a non-empty string or null, got {self.started!r}")
 
+    def runs(self, started: StartTime) -> bool:
+        """D-17: whether the process still runs, one with its pid and recorded start time; another start
+        time means the pid was reused, and one never recorded can't be told from it"""
+        return self.started is not None and started(self.pid) == self.started
+
 
 @dataclass(frozen=True, slots=True)
 class Claimed:
@@ -122,6 +127,10 @@ class Launch:
     @property
     def mode(self) -> Mode:
         return Mode.INTERACTIVE if self.process is None else Mode.HEADLESS
+
+    def runs(self, started: StartTime) -> bool:
+        """Whether its headless session's process still runs; never known of an interactive one"""
+        return self.process is not None and self.process.runs(started)
 
     @property
     def named(self) -> str:
@@ -294,9 +303,4 @@ def running_launches(launches: Launches | None, started: StartTime, now: dt.date
     """The sessions of gate.json whose process runs (D-17), and those launched at now, this
     tick's, whose process has only just started"""
     every = () if launches is None else (launches.newest, *launches.others)
-    return {
-        o.session
-        for o in every
-        if o.at == now
-        or (o.process is not None and o.process.started is not None and started(o.process.pid) == o.process.started)
-    }
+    return {o.session for o in every if o.at == now or o.runs(started)}

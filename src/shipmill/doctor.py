@@ -80,6 +80,7 @@ from shipmill.domain.gate.credential import (
 )
 from shipmill.domain.gate.credential import CredentialKind as Kind
 from shipmill.domain.gate.credential_pause import LOGIN as LOGIN_CREDENTIAL
+from shipmill.domain.gate.session_launch import HEADLESS_TOOLS
 from shipmill.domain.grammar import CREDENTIAL_NAME as NAMED
 from shipmill.downstream import (
     INPUTS,
@@ -94,7 +95,7 @@ from shipmill.downstream import (
     not_installed,
 )
 from shipmill.errors import ReleaseError
-from shipmill.gate import HEADLESS_TOOLS, RECORD, VERIFY, Launch, for_mode, load_launch, state_dir
+from shipmill.gate import RECORD, VERIFY, Launch, for_mode, load_launch, state_dir
 from shipmill.github import UPGRADE_LABEL, GitHub
 from shipmill.github_budget import Bucket
 from shipmill.hooks import HookTest

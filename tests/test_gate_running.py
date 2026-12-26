@@ -12,18 +12,8 @@ import pytest
 from shipmill.domain.gate.item_identity import fingerprint
 from shipmill.domain.gate.session_state import DEAD_WITHIN
 from shipmill.errors import ReleaseError
-from shipmill.gate import (
-    RECORD,
-    Action,
-    ClaudeCli,
-    Launch,
-    Process,
-    busy,
-    load_launch,
-    save_launch,
-    state_dir,
-    still_working,
-)
+from shipmill.gate import RECORD, Action, Launch, Process, busy, load_launch, save_launch, state_dir, still_working
+from shipmill.host.claude_session import ClaudeCli
 from shipmill.host.git import Git
 from shipmill.store.session_log import SessionLog
 

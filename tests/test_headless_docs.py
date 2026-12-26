@@ -5,7 +5,7 @@ import re
 import tomllib
 from pathlib import Path
 
-from shipmill.gate import HEADLESS_DENIED, HEADLESS_REFUSED, HEADLESS_TOOLS
+from shipmill.domain.gate.session_launch import HEADLESS_DENIED, HEADLESS_REFUSED, HEADLESS_TOOLS
 
 ROOT = Path(__file__).resolve().parents[1]
 WIDEN = '--claude-arg=--allowedTools --claude-arg "Bash(npm *)"'
@@ -45,7 +45,7 @@ def test_s005_18_the_docs_document_headless_mode() -> None:
         written = name == "shipmill-setup"
         assert ('mode = "headless"' if written else '# mode = "headless"') in doc and "claude -p" in doc, name
         # HEADLESS_TOOLS, where it lives, and how to widen it
-        assert "HEADLESS_TOOLS" in doc and "src/shipmill/gate.py" in doc, name
+        assert "HEADLESS_TOOLS" in doc and "src/shipmill/domain/gate/session_launch.py" in doc, name
         assert all(tool in doc for tool in re.findall(r"\w+(?:\([^)]*\))?", HEADLESS_TOOLS)), name
         # #2496: the deny list beside it, every tool named
         assert "HEADLESS_DENIED" in doc and HEADLESS_DENIED in doc, name

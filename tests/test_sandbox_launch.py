@@ -16,30 +16,22 @@ import shipmill
 from shipmill.agents import AgentsConfig
 from shipmill.autonomy import Hold
 from shipmill.cli import _parser
+from shipmill.domain.gate.prompt import gate_paragraph, headless_paragraph
+from shipmill.domain.gate.session_launch import HEADLESS_DENIED, HEADLESS_TOOLS, SANDBOX_REFUSED
+from shipmill.domain.items.origin import GATE_ENV as GATE_SESSION
+from shipmill.domain.items.origin import SESSION_ENV
 from shipmill.errors import ReleaseError
-from shipmill.gate import (
-    GATE_SESSION,
-    HEADLESS_DENIED,
-    HEADLESS_TOOLS,
-    MAINTAINER,
-    RECORD,
-    SANDBOX_REFUSED,
-    SESSION_ENV,
-    STATE_FILES,
-    Action,
-    ClaudeCli,
-    gate_paragraph,
-    headless_paragraph,
-    prompt,
-    state_dir,
-)
+from shipmill.gate import RECORD, STATE_FILES, Action, state_dir
+from shipmill.host.claude_session import ClaudeCli
 from shipmill.host.git import Git
 from shipmill.host.sandbox import DEFAULT_DOMAINS, DENIED, GH_CONFIG, TOKEN_CACHES, Where, launch, project_folder
 from shipmill.host.session_sandbox import Sandboxer, sandbox_for, trusted_sandbox
 from shipmill.launchd import build, cli_fix, read_job
+from shipmill.policy.roles import GATE_MAINTAINER as MAINTAINER
 from shipmill.policy.sandbox import Domain, SandboxConfig, SandboxPath
 
 from . import source_tree
+from .prompt_text import prompt
 from .test_app import APP_ID, REPO
 from .test_gate import ISSUES, NO_PRUNE, NOW, FakeClaude, bg
 from .test_gate_headless import (

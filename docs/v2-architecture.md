@@ -115,7 +115,7 @@ such as the reader of a gate's job beside its record, is split between them.
 | `host/git.py`: git on the checkout, `Git` | `gitrepo.py` |
 | What a checkout says at a ref: its settings, the merge base, a spec's or a release's tree, a branch's state, two heads compared | 13 modules of `store` that read git |
 | What a push would send, and the leak scan of it | `forge/push.py`, `forge/gitleaks.py` |
-| A session's process: its start, whether it lives, its stop | `gate.py`, and the `ps` read of `store/launches.py` |
+| A session's process: its start, whether it lives, its stop | `host/claude_session.py` since spec 173, and the `ps` read of `store/launches.py` |
 | Worktrees: listing, adding and removing them, and what git says of one: its changes, the branches that hold its head | `worktrees.py`, `gate.py`, and `tree_kept` of `store/launches.py` |
 | launchd, the sandbox, the free disk, Claude's credential and login | `launchd.py`; the sandbox in `host/sandbox.py`, the free disk in `host/disk.py`, the credential and login in `host/claude.py` since spec 173 |
 

@@ -972,7 +972,7 @@ naming it.
    has an `[agents]` section, in either mode; `setup_state.py <owner/repo> --fix` creates it
 
 2. **Know the allowlist.** A headless session may use `HEADLESS_TOOLS`, defined in
-   `src/shipmill/gate.py`:
+   `src/shipmill/domain/gate/session_launch.py`:
 
    ```
    Read Edit Write Glob Grep Skill Agent SendMessage ListAgents TodoWrite

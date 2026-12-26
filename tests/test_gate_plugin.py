@@ -19,7 +19,8 @@ from shipmill.autonomy import Hold
 from shipmill.domain.gate.session_waits import Waiting
 from shipmill.domain.gate.worktrees import Judged
 from shipmill.errors import ReleaseError
-from shipmill.gate import Action, ClaudeCli, Decision, state_dir, tick_lines, tick_record
+from shipmill.gate import Action, Decision, state_dir, tick_lines, tick_record
+from shipmill.host.claude_session import ClaudeCli
 from shipmill.host.git import Git
 from shipmill.plugin import (
     CLI_RECORD,

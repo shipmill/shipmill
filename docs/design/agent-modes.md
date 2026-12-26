@@ -122,7 +122,7 @@ With `mode = "headless"` (spec 005, D-17) the steps change in four places:
 A headless session can't block: it ends, and its question waits on GitHub. The rest of this
 section is what that takes.
 
-**The allowlist.** `HEADLESS_TOOLS`, a constant in `src/shipmill/gate.py`, is the
+**The allowlist.** `HEADLESS_TOOLS`, a constant in `src/shipmill/domain/gate/session_launch.py`, is the
 `--allowedTools` argument:
 
 ```
@@ -150,7 +150,7 @@ flags it was installed with, so run `shipmill launchd` again with the new ones. 
 passes the extra `--allowedTools` list after its own, before the `--` that ends the options.
 
 **The deny list (D-162).** `HEADLESS_DENIED`, beside `HEADLESS_TOOLS` in
-`src/shipmill/gate.py`, is the `--disallowedTools` argument, the same with `--sandbox` and
+`src/shipmill/domain/gate/session_launch.py`, is the `--disallowedTools` argument, the same with `--sandbox` and
 in `shipmill verify`'s check:
 
 ```

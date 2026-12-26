@@ -41,6 +41,8 @@ KEY_DROPPED = (
 AUTH_FIX = "claude auth login"
 # with claude missing, logging in can't help: the gate's PATH needs it (launchd builds that PATH)
 MISSING_FIX = "install claude, then rerun shipmill launchd"
+HEADLESS_ONLY = "an API key file bills headless sessions only"
+HEADLESS_ONLY_FIX = f'set [agents] mode = "headless", or drop {KEY_FLAG}'
 
 
 class CredentialKind(enum.StrEnum):

@@ -16,6 +16,7 @@ from shipmill.domain.gate.change_check import Changes
 from shipmill.domain.gate.gate_records import Flight, Landed
 from shipmill.domain.gate.gate_session import GateSession, ItemLine
 from shipmill.domain.gate.item_identity import item_key
+from shipmill.domain.gate.session_launch import Session
 from shipmill.domain.gate.walk_records import CURSOR_OVERLAP
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
@@ -28,7 +29,6 @@ from shipmill.gate import (
     LastResult,
     Launch,
     Process,
-    Session,
     TickRecord,
     load_tick,
     save_launch,
