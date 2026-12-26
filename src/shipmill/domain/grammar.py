@@ -497,6 +497,9 @@ TOOL_REQUIREMENT = re.compile(
 TOOL_VERSION = re.compile(r"[0-9]+(?:\.[0-9]+)*(?:(?:a|b|rc)[0-9]+)?(?:\.post[0-9]+)?(?:\.dev[0-9]+)?")
 TOOL_SEPARATORS = re.compile(r"[-_.]+")  # one `-` in a normalised package name (PEP 503)
 NAMED_COMMIT = re.compile(r"(?<![\w])[0-9a-f]{7,40}(?![\w])")  # a commit an incident's text names
+# spec 087: the block Claude Code's sandbox leaves in a refused command's output, and one line of it
+SANDBOX_BLOCK = re.compile(r"<sandbox_violations>[ \t]*\r?\n((?:[ \t]*deny [^\n]*(?:\n|$))+)")
+SANDBOX_DENY = re.compile(r"[ \t]*deny (?P<operation>[\w*-]+) (?P<target>\S+)(?: \([^)]*\))?[ \t]*\r?")
 
 
 def whole_tag(tag: str) -> re.Pattern[str]:

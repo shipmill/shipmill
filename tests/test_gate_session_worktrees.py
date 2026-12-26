@@ -28,7 +28,7 @@ from shipmill.gate import (
     tree_session,
 )
 from shipmill.host.git import Git
-from shipmill.sandbox import SandboxConfig
+from shipmill.policy.sandbox import SandboxConfig
 from shipmill.worktrees import Judged, Verdict, Worktree
 
 from .test_gate_live_launches import NEWEST, OTHER, Where, launch, running

@@ -246,10 +246,10 @@ from shipmill.forge.writer import (
 from shipmill.forge.writer import Writer as ForgeWriter
 from shipmill.gate import (
     NEEDS_SANDBOX,
+    STATE_FILES,
     ClaudeCli,
     Decision,
     Every,
-    Sandboxer,
     StateRunner,
     StatusWriter,
     Upgrader,
@@ -265,7 +265,6 @@ from shipmill.gate import (
     refresh,
     run_command,
     run_state,
-    sandbox_for,
     state_dir,
     stop_group,
     tick_hold,
@@ -305,6 +304,9 @@ from shipmill.host.claude import (
 )
 from shipmill.host.git import Git
 from shipmill.host.origin_head import state_folder
+from shipmill.host.sandbox import EXPERIMENTAL as SANDBOX_EXPERIMENTAL
+from shipmill.host.sandbox_grant import Deferred
+from shipmill.host.session_sandbox import Sandboxer, sandbox_for
 from shipmill.host_pause import HostSeams, host_dir, rate_probe
 from shipmill.init import RunsOn, init, init_caller, init_downstream, init_operate
 from shipmill.item_rules import RulesFailed
@@ -377,8 +379,6 @@ from shipmill.product_home import HomeReach, inherited
 from shipmill.propose import close_released, propose, run_url
 from shipmill.roles import LoginReader
 from shipmill.ruleset import ruleset as branch_ruleset
-from shipmill.sandbox import EXPERIMENTAL as SANDBOX_EXPERIMENTAL
-from shipmill.sandbox_grant import Deferred
 from shipmill.stamp import notes, sync
 from shipmill.store.credential_pauses import pauses_dir
 from shipmill.store.gate_job import gate_cli_of
@@ -1643,7 +1643,7 @@ def _gate(
 
     # spec 087, with spec 114's ledger writable; the launch and the check of [agents] verify share it
     ledger = ledger_dir(os.environ, Path.home())
-    confine = sandbox_for(git, args.slug, Path.home(), ledger=ledger) if args.sandbox else None
+    confine = sandbox_for(git, args.slug, Path.home(), STATE_FILES, ledger=ledger) if args.sandbox else None
     decision, launched, waiting, pruned = gate(
         git,
         args.slug,

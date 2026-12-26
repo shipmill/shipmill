@@ -19,10 +19,10 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items.credit import Actor
-from shipmill.errors import ReleaseError
-from shipmill.model import LabelName
-from shipmill.sandbox import GrantKind, SandboxConfig
+from shipmill.domain.items.label import LabelName
+from shipmill.policy.sandbox import GrantKind, SandboxConfig
 
 PREFIX = "sandbox:"
 WRITE_OR_ABOVE = frozenset({"admin", "maintain", "write"})  # GitHub's permission names (D-16's trusted person)
@@ -35,7 +35,7 @@ type LabelEvent = tuple[str, Actor | None, bool]
 
 
 class GrantReads(Protocol):
-    """The GitHub reads a grant needs; each raises ReleaseError when it can't read"""
+    """The GitHub reads a grant needs; each raises ShipmillError when it can't read"""
 
     def item_labels(self, number: int) -> tuple[str, ...]:
         """The names of the labels the issue or pull request carries now"""
@@ -134,7 +134,7 @@ def granted(number: int, table: SandboxConfig | None, reads: GrantReads, app_log
     An events read that fails, or a label whose newest event removed it, refuses that label
     `by unknown`; an actor whose access
     can't be read is refused. app_login, the gate's App bot, is refused as any bot is. The labels
-    read itself fails the tick (ReleaseError): which labels the item carries is not known"""
+    read itself fails the tick (ShipmillError): which labels the item carries is not known"""
     labels = [label for label in reads.item_labels(number) if is_grant_label(label)]
     lines: list[str] = []
     asked: list[tuple[str, GrantKind]] = []
@@ -148,7 +148,7 @@ def granted(number: int, table: SandboxConfig | None, reads: GrantReads, app_log
         return Grant(number, (), tuple(lines))
     try:
         events: tuple[LabelEvent, ...] | None = reads.label_events(number)
-    except ReleaseError:
+    except ShipmillError:
         events = None
     access: dict[str, bool] = {}
     by: dict[str, list[GrantKind]] = {}
@@ -177,6 +177,6 @@ def trusted(login: str, reads: GrantReads, access: dict[str, bool]) -> bool:
     if login not in access:
         try:
             access[login] = reads.credit_permission(login) in WRITE_OR_ABOVE
-        except ReleaseError:
+        except ShipmillError:
             access[login] = False
     return access[login]

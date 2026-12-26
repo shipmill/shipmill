@@ -42,7 +42,7 @@ from shipmill import gh_call, item_list
 from shipmill import history as journal
 from shipmill.agents import MAINTAINER as MAINTAINER_ROLE
 from shipmill.agents import AgentsConfig, Mode, ProductConfig, RolesConfig, app_id_of
-from shipmill.app import APP_KEY, BOT_IDS, HELPERS, AppCheck, Identity
+from shipmill.app import BOT_IDS, HELPERS, AppCheck, Identity
 from shipmill.autonomy import AGENT_STAGES, Autonomy, AutonomyPolicy, Hold, Stage, StageKind
 from shipmill.bundle import skills_dir as skills_dir
 from shipmill.catch_up import CatchUp
@@ -108,6 +108,7 @@ from shipmill.domain.gate.gate_records import upgrade_fix as upgrade_fix
 from shipmill.domain.gate.gate_session import GateSession, ItemLine
 from shipmill.domain.gate.item_identity import claimable, cut, hand_subject, item_key, stack_on, subject_key
 from shipmill.domain.gate.item_identity import subjects as subjects_of
+from shipmill.domain.gate.sandbox_refusal import Violation, violations
 from shipmill.domain.gate.session_waits import Asked, Wait, Waiting
 from shipmill.domain.gate.start import Room, clauses, safe_branch
 from shipmill.domain.gate.walk_records import (
@@ -138,6 +139,9 @@ from shipmill.github_budget import TIMED_OUT, Bucket
 from shipmill.hooks import HookTest
 from shipmill.host.claude import credential_id, limit_resets
 from shipmill.host.git import Git
+from shipmill.host.sandbox import Sandbox, deny_file
+from shipmill.host.sandbox_grant import Grant, GrantReads
+from shipmill.host.session_sandbox import Sandboxer, item_granting
 from shipmill.host.session_tree import tree_kept as tree_kept
 from shipmill.host.watch_checkout import watched
 from shipmill.host_pause import CAUSES as HOST_CAUSES
@@ -198,21 +202,6 @@ from shipmill.reconcile.state_read import (
 from shipmill.refused import CATALOGUE, Refusal
 from shipmill.requires import running as running_version
 from shipmill.roles import GATE_MAINTAINER, LoginReader, ResolvedRole
-from shipmill.sandbox import (
-    GrantKind,
-    Sandbox,
-    SandboxConfig,
-    Unconfined,
-    Violation,
-    Where,
-    confinement,
-    deny_file,
-    editable,
-    violations,
-    widening,
-)
-from shipmill.sandbox import launch as sandbox_launch
-from shipmill.sandbox_grant import Grant, GrantReads, granted
 from shipmill.scripts import precheck
 from shipmill.store import gate_records
 from shipmill.store.credential_pauses import held_pause, note_pause
@@ -3298,7 +3287,7 @@ def sandbox_refused(log: Path, session: str) -> SandboxRefused | None:
     """S-087-14: a sandboxed session's refusals, read from its own stream-json log, the whole
     of it: each failed result (is_error) of a Bash call (the only tool the sandbox confines)
     whose text holds the refusal text the probe recorded, a <sandbox_violations> block
-    (sandbox.violations); a command that succeeded only printed the text. None
+    (sandbox_refusal.violations); a command that succeeded only printed the text. None
     when it holds none, when the log is gone, and for a line that isn't an event, which never
     fails the tick: a refusal changes no decision"""
     if not log.is_file():
@@ -3542,106 +3531,6 @@ STATE_FILES = (
     HELD,  # S-130-14
     LISTED,  # spec 123
 )
-# [agents.sandbox.grant] as the launch reads it (None without it) -> the kinds its item was granted
-Granting = Callable[[SandboxConfig | None], Collection[GrantKind]]
-
-
-class Sandboxer(Protocol):
-    """The session's env, the grant of its item (spec 087, Per item; None: none), and the
-    session's own worktree above max_sessions 1 (spec 116; None: the gate's checkout) -> its
-    sandbox, read at the launch"""
-
-    def __call__(
-        self, env: Mapping[str, str] | None, granting: Granting | None = None, tree: Path | None = None, /
-    ) -> Sandbox: ...
-
-
-def trusted_sandbox(git: Git, platform: str = sys.platform) -> SandboxConfig:
-    """S-087-8: [agents.sandbox] as the config at origin's default branch has it, fetched first
-    and read from git at that ref, never from the working tree, which a session may have
-    changed (D-16); empty without the config, an [agents] table, or the table. A malformed key
-    is dropped, so the session runs narrower (D-64), and so are local_ports and the tunnels off
-    macOS (S-087-26); the tick names both from its own read of the config"""
-    branch = git.default_branch()
-    where = f"{CONFIG_PATH} at origin/{branch}"
-    text = git.config_at(branch)  # fetched and read once a tick (D-158); the branch only inside a refspec (#889)
-    if text is None:
-        return SandboxConfig()
-    agents = loads(text, where).get("agents")
-    if not isinstance(agents, dict) or "sandbox" not in agents:
-        return SandboxConfig()
-    declared, _ = SandboxConfig.parse(agents["sandbox"], f"{where} [agents]")
-    opened, _ = declared.on_host(platform)
-    return opened
-
-
-def sandbox_where(git: Git, repo: str, home: Path, ledger: Path | None = None, tree: Path | None = None) -> Where:
-    """The host paths a sandboxed launch in git's checkout is built from: the checkout, its git
-    common dir as git names it (a linked worktree's differs from the checkout's .git), the main
-    working tree, the state dir, and ledger, the host's GitHub ledger (S-114-3). tree, the
-    session's own worktree above max_sessions 1, takes the checkout's place (S-116-11): it
-    shares the checkout's common dir, so every other path stays"""
-    common = Path(git.run("rev-parse", "--path-format=absolute", "--git-common-dir").strip()).resolve()
-    checkout = (git.root if tree is None else tree).resolve()
-    main = session_project(checkout, str(common))
-    return Where(home, checkout, common, main, common / "shipmill", repo, ledger)
-
-
-def sandbox_preflight(where: Where, declared: SandboxConfig, confines: Callable[[], Unconfined | None]) -> None:
-    """Before a sandboxed launch: a host that can't confine (S-087-17), then a settings file
-    that would widen the session's sandbox (S-087-13), fails the tick with its fix, before any
-    session is stopped or started"""
-    unconfined = confines()
-    if unconfined is not None:
-        raise unconfined.error()
-    widened = widening(where.checkout, where.home, editable(where, declared))
-    if widened is not None:
-        raise widened.error()
-
-
-def sandbox_for(
-    git: Git,
-    repo: str,
-    home: Path,
-    declared: Callable[[Git], SandboxConfig] = trusted_sandbox,
-    confines: Callable[[], Unconfined | None] = confinement,
-    ledger: Path | None = None,
-) -> Sandboxer:
-    """Spec 087: the sandbox of a headless launch in git's checkout, built at the launch from
-    sandbox_where's paths, the App key the session's env names, and declared's
-    [agents.sandbox], once sandbox_preflight passes; ledger, the host's GitHub ledger, is
-    writable (S-114-3); confines asks whether the host can confine at all. granting, given the
-    declared [agents.sandbox.grant], names the kinds a trusted person granted the launch's item
-    (S-087-22), read after the preflight, so a host that can't confine reads no label. tree,
-    the session's own worktree above max_sessions 1, is its checkout (S-116-11)"""
-
-    def build(env: Mapping[str, str] | None, granting: Granting | None = None, tree: Path | None = None, /) -> Sandbox:
-        where = sandbox_where(git, repo, home, ledger, tree)
-        found = declared(git)
-        sandbox_preflight(where, found, confines)
-        key = None if env is None or not env.get(APP_KEY) else Path(env[APP_KEY])
-        kinds = () if granting is None else granting(found.grant)
-        return sandbox_launch(where, found, key, STATE_FILES, kinds)
-
-    return build
-
-
-def item_granting(
-    work: Sequence[Finding], reads: GrantReads, app_login: str | None, found: list[Grant]
-) -> Granting | None:
-    """Spec 087, Per item: the grant of a launch that hands one issue or pull request, read
-    when the sandbox is built, with what it read put in found; None for an item that names no
-    subject or several, which reads no label and opens nothing"""
-    numbers = subjects_of(work[0]) if len(work) == 1 else None
-    if numbers is None or len(numbers) != 1:
-        return None
-    (number,) = numbers
-
-    def granting(table: SandboxConfig | None) -> Collection[GrantKind]:
-        found[:] = [granted(number, table, reads, app_login)]
-        return found[0].kinds
-
-    return granting
 
 
 @dataclass(frozen=True, slots=True)
@@ -5720,7 +5609,7 @@ def gate(
     next reads it no more
 
     grants reads the `sandbox:<kind>` labels of a sandboxed launch's item and who added them
-    (spec 087, Per item, sandbox_grant.granted); None, as in tests that don't exercise it, reads
+    (spec 087, Per item, host.sandbox_grant.granted); None, as in tests that don't exercise it, reads
     none and grants nothing. Read at the launch, as the sandbox is built, for an item that names
     exactly one issue or pull request: each kind [agents.sandbox.grant] declares whose label's
     newest `labeled` or `unlabeled` event added it and is by a user with write access or above,
@@ -6794,7 +6683,8 @@ def decided(
         # spec 087: read at this launch, before any session is stopped, so a failure stops none;
         # the item's grant with it, from its labels as they stand, kept nowhere (S-087-25)
         grant: list[Grant] = []
-        granting = None if grants is None else item_granting(one.work, grants, read.bot_login, grant)
+        subject = subjects_of(one.work[0]) if len(one.work) == 1 else None
+        granting = None if grants is None else item_granting(subject, grants, read.bot_login, grant)
         confined = None
         if headless and sandbox is not None:  # S-116-11: its own worktree in the checkout's place
             confined = sandbox(env_one, granting) if tree is None else sandbox(env_one, granting, tree)

@@ -591,7 +591,7 @@ any text, since an interactive session's id is no UUID (spec 173).
 | `Plan` | `planner.Planner`, `verify.Planned` | a release plan, and a planned verification |
 | `Check` | `ops/host_checks.Check` | one check of the host's machinery |
 | `Request` | `ops.project_check.Check` | a project's check issue to file |
-| Session-shaped | `sandbox.Where`, `sandbox_grant.Grant` | a sandboxed launch's paths, and its item's grant |
+| Session-shaped | `host.sandbox.Where`, `host.sandbox_grant.Grant` | a sandboxed launch's paths, and its item's grant |
 | Number-shaped | `milestones.SpecId`, `domain.gate.spec_file.SpecPath`, `review.RuleId`, `github.OpenMilestone` | a spec, a review rule, a milestone |
 | Item-shaped | `commands.review_history.ReviewHistory` | a reviewer's pack of history for one pull request |
 | Flow | `app_create._Flow`, `app_create.Handler` | the App creation's callback server |
@@ -898,8 +898,8 @@ the issue that splits it.
 | `roadmap` | Adapter | the deprecated `[roadmap]` section (D-32) |
 | `roles` | Policy | `[agents.roles]`: who receives each step an agent can't do (spec 036) |
 | `ruleset` | Adapter | setup: the body of a branch ruleset (spec 054) |
-| `sandbox` | Policy | `[agents.sandbox]`: what a sandboxed session may reach (spec 087) |
-| `sandbox_grant` | Policy | the sandbox grants a trusted person gave one item (spec 087) |
+| `host.sandbox` | Policy | `[agents.sandbox]`: what a sandboxed session may reach (spec 087) |
+| `host.sandbox_grant` | Policy | the sandbox grants a trusted person gave one item (spec 087) |
 | `schedule` | Policy | release windows: when a lane's schedule is due |
 | `stamp` | Operations | writes a release into a checkout |
 | `status` | Mixed: Adapter and Model, #2648 | `shipmill status`'s report, with its own item and pull request records (`status.Issue`, `status.Pull`) |

@@ -95,21 +95,22 @@ from shipmill.downstream import (
     not_installed,
 )
 from shipmill.errors import ReleaseError
-from shipmill.gate import (
-    HEADLESS_TOOLS,
-    RECORD,
-    VERIFY,
-    Launch,
-    for_mode,
-    load_launch,
-    sandbox_where,
-    state_dir,
-)
+from shipmill.gate import HEADLESS_TOOLS, RECORD, VERIFY, Launch, for_mode, load_launch, state_dir
 from shipmill.github import UPGRADE_LABEL, GitHub
 from shipmill.github_budget import Bucket
 from shipmill.hooks import HookTest
 from shipmill.host.claude import credential_id
 from shipmill.host.git import REMOTE, Git
+from shipmill.host.sandbox import (
+    DEFAULT_DOMAINS,
+    EXPERIMENTAL,
+    WIDENING_FIX,
+    Unconfined,
+    confinement,
+    editable,
+    widening,
+)
+from shipmill.host.session_sandbox import sandbox_where
 from shipmill.host_pause import preflight_pauses
 from shipmill.label_registry import DECIDED, REGISTRY, ROLE, ConfigKey, Label, Prefix, Registry, Wanted
 from shipmill.label_waits import ANY_APP, BLOCKED, TEXT_WAIT
@@ -123,24 +124,13 @@ from shipmill.plugin import PLUGIN, USER_UPDATE, Fetch, GateCli, PyPI, publish_f
 from shipmill.plugin import pypi as ask_pypi
 from shipmill.policy import BumpFrom, Lane, Mode, Policy, VersionFiles
 from shipmill.policy.decide import PART_ZONES, VETO_HOURS_KEY, DecisionPolicy, Zone, zones
+from shipmill.policy.sandbox import GrantKind, SandboxConfig, Tunnel
 from shipmill.product import DIRECTION
 from shipmill.product import check as check_product
 from shipmill.product import read as read_product
 from shipmill.requires import FILE as CONFIG_FILE
 from shipmill.requires import Requires
 from shipmill.requires import check as check_requires
-from shipmill.sandbox import (
-    DEFAULT_DOMAINS,
-    EXPERIMENTAL,
-    WIDENING_FIX,
-    GrantKind,
-    SandboxConfig,
-    Tunnel,
-    Unconfined,
-    confinement,
-    editable,
-    widening,
-)
 from shipmill.stamp import project_version
 from shipmill.store.credential_pauses import load_pause, pauses_dir
 from shipmill.upgrades import offers, pending

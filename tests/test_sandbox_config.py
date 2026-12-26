@@ -15,16 +15,8 @@ from shipmill.config import Table
 from shipmill.doctor import REFUSED, Check, doctor
 from shipmill.errors import ReleaseError
 from shipmill.gate import TICK, Action, load_tick, state_dir, tick_lines
+from shipmill.policy.sandbox import Domain, LocalPort, RemoteAddress, SandboxConfig, SandboxPath, SshDestination, Tunnel
 from shipmill.refused import Refusal
-from shipmill.sandbox import (
-    Domain,
-    LocalPort,
-    RemoteAddress,
-    SandboxConfig,
-    SandboxPath,
-    SshDestination,
-    Tunnel,
-)
 from tests.test_gate import FakeClaude
 from tests.test_gate_refused import checkout, run, tick_json
 

@@ -22,9 +22,9 @@ from shipmill.domain.gate.watch_snapshot import printed, snapshot_rows
 from shipmill.findings import Finding
 from shipmill.gate import Action, details_line, state_dir
 from shipmill.host.git import Git
+from shipmill.host.sandbox import Sandbox
 from shipmill.requires import running
 from shipmill.roles import resolve
-from shipmill.sandbox import Sandbox
 from shipmill.store.gate_snapshot import SNAPSHOT
 
 from .test_app import APP_ID, BOT

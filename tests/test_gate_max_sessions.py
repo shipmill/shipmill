@@ -24,7 +24,7 @@ from shipmill.findings import Finding
 from shipmill.gate import RECORD, Action, Claimed, Decision, Launch, Launches, load_launches, save_launches
 from shipmill.gate import state_dir as state_of
 from shipmill.host.git import Git
-from shipmill.sandbox import Sandbox
+from shipmill.host.sandbox import Sandbox
 from shipmill.walk import HANDED, Hand, Handed
 
 from .claims_hub import FakeHub, take

@@ -38,7 +38,7 @@ from shipmill.gate import (
     tick_record,
 )
 from shipmill.host.git import Git
-from shipmill.sandbox import Sandbox
+from shipmill.host.sandbox import Sandbox
 from shipmill.walk import HANDED, End, Hand, Handed
 
 from .claims_hub import FakeHub, take
