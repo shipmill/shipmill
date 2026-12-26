@@ -133,7 +133,7 @@ no lane releases (D-8, D-15), a hand start and its dry run included.
    points the marketplace at `v1.0.0`. While its CI runs, the session reads the base commit once more, and the run is
    cancelled if it isn't the checked one
 
-If anything else reached `main` after slice 4, the release waits: delete the tag, revert slice 4, let an ordinary 0.x
+If anything else reached `main` after slice 4, the release waits: go back as section 4 says, let an ordinary 0.x
 release carry the rest, and begin again at step 2. Only a person can do 4 to 6: the App can't start a breaking
 release (D-39).
 
@@ -176,7 +176,7 @@ that. So step 3 checks, on `main`'s head under the hold:
 
 | What goes wrong | The way back |
 |---|---|
-| Before step 6 | **first** delete the tag `v1.0.0rc1`, then revert slice 4 and close the hold. In the other order the revert takes the `### Breaking` entry away, and the next merge releases 1.0.0 at once |
+| Before step 6 | **first** delete the tag `v1.0.0rc1`, then close the hold, which would stop the revert too, and revert slice 4. With the tag still there the revert takes the `### Breaking` entry away, and the next merge releases 1.0.0 at once |
 | The release stops part way | spec 174 section 3 |
 | 1.0.0 is out and has a fault | fix it and release 1.0.1, which `v1` and the marketplace follow. There is no going back to 0.x on the lane, since the next version counts from 1.0.0 |
 | The fault can't wait for 1.0.1 | the marketplace's `ref` goes back to the last 0.x tag by a pull request, and the maintainer updates the plugin, with all gates stopped meanwhile. A repository on `@v1` pins `@v0` again. The maintainer may yank 1.0.0 on PyPI, which hides it from new installs and leaves the exact pin working |
