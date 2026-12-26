@@ -51,6 +51,7 @@ from .test_app_gh import WITH_APP, checkout
 from .test_app_token import FAKE_GH as RECORDING_GH
 from .test_app_token import executable
 from .test_chains_e2e import gh_answer
+from .test_component_read import READ
 from .test_product_token import ASKED, ProductApi
 from .write_world import Answered, landed
 
@@ -548,7 +549,8 @@ def product(tmp_path: Path) -> Product:
         folder.mkdir()
         checkouts[repo] = at_origin_head(checkout(folder, config, origin=f"https://github.com/{repo}.git"))
     # the App on the home repo and both components, a session's permissions on each
-    api = ProductApi(granted={A: dict(GRANTED), B: dict(GRANTED)}, now=dt.datetime.now(dt.UTC))
+    granted = {A: dict(GRANTED), B: dict(GRANTED)}
+    api = ProductApi(granted=granted, configs={HOME: COORDINATOR}, now=dt.datetime.now(dt.UTC))
     return Product(Forge(tmp_path), api, home, fakes, checkouts)
 
 
@@ -651,7 +653,11 @@ def test_s038_26_a_fault_in_one_component_is_routed_to_another_and_closed_back(p
     tokens = minted(product.api)
     session = {t for t, asked in tokens.items() if asked["permissions"] == SESSION}
     coordinator = {t for t, asked in tokens.items() if asked["permissions"] == ASKED}
-    assert session | coordinator == set(tokens) and session and coordinator
+    # A's refused link asked the home's list, with the read token over the home alone (S-038-11)
+    reader = {t for t, asked in tokens.items() if asked["permissions"] == READ}
+    assert [tokens[t]["repositories"] for t in reader] == [["demo"]]
+    assert not any(c.token in reader for c in forge.calls)
+    assert session | coordinator | reader == set(tokens) and session and coordinator
     # A's session: romamo/api alone; the home's reads its own login, to tell whose text is shipmill's
     at_home = {t for t in session if tokens[t]["repositories"] == ["demo"]}
     assert not any(c.token in at_home for c in forge.calls)

@@ -16,9 +16,9 @@ from shipmill.domain.items.link import LinkKind
 from shipmill.domain.items.relations import Linkable, RelationFailed, RelationHub
 from shipmill.domain.reference import ItemRef
 from shipmill.ops.effect import Effect, Writes
-from shipmill.ops.refusal import Code, Refusal, Refused, collect, refuse
+from shipmill.ops.product_edge import Edge, read_outside, same
+from shipmill.ops.refusal import Code, Refusal, collect, refuse
 from shipmill.ops.result import Result
-from shipmill.policy.agents import ProductConfig
 from shipmill.policy.table import CONFIG_PATH
 
 UNLINKED = "Unlinked from {other}: it no longer holds this item (`shipmill unlink`)."
@@ -36,13 +36,15 @@ class LinkState(StrEnum):
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Link:
     """What a command asks: `item` waits on `other`, or with `child` has it as its sub-issue. With
-    `relation_only` no record stands in for a relation the forge refuses"""
+    `relation_only` no record stands in for a relation the forge refuses, and `outside` says that other is
+    in no repo of the item's product"""
 
     command: str
     item: ItemRef
     other: ItemRef
     child: bool = False
     relation_only: bool = False
+    outside: bool = False
 
     @property
     def kind(self) -> LinkKind:
@@ -234,7 +236,7 @@ def _both(hub: RelationHub, given: Link, on_pull: Code) -> tuple[Linkable, Linka
     one = hub.item(given.item)
     if given.child and one.kind is Kind.PULL:
         raise refuse(Code.BAD_ARGUMENTS, f"{one.ref} is a pull request, not an issue")
-    other = hub.item(given.other)
+    other = read_outside(hub, given.other) if given.outside else hub.item(given.other)
     if other.kind is Kind.PULL and one.kind is not Kind.PULL:
         raise refuse(on_pull, f"{other.ref} is a pull request, not an issue")
     return one, other
@@ -299,44 +301,38 @@ def _record(
 # -- the product's limits --------------------------------------------------------------------------
 
 
-def refuse_outside(given: Link, product: ProductConfig | None, own: str, *, coordinated: bool) -> None:
-    """Refuse a link the checkout's `[product]` doesn't allow, before any read: own is the checkout's
-    repo. A component links its own items alone. With coordinated, the home links the product's items,
-    and holds none of a component's on one of its own"""
-    listed = {repo.casefold() for repo in (() if product is None else product.repos)}
-    refs = (given.item, given.other)
+def refuse_across(given: Link, edge: Edge) -> None:
+    """Refuse a link that isn't the component's to make or take off, before any read of its items"""
+    collect(edge.refusal(given.item, given.other, child=given.child))
 
-    def home(ref: ItemRef) -> bool:
-        return ref.repo.casefold() == own.casefold()
 
-    if not coordinated:
-        away = [ref for ref in refs if not home(ref)]
-        if product is not None and product.home is not None and away:
-            raise _component(away[0], own, product.home)
-        return
-    if product is None or not listed:
+def waits_outside(given: Link, edge: Edge, *, coordinated: bool) -> bool:
+    """Whether the item waits on one outside the product; refused where the checkout's `[product]` doesn't
+    allow the link, before any read of its items. With coordinated, the home links the product's items, and
+    holds none of a component's on one of its own"""
+    item, other, product = given.item, given.other, edge.config
+    if coordinated and (product is None or not product.repos):
         said = f"--product is the coordinator's: it needs [product] repos in {CONFIG_PATH}, which only the home has"
         raise refuse(Code.BAD_ARGUMENTS, said, rule="D-47")
-    for ref in refs:
-        if not home(ref) and ref.repo.casefold() not in listed:
-            said = (
-                f"--product links only the product's repos: {ref} is in neither a repo [product] repos lists "
-                f"({', '.join(product.repos)}) nor the home repo ({own})"
-            )
-            raise refuse(Code.CROSS_REPO, said, rule="S-038-29")
-    if not given.child and home(given.other) and not home(given.item):
+    refuse_across(given, edge)
+    if edge.outside(item):
+        if not coordinated:
+            return False
         said = (
-            f"{given.item} is in a listed repo of the product and {given.other} in its home repo: no component issue "
+            f"--product links only the items of the product's repos: {item} is in neither a repo [product] repos "
+            f"lists ({', '.join(product.repos if product else ())}) nor the home repo ({edge.own})"
+        )
+        raise refuse(Code.CROSS_REPO, said, rule="S-038-29")
+    if edge.outside(other):
+        if given.child:
+            said = f"{other} is outside the product, so an item here may wait on it and never has it as a sub-issue"
+            raise refuse(Code.CROSS_REPO, said, f"link {item} --blocked-by {other}", rule="S-038-29")
+        return True
+    if coordinated and not given.child and same(other.repo, edge.own) and not same(item.repo, edge.own):
+        said = (
+            f"{item} is in a listed repo of the product and {other} in its home repo: no component issue "
             "waits on a home-repo item"
         )
         fix = "file the component's part once the home item is done, or link the home issue as blocked by it"
         raise refuse(Code.CROSS_REPO, said, fix, rule="D-60")
-
-
-def _component(ref: ItemRef, own: str, home: str) -> Refused:
-    said = (
-        f"{ref} is in another repo than this one ({own}), a component of {home} ([product] home): an item here "
-        "waits only on items in the same repo (D-84), and a link across the product's repos is the coordinator's, "
-        f"from {home}"
-    )
-    return refuse(Code.CROSS_REPO, said, "report work for another repo in this repo, labelled upstream")
+    return False

@@ -51,6 +51,7 @@ from shipmill.forge.gh_kind import is_read, unsure
 from shipmill.forge.gh_run import Runs, admitted, budget_folder, inherited, stdin_bytes
 from shipmill.forge.gh_sent import sent_texts, write_repo
 from shipmill.forge.gh_text import BodyRead
+from shipmill.forge.product_home import Component, HomeReach, product_repos
 from shipmill.forge.repo_gh import INSTALL
 from shipmill.forge.vet import Vet
 from shipmill.forge.visibility import visibility_of
@@ -497,6 +498,13 @@ class Writer:
         )
         found._over = with_home(repos, home)
         return found
+
+    def home_repos(self, home: str) -> tuple[str, ...]:
+        """The repos that the config of this component's home lists, read with the App's read token"""
+        state = Git(self._top).common_dir() / "shipmill"
+        component = Component(self.repo, self._agents.app_id, state)
+        reach = HomeReach(self._environ, self._home, self._reach.api, self._reach.signer)
+        return product_repos(home, component, reach, dt.datetime.now(dt.UTC))
 
     @property
     def app(self) -> bool:

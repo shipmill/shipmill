@@ -4,6 +4,7 @@ cache, the gate's check of the App on every listed repo, and a repo never naming
 (S-038-3, S-038-5 to S-038-9), and a component's --product kept off the coordinator's path
 (S-065-6, S-065-7). No test reaches the network: GitHub is ProductApi"""
 
+import base64
 import datetime as dt
 import json
 import os
@@ -62,6 +63,7 @@ class ProductApi:
     hour from now. Its answer's repositories and permissions echo the request unless set"""
 
     installs: dict[str, int] = field(default_factory=lambda: dict(INSTALLS))
+    configs: dict[str, str | None] = field(default_factory=dict)  # a repo's shipmill.toml, None where it has none
     granted: dict[str, dict[str, str]] = field(default_factory=dict)  # a repo's installation permissions
     repositories: list[str] | None = None  # the answer's, instead of the asked ones
     permissions: dict[str, str] | None = None  # the answer's, instead of the asked ones
@@ -82,6 +84,15 @@ class ProductApi:
                 return Answer(200, json.dumps({"id": number, "permissions": self.granted.get(repo, default)}))
         if path.startswith("/repos/") and path.endswith("/installation"):
             return Answer(404, '{"message": "Not Found"}')
+        for repo, config in self.configs.items():
+            if path == f"/repos/{repo}/contents/.github/shipmill.toml":
+                assert token is not None
+                read = self.posts[int(token.removeprefix("token-")) - 1][1]["repositories"]
+                assert read == [repo.partition("/")[2]]  # the read token over the home alone
+                if config is None:
+                    return Answer(404, '{"message": "Not Found"}')
+                content = base64.b64encode(config.encode()).decode()
+                return Answer(200, json.dumps({"type": "file", "encoding": "base64", "content": content}))
         raise AssertionError(f"unexpected GET {path}")
 
     def post(self, path: str, token: str, body: Mapping[str, object]) -> Answer:

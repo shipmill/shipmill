@@ -17,7 +17,7 @@ from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.label import LabelName
 from shipmill.domain.items.label_registry import GOAL_PLAN
 from shipmill.domain.items.link import LinkKind
-from shipmill.domain.items.relations import Linkable, OwnWait
+from shipmill.domain.items.relations import ItemUnread, Linkable, OwnWait
 from shipmill.domain.items.relations import RelationFailed as RelationFailed
 from shipmill.domain.marks import plan_marks
 from shipmill.domain.reference import ItemRef
@@ -33,6 +33,8 @@ PAGE = 100
 REFUSED = frozenset({"UNPROCESSABLE", "FORBIDDEN"})
 """The errors by which the forge declines one relation; any other but NOT_FOUND fails the call"""
 NOT_FOUND = "NOT_FOUND"
+UNREADABLE = frozenset({NOT_FOUND, "FORBIDDEN"})
+"""The errors by which the forge keeps an item from a token"""
 
 ITEM = f"""
 query($owner: String!, $name: String!, $number: Int!) {{
@@ -142,18 +144,19 @@ class Relations(ItemHub):
 
     # -- reads ---------------------------------------------------------------------------------------
 
-    def item(self, ref: ItemRef) -> Linkable:
-        run = self._reach.reads(ref)
+    def item(self, ref: ItemRef, *, as_writer: bool = False) -> Linkable:
+        run = self._reach.writer.graphql if as_writer else self._reach.reads(ref)
         owner, _, name = ref.repo.partition("/")
         answer = run(ITEM, {"owner": owner, "name": name, "number": ref.number})
         errors = answer.get("errors") or []
         if errors:
-            missing = all(isinstance(e, dict) and e.get("type") == NOT_FOUND for e in errors)
-            raise ShipmillError(f"{'no issue' if missing else 'reading'} {ref}: {first_line(errors)}")
+            types = {e.get("type") if isinstance(e, dict) else None for e in errors}
+            said = f"{'no issue' if types == {NOT_FOUND} else 'reading'} {ref}: {first_line(errors)}"
+            raise ItemUnread(said) if types <= UNREADABLE else ShipmillError(said)
         repository = (answer.get("data") or {}).get("repository") or {}
         node = repository.get("issueOrPullRequest")
         if node is None:
-            raise ShipmillError(f"no issue {ref}")
+            raise ItemUnread(f"no issue {ref}")
         complete_thread(node, (owner, name), lambda query, names: run(query, dict(names)))
         return self._linkable(ItemRef(str(repository.get("nameWithOwner") or ref.repo), ref.number), node, repository)
 

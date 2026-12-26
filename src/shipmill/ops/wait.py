@@ -2,7 +2,7 @@
 it as `link` does; then one comment says on the item what it waits for, and holds it where no relation
 can. With `turn` it is a pull request left behind another in the merge order, which holds nothing"""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from shipmill import cli_command
 from shipmill.domain.errors import ShipmillError
@@ -15,6 +15,7 @@ from shipmill.domain.reference import ItemRef
 from shipmill.ops.done import NOTHING
 from shipmill.ops.effect import Effect, Recorded, Writes
 from shipmill.ops.link import LinkState, hold_text, kept_plan, mark_text_wait, refuse_cycle, tie, unholdable
+from shipmill.ops.product_edge import Edge, read_outside
 from shipmill.ops.refusal import Code, Refusal, collect
 
 NAME = "wait"
@@ -38,9 +39,8 @@ class Waited(Recorded):
     link: LinkState
 
 
-def wait(hub: RelationHub, given: Wait, home: str | None = None) -> Effect[Waited]:
-    """The link, then the comment; every rule is checked before either. home is the product's home repo
-    where this one is its component"""
+def wait(hub: RelationHub, given: Wait, edge: Edge) -> Effect[Waited]:
+    """The link, then the comment; every rule is checked before either"""
     broken = _broken(given)
     item = ItemRef(hub.repo, given.number)
     try:
@@ -51,18 +51,24 @@ def wait(hub: RelationHub, given: Wait, home: str | None = None) -> Effect[Waite
     if given.turn and one.kind is not Kind.PULL:
         broken.append(_bad(f"--turn is a pull request's merge-order wait, and {one.ref} is an issue"))
     on = _reference(given.on)
-    barred = None if on is None else _barred(item, on, home)
-    other = hub.item(on) if on is not None and barred is None else None
+    barred = None if on is None else _barred(item, on, edge)
+    other = None
+    if on is not None and barred is None:
+        beyond = edge.outside(on) and not edge.outside(item)
+        other = read_outside(hub, on) if beyond else hub.item(on)
     broken.extend([] if barred is None else [barred])
     if other is None:
         if not one.open:
             broken.append(Refusal(Code.ITEM_CLOSED, f"{one.ref} is closed, so nothing waits", rule="S-108-3"))
         collect(*broken)
         raise ValueError(f"--on {given.on!r} named no item to read, and no rule said why")
-    collect(*broken, *unholdable(one, other))
+    linking = one.kind is Kind.ISSUE and other.kind is Kind.ISSUE
+    refused = unholdable(one, other)
+    if linking:
+        refused = [_related_alone(refusal, one, other) for refusal in refused]
+    collect(*broken, *refused)
     text = hold_text(other.ref, one.ref.repo, None if given.turn else given.why)
     hub.vet(text)
-    linking = one.kind is Kind.ISSUE and other.kind is Kind.ISSUE
     if linking:
         refuse_cycle(hub, one, other)
     if given.dry_run:
@@ -82,6 +88,14 @@ def _shown(one: Linkable, other: Linkable, text: str, linking: bool) -> Waited:
     lines = (f"link: {one.ref} --blocked-by {other.ref}" if linking else "link: none", marked(text))
     state = LinkState.LINKED if linking else LinkState.NONE
     return Waited(NAME, item=one.ref, comment=None, dry_run=True, lines=lines, link=state)
+
+
+def _related_alone(refusal: Refusal, one: Linkable, other: Linkable) -> Refusal:
+    """A private item is named by no text, but GitHub's relation may hold the other issue on it"""
+    if refusal.code is not Code.PRIVATE_NAMED:
+        return refusal
+    alone = f"{cli_command()} link {one.ref} --blocked-by {other.ref} --no-text"
+    return replace(refusal, fix=f"make GitHub's relation alone, with no text beside it: {alone}")
 
 
 def _bad(message: str) -> Refusal:
@@ -113,16 +127,9 @@ def _broken(given: Wait) -> list[Refusal]:
     return found
 
 
-def _barred(item: ItemRef, on: ItemRef, home: str | None) -> Refusal | None:
+def _barred(item: ItemRef, on: ItemRef, edge: Edge) -> Refusal | None:
     """Why the item may not wait on this one, whatever GitHub says of it"""
     if item == on:
         return Refusal(Code.WAITS_ON_ITSELF, f"{item} can't wait on itself", rule="S-041-11")
-    if home is None or on.repo.casefold() == item.repo.casefold():
-        return None
-    said = (
-        f"{on} is in another repo than this one ({item.repo}), a component of {home} ([product] home): an item here "
-        "waits only on items in the same repo (D-84); report the work in this repo as an issue labelled upstream, "
-        "and wait on that report"
-    )
-    fix = f'{cli_command()} wait {item.number} --on {item.repo}#<report> --why "<what it waits for>"'
-    return Refusal(Code.CROSS_REPO, said, fix)
+    report = f'{cli_command()} wait {item.number} --on {item.repo}#<report> --why "<what it waits for>"'
+    return edge.refusal(item, on, fix=report)

@@ -26,14 +26,17 @@ from shipmill.ops.link import hold_text
 
 from .linking import asked
 from .replay import MUTATION, Replay
-from .test_app import APP_ID, FakeSigner, key_file
+from .test_app import APP_ID, GRANTED, FakeSigner, key_file
 from .test_product_token import ProductApi
 from .write_world import BOT, CONFIG, REPO, World, comment, landed
 
 APP = CONFIG.replace('identity = "host"', f"app_id = {APP_ID}")
 API, SDK = "romamo/api", "other-org/sdk"  # listed repos: of the home's owner, and of another
 HOME = f'{APP}\n[product]\nrepos = ["{API}", "{SDK}"]\n'
-COMPONENT = f'{APP}\n[product]\nhome = "romamo/home"\n'
+ABOVE = "romamo/home"
+COMPONENT = f'{APP}\n[product]\nhome = "{ABOVE}"\n'
+ABOVE_CONFIG = f'{APP}\n[product]\nrepos = ["{REPO}", "{API}", "{SDK}"]\n'
+OUTSIDE = "else/where"  # a repo of no product
 OWN = marked("Work to do")
 HOST = "host"
 DECLINED = {"type": "UNPROCESSABLE", "message": "Issue dependencies are not enabled"}
@@ -65,6 +68,7 @@ class Tokens:
     replay: Replay
     api: ProductApi
     hidden: dict[str, set[str]] = field(default_factory=dict)
+    renamed: dict[str, str] = field(default_factory=dict)  # a repo's name today, by the one asked for
     calls: list[tuple[str, str]] = field(default_factory=list)
 
     def __call__(self, args: list[str], env: Mapping[str, str], stdin: str | None) -> subprocess.CompletedProcess[str]:
@@ -77,7 +81,10 @@ class Tokens:
             errors = [{"type": "NOT_FOUND", "message": "Could not resolve to a node"}]
             return subprocess.CompletedProcess(args, 1, json.dumps({"errors": errors}), "gh: not found")
         if writes or not hidden or "graphql" not in args:
-            return self.replay.gh(args, env, stdin)
+            done = self.replay.gh(args, env, stdin)
+            for old, new in self.renamed.items():
+                done.stdout = done.stdout.replace(f'"{old}"', f'"{new}"')
+            return done
         seen = Replay(copy.deepcopy(self.replay.state))
         seen.state["items"] = {k: v for k, v in seen.state["items"].items() if k.partition("#")[0] not in hidden}
         seen.state["blocked_by"] = [p for p in seen.state["blocked_by"] if p[1].partition("#")[0] not in hidden]
@@ -112,15 +119,17 @@ class Product(World):
 
 
 def product(tmp_path: Path, config: str = HOME, hidden: dict[str, set[str]] | None = None) -> Product:
-    """The home `REPO` with the App on it and on both listed repos, and items 7 and 9 of each"""
+    """The home `REPO` with the App on it and on both listed repos, and items 7 and 9 of each, or with
+    `COMPONENT` a component of `ABOVE`, which lists the same repos; `OUTSIDE` has both items too"""
     world = Product.at(tmp_path, config=config)
     assert isinstance(world, Product)
-    api = ProductApi(installs={REPO: 55, API: 55, SDK: 66}, now=dt.datetime.now(dt.UTC))
+    installs = {REPO: 55, API: 55, ABOVE: 55, SDK: 66}
+    api = ProductApi(installs=installs, configs={ABOVE: ABOVE_CONFIG}, now=dt.datetime.now(dt.UTC))
     world.reach = AppReach(api, FakeSigner(), UrllibWeb())
     world.environ = {"SHIPMILL_APP_KEY": str(key_file(tmp_path)), "PATH": "/usr/bin"}
     items = world.state["items"]
     items.update({str(n): issue(n) for n in (7, 9)})
-    items.update({f"{repo}#{n}": issue(n) for repo in (API, SDK) for n in (7, 9)})
+    items.update({f"{repo}#{n}": issue(n) for repo in (API, SDK, ABOVE, OUTSIDE) for n in (7, 9)})
     world.tokens = Tokens(world.replay, api, hidden or {})
     return world
 
@@ -214,6 +223,177 @@ def test_s171_27_a_component_links_its_own_items_as_the_app(tmp_path: Path) -> N
     world = product(tmp_path, COMPONENT)
     assert world.run("link", "#7", "--blocked-by", "#9").code == 0
     assert world.gh.of("addBlockedBy") == [SESSION] and set(world.gh.of("read")) <= {HOST, SESSION}
+
+
+# -- an issue outside the product (D-238) ----------------------------------------------------------
+
+
+def both(on: str, item: str = "#7") -> list[tuple[str, ...]]:
+    """The commands that record a wait of the checkout's item on another"""
+    waited = ("wait", item.partition("#")[2], "--on", on, "--why", "the fix")
+    return [("link", item, "--blocked-by", on), waited]
+
+
+# proves: S-038-11
+@pytest.mark.parametrize("argv", both(f"{OUTSIDE}#9"), ids=["link", "wait"])
+def test_2862_a_component_records_a_wait_on_an_issue_outside_its_product(tmp_path: Path, argv: tuple[str, ...]) -> None:
+    world = product(tmp_path, COMPONENT)
+    done = world.run(*argv, "--json")
+    assert (done.code, done.json.get("link")) == (0, "linked"), done.out
+    assert world.state["blocked_by"] == [[f"{REPO}#7", f"{OUTSIDE}#9"]]
+    assert world.gh.of("addBlockedBy") == [SESSION]
+    assert all(OUTSIDE not in step.split("?")[0] or "graphql" in step for step in world.steps), world.steps
+    if argv[0] == "wait":
+        assert f"{OUTSIDE}#9" in world.bodies[0]
+    assert world.run("unlink", "#7", "--blocked-by", f"{OUTSIDE}#9").code == 0
+    assert world.state["blocked_by"] == []
+
+
+# proves: S-038-11
+@pytest.mark.parametrize("on", [f"{API}#9", f"{SDK.upper()}#9", f"{ABOVE}#9"])
+def test_2862_a_wait_between_the_products_repos_stays_the_coordinators(tmp_path: Path, on: str) -> None:
+    world = product(tmp_path, COMPONENT)
+    for argv in both(on):
+        done = world.run(*argv, "--json")
+        assert (done.code, done.codes, world.steps) == (2, ["CROSS_REPO"], [])
+        assert "coordinator's" in done.json["refusals"][0]["message"]
+
+
+# proves: S-038-11, S-038-29
+@pytest.mark.parametrize(("config", "flags"), [(COMPONENT, ()), (HOME, ()), (HOME, ("--product",))])
+def test_2862_an_outside_issue_is_never_a_sub_issue(tmp_path: Path, config: str, flags: tuple[str, ...]) -> None:
+    world = product(tmp_path, config)
+    done = world.run("link", "#7", "--child", f"{OUTSIDE}#9", *flags, "--json")
+    assert (done.code, done.codes, world.gh.calls) == (2, ["CROSS_REPO"], [])
+
+
+UNLISTED = ABOVE_CONFIG.replace(f'"{REPO}", ', "")
+
+
+# proves: S-038-11
+@pytest.mark.parametrize(
+    ("above", "installed", "said"),
+    [
+        (None, True, "GitHub has no romamo/home:.github/shipmill.toml"),
+        ("[product", True, "can't be read"),
+        (UNLISTED, True, f"doesn't list {REPO}"),
+        (ABOVE_CONFIG, False, "the read token can't be minted"),
+    ],
+    ids=["no config", "malformed", "not listed", "no App on the home"],
+)
+def test_2862_a_component_that_cant_read_the_homes_list_refuses(
+    tmp_path: Path, above: str | None, installed: bool, said: str
+) -> None:
+    world = product(tmp_path, COMPONENT)
+    api = world.gh.api
+    api.configs[ABOVE] = above
+    if not installed:
+        del api.installs[ABOVE]
+    for argv in both(f"{OUTSIDE}#9"):
+        done = world.run(*argv, "--json")
+        assert (done.code, done.codes, world.steps) == (2, ["CROSS_REPO"], [])
+        refusal = done.json["refusals"][0]
+        assert said in refusal["message"] and refusal["fix"]
+
+
+# proves: S-038-11
+def test_2862_a_component_with_no_app_cant_read_the_homes_list(tmp_path: Path) -> None:
+    world = product(tmp_path, COMPONENT.replace(f"app_id = {APP_ID}", 'identity = "host"'))
+    for argv in both(f"{OUTSIDE}#9"):
+        done = world.run(*argv, "--json")
+        assert (done.code, done.codes, world.steps) == (2, ["CROSS_REPO"], [])
+        assert "app_id" in done.json["refusals"][0]["message"]
+
+
+# proves: S-038-11
+def test_2862_a_list_read_a_moment_ago_is_read_again(tmp_path: Path) -> None:
+    """The home lists a repo while the read token is still kept: its items stop being outside at once"""
+    world = product(tmp_path, COMPONENT)
+    link, wait = both(f"{OUTSIDE}#9")
+    assert world.run(*link).code == 0
+    world.gh.api.configs[ABOVE] = ABOVE_CONFIG.replace(f'"{API}"', f'"{OUTSIDE}"')
+    assert world.run(*wait, "--json").codes == ["CROSS_REPO"]
+
+
+# proves: S-038-11, S-081-18
+def test_2862_no_text_of_a_public_item_names_a_private_one_outside(tmp_path: Path) -> None:
+    world = product(tmp_path, COMPONENT)
+    world.state["private"].append(OUTSIDE)
+    link, wait = both(f"{OUTSIDE}#9")
+    held = world.run(*wait, "--json")
+    assert (held.codes, world.steps) == (["PRIVATE_NAMED"], [])
+    assert f"link {REPO}#7 --blocked-by {OUTSIDE}#9 --no-text" in held.json["refusals"][0]["fix"]
+    assert world.run(*link, "--no-text", "--json").json["link"] == "linked"
+    world.state["blocked_by"].clear()
+    refusing(world, "addBlockedBy")
+    before = list(world.steps)
+    assert world.run(*link, "--json").codes == ["PRIVATE_NAMED"]
+    assert world.run(*link, "--no-text", "--json").codes == ["RELATION_REFUSED"]
+    assert world.steps == before and world.bodies == []
+
+
+# proves: S-038-11, S-038-29
+@pytest.mark.parametrize(
+    ("config", "login", "argv"),
+    [
+        *((COMPONENT, SESSION, argv) for argv in both(f"{OUTSIDE}#9")),
+        *((HOME, SESSION, argv) for argv in both(f"{OUTSIDE}#9")),
+        (HOME, SESSION, (*both(f"{OUTSIDE}#9")[0], "--product")),
+        (HOME, SAME, (*both(f"{OUTSIDE}#9", f"{API}#7")[0], "--product")),
+        (HOME, "api", (*both(f"{OUTSIDE}#9")[1], "-R", API)),
+    ],
+)
+def test_2862_a_wait_on_a_repo_the_app_cant_read_is_refused_with_the_reason(
+    tmp_path: Path, config: str, login: str, argv: tuple[str, ...]
+) -> None:
+    """The host's login reads it, which doesn't count: the App would never see it close"""
+    world = product(tmp_path, config, hidden={login: {OUTSIDE}})
+    world.gh.api.granted[API] = GRANTED
+    done = world.run(*argv, "--json")
+    assert (done.code, done.codes, world.steps) == (2, ["UNREAD_BLOCKER"], []), done.out
+    assert f"the App can't read {OUTSIDE}#9" in done.json["refusals"][0]["message"]
+
+
+# proves: S-038-29
+@pytest.mark.parametrize(
+    ("argv", "token"),
+    [
+        ((*both(f"{OUTSIDE}#9")[0], "--product"), SESSION),
+        ((*both(f"{OUTSIDE}#9", f"{API}#7")[0], "--product"), SAME),
+        ((*both(f"{OUTSIDE}#9", f"{SDK}#7")[0], "--product"), OTHER),
+        (both(f"{OUTSIDE}#9")[1], SESSION),
+        ((*both(f"{OUTSIDE}#9")[1], "-R", API), "api"),
+    ],
+)
+def test_2862_the_coordinator_records_a_products_wait_outside_it(
+    tmp_path: Path, argv: tuple[str, ...], token: str
+) -> None:
+    world = product(tmp_path)
+    world.gh.api.granted[API] = GRANTED  # `wait -R` writes with a session's token over that repo
+    done = world.run(*argv, "--json")
+    assert (done.code, done.json.get("link")) == (0, "linked"), done.out
+    assert world.gh.of("addBlockedBy") == [token]
+
+
+# proves: S-038-29
+def test_2862_a_wait_the_forge_cant_relate_labels_a_listed_repos_item_with_its_own_token(tmp_path: Path) -> None:
+    world = product(tmp_path)
+    world.gh.api.granted[API] = GRANTED
+    refusing(world, "addBlockedBy")
+    done = world.run(*both(f"{OUTSIDE}#9")[1], "-R", API, "--json")
+    assert (done.code, done.json["link"]) == (0, "text only")
+    assert world.gh.of(f"repos/{API}/issues/7/labels") == ["api"]
+
+
+# proves: S-038-11
+def test_2862_a_repo_named_by_a_name_it_no_longer_has_is_refused(tmp_path: Path) -> None:
+    """GitHub answers for the old name of a listed repo, which no list has"""
+    world = product(tmp_path, COMPONENT)
+    world.gh.renamed[OUTSIDE] = API
+    for argv in both(f"{OUTSIDE}#9"):
+        done = world.run(*argv, "--json")
+        assert (done.code, done.codes, world.steps) == (2, ["CROSS_REPO"], []), done.out
+        assert done.json["refusals"][0]["fix"] == f"name it as {API}#9"
 
 
 # -- whose text is shipmill's own ----------------------------------------------------------------

@@ -1,0 +1,3 @@
+### Changed
+
+- `shipmill link --blocked-by` and `shipmill wait` record that a component's item waits on an issue outside its product, and the coordinator's `link --product` and `wait` do too; until now both refused it with `CROSS_REPO`, so an upstream report whose fault is in such a repo could be tied to its issue by nobody. What is outside is read from the home's `[product] repos`, and a component that can't read that list refuses. Links between the product's own repos stay the coordinator's, an outside issue is never a sub-issue, and one the App can't read is refused with the reason (D-238, #2862)

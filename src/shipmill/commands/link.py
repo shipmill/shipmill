@@ -3,18 +3,18 @@
 
 import argparse
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from shipmill import ops
 from shipmill.commands import arguments
-from shipmill.commands.frame import At, desk
+from shipmill.commands.frame import At, desk, edge_of
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items.relations import RelationHub
 from shipmill.domain.reference import ItemRef
 from shipmill.forge.item_hub import ItemHub
 from shipmill.forge.relation import Reach, Relations
 from shipmill.forge.writer import AS_HOST, OneCall
-from shipmill.ops.link import Link, Linking, link, refuse_outside
+from shipmill.ops.link import Link, Linking, link, refuse_across, waits_outside
 
 NAME = "link"
 HELP = "record that an item waits on another, or is its sub-issue: GitHub's relation, or a record of the wait"
@@ -59,11 +59,13 @@ class LinkCommand:
             child=args.child is not None,
             relation_only=getattr(args, "no_text", False),
         )
-        found = here.settings()
-        product = None if found is None else found.product
+        edge = edge_of(here)
         coordinated = getattr(args, "product", False)
-        refuse_outside(given, product, here.repo, coordinated=coordinated)
-        reach = Reach.of(here.writer, (given.item, given.other), product, coordinated=coordinated)
+        if self.takes_off:
+            refuse_across(given, edge)
+        else:
+            given = replace(given, outside=waits_outside(given, edge, coordinated=coordinated))
+        reach = Reach.of(here.writer, (given.item, given.other), edge.config, coordinated=coordinated)
         relations = hub(reach, getattr(args, "bot_login", None))
         return here.carry(lambda: self.operate(relations, given))
 

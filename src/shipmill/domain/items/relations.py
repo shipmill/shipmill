@@ -22,6 +22,10 @@ class RelationFailed(ShipmillError):
         self.unread = unread
 
 
+class ItemUnread(ShipmillError):
+    """The token that reads an item sees none there, or may not read it"""
+
+
 @dataclass(frozen=True, slots=True)
 class OwnWait:
     """A comment of shipmill's own that a `waits-on` pair opens. One that doesn't hold is a turn"""
@@ -68,8 +72,9 @@ class RelationHub(Texts, Protocol):
     `kind` is `WAITS_ON`, by which one waits on the other, or `CHILD`, by which the other is one's
     sub-issue. A relation the forge refuses raises `RelationFailed`"""
 
-    def item(self, ref: ItemRef) -> Linkable:
-        """The item and its whole thread; refused when there is none"""
+    def item(self, ref: ItemRef, *, as_writer: bool = False) -> Linkable:
+        """The item and its whole thread, read with the token that writes where as_writer says so;
+        `ItemUnread` when the token that reads it sees none"""
         ...
 
     def related(self, one: Linkable, other: Linkable, kind: LinkKind) -> bool: ...
