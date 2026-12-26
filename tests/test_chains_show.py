@@ -10,7 +10,6 @@ from typing import Any
 
 import pytest
 
-from shipmill import config
 from shipmill.commands import script_chains_show
 from shipmill.commands.state_watch import ChainsRead
 from shipmill.domain.errors import ShipmillError
@@ -675,12 +674,3 @@ def test_s171_21_a_crash_in_the_walk_is_a_row_naming_it_with_its_traceback_on_st
 def test_s017_20_no_open_issue_runs_no_walk(ws: ModuleType) -> None:
     never = failing(AssertionError("a chain was walked with no open issue"))
     assert ws.chain_rows("o/r", triage_lines((4, "SUSPECT_CLOSE"), (5, "VERIFY_CLOSED")), None, never) == []
-
-
-def test_a_malformed_agents_header_is_refused(ws: ModuleType) -> None:
-    policy = Path("o/r:.github/shipmill.toml")
-    for broken in ("[agents\n", "[changelog]\nfragments = true\n[ agents \nprompt = 'x'\n"):
-        with pytest.raises(config.Refused):
-            config.agents_table(broken, policy)
-    assert config.agents_table("[agents]\nprompt = 'x'\n", policy) == {"prompt": '"x"'}
-    assert config.agents_table("[agentsmith]\nx = 1\n", policy) is None

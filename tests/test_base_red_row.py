@@ -191,7 +191,6 @@ def test_s079_6_a_failed_reading_stops_the_watch(ws: ModuleType) -> None:
 def test_s079_6_the_level_is_the_configs_autonomy_revert(ws: ModuleType, autonomy: str, level: str) -> None:
     text = 'mode = "off"\n' + autonomy
     assert ws.config(text, POLICY).revert == level
-    assert (ws.autonomy_string_310(text, POLICY, "revert") or "observe") == level
 
 
 def test_s079_6_any_other_revert_level_stops_the_watch(ws: ModuleType, tmp_path: Path) -> None:

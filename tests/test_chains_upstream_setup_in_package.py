@@ -1,7 +1,7 @@
-"""Spec 148, slice 7 (S-148-9), its part for github-issue-triage's chains.py and
-suite_lock.py and shipmill-setup's setup_state.py: each one's logic is a package module, the script
-holds the guard and the shim alone, a script or test that loads it by its path gets the package
-module's names as the same objects, and no package module loads one by its path"""
+"""Spec 148, slice 7 (S-148-9), its part for github-issue-triage's suite_lock.py: its logic is a
+package module, the script holds the guard and the shim alone, a script or test that loads it by its
+path gets the package module's names as the same objects, and no package module loads it by its path.
+chains.py and setup_state.py, whose commands moved, hold the guard and the command alone"""
 
 import ast
 import importlib
@@ -24,7 +24,6 @@ SRC = ROOT / "src" / "shipmill"
 # each moved script: its path under skills/, its package module, and its command's words
 MOVED = [
     ("github-issue-triage/scripts/suite_lock.py", "shipmill.scripts.suite_lock", ("script", "suite-lock")),
-    ("shipmill-setup/scripts/setup_state.py", "shipmill.state.setup", ("state", "setup")),
 ]
 IDS = [Path(script).stem for script, _, _ in MOVED]
 
@@ -88,8 +87,8 @@ def path_parts(tree: ast.Module) -> set[str]:
 
 
 def test_s148_9_no_package_module_loads_a_moved_script_by_its_path() -> None:
-    """None builds the path of suite_lock.py, setup_state.py or chains.py: the item walk that built
-    chains.py's went with `status --item` (#3048). link.py and shipmill.state.watch take
+    """None builds the path of suite_lock.py or chains.py: the item walk that built
+    chains.py's went with `status --item` (#3048). link.py and shipmill.commands.state_watch take
     chains.py's from the command table, as their reads run the package
     modules in process (#2879)"""
     naming: dict[str, list[str]] = {}
@@ -101,12 +100,19 @@ def test_s148_9_no_package_module_loads_a_moved_script_by_its_path() -> None:
     assert naming == {}
 
 
-def test_s171_21_the_chains_script_holds_the_guard_and_the_command_alone() -> None:
-    tree = ast.parse(
-        (SKILLS / "github-issue-triage/scripts/chains.py").read_text(encoding="utf-8"), feature_version=(3, 10)
-    )
+@pytest.mark.parametrize(
+    ("script", "words"),
+    [
+        ("github-issue-triage/scripts/chains.py", ("script", "chains")),
+        ("shipmill-setup/scripts/setup_state.py", ("state", "setup")),
+    ],
+)
+def test_s171_21_a_moved_commands_script_holds_the_guard_and_the_command_alone(
+    script: str, words: tuple[str, str]
+) -> None:
+    """S-171-21 for chains.py, S-175-7 for setup_state.py"""
+    tree = ast.parse((SKILLS / script).read_text(encoding="utf-8"), feature_version=(3, 10))
     *_, check, runs = tree.body
-    words = ("script", "chains")
     assert f"_shipmill_guard.check(__file__, {words!r}, __name__ == '__main__')" == ast.unparse(check)
     assert ast.unparse(runs) == f"_shipmill_guard.command(globals(), {words!r})"
 
@@ -115,7 +121,6 @@ def test_s171_21_the_chains_script_holds_the_guard_and_the_command_alone() -> No
     ("words", "usage"),
     [
         (["script", "suite-lock"], "usage: suite_lock.py"),
-        (["state", "setup"], "usage: setup_state.py"),
     ],
 )
 def test_s148_9_a_command_calls_the_modules_main_loading_no_file(

@@ -19,7 +19,7 @@ from shipmill import cli as shipmill_cli
 from shipmill import script_commands
 from shipmill.domain.gate.prompt import StateScripts
 from shipmill.errors import ReleaseError
-from shipmill.script_commands import COMMANDS, SCRIPT, STATE, exit_code
+from shipmill.script_commands import COMMANDS, SCRIPT, exit_code
 
 from .in_process import main_in_process
 from .prompt_text import bot_line, details_line, role_line
@@ -62,7 +62,7 @@ def script_help(script: Path) -> subprocess.CompletedProcess[str]:
 def test_s148_1_the_table_names_every_script_and_only_scripts_that_exist() -> None:
     on_disk = {p.relative_to(SKILLS) for p in SKILLS.glob("*/scripts/*.py")}
     named = [path for _, _, path in EVERY]
-    assert len(named) == len(set(named)) == 7
+    assert len(named) == len(set(named)) == 6
     moved = {Path("github-ship-watch", "scripts", f"{name}.py") for name in ("metrics", "trends")}  # spec 169, slice 12
     moved |= {Path("github-ship-watch", "scripts", "retro.py")}  # slices 13 and 14
     moved |= {Path("product-intake", "scripts", "plans.py")}  # slice 16
@@ -76,10 +76,8 @@ def test_s148_1_the_table_names_every_script_and_only_scripts_that_exist() -> No
     moved |= {Path("github-issue-triage", "scripts", "chains.py")}  # spec 171, slice 15
     moved |= {Path("github-ship-watch", "scripts", "precheck.py")}  # spec 173, slice 12
     moved |= {Path("github-pr-triage", "scripts", f"{name}.py") for name in ("changelog_guard", "release_ready")}  # 174
+    moved |= {Path("shipmill-setup", "scripts", "setup_state.py")}  # spec 175, slice 3
     assert set(named) | moved == on_disk
-    assert set(COMMANDS[STATE]) == {"setup"}
-    for name, path in COMMANDS[STATE].items():
-        assert path.name == f"{name}_state.py"
     for name, path in COMMANDS[SCRIPT].items():
         assert name == path.stem.replace("_", "-")
 
@@ -138,14 +136,13 @@ def test_s148_1_a_group_without_a_known_name_lists_its_commands() -> None:
         assert unknown.returncode == 2 and "no command 'nope'" in unknown.stderr
     # cli.run() prints a ReleaseError as `shipmill: <message>` and exits 2 (test_downstream_policy's
     # process case covers that wrapper); in process the refusal is the error main raises
-    with pytest.raises(ReleaseError, match="state comes first"):
-        shipmill_cli.main(["--repo", ".", "state", "setup"])
+    with pytest.raises(ReleaseError, match="script comes first"):
+        shipmill_cli.main(["--repo", ".", "script", "specs"])
 
 
-def test_s148_1_shipmill_help_shows_both_groups() -> None:
+def test_s148_1_shipmill_help_shows_the_group() -> None:
     shown = command("--help").stdout
-    assert re.search(r"^  state  ", shown, re.MULTILINE) and re.search(r"^  script  ", shown, re.MULTILINE)
-    assert re.search(r"^    state  +run a skill's state reader", shown, re.MULTILINE)
+    assert re.search(r"^  script  ", shown, re.MULTILINE)
     assert re.search(r"^    script  +run another skill script", shown, re.MULTILINE)
 
 
@@ -254,19 +251,6 @@ def test_s148_2_without_uvx_a_script_exits_2_naming_the_command_and_uv(plugin: P
     assert (ran.returncode, ran.stdout) == (2, "")
     assert f"`uvx shipmill=={VERSION} script pr-gate 7 --wait`" in ran.stderr
     assert "uv installs from https://docs.astral.sh/uv/" in ran.stderr
-
-
-def test_s148_2_loaded_as_a_module_with_no_package_it_raises_import_error(plugin: Path) -> None:
-    script = plugin / "skills" / COMMANDS[STATE]["setup"]
-    code = (
-        "import importlib.util, sys\n"
-        "spec = importlib.util.spec_from_file_location('setup_state', sys.argv[1])\n"
-        "module = importlib.util.module_from_spec(spec)\n"
-        "try:\n    spec.loader.exec_module(module)\nexcept ImportError as exc:\n    print(exc)\n"
-    )
-    ran = subprocess.run([sys.executable, "-c", code, str(script)], capture_output=True, text=True)
-    assert ran.returncode == 0, ran.stderr
-    assert f"run `uvx shipmill=={VERSION} state setup`" in ran.stdout
 
 
 @pytest.mark.parametrize(

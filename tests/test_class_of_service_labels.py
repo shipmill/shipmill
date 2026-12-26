@@ -1,81 +1,27 @@
-"""Spec 070: setup wants the class-of-service labels with [agents], product intake's accept
+"""Spec 070: the class-of-service labels say what a person chose, product intake's accept
 step names them, and the spec gate's split never puts one on a build issue"""
 
-import importlib.util
 import re
-import sys
 from pathlib import Path
-from types import ModuleType
 
-import pytest
+from shipmill.domain.items.label_registry import look
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = ROOT / "skills" / "shipmill-setup" / "scripts" / "setup_state.py"
 OPPORTUNITY = ROOT / "skills" / "product-intake" / "references" / "opportunity.md"
 SPEC_GATE = ROOT / "skills" / "github-issue-triage" / "references" / "spec-gate.md"
 CLASSES = ("expedite", "fixed-date")
-
-
-@pytest.fixture(scope="module")
-def ss() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("setup_state", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module  # dataclasses look their module up by name
-    spec.loader.exec_module(module)
-    return module
-
-
-def config(root: Path, text: str) -> None:
-    path = root / ".github" / "shipmill.toml"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
 
 
 def flat(text: str) -> str:
     return re.sub(r"\s+", " ", text)
 
 
-@pytest.mark.parametrize("agents", ['[agents]\nprompt = "x"\nmode = "headless"\n', '[agents]\nprompt = "x"\n'])
-def test_s070_14_labels_missing_names_expedite_and_fixed_date_with_agents(
-    ss: ModuleType, tmp_path: Path, agents: str
-) -> None:
-    config(tmp_path, agents)
-    wanted = ss.wanted_labels(tmp_path)
-    have = {name for name in wanted if name not in CLASSES}  # every other label exists
-    missing = [name for name in wanted if name not in have]  # as setup_state.py's main reads it
-    row = ss.labels_row(missing, wanted)
-    assert (row.state, row.detail) == ("LABELS_MISSING", "expedite, fixed-date")
-    assert "expedite, fixed-date," in ss.labels_row([], wanted).detail  # LABELS_OK names them once they exist
-    ran: list[list[str]] = []
-
-    def gh(cmd: list[str]) -> str:
-        ran.append(cmd)
-        return ""
-
-    ss.create_labels("me/demo", wanted, missing, ["gh"], gh)
-    assert [cmd[3] for cmd in ran] == ["expedite", "fixed-date"]  # --fix creates them
-    assert all(cmd[cmd.index("--description") + 1].startswith("Class of service: ") for cmd in ran)
-
-
-def test_s070_14_the_class_labels_describe_the_choice_not_unbuilt_behaviour(ss: ModuleType, tmp_path: Path) -> None:
-    config(tmp_path, '[agents]\nprompt = "x"\nmode = "headless"\n')
-    wanted = ss.wanted_labels(tmp_path)
-    # setup never rewrites an existing label, so a description must hold before the release
-    # behaviour of spec 070 is built
-    assert wanted["expedite"] == ("b60205", "Class of service: the maintainer chose to expedite this accepted outcome")
-    assert wanted["fixed-date"] == (
-        "fbca04",
-        "Class of service: this accepted outcome is due by its milestone's due date",
-    )
-
-
-@pytest.mark.parametrize("text", ["", 'mode = "release"\n'])
-def test_s070_14_no_agents_wants_no_class_label(ss: ModuleType, tmp_path: Path, text: str) -> None:
-    config(tmp_path, text)
-    wanted = ss.wanted_labels(tmp_path)
-    assert not set(CLASSES) & set(wanted)
-    assert "expedite" not in ss.labels_row([], wanted).detail
+def test_s070_14_the_class_labels_describe_the_choice_not_unbuilt_behaviour() -> None:
+    """S-070-14: setup never rewrites a label that is there, so a description must hold before the release
+    behaviour of spec 070 is built"""
+    found = {name: look(name) for name in CLASSES}
+    assert {name: color for name, (color, _) in found.items()} == {"expedite": "b60205", "fixed-date": "fbca04"}
+    assert all(description.startswith("Class of service: ") for _, description in found.values())
 
 
 def test_s070_15_the_opportunity_comment_names_the_classes_beside_planned() -> None:

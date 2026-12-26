@@ -622,6 +622,12 @@ ALLOWED: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         " by 4.5, setup and the rest",
     ),
     (
+        "shipmill.commands.state_setup",
+        "shipmill.bundle",
+        ("skills_dir",),
+        "the shipped skills' folder, whose names an [agents] prompt may call. Removed by 4.5, setup and the rest",
+    ),
+    (
         "shipmill.commands.state_watch",
         "shipmill.release_marks",
         ("incident", "proposal"),
@@ -696,6 +702,10 @@ RE_ALLOWED: tuple[tuple[str, str], ...] = (
     ("shipmill.host.repo_checkout", "the origin's URL against the repo named"),
     ("shipmill.host.git", "git's own text: its errors, a subject's `(#N)`, the branch `git ls-remote --symref` names"),
     ("shipmill.host.pull_branch", "the branch `git ls-remote --symref` names (#1091)"),
+    (
+        "shipmill.commands._state_setup.texts",
+        "files of the repo: a workflow's keys, an [agents] prompt's skill calls, a rules file's lines (spec 175)",
+    ),
     (
         "shipmill.commands.status",
         "a row's `#N` and parked parts, a dropped flag's item (spec 009)",

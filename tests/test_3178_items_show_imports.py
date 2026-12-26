@@ -1,5 +1,5 @@
 """#3132: `items show`'s verdict key names this shipmill through shipmill.plugin_pin, and its
-entry point's `verdict_inputs` never imports the watch script, shipmill.state.watch"""
+entry point's `verdict_inputs` never imports the watch script, shipmill.commands.state_watch"""
 
 import json
 import subprocess
@@ -7,7 +7,6 @@ import sys
 from pathlib import Path
 
 from shipmill import plugin_pin
-from shipmill.state import watch
 
 from .test_s158_item_cache import LOCAL, REPO
 
@@ -26,7 +25,7 @@ inputs = verdict_inputs(top, cache, None, False, lambda *a: {}, source=lambda: F
 cache.close()
 print(json.dumps({
     "rules": list(inputs.rules), "stored": inputs.store is cache, 
-    "watch": bool({"shipmill.state.watch", "shipmill.commands.state_watch"} & {*sys.modules}),
+    "watch": "shipmill.commands.state_watch" in sys.modules,
 }))
 """
 
@@ -41,13 +40,6 @@ def test_verdict_inputs_name_this_shipmill_without_the_watch(tmp_path: Path) -> 
     assert read["rules"][1] == f"uvx shipmill=={version}"  # the name pr_gate.py keys its verdict with
     assert read["rules"][0].startswith("shipmill ")
     assert read["stored"] is True
-
-
-def test_the_watch_reexports_the_moved_names() -> None:
-    """The scripts that take the pin from the watch's old module get the same objects"""
-    moved = ("plugin_version", "shipmill_cli", "gh_writer")
-    for name in moved:
-        assert getattr(watch, name) is getattr(plugin_pin, name)
 
 
 def test_package_command_still_boots_from_the_source_root() -> None:

@@ -323,7 +323,7 @@ fix the bump lists or the tags, not the version.
    a `role:<name>` label for each role `[agents.roles]` defines, a role's item, and `human` is the
    older label for one:
 
-   <!-- shipmill:labels setup -->
+   <!-- label-table setup -->
 
    - `blocked`, always: Waits on another issue, here or upstream
    - `postponed`, always: Triage decided not now; revisited after the next stable release
@@ -335,7 +335,7 @@ fix the bump lists or the tags, not the version.
    - `role:`, with [agents]: A step for the {name} role: its people do it
    - `shipmill-permission`, with [agents] app_id: A permission the App's owner grants and accepts on its installation
 
-   <!-- shipmill:labels end -->
+   <!-- label-table end -->
 
    The setup checklist reports each label the config wants that the repo lacks, these and the
    others the skills read, and `--fix` creates them:
@@ -344,9 +344,10 @@ fix the bump lists or the tags, not the version.
    $CR state setup <owner/repo> --fix
    ```
 
-   `state setup` runs the setup skill's `setup_state.py` (spec 148). `--fix` writes the plugin
-   into `.claude/settings.json` only with `plugin = "repo"`; commit that in a follow-up pull
-   request. With the default, `plugin = "host"`, it never creates that file: the checklist
+   `--fix` creates each label as the identity `[agents]` names, or as you with no `[agents]`
+   section; with `identity = "none"`, or none chosen, it writes nothing. `--fix` writes the
+   plugin into `.claude/settings.json` only with `plugin = "repo"`; commit that in a follow-up
+   pull request. With the default, `plugin = "host"`, it never creates that file: the checklist
    reads `PLUGIN_OK` when an install applies to the repo's folder, `PLUGIN_MISSING` with the
    install command when none does, `PLUGIN_COMMITTED` when the file still enables the
    plugin, which `--fix` removes (with its marketplace when no other plugin uses it, and the
@@ -969,7 +970,7 @@ on them. A file that can't be read, or a malformed carried key in it, stops the 
 naming it.
 
 1. **Create the label.** The setup checklist wants `needs-decision` whenever the config
-   has an `[agents]` section, in either mode; `setup_state.py <owner/repo> --fix` creates it
+   has an `[agents]` section, in either mode; `$CR state setup <owner/repo> --fix` creates it
 
 2. **Know the allowlist.** A headless session may use `HEADLESS_TOOLS`, defined in
    `src/shipmill/domain/gate/session_launch.py`:

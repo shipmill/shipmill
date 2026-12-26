@@ -42,11 +42,6 @@ def ws() -> ModuleType:
     return watch_out
 
 
-@pytest.fixture(scope="module")
-def ss() -> ModuleType:
-    return load("setup_state", SKILLS / "shipmill-setup" / "scripts" / "setup_state.py")
-
-
 def author(login: str) -> dict[str, str]:
     """GraphQL's author: a Bot's login comes without "[bot]" """
     if login.endswith("[bot]"):
@@ -206,31 +201,3 @@ def test_s034_10_triage_posts_no_verdict_on_a_direction_issue() -> None:
         " question for the product's direction, so triage posts no verdict on it, and when `triage_state.py`"
         " reads it DECIDED, leaves the reply and the `needs-decision` label to github-ship-watch." in triage
     )
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        '[agents]\nprompt = "x"\n',
-        '[agents]\nprompt = "x"\nmode = "headless"\n',
-        '[agents]\nprompt = "x"\napp_id = 1\nmode = "interactive"\n',
-    ],
-)
-def test_s034_11_setup_wants_the_direction_label_with_agents(ss: ModuleType, tmp_path: Path, text: str) -> None:
-    (tmp_path / ".github").mkdir()
-    (tmp_path / ".github" / "shipmill.toml").write_text(text, encoding="utf-8")
-    wanted = ss.wanted_labels(tmp_path)
-    assert wanted["shipmill-direction"] == ("1d76db", "shipmill's question for the product's direction")
-    missing = [name for name in wanted if name in ("needs-decision", "shipmill-direction")]
-    row = ss.labels_row(missing, wanted)
-    assert (row.state, row.detail) == ("LABELS_MISSING", "needs-decision, shipmill-direction")
-
-
-@pytest.mark.parametrize("text", [None, "", 'mode = "release"\n', '[lanes.dev]\nmode = "headless"\n'])
-def test_s034_11_setup_never_wants_it_without_agents(ss: ModuleType, tmp_path: Path, text: str | None) -> None:
-    if text is not None:
-        (tmp_path / ".github").mkdir()
-        (tmp_path / ".github" / "shipmill.toml").write_text(text, encoding="utf-8")
-    wanted = ss.wanted_labels(tmp_path)
-    assert "shipmill-direction" not in wanted
-    assert ("needs-decision" in wanted) is False

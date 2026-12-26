@@ -4,12 +4,13 @@ from pathlib import Path
 
 import pytest
 
-from shipmill.label_docs import COMMAND, DOC_FILES, BlockError, BlockKind, main, render, rewrite, stale
-from shipmill.label_registry import REGISTRY, Registry
+from shipmill.domain.items.label_registry import REGISTRY, Registry
+
+from .label_docs import COMMAND, DOC_FILES, BlockError, BlockKind, main, render, rewrite, stale
 
 ROOT = Path(__file__).resolve().parent.parent
-START = "<!-- shipmill:labels {} -->"
-END = "<!-- shipmill:labels end -->"
+START = "<!-- label-table {} -->"
+END = "<!-- label-table end -->"
 
 
 def _copy_docs(root: Path) -> None:
@@ -37,15 +38,15 @@ def test_s128_9_stale_block_names_file_and_command(tmp_path: Path) -> None:
     _copy_docs(tmp_path)
     path = tmp_path / "docs/install.md"
     path.write_text(path.read_text(encoding="utf-8").replace("- `blocked`", "- `blocked-by-hand`"), encoding="utf-8")
-    assert stale(tmp_path) == [f"docs/install.md: its shipmill:labels blocks differ from the registry; run `{COMMAND}`"]
-    assert "python -m shipmill.label_registry docs" in COMMAND
+    assert stale(tmp_path) == [f"docs/install.md: its label-table blocks differ from the registry; run `{COMMAND}`"]
+    assert "python -m tests.label_docs" in COMMAND
 
 
 def test_s128_9_command_rewrites_a_stale_block(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     _copy_docs(tmp_path)
     path = tmp_path / "docs/state-model.md"
     path.write_text(path.read_text(encoding="utf-8").replace("| `revert` |", "| `revert-old` |"), encoding="utf-8")
-    assert main(["docs", "--root", str(tmp_path)]) == 0
+    assert main(["--root", str(tmp_path)]) == 0
     assert capsys.readouterr().out == "docs/state-model.md: rewritten\ndocs/install.md: current\n"
     assert stale(tmp_path) == []
 
@@ -81,10 +82,10 @@ def test_s128_9_block_keeps_indentation_and_rewrites_body() -> None:
     ("text", "error"),
     [
         (f"{START.format('nope')}\n{END}", "x.md:1: no label block kind 'nope'"),
-        (f"a\n{START.format('workflow')}\nb", "x.md:2: the workflow block has no shipmill:labels end"),
-        (f"{END}", "x.md:1: a shipmill:labels end with no block started"),
-        (f"{START.format('workflow')}\n{START.format('setup')}\n{END}", "x.md:2: a shipmill:labels marker inside"),
-        ("<!-- shipmill:labels workflow-->", "x.md:1: a shipmill:labels marker with no block"),
+        (f"a\n{START.format('workflow')}\nb", "x.md:2: the workflow block has no label-table end"),
+        (f"{END}", "x.md:1: a label-table end with no block started"),
+        (f"{START.format('workflow')}\n{START.format('setup')}\n{END}", "x.md:2: a label-table marker inside"),
+        ("<!-- label-table workflow-->", "x.md:1: a label-table marker with no block"),
         # spec 131: the state labels' block went with them
         (f"{START.format('state')}\n{END}", "x.md:1: no label block kind 'state'"),
     ],
@@ -96,5 +97,5 @@ def test_s128_9_malformed_block_fails_naming_file_and_line(text: str, error: str
 
 def test_s128_9_command_refuses_a_root_without_the_docs(tmp_path: Path) -> None:
     with pytest.raises(SystemExit) as exit_info:
-        main(["docs", "--root", str(tmp_path)])
+        main(["--root", str(tmp_path)])
     assert exit_info.value.code == 2

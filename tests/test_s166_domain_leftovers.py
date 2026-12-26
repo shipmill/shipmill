@@ -4,8 +4,6 @@ rule, the last thing `model.py` declared (section 4). Each old module imports ea
 
 import ast
 import re
-import subprocess
-import sys
 
 import pytest
 
@@ -34,7 +32,7 @@ def test_s166_1_the_old_module_declares_nothing_of_its_own(path: str) -> None:
     """S-166-1, spec 166 sections 1 and 4: the old module holds only the lines that import its
     names back from `domain/`"""
     assert declares(path) == []
-    targets = {imp.target for imp in imports(SRC, SRC / path)} - {"shipmill.label_docs"}
+    targets = {imp.target for imp in imports(SRC, SRC / path)}
     assert targets and all(under(target, ("shipmill.domain",)) for target in targets), targets
 
 
@@ -76,11 +74,3 @@ def test_s166_1_the_land_windows_rule_is_the_domains(name: str) -> None:
     and `model` imports it back as the same object"""
     assert getattr(model, name) is getattr(window, name)
     assert getattr(window, name).__module__ == "shipmill.domain.items.window"
-
-
-def test_s166_1_the_docs_command_still_runs_through_the_old_module() -> None:
-    """S-128-9: `python -m shipmill.label_registry docs` keeps its entry point after the lift"""
-    ran = subprocess.run(
-        [sys.executable, "-m", "shipmill.label_registry", "docs", "--help"], capture_output=True, text=True, check=False
-    )
-    assert ran.returncode == 0 and "python -m shipmill.label_registry" in ran.stdout, ran.stderr

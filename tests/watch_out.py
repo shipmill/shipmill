@@ -65,17 +65,12 @@ from shipmill.commands.state_watch import window_read as window_read
 from shipmill.config import Config as Config
 from shipmill.config import Environment as Environment
 from shipmill.config import agent_levels_toml as agent_levels_toml
-from shipmill.config import agents_table as agents_table
 from shipmill.config import agents_table_toml as agents_table_toml
-from shipmill.config import autonomy_string_310 as autonomy_string_310
 from shipmill.config import config as config
-from shipmill.config import environments_310 as environments_310
 from shipmill.config import held_land as held_land
-from shipmill.config import incident_label_310 as incident_label_310
 from shipmill.config import land_autonomy_toml as land_autonomy_toml
 from shipmill.config import product_home as product_home
 from shipmill.config import product_repos as product_repos
-from shipmill.config import toml_tables as toml_tables
 from shipmill.config import triage_home as triage_home
 from shipmill.config import upgrade_autonomy_toml as upgrade_autonomy_toml
 from shipmill.domain import ShipmillError
@@ -206,7 +201,6 @@ from shipmill.host.watch_checkout import gate_home as gate_home
 from shipmill.host.watch_checkout import main_checkout as main_checkout
 from shipmill.host.watch_checkout import operate_caller as operate_caller
 from shipmill.host.watch_checkout import package_name as package_name
-from shipmill.plugin_pin import gh_writer as gh_writer
 from shipmill.policy import Settings
 from shipmill.policy.autonomy import Autonomy
 from shipmill.policy.table import CONFIG_PATH as POLICY

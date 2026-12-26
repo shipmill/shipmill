@@ -615,7 +615,7 @@ any text, since an interactive session's id is no UUID (spec 173).
 | `State` | `gate.LimitReport` | what a limit end's report writes through; its `state` is the gate's state folder |
 | `State` | `domain/gate/watch_operate.Status` | a deployment's status, beside `github.DeploymentStatus` |
 | `State` | `domain/gate/red_base.BaseState`, `domain/gate/red_base.Ran` | the default branch's check reading (BASE_RED) and a check's newest run on one commit, not an item's state |
-| `State` | `state/setup.Row` | a setup check's row: `state`, `detail`, `warning` |
+| `State` | `commands/_state_setup/row.Row` | a setup check's row: `state`, `detail`, `warning` |
 | `Wait` | `commands/state_watch.PypiWait` | the pinned shipmill isn't on PyPI yet (#597), like `land.Waiting` |
 | `Step` | `commands/_script_fleet/steps.RepoError` | a fleet repo whose read failed, and the `step` that failed |
 | Number-shaped | `scripts/specs.Spec`, `scripts/specs.Criterion` | a spec file and one of its criteria (`S-NNN-n`) |
@@ -872,7 +872,6 @@ the issue that splits it.
 | `store/cache` | Adapter | the item cache (spec 158): `model.ItemSource` over SQLite, `items-v<N>.db` in the gate's state folder, and its codec between `model.ItemFacts` and its rows: `items`, `links`, and spec 160's `texts` (a body's or comment's native facts) and `marks` (a marker's kind and keys as its line spells them, typed on read through `model.MARKS` by `marker_text.typed`); and spec 159's `model.VerdictStore` over its `verdicts` table, whose columns `verdict_row` alone writes and reads |
 | `item_marks` | Model | the `item` marker of a body shipmill files (spec 160): the one reader of the pair that opens it (builds, spec_for, serves, evidence, check, repairs), and its writers' pair; declared in `domain/items/item_marks.py` since spec 169, which the flat module imports back |
 | `item_list` | Model | the open items and their blockers in one list read (spec 123) |
-| `label_docs` | Adapter | the docs' label tables, generated from the registry |
 | `label_registry` | Model | every label shipmill reads or writes (spec 128); declared in `domain/items/label_registry.py` since spec 166, which the flat module imports back |
 | `label_waits` | Model | the waits of `text-wait` and `blocked` items, as doctor reads them (spec 126) |
 | `land` | Operations | tags a release commit, puts it on its lane, publishes it |
@@ -959,7 +958,7 @@ from the package; #2645 moves the state scripts' logic into the package:
 | `github-ship-watch/watch_state.py` | Model | what a repo's pipeline still owes, as rows the gate reads; #2645; its logic is `commands/state_watch.py` since spec 169, the script a guard and a shim |
 | `product-intake/intake_state.py` | Model | the state of feedback, opportunities, goals, plans and projects; #2645; its command is `src/shipmill/commands/state_intake.py`, its rules `domain/` `intake_marks`, `intake_text`, `intake_answers`, `intake_rows`, `plan_answers`, `plan_rows`, `project_rows` and `goal_state_rows`, and its reads `forge/` `intake_queries`, `intake_runs`, `intake_reads`, `plan_reads`, `plan_filing`, `project_reads`, `product_counts`, `product_gh`, `intake_ahead` and `goal_reads` since spec 169; `src/shipmill/state/intake.py`, which kept the names and the JSON lines the old readers took, went with #3585; the script runs the command |
 | `product-intake/plans.py` | Model | a goal plan's grammar and its items (spec 028); it runs `script plans`, whose grammar is `domain/items/goal_plan.py` and reads `forge/goal_plan.py` since spec 169 |
-| `shipmill-setup/setup_state.py` | Adapter | setup: what a repo still needs, and the fixes that need no decision; its logic is `src/shipmill/state/setup.py` since spec 148, the script a guard and a shim |
+| `shipmill-setup/setup_state.py` | Adapter | setup: what a repo still needs, and the fixes that need no decision; its logic is `src/shipmill/commands/state_setup.py` since spec 175, the script a guard and the command |
 
 ### Where the rule breaks today
 

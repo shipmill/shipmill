@@ -1,13 +1,8 @@
 """Spec 014: the skills that ask about a config upgrade, open its pull request, and merge it"""
 
-import importlib.util
 import re
-import sys
 import textwrap
 from pathlib import Path
-from types import ModuleType
-
-import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
@@ -157,29 +152,3 @@ def test_s014_16_ship_watch_takes_up_a_maintainers_relay_as_the_upgrades_answer(
     answers = UPGRADES.split("**Take up the answer**", 1)[1].split("**The pull request.**", 1)[0]
     assert "or the newest relay after it by the `--bot-login` naming a maintainer (D-70)" in answers
     assert "a relay naming anyone else is no answer" in answers
-
-
-@pytest.fixture(scope="module")
-def ss() -> ModuleType:
-    script = SKILLS / "shipmill-setup" / "scripts" / "setup_state.py"
-    spec = importlib.util.spec_from_file_location("setup_state_014", script)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module  # dataclasses look their module up by name
-    spec.loader.exec_module(module)
-    return module
-
-
-@pytest.mark.parametrize(("text", "wanted"), [('[agents]\nprompt = "x"\n', True), ('mode = "release"\n', False)])
-def test_s014_11_setup_creates_the_not_now_label_with_the_agents(
-    ss: ModuleType, tmp_path: Path, text: str, wanted: bool
-) -> None:
-    (tmp_path / ".github").mkdir()
-    (tmp_path / ".github" / "shipmill.toml").write_text(text, encoding="utf-8")
-    labels = ss.wanted_labels(tmp_path)
-    assert ("shipmill-upgrade-later" in labels) is wanted
-    if wanted:
-        assert labels["shipmill-upgrade-later"] == (
-            "ededed",
-            "A config upgrade the maintainer put off until shipmill changes it",
-        )

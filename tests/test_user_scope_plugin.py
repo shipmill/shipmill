@@ -1,6 +1,6 @@
 """Spec 039: one install of shipmill@shipmill, at user scope. Every fix names `--scope user`,
 and the project- and local-scope installs on the host are one PLUGIN_SHADOWING row, whose fix
-is plugin-clean, in watch_state.py, doctor, status, setup_state.py, and the tick"""
+is plugin-clean, in watch_state.py, doctor, status, `state setup`, and the tick"""
 
 import importlib.util
 import re
@@ -13,6 +13,8 @@ from typing import Any
 import pytest
 
 from shipmill import requires, status
+from shipmill.commands._state_setup import host_rows
+from shipmill.commands.state_watch import Asked
 from shipmill.doctor import Check, PluginRow, doctor, plugin_checks
 from shipmill.domain.gate.gate_records import Action
 from shipmill.domain.gate.watch_row import ACTION
@@ -45,11 +47,6 @@ def load(name: str, path: Path) -> ModuleType:
 @pytest.fixture(scope="module")
 def ws() -> ModuleType:
     return watch_out
-
-
-@pytest.fixture(scope="module")
-def ss() -> ModuleType:
-    return load("setup_state", SKILLS / "shipmill-setup" / "scripts" / "setup_state.py")
 
 
 def install(scope: str, version: str, where: Path | None = None) -> dict[str, object]:
@@ -105,9 +102,7 @@ def test_s039_1_the_gate_runs_no_plugin_install_update_or_uninstall(tmp_path: Pa
 # -- S-039-2: the user install's single update; requires names --scope user ----------------------
 
 
-def test_s039_2_a_lagging_user_installs_fix_is_the_single_command_everywhere(
-    ws: ModuleType, ss: ModuleType, tmp_path: Path
-) -> None:
+def test_s039_2_a_lagging_user_installs_fix_is_the_single_command_everywhere(ws: ModuleType, tmp_path: Path) -> None:
     assert USER_UPDATE == USER_FIX == ws.USER_UPDATE
     rows = ws.plugin_rows([install("user", "0.31.0")], None, "v0.32.1", [REPO], [GATE], REPO)
     (outdated,) = [r for r in rows if r.state == "SHIPMILL_OUTDATED"]
@@ -119,9 +114,8 @@ def test_s039_2_a_lagging_user_installs_fix_is_the_single_command_everywhere(
     row = status.Row(outdated.state, outdated.subject, outdated.detail, False, outdated.fix)
     assert status.row_fix("o/r", row) == USER_FIX
     assert f"                 fix: {USER_FIX}" in lines(facts(row)) or any(USER_FIX in x for x in lines(facts(row)))
-    # setup_state.py
-    fake = type("Ws", (), {"Refused": ws.Refused, "shipmill_rows": staticmethod(lambda repo, root, *, host_wide: rows)})
-    (shown, *_) = ss.outdated_installs("o/r", REPO, fake)
+    # state setup
+    (shown, *_) = host_rows.outdated_rows([(r.state, f"{r.subject}: {r.detail}") for r in rows])
     assert shown.state == "PLUGIN_OUTDATED" and shown.detail.endswith(f"; {USER_FIX}")
     assert " in /" not in shown.detail.partition("; ")[2]  # no folder named
     # the tick
@@ -250,9 +244,9 @@ def test_s039_4_only_shipmill_factory_reads_the_host_wide_row(ws: ModuleType) ->
     source = (ROOT / "src" / "shipmill" / "commands" / "state_watch.py").read_text(encoding="utf-8")
     calls = re.findall(r"shipmill_rows\(([^)]*)\)", source)  # its definition and every call name the scope
     assert len(calls) >= 3 and all("host_wide" in c for c in calls)
-    # setup_state.py's logic is src/shipmill/state/setup.py since spec 148
-    for path in (ROOT / "src" / "shipmill" / "doctor.py", ROOT / "src" / "shipmill" / "state" / "setup.py"):
-        assert re.search(r"shipmill_rows\([^)]*host_wide=False\)", path.read_text(encoding="utf-8")), path
+    reads = (ROOT / "src" / "shipmill" / "doctor.py").read_text(encoding="utf-8")
+    assert re.search(r"shipmill_rows\([^)]*host_wide=False\)", reads)
+    assert not Asked("o/r", host="shipmill").host_wide  # what `state setup` asks of the watch
 
 
 def test_s039_5_without_a_user_install_the_fix_installs_it_first(ws: ModuleType) -> None:
@@ -263,7 +257,7 @@ def test_s039_5_without_a_user_install_the_fix_installs_it_first(ws: ModuleType)
     assert row.detail.endswith(f"with no user install to load in their place; {row.fix}")
 
 
-# -- S-039-6: doctor, status, setup_state.py -----------------------------------------------------
+# -- S-039-6: doctor, status -----------------------------------------------------
 
 
 def shadowing_rows(ws: ModuleType) -> list[PluginRow]:
@@ -290,21 +284,6 @@ def test_s039_6_status_lists_it_as_waiting_on_you_with_its_fix(ws: ModuleType) -
     assert "PLUGIN_SHADOWING" in status.YOURS_ROWS
     assert any(clean(ws) in line for line in lines(found))
     assert "PLUGIN_SHADOWING" in ACTION  # what the fleet's report counts as an action
-
-
-def test_s039_6_setup_state_shows_it_not_done_and_fix_runs_no_plugin_command(ws: ModuleType, ss: ModuleType) -> None:
-    plugins = [install("user", "0.82.0"), install("project", "0.25.0", REPO)]
-    rows = ws.plugin_rows(plugins, None, "v0.82.0", [REPO], [GATE])
-    fake = type("Ws", (), {"Refused": ws.Refused, "shipmill_rows": staticmethod(lambda repo, root, *, host_wide: rows)})
-    found = ss.outdated_installs("o/r", REPO, fake)
-    assert [r.state for r in found] == ["PLUGIN_SHADOWING"]
-    assert found[0].text().startswith("PLUGIN_SHADOWING")
-    enabled = {"enabledPlugins": {"shipmill@shipmill": True}}
-    assert ss.plugin_rows(enabled, lambda: found) == found
-    assert ss.exit_code([ss.Row("RELEASE_READY", ""), *found]) == 1
-    source = (SKILLS / "shipmill-setup" / "scripts" / "setup_state.py").read_text(encoding="utf-8")
-    # the only claude command it runs is the list: --fix leaves the installs as they were
-    assert not re.search(r"\"plugin\",\s*\"(?:install|update|uninstall)\"", source)
 
 
 # -- S-039-7: the tick -----------------------------------------------------------------------------

@@ -47,6 +47,7 @@ COMMANDED = {Path("github-ship-watch", "scripts", f"{name}.py") for name in ("fl
 COMMANDED |= {Path("product-intake", "scripts", "plans.py"), Path("github-pr-triage", "scripts", "shipped.py")}
 COMMANDED |= {Path("github-issue-triage", "scripts", f"{name}_state.py") for name in ("triage", "upstream")}
 COMMANDED |= {Path("product-intake", "scripts", "intake_state.py")}
+COMMANDED |= {Path("shipmill-setup", "scripts", "setup_state.py")}
 COMMANDED |= {Path("github-pr-triage", "scripts", f"{name}.py") for name in ("landed", "base_red", "pr_gate")}
 COMMANDED |= {Path("github-pr-triage", "scripts", f"{name}.py") for name in ("changelog_guard", "release_ready")}
 COMMANDED |= {Path("github-ship-watch", "scripts", f"{name}.py") for name in ("watch_state", "precheck")}
