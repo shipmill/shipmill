@@ -87,6 +87,10 @@ The item as read:
 | `domain/gate/listing.Listed` | the walk's listing: `repo`, `checkout`, `readings`, `places`, `placed`, `next` (S-141-1) | `walk` | `gate` |
 | `domain.gate.depends.ListedPull` | an open pull request as the change check listed it: `number`, `depends`, `labels`, `assignees` | `forge.open_pulls` | `reconcile.walking`, `domain.gate.decision` |
 | `domain.gate.decision.TickDecision` | what v2's tick decided: `action`, `reason` and its parts, `TickFacts`, `TickWalk`, `Handing`, `Checks`, each there as a whole or not at all | `reconcile` | none until spec 173's slice 18 |
+| `domain.gate.launched.TickLaunch` | what a tick's launches came to, as one: the session begun for each item, each `OneLaunch` and `SessionBegun`, and when what each was handed became ready | `reconcile.launching` | `reconcile` |
+| `domain.gate.tick_report.TickReport` | the tick whole, as it is recorded and printed: its decision and launches, `TickTold`, `TickBeside`, and what ran after it | `reconcile.recording` | `reconcile.journal`, `domain.gate.tick_journal`; the printed lines from spec 173's slice 18 |
+| `domain.gate.tick_journal.TickEntry` | a tick's line in `ticks.jsonl`, with `Noted`, a row's kind and numbers and never its text | `reconcile.journal` | `store.tick_journal` |
+| `domain.gate.tick_journal.LogResult` | what a session's log says of its last result | `store.tick_journal` | `domain.gate.tick_journal` |
 | `domain/gate/tick_items.TickItems` | a tick's records of the open items: `readings`, each `model.Placement` by number, `read_at`, `next` (S-149-10) | `walk` | `gate` |
 | `asking.Facts` | `number`, `kind: Kind`, `open`, `body`, a pull request's `head` and `checks`, as `decision ask` and `triage verdict` read it | `cli` | `cli` |
 | `item_facts.Parent` | a sub-issue parent's own `state` (text), `closed_at`, `milestone`, as the triage read gives it beside its ref (#2922) | `item_rules` | `item_rules` |
