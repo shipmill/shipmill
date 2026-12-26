@@ -14,12 +14,17 @@ from shipmill.domain.gate.credential import ClaudeAuth, Credential
 from shipmill.domain.gate.gate_records import End, Hand, WaitedItem
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.session_state import Deaths
+from shipmill.domain.gate.walk_records import ListedMark
 from shipmill.domain.gate.watch_row import WatchRow as Finding
 from shipmill.errors import ReleaseError
 from shipmill.gate import RECORD, Action, Claimed, Launches, save_launches, state_dir
+from shipmill.hooks import HookTest
 from shipmill.host.disk import free_space
 from shipmill.host.git import Git
+from shipmill.item_list import Listed, Listing
+from shipmill.model import Kind, Labels
 from shipmill.store.host_pause import HostSeams
+from shipmill.store.walk_records import LISTED, save_listed
 
 from .claims_hub import FakeHub
 from .test_gate import FakeClaude, bg
@@ -37,14 +42,15 @@ from .test_gate_limit_end_claims import MINE, ended, folder, found
 from .test_gate_limit_end_claims import tick as limit_tick
 from .test_gate_limit_end_report import FakeProgress, limit_ended
 from .test_gate_live_launches import MINUTE, NEWEST, OTHER, holder, launch, logged, running, until
-from .test_gate_live_pauses import WORKING, Host, agents, host, pause_of, two_live
+from .test_gate_live_pauses import LIMIT_ENDS, WORKING, Host, agents, host, pause_of, two_live
 from .test_gate_live_pauses import tick as paused_tick
 from .test_gate_max_sessions import headless, one_live
 from .test_gate_max_sessions import tick as count_tick
 from .test_gate_outside_ends import GH_LIMIT
-from .test_gate_parked_holds import PARKED, UPSTREAM, Bodies, pr
+from .test_gate_parked_holds import BLOCKED_39, CURSOR_AT, PARKED, UPSTREAM, Bodies, Closing, kept, pr
+from .test_gate_plugin import FakeRunner, plugin_host
 from .test_gate_precheck import Forge, prechecker
-from .test_gate_walk import NEEDS_PR, NOW, ONE, REPO, Source, cfg, dead_launch, handed
+from .test_gate_walk import LATER, NEEDS_PR, NOW, ONE, REPO, Source, cfg, dead_launch, handed
 from .test_gate_walk import tick as walk_tick
 from .test_sandbox_launch import checkout
 from .test_state_from_labels import Listed4, item, listing
@@ -267,3 +273,69 @@ def test_a_walk_that_met_a_claim_never_says_every_hand_waits_on_the_maintainer(c
 
     assert decision.action is Action.UNCHANGED
     assert ("waits on the maintainer" in decision.reason) is not taken
+
+
+# -- pauses that aren't this gate's, or that nothing wrote
+
+
+def test_another_credentials_limit_holds_no_tick_of_this_gate(checkout: Git, folder: Path, found: Credential) -> None:
+    """The last session ran with a token the gate no longer uses, and ended at its limit"""
+    ended(checkout, None, (842,), *ENDS[End.LIMIT])
+    flags: dict[str, Any] = {"pauses": folder, "credential": lambda: found, "auth": lambda token: ClaudeAuth(None)}
+
+    assert walk_tick(checkout, Source(), NOW, headless(1), **flags).action is Action.QUIET
+
+
+@pytest.mark.parametrize("end", [End.GITHUB_LIMIT, End.DISK])
+def test_a_dry_run_names_the_hosts_pause_a_live_launchs_end_would_write(checkout: Git, host: Host, end: End) -> None:
+    two_live(checkout)
+    logged(checkout, OTHER, *LIMIT_ENDS[end], at=NOW - 2 * MINUTE)
+    logged(checkout, NEWEST, *ENDS[End.OK], at=NOW - MINUTE)
+    host.free = 100
+
+    decision = paused_tick(checkout, agents(3), host, started=running(), dry_run=True)
+
+    assert decision.action is Action.PAUSED and decision.reason.startswith(f"{end.value}: ")
+
+
+# -- a hooks failure that names the checkout by its real path
+
+
+def test_a_hooks_failure_in_a_checkout_reached_by_a_link_pauses_no_other_gate(
+    checkout: Git, tmp_path: Path, folder: Path
+) -> None:
+    link = tmp_path / "link"
+    link.symlink_to(checkout.root, target_is_directory=True)
+    settings = checkout.root.resolve() / ".claude" / "settings.json"
+    own = HookTest(f"{settings} sets disableAllHooks, so a session runs no hook", f"remove it from {settings}")
+    seams = HostSeams(folder.parent / "host", lambda bucket: None, free_space)
+    plugin = plugin_host(FakeRunner(tmp_path / "elsewhere", version=None, user="0.32.2"))
+
+    decision = walk_tick(
+        Git(link), Source({6: [row_of(842)]}), NOW, headless(1), hooks=lambda: own, plugin=plugin, host_seams=seams
+    )
+
+    assert decision.action is Action.HOOKS_FAILED
+    assert not (folder.parent / "host" / "hooks_failed.json").exists()
+
+
+# -- an item a linked issue's close may free
+
+
+def test_a_linked_issues_close_reads_tier_6_though_the_list_shows_nothing_due(checkout: Git) -> None:
+    listing39 = {39: Listed(39, Kind.ISSUE, "parked", CURSOR_AT - HOUR, Labels())}
+
+    class Listing39(Closing):
+        def listing(self) -> Listing:
+            return Listing(listing39)
+
+    source = Listing39({6: []})
+    config = cfg(sweep_hours=48, state_labels=True)
+    walk_tick(checkout, source, NOW, config)
+    kept(checkout, {"39": BLOCKED_39})
+    save_listed(state_dir(checkout) / LISTED, ListedMark(CURSOR_AT, frozenset({39})))
+    source.reads.clear()
+    source.closed = (40,)
+
+    assert walk_tick(checkout, source, LATER, config).action is Action.QUIET
+    assert "tier 6" in source.reads

@@ -8,10 +8,12 @@ from typing import Any
 import pytest
 
 from shipmill.domain.gate.change_check import Changes, Pull
+from shipmill.domain.gate.depends import ListedPull, held_items
 from shipmill.domain.gate.gate_records import End, Hand, Handed, Head
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.walk_records import Cursor
 from shipmill.domain.gate.walked import Live
+from shipmill.domain.items.label import Labels
 from shipmill.domain.reference import ItemRef
 from shipmill.forge.open_pulls import open_pulls
 from shipmill.reconcile.walking import Before, Hands, Limits, Read, changed
@@ -106,3 +108,9 @@ def test_a_draft_and_a_pull_request_from_a_fork_depend_on_nothing(
     node = {"number": 4, "isDraft": draft, "isCrossRepository": fork, "depends": ["o/lib#12"]}
     (read,) = open_pulls(Changes("sig", known={"prs": [{**node, "labels": [], "assignees": []}]}))
     assert read.depends == depends
+
+
+def test_an_item_of_a_repo_no_github_login_can_own_is_never_read() -> None:
+    """Its name would go into a query (S-092-17)"""
+    named = (ItemRef("o-/lib", 1), ItemRef("o/lib", 2))
+    assert held_items([ListedPull(4, named, Labels(), ())], (), "o/app") == [ItemRef("o/lib", 2)]

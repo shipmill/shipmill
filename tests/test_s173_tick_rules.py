@@ -24,6 +24,7 @@ from shipmill.domain.gate.watch_row import WatchRow
 from shipmill.domain.items.clause import Clause
 from shipmill.domain.items.holder import Holder
 from shipmill.domain.reference import ItemRef
+from shipmill.errors import ReleaseError
 from shipmill.gate import RECORD, Action, Decision, GateSide, Launches, known_queued, save_launches, state_dir
 from shipmill.gate import gate as whole_gate
 from shipmill.host.git import Git
@@ -33,6 +34,7 @@ from shipmill.reconcile.tick import tick
 from shipmill.reconcile.tick_ports import Given
 from shipmill.store.gate_records import HANDED, save_handed
 from shipmill.store.tick_reads import KNOWN
+from shipmill.store.walk_records import HELD
 
 from . import source_tree, tick_v2
 from .claims_hub import FakeHub
@@ -158,3 +160,30 @@ def test_the_settings_are_read_once_before_the_refresh_and_once_after_it(checkou
 
     assert decision.reason.count("session ") == 2 and decision.action is Action.QUIET
     assert seen == ["settings", "refresh", "settings"]
+
+
+def test_a_malformed_held_json_fails_the_tick_before_the_refresh(checkout: Git) -> None:
+    """S-130-14: it fails before the tick changes anything, the checkout included"""
+    state = state_dir(checkout)
+    state.mkdir(parents=True, exist_ok=True)
+    (state / HELD).write_text("{", encoding="utf-8")
+    seen: list[str] = []
+
+    @dataclass(frozen=True, slots=True)
+    class Moved(tick_v2.Checkout):
+        def refresh(self) -> None:
+            seen.append("refresh")
+
+    def decide(*args: Any, **kwargs: Any) -> tuple[Decision, None, tuple[Waiting, ...]]:
+        call = tick_v2.Call(*args, **kwargs)
+        found = tick(replace(tick_v2.ports(call), checkout=Moved(call)), Given(call.repo, call.now))
+        return tick_v2.as_old(found.decision), None, found.waiting
+
+    with pytest.raises(ReleaseError, match="held.json"):
+        whole_gate(
+            *(checkout, REPO, lambda: agents(3), FakeClaude(), lambda _: Source(), NOW, Hold, NO_PRUNE),
+            login=host,
+            decide=decide,
+        )
+
+    assert seen == []
