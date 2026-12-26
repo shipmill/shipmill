@@ -2,6 +2,7 @@
 same; `script precheck`, `state watch` and the tick make those reads by one function.
 `precheck_cases` says how the wheel's record was made"""
 
+import datetime as dt
 import inspect
 import json
 import re
@@ -15,9 +16,12 @@ from shipmill.commands import script_precheck, state_watch
 from shipmill.commands.script_precheck import Outcome, Prechecked, kept_at
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.precheck import KeptRead, kept_reads
+from shipmill.domain.gate.session_state import DEAD_STREAK, Deaths
 from shipmill.forge import tick_read
 from shipmill.forge.precheck import paths, read_all
-from shipmill.gate import GateSide, Prechecker, Session
+from shipmill.gate import RECORD as LAUNCHES
+from shipmill.gate import GateSide, Prechecker, Session, load_launches, state_dir
+from shipmill.host.git import Git
 from shipmill.reconcile.precheck import side_reason
 from shipmill.views.script_precheck import VIEWS
 
@@ -36,6 +40,11 @@ from .precheck_cases import (
     ran,
     token_cases,
 )
+from .test_gate import checkout
+from .test_gate_walk import INCIDENT, cfg, dead_launch
+from .test_gate_walk import NOW as LAUNCHED
+
+__all__ = ["checkout"]  # the fixture, imported for the test below
 
 RECORDED: dict[str, list[dict[str, Any]]] = json.loads(RECORD.read_text(encoding="utf-8"))
 TICKS = {found["case"]: found for found in RECORDED["ticks"]}
@@ -129,3 +138,14 @@ def test_s173_16_the_gates_side_reads_no_config_without_a_cursor(tmp_path: Path)
 
     side = GateSide(tmp_path, config, None, (), NOW, lambda now: False, REPO, lambda pid: None)
     assert side_reason(side, NOW) == "no cursor.json"
+
+
+@pytest.mark.parametrize(("deaths", "due"), [(DEAD_STREAK - 1, True), (DEAD_STREAK, False)])
+def test_s173_16_a_dead_sessions_hand_is_a_reason_until_its_streak_is_capped(
+    checkout: Git, deaths: int, due: bool
+) -> None:
+    """The last session's own death counts too; its end, an error, is no cause outside it (CAUSED)"""
+    dead_launch(checkout, INCIDENT, Deaths(deaths - 1, LAUNCHED - dt.timedelta(minutes=30)))
+    state, now = state_dir(checkout), LAUNCHED + dt.timedelta(minutes=5)
+    side = GateSide(state, cfg, load_launches(state / LAUNCHES), (), now, lambda now: False, REPO, lambda pid: None)
+    assert side.session_dead() is due
